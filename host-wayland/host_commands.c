@@ -8771,10 +8771,13 @@ static HostCmdResult host_cmd_switch_selected_buffer(Host *h,
 
 
 static HostCmdResult host_cmd_test_buf(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
   (void)arg;
   if (!h || (!h->svc && !h->core))
     return HOST_CMD_CONTEXT;
-  return host_test_buf_open(h, "command") ? HOST_CMD_OK : HOST_CMD_NOOP;
+  return host_test_buf_open(h, src ? src : "command") ? HOST_CMD_OK
+                                                      : HOST_CMD_NOOP;
 }
 
 static HostCmdResult host_cmd_move(Host *h, const char *arg) {
@@ -9145,7 +9148,7 @@ static HostCmdResult host_cmd_yell(Host *h, const char *arg) {
   (void)arg;
   if (!h)
     return HOST_CMD_CONTEXT;
-  host_yell(h, "command", "Test of Mess.yell");
+  host_yell(h, host_action_source(h, "command"), "Test of Mess.yell");
   return HOST_CMD_OK;
 }
 

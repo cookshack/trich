@@ -2877,6 +2877,11 @@ int host_mode_info_current(Host *h, HostModeInfo *mi,
       *out_pane = p;
     return 1;
   }
+  if (h->core && host_test_buf_active(h)) {
+    host_mode_set(mi, "testbuf", "testbuf", "Test Buf", "", "text",
+                  HOST_MODE_ICON_BADGE, "T");
+    return 1;
+  }
   if (h->core && slice_current_index(h->core) >= 0) {
     int modified = slice_current_modified(h->core) ? 1 : 0;
 
@@ -15757,7 +15762,8 @@ static void host_log_modeline(Host *h) {
       const char *nm = slice_current_name(h->core);
 
       host_modeline_label(&mi, nm ? nm : "", labeltext, sizeof(labeltext));
-      host_log_modeline_line("core", "-", vbuf[0] ? vbuf : "-", &mi,
+      host_log_modeline_line(host_test_buf_active(h) ? "testbuf" : "core",
+                             "-", vbuf[0] ? vbuf : "-", &mi,
                              mi.modified, 0, have_g ? &g : NULL, 1,
                              have_g ? g.clickable : 0, dirtext, 1,
                              local_rows, local_rows, 0,
@@ -19036,11 +19042,16 @@ static void tb_draw_intro(const TB *c) {
     const HostTestBufTarget *t =
         tb_find_target(c->lay, HOST_TEST_BUF_TARGET_INTRO_SPLIT);
 
-    if (t)
+    if (t) {
       tb_text_at(c, t->col0, r + 2, "Splitting the pane", c->pal->dir_link);
-    tb_text_at(c, text_x + 3 + 17, r + 2,
-               " shows the same buffer in both panes.",
-               c->pal->text_primary);
+      tb_text_at(c, t->col1, r + 2,
+                 " shows the same buffer in both panes.",
+                 c->pal->text_primary);
+    }
+    else
+      tb_text_at(c, text_x + 3, r + 2,
+                 "Splitting the pane shows the same buffer.",
+                 c->pal->text_primary);
   }
   tb_text_at(c, text_x, r + 3,
              "2. Any change to the buffer in one pane should show in the "
@@ -19051,10 +19062,15 @@ static void tb_draw_intro(const TB *c) {
     const HostTestBufTarget *t =
         tb_find_target(c->lay, HOST_TEST_BUF_TARGET_INTRO_TEST_BUF);
 
-    if (t)
+    if (t) {
       tb_text_at(c, t->col0, r + 4, "Test Buf", c->pal->dir_link);
-    tb_text_at(c, t->col1, r + 4, " again focuses this same host buffer.",
-               c->pal->text_primary);
+      tb_text_at(c, t->col1, r + 4,
+                 " again focuses this same host buffer.",
+                 c->pal->text_primary);
+    }
+    else
+      tb_text_at(c, text_x + 11, r + 4, "Test Buf again.",
+                 c->pal->text_primary);
   }
   tb_text_at(c, text_x, r + 5, "   You can look in the ",
              c->pal->text_primary);
@@ -19062,9 +19078,13 @@ static void tb_draw_intro(const TB *c) {
     const HostTestBufTarget *t =
         tb_find_target(c->lay, HOST_TEST_BUF_TARGET_INTRO_BUFFERS);
 
-    if (t)
+    if (t) {
       tb_text_at(c, t->col0, r + 5, "buffer list", c->pal->dir_link);
-    tb_text_at(c, t->col1, r + 5, " to confirm.", c->pal->text_primary);
+      tb_text_at(c, t->col1, r + 5, " to confirm.", c->pal->text_primary);
+    }
+    else
+      tb_text_at(c, text_x + 22, r + 5, "buffer list to confirm.",
+                 c->pal->text_primary);
   }
 }
 

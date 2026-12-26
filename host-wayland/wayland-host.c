@@ -1050,7 +1050,7 @@ static void usage(const char *argv0) {
           "                       (man UI: man open [page [section]]|query|submit|run|wait|timeout|next|prev|section-next|section-prev|section|link-next|link-prev|open-link|scroll|refresh|cancel|close|status)\n"
           "                       (vc UI: vc open <info|status|log|diff> [path] [mode]|wait [ms]|timeout <ms>|next|prev|hunk <n>|open [n]|scroll up|down|page-up|page-down|top|bottom [n]|refresh|bury|cancel|close|status)\n"
           "                       (samples: samples open|status; opens samples Dir in the current pane)\n"
-          "                       (test-buf: test-buf open|close|bury|status|refresh|move|next|prev|page-down|page-up|top|bottom)\n"
+          "                       (test-buf: test-buf open|close|bury|status|refresh|move|next|prev|scroll N|page-down|page-up|top|bottom)\n"
           "                       (options UI: options open|list|next|prev|select <n|name>|toggle [name]|detail [name]|expand|collapse|refresh|close|status)\n"
           "                       (dir UI: dir refresh|up|back|move <d>|select <i>|sort <v>|filter <v>|open|create|mkdir|rename|copy|delete|mark|clear-marks|reveal|show-hidden [bool]|show-backups [bool]|chmod <mode> [path]|touch [path]|link <dest>|<target> <dest>)\n"
           "                       (top UI: top [split [vertical|horizontal]]|top-sort <key> [asc|desc]|top-filter <text>|top-clear-filter|top-move <delta>|top-select <row|id:<row_id>>|top-refresh|top-tick|top-close|top-toggle-command [full|comm]|top-detail [close|next|prev|scroll N]|top-copy [pid|detail]|top-focus-session|top-open-log|top-log [close|next|prev|scroll N])\n"

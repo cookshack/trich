@@ -13158,8 +13158,8 @@ int host_test_buf_open(Host *h, const char *source) {
          source ? source : "");
   fflush(stdout);
   host_test_buf_log_status(h, "status", source ? source : "open", was ? 1 : 0);
-  host_test_buf_log_sections(h, source ? source : "open");
   host_test_buf_log_geometry(h, source ? source : "open");
+  host_test_buf_log_sections(h, source ? source : "open");
   host_test_buf_log_tokens(h, source ? source : "open");
   h->redraw_needed = 1;
   return 1;
@@ -13274,10 +13274,8 @@ int host_test_buf_pointer_click(Host *h, double lx, double ly,
   case HOST_TEST_BUF_TARGET_INTRO_SPLIT:
   case HOST_TEST_BUF_TARGET_SPLIT_CONTROL_LIGHT:
   case HOST_TEST_BUF_TARGET_SPLIT_CONTROL_DARK:
-    host_test_buf_log_action(h, t, "split", g.pane, src, h->svc ? 1 : 0,
-                             h->svc ? 0 : 1);
-    if (h->svc)
-      (void)host_execute_named(h, "split", src, "run");
+    host_test_buf_log_action(h, t, "split", g.pane, src, 1, 0);
+    (void)host_execute_named(h, "split", src, "run");
     h->redraw_needed = 1;
     return 1;
   case HOST_TEST_BUF_TARGET_INTRO_TEST_BUF:
@@ -13286,10 +13284,8 @@ int host_test_buf_pointer_click(Host *h, double lx, double ly,
     h->redraw_needed = 1;
     return 1;
   case HOST_TEST_BUF_TARGET_INTRO_BUFFERS:
-    host_test_buf_log_action(h, t, "buffers", g.pane, src, h->svc ? 1 : 0,
-                             h->svc ? 0 : 1);
-    if (h->svc)
-      (void)host_execute_named(h, "buffers", src, "run");
+    host_test_buf_log_action(h, t, "buffers", g.pane, src, 1, 0);
+    (void)host_execute_named(h, "buffers", src, "run");
     h->redraw_needed = 1;
     return 1;
   case HOST_TEST_BUF_TARGET_NESTED_DIV:
@@ -13321,17 +13317,14 @@ int host_test_buf_pointer_click(Host *h, double lx, double ly,
         (t->kind == HOST_TEST_BUF_TARGET_DIR_ICON_LIGHT ||
          t->kind == HOST_TEST_BUF_TARGET_DIR_ICON_DARK)
             ? "dir-icon" : "dir-nav",
-        g.pane, src, h->svc ? 1 : 0, h->svc ? 0 : 1);
-    if (h->svc)
-      (void)host_execute_named(h, "open dir", src, "run");
+        g.pane, src, 1, 0);
+    (void)host_execute_named(h, "open dir", src, "run");
     h->redraw_needed = 1;
     return 1;
   case HOST_TEST_BUF_TARGET_DIR_NAV_LIGHT:
   case HOST_TEST_BUF_TARGET_DIR_NAV_DARK:
-    host_test_buf_log_action(h, t, "dir-nav", g.pane, src, h->svc ? 1 : 0,
-                             h->svc ? 0 : 1);
-    if (h->svc)
-      (void)host_execute_named(h, "goto home", src, "run");
+    host_test_buf_log_action(h, t, "dir-nav", g.pane, src, 1, 0);
+    (void)host_execute_named(h, "goto home", src, "run");
     h->redraw_needed = 1;
     return 1;
   default:
@@ -13728,6 +13721,21 @@ int host_test_buf_script(Host *h, char *rest) {
       return -1;
     (void)host_test_buf_move_toggle(h, "script");
   }
+  else if (strcmp(action, "scroll") == 0 ||
+           strcmp(action, "scroll-by") == 0) {
+    char tok[32];
+    char *end = NULL;
+    long delta;
+
+    if (!host_test_buf_active(h) && !host_test_buf_open(h, "script"))
+      return -1;
+    if (!split_script_word(&c, tok, sizeof(tok)))
+      return -1;
+    delta = strtol(tok, &end, 10);
+    if (end == tok || *end != '\0' || delta < -1000000 || delta > 1000000)
+      return -1;
+    host_test_buf_scroll_by(h, (int)delta, "script");
+  }
   else if (strcmp(action, "next") == 0 || strcmp(action, "down") == 0) {
     if (!host_test_buf_active(h) && !host_test_buf_open(h, "script"))
       return -1;
@@ -13877,8 +13885,10 @@ void host_test_buf_draw_core(Host *h, ShmBuffer *b) {
   if (x1 <= x0 || y1 <= y0)
     return;
   buf_fill_color(b, x0, y0, x1, y1, pal->background);
-  content_y0 = host_local_content_y0(h);
-  content_rows = host_local_content_rows(h);
+  /* render_buffer() has already advanced content_top past the core modeline
+   * row before calling core special draw callbacks. */
+  content_y0 = h->content_top;
+  content_rows = (y1 - content_y0) / (h->line_h > 0 ? h->line_h : 1);
   if (content_rows < 1)
     content_rows = 1;
   host_test_buf_draw_pane(h, b, NULL, x0, y0, x1, y1, content_y0,
