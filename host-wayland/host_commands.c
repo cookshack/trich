@@ -7063,9 +7063,43 @@ int host_close_buffer_ui_target(Host *h, const char *source,
     return 0;
   if (h->host_prompt_active) {
     char pkind[96];
+    int code_prompt = strcmp(h->host_prompt_kind, "code-prompt") == 0 ||
+                      strcmp(h->host_prompt_kind, "code-steer") == 0;
 
     snprintf(pkind, sizeof(pkind), "%s",
              h->host_prompt_kind[0] ? h->host_prompt_kind : "prompt");
+    if (code_prompt && h->svc) {
+      const ServiceView *cv = service_client_view(h->svc);
+      const ServiceViewEntry *ce = NULL;
+      char view_id[160];
+      char safe[256];
+
+      view_id[0] = '\0';
+      safe[0] = '\0';
+      if (h->host_prompt_view[0]) {
+        snprintf(view_id, sizeof(view_id), "%s", h->host_prompt_view);
+        if (cv)
+          ce = service_view_find_entry(cv, view_id);
+      }
+      if (!view_id[0]) {
+        ce = host_find_code_entry(h, NULL, NULL, 0, NULL, 0);
+        if (ce && ce->id && ce->id[0])
+          snprintf(view_id, sizeof(view_id), "%s", ce->id);
+      }
+      if (ce)
+        host_close_buffer_safe_target(
+            ce->title && ce->title[0] ? ce->title : "", safe, sizeof(safe));
+      /* The Code prompt/steer panel belongs to the Code buffer, so C-x k
+       * closes that buffer (and its prompt) instead of only dismissing the
+       * prompt as if it were a separate buffer. */
+      host_prompt_clear(h, "cancel");
+      if (view_id[0]) {
+        (void)host_close_buffer_send(h, view_id, safe, source, action, "none");
+        return 1;
+      }
+      h->redraw_needed = 1;
+      return 1;
+    }
     host_close_buffer_result_log(h, "close", source, action, "none", "prompt",
                                  pkind, 1, 1, "closed_prompt", 0);
     host_prompt_clear(h, "cancel");

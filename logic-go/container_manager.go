@@ -181,6 +181,7 @@ type containerBuffer struct {
 	Prompts      []containerPendingPrompt
 	closed       bool
 	cancel       context.CancelFunc
+	opDone       chan struct{}
 }
 
 type containerPendingPrompt struct {
@@ -638,7 +639,10 @@ func (s *contextService) handleContainerCreate(req *JsonVal, id any, audit *audi
 	s.containers[bufferID] = entry
 	supervisor := s.supervisor
 	cfg := s.containerCfg
+	done := make(chan struct{})
+	entry.opDone = done
 	go func() {
+		defer close(done)
 		supReq := containerSupervisorRequest{
 			Schema:      "trich-opencode-buffer-request/v1",
 			Action:      "ensure",
@@ -1162,14 +1166,24 @@ func (s *contextService) stopContainerAsync(entry *containerBuffer, adapterID st
 		MountsHash:  entry.MountsHash,
 		Image:       cfg.image,
 	}
-	if entry.cancel != nil {
-		entry.cancel()
-	}
+	wait := entry.opDone
+	cancel := entry.cancel
 	s.finalizeContainerClose(entry, adapterID)
 	if supervisor == nil || supervisor.available() == false {
+		if cancel != nil {
+			cancel()
+		}
 		return
 	}
 	go func() {
+		// If a per-buffer ensure/resume is still in flight, let it settle so
+		// its container (if any) is stopped rather than leaked/raced.
+		if wait != nil {
+			<-wait
+		}
+		if cancel != nil {
+			cancel()
+		}
 		_, _ = supervisor.invoke(context.Background(), "stop", req)
 	}()
 }
@@ -1433,7 +1447,10 @@ func (s *contextService) scheduleRestoredContainers() {
 		entry.cancel = cancel
 		supervisor := s.supervisor
 		cfg := s.containerCfg
+		done := make(chan struct{})
+		entry.opDone = done
 		go func() {
+			defer close(done)
 			supReq := containerSupervisorRequest{
 				Schema:      "trich-opencode-buffer-request/v1",
 				Action:      "resume",
