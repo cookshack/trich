@@ -377,10 +377,13 @@ typedef struct {
 
 #define HOST_SURF_DOCKER_DETAILS 512
 
+#define HOST_SURF_TEST_BUF 1024
+
 #define HOST_SURF_ALL (HOST_SURF_EDITABLE | HOST_SURF_DIR | HOST_SURF_CODE | \
                        HOST_SURF_CORE | HOST_SURF_GLOBAL | HOST_SURF_OUTPUT | \
                        HOST_SURF_PROCESSES | HOST_SURF_MARKDOWN | \
-                       HOST_SURF_DOCKER | HOST_SURF_DOCKER_DETAILS)
+                       HOST_SURF_DOCKER | HOST_SURF_DOCKER_DETAILS | \
+                       HOST_SURF_TEST_BUF)
 
 
 /* ---------- software surface drawing ---------- */
@@ -1288,7 +1291,8 @@ typedef enum {
   HOST_SPECIAL_VIEW_VC,
   HOST_SPECIAL_VIEW_SAMPLES,
   HOST_SPECIAL_VIEW_DOCKER,
-  HOST_SPECIAL_VIEW_DOCKER_DETAILS
+  HOST_SPECIAL_VIEW_DOCKER_DETAILS,
+  HOST_SPECIAL_VIEW_TEST_BUF
 } HostSpecialViewKind;
 
 
@@ -1310,6 +1314,104 @@ typedef struct {
   HostSpecialScrollCache scroll_cache[HOST_SPECIAL_MAX_PANES];
   int n_scroll_cache;
 } HostSpecialView;
+
+
+/* Todo 173 native Test Buf (Bred Test Buffer equivalent): host-rendered rich
+ * rendering/interaction smoke surface. Window-only state; move_right is shared
+ * by every pane/view showing the Test Buf builtin record, while resize box
+ * dimensions are stored per pane (view state, not buffer state). */
+#define HOST_TEST_BUF_MAX_PANES 32
+#define HOST_TEST_BUF_PANE_CAP 96
+#define HOST_TEST_BUF_TARGET_MAX 128
+#define HOST_TEST_BUF_SWATCH_ROWS 33
+#define HOST_TEST_BUF_RESIZE_DEFAULT_W 50
+#define HOST_TEST_BUF_RESIZE_DEFAULT_H 4
+#define HOST_TEST_BUF_RESIZE_MAX_W 96
+#define HOST_TEST_BUF_RESIZE_MAX_H 12
+#define HOST_TEST_BUF_RESIZE_MIN_W 8
+#define HOST_TEST_BUF_RESIZE_MIN_H 2
+
+typedef enum {
+  HOST_TEST_BUF_TARGET_NONE = 0,
+  HOST_TEST_BUF_TARGET_INTRO_SPLIT,
+  HOST_TEST_BUF_TARGET_INTRO_TEST_BUF,
+  HOST_TEST_BUF_TARGET_INTRO_BUFFERS,
+  HOST_TEST_BUF_TARGET_CIRCLE,
+  HOST_TEST_BUF_TARGET_NESTED_DIV,
+  HOST_TEST_BUF_TARGET_NESTED_JS,
+  HOST_TEST_BUF_TARGET_RESIZE_HANDLE,
+  HOST_TEST_BUF_TARGET_MOVE_BOX,
+  HOST_TEST_BUF_TARGET_YELL_WORDS_LIGHT,
+  HOST_TEST_BUF_TARGET_YELL_WORDS_DARK,
+  HOST_TEST_BUF_TARGET_YELL_BUTTON_LIGHT,
+  HOST_TEST_BUF_TARGET_YELL_BUTTON_DARK,
+  HOST_TEST_BUF_TARGET_SPLIT_CONTROL_LIGHT,
+  HOST_TEST_BUF_TARGET_SPLIT_CONTROL_DARK,
+  HOST_TEST_BUF_TARGET_DIR_ICON_LIGHT,
+  HOST_TEST_BUF_TARGET_DIR_ICON_DARK,
+  HOST_TEST_BUF_TARGET_DIR_NAV_LIGHT,
+  HOST_TEST_BUF_TARGET_DIR_NAV_DARK,
+  HOST_TEST_BUF_TARGET_DIR_NAV_ROOT_LIGHT,
+  HOST_TEST_BUF_TARGET_DIR_NAV_ROOT_DARK
+} HostTestBufTargetKind;
+
+typedef struct {
+  int kind;
+  int section;
+  int row0;
+  int row1;
+  int col0;
+  int col1;
+  char name[32];
+} HostTestBufTarget;
+
+typedef struct {
+  int content_cols;
+  int total_rows;
+  int box_w;
+  int box_h;
+  int move_right;
+  int swatches_stacked;
+  int intro_row, intro_h;
+  int circle_row, circle_h;
+  int nested_div_row, nested_div_h;
+  int nested_js_row, nested_js_h;
+  int resize_row, resize_h;
+  int move_row, move_h;
+  int icons_row, icons_h;
+  int design_row, design_h;
+  int picker_row, picker_h;
+  int alpha_row, alpha_h;
+  int end_row, end_h;
+  int n_targets;
+  HostTestBufTarget targets[HOST_TEST_BUF_TARGET_MAX];
+} HostTestBufLayout;
+
+typedef struct {
+  int valid;
+  char pane[HOST_TEST_BUF_PANE_CAP];
+  int w;
+  int h;
+} HostTestBufResize;
+
+typedef struct {
+  int scroll;
+  int suppress_close;
+  int last_lines;
+  int move_right;
+  int move_count;
+  int hover_kind;
+  char hover_pane[HOST_TEST_BUF_PANE_CAP];
+  int drag_active;
+  int drag_moved;
+  char drag_pane[HOST_TEST_BUF_PANE_CAP];
+  int drag_start_col;
+  int drag_start_abs_row;
+  int drag_start_w;
+  int drag_start_h;
+  int resizes_n;
+  HostTestBufResize resizes[HOST_TEST_BUF_MAX_PANES];
+} HostTestBuf;
 
 
 typedef struct {
@@ -2290,6 +2392,7 @@ struct Host {
   HostDescribe describe;
   HostAbout about;
   HostDescribeCommand dcmd;
+  HostTestBuf testbuf;
 
   /* Input state. */
   struct xkb_context *xkb_context;
@@ -3912,6 +4015,58 @@ void host_about_status_text(Host *h, char *out, size_t cap, int log_safe);
 int host_about_link_hit_at(Host *h, double lx, double ly);
 int host_about_pointer_click(Host *h, double lx, double ly,
                                     const char *source);
+/* Todo 173 native Test Buf callbacks (host_special_views.c) and rich-section
+ * geometry/draw/hit/swatch helpers (host_render.c). */
+int host_test_buf_active(const Host *h);
+int host_test_buf_open(Host *h, const char *source);
+int host_test_buf_scroll_by(Host *h, int delta, const char *source);
+int host_test_buf_page_key(Host *h, const char *seq, const char *source);
+int host_test_buf_key(Host *h, const char *seq);
+int host_test_buf_move_toggle(Host *h, const char *source);
+int host_test_buf_pointer_press(Host *h, double lx, double ly,
+                                const char *source);
+int host_test_buf_pointer_click(Host *h, double lx, double ly,
+                                const char *source);
+int host_test_buf_pointer_hover(Host *h, double lx, double ly,
+                                const char *source);
+int host_test_buf_pointer_cursor_at(Host *h, double lx, double ly);
+void host_test_buf_pointer_leave(Host *h);
+void host_test_buf_drag_motion(Host *h, double lx, double ly,
+                               const char *source);
+void host_test_buf_drag_end(Host *h, double lx, double ly,
+                            const char *source);
+void host_test_buf_draw_pane(Host *h, ShmBuffer *b,
+                             const ServicePane *p, int x0, int y0,
+                             int x1, int y1, int content_y0,
+                             int content_rows, int has_tabs, int focused);
+void host_test_buf_draw_core(Host *h, ShmBuffer *b);
+void host_test_buf_status_text(Host *h, char *out, size_t cap,
+                               int log_safe);
+void host_test_buf_layout_build(HostTestBufLayout *out, int content_cols,
+                                int box_w, int box_h, int move_right);
+const HostTestBufTarget *host_test_buf_target_at(
+    const HostTestBufLayout *layout, int scroll, int row, int col);
+const char *host_test_buf_target_name(int kind);
+const char *host_test_buf_token_name(int index);
+HostColor host_test_buf_token_color(const HostPalette *pal, int index);
+void host_test_buf_box_default(int content_cols, int *w, int *h);
+int host_test_buf_parse_picker(const char *text, HostColor *out);
+#define HOST_TEST_BUF_ICON_THINKING_FULL 1
+#define HOST_TEST_BUF_ICON_THINKING_MID 2
+#define HOST_TEST_BUF_ICON_THINKING_ZEN 3
+#define HOST_TEST_BUF_ICON_SPLIT 4
+#define HOST_TEST_BUF_ICON_DIR 5
+#define HOST_TEST_BUF_ICON_RESIZE 6
+void host_test_buf_draw_icon(ShmBuffer *b, int kind, int x, int y, int size,
+                             int scale, HostColor color, int clip_x0,
+                             int clip_y0, int clip_x1, int clip_y1);
+void host_test_buf_draw_rich(Host *h, ShmBuffer *b,
+                             const HostTestBufLayout *layout,
+                             const char *pane_id, int x0, int y0, int x1,
+                             int y1, int content_y0, int content_rows,
+                             int scroll, int focused);
+int host_test_buf_clone_pane(Host *h, const char *from_pane,
+                             const char *to_pane);
 int host_describe_command_active(const Host *h);
 int host_describe_command_prompt_open(Host *h, const char *source);
 int host_describe_command_open(Host *h, const char *name,
