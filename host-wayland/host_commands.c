@@ -4,6 +4,7 @@
 
 /* File-local forward declarations. */
 static const HostCommand *host_command_table(int *n_out);
+static int host_service_code_prompt_action(Host *h, int steer);
 static int host_code_entry_subagent_lane(const ServiceViewEntry *e);
 static const HostCommand *host_command_find_any(Host *h, const char *name);
 static int host_profile_command_find(const Host *h, const char *canon);
@@ -5512,6 +5513,12 @@ static HostCmdResult host_cmd_pane_next_or_split(Host *h, const char *arg) {
 }
 
 
+void host_code_initial_prompt(Host *h) {
+  if (!h || !h->svc || (h->opt.script_path && h->opt.script_path[0]))
+    return;
+  (void)host_service_code_prompt_action(h, 0);
+}
+
 static int host_service_code_prompt_action(Host *h, int steer) {
   char session[160];
   char view[96];
@@ -7351,6 +7358,7 @@ static HostCmdResult host_cmd_code(Host *h, const char *arg) {
   if (!service_client_last_ok(h->svc))
     return HOST_CMD_FAILED;
   host_say(h, "command", "Created Code session");
+  host_code_initial_prompt(h);
   return HOST_CMD_OK;
 }
 

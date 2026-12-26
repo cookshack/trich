@@ -8115,8 +8115,10 @@ int host_prompt_submit(Host *h) {
                nsel, ok, response_ok, code ? code : "",
                ok && response_ok ? 0 : 1);
         fflush(stdout);
-        if (ok && response_ok)
+        if (ok && response_ok) {
           host_prompt_clear(h, "submit");
+          host_code_initial_prompt(h);
+        }
         else {
           host_prompt_error_log(h, "container_failed");
           h->redraw_needed = 1;
@@ -8126,6 +8128,8 @@ int host_prompt_submit(Host *h) {
     }
     host_prompt_clear(h, "submit");
     ok = host_send_window_request(h, "code-session", fields);
+    if (ok && service_client_last_ok(h->svc))
+      host_code_initial_prompt(h);
     return ok;
   }
   if (strcmp(kind, "code-prompt") == 0 ||

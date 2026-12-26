@@ -525,9 +525,7 @@ func renderExternalTailRows(ext *externalViewState, partsHaveRows bool) []viewRo
 		addMultiline("queued:"+q.InboxID, "queued-prompt", "Queued: ", q.Text, nil)
 	}
 	if partsHaveRows == false && len(ext.Permissions) == 0 && len(ext.Questions) == 0 && len(ext.Prompt.Queued) == 0 {
-		if ext.SessionID != "" || ext.Title != "" || ext.Agent != "" {
-			addLine("empty", "note", "No messages yet. Press Enter to send a prompt.", nil)
-		} else {
+		if ext.SessionID == "" && ext.Title == "" && ext.Agent == "" {
 			addLine("empty", "note", "(no output)", nil)
 		}
 	}
