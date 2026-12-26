@@ -521,7 +521,7 @@ check(mainText.includes('TRICH_SECRET_SHOULD_NOT_BE_READ') === false &&
 check(mainLines.some(l => /^info host_processes_overlay action=detail-close source=key state=closed$/.test(l)),
   'top overlay q did not close detail overlay')
 // Overlay q keeps processes focused; all other q keys bury back to note.
-let qTotal = 0, qOverlay = 0, qNote = 0, qBuffers = 0, qTestBuf = 0
+let qTotal = 0, qOverlay = 0, qNote = 0, qBuffers = 0
 for (const st of main.list) {
   if (!/^key q$/.test(st.command)) continue
   qTotal++
@@ -529,13 +529,12 @@ for (const st of main.list) {
   if (st.kind === 'processes' && /active_title="top"/.test(st.line)) qOverlay++
   else if (st.kind === 'editable' && /active_title="note\.txt"/.test(st.line)) qNote++
   else if (st.kind === 'builtin' && /active_title="Buffers"/.test(st.line)) qBuffers++
-  else if (st.kind === 'builtin' && /active_title="Test Buf"/.test(st.line)) qTestBuf++
   else fail('q did not bury to note/next view or close overlay: ' + st.line)
 }
-check(qTotal >= 15 && qOverlay === 1 && qBuffers === 1 && qTestBuf === 1 &&
-      qNote === qTotal - 3,
+check(qTotal >= 15 && qOverlay === 1 && qBuffers === 1 &&
+      qNote === qTotal - 2,
   'q bury matrix mismatch total=' + qTotal + ' overlay=' + qOverlay +
-  ' buffers=' + qBuffers + ' testbuf=' + qTestBuf + ' note=' + qNote)
+  ' buffers=' + qBuffers + ' note=' + qNote)
 
 // Top single-buffer q on a fresh workspace/ring is a safe deterministic no-op.
 if (!smallLines.some(l => /^info host_bury action=bury source=key ok=0 result=noop reason=single_buffer no_mutation=1 /.test(l)))
