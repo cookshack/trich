@@ -874,6 +874,11 @@ int host_scroll_flush(Host *h) {
         (void)host_about_scroll_by(h, dy, "axis");
       return 1;
     }
+    if (host_test_buf_active(h)) {
+      if (dy != 0)
+        (void)host_test_buf_scroll_by(h, dy, "axis");
+      return 1;
+    }
     if (host_describe_command_active(h)) {
       if (dy != 0)
         (void)host_describe_command_scroll_by(h, dy, "axis");
@@ -1859,6 +1864,10 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
       host_about_status_text(h, out, cap, log_safe);
       return;
     }
+    if (host_special_on_active_pane(h) && host_test_buf_active(h)) {
+      host_test_buf_status_text(h, out, cap, log_safe);
+      return;
+    }
     if (host_special_on_active_pane(h) && host_describe_command_active(h)) {
       host_describe_command_status_text(h, out, cap, log_safe);
       return;
@@ -2018,6 +2027,10 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
   }
   if (host_about_active(h) && !h->host_prompt_active) {
     host_about_status_text(h, out, cap, log_safe);
+    return;
+  }
+  if (host_test_buf_active(h) && !h->host_prompt_active) {
+    host_test_buf_status_text(h, out, cap, log_safe);
     return;
   }
   if (host_describe_command_active(h) && !h->host_prompt_active) {
@@ -2581,6 +2594,7 @@ void draw_status(Host *h, ShmBuffer *b) {
   }
   if (h->svc ||
       (h->core && (host_describe_active(h) || host_about_active(h) ||
+                   host_test_buf_active(h) ||
                    host_describe_command_active(h) ||
                    host_utility_on_active_pane(h) ||
                    h->host_shrug_active ||
@@ -2844,6 +2858,7 @@ int host_hscroll_to(Host *h, int x, const char *source,
   if (host_special_on_active_pane(h) &&
       (host_options_active(h) || host_buffers_active(h) ||
        host_describe_active(h) || host_about_active(h) ||
+       host_test_buf_active(h) ||
        host_describe_command_active(h) || host_man_active(h) ||
        host_vc_active(h) || host_messages_active(h) ||
        host_docker_active(h)))
@@ -2954,6 +2969,7 @@ int host_hscroll_by(Host *h, int delta, const char *source,
   if (host_special_on_active_pane(h) &&
       (host_options_active(h) || host_buffers_active(h) ||
        host_describe_active(h) || host_about_active(h) ||
+       host_test_buf_active(h) ||
        host_describe_command_active(h) || host_man_active(h) ||
        host_vc_active(h) || host_messages_active(h) ||
        host_docker_active(h)))
@@ -3448,6 +3464,7 @@ static int host_global_key_apply(Host *h, const char *seq) {
     if (strcmp(seq, "A-g l") == 0 && host_special_on_active_pane(h) &&
         (host_options_active(h) || host_buffers_active(h) ||
          host_describe_active(h) || host_about_active(h) ||
+         host_test_buf_active(h) ||
        host_describe_command_active(h) || host_man_active(h) ||
          host_vc_active(h) || host_messages_active(h) ||
          host_docker_active(h))) {
@@ -3730,6 +3747,7 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
   overlay_active = h->host_prompt_active || host_options_active(h) ||
                    h->options.active || host_buffers_active(h) ||
                    host_describe_active(h) || host_about_active(h) ||
+                   host_test_buf_active(h) ||
                    host_describe_command_active(h) || host_man_active(h) ||
                    host_vc_active(h) || host_docker_active(h) ||
                    host_utility_on_active_pane(h);
@@ -3870,6 +3888,15 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
       if (host_about_page_key(h, key, "key"))
         return 1;
       return host_about_key(h, key);
+    }
+    if (host_test_buf_active(h)) {
+      if (host_key_seq_prefixed(h, key)) {
+        host_key_empty(h, key, "key");
+        return 1;
+      }
+      if (host_test_buf_page_key(h, key, "key"))
+        return 1;
+      return host_test_buf_key(h, key);
     }
     if (host_describe_command_active(h)) {
       if (host_key_seq_prefixed(h, key)) {
@@ -4158,6 +4185,18 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
         }
         return 1;
       }
+      if (host_test_buf_active(h)) {
+        if (text && text[0] && !text[1]) {
+          char tok[2];
+
+          tok[0] = text[0];
+          tok[1] = '\0';
+          if (text[0] == ' ')
+            return host_apply_key_seq(h, "Space");
+          return host_apply_key_seq(h, tok);
+        }
+        return 1;
+      }
       if (host_describe_command_active(h)) {
         if (text && text[0] && !text[1]) {
           char tok[2];
@@ -4288,6 +4327,18 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
     return 1;
   }
   if (host_special_on_active_pane(h) && host_about_active(h)) {
+    if (text && text[0] && !text[1]) {
+      char tok[2];
+
+      tok[0] = text[0];
+      tok[1] = '\0';
+      if (text[0] == ' ')
+        return host_apply_key_seq(h, "Space");
+      return host_apply_key_seq(h, tok);
+    }
+    return 1;
+  }
+  if (host_special_on_active_pane(h) && host_test_buf_active(h)) {
     if (text && text[0] && !text[1]) {
       char tok[2];
 
@@ -4822,6 +4873,7 @@ int handle_key_event(Host *h, uint32_t key, uint32_t state,
              strcmp(token, "Escape") == 0 && !h->host_prompt_active &&
              !host_prompt_active(h) && !host_buffers_active(h) &&
              !host_describe_active(h) && !host_about_active(h) &&
+             !host_test_buf_active(h) &&
              !host_describe_command_active(h) && !host_options_active(h) &&
              !host_man_active(h) && !host_vc_active(h) &&
              !host_docker_active(h) &&
@@ -5392,6 +5444,7 @@ static int host_pointer_overlay_blocks(Host *h) {
       host_buffers_active(h) || host_man_active(h) ||
       host_vc_active(h) || host_docker_active(h) ||
       host_describe_active(h) || host_about_active(h) ||
+      host_test_buf_active(h) ||
       host_describe_command_active(h) || host_messages_active(h))
     return 1;
   return 0;
@@ -6990,6 +7043,7 @@ static void host_pointer_enter_state(Host *h, uint32_t serial, double lx,
   if (host_modeline_dir_pointer_redraw(h, lx, ly))
     h->redraw_needed = 1;
   host_confirm_update_hover(h, "enter");
+  (void)host_test_buf_pointer_hover(h, lx, ly, "enter");
   host_sb_update_hover(h);
   host_cursor_refresh(h, "enter");
 }
@@ -7011,6 +7065,7 @@ static void host_pointer_leave_state(Host *h, uint32_t serial) {
   host_pane_drag_cancel(h, "leave");
   host_axis_abort_motion(h, "leave");
   host_confirm_update_hover(h, "leave");
+  host_test_buf_pointer_leave(h);
   host_sb_update_hover(h);
 }
 
@@ -7092,6 +7147,10 @@ static void host_pointer_motion_event(Host *h, uint32_t time, double lx,
   printf("pointer motion x=%.2f y=%.2f\n", h->pointer_x, h->pointer_y);
   fflush(stdout);
   host_confirm_update_hover(h, "motion");
+  if (h->testbuf.drag_active)
+    host_test_buf_drag_motion(h, lx, ly, "pointer");
+  else if (!h->pdrag_active)
+    (void)host_test_buf_pointer_hover(h, lx, ly, "pointer");
   if (h->pdrag_active)
     host_pane_drag_motion(h, lx, ly, "pointer");
   host_pane_drag_tick(h);
@@ -7259,7 +7318,8 @@ void host_pointer_middle_press(Host *h, uint32_t serial, uint32_t time,
   if (host_special_on_active_pane(h) || host_options_active(h) ||
       host_buffers_active(h) || host_man_active(h) || host_vc_active(h) ||
       host_docker_active(h) ||
-      host_about_active(h) || host_describe_active(h) ||
+      host_about_active(h) || host_test_buf_active(h) ||
+      host_describe_active(h) ||
       host_describe_command_active(h) || host_messages_active(h)) {
     host_middle_result_log(h, "noop", "special", "", "", 0, 0, 0, 0, 0,
                            "none", "non_editable_overlay", 1, src);
@@ -7499,6 +7559,10 @@ static void host_pointer_press_event(Host *h, uint32_t serial, uint32_t time,
 static void host_pointer_release_event(Host *h, uint32_t time) {
   if (!h)
     return;
+  if (h->testbuf.drag_active) {
+    host_test_buf_drag_end(h, h->pointer_x, h->pointer_y, "pointer");
+    return;
+  }
   if (h->pdrag_active) {
     host_pane_drag_release(h);
     return;
@@ -8378,6 +8442,9 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
       else if (host_about_active(h))
         (void)host_about_pointer_click(h, h->pointer_x, h->pointer_y,
                                        "pointer");
+      else if (host_test_buf_active(h))
+        (void)host_test_buf_pointer_press(h, h->pointer_x, h->pointer_y,
+                                          "pointer");
       else if (host_messages_active(h))
         (void)host_messages_scroll_by(h, 1, "pointer");
       return;
@@ -8405,6 +8472,11 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
     if (host_about_active(h)) {
       (void)host_about_pointer_click(h, h->pointer_x, h->pointer_y,
                                      "pointer");
+      return;
+    }
+    if (host_test_buf_active(h)) {
+      (void)host_test_buf_pointer_press(h, h->pointer_x, h->pointer_y,
+                                        "pointer");
       return;
     }
     if (host_describe_command_active(h))
@@ -8907,6 +8979,12 @@ static int host_cursor_desired_kind(Host *h) {
     if (!has_panes)
       return HOST_CURSOR_KIND_DEFAULT;
   }
+  if (host_test_buf_active(h) && !h->host_prompt_active) {
+    if (host_test_buf_pointer_cursor_at(h, h->pointer_x, h->pointer_y))
+      return HOST_CURSOR_KIND_POINTER;
+    if (!has_panes)
+      return HOST_CURSOR_KIND_DEFAULT;
+  }
   if (h->svc && h->special.active &&
       host_special_pane_at(h, h->pointer_x, h->pointer_y, NULL) != NULL) {
     if (host_modeline_pane_at(h, h->pointer_x, h->pointer_y, NULL))
@@ -8919,6 +8997,9 @@ static int host_cursor_desired_kind(Host *h) {
                  ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
     if (host_about_active(h) && !h->host_prompt_active)
       return host_about_link_hit_at(h, h->pointer_x, h->pointer_y) >= 0
+                 ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
+    if (host_test_buf_active(h) && !h->host_prompt_active)
+      return host_test_buf_pointer_cursor_at(h, h->pointer_x, h->pointer_y)
                  ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
     if (host_docker_active(h) && !h->host_prompt_active)
       return HOST_CURSOR_KIND_DEFAULT;
@@ -8951,6 +9032,11 @@ static int host_cursor_desired_kind(Host *h) {
       return HOST_CURSOR_KIND_DEFAULT;
     if (host_about_active(h) && !h->host_prompt_active)
       return HOST_CURSOR_KIND_DEFAULT;
+    if (host_test_buf_active(h) && !h->host_prompt_active) {
+      if (host_test_buf_pointer_cursor_at(h, h->pointer_x, h->pointer_y))
+        return HOST_CURSOR_KIND_POINTER;
+      return HOST_CURSOR_KIND_DEFAULT;
+    }
     if (host_describe_command_active(h) && !h->host_prompt_active)
       return HOST_CURSOR_KIND_DEFAULT;
     if (host_messages_active(h) && !h->host_prompt_active)
