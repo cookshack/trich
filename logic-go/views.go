@@ -29,7 +29,7 @@ const (
 	viewKindMarkdown = "markdown"
 	// viewKindBuiltin is the additive non-editable, service-owned persistent
 	// host-rendered built-in surface (todo 098): About, Options, Samples, Man,
-	// Buffers, Describe, Describe Command, Messages, VC.
+	// Buffers, Describe, Describe Command, Messages, VC, Test Buf.
 	viewKindBuiltin = "builtin"
 )
 
@@ -46,6 +46,7 @@ const (
 	builtinSurfaceDescribeCommand = "describe-command"
 	builtinSurfaceMessages        = "messages"
 	builtinSurfaceVC              = "vc"
+	builtinSurfaceTestBuf         = "test-buf"
 
 	builtinModeReadOnly = "read-only"
 
@@ -77,6 +78,7 @@ var builtinSurfaceOrder = []string{
 	builtinSurfaceDescribeCommand,
 	builtinSurfaceMessages,
 	builtinSurfaceVC,
+	builtinSurfaceTestBuf,
 }
 
 var builtinSurfaceSpecs = map[string]builtinSurfaceSpec{
@@ -89,6 +91,7 @@ var builtinSurfaceSpecs = map[string]builtinSurfaceSpec{
 	builtinSurfaceDescribeCommand: {Surface: builtinSurfaceDescribeCommand, Title: "Describe Cmd", RestorePolicy: builtinRestoreIdentity},
 	builtinSurfaceMessages:        {Surface: builtinSurfaceMessages, Title: "Messages", RestorePolicy: builtinRestoreCleared},
 	builtinSurfaceVC:              {Surface: builtinSurfaceVC, Title: "VC", RestorePolicy: builtinRestoreCleared},
+	builtinSurfaceTestBuf:         {Surface: builtinSurfaceTestBuf, Title: "Test Buf", RestorePolicy: builtinRestoreIdentity},
 }
 
 // normalizeBuiltinSurface accepts the canonical built-in surface tokens plus

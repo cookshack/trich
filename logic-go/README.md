@@ -995,8 +995,8 @@ trich-service --help
   missing/unreachable sessions become structured `reattach:"error"` attention
   without blocking the editor or other contexts.
 - Persistent built-in pane surfaces (todo 098, additive `builtin` op): About,
-  Options, Samples, Man, Buffers list, Describe Buffer, Describe Cmd, Messages
-  and VC are service-owned non-editable `kind:"builtin"` view records with
+  Options, Samples, Man, Buffers list, Describe Buffer, Describe Cmd, Messages,
+  VC and Test Buf are service-owned non-editable `kind:"builtin"` view records with
   canonical surface/title/read-only metadata, singleton reuse/focus semantics,
   per-view live selection and independent per-pane scroll, normal MRU ring/
   bury/replace/split/close-buffer lifecycle (removed tab ops are no-ops), and `hello`
@@ -1011,6 +1011,18 @@ trich-service --help
   `builtin_views_test.go` covers metadata/ring/reuse/per-pane state/About->
   Dir->bury/close/role/conflict/restore salvage/round-trip/no-leak; canonical
   `.state`/`.frame`/`.trace` and existing v0/v1 fixtures are unchanged.
+- Native `Test Buf` rendering-test surface (todo 173, builtin surface
+  `test-buf`): the native equivalent of Bred's Test Buffer, registered as a
+  read-only persistent built-in with canonical title `Test Buf` and
+  `identity` restore policy (deterministic host-rendered synthetic content,
+  no service-side content/state persistence). The host exposes command
+  `test buf` ("Open Test Buf rendering test buffer" — Bred's `test buffer`
+  command name is intentionally native `test buf`; no default `A-g` key
+  binding) which opens/focuses the singleton surface; service clients can use
+  `builtin surface:"test-buf"` directly with normal buffer-ring/bury/close/
+  restore lifecycle. Rich widgets, palette swatches, interactions and
+  host command registration live in the host slice; the service slice only
+  adds the canonical surface metadata/validation/docs/tests.
 - Built-in `top`/processes surface (todo 059, contract
   [`PROCESSES.md`](PROCESSES.md)): `--proc-root PATH` selects a read-only procfs
   fixture root (default `/proc`), `--proc-tick-ms N` the sampling interval
