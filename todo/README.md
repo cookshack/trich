@@ -2055,7 +2055,7 @@ full suite once.
 
 ## Active work already in flight (do not duplicate)
 
-Active workers as of planner sync #94 2026-12-26 (main `aa89407`): **none — 0 active, 4 slots free**. Done: 169-172 and all earlier cards (latest 171 `03a9943`, 170 `7928111`, 169 `2f79efc`, 172 `49c7234`); main also has `aa89407` Code prompt/steer anchor + code-session commits after planner sync #93. New owner-request p1 card **173** ready: native `Test Buf` equivalent of Bred Test Buffer (rich UI/widget rendering test buffer).
+Active workers as of planner sync #94 2026-12-26 (main `780b9d6`): **none — 0 active, 4 slots free**. Done: 169-172 and all earlier cards (latest 171 `03a9943`, 170 `7928111`, 169 `2f79efc`, 172 `49c7234`); main also has `780b9d6` per-directory code command + `aa89407` Code prompt/steer anchor + code-session commits after planner sync #93. New owner-request p1 card **173** ready: native `Test Buf` equivalent of Bred Test Buffer (rich UI/widget rendering test buffer).
 
 Owner-feedback ready queue (all p1): **173** native `Test Buf` equivalent of Bred Test Buffer (synthetic rich rendering/widget/palette/interaction test builtin buffer, command `test buf`, no default key binding; service builtin registration + host rich render/input sections annotated for optional splitting). No active workers, 4 slots free: launch 173 with named service/host-render/host-input section ownership. Doc-only README/PROTOCOL/test-numbering edits are never launch blockers. Preserve 075 path-attempt policy, C host + Go logic service split, canonical contracts, 085/113 tiers, owner D9 budgets, 058/062/063 security/actions, 124 palette baseline, and no `LEDGER.md`/`STATUS.md`/`DECISIONS.md` edits.
 
