@@ -2081,6 +2081,42 @@ void host_reveal_after_op(Host *h, const char *op,
 }
 
 
+/* Resolve the active buffer's working directory to a canonical absolute path
+ * for per-directory Code targeting. */
+static int host_code_active_work_abs(const Host *h, char *out, size_t cap) {
+  char cur[1024];
+  char resolved[4096];
+
+  if (!h || !out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  (void)host_active_current_dir(h, cur, sizeof(cur));
+  if (!cur[0])
+    snprintf(cur, sizeof(cur), "%s", ".");
+  (void)host_current_dir_abs(h, cur, out, cap);
+  if (out[0] && realpath(out, resolved))
+    snprintf(out, cap, "%s", resolved);
+  return out[0] ? 1 : 0;
+}
+
+static int host_code_entry_matches_work(const Host *h, const ServiceViewEntry *e,
+                                        const char *work_abs) {
+  char abs[4096];
+  char resolved[4096];
+  char target[4096];
+
+  if (!e || !work_abs || !work_abs[0] || !e->current_dir ||
+      !e->current_dir[0])
+    return 0;
+  (void)host_current_dir_abs(h, e->current_dir, abs, sizeof(abs));
+  if (realpath(abs, resolved) && realpath(work_abs, target))
+    return strcmp(resolved, target) == 0;
+  return strcmp(abs, work_abs) == 0;
+}
+
+/* Find a Code entry: focused Code first, then (when want is empty) the Code
+ * entry whose workspace matches the active buffer's directory. Explicit want
+ * lookup stays exact by session id. */
 static const ServiceViewEntry *host_find_code_entry(Host *h, const char *want,
                                                     char *session_out,
                                                     size_t scap,
@@ -2088,6 +2124,8 @@ static const ServiceViewEntry *host_find_code_entry(Host *h, const char *want,
                                                     size_t vcap) {
   const ServiceView *v;
   const ServiceViewEntry *e;
+  char work_abs[4096];
+  int have_work = 0;
   int i;
 
   if (!h->svc)
@@ -2102,12 +2140,19 @@ static const ServiceViewEntry *host_find_code_entry(Host *h, const char *want,
       snprintf(view_out, vcap, "%s", e->id ? e->id : "");
     return e;
   }
+  if (!want || !want[0])
+    have_work = host_code_active_work_abs(h, work_abs, sizeof(work_abs));
   for (i = 0; i < v->n_entries; i++) {
     e = &v->entries[i];
     if (!host_entry_is_code(e) || !e->session_id || !e->session_id[0])
       continue;
-    if (want && want[0] && strcmp(e->session_id, want) != 0)
+    if (want && want[0]) {
+      if (strcmp(e->session_id, want) != 0)
+        continue;
+    }
+    else if (!have_work || !host_code_entry_matches_work(h, e, work_abs)) {
       continue;
+    }
     if (session_out)
       snprintf(session_out, scap, "%s", e->session_id);
     if (view_out)
@@ -7284,13 +7329,24 @@ static HostCmdResult host_cmd_code(Host *h, const char *arg) {
   {
     char extra[1024];
     char esc_a[256];
+    char work[1024];
+    char esc_w[2100];
+    int have_work;
 
+    have_work = host_code_active_work_abs(h, work, sizeof(work));
+    if (have_work && json_escape_string(work, esc_w, sizeof(esc_w)) != 0)
+      return HOST_CMD_FAILED;
     host_code_new_session_extra(h, extra, sizeof(extra));
     if (json_escape_string(host_code_new_session_agent(h), esc_a,
                            sizeof(esc_a)) != 0)
       return HOST_CMD_FAILED;
-    snprintf(fields, sizeof(fields),
-             "\"action\":\"create\",\"agent\":\"%s\"%s", esc_a, extra);
+    if (have_work)
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"create\",\"agent\":\"%s\"%s,\"work\":\"%s\"",
+               esc_a, extra, esc_w);
+    else
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"create\",\"agent\":\"%s\"%s", esc_a, extra);
   }
   if (!host_send_window_request(h, "code-session", fields))
     return HOST_CMD_FAILED;

@@ -2184,9 +2184,10 @@ Commands:
   `switch to selected buffer`, `history back`, `history forward`,
   `attention next`, `attention prev`,
   `attention show`, `session next`, `session previous`, `session picker`,
-  `code` (focus an existing Code view directly or create with default
-  title/agent, no prompt) / `new code session` (global; `C-x n` keeps the
-  code-new title prompt), `code prompt`, `code steer`, `code interrupt`,
+  `code` (per-directory: focus the Code view whose workspace matches the
+  active buffer's canonical cwd, otherwise create with that explicit `work`,
+  default title/agent, no prompt) / `new code session` (global; `C-x n` keeps
+  the code-new title prompt), `code prompt`, `code steer`, `code interrupt`,
   `open directory` (`C-x d`/`C-x C-d`, opens the open-dir path prompt),
   `vc equal` (`C-x v =`; plain full working-tree diff, `C-u C-x v =` /
   `vc equal branch` merge-base branch mode), `vc diff` (unbound; explicit
@@ -5737,9 +5738,12 @@ routing still works. Additive
 logs: `messages_open`, `messages_status`, `messages_item`, `messages_scroll`,
 `messages_refresh`, `messages_close` (counts/indices/safe text only).
 
-Direct `code` now focuses an existing Code view (`op=focus`) or creates a new
-Code session directly (`code-session action:create agent:build`, default title,
-no `code-new` prompt); `new code session` and `C-x n` keep the code-new prompt.
+Direct `code` is per-directory: it resolves the active buffer's canonical cwd
+and focuses the Code view whose `current_dir` matches (`op=focus`), or creates
+a new Code session with explicit `work` (`code-session action:create
+agent:build`, default title, no `code-new` prompt); `new code session` and
+`C-x n` keep the code-new prompt and create a fresh session in the active
+buffer's directory. Tests 201 covers create A/B then focus A/B.
 Non-conflict service failures on `host_send_window_request`, focus/session and
 attention paths, and apply paths surface through Yell using the new borrowed
 `service_client_last_error`; benign `conflict` retries never yell. A failed

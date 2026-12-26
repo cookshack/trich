@@ -154,7 +154,8 @@
       "197-modeline-fill.sh",
       "198-column-indicator.sh",
       "199-modeline-dir-link.sh",
-      "200-initial-window-presentation.sh"
+      "200-initial-window-presentation.sh",
+      "201-code-per-dir.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -293,14 +294,15 @@
       "197-modeline-fill.sh",
       "198-column-indicator.sh",
       "199-modeline-dir-link.sh",
-      "200-initial-window-presentation.sh"
+      "200-initial-window-presentation.sh",
+      "201-code-per-dir.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 134,
+      "feature": 135,
       "toplevel": 5,
-      "full": 139,
-      "fast": 130
+      "full": 140,
+      "fast": 131
     }
   },
   "logic_go": {

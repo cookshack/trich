@@ -3367,11 +3367,25 @@ func (s *contextService) handleCodeSessionOp(req *JsonVal, id any, audit *auditM
 			map[string]any{"op": "code-session"})
 		return
 	}
-	for _, key := range []string{"buffer_id", "work", "mounts"} {
+	for _, key := range []string{"buffer_id", "mounts"} {
 		if v := jsonGet(req, key); v != nil && v.Kind != JSONNull {
 			s.respondError(id, "invalid_request",
 				key+" requires per-buffer container create", audit,
 				map[string]any{"op": "code-session"})
+			return
+		}
+	}
+	// Static adapters share one opencode workspace, but the host's per-dir
+	// `code` command forwards the active buffer directory. Validate and accept
+	// it here; the new view inherits the active view's cwd (static fallback
+	// cannot create a distinct per-dir container).
+	if v := jsonGet(req, "work"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString {
+			s.respondError(id, "invalid_request", "work must be a string", audit, nil)
+			return
+		}
+		if _, code, msg := s.canonicalCwd(v.Str); code != "" {
+			s.respondError(id, code, msg, audit, map[string]any{"op": "code-session"})
 			return
 		}
 	}

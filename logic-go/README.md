@@ -1594,7 +1594,10 @@ manifest adapters remain the explicit manual/test fallback and keep precedence.
   against fresh candidates and reports missing/ambiguous/foreign references as
   structured errors/attention rather than silently changing mounts. Fresh
   container ensures pass `importLimit=0` to avoid discovery racing duplicate
-  views. Container creates accept optional `model`/`provider`/`variant`:
+  views. Static-adapter creates also validate and accept the host's `work`
+  hint (the shared static adapter has one workspace, so the view inherits the
+  active cwd; `buffer_id`/`mounts` still require per-buffer container create).
+  Container creates accept optional `model`/`provider`/`variant`:
   the pending view carries the requested selection, and after the container
   session is created the service applies it with `SwitchModel` (the live
   opencode `/api/model` snapshot may still be empty at container startup, so
