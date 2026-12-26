@@ -918,10 +918,12 @@ async function scenarioCodeRow(tempRoot) {
   let seq = r.seq
   const mainView = findSessionView(r.view, 'ses_main')
 
-  check(mainView && mainView.rows.length === 9, 'code-row main rows missing')
+  check(mainView && mainView.rows.length === 12, 'code-row main rows missing')
   check(mainView.rows.map(row => row.id).join(',') ===
-        'part:inbox_1,part:msg_1:text:0,part:msg_1:reason:0,part:call_1,' +
-        'part:call_1:out,part:call_2,permission:perm_1,question:form_1,status',
+        'part:inbox_1,part:inbox_1:meta,part:msg_1:text:0,' +
+        'part:msg_1:text:0:meta,part:msg_1:reason:0,part:msg_1:reason:0:meta,' +
+        'part:call_1,part:call_1:out,part:call_2,permission:perm_1,' +
+        'question:form_1,status',
         'code-row row ids mismatch: ' + JSON.stringify(mainView.rows.map(row => row.id)))
   check(mainView.selection && mainView.selection.row_id === 'part:inbox_1',
         'code-row initial selection mismatch')
@@ -930,7 +932,7 @@ async function scenarioCodeRow(tempRoot) {
   r = await step({ op: 'code-row' }, 'code-row move default')
   check(r.ok === true && r.seq === seq + 1 && r.action === 'move' &&
         r.session === 'ses_main' && r.view_id === mainView.id &&
-        r.row === 1 && r.row_id === 'part:msg_1:text:0' &&
+        r.row === 1 && r.row_id === 'part:inbox_1:meta' &&
         r.view && r.audit && r.audit.source === 'agent' && r.audit.actor === actor,
         'code-row default move mismatch: ' + JSON.stringify(r).slice(0, 400))
   seq = r.seq
@@ -938,13 +940,13 @@ async function scenarioCodeRow(tempRoot) {
   r = await step({ op: 'code-row', action: 'move', delta: 2 },
                  'code-row move +2')
   check(r.ok === true && r.seq === seq + 1 && r.row === 3 &&
-        r.row_id === 'part:call_1',
+        r.row_id === 'part:msg_1:text:0:meta',
         'code-row move +2 mismatch: ' + JSON.stringify(r).slice(0, 300))
   seq = r.seq
 
   r = await step({ op: 'code-row', action: 'move', delta: -1 },
                  'code-row move -1')
-  check(r.ok === true && r.row === 2 && r.row_id === 'part:msg_1:reason:0',
+  check(r.ok === true && r.row === 2 && r.row_id === 'part:msg_1:text:0',
         'code-row move -1 mismatch: ' + JSON.stringify(r).slice(0, 300))
   seq = r.seq
 
@@ -958,25 +960,25 @@ async function scenarioCodeRow(tempRoot) {
   r = await step({ op: 'code-row', action: 'select', row_id: 'part:call_1' },
                  'code-row select row_id')
   check(r.ok === true && r.seq === seq + 1 && r.action === 'select' &&
-        r.row === 3 && r.row_id === 'part:call_1',
+        r.row === 6 && r.row_id === 'part:call_1',
         'code-row select row_id mismatch: ' + JSON.stringify(r).slice(0, 300))
   const selectedView = findSessionView(r.view, 'ses_main')
 
-  check(selectedView.cursor.row === 3 && selectedView.cursor.row_id === 'part:call_1' &&
-        selectedView.selection.row === 3 &&
+  check(selectedView.cursor.row === 6 && selectedView.cursor.row_id === 'part:call_1' &&
+        selectedView.selection.row === 6 &&
         selectedView.selection.row_id === 'part:call_1',
         'code-row select view selection mismatch')
   seq = r.seq
 
-  r = await step({ op: 'code-row', action: 'select', index: 6 },
+  r = await step({ op: 'code-row', action: 'select', index: 9 },
                  'code-row select index')
-  check(r.ok === true && r.row === 6 && r.row_id === 'permission:perm_1',
+  check(r.ok === true && r.row === 9 && r.row_id === 'permission:perm_1',
         'code-row select index mismatch: ' + JSON.stringify(r).slice(0, 300))
   seq = r.seq
 
   r = await step({ op: 'code-row', action: 'select', index: 999 },
                  'code-row select clamp high')
-  check(r.ok === true && r.row === 8 && r.row_id === 'status',
+  check(r.ok === true && r.row === 11 && r.row_id === 'status',
         'code-row select clamp mismatch: ' + JSON.stringify(r).slice(0, 300))
   seq = r.seq
 
@@ -985,7 +987,7 @@ async function scenarioCodeRow(tempRoot) {
                    row_id: 'part:call_1' }, 'code-row activate open-file row')
   check(r.ok === true && r.seq === seq + 1 && r.action === 'activate' &&
         r.row_action === 'open-file' && r.path === 'parser.go' &&
-        r.line === 3 && r.col === 1 && r.row === 3 &&
+        r.line === 3 && r.col === 1 && r.row === 6 &&
         r.row_id === 'part:call_1' && r.session === 'ses_main' &&
         typeof r.opened_view_id === 'string' && r.point &&
         r.point.line === 2 && r.point.col === 0 &&
@@ -1004,8 +1006,8 @@ async function scenarioCodeRow(tempRoot) {
 
   // Permission and question rows focus their owning view without adapter calls.
   for (const [ rowId, rowIndex ] of [
-    [ 'permission:perm_1', 6 ],
-    [ 'question:form_1', 7 ],
+    [ 'permission:perm_1', 9 ],
+    [ 'question:form_1', 10 ],
   ]) {
     r = await step({ op: 'code-row', action: 'select', session: 'ses_main',
                      row_id: rowId }, 'select ' + rowId)
@@ -1033,7 +1035,7 @@ async function scenarioCodeRow(tempRoot) {
   // Row with no action: no_row_action, no seq/view mutation.
   r = await step({ op: 'code-row', action: 'select', session: 'ses_main',
                    row_id: 'status' }, 'select status row')
-  check(r.ok === true && r.row === 8 && r.row_id === 'status',
+  check(r.ok === true && r.row === 11 && r.row_id === 'status',
         'code-row select status mismatch')
   seq = r.seq
 
@@ -1044,7 +1046,7 @@ async function scenarioCodeRow(tempRoot) {
         'code-row state before move mismatch')
   r = await step({ op: 'code-row', action: 'move', delta: -1, session: 'ses_main' },
                  'code-row move after state')
-  check(r.ok === true && r.seq === seq + 1 && r.row === 7 &&
+  check(r.ok === true && r.seq === seq + 1 && r.row === 10 &&
         r.row_id === 'question:form_1',
         'code-row move after state mismatch')
   seq = r.seq
@@ -1056,7 +1058,7 @@ async function scenarioCodeRow(tempRoot) {
         'code-row selection changed canonical state/frame')
   r = await step({ op: 'code-row', action: 'select', session: 'ses_main',
                    row_id: 'status' }, 'reselect status row')
-  check(r.ok === true && r.row === 8 && r.row_id === 'status',
+  check(r.ok === true && r.row === 11 && r.row_id === 'status',
         'code-row reselect status mismatch')
   seq = r.seq
   r = await step({ op: 'code-row', action: 'activate', session: 'ses_main' },
@@ -1147,7 +1149,7 @@ async function scenarioCodeRow(tempRoot) {
         'code-row conflict re-read mismatch: ' + JSON.stringify(r).slice(0, 300))
   r = await step({ op: 'code-row', action: 'move', delta: -1, session: 'ses_main' },
                  'retry code-row move')
-  check(r.ok === true && r.seq === newSeq + 1 && r.row === 7 &&
+  check(r.ok === true && r.seq === newSeq + 1 && r.row === 10 &&
         r.row_id === 'question:form_1',
         'retry code-row move mismatch: ' + JSON.stringify(r).slice(0, 300))
   check(readFile(work, 'parser.go') === parserText,
