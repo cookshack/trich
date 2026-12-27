@@ -1235,9 +1235,10 @@ Panes have no tab strips: each non-Dir pane renders its own top modeline row
   a uniform `status_bg` fill across focused/unfocused panes with no 1px bottom
   `status_border`/`pane_focus_border` strip (todo 165, Bred `.edMl` parity);
   content has logical padding on all four edges (`HOST_MODELINE_PAD_X/Y`: left
-  and right insets plus smaller mode/save/close icon slots and shifted text
-  baseline so icons/text clear the row edges); focus is conveyed by
-  `text_emph` text/icons and the unrelated pane outer
+  and right insets, smaller 9px mode/save icon slots centered below the
+  focused-pane top chrome so the icon clears both top and bottom edges, and
+  text baseline shifted down 2 logical px to clear the focus bar); focus is
+  conveyed by `text_emph` text/icons and the unrelated pane outer
   focus borders/dividers remain. Visible
   labels carry only the buffer name/title (plus ` [disk]` when that pane's
   editable buffer is modified on disk); a leading service mode-name prefix
@@ -1703,7 +1704,8 @@ arrow at the line start (`▾` open, `▸` closed, `➔` when there are no detai
 emphasises the leading tool word/phrase (`leadingWord`: up to a stated colon
 phrase or the first word) in `text_emph`, and makes both the arrow and leading
 word clickable to toggle the call's diff/output/error detail rows via service
-`code-row action:"toggle-details"`; details default open in full thinking mode
+`code-row action:"toggle-details"` (both arrow and leading word show the hand
+pointer cursor); details default open in full thinking mode
 and closed in mid mode, with explicit toggles persisting like Bred's
 `code-details-open`/`code-closed`. Tool rows anchor their arrow/handle like
 message rows while output rows still scroll horizontally. Agent names show

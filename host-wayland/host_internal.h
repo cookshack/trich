@@ -179,7 +179,7 @@ typedef struct {
 #define HOST_ML_ICON_COLS 2
 /* Logical padding inside every per-pane modeline row (all four edges). */
 #define HOST_MODELINE_PAD_X 2
-#define HOST_MODELINE_PAD_Y 1
+#define HOST_MODELINE_PAD_Y 2
 
 /* Every pane renders one per-buffer modeline row at its top, above that
  * pane's content rows (both service split panes and core/legacy fallback). */

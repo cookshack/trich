@@ -369,8 +369,8 @@ function checkRow(label, im, ml, theme, scale, opts) {
     if (countRectNon(im, icon, pal.bg) <= 0)
       fail(label + ' mode icon not visible: ' + ml)
     // Modeline content is padded at top/bottom/left/right within the fill.
-    if (icon.y - p.y < 4 * scale ||
-        (p.y + p.h) - (icon.y + icon.h) < 4 * scale)
+    if (icon.y - p.y < 3 * scale ||
+        (p.y + p.h) - (icon.y + icon.h) < 3 * scale)
       fail(label + ' mode icon vertical padding too small: ' + ml)
     if (icon.x - p.x < 8 * scale)
       fail(label + ' mode icon left padding too small: ' + ml)

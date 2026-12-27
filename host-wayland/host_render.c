@@ -12,6 +12,7 @@ static void host_log_modeline(Host *h);
 static HostColor host_code_nb3_color(const HostPalette *pal);
 static int host_code_time_hover_row(const Host *h);
 static int host_digits_for_lines(int line_count);
+static int host_pane_focus_top_height(const Host *h);
 static int host_gutter_cols_for_line_count(int line_count);
 
 
@@ -4010,6 +4011,7 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
   char dir[1024];
   int editable = 0;
   int is_code = 0;
+  int focus_top = 0;
 
   if (!h || !p || !g || h->line_h <= 0 || h->cell_w <= 0.0)
     return 0;
@@ -4067,13 +4069,18 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
   g->icon_h = g->icon_w > 0 && icon_size <= pane_y1 - pane_y0 ? icon_size : 0;
   if (g->icon_h <= 0)
     g->icon_w = 0;
+  if (!v || (p->id && v->active_pane && strcmp(p->id, v->active_pane) == 0))
+    focus_top = host_pane_focus_top_height(h);
   if (g->icon_w > 0) {
+    int content_y0 = pane_y0 + (focus_top < pane_y1 - pane_y0 ? focus_top : 0);
+    int content_h = pane_y1 - content_y0;
+
     g->icon_x = left + (slot - icon_size) / 2;
     if (g->icon_x < pane_x0)
       g->icon_x = pane_x0;
     if (g->icon_x + g->icon_w > pane_x1)
       g->icon_w = pane_x1 - g->icon_x;
-    g->icon_y = pane_y0 + (line_h - icon_size) / 2;
+    g->icon_y = content_y0 + (content_h > icon_size ? (content_h - icon_size) / 2 : 0);
   }
   else {
     g->icon_x = pane_x1;
@@ -4768,8 +4775,9 @@ static double host_modeline_baseline(const Host *h,
                                      const HostModelineGeom *g) {
   int s = h && h->scale > 0 ? h->scale : 1;
 
-  return (double)g->row_y0 + (double)h->ascent_px -
-         (double)HOST_MODELINE_PAD_Y * (double)s;
+  /* Two logical px below the old baseline so focused-pane top chrome does
+   * not eat the text padding; bottom descenders still clear the row edge. */
+  return (double)g->row_y0 + (double)h->ascent_px + 2.0 * (double)s;
 }
 
 static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
@@ -4801,7 +4809,7 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
                      g->code_docker_x + g->code_docker_w, g->row_y1,
                      pal->background);
     icx = g->code_docker_x + pad;
-    icy = g->row_y0 + (g->row_y1 - g->row_y0 - icon_size) / 2;
+    icy = g->icon_y;
     host_draw_code_ml_icon(h, b, HOST_CODE_ML_DOCKER, icx, icy, icon_size,
                            s, c, g->pane_x0, g->row_y0, g->pane_x1,
                            g->row_y1);
@@ -4822,7 +4830,7 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
                      g->code_agent_x + g->code_agent_w, g->row_y1,
                      pal->background);
     icx = g->code_agent_x + pad;
-    icy = g->row_y0 + (g->row_y1 - g->row_y0 - icon_size) / 2;
+    icy = g->icon_y;
     (void)icy;
     /* Bred agent icon: Unicode ⚡ (U+26A1) beside build/plan. */
     draw_text_run(h, b, HOST_CODE_AGENT_GLYPH, 3,
@@ -4844,7 +4852,7 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
                      g->code_plus_x + g->code_plus_w, g->row_y1,
                      pal->background);
     icx = g->code_plus_x + (g->code_plus_w - icon_size) / 2;
-    icy = g->row_y0 + (g->row_y1 - g->row_y0 - icon_size) / 2;
+    icy = g->icon_y;
     host_draw_code_ml_icon(h, b, HOST_CODE_ML_PLUS, icx, icy, icon_size, s,
                            c, g->pane_x0, g->row_y0, g->pane_x1, g->row_y1);
   }
@@ -4856,7 +4864,7 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
                      g->code_think_x + g->code_think_w, g->row_y1,
                      pal->background);
     icx = g->code_think_x + (g->code_think_w - icon_size) / 2;
-    icy = g->row_y0 + (g->row_y1 - g->row_y0 - icon_size) / 2;
+    icy = g->icon_y;
     host_draw_code_ml_icon(h, b, HOST_CODE_ML_THINKING, icx, icy, icon_size,
                            s, c, g->pane_x0, g->row_y0, g->pane_x1,
                            g->row_y1);
@@ -4869,7 +4877,7 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
                      g->code_up_x + g->code_up_w, g->row_y1,
                      pal->background);
     icx = g->code_up_x + (g->code_up_w - icon_size) / 2;
-    icy = g->row_y0 + (g->row_y1 - g->row_y0 - icon_size) / 2;
+    icy = g->icon_y;
     host_draw_code_ml_icon(h, b, HOST_CODE_ML_UP, icx, icy, icon_size, s,
                            c, g->pane_x0, g->row_y0, g->pane_x1, g->row_y1);
   }
@@ -4881,7 +4889,7 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
                      g->code_down_x + g->code_down_w, g->row_y1,
                      pal->background);
     icx = g->code_down_x + (g->code_down_w - icon_size) / 2;
-    icy = g->row_y0 + (g->row_y1 - g->row_y0 - icon_size) / 2;
+    icy = g->icon_y;
     host_draw_code_ml_icon(h, b, HOST_CODE_ML_DOWN, icx, icy, icon_size, s,
                            c, g->pane_x0, g->row_y0, g->pane_x1, g->row_y1);
   }

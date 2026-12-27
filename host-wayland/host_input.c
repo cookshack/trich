@@ -9452,10 +9452,25 @@ static int host_cursor_desired_kind(Host *h) {
             const ServiceRow *row = r >= 0 && r < g.content_rows
                 ? service_entry_row_at(ae, li) : NULL;
 
-            /* Hand cursor only on rows with clickable actions/chips; normal
-             * transcript text, agent/model metadata and status keep default. */
+            /* Hand cursor on rows with clickable actions/chips and on a
+             * tool row's disclosure arrow/leading word handle; normal
+             * transcript text, metadata and status keep default. */
             if (row && row->n_actions > 0)
               return HOST_CURSOR_KIND_POINTER;
+            if (row && row->kind && strcmp(row->kind, "tool") == 0 &&
+                row->tool_details && row->tool_details[0]) {
+              const char *line = host_entry_line_for_render(h, ae, li);
+              size_t llen = line ? strlen(line) : 0;
+              int wlen = host_code_tool_word_bytes(line, llen);
+              int wcols = (wlen > 0 && (size_t)wlen <= llen)
+                              ? display_width_segment(line, (size_t)wlen, NULL)
+                              : 0;
+              int col = (int)floor(((double)bx - (double)g.text_x0) /
+                                   h->cell_w);
+
+              if (col >= 0 && col < HOST_CODE_TOOL_PREFIX_COLS + wcols)
+                return HOST_CURSOR_KIND_POINTER;
+            }
           }
           return HOST_CURSOR_KIND_DEFAULT;
         }

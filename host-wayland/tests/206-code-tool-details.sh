@@ -19,9 +19,9 @@ printf 'package parser\n' >"$C206_WORK/parser.go"
 cat >"$C206_FIXTURE" <<'FIX'
 {"type":"server.connected","data":{}}
 {"type":"session.created","data":{"sessionID":"ses_main","title":"Tool details","agent":"build"}}
-{"type":"session.tool.input.started","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_1","name":"read"},"created":1700000000000}
-{"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_1","name":"read","input":{"filePath":"parser.go","line":3}},"created":1700000000000}
-{"type":"session.tool.success","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_1","name":"read","content":[{"type":"text","text":"line one\nline two"}]},"created":1700000000000}
+{"type":"session.tool.input.started","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_1","name":"bash"},"created":1700000000000}
+{"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_1","name":"bash","input":{"command":"echo hi"}},"created":1700000000000}
+{"type":"session.tool.success","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_1","name":"bash","content":[{"type":"text","text":"line one\nline two"}]},"created":1700000000000}
 {"type":"session.idle","data":{"sessionID":"ses_main"}}
 FIX
 "$GO_WRAPPER" --service socket --runtime-dir "$C206_RT" --work "$C206_WORK" \
@@ -83,6 +83,9 @@ fs.writeFileSync(scriptFile, [
   'click-at ' + arrowX + ' ' + toolY,
   'click-at ' + wordX + ' ' + toolY,
   'click-at ' + wordX + ' ' + toolY,
+  'cursor-probe ' + arrowX + ' ' + toolY,
+  'cursor-probe ' + wordX + ' ' + toolY,
+  'cursor-probe ' + fx(textX0 + 9.5 * cell) + ' ' + toolY,
 ].join('\n') + '\n')
 fs.writeFileSync(geomFile, JSON.stringify({
   scale, cell, lineH, textX0,
@@ -126,6 +129,13 @@ if (toggles.length !== 4)
 const reqs = lines.filter(l => /op=code-row .*"action":"toggle-details","row_id":"part:call_1"/.test(l))
 if (reqs.length !== 4)
   fail('expected 4 toggle-details requests, got ' + reqs.length)
+const cursors = lines.filter(l => /^info host_cursor .* source=probe /.test(l))
+if (cursors.filter(l => / kind=pointer /.test(l)).length !== 2)
+  fail('expected hand cursor on tool arrow and leading word only: ' +
+       JSON.stringify(cursors))
+if (cursors.filter(l => / kind=default /.test(l)).length !== 1)
+  fail('expected default cursor over remaining tool label: ' +
+       JSON.stringify(cursors))
 function readPPM(file) {
   const d = fs.readFileSync(file)
   if (d.toString('ascii', 0, 2) !== 'P6') fail('bad PPM magic ' + file)
