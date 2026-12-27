@@ -174,13 +174,14 @@ one(step(2).statuses, /^info host_status text="Host prompt \[compile\]: /,
 one(step(2).uitext, /kind=prompt-panel text="Compile Command in [^"]*\/sub" source=render$/,
     null, 'compile panel clean ui title')
 const g2 = p2[p2.length - 1]
-const lineH = field(g2, 'input_y') - field(g2, 'header_y')
+const headerH = field(g2, 'input_y') - field(g2, 'header_y')
+const lineH = field(g2, 'content_y') - field(g2, 'input_y')
 const panelY = field(g2, 'y'), panelX = field(g2, 'x')
 const panelW = field(g2, 'w'), panelH = field(g2, 'h')
 const inputX = field(g2, 'input_x'), inputW = field(g2, 'input_w')
 const cursorX0 = field(g2, 'cursor_x')
 const inputRowY = field(g2, 'input_y')
-if (!(panelW > 400 && panelH === 2 * lineH))
+if (!(panelW > 400 && headerH > lineH && panelH === headerH + lineH))
   fail('compile panel not multi-row/full width: ' + [ panelW, panelH, lineH ].join(','))
 if (!(inputX === panelX && inputW >= panelW))
   fail('compile input field not full panel width: ' + [ inputX, inputW, panelX, panelW ].join(','))
@@ -280,6 +281,7 @@ function field(name) {
 }
 const panelX = field('x'), panelY = field('y'), panelW = field('w'), panelH = field('h')
 const headerY = field('header_y'), inputY = field('input_y')
+const headerH = inputY - headerY
 const inputX = field('input_x'), inputW = field('input_w')
 const cursorX = field('cursor_x')
 const stepFile = n => steps + '/step-' + String(n).padStart(2, '0') + '.ppm'
@@ -293,8 +295,9 @@ const bg = [ 0, 43, 54 ], statusBg = [ 21, 65, 75 ], promptBg = [ 8, 64, 72 ]
 // cursor is the same orange as the active-line/current-gutter accent.
 const cursorColor = [ 220, 50, 47 ], textEmph = [ 253, 246, 227 ]
 const promptBorder = [ 38, 139, 210 ]
-const hdrCount = count(open, statusBg, panelX, headerY, panelX + panelW, headerY + lineH)
-if (hdrCount < panelW * lineH * 0.5)
+const hdrCount = count(open, statusBg, panelX, headerY, panelX + panelW,
+                        headerY + headerH)
+if (hdrCount < panelW * headerH * 0.5)
   fail('compile panel header fill missing count=' + hdrCount)
 if (count(open, promptBg, inputX, inputY, inputX + inputW, inputY + lineH) < inputW * lineH * 0.3)
   fail('compile input field fill missing/distinct')
@@ -310,7 +313,7 @@ const panelBottomCount = count(open, promptBorder, panelX, panelY + panelH - 1,
   panelX + panelW, panelY + panelH)
 if (panelBottomCount !== panelW)
   fail('panel single bottom border missing count=' + panelBottomCount + ' want=' + panelW)
-if (!eq(px(open, panelX + panelW - 2, headerY + lineH - 1), statusBg))
+if (!eq(px(open, panelX + panelW - 2, headerY + headerH - 1), statusBg))
   fail('header divider border still drawn: ' + px(open, panelX + panelW - 2, headerY + lineH - 1))
 // Cursor bar inside the input field at initial column; excludes vertical text padding.
 const innerY0 = inputY + 4, innerY1 = inputY + lineH - 4
@@ -1008,10 +1011,12 @@ for (const [name, W, H] of [['layout-narrow', 320, 200], ['layout-tiny', 320, 11
   const x = field(panel, 'x'), y = field(panel, 'y')
   const w = field(panel, 'w'), h = field(panel, 'h')
   const shiftRows = field(panel, 'content_shift') / vp.lineH
-  const panelRows = field(panel, 'h') / vp.lineH
-  if (!(field(panel, 'header_rows') + field(panel, 'input_rows') +
-        field(panel, 'under_rows') === panelRows) ||
-      !(shiftRows === panelRows - 1))
+  const totalRows = field(panel, 'header_rows') + field(panel, 'input_rows') +
+    field(panel, 'under_rows')
+  const headerExtra = field(panel, 'header_rows')
+    ? field(panel, 'input_y') - field(panel, 'header_y') - vp.lineH : 0
+  if (!(field(panel, 'h') === totalRows * vp.lineH + headerExtra) ||
+      !(shiftRows === totalRows - 1))
     fail(name + ' panel row partition mismatch: ' + panel)
   if (!(field(panel, 'input_rows') === 1)) fail(name + ' missing input row on small pane')
   if (!(x >= 0 && x + w <= W * vp.scale && y >= vp.contentTop &&

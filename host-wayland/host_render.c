@@ -12,7 +12,7 @@ static void host_log_modeline(Host *h);
 static HostColor host_code_nb3_color(const HostPalette *pal);
 static int host_code_time_hover_row(const Host *h);
 static int host_digits_for_lines(int line_count);
-static int host_pane_focus_top_height(const Host *h);
+int host_pane_focus_top_height(const Host *h);
 static int host_gutter_cols_for_line_count(int line_count);
 
 
@@ -11856,7 +11856,7 @@ static void host_draw_dir_row(Host *h, ShmBuffer *b,
 /* Trich's active pane draws an inset nb0 top bar (Electron Bred
  * `.frame.current > .paneWW.current { box-shadow: inset 0 0.2rem var(--clr-nb0) }`).
  * Approximate 0.2rem from the scaled host font size, minimum 1px. */
-static int host_pane_focus_top_height(const Host *h) {
+int host_pane_focus_top_height(const Host *h) {
   int s = h && h->scale > 0 ? h->scale : 1;
   int font_px = h && h->opt.size_px > 0 ? h->opt.size_px : 16;
   int top = (int)llround((double)font_px * 0.2 * (double)s);
@@ -14503,13 +14503,22 @@ static void draw_prompt_panel(Host *h, ShmBuffer *b) {
                           pal->text_emph, g.x0, g.header_y0, g.x1,
                           g.header_y1);
     if (g.title[0] && g.text_x1 > g.text_x) {
+      int top_panel = !host_prompt_panel_bottom_kind(h);
       double baseline = (double)g.header_y0 + (double)h->ascent_px;
 
+      if (top_panel)
+        baseline += (double)((s + 1) / 2);
       if (baseline > (double)g.header_y1)
         baseline = (double)g.header_y1;
-      draw_text_run(h, b, g.title, strlen(g.title), (double)g.text_x,
-                    baseline, g.text_x, g.header_y0, g.text_x1, g.header_y1,
-                    pal->text_emph, 0);
+      if (top_panel)
+        draw_text_run_modeline(h, b, g.title, strlen(g.title),
+                               (double)g.text_x, baseline, g.text_x,
+                               g.header_y0, g.text_x1, g.header_y1,
+                               pal->text_emph);
+      else
+        draw_text_run(h, b, g.title, strlen(g.title), (double)g.text_x,
+                      baseline, g.text_x, g.header_y0, g.text_x1, g.header_y1,
+                      pal->text_emph, 0);
     }
   }
   if (g.input_rows > 0) {

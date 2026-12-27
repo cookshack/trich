@@ -3286,6 +3286,7 @@ int host_pane_modeline_y0(const Host *h, const ServicePane *p);
 int host_local_content_rows(const Host *h);
 int host_local_content_y0(const Host *h);
 int host_modeline_row_height(const Host *h);
+int host_pane_focus_top_height(const Host *h);
 int host_pane_modeline_geom(const Host *h, const ServiceView *v,
                             const ServicePane *p, int pane_x0, int pane_y0,
                             int pane_x1, int pane_y1,

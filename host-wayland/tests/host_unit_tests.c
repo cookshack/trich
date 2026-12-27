@@ -1800,11 +1800,10 @@ static void test_prompt_panel_geom(void) {
   CHECK_INT(g.under_rows, 0, "compile panel no under rows");
   CHECK_INT(g.content_shift_rows, 1, "panel content shift rows");
   CHECK_INT(g.content_shift, 19, "panel content shift pixels");
-  CHECK_INT(g.y1 - g.y0, 38, "panel height two rows");
+  CHECK_INT(g.y1 - g.y0, 40, "panel height two rows plus header pad");
   CHECK_INT(g.x0, 8, "panel full content width x0");
   CHECK_INT(g.x1, 792, "panel full content width x1");
-  CHECK_INT(g.content_y0, g.y0 + g.content_shift + 19,
-            "panel content below");
+  CHECK_INT(g.content_y0, g.y1, "panel content below");
   CHECK_INT(g.content_rows, 17, "panel reduces content rows");
   CHECK_INT(g.cursor_col, 5, "panel cursor display col");
   CHECK_INT(g.scroll_col, 0, "panel initial no horizontal scroll");

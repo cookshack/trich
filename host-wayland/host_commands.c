@@ -815,6 +815,9 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
   int pane_x0, pane_y0, pane_x1, pane_y1;
   int x0, x1, y_start, y_limit;
   int rows;
+  int panel_h;
+  int header_h;
+  int top_extra;
   int header_rows, input_rows, under_rows;
   int shift_rows;
   int avail;
@@ -909,6 +912,10 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
   rows = shift_rows + (host_prompt_panel_bottom_kind(h) ? 0 : 1);
   if (rows < 1)
     return 0;
+  top_extra = (!host_prompt_panel_bottom_kind(h) && rows >= 2)
+                  ? HOST_MODELINE_EXTRA_Y * s : 0;
+  panel_h = rows * line_h + top_extra;
+  header_h = line_h + (!host_prompt_panel_bottom_kind(h) ? top_extra : 0);
   g->pane_x0 = pane_x0;
   g->pane_y0 = pane_y0;
   g->pane_x1 = pane_x1;
@@ -917,13 +924,13 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
   g->x1 = x1;
   if (host_prompt_panel_bottom_kind(h)) {
     g->y1 = y_limit;
-    g->y0 = y_limit - rows * line_h;
+    g->y0 = y_limit - panel_h;
     if (g->y0 < y_start)
       g->y0 = y_start;
   }
   else {
     g->y0 = y_start;
-    g->y1 = y_start + rows * line_h;
+    g->y1 = y_start + panel_h;
     if (g->y1 > y_limit)
       g->y1 = y_limit;
   }
@@ -938,7 +945,7 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
   else {
     g->content_shift_rows = shift_rows;
     g->content_shift = shift_rows * line_h;
-    g->content_y0 = y_start + rows * line_h;
+    g->content_y0 = g->y1;
     if (g->content_y0 > y_limit)
       g->content_y0 = y_limit;
   }
@@ -959,16 +966,14 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
   g->input_rows = input_rows;
   g->under_rows = under_rows;
   g->header_y0 = g->y0;
-  g->header_y1 = g->y0 + header_rows * line_h;
+  g->header_y1 = g->y0 + (header_rows ? header_h : 0);
   if (g->header_y1 > g->y1)
     g->header_y1 = g->y1;
-  g->input_y0 = g->y0 + header_rows * line_h;
+  g->input_y0 = g->header_y1;
   g->input_y1 = g->input_y0 + input_rows * line_h;
   if (g->input_y1 > g->y1)
     g->input_y1 = g->y1;
-  g->under_y0 = g->y0 + (header_rows + input_rows) * line_h;
-  if (g->under_y0 > g->y1)
-    g->under_y0 = g->y1;
+  g->under_y0 = g->input_y1;
   g->under_y1 = g->y1;
   g->input_x0 = g->x0;
   g->input_x1 = g->x1;
@@ -988,15 +993,33 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
                                sizeof(g->icon_name));
   if (header_rows) {
     int icon_h = g->header_y1 - g->header_y0;
+    int top_panel = !host_prompt_panel_bottom_kind(h);
+    int focus_top = top_panel ? host_pane_focus_top_height(h) : 0;
+    int content_y0;
+    int content_h;
 
-    g->icon_w = icon_h - 4 * s;
-    if (g->icon_w < 6)
-      g->icon_w = icon_h > 6 ? icon_h : 6;
+    if (focus_top > icon_h)
+      focus_top = icon_h;
+    content_y0 = g->header_y0 + focus_top;
+    content_h = icon_h - focus_top;
+    if (top_panel) {
+      g->icon_w = h->line_h - 6 * s;
+      if (g->icon_w < 6)
+        g->icon_w = 6 > icon_h ? icon_h : 6;
+    }
+    else {
+      g->icon_w = icon_h - 4 * s;
+      if (g->icon_w < 6)
+        g->icon_w = icon_h > 6 ? icon_h : 6;
+    }
+    if (g->icon_w > content_h)
+      g->icon_w = content_h > 0 ? content_h : 1;
     if (g->icon_w > icon_h)
       g->icon_w = icon_h;
     g->icon_h = g->icon_w;
     g->icon_x = g->x0 + 6 * s;
-    g->icon_y = g->header_y0 + (icon_h - g->icon_h) / 2;
+    g->icon_y = content_y0 +
+                (content_h > g->icon_h ? (content_h - g->icon_h) / 2 : 0);
     if (g->icon_x + g->icon_w > g->x1)
       g->icon_w = g->x1 > g->icon_x ? g->x1 - g->icon_x : 0;
     g->text_x = g->icon_x + g->icon_w + 5 * s;

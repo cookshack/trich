@@ -6197,7 +6197,9 @@ pane only (split siblings keep their own content position):
   `Shell Command in <dir>` using the active buffer's current directory,
   `Open file`, `Open directory`, `Save as`, `Filter directory`, `Code Prompt`,
   `New Code Session`, etc. No `Host prompt [kind]:` diagnostic prefix is
-  drawn.
+  drawn. Top-anchored prompt headers use the same padded modeline strip height
+  and 7/8-size text baseline as the pane modeline, leaving clear space below
+  the focused-pane top chrome and above/below the prompt title.
 - **Full-width input row**: own palette fill (`prompt_bg`, distinct from the
   `background` panel/buffer and `status_bg` header; modern-light derives a
   distinct input fill when its `prompt_bg` equals `status_bg`) with no input
