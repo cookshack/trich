@@ -105,7 +105,7 @@ focus ses_main
 key Enter
 text active prompt
 key Enter
-key q
+command run answer question
 text scope=all
 key Enter
 key C-x C-c

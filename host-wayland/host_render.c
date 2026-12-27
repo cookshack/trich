@@ -1294,6 +1294,104 @@ void draw_text_run(Host *h, ShmBuffer *b, const char *text, size_t len,
 }
 
 
+/* Modeline text is horizontally laid out on the same cell grid as every other
+ * row, but rasterized slightly smaller so ascenders and descenders keep clear
+ * top/bottom padding inside the single line_h modeline row (including below
+ * the focused pane's top inset bar). Glyph advances stay unscaled so selection,
+ * dir-link hit columns and truncation keep matching the cell grid. */
+static void draw_text_run_modeline(Host *h, ShmBuffer *b, const char *text,
+                                  size_t len, double pen_x, double baseline,
+                                  int clip_x0, int clip_y0, int clip_x1,
+                                  int clip_y1, HostColor text_color) {
+  const hb_glyph_info_t *infos = NULL;
+  const hb_glyph_position_t *positions = NULL;
+  unsigned int count = 0;
+  unsigned int i;
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int base_px = h && h->opt.size_px > 0 ? h->opt.size_px * s : 0;
+  int text_px;
+
+  if (!h || !b || len == 0 || !h->hb_font || !h->hb_buf || base_px < 1)
+    return;
+  text_px = (base_px * 7 + 4) / 8;
+  if (text_px < 1)
+    text_px = 1;
+  if (text_px >= base_px) {
+    draw_text_run(h, b, text, len, pen_x, baseline, clip_x0, clip_y0, clip_x1,
+                   clip_y1, text_color, 0);
+    return;
+  }
+  if (h->visual_collecting)
+    host_visual_note_run(h, text, len, pen_x, baseline, 1.0, clip_x0, clip_y0,
+                         clip_x1, clip_y1);
+  if (b->clip_active &&
+      host_clip_y_range_intersects(b, (int)floor(baseline) - base_px * 2,
+                                  (int)ceil(baseline) + base_px * 2) == 0)
+    return;
+  if (!host_shape_get(h, text, len, &infos, &positions, &count))
+    return;
+  if (!infos && count > 0)
+    return;
+  i = 0;
+  while (i < count) {
+    unsigned int cluster = infos[i].cluster;
+    unsigned int j = i + 1;
+    double pen_before = pen_x;
+
+    while (j < count && infos[j].cluster == cluster)
+      j++;
+    for (; i < j; i++) {
+      FT_UInt glyph_id = (FT_UInt)infos[i].codepoint;
+      uint32_t cp = 0;
+      int cp_valid = 0;
+      int missing;
+      int origin_x;
+      int origin_y;
+      double glyph_x =
+          pen_x + (double)positions[i].x_offset * h->units_to_px;
+      double glyph_y =
+          baseline - (double)positions[i].y_offset * h->units_to_px;
+      const HostGlyphEntry *ge;
+
+      pen_x += (double)positions[i].x_advance * h->units_to_px;
+      missing = host_glyph_missing(h, glyph_id, text, len, infos[i].cluster,
+                                   &cp, &cp_valid);
+      if (missing && cp_valid && cp == 0x30c4u) {
+        host_note_tsu_fallback(h);
+        host_draw_fallback_tsu(h, b, glyph_x, baseline, h->cell_w,
+                               (double)base_px, 0, clip_x0, clip_y0, clip_x1,
+                               clip_y1, text_color, 0);
+        continue;
+      }
+      ge = host_glyph_get(h, glyph_id, text_px);
+      if (!ge)
+        continue;
+      origin_x = (int)llround(glyph_x) + ge->left;
+      origin_y = (int)llround(glyph_y) - ge->top;
+      host_blit_glyph(h, b, ge, origin_x, origin_y, clip_x0, clip_y0, clip_x1,
+                      clip_y1, text_color, 0);
+    }
+    {
+      unsigned int cstart = cluster;
+      unsigned int cend = j < count ? infos[j].cluster : (unsigned int)len;
+      int adjust = 0;
+      int logical_width;
+
+      if (cstart >= len)
+        cstart = len ? len - 1 : 0;
+      if (cend <= cstart || cend > len)
+        cend = (unsigned int)len;
+      logical_width =
+          display_width_segment(text + cstart, (size_t)(cend - cstart),
+                                &adjust);
+      if (adjust)
+        pen_x = pen_before + (double)logical_width * h->cell_w;
+    }
+  }
+  (void)FT_Set_Pixel_Sizes(h->face, 0, (FT_UInt)base_px);
+}
+
+
 /* Draw text at a scale (larger overlays/prompts, or smaller Code message
  * metadata), optionally faux-bold by stamping each glyph with a small
  * horizontal offset. Shaping uses the normal face size/advances, then glyph
@@ -4775,9 +4873,10 @@ static double host_modeline_baseline(const Host *h,
                                      const HostModelineGeom *g) {
   int s = h && h->scale > 0 ? h->scale : 1;
 
-  /* Two logical px below the old baseline so focused-pane top chrome does
-   * not eat the text padding; bottom descenders still clear the row edge. */
-  return (double)g->row_y0 + (double)h->ascent_px + 2.0 * (double)s;
+  /* Modeline glyphs use draw_text_run_modeline (7/8-size bitmap at normal cell
+   * advances) so the baseline leaves visible top/bottom padding within the
+   * single line_h row and below focused-pane top chrome at scale 1 and 2. */
+  return (double)g->row_y0 + (double)h->ascent_px - (double)(s / 2);
 }
 
 static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
@@ -4816,11 +4915,11 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
     container = e->container_ref && e->container_ref[0]
                     ? e->container_ref : "docker";
     if (container[0])
-      draw_text_run(h, b, container, strlen(container),
-                    (double)(icx + icon_size + gap), baseline,
-                    g->code_docker_x, g->row_y0,
-                    g->code_docker_x + g->code_docker_w, g->row_y1,
-                    c, 0);
+      draw_text_run_modeline(h, b, container, strlen(container),
+                             (double)(icx + icon_size + gap), baseline,
+                             g->code_docker_x, g->row_y0,
+                             g->code_docker_x + g->code_docker_w, g->row_y1,
+                             c);
   }
   if (g->code_agent_w > 0) {
     /* Bred .code-h-right .code-agent keeps --clr-nb3 even on hover. */
@@ -4833,16 +4932,15 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
     icy = g->icon_y;
     (void)icy;
     /* Bred agent icon: Unicode ⚡ (U+26A1) beside build/plan. */
-    draw_text_run(h, b, HOST_CODE_AGENT_GLYPH, 3,
-                  (double)icx, baseline, g->code_agent_x, g->row_y0,
-                  g->code_agent_x + g->code_agent_w, g->row_y1, c, 0);
+    draw_text_run_modeline(h, b, HOST_CODE_AGENT_GLYPH, 3, (double)icx,
+                           baseline, g->code_agent_x, g->row_y0,
+                           g->code_agent_x + g->code_agent_w, g->row_y1, c);
     agent = e->agent && e->agent[0] ? e->agent : "build";
     if (agent[0])
-      draw_text_run(h, b, agent, strlen(agent),
-                    (double)(icx + icon_size + gap), baseline,
-                    g->code_agent_x, g->row_y0,
-                    g->code_agent_x + g->code_agent_w, g->row_y1,
-                    c, 0);
+      draw_text_run_modeline(h, b, agent, strlen(agent),
+                             (double)(icx + icon_size + gap), baseline,
+                             g->code_agent_x, g->row_y0,
+                             g->code_agent_x + g->code_agent_w, g->row_y1, c);
   }
   if (g->code_plus_w > 0) {
     HostColor c = g->code_hover == HOST_CODE_ML_PLUS
@@ -4935,8 +5033,9 @@ void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
     shadow = g->row_y0 + h->line_h;
     if (shadow > g->row_y1)
       shadow = g->row_y1;
-    draw_text_run(h, b, label, strlen(label), (double)g->text_x, baseline,
-                  g->text_x, g->row_y0, g->text_x1, shadow, fg, 0);
+    draw_text_run_modeline(h, b, label, strlen(label), (double)g->text_x,
+                           baseline, g->text_x, g->row_y0, g->text_x1, shadow,
+                           fg);
   }
   if (code_entry && g->code_controls)
     host_draw_code_modeline_controls(h, b, g, code_entry, focused, fg);
@@ -4952,9 +5051,10 @@ void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
       int i;
 
       if (g->dir_seg_count <= 0) {
-        draw_text_run(h, b, fit, fit_len, (double)g->dir_x, baseline,
-                      g->dir_x, g->row_y0, g->dir_x + g->dir_w, g->row_y1,
-                      pal->text_primary, 0);
+        draw_text_run_modeline(h, b, fit, fit_len, (double)g->dir_x,
+                               baseline, g->dir_x, g->row_y0,
+                               g->dir_x + g->dir_w, g->row_y1,
+                               pal->text_primary);
       }
       else {
         for (i = 0; i < g->dir_seg_count; i++) {
@@ -4970,11 +5070,12 @@ void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
           off0 = host_ml_dir_byte_at_col(fit, draw_col);
           off1 = host_ml_dir_byte_at_col(fit, sstart);
           if (off1 > off0)
-            draw_text_run(h, b, fit + off0, off1 - off0,
-                          (double)g->dir_x + (double)draw_col * h->cell_w,
-                          baseline, g->dir_x, g->row_y0,
-                          g->dir_x + g->dir_w, g->row_y1, pal->text_primary,
-                          0);
+            draw_text_run_modeline(h, b, fit + off0, off1 - off0,
+                                   (double)g->dir_x +
+                                       (double)draw_col * h->cell_w,
+                                   baseline, g->dir_x, g->row_y0,
+                                   g->dir_x + g->dir_w, g->row_y1,
+                                   pal->text_primary);
           soff0 = off1;
           soff1 = host_ml_dir_byte_at_col(fit, sstart + sw);
           if (i == hover) {
@@ -4991,19 +5092,20 @@ void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
               buf_fill_color(b, hx0, g->row_y0, hx1, g->row_y1,
                              pal->background);
             if (soff1 > soff0)
-              draw_text_run(h, b, fit + soff0, soff1 - soff0,
-                            (double)g->dir_x +
-                                (double)sstart * h->cell_w,
-                            baseline, g->dir_x, g->row_y0,
-                            g->dir_x + g->dir_w, g->row_y1, pal->text_emph,
-                            0);
+              draw_text_run_modeline(h, b, fit + soff0, soff1 - soff0,
+                                     (double)g->dir_x +
+                                         (double)sstart * h->cell_w,
+                                     baseline, g->dir_x, g->row_y0,
+                                     g->dir_x + g->dir_w, g->row_y1,
+                                     pal->text_emph);
           }
           else if (soff1 > soff0) {
-            draw_text_run(h, b, fit + soff0, soff1 - soff0,
-                          (double)g->dir_x + (double)sstart * h->cell_w,
-                          baseline, g->dir_x, g->row_y0,
-                          g->dir_x + g->dir_w, g->row_y1, pal->text_primary,
-                          0);
+            draw_text_run_modeline(h, b, fit + soff0, soff1 - soff0,
+                                   (double)g->dir_x +
+                                       (double)sstart * h->cell_w,
+                                   baseline, g->dir_x, g->row_y0,
+                                   g->dir_x + g->dir_w, g->row_y1,
+                                   pal->text_primary);
           }
           draw_col = sstart + sw;
         }
@@ -5014,11 +5116,12 @@ void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
           if (off1 > fit_len)
             off1 = fit_len;
           if (off0 < fit_len && off1 > off0)
-            draw_text_run(h, b, fit + off0, off1 - off0,
-                          (double)g->dir_x + (double)draw_col * h->cell_w,
-                          baseline, g->dir_x, g->row_y0,
-                          g->dir_x + g->dir_w, g->row_y1, pal->text_primary,
-                          0);
+            draw_text_run_modeline(h, b, fit + off0, off1 - off0,
+                                   (double)g->dir_x +
+                                       (double)draw_col * h->cell_w,
+                                   baseline, g->dir_x, g->row_y0,
+                                   g->dir_x + g->dir_w, g->row_y1,
+                                   pal->text_primary);
         }
       }
     }
@@ -5032,9 +5135,10 @@ void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
     cols = host_modeline_fit_head(mi->output_modeline, g->busy_cols, fit,
                                   sizeof(fit));
     if (cols > 0 && fit[0])
-      draw_text_run(h, b, fit, strlen(fit), (double)g->busy_x, baseline,
-                    g->busy_x, g->row_y0, g->busy_x + g->busy_w, g->row_y1,
-                    focused ? pal->text_emph : pal->text_primary, 0);
+      draw_text_run_modeline(h, b, fit, strlen(fit), (double)g->busy_x,
+                             baseline, g->busy_x, g->row_y0,
+                             g->busy_x + g->busy_w, g->row_y1,
+                             focused ? pal->text_emph : pal->text_primary);
   }
   if (g->close_present && g->close_w >= 6 && g->close_h >= 6 &&
       host_modeline_close_visible(h, g, focused)) {

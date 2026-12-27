@@ -377,7 +377,7 @@ M6Q_TOKEN_VALUE=$(cat "$M6Q_TOKEN")
 
 cat >"$M6Q_DIR/script.txt" <<'EOF'
 focus ses_q
-key q
+command run answer question
 text Alx
 key Left
 key Delete
@@ -388,13 +388,13 @@ key Backspace
 text l
 text l
 key Enter
-key q
+command run answer question
 text Targets=Unit,E2E;Note=custom note
 key Enter
-key q
+command run answer question
 text custom answer
 key Enter
-key q
+command run answer question
 text discard me
 key Escape
 code-question-cancel ses_q form_4
@@ -948,8 +948,9 @@ key k
 key y
 key a
 key n
-key q
+command run answer question
 key Escape
+key q
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
@@ -1060,6 +1061,11 @@ req(13, /op=code-permission .*"session":"ses_main","request_id":"perm_2","decisi
 req(14, /op=code-permission .*"session":"ses_main","request_id":"perm_3","decision":"reject"/)
 status(14, /status: Code: Row actions  ses_main/)
 NODE
+grep -q '^info host_bury action=bury source=key ok=1 result=ok .*buried=view-1 focus=' "$M6R_DIR/b.out" || {
+  echo "test: M6R Code q did not bury the Code buffer" >&2
+  grep '^info host_bury ' "$M6R_DIR/b.out" >&2 || true
+  exit 1
+}
 if grep -q 'window_request .*op=code-question' "$M6R_DIR/b.out"; then
   echo "test: M6R q/Escape prompt cancel sent an unexpected service question request" >&2
   grep 'window_request .*op=code-question' "$M6R_DIR/b.out" >&2 || true
@@ -1081,7 +1087,7 @@ grep '^info service_external view=view-1 ' "$M6R_DIR/b.out" | tail -n 1 | \
   grep '^info service_external view=view-1 ' "$M6R_DIR/b.out" | tail -2 >&2 || true
   exit 1
 }
-for act in 'key y' 'key a' 'key n' 'key q' 'key Escape'; do
+for act in 'key y' 'key a' 'key n' 'command run answer question' 'key Escape' 'key q'; do
   grep -q "script_step .*command=$act .*response_ok=1" "$M6R_DIR/b.out" || {
     echo "test: M6R quick key step failed: $act" >&2
     grep 'script_step ' "$M6R_DIR/b.out" >&2 || true

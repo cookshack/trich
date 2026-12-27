@@ -410,18 +410,40 @@ function checkRow(label, im, ml, theme, scale, opts) {
       w: fnum(ml, 'close_w'), h: fnum(ml, 'close_h') },
   ]
   let textInk = 0
+  let textMinY = Infinity
+  let textMaxY = -1
   for (let y = Math.floor(p.y); y < Math.ceil(p.y + p.h); y++) {
     for (let x = ix0; x < ix1; x++) {
-      if (eq(rgbAt(im, x, y), pal.bg)) continue
+      const px = rgbAt(im, x, y)
+      if (eq(px, pal.bg) || eq(px, pal.border) || eq(px, pal.focus))
+        continue
       let inSlot = false
       for (const s of slots)
         if (s.w > 0 && s.h > 0 && x >= s.x && x < s.x + s.w &&
             y >= s.y && y < s.y + s.h) inSlot = true
-      if (!inSlot) textInk++
+      if (!inSlot) {
+        textInk++
+        if (y < textMinY) textMinY = y
+        if (y > textMaxY) textMaxY = y
+      }
     }
   }
   if (textInk <= 0)
     fail(label + ' modeline label/busy/path text not visible: ' + ml)
+  // Modeline text (not just icons) keeps clear top/bottom padding within the
+  // row; focused panes also clear the top inset focus band.
+  if (fnum(ml, 'modeline_rows') > 0) {
+    const focusTopH = fnum(ml, 'focused') === 1
+      ? Math.max(1, Math.round(16 * 0.2 * scale)) : 0
+    const minTextY = p.y + focusTopH + scale
+    const maxTextY = p.y + p.h - 1 - scale
+    if (textMinY < minTextY)
+      fail(label + ' modeline text top padding too small: minY=' + textMinY +
+           ' want>=' + minTextY + ' ' + ml)
+    if (textMaxY > maxTextY)
+      fail(label + ' modeline text bottom padding too small: maxY=' + textMaxY +
+           ' want<=' + maxTextY + ' ' + ml)
+  }
 }
 function loadOut(name) {
   const lines = Fs.readFileSync(Path.join(dir, name + '.out'), 'utf8').split('\n')

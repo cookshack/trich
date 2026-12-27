@@ -381,7 +381,7 @@ done
 CG_TOKEN_VALUE=$(cat "$CG_TOKEN")
 cat >"$CG_DIR/script.txt" <<'EOF'
 focus ses_q
-key q
+command run answer question
 text discard-question
 key C-g
 key C-x C-f

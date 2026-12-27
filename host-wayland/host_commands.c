@@ -1517,6 +1517,7 @@ static const HostCommand *host_describe_find_command(const Host *h,
    * even though the registry primary key for bury is the global C-x C-b. */
   if (h->svc && strcmp(key, "q") == 0 &&
       (strcmp(surface, "dir") == 0 ||
+       strcmp(surface, "code") == 0 ||
        strcmp(surface, "processes") == 0 ||
        strcmp(surface, "markdown") == 0 ||
        strcmp(surface, "docker") == 0 ||
@@ -3830,11 +3831,10 @@ static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
     return 1;
   }
   if (strcmp(tok, "q") == 0) {
-    if (e->pending_question && e->pending_question[0] && e->session_id) {
-      host_prompt_open_question(h, e);
-      return 1;
-    }
-    return 0;
+    /* Bred Code: q is the shared bury key (answer question stays on the
+     * command/row action, not on q). */
+    (void)host_service_bury_action(h, "key");
+    return 1;
   }
   if (strcmp(tok, "Escape") == 0 || strcmp(tok, "C-g") == 0) {
     if (e->pending_question && e->pending_question[0] && e->session_id) {
@@ -8729,7 +8729,8 @@ static HostCmdResult host_cmd_code_answer_question(Host *h, const char *arg) {
     return HOST_CMD_CONTEXT;
   if (!e->pending_question || !e->pending_question[0] || !e->session_id)
     return HOST_CMD_NOOP;
-  return host_code_key(h, e, "q") ? HOST_CMD_OK : HOST_CMD_FAILED;
+  host_prompt_open_question(h, e);
+  return HOST_CMD_OK;
 }
 
 
@@ -11785,7 +11786,7 @@ static HostCmdResult host_cmd_run_source_other(Host *h, const char *arg) {
 static const HostCommand host_commands[] = {
   { "about", "Open the About help buffer", "C-h a", HOST_CTX_BOTH,
     host_cmd_about, NULL, HOST_SURF_ALL },
-  { "answer question", "Answer pending Code question", "q", HOST_CTX_SERVICE,
+  { "answer question", "Answer pending Code question", "", HOST_CTX_SERVICE,
     host_cmd_code_answer_question, NULL, HOST_SURF_CODE },
   { "ascii", "Show ASCII character table", "", HOST_CTX_BOTH,
     host_cmd_ascii, NULL, HOST_SURF_ALL },

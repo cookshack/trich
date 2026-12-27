@@ -340,7 +340,7 @@ if (step(52).title !== 'Code: Fix parser') fail('focus Code for describe')
 one(step(54).descs, /^info describe_key key="j" command="code scroll down" .*context="service" mode=code found=1$/, 'describe Code j')
 none(step(54).reqs, /./, 'describe Code j no request')
 one(step(56).descs, /^info describe_key key="C-x p" .*mode=code found=0/, 'describe Code C-x p unbound')
-one(step(58).descs, /^info describe_key key="q" command="answer question" .*mode=code found=1$/, 'describe Code q')
+one(step(58).descs, /^info describe_key key="q" command="bury" desc="Bury current buffer and switch to next" .*context="service" mode=code found=1$/, 'describe Code q bury')
 // Every describe/report/cancel/prompt step must not mutate service seq or
 // send any request/apply event; focus steps 19/43/52 are the only ones before
 // each surface block that may bump seq.
