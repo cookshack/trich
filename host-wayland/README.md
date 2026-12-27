@@ -5282,9 +5282,10 @@ Visible status text is concise: `Buffers`, `Buffers: <filter>`,
 log-safe status), with total/count/selection/scroll/truncation kept in the
 `buffers_status`/`buffers_list` logs. Rows mirror Electron `js/Buf.mjs`'s
 Buffers mode layout in bounded cells: shell/code marker (`~` for output, `@`
-for Code, blank otherwise), service view id, mode icon, mode name (`File`,
-`Dir`, `Code`, `Shell`, `Compile`), buffer name, and path/cwd/session derived
-only from the existing service view snapshot. Names/paths are bounded and control-sanitized; the list is capped
+for Code, blank otherwise), mode icon, mode name (`File`, `Dir`, `Code`,
+`Shell`, `Compile`), buffer name, and path/cwd/session derived only from the
+existing service view snapshot. The internal service view id stays in
+selection/filter/log state and is not shown as a visible list column. Names/paths are bounded and control-sanitized; the list is capped
 at 128 displayed rows from at most 1024 scanned ring entries (truncation is
 reported in status/logs). `j`/`k`, `n`/`p`, `C-n`/`C-p`, arrows, `Home`/`End`,
 and page keys (`Page_Down`/`C-v`/`Space`, `Page_Up`/`A-v`/`Backspace` in list

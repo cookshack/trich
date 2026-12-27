@@ -9390,7 +9390,7 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
   for (row = 0; row < content_rows; row++) {
     int idx = h->buflist.scroll + row;
     int row_y = content_y0 + row * h->line_h;
-    char prefix[HOST_BUFFERS_VIEW_CAP + 16];
+    char prefix[8];
     char suffix[HOST_BUFFERS_MODE_CAP + HOST_BUFFERS_NAME_CAP +
                 HOST_BUFFERS_PATH_CAP + 40];
     double baseline;
@@ -9405,8 +9405,9 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
       buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + h->line_h,
                      pal->overlay_selected_bg);
     fg = i == h->buflist.selection ? pal->text_emph : pal->text_primary;
-    snprintf(prefix, sizeof(prefix), "%c %-10.10s ",
-             rows[i].marker, rows[i].view);
+    /* The internal view id stays in logs/selection/filter state, not in
+     * the visible list: marker, mode icon, then mode/name/path. */
+    snprintf(prefix, sizeof(prefix), "%c ", rows[i].marker);
     baseline = (double)row_y + (double)h->ascent_px;
     draw_text_run(h, b, prefix, strlen(prefix), (double)(x0 + 4 * s),
                   baseline, x0, content_y0, x1, content_bottom, fg, 0);
@@ -9415,7 +9416,7 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
     if (icon_size > h->line_h - 2 * s)
       icon_size = h->line_h - 2 * s;
     icon_x = x0 + 4 * s +
-             (int)llround(13.0 * h->cell_w) +
+             (int)llround(2.0 * h->cell_w) +
              (int)llround(((double)HOST_ML_ICON_COLS * h->cell_w -
                            (double)icon_size) / 2.0);
     host_draw_mode_icon(h, b, rows[i].icon_kind, rows[i].icon_name,
@@ -9427,8 +9428,7 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
              rows[i].mode, rows[i].name, rows[i].path);
     draw_text_run(h, b, suffix, strlen(suffix),
                   (double)(x0 + 4 * s) +
-                      (double)(1 + 1 + 10 + 1 + HOST_ML_ICON_COLS) *
-                          h->cell_w,
+                      (double)(2 + HOST_ML_ICON_COLS) * h->cell_w,
                   baseline, x0, content_y0, x1, content_bottom, fg, 0);
     (void)icon_x;
   }
