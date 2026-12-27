@@ -3905,8 +3905,10 @@ has room for its modeline, one body row and footer; tiny panes clamp it hidden.
 Content rows and scrollbar bounds shorten above the footer, wheel/scrollbar/
 body clicks stay on output rows, and footer clicks are display-only no-ops
 (`info host_output_footer_pointer action=noop ...`) with no point/diagnostic
-change. Host scroll clamps for footer output panes preserve the final output
-line inside the shortened body.
+change. Service scroll/reveal clamp subtracts the same pinned footer row from output
+pane table rows, so host scroll/reveal preserves the final editable output line
+inside the shortened body (including `buffer end` on long compile/shell
+output buffers).
 
 Output modelines add a right-aligned busy/exit segment before the close slot
 (`busy`, `exit 0`, `exit <code>`, `exit err`, `exit ?`), clipped with trailing

@@ -316,6 +316,15 @@ func paneTableRowsFor(rec *serviceViewRec, paneRows int) int {
 				// scrolling entry rows.
 				tableRows--
 			}
+		case viewKindOutput:
+			// Shell/compile output panes reserve one pinned host footer row
+			// (Bred .shell-exit-w) below the scrolling output body whenever
+			// there is room for modeline+body+footer. Scroll/reveal/window
+			// clamping must use that shortened body so the editable point at
+			// buffer end stays visible (no one-row service/host mismatch).
+			if tableRows >= 2 {
+				tableRows--
+			}
 		}
 	}
 	if tableRows < 1 {
