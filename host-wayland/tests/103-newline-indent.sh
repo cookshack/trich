@@ -14,7 +14,7 @@ NI_SOCK="$NI_RUNTIME/context.sock"
 NI_TOKEN="$NI_RUNTIME/token"
 NI_CFG="$NI_DIR/profile-config.json"
 NI_STEPS="$NI_DIR/steps"
-mkdir -p "$NI_RUNTIME" "$NI_WORK" "$NI_STEPS"
+mkdir -p "$NI_RUNTIME" "$NI_WORK" "$NI_STEPS" "$NI_WORK/cmds"
 chmod 700 "$NI_RUNTIME"
 printf 'function f() {\n  foo();\n    \n}\n' >"$NI_WORK/a.js"
 printf '/**\n * hi\n * ' >"$NI_WORK/doc.js"
@@ -23,8 +23,8 @@ printf 'if (x) {' >"$NI_WORK/hook.js"
 printf 'if (x) {' >"$NI_WORK/prof.js"
 printf 'x\n' >"$NI_WORK/prof2.js"
 printf '  x' >"$NI_WORK/menu.txt"
-cat >"$NI_CFG" <<'JSON'
-{"schema":"trich-init/v1","profile":"Newline","options":{},"commands":[],"bindings":[{"key":"C-c i","command":"new line and indent"},{"key":"C-c n","command":"new line"}],"places":[],"roots":[],"warnings":[]}
+cat >"$NI_CFG" <<JSON
+{"schema":"trich-init/v1","profile":"Newline","options":{},"commands":[{"name":"go commands","kind":"go","key":"C-c m","description":"Open cmds","path":"cmds","resolved_path":"$NI_WORK/cmds","place":false}],"bindings":[{"key":"C-c i","command":"new line and indent"},{"key":"C-c n","command":"new line"},{"key":"C-c m","command":"go commands"}],"places":[],"roots":[],"warnings":[]}
 JSON
 chmod 600 "$NI_CFG"
 
@@ -193,6 +193,11 @@ key A-j
 key C-x C-f
 text crlf.txt
 key Enter
+focus ses_main
+key Enter
+text draft
+key C-c
+key m
 SCRIPT
 run_ni_host nonedit "$NI_DIR/nonedit.txt" 0
 if grep -Eq '^info edit_command command="(new line|new line and indent)"' "$NI_DIR/nonedit.out"; then
@@ -260,6 +265,11 @@ one(non, /^info host_prompt active=1 kind=code-prompt target=ses_main session=se
 one(non, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="" event=cancel$/, 'Code Enter prompt Escape cancel')
 one(non, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="line1\\nline2\\nline3" event=edit$/, 'prompt A-j/C-j insert newline')
 one(non, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="line1\\nline2\\nline3" event=cancel$/, 'prompt newline cancel keeps text')
+const panels = non.filter(l => l.startsWith('info host_prompt_panel '))
+one(panels, /^info host_prompt_panel active=1 kind=code-prompt .*header_rows=1 input_rows=3 under_rows=0 .*cursor=17 cursor_col=5 scroll_col=0 input_line=2 input_scroll=0 /, 'prompt A-j/C-j multiline panel grows and tracks cursor line')
+one(non, /^info profile_binding key="C-c m" command="go commands" source=key$/, 'Code Prompt profile binding C-c m executes')
+one(non, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="draft" event=cancel$/, 'Code Prompt C-c m cancels prompt before global command')
+one(non, /^info host_profile_command name="go commands" kind=go action=open-dir target="cmds" ok=1$/, 'Code Prompt C-c m opens profile go dir')
 const nonLine = non
 if (nonLine.some(l => /^info window_request .* op=open-file .*fields="path":"parser\.go"/.test(l)))
   fail('Code Enter sent row open-file request')

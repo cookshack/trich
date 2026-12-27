@@ -2840,6 +2840,8 @@ typedef struct {
   int cursor_x;
   int cursor_col;
   int scroll_col;
+  int input_line;
+  int input_scroll_line;
   int cursor_visible;
   int font_px;
   int header_font_px;

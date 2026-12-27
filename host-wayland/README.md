@@ -3956,7 +3956,13 @@ kill-ring/clipboard edits:
   Non-editable Code/Dir surfaces keep their existing Enter/C-j/Dir/Code
   routing (C-j/A-j stay unbound) and never send these editor commands;
   editor-backed host prompts use Enter to submit and C-j/A-j/M-j to insert a
-  local newline into the prompt text (no service `edit_command`). Focused
+  local newline into the prompt text (no service `edit_command`). Multi-line
+  prompt text grows the shared prompt panel input area up to 8 rows with
+  vertical line scrolling, per-line horizontal cursor scrolling, and
+  `host_prompt_panel` geometry fields `input_rows`, `input_line`,
+  `input_scroll`, `cursor_col`, and `scroll_col`; newlines render as real
+  line breaks instead of collapsed spaces (Code Prompt/Steer A-j stays
+  visibly multi-line). Focused
   Code/Dir key handling consumes/shrugs without `edit_command` or a service
   apply event. Editable shell/compile output views use the same editops/keys
   (with the mode overrides above).
@@ -5789,14 +5795,20 @@ special-buffer split/dismiss semantics:
   bindings, yes/no `y/n/c` answers, About/Options/Buffers/Man/VC/Messages/
   Docker/Samples/Describe/Describe Cmd navigation/edit/scroll, Describe
   Key/ASCII scroll/source/refresh, and core/slice editing shortcuts.
-  Profile bindings apply on special/utility/core surfaces but remain swallowed
-  inside editable prompts (prompt editing owns local keys). Global actions
-  cancel/replace a non-describe-key prompt or close the active special view
-  per the existing split/dismiss rules (service ops auto-close the active
-  pane's special view; bury uses the service ring; `C-o` keeps special views
-  visible in both split panes). Context-menu navigation owns Escape/C-g/arrows/
-  Home/End/Enter/Space and unconsumed non-global keys cancel the menu
-  (`reason=key_other`); a global chord/prefix cancels the menu first
+  Profile bindings are root/global bindings on every surface, including
+  editable prompts such as the Code Prompt (for example owner `C-c m` ->
+  `go commands` navigates to the configured profile directory from inside a
+  Code Prompt). Prompt-local prefixed editor keys (`C-x u`, `C-x C-r`, `C-x r`,
+  `C-x C-x`, `C-x t`, `C-x Tab`, `C-c ;`, `C-c C-c`, `C-c C-r`) still win over
+  a profile binding for the same sequence; all other profile bindings run
+  through `host_profile_binding_apply` after cancelling a non-describe-key
+  prompt (`host_prompt` `event=cancel`) just like the other global actions.
+  Global actions cancel/replace a non-describe-key prompt or close the active
+  special view per the existing split/dismiss rules (service ops auto-close the
+  active pane's special view; bury uses the service ring; `C-o` keeps special
+  views visible in both split panes). Context-menu navigation owns
+  Escape/C-g/arrows/Home/End/Enter/Space and unconsumed non-global keys cancel
+  the menu (`reason=key_other`); a global chord/prefix cancels the menu first
   (`reason=key_global`) and then runs globally. The y/n `y/n/c`, prompt
   mark/editor commands, and About `q/n/p`/scroll semantics are unchanged.
 - Unbound root/prefixed sequences and unknown Dir `s <key>` completions invoke

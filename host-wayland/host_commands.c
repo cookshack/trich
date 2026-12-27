@@ -649,6 +649,37 @@ static int host_prompt_panel_under_desired(const Host *h) {
 }
 
 
+/* Multi-line editable prompts (Code Prompt/Steer A-j/C-j/M-j newlines) grow
+ * the panel input area up to a bounded number of rows; single-line prompts
+ * keep the existing one-row geometry. */
+#define HOST_PROMPT_INPUT_MAX_LINES 8
+
+static int host_prompt_input_line_count(const Host *h) {
+  const char *p;
+  int n = 1;
+
+  if (!h || !h->host_prompt_active)
+    return 1;
+  if (host_prompt_code_mounts_active(h))
+    return 1;
+  for (p = h->host_prompt_text; p && *p; p++)
+    if (*p == '\n')
+      n++;
+  if (n < 1)
+    n = 1;
+  return n;
+}
+
+static int host_prompt_input_desired_rows(const Host *h) {
+  int n = host_prompt_input_line_count(h);
+
+  if (n > HOST_PROMPT_INPUT_MAX_LINES)
+    n = HOST_PROMPT_INPUT_MAX_LINES;
+  if (n < 1)
+    n = 1;
+  return n;
+}
+
 /* Number of pane-local rows the prompt panel reserves above buffer content,
  * bounded so at least one buffer row stays visible (or one row on a one-row
  * pane). Returns 0 when no panel prompt owns the pane (or p is not the active
@@ -659,6 +690,8 @@ int host_prompt_panel_shift_rows(const Host *h, const ServicePane *p) {
   int avail;
   int max_panel;
   int max_under;
+  int max_input;
+  int input_lines;
   int under;
   int rows;
 
@@ -680,11 +713,18 @@ int host_prompt_panel_shift_rows(const Host *h, const ServicePane *p) {
   if (avail < 1)
     avail = 1;
   max_panel = avail > 1 ? avail - 1 : 1;
-  max_under = max_panel > 2 ? max_panel - 2 : 0;
+  input_lines = host_prompt_input_desired_rows(h);
+  max_input = max_panel > 1 ? max_panel - 1 : 1;
+  if (input_lines > max_input)
+    input_lines = max_input;
+  if (input_lines < 1)
+    input_lines = 1;
+  max_under = max_panel > 1 + input_lines
+                  ? max_panel - 1 - input_lines : 0;
   under = host_prompt_panel_under_desired(h);
   if (under > max_under)
     under = max_under;
-  rows = 2 + under;
+  rows = 1 + input_lines + under;
   if (rows > max_panel)
     rows = max_panel;
   if (rows < 1)
@@ -986,9 +1026,13 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
       g->content_y0 = y_limit;
   }
   header_rows = rows >= 2 ? 1 : 0;
-  input_rows = rows >= 1 ? 1 : 0;
+  input_rows = host_prompt_input_desired_rows(h);
   if (header_rows + input_rows > rows)
     input_rows = rows - header_rows;
+  if (input_rows < 0)
+    input_rows = 0;
+  if (header_rows == 0 && input_rows == 0 && rows > 0)
+    input_rows = rows;
   under_rows = rows - header_rows - input_rows;
   if (under_rows < 0)
     under_rows = 0;
@@ -1076,18 +1120,39 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
     size_t tlen = strlen(text);
     size_t cursor = h->host_prompt_cursor <= tlen ? h->host_prompt_cursor
                                                   : tlen;
-    int cur_col = display_width_segment(text, cursor, NULL);
+    size_t line_start = 0;
+    size_t i;
+    int cursor_line = 0;
+    int line_count = host_prompt_input_line_count(h);
+    int input_scroll_line = 0;
+    int cur_col;
     int cols = (int)floor((double)(g->input_text_x1 - g->input_text_x0) / cw);
     int scroll_col = 0;
     int cx;
 
+    for (i = 0; i < cursor; i++) {
+      if (text[i] == '\n') {
+        cursor_line++;
+        line_start = i + 1;
+      }
+    }
+    cur_col = display_width_segment(text + line_start, cursor - line_start,
+                                    NULL);
     if (cols < 1)
       cols = 1;
     if (cur_col >= cols)
       scroll_col = cur_col - cols + 1;
+    if (input_rows > 0 && cursor_line >= input_rows)
+      input_scroll_line = cursor_line - input_rows + 1;
+    if (input_scroll_line > line_count - input_rows)
+      input_scroll_line = line_count - input_rows;
+    if (input_scroll_line < 0)
+      input_scroll_line = 0;
     g->input_cols = cols;
     g->cursor_col = cur_col;
     g->scroll_col = scroll_col;
+    g->input_line = cursor_line;
+    g->input_scroll_line = input_scroll_line;
     cx = g->input_text_x0 +
          (int)llround((double)(cur_col - scroll_col) * cw);
     if (cx < g->input_text_x0)

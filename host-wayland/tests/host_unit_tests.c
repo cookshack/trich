@@ -1884,6 +1884,33 @@ static void test_prompt_panel_geom(void) {
   CHECK_INT(g.content_shift, 0, "code prompt content shift pixels zero");
   CHECK_INT(g.content_y0, 38, "code prompt content stays at top");
   CHECK_INT(g.content_rows, 16, "code prompt still reduces content rows");
+  strcpy(h.host_prompt_text, "one\ntwo\nthree");
+  h.host_prompt_cursor = strlen(h.host_prompt_text);
+  CHECK_INT(host_prompt_panel_shift_rows(&h, NULL), 4,
+            "multiline code prompt reserves header plus three input rows");
+  CHECK_INT(host_prompt_panel_geom(&h, 800, 400, &g), 1,
+            "multiline code prompt geom valid");
+  CHECK_INT(g.header_rows, 1, "multiline code prompt keeps header row");
+  CHECK_INT(g.input_rows, 3, "multiline code prompt grows input rows");
+  CHECK_INT(g.under_rows, 0, "multiline code prompt no under rows");
+  CHECK_INT(g.y0, 381 - 4 * 19, "multiline code prompt panel grows upward");
+  CHECK_INT(g.input_y1, 381, "multiline code prompt input ends at bottom");
+  CHECK_INT(g.input_line, 2, "multiline code prompt cursor line");
+  CHECK_INT(g.input_scroll_line, 0, "multiline code prompt no vertical scroll");
+  CHECK_INT(g.cursor_col, 5, "multiline code prompt cursor column on last line");
+  CHECK_INT(g.cursor_x, g.input_text_x0 + 45,
+            "multiline code prompt cursor x from cursor line column");
+  strcpy(h.host_prompt_text, "0\n1\n2\n3\n4\n5\n6\n7\n8\n9");
+  h.host_prompt_cursor = strlen(h.host_prompt_text);
+  CHECK_INT(host_prompt_panel_shift_rows(&h, NULL), 9,
+            "multiline code prompt caps at eight input rows");
+  CHECK_INT(host_prompt_panel_geom(&h, 800, 400, &g), 1,
+            "long multiline code prompt geom valid");
+  CHECK_INT(g.input_rows, 8, "long multiline code prompt input rows capped");
+  CHECK_INT(g.input_line, 9, "long multiline cursor line");
+  CHECK_INT(g.input_scroll_line, 2, "long multiline scrolls to cursor line");
+  strcpy(h.host_prompt_text, "hello");
+  h.host_prompt_cursor = 5;
   strcpy(h.host_prompt_kind, "code-steer");
   CHECK_INT(host_prompt_panel_bottom_kind(&h), 1, "code steer anchors bottom");
   strcpy(h.host_prompt_kind, "compile");

@@ -660,7 +660,8 @@ must "$H_OUT" '^info about_status active=1 ' "About still active after pending c
 count_is "$H_OUT" '^info host_exit reason=key seq="C-x C-c"$' 1 "About pending then exit"
 must_not "$H_OUT" 'host_key_empty' "About pending/local no key_empty"
 
-# Profile binding works from special view but stays swallowed inside prompt.
+# Profile binding works from special view and prompts; global commands cancel
+# an active prompt before running.
 cat >"$GK_ROOT/about-profile.txt" <<'EOF'
 key C-h
 key a
@@ -672,15 +673,18 @@ key C-x
 key C-f
 key C-c
 key t
-key Escape
+about status
 key C-x
 key C-c
 EOF
 run_host about-profile "$GK_ROOT/about-profile.txt" --profile-config "$GK_ROOT/profile.json"
-count_is "$H_OUT" '^info profile_binding key="C-c t" command="toggle theme" source=key$' 1 "Profile binding applies on About special"
-must "$H_OUT" '^info host_command kind=execute command="toggle theme" source=key context=service ok=1 result=ok ' "Profile command executes from About"
-must "$H_OUT" '^info host_key_empty seq="C-c t" source=key ' "Profile binding swallowed in open-file prompt"
+count_is "$H_OUT" '^info profile_binding key="C-c t" command="toggle theme" source=key$' 2 "Profile binding applies on About special and open-file prompt"
+count_is "$H_OUT" '^info host_command kind=execute command="toggle theme" source=key context=service ok=1 result=ok ' 2 "Profile command executes from About and prompt"
+must "$H_OUT" '^info host_prompt active=1 kind=open-file .*event=open$' "Profile test open-file prompt opened"
+must "$H_OUT" '^info host_prompt active=1 kind=open-file .*event=cancel$' "Profile binding cancels open-file prompt before executing"
+must "$H_OUT" '^info about_status active=1 ' "About still active after profile prompt cancel"
 count_is "$H_OUT" '^info host_exit reason=key seq="C-x C-c"$' 1 "Profile test exit"
+must_not "$H_OUT" 'host_key_empty seq="C-c t"' "Profile binding no longer swallowed in prompt"
 must_not "$H_OUT" 'host_key_empty seq="C-x C-c"' "Profile test quit not key_empty"
 stop_svc
 

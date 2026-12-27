@@ -10,8 +10,9 @@ set -eu
 # transpose, quoted insert, UTF-8 self insert, C-u clear, shell/compile
 # prompts (including shell command in buffer submission), open-file/open-dir/
 # save-as/dir-filter/goto-line/code-prompt editor bindings and history,
-# pending C-x/C-c prefixes resolved inside prompts without profile/global or
-# service leaks, clipboard normalization, C-g/Escape active-mark vs cancel
+# pending C-x/C-c prefixes resolved inside prompts (prompt-local editor keys
+# win; global/profile bindings run and cancel the prompt) without service
+# leaks, clipboard normalization, C-g/Escape active-mark vs cancel
 # semantics, non-editable confirm/picker preservation, PPM diff, and
 # token/secret/window-state/workspace non-leak.
 PE_DIR="$TMP/prompt-editors"
@@ -33,7 +34,7 @@ done
 mkdir -p "$PE_WORK/subdir"
 printf 'sub\n' >"$PE_WORK/subdir/inner.txt"
 cat >"$PE_DIR/profile.json" <<'EOF'
-{"schema":"trich-init/v1","profile":"PromptEditor","options":{},"commands":[],"bindings":[{"key":"C-c p","command":"pane next or split"}],"places":[],"roots":[],"warnings":[]}
+{"schema":"trich-init/v1","profile":"PromptEditor","options":{},"commands":[],"bindings":[{"key":"C-c p","command":"toggle theme"}],"places":[],"roots":[],"warnings":[]}
 EOF
 
 "$GO_WRAPPER" --service socket --runtime-dir "$PE_RUNTIME" \
@@ -653,6 +654,7 @@ key C-x
 key C-x
 key C-c
 key p
+key Enter
 key C-c
 key ;
 key C-x
@@ -728,38 +730,41 @@ function none(list, re, desc) {
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
 const count = Object.keys(steps).length
-if (count !== 33) fail('expected 33 prefix/clip steps, got ' + count)
+if (count !== 34) fail('expected 34 prefix/clip steps, got ' + count)
 const norm = 'PE_CLIP_SECRET_087 value'
 const rawLen = norm.length
 // C-x u / C-x C-r undo/redo inside code-prompt; mark exchange no mark no-op.
 one(step(5).prompts, /kind=code-prompt .*text="" event=edit$/, 'C-x u undo in prompt')
 one(step(7).prompts, /kind=code-prompt .*text="abc" event=edit$/, 'C-x C-r redo in prompt')
 none(step(9).prompts, /event=(edit|cancel)/, 'C-x C-x no-mark no-op')
-// C-c p profile binding is swallowed inside the prompt; C-c ; structured no-op.
-one(step(11).keys, /^info host_key_empty seq="C-c p" source=key context=service .*reason=no_command$/, 'C-c p swallowed')
-none(step(11).profiles, /profile_binding/, 'C-c p profile leak')
-none(step(11).commands, /host_command/, 'C-c p command leak')
-none(step(13).prompts, /event=(edit|cancel)/, 'C-c ; structured no-op')
+// C-c p profile binding runs globally from the prompt and cancels it;
+// C-c ; remains a prompt-local structured no-op after reopening.
+one(step(11).profiles, /^info profile_binding key="C-c p" command="toggle theme" source=key$/, 'C-c p profile binding applies in prompt')
+one(step(11).commands, /^info host_command kind=execute command="toggle theme" source=key context=service ok=1 result=ok /, 'C-c p command executes in prompt')
+one(step(11).prompts, /kind=code-prompt .*text="abc" event=cancel$/, 'C-c p cancels prompt before global command')
+none(step(11).keys, /C-c p/, 'C-c p not key_empty')
+one(step(12).prompts, /^info host_prompt active=1 kind=code-prompt .*text="" event=open$/, 'prompt reopened after global binding')
+none(step(14).prompts, /event=(edit|cancel)/, 'C-c ; structured no-op')
 // C-x z is unbound inside the prompt and does not leak or close it.
-one(step(15).keys, /^info host_key_empty seq="C-x z" source=key context=service .*reason=no_command$/, 'C-x z swallowed')
-one(step(16).prompts, /kind=code-prompt .*text="" event=edit$/, 'prompt alive after C-x z')
-none(step(15).events, /C-x z/, 'C-x z no service event')
+one(step(16).keys, /^info host_key_empty seq="C-x z" source=key context=service .*reason=no_command$/, 'C-x z swallowed')
+none(step(17).prompts, /event=cancel/, 'prompt alive after C-x z (C-u no-op on empty)')
+none(step(16).events, /C-x z/, 'C-x z no service event')
 // Quoted insert inserts the next key literally.
-one(step(19).prompts, /kind=code-prompt .*text="clip " event=edit$/, 'C-q Space quoted')
-one(step(21).prompts, /kind=code-prompt .*text="clip X" event=edit$/, 'C-q X quoted')
-one(step(22).prompts, /kind=code-prompt .*text="clip X" event=cancel$/, 'quoted prompt cancel')
+one(step(20).prompts, /kind=code-prompt .*text="clip " event=edit$/, 'C-q Space quoted')
+one(step(22).prompts, /kind=code-prompt .*text="clip X" event=edit$/, 'C-q X quoted')
+one(step(23).prompts, /kind=code-prompt .*text="clip X" event=cancel$/, 'quoted prompt cancel')
 // open-file prompt prefix handling and cancel.
-one(step(23).prompts, /^info host_prompt active=1 kind=open-file .*text="" event=open$/, 'open-file open')
-one(step(27).prompts, /kind=open-file .*text="draft secret" event=cancel$/, 'open-file cancel')
-none(step(26).events, /C-x z/, 'open-file C-x z no event')
+one(step(24).prompts, /^info host_prompt active=1 kind=open-file .*text="" event=open$/, 'open-file open')
+one(step(28).prompts, /kind=open-file .*text="draft secret" event=cancel$/, 'open-file cancel')
+none(step(27).events, /C-x z/, 'open-file C-x z no event')
 // Clipboard paste normalization and log metadata/no secret leak.
-one(step(29).prompts, /^info host_prompt active=1 kind=shell target= session= text="" event=open$/, 'shell prompt open')
-one(step(30).pastes, new RegExp('^info host_prompt_paste kind=shell source=key origin=internal action=paste ok=1 bytes=' + rawLen + ' inserted=' + rawLen + ' truncated=0 cursor=' + rawLen + '$'), 'normalized paste log')
-one(step(30).prompts, /kind=shell .*text="PE_CLIP_SECRET_087 value" event=edit$/, 'normalized paste prompt text')
-one(step(32).prompts, /kind=shell .*text="secret-token-xyz" event=edit$/, 'shell secret typed')
-one(step(33).prompts, /kind=shell .*text="secret-token-xyz" event=cancel$/, 'shell secret cancel')
-// All prompt editing/prefix handling stayed host-local: only the initial
-// focus script step sent a service request; no apply/key/type events.
+one(step(30).prompts, /^info host_prompt active=1 kind=shell target= session= text="" event=open$/, 'shell prompt open')
+one(step(31).pastes, new RegExp('^info host_prompt_paste kind=shell source=key origin=internal action=paste ok=1 bytes=' + rawLen + ' inserted=' + rawLen + ' truncated=0 cursor=' + rawLen + '$'), 'normalized paste log')
+one(step(31).prompts, /kind=shell .*text="PE_CLIP_SECRET_087 value" event=edit$/, 'normalized paste prompt text')
+one(step(33).prompts, /kind=shell .*text="secret-token-xyz" event=edit$/, 'shell secret typed')
+one(step(34).prompts, /kind=shell .*text="secret-token-xyz" event=cancel$/, 'shell secret cancel')
+// Prompt editing/prefix handling stayed host-local: only the initial focus
+// script step sent a service request; no apply/key/type events.
 const reqs = Object.values(steps).flatMap(s => s.reqs)
 if (reqs.length !== 1 || !/op=focus .*"view":"view-1"/.test(reqs[0]))
   fail('unexpected service requests during prompt editing: ' + JSON.stringify(reqs))
@@ -767,7 +772,8 @@ const events = Object.values(steps).flatMap(s => s.events)
 if (events.some(l => /event=\["(key|type)"|"apply"/.test(l)))
   fail('service key/apply/type event leaked from prompt: ' + events.join('\n'))
 const profiles = Object.values(steps).flatMap(s => s.profiles)
-if (profiles.length) fail('profile binding fired during prompt: ' + profiles.join('\n'))
+if (profiles.length !== 1 || !/key="C-c p" command="toggle theme"/.test(profiles[0]))
+  fail('unexpected profile bindings during prompt test: ' + profiles.join('\n'))
 const clipboardLines = Object.values(steps).flatMap(s => s.clipboard)
 const pasteLines = Object.values(steps).flatMap(s => s.pastes)
 if (clipboardLines.some(l => l.includes('PE_CLIP_SECRET')) ||

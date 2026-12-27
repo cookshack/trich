@@ -3289,6 +3289,21 @@ static void host_global_prompt_cancel(Host *h) {
     host_prompt_clear(h, "cancel");
 }
 
+/* Profile bindings are global root bindings like Bred's Em.on(..., root):
+ * they run from prompts too. Prompt-local prefixed editor keys (C-x u,
+ * C-c ;, C-c C-c, ...) keep precedence, and executing a global binding
+ * cancels a non-describe-key prompt first, matching the other global keys. */
+static int host_profile_binding_apply_global(Host *h, const char *seq) {
+  if (!h || !seq || host_profile_binding_command(h, seq) == NULL)
+    return 0;
+  if (h->host_prompt_active) {
+    if (host_prompt_accepts_prefixed_key(h, seq))
+      return 0;
+    host_global_prompt_cancel(h);
+  }
+  return host_profile_binding_apply(h, seq, "key");
+}
+
 static int host_global_key_apply(Host *h, const char *seq) {
   if (!h || !seq || !seq[0])
     return 0;
@@ -3372,8 +3387,7 @@ static int host_global_key_apply(Host *h, const char *seq) {
     (void)host_open_describe_key(h);
     return 1;
   }
-  if (!h->host_prompt_active &&
-      host_profile_binding_apply(h, seq, "key"))
+  if (host_profile_binding_apply_global(h, seq))
     return 1;
   /* C-x C-c quit and C-x C-z quit alias are global keys from every surface:
    * like C-x C-f/C-x C-s/A-x they cancel any active prompt (describe-key
@@ -3599,8 +3613,7 @@ static int host_key_global_candidate(Host *h, const char *seq) {
     return 1;
   if (host_key_global_prefix_token(h, seq))
     return 1;
-  if (!h->host_prompt_active &&
-      host_profile_binding_command(h, seq) != NULL)
+  if (host_profile_binding_command(h, seq) != NULL)
     return 1;
   return 0;
 }
