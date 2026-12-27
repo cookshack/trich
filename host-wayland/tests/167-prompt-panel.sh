@@ -292,6 +292,7 @@ const bg = [ 0, 43, 54 ], statusBg = [ 21, 65, 75 ], promptBg = [ 8, 64, 72 ]
 // Prompt-panel cursor reuses pal->cursor; since todo 164 Solarized dark
 // cursor is the same orange as the active-line/current-gutter accent.
 const cursorColor = [ 220, 50, 47 ], textEmph = [ 253, 246, 227 ]
+const promptBorder = [ 38, 139, 210 ]
 const hdrCount = count(open, statusBg, panelX, headerY, panelX + panelW, headerY + lineH)
 if (hdrCount < panelW * lineH * 0.5)
   fail('compile panel header fill missing count=' + hdrCount)
@@ -300,7 +301,18 @@ if (count(open, promptBg, inputX, inputY, inputX + inputW, inputY + lineH) < inp
 const bgSample = px(open, inputX + Math.floor(inputW / 2), inputY + Math.floor(lineH / 2))
 if (!eq(bgSample, promptBg))
   fail('input row not using distinct prompt fill: ' + bgSample)
-// Cursor bar inside the input field at initial column; excludes border rows.
+// Bred-style calm prompt: input row has no accent border (fill-only); the
+// panel has a single prompt_border line along its bottom edge and no header
+// divider line.
+if (count(open, promptBorder, inputX, inputY, inputX + inputW, inputY + lineH - 1) !== 0)
+  fail('input row has unexpected accent border pixels')
+const panelBottomCount = count(open, promptBorder, panelX, panelY + panelH - 1,
+  panelX + panelW, panelY + panelH)
+if (panelBottomCount !== panelW)
+  fail('panel single bottom border missing count=' + panelBottomCount + ' want=' + panelW)
+if (!eq(px(open, panelX + panelW - 2, headerY + lineH - 1), statusBg))
+  fail('header divider border still drawn: ' + px(open, panelX + panelW - 2, headerY + lineH - 1))
+// Cursor bar inside the input field at initial column; excludes vertical text padding.
 const innerY0 = inputY + 4, innerY1 = inputY + lineH - 4
 if (count(open, cursorColor, cursorX, innerY0, cursorX + 2, innerY1) < Math.max(1, innerY1 - innerY0 - 1))
   fail('compile panel visible cursor bar missing at initial cursor')

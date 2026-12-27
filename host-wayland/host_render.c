@@ -14210,7 +14210,7 @@ static void draw_prompt_panel(Host *h, ShmBuffer *b) {
   const HostPalette *pal;
   HostPromptPanelGeom g;
   int s;
-  int border;
+  int pad;
   int line_h;
   size_t tlen;
   size_t cursor;
@@ -14225,25 +14225,23 @@ static void draw_prompt_panel(Host *h, ShmBuffer *b) {
     return;
   pal = host_palette(h);
   s = h->scale > 0 ? h->scale : 1;
-  border = 2 * s;
-  if (border < 1)
-    border = 1;
+  pad = 2 * s;
+  if (pad < 1)
+    pad = 1;
   line_h = g.line_h > 0 ? g.line_h : 1;
   tlen = strlen(h->host_prompt_text);
   cursor = h->host_prompt_cursor <= tlen ? h->host_prompt_cursor : tlen;
 
-  /* Panel body fill uses the active buffer background; header, input field,
-   * accent borders and under-list rows use palette tokens so the panel/input
-   * stand out while shifted content remains readable. */
+  /* Panel body fill uses the active buffer background; header, input field
+   * fill and under-list rows use palette tokens so the panel/input stand out
+   * while shifted content remains readable. The panel has one border: a
+   * single prompt_border line along its bottom edge (Bred-style). */
   buf_fill_color(b, g.x0, g.y0, g.x1, g.y1, pal->background);
   if (g.title[0])
     host_ui_text_log(h, "prompt-panel", g.title);
   if (g.header_rows > 0) {
     buf_fill_color(b, g.x0, g.header_y0, g.x1, g.header_y1,
                    pal->status_bg);
-    if (g.header_y1 - s >= g.header_y0)
-      buf_fill_color(b, g.x0, g.header_y1 - s, g.x1, g.header_y1,
-                     pal->pane_divider);
     if (g.icon_w >= 6 && g.icon_h >= 6)
       host_draw_mode_icon(h, b, g.icon_kind, g.icon_name,
                           NULL, g.icon_x, g.icon_y, g.icon_w, s,
@@ -14263,22 +14261,13 @@ static void draw_prompt_panel(Host *h, ShmBuffer *b) {
     HostColor fill = host_prompt_panel_input_fill(pal);
     int clip_x0 = g.input_text_x0;
     int clip_x1 = g.input_text_x1;
-    int clip_y0 = g.input_y0 + border;
-    int clip_y1 = g.input_y1 - border;
+    int clip_y0 = g.input_y0 + pad;
+    int clip_y1 = g.input_y1 - pad;
     double cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
     const char *text = h->host_prompt_text;
     size_t len = strlen(text);
 
     buf_fill_color(b, g.input_x0, g.input_y0, g.input_x1, g.input_y1, fill);
-    if (g.input_y1 - border >= g.input_y0) {
-      buf_fill_color(b, g.input_x0, g.input_y0, g.input_x1,
-                     g.input_y0 + border, pal->prompt_border);
-      buf_fill_color(b, g.input_x0, g.input_y1 - border, g.input_x1,
-                     g.input_y1, pal->prompt_border);
-    }
-    if (g.input_x0 + border <= g.input_x1)
-      buf_fill_color(b, g.input_x0, g.input_y0, g.input_x0 + border,
-                     g.input_y1, pal->prompt_border);
     if (clip_y1 <= clip_y0) {
       clip_y0 = g.input_y0;
       clip_y1 = g.input_y1;
@@ -14432,10 +14421,10 @@ static void draw_prompt_panel(Host *h, ShmBuffer *b) {
         cy0 = g.input_y0;
         cy1 = g.input_y1;
       }
-      if (cx < g.input_x0 + border)
-        cx = g.input_x0 + border;
-      if (cx + bw > g.input_x1 - border)
-        cx = g.input_x1 - border - bw;
+      if (cx < g.input_x0 + pad)
+        cx = g.input_x0 + pad;
+      if (cx + bw > g.input_x1 - pad)
+        cx = g.input_x1 - pad - bw;
       if (cx < g.input_x0)
         cx = g.input_x0;
       if (cx + bw <= g.input_x1)
