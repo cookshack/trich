@@ -1791,19 +1791,21 @@ static void test_prompt_panel_geom(void) {
   strcpy(h.host_prompt_text, "hello world");
   h.host_prompt_cursor = 5;
   CHECK_INT(host_prompt_panel_kind(&h), 1, "panel kind compile");
-  CHECK_INT(host_prompt_panel_shift_rows(&h, NULL), 2, "compile panel two rows");
+  CHECK_INT(host_prompt_panel_shift_rows(&h, NULL), 1,
+            "compile panel shifts one content row");
   CHECK_INT(host_prompt_panel_geom(&h, 800, 400, &g), 1,
             "compile panel geom valid");
   CHECK_INT(g.header_rows, 1, "panel header row partition");
   CHECK_INT(g.input_rows, 1, "panel input row partition");
   CHECK_INT(g.under_rows, 0, "compile panel no under rows");
-  CHECK_INT(g.content_shift_rows, 2, "panel content shift rows");
-  CHECK_INT(g.content_shift, 38, "panel content shift pixels");
+  CHECK_INT(g.content_shift_rows, 1, "panel content shift rows");
+  CHECK_INT(g.content_shift, 19, "panel content shift pixels");
   CHECK_INT(g.y1 - g.y0, 38, "panel height two rows");
   CHECK_INT(g.x0, 8, "panel full content width x0");
   CHECK_INT(g.x1, 792, "panel full content width x1");
-  CHECK_INT(g.content_y0, g.y0 + g.content_shift, "panel content below");
-  CHECK_INT(g.content_rows, 16, "panel reduces content rows");
+  CHECK_INT(g.content_y0, g.y0 + g.content_shift + 19,
+            "panel content below");
+  CHECK_INT(g.content_rows, 17, "panel reduces content rows");
   CHECK_INT(g.cursor_col, 5, "panel cursor display col");
   CHECK_INT(g.scroll_col, 0, "panel initial no horizontal scroll");
   CHECK_INT(g.cursor_x, g.input_text_x0 + 45, "panel cursor pixel position");
@@ -1843,12 +1845,13 @@ static void test_prompt_panel_geom(void) {
   strcpy(h.host_prompt_dir, "sub");
   strcpy(h.host_prompt_text, "ls");
   h.host_prompt_cursor = 2;
-  CHECK_INT(host_prompt_panel_shift_rows(&h, NULL), 1, "tiny panel clamps to one row");
+  CHECK_INT(host_prompt_panel_shift_rows(&h, NULL), 0,
+            "tiny panel clamps to one row");
   CHECK_INT(host_prompt_panel_geom(&h, 320, 110, &g), 1, "tiny panel geom valid");
   CHECK_INT(g.header_rows, 0, "tiny panel skips header row");
   CHECK_INT(g.input_rows, 1, "tiny panel keeps input row");
-  CHECK_INT(g.content_shift_rows, 1, "tiny panel shift one row");
-  CHECK_INT(g.content_rows, 1, "tiny panel leaves one buffer row");
+  CHECK_INT(g.content_shift_rows, 0, "tiny panel shifts no content rows");
+  CHECK_INT(g.content_rows, 2, "tiny top panel keeps content rows");
   CHECK_STR(g.title, "Shell Command in sub", "shell panel title");
 
   /* Code agent prompt/steer panels anchor to the bottom of the pane while

@@ -1230,19 +1230,22 @@ M3-T6 rendering and routing:
   surface/palette/scale/windowed/narrow/core layout; navigation is the shared
   buffer ring (`C-x b` Switch to Buffer, `buffers`/`C-x A-b`, `C-x C-b` bury,
   `C-x k` close buffer) plus pane splits/focus/resize/max/close/history.
-Panes have no tab strips: each non-Dir pane renders its own top modeline row
-  (`HOST_PANE_MODELINE_ROWS=1`, one `line_h`) inside its pane rect, with that
-  pane's own mode icon, save/modified icon slot and visible label. The row is
-  a uniform `status_bg` fill across focused/unfocused panes with no 1px bottom
-  `status_border`/`pane_focus_border` strip (todo 165, Bred `.edMl` parity);
-  content has logical padding on all four edges (`HOST_MODELINE_PAD_X/Y`: left
-  and right insets, smaller 9px mode/save icon slots centered below the
-  focused-pane top chrome so the icon clears both top and bottom edges, and
-  modeline text/link/busy labels rasterized at 7/8 font size on the normal cell
-  advances with the baseline raised so ascenders/descenders clear both edges
-  and the focus bar); focus is conveyed by `text_emph` text/icons and the
-  unrelated pane outer
-  focus borders/dividers remain. Visible
+Panes have no tab strips: each non-Dir pane renders its own top modeline strip
+  (`HOST_PANE_MODELINE_ROWS=1`, `line_h + HOST_MODELINE_EXTRA_Y` logical px high)
+  inside its pane rect, with that pane's own mode icon, save/modified icon slot
+  and visible label; the Dir pane's pinned path header uses the same padded
+  strip height and text metrics. The row is a uniform `status_bg` fill across
+  focused/unfocused panes with no 1px bottom `status_border`/
+  `pane_focus_border` strip (todo 165, Bred `.edMl` parity); content has
+  logical padding on all four edges (`HOST_MODELINE_PAD_X/Y`: left and right
+  insets, smaller 9px mode/save icon slots centered below the focused-pane top
+  chrome so the icon clears both top and bottom edges, and modeline
+  text/link/busy labels rasterized at 7/8 font size on the normal cell advances
+  with the baseline centered in the taller strip so ascenders/descenders clear
+  top/bottom edges and the focus bar); the strip extends over only the blank
+  top padding of the first content row, leaving the content row grid
+  unchanged. Focus is conveyed by `text_emph` text/icons and the unrelated pane
+  outer focus borders/dividers remain. Visible
   labels carry only the buffer name/title (plus ` [disk]` when that pane's
   editable buffer is modified on disk); a leading service mode-name prefix
   (`Text`, `Dir`, `Code`, `Rich`, `JavaScript`, ...) is stripped so mode names
@@ -6182,9 +6185,10 @@ Editable window prompts (at minimum `compile`, `shell`, `open-file`,
 `dir-link`, `code-prompt`, `code-steer`, `code-new`, `top-filter`,
 `man-query`, `search-query`, `search-path`, `vc-log-search`) render as a
 prominent multi-line Bred `Prompt.ask`-style panel docked at the top of the
-active pane's content area below its per-pane modeline, instead of as a
-single-line top-bar prompt. The panel spans the pane width and reserves rows
-inside that pane only (split siblings keep their own content position):
+active pane, starting at the pane top in place of its modeline/Dir header row
+(no blank modeline row above the prompt text), instead of as a single-line
+top-bar prompt. The panel spans the pane width and reserves rows inside that
+pane only (split siblings keep their own content position):
 
 - **Header row**: a native vector/icon-font glyph (compile uses the
   `compile` gear glyph with the procedural shell-chevron fallback; shell
@@ -6218,10 +6222,12 @@ inside that pane only (split siblings keep their own content position):
   scale=2/zoomed/windowed/hidden-tab layouts; all theme palettes (dark/light/
   modern-dark/modern-light) use the active palette tokens.
 
-The owning pane's `content_y0`/`content_rows` are shifted down by the panel's
-row height across editable/Dir (including its pinned header)/processes/
-Markdown/Code/output draws and the matching pointer/hit/scrollbar geometry;
-services' pane rect/viewport rows are unchanged (host-side shift only). While
+The owning pane's content starts immediately below the panel: a top panel's
+total row count includes the modeline row it replaces, so `content_shift` is
+`(panel_rows - 1) * line_h` and `content_rows` loses that many content-grid
+rows, across editable/Dir/processes/Markdown/Code/output draws and the
+matching pointer/hit/scrollbar geometry; services' pane rect/viewport rows are
+unchanged (host-side shift only). While
 a panel prompt is active, the visible top status bar falls back to normal
 status/echo rather than duplicating the prompt text (no visible
 `Host prompt [kind]` prefix), while the existing log-safe `host_status`

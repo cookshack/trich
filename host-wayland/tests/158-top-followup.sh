@@ -408,8 +408,9 @@ function samePx(a, b) { return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] }
 // (at the right inset; outside arrow glyphs and the pill center) starts at
 // the table viewport top and runs to pane bottom.
 const contentTop = 19, rowH = 19, modelineRows = 1, baseHeader = 8
+const modelineExtra = 2
 function scrollGutterTop(img) {
-  const start = contentTop + modelineRows * rowH
+  const start = contentTop + modelineRows * rowH + modelineExtra
   const pageBg = ppmPx(img, img.w - 5, 300)
   let right = -1
   for (let x = img.w - 1; x >= 0; x--) {

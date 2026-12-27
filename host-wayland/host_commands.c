@@ -688,6 +688,11 @@ int host_prompt_panel_shift_rows(const Host *h, const ServicePane *p) {
     rows = max_panel;
   if (rows < 1)
     rows = 1;
+  /* Top prompt panels replace the pane modeline row, so they consume one
+   * fewer content-grid row than their total panel row count. Bottom Code
+   * prompts overlay content rows directly and keep the full count. */
+  if (!host_prompt_panel_bottom_kind(h) && rows > 0)
+    rows -= 1;
   return rows;
 }
 
@@ -811,6 +816,7 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
   int x0, x1, y_start, y_limit;
   int rows;
   int header_rows, input_rows, under_rows;
+  int shift_rows;
   int avail;
   int i;
 
@@ -854,7 +860,7 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
     x1 = pane_x1;
     if (x1 <= x0)
       x0 = pane_x0;
-    y_start = pane_y0 + HOST_PANE_MODELINE_ROWS * line_h;
+    y_start = pane_y0;
     if (y_start > pane_y1)
       y_start = pane_y1;
     y_limit = pane_y1;
@@ -890,7 +896,7 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
       pane_y0 = 0;
     x0 = pane_x0;
     x1 = pane_x1;
-    y_start = host_local_content_y0(h);
+    y_start = pane_y0;
     if (y_start < pane_y0)
       y_start = pane_y0;
     if (y_start > pane_y1)
@@ -899,7 +905,8 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
   }
   if (x1 <= x0 || y_limit <= y_start)
     return 0;
-  rows = host_prompt_panel_shift_rows(h, p);
+  shift_rows = host_prompt_panel_shift_rows(h, p);
+  rows = shift_rows + (host_prompt_panel_bottom_kind(h) ? 0 : 1);
   if (rows < 1)
     return 0;
   g->pane_x0 = pane_x0;
@@ -924,11 +931,13 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
   if (host_prompt_panel_bottom_kind(h)) {
     g->content_shift_rows = 0;
     g->content_shift = 0;
-    g->content_y0 = y_start;
+    g->content_y0 = pane_y0 + line_h;
+    if (g->content_y0 > y_limit)
+      g->content_y0 = y_limit;
   }
   else {
-    g->content_shift_rows = rows;
-    g->content_shift = rows * line_h;
+    g->content_shift_rows = shift_rows;
+    g->content_shift = shift_rows * line_h;
     g->content_y0 = y_start + rows * line_h;
     if (g->content_y0 > y_limit)
       g->content_y0 = y_limit;
@@ -936,7 +945,7 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
   avail = p ? host_pane_content_rows(h, p) : host_local_content_rows(h);
   if (avail < 1)
     avail = 1;
-  g->content_rows = avail - rows;
+  g->content_rows = avail - shift_rows;
   if (g->content_rows < 1)
     g->content_rows = 1;
   header_rows = rows >= 2 ? 1 : 0;

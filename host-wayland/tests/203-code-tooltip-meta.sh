@@ -137,13 +137,16 @@ const p = panes.find(x => x[8] === '1') || panes[panes.length - 1]
 if (!p) throw new Error('203 probe missing active pane geometry')
 const px = Number(p[1]), py = Number(p[2]), pcols = Number(p[3]), prows = Number(p[4]), vprows = Number(p[6])
 const hasChrome = prows > 1 && vprows < prows ? 1 : 0
+const mlm = text.match(/^info host_modeline .* row_h=(\d+)/m)
+const mlExtra = mlm ? Math.max(0, Number(mlm[1]) - lineH) : 0
+const contentTopY = top + (py + hasChrome) * lineH + mlExtra
 const margin = 8 * scale
 // Code transcript text inset: box inset 2 + role border 3 + inner pad 8.
 const textX0 = margin + px * cell + 13 * scale
 const textX1 = margin + (px + pcols) * cell
 const metaScale = 0.9
 const dateW = 8 * cell * metaScale
-const rowY = (row) => (top + (py + hasChrome + row + 0.5) * lineH) / scale
+const rowY = (row) => (contentTopY + (row + 0.5) * lineH) / scale
 const physX = (x) => x / scale
 const f = (n) => n.toFixed(3)
 const assistantDate = physX(textX0 + dateW * 0.5)
@@ -171,7 +174,7 @@ const statusModelX0S = Math.round(x0PxS + (textX1 - x0PxS) / 2 - 10 * cell)
 const statusModelX1S = Math.round(statusModelX0S + 20 * cell)
 const statusModelDragX0 = physX(statusModelX0S + 0.2 * cell)
 const statusModelDragX1 = physX(statusModelX1S - 0.2 * cell)
-const statusDragY = physX(top + (py + hasChrome + statusRowIndexS + 0.5) * lineH)
+const statusDragY = physX(contentTopY + (statusRowIndexS + 0.5) * lineH)
 fs.writeFileSync(process.argv[3], [
   'focus ses_main',
   'pointer-move 10 10',
@@ -223,7 +226,7 @@ fs.writeFileSync(process.argv[5], JSON.stringify({
   modelineRowY0: Math.round(top + py * lineH),
   modelineRowY1: Math.round(top + (py + 1) * lineH),
   statusModelX0, statusModelX1,
-  userRowY0: Math.round(top + (py + hasChrome + 0) * lineH),
+  userRowY0: Math.round(contentTopY),
   userRowY1: Math.round(top + (py + hasChrome + 1) * lineH),
   userMetaRowY0: Math.round(top + (py + hasChrome + 1) * lineH),
   userMetaRowY1: Math.round(top + (py + hasChrome + 2) * lineH),

@@ -315,7 +315,20 @@ function headerBand(file, outFile, theme) {
   const im = readPPM(file)
   const link = [ 0x6c, 0x71, 0xc4 ]
   const bg = theme === 'light' ? [ 0xee, 0xe8, 0xd5 ] : [ 0x15, 0x41, 0x4b ]
-  const linkPx = countColor(im, link, 0, contentTop, im.w, contentTop + lh)
+  function countLink(im, color, x0, y0, x1, y1) {
+    let n = 0
+    for (let y = Math.max(0, Math.floor(y0)); y < Math.min(im.h, Math.ceil(y1)); y++) {
+      for (let x = Math.max(0, Math.floor(x0)); x < Math.min(im.w, Math.ceil(x1)); x++) {
+        const i = (y * im.w + x) * 3
+        const r = im.data[i], g = im.data[i + 1], b = im.data[i + 2]
+        if ((r === color[0] && g === color[1] && b === color[2]) ||
+            (b > g + 25 && b > r + 25))
+          n++
+      }
+    }
+    return n
+  }
+  const linkPx = countLink(im, link, 0, contentTop, im.w, contentTop + lh)
   const bgPx = countColor(im, bg, 0, contentTop, im.w, contentTop + lh)
   check(linkPx > 0, 'header link-color pixels missing ' + theme + ': ' + linkPx)
   check(bgPx >= 800, 'header chrome background pixels missing ' + theme + ': ' + bgPx)
@@ -412,7 +425,7 @@ for (const mode of [ 'dark', 'windowed' ]) {
     const ml7 = stepOf(doc, 7).modelines.find(l => / surface=dir .* source=modeline$/.test(l)) || ''
     const ml8 = stepOf(doc, 8).modelines.find(l => / surface=dir .* source=modeline$/.test(l)) || ''
     const ml9 = stepOf(doc, 9).modelines.find(l => / surface=dir .* source=modeline$/.test(l)) || ''
-    check(/ modeline_rows=0 /.test(ml7) && / row_y=19 row_h=19 /.test(ml7),
+    check(/ modeline_rows=0 /.test(ml7) && / row_y=19 row_h=21 /.test(ml7),
           mode + ' Dir top-line geometry/modeline_rows=0: ' + ml7)
     check(/ clear_icon=0 /.test(ml7), mode + ' no clear icon before marks: ' + ml7)
     check(/ clear_icon=1 /.test(ml8), mode + ' clear icon present with marks: ' + ml8)

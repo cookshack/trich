@@ -829,7 +829,8 @@ if (!dirMl) fail('Dir modeline missing')
 const topM = vp && vp.match(/ line_h=(\d+) content_top=(\d+) /)
 if (!topM) fail('viewport missing')
 const top = Number(topM[2]), lh = Number(topM[1])
-if (!new RegExp(' pane_y=' + top + ' .* row_y=' + top + ' row_h=' + lh + ' ').test(dirMl))
+const dirRowH = lh + 2
+if (!new RegExp(' pane_y=' + top + ' .* row_y=' + top + ' row_h=' + dirRowH + ' ').test(dirMl))
   fail('Dir modeline not at content row 0: ' + dirMl)
 console.log('  no-tab bar/blank geometry PASS')
 NODE
@@ -870,7 +871,7 @@ if (!vp || !ml) { console.error('test: 161 core blank geometry missing'); proces
 if (Number(ml[1]) !== Number(vp[6]) || Number(ml[4]) !== Number(vp[6])) {
   console.error('test: 161 core modeline not at content_top/no tab bar: ' + ml[0]); process.exit(1)
 }
-if (Number(ml[5]) !== Number(vp[5])) { console.error('test: 161 core modeline height wrong'); process.exit(1) }
+if (Number(ml[5]) !== Number(vp[5]) + 2 * Number(vp[3])) { console.error('test: 161 core modeline height wrong'); process.exit(1) }
 const b = Fs.readFileSync(dir + '/core-blank.ppm')
 if (b.subarray(0, 2).toString() !== 'P6') { console.error('test: 161 core blank ppm bad'); process.exit(1) }
 console.log('  core blank startup modeline at content_top (no tab bar) PASS')
@@ -1299,7 +1300,7 @@ for (const l of last.values()) {
   if (/ surface=dir /.test(l)) {
     dirP = l
     if (fnum(l, 'modeline_rows') !== 0 || fnum(l, 'row_y') !== py ||
-        fnum(l, 'row_h') !== lineH)
+        fnum(l, 'row_h') !== lineH + 4)
       fail('scale2 Dir top-line geometry wrong: ' + l)
     if (fstr(l, 'label') !== '') fail('scale2 Dir label not empty')
   }

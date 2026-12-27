@@ -176,12 +176,13 @@ if (df.visible !== '0' || df.focused !== '0')
 if (ef.bg !== '#15414b' || ef.border_color !== '#268bd2' || ef.fg !== '#fdf6e3')
   fail('probe dark palette colors wrong: ' + editInd)
 const rowH = fnum(editMl, 'row_h')
+const lineH = Number((vp.match(/ line_h=(\d+)/) || [])[1])
 if (Number(ef.border) !== scale)
   fail('probe border not scale: ' + editInd)
 if (Number(ef.clip_y) !== fnum(editMl, 'pane_y') + rowH)
   fail('probe content top not directly below modeline: ' + editInd)
-if (Number(ef.h) !== rowH)
-  fail('probe box height != modeline content row height: ' + editInd)
+if (Number(ef.h) !== lineH)
+  fail('probe box height != content line height: ' + editInd)
 if (!(Number(ef.x) >= Number(ef.clip_x) &&
       Number(ef.x) + Number(ef.w) <= Number(ef.clip_x) + Number(ef.clip_w) &&
       Number(ef.y) >= Number(ef.clip_y) &&
@@ -633,8 +634,8 @@ if (!(Number(pg.x) <= box20.x &&
   fail('prompt panel does not cover indicator box: ' + prompt)
 const im22 = readPPM(Path.join(stepsRoot, 'main', 'step-22.ppm'))
 const palDark = PALETTES.dark
-if (countRect(im22, box20, palDark.divider) <= 0)
-  fail('prompt panel header divider not painted over indicator box')
+if (countRect(im22, box20, palDark.promptBg) <= 0)
+  fail('prompt panel fill not painted over indicator box')
 if (countRect(im22, box20, palDark.border) !== 0)
   fail('indicator border survived under prompt panel')
 const im24 = readPPM(Path.join(stepsRoot, 'main', 'step-24.ppm'))

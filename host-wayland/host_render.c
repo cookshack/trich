@@ -4092,6 +4092,15 @@ static int host_modeline_close_visible(const Host *h,
 }
 
 
+int host_modeline_row_height(const Host *h) {
+  int s = h && h->scale > 0 ? h->scale : 1;
+
+  if (!h || h->line_h <= 0)
+    return 0;
+  return h->line_h + HOST_MODELINE_EXTRA_Y * s;
+}
+
+
 int host_pane_modeline_geom(const Host *h, const ServiceView *v,
                             const ServicePane *p, int pane_x0, int pane_y0,
                             int pane_x1, int pane_y1,
@@ -4126,10 +4135,14 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
   if (row_h < 1)
     return 0;
   line_h = h->line_h;
-  if (pane_y0 + line_h < pane_y1)
-    pane_y1 = pane_y0 + line_h;
-  else
-    line_h = pane_y1 - pane_y0;
+  {
+    int modeline_h = host_modeline_row_height(h);
+
+    if (pane_y0 + modeline_h < pane_y1)
+      pane_y1 = pane_y0 + modeline_h;
+    else
+      line_h = pane_y1 - pane_y0;
+  }
   if (pane_x1 <= pane_x0 || pane_y1 <= pane_y0 || line_h < 2 * 1)
     return 0;
   s = h->scale > 0 ? h->scale : 1;
@@ -4873,10 +4886,10 @@ static double host_modeline_baseline(const Host *h,
                                      const HostModelineGeom *g) {
   int s = h && h->scale > 0 ? h->scale : 1;
 
-  /* Modeline glyphs use draw_text_run_modeline (7/8-size bitmap at normal cell
-   * advances) so the baseline leaves visible top/bottom padding within the
-   * single line_h row and below focused-pane top chrome at scale 1 and 2. */
-  return (double)g->row_y0 + (double)h->ascent_px - (double)(s / 2);
+  /* Modeline glyphs use draw_text_run_modeline at 7/8 size on the normal cell
+   * advances; the strip extends HOST_MODELINE_EXTRA_Y logical px below the
+   * content row, giving visible top/bottom padding below focus chrome. */
+  return (double)g->row_y0 + (double)h->ascent_px + (double)((s + 1) / 2);
 }
 
 static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
@@ -11644,23 +11657,36 @@ static void host_draw_dir_header(Host *h, ShmBuffer *b,
   const HostPalette *pal = host_palette(h);
   HostDirHeaderGeom g;
   int s = h->scale > 0 ? h->scale : 1;
-  int baseline = y0 + h->ascent_px;
+  int row_h = host_modeline_row_height(h);
+  int focus_top = focused ? host_pane_focus_top_height(h) : 0;
+  int content_y0;
+  int content_h;
+  int baseline;
   int icon_size = h->line_h - 6 * s;
   int icon_x;
+  int icon_y;
   int path_clip_x0;
   int path_clip_x1;
   int i;
 
   if (!h || !b || !ae || text_x1 <= text_x0)
     return;
-  buf_fill_color(b, text_x0, y0, text_x1, y0 + h->line_h, pal->status_bg);
+  if (row_h < 1)
+    row_h = h->line_h > 0 ? h->line_h : 1;
+  if (focus_top > row_h)
+    focus_top = row_h;
+  content_y0 = y0 + focus_top;
+  content_h = row_h - focus_top;
+  baseline = y0 + h->ascent_px + (s + 1) / 2;
+  buf_fill_color(b, text_x0, y0, text_x1, y0 + row_h, pal->status_bg);
   if (icon_size < 6)
-    icon_size = 6 > h->line_h ? h->line_h : 6;
+    icon_size = 6 > row_h ? row_h : 6;
   icon_x = text_x0 + (int)llround(
       ((double)HOST_ML_ICON_COLS * h->cell_w - (double)icon_size) / 2.0);
+  icon_y = content_y0 + (content_h > icon_size ? (content_h - icon_size) / 2 : 0);
   host_draw_mode_icon(h, b, HOST_MODE_ICON_DIR, "dir", NULL, icon_x,
-                      y0 + (h->line_h - icon_size) / 2, icon_size, s,
-                      pal->dir_dir, text_x0, y0, text_x1, y0 + h->line_h);
+                      icon_y, icon_size, s, pal->dir_dir, text_x0, y0,
+                      text_x1, y0 + row_h);
   host_dir_header_geom(ae, content_cols, &g);
   if (scroll_x < 0)
     scroll_x = 0;
@@ -11684,16 +11710,17 @@ static void host_draw_dir_header(Host *h, ShmBuffer *b,
       if (sep_w >= g.path_col && sep_w < g.path_limit) {
         double pen = (double)text_x0 + (double)sep_w * h->cell_w;
 
-        draw_text_run(h, b, "/", 1, pen, (double)baseline, path_clip_x0, y0,
-                      path_clip_x1, y0 + h->line_h, pal->text_dim, 0);
+        draw_text_run_modeline(h, b, "/", 1, pen, (double)baseline,
+                                path_clip_x0, y0, path_clip_x1,
+                                y0 + row_h, pal->text_dim);
       }
     }
     {
       double pen = (double)text_x0 + (double)start_w * h->cell_w;
 
-      draw_text_run(h, b, label, strlen(label), pen, (double)baseline,
-                    path_clip_x0, y0, path_clip_x1, y0 + h->line_h,
-                    pal->dir_link, 0);
+      draw_text_run_modeline(h, b, label, strlen(label), pen,
+                              (double)baseline, path_clip_x0, y0,
+                              path_clip_x1, y0 + row_h, pal->dir_link);
     }
   }
   if (g.clear_present && g.clear_start >= 0) {
@@ -11707,10 +11734,10 @@ static void host_draw_dir_header(Host *h, ShmBuffer *b,
       csz = cw - 2 * s;
     if (csz >= 4) {
       int cx = cx0 + (cw - csz) / 2;
-      int cy = y0 + (h->line_h - csz) / 2;
+      int cy = content_y0 + (content_h > csz ? (content_h - csz) / 2 : 0);
 
       host_draw_dir_clear_icon(b, cx, cy, csz, s, pal->dir_link, text_x0, y0,
-                               text_x1, y0 + h->line_h);
+                               text_x1, y0 + row_h);
     }
   }
   if (g.close_present && close_visible && g.close_start >= 0) {
@@ -11729,9 +11756,9 @@ static void host_draw_dir_header(Host *h, ShmBuffer *b,
     if (csz > cw - 2 * s)
       csz = cw - 2 * s;
     if (csz >= 4 && clip_x1 > clip_x0)
-      host_draw_modeline_close_icon(b, x0, y0, cw, h->line_h, s,
+      host_draw_modeline_close_icon(b, x0, y0, cw, row_h, s,
                                     close_color, clip_x0, y0, clip_x1,
-                                    y0 + h->line_h);
+                                    y0 + row_h);
   }
 }
 
@@ -12491,7 +12518,7 @@ int host_disk_popup_pane_geom(const Host *h, const ServiceView *v,
   if (x1 <= x0 || y1 <= y0)
     return 0;
   content_rows = host_pane_render_rows(h, p);
-  content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
+  content_y0 = y0 + host_modeline_row_height(h);
   if (content_y0 > y1)
     content_y0 = y1;
   if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
@@ -12562,7 +12589,7 @@ int host_disk_popup_local_geom(const Host *h, HostDiskPopupGeom *g) {
   y1 = h->status_top;
   if (x1 <= x0 || y1 <= y0)
     return 0;
-  content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
+  content_y0 = y0 + host_modeline_row_height(h);
   content_rows = host_local_content_rows(h);
   if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind))
     shift_rows = host_confirm_shift_rows(h, NULL);
@@ -12809,7 +12836,7 @@ int host_column_indicator_service_pane_geom(const Host *h,
   content_rows = host_pane_render_rows(h, p);
   if (content_rows < 1)
     return 0;
-  content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
+  content_y0 = y0 + host_modeline_row_height(h);
   if (content_y0 > y1)
     content_y0 = y1;
   content_bottom = content_y0 + content_rows * h->line_h;
@@ -12915,7 +12942,7 @@ int host_column_indicator_local_geom(const Host *h, int width_px,
   }
   if (col0 < 0)
     col0 = 0;
-  content_y0 = host_local_content_y0(h);
+  content_y0 = host_local_content_y0(h) + HOST_MODELINE_EXTRA_Y * s;
   local_rows = host_local_content_rows(h);
   content_bottom = content_y0 + local_rows * h->line_h;
   if (content_bottom > h->status_top)
@@ -14330,6 +14357,15 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
       if (host_column_indicator_service_pane_geom(h, v, p, b->w, &col_g) &&
           col_g.visible)
         host_draw_column_indicator(h, b, &col_g);
+    }
+    if (ml_label_ok || (is_dir && !host_utility_view_visible_on_pane(h, p))) {
+      int ext_y0 = y0 + h->line_h;
+      int ext_y1 = y0 + host_modeline_row_height(h);
+      int ext_x0 = is_dir && !host_utility_view_visible_on_pane(h, p)
+                       ? text_x0 : x0;
+
+      if (ext_y1 > ext_y0 && ext_y1 > y0)
+        buf_fill_color(b, ext_x0, ext_y0, x1, ext_y1, pal->status_bg);
     }
     if (disk_pg_ok)
       host_disk_popup_draw_geom(h, b, &disk_pg);
@@ -18942,6 +18978,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
     HostModelineGeom ml_g;
     HostDiskPopupGeom local_disk_pg;
     int local_disk_ok;
+    int local_ml_ok = 0;
     HostColumnIndicatorGeom local_col_g;
     int local_col_ok;
     char ml_label[256];
@@ -18974,6 +19011,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
         (void)host_modeline_core_dir_text(h, ml_dir, sizeof(ml_dir));
         host_draw_modeline_row(h, cb, &ml_mi, &ml_g, 1, ml_label,
                                ml_dir[0] ? ml_dir : NULL, NULL);
+        local_ml_ok = 1;
       }
     }
     h->content_top += HOST_PANE_MODELINE_ROWS * h->line_h;
@@ -19002,6 +19040,14 @@ void render_buffer(Host *h, ShmBuffer *b) {
     draw_cursor(h, cb);
     if (local_col_ok && local_col_g.visible)
       host_draw_column_indicator(h, cb, &local_col_g);
+    if (local_ml_ok) {
+      int ext_y0 = ml_g.row_y0 + h->line_h;
+      int ext_y1 = ml_g.row_y0 + host_modeline_row_height(h);
+
+      if (ext_y1 > ext_y0)
+        buf_fill_color(cb, ml_g.pane_x0, ext_y0, ml_g.pane_x1, ext_y1,
+                       pal->status_bg);
+    }
     if (local_disk_ok)
       host_disk_popup_draw_geom(h, cb, &local_disk_pg);
     if (host_utility_on_active_pane(h)) {

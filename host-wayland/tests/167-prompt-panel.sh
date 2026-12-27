@@ -174,7 +174,7 @@ one(step(2).statuses, /^info host_status text="Host prompt \[compile\]: /,
 one(step(2).uitext, /kind=prompt-panel text="Compile Command in [^"]*\/sub" source=render$/,
     null, 'compile panel clean ui title')
 const g2 = p2[p2.length - 1]
-const lineH = Number((g2.match(/ content_shift=(\d+) /) || [])[1]) / 2
+const lineH = field(g2, 'input_y') - field(g2, 'header_y')
 const panelY = field(g2, 'y'), panelX = field(g2, 'x')
 const panelW = field(g2, 'w'), panelH = field(g2, 'h')
 const inputX = field(g2, 'input_x'), inputW = field(g2, 'input_w')
@@ -184,7 +184,7 @@ if (!(panelW > 400 && panelH === 2 * lineH))
   fail('compile panel not multi-row/full width: ' + [ panelW, panelH, lineH ].join(','))
 if (!(inputX === panelX && inputW >= panelW))
   fail('compile input field not full panel width: ' + [ inputX, inputW, panelX, panelW ].join(','))
-if (field(g2, 'content_shift') !== 2 * lineH ||
+if (field(g2, 'content_shift') !== 1 * lineH ||
     field(g2, 'content_y') !== panelY + panelH)
   fail('compile panel content shift mismatch: ' + g2)
 if (field(g2, 'cursor_col') !== 0 || field(g2, 'scroll_col') !== 0)
@@ -337,7 +337,7 @@ if (rowInk(open, panelX, contentY, panelX + panelW, contentY + lineH, bg) < 20)
 if (rowInk(open, panelX, contentY + lineH, panelX + panelW, contentY + 2 * lineH, bg) < 20)
   fail('second shifted buffer content row missing ink below panel')
 // The old unshifted content row is now covered by the panel input/header.
-const oldContentY = contentY - 2 * lineH
+const oldContentY = contentY - lineH
 if (eq(px(open, panelX + 20, oldContentY + Math.floor(lineH / 2)),
        px(base, panelX + 20, oldContentY + Math.floor(lineH / 2))))
   fail('panel did not cover old first content row')
@@ -985,7 +985,7 @@ for (const [name, spec] of Object.entries(themeSpecs)) {
   if (!/scale=1 /.test(panel)) fail(name + ' expected scale=1')
   if (!spec.titleRe.test(panel)) fail(name + ' title mismatch: ' + panel)
   if (!/header_rows=1 input_rows=1 /.test(panel)) fail(name + ' multi-row missing')
-  if (field(panel, 'content_shift') !== 2 * vp.lineH ||
+  if (field(panel, 'content_shift') !== 1 * vp.lineH ||
       field(panel, 'content_y') !== field(panel, 'y') + field(panel, 'h'))
     fail(name + ' content shift mismatch')
   const im = readPPM(dir + '/' + name + '.ppm')
@@ -1008,8 +1008,10 @@ for (const [name, W, H] of [['layout-narrow', 320, 200], ['layout-tiny', 320, 11
   const x = field(panel, 'x'), y = field(panel, 'y')
   const w = field(panel, 'w'), h = field(panel, 'h')
   const shiftRows = field(panel, 'content_shift') / vp.lineH
+  const panelRows = field(panel, 'h') / vp.lineH
   if (!(field(panel, 'header_rows') + field(panel, 'input_rows') +
-        field(panel, 'under_rows') === shiftRows))
+        field(panel, 'under_rows') === panelRows) ||
+      !(shiftRows === panelRows - 1))
     fail(name + ' panel row partition mismatch: ' + panel)
   if (!(field(panel, 'input_rows') === 1)) fail(name + ' missing input row on small pane')
   if (!(x >= 0 && x + w <= W * vp.scale && y >= vp.contentTop &&
@@ -1038,12 +1040,13 @@ for (const [name, W, H] of [['layout-narrow', 320, 200], ['layout-tiny', 320, 11
   const im = readPPM(dir + '/layout-split.ppm')
   const header = [ 21, 65, 75 ]
   let rowMatch = 0
-  for (let xx = 0; xx < 800; xx++)
-    if (eq(px(im, xx, y + Math.floor(vp.lineH / 2)), header)) rowMatch++
-  if (!(rowMatch > w * 0.25 && rowMatch < w * 1.1))
-    fail('split panel header not clipped to active pane width: ' + [rowMatch, w].join(','))
+  const headerRowY = y + vp.lineH - 1
+  for (let xx = Math.ceil(x); xx < Math.floor(x + w); xx++)
+    if (eq(px(im, xx, headerRowY), header)) rowMatch++
+  if (rowMatch < w * 0.9)
+    fail('split panel header missing in active pane width: ' + [rowMatch, w].join(','))
   if (ink(im) < 100) fail('split PPM insufficient ink')
-  if (field(panel, 'content_shift') !== 2 * vp.lineH)
+  if (field(panel, 'content_shift') !== 1 * vp.lineH)
     fail('split panel content shift mismatch')
   // Non-active pane modeline/content remains at its own rectangle (panel does
   // not cover the sibling pane's area): panel x is not the full window origin.
@@ -1062,7 +1065,7 @@ for (const [name, W, H] of [['layout-narrow', 320, 200], ['layout-tiny', 320, 11
     fail('no-tab pane did not start at y=0')
   const { panel } = panelOf('layout-hidden')
   if (!/ theme=dark / .test(panel)) fail('no-tab panel theme mismatch')
-  if (field(panel, 'content_shift') !== 2 * vp.lineH)
+  if (field(panel, 'content_shift') !== 1 * vp.lineH)
     fail('no-tab panel content shift mismatch')
   const visiblePanel = panelOf('theme-dark').panel
   const hiddenY = field(panel, 'y'), visibleY = field(visiblePanel, 'y')

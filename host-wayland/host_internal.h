@@ -178,8 +178,12 @@ typedef struct {
  * and the status line, mirroring Electron Bred's blank/save .edMl-mod icon. */
 #define HOST_ML_ICON_COLS 2
 /* Logical padding inside every per-pane modeline row (all four edges). */
-#define HOST_MODELINE_PAD_X 2
+#define HOST_MODELINE_PAD_X 4
 #define HOST_MODELINE_PAD_Y 2
+/* Extra logical pixels the modeline strip extends below its content row so
+ * text/icons keep real top/bottom padding; it covers only the blank top pad
+ * of the first content row and does not change the content row grid. */
+#define HOST_MODELINE_EXTRA_Y 2
 
 /* Every pane renders one per-buffer modeline row at its top, above that
  * pane's content rows (both service split panes and core/legacy fallback). */
@@ -3281,6 +3285,7 @@ int host_pane_output_footer_rows(const Host *h, const ServicePane *p);
 int host_pane_modeline_y0(const Host *h, const ServicePane *p);
 int host_local_content_rows(const Host *h);
 int host_local_content_y0(const Host *h);
+int host_modeline_row_height(const Host *h);
 int host_pane_modeline_geom(const Host *h, const ServiceView *v,
                             const ServicePane *p, int pane_x0, int pane_y0,
                             int pane_x1, int pane_y1,
