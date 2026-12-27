@@ -4520,10 +4520,17 @@ pane-local (same special buffer model as Man/Options/Buffers), keeps pane
 focus/split/bury semantics and editor editing keys intact outside the VC
 view; the VC view is a persistent `kind:"builtin"` record (`surface:"vc"`,
 restore policy `cleared`) that stays around in the buffer ring across source
-opens/bury/focus switches like a normal Trich patch buffer. The first request
-keeps the source editable focused until the async result resolves the
-repo/file path, then the record is focused (the vc path/return focus are
-remembered for refresh/close), split duplicates the same view ID with
+opens/bury/focus switches like a normal Trich patch buffer. A new VC request
+forwards the vc request first (so the focused source resolves the repository/
+current dir), then opens/focuses the persistent VC patch buffer immediately
+with its loading state instead of waiting for the async git result; keys typed
+while git runs go to the VC buffer (absorbed/scrolling/burying) and never edit
+the previous source buffer (the vc path/return focus are remembered for
+refresh/close). Space/Backspace/Page_Down/Page_Up/C-v/A-v and cursor/hunk moves
+update the builtin pane's service scroll as well as the host scroll so scrolling
+redraws and persists like a normal buffer; the visible top echo bar does not
+duplicate the VC buffer's own status header (the log-safe `host_status`
+diagnostic still carries it). Split duplicates the same view ID with
 independent per-pane scroll, `q`/`C-x C-b` bury through the shared ring, and
 `Escape`/`C-g`/`vc close` perform normal `close-buffer` semantics and focus
 the remembered editable target.

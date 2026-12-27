@@ -434,8 +434,14 @@ for (const l of lines) {
 {
   let lastSeq = -1
   const pending = new Map()
+  const lifecycle = new Set()
   let vcCount = 0
   for (const l of lines) {
+    const wr = l.match(/^info window_request id=([^ ]+) op=builtin /)
+    if (wr) {
+      lifecycle.add(wr[1])
+      continue
+    }
     const sr = l.match(/^info service_response id=([^ ]+) ok=\d+ seq=(\d+)/)
     if (sr) {
       if (pending.has(sr[1])) {
@@ -443,6 +449,13 @@ for (const l of lines) {
         pending.delete(sr[1])
         if (Number(sr[2]) !== want)
           fail('vc log read-only request mutated seq: ' + sr[1] + ' ' + want + ' -> ' + sr[2])
+      }
+      else if (lifecycle.has(sr[1])) {
+        // The VC builtin open/focus lifecycle legitimately bumps seq while a
+        // read-only vc request is in flight (immediate patch buffer open).
+        const bump = Number(sr[2]) - lastSeq
+        if (bump !== 0)
+          for (const [k, v] of pending) pending.set(k, v + bump)
       }
       lastSeq = Number(sr[2])
       continue

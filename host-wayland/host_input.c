@@ -1699,7 +1699,10 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
     }
     if (host_special_on_active_pane(h) && host_vc_active(h) &&
         !h->host_prompt_active) {
-      host_vc_status_clean(h, out, cap, log_safe ? 0 : 1);
+      /* The VC buffer draws its own status header row; don't duplicate it in
+       * the visible top echo bar. Keep the log-safe host_status diagnostic. */
+      if (log_safe)
+        host_vc_status_clean(h, out, cap, 0);
       return;
     }
     if (host_special_on_active_pane(h) && host_docker_active(h) &&

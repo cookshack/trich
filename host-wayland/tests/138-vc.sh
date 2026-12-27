@@ -795,6 +795,99 @@ if [ "$PUSH_REMOTE" != "$PUSH_HEAD" ]; then
 fi
 echo "test: PASS vc push local remote shell output"
 
+# ---- vc equal opens focused patch buffer immediately while git diff runs ---
+IMM_DIR="$VC_DIR/immediate"
+IMM_WORK="$IMM_DIR/work"
+IMM_RT="$IMM_DIR/runtime"
+IMM_SOCK="$IMM_RT/context.sock"
+IMM_FAKEBIN="$IMM_DIR/bin"
+mkdir -p "$IMM_WORK" "$IMM_RT" "$IMM_FAKEBIN"
+chmod 700 "$IMM_RT"
+git -C "$IMM_WORK" init -q -b main
+git -C "$IMM_WORK" config user.name "VC Immediate Test"
+git -C "$IMM_WORK" config user.email "vc-immediate@example.test"
+printf 'one\ntwo\nthree\n' >"$IMM_WORK/f.txt"
+git -C "$IMM_WORK" add f.txt
+git -C "$IMM_WORK" commit -q -m "first"
+printf 'one\nTWO changed\nthree\nfour\n' >"$IMM_WORK/f.txt"
+cat >"$IMM_FAKEBIN/git" <<SH
+#!/bin/sh
+for a in "\$@"; do
+  if [ "\$a" = "diff" ]; then
+    sleep 1
+    break
+  fi
+done
+exec "$REAL_GIT" "\$@"
+SH
+chmod +x "$IMM_FAKEBIN/git"
+PATH="$IMM_FAKEBIN:$PATH" "$GO_WRAPPER" --service socket \
+  --runtime-dir "$IMM_RT" --work "$IMM_WORK" --context-id ctx-host-vc-imm \
+  --role command --subscribe-queue 8 --response-queue 64 \
+  --dir-watch-interval 0 >"$IMM_DIR/svc.out" 2>"$IMM_DIR/svc.err" &
+IMM_SVC_PID=$!
+i=0
+while [ ! -S "$IMM_SOCK" ] && [ "$i" -lt 400 ]; do
+  kill -0 "$IMM_SVC_PID" 2>/dev/null || { cat "$IMM_DIR/svc.err" >&2; exit 1; }
+  sleep 0.02
+  i=$((i + 1))
+done
+[ -S "$IMM_SOCK" ] || { cat "$IMM_DIR/svc.err" >&2; exit 1; }
+cat >"$IMM_DIR/imm.txt" <<'SCRIPT'
+open-file f.txt 1 1
+key C-x
+key v
+key =
+vc status
+key x
+vc status
+vc wait 5000
+vc status
+key Space
+key Backspace
+key q
+vc status
+SCRIPT
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$BIN" \
+  --socket "$IMM_SOCK" --token-file "$IMM_RT/token" --role edit \
+  --work "$IMM_WORK" --no-syntax --exit-after-ready \
+  --script "$IMM_DIR/imm.txt" --width 800 --height 400 \
+  >"$IMM_DIR/imm.out" 2>"$IMM_DIR/imm.err"
+imm_rc=$?
+set -e
+kill -TERM "$IMM_SVC_PID" 2>/dev/null || true
+wait "$IMM_SVC_PID" 2>/dev/null || true
+[ "$imm_rc" -eq 0 ] || {
+  echo "test: 138 vc immediate host exited $imm_rc" >&2
+  cat "$IMM_DIR/imm.out" "$IMM_DIR/imm.err" >&2 || true
+  exit 1
+}
+node - "$IMM_DIR/imm.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+function fail(m) { console.error('test: 138 vc immediate ' + m); process.exit(1) }
+function has(re, desc) {
+  if (!lines.some(l => re.test(l))) fail(desc + ' missing ' + re)
+}
+const bi = lines.findIndex(l => /^info window_request .* op=builtin .*"action":"open","surface":"vc"/.test(l))
+if (bi < 0) fail('immediate builtin vc open request missing')
+const vr = lines.findIndex(l => /^info vc_result .* action=diff /.test(l))
+if (vr < 0) fail('vc equal result missing')
+if (!(bi < vr)) fail('vc builtin open did not precede vc result (' + bi + ' >= ' + vr + ')')
+const loading = lines.findIndex((l, i) => i > bi && i < vr &&
+  /^info vc_status active=1 .*in_flight=1 pending=1 have_result=0 .*status=loading /.test(l))
+if (loading < 0) fail('vc loading state not visible before result')
+has(/^info host_status text="VC: loading\.\.\."/, 'loading host_status')
+const absorbed = lines.findIndex((l, i) => i > bi && i < vr &&
+  /^info host_key_empty seq="x" /.test(l))
+if (absorbed < 0) fail('typed key during loading was not absorbed by VC view')
+has(/^info vc_scroll action=page-down .* source=key$/, 'Space scrolls VC patch view')
+has(/^info vc_scroll action=page-up .* source=key$/, 'Backspace scrolls VC patch view')
+has(/^info host_bury action=bury source=key .* /, 'q buries VC patch view')
+NODE
+echo "test: PASS vc equal immediate focused loading view"
+
 # ---- safe logs / no secret or token or raw-line leaks ---------------------
 for f in "$VC_DIR"/*.out "$VC_DIR"/*.err "$VC_DIR"/svc.* "$VC_DIR"/slow-svc.* "$VC_DIR"/par-*.svc.*; do
   [ -f "$f" ] || continue

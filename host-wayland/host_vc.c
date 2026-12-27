@@ -788,6 +788,22 @@ static int host_vc_start_impl(Host *h, const char *action, const char *path,
            h->vc.timeout_ms, source ? source : "");
   }
   fflush(stdout);
+  if (!was_active) {
+    /* Open/focus the persistent VC patch buffer immediately after the vc
+     * request has been sent, instead of waiting for the async git result.
+     * The service processes this request before the builtin-open request on
+     * the same connection, so the underlying editable still resolves the
+     * target path/current dir while the user sees the loading patch view and
+     * keys no longer go to the old buffer. */
+    h->vc_builtin_pending = 0;
+    if (!host_builtin_open_ui(h, HOST_SPECIAL_VIEW_VC,
+                              source ? source : "vc", "open", 0)) {
+      h->vc_builtin_pending = 1;
+    }
+    else {
+      host_special_sync_ui(h);
+    }
+  }
   h->redraw_needed = 1;
   return 1;
 }
@@ -1242,6 +1258,15 @@ static int host_vc_page_rows_pane(const Host *h, const ServicePane *p) {
   return total - 2;
 }
 
+static void host_vc_scroll_sync(Host *h, const char *source) {
+  if (!h || !h->svc || !host_vc_active(h))
+    return;
+  /* Keep the builtin VC record's per-pane service scroll in step with the
+   * host scroll field; draw_service_panes calls host_special_sync_ui and would
+   * otherwise reset scroll_top to the stale service first_line every frame. */
+  host_builtin_scroll_sync_ui(h, h->vc.scroll_top, source);
+}
+
 void host_vc_scroll_to(Host *h, int top, const char *action,
                               int delta, const char *source) {
   int lines = host_vc_body_lines(h);
@@ -1253,6 +1278,7 @@ void host_vc_scroll_to(Host *h, int top, const char *action,
   if (top > max_top)
     top = max_top;
   h->vc.scroll_top = top;
+  host_vc_scroll_sync(h, source);
   printf("info vc_scroll action=%s delta=%d line_index=%d max_line=%d "
          "line_count=%d rows=%d source=%s\n",
          action ? action : "move", delta, h->vc.scroll_top, max_top, lines,
@@ -1314,6 +1340,7 @@ static int host_vc_cursor_move(Host *h, int delta, const char *source) {
   if (hunk >= 0)
     h->vc.hunk_index = hunk;
   host_vc_ensure_line_visible(h, line);
+  host_vc_scroll_sync(h, source);
   printf("info vc_cursor action=%s line=%d line_count=%d hunk_index=%d "
          "source=%s\n",
          delta >= 0 ? "down" : "up", h->vc.cursor_line, r->n_lines,
@@ -1357,6 +1384,7 @@ int host_vc_hunk_move(Host *h, int delta, const char *source) {
       int row = host_vc_log_line_for_commit(h, sel);
 
       host_vc_ensure_line_visible(h, row);
+      host_vc_scroll_sync(h, source);
       printf("info vc_hunk action=%s index=%d count=%d line=%d open_line=0 "
              "log_index=%d row=%d source=%s\n",
              delta >= 0 ? "next" : "prev", sel, count, h->vc.scroll_top, sel,
@@ -1396,6 +1424,7 @@ int host_vc_hunk_move(Host *h, int delta, const char *source) {
   open_line = h->vc.result.hunks[sel].open_line;
   h->vc.cursor_line = line;
   host_vc_ensure_line_visible(h, line);
+  host_vc_scroll_sync(h, source);
   printf("info vc_hunk action=%s index=%d count=%d line=%d open_line=%d "
          "source=%s\n",
          delta >= 0 ? "next" : "prev", sel, count, h->vc.scroll_top,
@@ -1429,6 +1458,7 @@ int host_vc_hunk_select(Host *h, int index, const char *source) {
       int row = host_vc_log_line_for_commit(h, index);
 
       host_vc_ensure_line_visible(h, row);
+      host_vc_scroll_sync(h, source);
       printf("info vc_hunk action=select index=%d count=%d line=%d "
              "open_line=0 log_index=%d row=%d source=%s\n",
              index, count, h->vc.scroll_top, index, row, source ? source : "");
@@ -1453,6 +1483,7 @@ int host_vc_hunk_select(Host *h, int index, const char *source) {
   h->vc.hunk_index = index;
   h->vc.cursor_line = h->vc.result.hunks[index].line;
   host_vc_ensure_line_visible(h, h->vc.result.hunks[index].line);
+  host_vc_scroll_sync(h, source);
   printf("info vc_hunk action=select index=%d count=%d line=%d open_line=%d "
          "source=%s\n",
          index, count, h->vc.scroll_top,
@@ -2514,6 +2545,7 @@ int host_vc_pointer_click(Host *h, double lx, double ly,
         h->vc.log_index = commit;
         host_vc_ensure_line_visible(h,
                                     host_vc_log_line_for_commit(h, commit));
+        host_vc_scroll_sync(h, src);
         printf("info vc_pointer action=select source=%s region=body "
                "log_index=%d commit_count=%d line=%d\n",
                src, commit, lr->n_commits, h->vc.scroll_top);

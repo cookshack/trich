@@ -331,10 +331,16 @@ has(/^info window_request id=w\d+ op=open-file .*"open_in":"split"/, 'o opens so
 {
   let lastSeq = -1
   const pending = new Map()
+  const lifecycle = new Set()
   let vcCount = 0
   const applyIdx = lines.findIndex(l => l.startsWith('info vc_apply_request '))
   const readLines = applyIdx >= 0 ? lines.slice(0, applyIdx) : lines
   for (const l of readLines) {
+    const wr = l.match(/^info window_request id=([^ ]+) op=builtin /)
+    if (wr) {
+      lifecycle.add(wr[1])
+      continue
+    }
     const sr = l.match(/^info service_response id=([^ ]+) ok=\d+ seq=(\d+)/)
     if (sr) {
       if (pending.has(sr[1])) {
@@ -342,6 +348,13 @@ has(/^info window_request id=w\d+ op=open-file .*"open_in":"split"/, 'o opens so
         pending.delete(sr[1])
         if (Number(sr[2]) !== want)
           fail('vc equal read-only request mutated seq: ' + sr[1] + ' ' + want + ' -> ' + sr[2])
+      }
+      else if (lifecycle.has(sr[1])) {
+        // The VC builtin open/focus lifecycle legitimately bumps seq while a
+        // read-only vc request is in flight (immediate patch buffer open).
+        const bump = Number(sr[2]) - lastSeq
+        if (bump !== 0)
+          for (const [k, v] of pending) pending.set(k, v + bump)
       }
       lastSeq = Number(sr[2])
       continue
