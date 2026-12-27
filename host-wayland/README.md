@@ -3911,10 +3911,11 @@ inside the shortened body (including `buffer end` on long compile/shell
 output buffers).
 
 Output modelines add a right-aligned busy/exit segment before the close slot
-(`busy`, `exit 0`, `exit <code>`, `exit err`, `exit ?`), clipped with trailing
-ellipsis on narrow panes and shown in `HostModelineGeom.busy_*`/additive
-`host_output_footer` logs (`modeline_busy`, `busy_x/y/w/h/cols`) plus unchanged
-`host_modeline` fields. Since todo 155 they also show the normal editable
+(`busy`, `exit 0`, `exit <code>`, `exit err`, `exit ?`), with Bred's 0.5rem
+(8 logical px) pad between the editable directory segment and the busy/exit
+code, clipped with trailing ellipsis on narrow panes and shown in
+`HostModelineGeom.busy_*`/additive `host_output_footer` logs
+(`modeline_busy`, `busy_x/y/w/h/cols`) plus unchanged `host_modeline` fields. Since todo 155 they also show the normal editable
 directory segment from `output_cwd`; output body rows render editable
 gutter/cursor/selection while footer clicks stay display-only no-ops. Footer/modeline state and geometry are included in the
 visual/row hashes so partial/full redraw and theme switches update both; service

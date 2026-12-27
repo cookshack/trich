@@ -3930,7 +3930,9 @@ static void host_modeline_layout_right(const Host *h, HostModelineGeom *g,
             g->busy_w = wpx;
             g->busy_h = g->row_y1 - g->row_y0;
             g->busy_cols = cols;
-            right_limit = bx > g->text_x + 2 * s ? bx - 2 * s : g->text_x;
+            /* Bred .edMl-dir/.ml-busy 0.5rem separation between the output
+             * directory segment and the busy/exit status code. */
+            right_limit = bx > g->text_x + 8 * s ? bx - 8 * s : g->text_x;
             g->text_x1 = right_limit;
           }
         }

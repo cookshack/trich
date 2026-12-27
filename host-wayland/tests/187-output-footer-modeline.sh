@@ -624,6 +624,10 @@ for (const name of [ 'narrow', 'tiny', 'split', 'windowed', 'hidden' ]) {
     const bx = kv(exit0, 'busy_x'), bw = kv(exit0, 'busy_w')
     if (bw > 0 && (bx < px0 || bx + bw > px0 + pw + 0.01))
       fail(name + ' modeline busy overflowing pane: ' + exit0)
+    const dx = kv(ml, 'dir_x'), dw = kv(ml, 'dir_w')
+    if (dw > 0 && bw > 0 && bx - (dx + dw) < 8)
+      fail(name + ' modeline dir/exit pad missing: dir=' + dx + '+' + dw +
+        ' busy=' + bx + ' ml=' + ml + ' exit=' + exit0)
   } else if (name !== 'tiny') {
     fail(name + ' footer unexpectedly hidden: ' + exit0)
   }
