@@ -606,8 +606,9 @@ int host_prompt_panel_kind(const Host *h) {
 }
 
 
-/* Code agent prompt/steer panel sits at the bottom of the active buffer;
- * every other panel prompt keeps the existing top-of-pane placement. */
+/* Code agent prompt/steer panel follows the Code content bottom like Bred
+ * (or pins to the pane bottom when the transcript scrolls); every other panel
+ * prompt keeps the existing top-of-pane placement. */
 int host_prompt_panel_bottom_kind(const Host *h) {
   const char *k;
 
@@ -922,11 +923,46 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
   g->pane_y1 = pane_y1;
   g->x0 = x0;
   g->x1 = x1;
+  avail = p ? host_pane_content_rows(h, p) : host_local_content_rows(h);
+  if (avail < 1)
+    avail = 1;
+  g->content_rows = avail - shift_rows;
+  if (g->content_rows < 1)
+    g->content_rows = 1;
   if (host_prompt_panel_bottom_kind(h)) {
-    g->y1 = y_limit;
-    g->y0 = y_limit - panel_h;
-    if (g->y0 < y_start)
-      g->y0 = y_start;
+    int anchor_y0 = y_limit - panel_h;
+    const ServiceViewEntry *code_ae = NULL;
+
+    if (p && p->view && v)
+      code_ae = service_view_find_entry(v, p->view);
+    g->bottom_anchor = 1;
+    g->anchor_rows = 0;
+    /* Bred .code-prompt-w follows .code-w in the flex column: when the Code
+     * transcript fits, the prompt sits directly under the last content row
+     * (including the under-bar status row), not pinned to the pane bottom.
+     * Once the transcript fills the available content rows the prompt stays
+     * pinned at the pane bottom while the transcript scrolls above it. */
+    if (code_ae && host_entry_is_code(code_ae)) {
+      int total = service_entry_line_count(code_ae);
+
+      if (total > 0 && total <= g->content_rows) {
+        int content_top = pane_y0 + line_h;
+
+        if (content_top > y_limit)
+          content_top = y_limit;
+        anchor_y0 = content_top + total * line_h;
+        if (anchor_y0 + panel_h > y_limit)
+          anchor_y0 = y_limit - panel_h;
+        if (anchor_y0 < y_start)
+          anchor_y0 = y_start;
+        g->bottom_anchor = 2;
+        g->anchor_rows = total;
+      }
+    }
+    g->y0 = anchor_y0;
+    g->y1 = g->y0 + panel_h;
+    if (g->y1 > y_limit)
+      g->y1 = y_limit;
   }
   else {
     g->y0 = y_start;
@@ -949,12 +985,6 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
     if (g->content_y0 > y_limit)
       g->content_y0 = y_limit;
   }
-  avail = p ? host_pane_content_rows(h, p) : host_local_content_rows(h);
-  if (avail < 1)
-    avail = 1;
-  g->content_rows = avail - shift_rows;
-  if (g->content_rows < 1)
-    g->content_rows = 1;
   header_rows = rows >= 2 ? 1 : 0;
   input_rows = rows >= 1 ? 1 : 0;
   if (header_rows + input_rows > rows)

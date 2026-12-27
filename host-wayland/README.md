@@ -6368,9 +6368,13 @@ cancelling one restores the baseline frame and leaves their shift/priority
 intact). Prompt editing keys/history/recents/completion/clipboard/paste/
 submit/cancel/redaction and `compile`/`shell` history separation are
 unchanged. The Code agent prompt/steer panels (`code-prompt`/`code-steer`)
-anchor to the bottom of the active pane (input row at the pane bottom, content
-stays top-aligned and loses the reserved rows) while every other panel prompt
-keeps the existing top-of-pane placement.
+follow the Code content bottom like Bred `.code-prompt-w` after `.code-w`:
+when the transcript fits in the pane, the panel sits directly below the last
+content row (including the Code under-bar status row) with the leftover pane
+area below it; when the transcript scrolls, the panel stays anchored to the
+bottom of the pane while content scrolls above it. Content stays top-aligned
+and loses the reserved panel rows; every other panel prompt keeps the existing
+top-of-pane placement.
 
 Additive safe render/pointer logs (no prompt/secret text; bounded relative
 title/paths follow existing log policy): `info host_prompt_panel active=1
@@ -6380,7 +6384,8 @@ header_y=... input_y=... under_y=... content_y=... content_shift=...
 content_rows=... font_px=... cursor=<byte> cursor_col=... scroll_col=...
 input_cols=... cursor_x=... input_x=... input_w=... under_kind=...
 under_count=... under_visible=... under_selected=... under_top=...
-icon=<name> title="<clean title>" source=render` (emitted when geometry/
+anchor=top|pane|content anchor_rows=... icon=<name>
+title="<clean title>" source=render` (emitted when geometry/
 cursor/under state/title changes), plus `host_ui_text kind=prompt-panel` and
 `info prompt_pointer kind=<kind> action=cursor|activate|noop source=pointer
 row=... index=<byte|row-index> count=... reason=input|row|recent|empty|

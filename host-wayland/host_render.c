@@ -15040,8 +15040,8 @@ static void draw_prompt_panel(Host *h, ShmBuffer *b) {
            "content_rows=%d font_px=%d cursor=%zu cursor_col=%d "
            "scroll_col=%d input_cols=%d cursor_x=%d input_x=%d input_w=%d "
            "under_kind=%d under_count=%d under_visible=%d "
-           "under_selected=%d under_top=%d icon=%s title=\"%s\" "
-           "source=render\n",
+           "under_selected=%d under_top=%d anchor=%s anchor_rows=%d "
+           "icon=%s title=\"%s\" source=render\n",
            g.kind, host_theme_name(h), s, pane_esc[0] ? pane_esc : "-",
            g.x0, g.y0, g.x1 - g.x0, g.y1 - g.y0, 0,
            (g.input_y0 - g.y0) / line_h, g.header_rows, g.input_rows,
@@ -15050,6 +15050,8 @@ static void draw_prompt_panel(Host *h, ShmBuffer *b) {
            g.cursor_col, g.scroll_col, g.input_cols, g.cursor_x, g.input_x0,
            g.input_x1 - g.input_x0, g.under_kind, g.under_count,
            g.under_visible, g.under_selected, g.under_top,
+           g.bottom_anchor == 2 ? "content" :
+           (g.bottom_anchor == 1 ? "pane" : "top"), g.anchor_rows,
            g.icon_name[0] ? g.icon_name : "-",
            title_esc);
     fflush(stdout);

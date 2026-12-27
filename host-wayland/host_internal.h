@@ -2827,6 +2827,8 @@ typedef struct {
   int content_y0, content_rows;
   int content_shift_rows;
   int content_shift;
+  int bottom_anchor;       /* 0 top, 1 pane bottom, 2 Code content bottom */
+  int anchor_rows;         /* Code content rows above a content-bottom panel */
   int line_h;
   int icon_x, icon_y, icon_w, icon_h;
   int icon_kind;

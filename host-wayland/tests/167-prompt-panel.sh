@@ -583,10 +583,17 @@ if (!codePanels.length)
   if (!vm) fail('missing viewport for code-prompt bottom check')
   const lineH = Number(vm[1]), statusTop = Number(vm[3])
   const bottom = field('y') + field('h')
-  if (!(bottom <= statusTop && bottom >= statusTop - 2 * lineH) ||
+  // Bred .code-prompt-w follows .code-w: with a short transcript the prompt
+  // sits at the bottom of the content (directly below the last content row),
+  // leaving the remaining pane area below it; it is not pinned to the pane.
+  if (!/ anchor=content anchor_rows=[1-9][0-9]* /.test(cp))
+    fail('code-prompt short content anchor missing: ' + cp)
+  if (field('y') !== field('content_y') + field('anchor_rows') * lineH)
+    fail('code-prompt panel not at content bottom: ' + cp)
+  if (!(bottom < statusTop) || !(field('y') < statusTop - field('h')) ||
       field('input_y') + lineH !== bottom ||
       field('content_shift') !== 0 || field('content_y') >= field('y'))
-    fail('code-prompt panel not anchored to pane bottom: ' + cp)
+    fail('code-prompt panel content-bottom geometry wrong: ' + cp)
   const compilePanels = panelOf('shell', 'Shell') || []
   void compilePanels
   // Bred .code-prompt-w border-top: bottom-anchored Code prompt panel draws
@@ -631,6 +638,72 @@ if (!lines.some(l => /^info host_prompt active=1 kind=goto-line .*event=submit$/
 if (!lines.some(l => /^info host_goto_line action=jump line=5 /m.test(l)))
   fail('goto-line jump missing')
 console.log('  other editable prompt kinds/goto compose assertions PASS')
+NODE
+
+# Bred Code prompt floats directly under a short transcript (content bottom),
+# leaving the rest of the pane below the prompt.
+cat >"$PP_DIR/code-short.txt" <<EOF
+focus ses_sub
+key Enter
+text short draft
+EOF
+run_pp_host code-short "$PP_DIR/code-short.txt" --width 800 --height 400
+PP_DIR="$PP_DIR" node - "$PP_DIR/code-short.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+function fail(m) { console.error('test: 167 code-short ' + m); process.exit(1) }
+const panels = lines.filter(l => l.startsWith('info host_prompt_panel ') &&
+  l.includes('kind=code-prompt ') && / title="Code Prompt"/.test(l))
+const cp = panels.pop()
+if (!cp) fail('code-prompt panel missing')
+const vp = lines.find(l => l.startsWith('info viewport ')) || ''
+const vm = vp.match(/line_h=(\d+) content_top=(\d+) status_top=(\d+)/)
+if (!vm) fail('missing viewport')
+const lineH = Number(vm[1]), statusTop = Number(vm[3])
+const field = name => {
+  const m = cp.match(new RegExp('(?:^| )' + name + '=([0-9]+)(?: |$)'))
+  return m ? Number(m[1]) : NaN
+}
+const bottom = field('y') + field('h')
+if (!/ anchor=content anchor_rows=[1-9][0-9]* /.test(cp))
+  fail('short code-prompt should anchor to content bottom: ' + cp)
+if (field('y') !== field('content_y') + field('anchor_rows') * lineH)
+  fail('short code-prompt y not directly under transcript: ' + cp)
+if (!(bottom < statusTop - 2 * lineH))
+  fail('short code-prompt still pinned near pane bottom: ' + cp)
+console.log('  code-prompt short content floats at content bottom PASS')
+NODE
+
+# Bred Code prompt stays pane-bottom anchored when the transcript scrolls
+# (content taller than the available pane rows), unlike the floating short case.
+cat >"$PP_DIR/code-tall.txt" <<EOF
+focus ses_main
+key Enter
+text tall draft
+EOF
+run_pp_host code-tall "$PP_DIR/code-tall.txt" --width 800 --height 200
+PP_DIR="$PP_DIR" node - "$PP_DIR/code-tall.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+function fail(m) { console.error('test: 167 code-tall ' + m); process.exit(1) }
+const panels = lines.filter(l => l.startsWith('info host_prompt_panel ') &&
+  l.includes('kind=code-prompt ') && / title="Code Prompt"/.test(l))
+const cp = panels.pop()
+if (!cp) fail('code-prompt panel missing')
+const vp = lines.find(l => l.startsWith('info viewport ')) || ''
+const vm = vp.match(/line_h=(\d+) content_top=(\d+) status_top=(\d+)/)
+if (!vm) fail('missing viewport')
+const lineH = Number(vm[1]), statusTop = Number(vm[3])
+const field = name => {
+  const m = cp.match(new RegExp('(?:^| )' + name + '=([0-9]+)(?: |$)'))
+  return m ? Number(m[1]) : NaN
+}
+if (!/ anchor=pane anchor_rows=0 /.test(cp))
+  fail('tall code-prompt should stay pane anchored: ' + cp)
+const bottom = field('y') + field('h')
+if (!(bottom <= statusTop && bottom >= statusTop - 2 * lineH))
+  fail('tall code-prompt panel not at pane bottom: ' + cp)
+console.log('  code-prompt tall content pane-bottom anchor PASS')
 NODE
 
 # ---------- 5. Pointer hit/cursor/click geometry in the moved panel --------
