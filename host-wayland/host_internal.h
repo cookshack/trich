@@ -1593,6 +1593,9 @@ typedef struct {
   char text[HOST_ASSIST_LINE_CAP];
   int kind;
   int current;
+  /* For an active Code lane row (Bred .assist-subagent-current), only the
+   * leading name token is emphasized and the description stays text colour. */
+  int name_len;
   int action_kind;
   int action_index;
   int section;
@@ -2371,6 +2374,11 @@ struct Host {
    * Bounded ids only; never persisted or logged with paths/secrets. */
   char code_last_lane_parent[160];
   char code_last_lane_session[160];
+  /* Window-only two-press `s` stop confirmation (Bred skipQuestionOrStop):
+   * first press arms the focused Code session for 5s; the second interrupts
+   * that exact session. Never persisted or logged with paths/secrets. */
+  char code_stop_pending_session[160];
+  double code_stop_pending_until_ms;
   char code_default_model[HOST_CODE_ID_CAP];
   char code_default_provider[HOST_CODE_ID_CAP];
   char code_default_variant[64];

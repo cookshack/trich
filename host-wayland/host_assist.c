@@ -239,6 +239,7 @@ typedef struct {
   char text[HOST_ASSIST_LINE_CAP];
   int kind;
   int current;
+  int name_len;
   int action_kind;
   int action_index;
   char action_target[HOST_ASSIST_ACTION_TARGET_CAP];
@@ -358,6 +359,7 @@ static void assist_sec_end(AssistSec *b) {
     if (!ln)
       break;
     ln->current = r->current;
+    ln->name_len = r->name_len;
     ln->action_kind = r->action_kind;
     ln->action_index = r->action_index;
     ln->section = b->sec;
@@ -1795,6 +1797,12 @@ static void assist_code_lane_row(AssistSec *sec, const ServiceView *v,
                  HOST_ASSIST_ACTION_SESSION, 0,
                  ss && ss->id ? ss->id : NULL,
                  ss && ss->view ? ss->view : NULL);
+  if (current && sec && sec->n > 0) {
+    const char *sp = strchr(row, ' ');
+
+    sec->rows[sec->n - 1].name_len =
+        sp ? (int)(sp - row) : (int)strlen(row);
+  }
 }
 
 static void assist_build_code(Host *h, HostAssist *a, const ServiceView *v,
@@ -3218,10 +3226,30 @@ void host_assist_draw(Host *h, ShmBuffer *b) {
           color = pal->text_primary;
           bold = 0;
         }
-        draw_text_run(h, b, ln->text, strlen(ln->text),
-                      (double)g->text_x, (double)baseline, g->text_x, top,
-                      a->text_x1 > g->text_x ? a->text_x1 : a->inner_x1,
-                      bot, color, bold);
+        if (ln->current && ln->name_len > 0 &&
+            (size_t)ln->name_len < strlen(ln->text)) {
+          int name_w;
+          int clip_x1 = a->text_x1 > g->text_x ? a->text_x1 : a->inner_x1;
+          int rest_x;
+
+          draw_text_run(h, b, ln->text, (size_t)ln->name_len,
+                        (double)g->text_x, (double)baseline, g->text_x, top,
+                        clip_x1, bot, color, bold);
+          name_w = display_width_segment(ln->text, (size_t)ln->name_len,
+                                         NULL);
+          rest_x = g->text_x + (int)llround((double)name_w * h->cell_w);
+          if (rest_x < clip_x1)
+            draw_text_run(h, b, ln->text + ln->name_len,
+                          strlen(ln->text) - (size_t)ln->name_len,
+                          (double)rest_x, (double)baseline, rest_x, top,
+                          clip_x1, bot, pal->text_primary, 0);
+        }
+        else {
+          draw_text_run(h, b, ln->text, strlen(ln->text),
+                        (double)g->text_x, (double)baseline, g->text_x, top,
+                        a->text_x1 > g->text_x ? a->text_x1 : a->inner_x1,
+                        bot, color, bold);
+        }
       }
       if (g->border_y >= 0) {
         int by = origin + g->border_y;

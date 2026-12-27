@@ -153,10 +153,11 @@ pp++
 const W = Number(pt[1]), H = Number(pt[2]), D = ppm.subarray(pp)
 function pixel(x, y) { const i = (y * W + x) * 3; return [D[i], D[i+1], D[i+2]] }
 const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2]
-function rowCheck(g) {
-  const x0 = Number(g.text_x), y0 = Number(g.sy) + Number(g.text_dy), h = Number(g.h)
-  const bg = pixel(x0 - 1, y0)
-  const n = Math.floor(cell * 2)
+function rowCheck(g, startCell, cells) {
+  const xbase = Number(g.text_x), y0 = Number(g.sy) + Number(g.text_dy), h = Number(g.h)
+  const bg = pixel(xbase - 1, y0)
+  const x0 = xbase + Math.floor(startCell * cell)
+  const n = Math.floor(cells * cell)
   let mask = '', colors = new Map(), nonBg = 0
   for (let y = y0; y < y0 + h && y < H; y++) {
     for (let x = x0; x < x0 + n && x < W; x++) {
@@ -168,12 +169,15 @@ function rowCheck(g) {
   const top = [...colors.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || ''
   return { mask, top, nonBg }
 }
-const ra = rowCheck(active), ri = rowCheck(inactive)
+const ra = rowCheck(active, 0, 2), ri = rowCheck(inactive, 0, 2)
 if (ra.mask !== ri.mask)
   fail('active subagent row has an unexpected row prefix (glyph mask differs): ' + JSON.stringify(ra.mask) + ' vs ' + JSON.stringify(ri.mask))
 if (ra.top === ri.top)
-  fail('active subagent row lost emphasis colour: ' + ra.top)
-console.log('  Code m main-tab/lane switching + emphasis-only active row assertions PASS')
+  fail('active subagent name lost emphasis colour: ' + ra.top)
+const raRest = rowCheck(active, 10, 6), riRest = rowCheck(inactive, 10, 6)
+if (raRest.top !== riRest.top)
+  fail('active subagent description should stay text colour like Bred: ' + raRest.top + ' vs ' + riRest.top)
+console.log('  Code m main-tab/lane switching + active sub name emphasis assertions PASS')
 NODE
 check_ppm_ink "$C207_DIR/code207.ppm" 800 400 50
 if cmp -s "$C207_STEPS/step-01.ppm" "$C207_STEPS/step-04.ppm"; then

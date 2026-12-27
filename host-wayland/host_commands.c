@@ -3899,6 +3899,87 @@ static int host_code_main_tab(Host *h, const ServiceViewEntry *e) {
   return 1;
 }
 
+static int host_code_question_cancel(Host *h, const ServiceViewEntry *e) {
+  char fields[1024];
+  char esc_s[256];
+  char esc_q[256];
+
+  if (!h || !e || !e->pending_question || !e->pending_question[0] ||
+      !e->session_id)
+    return 0;
+  if (json_escape_string(e->session_id, esc_s, sizeof(esc_s)) != 0 ||
+      json_escape_string(e->pending_question, esc_q, sizeof(esc_q)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields),
+           "\"session\":\"%s\",\"form_id\":\"%s\",\"cancel\":true",
+           esc_s, esc_q);
+  return host_send_window_request(h, "code-question", fields);
+}
+
+/* Bred `s` (`skip question or stop`): a pending question is skipped; otherwise
+ * the first press arms the focused session/active lane for five seconds and
+ * the second press interrupts that exact session. */
+static int host_code_stop_or_arm(Host *h, const ServiceViewEntry *e) {
+  char session[160];
+  char target[160];
+  char esc[384];
+  char json[512];
+  char fields[640];
+  double now;
+  int expired = 0;
+  int confirm;
+  int ok;
+
+  if (!h || !e || !e->session_id || !e->session_id[0]) {
+    printf("info host_code_stop action=noop session= result=no_session "
+           "ok=0 no_mutation=1\n");
+    fflush(stdout);
+    return 1;
+  }
+  snprintf(session, sizeof(session), "%s", e->session_id);
+  now = now_ms();
+  confirm = h->code_stop_pending_session[0] &&
+            now <= h->code_stop_pending_until_ms;
+  if (!confirm && h->code_stop_pending_session[0]) {
+    log_escape_text(h->code_stop_pending_session, esc, sizeof(esc));
+    printf("info host_code_stop action=timeout session=%s result=expired "
+           "ok=0 no_mutation=1\n", esc);
+    fflush(stdout);
+    h->code_stop_pending_session[0] = '\0';
+    h->code_stop_pending_until_ms = 0.0;
+    expired = 1;
+  }
+  if (confirm) {
+    snprintf(target, sizeof(target), "%s", h->code_stop_pending_session);
+    h->code_stop_pending_session[0] = '\0';
+    h->code_stop_pending_until_ms = 0.0;
+    log_escape_text(target, esc, sizeof(esc));
+    if (json_escape_string(target, json, sizeof(json)) != 0)
+      return 0;
+    snprintf(fields, sizeof(fields), "\"session\":\"%s\"", json);
+    ok = host_send_window_request(h, "code-interrupt", fields);
+    printf("info host_code_stop action=stop session=%s result=%s ok=%d "
+           "no_mutation=%d source=key\n",
+           esc, ok ? "interrupted" : "failed", ok, ok ? 0 : 1);
+    fflush(stdout);
+    host_yell(h, "key", ok ? "Stopped agent" : "Stop failed");
+    if (ok)
+      h->redraw_needed = 1;
+    return 1;
+  }
+  snprintf(h->code_stop_pending_session,
+           sizeof(h->code_stop_pending_session), "%s", session);
+  h->code_stop_pending_until_ms = now + 5000.0;
+  log_escape_text(session, esc, sizeof(esc));
+  printf("info host_code_stop action=arm session=%s timeout_ms=5000 "
+         "result=armed ok=1 no_mutation=1 source=key%s\n",
+         esc, expired ? " previous=expired" : "");
+  fflush(stdout);
+  host_yell(h, "key", "Again to stop agent");
+  h->redraw_needed = 1;
+  return 1;
+}
+
 static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
   char fields[1024];
   char esc[512];
@@ -3925,6 +4006,27 @@ static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
   }
   if (strcmp(tok, "m") == 0)
     return host_code_main_tab(h, e);
+  if (strcmp(tok, "s") == 0) {
+    if (e->pending_question && e->pending_question[0] && e->session_id) {
+      char session[160];
+      char form[160];
+      char esc_s[384];
+      char esc_f[384];
+      int ok;
+
+      snprintf(session, sizeof(session), "%s", e->session_id);
+      snprintf(form, sizeof(form), "%s", e->pending_question);
+      ok = host_code_question_cancel(h, e);
+      log_escape_text(session, esc_s, sizeof(esc_s));
+      log_escape_text(form, esc_f, sizeof(esc_f));
+      printf("info host_code_stop action=skip_question session=%s form=%s "
+             "result=%s ok=%d no_mutation=%d source=key\n",
+             esc_s, esc_f, ok ? "skipped" : "failed", ok, ok ? 0 : 1);
+      fflush(stdout);
+      return 1;
+    }
+    return host_code_stop_or_arm(h, e);
+  }
   if (strcmp(tok, "[") == 0) {
     snprintf(fields, sizeof(fields), "\"action\":\"move\",\"delta\":-1");
     return host_send_window_request(h, "code-row", fields);
@@ -3998,18 +4100,8 @@ static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
     return 1;
   }
   if (strcmp(tok, "Escape") == 0 || strcmp(tok, "C-g") == 0) {
-    if (e->pending_question && e->pending_question[0] && e->session_id) {
-      char esc_s[256];
-      char esc_q[256];
-
-      if (json_escape_string(e->session_id, esc_s, sizeof(esc_s)) != 0 ||
-          json_escape_string(e->pending_question, esc_q, sizeof(esc_q)) != 0)
-        return 0;
-      snprintf(fields, sizeof(fields),
-               "\"session\":\"%s\",\"form_id\":\"%s\",\"cancel\":true",
-               esc_s, esc_q);
-      return host_send_window_request(h, "code-question", fields);
-    }
+    if (e->pending_question && e->pending_question[0] && e->session_id)
+      return host_code_question_cancel(h, e);
     return 0;
   }
   return 0;
@@ -11993,6 +12085,9 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_code_interrupt, NULL, HOST_SURF_CODE },
   { "code main tab", "Switch between a Code lane and its main session", "m",
     HOST_CTX_SERVICE, host_cmd_code_key, "m", HOST_SURF_CODE },
+  { "skip question or stop",
+    "Skip pending Code question or press s twice to stop the agent", "s",
+    HOST_CTX_SERVICE, host_cmd_code_key, "s", HOST_SURF_CODE },
   { "code prompt", "Send prompt to Code session", "", HOST_CTX_SERVICE,
     host_cmd_code_prompt, "prompt", HOST_SURF_CODE },
   { "code row activate", "Activate selected Code row", "",

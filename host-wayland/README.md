@@ -1639,7 +1639,10 @@ M5 host cockpit (M5-T3, pure service client):
   `subagent_lane` no-op on subagent lanes), `m`/`code main tab` returns from a
   subagent/subsession lane view to its root Main Code session and on Main
   focuses a child lane (preferring a running lane, then the last opened lane,
-  then the last child; no-lane is a structured no-op), `y`/`a`/`n` permission
+  then the last child; no-lane is a structured no-op), `s`/`skip question or
+  stop` skips a pending Code question or presses twice within 5s to confirm
+  `code-interrupt` for the focused session/lane (first press yells "Again to
+  stop agent", second stops that exact session), `y`/`a`/`n` permission
   once/always/reject, `q` buries the Code view through the shared ring
   (`answer question` command opens the question-answer prompt; Enter submits
   `code-question` with `form_id` and answer map), `Esc` cancels a pending
@@ -1737,9 +1740,11 @@ Code modeline agent name (`⚡<agent>`), the assistant metadata-row model name
 and the under-bar status model name so build/plan and model identifiers stand
 out, while dates keep their role accent and the status OK/busy glyph its
 status colour. Agent/model/variant picker selection uses the row fill plus
-`text_emph` colour without a `"> "` row prefix; Assist current rows (including
-the active subagent/subsession lane) likewise use `text_emph` emphasis alone
-with no `"> "` row prefix. The Code under-bar status/model row keeps normal
+`text_emph` colour without a `"> "` row prefix; Assist active Code
+subagent/subsession lane rows emphasise the leading `@agent`/`Main` name in
+`text_emph` while keeping the description in `text_primary` (Bred
+`.assist-subagent-current`), with no `"> "` row prefix. The Code under-bar
+status/model row keeps normal
 buffer size and adds Bred's right-aligned token/context strip (`T:<tokens>`,
 `T:<tokens> <pct>%`, or `0%` when a context limit is known) from additive
 `external.last_tokens`/`external.context_limit`; service `session.step.ended`
@@ -6538,8 +6543,10 @@ forwarding). Sections render in a fixed order: summary, mode extras, editable
 pages, then the headingless editable dir line. Each keyed section has a stable
 key, optional heading, bounded/UTF-8/column-safe rows (96-line × 192-byte caps),
 an overflow window with a saved per-key scroll offset preserved across
-rebuilds/switches, an optional current-row marker (drawn with `text_emph`
-emphasis only, no `"> "` prefix), and action metadata for actionable rows. Rebuilds stay signature-gated/coalesced: repeated status/
+rebuilds/switches, an optional current-row marker (other sections use
+`text_emph` emphasis only, no `"> "` prefix; active Code lane rows emphasise
+the leading lane name in `text_emph` and keep the description text-coloured),
+and action metadata for actionable rows. Rebuilds stay signature-gated/coalesced: repeated status/
 sections/scroll refresh emits no new `window_request` ops or subprocesses
 (`tests/120-assist-extras.sh`).
 
