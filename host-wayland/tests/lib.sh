@@ -9,6 +9,9 @@ set -eu
 # blocking on a compositor frame callback (identical pixels/logs; opt out with
 # TRICH_HOST_TEST_FAST_STEPS=0).
 export TRICH_HOST_TEST_FAST_STEPS="${TRICH_HOST_TEST_FAST_STEPS:-1}"
+# Existing feature baselines pin the legacy font-metric row grid; dedicated
+# line-height coverage can opt into the Bred-like 1.5 default explicitly.
+export TRICH_LINE_HEIGHT="${TRICH_LINE_HEIGHT:-1.0}"
 
 LIB_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SCRIPT_DIR=$(CDPATH= cd -- "$LIB_DIR/.." && pwd)

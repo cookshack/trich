@@ -1929,7 +1929,7 @@ Representative default output (`info` lines on stdout):
 ```
 info font_file=/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf font_source=direct
 info core buffer=*scratch* point=0 cols=80 rows=24
-info viewport cols=81 rows=8 scale=1 cell=9.64 line_h=19 content_top=19 status_top=200
+info viewport cols=81 rows=8 scale=1 cell=9.64 line_h=24 content_top=24 status_top=200
 info surface=800x200 scale=1 buffer=800x200 ink_pixels=3137 ink_bbox=9,10..334,195 buffer_ink_pixels=1427 buffer_ink_bbox=9,31..334,45 rows=8 cols=81 cursor_col=0 cursor_line=0 scroll=0
 ```
 

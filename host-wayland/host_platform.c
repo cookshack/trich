@@ -2899,15 +2899,26 @@ int shape_text(Host *h) {
 
     h->cell_w = adv > 1.0 ? adv : (double)px * 0.6;
   }
-  h->line_h = (int)llround((double)h->face->size->metrics.height / 64.0);
-  if (h->line_h < px)
-    h->line_h = px + 2;
-  h->ascent_px =
-      (int)llround((double)h->face->size->metrics.ascender / 64.0);
-  if (h->ascent_px <= 0)
-    h->ascent_px = px;
-  if (h->ascent_px > h->line_h)
-    h->ascent_px = h->line_h - 2;
+  {
+    int natural_h = (int)llround((double)h->face->size->metrics.height / 64.0);
+    double line_scale = h->opt.line_height >= 1.0 ? h->opt.line_height : 1.5;
+    int leading_top;
+
+    h->line_h = (int)llround((double)px * line_scale);
+    if (h->line_h < natural_h)
+      h->line_h = natural_h;
+    if (h->line_h < px)
+      h->line_h = px + 2;
+    h->ascent_px =
+        (int)llround((double)h->face->size->metrics.ascender / 64.0);
+    if (h->ascent_px <= 0)
+      h->ascent_px = px;
+    leading_top = natural_h > 0 ? (h->line_h - natural_h) / 2 : 0;
+    if (leading_top > 0)
+      h->ascent_px += leading_top;
+    if (h->ascent_px > h->line_h)
+      h->ascent_px = h->line_h - 2;
+  }
   return 0;
 }
 

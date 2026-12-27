@@ -952,6 +952,7 @@ typedef struct {
   const char *trace_path;
   int size_px;
   int size_px_explicit;
+  double line_height;
   int width;
   int height;
   const char *socket_path;

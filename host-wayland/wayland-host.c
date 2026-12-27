@@ -1022,6 +1022,7 @@ static void usage(const char *argv0) {
           "  Makefile/GNUmakefile/makefile/BSDmakefile, CMakeLists.txt and *.cmake.in.\n"
           "  --windowed-view      opt into negotiated view_schema 2 windows (requires --socket)\n"
           "  --size PX            logical font pixel size (default: 16)\n"
+          "  --line-height N      row line-height scale (default: 1.5; env TRICH_LINE_HEIGHT)\n"
           "  --width N --height N  preferred logical surface size (default: 800x200)\n"
           "  --maximized          request maximized toplevel after initial configure\n"
           "  --fullscreen         request fullscreen toplevel after initial configure\n"
@@ -1105,6 +1106,18 @@ static int parse_args(int argc, char **argv, Options *o) {
   o->text = "Trich native host \xe2\x80\x94 shaping ok 0123"; /* em dash UTF-8 */
   o->font_family = "DejaVu Sans Mono";
   o->size_px = 16;
+  o->line_height = 1.5;
+  {
+    const char *lh = getenv("TRICH_LINE_HEIGHT");
+
+    if (lh && lh[0]) {
+      char *end = NULL;
+      double v = strtod(lh, &end);
+
+      if (end && end != lh && *end == '\0' && v >= 1.0 && v <= 3.0)
+        o->line_height = v;
+    }
+  }
   o->width = 800;
   o->height = 200;
   o->role = "edit";
@@ -1161,6 +1174,16 @@ static int parse_args(int argc, char **argv, Options *o) {
     else if (strcmp(argv[i], "--size") == 0 && i + 1 < argc) {
       o->size_px = atoi(argv[++i]);
       o->size_px_explicit = 1;
+    }
+    else if (strcmp(argv[i], "--line-height") == 0 && i + 1 < argc) {
+      char *end = NULL;
+      double v = strtod(argv[++i], &end);
+
+      if (!end || end == argv[i] || *end != '\0' || v < 1.0 || v > 3.0) {
+        fprintf(stderr, "host: --line-height out of range (1.0..3.0)\n");
+        return -1;
+      }
+      o->line_height = v;
     }
     else if (strcmp(argv[i], "--width") == 0 && i + 1 < argc)
       o->width = atoi(argv[++i]);
