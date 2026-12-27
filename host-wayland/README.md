@@ -6198,7 +6198,9 @@ inside that pane only (split siblings keep their own content position):
   `background` panel/buffer and `status_bg` header; modern-light derives a
   distinct input fill when its `prompt_bg` equals `status_bg`) with no input
   border — the fill alone marks the text entry (Bred-style); the panel has a
-  single `prompt_border` line along its bottom edge and no header divider.
+  single `prompt_border` line along the edge next to buffer content (bottom
+  for top-anchored panels, top for the bottom-anchored Code prompt/steer
+  panels like Bred `.code-prompt-w`) and no header divider.
   Prompt text is clipped to the field, selection/mark background
   (`selection_bg`), and an editor-like 2px `cursor` bar at the exact
   `host_prompt_cursor` display column. Long input

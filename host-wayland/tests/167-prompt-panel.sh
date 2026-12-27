@@ -535,7 +535,8 @@ key A-g l
 text 5
 key Enter
 EOF
-run_pp_host kinds "$PP_DIR/kinds.txt" --width 800 --height 400
+run_pp_host kinds "$PP_DIR/kinds.txt" --width 800 --height 400 \
+  --ppm-step-dir "$PP_DIR/kinds-steps"
 
 PP_DIR="$PP_DIR" node - "$PP_DIR/kinds.out" <<'NODE'
 const fs = require('fs')
@@ -572,6 +573,38 @@ if (!codePanels.length)
     fail('code-prompt panel not anchored to pane bottom: ' + cp)
   const compilePanels = panelOf('shell', 'Shell') || []
   void compilePanels
+  // Bred .code-prompt-w border-top: bottom-anchored Code prompt panel draws
+  // its single prompt_border line along its top edge, not its bottom edge.
+  {
+    const buf = fs.readFileSync(process.env.PP_DIR + '/kinds-steps/step-10.ppm')
+    let pos = 0
+    const tok = () => {
+      while (pos < buf.length && buf[pos] <= 32) pos++
+      const st = pos
+      while (pos < buf.length && buf[pos] > 32) pos++
+      return buf.toString('ascii', st, pos)
+    }
+    if (tok() !== 'P6') fail('bad code-prompt PPM')
+    const w = Number(tok()), h = Number(tok())
+    tok()
+    pos += buf[pos] === 13 ? 2 : 1
+    const data = buf.subarray(pos)
+    const px = (x, y) => {
+      const i = (y * w + x) * 3
+      return [ data[i], data[i + 1], data[i + 2] ]
+    }
+    const border = [ 38, 139, 210 ]
+    const eq = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2]
+    const topY = field('y'), botY = topY + field('h') - 1
+    const x0 = field('x'), x1 = x0 + field('w')
+    for (let x = x0; x < x1; x++) {
+      if (!eq(px(x, topY), border))
+        fail('code-prompt top border missing at x=' + x + ' got ' + px(x, topY))
+      if (eq(px(x, botY), border))
+        fail('code-prompt unexpected bottom border at x=' + x)
+    }
+    if (h < botY + 1) fail('code-prompt PPM height too small')
+  }
 }
 if (panels.some(l => /kind=(goto-line|dir-delete-confirm|dir-delete)\b/.test(l)))
   fail('goto/y-n prompt incorrectly rendered as panel')

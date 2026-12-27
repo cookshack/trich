@@ -14452,7 +14452,9 @@ static void draw_prompt_panel(Host *h, ShmBuffer *b) {
   /* Panel body fill uses the active buffer background; header, input field
    * fill and under-list rows use palette tokens so the panel/input stand out
    * while shifted content remains readable. The panel has one border: a
-   * single prompt_border line along its bottom edge (Bred-style). */
+   * single prompt_border line on the edge separating it from buffer content —
+   * bottom for top-anchored panels, top for bottom-anchored Code prompt/steer
+   * panels (Bred `.code-prompt-w` border-top). */
   buf_fill_color(b, g.x0, g.y0, g.x1, g.y1, pal->background);
   if (g.title[0])
     host_ui_text_log(h, "prompt-panel", g.title);
@@ -14785,7 +14787,11 @@ static void draw_prompt_panel(Host *h, ShmBuffer *b) {
       }
     }
   }
-  if (g.y1 - s >= g.y0)
+  if (host_prompt_panel_bottom_kind(h)) {
+    if (g.y0 + s <= g.y1)
+      buf_fill_color(b, g.x0, g.y0, g.x1, g.y0 + s, pal->prompt_border);
+  }
+  else if (g.y1 - s >= g.y0)
     buf_fill_color(b, g.x0, g.y1 - s, g.x1, g.y1, pal->prompt_border);
   snprintf(key, sizeof(key),
            "%s|%s|%s|%d,%d,%d,%d|h=%d|i=%d|u=%d|shift=%d|cur=%zu|col=%d|"
