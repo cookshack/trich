@@ -3772,6 +3772,133 @@ static int host_code_enter_prompt_action(Host *h, const char *source) {
 
 static void host_code_cycle_thinking(Host *h, const char *source);
 
+static const ServiceSession *host_code_session_by_id(const ServiceView *v,
+                                                     const char *id) {
+  int i;
+
+  if (!v || !id || !id[0])
+    return NULL;
+  for (i = 0; i < v->n_sessions; i++) {
+    if (v->sessions[i].id && strcmp(v->sessions[i].id, id) == 0)
+      return &v->sessions[i];
+  }
+  return NULL;
+}
+
+static int host_code_lane_active(const ServiceSession *ss) {
+  if (!ss)
+    return 0;
+  if (ss->prompt_active)
+    return 1;
+  if (!ss->status)
+    return 0;
+  return strcmp(ss->status, "running") == 0 ||
+         strcmp(ss->status, "busy") == 0;
+}
+
+/* Bred `m` (`code main tab`): on a subagent/subsession lane return to its
+ * root main Code session; on Main focus a child lane, preferring a running
+ * one, then the lane last opened, then the last completed child. */
+static int host_code_main_tab(Host *h, const ServiceViewEntry *e) {
+  const ServiceView *v;
+  const ServiceSession *cur;
+  const ServiceSession *pick = NULL;
+  const ServiceSession *running = NULL;
+  const ServiceSession *recent = NULL;
+  const ServiceSession *last = NULL;
+  char target[160];
+  char esc_cur[384];
+  char esc_tgt[384];
+  const char *session;
+  int to_main;
+  int found = 0;
+  int ok = 0;
+  int i;
+
+  if (!h || !h->svc || !e)
+    return 0;
+  v = service_client_view(h->svc);
+  session = e->session_id && e->session_id[0] ? e->session_id : "";
+  cur = host_code_session_by_id(v, session);
+  if (cur && cur->lane && strcmp(cur->lane, "subagent") == 0 &&
+      cur->parent_id && cur->parent_id[0]) {
+    to_main = 1;
+    snprintf(target, sizeof(target), "%s", cur->parent_id);
+    for (i = 0; i < 8; i++) {
+      const ServiceSession *p = host_code_session_by_id(v, target);
+
+      if (!p || !p->parent_id || !p->parent_id[0] ||
+          (p->lane && strcmp(p->lane, "subagent") != 0))
+        break;
+      snprintf(target, sizeof(target), "%s", p->parent_id);
+    }
+  }
+  else {
+    to_main = 0;
+    target[0] = '\0';
+    if (!cur) {
+      snprintf(target, sizeof(target), "%s", session);
+    }
+    else {
+      for (i = 0; i < v->n_sessions; i++) {
+        const ServiceSession *ss = &v->sessions[i];
+
+        if (!ss->parent_id || !cur->id || strcmp(ss->parent_id, cur->id) != 0)
+          continue;
+        last = ss;
+        if (!running && host_code_lane_active(ss))
+          running = ss;
+        if (ss->id && h->code_last_lane_session[0] &&
+            strcmp(h->code_last_lane_session, ss->id) == 0 &&
+            h->code_last_lane_parent[0] &&
+            strcmp(h->code_last_lane_parent, cur->id) == 0)
+          recent = ss;
+      }
+      pick = running ? running : (recent ? recent : last);
+      if (pick && pick->id && pick->id[0]) {
+        snprintf(target, sizeof(target), "%s", pick->id);
+        found = 1;
+      }
+    }
+  }
+  for (i = 0; i < v->n_sessions; i++) {
+    if (v->sessions[i].id && strcmp(v->sessions[i].id, target) == 0) {
+      found = 1;
+      break;
+    }
+  }
+  if (!target[0] || !found) {
+    log_escape_text(session, esc_cur, sizeof(esc_cur));
+    log_escape_text(target, esc_tgt, sizeof(esc_tgt));
+    printf("info host_code_main_tab action=%s session=%s target=%s "
+           "result=%s ok=0 no_mutation=1\n",
+           to_main ? "to-main" : "to-lane", esc_cur, esc_tgt,
+           to_main ? "no_parent" : "no_lane");
+    fflush(stdout);
+    return 1;
+  }
+  if (cur && cur->id && strcmp(cur->id, target) == 0) {
+    log_escape_text(session, esc_cur, sizeof(esc_cur));
+    log_escape_text(target, esc_tgt, sizeof(esc_tgt));
+    printf("info host_code_main_tab action=%s session=%s target=%s "
+           "result=current ok=1 no_mutation=1\n",
+           to_main ? "to-main" : "to-lane", esc_cur, esc_tgt);
+    fflush(stdout);
+    return 1;
+  }
+  log_escape_text(session, esc_cur, sizeof(esc_cur));
+  log_escape_text(target, esc_tgt, sizeof(esc_tgt));
+  ok = host_session_select(h, target, "code-main-tab");
+  printf("info host_code_main_tab action=%s session=%s target=%s "
+         "result=%s ok=%d no_mutation=%d\n",
+         to_main ? "to-main" : "to-lane", esc_cur, esc_tgt,
+         ok ? "switched" : "failed", ok, ok ? 0 : 1);
+  fflush(stdout);
+  if (ok)
+    h->redraw_needed = 1;
+  return 1;
+}
+
 static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
   char fields[1024];
   char esc[512];
@@ -3796,6 +3923,8 @@ static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
     host_code_cycle_thinking(h, "key");
     return 1;
   }
+  if (strcmp(tok, "m") == 0)
+    return host_code_main_tab(h, e);
   if (strcmp(tok, "[") == 0) {
     snprintf(fields, sizeof(fields), "\"action\":\"move\",\"delta\":-1");
     return host_send_window_request(h, "code-row", fields);
@@ -11862,6 +11991,8 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_edit, "count region", HOST_SURF_EDITABLE },
   { "code interrupt", "Interrupt focused Code session", "C-x i",
     HOST_CTX_SERVICE, host_cmd_code_interrupt, NULL, HOST_SURF_CODE },
+  { "code main tab", "Switch between a Code lane and its main session", "m",
+    HOST_CTX_SERVICE, host_cmd_code_key, "m", HOST_SURF_CODE },
   { "code prompt", "Send prompt to Code session", "", HOST_CTX_SERVICE,
     host_cmd_code_prompt, "prompt", HOST_SURF_CODE },
   { "code row activate", "Activate selected Code row", "",

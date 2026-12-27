@@ -352,10 +352,8 @@ static void assist_sec_end(AssistSec *b) {
     char full[HOST_ASSIST_LINE_CAP];
     HostAssistLine *ln;
 
-    if (r->current)
-      snprintf(full, sizeof(full), "> %s", r->text);
-    else
-      snprintf(full, sizeof(full), "%s", r->text);
+    /* Active rows rely on text emphasis only; no "> " row prefix. */
+    snprintf(full, sizeof(full), "%s", r->text);
     ln = assist_append_line(a, r->kind, full);
     if (!ln)
       break;

@@ -2366,6 +2366,11 @@ struct Host {
   int code_thinking_mode;
   char code_thinking_sync_view[128];
   int code_thinking_sync_mode;
+  /* Window-only last subagent/subsession lane visited for its main Code
+   * session, so `m` on Main can return to it like Bred's code main tab.
+   * Bounded ids only; never persisted or logged with paths/secrets. */
+  char code_last_lane_parent[160];
+  char code_last_lane_session[160];
   char code_default_model[HOST_CODE_ID_CAP];
   char code_default_provider[HOST_CODE_ID_CAP];
   char code_default_variant[64];

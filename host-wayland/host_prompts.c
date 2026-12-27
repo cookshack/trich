@@ -1601,10 +1601,28 @@ static int host_send_session_focus(Host *h, const char *action,
   int ok;
   const char *code;
   const ServiceView *nv;
+  const ServiceSession *target = NULL;
+  char lane_parent[160];
+  char lane_session[160];
 
   if (!h->svc || !session_id || !session_id[0])
     return 0;
   v = service_client_view(h->svc);
+  lane_parent[0] = '\0';
+  lane_session[0] = '\0';
+  for (int i = 0; v && i < v->n_sessions; i++) {
+    const ServiceSession *ss = &v->sessions[i];
+
+    if (ss->id && strcmp(ss->id, session_id) == 0) {
+      target = ss;
+      break;
+    }
+  }
+  if (target && target->parent_id && target->parent_id[0] &&
+      target->lane && strcmp(target->lane, "subagent") == 0) {
+    snprintf(lane_parent, sizeof(lane_parent), "%s", target->parent_id);
+    snprintf(lane_session, sizeof(lane_session), "%s", target->id);
+  }
   sent_base = v->seq;
   if (json_escape_string(session_id, esc, sizeof(esc)) != 0)
     return 0;
@@ -1637,6 +1655,12 @@ static int host_send_session_focus(Host *h, const char *action,
                           ok ? "" : code, ok ? "" : "service_error",
                           sent_base, ok ? 0 : 1);
   if (ok) {
+    if (lane_parent[0] && lane_session[0]) {
+      snprintf(h->code_last_lane_parent, sizeof(h->code_last_lane_parent), "%s",
+               lane_parent);
+      snprintf(h->code_last_lane_session, sizeof(h->code_last_lane_session),
+               "%s", lane_session);
+    }
     h->redraw_needed = 1;
     (void)nv;
   }
