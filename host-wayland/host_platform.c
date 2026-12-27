@@ -2838,6 +2838,232 @@ void host_icon_font_free(Host *h) {
 }
 
 
+/* ---------- missing-glyph fallback faces (emoji/symbols) ---------- */
+
+static int host_fallback_add_path(Host *h, const char *path, uint32_t cp,
+                                  FT_UInt *out_gid, int *out_color) {
+  int i;
+  FT_Face face = NULL;
+  FT_UInt gid;
+
+  if (out_gid)
+    *out_gid = 0;
+  if (out_color)
+    *out_color = 0;
+  if (!h || !h->ft || !path || !path[0])
+    return -1;
+  for (i = 0; i < h->fallback_face_count; i++) {
+    if (strcmp(h->fallback_paths[i], path) == 0) {
+      gid = FT_Get_Char_Index(h->fallback_faces[i], cp);
+      if (out_gid)
+        *out_gid = gid;
+      if (out_color)
+        *out_color = h->fallback_color[i] ? 1 : 0;
+      return gid ? i : -1;
+    }
+  }
+  if (h->font_path && strcmp(h->font_path, path) == 0)
+    return -1;
+  if (h->fallback_face_count >= (int)(sizeof(h->fallback_faces) /
+                                      sizeof(h->fallback_faces[0])))
+    return -1;
+  if (FT_New_Face(h->ft, path, 0, &face) != 0 || !face)
+    return -1;
+  i = h->fallback_face_count;
+  h->fallback_faces[i] = face;
+  h->fallback_color[i] = FT_HAS_COLOR(face) ? 1 : 0;
+  snprintf(h->fallback_paths[i], sizeof(h->fallback_paths[i]), "%s", path);
+  h->fallback_face_count++;
+  gid = FT_Get_Char_Index(face, cp);
+  if (out_gid)
+    *out_gid = gid;
+  if (out_color)
+    *out_color = h->fallback_color[i] ? 1 : 0;
+  printf("info font_fallback index=%d color=%d path=%s\n", i,
+         h->fallback_color[i] ? 1 : 0, path);
+  fflush(stdout);
+  return gid ? i : -1;
+}
+
+static int host_fallback_try_family(Host *h, FcConfig *cfg,
+                                    const char *family, uint32_t cp,
+                                    FT_UInt *out_gid, int *out_color) {
+  FcPattern *pat = FcPatternCreate();
+  FcPattern *match;
+  FcResult res = FcResultNoMatch;
+  FcChar8 *file = NULL;
+  int idx = -1;
+
+  if (!pat)
+    return -1;
+  FcPatternAddString(pat, FC_FAMILY, (const FcChar8 *)family);
+  FcConfigSubstitute(cfg, pat, FcMatchPattern);
+  FcDefaultSubstitute(pat);
+  match = FcFontMatch(cfg, pat, &res);
+  if (match &&
+      FcPatternGetString(match, FC_FILE, 0, &file) == FcResultMatch && file &&
+      file[0]) {
+    idx = host_fallback_add_path(h, (const char *)file, cp, out_gid,
+                                 out_color);
+  }
+  if (match)
+    FcPatternDestroy(match);
+  FcPatternDestroy(pat);
+  return idx;
+}
+
+static int host_fallback_find(Host *h, uint32_t cp, FT_UInt *out_gid,
+                              int *out_color) {
+  static const char *emoji_families[] = {
+    "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji",
+    "Twemoji Mozilla",  "EmojiOne Color",   "Noto Emoji",
+  };
+  FcConfig *cfg;
+  FcCharSet *cs;
+  FcPattern *pat;
+  FcFontSet *fs;
+  FcCharSet *sort_cs = NULL;
+  FcResult res = FcResultNoMatch;
+  unsigned int i;
+  int idx = -1;
+
+  if (!h || !h->ft || !cp)
+    return -1;
+  if (!h->fallback_fc_loaded && !h->fc_pat) {
+    h->fallback_fc_loaded = 1;
+    if (!FcInitLoadConfigAndFonts())
+      return -1;
+  }
+  cfg = FcConfigGetCurrent();
+  if (!cfg)
+    return -1;
+  if (!h->fallback_emoji_tried) {
+    h->fallback_emoji_tried = 1;
+    for (i = 0; i < sizeof(emoji_families) / sizeof(emoji_families[0]); i++) {
+      idx = host_fallback_try_family(h, cfg, emoji_families[i], cp, out_gid,
+                                     out_color);
+      if (idx >= 0)
+        return idx;
+    }
+  }
+  cs = FcCharSetCreate();
+  if (!cs)
+    return -1;
+  if (!FcCharSetAddChar(cs, cp)) {
+    FcCharSetDestroy(cs);
+    return -1;
+  }
+  pat = FcPatternCreate();
+  if (!pat) {
+    FcCharSetDestroy(cs);
+    return -1;
+  }
+  FcPatternAddCharSet(pat, FC_CHARSET, cs);
+  FcConfigSubstitute(cfg, pat, FcMatchPattern);
+  FcDefaultSubstitute(pat);
+  fs = FcFontSort(cfg, pat, FcTrue, &sort_cs, &res);
+  if (sort_cs)
+    FcCharSetDestroy(sort_cs);
+  if (fs) {
+    unsigned int limit = fs->nfont < 64u ? fs->nfont : 64u;
+
+    for (i = 0; i < limit; i++) {
+      FcPattern *font = fs->fonts[i];
+      FcCharSet *fcs = NULL;
+      FcChar8 *file = NULL;
+
+      if (FcPatternGetCharSet(font, FC_CHARSET, 0, &fcs) == FcResultMatch &&
+          fcs && !FcCharSetHasChar(fcs, cp))
+        continue;
+      if (FcPatternGetString(font, FC_FILE, 0, &file) != FcResultMatch ||
+          !file || !file[0])
+        continue;
+      idx = host_fallback_add_path(h, (const char *)file, cp, out_gid,
+                                   out_color);
+      if (idx >= 0)
+        break;
+    }
+    FcFontSetDestroy(fs);
+  }
+  FcPatternDestroy(pat);
+  FcCharSetDestroy(cs);
+  return idx;
+}
+
+int host_fallback_resolve(Host *h, uint32_t cp, FT_Face *out_face,
+                           FT_UInt *out_glyph, int *out_color) {
+  int i;
+  int slot;
+  int face_idx = -1;
+  FT_UInt gid = 0;
+  int color = 0;
+
+  if (out_face)
+    *out_face = NULL;
+  if (out_glyph)
+    *out_glyph = 0;
+  if (out_color)
+    *out_color = 0;
+  if (!h || !cp || !h->ft)
+    return 0;
+  for (i = 0; i < (int)(sizeof(h->fallback_cp_keys) /
+                         sizeof(h->fallback_cp_keys[0]));
+       i++) {
+    if (h->fallback_cp_keys[i] == cp) {
+      face_idx = (int)h->fallback_cp_face[i];
+      if (face_idx >= 0 && face_idx < h->fallback_face_count) {
+        if (out_face)
+          *out_face = h->fallback_faces[face_idx];
+        if (out_glyph)
+          *out_glyph = h->fallback_cp_glyph[i];
+        if (out_color)
+          *out_color = h->fallback_color[face_idx] ? 1 : 0;
+        return 1;
+      }
+      return 0;
+    }
+  }
+  for (i = 0; i < h->fallback_face_count; i++) {
+    gid = FT_Get_Char_Index(h->fallback_faces[i], cp);
+    if (gid) {
+      face_idx = i;
+      color = h->fallback_color[i] ? 1 : 0;
+      break;
+    }
+  }
+  if (face_idx < 0)
+    face_idx = host_fallback_find(h, cp, &gid, &color);
+  slot = h->fallback_cp_next++ %
+         (int)(sizeof(h->fallback_cp_keys) / sizeof(h->fallback_cp_keys[0]));
+  h->fallback_cp_keys[slot] = cp;
+  h->fallback_cp_face[slot] = (signed char)(face_idx >= 0 ? face_idx : -1);
+  h->fallback_cp_glyph[slot] = face_idx >= 0 ? gid : 0;
+  if (face_idx < 0 || face_idx >= h->fallback_face_count || !gid)
+    return 0;
+  if (out_face)
+    *out_face = h->fallback_faces[face_idx];
+  if (out_glyph)
+    *out_glyph = gid;
+  if (out_color)
+    *out_color = h->fallback_color[face_idx] ? 1 : 0;
+  return 1;
+}
+
+void host_fallback_free(Host *h) {
+  int i;
+
+  if (!h)
+    return;
+  for (i = 0; i < h->fallback_face_count; i++) {
+    if (h->fallback_faces[i])
+      FT_Done_Face(h->fallback_faces[i]);
+    h->fallback_faces[i] = NULL;
+    h->fallback_paths[i][0] = '\0';
+  }
+  h->fallback_face_count = 0;
+}
+
+
 int shape_text(Host *h) {
   int px = h->opt.size_px * (h->scale > 0 ? h->scale : 1);
   int xs = 0;

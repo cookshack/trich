@@ -1780,6 +1780,8 @@ typedef struct {
   int left;
   int top;
   unsigned char *cover;
+  unsigned char *bgra;
+  int is_color;
   size_t bytes;
   unsigned int stamp;
   int next;
@@ -2131,6 +2133,19 @@ struct Host {
   FT_Face face;
   FT_Face icon_face;
   int icon_font_state;
+  /* Lazy fontconfig/FreeType fallback faces for codepoints the primary font
+   * lacks (color emoji fonts such as Noto Color Emoji first, then symbol/
+   * monochrome fallback faces). */
+  FT_Face fallback_faces[8];
+  unsigned char fallback_color[8];
+  char fallback_paths[8][PATH_MAX];
+  int fallback_face_count;
+  int fallback_fc_loaded;
+  int fallback_emoji_tried;
+  uint32_t fallback_cp_keys[256];
+  signed char fallback_cp_face[256];
+  unsigned int fallback_cp_glyph[256];
+  int fallback_cp_next;
   hb_font_t *hb_font;
   hb_buffer_t *hb_buf;
   hb_glyph_info_t *glyphs;
@@ -3440,11 +3455,20 @@ void host_render_caches_free(Host *h);
 const HostGlyphEntry *host_glyph_get(Host *h, FT_UInt glyph_id, int px);
 const HostGlyphEntry *host_glyph_get_face(Host *h, FT_Face face,
                                                  FT_UInt glyph_id, int px);
+const HostGlyphEntry *host_glyph_get_color(Host *h, FT_Face face,
+                                           FT_UInt glyph_id, int target_px);
 void host_note_ink(Host *h, ShmBuffer *b, int px, int py, int is_buffer);
 void host_blit_glyph(Host *h, ShmBuffer *b, const HostGlyphEntry *ge,
                      int origin_x, int origin_y, int clip_x0, int clip_y0,
                      int clip_x1, int clip_y1, HostColor color,
                      int is_buffer);
+void host_blit_color_glyph(Host *h, ShmBuffer *b,
+                           const HostGlyphEntry *ge, int origin_x,
+                           int origin_y, int clip_x0, int clip_y0,
+                           int clip_x1, int clip_y1, int is_buffer);
+int host_fallback_resolve(Host *h, uint32_t cp, FT_Face *out_face,
+                          FT_UInt *out_glyph, int *out_color);
+void host_fallback_free(Host *h);
 const HostExpansionEntry *host_expand_get(Host *h, const char *src,
                                           size_t len);
 int host_shape_get(Host *h, const char *text, size_t len,

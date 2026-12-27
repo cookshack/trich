@@ -5426,6 +5426,7 @@ static void cleanup(Host *h) {
   if (h->face)
     FT_Done_Face(h->face);
   host_icon_font_free(h);
+  host_fallback_free(h);
   if (h->ft)
     FT_Done_FreeType(h->ft);
   if (h->fc_match)

@@ -497,3 +497,15 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   helper also covers About/Options/Buffers/Describe/Describe Cmd/Messages/
   Samples/Docker core+service; Man/VC keep their specialized bars; residual
   modal picker/search overlays remain transient. Lead updates counts/manifests.
+
+
+## Emoji missing-glyph font fallback coverage
+
+- `tests/209-emoji-fallback.sh` — core/no-service render of wide emoji missing
+  from the primary DejaVu Sans Mono face: asserts lazy fontconfig fallback
+  `info font_fallback index=0 color=<0|1> path=...` (never the primary font),
+  non-empty 2-cell glyph ink and distinct non-tofu masks for two wide emoji,
+  both in minimal container fonts (DejaVu Sans symbol face) and with a color
+  emoji font (`Noto Color Emoji` via `FONTCONFIG_FILE`).
+- `host_unit_tests.c` `test_color_glyph_blit` — premultiplied BGRA over opaque
+  background, opaque exact-color pixel, transparent no-op and ink accounting.

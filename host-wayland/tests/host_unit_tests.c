@@ -3100,6 +3100,56 @@ static void test_hover_tooltip_layout_and_meta_font(void) {
             0, "empty tooltip text rejected");
 }
 
+static void test_color_glyph_blit(void) {
+  Host h;
+  ShmBuffer b;
+  HostGlyphEntry ge;
+  unsigned char data[2 * 4];
+  unsigned char bgra[2 * 4];
+
+  memset(&h, 0, sizeof(h));
+  memset(&b, 0, sizeof(b));
+  memset(&ge, 0, sizeof(ge));
+  b.w = 2;
+  b.h = 1;
+  b.stride = 8;
+  b.data = data;
+  for (int i = 0; i < 2; i++) {
+    data[i * 4 + 0] = 10;
+    data[i * 4 + 1] = 20;
+    data[i * 4 + 2] = 30;
+    data[i * 4 + 3] = 0xff;
+  }
+  /* Pixel 0: premultiplied BGRA half-transparent (a=128) over opaque bg. */
+  bgra[0] = 20;
+  bgra[1] = 50;
+  bgra[2] = 100;
+  bgra[3] = 128;
+  /* Pixel 1: fully opaque exact BGRA (a=255). */
+  bgra[4] = 7;
+  bgra[5] = 8;
+  bgra[6] = 9;
+  bgra[7] = 255;
+  ge.is_color = 1;
+  ge.width = 2;
+  ge.height = 1;
+  ge.bgra = bgra;
+  host_blit_color_glyph(&h, &b, &ge, 0, 0, 0, 0, 2, 1, 0);
+  CHECK_INT(data[0], 25, "color glyph premul blue channel over bg");
+  CHECK_INT(data[1], 60, "color glyph premul green channel over bg");
+  CHECK_INT(data[2], 115, "color glyph premul red channel over bg");
+  CHECK_INT(data[3], 255, "color glyph output alpha opaque");
+  CHECK_INT(data[4], 7, "opaque color glyph blue exact");
+  CHECK_INT(data[5], 8, "opaque color glyph green exact");
+  CHECK_INT(data[6], 9, "opaque color glyph red exact");
+  CHECK_INT(h.ink_pixels, 2, "color glyph ink accounting");
+  /* Transparent pixel must leave the destination untouched and un-inked. */
+  memset(bgra, 0, sizeof(bgra));
+  host_blit_color_glyph(&h, &b, &ge, 0, 0, 0, 0, 2, 1, 0);
+  CHECK_INT(data[0], 25, "transparent color glyph leaves bg blue");
+  CHECK_INT(h.ink_pixels, 2, "transparent color glyph adds no ink");
+}
+
 int main(void) {
   test_command_canon();
   test_function_key_names();
@@ -3136,6 +3186,7 @@ int main(void) {
   test_utility_ascii_helpers();
   test_spell_helpers();
   test_test_buf_helpers();
+  test_color_glyph_blit();
   printf("unit: host in-process checks=%d failures=%d\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }

@@ -102,6 +102,13 @@ static uint64_t host_cache_hash_bytes(const unsigned char *p, size_t len) {
   return h;
 }
 
+static uint32_t host_glyph_hash_key(FT_Face face, FT_UInt glyph_id, int px) {
+  uintptr_t fp = (uintptr_t)face;
+
+  return (uint32_t)glyph_id * 2654435761u ^ (uint32_t)px * 2246822519u ^
+         (uint32_t)((fp >> 4) ^ (fp << 12));
+}
+
 
 static int host_glyph_cache_alloc(Host *h) {
   HostGlyphCache *c;
@@ -145,6 +152,7 @@ void host_render_caches_clear(Host *h) {
     for (i = 0; i < HOST_GLYPH_MAX; i++) {
       if (gc->entries[i].in_use) {
         free(gc->entries[i].cover);
+        free(gc->entries[i].bgra);
         memset(&gc->entries[i], 0, sizeof(gc->entries[i]));
       }
     }
@@ -228,8 +236,9 @@ void host_render_caches_free(Host *h) {
 
 
 static void host_glyph_unlink(HostGlyphCache *c, int idx) {
-  uint32_t k = (uint32_t)c->entries[idx].glyph_id * 2654435761u ^
-               (uint32_t)c->entries[idx].px * 2246822519u;
+  uint32_t k = host_glyph_hash_key(c->entries[idx].face,
+                                   c->entries[idx].glyph_id,
+                                   c->entries[idx].px);
   int b = (int)(k & (HOST_GLYPH_BUCKETS - 1));
   int *p = &c->head[b];
 
@@ -258,6 +267,7 @@ static void host_glyph_evict_one(HostGlyphCache *c) {
     return;
   host_glyph_unlink(c, best);
   free(c->entries[best].cover);
+  free(c->entries[best].bgra);
   c->bytes -= c->entries[best].bytes;
   c->count--;
   memset(&c->entries[best], 0, sizeof(c->entries[best]));
@@ -265,11 +275,39 @@ static void host_glyph_evict_one(HostGlyphCache *c) {
 }
 
 
+static int host_face_prepare_px(FT_Face face, int px) {
+  int best = 0;
+  int i;
+  double best_d = 1e30;
+
+  if (!face || px < 1)
+    return -1;
+  if (FT_IS_SCALABLE(face)) {
+    if (FT_Set_Pixel_Sizes(face, 0, (FT_UInt)px) != 0)
+      return -1;
+    return 0;
+  }
+  if (face->num_fixed_sizes <= 0)
+    return FT_Set_Pixel_Sizes(face, 0, (FT_UInt)px) == 0 ? 0 : -1;
+  for (i = 0; i < face->num_fixed_sizes; i++) {
+    FT_Bitmap_Size *av = &face->available_sizes[i];
+    double h = av->y_ppem > 0 ? (double)av->y_ppem / 64.0
+                              : (double)av->height;
+    double d = fabs(h - (double)px);
+
+    if (d < best_d) {
+      best_d = d;
+      best = i;
+    }
+  }
+  return FT_Select_Size(face, best) == 0 ? 0 : -1;
+}
+
+
 const HostGlyphEntry *host_glyph_get_face(Host *h, FT_Face face,
                                                 FT_UInt glyph_id, int px) {
   HostGlyphCache *c;
   uint32_t k;
-  uintptr_t fp;
   int b;
   int idx;
   HostGlyphEntry *e;
@@ -283,9 +321,7 @@ const HostGlyphEntry *host_glyph_get_face(Host *h, FT_Face face,
   if (!host_glyph_cache_alloc(h))
     return NULL;
   c = h->glyph_cache;
-  fp = (uintptr_t)face;
-  k = (uint32_t)glyph_id * 2654435761u ^ (uint32_t)px * 2246822519u ^
-      (uint32_t)((fp >> 4) ^ (fp << 12));
+  k = host_glyph_hash_key(face, glyph_id, px);
   b = (int)(k & (HOST_GLYPH_BUCKETS - 1));
   for (idx = c->head[b]; idx != -1; idx = c->entries[idx].next) {
     e = &c->entries[idx];
@@ -295,12 +331,14 @@ const HostGlyphEntry *host_glyph_get_face(Host *h, FT_Face face,
       return e;
     }
   }
-  if (FT_Set_Pixel_Sizes(face, 0, (FT_UInt)px) != 0)
+  if (host_face_prepare_px(face, px) != 0)
     return NULL;
   if (FT_Load_Glyph(face, glyph_id, FT_LOAD_RENDER) != 0)
     return NULL;
   slot = face->glyph;
   bm = &slot->bitmap;
+  if (bm->pixel_mode == FT_PIXEL_MODE_BGRA)
+    return NULL;
   nbytes = sizeof(*e) + (size_t)bm->width * (size_t)bm->rows;
   while (c->n_free == 0 || (c->count > 0 &&
                             c->bytes + nbytes > HOST_GLYPH_MAX_BYTES))
@@ -353,6 +391,204 @@ const HostGlyphEntry *host_glyph_get_face(Host *h, FT_Face face,
 const HostGlyphEntry *host_glyph_get(Host *h, FT_UInt glyph_id,
                                             int px) {
   return host_glyph_get_face(h, h ? h->face : NULL, glyph_id, px);
+}
+
+
+/* Color bitmap glyphs (Noto Color Emoji CBDT/sbix etc): load the raw BGRA
+ * strike, area-average it down into a square target box and cache it. The
+ * stored pixels stay premultiplied BGRA as FreeType delivers them. */
+const HostGlyphEntry *host_glyph_get_color(Host *h, FT_Face face,
+                                           FT_UInt glyph_id, int target_px) {
+  HostGlyphCache *c;
+  uint32_t k;
+  int b;
+  int idx;
+  HostGlyphEntry *e;
+  FT_GlyphSlot slot;
+  FT_Bitmap *bm;
+  int bw;
+  int bh;
+  int out_w;
+  int out_h;
+  double scale;
+  size_t nbytes;
+  int oy;
+  int ox;
+
+  if (!h || !face || target_px < 1)
+    return NULL;
+  if (!host_glyph_cache_alloc(h))
+    return NULL;
+  c = h->glyph_cache;
+  k = host_glyph_hash_key(face, glyph_id, target_px);
+  b = (int)(k & (HOST_GLYPH_BUCKETS - 1));
+  for (idx = c->head[b]; idx != -1; idx = c->entries[idx].next) {
+    e = &c->entries[idx];
+
+    if (e->face == face && e->glyph_id == glyph_id && e->px == target_px) {
+      e->stamp = ++c->clock;
+      return e;
+    }
+  }
+  if (host_face_prepare_px(face, target_px) != 0)
+    return NULL;
+  if (FT_Load_Glyph(face, glyph_id, FT_LOAD_RENDER | FT_LOAD_COLOR) != 0)
+    return NULL;
+  slot = face->glyph;
+  bm = &slot->bitmap;
+  bw = (int)bm->width;
+  bh = (int)bm->rows;
+  if (bm->pixel_mode != FT_PIXEL_MODE_BGRA || bw <= 0 || bh <= 0 || !bm->buffer)
+    return NULL;
+  scale = (double)target_px / (double)bw;
+  if ((double)target_px / (double)bh < scale)
+    scale = (double)target_px / (double)bh;
+  if (scale > 1.0)
+    scale = 1.0;
+  out_w = (int)llround((double)bw * scale);
+  out_h = (int)llround((double)bh * scale);
+  if (out_w < 1)
+    out_w = 1;
+  if (out_h < 1)
+    out_h = 1;
+  nbytes = sizeof(*e) + (size_t)out_w * (size_t)out_h * 4u;
+  while (c->n_free == 0 || (c->count > 0 &&
+                            c->bytes + nbytes > HOST_GLYPH_MAX_BYTES))
+    host_glyph_evict_one(c);
+  if (c->n_free == 0)
+    return NULL;
+  idx = c->free_stack[--c->n_free];
+  e = &c->entries[idx];
+  memset(e, 0, sizeof(*e));
+  e->face = face;
+  e->glyph_id = glyph_id;
+  e->px = target_px;
+  e->width = out_w;
+  e->height = out_h;
+  e->is_color = 1;
+  e->bgra = malloc((size_t)out_w * (size_t)out_h * 4u);
+  if (!e->bgra) {
+    c->free_stack[c->n_free++] = idx;
+    return NULL;
+  }
+  for (oy = 0; oy < out_h; oy++) {
+    double sy0 = (double)oy * (double)bh / (double)out_h;
+    double sy1 = (double)(oy + 1) * (double)bh / (double)out_h;
+    int iy0 = (int)floor(sy0);
+    int iy1 = (int)ceil(sy1);
+    int sy;
+
+    if (iy1 > bh)
+      iy1 = bh;
+    for (ox = 0; ox < out_w; ox++) {
+      double sx0 = (double)ox * (double)bw / (double)out_w;
+      double sx1 = (double)(ox + 1) * (double)bw / (double)out_w;
+      int ix0 = (int)floor(sx0);
+      int ix1 = (int)ceil(sx1);
+      double sum[4] = { 0.0, 0.0, 0.0, 0.0 };
+      double wsum = 0.0;
+      int sx;
+      unsigned char *dst = e->bgra +
+                           ((size_t)oy * (size_t)out_w + (size_t)ox) * 4u;
+
+      if (ix1 > bw)
+        ix1 = bw;
+      for (sy = iy0; sy < iy1; sy++) {
+        double wy = fmin((double)(sy + 1), sy1) -
+                    fmax((double)sy, sy0);
+        int src_row = bm->pitch < 0 ? bh - 1 - sy : sy;
+        const unsigned char *row =
+            bm->buffer + (size_t)src_row * (size_t)llabs(bm->pitch);
+
+        if (wy <= 0.0)
+          continue;
+        for (sx = ix0; sx < ix1; sx++) {
+          double wx = fmin((double)(sx + 1), sx1) -
+                      fmax((double)sx, sx0);
+          const unsigned char *sp;
+          double w;
+
+          if (wx <= 0.0)
+            continue;
+          w = wx * wy;
+          sp = row + (size_t)sx * 4u;
+          sum[0] += (double)sp[0] * w;
+          sum[1] += (double)sp[1] * w;
+          sum[2] += (double)sp[2] * w;
+          sum[3] += (double)sp[3] * w;
+          wsum += w;
+        }
+      }
+      if (wsum > 0.0) {
+        int ch;
+
+        for (ch = 0; ch < 4; ch++) {
+          double v = sum[ch] / wsum;
+
+          if (v < 0.0)
+            v = 0.0;
+          if (v > 255.0)
+            v = 255.0;
+          dst[ch] = (unsigned char)llround(v);
+        }
+      }
+    }
+  }
+  e->bytes = nbytes;
+  e->stamp = ++c->clock;
+  e->in_use = 1;
+  e->next = c->head[b];
+  c->head[b] = idx;
+  c->count++;
+  c->bytes += nbytes;
+  return e;
+}
+
+
+void host_blit_color_glyph(Host *h, ShmBuffer *b,
+                           const HostGlyphEntry *ge, int origin_x,
+                           int origin_y, int clip_x0, int clip_y0,
+                           int clip_x1, int clip_y1, int is_buffer) {
+  int row;
+  int col;
+
+  if (!b || !ge || !ge->is_color || !ge->bgra || ge->width <= 0 ||
+      ge->height <= 0)
+    return;
+  for (row = 0; row < ge->height; row++) {
+    int py = origin_y + row;
+    const unsigned char *src =
+        ge->bgra + (size_t)row * (size_t)ge->width * 4u;
+
+    if (py < clip_y0 || py >= clip_y1 || py < 0 || py >= b->h)
+      continue;
+    if (b->clip_active && host_clip_y_ok(b, py) == 0)
+      continue;
+    for (col = 0; col < ge->width; col++) {
+      const unsigned char *sp = src + (size_t)col * 4u;
+      unsigned int a = sp[3];
+      unsigned char *dp;
+      int px = origin_x + col;
+
+      if (a == 0 || px < clip_x0 || px >= clip_x1 || px < 0 || px >= b->w)
+        continue;
+      dp = b->data + (size_t)py * (size_t)b->stride + (size_t)px * 4u;
+      {
+        unsigned int v0 = (unsigned int)sp[0] +
+                          ((unsigned int)dp[0] * (255u - a) + 127u) / 255u;
+        unsigned int v1 = (unsigned int)sp[1] +
+                          ((unsigned int)dp[1] * (255u - a) + 127u) / 255u;
+        unsigned int v2 = (unsigned int)sp[2] +
+                          ((unsigned int)dp[2] * (255u - a) + 127u) / 255u;
+
+        dp[0] = (unsigned char)(v0 > 255u ? 255u : v0);
+        dp[1] = (unsigned char)(v1 > 255u ? 255u : v1);
+        dp[2] = (unsigned char)(v2 > 255u ? 255u : v2);
+      }
+      dp[3] = 0xff;
+      host_note_ink(h, b, px, py, is_buffer);
+    }
+  }
 }
 
 

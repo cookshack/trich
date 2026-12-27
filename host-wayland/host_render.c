@@ -1181,6 +1181,59 @@ static void host_note_tsu_fallback(Host *h) {
 }
 
 
+/* Draw one missing codepoint from a lazily resolved fallback face: color
+ * bitmap fonts (Noto Color Emoji) are fitted into the logical cell box and
+ * blitted with their own premultiplied BGRA colors; monochrome symbol faces
+ * (DejaVu Sans etc.) render as alpha masks tinted with the text color. */
+static int host_draw_fallback_glyph(Host *h, ShmBuffer *b, uint32_t cp,
+                                    double glyph_x, double baseline,
+                                    double box_w, int px, int bold_dx,
+                                    HostColor color, int clip_x0,
+                                    int clip_y0, int clip_x1, int clip_y1,
+                                    int is_buffer) {
+  FT_Face face = NULL;
+  FT_UInt gid = 0;
+  int is_color = 0;
+  int stamp;
+
+  if (!host_fallback_resolve(h, cp, &face, &gid, &is_color))
+    return 0;
+  if (is_color) {
+    int side = (int)llround(box_w);
+    const HostGlyphEntry *ge;
+    int x;
+    int y;
+
+    if (side < 1)
+      side = 1;
+    ge = host_glyph_get_color(h, face, gid, side);
+    if (!ge)
+      return 0;
+    x = (int)llround(glyph_x + (box_w - (double)ge->width) * 0.5);
+    y = (int)llround(baseline - (double)side * 0.875 +
+                     ((double)side - (double)ge->height) * 0.5);
+    host_blit_color_glyph(h, b, ge, x, y, clip_x0, clip_y0, clip_x1, clip_y1,
+                          is_buffer);
+    return 1;
+  }
+  {
+    const HostGlyphEntry *ge = host_glyph_get_face(h, face, gid, px);
+
+    if (!ge)
+      return 0;
+    for (stamp = 0; stamp <= (bold_dx ? 1 : 0); stamp++) {
+      int x = (int)llround(glyph_x) + ge->left +
+              (stamp && bold_dx ? bold_dx : 0);
+      int y = (int)llround(baseline) - ge->top;
+
+      host_blit_glyph(h, b, ge, x, y, clip_x0, clip_y0, clip_x1, clip_y1,
+                      color, is_buffer);
+    }
+    return 1;
+  }
+}
+
+
 /* Shape one expanded line once (same HB calls/order as the plain renderer),
  * then color each glyph/cluster by the span covering its mapped source byte.
  * cluster_map maps expanded byte offsets back to original source offsets. */
@@ -1220,6 +1273,14 @@ static void draw_text_run_ex(Host *h, ShmBuffer *b, const char *text,
 
     while (j < count && infos[j].cluster == cluster)
       j++;
+    cstart = cluster;
+    if (cstart >= len)
+      cstart = len ? (unsigned int)(len - 1) : 0;
+    cend = j < count ? infos[j].cluster : (unsigned int)len;
+    if (cend <= cstart || cend > len)
+      cend = (unsigned int)len;
+    logical_width =
+        display_width_segment(text + cstart, (size_t)(cend - cstart), &adjust);
     for (; i < j; i++) {
       FT_UInt glyph_id = (FT_UInt)infos[i].codepoint;
       HostColor glyph_color = text_color;
@@ -1260,6 +1321,16 @@ static void draw_text_run_ex(Host *h, ShmBuffer *b, const char *text,
             clip_y0, clip_x1, clip_y1, glyph_color, is_buffer);
         continue;
       }
+      if (missing && cp_valid) {
+        if (host_cp_display_width(cp, 1) == 0)
+          continue;
+        if (host_draw_fallback_glyph(
+                h, b, cp, glyph_x, baseline,
+                (double)(logical_width > 0 ? logical_width : 1) * h->cell_w,
+                base_px, 0, glyph_color, clip_x0, clip_y0, clip_x1, clip_y1,
+                is_buffer))
+          continue;
+      }
       {
         const HostGlyphEntry *ge = host_glyph_get(h, glyph_id, base_px);
 
@@ -1271,14 +1342,6 @@ static void draw_text_run_ex(Host *h, ShmBuffer *b, const char *text,
                         clip_x1, clip_y1, glyph_color, is_buffer);
       }
     }
-    cstart = cluster;
-    if (cstart >= len)
-      cstart = len ? (unsigned int)(len - 1) : 0;
-    cend = j < count ? infos[j].cluster : (unsigned int)len;
-    if (cend <= cstart || cend > len)
-      cend = (unsigned int)len;
-    logical_width =
-        display_width_segment(text + cstart, (size_t)(cend - cstart), &adjust);
     if (adjust)
       pen_x = pen_before + (double)logical_width * h->cell_w;
   }
@@ -1337,9 +1400,21 @@ static void draw_text_run_modeline(Host *h, ShmBuffer *b, const char *text,
     unsigned int cluster = infos[i].cluster;
     unsigned int j = i + 1;
     double pen_before = pen_x;
+    unsigned int cstart;
+    unsigned int cend;
+    int adjust = 0;
+    int logical_width;
 
     while (j < count && infos[j].cluster == cluster)
       j++;
+    cstart = cluster;
+    if (cstart >= len)
+      cstart = len ? (unsigned int)(len - 1) : 0;
+    cend = j < count ? infos[j].cluster : (unsigned int)len;
+    if (cend <= cstart || cend > len)
+      cend = (unsigned int)len;
+    logical_width =
+        display_width_segment(text + cstart, (size_t)(cend - cstart), &adjust);
     for (; i < j; i++) {
       FT_UInt glyph_id = (FT_UInt)infos[i].codepoint;
       uint32_t cp = 0;
@@ -1363,6 +1438,17 @@ static void draw_text_run_modeline(Host *h, ShmBuffer *b, const char *text,
                                clip_y1, text_color, 0);
         continue;
       }
+      if (missing && cp_valid) {
+        if (host_cp_display_width(cp, 1) == 0)
+          continue;
+        if (host_draw_fallback_glyph(
+                h, b, cp, glyph_x, baseline,
+                (double)(logical_width > 0 ? logical_width : 1) * h->cell_w *
+                    ((double)text_px / (double)base_px),
+                text_px, 0, text_color, clip_x0, clip_y0, clip_x1, clip_y1,
+                0))
+          continue;
+      }
       ge = host_glyph_get(h, glyph_id, text_px);
       if (!ge)
         continue;
@@ -1371,22 +1457,8 @@ static void draw_text_run_modeline(Host *h, ShmBuffer *b, const char *text,
       host_blit_glyph(h, b, ge, origin_x, origin_y, clip_x0, clip_y0, clip_x1,
                       clip_y1, text_color, 0);
     }
-    {
-      unsigned int cstart = cluster;
-      unsigned int cend = j < count ? infos[j].cluster : (unsigned int)len;
-      int adjust = 0;
-      int logical_width;
-
-      if (cstart >= len)
-        cstart = len ? len - 1 : 0;
-      if (cend <= cstart || cend > len)
-        cend = (unsigned int)len;
-      logical_width =
-          display_width_segment(text + cstart, (size_t)(cend - cstart),
-                                &adjust);
-      if (adjust)
-        pen_x = pen_before + (double)logical_width * h->cell_w;
-    }
+    if (adjust)
+      pen_x = pen_before + (double)logical_width * h->cell_w;
   }
   (void)FT_Set_Pixel_Sizes(h->face, 0, (FT_UInt)base_px);
 }
@@ -1465,6 +1537,17 @@ void draw_text_run_scaled(Host *h, ShmBuffer *b, const char *text,
             stamp && bold_dx ? bold_dx : 0, clip_x0, clip_y0, clip_x1, clip_y1,
             text_color, 0);
       continue;
+    }
+    if (missing && cp_valid) {
+      int cells = host_cp_display_width(cp, 1);
+
+      if (cells == 0)
+        continue;
+      if (host_draw_fallback_glyph(
+              h, b, cp, glyph_x, baseline, (double)cells * h->cell_w * scale,
+              large_px, bold_dx, text_color, clip_x0, clip_y0, clip_x1,
+              clip_y1, 0))
+        continue;
     }
     ge = host_glyph_get(h, glyph_id, large_px);
     if (!ge)

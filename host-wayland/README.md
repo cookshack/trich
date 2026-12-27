@@ -6034,6 +6034,33 @@ the ツ cell has non-tofu face ink with two separated top strokes and lower-left
 diagonal ink, while the surrounding status glyphs still render and the
 `host_status`/`host_shrug` strings remain exact.
 
+## Missing-glyph emoji font fallback
+
+Text runs whose codepoint is absent from the primary face (HarfBuzz `.notdef`
+or `FT_Get_Char_Index(cp)==0`, other than the built-in ツ vector fallback) now
+resolve a fallback face lazily through fontconfig instead of drawing a tofu
+square. Emoji families (`Noto Color Emoji`, `Apple Color Emoji`,
+`Segoe UI Emoji`, `Twemoji Mozilla`, `EmojiOne Color`, `Noto Emoji`) are tried
+first, then the charset-sorted font list; results are cached per codepoint and
+loaded faces are remembered. The default direct DejaVu Sans Mono fast path
+still skips fontconfig at startup; configuration is only loaded the first time
+a missing glyph is actually rendered. Loaded faces log
+`info font_fallback index=<n> color=<0|1> path=<file>`.
+
+Color bitmap faces (`FT_HAS_COLOR`, CBDT/sbix BGRA) select the nearest bitmap
+strike, area-average the premultiplied BGRA bitmap down to the logical cell box
+(width = 2 cells for wide emoji, scaled 7/8 in modelines and `scale` in large
+prompt text), cache it separately from alpha masks, and composite it with its
+own colors (`host_glyph_get_color` / `host_blit_color_glyph`). Monochrome symbol
+fallback faces (for example DejaVu Sans in minimal containers) render through
+the existing alpha glyph cache tinted with the text/span color. Zero-width
+markers (variation selectors/ZWJ/combining marks) missing from the primary are
+skipped instead of becoming tofu; fallback draws use the same clipping and ink
+accounting as normal glyphs so PPM/ink checks and partial redraws stay valid.
+`tests/209-emoji-fallback.sh` covers lazy fallback logging and distinct non-empty
+wide emoji ink cells in core rendering; `host_unit_tests.c` checks
+premultiplied BGRA compositing and transparent-pixel handling.
+
 ## Native close buffer (`C-x k`) parity
 
 Intentional keymap change: `C-x k` now runs Electron Bred's `close buffer`
