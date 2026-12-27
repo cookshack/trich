@@ -149,19 +149,23 @@ run_cph_host history edit "$CPH_DIR/history.txt" \
   --ppm-step-dir "$CPH_STEPS" --ppm "$CPH_DIR/history.ppm" \
   --width 800 --height 400
 
-node - "$CPH_DIR/history.out" <<'NODE'
+node - "$CPH_DIR/history.out" "$CPH_STEPS" <<'NODE'
 const fs = require('fs')
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const stepsDir = process.argv[3]
 const steps = {}
 let pending = blank()
 function blank() {
-  return { prompts: [], cursors: [], histories: [], pastes: [], results: [],
-           errors: [], reqs: [], responses: [], events: [], clip: [], statuses: [] }
+  return { prompts: [], cursors: [], histories: [], placeholders: [],
+           panels: [], pastes: [], results: [], errors: [], reqs: [],
+           responses: [], events: [], clip: [], statuses: [] }
 }
 for (const line of lines) {
   if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
   else if (line.startsWith('info host_prompt_cursor ')) pending.cursors.push(line)
   else if (line.startsWith('info host_prompt_history ')) pending.histories.push(line)
+  else if (line.startsWith('info host_prompt_placeholder ')) pending.placeholders.push(line)
+  else if (line.startsWith('info host_prompt_panel ')) pending.panels.push(line)
   else if (line.startsWith('info host_prompt_paste ')) pending.pastes.push(line)
   else if (line.startsWith('info host_prompt_result ')) pending.results.push(line)
   else if (line.startsWith('info host_prompt_error ')) pending.errors.push(line)
@@ -200,6 +204,10 @@ for (let n = 1; n <= 66; n++) {
 }
 // Trimmed submit records non-empty history once and sends trimmed text.
 one(step(2).prompts, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="" event=open$/, 'open code prompt')
+one(step(2).placeholders, /^info host_prompt_placeholder active=1 kind=code-prompt present=0 len=0$/, 'empty initial placeholder')
+one(step(7).placeholders, /^info host_prompt_placeholder active=1 kind=code-prompt present=1 len=10$/, 'history placeholder on reopen')
+one(step(23).placeholders, /^info host_prompt_placeholder active=1 kind=code-prompt present=1 len=10$/, 'history placeholder stays newest')
+one([].concat(...Object.values(steps).map(s => s.placeholders)), /^info host_prompt_placeholder active=1 kind=code-steer present=1 len=10$/, 'steer placeholder')
 one(step(6).prompts, /^info host_prompt active=1 kind=code-prompt .*text="prompt one" event=submit$/, 'trimmed submit text')
 one(step(6).histories, /^info host_prompt_history kind=code-prompt action=add session=ses_main index=0 count=1$/, 'first add')
 one(step(6).reqs, /op=code-prompt .*fields="session":"ses_main","text":"prompt one"$/, 'trimmed request')
@@ -268,6 +276,64 @@ if (cs.length !== 2) fail('expected 2 code-steer requests got ' + cs.length)
 for (const l of Object.values(steps).flatMap(s => s.histories)) {
   if (/ text=/.test(l)) fail('history metadata leaked text: ' + l)
 }
+for (const l of Object.values(steps).flatMap(s => s.placeholders)) {
+  if (!/^info host_prompt_placeholder active=1 kind=code-(prompt|steer) present=[01] len=[0-9]+$/.test(l))
+    fail('bad placeholder metadata: ' + l)
+}
+// Bred-style ghost placeholder is visible: the empty prompt input row at
+// step 7 (history "prompt one") has more non-fill ink than the initial empty
+// input at step 2 (only its cursor bar), with the same panel geometry.
+function readPPM(file) {
+  const buf = fs.readFileSync(file)
+  let pos = 0
+  function tok() {
+    while (pos < buf.length && buf[pos] <= 32) pos++
+    const start = pos
+    while (pos < buf.length && buf[pos] > 32) pos++
+    return buf.toString('ascii', start, pos)
+  }
+  if (tok() !== 'P6') throw new Error('bad PPM ' + file)
+  const w = Number(tok()), h = Number(tok())
+  tok()
+  pos += buf[pos] === 13 ? 2 : 1
+  return { w, h, data: buf.subarray(pos) }
+}
+function panelField(panel, name) {
+  const m = panel.match(new RegExp('(?:^| )' + name + '=([0-9]+)(?: |$)'))
+  return m ? Number(m[1]) : NaN
+}
+function inputInk(im, panel, lineH, fill) {
+  const x0 = panelField(panel, 'input_x')
+  const y0 = panelField(panel, 'input_y')
+  const w = panelField(panel, 'input_w')
+  let n = 0
+  for (let y = y0 + 2; y < y0 + lineH - 2; y++) {
+    for (let x = x0; x < x0 + w; x++) {
+      const i = (y * im.w + x) * 3
+      if (im.data[i] !== fill[0] || im.data[i + 1] !== fill[1] ||
+          im.data[i + 2] !== fill[2]) n++
+    }
+  }
+  return n
+}
+const vpLine = lines.find(l => l.startsWith('info viewport ')) || ''
+const lineH = Number((vpLine.match(/ line_h=(\d+)/) || [])[1])
+if (!(lineH > 0)) fail('missing viewport line_h for placeholder PPM check')
+const panel2 = step(2).panels.find(l => l.includes('kind=code-prompt '))
+const panel7 = step(7).panels.find(l => l.includes('kind=code-prompt '))
+if (!panel2 || !panel7) fail('missing code-prompt panel geometry for placeholder PPM check')
+const im2 = readPPM(stepsDir + '/step-02.ppm')
+const im7 = readPPM(stepsDir + '/step-07.ppm')
+const inputX = panelField(panel7, 'input_x')
+const inputY = panelField(panel7, 'input_y')
+const inputW = panelField(panel7, 'input_w')
+const fillIndex = ((inputY + Math.floor(lineH / 2)) * im7.w +
+  (inputX + inputW - 2)) * 3
+const fill = [ im7.data[fillIndex], im7.data[fillIndex + 1], im7.data[fillIndex + 2] ]
+const ink2 = inputInk(im2, panel2, lineH, fill)
+const ink7 = inputInk(im7, panel7, lineH, fill)
+if (!(ink7 > ink2 + 20))
+  fail('Code prompt placeholder pixels missing: step2=' + ink2 + ' step7=' + ink7)
 console.log('  code prompt/steer history editing/isolation assertions PASS')
 NODE
 check_ppm_ink "$CPH_DIR/history.ppm" 800 400 100
@@ -755,6 +821,8 @@ if (!/text="persisted beta" event=history$/.test(prompts[0]) ||
   fail('persisted recall order mismatch: ' + JSON.stringify(prompts))
 if (!out.some(l => /^info host_prompt_history_file action=load count=2 ok=1$/.test(l)))
   fail('persisted history load log missing')
+if (!out.some(l => /^info host_prompt_placeholder active=1 kind=code-prompt present=1 len=14$/.test(l)))
+  fail('persisted newest placeholder missing on open')
 if (hist.split('\n')[0] !== 'persisted beta' ||
     hist.split('\n')[1] !== 'persisted alpha')
   fail('persisted history file content/order mismatch')

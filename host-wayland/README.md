@@ -1480,7 +1480,11 @@ M5 host cockpit (M5-T3, pure service client):
   is ignored (`action=duplicate`). `A-p`/`Up`/`C-p` recalls older, `A-n`/`Down`/
   `C-n` newer; the in-progress draft is saved on first older move and restored
   when moving past newest; reopening starts at the newest/draft cursor.
-  Submit trims whitespace, rejects empty with
+  When the prompt input is empty, a Bred-style dim ghost placeholder shows the
+  newest Code history entry (hidden while typing; never part of prompt text,
+  selection, submit, or raw logs; empty Enter still rejects with `empty_prompt`),
+  logged only as bounded metadata `host_prompt_placeholder active=1 kind=...
+  present=0|1 len=N`. Submit trims whitespace, rejects empty with
   `host_prompt_error ... reason=empty_prompt` (no request, prompt stays open,
   no history add), records trimmed non-empty text even if the service denies
   the request, then clears the prompt/reset cursor; Escape/`C-g` cancel never
@@ -6229,7 +6233,9 @@ pane only (split siblings keep their own content position):
   panels like Bred `.code-prompt-w`) and no header divider.
   Prompt text is clipped to the field, selection/mark background
   (`selection_bg`), and an editor-like 2px `cursor` bar at the exact
-  `host_prompt_cursor` display column. Long input
+  `host_prompt_cursor` display column; when empty, an optional ghost placeholder
+  (Open-file at-point path or newest Code prompt history) draws from the input
+  left edge in `text_dim` and is clipped to the field. Long input
   scrolls horizontally to keep the cursor visible in `input_cols` (Home/End/
   arrow/mid-text insert all track); UTF-8/wide/combining widths use the same
   display metric as editor cursor placement.

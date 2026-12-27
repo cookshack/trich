@@ -4986,6 +4986,12 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
            session ? session : "");
   h->host_prompt_dir[0] = '\0';
   h->host_prompt_active = 1;
+  if (host_prompt_is_code_kind(h)) {
+    host_code_history_load(h);
+    if (h->host_code_history_count > 0 && h->host_code_history[0][0])
+      snprintf(h->host_prompt_placeholder, sizeof(h->host_prompt_placeholder),
+               "%s", h->host_code_history[0]);
+  }
   if (h->svc && h->host_prompt_kind[0] &&
       (strcmp(h->host_prompt_kind, "compile") == 0 ||
        strcmp(h->host_prompt_kind, "shell") == 0)) {
@@ -5041,6 +5047,13 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
   host_execute_selection_reset(h);
   host_pending_clear(h, "prompt_open");
   host_prompt_log(h, "open");
+  if (host_prompt_is_code_kind(h)) {
+    printf("info host_prompt_placeholder active=1 kind=%s present=%d len=%zu\n",
+           h->host_prompt_kind,
+           h->host_prompt_placeholder[0] ? 1 : 0,
+           strlen(h->host_prompt_placeholder));
+    fflush(stdout);
+  }
   if (strcmp(h->host_prompt_kind, "open-file") == 0 ||
       strcmp(h->host_prompt_kind, "open-dir") == 0)
     host_file_prompt_refresh(h, "open");
