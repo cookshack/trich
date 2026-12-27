@@ -2763,8 +2763,9 @@ static void test_startup_presentation_state(void) {
             "configure marks window state configured");
   CHECK_INT(h->redraw_needed, 1, "resize configure schedules redraw");
 
-  /* Post-map first-expose readiness obeys mapped/buffer/frame-pacing gates and
-   * waits for maximize/fullscreen configure when those flags were requested. */
+  /* Post-map first-expose readiness obeys mapped/buffer/frame-pacing gates;
+   * requested maximize/fullscreen must not gate it on a state configure that
+   * GNOME may defer until an external expose/workspace switch. */
   memset(h, 0, sizeof(*h));
   h->mapped = 1;
   h->buffers_allocated = 1;
@@ -2781,11 +2782,12 @@ static void test_startup_presentation_state(void) {
             "first-expose waits for idle shm buffer");
   h->buffers[0].busy = 0;
   h->opt.maximized = 1;
-  CHECK_INT(host_first_expose_ready(h), 0,
-            "maximized first-expose waits for state configure");
-  h->window_state_configured = 1;
+  h->window_state_configured = 0;
   CHECK_INT(host_first_expose_ready(h), 1,
-            "maximized first-expose ready after configure");
+            "maximized first-expose does not wait for state configure");
+  h->opt.fullscreen = 1;
+  CHECK_INT(host_first_expose_ready(h), 1,
+            "fullscreen first-expose does not wait for state configure");
   h->pending_resize = 1;
   CHECK_INT(host_first_expose_ready(h), 0,
             "first-expose defers to pending resize");

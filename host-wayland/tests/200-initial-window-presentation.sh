@@ -220,16 +220,14 @@ while [ "$i" -le 5 ]; do
 done
 echo "  live post-map re-present + frame callback 5/5 launches ok"
 
-# ---- 3. Live --maximized waits for post-map state configure ---------------
+# ---- 3. Live --maximized still presents immediately (no state-configure hang)
+# GNOME can defer the maximize configure until an external expose/workspace
+# switch; the post-map full-damage present must not wait for it.
 M_OUT="$P200_DIR/maximized.out"
 M_ERR="$P200_DIR/maximized.err"
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
   "$BIN" --width 640 --height 240 --maximized >"$M_OUT" 2>"$M_ERR" &
 m_pid=$!
-if ! wait_for_match "$M_OUT" '^info toplevel_configure .*maximized=1 ' "$m_pid"; then
-  stop_host "$m_pid" >/dev/null 2>&1 || true
-  exit 1
-fi
 if ! wait_for_match "$M_OUT" '^info redraw .*force=1' "$m_pid"; then
   stop_host "$m_pid" >/dev/null 2>&1 || true
   exit 1
@@ -244,22 +242,19 @@ if grep -q '^info warning=frame_wait_timeout' "$M_OUT"; then
   cat "$M_OUT" >&2
   exit 1
 fi
-if grep -q '^info first_expose ' "$M_OUT"; then
-  echo "test: 200 maximized first-expose bypassed state configure wait" >&2
-  grep -E '^info (toplevel_configure|window_state|first_expose|redraw)' "$M_OUT" >&2 || true
-  exit 1
-fi
 require_before '^info surface=' '^info present_commit first=1 ' "$M_OUT" \
   "maximized surface before first commit"
 require_before '^info present_commit first=1 ' '^info window_state ' "$M_OUT" \
   "maximized commit before flags request"
-require_before '^info window_state ' '^info toplevel_configure .*maximized=1 ' "$M_OUT" \
-  "maximized flags request before maximize configure"
-require_before '^info toplevel_configure .*maximized=1 ' '^info redraw .*force=1' "$M_OUT" \
-  "maximize configure before forced redraw/commit"
+require_before '^info window_state ' '^info redraw .*force=1' "$M_OUT" \
+  "maximized post-map force redraw after flags request"
+if grep -q '^info toplevel_configure .*maximized=1 ' "$M_OUT"; then
+  require_before '^info window_state ' '^info toplevel_configure .*maximized=1 ' "$M_OUT" \
+    "maximized flags request before maximize configure"
+fi
 require_stage "$M_ERR" ready
 require_stage "$M_ERR" event_loop
 require_stage "$M_ERR" exit
-echo "  maximized configure-gated post-map redraw ok"
+echo "  maximized immediate post-map redraw (not gated on state configure) ok"
 
 echo "test: PASS 200 initial window presentation configure/ack/commit/flush/post-map redraw"

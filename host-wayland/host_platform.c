@@ -3026,8 +3026,11 @@ int host_first_expose_ready(Host *h) {
     return 0;
   if (h->pending_resize)
     return 0;
-  if ((h->opt.maximized || h->opt.fullscreen) && !h->window_state_configured)
-    return 0;
+  /* Do not wait for a maximize/fullscreen state configure here: GNOME can
+   * defer that configure until an external expose/workspace switch, which
+   * left the post-map redraw gated forever and the window hidden. Present the
+   * current configured-size frame immediately; any later state/size configure
+   * still schedules its own full-damage redraw/resize. */
   return host_present_ready(h);
 }
 

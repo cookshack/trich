@@ -24,9 +24,12 @@ expose.
   `present_force_damage` (without reallocating same-size buffers), so a
   same-size re-expose still re-damages/re-commits a full frame.
 - After the first mapped commit, one post-map full-damage re-present is
-  scheduled from the event loop (`info first_expose trigger=post_map`). If
-  `--maximized`/`--fullscreen` was requested it waits for the post-flags state
-  configure instead of committing a stale-size buffer.
+  scheduled from the event loop (`info first_expose trigger=post_map`)
+  immediately, including when `--maximized`/`--fullscreen` was requested. It
+  must not wait for a post-flags state configure: GNOME can defer that
+  configure until an external expose/workspace switch, which left the window
+  hidden. A later state/size configure still schedules its own full-damage
+  redraw/resize.
 - Existing first-frame `info surface=`, stage timing marks (`present_submit`,
   `first_present`, `ppm_dump`, `ready`), flags, frame pacing, async scroll,
   scenario/headless/`--exit-after-ready` behavior are preserved. Added logs are
@@ -52,9 +55,9 @@ The container has no GNOME session; run this on the owner host after building
    - `info configure_ack ...` before `info window=wayland ... configure_serial_acked=1`
    - `info surface=...` before `info present_commit first=1 mapped=1 ... damage_full=1 ... flush=ok`
    - `info present_commit first=1 ...` before `info present_roundtrip first=1 mapped=1 ...`
-   - either `info first_expose trigger=post_map ...` then an
-     `info redraw ... force=1` frame, or (maximized/fullscreen) a post-flags
-     `info toplevel_configure ...` then an `info redraw ... force=1` frame.
+   - `info first_expose trigger=post_map ...` then an `info redraw ...
+     force=1` frame (also for maximized/fullscreen; a later maximize configure
+     may instead/also follow with its own `info redraw ... force=1` frame).
    - stderr stage order includes `present_submit`, `first_present`, `ready`.
 3. With the window open, switch GNOME workspaces away and back. Each re-expose
    should log `info toplevel_configure ...` followed by an
@@ -70,8 +73,9 @@ The container has no GNOME session; run this on the owner host after building
 
 - `tests/200-initial-window-presentation.sh`: exit-after-ready PPM/log order,
   5 live event-loop launches asserting `first_expose` + `force=1` redraw +
-  frame callback + no timeout, and one live `--maximized` configure-gated
-  post-map redraw; bounded logs/no token leak.
+  frame callback + no timeout, and one live `--maximized` launch asserting an
+  immediate `force=1` redraw not gated on a state configure; bounded
+  logs/no token leak.
 - `tests/host_unit_tests.c` (`test_startup_presentation_state`): configure
   configured-vs-acked gating, same-size post-map redraw/force-damage scheduling
   without resize, size/state configure updates, and first-expose readiness gates.
