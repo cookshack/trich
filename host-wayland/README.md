@@ -1766,7 +1766,10 @@ text span itself is hoverable (`user-meta` date after `⚡<agent>`, or `text-met
 model name or agent text; while over that date span the pointer becomes the
 help arrow cursor (Bred `cursor: help`). The Code busy status strip keeps the existing wave
 symbol but draws it in the theme blue syntax/type accent (`SYN_TYPE`, e.g.
-Solarized `#268bd2`, modern-dark `#56d4dd`) instead of `text_primary` grey.
+Solarized `#268bd2`, modern-dark `#56d4dd`) instead of `text_primary` grey; a
+first prompt queued on a pending container placeholder marks the placeholder
+`status:"busy"`/`prompt_active:true`/`prompt_last` immediately, so the Code
+under-bar shows the wave instead of idle `OK` until the session attaches.
 Additive
 change-only logs: `info host_tooltip visible=1|0 kind=date text="..." x=...
 y=... w=... h=... text_x=... text_y=... text_w=... text_h=... border=...

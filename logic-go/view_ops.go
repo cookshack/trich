@@ -2358,7 +2358,28 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 				return
 			}
 			delivery := codePromptDelivery(ext, op)
+			if op == "code-prompt" {
+				/* No live turn exists before the container session starts;
+				 * keep pending prompts on the queue path (matching the old
+				 * always-idle placeholder behavior) while showing busy. */
+				delivery = "queue"
+			}
 			entry.Prompts = append(entry.Prompts, containerPendingPrompt{Text: textV.Str, Delivery: delivery})
+			/* Show the submitted prompt and busy indicator immediately on the
+			 * pending placeholder (Bred marks a sent prompt busy right away);
+			 * the attach replay sets the same fields once the real session
+			 * exists, and a failed ensure clears Active via markReattachError. */
+			ext.Prompt.Active = true
+			ext.Prompt.Last = textV.Str
+			ext.Prompt.LastID = ""
+			if ext.Lane == "subagent" {
+				if ext.Status != "running" {
+					ext.Status = "running"
+				}
+			} else if ext.Status != "busy" {
+				ext.Status = "busy"
+			}
+			ext.refreshDerived()
 			s.pinCodeViewBottom(rec.ID)
 			s.seq++
 			snap := s.makeSnapshot(audit)

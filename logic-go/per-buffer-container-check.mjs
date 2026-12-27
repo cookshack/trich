@@ -1579,6 +1579,15 @@ async function main() {
           earlyPrompt.pending === true && earlyPrompt.action === 'session.queue.pending',
           'early prompt while container pending was not queued: ' +
           JSON.stringify(earlyPrompt).slice(0, 400))
+        const earlyView = earlyPrompt.view && earlyPrompt.view.views &&
+          earlyPrompt.view.views.find(v => v.id === dyn.view_id)
+        check(earlyView && earlyView.external && earlyView.external.status === 'busy' &&
+          earlyView.external.prompt && earlyView.external.prompt.active === true &&
+          earlyView.external.prompt.last === 'early gamma prompt',
+          'early pending prompt did not mark view busy/prompt active immediately: ' +
+          JSON.stringify(earlyView && earlyView.external && {
+            status: earlyView.external.status, prompt: earlyView.external.prompt,
+          }))
         const gammaAttached = await waitUntil(async () => {
           const rv = await coexistSvc.request('view')
 
