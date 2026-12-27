@@ -628,6 +628,7 @@ type externalQuestion struct {
 type externalQueuedPrompt struct {
 	InboxID string `json:"inbox_id"`
 	Text    string `json:"text"`
+	Time    int64  `json:"time,omitempty"`
 }
 
 type externalPromptPayload struct {
@@ -887,32 +888,47 @@ func (e *externalViewState) findPart(id string) *externalPart {
 	return e.Parts[idx]
 }
 
-func (e *externalViewState) setQueued(inboxID, text string) {
+func (e *externalViewState) setQueued(inboxID, text string, at int64) {
 	if e.heldPrompts == nil {
 		e.heldPrompts = make(map[string]string)
 	}
 	if inboxID == "" {
 		return
 	}
+	if at == 0 {
+		at = time.Now().UnixMilli()
+	}
 	if _, exists := e.heldPrompts[inboxID]; !exists {
-		e.Prompt.Queued = append(e.Prompt.Queued, externalQueuedPrompt{InboxID: inboxID, Text: text})
+		e.Prompt.Queued = append(e.Prompt.Queued, externalQueuedPrompt{
+			InboxID: inboxID, Text: text, Time: at,
+		})
 	} else {
 		for i := range e.Prompt.Queued {
 			if e.Prompt.Queued[i].InboxID == inboxID {
 				e.Prompt.Queued[i].Text = text
+				if e.Prompt.Queued[i].Time == 0 {
+					e.Prompt.Queued[i].Time = at
+				}
 			}
 		}
 	}
 	e.heldPrompts[inboxID] = text
 }
 
-func (e *externalViewState) takeQueued(inboxID string) (string, bool) {
+func (e *externalViewState) takeQueued(inboxID string) (string, int64, bool) {
 	if e.heldPrompts == nil {
-		return "", false
+		return "", 0, false
 	}
 	text, ok := e.heldPrompts[inboxID]
 	if !ok {
-		return "", false
+		return "", 0, false
+	}
+	var at int64
+	for _, q := range e.Prompt.Queued {
+		if q.InboxID == inboxID {
+			at = q.Time
+			break
+		}
 	}
 	delete(e.heldPrompts, inboxID)
 	keep := e.Prompt.Queued[:0]
@@ -922,11 +938,11 @@ func (e *externalViewState) takeQueued(inboxID string) (string, bool) {
 		}
 	}
 	e.Prompt.Queued = keep
-	return text, true
+	return text, at, true
 }
 
 func (e *externalViewState) applyPromptQueue(inboxID, text string) {
-	e.setQueued(inboxID, text)
+	e.setQueued(inboxID, text, 0)
 }
 
 /* ------------------------------------------------------------------------- */
@@ -1735,7 +1751,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 				inboxID = GetStr(data, "inboxId")
 			}
 			if inboxID != "" && text != "" && rec.External.heldPrompts[inboxID] == "" {
-				rec.External.setQueued(inboxID, text)
+				rec.External.setQueued(inboxID, text, ev.Created)
 				changed = true
 			}
 		}
@@ -1745,8 +1761,12 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		if inboxID == "" {
 			inboxID = GetStr(data, "inboxId")
 		}
-		if text, ok := rec.External.takeQueued(inboxID); ok {
-			part := rec.External.upsertPart(inboxID, "user", ev.Created)
+		if text, at, ok := rec.External.takeQueued(inboxID); ok {
+			created := ev.Created
+			if at != 0 {
+				created = at
+			}
+			part := rec.External.upsertPart(inboxID, "user", created)
 			part.Type = "user"
 			part.Text = text
 			rec.External.touchPart(part)
@@ -1760,7 +1780,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		if inboxID == "" {
 			inboxID = GetStr(data, "inboxId")
 		}
-		if _, ok := rec.External.takeQueued(inboxID); ok {
+		if _, _, ok := rec.External.takeQueued(inboxID); ok {
 			changed = true
 		}
 	case "permission.asked":

@@ -1746,7 +1746,11 @@ agent/model picker headers (`⚡ Code agent`, `⚡ Code model...`). Code message
 metadata rows (`user-meta`, `text-meta`, `reasoning-meta`: the date/model
 footer lines) render at 0.9x the buffer font like Bred (unit helpers
 `host_code_meta_font_scale`/`host_code_meta_font_px`); the user-meta footer
-uses `⚡<agent>  <date>`. Bred's `--clr-nb3` accent (palette error/red) colours the
+uses `⚡<agent>  <date>`. A pending steer/queued inbox prompt renders as a
+normal right-aligned user message with the user-meta date line prefixed by
+Bred-style hourglass `⏳` before `⚡<agent>  <date>` (service row `pending`
+flag; no literal `Queued:` text prefix); delivery swaps it into the real user
+part row with the same timestamp and removes the hourglass. Bred's `--clr-nb3` accent (palette error/red) colours the
 Code modeline agent name (`⚡<agent>`), the assistant metadata-row model name
 and the under-bar status model name so build/plan and model identifiers stand
 out, while dates keep their role accent and the status OK/busy glyph its

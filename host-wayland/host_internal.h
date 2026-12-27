@@ -2682,6 +2682,7 @@ typedef struct {
   (HOST_CODE_BOX_INSET_PX + HOST_CODE_ROLE_BORDER_PX + HOST_CODE_INNER_PAD_PX)
 /* Bred Util.iconAgent() Unicode symbol (U+26A1) shown beside agent names. */
 #define HOST_CODE_AGENT_GLYPH "\xE2\x9A\xA1"
+#define HOST_CODE_PENDING_GLYPH "\xE2\x8F\xB3"
 #define HOST_CODE_TOOL_PREFIX_COLS 2
 /* OpenCode package version shown at the right of the Code under-bar
  * (docker/opencode/opencode-version.json). */

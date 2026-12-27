@@ -771,17 +771,6 @@ func renderExternalTailRows(ext *externalViewState, partsHaveRows bool) []viewRo
 		}
 		rows = append(rows, r)
 	}
-	addMultiline := func(id, kind, prefix, text string, actions []map[string]any) {
-		lines := splitNormalizedLines(text)
-		for i, ln := range lines {
-			display := externalMultilineLine(prefix, i, ln)
-			rid := id
-			if len(lines) > 1 {
-				rid = fmt.Sprintf("%s:%d", id, i)
-			}
-			addLine(rid, kind, display, actions)
-		}
-	}
 	if ext == nil {
 		addLine("empty", "note", "(no output)", nil)
 		return rows
@@ -810,7 +799,23 @@ func renderExternalTailRows(ext *externalViewState, partsHaveRows bool) []viewRo
 		addLine("question:"+q.ID, "question", text, actions)
 	}
 	for _, q := range ext.Prompt.Queued {
-		addMultiline("queued:"+q.InboxID, "queued-prompt", "Queued: ", q.Text, nil)
+		// Bred draws a pending steer as a normal right-aligned user message
+		// with an hourglass on its date/meta line until the inbox delivers it.
+		wp := &externalPart{Type: "user"}
+		lines := externalMultilineDisplayLines(ext, wp, "", q.Text)
+		base := "queued:" + q.InboxID
+		for i, display := range lines {
+			rid := base
+			if len(lines) > 1 {
+				rid = fmt.Sprintf("%s:%d", base, i)
+			}
+			addLine(rid, "user", display, nil)
+		}
+		addLine(base+":meta", "user-meta", "", nil)
+		if len(rows) > 0 {
+			rows[len(rows)-1].Time = q.Time
+			rows[len(rows)-1].Pending = true
+		}
 	}
 	if partsHaveRows == false && len(ext.Permissions) == 0 && len(ext.Questions) == 0 && len(ext.Prompt.Queued) == 0 {
 		if ext.SessionID == "" && ext.Title == "" && ext.Agent == "" {
@@ -861,6 +866,7 @@ func externalTailKey(e *externalViewState, partsHaveRows bool) string {
 	for _, q := range e.Prompt.Queued {
 		writeStr("qid", q.InboxID)
 		writeStr("qtext", q.Text)
+		writeStr("qtime", strconv.FormatInt(q.Time, 10))
 	}
 	for _, p := range e.Permissions {
 		writeStr("pid", p.ID)

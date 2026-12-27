@@ -13238,6 +13238,7 @@ typedef struct {
   int is_user;
   int is_reason;
   int is_sub;
+  int pending;
   double scale;
   char tbuf[80];
   char line[512];
@@ -13260,6 +13261,7 @@ static void host_code_meta_layout(const Host *h, const ServiceViewEntry *ae,
   l->is_reason = kind && strcmp(kind, "reasoning-meta") == 0;
   l->is_sub = ae && ae->surface &&
               strcmp(ae->surface, "code-subagent") == 0;
+  l->pending = row && row->pending;
   l->scale = host_code_meta_font_scale();
   host_code_format_ts(row ? row->time : 0, 0, l->tbuf, sizeof(l->tbuf));
   if (l->is_user) {
@@ -13268,7 +13270,11 @@ static void host_code_meta_layout(const Host *h, const ServiceViewEntry *ae,
     char prefix[256];
     int tw, right, pcols;
 
-    snprintf(prefix, sizeof(prefix), HOST_CODE_AGENT_GLYPH "%s  ", agent);
+    if (l->pending)
+      snprintf(prefix, sizeof(prefix), HOST_CODE_PENDING_GLYPH " "
+               HOST_CODE_AGENT_GLYPH "%s  ", agent);
+    else
+      snprintf(prefix, sizeof(prefix), HOST_CODE_AGENT_GLYPH "%s  ", agent);
     snprintf(l->line, sizeof(l->line), "%s%s", prefix, l->tbuf);
     tw = host_code_text_cols(l->line);
     l->line_cols = tw;

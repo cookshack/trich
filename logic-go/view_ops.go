@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unicode/utf8"
 )
 
@@ -2294,12 +2295,12 @@ func applyExternalPromptStarted(ext *externalViewState, delivery, text, subID st
 		return
 	}
 	if delivery == "steer" {
-		ext.Prompt.Queued = append(ext.Prompt.Queued, externalQueuedPrompt{InboxID: subID, Text: text})
-		if ext.heldPrompts == nil {
-			ext.heldPrompts = make(map[string]string)
-		}
 		if subID != "" {
-			ext.heldPrompts[subID] = text
+			ext.setQueued(subID, text, 0)
+		} else {
+			ext.Prompt.Queued = append(ext.Prompt.Queued, externalQueuedPrompt{
+				Text: text, Time: time.Now().UnixMilli(),
+			})
 		}
 		ext.Prompt.Active = true
 		if ext.Lane == "subagent" {

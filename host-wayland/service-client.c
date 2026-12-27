@@ -1361,6 +1361,7 @@ static void parse_view_rows(ServiceViewEntry *e, const JVal *rows) {
     r->kind = dup_json_str(o, "kind");
     r->text = dup_json_str(o, "text");
     r->time = (int64_t)jint(o, "time", 0);
+    r->pending = jbool(o, "pending", 0);
     r->tool_details = dup_json_str(o, "tool_details");
     parse_row_cells(r, jget(o, "cells"));
     parse_row_actions(r, jget(o, "actions"));
