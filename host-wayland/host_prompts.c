@@ -7301,11 +7301,20 @@ static int host_prompt_editor_key(Host *h, const char *seq) {
     host_prompt_editor_insert_text(h, seq);
     return 1;
   }
+  /* Bred prompts are editable buffers: A-j/M-j/C-j insert a plain newline in
+   * every editor-backed prompt (including multi-line Code prompts). */
+  if (strcmp(seq, "C-j") == 0 || strcmp(seq, "A-j") == 0 ||
+      strcmp(seq, "M-j") == 0) {
+    slice_result_init(&res);
+    (void)slice_command(h->prompt_editor, "new line", NULL, 0, &res);
+    slice_result_free(&res);
+    host_prompt_editor_after(h, &snap);
+    return 1;
+  }
   /* Editing commands that do not apply to a prompt buffer are structured
    * no-ops (no text insertion, no service/global leak). Tab completion for
    * open-file/open-dir and search prompts is handled before this dispatcher. */
-  if (strcmp(seq, "C-j") == 0 || strcmp(seq, "A-j") == 0 ||
-      strcmp(seq, "M-j") == 0 || strcmp(seq, "Tab") == 0 ||
+  if (strcmp(seq, "Tab") == 0 ||
       strcmp(seq, "C-x Tab") == 0 || strcmp(seq, "C-c ;") == 0 ||
       strcmp(seq, "C-c C-r") == 0)
     return 1;

@@ -181,6 +181,13 @@ key Enter
 focus ses_main
 key Enter
 key Escape
+key Enter
+text line1
+key A-j
+text line2
+key C-j
+text line3
+key Escape
 key C-j
 key A-j
 key C-x C-f
@@ -251,6 +258,8 @@ one(non, /^info window_request .* op=dir .*"action":"open"/, 'Dir Enter routes t
 one(non, /^info host_code_prompt action=open kind=code-prompt session=ses_main view=view-[0-9]+ source=key result=ok no_mutation=0$/, 'Code Enter opens code-prompt')
 one(non, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="" event=open$/, 'Code Enter prompt open')
 one(non, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="" event=cancel$/, 'Code Enter prompt Escape cancel')
+one(non, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="line1\\nline2\\nline3" event=edit$/, 'prompt A-j/C-j insert newline')
+one(non, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="line1\\nline2\\nline3" event=cancel$/, 'prompt newline cancel keeps text')
 const nonLine = non
 if (nonLine.some(l => /^info window_request .* op=open-file .*fields="path":"parser\.go"/.test(l)))
   fail('Code Enter sent row open-file request')

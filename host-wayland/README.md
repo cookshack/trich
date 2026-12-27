@@ -3924,12 +3924,15 @@ kill-ring/clipboard edits:
   one space by default), `C-c ;` (`comment region`, or `uncomment`/`toggle`
   via command/script action), `A-z` (`trim` whitespace around point on the
   current line), `Enter`/`RET`/`Return`/`C-m` (`new line and indent`),
-  `C-j`/`A-j`/`M-j` (`new line`), `C-x o` (`open line`, one newline at
+  `C-j`/`A-j`/`M-j` (`new line`, also inserting a plain newline in
+  editor-backed host prompts like Bred's editable prompt buffers), `C-x o` (`open line`, one newline at
   point or replacing the active selection with point/mark left before the
   break), `/` (`insert /`), and `}` (`self insert and
   indent`, brace-language files reindent while other files plain-insert).
-  Non-editable Code/Dir surfaces and prompts keep their existing
-  Enter/C-j/Dir/Code routing and never send these editor commands; focused
+  Non-editable Code/Dir surfaces keep their existing Enter/C-j/Dir/Code
+  routing (C-j/A-j stay unbound) and never send these editor commands;
+  editor-backed host prompts use Enter to submit and C-j/A-j/M-j to insert a
+  local newline into the prompt text (no service `edit_command`). Focused
   Code/Dir key handling consumes/shrugs without `edit_command` or a service
   apply event. Editable shell/compile output views use the same editops/keys
   (with the mode overrides above).
