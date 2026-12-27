@@ -1950,8 +1950,10 @@ exercises output scale ->
   those three MIMEs. Focused active selections are published as PRIMARY
   (64-bit content signature dedupe, bounded 256 KiB cap on a UTF-8 boundary);
   empty selections do not clobber PRIMARY, another client's cancellation stops
-  republishing unchanged text, focus loss clears our source, and `send` writes
-  bounded text to the passed fd then closes it. `--primary-text` remains an
+  republishing unchanged text, focus loss keeps the published source and
+  own-selection cache alive so other apps can still request middle-click paste
+  (cleanup clears it), and `send` writes bounded text to the passed fd then
+  closes it. `--primary-text` remains an
   explicit focused override. When the compositor lacks the primary-selection
   protocol (including headless Weston in this container) incoming PRIMARY
   reads are a documented no-op, while the host keeps a bounded internal
@@ -4825,9 +4827,12 @@ scroll or prompt/overlay precedence:
   no-ops so middle click never activates y/n buttons.
 - While keyboard focused, active editable buffer selections (core, service
   legacy, and best-effort windowed when both endpoints lie inside an
-  untruncated active window) are published as PRIMARY; unfocus clears our
-  source/cache, cancellation stops republishing unchanged selection text, and
-  `--primary-text` overrides with explicit test text. Under headless Weston
+  untruncated active window) are published as PRIMARY and stay available after
+  focus moves to another app (the Wayland source/own cache is retained across
+  unfocus and only torn down on cleanup or compositor cancellation), so
+  middle-click paste into other apps works. Cancellation stops republishing
+  unchanged selection text, and `--primary-text` overrides with explicit test
+  text. Under headless Weston
   (no `wl_seat`/primary protocol) selected text is kept in the bounded internal
   cache and script `clipboard primary-focus|unfocus|status|send|cancel|read`
   verifies publish/send/cancel/focus lifecycle without wire access; real
@@ -4846,7 +4851,7 @@ scroll or prompt/overlay precedence:
 - Headless coverage: `tests/147-middle-primary.sh` (core + service legacy/
   windowed at clicked cells, MIME variants/caps/invalid UTF-8, single undo,
   mark semantics, focus switch with inactive pane, Dir read-only, y/n dialog,
-  prompt normalization/fallback, publish/focus/unfocus/send/cancel/
+  prompt normalization/fallback, publish/focus/unfocus-retained/send/cancel/
   `--primary-text`, dark/light/scale=2 PPM and token/secret non-leak) plus
   `host-unit-tests` UTF-8/selection helper checks. Headless Weston advertises
   neither `wl_seat` nor `zwp_primary_selection_device_manager_v1`, so real

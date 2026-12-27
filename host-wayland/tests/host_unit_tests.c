@@ -1752,7 +1752,21 @@ static void test_primary_helpers(void) {
   CHECK_INT(host_primary_selection_text(&h, &out, &len, &trunc), 0,
             "primary unit cleared selection none");
   free(out);
+  out = NULL;
   slice_free(core);
+  memset(&h, 0, sizeof(h));
+  h.opt.primary_text = "FLAGTEXT";
+  h.keyboard_focused = 1;
+  h.last_input_serial = 1;
+  host_primary_on_focus(&h, 1, "unit");
+  CHECK_INT(h.primary_own_valid, 1, "primary unit flag own stored");
+  host_primary_on_unfocus(&h, 2, "keyboard_leave");
+  CHECK_INT(h.primary_own_valid, 1, "primary unit unfocus retains own");
+  CHECK(h.primary_own_text && strcmp(h.primary_own_text, "FLAGTEXT") == 0,
+        "primary unit unfocus retains text");
+  host_primary_on_unfocus(&h, 0, "cleanup");
+  CHECK_INT(h.primary_own_valid, 0, "primary unit cleanup clears own");
+  CHECK(h.primary_own_text == NULL, "primary unit cleanup frees text");
 }
 
 static void test_prompt_panel_geom(void) {

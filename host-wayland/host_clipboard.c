@@ -969,9 +969,8 @@ void host_primary_on_focus(Host *h, uint32_t serial, const char *source) {
   (void)host_primary_sync(h, source ? source : "focus");
 }
 
-void host_primary_on_unfocus(Host *h, uint32_t serial, const char *source) {
-  if (!h)
-    return;
+static void host_primary_clear_selection(Host *h, uint32_t serial,
+                                          const char *source) {
   if (h->primary_sel_published && h->primary_sel_device) {
     zwp_primary_selection_device_v1_set_selection(h->primary_sel_device, NULL,
                                                    serial);
@@ -994,8 +993,27 @@ void host_primary_on_unfocus(Host *h, uint32_t serial, const char *source) {
   primary_own_clear(h);
   h->primary_sel_sync_pending = 0;
   h->primary_pub_sig_valid = 0;
-  printf("info primary action=unfocus source=%s\n",
-         source ? source : "unfocus");
+}
+
+void host_primary_on_unfocus(Host *h, uint32_t serial, const char *source) {
+  if (!h)
+    return;
+  /* PRIMARY remains owned while another window has keyboard focus: the
+   * compositor asks the owner for text when the user middle-clicks in another
+   * app, so clearing here would break cross-app middle-click paste. Only tear
+   * the selection down during host cleanup; a compositor cancel or a new
+   * selection replaces it while unfocused. */
+  if (source && strcmp(source, "cleanup") == 0) {
+    host_primary_clear_selection(h, serial, source);
+    printf("info primary action=unfocus source=%s\n", source);
+    fflush(stdout);
+    return;
+  }
+  h->primary_sel_sync_pending = 0;
+  printf("info primary action=unfocus source=%s focused=0 published=%d own=%d\n",
+         source ? source : "unfocus",
+         h->primary_sel_published || h->primary_published,
+         h->primary_own_valid);
   fflush(stdout);
 }
 

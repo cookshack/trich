@@ -9,8 +9,9 @@ set -eu
 # variants (text/plain;charset=utf-8/UTF8_STRING/text/plain), missing/empty/
 # oversized/non-UTF8 no-op without mutation, editable prompt normalized paste
 # + invalid fallback, yes/no + Dir read-only no-op, focus switch without
-# left-click actions, selected text published as PRIMARY (focus/unfocus/cancel/
-# send), --primary-text override, legacy+windowed service, dark/light/scale
+# left-click actions, selected text published as PRIMARY and retained across
+# unfocus for cross-app paste (focus/cancel/send/cleanup), --primary-text
+# override, legacy+windowed service, dark/light/scale
 # PPM/log/token/secret non-leak.
 
 P109_DIR="$TMP/p109"
@@ -321,6 +322,7 @@ write('core-publish.txt', [
   'clipboard primary-status',
   'clipboard primary-send text/plain;charset=utf-8 ' + Path.join(dir, 'publish-send.txt'),
   'clipboard primary-unfocus 101',
+  'clipboard primary-send text/plain;charset=utf-8 ' + Path.join(dir, 'publish-send-unfocused.txt'),
   'clipboard primary-status',
   'clipboard primary-focus 102',
   'clipboard primary-cancel',
@@ -718,6 +720,9 @@ second line
 [ "$(cat "$P109_DIR/publish-send.txt")" = "alpha" ] || {
   echo "test: 109 primary selection send content mismatch" >&2
   cat "$P109_DIR/publish-send.txt" >&2 || true; exit 1; }
+[ "$(cat "$P109_DIR/publish-send-unfocused.txt")" = "alpha" ] || {
+  echo "test: 109 unfocused primary selection send content mismatch" >&2
+  cat "$P109_DIR/publish-send-unfocused.txt" >&2 || true; exit 1; }
 grep -q '^info primary action=publish source=selection ok=0 reason=no_primary_protocol fallback=internal bytes=5 no_wire=1$' "$P109_DIR/core-publish.out" || {
   echo "test: 109 selected text publish fallback log missing" >&2
   grep '^info primary ' "$P109_DIR/core-publish.out" >&2 || true; exit 1; }
@@ -726,8 +731,8 @@ grep -q '^info primary action=send source=script ok=1 mime=text/plain;charset=ut
 grep -q '^info primary action=status source=script fake=0 fake_bytes=0 own=1 own_bytes=5 published=0 focused=1 ' "$P109_DIR/core-publish.out" || {
   echo "test: 109 primary focused own status missing" >&2
   grep 'primary action=status' "$P109_DIR/core-publish.out" >&2 || true; exit 1; }
-grep -q '^info primary action=status source=script fake=0 fake_bytes=0 own=0 own_bytes=0 published=0 focused=0 ' "$P109_DIR/core-publish.out" || {
-  echo "test: 109 primary unfocus clear status missing" >&2
+grep -q '^info primary action=status source=script fake=0 fake_bytes=0 own=1 own_bytes=5 published=0 focused=0 ' "$P109_DIR/core-publish.out" || {
+  echo "test: 109 primary unfocus retained status missing" >&2
   grep 'primary action=status' "$P109_DIR/core-publish.out" >&2 || true; exit 1; }
 # After cancel while focused selection unchanged must not immediately republish.
 node - "$P109_DIR/core-publish.out" <<'NODE'
@@ -741,10 +746,10 @@ for (const line of lines) {
     if (m) { steps[Number(m[1])] = pending.concat([line]); pending = [] }
   } else pending.push(line)
 }
-const st = steps[10] || []
+const st = steps[11] || []
 if (!st.some(l => /^info primary action=status source=script .* own=0 .* focused=1 /.test(l)))
   { console.error('test: 109 cancel while focused republished own selection'); process.exit(1) }
-const rd = steps[11] || []
+const rd = steps[12] || []
 if (!rd.some(l => /^info primary action=read source=none ok=0 reason=no_primary_protocol/.test(l)))
   { console.error('test: 109 post-cancel primary read missing no-protocol log'); process.exit(1) }
 NODE

@@ -992,7 +992,8 @@ int host_visual_pointer_drag_finish(Host *h, const char *reason) {
   h->visual_sel.point_y = py;
   h->visual_sel.dragging = 0;
   visual_log_text_summary(h, "select", "pointer", reason ? reason : "drag");
-  if (h->keyboard_focused && !h->primary_sel_sync_pending)
+  h->primary_sel_sync_pending = 0;
+  if (h->keyboard_focused)
     (void)host_primary_sync(h, "visual_selection_release");
   h->redraw_needed = 1;
   return 1;
