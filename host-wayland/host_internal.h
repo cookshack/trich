@@ -2633,6 +2633,9 @@ typedef struct {
   (HOST_CODE_BOX_INSET_PX + HOST_CODE_ROLE_BORDER_PX + HOST_CODE_INNER_PAD_PX)
 /* Bred Util.iconAgent() Unicode symbol (U+26A1) shown beside agent names. */
 #define HOST_CODE_AGENT_GLYPH "\xE2\x9A\xA1"
+/* OpenCode package version shown at the right of Bred's Code under-bar
+ * (ext/code/lib/opencode/version.json). */
+#define HOST_OPENCODE_VERSION "2.4.4"
 
 /* Per-pane modeline row geometry (physical pixels) shared by drawing, logs
  * and pointer hit-testing. All coordinates are clipped to the owning pane.

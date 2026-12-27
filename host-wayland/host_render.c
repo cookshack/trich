@@ -13384,11 +13384,10 @@ static void host_code_draw_status_row(Host *h, ShmBuffer *b,
       draw_text_run(h, b, model, strlen(model), mx, baseline, text_x0, row_y,
                     text_x1, row_y + h->line_h, host_code_nb3_color(pal), 0);
     host_code_tokens_text(ae, tokens, sizeof(tokens));
-    if (tokens[0]) {
-      int tw = display_width_segment(tokens, strlen(tokens), NULL);
-      double tx = (double)text_x1 - (double)s -
-                  (double)tw * h->cell_w;
+    {
       double min_x = (double)text_x0;
+      double right = (double)text_x1 - (double)s;
+      int tokens_drawn = 0;
 
       if (model[0]) {
         double me = mx + (double)mw * h->cell_w + 2.0 * h->cell_w;
@@ -13396,10 +13395,31 @@ static void host_code_draw_status_row(Host *h, ShmBuffer *b,
         if (me > min_x)
           min_x = me;
       }
-      if (tx >= min_x && tx < (double)text_x1)
-        draw_text_run(h, b, tokens, strlen(tokens), tx, baseline, text_x0,
-                      row_y, text_x1, row_y + h->line_h,
-                      pal->syntax[SYN_KEYWORD], 0);
+      if (tokens[0]) {
+        int tw = display_width_segment(tokens, strlen(tokens), NULL);
+        double tx = right - (double)tw * h->cell_w;
+
+        if (tx >= min_x && tx < (double)text_x1) {
+          draw_text_run(h, b, tokens, strlen(tokens), tx, baseline, text_x0,
+                        row_y, text_x1, row_y + h->line_h,
+                        pal->syntax[SYN_KEYWORD], 0);
+          right = tx;
+          tokens_drawn = 1;
+        }
+      }
+      /* Bred .code-under-version sits just left of the token strip, plain
+       * text colour with a 0.5rem (8 logical px) right gap, before tokens. */
+      {
+        const char *version = HOST_OPENCODE_VERSION;
+        int vw = display_width_segment(version, strlen(version), NULL);
+        double vx = right - (tokens_drawn ? 8.0 * (double)s : 0.0) -
+                    (double)vw * h->cell_w;
+
+        if (vx >= min_x && vx < (double)text_x1)
+          draw_text_run(h, b, version, strlen(version), vx, baseline,
+                        text_x0, row_y, text_x1, row_y + h->line_h,
+                        pal->text_primary, 0);
+      }
     }
   }
 }

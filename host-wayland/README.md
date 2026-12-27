@@ -1712,7 +1712,11 @@ session tokens sum input+output+reasoning+cache read/write (zero totals do
 not clear), and model context limits come from the adapter catalog
 `limit.context` (`context_limit`, fixture defaults 128000/200000), exposed as
 `info host_code_tokens view=... session=... tokens=... context_limit=...
-text="..."`. Hovering a Code message
+text="..."`. The Status row also draws Bred's OpenCode package version
+(`HOST_OPENCODE_VERSION` = `2.4.4`, matching Bred's
+`ext/code/lib/opencode/version.json`) in plain `text_primary` just left of the
+token strip with a 0.5rem right gap, like `.code-under-version`; it is ordinary
+selectable host text and hides cleanly if the pane is too narrow. Hovering a Code message
 date shows a Bred-style bottom-left overlay tooltip (status/fill background,
 1px text-colour border on all sides, 8px logical padding, full `core.fontSize`
 text) with the full local `YYYY-MM-DD HH:MM:SS` date instead of expanding the

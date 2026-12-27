@@ -237,6 +237,8 @@ fs.writeFileSync(process.argv[5], JSON.stringify({
   userBorderX0, userBorderX1, userTextRight,
   tokenX0: Math.round(textX1 - scale - 9 * cell),
   tokenX1: Math.round(textX1 - scale),
+  versionX0: Math.round(textX1 - scale - 9 * cell - 8 * scale - 5 * cell),
+  versionX1: Math.round(textX1 - scale - 9 * cell - 8 * scale),
   modelX0: Math.round(modelStart),
   modelX1: Math.round(modelStart + 8 * cell),
 }) + '\n')
@@ -614,7 +616,22 @@ for (let y = geom.statusRowY0; y < geom.statusRowY1; y++) {
 if (tokenInk < 10 || tokenMaxX < geom.tokenX1 - 2 * cell)
   fail('bottom-right token/context strip ink missing: ink=' + tokenInk +
        ' maxX=' + tokenMaxX + ' region=' + geom.tokenX0 + '..' + geom.tokenX1)
-console.log('  Code meta tooltip/date-only hover/help cursor/nb3 names/0.9x font/padding/border/compact boxes/wrap/tokens assertions PASS')
+// OpenCode version (Bred ext/code/lib/opencode/version.json) sits just left of
+// the token strip in plain text colour.
+let versionInk = 0, versionMinX = 99999, versionMaxX = -1
+for (let y = geom.statusRowY0; y < geom.statusRowY1; y++) {
+  for (let x = geom.versionX0; x < geom.versionX1; x++) {
+    if (same(at(baseline, x, y), textPrimary)) {
+      versionInk++
+      if (x < versionMinX) versionMinX = x
+      if (x > versionMaxX) versionMaxX = x
+    }
+  }
+}
+if (versionInk < 10 || versionMaxX < geom.versionX1 - 2 * cell)
+  fail('Code status-bar opencode version ink missing: ink=' + versionInk +
+       ' maxX=' + versionMaxX + ' region=' + geom.versionX0 + '..' + geom.versionX1)
+console.log('  Code meta tooltip/date-only hover/help cursor/nb3 names/0.9x font/padding/border/compact boxes/wrap/tokens/version assertions PASS')
 NODE
 
 if grep -Fq "$C203_TOKEN_VALUE" "$C203_DIR"/*.out "$C203_DIR"/*.err \
