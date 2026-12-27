@@ -164,7 +164,9 @@
       "207-code-main-tab.sh",
       "208-code-s-s-stop.sh",
       "209-emoji-fallback.sh",
-      "210-most-recent-agent.sh"
+      "210-most-recent-agent.sh",
+      "211-output-end-reveal.sh",
+      "212-code-steer-pending.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -313,14 +315,16 @@
       "207-code-main-tab.sh",
       "208-code-s-s-stop.sh",
       "209-emoji-fallback.sh",
-      "210-most-recent-agent.sh"
+      "210-most-recent-agent.sh",
+      "211-output-end-reveal.sh",
+      "212-code-steer-pending.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 144,
+      "feature": 146,
       "toplevel": 5,
-      "full": 149,
-      "fast": 140
+      "full": 151,
+      "fast": 142
     }
   },
   "logic_go": {
