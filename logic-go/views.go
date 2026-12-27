@@ -429,11 +429,11 @@ type viewCell struct {
 }
 
 type viewRowItem struct {
-	Row     int              `json:"row"`
-	ID      string           `json:"id,omitempty"`
-	Kind    string           `json:"kind"`
-	Text    string           `json:"text"`
-	Cells   []viewCell       `json:"cells,omitempty"`
+	Row         int              `json:"row"`
+	ID          string           `json:"id,omitempty"`
+	Kind        string           `json:"kind"`
+	Text        string           `json:"text"`
+	Cells       []viewCell       `json:"cells,omitempty"`
 	Mark        string           `json:"mark,omitempty"`
 	Status      string           `json:"status,omitempty"`
 	Time        int64            `json:"time,omitempty"`
@@ -573,6 +573,12 @@ type paneState struct {
 	ScrollY      int
 	History      []string
 	HistoryIndex int
+	// Code external-stream panes stay pinned to the transcript end while at the
+	// bottom: new output follows the end, scrolling up unpins, being at the end
+	// re-pins, and submitting a prompt pins the pane to the end again. Init is
+	// per-view so restored/initial positions seed the pin from actual scroll.
+	codeFollowInit   bool
+	codeFollowBottom bool
 }
 
 type areaTab struct {
@@ -1144,8 +1150,16 @@ func (vm *viewManager) activateView(core *SliceCore, p *paneState, viewID string
 		// transcript inheriting an offset from a long source line).
 		p.ScrollX = 0
 		p.ScrollY = 0
+		p.codeFollowInit = false
+		p.codeFollowBottom = false
 	}
 	p.View = viewID
+	if rec.Kind == viewKindExternal && rec.External != nil {
+		// A newly shown Code transcript follows its end from the start;
+		// restored panes seed their pin from saved scroll on first observation.
+		p.codeFollowInit = true
+		p.codeFollowBottom = true
+	}
 	vm.activePane = p.ID
 	vm.focus = viewID
 	vm.ringMoveFront(viewID)
@@ -2982,6 +2996,73 @@ func (s *contextService) syncExternalWrapWidthsForRec(rec *serviceViewRec) {
 	rec.External.setWrapCols(cols)
 }
 
+// syncCodeFollowBottom keeps Code external-stream panes that are pinned to the
+// transcript end at the new bottom as rows arrive or pane geometry changes.
+// Unpinned panes keep their place; a restored or newly shown pane seeds its pin
+// from its actual current scroll position so a reader who was scrolled up stays
+// there. Returns true when any pane scroll changed and layout should rebuild.
+func (vm *viewManager) syncCodeFollowBottom(core *SliceCore, viewports map[string]*viewPaneViewport) bool {
+	if vm == nil {
+		return false
+	}
+	changed := false
+	for _, p := range vm.allPanes() {
+		if p == nil || p.View == "" {
+			continue
+		}
+		rec := vm.byID[p.View]
+		if rec == nil || rec.Kind != viewKindExternal || rec.External == nil {
+			continue
+		}
+		vp := viewports[p.ID]
+		if vp == nil || vp.Rows < 1 {
+			continue
+		}
+		lines := vm.viewLineCountForCols(core, rec, vp.Cols)
+		tableRows := paneTableRowsFor(rec, vp.Rows)
+		maxScroll := lines - tableRows
+		if maxScroll < 0 {
+			maxScroll = 0
+		}
+		if !p.codeFollowInit {
+			p.codeFollowInit = true
+			p.codeFollowBottom = p.ScrollY >= maxScroll
+		}
+		if p.ScrollY < 0 {
+			p.ScrollY = 0
+			changed = true
+		}
+		if p.codeFollowBottom {
+			if p.ScrollY != maxScroll {
+				p.ScrollY = maxScroll
+				changed = true
+			}
+		} else if p.ScrollY >= maxScroll {
+			if p.ScrollY > maxScroll {
+				p.ScrollY = maxScroll
+				changed = true
+			}
+			p.codeFollowBottom = true
+		}
+	}
+	return changed
+}
+
+// pinCodeViewBottom makes a successful prompt/steer jump every pane showing
+// that Code view to the transcript end and keeps following subsequent output,
+// even when the reader was scrolled up before sending.
+func (s *contextService) pinCodeViewBottom(viewID string) {
+	if s == nil || s.vm == nil || viewID == "" {
+		return
+	}
+	for _, p := range s.vm.allPanes() {
+		if p != nil && p.View == viewID {
+			p.codeFollowInit = true
+			p.codeFollowBottom = true
+		}
+	}
+}
+
 func (s *contextService) buildServiceViewModeFor(windowed bool, procGranted bool) View {
 	var layout ServiceLayout
 	var viewports map[string]*viewPaneViewport
@@ -2994,6 +3075,9 @@ func (s *contextService) buildServiceViewModeFor(windowed bool, procGranted bool
 			layout, viewports, scrolls = s.vm.buildLayout(s.core)
 		} else {
 			s.syncContentRevisions()
+		}
+		if s.vm.syncCodeFollowBottom(s.core, viewports) {
+			layout, viewports, scrolls = s.vm.buildLayout(s.core)
 		}
 	} else {
 		s.syncContentRevisions()

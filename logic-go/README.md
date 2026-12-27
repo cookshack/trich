@@ -544,7 +544,10 @@ canonical relative-path fixtures stay unchanged.
   with no seq bump/publication after normal role/base_seq preconditions, no
   multi-tab semantics; `tab_close_test.go`/`add_tab_test.go` cover this plus the
   single-root no-bar layout and startup Dir), view-scroll targeting the pane
-  showing the view in the single root, `history` per pane,
+  showing the view in the single root (Code external-stream panes pin/follow
+  the transcript end while at bottom, unpin when scrolled up, re-pin at the end,
+  and prompt/steer jumps to the end; newly shown Code views start pinned while
+  restored panes seed the pin from saved scroll), `history` per pane,
   `close-buffer` (Trich `close buffer`: remove an editable buffer and all of
   its views, or a Dir listing view and its path/watch indexes, plus pane
   layouts/history, focus and MRU ring entries; other live views get

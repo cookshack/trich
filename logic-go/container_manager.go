@@ -1112,6 +1112,7 @@ func (s *contextService) handleContainerSessionDone(e *containerBuffer, ev conta
 	}
 	if len(e.Prompts) > 0 {
 		if entry := s.adapterEntryForID(e.AdapterID); entry != nil && entry.Adapter != nil {
+			appliedPrompt := false
 			for _, pending := range e.Prompts {
 				res, perr := entry.Adapter.Prompt(sid, pending.Text, pending.Delivery)
 				if perr != nil {
@@ -1122,12 +1123,16 @@ func (s *contextService) handleContainerSessionDone(e *containerBuffer, ev conta
 					}
 					break
 				}
+				appliedPrompt = true
 				if rec != nil && rec.External != nil {
 					applyExternalPromptStarted(rec.External, pending.Delivery, pending.Text, res.SubmissionID)
 				}
 			}
 			if rec != nil && rec.External != nil {
 				rec.External.refreshDerived()
+				if appliedPrompt {
+					s.pinCodeViewBottom(rec.ID)
+				}
 			}
 		}
 		e.Prompts = nil

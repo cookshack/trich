@@ -1701,7 +1701,14 @@ message/meta/status rows stay anchored to the pane when a horizontal scroll is
 active for a long tool/output line (their boxes and text do not shift out from
 each other or clip leading characters), and switching a pane to a different
 view resets pane scroll X/Y instead of leaking the previous buffer's offset
-(for example a long source line's horizontal scroll into Code). Code tool rows
+(for example a long source line's horizontal scroll into Code). Code transcripts
+also stay pinned at the bottom while already there: live output growth and pane
+width/rewrap changes keep a pinned pane at the new transcript end, scrolling up
+unpins and preserves the reading position as more rows arrive, reaching the end
+re-pins, and submitting a prompt/steer jumps every pane showing that Code view
+to the end and keeps following the reply. A newly shown Code view starts pinned
+at the end; restored panes seed the pin from their saved scroll position so a
+reader who was scrolled up stays there. Code tool rows
 use Bred's end marks instead of a bracketed status word (`[completed]`): ` ✔`
 after completed/done calls, ` ✘` on error/failed calls (or a part carrying an
 error), and no mark while pending/running, matching Bred's

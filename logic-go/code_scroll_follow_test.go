@@ -1,0 +1,227 @@
+package logic
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func newCodeScrollFollowTestService(t *testing.T, work string) (*contextService, *revealCaptureIO, *serviceViewRec, *paneState) {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "fixture.events.jsonl")
+	seed := `{"type":"server.connected","data":{}}
+{"type":"session.created","data":{"sessionID":"ses_scroll","title":"Scroll follow","agent":"build"}}
+`
+	if err := os.WriteFile(path, []byte(seed), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ioc := &revealCaptureIO{}
+	svc := newContextService(sliceNew(work), ioc, "ctx-code-scroll-follow", "edit", 8)
+	if err := svc.configureAdapter(OpenCodeAdapterOptions{FixturePath: path, workRoot: work}); err != nil {
+		t.Fatalf("configureAdapter failed: %v", err)
+	}
+	svc.handleLine(`{"v":1,"id":"hello","op":"hello","protocol":"trich-context","protocol_version":1,"role":"edit"}`)
+	if r := ioc.lastResponse(t); r["ok"] != true {
+		t.Fatalf("hello failed: %v", r)
+	}
+	svc.core.Cols = 40
+	svc.core.Rows = 12
+	rec := svc.vm.findExternal(svc.primaryAdapterID(), "ses_scroll")
+	if rec == nil || rec.External == nil {
+		t.Fatal("missing external Code view")
+	}
+	p := svc.vm.paneShowingView(rec.ID)
+	if p == nil {
+		t.Fatal("Code view is not in a pane")
+	}
+	return svc, ioc, rec, p
+}
+
+func codeScrollMax(svc *contextService, rec *serviceViewRec, p *paneState) int {
+	_, viewports, _ := svc.vm.buildLayout(svc.core)
+	vp := viewports[p.ID]
+	if vp == nil || vp.Rows < 1 {
+		return 0
+	}
+	maxScroll := svc.vm.viewLineCountForCols(svc.core, rec, vp.Cols) -
+		paneTableRowsFor(rec, vp.Rows)
+	if maxScroll < 0 {
+		return 0
+	}
+	return maxScroll
+}
+
+func codeScrollLayoutNode(n *layoutNodeView, paneID string) *layoutNodeView {
+	if n == nil {
+		return nil
+	}
+	if n.Kind == "pane" && n.ID == paneID {
+		return n
+	}
+	for _, c := range n.Children {
+		if got := codeScrollLayoutNode(c, paneID); got != nil {
+			return got
+		}
+	}
+	return nil
+}
+
+func buildCodeScrollView(t *testing.T, svc *contextService, rec *serviceViewRec, p *paneState) (int, int) {
+	t.Helper()
+	view := svc.buildServiceViewMode(true)
+	node := codeScrollLayoutNode(view.Layout.Root, p.ID)
+	if node == nil || node.Scroll == nil {
+		t.Fatalf("missing layout pane %s/scroll in view", p.ID)
+	}
+	var surfaceScroll int = -1
+	for i := range view.Views {
+		if view.Views[i].ID == rec.ID {
+			surfaceScroll = view.Views[i].Scroll.Y
+			break
+		}
+	}
+	if surfaceScroll < 0 {
+		t.Fatalf("missing surface view %s", rec.ID)
+	}
+	if node.Scroll.Y != p.ScrollY || surfaceScroll != p.ScrollY {
+		t.Fatalf("view scroll mismatch: layout=%d surface=%d pane=%d",
+			node.Scroll.Y, surfaceScroll, p.ScrollY)
+	}
+	return p.ScrollY, codeScrollMax(svc, rec, p)
+}
+
+func emitCodeScrollText(svc *contextService, text string) {
+	svc.applyOpenCodeEventQuiet(OpenCodeEvent{
+		Type: "session.text.delta",
+		Data: map[string]any{
+			"sessionID":          "ses_scroll",
+			"assistantMessageID": "msg_scroll",
+			"ordinal":            0,
+			"delta":              text,
+		},
+	})
+}
+
+func TestCodeViewStickyBottomFollowsNewOutput(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	svc, ioc, rec, p := newCodeScrollFollowTestService(t, work)
+
+	// The short initial transcript is at the end, so the first streamed rows
+	// pin to and follow the new end.
+	scroll, maxScroll := buildCodeScrollView(t, svc, rec, p)
+	if scroll != 0 || maxScroll != 0 || !p.codeFollowBottom {
+		t.Fatalf("initial pane scroll=%d max=%d pin=%v, want at bottom/pinned",
+			scroll, maxScroll, p.codeFollowBottom)
+	}
+	emitCodeScrollText(svc, strings.Repeat("first line\n", 40))
+	scroll, maxScroll = buildCodeScrollView(t, svc, rec, p)
+	if maxScroll <= 0 || scroll != maxScroll || !p.codeFollowBottom {
+		t.Fatalf("growth did not follow end: scroll=%d max=%d pin=%v",
+			scroll, maxScroll, p.codeFollowBottom)
+	}
+
+	// A second append keeps following the newer end.
+	prevMax := maxScroll
+	emitCodeScrollText(svc, strings.Repeat("second line\n", 20))
+	scroll, maxScroll = buildCodeScrollView(t, svc, rec, p)
+	if maxScroll <= prevMax || scroll != maxScroll || !p.codeFollowBottom {
+		t.Fatalf("second growth did not follow end: scroll=%d max=%d prev=%d pin=%v",
+			scroll, maxScroll, prevMax, p.codeFollowBottom)
+	}
+
+	// Scrolling up unpins; later output must not yank the pane back down.
+	svc.handleLine(fmt.Sprintf(`{"v":1,"id":"up","op":"view-scroll","pane":%q,"y":1}`, p.ID))
+	if r := ioc.lastResponse(t); r["ok"] != true {
+		t.Fatalf("scroll up failed: %v", r)
+	}
+	if p.ScrollY != 1 || p.codeFollowBottom {
+		t.Fatalf("scroll up state: y=%d pin=%v", p.ScrollY, p.codeFollowBottom)
+	}
+	emitCodeScrollText(svc, strings.Repeat("unpinned line\n", 20))
+	scroll, maxScroll = buildCodeScrollView(t, svc, rec, p)
+	if scroll != 1 || maxScroll <= prevMax || p.codeFollowBottom {
+		t.Fatalf("unpinned growth moved scroll: y=%d max=%d pin=%v",
+			scroll, maxScroll, p.codeFollowBottom)
+	}
+
+	// Returning to the end re-pins and follows subsequent output.
+	svc.handleLine(fmt.Sprintf(`{"v":1,"id":"bottom","op":"view-scroll","pane":%q,"dy":100000}`, p.ID))
+	if r := ioc.lastResponse(t); r["ok"] != true {
+		t.Fatalf("scroll bottom failed: %v", r)
+	}
+	if p.ScrollY != maxScroll || !p.codeFollowBottom {
+		t.Fatalf("scroll bottom state: y=%d max=%d pin=%v",
+			p.ScrollY, maxScroll, p.codeFollowBottom)
+	}
+	emitCodeScrollText(svc, "repinned line\n")
+	scroll, maxScroll = buildCodeScrollView(t, svc, rec, p)
+	if scroll != maxScroll || !p.codeFollowBottom {
+		t.Fatalf("repinned growth did not follow: y=%d max=%d pin=%v",
+			scroll, maxScroll, p.codeFollowBottom)
+	}
+
+	// A width change while pinned keeps the bottom visible after rewrapping.
+	svc.core.Cols = 28
+	scroll, maxScroll = buildCodeScrollView(t, svc, rec, p)
+	if maxScroll < 0 || scroll != maxScroll || !p.codeFollowBottom {
+		t.Fatalf("pinned width change lost bottom: y=%d max=%d pin=%v",
+			scroll, maxScroll, p.codeFollowBottom)
+	}
+}
+
+func TestCodePromptAndSteerJumpToEnd(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	svc, ioc, rec, p := newCodeScrollFollowTestService(t, work)
+	emitCodeScrollText(svc, strings.Repeat("transcript line\n", 40))
+	buildCodeScrollView(t, svc, rec, p)
+
+	scrollUp := func(id string) {
+		svc.handleLine(fmt.Sprintf(`{"v":1,"id":%q,"op":"view-scroll","pane":%q,"y":1}`, id, p.ID))
+		if r := ioc.lastResponse(t); r["ok"] != true || p.ScrollY != 1 || p.codeFollowBottom {
+			t.Fatalf("%s scroll up failed: %v y=%d pin=%v", id, r, p.ScrollY, p.codeFollowBottom)
+		}
+	}
+
+	scrollUp("prompt-up")
+	svc.handleLine(`{"v":1,"id":"prompt","op":"code-prompt","session":"ses_scroll","text":"please continue"}`)
+	if r := ioc.lastResponse(t); r["ok"] != true {
+		t.Fatalf("code-prompt failed: %v", r)
+	}
+	scroll, maxScroll := buildCodeScrollView(t, svc, rec, p)
+	if maxScroll <= 0 || scroll != maxScroll || !p.codeFollowBottom {
+		t.Fatalf("prompt did not jump to end: y=%d max=%d pin=%v",
+			scroll, maxScroll, p.codeFollowBottom)
+	}
+	emitCodeScrollText(svc, "after prompt\n")
+	scroll, maxScroll = buildCodeScrollView(t, svc, rec, p)
+	if scroll != maxScroll || !p.codeFollowBottom {
+		t.Fatalf("prompt output did not follow: y=%d max=%d pin=%v",
+			scroll, maxScroll, p.codeFollowBottom)
+	}
+
+	scrollUp("steer-up")
+	svc.handleLine(`{"v":1,"id":"steer","op":"code-steer","session":"ses_scroll","text":"steer now"}`)
+	if r := ioc.lastResponse(t); r["ok"] != true {
+		t.Fatalf("code-steer failed: %v", r)
+	}
+	scroll, maxScroll = buildCodeScrollView(t, svc, rec, p)
+	if scroll != maxScroll || !p.codeFollowBottom {
+		t.Fatalf("steer did not jump to end: y=%d max=%d pin=%v",
+			scroll, maxScroll, p.codeFollowBottom)
+	}
+
+	// Invalid prompt does not mutate scroll.
+	scrollUp("bad-up")
+	svc.handleLine(`{"v":1,"id":"bad","op":"code-prompt","session":"ses_scroll","text":""}`)
+	if r := ioc.lastResponse(t); r["ok"] != false {
+		t.Fatalf("empty prompt unexpectedly succeeded: %v", r)
+	}
+	if p.ScrollY != 1 || p.codeFollowBottom {
+		t.Fatalf("failed prompt mutated scroll: y=%d pin=%v", p.ScrollY, p.codeFollowBottom)
+	}
+}

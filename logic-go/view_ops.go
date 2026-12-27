@@ -2168,17 +2168,19 @@ func (s *contextService) handleViewScroll(req *JsonVal, id any, audit *auditMeta
 			paneCols = vp.Cols
 		}
 	}
+	maxScroll := 0
 	if rec := s.vm.byID[p.View]; rec != nil {
 		if rec.Kind == viewKindBuiltin && (rec.Builtin == nil || rec.Builtin.LineCount <= 0) {
 			// Host-rendered built-in content length is not known to the service;
 			// preserve per-pane scroll (bounded) so split panes stay independent.
-			if y > builtinMaxScroll {
-				y = builtinMaxScroll
+			maxScroll = builtinMaxScroll
+			if y > maxScroll {
+				y = maxScroll
 			}
 		} else {
 			lines := s.vm.viewLineCountForCols(s.core, rec, paneCols)
 			tableRows := paneTableRowsFor(rec, paneRows)
-			maxScroll := lines - tableRows
+			maxScroll = lines - tableRows
 			if maxScroll < 0 {
 				maxScroll = 0
 			}
@@ -2191,6 +2193,11 @@ func (s *contextService) handleViewScroll(req *JsonVal, id any, audit *auditMeta
 	}
 	p.ScrollX = x
 	p.ScrollY = y
+	if rec := s.vm.byID[p.View]; rec != nil && rec.Kind == viewKindExternal &&
+		rec.External != nil {
+		p.codeFollowInit = true
+		p.codeFollowBottom = y >= maxScroll
+	}
 	s.seq++
 	snap := s.makeSnapshot(audit)
 	s.respond(id, map[string]any{
@@ -2352,6 +2359,7 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 			}
 			delivery := codePromptDelivery(ext, op)
 			entry.Prompts = append(entry.Prompts, containerPendingPrompt{Text: textV.Str, Delivery: delivery})
+			s.pinCodeViewBottom(rec.ID)
 			s.seq++
 			snap := s.makeSnapshot(audit)
 			fields := map[string]any{
@@ -2497,6 +2505,9 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 	}
 	apply()
 	ext.refreshDerived()
+	if op == "code-prompt" || op == "code-steer" {
+		s.pinCodeViewBottom(rec.ID)
+	}
 	s.seq++
 	snap := s.makeSnapshot(audit)
 	fields := map[string]any{
