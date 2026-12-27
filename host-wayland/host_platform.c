@@ -2993,16 +2993,31 @@ static int create_window(Host *h) {
   xdg_toplevel_add_listener(h->xdg_toplevel, &toplevel_listener, h);
   xdg_toplevel_set_title(h->xdg_toplevel, "trich");
   xdg_toplevel_set_app_id(h->xdg_toplevel, "trich");
+  /* Request initial maximize/fullscreen before the first empty surface commit
+   * so the compositor includes the requested state in the initial configure
+   * and maps the window correctly from the start, instead of seeing a normal
+   * mapped window followed by a post-map maximize request (some GNOME/S Mutter
+   * setups keep that window hidden until a workspace re-expose). */
+  if (h->opt.maximized) {
+    xdg_toplevel_set_maximized(h->xdg_toplevel);
+    h->initial_window_flags_sent = 1;
+  }
+  if (h->opt.fullscreen) {
+    xdg_toplevel_set_fullscreen(h->xdg_toplevel, NULL);
+    h->initial_window_flags_sent = 1;
+  }
   wl_surface_commit(h->surface);
   return 0;
 }
 
 
 void host_apply_window_flags(Host *h) {
-  if (h->opt.maximized && h->xdg_toplevel)
-    xdg_toplevel_set_maximized(h->xdg_toplevel);
-  if (h->opt.fullscreen && h->xdg_toplevel)
-    xdg_toplevel_set_fullscreen(h->xdg_toplevel, NULL);
+  if (!h->initial_window_flags_sent) {
+    if (h->opt.maximized && h->xdg_toplevel)
+      xdg_toplevel_set_maximized(h->xdg_toplevel);
+    if (h->opt.fullscreen && h->xdg_toplevel)
+      xdg_toplevel_set_fullscreen(h->xdg_toplevel, NULL);
+  }
   h->window_flags_applied = 1;
   printf("info window_state width=%d height=%d maximized=%d fullscreen=%d "
          "requested_maximized=%d requested_fullscreen=%d\n",

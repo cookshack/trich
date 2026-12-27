@@ -17,6 +17,9 @@ expose.
 - `wait_configure` requires both `configured` and `configured_acked`, and
   flushes the queued `xdg_surface_ack_configure` before buffer allocation/first
   present. First present refuses to commit before an acked configure.
+- Initial `--maximized`/`--fullscreen` requests are sent before the first
+  surface commit so the compositor includes the requested state in the initial
+  configure/map instead of getting a post-map state transition.
 - The first present sets `mapped=1` immediately after the first commit/flush
   (before the diagnostic roundtrip), so configures delivered during the
   roundtrip are handled as post-map state/resize events.

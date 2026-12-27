@@ -2076,6 +2076,7 @@ struct Host {
   int max_state;
   int fullscreen_state;
   int window_flags_applied;
+  int initial_window_flags_sent;
   int window_state_configured;
   /* Post-map first-expose guarantee (todo 171): after the initial mapped
    * commit, schedule one full-damage re-present from the event loop so a

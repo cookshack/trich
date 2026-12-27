@@ -245,13 +245,16 @@ fi
 require_before '^info surface=' '^info present_commit first=1 ' "$M_OUT" \
   "maximized surface before first commit"
 require_before '^info present_commit first=1 ' '^info window_state ' "$M_OUT" \
-  "maximized commit before flags request"
+  "maximized commit before flags log"
 require_before '^info window_state ' '^info redraw .*force=1' "$M_OUT" \
-  "maximized post-map force redraw after flags request"
-if grep -q '^info toplevel_configure .*maximized=1 ' "$M_OUT"; then
-  require_before '^info window_state ' '^info toplevel_configure .*maximized=1 ' "$M_OUT" \
-    "maximized flags request before maximize configure"
-fi
+  "maximized post-map force redraw after flags log"
+grep -q -E '^info toplevel_configure .*maximized=1 ' "$M_OUT" || {
+  echo "test: 200 maximized initial configure missing maximized state" >&2
+  grep -E '^info (toplevel_configure|configure_ack|surface=|present_|window_state|first_expose|redraw)' "$M_OUT" >&2 || true
+  exit 1
+}
+require_before '^info toplevel_configure .*maximized=1 ' '^info surface=' "$M_OUT" \
+  "maximized initial configure before first surface render"
 require_stage "$M_ERR" ready
 require_stage "$M_ERR" event_loop
 require_stage "$M_ERR" exit
