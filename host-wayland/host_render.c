@@ -13669,18 +13669,16 @@ static void host_code_draw_status_row(Host *h, ShmBuffer *b,
                      (strcmp(ae->status, "busy") == 0 ||
                       strcmp(ae->status, "running") == 0)) ||
                     ae->prompt_active);
-  int icon_size = h->line_h - 6 * s;
   char model[256];
 
-  if (icon_size < 7)
-    icon_size = 7;
   if (busy) {
-    /* Theme blue accent (Bred syntax-blue/type slot) on the existing wave
-     * symbol so the busy indicator follows every palette/theme. */
-    host_output_icon_draw(h, b, "wave", text_x0,
-                          row_y + (h->line_h - icon_size) / 2, icon_size, s,
-                          pal->syntax[SYN_TYPE], pal->status_bg, text_x0,
-                          row_y, text_x1, row_y + h->line_h);
+    /* Bred `.code-under-busy`: the real 🌊 emoji (U+1F30A, 2 cells) at the
+     * left of the busy status strip instead of the old procedural wave lines.
+     * Color emoji fonts render in color; monochrome symbol fallbacks use the
+     * theme blue syntax/type accent. */
+    draw_text_run(h, b, "\xf0\x9f\x8c\x8a", 4, (double)text_x0, baseline,
+                  text_x0, row_y, text_x1, row_y + h->line_h,
+                  pal->syntax[SYN_TYPE], 0);
   }
   else {
     draw_text_run(h, b, "OK", 2, (double)text_x0, baseline, text_x0, row_y,

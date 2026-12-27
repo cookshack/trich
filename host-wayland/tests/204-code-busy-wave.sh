@@ -1,11 +1,14 @@
 #!/bin/sh
 set -eu
 
+# shellcheck disable=SC1091
 . "$(dirname "$0")/lib.sh"
 
-# 204. Code busy status strip uses the theme's blue syntax/type accent on the
-# existing wave symbol (instead of plain text_primary grey), following the
-# active palette while idle OK status remains unchanged.
+# 204. Code busy status strip draws the real 🌊 emoji (U+1F30A) instead of the
+# old procedural wave lines. With a color emoji font it renders in color; in
+# minimal containers where the codepoint has no fallback face the primary glyph
+# still uses the theme blue syntax/type accent (not plain text_primary grey).
+# Idle OK status remains unchanged.
 C204_DIR="$TMP/code204"
 C204_RT="$C204_DIR/runtime"
 C204_WORK="$C204_DIR/work"
@@ -100,7 +103,7 @@ for (const c of cases) {
   const hasChrome = prows > 1 && vprows < prows ? 1 : 0
   const margin = 8 * scale
   const textX0 = margin + px * cell + 4 * scale
-  // Busy fixture rows: 0 text, 1 text-meta, 2 status (wave icon at left).
+  // Busy fixture rows: 0 text, 1 text-meta, 2 status (🌊 emoji at left).
   const statusRow = 2
   const y0 = Math.round(top + (py + hasChrome + statusRow) * lineH)
   const y1 = Math.round(top + (py + hasChrome + statusRow + 1) * lineH)
@@ -108,19 +111,37 @@ for (const c of cases) {
   const x1 = Math.floor(textX0 + 2 * lineH)
   const im = readPPM(`${dir}/${c.name}.ppm`)
   const eq = (p, col) => p[0] === col[0] && p[1] === col[1] && p[2] === col[2]
-  let blue = 0, old = 0
+  const colorFallback = /^info font_fallback .* color=1 path=.+$/m.test(out)
+  const freq = new Map()
+  let blue = 0, old = 0, blueDominant = 0
   for (let y = y0; y < y1; y++) {
     for (let x = x0; x < x1; x++) {
       const i = (y * im.w + x) * 3
       const p = [ im.data[i], im.data[i + 1], im.data[i + 2] ]
+      const k = p.join(',')
+      freq.set(k, (freq.get(k) || 0) + 1)
       if (eq(p, c.blue)) blue++
       if (eq(p, c.old)) old++
+      if (p[2] > p[0] + 20) blueDominant++
     }
   }
-  if (blue < 10) fail(c.name + ' Code busy wave is not blue theme accent: blue=' + blue)
+  let bgKey = '', bgN = 0
+  for (const [ k, n ] of freq) if (n > bgN) { bgN = n; bgKey = k }
+  const bg = bgKey.split(',').map(Number)
+  let ink = 0
+  for (const [ k, n ] of freq) if (k !== bgKey) ink += n
+  if (ink < 20) fail(c.name + ' Code busy wave emoji has no visible ink: ink=' + ink)
   if (old !== 0) fail(c.name + ' Code busy wave still uses old text_primary grey: old=' + old)
+  if (colorFallback) {
+    if (blueDominant < 10)
+      fail(c.name + ' Code busy 🌊 color emoji is not blue-ish: blueDominant=' + blueDominant)
+  } else {
+    if (blue < 10)
+      fail(c.name + ' Code busy 🌊 monochrome fallback is not theme blue accent: blue=' + blue)
+  }
+  console.log('  Code busy 🌊 ' + (colorFallback ? 'color emoji' : 'monochrome/theme-blue') +
+              ' assertions PASS (ink=' + ink + ', blue=' + blue + ', blueDominant=' + blueDominant + ')')
 }
-console.log('  Code busy wave theme-blue palette assertions PASS')
 NODE
 if grep -Fq "$C204_TOKEN_VALUE" "$C204_DIR"/*.out "$C204_DIR"/*.err \
    "$C204_DIR"/svc.* 2>/dev/null; then
@@ -145,4 +166,4 @@ SVC_PID=""
   echo "test: 204 service cleanup incomplete" >&2
   exit 1
 }
-echo "test: PASS 204 Code busy wave uses theme blue accent under Weston"
+echo "test: PASS 204 Code busy wave emoji under Weston"

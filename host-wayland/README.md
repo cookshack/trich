@@ -1684,7 +1684,9 @@ M5 host cockpit (M5-T3, pure service client):
   cursor probes, permission/question/open-file/focus/unknown-action and
   token/path non-leak), `tests/203-code-tooltip-meta.sh` (no selected-row bg,
   0.9x metadata date/model font, date-span-only bottom overlay date tooltip)
-  and `tests/204-code-busy-wave.sh` (Code busy wave uses theme blue accent) and
+  and `tests/204-code-busy-wave.sh` (Code busy status strip draws the real 🌊
+  emoji, color emoji when installed / theme-blue monochrome or primary glyph
+  fallback otherwise) and
   `tests/205-code-hscroll-message-anchor.sh` (wrapped message rows keep their
   text anchored to compact boxes under horizontal scroll; long tool output
   rows scroll and selection/copy stays intact) and
@@ -1768,10 +1770,14 @@ date inline; leaving hides it and restores the exact frame. Only the timestamp
 text span itself is hoverable (`user-meta` date after `⚡<agent>`, or `text-meta`/
 `reasoning-meta` date before the model name), not the whole metadata row,
 model name or agent text; while over that date span the pointer becomes the
-help arrow cursor (Bred `cursor: help`). The Code busy status strip keeps the existing wave
-symbol but draws it in the theme blue syntax/type accent (`SYN_TYPE`, e.g.
-Solarized `#268bd2`, modern-dark `#56d4dd`) instead of `text_primary` grey; a
-first prompt queued on a pending container placeholder marks the placeholder
+help arrow cursor (Bred `cursor: help`). The Code busy status strip now draws
+the real 🌊 emoji (U+1F30A, 2 cells) at the left instead of the old procedural
+two-line wave symbol: color emoji fonts render it in color through the
+missing-glyph font fallback, while monochrome symbol fallbacks use the theme
+blue syntax/type accent (`SYN_TYPE`, e.g. Solarized `#268bd2`, modern-dark
+`#56d4dd`); the primary `.notdef` fallback (when no emoji/symbol font covers
+U+1F30A) is also tinted with that accent. A first prompt queued on a pending
+container placeholder marks the placeholder
 `status:"busy"`/`prompt_active:true`/`prompt_last` immediately, so the Code
 under-bar shows the wave instead of idle `OK` until the session attaches.
 Additive
@@ -1786,8 +1792,9 @@ highlights, long-response wrapping into multiple boxed rows, token/context
 strip values, inline-date frame preservation, hover off restoration,
 action-less selection PPM equality, 0.9x meta glyph width, partial/full parity
 and token non-leak.
-`tests/204-code-busy-wave.sh` covers the theme-blue busy wave in dark and
-modern-dark palettes.
+`tests/204-code-busy-wave.sh` covers the 🌊 busy status emoji in dark and
+modern-dark palettes, accepting color emoji when a color fallback font is
+loaded and the theme-blue accent path in minimal font environments.
 
 D19 boundary: this host renders and routes service surfaces but is not the
 oracle for text editing (Electron Bred remains the text-editing oracle) or for
