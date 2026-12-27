@@ -5287,8 +5287,8 @@ Visible status text is concise: `Buffers`, `Buffers: <filter>`,
 `Switch to Buffer[: <filter>]` and `Buffers filter[: <filter>]` (redacted in
 log-safe status), with total/count/selection/scroll/truncation kept in the
 `buffers_status`/`buffers_list` logs. Rows mirror Electron `js/Buf.mjs`'s
-Buffers mode layout in bounded cells: shell/code marker (`~` for output, `@`
-for Code, blank otherwise), mode icon, mode name (`File`, `Dir`, `Code`,
+Buffers mode layout in bounded cells: Bred marker emoji (🌊 for shell/output,
+🤖 for Code, blank otherwise), mode icon, mode name (`File`, `Dir`, `Code`,
 `Shell`, `Compile`), buffer name, and path/cwd/session derived only from the
 existing service view snapshot. Running shell/compile output rows show the
 real 🌊 emoji (U+1F30A) in the icon slot, matching Bred's switch-list shell

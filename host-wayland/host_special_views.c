@@ -9394,7 +9394,6 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
   for (row = 0; row < content_rows; row++) {
     int idx = h->buflist.scroll + row;
     int row_y = content_y0 + row * h->line_h;
-    char prefix[8];
     char suffix[HOST_BUFFERS_MODE_CAP + HOST_BUFFERS_NAME_CAP +
                 HOST_BUFFERS_PATH_CAP + 40];
     double baseline;
@@ -9410,11 +9409,19 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
                      pal->overlay_selected_bg);
     fg = i == h->buflist.selection ? pal->text_emph : pal->text_primary;
     /* The internal view id stays in logs/selection/filter state, not in
-     * the visible list: marker, mode icon, then mode/name/path. */
-    snprintf(prefix, sizeof(prefix), "%c ", rows[i].marker);
+     * the visible list: Bred marker icon (🌊 shell/output, 🤖 Code, blank for
+     * other buffers), mode icon, then mode/name/path. The marker cell is two
+     * cells wide so the fixed mode-icon slot aligns on every row. */
     baseline = (double)row_y + (double)h->ascent_px;
-    draw_text_run(h, b, prefix, strlen(prefix), (double)(x0 + 4 * s),
-                  baseline, x0, content_y0, x1, content_bottom, fg, 0);
+    {
+      const char *marker_text = rows[i].marker == '~' ? "\xf0\x9f\x8c\x8a"
+                               : rows[i].marker == '@' ? "\xf0\x9f\xa4\x96"
+                                                       : "  ";
+
+      draw_text_run(h, b, marker_text, strlen(marker_text),
+                    (double)(x0 + 4 * s), baseline, x0, content_y0, x1,
+                    content_bottom, fg, 0);
+    }
     if (icon_size < 6)
       icon_size = 6;
     if (icon_size > h->line_h - 2 * s)
