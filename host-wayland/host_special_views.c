@@ -9400,18 +9400,30 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
     HostColor fg;
     int icon_size = h->line_h - 4 * s;
     int icon_x;
+    int text_x;
+    int text_x1;
+    int pad_x = 8 * s;
+    int row_pad_y = 2 * s;
+    int marker_cols = 2;
+    int icon_cols = HOST_ML_ICON_COLS;
+    int gap_cols = 1;
 
     if (idx < 0 || idx >= count)
       break;
     i = idx;
+    text_x = x0 + pad_x;
+    text_x1 = x1 - pad_x;
+    if (text_x1 < text_x)
+      text_x1 = text_x;
     if (i == h->buflist.selection)
-      buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + h->line_h,
+      buf_fill_color(b, x0 + 4 * s, row_y + row_pad_y, x1 - 4 * s,
+                     row_y + h->line_h - row_pad_y,
                      pal->overlay_selected_bg);
     fg = i == h->buflist.selection ? pal->text_emph : pal->text_primary;
     /* The internal view id stays in logs/selection/filter state, not in
      * the visible list: Bred marker icon (🌊 shell/output, 🤖 Code, blank for
-     * other buffers), mode icon, then mode/name/path. The marker cell is two
-     * cells wide so the fixed mode-icon slot aligns on every row. */
+     * other buffers), gap, mode icon, gap, then mode/name/path. The marker
+     * slot is two cells wide so mode icons align on every row. */
     baseline = (double)row_y + (double)h->ascent_px;
     {
       const char *marker_text = rows[i].marker == '~' ? "\xf0\x9f\x8c\x8a"
@@ -9419,36 +9431,40 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
                                                        : "  ";
 
       draw_text_run(h, b, marker_text, strlen(marker_text),
-                    (double)(x0 + 4 * s), baseline, x0, content_y0, x1,
+                    (double)text_x, baseline, text_x, content_y0, text_x1,
                     content_bottom, fg, 0);
     }
     if (icon_size < 6)
       icon_size = 6;
     if (icon_size > h->line_h - 2 * s)
       icon_size = h->line_h - 2 * s;
-    icon_x = x0 + 4 * s +
-             (int)llround(2.0 * h->cell_w) +
-             (int)llround(((double)HOST_ML_ICON_COLS * h->cell_w -
+    icon_x = text_x +
+             (int)llround((double)(marker_cols + gap_cols) * h->cell_w) +
+             (int)llround(((double)icon_cols * h->cell_w -
                            (double)icon_size) / 2.0);
     if (rows[i].running && strcmp(rows[i].kind, "output") == 0) {
       /* Bred switch list shows 🌊 for running shell/compile buffers. */
       draw_text_run(h, b, "\xf0\x9f\x8c\x8a", 4,
-                    (double)(x0 + 4 * s) + 2.0 * h->cell_w, baseline, x0,
-                    content_y0, x1, content_bottom, fg, 0);
+                    (double)text_x +
+                        (double)(marker_cols + gap_cols) * h->cell_w,
+                    baseline, text_x, content_y0, text_x1, content_bottom, fg,
+                    0);
     }
     else {
       host_draw_mode_icon(h, b, rows[i].icon_kind, rows[i].icon_name,
                           rows[i].icon_badge[0] ? rows[i].icon_badge : NULL,
                           icon_x, row_y + (h->line_h - icon_size) / 2,
-                          icon_size, s, fg, x0, content_y0, x1,
+                          icon_size, s, fg, text_x, content_y0, text_x1,
                           content_bottom);
     }
-    snprintf(suffix, sizeof(suffix), "%-8.8s %-22.22s %s",
+    snprintf(suffix, sizeof(suffix), "%-8.8s  %-22.22s  %s",
              rows[i].mode, rows[i].name, rows[i].path);
     draw_text_run(h, b, suffix, strlen(suffix),
-                  (double)(x0 + 4 * s) +
-                      (double)(2 + HOST_ML_ICON_COLS) * h->cell_w,
-                  baseline, x0, content_y0, x1, content_bottom, fg, 0);
+                  (double)text_x +
+                      (double)(marker_cols + gap_cols + icon_cols +
+                               gap_cols) * h->cell_w,
+                  baseline, text_x, content_y0, text_x1, content_bottom, fg,
+                  0);
     (void)icon_x;
   }
 }

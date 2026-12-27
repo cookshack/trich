@@ -5290,7 +5290,10 @@ log-safe status), with total/count/selection/scroll/truncation kept in the
 Buffers mode layout in bounded cells: Bred marker emoji (🌊 for shell/output,
 🤖 for Code, blank otherwise), mode icon, mode name (`File`, `Dir`, `Code`,
 `Shell`, `Compile`), buffer name, and path/cwd/session derived only from the
-existing service view snapshot. Running shell/compile output rows show the
+existing service view snapshot. Rows use outer horizontal padding (`8px`
+logical), one-cell gaps between marker/mode-icon/text columns, two-space
+column separators in the text suffix, and vertically inset selection fills so
+rows never look flush against each other or the pane edges. Running shell/compile output rows show the
 real 🌊 emoji (U+1F30A) in the icon slot, matching Bred's switch-list shell
 busy icon, instead of the procedural shell mode icon. The internal service view id stays in
 selection/filter/log state and is not shown as a visible list column. Names/paths are bounded and control-sanitized; the list is capped
@@ -5312,6 +5315,15 @@ requests auto-close only the active pane's list view. Because the list is a
 normal pane view, `C-h k`
 describe-key, `C-x C-j` parent, `C-x A-b` refresh, `A-x`, profile bindings and
 other global `C-x`/`C-h`/`C-c` keys still route normally while it is open.
+**Host list/panel visual-design rule:** pane-local host lists and panels
+(Buffers, Options, Messages, Assist, prompt panels, modelines, and future
+special views) must share the same visual spacing discipline: outer padding on
+all four edges around content, clear gaps between icon/text columns, inset
+selection/background fills, and balanced vertical padding rather than
+edge-to-edge flush text or highlights. New views should use consistent
+padding tokens and follow the established Bred-like rhythm instead of
+ad-hoc flush coordinates.
+
 Additive logs for verification: `buffers_open`, `buffers_list`/`buffers_item`,
 `buffers_select`, `buffers_filter`, `buffers_refresh`, `buffers_scroll`,
 `buffers_activate`, `buffers_close`, `buffers_status`, plus the existing
