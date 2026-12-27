@@ -136,6 +136,20 @@ func externalMultilineCount(text string) int {
 	return 1 + strings.Count(text, "\n")
 }
 
+// Bred tool calls show an upright end mark suffix instead of a bracketed
+// status word: a tick when completed, a cross on error, and nothing while the
+// call is still pending/running (ext/code/util.mjs toolMark).
+func externalToolMarkSuffix(status string, hasError bool) string {
+	if hasError || status == "error" || status == "failed" {
+		return " ✘"
+	}
+	switch status {
+	case "completed", "done":
+		return " ✔"
+	}
+	return ""
+}
+
 // Bred wraps regular user/assistant/reasoning message text inside its message
 // box (white-space: pre-wrap; overflow-wrap: anywhere). Service-side wrapping
 // keeps row indices/selection/scroll coherent across the host.
@@ -601,11 +615,11 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 				summary = " " + TruncBytes(in, 80)
 			}
 		}
-		head := "Tool "
+		head := "Tool"
 		if p.Tool != "" {
-			head += p.Tool + " "
+			head += " " + p.Tool
 		}
-		head += "[" + p.Status + "]" + summary
+		head += summary
 		if p.Additions > 0 || p.Deletions > 0 {
 			head += fmt.Sprintf(" (+%d -%d)", p.Additions, p.Deletions)
 		}
@@ -619,6 +633,7 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 				}
 			}
 		}
+		head += externalToolMarkSuffix(p.Status, p.Error != "")
 		addLine("part:"+p.ID, "tool", head, actions)
 		if mode == "mid" {
 			if len(rows) > 0 {

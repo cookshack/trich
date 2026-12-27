@@ -68,6 +68,55 @@ func TestCodeThinkingModeFiltersRowsAndSyntheticNotes(t *testing.T) {
 	}
 }
 
+func TestExternalToolStatusMarks(t *testing.T) {
+	cases := []struct {
+		status string
+		err    bool
+		want   string
+	}{
+		{"completed", false, " ✔"},
+		{"done", false, " ✔"},
+		{"error", false, " ✘"},
+		{"completed", true, " ✘"},
+		{"failed", false, " ✘"},
+		{"pending", false, ""},
+		{"running", false, ""},
+		{"stopped", false, ""},
+	}
+	for _, c := range cases {
+		if got := externalToolMarkSuffix(c.status, c.err); got != c.want {
+			t.Errorf("externalToolMarkSuffix(%q, %v) = %q, want %q",
+				c.status, c.err, got, c.want)
+		}
+	}
+	ext := newExternalViewState("view-0", "ses_main", "", "main", "", "Main", "build")
+	ext.Parts = []*externalPart{
+		{ID: "ok", Type: "tool", Tool: "read", Status: "completed", Input: map[string]any{"filePath": "a.go"}},
+		{ID: "bad", Type: "tool", Tool: "edit", Status: "error", Path: "b.go", Line: 2},
+		{ID: "run", Type: "tool", Tool: "bash", Status: "running", Input: map[string]any{"command": "go test"}},
+	}
+	rows, _ := buildExternalRows(ext)
+	var tools []string
+	for _, r := range rows {
+		if r.Kind == "tool" {
+			tools = append(tools, r.Text)
+		}
+	}
+	want := []string{
+		"Tool read filePath=a.go ✔",
+		"Tool edit file=b.go:2 ✘",
+		"Tool bash command=go test",
+	}
+	if len(tools) != len(want) {
+		t.Fatalf("tool rows = %#v, want %#v", tools, want)
+	}
+	for i, w := range want {
+		if tools[i] != w {
+			t.Fatalf("tool row %d = %q, want %q", i, tools[i], w)
+		}
+	}
+}
+
 func TestCodePromptSteersOnlyWhenBusy(t *testing.T) {
 	ext := &externalViewState{}
 	if got := codePromptDelivery(ext, "code-prompt"); got != "queue" {

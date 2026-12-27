@@ -499,7 +499,7 @@ async function testFixtureAttention(tempRoot) {
     const toolRow = mainNow.rows.find(row => row.id === 'part:call_diff')
 
     check(toolRow && toolRow.kind === 'tool' &&
-      toolRow.text.startsWith('Tool edit [completed]') &&
+      toolRow.text.startsWith('Tool edit') && toolRow.text.endsWith('✔') &&
       toolRow.text.includes('(+3 -2)') &&
       toolRow.actions && toolRow.actions.some(a => a.op === 'open-file' &&
         a.path === 'parser.go' && a.line === 1),

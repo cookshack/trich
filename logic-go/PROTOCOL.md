@@ -1258,6 +1258,9 @@ objects live in `layout` and `domain`:
   lanes create separate views in the single area (main takes the active pane;
   background subagent lanes stay live/detached in views/ring) and remain
   separate sessions/views.
+  Tool rows render Bred-style end marks rather than a bracketed status:
+  completed/done calls end with ` ✔`, error/failed calls (or an error field)
+  end with ` ✘`, and pending/running/stopped calls carry no mark.
   Tool diff parts carry additive `additions`/`deletions`/`hunks` counts; diff
   lines carry an additive `line` (new-file line parsed from `@@` hunk headers)
   and per-diff-row `open-file` actions use that line. Tool-error parts

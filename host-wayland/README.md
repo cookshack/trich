@@ -1688,7 +1688,11 @@ message/meta/status rows stay anchored to the pane when a horizontal scroll is
 active for a long tool/output line (their boxes and text do not shift out from
 each other or clip leading characters), and switching a pane to a different
 view resets pane scroll X/Y instead of leaking the previous buffer's offset
-(for example a long source line's horizontal scroll into Code). Agent names show
+(for example a long source line's horizontal scroll into Code). Code tool rows
+use Bred's end marks instead of a bracketed status word (`[completed]`): ` ✔`
+after completed/done calls, ` ✘` on error/failed calls (or a part carrying an
+error), and no mark while pending/running, matching Bred's
+`toolMark`/`toolMarkSpan` suffix at the end of the tool label. Agent names show
 Bred's Unicode `⚡` (`Util.iconAgent()`, U+26A1, 1 monospace advance) beside
 the Code modeline agent control, user-message agent/date footer and
 agent/model picker headers (`⚡ Code agent`, `⚡ Code model...`). Code message
