@@ -306,8 +306,9 @@ no new dependencies.
   in-flight frame callbacks with rapid typing/scroll ordering and exact save,
   per-commit frame-done attribution, partial-vs-full PPM parity in legacy and
   windowed event-loop modes, token non-leak),
-  plus safe quit/restart/close guard coverage (`tests/119-safe-quit.sh`: clean/
-  dirty/busy prompts, save-all success/failure, restart/close/raw-key paths,
+  plus safe quit/restart/close guard coverage (`tests/119-safe-quit.sh`: clean
+  exit, dirty prompt, busy Code agents with no busy prompt, save-all
+  success/failure, restart/close/raw-key paths,
   PPM/dialog logs and token non-leak), a C-g prompt/overlay cancel consistency section (generic/open-file,
   open-dir, save-as, dirty-revert confirm, describe-key, question-answer,
   session picker, attention overlay, open-recent, execute; cancel logs, no
@@ -681,10 +682,11 @@ Options:
   Closing the window / exiting (Escape, Ctrl+q, close control, `--exit-after-*`)
   closes only the host connection; the context service stays alive and a new
   host can reattach to the current view. User-initiated quit/restart/close
-  first passes the safe guard below when Code agents are busy or file-backed
-  buffers are dirty (`quit-busy`, then `quit-unsaved`); a clean host, `n` on
-  the dirty prompt (explicit discard), or successful save-all exits/restarts
-  as before. Selecting restart (restart titlebar control, registered `restart`
+  first passes the dirty-file guard below when file-backed buffers are
+  modified (`quit-unsaved`); busy Code agents do not prompt because service
+  quit/close detaches and restart saves a restore file then resumes the
+  running containers. A clean host, `n` on the dirty prompt (explicit discard),
+  or successful save-all exits/restarts as before. Selecting restart (restart titlebar control, registered `restart`
   command, script `restart`/`click-control restart`/`command run restart`, or
   dirty-prompt confirmation) exits the host with code `7`
   (`HOST_RESTART_EXIT_CODE`) after logging `info host_restart source=... ok=1`
@@ -1374,8 +1376,8 @@ M5 host cockpit (M5-T3, pure service client):
   no visible `Host prompt [kind]` debug prefix; log-safe `host_status` keeps
   the kind. Inline/nested prompts such as `goto-line` and y/n confirmations
   render in the active pane and are not echoed in the top bar. The y/n confirmations `dir-delete-confirm`, `save-as-overwrite`,
-  `save-overwrite`, `revert-buffer`, `close-buffer`, `quit-busy` and
-  `quit-unsaved` rendered inline inside the active pane at the top of its
+  `save-overwrite`, `revert-buffer`, `close-buffer` and `quit-unsaved`
+  rendered inline inside the active pane at the top of its
   content area, shifting the buffer/page content down — never a centered modal
   popup — see "Native y/n inline confirmation prompt" and "Native safe
   quit/restart/close guard"; logs `info host_prompt ...`):
@@ -2091,33 +2093,28 @@ User-initiated quit, restart and window close in service mode go through one
 confirmation flow instead of setting `running=0` directly: `quit`/`C-x C-c`/
 `C-x C-z`, `restart`/script `restart`, titlebar/window-control close and
 restart, raw `C-q`, bare `Escape` quit behavior, and compositor/xdg
-`toplevel_close` (plus script `toplevel-close`). Clean hosts (no busy Code
-agents, no dirty file-backed buffers) still exit/restart immediately; direct
-service `quit`/`lifecycle action:"quit"` and `--send-quit` are unchanged and
-immediate. Busy detection reads `domain.sessions` treating `status` `busy`/
-`running`/`retry` or additive `prompt_active` as busy, including subagent lanes
-and deduplicating by session id. Dirty detection reads `domain.files` for
-modified, editable, non-`*scratch*` paths, deduplicating multiple views of a
-buffer (hidden/buried views and tab-closed buffers remain listed).
+`toplevel_close` (plus script `toplevel-close`). Hosts with no dirty
+file-backed buffers exit/restart immediately; direct service
+`quit`/`lifecycle action:"quit"` and `--send-quit` are unchanged and
+immediate. Busy Code agents do not open a prompt: service quit/close detaches
+the host while the service and opencode containers keep running, and restart
+auto-saves a restore file before replacing the service, whose restore
+resumes/reattaches running containers. The former `quit-busy` prompt is
+removed (no busy session scan/prompt state). Dirty detection reads
+`domain.files` for modified, editable, non-`*scratch*` paths, deduplicating
+multiple views of a buffer (hidden/buried views and tab-closed buffers remain
+listed).
 
-Prompt order matches Electron Bred:
-
-1. **Busy Code agents** first: kind `quit-busy`, message
-   `Agent is busy. Quit anyway?` (one) or `N agents are busy. Quit anyway?`
-   (`N`; restart wording uses `Restart anyway?`), with a bounded list area of
-   up to 4 sanitized titles/agent labels and a `+N more` marker when
-   truncated. `n`/`N`/`Escape`/`C-g` cancels the whole quit with no mutation;
-   `y`/`Y`/Enter-on-Yes/pointer-Yes proceeds to the dirty check.
-2. **Dirty file buffers**: kind `quit-unsaved`, message
-   `Save these files before quitting?` (restart:
-   `...before restarting?`), with a bounded list of safe paths (up to 4 names +
-   `+N more`). `n`/`N`/Enter-on-No/pointer-No explicitly discards and
-   proceeds to exit/restart without saving; `Escape`/`C-g`/pointer cancel
-   aborts the whole quit; `y`/`Y` runs service `save-all` and only completes
-   exit/restart when every save succeeds. Any save failure keeps the host
-   running with dirty buffers intact, logs `host_quit action=save_failed`, and
-   yells a bounded `N/M saves failed: name[, ...]` message; a later `C-x C-c`
-   starts the sequence fresh.
+The remaining **dirty file buffers** prompt is kind `quit-unsaved`, message
+`Save these files before quitting?` (restart: `...before restarting?`), with a
+bounded list of safe paths (up to 4 names + `+N more`).
+`n`/`N`/Enter-on-No/pointer-No explicitly discards and proceeds to
+exit/restart without saving; `Escape`/`C-g`/pointer cancel aborts the whole
+quit; `y`/`Y` runs service `save-all` and only completes exit/restart when
+every save succeeds. Any save failure keeps the host running with dirty
+buffers intact, logs `host_quit action=save_failed`, and yells a bounded
+`N/M saves failed: name[, ...]` message; a later `C-x C-c` starts the
+sequence fresh.
 
 Second pointer window-close/restart requests while a quit prompt is active are
 logged and ignored (`host_quit action=ignore ... reason=prompt_active`) and
@@ -2125,7 +2122,7 @@ never bypass the prompt; other non-key callers while another host prompt is
 active log `reason=other_prompt` without overlap. As global keys,
 `C-x C-c`/`C-x C-z` cancel any active prompt first (normal prompt cancel log;
 `describe-key` keeps its verbatim capture) and then run the one safe
-quit/busy/dirty sequence with the original keyseq, so they work from every
+quit/dirty sequence with the original keyseq, so they work from every
 prompt/overlay and from a quit prompt (which restarts the safe quit sequence)
 rather than failing. While a quit prompt is active,
 `C-q`/Escape follow prompt key semantics (Escape cancels, C-q is an ignored
@@ -2139,7 +2136,7 @@ area (`host_prompt_dialog_list` logs item/shown/list-line/truncation counts).
 
 Quit-guard state isolation (todo 146): quit prompt metadata
 (`host_quit_restart/source/keyseq/kind/message/list_*`) belongs only to an
-active `quit-busy`/`quit-unsaved` prompt. Cancelling or dismissing the quit
+active `quit-unsaved` prompt. Cancelling or dismissing the quit
 guard through any supported path (Escape, `C-g`, `c`/`C`, pointer
 No/Cancel, `C-x k` while the quit prompt is active, or replacing/cancelling it
 with another prompt/command) fully clears the quit prompt and all quit-guard
@@ -2170,11 +2167,11 @@ conflict_failures=... saved_names=...` plus `service_file ... modified=...`
 and `window_request ... op=save-all` evidence. `tests/119-safe-quit.sh`
 covers clean immediate exit, dirty `C-x C-c` `n`/Esc/`y`, hidden tab-closed
 save-all, bounded truncation, partial conflict failure staying running and
-retaining dirty state, busy plural cancel + busy→dirty sequence, restart
-command/control wording/source, window-control/toplevel close with second
-request ignored, raw `C-q`/Escape, optional `save and exit`/`save and
-relaunch`, PPM/dialog logs and token non-leak; `tests/080-m8-feedback-close.sh`
-and `test-keys.sh` answer the busy prompt for their busy Code fixtures and
+retaining dirty state, busy Code agents going straight to the dirty prompt
+with no busy prompt, restart command/control wording/source, window-control/
+toplevel close with second request ignored, raw `C-q`/Escape, optional
+`save and exit`/`save and relaunch`, PPM/dialog logs and token non-leak;
+`tests/080-m8-feedback-close.sh` covers busy Code C-x C-c immediate exit, and
 `tests/097-yn-prompt.sh`/`test-saveas.sh` keep existing y/n behavior green.
 
 ## Remaining real-display verification (host h / g)
@@ -2509,7 +2506,10 @@ Execute overlay behaviour and matching (Electron `js/exec.mjs` oracle):
   result, or the plain needle when nothing matches) followed by the filtered
   command names in list order, with the current row marked by selection fill
   only (no ordinal, key bracket, or description clutter) in both service and
-  core modes; the status line shows a concise `Execute: <needle>` (or
+  core modes; the focused pane modeline shows the overlay identity
+  (`Execute`, or `Describe Command` for describe-command) with no underlying
+  dir/busy/Code controls, and the top echo bar is not used for the title.
+  The log-safe `host_status` diagnostic retains `Execute: <needle>` (or
   `Execute` when empty). Up/Down and `C-n`/`C-p` keep the selection
   clamped to the filtered results and visible within the pane's result rows;
   wheel/touchpad scrolling moves the selection within that pane instead of
@@ -5427,6 +5427,26 @@ draw their folder mode icon on the pinned Dir path-header top line; the area
 tab-bar `host_dir_tab` icon/label log and tab hit geometry were removed with
 tabs (todo 157), while underlying service title/log fields stay `Dir ...`.
 
+Buffer title ownership is consistent across surface types: every non-Dir
+buffer/view puts its identity in the pane modeline, never in idle top status
+text. Persistent built-in buffers map to dedicated mode metadata/icons rather
+than the generic `View`/text fallback (`buffers`/`Buffers`/badge `B`,
+`options`/`Options`/`O`, `about`/`About`/`A`, `messages`/`Messages`/`N`,
+`man`/`Man`/`M`, `vc`/`VC`/`V`, `describe`/`Describe Buffer`/`D`,
+`describe-command`/`Describe Cmd`/`C`, `samples`/`Samples`/`S`, plus existing
+`docker`/Docker/`D` and `testbuf`/Test Buf/`T`); when a built-in title equals
+its mode name the modeline label keeps the full title. The Execute/
+Describe-command overlay overrides the focused pane modeline
+(`surface=execute`, `mode_key=execute|describe-command`, label `Execute` or
+`Describe Command`) and suppresses the underlying dir/busy/Code controls. The
+top echo/status bar is reserved for transient messages, prompts/filter
+input, echo/yell/shrug, errors and pending-key hints; built-in idle titles
+(and the Execute overlay needle) are omitted from the visible bar while the
+log-safe `host_status` diagnostic keeps the prior title strings for existing
+telemetry/tests (same convention as panel prompts and VC). This includes the
+Buffers `Switch to Buffer`/filter prompt and filter-edit input, which remain
+visible top-bar prompts while typing.
+
 Additive per-render per-pane evidence: `info host_modeline surface=service|core
 pane=... view=... mode_key=... mode_name=... lang=... icon=... icon_kind=...
 modified=0|1 disk=0|1 clickable=0|1 icon_x=... icon_y=... icon_w=... icon_h=...
@@ -5747,7 +5767,7 @@ special-buffer split/dismiss semantics:
   Options/Buffers/Man/VC/Messages/Docker/Samples/Describe/Describe Cmd/About,
   Describe Key/ASCII utility views, prompts/overlays and core/no-service. Clean
   hosts exit immediately, dirty buffers open `quit-unsaved`, busy Code agents
-  open `quit-busy`; `C-x C-c`/`C-x C-z` cancel any active prompt before running
+  add no prompt; `C-x C-c`/`C-x C-z` cancel any active prompt before running
   the safe quit sequence (describe-key keeps verbatim capture; pointer/toplevel
   duplicate close while a quit prompt is active still logs `reason=prompt_active`).
   `C-x C-s` (save), `C-x C-f` (open-file),
@@ -6157,8 +6177,8 @@ quit-guard prompt/message/list/restart/source/keyseq state first and stores
 only the active target/view in `host_prompt_view`; the prompt carries message
 `Save buffer before closing?` (bounded/redacted target in prompt/logs, no
 legends; lowercase emphasized `yes`/`no`) and close-buffer never renders the
-quit list (`host_prompt_dialog_list` is logged only for
-`quit-busy`/`quit-unsaved`). `y`/`Enter` saves that active
+quit list (`host_prompt_dialog_list` is logged only for `quit-unsaved`).
+`y`/`Enter` saves that active
 target via the existing save path and sends `close-buffer` only when the save
 response succeeds; `n` discards and closes without saving; Esc/`C-g` cancels
 with no request/mutation. A save failure (for example a read-only file) keeps
@@ -6178,8 +6198,8 @@ cancel/no/yes and prompt-active `C-x k`).
 ## Native y/n inline confirmation prompt
 
 Host y/n confirmations (`dir-delete-confirm`, `save-as-overwrite`,
-`save-overwrite`, `revert-buffer`, `close-buffer`, `quit-busy` and
-`quit-unsaved`) render like Electron Bred: there are zero popups/centered
+`save-overwrite`, `revert-buffer`, `close-buffer` and `quit-unsaved`)
+render like Electron Bred: there are zero popups/centered
 modal boxes. The prompt is an inline band inside the active pane at the top of
 its content area (immediately below the pane top modeline/Dir header chrome; no area tab bar), spanning the pane width with
 Trich-like padding (`16px` logical, reduced on narrow panes), theme-aware
@@ -6206,8 +6226,8 @@ the padded band, remain reachable/clickable, and never overlap the message.
 Message line height (`message_line_h`) tracks the 1.4x font scale and aligns
 its baseline with the buttons inside the band.
 
-For `quit-busy`/`quit-unsaved` lists, the message-and-buttons row stays at the
-top of the band and the saved/busy list follows on its own lines below it
+For the `quit-unsaved` list, the message-and-buttons row stays at the
+top of the band and the saved-path list follows on its own lines below it
 (Trich's `under` placement), viewport-clamped with the same list-count/log
 evidence as before. Other y/n confirms (including `close-buffer`) render no
 list even after a cancelled quit guard; their prompt state is isolated and

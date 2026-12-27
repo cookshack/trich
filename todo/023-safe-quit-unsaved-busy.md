@@ -1,6 +1,6 @@
 # 023 — Safe quit/restart/close guard: unsaved buffers and busy Code agents
 
-Status: done — merged on main as `f6125674d` (safe quit/restart guard + save-all; 51/51 logic-go, 119-safe-quit twice PASS; worker cancelled at timeout before final report; full host suite not re-run to completion)
+Status: done — merged on main as `f6125674d` (safe quit/restart guard + save-all; 51/51 logic-go, 119-safe-quit twice PASS; worker cancelled at timeout before final report; full host suite not re-run to completion). Update 2026-12-27 (todo 190): busy-agent `quit-busy` prompt removed — service quit/close detaches and restart auto-saves restore + resumes containers, so only the dirty-buffer `quit-unsaved` prompt remains.
 Priority: p1
 Area: lifecycle / save safety / Code cockpit
 Verified against: main `696aaac72` (2026-12-21)

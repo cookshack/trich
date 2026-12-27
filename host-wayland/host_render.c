@@ -3065,20 +3065,57 @@ void host_mode_info_for_entry(const ServiceViewEntry *e,
   if (e->has_builtin && e->builtin_surface) {
     int dk = host_special_kind_for_surface(e->builtin_surface);
 
-    if (dk == HOST_SPECIAL_VIEW_DOCKER) {
+    switch (dk) {
+    case HOST_SPECIAL_VIEW_ABOUT:
+      host_mode_set(mi, "about", "about", "About", "", "text",
+                    HOST_MODE_ICON_BADGE, "A");
+      return;
+    case HOST_SPECIAL_VIEW_OPTIONS:
+      host_mode_set(mi, "options", "options", "Options", "", "text",
+                    HOST_MODE_ICON_BADGE, "O");
+      return;
+    case HOST_SPECIAL_VIEW_SAMPLES:
+      host_mode_set(mi, "samples", "samples", "Samples", "", "text",
+                    HOST_MODE_ICON_BADGE, "S");
+      return;
+    case HOST_SPECIAL_VIEW_MAN:
+      host_mode_set(mi, "man", "man", "Man", "", "text",
+                    HOST_MODE_ICON_BADGE, "M");
+      return;
+    case HOST_SPECIAL_VIEW_BUFFERS:
+      host_mode_set(mi, "buffers", "buffers", "Buffers", "", "text",
+                    HOST_MODE_ICON_BADGE, "B");
+      return;
+    case HOST_SPECIAL_VIEW_DESCRIBE:
+      host_mode_set(mi, "describe", "describe", "Describe Buffer", "", "text",
+                    HOST_MODE_ICON_BADGE, "D");
+      return;
+    case HOST_SPECIAL_VIEW_DESCRIBE_COMMAND:
+      host_mode_set(mi, "describe-command", "describe-command",
+                    "Describe Cmd", "", "text", HOST_MODE_ICON_BADGE, "C");
+      return;
+    case HOST_SPECIAL_VIEW_MESSAGES:
+      host_mode_set(mi, "messages", "messages", "Messages", "", "text",
+                    HOST_MODE_ICON_BADGE, "N");
+      return;
+    case HOST_SPECIAL_VIEW_VC:
+      host_mode_set(mi, "vc", "vc", "VC", "", "text",
+                    HOST_MODE_ICON_BADGE, "V");
+      return;
+    case HOST_SPECIAL_VIEW_DOCKER:
       host_mode_set(mi, "docker", "docker", "Docker", "", "text",
                     HOST_MODE_ICON_BADGE, "D");
       return;
-    }
-    if (dk == HOST_SPECIAL_VIEW_DOCKER_DETAILS) {
+    case HOST_SPECIAL_VIEW_DOCKER_DETAILS:
       host_mode_set(mi, "docker-details", "docker-details",
                     "Docker Details", "", "text", HOST_MODE_ICON_BADGE, "D");
       return;
-    }
-    if (dk == HOST_SPECIAL_VIEW_TEST_BUF) {
+    case HOST_SPECIAL_VIEW_TEST_BUF:
       host_mode_set(mi, "testbuf", "testbuf", "Test Buf", "", "text",
                     HOST_MODE_ICON_BADGE, "T");
       return;
+    default:
+      break;
     }
   }
   if (host_entry_is_editable(e)) {
@@ -3171,6 +3208,56 @@ int host_mode_info_for_service_pane(const ServiceView *v,
 }
 
 
+/* Execute/Describe-command overlays are pane-local transient buffers with no
+ * service entry of their own; while focused they own the pane modeline title
+ * instead of writing it into the top echo bar. */
+static int host_execute_modeline_override(const Host *h, int focused,
+                                          HostModeInfo *mi, char *label,
+                                          size_t label_cap) {
+  int dcmd;
+
+  if (!h || !focused || !host_prompt_is_execute_picker(h))
+    return 0;
+  dcmd = strcmp(h->host_prompt_kind, "describe-command") == 0;
+  if (mi) {
+    if (dcmd)
+      host_mode_set(mi, "execute", "describe-command", "Describe Cmd", "",
+                    "text", HOST_MODE_ICON_BADGE, "C");
+    else
+      host_mode_set(mi, "execute", "execute", "Execute", "", "text",
+                    HOST_MODE_ICON_BADGE, "X");
+  }
+  if (label && label_cap > 0)
+    snprintf(label, label_cap, "%s", dcmd ? "Describe Command" : "Execute");
+  return 1;
+}
+
+
+/* Host-aware pane mode-info lookup used by render/log/hash paths so an active
+ * Execute overlay is reflected in the focused pane's modeline. */
+static int host_mode_info_for_service_pane_ctx(const Host *h,
+                                               const ServiceView *v,
+                                               const ServicePane *p,
+                                               HostModeInfo *mi,
+                                               int *out_focused) {
+  int ok = host_mode_info_for_service_pane(v, p, mi, out_focused);
+  int focused = 0;
+
+  if (!h || !v || !p)
+    return ok;
+  focused = p->id && v->active_pane && strcmp(p->id, v->active_pane) == 0;
+  if (ok) {
+    HostModeInfo omi;
+
+    if (host_execute_modeline_override(h, focused, &omi, NULL, 0) && mi)
+      *mi = omi;
+  }
+  if (out_focused)
+    *out_focused = focused;
+  return ok;
+}
+
+
 /* Bounded UTF-8-safe, control-free modeline text (mode name + buffer title/
  * name) so narrow panes truncate cleanly and logs/PPM never carry controls. */
 static void host_modeline_append_text(char *out, size_t cap, size_t *used,
@@ -3250,7 +3337,8 @@ static const char *host_modeline_basename(const char *name) {
  * the right-side modeline dir link still carries the directory. */
 void host_modeline_label(const HostModeInfo *mi, const char *name, char *out,
                          size_t cap) {
-  const char *p = name ? name : "";
+  const char *orig = name ? name : "";
+  const char *p = orig;
   size_t used = 0;
 
   if (!out || cap == 0)
@@ -3279,6 +3367,10 @@ void host_modeline_label(const HostModeInfo *mi, const char *name, char *out,
       }
     }
   }
+  /* A built-in view whose title equals its mode name (Buffers/Options/...)
+   * keeps the full title in the modeline instead of stripping to empty. */
+  if (!p[0] && orig[0])
+    p = orig;
   if (p[0] && host_modeline_file_backed_surface(mi))
     p = host_modeline_basename(p);
   if (p[0] && cap > 1)
@@ -4302,9 +4394,13 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
   dir[0] = '\0';
   {
     char busy[64];
+    int execute_overlay;
 
     busy[0] = '\0';
-    if (v && p->view) {
+    execute_overlay = v && p->id && v->active_pane &&
+                      strcmp(p->id, v->active_pane) == 0 &&
+                      host_prompt_is_execute_picker(h);
+    if (!execute_overlay && v && p->view) {
       ae = service_view_find_entry(v, p->view);
       if (ae && host_entry_is_text_editable(ae)) {
         editable = 1;
@@ -4323,7 +4419,7 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
     }
     host_modeline_layout_right(h, g, editable, dir[0] ? dir : NULL,
                                busy[0] ? busy : NULL);
-    if (is_code)
+    if (!execute_overlay && is_code)
       host_modeline_layout_code(h, g, ae);
   }
   g->dir_seg_hover = host_modeline_dir_hover_seg(h, g);
@@ -13815,9 +13911,10 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
     if (content_y0 > y1)
       content_y0 = y1;
-    ml_ok = host_mode_info_for_service_pane(v, p, &ml_mi, NULL);
+    ml_ok = host_mode_info_for_service_pane_ctx(h, v, p, &ml_mi, NULL);
     {
       int util_vis = host_utility_view_visible_on_pane(h, p);
+      int exec_override;
 
       ml_label_ok = (!is_dir || util_vis) && ml_ok &&
           host_pane_modeline_geom(h, v, p, x0, y0, x1, y1, &ml_g);
@@ -13828,7 +13925,12 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                     ? ae->title
                                     : (v->buffer_name ? v->buffer_name : ""));
 
-        if (util_vis) {
+        exec_override = host_execute_modeline_override(
+            h, focused, &ml_mi, ml_label, sizeof(ml_label));
+        if (exec_override) {
+          /* Execute overlay owns the pane modeline title; no dir/busy. */
+        }
+        else if (util_vis) {
           const char *ul = host_utility_modeline_label(h, p);
 
           snprintf(ml_label, sizeof(ml_label), "%s", ul ? ul : "");
@@ -13847,17 +13949,18 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         }
         else
           host_modeline_label(&ml_mi, nm, ml_label, sizeof(ml_label));
-        if (!util_vis && ae && ae->modified_on_disk) {
+        if (!exec_override && !util_vis && ae && ae->modified_on_disk) {
           size_t lu = strlen(ml_label);
 
           if (lu + 8 < sizeof(ml_label))
             strcat(ml_label, " [disk]");
         }
         ml_dir[0] = '\0';
-        if (!util_vis && ae)
+        if (!exec_override && !util_vis && ae)
           (void)host_modeline_dir_text(h, ae, ml_dir, sizeof(ml_dir));
         host_draw_modeline_row(h, b, &ml_mi, &ml_g, focused, ml_label,
-                               ml_dir[0] ? ml_dir : NULL, ae);
+                               ml_dir[0] ? ml_dir : NULL,
+                               exec_override ? NULL : ae);
       }
     }
     if (content_rows < 1)
@@ -16568,32 +16671,41 @@ static void host_log_modeline(Host *h) {
         memset(&g, 0, sizeof(g));
         ok = (q->cols > 0 && q->rows > 0 && x1 > x0 && y1 > y0) &&
              host_pane_modeline_geom(h, v, q, x0, y0, x1, y1, &g);
-        ok = ok && host_mode_info_for_service_pane(v, q, &mi, &focused);
+        ok = ok && host_mode_info_for_service_pane_ctx(h, v, q, &mi,
+                                                        &focused);
         if (!ok) {
           memset(&mi, 0, sizeof(mi));
           memset(&g, 0, sizeof(g));
           focused = q->id && v->active_pane &&
                     strcmp(q->id, v->active_pane) == 0;
         }
-        if (ok && !is_dir && qe && qe->editable)
+        if (ok && !is_dir && qe && qe->editable &&
+            !host_execute_modeline_override(h, focused, NULL, NULL, 0))
           (void)host_modeline_dir_text(h, qe, dirtext, sizeof(dirtext));
         if (ok && !is_dir && mi.valid) {
-          const char *nm = qe && qe->buffer_name && qe->buffer_name[0]
-                               ? qe->buffer_name
-                               : (qe && qe->title && qe->title[0]
-                                      ? qe->title
-                                      : (v->buffer_name ? v->buffer_name : ""));
-          size_t lu;
+          if (host_execute_modeline_override(h, focused, &mi, labeltext,
+                                             sizeof(labeltext))) {
+            /* overlay title owns the focused pane modeline */
+          }
+          else {
+            const char *nm = qe && qe->buffer_name && qe->buffer_name[0]
+                                 ? qe->buffer_name
+                                 : (qe && qe->title && qe->title[0]
+                                        ? qe->title
+                                        : (v->buffer_name ? v->buffer_name
+                                                          : ""));
+            size_t lu;
 
-          if (qe && qe->has_builtin && qe->builtin_surface &&
-              (strcmp(qe->builtin_surface, "docker") == 0 ||
-               strcmp(qe->builtin_surface, "docker-details") == 0))
-            host_docker_modeline_label(h, qe, labeltext, sizeof(labeltext));
-          else
-            host_modeline_label(&mi, nm, labeltext, sizeof(labeltext));
-          lu = strlen(labeltext);
-          if (qe && qe->modified_on_disk && lu + 8 < sizeof(labeltext))
-            strcat(labeltext, " [disk]");
+            if (qe && qe->has_builtin && qe->builtin_surface &&
+                (strcmp(qe->builtin_surface, "docker") == 0 ||
+                 strcmp(qe->builtin_surface, "docker-details") == 0))
+              host_docker_modeline_label(h, qe, labeltext, sizeof(labeltext));
+            else
+              host_modeline_label(&mi, nm, labeltext, sizeof(labeltext));
+            lu = strlen(labeltext);
+            if (qe && qe->modified_on_disk && lu + 8 < sizeof(labeltext))
+              strcat(labeltext, " [disk]");
+          }
         }
         if (ok && is_dir && qe) {
           HostDirHeaderGeom hg;
@@ -17210,7 +17322,7 @@ uint64_t host_view_visual_hash(const Host *h) {
         ? service_view_find_entry(v, p->view) : NULL;
     HostModeInfo pmi;
     int pfocused = 0;
-    int pml_ok = host_mode_info_for_service_pane(v, p, &pmi, &pfocused);
+    int pml_ok = host_mode_info_for_service_pane_ctx(h, v, p, &pmi, &pfocused);
     int content_rows = host_pane_content_rows(h, p);
     int t;
 
@@ -18168,7 +18280,7 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     pbase = host_visual_hash_i64(pbase, host_pane_modeline_rows(h, p));
     {
       HostModeInfo pmi;
-      int pml_ok = host_mode_info_for_service_pane(v, p, &pmi, NULL);
+      int pml_ok = host_mode_info_for_service_pane_ctx(h, v, p, &pmi, NULL);
       HostModelineGeom pml_g;
       int pml_geom = host_pane_modeline_geom(h, v, p, x0, y0, x1, y1,
                                             &pml_g);
@@ -18420,7 +18532,7 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
       }
       else if (py == y0) {
         HostModeInfo pmi;
-        int pml_ok = host_mode_info_for_service_pane(v, p, &pmi, NULL);
+        int pml_ok = host_mode_info_for_service_pane_ctx(h, v, p, &pmi, NULL);
 
         rh = host_visual_hash_i64(rh, 4);
         rh = host_visual_hash_i64(rh, pml_ok);

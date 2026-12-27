@@ -1515,6 +1515,7 @@ static void host_status_append_pending(Host *h, char *out, size_t cap) {
 static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
   int inline_prompt;
   int panel_prompt;
+  int execute_prompt;
   int svc_echo_suppressed = 0;
 
   if (out && cap > 0)
@@ -1536,6 +1537,11 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
    * the visible status falls back to normal status/echo while the log-safe
    * status retains the diagnostic prompt line existing tests/telemetry use. */
   panel_prompt = h && h->host_prompt_active && host_prompt_panel_kind(h);
+  /* Execute/Describe-command overlays render their title/needle inside the
+   * pane (modeline + overlay). The visible top bar keeps normal status/echo;
+   * the log-safe diagnostic line is retained for existing telemetry. */
+  execute_prompt = h && h->host_prompt_active &&
+                   host_prompt_is_execute_picker(h);
   if (h->host_prompt_active && !(panel_prompt && log_safe == 0) &&
       strcmp(h->host_prompt_kind, "man-query") == 0) {
     char qbuf[1100];
@@ -1652,9 +1658,7 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
                state);
     return;
   }
-  if (h->host_prompt_active &&
-      (strcmp(h->host_prompt_kind, "execute") == 0 ||
-       strcmp(h->host_prompt_kind, "describe-command") == 0)) {
+  if (execute_prompt && log_safe) {
     size_t used;
     const char *title = strcmp(h->host_prompt_kind, "describe-command") == 0
                             ? "Command to Describe" : "Execute";
@@ -1689,29 +1693,35 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
     const ServiceViewEntry *ae = service_active_entry(v);
 
     if (host_utility_on_active_pane(h) && !h->host_prompt_active) {
-    if (host_utility_status_text(h, out, cap, log_safe))
-      return;
-  }
-  if (host_special_on_active_pane(h) && host_man_active(h) &&
+      if (log_safe && host_utility_status_text(h, out, cap, log_safe))
+        return;
+    }
+    if (host_special_on_active_pane(h) && host_man_active(h) &&
         !h->host_prompt_active) {
-      host_man_status_clean(h, out, cap, log_safe ? 0 : 1);
-      return;
+      if (log_safe) {
+        host_man_status_clean(h, out, cap, 0);
+        return;
+      }
     }
     if (host_special_on_active_pane(h) && host_vc_active(h) &&
         !h->host_prompt_active) {
       /* The VC buffer draws its own status header row; don't duplicate it in
        * the visible top echo bar. Keep the log-safe host_status diagnostic. */
-      if (log_safe)
+      if (log_safe) {
         host_vc_status_clean(h, out, cap, 0);
-      return;
+        return;
+      }
     }
     if (host_special_on_active_pane(h) && host_docker_active(h) &&
         !h->host_prompt_active) {
-      host_docker_status_text(h, out, cap, log_safe);
-      return;
+      if (log_safe) {
+        host_docker_status_text(h, out, cap, log_safe);
+        return;
+      }
     }
     if (h->host_prompt_active && inline_prompt == 0 &&
-        !(panel_prompt && log_safe == 0)) {
+        !(panel_prompt && log_safe == 0) &&
+        !(execute_prompt && log_safe == 0)) {
       size_t used;
 
       if (strcmp(h->host_prompt_kind, "dir-delete-confirm") == 0)
@@ -1738,9 +1748,6 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
         snprintf(out, cap,
                  "Host prompt [close-buffer]: Save buffer before closing? %s",
                  h->host_prompt_target);
-      else if (strcmp(h->host_prompt_kind, "quit-busy") == 0)
-        snprintf(out, cap, "Host prompt [quit-busy]: %s",
-                 h->host_quit_message);
       else if (strcmp(h->host_prompt_kind, "quit-unsaved") == 0)
         snprintf(out, cap, "Host prompt [quit-unsaved]: %s",
                  h->host_quit_message);
@@ -1858,33 +1865,48 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
       return;
     }
     if (host_special_on_active_pane(h) && host_messages_active(h)) {
-      host_messages_status_text(h, out, cap, log_safe);
-      return;
+      if (log_safe) {
+        host_messages_status_text(h, out, cap, log_safe);
+        return;
+      }
     }
     if (host_special_on_active_pane(h) && host_describe_active(h)) {
-      host_describe_status_text(h, out, cap, log_safe);
-      return;
+      if (log_safe) {
+        host_describe_status_text(h, out, cap, log_safe);
+        return;
+      }
     }
     if (host_special_on_active_pane(h) && host_about_active(h)) {
-      host_about_status_text(h, out, cap, log_safe);
-      return;
+      if (log_safe) {
+        host_about_status_text(h, out, cap, log_safe);
+        return;
+      }
     }
     if (host_special_on_active_pane(h) && host_test_buf_active(h)) {
-      host_test_buf_status_text(h, out, cap, log_safe);
-      return;
+      if (log_safe) {
+        host_test_buf_status_text(h, out, cap, log_safe);
+        return;
+      }
     }
     if (host_special_on_active_pane(h) && host_describe_command_active(h)) {
-      host_describe_command_status_text(h, out, cap, log_safe);
-      return;
+      if (log_safe) {
+        host_describe_command_status_text(h, out, cap, log_safe);
+        return;
+      }
     }
     if (host_special_on_active_pane(h) && host_buffers_active(h)) {
-      host_buffers_status_text(h, out, cap, log_safe);
-      return;
+      /* Buffer titles live in the pane modeline; the top bar only carries
+       * actual prompt/filter input while switching or editing the filter. */
+      if (log_safe || h->buflist.prompt_mode || h->buflist.filter_edit) {
+        host_buffers_status_text(h, out, cap, log_safe);
+        return;
+      }
     }
     if (host_special_on_active_pane(h) && host_options_active(h)) {
-      snprintf(out, cap, "Options");
-      (void)log_safe;
-      return;
+      if (log_safe) {
+        snprintf(out, cap, "Options");
+        return;
+      }
     }
     if (ae && ae->kind && ae->kind[0] && strcmp(ae->kind, "editable") != 0) {
       if (log_safe == 0)
@@ -2019,27 +2041,34 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
     return;
   }
   if (host_utility_on_active_pane(h) && !h->host_prompt_active) {
-    if (host_utility_status_text(h, out, cap, log_safe))
+    if (log_safe && host_utility_status_text(h, out, cap, log_safe))
+      return;
+    if (!log_safe)
       return;
   }
   if (host_messages_active(h) && !h->host_prompt_active) {
-    host_messages_status_text(h, out, cap, log_safe);
+    if (log_safe)
+      host_messages_status_text(h, out, cap, log_safe);
     return;
   }
   if (host_describe_active(h) && !h->host_prompt_active) {
-    host_describe_status_text(h, out, cap, log_safe);
+    if (log_safe)
+      host_describe_status_text(h, out, cap, log_safe);
     return;
   }
   if (host_about_active(h) && !h->host_prompt_active) {
-    host_about_status_text(h, out, cap, log_safe);
+    if (log_safe)
+      host_about_status_text(h, out, cap, log_safe);
     return;
   }
   if (host_test_buf_active(h) && !h->host_prompt_active) {
-    host_test_buf_status_text(h, out, cap, log_safe);
+    if (log_safe)
+      host_test_buf_status_text(h, out, cap, log_safe);
     return;
   }
   if (host_describe_command_active(h) && !h->host_prompt_active) {
-    host_describe_command_status_text(h, out, cap, log_safe);
+    if (log_safe)
+      host_describe_command_status_text(h, out, cap, log_safe);
     return;
   }
   if (slice_prompt_active(h->core)) {
@@ -2552,7 +2581,7 @@ void draw_status(Host *h, ShmBuffer *b) {
 
   if (bar_bottom > b->h)
     bar_bottom = b->h;
-  if (h->host_prompt_active ||
+  if ((h->host_prompt_active && !host_prompt_is_execute_picker(h)) ||
       (host_buffers_active(h) && h->buflist.filter_edit)) {
     buf_fill_color(b, 0, bar_y, b->w, bar_bottom, pal->prompt_bg);
     if (bar_bottom - h->scale >= bar_y)

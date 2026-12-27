@@ -323,7 +323,7 @@ svc_alive
 stop_svc
 
 # =====================================================================
-# 3. Busy Code About quit prompt: cancel then proceed and exit.
+# 3. Busy Code About quit: no busy-agent prompt; clean About exits directly.
 # =====================================================================
 GB_WORK="$GK_ROOT/busy-work"
 mkdir -p "$GB_WORK"
@@ -336,19 +336,12 @@ key a
 about status
 key C-x
 key C-c
-key n
-about status
-key C-x
-key C-c
-key y
 EOF
 run_host busy-about "$GK_ROOT/busy-about.txt"
-must "$H_OUT" 'info host_quit action=open kind=quit-busy choice= restart=0 source=key state=prompting items=2 shown=2 truncated=0 message="2 agents are busy. Quit anyway?" list="Fix parser (build) | Scan tests (explore)"' "busy About quit open"
-must "$H_OUT" '^info host_quit action=cancel kind=quit-busy choice=no restart=0 source=key state=cancelled .*no_mutation=1$' "busy About cancel"
-must "$H_OUT" '^info host_quit action=proceed kind=quit-busy choice=yes restart=0 source=key state=checking_files' "busy About proceed"
-must_not "$H_OUT" 'kind=quit-unsaved' "clean busy proceed no dirty prompt"
-must "$H_OUT" '^info about_status active=1 .*source=script$' "About survives busy cancel"
-count_is "$H_OUT" '^info host_exit reason=key seq="C-x C-c"$' 1 "busy About proceed exit"
+must "$H_OUT" '^info about_status active=1 .*source=script$' "About active before busy-agent exit"
+must_not "$H_OUT" 'kind=quit-busy' "busy agents no longer open a busy prompt"
+must_not "$H_OUT" 'kind=quit-unsaved' "clean busy quit no dirty prompt"
+count_is "$H_OUT" '^info host_exit reason=key seq="C-x C-c"$' 1 "busy About direct exit"
 must_not "$H_OUT" 'host_key_empty' "busy About no key_empty"
 check_ppm_ink "$H_PPM" 800 400 100
 svc_alive

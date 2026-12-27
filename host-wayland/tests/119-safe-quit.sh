@@ -7,8 +7,8 @@ set -eu
 # 119. Safe quit/restart/close guard (todo 023): clean immediate quit, dirty
 # buffer C-x C-c prompt (n/Esc/y), save-all including ring/background dirty
 # buffers, bounded list truncation, save failure staying running with partial
-# save + conflict intact, busy Code agents before dirty files (plural prompt,
-# cancel, Yes sequence, Esc cancel/fresh retry), restart wording/source for
+# save + conflict intact, busy Code agents do not prompt/block (straight to
+# dirty files; cancel/fresh retry), restart wording/source for
 # command and titlebar control, window-control/toplevel close second-request
 # ignore, raw C-q/Escape guard + prompt semantics, optional save-and-exit/
 # relaunch commands, PPM/dialog/log evidence and token non-leak.
@@ -334,7 +334,8 @@ qg_grep "$QG_OUT" '^info service_surface .*buffer=b.txt .*modified=1 ' "failed b
 qg_no "$QG_OUT" '^info host_quit action=open' "attach-only probe must not prompt"
 qg_stop
 
-# ---- 7. Busy Code agents (plural) prompt first; n cancels whole quit, no dirty prompt/save/exit.
+# ---- 7. Busy Code agents do not prompt; quit goes straight to dirty prompt.
+#         Escape cancels dirty prompt with no save/exit/mutation.
 mkdir -p "$QG_ROOT/busy-cancel/work"
 printf 'alpha\n' >"$QG_ROOT/busy-cancel/work/a.txt"
 qg_start busy-cancel "$BUSY_FIXTURE"
@@ -343,21 +344,21 @@ open-file a.txt 1 1
 text NOPE-
 key C-x
 key C-c
-key n
+key Escape
 EOF
 qg_host busy-cancel "$QG_DIR/busy-cancel.txt" 0
-qg_fixed "$QG_OUT" 'info host_quit action=open kind=quit-busy choice= restart=0 source=key state=prompting items=2 shown=2 truncated=0 message="2 agents are busy. Quit anyway?" list="Fix parser (build) | Scan tests (explore)"' "busy plural open log"
-qg_grep "$QG_OUT" '^info host_prompt_dialog active=1 kind=quit-busy .*inline=1 .*bold=1 .*key_hints=y/n/c source=render$' "busy inline dialog render"
-qg_grep "$QG_OUT" '^info host_prompt_dialog_list active=1 kind=quit-busy items=2 shown=2 list_lines=2 truncated=0 selected=yes selection=0$' "busy dialog list render"
-qg_grep "$QG_OUT" '^info host_quit action=cancel kind=quit-busy choice=no restart=0 source=key state=cancelled .*no_mutation=1$' "busy cancel log"
-qg_no "$QG_OUT" '^info host_quit action=open kind=quit-unsaved' "busy cancel must not reach dirty prompt"
-qg_no "$QG_OUT" 'window_request .*op=save-all' "busy cancel must not save"
-qg_no "$QG_OUT" '^info host_exit ' "busy cancel must not exit"
-[ "$(cat "$QG_WORK/a.txt")" = "alpha" ] || fail "busy cancel changed file bytes"
+qg_no "$QG_OUT" 'kind=quit-busy' "busy agents must not open a busy prompt"
+qg_fixed "$QG_OUT" 'info host_quit action=open kind=quit-unsaved choice= restart=0 source=key state=prompting items=1 shown=1 truncated=0 message="Save these files before quitting?" list="a.txt"' "busy straight to dirty prompt"
+qg_grep "$QG_OUT" '^info host_prompt_dialog active=1 kind=quit-unsaved .*inline=1 .*bold=1 .*key_hints=y/n/c source=render$' "dirty inline dialog render"
+qg_grep "$QG_OUT" '^info host_prompt_dialog_list active=1 kind=quit-unsaved items=1 shown=1 list_lines=1 truncated=0 selected=yes selection=0$' "dirty dialog list render"
+qg_grep "$QG_OUT" '^info host_quit action=cancel kind=quit-unsaved choice=no restart=0 source=key state=cancelled .*no_mutation=1$' "dirty cancel log"
+qg_no "$QG_OUT" 'window_request .*op=save-all' "dirty cancel must not save"
+qg_no "$QG_OUT" '^info host_exit ' "dirty cancel must not exit"
+[ "$(cat "$QG_WORK/a.txt")" = "alpha" ] || fail "dirty cancel changed file bytes"
 qg_alive
 qg_stop
 
-# ---- 8. Busy y -> dirty prompt (Esc cancel) -> fresh busy y -> dirty y save+exit.
+# ---- 8. Busy y -> dirty prompt (Esc cancel) -> fresh quit -> dirty y save+exit.
 mkdir -p "$QG_ROOT/sequence/work"
 printf 'alpha\n' >"$QG_ROOT/sequence/work/a.txt"
 qg_start sequence "$BUSY_FIXTURE"
@@ -366,18 +367,15 @@ open-file a.txt 1 1
 text SAVED-
 key C-x
 key C-c
-key y
 key Escape
 key C-x
 key C-c
 key y
-key y
 EOF
 qg_host sequence "$QG_DIR/sequence.txt" 0 \
   --ppm-step-dir "$QG_STEPS" --ppm "$QG_DIR/sequence.ppm"
-qg_count "$QG_OUT" '^info host_quit action=open kind=quit-busy ' 2 "busy sequence busy prompt count"
-qg_count "$QG_OUT" '^info host_quit action=proceed kind=quit-busy choice=yes restart=0 source=key state=checking_files' 2 "busy proceed count"
-qg_count "$QG_OUT" '^info host_quit action=open kind=quit-unsaved ' 2 "busy->dirty prompt count"
+qg_no "$QG_OUT" 'kind=quit-busy' "busy sequence must not open busy prompt"
+qg_count "$QG_OUT" '^info host_quit action=open kind=quit-unsaved ' 2 "busy sequence dirty prompt count"
 qg_grep "$QG_OUT" '^info host_quit action=cancel kind=quit-unsaved choice=no restart=0 source=key state=cancelled .*no_mutation=1$' "dirty Esc cancel in sequence"
 qg_grep "$QG_OUT" '^info host_quit action=save kind=quit-unsaved choice=yes restart=0 source=key state=saving' "sequence save log"
 qg_grep "$QG_OUT" '^info service_save_all_response ok=1 total=1 saved=1 failed=0' "sequence save-all response"
@@ -388,7 +386,7 @@ check_ppm_ink "$QG_DIR/sequence.ppm" 800 400 100
 check_ppm_ink "$QG_STEPS/step-04.ppm" 800 400 100
 check_ppm_ink "$QG_STEPS/step-05.ppm" 800 400 100
 if cmp -s "$QG_STEPS/step-04.ppm" "$QG_STEPS/step-05.ppm"; then
-  fail "busy vs dirty prompt frames did not change PPM"
+  fail "dirty prompt cancel frames did not change PPM"
 fi
 qg_stop
 

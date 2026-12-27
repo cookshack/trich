@@ -98,6 +98,9 @@ EOF
 # ---- 1. Pending prompt/overlay/question/y-n precedence -------------------
 cat >"$CEP_DIR/prec.txt" <<'EOF'
 focus ses_main
+open-file parser.go 1 1
+text DIRTY
+focus ses_main
 key C-x a
 text 0
 key Enter
@@ -112,6 +115,8 @@ key C-x C-c
 key Right
 key Right
 key Enter
+open-file parser.go 1 1
+command run undo
 EOF
 run_cep_host prec edit "$CEP_DIR/prec.txt"
 node - "$CEP_DIR/prec.out" <<'NODE'
@@ -150,29 +155,32 @@ function none(list, re, desc) {
   if (list.some(l => re.test(l)))
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
-for (let n = 1; n <= 15; n++)
+for (let n = 1; n <= 18; n++)
   if (!/response_ok=1 /.test(step(n).line))
     fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
 // Attention overlay owns Enter: submits overlay focus, never opens code-prompt.
-one(step(4).prompts, /kind=attention-overlay .*event=submit$/, 'attention overlay submit')
-one(step(4).reqs, /op=attention .*"action":"focus"/, 'attention focus request')
-none(step(4).codePrompts, /code-prompt/, 'attention overlay no code prompt')
-none(step(4).prompts, /kind=code-prompt /, 'attention overlay opens no code prompt')
+one(step(7).prompts, /kind=attention-overlay .*event=submit$/, 'attention overlay submit')
+one(step(7).reqs, /op=attention .*"action":"focus"/, 'attention focus request')
+none(step(7).codePrompts, /code-prompt/, 'attention overlay no code prompt')
+none(step(7).prompts, /kind=code-prompt /, 'attention overlay opens no code prompt')
 // Existing code-prompt owns Enter: submits once, no nested/duplicate prompt.
-one(step(8).prompts, /kind=code-prompt .*text="active prompt" event=submit$/, 'active prompt submit')
-one(step(8).reqs, /op=code-prompt .*fields="session":"ses_main","text":"active prompt"$/, 'active prompt request')
-none(step(8).codePrompts, /code-prompt/, 'active prompt Enter is not Code Enter')
-none(step(8).prompts, /kind=code-prompt .*event=open$/, 'no nested code prompt open')
+one(step(11).prompts, /kind=code-prompt .*text="active prompt" event=submit$/, 'active prompt submit')
+one(step(11).reqs, /op=code-prompt .*fields="session":"ses_main","text":"active prompt"$/, 'active prompt request')
+none(step(11).codePrompts, /code-prompt/, 'active prompt Enter is not Code Enter')
+none(step(11).prompts, /kind=code-prompt .*event=open$/, 'no nested code prompt open')
 // Question-answer prompt owns Enter: submits answer, never opens code-prompt.
-one(step(11).prompts, /kind=question-answer .*text="scope=all" event=submit$/, 'question-answer submit')
-one(step(11).reqs, /op=code-question .*"session":"ses_main","form_id":"form_1","answer":\{"scope":"all"\}/, 'question-answer request')
-none(step(11).codePrompts, /code-prompt/, 'question prompt Enter is not Code Enter')
-none(step(11).reqs, /op=code-prompt /, 'question prompt no code-prompt request')
-// y/n quit-busy prompt owns Enter (selected cancel): cancels, no exit/code prompt.
-one(step(15).quits, /^info host_quit action=cancel kind=quit-busy choice=no .*source=key state=cancelled/, 'quit-busy cancel via Enter')
-none(step(15).codePrompts, /code-prompt/, 'y-n prompt Enter is not Code Enter')
-none(step(15).reqs, /op=code-prompt |op=code-row /, 'y-n prompt no Code Enter request')
-none(step(15).exits, /^info host_exit /, 'y-n cancel does not exit')
+one(step(14).prompts, /kind=question-answer .*text="scope=all" event=submit$/, 'question-answer submit')
+one(step(14).reqs, /op=code-question .*"session":"ses_main","form_id":"form_1","answer":\{"scope":"all"\}/, 'question-answer request')
+none(step(14).codePrompts, /code-prompt/, 'question prompt Enter is not Code Enter')
+none(step(14).reqs, /op=code-prompt /, 'question prompt no code-prompt request')
+// Busy agents add no prompt; C-x C-c opens the dirty y/n quit prompt, where
+// Enter on the selected cancel cancels without exit/code prompt.
+one(step(15).quits, /^info host_quit action=open kind=quit-unsaved /, 'C-x C-c opens dirty quit prompt')
+none(step(15).quits, /kind=quit-busy/, 'busy agents no prompt')
+one(step(18).quits, /^info host_quit action=cancel kind=quit-unsaved choice=no .*source=key state=cancelled/, 'quit-unsaved cancel via Enter')
+none(step(18).codePrompts, /code-prompt/, 'y-n prompt Enter is not Code Enter')
+none(step(18).reqs, /op=code-prompt |op=code-row /, 'y-n prompt no Code Enter request')
+none(step(18).exits, /^info host_exit /, 'y-n cancel does not exit')
 const allCodePrompts = Object.values(steps).flatMap(s => s.codePrompts)
 if (allCodePrompts.length !== 1)
   fail('expected exactly one Code Enter open log, got ' + JSON.stringify(allCodePrompts))
@@ -850,7 +858,6 @@ focus ses_sub
 key Enter
 text draft quit prompt
 key C-x C-c
-key y
 EOF
 run_cep_host quit-code-prompt edit "$CEP_DIR/quit-code-prompt.txt"
 node - "$CEP_DIR/quit-code-prompt.out" <<'NODE'
@@ -881,10 +888,8 @@ const none = (list, re, desc) => {
 one(steps[2].prompts, /^info host_prompt active=1 kind=code-prompt .*event=open$/, 'open Code prompt')
 one(steps[3].prompts, /^info host_prompt active=1 kind=code-prompt .*text="draft quit prompt" event=edit$/, 'draft edit')
 one(steps[4].prompts, /^info host_prompt active=1 kind=code-prompt .*event=cancel$/, 'C-x C-c cancels Code prompt draft')
-one(steps[4].prompts, /^info host_prompt active=1 kind=quit-busy .*event=open$/, 'C-x C-c continues to safe quit prompt')
-one(steps[4].quits, /^info host_quit action=open kind=quit-busy choice= restart=0 source=key state=prompting /, 'quit-busy opened from Code prompt C-x C-c')
-none(steps[4].exits, /^info host_exit /, 'did not exit before busy confirmation')
-one(steps[5].quits, /^info host_quit action=proceed kind=quit-busy choice=yes restart=0 source=key state=checking_files /, 'busy proceed')
+none(steps[4].prompts, /^info host_prompt active=1 kind=quit-/, 'busy agents add no prompt after Code prompt cancel')
+one(steps[4].exits, /^info host_exit reason=key seq="C-x C-c"$/, 'C-x C-c exits immediately after cancelling Code prompt')
 const allExits = Object.values(steps).flatMap(s => s.exits)
 if (!allExits.some(l => /^info host_exit reason=key seq="C-x C-c"$/.test(l)))
   fail('quit did not complete with original C-x C-c keyseq: ' + JSON.stringify(allExits))

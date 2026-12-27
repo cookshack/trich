@@ -228,7 +228,6 @@ cat >"$FBC_DIR/exit-code.txt" <<'EOF'
 focus ses_main
 key C-x
 key C-c
-key y
 EOF
 run_fb_host_at "$FBC_SOCK" "$FBC_TOKEN" exit-code edit \
   --script "$FBC_DIR/exit-code.txt"
@@ -237,12 +236,12 @@ run_fb_host_at "$FBC_SOCK" "$FBC_TOKEN" exit-code edit \
   cat "$FB_DIR/exit-code.out" >&2 || true
   exit 1
 }
-grep -q '^info host_quit action=open kind=quit-busy .*source=key state=prompting' "$FB_DIR/exit-code.out" || {
-  echo "test: host feedback Code C-x C-c missing busy agent prompt" >&2
+if grep -q '^info host_quit action=open kind=quit-busy' "$FB_DIR/exit-code.out"; then
+  echo "test: host feedback Code C-x C-c still opened busy agent prompt" >&2
   grep 'host_quit' "$FB_DIR/exit-code.out" >&2 || true
   exit 1
-}
-grep -q '^info script_step index=4 .*active_kind=external-stream active_title="Code: Fix parser"' "$FB_DIR/exit-code.out" || {
+fi
+grep -q '^info script_step index=3 .*active_kind=external-stream active_title="Code: Fix parser"' "$FB_DIR/exit-code.out" || {
   echo "test: host feedback Code C-x C-c did not exit from Code" >&2
   grep '^info script_step ' "$FB_DIR/exit-code.out" >&2 || true
   exit 1

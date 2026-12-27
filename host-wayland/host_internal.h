@@ -3246,6 +3246,7 @@ int host_prompt_inline_goto_line(const Host *h);
 int host_prompt_band_geom(Host *h, int win_w, HostPromptBandGeom *g);
 int host_prompt_panel_kind(const Host *h);
 int host_prompt_panel_bottom_kind(const Host *h);
+int host_prompt_is_execute_picker(const Host *h);
 int host_prompt_panel_shift_rows(const Host *h, const ServicePane *p);
 int host_prompt_panel_geom(Host *h, int win_w, int win_h,
                            HostPromptPanelGeom *g);

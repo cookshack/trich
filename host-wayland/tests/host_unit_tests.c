@@ -253,7 +253,7 @@ static void test_paths_man_actions(void) {
         "man invalid section rejected");
   CHECK_STR(reason, "invalid_section", "man invalid section reason");
 
-  CHECK(host_quit_kind("quit-busy") == 1, "quit busy kind");
+  CHECK(host_quit_kind("quit-busy") == 0, "quit busy kind removed");
   CHECK(host_quit_kind("quit-unsaved") == 1, "quit unsaved kind");
   CHECK(host_quit_kind("other") == 0, "quit other kind");
   CHECK(host_prompt_is_yesno("dir-delete-confirm") == 1, "yesno dir delete");
@@ -2665,6 +2665,85 @@ static void test_modeline_output_status(void) {
   CHECK_STR(mi.output_modeline, "exit ?", "output unknown modeline text");
 }
 
+static void test_builtin_modeline_titles(void) {
+  static const struct {
+    const char *surface;
+    const char *title;
+    const char *key;
+    const char *name;
+    const char *badge;
+  } cases[] = {
+    { "buffers", "Buffers", "buffers", "Buffers", "B" },
+    { "options", "Options", "options", "Options", "O" },
+    { "about", "About", "about", "About", "A" },
+    { "messages", "Messages", "messages", "Messages", "N" },
+    { "man", "Man", "man", "Man", "M" },
+    { "vc", "VC", "vc", "VC", "V" },
+    { "describe", "Describe Buffer", "describe", "Describe Buffer", "D" },
+    { "describe-command", "Describe Cmd", "describe-command",
+      "Describe Cmd", "C" },
+    { "samples", "Samples", "samples", "Samples", "S" },
+  };
+  size_t i;
+
+  for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    ServiceViewEntry e;
+    HostModeInfo mi;
+    char out[64];
+
+    memset(&e, 0, sizeof(e));
+    memset(&mi, 0, sizeof(mi));
+    e.kind = "builtin";
+    e.surface = cases[i].surface;
+    e.has_builtin = 1;
+    e.builtin_surface = cases[i].surface;
+    e.title = cases[i].title;
+    e.buffer_name = cases[i].title;
+    host_mode_info_for_entry(&e, &mi);
+    CHECK_STR(mi.mode_key, cases[i].key, "builtin modeline mode key");
+    CHECK_STR(mi.mode_name, cases[i].name, "builtin modeline mode name");
+    CHECK_INT(mi.icon_kind, HOST_MODE_ICON_BADGE, "builtin badge icon kind");
+    CHECK_STR(mi.badge, cases[i].badge, "builtin badge glyph");
+    host_modeline_label(&mi, cases[i].title, out, sizeof(out));
+    CHECK_STR(out, cases[i].title, "builtin modeline keeps title");
+  }
+
+  {
+    HostModeInfo mi;
+    char out[64];
+
+    memset(&mi, 0, sizeof(mi));
+    mi.valid = 1;
+    snprintf(mi.surface, sizeof(mi.surface), "%s", "execute");
+    snprintf(mi.mode_key, sizeof(mi.mode_key), "%s", "execute");
+    snprintf(mi.mode_name, sizeof(mi.mode_name), "%s", "Execute");
+    snprintf(mi.icon_name, sizeof(mi.icon_name), "%s", "text");
+    snprintf(mi.badge, sizeof(mi.badge), "%s", "X");
+    mi.icon_kind = HOST_MODE_ICON_BADGE;
+    host_modeline_label(&mi, "Execute", out, sizeof(out));
+    CHECK_STR(out, "Execute", "execute overlay modeline title");
+  }
+  {
+    static const int kinds[] = {
+      HOST_SPECIAL_VIEW_ABOUT, HOST_SPECIAL_VIEW_MESSAGES,
+      HOST_SPECIAL_VIEW_DESCRIBE, HOST_SPECIAL_VIEW_DESCRIBE_COMMAND,
+      HOST_SPECIAL_VIEW_TEST_BUF
+    };
+    Host h;
+    char out[128];
+    size_t i;
+
+    memset(&h, 0, sizeof(h));
+    h.special.active = 1;
+    for (i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
+      h.special.kind = kinds[i];
+      out[0] = 'x';
+      host_build_status(&h, out, sizeof(out));
+      CHECK_STR(out, "", "builtin title omitted from visible top bar");
+    }
+  }
+}
+
 static void test_output_editable_helpers(void) {
   ServiceViewEntry out;
   ServiceViewEntry ed;
@@ -3162,6 +3241,7 @@ int main(void) {
   test_escapes_axes();
   test_modeline_label();
   test_modeline_output_status();
+  test_builtin_modeline_titles();
   test_output_editable_helpers();
   test_dir_size_format();
   test_active_line_palette();

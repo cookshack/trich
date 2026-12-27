@@ -28,7 +28,6 @@ static void host_quit_log_event(Host *h, const char *action,
                                 const char *source);
 static void host_quit_complete_no_prompt(Host *h, int restart, const char *source,
                                          const char *keyseq);
-static void host_quit_after_busy_yes(Host *h);
 static void host_quit_after_dirty_yes(Host *h);
 
 
@@ -5543,12 +5542,13 @@ void draw_code_mounts_overlay(Host *h, ShmBuffer *b) {
   }
 }
 
-/* ---------- quit/restart guard (busy agents then unsaved files) ---------- */
+/* ---------- quit/restart guard (unsaved files only) ----------
+ * Service mode quit/restart/close detaches the host (restart briefly
+ * reconnects the service with a restore file) while opencode containers keep
+ * running and are resumed/reattached, so there is no busy-agent prompt. */
 
 int host_quit_kind(const char *kind) {
-  return kind &&
-         (strcmp(kind, "quit-busy") == 0 ||
-          strcmp(kind, "quit-unsaved") == 0);
+  return kind && strcmp(kind, "quit-unsaved") == 0;
 }
 
 
@@ -5567,82 +5567,6 @@ void host_quit_state_reset(Host *h) {
   h->host_quit_list_count = 0;
   for (i = 0; i < HOST_QUIT_LIST_MAX; i++)
     h->host_quit_list[i][0] = '\0';
-}
-
-
-static int host_quit_session_busy(const ServiceSession *sess) {
-  if (!sess)
-    return 0;
-  if (sess->prompt_active)
-    return 1;
-  if (!sess->status || !sess->status[0])
-    return 0;
-  return strcmp(sess->status, "busy") == 0 ||
-         strcmp(sess->status, "running") == 0 ||
-         strcmp(sess->status, "retry") == 0;
-}
-
-
-/* Collect unique busy Code sessions/subagents in domain order. Fills up to
- * max sanitized labels; returns the total busy count. */
-static int host_quit_collect_busy(const Host *h,
-                                  char items[][HOST_QUIT_ITEM_CAP], int max,
-                                  int *shown_out) {
-  const ServiceView *v = h && h->svc ? service_client_view(h->svc) : NULL;
-  int total = 0;
-  int shown = 0;
-  int i;
-
-  if (shown_out)
-    *shown_out = 0;
-  if (!v)
-    return 0;
-  for (i = 0; i < v->n_sessions; i++) {
-    const ServiceSession *sess = &v->sessions[i];
-    const char *title;
-    const char *agent;
-    const char *id;
-    char raw[320];
-    int dup = 0;
-    int j;
-
-    if (!host_quit_session_busy(sess))
-      continue;
-    title = sess->title ? sess->title : "";
-    agent = sess->agent ? sess->agent : "";
-    id = sess->id ? sess->id : "";
-    for (j = 0; j < i; j++) {
-      const ServiceSession *prev = &v->sessions[j];
-
-      if (host_quit_session_busy(prev) && prev->id && sess->id &&
-          strcmp(prev->id, sess->id) == 0) {
-        dup = 1;
-        break;
-      }
-    }
-    if (dup)
-      continue;
-    if (title[0] && agent[0] && strcmp(title, agent) != 0)
-      snprintf(raw, sizeof(raw), "%s (%s)", title, agent);
-    else if (title[0])
-      snprintf(raw, sizeof(raw), "%s", title);
-    else if (agent[0])
-      snprintf(raw, sizeof(raw), "%s", agent);
-    else if (id[0])
-      snprintf(raw, sizeof(raw), "%s", id);
-    else
-      snprintf(raw, sizeof(raw), "Code session");
-    total++;
-    if (shown < max) {
-      host_message_clean(raw, items[shown], HOST_QUIT_ITEM_CAP);
-      if (!items[shown][0])
-        snprintf(items[shown], HOST_QUIT_ITEM_CAP, "Code session");
-      shown++;
-    }
-  }
-  if (shown_out)
-    *shown_out = shown;
-  return total;
 }
 
 
@@ -5837,37 +5761,6 @@ static void host_quit_complete_no_prompt(Host *h, int restart,
 }
 
 
-static int host_quit_open_busy_prompt(Host *h, int restart,
-                                      const char *source,
-                                      const char *keyseq) {
-  char items[HOST_QUIT_MAX_ITEMS][HOST_QUIT_ITEM_CAP];
-  int shown = 0;
-  int total = host_quit_collect_busy(h, items, HOST_QUIT_MAX_ITEMS, &shown);
-
-  if (total <= 0)
-    return 0;
-  host_quit_state_reset(h);
-  h->host_quit_restart = restart;
-  snprintf(h->host_quit_source, sizeof(h->host_quit_source), "%s",
-           source ? source : "command");
-  snprintf(h->host_quit_keyseq, sizeof(h->host_quit_keyseq), "%s",
-           keyseq ? keyseq : "");
-  snprintf(h->host_quit_kind, sizeof(h->host_quit_kind), "%s", "quit-busy");
-  if (total == 1)
-    snprintf(h->host_quit_message, sizeof(h->host_quit_message),
-             "Agent is busy. %s anyway?", restart ? "Restart" : "Quit");
-  else
-    snprintf(h->host_quit_message, sizeof(h->host_quit_message),
-             "%d agents are busy. %s anyway?", total,
-             restart ? "Restart" : "Quit");
-  host_quit_store_list(h, items, shown, total);
-  host_prompt_open(h, "quit-busy", "", "", "", "");
-  host_quit_log_list_open(h);
-  host_quit_log_event(h, "open", "", "prompting", h->host_quit_source);
-  return 1;
-}
-
-
 static int host_quit_open_dirty_prompt(Host *h, int restart,
                                        const char *source,
                                        const char *keyseq) {
@@ -5929,8 +5822,6 @@ int host_quit_request_event(Host *h, int restart, const char *source,
       return 1;
     }
   }
-  if (host_quit_open_busy_prompt(h, restart, src, keyseq))
-    return 1;
   if (host_quit_open_dirty_prompt(h, restart, src, keyseq))
     return 1;
   host_quit_complete_no_prompt(h, restart, src, keyseq);
@@ -6001,25 +5892,6 @@ int host_service_save_all(Host *h, const char *source) {
     return 0;
   }
   return 1;
-}
-
-
-static void host_quit_after_busy_yes(Host *h) {
-  int restart = h->host_quit_restart;
-  char source[32];
-  char keyseq[64];
-
-  snprintf(source, sizeof(source), "%s", h->host_quit_source);
-  snprintf(keyseq, sizeof(keyseq), "%s", h->host_quit_keyseq);
-  host_quit_log_event(h, "proceed", "yes", "checking_files", source);
-  host_prompt_clear(h, "submit");
-  if (!h->svc || service_client_closed(h->svc)) {
-    host_quit_complete_no_prompt(h, restart, source, keyseq);
-    return;
-  }
-  if (host_quit_open_dirty_prompt(h, restart, source, keyseq))
-    return;
-  host_quit_complete_no_prompt(h, restart, source, keyseq);
 }
 
 
@@ -7679,10 +7551,6 @@ int host_prompt_submit(Host *h) {
     snprintf(text, sizeof(text), "%s", h->host_prompt_text);
     host_prompt_clear(h, "submit");
     (void)host_spell_prompt_check(h, text);
-    return 1;
-  }
-  if (strcmp(kind, "quit-busy") == 0) {
-    host_quit_after_busy_yes(h);
     return 1;
   }
   if (strcmp(kind, "quit-unsaved") == 0) {

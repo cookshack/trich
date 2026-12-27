@@ -446,7 +446,7 @@ int host_describe_command_filter(Host *h, const char *needle,
 }
 
 
-static int host_prompt_is_execute_picker(const Host *h) {
+int host_prompt_is_execute_picker(const Host *h) {
   if (!h || !h->host_prompt_active)
     return 0;
   return strcmp(h->host_prompt_kind, "execute") == 0 ||

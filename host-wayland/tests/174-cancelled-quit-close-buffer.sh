@@ -414,8 +414,8 @@ EOF
   qh_stop
 done
 
-# ---- G. Quit-busy prompt: C-x k while busy prompt active cancels that prompt
-#         only (no quit/close/dirty prompt/request); later C-x k shows single
+# ---- G. Quit-unsaved prompt with busy Code agents: C-x k while prompt active
+#         cancels that prompt only (no close/request); later C-x k shows single
 #         close prompt for active dirty target.
 mkdir -p "$QH_ROOT/busy-cxk/work"
 printf 'alpha\n' >"$QH_ROOT/busy-cxk/work/a.txt"
@@ -432,18 +432,19 @@ key k
 key Escape
 EOF
 qh_host busy-cxk "$QH_DIR/busy-cxk.txt"
-qh_fixed "$QH_OUT" 'info host_quit action=open kind=quit-busy choice= restart=0 source=key state=prompting items=2 shown=2 truncated=0 message="2 agents are busy. Quit anyway?" list="Fix parser (build) | Scan tests (explore)"' "G busy quit prompt"
-qh_grep "$QH_OUT" '^info host_close_buffer phase=close source=key action=close choice=none view=prompt path="quit-busy" ok=1 response_ok=1 code=closed_prompt' "G C-x k cancels busy prompt"
-qh_grep "$QH_OUT" '^info host_quit action=cancel kind=quit-busy choice=no restart=0 source=key state=cancelled .*no_mutation=1$' "G busy cancel"
-qh_count "$QH_OUT" '^info host_quit action=open kind=quit-unsaved ' 0 "G C-x k busy cancel must not open dirty prompt"
+qh_no "$QH_OUT" 'kind=quit-busy' "G busy agents must not open busy prompt"
+qh_fixed "$QH_OUT" 'info host_quit action=open kind=quit-unsaved choice= restart=0 source=key state=prompting items=1 shown=1 truncated=0 message="Save these files before quitting?" list="a.txt"' "G dirty quit prompt with busy agents"
+qh_grep "$QH_OUT" '^info host_close_buffer phase=close source=key action=close choice=none view=prompt path="quit-unsaved" ok=1 response_ok=1 code=closed_prompt' "G C-x k cancels dirty quit prompt"
+qh_grep "$QH_OUT" '^info host_quit action=cancel kind=quit-unsaved choice=no restart=0 source=key state=cancelled .*no_mutation=1$' "G dirty cancel"
 qh_count "$QH_OUT" '^info host_prompt active=1 kind=close-buffer target=a\.txt .*event=open$' 1 "G later C-x k single close prompt"
 qh_no "$QH_OUT" 'window_request .*op=(save|close-buffer|save-all) ' "G prompts cancelled; no requests"
 qh_no "$QH_OUT" '^info host_exit ' "G no exit"
 qh_close_isolated "$QH_OUT" "G"
 qh_stop
 
-# ---- H. Quit-busy yes -> restart dirty prompt -> cancel -> C-x k single close
-#         prompt; restart flag/message cannot leak and no restart happens.
+# ---- H. Restart with busy agents + dirty buffer: straight to dirty restart
+#         prompt -> cancel -> C-x k single close prompt; restart flag/message
+#         cannot leak and no restart happens.
 mkdir -p "$QH_ROOT/busy-restart/work"
 printf 'alpha\n' >"$QH_ROOT/busy-restart/work/a.txt"
 qh_start busy-restart "$BUSY_FIXTURE"
@@ -451,15 +452,13 @@ cat >"$QH_DIR/busy-restart.txt" <<'EOF'
 open-file a.txt 1 1
 text A-
 command run restart
-key y
 key Escape
 key C-x
 key k
 key Escape
 EOF
 qh_host busy-restart "$QH_DIR/busy-restart.txt"
-qh_fixed "$QH_OUT" 'info host_quit action=open kind=quit-busy choice= restart=1 source=command state=prompting items=2 shown=2 truncated=0 message="2 agents are busy. Restart anyway?" list="Fix parser (build) | Scan tests (explore)"' "H busy restart prompt"
-qh_grep "$QH_OUT" '^info host_quit action=proceed kind=quit-busy choice=yes restart=1 source=command state=checking_files' "H busy proceed"
+qh_no "$QH_OUT" 'kind=quit-busy' "H busy agents must not open busy restart prompt"
 qh_fixed "$QH_OUT" 'info host_quit action=open kind=quit-unsaved choice= restart=1 source=command state=prompting items=1 shown=1 truncated=0 message="Save these files before restarting?" list="a.txt"' "H dirty restart prompt"
 qh_grep "$QH_OUT" '^info host_quit action=cancel kind=quit-unsaved choice=no restart=1 source=command state=cancelled .*no_mutation=1$' "H dirty restart cancel"
 qh_grep "$QH_OUT" '^info host_prompt active=1 kind=close-buffer target=a.txt session= text="" event=open' "H close prompt target a"
