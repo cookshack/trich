@@ -25,13 +25,13 @@ set -e
   cat "$WS_DIR/flags.out" "$WS_DIR/flags.err" >&2 || true
   exit 1
 }
-grep -q '^info window_state width=640 height=240 maximized=0 fullscreen=0 requested_maximized=1 requested_fullscreen=1$' \
+grep -q '^info window_state width=1024 height=640 maximized=1 fullscreen=1 requested_maximized=1 requested_fullscreen=1$' \
   "$WS_DIR/flags.out" || {
   echo "test: M8-T19 window_state flags log missing" >&2
   grep 'window_state' "$WS_DIR/flags.out" >&2 || true
   exit 1
 }
-grep -q '^info surface=640x240 ' "$WS_DIR/flags.out" || {
+grep -q '^info surface=1024x640 ' "$WS_DIR/flags.out" || {
   echo "test: M8-T19 initial surface dims missing" >&2
   exit 1
 }
@@ -49,7 +49,7 @@ const raw = fs.readFileSync(process.argv[1], "utf8")
 if (!raw.endsWith("\n")) process.exit(1)
 const j = JSON.parse(raw)
 if (j.schema !== "trich-window-state/v1") process.exit(1)
-if (j.width !== 640 || j.height !== 240) {
+if (j.width !== 1024 || j.height !== 640) {
   console.error("unexpected exit-after-ready bounds: " + JSON.stringify(j))
   process.exit(1)
 }
