@@ -2965,7 +2965,7 @@ static int host_fallback_find(Host *h, uint32_t cp, FT_UInt *out_gid,
   if (sort_cs)
     FcCharSetDestroy(sort_cs);
   if (fs) {
-    unsigned int limit = fs->nfont < 64u ? fs->nfont : 64u;
+    unsigned int limit = fs->nfont < 64 ? (unsigned int)fs->nfont : 64u;
 
     for (i = 0; i < limit; i++) {
       FcPattern *font = fs->fonts[i];
