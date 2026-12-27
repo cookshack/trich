@@ -8184,16 +8184,19 @@ static void host_code_pointer_click(Host *h, const ServiceView *v,
   HostCodePaneGeom g;
   const ServiceRow *row;
   const char *line_text;
+  const char *code_kind = NULL;
   char view_id[96];
   char pane_id[96];
   char row_id[256];
   int li;
   int r;
   int col;
+  int row_scroll_x;
   int line_width;
   int chip = -1;
   int row_selected;
   int row_num;
+  int tool_row;
 
   if (!host_code_pane_geom(h, v, p, ae, &g)) {
     host_code_pointer_log("noop", ae && ae->id ? ae->id : "",
@@ -8227,9 +8230,43 @@ static void host_code_pointer_click(Host *h, const ServiceView *v,
   line_text = host_entry_line_for_render(h, ae, li);
   if (!line_text)
     line_text = row->text ? row->text : "";
-  line_width = display_width_segment(line_text, strlen(line_text), NULL);
+  if (ae && ae->kind && strcmp(ae->kind, "external-stream") == 0)
+    code_kind = host_code_line_kind(ae, li);
+  tool_row = code_kind && strcmp(code_kind, "tool") == 0;
+  row_scroll_x =
+      (code_kind && (strcmp(code_kind, "user") == 0 ||
+                     strcmp(code_kind, "text") == 0 ||
+                     strcmp(code_kind, "reasoning") == 0 || tool_row))
+          ? 0
+          : g.scroll_x;
+  line_width = display_width_segment(line_text, strlen(line_text), NULL) +
+               (tool_row ? HOST_CODE_TOOL_PREFIX_COLS : 0);
   col = (int)floor(((double)bx - (double)g.text_x0) / h->cell_w) +
-        g.scroll_x;
+        row_scroll_x;
+  if (click_type == 1 && tool_row && row->tool_details &&
+      row->tool_details[0]) {
+    size_t llen = strlen(line_text);
+    int wlen = host_code_tool_word_bytes(line_text, llen);
+    int wcols = (wlen > 0 && (size_t)wlen <= llen)
+                    ? display_width_segment(line_text, (size_t)wlen, NULL)
+                    : 0;
+
+    if (col >= 0 && col < HOST_CODE_TOOL_PREFIX_COLS + wcols) {
+      char esc[512];
+      char fields[1024];
+
+      h->code_click_select_armed = 0;
+      host_code_pointer_log("toggle", view_id, pane_id, row_num, row_id,
+                            click_type, -1, "toggle-details", "", 0);
+      if (!row_id[0] ||
+          json_escape_string(row_id, esc, sizeof(esc)) != 0)
+        return;
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"toggle-details\",\"row_id\":\"%s\"", esc);
+      host_send_window_request(h, "code-row", fields);
+      return;
+    }
+  }
   if (row_selected && row->n_actions > 0)
     chip = host_code_action_chip_at(row, line_width, col);
   if (click_type >= 2) {

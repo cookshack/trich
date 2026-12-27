@@ -1234,7 +1234,10 @@ Panes have no tab strips: each non-Dir pane renders its own top modeline row
   pane's own mode icon, save/modified icon slot and visible label. The row is
   a uniform `status_bg` fill across focused/unfocused panes with no 1px bottom
   `status_border`/`pane_focus_border` strip (todo 165, Bred `.edMl` parity);
-  focus is conveyed by `text_emph` text/icons and the unrelated pane outer
+  content has logical padding on all four edges (`HOST_MODELINE_PAD_X/Y`: left
+  and right insets plus smaller mode/save/close icon slots and shifted text
+  baseline so icons/text clear the row edges); focus is conveyed by
+  `text_emph` text/icons and the unrelated pane outer
   focus borders/dividers remain. Visible
   labels carry only the buffer name/title (plus ` [disk]` when that pane's
   editable buffer is modified on disk); a leading service mode-name prefix
@@ -1665,8 +1668,10 @@ M5 host cockpit (M5-T3, pure service client):
   0.9x metadata date/model font, date-span-only bottom overlay date tooltip)
   and `tests/204-code-busy-wave.sh` (Code busy wave uses theme blue accent) and
   `tests/205-code-hscroll-message-anchor.sh` (wrapped message rows keep their
-  text anchored to compact boxes under horizontal scroll; long tool rows scroll
-  and selection/copy stays intact) and
+  text anchored to compact boxes under horizontal scroll; long tool output
+  rows scroll and selection/copy stays intact) and
+  `tests/206-code-tool-details.sh` (tool arrow/first-word emphasis pixels and
+  arrow/word click collapse/reopen detail rows) and
   `tests/156-code-enter-prompt.sh` (Enter/Return/C-m
   prompt entry, precedence, offscreen/no-row/no-session/subagent/read-only,
   history parity, command row activation, PPM/log/token non-leak).
@@ -1692,7 +1697,16 @@ view resets pane scroll X/Y instead of leaking the previous buffer's offset
 use Bred's end marks instead of a bracketed status word (`[completed]`): ` ✔`
 after completed/done calls, ` ✘` on error/failed calls (or a part carrying an
 error), and no mark while pending/running, matching Bred's
-`toolMark`/`toolMarkSpan` suffix at the end of the tool label. Agent names show
+`toolMark`/`toolMarkSpan` suffix at the end of the tool label. Tool rows no
+longer begin with the literal `Tool ` prefix: the host draws Bred's disclosure
+arrow at the line start (`▾` open, `▸` closed, `➔` when there are no details),
+emphasises the leading tool word/phrase (`leadingWord`: up to a stated colon
+phrase or the first word) in `text_emph`, and makes both the arrow and leading
+word clickable to toggle the call's diff/output/error detail rows via service
+`code-row action:"toggle-details"`; details default open in full thinking mode
+and closed in mid mode, with explicit toggles persisting like Bred's
+`code-details-open`/`code-closed`. Tool rows anchor their arrow/handle like
+message rows while output rows still scroll horizontally. Agent names show
 Bred's Unicode `⚡` (`Util.iconAgent()`, U+26A1, 1 monospace advance) beside
 the Code modeline agent control, user-message agent/date footer and
 agent/model picker headers (`⚡ Code agent`, `⚡ Code model...`). Code message

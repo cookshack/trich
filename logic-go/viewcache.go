@@ -136,6 +136,54 @@ func externalMultilineCount(text string) int {
 	return 1 + strings.Count(text, "\n")
 }
 
+func externalToolHasDetails(p *externalPart) bool {
+	return p != nil && (len(p.Diff) > 0 || p.Output != "" || p.Error != "" ||
+		isToolErrorPart(p))
+}
+
+// externalToolDetailsOpen resolves a tool's detail block visibility like
+// Bred's code-details-open/code-closed classes. With no explicit toggle the
+// full thinking mode shows details while mid/zen collapse them; an explicit
+// toggle persists until the same call is toggled again.
+func externalToolDetailsOpen(ext *externalViewState, p *externalPart) bool {
+	if ext == nil || !externalToolHasDetails(p) {
+		return false
+	}
+	if ext.toolDetailState != nil {
+		switch ext.toolDetailState[p.ID] {
+		case 1:
+			return true
+		case 2:
+			return false
+		}
+	}
+	return externalThinkingMode(ext) == "full"
+}
+
+func (e *externalViewState) toggleToolDetails(partID string) bool {
+	if e == nil || partID == "" {
+		return false
+	}
+	idx, ok := e.partIdx[partID]
+	if !ok || idx < 0 || idx >= len(e.Parts) {
+		return false
+	}
+	p := e.Parts[idx]
+	if p == nil || p.Type != "tool" || !externalToolHasDetails(p) {
+		return false
+	}
+	if e.toolDetailState == nil {
+		e.toolDetailState = make(map[string]int8)
+	}
+	if externalToolDetailsOpen(e, p) {
+		e.toolDetailState[partID] = 2
+	} else {
+		e.toolDetailState[partID] = 1
+	}
+	e.invalidateRenderCache()
+	return true
+}
+
 // Bred tool calls show an upright end mark suffix instead of a bracketed
 // status word: a tick when completed, a cross on error, and nothing while the
 // call is still pending/running (ext/code/util.mjs toolMark).
@@ -290,9 +338,20 @@ func externalPartRowCount(ext *externalViewState, p *externalPart) int {
 		if mode == "zen" {
 			return 0
 		}
-		if mode == "mid" {
-			return 1
+		n := 1
+		if externalToolDetailsOpen(ext, p) {
+			n += len(p.Diff)
+			if p.Output != "" {
+				n += externalMultilineCount(p.Output)
+			}
+			if p.Error != "" {
+				n += externalMultilineCount(p.Error)
+			}
+			if isToolErrorPart(p) {
+				n++
+			}
 		}
+		return n
 	}
 	if style, ok := externalMultilineStyleFor(p); ok {
 		n := externalMultilineDisplayCount(ext, p, style.prefix,
@@ -305,17 +364,7 @@ func externalPartRowCount(ext *externalViewState, p *externalPart) int {
 	if p.Type != "tool" {
 		return 0
 	}
-	n := 1 + len(p.Diff)
-	if p.Output != "" {
-		n += externalMultilineCount(p.Output)
-	}
-	if p.Error != "" {
-		n += externalMultilineCount(p.Error)
-	}
-	if isToolErrorPart(p) {
-		n++
-	}
-	return n
+	return 0
 }
 
 func multilineIDIndex(base string, count int, id string) (int, bool) {
@@ -358,6 +407,9 @@ func externalPartRowIDAt(ext *externalViewState, p *externalPart, local int) str
 	base := "part:" + p.ID
 	if local == 0 {
 		return base
+	}
+	if !externalToolDetailsOpen(ext, p) {
+		return ""
 	}
 	offset := 1
 	if local < offset+len(p.Diff) {
@@ -409,6 +461,9 @@ func externalPartRowLocalIndex(ext *externalViewState, p *externalPart, id strin
 	base := "part:" + p.ID
 	if id == base {
 		return 0, true
+	}
+	if !externalToolDetailsOpen(ext, p) {
+		return 0, false
 	}
 	offset := 1
 	for di := range p.Diff {
@@ -615,11 +670,17 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 				summary = " " + TruncBytes(in, 80)
 			}
 		}
-		head := "Tool"
-		if p.Tool != "" {
-			head += " " + p.Tool
+		head := p.Tool
+		if summary != "" {
+			if head != "" {
+				head += summary
+			} else {
+				head = strings.TrimPrefix(summary, " ")
+			}
 		}
-		head += summary
+		if head == "" {
+			head = "tool"
+		}
 		if p.Additions > 0 || p.Deletions > 0 {
 			head += fmt.Sprintf(" (+%d -%d)", p.Additions, p.Deletions)
 		}
@@ -635,7 +696,14 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 		}
 		head += externalToolMarkSuffix(p.Status, p.Error != "")
 		addLine("part:"+p.ID, "tool", head, actions)
-		if mode == "mid" {
+		if externalToolHasDetails(p) {
+			if externalToolDetailsOpen(ext, p) {
+				rows[0].ToolDetails = "open"
+			} else {
+				rows[0].ToolDetails = "closed"
+			}
+		}
+		if !externalToolDetailsOpen(ext, p) {
 			if len(rows) > 0 {
 				rows[0].Time = p.Time
 			}
@@ -670,9 +738,9 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 			if msg == "" {
 				msg = "tool failed"
 			}
-			label := "Tool error"
+			label := "error"
 			if p.Tool != "" {
-				label = "Tool " + p.Tool + " error"
+				label = p.Tool + " error"
 			}
 			var errActions []map[string]any
 			if p.Path != "" {

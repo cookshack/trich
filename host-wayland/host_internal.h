@@ -177,6 +177,9 @@ typedef struct {
 /* Fixed modeline-style icon slot (cells) at the start of each pane tab strip
  * and the status line, mirroring Electron Bred's blank/save .edMl-mod icon. */
 #define HOST_ML_ICON_COLS 2
+/* Logical padding inside every per-pane modeline row (all four edges). */
+#define HOST_MODELINE_PAD_X 2
+#define HOST_MODELINE_PAD_Y 1
 
 /* Every pane renders one per-buffer modeline row at its top, above that
  * pane's content rows (both service split panes and core/legacy fallback). */
@@ -2633,6 +2636,7 @@ typedef struct {
   (HOST_CODE_BOX_INSET_PX + HOST_CODE_ROLE_BORDER_PX + HOST_CODE_INNER_PAD_PX)
 /* Bred Util.iconAgent() Unicode symbol (U+26A1) shown beside agent names. */
 #define HOST_CODE_AGENT_GLYPH "\xE2\x9A\xA1"
+#define HOST_CODE_TOOL_PREFIX_COLS 2
 /* OpenCode package version shown at the right of Bred's Code under-bar
  * (ext/code/lib/opencode/version.json). */
 #define HOST_OPENCODE_VERSION "2.4.4"
@@ -3165,6 +3169,7 @@ int host_session_picker_selection(Host *h);
 int host_attention_overlay_selection(Host *h);
 #define HOST_CODE_ACTION_GAP 2
 int host_code_row_count(const ServiceViewEntry *e);
+int host_code_tool_word_bytes(const char *s, size_t len);
 int host_code_row_selected_index(const ServiceViewEntry *e);
 const char *host_code_selected_row_id(const ServiceViewEntry *e);
 const ServiceRow *host_code_selected_row(const ServiceViewEntry *e);

@@ -46,13 +46,14 @@ func TestCodeThinkingModeFiltersRowsAndSyntheticNotes(t *testing.T) {
 	}
 
 	ext.Thinking = "mid"
+	ext.toolDetailState = nil
 	ext.invalidateRenderCache()
 	rows, _ = buildExternalRows(ext)
 	if hasKind(rows, "reasoning", "") || hasKind(rows, "diff-add", "") ||
 		hasKind(rows, "tool-output", "") {
 		t.Fatalf("mid mode leaked hidden rows: %+v", rows)
 	}
-	if !hasKind(rows, "tool", "Tool edit") || !hasKind(rows, "text", "answer") {
+	if !hasKind(rows, "tool", "edit") || !hasKind(rows, "text", "answer") {
 		t.Fatalf("mid mode missing visible rows: %+v", rows)
 	}
 
@@ -103,9 +104,9 @@ func TestExternalToolStatusMarks(t *testing.T) {
 		}
 	}
 	want := []string{
-		"Tool read filePath=a.go ✔",
-		"Tool edit file=b.go:2 ✘",
-		"Tool bash command=go test",
+		"read filePath=a.go ✔",
+		"edit file=b.go:2 ✘",
+		"bash command=go test",
 	}
 	if len(tools) != len(want) {
 		t.Fatalf("tool rows = %#v, want %#v", tools, want)
@@ -114,6 +115,50 @@ func TestExternalToolStatusMarks(t *testing.T) {
 		if tools[i] != w {
 			t.Fatalf("tool row %d = %q, want %q", i, tools[i], w)
 		}
+	}
+}
+
+func TestExternalToolDetailsToggle(t *testing.T) {
+	ext := newExternalViewState("view-0", "ses_main", "", "main", "", "Main", "build")
+	ext.Parts = []*externalPart{{
+		ID: "call_1", Type: "tool", Tool: "bash", Status: "completed",
+		Input: map[string]any{"command": "echo hi"}, Output: "hi\nthere",
+	}}
+	rows, _ := buildExternalRows(ext)
+	if rows[0].ToolDetails != "open" || rows[0].Text != "bash command=echo hi ✔" {
+		t.Fatalf("full tool head = %+v", rows[0])
+	}
+	if len(rows) != 4 || rows[1].Kind != "tool-output" || rows[2].Kind != "tool-output" {
+		t.Fatalf("full tool details rows = %+v", rows)
+	}
+	if !ext.toggleToolDetails("call_1") {
+		t.Fatal("toggle close failed")
+	}
+	rows, _ = buildExternalRows(ext)
+	if len(rows) != 2 || rows[0].ToolDetails != "closed" ||
+		rows[1].Kind != "status" {
+		t.Fatalf("closed tool rows = %+v", rows)
+	}
+	if !ext.toggleToolDetails("call_1") {
+		t.Fatal("toggle reopen failed")
+	}
+	rows, _ = buildExternalRows(ext)
+	if len(rows) != 4 || rows[0].ToolDetails != "open" {
+		t.Fatalf("reopened tool rows = %+v", rows)
+	}
+	ext.Thinking = "mid"
+	ext.toolDetailState = nil
+	ext.invalidateRenderCache()
+	rows, _ = buildExternalRows(ext)
+	if len(rows) != 2 || rows[0].ToolDetails != "closed" {
+		t.Fatalf("mid auto tool rows = %+v", rows)
+	}
+	if !ext.toggleToolDetails("call_1") {
+		t.Fatal("mid toggle open failed")
+	}
+	rows, _ = buildExternalRows(ext)
+	if len(rows) != 4 || rows[0].ToolDetails != "open" {
+		t.Fatalf("mid opened tool rows = %+v", rows)
 	}
 }
 

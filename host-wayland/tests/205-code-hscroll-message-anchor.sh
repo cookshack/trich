@@ -27,6 +27,7 @@ cat >"$C205_FIXTURE" <<FIX
 {"type":"session.text.ended","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0,"text":"Assistant reply"}}
 {"type":"session.tool.input.started","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_long","name":"bash"}}
 {"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_long","name":"bash","input":{"command":"echo $LONG_CMD"}}}
+{"type":"session.tool.success","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_long","name":"bash","content":[{"type":"text","text":"$LONG_CMD"}]}}
 {"type":"session.idle","data":{"sessionID":"ses_main"}}
 FIX
 "$GO_WRAPPER" --service socket --runtime-dir "$C205_RT" --work "$C205_WORK" \
@@ -147,13 +148,16 @@ function rowCompare(a, b, row) {
   }
   return diff
 }
-// Rows: 0 user, 1 user-meta, 2 assistant text, 3 text-meta, 4 long tool, 5 status.
+// Rows: 0 user, 1 user-meta, 2 assistant text, 3 text-meta, 4 tool head,
+// 5 long tool output, 6 status. Message and tool-head rows anchor; output scrolls.
 if (rowCompare(before, after, 0) !== 0)
   fail('user message row changed under hscroll (leading text clipped)')
 if (rowCompare(before, after, 2) !== 0)
   fail('assistant message row changed under hscroll (leading text clipped)')
-if (rowCompare(before, after, 4) === 0)
-  fail('long tool row did not scroll horizontally')
+if (rowCompare(before, after, 4) !== 0)
+  fail('tool head row changed under hscroll (arrow/handle should anchor)')
+if (rowCompare(before, after, 5) === 0)
+  fail('long tool output row did not scroll horizontally')
 console.log('  Code message rows anchored under horizontal scroll PASS')
 NODE
 if grep -Fq "$C205_TOKEN_VALUE" "$C205_DIR"/*.out "$C205_DIR"/*.err \

@@ -420,7 +420,7 @@ async function testStdioUnified(tempRoot) {
           'subagent view mismatch: ' + JSON.stringify(subView.external))
     check(Array.isArray(mainView.rows) && mainView.rows.length === mainView.lines.length &&
           mainView.rows.every(row => row.id && row.kind && Array.isArray(row.cells) && row.hit) &&
-          mainView.lines.some(l => l.includes('Tool read filePath=parser.go ✔')) &&
+          mainView.lines.some(l => l.includes('read filePath=parser.go ✔')) &&
           mainView.lines.some(l => l.includes('Permission: edit parser.go [id=perm_1]')) &&
           mainView.lines.some(l => l.includes('Question: Choose scope [id=form_1]')),
           'external generic rows/lines/actions missing')

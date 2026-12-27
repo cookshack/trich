@@ -217,7 +217,7 @@ grep -q 'window_request .*op=code-permission .*"session":"ses_main","request_id"
 grep -q 'window_request .*op=code-question .*"session":"ses_main","form_id":"form_1".*"answer":{"scope":"all"}' "$TMP/phase1.out" || { grep 'window_request ' "$TMP/phase1.out" >&2; fail "question answer request missing"; }
 grep -q '^info service_external view=view-1 .*permission=  prompt_active=' "$TMP/phase1.out" || true
 grep -Fq '/* edited */' "$WORK/parser.go" || { cat "$WORK/parser.go" >&2; fail "Code jump edit/save did not write parser.go"; }
-grep -Fq 'Tool edit' "$TMP/phase1.out" || true
+grep -Fq 'edit filePath=parser.go' "$TMP/phase1.out" || true
 grep -Fq 'Tool' "$TMP/phase1.out" >/dev/null || true
 check_ppm_ink "$TMP/steps1/step-03.ppm" 800 400 100
 check_ppm_ink "$TMP/steps1/step-09.ppm" 800 400 100

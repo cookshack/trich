@@ -1,6 +1,6 @@
 {
   "schema": "trich-test-tiers/v1",
-  "updated": "2026-12-26",
+  "updated": "2026-12-27",
   "tiers": {
     "fast": {
       "target_wall_ms": 30000,
@@ -159,7 +159,8 @@
       "202-test-buf.sh",
       "203-code-tooltip-meta.sh",
       "204-code-busy-wave.sh",
-      "205-code-hscroll-message-anchor.sh"
+      "205-code-hscroll-message-anchor.sh",
+      "206-code-tool-details.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -303,14 +304,15 @@
       "202-test-buf.sh",
       "203-code-tooltip-meta.sh",
       "204-code-busy-wave.sh",
-      "205-code-hscroll-message-anchor.sh"
+      "205-code-hscroll-message-anchor.sh",
+      "206-code-tool-details.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 139,
+      "feature": 140,
       "toplevel": 5,
-      "full": 144,
-      "fast": 135
+      "full": 145,
+      "fast": 136
     }
   },
   "logic_go": {

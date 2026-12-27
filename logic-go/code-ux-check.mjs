@@ -499,7 +499,7 @@ async function testFixtureAttention(tempRoot) {
     const toolRow = mainNow.rows.find(row => row.id === 'part:call_diff')
 
     check(toolRow && toolRow.kind === 'tool' &&
-      toolRow.text.startsWith('Tool edit') && toolRow.text.endsWith('✔') &&
+      toolRow.text.startsWith('edit') && toolRow.text.endsWith('✔') &&
       toolRow.text.includes('(+3 -2)') &&
       toolRow.actions && toolRow.actions.some(a => a.op === 'open-file' &&
         a.path === 'parser.go' && a.line === 1),
@@ -540,7 +540,7 @@ async function testFixtureAttention(tempRoot) {
     const toolErrRow = mainNow.rows.find(row => row.id === 'part:call_err:tool-error')
 
     check(toolErrRow && toolErrRow.kind === 'tool-error' &&
-      toolErrRow.text.includes('Tool edit error: edit failed on parser') &&
+      toolErrRow.text.includes('edit error: edit failed on parser') &&
       toolErrRow.actions && toolErrRow.actions.some(a => a.op === 'open-file' &&
         a.path === 'parser.go' && a.line === 1),
       'tool-error row/actions mismatch: ' + JSON.stringify(toolErrRow))

@@ -274,6 +274,7 @@ typedef struct {
   char *kind;
   char *text;
   int64_t time;
+  char *tool_details;
   ServiceRowCell *cells;
   int n_cells;
   int n_actions;

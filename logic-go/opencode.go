@@ -676,6 +676,7 @@ type externalViewState struct {
 	toolStreaming   map[string]bool
 	toolFragments   map[string]string
 	heldPrompts     map[string]string
+	toolDetailState map[string]int8
 	stopped         bool
 
 	// External-stream row cursor/selection (view JSON only, never canonical

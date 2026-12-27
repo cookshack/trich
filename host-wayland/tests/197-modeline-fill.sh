@@ -365,8 +365,16 @@ function checkRow(label, im, ml, theme, scale, opts) {
     fail(label + ' modeline row has no visible ink (text/icons): ' + ml)
   const icon = { x: fnum(ml, 'icon_x'), y: fnum(ml, 'icon_y'),
                  w: fnum(ml, 'icon_w'), h: fnum(ml, 'icon_h') }
-  if (icon.w >= 6 && icon.h >= 6 && countRectNon(im, icon, pal.bg) <= 0)
-    fail(label + ' mode icon not visible: ' + ml)
+  if (icon.w >= 6 && icon.h >= 6) {
+    if (countRectNon(im, icon, pal.bg) <= 0)
+      fail(label + ' mode icon not visible: ' + ml)
+    // Modeline content is padded at top/bottom/left/right within the fill.
+    if (icon.y - p.y < 4 * scale ||
+        (p.y + p.h) - (icon.y + icon.h) < 4 * scale)
+      fail(label + ' mode icon vertical padding too small: ' + ml)
+    if (icon.x - p.x < 8 * scale)
+      fail(label + ' mode icon left padding too small: ' + ml)
+  }
   if (opts && opts.modified) {
     const save = { x: fnum(ml, 'save_x'), y: fnum(ml, 'save_y'),
                    w: fnum(ml, 'save_w'), h: fnum(ml, 'save_h') }
@@ -389,6 +397,8 @@ function checkRow(label, im, ml, theme, scale, opts) {
       fail(label + ' close-x not visible in regular text colour: ' + ml)
     if (countRect(im, cr, pal.err) !== 0)
       fail(label + ' close-x drew red SYN_ERROR pixels: ' + ml)
+    if ((p.x + p.w) - (cr.x + cr.w) < 2 * scale)
+      fail(label + ' modeline right padding too small: ' + ml)
   }
   // Text/label/status outside icon/save/close slots remains visible.
   const slots = [

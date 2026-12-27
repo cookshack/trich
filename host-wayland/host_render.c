@@ -3697,9 +3697,10 @@ static void host_modeline_layout_right(const Host *h, HostModelineGeom *g,
   if (close_w < 2)
     close_w = 2;
   if (g->pane_x1 > g->pane_x0 && g->row_y1 > g->row_y0 &&
-      g->pane_x1 - close_w >= g->text_x + 2 * s) {
+      g->pane_x1 - HOST_MODELINE_PAD_X * s - close_w >=
+          g->text_x + 2 * s) {
     g->close_present = 1;
-    g->close_x = g->pane_x1 - close_w;
+    g->close_x = g->pane_x1 - HOST_MODELINE_PAD_X * s - close_w;
     g->close_y = g->row_y0;
     g->close_w = close_w;
     g->close_h = g->row_y1 - g->row_y0;
@@ -3708,8 +3709,9 @@ static void host_modeline_layout_right(const Host *h, HostModelineGeom *g,
       g->close_x = g->pane_x0;
     }
   }
-  right_limit = g->close_present ? g->close_x - 2 * s
-                                 : g->pane_x1 - 2 * s;
+  right_limit = g->close_present
+                    ? g->close_x - 2 * s
+                    : g->pane_x1 - (2 + HOST_MODELINE_PAD_X) * s;
   if (right_limit < g->text_x)
     right_limit = g->text_x;
   g->text_x1 = right_limit;
@@ -3883,7 +3885,9 @@ static void host_modeline_layout_code(const Host *h, HostModelineGeom *g,
                           &g->code_up_w, &g->code_up_h);
   host_code_ml_rect_clear(&g->code_down_x, &g->code_down_y,
                           &g->code_down_w, &g->code_down_h);
-  right = g->close_present ? g->close_x - 2 * s : g->pane_x1 - 2 * s;
+  right = g->close_present
+              ? g->close_x - 2 * s
+              : g->pane_x1 - (2 + HOST_MODELINE_PAD_X) * s;
   if (right > g->pane_x1)
     right = g->pane_x1;
   icon_size = g->icon_h;
@@ -4050,9 +4054,9 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
       }
     }
   }
-  left = pane_x0 + 4 * s;
+  left = pane_x0 + (4 + HOST_MODELINE_PAD_X) * s;
   sep = s > 0 ? s : 1;
-  icon_size = h->line_h - 6 * s;
+  icon_size = h->line_h - (6 + 2 * HOST_MODELINE_PAD_Y) * s;
   if (icon_size < 6)
     icon_size = 6;
   if (icon_size > line_h - 2 * sep)
@@ -4760,6 +4764,14 @@ static void host_draw_code_ml_icon(Host *h, ShmBuffer *b, int control,
   }
 }
 
+static double host_modeline_baseline(const Host *h,
+                                     const HostModelineGeom *g) {
+  int s = h && h->scale > 0 ? h->scale : 1;
+
+  return (double)g->row_y0 + (double)h->ascent_px -
+         (double)HOST_MODELINE_PAD_Y * (double)s;
+}
+
 static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
                                              const HostModelineGeom *g,
                                              const ServiceViewEntry *e,
@@ -4769,7 +4781,7 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
   int icon_size = g->icon_h;
   int pad = 2 * s;
   int gap = s > 0 ? s : 1;
-  double baseline = (double)g->row_y0 + (double)h->ascent_px;
+  double baseline = host_modeline_baseline(h, g);
   const char *container;
   const char *agent;
   int icx, icy;
@@ -4910,7 +4922,7 @@ void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
                           g->pane_x1, g->row_y1);
   }
   if (label && label[0] && g->text_x1 > g->text_x) {
-    double baseline = (double)g->row_y0 + (double)h->ascent_px;
+    double baseline = host_modeline_baseline(h, g);
 
     shadow = g->row_y0 + h->line_h;
     if (shadow > g->row_y1)
@@ -4925,7 +4937,7 @@ void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
 
     if (host_modeline_fit_tail(dir, g->dir_cols, fit, sizeof(fit)) > 0 &&
         fit[0]) {
-      double baseline = (double)g->row_y0 + (double)h->ascent_px;
+      double baseline = host_modeline_baseline(h, g);
       int hover = host_modeline_dir_hover_seg(h, g);
       int draw_col = 0;
       size_t fit_len = strlen(fit);
@@ -5007,7 +5019,7 @@ void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
       g->busy_cols > 0) {
     char fit[64];
     int cols;
-    double baseline = (double)g->row_y0 + (double)h->ascent_px;
+    double baseline = host_modeline_baseline(h, g);
 
     cols = host_modeline_fit_head(mi->output_modeline, g->busy_cols, fit,
                                   sizeof(fit));
@@ -13344,6 +13356,87 @@ static void host_code_tokens_text(const ServiceViewEntry *ae, char *out,
     snprintf(out, cap, "0%%");
 }
 
+static int host_code_tool_word_char(unsigned char c) {
+  return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
+         (c >= 'a' && c <= 'z') || c == '_' || c == '-';
+}
+
+/* Bred leadingWord(label): a phrase ending at a colon when the label states
+ * one ("shell: ...", "Web search: ...", "Tool call: ..."), else the first
+ * whitespace-delimited word. Used for the clickable/emphasised tool handle. */
+int host_code_tool_word_bytes(const char *s, size_t len) {
+  size_t i = 0;
+  size_t j;
+  size_t k;
+
+  if (!s || len == 0)
+    return 0;
+  while (i < len && host_code_tool_word_char((unsigned char)s[i]))
+    i++;
+  if (i > 0) {
+    if (i < len && s[i] == ':')
+      return (int)(i + 1);
+    if (i + 1 < len && s[i] == ' ') {
+      k = i + 1;
+      j = k;
+      while (j < len && host_code_tool_word_char((unsigned char)s[j]))
+        j++;
+      if (j > k && j < len && s[j] == ':')
+        return (int)(j + 1);
+    }
+  }
+  i = 0;
+  while (i < len && (s[i] == ' ' || s[i] == '\t'))
+    i++;
+  j = i;
+  while (j < len && s[j] != ' ' && s[j] != '\t')
+    j++;
+  return (int)j;
+}
+
+static void host_code_draw_tool_row(Host *h, ShmBuffer *b,
+                                    const char *line_text, size_t line_len,
+                                    double baseline, int text_x0, int clip_y0,
+                                    int text_x1, int clip_y1,
+                                    const ServiceRow *row) {
+  const HostPalette *pal = host_palette(h);
+  const char *details = row && row->tool_details ? row->tool_details : "";
+  int has_details = details[0] != '\0';
+  int open = has_details && strcmp(details, "open") == 0;
+  const char *arrow = has_details
+                          ? (open ? "\xe2\x96\xbe" : "\xe2\x96\xb8")
+                          : "\xe2\x9e\x94";
+  int arrow_cols = display_width_segment(arrow, strlen(arrow), NULL);
+  HostColor arrow_color = has_details ? pal->text_emph : pal->text_primary;
+  double pen;
+  int word_len;
+
+  if (arrow_cols < 1)
+    arrow_cols = 1;
+  draw_text_run(h, b, arrow, strlen(arrow), (double)text_x0, baseline,
+                text_x0, clip_y0, text_x1, clip_y1, arrow_color, 0);
+  pen = (double)text_x0 + (double)(arrow_cols + 1) * h->cell_w;
+  word_len = host_code_tool_word_bytes(line_text, line_len);
+  if (word_len > 0 && (size_t)word_len <= line_len) {
+    int wcols = display_width_segment(line_text, (size_t)word_len, NULL);
+
+    draw_expanded_line_colored(h, b, line_text, (size_t)word_len, pen,
+                               baseline, text_x0, clip_y0, text_x1, clip_y1,
+                               1, NULL, 0, 0, 0, pal->text_emph);
+    pen += (double)wcols * h->cell_w;
+    if ((size_t)word_len < line_len)
+      draw_expanded_line_colored(h, b, line_text + word_len,
+                                 line_len - (size_t)word_len, pen, baseline,
+                                 text_x0, clip_y0, text_x1, clip_y1, 1,
+                                 NULL, 0, 0, 0, pal->text_primary);
+  }
+  else {
+    draw_expanded_line_colored(h, b, line_text, line_len, pen, baseline,
+                               text_x0, clip_y0, text_x1, clip_y1, 1, NULL,
+                               0, 0, 0, pal->text_primary);
+  }
+}
+
 static void host_code_draw_status_row(Host *h, ShmBuffer *b,
                                       const ServiceViewEntry *ae,
                                       double baseline, int text_x0,
@@ -13816,6 +13909,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         int code_meta = 0;
         int code_status = 0;
         int code_user = 0;
+        int code_tool = 0;
         int code_scroll_x = scroll_x;
         int code_text_x = text_x0;
 
@@ -13870,6 +13964,12 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
           }
           else if (line_kind && strcmp(line_kind, "status") == 0) {
             code_status = 1;
+          }
+          else if (line_kind && strcmp(line_kind, "tool") == 0) {
+            code_tool = 1;
+            /* Tool rows anchor their arrow/handle to the pane; long command
+             * summaries clip at the right while output rows still scroll. */
+            code_scroll_x = 0;
           }
           else if (line_kind && strcmp(line_kind, "diff-add") == 0)
             buf_fill_color(b, x0 + 2 * s, body_y0 + r * h->line_h,
@@ -14011,6 +14111,10 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
             host_code_draw_meta_row(h, b, ae, code_row, li, line_kind,
                                     baseline, text_x0, text_x1, x0, x1,
                                     body_y0 + r * h->line_h, s);
+          else if (is_code && code_tool)
+            host_code_draw_tool_row(h, b, line_text, line_len, baseline,
+                                    text_x0, body_y0, text_x1, content_bottom,
+                                    code_row);
           else if (is_code && code_user)
             draw_expanded_line_colored(h, b, line_text, line_len,
                                        (double)code_text_x, baseline, text_x0,
@@ -14028,6 +14132,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
             code_row->n_actions > 0) {
           int chip_col =
               display_width_segment(line_text, line_len, NULL) +
+              (code_tool ? HOST_CODE_TOOL_PREFIX_COLS : 0) +
               HOST_CODE_ACTION_GAP;
           int ai;
 
@@ -18137,6 +18242,7 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
           const ServiceRow *cr = service_entry_row_at(ae, li);
 
           rh = host_visual_hash_str(rh, host_code_line_kind(ae, li));
+          rh = host_visual_hash_str(rh, cr ? cr->tool_details : NULL);
           rh = host_visual_hash_i64(rh, cr ? cr->time : 0);
           rh = host_visual_hash_i64(rh, li == code_sel);
         }

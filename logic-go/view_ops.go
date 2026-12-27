@@ -2617,10 +2617,10 @@ func (s *contextService) handleCodeRowOp(req *JsonVal, id any, audit *auditMeta)
 		action = *v
 	}
 	switch action {
-	case "move", "select", "activate":
+	case "move", "select", "activate", "toggle-details":
 	default:
 		s.respondError(id, "invalid_request",
-			fmt.Sprintf("unknown code-row action: %s (supported: move, select, activate)", TruncBytes(action, 40)),
+			fmt.Sprintf("unknown code-row action: %s (supported: move, select, activate, toggle-details)", TruncBytes(action, 40)),
 			audit, nil)
 		return
 	}
@@ -2698,6 +2698,65 @@ func (s *contextService) handleCodeRowOp(req *JsonVal, id any, audit *auditMeta)
 		return
 	}
 	targetIdx, hasTarget := ext.rowSelectionIndex(rows)
+	if action == "toggle-details" {
+		if rowID != nil {
+			row, ok := findRowByID(rows, *rowID)
+			if !ok {
+				s.respondError(id, "row_not_found",
+					"no row with id "+TruncBytes(*rowID, 120), audit,
+					map[string]any{"view_id": rec.ID, "session": ext.SessionID, "row_id": *rowID})
+				return
+			}
+			targetIdx = row.Row
+		} else if index != nil {
+			if *index >= len(rows) {
+				s.respondError(id, "row_not_found",
+					fmt.Sprintf("row index %d out of range (%d rows)", *index, len(rows)), audit,
+					map[string]any{"view_id": rec.ID, "session": ext.SessionID})
+				return
+			}
+			targetIdx = *index
+		} else if !hasTarget {
+			s.respondError(id, "no_rows", "Code view has no rows", audit,
+				map[string]any{"view_id": rec.ID, "session": ext.SessionID})
+			return
+		}
+		row := rows[targetIdx]
+		if row.Kind != "tool" || row.ToolDetails == "" ||
+			strings.HasPrefix(row.ID, "part:") == false {
+			s.respondError(id, "no_row_action",
+				fmt.Sprintf("row %s (%s) has no toggleable tool details",
+					TruncBytes(row.ID, 120), row.Kind),
+				audit, map[string]any{"view_id": rec.ID, "session": ext.SessionID,
+					"row": row.Row, "row_id": row.ID, "row_kind": row.Kind})
+			return
+		}
+		partID := strings.TrimPrefix(row.ID, "part:")
+		if !ext.toggleToolDetails(partID) {
+			s.respondError(id, "no_row_action",
+				"row "+TruncBytes(row.ID, 120)+" has no toggleable tool details",
+				audit, map[string]any{"view_id": rec.ID, "session": ext.SessionID,
+					"row": row.Row, "row_id": row.ID, "row_kind": row.Kind})
+			return
+		}
+		s.syncContentRevisions()
+		rowsNow, _ := buildExternalRows(ext)
+		ext.reconcileRowSelection(rowsNow)
+		newRow, ok := findRowByID(rowsNow, row.ID)
+		if !ok {
+			if len(rowsNow) > 0 {
+				newRow = rowsNow[0]
+			} else {
+				s.respondError(id, "no_rows", "Code view has no rows", audit, nil)
+				return
+			}
+		}
+		s.seq++
+		snap := s.makeSnapshot(audit)
+		s.respondCodeRow(id, audit, snap, rec, ext, action, newRow,
+			map[string]any{"details": newRow.ToolDetails})
+		return
+	}
 	switch action {
 	case "move":
 		target := targetIdx
