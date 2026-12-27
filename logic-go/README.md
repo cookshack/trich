@@ -529,8 +529,10 @@ canonical relative-path fixtures stay unchanged.
   mutation/text generations and tool-file population only for touched parts so
   external row caches are invalidated per actual content change.
 - `internal/opencodehttp/opencode_http.go` — M3-T6/M4-T1 stdlib opencode v2 HTTP/SSE adapter:
-  `GET /api/event` SSE, `GET /api/session` discovery + `/message` history,
-  `POST /api/session/<id>/prompt` (`delivery:"queue"|"steer"`),
+  `GET /api/event` SSE, `GET /api/session` discovery + `/message` history
+  (paginated via `limit=200` + opaque `cursor.next` up to 64 pages/12,800
+  messages, deduped by id, so sessions over 100 messages keep every prompt and
+  reply across reattach/restart), `POST /api/session/<id>/prompt` (`delivery:"queue"|"steer"`),
   `/interrupt`, `/permission/<rid>/reply` (`{decision}`), `/form/<fid>/reply`
   and `DELETE /form/<fid>`, `/question/<rid>/reply|reject`; Basic/Bearer/raw
   auth from `--opencode-token-env` only; fresh workspace discovery and async
@@ -547,7 +549,8 @@ canonical relative-path fixtures stay unchanged.
   showing the view in the single root (Code external-stream panes pin/follow
   the transcript end while at bottom, unpin when scrolled up, re-pin at the end,
   and prompt/steer jumps to the end; newly shown Code views start pinned while
-  restored panes seed the pin from saved scroll), `history` per pane,
+  restored panes keep their saved scroll while external history reattach is
+  pending and seed the pin from the real transcript once it attaches), `history` per pane,
   `close-buffer` (Trich `close buffer`: remove an editable buffer and all of
   its views, or a Dir listing view and its path/watch indexes, plus pane
   layouts/history, focus and MRU ring entries; other live views get
@@ -1394,7 +1397,11 @@ and compares:
   gates, canonical contract validation, and restore/reattach timing medians.
 - Go unit tests `split_parity_test.go`: duplicate-view scroll/focus/history/
   pane-close/surface-publication targeting and restore round-trip in the single
-  area root.
+  area root; `history_split_restore_test.go`: Code split keeps the transcript
+  rows and bottom-follow pin across vertical/horizontal duplicated panes, and a
+  restored pending Code view keeps its saved pane scroll until reattach settles;
+  `internal/opencodehttp` `TestHTTPAdapterHistoryPagination` covers
+  cursor-paged `/message` history with limit=200, dedupe and terminal page.
 - Go unit tests `add_tab_test.go`/`area_tabs_test.go`/`tab_close_test.go`:
   removed area-tab op structured unsupported no-ops/malformed/stale/read-only
   no-mutation, single implicit layout record and always no-bar `y:0` geometry,

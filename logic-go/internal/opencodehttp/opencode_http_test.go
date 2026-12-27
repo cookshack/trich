@@ -352,3 +352,94 @@ func TestHTTPAdapterAttachMetadataAndHistory(t *testing.T) {
 		t.Fatalf("http attach session info event missing model: %+v", events)
 	}
 }
+
+func TestHTTPAdapterHistoryPagination(t *testing.T) {
+	const token = "pagination-secret"
+	var mu sync.Mutex
+	var queries []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/session/ses_pages":
+			_, _ = w.Write([]byte(`{"data":{"id":"ses_pages","title":"Paged","agent":"build","model":{"id":"m","providerID":"p"}}}`))
+		case "/api/session/ses_pages/message":
+			mu.Lock()
+			queries = append(queries, r.URL.RawQuery)
+			mu.Unlock()
+			q := r.URL.Query()
+			if q.Get("limit") != "200" {
+				t.Errorf("history limit = %q want 200", q.Get("limit"))
+			}
+			switch q.Get("cursor") {
+			case "":
+				if q.Get("order") != "asc" {
+					t.Errorf("first history page order = %q want asc", q.Get("order"))
+				}
+				_, _ = w.Write([]byte(`{"data":[
+					{"id":"u1","type":"user","sessionID":"ses_pages","text":"prompt one","time":{"created":1}},
+					{"id":"a1","type":"assistant","sessionID":"ses_pages","time":{"created":2},"content":[{"type":"text","text":"reply one"}]}
+				],"cursor":{"next":"c1"}}`))
+			case "c1":
+				if q.Get("order") != "" {
+					t.Errorf("cursor page must not combine order: %q", r.URL.RawQuery)
+				}
+				_, _ = w.Write([]byte(`{"data":[
+					{"id":"u1","type":"user","sessionID":"ses_pages","text":"prompt one","time":{"created":1}},
+					{"id":"u2","type":"user","sessionID":"ses_pages","text":"prompt two","time":{"created":3}},
+					{"id":"a2","type":"assistant","sessionID":"ses_pages","time":{"created":4},"content":[{"type":"text","text":"reply two"}]}
+				],"cursor":{"next":"c2"}}`))
+			case "c2":
+				_, _ = w.Write([]byte(`{"data":[],"cursor":{"next":"c2"}}`))
+			default:
+				t.Errorf("unexpected cursor %q", q.Get("cursor"))
+				w.WriteHeader(http.StatusBadRequest)
+			}
+		case "/api/session/ses_pages/permission",
+			"/api/session/ses_pages/form",
+			"/api/session/ses_pages/question":
+			_, _ = w.Write([]byte(`{"data":[]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	a, err := newHTTPOpenCodeAdapterWithRawToken(
+		server.URL, "http-pages", token, t.TempDir(), nil, 0, ocmodel.DefaultOpenCodeImportLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	_, events, err := a.AttachSession("ses_pages")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prompts []string
+	var replies []string
+	for _, ev := range events {
+		switch ev.Type {
+		case "session.inbox.enqueued":
+			if item, ok := ocmodel.MapGet(ev.Data, "item"); ok {
+				if payload, ok := ocmodel.MapGet(item, "payload"); ok {
+					prompts = append(prompts, ocmodel.GetStr(payload, "text"))
+				}
+			}
+		case "session.text.ended":
+			replies = append(replies, ocmodel.GetStr(ev.Data, "text"))
+		}
+	}
+	if strings.Join(prompts, "|") != "prompt one|prompt two" {
+		t.Fatalf("paged user prompts = %#v want both pages deduped/ordered", prompts)
+	}
+	if strings.Join(replies, "|") != "reply one|reply two" {
+		t.Fatalf("paged replies = %#v want both pages ordered", replies)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(queries) != 3 {
+		t.Fatalf("history requests = %#v want 3 (two pages + terminal empty)", queries)
+	}
+}

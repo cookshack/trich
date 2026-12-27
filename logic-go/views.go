@@ -3024,6 +3024,13 @@ func (vm *viewManager) syncCodeFollowBottom(core *SliceCore, viewports map[strin
 		if rec == nil || rec.Kind != viewKindExternal || rec.External == nil {
 			continue
 		}
+		if rec.External.Reattach == "pending" {
+			// A restored transcript is waiting for async history replay; its
+			// current row count is only the placeholder. Preserve the saved
+			// scroll and seed follow-bottom from the real transcript once
+			// reattach settles.
+			continue
+		}
 		vp := viewports[p.ID]
 		if vp == nil || vp.Rows < 1 {
 			continue

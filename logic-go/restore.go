@@ -3572,6 +3572,16 @@ func (s *contextService) clampRestoredPaneScroll() {
 			if rec.Kind == viewKindProcesses {
 				continue
 			}
+			if rec.Kind == viewKindExternal && rec.External != nil &&
+				rec.External.Reattach == "pending" {
+				// External transcript rows are not persisted; the placeholder has
+				// only a couple of rows until async history replay completes.
+				// Keep the saved scroll bounded so it is not clamped to 0 here.
+				if p.ScrollY > builtinMaxScroll {
+					p.ScrollY = builtinMaxScroll
+				}
+				continue
+			}
 			if rec.Kind == viewKindBuiltin && (rec.Builtin == nil || rec.Builtin.LineCount <= 0) {
 				if p.ScrollY > builtinMaxScroll {
 					p.ScrollY = builtinMaxScroll

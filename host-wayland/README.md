@@ -1724,8 +1724,12 @@ width/rewrap changes keep a pinned pane at the new transcript end, scrolling up
 unpins and preserves the reading position as more rows arrive, reaching the end
 re-pins, and submitting a prompt/steer jumps every pane showing that Code view
 to the end and keeps following the reply. A newly shown Code view starts pinned
-at the end; restored panes seed the pin from their saved scroll position so a
-reader who was scrolled up stays there. Code tool rows
+at the end; split panes duplicate the Code view with the transcript rows intact
+and pinned at the end, while an unpinned source pane keeps its reading position
+independent of the new pane. Restored panes preserve their saved scroll while
+external history reattach is pending and seed the pin from the saved position
+once the real transcript rows arrive, so a reader who was scrolled up stays
+there. Code tool rows
 use Bred's end marks instead of a bracketed status word (`[completed]`): ` ✔`
 after completed/done calls, ` ✘` on error/failed calls (or a part carrying an
 error), and no mark while pending/running, matching Bred's

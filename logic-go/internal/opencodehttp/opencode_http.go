@@ -892,17 +892,63 @@ func (a *httpOpenCodeAdapter) discover() {
 	a.setDiscoveryCounts(discovered, len(sessions))
 }
 
+const (
+	historyMessagePageLimit = 200
+	historyMaxPages         = 64
+)
+
+// fetchHistoryMessages pages through the bounded opencode /message endpoint.
+// A single request caps at 200 messages; sessions longer than that need the
+// opaque cursor.next continuation (and must not combine cursor with order) or
+// older prompts/assistant replies silently disappear on reattach/restart.
+func (a *httpOpenCodeAdapter) fetchHistoryMessages(sid string) ([]map[string]any, error) {
+	messages := []map[string]any{}
+	seen := map[string]bool{}
+	cursor := ""
+	for page := 0; page < historyMaxPages; page++ {
+		path := "/session/" + url.PathEscape(sid) + "/message?limit=" +
+			strconv.Itoa(historyMessagePageLimit)
+		if cursor == "" {
+			path += "&order=asc"
+		} else {
+			path += "&cursor=" + url.QueryEscape(cursor)
+		}
+		res, err := a.getJSON(path)
+		if err != nil {
+			return nil, err
+		}
+		rawList, _ := res["data"].([]any)
+		added := 0
+		for _, it := range rawList {
+			m, ok := it.(map[string]any)
+			if !ok {
+				continue
+			}
+			if id := ocmodel.GetStr(m, "id"); id != "" {
+				if seen[id] {
+					continue
+				}
+				seen[id] = true
+			}
+			messages = append(messages, m)
+			added++
+		}
+		next := ""
+		if cm, ok := res["cursor"].(map[string]any); ok {
+			next = ocmodel.GetStr(cm, "next")
+		}
+		if next == "" || next == cursor || added == 0 {
+			break
+		}
+		cursor = next
+	}
+	return messages, nil
+}
+
 func (a *httpOpenCodeAdapter) collectHistoryEvents(sid string) ([]ocmodel.OpenCodeEvent, error) {
-	res, err := a.getJSON("/session/" + url.PathEscape(sid) + "/message?limit=100&order=asc")
+	messages, err := a.fetchHistoryMessages(sid)
 	if err != nil {
 		return nil, err
-	}
-	rawList, _ := res["data"].([]any)
-	messages := make([]map[string]any, 0, len(rawList))
-	for _, it := range rawList {
-		if m, ok := it.(map[string]any); ok {
-			messages = append(messages, m)
-		}
 	}
 	sort.SliceStable(messages, func(i, j int) bool {
 		ti, tj := mapGetTime(messages[i]), mapGetTime(messages[j])
