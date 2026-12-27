@@ -304,7 +304,7 @@ service options (used when starting a new service):
   --opencode-token-env VAR env var holding the opencode bearer token name
   --opencode-supervisor PATH  supervisor script path (passed through)
   --opencode-runtime-kind auto|docker|podman  container runtime kind (default: auto)
-  --opencode-image NAME    container image name (default: opencode-bred)
+  --opencode-image NAME    container image name (default: trich-code)
   --opencode-mounts-extra FILE  extra container mounts config file (JSON array
                            of path strings or {path,ro,value} entries); merged
                            with the profile's code.mounts.extra option with

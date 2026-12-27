@@ -23,7 +23,7 @@ func TestSupervisorBuildArgsMountsExtraFlags(t *testing.T) {
 	extraPath := "/tmp/profile-mounts-extra.json"
 	c := &supervisorClient{
 		path: "/tmp/trich-opencode",
-		cfg:  containerConfig{mountsExtra: extraPath, runtimeKind: "auto", image: "opencode-bred"},
+		cfg:  containerConfig{mountsExtra: extraPath, runtimeKind: "auto", image: "trich-code"},
 	}
 	req := containerSupervisorRequest{
 		Schema:      "trich-opencode-buffer-request/v1",
@@ -34,7 +34,7 @@ func TestSupervisorBuildArgsMountsExtraFlags(t *testing.T) {
 		Work:        "/tmp/work",
 		Mounts:      []containerMount{{Path: "/tmp/a", Ro: 0}, {Path: "/tmp/b", Ro: 1}},
 		MountsHash:  mountsHash([]containerMount{{Path: "/tmp/a", Ro: 0}, {Path: "/tmp/b", Ro: 1}}),
-		Image:       "opencode-bred",
+		Image:       "trich-code",
 	}
 
 	for _, action := range []string{"ensure", "resume"} {

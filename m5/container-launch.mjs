@@ -324,7 +324,7 @@ export async function startOpenCodeContainer(opts = {}) {
   const containerSwap = opts.swap || Process.env.TRICH_CODE_SWAP || containerMemory
   const containerPids = String(opts.pids || Process.env.TRICH_CODE_PIDS ||
     DEFAULT_CONTAINER_PIDS)
-  // Keep the image ENTRYPOINT (opencode-bred uses tini as PID 1), so do not
+  // Keep the image ENTRYPOINT (trich-code uses tini as PID 1), so do not
   // pass --entrypoint or --init here; any future entrypoint override must
   // request runtime init to preserve PID 1 reaping.
   const runArgs = [

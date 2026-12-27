@@ -2638,8 +2638,8 @@ typedef struct {
 /* Bred Util.iconAgent() Unicode symbol (U+26A1) shown beside agent names. */
 #define HOST_CODE_AGENT_GLYPH "\xE2\x9A\xA1"
 #define HOST_CODE_TOOL_PREFIX_COLS 2
-/* OpenCode package version shown at the right of Bred's Code under-bar
- * (ext/code/lib/opencode/version.json). */
+/* OpenCode package version shown at the right of the Code under-bar
+ * (docker/opencode/opencode-version.json). */
 #define HOST_OPENCODE_VERSION "2.4.4"
 
 /* Per-pane modeline row geometry (physical pixels) shared by drawing, logs

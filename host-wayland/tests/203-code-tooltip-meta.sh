@@ -616,7 +616,7 @@ for (let y = geom.statusRowY0; y < geom.statusRowY1; y++) {
 if (tokenInk < 10 || tokenMaxX < geom.tokenX1 - 2 * cell)
   fail('bottom-right token/context strip ink missing: ink=' + tokenInk +
        ' maxX=' + tokenMaxX + ' region=' + geom.tokenX0 + '..' + geom.tokenX1)
-// OpenCode version (Bred ext/code/lib/opencode/version.json) sits just left of
+// OpenCode version (docker/opencode/opencode-version.json) sits just left of
 // the token strip in plain text colour.
 let versionInk = 0, versionMinX = 99999, versionMaxX = -1
 for (let y = geom.statusRowY0; y < geom.statusRowY1; y++) {

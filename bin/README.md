@@ -376,7 +376,7 @@ Durability behavior:
 
 A plain `./bin/trich` automatically uses Trich-style
 per-buffer Code containers on a host with Docker/Podman and the
-`opencode-bred` image: unless an explicit `--opencode-supervisor PATH` or
+`trich-code` image: unless an explicit `--opencode-supervisor PATH` or
 `TRICH_OPENCODE_SUPERVISOR` is supplied, the launcher resolves the checkout's
 `bin/trich-opencode` helper, validates it as a regular executable
 file (symlinks/non-regular/non-executable are refused without running them),
@@ -391,6 +391,26 @@ structured `supervisor_unavailable` with no mutation. `--opencode-url` and
 `--opencode-fixture` remain explicit static/manual/test fallbacks and keep
 precedence for normal creates when configured.
 
+The dev/Code container image is Trich-owned and builds as `trich-code` from the
+repository root (`docker build -f docker/opencode/Dockerfile -t trich-code .`).
+`bin/oc-ensure` checks the image inspect state, `.oc-stamp`, and the tracked
+image inputs (including `docker/opencode/`, `bin/trich-subsession*.mjs`,
+`.dockerignore`) and rebuilds from that
+context when needed. `.dockerignore` is an allowlist so `.git`, `out/`, runtime
+state/restores, credentials, logs, caches and untracked files never enter the
+Docker build context. `docker/opencode/opencode-version.json` is the
+Trich-owned OpenCode CLI/client version source used by the Dockerfile and
+`bin/trich-mounts.mjs` default data-dir resolution.
+
+`@opencode/client` is installed into the image from the pinned
+`docker/opencode/package.json`/`package-lock.json` manifest
+(`npm ci --prefix /opt/trich --omit=dev --ignore-scripts`), not vendored into
+git; `node_modules/` stays ignored. The image bakes
+`bin/trich-subsession.mjs` and `bin/trich-subsession-lib.mjs` at
+`/opt/trich/bin/`, and `/usr/local/bin/subsession` executes that baked helper.
+Persisted metadata recording the pre-rename `opencode-bred` image remains
+reusable/stoppable as a legacy alias; fresh starts migrate it to `trich-code`.
+
 Container names are compact and Bred-like: per-buffer containers are
 `trich-code-<7-digit owner token>-<buffer token>` (generated `buf-N` ids use
 just `N`, so a typical name is `trich-code-1234567-1`), and legacy runtime
@@ -402,7 +422,7 @@ for reuse/status/resume/stop/prune (with the same label and identity checks);
 stale old containers are replaced, and fresh containers always use the compact
 name. Old `trich-opencode-...` names also remain scannable for cleanup/prune.
 
-Container PID 1 init rule: default runs of the `opencode-bred` image keep its
+Container PID 1 init rule: default runs of the `trich-code` image keep its
 `ENTRYPOINT ["/usr/bin/tini", "--", "opencode"]` as PID 1 and pass no runtime
 `--init` (no double init). Docker/Podman `--entrypoint` replaces that image
 entrypoint, so every launch path that overrides it — `bin/codesh

@@ -1,0 +1,39 @@
+#!/bin/bash
+set -euo pipefail
+
+# Ensure the trich-code container image is current; build it if the tracked
+# image inputs or Dockerfile changed since the last build. Idempotent and fast
+# when nothing changed. Build context is the repository root so the Dockerfile
+# can copy both docker/opencode/ assets and the subsession scripts from bin/;
+# .dockerignore keeps everything outside that allowlist out of the context.
+
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+STAMP="$DIR/.oc-stamp"
+IMAGE="trich-code"
+
+needs_build=0
+docker image inspect "$IMAGE" >/dev/null 2>&1 || needs_build=1
+if [ "$needs_build" = 0 ] && [ ! -f "$STAMP" ]; then
+  needs_build=1
+fi
+if [ "$needs_build" = 0 ]; then
+  for input in \
+    "$DIR/docker/opencode" \
+    "$DIR/bin/trich-subsession.mjs" \
+    "$DIR/bin/trich-subsession-lib.mjs" \
+    "$DIR/.dockerignore"; do
+    if [ ! -e "$input" ] \
+       || [ -n "$(find "$input" -newer "$STAMP" -print -quit 2>/dev/null || true)" ]; then
+      needs_build=1
+      break
+    fi
+  done
+fi
+
+if [ "$needs_build" = 1 ]; then
+  docker build --progress=plain \
+    -f "$DIR/docker/opencode/Dockerfile" \
+    -t "$IMAGE" \
+    "$DIR" >&2
+  touch "$STAMP"
+fi

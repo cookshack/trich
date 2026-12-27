@@ -1593,11 +1593,7 @@ function loadSelected
 function defaultDataDir
 (workingDir, home)
 {
-  const electronRoot = Process.env.TRICH_ELECTRON_ROOT
-                         ? Path.resolve(Process.env.TRICH_ELECTRON_ROOT)
-                         : Path.join(Os.homedir(), 'src', 'bred')
-  const versionFile = Path.join(electronRoot, 'ext/code/lib/opencode/version.json')
-  const packageFile = Path.join(electronRoot, 'ext/code/package.json')
+  const versionFile = Path.resolve(HERE, '..', 'docker', 'opencode', 'opencode-version.json')
   let version
 
   try {
@@ -1608,20 +1604,9 @@ function defaultDataDir
   }
   catch {
   }
-  if (version == null) {
-    try {
-      const pkg = JSON.parse(Fs.readFileSync(packageFile, 'utf8'))
-      const dep = pkg.dependencies && pkg.dependencies['@opencode/client']
-
-      if (typeof dep == 'string' && dep.length > 0)
-        version = dep
-    }
-    catch {
-    }
-  }
   if (version == null)
     throw new CliError('missing --data-dir and cannot resolve OpenCode version from ' +
-                       versionFile + ' or ' + packageFile, 2)
+                       versionFile, 2)
   return validateMountPath(home + '/.local/state/trich/code-data-' + version + workingDir,
                            '--data-dir default', home)
 }

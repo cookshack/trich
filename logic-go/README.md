@@ -1576,7 +1576,7 @@ manifest adapters remain the explicit manual/test fallback and keep precedence.
   auth headers, and Basic/Bearer credentials from surfaced errors; the
   supervisor request schema is `trich-opencode-buffer-request/v1` with
   `ensure`/`resume`/`stop`/`status`/`logs`/`candidates` actions. `--opencode-runtime-kind
-  auto|docker|podman`, `--opencode-image NAME` (default `opencode-bred`),
+  auto|docker|podman`, `--opencode-image NAME` (default `trich-code`),
   `--opencode-mounts-extra FILE`, and `--opencode-container-timeout-ms N`
   (default 120000) configure helper args; runtime dir comes from
   `TRICH_OPENCODE_RUNTIME` or the repo `out/session` default.

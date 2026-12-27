@@ -992,7 +992,7 @@ async function main() {
       alphaEnsure.request.mounts.length === 1 &&
       alphaEnsure.request.mounts[ 0 ].path === extraA &&
       alphaEnsure.request.mounts[ 0 ].ro === 1 &&
-      alphaEnsure.request.image === 'opencode-bred' &&
+      alphaEnsure.request.image === 'trich-code' &&
       alphaEnsure.request.runtime_kind === 'auto',
       'alpha ensure request mismatch: ' + JSON.stringify(alphaEnsure))
     check(betaEnsure.request.work === Fs.realpathSync(sub) &&

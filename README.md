@@ -36,8 +36,8 @@ Start here:
 Run `bin/trich-fetch-icons` once after checkout to fetch the ignored mode-icon
 font into `host-wayland/assets/` (see `bin/README.md`).
 
-For opt-in legacy Electron oracle work and container-image helpers, the
-external Electron Bred checkout defaults to `~/src/bred` (override with
+For opt-in legacy Electron oracle work and benchmark baselines, the external
+Electron Bred checkout defaults to `~/src/bred` (override with
 `TRICH_ELECTRON_ROOT`); the default `trich` flows need no Electron checkout.
 
 Native options use two versioned JSON `opt` layers (schema

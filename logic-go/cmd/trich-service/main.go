@@ -122,7 +122,7 @@ func protocolMain(args []string, defaultVersion int) int {
 	importLimitSet := false
 	ocOpts := logic.OpenCodeAdapterOptions{
 		RuntimeKind:        "auto",
-		Image:              "opencode-bred",
+		Image:              "trich-code",
 		ContainerTimeoutMs: logic.DefaultContainerTimeoutMs,
 		ImportLimit:        logic.DefaultOpenCodeImportLimit,
 	}

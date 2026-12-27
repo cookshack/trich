@@ -908,15 +908,8 @@ ok(h2.mounts.some(m => m.src == W2 + '/agents') == false, 'missing agents omitte
 ok(h2.mounts.some(m => m.src == H2 + '/.gitignore' && m.dest == '/home/matt/.gitignore'
                          && m.ro == 1), 'gitignore matches unconditional oracle mount')
 
-let version
-try {
-  version = JSON.parse(Fs.readFileSync(
-    Path.join(env.ELECTRON_ROOT, 'ext/code/lib/opencode/version.json'), 'utf8')).version
-}
-catch {
-  version = JSON.parse(Fs.readFileSync(
-    Path.join(env.ELECTRON_ROOT, 'ext/code/package.json'), 'utf8')).dependencies['@opencode/client']
-}
+const version = JSON.parse(Fs.readFileSync(
+  Path.join(env.ROOT, 'docker/opencode/opencode-version.json'), 'utf8')).version
 ok(typeof version == 'string' && version.length > 0, 'resolved OpenCode version')
 const defaultData = H + '/.local/state/trich/code-data-' + version + W
 const defaultAuth = H + '/.local/share/opencode/auth.json'

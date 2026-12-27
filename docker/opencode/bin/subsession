@@ -1,0 +1,6 @@
+#!/bin/sh
+# Launch a subsession: a child session of the chat that runs this, visible as a
+# tab and an Assist row. A named command on PATH; the implementation is baked
+# into the image at /opt/trich/bin/trich-subsession.mjs so it works in every
+# mounted workspace and does not depend on an external checkout.
+exec node /opt/trich/bin/trich-subsession.mjs "$@"

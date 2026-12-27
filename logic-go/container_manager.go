@@ -235,7 +235,7 @@ func (s *contextService) configureContainers(opts OpenCodeAdapterOptions) {
 		cfg.runtimeKind = "auto"
 	}
 	if cfg.image == "" {
-		cfg.image = "opencode-bred"
+		cfg.image = "trich-code"
 	}
 	s.containerCfg = cfg
 	s.supervisor = newSupervisorClient(cfg)

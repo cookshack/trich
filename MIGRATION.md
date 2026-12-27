@@ -14,9 +14,17 @@ no rewritten pre-split git history.
   under `~/.config/trich/`, `~/.local/state/trich/`, and `<repo>/out/`; Go
   module `trich`; schemas `trich-*`; app env `TRICH_*`; worktree branches
   `agent/trich-*`.
-- `BRED_WORKSPACE`, `BRED_WORKTREE_ROOT`, the external `opencode-bred` Docker
-  image, and Electron Bred's `js/`/`css/`/`ext/` paths keep their old names
-  because they are external harness/image/oracle contracts.
+- `BRED_WORKSPACE`, `BRED_WORKTREE_ROOT`, and Electron Bred's
+  `js/`/`css/`/`ext/` paths keep their old names because they are external
+  harness/oracle contracts.
+- The dev/Code container image build context moved here (`docker/opencode/`,
+  `bin/oc-ensure`, `docker/opencode/opencode-version.json`) and builds as
+  `trich-code` from the repo-root context with `.dockerignore` allowlisting only
+  image inputs. Existing persisted metadata with image `opencode-bred` is
+  treated as a legacy alias and migrates to `trich-code` on fresh start. The
+  `subsession` helper (`bin/trich-subsession.mjs`/`-lib.mjs`) is baked into the
+  image with `@opencode/client` installed from the pinned
+  `docker/opencode/package-lock.json` rather than vendored into git.
 
 ## External Electron Bred dependency
 
@@ -24,12 +32,11 @@ The Electron Bred checkout (default `~/src/bred`, overridable with
 `TRICH_ELECTRON_ROOT`) is only needed for:
 
 - opt-in Electron oracle replay (`oracle/run.mjs --legacy|--update`),
-- Electron benchmark baselines (`bench/bench.mjs --target electron-bred`),
-- `ext/code` mount-version metadata and the dev container (`docker/opencode`,
-  `bin/oc-ensure`).
+- Electron benchmark baselines (`bench/bench.mjs --target electron-bred`).
 
-Default `trich` builds, tests, and launches do not need Node/Electron or that
-checkout.
+The dev container image, OpenCode version metadata, and subsession helper are
+now owned here. Default `trich` builds, tests, and launches do not need
+Node/Electron or that checkout.
 
 ## Known follow-ups
 

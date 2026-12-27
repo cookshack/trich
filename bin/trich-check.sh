@@ -3440,7 +3440,7 @@ echo "fake-docker-secret-sentinel" >&2
 if [ -n "${FAKE_DOCKER_FAIL:-}" ]; then
   exit 1
 fi
-if [ "$1" = "image" ] && [ "$2" = "inspect" ] && [ "$3" = "opencode-bred" ]; then
+if [ "$1" = "image" ] && [ "$2" = "inspect" ] && [ "$3" = "trich-code" ]; then
   exit 0
 fi
 exit 9
@@ -3459,10 +3459,10 @@ set -e
 [ "$rc" -eq 0 ] || fail "doctor fake docker exit $rc != 0"
 grep -q '^\[ok\] container runtime: docker (' "$TMP/doctor-ct-fake.out" \
   || fail "doctor fake docker runtime ok missing"
-grep -q '^\[ok\] container image: present (opencode-bred via docker)' \
+grep -q '^\[ok\] container image: present (trich-code via docker)' \
   "$TMP/doctor-ct-fake.out" || fail "doctor fake docker image present missing"
 grep -q '^doctor: ok ' "$TMP/doctor-ct-fake.out" || fail "doctor fake docker summary not ok"
-[ "$(cat "$CT_FAKE_LOG")" = "image inspect opencode-bred" ] \
+[ "$(cat "$CT_FAKE_LOG")" = "image inspect trich-code" ] \
   || fail "doctor fake docker did not run bounded read-only image inspect"
 if grep -Fq 'fake-docker-secret-sentinel' \
     "$TMP/doctor-ct-fake.out" "$TMP/doctor-ct-fake.err"; then

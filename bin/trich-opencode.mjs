@@ -2,7 +2,7 @@
 
 // M8-T1 Trich-style Docker/Podman opencode supervisor for trich.
 //
-// Starts or reuses one opencode-bred container per native context/runtime,
+// Starts or reuses one trich-code container per native context/runtime,
 // then launches trich attached to its loopback opencode HTTP server.
 // The container outlives the host window; `stop` owns cleanup. Secrets
 // (OPENCODE_PASSWORD and the derived Basic auth / TRICH_OPENCODE_AUTH) are
@@ -25,7 +25,19 @@ const ROOT = Path.resolve(HERE, '..')
 const DEFAULT_RUNTIME = Path.join(Process.env.XDG_STATE_HOME || Path.join(Process.env.HOME || '/home/matt', '.local', 'state'),
                                  'trich', 'opencode')
 const DEFAULT_NATIVE_BIN = Path.join(HERE, 'trich')
-const DEFAULT_IMAGE = 'opencode-bred'
+const DEFAULT_IMAGE = 'trich-code'
+const LEGACY_DEFAULT_IMAGE = 'opencode-bred'
+
+// Pre-rename metadata/containers may still record the old image name. Treat it
+// as an alias for the default image so existing buffers remain reusable/stoppable
+// and fresh starts migrate to trich-code.
+function normalizeImageName(image) {
+  return image == LEGACY_DEFAULT_IMAGE ? DEFAULT_IMAGE : image
+}
+
+function imagesEquivalent(a, b) {
+  return normalizeImageName(a) == normalizeImageName(b)
+}
 const CONTAINER_PORT = 4096
 const DEFAULT_CONTAINER_MEMORY = '8g'
 const DEFAULT_CONTAINER_PIDS = '4096'
@@ -86,7 +98,7 @@ function usage() {
   return `usage: trich-opencode <command> [options]
        trich-opencode buffer <subcommand> [options]
 
-One opencode-bred container per native runtime/context in legacy mode, or one
+One ${DEFAULT_IMAGE} container per native runtime/context in legacy mode, or one
 per Code buffer (--buffer-id/--workspace-id) with per-buffer mount selection.
 
 commands:
@@ -1736,16 +1748,29 @@ function touchFile(path) {
   Fs.closeSync(fd)
 }
 
-function contextDirNewerThan(contextDir, stampPath) {
-  let stampMs = 0
+function imageInputPaths() {
+  return [
+    Path.join(ROOT, 'docker', 'opencode'),
+    Path.join(ROOT, 'bin', 'trich-subsession.mjs'),
+    Path.join(ROOT, 'bin', 'trich-subsession-lib.mjs'),
+    Path.join(ROOT, '.dockerignore'),
+  ]
+}
+
+function pathNewerThan(path, stampMs) {
+  let st
 
   try {
-    stampMs = Fs.statSync(stampPath).mtimeMs
+    st = Fs.statSync(path)
   }
   catch {
-    return true
+    return false
   }
-  const stack = [ contextDir ]
+  if (st.mtimeMs > stampMs)
+    return true
+  if (st.isDirectory() == false)
+    return false
+  const stack = [ path ]
 
   while (stack.length > 0) {
     const dir = stack.pop()
@@ -1761,9 +1786,9 @@ function contextDirNewerThan(contextDir, stampPath) {
       const p = Path.join(dir, entry.name)
 
       try {
-        const st = Fs.statSync(p)
+        const est = Fs.statSync(p)
 
-        if (st.mtimeMs > stampMs)
+        if (est.mtimeMs > stampMs)
           return true
         if (entry.isDirectory())
           stack.push(p)
@@ -1775,53 +1800,68 @@ function contextDirNewerThan(contextDir, stampPath) {
   return false
 }
 
-function electronRepoRoot() {
-  return Process.env.TRICH_ELECTRON_ROOT
-           ? Path.resolve(Process.env.TRICH_ELECTRON_ROOT)
-           : Path.join(Os.homedir(), 'src', 'bred')
+function imageInputsNewerThan(stampPath) {
+  let stampMs = 0
+
+  try {
+    stampMs = Fs.statSync(stampPath).mtimeMs
+  }
+  catch {
+    return true
+  }
+  for (const input of imageInputPaths()) {
+    if (Fs.existsSync(input) == false)
+      return true
+    if (pathNewerThan(input, stampMs))
+      return true
+  }
+  return false
 }
 
-function ensureImageDirect(kind, rtPath, image, contextDir, buildOutput) {
+function ensureImageDirect(kind, rtPath, image, buildOutput) {
   const stampPath = Path.join(ROOT, '.oc-stamp')
+  const targetImage = normalizeImageName(image)
+  const dockerfile = Path.join(ROOT, 'docker', 'opencode', 'Dockerfile')
   let needs = false
-  const inspect = runRuntime(rtPath, [ 'image', 'inspect', image ], { timeoutMs: 30000 })
+  const inspect = runRuntime(rtPath, [ 'image', 'inspect', targetImage ], { timeoutMs: 30000 })
 
   if (inspect.status != 0)
     needs = true
   else if (Fs.existsSync(stampPath) == false)
     needs = true
-  else if (contextDirNewerThan(contextDir, stampPath))
+  else if (imageInputsNewerThan(stampPath))
     needs = true
   if (needs == false)
     return { ok: true, output: '' }
   const build = runRuntime(rtPath,
-    [ 'build', '--progress=plain', '-t', image, contextDir ], { timeoutMs: null })
+    [ 'build', '--progress=plain', '-f', dockerfile, '-t', targetImage, ROOT ],
+    { timeoutMs: null })
 
   buildOutput.push(((build.stdout || '') + (build.stderr || '')))
   if (build.status != 0) {
     const text = redact((build.stderr || '') + (build.stdout || '')).trim()
     const tail = text.length > 800 ? text.slice(-800) : text
 
-    throw new CliError('image ensure failed: ' + kind + ' build -t ' + image + ' ' + contextDir
-                       + ' (exit ' + String(build.status) + ')'
+    throw new CliError('image ensure failed: ' + kind + ' build -t ' + targetImage
+                       + ' -f ' + dockerfile + ' ' + ROOT + ' (exit ' + String(build.status) + ')'
                        + (tail ? ': ' + tail : '')
-                       + '; build with: make oc (or ' + kind + ' build -t ' + image + ' docker/opencode/)',
-                       1)
+                       + '; build with: bin/oc-ensure (or ' + kind + ' build -f docker/opencode/Dockerfile -t '
+                       + targetImage + ' .)', 1)
   }
   touchFile(stampPath)
   return { ok: true, output: '' }
 }
 
 function ensureImage(rt, image, output) {
-  if (image != DEFAULT_IMAGE)
+  const targetImage = normalizeImageName(image)
+
+  if (targetImage != DEFAULT_IMAGE)
     return
-  const electronRoot = electronRepoRoot()
-  const contextDir = Path.join(electronRoot, 'docker', 'opencode')
-  const ensureScript = Path.join(electronRoot, 'bin', 'oc-ensure')
+  const ensureScript = Path.join(ROOT, 'bin', 'oc-ensure')
 
   if (rt.kind == 'docker' && Fs.existsSync(ensureScript)) {
     const r = spawnSync(ensureScript, [], {
-      cwd: electronRoot,
+      cwd: ROOT,
       env: { ...Process.env, TRICH_ROOT: ROOT },
       encoding: 'utf8',
       maxBuffer: 16 * 1024 * 1024,
@@ -1829,8 +1869,8 @@ function ensureImage(rt, image, output) {
 
     if (r.error) {
       throw new CliError('image ensure failed via bin/oc-ensure: ' + redact(r.error.message)
-                         + '; build with: make oc (or docker build -t ' + image
-                         + ' docker/opencode/)', 1)
+                         + '; build with: bin/oc-ensure (or docker build -f docker/opencode/Dockerfile -t '
+                         + targetImage + ' .)', 1)
     }
     if (r.stdout)
       output.push(r.stdout)
@@ -1842,14 +1882,14 @@ function ensureImage(rt, image, output) {
 
       throw new CliError('image ensure failed via bin/oc-ensure (exit ' + String(r.status) + ')'
                          + (tail ? ': ' + tail : '')
-                         + '; build with: make oc (or docker build -t ' + image
-                         + ' docker/opencode/)', 1)
+                         + '; build with: bin/oc-ensure (or docker build -f docker/opencode/Dockerfile -t '
+                         + targetImage + ' .)', 1)
     }
     return
   }
   const directOutput = []
 
-  ensureImageDirect(rt.kind, rt.path, image, contextDir, directOutput)
+  ensureImageDirect(rt.kind, rt.path, targetImage, directOutput)
   for (const part of directOutput)
     output.push(part)
 }
@@ -2720,6 +2760,7 @@ function parseContainerArgs(argv, mode) {
   if (opts.contextId == null || opts.contextId.length == 0
       || /[\u0000-\u001f\u007f]/.test(opts.contextId))
     throw new CliError('--context-id must be a non-empty string without control characters', 2)
+  opts.image = normalizeImageName(opts.image)
   return opts
 }
 
@@ -3119,7 +3160,7 @@ async function runCmd(opts) {
         metaMismatch('context', meta.context, context, runtime)
       if (meta.work != work)
         metaMismatch('work', meta.work, work, runtime)
-      if (meta.image != image)
+      if (!imagesEquivalent(meta.image, image))
         metaMismatch('image', meta.image, image, runtime)
       if (opts.port != null && meta.port != opts.port)
         metaMismatch('port', String(meta.port), String(opts.port), runtime)
@@ -3569,7 +3610,7 @@ async function ensureBufferCore(opts, spec) {
         metaMismatchBuffer('auth-path', meta.auth_path, spec.authReq.path, runtime, bufferId)
       if (meta.home != home)
         metaMismatchBuffer('home', meta.home, home, runtime, bufferId)
-      if (meta.image != image)
+      if (!imagesEquivalent(meta.image, image))
         metaMismatchBuffer('image', meta.image, image, runtime, bufferId)
       if (meta.opencode_bin_present && (meta.opencode_bin || '') != (opts.opencodeBin || ''))
         metaMismatchBuffer('opencode-bin', meta.opencode_bin || '', opts.opencodeBin || '',
@@ -5383,9 +5424,10 @@ async function startBufferFromResumeSpec(meta, rt, runtime, metadataDir, placeho
   registerHostAuthSecrets()
   registerAuthSecretsForPath(meta.auth_path)
   const rhash = runtimeHash(runtime)
+  const image = normalizeImageName(meta.image)
   const ensureOutput = []
 
-  ensureImage(rt, meta.image, ensureOutput)
+  ensureImage(rt, image, ensureOutput)
   ensurePrivateDir(runtime, 'runtime dir')
   ensurePrivateDir(Path.join(runtime, 'opencode'), 'opencode metadata dir')
   ensurePrivateDir(Path.join(runtime, 'opencode', 'buffers'), 'buffer metadata root')
@@ -5431,12 +5473,12 @@ async function startBufferFromResumeSpec(meta, rt, runtime, metadataDir, placeho
     config,
     tz: resolveTz(),
     opencodeBin: meta.opencode_bin ? meta.opencode_bin : null,
-    image: meta.image,
+    image,
   })
   const runEnv = { ...Process.env, OPENCODE_PASSWORD: password }
   const log = text => logLine(finalLogPath, text)
 
-  log('resuming container=' + name + ' runtime=' + rt.kind + ' image=' + meta.image
+  log('resuming container=' + name + ' runtime=' + rt.kind + ' image=' + image
       + ' work=' + meta.work + ' buffer=' + meta.buffer_id
       + ' workspace=' + meta.workspace_id + ' context=' + meta.context
       + ' data=' + meta.data_dir + ' mounts=' + String((meta.mounts || []).length))
@@ -5524,7 +5566,7 @@ async function startBufferFromResumeSpec(meta, rt, runtime, metadataDir, placeho
     home: meta.home,
     buffer_id: meta.buffer_id,
     workspace_id: meta.workspace_id,
-    image: meta.image,
+    image,
     opencode_bin: meta.opencode_bin || '',
     entrypoint: meta.opencode_bin || '',
     explicit_port: Number.isInteger(meta.explicit_port) ? meta.explicit_port : null,
@@ -5614,7 +5656,7 @@ async function resumeCmdLocked(opts, runtime, ident) {
     if (home != meta.home)
       resumeMismatch('home', meta.home, home, runtime, meta.buffer_id)
   }
-  if (opts.imageProvided && opts.image != meta.image)
+  if (opts.imageProvided && !imagesEquivalent(meta.image, opts.image))
     resumeMismatch('image', meta.image, opts.image, runtime, meta.buffer_id)
   if (opts.runtimeKindProvided && opts.runtimeKind != 'auto'
       && opts.runtimeKind != meta.runtime)

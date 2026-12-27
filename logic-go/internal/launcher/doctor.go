@@ -84,7 +84,7 @@ func doctorCmd(cfg *launcherConfig, stdout, stderr io.Writer) (int, error) {
 	if cfg.service.opencodeRuntimeKind != nil && *cfg.service.opencodeRuntimeKind != "" {
 		requestedRuntimeKind = *cfg.service.opencodeRuntimeKind
 	}
-	containerImage := "opencode-bred"
+	containerImage := "trich-code"
 	if cfg.service.opencodeImage != nil && *cfg.service.opencodeImage != "" {
 		containerImage = *cfg.service.opencodeImage
 	}
@@ -138,15 +138,6 @@ func doctorCmd(cfg *launcherConfig, stdout, stderr io.Writer) (int, error) {
 		filepath.Join(cfg.repoRoot, "bin", "oc-ensure"),
 		filepath.Join(cfg.root, "bin", "oc-ensure"),
 	}
-	electronRoot := cfg.env["TRICH_ELECTRON_ROOT"]
-	if electronRoot == "" {
-		if home := cfg.env["HOME"]; home != "" {
-			electronRoot = filepath.Join(home, "src", "bred")
-		}
-	}
-	if electronRoot != "" {
-		ocCandidates = append(ocCandidates, filepath.Join(electronRoot, "bin", "oc-ensure"))
-	}
 	for _, candidate := range ocCandidates {
 		if ocEnsure == "" && executableFile(candidate) {
 			ocEnsure = candidate
@@ -156,8 +147,8 @@ func doctorCmd(cfg *launcherConfig, stdout, stderr io.Writer) (int, error) {
 		add("ok", "container image helper: present ("+ocEnsure+")")
 	} else {
 		warnings = append(warnings, "container image helper missing: bin/oc-ensure")
-		add("warn", "container image helper: missing (expected bin/oc-ensure); build image with: make oc")
-		addNext("restore bin/oc-ensure or build the opencode image with: make oc")
+		add("warn", "container image helper: missing (expected bin/oc-ensure); build image with: bin/oc-ensure")
+		addNext("build the trich-code image: bin/oc-ensure (or " + runtimeKind + " build -f docker/opencode/Dockerfile -t " + containerImage + " .")
 	}
 	if runtimeKind != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -188,8 +179,8 @@ func doctorCmd(cfg *launcherConfig, stdout, stderr io.Writer) (int, error) {
 				}
 			}
 			warnings = append(warnings, "container image "+containerImage+" not confirmed via "+runtimeKind+": "+why)
-			add("warn", "container image: "+containerImage+" not confirmed via "+runtimeKind+" ("+why+"); build with: make oc (or "+runtimeKind+" build -t "+containerImage+" docker/opencode/)")
-			addNext("build the opencode image: make oc (or " + runtimeKind + " build -t " + containerImage + " docker/opencode/)")
+			add("warn", "container image: "+containerImage+" not confirmed via "+runtimeKind+" ("+why+"); build with: bin/oc-ensure (or "+runtimeKind+" build -f docker/opencode/Dockerfile -t "+containerImage+" .)")
+			addNext("build the trich-code image: bin/oc-ensure (or " + runtimeKind + " build -f docker/opencode/Dockerfile -t " + containerImage + " .")
 		}
 	} else {
 		add("info", "container image: not inspected (no container runtime available; default: "+containerImage+")")

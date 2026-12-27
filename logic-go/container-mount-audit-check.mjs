@@ -127,7 +127,7 @@ function main() {
       config,
       tz: 'UTC',
       opencodeBin: null,
-      image: 'opencode-bred',
+      image: 'trich-code',
     })
     const volumes = []
 

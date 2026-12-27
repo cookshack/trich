@@ -8,6 +8,7 @@
 set -eu
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+REPO_ROOT=$(cd -P -- "$HERE/.." && pwd)
 LAUNCHER="$HERE/trich-opencode"
 MJS="$HERE/trich-opencode.mjs"
 
@@ -636,13 +637,55 @@ export PATH="$RUNDIR:$PATH"
 # 1. Static checks and --help.
 node --check "$MJS" || fail "node --check failed"
 bash -n "$LAUNCHER" || fail "bash -n wrapper failed"
+bash -n "$REPO_ROOT/bin/oc-ensure" || fail "bash -n oc-ensure failed"
+node --check "$REPO_ROOT/bin/trich-subsession.mjs" || fail "node --check trich-subsession.mjs failed"
+node --check "$REPO_ROOT/bin/trich-subsession-lib.mjs" || fail "node --check trich-subsession-lib.mjs failed"
+[ -x "$REPO_ROOT/bin/oc-ensure" ] || fail "missing executable bin/oc-ensure"
+[ -f "$REPO_ROOT/docker/opencode/Dockerfile" ] || fail "missing docker/opencode/Dockerfile"
+[ -f "$REPO_ROOT/docker/opencode/opencode-version.json" ] || fail "missing opencode-version.json"
+grep -q '"version": "2.4.4"' "$REPO_ROOT/docker/opencode/opencode-version.json" \
+  || fail "opencode-version.json version mismatch"
+grep -qF 'COPY docker/opencode/opencode-version.json /tmp/opencode-version.json' \
+  "$REPO_ROOT/docker/opencode/Dockerfile" || fail "Dockerfile does not read trich-owned opencode version"
+grep -qF -- '--version "$OPENCODE_VERSION"' "$REPO_ROOT/docker/opencode/Dockerfile" \
+  || fail "Dockerfile does not use opencode version file"
+grep -qF 'COPY docker/opencode/bin /usr/local/bin' "$REPO_ROOT/docker/opencode/Dockerfile" \
+  || fail "Dockerfile context-root bin copy missing"
+grep -qF 'COPY --chown=matt:matt bin/trich-subsession.mjs bin/trich-subsession-lib.mjs /opt/trich/bin/' \
+  "$REPO_ROOT/docker/opencode/Dockerfile" || fail "Dockerfile subsession copy missing"
+grep -qF 'npm ci --prefix /opt/trich --omit=dev --ignore-scripts' \
+  "$REPO_ROOT/docker/opencode/Dockerfile" || fail "Dockerfile npm ci missing"
+grep -qF 'exec node /opt/trich/bin/trich-subsession.mjs' \
+  "$REPO_ROOT/docker/opencode/bin/subsession" || fail "subsession wrapper path wrong"
+if grep -RqF '/home/matt/src/bred' "$REPO_ROOT/docker/opencode" \
+   "$REPO_ROOT/bin/trich-subsession.mjs" "$REPO_ROOT/bin/trich-subsession-lib.mjs" \
+   "$REPO_ROOT/bin/oc-ensure"; then
+  fail "dev image inputs still reference /home/matt/src/bred"
+fi
+node - "$REPO_ROOT/docker/opencode/package.json" "$REPO_ROOT/docker/opencode/package-lock.json" <<'EOF' || fail "opencode client npm pin invalid"
+const fs = require('fs')
+const [ pkgF, lockF ] = process.argv.slice(2)
+const pkg = JSON.parse(fs.readFileSync(pkgF, 'utf8'))
+const lock = JSON.parse(fs.readFileSync(lockF, 'utf8'))
+if (pkg.dependencies?.['@opencode/client'] !== '2.4.4') process.exit(1)
+if (lock.packages?.['node_modules/@opencode/client']?.version !== '2.4.4') process.exit(1)
+if (!String(lock.packages['node_modules/@opencode/client'].integrity || '').startsWith('sha512-')) process.exit(1)
+EOF
+[ -f "$REPO_ROOT/.dockerignore" ] || fail "missing .dockerignore"
+for pat in '*' '!docker' 'docker/*' '!docker/opencode' '!docker/opencode/**' \
+           '!bin' 'bin/*' '!bin/trich-subsession.mjs' '!bin/trich-subsession-lib.mjs'; do
+  grep -qxF -- "$pat" "$REPO_ROOT/.dockerignore" || fail ".dockerignore missing allowlist rule $pat"
+done
+if grep -Eq '^![^#]*(out|\.git|node_modules|\.local|restore\.json|package\.json)' "$REPO_ROOT/.dockerignore"; then
+  fail ".dockerignore allowlists sensitive path"
+fi
 "$LAUNCHER" --help >"$TMP/help.out" || fail "--help exited nonzero"
 grep -q '^usage: trich-opencode ' "$TMP/help.out" || fail "--help missing usage"
 for opt in run status stop logs --runtime --cwd --context-id --port \
            --runtime-kind --image --native-bin --opencode-bin --json -n --help; do
   grep -q -- "$opt" "$TMP/help.out" || fail "--help missing $opt"
 done
-pass "--help + static syntax checks"
+pass "--help + static syntax checks + Trich-owned image inputs/npm pin/.dockerignore allowlist"
 
 # 2. Argument and runtime path validation (symlink, mode).
 mkdir -p "$TMP/rt-link-target"
@@ -748,7 +791,7 @@ const fail = (msg) => { console.error(msg); process.exit(1) }
 for (const k of [ 'url', 'port', 'pid', 'container', 'runtime', 'work', 'context', 'image', 'version' ])
   if (!(k in m)) fail('missing field ' + k)
 if (m.runtime !== 'docker') fail('runtime != docker')
-if (m.image !== 'opencode-bred') fail('image != opencode-bred')
+if (m.image !== 'trich-code') fail('image != trich-code')
 if (m.version !== '2.4.4') fail('version != 2.4.4: ' + m.version)
 if (m.context !== 'ctx-a') fail('context mismatch')
 if (m.url !== 'http://127.0.0.1:' + m.port) fail('url not loopback/matching port')
@@ -758,9 +801,9 @@ if (JSON.stringify(m).includes(password)) fail('password in server.json')
 if (JSON.stringify(m).includes('sk-test-secret-key-1')) fail('auth key in server.json')
 EOF
 
-node - "$STATE1/calls.jsonl" "$RT1" "$WORK" "$HOME_FAKE" "$SERVER_JSON" "$PASSWORD" <<'EOF' || fail "run args/mounts/config check failed"
+node - "$STATE1/calls.jsonl" "$RT1" "$WORK" "$HOME_FAKE" "$SERVER_JSON" "$PASSWORD" "$REPO_ROOT" <<'EOF' || fail "run args/mounts/config check failed"
 const fs = require('fs')
-const [ callsPath, rt, work, home, serverPath, password ] = process.argv.slice(2)
+const [ callsPath, rt, work, home, serverPath, password, repoRoot ] = process.argv.slice(2)
 const calls = fs.readFileSync(callsPath, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l))
 const fail = (m) => { console.error(m); process.exit(1) }
 const meta = JSON.parse(fs.readFileSync(serverPath, 'utf8'))
@@ -829,15 +872,17 @@ for (const b of [ 'docker *', 'podman *', 'docker-compose *', 'nerdctl *' ])
 if (!cfg.references || !cfg.references.workspace) fail('config references missing')
 if (args.includes('--init')) fail('default image entrypoint run must not pass --init (double init)')
 if (args.includes('--entrypoint')) fail('default image entrypoint run must not override --entrypoint')
-const imageIdx = args.indexOf('opencode-bred')
+const imageIdx = args.indexOf('trich-code')
 if (imageIdx < 0) fail('image missing')
 if (args.slice(imageIdx + 1).join(' ') !== 'serve --hostname=0.0.0.0 --port=4096') fail('serve args mismatch: ' + args.slice(imageIdx + 1).join(' '))
 const imgs = calls.filter(c => c.argv[0] === 'image' || c.argv[0] === 'build')
-if (!calls.some(c => c.argv[0] === 'image' && c.argv[1] === 'inspect' && c.argv[2] === 'opencode-bred')) fail('image inspect hook missing')
+if (!calls.some(c => c.argv[0] === 'image' && c.argv[1] === 'inspect' && c.argv[2] === 'trich-code')) fail('image inspect hook missing')
 const b = calls.find(c => c.argv[0] === 'build')
 if (!b) fail('image build ensure hook missing')
-if (!b.argv.includes('-t') || b.argv[b.argv.indexOf('-t') + 1] !== 'opencode-bred') fail('build tag wrong')
-if (!b.argv[b.argv.length - 1].replace(/\/$/, '').endsWith('/docker/opencode')) fail('build context wrong: ' + b.argv[b.argv.length - 1])
+if (!b.argv.includes('-t') || b.argv[b.argv.indexOf('-t') + 1] !== 'trich-code') fail('build tag wrong')
+const fIdx = b.argv.indexOf('-f')
+if (fIdx < 0 || !b.argv[fIdx + 1].replace(/\/$/, '').endsWith('/docker/opencode/Dockerfile')) fail('build dockerfile wrong: ' + b.argv.slice(fIdx, fIdx + 2).join(' '))
+if (b.argv[b.argv.length - 1].replace(/\/$/, '') !== repoRoot.replace(/\/$/, '')) fail('build context wrong: ' + b.argv[b.argv.length - 1] + ' != ' + repoRoot)
 EOF
 
 # The previous node block uses REQS_FILE only if set; inspect credential/request
@@ -1005,7 +1050,7 @@ if (j.runtime !== 'docker') fail('runtime')
 if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(j.url)) fail('url not loopback')
 if (typeof j.port !== 'number' || typeof j.pid !== 'number') fail('port/pid')
 if (j.work !== work) fail('work')
-if (j.context !== 'ctx-a' || j.image !== 'opencode-bred' || j.version !== '2.4.4') fail('fields')
+if (j.context !== 'ctx-a' || j.image !== 'trich-code' || j.version !== '2.4.4') fail('fields')
 if (raw.includes(password) || raw.includes('sk-test-secret-key-1')) fail('secret in status json')
 EOF
 tail -n 2 "$LOG_FILE" >"$TMP/log-tail-expected"
@@ -1176,7 +1221,7 @@ const containers = {
     labels: { 'trich.opencode': '1', 'trich.runtime': 'wrong', 'trich.context': 'ctx-foreign', 'trich.work': '/tmp/foreign' },
     volumes: [],
     env: {},
-    image: 'opencode-bred',
+    image: 'trich-code',
     cmd: [],
     entrypoint: null,
     publish: '127.0.0.1:0:4096',
@@ -1196,7 +1241,7 @@ cat >"$RT4/opencode/server.json" <<EOF
   "runtime": "docker",
   "work": "$WORK",
   "context": "$CTX4",
-  "image": "opencode-bred",
+  "image": "trich-code",
   "version": "2.4.4"
 }
 EOF
@@ -1258,7 +1303,7 @@ rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "build failure unexpectedly succeeded"
 grep -q 'image ensure failed' "$TMP/buildfail.err" || { cat "$TMP/buildfail.err" >&2; fail "image ensure failure message missing"; }
-grep -q 'build with: make oc\|docker build' "$TMP/buildfail.err" || fail "image ensure build hint missing"
+grep -q 'build with: bin/oc-ensure\|docker build' "$TMP/buildfail.err" || fail "image ensure build hint missing"
 [ ! -e "$RT5" ] || fail "image ensure failure created runtime dir"
 [ ! -e "$TMP/native5" ] || fail "image ensure failure launched native"
 pass "image ensure failure actionable, no runtime/container created"
@@ -1283,7 +1328,7 @@ const meta = JSON.parse(fs.readFileSync(serverFile, 'utf8'))
 if (meta.runtime !== 'podman') process.exit(1)
 const calls = fs.readFileSync(callsFile, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l))
 if (!calls.every(c => c.kind === 'podman')) process.exit(1)
-if (!calls.some(c => c.argv[0] === 'build' && c.argv.includes('opencode-bred'))) process.exit(1)
+if (!calls.some(c => c.argv[0] === 'build' && c.argv.includes('trich-code'))) process.exit(1)
 const runs = calls.filter(c => c.argv[0] === 'run')
 if (runs.length !== 1) process.exit(1)
 if (runs[0].argv.includes('--init') || runs[0].argv.includes('--entrypoint')) process.exit(1)
@@ -1552,7 +1597,7 @@ for (const [ m, id, ws, work, wt, sel ] of [
     assert(k in m, 'server.json missing ' + k)
   assert(m.buffer_id === id && m.workspace_id === ws, 'meta identity')
   assert(m.work === work && m.worktree === wt, 'meta work/worktree')
-  assert(m.runtime === 'docker' && m.image === 'opencode-bred', 'meta runtime/image')
+  assert(m.runtime === 'docker' && m.image === 'trich-code', 'meta runtime/image')
   assert(m.version === '2.4.4', 'meta version')
   assert(m.url === 'http://127.0.0.1:' + m.port, 'meta url/port')
   assert(m.container === e.container && m.container_id === e.container_id, 'meta container matches ensure')
@@ -2420,7 +2465,7 @@ const container = 'trich-code-' + String(owner).padStart(7, '0') + '-buf-inc'
 fs.writeFileSync(f, JSON.stringify({
   url: 'http://127.0.0.1:45999', port: 45999, pid: 1,
   container, runtime: 'docker',
-  work, context: 'ctx', image: 'opencode-bred', version: '2.4.4',
+  work, context: 'ctx', image: 'trich-code', version: '2.4.4',
   buffer_id: 'buf-inc', workspace_id: 'ws-inc',
 }, null, 2) + '\n', { mode: 0o600 })
 EOF
@@ -2456,7 +2501,7 @@ const mk = (id, extra) => {
   const meta = {
     url: 'http://127.0.0.1:45999', port: 45999, pid: 1,
     container: 'trich-code-' + String(owner).padStart(7, '0') + '-' + token, runtime: 'docker',
-    work, context: 'ctx', image: 'opencode-bred', version: '2.4.4',
+    work, context: 'ctx', image: 'trich-code', version: '2.4.4',
     buffer_id: id, workspace_id: 'ws-' + id,
     worktree: '/tmp/wt', data_dir: '/tmp/data', auth_path: '/tmp/auth', home: '/tmp',
     mounts, selected_mounts: [ 'relative:bad' ],
@@ -4310,7 +4355,58 @@ const j = JSON.parse(fs.readFileSync(jf, 'utf8'))
 const cs = JSON.parse(fs.readFileSync(cf, 'utf8'))
 if (j.stopped !== true || j.container !== legacy || cs[legacy]) process.exit(1)
 EOF
-pass "pre-compact legacy trich-opencode-* metadata reuse/status/resume/prune/stop + upgrade/stale cleanup + foreign/tampered refusal"
+# Legacy opencode-bred image metadata remains reusable and migrates to
+# trich-code on a fresh start.
+STATE_LI="$TMP/state-legacy-image"
+RT_LI="$TMP/rt-legacy-image"
+BUF_LI=buf-legacy-image
+mkdir -p "$STATE_LI"
+chmod 700 "$STATE_LI"
+LI_ENSURE=(ensure --buffer-id "$BUF_LI" --workspace-id ws-legacy-image \
+  --runtime "$RT_LI" --context-id "$CTX_LN" --cwd "$WORK_LN" \
+  --auth-path "$AUTH_LN" --home "$HOME_LN" --json)
+FAKE_RUNTIME_STATE_DIR="$STATE_LI" "$LAUNCHER" "${LI_ENSURE[@]}" \
+  >"$TMP/li-ensure1.json" 2>"$TMP/li-ensure1.err" \
+  || { cat "$TMP/li-ensure1.json" "$TMP/li-ensure1.err" >&2; fail "legacy image setup ensure failed"; }
+META_LI="$RT_LI/opencode/buffers/$BUF_LI/server.json"
+node - "$META_LI" <<'EOF'
+const fs = require('fs')
+const [ mf ] = process.argv.slice(2)
+const meta = JSON.parse(fs.readFileSync(mf, 'utf8'))
+meta.image = 'opencode-bred'
+fs.writeFileSync(mf, JSON.stringify(meta, null, 2) + '\n', { mode: 0o600 })
+EOF
+FAKE_RUNTIME_STATE_DIR="$STATE_LI" "$LAUNCHER" "${LI_ENSURE[@]}" \
+  >"$TMP/li-reuse.json" 2>"$TMP/li-reuse.err" \
+  || { cat "$TMP/li-reuse.json" "$TMP/li-reuse.err" >&2; fail "legacy image reuse failed"; }
+node - "$TMP/li-reuse.json" "$META_LI" <<'EOF' || fail "legacy image reuse invalid"
+const fs = require('fs')
+const [ jf, mf ] = process.argv.slice(2)
+const j = JSON.parse(fs.readFileSync(jf, 'utf8'))
+const meta = JSON.parse(fs.readFileSync(mf, 'utf8'))
+if (j.action !== 'reused' || j.image !== 'opencode-bred') process.exit(1)
+if (meta.image !== 'opencode-bred') process.exit(1)
+EOF
+FAKE_RUNTIME_STATE_DIR="$STATE_LI" "$LAUNCHER" stop --runtime "$RT_LI" \
+  --buffer-id "$BUF_LI" --json >"$TMP/li-stop.json" 2>"$TMP/li-stop.err" \
+  || { cat "$TMP/li-stop.json" "$TMP/li-stop.err" >&2; fail "legacy image stop failed"; }
+FAKE_RUNTIME_STATE_DIR="$STATE_LI" "$LAUNCHER" "${LI_ENSURE[@]}" \
+  >"$TMP/li-migrate.json" 2>"$TMP/li-migrate.err" \
+  || { cat "$TMP/li-migrate.json" "$TMP/li-migrate.err" >&2; fail "legacy image migrate ensure failed"; }
+node - "$TMP/li-migrate.json" "$META_LI" "$STATE_LI/containers.json" <<'EOF' || fail "legacy image did not migrate to trich-code"
+const fs = require('fs')
+const [ jf, mf, cf ] = process.argv.slice(2)
+const j = JSON.parse(fs.readFileSync(jf, 'utf8'))
+const meta = JSON.parse(fs.readFileSync(mf, 'utf8'))
+const cs = JSON.parse(fs.readFileSync(cf, 'utf8'))
+if (j.action !== 'started' || j.image !== 'trich-code') process.exit(1)
+if (meta.image !== 'trich-code') process.exit(1)
+const rec = cs[j.container]
+if (!rec || rec.image !== 'trich-code') process.exit(1)
+EOF
+FAKE_RUNTIME_STATE_DIR="$STATE_LI" "$LAUNCHER" stop --runtime "$RT_LI" \
+  --buffer-id "$BUF_LI" --json >/dev/null 2>&1 || fail "legacy image final stop failed"
+pass "pre-compact legacy trich-opencode-* metadata reuse/status/resume/prune/stop + upgrade/stale cleanup + foreign/tampered refusal + legacy image alias migration"
 
 # 23. Container memory/swap/PIDs env overrides for regular run and per-buffer
 #     ensure: custom memory, swap defaulting to custom memory, explicit swap,
@@ -4388,7 +4484,7 @@ pass "container limits: regular/per-buffer memory, swap fallback, pids, explicit
 # 24. Conditional real runtime smoke (opt-in; skipped when unavailable).
 REAL_SMOKE="${TRICH_OPENCODE_REAL_SMOKE:-0}"
 if [ "$REAL_SMOKE" = "1" ] && command -v docker >/dev/null 2>&1 \
-   && docker image inspect opencode-bred >/dev/null 2>&1; then
+   && docker image inspect trich-code >/dev/null 2>&1; then
   STATE_REAL="$TMP/state-real"
   RT_REAL="$TMP/rt-real"
   NATIVE_REAL="$TMP/native-real"
@@ -4400,9 +4496,9 @@ if [ "$REAL_SMOKE" = "1" ] && command -v docker >/dev/null 2>&1 \
   "$LAUNCHER" status --runtime "$RT_REAL" --json >"$TMP/real-status.json" \
     || fail "real status failed"
   "$LAUNCHER" stop --runtime "$RT_REAL" >/dev/null || fail "real stop failed"
-  pass "conditional real docker smoke (opencode-bred)"
+  pass "conditional real docker smoke (trich-code)"
 else
-  pass "conditional real docker smoke skipped (opt-in TRICH_OPENCODE_REAL_SMOKE=1 + docker/opencode-bred needed)"
+  pass "conditional real docker smoke skipped (opt-in TRICH_OPENCODE_REAL_SMOKE=1 + docker/trich-code needed)"
 fi
 
 echo "check: ALL PASS"

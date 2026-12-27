@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+
+# Bounded ShellCheck wrapper for Bred agent containers.
+#
+# ShellCheck's data-flow ("extended") analysis can allocate gigabytes on large
+# or pathological scripts (the 0.9.0 apt package did exactly that and caused a
+# host-wide OOM). This wrapper runs the pinned upstream ShellCheck with:
+#   * extended analysis disabled unless the caller passed an explicit
+#     --extended-analysis option,
+#   * a resident-memory ceiling (BRED_SHELLCHECK_MAX_MIB, default 512),
+#   * a wall-clock timeout (BRED_SHELLCHECK_TIMEOUT seconds, default 30).
+# Over-budget runs are killed with their whole process group; the container's
+# Docker memory limit is still the final backstop.
+
+import math
+import os
+import signal
+import subprocess
+import sys
+import time
+
+REAL = os.environ.get('BRED_SHELLCHECK_REAL', '/usr/local/libexec/shellcheck')
+MAX_MIB = 512.0
+TIMEOUT_S = 30.0
+INFO_ARGS = { '-V', '--version', '-h', '--help', '--list-optional' }
+
+
+def env_number(name, default, kind=float):
+    raw = os.environ.get(name)
+    if raw is None or raw == '':
+        return default
+    try:
+        value = kind(raw)
+    except ValueError:
+        sys.stderr.write('shellcheck-bounded: ignoring invalid ' + name + '=' +
+                         repr(raw) + '\n')
+        return default
+    if not math.isfinite(value):
+        sys.stderr.write('shellcheck-bounded: ignoring invalid ' + name + '=' +
+                         repr(raw) + '\n')
+        return default
+    if value <= 0:
+        sys.stderr.write('shellcheck-bounded: ignoring non-positive ' + name +
+                         '=' + repr(raw) + '\n')
+        return default
+    return value
+
+
+def read_status(pid):
+    try:
+        with open('/proc/' + str(pid) + '/status', 'r', encoding='utf-8') as f:
+            text = f.read()
+    except OSError:
+        return None, None
+    state = None
+    rss_kib = 0
+    for line in text.splitlines():
+        if line.startswith('State:'):
+            state = line.split(':', 1)[1].strip().split()[0]
+        elif line.startswith('VmRSS:'):
+            parts = line.split()
+            if len(parts) >= 2 and parts[1].isdigit():
+                rss_kib = int(parts[1])
+    return state, rss_kib
+
+
+def kill_group(proc):
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    try:
+        proc.wait(timeout=1.0)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    try:
+        proc.wait(timeout=2.0)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def main(argv):
+    args = list(argv)
+    if not INFO_ARGS.intersection(args) and not any(
+            a == '--extended-analysis' or a.startswith('--extended-analysis=')
+            for a in args):
+        args.insert(0, '--extended-analysis=false')
+
+    max_mib = env_number('BRED_SHELLCHECK_MAX_MIB', MAX_MIB)
+    timeout_s = env_number('BRED_SHELLCHECK_TIMEOUT', TIMEOUT_S)
+    try:
+        proc = subprocess.Popen([REAL] + args, start_new_session=True)
+    except OSError as err:
+        sys.stderr.write('shellcheck-bounded: cannot run ' + REAL + ': ' +
+                         str(err) + '\n')
+        return 127
+
+    def forward(signum, frame):
+        try:
+            os.killpg(proc.pid, signum)
+        except ProcessLookupError:
+            pass
+
+    signal.signal(signal.SIGINT, forward)
+    signal.signal(signal.SIGTERM, forward)
+
+    deadline = time.monotonic() + timeout_s
+    while True:
+        rc = proc.poll()
+        if rc is not None:
+            return rc
+        state, rss_kib = read_status(proc.pid)
+        if state == 'Z':
+            return proc.wait()
+        if rss_kib and rss_kib > max_mib * 1024:
+            sys.stderr.write(
+                'shellcheck-bounded: stopped after RSS ' +
+                str(round(rss_kib / 1024, 1)) + ' MiB exceeded ' +
+                str(int(max_mib)) + ' MiB; extended analysis is off by default; ' +
+                'use bash -n for syntax-only checks or split large scripts\n')
+            kill_group(proc)
+            return 137
+        if time.monotonic() >= deadline:
+            sys.stderr.write(
+                'shellcheck-bounded: stopped after ' + str(timeout_s) +
+                's; use bash -n for syntax-only checks or split large scripts\n')
+            kill_group(proc)
+            return 124
+        time.sleep(0.1)
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

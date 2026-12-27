@@ -1,0 +1,13 @@
+# Allowlist-only Docker build context for docker/opencode/Dockerfile.
+# Ignore the repository by default so .git, out/, runtime state/restores,
+# credentials, logs, caches, tests and untracked files never reach the build
+# daemon. Only the image inputs below are re-included.
+*
+!docker
+docker/*
+!docker/opencode
+!docker/opencode/**
+!bin
+bin/*
+!bin/trich-subsession.mjs
+!bin/trich-subsession-lib.mjs
