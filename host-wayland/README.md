@@ -1643,8 +1643,13 @@ M5 host cockpit (M5-T3, pure service client):
   `subagent_lane` no-op on subagent lanes), `m`/`code main tab` returns from a
   subagent/subsession lane view to its root Main Code session and on Main
   focuses a child lane (preferring a running lane, then the last opened lane,
-  then the last child; no-lane is a structured no-op), `s`/`skip question or
-  stop` skips a pending Code question or presses twice within 5s to confirm
+  then the last child; no-lane is a structured no-op), `most recent agent`
+  (unbound default command; profile key `A-g a`) cycles Code agents in MRU
+  order preferring one not already visible in a pane, keeps its cycle snapshot
+  until manual focus changes, works from non-Code buffers, and yells `Run an
+  agent first`/`Only agent` without mutating focus when none or only the
+  focused agent exists, `s`/`skip question or stop` skips a pending Code
+  question or presses twice within 5s to confirm
   `code-interrupt` for the focused session/lane (first press yells "Again to
   stop agent", second stops that exact session), `y`/`a`/`n` permission
   once/always/reject, `q` buries the Code view through the shared ring

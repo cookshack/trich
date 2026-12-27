@@ -120,6 +120,10 @@
 #define HOST_CODE_MOUNT_LABEL_CAP 256
 #define HOST_CODE_AGENT_CAP 64
 
+#define HOST_CODE_AGENT_CYCLE_CAP 64
+
+#define HOST_CODE_AGENT_VIEW_CAP 160
+
 #define HOST_CODE_MODEL_CAP 128
 
 #define HOST_CODE_VARIANT_CAP 32
@@ -2390,6 +2394,13 @@ struct Host {
    * Bounded ids only; never persisted or logged with paths/secrets. */
   char code_last_lane_parent[160];
   char code_last_lane_session[160];
+  /* Window-only Bred `most recent agent` cycle snapshot: Code view ids in
+   * cycle order, next index, and last focused view to detect manual buffer
+   * changes. Bounded ids only; never persisted or logged with secrets. */
+  char code_agent_cycle[HOST_CODE_AGENT_CYCLE_CAP][HOST_CODE_AGENT_VIEW_CAP];
+  int code_agent_cycle_count;
+  int code_agent_cycle_index;
+  char code_agent_cycle_last[HOST_CODE_AGENT_VIEW_CAP];
   /* Window-only two-press `s` stop confirmation (Bred skipQuestionOrStop):
    * first press arms the focused Code session for 5s; the second interrupts
    * that exact session. Never persisted or logged with paths/secrets. */

@@ -1,0 +1,215 @@
+#!/bin/sh
+set -eu
+
+. "$(dirname "$0")/lib.sh"
+
+# 210. Bred parity `most recent agent`: profile key A-g a and the command
+# registry expose the command globally. It cycles Code agents in MRU order,
+# prefers an agent not already visible in a pane, keeps its cycle snapshot
+# until manual focus changes, works from a non-Code buffer, and yells
+# "Run an agent first" / "Only agent" without mutating focus when there is
+# none or only the focused agent.
+MRA_DIR="$TMP/most-recent-agent"
+MRA_PROFILE="$MRA_DIR/profile.json"
+mkdir -p "$MRA_DIR"
+cat >"$MRA_PROFILE" <<'EOF'
+{"schema":"trich-init/v1","profile":"MostRecentAgent","options":{},"commands":[],"bindings":[{"key":"A-g a","command":"most recent agent"}],"places":[],"roots":[],"warnings":[]}
+EOF
+
+start_service() {
+  dir=$1
+  fixture=$2
+  ctx=$3
+  mkdir -p "$dir/runtime" "$dir/work" "$dir/steps"
+  chmod 700 "$dir/runtime"
+  printf 'package parser\n' >"$dir/work/parser.go"
+  "$GO_WRAPPER" --service socket --runtime-dir "$dir/runtime" --work "$dir/work" \
+    --context-id "$ctx" --role command --subscribe-queue 8 \
+    --response-queue 64 --dir-watch-interval 0 \
+    --opencode-fixture "$fixture" \
+    >"$dir/svc.out" 2>"$dir/svc.err" &
+  SVC_PID=$!
+  i=0
+  while [ ! -S "$dir/runtime/context.sock" ] && [ "$i" -lt 400 ]; do
+    if ! kill -0 "$SVC_PID" 2>/dev/null; then
+      echo "test: 210 service exited early" >&2
+      cat "$dir/svc.err" >&2 || true
+      exit 1
+    fi
+    sleep 0.02
+    i=$((i + 1))
+  done
+  if [ ! -S "$dir/runtime/context.sock" ]; then
+    echo "test: 210 service socket missing" >&2
+    cat "$dir/svc.err" >&2 || true
+    exit 1
+  fi
+}
+
+stop_service() {
+  if [ -n "${SVC_PID:-}" ]; then
+    kill -TERM "$SVC_PID" 2>/dev/null || true
+    wait "$SVC_PID" 2>/dev/null || true
+    SVC_PID=""
+  fi
+}
+
+run_host() {
+  dir=$1
+  script=$2
+  cat >"$dir/script.txt" <<EOF
+$script
+EOF
+  set +e
+  HOME="$dir/work" XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
+    timeout 40 "$BIN" --socket "$dir/runtime/context.sock" \
+    --token-file "$dir/runtime/token" --role edit --work "$dir/work" \
+    --profile-config "$MRA_PROFILE" --exit-after-ready \
+    --script "$dir/script.txt" --ppm "$dir/frame.ppm" \
+    --ppm-step-dir "$dir/steps" --width 800 --height 400 --no-syntax \
+    >"$dir/out" 2>"$dir/err"
+  rc=$?
+  set -e
+  if [ "$rc" -ne 0 ]; then
+    echo "test: 210 host exited $rc in $dir" >&2
+    cat "$dir/out" "$dir/err" >&2 || true
+    exit 1
+  fi
+  grep -q '^stage ready ' "$dir/err" || {
+    echo "test: 210 host missing ready stage in $dir" >&2
+    cat "$dir/err" >&2 || true
+    exit 1
+  }
+}
+
+# ---- Empty then single-agent service: no-agent/only-agent yells + command list.
+MRA_EMPTY="$MRA_DIR/empty"
+printf '{"type":"server.connected","data":{}}\n' >"$MRA_EMPTY.events.jsonl"
+start_service "$MRA_EMPTY" "$MRA_EMPTY.events.jsonl" ctx-host-mra-empty
+run_host "$MRA_EMPTY" 'command list
+key A-g a
+command run most recent agent
+code-new Only Agent
+key A-g a
+command run most recent agent'
+stop_service
+
+# ---- Multi-agent fixture: MRU/visibility/cycle/manual-restart/non-Code current.
+MRA_MULTI="$MRA_DIR/multi"
+MRA_FIXTURE="$MRA_MULTI.events.jsonl"
+cat >"$MRA_FIXTURE" <<'FIX'
+{"type":"server.connected","data":{}}
+{"type":"session.created","data":{"sessionID":"ses_a","title":"Agent A","agent":"build"}}
+{"type":"session.created","data":{"sessionID":"ses_b","title":"Agent B","agent":"build"}}
+{"type":"session.created","data":{"sessionID":"ses_c","title":"Agent C","agent":"build"}}
+{"type":"session.execution.succeeded","data":{"sessionID":"ses_a"}}
+{"type":"session.execution.succeeded","data":{"sessionID":"ses_b"}}
+{"type":"session.execution.succeeded","data":{"sessionID":"ses_c"}}
+{"type":"session.created","data":{"sessionID":"ses_l","parentID":"ses_c","title":"Lane L","agent":"explore"}}
+{"type":"session.execution.succeeded","data":{"sessionID":"ses_l"}}
+FIX
+start_service "$MRA_MULTI" "$MRA_FIXTURE" ctx-host-mra-multi
+run_host "$MRA_MULTI" 'focus ses_a
+pane split vertical
+focus ses_b
+focus ses_a
+focus ses_b
+key A-g a
+key A-g a
+key A-g a
+focus ses_c
+command run most recent agent
+open-file parser.go 1 1
+key A-g a'
+stop_service
+
+node - "$MRA_EMPTY/out" "$MRA_MULTI/out" <<'NODE'
+const fs = require('fs')
+const emptyLines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const multiLines = fs.readFileSync(process.argv[3], 'utf8').split('\n')
+function fail(m) { console.error('test: 210 ' + m); process.exit(1) }
+function one(lines, re, desc) {
+  if (!lines.some(l => re.test(l)))
+    fail(desc + ' missing: ' + JSON.stringify(lines.filter(l => /most_recent_agent|most recent agent|host_yell|profile_binding|op=focus|service_focus/.test(l))))
+}
+function count(lines, re) { return lines.filter(l => re.test(l)).length }
+
+// Command list metadata: global surface, unbound default key (profile owns A-g a).
+one(emptyLines, /^info host_command_list .* name="most recent agent" key="" contexts=service description="Switch to the most recent Code agent" modes=global/, 'command list metadata')
+
+// No Code agents: key + command paths yell and do not mutate focus.
+if (count(emptyLines, /^info host_code_most_recent_agent .* result=no_agent ok=0 no_mutation=1 source=(key|direct)$/) !== 2)
+  fail('expected two no_agent logs, got ' + count(emptyLines, /host_code_most_recent_agent/))
+one(emptyLines, /^info profile_binding key="A-g a" command="most recent agent" source=key$/, 'profile binding dispatch')
+if (count(emptyLines, /^info host_yell .* text="Run an agent first"$/) !== 2)
+  fail('expected two Run an agent first yells, got ' + count(emptyLines, /Run an agent first/))
+if (count(emptyLines, /^info window_request .* op=focus /) !== 0)
+  fail('no-agent action sent a focus request')
+if (count(emptyLines, /^info service_focus /) !== 0)
+  fail('no-agent action called service focus')
+
+// Single focused Code agent: key + command paths yell Only agent, no focus mutation.
+if (count(emptyLines, /^info host_code_most_recent_agent .* result=only_agent ok=0 no_mutation=1 source=(key|direct)$/) !== 2)
+  fail('expected two only_agent logs, got ' + JSON.stringify(emptyLines.filter(l => /host_code_most_recent_agent/.test(l))))
+if (count(emptyLines, /^info host_yell .* text="Only agent"$/) !== 2)
+  fail('expected two Only agent yells, got ' + count(emptyLines, /Only agent/))
+
+// Parse multi run per script step so each key/command's request/log grouping is exact.
+const steps = {}
+let pending = []
+for (const line of multiLines) {
+  if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { lines: pending }
+      pending = []
+      continue
+    }
+  }
+  if (line) pending.push(line)
+}
+function step(n) {
+  if (!steps[n]) fail('missing multi step ' + n)
+  return steps[n].lines
+}
+function oneStep(n, re, desc) { one(step(n), re, desc + ' (step ' + n + ')') }
+function noneStep(n, re, desc) {
+  const hit = step(n).find(l => re.test(l))
+  if (hit) fail(desc + ' (step ' + n + '): ' + hit)
+}
+function agentLine(session, targetSession, result, source, ok, noMutation) {
+  return new RegExp('^info host_code_most_recent_agent session=' + session +
+    ' view=\\S+ target_session=' + targetSession +
+    ' target_view=\\S+ result=' + result + ' ok=' + ok +
+    ' no_mutation=' + noMutation + ' source=' + source + '$')
+}
+
+// Step 6: from B with split panes A (left, visible) and B (right, active),
+// MRU after B is A; because A is already visible the off-screen lane L wins.
+oneStep(6, /^info profile_binding key="A-g a" command="most recent agent" source=key$/, 'profile A-g a dispatch')
+oneStep(6, agentLine('ses_b', 'ses_l', 'switched', 'key', 1, 0), 'visible A skipped for off-screen L')
+oneStep(6, /^info window_request .* op=focus .*fields="session":"ses_l"$/, 'focus request to lane L')
+oneStep(6, /^info service_focus action=most-recent-agent session=ses_l .*ok=1/, 'service focus lane L')
+noneStep(6, / op=focus .*fields="ses_a"$/, 'visible A not focused')
+
+// Steps 7-8: fixed cycle snapshot continues L -> C -> B (not MRU ping-pong).
+oneStep(7, agentLine('ses_l', 'ses_c', 'switched', 'key', 1, 0), 'cycle continues to C')
+oneStep(8, agentLine('ses_c', 'ses_b', 'switched', 'key', 1, 0), 'cycle continues to B')
+
+// Step 10: manual focus C changes current, so the command restarts from MRU:
+// C -> B (B is detached/off-screen; A remains visible in the left pane).
+oneStep(10, /^info host_command kind=execute command="most recent agent" source=direct context=service ok=1 result=ok /, 'command run dispatch')
+oneStep(10, agentLine('ses_c', 'ses_b', 'switched', 'direct', 1, 0), 'manual focus restarts cycle to B')
+oneStep(10, /^info service_focus action=most-recent-agent session=ses_b .*ok=1/, 'service focus B')
+
+// Step 12: from a non-Code editable buffer the focused agent is empty and
+// the command switches the active pane to the newest off-screen Code agent B.
+oneStep(12, /^info host_code_most_recent_agent session= view= target_session=ses_b target_view=\S+ result=switched ok=1 no_mutation=0 source=key$/, 'non-Code current switches to B')
+oneStep(12, /^info window_request .* op=focus .*fields="session":"ses_b"$/, 'non-Code focus request to B')
+
+if (count(multiLines, /^info host_code_most_recent_agent /) !== 5)
+  fail('expected five multi-run most_recent_agent logs, got ' + count(multiLines, /^info host_code_most_recent_agent /))
+console.log('  most recent agent MRU/visibility/cycle/yells/profile-key assertions PASS')
+NODE
+check_ppm_ink "$MRA_MULTI/frame.ppm" 800 400 50
+echo "test: PASS 210 most recent agent cycles Code agents and handles no/only-agent"
