@@ -1811,8 +1811,11 @@ static void test_prompt_panel_geom(void) {
   CHECK_STR(g.title, "Compile Command in /work/sub", "compile panel title");
   CHECK_STR(g.icon_name, "compile", "compile panel icon name");
   CHECK_INT(g.icon_kind, HOST_MODE_ICON_SHELL, "compile panel icon kind");
-  CHECK_INT(g.input_x0, g.x0, "panel input full width x0");
-  CHECK_INT(g.input_x1, g.x1, "panel input full width x1");
+  CHECK_INT(g.input_x0, g.x0 + 8, "panel input padded x0");
+  CHECK_INT(g.input_x1, g.x1 - 8, "panel input padded x1");
+  CHECK_INT(g.input_x1 - g.input_x0, (g.x1 - g.x0) - 16,
+            "panel input outer padding width");
+  CHECK_INT(g.input_text_x0, g.input_x0 + 6, "panel input text padded x0");
   CHECK_INT(g.font_px, 16, "panel font px");
 
   memset(longtext, 'a', sizeof(longtext) - 1);

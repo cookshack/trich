@@ -3775,7 +3775,8 @@ int host_prompt_panel_pointer_click(Host *h, double lx, double ly) {
   by = (int)floor(ly * (double)s);
   line_h = g.line_h > 0 ? g.line_h : 1;
   prow = (by - g.y0) / line_h;
-  if (g.input_rows > 0 && by >= g.input_y0 && by < g.input_y1) {
+  if (g.input_rows > 0 && by >= g.input_y0 && by < g.input_y1 &&
+      bx >= g.input_x0 && bx < g.input_x1) {
     char copy[sizeof(h->host_prompt_text)];
     double cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
     int raw = (int)floor(((double)bx - (double)g.input_text_x0) / cw) +

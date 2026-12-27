@@ -975,13 +975,24 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
     g->input_y1 = g->y1;
   g->under_y0 = g->input_y1;
   g->under_y1 = g->y1;
-  g->input_x0 = g->x0;
-  g->input_x1 = g->x1;
-  g->input_text_x0 = g->x0 + 6 * s;
-  g->input_text_x1 = g->x1 - 6 * s;
+  /* Inset the input field inside the pane-width panel (Bred-style outer
+   * padding around the text field). Narrow/tiny panes collapse the padding
+   * instead of crushing the editable area. */
+  {
+    int input_pad = 8 * s;
+
+    g->input_x0 = g->x0 + input_pad;
+    g->input_x1 = g->x1 - input_pad;
+    if (g->input_x1 - g->input_x0 < 12 * s) {
+      g->input_x0 = g->x0;
+      g->input_x1 = g->x1;
+    }
+  }
+  g->input_text_x0 = g->input_x0 + 6 * s;
+  g->input_text_x1 = g->input_x1 - 6 * s;
   if (g->input_text_x1 <= g->input_text_x0) {
-    g->input_text_x0 = g->x0;
-    g->input_text_x1 = g->x1;
+    g->input_text_x0 = g->input_x0;
+    g->input_text_x1 = g->input_x1;
   }
   g->font_px = (h->opt.size_px > 0 ? h->opt.size_px : 16) * s;
   g->header_font_px = g->font_px;

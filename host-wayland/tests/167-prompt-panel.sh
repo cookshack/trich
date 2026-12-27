@@ -183,8 +183,11 @@ const cursorX0 = field(g2, 'cursor_x')
 const inputRowY = field(g2, 'input_y')
 if (!(panelW > 400 && headerH > lineH && panelH === headerH + lineH))
   fail('compile panel not multi-row/full width: ' + [ panelW, panelH, lineH ].join(','))
-if (!(inputX === panelX && inputW >= panelW))
-  fail('compile input field not full panel width: ' + [ inputX, inputW, panelX, panelW ].join(','))
+const inputPadX = inputX - panelX
+if (!(inputPadX > 0 && inputW > 0 && inputW < panelW &&
+      panelX + panelW - (inputX + inputW) === inputPadX))
+  fail('compile input field missing symmetric outer padding: ' +
+       [ inputX, inputW, panelX, panelW ].join(','))
 if (field(g2, 'content_shift') !== 1 * lineH ||
     field(g2, 'content_y') !== panelY + panelH)
   fail('compile panel content shift mismatch: ' + g2)
@@ -304,6 +307,16 @@ if (count(open, promptBg, inputX, inputY, inputX + inputW, inputY + lineH) < inp
 const bgSample = px(open, inputX + Math.floor(inputW / 2), inputY + Math.floor(lineH / 2))
 if (!eq(bgSample, promptBg))
   fail('input row not using distinct prompt fill: ' + bgSample)
+// Outer padding around the input field uses panel background, not input fill.
+if (!eq(px(open, inputX - 2, inputY + Math.floor(lineH / 2)), bg))
+  fail('input field missing left outer padding pixel: ' +
+       px(open, inputX - 2, inputY + Math.floor(lineH / 2)))
+if (!eq(px(open, inputX + inputW + 2, inputY + Math.floor(lineH / 2)), bg))
+  fail('input field missing right outer padding pixel: ' +
+       px(open, inputX + inputW + 2, inputY + Math.floor(lineH / 2)))
+if (!eq(px(open, inputX + 10, inputY + 1), bg))
+  fail('input field missing vertical outer padding pixel: ' +
+       px(open, inputX + 10, inputY + 1))
 // Bred-style calm prompt: input row has no accent border (fill-only); the
 // panel has a single prompt_border line along its bottom edge and no header
 // divider line.

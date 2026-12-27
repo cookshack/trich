@@ -896,7 +896,7 @@ cat >"$CEP_DIR/prompt-select.txt" <<'EOF'
 focus ses_main
 key Enter
 text draft quit prompt
-drag-at 18 372 190 372
+drag-at 24 372 196 372
 key A-w
 key C-g
 key Escape

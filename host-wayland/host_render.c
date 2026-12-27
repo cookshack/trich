@@ -14606,7 +14606,6 @@ static void draw_prompt_panel(Host *h, ShmBuffer *b) {
     const char *text = h->host_prompt_text;
     size_t len = strlen(text);
 
-    buf_fill_color(b, g.input_x0, g.input_y0, g.input_x1, g.input_y1, fill);
     if (clip_y1 <= clip_y0) {
       clip_y0 = g.input_y0;
       clip_y1 = g.input_y1;
@@ -14615,6 +14614,7 @@ static void draw_prompt_panel(Host *h, ShmBuffer *b) {
       clip_x0 = g.input_x0;
       clip_x1 = g.input_x1;
     }
+    buf_fill_color(b, g.input_x0, clip_y0, g.input_x1, clip_y1, fill);
     if (h->prompt_editor && slice_has_mark(h->prompt_editor) &&
         slice_mark_active(h->prompt_editor)) {
       size_t mark = slice_mark(h->prompt_editor);
@@ -14751,15 +14751,11 @@ static void draw_prompt_panel(Host *h, ShmBuffer *b) {
     if (g.cursor_visible) {
       int bw = 2 * s;
       int cx = g.cursor_x;
-      int cy0 = g.input_y0 + 2 * s;
-      int cy1 = g.input_y1 - 2 * s;
+      int cy0 = clip_y0;
+      int cy1 = clip_y1;
 
       if (bw < 2)
         bw = 2;
-      if (cy1 <= cy0) {
-        cy0 = g.input_y0;
-        cy1 = g.input_y1;
-      }
       if (cx < g.input_x0 + pad)
         cx = g.input_x0 + pad;
       if (cx + bw > g.input_x1 - pad)
