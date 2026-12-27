@@ -3893,7 +3893,8 @@ legacy + windowed reveal, token non-leak), `shell-check.mjs` and
 
 Shell/compile (`scib`/compile) output panes render a pinned bottom footer row
 inside the pane (Bred `.shell-exit-w`) below the scrollable output body. While
-`output_running`, a wave icon + `BUSY`
+`output_running`, the real 🌊 emoji (U+1F30A, 2 cells, rendered through the
+missing-glyph emoji/symbol font fallback) + `BUSY`
 on `prompt_bg` (the `--clr-busy` / `--clr-fill-aux-light` mapping above); after
 exit 0 a check icon + bold `0`; nonzero exit a cross icon + bold exit code;
 spawn/error a skull icon + `ERR <bounded safe message>` (control-free,
@@ -4579,7 +4580,9 @@ duplicate the VC buffer's own status header (the log-safe `host_status`
 diagnostic still carries it). Split duplicates the same view ID with
 independent per-pane scroll, `q`/`C-x C-b` bury through the shared ring, and
 `Escape`/`C-g`/`vc close` perform normal `close-buffer` semantics and focus
-the remembered editable target.
+the remembered editable target. While an async VC request is in flight the VC
+footer row shows Bred's `🌊 BUSY` indicator (real wave emoji + `BUSY`), changing
+to the normal hunk/file/commit footer when the result arrives.
 
 `vc equal` (`C-x v =`) diffs the whole repository working tree, Bred parity:
 unstaged tracked/deleted/renamed changes (worktree vs index via `git diff
@@ -5284,7 +5287,9 @@ log-safe status), with total/count/selection/scroll/truncation kept in the
 Buffers mode layout in bounded cells: shell/code marker (`~` for output, `@`
 for Code, blank otherwise), mode icon, mode name (`File`, `Dir`, `Code`,
 `Shell`, `Compile`), buffer name, and path/cwd/session derived only from the
-existing service view snapshot. The internal service view id stays in
+existing service view snapshot. Running shell/compile output rows show the
+real 🌊 emoji (U+1F30A) in the icon slot, matching Bred's switch-list shell
+busy icon, instead of the procedural shell mode icon. The internal service view id stays in
 selection/filter/log state and is not shown as a visible list column. Names/paths are bounded and control-sanitized; the list is capped
 at 128 displayed rows from at most 1024 scanned ring entries (truncation is
 reported in status/logs). `j`/`k`, `n`/`p`, `C-n`/`C-p`, arrows, `Home`/`End`,

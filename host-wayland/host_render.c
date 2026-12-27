@@ -5309,29 +5309,12 @@ static void host_output_icon_draw(Host *h, ShmBuffer *b, const char *icon,
   if (t < 1)
     t = 1;
   if (strcmp(icon, "wave") == 0) {
-    int pass;
-    int thick = size / 8;
-
-    if (thick < 1)
-      thick = 1;
-    for (pass = 0; pass < 2; pass++) {
-      int cy = y + (pass == 0 ? size * 2 / 5 : size * 7 / 10);
-      int xx;
-
-      for (xx = 0; xx < size; xx++) {
-        double ang = (double)xx * 3.14159265358979323846 * 2.0 /
-                     (double)(size > 1 ? size - 1 : 1);
-        int dy = (int)llround(sin(ang) * (double)size * 0.14);
-
-        host_icon_fill(b, x + xx, cy + dy - thick / 2, x + xx + 1,
-                       cy + dy + (thick + 1) / 2, fg, cx0, cy0, cx1, cy1);
-        if (size >= 14) {
-          host_icon_fill(b, x + xx, cy + dy + (thick + 1) / 2,
-                         x + xx + 1, cy + dy + (thick + 1) / 2 + 1, fg, cx0,
-                         cy0, cx1, cy1);
-        }
-      }
-    }
+    /* Bred shell/compile busy footer renders the literal 🌊 emoji (U+1F30A,
+     * 2 cells); draw it through the text renderer/fallback inside the icon
+     * slot instead of the old procedural two-line wave. */
+    draw_text_run(h, b, "\xf0\x9f\x8c\x8a", 4, (double)x,
+                  (double)y + (double)size * 0.875, x, y, x + size,
+                  y + size, fg, 0);
     return;
   }
   if (strcmp(icon, "check") == 0) {
@@ -5469,6 +5452,17 @@ static int host_output_footer_build(const Host *h, const ServiceViewEntry *ae,
     icon_size = 1;
   if (icon_size > row_h)
     icon_size = row_h;
+  if (strcmp(g->icon, "wave") == 0 && h->cell_w > 0.0) {
+    int wave_size = (int)llround(2.0 * h->cell_w);
+
+    if (wave_size < 6)
+      wave_size = 6;
+    if (wave_size > row_h)
+      wave_size = row_h;
+    if (wave_size < 1)
+      wave_size = 1;
+    icon_size = wave_size;
+  }
   g->icon_x = left;
   g->icon_y = g->y0 + (row_h - icon_size) / 2;
   g->icon_w = icon_size;

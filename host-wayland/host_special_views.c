@@ -6657,6 +6657,10 @@ static void host_buffers_fill_row(const ServiceViewEntry *e,
     name = e->title ? e->title
                     : (e->output_command ? e->output_command : name);
     host_buffers_copy_safe(r->kind, sizeof(r->kind), "output");
+    r->running = (e->output_running ||
+                  (e->output_status && strcmp(e->output_status, "running") == 0))
+                     ? 1
+                     : 0;
   }
   else if (host_entry_is_editable(e)) {
     mode = "File";
@@ -9419,11 +9423,19 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
              (int)llround(2.0 * h->cell_w) +
              (int)llround(((double)HOST_ML_ICON_COLS * h->cell_w -
                            (double)icon_size) / 2.0);
-    host_draw_mode_icon(h, b, rows[i].icon_kind, rows[i].icon_name,
-                        rows[i].icon_badge[0] ? rows[i].icon_badge : NULL,
-                        icon_x, row_y + (h->line_h - icon_size) / 2,
-                        icon_size, s, fg, x0, content_y0, x1,
-                        content_bottom);
+    if (rows[i].running && strcmp(rows[i].kind, "output") == 0) {
+      /* Bred switch list shows 🌊 for running shell/compile buffers. */
+      draw_text_run(h, b, "\xf0\x9f\x8c\x8a", 4,
+                    (double)(x0 + 4 * s) + 2.0 * h->cell_w, baseline, x0,
+                    content_y0, x1, content_bottom, fg, 0);
+    }
+    else {
+      host_draw_mode_icon(h, b, rows[i].icon_kind, rows[i].icon_name,
+                          rows[i].icon_badge[0] ? rows[i].icon_badge : NULL,
+                          icon_x, row_y + (h->line_h - icon_size) / 2,
+                          icon_size, s, fg, x0, content_y0, x1,
+                          content_bottom);
+    }
     snprintf(suffix, sizeof(suffix), "%-8.8s %-22.22s %s",
              rows[i].mode, rows[i].name, rows[i].path);
     draw_text_run(h, b, suffix, strlen(suffix),

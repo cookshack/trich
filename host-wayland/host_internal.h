@@ -1455,6 +1455,7 @@ typedef struct HostBuffersRow {
   char icon_badge[4];
   int icon_kind;
   int modified;
+  int running;
   int ring_index;
   int pseudo;
   void (*pseudo_activate)(Host *);

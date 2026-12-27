@@ -2190,11 +2190,20 @@ void host_vc_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p, int x0,
     }
     {
       int f1_y = content_y0 + (total_rows - 1) * row_h;
+      double f1_base = (double)f1_y + (double)h->ascent_px;
 
-      if (foot1[0])
+      if (h->vc.in_flight) {
+        draw_text_run(h, b, "\xf0\x9f\x8c\x8a", 4, (double)(x0 + 6 * s),
+                      f1_base, x0, content_y0, x1, content_bottom,
+                      pal->text_emph, 0);
+        draw_text_run(h, b, " BUSY", 5,
+                      (double)(x0 + 6 * s) + 2.0 * h->cell_w, f1_base, x0,
+                      content_y0, x1, content_bottom, pal->text_emph, 0);
+      }
+      else if (foot1[0])
         draw_text_run(h, b, foot1, strlen(foot1), (double)(x0 + 6 * s),
-                      (double)f1_y + (double)h->ascent_px, x0, content_y0,
-                      x1, content_bottom, pal->text_dim, 0);
+                      f1_base, x0, content_y0, x1, content_bottom,
+                      pal->text_dim, 0);
     }
   }
   if (h->vc.have_result && r->ok && host_vc_body_lines(h) > 0) {
