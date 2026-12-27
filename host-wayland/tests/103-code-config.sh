@@ -219,13 +219,13 @@ for (let n = 1; n <= 41; n++) {
       ' line=' + st.line)
 }
 
-// 1-2: look at ses_main then default code-new preserves build and no model.
+// 1-2: look at ses_main then default code-new starts in planner and no model.
 none(step(1).reqs, /op=code-config/, 'focus should not send code-config')
 none(step(2).reqs, /op=code-config/, 'default code-new sent code-config')
-req(2, /op=code-session .*fields="action":"create","agent":"build"$/, 'default create')
-status(2, /status: Code: New session  ses_created_1  idle  agent=build  model=-/)
-one(step(2).sessions, /id=ses_created_1 .*title="New session" agent=build$/)
-one(step(2).externals, /view=view-3 .*session=ses_created_1 .*agent=build$/)
+req(2, /op=code-session .*fields="action":"create","agent":"planner"$/, 'default create')
+status(2, /status: Code: New session  ses_created_1  idle  agent=planner  model=-/)
+one(step(2).sessions, /id=ses_created_1 .*title="New session" agent=planner$/)
+one(step(2).externals, /view=view-3 .*session=ses_created_1 .*agent=planner$/)
 
 // 3-5: p/b target focused ses_main only.
 req(4, /op=code-config .*fields="action":"agent","session":"ses_main","agent":"planner"$/)
@@ -345,7 +345,7 @@ one(step(41).describes, /^info describe_key key="b" command="set agent build" .*
 status(41, /Help: Describe Key  b -> set agent build  \[describe_key: b -> set agent build\]/)
 
 // Final state integrity: no isolation/subagent changes; error steps didn't
-// mutate the focused session; new session from step 2 stayed build/no model.
+// mutate the focused session; new session from step 2 stayed planner/no model.
 const allReqs = Object.values(steps).flatMap(s => s.reqs)
 none(allReqs, /"session":"ses_sub"/, 'any code-config targeted ses_sub')
 none(allReqs, /"session":"ses_created_1"/, 'any code-config targeted default new session')
@@ -359,11 +359,11 @@ for (const l of lastExternals) {
 }
 one(Object.values(finalView), /view=view-1 session=ses_main .*agent=planner model=gpt-5 provider=openai variant=high/)
 one(Object.values(finalView), /view=view-2 session=ses_sub .*agent=explore$/)
-one(Object.values(finalView), /view=view-3 session=ses_created_1 .*agent=build$/)
+one(Object.values(finalView), /view=view-3 session=ses_created_1 .*agent=planner$/)
 const lastSessions = Object.values(steps).flatMap(s => s.sessions).slice(-8)
 one(lastSessions, /id=ses_main .*agent=planner model=gpt-5 provider=openai variant=high$/)
 one(lastSessions, /id=ses_sub .*agent=explore$/)
-one(lastSessions, /id=ses_created_1 .*agent=build$/)
+one(lastSessions, /id=ses_created_1 .*agent=planner$/)
 console.log('  code-config/keys/pickers/status/errors/isolation/describe-key assertions PASS')
 NODE
 

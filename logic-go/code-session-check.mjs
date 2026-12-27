@@ -245,7 +245,7 @@ async function testFixtureCreate(tempRoot) {
     check(r1.ok === true && r1.seq === state0.seq + 1 && r1.created === true,
       'fixture default create failed: ' + JSON.stringify(r1).slice(0, 400))
     check(r1.session_id === 'ses_created_1' && r1.title === 'New session' &&
-      r1.agent === 'build' && r1.adapter === 'fake-opencode' && r1.action === 'session.create',
+      r1.agent === 'planner' && r1.adapter === 'fake-opencode' && r1.action === 'session.create',
       'fixture default create fields mismatch: ' + JSON.stringify(r1).slice(0, 400))
     check(r1.focus === r1.view_id && r1.view.active_view === r1.view_id &&
       r1.view.layout.focus === r1.view_id && r1.view.layout.active_pane === 'pane-0',
@@ -256,7 +256,7 @@ async function testFixtureCreate(tempRoot) {
       'fixture default create view missing/duplicate')
     check(v1.surface === 'code-session' && v1.external.lane === 'main' &&
       v1.external.lane_kind === 'main' && v1.external.title === 'New session' &&
-      v1.external.agent === 'build' && v1.external.status === 'idle' &&
+      v1.external.agent === 'planner' && v1.external.status === 'idle' &&
       v1.external.adapter === 'fake-opencode',
       'fixture default create external mismatch: ' + JSON.stringify(v1.external).slice(0, 400))
     check(v1.title === 'Code: New session', 'fixture default view title mismatch: ' + v1.title)
@@ -272,7 +272,7 @@ async function testFixtureCreate(tempRoot) {
     const dom1 = findSessionDomain(r1.view, 'ses_created_1')
 
     check(dom1 && dom1.lane === 'main' && dom1.lane_kind === 'main' &&
-      dom1.title === 'New session' && dom1.agent === 'build' && dom1.view === r1.view_id,
+      dom1.title === 'New session' && dom1.agent === 'planner' && dom1.view === r1.view_id,
       'fixture default domain session mismatch: ' + JSON.stringify(dom1))
 
     const state1 = await svc.request('state')

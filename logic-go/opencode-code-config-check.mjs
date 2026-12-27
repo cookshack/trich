@@ -460,7 +460,7 @@ async function testFixture(tempRoot) {
       action: 'create', title: 'Default Agent', base_seq: created.seq,
     })
 
-    check(createdDefault.ok === true && createdDefault.agent === 'build' &&
+    check(createdDefault.ok === true && createdDefault.agent === 'planner' &&
       createdDefault.model === undefined && createdDefault.variant === undefined &&
       createdDefault.view_id !== created.view_id,
       'default create changed agent/model: ' +

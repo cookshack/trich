@@ -113,7 +113,7 @@ function activeView(n) {
   return m[1]
 }
 function createWork(n, work) {
-  const re = new RegExp('^info window_request .*op=code-session .*fields="action":"create","agent":"build","work":"' + esc(work) + '"$')
+  const re = new RegExp('^info window_request .*op=code-session .*fields="action":"create","agent":"planner","work":"' + esc(work) + '"$')
   if (!step(n).reqs.some(l => re.test(l)))
     fail('step ' + n + ' code create work mismatch: ' + JSON.stringify(step(n).reqs))
   if (!step(n).cmds.some(l => /command="code" .*ok=1 result=ok /.test(l)))

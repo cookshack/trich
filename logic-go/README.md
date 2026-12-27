@@ -687,7 +687,7 @@ canonical relative-path fixtures stay unchanged.
 - `opencode-code-config-check.mjs` — M8-T23 `code-config` checks: fixture
   agent/model catalogs, `build`/`planner`/model/variant switches, selected
   event state updates, per-session isolation, validation/no-mutation errors,
-  create-with-model sequencing (validated before create; default `agent:"build"`
+  create-with-model sequencing (validated before create; default `agent:"planner"`
   unchanged; container+model rejected), restore present/absent additive fields,
   role/no-adapter/no-session gating, and mock opencode v2 HTTP checks for exact
   `GET /api/agent`/`GET /api/model` paths/query/auth, `POST
@@ -1548,7 +1548,7 @@ adapter agents/models (`list` with `kind` `all`/`agents`/`models`), returns
 per-session selection `status`, and switches the focused/explicit session via
 `agent`/`model` actions; `code-session create` accepts optional
 `model`/`provider`/`variant` validated before create and applied after create,
-while default `agent:"build"` stays unchanged. External/domain views and
+while default `agent:"planner"` (Bred `code.agent` default) stays unchanged. External/domain views and
 restore files carry additive `model`/`provider`/`variant` fields (omitted when
 absent), updated from create/attach/session info/history and
 `session.agent.selected`/`session.model.selected` events; HTTP uses

@@ -205,7 +205,7 @@ none(step(3).statuses, /Editable yell/, 'next key did not clear editable yell st
 one(step(5).yells, /^info host_yell source=script op= code= context=service surface=dir mode=dir hot_ms=5000 entries=2 text="Dir yell"$/, 'Dir yell')
 none(step(6).statuses, /Dir yell/, 'next key did not clear Dir yell status')
 const workRe = fs.realpathSync(process.env.MY_WORK).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-one(step(7).reqs, new RegExp('^info window_request .*op=code-session .*fields="action":"create","agent":"build","work":"' + workRe + '"$'), 'code command direct create')
+one(step(7).reqs, new RegExp('^info window_request .*op=code-session .*fields="action":"create","agent":"planner","work":"' + workRe + '"$'), 'code command direct create')
 none(step(7).prompts, /code-new/, 'code command unexpectedly prompted')
 one(step(7).cmds, /^info host_command kind=execute command="code" source=direct context=service ok=1 result=ok /, 'code command log')
 one(step(7).says, /^info host_say source=command context=service surface=code mode=code entries=3 text="Created Code session"$/, 'code create say')
@@ -549,7 +549,7 @@ function none(list, re, desc) {
 const errText = 'supervisor_unavailable: container supervisor is unavailable (not accessible)'
 const errRe = errText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const workRe = fs.realpathSync(work).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-one(step(2).reqs, new RegExp('^info window_request .*op=code-session .*fields="action":"create","agent":"build","work":"' + workRe + '"$'), 'code failure request')
+one(step(2).reqs, new RegExp('^info window_request .*op=code-session .*fields="action":"create","agent":"planner","work":"' + workRe + '"$'), 'code failure request')
 one(step(2).cmds, /^info host_command kind=execute command="code" source=direct context=service ok=0 result=error response_ok=0 .*reason=error .*mode=dir$/, 'code failure command log')
 one(step(2).yells, new RegExp('^info host_yell source=service op=code-session code=supervisor_unavailable context=service surface=dir mode=dir hot_ms=5000 entries=1 text="' + errRe + '"$'), 'code failure yell')
 one(step(2).statuses, new RegExp('^info host_status text="' + errRe + '" theme=dark$'), 'code failure status')

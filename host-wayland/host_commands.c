@@ -6403,7 +6403,9 @@ int host_code_apply_model(Host *h, const char *provider, const char *model,
 const char *host_code_new_session_agent(const Host *h) {
   if (h && h->code_default_agent[0])
     return h->code_default_agent;
-  return "build";
+  /* Bred declares code.agent default "planner": a fresh Code buffer starts
+   * in Planner unless the host user selected another agent in this session. */
+  return "planner";
 }
 
 void host_code_new_session_extra(const Host *h, char *out, size_t cap) {

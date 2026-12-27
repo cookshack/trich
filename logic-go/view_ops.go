@@ -3499,7 +3499,7 @@ func (s *contextService) handleCodeSessionOp(req *JsonVal, id any, audit *auditM
 		s.respondError(id, "invalid_request", errMsg, audit, nil)
 		return
 	}
-	agent, errMsg := codeSessionTextField(req, "agent", "build", 64)
+	agent, errMsg := codeSessionTextField(req, "agent", "planner", 64)
 	if errMsg != "" {
 		s.respondError(id, "invalid_request", errMsg, audit, nil)
 		return

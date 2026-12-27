@@ -493,7 +493,7 @@ run_m_host "$M4_RT" "$WORK" "$M4_SCRIPT" "$M_DIR/host4.out" "$M_DIR/host4.err" \
   "$M_DIR/steps-static" "$M_DIR/host4.ppm"
 grep -q '^info code_mounts action=open ok=1 source=key container=0 create_mode=static prompt=code-new' \
   "$M_DIR/host4.out" || { echo "test: 129 static fallback open log missing" >&2; grep 'code_mounts action=open' "$M_DIR/host4.out" >&2 || true; exit 1; }
-grep -q '^info window_request .*op=code-session .*fields="action":"create","title":"Static Title","agent":"build"$' \
+grep -q '^info window_request .*op=code-session .*fields="action":"create","title":"Static Title","agent":"planner"$' \
   "$M_DIR/host4.out" || { echo "test: 129 static fallback request mismatch" >&2; grep 'window_request .*code-session' "$M_DIR/host4.out" >&2 || true; exit 1; }
 if grep -q '\[mounts ' "$M_DIR/host4.out"; then
   echo "test: 129 static fallback showed mount checklist status" >&2; exit 1

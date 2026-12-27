@@ -123,17 +123,17 @@ if [ "$creates" -ne 4 ]; then
   grep 'window_request .*op=code-session' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 fi
-grep -q '^info window_request .*op=code-session .*fields="action":"create","title":"Key Session","agent":"build"$' "$M6N_DIR/m6n.out" || {
+grep -q '^info window_request .*op=code-session .*fields="action":"create","title":"Key Session","agent":"planner"$' "$M6N_DIR/m6n.out" || {
   echo "test: M6N key prompt code-session request missing/mismatch" >&2
   grep 'window_request .*op=code-session' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
-grep -q '^info window_request .*op=code-session .*fields="action":"create","title":"Script Session Title","agent":"build"$' "$M6N_DIR/m6n.out" || {
+grep -q '^info window_request .*op=code-session .*fields="action":"create","title":"Script Session Title","agent":"planner"$' "$M6N_DIR/m6n.out" || {
   echo "test: M6N script code-new titled request missing/mismatch" >&2
   grep 'window_request .*op=code-session' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
-grep -q '^info window_request .*op=code-session .*fields="action":"create","agent":"build"$' "$M6N_DIR/m6n.out" || {
+grep -q '^info window_request .*op=code-session .*fields="action":"create","agent":"planner"$' "$M6N_DIR/m6n.out" || {
   echo "test: M6N default code-new request missing/mismatch" >&2
   grep 'window_request .*op=code-session' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
@@ -244,7 +244,7 @@ status(2, /Host prompt \[code-new\]: Key Session"/)
 prompt(3, /kind=code-new .*text="Key Sessio" event=edit$/)
 prompt(4, /kind=code-new .*text="Key Session" event=edit$/)
 prompt(5, /kind=code-new .*text="Key Session" event=submit$/)
-req(5, /op=code-session .*"action":"create","title":"Key Session","agent":"build"/)
+req(5, /op=code-session .*"action":"create","title":"Key Session","agent":"planner"/)
 stepLine(5, /focus=view-3 .*active_kind=external-stream active_title="Code: Key Session"/)
 status(5, /status: Code: Key Session  ses_created_1/)
 prompt(6, /kind=code-new .*text="" event=open$/)
@@ -252,15 +252,15 @@ prompt(7, /kind=code-new .*text="discard-me" event=edit$/)
 prompt(8, /kind=code-new .*text="discard-me" event=cancel$/)
 if (step(8).reqs.some(r => /op=code-session /.test(r)))
   fail('Escape cancel sent a code-session request')
-req(9, /op=code-session .*"action":"create","title":"Script Session Title","agent":"build"/)
+req(9, /op=code-session .*"action":"create","title":"Script Session Title","agent":"planner"/)
 stepLine(9, /focus=view-4 .*active_kind=external-stream active_title="Code: Script Session Title"/)
 status(9, /status: Code: Script Session Title  ses_created_2/)
-req(10, /op=code-session .*fields="action":"create","agent":"build"$/)
+req(10, /op=code-session .*fields="action":"create","agent":"planner"$/)
 stepLine(10, /focus=view-5 .*active_kind=external-stream active_title="Code: New session"/)
 status(10, /status: Code: New session  ses_created_3/)
 prompt(11, /kind=code-new .*text="" event=open$/)
 prompt(12, /kind=code-new .*text="" event=submit$/)
-req(12, /op=code-session .*fields="action":"create","agent":"build"$/)
+req(12, /op=code-session .*fields="action":"create","agent":"planner"$/)
 stepLine(12, /focus=view-6 .*active_kind=external-stream active_title="Code: New session"/)
 status(12, /status: Code: New session  ses_created_4/)
 prompt(13, /kind=code-prompt target=ses_created_4 session=ses_created_4 text="" event=open$/)

@@ -53,7 +53,7 @@ set -e
   cat "$CP_DIR/run.out" "$CP_DIR/run.err" >&2 || true
   exit 1
 }
-grep -q '^info window_request .*op=code-session .*fields="action":"create","title":"Profile default","agent":"build","model":"claude-sonnet-4","provider":"anthropic","variant":"high"' "$CP_DIR/run.out" || {
+grep -q '^info window_request .*op=code-session .*fields="action":"create","title":"Profile default","agent":"planner","model":"claude-sonnet-4","provider":"anthropic","variant":"high"' "$CP_DIR/run.out" || {
   echo "test: 165 profile Code model defaults missing from code-session request" >&2
   grep 'op=code-session' "$CP_DIR/run.out" >&2 || true
   exit 1
