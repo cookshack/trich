@@ -3946,7 +3946,7 @@ static void host_code_agent_rotate(char ids[][HOST_CODE_AGENT_VIEW_CAP],
     snprintf(tmp[i], HOST_CODE_AGENT_VIEW_CAP, "%s",
              ids[(start + i) % count]);
   for (i = 0; i < count; i++)
-    snprintf(ids[i], HOST_CODE_AGENT_VIEW_CAP, "%s", tmp[i]);
+    memcpy(ids[i], tmp[i], HOST_CODE_AGENT_VIEW_CAP);
 }
 
 static void host_code_agent_cycle_start(Host *h, const ServiceView *v,
@@ -3994,7 +3994,7 @@ static void host_code_agent_cycle_start(Host *h, const ServiceView *v,
   h->code_agent_cycle_count = count;
   h->code_agent_cycle_index = 0;
   for (i = 0; i < count; i++)
-    snprintf(h->code_agent_cycle[i], HOST_CODE_AGENT_VIEW_CAP, "%s", order[i]);
+    memcpy(h->code_agent_cycle[i], order[i], HOST_CODE_AGENT_VIEW_CAP);
   snprintf(h->code_agent_cycle_last, HOST_CODE_AGENT_VIEW_CAP, "%s",
            cur_id ? cur_id : "");
 }
@@ -4022,7 +4022,7 @@ static void host_code_agent_cycle_prune(Host *h, const ServiceView *v) {
     n++;
   }
   for (i = 0; i < n; i++)
-    snprintf(h->code_agent_cycle[i], HOST_CODE_AGENT_VIEW_CAP, "%s", kept[i]);
+    memcpy(h->code_agent_cycle[i], kept[i], HOST_CODE_AGENT_VIEW_CAP);
   h->code_agent_cycle_count = n;
   if (n <= 0) {
     h->code_agent_cycle_index = 0;
@@ -4067,7 +4067,6 @@ static int host_code_most_recent_agent(Host *h) {
   char tgt_view[160];
   int restart = 1;
   int ok = 0;
-  int no_mutation = 1;
   int next_idx = 0;
   int idx;
 
