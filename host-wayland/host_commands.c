@@ -6706,7 +6706,7 @@ int host_service_shortcut(Host *h, const char *seq) {
     return 1;
   }
   if (strcmp(seq, "C-x v p") == 0) {
-    (void)host_execute_named(h, "vc prev hunk", "key", "run");
+    (void)host_execute_named(h, "vc push", "key", "run");
     return 1;
   }
   if (strcmp(seq, "C-x v o") == 0) {
@@ -9761,7 +9761,8 @@ static HostCmdResult host_cmd_top_close_log(Host *h, const char *arg) {
 
 /* Todo 039 VC/Git command handlers: dispatch to the bounded host VC viewer
  * which sends read-only service vc requests; only the scoped single-hunk
- * apply action mutates the worktree (no commit/revert/push/reset). */
+ * apply action mutates the worktree. vc push matches Bred parity by running
+ * the fixed `git push` command through the normal shell-run output view. */
 static HostCmdResult host_cmd_vc_diff(Host *h, const char *arg) {
   const char *src = host_action_source(h, "command");
   char path[HOST_VC_PATH_CAP];
@@ -9937,6 +9938,28 @@ static HostCmdResult host_cmd_vc_apply(Host *h, const char *arg) {
     return HOST_CMD_NOOP;
   }
   return host_vc_apply_hunk(h, 0, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+static HostCmdResult host_cmd_vc_push(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  char fields[256];
+  int ok;
+  int response_ok;
+  const char *code;
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  snprintf(fields, sizeof(fields),
+           "\"surface\":\"shell\",\"action\":\"run\","
+           "\"command\":\"git push\"");
+  ok = host_send_window_request(h, "shell-run", fields);
+  response_ok = service_client_last_ok(h->svc);
+  code = service_client_last_code(h->svc);
+  printf("info vc_push ok=%d response_ok=%d code=%s source=%s\n",
+         ok, response_ok, code ? code : "", src);
+  fflush(stdout);
+  return ok && response_ok ? HOST_CMD_OK : HOST_CMD_FAILED;
 }
 
 static HostCmdResult host_cmd_vc_close(Host *h, const char *arg) {
@@ -12276,8 +12299,10 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_vc_open, NULL, HOST_SURF_ALL },
   { "vc previous commit", "Show previous/older commit patch", "<",
     HOST_CTX_SERVICE, host_cmd_vc_commit, "prev", HOST_SURF_ALL },
-  { "vc prev hunk", "Jump to previous diff hunk", "C-x v p", HOST_CTX_SERVICE,
+  { "vc prev hunk", "Jump to previous diff hunk", "", HOST_CTX_SERVICE,
     host_cmd_vc_hunk, "prev", HOST_SURF_ALL },
+  { "vc push", "Push current branch to remote", "C-x v p", HOST_CTX_SERVICE,
+    host_cmd_vc_push, NULL, HOST_SURF_ALL },
   { "vc refresh", "Refresh the current VC/Git view", "C-x v r",
     HOST_CTX_SERVICE, host_cmd_vc_refresh, NULL, HOST_SURF_ALL },
   { "vc status", "Show Git working tree status", "C-x v v", HOST_CTX_SERVICE,

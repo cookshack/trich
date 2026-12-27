@@ -2312,7 +2312,9 @@ Commands:
   (`C-x v L` full; `vc log one-line` `C-x v l` compact), `vc log search`
   (`C-x v S` full pickaxe prompt), `vc log search one-line` (`C-x v s`
   one-line pickaxe prompt), `vc refresh` (`C-x v r`), `vc next hunk` (`C-x v n`),
-  `vc prev hunk` (`C-x v p`), `vc next commit` (`>` in Equal patches),
+  `vc prev hunk` (unbound; `p`/Shift-Tab in patch views), `vc push` (`C-x v p`;
+  fixed `git push` in a normal shell output view, Bred parity), `vc next commit`
+  (`>` in Equal patches),
   `vc previous commit` (`<` in Equal patches), `vc open` (`C-x v o`),
   `vc close` (`C-x v q`; all service surfaces including Code use `C-x v` as a
   pending VC prefix; no new default `A-g` bindings),
@@ -4489,7 +4491,9 @@ action is allowed to edit/command roles (read-only rejects with
 compact hash+subject log), `vc log search` (`C-x v S`, full `-S` pickaxe
 prompt), `vc log search one-line` (`C-x v s`, compact `-S` pickaxe prompt),
 `vc refresh` (`C-x v r`), `vc next hunk` (`C-x v n`),
-`vc prev hunk` (`C-x v p`), `vc apply hunk` (`a` in patch views, scoped
+`vc prev hunk` (unbound; `p`/Shift-Tab in patch views), `vc push` (`C-x v p`;
+runs the fixed `git push` command in a shell output view, Bred parity),
+`vc apply hunk` (`a` in patch views, scoped
 single-hunk apply/reverse), `vc next commit` (`>`), `vc previous commit`
 (`<`), `vc open` (`C-x v o`), and `vc close` (`C-x v q`) are registered for
 all service surfaces and work through A-x, script, profile bindings, and

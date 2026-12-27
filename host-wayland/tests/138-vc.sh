@@ -229,8 +229,6 @@ vc status
 key C-x
 key v
 key n
-key C-x
-key v
 key p
 vc next
 vc prev
@@ -362,10 +360,11 @@ for (const [ name, key, desc ] of [
   [ 'vc refresh', 'C-x v r', 'Refresh the current VC/Git view' ],
   [ 'vc next commit', '>', 'Show next/newer commit patch' ],
   [ 'vc next hunk', 'C-x v n', 'Jump to next diff hunk' ],
-  [ 'vc prev hunk', 'C-x v p', 'Jump to previous diff hunk' ],
+  [ 'vc prev hunk', '', 'Jump to previous diff hunk' ],
   [ 'vc previous commit', '<', 'Show previous/older commit patch' ],
   [ 'vc open', 'C-x v o', 'Open source file at selected diff hunk line' ],
   [ 'vc close', 'C-x v q', 'Close the VC/Git view' ],
+  [ 'vc push', 'C-x v p', 'Push current branch to remote' ],
 ]) {
   has(new RegExp('^info host_command_list index=\\d+ name="' + name + '" key="' + key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '" contexts=service description="' + desc + '" modes=global$'), 'command list ' + name)
 }
@@ -378,7 +377,7 @@ has(/^info host_command kind=execute command="vc status" source=key .* ok=1 /, '
 has(/^info host_command kind=execute command="vc log one-line" source=key .* ok=1 /, 'key vc log one-line command')
 has(/^info host_command kind=execute command="vc refresh" source=key .* ok=1 /, 'key vc refresh command')
 has(/^info host_command kind=execute command="vc next hunk" source=key .* ok=1 /, 'key vc next hunk command')
-has(/^info host_command kind=execute command="vc prev hunk" source=key .* ok=1 /, 'key vc prev hunk command')
+has(/^info vc_hunk action=prev index=0 count=4 .* source=key$/, 'VC view p key prev hunk')
 has(/^info host_command kind=execute command="vc open" source=key .* ok=1 /, 'key vc open command')
 has(/^info host_command kind=execute command="vc close" source=key .* ok=1 /, 'key vc close command')
 // Pending C-x and C-x v prefix tokens.
@@ -455,7 +454,7 @@ for (const [ key, cmd ] of [
   [ 'C-x v l', 'vc log one-line' ], [ 'C-x v S', 'vc log search' ],
   [ 'C-x v s', 'vc log search one-line' ],
   [ 'C-x v r', 'vc refresh' ], [ 'C-x v n', 'vc next hunk' ],
-  [ 'C-x v p', 'vc prev hunk' ], [ 'C-x v o', 'vc open' ], [ 'C-x v q', 'vc close' ],
+  [ 'C-x v p', 'vc push' ], [ 'C-x v o', 'vc open' ], [ 'C-x v q', 'vc close' ],
 ]) {
   const esc = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   has(new RegExp('^info describe_key key="' + esc + '" command="' + cmd + '" .*found=1$'), 'describe-key ' + key)
@@ -715,6 +714,86 @@ if cmp -s "$VC_DIR/steps-partial/step-10.ppm" "$VC_DIR/steps-partial/step-11.ppm
   exit 1
 fi
 echo "test: PASS vc partial/full redraw parity and light/dark/scale"
+
+# ---- vc push (Bred C-x v p) runs fixed git push in shell output view ------
+PUSH_DIR="$VC_DIR/push"
+PUSH_WORK="$PUSH_DIR/work"
+PUSH_RT="$PUSH_DIR/runtime"
+PUSH_SOCK="$PUSH_RT/context.sock"
+mkdir -p "$PUSH_WORK" "$PUSH_RT"
+chmod 700 "$PUSH_RT"
+git init -q --bare "$PUSH_DIR/remote.git"
+git -C "$PUSH_WORK" init -q -b main
+git -C "$PUSH_WORK" config user.name "VC Push Test"
+git -C "$PUSH_WORK" config user.email "vc-push@example.test"
+printf 'one\n' >"$PUSH_WORK/f.txt"
+git -C "$PUSH_WORK" add f.txt
+git -C "$PUSH_WORK" commit -q -m "first"
+git -C "$PUSH_WORK" remote add origin "$PUSH_DIR/remote.git"
+git -C "$PUSH_WORK" push -q -u origin main
+printf 'two\n' >"$PUSH_WORK/f.txt"
+git -C "$PUSH_WORK" commit -q -am "second"
+PUSH_HEAD=$(git -C "$PUSH_WORK" rev-parse main)
+"$GO_WRAPPER" --service socket --runtime-dir "$PUSH_RT" \
+  --work "$PUSH_WORK" --context-id ctx-host-vc-push --role command \
+  --subscribe-queue 8 --response-queue 64 --dir-watch-interval 0 \
+  >"$PUSH_DIR/svc.out" 2>"$PUSH_DIR/svc.err" &
+PUSH_SVC_PID=$!
+i=0
+while [ ! -S "$PUSH_SOCK" ] && [ "$i" -lt 400 ]; do
+  kill -0 "$PUSH_SVC_PID" 2>/dev/null || { cat "$PUSH_DIR/svc.err" >&2; exit 1; }
+  sleep 0.02
+  i=$((i + 1))
+done
+[ -S "$PUSH_SOCK" ] || { cat "$PUSH_DIR/svc.err" >&2; exit 1; }
+cat >"$PUSH_DIR/push.txt" <<'SCRIPT'
+open-file f.txt 1 1
+key C-x
+key v
+key p
+shell-wait 5000
+SCRIPT
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$BIN" \
+  --socket "$PUSH_SOCK" --token-file "$PUSH_RT/token" --role edit \
+  --work "$PUSH_WORK" --no-syntax --exit-after-ready \
+  --script "$PUSH_DIR/push.txt" --width 800 --height 400 \
+  >"$PUSH_DIR/push.out" 2>"$PUSH_DIR/push.err"
+push_rc=$?
+set -e
+kill -TERM "$PUSH_SVC_PID" 2>/dev/null || true
+wait "$PUSH_SVC_PID" 2>/dev/null || true
+[ "$push_rc" -eq 0 ] || {
+  echo "test: 138 vc push host exited $push_rc" >&2
+  cat "$PUSH_DIR/push.out" "$PUSH_DIR/push.err" >&2 || true
+  exit 1
+}
+grep -q '^info host_command kind=execute command="vc push" source=key .* ok=1 .*response_ok=1 ' "$PUSH_DIR/push.out" || {
+  echo "test: 138 vc push command did not dispatch" >&2
+  grep 'vc push\|host_command' "$PUSH_DIR/push.out" >&2 || true
+  exit 1
+}
+grep -q '^info window_request .* op=shell-run .*"surface":"shell","action":"run","command":"git push"' "$PUSH_DIR/push.out" || {
+  echo "test: 138 vc push shell-run request missing" >&2
+  grep 'shell-run\|vc_push' "$PUSH_DIR/push.out" >&2 || true
+  exit 1
+}
+grep -q '^info vc_push ok=1 response_ok=1 code= source=key$' "$PUSH_DIR/push.out" || {
+  echo "test: 138 vc push log missing" >&2
+  grep 'vc_push' "$PUSH_DIR/push.out" >&2 || true
+  exit 1
+}
+grep -q '^info service_output .*surface=shell command="git push" .*status=exited exit=0 running=0 ' "$PUSH_DIR/push.out" || {
+  echo "test: 138 vc push shell output did not exit 0" >&2
+  grep 'service_output' "$PUSH_DIR/push.out" >&2 || true
+  exit 1
+}
+PUSH_REMOTE=$(git -C "$PUSH_DIR/remote.git" rev-parse main)
+if [ "$PUSH_REMOTE" != "$PUSH_HEAD" ]; then
+  echo "test: 138 vc push did not update local remote ($PUSH_REMOTE != $PUSH_HEAD)" >&2
+  exit 1
+fi
+echo "test: PASS vc push local remote shell output"
 
 # ---- safe logs / no secret or token or raw-line leaks ---------------------
 for f in "$VC_DIR"/*.out "$VC_DIR"/*.err "$VC_DIR"/svc.* "$VC_DIR"/slow-svc.* "$VC_DIR"/par-*.svc.*; do
