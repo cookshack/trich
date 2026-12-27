@@ -2576,6 +2576,7 @@ struct Host {
   int axis_value120_pending_x;
   int axis_value120_pending_y;
   uint32_t axis_source;
+  int axis_live_touchpad;
   double axis_script_time_ms;
   double axis_vel_y;
   double axis_last_event_ms;

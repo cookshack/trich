@@ -161,10 +161,15 @@ void host_axis_fling_start(Host *h, double velocity,
     return;
   if (fabs(velocity) < AXIS_FLING_START_VELOCITY)
     return;
-  if (velocity > AXIS_FLING_MAX_VELOCITY)
-    velocity = AXIS_FLING_MAX_VELOCITY;
-  if (velocity < -AXIS_FLING_MAX_VELOCITY)
-    velocity = -AXIS_FLING_MAX_VELOCITY;
+  {
+    double max_v = h->axis_live_touchpad ? AXIS_FLING_MAX_VELOCITY * 3.0
+                                         : AXIS_FLING_MAX_VELOCITY;
+
+    if (velocity > max_v)
+      velocity = max_v;
+    if (velocity < -max_v)
+      velocity = -max_v;
+  }
   now = now_ms();
   h->axis_fling_active = 1;
   h->axis_fling_velocity = velocity;
@@ -262,6 +267,7 @@ void host_axis_source(Host *h, uint32_t source) {
   }
   if (!axis_is_touchpad(source)) {
     h->axis_motion_pending = 0;
+    h->axis_live_touchpad = 0;
     axis_velocity_reset(h);
     h->axis_last_vertical_touchpad = 0;
   }
@@ -372,7 +378,8 @@ void host_axis_value120(Host *h, uint32_t axis, int32_t value120) {
 
 static void host_pointer_axis_event_impl(Host *h, uint32_t time_raw,
                                          double event_ms, double host_ms,
-                                         uint32_t axis, wl_fixed_t value) {
+                                         uint32_t axis, wl_fixed_t value,
+                                         int live_input) {
   double v = wl_fixed_to_double(value);
   double *accum;
   int *discrete;
@@ -394,6 +401,17 @@ static void host_pointer_axis_event_impl(Host *h, uint32_t time_raw,
   }
   if (!isfinite(v))
     return;
+  if (live_input && axis_is_touchpad(h->axis_source) &&
+      axis == WL_POINTER_AXIS_VERTICAL_SCROLL) {
+    double speed = fabs(h->axis_vel_y);
+    double gain = 1.0 + speed / 150.0;
+
+    if (gain > 2.5)
+      gain = 2.5;
+    if (gain > 1.0)
+      v *= gain;
+  }
+  h->axis_live_touchpad = live_input && axis_is_touchpad(h->axis_source);
   if (host_context_menu_active(h)) {
     double lines = v / AXIS_STEP_UNITS;
 
@@ -531,14 +549,14 @@ static void host_pointer_axis_event(Host *h, uint32_t time, uint32_t axis,
   double now = now_ms();
   double ems = time != 0 ? (double)time : now;
 
-  host_pointer_axis_event_impl(h, time, ems, now, axis, value);
+  host_pointer_axis_event_impl(h, time, ems, now, axis, value, 1);
 }
 
 
 void host_pointer_axis_event_script(Host *h, double vtime,
                                            uint32_t time_raw, uint32_t axis,
                                            wl_fixed_t value) {
-  host_pointer_axis_event_impl(h, time_raw, vtime, vtime, axis, value);
+  host_pointer_axis_event_impl(h, time_raw, vtime, vtime, axis, value, 0);
 }
 
 
@@ -943,7 +961,13 @@ int host_scroll_flush(Host *h) {
 
 
 void host_axis_fling_tick(Host *h, double dt_ms) {
-  double tau_ms = AXIS_FLING_TAU_MS;
+  double tau_ms = AXIS_FLING_TAU_MS * (h && h->axis_live_touchpad ? 1.35 : 1.0);
+  double max_dist = h && h->axis_live_touchpad
+                        ? AXIS_FLING_MAX_DISTANCE * 4.0
+                        : AXIS_FLING_MAX_DISTANCE;
+  double max_time = h && h->axis_live_touchpad
+                        ? AXIS_FLING_MAX_TIME_MS * 1.75
+                        : AXIS_FLING_MAX_TIME_MS;
   double decay;
   double dist;
   double remaining;
@@ -956,13 +980,13 @@ void host_axis_fling_tick(Host *h, double dt_ms) {
     return;
   if (!isfinite(dt_ms) || dt_ms <= 0.0)
     dt_ms = AXIS_FLING_TICK_MS;
-  if (dt_ms > AXIS_FLING_MAX_TIME_MS)
-    dt_ms = AXIS_FLING_MAX_TIME_MS;
+  if (dt_ms > max_time)
+    dt_ms = max_time;
   decay = exp(-dt_ms / tau_ms);
   dist = h->axis_fling_velocity * (tau_ms / 1000.0) * (1.0 - decay);
   h->axis_fling_velocity *= decay;
   h->axis_fling_time_ms += dt_ms;
-  remaining = AXIS_FLING_MAX_DISTANCE - h->axis_fling_total;
+  remaining = max_dist - h->axis_fling_total;
   if (remaining < 0.0)
     remaining = 0.0;
   if (fabs(dist) > remaining)
@@ -1004,9 +1028,9 @@ void host_axis_fling_tick(Host *h, double dt_ms) {
     axis_fling_stop(h, "bounds");
     return;
   }
-  if (h->axis_fling_total >= AXIS_FLING_MAX_DISTANCE - 1e-9)
+  if (h->axis_fling_total >= max_dist - 1e-9)
     stop_reason = "distance";
-  else if (h->axis_fling_time_ms >= AXIS_FLING_MAX_TIME_MS - 1e-9)
+  else if (h->axis_fling_time_ms >= max_time - 1e-9)
     stop_reason = "time";
   else if (fabs(h->axis_fling_velocity) < AXIS_FLING_MIN_VELOCITY)
     stop_reason = "velocity";
