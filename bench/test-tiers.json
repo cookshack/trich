@@ -160,7 +160,11 @@
       "203-code-tooltip-meta.sh",
       "204-code-busy-wave.sh",
       "205-code-hscroll-message-anchor.sh",
-      "206-code-tool-details.sh"
+      "206-code-tool-details.sh",
+      "207-code-main-tab.sh",
+      "208-code-s-s-stop.sh",
+      "209-emoji-fallback.sh",
+      "210-most-recent-agent.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -305,14 +309,18 @@
       "203-code-tooltip-meta.sh",
       "204-code-busy-wave.sh",
       "205-code-hscroll-message-anchor.sh",
-      "206-code-tool-details.sh"
+      "206-code-tool-details.sh",
+      "207-code-main-tab.sh",
+      "208-code-s-s-stop.sh",
+      "209-emoji-fallback.sh",
+      "210-most-recent-agent.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 140,
+      "feature": 144,
       "toplevel": 5,
-      "full": 145,
-      "fast": 136
+      "full": 149,
+      "fast": 140
     }
   },
   "logic_go": {
