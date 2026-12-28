@@ -16450,7 +16450,12 @@ static void draw_search_overlay(Host *h, ShmBuffer *b) {
       state = "  (no matches)";
     else if (r->truncated || r->per_file_capped || r->scan_truncated)
       state = "  (truncated)";
-    if (query[0])
+    if (h->search.kind == HOST_SEARCH_KIND_BUFFERS) {
+      snprintf(header, sizeof(header), "Search Buffers: %.300s%s", query,
+               state);
+    } else if (h->search.kind == HOST_SEARCH_KIND_LINES) {
+      snprintf(header, sizeof(header), "Search Lines: %.300s%s", query, state);
+    } else if (query[0])
       snprintf(header, sizeof(header), "Search: %s  in %.200s%s", query,
                path, state);
     else
@@ -16504,10 +16509,23 @@ static void draw_search_overlay(Host *h, ShmBuffer *b) {
     if (i == sel)
       buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + h->line_h,
                      pal->overlay_selected_bg);
-    snprintf(line, sizeof(line), "%s:%d:%d: %s%s",
-             m->path ? m->path : "", m->line > 0 ? m->line : 1,
-             m->col > 0 ? m->col : 1, m->text ? m->text : "",
-             m->line_truncated ? " [truncated]" : "");
+    if (h->search.kind == HOST_SEARCH_KIND_BUFFERS)
+      snprintf(line, sizeof(line), "%s:%d: %s%s",
+               m->name && m->name[0] ? m->name
+                                      : (m->path ? m->path : ""),
+               m->line > 0 ? m->line : 1,
+               m->text ? m->text : "",
+               m->line_truncated ? " [truncated]" : "");
+    else if (h->search.kind == HOST_SEARCH_KIND_LINES)
+      snprintf(line, sizeof(line), "%d: %s%s",
+               m->line > 0 ? m->line : 1,
+               m->text ? m->text : "",
+               m->line_truncated ? " [truncated]" : "");
+    else
+      snprintf(line, sizeof(line), "%s:%d:%d: %s%s",
+               m->path ? m->path : "", m->line > 0 ? m->line : 1,
+               m->col > 0 ? m->col : 1, m->text ? m->text : "",
+               m->line_truncated ? " [truncated]" : "");
     baseline = (double)row_y + (double)h->ascent_px;
     draw_text_run(h, b, line, strlen(line), (double)(x0 + 6 * s), baseline,
                   x0, y0, x1, y1, pal->text_emph, 0);

@@ -742,6 +742,12 @@ typedef struct {
   int col;
   char *text;
   int line_truncated;
+  /* Additive buffer-search metadata (scope buffers/lines). */
+  char *name;
+  char *view_id;
+  int buffer_id;
+  int row;
+  int offset;
 } ServiceSearchMatch;
 
 typedef struct {
@@ -751,6 +757,7 @@ typedef struct {
   char *search_id;
   char *path;
   char *mode;
+  char scope[16];
   int case_sensitive;
   int limit;
   ServiceSearchMatch *matches;
@@ -783,6 +790,8 @@ int service_client_workspace_search(ServiceClient *c, int *id_out,
                                     const char *query, const char *path,
                                     int regex, int case_sensitive,
                                     int max_results, int timeout_ms,
+                                    const char *scope, const char *view,
+                                    int recurse,
                                     char *errbuf, size_t errcap);
 int service_client_workspace_search_pending(const ServiceClient *c);
 /* Pop the oldest completed async search result (ownership moves to out; free

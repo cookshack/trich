@@ -252,6 +252,11 @@ typedef struct {
 
 
 #define HOST_SEARCH_QUERY_CAP 1024
+#define HOST_SEARCH_HISTORY_MAX 32
+#define HOST_SEARCH_HISTORY_TEXT_CAP (HOST_SEARCH_QUERY_CAP + 1)
+#define HOST_SEARCH_KIND_FILES 0
+#define HOST_SEARCH_KIND_BUFFERS 1
+#define HOST_SEARCH_KIND_LINES 2
 
 #define HOST_SEARCH_PATH_CAP 2048
 
@@ -1105,13 +1110,17 @@ struct ShmBuffer {
 /* Window-owned workspace-search UI state (read-only against service context:
  * no seq bump, no restore pollution; query/result text is never logged). */
 typedef struct {
+  int kind; /* HOST_SEARCH_KIND_FILES/BUFFERS/LINES */
   int prompt_regex;
   int regex;
+  int recurse;
   int case_sensitive;
   int max_results;
   int timeout_ms;
   char path[HOST_SEARCH_PATH_CAP];
   char query[HOST_SEARCH_QUERY_CAP + 1];
+  char source_view[96];
+  char source_title[256];
   int in_flight;
   int request_id;
   char request_id_str[32];
@@ -1119,6 +1128,11 @@ typedef struct {
   ServiceSearchResult result;
   int selection;
   int scroll_top;
+  /* Separate Bred-style prompt histories: files vs shared lines/buffers. */
+  int hist_files_count;
+  char hist_files[HOST_SEARCH_HISTORY_MAX][HOST_SEARCH_HISTORY_TEXT_CAP];
+  int hist_lines_count;
+  char hist_lines[HOST_SEARCH_HISTORY_MAX][HOST_SEARCH_HISTORY_TEXT_CAP];
 } HostSearch;
 
 /* Todo 068 async workspace-symbol / references host UI state (window-only
@@ -3892,6 +3906,12 @@ void host_search_set_prompt_text(Host *h, const char *text,
                                         const char *event);
 int host_search_start(Host *h, const char *source);
 void host_search_open_prompt(Host *h, int regex, const char *source);
+void host_search_open_prompt_kind(Host *h, int kind, int regex, int recurse,
+                                  const char *source);
+void host_search_history_recall(Host *h, int dir);
+int host_search_files_recurse_default(const Host *h);
+int host_search_rerun(Host *h, const char *source);
+int host_search_open_selected_other(Host *h, const char *source);
 void host_search_submit_query(Host *h, const char *source);
 void host_search_submit_path(Host *h, const char *source);
 void host_search_cancel_ui(Host *h, const char *source);

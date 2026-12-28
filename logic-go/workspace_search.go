@@ -39,12 +39,21 @@ type workspaceSearchMatch struct {
 	Col           int    `json:"col"`
 	Text          string `json:"text"`
 	LineTruncated bool   `json:"line_truncated,omitempty"`
+	// Additive buffer-search metadata (scope buffers/lines). Omitted for
+	// workspace file searches so legacy responses stay unchanged.
+	Name     string `json:"name,omitempty"`
+	BufferID int    `json:"buffer_id,omitempty"`
+	ViewID   string `json:"view_id,omitempty"`
+	Row      int    `json:"row,omitempty"`
+	Offset   int    `json:"offset,omitempty"`
 }
 
 type workspaceSearchResult struct {
 	SearchID            string                 `json:"search_id"`
 	Path                string                 `json:"path"`
 	Mode                string                 `json:"mode"`
+	Scope               string                 `json:"scope,omitempty"`
+	Recurse             bool                   `json:"recurse,omitempty"`
 	CaseSensitive       bool                   `json:"case_sensitive"`
 	Limit               int                    `json:"limit"`
 	Matches             []workspaceSearchMatch `json:"matches"`
@@ -163,22 +172,23 @@ func workspaceSearchRequestKey(id any) string {
 // to the workspace and reads only regular non-symlink files no larger than the
 // per-file cap. It returns stopped=true when the service is shutting down.
 func runWorkspaceSearch(workRoot, rootRel, searchID string, matcher *workspaceSearchMatcher,
-	mode string, caseSensitive bool, limit, timeoutMs int, cancel, stopCh <-chan struct{}) (workspaceSearchResult, bool) {
+	mode string, caseSensitive, recurse bool, limit, timeoutMs int, cancel, stopCh <-chan struct{}) (workspaceSearchResult, bool) {
 	root := workRoot
 	if root == "" {
 		root = "."
 	}
 	fullRoot := resolveWorkPath(root, rootRel)
 	return runWorkspaceSearchAt(workRoot, rootRel, fullRoot, searchID, matcher, mode,
-		caseSensitive, limit, timeoutMs, cancel, stopCh)
+		caseSensitive, recurse, limit, timeoutMs, cancel, stopCh)
 }
 
 func runWorkspaceSearchAt(workRoot, rootRel, fullRoot, searchID string, matcher *workspaceSearchMatcher,
-	mode string, caseSensitive bool, limit, timeoutMs int, cancel, stopCh <-chan struct{}) (workspaceSearchResult, bool) {
+	mode string, caseSensitive, recurse bool, limit, timeoutMs int, cancel, stopCh <-chan struct{}) (workspaceSearchResult, bool) {
 	res := workspaceSearchResult{
 		SearchID:          searchID,
 		Path:              rootRel,
 		Mode:              mode,
+		Recurse:           recurse,
 		CaseSensitive:     caseSensitive,
 		Limit:             limit,
 		Matches:           make([]workspaceSearchMatch, 0),
@@ -227,7 +237,7 @@ func runWorkspaceSearchAt(workRoot, rootRel, fullRoot, searchID string, matcher 
 			return nil
 		}
 		if d.IsDir() {
-			if d.Name() == ".git" && path != fullRoot {
+			if path != fullRoot && (!recurse || d.Name() == ".git") {
 				return fs.SkipDir
 			}
 			return nil
@@ -437,6 +447,9 @@ func (s *contextService) handleSearchEvent(ev workspaceSearchEvent) {
 			"max_concurrent":       workspaceSearchMaxRunning,
 		},
 	}
+	if res.Scope != "" {
+		fields["scope"] = res.Scope
+	}
 	s.respondTo(ev.job.client, ev.job.reqID, fields, ev.job.audit)
 }
 
@@ -481,6 +494,23 @@ func (s *contextService) handleWorkspaceSearch(req *JsonVal, id any, audit *audi
 		return
 	}
 
+	scope := "files"
+	if v := jsonGet(req, "scope"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString || (v.Str != "files" && v.Str != "buffers" && v.Str != "lines") {
+			s.respondError(id, "invalid_request", "workspace-search scope must be files, buffers, or lines", audit, nil)
+			return
+		}
+		scope = v.Str
+	}
+	recurse := true
+	if v := jsonGet(req, "recurse"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONBool {
+			s.respondError(id, "invalid_request", "workspace-search recurse must be a boolean", audit, nil)
+			return
+		}
+		recurse = v.Boolean
+	}
+
 	// Regex vs literal (literal is the safe default).
 	regexMode := false
 	regexSet := false
@@ -505,8 +535,9 @@ func (s *contextService) handleWorkspaceSearch(req *JsonVal, id any, audit *audi
 		regexMode = modeRegex
 	}
 
-	// Case sensitivity (case-sensitive by default; ignore_case is the inverse).
-	caseSensitive := true
+	// Case sensitivity (case-sensitive by default for files; Bred buffer/line
+	// searches are case-insensitive by default; ignore_case is the inverse).
+	caseSensitive := scope == "files"
 	caseSet := false
 	if v := jsonGet(req, "case_sensitive"); v != nil && v.Kind != JSONNull {
 		if v.Kind != JSONBool {
@@ -529,6 +560,80 @@ func (s *contextService) handleWorkspaceSearch(req *JsonVal, id any, audit *audi
 		caseSensitive = implied
 	}
 
+	// Result limit aliases.
+	limit := workspaceSearchDefaultLimit
+	limitSet := false
+	for _, field := range []string{"max_results", "limit"} {
+		v := jsonGet(req, field)
+		if v == nil || v.Kind == JSONNull {
+			continue
+		}
+		n, ok := jsonIntStrict(v)
+		if !ok || n < 1 || n > workspaceSearchMaxLimit {
+			s.respondError(id, "invalid_request",
+				fmt.Sprintf("%s must be between 1 and %d", field, workspaceSearchMaxLimit), audit, nil)
+			return
+		}
+		if limitSet && n != limit {
+			s.respondError(id, "invalid_request",
+				"provide one of max_results or limit, not conflicting values", audit, nil)
+			return
+		}
+		limit = n
+		limitSet = true
+	}
+	timeoutMs := workspaceSearchDefaultTimeoutMs
+	if v := jsonGet(req, "timeout_ms"); v != nil && v.Kind != JSONNull {
+		n, ok := jsonIntStrict(v)
+		if !ok || n < 1 || n > workspaceSearchMaxTimeoutMs {
+			s.respondError(id, "invalid_request",
+				fmt.Sprintf("timeout_ms must be between 1 and %d", workspaceSearchMaxTimeoutMs), audit, nil)
+			return
+		}
+		timeoutMs = n
+	}
+	matcher, merr := compileWorkspaceSearchMatcher(query, regexMode, caseSensitive)
+	if merr != nil {
+		s.respondError(id, "invalid_request", merr.Error(), audit, nil)
+		return
+	}
+	if len(s.searchJobs) >= workspaceSearchMaxRunning {
+		s.respondError(id, "event_failed",
+			fmt.Sprintf("too many running workspace searches (max %d)", workspaceSearchMaxRunning), audit, nil)
+		return
+	}
+	mode := "literal"
+	if regexMode {
+		mode = "regex"
+	}
+	if scope != "files" {
+		result, code, msg := s.runBufferSearch(scope, mode, matcher, caseSensitive, limit, timeoutMs, req)
+		if code != "" {
+			s.respondError(id, code, msg, audit, nil)
+			return
+		}
+		s.nextSearchID++
+		searchID := fmt.Sprintf("workspace-search-%d", s.nextSearchID)
+		result.SearchID = searchID
+		client := s.cur
+		auditCopy := (*auditMeta)(nil)
+		if audit != nil {
+			c := *audit
+			auditCopy = &c
+		}
+		job := &workspaceSearchJob{
+			id: searchID, client: client, reqID: id,
+			reqKey: workspaceSearchRequestKey(id), audit: auditCopy,
+			cancel: make(chan struct{}),
+		}
+		s.searchJobs[searchID] = job
+		s.searchWG.Add(1)
+		go func() {
+			defer s.searchWG.Done()
+			s.sendSearchEvent(workspaceSearchEvent{searchID: searchID, job: job, result: result})
+		}()
+		return
+	}
 	// Optional path/prefix/subdir filter.
 	rootRel := "."
 	rootSet := false
@@ -610,49 +715,6 @@ func (s *contextService) handleWorkspaceSearch(req *JsonVal, id any, audit *audi
 		fullRoot = resolveWorkPath(workRoot, rootRel)
 	}
 
-	// Result limit aliases.
-	limit := workspaceSearchDefaultLimit
-	limitSet := false
-	for _, field := range []string{"max_results", "limit"} {
-		v := jsonGet(req, field)
-		if v == nil || v.Kind == JSONNull {
-			continue
-		}
-		n, ok := jsonIntStrict(v)
-		if !ok || n < 1 || n > workspaceSearchMaxLimit {
-			s.respondError(id, "invalid_request",
-				fmt.Sprintf("%s must be between 1 and %d", field, workspaceSearchMaxLimit), audit, nil)
-			return
-		}
-		if limitSet && n != limit {
-			s.respondError(id, "invalid_request",
-				"provide one of max_results or limit, not conflicting values", audit, nil)
-			return
-		}
-		limit = n
-		limitSet = true
-	}
-	timeoutMs := workspaceSearchDefaultTimeoutMs
-	if v := jsonGet(req, "timeout_ms"); v != nil && v.Kind != JSONNull {
-		n, ok := jsonIntStrict(v)
-		if !ok || n < 1 || n > workspaceSearchMaxTimeoutMs {
-			s.respondError(id, "invalid_request",
-				fmt.Sprintf("timeout_ms must be between 1 and %d", workspaceSearchMaxTimeoutMs), audit, nil)
-			return
-		}
-		timeoutMs = n
-	}
-	matcher, merr := compileWorkspaceSearchMatcher(query, regexMode, caseSensitive)
-	if merr != nil {
-		s.respondError(id, "invalid_request", merr.Error(), audit, nil)
-		return
-	}
-	if len(s.searchJobs) >= workspaceSearchMaxRunning {
-		s.respondError(id, "event_failed",
-			fmt.Sprintf("too many running workspace searches (max %d)", workspaceSearchMaxRunning), audit, nil)
-		return
-	}
-
 	s.nextSearchID++
 	searchID := fmt.Sprintf("workspace-search-%d", s.nextSearchID)
 	client := s.cur
@@ -667,16 +729,12 @@ func (s *contextService) handleWorkspaceSearch(req *JsonVal, id any, audit *audi
 		cancel: make(chan struct{}),
 	}
 	s.searchJobs[searchID] = job
-	mode := "literal"
-	if regexMode {
-		mode = "regex"
-	}
 	cancelCh := job.cancel
 	s.searchWG.Add(1)
 	go func() {
 		defer s.searchWG.Done()
 		result, stopped := runWorkspaceSearchAt(workRoot, rootRel, fullRoot, searchID, matcher, mode,
-			caseSensitive, limit, timeoutMs, cancelCh, s.stopCh)
+			caseSensitive, recurse, limit, timeoutMs, cancelCh, s.stopCh)
 		if stopped {
 			return
 		}

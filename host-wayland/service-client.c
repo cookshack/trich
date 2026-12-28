@@ -2868,6 +2868,8 @@ void service_search_result_free(ServiceSearchResult *r) {
   for (i = 0; i < r->n_matches; i++) {
     free(r->matches[i].path);
     free(r->matches[i].text);
+    free(r->matches[i].name);
+    free(r->matches[i].view_id);
   }
   free(r->matches);
   memset(r, 0, sizeof(*r));
@@ -3689,6 +3691,8 @@ static void search_result_parse(ServiceSearchResult *r, const JVal *root,
   r->search_id = xstrdup_cap(jstr(root, "search_id"), 256);
   r->path = xstrdup_cap(jstr(root, "path"), SERVICE_CLIENT_SEARCH_PATH_CAP);
   r->mode = xstrdup_cap(jstr(root, "mode"), 32);
+  if (jstr(root, "scope"))
+    snprintf(r->scope, sizeof(r->scope), "%.15s", jstr(root, "scope"));
   r->case_sensitive = jbool(root, "case_sensitive", 1);
   r->limit = (int)jint(root, "limit", 0);
   r->match_count = (int)jint(root, "match_count", 0);
@@ -3727,6 +3731,8 @@ static void search_result_parse(ServiceSearchResult *r, const JVal *root,
         if (!it || it->kind != J_OBJ) {
           m->path = xstrdup0("");
           m->text = xstrdup0("");
+          m->name = xstrdup0("");
+          m->view_id = xstrdup0("");
           r->n_matches++;
           continue;
         }
@@ -3735,6 +3741,11 @@ static void search_result_parse(ServiceSearchResult *r, const JVal *root,
         m->col = (int)jint(it, "col", 1);
         m->text = xstrdup_cap(jstr(it, "text"), SERVICE_CLIENT_SEARCH_TEXT_CAP);
         m->line_truncated = jbool(it, "line_truncated", 0);
+        m->name = xstrdup_cap(jstr(it, "name"), SERVICE_CLIENT_SEARCH_PATH_CAP);
+        m->view_id = xstrdup_cap(jstr(it, "view_id"), 128);
+        m->buffer_id = (int)jint(it, "buffer_id", 0);
+        m->row = (int)jint(it, "row", 0);
+        m->offset = (int)jint(it, "offset", 0);
         r->n_matches++;
       }
     }
@@ -5656,6 +5667,8 @@ int service_client_workspace_search(ServiceClient *c, int *id_out,
                                     const char *query, const char *path,
                                     int regex, int case_sensitive,
                                     int max_results, int timeout_ms,
+                                    const char *scope, const char *view,
+                                    int recurse,
                                     char *errbuf, size_t errcap) {
   StrBuf b;
   char idbuf[64];
@@ -5686,16 +5699,25 @@ int service_client_workspace_search(ServiceClient *c, int *id_out,
     const ServiceViewEntry *ae = NULL;
     const ServicePane *ap = sv ? service_active_pane(sv) : NULL;
 
-    if (sv && sv->focus && sv->focus[0])
-      ae = service_view_find_entry(sv, sv->focus);
-    if (!ae && ap && ap->view && ap->view[0])
-      ae = service_view_find_entry(sv, ap->view);
-    if (ae && ae->id && ae->id[0]) {
+    if (view && view[0]) {
       if (sb_puts(&b, ",\"view\":") != 0 ||
-          sb_json_string(&b, ae->id) != 0) {
+          sb_json_string(&b, view) != 0) {
         free(b.data);
         snprintf(errbuf, errcap, "out of memory");
         return -1;
+      }
+    } else {
+      if (sv && sv->focus && sv->focus[0])
+        ae = service_view_find_entry(sv, sv->focus);
+      if (!ae && ap && ap->view && ap->view[0])
+        ae = service_view_find_entry(sv, ap->view);
+      if (ae && ae->id && ae->id[0]) {
+        if (sb_puts(&b, ",\"view\":") != 0 ||
+            sb_json_string(&b, ae->id) != 0) {
+          free(b.data);
+          snprintf(errbuf, errcap, "out of memory");
+          return -1;
+        }
       }
     }
     if (ap && ap->id && ap->id[0]) {
@@ -5710,7 +5732,20 @@ int service_client_workspace_search(ServiceClient *c, int *id_out,
   if (sb_puts(&b, ",\"regex\":") != 0 ||
       sb_puts(&b, regex ? "true" : "false") != 0 ||
       sb_puts(&b, ",\"case_sensitive\":") != 0 ||
-      sb_puts(&b, case_sensitive ? "true" : "false") != 0 ||
+      sb_puts(&b, case_sensitive ? "true" : "false") != 0) {
+    free(b.data);
+    snprintf(errbuf, errcap, "out of memory");
+    return -1;
+  }
+  if (scope && scope[0] && strcmp(scope, "files") != 0) {
+    if (sb_puts(&b, ",\"scope\":") != 0 || sb_json_string(&b, scope) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (sb_puts(&b, ",\"recurse\":") != 0 ||
+      sb_puts(&b, recurse ? "true" : "false") != 0 ||
       sb_puts(&b, ",\"max_results\":") != 0) {
     free(b.data);
     snprintf(errbuf, errcap, "out of memory");

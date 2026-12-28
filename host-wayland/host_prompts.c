@@ -9603,14 +9603,23 @@ int host_prompt_key(Host *h, const char *seq) {
       host_search_cancel_ui(h, "key");
       return 1;
     }
-    if (strcmp(seq, "Tab") == 0) {
+    if (strcmp(seq, "Up") == 0 || strcmp(seq, "A-p") == 0) {
+      host_search_history_recall(h, -1);
+      return 1;
+    }
+    if (strcmp(seq, "Down") == 0 || strcmp(seq, "A-n") == 0) {
+      host_search_history_recall(h, 1);
+      return 1;
+    }
+    if (h->search.kind == HOST_SEARCH_KIND_FILES && strcmp(seq, "Tab") == 0) {
       snprintf(h->search.query, sizeof(h->search.query), "%.1024s",
                h->host_prompt_text);
       host_prompt_open(h, "search-path", "", "", "",
                        h->search.path[0] ? h->search.path : ".");
       return 1;
     }
-    if (strcmp(seq, "A-c") == 0 || strcmp(seq, "C-c") == 0) {
+    if (h->search.kind == HOST_SEARCH_KIND_FILES &&
+        (strcmp(seq, "A-c") == 0 || strcmp(seq, "C-c") == 0)) {
       h->search.case_sensitive = h->search.case_sensitive ? 0 : 1;
       printf("info search_option case_sensitive=%d event=key\n",
              h->search.case_sensitive);
@@ -9642,6 +9651,14 @@ int host_prompt_key(Host *h, const char *seq) {
   if (strcmp(h->host_prompt_kind, "search-results") == 0) {
     if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0) {
       (void)host_search_open_selected(h, "key");
+      return 1;
+    }
+    if (strcmp(seq, "o") == 0) {
+      (void)host_search_open_selected_other(h, "key");
+      return 1;
+    }
+    if (strcmp(seq, "g") == 0) {
+      (void)host_search_rerun(h, "key");
       return 1;
     }
     if (strcmp(seq, "Escape") == 0 || strcmp(seq, "C-g") == 0) {

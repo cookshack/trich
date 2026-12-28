@@ -34,7 +34,7 @@ var serviceCapabilities = []string{
 	"listing", "semantic-ops", "opencode-adapter", "code-session", "code-row",
 	"code-config", "code-mounts", "restore", "attention", "dir-watch", "view-window-v1",
 	"view-only-events", "view-range", "view-point", "bury", "shell-run",
-	"region-edit", "kill-ring", "shell-error", "workspace-search",
+	"region-edit", "kill-ring", "shell-error", "workspace-search", "search-open",
 	"man", "processes", "process-actions", "vc", "vc-cancel", "markdown", "markdown-link",
 	"symbol-navigation", "builtin-buffers", "docker",
 }
@@ -83,7 +83,7 @@ func opAllowsRole(role, op string) bool {
 		"view-scroll", "open-dir", "dir", "top", "processes", "code-prompt", "code-steer",
 		"code-interrupt", "code-permission", "code-question", "code-session",
 		"code-row", "code-config", "attention", "bury", "shell-run", "shell-interrupt",
-		"shell-error", "workspace-search", "workspace-search-cancel", "samples-open",
+		"shell-error", "workspace-search", "workspace-search-cancel", "search-open", "samples-open",
 		"goto-home", "goto-definition", "symbol-at-point", "definition",
 		"references", "workspace-symbol", "symbol-cancel",
 		"markdown", "markdown-link", "builtin", "docker":
@@ -1736,7 +1736,7 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		"open-dir", "dir", "code-prompt", "code-steer", "code-interrupt",
 		"code-permission", "code-question", "code-session", "code-row", "code-config", "attention", "code-mounts", "bury",
 		"shell-run", "shell-interrupt", "shell-error",
-		"workspace-search", "workspace-search-cancel",
+		"workspace-search", "workspace-search-cancel", "search-open",
 		"man", "man-cancel", "vc", "vc-cancel", "samples-open", "goto-home", "goto-definition",
 		"symbol-at-point", "definition", "references", "workspace-symbol", "symbol-cancel",
 		"top", "processes", "markdown", "markdown-link", "builtin", "docker":
@@ -1988,6 +1988,8 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		s.handleWorkspaceSearch(req, id, audit)
 	case "workspace-search-cancel":
 		s.handleWorkspaceSearchCancel(req, id, audit)
+	case "search-open":
+		s.handleSearchOpen(req, id, audit)
 	case "markdown":
 		s.handleMarkdown(req, id, audit)
 	case "markdown-link":

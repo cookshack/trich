@@ -2681,6 +2681,8 @@ man_script_done:
       return -1;
     if (strcmp(action, "open") == 0) {
       int regex = h->search.prompt_regex ? 1 : 0;
+      int kind = HOST_SEARCH_KIND_FILES;
+      int recurse = 1;
       char tok[32];
 
       while (split_script_word(&c, tok, sizeof(tok))) {
@@ -2688,6 +2690,18 @@ man_script_done:
           regex = 0;
         else if (strcmp(tok, "regex") == 0)
           regex = 1;
+        else if (strcmp(tok, "buffers") == 0)
+          kind = HOST_SEARCH_KIND_BUFFERS;
+        else if (strcmp(tok, "lines") == 0)
+          kind = HOST_SEARCH_KIND_LINES;
+        else if (strcmp(tok, "files") == 0)
+          kind = HOST_SEARCH_KIND_FILES;
+        else if (strcmp(tok, "recurse") == 0 ||
+                 strcmp(tok, "recursive") == 0)
+          recurse = 1;
+        else if (strcmp(tok, "norecurse") == 0 ||
+                 strcmp(tok, "nonrecursive") == 0)
+          recurse = 0;
         else if (strcmp(tok, "case") == 0 || strcmp(tok, "sensitive") == 0)
           h->search.case_sensitive = 1;
         else if (strcmp(tok, "nocase") == 0 ||
@@ -2696,7 +2710,57 @@ man_script_done:
         else
           return -1;
       }
-      host_search_open_prompt(h, regex, "script");
+      host_search_open_prompt_kind(h, kind, regex, recurse, "script");
+    }
+    else if (strcmp(action, "scope") == 0 ||
+             strcmp(action, "kind") == 0) {
+      char tok[32];
+
+      if (!split_script_word(&c, tok, sizeof(tok)))
+        return -1;
+      if (strcmp(tok, "files") == 0)
+        h->search.kind = HOST_SEARCH_KIND_FILES;
+      else if (strcmp(tok, "buffers") == 0)
+        h->search.kind = HOST_SEARCH_KIND_BUFFERS;
+      else if (strcmp(tok, "lines") == 0)
+        h->search.kind = HOST_SEARCH_KIND_LINES;
+      else
+        return -1;
+    }
+    else if (strcmp(action, "recurse") == 0 ||
+             strcmp(action, "recursive") == 0) {
+      char tok[32];
+
+      if (!split_script_word(&c, tok, sizeof(tok)))
+        return -1;
+      if (strcmp(tok, "on") == 0 || strcmp(tok, "true") == 0 ||
+          strcmp(tok, "1") == 0)
+        h->search.recurse = 1;
+      else if (strcmp(tok, "off") == 0 || strcmp(tok, "false") == 0 ||
+               strcmp(tok, "0") == 0)
+        h->search.recurse = 0;
+      else
+        return -1;
+    }
+    else if (strcmp(action, "rerun") == 0) {
+      if (!host_search_rerun(h, "script"))
+        return -1;
+    }
+    else if (strcmp(action, "open-other") == 0) {
+      if (!host_search_open_selected_other(h, "script"))
+        return -1;
+    }
+    else if (strcmp(action, "history") == 0) {
+      char tok[32];
+
+      if (!split_script_word(&c, tok, sizeof(tok)))
+        return -1;
+      if (strcmp(tok, "prev") == 0)
+        host_search_history_recall(h, -1);
+      else if (strcmp(tok, "next") == 0)
+        host_search_history_recall(h, 1);
+      else
+        return -1;
     }
     else if (strcmp(action, "query") == 0) {
       char *q = trim_script_rest(c);
@@ -2706,7 +2770,9 @@ man_script_done:
       if (!h->host_prompt_active ||
           (strcmp(h->host_prompt_kind, "search-query") != 0 &&
            strcmp(h->host_prompt_kind, "search-path") != 0))
-        host_search_open_prompt(h, h->search.prompt_regex, "script");
+        host_search_open_prompt_kind(h, h->search.kind,
+                                     h->search.prompt_regex,
+                                     h->search.recurse, "script");
       if (strcmp(h->host_prompt_kind, "search-path") == 0) {
         snprintf(h->search.query, sizeof(h->search.query), "%s", q);
         host_prompt_open(h, "search-query", "", "", "", q);
@@ -5906,6 +5972,7 @@ int main(int argc, char **argv) {
   h->ts.active_slot = -1;
   h->search.case_sensitive = 1;
   h->host_universal_arg = 1;
+  h->search.recurse = 1;
   h->search.max_results = HOST_SEARCH_DEFAULT_LIMIT;
   h->search.timeout_ms = HOST_SEARCH_DEFAULT_TIMEOUT_MS;
   snprintf(h->search.path, sizeof(h->search.path), ".");

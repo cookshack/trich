@@ -509,12 +509,12 @@ grep -q '^info host_command kind=execute command="options" source=direct .*ok=1 
   grep 'host_command .*command="options"' "$PC_OPT_DIR/run.out" >&2 || true
   exit 1
 }
-grep -q '^info options_open ok=1 active=1 count=7 selection=0 ' "$PC_OPT_DIR/run.out" || {
+grep -q '^info options_open ok=1 active=1 count=8 selection=0 ' "$PC_OPT_DIR/run.out" || {
   echo "test: options_open missing/wrong" >&2
   grep 'options_open' "$PC_OPT_DIR/run.out" >&2 || true
   exit 1
 }
-grep -q '^info options_status active=0 count=7 ' "$PC_OPT_DIR/run.out" || {
+grep -q '^info options_status active=0 count=8 ' "$PC_OPT_DIR/run.out" || {
   echo "test: options Escape close missing" >&2
   grep 'options_status' "$PC_OPT_DIR/run.out" >&2 || true
   exit 1
@@ -544,12 +544,12 @@ grep -q '^info options_detail ok=1 action=toggle_detail name="z.struct" type=str
   grep 'options_detail' "$PC_OPT_DIR/run.out" >&2 || true
   exit 1
 }
-grep -q '^info options_refresh ok=1 count=7 selection=0 scroll=0 pending=1 truncated=0 source=key$' "$PC_OPT_DIR/run.out" || {
+grep -q '^info options_refresh ok=1 count=8 selection=0 scroll=0 pending=1 truncated=0 source=key$' "$PC_OPT_DIR/run.out" || {
   echo "test: options g refresh missing" >&2
   grep 'options_refresh' "$PC_OPT_DIR/run.out" >&2 || true
   exit 1
 }
-grep -q '^info options_close action=close count=7 ' "$PC_OPT_DIR/run.out" || {
+grep -q '^info options_close action=close count=8 ' "$PC_OPT_DIR/run.out" || {
   echo "test: options close log missing" >&2
   grep 'options_close' "$PC_OPT_DIR/run.out" >&2 || true
   exit 1
@@ -561,22 +561,22 @@ const items = lines.filter(l => l.startsWith('info options_item ')).map(l => {
   const m = l.match(/index=(\d+) name="([^"]*)" type=([^ ]+) expanded=(\d+) sensitive=(\d+)/)
   return m ? { index: Number(m[1]), name: m[2], type: m[3], sensitive: Number(m[5]) } : null
 })
-if (items.length < 7) {
+if (items.length < 8) {
   console.error('test: options list items missing')
   process.exit(1)
 }
-const first = items.slice(0, 7)
+const first = items.slice(0, 8)
 const names = first.map(i => i.name)
 const sorted = names.slice().sort()
-if (JSON.stringify(names) !== JSON.stringify(sorted) || new Set(names).size !== 7) {
+if (JSON.stringify(names) !== JSON.stringify(sorted) || new Set(names).size !== 8) {
   console.error('test: options rows not sorted: ' + JSON.stringify(names))
   process.exit(1)
 }
 const byName = Object.fromEntries(first.map(i => [i.name, i]))
 for (const [ name, type ] of [
   [ 'auth.secret', 'str' ], [ 'code.mounts.extra', 'array' ],
-  [ 'core.fontSize', 'int' ], [ 'core.theme.mode', 'str' ],
-  [ 'core.theme.palette', 'str' ],
+  [ 'core.fontSize', 'int' ], [ 'core.search.files.recurse', 'bool' ],
+  [ 'core.theme.mode', 'str' ], [ 'core.theme.palette', 'str' ],
   [ 'core.throwOnWarn.enabled', 'bool' ], [ 'z.struct', 'struct' ]
 ]) {
   if (!byName[name] || byName[name].type !== type) {
@@ -704,7 +704,7 @@ if grep -q 'response_ok=0' "$PC_OPT_DIR/local.out"; then
   grep 'script_step .*response_ok=0' "$PC_OPT_DIR/local.out" >&2 || true
   exit 1
 fi
-grep -q '^info options_open ok=1 active=1 count=7 .* pane=pane-[0-9]\+ source=command$' "$PC_OPT_DIR/local.out" || {
+grep -q '^info options_open ok=1 active=1 count=8 .* pane=pane-[0-9]\+ source=command$' "$PC_OPT_DIR/local.out" || {
   echo "test: options local open/pane missing" >&2
   grep 'options_open' "$PC_OPT_DIR/local.out" >&2 || true
   exit 1
@@ -719,12 +719,12 @@ grep -q '^info options_select .* action=prev source=key$' "$PC_OPT_DIR/local.out
   grep 'options_select' "$PC_OPT_DIR/local.out" >&2 || true
   exit 1
 }
-grep -q '^info options_refresh ok=1 count=7 .* source=key$' "$PC_OPT_DIR/local.out" || {
+grep -q '^info options_refresh ok=1 count=8 .* source=key$' "$PC_OPT_DIR/local.out" || {
   echo "test: options local g refresh missing" >&2
   grep 'options_refresh' "$PC_OPT_DIR/local.out" >&2 || true
   exit 1
 }
-grep -q '^info options_close action=bury count=7 selection=[0-9]\+ pane=pane-[0-9]\+ source=key$' "$PC_OPT_DIR/local.out" || {
+grep -q '^info options_close action=bury count=8 selection=[0-9]\+ pane=pane-[0-9]\+ source=key$' "$PC_OPT_DIR/local.out" || {
   echo "test: options q/C-x C-b bury close missing" >&2
   grep 'options_close' "$PC_OPT_DIR/local.out" >&2 || true
   exit 1
@@ -780,7 +780,7 @@ grep -q '^info window_request .*op=focus .*fields="pane":"pane-[0-9]\+"' "$PC_OP
   grep 'window_request.*op=focus' "$PC_OPT_DIR/local.out" >&2 || true
   exit 1
 }
-grep -q '^info options_close action=close count=7 selection=[0-9]\+ pane=pane-[0-9]\+ source=key$' "$PC_OPT_DIR/local.out" || {
+grep -q '^info options_close action=close count=8 selection=[0-9]\+ pane=pane-[0-9]\+ source=key$' "$PC_OPT_DIR/local.out" || {
   echo "test: Options Escape close missing" >&2
   grep 'options_close' "$PC_OPT_DIR/local.out" >&2 || true
   exit 1

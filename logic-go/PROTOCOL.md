@@ -2331,17 +2331,28 @@ no service/protocol change (it is a normal apply key/command):
 ## Workspace search (`workspace-search`, additive)
 
 `workspace-search` (edit role; denied to `read-only` with `capability_denied`)
-searches text files under the context workspace asynchronously. It is
-read-only with respect to buffers, `seq`, subscriptions, and restore files:
-success and failure never bump `seq`, never publish subscriber events, and no
-query/result is added to a restore snapshot. The request is answered with one
-normal `type:"response"` carrying the same `id` once the bounded worker
-finishes; the serialized context loop keeps serving other requests while it
-runs. Request fields:
+searches text files under the context workspace, or live open-buffer contents
+(`scope:"buffers"`/`"lines"`, Bred search-buffers/search-lines), asynchronously.
+It is read-only with respect to buffers, `seq`, subscriptions, and restore
+files: success and failure never bump `seq`, never publish subscriber events,
+and no query/result is added to a restore snapshot. The request is answered
+with one normal `type:"response"` carrying the same `id` once the bounded
+worker finishes; the serialized context loop keeps serving other requests
+while it runs. Request fields:
 
 - `query` (string) or alias `pattern` (string), required non-empty, max 1024
   bytes, no NUL. If both are supplied they must match. The query is never
   included in error text, audit fields, or service logs.
+- `scope` (string, optional, default `"files"`): `"files"` searches the
+  workspace walk; `"buffers"` scans every open editable buffer's live text;
+  `"lines"` scans the resolved target view (optional `view`/`path`/`session`/
+  `dir`, else focused/current editable view). Buffer/line searches are
+  case-insensitive by default; matches add `name`, `buffer_id`, `view_id`,
+  `row` (0-based), and `offset` (line-start byte offset) alongside `path`,
+  `line`, `col`, `text`; `line` is 1-based.
+- `recurse` (bool, optional, default `true`; file scope): `false` searches
+  only files directly in the selected path (Bred non-recursive `search files`).
+- `view` (string, optional): explicit target view for `scope:"lines"`.
 - `path` or alias `prefix`/`subdir` (string, optional, default `.`):
   work-relative, absolute, `..`, or symlink directory path attempt; outside-
   workspace roots are attempted with normal OS semantics. Drive-like paths and
@@ -2391,6 +2402,13 @@ target that is not running returns `not_found`. A cancelled search's original
 request still receives exactly one `ok:true` response with
 `cancelled:true, status:"cancelled"`. Disconnecting a socket client cancels
 and removes its searches; service shutdown cancels all workers.
+
+`search-open` (edit role, mutating, optional `base_seq`) navigates to a search
+match: `view` (or `buffer_id`) selects the target view; optional `offset` or
+1-based `line`/`col` sets the point/row (editable/output point, other views
+scroll to the row), and `open_in:"split"` + optional `orientation` splits the
+active pane while default `current` activates/replaces in the active pane.
+Response returns `ok`, `view_id`, `focus`, view, and 0-based `line`/`col`.
 
 ## Man page read (`man`, `man-cancel`, additive)
 

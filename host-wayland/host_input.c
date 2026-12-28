@@ -1631,11 +1631,18 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
                h->host_prompt_text[0] ? "<redacted>" : "");
     else
       snprintf(qbuf, sizeof(qbuf), "%.1099s", h->host_prompt_text);
-    snprintf(out, cap,
-             "Host prompt [search-query]: %s  in %s%s%s",
-             qbuf, h->search.path[0] ? h->search.path : ".",
-             h->search.prompt_regex ? "  regex" : "",
-             h->search.case_sensitive ? "" : "  case-insensitive");
+    if (h->search.kind == HOST_SEARCH_KIND_BUFFERS)
+      snprintf(out, cap, "Host prompt [search-query]: %s  Search Buffers%s",
+               qbuf, h->search.prompt_regex ? "  regex" : "");
+    else if (h->search.kind == HOST_SEARCH_KIND_LINES)
+      snprintf(out, cap, "Host prompt [search-query]: %s  Search Lines%s",
+               qbuf, h->search.prompt_regex ? "  regex" : "");
+    else
+      snprintf(out, cap,
+               "Host prompt [search-query]: %s  in %s%s%s",
+               qbuf, h->search.path[0] ? h->search.path : ".",
+               h->search.prompt_regex ? "  regex" : "",
+               h->search.case_sensitive ? "" : "  case-insensitive");
     if (h->host_prompt_cursor != strlen(h->host_prompt_text)) {
       used = strlen(out);
       if (used + 32 < cap)
@@ -1688,7 +1695,21 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
       else if (r->truncated || r->per_file_capped || r->scan_truncated)
         state = "  (truncated)";
     }
-    if (qbuf[0])
+    if (h->search.kind == HOST_SEARCH_KIND_BUFFERS) {
+      if (qbuf[0])
+        snprintf(out, cap, "Host prompt [search-results]: %s  Search Buffers%s",
+                 qbuf, state);
+      else
+        snprintf(out, cap, "Host prompt [search-results]: Search Buffers%s",
+                 state);
+    } else if (h->search.kind == HOST_SEARCH_KIND_LINES) {
+      if (qbuf[0])
+        snprintf(out, cap, "Host prompt [search-results]: %s  Search Lines%s",
+                 qbuf, state);
+      else
+        snprintf(out, cap, "Host prompt [search-results]: Search Lines%s",
+                 state);
+    } else if (qbuf[0])
       snprintf(out, cap, "Host prompt [search-results]: %s  in %s%s", qbuf,
                path, state);
     else

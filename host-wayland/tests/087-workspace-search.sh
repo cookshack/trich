@@ -263,9 +263,9 @@ function oneLine(re, desc) {
 }
 // Command registry/searchability via A-x execute.
 const listLines = step(1).lists
-for (const name of ['search files', 'search files recursively', 'match files', 'match files recursively'])
+for (const name of ['search files', 'search files recursively', 'match files', 'match files recursively', 'search lines', 'match lines', 'search buffers', 'match buffers'])
   one(listLines, new RegExp(' host_command_list index=\\d+ name="' + name + '" key="" contexts=service description="[^"]+"'), 'command list ' + name)
-one(step(2).overlays, /execute_overlay active=1 kind=execute needle="search" .*results="search files\|search files recursively\|vc log search\|vc log search one-line" .*event=open mode=dir/, 'A-x search overlay')
+one(step(2).overlays, /execute_overlay active=1 kind=execute needle="search" .*results="search buffers\|search files\|search files recursively\|search lines\|vc log search\|vc log search one-line" .*event=open mode=dir/, 'A-x search overlay')
 one(step(3).overlays, /execute_overlay .*selection=\d+ command="search files"/, 'execute select search files')
 one(step(4).commands, /host_command kind=execute command="search files" source=prompt context=service ok=1/, 'execute submit search files')
 one(step(4).prompts, /host_prompt active=1 kind=search-query .*event=open/, 'search files opens prompt')

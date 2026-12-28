@@ -10760,11 +10760,34 @@ static HostCmdResult host_cmd_find_references(Host *h, const char *arg) {
 
 
 static HostCmdResult host_cmd_search_files(Host *h, const char *arg) {
-  int regex = arg && strcmp(arg, "regex") == 0;
+  int regex = arg && strncmp(arg, "regex", 5) == 0;
+  int recursive = arg && strstr(arg, "recursive") != NULL;
+  int recurse;
 
   if (!h || !h->svc)
     return HOST_CMD_CONTEXT;
-  host_search_open_prompt(h, regex, "command");
+  if (recursive) {
+    recurse = 1;
+  } else {
+    recurse = host_search_files_recurse_default(h);
+    if (h->host_active_universal_arg == 4)
+      recurse = !recurse;
+  }
+  host_search_open_prompt_kind(h, HOST_SEARCH_KIND_FILES, regex, recurse,
+                               "command");
+  return HOST_CMD_OK;
+}
+
+static HostCmdResult host_cmd_search_text(Host *h, const char *arg) {
+  int kind;
+  int regex = 0;
+
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  kind = (arg && strstr(arg, "buffers")) ? HOST_SEARCH_KIND_BUFFERS
+                                         : HOST_SEARCH_KIND_LINES;
+  regex = arg && strstr(arg, "regex") != NULL;
+  host_search_open_prompt_kind(h, kind, regex, 0, "command");
   return HOST_CMD_OK;
 }
 
@@ -13941,7 +13964,15 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_search_files, "literal", HOST_SURF_ALL },
   { "search files recursively",
     "Search workspace files recursively for literal text", "",
-    HOST_CTX_SERVICE, host_cmd_search_files, "literal", HOST_SURF_ALL },
+    HOST_CTX_SERVICE, host_cmd_search_files, "literal-recursive", HOST_SURF_ALL },
+  { "search lines", "Search lines in the focused buffer", "",
+    HOST_CTX_SERVICE, host_cmd_search_text, "lines-literal", HOST_SURF_ALL },
+  { "match lines", "Search lines matching a regex", "",
+    HOST_CTX_SERVICE, host_cmd_search_text, "lines-regex", HOST_SURF_ALL },
+  { "search buffers", "Search lines across open buffers", "",
+    HOST_CTX_SERVICE, host_cmd_search_text, "buffers-literal", HOST_SURF_ALL },
+  { "match buffers", "Search open buffers matching a regex", "",
+    HOST_CTX_SERVICE, host_cmd_search_text, "buffers-regex", HOST_SURF_ALL },
   { "search forward", "Start forward incremental search", "C-s",
     HOST_CTX_BOTH, host_cmd_search, "C-s", (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
   { "scroll down", "Scroll view down by one page", "C-v", HOST_CTX_BOTH,
@@ -13960,7 +13991,7 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_search_files, "regex", HOST_SURF_ALL },
   { "match files recursively",
     "Search workspace files recursively matching a regex", "",
-    HOST_CTX_SERVICE, host_cmd_search_files, "regex", HOST_SURF_ALL },
+    HOST_CTX_SERVICE, host_cmd_search_files, "regex-recursive", HOST_SURF_ALL },
   { "session next", "Switch to next Code session", "C-x j",
     HOST_CTX_SERVICE, host_cmd_session_cycle, "next", HOST_SURF_CODE },
   { "session picker", "Show Code session picker", "C-x l", HOST_CTX_SERVICE,

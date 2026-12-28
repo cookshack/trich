@@ -66,6 +66,112 @@ static void host_messages_log_list(Host *h, const char *source);
 
 /* ---------- native workspace search (async read-only UI) ---------- */
 
+static int host_search_option_recurse(const Host *h) {
+  int i;
+
+  if (!h)
+    return 0;
+  for (i = 0; i < h->options.count; i++) {
+    const HostOption *o = &h->options.items[i];
+
+    if (strcmp(o->name, "core.search.files.recurse") == 0 &&
+        o->value && o->value->kind == PJ_BOOL)
+      return o->value->boolean ? 1 : 0;
+  }
+  return 0;
+}
+
+int host_search_files_recurse_default(const Host *h) {
+  return host_search_option_recurse(h);
+}
+
+static void host_search_history_log(const Host *h, int kind, const char *action,
+                                    int index, int count) {
+  (void)h;
+  printf("info search_history kind=%s hist=%s action=%s index=%d count=%d\n",
+         kind == HOST_SEARCH_KIND_FILES ? "files" : "lines",
+         kind == HOST_SEARCH_KIND_FILES ? "search files" : "search lines",
+         action ? action : "", index, count);
+  fflush(stdout);
+}
+
+static void host_search_history_add(Host *h, int kind, const char *query) {
+  char (*hist)[HOST_SEARCH_HISTORY_TEXT_CAP];
+  int *countp;
+  int count;
+  int i;
+
+  if (!h || !query || !query[0])
+    return;
+  if (kind == HOST_SEARCH_KIND_FILES) {
+    hist = h->search.hist_files;
+    countp = &h->search.hist_files_count;
+  } else {
+    hist = h->search.hist_lines;
+    countp = &h->search.hist_lines_count;
+  }
+  count = *countp;
+  if (count > 0 && strcmp(hist[0], query) == 0)
+    return;
+  if (count < HOST_SEARCH_HISTORY_MAX)
+    count++;
+  for (i = count - 1; i > 0; i--)
+    memcpy(hist[i], hist[i - 1], sizeof(hist[i]));
+  snprintf(hist[0], sizeof(hist[0]), "%s", query);
+  *countp = count;
+}
+
+void host_search_history_recall(Host *h, int dir) {
+  char (*hist)[HOST_SEARCH_HISTORY_TEXT_CAP];
+  int count;
+  int kind;
+
+  if (!h || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "search-query") != 0)
+    return;
+  kind = h->search.kind;
+  if (kind == HOST_SEARCH_KIND_FILES) {
+    hist = h->search.hist_files;
+    count = h->search.hist_files_count;
+  } else {
+    hist = h->search.hist_lines;
+    count = h->search.hist_lines_count;
+  }
+  if (count <= 0) {
+    host_search_history_log(h, kind, dir < 0 ? "prev_empty" : "next_empty", -1, 0);
+    return;
+  }
+  if (dir < 0) {
+    if (h->host_prompt_history_index < 0) {
+      snprintf(h->host_prompt_draft, sizeof(h->host_prompt_draft), "%s",
+               h->host_prompt_text);
+      h->host_prompt_history_index = 0;
+    } else if (h->host_prompt_history_index < count - 1) {
+      h->host_prompt_history_index++;
+    } else {
+      return;
+    }
+    host_prompt_set_text(h, hist[h->host_prompt_history_index],
+                         strlen(hist[h->host_prompt_history_index]));
+  } else {
+    if (h->host_prompt_history_index < 0)
+      return;
+    if (h->host_prompt_history_index > 0) {
+      h->host_prompt_history_index--;
+      host_prompt_set_text(h, hist[h->host_prompt_history_index],
+                           strlen(hist[h->host_prompt_history_index]));
+    } else {
+      h->host_prompt_history_index = -1;
+      host_prompt_set_text(h, h->host_prompt_draft,
+                           strlen(h->host_prompt_draft));
+    }
+  }
+  host_prompt_log(h, "history");
+  host_search_history_log(h, kind, dir < 0 ? "prev" : "next",
+                          h->host_prompt_history_index, count);
+  h->redraw_needed = 1;
+}
+
 static void host_search_log_result(Host *h, const ServiceSearchResult *r,
                                    const char *source) {
   const char *status = r->status[0]
@@ -75,12 +181,20 @@ static void host_search_log_result(Host *h, const ServiceSearchResult *r,
                                                      : (r->cancelled ? "cancelled"
                                                                      : "complete")));
 
+  {
+    char kindbuf[48];
+
+    kindbuf[0] = '\0';
+    if (h->search.kind == HOST_SEARCH_KIND_BUFFERS)
+      snprintf(kindbuf, sizeof(kindbuf), "kind=buffers ");
+    else if (h->search.kind == HOST_SEARCH_KIND_LINES)
+      snprintf(kindbuf, sizeof(kindbuf), "kind=lines ");
   printf("info search_result id=%s ok=%d status=%s matches=%d shown=%d "
          "match_count=%d truncated=%d per_file_capped=%d scan_truncated=%d "
          "timed_out=%d cancelled=%d files_scanned=%d files_skipped_binary=%d "
          "files_skipped_large=%d files_skipped_symlink=%d "
          "files_skipped_other=%d bytes_scanned=%lld timeout_ms=%d "
-         "selection=%d mode=%s code=%s source=%s\n",
+         "selection=%d mode=%s code=%s %ssource=%s\n",
          r->request_id ? r->request_id : "", r->ok, status,
          r->n_matches, r->n_matches, r->match_count, r->truncated,
          r->per_file_capped, r->scan_truncated, r->timed_out, r->cancelled,
@@ -88,7 +202,8 @@ static void host_search_log_result(Host *h, const ServiceSearchResult *r,
          r->files_skipped_symlink, r->files_skipped_other, r->bytes_scanned,
          r->timeout_ms, h->search.selection,
          r->mode && r->mode[0] ? r->mode : (h->search.regex ? "regex" : "literal"),
-         r->code[0] ? r->code : "", source ? source : "");
+         r->code[0] ? r->code : "", kindbuf, source ? source : "");
+  }
   fflush(stdout);
 }
 
@@ -245,19 +360,50 @@ int host_search_start(Host *h, const char *source) {
   h->search.have_result = 0;
   h->search.selection = 0;
   h->search.scroll_top = 0;
-  if (h->search.case_sensitive < 0)
-    h->search.case_sensitive = 1;
+  if (h->search.kind == HOST_SEARCH_KIND_FILES) {
+    if (h->search.case_sensitive < 0)
+      h->search.case_sensitive = 1;
+  } else {
+    h->search.case_sensitive = 0;
+  }
   if (h->search.max_results < 1)
     h->search.max_results = HOST_SEARCH_DEFAULT_LIMIT;
   if (h->search.timeout_ms < 1)
     h->search.timeout_ms = HOST_SEARCH_DEFAULT_TIMEOUT_MS;
+  if (h->search.kind == HOST_SEARCH_KIND_LINES && !h->search.source_view[0]) {
+    const ServiceView *sv = service_client_view(h->svc);
+    const ServiceViewEntry *ae = sv ? service_active_entry(sv) : NULL;
+
+    if (!ae && sv && sv->focus && sv->focus[0])
+      ae = service_view_find_entry(sv, sv->focus);
+    if (ae && ae->id)
+      snprintf(h->search.source_view, sizeof(h->search.source_view), "%s",
+               ae->id);
+    if (ae && ae->title)
+      snprintf(h->search.source_title, sizeof(h->search.source_title), "%s",
+               ae->title);
+  }
+  host_search_history_add(h, h->search.kind, h->search.query);
   err[0] = '\0';
-  if (service_client_workspace_search(h->svc, &id, h->search.query, path,
-                                      h->search.regex,
-                                      h->search.case_sensitive,
-                                      h->search.max_results,
-                                      h->search.timeout_ms, err,
-                                      sizeof(err)) != 0) {
+  {
+    const char *scope = "files";
+    const char *view = NULL;
+
+    if (h->search.kind == HOST_SEARCH_KIND_BUFFERS)
+      scope = "buffers";
+    else if (h->search.kind == HOST_SEARCH_KIND_LINES) {
+      scope = "lines";
+      view = h->search.source_view;
+    }
+    if (service_client_workspace_search(h->svc, &id, h->search.query, path,
+                                        h->search.regex,
+                                        h->search.case_sensitive,
+                                        h->search.max_results,
+                                        h->search.timeout_ms,
+                                        scope, view,
+                                        h->search.kind == HOST_SEARCH_KIND_FILES
+                                            ? h->search.recurse : 0,
+                                        err, sizeof(err)) != 0) {
     snprintf(rid, sizeof(rid), "w%d", id);
     printf("info search_request id=%s op=workspace-search ok=0 "
            "reason=send_failed source=%s\n",
@@ -278,18 +424,28 @@ int host_search_start(Host *h, const char *source) {
     host_search_log_result(h, &h->search.result, source);
     return 0;
   }
+  }
   snprintf(rid, sizeof(rid), "w%d", id);
   h->search.in_flight = 1;
   h->search.request_id = id;
   snprintf(h->search.request_id_str, sizeof(h->search.request_id_str), "%s",
            rid);
   log_escape_text(path, esc_path, sizeof(esc_path));
-  printf("info search_request id=%s op=workspace-search ok=1 mode=%s "
-         "path=\"%s\" case_sensitive=%d limit=%d timeout_ms=%d "
-         "source=%s\n",
-         rid, h->search.regex ? "regex" : "literal", esc_path,
-         h->search.case_sensitive, h->search.max_results,
-         h->search.timeout_ms, source ? source : "");
+  if (h->search.kind == HOST_SEARCH_KIND_FILES) {
+    printf("info search_request id=%s op=workspace-search ok=1 mode=%s "
+           "path=\"%s\" case_sensitive=%d limit=%d timeout_ms=%d "
+           "source=%s\n",
+           rid, h->search.regex ? "regex" : "literal", esc_path,
+           h->search.case_sensitive, h->search.max_results,
+           h->search.timeout_ms, source ? source : "");
+  } else {
+    printf("info search_request id=%s op=workspace-search ok=1 kind=%s "
+           "mode=%s case_sensitive=%d limit=%d timeout_ms=%d source=%s\n",
+           rid, h->search.kind == HOST_SEARCH_KIND_BUFFERS ? "buffers" : "lines",
+           h->search.regex ? "regex" : "literal", h->search.case_sensitive,
+           h->search.max_results, h->search.timeout_ms,
+           source ? source : "");
+  }
   fflush(stdout);
   host_prompt_open(h, "search-results", "", "", "", "");
   h->redraw_needed = 1;
@@ -297,7 +453,11 @@ int host_search_start(Host *h, const char *source) {
 }
 
 
-void host_search_open_prompt(Host *h, int regex, const char *source) {
+void host_search_open_prompt_kind(Host *h, int kind, int regex, int recurse,
+                                  const char *source) {
+  const ServiceView *sv;
+  const ServiceViewEntry *ae;
+
   if (!h || !h->svc)
     return;
   if (h->host_prompt_active) {
@@ -307,19 +467,57 @@ void host_search_open_prompt(Host *h, int regex, const char *source) {
     }
     host_prompt_clear(h, "cancel");
   }
+  h->search.kind = kind;
   h->search.prompt_regex = regex ? 1 : 0;
   h->search.regex = regex ? 1 : 0;
+  h->search.recurse = recurse ? 1 : 0;
+  if (kind == HOST_SEARCH_KIND_FILES) {
+    h->search.case_sensitive = 1;
+  } else {
+    h->search.case_sensitive = 0;
+  }
   h->search.query[0] = '\0';
-  if (!h->search.path[0])
+  h->search.source_view[0] = '\0';
+  h->search.source_title[0] = '\0';
+  if (kind == HOST_SEARCH_KIND_LINES) {
+    sv = service_client_view(h->svc);
+    ae = sv ? service_active_entry(sv) : NULL;
+    if (!ae && sv && sv->focus && sv->focus[0])
+      ae = service_view_find_entry(sv, sv->focus);
+    if (ae && ae->id) {
+      snprintf(h->search.source_view, sizeof(h->search.source_view), "%s",
+               ae->id);
+      if (ae->title)
+        snprintf(h->search.source_title, sizeof(h->search.source_title), "%s",
+                 ae->title);
+    }
+  }
+  if (!h->search.path[0] || kind == HOST_SEARCH_KIND_FILES)
     snprintf(h->search.path, sizeof(h->search.path), ".");
   host_prompt_open(h, "search-query", "", "", "", "");
-  printf("info search_open mode=%s case_sensitive=%d limit=%d timeout_ms=%d "
-         "source=%s\n",
-         h->search.prompt_regex ? "regex" : "literal",
-         h->search.case_sensitive, h->search.max_results,
-         h->search.timeout_ms, source ? source : "");
+  if (kind == HOST_SEARCH_KIND_FILES) {
+    printf("info search_open mode=%s case_sensitive=%d limit=%d timeout_ms=%d "
+           "source=%s recurse=%d\n",
+           h->search.prompt_regex ? "regex" : "literal",
+           h->search.case_sensitive, h->search.max_results,
+           h->search.timeout_ms, source ? source : "", h->search.recurse);
+  } else {
+    printf("info search_open kind=%s mode=%s case_sensitive=%d limit=%d "
+           "timeout_ms=%d source=%s\n",
+           kind == HOST_SEARCH_KIND_BUFFERS ? "buffers" : "lines",
+           h->search.prompt_regex ? "regex" : "literal",
+           h->search.case_sensitive, h->search.max_results,
+           h->search.timeout_ms, source ? source : "");
+  }
   fflush(stdout);
   h->redraw_needed = 1;
+}
+
+void host_search_open_prompt(Host *h, int regex, const char *source) {
+  if (!h)
+    return;
+  host_search_open_prompt_kind(h, HOST_SEARCH_KIND_FILES, regex,
+                               h->search.recurse, source);
 }
 
 
@@ -453,6 +651,40 @@ void host_search_select_index(Host *h, int index, const char *event) {
 }
 
 
+int host_search_rerun(Host *h, const char *source) {
+  if (!h || !h->svc)
+    return 0;
+  if (!h->search.query[0]) {
+    host_prompt_error_log(h, "empty_query");
+    return 0;
+  }
+  if (h->search.in_flight) {
+    printf("info search_rerun ok=0 reason=busy source=%s\n",
+           source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  if (h->search.kind == HOST_SEARCH_KIND_LINES && !h->search.source_view[0]) {
+    printf("info search_rerun ok=0 reason=no_source source=%s\n",
+           source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  if (h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "search-results") == 0)
+    host_prompt_clear(h, "cancel");
+  (void)host_search_start(h, source ? source : "rerun");
+  printf("info search_rerun ok=1 kind=%s source=%s\n",
+         h->search.kind == HOST_SEARCH_KIND_FILES
+             ? "files"
+             : (h->search.kind == HOST_SEARCH_KIND_BUFFERS ? "buffers"
+                                                           : "lines"),
+         source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
 int host_search_open_selected(Host *h, const char *source) {
   const ServiceSearchResult *r;
   const ServiceSearchMatch *m;
@@ -480,35 +712,188 @@ int host_search_open_selected(Host *h, const char *source) {
   if (sel >= r->n_matches)
     sel = r->n_matches - 1;
   m = &r->matches[sel];
-  if (!m->path || !m->path[0]) {
-    printf("info search_open_result index=%d ok=0 reason=no_path source=%s\n",
-           sel, source ? source : "");
-    fflush(stdout);
-    return 0;
-  }
   line = m->line > 0 ? m->line : 1;
   col = m->col > 0 ? m->col : 1;
-  if (json_escape_string(m->path, esc_path, sizeof(esc_path)) != 0) {
-    printf("info search_open_result index=%d ok=0 reason=escape_failed "
-           "source=%s\n", sel, source ? source : "");
+  host_prompt_clear(h, "submit");
+  if (h->search.kind == HOST_SEARCH_KIND_FILES) {
+    if (!m->path || !m->path[0]) {
+      printf("info search_open_result index=%d ok=0 reason=no_path source=%s\n",
+             sel, source ? source : "");
+      fflush(stdout);
+      return 0;
+    }
+    if (json_escape_string(m->path, esc_path, sizeof(esc_path)) != 0) {
+      printf("info search_open_result index=%d ok=0 reason=escape_failed "
+             "source=%s\n", sel, source ? source : "");
+      fflush(stdout);
+      return 0;
+    }
+    snprintf(fields, sizeof(fields),
+             "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true,"
+             "\"base\":\"workspace\"",
+             esc_path, line, col);
+    ok = host_send_window_request(h, "open-file", fields);
+    response_ok = ok ? service_client_last_ok(h->svc) : 0;
+    code = ok ? service_client_last_code(h->svc) : "send_failed";
+    printf("info search_open_result index=%d line=%d col=%d ok=%d "
+           "response_ok=%d code=%s source=%s\n",
+           sel, line, col, ok, response_ok, code ? code : "",
+           source ? source : "");
+    fflush(stdout);
+    if (ok && response_ok)
+      (void)host_recent_add_path(h, 0, m->path, "search");
+    h->redraw_needed = 1;
+    return response_ok ? 1 : 0;
+  }
+  {
+    const char *vid = (m->view_id && m->view_id[0]) ? m->view_id
+                                                    : h->search.source_view;
+    char esc_view[256];
+    char fields2[1024];
+
+    if (!vid || !vid[0] || json_escape_string(vid, esc_view, sizeof(esc_view)) != 0) {
+      printf("info search_open_result index=%d ok=0 reason=no_view source=%s\n",
+             sel, source ? source : "");
+      fflush(stdout);
+      return 0;
+    }
+    snprintf(fields2, sizeof(fields2),
+             "\"view\":\"%s\",\"buffer_id\":%d,\"line\":%d,"
+             "\"col\":%d,\"offset\":%d,\"replace\":true",
+             esc_view, m->buffer_id, line, col,
+             m->offset >= 0 ? m->offset : 0);
+    ok = host_send_window_request(h, "search-open", fields2);
+    response_ok = ok ? service_client_last_ok(h->svc) : 0;
+    code = ok ? service_client_last_code(h->svc) : "send_failed";
+    printf("info search_open_result index=%d line=%d col=%d ok=%d "
+           "response_ok=%d code=%s source=%s\n",
+           sel, line, col, ok, response_ok, code ? code : "",
+           source ? source : "");
+    fflush(stdout);
+    h->redraw_needed = 1;
+    return response_ok ? 1 : 0;
+  }
+}
+
+/* Open selected search result in another pane (Bred `o`): focus the next
+ * pane when one exists, else split horizontally, then show/open the result. */
+int host_search_open_selected_other(Host *h, const char *source) {
+  const ServiceView *v;
+  int has_next = 0;
+  int sel;
+  int line;
+  int col;
+  int response_ok = 0;
+  const ServiceSearchResult *r;
+  const ServiceSearchMatch *m;
+  char esc_path[HOST_SEARCH_PATH_CAP * 2];
+  char fields[8192];
+  const char *code;
+
+  if (!h || !h->svc)
+    return 0;
+  r = &h->search.result;
+  if (!h->search.have_result || !r->ok || r->n_matches <= 0) {
+    printf("info search_open_result ok=0 reason=no_match source=%s\n",
+           source ? source : "");
     fflush(stdout);
     return 0;
   }
-  snprintf(fields, sizeof(fields),
-           "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true,"
-           "\"base\":\"workspace\"",
-           esc_path, line, col);
+  sel = h->search.selection;
+  if (sel < 0)
+    sel = 0;
+  if (sel >= r->n_matches)
+    sel = r->n_matches - 1;
+  m = &r->matches[sel];
+  line = m->line > 0 ? m->line : 1;
+  col = m->col > 0 ? m->col : 1;
+  v = service_client_view(h->svc);
+  if (v && v->n_panes > 1) {
+    int i;
+    int found = -1;
+
+    for (i = 0; i < v->n_panes; i++) {
+      if (v->active_pane && v->panes[i].id &&
+          strcmp(v->panes[i].id, v->active_pane) == 0) {
+        found = i;
+        break;
+      }
+    }
+    if (found >= 0) {
+      const char *nextid = v->panes[(found + 1) % v->n_panes].id;
+
+      if (nextid && nextid[0]) {
+        char ev[160];
+        char esc[128];
+
+        if (json_escape_string(nextid, esc, sizeof(esc)) == 0) {
+          snprintf(ev, sizeof(ev), "\"pane\":\"%s\"", esc);
+          if (host_send_window_request(h, "focus", ev) &&
+              service_client_last_ok(h->svc)) {
+            has_next = 1;
+            response_ok = 1;
+          }
+        }
+      }
+    }
+  }
   host_prompt_clear(h, "submit");
-  ok = host_send_window_request(h, "open-file", fields);
-  response_ok = ok ? service_client_last_ok(h->svc) : 0;
-  code = ok ? service_client_last_code(h->svc) : "send_failed";
-  printf("info search_open_result index=%d line=%d col=%d ok=%d "
+  if (h->search.kind == HOST_SEARCH_KIND_FILES) {
+    if (!m->path || !m->path[0] ||
+        json_escape_string(m->path, esc_path, sizeof(esc_path)) != 0) {
+      printf("info search_open_result index=%d ok=0 reason=no_path source=%s\n",
+             sel, source ? source : "");
+      fflush(stdout);
+      return 0;
+    }
+    if (has_next)
+      snprintf(fields, sizeof(fields),
+               "\"path\":\"%s\",\"line\":%d,\"col\":%d,"
+               "\"replace\":true,\"base\":\"workspace\"",
+               esc_path, line, col);
+    else
+      snprintf(fields, sizeof(fields),
+               "\"path\":\"%s\",\"line\":%d,\"col\":%d,"
+               "\"open_in\":\"split\",\"orientation\":\"horizontal\","
+               "\"base\":\"workspace\"",
+               esc_path, line, col);
+    (void)host_send_window_request(h, "open-file", fields);
+    response_ok = service_client_last_ok(h->svc);
+    code = service_client_last_code(h->svc);
+  } else {
+    const char *vid = (m->view_id && m->view_id[0]) ? m->view_id
+                                                    : h->search.source_view;
+    char esc_view[256];
+    char fields2[1024];
+
+    if (!vid || !vid[0] ||
+        json_escape_string(vid, esc_view, sizeof(esc_view)) != 0) {
+      printf("info search_open_result index=%d ok=0 reason=no_view source=%s\n",
+             sel, source ? source : "");
+      fflush(stdout);
+      return 0;
+    }
+    if (has_next)
+      snprintf(fields2, sizeof(fields2),
+               "\"view\":\"%s\",\"buffer_id\":%d,\"line\":%d,"
+               "\"col\":%d,\"offset\":%d,\"replace\":true",
+               esc_view, m->buffer_id, line, col,
+               m->offset >= 0 ? m->offset : 0);
+    else
+      snprintf(fields2, sizeof(fields2),
+               "\"view\":\"%s\",\"buffer_id\":%d,\"line\":%d,"
+               "\"col\":%d,\"offset\":%d,\"open_in\":\"split\","
+               "\"orientation\":\"horizontal\"",
+               esc_view, m->buffer_id, line, col,
+               m->offset >= 0 ? m->offset : 0);
+    (void)host_send_window_request(h, "search-open", fields2);
+    response_ok = service_client_last_ok(h->svc);
+    code = service_client_last_code(h->svc);
+  }
+  printf("info search_open_result index=%d line=%d col=%d other=1 ok=1 "
          "response_ok=%d code=%s source=%s\n",
-         sel, line, col, ok, response_ok, code ? code : "",
-         source ? source : "");
+         sel, line, col, response_ok, code ? code : "", source ? source : "");
   fflush(stdout);
-  if (ok && response_ok)
-    (void)host_recent_add_path(h, 0, m->path, "search");
   h->redraw_needed = 1;
   return response_ok ? 1 : 0;
 }
@@ -4149,6 +4534,8 @@ static int host_option_add_builtin(Host *h, const char *name, const char *type,
   o->expanded = 0;
   o->value = value;
   o->initial = pj_clone(value);
+  o->default_value = pj_clone(value);
+  o->has_default = o->default_value ? 1 : 0;
   return idx;
 }
 
@@ -4233,6 +4620,17 @@ void host_options_sync_effective_values(Host *h) {
     }
     pj_free(v);
   }
+  if (host_options_find(h, "core.search.files.recurse") < 0 &&
+      h->options.count < HOST_OPTIONS_MAX - 3) {
+    PJson *def = pj_make_bool(0);
+
+    if (def) {
+      (void)host_option_add_builtin(h, "core.search.files.recurse", "bool",
+                                    def);
+      qsort(h->options.items, (size_t)h->options.count,
+            sizeof(h->options.items[0]), host_options_cmp);
+    }
+  }
   if (h->options.selection >= h->options.count)
     h->options.selection = h->options.count > 0 ? h->options.count - 1 : 0;
 }
@@ -4315,6 +4713,14 @@ void host_options_load_from_root(Host *h, const PJson *root) {
         h->options.count--;
       }
     }
+  }
+  if (host_options_find(h, "core.search.files.recurse") < 0 &&
+      h->options.count < HOST_OPTIONS_MAX - 3) {
+    PJson *def = pj_make_bool(0);
+
+    if (def)
+      (void)host_option_add_builtin(h, "core.search.files.recurse", "bool",
+                                    def);
   }
   host_options_sync_effective_values(h);
   host_options_apply_meta_all(h, root);

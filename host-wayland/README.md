@@ -416,6 +416,12 @@ no new dependencies.
   point motion in multiline Code and shell prompts with `A-p`/`A-n` history
   recall/draft restore (`C-p`/`C-n` no longer recall history), no service
   event leak and token non-leak.
+- `tests/222-search-buffers-lines.sh` — Bred search-buffers/search-lines
+  extensions plus search-files gaps: case-insensitive live buffer/line search
+  commands and shared `search lines` prompt history, Enter jump, `g` rerun,
+  `o` other-pane split, search-files default non-recursive vs recursive
+  commands, `C-u` toggle, `core.search.files.recurse` option, and token/log
+  non-leak.
 - `tests/223-calendar.sh` — todo 220 native Calendar utility view and top-bar
   Calendar icon: `calendar` open/reuse/focus, three-month vs full-year `y`/`3`
   and `year`/`three` commands, Monday-first weekdays/leading blanks/day
@@ -4652,42 +4658,62 @@ scroll/Dir-watcher/cockpit (observed ~28–35 ms fastest render case scroll,
 Structural assertions (parity, two-callback cap, input order, no spin/leak,
 exact save) stay in default tests; timing remains informational.
 
-## Native workspace-search UI (`search files`, `match files`)
+## Native search UI (`search files`, `search lines`, `search buffers`)
 
-The native host provides a daily-use read-only workspace-search UI backed by
-the async service ops `workspace-search` and `workspace-search-cancel`
+The native host provides Bred `ext/search-files`, `ext/search-lines` and
+`ext/search-buffers` equivalents backed by the async service ops
+`workspace-search`/`workspace-search-cancel` and `search-open`
 (`logic-go/PROTOCOL.md`). Commands registered for `A-x`/execute (service
 windows, all surfaces): `search files` and `search files recursively` (literal
-mode), `match files` and `match files recursively` (regex mode). A command opens
-the window prompt kind `search-query`; Enter submits with the current path
-(default `.`), `Tab` opens `search-path` to edit the workspace-relative subdir
-(Tab returns to query, Enter searches), `A-c`/`C-c` toggles case sensitivity,
-and Escape/`C-g` cancels. Empty/over-long queries stay in the prompt with
-`host_prompt_error` (`empty_query`/`query_too_long`, no request).
+mode), `match files` and `match files recursively` (regex mode), `search lines`
+and `match lines` (focused buffer, literal/regex), and `search buffers` and
+`match buffers` (all open buffers, literal/regex). A command opens the window
+prompt kind `search-query`; Enter submits with the current path (default `.`),
+`Tab` opens `search-path` to edit the workspace-relative subdir for file
+searches (Tab returns to query, Enter searches), `A-c`/`C-c` toggles file-search
+case sensitivity, and Escape/`C-g` cancels. Empty/over-long queries stay in the
+prompt with `host_prompt_error` (`empty_query`/`query_too_long`, no request).
+`search files` uses the `core.search.files.recurse` bool option (default 0,
+host builtin option in the Options overlay) and a single `C-u` universal
+argument inverts it; `search files recursively`/`match files recursively`
+always recurse. File prompts keep a bounded `search files` history; lines and
+buffers share the bounded Bred `search lines` history (`A-p`/`A-n`/Up/Down
+recall, `C-p`/`C-n` move the prompt point, as with other editable prompts).
+Buffer/line searches are case-insensitive by default, scan live open buffer
+contents (including unsaved edits), and use `scope:"buffers"|"lines"` with
+per-match `name`/`buffer_id`/`view_id`/`row`/`offset` metadata. Results rows
+show `name:line: text` for buffers, `line: text` for lines, and
+`path:line:col: text` for files.
 
 On submit the host sends one asynchronous `workspace-search` request (query,
-path, regex, case sensitivity, limit, timeout; defaults case-sensitive,
-limit 200, timeout 5000 ms) and opens a deterministic read-only results overlay
-(`search-results`) showing plain `path:line:col: text` rows (no leading
-ordinal) and a concise `Search: <query> in <path>` header/status with human
-state notes (`searching...`, `no matches`, `truncated`, `timed out`,
-`cancelled`, `invalid pattern`, `search failed`) instead of raw `key=value`
-telemetry; truncated/timed-out/cancelled/capped details remain in the
-additive search logs. The serialized service client tracks async request IDs separately
+path, regex, case sensitivity, scope, recurse, limit, timeout; file defaults
+case-sensitive, limit 200, timeout 5000 ms; buffer/line searches default
+case-insensitive) and opens a deterministic read-only results overlay
+(`search-results`) showing plain `path:line:col: text` / `name:line: text` /
+`line: text` rows (no leading ordinal) and a concise kind-aware header/status
+(`Search: <query> in <path>`, `Search Buffers: <query>`, `Search Lines:
+<query>`) with human state notes (`searching...`, `no matches`, `truncated`,
+`timed out`, `cancelled`, `invalid pattern`, `search failed`) instead of raw
+`key=value` telemetry; truncated/timed-out/cancelled/capped details remain in
+the additive search logs. The serialized service client tracks async request IDs separately
 from sync responses, so other service requests keep working while a search is
 in flight and an async response never clobbers sync response state. Navigation:
 Up/Down/`j`/`k`/`n`/`p`/`C-n`/`C-p` (clamped), Home/End; Enter opens the selected
-match with `open-file` at its exact line/col (`replace:true`) and closes the
-overlay; Escape/`C-g` closes and, while in flight, sends
-`workspace-search-cancel` using the original request id. Stale responses are
+match (`open-file` at its exact line/col for files, `search-open` at the source
+view/offset for buffers/lines) and closes the overlay; `g` reruns the current
+query/options (busy-safe, `search_rerun`), `o` opens the selected result in the
+next pane (or splits horizontally, `search_open_result ... other=1`), and
+Escape/`C-g` closes and, while in flight, sends `workspace-search-cancel` using
+the original request id. Stale responses are
 ignored (`search_stale`). Search itself never bumps `seq`, publishes subscriber
 events, mutates buffers/views, or enters restore snapshots.
 
-Script hooks: `search open [literal|regex] [case|nocase]`, `search query
-<text>`, `search path <path>`, `search mode literal|regex`,
+Script hooks: `search open [files|lines|buffers] [literal|regex] [recurse|norecurse]
+[case|nocase]`, `search scope files|lines|buffers`, `search recurse on|off`,
+`search query <text>`, `search path <path>`, `search mode literal|regex`,
 `search case sensitive|insensitive`, `search limit N`, `search timeout MS`,
 `search submit`, `search run <text>`, `search wait [ms]`, `search
-next|prev|select <n>|open-result [n]|cancel|status`. Additive logs
+next|prev|select <n>|rerun|open-result [n]|open-other|history prev|next|cancel|status`. Additive logs
 (`search_open`, `search_option`, `search_request`, `search_result`,
 `search_select`, `search_open_result`, `search_cancel`,
 `search_cancel_request`, `search_wait`, `search_status`, `search_stale`, plus
