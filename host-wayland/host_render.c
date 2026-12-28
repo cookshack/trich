@@ -2570,6 +2570,448 @@ void host_occurrence_draw_line(Host *h, ShmBuffer *b,
 }
 
 
+/* ---------- Bred-style isearch search bar + match highlighting ---------- */
+
+int host_isearch_state(const Host *h, HostIsearchState *st) {
+  const ServiceView *v;
+
+  if (!st)
+    return 0;
+  memset(st, 0, sizeof(*st));
+  st->pane_index = -1;
+  if (!h || h->host_prompt_active)
+    return 0;
+  if (h->svc) {
+    v = service_client_view(h->svc);
+    if (!v || !v->prompt_active || !v->prompt_kind ||
+        strcmp(v->prompt_kind, "search") != 0)
+      return 0;
+    st->active = 1;
+    snprintf(st->query, sizeof(st->query), "%s",
+             v->prompt_text ? v->prompt_text : "");
+    st->qlen = strlen(st->query);
+    st->failed = v->isearch_failed ? 1 : 0;
+    st->has_match = v->isearch_active && v->isearch_has_match ? 1 : 0;
+    st->match_start = v->isearch_match_start;
+    st->match_end = v->isearch_match_end;
+    st->backward = v->isearch_backward ? 1 : 0;
+    if (v->n_panes > 0) {
+      const ServicePane *ap = service_active_pane(v);
+      int i;
+
+      for (i = 0; ap && i < v->n_panes; i++) {
+        if (&v->panes[i] == ap) {
+          st->pane_index = i;
+          break;
+        }
+      }
+    }
+    return 1;
+  }
+  if (h->core) {
+    if (!slice_prompt_active(h->core))
+      return 0;
+    if (strcmp(slice_prompt_kind(h->core), "search") != 0)
+      return 0;
+    st->active = 1;
+    snprintf(st->query, sizeof(st->query), "%s",
+             slice_prompt_text(h->core) ? slice_prompt_text(h->core) : "");
+    st->qlen = strlen(st->query);
+    st->failed = slice_search_failed(h->core) ? 1 : 0;
+    st->has_match = slice_search_has_match(h->core) ? 1 : 0;
+    st->match_start = (int)slice_search_match_start(h->core);
+    st->match_end = (int)slice_search_match_end(h->core);
+    return 1;
+  }
+  return 0;
+}
+
+
+int host_isearch_geom(const Host *h, int win_w, HostIsearchGeom *g) {
+  HostIsearchState st;
+  int s;
+  int line_h;
+  int icon_size;
+  int slot;
+  int start_x;
+  int i;
+
+  if (!h || !g || !host_isearch_state(h, &st))
+    return 0;
+  memset(g, 0, sizeof(*g));
+  g->pane_index = st.pane_index;
+  s = h->scale > 0 ? h->scale : 1;
+  line_h = h->line_h > 0 ? h->line_h : h->ascent_px;
+  if (win_w <= 0)
+    win_w = h->width * s;
+  if (h->svc && st.pane_index >= 0) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServicePane *p = v && st.pane_index < v->n_panes
+                               ? &v->panes[st.pane_index] : NULL;
+    int x0, y0, x1, y1;
+    HostModelineGeom ml;
+
+    if (!p || p->cols <= 0 || p->rows <= 0 || h->cell_w <= 0.0)
+      return 0;
+    x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+    x1 = h->margin_px +
+         (int)llround((double)(p->x + p->cols) * h->cell_w);
+    y0 = h->content_top + p->y * h->line_h;
+    y1 = h->content_top + (p->y + p->rows) * h->line_h;
+    if (x0 < 0)
+      x0 = 0;
+    if (x1 > win_w)
+      x1 = win_w;
+    if (y0 < h->content_top)
+      y0 = h->content_top;
+    if (y1 > h->status_top)
+      y1 = h->status_top;
+    if (x1 <= x0 || y1 <= y0)
+      return 0;
+    g->x0 = x0;
+    g->x1 = x1;
+    g->y0 = y0;
+    g->y1 = y0 + host_modeline_row_height(h);
+    if (g->y1 > y1)
+      g->y1 = y1;
+    if (host_pane_modeline_geom(h, v, p, x0, y0, x1, y1, &ml) &&
+        ml.row_y1 > ml.row_y0) {
+      g->y0 = ml.row_y0;
+      g->y1 = ml.row_y1;
+      g->x0 = ml.pane_x0;
+      g->x1 = ml.pane_x1;
+    }
+  }
+  else {
+    HostModelineGeom ml;
+
+    if (host_core_modeline_geom(h, &ml) && ml.row_y1 > ml.row_y0) {
+      g->x0 = ml.pane_x0;
+      g->x1 = ml.pane_x1;
+      g->y0 = ml.row_y0;
+      g->y1 = ml.row_y1;
+    }
+    else {
+      g->x0 = h->margin_px;
+      g->x1 = win_w - h->margin_px;
+      g->y0 = h->content_top;
+      g->y1 = g->y0 + (line_h > 0 ? line_h : 1);
+    }
+  }
+  if (g->x1 > win_w)
+    g->x1 = win_w;
+  if (g->x1 <= g->x0)
+    return 0;
+  if (g->y1 <= g->y0)
+    g->y1 = g->y0 + (line_h > 0 ? line_h : 1);
+  icon_size = line_h - 8 * s;
+  if (icon_size < 6 * s)
+    icon_size = 6 * s;
+  if (icon_size > g->y1 - g->y0 - 4 * s && g->y1 - g->y0 > 4 * s)
+    icon_size = g->y1 - g->y0 - 4 * s;
+  if (icon_size < 4 * s)
+    icon_size = 4 * s;
+  g->icon_size = icon_size;
+  g->icon_w = icon_size;
+  slot = icon_size + 4 * s;
+  start_x = g->x0 + 4 * s;
+  for (i = 0; i < HOST_ISEARCH_ICON_COUNT; i++)
+    g->icon_x[i] = start_x + i * slot + (slot - icon_size) / 2;
+  g->text_x = start_x + HOST_ISEARCH_ICON_COUNT * slot + 4 * s;
+  if (g->text_x > g->x1)
+    g->text_x = g->x1;
+  g->text_x1 = g->x1 - 6 * s;
+  if (g->text_x1 < g->text_x)
+    g->text_x1 = g->text_x;
+  g->active = 1;
+  return 1;
+}
+
+
+static void isearch_seg(ShmBuffer *b, int x0, int y0, int x1, int y1,
+                        int t, HostColor c, int cx0, int cy0, int cx1,
+                        int cy1) {
+  int dx = x1 - x0;
+  int dy = y1 - y0;
+  int steps = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
+  int i;
+
+  if (t < 1)
+    t = 1;
+  if (steps < 1)
+    steps = 1;
+  for (i = 0; i <= steps; i++) {
+    int px = x0 + (dx * i) / steps;
+    int py = y0 + (dy * i) / steps;
+
+    host_icon_fill(b, px - t / 2, py - t / 2, px + (t + 1) / 2,
+                   py + (t + 1) / 2, c, cx0, cy0, cx1, cy1);
+  }
+}
+
+
+static void isearch_draw_icon(ShmBuffer *b, int which, int x, int y,
+                              int size, int s, HostColor color,
+                              int cx0, int cy0, int cx1, int cy1) {
+  int t = size / 8;
+  int cx = x + size / 2;
+  int cy = y + size / 2;
+
+  (void)s;
+  if (t < 1)
+    t = 1;
+  if (which == HOST_ISEARCH_ICON_UP || which == HOST_ISEARCH_ICON_DOWN) {
+    int wing = size * 28 / 100;
+    int top = y + size * 30 / 100;
+    int bot = y + size * 68 / 100;
+
+    if (which == HOST_ISEARCH_ICON_DOWN) {
+      int tmp = top;
+
+      top = bot;
+      bot = tmp;
+    }
+    isearch_seg(b, cx - wing, top, cx, bot, t, color, cx0, cy0, cx1, cy1);
+    isearch_seg(b, cx + wing, top, cx, bot, t, color, cx0, cy0, cx1, cy1);
+    return;
+  }
+  if (which == HOST_ISEARCH_ICON_CANCEL) {
+    int r = size * 26 / 100;
+
+    isearch_seg(b, cx - r, cy - r, cx + r, cy + r, t, color, cx0, cy0,
+                cx1, cy1);
+    isearch_seg(b, cx + r, cy - r, cx - r, cy + r, t, color, cx0, cy0,
+                cx1, cy1);
+    return;
+  }
+  {
+    int ccx = x + size * 43 / 100;
+    int ccy = y + size * 43 / 100;
+    int r = size * 24 / 100;
+    int inner = r - t;
+    int px, py;
+
+    if (r < 2)
+      r = 2;
+    if (inner < 1)
+      inner = 1;
+    for (py = -r; py <= r; py++) {
+      for (px = -r; px <= r; px++) {
+        int d2 = px * px + py * py;
+
+        if (d2 <= r * r && d2 >= inner * inner)
+          host_icon_fill(b, ccx + px, ccy + py, ccx + px + 1, ccy + py + 1,
+                         color, cx0, cy0, cx1, cy1);
+      }
+    }
+    isearch_seg(b, ccx + r * 70 / 100, ccy + r * 70 / 100,
+                x + size * 84 / 100, y + size * 84 / 100, t, color, cx0,
+                cy0, cx1, cy1);
+  }
+}
+
+
+void host_isearch_draw_bar(Host *h, ShmBuffer *b) {
+  HostIsearchState st;
+  HostIsearchGeom g;
+  const HostPalette *pal;
+  int s;
+  int i;
+  int icy;
+  double baseline;
+  char key[512];
+
+  if (!h || !b)
+    return;
+  if (!host_isearch_state(h, &st) || !host_isearch_geom(h, b->w, &g)) {
+    if (h->host_isearch_log_key[0]) {
+      printf("info host_isearch active=0 theme=%s scale=%d\n",
+             host_theme_name(h), h->scale > 0 ? h->scale : 1);
+      fflush(stdout);
+      h->host_isearch_log_key[0] = '\0';
+    }
+    return;
+  }
+  pal = host_palette(h);
+  s = h->scale > 0 ? h->scale : 1;
+  buf_fill_color(b, g.x0, g.y0, g.x1, g.y1, pal->status_bg);
+  {
+    HostColor ic = st.failed ? pal->syntax[SYN_ERROR] : pal->prompt_border;
+
+    icy = g.y0 + (g.y1 - g.y0 - g.icon_size) / 2;
+    if (icy < g.y0)
+      icy = g.y0;
+    for (i = 0; i < HOST_ISEARCH_ICON_COUNT; i++)
+      isearch_draw_icon(b, i, g.icon_x[i], icy, g.icon_size, s, ic, g.x0,
+                        g.y0, g.x1, g.y1);
+    baseline = (double)g.y0 + (double)h->ascent_px;
+    if (baseline > (double)g.y1)
+      baseline = (double)g.y1;
+    if (st.qlen > 0 && g.text_x1 > g.text_x) {
+      draw_text_run(h, b, st.query, st.qlen, (double)g.text_x, baseline,
+                    g.text_x, g.y0, g.text_x1, g.y1,
+                    st.failed ? pal->syntax[SYN_ERROR] : pal->prompt_border,
+                    0);
+    }
+  }
+  snprintf(key, sizeof(key),
+           "%d|%d,%d,%d,%d|%d|%d,%d,%d,%d|%zu|%d|%d|%d|%d|%d|%d|%d,%d",
+           s, g.x0, g.y0, g.x1 - g.x0, g.y1 - g.y0, g.icon_size,
+           g.icon_x[0], g.icon_x[1], g.icon_x[2], g.icon_x[3], st.qlen,
+           st.failed, st.has_match, st.match_start, st.match_end,
+           st.backward, display_width_segment(st.query, st.qlen, NULL),
+           g.text_x, g.text_x1 - g.text_x);
+  if (strcmp(key, h->host_isearch_log_key) != 0) {
+    snprintf(h->host_isearch_log_key, sizeof(h->host_isearch_log_key),
+             "%s", key);
+    printf("info host_isearch active=1 theme=%s scale=%d pane=%d "
+           "x=%d y=%d w=%d h=%d line_h=%d content_y=%d icon_size=%d "
+           "icon_count=%d icon_x=%d,%d,%d,%d text_x=%d text_w=%d "
+           "query_len=%zu query_cols=%d failed=%d has_match=%d "
+           "match_start=%d match_end=%d backward=%d source=render\n",
+           host_theme_name(h), s, g.pane_index, g.x0, g.y0, g.x1 - g.x0,
+           g.y1 - g.y0, h->line_h, g.y0 + h->line_h, g.icon_size,
+           HOST_ISEARCH_ICON_COUNT, g.icon_x[0], g.icon_x[1], g.icon_x[2],
+           g.icon_x[3], g.text_x, g.text_x1 - g.text_x, st.qlen,
+           display_width_segment(st.query, st.qlen, NULL), st.failed,
+           st.has_match, st.match_start, st.match_end, st.backward);
+    fflush(stdout);
+  }
+}
+
+
+int host_isearch_service_line_start(const Host *h, const ServiceView *v,
+                                    const ServiceViewEntry *ae, int line,
+                                    int *out_start) {
+  const char *text = NULL;
+  size_t len;
+  size_t pos = 0;
+  int cur = 0;
+
+  if (out_start)
+    *out_start = 0;
+  if (!h || !ae || line < 0 || !out_start)
+    return 0;
+  if (host_window_line_start_offset((Host *)h, ae, line, out_start))
+    return 1;
+  if (ae->has_buffer_text && ae->text)
+    text = ae->text;
+  else if (v && v->has_buffer_text && v->buffer_text)
+    text = v->buffer_text;
+  if (!text)
+    return 0;
+  len = strlen(text);
+  while (pos < len && cur < line) {
+    if (text[pos] == '\n')
+      cur++;
+    pos++;
+  }
+  if (cur != line)
+    return 0;
+  if (pos > 0x7fffffffUL)
+    return 0;
+  *out_start = (int)pos;
+  return 1;
+}
+
+
+int host_isearch_line_prepare(const HostIsearchState *st, int line_index,
+                              const char *line, size_t len,
+                              int line_start, int has_line_start,
+                              HostIsearchLine *out) {
+  size_t local;
+  size_t local_end;
+
+  (void)line_index;
+  if (!out)
+    return 0;
+  memset(out, 0, sizeof(*out));
+  if (!st || !st->active || st->failed || st->qlen == 0 || !line ||
+      len < st->qlen)
+    return 0;
+  if (!has_line_start || !st->has_match || st->match_end <= st->match_start)
+    return 1;
+  if (st->match_start < line_start || st->match_end > line_start + (int)len)
+    return 1;
+  local = (size_t)(st->match_start - line_start);
+  local_end = (size_t)(st->match_end - line_start);
+  if (local_end <= local || local_end > len ||
+      local_end - local != st->qlen)
+    return 1;
+  if (memcmp(line + local, st->query, st->qlen) != 0)
+    return 1;
+  out->has_current = 1;
+  out->cur_local = local;
+  out->cur_len = local_end - local;
+  out->cur_col0 = line_display_cols(line, local);
+  out->cur_col1 = line_display_cols(line, local_end);
+  return 1;
+}
+
+
+void host_isearch_draw_line_bg(Host *h, ShmBuffer *b,
+                               const HostIsearchState *st,
+                               const HostIsearchLine *ln,
+                               const char *line, size_t len,
+                               int text_x0, int row_y, int scroll_x,
+                               int clip_x0, int clip_x1) {
+  const HostPalette *pal;
+  size_t p = 0;
+
+  if (!h || !b || !st || !st->active || st->failed || st->qlen == 0 ||
+      !line || len < st->qlen)
+    return;
+  pal = host_palette(h);
+  while (p + st->qlen <= len) {
+    if (memcmp(line + p, st->query, st->qlen) == 0) {
+      int cur = ln && ln->has_current && p == ln->cur_local &&
+                st->qlen == ln->cur_len;
+      int col0 = line_display_cols(line, p);
+      int col1 = line_display_cols(line, p + st->qlen);
+      int x0 = text_x0 +
+               (int)llround((double)(col0 - scroll_x) * h->cell_w);
+      int x1 = text_x0 +
+               (int)llround((double)(col1 - scroll_x) * h->cell_w);
+
+      if (x1 <= x0)
+        x1 = x0 + (int)llround(h->cell_w);
+      if (x0 < clip_x0)
+        x0 = clip_x0;
+      if (x1 > clip_x1)
+        x1 = clip_x1;
+      if (x1 > x0)
+        buf_fill_color(b, x0, row_y, x1, row_y + h->line_h,
+                       cur ? pal->prompt_border : pal->selection_bg);
+      p += st->qlen;
+    }
+    else {
+      p++;
+    }
+  }
+}
+
+
+void host_isearch_draw_line_current_text(Host *h, ShmBuffer *b,
+                                         const HostIsearchLine *ln,
+                                         const char *line, size_t len,
+                                         int text_x0, double baseline,
+                                         int scroll_x, int clip_x0,
+                                         int clip_x1, int row_y) {
+  const HostPalette *pal;
+  int x;
+
+  if (!h || !b || !ln || !ln->has_current || !line || ln->cur_local >= len ||
+      ln->cur_len == 0 || ln->cur_local + ln->cur_len > len)
+    return;
+  pal = host_palette(h);
+  x = text_x0 +
+      (int)llround((double)(ln->cur_col0 - scroll_x) * h->cell_w);
+  draw_text_run(h, b, line + ln->cur_local, ln->cur_len, (double)x,
+                baseline, clip_x0, row_y, clip_x1, row_y + h->line_h,
+                pal->background, 1);
+}
+
+
 static const SyntaxSpec syntax_specs[] = {
   { SYN_LANG_PLAIN, "plain", NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
   { SYN_LANG_GO, "go", "//", 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0 },
@@ -14834,9 +15276,17 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
       char doc[HOST_SYNTAX_DOC_MAX];
       SyntaxLang src_lang = SYN_LANG_PLAIN;
       HostOccurrenceState occ;
+      HostIsearchState isearch;
+      int isearch_target = 0;
 
       memset(&occ, 0, sizeof(occ));
-      if (ae && !is_dir && !is_code)
+      memset(&isearch, 0, sizeof(isearch));
+      (void)host_isearch_state(h, &isearch);
+      isearch_target = isearch.active && p == service_active_pane(v) &&
+                       ae && host_entry_is_text_editable(ae) && !is_dir &&
+                       !is_code;
+      /* Bred isearch disables occurrence highlighting while searching. */
+      if (ae && !is_dir && !is_code && !isearch_target)
         (void)host_occurrence_prepare_service(h, ae, v, p->first_line,
                                               content_rows, &occ);
 
@@ -14911,6 +15361,11 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         int code_instructions = 0;
         int code_scroll_x = scroll_x;
         int code_text_x = text_x0;
+        HostIsearchLine is_line;
+        int is_has_start = 0;
+        int is_start = 0;
+
+        memset(&is_line, 0, sizeof(is_line));
 
         if (is_dir) {
           dir_row = service_entry_row_at(ae, li);
@@ -15087,6 +15542,16 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                      body_y0 + r * h->line_h, h->line_h,
                                      scroll_x, text_x0, text_x1, sel0, sel1);
         }
+        if (isearch_target && isearch.qlen > 0) {
+          is_has_start = host_isearch_service_line_start(h, v, ae, li,
+                                                         &is_start);
+          (void)host_isearch_line_prepare(&isearch, li, line_text, line_len,
+                                          is_start, is_has_start, &is_line);
+          host_isearch_draw_line_bg(h, b, &isearch, &is_line, line_text,
+                                    line_len, text_x0,
+                                    body_y0 + r * h->line_h, scroll_x,
+                                    text_x0, text_x1);
+        }
         {
           int ts_line = 0;
 
@@ -15148,6 +15613,10 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                code_scroll_x);
 
         }
+        if (isearch_target && is_line.has_current)
+          host_isearch_draw_line_current_text(
+              h, b, &is_line, line_text, line_len, text_x0, baseline,
+              scroll_x, text_x0, text_x1, body_y0 + r * h->line_h);
         if (is_code && code_row && code_row->n_actions > 0 &&
             (li == code_sel ||
              (line_kind && strcmp(line_kind, "permission") == 0))) {
@@ -17928,6 +18397,7 @@ int host_visual_modal_active(const Host *h) {
 uint64_t host_view_visual_hash(const Host *h) {
   const ServiceView *v;
   char status[1200];
+  HostIsearchState ist;
   uint64_t ph = 1469598103934665603ULL;
   int i;
   int r;
@@ -17942,6 +18412,19 @@ uint64_t host_view_visual_hash(const Host *h) {
   host_assist_prepare((Host *)h);
   host_build_status((Host *)h, status, sizeof(status));
   ph = host_visual_hash_str(ph, status);
+  memset(&ist, 0, sizeof(ist));
+  if (host_isearch_state(h, &ist)) {
+    ph = host_visual_hash_i64(ph, 1);
+    ph = host_visual_hash_str(ph, ist.query);
+    ph = host_visual_hash_i64(ph, ist.failed);
+    ph = host_visual_hash_i64(ph, ist.has_match);
+    ph = host_visual_hash_i64(ph, ist.match_start);
+    ph = host_visual_hash_i64(ph, ist.match_end);
+    ph = host_visual_hash_i64(ph, ist.backward);
+    ph = host_visual_hash_i64(ph, ist.pane_index);
+  }
+  else
+    ph = host_visual_hash_i64(ph, 0);
   ph = host_visual_hash_i64(ph, h->width);
   ph = host_visual_hash_i64(ph, h->height);
   ph = host_visual_hash_i64(ph, h->scale);
@@ -18863,6 +19346,8 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     HostColumnIndicatorGeom cig;
     uint64_t cih;
     HostOccurrenceState occ;
+    HostIsearchState isearch;
+    int isearch_target = 0;
     int g0;
     int g1;
     int g;
@@ -19092,11 +19577,26 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     pbase = host_visual_hash_i64(pbase, scroll_x);
     pbase = host_visual_hash_i64(pbase, content_cols_text);
     memset(&occ, 0, sizeof(occ));
+    memset(&isearch, 0, sizeof(isearch));
+    (void)host_isearch_state(h, &isearch);
+    isearch_target = isearch.active && p == service_active_pane(v) &&
+                     ae && host_entry_is_text_editable(ae) && !is_dir &&
+                     !(ae->kind && strcmp(ae->kind, "external-stream") == 0);
+    pbase = host_visual_hash_i64(pbase, isearch_target);
+    if (isearch_target) {
+      pbase = host_visual_hash_str(pbase, isearch.query);
+      pbase = host_visual_hash_i64(pbase, isearch.failed);
+      pbase = host_visual_hash_i64(pbase, isearch.has_match);
+      pbase = host_visual_hash_i64(pbase, isearch.match_start);
+      pbase = host_visual_hash_i64(pbase, isearch.match_end);
+      pbase = host_visual_hash_i64(pbase, isearch.backward);
+    }
     if (ae && host_entry_is_text_editable(ae)) {
       HostOccurrenceOptions oo;
 
-      (void)host_occurrence_prepare_service(h, ae, v, p->first_line,
-                                            content_rows, &occ);
+      if (!isearch_target)
+        (void)host_occurrence_prepare_service(h, ae, v, p->first_line,
+                                              content_rows, &occ);
       host_occurrence_options_resolve(h, NULL, &oo);
       pbase = host_visual_hash_i64(pbase, oo.enabled);
       pbase = host_visual_hash_i64(pbase, oo.whole_words);
@@ -20066,6 +20566,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
     h->vis_rows = saved_vis_rows;
   }
   host_assist_draw(h, cb);
+  host_isearch_draw_bar(h, cb);
   if (host_prompt_panel_kind(h))
     draw_prompt_panel(h, cb);
   if (host_prompt_inline_goto_line(h))

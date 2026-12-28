@@ -1336,6 +1336,50 @@ typedef struct {
   int sel_hi;
 } HostOccurrenceState;
 
+/* Bred-style isearch search bar + match highlighting state. The active view
+ * "search" payload supplies the current match byte range; all visible
+ * occurrences are matched literally from the prompt query (Bred nb0-light for
+ * every match, nb0/inverse for the current match). */
+#define HOST_ISEARCH_QUERY_CAP 1024
+#define HOST_ISEARCH_ICON_COUNT 4
+enum {
+  HOST_ISEARCH_ICON_UP = 0,
+  HOST_ISEARCH_ICON_DOWN,
+  HOST_ISEARCH_ICON_CANCEL,
+  HOST_ISEARCH_ICON_DONE
+};
+
+typedef struct {
+  int active;
+  int failed;
+  int has_match;
+  int backward;
+  int match_start;
+  int match_end;
+  char query[HOST_ISEARCH_QUERY_CAP];
+  size_t qlen;
+  int pane_index;
+} HostIsearchState;
+
+typedef struct {
+  int active;
+  int x0, y0, x1, y1;
+  int icon_x[HOST_ISEARCH_ICON_COUNT];
+  int icon_w;
+  int icon_size;
+  int text_x;
+  int text_x1;
+  int pane_index;
+} HostIsearchGeom;
+
+typedef struct {
+  int has_current;
+  size_t cur_local;
+  size_t cur_len;
+  int cur_col0;
+  int cur_col1;
+} HostIsearchLine;
+
 typedef struct {
   int visible;
   int enabled;
@@ -2510,6 +2554,9 @@ struct Host {
   /* Additive render log key for the prominent pane-top editable prompt panel
    * (geometry, content shift, input fill/cursor and under-list state). */
   char host_prompt_panel_log_key[768];
+  /* Additive render log key for the Bred-style isearch bar/match highlight
+   * summary (safe geometry/counts only, never query text). */
+  char host_isearch_log_key[512];
   /* Additive render log key for clean visible overlay/header/footer/Assist
    * text evidence (bounded sanitized text, kind|text key). */
   char host_ui_text_log_key[1200];
@@ -3494,6 +3541,29 @@ void host_occurrence_draw_line(Host *h, ShmBuffer *b,
                                int line_index, const char *line_text,
                                size_t line_len, int text_x0, int row_y,
                                int scroll_x, int clip_x0, int clip_x1);
+int host_isearch_state(const Host *h, HostIsearchState *st);
+int host_isearch_geom(const Host *h, int win_w, HostIsearchGeom *g);
+void host_isearch_draw_bar(Host *h, ShmBuffer *b);
+int host_isearch_pointer_click(Host *h, double lx, double ly);
+int host_isearch_service_line_start(const Host *h, const ServiceView *v,
+                                    const ServiceViewEntry *ae, int line,
+                                    int *out_start);
+int host_isearch_line_prepare(const HostIsearchState *st, int line_index,
+                              const char *line, size_t len,
+                              int line_start, int has_line_start,
+                              HostIsearchLine *out);
+void host_isearch_draw_line_bg(Host *h, ShmBuffer *b,
+                               const HostIsearchState *st,
+                               const HostIsearchLine *ln,
+                               const char *line, size_t len,
+                               int text_x0, int row_y, int scroll_x,
+                               int clip_x0, int clip_x1);
+void host_isearch_draw_line_current_text(Host *h, ShmBuffer *b,
+                                         const HostIsearchLine *ln,
+                                         const char *line, size_t len,
+                                         int text_x0, double baseline,
+                                         int scroll_x, int clip_x0,
+                                         int clip_x1, int row_y);
 int host_service_cursor_display_col(Host *h, const ServiceView *v,
                                            const ServiceViewEntry *ae,
                                            int *out_line,

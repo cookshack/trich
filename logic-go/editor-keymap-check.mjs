@@ -228,9 +228,17 @@ async function testSearch(tempDir) {
     r = await svc.apply([ 'type', 'cat' ])
     check(r.view.prompt.text === 'cat' && r.view.point.offset === 3,
       'initial forward search point mismatch: ' + JSON.stringify(r.view.point))
+    check(r.view.search && r.view.search.query === 'cat' &&
+      r.view.search.has_match === true && r.view.search.failed === false &&
+      r.view.search.backward === false && r.view.search.match_start === 0 &&
+      r.view.search.match_end === 3,
+      'initial search view match payload mismatch: ' + JSON.stringify(r.view.search))
     r = await svc.apply([ 'key', 'C-s' ])
     check(r.view.prompt.text === 'cat' && r.view.point.offset === 11,
       'C-s repeat forward mismatch: ' + JSON.stringify(r.view.point))
+    check(r.view.search && r.view.search.match_start === 8 &&
+      r.view.search.match_end === 11,
+      'repeat search view match payload mismatch: ' + JSON.stringify(r.view.search))
     r = await svc.apply([ 'key', 'C-s' ])
     check(r.view.point.offset === 20, 'second C-s repeat mismatch: ' + JSON.stringify(r.view.point))
     r = await svc.apply([ 'key', 'C-s' ])
@@ -243,7 +251,8 @@ async function testSearch(tempDir) {
       'canonical state search prompt mismatch')
     r = await svc.apply([ 'key', 'C-g' ])
     check(r.view.prompt.active === false && r.view.prompt.kind === 'minibuffer' &&
-      r.view.prompt.text === '' && r.view.point.offset === 0,
+      r.view.prompt.text === '' && r.view.point.offset === 0 &&
+      r.view.search === undefined,
       'C-g search cancel/restore mismatch: ' + JSON.stringify(r.view.prompt) +
       ' ' + JSON.stringify(r.view.point))
 
@@ -266,6 +275,9 @@ async function testSearch(tempDir) {
     check(r.view.prompt.active === true && r.view.prompt.kind === 'search' &&
       r.view.prompt.text === 'cat' && r.view.point.offset === 17,
       'C-r backward/search skip-current/wrap mismatch: ' + JSON.stringify(r.view.point))
+    check(r.view.search && r.view.search.backward === true &&
+      r.view.search.match_start === 17 && r.view.search.match_end === 20,
+      'backward search view match payload mismatch: ' + JSON.stringify(r.view.search))
     r = await svc.apply([ 'key', 'C-r' ])
     check(r.view.point.offset === 8, 'C-r repeat backward mismatch: ' + JSON.stringify(r.view.point))
     r = await svc.apply([ 'key', 'C-r' ])

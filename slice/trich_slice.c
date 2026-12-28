@@ -73,7 +73,10 @@ struct SliceCore {
   char prompt_text[1024];
   int search_active;
   int search_failed;
+  int search_has_match;
   size_t search_origin;
+  size_t search_match_start;
+  size_t search_match_end;
   int quit;
   KillEntry kill_ring[SLICE_KILL_RING_MAX_ENTRIES];
   int nkill;
@@ -4289,6 +4292,7 @@ static void compute_search(SliceCore *core)
   if (needle_len == 0) {
     b->point = core->search_origin <= b->len ? core->search_origin : b->len;
     core->search_failed = 0;
+    core->search_has_match = 0;
     return;
   }
   found = strstr(b->text + core->search_origin, core->prompt_text);
@@ -4296,11 +4300,15 @@ static void compute_search(SliceCore *core)
     found = strstr(b->text, core->prompt_text);
   if (found == NULL) {
     core->search_failed = 1;
+    core->search_has_match = 0;
     b->point = core->search_origin <= b->len ? core->search_origin : b->len;
     return;
   }
   core->search_failed = 0;
-  b->point = (size_t)(found - b->text) + needle_len;
+  core->search_has_match = 1;
+  core->search_match_start = (size_t)(found - b->text);
+  core->search_match_end = core->search_match_start + needle_len;
+  b->point = core->search_match_end;
 }
 
 static void search_start(SliceCore *core, SliceResult *res)
@@ -4316,6 +4324,9 @@ static void search_start(SliceCore *core, SliceResult *res)
   core->search_origin = b->point;
   core->search_active = 1;
   core->search_failed = 0;
+  core->search_has_match = 0;
+  core->search_match_start = 0;
+  core->search_match_end = 0;
   core->prompt_active = 1;
   snprintf(core->prompt_kind, sizeof(core->prompt_kind), "search");
   core->prompt_text[0] = '\0';
@@ -4384,6 +4395,7 @@ static void search_accept_or_cancel(SliceCore *core, int cancel,
   }
   core->prompt_active = 0;
   core->search_active = 0;
+  core->search_has_match = 0;
   snprintf(core->prompt_kind, sizeof(core->prompt_kind), "minibuffer");
   core->prompt_text[0] = '\0';
   if (was_active)
@@ -5715,6 +5727,26 @@ const char *slice_prompt_text(const SliceCore *core)
 int slice_search_active(const SliceCore *core)
 {
   return core ? core->search_active : 0;
+}
+
+int slice_search_failed(const SliceCore *core)
+{
+  return core ? core->search_failed : 0;
+}
+
+int slice_search_has_match(const SliceCore *core)
+{
+  return core ? core->search_has_match : 0;
+}
+
+size_t slice_search_match_start(const SliceCore *core)
+{
+  return core ? core->search_match_start : 0;
+}
+
+size_t slice_search_match_end(const SliceCore *core)
+{
+  return core ? core->search_match_end : 0;
 }
 
 int slice_cols(const SliceCore *core)

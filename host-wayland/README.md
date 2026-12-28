@@ -7616,6 +7616,33 @@ schema parity. Residual limitations: multi-line selections do not highlight
 characters are a non-ASCII approximation (ASCII word chars exact), and NFKD
 normalization in CodeMirror SearchCursor is not applied.
 
+## Bred-style isearch search bar and match highlights (todo 208)
+
+Active incremental search (`prompt.kind == "search"`) renders a Bred
+`.bred-search-w`-style one-row bar over the active pane modeline instead of
+the visible top-bar `I-search:` text (the log-safe `host_status` diagnostic
+still carries `I-search: ...` for existing telemetry/tests). The bar has four
+native vector icons in order — previous (up), next (down), cancel (x), done
+(magnifier) — followed by the query in the blue accent (`prompt_border`), or
+red (`SYN_ERROR`) when the search fails. `info host_isearch active=1 ...`
+logs safe geometry/counts only (never query text) plus `query_len`,
+`failed`/`has_match`/match byte offsets/direction; `active=0` logs exit.
+Clicking the icons routes `C-r`/`C-s`/`C-g`/`Enter` through the normal search
+map (`info host_isearch_pointer action=previous|next|cancel|done ...`).
+
+Visible matches in the active editable buffer use the palette
+`selection_bg` role for all matches (Bred `--clr-nb0-light` equivalent) and
+`prompt_border` with `background` inverse text for the current match (Bred
+`--clr-nb0`/`--clr-bg` equivalent). Failed searches clear all highlights;
+occurrence highlighting is suppressed while isearch is active. The additive
+service view `search` object carries `query`, `match_start`, `match_end`,
+`has_match`, `failed`, and `backward` only while search is active (omitted
+otherwise, canonical state/frame/trace unchanged); the legacy C slice
+exposes the same match range getters. Search bar/match state is included in
+view/scene hashes so partial redraws match full redraws. Focused coverage:
+`tests/230-isearch-bred.sh` (all/current/failed PPM colours, geometry/log,
+repeat movement, pointer icon actions, token non-leak).
+
 ## Offline spell check word at point (todo 151)
 
 The host implements Bred `ext/spell` observable command parity offline in C

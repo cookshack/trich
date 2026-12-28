@@ -385,6 +385,18 @@ type viewPrompt struct {
 	Text   string `json:"text"`
 }
 
+// viewSearch is the additive active-isearch view payload (Bred-style search
+// bar/highlighting): present only while prompt.kind=="search" so non-search
+// views keep their exact existing JSON.
+type viewSearch struct {
+	Query      string `json:"query"`
+	MatchStart int    `json:"match_start"`
+	MatchEnd   int    `json:"match_end"`
+	HasMatch   bool   `json:"has_match"`
+	Failed     bool   `json:"failed"`
+	Backward   bool   `json:"backward"`
+}
+
 type viewRow struct {
 	Row   int    `json:"row"`
 	Kind  string `json:"kind"`
@@ -407,6 +419,7 @@ type View struct {
 	Rows         []viewRow     `json:"rows"`
 	VisibleLines []string      `json:"visible_lines"`
 	Prompt       viewPrompt    `json:"prompt"`
+	Search       *viewSearch   `json:"search,omitempty"`
 	Echo         string        `json:"echo"`
 	Modified     bool          `json:"modified"`
 	Status       string        `json:"status"`
@@ -908,9 +921,20 @@ func buildViewMode(core *SliceCore, seq int, windowed bool) View {
 	cx, cy := cursorPosition(core, cols, bufferH)
 	promptKind := "minibuffer"
 	promptText := ""
+	var search *viewSearch
 	if core.PromptActive {
 		promptKind = core.PromptKind
 		promptText = core.PromptText
+		if core.PromptKind == "search" {
+			search = &viewSearch{
+				Query:      core.PromptText,
+				MatchStart: core.SearchMatchStart,
+				MatchEnd:   core.SearchMatchEnd,
+				HasMatch:   core.SearchHasMatch,
+				Failed:     core.SearchFailed,
+				Backward:   core.SearchBackward,
+			}
+		}
 	}
 	return View{
 		Seq:  seq,
@@ -929,6 +953,7 @@ func buildViewMode(core *SliceCore, seq int, windowed bool) View {
 		Rows:         viewRows,
 		VisibleLines: visibleLines,
 		Prompt:       viewPrompt{Active: core.PromptActive, Kind: promptKind, Text: promptText},
+		Search:       search,
 		Echo:         core.Echo,
 		Modified:     sliceCurrentModified(core),
 		Status:       status,
