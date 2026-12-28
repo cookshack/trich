@@ -11116,6 +11116,8 @@ static int host_code_sessions_body_rows(Host *h) {
     rows = host_pane_content_rows(h, p);
   else
     rows = h ? host_local_content_rows(h) : 1;
+  if (rows > 1)
+    rows--;
   if (rows < 1)
     rows = 1;
   return rows;
@@ -11209,6 +11211,9 @@ static int host_code_sessions_collect(Host *h, HostCodeSessionRow *rows,
                            s->first_message ? s->first_message : "");
     host_buffers_copy_safe(row.last_message, sizeof(row.last_message),
                            s->last_message ? s->last_message : "");
+    if (row.first_message[0] && row.last_message[0] &&
+        strcmp(row.first_message, row.last_message) == 0)
+      row.last_message[0] = '\0';
     host_buffers_copy_safe(row.agent, sizeof(row.agent),
                            s->agent && s->agent[0] ? s->agent : "agent");
     host_buffers_copy_safe(row.status, sizeof(row.status),
@@ -11648,8 +11653,10 @@ int host_code_sessions_hit_at(Host *h, double lx, double ly,
     y0 = h->content_top;
   if (y1 > h->status_top)
     y1 = h->status_top;
-  content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
+  content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h + h->line_h;
   content_rows = host_pane_content_rows(h, p);
+  if (content_rows > 1)
+    content_rows--;
   if (content_rows < 1)
     content_rows = 1;
   content_bottom = content_y0 + content_rows * h->line_h;
@@ -11808,6 +11815,60 @@ int host_code_sessions_key(Host *h, const char *seq) {
   return 1;
 }
 
+static int host_code_sessions_ci_find(const char *haystack,
+                                     const char *needle) {
+  size_t nl;
+  int i;
+
+  if (!haystack || !needle || !needle[0])
+    return -1;
+  nl = strlen(needle);
+  for (i = 0; haystack[i]; i++) {
+    size_t j;
+
+    for (j = 0; j < nl; j++) {
+      unsigned char a = (unsigned char)haystack[i + (int)j];
+      unsigned char b = (unsigned char)needle[j];
+
+      if (!a)
+        return -1;
+      if (tolower(a) != tolower(b))
+        break;
+    }
+    if (j == nl)
+      return i;
+  }
+  return -1;
+}
+
+static void host_code_sessions_draw_cell(Host *h, ShmBuffer *b,
+                                         const char *text, double x,
+                                         double col_w, double baseline,
+                                         double y0, double y1,
+                                         HostColor base, HostColor hl,
+                                         const char *filter) {
+  int idx;
+  size_t flen;
+  double mx;
+
+  if (!text || !text[0] || col_w <= 0.0)
+    return;
+  draw_text_run(h, b, text, strlen(text), x, baseline, (int)x, (int)y0,
+                (int)(x + col_w), (int)y1, base, 0);
+  if (!filter || !filter[0] || h->cell_w <= 0.0)
+    return;
+  idx = host_code_sessions_ci_find(text, filter);
+  if (idx < 0)
+    return;
+  mx = x + (double)display_width_segment(text, (size_t)idx, NULL) *
+              h->cell_w;
+  if (mx >= x + col_w)
+    return;
+  flen = strlen(filter);
+  draw_text_run(h, b, text + idx, flen, mx, baseline, (int)mx, (int)y0,
+                (int)(x + col_w), (int)y1, hl, 0);
+}
+
 void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
                                   const ServicePane *p, int x0, int y0,
                                   int x1, int y1, int content_y0,
@@ -11820,6 +11881,18 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
   int total = 0;
   int truncated = 0;
   int content_bottom;
+  int body_rows;
+  int avail_cols;
+  int id_w;
+  int title_w;
+  int msg_w;
+  double cell_w;
+  double pad_x;
+  double id_x;
+  double title_x;
+  double first_x;
+  double last_x;
+  double right_x;
   int row;
 
   if (!host_code_sessions_active(h) || !p || !b)
@@ -11833,71 +11906,139 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
     content_bottom = y1;
   if (content_bottom <= content_y0 || x1 <= x0)
     return;
+  cell_w = h->cell_w > 0.0 ? h->cell_w : 8.0;
+  pad_x = (double)(x0 + 4 * s);
+  right_x = (double)(x1 - 2 * s);
+  avail_cols = (int)((right_x - pad_x) / cell_w);
+  if (avail_cols < 40)
+    avail_cols = 40;
+  id_w = 9;
+  title_w = avail_cols / 5;
+  if (title_w < 12)
+    title_w = 12;
+  if (title_w > 24)
+    title_w = 24;
+  msg_w = (avail_cols - id_w - title_w - 8) / 2;
+  if (msg_w < 10)
+    msg_w = 10;
+  if (msg_w > 48)
+    msg_w = 48;
+  id_x = pad_x + 2.0 * cell_w;
+  title_x = id_x + (double)(id_w + 2) * cell_w;
+  first_x = title_x + (double)(title_w + 2) * cell_w;
+  last_x = first_x + (double)(msg_w + 2) * cell_w;
+  body_rows = content_rows > 1 ? content_rows - 1 : 0;
+  /* Header row with a filled band and column labels (Bred-like grid). */
+  buf_fill_color(b, x0 + 2 * s, content_y0, x1 - 2 * s,
+                 content_y0 + h->line_h, pal->status_bg);
+  {
+    double hb = (double)content_y0 + (double)h->ascent_px;
+
+    draw_text_run(h, b, "ID", 2, id_x, hb, (int)id_x, content_y0,
+                  (int)(title_x - cell_w), content_y0 + h->line_h,
+                  pal->text_emph, 0);
+    draw_text_run(h, b, "TITLE", 5, title_x, hb, (int)title_x,
+                  content_y0, (int)(first_x - cell_w), content_y0 + h->line_h,
+                  pal->text_emph, 0);
+    draw_text_run(h, b, "FIRST MESSAGE", 13, first_x, hb, (int)first_x,
+                  content_y0, (int)(last_x - cell_w), content_y0 + h->line_h,
+                  pal->text_emph, 0);
+    draw_text_run(h, b, "LATEST MESSAGE", 14, last_x, hb, (int)last_x,
+                  content_y0, (int)right_x, content_y0 + h->line_h,
+                  pal->text_emph, 0);
+  }
+  if (body_rows <= 0)
+    return;
   if (count <= 0) {
     const char *msg = h->code_sessions.filter[0]
                           ? "(no matching Code sessions)"
                           : "(no Code sessions)";
 
-    draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 4 * s),
-                  (double)content_y0 + (double)h->ascent_px, x0,
-                  content_y0, x1, content_bottom, pal->text_dim, 0);
+    draw_text_run(h, b, msg, strlen(msg), pad_x,
+                  (double)(content_y0 + h->line_h) + (double)h->ascent_px,
+                  x0, content_y0 + h->line_h, x1, content_bottom,
+                  pal->text_dim, 0);
     return;
   }
-  for (row = 0; row < content_rows; row++) {
+  for (row = 0; row < body_rows; row++) {
     int idx = h->code_sessions.scroll + row;
-    int row_y = content_y0 + row * h->line_h;
-    char line[HOST_CODE_SESSIONS_ID_CAP + HOST_CODE_SESSIONS_TITLE_CAP * 3 + 256];
-    char indent[8] = "";
+    int row_y = content_y0 + (row + 1) * h->line_h;
     const char *sid;
+    const char *title;
     const char *first;
     const char *last;
-    int depth;
-    int cols;
-    int title_w;
-    int msg_w;
+    const char *agent;
     double baseline;
-    HostColor fg;
-    int pad_x = 6 * s;
+    HostColor title_fg;
+    HostColor msg_fg;
+    int selected;
+    int depth;
     int row_pad_y = 2 * s;
 
     if (idx < 0 || idx >= count)
       break;
-    if (idx == h->code_sessions.selection)
-      buf_fill_color(b, x0 + 4 * s, row_y + row_pad_y, x1 - 4 * s,
+    selected = idx == h->code_sessions.selection;
+    if (selected)
+      buf_fill_color(b, x0 + 2 * s, row_y + row_pad_y, x1 - 2 * s,
                      row_y + h->line_h - row_pad_y,
                      pal->overlay_selected_bg);
-    fg = idx == h->code_sessions.selection ? pal->text_emph
-                                           : pal->text_primary;
+    baseline = (double)row_y + (double)h->ascent_px;
     sid = rows[idx].id;
     if (strncmp(sid, "ses_", 4) == 0)
       sid += 4;
+    title_fg = selected || rows[idx].current ? pal->text_emph
+                                            : pal->text_primary;
+    msg_fg = selected ? pal->text_emph : pal->text_primary;
     depth = rows[idx].depth;
-    if (depth > 4)
-      depth = 4;
-    if (depth > 1)
-      snprintf(indent, sizeof(indent), "%*s", depth > 2 ? 4 : 2, "");
-    first = rows[idx].first_message[0] ? rows[idx].first_message : "-";
-    last = rows[idx].last_message[0] ? rows[idx].last_message : "-";
-    cols = h->cell_w > 0.0 ? (int)((double)(x1 - x0) / h->cell_w) - 10 : 78;
-    if (cols < 36)
-      cols = 36;
-    title_w = cols / 5;
-    if (title_w < 8)
-      title_w = 8;
-    if (title_w > 22)
-      title_w = 22;
-    msg_w = (cols - 11 - title_w - 9) / 2;
-    if (msg_w < 10)
-      msg_w = 10;
-    if (msg_w > 48)
-      msg_w = 48;
-    snprintf(line, sizeof(line), "%s%s%-10.10s %-*.*s | %-*.*s -> %-*.*s",
-             rows[idx].current ? "* " : "  ", indent, sid,
-             title_w, title_w, rows[idx].title,
-             msg_w, msg_w, first, msg_w, msg_w, last);
-    baseline = (double)row_y + (double)h->ascent_px;
-    draw_text_run(h, b, line, strlen(line), (double)(x0 + pad_x), baseline,
-                  x0, content_y0, x1, content_bottom, fg, 0);
+    agent = rows[idx].agent[0] ? rows[idx].agent : "";
+    if (rows[idx].current)
+      draw_text_run(h, b, "*", 1, pad_x, baseline, (int)pad_x,
+                    content_y0 + h->line_h, (int)id_x, content_bottom,
+                    pal->syntax[SYN_KEYWORD], 0);
+    host_code_sessions_draw_cell(h, b, sid, id_x, (double)id_w * cell_w,
+                                 baseline, row_y, row_y + h->line_h,
+                                 selected ? pal->text_emph : pal->text_dim,
+                                 pal->syntax[SYN_KEYWORD],
+                                 h->code_sessions.filter);
+    if (depth > 0 && agent[0]) {
+      char atagent[80];
+      double ax = title_x;
+      double aw;
+
+      snprintf(atagent, sizeof(atagent), "@%s ", agent);
+      aw = (double)display_width_segment(atagent, strlen(atagent), NULL) *
+           cell_w;
+      if (aw > (double)title_w * cell_w * 0.6)
+        aw = (double)title_w * cell_w * 0.6;
+      draw_text_run(h, b, atagent, strlen(atagent), ax, baseline,
+                    (int)ax, row_y, (int)(title_x + aw), row_y + h->line_h,
+                    pal->syntax[SYN_KEYWORD], 0);
+      host_code_sessions_draw_cell(h, b, rows[idx].title, ax + aw,
+                                   (double)title_w * cell_w - aw, baseline,
+                                   row_y, row_y + h->line_h, title_fg,
+                                   pal->syntax[SYN_KEYWORD],
+                                   h->code_sessions.filter);
+    }
+    else {
+      host_code_sessions_draw_cell(h, b, rows[idx].title, title_x,
+                                   (double)title_w * cell_w, baseline,
+                                   row_y, row_y + h->line_h, title_fg,
+                                   pal->syntax[SYN_KEYWORD],
+                                   h->code_sessions.filter);
+    }
+    first = rows[idx].first_message;
+    last = rows[idx].last_message;
+    host_code_sessions_draw_cell(h, b, first, first_x,
+                                 (double)msg_w * cell_w, baseline, row_y,
+                                 row_y + h->line_h, msg_fg,
+                                 pal->syntax[SYN_KEYWORD],
+                                 h->code_sessions.filter);
+    host_code_sessions_draw_cell(h, b, last, last_x,
+                                 (double)msg_w * cell_w, baseline, row_y,
+                                 row_y + h->line_h,
+                                 pal->syntax[SYN_STRING],
+                                 pal->syntax[SYN_KEYWORD],
+                                 h->code_sessions.filter);
   }
 }
 
@@ -17376,6 +17517,10 @@ int host_builtin_scrollbar_geom(Host *h, int kind, const ServicePane *p,
     total = host_code_sessions_collect(h, rows, HOST_CODE_SESSIONS_MAX_ROWS,
                                        &total, &truncated);
     scroll = h->svc && p ? p->first_line : h->code_sessions.scroll;
+    if (content_rows > 1)
+      visible = content_rows - 1;
+    else
+      visible = 1;
     break;
   }
   default:

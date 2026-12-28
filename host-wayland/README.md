@@ -6961,8 +6961,10 @@ rendering and partial/full redraw parity. `test-keys.sh` also pins the
 `code sessions` (A-x command, service contexts) opens the singleton builtin
 `code-sessions` buffer titled `Code Sessions`. The host renders the current
 context's `domain.sessions` list (newest/main roots by default, `t` toggles
-subagents/subsessions), showing title plus bounded **first message** and
-**most recent message** previews per row, with selection/scroll, `s`/`/`
+subagents/subsessions), with a fixed header row and aligned **ID / TITLE /
+FIRST MESSAGE / LATEST MESSAGE** columns (no pipe/arrow separators, duplicate
+first/latest collapsed, current marker, selected-row background, syntax accent
+for agent/match highlight), plus selection/scroll, `s`/`/`
 search prompt filtering title/id/agent/status/first/last message, `g` refresh,
 `Enter`/click open/focus, `d`/`x` delete
 with y/n confirmation (service `code-session action:"delete"`), and `q` bury.
