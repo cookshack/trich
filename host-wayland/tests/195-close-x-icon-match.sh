@@ -326,15 +326,11 @@ function countColor(im, rect, color) {
     }
   return n
 }
-function windowCloseRect(im, scale, contentTop) {
+function windowCloseRect(im, scale) {
   const w = 22 * scale, h = 18 * scale
   const x = im.w - (6 + 22) * scale
   const y = 3 * scale
-  // Keep the probe inside the top status/control bar; the close rect's
-  // nominal height would otherwise include the always-drawn pane right edge
-  // line at content_top (same text_dim colour across palettes).
-  const limit = contentTop > y ? contentTop : y + h
-  return { x, y, w, h: Math.min(h, limit - y) }
+  return { x, y, w, h }
 }
 function modelRect(l) {
   return {
@@ -383,11 +379,9 @@ function modelines(outFile) {
   const lines = fs.readFileSync(path.join(dir, outFile), 'utf8').split('\n')
   const vp = lines.find(l => l.startsWith('info viewport ')) || ''
   const scale = Number((vp.match(/ scale=(\d+)/) || [])[1]) || 1
-  const contentTop = Number((vp.match(/ content_top=(\d+)/) || [])[1]) || 19 * scale
   return {
     lines,
     scale,
-    contentTop,
     mls: finalLines(lines).filter(l => l.startsWith('info host_modeline ') && / source=modeline$/.test(l)),
   }
 }
@@ -399,7 +393,7 @@ function dirMl(mls) { return mls.find(l => / surface=dir /.test(l)) }
 // and no red; shared glyph masks match and SYN_ERROR/red is absent everywhere.
 for (const theme of ['dark', 'light', 'modern-dark', 'modern-light']) {
   const outFile = theme === 'dark' ? 'split.out' : 'split-' + theme + '.out'
-  const { lines, scale, contentTop, mls } = modelines(outFile)
+  const { lines, scale, mls } = modelines(outFile)
   if (scale !== 1) fail(theme + ' expected scale=1')
   const edit = editableMl(mls), dirP = dirMl(mls)
   if (!edit || !dirP) fail(theme + ' missing editable/Dir modelines')
@@ -409,7 +403,7 @@ for (const theme of ['dark', 'light', 'modern-dark', 'modern-light']) {
     fail(theme + ' non-focused Dir close should be hidden')
   const im = readPPM(path.join(dir, (theme === 'dark' ? 'split' : 'split-' + theme) + '.ppm'))
   const pal = paletteColors[theme]
-  const winR = windowCloseRect(im, scale, contentTop)
+  const winR = windowCloseRect(im, scale)
   const winShape = glyphShape(im, winR, pal.dim)
   const editShape = glyphShape(im, modelRect(edit), pal.emph)
   if (winShape.n !== 13) fail(theme + ' window close glyph expected 13 text_dim pixels got ' + winShape.n)
@@ -437,7 +431,7 @@ for (const theme of ['dark', 'light', 'modern-dark', 'modern-light']) {
 // window (text_dim): three-way shape parity and red absence across palettes.
 for (const theme of ['dark', 'light', 'modern-dark', 'modern-light']) {
   const outFile = theme === 'dark' ? 'hover.out' : 'hover-' + theme + '.out'
-  const { lines, scale, contentTop, mls } = modelines(outFile)
+  const { lines, scale, mls } = modelines(outFile)
   if (scale !== 1) fail('hover ' + theme + ' expected scale=1')
   const edit = editableMl(mls), dirP = dirMl(mls)
   if (!edit || !dirP) fail('hover ' + theme + ' missing editable/Dir modelines')
@@ -447,7 +441,7 @@ for (const theme of ['dark', 'light', 'modern-dark', 'modern-light']) {
     fail('hover ' + theme + ' Dir close not visible on hover')
   const im = readPPM(path.join(dir, (theme === 'dark' ? 'hover' : 'hover-' + theme) + '.ppm'))
   const pal = paletteColors[theme]
-  const winR = windowCloseRect(im, scale, contentTop)
+  const winR = windowCloseRect(im, scale)
   const editR = modelRect(edit)
   const dirRow = dirRowRect(dirP)
   const winShape = glyphShape(im, winR, pal.dim)
@@ -474,7 +468,7 @@ for (const theme of ['dark', 'light', 'modern-dark', 'modern-light']) {
 // Unfocused editable modeline close on hover uses regular text_primary; Dir
 // focused uses text_emph; window close stays text_dim.
 {
-  const { scale, contentTop, mls } = modelines('hover-edit.out')
+  const { scale, mls } = modelines('hover-edit.out')
   const edit = editableMl(mls), dirP = dirMl(mls)
   if (!edit || !dirP) fail('hover-edit missing editable/Dir modelines')
   if (fnum(edit, 'focused') !== 0 || fnum(edit, 'close_visible') !== 1)
@@ -483,7 +477,7 @@ for (const theme of ['dark', 'light', 'modern-dark', 'modern-light']) {
     fail('hover-edit focused Dir close not visible: ' + dirP)
   const im = readPPM(path.join(dir, 'hover-edit.ppm'))
   const pal = paletteColors.dark
-  const winR = windowCloseRect(im, scale, contentTop)
+  const winR = windowCloseRect(im, scale)
   const editR = modelRect(edit)
   const dirRow = dirRowRect(dirP)
   const winShape = glyphShape(im, winR, pal.dim)
@@ -552,8 +546,7 @@ for (const theme of ['dark', 'light', 'modern-dark', 'modern-light']) {
   const im = readPPM(path.join(dir, 'hover-s2.ppm'))
   if (im.w !== 800 || im.h !== 400) fail('scale2 ppm unexpected dims ' + im.w + 'x' + im.h)
   const pal = paletteColors['modern-light']
-  const contentTop = Number((vp.match(/ content_top=(\d+)/) || [])[1]) || 19 * scale
-  const winR = windowCloseRect(im, scale, contentTop)
+  const winR = windowCloseRect(im, scale)
   const editR = modelRect(edit)
   const dirRow = dirRowRect(dirP)
   const winShape = glyphShape(im, winR, pal.dim)

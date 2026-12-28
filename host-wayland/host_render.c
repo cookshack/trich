@@ -12051,17 +12051,20 @@ int host_pane_focus_top_height(const Host *h) {
 }
 
 
-/* Draw pane chrome after pane-local overlays/prompts: every pane keeps Bred
- * `.paneWW`'s thin inset right/bottom line (`--clr-text-light` = text_dim)
- * even when single/focused, and the focused pane adds its top focus bar and
- * left border. Pane rects are clipped like draw_service_panes: inside the
- * content area, below the top echo row and above the bottom row. */
+/* Draw pane chrome after pane-local overlays/prompts: shared pane separator
+ * lines (Bred `.paneWW` / `--clr-text-light` = text_dim) are drawn on interior
+ * pane boundaries whenever a pane has a neighboring pane to its right/below,
+ * so they separate panes without drawing stray outer lines above the bottom
+ * window row or over the Assist sidebar. The focused pane adds its top focus
+ * bar and left border. Pane rects are clipped like draw_service_panes: inside
+ * the content area, below the top echo row and above the bottom row. */
 static void draw_focused_pane_focus_chrome(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
   const ServiceView *v;
   int s;
   int top_h;
   int i;
+  int j;
 
   if (!h || !b || !pal)
     return;
@@ -12072,8 +12075,24 @@ static void draw_focused_pane_focus_chrome(Host *h, ShmBuffer *b) {
     for (i = 0; i < v->n_panes; i++) {
       const ServicePane *p = &v->panes[i];
       int x0, y0, x1, y1;
+      int right_neighbor = 0;
+      int bottom_neighbor = 0;
 
       if (p->cols <= 0 || p->rows <= 0)
+        continue;
+      for (j = 0; j < v->n_panes; j++) {
+        const ServicePane *q = &v->panes[j];
+
+        if (j == i || q->cols <= 0 || q->rows <= 0)
+          continue;
+        if (q->x == p->x + p->cols &&
+            q->y < p->y + p->rows && p->y < q->y + q->rows)
+          right_neighbor = 1;
+        if (q->y == p->y + p->rows &&
+            q->x < p->x + p->cols && p->x < q->x + q->cols)
+          bottom_neighbor = 1;
+      }
+      if (!right_neighbor && !bottom_neighbor)
         continue;
       x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
       y0 = h->content_top + p->y * h->line_h;
@@ -12084,6 +12103,9 @@ static void draw_focused_pane_focus_chrome(Host *h, ShmBuffer *b) {
         x0 = 0;
       if (x1 > b->w)
         x1 = b->w;
+      if (h->assist.visible && h->assist.sep_x0 > 0 &&
+          x1 > h->assist.sep_x0)
+        x1 = h->assist.sep_x0;
       if (y0 < h->content_top)
         y0 = h->content_top;
       if (y1 > h->status_top)
@@ -12092,14 +12114,18 @@ static void draw_focused_pane_focus_chrome(Host *h, ShmBuffer *b) {
         y1 = b->h;
       if (x1 <= x0 || y1 <= y0)
         continue;
-      if (x1 - s < x0)
-        buf_fill_color(b, x0, y0, x1, y1, pal->pane_divider);
-      else
-        buf_fill_color(b, x1 - s, y0, x1, y1, pal->pane_divider);
-      if (y1 - s < y0)
-        buf_fill_color(b, x0, y0, x1, y1, pal->pane_divider);
-      else
-        buf_fill_color(b, x0, y1 - s, x1, y1, pal->pane_divider);
+      if (right_neighbor) {
+        if (x1 - s < x0)
+          buf_fill_color(b, x0, y0, x1, y1, pal->pane_divider);
+        else
+          buf_fill_color(b, x1 - s, y0, x1, y1, pal->pane_divider);
+      }
+      if (bottom_neighbor) {
+        if (y1 - s < y0)
+          buf_fill_color(b, x0, y0, x1, y1, pal->pane_divider);
+        else
+          buf_fill_color(b, x0, y1 - s, x1, y1, pal->pane_divider);
+      }
     }
     for (i = 0; i < v->n_panes; i++) {
       const ServicePane *p = &v->panes[i];
@@ -12158,14 +12184,6 @@ static void draw_focused_pane_focus_chrome(Host *h, ShmBuffer *b) {
       y1 = b->h;
     if (x1 <= x0 || y1 <= y0)
       return;
-    if (x1 - s < x0)
-      buf_fill_color(b, x0, y0, x1, y1, pal->pane_divider);
-    else
-      buf_fill_color(b, x1 - s, y0, x1, y1, pal->pane_divider);
-    if (y1 - s < y0)
-      buf_fill_color(b, x0, y0, x1, y1, pal->pane_divider);
-    else
-      buf_fill_color(b, x0, y1 - s, x1, y1, pal->pane_divider);
     th = top_h;
     if (th > y1 - y0)
       th = y1 - y0;

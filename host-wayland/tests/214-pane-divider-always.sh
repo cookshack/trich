@@ -4,10 +4,12 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# 214. Bred `.paneWW` parity: every pane always draws a thin inset
-# right/bottom `pane_divider` line (Bred --clr-text-light = text_dim), in
-# single-pane, vertical and horizontal splits, focused/unfocused, and under
-# overlays, across dark/light/modern-dark/modern-light.
+# 214. Bred `.paneWW` parity: every interior pane boundary draws a thin
+# `pane_divider` line (Bred --clr-text-light = text_dim) whenever there is a
+# neighboring pane to the right/below, in vertical/horizontal splits,
+# focused/unfocused, and under overlays; outer right/bottom edges (including
+# the unused bottom row and Assist sidebar boundary) stay clear. Covered
+# across dark/light/modern-dark/modern-light plus Assist.
 
 M214_DIR="$TMP/pane-divider-always"
 M214_WORK="$M214_DIR/work"
@@ -99,6 +101,11 @@ open-file alpha.txt 1 1
 open-file beta.txt 1 1 split horizontal
 focus view-0
 SCRIPT
+cat >"$M214_DIR/assist.txt" <<'SCRIPT'
+assist on
+open-dir .
+assist geometry
+SCRIPT
 
 for theme in dark light modern-dark modern-light; do
   for layout in single vertical horizontal; do
@@ -108,16 +115,19 @@ for theme in dark light modern-dark modern-light; do
     stop_214_service
   done
 done
+start_214_service dark-assist
+run_214_host dark-assist "$M214_DIR/assist.txt" --theme dark
+stop_214_service
 
 M214_DIR="$M214_DIR" node <<'NODE'
 const Fs = require('fs')
 const Path = require('path')
 const dir = process.env.M214_DIR
 const palettes = {
-  dark: { divider: [ 0x83, 0x94, 0x96 ], focus: [ 0x26, 0x8b, 0xd2 ] },
-  light: { divider: [ 0x65, 0x7b, 0x83 ], focus: [ 0x26, 0x8b, 0xd2 ] },
-  'modern-dark': { divider: [ 0x8b, 0x94, 0x9e ], focus: [ 0x58, 0xa6, 0xff ] },
-  'modern-light': { divider: [ 0x57, 0x60, 0x6a ], focus: [ 0x09, 0x69, 0xda ] },
+  dark: { divider: [ 0x83, 0x94, 0x96 ], focus: [ 0x26, 0x8b, 0xd2 ], bg: [ 0, 43, 54 ] },
+  light: { divider: [ 0x65, 0x7b, 0x83 ], focus: [ 0x26, 0x8b, 0xd2 ], bg: [ 253, 246, 227 ] },
+  'modern-dark': { divider: [ 0x8b, 0x94, 0x9e ], focus: [ 0x58, 0xa6, 0xff ], bg: [ 13, 17, 23 ] },
+  'modern-light': { divider: [ 0x57, 0x60, 0x6a ], focus: [ 0x09, 0x69, 0xda ], bg: [ 255, 255, 255 ] },
 }
 function fail(m) { console.error('test: 214 ' + m); process.exit(1) }
 function readPPM(file) {
@@ -146,6 +156,13 @@ function expectPx(im, x, y, color, label) {
   const got = px(im, x, y)
   if (!eq(got, color))
     fail(label + ' at ' + x + ',' + y + ' want ' + color + ' got ' + got)
+}
+function expectNotPx(im, x, y, color, label) {
+  if (x < 0 || y < 0 || x >= im.w || y >= im.h)
+    fail(label + ' out of bounds ' + x + ',' + y)
+  const got = px(im, x, y)
+  if (eq(got, color))
+    fail(label + ' at ' + x + ',' + y + ' unexpectedly drew ' + color)
 }
 function parseSteps(name) {
   const lines = Fs.readFileSync(Path.join(dir, name + '.out'), 'utf8').split('\n')
@@ -194,20 +211,36 @@ function paneRects(step, vp, name, label) {
     fail(name + ' ' + label + ' expected one active pane: ' + JSON.stringify(out))
   return out
 }
-function checkLines(im, pane, vp, palette, label) {
+function checkLines(im, pane, panes, vp, palette, label) {
   const color = palette.divider
   const s = vp.scale
   const focusTopH = Math.max(1, Math.round(16 * 0.2 * s))
+  const hasRight = panes.some(q => q.id !== pane.id &&
+    q.x === pane.x + pane.cols &&
+    q.y < pane.y + pane.rows && pane.y < q.y + q.rows)
+  const hasBottom = panes.some(q => q.id !== pane.id &&
+    q.y === pane.y + pane.rows &&
+    q.x < pane.x + pane.cols && pane.x < q.x + q.cols)
   const rx = pane.x1 - s
   const by = pane.y1 - s
   const yStart = pane.active ? pane.y0 + focusTopH : pane.y0
-  for (let y = yStart; y < pane.y1; y++)
-    expectPx(im, rx + Math.floor(s / 2), y, color, label + ' right line')
+  if (hasRight) {
+    for (let y = yStart; y < pane.y1; y++)
+      expectPx(im, rx + Math.floor(s / 2), y, color, label + ' right line')
+  } else {
+    expectNotPx(im, rx + Math.floor(s / 2), Math.floor((yStart + pane.y1) / 2),
+                color, label + ' no outer right line')
+  }
   const xStart = pane.active ? pane.x0 + s : pane.x0
-  for (let x = xStart; x < pane.x1; x++)
-    expectPx(im, x, by + Math.floor(s / 2), color, label + ' bottom line')
-  // Focused pane keeps its top bar and left border; the right/bottom divider
-  // line remains visible alongside them.
+  if (hasBottom) {
+    for (let x = xStart; x < pane.x1; x++)
+      expectPx(im, x, by + Math.floor(s / 2), color, label + ' bottom line')
+  } else {
+    expectNotPx(im, Math.floor((xStart + pane.x1) / 2), by + Math.floor(s / 2),
+                color, label + ' no outer bottom line')
+  }
+  // Focused pane keeps its top bar and left border; interior separator lines
+  // remain visible alongside them.
   if (pane.active)
     expectPx(im, pane.x0, pane.y0, palette.focus, label + ' focus left')
 }
@@ -232,7 +265,7 @@ for (const theme of Object.keys(palettes)) {
       if (panes.length !== want)
         fail(name + ' step ' + stepNo + ' expected ' + want + ' panes: ' + JSON.stringify(panes))
       for (const p of panes)
-        checkLines(f.im, p, vp, palette, name + ' step ' + stepNo + ' ' + p.id)
+        checkLines(f.im, p, panes, vp, palette, name + ' step ' + stepNo + ' ' + p.id)
       if (layout === 'vertical' && stepNo === 2) {
         // The focused right pane still keeps the neutral divider line along
         // the left pane's right edge (at the split boundary), adjacent to the
@@ -255,7 +288,23 @@ for (const theme of Object.keys(palettes)) {
       fail(name + ' horizontal expected 3 steps, got ' + stepIndex)
   }
 }
-console.log('  pane divider always right/bottom lines single/vertical/horizontal/focus/overlay dark/light/modern PASS')
+{
+  const name = 'dark-assist'
+  const out = Fs.readFileSync(Path.join(dir, name + '.out'), 'utf8')
+  if (!/^info host_assist .* visible=1 /m.test(out))
+    fail(name + ' assist sidebar not visible')
+  const { vp, steps } = parseSteps(name)
+  const stepNos = Object.keys(steps).map(Number).sort((a, b) => a - b)
+  if (!stepNos.length) fail(name + ' missing steps')
+  const last = steps[stepNos[stepNos.length - 1]]
+  const panes = paneRects(last, vp, name, 'last')
+  if (panes.length !== 1) fail(name + ' expected one pane')
+  const files = Fs.readdirSync(Path.join(dir, 'steps', name))
+    .filter(f => /^step-\d+\.ppm$/.test(f)).sort()
+  const im = readPPM(Path.join(dir, 'steps', name, files[files.length - 1]))
+  checkLines(im, panes[0], panes, vp, palettes.dark, name)
+}
+console.log('  pane divider interior separators vertical/horizontal/focus/overlay/assist dark/light/modern PASS')
 NODE
 
-echo "test: PASS 214 Bred pane divider always (single/vertical/horizontal, focused/unfocused, overlay, 4 palettes)"
+echo "test: PASS 214 Bred pane interior separators (single/vertical/horizontal, focus/overlay/assist, 4 palettes; no outer bottom/Assist line)"

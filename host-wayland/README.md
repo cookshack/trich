@@ -2767,10 +2767,14 @@ for the todo 124 theme baseline, but the host no longer draws any area tab bar
 (todo 157); Dark diff backgrounds equal the dark background on Solarized so
 existing render output stays byte-identical; modern dark/light draw visible
 diff add/delete/replace fills (`diff_add_bg`/`diff_del_bg`/`diff_replace_bg`)
-for Code and VC rows. Every service/core pane always draws Bred `.paneWW`'s
-thin inset right/bottom 1px `pane_divider` line (`text_dim` /
-`--clr-text-light`), including single-pane, split, focused/unfocused panes,
-and under pane-local overlays/prompts (`tests/214-pane-divider-always.sh`).
+for Code and VC rows. Every interior pane boundary draws Bred `.paneWW`'s
+thin 1px `pane_divider` line (`text_dim` / `--clr-text-light`): a pane's right
+edge when a neighbor is to its right and its bottom edge when a neighbor is
+below, across vertical/horizontal splits, focused/unfocused panes, and under
+pane-local overlays/prompts (`tests/214-pane-divider-always.sh`). Outer pane
+edges (including the reserved bottom window row and the Assist sidebar
+boundary/footer) stay clear so no stray line runs above the actual bottom or
+over Assist entries.
 Current-pane emphasis is `pane_focus_top` (height
 `round(0.2 * font_px * scale)`, minimum 1px, clamped to pane) drawn after
 pane-local overlays/prompts so overlays cannot erase it; focused panes also
