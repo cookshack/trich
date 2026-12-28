@@ -2659,7 +2659,9 @@ Bred exactly; the non-Solarized palettes derive a distinct accent-tinted
 field fill (modern dark `#132942` / light `#e9eff6`). Non-Solarized UI fills
 follow a checked surface hierarchy (chrome/status/gutter one clear step from
 canvas, field/selection tinted and distinct, overlay/diff washes visible)
-while syntax tokens and Solarized renderer bytes stay unchanged.
+while syntax tokens and the Solarized canvas/status/prompt/selection/diff
+roles stay unchanged. `pane_divider` mirrors `text_dim` (Bred
+`--clr-text-light`) so the always-drawn pane edge line stays readable.
 
 A theme is per host window/session only: no persistence, no service context/
 `apply` request, no seq bump, and no change to canonical v0 `.state`/`.frame`/
@@ -2676,7 +2678,7 @@ state without reparsing theme-independent syntax spans.
 | `status_border` | `#586e75` | `#93a1a1` | `#30363d` | `#d0d7de` |
 | `prompt_bg` | `#084048` | `#e8ead8` | `#132942` | `#e9eff6` |
 | `prompt_border` | `#268bd2` | `#268bd2` | `#58a6ff` | `#0969da` |
-| `pane_divider` | `#586e75` | `#93a1a1` | `#30363d` | `#d0d7de` |
+| `pane_divider` | `#839496` | `#657b83` | `#8b949e` | `#57606a` |
 | `tab_bg` | `#15414b` | `#eee8d5` | `#27292d` | `#eaeaea` |
 | `tab_bg_focused` | `#083e55` | `#cbe1df` | `#183960` | `#d1deee` |
 | `pane_focus_border` | `#268bd2` | `#268bd2` | `#58a6ff` | `#0969da` |
@@ -2760,10 +2762,14 @@ for the todo 124 theme baseline, but the host no longer draws any area tab bar
 (todo 157); Dark diff backgrounds equal the dark background on Solarized so
 existing render output stays byte-identical; modern dark/light draw visible
 diff add/delete/replace fills (`diff_add_bg`/`diff_del_bg`/`diff_replace_bg`)
-for Code and VC rows. Current-pane emphasis is `pane_focus_top` (height
+for Code and VC rows. Every service/core pane always draws Bred `.paneWW`'s
+thin inset right/bottom 1px `pane_divider` line (`text_dim` /
+`--clr-text-light`), including single-pane, split, focused/unfocused panes,
+and under pane-local overlays/prompts (`tests/214-pane-divider-always.sh`).
+Current-pane emphasis is `pane_focus_top` (height
 `round(0.2 * font_px * scale)`, minimum 1px, clamped to pane) drawn after
-pane-local overlays/prompts so overlays cannot erase it; focused panes keep
-`pane_focus_border`, unfocused panes keep shared `pane_divider` edges.
+pane-local overlays/prompts so overlays cannot erase it; focused panes also
+keep their `pane_focus_border` left edge above the shared pane lines.
 
 Input/flags/commands/script/logs/options:
 

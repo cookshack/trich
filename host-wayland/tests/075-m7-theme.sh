@@ -472,7 +472,7 @@ const oldDarkBg = [ 30, 30, 30 ], oldDarkBar = [ 40, 40, 40 ]
 const lightBg = [ 253, 246, 227 ], lightFill = [ 238, 232, 213 ]
 const lightText = [ 88, 110, 117 ], lightDim = [ 101, 123, 131 ]
 const promptBg = [ 232, 234, 216 ], blue = [ 38, 139, 210 ],
-  orange = [ 220, 50, 47 ], border = [ 147, 161, 161 ]
+  orange = [ 220, 50, 47 ], border = [ 101, 123, 131 ]
 const selectBg = [ 203, 225, 223 ], diffAdd = [ 206, 219, 203 ], diffDel = [ 243, 187, 173 ]
 const darkPrompt = [ 8, 64, 72 ], oldDarkPrompt = [ 50, 38, 34 ]
 

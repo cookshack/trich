@@ -653,7 +653,7 @@ const pal = {
     orange: [ 255, 166, 87 ],
     selected: [ 24, 57, 96 ], diffAddBg: [ 16, 55, 19 ], diffDelBg: [ 86, 28, 25 ],
     keyword: [ 255, 123, 114 ], string: [ 126, 231, 135 ], comment: [ 139, 148, 158 ],
-    overlay: [ 39, 41, 45 ], prompt: [ 19, 41, 66 ], divider: [ 48, 54, 61 ],
+    overlay: [ 39, 41, 45 ], prompt: [ 19, 41, 66 ], divider: [ 139, 148, 158 ],
   },
   light: {
     bg: [ 255, 255, 255 ], bar: [ 234, 234, 234 ], text: [ 36, 41, 47 ],
@@ -661,7 +661,7 @@ const pal = {
     orange: [ 188, 76, 0 ],
     selected: [ 209, 222, 238 ], diffAddBg: [ 210, 240, 219 ], diffDelBg: [ 246, 228, 230 ],
     keyword: [ 207, 34, 46 ], string: [ 17, 99, 41 ], comment: [ 87, 96, 106 ],
-    overlay: [ 234, 234, 234 ], prompt: [ 233, 239, 246 ], divider: [ 208, 215, 222 ],
+    overlay: [ 234, 234, 234 ], prompt: [ 233, 239, 246 ], divider: [ 87, 96, 106 ],
   },
 }
 const oldBg = [ 0, 43, 54 ], oldLightBg = [ 253, 246, 227 ]

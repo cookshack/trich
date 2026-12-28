@@ -323,9 +323,14 @@ if (!eq(px(open, inputX + 10, inputY + 1), bg))
 if (count(open, promptBorder, inputX, inputY, inputX + inputW, inputY + lineH - 1) !== 0)
   fail('input row has unexpected accent border pixels')
 const panelBottomCount = count(open, promptBorder, panelX, panelY + panelH - 1,
-  panelX + panelW, panelY + panelH)
-if (panelBottomCount !== panelW)
-  fail('panel single bottom border missing count=' + panelBottomCount + ' want=' + panelW)
+  panelX + panelW - 1, panelY + panelH)
+if (panelBottomCount !== panelW - 1)
+  fail('panel single bottom border missing count=' + panelBottomCount + ' want=' + (panelW - 1))
+// The always-drawn Bred pane right edge line sits above the panel border on
+// the pane's last pixel.
+if (!eq(px(open, panelX + panelW - 1, panelY + panelH - 1), [ 131, 148, 150 ]))
+  fail('panel bottom-right pixel not pane divider: ' +
+       px(open, panelX + panelW - 1, panelY + panelH - 1))
 if (!eq(px(open, panelX + panelW - 2, headerY + headerH - 1), statusBg))
   fail('header divider border still drawn: ' + px(open, panelX + panelW - 2, headerY + lineH - 1))
 // Cursor bar inside the input field at initial column; excludes vertical text padding.
@@ -620,12 +625,16 @@ if (!codePanels.length)
     const eq = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2]
     const topY = field('y'), botY = topY + field('h') - 1
     const x0 = field('x'), x1 = x0 + field('w')
-    for (let x = x0; x < x1; x++) {
+    for (let x = x0; x < x1 - 1; x++) {
       if (!eq(px(x, topY), border))
         fail('code-prompt top border missing at x=' + x + ' got ' + px(x, topY))
       if (eq(px(x, botY), border))
         fail('code-prompt unexpected bottom border at x=' + x)
     }
+    // The always-drawn Bred pane right edge line sits above the panel on the
+    // pane's last pixel.
+    if (!eq(px(x1 - 1, topY), [ 131, 148, 150 ]))
+      fail('code-prompt top-right pixel not pane divider: ' + px(x1 - 1, topY))
     if (h < botY + 1) fail('code-prompt PPM height too small')
   }
 }

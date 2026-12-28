@@ -12051,11 +12051,11 @@ int host_pane_focus_top_height(const Host *h) {
 }
 
 
-/* Draw the focused pane's top focus bar and left border after pane-local
- * overlays/prompts so overlay content cannot erase the top highlight. Pane
- * rects are clipped like draw_service_panes: inside the content area,
- * below the top echo row and above the bottom row, and only across the
- * focused pane (unfocused split panes keep only the shared divider edge). */
+/* Draw pane chrome after pane-local overlays/prompts: every pane keeps Bred
+ * `.paneWW`'s thin inset right/bottom line (`--clr-text-light` = text_dim)
+ * even when single/focused, and the focused pane adds its top focus bar and
+ * left border. Pane rects are clipped like draw_service_panes: inside the
+ * content area, below the top echo row and above the bottom row. */
 static void draw_focused_pane_focus_chrome(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
   const ServiceView *v;
@@ -12069,6 +12069,38 @@ static void draw_focused_pane_focus_chrome(Host *h, ShmBuffer *b) {
   top_h = host_pane_focus_top_height(h);
   v = h->svc ? service_client_view(h->svc) : NULL;
   if (v && v->n_panes > 0) {
+    for (i = 0; i < v->n_panes; i++) {
+      const ServicePane *p = &v->panes[i];
+      int x0, y0, x1, y1;
+
+      if (p->cols <= 0 || p->rows <= 0)
+        continue;
+      x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+      y0 = h->content_top + p->y * h->line_h;
+      x1 = h->margin_px +
+           (int)llround((double)(p->x + p->cols) * h->cell_w);
+      y1 = h->content_top + (p->y + p->rows) * h->line_h;
+      if (x0 < 0)
+        x0 = 0;
+      if (x1 > b->w)
+        x1 = b->w;
+      if (y0 < h->content_top)
+        y0 = h->content_top;
+      if (y1 > h->status_top)
+        y1 = h->status_top;
+      if (y1 > b->h)
+        y1 = b->h;
+      if (x1 <= x0 || y1 <= y0)
+        continue;
+      if (x1 - s < x0)
+        buf_fill_color(b, x0, y0, x1, y1, pal->pane_divider);
+      else
+        buf_fill_color(b, x1 - s, y0, x1, y1, pal->pane_divider);
+      if (y1 - s < y0)
+        buf_fill_color(b, x0, y0, x1, y1, pal->pane_divider);
+      else
+        buf_fill_color(b, x0, y1 - s, x1, y1, pal->pane_divider);
+    }
     for (i = 0; i < v->n_panes; i++) {
       const ServicePane *p = &v->panes[i];
       int x0, y0, x1, y1;
@@ -12126,6 +12158,14 @@ static void draw_focused_pane_focus_chrome(Host *h, ShmBuffer *b) {
       y1 = b->h;
     if (x1 <= x0 || y1 <= y0)
       return;
+    if (x1 - s < x0)
+      buf_fill_color(b, x0, y0, x1, y1, pal->pane_divider);
+    else
+      buf_fill_color(b, x1 - s, y0, x1, y1, pal->pane_divider);
+    if (y1 - s < y0)
+      buf_fill_color(b, x0, y0, x1, y1, pal->pane_divider);
+    else
+      buf_fill_color(b, x0, y1 - s, x1, y1, pal->pane_divider);
     th = top_h;
     if (th > y1 - y0)
       th = y1 - y0;
@@ -14087,14 +14127,6 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         has_h = host_sb_h_geom(s, x0, body_y0, text_x1, sb_y1, p_max_x,
                                content_cols, scroll_x, &gh);
     }
-    if (v->n_panes > 1) {
-      /* divider between split panes */
-      buf_fill_color(b, x0, y0, x0 + s, y1, pal->pane_divider);
-      buf_fill_color(b, x0, y0, x1, y0 + s, pal->pane_divider);
-    }
-    if (focused)
-      buf_fill_color(b, x0, y0 + (has_tabs ? h->line_h : 0), x0 + s, y1,
-                     pal->pane_focus_border);
     if (host_utility_view_visible_on_pane(h, p)) {
       int total = 0;
       int uscroll = 0;
@@ -14573,69 +14605,6 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
       host_draw_scrollbar(h, b, &gv, HOST_SB_TARGET_SERVICE_PANE, pane_key);
     if (has_h)
       host_draw_scrollbar(h, b, &gh, HOST_SB_TARGET_SERVICE_PANE, pane_key);
-  }
-  for (i = 0; i < v->n_splits; i++) {
-    const ServiceSplit *sp = &v->splits[i];
-
-    if (!sp->orientation || sp->cols <= 0 || sp->rows <= 0)
-      continue;
-    if (strcmp(sp->orientation, "vertical") == 0) {
-      int dx = h->margin_px +
-          (int)llround((double)sp->divider * h->cell_w);
-      int y0 = h->content_top + sp->y * h->line_h;
-      int y1 = h->content_top + (sp->y + sp->rows) * h->line_h;
-
-      if (y0 < h->content_top)
-        y0 = h->content_top;
-      if (y1 > h->status_top)
-        y1 = h->status_top;
-      if (dx >= 0 && dx + s <= b->w && y1 > y0)
-        buf_fill_color(b, dx, y0, dx + s, y1, pal->pane_divider);
-    }
-    else if (strcmp(sp->orientation, "horizontal") == 0) {
-      int dy = h->content_top + sp->divider * h->line_h;
-      int x0 = h->margin_px +
-          (int)llround((double)sp->x * h->cell_w);
-      int x1 = h->margin_px +
-          (int)llround((double)(sp->x + sp->cols) * h->cell_w);
-
-      if (x0 < 0)
-        x0 = 0;
-      if (x1 > b->w)
-        x1 = b->w;
-      if (dy > h->content_top && dy <= h->status_top && x1 > x0)
-        buf_fill_color(b, x0, dy - s, x1, dy, pal->pane_divider);
-    }
-  }
-  /* Dividers sit on the pane boundary cell; keep the focused pane's left
-   * focus border above the divider like the per-pane draw path. */
-  for (i = 0; i < v->n_panes; i++) {
-    const ServicePane *p = &v->panes[i];
-    int x0, y0, x1, y1;
-    int has_tabs;
-
-    if (p->cols <= 0 || p->rows <= 0)
-      continue;
-    if (!(p->id && v->active_pane && strcmp(p->id, v->active_pane) == 0))
-      continue;
-    x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
-    y0 = h->content_top + p->y * h->line_h;
-    x1 = h->margin_px +
-         (int)llround((double)(p->x + p->cols) * h->cell_w);
-    y1 = h->content_top + (p->y + p->rows) * h->line_h;
-    if (x0 < 0)
-      x0 = 0;
-    if (x1 > b->w)
-      x1 = b->w;
-    if (y0 < h->content_top)
-      y0 = h->content_top;
-    if (y1 > h->status_top)
-      y1 = h->status_top;
-    if (x1 <= x0 || y1 <= y0)
-      continue;
-    has_tabs = 0;
-    buf_fill_color(b, x0, y0 + (has_tabs ? h->line_h : 0), x0 + s, y1,
-                   pal->pane_focus_border);
   }
 }
 
