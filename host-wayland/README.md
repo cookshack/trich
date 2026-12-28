@@ -1251,9 +1251,9 @@ Panes have no tab strips: each non-Dir pane renders its own top modeline strip
   logical padding on all four edges (`HOST_MODELINE_PAD_X/Y`: left and right
   insets, smaller 9px mode/save icon slots centered below the focused-pane top
   chrome so the icon clears both top and bottom edges, and modeline
-  text/link/busy labels rasterized at 7/8 font size on the normal cell advances
-  with the baseline centered in the taller strip so ascenders/descenders clear
-  top/bottom edges and the focus bar); the strip extends over only the blank
+  text/link/busy labels rasterized at regular font size (Bred parity) on the
+  normal cell advances with the baseline centered in the taller strip so
+  ascenders/descenders clear top/bottom edges and the focus bar); the strip extends over only the blank
   top padding of the first content row, leaving the content row grid
   unchanged. Focus is conveyed by `text_emph` text/icons and the unrelated pane
   outer focus borders/dividers remain. Visible
@@ -6242,8 +6242,8 @@ a missing glyph is actually rendered. Loaded faces log
 
 Color bitmap faces (`FT_HAS_COLOR`, CBDT/sbix BGRA) select the nearest bitmap
 strike, area-average the premultiplied BGRA bitmap down to the logical cell box
-(width = 2 cells for wide emoji, scaled 7/8 in modelines and `scale` in large
-prompt text), cache it separately from alpha masks, and composite it with its
+(width = 2 cells for wide emoji, regular cell box in modelines and `scale` in
+large prompt text), cache it separately from alpha masks, and composite it with its
 own colors (`host_glyph_get_color` / `host_blit_color_glyph`). Monochrome symbol
 fallback faces (for example DejaVu Sans in minimal containers) render through
 the existing alpha glyph cache tinted with the text/span color. Zero-width
@@ -6445,8 +6445,8 @@ pane only (split siblings keep their own content position):
   `Open file`, `Open directory`, `Save as`, `Filter directory`, `Code Prompt`,
   `New Code Session`, etc. No `Host prompt [kind]:` diagnostic prefix is
   drawn. Top-anchored prompt headers use the same padded modeline strip height
-  and 7/8-size text baseline as the pane modeline, leaving clear space below
-  the focused-pane top chrome and above/below the prompt title.
+  and regular-size text baseline as the pane modeline, leaving clear space
+  below the focused-pane top chrome and above/below the prompt title.
 - **Padded input row**: the text field is inset inside the pane-width panel
   with Bred-style outer padding (8 logical px horizontal each side, 2 logical
   px vertical inside the input row; narrow panes collapse horizontal padding

@@ -1359,110 +1359,16 @@ void draw_text_run(Host *h, ShmBuffer *b, const char *text, size_t len,
 }
 
 
-/* Modeline text is horizontally laid out on the same cell grid as every other
- * row, but rasterized slightly smaller so ascenders and descenders keep clear
- * top/bottom padding inside the single line_h modeline row (including below
- * the focused pane's top inset bar). Glyph advances stay unscaled so selection,
- * dir-link hit columns and truncation keep matching the cell grid. */
+/* Bred modeline text uses the regular cell text size (same rasterization and
+ * advances as editable/prompt rows), keeping the vertical baseline centered
+ * in the taller modeline strip while horizontal hit/truncation columns stay on
+ * the normal cell grid. */
 static void draw_text_run_modeline(Host *h, ShmBuffer *b, const char *text,
                                   size_t len, double pen_x, double baseline,
                                   int clip_x0, int clip_y0, int clip_x1,
                                   int clip_y1, HostColor text_color) {
-  const hb_glyph_info_t *infos = NULL;
-  const hb_glyph_position_t *positions = NULL;
-  unsigned int count = 0;
-  unsigned int i;
-  int s = h && h->scale > 0 ? h->scale : 1;
-  int base_px = h && h->opt.size_px > 0 ? h->opt.size_px * s : 0;
-  int text_px;
-
-  if (!h || !b || len == 0 || !h->hb_font || !h->hb_buf || base_px < 1)
-    return;
-  text_px = (base_px * 7 + 4) / 8;
-  if (text_px < 1)
-    text_px = 1;
-  if (text_px >= base_px) {
-    draw_text_run(h, b, text, len, pen_x, baseline, clip_x0, clip_y0, clip_x1,
-                   clip_y1, text_color, 0);
-    return;
-  }
-  if (h->visual_collecting)
-    host_visual_note_run(h, text, len, pen_x, baseline, 1.0, clip_x0, clip_y0,
-                         clip_x1, clip_y1);
-  if (b->clip_active &&
-      host_clip_y_range_intersects(b, (int)floor(baseline) - base_px * 2,
-                                  (int)ceil(baseline) + base_px * 2) == 0)
-    return;
-  if (!host_shape_get(h, text, len, &infos, &positions, &count))
-    return;
-  if (!infos && count > 0)
-    return;
-  i = 0;
-  while (i < count) {
-    unsigned int cluster = infos[i].cluster;
-    unsigned int j = i + 1;
-    double pen_before = pen_x;
-    unsigned int cstart;
-    unsigned int cend;
-    int adjust = 0;
-    int logical_width;
-
-    while (j < count && infos[j].cluster == cluster)
-      j++;
-    cstart = cluster;
-    if (cstart >= len)
-      cstart = len ? (unsigned int)(len - 1) : 0;
-    cend = j < count ? infos[j].cluster : (unsigned int)len;
-    if (cend <= cstart || cend > len)
-      cend = (unsigned int)len;
-    logical_width =
-        display_width_segment(text + cstart, (size_t)(cend - cstart), &adjust);
-    for (; i < j; i++) {
-      FT_UInt glyph_id = (FT_UInt)infos[i].codepoint;
-      uint32_t cp = 0;
-      int cp_valid = 0;
-      int missing;
-      int origin_x;
-      int origin_y;
-      double glyph_x =
-          pen_x + (double)positions[i].x_offset * h->units_to_px;
-      double glyph_y =
-          baseline - (double)positions[i].y_offset * h->units_to_px;
-      const HostGlyphEntry *ge;
-
-      pen_x += (double)positions[i].x_advance * h->units_to_px;
-      missing = host_glyph_missing(h, glyph_id, text, len, infos[i].cluster,
-                                   &cp, &cp_valid);
-      if (missing && cp_valid && cp == 0x30c4u) {
-        host_note_tsu_fallback(h);
-        host_draw_fallback_tsu(h, b, glyph_x, baseline, h->cell_w,
-                               (double)base_px, 0, clip_x0, clip_y0, clip_x1,
-                               clip_y1, text_color, 0);
-        continue;
-      }
-      if (missing && cp_valid) {
-        if (host_cp_display_width(cp, 1) == 0)
-          continue;
-        if (host_draw_fallback_glyph(
-                h, b, cp, glyph_x, baseline,
-                (double)(logical_width > 0 ? logical_width : 1) * h->cell_w *
-                    ((double)text_px / (double)base_px),
-                text_px, 0, text_color, clip_x0, clip_y0, clip_x1, clip_y1,
-                0))
-          continue;
-      }
-      ge = host_glyph_get(h, glyph_id, text_px);
-      if (!ge)
-        continue;
-      origin_x = (int)llround(glyph_x) + ge->left;
-      origin_y = (int)llround(glyph_y) - ge->top;
-      host_blit_glyph(h, b, ge, origin_x, origin_y, clip_x0, clip_y0, clip_x1,
-                      clip_y1, text_color, 0);
-    }
-    if (adjust)
-      pen_x = pen_before + (double)logical_width * h->cell_w;
-  }
-  (void)FT_Set_Pixel_Sizes(h->face, 0, (FT_UInt)base_px);
+  draw_text_run(h, b, text, len, pen_x, baseline, clip_x0, clip_y0, clip_x1,
+                clip_y1, text_color, 0);
 }
 
 
@@ -5110,10 +5016,10 @@ static double host_modeline_baseline(const Host *h,
                                      const HostModelineGeom *g) {
   int s = h && h->scale > 0 ? h->scale : 1;
 
-  /* Modeline glyphs use draw_text_run_modeline at 7/8 size on the normal cell
-   * advances; the strip extends HOST_MODELINE_EXTRA_Y logical px below the
-   * content row, giving visible top/bottom padding below focus chrome. */
-  return (double)g->row_y0 + (double)h->ascent_px + (double)((s + 1) / 2);
+  /* Modeline glyphs use regular-size draw_text_run_modeline on the normal
+   * cell advances; the strip extends HOST_MODELINE_EXTRA_Y logical px below
+   * the content row, giving visible top/bottom padding below focus chrome. */
+  return (double)g->row_y0 + (double)h->ascent_px + (double)s;
 }
 
 static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
@@ -11922,7 +11828,7 @@ static void host_draw_dir_header(Host *h, ShmBuffer *b,
     focus_top = row_h;
   content_y0 = y0 + focus_top;
   content_h = row_h - focus_top;
-  baseline = y0 + h->ascent_px + (s + 1) / 2;
+  baseline = y0 + h->ascent_px + s;
   buf_fill_color(b, text_x0, y0, text_x1, y0 + row_h, pal->status_bg);
   if (icon_size < 6)
     icon_size = 6 > row_h ? row_h : 6;
