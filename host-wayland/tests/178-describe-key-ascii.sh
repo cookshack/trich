@@ -268,6 +268,7 @@ not_re "$M" '^info service_response .*ok=0' "main service error"
 
 # ASCII default/reuse/verbose/g/refresh/scroll/read-only.
 has_re "$M" '^info host_command kind=execute command="ascii" source=direct context=service ok=1 result=ok' "ascii direct command"
+has_re "$M" '^info host_modeline surface=ascii .* mode_key=ascii mode_name=ASCII lang=- icon=text icon_kind=badge modified=0 disk=0 .* label="ASCII" dir="" ' "ascii modeline replaces underlying buffer items"
 has_re "$M" '^info ascii_open ok=1 active=1 pane=pane-[0-9]+ mode_key=ascii verbose=0 lines=33 scroll=0 rows=[0-9]+ group_cols=4 reused=0 refreshed=0 generation=0 source=direct no_mutation=1$' "ascii initial open"
 has_re "$M" '^info ascii_open ok=1 active=1 pane=pane-[0-9]+ mode_key=ascii verbose=0 lines=33 scroll=0 rows=[0-9]+ group_cols=4 reused=1 refreshed=1 generation=0 source=direct no_mutation=1$' "ascii reopen reuse"
 has_re "$M" '^info ascii_toggle action=toggle-verbose pane=pane-[0-9]+ mode_key=ascii verbose=1 lines=132 scroll=0 rows=[0-9]+ group_cols=1 generation=1 source=key no_mutation=1$' "ascii v verbose on"
@@ -530,6 +531,7 @@ for theme in dark light modern-dark; do
   T="$D/theme-$theme/host.out"
   check_safe_logs "$T"
   has_re "$T" '^info ascii_open ok=1 active=1 pane= mode_key=ascii verbose=0 lines=33 scroll=0 rows=[0-9]+ group_cols=4 reused=0 refreshed=0 generation=0 source=direct no_mutation=1$' "theme $theme ascii default"
+  has_re "$T" '^info host_modeline surface=ascii .* mode_key=ascii mode_name=ASCII lang=- icon=text icon_kind=badge modified=0 disk=0 .* label="ASCII" dir="" ' "theme $theme ascii modeline"
   has_re "$T" '^info ascii_toggle action=toggle-verbose pane= mode_key=ascii verbose=1 lines=132 scroll=0 rows=[0-9]+ group_cols=1 generation=1 source=key no_mutation=1$' "theme $theme ascii verbose"
   has_re "$T" '^info ascii_scroll action=scroll pane= mode_key=ascii delta=18 lines=132 scroll=18 old_scroll=0 rows=[0-9]+ max_scroll=[0-9]+ moved=1 source=key no_mutation=1$' "theme $theme ascii page scroll"
   p="$D/theme-$theme/final.ppm"

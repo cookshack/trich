@@ -7373,7 +7373,10 @@ with `status_bg` gutters, `status_bg` header bands (emph text, sticky while
 scrolling per block), emph D and syntax-string C columns, while verbose fills
 the pane width; adaptive 4/2/1 groups keep narrow panes readable. Rendering
 sanitizes UTF-8/controls and uses palette colors readable in dark/light/modern
-and scale2, with partial/full redraw and token/path non-leak checks. Headless coverage is `tests/178-describe-key-ascii.sh`
+and scale2. While either utility overlay is active it owns the pane modeline:
+the `ASCII`/`Describe Key` badge and label replace the underlying buffer mode,
+with no stale Code controls, save/dirty icon, directory link, or output busy
+segment (draw, geometry, logs and partial-redraw hashes agree). Headless coverage is `tests/178-describe-key-ascii.sh`
 (service main, core, profile no-source and missing-source fixtures, themes/
 scale2/narrow PPMs, scrollbar/wheel, source open/no-service/no-source, redaction
 and no service mutation ops); affected existing key/edit tests
