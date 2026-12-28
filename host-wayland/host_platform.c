@@ -2674,14 +2674,72 @@ static void seat_capabilities(void *data, struct wl_seat *seat,
   Host *h = data;
 
   (void)seat;
+  host_seat_capabilities_apply(h, caps);
+}
+
+void host_seat_caps_transition(uint32_t old_caps, uint32_t new_caps,
+                               HostSeatCapsTransition *out) {
+  uint32_t removed = old_caps & ~new_caps;
+  uint32_t added = new_caps & ~old_caps;
+
+  if (!out)
+    return;
+  out->release_pointer = (removed & WL_SEAT_CAPABILITY_POINTER) != 0;
+  out->release_keyboard = (removed & WL_SEAT_CAPABILITY_KEYBOARD) != 0;
+  out->release_touch = (removed & WL_SEAT_CAPABILITY_TOUCH) != 0;
+  out->add_pointer = (added & WL_SEAT_CAPABILITY_POINTER) != 0;
+  out->add_keyboard = (added & WL_SEAT_CAPABILITY_KEYBOARD) != 0;
+  out->add_touch = (added & WL_SEAT_CAPABILITY_TOUCH) != 0;
+}
+
+void host_seat_capabilities_apply(Host *h, uint32_t caps) {
+  HostSeatCapsTransition tr;
+
+  if (!h)
+    return;
+  host_seat_caps_transition(h->seat_caps, caps, &tr);
   h->seat_caps = caps;
   printf("info seat_capabilities pointer=%d keyboard=%d touch=%d\n",
          (caps & WL_SEAT_CAPABILITY_POINTER) != 0,
          (caps & WL_SEAT_CAPABILITY_KEYBOARD) != 0,
          (caps & WL_SEAT_CAPABILITY_TOUCH) != 0);
   fflush(stdout);
+  if (!h->seat_inputs_bound)
+    return;
+  /* wl_seat capability changes invalidate removed devices; release/destroy
+   * them (wl_pointer/keyboard/touch release since v3) and re-bind anything
+   * newly available so input keeps working after compositor seat transitions. */
+  if (h->pointer && tr.release_pointer) {
+    if (wl_proxy_get_version((struct wl_proxy *)h->pointer) >= 3)
+      wl_pointer_release(h->pointer);
+    else
+      wl_pointer_destroy(h->pointer);
+    h->pointer = NULL;
+    h->pointer_in = 0;
+    h->pointer_enter_serial = 0;
+    h->cursor_set = 0;
+  }
+  if (h->keyboard && tr.release_keyboard) {
+    if (wl_proxy_get_version((struct wl_proxy *)h->keyboard) >= 3)
+      wl_keyboard_release(h->keyboard);
+    else
+      wl_keyboard_destroy(h->keyboard);
+    h->keyboard = NULL;
+    h->keyboard_focused = 0;
+    h->repeat_key = 0;
+  }
+  if (h->touch && tr.release_touch) {
+    if (wl_proxy_get_version((struct wl_proxy *)h->touch) >= 3)
+      wl_touch_release(h->touch);
+    else
+      wl_touch_destroy(h->touch);
+    h->touch = NULL;
+  }
+  bind_seat_inputs(h);
+  printf("info seat_inputs pointer=%d keyboard=%d touch=%d\n",
+         h->pointer != NULL, h->keyboard != NULL, h->touch != NULL);
+  fflush(stdout);
 }
-
 
 /* Input/clipboard objects and the xkb keymap/compose table are only needed
  * after first paint.  Binding them lazily keeps the keyboard keymap transfer,
@@ -2718,6 +2776,7 @@ void bind_seat_inputs(Host *h) {
                                                     &primary_device_listener,
                                                     h);
   }
+  h->seat_inputs_bound = 1;
 }
 
 

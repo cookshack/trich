@@ -3487,6 +3487,45 @@ static void test_color_glyph_blit(void) {
   CHECK_INT(h.ink_pixels, 2, "transparent color glyph adds no ink");
 }
 
+static void test_seat_caps_transition(void) {
+  HostSeatCapsTransition t;
+
+  host_seat_caps_transition(WL_SEAT_CAPABILITY_POINTER |
+                                WL_SEAT_CAPABILITY_KEYBOARD |
+                                WL_SEAT_CAPABILITY_TOUCH,
+                            0, &t);
+  CHECK_INT(t.release_pointer, 1, "seat caps release pointer");
+  CHECK_INT(t.release_keyboard, 1, "seat caps release keyboard");
+  CHECK_INT(t.release_touch, 1, "seat caps release touch");
+  CHECK_INT(t.add_pointer, 0, "seat caps no add pointer on remove");
+  CHECK_INT(t.add_keyboard, 0, "seat caps no add keyboard on remove");
+  CHECK_INT(t.add_touch, 0, "seat caps no add touch on remove");
+  host_seat_caps_transition(0, WL_SEAT_CAPABILITY_POINTER |
+                                  WL_SEAT_CAPABILITY_KEYBOARD, &t);
+  CHECK_INT(t.release_pointer, 0, "seat caps no release pointer on add");
+  CHECK_INT(t.add_pointer, 1, "seat caps add pointer");
+  CHECK_INT(t.add_keyboard, 1, "seat caps add keyboard");
+  CHECK_INT(t.add_touch, 0, "seat caps no add touch");
+  host_seat_caps_transition(WL_SEAT_CAPABILITY_POINTER |
+                                WL_SEAT_CAPABILITY_KEYBOARD,
+                            WL_SEAT_CAPABILITY_KEYBOARD, &t);
+  CHECK_INT(t.release_pointer, 1, "seat caps remove pointer only");
+  CHECK_INT(t.release_keyboard, 0, "seat caps keep keyboard");
+  CHECK_INT(t.add_keyboard, 0, "seat caps no re-add kept keyboard");
+  host_seat_caps_transition(WL_SEAT_CAPABILITY_KEYBOARD,
+                            WL_SEAT_CAPABILITY_POINTER |
+                                WL_SEAT_CAPABILITY_KEYBOARD |
+                                WL_SEAT_CAPABILITY_TOUCH, &t);
+  CHECK_INT(t.release_keyboard, 0, "seat caps keep existing keyboard");
+  CHECK_INT(t.add_pointer, 1, "seat caps add new pointer");
+  CHECK_INT(t.add_touch, 1, "seat caps add new touch");
+  host_seat_caps_transition(WL_SEAT_CAPABILITY_POINTER,
+                            WL_SEAT_CAPABILITY_POINTER, &t);
+  CHECK_INT(t.release_pointer || t.release_keyboard || t.release_touch ||
+                t.add_pointer || t.add_keyboard || t.add_touch, 0,
+            "seat caps unchanged transition empty");
+}
+
 static void test_path_short_home(void) {
   char *old = getenv("HOME") ? strdup(getenv("HOME")) : NULL;
   char out[64];
@@ -3527,6 +3566,7 @@ int main(void) {
   test_code_modeline_agent_spacing();
   test_modeline_dir_segment_hover();
   test_path_short_home();
+  test_seat_caps_transition();
   test_hover_tooltip_layout_and_meta_font();
   test_dir_header_geom();
   test_ppm_writer();

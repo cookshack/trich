@@ -525,6 +525,13 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
 - `host_unit_tests.c` `test_color_glyph_blit` — premultiplied BGRA over opaque
   background, opaque exact-color pixel, transparent no-op and ink accounting.
 
+## Dynamic seat capability coverage
+
+- `host_unit_tests.c` `test_seat_caps_transition` — wl_seat capability
+  add/remove/unchanged transitions classify pointer/keyboard/touch releases and
+  re-binds (complements real-display seat transition verification; headless
+  Weston advertises no `wl_seat`).
+
 ## Per-Code-buffer thinking toggle coverage
 
 - `tests/216-code-thinking-per-buffer.sh` — two Code buffers in one service:

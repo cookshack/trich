@@ -2186,6 +2186,9 @@ struct Host {
   struct wl_data_device_manager *data_device_manager;
   struct wl_data_device *data_device;
   uint32_t seat_caps;
+  /* Set once bind_seat_inputs runs after first paint; later seat capability
+   * changes release removed devices and bind newly available ones. */
+  int seat_inputs_bound;
   DataOffer *pending_offer;
   DataOffer *selection_offer;
   DataOffer *drag_offer;
@@ -4742,6 +4745,17 @@ int host_service_edit_key(Host *h, const char *seq);
 int host_clipboard_script(Host *h, char *rest);
 void host_clipboard_cleanup(Host *h);
 void bind_seat_inputs(Host *h);
+typedef struct {
+  int release_pointer;
+  int release_keyboard;
+  int release_touch;
+  int add_pointer;
+  int add_keyboard;
+  int add_touch;
+} HostSeatCapsTransition;
+void host_seat_caps_transition(uint32_t old_caps, uint32_t new_caps,
+                               HostSeatCapsTransition *out);
+void host_seat_capabilities_apply(Host *h, uint32_t caps);
 int init_display(Host *h);
 int init_fontconfig(Host *h);
 int init_freetype(Host *h);

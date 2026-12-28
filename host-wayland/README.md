@@ -2150,7 +2150,11 @@ exercises output scale ->
   data device are bound lazily in `bind_seat_inputs` after `stage ready` for
   interactive mode, keeping keymap transfer/compile, compose table load and
   selection offers off the first-paint path (they still work identically once
-  the event loop starts).
+  the event loop starts). Later `wl_seat.capabilities` changes release/destroy
+  removed pointer/keyboard/touch objects (`_release` for seat v>=3, `_destroy`
+  otherwise) and re-bind newly available ones, so input keeps working after
+  compositor seat transitions instead of leaving stale inert objects; the
+  capability transition logic is unit-tested in `test_seat_caps_transition`.
 - Clipboard/primary: binds `wl_data_device_manager`, creates a non-blocking
   `wl_data_device` when a seat exists, listens for incoming CLIPBOARD offers
   (logs mime types; bounded pipe reads never dispatch/block the event loop),
