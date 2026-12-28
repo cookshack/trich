@@ -4398,6 +4398,7 @@ void host_prompt_history_add(Host *h, const char *command) {
   for (i = *count - 1; i > 0; i--)
     memcpy(hist[i], hist[i - 1], sizeof(hist[i]));
   snprintf(hist[0], sizeof(hist[0]), "%s", command);
+  host_prompt_history_save(h);
 }
 
 
@@ -4691,6 +4692,414 @@ static void host_code_history_save(Host *h, int initial) {
   printf("info host_prompt_history_file hist=%s action=save count=%d ok=%d\n",
          hname, count, ok);
   fflush(stdout);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Persisted prompt-history store (Bred-style per-profile hist.json)
+ *
+ * Bred keeps every prompt history per profile; Trich uses the dependency-free
+ * JSON store decided for profile data (no SQLite/cgo dependency):
+ *   {"version":1,"histories":{"<key>":["newest", ...], ...}}
+ * Keys match Bred's canonical prompt names where they exist (cmd, compile,
+ * dir, search files, search lines, shell, top, vc-log-search). The file is
+ * created 0600 atomically; text is never logged, only counts. Scripted test
+ * hosts stay isolated unless --history-file / TRICH_HISTORY_FILE is explicit.
+ * Legacy Code history files remain separate (see host_code_history_*). */
+typedef struct {
+  const char *key;
+  char *data;
+  int stride;
+  int cap;
+  int text_cap;
+  int *count;
+} HostHistorySlot;
+
+typedef struct {
+  char *buf;
+  size_t len;
+  size_t cap;
+  int failed;
+} HostHistoryOut;
+
+static int host_prompt_history_store_path(const Host *h, char *out,
+                                          size_t cap) {
+  const char *env;
+  const char *xdg;
+  const char *home;
+  int n;
+
+  if (!out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  if (!h)
+    return 0;
+  if (h->opt.history_file && h->opt.history_file[0]) {
+    snprintf(out, cap, "%s", h->opt.history_file);
+    return out[0] ? 1 : 0;
+  }
+  env = getenv("TRICH_HISTORY_FILE");
+  if (env && env[0]) {
+    snprintf(out, cap, "%s", env);
+    return out[0] ? 1 : 0;
+  }
+  if (h->opt.script_path && h->opt.script_path[0])
+    return 0;
+  xdg = getenv("XDG_STATE_HOME");
+  home = getenv("HOME");
+  if (xdg && xdg[0] == '/')
+    n = snprintf(out, cap, "%s/trich/history.json", xdg);
+  else if (home && home[0])
+    n = snprintf(out, cap, "%s/.local/state/trich/history.json", home);
+  else
+    return 0;
+  if (n <= 0 || (size_t)n >= cap) {
+    out[0] = '\0';
+    return 0;
+  }
+  return 1;
+}
+
+static int host_prompt_history_slots(Host *h, HostHistorySlot *slots,
+                                     int max) {
+  int n = 0;
+
+  if (!h || !slots || max < 8)
+    return 0;
+  slots[n].key = "cmd";
+  slots[n].data = &h->host_execute_history[0][0];
+  slots[n].stride = (int)sizeof(h->host_execute_history[0]);
+  slots[n].cap = 64;
+  slots[n].text_cap = (int)sizeof(h->host_execute_history[0]);
+  slots[n].count = &h->host_execute_history_count;
+  n++;
+  slots[n].key = "compile";
+  slots[n].data = &h->host_compile_history[0][0];
+  slots[n].stride = (int)sizeof(h->host_compile_history[0]);
+  slots[n].cap = 32;
+  slots[n].text_cap = (int)sizeof(h->host_compile_history[0]);
+  slots[n].count = &h->host_compile_history_count;
+  n++;
+  slots[n].key = "dir";
+  slots[n].data = &h->host_dir_history[0][0];
+  slots[n].stride = (int)sizeof(h->host_dir_history[0]);
+  slots[n].cap = 32;
+  slots[n].text_cap = (int)sizeof(h->host_dir_history[0]);
+  slots[n].count = &h->host_dir_history_count;
+  n++;
+  slots[n].key = "search files";
+  slots[n].data = &h->search.hist_files[0][0];
+  slots[n].stride = (int)sizeof(h->search.hist_files[0]);
+  slots[n].cap = HOST_SEARCH_HISTORY_MAX;
+  slots[n].text_cap = (int)sizeof(h->search.hist_files[0]);
+  slots[n].count = &h->search.hist_files_count;
+  n++;
+  slots[n].key = "search lines";
+  slots[n].data = &h->search.hist_lines[0][0];
+  slots[n].stride = (int)sizeof(h->search.hist_lines[0]);
+  slots[n].cap = HOST_SEARCH_HISTORY_MAX;
+  slots[n].text_cap = (int)sizeof(h->search.hist_lines[0]);
+  slots[n].count = &h->search.hist_lines_count;
+  n++;
+  slots[n].key = "shell";
+  slots[n].data = &h->host_shell_history[0][0];
+  slots[n].stride = (int)sizeof(h->host_shell_history[0]);
+  slots[n].cap = 32;
+  slots[n].text_cap = (int)sizeof(h->host_shell_history[0]);
+  slots[n].count = &h->host_shell_history_count;
+  n++;
+  slots[n].key = "top";
+  slots[n].data = &h->proc_filter_history[0][0];
+  slots[n].stride = (int)sizeof(h->proc_filter_history[0]);
+  slots[n].cap = HOST_PROCESS_FILTER_HISTORY_MAX;
+  slots[n].text_cap = (int)sizeof(h->proc_filter_history[0]);
+  slots[n].count = &h->proc_filter_history_count;
+  n++;
+  slots[n].key = "vc-log-search";
+  slots[n].data = &h->host_vc_log_history[0][0];
+  slots[n].stride = (int)sizeof(h->host_vc_log_history[0]);
+  slots[n].cap = 32;
+  slots[n].text_cap = (int)sizeof(h->host_vc_log_history[0]);
+  slots[n].count = &h->host_vc_log_history_count;
+  n++;
+  return n;
+}
+
+static int host_history_key_eq(const char *a, const char *b) {
+  size_t alen;
+  size_t blen;
+  size_t i;
+
+  if (!a || !b)
+    return 0;
+  while (*a && isspace((unsigned char)*a))
+    a++;
+  alen = strlen(a);
+  while (alen > 0 && isspace((unsigned char)a[alen - 1]))
+    alen--;
+  blen = strlen(b);
+  if (alen != blen)
+    return 0;
+  for (i = 0; i < alen; i++)
+    if (tolower((unsigned char)a[i]) != tolower((unsigned char)b[i]))
+      return 0;
+  return 1;
+}
+
+static int host_history_load_array(HostHistorySlot *slot, const PJson *arr) {
+  int i;
+  int count = 0;
+
+  if (!slot || !arr || arr->kind != PJ_ARR)
+    return 0;
+  for (i = 0; i < arr->n && count < slot->cap; i++) {
+    const PJson *it = arr->items[i];
+    size_t len;
+    char *dst;
+
+    if (!it || it->kind != PJ_STR || !it->str || !it->str[0])
+      continue;
+    len = strlen(it->str);
+    if (len >= (size_t)slot->text_cap)
+      continue;
+    dst = slot->data + (size_t)count * (size_t)slot->stride;
+    memcpy(dst, it->str, len + 1);
+    count++;
+  }
+  *slot->count = count;
+  return count;
+}
+
+static void host_prompt_history_log(const char *action, int count, int ok) {
+  printf("info host_prompt_history_file hist=store action=%s count=%d ok=%d\n",
+         action ? action : "", count, ok);
+  fflush(stdout);
+}
+
+void host_prompt_history_load(Host *h) {
+  char path[4096];
+  char why[160];
+  HostHistorySlot slots[8];
+  int nslots;
+  int total = 0;
+  int i;
+  PJson *root;
+  PJson *histories;
+  PJson *prompts;
+
+  if (!h || !host_prompt_history_store_path(h, path, sizeof(path)))
+    return;
+  nslots = host_prompt_history_slots(h, slots, 8);
+  if (nslots <= 0)
+    return;
+  for (i = 0; i < nslots; i++) {
+    memset(slots[i].data, 0, (size_t)slots[i].cap * (size_t)slots[i].stride);
+    *slots[i].count = 0;
+  }
+  root = host_profile_read_json(path, why, sizeof(why));
+  if (!root) {
+    host_prompt_history_log("load", 0, 0);
+    return;
+  }
+  if (root->kind != PJ_OBJ) {
+    pj_free(root);
+    host_prompt_history_log("load", 0, 0);
+    return;
+  }
+  histories = pj_get(root, "histories");
+  if (histories && histories->kind == PJ_OBJ) {
+    for (i = 0; i < nslots; i++)
+      total += host_history_load_array(&slots[i],
+                                       pj_get(histories, slots[i].key));
+  } else if ((prompts = pj_get(root, "prompts")) &&
+             prompts->kind == PJ_ARR) {
+    /* Tolerate Bred's exported prompt rows shape: newest-first rows. */
+    int r;
+    int s;
+
+    for (r = 0; r < prompts->n; r++) {
+      const PJson *row = prompts->items[r];
+      const PJson *name;
+      const PJson *text;
+      size_t len;
+
+      if (!row || row->kind != PJ_OBJ)
+        continue;
+      name = pj_get(row, "name");
+      text = pj_get(row, "text");
+      if (!name || name->kind != PJ_STR || !name->str ||
+          !text || text->kind != PJ_STR || !text->str || !text->str[0])
+        continue;
+      for (s = 0; s < nslots; s++) {
+        char *dst;
+
+        if (!host_history_key_eq(name->str, slots[s].key))
+          continue;
+        if (*slots[s].count >= slots[s].cap)
+          break;
+        len = strlen(text->str);
+        if (len >= (size_t)slots[s].text_cap)
+          break;
+        dst = slots[s].data +
+              (size_t)*slots[s].count * (size_t)slots[s].stride;
+        memcpy(dst, text->str, len + 1);
+        (*slots[s].count)++;
+        total++;
+        break;
+      }
+    }
+  } else {
+    for (i = 0; i < nslots; i++)
+      total += host_history_load_array(&slots[i],
+                                       pj_get(root, slots[i].key));
+  }
+  pj_free(root);
+  host_prompt_history_log("load", total, 1);
+}
+
+static void host_history_out_append(HostHistoryOut *o, const char *s,
+                                    size_t n) {
+  size_t nc;
+  char *nb;
+
+  if (!o || o->failed || !s)
+    return;
+  if (o->len + n + 1 > o->cap) {
+    nc = o->cap ? o->cap : 4096;
+    while (nc < o->len + n + 1) {
+      if (nc > 4 * 1024 * 1024) {
+        o->failed = 1;
+        return;
+      }
+      nc *= 2;
+    }
+    nb = realloc(o->buf, nc);
+    if (!nb) {
+      o->failed = 1;
+      return;
+    }
+    o->buf = nb;
+    o->cap = nc;
+  }
+  memcpy(o->buf + o->len, s, n);
+  o->len += n;
+  o->buf[o->len] = '\0';
+}
+
+static void host_history_out_str(HostHistoryOut *o, const char *s) {
+  size_t n;
+  char *esc;
+  size_t cap;
+
+  if (!o || o->failed)
+    return;
+  if (!s)
+    s = "";
+  n = strlen(s);
+  cap = n * 2 + 64;
+  esc = malloc(cap);
+  if (!esc) {
+    o->failed = 1;
+    return;
+  }
+  if (json_escape_string(s, esc, cap) != 0) {
+    free(esc);
+    o->failed = 1;
+    return;
+  }
+  host_history_out_append(o, "\"", 1);
+  host_history_out_append(o, esc, strlen(esc));
+  host_history_out_append(o, "\"", 1);
+  free(esc);
+}
+
+static int host_history_write_atomic(const char *path, const char *data,
+                                     size_t len) {
+  char tmp[4200];
+  int fd;
+  int ok = 0;
+  size_t off = 0;
+
+  if (!path || !path[0] || !data)
+    return 0;
+  host_code_history_mkdir_parent(path);
+  snprintf(tmp, sizeof(tmp), "%s.tmp.%ld", path, (long)getpid());
+  (void)unlink(tmp);
+  fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+  if (fd < 0)
+    return 0;
+  while (off < len) {
+    ssize_t n = write(fd, data + off, len - off);
+
+    if (n < 0) {
+      if (errno == EINTR)
+        continue;
+      break;
+    }
+    if (n == 0)
+      break;
+    off += (size_t)n;
+  }
+  if (off == len) {
+    ok = 1;
+    if (fsync(fd) != 0)
+      ok = 0;
+  }
+  if (close(fd) != 0)
+    ok = 0;
+  if (ok && rename(tmp, path) != 0)
+    ok = 0;
+  if (!ok)
+    (void)unlink(tmp);
+  return ok;
+}
+
+void host_prompt_history_save(Host *h) {
+  char path[4096];
+  HostHistorySlot slots[8];
+  HostHistoryOut out;
+  int nslots;
+  int total = 0;
+  int first = 1;
+  int i;
+  int j;
+  int ok = 0;
+
+  if (!h || !host_prompt_history_store_path(h, path, sizeof(path)))
+    return;
+  nslots = host_prompt_history_slots(h, slots, 8);
+  if (nslots <= 0)
+    return;
+  memset(&out, 0, sizeof(out));
+  host_history_out_append(&out, "{\"version\":1,\"histories\":{",
+                          strlen("{\"version\":1,\"histories\":{"));
+  for (i = 0; i < nslots; i++) {
+    int count = *slots[i].count;
+
+    if (count < 0)
+      count = 0;
+    if (count > slots[i].cap)
+      count = slots[i].cap;
+    total += count;
+    if (!first)
+      host_history_out_append(&out, ",", 1);
+    first = 0;
+    host_history_out_str(&out, slots[i].key);
+    host_history_out_append(&out, ":[", 2);
+    for (j = 0; j < count; j++) {
+      const char *item = slots[i].data +
+                         (size_t)j * (size_t)slots[i].stride;
+
+      if (j > 0)
+        host_history_out_append(&out, ",", 1);
+      host_history_out_str(&out, item);
+    }
+    host_history_out_append(&out, "]", 1);
+  }
+  host_history_out_append(&out, "}}\n", 3);
+  if (!out.failed && out.len > 0)
+    ok = host_history_write_atomic(path, out.buf, out.len);
+  free(out.buf);
+  host_prompt_history_log("save", total, ok);
 }
 
 static void host_code_history_log(Host *h, const char *action,

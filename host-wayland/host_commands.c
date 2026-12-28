@@ -15986,6 +15986,7 @@ static void host_execute_history_add(Host *h, const char *name) {
            sizeof(h->host_execute_history[i]));
   snprintf(h->host_execute_history[0], sizeof(h->host_execute_history[0]),
            "%s", name);
+  host_prompt_history_save(h);
 }
 
 

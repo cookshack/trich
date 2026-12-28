@@ -20,6 +20,7 @@ struct ShmBuffer;
 #define HOST_PROCESS_LOG_LINE_CAP 240
 #define HOST_PROCESS_LOG_READ_BYTES 32768
 #define HOST_PROCESS_COPY_MAX_BYTES 4800
+/* Bounded top filter prompt history (persisted per profile in hist.json). */
 #define HOST_PROCESS_FILTER_HISTORY_MAX 16
 #define HOST_PROCESS_FILTER_TEXT_CAP 160
 

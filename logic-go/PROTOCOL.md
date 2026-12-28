@@ -2758,7 +2758,8 @@ unchanged.
   processes-scoped only: expanded `top sort <key>` commands for every sort key
   share the service `sort` action with `s m`/`s p`, `M`/`P` and header clicks
   (no new global or conflicting `s` chords), and the filter prompt keeps a
-  bounded window-only Up/Down history (never persisted/logged, text redacted).
+  bounded Up/Down history (persisted per profile in `<profile-dir>/hist.json`;
+  history-store logs carry counts only, text redacted in prompt logs).
   Default interval/update/frame/editor-RTT/parallel-load numbers live in
   `bench/results/top-bench.json` + `bench/LATENCY.md`.
 - `/proc/<pid>/environ` is never opened. Todo 120 supersedes v1 cmdline-off:

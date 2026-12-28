@@ -826,7 +826,7 @@ func TestProfileStateProfileConfigAndBridgeIsolation(t *testing.T) {
 		hostLog: filepath.Join(base, "rt", "host.log"), restoreFile: filepath.Join(base, "rt", "restore.json"),
 		mountsExtra:   filepath.Join(base, "rt", MountsExtraFile),
 		profileConfig: filepath.Join(base, "rt", ProfileConfigFile),
-		launchDir:          work, profile: "Work", profileDir: &profDir, env: env,
+		launchDir:     work, profile: "Work", profileDir: &profDir, env: env,
 		lines: 80, repoRoot: base, root: base,
 	}
 	// Global store + profile store via trich-profile-equivalent Go store.
@@ -2049,4 +2049,25 @@ func TestFollowLogTruncateAndRotate(t *testing.T) {
 	}
 	waitForOutput(t, out, "after-rotate\n")
 	stopFollowLoopTest(t, sigCh, done)
+}
+
+func TestProfileHistoryFileArg(t *testing.T) {
+	base := t.TempDir()
+	prof := filepath.Join(base, "profile")
+	cfg := &launcherConfig{
+		profile: "Main",
+		env:     map[string]string{"HOME": base, "XDG_CONFIG_HOME": filepath.Join(base, "config")},
+	}
+	lp := &launchProfileState{profileDir: prof}
+	if got := profileHistoryFileArg(cfg, lp); got != filepath.Join(prof, "hist.json") {
+		t.Fatalf("profile history path = %q", got)
+	}
+	wantDefault := filepath.Join(base, "config", "trich", "profile", "Main", "hist.json")
+	if got := profileHistoryFileArg(cfg, nil); got != wantDefault {
+		t.Fatalf("default profile history path = %q want %q", got, wantDefault)
+	}
+	cfg.hostArgs = []string{"--history-file", filepath.Join(base, "explicit.json")}
+	if got := profileHistoryFileArg(cfg, lp); got != "" {
+		t.Fatalf("explicit history file should not be overridden: %q", got)
+	}
 }

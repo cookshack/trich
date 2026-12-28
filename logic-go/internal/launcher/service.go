@@ -2465,6 +2465,25 @@ func formatJSNumberAny(v any) string {
 	return fmt.Sprintf("%v", v)
 }
 
+func profileHistoryFileArg(cfg *launcherConfig, lp *launchProfileState) string {
+	if cfg == nil || hasHostArg(cfg.hostArgs, "--history-file") {
+		return ""
+	}
+	dir := ""
+	if lp != nil {
+		dir = lp.profileDir
+	}
+	if dir == "" {
+		if resolved, err := resolveLauncherProfileDir(cfg.profile, cfg.profileDir, cfg.env); err == nil {
+			dir = resolved
+		}
+	}
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "hist.json")
+}
+
 func buildHostArgs(cfg *launcherConfig, saved *savedWindow, savedZoom *float64, bridgePath *string) []string {
 	explicit := hostArgPresenceOf(cfg.hostArgs)
 	args := []string{

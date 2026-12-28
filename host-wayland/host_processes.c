@@ -1968,8 +1968,9 @@ int host_processes_key(Host *h, const ServiceViewEntry *e, const char *tok,
   return 0;
 }
 
-/* Bounded window-only filter prompt history (never logged/persisted; entries
- * are the user's filter text, redacted in prompt logs). */
+/* Bounded top filter prompt history persisted per profile via hist.json
+ * ("top"); entries are the user's filter text, redacted in prompt logs and
+ * never included in history-store metadata logs. */
 void host_processes_filter_history_add(Host *h, const char *value) {
   char entry[HOST_PROCESS_FILTER_TEXT_CAP];
   size_t len;
@@ -1997,6 +1998,7 @@ void host_processes_filter_history_add(Host *h, const char *value) {
            sizeof(h->proc_filter_history[i]));
   snprintf(h->proc_filter_history[0],
            sizeof(h->proc_filter_history[0]), "%s", entry);
+  host_prompt_history_save(h);
 }
 
 void host_processes_filter_history_recall(Host *h, int dir) {

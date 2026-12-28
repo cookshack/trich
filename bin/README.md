@@ -364,7 +364,9 @@ config is regenerated on the next launch/restart, while `top.hiddenColumns` and
 processes only (host `/proc`, no `/environ`, bounded/redacted cmdline); the
 owner-approved safe actions are copy/focus-own-session/open-own-log only and
 all destructive process actions are deferred/unsupported (PROCESSES.md §2.2),
-and filter text/history is window-only and never persisted or logged.
+and filter text is redacted from logs; filter history persists per profile in
+`<profile-dir>/hist.json` (with the other prompt histories; history-store logs
+carry counts only).
 
 Durability behavior:
 

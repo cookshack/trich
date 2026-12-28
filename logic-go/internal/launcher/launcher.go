@@ -774,7 +774,7 @@ func parseArgs(argv []string, env map[string]string) (*parsedArgs, error) {
 		"--height": true, "--ppm": true, "--primary-text": true,
 		"--exit-after-seq": true, "--exit-after-ms": true, "--send-key": true,
 		"--send-text": true, "--send-point": true, "--script": true,
-		"--ppm-step-dir": true,
+		"--ppm-step-dir": true, "--history-file": true,
 	}
 	rejected := map[string]string{
 		"--socket":            "launcher owns --socket",

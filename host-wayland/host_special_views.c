@@ -209,6 +209,7 @@ static void host_search_history_add(Host *h, int kind, const char *query) {
     memcpy(hist[i], hist[i - 1], sizeof(hist[i]));
   snprintf(hist[0], sizeof(hist[0]), "%s", query);
   *countp = count;
+  host_prompt_history_save(h);
 }
 
 void host_search_history_recall(Host *h, int dir) {

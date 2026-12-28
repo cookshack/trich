@@ -683,12 +683,14 @@ Host polish (processes-scoped only; no new global keymap defaults):
   `state`, `threads`, `time`, `user`, `virt`), discoverable via A-x /
   describe-key without conflicting with Dir `s` chords (`s n`/`s t` stay
   unbound no-ops on top).
-- Filter prompt (`top filter` / command) keeps a bounded window-only history
-  (16 entries x 160 bytes, newest first) recalled with Up/Down or A-p/A-n
-  inside the top-filter prompt only; history is never persisted to
-  restore/option stores, never logged (prompt text remains redacted), and does
-  not change pending-key/echo/prompt precedence (typing in the prompt never
-  shows a pending `[s]`). Filter text is still excluded from logs/artifacts.
+- Filter prompt (`top filter` / command) keeps a bounded history (16 entries x
+  160 bytes, newest first) recalled with Up/Down or A-p/A-n inside the
+  top-filter prompt only; it persists per profile in `<profile-dir>/hist.json`
+  (`histories.top`; see host-wayland/README.md prompt history store; never
+  written to restore/option stores), history-store logs carry counts only and
+  prompt text remains redacted in UI logs, and it does not change pending-key/
+  echo/prompt precedence (typing in the prompt never shows a pending `[s]`).
+  Filter text is still excluded from logs/artifacts.
 - Header geometry, sort-direction marker, summary visibility toggles (`1`/`m`
   or option defaults), selection highlight, scrollbar table-viewport
   alignment, resize/windowed layout, theme/font/zoom, pane modeline, and tab

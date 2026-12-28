@@ -592,6 +592,9 @@ func launchLoop(cfg *launcherConfig, state *launcherState, launchProfile *launch
 		removeBridgeFile(*bridgePath, stderr)
 		seed := seedWindowStateBridge(*bridgePath, savedWindow, stderr)
 		hostArgs := buildHostArgs(cfg, savedWindow, savedZoom, bridgePath)
+		if histFile := profileHistoryFileArg(cfg, launchProfile); histFile != "" {
+			hostArgs = append(hostArgs, "--history-file", histFile)
+		}
 		state.timingLog("host_spawn", "")
 		code := 1
 		hostCode, hostErr := runHost(cfg, hostArgs, os.Stdin, stdout, stderr, state)

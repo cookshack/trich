@@ -1143,8 +1143,10 @@ trich-service --help
   apply when the profile config is next generated. Host `top` keeps the
   existing `s m`/`s p`, `M`/`P`, header-click sort parity, adds
   processes-scoped `top sort <key>` commands for every sort key without new
-  conflicting `s` chords, and adds bounded window-only filter prompt history
-  (Up/Down/A-p/A-n; C-p/C-n move the prompt point; never persisted/logged, redacted in prompt logs).
+  conflicting `s` chords, and adds bounded filter prompt history
+  (Up/Down/A-p/A-n; C-p/C-n move the prompt point; persisted per profile in
+  `<profile-dir>/hist.json` as `histories.top`, history-store logs carry counts
+  only, redacted in prompt logs).
   `tests/163-top-options-polish.sh` covers those paths/PPM/dynamic header
   geometry/no-leak, and `bench/top-bench.mjs` records monitor idle CPU/RSS at
   default interval, update/frame cost, editor RTT with top open and sampling

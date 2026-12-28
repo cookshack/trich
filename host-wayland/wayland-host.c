@@ -1034,6 +1034,7 @@ static void usage(const char *argv0) {
           "  --fullscreen         request fullscreen toplevel after initial configure\n"
           "  --window-state-file PATH  write window state JSON on configure/exit (0600)\n"
           "  --profile-config FILE  load trich-init/v1 profile config (places/commands/bindings/options)\n"
+          "  --history-file PATH  persistent prompt histories JSON (default per profile: <profile-dir>/hist.json; env TRICH_HISTORY_FILE)\n"
           "  --code-history-file PATH  persistent Code prompt/steer history (default: $XDG_STATE_HOME/trich/code-history)\n"
           "  --code-initial-history-file PATH  persistent initial Code prompt history (default: $XDG_STATE_HOME/trich/code-initial-history)\n"
           "  --samples-dir DIR    bundled samples directory (default: samples; env TRICH_SAMPLES_DIR)\n"
@@ -1214,6 +1215,18 @@ static int parse_args(int argc, char **argv, Options *o) {
         fprintf(stderr, "host: --profile-config requires a non-empty path\n");
         return -1;
       }
+    }
+    else if (strcmp(argv[i], "--history-file") == 0 && i + 1 < argc) {
+      o->history_file = argv[++i];
+      if (o->history_file[0] == '\0') {
+        fprintf(stderr, "host: --history-file requires a non-empty path\n");
+        return -1;
+      }
+    }
+    else if (strcmp(argv[i], "--history-file") == 0) {
+      fprintf(stderr, "host: --history-file requires a path\n");
+      usage(argv[0]);
+      return -1;
     }
     else if (strcmp(argv[i], "--code-history-file") == 0 && i + 1 < argc) {
       o->code_history_file = argv[++i];
@@ -6039,6 +6052,7 @@ int main(int argc, char **argv) {
     fflush(stdout);
   }
   (void)host_profile_config_load(h);
+  host_prompt_history_load(h);
   host_code_history_load(h);
   host_profile_bridge_apply(h);
   host_assist_state_load(h);

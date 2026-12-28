@@ -1008,6 +1008,7 @@ typedef struct {
   int fullscreen;
   const char *window_state_file;
   const char *profile_config_path;
+  const char *history_file;
   const char *code_history_file;
   const char *code_initial_history_file;
   const char *samples_dir;
@@ -2404,25 +2405,29 @@ struct Host {
   int host_recent_file_count;
   char host_recent_dirs[HOST_RECENT_CAP][HOST_RECENT_PATH_CAP];
   int host_recent_dir_count;
-  /* M7-T14 execute overlay selection + per-window recent command history
-   * (newest first; window UI only, never service context state). */
+  /* M7-T14 execute overlay selection + recent command history (newest first;
+   * persisted per profile as hist.json "cmd"; never service context state). */
   int host_execute_selection;
   char host_execute_history[64][128];
   int host_execute_history_count;
-  /* Shell/compile prompt command history (window UI only; per prompt kind). */
+  /* Shell/compile prompt command history (per prompt kind; persisted per
+   * profile as hist.json "shell"/"compile"). */
   char host_shell_history[32][2048];
   int host_shell_history_count;
   char host_compile_history[32][2048];
   int host_compile_history_count;
-  /* Bred Dir history: one shared in-window history for dir link/copy/rename
-   * prompts (newest first; raw entered paths, never persisted/logged). */
+  /* Bred Dir history: one shared history for dir link/copy/rename prompts
+   * (newest first; persisted per profile as hist.json "dir"; history-store
+   * logs carry counts only). */
   char host_dir_history[32][2048];
   int host_dir_history_count;
-  /* VC log pickaxe search prompt history (bounded; term redacted in logs). */
+  /* VC log pickaxe search prompt history (bounded; persisted per profile as
+   * hist.json "vc-log-search"; term redacted in prompt/status logs). */
   char host_vc_log_history[32][2048];
   int host_vc_log_history_count;
-  /* Todo 064 top filter prompt history (window UI only; bounded, never
-   * persisted or logged; filter text is redacted in prompt logs). */
+  /* Todo 064 top filter prompt history (bounded; persisted per profile as
+   * hist.json "top"; filter text is redacted in prompt logs and history-store
+   * logs carry counts only). */
   char proc_filter_history[HOST_PROCESS_FILTER_HISTORY_MAX]
                           [HOST_PROCESS_FILTER_TEXT_CAP];
   int proc_filter_history_count;
@@ -3929,6 +3934,8 @@ int host_session_cycle(Host *h, int dir, const char *action);
 int host_session_select(Host *h, const char *target,
                                const char *action);
 void host_prompt_log(Host *h, const char *event);
+void host_prompt_history_load(Host *h);
+void host_prompt_history_save(Host *h);
 void host_code_history_load(Host *h);
 void host_code_initial_prompt_mark(Host *h, const char *session);
 void host_prompt_error_log(Host *h, const char *reason);
