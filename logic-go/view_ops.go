@@ -2755,19 +2755,20 @@ func (s *contextService) handleCodeRowOp(req *JsonVal, id any, audit *auditMeta)
 			return
 		}
 		row := rows[targetIdx]
-		if row.Kind != "tool" || row.ToolDetails == "" ||
+		if (row.Kind != "tool" && row.Kind != "instructions") ||
+			row.ToolDetails == "" ||
 			strings.HasPrefix(row.ID, "part:") == false {
 			s.respondError(id, "no_row_action",
-				fmt.Sprintf("row %s (%s) has no toggleable tool details",
+				fmt.Sprintf("row %s (%s) has no toggleable details",
 					TruncBytes(row.ID, 120), row.Kind),
 				audit, map[string]any{"view_id": rec.ID, "session": ext.SessionID,
 					"row": row.Row, "row_id": row.ID, "row_kind": row.Kind})
 			return
 		}
 		partID := strings.TrimPrefix(row.ID, "part:")
-		if !ext.toggleToolDetails(partID) {
+		if !ext.toggleDetails(partID) {
 			s.respondError(id, "no_row_action",
-				"row "+TruncBytes(row.ID, 120)+" has no toggleable tool details",
+				"row "+TruncBytes(row.ID, 120)+" has no toggleable details",
 				audit, map[string]any{"view_id": rec.ID, "session": ext.SessionID,
 					"row": row.Row, "row_id": row.ID, "row_kind": row.Kind})
 			return

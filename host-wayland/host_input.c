@@ -8337,6 +8337,7 @@ static void host_code_pointer_click(Host *h, const ServiceView *v,
   int row_selected;
   int row_num;
   int tool_row;
+  int instructions_row;
 
   if (!host_code_pane_geom(h, v, p, ae, &g)) {
     host_code_pointer_log("noop", ae && ae->id ? ae->id : "",
@@ -8373,20 +8374,25 @@ static void host_code_pointer_click(Host *h, const ServiceView *v,
   if (ae && ae->kind && strcmp(ae->kind, "external-stream") == 0)
     code_kind = host_code_line_kind(ae, li);
   tool_row = code_kind && strcmp(code_kind, "tool") == 0;
+  instructions_row =
+      code_kind && strcmp(code_kind, "instructions") == 0;
   row_scroll_x =
       (code_kind && (strcmp(code_kind, "user") == 0 ||
                      strcmp(code_kind, "text") == 0 ||
-                     strcmp(code_kind, "reasoning") == 0 || tool_row))
+                     strcmp(code_kind, "reasoning") == 0 ||
+                     strcmp(code_kind, "note") == 0 ||
+                     tool_row || instructions_row))
           ? 0
           : g.scroll_x;
   line_width = display_width_segment(line_text, strlen(line_text), NULL) +
-               (tool_row ? HOST_CODE_TOOL_PREFIX_COLS : 0);
+               ((tool_row || instructions_row)
+                    ? HOST_CODE_TOOL_PREFIX_COLS : 0);
   col = (int)floor(((double)bx - (double)g.text_x0) / h->cell_w) +
         row_scroll_x;
-  if (click_type == 1 && tool_row && row->tool_details &&
-      row->tool_details[0]) {
+  if (click_type == 1 && (tool_row || instructions_row) &&
+      row->tool_details && row->tool_details[0]) {
     size_t llen = strlen(line_text);
-    int wlen = host_code_tool_word_bytes(line_text, llen);
+    int wlen = host_code_row_handle_bytes(code_kind, line_text, llen);
     int wcols = (wlen > 0 && (size_t)wlen <= llen)
                     ? display_width_segment(line_text, (size_t)wlen, NULL)
                     : 0;
@@ -9600,15 +9606,17 @@ static int host_cursor_desired_kind(Host *h) {
                 ? service_entry_row_at(ae, li) : NULL;
 
             /* Hand cursor on rows with clickable actions/chips and on a
-             * tool row's disclosure arrow/leading word handle; normal
-             * transcript text, metadata and status keep default. */
+             * tool/instructions row's disclosure arrow/leading handle;
+             * normal transcript text, metadata and status keep default. */
             if (row && row->n_actions > 0)
               return HOST_CURSOR_KIND_POINTER;
-            if (row && row->kind && strcmp(row->kind, "tool") == 0 &&
+            if (row && row->kind &&
+                (strcmp(row->kind, "tool") == 0 ||
+                 strcmp(row->kind, "instructions") == 0) &&
                 row->tool_details && row->tool_details[0]) {
               const char *line = host_entry_line_for_render(h, ae, li);
               size_t llen = line ? strlen(line) : 0;
-              int wlen = host_code_tool_word_bytes(line, llen);
+              int wlen = host_code_row_handle_bytes(row->kind, line, llen);
               int wcols = (wlen > 0 && (size_t)wlen <= llen)
                               ? display_width_segment(line, (size_t)wlen, NULL)
                               : 0;

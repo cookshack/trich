@@ -145,8 +145,10 @@ canonical relative-path fixtures stay unchanged.
   cached slices): external-stream per-part row blocks with light count/ID
   descriptors, lazy block materialization, incremental suffix append for
   streaming text/reasoning deltas, Bred-style `session.instructions` notes
-  (`📜 instructions updated: <up to 5 files> -- <200-rune clipped text>`, silent
-  on delta-only updates), cached flat legacy rows/lines and surface
+  (folded `📜 instructions updated: <up to 5 files>` summary with pane-width
+  wrapped summary/continuation rows and a tool-style disclosure toggle for the
+  200-rune clipped update text; silent on delta-only updates), cached flat
+  legacy rows/lines and surface
   actions; Dir sorted/filtered entry and row caches keyed by render state
   (revision/path/sort/filter/visibility/parent); output cached lines snapshot;
   aggregate materialized row soft cap (131072) with non-focused eviction and

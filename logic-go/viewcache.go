@@ -81,8 +81,6 @@ func externalMultilineStyleFor(p *externalPart) (externalMultilineStyle, bool) {
 		return externalMultilineStyle{kind: "note", baseID: base}, true
 	case "skill":
 		return externalMultilineStyle{kind: "note", prefix: "Skill " + p.Description + ": ", baseID: base, incremental: true}, true
-	case "instructions":
-		return externalMultilineStyle{kind: "note", prefix: instructionsDisplayPrefix(p), baseID: base}, true
 	case "compaction":
 		return externalMultilineStyle{kind: "note", prefix: "Compaction (" + p.Status + "): ", baseID: base, incremental: true}, true
 	case "retry":
@@ -103,7 +101,7 @@ func clipExternalNote(text string) string {
 // Bred ext/code `session.instructions` note: "📜 instructions updated" plus
 // up to five changed files and the clipped update text. Trich stores sorted
 // file names in Description (comma-separated) and the update text in Text.
-func instructionsDisplayPrefix(p *externalPart) string {
+func instructionsDisplaySummary(p *externalPart) string {
 	prefix := "📜 instructions updated"
 
 	if p != nil && p.Description != "" {
@@ -123,10 +121,77 @@ func instructionsDisplayPrefix(p *externalPart) string {
 			prefix += ": " + strings.Join(files, ", ")
 		}
 	}
-	if p != nil && clipExternalNote(p.Text) != "" {
-		prefix += " -- "
-	}
 	return prefix
+}
+
+// Instructions notes fold their clipped update blurb behind a disclosure
+// arrow: the summary line lists the changed files, and the expanded detail
+// rows wrap the blurb at the pane width so long notes never widen the
+// transcript or drive horizontal scrolling.
+func instructionsHasDetails(p *externalPart) bool {
+	return p != nil && p.Type == "instructions" &&
+		clipExternalNote(p.Text) != ""
+}
+
+func externalInstructionsDetailsOpen(ext *externalViewState,
+	p *externalPart) bool {
+	if ext == nil || !instructionsHasDetails(p) {
+		return false
+	}
+	if ext.noteDetailState != nil {
+		switch ext.noteDetailState[p.ID] {
+		case 1:
+			return true
+		case 2:
+			return false
+		}
+	}
+	return false
+}
+
+func (e *externalViewState) toggleInstructionsDetails(partID string) bool {
+	if e == nil || partID == "" {
+		return false
+	}
+	idx, ok := e.partIdx[partID]
+	if !ok || idx < 0 || idx >= len(e.Parts) {
+		return false
+	}
+	p := e.Parts[idx]
+	if !instructionsHasDetails(p) {
+		return false
+	}
+	if e.noteDetailState == nil {
+		e.noteDetailState = make(map[string]int8)
+	}
+	if externalInstructionsDetailsOpen(e, p) {
+		e.noteDetailState[partID] = 2
+	} else {
+		e.noteDetailState[partID] = 1
+	}
+	e.invalidateRenderCache()
+	return true
+}
+
+func (e *externalViewState) toggleDetails(partID string) bool {
+	if e == nil || partID == "" {
+		return false
+	}
+	idx, ok := e.partIdx[partID]
+	if !ok || idx < 0 || idx >= len(e.Parts) {
+		return false
+	}
+	p := e.Parts[idx]
+	if p == nil {
+		return false
+	}
+	switch p.Type {
+	case "tool":
+		return e.toggleToolDetails(partID)
+	case "instructions":
+		return e.toggleInstructionsDetails(partID)
+	}
+	return false
 }
 
 func syntheticDisplayText(p *externalPart) string {
@@ -238,7 +303,7 @@ func externalPartWrapsMessage(ext *externalViewState, p *externalPart) bool {
 		return false
 	}
 	switch p.Type {
-	case "user", "text", "reasoning":
+	case "user", "text", "reasoning", "skill", "compaction", "retry":
 		return true
 	}
 	return false
@@ -296,6 +361,80 @@ func wrapExternalMessageLine(line string, width int) []string {
 		return []string{line}
 	}
 	return out
+}
+
+func wrapExternalMessagePrefixed(text string, width int, firstPrefix,
+	restPrefix string) []string {
+	if text == "" {
+		return []string{firstPrefix}
+	}
+	avail := width - mdStringWidth(firstPrefix)
+	if r := width - mdStringWidth(restPrefix); r < avail {
+		avail = r
+	}
+	if avail < 1 {
+		avail = 1
+	}
+	segs := wrapExternalMessageLine(text, avail)
+	out := make([]string, 0, len(segs))
+	for i, seg := range segs {
+		prefix := restPrefix
+		if i == 0 {
+			prefix = firstPrefix
+		}
+		out = append(out, prefix+seg)
+	}
+	return out
+}
+
+func instructionsSummaryLines(ext *externalViewState, p *externalPart) []string {
+	summary := instructionsDisplaySummary(p)
+	if ext == nil || ext.wrapCols < 4 {
+		return []string{summary}
+	}
+	// Host draws a two-column disclosure arrow before the first summary row
+	// (also the no-details arrow); wrapped continuation rows carry the same
+	// two-column indent.
+	return wrapExternalMessagePrefixed(summary, ext.wrapCols, "", "  ")
+}
+
+func instructionsDetailLines(ext *externalViewState, p *externalPart) []string {
+	if !externalInstructionsDetailsOpen(ext, p) {
+		return nil
+	}
+	text := clipExternalNote(p.Text)
+	if text == "" {
+		return nil
+	}
+	if ext == nil || ext.wrapCols < 4 {
+		return []string{"  -- " + text}
+	}
+	return wrapExternalMessagePrefixed(text, ext.wrapCols, "  -- ", "     ")
+}
+
+func instructionsRowIDs(ext *externalViewState, p *externalPart) []string {
+	if p == nil {
+		return nil
+	}
+	base := "part:" + p.ID
+	summary := instructionsSummaryLines(ext, p)
+	details := instructionsDetailLines(ext, p)
+	ids := make([]string, 0, len(summary)+len(details))
+	for i := range summary {
+		if i == 0 {
+			ids = append(ids, base)
+		} else {
+			ids = append(ids, fmt.Sprintf("%s:summary:%d", base, i))
+		}
+	}
+	for i := range details {
+		if len(details) == 1 {
+			ids = append(ids, base+":detail")
+		} else {
+			ids = append(ids, fmt.Sprintf("%s:detail:%d", base, i))
+		}
+	}
+	return ids
 }
 
 func externalMultilineDisplayLines(ext *externalViewState, p *externalPart,
@@ -366,6 +505,10 @@ func externalPartRowCount(ext *externalViewState, p *externalPart) int {
 		}
 		return 1
 	}
+	if p.Type == "instructions" {
+		return len(instructionsSummaryLines(ext, p)) +
+			len(instructionsDetailLines(ext, p))
+	}
 	if p.Type == "tool" {
 		if mode == "zen" {
 			return 0
@@ -421,6 +564,13 @@ func multilineIDIndex(base string, count int, id string) (int, bool) {
 func externalPartRowIDAt(ext *externalViewState, p *externalPart, local int) string {
 	if p == nil {
 		return ""
+	}
+	if p.Type == "instructions" {
+		ids := instructionsRowIDs(ext, p)
+		if local < 0 || local >= len(ids) {
+			return ""
+		}
+		return ids[local]
 	}
 	if style, ok := externalMultilineStyleFor(p); ok {
 		n := externalMultilineDisplayCount(ext, p, style.prefix,
@@ -480,6 +630,14 @@ func externalPartRowIDAt(ext *externalViewState, p *externalPart, local int) str
 
 func externalPartRowLocalIndex(ext *externalViewState, p *externalPart, id string) (int, bool) {
 	if p == nil {
+		return 0, false
+	}
+	if p.Type == "instructions" {
+		for i, rid := range instructionsRowIDs(ext, p) {
+			if rid == id {
+				return i, true
+			}
+		}
 		return 0, false
 	}
 	if style, ok := externalMultilineStyleFor(p); ok {
@@ -662,6 +820,37 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 			addLine("part:"+p.ID, "note", text, nil)
 		}
 		if len(rows) > 0 {
+			rows[0].Time = p.Time
+		}
+		return rows
+	}
+	if p.Type == "instructions" {
+		base := "part:" + p.ID
+		summary := instructionsSummaryLines(ext, p)
+		details := instructionsDetailLines(ext, p)
+		for i, text := range summary {
+			if i == 0 {
+				addLine(base, "instructions", text, nil)
+			} else {
+				addLine(fmt.Sprintf("%s:summary:%d", base, i), "note", text,
+					nil)
+			}
+		}
+		for i, text := range details {
+			rid := base + ":detail"
+			if len(details) > 1 {
+				rid = fmt.Sprintf("%s:detail:%d", base, i)
+			}
+			addLine(rid, "note", text, nil)
+		}
+		if len(rows) > 0 {
+			if instructionsHasDetails(p) {
+				if externalInstructionsDetailsOpen(ext, p) {
+					rows[0].ToolDetails = "open"
+				} else {
+					rows[0].ToolDetails = "closed"
+				}
+			}
 			rows[0].Time = p.Time
 		}
 		return rows

@@ -13763,11 +13763,27 @@ int host_code_tool_word_bytes(const char *s, size_t len) {
   return (int)j;
 }
 
-static void host_code_draw_tool_row(Host *h, ShmBuffer *b,
-                                    const char *line_text, size_t line_len,
-                                    double baseline, int text_x0, int clip_y0,
-                                    int text_x1, int clip_y1,
-                                    const ServiceRow *row) {
+/* Emphasised clickable handle for a disclosure row: Bred tools use their
+ * leading word/phrase, while folded instructions notes use the note label
+ * before the changed-file list. */
+int host_code_row_handle_bytes(const char *kind, const char *s, size_t len) {
+  static const char instructions_prefix[] =
+      "\xf0\x9f\x93\x9c instructions updated";
+  size_t plen = sizeof(instructions_prefix) - 1;
+
+  if (kind && strcmp(kind, "instructions") == 0 && s && len >= plen &&
+      memcmp(s, instructions_prefix, plen) == 0)
+    return (int)plen;
+  return host_code_tool_word_bytes(s, len);
+}
+
+static void host_code_draw_disclosure_row(Host *h, ShmBuffer *b,
+                                          const char *kind,
+                                          const char *line_text,
+                                          size_t line_len, double baseline,
+                                          int text_x0, int clip_y0,
+                                          int text_x1, int clip_y1,
+                                          const ServiceRow *row) {
   const HostPalette *pal = host_palette(h);
   const char *details = row && row->tool_details ? row->tool_details : "";
   int has_details = details[0] != '\0';
@@ -13785,7 +13801,7 @@ static void host_code_draw_tool_row(Host *h, ShmBuffer *b,
   draw_text_run(h, b, arrow, strlen(arrow), (double)text_x0, baseline,
                 text_x0, clip_y0, text_x1, clip_y1, arrow_color, 0);
   pen = (double)text_x0 + (double)(arrow_cols + 1) * h->cell_w;
-  word_len = host_code_tool_word_bytes(line_text, line_len);
+  word_len = host_code_row_handle_bytes(kind, line_text, line_len);
   if (word_len > 0 && (size_t)word_len <= line_len) {
     int wcols = display_width_segment(line_text, (size_t)word_len, NULL);
 
@@ -14279,6 +14295,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         int code_status = 0;
         int code_user = 0;
         int code_tool = 0;
+        int code_instructions = 0;
         int code_scroll_x = scroll_x;
         int code_text_x = text_x0;
 
@@ -14338,6 +14355,18 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
             code_tool = 1;
             /* Tool rows anchor their arrow/handle to the pane; long command
              * summaries clip at the right while output rows still scroll. */
+            code_scroll_x = 0;
+          }
+          else if (line_kind && strcmp(line_kind, "instructions") == 0) {
+            code_instructions = 1;
+            /* Folded instruction notes wrap their summary/details and stay
+             * anchored like message and tool rows. */
+            code_scroll_x = 0;
+          }
+          else if (line_kind && strcmp(line_kind, "note") == 0) {
+            /* Note rows (including wrapped instruction details) anchor to the
+             * pane so a horizontal scroll meant for long tool output never
+             * shifts them off-screen. */
             code_scroll_x = 0;
           }
           else if (line_kind && strcmp(line_kind, "diff-add") == 0)
@@ -14480,10 +14509,15 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
             host_code_draw_meta_row(h, b, ae, code_row, li, line_kind,
                                     baseline, text_x0, text_x1, x0, x1,
                                     body_y0 + r * h->line_h, s);
+          else if (is_code && code_instructions)
+            host_code_draw_disclosure_row(h, b, "instructions", line_text,
+                                          line_len, baseline, text_x0,
+                                          body_y0, text_x1, content_bottom,
+                                          code_row);
           else if (is_code && code_tool)
-            host_code_draw_tool_row(h, b, line_text, line_len, baseline,
-                                    text_x0, body_y0, text_x1, content_bottom,
-                                    code_row);
+            host_code_draw_disclosure_row(h, b, "tool", line_text, line_len,
+                                          baseline, text_x0, body_y0, text_x1,
+                                          content_bottom, code_row);
           else if (is_code && code_user)
             draw_expanded_line_colored(h, b, line_text, line_len,
                                        (double)code_text_x, baseline, text_x0,

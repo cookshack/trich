@@ -406,6 +406,12 @@ no new dependencies.
   A-x/describe-key discovery, exact 36-column width change, state preserved
   across sort/filter/tick/refresh, detail-overlay retention, rawkey shift-T,
   and non-processes/no-leak checks.
+- `tests/220-code-instructions-fold.sh` — folded/wrapped Code
+  `📜 instructions updated` note: tool-style disclosure arrow on summary row,
+  arrow/handle click toggles via `code-row toggle-details`, open/closed PPM
+  frames, hand cursor on arrow/leading phrase only, and horizontal-scroll
+  clamp/`max_line_cols` checks proving summary and expanded details wrap at
+  pane width.
 - `tests/163-top-options-polish.sh` — focused todo 064 top options/polish
   coverage: profile top.* option rows and scope in the Options overlay
   (sampling interval, sort key/direction, command mode full/comm, summary
@@ -1815,7 +1821,13 @@ word clickable to toggle the call's diff/output/error detail rows via service
 `code-row action:"toggle-details"` (both arrow and leading word show the hand
 pointer cursor); details default open in full thinking mode
 and closed in mid mode, with explicit toggles persisting like Bred's
-`code-details-open`/`code-closed`. Thinking mode (`mid`/`full`/`zen`) is
+`code-details-open`/`code-closed`. Folded `📜 instructions updated` notes use
+the same disclosure arrow and hand-cursor handle on their leading
+`📜 instructions updated` phrase: the summary lists up to five changed files
+and stays anchored, while expanding shows the clipped update blurb as wrapped
+detail rows at pane width (summary and details never drive horizontal
+scrolling; details default folded and toggle via service
+`code-row action:"toggle-details"`). Thinking mode (`mid`/`full`/`zen`) is
 per Code buffer, like Bred's buffer vars: toggling one Code view leaves other
 Code buffers on their own mode (splits of the same view share it). The mode is
 persisted per view in the service/restore file and survives both a fresh host

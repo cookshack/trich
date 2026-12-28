@@ -3300,6 +3300,7 @@ int host_attention_overlay_selection(Host *h);
 #define HOST_CODE_ACTION_GAP 2
 int host_code_row_count(const ServiceViewEntry *e);
 int host_code_tool_word_bytes(const char *s, size_t len);
+int host_code_row_handle_bytes(const char *kind, const char *s, size_t len);
 int host_code_row_selected_index(const ServiceViewEntry *e);
 const char *host_code_selected_row_id(const ServiceViewEntry *e);
 const ServiceRow *host_code_selected_row(const ServiceViewEntry *e);

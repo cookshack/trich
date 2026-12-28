@@ -1269,6 +1269,14 @@ objects live in `layout` and `domain`:
   lines carry an additive `line` (new-file line parsed from `@@` hunk headers)
   and per-diff-row `open-file` actions use that line. Tool-error parts
   (`status:"error"` or non-empty `error`) add a `tool-error` row/attention item.
+  Folded `session.instructions` notes render a `kind:"instructions"` summary
+  row (`📜 instructions updated: <up to 5 files>`) with additive
+  `tool_details:"open"|"closed"` when the clipped update text is present;
+  summary continuation and expanded detail rows use `kind:"note"` with
+  `part:<id>:summary:<n>` / `part:<id>:detail[:<n>]` IDs. Details default
+  folded, wrap at the pane width, and toggle via `code-row`
+  `action:"toggle-details"` on the summary `part:<id>` row (the host draws the
+  same `▾`/`▸`/`➔` arrow on the leading `📜 instructions updated` handle).
 - Attention: `domain.attention` entries (additive `title`, `row_id`) are built
   deterministically across external views in creation order: permissions,
   questions, tool-error parts, reattach errors. `row_id` is
