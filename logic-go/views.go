@@ -37,16 +37,17 @@ const (
 // layout/ring/scroll/selection policy and restore identity only; host-rendered
 // content (About/Options/Man/VC/Messages/etc.) stays host-side per record.
 const (
-	builtinSurfaceAbout           = "about"
-	builtinSurfaceOptions         = "options"
-	builtinSurfaceSamples         = "samples"
-	builtinSurfaceMan             = "man"
-	builtinSurfaceBuffers         = "buffers"
-	builtinSurfaceDescribe        = "describe"
-	builtinSurfaceDescribeCommand = "describe-command"
-	builtinSurfaceMessages        = "messages"
-	builtinSurfaceVC              = "vc"
-	builtinSurfaceTestBuf         = "test-buf"
+	builtinSurfaceAbout            = "about"
+	builtinSurfaceOptions          = "options"
+	builtinSurfaceSamples          = "samples"
+	builtinSurfaceMan              = "man"
+	builtinSurfaceBuffers          = "buffers"
+	builtinSurfaceDescribe         = "describe"
+	builtinSurfaceDescribeCommand  = "describe-command"
+	builtinSurfaceDescribeBindings = "describe-bindings"
+	builtinSurfaceMessages         = "messages"
+	builtinSurfaceVC               = "vc"
+	builtinSurfaceTestBuf          = "test-buf"
 
 	builtinModeReadOnly = "read-only"
 
@@ -76,22 +77,24 @@ var builtinSurfaceOrder = []string{
 	builtinSurfaceBuffers,
 	builtinSurfaceDescribe,
 	builtinSurfaceDescribeCommand,
+	builtinSurfaceDescribeBindings,
 	builtinSurfaceMessages,
 	builtinSurfaceVC,
 	builtinSurfaceTestBuf,
 }
 
 var builtinSurfaceSpecs = map[string]builtinSurfaceSpec{
-	builtinSurfaceAbout:           {Surface: builtinSurfaceAbout, Title: "About", RestorePolicy: builtinRestoreIdentity},
-	builtinSurfaceOptions:         {Surface: builtinSurfaceOptions, Title: "Options", RestorePolicy: builtinRestoreIdentity},
-	builtinSurfaceSamples:         {Surface: builtinSurfaceSamples, Title: "Samples", RestorePolicy: builtinRestoreIdentity},
-	builtinSurfaceMan:             {Surface: builtinSurfaceMan, Title: "Man", RestorePolicy: builtinRestoreCleared},
-	builtinSurfaceBuffers:         {Surface: builtinSurfaceBuffers, Title: "Buffers", RestorePolicy: builtinRestoreIdentity},
-	builtinSurfaceDescribe:        {Surface: builtinSurfaceDescribe, Title: "Describe Buffer", RestorePolicy: builtinRestoreIdentity},
-	builtinSurfaceDescribeCommand: {Surface: builtinSurfaceDescribeCommand, Title: "Describe Cmd", RestorePolicy: builtinRestoreIdentity},
-	builtinSurfaceMessages:        {Surface: builtinSurfaceMessages, Title: "Messages", RestorePolicy: builtinRestoreCleared},
-	builtinSurfaceVC:              {Surface: builtinSurfaceVC, Title: "VC", RestorePolicy: builtinRestoreCleared},
-	builtinSurfaceTestBuf:         {Surface: builtinSurfaceTestBuf, Title: "Test Buf", RestorePolicy: builtinRestoreIdentity},
+	builtinSurfaceAbout:            {Surface: builtinSurfaceAbout, Title: "About", RestorePolicy: builtinRestoreIdentity},
+	builtinSurfaceOptions:          {Surface: builtinSurfaceOptions, Title: "Options", RestorePolicy: builtinRestoreIdentity},
+	builtinSurfaceSamples:          {Surface: builtinSurfaceSamples, Title: "Samples", RestorePolicy: builtinRestoreIdentity},
+	builtinSurfaceMan:              {Surface: builtinSurfaceMan, Title: "Man", RestorePolicy: builtinRestoreCleared},
+	builtinSurfaceBuffers:          {Surface: builtinSurfaceBuffers, Title: "Buffers", RestorePolicy: builtinRestoreIdentity},
+	builtinSurfaceDescribe:         {Surface: builtinSurfaceDescribe, Title: "Describe Buffer", RestorePolicy: builtinRestoreIdentity},
+	builtinSurfaceDescribeCommand:  {Surface: builtinSurfaceDescribeCommand, Title: "Describe Cmd", RestorePolicy: builtinRestoreIdentity},
+	builtinSurfaceDescribeBindings: {Surface: builtinSurfaceDescribeBindings, Title: "Key Bindings", RestorePolicy: builtinRestoreIdentity},
+	builtinSurfaceMessages:         {Surface: builtinSurfaceMessages, Title: "Messages", RestorePolicy: builtinRestoreCleared},
+	builtinSurfaceVC:               {Surface: builtinSurfaceVC, Title: "VC", RestorePolicy: builtinRestoreCleared},
+	builtinSurfaceTestBuf:          {Surface: builtinSurfaceTestBuf, Title: "Test Buf", RestorePolicy: builtinRestoreIdentity},
 }
 
 // normalizeBuiltinSurface accepts the canonical built-in surface tokens plus

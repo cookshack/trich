@@ -3002,6 +3002,10 @@ void host_mode_info_for_entry(const ServiceViewEntry *e,
       host_mode_set(mi, "describe-command", "describe-command",
                     "Describe Cmd", "", "text", HOST_MODE_ICON_BADGE, "C");
       return;
+    case HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS:
+      host_mode_set(mi, "describe-bindings", "describe-bindings",
+                    "Key Bindings", "", "text", HOST_MODE_ICON_BADGE, "K");
+      return;
     case HOST_SPECIAL_VIEW_MESSAGES:
       host_mode_set(mi, "messages", "messages", "Messages", "", "text",
                     HOST_MODE_ICON_BADGE, "N");
@@ -10375,6 +10379,8 @@ int host_scroll_by(Host *h, int delta) {
       return host_test_buf_scroll_by(h, delta, "scroll");
     if (host_describe_command_active(h))
       return host_describe_command_scroll_by(h, delta, "scroll");
+    if (host_describe_bindings_active(h))
+      return host_describe_bindings_scroll_by(h, delta, "scroll");
     if (host_buffers_active(h))
       return host_buffers_scroll_by(h, delta, "scroll");
     if (host_messages_active(h))
@@ -12172,6 +12178,8 @@ static int host_builtin_scroll_field_get(const Host *h, int kind) {
     return h->describe.scroll;
   case HOST_SPECIAL_VIEW_DESCRIBE_COMMAND:
     return h->dcmd.scroll;
+  case HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS:
+    return h->dbind.scroll;
   case HOST_SPECIAL_VIEW_MESSAGES:
     return h->messages.scroll;
   case HOST_SPECIAL_VIEW_VC:
@@ -12206,6 +12214,9 @@ static void host_builtin_scroll_field_set(Host *h, int kind, int v) {
     break;
   case HOST_SPECIAL_VIEW_DESCRIBE_COMMAND:
     h->dcmd.scroll = v;
+    break;
+  case HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS:
+    h->dbind.scroll = v;
     break;
   case HOST_SPECIAL_VIEW_MESSAGES:
     h->messages.scroll = v;
@@ -12278,6 +12289,10 @@ static void host_draw_builtin_pane_for(Host *h, ShmBuffer *b,
   case HOST_SPECIAL_VIEW_DESCRIBE_COMMAND:
     host_describe_command_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
                                     content_rows, has_tabs, focused);
+    break;
+  case HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS:
+    host_describe_bindings_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
+                                     content_rows, has_tabs, focused);
     break;
   case HOST_SPECIAL_VIEW_BUFFERS:
     host_buffers_draw_pane(h, b, p, x0, y0, x1, y1, content_y0, content_rows,
@@ -14149,6 +14164,12 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                         content_rows, has_tabs, focused);
         continue;
       }
+      if (host_describe_bindings_active(h)) {
+        host_describe_bindings_draw_pane(h, b, p, x0, y0, x1, y1,
+                                         content_y0, content_rows, has_tabs,
+                                         focused);
+        continue;
+      }
       if (host_buffers_active(h))
         host_buffers_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
                                content_rows, has_tabs, focused);
@@ -14165,7 +14186,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         host_messages_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
                                 content_rows, has_tabs, focused);
       if (host_describe_active(h) || host_about_active(h) ||
-          host_describe_command_active(h) || host_buffers_active(h) ||
+          host_describe_command_active(h) ||
+          host_describe_bindings_active(h) || host_buffers_active(h) ||
           host_options_active(h) || host_man_active(h) ||
           host_vc_active(h) || host_messages_active(h))
         continue;
@@ -19369,6 +19391,8 @@ void render_buffer(Host *h, ShmBuffer *b) {
       host_test_buf_draw_core(h, cb);
     if (host_describe_command_active(h))
       host_describe_command_draw_core(h, cb);
+    if (host_describe_bindings_active(h))
+      host_describe_bindings_draw_core(h, cb);
     if (host_messages_active(h)) {
       int sx0 = h->margin_px;
       int sx1 = cb->w - h->margin_px;
@@ -19428,6 +19452,8 @@ void render_buffer(Host *h, ShmBuffer *b) {
         skind = HOST_SPECIAL_VIEW_TEST_BUF;
       else if (host_describe_command_active(h))
         skind = HOST_SPECIAL_VIEW_DESCRIBE_COMMAND;
+      else if (host_describe_bindings_active(h))
+        skind = HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS;
       else if (host_messages_active(h))
         skind = HOST_SPECIAL_VIEW_MESSAGES;
       else if (host_options_active(h))

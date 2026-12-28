@@ -904,6 +904,11 @@ int host_scroll_flush(Host *h) {
         (void)host_describe_command_scroll_by(h, dy, "axis");
       return 1;
     }
+    if (host_describe_bindings_active(h)) {
+      if (dy != 0)
+        (void)host_describe_bindings_scroll_by(h, dy, "axis");
+      return 1;
+    }
     if (host_buffers_active(h)) {
       int moved_buffers = 1;
 
@@ -1925,6 +1930,12 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
         return;
       }
     }
+    if (host_special_on_active_pane(h) && host_describe_bindings_active(h)) {
+      if (log_safe) {
+        host_describe_bindings_status_text(h, out, cap, log_safe);
+        return;
+      }
+    }
     if (host_special_on_active_pane(h) && host_buffers_active(h)) {
       /* Buffer titles live in the pane modeline; the top bar only carries
        * actual prompt/filter input while switching or editing the filter. */
@@ -2100,6 +2111,11 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
   if (host_describe_command_active(h) && !h->host_prompt_active) {
     if (log_safe)
       host_describe_command_status_text(h, out, cap, log_safe);
+    return;
+  }
+  if (host_describe_bindings_active(h) && !h->host_prompt_active) {
+    if (log_safe)
+      host_describe_bindings_status_text(h, out, cap, log_safe);
     return;
   }
   if (slice_prompt_active(h->core)) {
@@ -2663,6 +2679,7 @@ void draw_status(Host *h, ShmBuffer *b) {
       (h->core && (host_describe_active(h) || host_about_active(h) ||
                    host_test_buf_active(h) ||
                    host_describe_command_active(h) ||
+                   host_describe_bindings_active(h) ||
                    host_utility_on_active_pane(h) ||
                    h->host_shrug_active ||
                    h->pending_prefix[0] != '\0' ||
@@ -2926,7 +2943,8 @@ int host_hscroll_to(Host *h, int x, const char *source,
       (host_options_active(h) || host_buffers_active(h) ||
        host_describe_active(h) || host_about_active(h) ||
        host_test_buf_active(h) ||
-       host_describe_command_active(h) || host_man_active(h) ||
+       host_describe_command_active(h) ||
+       host_describe_bindings_active(h) || host_man_active(h) ||
        host_vc_active(h) || host_messages_active(h) ||
        host_docker_active(h)))
     return 0;
@@ -3037,7 +3055,8 @@ int host_hscroll_by(Host *h, int delta, const char *source,
       (host_options_active(h) || host_buffers_active(h) ||
        host_describe_active(h) || host_about_active(h) ||
        host_test_buf_active(h) ||
-       host_describe_command_active(h) || host_man_active(h) ||
+       host_describe_command_active(h) ||
+       host_describe_bindings_active(h) || host_man_active(h) ||
        host_vc_active(h) || host_messages_active(h) ||
        host_docker_active(h)))
     return 0;
@@ -3300,8 +3319,8 @@ static int host_global_key_is_direct(const Host *h, const char *seq) {
   static const char *const keys[] = {
     "C-x k", "C-x C-c", "C-x C-z", "C-x C-s", "C-x C-f",
     "C-x C-j", "C-x C-b", "C-x A-b",
-    "C-o", "C-h k", "C-h a", "C-h C-a", "C-h c", "C-h b", "C-h s",
-    "C-h u", "A-x", "M-x", "A-$"
+    "C-o", "C-h k", "C-h a", "C-h C-a", "C-h c", "C-h b", "C-h B",
+    "C-h s", "C-h u", "A-x", "M-x", "A-$"
   };
   size_t i;
 
@@ -3487,6 +3506,10 @@ static int host_global_key_apply(Host *h, const char *seq) {
     (void)host_describe_buffer_open(h, "key");
     return 1;
   }
+  if (strcmp(seq, "C-h B") == 0) {
+    (void)host_describe_bindings_open(h, "key");
+    return 1;
+  }
   if (strcmp(seq, "C-h s") == 0) {
     (void)host_messages_open(h, "key");
     return 1;
@@ -3551,7 +3574,8 @@ static int host_global_key_apply(Host *h, const char *seq) {
         (host_options_active(h) || host_buffers_active(h) ||
          host_describe_active(h) || host_about_active(h) ||
          host_test_buf_active(h) ||
-       host_describe_command_active(h) || host_man_active(h) ||
+       host_describe_command_active(h) ||
+         host_describe_bindings_active(h) || host_man_active(h) ||
          host_vc_active(h) || host_messages_active(h) ||
          host_docker_active(h))) {
       if (h->svc && h->special.kind != HOST_SPECIAL_VIEW_NONE) {
@@ -3846,7 +3870,8 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
                    h->options.active || host_buffers_active(h) ||
                    host_describe_active(h) || host_about_active(h) ||
                    host_test_buf_active(h) ||
-                   host_describe_command_active(h) || host_man_active(h) ||
+                   host_describe_command_active(h) ||
+                   host_describe_bindings_active(h) || host_man_active(h) ||
                    host_vc_active(h) || host_docker_active(h) ||
                    host_utility_on_active_pane(h);
   if (h->pending_prefix[0] != '\0' &&
@@ -3860,6 +3885,7 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
                              sizeof(combined));
     if (strcmp(combined, "C-h k") == 0 ||
         strcmp(combined, "C-h b") == 0 ||
+        strcmp(combined, "C-h B") == 0 ||
         strcmp(combined, "C-h u") == 0 ||
         strcmp(combined, "C-h a") == 0 ||
         strcmp(combined, "C-h C-a") == 0 ||
@@ -4004,6 +4030,15 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
       if (host_describe_command_page_key(h, key, "key"))
         return 1;
       return host_describe_command_key(h, key);
+    }
+    if (host_describe_bindings_active(h)) {
+      if (host_key_seq_prefixed(h, key)) {
+        host_key_empty(h, key, "key");
+        return 1;
+      }
+      if (host_describe_bindings_page_key(h, key, "key"))
+        return 1;
+      return host_describe_bindings_key(h, key);
     }
     if (host_man_active(h)) {
       if (host_key_seq_prefixed(h, key)) {
@@ -4307,6 +4342,18 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
         }
         return 1;
       }
+      if (host_describe_bindings_active(h)) {
+        if (text && text[0] && !text[1]) {
+          char tok[2];
+
+          tok[0] = text[0];
+          tok[1] = '\0';
+          if (text[0] == ' ')
+            return host_apply_key_seq(h, "Space");
+          return host_apply_key_seq(h, tok);
+        }
+        return 1;
+      }
       if (host_messages_active(h)) {
         if (text && text[0] && !text[1]) {
           char tok[2];
@@ -4449,6 +4496,18 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
     return 1;
   }
   if (host_special_on_active_pane(h) && host_describe_command_active(h)) {
+    if (text && text[0] && !text[1]) {
+      char tok[2];
+
+      tok[0] = text[0];
+      tok[1] = '\0';
+      if (text[0] == ' ')
+        return host_apply_key_seq(h, "Space");
+      return host_apply_key_seq(h, tok);
+    }
+    return 1;
+  }
+  if (host_special_on_active_pane(h) && host_describe_bindings_active(h)) {
     if (text && text[0] && !text[1]) {
       char tok[2];
 
@@ -4972,7 +5031,8 @@ int handle_key_event(Host *h, uint32_t key, uint32_t state,
              !host_prompt_active(h) && !host_buffers_active(h) &&
              !host_describe_active(h) && !host_about_active(h) &&
              !host_test_buf_active(h) &&
-             !host_describe_command_active(h) && !host_options_active(h) &&
+             !host_describe_command_active(h) &&
+             !host_describe_bindings_active(h) && !host_options_active(h) &&
              !host_man_active(h) && !host_vc_active(h) &&
              !host_docker_active(h) &&
              !host_messages_active(h) &&
@@ -5543,7 +5603,8 @@ static int host_pointer_overlay_blocks(Host *h) {
       host_vc_active(h) || host_docker_active(h) ||
       host_describe_active(h) || host_about_active(h) ||
       host_test_buf_active(h) ||
-      host_describe_command_active(h) || host_messages_active(h))
+      host_describe_command_active(h) ||
+      host_describe_bindings_active(h) || host_messages_active(h))
     return 1;
   return 0;
 }
@@ -7581,7 +7642,8 @@ void host_pointer_middle_press(Host *h, uint32_t serial, uint32_t time,
       host_docker_active(h) ||
       host_about_active(h) || host_test_buf_active(h) ||
       host_describe_active(h) ||
-      host_describe_command_active(h) || host_messages_active(h)) {
+      host_describe_command_active(h) ||
+      host_describe_bindings_active(h) || host_messages_active(h)) {
     host_middle_result_log(h, "noop", "special", "", "", 0, 0, 0, 0, 0,
                            "none", "non_editable_overlay", 1, src);
     return;
@@ -8598,7 +8660,9 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
               host_man_active(h) || host_vc_active(h) ||
               host_docker_active(h) || host_describe_active(h) ||
               host_about_active(h) || host_test_buf_active(h) ||
-              host_describe_command_active(h) || host_messages_active(h) ||
+              host_describe_command_active(h) ||
+              host_describe_bindings_active(h) ||
+              host_messages_active(h) ||
               (h->core && slice_prompt_active(h->core));
     if (!skip && !overlay && by >= host_local_content_y0(h)) {
       PointerTarget pt;
@@ -8840,6 +8904,8 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
       return;
     }
     if (host_describe_command_active(h))
+      return;
+    if (host_describe_bindings_active(h))
       return;
     if (host_messages_active(h))
       return;
@@ -9372,6 +9438,8 @@ static int host_cursor_desired_kind(Host *h) {
       return HOST_CURSOR_KIND_DEFAULT;
     if (host_describe_command_active(h) && !h->host_prompt_active)
       return HOST_CURSOR_KIND_DEFAULT;
+    if (host_describe_bindings_active(h) && !h->host_prompt_active)
+      return HOST_CURSOR_KIND_DEFAULT;
     if (host_messages_active(h) && !h->host_prompt_active)
       return HOST_CURSOR_KIND_DEFAULT;
     if (host_buffers_active(h) && !h->host_prompt_active) {
@@ -9403,6 +9471,8 @@ static int host_cursor_desired_kind(Host *h) {
       return HOST_CURSOR_KIND_DEFAULT;
     }
     if (host_describe_command_active(h) && !h->host_prompt_active)
+      return HOST_CURSOR_KIND_DEFAULT;
+    if (host_describe_bindings_active(h) && !h->host_prompt_active)
       return HOST_CURSOR_KIND_DEFAULT;
     if (host_messages_active(h) && !h->host_prompt_active)
       return HOST_CURSOR_KIND_DEFAULT;

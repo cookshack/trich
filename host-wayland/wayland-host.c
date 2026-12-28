@@ -2622,6 +2622,10 @@ man_script_done:
     if (host_describe_command_script(h, rest) != 0)
       return -1;
   }
+  else if (strcmp(cmd, "describe-bindings") == 0) {
+    if (host_describe_bindings_script(h, rest) != 0)
+      return -1;
+  }
   else if (strcmp(cmd, "messages") == 0) {
     if (host_messages_script(h, rest) != 0)
       return -1;
@@ -5028,7 +5032,8 @@ static int run_host_script(Host *h) {
           strcmp(cmd_copy, "about") == 0 ||
           strcmp(cmd_copy, "test-buf") == 0 ||
           strcmp(cmd_copy, "testbuf") == 0 ||
-          strcmp(cmd_copy, "describe-command") == 0) {
+          strcmp(cmd_copy, "describe-command") == 0 ||
+          strcmp(cmd_copy, "describe-bindings") == 0) {
         char *cp = rest;
         char act[24];
 
@@ -5059,6 +5064,7 @@ static int run_host_script(Host *h) {
                 host_buffers_active(h) || host_describe_active(h) ||
                 host_about_active(h) || host_test_buf_active(h) ||
                 host_describe_command_active(h) ||
+                host_describe_bindings_active(h) ||
                 host_messages_active(h))) {
         snprintf(stepcmd, sizeof(stepcmd), "%.80s <redacted>", cmd_copy);
       }

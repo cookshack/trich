@@ -336,7 +336,7 @@ typedef struct {
 #define HOST_BUFFERS_FILTER_CAP 128
 
 
-#define HOST_DESCRIBE_MAX_LINES 128
+#define HOST_DESCRIBE_MAX_LINES 256
 
 #define HOST_DESCRIBE_LINE_CAP 640
 
@@ -1310,6 +1310,7 @@ typedef enum {
   HOST_SPECIAL_VIEW_DESCRIBE,
   HOST_SPECIAL_VIEW_ABOUT,
   HOST_SPECIAL_VIEW_DESCRIBE_COMMAND,
+  HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS,
   HOST_SPECIAL_VIEW_OPTIONS,
   HOST_SPECIAL_VIEW_MAN,
   HOST_SPECIAL_VIEW_MESSAGES,
@@ -1524,6 +1525,30 @@ typedef struct {
   int last_lines;
   char command[256];
 } HostDescribeCommand;
+
+
+/* One active key binding row for Describe Bindings (C-h B): key sequence,
+ * resolved command name and description. Bounded plain text only. */
+typedef struct {
+  char key[128];
+  char command[128];
+  char description[256];
+} HostKeyBindingRow;
+
+
+/* Window-owned Describe Bindings help special view (pane-local normal host
+ * special buffer). Captures the target buffer's surface/context before
+ * opening so refresh continues to describe that buffer's active bindings;
+ * read-only, never mutates service context or bumps seq. */
+typedef struct {
+  int scroll;
+  int suppress_close;
+  int last_lines;
+  char target_view[HOST_BUFFERS_VIEW_CAP];
+  char surface[32];
+  char context[16];
+  char buffer_name[256];
+} HostDescribeBindings;
 
 
 typedef struct {
@@ -2521,6 +2546,7 @@ struct Host {
   HostDescribe describe;
   HostAbout about;
   HostDescribeCommand dcmd;
+  HostDescribeBindings dbind;
   HostTestBuf testbuf;
 
   /* Input state. */
@@ -4352,6 +4378,26 @@ int host_describe_command_filter(Host *h, const char *needle,
                                         const HostCommand **out, int max);
 int host_describe_command_prompt_submit(Host *h);
 int host_describe_command_prompt_submit_index(Host *h, int index);
+const char *host_bindings_surface_name(Host *h);
+int host_key_bindings_collect(Host *h, const char *surface,
+                              HostKeyBindingRow *out, int max,
+                              int *total_out);
+int host_describe_bindings_active(const Host *h);
+int host_describe_bindings_open(Host *h, const char *source);
+int host_describe_bindings_scroll_by(Host *h, int delta,
+                                     const char *source);
+int host_describe_bindings_page_key(Host *h, const char *seq,
+                                    const char *source);
+int host_describe_bindings_key(Host *h, const char *seq);
+int host_describe_bindings_script(Host *h, char *rest);
+void host_describe_bindings_draw_pane(Host *h, ShmBuffer *b,
+                                      const ServicePane *p,
+                                      int x0, int y0, int x1, int y1,
+                                      int content_y0, int content_rows,
+                                      int has_tabs, int focused);
+void host_describe_bindings_draw_core(Host *h, ShmBuffer *b);
+void host_describe_bindings_status_text(Host *h, char *out, size_t cap,
+                                        int log_safe);
 int host_modeline_icon_click(Host *h, const char *source);
 const char *host_cmd_result_name(HostCmdResult r);
 void host_execute_overlay_log(Host *h, const char *event);

@@ -411,6 +411,8 @@ static const char *assist_special_kind(Host *h) {
     return "about";
   if (host_describe_command_active(h))
     return "describe-command";
+  if (host_describe_bindings_active(h))
+    return "describe-bindings";
   if (host_messages_active(h))
     return "messages";
   return NULL;
@@ -431,6 +433,8 @@ static const char *assist_special_name(const char *kind) {
     return "About";
   if (strcmp(kind, "describe-command") == 0)
     return "Describe Cmd";
+  if (strcmp(kind, "describe-bindings") == 0)
+    return "Key Bindings";
   if (strcmp(kind, "messages") == 0)
     return "Messages";
   return "Special";
@@ -1345,7 +1349,8 @@ static uint64_t assist_content_signature(Host *h) {
   }
   if (h->options.active || host_messages_active(h) ||
       h->buflist.filter[0] || h->describe.suppress_close ||
-      h->about.suppress_close || h->dcmd.suppress_close) {
+      h->about.suppress_close || h->dcmd.suppress_close ||
+      h->dbind.suppress_close) {
     sig = assist_hash_i64(sig, h->options.active);
     sig = assist_hash_i64(sig, h->options.count);
     sig = assist_hash_i64(sig, host_messages_active(h));
@@ -1355,6 +1360,7 @@ static uint64_t assist_content_signature(Host *h) {
     sig = assist_hash_i64(sig, h->describe.scroll);
     sig = assist_hash_i64(sig, h->about.scroll);
     sig = assist_hash_i64(sig, h->dcmd.scroll);
+    sig = assist_hash_i64(sig, h->dbind.scroll);
   }
   if (a) {
     sig = assist_hash_i64(sig, a->enabled);
@@ -2211,6 +2217,11 @@ static void assist_build_special(Host *h, HostAssist *a, const char *kind) {
   else if (strcmp(kind ? kind : "", "describe-command") == 0) {
     assist_clean_copy(h->dcmd.command, buf, sizeof(buf));
     assist_addf(a, HOST_ASSIST_LINE_TEXT, "Command: %s",
+                buf[0] ? buf : "-");
+  }
+  else if (strcmp(kind ? kind : "", "describe-bindings") == 0) {
+    assist_clean_copy(h->dbind.surface, buf, sizeof(buf));
+    assist_addf(a, HOST_ASSIST_LINE_TEXT, "Bindings for: %s",
                 buf[0] ? buf : "-");
   }
   {

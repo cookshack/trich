@@ -1621,6 +1621,22 @@ static const HostCommand *host_describe_find_command(const Host *h,
       alias = "open directory";
     else if (strcmp(key, "M-/") == 0)
       alias = "redo";
+    else if (strcmp(key, "M-w") == 0)
+      alias = "copy";
+    else if (strcmp(key, "M-y") == 0)
+      alias = "paste roll";
+    else if (strcmp(key, "M-%") == 0)
+      alias = "query replace";
+    else if (strcmp(key, "M-<") == 0)
+      alias = "buffer start";
+    else if (strcmp(key, "M->") == 0)
+      alias = "buffer end";
+    else if (strcmp(key, "M-f") == 0)
+      alias = "word forward";
+    else if (strcmp(key, "M-b") == 0)
+      alias = "word backward";
+    else if (strcmp(key, "C-i") == 0)
+      alias = "indent region";
     else if (strcmp(key, "Page_Up") == 0 || strcmp(key, "PageUp") == 0)
       alias = "scroll up";
     else if (strcmp(key, "Page_Down") == 0 || strcmp(key, "PageDown") == 0)
@@ -1687,6 +1703,677 @@ static const HostCommand *host_describe_find_command(const Host *h,
   return NULL;
 }
 
+
+/* ---------- Describe Bindings (C-h B / "describe bindings") ---------- */
+
+typedef struct {
+  const char *key;
+  const char *command;
+  const char *description;
+} HostBindingSpec;
+
+static void host_binding_key_display(const char *raw, char *out,
+                                     size_t cap) {
+  if (!out || cap == 0)
+    return;
+  if (!raw || strcmp(raw, " ") == 0 || strcmp(raw, "SPC") == 0) {
+    snprintf(out, cap, "%s", "Space");
+    return;
+  }
+  snprintf(out, cap, "%s", raw);
+}
+
+static int host_binding_row_seen(const HostKeyBindingRow *rows, int count,
+                                 const char *key) {
+  int i;
+
+  for (i = 0; i < count; i++)
+    if (strcmp(rows[i].key, key) == 0)
+      return 1;
+  return 0;
+}
+
+static void host_binding_row_add(HostKeyBindingRow *rows, int max,
+                                 int *count, int *total, const char *key,
+                                 const char *command,
+                                 const char *description) {
+  char disp[128];
+
+  if (!rows || !count || !total || !key || !key[0])
+    return;
+  host_binding_key_display(key, disp, sizeof(disp));
+  if (host_binding_row_seen(rows, *count < max ? *count : max, disp))
+    return;
+  if (*total < 1000000)
+    (*total)++;
+  if (*count >= max)
+    return;
+  snprintf(rows[*count].key, sizeof(rows[*count].key), "%s", disp);
+  snprintf(rows[*count].command, sizeof(rows[*count].command), "%s",
+           command ? command : "");
+  snprintf(rows[*count].description, sizeof(rows[*count].description), "%s",
+           description ? description : "");
+  (*count)++;
+}
+
+static int host_key_bindings_compare(const void *a, const void *b) {
+  const HostKeyBindingRow *ra = a;
+  const HostKeyBindingRow *rb = b;
+  int c = strcmp(ra->key, rb->key);
+
+  if (c != 0)
+    return c;
+  return strcmp(ra->command, rb->command);
+}
+
+const char *host_bindings_surface_name(Host *h) {
+  const ServiceViewEntry *e;
+  const char *s;
+
+  if (!h)
+    return "core";
+  if (h->svc) {
+    if (host_utility_on_active_pane(h)) {
+      if (host_describe_key_view_active(h))
+        return "describe-key";
+      if (host_ascii_view_active(h))
+        return "ascii";
+    }
+    if (host_special_on_active_pane(h) || h->special.active) {
+      s = host_special_surface_for_kind(h->special.kind);
+      if (s && s[0])
+        return s;
+    }
+    e = host_focused_entry(h);
+    if (e && e->has_builtin && e->builtin_surface) {
+      int k = host_special_kind_for_surface(e->builtin_surface);
+
+      s = host_special_surface_for_kind(k);
+      if (s && s[0])
+        return s;
+    }
+    return host_command_surface_name(h);
+  }
+  if (host_test_buf_active(h))
+    return "test-buf";
+  return "core";
+}
+
+static int host_binding_surface_bits(const char *surface) {
+  if (!surface)
+    return 0;
+  if (strcmp(surface, "editable") == 0)
+    return HOST_SURF_EDITABLE;
+  if (strcmp(surface, "dir") == 0)
+    return HOST_SURF_DIR;
+  if (strcmp(surface, "code") == 0)
+    return HOST_SURF_CODE;
+  if (strcmp(surface, "core") == 0)
+    return HOST_SURF_CORE;
+  if (strcmp(surface, "output") == 0)
+    return HOST_SURF_OUTPUT;
+  if (strcmp(surface, "processes") == 0)
+    return HOST_SURF_PROCESSES;
+  if (strcmp(surface, "markdown") == 0)
+    return HOST_SURF_MARKDOWN;
+  if (strcmp(surface, "docker") == 0)
+    return HOST_SURF_DOCKER;
+  if (strcmp(surface, "docker-details") == 0)
+    return HOST_SURF_DOCKER_DETAILS;
+  if (strcmp(surface, "test-buf") == 0)
+    return HOST_SURF_TEST_BUF;
+  return 0;
+}
+
+static int host_binding_command_active(const Host *h, const char *surface,
+                                       const HostCommand *cmd) {
+  int ctx;
+  int bits;
+
+  if (!h || !surface || !cmd)
+    return 0;
+  ctx = h->svc ? HOST_CTX_SERVICE : HOST_CTX_CORE;
+  if ((cmd->contexts & ctx) == 0)
+    return 0;
+  bits = host_binding_surface_bits(surface);
+  return host_command_surface_match(cmd, bits);
+}
+
+static void host_bindings_add_specs(HostKeyBindingRow *rows, int max,
+                                    int *count, int *total,
+                                    const HostBindingSpec *specs, int n) {
+  int i;
+
+  if (!specs)
+    return;
+  for (i = 0; i < n; i++)
+    host_binding_row_add(rows, max, count, total, specs[i].key,
+                         specs[i].command, specs[i].description);
+}
+
+static void host_bindings_add_editing(HostKeyBindingRow *rows, int max,
+                                      int *count, int *total) {
+  static const HostBindingSpec specs[] = {
+    { "C-f", "forward char", "Move point forward one character" },
+    { "Right", "forward char", "Move point forward one character" },
+    { "ArrowRight", "forward char", "Move point forward one character" },
+    { "C-b", "backward char", "Move point backward one character" },
+    { "Left", "backward char", "Move point backward one character" },
+    { "ArrowLeft", "backward char", "Move point backward one character" },
+    { "C-n", "next line", "Move point to next line" },
+    { "Down", "next line", "Move point to next line" },
+    { "ArrowDown", "next line", "Move point to next line" },
+    { "C-p", "previous line", "Move point to previous line" },
+    { "Up", "previous line", "Move point to previous line" },
+    { "ArrowUp", "previous line", "Move point to previous line" },
+    { "C-a", "line start", "Move point to start of line" },
+    { "C-e", "line end", "Move point to end of line" },
+    { "A-f", "word forward", "Move point forward one word" },
+    { "M-f", "word forward", "Move point forward one word" },
+    { "A-b", "word backward", "Move point backward one word" },
+    { "M-b", "word backward", "Move point backward one word" },
+    { "C-d", "delete-char", "Delete character after point" },
+    { "Delete", "delete-char", "Delete character after point" },
+    { "Backspace", "delete-backward", "Delete character before point" },
+    { "BS", "delete-backward", "Delete character before point" },
+    { "Enter", "new line and indent", "Insert newline and indent" },
+    { "RET", "new line and indent", "Insert newline and indent" },
+    { "Return", "new line and indent", "Insert newline and indent" },
+    { "C-m", "new line and indent", "Insert newline and indent" },
+    { "C-j", "new line", "Insert a plain newline" },
+    { "A-j", "new line", "Insert a plain newline" },
+    { "M-j", "new line", "Insert a plain newline" },
+    { "Tab", "indent region", "Indent current line or selected lines" },
+    { "C-i", "indent region", "Indent current line or selected lines" },
+    { "C-space", "mark set", "Toggle region mark at point" },
+    { "C-@", "mark set", "Toggle region mark at point" },
+    { "M-@", "mark set", "Toggle region mark at point" },
+    { "C-x u", "undo", "Undo edit" },
+    { "C-/", "undo", "Undo edit" },
+    { "C-z", "undo", "Undo edit" },
+    { "C-x C-r", "redo", "Redo edit" },
+    { "C-x r", "redo", "Redo edit" },
+    { "M-/", "redo", "Redo edit" },
+    { "C-x o", "open line", "Open a new line at point" },
+    { "C-x t", "transpose chars", "Transpose characters around point" },
+    { "C-c ;", "comment region", "Comment selected lines" },
+    { "A-<", "buffer start", "Move to start of buffer" },
+    { "M-<", "buffer start", "Move to start of buffer" },
+    { "Home", "buffer start", "Move to start of buffer" },
+    { "A->", "buffer end", "Move to end of buffer" },
+    { "M->", "buffer end", "Move to end of buffer" },
+    { "End", "buffer end", "Move to end of buffer" },
+    { "A-,", "top of pane", "Move to first visible line of focused pane" },
+    { "M-,", "top of pane", "Move to first visible line of focused pane" },
+    { "A-.", "bottom of pane", "Move to last visible line of focused pane" },
+    { "M-.", "bottom of pane", "Move to last visible line of focused pane" },
+    { "C-l", "recenter", "Center point line in viewport" },
+    { "C-v", "scroll down", "Scroll view down by one page" },
+    { "Page_Down", "scroll down", "Scroll view down by one page" },
+    { "PageDown", "scroll down", "Scroll view down by one page" },
+    { "A-v", "scroll up", "Scroll view up by one page" },
+    { "Page_Up", "scroll up", "Scroll view up by one page" },
+    { "PageUp", "scroll up", "Scroll view up by one page" },
+    { "C-s", "search forward", "Start forward incremental search" },
+    { "C-r", "search backward", "Start backward incremental search" },
+    { "A-%", "query replace", "Query replace in editable buffer" },
+    { "M-%", "query replace", "Query replace in editable buffer" },
+    { "A-c", "capitalize word", "Capitalize next word or group" },
+    { "M-c", "capitalize word", "Capitalize next word or group" },
+    { "A-l", "lowercase word", "Lowercase next word or group" },
+    { "M-l", "lowercase word", "Lowercase next word or group" },
+    { "A-u", "uppercase word", "Uppercase next word or group" },
+    { "M-u", "uppercase word", "Uppercase next word or group" },
+    { "A-t", "transpose words", "Transpose words around point" },
+    { "M-t", "transpose words", "Transpose words around point" },
+    { "A-=", "count region", "Count lines, words, and characters in region" },
+    { "M-=", "count region", "Count lines, words, and characters in region" },
+    { "A-z", "trim", "Delete whitespace around point on line" },
+    { "M-z", "trim", "Delete whitespace around point on line" },
+    { "A-/", "complete", "Complete word before point from buffer text" },
+    { "C-A-a", "top level start", "Move to start of top-level block" },
+    { "C-A-e", "top level end", "Move to end of top-level block" },
+    { "C-x Tab", "indent rigidly", "Rigidly indent selected lines by spaces" },
+    { "/", "insert /", "Insert slash or close a JsDoc comment line" },
+    { "}", "self insert and indent", "Insert character and reindent current line" },
+    { "A-w", "copy", "Copy region to kill ring and clipboard" },
+    { "M-w", "copy", "Copy region to kill ring and clipboard" },
+    { "C-w", "cut", "Cut region to kill ring and clipboard" },
+    { "C-y", "paste", "Paste kill-ring/clipboard text at point" },
+    { "A-y", "yank roll", "Rotate kill ring and replace last yank" },
+    { "M-y", "paste roll", "Rotate kill ring and replace last yank" },
+    { "C-k", "cut line", "Kill from point to end of line into kill ring" },
+    { "A-d", "delete next word", "Delete next word into kill ring" },
+    { "M-d", "delete next word", "Delete next word into kill ring" },
+    { "A-Delete", "delete next word", "Delete next word into kill ring" },
+    { "M-Delete", "delete next word", "Delete next word into kill ring" },
+    { "A-Backspace", "delete previous word", "Delete previous word into kill ring" },
+    { "M-Backspace", "delete previous word", "Delete previous word into kill ring" },
+    { "A-BS", "delete previous word", "Delete previous word into kill ring" },
+    { "M-BS", "delete previous word", "Delete previous word into kill ring" },
+    { "C-g", "keyboard quit", "Cancel current action / clear mark" },
+    { "Escape", "keyboard quit", "Cancel current action / clear mark" },
+    { "Esc", "keyboard quit", "Cancel current action / clear mark" }
+  };
+
+  host_bindings_add_specs(rows, max, count, total, specs,
+                          (int)(sizeof(specs) / sizeof(specs[0])));
+}
+
+static void host_bindings_add_display_nav(HostKeyBindingRow *rows, int max,
+                                          int *count, int *total,
+                                          int allow_n) {
+  static const HostBindingSpec base[] = {
+    { "Down", "scroll down", "Move or scroll down one line" },
+    { "C-n", "scroll down", "Move or scroll down one line" },
+    { "Up", "scroll up", "Move or scroll up one line" },
+    { "C-p", "scroll up", "Move or scroll up one line" },
+    { "Space", "scroll down", "Scroll view down by one page" },
+    { "Page_Down", "scroll down", "Scroll view down by one page" },
+    { "PageDown", "scroll down", "Scroll view down by one page" },
+    { "C-v", "scroll down", "Scroll view down by one page" },
+    { "Backspace", "scroll up", "Scroll view up by one page" },
+    { "Page_Up", "scroll up", "Scroll view up by one page" },
+    { "PageUp", "scroll up", "Scroll view up by one page" },
+    { "A-v", "scroll up", "Scroll view up by one page" },
+    { "Home", "top of pane", "Move to first visible line of focused pane" },
+    { "A-<", "top of pane", "Move to first visible line of focused pane" },
+    { "M-<", "top of pane", "Move to first visible line of focused pane" },
+    { "End", "bottom of pane", "Move to last visible line of focused pane" },
+    { "A->", "bottom of pane", "Move to last visible line of focused pane" },
+    { "M->", "bottom of pane", "Move to last visible line of focused pane" },
+    { "q", "bury", "Bury current buffer and switch to next" },
+    { "Escape", "close", "Close or cancel current view" },
+    { "C-g", "close", "Close or cancel current view" }
+  };
+  static const HostBindingSpec line_n[] = {
+    { "j", "scroll down", "Move or scroll down one line" },
+    { "n", "scroll down", "Move or scroll down one line" },
+    { "k", "scroll up", "Move or scroll up one line" },
+    { "p", "scroll up", "Move or scroll up one line" }
+  };
+
+  host_bindings_add_specs(rows, max, count, total, base,
+                          (int)(sizeof(base) / sizeof(base[0])));
+  if (allow_n)
+    host_bindings_add_specs(rows, max, count, total, line_n,
+                            (int)(sizeof(line_n) / sizeof(line_n[0])));
+}
+
+static void host_bindings_add_local(Host *h, const char *surface,
+                                    HostKeyBindingRow *rows, int max,
+                                    int *count, int *total) {
+  static const char *alias_keys[] = {
+    "M-x", "C-h C-a", "C-x C-d", "M-d", "M-c", "M-l", "M-u", "M-t",
+    "M-=", "M-j", "M-/", "M-w", "M-y", "M-%", "M-<", "M->", "M-f",
+    "M-b", "A-Delete", "M-Delete", "M-Backspace", "A-BS", "M-BS",
+    "Page_Up", "PageUp", "Page_Down", "PageDown", "Space", "Backspace",
+    "Enter", "Return", "RET", "C-m", "q", "M", "P", "C-i", "Tab", "C-x C-d"
+  };
+  size_t i;
+
+  (void)h;
+  for (i = 0; i < sizeof(alias_keys) / sizeof(alias_keys[0]); i++) {
+    const HostCommand *cmd = host_describe_find_command(h, surface,
+                                                        alias_keys[i]);
+
+    if (cmd && host_binding_command_active(h, surface, cmd))
+      host_binding_row_add(rows, max, count, total, alias_keys[i],
+                           cmd->name, cmd->description);
+  }
+
+  if (strcmp(surface, "editable") == 0 || strcmp(surface, "output") == 0 ||
+      strcmp(surface, "core") == 0) {
+    host_bindings_add_editing(rows, max, count, total);
+    if (strcmp(surface, "output") == 0) {
+      static const HostBindingSpec out[] = {
+        { "q", "bury", "Bury current buffer and switch to next" },
+        { "n", "next error", "Jump to next error in output" },
+        { "p", "previous error", "Jump to previous error in output" },
+        { "g", "rerun command", "Rerun focused shell/compile command" },
+        { "e", "code row activate", "Open selected diagnostic line" },
+        { "Enter", "code row activate", "Open selected diagnostic line" },
+        { "Return", "code row activate", "Open selected diagnostic line" },
+        { "C-m", "code row activate", "Open selected diagnostic line" },
+        { "o", "code row activate", "Open selected diagnostic in other pane" }
+      };
+
+      host_bindings_add_specs(rows, max, count, total, out,
+                              (int)(sizeof(out) / sizeof(out[0])));
+    }
+    return;
+  }
+  if (strcmp(surface, "code") == 0) {
+    static const HostBindingSpec code[] = {
+      { "Down", "code scroll down", "Scroll focused Code view down one line" },
+      { "C-n", "code scroll down", "Scroll focused Code view down one line" },
+      { "j", "code scroll down", "Scroll focused Code view down one line" },
+      { "Up", "code scroll up", "Scroll focused Code view up one line" },
+      { "C-p", "code scroll up", "Scroll focused Code view up one line" },
+      { "k", "code scroll up", "Scroll focused Code view up one line" },
+      { "Space", "scroll down", "Scroll focused Code view down one page" },
+      { "Page_Down", "scroll down", "Scroll focused Code view down one page" },
+      { "PageDown", "scroll down", "Scroll focused Code view down one page" },
+      { "C-v", "scroll down", "Scroll focused Code view down one page" },
+      { "Backspace", "scroll up", "Scroll focused Code view up one page" },
+      { "Page_Up", "scroll up", "Scroll focused Code view up one page" },
+      { "PageUp", "scroll up", "Scroll focused Code view up one page" },
+      { "A-v", "scroll up", "Scroll focused Code view up one page" },
+      { "Home", "top of pane", "Move to first visible line of Code view" },
+      { "A-<", "top of pane", "Move to first visible line of Code view" },
+      { "M-<", "top of pane", "Move to first visible line of Code view" },
+      { "End", "bottom of pane", "Move to last visible line of Code view" },
+      { "A->", "bottom of pane", "Move to last visible line of Code view" },
+      { "M->", "bottom of pane", "Move to last visible line of Code view" },
+      { "q", "bury", "Bury current buffer and switch to next" },
+      { "a", "answer question", "Answer pending Code question or allow permission always" },
+      { "Escape", "close", "Cancel pending Code question" },
+      { "C-g", "close", "Cancel pending Code question" }
+    };
+
+    host_bindings_add_specs(rows, max, count, total, code,
+                            (int)(sizeof(code) / sizeof(code[0])));
+    return;
+  }
+  if (strcmp(surface, "dir") == 0) {
+    static const HostBindingSpec dir[] = {
+      { "s", "dir sort", "Prefix for s n, s s, s t, s h, s b" },
+      { "Down", "dir next", "Move Dir cursor down" },
+      { "C-n", "dir next", "Move Dir cursor down" },
+      { "Up", "dir previous", "Move Dir cursor up" },
+      { "C-p", "dir previous", "Move Dir cursor up" },
+      { "Return", "dir enter", "Enter selected Dir entry" },
+      { "Page_Down", "dir scroll down", "Scroll Dir view down one page" },
+      { "PageDown", "dir scroll down", "Scroll Dir view down one page" },
+      { "C-v", "dir scroll down", "Scroll Dir view down one page" },
+      { "Page_Up", "dir scroll up", "Scroll Dir view up one page" },
+      { "PageUp", "dir scroll up", "Scroll Dir view up one page" },
+      { "A-v", "dir scroll up", "Scroll Dir view up one page" },
+      { "Home", "top of pane", "Move to first visible line of Dir view" },
+      { "A-<", "top of pane", "Move to first visible line of Dir view" },
+      { "M-<", "top of pane", "Move to first visible line of Dir view" },
+      { "End", "bottom of pane", "Move to last visible line of Dir view" },
+      { "A->", "bottom of pane", "Move to last visible line of Dir view" },
+      { "M->", "bottom of pane", "Move to last visible line of Dir view" },
+      { "q", "bury", "Bury current buffer and switch to next" }
+    };
+
+    host_bindings_add_specs(rows, max, count, total, dir,
+                            (int)(sizeof(dir) / sizeof(dir[0])));
+    return;
+  }
+  if (strcmp(surface, "processes") == 0) {
+    static const HostBindingSpec proc[] = {
+      { "s", "top sort", "Prefix for s m / s p sort" },
+      { "Down", "top next", "Move process table cursor down" },
+      { "C-n", "top next", "Move process table cursor down" },
+      { "j", "top next", "Move process table cursor down" },
+      { "n", "top next", "Move process table cursor down" },
+      { "Up", "top previous", "Move process table cursor up" },
+      { "C-p", "top previous", "Move process table cursor up" },
+      { "k", "top previous", "Move process table cursor up" },
+      { "p", "top previous", "Move process table cursor up" },
+      { "Space", "scroll down", "Scroll process table down one page" },
+      { "Page_Down", "scroll down", "Scroll process table down one page" },
+      { "PageDown", "scroll down", "Scroll process table down one page" },
+      { "C-v", "scroll down", "Scroll process table down one page" },
+      { "Backspace", "scroll up", "Scroll process table up one page" },
+      { "Page_Up", "scroll up", "Scroll process table up one page" },
+      { "PageUp", "scroll up", "Scroll process table up one page" },
+      { "A-v", "scroll up", "Scroll process table up one page" },
+      { "Home", "top of pane", "Move to first row of process table" },
+      { "A-<", "top of pane", "Move to first row of process table" },
+      { "End", "bottom of pane", "Move to last row of process table" },
+      { "A->", "bottom of pane", "Move to last row of process table" },
+      { "q", "bury", "Bury current buffer and switch to next" }
+    };
+
+    host_bindings_add_specs(rows, max, count, total, proc,
+                            (int)(sizeof(proc) / sizeof(proc[0])));
+    return;
+  }
+  if (strcmp(surface, "markdown") == 0) {
+    static const HostBindingSpec md[] = {
+      { "Down", "scroll down", "Scroll rendered Markdown down one line" },
+      { "C-n", "scroll down", "Scroll rendered Markdown down one line" },
+      { "j", "scroll down", "Scroll rendered Markdown down one line" },
+      { "n", "scroll down", "Scroll rendered Markdown down one line" },
+      { "Up", "scroll up", "Scroll rendered Markdown up one line" },
+      { "C-p", "scroll up", "Scroll rendered Markdown up one line" },
+      { "k", "scroll up", "Scroll rendered Markdown up one line" },
+      { "p", "scroll up", "Scroll rendered Markdown up one line" },
+      { "Space", "scroll down", "Scroll rendered Markdown down one page" },
+      { "Page_Down", "scroll down", "Scroll rendered Markdown down one page" },
+      { "PageDown", "scroll down", "Scroll rendered Markdown down one page" },
+      { "C-v", "scroll down", "Scroll rendered Markdown down one page" },
+      { "Backspace", "scroll up", "Scroll rendered Markdown up one page" },
+      { "Page_Up", "scroll up", "Scroll rendered Markdown up one page" },
+      { "PageUp", "scroll up", "Scroll rendered Markdown up one page" },
+      { "A-v", "scroll up", "Scroll rendered Markdown up one page" },
+      { "Home", "top of pane", "Move to top of rendered Markdown" },
+      { "A-<", "top of pane", "Move to top of rendered Markdown" },
+      { "M-<", "top of pane", "Move to top of rendered Markdown" },
+      { "End", "bottom of pane", "Move to bottom of rendered Markdown" },
+      { "A->", "bottom of pane", "Move to bottom of rendered Markdown" },
+      { "M->", "bottom of pane", "Move to bottom of rendered Markdown" },
+      { "o", "markdown link open", "Open selected Markdown link" },
+      { "]", "markdown link next", "Select next Markdown link" },
+      { "C-i", "markdown link next", "Select next Markdown link" },
+      { "[", "markdown link prev", "Select previous Markdown link" },
+      { "q", "bury", "Bury current buffer and switch to next" },
+      { "Escape", "close", "Close or cancel current view" },
+      { "Esc", "close", "Close or cancel current view" },
+      { "C-g", "close", "Close or cancel current view" }
+    };
+
+    host_bindings_add_specs(rows, max, count, total, md,
+                            (int)(sizeof(md) / sizeof(md[0])));
+    return;
+  }
+  if (strcmp(surface, "docker") == 0) {
+    static const HostBindingSpec dock[] = {
+      { "Down", "show details", "Move Docker container selection down" },
+      { "C-n", "show details", "Move Docker container selection down" },
+      { "j", "show details", "Move Docker container selection down" },
+      { "n", "show details", "Move Docker container selection down" },
+      { "Up", "show details", "Move Docker container selection up" },
+      { "C-p", "show details", "Move Docker container selection up" },
+      { "k", "show details", "Move Docker container selection up" },
+      { "p", "show details", "Move Docker container selection up" },
+      { "Home", "show details", "Select first Docker container" },
+      { "A-<", "show details", "Select first Docker container" },
+      { "End", "show details", "Select last Docker container" },
+      { "A->", "show details", "Select last Docker container" },
+      { "q", "bury", "Bury current buffer and switch to next" }
+    };
+
+    host_bindings_add_specs(rows, max, count, total, dock,
+                            (int)(sizeof(dock) / sizeof(dock[0])));
+    return;
+  }
+  if (strcmp(surface, "docker-details") == 0) {
+    static const HostBindingSpec dockd[] = {
+      { "b", "docker", "Back to Docker containers" },
+      { "Down", "scroll down", "Scroll Docker details down one line" },
+      { "C-n", "scroll down", "Scroll Docker details down one line" },
+      { "j", "scroll down", "Scroll Docker details down one line" },
+      { "n", "scroll down", "Scroll Docker details down one line" },
+      { "Up", "scroll up", "Scroll Docker details up one line" },
+      { "C-p", "scroll up", "Scroll Docker details up one line" },
+      { "k", "scroll up", "Scroll Docker details up one line" },
+      { "p", "scroll up", "Scroll Docker details up one line" },
+      { "Space", "scroll down", "Scroll Docker details down one page" },
+      { "Page_Down", "scroll down", "Scroll Docker details down one page" },
+      { "PageDown", "scroll down", "Scroll Docker details down one page" },
+      { "C-v", "scroll down", "Scroll Docker details down one page" },
+      { "Backspace", "scroll up", "Scroll Docker details up one page" },
+      { "Page_Up", "scroll up", "Scroll Docker details up one page" },
+      { "PageUp", "scroll up", "Scroll Docker details up one page" },
+      { "A-v", "scroll up", "Scroll Docker details up one page" },
+      { "Home", "top of pane", "Scroll Docker details to top" },
+      { "A-<", "top of pane", "Scroll Docker details to top" },
+      { "End", "bottom of pane", "Scroll Docker details to bottom" },
+      { "A->", "bottom of pane", "Scroll Docker details to bottom" },
+      { "q", "bury", "Bury current buffer and switch to next" }
+    };
+
+    host_bindings_add_specs(rows, max, count, total, dockd,
+                            (int)(sizeof(dockd) / sizeof(dockd[0])));
+    return;
+  }
+  if (strcmp(surface, "describe-key") == 0) {
+    static const HostBindingSpec dk[] = {
+      { "s", "source", "Open described command source location" },
+      { "g", "refresh", "Refresh described key view" },
+      { "q", "bury", "Bury current buffer and switch to next" }
+    };
+
+    host_bindings_add_display_nav(rows, max, count, total, 1);
+    host_bindings_add_specs(rows, max, count, total, dk,
+                            (int)(sizeof(dk) / sizeof(dk[0])));
+    return;
+  }
+  if (strcmp(surface, "ascii") == 0) {
+    static const HostBindingSpec asc[] = {
+      { "v", "toggle verbose", "Toggle verbose ASCII table columns" },
+      { "g", "refresh", "Refresh ASCII table" },
+      { "q", "bury", "Bury current buffer and switch to next" }
+    };
+
+    host_bindings_add_display_nav(rows, max, count, total, 1);
+    host_bindings_add_specs(rows, max, count, total, asc,
+                            (int)(sizeof(asc) / sizeof(asc[0])));
+    return;
+  }
+  if (strcmp(surface, "options") == 0) {
+    static const HostBindingSpec opt[] = {
+      { "g", "refresh", "Refresh Options" },
+      { "Enter", "options", "Activate selected option" },
+      { "Return", "options", "Activate selected option" },
+      { "t", "options", "Toggle Options target scope" },
+      { "d", "options", "Delete selected option override" },
+      { "Delete", "options", "Delete selected option override" },
+      { "q", "bury", "Bury current buffer and switch to next" }
+    };
+
+    host_bindings_add_display_nav(rows, max, count, total, 1);
+    host_bindings_add_specs(rows, max, count, total, opt,
+                            (int)(sizeof(opt) / sizeof(opt[0])));
+    return;
+  }
+  if (strcmp(surface, "buffers") == 0) {
+    static const HostBindingSpec buf[] = {
+      { "Enter", "switch to selected buffer", "Switch to selected buffer" },
+      { "Return", "switch to selected buffer", "Switch to selected buffer" },
+      { "q", "bury", "Bury current buffer and switch to next" }
+    };
+
+    host_bindings_add_display_nav(rows, max, count, total, 1);
+    host_bindings_add_specs(rows, max, count, total, buf,
+                            (int)(sizeof(buf) / sizeof(buf[0])));
+    return;
+  }
+  if (strcmp(surface, "about") == 0 || strcmp(surface, "describe") == 0 ||
+      strcmp(surface, "describe-command") == 0 ||
+      strcmp(surface, "describe-bindings") == 0 ||
+      strcmp(surface, "messages") == 0 ||
+      strcmp(surface, "samples") == 0 ||
+      strcmp(surface, "test-buf") == 0) {
+    static const HostBindingSpec refresh[] = {
+      { "g", "refresh", "Refresh this help view" },
+      { "q", "bury", "Bury current buffer and switch to next" }
+    };
+
+    host_bindings_add_display_nav(rows, max, count, total, 1);
+    if (strcmp(surface, "samples") != 0)
+      host_bindings_add_specs(rows, max, count, total, refresh,
+                              (int)(sizeof(refresh) / sizeof(refresh[0])));
+    return;
+  }
+  if (strcmp(surface, "man") == 0) {
+    static const HostBindingSpec man[] = {
+      { "n", "man next section", "Next manual section" },
+      { "p", "man previous section", "Previous manual section" },
+      { "Tab", "man next link", "Next manual link" },
+      { "C-i", "man next link", "Next manual link" },
+      { "Shift-Tab", "man previous link", "Previous manual link" },
+      { "Enter", "man open link", "Open selected manual link" },
+      { "Return", "man open link", "Open selected manual link" },
+      { "o", "man open link", "Open selected manual link" },
+      { "g", "man refresh", "Refresh manual page" },
+      { "q", "bury", "Bury current buffer and switch to next" }
+    };
+
+    host_bindings_add_specs(rows, max, count, total, man,
+                            (int)(sizeof(man) / sizeof(man[0])));
+    host_bindings_add_display_nav(rows, max, count, total, 1);
+    return;
+  }
+  if (strcmp(surface, "vc") == 0) {
+    static const HostBindingSpec vc[] = {
+      { "n", "vc next hunk", "Next diff hunk or log entry" },
+      { "p", "vc prev hunk", "Previous diff hunk or log entry" },
+      { "Tab", "vc next hunk", "Next diff hunk or log entry" },
+      { "C-i", "vc next hunk", "Next diff hunk or log entry" },
+      { "Shift-Tab", "vc prev hunk", "Previous diff hunk or log entry" },
+      { "a", "vc apply hunk", "Apply selected diff hunk" },
+      { "Enter", "vc open", "Open source at selected diff hunk" },
+      { "Return", "vc open", "Open source at selected diff hunk" },
+      { "e", "vc open", "Open source at selected diff hunk" },
+      { "o", "vc open", "Open source in other pane" },
+      { "q", "bury", "Bury current buffer and switch to next" }
+    };
+
+    host_bindings_add_specs(rows, max, count, total, vc,
+                            (int)(sizeof(vc) / sizeof(vc[0])));
+    host_bindings_add_display_nav(rows, max, count, total, 1);
+    return;
+  }
+  if (strcmp(surface, "service") == 0) {
+    host_bindings_add_display_nav(rows, max, count, total, 1);
+  }
+}
+
+int host_key_bindings_collect(Host *h, const char *surface,
+                              HostKeyBindingRow *out, int max,
+                              int *total_out) {
+  int count = 0;
+  int total = 0;
+  int total_cmds;
+  int i;
+
+  if (total_out)
+    *total_out = 0;
+  if (!h || !surface || !out || max <= 0)
+    return 0;
+  if (h->profile.loaded) {
+    for (i = 0; i < h->profile.n_bindings; i++) {
+      const HostProfileBinding *pb = &h->profile.bindings[i];
+      const HostCommand *cmd = host_command_find_any(h, pb->command);
+
+      if (cmd)
+        host_binding_row_add(out, max, &count, &total, pb->key, cmd->name,
+                             cmd->description);
+    }
+  }
+  total_cmds = host_command_total(h);
+  for (i = 0; i < total_cmds; i++) {
+    const HostCommand *cmd = host_command_at(h, i);
+
+    if (!cmd || !cmd->key || !cmd->key[0])
+      continue;
+    if (!host_binding_command_active(h, surface, cmd))
+      continue;
+    host_binding_row_add(out, max, &count, &total, cmd->key, cmd->name,
+                         cmd->description);
+  }
+  host_bindings_add_local(h, surface, out, max, &count, &total);
+  if (count > 1)
+    qsort(out, (size_t)count, sizeof(out[0]), host_key_bindings_compare);
+  if (total_out)
+    *total_out = total;
+  return count;
+}
 
 static int host_describe_is_prefix(const Host *h, const char *surface,
                                    const char *seq) {
@@ -6088,7 +6775,8 @@ static HostCmdResult host_cmd_goto_line(Host *h, const char *arg) {
       (host_special_on_active_pane(h) &&
        (host_options_active(h) || host_buffers_active(h) ||
         host_describe_active(h) || host_about_active(h) ||
-        host_describe_command_active(h) || host_man_active(h))) ||
+        host_describe_command_active(h) ||
+        host_describe_bindings_active(h) || host_man_active(h))) ||
       (h->options.active && host_special_on_active_pane(h))) {
     printf("info host_goto command=\"goto line\" target=line key=\"A-g l\" "
            "ok=0 result=noop reason=overlay_busy context=%s mode=%s "
@@ -7510,6 +8198,10 @@ int host_service_shortcut(Host *h, const char *seq) {
     (void)host_describe_buffer_open(h, "key");
     return 1;
   }
+  if (strcmp(seq, "C-h B") == 0) {
+    (void)host_describe_bindings_open(h, "key");
+    return 1;
+  }
   if (strcmp(seq, "C-h s") == 0) {
     (void)host_messages_open(h, "key");
     return 1;
@@ -7930,6 +8622,8 @@ static const char *host_close_special_kind_name(int kind) {
     return "about";
   case HOST_SPECIAL_VIEW_DESCRIBE_COMMAND:
     return "describe-command";
+  case HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS:
+    return "describe-bindings";
   case HOST_SPECIAL_VIEW_OPTIONS:
     return "options";
   case HOST_SPECIAL_VIEW_MAN:
@@ -9892,6 +10586,15 @@ static HostCmdResult host_cmd_describe_command(Host *h, const char *arg) {
     return HOST_CMD_CONTEXT;
   return host_describe_command_prompt_open(h, "command") ? HOST_CMD_OK
                                                          : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_describe_bindings(Host *h, const char *arg) {
+  (void)arg;
+  if (!h || (!h->svc && !h->core))
+    return HOST_CMD_CONTEXT;
+  return host_describe_bindings_open(h, "command") ? HOST_CMD_OK
+                                                   : HOST_CMD_NOOP;
 }
 
 
@@ -12910,6 +13613,9 @@ static const HostCommand host_commands[] = {
   { "delete previous word", "Delete previous word into kill ring",
     "A-Backspace", HOST_CTX_SERVICE, host_cmd_clipboard,
     "delete-previous-word", HOST_SURF_EDITABLE },
+  { "describe bindings", "Show active key bindings for current buffer",
+    "C-h B", HOST_CTX_BOTH, host_cmd_describe_bindings, NULL,
+    HOST_SURF_ALL },
   { "describe buffer", "Describe current buffer", "C-h b",
     HOST_CTX_BOTH, host_cmd_describe_buffer, NULL, HOST_SURF_ALL },
   { "describe command", "Describe a command by name", "C-h c",

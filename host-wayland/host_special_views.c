@@ -55,6 +55,8 @@ typedef struct {
 static int host_test_buf_active_geom(Host *h, HostTestBufHit *g);
 static void host_describe_command_close_ui(Host *h, const char *source,
                                            const char *action);
+static void host_describe_bindings_close_ui(Host *h, const char *source,
+                                            const char *action);
 static void host_messages_close_ui(Host *h, const char *source,
                                    const char *action);
 static void host_messages_log_status(Host *h, const char *source);
@@ -2086,6 +2088,8 @@ static void host_man_close_other_specials(Host *h, const char *source) {
     host_about_close_ui(h, source ? source : "man", "close");
   if (host_describe_command_active(h))
     host_describe_command_close_ui(h, source ? source : "man", "close");
+  if (host_describe_bindings_active(h))
+    host_describe_bindings_close_ui(h, source ? source : "man", "close");
   if (host_messages_active(h))
     host_messages_close_ui(h, source ? source : "man", "close");
 }
@@ -4507,6 +4511,8 @@ int host_options_open(Host *h, const char *source) {
     host_about_close_ui(h, source ? source : "options", "close");
   if (host_describe_command_active(h))
     host_describe_command_close_ui(h, source ? source : "options", "close");
+  if (host_describe_bindings_active(h))
+    host_describe_bindings_close_ui(h, source ? source : "options", "close");
   if (host_messages_active(h))
     host_messages_close_ui(h, source ? source : "options", "close");
   {
@@ -6127,6 +6133,8 @@ int host_messages_open(Host *h, const char *source) {
     host_about_close_ui(h, source ? source : "messages", "close");
   if (host_describe_command_active(h))
     host_describe_command_close_ui(h, source ? source : "messages", "close");
+  if (host_describe_bindings_active(h))
+    host_describe_bindings_close_ui(h, source ? source : "messages", "close");
   {
     int was = h->svc
                   ? host_special_builtin_live(h, HOST_SPECIAL_VIEW_MESSAGES)
@@ -6855,6 +6863,9 @@ int host_special_kind_for_surface(const char *surface) {
   if (strcmp(surface, "describe-command") == 0 ||
       strcmp(surface, "describe-cmd") == 0)
     return HOST_SPECIAL_VIEW_DESCRIBE_COMMAND;
+  if (strcmp(surface, "describe-bindings") == 0 ||
+      strcmp(surface, "key-bindings") == 0)
+    return HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS;
   if (strcmp(surface, "messages") == 0)
     return HOST_SPECIAL_VIEW_MESSAGES;
   if (strcmp(surface, "vc") == 0)
@@ -6884,6 +6895,8 @@ const char *host_special_surface_for_kind(int kind) {
     return "describe";
   case HOST_SPECIAL_VIEW_DESCRIBE_COMMAND:
     return "describe-command";
+  case HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS:
+    return "describe-bindings";
   case HOST_SPECIAL_VIEW_MESSAGES:
     return "messages";
   case HOST_SPECIAL_VIEW_VC:
@@ -7225,6 +7238,9 @@ void host_special_sync_ui(Host *h) {
     case HOST_SPECIAL_VIEW_DESCRIBE_COMMAND:
       HOST_SYNC_BUILTIN_SCROLL(h->dcmd.scroll);
       break;
+    case HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS:
+      HOST_SYNC_BUILTIN_SCROLL(h->dbind.scroll);
+      break;
     case HOST_SPECIAL_VIEW_MESSAGES:
       h->messages.scroll = py;
       break;
@@ -7263,6 +7279,8 @@ static int host_builtin_host_scroll(Host *h, int kind) {
     return h->describe.scroll;
   case HOST_SPECIAL_VIEW_DESCRIBE_COMMAND:
     return h->dcmd.scroll;
+  case HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS:
+    return h->dbind.scroll;
   case HOST_SPECIAL_VIEW_MESSAGES:
     return h->messages.scroll;
   case HOST_SPECIAL_VIEW_VC:
@@ -8384,6 +8402,8 @@ void host_special_close_ui(Host *h, const char *source,
     host_test_buf_close_ui(h, source, action);
   else if (host_describe_command_active(h))
     host_describe_command_close_ui(h, source, action);
+  else if (host_describe_bindings_active(h))
+    host_describe_bindings_close_ui(h, source, action);
   else if (host_buffers_active(h))
     host_buffers_close_ui(h, source, action);
   else if (host_options_active(h))
@@ -8574,6 +8594,8 @@ int host_special_suppress_close(const Host *h) {
     return 1;
   if (host_describe_command_active(h) && h->dcmd.suppress_close)
     return 1;
+  if (host_describe_bindings_active(h) && h->dbind.suppress_close)
+    return 1;
   if (host_buffers_active(h) && h->buflist.suppress_close)
     return 1;
   if (host_options_active(h) && h->options.suppress_close)
@@ -8612,6 +8634,8 @@ static int host_buffers_open_impl(Host *h, const char *source,
     host_about_close_ui(h, source ? source : "buffers", "close");
   if (host_describe_command_active(h))
     host_describe_command_close_ui(h, source ? source : "buffers", "close");
+  if (host_describe_bindings_active(h))
+    host_describe_bindings_close_ui(h, source ? source : "buffers", "close");
   if (host_messages_active(h))
     host_messages_close_ui(h, source ? source : "buffers", "close");
   v = service_client_view(h->svc);
@@ -10017,6 +10041,8 @@ int host_describe_buffer_open(Host *h, const char *source) {
     host_about_close_ui(h, source ? source : "describe", "close");
   if (host_describe_command_active(h))
     host_describe_command_close_ui(h, source ? source : "describe", "close");
+  if (host_describe_bindings_active(h))
+    host_describe_bindings_close_ui(h, source ? source : "describe", "close");
   if (host_messages_active(h))
     host_messages_close_ui(h, source ? source : "describe", "close");
   if (h->svc) {
@@ -10952,6 +10978,8 @@ int host_about_open(Host *h, const char *source) {
     host_describe_close_ui(h, source ? source : "about", "close");
   if (host_describe_command_active(h))
     host_describe_command_close_ui(h, source ? source : "about", "close");
+  if (host_describe_bindings_active(h))
+    host_describe_bindings_close_ui(h, source ? source : "about", "close");
   if (host_messages_active(h))
     host_messages_close_ui(h, source ? source : "about", "close");
   if (h->svc) {
@@ -12390,6 +12418,606 @@ void host_describe_command_status_text(Host *h, char *out, size_t cap,
 }
 
 
+/* ---------- Describe Bindings help special view (C-h B / "describe bindings") ---------- */
+
+int host_describe_bindings_active(const Host *h) {
+  return h && h->special.active &&
+         h->special.kind == HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS;
+}
+
+static int host_describe_bindings_build_lines(
+    Host *h, char lines[][HOST_DESCRIBE_LINE_CAP], int max) {
+  HostKeyBindingRow rows[HOST_DESCRIBE_MAX_LINES];
+  int total = 0;
+  int rowcap;
+  int count;
+  int n = 0;
+  int i;
+
+  if (!h || !lines || max <= 0)
+    return 0;
+  rowcap = max > 16 ? max - 16 : max;
+  count = host_key_bindings_collect(
+      h, h->dbind.surface[0] ? h->dbind.surface : "service", rows, rowcap,
+      &total);
+  host_describe_add_line(lines, max, &n, "%s", "Key Bindings");
+  host_describe_add_line(lines, max, &n, "%s", "");
+  host_describe_add_line(lines, max, &n, "Buffer: %s",
+                         h->dbind.buffer_name[0] ? h->dbind.buffer_name : "-");
+  host_describe_add_line(lines, max, &n, "Surface: %s",
+                         h->dbind.surface[0] ? h->dbind.surface : "-");
+  host_describe_add_line(lines, max, &n, "Context: %s",
+                         h->dbind.context[0] ? h->dbind.context : "-");
+  if (h->profile.loaded && h->profile.profile[0])
+    host_describe_add_line(lines, max, &n, "Profile: %s", h->profile.profile);
+  else
+    host_describe_add_line(lines, max, &n, "%s", "Profile: (none)");
+  host_describe_add_line(lines, max, &n, "Bindings: %d%s", total,
+                         count < total ? " (truncated)" : "");
+  host_describe_add_line(lines, max, &n, "%s", "");
+  host_describe_add_line(lines, max, &n, "  %-18s %-28s %s", "Key",
+                         "Command", "Description");
+  host_describe_add_line(lines, max, &n, "  %-18s %-28s %s", "---",
+                         "-------", "-----------");
+  for (i = 0; i < count; i++)
+    host_describe_add_line(lines, max, &n, "  %-18s %-28s %s", rows[i].key,
+                           rows[i].command, rows[i].description);
+  return n;
+}
+
+static int host_describe_bindings_clamp(Host *h, int *lines_out,
+                                        int *scroll_out, int *rows_out) {
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  const ServicePane *p = host_describe_bindings_active(h)
+                             ? host_special_target_pane(h)
+                             : NULL;
+  int n = host_describe_bindings_active(h)
+              ? host_describe_bindings_build_lines(
+                    h, lines, HOST_DESCRIBE_MAX_LINES)
+              : 0;
+  int rows = host_help_body_rows(h, p);
+  int max_scroll = n > rows ? n - rows : 0;
+
+  if (h) {
+    if (h->dbind.scroll < 0)
+      h->dbind.scroll = 0;
+    if (h->dbind.scroll > max_scroll)
+      h->dbind.scroll = max_scroll;
+  }
+  if (lines_out)
+    *lines_out = n;
+  if (scroll_out)
+    *scroll_out = h ? h->dbind.scroll : 0;
+  if (rows_out)
+    *rows_out = rows;
+  return n;
+}
+
+static void host_describe_bindings_log_lines(Host *h, const char *source) {
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  int n;
+  int i;
+
+  n = h && host_describe_bindings_active(h)
+          ? host_describe_bindings_build_lines(h, lines,
+                                               HOST_DESCRIBE_MAX_LINES)
+          : 0;
+  for (i = 0; i < n; i++) {
+    char esc[HOST_DESCRIBE_LINE_CAP * 2];
+
+    log_escape_text(lines[i], esc, sizeof(esc));
+    printf("info describe_bindings_line index=%d text=\"%s\" source=%s\n",
+           i, esc, source ? source : "");
+  }
+  fflush(stdout);
+}
+
+static void host_describe_bindings_log_status(Host *h,
+                                              const char *source) {
+  int n = 0;
+  int scroll = 0;
+  int rows = 0;
+
+  if (!host_describe_bindings_active(h)) {
+    printf("info describe_bindings_status active=0 pane= surface=- "
+           "buffer= bindings=0 lines=0 scroll=0 rows=%d source=%s\n",
+           host_help_body_rows(h, NULL), source ? source : "");
+    fflush(stdout);
+    return;
+  }
+  host_describe_bindings_clamp(h, &n, &scroll, &rows);
+  printf("info describe_bindings_status active=1 pane=%s surface=%s "
+         "buffer=\"%s\" bindings=%d lines=%d scroll=%d rows=%d source=%s\n",
+         h->special.pane, h->dbind.surface, h->dbind.buffer_name,
+         n > 10 ? n - 10 : 0, n, scroll, rows, source ? source : "");
+  fflush(stdout);
+}
+
+static void host_describe_bindings_close_ui(Host *h, const char *source,
+                                            const char *action) {
+  int n = 0;
+  int scroll = 0;
+
+  if (!host_describe_bindings_active(h))
+    return;
+  host_describe_bindings_clamp(h, &n, &scroll, NULL);
+  printf("info describe_bindings_close action=%s pane=%s surface=%s "
+         "buffer=\"%s\" lines=%d scroll=%d source=%s\n",
+         action ? action : "close", h->special.pane, h->dbind.surface,
+         h->dbind.buffer_name, n, scroll, source ? source : "");
+  fflush(stdout);
+  h->special.active = 0;
+  h->special.kind = HOST_SPECIAL_VIEW_NONE;
+  host_special_clear_panes(h);
+  if (!(h->svc && !h->builtin_hard_close)) {
+    h->dbind.scroll = 0;
+    h->dbind.last_lines = 0;
+    h->dbind.target_view[0] = '\0';
+    h->dbind.surface[0] = '\0';
+    h->dbind.context[0] = '\0';
+    h->dbind.buffer_name[0] = '\0';
+  }
+  h->dbind.suppress_close = 0;
+  h->pending_prefix[0] = '\0';
+  h->redraw_needed = 1;
+}
+
+static void host_describe_bindings_buffer_name(Host *h,
+                                               const ServiceViewEntry *e,
+                                               const ServiceView *v,
+                                               char *out, size_t cap) {
+  const char *name = "";
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (e) {
+    if (e->title && e->title[0])
+      name = e->title;
+    else if (host_entry_is_code(e) && e->session_id && e->session_id[0])
+      name = e->session_id;
+    else if (e->buffer_name && e->buffer_name[0])
+      name = e->buffer_name;
+  }
+  else if (h && !h->svc && h->core) {
+    const char *cur = slice_current_name(h->core);
+
+    if (cur && cur[0])
+      name = host_buffers_basename(cur);
+  }
+  else if (v && v->buffer_name && v->buffer_name[0]) {
+    name = host_buffers_basename(v->buffer_name);
+  }
+  host_buffers_copy_safe(out, cap, name);
+}
+
+int host_describe_bindings_open(Host *h, const char *source) {
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  const ServiceView *v = NULL;
+  const ServicePane *p = NULL;
+  const ServiceViewEntry *e = NULL;
+  char target_id[HOST_BUFFERS_VIEW_CAP] = "";
+  char surface[32] = "";
+  char context[16] = "";
+  char buffer_name[256] = "";
+  int n = 0;
+  int was = 0;
+  int same_target = 0;
+  int scroll = 0;
+  int rows = 0;
+
+  if (!h || (!h->svc && !h->core))
+    return 0;
+  if (h->host_prompt_active)
+    host_prompt_clear(h, "cancel");
+  if (h->options.active || host_options_active(h))
+    host_options_close_ui(h, source ? source : "describe-bindings", "close");
+  if (host_man_active(h) || h->man.active)
+    host_man_cancel_ui(h, source ? source : "describe-bindings");
+  if (host_buffers_active(h))
+    host_buffers_close_ui(h, source ? source : "describe-bindings", "close");
+  if (host_describe_active(h))
+    host_describe_close_ui(h, source ? source : "describe-bindings", "close");
+  if (host_about_active(h))
+    host_about_close_ui(h, source ? source : "describe-bindings", "close");
+  if (host_describe_command_active(h))
+    host_describe_command_close_ui(h, source ? source : "describe-bindings",
+                                   "close");
+  if (host_messages_active(h))
+    host_messages_close_ui(h, source ? source : "describe-bindings", "close");
+  if (host_describe_bindings_active(h) &&
+      h->dbind.surface[0]) {
+    snprintf(target_id, sizeof(target_id), "%s", h->dbind.target_view);
+    snprintf(surface, sizeof(surface), "%s", h->dbind.surface);
+    snprintf(context, sizeof(context), "%s", h->dbind.context);
+    snprintf(buffer_name, sizeof(buffer_name), "%s", h->dbind.buffer_name);
+    same_target = 1;
+  }
+  else if (h->svc) {
+    v = service_client_view(h->svc);
+    if (!v)
+      return 0;
+    p = service_active_pane(v);
+    e = service_active_entry(v);
+    if ((!p || !p->id) && !(v->n_panes == 0 && v->has_buffer)) {
+      printf("info describe_bindings_open ok=0 active=0 reason=no_pane "
+             "source=%s\n", source ? source : "");
+      fflush(stdout);
+      return 0;
+    }
+    if (e && e->id)
+      snprintf(target_id, sizeof(target_id), "%s", e->id);
+    snprintf(surface, sizeof(surface), "%s", host_bindings_surface_name(h));
+    snprintf(context, sizeof(context), "%s", "service");
+    host_describe_bindings_buffer_name(h, e, v, buffer_name,
+                                       sizeof(buffer_name));
+    if (!h->dbind.target_view[0] ||
+        strcmp(h->dbind.target_view, target_id) != 0 ||
+        strcmp(h->dbind.surface, surface) != 0)
+      same_target = 0;
+    else
+      same_target = 1;
+  }
+  else {
+    snprintf(surface, sizeof(surface), "%s", host_bindings_surface_name(h));
+    snprintf(context, sizeof(context), "%s", "core");
+    if (h->core && slice_current_index(h->core) >= 0) {
+      const char *cur = slice_current_name(h->core);
+
+      if (cur) {
+        snprintf(target_id, sizeof(target_id), "%s", cur);
+        host_describe_bindings_buffer_name(h, NULL, NULL, buffer_name,
+                                           sizeof(buffer_name));
+      }
+    }
+    if (!h->dbind.target_view[0] ||
+        strcmp(h->dbind.target_view, target_id) != 0 ||
+        strcmp(h->dbind.surface, surface) != 0)
+      same_target = 0;
+    else
+      same_target = 1;
+  }
+  if (h->svc) {
+    was = host_special_builtin_live(h, HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS);
+    if (!host_builtin_open_ui(h, HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS,
+                              source, "open", 0)) {
+      printf("info describe_bindings_open ok=0 active=0 reason=service_error "
+             "source=%s\n", source ? source : "");
+      fflush(stdout);
+      return 0;
+    }
+    v = service_client_view(h->svc);
+    p = service_active_pane(v);
+  }
+  else {
+    was = host_describe_bindings_active(h);
+    if (h->special.active &&
+        h->special.kind == HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS) {
+      if (p && p->id)
+        host_special_add_pane(h, p->id);
+    }
+    else
+      host_special_begin(h, HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS,
+                         p && p->id ? p->id : NULL);
+    if (p && p->id)
+      snprintf(h->special.pane, sizeof(h->special.pane), "%s", p->id);
+  }
+  snprintf(h->dbind.target_view, sizeof(h->dbind.target_view), "%s",
+           target_id);
+  snprintf(h->dbind.surface, sizeof(h->dbind.surface), "%s", surface);
+  snprintf(h->dbind.context, sizeof(h->dbind.context), "%s", context);
+  snprintf(h->dbind.buffer_name, sizeof(h->dbind.buffer_name), "%s",
+           buffer_name);
+  if (!was || !same_target)
+    h->dbind.scroll = 0;
+  h->dbind.suppress_close = 0;
+  h->pending_prefix[0] = '\0';
+  n = host_describe_bindings_build_lines(h, lines, HOST_DESCRIBE_MAX_LINES);
+  h->dbind.last_lines = n;
+  host_describe_bindings_clamp(h, &n, &scroll, &rows);
+  printf("info describe_bindings_open ok=1 active=1 pane=%s surface=%s "
+         "buffer=\"%s\" lines=%d scroll=%d rows=%d refreshed=%d source=%s\n",
+         h->special.pane, h->dbind.surface, h->dbind.buffer_name, n, scroll,
+         rows, was ? 1 : 0, source ? source : "");
+  fflush(stdout);
+  host_describe_bindings_log_lines(h, source ? source : "open");
+  if (h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+static int host_describe_bindings_refresh(Host *h, const char *source) {
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  int n;
+  int scroll;
+  int rows;
+
+  if (!host_describe_bindings_active(h))
+    return 0;
+  n = host_describe_bindings_build_lines(h, lines,
+                                         HOST_DESCRIBE_MAX_LINES);
+  h->dbind.last_lines = n;
+  host_describe_bindings_clamp(h, &n, &scroll, &rows);
+  printf("info describe_bindings_refresh ok=1 pane=%s surface=%s "
+         "buffer=\"%s\" lines=%d scroll=%d rows=%d source=%s\n",
+         h->special.pane, h->dbind.surface, h->dbind.buffer_name, n, scroll,
+         rows, source ? source : "");
+  fflush(stdout);
+  host_describe_bindings_log_lines(h, source ? source : "refresh");
+  h->redraw_needed = 1;
+  return 1;
+}
+
+int host_describe_bindings_scroll_by(Host *h, int delta,
+                                     const char *source) {
+  int n = 0;
+  int rows = 0;
+  int before;
+  int max_scroll;
+
+  if (!host_describe_bindings_active(h) || delta == 0)
+    return 0;
+  host_describe_bindings_clamp(h, &n, NULL, &rows);
+  max_scroll = n > rows ? n - rows : 0;
+  before = h->dbind.scroll;
+  {
+    long long want = (long long)before + (long long)delta;
+
+    if (want < 0)
+      want = 0;
+    if (want > max_scroll)
+      want = max_scroll;
+    h->dbind.scroll = (int)want;
+  }
+  if (h->svc)
+    host_builtin_scroll_sync_ui(h, h->dbind.scroll, source);
+  printf("info describe_bindings_scroll action=scroll delta=%d lines=%d "
+         "scroll=%d old_scroll=%d rows=%d max_scroll=%d moved=%d source=%s\n",
+         delta, n, h->dbind.scroll, before, rows, max_scroll,
+         h->dbind.scroll != before ? 1 : 0, source ? source : "");
+  fflush(stdout);
+  if (h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS);
+  if (h->dbind.scroll != before)
+    h->redraw_needed = 1;
+  return h->dbind.scroll != before;
+}
+
+int host_describe_bindings_page_key(Host *h, const char *seq,
+                                    const char *source) {
+  int body;
+  int dir;
+
+  if (!host_describe_bindings_active(h) || !seq || !seq[0])
+    return 0;
+  if (strcmp(seq, "C-l") == 0)
+    return 1;
+  dir = host_display_page_key_dir(seq);
+  if (dir == 0)
+    return 0;
+  body = host_help_body_rows(h, host_special_target_pane(h));
+  if (body > 1)
+    body--;
+  if (body < 1)
+    body = 1;
+  host_describe_bindings_scroll_by(h, dir > 0 ? body : -body,
+                                   source ? source : "key");
+  return 1;
+}
+
+int host_describe_bindings_key(Host *h, const char *seq) {
+  int body;
+
+  if (!host_describe_bindings_active(h) || !seq)
+    return 0;
+  if (strcmp(seq, "Escape") == 0 || strcmp(seq, "C-g") == 0) {
+    host_special_dismiss_active(h, "key", "close");
+    return 1;
+  }
+  if (strcmp(seq, "q") == 0) {
+    if (h->svc)
+      (void)host_service_bury_action(h, "key");
+    else
+      host_describe_bindings_close_ui(h, "key", "bury");
+    return 1;
+  }
+  if (strcmp(seq, "g") == 0) {
+    (void)host_describe_bindings_refresh(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
+      strcmp(seq, "j") == 0 || strcmp(seq, "n") == 0) {
+    host_describe_bindings_scroll_by(h, 1, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
+      strcmp(seq, "k") == 0 || strcmp(seq, "p") == 0) {
+    host_describe_bindings_scroll_by(h, -1, "key");
+    return 1;
+  }
+  if (host_describe_bindings_page_key(h, seq, "key"))
+    return 1;
+  body = host_help_body_rows(h, host_special_target_pane(h));
+  if (body > 1)
+    body--;
+  if (body < 1)
+    body = 1;
+  if (strcmp(seq, "Space") == 0 || strcmp(seq, " ") == 0) {
+    host_describe_bindings_scroll_by(h, body, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Backspace") == 0) {
+    host_describe_bindings_scroll_by(h, -body, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Home") == 0 || strcmp(seq, "A-<") == 0) {
+    host_describe_bindings_scroll_by(h, -0x7fffffff, "key");
+    return 1;
+  }
+  if (strcmp(seq, "End") == 0 || strcmp(seq, "A->") == 0) {
+    host_describe_bindings_scroll_by(h, 0x7fffffff, "key");
+    return 1;
+  }
+  host_key_empty(h, seq, "key");
+  return 1;
+}
+
+int host_describe_bindings_script(Host *h, char *rest) {
+  char *c = rest;
+  char action[32];
+
+  if (!h)
+    return -1;
+  if (!split_script_word(&c, action, sizeof(action)))
+    return -1;
+  if (strcmp(action, "open") == 0) {
+    if (!host_describe_bindings_open(h, "script"))
+      return -1;
+  }
+  else if (strcmp(action, "close") == 0) {
+    if (h->svc)
+      host_builtin_close_ui(h, HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS, "script",
+                            "close");
+    else
+      host_describe_bindings_close_ui(h, "script", "close");
+  }
+  else if (strcmp(action, "bury") == 0) {
+    if (h->svc) {
+      HostCmdResult br = host_service_bury_action(h, "script");
+
+      if (br == HOST_CMD_FAILED || br == HOST_CMD_CONTEXT)
+        return -1;
+    }
+    else
+      host_describe_bindings_close_ui(h, "script", "bury");
+  }
+  else if (strcmp(action, "refresh") == 0 ||
+           strcmp(action, "reload") == 0) {
+    if (!host_describe_bindings_active(h) &&
+        !host_describe_bindings_open(h, "script"))
+      return -1;
+    (void)host_describe_bindings_refresh(h, "script");
+  }
+  else if (strcmp(action, "status") == 0) {
+    host_describe_bindings_log_status(h, "script");
+    host_describe_bindings_log_lines(h, "script");
+  }
+  else if (strcmp(action, "next") == 0 || strcmp(action, "down") == 0) {
+    if (!host_describe_bindings_active(h))
+      return -1;
+    host_describe_bindings_scroll_by(h, 1, "script");
+  }
+  else if (strcmp(action, "prev") == 0 || strcmp(action, "up") == 0) {
+    if (!host_describe_bindings_active(h))
+      return -1;
+    host_describe_bindings_scroll_by(h, -1, "script");
+  }
+  else if (strcmp(action, "page-down") == 0 ||
+           strcmp(action, "page-up") == 0) {
+    int body;
+
+    if (!host_describe_bindings_active(h))
+      return -1;
+    body = host_help_body_rows(h, host_special_target_pane(h));
+    if (body > 1)
+      body--;
+    host_describe_bindings_scroll_by(
+        h, strcmp(action, "page-down") == 0 ? body : -body, "script");
+  }
+  else if (strcmp(action, "top") == 0 || strcmp(action, "home") == 0) {
+    if (!host_describe_bindings_active(h))
+      return -1;
+    host_describe_bindings_scroll_by(h, -0x7fffffff, "script");
+  }
+  else if (strcmp(action, "bottom") == 0 || strcmp(action, "end") == 0) {
+    if (!host_describe_bindings_active(h))
+      return -1;
+    host_describe_bindings_scroll_by(h, 0x7fffffff, "script");
+  }
+  else
+    return -1;
+  h->redraw_needed = 1;
+  return 0;
+}
+
+void host_describe_bindings_draw_pane(Host *h, ShmBuffer *b,
+                                      const ServicePane *p,
+                                      int x0, int y0, int x1, int y1,
+                                      int content_y0, int content_rows,
+                                      int has_tabs, int focused) {
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  int n;
+  int scroll;
+
+  if (!host_describe_bindings_active(h) || !p || !b)
+    return;
+  (void)has_tabs;
+  (void)focused;
+  n = host_describe_bindings_build_lines(h, lines,
+                                         HOST_DESCRIBE_MAX_LINES);
+  host_describe_bindings_clamp(h, &n, &scroll, NULL);
+  host_help_draw_lines(h, b, lines, n, scroll, x0, y0, x1, y1,
+                       content_y0, content_rows, 1);
+}
+
+void host_describe_bindings_draw_core(Host *h, ShmBuffer *b) {
+  const HostPalette *pal = host_palette(h);
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  int n;
+  int scroll;
+  int rows;
+  int x0;
+  int x1;
+  int y0;
+  int y1;
+
+  if (!host_describe_bindings_active(h) || !b)
+    return;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    if (v && v->n_panes > 0)
+      return;
+  }
+  x0 = h->margin_px;
+  x1 = b->w - h->margin_px;
+  y0 = h->content_top;
+  y1 = h->status_top;
+  if (x1 <= x0 || y1 <= y0)
+    return;
+  buf_fill_color(b, x0, y0, x1, y1, pal->background);
+  n = host_describe_bindings_build_lines(h, lines,
+                                         HOST_DESCRIBE_MAX_LINES);
+  scroll = h->dbind.scroll;
+  rows = h->line_h > 0 ? (y1 - y0) / h->line_h : 1;
+  if (rows < 1)
+    rows = 1;
+  if (n > rows) {
+    if (scroll > n - rows)
+      scroll = n - rows;
+  }
+  else
+    scroll = 0;
+  if (scroll < 0)
+    scroll = 0;
+  h->dbind.scroll = scroll;
+  host_help_draw_lines(h, b, lines, n, scroll, x0, y0, x1, y1, y0, rows,
+                       1);
+}
+
+void host_describe_bindings_status_text(Host *h, char *out, size_t cap,
+                                        int log_safe) {
+  if (!h || !out || cap == 0)
+    return;
+  (void)log_safe;
+  if (h->dbind.surface[0])
+    snprintf(out, cap, "Help: Key Bindings  %s", h->dbind.surface);
+  else
+    snprintf(out, cap, "%s", "Help: Key Bindings");
+}
+
+
 /* Minimal host-rendered Samples surface (todo 118): the existing `samples`
  * command keeps opening the bounded service Dir listing; this renders the
  * persistent service kind:"builtin" samples record if focused/restored. */
@@ -12651,6 +13279,11 @@ void host_builtin_selection_sync_ui(Host *h, int kind) {
     cursor = h->dcmd.scroll;
     line_count = h->dcmd.last_lines;
     snprintf(selected, sizeof(selected), "%s", h->dcmd.command);
+    break;
+  case HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS:
+    cursor = h->dbind.scroll;
+    line_count = h->dbind.last_lines;
+    snprintf(selected, sizeof(selected), "%s", h->dbind.target_view);
     break;
   case HOST_SPECIAL_VIEW_BUFFERS: {
     HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
@@ -13381,6 +14014,8 @@ int host_test_buf_open(Host *h, const char *source) {
     host_about_close_ui(h, source ? source : "testbuf", "close");
   if (host_describe_command_active(h))
     host_describe_command_close_ui(h, source ? source : "testbuf", "close");
+  if (host_describe_bindings_active(h))
+    host_describe_bindings_close_ui(h, source ? source : "testbuf", "close");
   if (host_messages_active(h))
     host_messages_close_ui(h, source ? source : "testbuf", "close");
   if (h->svc) {
@@ -14228,6 +14863,14 @@ int host_builtin_scrollbar_geom(Host *h, int kind, const ServicePane *p,
     scroll = h->svc && p ? p->first_line : h->dcmd.scroll;
     break;
   }
+  case HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS: {
+    char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+
+    total = host_describe_bindings_build_lines(h, lines,
+                                               HOST_DESCRIBE_MAX_LINES);
+    scroll = h->svc && p ? p->first_line : h->dbind.scroll;
+    break;
+  }
   case HOST_SPECIAL_VIEW_BUFFERS: {
     HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
     int all = 0;
@@ -14353,6 +14996,8 @@ int host_builtin_scrollbar_apply(Host *h, int kind, const char *pane,
     return host_describe_scroll_by(h, delta, src);
   case HOST_SPECIAL_VIEW_DESCRIBE_COMMAND:
     return host_describe_command_scroll_by(h, delta, src);
+  case HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS:
+    return host_describe_bindings_scroll_by(h, delta, src);
   case HOST_SPECIAL_VIEW_BUFFERS:
     return host_buffers_scroll_by(h, delta, src);
   case HOST_SPECIAL_VIEW_MESSAGES:

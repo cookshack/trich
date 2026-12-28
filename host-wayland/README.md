@@ -804,8 +804,11 @@ Options:
   `refresh|reload|status|next|prev|page-down|page-up|top|bottom`, and native
   describe-command hooks `describe-command open|prompt|command <name>|view <name>|`
   `select <n|name>|submit|cancel|close|bury|refresh|reload|status|next|prev|`
-  `page-down|page-up|top|bottom` (describe-buffer/about/describe-command script
-  arguments are redacted in `script_step` logs), native messages hooks
+  `page-down|page-up|top|bottom`, and native describe-bindings hooks
+  `describe-bindings open|close|bury|refresh|reload|status|next|prev|`
+  `page-down|page-up|top|bottom` (describe-buffer/about/describe-command/
+  describe-bindings script arguments are redacted in `script_step` logs),
+  native messages hooks
   `messages open|close|bury|list|`
   `status|refresh|reload|next|down|prev|up|page-down|page-up|top|bottom`, and
   `yell [text]` / `say [text]` host echo/log hooks (say/yell script text is
@@ -2466,8 +2469,8 @@ Commands:
   (`A-g h`), `goto line` (`A-g l`), `zoom in`, `zoom out`, `query replace`,
   `search forward`, `search backward`, `undo`, `redo`, `recenter` (`C-l`),
   `shrug`, `say`, `yell`, `messages` (`C-h s`), `about` (`C-h a`, alias
-  `C-h C-a`), `describe buffer` (`C-h b`), `describe command` (`C-h c`),
-  `restart`, `quit`, `save and exit`, `save and relaunch`.
+  `C-h C-a`), `describe bindings` (`C-h B`), `describe buffer` (`C-h b`),
+  `describe command` (`C-h c`), `restart`, `quit`, `save and exit`, `save and relaunch`.
   `restart` is available in both service and core contexts, passes the safe
   guard when busy/dirty, and exits the host with code 7 (logging
   `info host_restart source=... ok=1`) for the launcher restart loop; `quit`
@@ -5543,7 +5546,8 @@ text. Persistent built-in buffers map to dedicated mode metadata/icons rather
 than the generic `View`/text fallback (`buffers`/`Buffers`/badge `B`,
 `options`/`Options`/`O`, `about`/`About`/`A`, `messages`/`Messages`/`N`,
 `man`/`Man`/`M`, `vc`/`VC`/`V`, `describe`/`Describe Buffer`/`D`,
-`describe-command`/`Describe Cmd`/`C`, `samples`/`Samples`/`S`, plus existing
+`describe-command`/`Describe Cmd`/`C`,
+`describe-bindings`/`Key Bindings`/`K`, `samples`/`Samples`/`S`, plus existing
 `docker`/Docker/`D` and `testbuf`/Test Buf/`T`); when a built-in title equals
 its mode name the modeline label keeps the full title. The Execute/
 Describe-command overlay overrides the focused pane modeline
@@ -5764,6 +5768,47 @@ profile/global-init target structured denial), profile/workspace/licence,
 picker all-command filtering/selection, cancel/close/bury/reopen, Describe Cmd
 fields/scroll/PPM ink, service/Dir/Code/core contexts, redacted script
 arguments, and token/profile-secret non-leak.
+
+## Native Describe Bindings (`describe bindings`, `C-h B`)
+
+`describe bindings` ("Show active key bindings for current buffer") is
+registered for service and core contexts on all focused surfaces with default
+key `C-h B` (A-x, profile bindings, `command run describe bindings`, and
+scripts dispatch through the same entry; global routing and pending `C-h`
+resolution handle `C-h B` from every normal/special/utility/prompt surface like
+`C-h b`/`C-h c`). It opens the persistent service `describe-bindings` builtin
+(restore policy `identity`, canonical title `Key Bindings`, mode badge `K`)
+rendered host-side in the active pane, or a host-local special view in core.
+The host captures the target buffer's surface/context/name *before* opening
+so `g`/`describe-bindings refresh` continues to describe the original buffer;
+re-running on the same target preserves scroll, while a different target resets
+it. The view lists only bindings active for that buffer plus global/profile
+bindings: the command registry filtered by the exact focused surface bitmask
+(editable, Dir, Code, processes, Markdown, output, Docker/test-buf, core;
+special/help views get global commands), editing keys/aliases for editable
+buffers (movement, selection/mark, word/case/delete, clipboard, undo/redo,
+search/replace, indent/comment, page/edge keys), display-buffer keys (`q` bury,
+line/page/edge scrolling), mode-specific aliases (`Enter`/`m`/`s`/`t`/`y`/`n` on
+Code, Dir `s n`/`s s`/`s t`, processes `M`/`P`/`/`, Markdown links, Docker
+details back, help-view refresh/source/verbose), and configured profile
+`bindings[]` (profile bindings win over same-key built-in rows). Rows are
+sorted by key and rendered as an aligned `Key`/`Command`/`Description` table
+with `Buffer:`, `Surface:`, `Context:`, `Profile:` and `Bindings:` headers
+(bounded/truncated safely). `j`/`k`, `n`/`p`, arrows, `C-n`/`C-p`, page keys
+(`Page_Down`/`C-v`/`Space`, `Page_Up`/`A-v`/`Backspace`), `Home`/`End`,
+`A-<`/`A->` and wheel scroll clamp the body; `g` refreshes, `q`/`C-x C-b`
+bury, `Escape`/`C-g`/`C-x k` close. Open/refresh/scroll/close are read-only
+and send only `builtin`/`view-scroll`/`close-buffer`/`bury` lifecycle
+requests, never mutating context or bumping `seq` for local view actions.
+Additive logs: `describe_bindings_open`, `describe_bindings_status`,
+`describe_bindings_line`, `describe_bindings_refresh`,
+`describe_bindings_scroll`, `describe_bindings_close`.
+`tests/218-describe-bindings.sh` covers `C-h B` on editable/Dir/Code/core,
+surface-specific filtering (Code `m`/`s`/`t`/`y`/`n`/`Enter`, Dir `n`/`Enter`/
+`s n`, editable movement/clipboard/undo, no cross-surface leakage), profile
+binding override/listing, refresh/scroll/status/close/bury/script hooks,
+read-only lifecycle-only requests, PPM change/token non-leak, and command
+registry/A-x visibility.
 `tests/153-about-global-init.sh` focuses on `Global Init` launcher/JS
 config-home resolution (XDG set/trailing slash/lexical normalization, HOME
 fallback, relative/empty XDG fallback, unavailable when HOME/XDG are invalid),
@@ -5883,7 +5928,7 @@ special-buffer split/dismiss semantics:
   `C-x C-s` (save), `C-x C-f` (open-file),
   `C-x k` (close buffer), `C-x C-b` (bury), `C-x A-b` (buffers), `C-x C-j`
   (parent), `C-o` (pane next/split), `C-h k`/`C-h a`/`C-h C-a`/`C-h c`/
-  `C-h b`/`C-h s`/`C-h u`, `A-x`/`M-x` (execute), `A-$` (spell), the `A-g`
+  `C-h b`/`C-h B`/`C-h s`/`C-h u`, `A-x`/`M-x` (execute), `A-$` (spell), the `A-g`
   prefix and profile bindings route globally on those surfaces; non-editable
   save/spell targets produce structured `host_command` no-op/context results
   instead of `key_empty`/`read_only_view` fallthrough. Core/no-service keeps

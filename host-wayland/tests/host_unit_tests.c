@@ -2763,6 +2763,8 @@ static void test_builtin_modeline_titles(void) {
     { "describe", "Describe Buffer", "describe", "Describe Buffer", "D" },
     { "describe-command", "Describe Cmd", "describe-command",
       "Describe Cmd", "C" },
+    { "describe-bindings", "Key Bindings", "describe-bindings",
+      "Key Bindings", "K" },
     { "samples", "Samples", "samples", "Samples", "S" },
   };
   size_t i;
@@ -2808,7 +2810,7 @@ static void test_builtin_modeline_titles(void) {
     static const int kinds[] = {
       HOST_SPECIAL_VIEW_ABOUT, HOST_SPECIAL_VIEW_MESSAGES,
       HOST_SPECIAL_VIEW_DESCRIBE, HOST_SPECIAL_VIEW_DESCRIBE_COMMAND,
-      HOST_SPECIAL_VIEW_TEST_BUF
+      HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS, HOST_SPECIAL_VIEW_TEST_BUF
     };
     Host h;
     char out[128];
