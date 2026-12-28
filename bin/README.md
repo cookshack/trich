@@ -132,6 +132,7 @@ cd ~/src/trich
 ./bin/trich --restart --width 1200 --height 700
 (cd ~/src/trich && ./bin/trich --profile Monitor \
   --runtime ~/src/trich/out/monitor --open top)    # separate monitor trich with top open
+./bin/top                                      # profile Top, runtime out/top, top open
 ./bin/trich --help
 ```
 
@@ -312,6 +313,18 @@ only a client). A separate monitor trich therefore needs its own service/context
 - use a dedicated `--runtime DIR` (profile optional for window state/options):
 
 ```sh
+# Ready-made monitor launcher: profile Top, dedicated runtime out/top, top open.
+./bin/top
+./bin/top --width 1200 --height 700   # extra launcher flags pass through
+```
+
+`bin/top` is a thin wrapper around
+`bin/trich --profile Top --runtime <checkout>/out/top --open top`; it keeps the
+caller's working directory. Bind that command to a GNOME custom shortcut or
+`.desktop` launcher for the owner's workspace. A separate monitor can use any
+dedicated profile/runtime (profile names match `^[A-Z][a-z]+$`), for example:
+
+```sh
 # Recipe for the owner's GNOME workspace: a separate Monitor profile/runtime
 # whose service keeps sampling even when other trichs restart or their windows
 # close. Bind this to a GNOME custom shortcut / .desktop launcher or alias:
@@ -326,9 +339,11 @@ The same `top` command (`A-x top` or `command run top`) remains available in
 every trich.
 
 Per-profile top defaults (todo 064) can be set in the dedicated monitor
-profile with the option layers, for example:
+profile with the option layers, for example (`bin/top` uses profile `Top`):
 
 ```sh
+./bin/trich-profile --profile Top opt set top.intervalMs 2000
+# or for the Monitor example:
 ./bin/trich-profile --profile Monitor opt set top.intervalMs 2000
 ./bin/trich-profile --profile Monitor opt set top.sort.field mem_pct
 ./bin/trich-profile --profile Monitor opt set top.commandMode comm

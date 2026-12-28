@@ -1,0 +1,13 @@
+#!/bin/sh
+# Launch the dedicated Top monitor profile with its own context service/runtime.
+# Extra arguments are forwarded to bin/trich (for example --width/--height).
+set -eu
+
+case "$0" in
+  */*) script_dir=${0%/*} ;;
+  *) script_dir=. ;;
+esac
+here=$(CDPATH='' cd -- "$script_dir" && pwd)
+root=$(CDPATH='' cd -- "$here/.." && pwd)
+
+exec "$here/trich" --profile Top --runtime "$root/out/top" --open top "$@"

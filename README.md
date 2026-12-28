@@ -54,7 +54,8 @@ and the owner worked example.
 Built-in `top` (`A-x top` / `command run top`) is a normal read-only process
 table available in every profile/context (`logic-go/PROCESSES.md`). A durable
 monitor is just a profile whose own context service keeps a `top` tab open on
-its own workspace, e.g.
+its own workspace: run `./bin/top` to launch profile `Top` with dedicated
+runtime `out/top` and `top` open (extra launcher flags pass through), or use
 `cd <trich> && exec ./bin/trich --profile Monitor --runtime <trich>/out/monitor --open top`
 (see `bin/README.md` "Monitor trich (`top`) durability workflow" for GNOME
 shortcut/`.desktop` recipes). Per-profile top defaults such as sampling
