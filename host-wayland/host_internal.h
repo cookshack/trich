@@ -119,6 +119,8 @@
 #define HOST_CODE_MOUNT_PATH_CAP 512
 #define HOST_CODE_MOUNT_LABEL_CAP 256
 #define HOST_CODE_AGENT_CAP 64
+#define HOST_CODE_THINKING_CAP 64
+#define HOST_CODE_THINKING_VIEW_CAP 128
 
 #define HOST_CODE_AGENT_CYCLE_CAP 64
 
@@ -139,6 +141,11 @@ typedef struct {
   char name[HOST_CODE_NAME_CAP];
   char mode[32];
 } HostCodeAgentItem;
+
+typedef struct {
+  char view[HOST_CODE_THINKING_VIEW_CAP];
+  int mode;
+} HostCodeThinkingItem;
 
 typedef struct {
   char id[HOST_CODE_ID_CAP];
@@ -2407,7 +2414,11 @@ struct Host {
   char code_picker_current_provider[HOST_CODE_ID_CAP];
   char code_picker_current_variant[64];
   char code_default_agent[HOST_CODE_ID_CAP];
-  int code_thinking_mode;
+  /* Per-Code-buffer thinking mode (keyed by external view id). Bred keeps
+   * thinkingMode in buffer vars, so separate Code buffers keep independent
+   * modes; splits of the same Code view share its entry. */
+  HostCodeThinkingItem code_thinking[HOST_CODE_THINKING_CAP];
+  int code_thinking_count;
   char code_thinking_sync_view[128];
   int code_thinking_sync_mode;
   /* Window-only last subagent/subsession lane visited for its main Code
@@ -2740,6 +2751,7 @@ typedef struct {
    * prompt icon, thinking icon and previous/next message arrows. */
   int code_controls;
   int code_hover;
+  int code_thinking_mode;
   int code_docker_x, code_docker_y, code_docker_w, code_docker_h;
   int code_agent_x, code_agent_y, code_agent_w, code_agent_h;
   int code_plus_x, code_plus_y, code_plus_w, code_plus_h;
@@ -4009,6 +4021,8 @@ void host_code_defaults_apply_option(Host *h, const HostOption *o);
 void host_code_defaults_load_options(Host *h);
 void host_code_initial_prompt(Host *h);
 void host_code_thinking_sync(Host *h);
+int host_code_thinking_mode_for_entry(const Host *h,
+                                      const ServiceViewEntry *e);
 int host_code_config_script(Host *h, char *rest, const char *session_forced);
 int host_entry_is_dir(const ServiceViewEntry *e);
 int host_entry_is_code(const ServiceViewEntry *e);

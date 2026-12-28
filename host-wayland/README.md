@@ -1795,7 +1795,9 @@ word clickable to toggle the call's diff/output/error detail rows via service
 `code-row action:"toggle-details"` (both arrow and leading word show the hand
 pointer cursor); details default open in full thinking mode
 and closed in mid mode, with explicit toggles persisting like Bred's
-`code-details-open`/`code-closed`. Tool rows anchor their arrow/handle like
+`code-details-open`/`code-closed`. Thinking mode (`mid`/`full`/`zen`) is
+per Code buffer, like Bred's buffer vars: toggling one Code view leaves other
+Code buffers on their own mode (splits of the same view share it). Tool rows anchor their arrow/handle like
 message rows while output rows still scroll horizontally. Agent names show
 Bred's Unicode `⚡` (`Util.iconAgent()`, U+26A1, 1 monospace advance) beside
 the Code modeline agent control, user-message agent/date footer and

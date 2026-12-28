@@ -513,3 +513,12 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   emoji font (`Noto Color Emoji` via `FONTCONFIG_FILE`).
 - `host_unit_tests.c` `test_color_glyph_blit` — premultiplied BGRA over opaque
   background, opaque exact-color pixel, transparent no-op and ink accounting.
+
+## Per-Code-buffer thinking toggle coverage
+
+- `tests/216-code-thinking-per-buffer.sh` — two Code buffers in one service:
+  scripted `t` toggles (`mid` -> `full` -> `zen`), per-view cycle logs,
+  code-config thinking requests target only the toggled buffer, async
+  event-loop focus sync does not propagate one buffer's mode onto another or
+  clobber the previously toggled buffer, and service `code-config status`
+  confirms independent persisted `thinking` values per view.

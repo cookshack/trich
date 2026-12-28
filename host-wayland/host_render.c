@@ -4181,6 +4181,7 @@ static void host_modeline_layout_code(const Host *h, HostModelineGeom *g,
 
   if (!h || !g || !e || !host_entry_is_code(e))
     return;
+  g->code_thinking_mode = host_code_thinking_mode_for_entry(h, e);
   s = h->scale > 0 ? h->scale : 1;
   y0 = g->row_y0;
   y1 = g->row_y1;
@@ -5003,6 +5004,7 @@ static void host_code_ml_seg(ShmBuffer *b, int x0, int y0, int x1, int y1,
 /* Small native icons for the Code header controls (matching Bred's
  * docker/plus/thinking/up/down SVGs without external image assets). */
 static void host_draw_code_ml_icon(Host *h, ShmBuffer *b, int control,
+                                   int thinking_mode,
                                    int x, int y, int size, int s,
                                    HostColor color, int cx0, int cy0,
                                    int cx1, int cy1) {
@@ -5057,7 +5059,7 @@ static void host_draw_code_ml_icon(Host *h, ShmBuffer *b, int control,
     int cx = x + size / 2;
     int cy = y + size / 2;
     int r = size * 36 / 100;
-    int px, py, mode = h ? h->code_thinking_mode : 0;
+    int px, py;
 
     if (r < 3)
       r = 3;
@@ -5070,7 +5072,7 @@ static void host_draw_code_ml_icon(Host *h, ShmBuffer *b, int control,
 
         if (!outer)
           continue;
-        if (mode == 1 || (mode == 0 && px >= 0) || !inner)
+        if (thinking_mode == 1 || (thinking_mode == 0 && px >= 0) || !inner)
           host_icon_fill(b, cx + px, cy + py, cx + px + 1, cy + py + 1,
                          color, cx0, cy0, cx1, cy1);
       }
@@ -5145,9 +5147,9 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
                      pal->background);
     icx = g->code_docker_x + pad;
     icy = g->icon_y;
-    host_draw_code_ml_icon(h, b, HOST_CODE_ML_DOCKER, icx, icy, icon_size,
-                           s, c, g->pane_x0, g->row_y0, g->pane_x1,
-                           g->row_y1);
+    host_draw_code_ml_icon(h, b, HOST_CODE_ML_DOCKER, 0, icx, icy,
+                           icon_size, s, c, g->pane_x0, g->row_y0,
+                           g->pane_x1, g->row_y1);
     container = e->container_ref && e->container_ref[0]
                     ? e->container_ref : "docker";
     if (container[0])
@@ -5187,8 +5189,9 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
                      pal->background);
     icx = g->code_plus_x + (g->code_plus_w - icon_size) / 2;
     icy = g->icon_y;
-    host_draw_code_ml_icon(h, b, HOST_CODE_ML_PLUS, icx, icy, icon_size, s,
-                           c, g->pane_x0, g->row_y0, g->pane_x1, g->row_y1);
+    host_draw_code_ml_icon(h, b, HOST_CODE_ML_PLUS, 0, icx, icy,
+                           icon_size, s, c, g->pane_x0, g->row_y0,
+                           g->pane_x1, g->row_y1);
   }
   if (g->code_think_w > 0) {
     HostColor c = g->code_hover == HOST_CODE_ML_THINKING
@@ -5199,9 +5202,9 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
                      pal->background);
     icx = g->code_think_x + (g->code_think_w - icon_size) / 2;
     icy = g->icon_y;
-    host_draw_code_ml_icon(h, b, HOST_CODE_ML_THINKING, icx, icy, icon_size,
-                           s, c, g->pane_x0, g->row_y0, g->pane_x1,
-                           g->row_y1);
+    host_draw_code_ml_icon(h, b, HOST_CODE_ML_THINKING,
+                           g->code_thinking_mode, icx, icy, icon_size, s, c,
+                           g->pane_x0, g->row_y0, g->pane_x1, g->row_y1);
   }
   if (g->code_up_w > 0) {
     HostColor c = g->code_hover == HOST_CODE_ML_UP
@@ -5212,7 +5215,7 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
                      pal->background);
     icx = g->code_up_x + (g->code_up_w - icon_size) / 2;
     icy = g->icon_y;
-    host_draw_code_ml_icon(h, b, HOST_CODE_ML_UP, icx, icy, icon_size, s,
+    host_draw_code_ml_icon(h, b, HOST_CODE_ML_UP, 0, icx, icy, icon_size, s,
                            c, g->pane_x0, g->row_y0, g->pane_x1, g->row_y1);
   }
   if (g->code_down_w > 0) {
@@ -5224,8 +5227,9 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
                      pal->background);
     icx = g->code_down_x + (g->code_down_w - icon_size) / 2;
     icy = g->icon_y;
-    host_draw_code_ml_icon(h, b, HOST_CODE_ML_DOWN, icx, icy, icon_size, s,
-                           c, g->pane_x0, g->row_y0, g->pane_x1, g->row_y1);
+    host_draw_code_ml_icon(h, b, HOST_CODE_ML_DOWN, 0, icx, icy, icon_size,
+                           s, c, g->pane_x0, g->row_y0, g->pane_x1,
+                           g->row_y1);
   }
   (void)focused;
 }
@@ -17551,7 +17555,8 @@ uint64_t host_view_visual_hash(const Host *h) {
     ph = host_visual_hash_i64(ph, ae->context_limit);
     ph = host_visual_hash_str(ph, ae->status);
     ph = host_visual_hash_i64(ph, ae->prompt_active);
-    ph = host_visual_hash_i64(ph, h->code_thinking_mode);
+    ph = host_visual_hash_i64(
+        ph, host_code_thinking_mode_for_entry(h, ae));
     ph = host_visual_hash_i64(ph, host_code_time_hover_row(h));
     ph = host_visual_hash_str(ph, ae->listing_path);
     ph = host_visual_hash_str(ph, ae->listing_header_icon);
@@ -18497,6 +18502,7 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
         pbase = host_visual_hash_i64(pbase, pml_g.dir_seg_hover);
         pbase = host_visual_hash_i64(pbase, pml_g.code_controls);
         pbase = host_visual_hash_i64(pbase, pml_g.code_hover);
+        pbase = host_visual_hash_i64(pbase, pml_g.code_thinking_mode);
         pbase = host_visual_hash_i64(pbase,
                                      host_code_modeline_hit_at(h,
                                          h->pointer_x, h->pointer_y,
@@ -18614,7 +18620,8 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
       pbase = host_visual_hash_i64(pbase, ae->context_limit);
       pbase = host_visual_hash_str(pbase, ae->status);
       pbase = host_visual_hash_i64(pbase, ae->prompt_active);
-      pbase = host_visual_hash_i64(pbase, h->code_thinking_mode);
+      pbase = host_visual_hash_i64(
+          pbase, host_code_thinking_mode_for_entry(h, ae));
       pbase = host_visual_hash_i64(pbase, host_code_time_hover_row(h));
       if (ae->has_processes)
         pbase = host_visual_hash_i64(pbase,
