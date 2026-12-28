@@ -366,6 +366,22 @@ const selFill = count(opened, 0, 25, opened.w, opened.h - 20, isSel)
 check(headerInk > 400, 'summary/column header ink missing: ' + headerInk)
 check(tableInk > 600, 'process table row ink missing: ' + tableInk)
 check(selFill > 800, 'selected row highlight missing: ' + selFill)
+function dominant(img, y0, y1) {
+  const counts = new Map()
+  for (let y = y0; y < y1; y++)
+    for (let x = 0; x < img.w; x++) {
+      const i = (y * img.w + x) * 3
+      const k = img.data[i] + ',' + img.data[i + 1] + ',' + img.data[i + 2]
+      counts.set(k, (counts.get(k) || 0) + 1)
+    }
+  let best = '', n = 0
+  for (const [k, v] of counts) if (v > n) { best = k; n = v }
+  return { color: best, count: n }
+}
+const summaryBg = dominant(opened, 25, 25 + 7 * rowH)
+const columnHeaderBg = dominant(opened, 25 + 7 * rowH, 25 + 8 * rowH)
+check(columnHeaderBg.count > 500 && columnHeaderBg.color !== summaryBg.color,
+  'column header status_bg fill missing: ' + columnHeaderBg.color + ' vs ' + summaryBg.color)
 
 function bytes(path) { return Fs.readFileSync(path) }
 function differ(a, b) { return !bytes(Path.join(stepDir, a)).equals(bytes(Path.join(stepDir, b))) }

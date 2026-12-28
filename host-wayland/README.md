@@ -7032,8 +7032,10 @@ us, sy, ni, id, wa, hi, si, st` line per sampled CPU with aggregate fallback;
 `MiB Mem : ... buff/cache`; `MiB Swap: ... avail Mem`; compact `state`/error/
 `trich` attribution line; toggles below), sortable column header (`PID USER PR
 NI VIRT RES SHR S %CPU %MEM TIME+ COMMAND` plus trailing attribution columns
-when pane width allows) with active sort direction marker, windowed table rows
-from the service payload (header rows count as pane viewport overhead for
+when pane width allows) with active sort direction marker and a `status_bg`
+fill band across the content width (matching Assist/Dir header fills),
+windowed table rows from the service payload (header rows count as pane
+viewport overhead for
 scroll/window geometry, never selectable process rows), cursor highlight on the
 selected row, and a redacted placeholder for unauthorized/off connections.
 Owner follow-up 2026-12-24: focused key `1` / processes-scoped `top toggle cpu

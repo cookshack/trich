@@ -1178,6 +1178,9 @@ void host_processes_draw_pane(Host *h, ShmBuffer *b,
       while (used > 0 && header[used - 1] == ' ')
         used--;
       header[used] = '\0';
+      if (clip_bottom > row_top && text_x1 > text_x0)
+        buf_fill_color(b, text_x0, row_top, text_x1, clip_bottom,
+                       pal->status_bg);
       if (clip_bottom > row_top)
         draw_text_run(h, b, header, strlen(header), (double)text_x0,
                       (double)row_top + (double)h->ascent_px, text_x0, row_top,
