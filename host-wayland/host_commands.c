@@ -3464,6 +3464,7 @@ int host_dir_link_submit(Host *h, const char *source,
   }
   snprintf(target, sizeof(target), "%s", h->host_prompt_target);
   snprintf(view, sizeof(view), "%s", h->host_prompt_view);
+  host_prompt_history_add(h, dest);
   host_prompt_clear(h, "submit");
   if (!target[0]) {
     host_dir_op_log(h, "link", source, dest, "", "", 0, 0, "",

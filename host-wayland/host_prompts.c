@@ -4140,6 +4140,13 @@ static int host_prompt_is_code_kind(const Host *h) {
 }
 
 
+static int host_prompt_is_dir_history_kind(const Host *h) {
+  return h && (strcmp(h->host_prompt_kind, "dir-link") == 0 ||
+               strcmp(h->host_prompt_kind, "dir-rename") == 0 ||
+               strcmp(h->host_prompt_kind, "dir-copy") == 0);
+}
+
+
 static char (*host_prompt_history_table(Host *h, int *count))[2048] {
   if (strcmp(h->host_prompt_kind, "compile") == 0) {
     *count = h->host_compile_history_count;
@@ -4148,6 +4155,10 @@ static char (*host_prompt_history_table(Host *h, int *count))[2048] {
   if (strcmp(h->host_prompt_kind, "vc-log-search") == 0) {
     *count = h->host_vc_log_history_count;
     return h->host_vc_log_history;
+  }
+  if (host_prompt_is_dir_history_kind(h)) {
+    *count = h->host_dir_history_count;
+    return h->host_dir_history;
   }
   *count = h->host_shell_history_count;
   return h->host_shell_history;
@@ -4169,6 +4180,10 @@ void host_prompt_history_add(Host *h, const char *command) {
     hist = h->host_vc_log_history;
     count = &h->host_vc_log_history_count;
   }
+  else if (host_prompt_is_dir_history_kind(h)) {
+    hist = h->host_dir_history;
+    count = &h->host_dir_history_count;
+  }
   else {
     hist = h->host_shell_history;
     count = &h->host_shell_history_count;
@@ -4187,7 +4202,8 @@ static void host_prompt_history_recall(Host *h, int dir) {
   char (*hist)[2048];
   int count;
 
-  if (!host_prompt_is_command_prompt(h))
+  if (!host_prompt_is_command_prompt(h) &&
+      !host_prompt_is_dir_history_kind(h))
     return;
   hist = host_prompt_history_table(h, &count);
   if (count <= 0)
@@ -5003,6 +5019,12 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
       snprintf(h->host_prompt_placeholder, sizeof(h->host_prompt_placeholder),
                "%s", h->host_code_history[0]);
   }
+  else if (strcmp(h->host_prompt_kind, "dir-link") == 0 &&
+           h->host_dir_history_count > 0 && h->host_dir_history[0][0]) {
+    /* Bred Prompt.ask({hist}) shows the newest history entry as placeholder. */
+    snprintf(h->host_prompt_placeholder, sizeof(h->host_prompt_placeholder),
+             "%s", h->host_dir_history[0]);
+  }
   if (h->svc && h->host_prompt_kind[0] &&
       (strcmp(h->host_prompt_kind, "compile") == 0 ||
        strcmp(h->host_prompt_kind, "shell") == 0)) {
@@ -5058,7 +5080,8 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
   host_execute_selection_reset(h);
   host_pending_clear(h, "prompt_open");
   host_prompt_log(h, "open");
-  if (host_prompt_is_code_kind(h)) {
+  if (host_prompt_is_code_kind(h) ||
+      strcmp(h->host_prompt_kind, "dir-link") == 0) {
     printf("info host_prompt_placeholder active=1 kind=%s present=%d len=%zu\n",
            h->host_prompt_kind,
            h->host_prompt_placeholder[0] ? 1 : 0,
@@ -8327,6 +8350,7 @@ int host_prompt_submit(Host *h) {
         json_escape_string(h->host_prompt_view, esc3, sizeof(esc3)) != 0)
       return 0;
     snprintf(namebuf, sizeof(namebuf), "%s", h->host_prompt_text);
+    host_prompt_history_add(h, h->host_prompt_text);
     snprintf(fields, sizeof(fields),
              "\"action\":\"%s\",\"from\":\"%s\",\"to\":\"%s\"%s%s",
              action, esc1, esc2,
@@ -9309,6 +9333,18 @@ int host_prompt_key(Host *h, const char *seq) {
     if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
         strcmp(seq, "A-n") == 0) {
       host_code_history_recall(h, 1);
+      return 1;
+    }
+  }
+  if (host_prompt_is_dir_history_kind(h)) {
+    if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
+        strcmp(seq, "A-p") == 0) {
+      host_prompt_history_recall(h, -1);
+      return 1;
+    }
+    if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
+        strcmp(seq, "A-n") == 0) {
+      host_prompt_history_recall(h, 1);
       return 1;
     }
   }

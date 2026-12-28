@@ -149,6 +149,13 @@ key C-u
 text u+r,u
 key Enter
 key Escape
+dir reveal $HDO_WORK/visible.txt
+key l
+key Up
+key Escape
+key r
+key Up
+key Escape
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
@@ -177,14 +184,15 @@ const work = process.env.HDO_WORK
 const wesc = work.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const steps = {}
 const blank = () => ({
-  reqs: [], prompts: [], errors: [], statuses: [], listings: [],
-  responses: [], dirresp: [], dirops: [], results: [], commands: [],
-  list: [], pending: []
+  reqs: [], prompts: [], placeholders: [], errors: [], statuses: [],
+  listings: [], responses: [], dirresp: [], dirops: [], results: [],
+  commands: [], list: [], pending: []
 })
 let pending = blank()
 for (const line of lines) {
   if (line.startsWith('info window_request ')) pending.reqs.push(line)
   else if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_prompt_placeholder ')) pending.placeholders.push(line)
   else if (line.startsWith('info host_prompt_error ')) pending.errors.push(line)
   else if (line.startsWith('info host_status ')) pending.statuses.push(line)
   else if (line.startsWith('info service_listing ')) pending.listings.push(line)
@@ -238,7 +246,7 @@ function eq(got, want, msg) {
 function req(n, re, desc) {
   one(step(n).reqs, re, desc || ('step ' + n + ' request'))
 }
-const lastStep = 92
+const lastStep = 99
 for (let n = 1; n <= lastStep; n++) {
   const st = step(n)
   const m = st.line.match(/response_ok=(\d+) response_code=([^ ]*)/)
@@ -490,6 +498,19 @@ one(step(91).results, /host_prompt_result kind=dir-chmod action=submit target="[
 one(step(91).dirops, /host_dir_op action=chmod source=prompt target="[^"]*\/visible\.txt" mode=u\+r,u .*response_ok=0 code=invalid_request/, 'chmod invalid_request host_dir_op')
 one(step(92).prompts, /host_prompt active=1 kind=dir-chmod target=[^ ]*\/visible\.txt .*event=cancel$/, 'chmod reopened prompt Escape')
 none(step(92).reqs, /op=dir /, 'chmod reopened cancel no request')
+
+// Dir history: link submits record the raw destination, the next link prompt
+// shows the newest entry as placeholder and Up/Down recall it; copy/rename
+// share the same Bred `dir` history.
+one(step(94).prompts, /host_prompt active=1 kind=dir-link target=[^ ]*\/visible\.txt .*text="" event=open$/, 'link history prompt reopen')
+one(step(94).placeholders, /^info host_prompt_placeholder active=1 kind=dir-link present=1 len=10$/, 'link history placeholder newest')
+one(step(95).prompts, /host_prompt active=1 kind=dir-link .*text="linked\.txt" event=history$/, 'link Up recalls history')
+one(step(96).prompts, /host_prompt active=1 kind=dir-link .*event=cancel$/, 'link history recall Escape')
+req(93, /op=dir .*"action":"reveal","path":"[^"]*\/visible\.txt"/, 'reveal visible for link history')
+one(step(97).prompts, /host_prompt active=1 kind=dir-rename target=[^ ]*\/visible\.txt .*event=open$/, 'rename history prompt open')
+one(step(98).prompts, /host_prompt active=1 kind=dir-rename .*text="linked\.txt" event=history$/, 'rename shares dir history')
+one(step(99).prompts, /host_prompt active=1 kind=dir-rename .*event=cancel$/, 'rename history recall Escape')
+none(step(99).reqs, /op=dir .*"action":"(link|rename)"/, 'history recall Escaped without op')
 
 // Actual filesystem effects.
 const mode = p => fs.statSync(path.join(work, p)).mode & 0o777

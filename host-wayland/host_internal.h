@@ -2304,6 +2304,10 @@ struct Host {
   int host_shell_history_count;
   char host_compile_history[32][2048];
   int host_compile_history_count;
+  /* Bred Dir history: one shared in-window history for dir link/copy/rename
+   * prompts (newest first; raw entered paths, never persisted/logged). */
+  char host_dir_history[32][2048];
+  int host_dir_history_count;
   /* VC log pickaxe search prompt history (bounded; term redacted in logs). */
   char host_vc_log_history[32][2048];
   int host_vc_log_history_count;
