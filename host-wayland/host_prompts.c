@@ -1637,10 +1637,21 @@ static int host_send_session_focus(Host *h, const char *action,
   if (json_escape_string(session_id, esc, sizeof(esc)) != 0)
     return 0;
   id = service_client_next_id(h->svc);
-  n = snprintf(line, sizeof(line),
-               "{\"v\":1,\"id\":\"w%d\",\"op\":\"focus\",\"session\":\"%s\","
-               "\"base_seq\":%d,\"source\":\"window\",\"actor\":\"window\"}",
-               id, esc, sent_base);
+  /* Most-recent-agent focus is an idempotent switch computed from the
+   * current snapshot; a busy Code session can publish stream events that bump
+   * service seq before this request lands, and a stale base_seq would turn
+   * A-g a into a conflict no-op that leaves the same buffer focused. Omit
+   * base_seq for this action (all other focus paths keep conflict checks). */
+  if (action && strcmp(action, "most-recent-agent") == 0)
+    n = snprintf(line, sizeof(line),
+                 "{\"v\":1,\"id\":\"w%d\",\"op\":\"focus\",\"session\":\"%s\","
+                 "\"source\":\"window\",\"actor\":\"window\"}",
+                 id, esc);
+  else
+    n = snprintf(line, sizeof(line),
+                 "{\"v\":1,\"id\":\"w%d\",\"op\":\"focus\",\"session\":\"%s\","
+                 "\"base_seq\":%d,\"source\":\"window\",\"actor\":\"window\"}",
+                 id, esc, sent_base);
   if (n < 0 || (size_t)n >= sizeof(line)) {
     fprintf(stderr, "host: service request too large\n");
     return 0;

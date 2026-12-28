@@ -1687,7 +1687,10 @@ M5 host cockpit (M5-T3, pure service client):
   host-local ASCII/Describe Key overlay over a Code pane: it switches to the
   target agent and closes the overlay instead of reporting the hidden Code
   buffer's `Only agent` state), and yells `Run an agent first`/`Only agent`
-  without mutating focus when none or only the focused agent exists, `s`/`skip question or stop` skips a pending Code
+  without mutating focus when none or only the focused agent exists (its
+  focus request omits `base_seq` because busy Code event streams can bump
+  service seq between snapshot and key, which previously turned A-g a into a
+  conflict no-op that stayed on the same buffer), `s`/`skip question or stop` skips a pending Code
   question or presses twice within 5s to confirm
   `code-interrupt` for the focused session/lane (first press yells "Again to
   stop agent", second stops that exact session), `y`/`n` are Bred's `yes`/`no` commands: a pending Code permission first

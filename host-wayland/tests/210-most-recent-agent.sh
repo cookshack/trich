@@ -169,6 +169,89 @@ shell-wait 3000
 key A-g a'
 stop_service
 
+# ---- Race regression: while the host is blocked reading the script fifo, a
+# live agent update bumps service seq. The stale-snapshot A-g a focus must
+# still switch (most-recent-agent focus omits the stale base_seq guard) rather
+# than turning into a conflict no-op that leaves the same Code buffer focused.
+MRA_RACE="$MRA_DIR/race"
+start_service "$MRA_RACE" "$MRA_FIXTURE" ctx-host-mra-race
+mkdir -p "$MRA_RACE/steps"
+cat >"$MRA_RACE/bump.jsonl" <<'EOF'
+{"op":"hello"}
+{"op":"raw","request":{"op":"focus","session":"ses_a"}}
+EOF
+mkfifo "$MRA_RACE/live.fifo"
+HOME="$MRA_RACE/work" XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
+  timeout 30 "$BIN" --socket "$MRA_RACE/runtime/context.sock" \
+  --token-file "$MRA_RACE/runtime/token" --role edit --work "$MRA_RACE/work" \
+  --profile-config "$MRA_PROFILE" --exit-after-ready \
+  --script "$MRA_RACE/live.fifo" --ppm "$MRA_RACE/frame.ppm" \
+  --ppm-step-dir "$MRA_RACE/steps" --width 800 --height 400 --no-syntax \
+  >"$MRA_RACE/out" 2>"$MRA_RACE/err" &
+HPID=$!
+HLIVE_PID=$HPID
+exec 3<>"$MRA_RACE/live.fifo"
+wait_mra_race_step() {
+  want=$1
+  tries=0
+  while ! grep -q "^info script_step index=$want " "$MRA_RACE/out" 2>/dev/null; do
+    if ! kill -0 "$HPID" 2>/dev/null; then
+      echo "test: 210 race host exited before step $want" >&2
+      cat "$MRA_RACE/out" "$MRA_RACE/err" >&2 || true
+      exit 1
+    fi
+    tries=$((tries + 1))
+    if [ "$tries" -ge 200 ]; then
+      echo "test: 210 race host timed out waiting for step $want" >&2
+      cat "$MRA_RACE/out" "$MRA_RACE/err" >&2 || true
+      exit 1
+    fi
+    sleep 0.05
+  done
+}
+printf 'focus ses_a\n' >&3
+wait_mra_race_step 1
+node "$AGENT_CLI" --socket "$MRA_RACE/runtime/context.sock" \
+  --token-file "$MRA_RACE/runtime/token" --role edit \
+  --source agent --actor mra-race --session ses_mra_race \
+  <"$MRA_RACE/bump.jsonl" >"$MRA_RACE/bump.out" 2>"$MRA_RACE/bump.err"
+grep -q '"ok":true' "$MRA_RACE/bump.out" || {
+  echo "test: 210 race seq-bump agent update failed" >&2
+  cat "$MRA_RACE/bump.out" "$MRA_RACE/bump.err" >&2 || true
+  exit 1
+}
+printf 'key A-g a\n' >&3
+wait_mra_race_step 2
+exec 3>&-
+set +e
+wait "$HPID"
+rc=$?
+set -e
+HPID=""
+HLIVE_PID=""
+if [ "$rc" -ne 0 ]; then
+  echo "test: 210 race host exited $rc" >&2
+  cat "$MRA_RACE/out" "$MRA_RACE/err" >&2 || true
+  exit 1
+fi
+grep -q '^info host_code_most_recent_agent session=ses_a .*result=switched ok=1 no_mutation=0 source=key$' "$MRA_RACE/out" || {
+  echo "test: 210 race A-g a did not switch after seq bump" >&2
+  grep -E 'most_recent_agent|service_focus|service_response' "$MRA_RACE/out" >&2 || true
+  exit 1
+}
+grep -q '^info service_focus action=most-recent-agent .*ok=1 .*no_mutation=0 source=window actor=window$' "$MRA_RACE/out" || {
+  echo "test: 210 race A-g a focus failed after seq bump" >&2
+  grep -E 'most_recent_agent|service_focus|service_response' "$MRA_RACE/out" >&2 || true
+  exit 1
+}
+if grep -q 'response_code=conflict\|code=conflict' "$MRA_RACE/out"; then
+  echo "test: 210 race A-g a hit stale-seq conflict" >&2
+  grep -E 'conflict|most_recent_agent|service_focus' "$MRA_RACE/out" >&2 || true
+  exit 1
+fi
+stop_service
+echo "test: 210 A-g a stale-seq race switches PASS"
+
 node - "$MRA_EMPTY/out" "$MRA_MULTI/out" "$MRA_ALL/out" <<'NODE'
 const fs = require('fs')
 const emptyLines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
