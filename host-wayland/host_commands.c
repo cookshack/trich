@@ -4165,17 +4165,91 @@ static int host_code_main_tab(Host *h, const ServiceViewEntry *e) {
  * is kept while the focused Code view stays on the last target; manually
  * focusing another view rebuilds it from the shared MRU ring. No agents yells
  * "Run an agent first"; a lone focused agent yells "Only agent". */
-static int host_code_agent_visible_in_pane(const ServiceView *v,
-                                           const char *view_id) {
+/* Bred mostRecentAgents holds Code buffers, not per-subagent tabs/lane
+ * views. Each main Code view is one buffer; a lane view maps back to its
+ * parent main buffer. */
+static int host_code_entry_is_main_buffer(const ServiceViewEntry *e) {
+  return e && host_entry_is_code(e) && e->session_id && e->session_id[0] &&
+         !(e->lane && strcmp(e->lane, "subagent") == 0);
+}
+
+static const ServiceViewEntry *host_code_main_buffer_for(
+    const ServiceView *v, const ServiceViewEntry *e) {
   int i;
 
-  if (!v || !view_id || !view_id[0])
+  if (!v || !host_entry_is_code(e) || !e->session_id || !e->session_id[0])
+    return NULL;
+  if (host_code_entry_is_main_buffer(e))
+    return e;
+  if (e->parent_session_id && e->parent_session_id[0]) {
+    for (i = 0; i < v->n_entries; i++) {
+      const ServiceViewEntry *p = &v->entries[i];
+
+      if (host_code_entry_is_main_buffer(p) &&
+          strcmp(p->session_id, e->parent_session_id) == 0)
+        return p;
+    }
+  }
+  return NULL;
+}
+
+static int host_code_agent_visible_in_pane(const ServiceView *v,
+                                           const ServiceViewEntry *main) {
+  int i;
+
+  if (!v || !main || !main->id || !main->id[0])
     return 0;
   for (i = 0; i < v->n_panes; i++) {
-    if (v->panes[i].view && strcmp(v->panes[i].view, view_id) == 0)
+    const ServiceViewEntry *pe;
+
+    if (!v->panes[i].view || !v->panes[i].view[0])
+      continue;
+    if (strcmp(v->panes[i].view, main->id) == 0)
+      return 1;
+    pe = service_view_find_entry(v, v->panes[i].view);
+    if (pe && host_entry_is_code(pe) && pe->lane &&
+        strcmp(pe->lane, "subagent") == 0 && pe->parent_session_id &&
+        main->session_id &&
+        strcmp(pe->parent_session_id, main->session_id) == 0)
       return 1;
   }
   return 0;
+}
+
+/* Record the active main Code buffer (mapped through lanes) in Bred
+ * mostRecentAgents order: most recently looked-at first. */
+void host_code_agent_recent_observe(Host *h) {
+  const ServiceView *v;
+  const ServiceViewEntry *ae;
+  const ServiceViewEntry *main;
+  int i;
+  int found = -1;
+
+  if (!h || !h->svc)
+    return;
+  v = service_client_view(h->svc);
+  ae = service_active_entry(v);
+  main = host_code_main_buffer_for(v, ae);
+  if (!main || !main->id || !main->id[0])
+    return;
+  for (i = 0; i < h->code_agent_recent_count; i++) {
+    if (strcmp(h->code_agent_recent[i], main->id) == 0) {
+      found = i;
+      break;
+    }
+  }
+  if (found == 0)
+    return;
+  if (found < 0) {
+    if (h->code_agent_recent_count < HOST_CODE_AGENT_CYCLE_CAP)
+      h->code_agent_recent_count++;
+    found = h->code_agent_recent_count - 1;
+  }
+  for (i = found; i > 0; i--)
+    memcpy(h->code_agent_recent[i], h->code_agent_recent[i - 1],
+           HOST_CODE_AGENT_VIEW_CAP);
+  snprintf(h->code_agent_recent[0], HOST_CODE_AGENT_VIEW_CAP, "%s",
+           main->id);
 }
 
 static void host_code_agent_add_id(char ids[][HOST_CODE_AGENT_VIEW_CAP],
@@ -4220,16 +4294,20 @@ static void host_code_agent_cycle_start(Host *h, const ServiceView *v,
 
   if (!h || !v)
     return;
-  for (i = 0; i < v->n_ring; i++) {
-    const ServiceViewEntry *e = service_view_find_entry(v, v->ring[i]);
+  /* Bred recent order: buffers the user actually looked at, newest first,
+   * then never-shown open buffers seeded in creation/entry order (Bred
+   * seedAgents). Do not use service ring creation order for unseen views. */
+  for (i = 0; i < h->code_agent_recent_count; i++) {
+    const ServiceViewEntry *e =
+        service_view_find_entry(v, h->code_agent_recent[i]);
 
-    if (host_entry_is_code(e) && e->session_id && e->session_id[0])
+    if (host_code_entry_is_main_buffer(e))
       host_code_agent_add_id(order, &count, e->id);
   }
   for (i = 0; i < v->n_entries; i++) {
     const ServiceViewEntry *e = &v->entries[i];
 
-    if (host_entry_is_code(e) && e->session_id && e->session_id[0])
+    if (host_code_entry_is_main_buffer(e))
       host_code_agent_add_id(order, &count, e->id);
   }
   if (cur_id && cur_id[0]) {
@@ -4243,9 +4321,12 @@ static void host_code_agent_cycle_start(Host *h, const ServiceView *v,
   if (cur_idx >= 0)
     host_code_agent_rotate(order, count, cur_idx + 1);
   for (i = 0; i < count; i++) {
+    const ServiceViewEntry *ce;
+
     if (cur_id && cur_id[0] && strcmp(order[i], cur_id) == 0)
       continue;
-    if (!host_code_agent_visible_in_pane(v, order[i])) {
+    ce = service_view_find_entry(v, order[i]);
+    if (!host_code_agent_visible_in_pane(v, ce)) {
       start = i;
       break;
     }
@@ -4273,7 +4354,7 @@ static void host_code_agent_cycle_prune(Host *h, const ServiceView *v) {
     const ServiceViewEntry *e =
         service_view_find_entry(v, h->code_agent_cycle[i]);
 
-    if (!host_entry_is_code(e) || !e->session_id || !e->session_id[0]) {
+    if (!host_code_entry_is_main_buffer(e)) {
       if (i < idx)
         idx--;
       continue;
@@ -4352,10 +4433,15 @@ static int host_code_most_recent_agent(Host *h) {
    * current buffer even when layered over a Code view: A-g a switches to
    * the target agent and dismisses the overlay instead of reporting the
    * hidden Code buffer's "Only agent" state. */
-  if (!util_overlay && host_entry_is_code(ae) && ae->session_id &&
-      ae->session_id[0]) {
-    snprintf(cur_session, sizeof(cur_session), "%s", ae->session_id);
-    snprintf(cur_view, sizeof(cur_view), "%s", ae->id ? ae->id : "");
+  if (!util_overlay) {
+    const ServiceViewEntry *cur_main = host_code_main_buffer_for(v, ae);
+
+    if (cur_main) {
+      snprintf(cur_session, sizeof(cur_session), "%s",
+               cur_main->session_id ? cur_main->session_id : "");
+      snprintf(cur_view, sizeof(cur_view), "%s",
+               cur_main->id ? cur_main->id : "");
+    }
   }
   if (h->code_agent_cycle_count > 0 &&
       strcmp(h->code_agent_cycle_last, cur_view) == 0)
@@ -4390,8 +4476,7 @@ static int host_code_most_recent_agent(Host *h) {
   next_idx = (idx + 1) % h->code_agent_cycle_count;
   snprintf(tgt_view, sizeof(tgt_view), "%s", h->code_agent_cycle[idx]);
   ce = service_view_find_entry(v, tgt_view);
-  if (!ce || !host_entry_is_code(ce) || !ce->session_id ||
-      !ce->session_id[0]) {
+  if (!ce || !host_code_entry_is_main_buffer(ce)) {
     h->code_agent_cycle_count = 0;
     h->code_agent_cycle_index = 0;
     h->code_agent_cycle_last[0] = '\0';

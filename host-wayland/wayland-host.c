@@ -998,6 +998,7 @@ int host_pump_service(Host *h, int timeout_ms, int wait_idle) {
   view_t = now_ms();
   host_input_pump(h, poll_t, view_t);
   host_code_thinking_sync(h);
+  host_code_agent_recent_observe(h);
   host_cursor_refresh(h, "service");
   host_latency_pump_end(h, pump_t0, poll_t, view_t, view_updated, external);
   return 0;

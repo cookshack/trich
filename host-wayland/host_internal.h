@@ -2433,6 +2433,10 @@ struct Host {
   int code_agent_cycle_count;
   int code_agent_cycle_index;
   char code_agent_cycle_last[HOST_CODE_AGENT_VIEW_CAP];
+  /* Bred mostRecentAgents equivalent: main Code buffer views in order last
+   * looked at (active view changes), never-shown open buffers seeded after. */
+  char code_agent_recent[HOST_CODE_AGENT_CYCLE_CAP][HOST_CODE_AGENT_VIEW_CAP];
+  int code_agent_recent_count;
   /* Window-only two-press `s` stop confirmation (Bred skipQuestionOrStop):
    * first press arms the focused Code session for 5s; the second interrupts
    * that exact session. Never persisted or logged with paths/secrets. */
@@ -4020,6 +4024,7 @@ void host_code_new_session_extra(const Host *h, char *out, size_t cap);
 void host_code_defaults_apply_option(Host *h, const HostOption *o);
 void host_code_defaults_load_options(Host *h);
 void host_code_initial_prompt(Host *h);
+void host_code_agent_recent_observe(Host *h);
 void host_code_thinking_sync(Host *h);
 int host_code_thinking_mode_for_entry(const Host *h,
                                       const ServiceViewEntry *e);

@@ -325,27 +325,31 @@ function agentLine(session, targetSession, result, source, ok, noMutation) {
 }
 
 // Step 6: from B with split panes A (left, visible) and B (right, active),
-// MRU after B is A; because A is already visible the off-screen lane L wins.
+// Bred recent order after B is A; because A is already visible, the next
+// main Code buffer C (seeded open buffer; lane L is not a separate buffer)
+// is preferred.
 oneStep(6, /^info profile_binding key="A-g a" command="most recent agent" source=key$/, 'profile A-g a dispatch')
-oneStep(6, agentLine('ses_b', 'ses_l', 'switched', 'key', 1, 0), 'visible A skipped for off-screen L')
-oneStep(6, /^info window_request .* op=focus .*fields="session":"ses_l"$/, 'focus request to lane L')
-oneStep(6, /^info service_focus action=most-recent-agent session=ses_l .*ok=1/, 'service focus lane L')
+oneStep(6, agentLine('ses_b', 'ses_c', 'switched', 'key', 1, 0), 'visible A skipped for off-screen C buffer')
+oneStep(6, /^info window_request .* op=focus .*fields="session":"ses_c"$/, 'focus request to C buffer')
+oneStep(6, /^info service_focus action=most-recent-agent session=ses_c .*ok=1/, 'service focus C buffer')
 noneStep(6, / op=focus .*fields="ses_a"$/, 'visible A not focused')
+noneStep(6, / op=focus .*fields="ses_l"$/, 'subagent lane not treated as separate buffer')
 
-// Steps 7-8: fixed cycle snapshot continues L -> C -> B (not MRU ping-pong).
-oneStep(7, agentLine('ses_l', 'ses_c', 'switched', 'key', 1, 0), 'cycle continues to C')
-oneStep(8, agentLine('ses_c', 'ses_b', 'switched', 'key', 1, 0), 'cycle continues to B')
+// Steps 7-8: fixed cycle snapshot continues C -> B -> A (not MRU ping-pong).
+oneStep(7, agentLine('ses_c', 'ses_b', 'switched', 'key', 1, 0), 'cycle continues to B')
+oneStep(8, agentLine('ses_b', 'ses_a', 'switched', 'key', 1, 0), 'cycle continues to A')
 
-// Step 10: manual focus C changes current, so the command restarts from MRU:
-// C -> B (B is detached/off-screen; A remains visible in the left pane).
+// Step 10: manual focus C changes current, so the command restarts from Bred
+// looked-at MRU order [C, A, B] and switches to the most recent other buffer A.
 oneStep(10, /^info host_command kind=execute command="most recent agent" source=direct context=service ok=1 result=ok /, 'command run dispatch')
-oneStep(10, agentLine('ses_c', 'ses_b', 'switched', 'direct', 1, 0), 'manual focus restarts cycle to B')
-oneStep(10, /^info service_focus action=most-recent-agent session=ses_b .*ok=1/, 'service focus B')
+oneStep(10, agentLine('ses_c', 'ses_a', 'switched', 'direct', 1, 0), 'manual focus restarts cycle to most recent other buffer A')
+oneStep(10, /^info service_focus action=most-recent-agent session=ses_a .*ok=1/, 'service focus A')
 
 // Step 12: from a non-Code editable buffer the focused agent is empty and
-// the command switches the active pane to the newest off-screen Code agent B.
-oneStep(12, /^info host_code_most_recent_agent session= view= target_session=ses_b target_view=\S+ result=switched ok=1 no_mutation=0 source=key$/, 'non-Code current switches to B')
-oneStep(12, /^info window_request .* op=focus .*fields="session":"ses_b"$/, 'non-Code focus request to B')
+// the command switches the active pane to the most recently looked-at Code
+// buffer A (not a never-looked buffer or lane).
+oneStep(12, /^info host_code_most_recent_agent session= view= target_session=ses_a target_view=\S+ result=switched ok=1 no_mutation=0 source=key$/, 'non-Code current switches to most recent looked-at buffer A')
+oneStep(12, /^info window_request .* op=focus .*fields="session":"ses_a"$/, 'non-Code focus request to A')
 
 if (count(multiLines, /^info host_code_most_recent_agent /) !== 5)
   fail('expected five multi-run most_recent_agent logs, got ' + count(multiLines, /^info host_code_most_recent_agent /))
