@@ -663,6 +663,7 @@ func TestProcessesCmdlineRedactionAndBounds(t *testing.T) {
 		{"relative-path", []byte("prog\x00./some/relative/path/to/file.txt"), "prog ./some/relative/path/to/file.txt"},
 		{"path-with-keywords", []byte("prog\x00/home/matt/.local/state/opencode/session/token/file"), "prog /home/matt/.local/state/opencode/session/token/file"},
 		{"ordinary-words", []byte("prog\x00--author=alice\x00monkey\x00--bypass"), "prog --author=alice monkey --bypass"},
+		{"lowercase-long", []byte("prog\x00--label=" + strings.Repeat("z", 120)), "prog --label=" + strings.Repeat("z", 120)},
 		{"sensitive-key-path", []byte("prog\x00--token-file=/home/matt/.local/state/opencode/token"), "prog --token-file=[redacted]"},
 		{"private-key", []byte("prog\x00--private-key=/tmp/x"), "prog --private-key=[redacted]"},
 		{"control-invalid", []byte("prog\x00a\x01b\xffc"), "prog a?b?c"},

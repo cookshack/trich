@@ -1210,7 +1210,7 @@ func procValueLooksSecret(val string) (redacted bool) {
 		return false
 	}
 	// Padded standard base64 credential.
-	if len(v) >= 16 && len(v)%4 == 0 {
+	if len(v) >= 16 && len(v)%4 == 0 && strings.HasSuffix(v, "=") {
 		padded := strings.TrimRight(v, "=")
 		if len(padded) >= 14 && len(v)-len(padded) <= 2 && isProcBase64Chars(padded) {
 			return true
