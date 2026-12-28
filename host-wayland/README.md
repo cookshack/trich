@@ -348,7 +348,8 @@ no new dependencies.
   restarts, draft save/restore, duplicate suppression, empty/cancel/
   service-error behavior, shell/compile isolation,
   save-as/open-file A-b/M-b/A-f/M-f/C-k, and host prompt C-y paste covering
-  internal/kill-ring precedence, single-line normalization, UTF-8 cursor
+  internal/kill-ring precedence, single-line normalization vs multiline
+  Code-prompt line-break preservation and panel growth, UTF-8 cursor
   movement/cap-safe truncation, no-service-event paste and secret-safe logs).
 - `tests/133-dir-root.sh` — host root/absolute Dir navigation coverage:
   `C-x d` submit `/` opens the filesystem root Dir (not blank) with `Dir /`
@@ -1439,10 +1440,14 @@ M5 host cockpit (M5-T3, pure service client):
   host clipboard precedence: incoming Wayland selection offer first, then the
   internal clipboard/kill-ring mirror, then the transient prompt kill-ring
   fallback (`origin=wayland|kill-ring|internal|prompt-kill-ring|none`);
-  incoming text is normalized to one line (CR/LF/TAB/ASCII+C1 controls
-  collapse to a single space, invalid UTF-8 bytes become `?`) and truncated
-  to the 2047-byte prompt cap without splitting a UTF-8 sequence, inserted at
-  the cursor, and logged only as
+  incoming text is normalized per prompt kind: single-line prompts
+  normalize to one line (CR/LF/TAB/ASCII+C1 controls collapse to a single
+  space), while multi-line Code Prompt/Steer and New Code Session title
+  prompts keep line breaks (LF/CRLF/CR normalize to LF so pasted text grows
+  the prompt panel like A-j/C-j newlines; TAB and other ASCII+C1 controls
+  still collapse to a single space; invalid UTF-8 bytes become `?`) and
+  truncated to the 2047-byte prompt cap without splitting a UTF-8 sequence,
+  inserted at the cursor, and logged only as
   `host_prompt_paste kind=... source=key origin=... action=paste ok=...
   bytes=... inserted=... truncated=...` with no content. Prompt
   copy/cut/cut-line/delete-word sync the existing host clipboard mirror
@@ -4946,9 +4951,11 @@ scroll or prompt/overlay precedence:
   path (output footer chrome remains a no-op).
 - Active editable prompts/overlays paste at the prompt cursor through the
   existing prompt-editor normalization/caps (control bytes normalized to
-  spaces, prompt text cap, invalid UTF-8 bytes fall back to `?`; no prompt
-  kill-ring fallback). Yes/no confirmations and non-editable pickers are
-  no-ops so middle click never activates y/n buttons.
+  spaces for single-line prompts; multi-line Code Prompt/Steer and New Code
+  Session title prompts preserve LF/CRLF/CR line breaks and grow the panel
+  like A-j/C-j; prompt text cap, invalid UTF-8 bytes fall back to `?`; no
+  prompt kill-ring fallback). Yes/no confirmations and non-editable pickers
+  are no-ops so middle click never activates y/n buttons.
 - While keyboard focused, active editable buffer selections (core, service
   legacy, and best-effort windowed when both endpoints lie inside an
   untruncated active window) are published as PRIMARY and stay available after

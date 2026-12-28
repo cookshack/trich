@@ -9,7 +9,8 @@ set -eu
 #     draft save/restore, reopen reset, cancel/empty-safe, service-error
 #     retention, cross-session/restart persistence), shared
 #     prompt editing (C-y clipboard paste with Wayland/internal precedence and
-#     no service events, CR/LF/TAB/control single-line normalization, UTF-8
+#     no service events, CRLF/CR-to-LF multiline preservation in Code prompts
+#     with panel growth, TAB/other controls single-line normalization, UTF-8
 #     cursor stepping and cap-safe truncation, A-b/M-b/A-f/M-f word movement,
 #     C-k kill-to-end with slice kill-ring/editor semantics, save-as/open-file prompt
 #     coverage), shell/compile history isolation, PPM/log/token/workspace
@@ -498,13 +499,14 @@ const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
 const steps = {}
 let pending = blank()
 function blank() {
-  return { prompts: [], cursors: [], pastes: [], reqs: [], events: [],
-           clip: [], histories: [] }
+  return { prompts: [], cursors: [], pastes: [], panels: [], reqs: [],
+           events: [], clip: [], histories: [] }
 }
 for (const line of lines) {
   if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
   else if (line.startsWith('info host_prompt_cursor ')) pending.cursors.push(line)
   else if (line.startsWith('info host_prompt_paste ')) pending.pastes.push(line)
+  else if (line.startsWith('info host_prompt_panel ')) pending.panels.push(line)
   else if (line.startsWith('info host_prompt_history ')) pending.histories.push(line)
   else if (line.startsWith('info window_request ')) pending.reqs.push(line)
   else if (line.startsWith('info window_event ')) pending.events.push(line)
@@ -538,9 +540,10 @@ one(step(8).prompts, /kind=code-prompt .*text="hello" event=edit$/, 'kill-ring p
 one(step(8).cursors, /kind=code-prompt cursor=5 len=5 text="hello" event=edit$/, 'kill-ring paste cursor')
 none(step(8).events, /C-y|yank-text/, 'prompt paste no service key/yank')
 none(step(8).reqs, /op=apply|op=code-prompt|op=code-steer/, 'prompt paste no request')
-one(step(12).pastes, /kind=code-prompt source=key origin=internal action=paste ok=1 bytes=15 inserted=15 truncated=0 cursor=15$/, 'control normalization paste')
-one(step(12).prompts, /kind=code-prompt .*text="line1 line2 end" event=edit$/, 'control normalization text')
-one(step(12).cursors, /kind=code-prompt cursor=15 len=15 text="line1 line2 end" event=edit$/, 'control normalization cursor')
+one(step(12).pastes, /kind=code-prompt source=key origin=internal action=paste ok=1 bytes=15 inserted=15 truncated=0 cursor=15$/, 'multiline paste log')
+one(step(12).prompts, /kind=code-prompt .*text="line1\\nline2 end" event=edit$/, 'multiline paste keeps newline, normalizes tab')
+one(step(12).cursors, /kind=code-prompt cursor=15 len=15 text="line1\\nline2 end" event=edit$/, 'multiline paste cursor')
+one(step(12).panels, /^info host_prompt_panel active=1 kind=code-prompt .*input_rows=2 .*cursor=15 .*input_line=1 /, 'multiline paste grows code prompt panel')
 none(step(12).events, /C-y|yank-text/, 'normalized paste no service event')
 one(step(18).pastes, /kind=code-prompt source=key origin=internal action=paste ok=1 bytes=8 inserted=8 truncated=0 cursor=9$/, 'utf8 paste log')
 one(step(18).prompts, /kind=code-prompt .*text="Axé😀yB" event=edit$/, 'utf8 paste text')

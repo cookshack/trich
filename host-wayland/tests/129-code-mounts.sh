@@ -452,6 +452,50 @@ grep -q '^info code_mounts_render active=1 kind=code-new .*count=3 selected=2 cu
   exit 1
 }
 echo "test: 129 code-new mounts title A-j multiline input PASS"
+
+# Pasting multi-line text into the code-new title keeps line breaks (CRLF/CR
+# normalize to LF), grows the input panel up to the existing multiline rows,
+# and keeps the mount checklist visible below. Other controls still become
+# spaces.
+printf 'first\r\nsecond\rthird\tfour' >"$M_DIR/paste-clip.txt"
+M_PASTE_CLIP=$(cat "$M_DIR/paste-clip.txt")
+M_PASTE="$M_DIR/script-paste.txt"
+cat >"$M_PASTE" <<'SCRIPT'
+key C-x n
+key C-y
+key Escape
+SCRIPT
+run_m_host "$M1_RT" "$WORK" "$M_PASTE" "$M_DIR/host-paste.out" "$M_DIR/host-paste.err" \
+  "$M_DIR/steps-paste" "$M_DIR/host-paste.ppm" --clipboard-text "$M_PASTE_CLIP"
+grep -q '^info host_prompt_paste kind=code-new source=key origin=internal action=paste ok=1 bytes=24 inserted=23 truncated=0 cursor=23$' \
+  "$M_DIR/host-paste.out" || {
+  echo "test: 129 code-new title multiline paste log missing" >&2
+  grep '^info host_prompt_paste ' "$M_DIR/host-paste.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_prompt active=1 kind=code-new target= session= text="first\\nsecond\\nthird four" event=edit$' \
+  "$M_DIR/host-paste.out" || {
+  echo "test: 129 code-new title multiline paste text missing" >&2
+  grep '^info host_prompt ' "$M_DIR/host-paste.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_prompt_panel active=1 kind=code-new .*input_rows=3 under_rows=[1-9] .*cursor=23 .*input_line=2 input_scroll=0 ' \
+  "$M_DIR/host-paste.out" || {
+  echo "test: 129 code-new title multiline paste panel geometry missing" >&2
+  grep '^info host_prompt_panel ' "$M_DIR/host-paste.out" | tail -5 >&2 || true
+  exit 1
+}
+grep -q '^info code_mounts_render active=1 kind=code-new theme=dark scale=1 .*count=3 selected=2 cursor=0 scroll=0 focus=title' \
+  "$M_DIR/host-paste.out" || {
+  echo "test: 129 code-new title multiline paste checklist hidden" >&2
+  grep '^info code_mounts_render ' "$M_DIR/host-paste.out" | tail -5 >&2 || true
+  exit 1
+}
+if grep -q '^info window_request .*op=code-session ' "$M_DIR/host-paste.out"; then
+  echo "test: 129 code-new title paste Escape sent code-session" >&2
+  exit 1
+fi
+echo "test: 129 code-new mounts title multiline paste PASS"
 stop_m_svc "$M1_RT"
 
 # ---- 2) Empty candidates: checklist visible as empty, confirm sends explicit [] ----

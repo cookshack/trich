@@ -6562,6 +6562,16 @@ void host_prompt_open_question(Host *h, const ServiceViewEntry *e) {
 }
 
 
+/* Prompts whose input is intentionally multi-line (Code Prompt/Steer and
+ * the New Code Session title): paste keeps line breaks and the panel grows
+ * like A-j/C-j newlines. Other editable prompts remain single-line. */
+static int host_prompt_is_multiline_kind(const Host *h) {
+  return h && (strcmp(h->host_prompt_kind, "code-new") == 0 ||
+               strcmp(h->host_prompt_kind, "code-prompt") == 0 ||
+               strcmp(h->host_prompt_kind, "code-steer") == 0);
+}
+
+
 static int host_prompt_is_editable_kind(const Host *h) {
   if (!h || !h->host_prompt_active)
     return 0;
@@ -6944,7 +6954,8 @@ static size_t host_prompt_utf8_seq(const unsigned char *s, size_t rem) {
 
 static void host_prompt_normalize_paste(const char *in, size_t inlen,
                                         char *out, size_t cap,
-                                        size_t *outlen, int *truncated) {
+                                        size_t *outlen, int *truncated,
+                                        int preserve_newlines) {
   const unsigned char *p = (const unsigned char *)in;
   size_t i = 0;
   size_t o = 0;
@@ -6973,6 +6984,20 @@ static void host_prompt_normalize_paste(const char *in, size_t inlen,
       out[o++] = '?';
       prev_control = 0;
       i++;
+      continue;
+    }
+    if (seq == 1 && preserve_newlines &&
+        (p[i] == '\n' || p[i] == '\r')) {
+      /* Multi-line prompts keep line breaks: CRLF/CR normalize to LF so
+       * pasted text grows the prompt panel like A-j/C-j newlines. */
+      if (o + 1 > cap) {
+        if (truncated)
+          *truncated = 1;
+        break;
+      }
+      out[o++] = '\n';
+      prev_control = 0;
+      i += (p[i] == '\r' && i + 1 < inlen && p[i + 1] == '\n') ? 2 : 1;
       continue;
     }
     if (seq == 1) {
@@ -7086,7 +7111,8 @@ static int host_prompt_paste_impl(Host *h, int primary, const char *source) {
   len = strlen(slice_current_text(h->prompt_editor));
   avail = (sizeof(h->host_prompt_text) - 1) - (len < 2047 ? len : 2047);
   host_prompt_normalize_paste(src, srclen, norm, avail, &normlen,
-                              &truncated);
+                              &truncated,
+                              host_prompt_is_multiline_kind(h));
   if (normlen == 0) {
     printf("info host_prompt_paste kind=%s source=%s origin=%s action=paste "
            "ok=0 bytes=%zu inserted=0 truncated=%d reason=%s\n",
