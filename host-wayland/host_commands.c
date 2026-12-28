@@ -10894,7 +10894,7 @@ static HostCmdResult host_cmd_options_scope(Host *h, const char *arg) {
  * profile-layer ruler.enabled option; `buffer enable ruler` toggles a
  * window-only per-buffer override keyed by the focused view id (never
  * persisted, never logs buffer names/paths). */
-static int host_ruler_current_buffer_key(Host *h, char *out, size_t cap) {
+static int host_editable_buffer_key(Host *h, char *out, size_t cap) {
   if (!h || !out || cap == 0)
     return 0;
   if (h->svc) {
@@ -11001,7 +11001,7 @@ static HostCmdResult host_cmd_buffer_enable_ruler(Host *h, const char *arg) {
   (void)arg;
   if (!h)
     return HOST_CMD_CONTEXT;
-  if (!host_ruler_current_buffer_key(h, key, sizeof(key))) {
+  if (!host_editable_buffer_key(h, key, sizeof(key))) {
     printf("info ruler_command action=buffer-toggle scope=buffer "
            "name=\"ruler.enabled\" enabled=0 ok=0 reason=not_editable "
            "no_mutation=1 source=%s\n", src);
@@ -11014,6 +11014,111 @@ static HostCmdResult host_cmd_buffer_enable_ruler(Host *h, const char *arg) {
   printf("info ruler_command action=buffer-toggle scope=buffer "
          "name=\"ruler.enabled\" enabled=%d ok=1 source=%s\n",
          enabled, src);
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return HOST_CMD_OK;
+}
+
+
+static int host_occurrence_toggle_buffer_override(Host *h, const char *key,
+                                                 const char *source) {
+  HostOccurrenceOptions base;
+  int i;
+  int idx = -1;
+  int newval;
+  int enabled;
+
+  if (!h || !key || !key[0])
+    return -1;
+  host_occurrence_options_resolve(h, NULL, &base);
+  for (i = 0; i < h->occurrence_override_count &&
+              i < HOST_OCCURRENCE_OVERRIDE_MAX; i++) {
+    if (strcmp(h->occurrence_overrides[i].key, key) == 0) {
+      idx = i;
+      break;
+    }
+  }
+  if (idx >= 0)
+    newval = !h->occurrence_overrides[idx].enabled;
+  else
+    newval = !base.enabled;
+  if (newval == base.enabled) {
+    if (idx >= 0) {
+      for (i = idx; i + 1 < h->occurrence_override_count; i++)
+        h->occurrence_overrides[i] = h->occurrence_overrides[i + 1];
+      h->occurrence_override_count--;
+      memset(&h->occurrence_overrides[h->occurrence_override_count], 0,
+             sizeof(h->occurrence_overrides[0]));
+    }
+  }
+  else {
+    if (idx < 0) {
+      if (h->occurrence_override_count >= HOST_OCCURRENCE_OVERRIDE_MAX) {
+        for (i = 0; i + 1 < h->occurrence_override_count; i++)
+          h->occurrence_overrides[i] = h->occurrence_overrides[i + 1];
+        h->occurrence_override_count = HOST_OCCURRENCE_OVERRIDE_MAX - 1;
+      }
+      idx = h->occurrence_override_count++;
+      memset(&h->occurrence_overrides[idx], 0,
+             sizeof(h->occurrence_overrides[idx]));
+      snprintf(h->occurrence_overrides[idx].key,
+               sizeof(h->occurrence_overrides[idx].key), "%s", key);
+    }
+    h->occurrence_overrides[idx].enabled = newval;
+  }
+  {
+    HostOccurrenceOptions eff;
+
+    host_occurrence_options_resolve(h, key, &eff);
+    enabled = eff.enabled;
+  }
+  (void)source;
+  h->redraw_needed = 1;
+  return enabled;
+}
+
+static HostCmdResult host_cmd_highlight_occurrences(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  HostOccurrenceOptions oo;
+  int ok;
+
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  ok = host_options_toggle_bool_named(h,
+                                      "core.highlight.occurrences.enabled",
+                                      1, src);
+  host_occurrence_options_resolve(h, NULL, &oo);
+  printf("info occurrence_command action=toggle scope=profile "
+         "name=\"core.highlight.occurrences.enabled\" enabled=%d ok=%d "
+         "source=%s\n", oo.enabled, ok, src);
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return ok ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_buffer_highlight_occurrences(Host *h,
+                                                           const char *arg) {
+  const char *src = host_action_source(h, "command");
+  char key[HOST_RULER_KEY_CAP];
+  int enabled;
+
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  if (!host_editable_buffer_key(h, key, sizeof(key))) {
+    printf("info occurrence_command action=buffer-toggle scope=buffer "
+           "name=\"core.highlight.occurrences.enabled\" enabled=0 ok=0 "
+           "reason=not_editable no_mutation=1 source=%s\n", src);
+    fflush(stdout);
+    return HOST_CMD_CONTEXT;
+  }
+  enabled = host_occurrence_toggle_buffer_override(h, key, src);
+  if (enabled < 0)
+    return HOST_CMD_FAILED;
+  printf("info occurrence_command action=buffer-toggle scope=buffer "
+         "name=\"core.highlight.occurrences.enabled\" enabled=%d ok=1 "
+         "source=%s\n", enabled, src);
   fflush(stdout);
   h->redraw_needed = 1;
   return HOST_CMD_OK;
@@ -13699,6 +13804,10 @@ static const HostCommand host_commands[] = {
   { "buffer enable ruler", "Toggle the editor ruler guide for the focused buffer",
     "", HOST_CTX_BOTH, host_cmd_buffer_enable_ruler, NULL,
     (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
+  { "buffer highlight occurrences",
+    "Toggle occurrence highlighting for the focused buffer",
+    "", HOST_CTX_BOTH, host_cmd_buffer_highlight_occurrences, NULL,
+    (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
   { "buffer end", "Move to end of focused buffer/view", "A->", HOST_CTX_BOTH,
     host_cmd_buffer_edge, "end", HOST_SURF_ALL },
   { "buffer start", "Move to start of focused buffer/view", "A-<",
@@ -13824,6 +13933,9 @@ static const HostCommand host_commands[] = {
     host_cmd_docker_details, NULL, HOST_SURF_DOCKER },
   { "enable ruler", "Toggle the vertical editor ruler guide in editable buffers",
     "", HOST_CTX_BOTH, host_cmd_enable_ruler, NULL, HOST_SURF_ALL },
+  { "highlight occurrences",
+    "Toggle highlighting of occurrences of the selection/word at point",
+    "", HOST_CTX_BOTH, host_cmd_highlight_occurrences, NULL, HOST_SURF_ALL },
   { "execute command", "Execute a command by name", "A-x", HOST_CTX_BOTH,
     host_cmd_execute, NULL, HOST_SURF_ALL },
   { "frame split", "Split into side-by-side frames (vertical split)", "C-x 3",

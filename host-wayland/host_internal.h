@@ -1306,6 +1306,32 @@ typedef struct {
   int col;
 } HostRulerOptions;
 
+/* Bred core.highlight.occurrences.* editable-buffer options and window-only
+ * per-buffer `buffer highlight occurrences` override. */
+#define HOST_OCCURRENCE_OVERRIDE_MAX 32
+#define HOST_OCCURRENCE_QUERY_CAP 256
+typedef struct {
+  char key[HOST_RULER_KEY_CAP];
+  int enabled;
+} HostOccurrenceOverride;
+
+typedef struct {
+  int enabled;
+  int whole_words;
+  int word_around_cursor;
+} HostOccurrenceOptions;
+
+typedef struct {
+  int active;
+  int has_selection;
+  int whole_words;
+  char query[HOST_OCCURRENCE_QUERY_CAP];
+  size_t qlen;
+  int sel_line;
+  int sel_lo;
+  int sel_hi;
+} HostOccurrenceState;
+
 typedef struct {
   int visible;
   int enabled;
@@ -2573,6 +2599,9 @@ struct Host {
    * never persisted/restored; Bred buffer enable ruler parity). */
   HostRulerOverride ruler_overrides[HOST_RULER_OVERRIDE_MAX];
   int ruler_override_count;
+  /* Window-only per-buffer core.highlight.occurrences.enabled overrides. */
+  HostOccurrenceOverride occurrence_overrides[HOST_OCCURRENCE_OVERRIDE_MAX];
+  int occurrence_override_count;
   /* Window-owned Assist sidebar visibility/width/geometry + cached summary. */
   HostAssist assist;
   /* Pane-local normal host special view + Buffers list/describe state
@@ -3424,6 +3453,20 @@ void line_bounds(const char *text, size_t len, int line_index,
 size_t offset_for_line_text(const char *line, size_t len, int want_col);
 int host_window_line_start_offset(Host *h, const ServiceViewEntry *ae,
                                          int line, int *out_start);
+void host_occurrence_options_resolve(const Host *h, const char *buffer_key,
+                                     HostOccurrenceOptions *out);
+int host_occurrence_prepare_service(const Host *h,
+                                    const ServiceViewEntry *ae,
+                                    const ServiceView *v,
+                                    int first_line, int rows,
+                                    HostOccurrenceState *out);
+int host_occurrence_prepare_core(const Host *h, int first_line, int rows,
+                                 HostOccurrenceState *out);
+void host_occurrence_draw_line(Host *h, ShmBuffer *b,
+                               const HostOccurrenceState *st,
+                               int line_index, const char *line_text,
+                               size_t line_len, int text_x0, int row_y,
+                               int scroll_x, int clip_x0, int clip_x1);
 int host_service_cursor_display_col(Host *h, const ServiceView *v,
                                            const ServiceViewEntry *ae,
                                            int *out_line,

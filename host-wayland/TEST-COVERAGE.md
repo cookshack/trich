@@ -550,6 +550,15 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   `session.text.*` output clears retry, and host `service_external` logs
   `retry_attempt=3`/`0`. `logic-go` tests cover retry replace/clear and the
   network-change watcher/stale-container restart path.
+- `tests/225-code-occurrences.sh` — Bred editable occurrence highlighting:
+  default word-around-cursor match pixels in palette `diff_add_bg`
+  (Solarized `--clr-fill-aux`), `wholeWords:true` reduces matches,
+  `wordAroundCursor:false` and `enabled:false` produce none, single-line
+  selection skips the selected range, `highlight occurrences` /
+  `buffer highlight occurrences` commands appear in the command list and log
+  profile/buffer toggles, per-buffer override works under profile-disabled,
+  and other buffers remain off. Option schema manifest/parity fixtures include
+  the three `core.highlight.occurrences.*` options.
 
 ## Native Calendar utility view coverage (todo 220)
 

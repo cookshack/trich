@@ -2218,6 +2218,7 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
     int text_x0;
     int content_bottom;
     int active_line = -1;
+    HostOccurrenceState occ;
 
     if (!v->has_buffer)
       return;
@@ -2274,6 +2275,10 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
     max_x = host_service_local_max_scroll_x(h, v);
     has_h = host_sb_h_geom(s, x0, y0, text_x1, y1, max_x, h->vis_cols,
                            h->scroll_left, &gh);
+    memset(&occ, 0, sizeof(occ));
+    if (ae && host_entry_is_text_editable(ae))
+      (void)host_occurrence_prepare_service(h, ae, v, h->scroll_top,
+                                            h->vis_rows, &occ);
     if (!ae || host_entry_is_text_editable(ae)) {
       char rkey[HOST_RULER_KEY_CAP];
       const char *rid = ae && ae->id ? ae->id : (name ? name : "");
@@ -2327,6 +2332,11 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
                                         : pal->gutter_fg);
         }
         h->window_render_payload += line_len;
+        if (occ.active)
+          host_occurrence_draw_line(h, b, &occ, line_index, line, line_len,
+                                    text_x0, row_y,
+                                    h->scroll_left > 0 ? h->scroll_left : 0,
+                                    text_x0, text_x1);
         if (ae && host_entry_is_output(ae)) {
           int sel0 = 0;
           int sel1 = 0;
@@ -2394,6 +2404,11 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
                                       ? pal->gutter_active_fg
                                       : pal->gutter_fg);
       }
+      if (occ.active)
+        host_occurrence_draw_line(h, b, &occ, line_index, line, line_len,
+                                  text_x0, row_y,
+                                  h->scroll_left > 0 ? h->scroll_left : 0,
+                                  text_x0, text_x1);
       if (ae && host_entry_is_output(ae)) {
         int sel0 = 0;
         int sel1 = 0;
@@ -2450,7 +2465,9 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
     int content_bottom = h->content_top + h->vis_rows * h->line_h;
     int active_line = 0;
     int active_col = 0;
+    HostOccurrenceState occ;
 
+    memset(&occ, 0, sizeof(occ));
     if (content_bottom > h->status_top)
       content_bottom = h->status_top;
     core_cursor_line_col(h, &active_line, &active_col);
@@ -2477,6 +2494,7 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
     max_x = host_core_max_scroll_x(h);
     has_h = host_sb_h_geom(s, x0, y0, text_x1, y1, max_x, h->vis_cols,
                            h->scroll_left, &gh);
+    (void)host_occurrence_prepare_core(h, h->scroll_top, h->vis_rows, &occ);
     {
       char rkey[HOST_RULER_KEY_CAP];
       HostRulerOptions ro;
@@ -2521,6 +2539,11 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
                                       ? pal->gutter_active_fg
                                       : pal->gutter_fg);
       }
+      if (occ.active)
+        host_occurrence_draw_line(h, b, &occ, line_index, text + start,
+                                  line_len, text_x0, row_y,
+                                  h->scroll_left > 0 ? h->scroll_left : 0,
+                                  text_x0, text_x1);
       {
         int sel0 = 0;
         int sel1 = 0;

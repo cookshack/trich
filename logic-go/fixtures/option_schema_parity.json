@@ -11,6 +11,9 @@
           "code.model.agent": "deepseek-v4.1-flash:1214",
           "code.provider.agent": "ollama",
           "code.variant.agent": "",
+          "core.highlight.occurrences.enabled": true,
+          "core.highlight.occurrences.wholeWords": false,
+          "core.highlight.occurrences.wordAroundCursor": true,
           "core.throwOnWarn.enabled": false,
           "core.vc.github.pr.dirs": {},
           "minimap.enabled": true,
@@ -77,6 +80,30 @@
             "dynamic": true,
             "min": 6,
             "max": 128
+          },
+          "core.highlight.occurrences.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "core.highlight.occurrences.wholeWords": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false
+          },
+          "core.highlight.occurrences.wordAroundCursor": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
           },
           "core.theme.mode": {
             "type": "str",
@@ -389,6 +416,9 @@
           "code.provider.agent": "ollama",
           "code.variant.agent": "",
           "core.fontSize": 21,
+          "core.highlight.occurrences.enabled": true,
+          "core.highlight.occurrences.wholeWords": false,
+          "core.highlight.occurrences.wordAroundCursor": true,
           "core.theme.mode": "dark",
           "core.throwOnWarn.enabled": false,
           "core.vc.github.pr.dirs": {
@@ -495,6 +525,30 @@
             "dynamic": true,
             "min": 6,
             "max": 128
+          },
+          "core.highlight.occurrences.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "core.highlight.occurrences.wholeWords": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false
+          },
+          "core.highlight.occurrences.wordAroundCursor": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
           },
           "core.theme.mode": {
             "type": "str",
@@ -861,6 +915,9 @@
           "code.provider.agent": "ollama",
           "code.variant.agent": "",
           "core.fontSize": 22,
+          "core.highlight.occurrences.enabled": true,
+          "core.highlight.occurrences.wholeWords": false,
+          "core.highlight.occurrences.wordAroundCursor": true,
           "core.throwOnWarn.enabled": false,
           "core.vc.github.pr.dirs": {},
           "minimap.enabled": false,
@@ -929,6 +986,30 @@
             "dynamic": true,
             "min": 6,
             "max": 128
+          },
+          "core.highlight.occurrences.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "core.highlight.occurrences.wholeWords": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false
+          },
+          "core.highlight.occurrences.wordAroundCursor": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
           },
           "core.theme.mode": {
             "type": "str",
@@ -1239,6 +1320,9 @@
           ],
           "code.provider.agent": "ollama",
           "code.variant.agent": "",
+          "core.highlight.occurrences.enabled": true,
+          "core.highlight.occurrences.wholeWords": false,
+          "core.highlight.occurrences.wordAroundCursor": true,
           "core.throwOnWarn.enabled": false,
           "core.vc.github.pr.dirs": {},
           "large.layer": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
@@ -1326,6 +1410,30 @@
             "dynamic": true,
             "min": 6,
             "max": 128
+          },
+          "core.highlight.occurrences.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "core.highlight.occurrences.wholeWords": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false
+          },
+          "core.highlight.occurrences.wordAroundCursor": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
           },
           "core.theme.mode": {
             "type": "str",
@@ -1778,6 +1886,9 @@
           "code.model.agent": "deepseek-v4.1-flash:1214",
           "code.provider.agent": "ollama",
           "code.variant.agent": "",
+          "core.highlight.occurrences.enabled": true,
+          "core.highlight.occurrences.wholeWords": false,
+          "core.highlight.occurrences.wordAroundCursor": true,
           "core.throwOnWarn.enabled": false,
           "core.vc.github.pr.dirs": {},
           "minimap.enabled": true,
@@ -1984,6 +2095,30 @@
             "dynamic": true,
             "min": 6,
             "max": 128
+          },
+          "core.highlight.occurrences.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "core.highlight.occurrences.wholeWords": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false
+          },
+          "core.highlight.occurrences.wordAroundCursor": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
           },
           "core.theme.mode": {
             "type": "str",
@@ -3118,33 +3253,6 @@
             "layers": {
               "global": 97
             }
-          },
-          "z.unknown.098": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 98
-            }
-          },
-          "z.unknown.099": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 99
-            }
-          },
-          "z.unknown.100": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 100
-            }
           }
         },
         "layers": {
@@ -3312,6 +3420,9 @@
           "code.model.agent": "deepseek-v4.1-flash:1214",
           "code.provider.agent": "ollama",
           "code.variant.agent": "",
+          "core.highlight.occurrences.enabled": true,
+          "core.highlight.occurrences.wholeWords": false,
+          "core.highlight.occurrences.wordAroundCursor": true,
           "core.theme.mode": "dark",
           "core.theme.palette": "modern",
           "core.throwOnWarn.enabled": false,
@@ -3380,6 +3491,30 @@
             "dynamic": true,
             "min": 6,
             "max": 128
+          },
+          "core.highlight.occurrences.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "core.highlight.occurrences.wholeWords": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false
+          },
+          "core.highlight.occurrences.wordAroundCursor": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
           },
           "core.theme.mode": {
             "type": "str",
@@ -3666,6 +3801,9 @@
           "code.model.agent": "deepseek-v4.1-flash:1214",
           "code.provider.agent": "ollama",
           "code.variant.agent": "",
+          "core.highlight.occurrences.enabled": true,
+          "core.highlight.occurrences.wholeWords": false,
+          "core.highlight.occurrences.wordAroundCursor": true,
           "core.throwOnWarn.enabled": false,
           "core.vc.github.pr.dirs": {},
           "minimap.enabled": true,
@@ -3732,6 +3870,30 @@
             "dynamic": true,
             "min": 6,
             "max": 128
+          },
+          "core.highlight.occurrences.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "core.highlight.occurrences.wholeWords": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false
+          },
+          "core.highlight.occurrences.wordAroundCursor": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
           },
           "core.theme.mode": {
             "type": "str",
@@ -4011,6 +4173,9 @@
           "code.model.agent": "deepseek-v4.1-flash:1214",
           "code.provider.agent": "ollama",
           "code.variant.agent": "",
+          "core.highlight.occurrences.enabled": true,
+          "core.highlight.occurrences.wholeWords": false,
+          "core.highlight.occurrences.wordAroundCursor": true,
           "core.throwOnWarn.enabled": false,
           "core.vc.github.pr.dirs": {},
           "minimap.enabled": true,
@@ -4077,6 +4242,30 @@
             "dynamic": true,
             "min": 6,
             "max": 128
+          },
+          "core.highlight.occurrences.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "core.highlight.occurrences.wholeWords": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false
+          },
+          "core.highlight.occurrences.wordAroundCursor": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
           },
           "core.theme.mode": {
             "type": "str",
@@ -4363,6 +4552,9 @@
           "code.model.agent": "deepseek-v4.1-flash:1214",
           "code.provider.agent": "ollama",
           "code.variant.agent": "",
+          "core.highlight.occurrences.enabled": true,
+          "core.highlight.occurrences.wholeWords": false,
+          "core.highlight.occurrences.wordAroundCursor": true,
           "core.throwOnWarn.enabled": false,
           "core.vc.github.pr.dirs": {},
           "minimap.enabled": true,
@@ -4429,6 +4621,30 @@
             "dynamic": true,
             "min": 6,
             "max": 128
+          },
+          "core.highlight.occurrences.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "core.highlight.occurrences.wholeWords": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false
+          },
+          "core.highlight.occurrences.wordAroundCursor": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
           },
           "core.theme.mode": {
             "type": "str",
@@ -4885,6 +5101,9 @@
           "code.provider.agent": "ollama",
           "code.variant.agent": "",
           "core.fontSize": 22,
+          "core.highlight.occurrences.enabled": true,
+          "core.highlight.occurrences.wholeWords": false,
+          "core.highlight.occurrences.wordAroundCursor": true,
           "core.theme.mode": "light",
           "core.throwOnWarn.enabled": false,
           "core.vc.github.pr.dirs": {},
@@ -4972,6 +5191,30 @@
             "dynamic": true,
             "min": 6,
             "max": 128
+          },
+          "core.highlight.occurrences.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "core.highlight.occurrences.wholeWords": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false
+          },
+          "core.highlight.occurrences.wordAroundCursor": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
           },
           "core.theme.mode": {
             "type": "str",

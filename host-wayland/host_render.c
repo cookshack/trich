@@ -2081,6 +2081,453 @@ int host_core_selection_line(Host *h, int line, const char *line_text,
 }
 
 
+
+/* ---------- Bred core.highlight.occurrences.* editable highlighting ---------- */
+
+void host_occurrence_options_resolve(const Host *h, const char *buffer_key,
+                                     HostOccurrenceOptions *out) {
+  int enabled = 1;
+  int whole_words = 0;
+  int word_around_cursor = 1;
+  int i;
+
+  if (!out)
+    return;
+  if (h) {
+    for (i = 0; i < h->options.count; i++) {
+      const HostOption *o = &h->options.items[i];
+
+      if (o->sensitive || !o->value || o->value->kind != PJ_BOOL)
+        continue;
+      if (strcmp(o->name, "core.highlight.occurrences.enabled") == 0)
+        enabled = o->value->boolean ? 1 : 0;
+      else if (strcmp(o->name, "core.highlight.occurrences.wholeWords") == 0)
+        whole_words = o->value->boolean ? 1 : 0;
+      else if (strcmp(o->name,
+                      "core.highlight.occurrences.wordAroundCursor") == 0)
+        word_around_cursor = o->value->boolean ? 1 : 0;
+    }
+    if (buffer_key && buffer_key[0]) {
+      for (i = 0; i < h->occurrence_override_count &&
+                  i < HOST_OCCURRENCE_OVERRIDE_MAX; i++) {
+        if (strcmp(h->occurrence_overrides[i].key, buffer_key) == 0) {
+          enabled = h->occurrence_overrides[i].enabled ? 1 : 0;
+          break;
+        }
+      }
+    }
+  }
+  out->enabled = enabled;
+  out->whole_words = whole_words;
+  out->word_around_cursor = word_around_cursor;
+}
+
+static size_t occ_prev_cp_start(const char *s, size_t len, size_t pos) {
+  if (!s || pos == 0)
+    return 0;
+  if (pos > len)
+    pos = len;
+  pos--;
+  while (pos > 0 && (((unsigned char)s[pos] & 0xc0) == 0x80))
+    pos--;
+  return pos;
+}
+
+static int occ_char_is_word(const char *s, size_t len, size_t pos,
+                            size_t *out_step) {
+  uint32_t cp = 0;
+  int valid = 0;
+  size_t step;
+
+  if (out_step)
+    *out_step = 1;
+  if (!s || pos >= len)
+    return 0;
+  step = host_utf8_decode(s, len, pos, &cp, &valid);
+  if (step < 1)
+    step = 1;
+  if (out_step)
+    *out_step = step;
+  if (!valid)
+    return 0;
+  if (cp < 128)
+    return (cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') ||
+           (cp >= '0' && cp <= '9') || cp == '_';
+  /* Unicode \p{Alphabetic}/\p{Number} approximation: treat non-ASCII text as
+   * word chars except common Unicode whitespace/punctuation ranges. */
+  if (cp == 0x00a0 || cp == 0x3000 ||
+      (cp >= 0x2000 && cp <= 0x206f) || (cp >= 0x3001 && cp <= 0x303f))
+    return 0;
+  return 1;
+}
+
+static int occ_word_boundaries_ok(const char *s, size_t len,
+                                  size_t from, size_t to) {
+  if (from > 0) {
+    size_t prev = occ_prev_cp_start(s, len, from);
+    size_t step = 0;
+
+    if (occ_char_is_word(s, len, prev, &step))
+      return 0;
+  }
+  if (to < len) {
+    size_t step = 0;
+
+    if (occ_char_is_word(s, len, to, &step))
+      return 0;
+  }
+  return 1;
+}
+
+static int occ_inside_word_ok(const char *s, size_t len,
+                              size_t from, size_t to) {
+  size_t step = 0;
+  size_t last;
+
+  if (to <= from || to > len)
+    return 0;
+  if (!occ_char_is_word(s, len, from, &step))
+    return 0;
+  last = occ_prev_cp_start(s, len, to);
+  if (!occ_char_is_word(s, len, last, &step))
+    return 0;
+  return 1;
+}
+
+static size_t occ_expand_word_left(const char *s, size_t len, size_t pos) {
+  while (pos > 0) {
+    size_t prev = occ_prev_cp_start(s, len, pos);
+    size_t step = 0;
+
+    if (!occ_char_is_word(s, len, prev, &step))
+      break;
+    pos = prev;
+  }
+  return pos;
+}
+
+static size_t occ_expand_word_right(const char *s, size_t len, size_t pos) {
+  while (pos < len) {
+    size_t step = 0;
+
+    if (!occ_char_is_word(s, len, pos, &step))
+      break;
+    pos += step;
+  }
+  return pos;
+}
+
+static int occ_match_allowed(const HostOccurrenceState *st, int line_index,
+                             const char *line, size_t len, size_t pos) {
+  size_t to;
+
+  if (!st || !line || st->qlen == 0 || pos + st->qlen > len)
+    return 0;
+  to = pos + st->qlen;
+  if (st->whole_words && !occ_word_boundaries_ok(line, len, pos, to))
+    return 0;
+  if (st->has_selection && line_index == st->sel_line &&
+      (int)pos < st->sel_hi && (int)to > st->sel_lo)
+    return 0;
+  return 1;
+}
+
+static int occ_count_line(const HostOccurrenceState *st, int line_index,
+                          const char *line, size_t len) {
+  size_t p = 0;
+  int n = 0;
+
+  if (!st || !line || st->qlen == 0 || len < st->qlen)
+    return 0;
+  while (p + st->qlen <= len) {
+    if (memcmp(line + p, st->query, st->qlen) == 0) {
+      if (occ_match_allowed(st, line_index, line, len, p))
+        n++;
+      p += st->qlen;
+    }
+    else {
+      p++;
+    }
+  }
+  return n;
+}
+
+static int occ_prepare_query(HostOccurrenceState *st,
+                             const HostOccurrenceOptions *opt,
+                             const char *line, size_t len,
+                             size_t point_local,
+                             int has_mark, int mark_local,
+                             int point_off_valid, int mark_off,
+                             int point_off, int line_start) {
+  size_t lo;
+  size_t hi;
+  size_t w0;
+  size_t w1;
+
+  memset(st, 0, sizeof(*st));
+  if (!opt || !opt->enabled || !line)
+    return 0;
+  st->whole_words = opt->whole_words;
+  if (has_mark && point_off_valid && mark_off != point_off) {
+    long long ml = (long long)mark_off - (long long)line_start;
+
+    if (line_start < 0 || ml < 0 || ml > (long long)len)
+      return 0; /* multi-line or offscreen selection: no highlight */
+    lo = (size_t)ml < point_local ? (size_t)ml : point_local;
+    hi = (size_t)ml > point_local ? (size_t)ml : point_local;
+    if (hi <= lo || hi - lo > 200)
+      return 0;
+    if (st->whole_words) {
+      if (!occ_inside_word_ok(line, len, lo, hi) ||
+          !occ_word_boundaries_ok(line, len, lo, hi))
+        return 0;
+    }
+    if (hi - lo >= sizeof(st->query))
+      return 0;
+    memcpy(st->query, line + lo, hi - lo);
+    st->qlen = hi - lo;
+    st->has_selection = 1;
+    st->sel_lo = (int)lo;
+    st->sel_hi = (int)hi;
+    return 1;
+  }
+  if (!opt->word_around_cursor)
+    return 0;
+  w0 = occ_expand_word_left(line, len, point_local);
+  w1 = occ_expand_word_right(line, len, point_local);
+  if (w1 <= w0)
+    return 0;
+  if (w1 - w0 >= sizeof(st->query))
+    return 0;
+  memcpy(st->query, line + w0, w1 - w0);
+  st->qlen = w1 - w0;
+  return 1;
+}
+
+int host_occurrence_prepare_service(const Host *h,
+                                    const ServiceViewEntry *ae,
+                                    const ServiceView *v,
+                                    int first_line, int rows,
+                                    HostOccurrenceState *out) {
+  HostOccurrenceOptions opt;
+  char key[HOST_RULER_KEY_CAP];
+  const char *line;
+  const char *full = NULL;
+  size_t len;
+  size_t point_local;
+  int point_line;
+  int point_col;
+  int point_off = -1;
+  int line_start = -1;
+  int have_line_start = 0;
+  int has_mark = 0;
+  int mark_local = 0;
+  int li;
+  int total = 0;
+
+  if (!h || !ae || !out)
+    return 0;
+  memset(out, 0, sizeof(*out));
+  if (!host_entry_is_text_editable(ae))
+    return 0;
+  snprintf(key, sizeof(key), "svc:%s", ae->id && ae->id[0] ? ae->id : "");
+  host_occurrence_options_resolve(h, key, &opt);
+  if (!opt.enabled)
+    return 0;
+  point_line = ae->point_line;
+  point_col = ae->point_col;
+  if (ae->has_point_offset)
+    point_off = ae->point_offset;
+  else if (v && v->has_point_offset && v->point_line == point_line)
+    point_off = v->point;
+  if (point_line < 0)
+    return 0;
+  line = host_entry_line_for_render((Host *)h, ae, point_line);
+  if (!line && v && v->visible_lines && point_line < v->n_visible)
+    line = v->visible_lines[point_line];
+  if (!line)
+    return 0;
+  len = strlen(line);
+  point_local = line_pos_for_cp_steps(line, len, point_col);
+  if (ae->has_buffer_text && ae->text)
+    full = ae->text;
+  else if (v && v->has_buffer_text && v->buffer_text)
+    full = v->buffer_text;
+  if (full) {
+    size_t st = 0;
+    size_t en = 0;
+
+    line_bounds(full, strlen(full), point_line, &st, &en);
+    line_start = (int)st;
+    have_line_start = 1;
+    if (point_off >= (int)st && point_off <= (int)en)
+      point_local = (size_t)(point_off - (int)st);
+  }
+  else if (host_window_line_start_offset((Host *)h, ae, point_line,
+                                         &line_start)) {
+    have_line_start = 1;
+    if (point_off >= line_start && point_off <= line_start + (int)len)
+      point_local = (size_t)(point_off - line_start);
+  }
+  if (ae->has_mark && ae->mark_active && point_off >= 0 &&
+      ae->mark != point_off) {
+    if (!have_line_start)
+      return 0;
+    if (ae->mark < line_start || ae->mark > line_start + (int)len)
+      return 0;
+    has_mark = 1;
+    mark_local = ae->mark - line_start;
+  }
+  if (!occ_prepare_query(out, &opt, line, len, point_local,
+                         has_mark, mark_local, point_off >= 0,
+                         ae->mark, point_off, line_start))
+    return 0;
+  for (li = first_line; li < first_line + rows; li++) {
+    const char *lt = host_entry_line_for_render((Host *)h, ae, li);
+
+    if (!lt) {
+      if (v && v->visible_lines && li >= 0 && li < v->n_visible)
+        lt = v->visible_lines[li];
+      if (!lt)
+        continue;
+    }
+    total += occ_count_line(out, li, lt, strlen(lt));
+    if (total > 100)
+      return 0;
+  }
+  if (total == 0)
+    return 0;
+  out->active = 1;
+  return 1;
+}
+
+int host_occurrence_prepare_core(const Host *h, int first_line, int rows,
+                                 HostOccurrenceState *out) {
+  HostOccurrenceOptions opt;
+  char key[HOST_RULER_KEY_CAP];
+  const char *text;
+  const char *name;
+  size_t len;
+  size_t pos;
+  size_t line_start = 0;
+  size_t line_end = 0;
+  size_t point_local;
+  int point_line = 0;
+  int point;
+  int mark;
+  int has_mark;
+  int has_point_off;
+  int li;
+  int total = 0;
+
+  if (!h || !h->core || !out)
+    return 0;
+  memset(out, 0, sizeof(*out));
+  if (slice_current_index(h->core) < 0)
+    return 0;
+  name = slice_current_name(h->core);
+  snprintf(key, sizeof(key), "core:%s", name ? name : "");
+  host_occurrence_options_resolve(h, key, &opt);
+  if (!opt.enabled)
+    return 0;
+  text = slice_current_text(h->core);
+  if (!text)
+    return 0;
+  len = strlen(text);
+  point = (int)slice_point(h->core);
+  if (point < 0)
+    point = 0;
+  if (point > (int)len)
+    point = (int)len;
+  has_point_off = 1;
+  if (point == 0) {
+    point_line = 0;
+    line_start = 0;
+  }
+  else {
+    size_t i;
+
+    point_line = 0;
+    line_start = 0;
+    for (i = 0; i < (size_t)point; i++) {
+      if (text[i] == '\n') {
+        point_line++;
+        line_start = i + 1;
+      }
+    }
+  }
+  line_end = line_start;
+  while (line_end < len && text[line_end] != '\n')
+    line_end++;
+  point_local = (size_t)point - line_start;
+  has_mark = slice_has_mark(h->core) && slice_mark_active(h->core);
+  mark = has_mark ? (int)slice_mark(h->core) : point;
+  if (!occ_prepare_query(out, &opt, text + line_start, line_end - line_start,
+                         point_local, has_mark, mark - (int)line_start,
+                         has_point_off, mark, point, (int)line_start))
+    return 0;
+  for (li = first_line; li < first_line + rows; li++) {
+    size_t st = 0;
+    size_t en = 0;
+
+    if (li < 0)
+      continue;
+    line_bounds(text, len, li, &st, &en);
+    if (st >= len && li > 0)
+      continue;
+    total += occ_count_line(out, li, text + st, en - st);
+    if (total > 100)
+      return 0;
+  }
+  if (total == 0)
+    return 0;
+  out->active = 1;
+  (void)pos;
+  return 1;
+}
+
+void host_occurrence_draw_line(Host *h, ShmBuffer *b,
+                               const HostOccurrenceState *st,
+                               int line_index, const char *line_text,
+                               size_t line_len, int text_x0, int row_y,
+                               int scroll_x, int clip_x0, int clip_x1) {
+  const HostPalette *pal;
+  size_t p = 0;
+
+  if (!h || !b || !st || !st->active || !line_text || st->qlen == 0)
+    return;
+  if (line_len < st->qlen)
+    return;
+  pal = host_palette(h);
+  while (p + st->qlen <= line_len) {
+    if (memcmp(line_text + p, st->query, st->qlen) == 0) {
+      if (occ_match_allowed(st, line_index, line_text, line_len, p)) {
+        int col0 = line_display_cols(line_text, p);
+        int col1 = line_display_cols(line_text, p + st->qlen);
+        int x0 = text_x0 +
+                 (int)llround((double)(col0 - scroll_x) * h->cell_w);
+        int x1 = text_x0 +
+                 (int)llround((double)(col1 - scroll_x) * h->cell_w);
+
+        if (x1 <= x0)
+          x1 = x0 + (int)llround(h->cell_w);
+        if (x0 < clip_x0)
+          x0 = clip_x0;
+        if (x1 > clip_x1)
+          x1 = clip_x1;
+        if (x1 > x0)
+          buf_fill_color(b, x0, row_y, x1, row_y + h->line_h,
+                         pal->diff_add_bg);
+      }
+      p += st->qlen;
+    }
+    else {
+      p++;
+    }
+  }
+}
+
+
 static const SyntaxSpec syntax_specs[] = {
   { SYN_LANG_PLAIN, "plain", NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
   { SYN_LANG_GO, "go", "//", 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0 },
@@ -14320,6 +14767,12 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
       int ts_entry = !is_dir && !is_code && !is_output && service_active_entry(v) == ae;
       char doc[HOST_SYNTAX_DOC_MAX];
       SyntaxLang src_lang = SYN_LANG_PLAIN;
+      HostOccurrenceState occ;
+
+      memset(&occ, 0, sizeof(occ));
+      if (ae && !is_dir && !is_code)
+        (void)host_occurrence_prepare_service(h, ae, v, p->first_line,
+                                              content_rows, &occ);
 
       doc[0] = '\0';
       if (is_code) {
@@ -14553,6 +15006,10 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         line_len = strlen(line_text);
         if (h->windowed_on)
           h->window_render_payload += line_len;
+        if (occ.active)
+          host_occurrence_draw_line(h, b, &occ, li, line_text, line_len,
+                                    text_x0, body_y0 + r * h->line_h,
+                                    scroll_x, text_x0, text_x1);
         if (ae && host_entry_is_text_editable(ae) &&
             !is_dir && !is_code) {
           int sel0 = 0;
@@ -17306,6 +17763,33 @@ static uint64_t host_visual_hash_i64(uint64_t h, long long v) {
   return host_visual_hash_bytes(h, &v, sizeof(v));
 }
 
+static uint64_t host_occurrence_row_hash(uint64_t rh,
+                                         const HostOccurrenceState *st,
+                                         int line_index, const char *line,
+                                         size_t len) {
+  size_t p = 0;
+  int n = 0;
+
+  if (!st || !st->active || !line || st->qlen == 0 || len < st->qlen)
+    return host_visual_hash_i64(rh, 0);
+  while (p + st->qlen <= len) {
+    if (memcmp(line + p, st->query, st->qlen) == 0) {
+      if (occ_match_allowed(st, line_index, line, len, p)) {
+        rh = host_visual_hash_i64(rh, (long long)p);
+        rh = host_visual_hash_i64(rh, (long long)(p + st->qlen));
+        n++;
+      }
+      p += st->qlen;
+    }
+    else {
+      p++;
+    }
+  }
+  if (n == 0)
+    return host_visual_hash_i64(rh, 0);
+  return host_visual_hash_i64(rh, n + 1);
+}
+
 
 uint64_t host_hover_tooltip_scene_hash(uint64_t ph,
                                        const HostHoverTooltipGeom *g) {
@@ -17533,6 +18017,14 @@ uint64_t host_view_visual_hash(const Host *h) {
   ph = host_visual_hash_i64(ph, host_theme_cache_key(h));
   ph = host_assist_visual_hash(ph, h);
   ph = host_ruler_overrides_hash(ph, h);
+  {
+    HostOccurrenceOptions oo;
+
+    host_occurrence_options_resolve(h, NULL, &oo);
+    ph = host_visual_hash_i64(ph, oo.enabled);
+    ph = host_visual_hash_i64(ph, oo.whole_words);
+    ph = host_visual_hash_i64(ph, oo.word_around_cursor);
+  }
   ph = host_visual_hash_i64(ph, h->vis_cols);
   ph = host_visual_hash_i64(ph, h->vis_rows);
   ph = host_visual_hash_i64(ph, v->n_panes);
@@ -18438,6 +18930,7 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     uint64_t pbase;
     HostColumnIndicatorGeom cig;
     uint64_t cih;
+    HostOccurrenceState occ;
     int g0;
     int g1;
     int g;
@@ -18666,6 +19159,17 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     pbase = host_visual_hash_i64(pbase, text_x1);
     pbase = host_visual_hash_i64(pbase, scroll_x);
     pbase = host_visual_hash_i64(pbase, content_cols_text);
+    memset(&occ, 0, sizeof(occ));
+    if (ae && host_entry_is_text_editable(ae)) {
+      HostOccurrenceOptions oo;
+
+      (void)host_occurrence_prepare_service(h, ae, v, p->first_line,
+                                            content_rows, &occ);
+      host_occurrence_options_resolve(h, NULL, &oo);
+      pbase = host_visual_hash_i64(pbase, oo.enabled);
+      pbase = host_visual_hash_i64(pbase, oo.whole_words);
+      pbase = host_visual_hash_i64(pbase, oo.word_around_cursor);
+    }
     if (ae && host_entry_is_text_editable(ae)) {
       char rkey[HOST_RULER_KEY_CAP];
       const char *rid = ae->id ? ae->id : (p->view ? p->view : "");
@@ -18888,6 +19392,8 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
         }
         else
           rh = host_visual_hash_i64(rh, 0);
+        if (occ.active && ae && host_entry_is_text_editable(ae) && line)
+          rh = host_occurrence_row_hash(rh, &occ, li, line, strlen(line));
         rh = host_visual_hash_i64(rh, is_output);
       }
       if (cig.visible && py < cig.box_y1 && py + row_h > cig.box_y0)

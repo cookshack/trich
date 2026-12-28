@@ -56,6 +56,21 @@ export const OPTIONS_SCHEMA = Object.freeze({
     dynamic: true,
     source: 'host --size / display / saved zoom derivation',
   },
+  'core.highlight.occurrences.enabled': {
+    type: 'bool',
+    default: true,
+    source: 'ext/core/core.mjs',
+  },
+  'core.highlight.occurrences.wholeWords': {
+    type: 'bool',
+    default: false,
+    source: 'ext/core/core.mjs',
+  },
+  'core.highlight.occurrences.wordAroundCursor': {
+    type: 'bool',
+    default: true,
+    source: 'ext/core/core.mjs',
+  },
   'core.theme.mode': {
     type: 'str',
     enum: [ 'dark', 'light' ],

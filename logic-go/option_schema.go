@@ -65,6 +65,15 @@ var optionSchemaGo = map[string]OptionSpec{
 		Type: "int", Min: i64ptr(6), Max: i64ptr(128), Dynamic: true,
 		Source: "host --size / display / saved zoom derivation",
 	},
+	"core.highlight.occurrences.enabled": {
+		Type: "bool", HasDefault: true, Default: true, Source: "ext/core/core.mjs",
+	},
+	"core.highlight.occurrences.wholeWords": {
+		Type: "bool", HasDefault: true, Default: false, Source: "ext/core/core.mjs",
+	},
+	"core.highlight.occurrences.wordAroundCursor": {
+		Type: "bool", HasDefault: true, Default: true, Source: "ext/core/core.mjs",
+	},
 	"core.theme.mode": {
 		Type: "str", Enum: []string{"dark", "light"}, Dynamic: true,
 		Source: "host theme default (dark) / --theme flag",

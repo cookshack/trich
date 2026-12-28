@@ -536,6 +536,18 @@ navigation contract, using the owner-approved hybrid D with pragmatic staging:
   fresh from its saved supervisor spec (`trich-opencode restart`) while
   preserving the data/session store, then reattaches and sends queued prompts.
 
+## Editable occurrence highlighting
+
+- Editable occurrence highlighting matches Bred's CodeMirror
+  `highlightSelectionMatches` defaults (`core.highlight.occurrences.enabled`
+  true, `wordAroundCursor` true, `wholeWords` false) with visible-window
+  literal matching, max 100 matches, selection-overlap skipping, and
+  `diff_add_bg` as the Bred `--clr-fill-aux` Solarized-equivalent background.
+  Options are in the shared option schema/manifests; `highlight occurrences`
+  toggles the profile option and `buffer highlight occurrences` toggles a
+  window-only per-view override. Per-row scene hashes include occurrence spans
+  so partial/full redraws stay identical.
+
 ## Open questions
 
 - Q2: **resolved by D16** — Go logic layer, C slice kept as baseline/reference.

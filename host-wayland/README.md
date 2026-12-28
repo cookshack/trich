@@ -7519,6 +7519,41 @@ column diffs, command list/A-x/Options metadata/pending bridge/buffer override,
 partial-vs-full redraw parity with `--verify-frame-parity`, core-local ruler,
 and secret/token non-leak).
 
+## Editable occurrence highlighting (`core.highlight.occurrences.*`)
+
+Editable/text buffers (service panes, legacy local window, and core fallback)
+implement Bred's CodeMirror `highlightSelectionMatches` behavior with the same
+defaults: `core.highlight.occurrences.enabled` true,
+`core.highlight.occurrences.wordAroundCursor` true, and
+`core.highlight.occurrences.wholeWords` false. The three options are in both
+shared option schemas/manifests/parity fixtures and the Options overlay/profile
+layer; host resolves them live per window. With an empty selection the word
+around point (Unicode word-char approximation) is the query; with a
+single-line selection the selected text (1–200 bytes) is the query. Matches
+are literal, case-sensitive, non-overlapping, scanned in the visible pane
+window; highlighting gives up when more than 100 matches are visible (Bred
+`maxMatches:100`), skips matches overlapping a non-empty selection, and
+`wholeWords:true` additionally requires word boundaries/inside-word selection.
+The match background uses the palette `diff_add_bg` role, which equals Bred's
+Solarized `--clr-fill-aux` values (`#10585b` dark / `#cedbcb` light); extended
+palettes use their existing auxiliary diff-add fill. Occurrence spans are
+included in the per-row visual hash so partial redraws dirty exactly the rows
+whose matches change and stay byte-identical to full redraws.
+
+Commands match Bred: `highlight occurrences` toggles
+`core.highlight.occurrences.enabled` in the profile layer (logs
+`info occurrence_command action=toggle scope=profile name="core.highlight.occurrences.enabled" enabled=<0|1> ok=<0|1> source=<source>`), and
+`buffer highlight occurrences` (editable/core surfaces) toggles a bounded
+window-only per-view override (never persisted/logged; logs
+`info occurrence_command action=buffer-toggle scope=buffer ...`). Focused
+coverage: `tests/225-code-occurrences.sh` (default word, wholeWords reduction,
+wordAroundCursor false, enabled false, selection match skip, command list and
+live profile/buffer toggles, Solarized palette pixel counts) plus option
+schema parity. Residual limitations: multi-line selections do not highlight
+(cursor-word and single-line selection parity are implemented), Unicode word
+characters are a non-ASCII approximation (ASCII word chars exact), and NFKD
+normalization in CodeMirror SearchCursor is not applied.
+
 ## Offline spell check word at point (todo 151)
 
 The host implements Bred `ext/spell` observable command parity offline in C
