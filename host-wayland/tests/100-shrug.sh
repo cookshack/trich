@@ -343,7 +343,17 @@ function rgb(x, y) {
 const bg = rgb(w - 1, 1)
 const borderRow = lineH - scale
 const border = rgb(w - 1, borderRow)
+const nb3 = [ 220, 50, 47 ]
+function same(a, b) { return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] }
 function diff(a, b) { return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) }
+let nb3Ink = 0
+for (let y = 0; y < borderRow; y++)
+  for (let x = 0; x < w; x++)
+    if (same(rgb(x, y), nb3)) nb3Ink++
+if (nb3Ink < 20) {
+  console.error('test: shrug status is not nb3 red: nb3 pixels=' + nb3Ink)
+  process.exit(1)
+}
 function ink(x, y) { return diff(rgb(x, y), bg) > 20 }
 const tx = 8 * scale
 function cellRange(col, width) {
@@ -413,7 +423,7 @@ if (faceInk < 30 || faceW < Math.floor(2 * cell * 0.5) ||
   process.exit(1)
 }
 console.log('  shrug ツ fallback face ink=' + faceInk + ' runs=' + maxTopRuns +
-            ' cell=' + cell + ' line_h=' + lineH)
+            ' nb3=' + nb3Ink + ' cell=' + cell + ' line_h=' + lineH)
 NODE
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 20 "$BIN" \

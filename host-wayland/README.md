@@ -6166,7 +6166,8 @@ Status styling follows Trich Mess: `yell` shows red `--clr-nb3`/syntax-error
 ink after its initial hot period, and for the first 5 seconds renders an
 inverted hot red status bar with bold emphasis in the fixed-height status line
 (no layout shift). `say` uses emphasized ink on the normal status bar. The
-echo is replaced by the next `say`/`yell` and cleared by the next key, text
+shrug status also uses `--clr-nb3`/syntax-error ink on the normal status bar.
+The echo is replaced by the next `say`/`yell` and cleared by the next key, text
 input, host command, or shrug; it takes precedence over normal status, prompt,
 overlay, Dir/editable/Code/special-buffer text while active, and the interactive
 event loop wakes at the hot deadline to redraw as quiet red. `host_say source=

@@ -2659,6 +2659,10 @@ void draw_status(Host *h, ShmBuffer *b) {
   else if (echo_kind == HOST_ECHO_SAY) {
     status_fg = pal->text_emph;
   }
+  else if (h->host_shrug_active) {
+    /* Bred --clr-nb3 important/error ink (palette SYN_ERROR red). */
+    status_fg = yell_error;
+  }
   build_status(h, status, sizeof(status), 0);
   host_prompt_display_cleanup(h, status, sizeof(status));
   build_status(h, log_status, sizeof(log_status), 1);
