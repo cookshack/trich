@@ -649,9 +649,9 @@ static int host_prompt_panel_under_desired(const Host *h) {
 }
 
 
-/* Multi-line editable prompts (Code Prompt/Steer A-j/C-j/M-j newlines) grow
- * the panel input area up to a bounded number of rows; single-line prompts
- * keep the existing one-row geometry. */
+/* Multi-line editable prompts (Code Prompt/Steer and code-new mounts title
+ * A-j/C-j/M-j newlines) grow the panel input area up to a bounded number of
+ * rows; single-line prompts keep the existing one-row geometry. */
 #define HOST_PROMPT_INPUT_MAX_LINES 8
 
 static int host_prompt_input_line_count(const Host *h) {
@@ -659,8 +659,6 @@ static int host_prompt_input_line_count(const Host *h) {
   int n = 1;
 
   if (!h || !h->host_prompt_active)
-    return 1;
-  if (host_prompt_code_mounts_active(h))
     return 1;
   for (p = h->host_prompt_text; p && *p; p++)
     if (*p == '\n')

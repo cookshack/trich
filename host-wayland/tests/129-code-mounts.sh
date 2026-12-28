@@ -418,6 +418,40 @@ if cmp -s "$M_DIR/steps/step-01.ppm" "$M_DIR/host-scale2.ppm"; then
   echo "test: 129 scale2 PPM identical to scale1" >&2; exit 1
 fi
 echo "test: 129 scale=2 checklist PPM PASS"
+
+# A-j/C-j newlines in the code-new mounts title input must grow the input
+# panel like every other editable prompt (never force single-line geometry),
+# keeping the mount checklist visible below.
+M_AJ="$M_DIR/script-aj.txt"
+cat >"$M_AJ" <<'SCRIPT'
+key C-x n
+key A-j
+text second line
+key A-j
+text third
+key Escape
+SCRIPT
+run_m_host "$M1_RT" "$WORK" "$M_AJ" "$M_DIR/host-aj.out" "$M_DIR/host-aj.err" \
+  "$M_DIR/steps-aj" "$M_DIR/host-aj.ppm"
+grep -q '^info host_prompt active=1 kind=code-new target= session= text="\\nsecond line\\nthird" event=edit$' \
+  "$M_DIR/host-aj.out" || {
+  echo "test: 129 code-new mounts title A-j newlines missing" >&2
+  grep '^info host_prompt ' "$M_DIR/host-aj.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_prompt_panel active=1 kind=code-new .*input_rows=3 under_rows=[1-9] .*cursor=18 .*input_line=2 input_scroll=0 ' \
+  "$M_DIR/host-aj.out" || {
+  echo "test: 129 code-new mounts title multiline panel geometry missing" >&2
+  grep '^info host_prompt_panel ' "$M_DIR/host-aj.out" | tail -5 >&2 || true
+  exit 1
+}
+grep -q '^info code_mounts_render active=1 kind=code-new .*count=3 selected=2 cursor=0 scroll=0 focus=title' \
+  "$M_DIR/host-aj.out" || {
+  echo "test: 129 code-new mounts checklist no longer rendered with multiline title" >&2
+  grep '^info code_mounts_render ' "$M_DIR/host-aj.out" | tail -5 >&2 || true
+  exit 1
+}
+echo "test: 129 code-new mounts title A-j multiline input PASS"
 stop_m_svc "$M1_RT"
 
 # ---- 2) Empty candidates: checklist visible as empty, confirm sends explicit [] ----
