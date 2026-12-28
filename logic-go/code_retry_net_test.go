@@ -332,3 +332,26 @@ func TestNetworkWatchLoadsSavedFingerprintAndMarksStaleOnFirstPoll(t *testing.T)
 		t.Fatalf("network baseline not updated: %v", svc.netFingerprint)
 	}
 }
+
+func TestFirstNetworkBaselineMarksExistingContainersStale(t *testing.T) {
+	work := t.TempDir()
+	svc, _ := newRestoreAuditService(t, work, "edit", "ctx-net-first", "", nil)
+	svc.runtimeDir = t.TempDir()
+	rec, ext := testExternalView(t, svc, work, "ses_first", "buf-first")
+	entry := &containerBuffer{
+		BufferID: "buf-first", WorkspaceID: "buf-first",
+		AdapterID: ext.AdapterID, DisplayName: ext.Adapter,
+		WorkRel: work, WorkAbs: work,
+		ViewID: rec.ID, ViewIDs: []string{rec.ID},
+		SessionIDs: []string{"ses_first"}, State: "attached",
+	}
+	svc.containers["buf-first"] = entry
+	svc.handleNetworkChanged([]string{"eth0:10.0.0.9"})
+	if !svc.netFingerprintSet || !entry.NetStale || !ext.NetStale {
+		t.Fatalf("first baseline did not mark existing containers stale: set=%v entry=%v ext=%v",
+			svc.netFingerprintSet, entry.NetStale, ext.NetStale)
+	}
+	if _, ok := svc.loadNetworkFingerprint(); !ok {
+		t.Fatal("first baseline fingerprint was not persisted")
+	}
+}

@@ -220,6 +220,23 @@ func (s *contextService) handleNetworkChanged(fp []string) {
 		s.netFingerprint = cloneFingerprint(fp)
 		s.netFingerprintSet = true
 		s.saveNetworkFingerprint(s.netFingerprint)
+		// First run with no saved baseline (upgrade/fresh state): existing
+		// restored containers may predate the current network, so mark them
+		// stale once; new containers clear it when they finish starting.
+		changed := false
+		stale := 0
+		for _, e := range s.containers {
+			if s.markContainerNetStale(e) {
+				changed = true
+				stale++
+			}
+		}
+		if changed {
+			fmt.Fprintf(os.Stderr, "trich-slice: info network_change action=mark_stale_init stale_buffers=%d\n", stale)
+			s.seq++
+			snap := s.makeSnapshot(&auditMeta{Source: "container", Actor: "network"})
+			s.publish(snap)
+		}
 		return
 	}
 	if fingerprintsEqual(s.netFingerprint, fp) {
