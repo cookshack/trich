@@ -1060,6 +1060,7 @@ static void usage(const char *argv0) {
           "                       (search UI: search open|query|path|mode|case|limit|timeout|submit|run|wait|next|prev|select|open-result|cancel|status)\n"
           "                       (man UI: man open [page [section]]|query|submit|run|wait|timeout|next|prev|section-next|section-prev|section|link-next|link-prev|open-link|scroll|refresh|cancel|close|status)\n"
           "                       (vc UI: vc open <info|status|log|diff> [path] [mode]|wait [ms]|timeout <ms>|next|prev|hunk <n>|open [n]|scroll up|down|page-up|page-down|top|bottom [n]|refresh|bury|cancel|close|status)\n"
+          "                       (calendar: calendar open|close|bury|refresh|year|three|toggle|status|next|down|prev|up|page-down|page-up|top|home|bottom|end)\n"
           "                       (samples: samples open|status; opens samples Dir in the current pane)\n"
           "                       (test-buf: test-buf open|close|bury|status|refresh|move|next|prev|scroll N|page-down|page-up|top|bottom)\n"
           "                       (options UI: options open|list|next|prev|select <n|name>|toggle [name]|detail [name]|expand|collapse|refresh|close|status)\n"
@@ -2076,7 +2077,12 @@ static int run_script_command(Host *h, const char *cmd, char *rest) {
       which = 2;
     else if (strcmp(tok, "close") == 0)
       which = 3;
-    if (strcmp(tok, "assist") == 0) {
+    if (strcmp(tok, "calendar") == 0) {
+      h->pointer_in = 1;
+      host_calendar_control_center(h, &h->pointer_x, &h->pointer_y);
+      pointer_click(h, 0);
+    }
+    else if (strcmp(tok, "assist") == 0) {
       h->pointer_in = 1;
       host_assist_control_center(h, &h->pointer_x, &h->pointer_y);
       pointer_click(h, 0);
@@ -2639,6 +2645,10 @@ man_script_done:
   }
   else if (strcmp(cmd, "ascii") == 0) {
     if (host_ascii_view_script(h, rest) != 0)
+      return -1;
+  }
+  else if (strcmp(cmd, "calendar") == 0) {
+    if (host_calendar_view_script(h, rest) != 0)
       return -1;
   }
   else if (strcmp(cmd, "yell") == 0) {

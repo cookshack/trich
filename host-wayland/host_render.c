@@ -1489,6 +1489,64 @@ static void host_icon_fill(ShmBuffer *b, int x0, int y0, int x1, int y1,
 }
 
 
+/* Bred img/calendar.svg mini-panel icon (todo 220): outlined top bar plus a
+ * 3x3 day-cell grid, drawn in the active palette text token. */
+void host_draw_calendar_icon(ShmBuffer *b, int x, int y, int w, int h,
+                             int scale, HostColor color, int clip_x0,
+                             int clip_y0, int clip_x1, int clip_y1) {
+  int s = scale > 0 ? scale : 1;
+  int size;
+  int ix;
+  int iy;
+  int t;
+  int left;
+  int right;
+  int top;
+  int bottom;
+  int row;
+  int col;
+  int cw;
+  int ch;
+
+  if (!b || w <= 2 || h <= 2)
+    return;
+  size = w < h ? w : h;
+  ix = x + (w - size) / 2;
+  iy = y + (h - size) / 2;
+  t = size >= 28 ? 2 * s : s;
+  if (t > size / 8)
+    t = size / 8;
+  if (t < 1)
+    t = 1;
+  left = ix + (size * 18) / 100;
+  right = ix + (size * 82) / 100;
+  top = iy + (size * 12) / 100;
+  bottom = iy + (size * 27) / 100;
+  host_icon_fill(b, left, top, right, top + t, color, clip_x0, clip_y0,
+                 clip_x1, clip_y1);
+  host_icon_fill(b, left, bottom - t, right, bottom, color, clip_x0,
+                 clip_y0, clip_x1, clip_y1);
+  host_icon_fill(b, left, top, left + t, bottom, color, clip_x0, clip_y0,
+                 clip_x1, clip_y1);
+  host_icon_fill(b, right - t, top, right, bottom, color, clip_x0, clip_y0,
+                 clip_x1, clip_y1);
+  cw = (size * 14) / 100;
+  ch = (size * 13) / 100;
+  if (cw < 1)
+    cw = 1;
+  if (ch < 1)
+    ch = 1;
+  for (row = 0; row < 3; row++) {
+    for (col = 0; col < 3; col++) {
+      int cx = ix + (size * (20 + col * 21)) / 100;
+      int cy = iy + (size * (40 + row * 19)) / 100;
+
+      host_icon_fill(b, cx, cy, cx + cw, cy + ch, color, clip_x0, clip_y0,
+                     clip_x1, clip_y1);
+    }
+  }
+}
+
 /* Trich's .edMl-mod save icon (img/save.svg): a floppy outline with shutter and
  * label line, drawn with the emphasis colour its [data-run="save"] gets. */
 void host_draw_save_icon(ShmBuffer *b, int x, int y, int size,
@@ -3147,8 +3205,8 @@ static int host_execute_modeline_override(const Host *h, int focused,
 }
 
 
-/* Host-local utility overlays (Describe Key / ASCII) own the pane modeline
- * completely: no underlying Code controls/save state/dir/busy segments. */
+/* Host-local utility overlays (Describe Key / ASCII / Calendar) own the pane
+ * modeline completely: no underlying Code controls/save state/dir/busy. */
 static int host_utility_mode_info(const Host *h, const ServicePane *p,
                                   HostModeInfo *mi) {
   const char *label = host_utility_modeline_label(h, p);
@@ -3160,6 +3218,9 @@ static int host_utility_mode_info(const Host *h, const ServicePane *p,
   if (strcmp(label, "ASCII") == 0)
     host_mode_set(mi, "ascii", "ascii", "ASCII", "", "text",
                   HOST_MODE_ICON_BADGE, "A");
+  else if (strcmp(label, "Calendar") == 0)
+    host_mode_set(mi, "calendar", "calendar", "Calendar", "", "text",
+                  HOST_MODE_ICON_BADGE, "C");
   else
     host_mode_set(mi, "describe-key", "describe key", "Describe Key", "",
                   "text", HOST_MODE_ICON_BADGE, "D");
@@ -11461,6 +11522,9 @@ int host_scroll_page_key(Host *h, const char *seq, const char *source) {
       return 1;
     if (host_ascii_view_active(h) &&
         host_ascii_view_page_key(h, seq, source ? source : "key"))
+      return 1;
+    if (host_calendar_view_active(h) &&
+        host_calendar_view_page_key(h, seq, source ? source : "key"))
       return 1;
   }
   if (host_special_on_active_pane(h) && host_docker_active(h))

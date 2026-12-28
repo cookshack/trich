@@ -2539,9 +2539,11 @@ struct Host {
    * below stays host-side; builtin_hard_close selects reset vs log-only
    * transition behavior in the surface close helpers. */
   HostSpecialView special;
-  /* Todo 131 host-local read-only utility overlays (Describe Key / ASCII). */
+  /* Todo 131/220 host-local read-only utility overlays (Describe Key /
+   * ASCII / Calendar). */
   HostDescribeKeyView describe_key_view;
   HostAsciiView ascii_view;
+  HostCalendarView calendar_view;
   int builtin_hard_close;
   char builtin_return_focus[HOST_BUFFERS_VIEW_CAP];
   int vc_builtin_pending;
@@ -3370,6 +3372,9 @@ void draw_text_run_scaled(Host *h, ShmBuffer *b, const char *text,
 void host_draw_save_icon(ShmBuffer *b, int x, int y, int size,
                                 int scale, HostColor color, int clip_x0,
                                 int clip_y0, int clip_x1, int clip_y1);
+void host_draw_calendar_icon(ShmBuffer *b, int x, int y, int w, int h,
+                             int scale, HostColor color, int clip_x0,
+                             int clip_y0, int clip_x1, int clip_y1);
 int host_modified_slot_px(const Host *h);
 void line_bounds(const char *text, size_t len, int line_index,
                         size_t *out_start, size_t *out_end);
@@ -3723,6 +3728,11 @@ int host_window_control_action(Host *h, int which, const char *source);
 int host_assist_control_at(const Host *h, double lx, double ly);
 void host_assist_control_center(const Host *h, double *lx, double *ly);
 int host_assist_control_action(Host *h, const char *source);
+int host_calendar_control_at(const Host *h, double lx, double ly);
+void host_calendar_control_center(const Host *h, double *lx, double *ly);
+int host_calendar_control_action(Host *h, const char *source);
+int host_calendar_control_geom(const Host *h, double *x0, double *y0,
+                               double *w, double *h_out);
 void draw_window_controls(Host *h, ShmBuffer *b);
 int host_modeline_icon_hit(Host *h, double lx, double ly);
 int host_modeline_pane_at(const Host *h, double lx, double ly,

@@ -2541,6 +2541,178 @@ static void test_utility_ascii_helpers(void) {
   CHECK_INT(line, 0, "command source NULL line 0");
 }
 
+static void test_calendar_helpers(void) {
+  HostCalendarMonth months[12];
+  HostCalendarMonth *m;
+  char src[16];
+  int y = 0;
+  int mo = 0;
+  int d = 0;
+  int ov = -1;
+  int n;
+  int i;
+  Host h;
+  unsigned char px[800 * 40 * 4];
+  ShmBuffer wb;
+  double gx0 = 0.0, gy0 = 0.0, gw = 0.0, gh = 0.0;
+  const HostPalette *pal;
+  int ink = 0;
+  int x;
+  int yp;
+
+  CHECK_INT(host_calendar_is_leap_year(2024), 1, "calendar leap 2024");
+  CHECK_INT(host_calendar_is_leap_year(2026), 0, "calendar non-leap 2026");
+  CHECK_INT(host_calendar_is_leap_year(2000), 1, "calendar leap 2000");
+  CHECK_INT(host_calendar_is_leap_year(1900), 0, "calendar non-leap 1900");
+  CHECK_INT(host_calendar_days_in_month(2024, 1), 29,
+            "calendar Feb leap days");
+  CHECK_INT(host_calendar_days_in_month(2026, 1), 28,
+            "calendar Feb non-leap days");
+  CHECK_INT(host_calendar_days_in_month(2026, 0), 31,
+            "calendar Jan days");
+  CHECK_INT(host_calendar_days_in_month(2026, 3), 30,
+            "calendar Apr days");
+  CHECK_INT(host_calendar_days_in_month(2026, 12), 0, "calendar bad month");
+  CHECK_STR(host_calendar_month_name(0), "January",
+            "calendar January name");
+  CHECK_STR(host_calendar_month_name(11), "December",
+            "calendar December name");
+
+  /* Monday-first weekday: 2024-02-01 Thu -> 3; 2026-03-01 Sun -> 6. */
+  CHECK_INT(host_calendar_first_weekday(2024, 1), 3,
+            "calendar 2024-02 first Thursday index");
+  CHECK_INT(host_calendar_first_weekday(2026, 0), 3,
+            "calendar 2026-01 first Thursday index");
+  CHECK_INT(host_calendar_first_weekday(2026, 2), 6,
+            "calendar 2026-03 first Sunday index");
+  CHECK_INT(host_calendar_weekday(2026, 11, 31), 3,
+            "calendar 2026-12-31 Thursday index");
+  CHECK_INT(host_calendar_weekday(1970, 0, 1), 3,
+            "calendar epoch Thursday index");
+
+  n = host_calendar_month_list(2026, 0, 0, months, 12);
+  CHECK_INT(n, 3, "calendar three-month count");
+  CHECK_INT(months[0].year, 2025, "calendar Jan prev year rollover");
+  CHECK_INT(months[0].month, 11, "calendar Jan prev December");
+  CHECK_INT(months[0].days, 31, "calendar prev December days");
+  CHECK_INT(months[1].year, 2026, "calendar current Jan year");
+  CHECK_INT(months[1].month, 0, "calendar current Jan month");
+  CHECK_INT(months[1].first_weekday, 3, "calendar Jan first weekday");
+  CHECK_INT(months[2].month, 1, "calendar next February");
+  CHECK_INT(months[2].days, 28, "calendar next Feb non-leap days");
+
+  n = host_calendar_month_list(2026, 11, 0, months, 12);
+  CHECK_INT(n, 3, "calendar Dec three-month count");
+  CHECK_INT(months[0].month, 10, "calendar Dec prev November");
+  CHECK_INT(months[1].month, 11, "calendar Dec current December");
+  CHECK_INT(months[2].year, 2027, "calendar Dec next year rollover");
+  CHECK_INT(months[2].month, 0, "calendar Dec next January");
+
+  n = host_calendar_month_list(2026, 6, 1, months, 12);
+  CHECK_INT(n, 12, "calendar full year months");
+  for (i = 0; i < 12; i++)
+    CHECK_INT(months[i].month, i, "calendar full year month order");
+  CHECK_INT(months[0].days, 31, "calendar full year Jan days");
+  CHECK_INT(months[1].days, 28, "calendar full year Feb days");
+  CHECK_INT(months[11].days, 31, "calendar full year Dec days");
+  m = &months[7];
+  CHECK_INT(m->rows, 6, "calendar August 2026 needs six rows");
+  CHECK_INT(months[1].rows, 5, "calendar February 2026 five rows");
+  {
+    int leap_days = host_calendar_days_in_month(2024, 1);
+    int leap_fw = host_calendar_first_weekday(2024, 1);
+
+    CHECK_INT((leap_fw + leap_days + 6) / 7, 5,
+              "calendar leap February rows");
+  }
+
+  CHECK_INT(host_calendar_parse_date("2026-03-28", &y, &mo, &d), 1,
+            "calendar parse valid date");
+  CHECK_INT(y, 2026, "calendar parse year");
+  CHECK_INT(mo, 2, "calendar parse month zero-based");
+  CHECK_INT(d, 28, "calendar parse day");
+  CHECK_INT(host_calendar_parse_date("2024-02-29", &y, &mo, &d), 1,
+            "calendar parse leap day");
+  CHECK_INT(host_calendar_parse_date("2026-02-29", &y, &mo, &d), 0,
+            "calendar parse invalid leap day");
+  CHECK_INT(host_calendar_parse_date("2026-13-01", &y, &mo, &d), 0,
+            "calendar parse invalid month");
+  CHECK_INT(host_calendar_parse_date("2026-3-1", &y, &mo, &d), 0,
+            "calendar parse needs zero padding");
+  CHECK_INT(host_calendar_parse_date("2026-03-28x", &y, &mo, &d), 0,
+            "calendar parse rejects trailing char");
+  CHECK_INT(host_calendar_parse_date("0000-01-01", &y, &mo, &d), 0,
+            "calendar parse rejects year zero");
+
+  setenv("TRICH_CALENDAR_DATE", "2024-02-29", 1);
+  CHECK_INT(host_calendar_resolve_date(&y, &mo, &d, src, sizeof(src), &ov),
+            1, "calendar resolve env override");
+  CHECK_STR(src, "env", "calendar resolve source env");
+  CHECK_INT(ov, 1, "calendar resolve env valid flag");
+  CHECK_INT(y, 2024, "calendar resolve env year");
+  CHECK_INT(mo, 1, "calendar resolve env month");
+  CHECK_INT(d, 29, "calendar resolve env day");
+  setenv("TRICH_CALENDAR_DATE", "2026-02-30", 1);
+  CHECK_INT(host_calendar_resolve_date(&y, &mo, &d, src, sizeof(src), &ov),
+            0, "calendar resolve invalid env falls back local");
+  CHECK_STR(src, "local", "calendar resolve invalid env source local");
+  CHECK_INT(ov, 2, "calendar resolve invalid env flag");
+  CHECK(d >= 1 && d <= 31, "calendar resolve local day sane");
+  unsetenv("TRICH_CALENDAR_DATE");
+
+  /* Top-bar Calendar control geometry, hit testing, palette color and hover. */
+  memset(&h, 0, sizeof(h));
+  h.width = 800;
+  h.height = 400;
+  h.scale = 1;
+  h.palette_id = 0;
+  CHECK_INT(host_calendar_control_geom(&h, &gx0, &gy0, &gw, &gh), 1,
+            "calendar control visible at 800x400");
+  CHECK_INT((int)gx0, 647, "calendar control x");
+  CHECK_INT((int)gy0, 3, "calendar control y");
+  CHECK_INT((int)gw, 22, "calendar control w");
+  CHECK_INT((int)gh, 18, "calendar control h");
+  CHECK_INT(host_calendar_control_at(&h, 658.0, 12.0), 1,
+            "calendar control hit center");
+  CHECK_INT(host_calendar_control_at(&h, 646.0, 12.0), 0,
+            "calendar control miss left");
+  CHECK_INT(host_calendar_control_at(&h, 658.0, 22.0), 0,
+            "calendar control miss below");
+  h.width = 120;
+  CHECK_INT(host_calendar_control_geom(&h, &gx0, &gy0, &gw, &gh), 0,
+            "calendar control hidden narrow");
+  CHECK_INT(host_calendar_control_at(&h, 70.0, 12.0), 0,
+            "calendar control no hit narrow");
+
+  memset(&h, 0, sizeof(h));
+  h.width = 800;
+  h.height = 40;
+  h.scale = 1;
+  h.palette_id = 0;
+  memset(px, 0, sizeof(px));
+  memset(&wb, 0, sizeof(wb));
+  wb.data = px;
+  wb.w = 800;
+  wb.h = 40;
+  wb.stride = 800 * 4;
+  pal = host_palette(&h);
+  draw_window_controls(&h, &wb);
+  for (yp = 3; yp < 21; yp++) {
+    for (x = 647; x < 669; x++) {
+      if (px_is_color(&wb, x, yp, pal->text_primary))
+        ink++;
+    }
+  }
+  CHECK(ink > 8, "calendar titlebar icon draws palette text ink");
+  h.pointer_in = 1;
+  h.pointer_x = 658.0;
+  h.pointer_y = 12.0;
+  memset(px, 0, sizeof(px));
+  draw_window_controls(&h, &wb);
+  CHECK(px_is_color(&wb, 648, 4, pal->background),
+        "calendar titlebar hover fills palette background");
+}
+
 static void write_spell_fixture(const char *path, const char *text) {
   FILE *f = fopen(path, "wb");
 
@@ -3351,6 +3523,7 @@ int main(void) {
   test_column_indicator_geometry();
   test_startup_presentation_state();
   test_utility_ascii_helpers();
+  test_calendar_helpers();
   test_spell_helpers();
   test_test_buf_helpers();
   test_color_glyph_blit();

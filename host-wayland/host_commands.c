@@ -1773,13 +1773,13 @@ const char *host_bindings_surface_name(Host *h) {
 
   if (!h)
     return "core";
+  if (host_utility_on_active_pane(h)) {
+    const char *uk = host_utility_kind_name(host_utility_active_kind(h));
+
+    if (uk && uk[0])
+      return uk;
+  }
   if (h->svc) {
-    if (host_utility_on_active_pane(h)) {
-      if (host_describe_key_view_active(h))
-        return "describe-key";
-      if (host_ascii_view_active(h))
-        return "ascii";
-    }
     if (host_special_on_active_pane(h) || h->special.active) {
       s = host_special_surface_for_kind(h->special.kind);
       if (s && s[0])
@@ -2244,6 +2244,19 @@ static void host_bindings_add_local(Host *h, const char *surface,
     host_bindings_add_display_nav(rows, max, count, total, 1);
     host_bindings_add_specs(rows, max, count, total, asc,
                             (int)(sizeof(asc) / sizeof(asc[0])));
+    return;
+  }
+  if (strcmp(surface, "calendar") == 0) {
+    static const HostBindingSpec cal[] = {
+      { "y", "year", "Show all 12 months in Calendar" },
+      { "3", "three", "Show three months in Calendar" },
+      { "g", "refresh", "Refresh Calendar" },
+      { "q", "bury", "Bury current buffer and switch to next" }
+    };
+
+    host_bindings_add_display_nav(rows, max, count, total, 1);
+    host_bindings_add_specs(rows, max, count, total, cal,
+                            (int)(sizeof(cal) / sizeof(cal[0])));
     return;
   }
   if (strcmp(surface, "options") == 0) {
@@ -5130,11 +5143,8 @@ static int host_code_most_recent_agent(Host *h) {
   tgt_session[0] = '\0';
   tgt_view[0] = '\0';
   util_overlay = host_utility_on_active_pane(h);
-  if (util_overlay) {
-    util_kind = host_describe_key_view_active(h)
-                    ? HOST_UTILITY_KIND_DESCRIBE_KEY
-                    : HOST_UTILITY_KIND_ASCII;
-  }
+  if (util_overlay)
+    util_kind = host_utility_active_kind(h);
   ae = service_active_entry(v);
   /* A host-local utility overlay (ASCII / Describe Key) is a non-Code
    * current buffer even when layered over a Code view: A-g a switches to
@@ -8720,8 +8730,8 @@ int host_close_buffer_ui_target(Host *h, const char *source,
     return 1;
   }
   if (host_utility_on_active_pane(h)) {
-    const char *ukind = host_describe_key_view_active(h) ? "describe-key"
-                                                         : "ascii";
+    const char *ukind =
+        host_utility_kind_name(host_utility_active_kind(h));
 
     host_close_buffer_result_log(h, "close", source, action, "none", "special",
                                  ukind, 1, 1, "closed_special", 0);
@@ -8761,8 +8771,8 @@ int host_modeline_close_request(Host *h, int pane_index, const char *source) {
   source = source && source[0] ? source : "pointer";
   if (!h->svc) {
     if (host_utility_on_active_pane(h)) {
-      const char *ukind = host_describe_key_view_active(h) ? "describe-key"
-                                                           : "ascii";
+      const char *ukind =
+        host_utility_kind_name(host_utility_active_kind(h));
 
       host_close_buffer_result_log(h, "close", source, "close", "none",
                                    "special", ukind, 1, 1, "closed_special",
@@ -8795,8 +8805,8 @@ int host_modeline_close_request(Host *h, int pane_index, const char *source) {
     p = &v->panes[pane_index];
     e = p->view ? service_view_find_entry(v, p->view) : NULL;
     if (host_utility_view_visible_on_pane(h, p)) {
-      const char *ukind = host_describe_key_view_active(h) ? "describe-key"
-                                                           : "ascii";
+      const char *ukind =
+        host_utility_kind_name(host_utility_active_kind(h));
 
       host_close_buffer_result_log(h, "close", source, "close", "none",
                                    "special", ukind, 1, 1, "closed_special",
@@ -8832,8 +8842,8 @@ int host_modeline_close_request(Host *h, int pane_index, const char *source) {
   }
   if (v->n_panes == 0) {
     if (host_utility_on_active_pane(h)) {
-      const char *ukind = host_describe_key_view_active(h) ? "describe-key"
-                                                           : "ascii";
+      const char *ukind =
+        host_utility_kind_name(host_utility_active_kind(h));
 
       host_close_buffer_result_log(h, "close", source, "close", "none",
                                    "special", ukind, 1, 1, "closed_special",
@@ -10645,6 +10655,40 @@ static HostCmdResult host_cmd_ascii(Host *h, const char *arg) {
 }
 
 
+static HostCmdResult host_cmd_calendar(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h || (!h->svc && !h->core))
+    return HOST_CMD_CONTEXT;
+  return host_calendar_view_open(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_year(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h || (!h->svc && !h->core))
+    return HOST_CMD_CONTEXT;
+  if (!host_calendar_view_active(h) || !host_utility_on_active_pane(h))
+    return HOST_CMD_NOOP;
+  return host_calendar_view_year(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_three(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h || (!h->svc && !h->core))
+    return HOST_CMD_CONTEXT;
+  if (!host_calendar_view_active(h) || !host_utility_on_active_pane(h))
+    return HOST_CMD_NOOP;
+  return host_calendar_view_three(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
 static HostCmdResult host_cmd_toggle_verbose(Host *h, const char *arg) {
   const char *src = host_action_source(h, "command");
 
@@ -10665,6 +10709,8 @@ static HostCmdResult host_cmd_utility_refresh(Host *h, const char *arg) {
     return host_ascii_view_refresh(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
   if (host_describe_key_view_active(h) && host_utility_on_active_pane(h))
     return host_describe_key_view_refresh(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+  if (host_calendar_view_active(h) && host_utility_on_active_pane(h))
+    return host_calendar_view_refresh(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
   return HOST_CMD_NOOP;
 }
 
@@ -13600,6 +13646,8 @@ static const HostCommand host_commands[] = {
     host_cmd_buffers, NULL, HOST_SURF_ALL },
   { "bury", "Bury current buffer and switch to next", "C-x C-b",
     HOST_CTX_SERVICE, host_cmd_bury, NULL, HOST_SURF_ALL },
+  { "calendar", "Open the Calendar view", "", HOST_CTX_BOTH,
+    host_cmd_calendar, NULL, HOST_SURF_ALL },
   { "capitalize word", "Capitalize next word or group", "A-c",
     HOST_CTX_SERVICE, host_cmd_edit, "capitalize word", HOST_SURF_EDITABLE },
   { "chmod", "Change mode of selected Dir entry", "M", HOST_CTX_SERVICE,
@@ -14065,6 +14113,8 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_edit, "top level end", HOST_SURF_EDITABLE },
   { "top level start", "Move to start of top-level block", "C-A-a",
     HOST_CTX_SERVICE, host_cmd_edit, "top level start", HOST_SURF_EDITABLE },
+  { "three", "Show three months in Calendar", "", HOST_CTX_BOTH,
+    host_cmd_three, NULL, HOST_SURF_ALL },
   { "transpose chars", "Transpose characters around point", "C-x t",
     HOST_CTX_SERVICE, host_cmd_edit, "transpose chars", HOST_SURF_EDITABLE },
   { "transpose words", "Transpose words around point", "A-t",
@@ -14113,6 +14163,8 @@ static const HostCommand host_commands[] = {
     host_cmd_clipboard, "paste", HOST_SURF_EDITABLE },
   { "yank roll", "Rotate kill ring and replace last yank", "A-y",
     HOST_CTX_SERVICE, host_cmd_clipboard, "paste-roll", HOST_SURF_EDITABLE },
+  { "year", "Show all 12 months in Calendar", "", HOST_CTX_BOTH,
+    host_cmd_year, NULL, HOST_SURF_ALL },
   { "yell", "Show a test yell in the status line", "", HOST_CTX_BOTH,
     host_cmd_yell, NULL, HOST_SURF_ALL },
   { "zoom in", "Increase font size", "C-=", HOST_CTX_BOTH, host_cmd_zoom,

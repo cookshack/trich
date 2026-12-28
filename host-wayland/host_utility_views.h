@@ -1,4 +1,4 @@
-/* Todo 131 host-local utility buffers: Describe Key + ASCII table.
+/* Todo 131/220 host-local utility buffers: Describe Key + ASCII table + Calendar.
  *
  * These are pane-local, read-only host overlays layered over the current
  * pane's view. They are intentionally host-only (no service builtin record,
@@ -7,7 +7,10 @@
  * command: open the described command's truthful source file/line when source
  * metadata exists, otherwise a safe no-op/status. ASCII is Bred's static
  * 0..127 code chart with default/verbose columns and reusable singleton
- * buffer state. All rendered/logged text is UTF-8-safe and control-free. */
+ * buffer state. Calendar is Bred's static three-month / full-year (y/3)
+ * read-only calendar with today highlighting and a reusable transient
+ * overlay (like ASCII/Describe Key; not persisted/restored). All rendered/
+ * logged text is UTF-8-safe and control-free. */
 #ifndef TRICH_HOST_UTILITY_VIEWS_H
 #define TRICH_HOST_UTILITY_VIEWS_H
 
@@ -32,6 +35,7 @@ struct ShmBuffer;
 
 #define HOST_UTILITY_KIND_DESCRIBE_KEY 1
 #define HOST_UTILITY_KIND_ASCII 2
+#define HOST_UTILITY_KIND_CALENDAR 3
 
 typedef struct {
   int active;
@@ -68,9 +72,40 @@ typedef struct {
   int base_nopane;
 } HostAsciiView;
 
+/* Pure Gregorian calendar month description (month 0..11; first_weekday is
+ * Monday-first: 0=Mon .. 6=Sun). Shared by draw/log/metrics/unit tests. */
+typedef struct {
+  int year;
+  int month;
+  int days;
+  int first_weekday;
+  int rows;
+} HostCalendarMonth;
+
+typedef struct {
+  int active;
+  int initialized;
+  int full; /* 0 = three months (prev/current/next), 1 = all 12 months */
+  int scroll;
+  int last_lines;
+  int suppress_close;
+  int generation;
+  int year;
+  int month; /* 0..11 */
+  int day;   /* 1..31 */
+  char date_source[16]; /* local | env */
+  int env_override;     /* 0 none, 1 valid, 2 invalid */
+  char pane[HOST_UTILITY_PANE_CAP];
+  char base_view[HOST_UTILITY_VIEW_CAP];
+  int base_nopane;
+} HostCalendarView;
+
 /* Surface predicates / visibility. */
 int host_describe_key_view_active(const struct Host *h);
 int host_ascii_view_active(const struct Host *h);
+int host_calendar_view_active(const struct Host *h);
+int host_utility_active_kind(const struct Host *h);
+const char *host_utility_kind_name(int kind);
 int host_utility_on_active_pane(const struct Host *h);
 int host_utility_modal_active(const struct Host *h);
 int host_utility_view_visible_on_pane(const struct Host *h,
@@ -101,6 +136,18 @@ int host_ascii_view_page_key(struct Host *h, const char *seq,
                              const char *source);
 int host_ascii_view_key(struct Host *h, const char *seq);
 int host_ascii_view_script(struct Host *h, char *rest);
+
+/* Calendar view lifecycle / actions. */
+int host_calendar_view_open(struct Host *h, const char *source);
+int host_calendar_view_year(struct Host *h, const char *source);
+int host_calendar_view_three(struct Host *h, const char *source);
+int host_calendar_view_refresh(struct Host *h, const char *source);
+int host_calendar_view_scroll_by(struct Host *h, int delta,
+                                 const char *source);
+int host_calendar_view_page_key(struct Host *h, const char *seq,
+                                const char *source);
+int host_calendar_view_key(struct Host *h, const char *seq);
+int host_calendar_view_script(struct Host *h, char *rest);
 
 /* Shared close/bury helpers for local overlays. */
 void host_utility_close_ui(struct Host *h, int kind, const char *source,
@@ -139,5 +186,19 @@ void host_ascii_row_text(int verbose, int row, int groups_per_row,
                          int block, char *out, size_t cap);
 void host_ascii_header_text(int verbose, int groups_per_row, int block,
                             char *out, size_t cap);
+
+/* Pure Calendar helpers (covered by host unit tests). */
+int host_calendar_is_leap_year(int year);
+int host_calendar_days_in_month(int year, int month);
+int host_calendar_first_weekday(int year, int month);
+const char *host_calendar_month_name(int month);
+int host_calendar_month_list(int year, int month, int full,
+                             HostCalendarMonth *out, int max);
+int host_calendar_parse_date(const char *text, int *year, int *month,
+                             int *day);
+int host_calendar_resolve_date(int *year, int *month, int *day,
+                               char *source, size_t source_cap,
+                               int *env_override);
+int host_calendar_weekday(int year, int month, int day);
 
 #endif

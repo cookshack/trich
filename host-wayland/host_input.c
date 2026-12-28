@@ -880,6 +880,8 @@ int host_scroll_flush(Host *h) {
         (void)host_describe_key_view_scroll_by(h, dy, "axis");
       else if (host_ascii_view_active(h))
         (void)host_ascii_view_scroll_by(h, dy, "axis");
+      else if (host_calendar_view_active(h))
+        (void)host_calendar_view_scroll_by(h, dy, "axis");
     }
     return 1;
   }
@@ -3255,9 +3257,7 @@ static int host_global_bury(Host *h, const char *key, const char *source) {
       strcmp(h->host_prompt_kind, "describe-key") != 0)
     host_prompt_clear(h, "cancel");
   if (host_utility_on_active_pane(h)) {
-    int kind = host_describe_key_view_active(h)
-                   ? HOST_UTILITY_KIND_DESCRIBE_KEY
-                   : HOST_UTILITY_KIND_ASCII;
+    int kind = host_utility_active_kind(h);
 
     host_utility_close_ui(h, kind, source ? source : "key", "bury");
     return 1;
@@ -3974,6 +3974,11 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
       if (host_ascii_view_page_key(h, key, "key"))
         return 1;
       return host_ascii_view_key(h, key);
+    }
+    if (host_calendar_view_active(h)) {
+      if (host_calendar_view_page_key(h, key, "key"))
+        return 1;
+      return host_calendar_view_key(h, key);
     }
   }
   if (host_special_on_active_pane(h)) {
@@ -7355,6 +7360,8 @@ static void host_pointer_enter_state(Host *h, uint32_t serial, double lx,
   h->pointer_y = ly;
   if (host_modeline_dir_pointer_redraw(h, lx, ly))
     h->redraw_needed = 1;
+  if (host_calendar_control_at(h, lx, ly))
+    h->redraw_needed = 1;
   host_confirm_update_hover(h, "enter");
   (void)host_test_buf_pointer_hover(h, lx, ly, "enter");
   host_sb_update_hover(h);
@@ -7365,11 +7372,13 @@ static void host_pointer_enter_state(Host *h, uint32_t serial, double lx,
 static void host_pointer_leave_state(Host *h, uint32_t serial) {
   int was_dir = h && h->pointer_in
       ? host_modeline_dir_pointer_redraw(h, h->pointer_x, h->pointer_y) : 0;
+  int was_cal = h && h->pointer_in &&
+                host_calendar_control_at(h, h->pointer_x, h->pointer_y);
 
   host_cursor_leave(h, serial);
   h->pointer_in = 0;
   h->pointer_enter_serial = 0;
-  if (was_dir)
+  if (was_dir || was_cal)
     h->redraw_needed = 1;
   if (host_context_menu_active(h) && h->context_menu.hover >= 0) {
     h->context_menu.hover = -1;
@@ -7445,14 +7454,19 @@ static void host_pointer_motion_event(Host *h, uint32_t time, double lx,
                                       double ly) {
   int was_dir;
   int is_dir;
+  int was_cal;
+  int is_cal;
 
   (void)time;
   was_dir = h->pointer_in
       ? host_modeline_dir_pointer_redraw(h, h->pointer_x, h->pointer_y) : 0;
+  was_cal = h->pointer_in && host_calendar_control_at(h, h->pointer_x,
+                                                       h->pointer_y);
   h->pointer_x = lx;
   h->pointer_y = ly;
   is_dir = host_modeline_dir_pointer_redraw(h, lx, ly);
-  if (was_dir || is_dir)
+  is_cal = host_calendar_control_at(h, lx, ly);
+  if (was_dir || is_dir || was_cal || is_cal)
     h->redraw_needed = 1;
   if (host_context_menu_active(h)) {
     host_cursor_update(h);
@@ -7615,7 +7629,8 @@ void host_pointer_middle_press(Host *h, uint32_t serial, uint32_t time,
   }
   /* Chrome/controls/dialogs never trigger their left-click actions. */
   if (host_window_control_at(h, h->pointer_x, h->pointer_y) >= 0 ||
-      host_assist_control_at(h, h->pointer_x, h->pointer_y)) {
+      host_assist_control_at(h, h->pointer_x, h->pointer_y) ||
+      host_calendar_control_at(h, h->pointer_x, h->pointer_y)) {
     host_middle_result_log(h, "noop", "none", "", "", 0, 0, 0, 0, 0, "none",
                            "chrome_control", 1, src);
     return;
@@ -8633,6 +8648,10 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
   {
     int ctl = host_window_control_at(h, h->pointer_x, h->pointer_y);
 
+    if (host_calendar_control_at(h, h->pointer_x, h->pointer_y)) {
+      host_calendar_control_action(h, "pointer");
+      return;
+    }
     if (host_assist_control_at(h, h->pointer_x, h->pointer_y)) {
       host_assist_control_action(h, "pointer");
       return;
@@ -9336,7 +9355,8 @@ static int host_cursor_desired_kind(Host *h) {
                  ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
   }
   if (host_window_control_at(h, h->pointer_x, h->pointer_y) >= 0 ||
-      host_assist_control_at(h, h->pointer_x, h->pointer_y))
+      host_assist_control_at(h, h->pointer_x, h->pointer_y) ||
+      host_calendar_control_at(h, h->pointer_x, h->pointer_y))
     return HOST_CURSOR_KIND_POINTER;
   if (host_disk_popup_pointer_hover(h, h->pointer_x, h->pointer_y))
     return HOST_CURSOR_KIND_POINTER;

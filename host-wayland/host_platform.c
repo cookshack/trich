@@ -76,6 +76,86 @@ int host_assist_control_action(Host *h, const char *source) {
 }
 
 
+/* Calendar titlebar icon (todo 220): top-bar mini-panel-style control left of
+ * Assist/Restart. Geometry is logical (same coordinate space as
+ * host_assist_control_at / host_window_control_at); hidden/clipped in windows
+ * too narrow for the toolbar group. */
+int host_calendar_control_geom(const Host *h, double *x0_out,
+                               double *y0_out, double *w_out,
+                               double *h_out) {
+  double ax0, rx0;
+  double slot = (double)WINDOW_CTRL_W_LOGICAL;
+  double gap = (double)WINDOW_CTRL_GAP_LOGICAL;
+  double margin = (double)WINDOW_CTRL_MARGIN_LOGICAL;
+  double total = WINDOW_CTRL_COUNT * slot +
+                 (WINDOW_CTRL_COUNT - 1) * gap;
+  double cx;
+
+  if (!h)
+    return 0;
+  if ((double)h->width < total + 2.0 * margin)
+    return 0;
+  if ((double)h->height <
+      (double)(WINDOW_CTRL_TOP_LOGICAL + WINDOW_CTRL_H_LOGICAL))
+    return 0;
+  host_toolbar_icon_x0(h, &ax0, &rx0);
+  (void)rx0;
+  cx = ax0 - (slot + gap);
+  if (cx < margin)
+    return 0;
+  if (cx + slot > (double)h->width - margin)
+    return 0;
+  if (x0_out)
+    *x0_out = cx;
+  if (y0_out)
+    *y0_out = (double)WINDOW_CTRL_TOP_LOGICAL;
+  if (w_out)
+    *w_out = slot;
+  if (h_out)
+    *h_out = (double)WINDOW_CTRL_H_LOGICAL;
+  return 1;
+}
+
+int host_calendar_control_at(const Host *h, double lx, double ly) {
+  double x0, y0, w, hh;
+
+  if (!h || !host_calendar_control_geom(h, &x0, &y0, &w, &hh))
+    return 0;
+  return lx >= x0 && lx < x0 + w && ly >= y0 && ly < y0 + hh;
+}
+
+void host_calendar_control_center(const Host *h, double *lx, double *ly) {
+  double x0, y0, w, hh;
+
+  if (!host_calendar_control_geom(h, &x0, &y0, &w, &hh)) {
+    if (lx)
+      *lx = 0.0;
+    if (ly)
+      *ly = 0.0;
+    return;
+  }
+  if (lx)
+    *lx = x0 + w / 2.0;
+  if (ly)
+    *ly = y0 + hh / 2.0;
+}
+
+int host_calendar_control_action(Host *h, const char *source) {
+  const char *src = source && source[0] ? source : "pointer";
+  double x0 = 0.0, y0 = 0.0, w = 0.0, hh = 0.0;
+  int ok;
+
+  if (!h)
+    return 0;
+  host_calendar_control_geom(h, &x0, &y0, &w, &hh);
+  ok = host_execute_named(h, "calendar", src, "run") == HOST_CMD_OK;
+  printf("info calendar_control action=open source=%s ok=%d x=%.2f y=%.2f "
+         "w=%.2f h=%.2f\n", src, ok, x0, y0, w, hh);
+  fflush(stdout);
+  return ok;
+}
+
+
 void host_restart_request(Host *h, const char *source) {
   if (!h)
     return;
@@ -206,6 +286,25 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
   host_toolbar_icon_x0(h, &ax0, &rx0);
   assist_x = (int)llround(ax0 * (double)s);
   restart_x = (int)llround(rx0 * (double)s);
+  {
+    double cxl, cyl, cwl, chl;
+
+    if (host_calendar_control_geom(h, &cxl, &cyl, &cwl, &chl)) {
+      int bx = (int)llround(cxl * (double)s);
+      int by = (int)llround(cyl * (double)s);
+      int bw2 = (int)llround(cwl * (double)s);
+      int bh2 = (int)llround(chl * (double)s);
+      int hovered = h && h->pointer_in &&
+                    h->pointer_x >= cxl && h->pointer_x < cxl + cwl &&
+                    h->pointer_y >= cyl && h->pointer_y < cyl + chl;
+      HostColor cbg = hovered ? pal->background : pal->status_bg;
+      HostColor cfg = pal->text_primary;
+
+      buf_fill_color(b, bx, by, bx + bw2, by + bh2, cbg);
+      host_draw_calendar_icon(b, bx, by, bw2, bh2, s, cfg, 0, 0, b->w,
+                              b->h);
+    }
+  }
   {
     int bx = assist_x;
     int cx;
