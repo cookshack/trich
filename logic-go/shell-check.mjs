@@ -222,7 +222,7 @@ try {
     check(r.ok === true && r.view_id && r.shell && r.shell.running === true,
           'shell-run response mismatch: ' + JSON.stringify(r).slice(0, 300))
     check(r.shell.cwd === 'sub', 'selected cwd = ' + r.shell.cwd + ', want sub')
-    check(r.shell.output_limit === 65536 && r.shell.timeout_ms === 30000,
+    check(r.shell.output_limit === 65536 && r.shell.timeout_ms === 0,
           'shell limits mismatch: ' + JSON.stringify(r.shell))
     const done = await waitDone(edit, r.view_id)
     const out = done.entry.output
@@ -586,8 +586,19 @@ try {
     check(empty.ok === false && empty.code === 'invalid_request', 'empty command accepted')
     const surface = await edit.request({ op: 'shell-run', surface: 'nope', command: 'echo x' })
     check(surface.ok === false && surface.code === 'invalid_request', 'bad surface accepted')
-    const timeout = await edit.request({ op: 'shell-run', command: 'echo x', timeout_ms: 999999 })
-    check(timeout.ok === false && timeout.code === 'invalid_request', 'bad timeout accepted')
+    const bigTimeout = await edit.request({
+      op: 'shell-run', command: 'echo big-timeout', timeout_ms: 999999,
+    })
+    check(bigTimeout.ok === true && bigTimeout.shell.timeout_ms === 999999,
+          'large timeout rejected: ' + JSON.stringify(bigTimeout))
+    await waitDone(edit, bigTimeout.view_id)
+    for (const badTimeout of [ 0, -1 ]) {
+      const timeout = await edit.request({
+        op: 'shell-run', command: 'echo x', timeout_ms: badTimeout,
+      })
+      check(timeout.ok === false && timeout.code === 'invalid_request',
+            'bad timeout accepted: ' + badTimeout)
+    }
     // Commands always use the owning buffer current directory; explicit
     // shell-run cwd overrides are refused with no mutation in the per-buffer
     // cwd model (todo 106 / aa0620d).

@@ -2062,7 +2062,7 @@ transient `output` view (todo 154; see the editable output-buffer contract
 below). Fields: optional `action:"run"|"rerun"` (default `run`), optional
 `surface:"shell"|"compile"` (default `shell`), `command` for explicit runs,
 optional `cwd` (work-relative or absolute/`..`/symlink path attempt; default source file directory or
-`.`), optional `timeout_ms` (1..60000, default 30000), and reserved response
+`.`), optional `timeout_ms` (positive int; omitted/0 means no timeout, no upper cap), and reserved response
 metadata `view`/`view_id`/`shell` (kind/command/cwd/status/exit_code/running/
 truncated/output_bytes/output_limit/timeout_ms/error/restored). Existing
 `shell-interrupt` (`view?`) cancels a running command's process group.

@@ -217,6 +217,58 @@ func TestShellRunTimeout(t *testing.T) {
 	}
 }
 
+func TestShellRunNoTimeoutByDefault(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	svc, ioc := newShellTestService(t, work, "edit")
+	// No timeout_ms: unbounded by default (Bred scib behavior), metadata
+	// reports 0 rather than the old 30s default.
+	viewID, _ := shellRun(t, svc, ioc, map[string]any{
+		"op": "shell-run", "surface": "shell",
+		"command": `sleep 0.2; printf done`,
+	})
+	out := waitShellDone(t, svc, viewID)
+	if out.TimeoutMs != 0 || out.Status != shellStatusExited ||
+		out.ExitCode == nil || *out.ExitCode != 0 ||
+		!strings.Contains(strings.Join(out.lines, "\n"), "done") {
+		t.Fatalf("default no-timeout run mismatch: %+v lines=%#v", out, out.lines)
+	}
+
+	// Explicit timeout above the old 60s max is accepted, not rejected.
+	bigID, _ := shellRun(t, svc, ioc, map[string]any{
+		"id": "big-timeout", "op": "shell-run", "surface": "shell",
+		"command": `printf big`, "timeout_ms": 1111000,
+	})
+	bigOut := waitShellDone(t, svc, bigID)
+	if bigOut.TimeoutMs != 1111000 || bigOut.Status != shellStatusExited ||
+		!strings.Contains(strings.Join(bigOut.lines, "\n"), "big") {
+		t.Fatalf("large explicit timeout mismatch: %+v lines=%#v", bigOut, bigOut.lines)
+	}
+
+	// Rerun without timeout_ms preserves unbounded (0).
+	rr := shellReq(t, svc, ioc, map[string]any{
+		"id": "rerun-default", "op": "shell-run", "action": "rerun", "view": viewID,
+	})
+	if rr["ok"] != true {
+		t.Fatalf("rerun default failed: %v", rr)
+	}
+	out = waitShellDone(t, svc, viewID)
+	if out.TimeoutMs != 0 || out.Status != shellStatusExited {
+		t.Fatalf("rerun did not preserve no-timeout: %+v", out)
+	}
+
+	// Non-positive/non-integer explicit timeout still rejects cleanly.
+	for _, bad := range []any{0, -1, "120", 1.5} {
+		resp := shellReq(t, svc, ioc, map[string]any{
+			"id": "bad-timeout", "op": "shell-run", "surface": "shell",
+			"command": `true`, "timeout_ms": bad,
+		})
+		if resp["ok"] != false || resp["code"] != "invalid_request" {
+			t.Fatalf("bad timeout %v response=%v", bad, resp)
+		}
+	}
+}
+
 func TestShellRunOutputCap(t *testing.T) {
 	t.Parallel()
 	work := t.TempDir()

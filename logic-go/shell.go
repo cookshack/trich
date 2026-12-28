@@ -19,11 +19,9 @@ const (
 	shellSurfaceShell   = "shell"
 	shellSurfaceCompile = "compile"
 
-	shellDefaultTimeoutMs = 30000
-	shellMaxTimeoutMs     = 60000
-	shellMaxCommandBytes  = 4096
-	shellMaxOutputBytes   = 64 << 10
-	shellMaxRunning       = 4
+	shellMaxCommandBytes = 4096
+	shellMaxOutputBytes  = 64 << 10
+	shellMaxRunning      = 4
 
 	shellStatusRunning     = "running"
 	shellStatusExited      = "exited"
@@ -699,14 +697,23 @@ func (s *contextService) prepareShellView(rec *serviceViewRec, command, cwd stri
 		}
 		waitCh := make(chan error, 1)
 		go func() { waitCh <- cmd.Wait() }()
-		timer := time.NewTimer(time.Duration(timeoutMs) * time.Millisecond)
-		defer timer.Stop()
+		// timeoutMs <= 0 means no timeout (Bred scib buffers run until exit
+		// or interrupt). An overflowed duration also means no practical cap.
+		var timer *time.Timer
+		var timerC <-chan time.Time
+		if timeoutMs > 0 {
+			if d := time.Duration(timeoutMs) * time.Millisecond; d > 0 {
+				timer = time.NewTimer(d)
+				defer timer.Stop()
+				timerC = timer.C
+			}
+		}
 		timedOut := false
 		interrupted := false
 		var waitErr error
 		select {
 		case waitErr = <-waitCh:
-		case <-timer.C:
+		case <-timerC:
 			timedOut = true
 			killShellProcessGroup(cmd)
 			waitErr = <-waitCh
@@ -773,9 +780,9 @@ func (s *contextService) handleShellRun(req *JsonVal, id any, audit *auditMeta) 
 	timeoutMs := 0
 	if v := jsonGet(req, "timeout_ms"); v != nil && v.Kind != JSONNull {
 		n, ok := jsonIntStrict(v)
-		if !ok || n < 1 || n > shellMaxTimeoutMs {
+		if !ok || n < 1 {
 			s.respondError(id, "invalid_request",
-				fmt.Sprintf("timeout_ms must be between 1 and %d", shellMaxTimeoutMs), audit, nil)
+				"timeout_ms must be a positive integer", audit, nil)
 			return
 		}
 		timeoutMs = n
@@ -813,8 +820,8 @@ func (s *contextService) handleShellRun(req *JsonVal, id any, audit *auditMeta) 
 		}
 		if timeoutMs == 0 {
 			timeoutMs = rec.Output.TimeoutMs
-			if timeoutMs < 1 || timeoutMs > shellMaxTimeoutMs {
-				timeoutMs = shellDefaultTimeoutMs
+			if timeoutMs < 0 {
+				timeoutMs = 0
 			}
 		}
 		cwd := s.viewCurrentDirAttempt(rec)
@@ -915,10 +922,6 @@ func (s *contextService) handleShellRun(req *JsonVal, id any, audit *auditMeta) 
 			fmt.Sprintf("too many running shell commands (max %d)", shellMaxRunning), audit, nil)
 		return
 	}
-	if timeoutMs == 0 {
-		timeoutMs = shellDefaultTimeoutMs
-	}
-
 	if rec == nil {
 		rec = s.vm.newView(viewKindOutput, surface, shellTitleFor(surface, command))
 		rec.Output = &shellViewState{
@@ -1061,7 +1064,7 @@ func restoredShellTitle(surface string) string {
 func restoredShellState(surface string) *shellViewState {
 	o := &shellViewState{
 		Kind: surface, Status: shellStatusRestored, Restored: true,
-		OutputLimit: shellMaxOutputBytes, TimeoutMs: shellDefaultTimeoutMs,
+		OutputLimit: shellMaxOutputBytes, TimeoutMs: 0,
 		DiagnosticIndex: -1, DiagnosticLimit: shellDiagMaxCount,
 		lines: []string{""}, gen: 1,
 	}
