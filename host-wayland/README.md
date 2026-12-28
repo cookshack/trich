@@ -1654,7 +1654,8 @@ M5 host cockpit (M5-T3, pure service client):
   question or presses twice within 5s to confirm
   `code-interrupt` for the focused session/lane (first press yells "Again to
   stop agent", second stops that exact session), `y`/`a`/`n` permission
-  once/always/reject, `q` buries the Code view through the shared ring
+  once/always/reject (permission rows always render compact
+  `[y]es [a]lways [n]o` key chips), `q` buries the Code view through the shared ring
   (`answer question` command opens the question-answer prompt; Enter submits
   `code-question` with `form_id` and answer map), `Esc` cancels a pending
   question/prompt. Pointer click on a Dir row selects it (`dir select`).

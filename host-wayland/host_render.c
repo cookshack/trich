@@ -14453,8 +14453,9 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                code_scroll_x);
 
         }
-        if (is_code && li == code_sel && code_row &&
-            code_row->n_actions > 0) {
+        if (is_code && code_row && code_row->n_actions > 0 &&
+            (li == code_sel ||
+             (line_kind && strcmp(line_kind, "permission") == 0))) {
           int chip_col =
               display_width_segment(line_text, line_len, NULL) +
               (code_tool ? HOST_CODE_TOOL_PREFIX_COLS : 0) +
@@ -14473,7 +14474,9 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
 
               draw_text_run(h, b, chip, strlen(chip), cpen, baseline,
                             text_x0, body_y0, text_x1, content_bottom,
-                            pal->text_emph, 0);
+                            li == code_sel ? pal->text_emph
+                                           : pal->text_primary,
+                            0);
             }
             chip_col += cw + 1;
           }
