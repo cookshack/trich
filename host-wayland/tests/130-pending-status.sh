@@ -5,7 +5,7 @@ set -eu
 
 # ---------------- pending key sequence display in the top bar ----------------
 # While C-x/C-h/C-c/A-g/profile/Dir-s prefixes are unresolved the top bar
-# shows the pending key token(s) in clean bracketed Trich status form, then
+# shows the pending key token(s) in clean bare Trich status form (no brackets), then
 # clears immediately on resolution/cancel/focus/prompt/overlay changes.
 # Covers script `key` steps, live rawkey modifier preservation, unbound
 # shrug fallthrough, prompt/overlay precedence, PPM/no-stale-pixel evidence,
@@ -143,59 +143,59 @@ function hasClear(n, seq, reason, desc) {
 }
 
 // 2: C-x alone shows pending token and logs show/status.
-status(2, /^info host_status text="status: edit\.txt .*\[C-x\]" theme=dark$/, 'C-x pending status')
+status(2, /^info host_status text="status: edit\.txt .*  C-x" theme=dark$/, 'C-x pending status')
 has(step(2).pendings, /^info core pending=C-x$/, 'C-x pending core log')
 has(shows, /^info pending_sequence action=show seq="C-x" context=service reason=prefix$/, 'C-x pending_sequence show log')
 // 3: C-g cancels and clears the display; no stale token in status.
 status(3, /^info host_status text="status: edit\.txt /, 'C-g restores clean status')
-noStatus(3, /\[C-x\]/, 'C-g clears pending status')
+noStatus(3, /  C-x/, 'C-g clears pending status')
 hasClear(3, 'C-x', 'cancel', 'C-g pending clear log')
 // 4-5: bound C-x o resolves and clears before the open-line edit result.
-status(4, /\[C-x\]/, 'second C-x pending status')
-noStatus(5, /\[C-x\]/, 'C-x o resolved clears pending')
+status(4, /  C-x/, 'second C-x pending status')
+noStatus(5, /  C-x/, 'C-x o resolved clears pending')
 hasClear(5, 'C-x', 'resolved', 'C-x o pending clear log')
 // 6-7: C-h prefix then C-h k opens describe-key with no stale prefix.
-status(6, /\[C-h\]/, 'C-h pending status')
+status(6, /  C-h/, 'C-h pending status')
 has(step(7).statuses, /Host prompt \[describe-key\]/, 'C-h k opens describe-key')
-noStatus(7, /\[C-h\]/, 'C-h k clears pending')
+noStatus(7, /  C-h/, 'C-h k clears pending')
 hasClear(7, 'C-h', 'resolved', 'C-h k pending clear log')
 // 9-10: A-g prefix then A-g l opens goto-line prompt and clears.
-status(9, /\[A-g\]/, 'A-g pending status')
+status(9, /  A-g/, 'A-g pending status')
 has(step(10).statuses, /^info host_status text="status: edit\.txt /, 'A-g l goto-line status')
-noStatus(10, /\[A-g\]/, 'A-g l clears pending')
+noStatus(10, /  A-g/, 'A-g l clears pending')
 hasClear(10, 'A-g', 'resolved', 'A-g l pending clear log')
 // 12-13: unbound C-x z clears pending and shows the normal shrug instead.
-status(12, /\[C-x\]/, 'C-x before unbound z')
+status(12, /  C-x/, 'C-x before unbound z')
 has(step(13).statuses, /host_status text="¯/, 'C-x z shows shrug')
-noStatus(13, /\[C-x\]/, 'C-x z no stuck pending')
+noStatus(13, /  C-x/, 'C-x z no stuck pending')
 hasClear(13, 'C-x', 'resolved', 'C-x z pending clear log')
 // 14-15: unbound A-g x likewise.
-status(14, /\[A-g\]/, 'A-g before unbound x')
+status(14, /  A-g/, 'A-g before unbound x')
 has(step(15).statuses, /host_status text="¯/, 'A-g x shows shrug')
-noStatus(15, /\[A-g\]/, 'A-g x no stuck pending')
+noStatus(15, /  A-g/, 'A-g x no stuck pending')
 // 17: C-x C-f prompt owns the bar and clears pending.
 has(step(17).statuses, /Host prompt \[open-file\]/, 'C-x C-f opens prompt')
-noStatus(17, /\[C-x\]/, 'C-x C-f prompt has no pending')
+noStatus(17, /  C-x/, 'C-x C-f prompt has no pending')
 // 18: C-h typed while open-file prompt active is suppressed by prompt
 // precedence, then 19 C-h k cancels open-file and opens describe-key.
 status(18, /Host prompt \[open-file\]/, 'prompt owns bar while C-h pending')
-noStatus(18, /\[C-h\]/, 'pending C-h hidden under prompt precedence')
+noStatus(18, /  C-h/, 'pending C-h hidden under prompt precedence')
 hasClear(19, 'C-h', 'resolved', 'prompt C-h k pending clear')
 has(step(19).statuses, /Host prompt \[describe-key\]/, 'prompt C-h k opens describe-key')
 // 21-24: Buffers overlay precedence; C-x pending suppressed, Escape cancels
 // pending first and second Escape closes overlay.
 has(step(21).statuses, /^info host_status text="Buffers" theme=dark$/, 'Buffers overlay status')
 status(22, /^info host_status text="Buffers" theme=dark$/, 'overlay owns bar while C-x pending')
-noStatus(22, /\[C-x\]/, 'pending C-x hidden under overlay precedence')
+noStatus(22, /  C-x/, 'pending C-x hidden under overlay precedence')
 hasClear(23, 'C-x', 'cancel', 'Escape clears pending under overlay')
 has(step(24).statuses, /^info host_status text="status: edit\.txt .*" theme=dark$/, 'second Escape closes Buffers')
-// 26-27: Dir s prefix shows [s], then s t resolves sort and clears.
-status(26, /^info host_status text="status: Dir .*\[s\]" theme=dark$/, 'Dir s pending status')
+// 26-27: Dir s prefix shows s, then s t resolves sort and clears.
+status(26, /^info host_status text="status: Dir .*  s" theme=dark$/, 'Dir s pending status')
 has(step(26).pendings, /^info core pending=s$/, 'Dir s pending core log')
-noStatus(27, /\[s\]/, 'Dir s t clears pending')
+noStatus(27, /  s/, 'Dir s t clears pending')
 // 28-29: C-x in Dir cancels cleanly back to ordinary Dir status.
-status(28, /\[C-x\]/, 'Dir C-x pending status')
-noStatus(29, /\[C-x\]/, 'Dir C-x Escape clears pending')
+status(28, /  C-x/, 'Dir C-x pending status')
+noStatus(29, /  C-x/, 'Dir C-x Escape clears pending')
 console.log('  pending script key/precedence/shrug/cancel assertions PASS')
 NODE
 
@@ -287,15 +287,15 @@ function none(list, re, desc) {
 }
 has(step(2).keys, /^key source=wayland keycode=29 .*token=\(none\) modifier=1 pending=\(none\)$/, 'bare Ctrl press no token/pending')
 has(step(3).keys, /^key source=wayland keycode=45 .*token=C-x .*pending=\(none\)$/, 'live C-x token')
-has(step(3).statuses, /^info host_status text="status: edit\.txt .*\[C-x\]" theme=dark$/, 'live C-x pending visible')
+has(step(3).statuses, /^info host_status text="status: edit\.txt .*  C-x" theme=dark$/, 'live C-x pending visible')
 for (const n of [4, 5, 6, 7, 8]) {
-  has(step(n).statuses, /\[C-x\]/, 'pending preserved at step ' + n)
+  has(step(n).statuses, /  C-x/, 'pending preserved at step ' + n)
 }
 has(step(5).modifiers, /^info key_modifier keysym_name=Shift_L state=pressed pending=C-x preserved=1$/, 'Shift preserves pending display')
 has(step(8).modifiers, /^info key_modifier keysym_name=Alt_L state=pressed pending=C-x preserved=1$/, 'Alt preserves pending display')
 has(step(9).keys, /^key source=wayland keycode=48 .*token=A-b .*pending=C-x$/, 'live A-b completes C-x prefix')
 has(step(9).buffers, /^info buffers_open .*source=key$/, 'live C-x A-b opens Buffers')
-none(step(9).statuses, /\[C-x\]/, 'live resolution clears pending status')
+none(step(9).statuses, /  C-x/, 'live resolution clears pending status')
 has(step(9).statuses, /^info host_status text="Buffers" theme=dark$/, 'live resolution shows Buffers')
 console.log('  pending live rawkey modifier/cancel-free resolution assertions PASS')
 NODE
@@ -330,7 +330,7 @@ set -e
   cat "$PD_DIR/core.out" "$PD_DIR/core.err" >&2 || true
   exit 1
 }
-grep -q '^info host_status text="status: .*\[C-x\]" theme=dark$' "$PD_DIR/core.out" || {
+grep -q '^info host_status text="status: .*  C-x" theme=dark$' "$PD_DIR/core.out" || {
   echo "test: pending core C-x status missing" >&2
   grep -E 'host_status|core pending|pending_sequence' "$PD_DIR/core.out" >&2 || true
   exit 1
@@ -341,10 +341,10 @@ grep -q '^info pending_sequence action=clear seq="C-x" context=core reason=cance
   grep -E 'pending_sequence|host_status' "$PD_DIR/core.out" >&2 || true
   exit 1
 }
-if grep -q '\[C-x\]' "$PD_DIR/core.out" && \
-   grep -q '^info host_status text="status: .*\[C-x\]' "$PD_DIR/core.out"; then
-  # Only the pending step itself may render [C-x]; later steps must not.
-  [ "$(grep -c '^info host_status text="status: .*\[C-x\]' "$PD_DIR/core.out")" -eq 1 ] || {
+if grep -q '  C-x' "$PD_DIR/core.out" && \
+   grep -q '^info host_status text="status: .*  C-x' "$PD_DIR/core.out"; then
+  # Only the pending step itself may render C-x; later steps must not.
+  [ "$(grep -c '^info host_status text="status: .*  C-x' "$PD_DIR/core.out")" -eq 1 ] || {
     echo "test: core pending C-x left stale status" >&2
     grep 'host_status' "$PD_DIR/core.out" >&2 || true
     exit 1

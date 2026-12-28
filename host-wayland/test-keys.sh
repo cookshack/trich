@@ -230,7 +230,7 @@ grep -q '^info pending_sequence action=show seq="C-x" context=service reason=pre
   grep -E 'pending_sequence|host_status' "$DIR/livepending.out" >&2 || true
   exit 1
 }
-grep -q '^info host_status text="status: b\.txt .*\[C-x\]" theme=dark$' \
+grep -q '^info host_status text="status: b\.txt .*  C-x" theme=dark$' \
   "$DIR/livepending.out" || {
   echo "test: keys live pending C-x top-bar status missing" >&2
   grep -E 'pending_sequence|host_status' "$DIR/livepending.out" >&2 || true
@@ -253,7 +253,7 @@ grep -q '^info buffers_open .*source=key$' "$DIR/livepending.out" || {
   grep -E 'pending_sequence|host_status|buffers_open' "$DIR/livepending.out" >&2 || true
   exit 1
 }
-if grep '^info host_status ' "$DIR/livepending.out" | tail -n 1 | grep -q '\[C-x\]'; then
+if grep '^info host_status ' "$DIR/livepending.out" | tail -n 1 | grep -q '  C-x'; then
   echo "test: keys live pending C-x left stale top-bar status after resolve" >&2
   grep '^info host_status ' "$DIR/livepending.out" >&2 || true
   exit 1

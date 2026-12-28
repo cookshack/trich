@@ -1533,7 +1533,7 @@ static void host_status_append_pending(Host *h, char *out, size_t cap) {
   plen = strlen(h->pending_prefix);
   if (used + plen + 5 > cap)
     return;
-  snprintf(out + used, cap - used, "  [%s]", h->pending_prefix);
+  snprintf(out + used, cap - used, "  %s", h->pending_prefix);
 }
 
 static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {

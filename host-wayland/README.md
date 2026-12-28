@@ -367,7 +367,7 @@ no new dependencies.
   error state, and no secret/token/comm leaks in frames/logs/PPMs; plus
   focused `s m`/`s p` sort chords via script `key`, pending `s` + second key
   and live `rawkey` (evdev S/M/P), same-chord direction toggles, switched-key
-  numeric defaults, pending `[s]` display/status, cursor/filter preservation,
+  numeric defaults, pending bare `s` display/status, cursor/filter preservation,
   command-list keys, A-x search, `describe-key` resolution, unbound `s n`/`s t`
   no-ops, non-processes editable/Dir no-op plus Dir `s n`/`s t` parity, and
   PPM/log evidence.
@@ -407,7 +407,7 @@ no new dependencies.
   click geometry, expanded processes-scoped `top sort time|rss|user|state`
   commands with default directions (no extra `s` chords; `s m`/`s p` kept),
   window-only top-filter prompt history Up/Up/Down recall with redacted logs
-  and no pending `[s]` leakage while the prompt is active, theme/zoom/pending
+  and no pending bare `s` leakage while the prompt is active, theme/zoom/pending
   cancel precedence, and secret/token/filter/comm non-leak in logs/PPMs.
 - `test-keys.sh` — focused headless acceptance test for the live xkb
   `handle_key_event` path using synthetic evdev keycodes/modifier state
@@ -1042,8 +1042,8 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   modifier presses that preserve a prefix. **Pending key-sequence display**:
   while a root/partial key prefix is unresolved (`C-x`, `C-h`, `C-c`, `A-g`,
   profile multi-key prefix, Dir `s`, or focused processes/top `s`) the top bar appends the pending token
-  in clean bracketed form (for example `status: file.txt  L1:1  [C-x]` or
-  `status: Dir .  [s]`); modifier presses/releases keep it visible. The
+  in clean bare form with no brackets (for example `status: file.txt  L1:1  C-x`
+  or `status: Dir .  s`); modifier presses/releases keep it visible. The
   display clears immediately when the next key resolves a binding, cancels
   with `C-g`/Escape/page-scroll/C-l, hits an unbound sequence (normal shrug/
   empty-key path), or when focus/tab/prompt/overlay context changes (service
@@ -7068,7 +7068,7 @@ available in every profile/surface through `A-x top` and the script hook
 pending-prefix chord style: `s p` sorts by `cpu_pct` and `s m` by `mem_pct`
 (default descending on a key switch; repeating the same chord sends
 `toggle:true` so direction flips asc/desc, matching header clicks and Dir
-sort). `s` alone shows the `[s]` pending display and logs
+sort). `s` alone shows the bare `s` pending display and logs
 `pending_sequence action=show seq="s" ... reason=top_sort`; the second key
 resolves/cancels like Dir (`s n`/`s s`/`s t` and other `s <x>` are empty-key
 no-ops on top and never send Dir/process sorts). These chords are also the
