@@ -1059,6 +1059,60 @@ static void test_modeline_dir_segment_hover(void) {
             "separator hover keeps modeline row status_bg");
 }
 
+static void test_code_modeline_agent_spacing(void) {
+  Host h;
+  ServiceView v;
+  ServiceViewEntry e;
+  ServicePane p;
+  HostModelineGeom g;
+  int line_hs[2] = { 19, 31 };
+  int si;
+
+  memset(&h, 0, sizeof(h));
+  memset(&v, 0, sizeof(v));
+  memset(&e, 0, sizeof(e));
+  memset(&p, 0, sizeof(p));
+  h.scale = 1;
+  h.cell_w = 9.0;
+  h.opt.size_px = 16;
+  h.width = 80;
+  h.height = 20;
+  h.content_top = 0;
+  h.status_top = 200;
+  p.id = (char *)"pane-1";
+  p.view = (char *)"view-1";
+  p.cols = 80;
+  p.rows = 10;
+  e.id = (char *)"view-1";
+  e.kind = (char *)"external-stream";
+  e.agent = (char *)"build";
+  e.container_ref = (char *)"docker";
+  v.entries = &e;
+  v.n_entries = 1;
+  v.panes = &p;
+  v.n_panes = 1;
+  v.active_pane = (char *)"pane-1";
+
+  /* The ⚡ agent control reserves a one-cell glyph advance (not the vector
+   * icon_size slot), so its width does not grow with line_h/icon size and its
+   * label sits one cell after the bolt. */
+  for (si = 0; si < 2; si++) {
+    int pad = 2 * h.scale;
+    int expected = 2 * pad + (int)llround(h.cell_w) +
+                   (int)llround(5.0 * h.cell_w);
+
+    h.line_h = line_hs[si];
+    memset(&g, 0, sizeof(g));
+    CHECK(host_pane_modeline_geom(&h, &v, &p, 0, 0, 800, 200, &g),
+          "code modeline geometry computed");
+    CHECK(g.code_controls == 1, "code modeline controls active");
+    CHECK_INT(g.code_agent_w, expected,
+              "code agent control width uses one-cell bolt advance");
+    CHECK_INT(g.code_agent_x - (g.code_docker_x + g.code_docker_w), 1,
+              "code docker/agent controls keep one-cell gap");
+  }
+}
+
 static void test_ppm_writer(void) {
   char path[] = "/tmp/opencode/trich-unit-ppm-XXXXXX";
   unsigned char data[2 * 2 * 4] = {
@@ -3275,6 +3329,7 @@ int main(void) {
   test_close_x_glyph_geometry();
   test_close_x_row_color();
   test_modeline_row_fill();
+  test_code_modeline_agent_spacing();
   test_modeline_dir_segment_hover();
   test_hover_tooltip_layout_and_meta_font();
   test_dir_header_geom();

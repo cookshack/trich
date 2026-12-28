@@ -4131,6 +4131,15 @@ static int host_code_modeline_hover(const Host *h, const HostModelineGeom *g) {
   return HOST_CODE_ML_NONE;
 }
 
+/* Code modeline agent control uses the same one-cell ⚡ glyph advance as Code
+ * meta rows/picker headers. Unlike the vector docker icon it must not reserve
+ * a full icon_size slot, or the agent label ends up far from its bolt. */
+static int host_code_ml_agent_bolt_w(const Host *h) {
+  int w = h && h->cell_w > 0 ? (int)llround(h->cell_w) : 0;
+
+  return w > 0 ? w : 1;
+}
+
 /* Bred-style Code modeline right controls: docker link, agent, plus/new
  * prompt, thinking level and previous/next message arrows. Geometry is shared
  * by drawing and pointer hit-testing. */
@@ -4139,7 +4148,7 @@ static void host_modeline_layout_code(const Host *h, HostModelineGeom *g,
   const char *container, *agent;
   int s, right, icon_size, btn, gap, pad, avail;
   int dcols, acols;
-  int dw, aw, total;
+  int dw, aw, total, bolt_w;
   int y0, y1;
 
   if (!h || !g || !e || !host_entry_is_code(e))
@@ -4214,7 +4223,8 @@ static void host_modeline_layout_code(const Host *h, HostModelineGeom *g,
     avail = 0;
   dw = 2 * pad + icon_size + gap +
        (int)llround((double)dcols * h->cell_w);
-  aw = 2 * pad + icon_size + gap +
+  bolt_w = host_code_ml_agent_bolt_w(h);
+  aw = 2 * pad + bolt_w +
        (int)llround((double)acols * h->cell_w);
   total = dw + aw + gap;
   /* Whole docker/agent words always: never ellipsize these labels. If a
@@ -5082,6 +5092,7 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
   int icon_size = g->icon_h;
   int pad = 2 * s;
   int gap = s > 0 ? s : 1;
+  int bolt_w = host_code_ml_agent_bolt_w(h);
   double baseline = host_modeline_baseline(h, g);
   const char *container;
   const char *agent;
@@ -5132,7 +5143,7 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
     agent = e->agent && e->agent[0] ? e->agent : "build";
     if (agent[0])
       draw_text_run_modeline(h, b, agent, strlen(agent),
-                             (double)(icx + icon_size + gap), baseline,
+                             (double)(icx + bolt_w), baseline,
                              g->code_agent_x, g->row_y0,
                              g->code_agent_x + g->code_agent_w, g->row_y1, c);
   }

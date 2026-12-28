@@ -16,7 +16,9 @@ set -eu
 #   tooltip (fill + text-colour border + padding) with the full local date,
 #   rather than expanding/changing the date inline, and switches the pointer
 #   to the help-arrow cursor; leaving hides it and restores the exact frame;
-#   partial redraw matches --full-redraw.
+#   partial redraw matches --full-redraw;
+# - the Code modeline ⚡ agent control keeps its bolt closer to the agent label
+#   than to the docker link at Bred-like 1.5 line-height / 22px font.
 C203_DIR="$TMP/code203"
 C203_RUNTIME="$C203_DIR/runtime"
 C203_WORK="$C203_DIR/work"
@@ -262,6 +264,79 @@ if grep -q '^info redraw .*full=0 ' "$C203_DIR/pfull.out"; then
   echo "test: 203 --full-redraw emitted partial redraw" >&2
   exit 1
 fi
+
+# 203b. Code modeline agent spacing at Bred-like 1.5 line-height / 22px font:
+# the ⚡ bolt stays closer to its own agent label than to the docker link on
+# its left (the one-cell bolt advance must not reserve the vector icon slot).
+cat >"$C203_DIR/spacing.txt" <<'EOS'
+focus ses_main
+pointer-move 10 10
+EOS
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$BIN" \
+  --socket "$C203_SOCK" --token-file "$C203_TOKEN" --role edit \
+  --exit-after-ready --script "$C203_DIR/spacing.txt" \
+  --ppm "$C203_DIR/spacing.ppm" --width 800 --height 400 \
+  --size 22 --line-height 1.5 --no-syntax \
+  >"$C203_DIR/spacing.out" 2>"$C203_DIR/spacing.err"
+node - "$C203_DIR/spacing.out" "$C203_DIR/spacing.ppm" <<'NODE'
+const fs = require('fs')
+const [ outFile, ppmFile ] = process.argv.slice(2)
+function fail(msg) { console.error('test: 203 spacing ' + msg); process.exit(1) }
+const text = fs.readFileSync(outFile, 'utf8')
+const ml = text.match(/^info host_modeline surface=code .*row_y=(\d+) row_h=(\d+)/m)
+if (!ml) fail('missing Code modeline geometry log')
+const rowY0 = Number(ml[1]), rowY1 = rowY0 + Number(ml[2])
+const d = fs.readFileSync(ppmFile)
+if (d.toString('ascii', 0, 2) !== 'P6') fail('bad PPM')
+let pos = 3
+const tok = () => {
+  while (pos < d.length && /\s/.test(String.fromCharCode(d[pos]))) pos++
+  const s = pos
+  while (pos < d.length && !/\s/.test(String.fromCharCode(d[pos]))) pos++
+  return d.toString('ascii', s, pos)
+}
+const w = Number(tok()), h = Number(tok()), max = Number(tok())
+if (max !== 255) fail('bad PPM max')
+pos++
+const data = d.subarray(pos)
+if (data.length !== w * h * 3) fail('bad PPM payload')
+const at = (x, y) => {
+  const i = (y * w + x) * 3
+  return [ data[i], data[i + 1], data[i + 2] ]
+}
+const redCols = [], emphCols = []
+for (let x = 0; x < w; x++) {
+  let red = false, emph = false
+  for (let y = rowY0; y < rowY1; y++) {
+    const p = at(x, y)
+    if (p[0] > p[1] + 30 && p[0] > p[2] + 30) red = true
+    if (p[0] > 120 && p[1] > 120 && p[2] > 120) emph = true
+  }
+  if (red) redCols.push(x)
+  if (emph) emphCols.push(x)
+}
+const runs = (cols) => {
+  const out = []
+  for (const x of cols) {
+    if (out.length && x === out[out.length - 1][1] + 1) out[out.length - 1][1] = x
+    else out.push([ x, x ])
+  }
+  return out
+}
+const redRuns = runs(redCols)
+const emphRuns = runs(emphCols)
+if (redRuns.length < 2) fail('missing agent bolt/label ink: ' + JSON.stringify(redRuns))
+const bolt = redRuns[0], label = redRuns[1]
+const docker = emphRuns.filter(r => r[1] < bolt[0]).pop()
+if (!docker) fail('missing docker label ink left of agent control')
+const dockerGap = bolt[0] - docker[1] - 1
+const labelGap = label[0] - bolt[1] - 1
+if (labelGap < 0 || labelGap >= dockerGap)
+  fail('bolt is not closer to agent label than docker name: ' +
+       JSON.stringify({ dockerRight: docker[1], bolt, label, dockerGap, labelGap }))
+console.log('  Code modeline bolt/label spacing PASS (dockerGap=' + dockerGap +
+            ' labelGap=' + labelGap + ')')
+NODE
 
 node - "$C203_DIR/main.out" "$C203_STEPS" "$C203_DIR/geom.json" <<'NODE'
 const fs = require('fs')

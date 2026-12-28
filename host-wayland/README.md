@@ -1756,7 +1756,9 @@ and closed in mid mode, with explicit toggles persisting like Bred's
 message rows while output rows still scroll horizontally. Agent names show
 Bred's Unicode `⚡` (`Util.iconAgent()`, U+26A1, 1 monospace advance) beside
 the Code modeline agent control, user-message agent/date footer and
-agent/model picker headers (`⚡ Code agent`, `⚡ Code model...`). Code message
+agent/model picker headers (`⚡ Code agent`, `⚡ Code model...`); the modeline
+agent control reserves that one-cell glyph advance (not the vector `icon_size`
+slot) so the bolt sits beside its agent label rather than the docker link. Code message
 metadata rows (`user-meta`, `text-meta`, `reasoning-meta`: the date/model
 footer lines) render at 0.9x the buffer font like Bred (unit helpers
 `host_code_meta_font_scale`/`host_code_meta_font_px`); the user-meta footer
