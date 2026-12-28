@@ -388,22 +388,33 @@ const summaryBg = dominant(opened, contentTop, contentTop + 7 * rowH)
 const columnHeaderBg = dominant(opened, contentTop + 7 * rowH, contentTop + 8 * rowH)
 check(columnHeaderBg.count > 500 && columnHeaderBg.color !== summaryBg.color,
   'column header status_bg fill missing: ' + columnHeaderBg.color + ' vs ' + summaryBg.color)
-// Summary key figures are highlighted in the palette keyword accent:
-// 1-minute load average (title row), total MiB Mem, and avail Mem on swap.
-const accent = [ 42, 161, 152 ]
-function accentPixels(row) {
+// Summary key figures use faux-bold text_emph emphasis, never the syntax
+// keyword/warning-red accent; MiB Mem total and avail Mem use emphasis color
+// while ordinary summary rows stay primary/dim.
+const keywordAccent = [ 42, 161, 152 ]
+const emphColor = [ 253, 246, 227 ]
+function summaryColorPixels(row, rgb) {
   return count(opened, 0, contentTop + row * rowH, opened.w,
                contentTop + (row + 1) * rowH,
-               (r, g, b) => r === accent[0] && g === accent[1] && b === accent[2])
+               (r, g, b) => r === rgb[0] && g === rgb[1] && b === rgb[2])
 }
-for (const row of [0, 4, 5]) {
-  check(accentPixels(row) > 10, 'summary highlight missing on row ' + row +
-    ': ' + accentPixels(row))
+for (const row of [0, 1, 2, 3, 4, 5, 6]) {
+  check(summaryColorPixels(row, keywordAccent) === 0,
+    'summary rows must not use warning-red/keyword accent on row ' + row +
+    ': ' + summaryColorPixels(row, keywordAccent))
+}
+for (const row of [4, 5]) {
+  check(summaryColorPixels(row, emphColor) > 10,
+    'summary emphasis color missing on row ' + row +
+    ': ' + summaryColorPixels(row, emphColor))
 }
 for (const row of [1, 2, 3, 6]) {
-  check(accentPixels(row) === 0, 'unexpected summary highlight on row ' + row +
-    ': ' + accentPixels(row))
+  check(summaryColorPixels(row, emphColor) === 0,
+    'unexpected summary emphasis color on row ' + row +
+    ': ' + summaryColorPixels(row, emphColor))
 }
+check(summaryColorPixels(0, emphColor) > 100,
+  'summary title emphasis text missing: ' + summaryColorPixels(0, emphColor))
 
 function bytes(path) { return Fs.readFileSync(path) }
 function differ(a, b) { return !bytes(Path.join(stepDir, a)).equals(bytes(Path.join(stepDir, b))) }

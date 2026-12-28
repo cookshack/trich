@@ -7327,9 +7327,9 @@ Top has no separate pane modeline row: its procps summary starts directly at
 `content_top` with the `top - HH:MM:SS ...` title line (already naming Top), so
 the full pane height is available to summary/table content. The first
 load-average figure (`load average: X`), the `MiB Mem` total figure, and the
-`avail Mem` figure on `MiB Swap` are highlighted with the existing
-`HostPalette.syntax[SYN_KEYWORD]` accent (same token as Dir size thousands
-highlight) without changing summary text/logs. Process `%CPU` values render as
+`avail Mem` figure on `MiB Swap` are emphasised with faux-bold `text_emph`
+theme emphasis text (not the syntax keyword accent, which reads as a warning
+red in modern/gruvbox/etc) without changing summary text/logs. Process `%CPU` values render as
 rounded integers with a compact column width (detail overlay keeps fractional
 precision) to leave more room for `COMMAND`; the `%CpuN : X us, ...` fields are
 per-core `/proc/stat` deltas (`us` is that core's user-space share, unrelated to

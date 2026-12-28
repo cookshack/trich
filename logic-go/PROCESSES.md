@@ -78,9 +78,10 @@ sortable column header row. Let
 `memLines = show_mem_lines ? 2 : 0`; the number of header rows is
 `processesHeaderRows = 3 + cpuLines + memLines + 1` (title, Tasks, CPU lines,
 state line + column header; default 2 CPUs + Mem/Swap = 8). The host
-highlights the first load-average figure, the `MiB Mem` total figure, and the
-`avail Mem` figure on `MiB Swap` in the theme keyword accent without changing
-the summary text or logs. Process tree mode (`show_tree:true`; key `t` /
+emphasises the first load-average figure, the `MiB Mem` total figure, and the
+`avail Mem` figure on `MiB Swap` with faux-bold `text_emph` emphasis text (not
+the warning-colored syntax keyword accent) without changing the summary text
+or logs. Process tree mode (`show_tree:true`; key `t` /
 processes-scoped `top toggle tree`) flattens rows parent-before-child with an
 additive row `depth` (roots omit depth or 0; children render two spaces per
 level in `COMMAND`, capped at `processesMaxTreeIndentDepth`), filters keep

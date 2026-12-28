@@ -664,9 +664,11 @@ static void proc_draw_summary_line(Host *h, ShmBuffer *b, const HostPalette *pal
     x += (double)display_width_segment(sline, (size_t)hs, NULL) * h->cell_w;
   }
   if (he > hs) {
-    draw_text_run(h, b, sline + hs, (size_t)(he - hs), x, baseline, text_x0,
-                  row_top, text_x1, clip_bottom,
-                  pal->syntax[SYN_KEYWORD], 0);
+    /* Emphasise key figures with faux-bold theme emphasis text, not the
+     * syntax keyword accent (which is warning-red in modern/gruvbox/etc). */
+    draw_text_run_scaled(h, b, sline + hs, (size_t)(he - hs), x, baseline,
+                         1.0, 1, text_x0, row_top, text_x1, clip_bottom,
+                         pal->text_emph);
     x += (double)display_width_segment(sline + hs, (size_t)(he - hs), NULL) *
          h->cell_w;
   }
