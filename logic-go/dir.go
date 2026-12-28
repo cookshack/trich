@@ -1698,6 +1698,16 @@ func (s *contextService) dirConfine(relNorm string) (string, bool, error) {
 }
 
 func (s *contextService) dirResolveChild(d *dirViewState, raw string) (string, error) {
+	// Bred DirCommon.abs/expandTilde expands a leading `~`/`~/...` path
+	// attempt to HOME; this covers link destinations/targets and the other
+	// Dir prompt paths that accept typed path attempts (rename/copy/mkdir/etc).
+	if raw == "~" || strings.HasPrefix(raw, "~/") {
+		expanded, ok := expandHomePathAttempt(raw)
+		if !ok {
+			return "", newDirOpErr("invalid_path", "home directory is not available")
+		}
+		raw = expanded
+	}
 	rel, err := validateDirChildPath(raw)
 	if err != nil {
 		return "", err

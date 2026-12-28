@@ -669,3 +669,90 @@ func fileContent(t *testing.T, path string) string {
 	}
 	return string(data)
 }
+
+func TestDirLinkTildeHomeAttempts(t *testing.T) {
+	root := t.TempDir()
+	work := filepath.Join(root, "work")
+	home := filepath.Join(root, "home")
+	for _, d := range []string{work, home, filepath.Join(home, "target-dir")} {
+		if err := os.MkdirAll(d, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(work, "a.txt"), []byte("alpha\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	svc, ioc := newSaveAsService(t, work, "edit", false)
+	r := auditReq(t, svc, ioc, map[string]any{"id": "od", "op": "open-dir", "path": "."})
+	if r["ok"] != true {
+		t.Fatalf("open-dir failed: %v", r)
+	}
+	dirID := r["view_id"].(string)
+	seq := svc.seq
+	dirReq := func(id, action string, fields map[string]any) map[string]any {
+		req := map[string]any{"id": id, "op": "dir", "view": dirID, "action": action, "base_seq": seq}
+		for k, v := range fields {
+			req[k] = v
+		}
+		res := auditReq(t, svc, ioc, req)
+		if res["ok"] == true {
+			seq = svc.seq
+		}
+		return res
+	}
+
+	// Link destination `~/name` expands to HOME instead of a literal `~`
+	// directory under the active listing.
+	r = dirReq("link-home-dest", "link", map[string]any{
+		"target": "a.txt", "to": "~/home-linked.txt",
+	})
+	if r["ok"] != true {
+		t.Fatalf("link to ~/ destination failed: %v", r)
+	}
+	linkPath := filepath.Join(home, "home-linked.txt")
+	if li, err := os.Lstat(linkPath); err != nil || li.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("~/home-linked.txt not created as symlink: %v err=%v", li, err)
+	}
+	if target, err := os.Readlink(linkPath); err != nil ||
+		filepath.Clean(filepath.Join(home, target)) != filepath.Join(work, "a.txt") {
+		t.Fatalf("~/home-linked.txt target = %q err=%v", target, err)
+	}
+	if _, err := os.Lstat(filepath.Join(work, "~")); !os.IsNotExist(err) {
+		t.Fatalf("literal ~ directory unexpectedly created: %v", err)
+	}
+
+	// `~/...` as the link target is expanded too, and `~` alone names HOME.
+	r = dirReq("link-home-target", "link", map[string]any{
+		"target": "~/target-dir", "to": "home-dir-link",
+	})
+	if r["ok"] != true {
+		t.Fatalf("link from ~/ target failed: %v", r)
+	}
+	if target, err := os.Readlink(filepath.Join(work, "home-dir-link")); err != nil ||
+		filepath.Clean(filepath.Join(work, target)) != filepath.Join(home, "target-dir") {
+		t.Fatalf("home-dir-link target = %q err=%v", target, err)
+	}
+	r = dirReq("link-home-mkdir", "mkdir", map[string]any{"path": "~/new-dir"})
+	if r["ok"] != true {
+		t.Fatalf("mkdir ~/new-dir failed: %v", r)
+	}
+	if st, err := os.Stat(filepath.Join(home, "new-dir")); err != nil || !st.IsDir() {
+		t.Fatalf("~/new-dir not created: %v err=%v", st, err)
+	}
+	r = dirReq("link-home-dest-missing-parent", "link", map[string]any{
+		"target": "a.txt", "to": "~/missing-parent/link.txt",
+	})
+	if r["ok"] == true || r["code"] != "not_found" {
+		t.Fatalf("link ~/missing-parent/link.txt = %v, want not_found", r)
+	}
+	r = dirReq("link-home-bad-user", "link", map[string]any{
+		"target": "a.txt", "to": "~/../outside-link.txt",
+	})
+	if r["ok"] != true {
+		t.Fatalf("link ~/../outside-link.txt failed: %v", r)
+	}
+	if _, err := os.Lstat(filepath.Join(root, "outside-link.txt")); err != nil {
+		t.Fatalf("~/../outside-link.txt not created under normalized HOME parent: %v", err)
+	}
+}
