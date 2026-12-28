@@ -121,6 +121,9 @@ void host_shrug_show(Host *h, const char *source, const char *seq) {
   log_escape_text_limit(seq ? seq : "", seqbuf, sizeof(seqbuf), 120);
   log_escape_text(HOST_SHRUG_TEXT, statusbuf, sizeof(statusbuf));
   host_message_echo_clear(h);
+  /* Shrug is a yell: same hot inverted bar for the first 5s, then quiet
+   * nb3/syntax-error ink, and a yell entry in host messages. */
+  host_yell(h, source ? source : "key", HOST_SHRUG_TEXT);
   h->host_shrug_active = 1;
   h->redraw_needed = 1;
   printf("info host_shrug source=%s seq=\"%s\" context=%s surface=%s mode=%s "

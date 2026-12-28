@@ -6134,7 +6134,8 @@ commands) never shrug.
 `service,core`, all surfaces/global) so `A-x shrug`, `M-x shrug`, profile
 bindings (`bindings` key -> `shrug`), `command run shrug`, `command list`,
 `host_command` logs and `C-h k` describe-key all dispatch through the same
-registry entry. Running it sets the shrug status and logs `host_shrug
+registry entry. Running it shows the shrug as a yell (`host_yell`, including
+hot-bar/quiet-red styling and yell message history) and logs `host_shrug
 source=command ...`; it sends no service request and does not bump `seq`.
 Missing keys log additive, bounded/escaped evidence:
 `info host_key_empty seq="<key>" source=... context=... surface=... mode=...
@@ -6166,7 +6167,9 @@ Status styling follows Trich Mess: `yell` shows red `--clr-nb3`/syntax-error
 ink after its initial hot period, and for the first 5 seconds renders an
 inverted hot red status bar with bold emphasis in the fixed-height status line
 (no layout shift). `say` uses emphasized ink on the normal status bar. The
-shrug status also uses `--clr-nb3`/syntax-error ink on the normal status bar.
+shrug is shown through the yell path (`host_yell`): an inverted hot red bar
+for the first 5 seconds, then red `--clr-nb3`/syntax-error ink on the normal bar,
+with a yell entry in host messages.
 The echo is replaced by the next `say`/`yell` and cleared by the next key, text
 input, host command, or shrug; it takes precedence over normal status, prompt,
 overlay, Dir/editable/Code/special-buffer text while active, and the interactive
