@@ -1578,3 +1578,83 @@ func TestRestoreLoadFatalOversizeAndNonRegularStayTransactional(t *testing.T) {
 		t.Fatal("fatal restore file errors mutated live service")
 	}
 }
+
+func TestRestoreCodeThinkingPerBufferRoundtrip(t *testing.T) {
+	work := t.TempDir()
+	restorePath := filepath.Join(t.TempDir(), "restore.json")
+	svc, ioc := newRestoreAuditService(t, work, "command", "ctx-restore-thinking", restorePath, nil)
+	mk := func(session, mode string) *serviceViewRec {
+		rec := svc.vm.newView(viewKindExternal, "code-session", "Code: "+session)
+		ext := newExternalViewState(rec.ID, session, "", "main", "main", session, "build")
+		ext.Thinking = mode
+		rec.External = ext
+		svc.vm.registerExternal("", session, rec)
+		return rec
+	}
+	recA := mk("ses_a", "full")
+	recB := mk("ses_b", "zen")
+	svc.vm.installViewInActivePane(svc.core, recA.ID, true)
+	if _, ok := svc.vm.splitPane(svc.vm.activePane, "vertical", recB.ID, svc.core); !ok {
+		t.Fatal("splitPane failed")
+	}
+	svc.vm.focus = recA.ID
+	svc.vm.syncActiveTab()
+	data := saveRestoreAudit(t, svc, ioc, restorePath)
+	var saved restoreFile
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, rv := range saved.Views {
+		if rv.External != nil {
+			got[rv.External.SessionID] = rv.External.Thinking
+		}
+	}
+	if got["ses_a"] != "full" || got["ses_b"] != "zen" {
+		t.Fatalf("saved per-view thinking = %#v", got)
+	}
+	restored, _ := newRestoreAuditService(t, work, "command", "ctx-restore-thinking", "", nil)
+	if err := restored.loadRestoreBytes(data); err != nil {
+		t.Fatalf("restore load failed: %v", err)
+	}
+	got = map[string]string{}
+	for _, rec := range restored.vm.byID {
+		if rec.Kind == viewKindExternal && rec.External != nil {
+			got[rec.External.SessionID] = rec.External.Thinking
+		}
+	}
+	if got["ses_a"] != "full" || got["ses_b"] != "zen" {
+		t.Fatalf("restored per-view thinking = %#v", got)
+	}
+	// Invalid/legacy thinking does not abort restore; it repairs to service
+	// default (empty -> full display mode).
+	var bad restoreFile
+	if err := json.Unmarshal(data, &bad); err != nil {
+		t.Fatal(err)
+	}
+	for i := range bad.Views {
+		if bad.Views[i].External != nil && bad.Views[i].External.SessionID == "ses_a" {
+			bad.Views[i].External.Thinking = "loud"
+		}
+	}
+	badData, _ := json.Marshal(bad)
+	dst, _ := newRestoreAuditService(t, work, "command", "ctx-restore-thinking", "", nil)
+	if err := dst.loadRestoreBytes(badData); err != nil {
+		t.Fatalf("invalid thinking aborted restore: %v", err)
+	}
+	okA := false
+	for _, rec := range dst.vm.byID {
+		if rec.Kind != viewKindExternal || rec.External == nil {
+			continue
+		}
+		if rec.External.SessionID == "ses_a" {
+			okA = rec.External.Thinking == "" && externalThinkingMode(rec.External) == "full"
+		}
+		if rec.External.SessionID == "ses_b" && rec.External.Thinking != "zen" {
+			t.Fatalf("invalid sibling thinking changed: %+v", rec.External)
+		}
+	}
+	if !okA {
+		t.Fatalf("invalid thinking was not repaired: %+v", dst.restoreSalvage.summaryLine())
+	}
+}

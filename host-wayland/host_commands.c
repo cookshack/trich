@@ -8403,9 +8403,9 @@ int host_code_thinking_mode_for_entry(const Host *h,
     i = host_code_thinking_find(h, e->id);
     if (i >= 0)
       return h->code_thinking[i].mode;
-    /* A new Code buffer starts in Bred's default mid mode. */
-    return 0;
   }
+  /* Seed from the service view (restored/persisted mode); a new Code buffer
+   * without a service mode starts in Bred's default mid mode. */
   return e->thinking ? host_code_thinking_mode_from_name(e->thinking) : 0;
 }
 
@@ -8430,17 +8430,18 @@ static void host_code_thinking_prune(Host *h, const ServiceView *v) {
 
 static int host_code_thinking_ensure(Host *h, const ServiceViewEntry *e) {
   int i;
+  int mode;
 
   if (!h || !e)
     return 0;
+  mode = e->thinking ? host_code_thinking_mode_from_name(e->thinking) : 0;
   if (e->id && e->id[0]) {
     i = host_code_thinking_find(h, e->id);
     if (i >= 0)
       return h->code_thinking[i].mode;
-    host_code_thinking_set(h, e->id, 0);
-    return 0;
+    host_code_thinking_set(h, e->id, mode);
   }
-  return e->thinking ? host_code_thinking_mode_from_name(e->thinking) : 0;
+  return mode;
 }
 
 static int host_code_thinking_fields(const ServiceViewEntry *e, int mode,

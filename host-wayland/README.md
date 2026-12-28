@@ -1808,7 +1808,11 @@ pointer cursor); details default open in full thinking mode
 and closed in mid mode, with explicit toggles persisting like Bred's
 `code-details-open`/`code-closed`. Thinking mode (`mid`/`full`/`zen`) is
 per Code buffer, like Bred's buffer vars: toggling one Code view leaves other
-Code buffers on their own mode (splits of the same view share it). Tool rows anchor their arrow/handle like
+Code buffers on their own mode (splits of the same view share it). The mode is
+persisted per view in the service/restore file and survives both a fresh host
+attaching to a live service and a full service restart; a new host seeds its
+per-buffer cache from the service view rather than resetting Code buffers to
+`mid`. Tool rows anchor their arrow/handle like
 message rows while output rows still scroll horizontally. Agent names show
 Bred's Unicode `⚡` (`Util.iconAgent()`, U+26A1, 1 monospace advance) beside
 the Code modeline agent control, user-message agent/date footer and

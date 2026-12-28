@@ -522,3 +522,11 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   event-loop focus sync does not propagate one buffer's mode onto another or
   clobber the previously toggled buffer, and service `code-config status`
   confirms independent persisted `thinking` values per view.
+- `tests/217-code-thinking-restore.sh` — restart persistence for per-Code-buffer
+  thinking: toggle `ses_a` to `full` and `ses_b` to `zen`, attach a fresh host
+  to the same live service (no `mid` clobber request), `restore-save`/quit,
+  restart the service with `--restore-file` and verify both `code-config
+  status` and restore-file `thinking` fields keep `full`/`zen`, then attach
+  another fresh host and confirm no thinking sync clobber. `logic-go`
+  `TestRestoreCodeThinkingPerBufferRoundtrip` covers per-view restore roundtrip
+  and invalid-value repair.
