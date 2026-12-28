@@ -181,8 +181,8 @@ const palette = {
   'solarized-dark': [ 132, 47, 50, 220, 50, 47 ],
   'light': [ 243, 187, 173, 220, 50, 47 ],
   'solarized-light': [ 243, 187, 173, 220, 50, 47 ],
-  'modern-dark': [ 74, 29, 34, 255, 123, 114 ],
-  'modern-light': [ 255, 235, 233, 207, 34, 46 ],
+  'modern-dark': [ 86, 28, 25, 255, 123, 114 ],
+  'modern-light': [ 246, 228, 230, 207, 34, 46 ],
 }[theme]
 if (!palette) { console.error('test: 165 unknown theme ' + theme); process.exit(1) }
 const x = val('x'), y = val('y'), bw = val('w'), bh = val('h')

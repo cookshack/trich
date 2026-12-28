@@ -2694,7 +2694,7 @@ void host_assist_log(Host *h, const char *source, const char *event,
 /* Bred assist.css --clr-fill equivalent (todo 148): Solarized dark/light map
  * to status_bg (#15414b / #eee8d5, matching --clr-fill base02Light/base2 and
  * the shared tab/overlay/gutter fill token); modern dark/light use the same
- * existing neutral fill surface (#161b22 / #f6f8fa). No new palette token is
+ * elevated fill surface (#27292d / #eaeaea). No new palette token is
  * introduced; Assist body uses palette background so the fill reads. */
 static HostColor assist_fill_color(const HostPalette *pal) {
   return pal->status_bg;

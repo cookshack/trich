@@ -2649,8 +2649,11 @@ same `active_line == cursor == gutter_active_fg` orange-accent relation and
 shows every new theme name/roles/swatches/hex live. `prompt_bg` is also
 the host mapping for the Bred shell/compile busy background `--clr-busy`
 (`--clr-fill-aux-light`): Solarized dark `#084048` / light `#e8ead8` match
-Bred exactly, with modern dark `#1c2128` / light `#f6f8fa`; no new palette
-token or theme-engine change is added.
+Bred exactly; the non-Solarized palettes derive a distinct accent-tinted
+field fill (modern dark `#132942` / light `#e9eff6`). Non-Solarized UI fills
+follow a checked surface hierarchy (chrome/status/gutter one clear step from
+canvas, field/selection tinted and distinct, overlay/diff washes visible)
+while syntax tokens and Solarized renderer bytes stay unchanged.
 
 A theme is per host window/session only: no persistence, no service context/
 `apply` request, no seq bump, and no change to canonical v0 `.state`/`.frame`/
@@ -2663,13 +2666,13 @@ state without reparsing theme-independent syntax spans.
 | Palette field | Solarized dark (`dark`) | Solarized light (`light`) | Modern dark (`modern-dark`) | Modern light (`modern-light`) |
 | --- | --- | --- | --- | --- |
 | `background` | `#002b36` | `#fdf6e3` | `#0d1117` | `#ffffff` |
-| `status_bg` | `#15414b` | `#eee8d5` | `#161b22` | `#f6f8fa` |
+| `status_bg` | `#15414b` | `#eee8d5` | `#27292d` | `#eaeaea` |
 | `status_border` | `#586e75` | `#93a1a1` | `#30363d` | `#d0d7de` |
-| `prompt_bg` | `#084048` | `#e8ead8` | `#1c2128` | `#f6f8fa` |
+| `prompt_bg` | `#084048` | `#e8ead8` | `#132942` | `#e9eff6` |
 | `prompt_border` | `#268bd2` | `#268bd2` | `#58a6ff` | `#0969da` |
 | `pane_divider` | `#586e75` | `#93a1a1` | `#30363d` | `#d0d7de` |
-| `tab_bg` | `#15414b` | `#eee8d5` | `#161b22` | `#f6f8fa` |
-| `tab_bg_focused` | `#083e55` | `#cbe1df` | `#1f3a5f` | `#ddf4ff` |
+| `tab_bg` | `#15414b` | `#eee8d5` | `#27292d` | `#eaeaea` |
+| `tab_bg_focused` | `#083e55` | `#cbe1df` | `#183960` | `#d1deee` |
 | `pane_focus_border` | `#268bd2` | `#268bd2` | `#58a6ff` | `#0969da` |
 | `pane_focus_top` | `#268bd2` | `#268bd2` | `#58a6ff` | `#0969da` |
 | `text_primary` | `#93a1a1` | `#586e75` | `#c9d1d9` | `#24292f` |
@@ -2677,20 +2680,20 @@ state without reparsing theme-independent syntax spans.
 | `text_emph` | `#fdf6e3` | `#002b36` | `#f0f6fc` | `#1f2328` |
 | `tab_text` | `#839496` | `#657b83` | `#8b949e` | `#57606a` |
 | `cursor` | `#dc322f` | `#dc322f` | `#ffa657` | `#bc4c00` |
-| `dir_selected_bg` | `#083e55` | `#cbe1df` | `#1f3a5f` | `#ddf4ff` |
-| `code_selected_bg` | `#083e55` | `#cbe1df` | `#1f3a5f` | `#ddf4ff` |
-| `selection_bg` | `#083e55` | `#cbe1df` | `#1f3a5f` | `#ddf4ff` |
-| `diff_add_bg` | `#10585b` | `#cedbcb` | `#163a2a` | `#dafbe1` |
-| `diff_del_bg` | `#842f32` | `#f3bbad` | `#4a1d22` | `#ffebe9` |
-| `diff_replace_bg` | `#243e2b` | `#efe0b6` | `#3d2e0a` | `#fff8c5` |
-| `overlay_bg` | `#15414b` | `#eee8d5` | `#161b22` | `#f6f8fa` |
+| `dir_selected_bg` | `#083e55` | `#cbe1df` | `#183960` | `#d1deee` |
+| `code_selected_bg` | `#083e55` | `#cbe1df` | `#183960` | `#d1deee` |
+| `selection_bg` | `#083e55` | `#cbe1df` | `#183960` | `#d1deee` |
+| `diff_add_bg` | `#10585b` | `#cedbcb` | `#103713` | `#d2f0db` |
+| `diff_del_bg` | `#842f32` | `#f3bbad` | `#561c19` | `#f6e4e6` |
+| `diff_replace_bg` | `#243e2b` | `#efe0b6` | `#342a0f` | `#f2e7d7` |
+| `overlay_bg` | `#15414b` | `#eee8d5` | `#27292d` | `#eaeaea` |
 | `overlay_border` | `#268bd2` | `#268bd2` | `#58a6ff` | `#0969da` |
-| `overlay_selected_bg` | `#083e55` | `#cbe1df` | `#1f3a5f` | `#ddf4ff` |
+| `overlay_selected_bg` | `#083e55` | `#cbe1df` | `#183960` | `#d1deee` |
 | `active_line` | `#dc322f` | `#dc322f` | `#ffa657` | `#bc4c00` |
 | `active_line_dim` | `#582e33` | `#f0a89b` | `#6e4d31` | `#e4b799` |
-| `gutter_bg` | `#15414b` | `#eee8d5` | `#161b22` | `#f6f8fa` |
+| `gutter_bg` | `#15414b` | `#eee8d5` | `#27292d` | `#eaeaea` |
 | `gutter_fg` | `#839496` | `#657b83` | `#8b949e` | `#57606a` |
-| `gutter_border` | `#244d56` | `#efe9d8` | `#30363d` | `#d0d7de` |
+| `gutter_border` | `#244d56` | `#efe9d8` | `#53595f` | `#cecfd1` |
 | `gutter_active_bg` | `#002b36` | `#fdf6e3` | `#0d1117` | `#ffffff` |
 | `gutter_active_fg` | `#dc322f` | `#dc322f` | `#ffa657` | `#bc4c00` |
 | `gutter_active_dim_fg` | `#268bd2` | `#268bd2` | `#58a6ff` | `#0969da` |
@@ -2709,10 +2712,13 @@ Modern contrast (checked in `syntax/host_bridge_check.sh` and
 `syntax/acceptance_check.sh`): syntax token minimum contrast 5.16:1
 (modern-dark) and 4.63:1 (modern-light) against primary+extra backgrounds,
 with pairwise token RGB distance >=35.6 and >=29.1; modern body
-`text_primary`/`text_emph` >=12.26:1 / >=14.65:1, secondary text >=5.62:1 /
->=6.00:1, and Dir accents >=7.51:1 / >=5.03:1. Solarized dark/light token
+`text_primary`/`text_emph` >=12.26:1 / >=14.65:1, secondary text >=4.74:1 /
+>=5.31:1, and Dir accents >=7.51:1 / >=5.03:1. Solarized dark/light token
 minimum contrast remains 3.74:1 / 3.57:1 (threshold 3.5:1). Modern background
-is `#0d1117`/`#ffffff` with `#161b22`/`#f6f8fa` layered surfaces.
+is `#0d1117`/`#ffffff` with `#27292d`/`#eaeaea` layered status/gutter fills
+and `#132942`/`#e9eff6` accent-tinted input fields; `check_palette.py`
+additionally enforces surface contrast/distinctness bounds for every palette
+including text-on-fill contrast.
 
 Active-line underline and cursor follow Bred parity (todo 164): focused
 editable panes use the same orange as the focused current-line gutter number
@@ -2723,7 +2729,9 @@ blended over the background. This replaces the old blue cursor/active-line
 `#6e2f33`/`#ed9489` underline values. `gutter_active_dim_fg` (the inactive-pane
 current-line gutter number) intentionally stays the documented dim blue
 `#268bd2`/`#58a6ff`/`#0969da`; no new palette field or theme-engine change is
-added, and selection/diff/other UI tokens are unchanged. Prompt-panel/goto-line
+added, and Solarized selection/diff/other UI tokens are unchanged; the
+non-Solarized surface hierarchy above intentionally tunes selection/diff/fill
+UI tokens for contrast. Prompt-panel/goto-line
 cursors reuse `pal->cursor`, so they also render orange. Checked focused/inactive
 underline contrasts: `#dc322f` on Solarized dark `#002b36` 3.25:1, on light
 `#fdf6e3` 4.29:1; modern dark `#ffa657` on `#0d1117` 9.77:1; modern light
@@ -7152,8 +7160,8 @@ Assist sidebar rows share one layout geometry table derived from Bred
 `ext/assist/assist.css` and the host font pixel unit (`px = size_px * scale`):
 outer content padding `0.5rem` (`px/2`), `0.5rem` section-header gaps,
 `0.25rem` (`px/4`) padded header bands with `status_bg` fill as Bred
-`--clr-fill` (Solarized dark `#15414b`, light `#eee8d5`, modern dark `#161b22`,
-modern light `#f6f8fa`), `0.25rem` body-group padding with a 1px fill
+`--clr-fill` (Solarized dark `#15414b`, light `#eee8d5`, modern dark `#27292d`,
+modern light `#eaeaea`), `0.25rem` body-group padding with a 1px fill
 border-bottom, and a `2rem` end spacer. Body/gap pixels use palette
 `background`; text/footer/ellipsis widths follow the inset column; wheel/scroll
 limits and reveal use pixel-height-aware geometry while preserving line-index

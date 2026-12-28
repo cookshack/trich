@@ -93,8 +93,10 @@ and fallback rendering.
   `palette/palette_ui.json` — UI/lexical metadata for all 16 palettes.
 - `palette/check_palette.py` — JSON/C parity, WCAG contrast against every
   background, duplicate-color and pairwise RGB distinctness checks for all
-  16 palettes + UI/lexical metadata (used by both bridge and acceptance
-  checks).
+  16 palettes + UI/lexical metadata, plus surface-hierarchy checks (status/
+  prompt/selection contrast from canvas, tinted surface distinctness, dark
+  chrome lighter/light chrome darker, text-on-fill contrast); used by both
+  bridge and acceptance checks.
 - `Makefile`, `syntax_check.sh` — cached `-O2` static build and full check.
 - `build/` — untracked local cache (`build/libtrich_syntax.a`, objects, test
   binaries and check temp dirs).

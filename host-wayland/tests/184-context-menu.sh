@@ -1498,8 +1498,8 @@ function noControls(lines, desc) {
   const palettes = {
     'dark': [ '21,65,75', '38,139,210', '8,62,85' ],
     'light': [ '238,232,213', '38,139,210', '203,225,223' ],
-    'modern-dark': [ '22,27,34', '88,166,255', '31,58,95' ],
-    'modern-light': [ '246,248,250', '9,105,218', '221,244,255' ]
+    'modern-dark': [ '39,41,45', '88,166,255', '24,57,96' ],
+    'modern-light': [ '234,234,234', '9,105,218', '209,222,238' ]
   }
   const ppmHashes = {}
   for (const theme of Object.keys(palettes)) {

@@ -193,8 +193,8 @@ if (geomSummaries.length !== 4)
 const themes = [
   { name: 'dark', step: '03', bg: [ 0, 43, 54 ], fill: [ 21, 65, 75 ] },
   { name: 'light', step: '05', bg: [ 253, 246, 227 ], fill: [ 238, 232, 213 ] },
-  { name: 'modern-dark', step: '07', bg: [ 13, 17, 23 ], fill: [ 22, 27, 34 ] },
-  { name: 'modern-light', step: '09', bg: [ 255, 255, 255 ], fill: [ 246, 248, 250 ] },
+  { name: 'modern-dark', step: '07', bg: [ 13, 17, 23 ], fill: [ 39, 41, 45 ] },
+  { name: 'modern-light', step: '09', bg: [ 255, 255, 255 ], fill: [ 234, 234, 234 ] },
 ]
 const baseDims = statusDims.find(f => / visible=1 /.test(f.visible || '')) ||
                   statusDims.find(f => f.visible === '1') ||

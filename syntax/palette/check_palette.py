@@ -258,6 +258,54 @@ def check_ui(c_ui, palette_dir):
             if max(r, g, b) - min(r, g, b) > 8 or min(r, g, b) < 235 or \
                     parse_hex('#fdf6e3') == bg:
                 errors.append(f'{name}.ui.background {u["background"]} is not neutral non-cream')
+        # Surface hierarchy: structural fills must read clearly against the
+        # canvas (and the field/selection must not collapse onto chrome).
+        scfg = data.get('surface_min_contrast') or {}
+        dcfg = data.get('surface_min_distance') or {}
+        mode = spec['mode']
+        for role in ('status_bg', 'prompt_bg'):
+            floor = (scfg.get(role) or {}).get(mode)
+            if floor is None:
+                continue
+            ratio = contrast(parse_hex(u[role]), bg)
+            if ratio < floor:
+                errors.append(f'{name}.ui.{role} surface contrast '
+                              f'{ratio:.2f} < {floor}')
+        sel_floor = ((scfg.get('selection_bg') or {}).get(mode)
+                     if isinstance(scfg.get('selection_bg'), dict)
+                     else scfg.get('selection_bg'))
+        if sel_floor is not None:
+            for role in ('selection_bg', 'dir_selected_bg',
+                         'code_selected_bg', 'overlay_selected_bg'):
+                ratio = contrast(parse_hex(u[role]), bg)
+                if ratio < sel_floor:
+                    errors.append(f'{name}.ui.{role} surface contrast '
+                                  f'{ratio:.2f} < {sel_floor}')
+        if u['status_bg'] == u['background'] or \
+                u['prompt_bg'] == u['background'] or \
+                u['prompt_bg'] == u['status_bg']:
+            errors.append(f'{name}.ui status/prompt surface collapsed')
+        for ka, kb, key in (('status_bg', 'prompt_bg', 'status_prompt'),
+                            ('prompt_bg', 'selection_bg', 'prompt_selection')):
+            floor = dcfg.get(key)
+            if floor is None:
+                continue
+            d = dist(parse_hex(u[ka]), parse_hex(u[kb]))
+            if d < floor:
+                errors.append(f'{name}.ui {ka}/{kb} surface distance '
+                              f'{d:.1f} < {floor}')
+        # Dark chrome elevates (lighter than canvas); light chrome recedes
+        # (darker than canvas). Solarized remains the legacy reference pair.
+        if mode == 'dark' and lum(parse_hex(u['status_bg'])) <= lum(bg):
+            errors.append(f'{name}.ui dark status_bg not lighter than background')
+        if mode == 'light' and lum(parse_hex(u['status_bg'])) >= lum(bg):
+            errors.append(f'{name}.ui light status_bg not darker than background')
+        # Body/primary UI text must remain legible on structural surfaces too.
+        for role in ('status_bg', 'prompt_bg', 'overlay_bg', 'selection_bg'):
+            ratio = contrast(parse_hex(u['text_primary']), parse_hex(u[role]))
+            if ratio < sec_floor:
+                errors.append(f'{name}.ui text_primary on {role} contrast '
+                              f'{ratio:.2f} < {sec_floor}')
         active_contrast = contrast(cursor_rgb, bg)
         dim_contrast = contrast(dim_rgb, bg)
         ui_stats[name] = (body_min, sec_min, accent_min,

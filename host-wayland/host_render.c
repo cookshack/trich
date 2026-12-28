@@ -5647,9 +5647,9 @@ static void host_output_footer_draw(Host *h, ShmBuffer *b,
   if (!h || !b || !g || !g->visible || g->y1 <= g->y0 || g->x1 <= g->x0)
     return;
   pal = host_palette(h);
-  /* Bred --clr-busy maps to --clr-fill-aux-light; the existing palette
-   * equivalent is prompt_bg (solarized dark #084048 / light #e8ead8 match
-   * Bred exactly; modern uses prompt_bg #1c2128 / #f6f8fa). */
+  /* Bred --clr-busy maps to --clr-fill-aux-light; the palette equivalent is
+   * prompt_bg (solarized dark #084048 / light #e8ead8 match Bred exactly;
+   * modern uses the accent-tinted prompt_bg #132942 / #e9eff6). */
   bg = g->busy_bg ? pal->prompt_bg : pal->background;
   fg = pal->text_emph;
   buf_fill_color(b, g->x0, g->y0, g->x1, g->y1, bg);

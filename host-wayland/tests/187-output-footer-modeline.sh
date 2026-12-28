@@ -503,8 +503,8 @@ const dir = process.env.M187_DIR
 const themes = {
   dark: { bg: [0, 43, 54], busy: [8, 64, 72] },
   light: { bg: [253, 246, 227], busy: [232, 234, 216] },
-  'modern-dark': { bg: [13, 17, 23], busy: [28, 33, 40] },
-  'modern-light': { bg: [255, 255, 255], busy: [246, 248, 250] },
+  'modern-dark': { bg: [13, 17, 23], busy: [19, 41, 66] },
+  'modern-light': { bg: [255, 255, 255], busy: [233, 239, 246] },
 }
 function fail(m) { console.error('test: 187 theme ' + m); process.exit(1) }
 function readPPM(file) {

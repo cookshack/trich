@@ -226,7 +226,7 @@ const dark = im('default'), light = im('flag-light')
 const md = im('modern-dark'), ml = im('modern-light')
 const oldBg = [ 0, 43, 54 ], oldLightBg = [ 253, 246, 227 ]
 const modernDarkBg = [ 13, 17, 23 ], modernLightBg = [ 255, 255, 255 ]
-const modernDarkBar = [ 22, 27, 34 ], modernLightBar = [ 246, 248, 250 ]
+const modernDarkBar = [ 39, 41, 45 ], modernLightBar = [ 234, 234, 234 ]
 if (!eq(px(dark, 795, 100), oldBg) || !eq(px(light, 795, 100), oldLightBg))
   fail('Solarized background probes changed')
 if (!eq(px(md, 795, 100), modernDarkBg) || !eq(px(md, 5, 5), modernDarkBar))
@@ -244,18 +244,18 @@ if (count(syn, kw) <= count(nosyn, kw))
 if (count(nosyn, modernDarkBg) <= 0)
   fail('--no-syntax missing modern background')
 const extraThemes = {
-  'gruvbox-dark': [ [ 40, 40, 40 ], [ 50, 48, 47 ] ],
-  'gruvbox-light': [ [ 251, 241, 199 ], [ 235, 219, 178 ] ],
-  'catppuccin-mocha': [ [ 30, 30, 46 ], [ 24, 24, 37 ] ],
-  'catppuccin-latte': [ [ 239, 241, 245 ], [ 230, 233, 239 ] ],
-  'nord-dark': [ [ 46, 52, 64 ], [ 59, 66, 82 ] ],
-  'nord-light': [ [ 236, 239, 244 ], [ 229, 233, 240 ] ],
-  'tokyo-night': [ [ 26, 27, 38 ], [ 22, 22, 30 ] ],
-  'tokyo-day': [ [ 225, 226, 231 ], [ 208, 210, 217 ] ],
-  'kanagawa-wave': [ [ 31, 31, 40 ], [ 22, 22, 29 ] ],
-  'kanagawa-lotus': [ [ 242, 236, 188 ], [ 231, 219, 160 ] ],
-  'everforest-dark': [ [ 45, 53, 59 ], [ 52, 63, 68 ] ],
-  'everforest-light': [ [ 243, 234, 211 ], [ 234, 225, 199 ] ],
+  'gruvbox-dark': [ [ 40, 40, 40 ], [ 60, 58, 53 ] ],
+  'gruvbox-light': [ [ 251, 241, 199 ], [ 230, 221, 183 ] ],
+  'catppuccin-mocha': [ [ 30, 30, 46 ], [ 53, 50, 60 ] ],
+  'catppuccin-latte': [ [ 239, 241, 245 ], [ 219, 221, 225 ] ],
+  'nord-dark': [ [ 46, 52, 64 ], [ 65, 69, 79 ] ],
+  'nord-light': [ [ 236, 239, 244 ], [ 216, 219, 224 ] ],
+  'tokyo-night': [ [ 26, 27, 38 ], [ 47, 48, 55 ] ],
+  'tokyo-day': [ [ 225, 226, 231 ], [ 206, 207, 212 ] ],
+  'kanagawa-wave': [ [ 31, 31, 40 ], [ 52, 51, 51 ] ],
+  'kanagawa-lotus': [ [ 242, 236, 188 ], [ 222, 217, 173 ] ],
+  'everforest-dark': [ [ 45, 53, 59 ], [ 65, 70, 71 ] ],
+  'everforest-light': [ [ 243, 234, 211 ], [ 230, 222, 200 ] ],
 }
 for (const [ name, [ bg, bar ] ] of Object.entries(extraThemes)) {
   const it = im('ext-' + name)
@@ -648,20 +648,20 @@ function anyStep(name, fn) {
 }
 const pal = {
   dark: {
-    bg: [ 13, 17, 23 ], bar: [ 22, 27, 34 ], text: [ 201, 209, 217 ],
+    bg: [ 13, 17, 23 ], bar: [ 39, 41, 45 ], text: [ 201, 209, 217 ],
     dim: [ 139, 148, 158 ], emph: [ 240, 246, 252 ], blue: [ 88, 166, 255 ],
     orange: [ 255, 166, 87 ],
-    selected: [ 31, 58, 95 ], diffAddBg: [ 22, 58, 42 ], diffDelBg: [ 74, 29, 34 ],
+    selected: [ 24, 57, 96 ], diffAddBg: [ 16, 55, 19 ], diffDelBg: [ 86, 28, 25 ],
     keyword: [ 255, 123, 114 ], string: [ 126, 231, 135 ], comment: [ 139, 148, 158 ],
-    overlay: [ 22, 27, 34 ], prompt: [ 28, 33, 40 ], divider: [ 48, 54, 61 ],
+    overlay: [ 39, 41, 45 ], prompt: [ 19, 41, 66 ], divider: [ 48, 54, 61 ],
   },
   light: {
-    bg: [ 255, 255, 255 ], bar: [ 246, 248, 250 ], text: [ 36, 41, 47 ],
+    bg: [ 255, 255, 255 ], bar: [ 234, 234, 234 ], text: [ 36, 41, 47 ],
     dim: [ 87, 96, 106 ], emph: [ 31, 35, 40 ], blue: [ 9, 105, 218 ],
     orange: [ 188, 76, 0 ],
-    selected: [ 221, 244, 255 ], diffAddBg: [ 218, 251, 225 ], diffDelBg: [ 255, 235, 233 ],
+    selected: [ 209, 222, 238 ], diffAddBg: [ 210, 240, 219 ], diffDelBg: [ 246, 228, 230 ],
     keyword: [ 207, 34, 46 ], string: [ 17, 99, 41 ], comment: [ 87, 96, 106 ],
-    overlay: [ 246, 248, 250 ], prompt: [ 246, 248, 250 ], divider: [ 208, 215, 222 ],
+    overlay: [ 234, 234, 234 ], prompt: [ 233, 239, 246 ], divider: [ 208, 215, 222 ],
   },
 }
 const oldBg = [ 0, 43, 54 ], oldLightBg = [ 253, 246, 227 ]

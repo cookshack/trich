@@ -303,7 +303,7 @@ run_host dark "$R_CFG" open.txt 800 400 --theme dark
 run_host light "$R_CFG" open.txt 800 400 --theme light
 run_host mdark "$R_CFG" open.txt 800 400 --theme modern-dark
 run_host mlight "$R_CFG" open.txt 800 400 --theme modern-light
-for pair in "dark:244d56" "light:efe9d8" "mdark:30363d" "mlight:d0d7de"; do
+for pair in "dark:244d56" "light:efe9d8" "mdark:53595f" "mlight:cecfd1"; do
   rname=${pair%%:*}
   rhex=${pair#*:}
   node "$R_DIR/ruler-check.mjs" line "$R_DIR/$rname.ppm" "$R_DIR/$rname.out" 20
