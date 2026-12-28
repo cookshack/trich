@@ -15,18 +15,18 @@ verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
 
 | Component | Full | Fast worker subset |
 |---|---:|---:|
-| host-wayland feature scripts (`tests/[0-9]*.sh`) | 138 | 134 |
+| host-wayland feature scripts (`tests/[0-9]*.sh`) | 154 | 150 |
 | host-wayland top-level scheduled cases (`--with-toplevel`) | 5 | 0 |
 | logic-go stages (`logic-go/test.sh`) | 61 | 27 |
 | m5/check stages (`m5/check.mjs`) | 11 | 4 |
-| **total mapped entries** | **215** | **165** |
+| **total mapped entries** | **231** | **181** |
 
-- Full host tier (`host-wayland/tests/run.sh --with-toplevel`) selects **143**
-  cases: 138 feature + 5 top-level, 0 skipped. The full orchestrator includes
+- Full host tier (`host-wayland/tests/run.sh --with-toplevel`) selects **159**
+  cases: 154 feature + 5 top-level, 0 skipped. The full orchestrator includes
   top-level host cases (`all_with_toplevel`); m5's `logic-go-test` and
   `host-wayland-check` are replaced by the top-level logic-go/host-wayland
   stages so full runs do not duplicate them.
-- Fast host tier (`host-wayland/tests/run.sh --fast`) selects **134 feature
+- Fast host tier (`host-wayland/tests/run.sh --fast`) selects **150 feature
   scripts** and explicitly skips 4 full-only stress/soak scripts tagged
   `# fast: 0`: `077-m7-windowed.sh`, `078-m7-tree-sitter.sh`,
   `101-messages.sh`, and `186-spell-word-at-point.sh`. `bench/test-tiers.json` sets `host.fast_with_toplevel:
@@ -34,11 +34,12 @@ verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
   tier runs all 5. `make check-fast` is the feature-only fast subset. There are
   no silent skips: selected/skipped counts and names are printed.
 - logic-go has 61 stages (27 fast); m5/check has 11 stages (4 fast). Total
-  mapped entries are **215 full / 165 fast**.
-- Coverage parity: counts above include new `192-output-editable.sh` and
-  `195-close-x-icon-match.sh` (`full=215`, `fast=165`, host `138/143`, logic
-  `27/61`, m5 `4/11`); lead updates `bench/test-tiers.json` to list them
-  before `node bench/test-coverage.mjs` passes again.
+  mapped entries are **232 full / 182 fast**.
+- Coverage parity: counts above include `213`-`220` and `223` (including
+  `220-code-instructions-fold.sh` and `223-calendar.sh`) matching
+  `bench/test-tiers.json` (`full=232`, `fast=182`, host `151/160`, logic
+  `27/61`, m5 `4/11`); `node bench/test-coverage.mjs`
+  passes.
 
 ### Runner defaults (todo 113)
 
@@ -159,6 +160,7 @@ by both full and `--fast`; `full only (# fast: 0)` means skipped only by
 | `103-newline-indent.sh` | fast + full | E2E real-Wayland | Enter/newline editing parity: command registry/A-x/describe-key/profile/script hooks, Enter newline+indent, `C-j`/`A-j` plain new line, JsDoc/comment slash close, self-insert `}` indent, editable vs Dir/Code/prompt routing, Code Prompt multiline panel geometry (`input_rows`/`input_line`), profile `C-c m` `go commands` from Code Prompt cancels prompt and opens the profile dir, PPM/token (legacy + windowed). |
 | `104-about-describe-command.sh` | fast + full | E2E real-Wayland | M8-T24 About help buffer (`C-h a`/`C-h C-a`/`about`) and Describe Cmd (`C-h c`/`describe command`) in service and core contexts. |
 | `218-describe-bindings.sh` | fast + full | E2E real-Wayland | `C-h B` / `describe bindings` active-key help view: editable/Dir/Code/core surfaces, exact surface filtering and aliases, profile bindings listed/overriding, refresh/scroll/clamp/bury/close/script hooks, persistent builtin lifecycle-only requests/no seq mutation, PPM ink/token non-leak/command registry. |
+| `223-calendar.sh` | fast + full | E2E real-Wayland | Todo 220 native Calendar utility view + top-bar Calendar icon: command open/reuse/focus/bury/close/q/Escape, three-month vs full-year `y`/`3` and `year`/`three` commands, Monday-first weekdays/leading blanks/day counts/year rollover/leap day via deterministic `TRICH_CALENDAR_DATE`, today highlight palette tokens, scroll/page/Home/End keys, service split/focus retargeting with no unexpected mutation ops, top-bar icon pointer/hover/click/click-control geometry, dark/light/modern-dark/modern-light PPM probes, narrow/tiny/scale2 PPMs, partial/full redraw parity, local-date fallback and safe logs/token/secret redaction; `host_unit_tests.c` calendar month/date/geometry/icon checks. |
 | `105-file-change-guard.sh` | fast + full | E2E real-Wayland | External file-change detection, modified-on-disk indicator + prominent popup banner, save conflict guard: `--file-watch-interval`, focused status indicator + additive logs, popup show/geometry/PPM fill, pointer `Overwrite` button -> `C-x C-s` inline `File has changed on disk. Overwrite?` y/Enter vs n/Esc/C-g no write/flag loss, apply overwrite, pointer `Revert` clean/dirty revert confirm clearing popup/indicator with no stale pixels, PPM/token/log non-leak. |
 | `107-pane-edges.sh` | fast + full | E2E real-Wayland | Top/bottom of pane (`A-,`/`A-.`): service editable legacy/windowed, Dir visible-row edges, core standalone, command table/A-x/describe-key/profile/script hooks, real xkb Alt+comma/period tokens, scroll-preserving/clamped multi-page/empty/short/wide files, Code/read-only safe no-ops, PPM/log evidence, token non-leak. |
 | `108-mouse-selection.sh` | fast + full | E2E real-Wayland | Mouse text selection in editable core and service (legacy+windowed): press/drag anchor->point across lines/newlines, release leaves selection, plain click clears, shift-click extends, double-click word/glyph run, triple-click line, wide/combining/tab display cells, horizontal scroll/scrolled window lines, outside-pane motion/release no stray requests, `A-w` copy/`C-w` cut/`C-g`/Escape clear, Dir drag untouched, selection PPM/log/offset evidence. |
@@ -532,3 +534,18 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   another fresh host and confirm no thinking sync clobber. `logic-go`
   `TestRestoreCodeThinkingPerBufferRoundtrip` covers per-view restore roundtrip
   and invalid-value repair.
+
+
+## Native Calendar utility view coverage (todo 220)
+
+- `tests/223-calendar.sh` — core/service Calendar utility + top-bar icon:
+  `calendar` open/reuse/focus/split/bury/close/q/Escape, month layout/weekday
+  row/leading blanks/day counts/year rollover/leap day via the bounded
+  `TRICH_CALENDAR_DATE=YYYY-MM-DD` test hook (invalid falls back local without
+  echoing raw env), `y`/`3` + `year`/`three`/`refresh`, scroll/page/Home/End
+  keys, today highlight `status_bg`/`syntax[SYN_STRING]`/`text_emph` PPM probes
+  in dark/light/modern-dark/modern-light, narrow/tiny/scale2 geometry, partial/
+  full redraw parity, top-bar icon presence/hover/pointer/click/`click-control
+  calendar` geometry, normal service request ops only, and token/secret/safe
+  log checks. `host_unit_tests.c` `test_calendar_helpers` mirrors pure
+  calendar/month/date/icon-geometry assertions.

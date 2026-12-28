@@ -412,6 +412,14 @@ no new dependencies.
   frames, hand cursor on arrow/leading phrase only, and horizontal-scroll
   clamp/`max_line_cols` checks proving summary and expanded details wrap at
   pane width.
+- `tests/223-calendar.sh` — todo 220 native Calendar utility view and top-bar
+  Calendar icon: `calendar` open/reuse/focus, three-month vs full-year `y`/`3`
+  and `year`/`three` commands, Monday-first weekdays/leading blanks/day
+  counts/year rollover/leap day via `TRICH_CALENDAR_DATE`, today highlight
+  palette tokens, scroll/page/Home/End/q/Escape keys, split/bury/close,
+  top-bar icon pointer/hover/click geometry and `click-control calendar`,
+  dark/light/modern palettes, narrow/tiny/scale2 PPMs, partial/full redraw
+  parity, and safe logs/token redaction.
 - `tests/163-top-options-polish.sh` — focused todo 064 top options/polish
   coverage: profile top.* option rows and scope in the Options overlay
   (sampling interval, sort key/direction, command mode full/comm, summary
@@ -7540,10 +7548,10 @@ with `status_bg` gutters, `status_bg` header bands (emph text, sticky while
 scrolling per block), emph D and syntax-string C columns, while verbose fills
 the pane width; adaptive 4/2/1 groups keep narrow panes readable. Rendering
 sanitizes UTF-8/controls and uses palette colors readable in dark/light/modern
-and scale2. While either utility overlay is active it owns the pane modeline:
-the `ASCII`/`Describe Key` badge and label replace the underlying buffer mode,
-with no stale Code controls, save/dirty icon, directory link, or output busy
-segment (draw, geometry, logs and partial-redraw hashes agree). Headless coverage is `tests/178-describe-key-ascii.sh`
+and scale2. While a utility overlay is active it owns the pane modeline:
+the `ASCII`/`Describe Key`/`Calendar` badge and label replace the underlying
+buffer mode, with no stale Code controls, save/dirty icon, directory link, or
+output busy segment (draw, geometry, logs and partial-redraw hashes agree). Headless coverage is `tests/178-describe-key-ascii.sh`
 (service main, core, profile no-source and missing-source fixtures, themes/
 scale2/narrow PPMs, scrollbar/wheel, source open/no-service/no-source, redaction
 and no service mutation ops); affected existing key/edit tests
@@ -7554,6 +7562,57 @@ and no service mutation ops); affected existing key/edit tests
 `171-close-all-buffers.sh`) now close the focused Describe Key view before
 continuing normal keys/actions, with their fixed step/PPM references and
 status/no-mutation log expectations adjusted, preserving original assertions.
+
+## Native Calendar utility view and top-bar icon (todo 220)
+
+`calendar` (unbound default; discoverable via command list/A-x/describe key)
+opens or refocuses one reusable host-local Calendar overlay in the active pane
+(core or service), following the existing Describe Key/ASCII host utility-view
+convention: read-only, transient (not persisted/restored), no service context,
+ring, `seq`, file or apply mutation, and no `logic-go` changes. Calling
+`calendar` while active refocuses/reuses the same view (including retargeting
+it from another split pane), `q` buries preserving state and `Escape`/`C-g`
+closes and resets it. The default view lays out previous/current/next months
+(January rolls back to December of the prior year, December rolls forward to
+January of the next year) and `year` (`y`) switches to all 12 months of the
+current year while `three` (`3`) returns to three months; `g`/`refresh` rebuilds
+the date view. Months use long month names, Monday-first weekday row
+`M T W T F S S`, a 7-column Monday-first day grid with leading blanks and day
+counts 1..last (leap-year aware), flex-wrap layout centered within Bred's
+`50rem` calendar width and `14rem` month max width, and a today cell rendered
+with `text_emph` text on a `status_bg` (`--clr-fill`) fill and rounded
+`syntax[SYN_STRING]` (`--clr-syntax0`) border. All geometry/fills are clipped
+to the pane viewport for narrow/tiny and scale=2 panes, with vertical
+scrollbar/wheel/line/page/Home/End scrolling via the shared utility-view
+machinery; while active the pane modeline shows the `Calendar` badge/label and
+status text (`Calendar  January 2026` / `Calendar  year 2026`). Keys follow the
+display-buffer convention (`Down`/`Up`/`C-n`/`C-p`/`j`/`k`/`n`/`p`,
+`Page_Up`/`Page_Down`/`C-v`/`A-v`/`Space`/`Backspace`, `Home`/`End`/`A-<`/
+`A->`, `C-l`); script hooks are `calendar
+<open|close|bury|refresh|year|three|toggle|status|next|down|prev|up|page-down|page-up|top|home|bottom|end>`.
+
+The date source is the real local date (`localtime_r(time(NULL))`) in
+production. For deterministic tests only, the bounded environment hook
+`TRICH_CALENDAR_DATE=YYYY-MM-DD` overrides the local calendar day after strict
+format/range/leap validation; an invalid value falls back to the real local
+date, logs `env_override=invalid`, and the raw env value is never logged.
+Logs (`calendar_open`/`calendar_toggle`/`calendar_refresh`/`calendar_scroll`/
+`calendar_close`/`calendar_status`/`calendar_date`/`calendar_month`/
+`calendar_dows`/`calendar_layout`) carry bounded safe date/geometry/theme/
+scale/source metadata with no secrets/controls.
+
+The native top bar adds a Calendar icon control in the titlebar toolbar group
+immediately left of Assist/Restart (matching Bred's mini-panel icon placement
+as closely as the native toolbar model allows): an inline vector calendar
+glyph (outlined header + 3x3 day cells) colored with the palette
+`text_primary` token on `status_bg`, hover `background` fill and pointer
+cursor, with the same logical hit rectangle/visibility clamp as existing
+window-control icons. Clicking it runs `calendar`; script
+`click-control calendar` centers the pointer and clicks it, and clicks log
+`calendar_control action=open source=... ok=... x=... y=... w=... h=...`
+alongside the normal `host_command`/`calendar_open` logs. Focused coverage is
+`tests/223-calendar.sh` plus `host_unit_tests.c` calendar helper/month/date/
+icon-geometry checks.
 
 ## Native right-click context menu (todo 160)
 

@@ -1,6 +1,6 @@
 {
   "schema": "trich-test-tiers/v1",
-  "updated": "2026-12-27",
+  "updated": "2026-12-28",
   "tiers": {
     "fast": {
       "target_wall_ms": 30000,
@@ -166,7 +166,16 @@
       "209-emoji-fallback.sh",
       "210-most-recent-agent.sh",
       "211-output-end-reveal.sh",
-      "212-code-steer-pending.sh"
+      "212-code-steer-pending.sh",
+      "213-code-yes-no.sh",
+      "214-pane-divider-always.sh",
+      "215-fresh-code-initial-prompt.sh",
+      "216-code-thinking-per-buffer.sh",
+      "217-code-thinking-restore.sh",
+      "218-describe-bindings.sh",
+      "219-top-attribution-toggle.sh",
+      "220-code-instructions-fold.sh",
+      "223-calendar.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -317,14 +326,23 @@
       "209-emoji-fallback.sh",
       "210-most-recent-agent.sh",
       "211-output-end-reveal.sh",
-      "212-code-steer-pending.sh"
+      "212-code-steer-pending.sh",
+      "213-code-yes-no.sh",
+      "214-pane-divider-always.sh",
+      "215-fresh-code-initial-prompt.sh",
+      "216-code-thinking-per-buffer.sh",
+      "217-code-thinking-restore.sh",
+      "218-describe-bindings.sh",
+      "219-top-attribution-toggle.sh",
+      "220-code-instructions-fold.sh",
+      "223-calendar.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 146,
+      "feature": 155,
       "toplevel": 5,
-      "full": 151,
-      "fast": 142
+      "full": 160,
+      "fast": 151
     }
   },
   "logic_go": {
