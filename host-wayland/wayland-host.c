@@ -2617,6 +2617,11 @@ man_script_done:
     if (host_buffers_script(h, rest) != 0)
       return -1;
   }
+  else if (strcmp(cmd, "code-sessions") == 0 ||
+           strcmp(cmd, "code sessions") == 0) {
+    if (host_code_sessions_script(h, rest) != 0)
+      return -1;
+  }
   else if (strcmp(cmd, "describe-buffer") == 0) {
     if (host_describe_script(h, rest) != 0)
       return -1;

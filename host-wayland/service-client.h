@@ -554,6 +554,8 @@ typedef struct {
   char *status;
   int prompt_active;
   char *view;
+  char *adapter_id;
+  char *buffer_id;
 } ServiceSession;
 
 /* Additive domain.files entry (bounded metadata only; no buffer text). */

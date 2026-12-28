@@ -1285,6 +1285,21 @@ func (a *httpOpenCodeAdapter) AttachSession(sid string) (ocmodel.AdapterResult, 
 	return res, events, nil
 }
 
+func (a *httpOpenCodeAdapter) DeleteSession(sid string) error {
+	a.countCall()
+	if strings.TrimSpace(sid) == "" {
+		return fmt.Errorf("%w: empty session id", ocmodel.ErrOpenCodeSessionNotFound)
+	}
+	_, status, err := a.doJSON("DELETE", "/session/"+url.PathEscape(sid), nil)
+	if err != nil {
+		if status == 404 {
+			return fmt.Errorf("%w: %s", ocmodel.ErrOpenCodeSessionNotFound, sid)
+		}
+		return err
+	}
+	return nil
+}
+
 /* ------------------------------------------------------------------------- */
 /* Semantic operations                                                        */
 

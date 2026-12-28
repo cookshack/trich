@@ -598,6 +598,7 @@ int host_prompt_panel_kind(const Host *h) {
          strcmp(k, "code-steer") == 0 ||
          strcmp(k, "code-new") == 0 ||
          strcmp(k, "top-filter") == 0 ||
+         strcmp(k, "code-sessions-search") == 0 ||
          strcmp(k, "man-query") == 0 ||
          strcmp(k, "search-query") == 0 ||
          strcmp(k, "search-path") == 0 ||
@@ -797,6 +798,8 @@ static void host_prompt_panel_title_build(const Host *h, char *out,
     snprintf(out, cap, "New Code Session");
   else if (strcmp(k, "top-filter") == 0)
     snprintf(out, cap, "Filter processes");
+  else if (strcmp(k, "code-sessions-search") == 0)
+    snprintf(out, cap, "Search sessions");
   else if (strcmp(k, "man-query") == 0)
     snprintf(out, cap, "Man page");
   else if (strcmp(k, "search-query") == 0)
@@ -10550,6 +10553,14 @@ static HostCmdResult host_cmd_buffers(Host *h, const char *arg) {
 }
 
 
+static HostCmdResult host_cmd_code_sessions(Host *h, const char *arg) {
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_code_sessions_open(h, "command") ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
 static HostCmdResult host_cmd_switch_buffer(Host *h, const char *arg) {
   (void)arg;
   if (!h || !h->svc)
@@ -13694,6 +13705,8 @@ static const HostCommand host_commands[] = {
     HOST_CTX_BOTH, host_cmd_buffer_edge, "start", HOST_SURF_ALL },
   { "buffers", "List open buffers", "C-x A-b", HOST_CTX_SERVICE,
     host_cmd_buffers, NULL, HOST_SURF_ALL },
+  { "code sessions", "Open the Code Sessions browser", "", HOST_CTX_SERVICE,
+    host_cmd_code_sessions, NULL, HOST_SURF_ALL },
   { "bury", "Bury current buffer and switch to next", "C-x C-b",
     HOST_CTX_SERVICE, host_cmd_bury, NULL, HOST_SURF_ALL },
   { "calendar", "Open the Calendar view", "", HOST_CTX_BOTH,

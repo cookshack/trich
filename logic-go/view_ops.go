@@ -1402,7 +1402,7 @@ func (s *contextService) handleBuiltin(req *JsonVal, id any, audit *auditMeta) {
 		spec, surfaceOK = normalizeBuiltinSurface(rawSurface)
 		if !surfaceOK {
 			s.respondError(id, "invalid_request",
-				"unknown builtin surface (supported: about, options, samples, man, buffers, describe, describe-command, describe-bindings, messages, vc, test-buf)",
+				"unknown builtin surface (supported: about, options, samples, man, buffers, describe, describe-command, describe-bindings, messages, vc, test-buf, code-sessions)",
 				audit, map[string]any{
 					"op": "builtin", "no_mutation": true,
 					"supported": append([]string(nil), builtinSurfaceOrder...),
@@ -3567,9 +3567,13 @@ func (s *contextService) handleCodeSessionOp(req *JsonVal, id any, audit *auditM
 		s.handleCodeSessionAttach(req, id, audit)
 		return
 	}
+	if action == "delete" {
+		s.handleCodeSessionDelete(req, id, audit)
+		return
+	}
 	if action != "create" {
 		s.respondError(id, "invalid_request",
-			fmt.Sprintf("unknown code-session action: %s (supported: create, close, attach)", TruncBytes(action, 40)),
+			fmt.Sprintf("unknown code-session action: %s (supported: create, close, attach, delete)", TruncBytes(action, 40)),
 			audit, nil)
 		return
 	}
@@ -3834,7 +3838,7 @@ func (s *contextService) handleCodeSessionOp(req *JsonVal, id any, audit *auditM
 	s.publish(snap)
 }
 
-func codeSessionAttachID(req *JsonVal) (string, string) {
+func codeSessionID(req *JsonVal, action string) (string, string) {
 	sid := ""
 	for _, key := range []string{"session", "session_id"} {
 		v := jsonGet(req, key)
@@ -3859,9 +3863,13 @@ func codeSessionAttachID(req *JsonVal) (string, string) {
 		sid = s
 	}
 	if sid == "" {
-		return "", "code-session attach needs a session string"
+		return "", "code-session " + action + " needs a session string"
 	}
 	return sid, ""
+}
+
+func codeSessionAttachID(req *JsonVal) (string, string) {
+	return codeSessionID(req, "attach")
 }
 
 func (s *contextService) handleCodeSessionAttach(req *JsonVal, id any, audit *auditMeta) {
@@ -4019,6 +4027,253 @@ func (s *contextService) handleCodeSessionAttach(req *JsonVal, id any, audit *au
 		attachResp["variant"] = effVariant
 	}
 	s.respond(id, attachResp, audit)
+	s.publish(snap)
+}
+
+type openCodeSessionDeleter interface {
+	DeleteSession(sessionID string) error
+}
+
+// removeExternalSessionViews removes the external views for a deleted session
+// and its descendant sessions from the single-area layout, repairing histories,
+// focus and fallback views deterministically.
+func (s *contextService) removeExternalSessionViews(adapterID, sessionID string) []string {
+	if s == nil || s.vm == nil || sessionID == "" {
+		return []string{}
+	}
+	closedSet := map[string]bool{}
+	goneSessions := map[string]bool{sessionID: true}
+	for changed := true; changed; {
+		changed = false
+		for _, rec := range s.vm.views {
+			if rec == nil || rec.Kind != viewKindExternal || rec.External == nil {
+				continue
+			}
+			ext := rec.External
+			ref := extAdapterRef(ext)
+			if adapterID != "" && ref != "" && ref != adapterID {
+				continue
+			}
+			parentGone := ext.ParentSessionID != "" && goneSessions[ext.ParentSessionID]
+			if !goneSessions[ext.SessionID] && !parentGone {
+				continue
+			}
+			if !closedSet[rec.ID] {
+				closedSet[rec.ID] = true
+				changed = true
+			}
+			if ext.SessionID != "" && !goneSessions[ext.SessionID] {
+				goneSessions[ext.SessionID] = true
+				changed = true
+			}
+		}
+	}
+	if len(closedSet) == 0 {
+		return []string{}
+	}
+	closedIDs := make([]string, 0, len(closedSet))
+	kept := s.vm.views[:0]
+	for _, rec := range s.vm.views {
+		if rec == nil || closedSet[rec.ID] {
+			if rec != nil {
+				closedIDs = append(closedIDs, rec.ID)
+			}
+			continue
+		}
+		kept = append(kept, rec)
+	}
+	s.vm.views = kept
+	for vid := range closedSet {
+		delete(s.vm.byID, vid)
+	}
+	s.vm.rebuildExternalIndex()
+	s.vm.ensureRing()
+	s.vm.ringRemoveSet(closedSet)
+	oldFocus := s.vm.focus
+	var emptyPanes []*paneState
+	for _, p := range walkPanes(s.vm.root) {
+		if p == nil {
+			continue
+		}
+		oldHist := append([]string(nil), p.History...)
+		oldCur := ""
+		if p.HistoryIndex >= 0 && p.HistoryIndex < len(oldHist) {
+			oldCur = oldHist[p.HistoryIndex]
+		}
+		newHist := make([]string, 0, len(oldHist))
+		for _, h := range oldHist {
+			if closedSet[h] || s.vm.byID[h] == nil {
+				continue
+			}
+			newHist = append(newHist, h)
+		}
+		p.History = newHist
+		if len(newHist) == 0 {
+			if len(oldHist) > 0 {
+				p.HistoryIndex = -1
+			} else {
+				p.HistoryIndex = 0
+			}
+		} else {
+			pos := -1
+			if oldCur != "" {
+				for i, h := range newHist {
+					if h == oldCur {
+						pos = i
+						break
+					}
+				}
+			}
+			if pos < 0 {
+				pos = p.HistoryIndex
+				if pos >= len(newHist) {
+					pos = len(newHist) - 1
+				}
+			}
+			if pos < 0 {
+				pos = 0
+			}
+			p.HistoryIndex = pos
+		}
+		if p.View == "" || closedSet[p.View] || s.vm.byID[p.View] == nil {
+			p.View = ""
+			emptyPanes = append(emptyPanes, p)
+		}
+	}
+	if len(s.vm.views) == 0 {
+		s.vm.resetBlankZeroTabArea()
+	} else if len(emptyPanes) > 0 {
+		fallback := ""
+		for _, vid := range s.vm.ringSnapshot() {
+			if vid != "" && s.vm.byID[vid] != nil {
+				fallback = vid
+				break
+			}
+		}
+		if fallback == "" {
+			for _, rec := range s.vm.views {
+				if rec != nil && s.vm.byID[rec.ID] != nil {
+					fallback = rec.ID
+					break
+				}
+			}
+		}
+		if fallback != "" {
+			for _, p := range emptyPanes {
+				p.View = fallback
+				if len(p.History) == 0 {
+					p.History = []string{fallback}
+					p.HistoryIndex = 0
+				} else if p.HistoryIndex < 0 {
+					p.HistoryIndex = 0
+				}
+			}
+		}
+	}
+	s.vm.syncActiveTab()
+	if s.vm.activeTab >= 0 && s.vm.activeTab < len(s.vm.tabs) && s.vm.tabs[s.vm.activeTab] != nil {
+		s.vm.loadActiveTab()
+	}
+	if oldFocus == "" || closedSet[oldFocus] || s.vm.byID[oldFocus] == nil ||
+		s.vm.paneContaining(oldFocus) == nil {
+		if p := s.vm.activePaneState(); p != nil && p.View != "" && s.vm.byID[p.View] != nil {
+			s.vm.focus = p.View
+		} else {
+			s.vm.focus = ""
+		}
+	}
+	if s.vm.focus != "" {
+		s.vm.ringMoveFront(s.vm.focus)
+	}
+	return closedIDs
+}
+
+func (s *contextService) handleCodeSessionDelete(req *JsonVal, id any, audit *auditMeta) {
+	sid, errMsg := codeSessionID(req, "delete")
+	if errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit,
+			map[string]any{"op": "code-session", "action": "delete"})
+		return
+	}
+	selID, selPresent, selCode, selMsg := s.adapterSelectors(req)
+	if selCode != "" {
+		s.respondError(id, "invalid_request", selMsg, audit,
+			map[string]any{"op": "code-session", "action": "delete"})
+		return
+	}
+	var selected *adapterEntry
+	if selPresent {
+		e, c, m := s.resolveExplicitAdapter(selID)
+		if e == nil {
+			s.respondError(id, c, m, audit,
+				map[string]any{"op": "code-session", "action": "delete",
+					"adapter_id": selID, "session_id": sid})
+			return
+		}
+		selected = e
+	} else {
+		if matches := s.vm.findExternalBySession(sid); len(matches) == 1 &&
+			matches[0].External != nil && s.adapters != nil {
+			if ref := extAdapterRef(matches[0].External); ref != "" {
+				selected = s.adapters.get(ref)
+			}
+		}
+		if selected == nil && s.adapters != nil {
+			selected = s.adapters.primaryEntry()
+		}
+		if selected == nil {
+			s.respondError(id, "code_unavailable",
+				"no opencode adapter configured for this context", audit,
+				map[string]any{"op": "code-session", "action": "delete", "session_id": sid})
+			return
+		}
+		if selected.Adapter == nil {
+			msg := "opencode adapter " + selected.ID + " is unavailable"
+			if selected.Failed != "" {
+				msg += ": " + selected.Failed
+			}
+			s.respondError(id, "adapter_unavailable", msg, audit,
+				map[string]any{"adapter": selected.displayName(), "adapter_id": selected.ID,
+					"op": "code-session", "action": "delete", "session_id": sid})
+			return
+		}
+	}
+	deleter, ok := selected.Adapter.(openCodeSessionDeleter)
+	if !ok {
+		s.respondError(id, "unsupported",
+			"opencode adapter does not support session delete", audit,
+			map[string]any{"adapter": selected.displayName(), "adapter_id": selected.ID,
+				"op": "code-session", "action": "delete", "session_id": sid})
+		return
+	}
+	if err := deleter.DeleteSession(sid); err != nil {
+		fields := map[string]any{
+			"adapter": selected.displayName(), "adapter_id": selected.ID,
+			"op": "code-session", "action": "delete", "session_id": sid,
+			"no_mutation": true,
+		}
+		if errors.Is(err, ErrOpenCodeSessionNotFound) {
+			s.respondError(id, "session_not_found",
+				"unknown opencode session: "+TruncBytes(sid, 120), audit, fields)
+			return
+		}
+		s.respondError(id, "adapter_error", err.Error(), audit, fields)
+		return
+	}
+	deletedViews := s.removeExternalSessionViews(selected.ID, sid)
+	s.seq++
+	snap := s.makeSnapshot(audit)
+	fields := map[string]any{
+		"ok": true, "view": s.snapView(&snap), "action": "delete",
+		"session_id": sid, "deleted": true,
+		"adapter": selected.displayName(), "adapter_id": selected.ID,
+		"deleted_view_ids": deletedViews,
+		"focus":            s.vm.focus,
+	}
+	if p := s.vm.activePaneState(); p != nil {
+		fields["pane"] = p.ID
+	}
+	s.respond(id, fields, audit)
 	s.publish(snap)
 }
 

@@ -1055,6 +1055,8 @@ static void view_clear(ServiceView *v) {
     free(s->title);
     free(s->status);
     free(s->view);
+    free(s->adapter_id);
+    free(s->buffer_id);
   }
   free(v->sessions);
   for (i = 0; i < v->n_files; i++) {
@@ -2482,6 +2484,8 @@ static void parse_view_domain(ServiceView *v, const JVal *dom) {
         s->status = dup_json_str(o, "status");
         s->prompt_active = jbool(o, "prompt_active", 0);
         s->view = dup_json_str(o, "view");
+        s->adapter_id = dup_json_str(o, "adapter_id");
+        s->buffer_id = dup_json_str(o, "buffer_id");
       }
     }
   }

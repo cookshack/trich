@@ -1332,8 +1332,36 @@ typedef enum {
   HOST_SPECIAL_VIEW_SAMPLES,
   HOST_SPECIAL_VIEW_DOCKER,
   HOST_SPECIAL_VIEW_DOCKER_DETAILS,
-  HOST_SPECIAL_VIEW_TEST_BUF
+  HOST_SPECIAL_VIEW_TEST_BUF,
+  HOST_SPECIAL_VIEW_CODE_SESSIONS
 } HostSpecialViewKind;
+
+#define HOST_CODE_SESSIONS_MAX_ROWS 256
+#define HOST_CODE_SESSIONS_ID_CAP 256
+#define HOST_CODE_SESSIONS_TITLE_CAP 256
+#define HOST_CODE_SESSIONS_FILTER_CAP 160
+
+typedef struct {
+  char id[HOST_CODE_SESSIONS_ID_CAP];
+  char view[128];
+  char parent_id[HOST_CODE_SESSIONS_ID_CAP];
+  char adapter_id[128];
+  char title[HOST_CODE_SESSIONS_TITLE_CAP];
+  char agent[64];
+  char status[64];
+  int depth;
+  int current;
+} HostCodeSessionRow;
+
+typedef struct {
+  int scroll;
+  int selection;
+  int show_subagents;
+  char filter[HOST_CODE_SESSIONS_FILTER_CAP];
+  char filter_before[HOST_CODE_SESSIONS_FILTER_CAP];
+  char selected_id[HOST_CODE_SESSIONS_ID_CAP];
+  int suppress_close;
+} HostCodeSessions;
 
 
 typedef struct {
@@ -2563,6 +2591,7 @@ struct Host {
   int vc_builtin_pending;
   char vc_return_focus[HOST_BUFFERS_VIEW_CAP];
   HostBuffers buflist;
+  HostCodeSessions code_sessions;
   HostDescribe describe;
   HostAbout about;
   HostDescribeCommand dcmd;
@@ -4275,6 +4304,27 @@ void host_samples_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                             int has_tabs, int focused);
 int host_buffers_open(Host *h, const char *source);
 int host_buffers_open_switch(Host *h, const char *source);
+int host_code_sessions_active(const Host *h);
+int host_code_sessions_open(Host *h, const char *source);
+int host_code_sessions_refresh(Host *h, const char *source);
+int host_code_sessions_key(Host *h, const char *seq);
+int host_code_sessions_page_key(Host *h, const char *seq, const char *source);
+int host_code_sessions_pointer_click(Host *h, double lx, double ly);
+int host_code_sessions_hit_at(Host *h, double lx, double ly, int *out_index);
+int host_code_sessions_scroll_by(Host *h, int delta, const char *source);
+int host_code_sessions_script(Host *h, char *rest);
+void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
+                                  const ServicePane *p, int x0, int y0,
+                                  int x1, int y1, int content_y0,
+                                  int content_rows, int has_tabs, int focused);
+void host_code_sessions_log_status(Host *h, const char *source);
+void host_code_sessions_search_prompt(Host *h);
+void host_code_sessions_set_filter(Host *h, const char *text,
+                                   const char *source);
+void host_code_sessions_delete_prompt(Host *h, const char *source);
+void host_code_sessions_delete_confirm(Host *h, const char *session_id,
+                                       const char *adapter_id,
+                                       const char *source);
 void host_buffers_move(Host *h, int delta, const char *action,
                               const char *source);
 int host_buffers_activate_index(Host *h, int index,

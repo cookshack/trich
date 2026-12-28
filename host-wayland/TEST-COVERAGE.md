@@ -537,6 +537,12 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   `TestRestoreCodeThinkingPerBufferRoundtrip` covers per-view restore roundtrip
   and invalid-value repair.
 
+- `tests/225-code-sessions.sh` — standalone Code Sessions browser builtin
+  surface (`code sessions`/`code-sessions`): root list, subagent toggle,
+  title/id/agent/status filter, open/focus selected session, delete with y/n
+  confirmation through service `code-session delete`, status/refresh logs,
+  PPM, token non-leak.
+
 - `tests/224-code-retry-status.sh` — Code provider retry status:
   `session.retry.scheduled` attempts 2/3 render one replaced
   `🔁 retry 3: <reason>` status line (no `retry attempt` transcript rows,

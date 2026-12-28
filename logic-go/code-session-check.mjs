@@ -406,6 +406,76 @@ async function testFixtureAdoptExisting(tempRoot) {
   }
 }
 
+async function testFixtureDelete(tempRoot) {
+  const work = Path.join(tempRoot, 'delete-work')
+  const fixture = Path.join(tempRoot, 'delete.events.jsonl')
+
+  Fs.mkdirSync(work, { recursive: true })
+  writeFixture(fixture, [
+    { type: 'server.connected', data: {} },
+    { type: 'session.created', data: {
+      sessionID: 'ses_main', title: 'Main', agent: 'build',
+    } },
+    { type: 'session.created', data: {
+      sessionID: 'ses_child', parentID: 'ses_main', title: 'Child', agent: 'explore',
+    } },
+  ])
+  const svc = await openService(work, [ '--opencode-fixture', fixture ], {
+    contextId: 'ctx-delete',
+  })
+
+  try {
+    const before = await svc.request('view')
+
+    for (const [ label, fields ] of [
+      [ 'missing id', { action: 'delete' } ],
+      [ 'numeric id', { action: 'delete', session: 7 } ],
+      [ 'control id', { action: 'delete', session: 'bad\nid' } ],
+    ]) {
+      const r = await svc.request('code-session', { ...fields, base_seq: before.seq })
+
+      check(r.ok === false && r.code === 'invalid_request' && r.seq === before.seq,
+        label + ' delete rejection mismatch: ' + JSON.stringify(r).slice(0, 300))
+    }
+    const unknown = await svc.request('code-session', {
+      action: 'delete', session: 'ses_missing', base_seq: before.seq,
+    })
+
+    check(unknown.ok === false && unknown.code === 'session_not_found' &&
+      unknown.no_mutation === true && unknown.seq === before.seq,
+      'delete unknown mismatch: ' + JSON.stringify(unknown).slice(0, 300))
+    const del = await svc.request('code-session', {
+      action: 'delete', session: 'ses_child', base_seq: before.seq,
+    })
+
+    check(del.ok === true && del.action === 'delete' && del.deleted === true &&
+      del.session_id === 'ses_child' && del.seq === before.seq + 1 &&
+      Array.isArray(del.deleted_view_ids) && del.deleted_view_ids.length === 1 &&
+      del.view.domain.sessions.length === 1 &&
+      del.view.domain.sessions[ 0 ].id === 'ses_main',
+      'delete child mismatch: ' + JSON.stringify(del).slice(0, 500))
+    const reattach = await svc.request('code-session', {
+      action: 'attach', session: 'ses_child', base_seq: del.seq,
+    })
+
+    check(reattach.ok === false && reattach.code === 'session_not_found' &&
+      reattach.seq === del.seq,
+      'deleted session reattached: ' + JSON.stringify(reattach).slice(0, 300))
+    const delMain = await svc.request('code-session', {
+      action: 'delete', session: 'ses_main', base_seq: del.seq,
+    })
+
+    check(delMain.ok === true && delMain.deleted === true &&
+      delMain.view.domain.sessions.length === 0 &&
+      delMain.seq === del.seq + 1,
+      'delete main mismatch: ' + JSON.stringify(delMain).slice(0, 400))
+    console.log('code-session-check: PASS fixture delete/validation/views/no-reattach')
+  }
+  finally {
+    await closeService(svc)
+  }
+}
+
 async function testValidationAndErrors(tempRoot) {
   const work = Path.join(tempRoot, 'errors-work')
   const fixture = Path.join(tempRoot, 'errors.events.jsonl')
@@ -428,7 +498,7 @@ async function testValidationAndErrors(tempRoot) {
       [ 'empty agent', { agent: '' } ],
       [ 'numeric agent', { agent: 7 } ],
       [ 'oversized agent', { agent: 'a'.repeat(100) } ],
-      [ 'unknown action', { action: 'delete' } ],
+      [ 'unknown action', { action: 'bogus' } ],
       [ 'parent unsupported', { parent: 'ses_parent' } ],
     ]) {
       const r = await svc.request('code-session', { ...fields, base_seq: state0.seq })
@@ -884,6 +954,7 @@ async function main() {
   try {
     await testFixtureCreate(tempRoot)
     await testFixtureAdoptExisting(tempRoot)
+    await testFixtureDelete(tempRoot)
     await testValidationAndErrors(tempRoot)
     await testUnavailableAndReadOnly(tempRoot)
     await testMockHttp(tempRoot)

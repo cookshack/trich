@@ -918,6 +918,11 @@ int host_scroll_flush(Host *h) {
         moved_buffers = host_buffers_scroll_by(h, dy, "axis");
       return moved_buffers;
     }
+    if (host_code_sessions_active(h)) {
+      if (dy != 0)
+        (void)host_code_sessions_scroll_by(h, dy, "axis");
+      return 1;
+    }
     if (host_messages_active(h)) {
       int moved_messages = 1;
 
@@ -1370,6 +1375,10 @@ static void host_prompt_display_cleanup(const Host *h, char *s, size_t cap) {
   else if (strcmp(kind, "code-prompt") == 0 ||
            strcmp(kind, "code-steer") == 0)
     snprintf(label, sizeof(label), "%s", "Code");
+  else if (strcmp(kind, "code-sessions-search") == 0)
+    snprintf(label, sizeof(label), "%s", "Search sessions");
+  else if (strcmp(kind, "code-sessions-delete") == 0)
+    snprintf(label, sizeof(label), "%s", "Delete Code session");
   else if (strcmp(kind, "code-new") == 0)
     snprintf(label, sizeof(label), "%s", "New Code session");
   else if (strcmp(kind, "spell-check") == 0)
@@ -1813,6 +1822,14 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
       else if (strcmp(h->host_prompt_kind, "docker-stop") == 0)
         snprintf(out, cap, "Host prompt [docker-stop]: Stop container? %s",
                  h->host_prompt_target);
+      else if (strcmp(h->host_prompt_kind, "code-sessions-search") == 0)
+        snprintf(out, cap, "Host prompt [code-sessions-search]: Search: %s",
+                 h->host_prompt_text);
+      else if (strcmp(h->host_prompt_kind, "code-sessions-delete") == 0)
+        snprintf(out, cap,
+                 "Host prompt [code-sessions-delete]: Delete session? %s",
+                 h->host_prompt_text[0] ? h->host_prompt_text
+                                        : h->host_prompt_target);
       else if (strcmp(h->host_prompt_kind, "code-new") == 0) {
         if (host_prompt_code_mounts_active(h)) {
           int selected = 0;
@@ -4043,6 +4060,13 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
       if (host_buffers_page_key(h, key, "key"))
         return 1;
       return host_buffers_key(h, key);
+    }
+    if (host_code_sessions_active(h)) {
+      if (host_key_seq_prefixed(h, key)) {
+        host_key_empty(h, key, "key");
+        return 1;
+      }
+      return host_code_sessions_key(h, key);
     }
     if (host_describe_active(h)) {
       if (host_key_seq_prefixed(h, key)) {
@@ -8921,6 +8945,9 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
       }
       if (host_buffers_active(h))
         (void)host_buffers_pointer_click(h, h->pointer_x, h->pointer_y);
+      else if (host_code_sessions_active(h))
+        (void)host_code_sessions_pointer_click(h, h->pointer_x,
+                                               h->pointer_y);
       else if (host_options_active(h))
         (void)host_options_pointer_click(h, h->pointer_x, h->pointer_y);
       else if (host_docker_active(h))
@@ -9520,6 +9547,14 @@ static int host_cursor_desired_kind(Host *h) {
         return HOST_CURSOR_KIND_POINTER;
       return HOST_CURSOR_KIND_DEFAULT;
     }
+    if (host_code_sessions_active(h) && !h->host_prompt_active) {
+      int idx = -1;
+
+      if (host_code_sessions_hit_at(h, h->pointer_x, h->pointer_y, &idx) &&
+          idx >= 0)
+        return HOST_CURSOR_KIND_POINTER;
+      return HOST_CURSOR_KIND_DEFAULT;
+    }
     if (host_options_active(h) && !h->host_prompt_active) {
       if (host_options_hit_at(h, h->pointer_x, h->pointer_y, NULL, NULL))
         return HOST_CURSOR_KIND_POINTER;
@@ -9550,6 +9585,14 @@ static int host_cursor_desired_kind(Host *h) {
       int idx = -1;
 
       if (host_buffers_hit_at(h, h->pointer_x, h->pointer_y, &idx) &&
+          idx >= 0)
+        return HOST_CURSOR_KIND_POINTER;
+      return HOST_CURSOR_KIND_DEFAULT;
+    }
+    if (host_code_sessions_active(h) && !h->host_prompt_active) {
+      int idx = -1;
+
+      if (host_code_sessions_hit_at(h, h->pointer_x, h->pointer_y, &idx) &&
           idx >= 0)
         return HOST_CURSOR_KIND_POINTER;
       return HOST_CURSOR_KIND_DEFAULT;

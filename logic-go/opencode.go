@@ -63,6 +63,7 @@ type fixtureAdapter struct {
 	events        []OpenCodeEvent
 	extraSessions map[string]bool
 	created       map[string]bool
+	deleted       map[string]bool
 	importLimit   int
 	agents        []AdapterAgentInfo
 	models        []AdapterModelInfo
@@ -115,8 +116,9 @@ func newFixtureAdapterWithOptions(path, name string, extraSessions []string) (*f
 	}
 	return &fixtureAdapter{
 		name: name, events: events, extraSessions: extra,
-		created: make(map[string]bool), importLimit: DefaultOpenCodeImportLimit,
-		agents: fixtureDefaultAgents(), models: fixtureDefaultModels(),
+		created: make(map[string]bool), deleted: make(map[string]bool),
+		importLimit: DefaultOpenCodeImportLimit,
+		agents:      fixtureDefaultAgents(), models: fixtureDefaultModels(),
 	}, nil
 }
 
@@ -155,7 +157,7 @@ func (a *fixtureAdapter) CreateSession(title, agent string) (AdapterResult, erro
 }
 
 func (a *fixtureAdapter) sessionKnownLocked(sessionID string) bool {
-	if sessionID == "" {
+	if sessionID == "" || (a.deleted != nil && a.deleted[sessionID]) {
 		return false
 	}
 	if a.created != nil && a.created[sessionID] {
@@ -236,6 +238,23 @@ func (a *fixtureAdapter) AttachSession(sessionID string) (AdapterResult, []OpenC
 		Adapter: a.name, Action: "session.attach", SessionID: sessionID, Title: title,
 		Agent: agent, Model: modelID, Provider: provider, Variant: variant,
 	}, events, nil
+}
+
+func (a *fixtureAdapter) DeleteSession(sessionID string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.calls++
+	if a.sessionKnownLocked(sessionID) == false {
+		return fmt.Errorf("%w: %s", ErrOpenCodeSessionNotFound,
+			TruncBytes(sessionID, 120))
+	}
+	if a.deleted == nil {
+		a.deleted = make(map[string]bool)
+	}
+	a.deleted[sessionID] = true
+	delete(a.created, sessionID)
+	delete(a.extraSessions, sessionID)
+	return nil
 }
 
 func (a *fixtureAdapter) Diagnostics() map[string]any {

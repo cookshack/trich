@@ -861,6 +861,8 @@ static void host_confirm_dialog_message(const Host *h, char *out, size_t cap) {
     snprintf(out, cap, "%s", h->host_quit_message);
   else if (strcmp(h->host_prompt_kind, "dir-delete-confirm") == 0)
     snprintf(out, cap, "Delete \"%s\"?", target);
+  else if (strcmp(h->host_prompt_kind, "code-sessions-delete") == 0)
+    snprintf(out, cap, "Delete Code session \"%s\"?", target);
   else if (strcmp(h->host_prompt_kind, "save-as-overwrite") == 0)
     snprintf(out, cap, "Overwrite \"%s\"?", target);
   else if (strcmp(h->host_prompt_kind, "save-overwrite") == 0)
@@ -2017,6 +2019,7 @@ void host_prompt_log(Host *h, const char *event) {
       strcmp(h->host_prompt_kind, "references-list") == 0 ||
       strcmp(h->host_prompt_kind, "man-query") == 0 ||
       strcmp(h->host_prompt_kind, "top-filter") == 0 ||
+      strcmp(h->host_prompt_kind, "code-sessions-search") == 0 ||
       strcmp(h->host_prompt_kind, "dir-chmod") == 0 ||
       strcmp(h->host_prompt_kind, "vc-log-search") == 0 ||
       strcmp(h->host_prompt_kind, "spell-check") == 0;
@@ -6363,6 +6366,7 @@ static int host_prompt_is_confirm(const char *kind) {
 
 int host_prompt_is_yesno(const char *kind) {
   return kind && (strcmp(kind, "dir-delete-confirm") == 0 ||
+                  strcmp(kind, "code-sessions-delete") == 0 ||
                   host_prompt_is_confirm(kind));
 }
 
@@ -8709,6 +8713,27 @@ int host_prompt_submit(Host *h) {
            kind, esc1, ok, response_ok, code ? code : "");
     fflush(stdout);
     return ok;
+  }
+  if (strcmp(kind, "code-sessions-search") == 0) {
+    char filter[HOST_CODE_SESSIONS_FILTER_CAP];
+
+    snprintf(filter, sizeof(filter), "%s", h->host_prompt_text);
+    host_prompt_clear(h, "submit");
+    host_code_sessions_set_filter(h, filter, "prompt");
+    printf("info host_prompt_result kind=code-sessions-search action=submit "
+           "ok=1 response_ok=1 code=\n");
+    fflush(stdout);
+    return 1;
+  }
+  if (strcmp(kind, "code-sessions-delete") == 0) {
+    char sid[HOST_CODE_SESSIONS_ID_CAP];
+    char adapter[160];
+
+    snprintf(sid, sizeof(sid), "%s", h->host_prompt_target);
+    snprintf(adapter, sizeof(adapter), "%s", h->host_prompt_view);
+    host_prompt_clear(h, "submit");
+    host_code_sessions_delete_confirm(h, sid, adapter, "prompt");
+    return 1;
   }
   if (strcmp(kind, "dir-filter") == 0) {
     if (json_escape_string(h->host_prompt_text, esc1, sizeof(esc1)) != 0 ||

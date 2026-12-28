@@ -7282,6 +7282,8 @@ int host_special_kind_for_surface(const char *surface) {
     return HOST_SPECIAL_VIEW_DOCKER_DETAILS;
   if (strcmp(surface, "test-buf") == 0)
     return HOST_SPECIAL_VIEW_TEST_BUF;
+  if (strcmp(surface, "code-sessions") == 0)
+    return HOST_SPECIAL_VIEW_CODE_SESSIONS;
   return HOST_SPECIAL_VIEW_NONE;
 }
 
@@ -7313,6 +7315,8 @@ const char *host_special_surface_for_kind(int kind) {
     return "docker-details";
   case HOST_SPECIAL_VIEW_TEST_BUF:
     return "test-buf";
+  case HOST_SPECIAL_VIEW_CODE_SESSIONS:
+    return "code-sessions";
   default:
     return "";
   }
@@ -7662,6 +7666,9 @@ void host_special_sync_ui(Host *h) {
     case HOST_SPECIAL_VIEW_TEST_BUF:
       HOST_SYNC_BUILTIN_SCROLL(h->testbuf.scroll);
       break;
+    case HOST_SPECIAL_VIEW_CODE_SESSIONS:
+      HOST_SYNC_BUILTIN_SCROLL(h->code_sessions.scroll);
+      break;
     default:
       break;
     }
@@ -7697,6 +7704,8 @@ static int host_builtin_host_scroll(Host *h, int kind) {
     return h->docker.details_scroll;
   case HOST_SPECIAL_VIEW_TEST_BUF:
     return h->testbuf.scroll;
+  case HOST_SPECIAL_VIEW_CODE_SESSIONS:
+    return h->code_sessions.scroll;
   default:
     return 0;
   }
@@ -9004,6 +9013,8 @@ int host_special_suppress_close(const Host *h) {
     return 1;
   if (host_buffers_active(h) && h->buflist.suppress_close)
     return 1;
+  if (host_code_sessions_active(h) && h->code_sessions.suppress_close)
+    return 1;
   if (host_options_active(h) && h->options.suppress_close)
     return 1;
   if (host_man_active(h) && h->man.suppress_close)
@@ -10016,6 +10027,943 @@ int host_buffers_script(Host *h, char *rest) {
   return 0;
 }
 
+
+/* ---------- Code Sessions browser (builtin surface code-sessions) ---------- */
+
+int host_code_sessions_active(const Host *h) {
+  return h && h->special.active &&
+         h->special.kind == HOST_SPECIAL_VIEW_CODE_SESSIONS;
+}
+
+static int host_code_sessions_ci_contains(const char *haystack,
+                                          const char *needle) {
+  size_t nl;
+
+  if (!needle || !needle[0])
+    return 1;
+  if (!haystack)
+    return 0;
+  nl = strlen(needle);
+  for (; *haystack; haystack++) {
+    size_t i;
+
+    for (i = 0; i < nl; i++) {
+      unsigned char a = (unsigned char)haystack[i];
+      unsigned char b = (unsigned char)needle[i];
+
+      if (!a)
+        return 0;
+      if (tolower(a) != tolower(b))
+        break;
+    }
+    if (i == nl)
+      return 1;
+  }
+  return 0;
+}
+
+static int host_code_sessions_body_rows(Host *h) {
+  const ServicePane *p = host_special_target_pane(h);
+  int rows;
+
+  if (p)
+    rows = host_pane_content_rows(h, p);
+  else
+    rows = h ? host_local_content_rows(h) : 1;
+  if (rows < 1)
+    rows = 1;
+  return rows;
+}
+
+static int host_code_sessions_session_is_root(const ServiceSession *s) {
+  return s && (!s->parent_id || !s->parent_id[0]);
+}
+
+static int host_code_sessions_title_match(const HostCodeSessionRow *r,
+                                          const char *filter) {
+  if (!filter || !filter[0])
+    return 1;
+  return host_code_sessions_ci_contains(r->title, filter) ||
+         host_code_sessions_ci_contains(r->id, filter) ||
+         host_code_sessions_ci_contains(r->agent, filter) ||
+         host_code_sessions_ci_contains(r->status, filter);
+}
+
+static int host_code_sessions_depth(const ServiceView *v,
+                                    const ServiceSession *s) {
+  int depth = 0;
+  int guard = 0;
+
+  if (!v || !s)
+    return 0;
+  while (s && s->parent_id && s->parent_id[0] && guard++ < 8) {
+    const ServiceSession *p = NULL;
+    int i;
+
+    for (i = 0; i < v->n_sessions; i++) {
+      if (v->sessions[i].id && strcmp(v->sessions[i].id, s->parent_id) == 0) {
+        p = &v->sessions[i];
+        break;
+      }
+    }
+    if (!p)
+      break;
+    s = p;
+    depth++;
+  }
+  return depth > 4 ? 4 : depth;
+}
+
+static int host_code_sessions_collect(Host *h, HostCodeSessionRow *rows,
+                                      int max, int *total_out,
+                                      int *truncated_out) {
+  const ServiceView *v;
+  const ServiceViewEntry *ae;
+  const char *active_sid = "";
+  int count = 0;
+  int total = 0;
+  int truncated = 0;
+  int i;
+
+  if (total_out)
+    *total_out = 0;
+  if (truncated_out)
+    *truncated_out = 0;
+  if (!h || !h->svc || !rows || max <= 0)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v)
+    return 0;
+  ae = service_active_entry(v);
+  if (ae && ae->session_id && ae->session_id[0])
+    active_sid = ae->session_id;
+  for (i = 0; i < v->n_sessions; i++) {
+    const ServiceSession *s = &v->sessions[i];
+    HostCodeSessionRow row;
+    int is_root = host_code_sessions_session_is_root(s);
+
+    if (!s->id || !s->id[0])
+      continue;
+    if (!h->code_sessions.show_subagents && !is_root)
+      continue;
+    memset(&row, 0, sizeof(row));
+    host_buffers_copy_safe(row.id, sizeof(row.id), s->id);
+    host_buffers_copy_safe(row.view, sizeof(row.view),
+                           s->view ? s->view : "");
+    host_buffers_copy_safe(row.parent_id, sizeof(row.parent_id),
+                           s->parent_id ? s->parent_id : "");
+    host_buffers_copy_safe(row.adapter_id, sizeof(row.adapter_id),
+                           s->adapter_id ? s->adapter_id : "");
+    host_buffers_copy_safe(row.title, sizeof(row.title),
+                           s->title && s->title[0] ? s->title
+                                                   : "New session");
+    host_buffers_copy_safe(row.agent, sizeof(row.agent),
+                           s->agent && s->agent[0] ? s->agent : "agent");
+    host_buffers_copy_safe(row.status, sizeof(row.status),
+                           s->status && s->status[0] ? s->status : "idle");
+    row.depth = host_code_sessions_depth(v, s);
+    row.current = active_sid[0] && strcmp(active_sid, s->id) == 0;
+    if (!host_code_sessions_title_match(&row, h->code_sessions.filter))
+      continue;
+    total++;
+    if (count < max)
+      rows[count++] = row;
+    else
+      truncated = 1;
+  }
+  if (total_out)
+    *total_out = total;
+  if (truncated_out)
+    *truncated_out = truncated;
+  return count;
+}
+
+static int host_code_sessions_ensure(Host *h, HostCodeSessionRow *rows,
+                                     int *count_out, int *total_out,
+                                     int *truncated_out) {
+  int count;
+  int total = 0;
+  int truncated = 0;
+  int body;
+  int max_scroll;
+  int found = -1;
+  int i;
+
+  count = host_code_sessions_collect(h, rows, HOST_CODE_SESSIONS_MAX_ROWS,
+                                     &total, &truncated);
+  if (count <= 0) {
+    h->code_sessions.selection = 0;
+    h->code_sessions.scroll = 0;
+    h->code_sessions.selected_id[0] = '\0';
+  }
+  else {
+    if (h->code_sessions.selected_id[0]) {
+      for (i = 0; i < count; i++) {
+        if (strcmp(rows[i].id, h->code_sessions.selected_id) == 0) {
+          found = i;
+          break;
+        }
+      }
+    }
+    if (found >= 0)
+      h->code_sessions.selection = found;
+    else if (h->code_sessions.selection < 0)
+      h->code_sessions.selection = 0;
+    else if (h->code_sessions.selection >= count)
+      h->code_sessions.selection = count - 1;
+    snprintf(h->code_sessions.selected_id,
+             sizeof(h->code_sessions.selected_id), "%s",
+             rows[h->code_sessions.selection].id);
+    body = host_code_sessions_body_rows(h);
+    max_scroll = count > body ? count - body : 0;
+    if (h->code_sessions.scroll < 0)
+      h->code_sessions.scroll = 0;
+    if (h->code_sessions.scroll > max_scroll)
+      h->code_sessions.scroll = max_scroll;
+    if (h->code_sessions.selection < h->code_sessions.scroll)
+      h->code_sessions.scroll = h->code_sessions.selection;
+    if (h->code_sessions.selection >= h->code_sessions.scroll + body)
+      h->code_sessions.scroll = h->code_sessions.selection - body + 1;
+    if (h->code_sessions.scroll < 0)
+      h->code_sessions.scroll = 0;
+    if (h->code_sessions.scroll > max_scroll)
+      h->code_sessions.scroll = max_scroll;
+  }
+  if (count_out)
+    *count_out = count;
+  if (total_out)
+    *total_out = total;
+  if (truncated_out)
+    *truncated_out = truncated;
+  return count;
+}
+
+void host_code_sessions_log_status(Host *h, const char *source) {
+  HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+  const HostCodeSessionRow *sel = NULL;
+  int count;
+  int total = 0;
+  int truncated = 0;
+
+  if (!host_code_sessions_active(h)) {
+    printf("info code_sessions_status active=0 pane= total=0 count=0 "
+           "selection=0 scroll=0 filter_len=0 show_subagents=0 source=%s\n",
+           source ? source : "");
+    fflush(stdout);
+    return;
+  }
+  count = host_code_sessions_ensure(h, rows, &count, &total, &truncated);
+  if (count > 0 && h->code_sessions.selection >= 0 &&
+      h->code_sessions.selection < count)
+    sel = &rows[h->code_sessions.selection];
+  printf("info code_sessions_status active=1 pane=%s total=%d count=%d "
+         "selection=%d scroll=%d filter_len=%zu show_subagents=%d "
+         "truncated=%d selected=\"%s\" current=\"%s\" source=%s\n",
+         h->special.pane, total, count, h->code_sessions.selection,
+         h->code_sessions.scroll, strlen(h->code_sessions.filter),
+         h->code_sessions.show_subagents, truncated,
+         sel ? sel->id : "", sel && sel->current ? "1" : "0",
+         source ? source : "");
+  fflush(stdout);
+}
+
+int host_code_sessions_open(Host *h, const char *source) {
+  const ServiceView *v;
+  const ServicePane *p;
+  int was;
+  int count;
+  int total = 0;
+  int truncated = 0;
+  HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+
+  if (!h || !h->svc)
+    return 0;
+  if (h->host_prompt_active)
+    host_prompt_clear(h, "cancel");
+  v = service_client_view(h->svc);
+  p = service_active_pane(v);
+  if (!p || !p->id || !p->id[0])
+    return 0;
+  was = host_special_builtin_live(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
+  if (!host_builtin_open_ui(h, HOST_SPECIAL_VIEW_CODE_SESSIONS, source,
+                            "open", 0)) {
+    printf("info code_sessions_open ok=0 reason=service_error source=%s\n",
+           source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  if (!was) {
+    h->code_sessions.selection = 0;
+    h->code_sessions.scroll = 0;
+    h->code_sessions.filter[0] = '\0';
+    h->code_sessions.filter_before[0] = '\0';
+    h->code_sessions.show_subagents = 0;
+    h->code_sessions.selected_id[0] = '\0';
+    h->code_sessions.suppress_close = 0;
+  }
+  host_special_sync_ui(h);
+  count = host_code_sessions_ensure(h, rows, &count, &total, &truncated);
+  if (h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
+  printf("info code_sessions_open ok=1 active=1 pane=%s total=%d count=%d "
+         "selection=%d scroll=%d filter_len=%zu show_subagents=%d "
+         "truncated=%d reused=%d source=%s\n",
+         h->special.pane, total, count, h->code_sessions.selection,
+         h->code_sessions.scroll, strlen(h->code_sessions.filter),
+         h->code_sessions.show_subagents, truncated, was ? 1 : 0,
+         source ? source : "");
+  fflush(stdout);
+  (void)rows;
+  h->redraw_needed = 1;
+  return 1;
+}
+
+int host_code_sessions_refresh(Host *h, const char *source) {
+  HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+  int count;
+  int total = 0;
+  int truncated = 0;
+
+  if (!host_code_sessions_active(h))
+    return 0;
+  count = host_code_sessions_ensure(h, rows, &count, &total, &truncated);
+  if (h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
+  printf("info code_sessions_refresh ok=1 total=%d count=%d selection=%d "
+         "scroll=%d filter_len=%zu show_subagents=%d truncated=%d source=%s\n",
+         total, count, h->code_sessions.selection, h->code_sessions.scroll,
+         strlen(h->code_sessions.filter), h->code_sessions.show_subagents,
+         truncated, source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+static void host_code_sessions_log_select(Host *h,
+                                          const HostCodeSessionRow *row,
+                                          int index, int count,
+                                          const char *action,
+                                          const char *source) {
+  printf("info code_sessions_select index=%d id=\"%s\" title_len=%zu "
+         "current=%d count=%d action=%s source=%s\n",
+         index, row ? row->id : "", row ? strlen(row->title) : 0,
+         row && row->current ? 1 : 0, count, action ? action : "select",
+         source ? source : "");
+  fflush(stdout);
+  if (h && h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
+}
+
+static int host_code_sessions_select_index(Host *h, int index,
+                                           const char *action,
+                                           const char *source) {
+  HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+  const HostCodeSessionRow *row = NULL;
+  int count;
+  int total = 0;
+  int truncated = 0;
+
+  if (!host_code_sessions_active(h))
+    return 0;
+  count = host_code_sessions_collect(h, rows, HOST_CODE_SESSIONS_MAX_ROWS,
+                                     &total, &truncated);
+  if (count > 0) {
+    if (index < 0)
+      index = 0;
+    if (index >= count)
+      index = count - 1;
+    h->code_sessions.selection = index;
+    snprintf(h->code_sessions.selected_id,
+             sizeof(h->code_sessions.selected_id), "%s", rows[index].id);
+  }
+  else {
+    h->code_sessions.selection = 0;
+    h->code_sessions.selected_id[0] = '\0';
+  }
+  host_code_sessions_ensure(h, rows, &count, &total, &truncated);
+  if (count > 0 && h->code_sessions.selection >= 0 &&
+      h->code_sessions.selection < count)
+    row = &rows[h->code_sessions.selection];
+  host_code_sessions_log_select(h, row, h->code_sessions.selection, count,
+                               action, source);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+static void host_code_sessions_move(Host *h, int delta, const char *action,
+                                    const char *source) {
+  HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+  int count;
+  int total = 0;
+  int truncated = 0;
+
+  if (!host_code_sessions_active(h))
+    return;
+  count = host_code_sessions_collect(h, rows, HOST_CODE_SESSIONS_MAX_ROWS,
+                                     &total, &truncated);
+  if (count <= 0) {
+    host_code_sessions_select_index(h, 0, action, source);
+    return;
+  }
+  host_code_sessions_select_index(h, h->code_sessions.selection + delta,
+                                  action, source);
+}
+
+static void host_code_sessions_toggle_subagents(Host *h,
+                                                const char *source) {
+  if (!host_code_sessions_active(h))
+    return;
+  h->code_sessions.show_subagents = !h->code_sessions.show_subagents;
+  h->code_sessions.selection = 0;
+  h->code_sessions.scroll = 0;
+  h->code_sessions.selected_id[0] = '\0';
+  host_code_sessions_refresh(h, source);
+  printf("info code_sessions_toggle show_subagents=%d source=%s\n",
+         h->code_sessions.show_subagents, source ? source : "");
+  fflush(stdout);
+}
+
+void host_code_sessions_set_filter(Host *h, const char *text,
+                                   const char *source) {
+  if (!h)
+    return;
+  snprintf(h->code_sessions.filter, sizeof(h->code_sessions.filter), "%s",
+           text ? text : "");
+  h->code_sessions.selection = 0;
+  h->code_sessions.scroll = 0;
+  h->code_sessions.selected_id[0] = '\0';
+  if (host_code_sessions_active(h))
+    host_code_sessions_refresh(h, source ? source : "filter");
+  printf("info code_sessions_filter filter_len=%zu source=%s\n",
+         strlen(h->code_sessions.filter), source ? source : "");
+  fflush(stdout);
+}
+
+void host_code_sessions_search_prompt(Host *h) {
+  if (!h || !host_code_sessions_active(h))
+    return;
+  host_prompt_open(h, "code-sessions-search", "", "", "", "");
+  snprintf(h->host_prompt_text, sizeof(h->host_prompt_text), "%s",
+           h->code_sessions.filter);
+  h->host_prompt_cursor = strlen(h->host_prompt_text);
+  h->redraw_needed = 1;
+}
+
+static int host_code_sessions_selected(Host *h, HostCodeSessionRow *out) {
+  HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+  int count;
+  int total = 0;
+  int truncated = 0;
+  int sel;
+
+  if (!h || !out || !host_code_sessions_active(h))
+    return 0;
+  count = host_code_sessions_ensure(h, rows, &count, &total, &truncated);
+  sel = h->code_sessions.selection;
+  if (count <= 0 || sel < 0 || sel >= count)
+    return 0;
+  *out = rows[sel];
+  return 1;
+}
+
+static int host_code_sessions_activate_selected(Host *h, const char *source) {
+  HostCodeSessionRow row;
+  int ok;
+
+  if (!host_code_sessions_selected(h, &row))
+    return 0;
+  if (row.current) {
+    printf("info code_sessions_action action=open id=\"%s\" result=current "
+           "ok=1 no_mutation=1 source=%s\n", row.id,
+           source ? source : "key");
+    fflush(stdout);
+    return 1;
+  }
+  ok = host_session_select(h, row.id, source ? source : "code-sessions");
+  printf("info code_sessions_action action=open id=\"%s\" result=%s ok=%d "
+         "no_mutation=%d source=%s\n", row.id, ok ? "switched" : "failed",
+         ok, ok ? 0 : 1, source ? source : "key");
+  fflush(stdout);
+  if (ok)
+    h->redraw_needed = 1;
+  return ok;
+}
+
+void host_code_sessions_delete_prompt(Host *h, const char *source) {
+  HostCodeSessionRow row;
+
+  if (!host_code_sessions_selected(h, &row)) {
+    host_yell(h, "code-sessions", "No Code session selected");
+    return;
+  }
+  if (row.current) {
+    printf("info code_sessions_action action=delete id=\"%s\" result=current "
+           "ok=0 no_mutation=1 source=%s\n", row.id,
+           source ? source : "key");
+    fflush(stdout);
+    host_yell(h, "code-sessions", "Cannot delete the current Code session");
+    return;
+  }
+  host_prompt_open(h, "code-sessions-delete", row.id, row.adapter_id,
+                   row.title, "");
+  printf("info code_sessions_delete_prompt id=\"%s\" source=%s\n", row.id,
+         source ? source : "key");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+void host_code_sessions_delete_confirm(Host *h, const char *session_id,
+                                       const char *adapter_id,
+                                       const char *source) {
+  char esc_sid[HOST_CODE_SESSIONS_ID_CAP * 2];
+  char esc_ad[256];
+  char fields[1024];
+  int ok;
+  int response_ok;
+  const char *code;
+
+  if (!h || !h->svc || !session_id || !session_id[0])
+    return;
+  if (json_escape_string(session_id, esc_sid, sizeof(esc_sid)) != 0)
+    return;
+  if (adapter_id && adapter_id[0]) {
+    if (json_escape_string(adapter_id, esc_ad, sizeof(esc_ad)) != 0)
+      return;
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"delete\",\"session\":\"%s\",\"adapter_id\":\"%s\"",
+             esc_sid, esc_ad);
+  }
+  else
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"delete\",\"session\":\"%s\"", esc_sid);
+  ok = host_send_window_request(h, "code-session", fields);
+  response_ok = ok && service_client_last_ok(h->svc);
+  code = ok ? service_client_last_code(h->svc) : "send_failed";
+  printf("info code_sessions_action action=delete id=\"%s\" ok=%d "
+         "response_ok=%d code=%s no_mutation=%d source=%s\n",
+         session_id, ok, response_ok, code ? code : "",
+         response_ok ? 0 : 1, source ? source : "prompt");
+  fflush(stdout);
+  if (response_ok) {
+    host_code_sessions_refresh(h, source ? source : "prompt");
+    host_yell(h, "code-sessions", "Session deleted");
+  }
+  else {
+    host_yell(h, "code-sessions", "Session delete failed");
+  }
+  h->redraw_needed = 1;
+}
+
+int host_code_sessions_hit_at(Host *h, double lx, double ly,
+                              int *out_index) {
+  const ServiceView *v;
+  const ServicePane *p;
+  HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+  int s;
+  int bx, by;
+  int x0, x1, y0, y1;
+  int content_y0, content_rows, content_bottom;
+  int row;
+  int count;
+  int total = 0;
+  int truncated = 0;
+  int index;
+
+  if (out_index)
+    *out_index = -1;
+  if (!host_code_sessions_active(h) || !h->svc)
+    return 0;
+  v = service_client_view(h->svc);
+  p = host_special_pane_at(h, lx, ly, NULL);
+  if (!v || !p || h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(lx * (double)s);
+  by = (int)(ly * (double)s);
+  x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+  x1 = h->margin_px +
+       (int)llround((double)(p->x + p->cols) * h->cell_w);
+  y0 = h->content_top + p->y * h->line_h;
+  y1 = h->content_top + (p->y + p->rows) * h->line_h;
+  if (x0 < 0)
+    x0 = 0;
+  if (x1 > h->width * s)
+    x1 = h->width * s;
+  if (y0 < h->content_top)
+    y0 = h->content_top;
+  if (y1 > h->status_top)
+    y1 = h->status_top;
+  content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
+  content_rows = host_pane_content_rows(h, p);
+  if (content_rows < 1)
+    content_rows = 1;
+  content_bottom = content_y0 + content_rows * h->line_h;
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (bx < x0 || bx >= x1 || by < content_y0 || by >= content_bottom)
+    return 0;
+  row = (by - content_y0) / h->line_h;
+  if (row < 0 || row >= content_rows)
+    return 0;
+  count = host_code_sessions_collect(h, rows, HOST_CODE_SESSIONS_MAX_ROWS,
+                                     &total, &truncated);
+  index = h->code_sessions.scroll + row;
+  if (out_index && index >= 0 && index < count)
+    *out_index = index;
+  return 1;
+}
+
+int host_code_sessions_pointer_click(Host *h, double lx, double ly) {
+  int index = -1;
+
+  if (!host_code_sessions_active(h))
+    return 0;
+  if (!host_code_sessions_hit_at(h, lx, ly, &index))
+    return 0;
+  if (index >= 0) {
+    host_code_sessions_select_index(h, index, "click", "pointer");
+    (void)host_code_sessions_activate_selected(h, "pointer");
+  }
+  return 1;
+}
+
+int host_code_sessions_scroll_by(Host *h, int delta, const char *source) {
+  HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+  int count;
+  int total = 0;
+  int truncated = 0;
+  int body;
+  int max_scroll;
+  int before;
+
+  if (!host_code_sessions_active(h) || delta == 0)
+    return 0;
+  count = host_code_sessions_collect(h, rows, HOST_CODE_SESSIONS_MAX_ROWS,
+                                     &total, &truncated);
+  if (count <= 0)
+    return 0;
+  body = host_code_sessions_body_rows(h);
+  max_scroll = count > body ? count - body : 0;
+  before = h->code_sessions.scroll;
+  {
+    long long want = (long long)before + (long long)delta;
+
+    if (want < 0)
+      want = 0;
+    if (want > max_scroll)
+      want = max_scroll;
+    h->code_sessions.scroll = (int)want;
+  }
+  if (h->code_sessions.selection < h->code_sessions.scroll)
+    h->code_sessions.selection = h->code_sessions.scroll;
+  if (h->code_sessions.selection >= h->code_sessions.scroll + body)
+    h->code_sessions.selection = h->code_sessions.scroll + body - 1;
+  if (h->code_sessions.selection < 0)
+    h->code_sessions.selection = 0;
+  if (h->code_sessions.selection >= count)
+    h->code_sessions.selection = count - 1;
+  if (h->svc && h->code_sessions.scroll != before)
+    host_builtin_scroll_sync_ui(h, h->code_sessions.scroll, source);
+  printf("info code_sessions_scroll delta=%d total=%d count=%d scroll=%d "
+         "old_scroll=%d selection=%d rows=%d moved=%d source=%s\n",
+         delta, total, count, h->code_sessions.scroll, before,
+         h->code_sessions.selection, body,
+         h->code_sessions.scroll != before ? 1 : 0, source ? source : "");
+  fflush(stdout);
+  if (h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
+  if (h->code_sessions.scroll != before)
+    h->redraw_needed = 1;
+  return h->code_sessions.scroll != before;
+}
+
+int host_code_sessions_page_key(Host *h, const char *seq,
+                                const char *source) {
+  int dir;
+
+  if (!host_code_sessions_active(h) || !seq)
+    return 0;
+  dir = host_display_page_key_dir(seq);
+  if (dir == 0)
+    return 0;
+  {
+    int body = host_code_sessions_body_rows(h);
+    int delta = body > 1 ? body - 1 : 1;
+
+    if (dir < 0)
+      delta = -delta;
+    host_code_sessions_move(h, delta, dir > 0 ? "page-down" : "page-up",
+                            source ? source : "key");
+  }
+  return 1;
+}
+
+int host_code_sessions_key(Host *h, const char *seq) {
+  if (!host_code_sessions_active(h) || !seq)
+    return 0;
+  if (strcmp(seq, "Escape") == 0 || strcmp(seq, "C-g") == 0) {
+    host_special_dismiss_active(h, "key", "close");
+    return 1;
+  }
+  if (strcmp(seq, "q") == 0) {
+    (void)host_service_bury_action(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
+      strcmp(seq, "j") == 0 || strcmp(seq, "n") == 0) {
+    host_code_sessions_move(h, 1, "next", "key");
+    return 1;
+  }
+  if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
+      strcmp(seq, "k") == 0 || strcmp(seq, "p") == 0) {
+    host_code_sessions_move(h, -1, "prev", "key");
+    return 1;
+  }
+  if (host_code_sessions_page_key(h, seq, "key"))
+    return 1;
+  if (strcmp(seq, "Home") == 0 || strcmp(seq, "A-<") == 0) {
+    host_code_sessions_select_index(h, 0, "home", "key");
+    return 1;
+  }
+  if (strcmp(seq, "End") == 0 || strcmp(seq, "A->") == 0) {
+    host_code_sessions_select_index(h, 0x7fffffff, "end", "key");
+    return 1;
+  }
+  if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0) {
+    (void)host_code_sessions_activate_selected(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "g") == 0) {
+    (void)host_code_sessions_refresh(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "t") == 0) {
+    host_code_sessions_toggle_subagents(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "s") == 0 || strcmp(seq, "/") == 0) {
+    host_code_sessions_search_prompt(h);
+    return 1;
+  }
+  if (strcmp(seq, "d") == 0 || strcmp(seq, "x") == 0) {
+    host_code_sessions_delete_prompt(h, "key");
+    return 1;
+  }
+  host_key_empty(h, seq, "key");
+  return 1;
+}
+
+void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
+                                  const ServicePane *p, int x0, int y0,
+                                  int x1, int y1, int content_y0,
+                                  int content_rows, int has_tabs,
+                                  int focused) {
+  const HostPalette *pal = host_palette(h);
+  HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int count;
+  int total = 0;
+  int truncated = 0;
+  int content_bottom;
+  int row;
+
+  if (!host_code_sessions_active(h) || !p || !b)
+    return;
+  (void)y0;
+  (void)has_tabs;
+  (void)focused;
+  count = host_code_sessions_ensure(h, rows, &count, &total, &truncated);
+  content_bottom = content_y0 + content_rows * h->line_h;
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (content_bottom <= content_y0 || x1 <= x0)
+    return;
+  if (count <= 0) {
+    const char *msg = h->code_sessions.filter[0]
+                          ? "(no matching Code sessions)"
+                          : "(no Code sessions)";
+
+    draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 4 * s),
+                  (double)content_y0 + (double)h->ascent_px, x0,
+                  content_y0, x1, content_bottom, pal->text_dim, 0);
+    return;
+  }
+  for (row = 0; row < content_rows; row++) {
+    int idx = h->code_sessions.scroll + row;
+    int row_y = content_y0 + row * h->line_h;
+    char line[HOST_CODE_SESSIONS_ID_CAP + HOST_CODE_SESSIONS_TITLE_CAP + 160];
+    const char *sid;
+    int depth;
+    double baseline;
+    HostColor fg;
+    int pad_x = 6 * s;
+    int row_pad_y = 2 * s;
+
+    if (idx < 0 || idx >= count)
+      break;
+    if (idx == h->code_sessions.selection)
+      buf_fill_color(b, x0 + 4 * s, row_y + row_pad_y, x1 - 4 * s,
+                     row_y + h->line_h - row_pad_y,
+                     pal->overlay_selected_bg);
+    fg = idx == h->code_sessions.selection ? pal->text_emph
+                                           : pal->text_primary;
+    sid = rows[idx].id;
+    if (strncmp(sid, "ses_", 4) == 0)
+      sid += 4;
+    depth = rows[idx].depth;
+    if (depth > 4)
+      depth = 4;
+    snprintf(line, sizeof(line), "%s%s%s  %s  @%s [%s]",
+             rows[idx].current ? "* " : "  ",
+             depth > 0 && depth < 4 ? "  " : "",
+             sid, rows[idx].title, rows[idx].agent, rows[idx].status);
+    if (depth > 1) {
+      char indented[sizeof(line)];
+      size_t need = (size_t)(depth > 2 ? 4 : 2);
+      size_t keep = sizeof(indented) - need - 1;
+
+      snprintf(indented, sizeof(indented), "%*s%s", (int)need, "", line);
+      (void)keep;
+      baseline = (double)row_y + (double)h->ascent_px;
+      draw_text_run(h, b, indented, strlen(indented), (double)(x0 + pad_x),
+                    baseline, x0, content_y0, x1, content_bottom, fg, 0);
+    }
+    else {
+      baseline = (double)row_y + (double)h->ascent_px;
+      draw_text_run(h, b, line, strlen(line), (double)(x0 + pad_x), baseline,
+                    x0, content_y0, x1, content_bottom, fg, 0);
+    }
+  }
+}
+
+int host_code_sessions_script(Host *h, char *rest) {
+  char *c = rest;
+  char action[32];
+
+  if (!h)
+    return -1;
+  if (!split_script_word(&c, action, sizeof(action)))
+    return -1;
+  if (strcmp(action, "open") == 0) {
+    (void)host_code_sessions_open(h, "script");
+  }
+  else if (strcmp(action, "close") == 0) {
+    if (h->svc)
+      host_builtin_close_ui(h, HOST_SPECIAL_VIEW_CODE_SESSIONS, "script",
+                            "close");
+  }
+  else if (strcmp(action, "status") == 0) {
+    host_code_sessions_log_status(h, "script");
+  }
+  else if (strcmp(action, "refresh") == 0 ||
+           strcmp(action, "reload") == 0) {
+    if (!host_code_sessions_active(h))
+      (void)host_code_sessions_open(h, "script");
+    (void)host_code_sessions_refresh(h, "script");
+  }
+  else if (strcmp(action, "toggle") == 0 ||
+           strcmp(action, "subagents") == 0) {
+    if (!host_code_sessions_active(h))
+      (void)host_code_sessions_open(h, "script");
+    host_code_sessions_toggle_subagents(h, "script");
+  }
+  else if (strcmp(action, "filter") == 0 ||
+           strcmp(action, "search") == 0) {
+    char *text = trim_script_rest(c);
+
+    if (!host_code_sessions_active(h))
+      (void)host_code_sessions_open(h, "script");
+    host_code_sessions_set_filter(h, text, "script");
+  }
+  else if (strcmp(action, "next") == 0 || strcmp(action, "prev") == 0) {
+    if (!host_code_sessions_active(h))
+      (void)host_code_sessions_open(h, "script");
+    host_code_sessions_move(h, strcmp(action, "next") == 0 ? 1 : -1, action,
+                            "script");
+  }
+  else if (strcmp(action, "top") == 0 || strcmp(action, "home") == 0) {
+    if (!host_code_sessions_active(h))
+      (void)host_code_sessions_open(h, "script");
+    host_code_sessions_select_index(h, 0, "home", "script");
+  }
+  else if (strcmp(action, "bottom") == 0 || strcmp(action, "end") == 0) {
+    if (!host_code_sessions_active(h))
+      (void)host_code_sessions_open(h, "script");
+    host_code_sessions_select_index(h, 0x7fffffff, "end", "script");
+  }
+  else if (strcmp(action, "select") == 0) {
+    char *target = trim_script_rest(c);
+    HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+    int count;
+    int total = 0;
+    int truncated = 0;
+    int found = -1;
+    int i;
+
+    if (!host_code_sessions_active(h))
+      (void)host_code_sessions_open(h, "script");
+    count = host_code_sessions_collect(h, rows, HOST_CODE_SESSIONS_MAX_ROWS,
+                                       &total, &truncated);
+    if (target[0]) {
+      char *end = NULL;
+      long n = strtol(target, &end, 10);
+
+      if (end && *end == '\0') {
+        if (n >= 0 && n < count)
+          found = (int)n;
+      }
+      else {
+        for (i = 0; i < count; i++) {
+          if (strcmp(rows[i].id, target) == 0 ||
+              strcmp(rows[i].title, target) == 0) {
+            found = i;
+            break;
+          }
+        }
+      }
+    }
+    if (found >= 0)
+      host_code_sessions_select_index(h, found, "select", "script");
+    else
+      printf("info code_sessions_select ok=0 reason=not_found count=%d "
+             "source=script\n", count);
+  }
+  else if (strcmp(action, "activate") == 0 ||
+           strcmp(action, "enter") == 0 ||
+           strcmp(action, "open-selected") == 0) {
+    if (!host_code_sessions_active(h))
+      (void)host_code_sessions_open(h, "script");
+    (void)host_code_sessions_activate_selected(h, "script");
+  }
+  else if (strcmp(action, "delete") == 0) {
+    HostCodeSessionRow row;
+
+    if (!host_code_sessions_active(h))
+      (void)host_code_sessions_open(h, "script");
+    if (host_code_sessions_selected(h, &row))
+      host_code_sessions_delete_confirm(h, row.id, row.adapter_id, "script");
+  }
+  else if (strcmp(action, "prompt-delete") == 0) {
+    if (!host_code_sessions_active(h))
+      (void)host_code_sessions_open(h, "script");
+    host_code_sessions_delete_prompt(h, "script");
+  }
+  else if (strcmp(action, "prompt-search") == 0) {
+    if (!host_code_sessions_active(h))
+      (void)host_code_sessions_open(h, "script");
+    host_code_sessions_search_prompt(h);
+  }
+  else if (strcmp(action, "bury") == 0) {
+    HostCmdResult br = host_service_bury_action(h, "script");
+
+    if (br == HOST_CMD_FAILED || br == HOST_CMD_CONTEXT)
+      return -1;
+  }
+  else
+    return -1;
+  h->redraw_needed = 1;
+  return 0;
+}
 
 int host_describe_active(const Host *h) {
   return h && h->special.active &&
@@ -13779,6 +14727,22 @@ void host_builtin_selection_sync_ui(Host *h, int kind) {
     }
     break;
   }
+  case HOST_SPECIAL_VIEW_CODE_SESSIONS: {
+    HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+    int total = 0;
+    int truncated = 0;
+    int count;
+    int sel;
+
+    count = host_code_sessions_collect(h, rows, HOST_CODE_SESSIONS_MAX_ROWS,
+                                       &total, &truncated);
+    sel = h->code_sessions.selection;
+    cursor = sel;
+    line_count = count;
+    if (count > 0 && sel >= 0 && sel < count)
+      snprintf(selected, sizeof(selected), "%s", rows[sel].id);
+    break;
+  }
   default:
     return;
   }
@@ -15319,6 +16283,15 @@ int host_builtin_scrollbar_geom(Host *h, int kind, const ServicePane *p,
       sb_y0 = content_y0 + h->line_h;
     break;
   }
+  case HOST_SPECIAL_VIEW_CODE_SESSIONS: {
+    HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+    int truncated = 0;
+
+    total = host_code_sessions_collect(h, rows, HOST_CODE_SESSIONS_MAX_ROWS,
+                                       &total, &truncated);
+    scroll = h->svc && p ? p->first_line : h->code_sessions.scroll;
+    break;
+  }
   default:
     return 0;
   }
@@ -15422,6 +16395,8 @@ int host_builtin_scrollbar_apply(Host *h, int kind, const char *pane,
   case HOST_SPECIAL_VIEW_DOCKER:
   case HOST_SPECIAL_VIEW_DOCKER_DETAILS:
     return host_docker_scroll_by(h, delta, src);
+  case HOST_SPECIAL_VIEW_CODE_SESSIONS:
+    return host_code_sessions_scroll_by(h, delta, src);
   default:
     return 0;
   }

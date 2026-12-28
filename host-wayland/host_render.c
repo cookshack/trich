@@ -3084,6 +3084,10 @@ void host_mode_info_for_entry(const ServiceViewEntry *e,
       host_mode_set(mi, "testbuf", "testbuf", "Test Buf", "", "text",
                     HOST_MODE_ICON_BADGE, "T");
       return;
+    case HOST_SPECIAL_VIEW_CODE_SESSIONS:
+      host_mode_set(mi, "code-sessions", "code-sessions", "Code Sessions",
+                    "", "text", HOST_MODE_ICON_BADGE, "C");
+      return;
     default:
       break;
     }
@@ -12256,6 +12260,8 @@ static int host_builtin_scroll_field_get(const Host *h, int kind) {
     return h->docker.details_scroll;
   case HOST_SPECIAL_VIEW_TEST_BUF:
     return h->testbuf.scroll;
+  case HOST_SPECIAL_VIEW_CODE_SESSIONS:
+    return h->code_sessions.scroll;
   default:
     return 0;
   }
@@ -12298,6 +12304,9 @@ static void host_builtin_scroll_field_set(Host *h, int kind, int v) {
     break;
   case HOST_SPECIAL_VIEW_TEST_BUF:
     h->testbuf.scroll = v;
+    break;
+  case HOST_SPECIAL_VIEW_CODE_SESSIONS:
+    h->code_sessions.scroll = v;
     break;
   default:
     break;
@@ -12392,6 +12401,10 @@ static void host_draw_builtin_pane_for(Host *h, ShmBuffer *b,
   case HOST_SPECIAL_VIEW_TEST_BUF:
     host_test_buf_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
                             content_rows, has_tabs, focused);
+    break;
+  case HOST_SPECIAL_VIEW_CODE_SESSIONS:
+    host_code_sessions_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
+                                 content_rows, has_tabs, focused);
     break;
   default:
     break;
