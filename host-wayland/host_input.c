@@ -2964,6 +2964,7 @@ static void keyboard_leave(void *data, struct wl_keyboard *keyboard,
   host_pending_clear(h, "focus_loss");
   host_context_menu_cancel(h, "focus_lost", "keyboard_leave");
   host_pane_drag_cancel(h, "focus_loss");
+  host_assist_drag_cancel(h, "focus_loss");
   host_axis_abort_motion(h, "leave");
   host_primary_on_unfocus(h, serial, "keyboard_leave");
   printf("info keyboard_leave serial=%u\n", serial);
@@ -7501,6 +7502,7 @@ static void host_pointer_leave_state(Host *h, uint32_t serial) {
   if (h->visual_sel.dragging)
     host_visual_pointer_drag_finish(h, "leave");
   host_pane_drag_cancel(h, "leave");
+  host_assist_drag_cancel(h, "leave");
   host_axis_abort_motion(h, "leave");
   host_confirm_update_hover(h, "leave");
   host_test_buf_pointer_leave(h);
@@ -7577,6 +7579,8 @@ static void host_pointer_motion_event(Host *h, uint32_t time, double lx,
              host_attention_control_at(h, h->pointer_x, h->pointer_y));
   h->pointer_x = lx;
   h->pointer_y = ly;
+  if (h->adrag_active)
+    host_assist_drag_motion(h, lx, ly, "pointer");
   is_dir = host_modeline_dir_pointer_redraw(h, lx, ly);
   is_cal = host_calendar_control_at(h, lx, ly) ||
            host_attention_control_at(h, lx, ly);
@@ -7603,8 +7607,9 @@ static void host_pointer_motion_event(Host *h, uint32_t time, double lx,
   if (h->pdrag_active)
     host_pane_drag_motion(h, lx, ly, "pointer");
   host_pane_drag_tick(h);
+  host_assist_drag_tick(h);
   host_sb_drag_motion(h);
-  if (!h->pdrag_active)
+  if (!h->pdrag_active && !h->adrag_active)
     host_pointer_selection_motion(h);
   host_sb_update_hover(h);
   host_cursor_refresh(h, "motion");
@@ -8040,6 +8045,10 @@ static void host_pointer_release_event(Host *h, uint32_t time) {
   }
   if (h->testbuf.drag_active) {
     host_test_buf_drag_end(h, h->pointer_x, h->pointer_y, "pointer");
+    return;
+  }
+  if (h->adrag_active) {
+    host_assist_drag_release(h);
     return;
   }
   if (h->pdrag_active) {
@@ -8796,6 +8805,8 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
       skip = 1;
     if (host_pane_split_hit(h, h->pointer_x, h->pointer_y, NULL))
       skip = 1;
+    if (host_assist_separator_at(h, h->pointer_x, h->pointer_y))
+      skip = 1;
     if (lx <= 6 || lx >= W - 6 || ly <= 6 || ly >= H - 6)
       skip = 1;
     overlay = h->host_prompt_active || host_special_on_active_pane(h) ||
@@ -8912,6 +8923,11 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
       host_modeline_close_request(h, close_idx, "pointer");
       return;
     }
+  }
+  if (host_assist_separator_at(h, h->pointer_x, h->pointer_y) &&
+      host_assist_drag_start(h)) {
+    h->redraw_needed = 1;
+    return;
   }
   if (h->svc) {
     int split_idx = -1;
@@ -9500,6 +9516,8 @@ static int host_cursor_desired_kind(Host *h) {
   s = h->scale > 0 ? h->scale : 1;
   bx = (int)(h->pointer_x * (double)s);
   by = (int)(h->pointer_y * (double)s);
+  if (h->adrag_active)
+    return HOST_CURSOR_KIND_RESIZE_H;
   if (h->pdrag_active)
     return h->pdrag_orientation ? HOST_CURSOR_KIND_RESIZE_V
                                 : HOST_CURSOR_KIND_RESIZE_H;
@@ -9509,6 +9527,8 @@ static int host_cursor_desired_kind(Host *h) {
     if (ph >= 0)
       return ph ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
   }
+  if (host_assist_separator_at(h, h->pointer_x, h->pointer_y))
+    return HOST_CURSOR_KIND_RESIZE_H;
   if (h->line_h > 0 && h->cell_w > 0.0 &&
       host_scrollbar_hit_at(h, bx, by))
     return HOST_CURSOR_KIND_POINTER;

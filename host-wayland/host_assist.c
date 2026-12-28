@@ -3984,6 +3984,229 @@ int host_assist_scroll_at(Host *h, double lx, double ly, int delta,
   return host_assist_scroll_by(h, delta, source);
 }
 
+int host_assist_separator_at(const Host *h, double lx, double ly) {
+  const HostAssist *a;
+  int s;
+  int bx;
+  int by;
+
+  if (!h)
+    return 0;
+  a = &h->assist;
+  if (!a->visible || a->narrow || a->sep_x0 <= 0 || a->body_x0 <= a->sep_x0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(lx * (double)s);
+  by = (int)(ly * (double)s);
+  /* Grab only the separator line plus the sidebar's own left padding; never
+   * overlap the main pane scrollbar/text or sidebar content rows. */
+  return by >= a->y0 && by < a->y1 && bx >= a->sep_x0 && bx < a->body_x0;
+}
+
+static int assist_drag_target_cols(const Host *h, double lx) {
+  const HostAssist *a;
+  int s;
+  int frame;
+  int need;
+  int main_cols;
+  int min_main;
+  int max_main;
+  double px;
+
+  if (!h)
+    return 0;
+  a = &h->assist;
+  if (!a->visible || a->narrow || h->cell_w <= 0.0)
+    return a->sidebar_cols;
+  frame = a->frame_cols;
+  need = HOST_ASSIST_MIN_COLS + HOST_ASSIST_MIN_MAIN_COLS;
+  if (frame < need)
+    return a->sidebar_cols;
+  s = h->scale > 0 ? h->scale : 1;
+  px = lx * (double)s - h->adrag_grab_dx;
+  main_cols = (int)llround((px - (double)h->margin_px) / h->cell_w);
+  min_main = HOST_ASSIST_MIN_MAIN_COLS;
+  max_main = frame - HOST_ASSIST_MIN_COLS;
+  if (main_cols < min_main)
+    main_cols = min_main;
+  if (main_cols > max_main)
+    main_cols = max_main;
+  return frame - main_cols;
+}
+
+static int host_assist_drag_apply(Host *h, int cols, const char *source) {
+  HostAssist *a;
+
+  if (!h || !h->adrag_active)
+    return 0;
+  a = &h->assist;
+  h->adrag_pending = 0;
+  if (!a->visible || a->narrow || cols < HOST_ASSIST_MIN_COLS)
+    return 0;
+  if (cols > a->frame_cols - HOST_ASSIST_MIN_MAIN_COLS)
+    cols = a->frame_cols - HOST_ASSIST_MIN_MAIN_COLS;
+  if (cols < HOST_ASSIST_MIN_COLS)
+    cols = HOST_ASSIST_MIN_COLS;
+  if (cols == a->sidebar_cols)
+    return 0;
+  a->width = cols;
+  layout_sync(h);
+  host_assist_prepare(h);
+  a->log_valid = 0;
+  host_assist_log(h, source ? source : "pointer", "resize", 1);
+  h->adrag_last_cols = a->sidebar_cols;
+  h->adrag_changed = 1;
+  h->adrag_requests++;
+  h->redraw_partial_ok = 0;
+  h->redraw_needed = 1;
+  printf("info assist_resize action=request width=%d main_cols=%d "
+         "frame_cols=%d source=%s\n",
+         a->sidebar_cols, a->main_cols, a->frame_cols,
+         source ? source : "pointer");
+  fflush(stdout);
+  return 1;
+}
+
+int host_assist_drag_start(Host *h) {
+  HostAssist *a;
+  int s;
+  double px;
+  int band;
+
+  if (!h)
+    return 0;
+  a = &h->assist;
+  if (!a->visible || a->narrow || a->sep_x0 <= 0 ||
+      a->body_x0 <= a->sep_x0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  px = h->pointer_x * (double)s;
+  band = a->body_x0 - a->sep_x0;
+  h->adrag_active = 1;
+  h->adrag_grab_dx = px - (double)a->sep_x0;
+  if (h->adrag_grab_dx < 0.0)
+    h->adrag_grab_dx = 0.0;
+  if (h->adrag_grab_dx > (double)(band - 1))
+    h->adrag_grab_dx = (double)(band - 1);
+  h->adrag_down_x = h->pointer_x;
+  h->adrag_down_y = h->pointer_y;
+  h->adrag_moved = 0;
+  h->adrag_changed = 0;
+  h->adrag_last_cols = a->sidebar_cols;
+  h->adrag_pending_cols = a->sidebar_cols;
+  h->adrag_pending = 0;
+  h->adrag_next_ms = now_ms();
+  h->adrag_requests = 0;
+  printf("info assist_resize action=start width=%d main_cols=%d "
+         "frame_cols=%d source=pointer\n",
+         a->sidebar_cols, a->main_cols, a->frame_cols);
+  fflush(stdout);
+  return 1;
+}
+
+void host_assist_drag_motion(Host *h, double lx, double ly,
+                             const char *source) {
+  int target;
+
+  if (!h || !h->adrag_active)
+    return;
+  if (lx != h->adrag_down_x || ly != h->adrag_down_y)
+    h->adrag_moved = 1;
+  if (!h->assist.visible || h->assist.narrow) {
+    host_assist_drag_cancel(h, "narrow");
+    return;
+  }
+  target = assist_drag_target_cols(h, lx);
+  if (target == h->adrag_last_cols) {
+    h->adrag_pending = 0;
+    h->adrag_pending_cols = target;
+    return;
+  }
+  h->adrag_pending_cols = target;
+  if (!host_input_async_enabled(h)) {
+    (void)host_assist_drag_apply(h, target, source);
+    return;
+  }
+  if (now_ms() >= h->adrag_next_ms) {
+    if (host_assist_drag_apply(h, target, source))
+      h->adrag_next_ms = now_ms() + 24.0;
+    return;
+  }
+  h->adrag_pending = 1;
+}
+
+void host_assist_drag_tick(Host *h) {
+  if (!h || !h->adrag_active || !h->adrag_pending)
+    return;
+  if (now_ms() < h->adrag_next_ms)
+    return;
+  if (host_assist_drag_apply(h, h->adrag_pending_cols, "pointer"))
+    h->adrag_next_ms = now_ms() + 24.0;
+}
+
+static void assist_drag_reset(Host *h) {
+  if (!h)
+    return;
+  h->adrag_active = 0;
+  h->adrag_grab_dx = 0.0;
+  h->adrag_down_x = 0.0;
+  h->adrag_down_y = 0.0;
+  h->adrag_moved = 0;
+  h->adrag_changed = 0;
+  h->adrag_last_cols = 0;
+  h->adrag_pending_cols = 0;
+  h->adrag_pending = 0;
+  h->adrag_next_ms = 0.0;
+  h->adrag_requests = 0;
+}
+
+void host_assist_drag_release(Host *h) {
+  HostAssist *a;
+  int target;
+
+  if (!h || !h->adrag_active)
+    return;
+  a = &h->assist;
+  if (h->adrag_moved && a->visible && !a->narrow) {
+    target = assist_drag_target_cols(h, h->pointer_x);
+    if (target != h->adrag_last_cols || h->adrag_pending)
+      (void)host_assist_drag_apply(h, target, "pointer");
+  }
+  else {
+    h->adrag_pending = 0;
+  }
+  printf("info assist_resize action=stop width=%d main_cols=%d "
+         "frame_cols=%d moved=%d changed=%d requests=%d source=pointer\n",
+         a->visible ? a->sidebar_cols : a->width, a->main_cols,
+         a->frame_cols, h->adrag_moved, h->adrag_changed, h->adrag_requests);
+  fflush(stdout);
+  if (h->adrag_changed && h->mapped && h->opt.window_state_file)
+    host_write_window_state(h);
+  assist_drag_reset(h);
+  h->redraw_partial_ok = 0;
+  h->redraw_needed = 1;
+}
+
+void host_assist_drag_cancel(Host *h, const char *reason) {
+  HostAssist *a;
+
+  if (!h || !h->adrag_active)
+    return;
+  a = &h->assist;
+  printf("info assist_resize action=cancel width=%d main_cols=%d "
+         "frame_cols=%d moved=%d changed=%d requests=%d reason=%s "
+         "source=pointer\n",
+         a->visible ? a->sidebar_cols : a->width, a->main_cols,
+         a->frame_cols, h->adrag_moved, h->adrag_changed, h->adrag_requests,
+         reason ? reason : "cancel");
+  fflush(stdout);
+  if (h->adrag_changed && h->mapped && h->opt.window_state_file)
+    host_write_window_state(h);
+  assist_drag_reset(h);
+  h->redraw_partial_ok = 0;
+  h->redraw_needed = 1;
+}
+
 int host_assist_contains(const Host *h, double lx, double ly) {
   const HostAssist *a;
   int s;

@@ -5284,6 +5284,7 @@ static int run_host_script(Host *h) {
 
 static int redraw_if_needed(Host *h) {
   host_pane_drag_tick(h);
+  host_assist_drag_tick(h);
   host_scroll_flush(h);
   if (host_apply_pending_resize(h) != 0)
     return -1;

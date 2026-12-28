@@ -2681,6 +2681,19 @@ struct Host {
   double pdrag_down_x;
   double pdrag_down_y;
   int pdrag_moved;
+  /* Assist sidebar divider drag state (window UI only; width persisted in
+   * the existing window-state bridge on commit). */
+  int adrag_active;
+  double adrag_grab_dx;
+  double adrag_down_x;
+  double adrag_down_y;
+  int adrag_moved;
+  int adrag_changed;
+  int adrag_last_cols;
+  int adrag_pending_cols;
+  int adrag_pending;
+  double adrag_next_ms;
+  int adrag_requests;
   /* Pointer text selection gesture state (window UI only; selection itself
    * lives in the core/service mark+point state). */
   int sel_drag_active;
@@ -3645,6 +3658,12 @@ int host_assist_scroll_at(Host *h, double lx, double ly, int delta,
                           const char *source);
 int host_assist_hit_action(const Host *h, double lx, double ly);
 void host_assist_pointer_click(Host *h, double lx, double ly);
+int host_assist_separator_at(const Host *h, double lx, double ly);
+int host_assist_drag_start(Host *h);
+void host_assist_drag_motion(Host *h, double lx, double ly, const char *source);
+void host_assist_drag_tick(Host *h);
+void host_assist_drag_release(Host *h);
+void host_assist_drag_cancel(Host *h, const char *reason);
 void host_assist_log(Host *h, const char *source, const char *event, int force);
 uint64_t host_assist_band_hash(const Host *h, int band_y, int band_h);
 /* Async VC result hook called by host_vc_poll before stale-result handling:

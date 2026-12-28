@@ -6897,7 +6897,18 @@ scrollbars or prompt/overlay layers), and restores the old pane width on
 toggle-off. Sidebar pointer clicks are consumed (never click through to the
 editor), wheel events over it scroll the sidebar, and the header/top-bar
 status remains clean on Dir/Code/Output while Yell/say/shrug/describe-key and
-topbar click-to-execute are preserved. Content is a bounded line/section model
+topbar click-to-execute are preserved. The left separator is draggable
+horizontally (matching Bred `frameRight` resize): the grab band covers the
+separator line plus the sidebar's own left padding only, so it never overlaps
+the main pane text/scrollbar or sidebar content rows; dragging updates
+`assist_width`/layout and the service main-pane resize live (coalesced in
+async input mode), clamps to 18 sidebar / 24 main columns, shows the
+`resize-h` cursor, and persists the committed width to the window-state bridge
+on release. Pointer leave/focus loss cancels the drag without stray requests;
+narrow/hidden sidebars have no resize target. Additive safe logs:
+`info assist_resize action=start|request|stop|cancel width=... main_cols=...
+frame_cols=... [moved=... changed=... requests=...] [reason=...]
+source=pointer`. Content is a bounded line/section model
 (96 lines × 192 bytes cap, cached by a view/state signature and rebuilt only
 when the focused view or host Man/special state changes; no subprocesses or
 git on the redraw path) with a small sidebar scrollbar when taller than the
@@ -6934,8 +6945,12 @@ mode=... visible=0|1 enabled=... narrow=... width=... requested_width=...
 sidebar_cols=... frame_cols=... main_cols=... x0=... x1=... y0=... y1=...
 rows=... total=... sections=... scroll=... hash=... scale=... theme=...
 text="Assist <mode>: <section labels>"`, plus `host_assist_state`,
-`host_assist_scroll`, and consumed `host_assist action=click`. `test-keys.sh`
-also pins the `assist` command metadata and script on/off toggles.
+`host_assist_scroll`, and consumed `host_assist action=click`.
+`tests/229-assist-resize.sh` covers separator drag widen/clamp, release
+persistence and restart restore, cancel/no stray requests, resize-h cursor and
+reset, no click-through/scrollbar steal, narrow hide, light/dark/scale=2
+rendering and partial/full redraw parity. `test-keys.sh` also pins the
+`assist` command metadata and script on/off toggles.
 
 ## Code Sessions browser (builtin `code-sessions`)
 
