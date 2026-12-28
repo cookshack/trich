@@ -165,19 +165,22 @@ type SliceCore struct {
 	Echo        string
 	// echoTouch increments on every echoSet call so user input can clear a
 	// stale echo unless the handler explicitly set (or reasserted) it.
-	echoTouch              uint64
-	PromptActive           bool
-	PromptKind             string
-	PromptText             string
-	PromptCursor           int
-	SearchActive           bool
-	SearchFailed           bool
-	SearchOrigin           int
-	SearchAnchor           int
-	SearchBackward         bool
-	SearchHasMatch         bool
-	SearchMatchStart       int
-	SearchMatchEnd         int
+	echoTouch        uint64
+	PromptActive     bool
+	PromptKind       string
+	PromptText       string
+	PromptCursor     int
+	SearchActive     bool
+	SearchFailed     bool
+	SearchOrigin     int
+	SearchAnchor     int
+	SearchBackward   bool
+	SearchHasMatch   bool
+	SearchMatchStart int
+	SearchMatchEnd   int
+	// Last completed isearch query (Enter / keep-point exit); pressing C-s or
+	// C-r again with an empty active prompt recalls it like Electron Bred.
+	SearchLastNeedle       string
 	QueryReplaceActive     bool
 	QueryReplaceStage      string
 	QueryReplaceFrom       string
@@ -1362,6 +1365,45 @@ func setSelectionCore(core *SliceCore, anchor, point int, res *SliceResult) {
 /* ------------------------------------------------------------------------- */
 /* Incremental search and prompts */
 
+/* Isearch parity with Electron Bred: literal search folds ASCII case and
+ * never wraps past the buffer end (forward) or start (backward). */
+func searchFoldByte(b byte) byte {
+	if b >= 'A' && b <= 'Z' {
+		return b + ('a' - 'A')
+	}
+	return b
+}
+
+func searchBytesEqualFold(text, needle string) bool {
+	if len(text) < len(needle) {
+		return false
+	}
+	for i := 0; i < len(needle); i++ {
+		if searchFoldByte(text[i]) != searchFoldByte(needle[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func searchIndexFold(text, needle string, start int) int {
+	if start < 0 {
+		start = 0
+	}
+	if start > len(text) {
+		start = len(text)
+	}
+	if len(needle) == 0 {
+		return start
+	}
+	for i := start; i+len(needle) <= len(text); i++ {
+		if searchBytesEqualFold(text[i:i+len(needle)], needle) {
+			return i
+		}
+	}
+	return -1
+}
+
 func lastOccurrenceBefore(text, needle string, limit int) int {
 	if len(needle) == 0 {
 		return -1
@@ -1375,7 +1417,12 @@ func lastOccurrenceBefore(text, needle string, limit int) int {
 	if len(needle) > limit {
 		return -1
 	}
-	return strings.LastIndex(text[:limit], needle)
+	for i := limit - len(needle); i >= 0; i-- {
+		if searchBytesEqualFold(text[i:i+len(needle)], needle) {
+			return i
+		}
+	}
+	return -1
 }
 
 func computeSearch(core *SliceCore) {
@@ -1402,15 +1449,7 @@ func computeSearch(core *SliceCore) {
 		if start > len(b.Text) {
 			start = len(b.Text)
 		}
-		found := -1
-		if idx := strings.Index(b.Text[start:], needle); idx >= 0 {
-			found = start + idx
-		}
-		if found < 0 && start > 0 {
-			if idx := strings.Index(b.Text, needle); idx >= 0 {
-				found = idx
-			}
-		}
+		found := searchIndexFold(b.Text, needle, start)
 		if found < 0 {
 			core.SearchFailed = true
 			core.SearchHasMatch = false
@@ -1436,9 +1475,6 @@ func computeSearch(core *SliceCore) {
 		limit = len(b.Text)
 	}
 	found := lastOccurrenceBefore(b.Text, needle, limit)
-	if found < 0 && limit < len(b.Text) {
-		found = lastOccurrenceBefore(b.Text, needle, len(b.Text))
-	}
 	if found < 0 {
 		core.SearchFailed = true
 		core.SearchHasMatch = false
@@ -1499,12 +1535,20 @@ func searchRepeat(core *SliceCore, forward bool, res *SliceResult) {
 		return
 	}
 	oldp := b.Point
+	oldtext := TruncBytes(core.PromptText, 1023)
 	needle := core.PromptText
+	recalled := false
 	name := "search forward again"
 	if !forward {
 		name = "search backward again"
 	}
 	setCommand(res, name)
+	if len(needle) == 0 && core.SearchLastNeedle != "" {
+		needle = core.SearchLastNeedle
+		core.PromptText = needle
+		core.PromptCursor = len(needle)
+		recalled = true
+	}
 	if len(needle) == 0 {
 		e := addEffect(res, "search")
 		if e != nil {
@@ -1526,13 +1570,11 @@ func searchRepeat(core *SliceCore, forward bool, res *SliceResult) {
 		if start > len(b.Text) {
 			start = len(b.Text)
 		}
-		if idx := strings.Index(b.Text[start:], needle); idx >= 0 {
-			found = start + idx
-		}
-		if found < 0 && start > 0 {
-			if idx := strings.Index(b.Text, needle); idx >= 0 {
-				found = idx
-			}
+		found = searchIndexFold(b.Text, needle, start)
+		if recalled && found == start {
+			/* Bred search forward again uses skipCurrent: a match starting
+			 * exactly at the starting point is skipped. */
+			found = searchIndexFold(b.Text, needle, found+len(needle))
 		}
 		core.SearchBackward = false
 		if found >= 0 {
@@ -1558,9 +1600,6 @@ func searchRepeat(core *SliceCore, forward bool, res *SliceResult) {
 			limit = len(b.Text)
 		}
 		found = lastOccurrenceBefore(b.Text, needle, limit)
-		if found < 0 && limit < len(b.Text) {
-			found = lastOccurrenceBefore(b.Text, needle, len(b.Text))
-		}
 		core.SearchBackward = true
 		if found >= 0 {
 			core.SearchFailed = false
@@ -1577,6 +1616,9 @@ func searchRepeat(core *SliceCore, forward bool, res *SliceResult) {
 	e := addEffect(res, "search")
 	if e != nil {
 		effectArg(e, valString(core.PromptText))
+	}
+	if oldtext != core.PromptText {
+		resultDiff(res, "prompt.text", valString(oldtext), valString(core.PromptText))
 	}
 	resultDiff(res, "buffer."+b.Name+".point", valInt(oldp), valInt(b.Point))
 	if core.SearchFailed {
@@ -1626,7 +1668,7 @@ func searchAddWord(core *SliceCore, res *SliceResult) {
 	if start > len(b.Text) {
 		start = len(b.Text)
 	}
-	pattern := regexp.MustCompile(regexp.QuoteMeta(core.PromptText) + `[^a-zA-Z0-9]*[a-zA-Z0-9]+`)
+	pattern := regexp.MustCompile("(?i)" + regexp.QuoteMeta(core.PromptText) + `[^a-zA-Z0-9]*[a-zA-Z0-9]+`)
 	loc := pattern.FindStringIndex(b.Text[start:])
 	setCommand(res, "add word to search")
 	if loc != nil {
@@ -1665,6 +1707,8 @@ func searchAcceptOrCancel(core *SliceCore, cancel bool, res *SliceResult) {
 		} else {
 			b.Point = len(b.Text)
 		}
+	} else if core.PromptText != "" {
+		core.SearchLastNeedle = TruncBytes(core.PromptText, 1023)
 	}
 	name := "search-accept"
 	if cancel {
@@ -1704,6 +1748,9 @@ func searchExitKeepPoint(core *SliceCore, res *SliceResult) {
 		return
 	}
 	oldtext := TruncBytes(core.PromptText, 1023)
+	if core.PromptText != "" {
+		core.SearchLastNeedle = TruncBytes(core.PromptText, 1023)
+	}
 	wasActive := core.PromptActive
 	oldkind := TruncBytes(core.PromptKind, 31)
 	e := addEffect(res, "search-exit")

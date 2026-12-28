@@ -400,3 +400,132 @@ func TestISearchExitOnPrefixesAndCommands(t *testing.T) {
 			core, curBuf(core), res)
 	}
 }
+
+func TestISearchCaseFoldNoWrapAndLastQuery(t *testing.T) {
+	t.Parallel()
+
+	// Bred isearch is case-insensitive literal search.
+	core := newEditCore("Cat DOG cat bird CAT\n")
+	startISearch(t, core, "cAt")
+	if curBuf(core).Point != 3 || !core.SearchHasMatch || core.SearchFailed ||
+		core.SearchMatchStart != 0 || core.SearchMatchEnd != 3 ||
+		core.PromptText != "cAt" {
+		t.Fatalf("case-insensitive first match mismatch point=%d match=%d..%d failed=%v prompt=%q",
+			curBuf(core).Point, core.SearchMatchStart, core.SearchMatchEnd,
+			core.SearchFailed, core.PromptText)
+	}
+	res := editKey(core, "C-s")
+	if !res.OK || core.PromptText != "cAt" || curBuf(core).Point != 11 ||
+		core.SearchMatchStart != 8 || core.SearchMatchEnd != 11 {
+		t.Fatalf("case-insensitive repeat mismatch prompt=%q point=%d match=%d..%d",
+			core.PromptText, curBuf(core).Point, core.SearchMatchStart,
+			core.SearchMatchEnd)
+	}
+	editKey(core, "C-s")
+	if curBuf(core).Point != 20 || core.SearchMatchStart != 17 ||
+		core.SearchMatchEnd != 20 {
+		t.Fatalf("case-insensitive third match mismatch point=%d match=%d..%d",
+			curBuf(core).Point, core.SearchMatchStart, core.SearchMatchEnd)
+	}
+	// Forward C-s repeat does not wrap past the last match.
+	editKey(core, "C-s")
+	if !core.SearchFailed || core.SearchHasMatch || curBuf(core).Point != 20 ||
+		core.Echo != "Search failed" {
+		t.Fatalf("forward no-wrap failure mismatch failed=%v has=%v point=%d echo=%q",
+			core.SearchFailed, core.SearchHasMatch, curBuf(core).Point, core.Echo)
+	}
+	editKey(core, "C-g")
+
+	// Backward C-r repeat does not wrap past the first match.
+	core = newEditCore("cat dog cat\n")
+	editCommand(core, "set-point", "12")
+	res = editKey(core, "C-r")
+	if !res.OK || !core.PromptActive || core.PromptKind != "search" ||
+		core.PromptText != "" {
+		t.Fatalf("bare C-r did not start backward search: %+v core=%+v", res, core)
+	}
+	isearchType(core, "cat")
+	if curBuf(core).Point != 8 || !core.SearchHasMatch || !core.SearchBackward ||
+		core.SearchMatchStart != 8 || core.SearchMatchEnd != 11 {
+		t.Fatalf("backward case-insensitive match mismatch point=%d match=%d..%d backward=%v",
+			curBuf(core).Point, core.SearchMatchStart, core.SearchMatchEnd,
+			core.SearchBackward)
+	}
+	editKey(core, "C-r")
+	if curBuf(core).Point != 0 || core.SearchMatchStart != 0 ||
+		core.SearchMatchEnd != 3 {
+		t.Fatalf("backward repeat mismatch point=%d match=%d..%d",
+			curBuf(core).Point, core.SearchMatchStart, core.SearchMatchEnd)
+	}
+	editKey(core, "C-r")
+	if !core.SearchFailed || core.SearchHasMatch || curBuf(core).Point != 0 {
+		t.Fatalf("backward no-wrap failure mismatch failed=%v has=%v point=%d",
+			core.SearchFailed, core.SearchHasMatch, curBuf(core).Point)
+	}
+	editKey(core, "C-g")
+
+	// Two C-s in a row recalls the last completed search query (Enter or
+	// keep-point exit), skips a match starting at origin, and cancel does not
+	// overwrite the remembered query.
+	core = newEditCore("cat dog cat bird cat\n")
+	startISearch(t, core, "cat")
+	editKey(core, "Enter")
+	if core.SearchLastNeedle != "cat" || curBuf(core).Point != 3 {
+		t.Fatalf("accept did not remember search query: last=%q point=%d",
+			core.SearchLastNeedle, curBuf(core).Point)
+	}
+	editCommand(core, "set-point", "0")
+	editKey(core, "C-s")
+	res = editKey(core, "C-s")
+	if !res.OK || !core.PromptActive || core.PromptKind != "search" ||
+		core.PromptText != "cat" || curBuf(core).Point != 11 ||
+		!core.SearchHasMatch || core.SearchFailed ||
+		core.SearchMatchStart != 8 || core.SearchMatchEnd != 11 {
+		t.Fatalf("double C-s previous-query recall mismatch prompt=%q point=%d match=%d..%d has=%v failed=%v",
+			core.PromptText, curBuf(core).Point, core.SearchMatchStart,
+			core.SearchMatchEnd, core.SearchHasMatch, core.SearchFailed)
+	}
+	if d, ok := diffValue(res, "prompt.text"); !ok || d.Old.S != "" || d.New.S != "cat" {
+		t.Fatalf("double C-s prompt.text diff mismatch: %+v", res.Diffs)
+	}
+	editKey(core, "Escape")
+
+	// Cancel does not overwrite the remembered query.
+	editCommand(core, "set-point", "0")
+	editKey(core, "C-s")
+	isearchType(core, "bird")
+	editKey(core, "Escape")
+	if core.SearchLastNeedle != "cat" {
+		t.Fatalf("cancel overwrote last query: %q", core.SearchLastNeedle)
+	}
+	// Keep-point exit updates the remembered query.
+	editCommand(core, "set-point", "0")
+	editKey(core, "C-s")
+	isearchType(core, "bird")
+	editKey(core, "C-f")
+	if core.SearchLastNeedle != "bird" {
+		t.Fatalf("keep-point exit did not update last query: %q", core.SearchLastNeedle)
+	}
+	editCommand(core, "set-point", "0")
+	editKey(core, "C-s")
+	editKey(core, "C-s")
+	if core.PromptText != "bird" || curBuf(core).Point != 16 ||
+		core.SearchMatchStart != 12 || core.SearchMatchEnd != 16 {
+		t.Fatalf("recalled keep-point query mismatch prompt=%q point=%d match=%d..%d",
+			core.PromptText, curBuf(core).Point, core.SearchMatchStart,
+			core.SearchMatchEnd)
+	}
+	editKey(core, "Escape")
+
+	// C-w add-word matches case-insensitively.
+	core = newEditCore("cat dog\n")
+	editKey(core, "C-s")
+	isearchType(core, "CAT")
+	editKey(core, "C-w")
+	if core.PromptText != "cat dog" || curBuf(core).Point != 7 ||
+		core.SearchMatchStart != 0 || core.SearchMatchEnd != 7 {
+		t.Fatalf("case-insensitive C-w mismatch prompt=%q point=%d match=%d..%d",
+			core.PromptText, curBuf(core).Point, core.SearchMatchStart,
+			core.SearchMatchEnd)
+	}
+}

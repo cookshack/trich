@@ -5,7 +5,7 @@
 import { readFileAbs, writeFileAbs, strerror } from './fs.mjs'
 import {
   utf8Encode, utf8Decode, utf8NextPos, utf8PrevPos, insertBytes,
-  deleteBytes, bytesIndexOf,
+  deleteBytes,
 } from './utf8.mjs'
 import { sxHead, sxIsString } from './sexpr.mjs'
 
@@ -698,6 +698,29 @@ function echoSet(core, value, res) {
     addDiff(res, 'echo', valString(old), valString(next))
 }
 
+// Isearch parity with Electron Bred: literal search folds ASCII case and
+// never wraps past the buffer end.
+function foldByte(b) {
+  return b >= 65 && b <= 90 ? b + 32 : b
+}
+
+function bytesIndexOfFold(buf, needle, start) {
+  if (start < 0)
+    start = 0
+  if (start > buf.length)
+    start = buf.length
+  if (needle.length == 0)
+    return start
+  for (let i = start; i + needle.length <= buf.length; i++) {
+    let j = 0
+    while (j < needle.length && foldByte(buf[i + j]) == foldByte(needle[j]))
+      j++
+    if (j == needle.length)
+      return i
+  }
+  return -1
+}
+
 function computeSearch(core) {
   const b = core.curBuf()
 
@@ -710,10 +733,8 @@ function computeSearch(core) {
     core.searchFailed = 0
     return
   }
-  let found = bytesIndexOf(b.text, needle, core.searchOrigin)
+  let found = bytesIndexOfFold(b.text, needle, core.searchOrigin)
 
-  if (found < 0 && core.searchOrigin > 0)
-    found = bytesIndexOf(b.text, needle, 0)
   if (found < 0) {
     core.searchFailed = 1
     b.point = core.searchOrigin <= b.text.length ? core.searchOrigin : b.text.length

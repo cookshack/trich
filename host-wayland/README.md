@@ -7637,7 +7637,14 @@ map (`info host_isearch_pointer action=previous|next|cancel|done ...`).
 Visible matches in the active editable buffer use the palette
 `selection_bg` role for all matches (Bred `--clr-nb0-light` equivalent) and
 `prompt_border` with `background` inverse text for the current match (Bred
-`--clr-nb0`/`--clr-bg` equivalent). Failed searches clear all highlights;
+`--clr-nb0`/`--clr-bg` equivalent). Isearch literal matching folds ASCII case
+and never wraps past the buffer end (forward) or start (backward), matching
+Bred's `caseSensitive: 0`, `wrap: 0` `vfind` calls; all-match highlights fold
+case the same way. Pressing `C-s` (or `C-r`) again while the active query is
+empty recalls the last completed search query (`lastNeedle`, saved on Enter
+accept or keep-point exit, not on cancel), with forward recall skipping a
+match starting exactly at the origin like Bred `skipCurrent`; `C-w` add-word
+also matches case-insensitively. Failed searches clear all highlights;
 occurrence highlighting is suppressed while isearch is active. The additive
 service view `search` object carries `query`, `match_start`, `match_end`,
 `has_match`, `failed`, and `backward` only while search is active (omitted
@@ -7645,7 +7652,8 @@ otherwise, canonical state/frame/trace unchanged); the legacy C slice
 exposes the same match range getters. Search bar/match state is included in
 view/scene hashes so partial redraws match full redraws. Focused coverage:
 `tests/230-isearch-bred.sh` (all/current/failed PPM colours, geometry/log,
-repeat movement, pointer icon actions, token non-leak).
+repeat movement, case-insensitive highlight, no-wrap failure, double-`C-s`
+previous-query recall, pointer icon actions, token non-leak).
 
 ## Offline spell check word at point (todo 151)
 

@@ -2605,6 +2605,7 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 	s.core.SearchHasMatch = false
 	s.core.SearchMatchStart = 0
 	s.core.SearchMatchEnd = 0
+	s.core.SearchLastNeedle = ""
 	// Kill-ring/clipboard/region text is transient and never restored; clear it
 	// so a reload on an existing service cannot carry prior clipboard text
 	// across restore isolation.

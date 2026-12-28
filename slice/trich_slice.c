@@ -4281,11 +4281,48 @@ static int complete_core(SliceCore *core, SliceResult *res)
 /* Incremental search and prompts */
 
 
+/* Isearch parity with Electron Bred: literal search folds ASCII case and
+ * never wraps past the buffer end. */
+static char *search_find_fold(const char *text, const char *needle,
+                              size_t start, size_t *out_pos)
+{
+  size_t tlen = strlen(text);
+  size_t nlen = strlen(needle);
+  size_t i;
+
+  if (out_pos)
+    *out_pos = 0;
+  if (start > tlen)
+    start = tlen;
+  if (nlen == 0) {
+    if (out_pos)
+      *out_pos = start;
+    return (char *)text + start;
+  }
+  if (nlen > tlen - start)
+    return NULL;
+  for (i = start; i + nlen <= tlen; i++) {
+    size_t j = 0;
+
+    while (j < nlen &&
+           tolower((unsigned char)text[i + j]) ==
+               tolower((unsigned char)needle[j]))
+      j++;
+    if (j == nlen) {
+      if (out_pos)
+        *out_pos = i;
+      return (char *)text + i;
+    }
+  }
+  return NULL;
+}
+
 static void compute_search(SliceCore *core)
 {
   Buffer *b = cur_buf(core);
   size_t needle_len = strlen(core->prompt_text);
   char *found;
+  size_t found_pos = 0;
 
   if (b == NULL)
     return;
@@ -4295,9 +4332,8 @@ static void compute_search(SliceCore *core)
     core->search_has_match = 0;
     return;
   }
-  found = strstr(b->text + core->search_origin, core->prompt_text);
-  if (found == NULL && core->search_origin > 0)
-    found = strstr(b->text, core->prompt_text);
+  found = search_find_fold(b->text, core->prompt_text, core->search_origin,
+                           &found_pos);
   if (found == NULL) {
     core->search_failed = 1;
     core->search_has_match = 0;
@@ -4306,7 +4342,7 @@ static void compute_search(SliceCore *core)
   }
   core->search_failed = 0;
   core->search_has_match = 1;
-  core->search_match_start = (size_t)(found - b->text);
+  core->search_match_start = found_pos;
   core->search_match_end = core->search_match_start + needle_len;
   b->point = core->search_match_end;
 }

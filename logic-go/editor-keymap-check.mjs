@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 // M6-T6 editor keymap acceptance check (stdio v1 service + canonical v0
-// scenario parity). Covers incremental search repeat/backward/wrap/cancel/
+// scenario parity). Covers incremental search repeat/backward/no-wrap/case-fold/cancel/
 // accept/add-word, isearch exit on normal keys/prefixes keeping the match
 // point (C-f/C-b/C-n/C-a/Left/Delete/C-x prefix, safe unbound no-op), prompt
 // cursor editing (Left/Right/Home/End/Delete/C-u/C-w) for open-file prompts,
@@ -221,7 +221,7 @@ async function testSearch(tempDir) {
     let r = await svc.request('open', { path: 'search.txt' })
 
     check(r.ok === true, 'open search.txt failed')
-    // Forward incremental search + repeat + wrap.
+    // Forward incremental search + repeat without wrapping (Bred parity).
     r = await svc.apply([ 'key', 'C-s' ])
     check(r.view.prompt.active === true && r.view.prompt.kind === 'search' &&
       r.view.prompt.text === '', 'C-s did not start search')
@@ -242,9 +242,17 @@ async function testSearch(tempDir) {
     r = await svc.apply([ 'key', 'C-s' ])
     check(r.view.point.offset === 20, 'second C-s repeat mismatch: ' + JSON.stringify(r.view.point))
     r = await svc.apply([ 'key', 'C-s' ])
-    check(r.view.point.offset === 3, 'forward search wrap mismatch: ' + JSON.stringify(r.view.point))
+    check(r.view.point.offset === 20 && r.view.prompt.active === true &&
+      r.view.prompt.kind === 'search' && r.view.prompt.text === 'cat' &&
+      r.view.search && r.view.search.failed === true &&
+      r.view.search.has_match === false,
+      'forward search no-wrap/failure mismatch: ' + JSON.stringify(r.view.point) +
+      ' ' + JSON.stringify(r.view.search))
     r = await svc.apply([ 'key', 'C-s' ])
-    check(r.view.point.offset === 11, 'forward search post-wrap repeat mismatch')
+    check(r.view.point.offset === 20 && r.view.search &&
+      r.view.search.failed === true && r.view.search.has_match === false,
+      'forward search post-failure repeat mismatch: ' + JSON.stringify(r.view.point) +
+      ' ' + JSON.stringify(r.view.search))
     const activeState = await svc.state()
 
     check(activeState.state.includes('(prompt (id 1) (kind "search") (text "cat") (active 1))'),
@@ -267,14 +275,14 @@ async function testSearch(tempDir) {
       r.view.point.offset === 11, 'search Enter accept mismatch: ' +
       JSON.stringify(r.view.point))
 
-    // C-r while active goes backward from the current match and wraps.
-    await svc.setPoint(0)
-    await svc.apply([ 'key', 'C-s' ])
-    await svc.apply([ 'type', 'cat' ])
+    // C-r goes backward from the current match without wrapping.
+    await svc.setPoint(20)
     r = await svc.apply([ 'key', 'C-r' ])
     check(r.view.prompt.active === true && r.view.prompt.kind === 'search' &&
-      r.view.prompt.text === 'cat' && r.view.point.offset === 17,
-      'C-r backward/search skip-current/wrap mismatch: ' + JSON.stringify(r.view.point))
+      r.view.prompt.text === '', 'bare C-r did not start backward search')
+    r = await svc.apply([ 'type', 'cat' ])
+    check(r.view.prompt.text === 'cat' && r.view.point.offset === 17,
+      'backward initial search point mismatch: ' + JSON.stringify(r.view.point))
     check(r.view.search && r.view.search.backward === true &&
       r.view.search.match_start === 17 && r.view.search.match_end === 20,
       'backward search view match payload mismatch: ' + JSON.stringify(r.view.search))
@@ -283,29 +291,50 @@ async function testSearch(tempDir) {
     r = await svc.apply([ 'key', 'C-r' ])
     check(r.view.point.offset === 0, 'second C-r repeat backward mismatch: ' + JSON.stringify(r.view.point))
     r = await svc.apply([ 'key', 'C-r' ])
-    check(r.view.point.offset === 17, 'backward search wrap mismatch: ' + JSON.stringify(r.view.point))
+    check(r.view.prompt.active === true && r.view.prompt.text === 'cat' &&
+      r.view.point.offset === 0 && r.view.search &&
+      r.view.search.failed === true && r.view.search.has_match === false,
+      'backward search no-wrap/failure mismatch: ' + JSON.stringify(r.view.point) +
+      ' ' + JSON.stringify(r.view.search))
     r = await svc.apply([ 'key', 'Escape' ])
-    check(r.view.prompt.active === false && r.view.point.offset === 0,
+    check(r.view.prompt.active === false && r.view.point.offset === 20,
       'Escape search cancel/restore mismatch: ' + JSON.stringify(r.view.point))
 
-    // Bare C-r starts backward search from origin.
-    await svc.setPoint(20)
-    r = await svc.apply([ 'key', 'C-r' ])
-    check(r.view.prompt.active === true && r.view.prompt.kind === 'search' &&
-      r.view.prompt.text === '', 'bare C-r did not start backward search')
-    r = await svc.apply([ 'type', 'cat' ])
-    check(r.view.prompt.text === 'cat' && r.view.point.offset === 17,
-      'backward initial search point mismatch: ' + JSON.stringify(r.view.point))
-    r = await svc.apply([ 'key', 'C-r' ])
-    check(r.view.point.offset === 8, 'backward initial repeat mismatch')
-    r = await svc.apply([ 'key', 'Enter' ])
-    check(r.view.prompt.active === false && r.view.point.offset === 8,
-      'backward search accept mismatch: ' + JSON.stringify(r.view.point))
+    // Case-insensitive literal search (Bred folds case) + repeat.
+    await svc.setPoint(0)
+    r = await svc.apply([ 'key', 'C-s' ])
+    r = await svc.apply([ 'type', 'CAT' ])
+    check(r.view.prompt.text === 'CAT' && r.view.point.offset === 3 &&
+      r.view.search && r.view.search.match_start === 0 &&
+      r.view.search.match_end === 3 && r.view.search.failed === false,
+      'case-insensitive search mismatch: ' + JSON.stringify(r.view.point) +
+      ' ' + JSON.stringify(r.view.search))
+    r = await svc.apply([ 'key', 'C-s' ])
+    check(r.view.point.offset === 11 && r.view.search &&
+      r.view.search.match_start === 8 && r.view.search.match_end === 11,
+      'case-insensitive repeat mismatch: ' + JSON.stringify(r.view.point) +
+      ' ' + JSON.stringify(r.view.search))
+    r = await svc.apply([ 'key', 'Escape' ])
+    check(r.view.point.offset === 0, 'case-insensitive cancel mismatch')
 
-    // C-w adds the next word to the search query (Trich add-word).
+    // Two C-s in a row recalls the last completed search query (Bred
+    // lastNeedle) and skips a match starting at the origin.
+    r = await svc.apply([ 'key', 'C-s' ])
+    r = await svc.apply([ 'key', 'C-s' ])
+    check(r.view.prompt.active === true && r.view.prompt.kind === 'search' &&
+      r.view.prompt.text === 'cat' && r.view.point.offset === 11 &&
+      r.view.search && r.view.search.match_start === 8 &&
+      r.view.search.match_end === 11 && r.view.search.has_match === true,
+      'double C-s previous-query recall mismatch: ' +
+      JSON.stringify(r.view.prompt) + ' ' + JSON.stringify(r.view.point) +
+      ' ' + JSON.stringify(r.view.search))
+    r = await svc.apply([ 'key', 'Escape' ])
+    check(r.view.point.offset === 0, 'double C-s cancel mismatch')
+
+    // C-w adds the next word to the search query (case-insensitive).
     await svc.setPoint(0)
     await svc.apply([ 'key', 'C-s' ])
-    await svc.apply([ 'type', 'cat' ])
+    await svc.apply([ 'type', 'CAT' ])
     r = await svc.apply([ 'key', 'C-w' ])
     check(r.view.prompt.active === true && r.view.prompt.kind === 'search' &&
       r.view.prompt.text === 'cat dog' && r.view.point.offset === 7,
@@ -395,7 +424,7 @@ async function testSearch(tempDir) {
     const finalState = await svc.state()
 
     contractCheck(tempDir, 'search', finalState)
-    console.log('editor-keymap-check: PASS search repeat/backward/wrap/cancel/accept/add-word/exit')
+    console.log('editor-keymap-check: PASS search repeat/backward/no-wrap/case-fold/recall/cancel/accept/add-word/exit')
   }
   finally {
     await closeService(svc)

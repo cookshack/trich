@@ -2915,6 +2915,23 @@ int host_isearch_service_line_start(const Host *h, const ServiceView *v,
 }
 
 
+static unsigned char isearch_fold_byte(unsigned char c) {
+  if (c >= 'A' && c <= 'Z')
+    return (unsigned char)(c + ('a' - 'A'));
+  return c;
+}
+
+static int isearch_bytes_equal_fold(const char *a, const char *b, size_t n) {
+  size_t i;
+
+  for (i = 0; i < n; i++) {
+    if (isearch_fold_byte((unsigned char)a[i]) !=
+        isearch_fold_byte((unsigned char)b[i]))
+      return 0;
+  }
+  return 1;
+}
+
 int host_isearch_line_prepare(const HostIsearchState *st, int line_index,
                               const char *line, size_t len,
                               int line_start, int has_line_start,
@@ -2938,7 +2955,7 @@ int host_isearch_line_prepare(const HostIsearchState *st, int line_index,
   if (local_end <= local || local_end > len ||
       local_end - local != st->qlen)
     return 1;
-  if (memcmp(line + local, st->query, st->qlen) != 0)
+  if (!isearch_bytes_equal_fold(line + local, st->query, st->qlen))
     return 1;
   out->has_current = 1;
   out->cur_local = local;
@@ -2963,7 +2980,7 @@ void host_isearch_draw_line_bg(Host *h, ShmBuffer *b,
     return;
   pal = host_palette(h);
   while (p + st->qlen <= len) {
-    if (memcmp(line + p, st->query, st->qlen) == 0) {
+    if (isearch_bytes_equal_fold(line + p, st->query, st->qlen)) {
       int cur = ln && ln->has_current && p == ln->cur_local &&
                 st->qlen == ln->cur_len;
       int col0 = line_display_cols(line, p);

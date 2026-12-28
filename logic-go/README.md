@@ -1451,10 +1451,13 @@ prefix (`C-s`, `C-f`, `u`, `C-r`/`r`, `C-t`, `C-c`), control/meta keys (`A-d`,
 `C-A-e`, `C-j`, `A-j`), Home/End, Left/Right/Up/Down arrow aliases,
 Backspace/Delete/Enter/Tab, `C-s` incremental search (search-local printable
 append, Backspace, `C-w` add-word, `C-s`/`C-r` repeat, Enter accept,
-`C-g`/Escape cancel; any other bound key/prefix/command ends isearch at the
-match point and executes normally in one response, while unbound keys such as
-`C-u` are safe consumed no-ops that leave search active and do not edit the
-prompt), `C-/`/`C-z` undo, `M-/` redo, `A-/` local dabbrev completion
+`C-g`/Escape cancel; Bred-parity case-insensitive literal matching with no
+wrap, and an empty `C-s`/`C-r` repeat recalls the last completed query saved
+on accept/keep-point exit and skips a forward match at the origin; any other
+bound key/prefix/command ends isearch at the match point and executes
+normally in one response, while unbound keys such as `C-u` are safe consumed
+no-ops that leave search active and do not edit the prompt), `C-/`/`C-z`
+undo, `M-/` redo, `A-/` local dabbrev completion
 (`complete`), printable literal insertion, and `set-mark`. Completion searches visible
 lines around point (approximated from core rows), remaining current buffer,
 then other open buffers in stable order; bounded by 16 MiB edit/4 MiB scan

@@ -93,6 +93,36 @@ key Escape
 SCRIPT
 run_i230_host fail fail.txt
 
+cat >"$I_DIR/ci.txt" <<'SCRIPT'
+open-file isearch.txt 1 1
+key C-s
+text CAT
+key Escape
+SCRIPT
+run_i230_host ci ci.txt
+
+cat >"$I_DIR/nowrap.txt" <<'SCRIPT'
+open-file isearch.txt 1 1
+key C-s
+text cat
+key C-s
+key C-s
+key C-s
+key Escape
+SCRIPT
+run_i230_host nowrap nowrap.txt
+
+cat >"$I_DIR/prev.txt" <<'SCRIPT'
+open-file isearch.txt 1 1
+key C-s
+text cat
+key Enter
+key C-s
+key C-s
+key Escape
+SCRIPT
+run_i230_host prev prev.txt
+
 grep -q '^info host_isearch active=1 .* icon_count=4 .* query_len=3 query_cols=3 failed=0 has_match=1 match_start=0 match_end=3 backward=0 source=render$' \
   "$I_DIR/search.out" || {
   echo "test: 230 search bar geometry/match log missing (first match)" >&2
@@ -109,6 +139,24 @@ grep -q '^info host_isearch active=1 .* query_len=4 query_cols=4 failed=1 has_ma
   "$I_DIR/fail.out" || {
   echo "test: 230 failed-search log missing" >&2
   grep 'host_isearch' "$I_DIR/fail.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_isearch active=1 .* query_len=3 query_cols=3 failed=0 has_match=1 match_start=0 match_end=3 backward=0 source=render$' \
+  "$I_DIR/ci.out" || {
+  echo "test: 230 case-insensitive search match log missing" >&2
+  grep 'host_isearch' "$I_DIR/ci.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_isearch active=1 .* query_len=3 query_cols=3 failed=1 has_match=0 .* source=render$' \
+  "$I_DIR/nowrap.out" || {
+  echo "test: 230 no-wrap failed-search log missing" >&2
+  grep 'host_isearch' "$I_DIR/nowrap.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_isearch active=1 .* query_len=3 query_cols=3 failed=0 has_match=1 match_start=8 match_end=11 backward=0 source=render$' \
+  "$I_DIR/prev.out" || {
+  echo "test: 230 double C-s previous-query search log missing" >&2
+  grep 'host_isearch' "$I_DIR/prev.out" >&2 || true
   exit 1
 }
 if cmp -s "$I_STEPS/search/step-03.ppm" "$I_STEPS/next/step-04.ppm"; then
@@ -199,6 +247,7 @@ function checkHighlight(name, ppm, expectAll, expectCurrent) {
 checkHighlight('search', 'steps/search/step-03.ppm', true, true)
 checkHighlight('next', 'steps/next/step-04.ppm', true, true)
 checkHighlight('fail', 'steps/fail/step-04.ppm', false, false)
+checkHighlight('ci', 'steps/ci/step-03.ppm', true, true)
 
 // Generate a pointer script from the probe geometry: down/up/done/cancel icon
 // centers at logical (unscaled) coordinates.

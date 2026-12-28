@@ -567,8 +567,11 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   search bar replacing visible `I-search:` status (up/down/x/search native
   vector icons + query/fail colour), light all-match and strong inverse
   current-match highlights via `selection_bg`/`prompt_border` with PPM counts,
-  failed-search clearing, repeat movement, additive `search` view payload, and
-  clickable previous/next/cancel/done icons with token non-leak.
+  failed-search clearing, repeat movement, case-insensitive matching/highlight
+  (`CAT` over `cat`), no-wrap forward failure, double-`C-s` last-query recall,
+  additive `search` view payload, and clickable previous/next/cancel/done icons
+  with token non-leak. `logic-go` `TestISearchCaseFoldNoWrapAndLastQuery` and
+  `editor-keymap-check.mjs` cover the core case-fold/no-wrap/recall semantics.
 - `tests/225-code-occurrences.sh` — Bred editable occurrence highlighting:
   default word-around-cursor match pixels in palette `diff_add_bg`
   (Solarized `--clr-fill-aux`), `wholeWords:true` reduces matches,
