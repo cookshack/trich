@@ -1668,9 +1668,11 @@ M5 host cockpit (M5-T3, pure service client):
   then the last child; no-lane is a structured no-op), `most recent agent`
   (unbound default command; profile key `A-g a`) cycles Code agents in MRU
   order preferring one not already visible in a pane, keeps its cycle snapshot
-  until manual focus changes, works from non-Code buffers, and yells `Run an
-  agent first`/`Only agent` without mutating focus when none or only the
-  focused agent exists, `s`/`skip question or stop` skips a pending Code
+  until manual focus changes, works from non-Code buffers (including a
+  host-local ASCII/Describe Key overlay over a Code pane: it switches to the
+  target agent and closes the overlay instead of reporting the hidden Code
+  buffer's `Only agent` state), and yells `Run an agent first`/`Only agent`
+  without mutating focus when none or only the focused agent exists, `s`/`skip question or stop` skips a pending Code
   question or presses twice within 5s to confirm
   `code-interrupt` for the focused session/lane (first press yells "Again to
   stop agent", second stops that exact session), `y`/`n` are Bred's `yes`/`no` commands: a pending Code permission first

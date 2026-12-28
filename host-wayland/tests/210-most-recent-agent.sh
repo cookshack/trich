@@ -91,7 +91,10 @@ key A-g a
 command run most recent agent
 code-new Only Agent
 key A-g a
-command run most recent agent'
+command run most recent agent
+command run ascii
+key A-g a
+ascii status'
 stop_service
 
 # ---- Multi-agent fixture: MRU/visibility/cycle/manual-restart/non-Code current.
@@ -143,16 +146,26 @@ if (count(emptyLines, /^info host_code_most_recent_agent .* result=no_agent ok=0
 one(emptyLines, /^info profile_binding key="A-g a" command="most recent agent" source=key$/, 'profile binding dispatch')
 if (count(emptyLines, /^info host_yell .* text="Run an agent first"$/) !== 2)
   fail('expected two Run an agent first yells, got ' + count(emptyLines, /Run an agent first/))
-if (count(emptyLines, /^info window_request .* op=focus /) !== 0)
-  fail('no-agent action sent a focus request')
-if (count(emptyLines, /^info service_focus /) !== 0)
-  fail('no-agent action called service focus')
+if (count(emptyLines, /^info window_request .* op=focus /) !== 1)
+  fail('expected only the ASCII A-g a switch to send a focus request, got ' +
+       count(emptyLines, /^info window_request .* op=focus /))
+if (count(emptyLines, /^info service_focus /) !== 1)
+  fail('expected only the ASCII A-g a switch to call service focus, got ' +
+       count(emptyLines, /^info service_focus /))
 
 // Single focused Code agent: key + command paths yell Only agent, no focus mutation.
 if (count(emptyLines, /^info host_code_most_recent_agent .* result=only_agent ok=0 no_mutation=1 source=(key|direct)$/) !== 2)
   fail('expected two only_agent logs, got ' + JSON.stringify(emptyLines.filter(l => /host_code_most_recent_agent/.test(l))))
 if (count(emptyLines, /^info host_yell .* text="Only agent"$/) !== 2)
   fail('expected two Only agent yells, got ' + count(emptyLines, /Only agent/))
+
+// ASCII overlay over the lone Code agent: A-g a treats it as a non-Code
+// current buffer, switches to the agent, and dismisses the overlay.
+if (count(emptyLines, /^info host_code_most_recent_agent session= view= target_session=ses_[^ ]+ target_view=view-[^ ]+ result=switched ok=1 no_mutation=0 source=key$/) !== 1)
+  fail('ASCII A-g a did not switch to the Code agent: ' + JSON.stringify(emptyLines.filter(l => /host_code_most_recent_agent|ascii_|profile_binding/.test(l))))
+one(emptyLines, /^info ascii_open ok=1 active=1 /, 'ASCII overlay opened')
+one(emptyLines, /^info ascii_close action=close .* source=most-recent-agent$/, 'ASCII overlay closed by most-recent-agent')
+one(emptyLines, /^info ascii_status active=0 /, 'ASCII overlay inactive after A-g a')
 
 // Parse multi run per script step so each key/command's request/log grouping is exact.
 const steps = {}

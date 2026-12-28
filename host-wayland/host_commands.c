@@ -4287,6 +4287,8 @@ static int host_code_most_recent_agent(Host *h) {
   int ok = 0;
   int next_idx = 0;
   int idx;
+  int util_overlay;
+  int util_kind = 0;
 
   if (!h || !h->svc)
     return 0;
@@ -4296,8 +4298,19 @@ static int host_code_most_recent_agent(Host *h) {
   cur_view[0] = '\0';
   tgt_session[0] = '\0';
   tgt_view[0] = '\0';
+  util_overlay = host_utility_on_active_pane(h);
+  if (util_overlay) {
+    util_kind = host_describe_key_view_active(h)
+                    ? HOST_UTILITY_KIND_DESCRIBE_KEY
+                    : HOST_UTILITY_KIND_ASCII;
+  }
   ae = service_active_entry(v);
-  if (host_entry_is_code(ae) && ae->session_id && ae->session_id[0]) {
+  /* A host-local utility overlay (ASCII / Describe Key) is a non-Code
+   * current buffer even when layered over a Code view: A-g a switches to
+   * the target agent and dismisses the overlay instead of reporting the
+   * hidden Code buffer's "Only agent" state. */
+  if (!util_overlay && host_entry_is_code(ae) && ae->session_id &&
+      ae->session_id[0]) {
     snprintf(cur_session, sizeof(cur_session), "%s", ae->session_id);
     snprintf(cur_view, sizeof(cur_view), "%s", ae->id ? ae->id : "");
   }
@@ -4354,6 +4367,8 @@ static int host_code_most_recent_agent(Host *h) {
   }
   ok = host_session_select(h, tgt_session, "most-recent-agent");
   if (ok) {
+    if (util_overlay)
+      host_utility_close_ui(h, util_kind, "most-recent-agent", "close");
     h->code_agent_cycle_index = next_idx;
     snprintf(h->code_agent_cycle_last, HOST_CODE_AGENT_VIEW_CAP, "%s",
              tgt_view);
