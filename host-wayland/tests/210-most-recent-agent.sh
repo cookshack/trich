@@ -23,6 +23,7 @@ start_service() {
   mkdir -p "$dir/runtime" "$dir/work" "$dir/steps"
   chmod 700 "$dir/runtime"
   printf 'package parser\n' >"$dir/work/parser.go"
+  printf '# doc\n' >"$dir/work/doc.md"
   "$GO_WRAPPER" --service socket --runtime-dir "$dir/runtime" --work "$dir/work" \
     --context-id "$ctx" --role command --subscribe-queue 8 \
     --response-queue 64 --dir-watch-interval 0 \
@@ -63,7 +64,8 @@ EOF
   set +e
   HOME="$dir/work" XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
     timeout 40 "$BIN" --socket "$dir/runtime/context.sock" \
-    --token-file "$dir/runtime/token" --role edit --work "$dir/work" \
+    --token-file "$dir/runtime/token" \
+    --host-token-file "$dir/runtime/host-token" --role edit --work "$dir/work" \
     --profile-config "$MRA_PROFILE" --exit-after-ready \
     --script "$dir/script.txt" --ppm "$dir/frame.ppm" \
     --ppm-step-dir "$dir/steps" --width 800 --height 400 --no-syntax \
@@ -126,10 +128,52 @@ open-file parser.go 1 1
 key A-g a'
 stop_service
 
-node - "$MRA_EMPTY/out" "$MRA_MULTI/out" <<'NODE'
+# ---- A-g a must run from every buffer kind and from internal prompts. ----
+MRA_ALL="$MRA_DIR/all"
+start_service "$MRA_ALL" "$MRA_FIXTURE" ctx-host-mra-all
+run_host "$MRA_ALL" 'key C-h
+key a
+key A-g a
+command run options
+key A-g a
+command run buffers
+key A-g a
+command run messages
+key A-g a
+command run describe buffer
+key A-g a
+describe-command view about
+key A-g a
+describe-key open
+describe-key key C-x C-b
+key A-g a
+command run ascii
+key A-g a
+command run top
+command run top filter
+key A-g a
+open-dir .
+key A-g a
+open-file doc.md 1 1
+command run rich
+key A-g a
+open-file parser.go 1 1
+key A-g a
+key C-x
+key C-f
+key A-g a
+command run shell command in buffer
+text true
+key Enter
+shell-wait 3000
+key A-g a'
+stop_service
+
+node - "$MRA_EMPTY/out" "$MRA_MULTI/out" "$MRA_ALL/out" <<'NODE'
 const fs = require('fs')
 const emptyLines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
 const multiLines = fs.readFileSync(process.argv[3], 'utf8').split('\n')
+const allLines = fs.readFileSync(process.argv[4], 'utf8').split('\n')
 function fail(m) { console.error('test: 210 ' + m); process.exit(1) }
 function one(lines, re, desc) {
   if (!lines.some(l => re.test(l)))
@@ -222,7 +266,26 @@ oneStep(12, /^info window_request .* op=focus .*fields="session":"ses_b"$/, 'non
 
 if (count(multiLines, /^info host_code_most_recent_agent /) !== 5)
   fail('expected five multi-run most_recent_agent logs, got ' + count(multiLines, /^info host_code_most_recent_agent /))
-console.log('  most recent agent MRU/visibility/cycle/yells/profile-key assertions PASS')
+
+// All-buffer/all-prompt matrix: A-g a switches from every non-Code buffer
+// (special/utility/top/Dir/Markdown/output/prompt overlays) and never yells
+// Only agent based on a hidden Code buffer.
+const allSwitches = allLines.filter(l =>
+  /^info host_code_most_recent_agent .*result=switched ok=1 no_mutation=0 source=key$/.test(l))
+if (allSwitches.length !== 14)
+  fail('expected 14 all-buffer A-g a switches, got ' + allSwitches.length + ': ' +
+       JSON.stringify(allLines.filter(l => /host_code_most_recent_agent/.test(l))))
+if (count(allLines, /^info host_code_most_recent_agent .*result=(only_agent|no_agent|failed) /) !== 0)
+  fail('all-buffer A-g a reported only_agent/no_agent/failed: ' +
+       JSON.stringify(allLines.filter(l => /host_code_most_recent_agent/.test(l))))
+if (count(allLines, /^info host_yell .*text="Only agent"$/) !== 0)
+  fail('all-buffer A-g a yelled Only agent')
+one(allLines, /^info ascii_close action=close .* source=most-recent-agent$/, 'all-buffer ASCII overlay closed')
+one(allLines, /^info host_prompt active=1 kind=open-file .*event=cancel$/, 'all-buffer prompt cancelled by A-g a')
+one(allLines, /^info host_prompt active=1 kind=top-filter .*event=cancel$/, 'all-buffer top-filter prompt cancelled by A-g a')
+if (count(allLines, /^info profile_binding key="A-g a" command="most recent agent" source=key$/) !== 14)
+  fail('all-buffer profile binding count mismatch: ' + count(allLines, /^info profile_binding key="A-g a"/))
+console.log('  most recent agent MRU/visibility/cycle/yells/profile-key/all-buffer assertions PASS')
 NODE
 check_ppm_ink "$MRA_MULTI/frame.ppm" 800 400 50
 echo "test: PASS 210 most recent agent cycles Code agents and handles no/only-agent"
