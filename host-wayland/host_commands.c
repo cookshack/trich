@@ -1626,7 +1626,8 @@ static const HostCommand *host_describe_find_command(const Host *h,
     else if (strcmp(key, "Page_Down") == 0 || strcmp(key, "PageDown") == 0)
       alias = "scroll down";
     else if (strcmp(key, "Space") == 0 &&
-             (strcmp(surface, "processes") == 0 ||
+             (strcmp(surface, "code") == 0 ||
+              strcmp(surface, "processes") == 0 ||
               strcmp(surface, "markdown") == 0 ||
               strcmp(surface, "docker") == 0 ||
               strcmp(surface, "docker-details") == 0 ||
@@ -1634,7 +1635,8 @@ static const HostCommand *host_describe_find_command(const Host *h,
               strcmp(surface, "service") == 0))
       alias = "scroll down";
     else if (strcmp(key, "Backspace") == 0 &&
-             (strcmp(surface, "processes") == 0 ||
+             (strcmp(surface, "code") == 0 ||
+              strcmp(surface, "processes") == 0 ||
               strcmp(surface, "markdown") == 0 ||
               strcmp(surface, "docker") == 0 ||
               strcmp(surface, "docker-details") == 0 ||
@@ -4511,13 +4513,52 @@ static int host_code_stop_or_arm(Host *h, const ServiceViewEntry *e) {
   return 1;
 }
 
-static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
+static int host_code_row_select_request(Host *h,
+                                        const ServiceViewEntry *e) {
+  const ServiceRow *sr;
+  const char *selid;
+  int idx;
   char fields[1024];
   char esc[512];
+
+  if (!h || !e)
+    return 0;
+  sr = host_code_selected_row(e);
+  selid = host_code_selected_row_id(e);
+  idx = host_code_row_selected_index(e);
+  if (!selid && sr && sr->id && sr->id[0])
+    selid = sr->id;
+  if (selid && selid[0]) {
+    if (json_escape_string(selid, esc, sizeof(esc)) != 0)
+      return 0;
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"select\",\"row_id\":\"%s\"", esc);
+    return host_send_window_request(h, "code-row", fields);
+  }
+  if (idx >= 0) {
+    snprintf(fields, sizeof(fields), "\"action\":\"select\",\"index\":%d",
+             idx);
+    return host_send_window_request(h, "code-row", fields);
+  }
+  return 0;
+}
+
+static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
+  char fields[1024];
   int edge;
 
   if (!tok || !tok[0] || !e)
     return 0;
+  /* Bred Code mode binds Space/Backspace (and Page/C-v/A-v) to display-style
+   * page down/up, like every other non-editable display/view buffer. */
+  {
+    int pdir = host_display_page_key_dir(tok);
+
+    if (pdir != 0) {
+      host_scroll_page_dir(h, pdir, "key", tok);
+      return 1;
+    }
+  }
   edge = host_buffer_edge_token(tok);
   if (edge >= 0)
     return host_scroll_to_edge(h, edge);
@@ -4565,27 +4606,6 @@ static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
   if (strcmp(tok, "]") == 0) {
     snprintf(fields, sizeof(fields), "\"action\":\"move\",\"delta\":1");
     return host_send_window_request(h, "code-row", fields);
-  }
-  if (strcmp(tok, " ") == 0 || strcmp(tok, "Space") == 0) {
-    const ServiceRow *sr = host_code_selected_row(e);
-    const char *selid = host_code_selected_row_id(e);
-    int idx = host_code_row_selected_index(e);
-
-    if (!selid && sr && sr->id && sr->id[0])
-      selid = sr->id;
-    if (selid && selid[0]) {
-      if (json_escape_string(selid, esc, sizeof(esc)) != 0)
-        return 0;
-      snprintf(fields, sizeof(fields),
-               "\"action\":\"select\",\"row_id\":\"%s\"", esc);
-      return host_send_window_request(h, "code-row", fields);
-    }
-    if (idx >= 0) {
-      snprintf(fields, sizeof(fields), "\"action\":\"select\",\"index\":%d",
-               idx);
-      return host_send_window_request(h, "code-row", fields);
-    }
-    return 1;
   }
   if (strcmp(tok, "Enter") == 0 || strcmp(tok, "Return") == 0 ||
       strcmp(tok, "RET") == 0 || strcmp(tok, "C-m") == 0)
@@ -9476,8 +9496,8 @@ static HostCmdResult host_cmd_code_key(Host *h, const char *arg) {
   e = host_focused_entry(h);
   if (!host_entry_is_code(e))
     return HOST_CMD_CONTEXT;
-  if (strcmp(tok, " ") == 0 && host_code_row_selected_index(e) < 0)
-    return HOST_CMD_NOOP;
+  if (strcmp(tok, "select") == 0)
+    return host_code_row_select_request(h, e) ? HOST_CMD_OK : HOST_CMD_NOOP;
   return host_code_key(h, e, tok) ? HOST_CMD_OK : HOST_CMD_FAILED;
 }
 
@@ -12673,8 +12693,8 @@ static const HostCommand host_commands[] = {
     host_cmd_code_key, "]", HOST_SURF_CODE },
   { "code row previous", "Move Code row cursor up", "[", HOST_CTX_SERVICE,
     host_cmd_code_key, "[", HOST_SURF_CODE },
-  { "code row select", "Select current Code row", "Space", HOST_CTX_SERVICE,
-    host_cmd_code_key, " ", HOST_SURF_CODE },
+  { "code row select", "Select current Code row", "", HOST_CTX_SERVICE,
+    host_cmd_code_key, "select", HOST_SURF_CODE },
   { "code scroll down", "Scroll focused Code view down", "j",
     HOST_CTX_SERVICE, host_cmd_code_key, "j", HOST_SURF_CODE },
   { "code scroll up", "Scroll focused Code view up", "k", HOST_CTX_SERVICE,

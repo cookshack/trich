@@ -376,10 +376,11 @@ no new dependencies.
   ("div") buffer loose standard: `q` bury and the usual line/page/Home/End
   scroll keys across top (main table below procps header, bounded top/bottom,
   cursor/filter/sort preserved, safe `host_processes_scroll` logs), Dir,
-  Markdown, VC, Man, shell output, Samples, Options, Buffers, Describe Buffer,
-  About, Describe Command, Messages and Test Buf; top single-buffer `q`
-  no-op, detail-overlay `q` close precedence, editable/prompt/y-n
-  non-interference, describe-key mapping, dark/light PPM/step evidence, and
+  Code (`Space`/`Backspace` page scroll, `describe-key` mapping), Markdown,
+  VC, Man, shell output, Samples, Options, Buffers, Describe Buffer, About,
+  Describe Command, Messages and Test Buf; top single-buffer `q` no-op,
+  detail-overlay `q` close precedence, editable/prompt/y-n non-interference,
+  describe-key mapping, dark/light PPM/step evidence, and
   token/process-secret non-leak.
 - `tests/145-top-layout-cmdline.sh` — focused todo 120 procps layout and
   full-command coverage: multi-line summary band ink (title/Tasks/per-CPU/
@@ -962,10 +963,12 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   The shared `host_display_page_key_dir()` helper recognizes display page keys
   only after editable/prompt/overlay dispatch, so editable buffers and prompts
   keep Space/Backspace as text-edit keys, y/n confirmations and overlays keep
-  their local precedence (overlay `q` closes the overlay), and the Code
-  cockpit keeps its own `Space` row-select / `Enter` prompt bindings while
-  `q` buries the Code view through the shared ring like every other display
-  surface (`answer question` remains a command/row action). Page/line steps follow each surface's legitimate viewport: top
+  their local precedence (overlay `q` closes the overlay). Code is also a
+  non-editable display buffer and follows the same `Space` page-down /
+  `Backspace` page-up rule (matching Bred Code mode), while keeping its Code
+  keys (`Enter` prompt, `[/]` rows, `j`/`k`, `c`/`t`/`q`, etc.); `code row
+  select` remains an unbound command/row action rather than owning `Space`.
+  Page/line steps follow each surface's legitimate viewport: top
   pages/scrolls the process-table viewport below the fixed summary/column
   header rows (via the `processes` `scroll` action, preserving
   cursor/selection/filter/sort and clamping at top/bottom; `info

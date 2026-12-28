@@ -393,9 +393,92 @@ if grep -q 'response_ok=0' "$D_DIR/small.out"; then
 fi
 stop_d_service
 
+# Code buffers also use the display-buffer Space/Backspace page keys (Bred
+# Code mode binds Space -> scroll down / Backspace -> scroll up), without
+# taking over editable Space/Backspace.
+D_CODE_RUNTIME="$D_DIR/code-runtime"
+D_CODE_WORK="$D_DIR/code-work"
+D_CODE_SOCK="$D_CODE_RUNTIME/context.sock"
+D_CODE_TOKEN="$D_CODE_RUNTIME/token"
+D_CODE_HOSTTOKEN="$D_CODE_RUNTIME/host-token"
+mkdir -p "$D_CODE_RUNTIME" "$D_CODE_WORK" "$D_STEPS/code"
+chmod 700 "$D_CODE_RUNTIME"
+{
+  printf '{"type":"server.connected","data":{}}\n'
+  printf '{"type":"session.created","data":{"sessionID":"ses_main","title":"Display Code","agent":"build"}}\n'
+  i=1
+  while [ "$i" -le 90 ]; do
+    printf '{"type":"session.synthetic","data":{"sessionID":"ses_main","text":"body","description":"code line %02d"}}\n' "$i"
+    i=$((i + 1))
+  done
+} >"$D_DIR/code.events.jsonl"
+"$GO_WRAPPER" --service socket --runtime-dir "$D_CODE_RUNTIME" \
+  --work "$D_CODE_WORK" --context-id ctx-display-keys-code --role command \
+  --profile-config "$D_PROFILE" --subscribe-queue 8 --response-queue 64 \
+  --dir-watch-interval 0 --file-watch-interval 0 \
+  --opencode-fixture "$D_DIR/code.events.jsonl" \
+  >"$D_DIR/code.svc.out" 2>"$D_DIR/code.svc.err" &
+SVC_PID=$!
+i=0
+while [ ! -S "$D_CODE_SOCK" ] && [ "$i" -lt 500 ]; do
+  if ! kill -0 "$SVC_PID" 2>/dev/null; then
+    echo "test: display keys code service exited early" >&2
+    cat "$D_DIR/code.svc.err" >&2 || true
+    exit 1
+  fi
+  sleep 0.02
+  i=$((i + 1))
+done
+[ -S "$D_CODE_SOCK" ] || {
+  echo "test: display keys code socket missing" >&2
+  cat "$D_DIR/code.svc.err" >&2 || true
+  exit 1
+}
+D_CODE_TOKEN_VALUE=$(cat "$D_CODE_TOKEN")
+cat >"$D_DIR/code.txt" <<'SCRIPT'
+focus ses_main
+key Home
+key Space
+key Backspace
+key Space
+key Backspace
+describe-key open
+describe-key key Space
+describe-key open
+describe-key key Backspace
+describe-key close
+SCRIPT
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 60 "$BIN" \
+  --socket "$D_CODE_SOCK" --token-file "$D_CODE_TOKEN" \
+  --host-token-file "$D_CODE_HOSTTOKEN" --role edit --work "$D_CODE_WORK" \
+  --profile-config "$D_PROFILE" --exit-after-ready --script "$D_DIR/code.txt" \
+  --ppm-step-dir "$D_STEPS/code" --ppm "$D_DIR/code.ppm" \
+  --theme dark --size 16 --width 900 --height 440 \
+  >"$D_DIR/code.out" 2>"$D_DIR/code.err"
+rc=$?
+set -e
+if [ "$rc" -ne 0 ]; then
+  echo "test: display keys host code exited $rc" >&2
+  cat "$D_DIR/code.out" "$D_DIR/code.err" >&2 || true
+  exit 1
+fi
+grep -q '^stage ready ' "$D_DIR/code.err" || {
+  echo "test: display keys host code missing ready" >&2
+  cat "$D_DIR/code.err" >&2 || true
+  exit 1
+}
+if grep -q 'response_ok=0' "$D_DIR/code.out"; then
+  echo "test: display keys host code rejected action" >&2
+  grep 'script_step .*response_ok=0' "$D_DIR/code.out" >&2 || true
+  exit 1
+fi
+stop_d_service
+
 # ------------------------------------------------------------------ assertions
 D_DIR="$D_DIR" D_STEPS="$D_STEPS" D_SECRET="$D_SECRET" \
-D_TOKEN_VALUE="$D_TOKEN_VALUE" D_MAIN_TOKEN_VALUE="$MAIN_TOKEN_VALUE" D_SMALL_TOKEN_VALUE="$SMALL_TOKEN_VALUE" \
+D_TOKEN_VALUE="$D_TOKEN_VALUE" D_MAIN_TOKEN_VALUE="$MAIN_TOKEN_VALUE" \
+D_SMALL_TOKEN_VALUE="$SMALL_TOKEN_VALUE" D_CODE_TOKEN_VALUE="$D_CODE_TOKEN_VALUE" \
 node - <<'NODE'
 const Fs = require('fs')
 const Path = require('path')
@@ -408,9 +491,11 @@ function readLines(name) {
 }
 const mainLines = readLines('main.out')
 const smallLines = readLines('small.out')
+const codeLines = readLines('code.out')
 const mainText = mainLines.join('\n')
 const smallText = smallLines.join('\n')
-const allText = mainText + '\n' + smallText
+const codeText = codeLines.join('\n')
+const allText = mainText + '\n' + smallText + '\n' + codeText
 
 function parseSteps(lines) {
   const list = []
@@ -478,6 +563,10 @@ has(mainLines, /^info about_scroll action=scroll delta=-\d+ .* moved=1 source=ke
 has(mainLines, /^info messages_scroll action=down .* moved=1 source=key$/, 'Messages Space page down')
 has(mainLines, /^info messages_scroll action=up .* moved=1 source=key$/, 'Messages Backspace page up')
 has(mainLines, /^info host_scroll action=down source=key seq=Space page=\d+$/, 'Markdown/output Space')
+has(codeLines, /^info host_scroll action=down source=key seq=Space page=\d+$/, 'Code Space page down')
+has(codeLines, /^info host_scroll action=up source=key seq=Backspace page=\d+$/, 'Code Backspace page up')
+has(codeLines, /^info describe_key key="Space" command="scroll down" .* mode=code found=1$/, 'describe-key Code Space page down')
+has(codeLines, /^info describe_key key="Backspace" command="scroll up" .* mode=code found=1$/, 'describe-key Code Backspace page up')
 has(smallLines, /^info describe_key key="q" command="bury" .* mode=processes found=1$/, 'describe-key top q bury')
 has(smallLines, /^info describe_key key="Space" command="scroll down" .* mode=processes found=1$/, 'describe-key top Space page down')
 has(smallLines, /^info describe_key key="Backspace" command="scroll up" .* mode=processes found=1$/, 'describe-key top Backspace page up')
