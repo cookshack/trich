@@ -392,8 +392,8 @@ no new dependencies.
   sort/filter/clear/move/tick/refresh/scroll, PPM frame/selection changes, and
   sentinel/token non-leak in logs/PPMs.
 - `tests/158-top-followup.sh` — todo 120 owner follow-up coverage: direct
-  `M`/`P` memory/CPU sorts (script + live rawkey shift tokens, repeat
-  direction toggles, `s m`/`s p` intact), `1` per-CPU %Cpu-line toggle +
+  `M`/`P` memory/CPU sorts (script + live rawkey shift tokens, repeat stays
+  descending, `s m`/`s p` intact), `1` per-CPU %Cpu-line toggle +
   aggregate fallback, `m` MiB Mem/MiB Swap toggle, command-list/A-x/
   describe-key discovery (processes-scoped only), dynamic header-row click/
   scroll geometry (8/7/6/5), header-aware view-scroll clamp, scrollbar
@@ -1256,7 +1256,7 @@ M3-T6 rendering and routing:
   surface/palette/scale/windowed/narrow/core layout; navigation is the shared
   buffer ring (`C-x b` Switch to Buffer, `buffers`/`C-x A-b`, `C-x C-b` bury,
   `C-x k` close buffer) plus pane splits/focus/resize/max/close/history.
-Panes have no tab strips: each non-Dir pane renders its own top modeline strip
+Panes have no tab strips: each non-Dir, non-Top pane renders its own top modeline strip
   (`HOST_PANE_MODELINE_ROWS=1`, `line_h + HOST_MODELINE_EXTRA_Y` logical px high)
   inside its pane rect, with that pane's own mode icon, save/modified icon slot
   and visible label; the Dir pane's pinned path header uses the same padded
@@ -1286,7 +1286,9 @@ Panes have no tab strips: each non-Dir pane renders its own top modeline strip
   removed tab close path). Dir panes do **not** render a separate modeline row: their
   pinned full-path header row is the Dir modeline equivalent (Dir mode icon,
   full clickable path segments, a compact clear-marks tick icon present only
-  while the Dir buffer has marks, and the same right-side close `x`). Content
+  while the Dir buffer has marks, and the same right-side close `x`). Top
+  panes likewise omit the separate modeline: their procps summary title line
+  (`top - ...`) is the top content row and uses the full pane row span. Content
   viewport rows start below that one top line:
   editable/Code/processes/special-view/prompt bands, pane-local scroll
   compensation and damage geometry all inset below it (Dir listing rows start
@@ -1298,7 +1300,9 @@ Panes have no tab strips: each non-Dir pane renders its own top modeline strip
   non-clickable modeline row at `content_top` (no tab bar). The service `view-scroll`/reveal/window row math accounts for the
   per-pane top line through additive `modeline_rows`/`content_rows` viewport
   geometry (raw pane rect `rows`/`viewport.rows` stay unchanged): non-Dir panes
-  keep `modeline_rows=1`, `content_rows=rows-modeline_rows`; Dir panes use
+  keep `modeline_rows=1`, `content_rows=rows-modeline_rows` in service metadata
+  (the host overrides Top to zero modeline rows so its summary owns the top
+  row and full height); Dir panes use
   `modeline_rows=0`, `content_rows=rows` with the fixed path header consuming
   one content row (visible listing body rows `rows-1`) so editable bottom-end
   scroll reaches the final line, Dir scroll/reveal/window math subtracts only
@@ -7194,13 +7198,18 @@ windowed table rows from the service payload (header rows count as pane
 viewport overhead for
 scroll/window geometry, never selectable process rows), cursor highlight on the
 selected row, and a redacted placeholder for unauthorized/off connections.
+Top has no separate pane modeline row: its procps summary starts directly at
+`content_top` with the `top - HH:MM:SS ...` title line (already naming Top), so
+the full pane height is available to summary/table content. Process `%CPU`
+values render as rounded integers with a compact column width (detail overlay
+keeps fractional precision) to leave more room for `COMMAND`.
 Owner follow-up 2026-12-24: focused key `1` / processes-scoped `top toggle cpu
 lines` toggles per-view `show_per_cpu` (`%CpuN` lines hidden, one aggregate
 `%Cpu(s)` line kept, process `%CPU` intact); key `m` / `top toggle mem lines`
 toggles both `MiB Mem` and `MiB Swap` together; direct uppercase `M`/`P` sort by
-`mem_pct`/`cpu_pct` with same-key repeat direction toggle / switched-key
-default desc while `s m`/`s p` chords, header clicks, scripts and attribution
-sort remain; header-row count/click/scroll/viewport and the vertical scrollbar
+`mem_pct`/`cpu_pct` descending every time (never flipping to ascending idle/zero
+rows on repeat), while `s m`/`s p` chords, header clicks, scripts and
+attribution sort keep their normal toggle/switch behavior; header-row count/click/scroll/viewport and the vertical scrollbar
 track/thumb/arrows/hover/drag/redraw/partial hash align to the scrollable
 process-table viewport below the fixed summary/header rows (never the full pane
 edge; no scrollbar hit over summary/header rows), recomputing as the summary

@@ -1054,7 +1054,7 @@ int host_confirm_dialog_geom(const Host *h, int W, int H,
       y1 = h->status_top;
     if (has_tabs)
       y0 += h->line_h;
-    y0 += HOST_PANE_MODELINE_ROWS * h->line_h;
+    y0 += host_pane_modeline_rows(h, p) * h->line_h;
     if (y0 > y1)
       y0 = y1;
     px0 = x0;

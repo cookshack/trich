@@ -209,7 +209,7 @@ static int proc_col_fixed_width(const char *key) {
   if (strcmp(key, "state") == 0)
     return 3;
   if (strcmp(key, "cpu_pct") == 0)
-    return 7;
+    return 5;
   if (strcmp(key, "mem_pct") == 0)
     return 6;
   if (strcmp(key, "time") == 0)
@@ -607,7 +607,7 @@ static void proc_cell_value(const Host *h, const ServiceProcesses *p,
   else if (strcmp(key, "state") == 0)
     snprintf(out, cap, "%s", r->state ? r->state : "");
   else if (strcmp(key, "cpu_pct") == 0)
-    snprintf(out, cap, "%.2f", r->cpu_pct_ready ? r->cpu_pct : 0.0);
+    snprintf(out, cap, "%.0f", r->cpu_pct_ready ? r->cpu_pct : 0.0);
   else if (strcmp(key, "mem_pct") == 0)
     snprintf(out, cap, "%.2f", r->mem_pct);
   else if (strcmp(key, "time") == 0)
@@ -1747,9 +1747,9 @@ int host_processes_key(Host *h, const ServiceViewEntry *e, const char *tok,
     return 1;
   }
   if (strcmp(tok, "M") == 0)
-    return host_processes_sort(h, "mem_pct", NULL, 1, 1, src);
+    return host_processes_sort(h, "mem_pct", "desc", 0, 0, src);
   if (strcmp(tok, "P") == 0)
-    return host_processes_sort(h, "cpu_pct", NULL, 1, 1, src);
+    return host_processes_sort(h, "cpu_pct", "desc", 0, 0, src);
   if (strcmp(tok, "1") == 0) {
     (void)host_processes_toggle_cpu_lines(h, 0, 0, src);
     return 1;
@@ -2022,7 +2022,7 @@ int host_processes_click(Host *h, const ServiceViewEntry *ae,
   if (h->proc_detail_open || h->proc_log_open)
     return 0;
   pr = &ae->processes;
-  content_start = p->y + HOST_PANE_MODELINE_ROWS;
+  content_start = p->y + host_pane_modeline_rows(h, p);
   if (host_prompt_panel_kind(h) && h->svc) {
     const ServiceView *pv = service_client_view(h->svc);
 

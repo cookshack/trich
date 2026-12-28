@@ -3406,6 +3406,7 @@ int host_mode_info_for_service_pane(const ServiceView *v,
                                     HostModeInfo *mi, int *out_focused);
 int host_pane_base_rows(const ServicePane *p);
 int host_pane_is_dir(const Host *h, const ServicePane *p);
+int host_pane_is_processes(const Host *h, const ServicePane *p);
 int host_pane_render_rows(const Host *h, const ServicePane *p);
 int host_pane_modeline_rows(const Host *h, const ServicePane *p);
 int host_pane_output_footer_rows(const Host *h, const ServicePane *p);

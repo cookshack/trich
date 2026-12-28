@@ -537,7 +537,7 @@ int host_execute_geom(Host *h, int win_w, HostExecuteGeom *g) {
       py1 = h->status_top;
     if (content_rows < 1)
       content_rows = 1;
-    content_y0 = py0 + HOST_PANE_MODELINE_ROWS * h->line_h;
+    content_y0 = py0 + host_pane_modeline_rows(h, p) * h->line_h;
     content_bottom = content_y0 + content_rows * h->line_h;
     if (content_bottom > py1)
       content_bottom = py1;
@@ -2565,6 +2565,23 @@ int host_pane_is_dir(const Host *h, const ServicePane *p) {
 }
 
 
+/* Top renders its procps summary as the top content line, which already
+ * starts with "top - ..."; like Dir's path header, it needs no separate pane
+ * modeline row. */
+int host_pane_is_processes(const Host *h, const ServicePane *p) {
+  const ServiceView *v;
+  const ServiceViewEntry *e;
+
+  if (!h || !p || !h->svc || !p->view)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v)
+    return 0;
+  e = service_view_find_entry(v, p->view);
+  return host_entry_is_processes(e);
+}
+
+
 /* A pane whose bound service entry is a shell/compile output view. */
 static int host_pane_is_output(const Host *h, const ServicePane *p) {
   const ServiceView *v;
@@ -2609,10 +2626,11 @@ int host_pane_output_footer_rows(const Host *h, const ServicePane *p) {
 int host_pane_modeline_rows(const Host *h, const ServicePane *p) {
   int base = host_pane_base_rows(p);
   int is_dir = host_pane_is_dir(h, p);
+  int is_proc = host_pane_is_processes(h, p);
 
   if (h && p && host_utility_view_visible_on_pane(h, p))
     return base >= HOST_PANE_MODELINE_ROWS ? HOST_PANE_MODELINE_ROWS : base;
-  if (is_dir) {
+  if (is_dir || is_proc) {
     (void)p;
     return 0;
   }

@@ -588,12 +588,12 @@ check(procScrolls.some(l => /^info host_processes_scroll action=down source=key 
   'top Space move down missing')
 check(procScrolls.some(l => /^info host_processes_scroll action=up source=key seq=Backspace kind=processes .*moved=1 /.test(l)),
   'top Backspace move up missing')
-// No tab bar (todo 157): full pane height gives modeline-aware host
-// table_rows (13); bottom paging clamps at wire row_start max 67 and reports
-// clamped=1.
-check(procScrolls.some(l => /^info host_processes_scroll action=down .* new_start=67 moved=1 clamped=1 /.test(l)),
+// No tab bar (todo 157) and no top pane modeline: full pane height gives
+// host table_rows (14); bottom paging clamps at wire row_start max 66 and
+// reports clamped=1.
+check(procScrolls.some(l => /^info host_processes_scroll action=down .* new_start=66 moved=1 clamped=1 /.test(l)),
   'top Space bottom clamp missing')
-check(!procScrolls.some(l => /^info host_processes_scroll action=down .* new_start=(?:68|[7-9][0-9]+) /.test(l)),
+check(!procScrolls.some(l => /^info host_processes_scroll action=down .* new_start=(?:67|[7-9][0-9]+) /.test(l)),
   'top Space moved past bottom max')
 check(procScrolls.some(l => /^info host_processes_scroll action=up .* moved=0 clamped=1 no_mutation=1 /.test(l)),
   'top Backspace top clamp missing')

@@ -264,8 +264,8 @@ check(/command_mode=full /.test(okView) && /users=1 /.test(okView) && /cpus=2 /.
 check(!/proc-\d/.test(okView), 'comm leaked into service_processes log: ' + okView)
 check(main.some(l => /active_kind=processes .*active_title="top"/.test(l)),
   'processes surface not active after top')
-check(main.some(l => /host_modeline .*surface=processes .*mode_key=top /.test(l)),
-  'processes modeline missing')
+check(!main.some(l => /host_modeline .*surface=processes .*mode_key=top /.test(l)),
+  'processes modeline should be omitted (top summary line already says top)')
 
 // Scoped sort/filter/cursor/scroll actions.
 check(main.some(l => /window_request .*op=processes .*fields=<redacted>/.test(l)),
@@ -361,12 +361,14 @@ const stepFiles = Fs.readdirSync(stepDir).filter(f => f.endsWith('.ppm')).sort()
 check(stepFiles.length >= 28, 'missing step PPMs ' + stepFiles.length)
 // step 2 = top opened (after command list step 1)
 const opened = readPpm(Path.join(stepDir, 'step-02.ppm'))
-const rowH = 20
-// Procps multi-line summary (2 CPUs => 7 summary lines) + column header row.
+const rowH = 19
+// Top has no pane modeline; procps summary (2 CPUs => 7 lines) + column
+// header start directly at content_top=19.
+const contentTop = 19
 const headerRows = 8
-const headerInk = count(opened, 0, 25, opened.w, 25 + headerRows * rowH, (r, g, b) => !isBg(r, g, b) && !isSel(r, g, b))
-const tableInk = count(opened, 0, 25 + headerRows * rowH, opened.w, opened.h - 20, (r, g, b) => !isBg(r, g, b) && !isSel(r, g, b))
-const selFill = count(opened, 0, 25, opened.w, opened.h - 20, isSel)
+const headerInk = count(opened, 0, contentTop, opened.w, contentTop + headerRows * rowH, (r, g, b) => !isBg(r, g, b) && !isSel(r, g, b))
+const tableInk = count(opened, 0, contentTop + headerRows * rowH, opened.w, opened.h - 20, (r, g, b) => !isBg(r, g, b) && !isSel(r, g, b))
+const selFill = count(opened, 0, contentTop, opened.w, opened.h - 20, isSel)
 check(headerInk > 400, 'summary/column header ink missing: ' + headerInk)
 check(tableInk > 600, 'process table row ink missing: ' + tableInk)
 check(selFill > 800, 'selected row highlight missing: ' + selFill)
@@ -382,8 +384,8 @@ function dominant(img, y0, y1) {
   for (const [k, v] of counts) if (v > n) { best = k; n = v }
   return { color: best, count: n }
 }
-const summaryBg = dominant(opened, 25, 25 + 7 * rowH)
-const columnHeaderBg = dominant(opened, 25 + 7 * rowH, 25 + 8 * rowH)
+const summaryBg = dominant(opened, contentTop, contentTop + 7 * rowH)
+const columnHeaderBg = dominant(opened, contentTop + 7 * rowH, contentTop + 8 * rowH)
 check(columnHeaderBg.count > 500 && columnHeaderBg.color !== summaryBg.color,
   'column header status_bg fill missing: ' + columnHeaderBg.color + ' vs ' + summaryBg.color)
 
@@ -418,13 +420,13 @@ check(differ(stepFile(sortStep), stepFile(headerClickStep)), 'header click sort 
 check(differ(stepFile(beforeScroll), stepFile(scrollStep)), 'scroll did not change frame')
 check(differ(stepFile(lightStep), stepFile(darkStep)), 'theme toggle did not change frame')
 const lightImg = readPpm(Path.join(stepDir, stepFile(lightStep)))
-check(count(lightImg, 0, 25, lightImg.w, lightImg.h - 20,
+check(count(lightImg, 0, contentTop, lightImg.w, lightImg.h - 20,
   (r, g, b) => r > 180 && g > 170 && b > 150) > 500, 'light theme background missing')
 
 // A-x run also renders the table.
 const axDir = Path.join(dir, 'steps', 'ax')
 const axOpened = readPpm(Path.join(axDir, 'step-03.ppm'))
-const axInk = count(axOpened, 0, 25, axOpened.w, axOpened.h - 20,
+const axInk = count(axOpened, 0, contentTop, axOpened.w, axOpened.h - 20,
   (r, g, b) => !isBg(r, g, b) && !isSel(r, g, b))
 check(axInk > 1000, 'A-x top frame has no table ink: ' + axInk)
 check(axs.some(s => s.step.includes('active_kind=processes')), 'A-x step not on processes')

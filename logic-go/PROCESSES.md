@@ -528,10 +528,13 @@ Notes:
   KIND/REF visibility default hidden; never persisted/service state), `top
   toggle command` to `c`, `top toggle cpu lines` to `1`,
   `top toggle mem lines` to `m`, and uppercase `M`/`P` direct sort keys map to
-  `top sort mem`/`top sort cpu` (describe-key aliases) on the processes surface
-  only (ordinary Dir/editor keys and Dir `m`/`M` unaffected), shown by
-  command-list/A-x/describe-key; `s m`/`s p` chords and script `top-sort`
-  remain intact.
+  `top sort mem`/`top sort cpu` (describe-key aliases, always descending)
+  on the processes surface only (ordinary Dir/editor keys and Dir `m`/`M`
+  unaffected), shown by command-list/A-x/describe-key; `s m`/`s p` chords and
+  script `top-sort` remain intact. The host omits Top's separate pane modeline
+  (the procps `top - ...` title is the first content row) and renders process
+  `%CPU` values as rounded integers in a compact column; service payload
+  columns/cells remain unchanged.
 - **Script/headless names** (normative for 060 host scripts and 059 checks):
   service ops are `top` and `processes` (with the actions above). Host script
   commands mirror the registry: `top` (optional argument `split` ->
@@ -647,9 +650,11 @@ stores/logs/artifacts never contain process rows/PIDs/comm/cmdline/env or
 secret values; option values are never echoed in validation/bridge logs.
 
 Host polish (processes-scoped only; no new global keymap defaults):
-- Existing `s m`/`s p` presets, direct `M`/`P`, header clicks, and
-  `top sort <key>` commands all share the same service `sort` action
-  (`toggle:true` on same field, default direction on switch). Command registry
+- Existing `s m`/`s p` presets, header clicks, and
+  `top sort <key>` commands share the service `sort` action
+  (`toggle:true` on same field, default direction on switch); direct `M`/`P`
+  send explicit descending sorts so repeated presses never flip to ascending
+  idle/zero rows. Command registry
   adds processes-scoped commands for every sort key (`comm`, `context`, `cpu`,
   `kind`, `mem`, `ni`, `pid`, `ppid`, `pr`, `profile`, `ref`, `rss`, `shr`,
   `state`, `threads`, `time`, `user`, `virt`), discoverable via A-x /
@@ -1216,7 +1221,7 @@ JSON key, which is always `"processes"`):
    preservation across sort/filter/cursor/tick/refresh/scroll, selection
    highlight/PPM frame changes, and no sentinel/token leaks in logs/PPMs.
    Todo 120 follow-up `tests/158-top-followup.sh` covers direct `M`/`P`
-   memory/CPU sorts (script + live rawkey shift tokens, repeat asc/desc,
+   memory/CPU sorts (script + live rawkey shift tokens, repeat descending,
    `s m`/`s p` intact), `1` per-CPU %Cpu-line toggle + aggregate fallback,
    `m` MiB Mem/MiB Swap toggle, command-list/A-x/describe-key discovery,
    dynamic header-row click/scroll clamp (8/7/6/5), scrollbar track/thumb/

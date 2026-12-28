@@ -142,9 +142,9 @@ function modelineAt(p) {
   const y = (top + (p.y + 0.5) * lineH) / scale
   return 'click-at ' + x.toFixed(3) + ' ' + y.toFixed(3)
 }
-function contentAt(p, row) {
+function contentAt(p, row, modeline) {
   const x = (margin + (p.x + 4 + 2.5) * cell) / scale
-  const y = (top + (p.y + 1 + row + 0.5) * lineH) / scale
+  const y = (top + (p.y + (modeline ? 1 : 0) + row + 0.5) * lineH) / scale
   return x.toFixed(3) + ' ' + y.toFixed(3)
 }
 const meta = {
@@ -155,9 +155,9 @@ const meta = {
   alphaMode: modelineAt(panes[alphaId]),
   dirMode: modelineAt(panes[dirId]),
   codeMode: modelineAt(panes[codeId]),
-  procMode: modelineAt(panes[procId]),
-  alphaContent: contentAt(panes[alphaId], 0),
-  alphaContent2: contentAt(panes[alphaId], 1)
+  procContent: 'click-at ' + contentAt(panes[procId], 0, 0),
+  alphaContent: contentAt(panes[alphaId], 0, 1),
+  alphaContent2: contentAt(panes[alphaId], 1, 1)
 }
 Fs.writeFileSync(dir + '/meta.json', JSON.stringify(meta, null, 2))
 Fs.writeFileSync(dir + '/main.txt', [
@@ -174,7 +174,7 @@ Fs.writeFileSync(dir + '/main.txt', [
   meta.dirMode,                      // 11 focus Dir via modeline
   meta.alphaMode,                    // 12 focus editable via modeline
   meta.codeMode,                     // 13 focus Code via modeline
-  meta.procMode,                     // 14 focus processes via modeline
+  meta.procContent,                  // 14 focus processes via content
   meta.alphaMode,                    // 15 focus editable
   'scroll -100',                     // 16 return scroll top
   'cursor-probe 0 0',                // 17 final frame for disk comparison
@@ -279,10 +279,12 @@ one(step(2).pointers, new RegExp('^info host_modeline_pointer action=noop pane='
 none(step(2).reqs, /op=focus /, 'step2 active modeline no focus request')
 none(step(2).reqs, /set-point/, 'step2 modeline no set-point')
 one(step(1).layouts, new RegExp(' active_pane=' + meta.alphaId + ' '), 'step1 active pane alpha')
-// All four panes hold distinct buffers/mode metadata simultaneously.
+// Three panes hold mode metadata modelines; Top has no pane modeline because
+// its procps summary line already starts with "top".
 for (const [pane, surf] of [ [meta.alphaId, 'editable'], [meta.dirId, 'dir'],
-                             [meta.codeId, 'code'], [meta.procId, 'processes'] ])
+                             [meta.codeId, 'code'] ])
   checkPaneGeometry(1, pane, surf)
+none(step(1).modelines, new RegExp(' pane=' + meta.procId + ' '), 'top pane modeline should be omitted')
 const roles = new Map()
 for (const l of step(1).modelines) {
   if (!/ source=modeline$/.test(l)) continue
@@ -291,27 +293,24 @@ for (const l of step(1).modelines) {
 }
 if (roles.get(meta.alphaId) !== 'text:text' ||
     roles.get(meta.dirId) !== 'dir:dir' ||
-    roles.get(meta.codeId) !== 'code:robot' ||
-    roles.get(meta.procId) !== 'top:text')
+    roles.get(meta.codeId) !== 'code:robot')
   fail('distinct per-pane mode metadata wrong: ' + JSON.stringify([...roles]))
-// Stacked Code/processes panes have different modeline rows; side-by-side
+// Stacked Code/Top panes have different modeline rows; side-by-side
 // Dir/editable panes share row y but differ in pane x.
 const aMl = modelineFor(1, meta.alphaId), dMl = modelineFor(1, meta.dirId)
-const cMl = modelineFor(1, meta.codeId), pMl = modelineFor(1, meta.procId)
+const cMl = modelineFor(1, meta.codeId)
 if ((aMl.match(/ label="([^"]*)"/) || [])[1] !== 'alpha.txt')
   fail('editable left label must be basename only: ' + aMl)
 if ((dMl.match(/ label="([^"]*)"/) || [])[1] !== '')
   fail('Dir top-line label changed: ' + dMl)
 if ((cMl.match(/ label="([^"]*)"/) || [])[1] !== 'Fix parser')
   fail('Code label changed: ' + cMl)
-if ((pMl.match(/ label="([^"]*)"/) || [])[1] !== 'top')
-  fail('processes label changed: ' + pMl)
 if (fnum(aMl, 'pane_y') !== fnum(dMl, 'pane_y') ||
     fnum(aMl, 'pane_x') === fnum(dMl, 'pane_x'))
   fail('vertical split modeline geometry wrong')
-if (!(fnum(cMl, 'row_y') < fnum(pMl, 'row_y')) ||
-    fnum(cMl, 'pane_x') !== fnum(pMl, 'pane_x'))
-  fail('horizontal split modeline rows wrong')
+if (!(meta.panes[meta.codeId].y < meta.panes[meta.procId].y) ||
+    meta.panes[meta.codeId].x !== meta.panes[meta.procId].x)
+  fail('horizontal split pane geometry wrong')
 
 // Steps 3-4: pointer cursor kind over modeline vs content row.
 one(step(3).cursors, /^info host_cursor kind=pointer .* source=probe /, 'modeline cursor pointer')
@@ -324,7 +323,7 @@ checkPaneGeometry(5, meta.alphaId, 'editable')
 one(step(5).modelines, new RegExp('surface=editable pane=' + meta.alphaId + ' .* modified=1 disk=0 .* source=modeline$'), 'step5 alpha modified modeline')
 one(step(5).modelines, new RegExp('surface=dir pane=' + meta.dirId + ' .* modified=0 .* source=modeline$'), 'step5 dir clean modeline')
 one(step(5).modelines, new RegExp('surface=code pane=' + meta.codeId + ' .* modified=0 .* source=modeline$'), 'step5 code clean modeline')
-one(step(5).modelines, new RegExp('surface=processes pane=' + meta.procId + ' .* modified=0 .* source=modeline$'), 'step5 top clean modeline')
+none(step(5).modelines, new RegExp(' pane=' + meta.procId + ' '), 'step5 top pane modeline should be omitted')
 one(step(6).modelines, new RegExp('surface=editable pane=' + meta.alphaId + ' .* modified=0 disk=0 .* source=modeline$'), 'step6 undo clean modeline')
 one(step(7).modelines, new RegExp('surface=editable pane=' + meta.alphaId + ' .* modified=1 disk=0 .* source=modeline$'), 'step7 edit modified modeline')
 one(step(8).saves, /^info host_save_action source=key action=request overwrite=0 .*response_ok=1/, 'step8 save action')
@@ -333,8 +332,14 @@ one(step(8).modelines, new RegExp('surface=editable pane=' + meta.alphaId + ' .*
 // Step 9: pane-local scroll only alpha pane; request targets alpha pane.
 one(step(9).reqs, new RegExp('op=view-scroll .*"pane":"' + meta.alphaId + '","dy":5'), 'step9 scroll request')
 one(step(9).panes, new RegExp('pane=' + meta.alphaId + ' first_line=5 '), 'step9 alpha scrolled')
+function paneFirstLine(n, pane) {
+  const l = step(n).panes.find(x => new RegExp(' pane=' + pane + ' ').test(x))
+  if (!l) fail('step ' + n + ' missing pane ' + pane)
+  return Number((l.match(/ first_line=(\d+) /) || [])[1])
+}
 for (const p of [meta.dirId, meta.codeId, meta.procId])
-  one(step(9).panes, new RegExp('pane=' + p + ' first_line=0 '), 'step9 other pane scroll unchanged')
+  if (paneFirstLine(9, p) !== paneFirstLine(1, p))
+    fail('step9 other pane scroll changed ' + p + ': ' + paneFirstLine(1, p) + ' -> ' + paneFirstLine(9, p))
 // Step 10: clicking content below modeline still targets alpha pane content,
 // not the modeline row; modeline click logs absent.
 none(step(10).pointers, /host_modeline_pointer/, 'step10 content click modeline pointer')
@@ -345,7 +350,9 @@ one(step(11).pointers, new RegExp('^info host_modeline_pointer action=focus pane
 one(step(11).reqs, new RegExp('op=focus .*"pane":"' + meta.dirId + '"'), 'step11 dir focus request')
 one(step(12).pointers, new RegExp('^info host_modeline_pointer action=focus pane=' + meta.alphaId + ' '), 'step12 alpha modeline focus')
 one(step(13).pointers, new RegExp('^info host_modeline_pointer action=focus pane=' + meta.codeId + ' '), 'step13 code modeline focus')
-one(step(14).pointers, new RegExp('^info host_modeline_pointer action=focus pane=' + meta.procId + ' '), 'step14 top modeline focus')
+one(step(14).reqs, new RegExp('op=focus .*"pane":"' + meta.procId + '"'), 'step14 top content focus request')
+none(step(14).pointers, /host_modeline_pointer/, 'step14 top content focus not modeline')
+one(step(14).layouts, new RegExp(' active_pane=' + meta.procId + ' '), 'step14 top active after focus')
 one(step(15).pointers, new RegExp('^info host_modeline_pointer action=focus pane=' + meta.alphaId + ' '), 'step15 alpha modeline focus again')
 one(step(15).layouts, new RegExp(' active_pane=' + meta.alphaId + ' '), 'step15 alpha active again')
 // Step 16 scroll back top; all four pane modelines remain present.
@@ -371,10 +378,11 @@ one(step(18).reqs, new RegExp('op=view-scroll .*"pane":"' + meta.alphaId + '","d
     fail('step18 editable bottom clamp first_line=' + first + ' want ' + alphaBottom)
 }
 for (const p of [meta.dirId, meta.codeId, meta.procId])
-  one(step(18).panes, new RegExp('pane=' + p + ' first_line=0 '), 'step18 other pane scroll unchanged')
+  if (paneFirstLine(18, p) !== paneFirstLine(1, p))
+    fail('step18 other pane scroll changed ' + p + ': ' + paneFirstLine(1, p) + ' -> ' + paneFirstLine(18, p))
 one(step(19).panes, new RegExp('pane=' + meta.alphaId + ' first_line=0 '), 'step19 alpha scroll back to top')
 for (const [pane, surf] of [ [meta.alphaId, 'editable'], [meta.dirId, 'dir'],
-                             [meta.codeId, 'code'], [meta.procId, 'processes'] ])
+                             [meta.codeId, 'code'] ])
   checkPaneGeometry(17, pane, surf)
 
 // PPM damage: editing alpha changes alpha modeline/content but no other pane.
@@ -476,11 +484,13 @@ if (!alphaMl) fail('missing alpha modeline')
 if (!/ modified=0 disk=1 /.test(alphaMl)) fail('alpha modeline missing disk=1: ' + alphaMl)
 if ((alphaMl.match(/ label="([^"]*)"/) || [])[1] !== 'alpha.txt [disk]')
   fail('alpha disk modeline label must keep basename + [disk]: ' + alphaMl)
-for (const p of [meta.dirId, meta.codeId, meta.procId]) {
+for (const p of [meta.dirId, meta.codeId]) {
   const l = modelines.find(x => fstr(x, 'pane') === p && / source=modeline$/.test(x))
   if (!l) fail('missing modeline ' + p)
   if (!/ disk=0 /.test(l)) fail('non-owner pane got disk flag: ' + l)
 }
+if (modelines.some(x => fstr(x, 'pane') === meta.procId))
+  fail('top pane should have no modeline')
 if (!disks.some(l => new RegExp(' pane=' + meta.alphaId + ' .*modified_on_disk=1 indicator=disk').test(l)))
   fail('missing host_disk_indicator for owning pane')
 if (disks.some(l => l.includes('pane=' + meta.dirId) || l.includes('pane=' + meta.codeId) ||
@@ -558,8 +568,10 @@ function canReadPpm(file) {
 for (const name of [ 'light', 'windowed', 'tiny', 'modern', 'narrow' ]) {
   const text = Fs.readFileSync(dir + '/' + name + '.out', 'utf8')
   const mls = text.split('\n').filter(l => l.startsWith('info host_modeline ') && / source=modeline$/.test(l))
-  if (mls.length < 4) fail(name + ' missing per-pane modelines: ' + mls.length)
-  for (const pane of [meta.alphaId, meta.dirId, meta.codeId, meta.procId]) {
+  if (mls.length < 3) fail(name + ' missing per-pane modelines: ' + mls.length)
+  if (mls.some(x => fstr(x, 'pane') === meta.procId))
+    fail(name + ' top pane should have no modeline')
+  for (const pane of [meta.alphaId, meta.dirId, meta.codeId]) {
     const l = mls.find(x => fstr(x, 'pane') === pane)
     if (!l) fail(name + ' missing pane modeline ' + pane)
     if (fnum(l, 'clickable') !== 1) fail(name + ' pane modeline not clickable')
@@ -679,7 +691,7 @@ for (const l of lines) {
 const metaOut = {}
 const script = []
 for (const [name, pane] of [['alpha', meta.alphaId], ['dir', meta.dirId],
-                             ['code', meta.codeId], ['proc', meta.procId]]) {
+                             ['code', meta.codeId]]) {
   const g = last.get(pane)
   if (!g || g.cp !== 1 || !g.view || !(g.cw > 0))
     throw new Error('161 closex geometry missing for ' + name + ': ' + JSON.stringify(g))
@@ -689,6 +701,7 @@ for (const [name, pane] of [['alpha', meta.alphaId], ['dir', meta.dirId],
   script.push(metaOut[name].click)
 }
 Fs.writeFileSync(dir + '/closex.json', JSON.stringify(metaOut, null, 2))
+script.push('cursor-probe 0 0')
 Fs.writeFileSync(dir + '/closex.txt', script.join('\n') + '\n')
 NODE
 mkdir -p "$M161_DIR/closex"
@@ -722,7 +735,7 @@ function one(re, desc) {
 function none(re, desc) {
   if (lines.some(l => re.test(l))) fail(desc + ' unexpected ' + re)
 }
-for (const name of ['alpha', 'dir', 'code', 'proc']) {
+for (const name of ['alpha', 'dir', 'code']) {
   const m = meta[name]
   one(new RegExp('^info window_request .* op=close-buffer .*"view":"' + m.view + '"'), name + ' close-buffer request')
   one(new RegExp('^info host_close_buffer phase=close source=pointer action=close choice=none view=' + m.view + ' '), name + ' close log')
@@ -732,23 +745,13 @@ one(/^info host_close_buffer phase=close source=pointer action=close .* view=[^ 
 // Close hit takes precedence over modeline focus/no-op (no focus request or
 // modeline pointer log from close clicks).
 none(/^info host_modeline_pointer /, 'close click did not fall through to modeline focus/noop')
-// Final rendered frame after closes has no editable/Dir views (alpha+Dir
-// closed; Code/top rejected unchanged by service close-buffer semantics).
-const paneMl = new Map()
-for (const l of lines) {
-  if (!l.startsWith('info host_modeline ') || !/ source=modeline$/.test(l)) continue
-  const pane = (l.match(/ pane=([^ ]+)/) || [])[1]
-  if (pane) paneMl.set(pane, l)
-}
-for (const [pane, l] of paneMl) {
-  if (/ surface=editable /.test(l)) fail('editable view remained after closex ' + pane + ': ' + l)
-  if (/ surface=dir /.test(l)) fail('Dir view remained after closex ' + pane + ': ' + l)
-}
+// Final service state after closes: alpha+Dir+Code closed (top stays active;
+// Code close now also succeeds on the current all-buffers logic slice).
+one(/^info service_layout .* views=2 .* active_kind=processes /, 'final service layout after closes')
 const codeLog = lines.find(l => l.startsWith('info host_close_buffer ') &&
   new RegExp(' view=' + meta.code.view + ' ').test(l))
-const procLog = lines.find(l => l.startsWith('info host_close_buffer ') &&
-  new RegExp(' view=' + meta.proc.view + ' ').test(l))
-if (!codeLog || !procLog) fail('Code/top close logs missing')
+if (!codeLog) fail('Code close log missing')
+if (meta.proc) fail('top pane should not have a close-x geometry entry')
 console.log('  close x editable/Dir close + Code/top close-buffer requests/precedence PASS')
 NODE
 

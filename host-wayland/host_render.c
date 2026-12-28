@@ -4249,6 +4249,8 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
 
   if (!h || !p || !g || h->line_h <= 0 || h->cell_w <= 0.0)
     return 0;
+  if (!util_vis && host_pane_is_processes(h, p))
+    return 0;
   if (pane_x0 > pane_x1)
     pane_x0 = pane_x1;
   if (pane_y0 > pane_y1)
@@ -10989,7 +10991,7 @@ static int host_pane_visible_rows(Host *h, const ServiceView *v,
     if (y1 > h->status_top)
       y1 = h->status_top;
     (void)has_tabs;
-    y_start = y0 + HOST_PANE_MODELINE_ROWS * h->line_h +
+    y_start = y0 + host_pane_modeline_rows(h, p) * h->line_h +
               (host_prompt_panel_bottom_kind(h) ? 0 : shift) * h->line_h;
     avail = (y1 - y_start) / h->line_h;
     if (host_prompt_panel_bottom_kind(h))
@@ -13981,8 +13983,9 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     {
       int util_vis = host_utility_view_visible_on_pane(h, p);
       int exec_override;
+      int is_proc = host_pane_is_processes(h, p);
 
-      ml_label_ok = (!is_dir || util_vis) && ml_ok &&
+      ml_label_ok = (!(is_dir || is_proc) || util_vis) && ml_ok &&
           host_pane_modeline_geom(h, v, p, x0, y0, x1, y1, &ml_g);
       if (ml_label_ok) {
         const char *nm = ae && ae->buffer_name && ae->buffer_name[0]
@@ -16760,6 +16763,9 @@ static void host_log_modeline(Host *h) {
         int is_dir = host_pane_is_dir(h, q);
         int util_vis = host_utility_view_visible_on_pane(h, q);
         int mr = host_pane_modeline_rows(h, q);
+
+        if (host_pane_is_processes(h, q) && !util_vis)
+          continue;
         int content_rows = host_pane_meta_content_rows(h, q);
         int body_rows = host_pane_content_rows(h, q);
         int clear_icon = 0;
