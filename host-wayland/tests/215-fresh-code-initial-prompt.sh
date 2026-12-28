@@ -6,8 +6,9 @@ set -eu
 # 215. Fresh `code` prompt input is the first Code prompt (Bred fresh Code
 # buffer behavior): submitting it creates the Code session with a bounded
 # single-line Bred shortTitle and immediately sends the full (multiline/long)
-# prompt via code-prompt, without reopening an empty prompt; the explicit
-# `new code session` title prompt still creates only a titled session.
+# prompt via code-prompt, without reopening an empty prompt; `new code
+# session` in an existing Code buffer also submits its entered prompt (while
+# script `code-new <title>` stays title-only).
 C215_DIR="$TMP/freshcode215"
 C215_RT="$C215_DIR/runtime"
 C215_WORK="$C215_DIR/work"
@@ -101,10 +102,11 @@ if (!lines.some(l => new RegExp('^info host_code_initial_prompt action=send sess
   fail('missing host_code_initial_prompt send log/text_bytes=' + bytes)
 if (!prompts[0] || !/fields="session":"ses_created_[0-9]+"/.test(prompts[0]))
   fail('first code-prompt did not target new session: ' + prompts[0])
-if (prompts.some(l => l.includes('"text":"Title Only Session"')))
-  fail('new code session title prompt leaked text into code-prompt request')
+const secondPrompt = prompts.find(l => /fields="session":"ses_created_[0-9]+","text":"Title Only Session"/.test(l))
+if (!secondPrompt)
+  fail('new code session input was not submitted as initial prompt: ' + JSON.stringify(prompts))
 if (!creates.some(l => l.includes('"title":"Title Only Session"') && l.includes('"agent":"planner"')))
-  fail('new code session title request missing')
+  fail('new code session create request missing')
 console.log('  fresh Code prompt shortTitle/full prompt/no empty reopen assertions PASS')
 NODE
 if grep -Fq "$C215_TOKEN_VALUE" "$C215_DIR/out"; then

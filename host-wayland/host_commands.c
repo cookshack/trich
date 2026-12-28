@@ -8185,13 +8185,9 @@ static HostCmdResult host_cmd_code(Host *h, const char *arg) {
     host_say(h, "command", "Switched to Code buffer");
     return HOST_CMD_OK;
   }
-  if (service_client_has_offered(h->svc, "code-containers")) {
-    int ok = host_open_code_new_prompt(h, "command", "");
-
-    if (ok)
-      h->host_prompt_mounts_initial_prompt = 1;
-    return ok ? HOST_CMD_OK : HOST_CMD_FAILED;
-  }
+  if (service_client_has_offered(h->svc, "code-containers"))
+    return host_open_code_new_prompt(h, "command", "") ? HOST_CMD_OK
+                                                      : HOST_CMD_FAILED;
   {
     char extra[1024];
     char esc_a[256];

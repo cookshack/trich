@@ -5524,6 +5524,11 @@ int host_open_code_new_prompt(Host *h, const char *source,
   }
   host_prompt_open(h, "code-new", "", "", "",
                    initial_title ? initial_title : "");
+  /* Interactive/command New Code Session + fresh code prompts are the new
+   * Code buffer's initial Code prompt (Bred behavior); script `code-new
+   * <title>` stays an explicit title-only session create hook. */
+  h->host_prompt_mounts_initial_prompt =
+      !(source && strcmp(source, "script") == 0);
   if (container_mode && cm) {
     int i;
     int shown = 0;
