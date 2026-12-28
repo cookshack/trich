@@ -991,7 +991,13 @@ granted by ordinary role negotiation alone:
   (`--password X`, `--token=X`), or whose value looks like a high-entropy
   token/JWT/hex/base64 credential or URL with userinfo: replace the value(s)
   with `[redacted]` (keeping a sensitive `key=` prefix; dropping standalone
-  secret values; bare secret flags consume/redact the following value). Raw
+  secret values; bare secret flags consume/redact the following value).
+  Ambiguous short key markers (`pass`, `auth`, `key`, `session`, `cookie`,
+  `bearer`, `private`) match whole delimited key components, and recognizable
+  filesystem paths (absolute, `./`, `../`, `~/`, or multi-segment relative)
+  are not reclassified as high-entropy tokens unless their key itself is
+  sensitive (so `--token-file=/path` still redacts the value while
+  `--runtime-dir /path` and argv[0] paths remain visible). Raw
   unmatched command lines are still never written to logs, traces, restore,
   errors, or bench artifacts, and `/proc/<pid>/environ` is never read.
 - **Action audit logging:** safe additive logs (`process_action` service stderr

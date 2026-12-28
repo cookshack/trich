@@ -1123,16 +1123,42 @@ func procSensitiveKey(key string) bool {
 	if k == "" {
 		return false
 	}
-	keys := []string{
-		"password", "passwd", "pass", "secret", "token", "auth", "credential",
-		"api-key", "apikey", "key", "session", "cookie", "bearer", "private",
-	}
-	for _, needle := range keys {
+	// Strong markers are unlikely to occur in ordinary flag/file names.
+	for _, needle := range []string{
+		"password", "passwd", "passphrase", "secret", "token",
+		"credential", "api-key", "apikey",
+	} {
 		if k == needle || strings.Contains(k, needle) {
 			return true
 		}
 	}
+	// Short markers must match a whole delimited key component so ordinary
+	// words (author, monkey, bypass) and paths are not over-redacted.
+	for _, seg := range strings.FieldsFunc(k, func(r rune) bool {
+		return r == '-' || r == '.' || r == '/'
+	}) {
+		switch seg {
+		case "pass", "auth", "key", "session", "cookie", "bearer", "private":
+			return true
+		}
+	}
 	return false
+}
+
+// procLooksLikePath reports whether v is a recognizable filesystem path rather
+// than a credential token. Absolute paths, dot/tilde-prefixed paths, and
+// multi-segment relative paths are never treated as high-entropy secrets.
+func procLooksLikePath(v string) bool {
+	if v == "" {
+		return false
+	}
+	if strings.HasPrefix(v, "/") || strings.HasPrefix(v, "./") ||
+		strings.HasPrefix(v, "../") || strings.HasPrefix(v, "~/") {
+		return true
+	}
+	// Padded base64 may legitimately contain '/'; everything else with a
+	// path separator is treated as a path for the entropy heuristic.
+	return strings.Contains(v, "/") && !strings.HasSuffix(v, "=")
 }
 
 func procValueLooksSecret(val string) (redacted bool) {
@@ -1158,7 +1184,7 @@ func procValueLooksSecret(val string) (redacted bool) {
 	if strings.Count(v, ".") == 2 {
 		parts := strings.Split(v, ".")
 		if len(parts[0]) >= 4 && len(parts[1]) >= 4 && len(parts[2]) >= 4 {
-			if isProcTokenChars(parts[0]) && isProcTokenChars(parts[1]) && isProcTokenChars(parts[2]) {
+			if isProcBase64URLChars(parts[0]) && isProcBase64URLChars(parts[1]) && isProcBase64URLChars(parts[2]) {
 				return true
 			}
 		}
@@ -1180,11 +1206,18 @@ func procValueLooksSecret(val string) (redacted bool) {
 			return true
 		}
 	}
-	// Base64/high-entropy token.
-	if len(v) >= 16 && strings.HasSuffix(v, "=") && isProcTokenChars(v) {
-		return true
+	if procLooksLikePath(v) {
+		return false
 	}
-	if len(v) >= 20 && isProcTokenChars(v) {
+	// Padded standard base64 credential.
+	if len(v) >= 16 && len(v)%4 == 0 {
+		padded := strings.TrimRight(v, "=")
+		if len(padded) >= 14 && len(v)-len(padded) <= 2 && isProcBase64Chars(padded) {
+			return true
+		}
+	}
+	// Unpadded base64/base64url high-entropy token.
+	if len(v) >= 20 && (isProcBase64Chars(v) || isProcBase64URLChars(v)) {
 		var hasUpper, hasLower, hasDigit bool
 		counts := [256]int{}
 		for i := 0; i < len(v); i++ {
@@ -1215,15 +1248,29 @@ func procValueLooksSecret(val string) (redacted bool) {
 	return false
 }
 
-func isProcTokenChars(s string) bool {
+func isProcBase64Chars(s string) bool {
 	if s == "" {
 		return false
 	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-			(c >= '0' && c <= '9') || c == '-' || c == '_' || c == '+' ||
-			c == '/' || c == '=' || c == '.' || c == '~' {
+			(c >= '0' && c <= '9') || c == '+' || c == '/' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func isProcBase64URLChars(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') || c == '-' || c == '_' {
 			continue
 		}
 		return false
@@ -1287,7 +1334,7 @@ func redactProcCmdline(data []byte) (string, bool) {
 				continue
 			}
 		}
-		if procSensitiveKey(arg) {
+		if !procLooksLikePath(arg) && procSensitiveKey(arg) {
 			if strings.HasPrefix(arg, "-") {
 				out = append(out, arg)
 				if i+1 < len(args) && args[i+1] != "" {
