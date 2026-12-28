@@ -82,7 +82,7 @@ func externalMultilineStyleFor(p *externalPart) (externalMultilineStyle, bool) {
 	case "skill":
 		return externalMultilineStyle{kind: "note", prefix: "Skill " + p.Description + ": ", baseID: base, incremental: true}, true
 	case "instructions":
-		return externalMultilineStyle{kind: "note", prefix: "Instructions: ", baseID: base, incremental: true}, true
+		return externalMultilineStyle{kind: "note", prefix: instructionsDisplayPrefix(p), baseID: base}, true
 	case "compaction":
 		return externalMultilineStyle{kind: "note", prefix: "Compaction (" + p.Status + "): ", baseID: base, incremental: true}, true
 	case "retry":
@@ -98,6 +98,35 @@ func clipExternalNote(text string) string {
 		text = string(runes[:200])
 	}
 	return strings.TrimSpace(text)
+}
+
+// Bred ext/code `session.instructions` note: "📜 instructions updated" plus
+// up to five changed files and the clipped update text. Trich stores sorted
+// file names in Description (comma-separated) and the update text in Text.
+func instructionsDisplayPrefix(p *externalPart) string {
+	prefix := "📜 instructions updated"
+
+	if p != nil && p.Description != "" {
+		raw := strings.Split(p.Description, ",")
+		files := make([]string, 0, 5)
+		for _, name := range raw {
+			name = strings.TrimSpace(name)
+			if name == "" {
+				continue
+			}
+			files = append(files, name)
+			if len(files) == 5 {
+				break
+			}
+		}
+		if len(files) > 0 {
+			prefix += ": " + strings.Join(files, ", ")
+		}
+	}
+	if p != nil && clipExternalNote(p.Text) != "" {
+		prefix += " -- "
+	}
+	return prefix
 }
 
 func syntheticDisplayText(p *externalPart) string {
@@ -128,6 +157,9 @@ func externalMultilineDisplayText(p *externalPart) string {
 	}
 	if p.Type == "synthetic" {
 		return syntheticDisplayText(p)
+	}
+	if p.Type == "instructions" {
+		return clipExternalNote(p.Text)
 	}
 	return p.Text
 }
