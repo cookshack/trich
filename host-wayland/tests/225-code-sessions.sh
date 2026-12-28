@@ -13,12 +13,17 @@ S_RUNTIME="$S_DIR/runtime"
 S_WORK="$S_DIR/work"
 S_SOCK="$S_RUNTIME/context.sock"
 S_TOKEN="$S_RUNTIME/token"
-S_FIXTURE="$SCRIPT_DIR/assist-extras.events.jsonl"
+S_FIXTURE="$S_DIR/assist.events.jsonl"
 S_BIN="$S_DIR/bin"
 
 mkdir -p "$S_RUNTIME" "$S_WORK" "$S_BIN" "$S_DIR/steps"
 chmod 700 "$S_RUNTIME"
 printf 'hello\n' >"$S_WORK/notes.txt"
+cp "$SCRIPT_DIR/assist-extras.events.jsonl" "$S_FIXTURE"
+printf '%s\n' \
+  '{"type":"session.text.started","data":{"sessionID":"ses_main","assistantMessageID":"msg_last","ordinal":0}}' \
+  '{"type":"session.text.ended","data":{"sessionID":"ses_main","assistantMessageID":"msg_last","ordinal":0,"text":"Latest answer omega"}}' \
+  >>"$S_FIXTURE"
 
 PATH="$S_BIN:$PATH" "$GO_WRAPPER" --service socket \
   --runtime-dir "$S_RUNTIME" --work "$S_WORK" \
@@ -56,6 +61,8 @@ code-sessions status
 code-sessions toggle
 code-sessions status
 code-sessions filter parser
+code-sessions status
+code-sessions filter omega
 code-sessions status
 code-sessions filter
 code-sessions filter adopted
@@ -104,8 +111,9 @@ const opens = lines.filter(l => l.startsWith('info code_sessions_open ')).map(fi
 if (!opens.some(o => o.ok === '1' && o.total === '1' && o.show_subagents === '0'))
   fail('initial root list missing: ' + JSON.stringify(opens))
 const states = lines.filter(l => l.startsWith('info code_sessions_status ')).map(fields)
-if (!states.some(s => s.total === '1' && s.count === '1' && s.current === '0'))
-  fail('initial status missing: ' + JSON.stringify(states))
+if (!states.some(s => s.total === '1' && s.count === '1' && s.current === '0' &&
+    s.first_len === '18' && s.last_len === '19'))
+  fail('initial status/first-last message lengths missing: ' + JSON.stringify(states))
 if (!lines.some(l => /^info code_sessions_toggle show_subagents=1 source=script$/.test(l)))
   fail('toggle subagents missing')
 if (!states.some(s => s.show_subagents === '1' && Number(s.total) > 1))
@@ -114,6 +122,9 @@ if (!lines.some(l => /^info code_sessions_filter filter_len=6 source=script$/.te
   fail('filter command missing')
 if (!states.some(s => s.filter_len === '6' && s.total === '1'))
   fail('filtered status missing: ' + JSON.stringify(states))
+if (!lines.some(l => /^info code_sessions_filter filter_len=5 source=script$/.test(l)) ||
+    !states.some(s => s.filter_len === '5' && s.total === '1'))
+  fail('most-recent message filter missing: ' + JSON.stringify(states))
 if (!lines.some(l => /^info code_sessions_action action=delete id="ses_adopt_1" ok=1 response_ok=1 code= no_mutation=0 source=prompt$/.test(l)))
   fail('delete confirm did not succeed: ' + JSON.stringify(lines.filter(l => /code_sessions_action|host_prompt_result/.test(l))))
 if (!lines.some(l => /^info code_sessions_action action=open id="ses_main" result=switched ok=1 no_mutation=0 source=script$/.test(l)))

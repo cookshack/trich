@@ -1053,6 +1053,8 @@ static void view_clear(ServiceView *v) {
     free(s->provider);
     free(s->variant);
     free(s->title);
+    free(s->first_message);
+    free(s->last_message);
     free(s->status);
     free(s->view);
     free(s->adapter_id);
@@ -2481,6 +2483,8 @@ static void parse_view_domain(ServiceView *v, const JVal *dom) {
         s->provider = dup_json_str(o, "provider");
         s->variant = dup_json_str(o, "variant");
         s->title = dup_json_str(o, "title");
+        s->first_message = dup_json_str(o, "first_message");
+        s->last_message = dup_json_str(o, "last_message");
         s->status = dup_json_str(o, "status");
         s->prompt_active = jbool(o, "prompt_active", 0);
         s->view = dup_json_str(o, "view");

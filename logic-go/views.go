@@ -515,6 +515,8 @@ type domainSession struct {
 	Provider     string `json:"provider,omitempty"`
 	Variant      string `json:"variant,omitempty"`
 	Title        string `json:"title"`
+	FirstMessage string `json:"first_message,omitempty"`
+	LastMessage  string `json:"last_message,omitempty"`
 	Status       string `json:"status"`
 	PromptActive bool   `json:"prompt_active,omitempty"`
 	View         string `json:"view"`
@@ -2820,6 +2822,7 @@ func (s *contextService) buildDomain() ServiceDomain {
 	if s.vm == nil {
 		return dom
 	}
+	previews := s.vm.byBuiltin != nil && s.vm.byBuiltin[builtinSurfaceCodeSessions] != nil
 	seenEdit := make(map[int]bool)
 	for _, rec := range s.vm.views {
 		switch rec.Kind {
@@ -2846,11 +2849,16 @@ func (s *contextService) buildDomain() ServiceDomain {
 				if adapterID != "" {
 					adapterID = s.adapterRefForExt(ext)
 				}
+				firstMsg, lastMsg := "", ""
+				if previews {
+					firstMsg, lastMsg = ext.firstAndLastMessages()
+				}
 				dom.Sessions = append(dom.Sessions, domainSession{
 					ID: ext.SessionID, ParentID: ext.ParentSessionID,
 					Lane: ext.Lane, LaneKind: ext.LaneKind, Agent: ext.Agent,
 					Model: ext.Model, Provider: ext.Provider, Variant: ext.Variant,
-					Title: ext.Title, Status: ext.Status,
+					Title: ext.Title, FirstMessage: firstMsg, LastMessage: lastMsg,
+					Status:       ext.Status,
 					PromptActive: ext.Prompt.Active, View: rec.ID,
 					AdapterID: adapterID, BufferID: ext.BufferID,
 				})

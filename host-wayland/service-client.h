@@ -551,6 +551,8 @@ typedef struct {
   char *provider;
   char *variant;
   char *title;
+  char *first_message;
+  char *last_message;
   char *status;
   int prompt_active;
   char *view;

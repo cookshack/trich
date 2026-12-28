@@ -1377,6 +1377,8 @@ typedef struct {
   char parent_id[HOST_CODE_SESSIONS_ID_CAP];
   char adapter_id[128];
   char title[HOST_CODE_SESSIONS_TITLE_CAP];
+  char first_message[HOST_CODE_SESSIONS_TITLE_CAP];
+  char last_message[HOST_CODE_SESSIONS_TITLE_CAP];
   char agent[64];
   char status[64];
   int depth;

@@ -11129,6 +11129,8 @@ static int host_code_sessions_title_match(const HostCodeSessionRow *r,
   if (!filter || !filter[0])
     return 1;
   return host_code_sessions_ci_contains(r->title, filter) ||
+         host_code_sessions_ci_contains(r->first_message, filter) ||
+         host_code_sessions_ci_contains(r->last_message, filter) ||
          host_code_sessions_ci_contains(r->id, filter) ||
          host_code_sessions_ci_contains(r->agent, filter) ||
          host_code_sessions_ci_contains(r->status, filter);
@@ -11202,6 +11204,10 @@ static int host_code_sessions_collect(Host *h, HostCodeSessionRow *rows,
     host_buffers_copy_safe(row.title, sizeof(row.title),
                            s->title && s->title[0] ? s->title
                                                    : "New session");
+    host_buffers_copy_safe(row.first_message, sizeof(row.first_message),
+                           s->first_message ? s->first_message : "");
+    host_buffers_copy_safe(row.last_message, sizeof(row.last_message),
+                           s->last_message ? s->last_message : "");
     host_buffers_copy_safe(row.agent, sizeof(row.agent),
                            s->agent && s->agent[0] ? s->agent : "agent");
     host_buffers_copy_safe(row.status, sizeof(row.status),
@@ -11303,11 +11309,14 @@ void host_code_sessions_log_status(Host *h, const char *source) {
     sel = &rows[h->code_sessions.selection];
   printf("info code_sessions_status active=1 pane=%s total=%d count=%d "
          "selection=%d scroll=%d filter_len=%zu show_subagents=%d "
-         "truncated=%d selected=\"%s\" current=\"%s\" source=%s\n",
+         "truncated=%d selected=\"%s\" current=%s first_len=%zu last_len=%zu "
+         "source=%s\n",
          h->special.pane, total, count, h->code_sessions.selection,
          h->code_sessions.scroll, strlen(h->code_sessions.filter),
          h->code_sessions.show_subagents, truncated,
          sel ? sel->id : "", sel && sel->current ? "1" : "0",
+         sel ? strlen(sel->first_message) : (size_t)0,
+         sel ? strlen(sel->last_message) : (size_t)0,
          source ? source : "");
   fflush(stdout);
 }
@@ -11836,9 +11845,15 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
   for (row = 0; row < content_rows; row++) {
     int idx = h->code_sessions.scroll + row;
     int row_y = content_y0 + row * h->line_h;
-    char line[HOST_CODE_SESSIONS_ID_CAP + HOST_CODE_SESSIONS_TITLE_CAP + 160];
+    char line[HOST_CODE_SESSIONS_ID_CAP + HOST_CODE_SESSIONS_TITLE_CAP * 3 + 256];
+    char indent[8] = "";
     const char *sid;
+    const char *first;
+    const char *last;
     int depth;
+    int cols;
+    int title_w;
+    int msg_w;
     double baseline;
     HostColor fg;
     int pad_x = 6 * s;
@@ -11858,26 +11873,30 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
     depth = rows[idx].depth;
     if (depth > 4)
       depth = 4;
-    snprintf(line, sizeof(line), "%s%s%s  %s  @%s [%s]",
-             rows[idx].current ? "* " : "  ",
-             depth > 0 && depth < 4 ? "  " : "",
-             sid, rows[idx].title, rows[idx].agent, rows[idx].status);
-    if (depth > 1) {
-      char indented[sizeof(line)];
-      size_t need = (size_t)(depth > 2 ? 4 : 2);
-      size_t keep = sizeof(indented) - need - 1;
-
-      snprintf(indented, sizeof(indented), "%*s%s", (int)need, "", line);
-      (void)keep;
-      baseline = (double)row_y + (double)h->ascent_px;
-      draw_text_run(h, b, indented, strlen(indented), (double)(x0 + pad_x),
-                    baseline, x0, content_y0, x1, content_bottom, fg, 0);
-    }
-    else {
-      baseline = (double)row_y + (double)h->ascent_px;
-      draw_text_run(h, b, line, strlen(line), (double)(x0 + pad_x), baseline,
-                    x0, content_y0, x1, content_bottom, fg, 0);
-    }
+    if (depth > 1)
+      snprintf(indent, sizeof(indent), "%*s", depth > 2 ? 4 : 2, "");
+    first = rows[idx].first_message[0] ? rows[idx].first_message : "-";
+    last = rows[idx].last_message[0] ? rows[idx].last_message : "-";
+    cols = h->cell_w > 0.0 ? (int)((double)(x1 - x0) / h->cell_w) - 10 : 78;
+    if (cols < 36)
+      cols = 36;
+    title_w = cols / 5;
+    if (title_w < 8)
+      title_w = 8;
+    if (title_w > 22)
+      title_w = 22;
+    msg_w = (cols - 11 - title_w - 9) / 2;
+    if (msg_w < 10)
+      msg_w = 10;
+    if (msg_w > 48)
+      msg_w = 48;
+    snprintf(line, sizeof(line), "%s%s%-10.10s %-*.*s | %-*.*s -> %-*.*s",
+             rows[idx].current ? "* " : "  ", indent, sid,
+             title_w, title_w, rows[idx].title,
+             msg_w, msg_w, first, msg_w, msg_w, last);
+    baseline = (double)row_y + (double)h->ascent_px;
+    draw_text_run(h, b, line, strlen(line), (double)(x0 + pad_x), baseline,
+                  x0, content_y0, x1, content_bottom, fg, 0);
   }
 }
 

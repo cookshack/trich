@@ -769,6 +769,63 @@ func (e *externalViewState) windowedSummary() *externalViewState {
 	return &c
 }
 
+func compactSessionMessage(raw string, max int) string {
+	fields := strings.Fields(raw)
+	if len(fields) == 0 {
+		return ""
+	}
+	out := strings.Join(fields, " ")
+	if len(out) > max {
+		out = TruncBytes(out, max)
+	}
+	return strings.TrimSpace(out)
+}
+
+// firstAndLastMessages returns bounded one-line previews of the first user
+// message and the most recent user/assistant text message in this session's
+// transcript (falling back to any text part when a lane has no typed
+// messages). They are derived metadata only: never persisted to restore.
+func (e *externalViewState) firstAndLastMessages() (string, string) {
+	if e == nil {
+		return "", ""
+	}
+	firstUser := ""
+	firstText := ""
+	last := ""
+	for _, p := range e.Parts {
+		if p == nil {
+			continue
+		}
+		text := compactSessionMessage(p.Text, 240)
+		if text == "" {
+			continue
+		}
+		switch p.Type {
+		case "user":
+			if firstUser == "" {
+				firstUser = text
+			}
+			last = text
+		case "text":
+			if firstText == "" {
+				firstText = text
+			}
+			last = text
+		}
+	}
+	first := firstUser
+	if first == "" {
+		first = firstText
+	}
+	if first == "" {
+		first = last
+	}
+	if last == "" {
+		last = first
+	}
+	return first, last
+}
+
 func (e *externalViewState) refreshDerived() {
 	if e.Parts == nil {
 		e.Parts = []*externalPart{}

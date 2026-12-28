@@ -419,14 +419,33 @@ async function testFixtureDelete(tempRoot) {
     { type: 'session.created', data: {
       sessionID: 'ses_child', parentID: 'ses_main', title: 'Child', agent: 'explore',
     } },
+    { type: 'session.inbox.enqueued', data: {
+      sessionID: 'ses_main', inboxID: 'in_1',
+      item: { type: 'user', payload: { text: 'First question alpha' } },
+    } },
+    { type: 'session.inbox.delivered', data: {
+      sessionID: 'ses_main', inboxID: 'in_1',
+    } },
+    { type: 'session.text.ended', data: {
+      sessionID: 'ses_main', assistantMessageID: 'msg_1', ordinal: 0,
+      text: 'Latest answer omega',
+    } },
   ])
   const svc = await openService(work, [ '--opencode-fixture', fixture ], {
     contextId: 'ctx-delete',
   })
 
   try {
-    const before = await svc.request('view')
+    const opened = await svc.request('builtin', { surface: 'code-sessions' })
 
+    check(opened.ok === true && opened.surface === 'code-sessions',
+      'code-sessions builtin open failed: ' + JSON.stringify(opened).slice(0, 300))
+    const before = await svc.request('view')
+    const mainSession = before.view.domain.sessions.find(s => s.id === 'ses_main')
+
+    check(mainSession && mainSession.first_message === 'First question alpha' &&
+      mainSession.last_message === 'Latest answer omega',
+      'domain session first/last message mismatch: ' + JSON.stringify(mainSession))
     for (const [ label, fields ] of [
       [ 'missing id', { action: 'delete' } ],
       [ 'numeric id', { action: 'delete', session: 7 } ],

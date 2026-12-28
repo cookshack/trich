@@ -6924,8 +6924,10 @@ also pins the `assist` command metadata and script on/off toggles.
 `code sessions` (A-x command, service contexts) opens the singleton builtin
 `code-sessions` buffer titled `Code Sessions`. The host renders the current
 context's `domain.sessions` list (newest/main roots by default, `t` toggles
-subagents/subsessions), with selection/scroll, `s`/`/` search prompt filtering
-title/id/agent/status, `g` refresh, `Enter`/click open/focus, `d`/`x` delete
+subagents/subsessions), showing title plus bounded **first message** and
+**most recent message** previews per row, with selection/scroll, `s`/`/`
+search prompt filtering title/id/agent/status/first/last message, `g` refresh,
+`Enter`/click open/focus, `d`/`x` delete
 with y/n confirmation (service `code-session action:"delete"`), and `q` bury.
 `code-sessions` script hooks (`open/status/refresh/toggle/filter/select/next/
 prev/activate/prompt-search/prompt-delete/delete/close/bury`) provide

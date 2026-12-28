@@ -542,7 +542,8 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
 
 - `tests/225-code-sessions.sh` — standalone Code Sessions browser builtin
   surface (`code sessions`/`code-sessions`): root list, subagent toggle,
-  title/id/agent/status filter, open/focus selected session, delete with y/n
+  title/first-message/last-message display and filter, open/focus selected
+  session, delete with y/n
   confirmation through service `code-session delete`, status/refresh logs,
   PPM, token non-leak.
 
