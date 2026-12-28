@@ -400,6 +400,12 @@ no new dependencies.
   drag/arrow/hit-testing restricted to the table viewport across toggles (no
   summary/header scrollbar targets), dark/light PPM gutter-top evidence,
   surface scoping on editable, and secret/token non-leak in logs/PPMs.
+- `tests/219-top-attribution-toggle.sh` — default-hidden attribution columns
+  and window-only `T` / `top toggle attribution` / script
+  `top-toggle-attribution [show|hide]` coverage: processes-scoped binding,
+  A-x/describe-key discovery, exact 36-column width change, state preserved
+  across sort/filter/tick/refresh, detail-overlay retention, rawkey shift-T,
+  and non-processes/no-leak checks.
 - `tests/163-top-options-polish.sh` — focused todo 064 top options/polish
   coverage: profile top.* option rows and scope in the Options overlay
   (sampling interval, sort key/direction, command mode full/comm, summary
@@ -2490,8 +2496,8 @@ Commands:
   `set code model` (provider/model/variant chooser).
 - Focused processes/top: `top filter` (`/` opens the filter prompt prefilled with the current filter), `top clear filter`, `top next`,
   `top previous`, `top refresh`, `top close`, `top sort cpu` (`s p`), `top
-  sort mem` (`s m`), `top toggle cpu lines` (`1`), `top toggle mem lines`
-  (`m`), `top toggle command` (`c`), and `top sort
+  sort mem` (`s m`), `top toggle attribution` (`T`), `top toggle cpu lines`
+  (`1`), `top toggle mem lines` (`m`), `top toggle command` (`c`), and `top sort
   comm|context|kind|mem|ni|pid|ppid|pr|profile|ref|rss|shr|state|threads|time|user|virt`;
   uppercase `M`/`P` direct sort keys are describe-key aliases for `top sort
   mem`/`top sort cpu` on the processes surface only, and all sort commands,
@@ -7200,12 +7206,18 @@ Focused `/` (and the `top filter` command, key `/` in the processes-scoped
 registry/describe-key) opens the existing prompt infrastructure (kind
 `top-filter`, prefilled with the current filter, Enter submits `processes
 action:"filter"`, Escape/C-g cancels; prompt text is redacted in logs) and `top clear filter`, `top next/previous`, `top sort
-cpu|mem|pid|comm`, `top refresh`, `top toggle command` (key `c`), `top toggle
-cpu lines` (key `1`), `top toggle mem lines` (key `m`), `top close`
+cpu|mem|pid|comm`, `top refresh`, `top toggle attribution` (key `T`), `top
+toggle command` (key `c`), `top toggle cpu lines` (key `1`), `top toggle mem
+lines` (key `m`), `top close`
 are surface-scoped registry commands available only on the `processes`
 surface, while global `top` is
 available in every profile/surface through `A-x top` and the script hook
-`top [split]`. Focused top/processes keyboard sorting matches Dir's `s`
+`top [split]`. The four trailing attribution columns
+(`PROFILE`/`CTX`/`KIND`/`REF`) default hidden to keep `COMMAND` visible on
+narrow screens; processes-scoped `top toggle attribution` / key `T` (script
+`top-toggle-attribution [show|hide]`) flips them window-only without profile
+edits or service requests (state survives sort/filter/tick/refresh within the
+window, is never persisted, and `d` detail still shows attribution). Focused top/processes keyboard sorting matches Dir's `s`
 pending-prefix chord style: `s p` sorts by `cpu_pct` and `s m` by `mem_pct`
 (default descending on a key switch; repeating the same chord sends
 `toggle:true` so direction flips asc/desc, matching header clicks and Dir

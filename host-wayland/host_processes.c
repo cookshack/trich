@@ -128,11 +128,19 @@ static int proc_col_key_known(const char *key) {
   return 0;
 }
 
+static int proc_attrib_col_key(const char *key) {
+  return key &&
+         (strcmp(key, "profile") == 0 || strcmp(key, "context") == 0 ||
+          strcmp(key, "kind") == 0 || strcmp(key, "ref") == 0);
+}
+
 static int proc_col_hidden(const Host *h, const char *key) {
   int i;
 
   if (!h || !key)
     return 0;
+  if (proc_attrib_col_key(key) && !h->top_attrib_show)
+    return 1;
   for (i = 0; i < h->top_hidden_count && i < 16; i++)
     if (strcmp(h->top_hidden_cols[i], key) == 0)
       return 1;
@@ -1562,6 +1570,22 @@ int host_processes_toggle_mem_lines(Host *h, int visible, int has_visible,
   return ok;
 }
 
+int host_processes_toggle_attribution(Host *h, int visible, int has_visible,
+                                      const char *source) {
+  const char *src = source && source[0] ? source : "key";
+  int show;
+
+  if (!h)
+    return 0;
+  show = has_visible ? (visible ? 1 : 0) : !h->top_attrib_show;
+  h->top_attrib_show = show;
+  h->redraw_needed = 1;
+  printf("info host_processes_layout action=toggle-attribution source=%s "
+         "ok=1 attrib_show=%d\n", src, show);
+  fflush(stdout);
+  return 1;
+}
+
 /* Main top process-table paging (todo 125): scroll the table-only viewport
  * below the fixed procps summary/header rows through the existing processes
  * `scroll` action (which clamps against max(1, paneRows - headerRows) and
@@ -1728,6 +1752,10 @@ int host_processes_key(Host *h, const ServiceViewEntry *e, const char *tok,
     return host_processes_sort(h, "cpu_pct", NULL, 1, 1, src);
   if (strcmp(tok, "1") == 0) {
     (void)host_processes_toggle_cpu_lines(h, 0, 0, src);
+    return 1;
+  }
+  if (strcmp(tok, "T") == 0) {
+    (void)host_processes_toggle_attribution(h, 0, 0, src);
     return 1;
   }
   if (strcmp(tok, "m") == 0) {

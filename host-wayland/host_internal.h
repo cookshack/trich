@@ -2402,6 +2402,10 @@ struct Host {
   char top_hidden_cols[16][24];
   int top_hidden_count;
   int top_units_bytes;
+  /* Window-only attribution column visibility (profile/context/kind/ref).
+   * Defaults hidden to keep COMMAND visible on narrow screens; `T` /
+   * `top toggle attribution` flips it without profile edits or service state. */
+  int top_attrib_show;
   int proc_action_kind;
   char proc_action_row_id[128];
   int proc_action_pid;

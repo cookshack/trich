@@ -1437,6 +1437,7 @@ static int host_cmd_name_is_top_surface(const char *name) {
       strcmp(name, "top clear filter") == 0 ||
       strcmp(name, "top refresh") == 0 || strcmp(name, "top close") == 0 ||
       strcmp(name, "top toggle command") == 0 ||
+      strcmp(name, "top toggle attribution") == 0 ||
       strcmp(name, "top toggle cpu lines") == 0 ||
       strcmp(name, "top toggle mem lines") == 0 ||
       strcmp(name, "top detail") == 0 ||
@@ -11403,6 +11404,29 @@ static HostCmdResult host_cmd_top_toggle_command(Host *h, const char *arg) {
                                                      : HOST_CMD_FAILED;
 }
 
+static HostCmdResult host_cmd_top_toggle_attribution(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  int visible = 0;
+  int has_visible = 0;
+
+  if (!host_top_focused_entry(h))
+    return HOST_CMD_CONTEXT;
+  if (arg && arg[0]) {
+    if (strcmp(arg, "show") == 0 || strcmp(arg, "on") == 0) {
+      visible = 1;
+      has_visible = 1;
+    }
+    else if (strcmp(arg, "hide") == 0 || strcmp(arg, "off") == 0) {
+      visible = 0;
+      has_visible = 1;
+    }
+    else
+      return HOST_CMD_FAILED;
+  }
+  return host_processes_toggle_attribution(h, visible, has_visible, src)
+             ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
 static HostCmdResult host_cmd_top_toggle_cpu_lines(Host *h, const char *arg) {
   const char *src = host_action_source(h, "command");
   int visible = 0;
@@ -14005,6 +14029,9 @@ static const HostCommand host_commands[] = {
     host_cmd_top_sort, "user", HOST_SURF_PROCESSES },
   { "top sort virt", "Sort process table by virtual memory", "",
     HOST_CTX_SERVICE, host_cmd_top_sort, "virt_bytes", HOST_SURF_PROCESSES },
+  { "top toggle attribution", "Toggle attribution columns", "T",
+    HOST_CTX_SERVICE, host_cmd_top_toggle_attribution, NULL,
+    HOST_SURF_PROCESSES },
   { "top toggle command", "Toggle full command line vs short command", "c",
     HOST_CTX_SERVICE, host_cmd_top_toggle_command, NULL, HOST_SURF_PROCESSES },
   { "top toggle cpu lines", "Toggle per-CPU %Cpu lines vs aggregate", "1",

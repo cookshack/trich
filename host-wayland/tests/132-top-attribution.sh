@@ -89,6 +89,7 @@ run_ta_host() {
 cat >"$TA_DIR/main.txt" <<'EOF'
 command list
 command run top
+top-toggle-attribution show
 top-sort kind asc
 top-sort profile asc
 top-sort context desc
@@ -252,7 +253,7 @@ function isBg(r, g, b) { return Math.abs(r - 30) <= 4 && Math.abs(g - 30) <= 4 &
 function isSel(r, g, b) { return Math.abs(r - 8) <= 4 && Math.abs(g - 62) <= 4 && Math.abs(b - 85) <= 4 }
 const mainLines = Fs.readFileSync(Path.join(dir, 'main.out'), 'utf8').split('\n')
 const steps = mainLines.filter(l => l.startsWith('info script_step '))
-check(steps.length >= 13, 'main script steps ' + steps.length)
+check(steps.length >= 14, 'main script steps ' + steps.length)
 for (const name of ['top sort kind', 'top sort profile', 'top sort context', 'top sort ref']) {
   check(mainLines.some(l => l.startsWith('info host_command_list ') &&
         l.includes('name="' + name + '"') && /modes=processes/.test(l)),

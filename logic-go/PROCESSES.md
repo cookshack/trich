@@ -520,11 +520,13 @@ Notes:
   `top next`, `top previous`, `top sort cpu`, `top sort mem`, `top sort pid`,
   `top sort comm`, `top filter` (opens the existing host prompt; on accept it
   sends `processes action:"filter", value:<text>`; empty/cancel is a no-op),
-  `top clear filter`, `top refresh`, `top toggle command`, `top toggle cpu
-  lines`, `top toggle mem lines`, and `top close`.
+  `top clear filter`, `top refresh`, `top toggle attribution`, `top toggle
+  command`, `top toggle cpu lines`, `top toggle mem lines`, and `top close`.
   They are available only while a `processes` view is focused; `top` itself is
   global in every profile. No new default global binding is added: `top toggle
-  command` is processes-scoped and bound to `c`, `top toggle cpu lines` to `1`,
+  attribution` is processes-scoped and bound to `T` (window-only PROFILE/CTX/
+  KIND/REF visibility default hidden; never persisted/service state), `top
+  toggle command` to `c`, `top toggle cpu lines` to `1`,
   `top toggle mem lines` to `m`, and uppercase `M`/`P` direct sort keys map to
   `top sort mem`/`top sort cpu` (describe-key aliases) on the processes surface
   only (ordinary Dir/editor keys and Dir `m`/`M` unaffected), shown by
@@ -536,7 +538,8 @@ Notes:
   `open_in:"split"`), `top-sort <key> [asc|desc]`,
   `top-filter <text>`, `top-clear-filter`, `top-move <delta>`,
   `top-select <row|id:<row_id>>`, `top-refresh`, `top-tick` (only with manual
-  fixture mode), `top-toggle-command [full|comm]`, `top-close`. Script commands send the same service ops with
+  fixture mode), `top-toggle-attribution [show|hide]`,
+  `top-toggle-command [full|comm]`, `top-close`. Script commands send the same service ops with
   `source:"script"`/`actor:"script"` audit and deterministic `base_seq`.
 - `processes`/`top` require the `edit` role (command also satisfies it);
   `read-only` receives `capability_denied` (`role`, `op`) before capability
@@ -1201,8 +1204,11 @@ JSON key, which is always `"processes"`):
    cover A-x/registry/script open, summary/table render, sort/filter/cursor/
    scroll/click, chords, attribution, windowed updates, denial/redaction,
    error/off/restore, and PPM/log non-leak (updated for multi-line header-row
-   geometry and trailing attribution columns). Todo 120 adds focused
-   `tests/145-top-layout-cmdline.sh` covering the procps multi-line summary
+   geometry and trailing attribution columns). `tests/219-top-attribution-toggle.sh`
+   covers default-hidden attribution columns, window-only `T`/command/script/
+   A-x/describe-key toggle, exact content-width change, state preservation,
+   detail-overlay retention, and surface scoping/non-leak. Todo 120 adds
+   focused `tests/145-top-layout-cmdline.sh` covering the procps multi-line summary
    blocks (`top - ...`, `Tasks:`, `%CpuN`, `MiB Mem`, `MiB Swap`, status/trich
    line) and header-aware click/scroll geometry, default full-command display
    and redacted/truncated cmdlines, `c`/rawkey/command/script/A-x/describe-key

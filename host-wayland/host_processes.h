@@ -67,9 +67,14 @@ int host_processes_toggle_cpu_lines(struct Host *h, int visible,
                                     int has_visible, const char *source);
 int host_processes_toggle_mem_lines(struct Host *h, int visible,
                                     int has_visible, const char *source);
+/* Window-only toggle for the four attribution columns (default hidden).
+ * visible: 0=hide, 1=show; has_visible=0 flips current state. */
+int host_processes_toggle_attribution(struct Host *h, int visible,
+                                      int has_visible, const char *source);
 /* Focused processes/top keymap: `/` opens the top-filter prompt prefilled
  * with the current filter (same as `top filter`); `c` toggles full command
- * line vs short comm; uppercase `M`/`P` sort directly by memory/CPU; `1`
+ * line vs short comm; `T` toggles attribution columns; uppercase `M`/`P`
+ * sort directly by memory/CPU; `1`
  * toggles per-CPU
  * %Cpu lines (aggregate fallback); `m` toggles the two MiB Mem/MiB Swap lines;
  * Dir-style `s` pending prefix with `s m` (mem_pct) and `s p` (cpu_pct) sort
