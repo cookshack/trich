@@ -11557,8 +11557,7 @@ static HostCmdResult host_cmd_top_filter(Host *h, const char *arg) {
   if (!e)
     return HOST_CMD_CONTEXT;
   host_prompt_open(h, "top-filter", e->id ? e->id : "", e->id ? e->id : "",
-                   "",
-                   e->processes.filter ? e->processes.filter : "");
+                   "", "");
   return HOST_CMD_OK;
 }
 

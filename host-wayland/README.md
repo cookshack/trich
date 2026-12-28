@@ -2536,7 +2536,7 @@ Commands:
   `permission always`, `permission reject`, `answer question`, `set agent`,
   `set agent build` (`b`), `set agent planner` (`p`), `toggle code agent`,
   `set code model` (provider/model/variant chooser).
-- Focused processes/top: `top filter` (`/` opens the filter prompt prefilled with the current filter), `top clear filter`, `top next`,
+- Focused processes/top: `top filter` (`/` opens an empty filter prompt; Enter with empty input clears the filter), `top clear filter`, `top next`,
   `top previous`, `top refresh`, `top close`, `top sort cpu` (`s p`), `top
   sort mem` (`s m`), `top toggle attribution` (`T`), `top toggle cpu lines`
   (`1`), `top toggle mem lines` (`m`), `top toggle tree` (`t`), `top toggle
@@ -7327,8 +7327,9 @@ axis and horizontal scrollbar path. Service payload `columns`/cells keep their
 normative order; `top.hiddenColumns` still hides columns before layout.
 Focused `/` (and the `top filter` command, key `/` in the processes-scoped
 registry/describe-key) opens the existing prompt infrastructure (kind
-`top-filter`, prefilled with the current filter, Enter submits `processes
-action:"filter"`, Escape/C-g cancels; prompt text is redacted in logs) and `top clear filter`, `top next/previous`, `top sort
+`top-filter`, empty rather than prefilled with the current filter, Enter
+submits `processes action:"filter"` (empty clears the filter), Escape/C-g
+cancels; prompt text is redacted in logs) and `top clear filter`, `top next/previous`, `top sort
 cpu|mem|pid|comm`, `top refresh`, `top toggle attribution` (key `T`), `top
 toggle command` (key `c`), `top toggle cpu lines` (key `1`), `top toggle mem
 lines` (key `m`), `top toggle tree` (key `t`), `top close`

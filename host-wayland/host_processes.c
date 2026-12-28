@@ -1889,8 +1889,7 @@ int host_processes_key(Host *h, const ServiceViewEntry *e, const char *tok,
   }
   if (strcmp(tok, "/") == 0) {
     host_prompt_open(h, "top-filter", e->id ? e->id : "",
-                     e->id ? e->id : "", "",
-                     e->processes.filter ? e->processes.filter : "");
+                     e->id ? e->id : "", "", "");
     return 1;
   }
   if (strcmp(tok, "M") == 0)

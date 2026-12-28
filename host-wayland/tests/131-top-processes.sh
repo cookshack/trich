@@ -628,11 +628,14 @@ check(count(selImg, isSel) > 200, 'selection highlight missing after chord sort'
 console.log('  top processes sort chords pending/toggle/command/A-x/describe/PPM PASS')
 NODE
 
-# Focused top `/` filtering: opens prefilled top-filter prompt (no shrug),
-# submits filter, clears, and describe-key resolves `/` to top filter.
+# Focused top `/` filtering: opens an empty top-filter prompt (no prefill/
+# placeholder; no shrug), Enter on empty clears the active filter, typed
+# filter submits, and describe-key resolves `/` to top filter.
 cat >"$TP_DIR/keyfilter.txt" <<'EOF'
 command run top
 top-filter proc-100
+key /
+key Enter
 key /
 key C-u
 text proc-102
@@ -660,6 +663,46 @@ grep -q '^info describe_key key="/" command="top filter" desc="Filter the proces
   grep '^info describe_key ' "$TP_DIR/keyfilter.out" >&2 || true
   exit 1
 }
+TP_DIR="$TP_DIR" node - <<'NODE'
+const Fs = require('fs')
+const Path = require('path')
+const dir = process.env.TP_DIR
+function fail(m) { console.error('test: top slash filter ' + m); process.exit(1) }
+function check(c, m) { if (!c) fail(m) }
+const lines = Fs.readFileSync(Path.join(dir, 'keyfilter.out'), 'utf8').split('\n')
+const steps = {}
+let bucket = []
+for (const line of lines) {
+  if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) { steps[Number(m[1])] = { line, logs: bucket }; bucket = [] }
+  } else bucket.push(line)
+}
+function step(n) {
+  if (!steps[n]) fail('missing step ' + n)
+  return steps[n]
+}
+// Step 3 opens `/` empty and step 4 Enter clears the active filter.
+const openSlash = step(3)
+check(openSlash.logs.some(l => /^info host_prompt active=1 kind=top-filter .*event=open$/.test(l)),
+  'slash prompt open missing')
+check(openSlash.logs.some(l => /^info host_prompt_cursor active=1 kind=top-filter cursor=0 len=0 text="" event=open$/.test(l)),
+  'slash prompt not opened empty: ' + JSON.stringify(openSlash.logs.filter(l => /host_prompt/.test(l))))
+const clearEnter = step(4)
+check(clearEnter.logs.some(l => /^info host_prompt_result kind=top-filter action=submit ok=1 response_ok=1 /.test(l)),
+  'empty Enter submit missing')
+check(clearEnter.logs.some(l => /^info host_processes action=filter source=prompt ok=1 response_ok=1 /.test(l)),
+  'empty Enter filter action missing')
+check(clearEnter.logs.some(l => /^info service_processes .*filter_set=0 /.test(l)),
+  'empty Enter did not clear filter: ' + JSON.stringify(clearEnter.logs.filter(l => /service_processes/.test(l))))
+// Step 5 second `/` is empty too; typed proc-102 filters (step 8 Enter).
+const openAgain = step(5)
+check(openAgain.logs.some(l => /^info host_prompt_cursor active=1 kind=top-filter cursor=0 len=0 text="" event=open$/.test(l)),
+  'second slash prompt not empty')
+const filterEnter = step(8)
+check(filterEnter.logs.some(l => /^info service_processes .*filter_set=1 /.test(l)),
+  'typed filter did not apply')
+NODE
 if grep -q 'text="proc-102"' "$TP_DIR/keyfilter.out"; then
   echo "test: top slash filter text leaked into logs" >&2
   exit 1

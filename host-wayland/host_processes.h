@@ -73,9 +73,10 @@ int host_processes_toggle_tree(struct Host *h, int visible,
  * visible: 0=hide, 1=show; has_visible=0 flips current state. */
 int host_processes_toggle_attribution(struct Host *h, int visible,
                                       int has_visible, const char *source);
-/* Focused processes/top keymap: `/` opens the top-filter prompt prefilled
- * with the current filter (same as `top filter`); `c` toggles full command
- * line vs short comm; `T` toggles attribution columns; uppercase `M`/`P`
+/* Focused processes/top keymap: `/` opens an empty top-filter prompt (Enter
+ * submits empty value and clears the filter; same as `top filter`); `c`
+ * toggles full command line vs short comm; `T` toggles attribution columns;
+ * uppercase `M`/`P`
  * sort directly by memory/CPU; `1`
  * toggles per-CPU
  * %Cpu lines (aggregate fallback); `m` toggles the two MiB Mem/MiB Swap lines;

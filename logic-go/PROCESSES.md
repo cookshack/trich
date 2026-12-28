@@ -531,15 +531,18 @@ Notes:
   `processes_required`); `close-buffer` on a processes view uses
   `unsupported_view_kind` (never `processes_required`).
 - The **filter prompt** is host-owned UI (existing prompt infrastructure); it
-  opens via host command `top filter` (script `top-filter <text>`) and sends
-  `processes action:"filter"` on accept. There is no service-side prompt state.
+  opens via host command `top filter` or key `/` with an empty input and sends
+  `processes action:"filter"` on accept (an empty submit value clears the
+  filter; script `top-filter <text>` sends the explicit value). There is no
+  service-side prompt state.
 - There is **no** default global key for `top`. The host exposes it via the
   command registry/command palette as `top` (reachable through `A-x top` and
   the palette), which sends op `{"op":"top"}` (with `source`/`actor` audit).
   Surface-scoped host commands (implemented in 060/064) are named
   `top next`, `top previous`, `top sort cpu`, `top sort mem`, `top sort pid`,
-  `top sort comm`, `top filter` (opens the existing host prompt; on accept it
-  sends `processes action:"filter", value:<text>`; empty/cancel is a no-op),
+  `top sort comm`, `top filter` (opens the existing host prompt empty; on
+  accept it sends `processes action:"filter", value:<text>`; empty submit
+  clears the filter, cancel is a no-op),
   `top clear filter`, `top refresh`, `top toggle attribution`, `top toggle
   command`, `top toggle cpu lines`, `top toggle mem lines`, and `top close`.
   They are available only while a `processes` view is focused; `top` itself is
