@@ -457,7 +457,7 @@ no new dependencies.
   arm-tick-release assertions via `repeat-status`/`repeat-tick`, and
   `C-x C-c`, `C-h k`, `A-x`, `A-g` regressions with token/absolute-path
   non-leak, plus live rawkey pending `C-x` top-bar status/modifier-preserve/
-  `C-x A-b` clear evidence and PPM frame changes, and live isearch exit
+  `C-x A-b` clear evidence and PPM frame changes, and live search exit
   coverage (`C-f`, `C-w` add-word, safe no-op `C-u`/`A-q`, `C-x C-f`/
   `C-x C-s` prefix routing, status clear, PPM frame change), and real function
   keys: live `rawkey` F1/F8/F12/F13/F24 tokenization (boundary F13-F24 uses a
@@ -905,7 +905,7 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
 ## Host window and core integration
 
 - **Rendering**: frameless layout with the minibuffer/status line at the
-  **top** (`0..line_h`), carrying only real prompt (`I-search: ...` /
+  **top** (`0..line_h`), carrying only real prompt (`search forward: ...` /
   `minibuffer: ...`), echo (`Saved`, matching Trich's bare message without an
   `echo: ` prefix), say/yell, execute or status (`status: name  L:C`) text
   starting at the left margin with no save/mode icon slots and no `[+]`
@@ -1045,9 +1045,9 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   the point line (no-op in non-editor views); `C-x`
   is a host prefix (`C-x C-s` save, `C-x C-f` open prompt,
   `C-x u` undo, `C-x C-r` redo, `C-x C-c`/`C-x C-z` quit). In editable
-  incremental search, search-local keys (printable chars, Backspace,
+  search, search-local keys (printable chars, Backspace,
   Enter, `C-g`/Escape, `C-s`/`C-r`, `C-w` add-word) stay in search; any other
-  key/chord/command with a normal binding exits isearch at the current match
+  key/chord/command with a normal binding exits search at the current match
   point and runs normally (forwarded keys do exit+execute in one service apply;
   host-owned actions such as `C-x` prefixes, `A-x`, page scroll/recenter, save/
   quit/tab/window shortcuts send the additive `search-exit` command first and
@@ -7622,24 +7622,24 @@ schema parity. Residual limitations: multi-line selections do not highlight
 characters are a non-ASCII approximation (ASCII word chars exact), and NFKD
 normalization in CodeMirror SearchCursor is not applied.
 
-## Bred-style isearch search bar and match highlights (todo 208)
+## Bred-style search bar and match highlights (todo 208)
 
-Active incremental search (`prompt.kind == "search"`) renders a Bred
+Active search (`prompt.kind == "search"`) renders a Bred
 `.bred-search-w`-style one-row bar over the active pane modeline instead of
-the visible top-bar `I-search:` text (the log-safe `host_status` diagnostic
-still carries `I-search: ...` for existing telemetry/tests). The bar has four
+the visible top-bar prompt text (the log-safe `host_status` diagnostic now
+carries Bred-style `search forward: ...` / `search backward: ...`). The bar has four
 native vector icons in order — previous (up), next (down), cancel (x), done
 (magnifier) — followed by the query in the blue accent (`prompt_border`), or
-red (`SYN_ERROR`) when the search fails. `info host_isearch active=1 ...`
+red (`SYN_ERROR`) when the search fails. `info host_search_bar active=1 ...`
 logs safe geometry/counts only (never query text) plus `query_len`,
 `failed`/`has_match`/match byte offsets/direction; `active=0` logs exit.
 Clicking the icons routes `C-r`/`C-s`/`C-g`/`Enter` through the normal search
-map (`info host_isearch_pointer action=previous|next|cancel|done ...`).
+map (`info host_search_bar_pointer action=previous|next|cancel|done ...`).
 
 Visible matches in the active editable buffer use the palette
 `selection_bg` role for all matches (Bred `--clr-nb0-light` equivalent) and
 `prompt_border` with `background` inverse text for the current match (Bred
-`--clr-nb0`/`--clr-bg` equivalent). Isearch literal matching folds ASCII case
+`--clr-nb0`/`--clr-bg` equivalent). Search literal matching folds ASCII case
 and never wraps past the buffer end (forward) or start (backward), matching
 Bred's `caseSensitive: 0`, `wrap: 0` `vfind` calls; all-match highlights fold
 case the same way. Pressing `C-s` (or `C-r`) again while the active query is
@@ -7647,13 +7647,13 @@ empty recalls the last completed search query (`lastNeedle`, saved on Enter
 accept or keep-point exit, not on cancel), with forward recall skipping a
 match starting exactly at the origin like Bred `skipCurrent`; `C-w` add-word
 also matches case-insensitively. Failed searches clear all highlights;
-occurrence highlighting is suppressed while isearch is active. The additive
+occurrence highlighting is suppressed while search is active. The additive
 service view `search` object carries `query`, `match_start`, `match_end`,
 `has_match`, `failed`, and `backward` only while search is active (omitted
 otherwise, canonical state/frame/trace unchanged); the legacy C slice
 exposes the same match range getters. Search bar/match state is included in
 view/scene hashes so partial redraws match full redraws. Focused coverage:
-`tests/230-isearch-bred.sh` (all/current/failed PPM colours, geometry/log,
+`tests/230-search-bred.sh` (all/current/failed PPM colours, geometry/log,
 repeat movement, case-insensitive highlight, no-wrap failure, double-`C-s`
 previous-query recall, pointer icon actions, token non-leak).
 

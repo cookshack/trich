@@ -2596,12 +2596,12 @@ static void view_from_jval(ServiceView *v, const JVal *o) {
   }
   x = jget(o, "search");
   if (x && x->kind == J_OBJ) {
-    v->isearch_active = 1;
-    v->isearch_match_start = (int)jint(x, "match_start", 0);
-    v->isearch_match_end = (int)jint(x, "match_end", 0);
-    v->isearch_has_match = jbool(x, "has_match", 0);
-    v->isearch_failed = jbool(x, "failed", 0);
-    v->isearch_backward = jbool(x, "backward", 0);
+    v->search_active = 1;
+    v->search_match_start = (int)jint(x, "match_start", 0);
+    v->search_match_end = (int)jint(x, "match_end", 0);
+    v->search_has_match = jbool(x, "has_match", 0);
+    v->search_failed = jbool(x, "failed", 0);
+    v->search_backward = jbool(x, "backward", 0);
   }
   v->echo = xstrdup0(jstr(o, "echo"));
   v->status = xstrdup0(jstr(o, "status"));

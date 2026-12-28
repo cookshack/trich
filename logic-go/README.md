@@ -1449,12 +1449,12 @@ commands, `set-point`, `undo`, `redo`, `insert`, `newline`, `insert-tab`,
 prefix (`C-s`, `C-f`, `u`, `C-r`/`r`, `C-t`, `C-c`), control/meta keys (`A-d`,
 `A-Delete`, `A-Backspace`, `A-c`, `A-l`, `A-u`, `A-t`, `A-=`, `C-A-a`,
 `C-A-e`, `C-j`, `A-j`), Home/End, Left/Right/Up/Down arrow aliases,
-Backspace/Delete/Enter/Tab, `C-s` incremental search (search-local printable
+Backspace/Delete/Enter/Tab, `C-s` search (search-local printable
 append, Backspace, `C-w` add-word, `C-s`/`C-r` repeat, Enter accept,
 `C-g`/Escape cancel; Bred-parity case-insensitive literal matching with no
 wrap, and an empty `C-s`/`C-r` repeat recalls the last completed query saved
 on accept/keep-point exit and skips a forward match at the origin; any other
-bound key/prefix/command ends isearch at the match point and executes
+bound key/prefix/command ends search at the match point and executes
 normally in one response, while unbound keys such as `C-u` are safe consumed
 no-ops that leave search active and do not edit the prompt), `C-/`/`C-z`
 undo, `M-/` redo, `A-/` local dabbrev completion

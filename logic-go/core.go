@@ -178,7 +178,7 @@ type SliceCore struct {
 	SearchHasMatch   bool
 	SearchMatchStart int
 	SearchMatchEnd   int
-	// Last completed isearch query (Enter / keep-point exit); pressing C-s or
+	// Last completed search query (Enter / keep-point exit); pressing C-s or
 	// C-r again with an empty active prompt recalls it like Electron Bred.
 	SearchLastNeedle       string
 	QueryReplaceActive     bool
@@ -1365,7 +1365,7 @@ func setSelectionCore(core *SliceCore, anchor, point int, res *SliceResult) {
 /* ------------------------------------------------------------------------- */
 /* Incremental search and prompts */
 
-/* Isearch parity with Electron Bred: literal search folds ASCII case and
+/* Search parity with Electron Bred: literal search folds ASCII case and
  * never wraps past the buffer end (forward) or start (backward). */
 func searchFoldByte(b byte) byte {
 	if b >= 'A' && b <= 'Z' {
@@ -1739,7 +1739,7 @@ func searchAcceptOrCancel(core *SliceCore, cancel bool, res *SliceResult) {
 	}
 }
 
-/* searchExitKeepPoint ends the isearch prompt like Trich searchCancel(1):
+/* searchExitKeepPoint ends the search prompt like Trich searchCancel(1):
  * prompt state clears, the current match point is kept (not SearchOrigin),
  * and no buffer text changes. The calling key/command then dispatches
  * normally in the same event/result. */
@@ -1775,7 +1775,7 @@ func searchExitKeepPoint(core *SliceCore, res *SliceResult) {
 }
 
 /* coalesceResultDiffs folds repeated diffs for one event into net old->new
- * pairs; a key that returns to its original value (for example isearch exits
+ * pairs; a key that returns to its original value (for example search exits
  * and C-x C-f opens a fresh minibuffer prompt in the same event) keeps no
  * spurious transient diff. */
 func coalesceResultDiffs(res *SliceResult) {
@@ -2416,7 +2416,7 @@ func searchAppendChar(core *SliceCore, text string, res *SliceResult) {
  * map: printable chars (and Space/SPC aliases) append to the query, Backspace
  * removes the last query rune, Enter accepts at the match, C-g/Escape cancels
  * to SearchOrigin, C-s/C-r repeat forward/backward, and C-w adds a word.
- * Everything else is left to the normal key dispatch (after ending isearch
+ * Everything else is left to the normal key dispatch (after ending search
  * while keeping the match point) or to the unbound-key no-op. */
 func handleSearchPromptKey(core *SliceCore, seq string, toks []string, res *SliceResult) bool {
 	if len(toks) != 1 {
@@ -2463,7 +2463,7 @@ func normalKeyBound(seq string, toks []string) bool {
 	}
 	if toks[0] == "C-x" {
 		/* C-x is a normal binding prefix (even if the second token is
-		 * unbound); it ends isearch and routes the sequence normally. */
+		 * unbound); it ends search and routes the sequence normally. */
 		return true
 	}
 	if len(toks) == 2 && toks[0] == "C-c" && toks[1] == ";" {
@@ -3075,8 +3075,8 @@ func parseStrtolExact(s string) (int64, bool, bool) {
 }
 
 /* commandKnown mirrors handleCommandInner + handleEditOpsCommand names so
- * an unknown command error probe leaves an active isearch untouched (no
- * binding resolved), while a known command ends isearch and runs normally. */
+ * an unknown command error probe leaves an active search untouched (no
+ * binding resolved), while a known command ends search and runs normally. */
 func commandKnown(cmd string) bool {
 	switch cmd {
 	case "save", "open",

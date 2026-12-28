@@ -2095,7 +2095,9 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
       const char *text = v->prompt_text ? v->prompt_text : "";
 
       if (strcmp(kind, "search") == 0)
-        snprintf(out, cap, "I-search: %s", text);
+        snprintf(out, cap, "%s: %s",
+                 v->search_backward ? "search backward" : "search forward",
+                 text);
       else
         snprintf(out, cap, "%s: %s", kind, text);
     }
@@ -2175,7 +2177,7 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
     const char *text = slice_prompt_text(h->core);
 
     if (strcmp(kind, "search") == 0)
-      snprintf(out, cap, "I-search: %s", text ? text : "");
+      snprintf(out, cap, "search forward: %s", text ? text : "");
     else
       snprintf(out, cap, "%s: %s", kind ? kind : "prompt", text ? text : "");
   }
@@ -2231,8 +2233,8 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
     int content_bottom;
     int active_line = -1;
     HostOccurrenceState occ;
-    HostIsearchState isearch;
-    int isearch_target = 0;
+    HostSearchBarState search_bar;
+    int search_bar_target = 0;
 
     if (!v->has_buffer)
       return;
@@ -2290,10 +2292,10 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
     has_h = host_sb_h_geom(s, x0, y0, text_x1, y1, max_x, h->vis_cols,
                            h->scroll_left, &gh);
     memset(&occ, 0, sizeof(occ));
-    memset(&isearch, 0, sizeof(isearch));
-    (void)host_isearch_state(h, &isearch);
-    isearch_target = isearch.active && ae && host_entry_is_text_editable(ae);
-    if (ae && host_entry_is_text_editable(ae) && !isearch_target)
+    memset(&search_bar, 0, sizeof(search_bar));
+    (void)host_search_bar_state(h, &search_bar);
+    search_bar_target = search_bar.active && ae && host_entry_is_text_editable(ae);
+    if (ae && host_entry_is_text_editable(ae) && !search_bar_target)
       (void)host_occurrence_prepare_service(h, ae, v, h->scroll_top,
                                             h->vis_rows, &occ);
     if (!ae || host_entry_is_text_editable(ae)) {
@@ -2320,7 +2322,7 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
         int n_spans = 0;
         int row_y = h->content_top + r * h->line_h;
         double baseline = (double)row_y + (double)h->ascent_px;
-        HostIsearchLine is_line;
+        HostSearchBarLine is_line;
         int is_start = 0;
         int is_has_start = 0;
 
@@ -2368,14 +2370,14 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
                                      h->scroll_left > 0 ? h->scroll_left : 0,
                                      text_x0, text_x1, sel0, sel1);
         }
-        if (isearch_target && isearch.qlen > 0) {
-          is_has_start = host_isearch_service_line_start(h, v, ae,
+        if (search_bar_target && search_bar.qlen > 0) {
+          is_has_start = host_search_bar_service_line_start(h, v, ae,
                                                          line_index, &is_start);
-          (void)host_isearch_line_prepare(&isearch, line_index, line,
+          (void)host_search_bar_line_prepare(&search_bar, line_index, line,
                                           line_len, is_start, is_has_start,
                                           &is_line);
-          host_isearch_draw_line_bg(
-              h, b, &isearch, &is_line, line, line_len, text_x0, row_y,
+          host_search_bar_draw_line_bg(
+              h, b, &search_bar, &is_line, line, line_len, text_x0, row_y,
               h->scroll_left > 0 ? h->scroll_left : 0, text_x0, text_x1);
         }
         {
@@ -2390,8 +2392,8 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
                              h->status_top, 1, spans, n_spans, ts_line,
                              h->scroll_left > 0 ? h->scroll_left : 0);
         }
-        if (isearch_target && is_line.has_current)
-          host_isearch_draw_line_current_text(
+        if (search_bar_target && is_line.has_current)
+          host_search_bar_draw_line_current_text(
               h, b, &is_line, line, line_len, text_x0, baseline,
               h->scroll_left > 0 ? h->scroll_left : 0, text_x0, text_x1,
               row_y);
@@ -2419,7 +2421,7 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
       int n_spans = 0;
       int row_y = h->content_top + r * h->line_h;
       double baseline = (double)row_y + (double)h->ascent_px;
-      HostIsearchLine is_line;
+      HostSearchBarLine is_line;
       int is_start = 0;
       int is_has_start = 0;
 
@@ -2459,13 +2461,13 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
                                    h->scroll_left > 0 ? h->scroll_left : 0,
                                    text_x0, text_x1, sel0, sel1);
       }
-      if (isearch_target && isearch.qlen > 0) {
-        is_has_start = host_isearch_service_line_start(h, v, ae, line_index,
+      if (search_bar_target && search_bar.qlen > 0) {
+        is_has_start = host_search_bar_service_line_start(h, v, ae, line_index,
                                                        &is_start);
-        (void)host_isearch_line_prepare(&isearch, line_index, line, line_len,
+        (void)host_search_bar_line_prepare(&search_bar, line_index, line, line_len,
                                         is_start, is_has_start, &is_line);
-        host_isearch_draw_line_bg(
-            h, b, &isearch, &is_line, line, line_len, text_x0, row_y,
+        host_search_bar_draw_line_bg(
+            h, b, &search_bar, &is_line, line, line_len, text_x0, row_y,
             h->scroll_left > 0 ? h->scroll_left : 0, text_x0, text_x1);
       }
       {
@@ -2480,8 +2482,8 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
                            h->status_top, 1, spans, n_spans, ts_line,
                            h->scroll_left > 0 ? h->scroll_left : 0);
       }
-      if (isearch_target && is_line.has_current)
-        host_isearch_draw_line_current_text(
+      if (search_bar_target && is_line.has_current)
+        host_search_bar_draw_line_current_text(
             h, b, &is_line, line, line_len, text_x0, baseline,
             h->scroll_left > 0 ? h->scroll_left : 0, text_x0, text_x1,
             row_y);
@@ -2520,13 +2522,13 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
     int active_line = 0;
     int active_col = 0;
     HostOccurrenceState occ;
-    HostIsearchState isearch;
-    int isearch_target = 0;
+    HostSearchBarState search_bar;
+    int search_bar_target = 0;
 
     memset(&occ, 0, sizeof(occ));
-    memset(&isearch, 0, sizeof(isearch));
-    (void)host_isearch_state(h, &isearch);
-    isearch_target = isearch.active;
+    memset(&search_bar, 0, sizeof(search_bar));
+    (void)host_search_bar_state(h, &search_bar);
+    search_bar_target = search_bar.active;
     if (content_bottom > h->status_top)
       content_bottom = h->status_top;
     core_cursor_line_col(h, &active_line, &active_col);
@@ -2553,7 +2555,7 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
     max_x = host_core_max_scroll_x(h);
     has_h = host_sb_h_geom(s, x0, y0, text_x1, y1, max_x, h->vis_cols,
                            h->scroll_left, &gh);
-    if (!isearch_target)
+    if (!search_bar_target)
       (void)host_occurrence_prepare_core(h, h->scroll_top, h->vis_rows, &occ);
     {
       char rkey[HOST_RULER_KEY_CAP];
@@ -2578,7 +2580,7 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
       int row_y = h->content_top + r * h->line_h;
       double baseline = (double)row_y + (double)h->ascent_px;
       size_t line_len;
-      HostIsearchLine is_line;
+      HostSearchBarLine is_line;
 
       memset(&is_line, 0, sizeof(is_line));
       line_bounds(text, len, line_index, &start, &end);
@@ -2616,11 +2618,11 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
                                    h->scroll_left > 0 ? h->scroll_left : 0,
                                    text_x0, text_x1, sel0, sel1);
       }
-      if (isearch_target && isearch.qlen > 0) {
-        (void)host_isearch_line_prepare(&isearch, line_index, text + start,
+      if (search_bar_target && search_bar.qlen > 0) {
+        (void)host_search_bar_line_prepare(&search_bar, line_index, text + start,
                                         line_len, (int)start, 1, &is_line);
-        host_isearch_draw_line_bg(
-            h, b, &isearch, &is_line, text + start, line_len, text_x0,
+        host_search_bar_draw_line_bg(
+            h, b, &search_bar, &is_line, text + start, line_len, text_x0,
             row_y, h->scroll_left > 0 ? h->scroll_left : 0, text_x0,
             text_x1);
       }
@@ -2637,8 +2639,8 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
                            1, spans, n_spans, ts_line,
                            h->scroll_left > 0 ? h->scroll_left : 0);
       }
-      if (isearch_target && is_line.has_current)
-        host_isearch_draw_line_current_text(
+      if (search_bar_target && is_line.has_current)
+        host_search_bar_draw_line_current_text(
             h, b, &is_line, text + start, line_len, text_x0, baseline,
             h->scroll_left > 0 ? h->scroll_left : 0, text_x0, text_x1,
             row_y);
@@ -3758,11 +3760,11 @@ static int host_global_key_apply(Host *h, const char *seq) {
 }
 
 
-/* Todo 107: isearch (core/service prompt kind "search") ends like Trich
+/* Todo 107: search_bar (core/service prompt kind "search") ends like Trich
  * searchCancel(1) on non-search keys: keep the current match point, clear
  * the prompt, then run the normal key/command. Host-side actions that do not
  * forward the key to the editor core (prefixes, A-x/execute, host prompts,
- * save/quit/tab/window actions, page scroll/recenter) exit isearch first via
+ * save/quit/tab/window actions, page scroll/recenter) exit search_bar first via
  * the additive "search-exit" command; forwarded keys let core/service exit
  * and execute in one coherent apply. */
 static int host_search_prompt_active(Host *h) {
@@ -3821,7 +3823,7 @@ static void host_search_exit_keep(Host *h) {
 }
 
 /* host_global_key_apply handles these sequences itself (or arms a pending
- * C-x/C-h/C-c/A-g/profile prefix); exit isearch before letting it act. */
+ * C-x/C-h/C-c/A-g/profile prefix); exit search_bar before letting it act. */
 static int host_key_global_candidate(Host *h, const char *seq) {
   if (!h || !seq || !seq[0])
     return 0;
@@ -5231,7 +5233,7 @@ int handle_key_event(Host *h, uint32_t key, uint32_t state,
        * modifiers, special keys) goes through the global/pending router in
        * host_apply_key_seq, matching script `key` actions. */
       if (plain_text && h->pending_prefix[0] == '\0') {
-        /* Todo 107: active isearch consumes printable chars before profile
+        /* Todo 107: active search_bar consumes printable chars before profile
          * key bindings (mapSearch lookup precedes regular Em.look). */
         if (!(token[0] && !token[1] && !h->host_prompt_active &&
               !host_search_prompt_active(h) &&
@@ -8819,9 +8821,9 @@ int host_disk_popup_pointer_press(Host *h, double lx, double ly,
   return 1;
 }
 
-int host_isearch_pointer_click(Host *h, double lx, double ly) {
-  HostIsearchState st;
-  HostIsearchGeom g;
+int host_search_bar_pointer_click(Host *h, double lx, double ly) {
+  HostSearchBarState st;
+  HostSearchBarGeom g;
   int s;
   int bx;
   int by;
@@ -8830,50 +8832,50 @@ int host_isearch_pointer_click(Host *h, double lx, double ly) {
   const char *action = "none";
   const char *key = NULL;
 
-  if (!h || !host_isearch_state(h, &st))
+  if (!h || !host_search_bar_state(h, &st))
     return 0;
-  if (!host_isearch_geom(h, 0, &g) || !g.active)
+  if (!host_search_bar_geom(h, 0, &g) || !g.active)
     return 0;
   s = h->scale > 0 ? h->scale : 1;
   bx = (int)floor(lx * (double)s);
   by = (int)floor(ly * (double)s);
   if (bx < g.x0 || bx >= g.x1 || by < g.y0 || by >= g.y1)
     return 0;
-  for (i = 0; i < HOST_ISEARCH_ICON_COUNT; i++) {
+  for (i = 0; i < HOST_SEARCH_BAR_ICON_COUNT; i++) {
     if (bx >= g.icon_x[i] && bx < g.icon_x[i] + g.icon_w) {
       hit = i;
       break;
     }
   }
-  if (hit == HOST_ISEARCH_ICON_UP) {
+  if (hit == HOST_SEARCH_BAR_ICON_UP) {
     action = "previous";
     key = "C-r";
   }
-  else if (hit == HOST_ISEARCH_ICON_DOWN) {
+  else if (hit == HOST_SEARCH_BAR_ICON_DOWN) {
     action = "next";
     key = "C-s";
   }
-  else if (hit == HOST_ISEARCH_ICON_CANCEL) {
+  else if (hit == HOST_SEARCH_BAR_ICON_CANCEL) {
     action = "cancel";
     key = "C-g";
   }
-  else if (hit == HOST_ISEARCH_ICON_DONE) {
+  else if (hit == HOST_SEARCH_BAR_ICON_DONE) {
     action = "done";
     key = "Enter";
   }
-  printf("info host_isearch_pointer action=%s hit=%s source=pointer x=%d "
+  printf("info host_search_bar_pointer action=%s hit=%s source=pointer x=%d "
          "y=%d pane=%d\n",
          action,
-         hit == HOST_ISEARCH_ICON_UP ? "up" :
-         (hit == HOST_ISEARCH_ICON_DOWN ? "down" :
-          (hit == HOST_ISEARCH_ICON_CANCEL ? "cancel" :
-           (hit == HOST_ISEARCH_ICON_DONE ? "done" : "none"))),
+         hit == HOST_SEARCH_BAR_ICON_UP ? "up" :
+         (hit == HOST_SEARCH_BAR_ICON_DOWN ? "down" :
+          (hit == HOST_SEARCH_BAR_ICON_CANCEL ? "cancel" :
+           (hit == HOST_SEARCH_BAR_ICON_DONE ? "done" : "none"))),
          bx, by, g.pane_index);
   fflush(stdout);
   if (key) {
     int ok = host_apply_key_seq(h, key);
 
-    printf("info host_isearch_pointer action=%s key=%s ok=%d source=pointer\n",
+    printf("info host_search_bar_pointer action=%s key=%s ok=%d source=pointer\n",
            action, key, ok);
     fflush(stdout);
   }
@@ -8920,7 +8922,7 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
   }
   printf("info click x=%d y=%d\n", lx, ly);
   fflush(stdout);
-  if (host_isearch_pointer_click(h, h->pointer_x, h->pointer_y))
+  if (host_search_bar_pointer_click(h, h->pointer_x, h->pointer_y))
     return;
   if (!h->visual_press_bypass)
     host_visual_clear(h, "pointer");

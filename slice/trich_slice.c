@@ -4281,7 +4281,7 @@ static int complete_core(SliceCore *core, SliceResult *res)
 /* Incremental search and prompts */
 
 
-/* Isearch parity with Electron Bred: literal search folds ASCII case and
+/* Search parity with Electron Bred: literal search folds ASCII case and
  * never wraps past the buffer end. */
 static char *search_find_fold(const char *text, const char *needle,
                               size_t start, size_t *out_pos)

@@ -385,7 +385,7 @@ type viewPrompt struct {
 	Text   string `json:"text"`
 }
 
-// viewSearch is the additive active-isearch view payload (Bred-style search
+// viewSearch is the additive active-search view payload (Bred-style search
 // bar/highlighting): present only while prompt.kind=="search" so non-search
 // views keep their exact existing JSON.
 type viewSearch struct {

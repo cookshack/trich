@@ -1920,8 +1920,8 @@ static void host_bindings_add_editing(HostKeyBindingRow *rows, int max,
     { "A-v", "scroll up", "Scroll view up by one page" },
     { "Page_Up", "scroll up", "Scroll view up by one page" },
     { "PageUp", "scroll up", "Scroll view up by one page" },
-    { "C-s", "search forward", "Start forward incremental search" },
-    { "C-r", "search backward", "Start backward incremental search" },
+    { "C-s", "search forward", "Start forward search" },
+    { "C-r", "search backward", "Start backward search" },
     { "A-%", "query replace", "Query replace in editable buffer" },
     { "M-%", "query replace", "Query replace in editable buffer" },
     { "A-c", "capitalize word", "Capitalize next word or group" },
@@ -5755,7 +5755,7 @@ int host_service_editable_key_bound(const Host *h, const char *seq) {
   v = h && h->svc ? service_client_view(h->svc) : NULL;
   if (v && v->prompt_active) {
     if (v->prompt_kind && strcmp(v->prompt_kind, "search") == 0) {
-      /* Todo 107: isearch shares Electron Bred's mapSearch local keys
+      /* Todo 107: search_bar shares Electron Bred's mapSearch local keys
        * (printable chars already handled above, Enter/Backspace/C-g/Escape/
        * C-s/C-r/C-w/Space) and lets every normal editor binding exit search
        * and run. C-u/other unbound keys stay swallowed with no mutation. */
@@ -14125,7 +14125,7 @@ static const HostCommand host_commands[] = {
     "", HOST_CTX_SERVICE, host_cmd_code_set_agent, "toggle", HOST_SURF_CODE },
   { "save as", "Save current buffer to a new path", "C-x C-w",
     HOST_CTX_SERVICE, host_cmd_save_as, NULL, HOST_SURF_EDITABLE },
-  { "search backward", "Start backward incremental search", "C-r",
+  { "search backward", "Start backward search", "C-r",
     HOST_CTX_BOTH, host_cmd_search, "C-r", (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
   { "search files", "Search workspace files for literal text", "",
     HOST_CTX_SERVICE, host_cmd_search_files, "literal", HOST_SURF_ALL },
@@ -14140,7 +14140,7 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_search_text, "buffers-literal", HOST_SURF_ALL },
   { "match buffers", "Search open buffers matching a regex", "",
     HOST_CTX_SERVICE, host_cmd_search_text, "buffers-regex", HOST_SURF_ALL },
-  { "search forward", "Start forward incremental search", "C-s",
+  { "search forward", "Start forward search", "C-s",
     HOST_CTX_BOTH, host_cmd_search, "C-s", (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
   { "scroll down", "Scroll view down by one page", "C-v", HOST_CTX_BOTH,
     host_cmd_scroll, "down", HOST_SURF_ALL },

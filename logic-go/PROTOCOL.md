@@ -509,12 +509,12 @@ Notes:
   (`y`/`Space` replace+advance, `n`/`Delete`/`Enter` skip, `a`/`!` replace all,
   `c`/`C-g`/`Escape` cancel); literal forward matching; canonical v0 outputs
   for existing scenarios unchanged.
-- M6 editor keymap (additive in v1/service): incremental search follows
+- M6 editor keymap (additive in v1/service): search follows
   Electron Bred `mapSearch`: printable chars append to the query, Backspace
   removes the last rune, `C-s`/`C-r` repeat forward/backward with wrap, `C-w`
   adds the next word, Enter accepts at the match, and `C-g`/Escape cancel to
   SearchOrigin. Any other key/chord/command with a normal buffer/editor/global
-  binding or `C-x` prefix ends isearch at the current match point (prompt
+  binding or `C-x` prefix ends search at the current match point (prompt
   inactive `minibuffer`/empty text, additive `search-exit` effect) and executes
   normally in the same event/response with coalesced net diffs; keys with no
   binding (e.g. `C-u`) are safe consumed no-ops that leave search active and

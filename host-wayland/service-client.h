@@ -640,14 +640,14 @@ typedef struct {
   int prompt_active;
   char *prompt_kind;
   char *prompt_text;
-  /* Additive active-isearch view metadata (top-level "search" object, present
+  /* Additive active-search view metadata (top-level "search" object, present
    * only while prompt.kind=="search"). */
-  int isearch_active;
-  int isearch_match_start;
-  int isearch_match_end;
-  int isearch_has_match;
-  int isearch_failed;
-  int isearch_backward;
+  int search_active;
+  int search_match_start;
+  int search_match_end;
+  int search_has_match;
+  int search_failed;
+  int search_backward;
   char *echo;
   char *status;
   int view_schema;

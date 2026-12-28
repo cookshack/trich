@@ -7,21 +7,21 @@ import (
 	"testing"
 )
 
-func isearchType(core *SliceCore, text string) SliceResult {
+func searchType(core *SliceCore, text string) SliceResult {
 	ev := SliceEvent{Type: SLICE_EVENT_TYPE, S1: text, HasS1: true}
 	var res SliceResult
 	sliceApply(core, ev, &res)
 	return res
 }
 
-func startISearch(t *testing.T, core *SliceCore, needle string) SliceResult {
+func startSearch(t *testing.T, core *SliceCore, needle string) SliceResult {
 	t.Helper()
 	res := editKey(core, "C-s")
 	if !res.OK || !core.PromptActive || core.PromptKind != "search" ||
 		!core.SearchActive {
 		t.Fatalf("C-s did not start search: res=%+v core=%+v", res, core)
 	}
-	res = isearchType(core, needle)
+	res = searchType(core, needle)
 	if !res.OK || core.PromptText != needle {
 		t.Fatalf("search text %q mismatch res=%+v prompt=%q", needle, res, core.PromptText)
 	}
@@ -67,12 +67,12 @@ func assertSearchCleared(t *testing.T, core *SliceCore, res SliceResult) {
 	}
 }
 
-func TestISearchExitOnMovementKeys(t *testing.T) {
+func TestSearchExitOnMovementKeys(t *testing.T) {
 	t.Parallel()
 
-	// C-f ends isearch, keeps the match point, then moves forward once.
+	// C-f ends search, keeps the match point, then moves forward once.
 	core := newEditCore("cat dog cat\n")
-	startISearch(t, core, "cat")
+	startSearch(t, core, "cat")
 	if curBuf(core).Point != 3 || !core.SearchHasMatch {
 		t.Fatalf("search setup point=%d hasMatch=%v", curBuf(core).Point, core.SearchHasMatch)
 	}
@@ -104,9 +104,9 @@ func TestISearchExitOnMovementKeys(t *testing.T) {
 		t.Fatalf("C-f point diff mismatch: %+v", res.Diffs)
 	}
 
-	// C-b ends isearch and moves backward once from the same match point.
+	// C-b ends search and moves backward once from the same match point.
 	core = newEditCore("cat dog cat\n")
-	startISearch(t, core, "cat")
+	startSearch(t, core, "cat")
 	res = editKey(core, "C-b")
 	if !res.OK || res.Command != "backward char" {
 		t.Fatalf("C-b result mismatch: %+v", res)
@@ -118,7 +118,7 @@ func TestISearchExitOnMovementKeys(t *testing.T) {
 
 	// C-a/C-e run line start/end; C-n/C-p run next/previous line.
 	core = newEditCore("one\ncat dog\nthree\n")
-	startISearch(t, core, "cat")
+	startSearch(t, core, "cat")
 	// Match starts at byte 4 and ends at 7.
 	res = editKey(core, "C-e")
 	assertSearchCleared(t, core, res)
@@ -126,21 +126,21 @@ func TestISearchExitOnMovementKeys(t *testing.T) {
 		t.Fatalf("C-e exit mismatch command=%q point=%d", res.Command, curBuf(core).Point)
 	}
 	core = newEditCore("one\ncat dog\nthree\n")
-	startISearch(t, core, "cat")
+	startSearch(t, core, "cat")
 	res = editKey(core, "C-a")
 	assertSearchCleared(t, core, res)
 	if res.Command != "line start" || curBuf(core).Point != 4 {
 		t.Fatalf("C-a exit mismatch command=%q point=%d", res.Command, curBuf(core).Point)
 	}
 	core = newEditCore("one\ntwo\ncat dog\nfour\n")
-	startISearch(t, core, "cat")
+	startSearch(t, core, "cat")
 	res = editKey(core, "C-n")
 	assertSearchCleared(t, core, res)
 	if res.Command != "next line" || curBuf(core).Point != 19 {
 		t.Fatalf("C-n exit mismatch command=%q point=%d", res.Command, curBuf(core).Point)
 	}
 	core = newEditCore("one\ncat dog\nthree\n")
-	startISearch(t, core, "cat")
+	startSearch(t, core, "cat")
 	res = editKey(core, "C-p")
 	assertSearchCleared(t, core, res)
 	if res.Command != "previous line" || curBuf(core).Point != 3 {
@@ -165,7 +165,7 @@ func TestISearchExitOnMovementKeys(t *testing.T) {
 		{"ArrowUp", "ab\ncd\nef\n", "cd", 2, "previous line"},
 	} {
 		core = newEditCore(tc.text)
-		startISearch(t, core, tc.needle)
+		startSearch(t, core, tc.needle)
 		res = editKey(core, tc.key)
 		assertSearchCleared(t, core, res)
 		if res.Command != tc.cmd || curBuf(core).Point != tc.want {
@@ -175,16 +175,16 @@ func TestISearchExitOnMovementKeys(t *testing.T) {
 	}
 }
 
-func TestISearchLocalKeysAndUnboundNoOp(t *testing.T) {
+func TestSearchLocalKeysAndUnboundNoOp(t *testing.T) {
 	t.Parallel()
 
 	// Backspace removes the last query rune and reflects failed state echo.
 	core := newEditCore("abcabc\n")
-	startISearch(t, core, "abc")
+	startSearch(t, core, "abc")
 	if curBuf(core).Point != 3 || core.Echo != "" {
 		t.Fatalf("search setup point=%d echo=%q", curBuf(core).Point, core.Echo)
 	}
-	isearchType(core, "z")
+	searchType(core, "z")
 	if core.PromptText != "abcz" || core.Echo != "Search failed" || curBuf(core).Point != 0 {
 		t.Fatalf("failed search state mismatch prompt=%q echo=%q point=%d",
 			core.PromptText, core.Echo, curBuf(core).Point)
@@ -200,7 +200,7 @@ func TestISearchLocalKeysAndUnboundNoOp(t *testing.T) {
 		t.Fatalf("second Backspace mismatch prompt=%q point=%d",
 			core.PromptText, curBuf(core).Point)
 	}
-	isearchType(core, "c")
+	searchType(core, "c")
 	if core.PromptText != "abc" || curBuf(core).Point != 3 {
 		t.Fatalf("retype after Backspace mismatch prompt=%q point=%d",
 			core.PromptText, curBuf(core).Point)
@@ -208,7 +208,7 @@ func TestISearchLocalKeysAndUnboundNoOp(t *testing.T) {
 
 	// C-w adds a word to the query (current needle + separator + next word).
 	core = newEditCore("foo bar foo baz\n")
-	startISearch(t, core, "foo")
+	startSearch(t, core, "foo")
 	res = editKey(core, "C-w")
 	if !res.OK || !core.PromptActive || core.PromptText != "foo bar" ||
 		curBuf(core).Point != 7 || curBuf(core).Modified ||
@@ -232,26 +232,26 @@ func TestISearchLocalKeysAndUnboundNoOp(t *testing.T) {
 	core = newEditCore("cat dog cat\n")
 	editCommand(core, "set-point", "4")
 	editKey(core, "C-s")
-	isearchType(core, "cat")
+	searchType(core, "cat")
 	res = editKey(core, "Enter")
 	if !res.OK || core.PromptActive || curBuf(core).Point != 11 {
 		t.Fatalf("Enter accept mismatch res=%+v point=%d", res, curBuf(core).Point)
 	}
 	editCommand(core, "set-point", "4")
-	startISearch(t, core, "cat")
+	startSearch(t, core, "cat")
 	res = editKey(core, "C-g")
 	if !res.OK || core.PromptActive || curBuf(core).Point != 4 {
 		t.Fatalf("C-g cancel mismatch res=%+v point=%d", res, curBuf(core).Point)
 	}
-	startISearch(t, core, "cat")
+	startSearch(t, core, "cat")
 	res = editKey(core, "Escape")
 	if !res.OK || core.PromptActive || curBuf(core).Point != 4 {
 		t.Fatalf("Escape cancel mismatch res=%+v point=%d", res, curBuf(core).Point)
 	}
 
-	// Delete is not search-local: it exits isearch and deletes forward.
+	// Delete is not search-local: it exits search and deletes forward.
 	core = newEditCore("cat\n")
-	startISearch(t, core, "ca")
+	startSearch(t, core, "ca")
 	res = editKey(core, "Delete")
 	assertSearchCleared(t, core, res)
 	if res.Command != "delete-char" || curBuf(core).Text != "ca\n" ||
@@ -262,7 +262,7 @@ func TestISearchLocalKeysAndUnboundNoOp(t *testing.T) {
 	// Keys with no normal binding are safe no-ops while search stays active:
 	// prompt text is not edited (C-u no longer clears the search query).
 	core = newEditCore("cat dog\n")
-	startISearch(t, core, "cat")
+	startSearch(t, core, "cat")
 	for _, key := range []string{"C-u", "A-q"} {
 		res = editKey(core, key)
 		if !res.OK || res.Command != "none" || !hasEffect(res, "unbound-key") {
@@ -276,13 +276,13 @@ func TestISearchLocalKeysAndUnboundNoOp(t *testing.T) {
 	}
 }
 
-func TestISearchExitOnPrefixesAndCommands(t *testing.T) {
+func TestSearchExitOnPrefixesAndCommands(t *testing.T) {
 	t.Parallel()
 
-	// C-x C-f ends isearch at the match point and opens the normal minibuffer
+	// C-x C-f ends search at the match point and opens the normal minibuffer
 	// prompt in the same event; the transient prompt.active diff collapses.
 	core := newEditCore("cat dog cat\n")
-	startISearch(t, core, "cat")
+	startSearch(t, core, "cat")
 	res := editKey(core, "C-x C-f")
 	if !res.OK || res.Command != "prompt-open" {
 		t.Fatalf("C-x C-f result mismatch: %+v", res)
@@ -305,12 +305,12 @@ func TestISearchExitOnPrefixesAndCommands(t *testing.T) {
 		t.Fatalf("C-x C-f should keep point unchanged: %+v", res.Diffs)
 	}
 
-	// C-x C-s exits isearch and saves normally.
+	// C-x C-s exits search and saves normally.
 	dir := t.TempDir()
 	core = newEditCore("cat dog cat\n")
 	core.WorkRoot = dir
 	res = editKey(core, "C-s")
-	isearchType(core, "cat")
+	searchType(core, "cat")
 	res = editKey(core, "C-x C-s")
 	if !res.OK || res.Command != "save" {
 		t.Fatalf("C-x C-s result mismatch: %+v", res)
@@ -327,9 +327,9 @@ func TestISearchExitOnPrefixesAndCommands(t *testing.T) {
 		t.Fatalf("C-x C-s effects mismatch: %+v", res.Effects)
 	}
 
-	// C-x C-c exits isearch and quits normally.
+	// C-x C-c exits search and quits normally.
 	core = newEditCore("cat dog cat\n")
-	startISearch(t, core, "cat")
+	startSearch(t, core, "cat")
 	res = editKey(core, "C-x C-c")
 	if !res.OK || res.Command != "quit" || !core.Quit {
 		t.Fatalf("C-x C-c result mismatch res=%+v quit=%v", res, core.Quit)
@@ -339,10 +339,10 @@ func TestISearchExitOnPrefixesAndCommands(t *testing.T) {
 		t.Fatalf("C-x C-c did not keep match point: %d", curBuf(core).Point)
 	}
 
-	// A C-x sequence with no normal binding still ends isearch and reports
+	// A C-x sequence with no normal binding still ends search and reports
 	// the unbound sequence like Electron's regular-prefix fallback.
 	core = newEditCore("cat dog cat\n")
-	startISearch(t, core, "cat")
+	startSearch(t, core, "cat")
 	res = editKey(core, "C-x z")
 	if !res.OK || res.Command != "none" || !hasEffect(res, "unbound-key") {
 		t.Fatalf("C-x z unbound result mismatch: %+v", res)
@@ -352,9 +352,9 @@ func TestISearchExitOnPrefixesAndCommands(t *testing.T) {
 		t.Fatalf("C-x z did not keep match point: %d", curBuf(core).Point)
 	}
 
-	// Commands not consumed by search exit isearch and execute normally.
+	// Commands not consumed by search exit search and execute normally.
 	core = newEditCore("cat dog\nline2\n")
-	startISearch(t, core, "cat")
+	startSearch(t, core, "cat")
 	res = editCommand(core, "line end")
 	if !res.OK || res.Command != "line end" {
 		t.Fatalf("line end command result mismatch: %+v", res)
@@ -365,7 +365,7 @@ func TestISearchExitOnPrefixesAndCommands(t *testing.T) {
 	}
 
 	core = newEditCore("cat dog cat\n")
-	startISearch(t, core, "cat")
+	startSearch(t, core, "cat")
 	res = editCommand(core, "search-exit")
 	if !res.OK || res.Command != "search-exit" {
 		t.Fatalf("search-exit command result mismatch: %+v", res)
@@ -387,7 +387,7 @@ func TestISearchExitOnPrefixesAndCommands(t *testing.T) {
 	// An unknown command error probe resolves no binding: search stays active
 	// with the same prompt text and point.
 	core = newEditCore("cat dog cat\n")
-	startISearch(t, core, "cat")
+	startSearch(t, core, "cat")
 	beforeText := curBuf(core).Text
 	beforePoint := curBuf(core).Point
 	res = editCommand(core, "no-such-command")
@@ -401,12 +401,12 @@ func TestISearchExitOnPrefixesAndCommands(t *testing.T) {
 	}
 }
 
-func TestISearchCaseFoldNoWrapAndLastQuery(t *testing.T) {
+func TestSearchCaseFoldNoWrapAndLastQuery(t *testing.T) {
 	t.Parallel()
 
-	// Bred isearch is case-insensitive literal search.
+	// Bred search is case-insensitive literal search.
 	core := newEditCore("Cat DOG cat bird CAT\n")
-	startISearch(t, core, "cAt")
+	startSearch(t, core, "cAt")
 	if curBuf(core).Point != 3 || !core.SearchHasMatch || core.SearchFailed ||
 		core.SearchMatchStart != 0 || core.SearchMatchEnd != 3 ||
 		core.PromptText != "cAt" {
@@ -444,7 +444,7 @@ func TestISearchCaseFoldNoWrapAndLastQuery(t *testing.T) {
 		core.PromptText != "" {
 		t.Fatalf("bare C-r did not start backward search: %+v core=%+v", res, core)
 	}
-	isearchType(core, "cat")
+	searchType(core, "cat")
 	if curBuf(core).Point != 8 || !core.SearchHasMatch || !core.SearchBackward ||
 		core.SearchMatchStart != 8 || core.SearchMatchEnd != 11 {
 		t.Fatalf("backward case-insensitive match mismatch point=%d match=%d..%d backward=%v",
@@ -468,7 +468,7 @@ func TestISearchCaseFoldNoWrapAndLastQuery(t *testing.T) {
 	// keep-point exit), skips a match starting at origin, and cancel does not
 	// overwrite the remembered query.
 	core = newEditCore("cat dog cat bird cat\n")
-	startISearch(t, core, "cat")
+	startSearch(t, core, "cat")
 	editKey(core, "Enter")
 	if core.SearchLastNeedle != "cat" || curBuf(core).Point != 3 {
 		t.Fatalf("accept did not remember search query: last=%q point=%d",
@@ -493,7 +493,7 @@ func TestISearchCaseFoldNoWrapAndLastQuery(t *testing.T) {
 	// Cancel does not overwrite the remembered query.
 	editCommand(core, "set-point", "0")
 	editKey(core, "C-s")
-	isearchType(core, "bird")
+	searchType(core, "bird")
 	editKey(core, "Escape")
 	if core.SearchLastNeedle != "cat" {
 		t.Fatalf("cancel overwrote last query: %q", core.SearchLastNeedle)
@@ -501,7 +501,7 @@ func TestISearchCaseFoldNoWrapAndLastQuery(t *testing.T) {
 	// Keep-point exit updates the remembered query.
 	editCommand(core, "set-point", "0")
 	editKey(core, "C-s")
-	isearchType(core, "bird")
+	searchType(core, "bird")
 	editKey(core, "C-f")
 	if core.SearchLastNeedle != "bird" {
 		t.Fatalf("keep-point exit did not update last query: %q", core.SearchLastNeedle)
@@ -520,7 +520,7 @@ func TestISearchCaseFoldNoWrapAndLastQuery(t *testing.T) {
 	// C-w add-word matches case-insensitively.
 	core = newEditCore("cat dog\n")
 	editKey(core, "C-s")
-	isearchType(core, "CAT")
+	searchType(core, "CAT")
 	editKey(core, "C-w")
 	if core.PromptText != "cat dog" || curBuf(core).Point != 7 ||
 		core.SearchMatchStart != 0 || core.SearchMatchEnd != 7 {

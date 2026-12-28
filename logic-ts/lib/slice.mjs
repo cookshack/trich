@@ -698,7 +698,7 @@ function echoSet(core, value, res) {
     addDiff(res, 'echo', valString(old), valString(next))
 }
 
-// Isearch parity with Electron Bred: literal search folds ASCII case and
+// Search parity with Electron Bred: literal search folds ASCII case and
 // never wraps past the buffer end.
 function foldByte(b) {
   return b >= 65 && b <= 90 ? b + 32 : b

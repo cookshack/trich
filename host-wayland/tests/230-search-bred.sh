@@ -4,11 +4,11 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# 230. Bred-style isearch presentation: icon search bar replacing the visible
-# "I-search:" status text, light highlight for all visible matches and strong
+# 230. Bred-style search presentation: icon search bar replacing the visible
+# search status text, light highlight for all visible matches and strong
 # inverse highlight for the current match, failed-search clearing, and
 # clickable previous/next/cancel/done icons.
-I_DIR="$TMP/isearch230"
+I_DIR="$TMP/search230"
 I_RT="$I_DIR/runtime"
 I_WORK="$I_DIR/work"
 I_SOCK="$I_RT/context.sock"
@@ -16,8 +16,8 @@ I_TOKEN="$I_RT/token"
 I_STEPS="$I_DIR/steps"
 mkdir -p "$I_RT" "$I_WORK" "$I_STEPS"
 chmod 700 "$I_RT"
-printf 'cat dog cat bird cat\nsecond line\n' >"$I_WORK/isearch.txt"
-touch -t 202001010000.00 "$I_WORK/isearch.txt"
+printf 'cat dog cat bird cat\nsecond line\n' >"$I_WORK/search.txt"
+touch -t 202001010000.00 "$I_WORK/search.txt"
 
 "$GO_WRAPPER" --service socket --runtime-dir "$I_RT" --work "$I_WORK" \
   --context-id ctx-host-i230 --role command --subscribe-queue 8 \
@@ -68,7 +68,7 @@ run_i230_host() {
 }
 
 cat >"$I_DIR/search.txt" <<'SCRIPT'
-open-file isearch.txt 1 1
+open-file search.txt 1 1
 key C-s
 text cat
 key Escape
@@ -76,7 +76,7 @@ SCRIPT
 run_i230_host search search.txt
 
 cat >"$I_DIR/next.txt" <<'SCRIPT'
-open-file isearch.txt 1 1
+open-file search.txt 1 1
 key C-s
 text cat
 key C-s
@@ -85,7 +85,7 @@ SCRIPT
 run_i230_host next next.txt
 
 cat >"$I_DIR/fail.txt" <<'SCRIPT'
-open-file isearch.txt 1 1
+open-file search.txt 1 1
 key C-s
 text cat
 text z
@@ -94,7 +94,7 @@ SCRIPT
 run_i230_host fail fail.txt
 
 cat >"$I_DIR/ci.txt" <<'SCRIPT'
-open-file isearch.txt 1 1
+open-file search.txt 1 1
 key C-s
 text CAT
 key Escape
@@ -102,7 +102,7 @@ SCRIPT
 run_i230_host ci ci.txt
 
 cat >"$I_DIR/nowrap.txt" <<'SCRIPT'
-open-file isearch.txt 1 1
+open-file search.txt 1 1
 key C-s
 text cat
 key C-s
@@ -113,7 +113,7 @@ SCRIPT
 run_i230_host nowrap nowrap.txt
 
 cat >"$I_DIR/prev.txt" <<'SCRIPT'
-open-file isearch.txt 1 1
+open-file search.txt 1 1
 key C-s
 text cat
 key Enter
@@ -123,42 +123,66 @@ key Escape
 SCRIPT
 run_i230_host prev prev.txt
 
-grep -q '^info host_isearch active=1 .* icon_count=4 .* query_len=3 query_cols=3 failed=0 has_match=1 match_start=0 match_end=3 backward=0 source=render$' \
+cat >"$I_DIR/back.txt" <<'SCRIPT'
+open-file search.txt 1 1
+key C-s
+text cat
+key C-r
+key Escape
+SCRIPT
+run_i230_host back back.txt
+
+grep -q '^info host_search_bar active=1 .* icon_count=4 .* query_len=3 query_cols=3 failed=0 has_match=1 match_start=0 match_end=3 backward=0 source=render$' \
   "$I_DIR/search.out" || {
   echo "test: 230 search bar geometry/match log missing (first match)" >&2
-  grep 'host_isearch' "$I_DIR/search.out" >&2 || true
+  grep 'host_search_bar' "$I_DIR/search.out" >&2 || true
   exit 1
 }
-grep -q '^info host_isearch active=1 .* query_len=3 query_cols=3 failed=0 has_match=1 match_start=8 match_end=11 backward=0 source=render$' \
+grep -q '^info host_search_bar active=1 .* query_len=3 query_cols=3 failed=0 has_match=1 match_start=8 match_end=11 backward=0 source=render$' \
   "$I_DIR/next.out" || {
   echo "test: 230 next-match search bar log missing" >&2
-  grep 'host_isearch' "$I_DIR/next.out" >&2 || true
+  grep 'host_search_bar' "$I_DIR/next.out" >&2 || true
   exit 1
 }
-grep -q '^info host_isearch active=1 .* query_len=4 query_cols=4 failed=1 has_match=0 .* source=render$' \
+grep -q '^info host_search_bar active=1 .* query_len=4 query_cols=4 failed=1 has_match=0 .* source=render$' \
   "$I_DIR/fail.out" || {
   echo "test: 230 failed-search log missing" >&2
-  grep 'host_isearch' "$I_DIR/fail.out" >&2 || true
+  grep 'host_search_bar' "$I_DIR/fail.out" >&2 || true
   exit 1
 }
-grep -q '^info host_isearch active=1 .* query_len=3 query_cols=3 failed=0 has_match=1 match_start=0 match_end=3 backward=0 source=render$' \
+grep -q '^info host_search_bar active=1 .* query_len=3 query_cols=3 failed=0 has_match=1 match_start=0 match_end=3 backward=0 source=render$' \
   "$I_DIR/ci.out" || {
   echo "test: 230 case-insensitive search match log missing" >&2
-  grep 'host_isearch' "$I_DIR/ci.out" >&2 || true
+  grep 'host_search_bar' "$I_DIR/ci.out" >&2 || true
   exit 1
 }
-grep -q '^info host_isearch active=1 .* query_len=3 query_cols=3 failed=1 has_match=0 .* source=render$' \
+grep -q '^info host_search_bar active=1 .* query_len=3 query_cols=3 failed=1 has_match=0 .* source=render$' \
   "$I_DIR/nowrap.out" || {
   echo "test: 230 no-wrap failed-search log missing" >&2
-  grep 'host_isearch' "$I_DIR/nowrap.out" >&2 || true
+  grep 'host_search_bar' "$I_DIR/nowrap.out" >&2 || true
   exit 1
 }
-grep -q '^info host_isearch active=1 .* query_len=3 query_cols=3 failed=0 has_match=1 match_start=8 match_end=11 backward=0 source=render$' \
+grep -q '^info host_search_bar active=1 .* query_len=3 query_cols=3 failed=0 has_match=1 match_start=8 match_end=11 backward=0 source=render$' \
   "$I_DIR/prev.out" || {
   echo "test: 230 double C-s previous-query search log missing" >&2
-  grep 'host_isearch' "$I_DIR/prev.out" >&2 || true
+  grep 'host_search_bar' "$I_DIR/prev.out" >&2 || true
   exit 1
 }
+grep -q '^info host_status text="search forward: cat' "$I_DIR/search.out" || {
+  echo "test: 230 forward search Bred-style status log missing" >&2
+  grep '^info host_status ' "$I_DIR/search.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_status text="search backward: cat' "$I_DIR/back.out" || {
+  echo "test: 230 backward search Bred-style status log missing" >&2
+  grep '^info host_status ' "$I_DIR/back.out" >&2 || true
+  exit 1
+}
+if grep -q 'I-search:' "$I_DIR"/*.out; then
+  echo "test: 230 legacy I-search wording leaked" >&2
+  grep 'I-search:' "$I_DIR"/*.out >&2 || true
+  exit 1
+fi
 if cmp -s "$I_STEPS/search/step-03.ppm" "$I_STEPS/next/step-04.ppm"; then
   echo "test: 230 repeat search did not move the current-match highlight" >&2
   exit 1
@@ -198,12 +222,12 @@ function countBand(im, y0, y1, rgb, x0, x1) {
 function geom(name) {
   const text = Fs.readFileSync(dir + '/' + name + '.out', 'utf8')
   const lines = text.split('\n').filter(l =>
-    l.startsWith('info host_isearch active=1 '))
-  if (!lines.length) fail(name + ' missing host_isearch active log')
+    l.startsWith('info host_search_bar active=1 '))
+  if (!lines.length) fail(name + ' missing host_search_bar active log')
   const line = lines[lines.length - 1]
   const get = re => {
     const m = line.match(re)
-    if (!m) fail(name + ' host_isearch field missing: ' + re + ' in ' + line)
+    if (!m) fail(name + ' host_search_bar field missing: ' + re + ' in ' + line)
     return Number(m[1])
   }
   return {
@@ -257,7 +281,7 @@ const cy = ((g.y + g.h / 2) / s).toFixed(3)
 const cx = i => ((g.icon0 + (g.icon1 - g.icon0) * i + g.icon_size / 2) / s)
   .toFixed(3)
 const script = [
-  'open-file isearch.txt 1 1',
+  'open-file search.txt 1 1',
   'key C-s',
   'text cat',
   'click-at ' + cx(1) + ' ' + cy,
@@ -271,45 +295,45 @@ Fs.writeFileSync(dir + '/pointer.txt', script.join('\n') + '\n')
 NODE
 
 run_i230_host pointer pointer.txt
-grep -q '^info host_isearch_pointer action=next hit=down source=pointer ' \
+grep -q '^info host_search_bar_pointer action=next hit=down source=pointer ' \
   "$I_DIR/pointer.out" || {
   echo "test: 230 pointer next icon click missing" >&2
-  grep 'host_isearch_pointer' "$I_DIR/pointer.out" >&2 || true
+  grep 'host_search_bar_pointer' "$I_DIR/pointer.out" >&2 || true
   exit 1
 }
-grep -q '^info host_isearch_pointer action=previous hit=up source=pointer ' \
+grep -q '^info host_search_bar_pointer action=previous hit=up source=pointer ' \
   "$I_DIR/pointer.out" || {
   echo "test: 230 pointer previous icon click missing" >&2
-  grep 'host_isearch_pointer' "$I_DIR/pointer.out" >&2 || true
+  grep 'host_search_bar_pointer' "$I_DIR/pointer.out" >&2 || true
   exit 1
 }
-grep -q '^info host_isearch_pointer action=done hit=done source=pointer ' \
+grep -q '^info host_search_bar_pointer action=done hit=done source=pointer ' \
   "$I_DIR/pointer.out" || {
   echo "test: 230 pointer done icon click missing" >&2
-  grep 'host_isearch_pointer' "$I_DIR/pointer.out" >&2 || true
+  grep 'host_search_bar_pointer' "$I_DIR/pointer.out" >&2 || true
   exit 1
 }
-grep -q '^info host_isearch_pointer action=done key=Enter ok=1 source=pointer$' \
+grep -q '^info host_search_bar_pointer action=done key=Enter ok=1 source=pointer$' \
   "$I_DIR/pointer.out" || {
   echo "test: 230 pointer done key action missing" >&2
-  grep 'host_isearch_pointer' "$I_DIR/pointer.out" >&2 || true
+  grep 'host_search_bar_pointer' "$I_DIR/pointer.out" >&2 || true
   exit 1
 }
-grep -q '^info host_isearch_pointer action=cancel hit=cancel source=pointer ' \
+grep -q '^info host_search_bar_pointer action=cancel hit=cancel source=pointer ' \
   "$I_DIR/pointer.out" || {
   echo "test: 230 pointer cancel icon click missing" >&2
-  grep 'host_isearch_pointer' "$I_DIR/pointer.out" >&2 || true
+  grep 'host_search_bar_pointer' "$I_DIR/pointer.out" >&2 || true
   exit 1
 }
-grep -q '^info host_isearch_pointer action=cancel key=C-g ok=1 source=pointer$' \
+grep -q '^info host_search_bar_pointer action=cancel key=C-g ok=1 source=pointer$' \
   "$I_DIR/pointer.out" || {
   echo "test: 230 pointer cancel key action missing" >&2
-  grep 'host_isearch_pointer' "$I_DIR/pointer.out" >&2 || true
+  grep 'host_search_bar_pointer' "$I_DIR/pointer.out" >&2 || true
   exit 1
 }
-grep -q '^info host_isearch active=0 ' "$I_DIR/pointer.out" || {
+grep -q '^info host_search_bar active=0 ' "$I_DIR/pointer.out" || {
   echo "test: 230 search bar inactive log after cancel missing" >&2
-  grep 'host_isearch' "$I_DIR/pointer.out" >&2 || true
+  grep 'host_search_bar' "$I_DIR/pointer.out" >&2 || true
   exit 1
 }
 if grep -Fq "$I_TOKEN_VALUE" "$I_DIR"/*.out "$I_DIR"/*.err "$I_DIR"/*.ppm; then
@@ -327,4 +351,4 @@ node "$AGENT_CLI" --socket "$I_SOCK" --token-file "$I_TOKEN" --role command \
 kill -TERM "$SVC_PID" 2>/dev/null || true
 wait "$SVC_PID" 2>/dev/null || true
 SVC_PID=""
-echo "test: PASS Bred-style isearch bar icons + all/current match highlights + pointer actions"
+echo "test: PASS Bred-style search bar icons + all/current match highlights + pointer actions"
