@@ -1068,10 +1068,21 @@ func renderExternalTailRows(ext *externalViewState, partsHaveRows bool) []viewRo
 	if ext.Reattach == "pending" {
 		addLine("reattach", "note", "Reattaching "+ext.SessionID+"...", nil)
 	}
+	if ext.NetStale {
+		addLine("net-stale", "note",
+			"Network changed — restarting this Code container on the next prompt (C-x i to interrupt)", nil)
+	}
 	if ext.Error != "" {
 		addLine("reattach-error", "error", "Error: "+ext.Error, nil)
 	}
-	addLine("status", "status", "Status: "+ext.Status, nil)
+	statusText := "Status: " + ext.Status
+	if ext.RetryAttempt > 0 || ext.RetryMessage != "" {
+		statusText = fmt.Sprintf("🔁 retry %d", ext.RetryAttempt)
+		if ext.RetryMessage != "" {
+			statusText += ": " + ext.RetryMessage
+		}
+	}
+	addLine("status", "status", statusText, nil)
 	return rows
 }
 
@@ -1102,6 +1113,9 @@ func externalTailKey(e *externalViewState, partsHaveRows bool) string {
 	writeStr("status", e.Status)
 	writeStr("error", e.Error)
 	writeStr("reattach", e.Reattach)
+	writeStr("retryAttempt", strconv.Itoa(e.RetryAttempt))
+	writeStr("retryMessage", e.RetryMessage)
+	writeStr("netStale", strconv.FormatBool(e.NetStale))
 	writeStr("promptActive", strconv.FormatBool(e.Prompt.Active))
 	writeStr("promptLast", e.Prompt.Last)
 	writeStr("promptLastID", e.Prompt.LastID)

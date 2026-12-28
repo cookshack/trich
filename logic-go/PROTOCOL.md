@@ -1246,6 +1246,19 @@ objects live in `layout` and `domain`:
   Code/subagent sessions with additive runtime `prompt_active` (omitted when
   false; true while `prompt.active`) so hosts can treat `busy`/`running`/
   `retry`/`prompt_active` as busy; neither field is persisted in restore.
+- Provider retries are transient status, not transcript: `session.retry.scheduled`
+  and `session.status` `retry` update additive `external.retry_attempt` /
+  `external.retry_message` (replaced in place, cleared by real transcript work,
+  idle/error/interrupt, never persisted to restore). The Code tail renders one
+  status line `🔁 retry N: <message>` instead of permanent `retry attempt N`
+  rows.
+- Host network identity is watched by the service (2s poll, non-container
+  interfaces, persisted under the runtime dir). A changed fingerprint marks
+  container-backed Code views `external.net_stale:true` and renders a
+  `Network changed ... (C-x i to interrupt)` note. A stale container's next
+  `code-prompt`/`code-steer` (or `code-interrupt`) stops/removes it and starts a
+  fresh container from the saved supervisor spec (data/session store preserved),
+  queues the prompt, reattaches, and clears `net_stale`.
 - External identity: `external.session_id`, `parent_session_id`, `lane`
   (`main`|`subagent`), `lane_kind` (`main`|`call`|`adopt`), `title`, `agent`,
   additive `model`/`provider`/`variant` (omitted when absent; populated from

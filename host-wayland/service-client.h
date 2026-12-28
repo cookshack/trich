@@ -432,6 +432,9 @@ typedef struct {
   char *ext_title;
   char *reattach;
   char *error;
+  int retry_attempt;
+  char *retry_message;
+  int net_stale;
   char *pending_permission;
   char *pending_question;
   char *pending_question_title;

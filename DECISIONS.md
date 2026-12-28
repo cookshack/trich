@@ -522,6 +522,20 @@ navigation contract, using the owner-approved hybrid D with pragmatic staging:
   omnisearch handoff. No new runtime dependency is required for basic
   navigation.
 
+## Code retry status and network-change container staleness
+
+- Provider retry events are transient UI status (`external.retry_attempt` /
+  `retry_message`, rendered as one `🔁 retry N: reason` status line), not
+  permanent transcript parts; real work/idle/interrupt clears them.
+- Docker containers bake `/etc/resolv.conf` at start, so a host network change
+  (suspend/resume, Wi-Fi/VPN switch) can leave a Code container retrying
+  unreachable DNS for up to opencode's 1-hour window. The service watches host
+  network identity (non-container interfaces, persisted runtime fingerprint),
+  marks container-backed views `net_stale` with an interrupt hint, and on the
+  next `code-prompt`/`code-steer` (or `code-interrupt`) restarts the container
+  fresh from its saved supervisor spec (`trich-opencode restart`) while
+  preserving the data/session store, then reattaches and sends queued prompts.
+
 ## Open questions
 
 - Q2: **resolved by D16** — Go logic layer, C slice kept as baseline/reference.

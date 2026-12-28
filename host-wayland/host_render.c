@@ -13900,6 +13900,20 @@ static void host_code_draw_status_row(Host *h, ShmBuffer *b,
                     ae->prompt_active);
   char model[256];
 
+  if (ae && ae->retry_attempt > 0) {
+    char retry[1024];
+
+    if (ae->retry_message && ae->retry_message[0])
+      snprintf(retry, sizeof(retry), "\xf0\x9f\x94\x81 retry %d: %s",
+               ae->retry_attempt, ae->retry_message);
+    else
+      snprintf(retry, sizeof(retry), "\xf0\x9f\x94\x81 retry %d",
+               ae->retry_attempt);
+    draw_text_run(h, b, retry, strlen(retry), (double)text_x0, baseline,
+                  text_x0, row_y, text_x1, row_y + h->line_h,
+                  pal->syntax[SYN_TYPE], 0);
+    return;
+  }
   if (busy) {
     /* Bred `.code-under-busy`: the real 🌊 emoji (U+1F30A, 2 cells) at the
      * left of the busy status strip instead of the old procedural wave lines.

@@ -537,6 +537,13 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   `TestRestoreCodeThinkingPerBufferRoundtrip` covers per-view restore roundtrip
   and invalid-value repair.
 
+- `tests/224-code-retry-status.sh` — Code provider retry status:
+  `session.retry.scheduled` attempts 2/3 render one replaced
+  `🔁 retry 3: <reason>` status line (no `retry attempt` transcript rows,
+  bounded line count), `session.status` retry updates the fields, real
+  `session.text.*` output clears retry, and host `service_external` logs
+  `retry_attempt=3`/`0`. `logic-go` tests cover retry replace/clear and the
+  network-change watcher/stale-container restart path.
 
 ## Native Calendar utility view coverage (todo 220)
 

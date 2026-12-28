@@ -917,6 +917,7 @@ static void entry_clear(ServiceViewEntry *e) {
   free(e->ext_title);
   free(e->reattach);
   free(e->error);
+  free(e->retry_message);
   free(e->pending_permission);
   free(e->pending_question);
   free(e->pending_question_title);
@@ -2143,6 +2144,9 @@ static void parse_view_entries(ServiceView *v, const JVal *arr) {
         e->ext_title = dup_json_str(ext, "title");
         e->reattach = dup_json_str(ext, "reattach");
         e->error = dup_json_str(ext, "error");
+        e->retry_attempt = (int)jint(ext, "retry_attempt", 0);
+        e->retry_message = dup_json_str(ext, "retry_message");
+        e->net_stale = jbool(ext, "net_stale", 0);
         if (perm && perm->kind == J_OBJ)
           e->pending_permission = dup_json_str(perm, "id");
         if (question && question->kind == J_OBJ) {

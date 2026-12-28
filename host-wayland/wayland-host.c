@@ -564,7 +564,8 @@ static void host_log_service_view(Host *h) {
           printf("info service_external view=%s session=%s parent=%s lane=%s "
                  "lane_kind=%s status=%s permission=%s prompt_active=%d "
                  "prompt_queued=%d prompt_last=\"%s\" surface=%s lines=%d "
-                 "reattach=%s error=\"%s\" question=%s question_title=\"%s\" "
+                 "reattach=%s error=\"%s\" retry_attempt=%d net_stale=%d "
+                 "question=%s question_title=\"%s\" "
                  "question_fields=%d question_options=%d%s%s\n",
                  e->id ? e->id : "", e->session_id ? e->session_id : "",
                  e->parent_session_id ? e->parent_session_id : "",
@@ -574,6 +575,7 @@ static void host_log_service_view(Host *h) {
                  e->prompt_active, e->prompt_queued, pl,
                  e->surface ? e->surface : "", e->n_lines,
                  e->reattach ? e->reattach : "", errbuf,
+                 e->retry_attempt, e->net_stale,
                  e->pending_question ? e->pending_question : "", qtitle,
                  e->pending_question_data.n_fields, qoptions, codecfg,
                  wsuffix);

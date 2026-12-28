@@ -526,6 +526,13 @@ type contextService struct {
 	supervisor             *supervisorClient
 	containers             map[string]*containerBuffer
 	containerEvents        chan containerEvent
+	runtimeDir             string
+	netEvents              chan []string
+	netFingerprint         []string
+	netFingerprintSet      bool
+	netFingerprintFn       func() []string
+	netWatchInterval       time.Duration
+	netWatchStarted        bool
 	nextContainerID        int
 	profileConfig          *ProfileConfig
 	shellEvents            chan shellEvent
@@ -618,6 +625,7 @@ func newContextService(core *SliceCore, ioc serviceIO, contextID, role string, q
 		worktreeID:             "workspace-0",
 		containers:             make(map[string]*containerBuffer),
 		containerEvents:        make(chan containerEvent, 128),
+		netEvents:              make(chan []string, 1),
 		shellEvents:            make(chan shellEvent, 256),
 		searchEvents:           make(chan workspaceSearchEvent, 32),
 		searchJobs:             make(map[string]*workspaceSearchJob),
@@ -2204,6 +2212,7 @@ func ProtocolRunV1(workArg *string, contextID, role string, queueBound int, requ
 		fmt.Fprintf(os.Stderr, "trich-slice: opencode adapter: %s\n", StrerrorLike(err))
 		return 2
 	}
+	svc.startNetworkWatch()
 	svc.configureContainers(ocOpts)
 	defer svc.closeAdapters()
 	svc.initDirWatchSignatures()
@@ -2238,6 +2247,8 @@ loop:
 			svc.handleExternalEventBatch()
 		case cev := <-svc.containerEvents:
 			svc.handleContainerEvent(cev)
+		case fp := <-svc.netEvents:
+			svc.handleNetworkChanged(fp)
 		case sev := <-svc.shellEvents:
 			svc.handleShellEvent(sev)
 		case sev := <-svc.searchEvents:

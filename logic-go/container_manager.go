@@ -149,39 +149,42 @@ func validateLoopbackURL(raw string) (string, error) {
 }
 
 type containerBuffer struct {
-	BufferID     string
-	WorkspaceID  string
-	AdapterID    string
-	DisplayName  string
-	WorkRel      string
-	WorkAbs      string
-	Mounts       []containerMount
-	MountsHash   string
-	MountRefs    []string
-	Container    string
-	ContainerID  string
-	Runtime      string
-	Version      string
-	SessionID    string
-	Placeholder  string
-	ViewID       string
-	ViewIDs      []string
-	SessionIDs   []string
-	ContainerRef string
-	Title        string
-	Agent        string
-	Model        string
-	Provider     string
-	Variant      string
-	Pending      bool
-	Creating     bool
-	State        string
-	ErrorMsg     string
-	Secrets      []string
-	Prompts      []containerPendingPrompt
-	closed       bool
-	cancel       context.CancelFunc
-	opDone       chan struct{}
+	BufferID       string
+	WorkspaceID    string
+	AdapterID      string
+	DisplayName    string
+	WorkRel        string
+	WorkAbs        string
+	Mounts         []containerMount
+	MountsHash     string
+	MountRefs      []string
+	Container      string
+	ContainerID    string
+	Runtime        string
+	Version        string
+	SessionID      string
+	Placeholder    string
+	ViewID         string
+	ViewIDs        []string
+	SessionIDs     []string
+	ContainerRef   string
+	Title          string
+	Agent          string
+	Model          string
+	Provider       string
+	Variant        string
+	Pending        bool
+	Creating       bool
+	State          string
+	ErrorMsg       string
+	Secrets        []string
+	Prompts        []containerPendingPrompt
+	NetStale       bool
+	NetFingerprint string
+	Restarting     bool
+	closed         bool
+	cancel         context.CancelFunc
+	opDone         chan struct{}
 }
 
 type containerPendingPrompt struct {
@@ -641,6 +644,7 @@ func (s *contextService) handleContainerCreate(req *JsonVal, id any, audit *audi
 	cfg := s.containerCfg
 	done := make(chan struct{})
 	entry.opDone = done
+	entry.NetFingerprint = s.networkFingerprintKey()
 	go func() {
 		defer close(done)
 		supReq := containerSupervisorRequest{
@@ -944,7 +948,12 @@ func (s *contextService) handleContainerEvent(ev containerEvent) {
 		s.handleContainerSessionDone(e, ev)
 	case "resume_done":
 		s.handleContainerResumeDone(e, ev)
+	case "restart_done":
+		s.handleContainerResumeDone(e, ev)
 	case "resume_fail":
+		s.failContainerBuffer(e, ev.Message, true)
+	case "restart_fail":
+		e.Restarting = false
 		s.failContainerBuffer(e, ev.Message, true)
 	}
 }
@@ -1056,6 +1065,110 @@ func (s *contextService) createContainerSession(adapter OpenCodeAdapter, title, 
 	return res, nil
 }
 
+// finishContainerNetworkState clears stale markers only when the container
+// was started under the current host network identity; a network change while
+// it was starting leaves it stale for the next restart.
+func (s *contextService) finishContainerNetworkState(e *containerBuffer) bool {
+	if e == nil {
+		return false
+	}
+	if e.NetFingerprint == "" || !s.netFingerprintSet {
+		e.NetFingerprint = s.networkFingerprintKey()
+		return s.clearContainerNetStale(e)
+	}
+	if e.NetFingerprint != s.networkFingerprintKey() {
+		return s.markContainerNetStale(e)
+	}
+	return s.clearContainerNetStale(e)
+}
+
+func (s *contextService) sendContainerPendingPrompts(e *containerBuffer, sid string) bool {
+	if e == nil || len(e.Prompts) == 0 {
+		return false
+	}
+	rec := s.vm.byID[e.ViewID]
+	if entry := s.adapterEntryForID(e.AdapterID); entry != nil && entry.Adapter != nil {
+		appliedPrompt := false
+		for _, pending := range e.Prompts {
+			res, perr := entry.Adapter.Prompt(sid, pending.Text, pending.Delivery)
+			if perr != nil {
+				if rec != nil && rec.External != nil {
+					rec.External.Prompt.Active = false
+					rec.External.Error = "queued prompt failed: " + s.sanitizeContainerError(perr.Error())
+					rec.External.refreshDerived()
+				}
+				break
+			}
+			appliedPrompt = true
+			if rec != nil && rec.External != nil {
+				applyExternalPromptStarted(rec.External, pending.Delivery, pending.Text, res.SubmissionID)
+				rec.External.clearRetry()
+			}
+		}
+		if rec != nil && rec.External != nil {
+			rec.External.refreshDerived()
+			if appliedPrompt {
+				s.pinCodeViewBottom(rec.ID)
+			}
+		}
+	}
+	e.Prompts = nil
+	return true
+}
+
+// beginContainerRestart replaces a stale container with a fresh one from the
+// saved supervisor spec (session store/data survive), reattaching the same
+// sessions and then sending any queued prompts.
+func (s *contextService) beginContainerRestart(e *containerBuffer) bool {
+	if s == nil || e == nil || e.closed || e.Restarting || e.Pending ||
+		s.supervisor == nil || !s.supervisor.available() {
+		return false
+	}
+	e.Restarting = true
+	e.State = "restarting"
+	e.NetFingerprint = s.networkFingerprintKey()
+	s.removeDynamicAdapter(e.AdapterID)
+	wait := e.opDone
+	if e.cancel != nil {
+		e.cancel()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	e.cancel = cancel
+	done := make(chan struct{})
+	e.opDone = done
+	supervisor := s.supervisor
+	cfg := s.containerCfg
+	go func() {
+		defer close(done)
+		if wait != nil {
+			select {
+			case <-wait:
+			case <-s.stopCh:
+				return
+			}
+		}
+		supReq := containerSupervisorRequest{
+			Schema:      "trich-opencode-buffer-request/v1",
+			Action:      "restart",
+			Runtime:     supervisor.runtimeDir(),
+			RuntimeKind: cfg.runtimeKind,
+			ContextID:   s.contextID,
+			BufferID:    e.BufferID,
+			WorkspaceID: e.WorkspaceID,
+			Work:        e.WorkAbs,
+			Mounts:      e.Mounts,
+			MountsHash:  e.MountsHash,
+			Image:       cfg.image,
+		}
+		resp, serr := supervisor.invoke(ctx, "restart", supReq)
+		select {
+		case s.containerEvents <- containerEvent{Kind: "restart_done", Entry: e, Resp: resp, SupErr: serr}:
+		case <-s.stopCh:
+		}
+	}()
+	return true
+}
+
 func (s *contextService) handleContainerSessionDone(e *containerBuffer, ev containerEvent) {
 	e.Creating = false
 	if ev.Err != nil {
@@ -1110,32 +1223,12 @@ func (s *contextService) handleContainerSessionDone(e *containerBuffer, ev conta
 		rec.Title = "Code: " + effTitle
 		rec.Surface = "code-session"
 	}
-	if len(e.Prompts) > 0 {
-		if entry := s.adapterEntryForID(e.AdapterID); entry != nil && entry.Adapter != nil {
-			appliedPrompt := false
-			for _, pending := range e.Prompts {
-				res, perr := entry.Adapter.Prompt(sid, pending.Text, pending.Delivery)
-				if perr != nil {
-					if rec != nil && rec.External != nil {
-						rec.External.Prompt.Active = false
-						rec.External.Error = "queued prompt failed: " + s.sanitizeContainerError(perr.Error())
-						rec.External.refreshDerived()
-					}
-					break
-				}
-				appliedPrompt = true
-				if rec != nil && rec.External != nil {
-					applyExternalPromptStarted(rec.External, pending.Delivery, pending.Text, res.SubmissionID)
-				}
-			}
-			if rec != nil && rec.External != nil {
-				rec.External.refreshDerived()
-				if appliedPrompt {
-					s.pinCodeViewBottom(rec.ID)
-				}
-			}
-		}
-		e.Prompts = nil
+	s.finishContainerNetworkState(e)
+	if e.NetStale && s.beginContainerRestart(e) {
+		// The host network changed while this container was starting: replace
+		// it before delivering prompts so they use the current resolver.
+	} else {
+		s.sendContainerPendingPrompts(e, sid)
 	}
 	e.SessionIDs = []string{sid}
 	s.seq++
@@ -1222,6 +1315,7 @@ func (s *contextService) failContainerBuffer(e *containerBuffer, msg string, pub
 	}
 	e.Pending = false
 	e.Creating = false
+	e.Restarting = false
 	e.Prompts = nil
 	e.State = "error"
 	e.ErrorMsg = clean
@@ -1447,6 +1541,7 @@ func (s *contextService) scheduleRestoredContainers() {
 		}
 		entry.ViewIDs = viewIDs
 		entry.SessionIDs = sessionIDs
+		entry.NetFingerprint = s.networkFingerprintKey()
 		s.containers[bufferID] = entry
 		ctx, cancel := context.WithCancel(context.Background())
 		entry.cancel = cancel
@@ -1479,6 +1574,7 @@ func (s *contextService) scheduleRestoredContainers() {
 }
 
 func (s *contextService) handleContainerResumeDone(e *containerBuffer, ev containerEvent) {
+	e.Restarting = false
 	if ev.SupErr != nil {
 		s.failContainerBuffer(e, ev.SupErr.message, true)
 		return
@@ -1516,6 +1612,7 @@ func (s *contextService) handleContainerResumeDone(e *containerBuffer, ev contai
 		return
 	}
 	s.ensureExtEvents()
+	s.finishContainerNetworkState(e)
 	sessions := []string{}
 	seen := map[string]bool{}
 	placeholders := []*serviceViewRec{}
@@ -1589,6 +1686,14 @@ func (s *contextService) handleContainerResumeDone(e *containerBuffer, ev contai
 		// Register restored sessions too when both kinds exist.
 		if len(sessions) == 0 {
 			s.scheduleAdapterReattachTimeout(e.AdapterID)
+		}
+	}
+	if len(e.Prompts) > 0 {
+		// Restart/reattach queued prompts against the existing main session.
+		if len(sessions) > 0 {
+			s.sendContainerPendingPrompts(e, sessions[0])
+		} else if len(placeholders) == 0 {
+			e.Prompts = nil
 		}
 	}
 	s.seq++

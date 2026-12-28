@@ -665,6 +665,15 @@ type externalViewState struct {
 	Prompt            externalPromptPayload `json:"prompt"`
 	LastTokens        int64                 `json:"last_tokens,omitempty"`
 	ContextLimit      int64                 `json:"context_limit,omitempty"`
+	// Transient provider retry state (opencode session.retry.scheduled /
+	// session.status retry). Displayed in the Code status strip, not as
+	// permanent transcript rows, and never persisted to restore.
+	RetryAttempt int    `json:"retry_attempt,omitempty"`
+	RetryMessage string `json:"retry_message,omitempty"`
+	// NetStale marks a container-backed view whose container was spawned
+	// under an older host network identity (Docker bakes /etc/resolv.conf at
+	// container start). Cleared when the container is respawned.
+	NetStale bool `json:"net_stale,omitempty"`
 
 	contextModelKey string
 	adapterRef      string
@@ -845,6 +854,9 @@ func (e *externalViewState) upsertPart(id, typ string, created int64) *externalP
 	if e.partIdx == nil {
 		e.partIdx = make(map[string]int)
 	}
+	// Real transcript work (text/tool/reasoning/note/inbox) proves a pending
+	// retry wait is over (Bred clearRetry); drop the transient status.
+	e.clearRetry()
 	if idx, ok := e.partIdx[id]; ok && idx >= 0 && idx < len(e.Parts) {
 		return e.Parts[idx]
 	}
@@ -1411,6 +1423,19 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 			changed = extSetIdle(ext, false) || changed
 		case "retry":
 			changed = extSetBusy(ext) || changed
+			attempt := GetInt(status, "attempt")
+			msg := GetStr(status, "message")
+			if msg == "" {
+				if em, ok := MapGet(status, "error"); ok {
+					msg = ErrorText(em)
+				}
+			}
+			msg = cleanRetryMessage(msg)
+			if ext.RetryAttempt != attempt || ext.RetryMessage != msg {
+				ext.RetryAttempt = attempt
+				ext.RetryMessage = msg
+				changed = true
+			}
 		default:
 			if st != "" && ext.Status != st {
 				ext.Status = st
@@ -1429,6 +1454,9 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 	case "session.execution.failed":
 		rec = s.existingOrMain(adapterID, sessionID)
 		ext := rec.External
+		if ext.clearRetry() {
+			changed = true
+		}
 		if msg := ErrorText(data["error"]); msg != "" {
 			ext.Error = msg
 			part := ext.upsertPart("error:"+ext.SessionID, "error", ev.Created)
@@ -1527,15 +1555,17 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		rec = s.existingOrMain(adapterID, sessionID)
 		ext := rec.External
 		attempt := GetInt(data, "attempt")
-		part := ext.upsertPart(fmt.Sprintf("retry:%d", attempt), "retry", ev.Created)
 		msg := ""
 		if em, ok := MapGet(data, "error"); ok {
 			msg = ErrorText(em)
 		}
-		part.Text = fmt.Sprintf("retry attempt %d", attempt)
-		part.Error = msg
-		ext.touchPart(part)
-		changed = true
+		msg = cleanRetryMessage(msg)
+		changed = extSetBusy(ext) || changed
+		if ext.RetryAttempt != attempt || ext.RetryMessage != msg {
+			ext.RetryAttempt = attempt
+			ext.RetryMessage = msg
+			changed = true
+		}
 	case "session.text.started":
 		rec = s.existingOrMain(adapterID, sessionID)
 		mid := GetStr(data, "assistantMessageID")
@@ -2370,6 +2400,25 @@ func (s *contextService) finishChildLane(adapterID string, part *externalPart, s
 	}
 }
 
+func cleanRetryMessage(msg string) string {
+	msg = strings.TrimSpace(msg)
+	if msg == "" {
+		return ""
+	}
+	// Status strip is single-line and bounded; keep the reason readable.
+	msg = strings.Join(strings.Fields(msg), " ")
+	return TruncBytes(msg, 500)
+}
+
+func (e *externalViewState) clearRetry() bool {
+	if e == nil || (e.RetryAttempt == 0 && e.RetryMessage == "") {
+		return false
+	}
+	e.RetryAttempt = 0
+	e.RetryMessage = ""
+	return true
+}
+
 func extSetBusy(e *externalViewState) bool {
 	if e == nil {
 		return false
@@ -2378,7 +2427,7 @@ func extSetBusy(e *externalViewState) bool {
 	if e.Lane == "subagent" {
 		status = "running"
 	}
-	changed := false
+	changed := e.clearRetry()
 	if e.Status != status {
 		e.Status = status
 		changed = true
@@ -2398,7 +2447,7 @@ func extSetIdle(e *externalViewState, interrupted bool) bool {
 	if e == nil {
 		return false
 	}
-	changed := false
+	changed := e.clearRetry()
 	if interrupted {
 		if !e.stopped {
 			e.stopped = true

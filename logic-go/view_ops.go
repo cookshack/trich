@@ -2394,6 +2394,96 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 			return
 		}
 	}
+	if ext.BufferID != "" {
+		if entry := s.containerEntry(ext.BufferID); entry != nil {
+			if op == "code-prompt" || op == "code-steer" {
+				if entry.NetStale || entry.Restarting {
+					textV := jsonGet(req, "text")
+					if textV == nil || textV.Kind != JSONString || textV.Str == "" {
+						s.respondError(id, "invalid_request", op+" needs a non-empty string text", audit, nil)
+						return
+					}
+					if len(textV.Str) > 65536 {
+						s.respondError(id, "invalid_request", "prompt text is too large", audit, nil)
+						return
+					}
+					delivery := codePromptDelivery(ext, op)
+					if op == "code-prompt" || entry.Restarting {
+						delivery = "queue"
+					}
+					entry.Prompts = append(entry.Prompts, containerPendingPrompt{Text: textV.Str, Delivery: delivery})
+					if !entry.Restarting && !s.beginContainerRestart(entry) {
+						if !entry.Pending {
+							entry.Prompts = entry.Prompts[:len(entry.Prompts)-1]
+							s.respondError(id, "supervisor_unavailable",
+								"container supervisor is not available", audit,
+								map[string]any{"op": op, "session_id": sid, "no_mutation": true})
+							return
+						}
+					}
+					ext.Error = ""
+					ext.clearRetry()
+					if op == "code-prompt" {
+						ext.Prompt.Last = textV.Str
+						ext.Prompt.LastID = ""
+						ext.Prompt.Active = true
+						if ext.Lane == "subagent" {
+							if ext.Status != "running" {
+								ext.Status = "running"
+							}
+						} else if ext.Status != "busy" {
+							ext.Status = "busy"
+						}
+					} else {
+						applyExternalPromptStarted(ext, delivery, textV.Str, "")
+					}
+					ext.refreshDerived()
+					s.pinCodeViewBottom(rec.ID)
+					s.seq++
+					snap := s.makeSnapshot(audit)
+					fields := map[string]any{
+						"ok": true, "view": s.snapView(&snap), "view_id": rec.ID,
+						"adapter": entry.DisplayName, "adapter_id": entry.AdapterID,
+						"action":     "session." + delivery + ".pending",
+						"session_id": sid, "pending": true,
+						"container_restart": "network_change",
+					}
+					s.respond(id, fields, audit)
+					s.publish(snap)
+					return
+				}
+			}
+			if op == "code-interrupt" && (entry.Restarting ||
+				(entry.NetStale && !entry.Pending)) {
+				restarted := true
+				if !entry.Restarting {
+					restarted = s.beginContainerRestart(entry)
+				}
+				if restarted {
+					ext.stopped = true
+					if ext.Lane == "subagent" {
+						ext.Status = "stopped"
+					} else {
+						ext.Status = "idle"
+					}
+					ext.Prompt.Active = false
+					ext.Error = ""
+					ext.clearRetry()
+					ext.refreshDerived()
+					s.seq++
+					snap := s.makeSnapshot(audit)
+					s.respond(id, map[string]any{
+						"ok": true, "view": s.snapView(&snap), "view_id": rec.ID,
+						"adapter": entry.DisplayName, "adapter_id": entry.AdapterID,
+						"action": "code.interrupt", "session_id": sid,
+						"interrupted": true, "container_restart": "network_change",
+					}, audit)
+					s.publish(snap)
+					return
+				}
+			}
+		}
+	}
 	adapterEntry, code, msg := s.adapterForRec(rec, op)
 	if adapterEntry == nil {
 		fields := map[string]any{"op": op, "session_id": sid}
@@ -2438,6 +2528,7 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 					ext.Status = "idle"
 				}
 				ext.Prompt.Active = false
+				ext.clearRetry()
 			}
 		}
 	case "code-permission":

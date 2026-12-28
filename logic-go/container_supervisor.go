@@ -365,6 +365,13 @@ func (c *supervisorClient) buildArgs(action string, req containerSupervisorReque
 		if c.cfg.mountsExtra != "" {
 			args = append(args, "--extra-json", c.cfg.mountsExtra)
 		}
+	case "restart":
+		args = append(args, "restart")
+		args = withRuntime(args)
+		args = append(args,
+			"--buffer-id", req.BufferID,
+			"--workspace-id", req.WorkspaceID,
+			"--json")
 	case "stop", "status":
 		args = append(args, action)
 		args = withRuntime(args)

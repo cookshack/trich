@@ -111,6 +111,10 @@ commands:
         per-buffer: reuse running container, or restart from saved server.json
         spec (fresh password, exact saved work/mounts/ro/data/worktree/image/
         runtime/entrypoint/port); no work/mounts flags needed
+  restart [options] [--json]
+        per-buffer: stop/remove the container and start a fresh one from the
+        saved server.json spec (used after a host network change; data/session
+        store preserved)
   candidates --cwd DIR [--extra JSON|--extra-json FILE] [--home DIR] [--json]
         read-only list of Trich-style mount candidates and defaultSelection
   prune [--runtime DIR] [--context-id ID] [--json]
@@ -1050,6 +1054,7 @@ function buildBufferConfig(o) {
     },
     providers: {
       goat: { settings: { headerTimeout: 60000, chunkTimeout: 60000 } },
+      ollama: { settings: { headerTimeout: 60000 } },
       openrouter: { settings: { headerTimeout: 60000 } },
       deepinfra: { settings: { headerTimeout: 60000 } },
       synthetic: { settings: { headerTimeout: 60000 } },
@@ -1943,6 +1948,7 @@ function buildConfig(work, worktreeDir) {
     },
     providers: {
       goat: { settings: { headerTimeout: 60000, chunkTimeout: 60000 } },
+      ollama: { settings: { headerTimeout: 60000 } },
       openrouter: { settings: { headerTimeout: 60000 } },
       deepinfra: { settings: { headerTimeout: 60000 } },
       synthetic: { settings: { headerTimeout: 60000 } },
@@ -5735,7 +5741,7 @@ async function resumeCmdLocked(opts, runtime, ident) {
                          + ' exists but is not owned by this runtime/context/buffer '
                          + '(foreign or mismatched labels); refusing to resume it',
                          2, 'refused')
-    if (info.running) {
+    if (info.running && opts.restart !== 1) {
       const port = await discoverPort(rt, meta.container)
       const url = 'http://127.0.0.1:' + String(port)
       const password = readPassword(metadataDir)
@@ -5787,18 +5793,31 @@ async function resumeCmdLocked(opts, runtime, ident) {
       }
     }
     const placeholder = prepareResumeStart(meta, metadataDir)
+    if (info.running) {
+      const stop = runRuntime(rt.path, [ 'stop', '-t', '2', meta.container ], { timeoutMs: 15000 })
+
+      if (stop.status != 0) {
+        const after = inspectContainer(rt, meta.container)
+
+        if (after.exists && after.running)
+          throw new CliError('failed to stop container ' + meta.container + ': '
+                             + (runtimeTail(stop) || 'no output'), 1, 'refused')
+      }
+    }
     const rm = runRuntime(rt.path, [ 'rm', '-f', meta.container ], { timeoutMs: 15000 })
 
     if (rm.status != 0) {
       const after = inspectContainer(rt, meta.container)
 
       if (after.exists)
-        throw new CliError('failed to remove stale owned container ' + meta.container
+        throw new CliError('failed to remove ' + (opts.restart === 1 ? '' : 'stale ')
+                           + 'owned container ' + meta.container
                            + ': ' + runtimeTail(rm), 1, 'refused')
     }
     ensureLogFile(metadataDir)
     logLine(Path.join(metadataDir, 'opencode.log'),
-            'stale container cleaned for ' + expected + ' buffer=' + meta.buffer_id)
+            (opts.restart === 1 ? 'restarting container=' : 'stale container cleaned for ')
+            + expected + ' buffer=' + meta.buffer_id)
     return await startBufferFromResumeSpec(meta, rt, runtime, metadataDir, placeholder)
   }
   const placeholder = prepareResumeStart(meta, metadataDir)
@@ -5818,6 +5837,10 @@ async function resumeCmd(opts) {
       return emitResumeError(opts, err)
     throw err
   }
+}
+
+async function restartCmd(opts) {
+  return await resumeCmd({ ...opts, restart: 1 })
 }
 
 function candidatesCmd(opts) {
@@ -6281,12 +6304,12 @@ async function main(argv) {
       Process.stdout.write(usage())
       return 0
     }
-    if ([ 'ensure', 'start', 'up', 'resume', 'candidates', 'prune',
+    if ([ 'ensure', 'start', 'up', 'resume', 'restart', 'candidates', 'prune',
           'status', 'stop', 'logs' ].includes(args[0]) == false)
       throw new CliError('unknown buffer subcommand: ' + args[0] + ' (see --help)', 2)
     command = args.shift()
   }
-  else if ([ 'run', 'ensure', 'start', 'up', 'resume', 'candidates', 'prune',
+  else if ([ 'run', 'ensure', 'start', 'up', 'resume', 'restart', 'candidates', 'prune',
              'status', 'stop', 'stop-all', 'logs' ].includes(args[0])) {
     command = args.shift()
   }
@@ -6313,6 +6336,13 @@ async function main(argv) {
     if (parsed.help)
       return 0
     return await resumeCmd(parsed.opts)
+  }
+  if (command == 'restart') {
+    const parsed = parseOrHelp(a => parseContainerArgs(a, 'restart'), args)
+
+    if (parsed.help)
+      return 0
+    return await restartCmd(parsed.opts)
   }
   if (command == 'candidates') {
     const parsed = parseOrHelp(parseCandidatesArgs, args)

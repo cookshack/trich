@@ -629,6 +629,7 @@ func runSocketService(opts SocketServiceOptions, hook *socketLifecycleHook) int 
 	svc.requireToken = true
 	svc.authToken = token
 	svc.stdio = &clientState{role: opts.Role, transport: "stdio", strictRole: true}
+	svc.runtimeDir = runtimeDir
 	svc.restorePath = opts.RestorePath
 	svc.restoreSkipped = opts.NoRestore && opts.RestorePath != ""
 	svc.reattachDelay = time.Duration(opts.ReattachDelayMs) * time.Millisecond
@@ -678,6 +679,7 @@ func runSocketService(opts SocketServiceOptions, hook *socketLifecycleHook) int 
 		fmt.Fprintf(os.Stderr, "trich-slice: %s\n", msg)
 		return 2
 	}
+	svc.startNetworkWatch()
 	svc.configureContainers(opts.OCOpts)
 	defer svc.closeAdapters()
 	svc.initDirWatchSignatures()
@@ -807,6 +809,8 @@ loop:
 			svc.handleExternalEventBatch()
 		case cev := <-svc.containerEvents:
 			svc.handleContainerEvent(cev)
+		case fp := <-svc.netEvents:
+			svc.handleNetworkChanged(fp)
 		case sev := <-svc.shellEvents:
 			svc.handleShellEvent(sev)
 		case sev := <-svc.searchEvents:

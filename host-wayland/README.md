@@ -1858,7 +1858,11 @@ Code buffers on their own mode (splits of the same view share it). The mode is
 persisted per view in the service/restore file and survives both a fresh host
 attaching to a live service and a full service restart; a new host seeds its
 per-buffer cache from the service view rather than resetting Code buffers to
-`mid`. Tool rows anchor their arrow/handle like
+`mid`. Provider retries render as one replaceable status line
+`🔁 retry N: <reason>` (cleared by real transcript work/idle) instead of
+permanent `retry attempt N` transcript rows; after a host network change the
+service marks container-backed views stale and shows a hint until the next
+prompt or `C-x i` restarts the container with the current resolver. Tool rows anchor their arrow/handle like
 message rows while output rows still scroll horizontally. Agent names show
 Bred's Unicode `⚡` (`Util.iconAgent()`, U+26A1, 1 monospace advance) beside
 the Code modeline agent control, user-message agent/date footer and
