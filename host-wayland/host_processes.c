@@ -110,11 +110,11 @@ static const ProcCol proc_default_cols[16] = {
   { "cpu_pct", "%CPU", 1 },
   { "mem_pct", "%MEM", 1 },
   { "time", "TIME+", 1 },
-  { "comm", "COMMAND", 0 },
   { "profile", "PROFILE", 0 },
   { "context", "CTX", 0 },
   { "kind", "KIND", 0 },
   { "ref", "REF", 0 },
+  { "comm", "COMMAND", 0 },
 };
 
 static int proc_col_key_known(const char *key) {
@@ -236,14 +236,37 @@ static int proc_sortable_key(const char *key) {
   return 0;
 }
 
-/* Build effective column list + widths for a text width in cells. */
-static int proc_make_layout(Host *h, const ServiceProcesses *p,
-                           int avail_cols, ProcCol *cols, int *widths,
-                           int max_cols) {
+static const char *proc_row_command(const ServiceProcesses *p,
+                                    const ServiceProcessRow *r) {
+  const char *mode = p && p->command_mode ? p->command_mode : "full";
+  const char *cmd = r && r->comm ? r->comm : "";
+
+  if (r && strcmp(mode, "comm") != 0 && r->cmdline && r->cmdline[0])
+    cmd = r->cmdline;
+  return cmd;
+}
+
+static int proc_layout_total_cols(int ncols, const int *widths) {
+  int total = 0;
+  int i;
+
+  for (i = 0; i < ncols; i++)
+    total += widths[i];
+  if (ncols > 1)
+    total += ncols - 1; /* one space separator between columns */
+  return total;
+}
+
+/* Build effective column list + natural widths. COMMAND is always displayed
+ * last and sized to the longest visible command (bounded by the service
+ * cmdline cap); horizontal scrolling exposes overflow. */
+static int proc_make_layout(const Host *h, const ServiceProcesses *p,
+                            ProcCol *cols, int *widths, int max_cols) {
   int n = 0;
   int i;
-  int fixed = 0;
   int comm_idx = -1;
+  ProcCol comm_col;
+  int has_comm = 0;
 
   if (p && p->n_columns > 0) {
     for (i = 0; i < p->n_columns && n < max_cols; i++) {
@@ -253,36 +276,70 @@ static int proc_make_layout(Host *h, const ServiceProcesses *p,
         continue;
       if (proc_col_hidden(h, c->key))
         continue;
+      if (strcmp(c->key, "comm") == 0) {
+        comm_col.key = c->key;
+        comm_col.title = c->title && c->title[0] ? c->title : c->key;
+        comm_col.align_right = c->align && strcmp(c->align, "right") == 0;
+        has_comm = 1;
+        continue;
+      }
       cols[n].key = c->key;
       cols[n].title = c->title && c->title[0] ? c->title : c->key;
       cols[n].align_right = c->align && strcmp(c->align, "right") == 0;
       n++;
     }
   }
-  if (n == 0) {
-    for (i = 0; i < 16 && n < max_cols; i++)
+  else {
+    for (i = 0; i < 16 && n < max_cols; i++) {
+      if (strcmp(proc_default_cols[i].key, "comm") == 0) {
+        if (proc_col_hidden(h, "comm"))
+          continue;
+        comm_col = proc_default_cols[i];
+        has_comm = 1;
+        continue;
+      }
+      if (proc_col_hidden(h, proc_default_cols[i].key))
+        continue;
       cols[n++] = proc_default_cols[i];
+    }
   }
+  if (has_comm && n < max_cols)
+    cols[n++] = comm_col;
   for (i = 0; i < n; i++) {
     int w = proc_col_fixed_width(cols[i].key);
 
+    widths[i] = w;
     if (w == 0)
       comm_idx = i;
-    else
-      fixed += w;
-    widths[i] = w;
   }
-  if (avail_cols < 8)
-    avail_cols = 8;
-  fixed += (n > 0 ? n - 1 : 0); /* one space separator between columns */
   if (comm_idx >= 0) {
-    int comm_w = avail_cols - fixed;
+    int comm_w = proc_display_width(cols[comm_idx].title);
+    int r;
 
-    if (comm_w < 4)
-      comm_w = 4;
+    if (p && p->sort_key && strcmp(p->sort_key, cols[comm_idx].key) == 0)
+      comm_w++; /* active sort direction marker */
+    if (comm_w < 1)
+      comm_w = 1;
+    for (r = 0; p && r < p->n_rows; r++) {
+      int w = proc_display_width(proc_row_command(p, &p->rows[r]));
+
+      if (w > comm_w)
+        comm_w = w;
+    }
     widths[comm_idx] = comm_w;
   }
   return n;
+}
+
+int host_processes_content_cols(const Host *h, const ServiceViewEntry *e) {
+  ProcCol cols[16];
+  int widths[16];
+  int ncols;
+
+  if (!e || !e->has_processes)
+    return 0;
+  ncols = proc_make_layout(h, &e->processes, cols, widths, 16);
+  return proc_layout_total_cols(ncols, widths);
 }
 
 /* ---------- rendering ---------- */
@@ -537,14 +594,8 @@ static void proc_cell_value(const Host *h, const ServiceProcesses *p,
     else
       proc_fmt_bytes(r->shr_bytes, out, cap);
   }
-  else if (strcmp(key, "comm") == 0) {
-    const char *mode = p && p->command_mode ? p->command_mode : "full";
-    const char *cmd = r->comm ? r->comm : "";
-
-    if (strcmp(mode, "comm") != 0 && r->cmdline && r->cmdline[0])
-      cmd = r->cmdline;
-    snprintf(out, cap, "%s", cmd);
-  }
+  else if (strcmp(key, "comm") == 0)
+    snprintf(out, cap, "%s", proc_row_command(p, r));
   else if (strcmp(key, "state") == 0)
     snprintf(out, cap, "%s", r->state ? r->state : "");
   else if (strcmp(key, "cpu_pct") == 0)
@@ -1096,18 +1147,17 @@ void host_processes_draw_pane(Host *h, ShmBuffer *b,
   ProcCol cols[16];
   int widths[16];
   int ncols;
-  int avail_cols;
   int content_bottom;
   int s;
   int r;
   int cursor_row;
+  double scroll_pen_x;
   char header[512];
   size_t used;
 
   (void)y0;
   (void)y1;
   (void)x1;
-  (void)scroll_x;
   (void)focused;
   if (!h || !b || !ae || !ae->has_processes || !p)
     return;
@@ -1115,10 +1165,10 @@ void host_processes_draw_pane(Host *h, ShmBuffer *b,
   pr = &ae->processes;
   s = h->scale > 0 ? h->scale : 1;
   content_bottom = content_y0 + content_rows * h->line_h;
-  avail_cols = h->cell_w > 0.0
-                   ? (int)((double)(text_x1 - text_x0) / h->cell_w)
-                   : 0;
-  ncols = proc_make_layout(h, pr, avail_cols, cols, widths, 16);
+  if (scroll_x < 0)
+    scroll_x = 0;
+  scroll_pen_x = (double)text_x0 - (double)scroll_x * h->cell_w;
+  ncols = proc_make_layout(h, pr, cols, widths, 16);
   cursor_row = pr->cursor_row;
 
   /* Multi-line procps-like summary block: title, Tasks, per-CPU lines,
@@ -1182,7 +1232,7 @@ void host_processes_draw_pane(Host *h, ShmBuffer *b,
         buf_fill_color(b, text_x0, row_top, text_x1, clip_bottom,
                        pal->status_bg);
       if (clip_bottom > row_top)
-        draw_text_run(h, b, header, strlen(header), (double)text_x0,
+        draw_text_run(h, b, header, strlen(header), scroll_pen_x,
                       (double)row_top + (double)h->ascent_px, text_x0, row_top,
                       text_x1, clip_bottom,
                       pr->available ? pal->text_emph : pal->text_dim, 0);
@@ -1244,7 +1294,7 @@ void host_processes_draw_pane(Host *h, ShmBuffer *b,
           }
           line[0] = '\0';
           for (i = 0; i < ncols; i++) {
-            char val[256];
+            char val[512];
 
             proc_cell_value(h, pr, prr, cols[i].key, val, sizeof(val));
             proc_append_cell(line, sizeof(line), &lu, val, widths[i],
@@ -1253,7 +1303,7 @@ void host_processes_draw_pane(Host *h, ShmBuffer *b,
           while (lu > 0 && line[lu - 1] == ' ')
             lu--;
           line[lu] = '\0';
-          draw_text_run(h, b, line, lu, (double)text_x0,
+          draw_text_run(h, b, line, lu, scroll_pen_x,
                         (double)row_top + (double)h->ascent_px, text_x0,
                         row_top, text_x1, clip_bottom,
                         selected ? pal->text_emph : pal->text_primary, 0);
@@ -1868,7 +1918,7 @@ int host_processes_close(Host *h, const char *source) {
 /* ---------- pointer click ---------- */
 
 static const char *proc_column_at(Host *h, const ServiceViewEntry *ae,
-                                  int avail_cols, int logical_col) {
+                                  int logical_col) {
   ProcCol cols[16];
   int widths[16];
   int ncols;
@@ -1877,7 +1927,7 @@ static const char *proc_column_at(Host *h, const ServiceViewEntry *ae,
 
   if (!ae || !ae->has_processes)
     return NULL;
-  ncols = proc_make_layout(h, &ae->processes, avail_cols, cols, widths, 16);
+  ncols = proc_make_layout(h, &ae->processes, cols, widths, 16);
   for (i = 0; i < ncols; i++) {
     if (logical_col >= pos && logical_col < pos + widths[i]) {
       if (proc_sortable_key(cols[i].key))
@@ -1894,7 +1944,6 @@ int host_processes_cursor_hit_at(Host *h, const ServiceViewEntry *ae,
                                  int logical_col) {
   int content_start;
   int table_row;
-  int avail_cols;
   const ServiceProcesses *pr;
 
   if (!h || !ae || !ae->has_processes || !p)
@@ -1916,10 +1965,8 @@ int host_processes_cursor_hit_at(Host *h, const ServiceViewEntry *ae,
     int header_rows = summary_rows + 1;
     int idx;
 
-    if (table_row == summary_rows) {
-      avail_cols = p->viewport_cols > 0 ? p->viewport_cols : p->cols;
-      return proc_column_at(h, ae, avail_cols, logical_col) != NULL;
-    }
+    if (table_row == summary_rows)
+      return proc_column_at(h, ae, logical_col) != NULL;
     if (table_row < header_rows)
       return 0;
     idx = table_row - header_rows;
@@ -1933,7 +1980,6 @@ int host_processes_click(Host *h, const ServiceViewEntry *ae,
                          int click_type, const char *source) {
   int content_start;
   int table_row;
-  int avail_cols;
   const ServiceProcesses *pr;
 
   (void)click_type;
@@ -1962,8 +2008,7 @@ int host_processes_click(Host *h, const ServiceViewEntry *ae,
     if (table_row == summary_rows) {
       const char *key;
 
-      avail_cols = p->viewport_cols > 0 ? p->viewport_cols : p->cols;
-      key = proc_column_at(h, ae, avail_cols, logical_col);
+      key = proc_column_at(h, ae, logical_col);
       if (key) {
         printf("info host_processes_click kind=header column=%s hit=%d "
                "source=%s\n",

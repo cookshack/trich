@@ -7118,7 +7118,13 @@ bounded/redacted `cmdline` (fallback `comm` when empty/unreadable); `c` /
 surface-scoped `top toggle command` (no global default binding) toggles full
 command vs short `comm`, preserved per view across ticks/sort/filter/cursor/
 scroll; script `top-toggle-command [full|comm]`, command-list/A-x/describe-key
-and `processes action:"toggle-command"` expose it. `top filter` opens the
+and `processes action:"toggle-command"` expose it. The host renders the
+`COMMAND` column last (after `PROFILE`/`CTX`/`KIND`/`REF`) at its natural
+width—the longest visible command (or title), bounded by the service cmdline
+cap—instead of squeezing it into the remaining pane width; overflow scrolls
+horizontally with the shared `C-x <`/`C-x >`/`C-x {`/`C-x }`, wheel/touchpad
+axis and horizontal scrollbar path. Service payload `columns`/cells keep their
+normative order; `top.hiddenColumns` still hides columns before layout. `top filter` opens the
 existing prompt infrastructure (kind `top-filter`, prefill/current filter,
 Enter submits `processes action:"filter"`, Escape/C-g cancels; prompt text is
 redacted in logs) and `top clear filter`, `top next/previous`, `top sort

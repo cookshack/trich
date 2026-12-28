@@ -10179,27 +10179,32 @@ int host_pane_max_scroll_x_metrics(Host *h, const ServiceView *v,
     return 0;
   rows = host_pane_content_rows(h, p);
   cols = host_pane_content_cols_for(h, p, ae);
-  for (r = 0; r < rows; r++) {
-    int li = p->first_line + r;
-    const char *line = host_entry_line_for_render(h, ae, li);
-    int w;
-
-    if (!line)
-      continue;
-    w = line_display_cols(line, strlen(line));
-    if (w > maxw)
-      maxw = w;
+  if (host_entry_is_processes(ae)) {
+    maxw = host_processes_content_cols(h, ae);
   }
-  if (host_entry_is_text_editable(ae) && ae->point_line >= 0) {
-    const char *pl = host_entry_line_for_render(h, ae, ae->point_line);
-    int w = pl ? line_display_cols(pl, strlen(pl)) : 0;
-    int disp_col = host_service_cursor_display_col(h, v, ae, NULL, NULL,
-                                                   NULL);
+  else {
+    for (r = 0; r < rows; r++) {
+      int li = p->first_line + r;
+      const char *line = host_entry_line_for_render(h, ae, li);
+      int w;
 
-    if (disp_col > w)
-      w = disp_col;
-    if (w > maxw)
-      maxw = w;
+      if (!line)
+        continue;
+      w = line_display_cols(line, strlen(line));
+      if (w > maxw)
+        maxw = w;
+    }
+    if (host_entry_is_text_editable(ae) && ae->point_line >= 0) {
+      const char *pl = host_entry_line_for_render(h, ae, ae->point_line);
+      int w = pl ? line_display_cols(pl, strlen(pl)) : 0;
+      int disp_col = host_service_cursor_display_col(h, v, ae, NULL, NULL,
+                                                     NULL);
+
+      if (disp_col > w)
+        w = disp_col;
+      if (w > maxw)
+        maxw = w;
+    }
   }
   if (out_maxw)
     *out_maxw = maxw;

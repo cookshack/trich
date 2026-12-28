@@ -31,6 +31,10 @@ int host_processes_table_rows(const ServiceProcesses *p, int content_rows);
 int host_processes_table_y0(const ServiceProcesses *p, int content_y0,
                             int line_h);
 int host_processes_entry(const ServiceViewEntry *e);
+/* Natural display width of the rendered top table (COMMAND sized to longest
+ * visible command) for horizontal scroll clamping/scrollbar geometry. */
+int host_processes_content_cols(const struct Host *h,
+                                const ServiceViewEntry *e);
 
 /* Custom pane renderer: summary header + sortable column header + windowed
  * table rows with cursor highlight. Respects content rectangles/theme/font. */
