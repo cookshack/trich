@@ -4010,7 +4010,10 @@ int host_search_text(Host *h, const char *text);
 int host_search_page_key(Host *h, const char *seq, const char *source);
 int host_search_scroll_by(Host *h, int delta, const char *source);
 int host_search_hit_at(Host *h, double lx, double ly, int *out_index);
+int host_search_path_hit_at(Host *h, double lx, double ly,
+                            char *out_target, size_t out_cap);
 int host_search_pointer_click(Host *h, double lx, double ly);
+void host_search_title_text(const Host *h, char *out, size_t cap);
 void host_search_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                            int x0, int y0, int x1, int y1, int content_y0,
                            int content_rows, int has_tabs, int focused);

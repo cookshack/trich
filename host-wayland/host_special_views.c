@@ -1235,7 +1235,7 @@ static int host_search_path_hover(const Host *h, const ServicePane *p,
   return -1;
 }
 
-int host_search_path_hit_at(const Host *h, double lx, double ly,
+int host_search_path_hit_at(Host *h, double lx, double ly,
                             char *out_target, size_t out_cap) {
   HostSearchHeaderLayout lay;
   const ServicePane *p;
