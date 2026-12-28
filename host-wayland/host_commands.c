@@ -13,6 +13,14 @@ static int host_command_find(const char *name);
 static int host_service_pane_next_action(Host *h);
 static PJson *pj_parse_value(PjParser *ps);
 static int host_profile_safe_str(const char *s, size_t max, int allow_empty);
+static const char *host_profile_binding_command_for_surface(const Host *h,
+                                                            const char *seq,
+                                                            const char *surface);
+static int host_profile_binding_prefix_for_surface(const Host *h,
+                                                   const char *seq,
+                                                   const char *surface);
+static int host_profile_binding_matches_surface(
+    const HostProfileBinding *binding, const char *surface);
 
 
 
@@ -1574,7 +1582,7 @@ static const HostCommand *host_describe_find_command(const Host *h,
 
   if (!key || !key[0])
     return NULL;
-  bound = host_profile_binding_command(h, key);
+  bound = host_profile_binding_command_for_surface(h, key, surface);
   if (bound) {
     const HostCommand *bc = host_command_find_any((Host *)h, bound);
 
@@ -2370,7 +2378,7 @@ int host_key_bindings_collect(Host *h, const char *surface,
       const HostProfileBinding *pb = &h->profile.bindings[i];
       const HostCommand *cmd = host_command_find_any(h, pb->command);
 
-      if (cmd)
+      if (cmd && host_profile_binding_matches_surface(pb, surface))
         host_binding_row_add(out, max, &count, &total, pb->key, cmd->name,
                              cmd->description);
     }
@@ -2405,7 +2413,7 @@ static int host_describe_is_prefix(const Host *h, const char *surface,
   if (strcmp(seq, "C-x") == 0 || strcmp(seq, "C-h") == 0 ||
       strcmp(seq, "C-c") == 0 || strcmp(seq, "A-g") == 0)
     return 1;
-  if (host_profile_binding_prefix(h, seq))
+  if (host_profile_binding_prefix_for_surface(h, seq, surface))
     return 1;
   if (h->svc && strcmp(surface, "dir") == 0 && strcmp(seq, "s") == 0)
     return 1;
@@ -14669,8 +14677,66 @@ static int host_profile_key_valid(const char *raw) {
 }
 
 
-const char *host_profile_binding_command(const Host *h,
-                                                 const char *seq) {
+static const char *const host_profile_binding_surface_names[] = {
+  "about", "ascii", "buffers", "calendar", "code", "code-sessions", "core",
+  "describe", "describe-bindings", "describe-command", "describe-key", "dir",
+  "docker", "docker-details", "editable", "global", "man", "markdown",
+  "messages", "options", "output", "processes", "samples", "search",
+  "test-buf", "vc"
+};
+
+static int host_profile_binding_surface_valid(const char *surface) {
+  size_t i;
+
+  if (!surface || !surface[0])
+    return 0;
+  for (i = 0;
+       i < sizeof(host_profile_binding_surface_names) /
+               sizeof(host_profile_binding_surface_names[0]);
+       i++) {
+    if (strcmp(surface, host_profile_binding_surface_names[i]) == 0)
+      return 1;
+  }
+  return 0;
+}
+
+static int host_profile_binding_matches_surface(
+    const HostProfileBinding *binding, const char *surface) {
+  int i;
+
+  if (!binding)
+    return 0;
+  if (binding->n_surfaces <= 0)
+    return 1;
+  if (!surface || !surface[0])
+    return 0;
+  for (i = 0; i < binding->n_surfaces; i++) {
+    if (strcmp(binding->surfaces[i], surface) == 0)
+      return 1;
+  }
+  return 0;
+}
+
+static const char *host_profile_binding_live_surface(const Host *h) {
+  if (!h)
+    return "";
+  if (h->host_prompt_active || host_context_menu_active(h) ||
+      h->proc_detail_open || h->proc_log_open)
+    return "";
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    if (v && v->prompt_active)
+      return "";
+  }
+  else if (h->core && slice_prompt_active(h->core)) {
+    return "";
+  }
+  return host_bindings_surface_name((Host *)h);
+}
+
+static const char *host_profile_binding_command_for_surface(
+    const Host *h, const char *seq, const char *surface) {
   char norm[128];
   int i;
 
@@ -14680,14 +14746,25 @@ const char *host_profile_binding_command(const Host *h,
   if (!norm[0])
     return NULL;
   for (i = 0; i < h->profile.n_bindings; i++) {
-    if (strcmp(h->profile.bindings[i].key, norm) == 0)
-      return h->profile.bindings[i].command;
+    const HostProfileBinding *binding = &h->profile.bindings[i];
+
+    if (strcmp(binding->key, norm) == 0 &&
+        host_profile_binding_matches_surface(binding, surface))
+      return binding->command;
   }
   return NULL;
 }
 
+const char *host_profile_binding_command(const Host *h,
+                                                 const char *seq) {
+  return host_profile_binding_command_for_surface(
+      h, seq, host_profile_binding_live_surface(h));
+}
 
-int host_profile_binding_prefix(const Host *h, const char *seq) {
+
+static int host_profile_binding_prefix_for_surface(const Host *h,
+                                                   const char *seq,
+                                                   const char *surface) {
   char norm[128];
   size_t n;
   int i;
@@ -14699,12 +14776,19 @@ int host_profile_binding_prefix(const Host *h, const char *seq) {
   if (!n)
     return 0;
   for (i = 0; i < h->profile.n_bindings; i++) {
-    const char *key = h->profile.bindings[i].key;
+    const HostProfileBinding *binding = &h->profile.bindings[i];
+    const char *key = binding->key;
 
-    if (strncmp(key, norm, n) == 0 && key[n] == ' ')
+    if (strncmp(key, norm, n) == 0 && key[n] == ' ' &&
+        host_profile_binding_matches_surface(binding, surface))
       return 1;
   }
   return 0;
+}
+
+int host_profile_binding_prefix(const Host *h, const char *seq) {
+  return host_profile_binding_prefix_for_surface(
+      h, seq, host_profile_binding_live_surface(h));
 }
 
 
@@ -15301,13 +15385,51 @@ static int host_profile_command_add(Host *h, const char *raw_name,
 }
 
 
+static int host_profile_binding_parse_surfaces(
+    const PJson *arr, char surfaces[][32], int max) {
+  int i;
+  int j;
+  int n = 0;
+
+  if (!arr)
+    return 0;
+  if (arr->kind != PJ_ARR || arr->n <= 0 || arr->n > max)
+    return -1;
+  for (i = 0; i < arr->n; i++) {
+    const PJson *item = arr->items ? arr->items[i] : NULL;
+
+    if (!item || item->kind != PJ_STR ||
+        !host_profile_binding_surface_valid(item->str))
+      return -1;
+    for (j = 0; j < n; j++) {
+      if (strcmp(surfaces[j], item->str) == 0)
+        break;
+    }
+    if (j < n)
+      continue;
+    if (n >= max)
+      return -1;
+    snprintf(surfaces[n], 32, "%s", item->str);
+    n++;
+  }
+  return n;
+}
+
 static void host_profile_binding_add(Host *h, const char *key,
-                                     const char *command) {
+                                     const char *command,
+                                     const PJson *surfaces) {
   char nk[128];
   char nc[128];
+  char parsed[HOST_PROFILE_MAX_BINDING_SURFACES][32];
+  int n_surfaces;
   int i;
+  int j;
 
   if (!h || !host_profile_key_valid(key) || !command)
+    return;
+  n_surfaces = host_profile_binding_parse_surfaces(
+      surfaces, parsed, HOST_PROFILE_MAX_BINDING_SURFACES);
+  if (n_surfaces < 0)
     return;
   host_profile_norm_seq(key, nk, sizeof(nk));
   host_command_canon(command, nc, sizeof(nc));
@@ -15320,6 +15442,13 @@ static void host_profile_binding_add(Host *h, const char *key,
     if (strcmp(h->profile.bindings[i].key, nk) == 0) {
       snprintf(h->profile.bindings[i].command,
                sizeof(h->profile.bindings[i].command), "%s", nc);
+      memset(h->profile.bindings[i].surfaces, 0,
+             sizeof(h->profile.bindings[i].surfaces));
+      h->profile.bindings[i].n_surfaces = n_surfaces;
+      for (j = 0; j < n_surfaces; j++)
+        snprintf(h->profile.bindings[i].surfaces[j],
+                 sizeof(h->profile.bindings[i].surfaces[j]), "%s",
+                 parsed[j]);
       return;
     }
   }
@@ -15330,6 +15459,10 @@ static void host_profile_binding_add(Host *h, const char *key,
            "%s", nk);
   snprintf(h->profile.bindings[i].command,
            sizeof(h->profile.bindings[i].command), "%s", nc);
+  h->profile.bindings[i].n_surfaces = n_surfaces;
+  for (j = 0; j < n_surfaces; j++)
+    snprintf(h->profile.bindings[i].surfaces[j],
+             sizeof(h->profile.bindings[i].surfaces[j]), "%s", parsed[j]);
 }
 
 
@@ -15547,6 +15680,7 @@ int host_profile_config_load(Host *h) {
       PJson *item = arr->items[i];
       PJson *key;
       PJson *cmd;
+      PJson *surfaces;
 
       if (!item || item->kind != PJ_OBJ)
         continue;
@@ -15554,7 +15688,8 @@ int host_profile_config_load(Host *h) {
       cmd = pj_get(item, "command");
       if (!key || key->kind != PJ_STR || !cmd || cmd->kind != PJ_STR)
         continue;
-      host_profile_binding_add(h, key->str, cmd->str);
+      surfaces = pj_get(item, "surfaces");
+      host_profile_binding_add(h, key->str, cmd->str, surfaces);
     }
   }
 
@@ -15562,7 +15697,7 @@ int host_profile_config_load(Host *h) {
     HostProfileCommand *pc = &h->profile.commands[i];
 
     if (pc->key[0])
-      host_profile_binding_add(h, pc->key, pc->name);
+      host_profile_binding_add(h, pc->key, pc->name, NULL);
   }
   n = h->profile.n_commands;
   if (n > 0) {

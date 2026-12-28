@@ -29,6 +29,14 @@ const MAX_KEY_TOKENS = 16
 const MAX_INIT_INPUT_BYTES = 1024 * 1024
 const MAX_SECTION_ENTRIES = 1024
 const MAX_OPTION_DEPTH = 64
+const MAX_BINDING_SURFACES = 16
+const BINDING_SURFACES = new Set([
+  'about', 'ascii', 'buffers', 'calendar', 'code', 'code-sessions', 'core',
+  'describe', 'describe-bindings', 'describe-command', 'describe-key', 'dir',
+  'docker', 'docker-details', 'editable', 'global', 'man', 'markdown',
+  'messages', 'options', 'output', 'processes', 'samples', 'search',
+  'test-buf', 'vc'
+])
 
 class CallbackUnsupported extends Error
 {}
@@ -355,6 +363,20 @@ function validateKey
   return tokens.join(' ')
 }
 
+function validateBindingSurfaces
+(surfaces) {
+  if (Array.isArray(surfaces) == 0 || surfaces.length == 0 || surfaces.length > MAX_BINDING_SURFACES)
+    throw new InitError('invalid_surfaces', 'invalid binding surfaces', 2)
+  const out = new Set()
+
+  for (const surface of surfaces) {
+    if (typeof surface != 'string' || BINDING_SURFACES.has(surface) == false)
+      throw new InitError('invalid_surfaces', 'invalid binding surfaces', 2)
+    out.add(surface)
+  }
+  return [ ...out ].sort(compareStrings)
+}
+
 function cloneJsonValue
 (value, stack, depth = 0, maxDepth = 0) {
   if (value === null)
@@ -488,11 +510,14 @@ function createCollector
   }
 
   function addBinding
-  (key, command) {
+  (key, command, surfaces = null) {
     const normKey = validateKey(key)
 
     validateCommandName(command)
-    bindings.set(normKey, command)
+    const entry = { command }
+    if (surfaces != null)
+      entry.surfaces = surfaces
+    bindings.set(normKey, entry)
   }
 
   function registerGo
@@ -515,7 +540,7 @@ function createCollector
     commands.set(name, command)
     commandRoots.set(name, root)
     commandMissing.set(name, target.missing)
-    bindings.set(normKey, name)
+    bindings.set(normKey, { command: name })
   }
 
   function addGo
@@ -557,7 +582,7 @@ function createCollector
       commands.set(commandName, command)
       commandRoots.set(commandName, root)
       commandMissing.set(commandName, target.missing)
-      bindings.set(normKey, commandName)
+      bindings.set(normKey, { command: commandName })
     }
     places.set(name, { name, path: rawPath, resolved_path: target.resolved })
     placeRoots.set(name, root)
@@ -724,7 +749,13 @@ function createCollector
     for (const key of [ ...options.keys() ].sort(compareStrings))
       optsObj[key] = options.get(key)
     const commandList = [ ...commands.values() ].sort((a, b) => compareStrings(a.name, b.name))
-    const bindingList = [ ...bindings.entries() ].map(([ key, command ]) => ({ key, command })).sort((a, b) => compareStrings(a.key, b.key))
+    const bindingList = [ ...bindings.entries() ].map(([ key, binding ]) => {
+      const entry = { key, command: binding.command }
+
+      if (binding.surfaces != null)
+        entry.surfaces = binding.surfaces.slice()
+      return entry
+    }).sort((a, b) => compareStrings(a.key, b.key))
     const placeList = [ ...places.values() ].sort((a, b) => compareStrings(a.name, b.name))
     const rootSet = new Set(explicitRoots.keys())
     let pathMissing = false
@@ -771,6 +802,7 @@ function createCollector
     api,
     warn,
     finalize,
+    addBinding,
     addOpenCommand,
     explicitRootPaths() {
       return explicitRootPaths.slice()
@@ -890,7 +922,7 @@ function evaluateDeclarative
   if (optionKeys.length > MAX_SECTION_ENTRIES)
     throw new InitError('init_config_too_large', 'init config has too many entries', 2)
   const goEntries = readDeclarativeSection(raw, 'go', [ 'key', 'name', 'path' ])
-  const bindingEntries = readDeclarativeSection(raw, 'bindings', [ 'key', 'command' ])
+  const bindingEntries = readDeclarativeSection(raw, 'bindings', [ 'key', 'command' ], [ 'surfaces' ])
   const placeEntries = readDeclarativeSection(raw, 'places', [ 'name', 'path' ], [ 'key' ])
   const commandEntries = readDeclarativeSection(raw, 'commands', [ 'name', 'path' ])
   const rawRoots = raw.roots === undefined ? [] : raw.roots
@@ -917,8 +949,12 @@ function evaluateDeclarative
   }
   for (const entry of commandEntries)
     collector.addOpenCommand(entry.name, entry.path)
-  for (const entry of bindingEntries)
-    collector.api.bind(entry.key, entry.command)
+  for (const entry of bindingEntries) {
+    const surfaces = Object.hasOwn(entry, 'surfaces')
+      ? validateBindingSurfaces(entry.surfaces) : null
+
+    collector.addBinding(entry.key, entry.command, surfaces)
+  }
   for (const rawPath of rawRoots)
     collector.api.root(rawPath)
   return collector.finalize({ profile, initFile })
@@ -1219,10 +1255,13 @@ function declarativeFromLegacyConfig
       entry.key = keyedPlaceByName.get(place.name)
     return entry
   })
-  const bindings = config.bindings.map(binding => ({
-    key: binding.key,
-    command: binding.command
-  }))
+  const bindings = config.bindings.map(binding => {
+    const entry = { key: binding.key, command: binding.command }
+
+    if (Array.isArray(binding.surfaces))
+      entry.surfaces = binding.surfaces.slice()
+    return entry
+  })
   const options = {}
 
   for (const key of Object.keys(config.options).sort(compareStrings))
@@ -1341,7 +1380,13 @@ export function usageText
     '    options:  { "<option name>": <JSON value>, ... }  same as Opt.set; last JSON key wins',
     '              finite JSON only, bounded nesting depth; option name ^[A-Za-z0-9][A-Za-z0-9._-]*$',
     '    go:       [ { "key": "...", "name": "...", "path": "..." }, ... ]',
-    '    bindings: [ { "key": "...", "command": "..." }, ... ]  (bind/Em.on equivalent)',
+    '    bindings: [ { "key": "...", "command": "...", "surfaces": ["processes"]? }, ... ]',
+    '              (bind/Em.on equivalent; optional non-empty surfaces scope to named host surfaces;',
+    '               omitted scope is global, valid names: about, ascii, buffers,',
+    '               calendar, code, code-sessions, core, describe, describe-bindings,',
+    '               describe-command, describe-key, dir, docker, docker-details,',
+    '               editable, global, man, markdown, messages, options, output,',
+    '               processes, samples, search, test-buf, vc)',
     '    places:   [ { "name": "...", "path": "...", "key": "..."? }, ... ]',
     '              with key also registers "go <lower name>" command + binding',
     '    commands: [ { "name": "...", "path": "..." }, ... ]',

@@ -218,6 +218,48 @@ assert_empty "function-key declarative stderr" "$LAST_ERR"
 pass "function-key declarative grammar F1-F24 + C-/A-/C-A-"
 
 # ---------------------------------------------------------------------------
+# scoped profile bindings: optional surfaces array validated/normalized and
+# persisted through profile-config state without changing unscoped bindings.
+# ---------------------------------------------------------------------------
+SURF_DIR="$TMP/surf-profile"
+SURF_XDG="$TMP/surf-xdg"
+mkdir -p "$SURF_DIR"
+chmod 700 "$SURF_DIR"
+write_json "$SURF_DIR/init.json" <<'JSON'
+{"schema":"trich-init-input/v1","bindings":[{"key":"q","command":"quit","surfaces":["processes","editable","processes"]},{"key":"C-c t","command":"toggle theme"}]}
+JSON
+expect_ok "scoped binding declarative" env -u TRICH_NATIVE_PROFILE_DIR HOME="$BASE_HOME" \
+  XDG_CONFIG_HOME="$SURF_XDG" "$INIT_BIN" --profile-dir "$SURF_DIR" --json
+SURF_OUT="$LAST_OUT" node --input-type=module -e '
+import Fs from "node:fs"
+const d = JSON.parse(Fs.readFileSync(process.env.SURF_OUT, "utf8"))
+const fail = m => { console.error("assert: " + m); process.exit(1) }
+if (d.bindings.length !== 2) fail("binding count " + d.bindings.length)
+const byKey = new Map(d.bindings.map(b => [ b.key, b ]))
+const q = byKey.get("q")
+if (!q || q.command !== "quit") fail("q binding " + JSON.stringify(q))
+if (JSON.stringify(q.surfaces) !== "[\"editable\",\"processes\"]") fail("q surfaces " + JSON.stringify(q.surfaces))
+const t = byKey.get("C-c t")
+if (!t || t.command !== "toggle theme" || Object.hasOwn(t, "surfaces")) fail("unscoped binding " + JSON.stringify(t))
+' || fail "scoped binding contract"
+expect_ok "scoped binding profile-config write" env -u TRICH_NATIVE_PROFILE_DIR HOME="$BASE_HOME" \
+  XDG_CONFIG_HOME="$SURF_XDG" "$CONFIG_BIN" --profile Main --profile-dir "$SURF_DIR" --json
+SURF_CFG="$LAST_OUT" SURF_DB="$SURF_DIR/profile.json" node --input-type=module -e '
+import Fs from "node:fs"
+const d = JSON.parse(Fs.readFileSync(process.env.SURF_CFG, "utf8"))
+const fail = m => { console.error("assert: " + m); process.exit(1) }
+const q = d.bindings.find(b => b.key === "q")
+if (!q || JSON.stringify(q.surfaces) !== "[\"editable\",\"processes\"]") fail("effective surfaces " + JSON.stringify(q))
+const store = JSON.parse(Fs.readFileSync(process.env.SURF_DB, "utf8"))
+const state = store.state["trich-profile-config/v1"]
+const pq = state.bindings.find(b => b.key === "q")
+if (!pq || JSON.stringify(pq.surfaces) !== "[\"editable\",\"processes\"]") fail("persisted surfaces " + JSON.stringify(pq))
+const pt = state.bindings.find(b => b.key === "C-c t")
+if (!pt || Object.hasOwn(pt, "surfaces")) fail("persisted unscoped binding " + JSON.stringify(pt))
+' || fail "scoped binding persistence contract"
+pass "scoped profile bindings normalize/persist through profile-config"
+
+# ---------------------------------------------------------------------------
 # parity fixture: owner-shape 22 go / 9 bind / 10 keyed place + options,
 # Cmd.add open-path commands, explicit roots, missing path warning.
 # ---------------------------------------------------------------------------
@@ -518,6 +560,10 @@ expect_decl_error "invalid F25 key" 2 invalid_key '{"schema":"trich-init-input/v
 expect_decl_error "invalid F0 key" 2 invalid_key '{"schema":"trich-init-input/v1","go":[{"key":"F0","name":"go x","path":"~"}]}'
 expect_decl_error "invalid C--F8 key" 2 invalid_key '{"schema":"trich-init-input/v1","go":[{"key":"C--F8","name":"go x","path":"~"}]}'
 expect_decl_error "invalid binding lowercase f8 key" 2 invalid_key '{"schema":"trich-init-input/v1","bindings":[{"key":"f8","command":"save"}]}'
+expect_decl_error "invalid binding surfaces type" 2 invalid_surfaces '{"schema":"trich-init-input/v1","bindings":[{"key":"q","command":"quit","surfaces":"processes"}]}'
+expect_decl_error "invalid binding surfaces empty" 2 invalid_surfaces '{"schema":"trich-init-input/v1","bindings":[{"key":"q","command":"quit","surfaces":[]}]}'
+expect_decl_error "invalid binding surface name" 2 invalid_surfaces '{"schema":"trich-init-input/v1","bindings":[{"key":"q","command":"quit","surfaces":["processes","bogus"]}]}'
+expect_decl_error "invalid binding surface type" 2 invalid_surfaces '{"schema":"trich-init-input/v1","bindings":[{"key":"q","command":"quit","surfaces":[1]}]}'
 expect_decl_error "invalid command name" 2 invalid_command '{"schema":"trich-init-input/v1","go":[{"key":"F1","name":" bad","path":"~"}]}'
 expect_decl_error "invalid place name" 2 invalid_place '{"schema":"trich-init-input/v1","places":[{"name":"bad\u0001","path":"~"}]}'
 expect_decl_error "invalid relative path" 2 invalid_path "{\"schema\":\"trich-init-input/v1\",\"go\":[{\"key\":\"F1\",\"name\":\"go x\",\"path\":\"relative/$SECRET_ERR\"}]}"

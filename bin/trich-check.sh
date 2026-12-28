@@ -4893,7 +4893,7 @@ cat >"$LA_PROF/init.json" <<EOF
   "schema": "trich-init-input/v1",
   "options": { "core.fontSize": 22, "auth.secret": "$LA_SECRET" },
   "go": [ { "key": "C-c g", "name": "go work", "path": "$LA_WORK/a.txt" } ],
-  "bindings": [ { "key": "C-c s", "command": "save" } ],
+  "bindings": [ { "key": "C-c s", "command": "save" }, { "key": "q", "command": "quit", "surfaces": [ "processes" ] } ],
   "places": [ { "name": "Mark", "path": "$LA_MARK", "key": "C-c m" } ],
   "roots": [ "$LA_MARK" ]
 }
@@ -4946,6 +4946,8 @@ if (cfg.options['auth.secret'] !== secret) fail('option value missing')
 const cmds = Object.fromEntries(cfg.commands.map(c => [c.name, c]))
 if (!cmds['go work'] || !cmds['go mark']) fail('go commands missing')
 if (!cfg.bindings.some(b => b.key === 'C-c m' && b.command === 'go mark')) fail('binding missing')
+if (!cfg.bindings.some(b => b.key === 'q' && b.command === 'quit'
+  && JSON.stringify(b.surfaces) === '["processes"]')) fail('scoped binding surfaces missing')
 if (!cfg.places.some(p => p.name === 'Mark')) fail('place missing')
 if (!cfg.roots.length) fail('roots missing')
 if (out.includes(secret)) fail('option secret leaked to stdout')

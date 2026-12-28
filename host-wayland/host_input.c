@@ -3502,10 +3502,13 @@ static void host_global_prompt_cancel(Host *h) {
     host_prompt_clear(h, "cancel");
 }
 
-/* Profile bindings are global root bindings like Bred's Em.on(..., root):
- * they run from prompts too. Prompt-local prefixed editor keys (C-x u,
- * C-c ;, C-c C-c, ...) keep precedence, and executing a global binding
- * cancels a non-describe-key prompt first, matching the other global keys. */
+/* Unscoped profile bindings are global root bindings like Bred's
+ * Em.on(..., root): they run from prompts too. Scoped profile bindings
+ * (surfaces[] non-empty) are resolved by the live surface and do not fire in
+ * prompts/overlays; host_profile_binding_command() applies that scope check.
+ * Prompt-local prefixed editor keys (C-x u, C-c ;, C-c C-c, ...) keep
+ * precedence, and executing a global binding cancels a non-describe-key
+ * prompt first, matching the other global keys. */
 static int host_profile_binding_apply_global(Host *h, const char *seq) {
   if (!h || !seq || host_profile_binding_command(h, seq) == NULL)
     return 0;

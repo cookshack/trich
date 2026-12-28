@@ -58,7 +58,7 @@ func (e *globalInitTestEnv) config() *launcherConfig {
 		hostLog: filepath.Join(e.base, "rt", "host.log"), restoreFile: filepath.Join(e.base, "rt", "restore.json"),
 		mountsExtra:   filepath.Join(e.base, "rt", MountsExtraFile),
 		profileConfig: filepath.Join(e.base, "rt", ProfileConfigFile),
-		launchDir:          e.base, lines: 80, repoRoot: e.base, root: e.base,
+		launchDir:     e.base, lines: 80, repoRoot: e.base, root: e.base,
 	}
 }
 
@@ -180,6 +180,7 @@ func TestGlobalInitPrecedenceMergeAndNoPersistence(t *testing.T) {
 		"bindings": []any{
 			map[string]any{"key": "C-g s", "command": "save2"},
 			map[string]any{"key": "C-g y", "command": "profilecmd"},
+			map[string]any{"key": "q", "command": "quit", "surfaces": []any{"processes"}},
 		},
 		"places": []any{
 			map[string]any{"name": "Shared", "path": e.work3},
@@ -242,13 +243,24 @@ func TestGlobalInitPrecedenceMergeAndNoPersistence(t *testing.T) {
 	}
 	bindings := cfg["bindings"].([]any)
 	bindingCommands := map[string]string{}
+	bindingSurfaces := map[string][]any{}
 	for _, item := range bindings {
 		obj := item.(map[string]any)
 		bindingCommands[obj["key"].(string)] = obj["command"].(string)
+		if surfaces, ok := obj["surfaces"].([]any); ok {
+			bindingSurfaces[obj["key"].(string)] = surfaces
+		}
 	}
-	if len(bindingCommands) != 3 || bindingCommands["C-g s"] != "save2" ||
-		bindingCommands["C-g x"] != "globalcmd" || bindingCommands["C-g y"] != "profilecmd" {
+	if len(bindingCommands) != 4 || bindingCommands["C-g s"] != "save2" ||
+		bindingCommands["C-g x"] != "globalcmd" || bindingCommands["C-g y"] != "profilecmd" ||
+		bindingCommands["q"] != "quit" {
 		t.Fatalf("binding merge mismatch: %v", bindingCommands)
+	}
+	if surfaces := bindingSurfaces["q"]; len(surfaces) != 1 || surfaces[0] != "processes" {
+		t.Fatalf("scoped binding surfaces mismatch: %v", bindingSurfaces)
+	}
+	if _, present := bindingSurfaces["C-g s"]; present {
+		t.Fatalf("unscoped binding surfaces present: %v", bindingSurfaces)
 	}
 	places := cfg["places"].([]any)
 	placePaths := map[string]string{}
@@ -283,8 +295,21 @@ func TestGlobalInitPrecedenceMergeAndNoPersistence(t *testing.T) {
 		cmds[0].(map[string]any)["path"] != e.work3 {
 		t.Fatalf("persisted state included global init commands: %v", rawState)
 	}
-	if bindings := rawState["bindings"].([]any); len(bindings) != 2 {
+	if bindings := rawState["bindings"].([]any); len(bindings) != 3 {
 		t.Fatalf("persisted state included global init bindings: %v", rawState)
+	} else {
+		foundScoped := false
+		for _, item := range bindings {
+			obj := item.(map[string]any)
+			if obj["key"] == "q" && obj["command"] == "quit" {
+				if surfaces, ok := obj["surfaces"].([]any); ok && len(surfaces) == 1 && surfaces[0] == "processes" {
+					foundScoped = true
+				}
+			}
+		}
+		if !foundScoped {
+			t.Fatalf("persisted scoped binding surfaces missing: %v", bindings)
+		}
 	}
 	if roots := rawState["roots"].([]any); len(roots) != 2 || !hasString(roots, e.work) || !hasString(roots, e.work3) {
 		t.Fatalf("persisted state included global init roots: %v", rawState)

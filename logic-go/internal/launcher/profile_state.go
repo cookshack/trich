@@ -827,9 +827,22 @@ func sanitizeProfileConfig(raw map[string]any, profile string) map[string]any {
 			}
 			key, kok := profileConfigSafeStringVal(obj["key"], 128)
 			cmd, cok := profileConfigSafeStringVal(obj["command"], 128)
-			if kok && cok {
-				bindingsOut = append(bindingsOut, map[string]any{"key": key, "command": cmd})
+			if !kok || !cok {
+				continue
 			}
+			entry := map[string]any{"key": key, "command": cmd}
+			if rawSurfaces, present := obj["surfaces"]; present {
+				surfaces, serr := validateInitBindingSurfaces(rawSurfaces)
+				if serr != nil {
+					continue
+				}
+				normalized := make([]any, 0, len(surfaces))
+				for _, surface := range surfaces {
+					normalized = append(normalized, surface)
+				}
+				entry["surfaces"] = normalized
+			}
+			bindingsOut = append(bindingsOut, entry)
 		}
 	}
 	if rawList, ok := raw["places"].([]any); ok {

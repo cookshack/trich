@@ -323,7 +323,22 @@ only a client). A separate monitor trich therefore needs its own service/context
 symlinks before locating the checkout, so a link such as
 `~/bin/top -> <checkout>/bin/top` works from any directory. It keeps the
 caller's working directory. Bind that command to a GNOME custom shortcut or
-`.desktop` launcher for the owner's workspace. A separate monitor can use any
+`.desktop` launcher for the owner's workspace.
+
+To make `q` close the Top window only from the Top processes surface while
+leaving the dedicated monitor service alive for clean `bin/top` reattach, add
+this to the `Top` profile's `init.json` (scoped bindings only fire on the main
+surface; `q` still closes Top detail/log overlays and types normally in prompts
+and editable buffers):
+
+```json
+{
+  "schema": "trich-init-input/v1",
+  "bindings": [
+    { "key": "q", "command": "quit", "surfaces": ["processes"] }
+  ]
+}
+``` A separate monitor can use any
 dedicated profile/runtime (profile names match `^[A-Z][a-z]+$`), for example:
 
 ```sh
@@ -767,7 +782,18 @@ config path. The input schema is
   (command + key binding). `name`/`key`/`path` bounds and normalization match
   legacy init.
 - `bindings`: `{key, command}` entries covering `bind(key, command)` and
-  `Em.on(key, command)`.
+  `Em.on(key, command)`. An optional `surfaces` array (1..16 unique names)
+  scopes the binding to host surfaces; omitted scope is the existing
+  global/root binding and an explicit `surfaces` must be a non-empty array.
+  Prompt, host overlay and context-menu ownership keep precedence over scoped
+  bindings, while unscoped bindings keep their global behavior. Valid surface names are `about`, `ascii`, `buffers`, `calendar`,
+  `code`, `code-sessions`, `core`, `describe`, `describe-bindings`,
+  `describe-command`, `describe-key`, `dir`, `docker`, `docker-details`,
+  `editable`, `global`, `man`, `markdown`, `messages`, `options`, `output`,
+  `processes`, `samples`, `search`, `test-buf`, and `vc`; invalid names/shapes
+  fail declarative validation with `invalid_surfaces`. Output/merge still
+  dedupe bindings by normalized key, with scoped entries normalized to sorted
+  surface names.
 - Key-sequence grammar (shared with legacy `init.mjs`, the Go launcher
   declarative loader, and host profile-config loading): spaces separate 1..16
   printable ASCII tokens; each token is a common named key or a single

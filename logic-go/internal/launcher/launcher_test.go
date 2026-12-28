@@ -295,6 +295,50 @@ func TestInitLoaderDeclarativeSecurityAndSemantics(t *testing.T) {
 			}
 		}
 	}
+	cfgScoped, err := evaluateDeclarative(map[string]any{
+		"schema": "trich-init-input/v1",
+		"bindings": []any{
+			map[string]any{"key": "q", "command": "quit", "surfaces": []any{"processes", "editable", "processes"}},
+			map[string]any{"key": "C-c t", "command": "toggle theme"},
+		},
+	}, "Scoped", "/tmp/init.json", home, false)
+	if err != nil {
+		t.Fatalf("scoped binding: %v", err)
+	}
+	if len(cfgScoped.Bindings) != 2 {
+		t.Fatalf("scoped binding count = %d", len(cfgScoped.Bindings))
+	}
+	scopedByKey := map[string]map[string]any{}
+	for _, item := range cfgScoped.Bindings {
+		obj := item.(map[string]any)
+		scopedByKey[obj["key"].(string)] = obj
+	}
+	qBinding := scopedByKey["q"]
+	if qBinding == nil || qBinding["command"] != "quit" {
+		t.Fatalf("scoped q binding = %v", qBinding)
+	}
+	surfaces, _ := qBinding["surfaces"].([]any)
+	if len(surfaces) != 2 || surfaces[0] != "editable" || surfaces[1] != "processes" {
+		t.Fatalf("scoped surfaces = %v", qBinding["surfaces"])
+	}
+	if _, present := scopedByKey["C-c t"]["surfaces"]; present {
+		t.Fatalf("unscoped binding included surfaces: %v", scopedByKey["C-c t"])
+	}
+	sanitized := sanitizeProfileConfig(map[string]any{
+		"schema": "trich-init/v1", "profile": "Scoped",
+		"bindings": []any{
+			map[string]any{"key": "q", "command": "quit", "surfaces": []any{"processes"}},
+			map[string]any{"key": "bad", "command": "quit", "surfaces": []any{"bogus"}},
+		},
+	}, "Scoped")
+	sanitizedBindings := sanitized["bindings"].([]any)
+	if len(sanitizedBindings) != 1 {
+		t.Fatalf("sanitized bindings = %v", sanitizedBindings)
+	}
+	sanitizedQ := sanitizedBindings[0].(map[string]any)
+	if s, _ := sanitizedQ["surfaces"].([]any); len(s) != 1 || s[0] != "processes" {
+		t.Fatalf("sanitized surfaces = %v", sanitizedQ)
+	}
 	// Validation/security error codes.
 	var deep any = map[string]any{"leaf": true}
 	for i := 0; i < 70; i++ {
@@ -317,6 +361,10 @@ func TestInitLoaderDeclarativeSecurityAndSemantics(t *testing.T) {
 		{map[string]any{"schema": "trich-init-input/v1", "go": []any{map[string]any{"key": "F0", "name": "x", "path": "~"}}}, "invalid_key"},
 		{map[string]any{"schema": "trich-init-input/v1", "go": []any{map[string]any{"key": "C--F8", "name": "x", "path": "~"}}}, "invalid_key"},
 		{map[string]any{"schema": "trich-init-input/v1", "bindings": []any{map[string]any{"key": "f8", "command": "save"}}}, "invalid_key"},
+		{map[string]any{"schema": "trich-init-input/v1", "bindings": []any{map[string]any{"key": "q", "command": "quit", "surfaces": "processes"}}}, "invalid_surfaces"},
+		{map[string]any{"schema": "trich-init-input/v1", "bindings": []any{map[string]any{"key": "q", "command": "quit", "surfaces": []any{}}}}, "invalid_surfaces"},
+		{map[string]any{"schema": "trich-init-input/v1", "bindings": []any{map[string]any{"key": "q", "command": "quit", "surfaces": []any{"processes", "bogus"}}}}, "invalid_surfaces"},
+		{map[string]any{"schema": "trich-init-input/v1", "bindings": []any{map[string]any{"key": "q", "command": "quit", "surfaces": []any{json.Number("1")}}}}, "invalid_surfaces"},
 		{map[string]any{"schema": "trich-init-input/v1", "go": []any{map[string]any{"key": "C-x g", "name": "x", "path": "relative"}}}, "invalid_path"},
 		{map[string]any{"schema": "trich-init-input/v1", "roots": []any{file}}, "invalid_root"},
 	}

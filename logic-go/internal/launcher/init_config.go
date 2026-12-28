@@ -25,14 +25,25 @@ var (
 )
 
 const (
-	maxInitNameLen      = 128
-	maxInitKeyLen       = 128
-	maxInitPathLen      = 4096
-	maxInitKeyTokens    = 16
-	maxInitInputBytes   = 1024 * 1024
-	maxInitSectionCount = 1024
-	maxInitOptionDepth  = 64
+	maxInitNameLen         = 128
+	maxInitKeyLen          = 128
+	maxInitPathLen         = 4096
+	maxInitKeyTokens       = 16
+	maxInitInputBytes      = 1024 * 1024
+	maxInitSectionCount    = 1024
+	maxInitOptionDepth     = 64
+	maxInitBindingSurfaces = 16
 )
+
+var initBindingSurfaces = map[string]bool{
+	"about": true, "ascii": true, "buffers": true, "calendar": true,
+	"code": true, "code-sessions": true, "core": true, "describe": true,
+	"describe-bindings": true, "describe-command": true, "describe-key": true,
+	"dir": true, "docker": true, "docker-details": true, "editable": true,
+	"global": true, "man": true, "markdown": true, "messages": true,
+	"options": true, "output": true, "processes": true, "samples": true,
+	"search": true, "test-buf": true, "vc": true,
+}
 
 type initError struct {
 	Code     string
@@ -366,6 +377,41 @@ func validateInitKeyToken(token string) error {
 	return newInitError("invalid_key", "invalid key sequence", 2)
 }
 
+func validateInitBindingSurfaces(value any) ([]string, error) {
+	var items []any
+	switch v := value.(type) {
+	case []any:
+		items = v
+	case []string:
+		items = make([]any, 0, len(v))
+		for _, item := range v {
+			items = append(items, item)
+		}
+	default:
+		return nil, newInitError("invalid_surfaces", "invalid binding surfaces", 2)
+	}
+	if len(items) == 0 || len(items) > maxInitBindingSurfaces {
+		return nil, newInitError("invalid_surfaces", "invalid binding surfaces", 2)
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(items))
+	for _, raw := range items {
+		s, ok := raw.(string)
+		if !ok || !initBindingSurfaces[s] {
+			return nil, newInitError("invalid_surfaces", "invalid binding surfaces", 2)
+		}
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	if len(out) == 0 {
+		return nil, newInitError("invalid_surfaces", "invalid binding surfaces", 2)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
 func validateInitKey(key any) (string, error) {
 	s, ok := key.(string)
 	if !ok || len(s) == 0 || len(s) > maxInitKeyLen || hasControl(s) {
@@ -425,11 +471,16 @@ type initPlace struct {
 	missing bool
 }
 
+type initBinding struct {
+	command  string
+	surfaces []string
+}
+
 type initCollector struct {
 	home             string
 	options          map[string]any
 	commands         map[string]*initCommand
-	bindings         map[string]string
+	bindings         map[string]*initBinding
 	places           map[string]*initPlace
 	explicitRoots    map[string]bool
 	explicitRootList []string
@@ -441,7 +492,7 @@ func newInitCollector(home string) *initCollector {
 		home:          home,
 		options:       map[string]any{},
 		commands:      map[string]*initCommand{},
-		bindings:      map[string]string{},
+		bindings:      map[string]*initBinding{},
 		places:        map[string]*initPlace{},
 		explicitRoots: map[string]bool{},
 		warnings:      map[string]bool{},
@@ -484,11 +535,11 @@ func (c *initCollector) registerGo(keyVal, nameVal, pathVal any, isPlace bool) e
 		root: root, missing: target.missing,
 	}
 	c.commands[name] = cmd
-	c.bindings[normKey] = name
+	c.bindings[normKey] = &initBinding{command: name}
 	return nil
 }
 
-func (c *initCollector) addBind(keyVal, commandVal any) error {
+func (c *initCollector) addBind(keyVal, commandVal any, surfaces []string) error {
 	normKey, err := validateInitKey(keyVal)
 	if err != nil {
 		return err
@@ -497,7 +548,11 @@ func (c *initCollector) addBind(keyVal, commandVal any) error {
 	if err != nil {
 		return err
 	}
-	c.bindings[normKey] = cmdName
+	binding := &initBinding{command: cmdName}
+	if len(surfaces) > 0 {
+		binding.surfaces = append([]string(nil), surfaces...)
+	}
+	c.bindings[normKey] = binding
 	return nil
 }
 
@@ -534,7 +589,7 @@ func (c *initCollector) registerPlace(nameVal, pathVal any, keyProvided bool, ke
 			root: root, missing: target.missing,
 		}
 		c.commands[commandName] = cmd
-		c.bindings[normKey] = commandName
+		c.bindings[normKey] = &initBinding{command: commandName}
 	}
 	c.places[name] = &initPlace{
 		name: name, path: target.raw, resolvedPath: target.resolved,
@@ -636,7 +691,16 @@ func (c *initCollector) finalize(profile, initFile string) *initConfig {
 	sort.Strings(bindingKeys)
 	bindings := make([]any, 0, len(bindingKeys))
 	for _, k := range bindingKeys {
-		bindings = append(bindings, map[string]any{"key": k, "command": c.bindings[k]})
+		binding := c.bindings[k]
+		entry := map[string]any{"key": k, "command": binding.command}
+		if len(binding.surfaces) > 0 {
+			surfaces := make([]any, 0, len(binding.surfaces))
+			for _, surface := range binding.surfaces {
+				surfaces = append(surfaces, surface)
+			}
+			entry["surfaces"] = surfaces
+		}
+		bindings = append(bindings, entry)
 	}
 
 	placeNames := make([]string, 0, len(c.places))
@@ -835,7 +899,7 @@ func evaluateDeclarative(raw any, profile, initFile, home string, legacyIgnored 
 	if err != nil {
 		return nil, err
 	}
-	bindingEntries, err := readDeclarativeSection(root, "bindings", []string{"key", "command"}, nil)
+	bindingEntries, err := readDeclarativeSection(root, "bindings", []string{"key", "command"}, []string{"surfaces"})
 	if err != nil {
 		return nil, err
 	}
@@ -888,7 +952,15 @@ func evaluateDeclarative(raw any, profile, initFile, home string, legacyIgnored 
 		}
 	}
 	for _, entry := range bindingEntries {
-		if err := c.addBind(entry["key"], entry["command"]); err != nil {
+		var surfaces []string
+		if rawSurfaces, present := entry["surfaces"]; present {
+			var err error
+			surfaces, err = validateInitBindingSurfaces(rawSurfaces)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if err := c.addBind(entry["key"], entry["command"], surfaces); err != nil {
 			return nil, err
 		}
 	}

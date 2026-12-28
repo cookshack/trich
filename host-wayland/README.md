@@ -2618,7 +2618,11 @@ being silently retained, valid `F8`-style bindings dispatch through live
 rawkey and script `key F8` paths (e.g. `F8` -> `shell command in buffer`),
 and `C-h k` describe-key resolves them through the profile binding surface
 rules; `tests/080-m8-feedback-close.sh`, `084-m8-describe-ui.sh`,
-`085-profile-config.sh` and `test-keys.sh` cover these paths.
+`085-profile-config.sh` and `test-keys.sh` cover these paths. Profile
+`bindings[]` entries may also carry optional `surfaces[]` scopes (for example
+Top profile `q` -> `quit` on `processes` only), leaving prompts/overlays and
+other surfaces to their local keys while `quit` keeps the context service alive
+for reattach; `tests/231-profile-scoped-bindings.sh` covers this behavior.
 
 `A-x` (and `M-x` as an alias token) opens the execute overlay when no host
 prompt is active. `format_alt_token` emits `A-<letter>` for real Alt+letter
@@ -6061,14 +6065,24 @@ special-buffer split/dismiss semantics:
   bindings, yes/no `y/n/c` answers, About/Options/Buffers/Man/VC/Messages/
   Docker/Samples/Describe/Describe Cmd navigation/edit/scroll, Describe
   Key/ASCII scroll/source/refresh, and core/slice editing shortcuts.
-  Profile bindings are root/global bindings on every surface, including
-  editable prompts such as the Code Prompt (for example owner `C-c m` ->
-  `go commands` navigates to the configured profile directory from inside a
-  Code Prompt). Prompt-local prefixed editor keys (`C-x u`, `C-x C-r`, `C-x r`,
-  `C-x C-x`, `C-x t`, `C-x Tab`, `C-c ;`, `C-c C-c`, `C-c C-r`) still win over
-  a profile binding for the same sequence; all other profile bindings run
-  through `host_profile_binding_apply` after cancelling a non-describe-key
-  prompt (`host_prompt` `event=cancel`) just like the other global actions.
+  Unscoped profile bindings are root/global bindings on every surface,
+  including editable prompts such as the Code Prompt (for example owner
+  `C-c m` -> `go commands` navigates to the configured profile directory from
+  inside a Code Prompt). Profile bindings may include an optional
+  `surfaces: ["processes", ...]` scope matching the named host surfaces
+  (`editable`, `dir`, `code`, `processes`, `markdown`, `docker`,
+  `docker-details`, `output`, `test-buf`, `core`, `global`, specials such as
+  `about`/`messages`/`options`/`describe-bindings`/`code-sessions`, and
+  utilities `describe-key`/`ascii`/`calendar`). Scoped bindings only dispatch
+  when that surface is focused and no host/client prompt, context menu, or
+  Top detail/log overlay owns the key; unscoped bindings keep the old
+  global/prompt-cancelling behavior. Prompt-local prefixed editor keys
+  (`C-x u`, `C-x C-r`, `C-x r`, `C-x C-x`, `C-x t`, `C-x Tab`, `C-c ;`,
+  `C-c C-c`, `C-c C-r`) still win over a profile binding for the same
+  sequence; all other unscoped profile bindings run through
+  `host_profile_binding_apply` after cancelling a non-describe-key prompt
+  (`host_prompt` `event=cancel`) just like the other global actions. Describe
+  key/bindings resolve scoped bindings against their captured target surface.
   Global actions cancel/replace a non-describe-key prompt or close the active
   special view per the existing split/dismiss rules (service ops auto-close the
   active pane's special view; bury uses the service ring; `C-o` keeps special

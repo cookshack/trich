@@ -212,6 +212,8 @@ typedef struct {
 
 #define HOST_PROFILE_MAX_BINDINGS 128
 
+#define HOST_PROFILE_MAX_BINDING_SURFACES 16
+
 #define HOST_PROFILE_MAX_PLACES 64
 
 #define HOST_PROFILE_MAX_ROOTS 64
@@ -651,6 +653,8 @@ typedef struct {
 typedef struct {
   char key[128];
   char command[128];
+  int n_surfaces;
+  char surfaces[HOST_PROFILE_MAX_BINDING_SURFACES][32];
 } HostProfileBinding;
 
 
