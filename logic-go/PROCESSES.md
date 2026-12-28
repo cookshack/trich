@@ -76,7 +76,10 @@ sortable column header row. Let
 `cpuLines = show_per_cpu ? max(1, len(summary.cpu.per_cpu)) : 1` and
 `memLines = show_mem_lines ? 2 : 0`; the number of header rows is
 `processesHeaderRows = 3 + cpuLines + memLines + 1` (title, Tasks, CPU lines,
-state line + column header; default 2 CPUs + Mem/Swap = 8). Those header rows
+state line + column header; default 2 CPUs + Mem/Swap = 8). The host
+highlights the first load-average figure, the `MiB Mem` total figure, and the
+`avail Mem` figure on `MiB Swap` in the theme keyword accent without changing
+the summary text or logs. Those header rows
 are excluded from selectable process rows and count as viewport overhead: table
 rows per pane = `max(1, paneRows - processesHeaderRows)`; scroll clamps to
 `max(0, N - tableRows)`; row-window ideal limit is `tableRows + 2*overscan`;
@@ -339,9 +342,12 @@ Field rules:
   `idle_pct` is idle; `iowait_pct`, `irq_pct` (irq), `softirq_pct` (softirq),
   `steal_pct` (steal); `busy_pct = 100 - idle_pct` (clamped 0..100). `count`
   is the number of `cpuN` lines (or `runtime.NumCPU()` fallback). First sample
-  sets `ready:false` and all percentages 0 until a delta exists. Per-process
-  `cpu_pct = 100 * (Δutime + Δstime) / USER_HZ / Δseconds` (100 = one fully
-  busy CPU; do not divide by CPU count).
+  sets `ready:false` and all percentages 0 until a delta exists. Per-CPU
+  `%CpuN : us, sy, ...` entries use the same `/proc/stat` per-core deltas: the
+  first figure (`us`) is that core's user-space percentage, not a per-process
+  CPU figure. Per-process `cpu_pct = 100 * (Δutime + Δstime) / USER_HZ /
+  Δseconds` from `/proc/<pid>/stat` (100 = one fully busy CPU; do not divide by
+  CPU count).
 - **Memory/swap/tasks:** `/proc/meminfo` values are KiB; convert `× 1024` to
   bytes. `memory.used_bytes = max(0, total_bytes - available_bytes)`;
   `cached_bytes = Cached × 1024`; `buff_cache_bytes = buffers_bytes + cached_bytes`;
@@ -485,7 +491,7 @@ both source and new panes.
 
 | `action` | Mutating (`seq++`) | Fields | Semantics |
 | --- | --- | --- | --- |
-| `sort` | yes | `key` (required, one of `pid`,`ppid`,`comm`,`state`,`cpu_pct`,`rss_bytes`,`mem_pct`,`threads`), optional `direction: "asc"\|"desc"`, optional `toggle: true` | Set sort key/direction. `toggle:true` flips direction when the same key is already active; otherwise default direction is `desc` for numeric keys (`cpu_pct`,`rss_bytes`,`mem_pct`,`threads`,`pid`,`ppid`) and `asc` for text keys (`comm`,`state`). Unknown key/direction or non-bool toggle returns `invalid_request` no-op. Cursor reconciles by `row_id` else clamps; `revision++`, publish. |
+| `sort` | yes | `key` (required, one of `pid`,`ppid`,`comm`,`state`,`cpu_pct`,`rss_bytes`,`mem_pct`,`threads`), optional `direction: "asc"\|"desc"`, optional `toggle: true` | Set sort key/direction. `toggle:true` flips direction when the same key is already active; otherwise default direction is `desc` for numeric keys (`cpu_pct`,`rss_bytes`,`mem_pct`,`threads`,`pid`,`ppid`) and `asc` for text keys (`comm`,`state`). Unknown key/direction or non-bool toggle returns `invalid_request` no-op. A successful sort resets every pane showing the processes view to `scroll.y=0` (table head) before cursor reconciliation; cursor reconciles by `row_id` else clamps; `revision++`, publish. Repeating the active key/direction while scrolled is a scroll-only reset (`changed:true`, `scroll_reset:true`, `seq++`, no `revision` bump); at `scroll.y=0` it remains `changed:false,no_mutation:true` with no seq bump. |
 | `filter` | yes | `value` (string, <=128 bytes, no NUL/control; empty clears) | Set display filter (§1.3). Cursor/selection reconcile by id else clamp; `revision++`, publish. Host filter prompt sends this on accept. |
 | `clear-filter` | yes | — | Set `filter:""` (no-op `changed:false,no_mutation:true` if already empty). |
 | `toggle-command` | yes | optional `mode:"full"\|"comm"`, optional `toggle:true` (default true) | Todo 120 `c` display toggle: switch per-view `command_mode` between full bounded/redacted command line (`full`, default) and short `comm` (`comm`); omitted `mode` toggles current mode; explicit same mode returns `changed:false,no_mutation:true` no seq bump; invalid mode/toggle returns `invalid_request` no-op. Success bumps `seq`/`revision`, publishes snapshot, and returns `action:"toggle-command"`, `command_mode`, `view_id`, `revision`; state is per view (shared by all pane occurrences) and preserved across refresh/tick/filter/sort/cursor/scroll. |
@@ -1222,7 +1228,8 @@ JSON key, which is always `"processes"`):
    highlight/PPM frame changes, and no sentinel/token leaks in logs/PPMs.
    Todo 120 follow-up `tests/158-top-followup.sh` covers direct `M`/`P`
    memory/CPU sorts (script + live rawkey shift tokens, repeat descending,
-   `s m`/`s p` intact), `1` per-CPU %Cpu-line toggle + aggregate fallback,
+   `P` after table scroll resets to row_start 0, `s m`/`s p` intact),
+   `1` per-CPU %Cpu-line toggle + aggregate fallback,
    `m` MiB Mem/MiB Swap toggle, command-list/A-x/describe-key discovery,
    dynamic header-row click/scroll clamp (8/7/6/5), scrollbar track/thumb/
    arrows/drag hit-testing aligned only to the table viewport (summary/header

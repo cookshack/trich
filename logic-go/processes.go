@@ -2162,6 +2162,25 @@ func (s *contextService) applyProcessesOutcome(rec *serviceViewRec, out procScan
 	return changed
 }
 
+// resetProcessesPaneScroll returns every pane occurrence of the processes
+// view to the top of its table and reports whether any pane scroll changed.
+func (s *contextService) resetProcessesPaneScroll(viewID string) bool {
+	if s == nil || s.vm == nil || viewID == "" {
+		return false
+	}
+	changed := false
+	for _, p := range s.vm.allAreaPanes() {
+		if p == nil || p.View != viewID {
+			continue
+		}
+		if p.ScrollY != 0 {
+			p.ScrollY = 0
+			changed = true
+		}
+	}
+	return changed
+}
+
 // processesReconcileAndClamp reconciles cursor/selection and clamps every
 // pane showing rec to the current filtered row count.
 func (s *contextService) processesReconcileAndClamp(rec *serviceViewRec) {
@@ -3000,8 +3019,19 @@ func (s *contextService) handleProcessesOp(req *JsonVal, id any, audit *auditMet
 			curDir = defaultProcessesDirection(curKey)
 		}
 		if key == curKey && nextDir == curDir {
-			finishNoSeq(map[string]any{
-				"action": "sort", "changed": false, "no_mutation": true,
+			// A repeated explicit sort still returns a scrolled table to its
+			// top (e.g. pressing P while already sorted by CPU descending), so
+			// the sorted head is visible instead of a stale zero/low row slice.
+			if !s.resetProcessesPaneScroll(rec.ID) {
+				finishNoSeq(map[string]any{
+					"action": "sort", "changed": false, "no_mutation": true,
+					"sort":    processesSort{Key: curKey, Direction: curDir},
+					"view_id": rec.ID, "revision": st.Revision,
+				})
+				return
+			}
+			finishMut(map[string]any{
+				"action": "sort", "changed": true, "scroll_reset": true,
 				"sort":    processesSort{Key: curKey, Direction: curDir},
 				"view_id": rec.ID, "revision": st.Revision,
 			})
@@ -3010,6 +3040,7 @@ func (s *contextService) handleProcessesOp(req *JsonVal, id any, audit *auditMet
 		st.SortKey = key
 		st.SortDir = nextDir
 		st.bumpRevision()
+		s.resetProcessesPaneScroll(rec.ID)
 		s.processesReconcileAndClamp(rec)
 		finishMut(map[string]any{
 			"action": "sort", "changed": true, "sort": processesSort{Key: key, Direction: nextDir},

@@ -7216,16 +7216,29 @@ scroll/window geometry, never selectable process rows), cursor highlight on the
 selected row, and a redacted placeholder for unauthorized/off connections.
 Top has no separate pane modeline row: its procps summary starts directly at
 `content_top` with the `top - HH:MM:SS ...` title line (already naming Top), so
-the full pane height is available to summary/table content. Process `%CPU`
-values render as rounded integers with a compact column width (detail overlay
-keeps fractional precision) to leave more room for `COMMAND`.
+the full pane height is available to summary/table content. The first
+load-average figure (`load average: X`), the `MiB Mem` total figure, and the
+`avail Mem` figure on `MiB Swap` are highlighted with the existing
+`HostPalette.syntax[SYN_KEYWORD]` accent (same token as Dir size thousands
+highlight) without changing summary text/logs. Process `%CPU` values render as
+rounded integers with a compact column width (detail overlay keeps fractional
+precision) to leave more room for `COMMAND`; the `%CpuN : X us, ...` fields are
+per-core `/proc/stat` deltas (`us` is that core's user-space share, unrelated to
+per-process `%CPU`), and per-process `%CPU` comes from `/proc/<pid>/stat`
+utime+stime deltas (first observation `0`/`cpu_pct_ready:false`, sub-0.5% rows
+round to `0`).
 Owner follow-up 2026-12-24: focused key `1` / processes-scoped `top toggle cpu
 lines` toggles per-view `show_per_cpu` (`%CpuN` lines hidden, one aggregate
 `%Cpu(s)` line kept, process `%CPU` intact); key `m` / `top toggle mem lines`
 toggles both `MiB Mem` and `MiB Swap` together; direct uppercase `M`/`P` sort by
 `mem_pct`/`cpu_pct` descending every time (never flipping to ascending idle/zero
 rows on repeat), while `s m`/`s p` chords, header clicks, scripts and
-attribution sort keep their normal toggle/switch behavior; header-row count/click/scroll/viewport and the vertical scrollbar
+attribution sort keep their normal toggle/switch behavior; every successful
+sort (including repeating the active sort while scrolled, e.g. `P` on an
+already CPU-desc Top) resets all pane occurrences showing Top to the table head
+(`scroll.y=0`) before cursor reconciliation so the sorted head is visible, and
+a scroll-only same-sort reset logs `changed:true` with `scroll_reset:true`
+(seq bump, no process revision bump); header-row count/click/scroll/viewport and the vertical scrollbar
 track/thumb/arrows/hover/drag/redraw/partial hash align to the scrollable
 process-table viewport below the fixed summary/header rows (never the full pane
 edge; no scrollbar hit over summary/header rows), recomputing as the summary

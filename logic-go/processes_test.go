@@ -285,6 +285,79 @@ func itoa64(v int64) string {
 	return string(b)
 }
 
+func TestProcessesSortResetsPaneScrollToTop(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "many")
+	copyProcTree(t, procFixturePath(t, "basic"), root)
+	addProcFixturePids(t, root, 1001, 36)
+	work := t.TempDir()
+	svc, ioc := newProcTestService(t, work, root, "command", "host", true)
+	defer svc.closeAsync()
+
+	opened := procCall(t, svc, ioc, `{"v":1,"id":"top","op":"top"}`)
+	p := opened["processes"].(map[string]any)
+	if int(p["row_count"].(float64)) != 39 {
+		t.Fatalf("fixture row count want 39 got %v", p["row_count"])
+	}
+	rev0 := p["revision"].(float64)
+	scroll := procCall(t, svc, ioc, `{"v":1,"id":"sc1","op":"processes","action":"scroll","y":9999}`)
+	maxY := int(scroll["scroll"].(map[string]any)["y"].(float64))
+	if maxY <= 0 {
+		t.Fatalf("fixture scroll max too small: %d", maxY)
+	}
+	pane := svc.vm.activePaneState()
+	if pane == nil || pane.ScrollY != maxY {
+		t.Fatalf("pane scroll setup want %d: %v", maxY, pane)
+	}
+
+	// Repeating the active sort (P while already cpu_pct desc) still returns
+	// the table to its head; this is a scroll-only mutation with seq++ but no
+	// process payload revision bump.
+	seqBefore := scroll["seq"].(float64)
+	same := procCall(t, svc, ioc, `{"v":1,"id":"p1","op":"processes","action":"sort","key":"cpu_pct","direction":"desc"}`)
+	if same["ok"] != true || same["changed"] != true || same["scroll_reset"] != true ||
+		same["seq"].(float64) != seqBefore+1 || same["revision"].(float64) != rev0 {
+		t.Fatalf("same-sort scroll reset mismatch: %v", same)
+	}
+	if pane.ScrollY != 0 {
+		t.Fatalf("same-sort pane scroll not reset: %d", pane.ScrollY)
+	}
+	sameP := procPayloadFromResp(t, same)
+	if sameP["row_start"].(float64) != 0 || sameP["revision"].(float64) != rev0 {
+		t.Fatalf("same-sort payload row_start/revision mismatch: %v", sameP)
+	}
+
+	// At scroll 0 the repeated same sort remains a pure no-op.
+	noop := procCall(t, svc, ioc, `{"v":1,"id":"p2","op":"processes","action":"sort","key":"cpu_pct","direction":"desc"}`)
+	if noop["ok"] != true || noop["changed"] != false || noop["no_mutation"] != true ||
+		noop["seq"].(float64) != seqBefore+1 {
+		t.Fatalf("top same-sort no-op mismatch: %v", noop)
+	}
+	if _, has := noop["scroll_reset"]; has {
+		t.Fatalf("top same-sort no-op unexpectedly reset scroll: %v", noop)
+	}
+
+	// A sort change also resets the scroll and bumps the process revision.
+	scroll = procCall(t, svc, ioc, `{"v":1,"id":"sc2","op":"processes","action":"scroll","y":9999}`)
+	if pane.ScrollY != maxY {
+		t.Fatalf("second scroll setup want %d got %d", maxY, pane.ScrollY)
+	}
+	seqBefore = scroll["seq"].(float64)
+	changed := procCall(t, svc, ioc, `{"v":1,"id":"pid","op":"processes","action":"sort","key":"pid","direction":"asc"}`)
+	if changed["ok"] != true || changed["changed"] != true ||
+		changed["seq"].(float64) != seqBefore+1 || changed["revision"].(float64) != rev0+1 {
+		t.Fatalf("changed sort mismatch: %v", changed)
+	}
+	if pane.ScrollY != 0 {
+		t.Fatalf("changed sort pane scroll not reset: %d", pane.ScrollY)
+	}
+	changedP := procPayloadFromResp(t, changed)
+	if changedP["row_start"].(float64) != 0 ||
+		changedP["sort"].(map[string]any)["key"] != "pid" ||
+		changedP["sort"].(map[string]any)["direction"] != "asc" {
+		t.Fatalf("changed sort payload mismatch: %v", changedP)
+	}
+}
+
 func TestProcessesRestoreConfigAndValidation(t *testing.T) {
 	work := t.TempDir()
 	restorePath := filepath.Join(t.TempDir(), "restore.json")
@@ -928,6 +1001,13 @@ func TestProcessesFollowupTogglesHeaderScrollAndRestore(t *testing.T) {
 		if resp := procCall(t, svc, ioc, line); resp["ok"] != true {
 			t.Fatalf("setup op failed %s: %v", line, resp)
 		}
+	}
+	// Setup sort reset the table to the top; scroll to the bottom again so
+	// hiding the memory lines exercises header-aware scroll clamping.
+	setupScroll := procCall(t, svc, ioc, `{"v":1,"id":"sc-setup","op":"processes","action":"scroll","y":9999}`)
+	setupP := procPayloadFromResp(t, setupScroll)
+	if setupScroll["ok"] != true || pane.ScrollY <= maxFor(int(setupP["filtered_count"].(float64)), 5) {
+		t.Fatalf("setup scroll failed: %v pane=%d", setupScroll, pane.ScrollY)
 	}
 	tog = procCall(t, svc, ioc, `{"v":1,"id":"m1","op":"processes","action":"toggle-mem-lines"}`)
 	if tog["ok"] != true || tog["changed"] != true || tog["show_mem_lines"] != false {

@@ -187,6 +187,7 @@ key m
 pointer-move 782 281
 axis-source wheel
 axis vertical -15
+key P
 XEOF
 run_tf_host scroll "$TF_DIR/scroll.txt"
 
@@ -559,6 +560,13 @@ has(sWheelAxis.step, /window_request .*op=view-scroll .*"dy":-1/, 'wheel sends v
   if (!(got === 18 || got === 19))
     fail('wheel should scroll process rows to row_start 18/19: ' + got)
 }
+// Direct P on an already cpu_pct/desc table while scrolled away from the head
+// must return the table to row_start 0 so the high-CPU rows are visible.
+let sWheelP = stepEnv(sc, 'command=key P', sWheelAxis.idx + 1, 'P reset scroll to top')
+has(sWheelP.step, /host_processes action=sort source=key ok=1 response_ok=1/, 'P sort action after scroll')
+check(viewField(sWheelP.step, 'row_start') === '0', 'P did not reset table scroll to top: ' + viewField(sWheelP.step, 'row_start'))
+check(viewField(sWheelP.step, 'sort_key') === 'cpu_pct' && viewField(sWheelP.step, 'sort_dir') === 'desc',
+  'P after scroll did not stay cpu desc')
 const scSteps = [ sHdrUp.idx, sK1.idx, sKm.idx, sK1c.idx ]
 const scExpected = [ contentTop + (modelineRows + 8) * rowH,
                      contentTop + (modelineRows + 7) * rowH,

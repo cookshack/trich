@@ -545,6 +545,106 @@ static void proc_summary_line_at(const ServiceProcesses *p, int line,
   }
 }
 
+/* Highlight key summary figures (1-minute load average, total MiB memory and
+ * total available memory) without changing the summary text contract. Returns
+ * byte offsets into sline; the summary strings are plain ASCII. */
+static int proc_summary_highlight_range(const ServiceProcesses *p, int line,
+                                        const char *sline, int *out_start,
+                                        int *out_end) {
+  int start = -1, end = -1;
+  int ncpu;
+
+  if (!p || !p->available || !sline || !out_start || !out_end)
+    return 0;
+  ncpu = proc_summary_cpu_lines(p);
+  if (line == 0) {
+    const char *key = "load average: ";
+    const char *v = strstr(sline, key);
+    const char *e;
+
+    if (v) {
+      v += strlen(key);
+      while (*v == ' ')
+        v++;
+      e = strchr(v, ',');
+      if (e && e > v) {
+        start = (int)(v - sline);
+        end = (int)(e - sline);
+      }
+    }
+  }
+  else if (proc_show_mem_lines(p) && line == 2 + ncpu) {
+    const char *key = "MiB Mem : ";
+    const char *v = strstr(sline, key);
+    const char *e;
+
+    if (v) {
+      v += strlen(key);
+      while (*v == ' ')
+        v++;
+      e = v;
+      while (*e && *e != ' ')
+        e++;
+      if (e > v) {
+        start = (int)(v - sline);
+        end = (int)(e - sline);
+      }
+    }
+  }
+  else if (proc_show_mem_lines(p) && line == 3 + ncpu) {
+    const char *mark = strstr(sline, " avail Mem");
+
+    if (mark) {
+      const char *st = mark;
+      const char *e = mark;
+
+      while (st > sline && st[-1] != ' ')
+        st--;
+      if (e > st) {
+        start = (int)(st - sline);
+        end = (int)(e - sline);
+      }
+    }
+  }
+  if (start < 0 || end <= start)
+    return 0;
+  *out_start = start;
+  *out_end = end;
+  return 1;
+}
+
+static void proc_draw_summary_line(Host *h, ShmBuffer *b, const HostPalette *pal,
+                                   const ServiceProcesses *p, int line,
+                                   const char *sline, int text_x0,
+                                   int text_x1, int row_top,
+                                   int clip_bottom, HostColor base) {
+  int hs = -1, he = -1;
+  double baseline = (double)row_top + (double)h->ascent_px;
+  size_t len = strlen(sline);
+  double x = (double)text_x0;
+
+  if (!proc_summary_highlight_range(p, line, sline, &hs, &he)) {
+    draw_text_run(h, b, sline, len, x, baseline, text_x0, row_top, text_x1,
+                  clip_bottom, base, 0);
+    return;
+  }
+  if (hs > 0) {
+    draw_text_run(h, b, sline, (size_t)hs, x, baseline, text_x0, row_top,
+                  text_x1, clip_bottom, base, 0);
+    x += (double)display_width_segment(sline, (size_t)hs, NULL) * h->cell_w;
+  }
+  if (he > hs) {
+    draw_text_run(h, b, sline + hs, (size_t)(he - hs), x, baseline, text_x0,
+                  row_top, text_x1, clip_bottom,
+                  pal->syntax[SYN_KEYWORD], 0);
+    x += (double)display_width_segment(sline + hs, (size_t)(he - hs), NULL) *
+         h->cell_w;
+  }
+  if ((size_t)he < len)
+    draw_text_run(h, b, sline + he, len - (size_t)he, x, baseline, text_x0,
+                  row_top, text_x1, clip_bottom, base, 0);
+}
+
 static void proc_fmt_time_ticks(long long ticks, int user_hz, char *out,
                                size_t cap) {
   long long hz = user_hz > 0 ? user_hz : 100;
@@ -1197,13 +1297,12 @@ void host_processes_draw_pane(Host *h, ShmBuffer *b,
         clip_bottom = content_bottom;
       proc_summary_line_at(pr, i, sline, sizeof(sline));
       if (sline[0] && clip_bottom > row_top)
-        draw_text_run(h, b, sline, strlen(sline), (double)text_x0,
-                      (double)row_top + (double)h->ascent_px, text_x0, row_top,
-                      text_x1, clip_bottom,
-                      i == 0 ? pal->text_emph
-                             : (i == summary_rows - 1 ? pal->text_dim
-                                                      : pal->text_primary),
-                      0);
+        proc_draw_summary_line(h, b, pal, pr, i, sline, text_x0, text_x1,
+                               row_top, clip_bottom,
+                               i == 0 ? pal->text_emph
+                                      : (i == summary_rows - 1
+                                             ? pal->text_dim
+                                             : pal->text_primary));
     }
 
     /* Sortable column header with active sort direction marker. */

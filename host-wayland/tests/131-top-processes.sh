@@ -388,6 +388,22 @@ const summaryBg = dominant(opened, contentTop, contentTop + 7 * rowH)
 const columnHeaderBg = dominant(opened, contentTop + 7 * rowH, contentTop + 8 * rowH)
 check(columnHeaderBg.count > 500 && columnHeaderBg.color !== summaryBg.color,
   'column header status_bg fill missing: ' + columnHeaderBg.color + ' vs ' + summaryBg.color)
+// Summary key figures are highlighted in the palette keyword accent:
+// 1-minute load average (title row), total MiB Mem, and avail Mem on swap.
+const accent = [ 42, 161, 152 ]
+function accentPixels(row) {
+  return count(opened, 0, contentTop + row * rowH, opened.w,
+               contentTop + (row + 1) * rowH,
+               (r, g, b) => r === accent[0] && g === accent[1] && b === accent[2])
+}
+for (const row of [0, 4, 5]) {
+  check(accentPixels(row) > 10, 'summary highlight missing on row ' + row +
+    ': ' + accentPixels(row))
+}
+for (const row of [1, 2, 3, 6]) {
+  check(accentPixels(row) === 0, 'unexpected summary highlight on row ' + row +
+    ': ' + accentPixels(row))
+}
 
 function bytes(path) { return Fs.readFileSync(path) }
 function differ(a, b) { return !bytes(Path.join(stepDir, a)).equals(bytes(Path.join(stepDir, b))) }
