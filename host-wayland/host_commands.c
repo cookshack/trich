@@ -13062,7 +13062,7 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_top_focus_session, NULL, HOST_SURF_PROCESSES },
   { "top open log", "Open this instance's bounded own log view", "",
     HOST_CTX_SERVICE, host_cmd_top_open_log, NULL, HOST_SURF_PROCESSES },
-  { "top filter", "Filter the process table", "", HOST_CTX_SERVICE,
+  { "top filter", "Filter the process table", "/", HOST_CTX_SERVICE,
     host_cmd_top_filter, NULL, HOST_SURF_PROCESSES },
   { "top next", "Move process table cursor down", "", HOST_CTX_SERVICE,
     host_cmd_top_move, "next", HOST_SURF_PROCESSES },

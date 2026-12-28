@@ -2468,7 +2468,7 @@ Commands:
   `permission always`, `permission reject`, `answer question`, `set agent`,
   `set agent build` (`b`), `set agent planner` (`p`), `toggle code agent`,
   `set code model` (provider/model/variant chooser).
-- Focused processes/top: `top filter`, `top clear filter`, `top next`,
+- Focused processes/top: `top filter` (`/` opens the filter prompt prefilled with the current filter), `top clear filter`, `top next`,
   `top previous`, `top refresh`, `top close`, `top sort cpu` (`s p`), `top
   sort mem` (`s m`), `top toggle cpu lines` (`1`), `top toggle mem lines`
   (`m`), `top toggle command` (`c`), and `top sort
@@ -7130,10 +7130,11 @@ width—the longest visible command (or title), bounded by the service cmdline
 cap—instead of squeezing it into the remaining pane width; overflow scrolls
 horizontally with the shared `C-x <`/`C-x >`/`C-x {`/`C-x }`, wheel/touchpad
 axis and horizontal scrollbar path. Service payload `columns`/cells keep their
-normative order; `top.hiddenColumns` still hides columns before layout. `top filter` opens the
-existing prompt infrastructure (kind `top-filter`, prefill/current filter,
-Enter submits `processes action:"filter"`, Escape/C-g cancels; prompt text is
-redacted in logs) and `top clear filter`, `top next/previous`, `top sort
+normative order; `top.hiddenColumns` still hides columns before layout.
+Focused `/` (and the `top filter` command, key `/` in the processes-scoped
+registry/describe-key) opens the existing prompt infrastructure (kind
+`top-filter`, prefilled with the current filter, Enter submits `processes
+action:"filter"`, Escape/C-g cancels; prompt text is redacted in logs) and `top clear filter`, `top next/previous`, `top sort
 cpu|mem|pid|comm`, `top refresh`, `top toggle command` (key `c`), `top toggle
 cpu lines` (key `1`), `top toggle mem lines` (key `m`), `top close`
 are surface-scoped registry commands available only on the `processes`

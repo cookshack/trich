@@ -1716,6 +1716,12 @@ int host_processes_key(Host *h, const ServiceViewEntry *e, const char *tok,
     host_key_empty(h, tok, src);
     return 1;
   }
+  if (strcmp(tok, "/") == 0) {
+    host_prompt_open(h, "top-filter", e->id ? e->id : "",
+                     e->id ? e->id : "", "",
+                     e->processes.filter ? e->processes.filter : "");
+    return 1;
+  }
   if (strcmp(tok, "M") == 0)
     return host_processes_sort(h, "mem_pct", NULL, 1, 1, src);
   if (strcmp(tok, "P") == 0)

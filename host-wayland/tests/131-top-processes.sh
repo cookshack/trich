@@ -173,6 +173,10 @@ rawkey 31 down
 rawkey 31 up
 rawkey 1 down
 rawkey 1 up
+rawkey 53 down
+rawkey 53 up
+rawkey 1 down
+rawkey 1 up
 EOF
 run_tp_host rawkey "$TP_DIR/rawkey.txt"
 
@@ -606,6 +610,44 @@ check(count(selImg, isSel) > 200, 'selection highlight missing after chord sort'
 console.log('  top processes sort chords pending/toggle/command/A-x/describe/PPM PASS')
 NODE
 
+# Focused top `/` filtering: opens prefilled top-filter prompt (no shrug),
+# submits filter, clears, and describe-key resolves `/` to top filter.
+cat >"$TP_DIR/keyfilter.txt" <<'EOF'
+command run top
+top-filter proc-100
+key /
+key C-u
+text proc-102
+key Enter
+top-clear-filter
+describe-key open
+describe-key key /
+EOF
+run_tp_host keyfilter "$TP_DIR/keyfilter.txt"
+grep -q '^info host_prompt active=1 kind=top-filter .*event=open$' "$TP_DIR/keyfilter.out" || {
+  echo "test: top slash filter prompt open missing" >&2
+  grep '^info host_prompt ' "$TP_DIR/keyfilter.out" | tail -10 >&2 || true
+  exit 1
+}
+if grep -q '^info host_key_empty seq="/"' "$TP_DIR/keyfilter.out"; then
+  echo "test: top slash filter key shrugged" >&2
+  exit 1
+fi
+grep -q '^info host_processes action=filter source=prompt ok=1 response_ok=1 ' "$TP_DIR/keyfilter.out" || {
+  echo "test: top slash filter submit action missing" >&2
+  exit 1
+}
+grep -q '^info describe_key key="/" command="top filter" desc="Filter the process table" context="service" mode=processes found=1$' "$TP_DIR/keyfilter.out" || {
+  echo "test: top slash describe-key filter missing" >&2
+  grep '^info describe_key ' "$TP_DIR/keyfilter.out" >&2 || true
+  exit 1
+}
+if grep -q 'text="proc-102"' "$TP_DIR/keyfilter.out"; then
+  echo "test: top slash filter text leaked into logs" >&2
+  exit 1
+fi
+echo "test: 131 top slash filter prompt/submit/describe-key PASS"
+
 # Live rawkey sort chords: evdev key events complete s m / s p through the
 # real handle_key_event path with pending display, toggles, and Escape cancel.
 TP_DIR="$TP_DIR" node - <<'NODE'
@@ -676,6 +718,10 @@ has(step(20).logs, /^info pending_sequence action=clear seq="s" context=service 
 none(step(20).logs, /  s" theme=dark$/, 'live Escape clears pending status')
 none(step(20).logs, /^info host_processes action=sort /, 'live Escape no sort')
 check(seq(20) === seq(16), 'live Escape mutated seq')
+has(step(22).logs, /^key source=wayland keycode=53 .*token=\//, 'live slash token')
+has(step(22).logs, /^info host_prompt active=1 kind=top-filter .*event=open$/, 'live slash opens top-filter')
+none(step(22).logs, /host_key_empty seq="\/"|host_shrug.*seq="\/"/, 'live slash no shrug')
+has(step(24).logs, /^info host_prompt active=1 kind=top-filter .*event=cancel$/, 'live slash filter Escape cancel')
 has(shows, /^info pending_sequence action=show seq="s" context=service reason=top_sort$/, 'live pending show reason top_sort')
 has(clears, /^info pending_sequence action=clear seq="s" context=service reason=resolved$/, 'live pending resolved log')
 // PPM evidence for live pending/display/toggle/cancel.
