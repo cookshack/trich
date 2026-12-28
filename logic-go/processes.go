@@ -19,14 +19,15 @@ import (
 
 // Built-in top/processes surface constants (PROCESSES.md §1.2).
 const (
-	processesMaxRows         = 4096
-	processesOverscan        = 4
-	processesMaxWindowRows   = 256
-	processesMaxWindowBytes  = 262144
-	processesMaxCommBytes    = 64
-	processesMaxFilterBytes  = 128
-	processesMaxCmdlineBytes = 256
-	processesUserHZ          = 100
+	processesMaxRows            = 4096
+	processesOverscan           = 4
+	processesMaxWindowRows      = 256
+	processesMaxWindowBytes     = 262144
+	processesMaxCommBytes       = 64
+	processesMaxFilterBytes     = 128
+	processesMaxCmdlineBytes    = 256
+	processesMaxTreeIndentDepth = 32
+	processesUserHZ             = 100
 )
 
 // Structured error helper for processes ops.
@@ -73,6 +74,7 @@ type processesRow struct {
 	ID               string         `json:"id"`
 	PID              int            `json:"pid"`
 	PPID             int            `json:"ppid"`
+	Depth            int            `json:"depth,omitempty"`
 	User             string         `json:"user"`
 	UID              int            `json:"uid"`
 	PR               int            `json:"pr"`
@@ -223,6 +225,7 @@ type processesPayload struct {
 	CommandMode   string              `json:"command_mode,omitempty"`
 	ShowPerCPU    bool                `json:"show_per_cpu,omitempty"`
 	ShowMemLines  bool                `json:"show_mem_lines,omitempty"`
+	ShowTree      bool                `json:"show_tree,omitempty"`
 }
 
 // MarshalJSON emits the full payload for available views (all normative keys
@@ -258,6 +261,7 @@ func (p *processesPayload) MarshalJSON() ([]byte, error) {
 		CommandMode   string              `json:"command_mode"`
 		ShowPerCPU    bool                `json:"show_per_cpu"`
 		ShowMemLines  bool                `json:"show_mem_lines"`
+		ShowTree      bool                `json:"show_tree"`
 	}
 	rows := p.Rows
 	if rows == nil {
@@ -280,6 +284,7 @@ func (p *processesPayload) MarshalJSON() ([]byte, error) {
 		CommandMode:  processesNormalizeCommandMode(p.CommandMode),
 		ShowPerCPU:   p.ShowPerCPU,
 		ShowMemLines: p.ShowMemLines,
+		ShowTree:     p.ShowTree,
 	})
 }
 
@@ -401,6 +406,7 @@ type processesState struct {
 	CommandMode  string
 	ShowPerCPU   bool
 	ShowMemLines bool
+	ShowTree     bool
 	Cursor       int
 	SelectedID   string
 	Revision     int
@@ -422,6 +428,7 @@ func newProcessesState(intervalMs int) *processesState {
 		CommandMode:  "full",
 		ShowPerCPU:   true,
 		ShowMemLines: true,
+		ShowTree:     false,
 		Cursor:       0,
 		Revision:     0,
 		Sample:       -1,
@@ -433,6 +440,207 @@ func newProcessesState(intervalMs int) *processesState {
 
 // processesPayloadToWire converts an internal row to its wire shape.
 func processesRowWire(r processesRow) processesRow { return r }
+
+func processesRowMatchesFilter(r processesRow, filter, lower string, digits bool) bool {
+	if filter == "" {
+		return true
+	}
+	if strings.Contains(strings.ToLower(r.Comm), lower) {
+		return true
+	}
+	b := processesRowTrich(r)
+	for _, field := range []string{
+		b.Profile, b.Context, b.Kind, b.Container, b.Session, processesTrichRef(r),
+	} {
+		if field != "" && strings.Contains(strings.ToLower(field), lower) {
+			return true
+		}
+	}
+	if digits {
+		pidText := strconv.Itoa(r.PID)
+		if strings.HasPrefix(pidText, filter) {
+			return true
+		}
+	}
+	return false
+}
+
+func processesRowLess(a, b processesRow, key, dir string) bool {
+	var c int
+	switch key {
+	case "pid":
+		c = cmpInt(a.PID, b.PID)
+	case "ppid":
+		c = cmpInt(a.PPID, b.PPID)
+	case "user":
+		c = strings.Compare(a.User, b.User)
+		if c == 0 {
+			c = cmpInt(a.UID, b.UID)
+		}
+	case "pr":
+		c = cmpInt(a.PR, b.PR)
+	case "ni":
+		c = cmpInt(a.NI, b.NI)
+	case "virt_bytes":
+		c = cmpInt64(a.VirtBytes, b.VirtBytes)
+	case "shr_bytes":
+		c = cmpInt64(a.SHRBytes, b.SHRBytes)
+	case "time":
+		c = cmpInt64(a.TimeTicks, b.TimeTicks)
+	case "comm":
+		c = strings.Compare(a.Comm, b.Comm)
+	case "state":
+		c = strings.Compare(a.State, b.State)
+	case "cpu_pct":
+		c = cmpFloat(a.CPUPct, b.CPUPct)
+	case "rss_bytes":
+		c = cmpInt64(a.RSSBytes, b.RSSBytes)
+	case "mem_pct":
+		c = cmpFloat(a.MemPct, b.MemPct)
+	case "threads":
+		c = cmpInt(a.Threads, b.Threads)
+	case "profile":
+		ca, cb := processesRowTrich(a), processesRowTrich(b)
+		c = strings.Compare(ca.Profile, cb.Profile)
+		if c == 0 {
+			c = strings.Compare(ca.Context, cb.Context)
+		}
+	case "context":
+		c = strings.Compare(processesRowTrich(a).Context, processesRowTrich(b).Context)
+	case "kind":
+		c = strings.Compare(processesRowTrich(a).Kind, processesRowTrich(b).Kind)
+	case "ref":
+		c = strings.Compare(processesTrichRef(a), processesTrichRef(b))
+	}
+	if c != 0 {
+		if dir == "desc" {
+			return c > 0
+		}
+		return c < 0
+	}
+	// Stable id tie-break is always ascending numeric pid then starttime.
+	if a.PID != b.PID {
+		return a.PID < b.PID
+	}
+	if a.Starttime != b.Starttime {
+		return a.Starttime < b.Starttime
+	}
+	return a.ID < b.ID
+}
+
+// processesTreeOrder builds a parent-before-child flattened row list. Matching
+// rows are kept together with their ancestor chain so filtered subtrees remain
+// readable; roots and siblings use the active sort key/direction. Orphans are
+// roots, and PPID cycles are broken deterministically so every row appears once.
+func processesTreeOrder(rows []processesRow, filter, lower string, digits bool, key, dir string) []processesRow {
+	n := len(rows)
+	if n == 0 {
+		return []processesRow{}
+	}
+	byPID := make(map[int]int, n)
+	for i := range rows {
+		if rows[i].PID != 0 {
+			byPID[rows[i].PID] = i
+		}
+	}
+	included := make([]bool, n)
+	if filter == "" {
+		for i := range included {
+			included[i] = true
+		}
+	} else {
+		for i := range rows {
+			if !processesRowMatchesFilter(rows[i], filter, lower, digits) {
+				continue
+			}
+			cur := i
+			for steps := 0; steps <= n; steps++ {
+				if included[cur] {
+					break
+				}
+				included[cur] = true
+				ppid := rows[cur].PPID
+				if ppid == 0 || ppid == rows[cur].PID {
+					break
+				}
+				parent, ok := byPID[ppid]
+				if !ok || parent == cur || included[parent] {
+					break
+				}
+				cur = parent
+			}
+		}
+	}
+	idxs := make([]int, 0, n)
+	for i := range rows {
+		if included[i] {
+			idxs = append(idxs, i)
+		}
+	}
+	if len(idxs) == 0 {
+		return []processesRow{}
+	}
+	inSet := make([]bool, n)
+	for _, idx := range idxs {
+		inSet[idx] = true
+	}
+	children := make(map[int][]int, len(idxs))
+	roots := make([]int, 0)
+	for _, idx := range idxs {
+		parentPID := rows[idx].PPID
+		parent, ok := byPID[parentPID]
+		if ok && parent != idx && inSet[parent] {
+			children[parent] = append(children[parent], idx)
+		} else {
+			roots = append(roots, idx)
+		}
+	}
+	sortIdxs := func(list []int) {
+		sort.SliceStable(list, func(i, j int) bool {
+			return processesRowLess(rows[list[i]], rows[list[j]], key, dir)
+		})
+	}
+	sortIdxs(roots)
+	for parent := range children {
+		sortIdxs(children[parent])
+	}
+	// Cycles have no real root; order the remainder by the active sort and
+	// treat the first unvisited row as a synthetic root.
+	allSorted := append([]int(nil), idxs...)
+	sortIdxs(allSorted)
+	out := make([]processesRow, 0, len(idxs))
+	visited := make([]bool, n)
+	type treeItem struct{ idx, depth int }
+	processRoot := func(root int) {
+		stack := []treeItem{{idx: root, depth: 0}}
+		for len(stack) > 0 {
+			item := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if visited[item.idx] {
+				continue
+			}
+			visited[item.idx] = true
+			row := rows[item.idx]
+			row.Depth = item.depth
+			out = append(out, row)
+			kids := children[item.idx]
+			for k := len(kids) - 1; k >= 0; k-- {
+				if !visited[kids[k]] {
+					stack = append(stack, treeItem{idx: kids[k], depth: item.depth + 1})
+				}
+			}
+		}
+	}
+	for _, root := range roots {
+		processRoot(root)
+	}
+	for _, idx := range allSorted {
+		if !visited[idx] {
+			processRoot(idx)
+		}
+	}
+	return out
+}
 
 func processesFilteredSorted(st *processesState) []processesRow {
 	if st == nil || len(st.Rows) == 0 {
@@ -449,98 +657,19 @@ func processesFilteredSorted(st *processesState) []processesRow {
 	filter := st.Filter
 	lower := strings.ToLower(filter)
 	digits := filter != "" && isAllDecimalDigits(filter)
+	if st.ShowTree {
+		return processesTreeOrder(st.Rows, filter, lower, digits, key, dir)
+	}
 	out := make([]processesRow, 0, len(st.Rows))
 	for _, r := range st.Rows {
-		if filter != "" {
-			match := false
-			if strings.Contains(strings.ToLower(r.Comm), lower) {
-				match = true
-			}
-			if !match {
-				b := processesRowTrich(r)
-				for _, field := range []string{
-					b.Profile, b.Context, b.Kind, b.Container, b.Session, processesTrichRef(r),
-				} {
-					if field != "" && strings.Contains(strings.ToLower(field), lower) {
-						match = true
-						break
-					}
-				}
-			}
-			if !match && digits {
-				pidText := strconv.Itoa(r.PID)
-				if strings.HasPrefix(pidText, filter) {
-					match = true
-				}
-			}
-			if !match {
-				continue
-			}
+		if !processesRowMatchesFilter(r, filter, lower, digits) {
+			continue
 		}
+		r.Depth = 0
 		out = append(out, r)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
-		a, b := out[i], out[j]
-		var c int
-		switch key {
-		case "pid":
-			c = cmpInt(a.PID, b.PID)
-		case "ppid":
-			c = cmpInt(a.PPID, b.PPID)
-		case "user":
-			c = strings.Compare(a.User, b.User)
-			if c == 0 {
-				c = cmpInt(a.UID, b.UID)
-			}
-		case "pr":
-			c = cmpInt(a.PR, b.PR)
-		case "ni":
-			c = cmpInt(a.NI, b.NI)
-		case "virt_bytes":
-			c = cmpInt64(a.VirtBytes, b.VirtBytes)
-		case "shr_bytes":
-			c = cmpInt64(a.SHRBytes, b.SHRBytes)
-		case "time":
-			c = cmpInt64(a.TimeTicks, b.TimeTicks)
-		case "comm":
-			c = strings.Compare(a.Comm, b.Comm)
-		case "state":
-			c = strings.Compare(a.State, b.State)
-		case "cpu_pct":
-			c = cmpFloat(a.CPUPct, b.CPUPct)
-		case "rss_bytes":
-			c = cmpInt64(a.RSSBytes, b.RSSBytes)
-		case "mem_pct":
-			c = cmpFloat(a.MemPct, b.MemPct)
-		case "threads":
-			c = cmpInt(a.Threads, b.Threads)
-		case "profile":
-			ca, cb := processesRowTrich(a), processesRowTrich(b)
-			c = strings.Compare(ca.Profile, cb.Profile)
-			if c == 0 {
-				c = strings.Compare(ca.Context, cb.Context)
-			}
-		case "context":
-			c = strings.Compare(processesRowTrich(a).Context, processesRowTrich(b).Context)
-		case "kind":
-			c = strings.Compare(processesRowTrich(a).Kind, processesRowTrich(b).Kind)
-		case "ref":
-			c = strings.Compare(processesTrichRef(a), processesTrichRef(b))
-		}
-		if c != 0 {
-			if dir == "desc" {
-				return c > 0
-			}
-			return c < 0
-		}
-		// Stable id tie-break is always ascending numeric pid then starttime.
-		if a.PID != b.PID {
-			return a.PID < b.PID
-		}
-		if a.Starttime != b.Starttime {
-			return a.Starttime < b.Starttime
-		}
-		return a.ID < b.ID
+		return processesRowLess(out[i], out[j], key, dir)
 	})
 	return out
 }
@@ -632,8 +761,9 @@ func observableProcessesSignature(st *processesState) []byte {
 		CommandMode  string           `json:"command_mode"`
 		ShowPerCPU   bool             `json:"show_per_cpu"`
 		ShowMemLines bool             `json:"show_mem_lines"`
+		ShowTree     bool             `json:"show_tree"`
 	}{State: st.State, Summary: sum, Rows: rows, CommandMode: processesCommandMode(st),
-		ShowPerCPU: st.ShowPerCPU, ShowMemLines: st.ShowMemLines})
+		ShowPerCPU: st.ShowPerCPU, ShowMemLines: st.ShowMemLines, ShowTree: st.ShowTree})
 	return b
 }
 
@@ -2261,6 +2391,16 @@ func (s *contextService) publishProcessesUpdate(viewID string) {
 /* ------------------------------------------------------------------------- */
 /* Surface payload building */
 
+func processesTreeIndent(depth int) string {
+	if depth <= 0 {
+		return ""
+	}
+	if depth > processesMaxTreeIndentDepth {
+		depth = processesMaxTreeIndentDepth
+	}
+	return strings.Repeat("  ", depth)
+}
+
 func processesRowCells(r processesRow, mode string) (string, []viewCell) {
 	cpuText := "0"
 	if r.CPUPctReady {
@@ -2270,6 +2410,7 @@ func processesRowCells(r processesRow, mode string) (string, []viewCell) {
 	if processesNormalizeCommandMode(mode) == "full" && r.Cmdline != "" {
 		command = r.Cmdline
 	}
+	command = processesTreeIndent(r.Depth) + command
 	trich := processesRowTrich(r)
 	parts := []string{
 		strconv.Itoa(r.PID),
@@ -2523,6 +2664,7 @@ func (s *contextService) buildProcessesSurfaceWithPane(rec *serviceViewRec, gran
 		CommandMode:  processesCommandMode(st),
 		ShowPerCPU:   st.ShowPerCPU,
 		ShowMemLines: st.ShowMemLines,
+		ShowTree:     st.ShowTree,
 	}
 	displayRows := make([]viewRowItem, 0, len(included))
 	for i, row := range included {
@@ -3127,7 +3269,7 @@ func (s *contextService) handleProcessesOp(req *JsonVal, id any, audit *auditMet
 			"action": "toggle-command", "changed": true, "command_mode": mode,
 			"view_id": rec.ID, "revision": st.Revision,
 		})
-	case "toggle-cpu-lines", "toggle-mem-lines":
+	case "toggle-cpu-lines", "toggle-mem-lines", "toggle-tree":
 		hasVisible, visible, toggle, msg := processesParseVisibleToggle(req)
 		if msg != "" {
 			errorNoMutation("invalid_request", msg, nil)
@@ -3138,6 +3280,9 @@ func (s *contextService) handleProcessesOp(req *JsonVal, id any, audit *auditMet
 		if action == "toggle-mem-lines" {
 			cur = st.ShowMemLines
 			field = "show_mem_lines"
+		} else if action == "toggle-tree" {
+			cur = st.ShowTree
+			field = "show_tree"
 		}
 		next := cur
 		if hasVisible {
@@ -3152,10 +3297,14 @@ func (s *contextService) handleProcessesOp(req *JsonVal, id any, audit *auditMet
 			})
 			return
 		}
-		if action == "toggle-cpu-lines" {
+		switch action {
+		case "toggle-cpu-lines":
 			st.ShowPerCPU = next
-		} else {
+		case "toggle-mem-lines":
 			st.ShowMemLines = next
+		default:
+			st.ShowTree = next
+			s.resetProcessesPaneScroll(rec.ID)
 		}
 		st.bumpRevision()
 		s.processesReconcileAndClamp(rec)

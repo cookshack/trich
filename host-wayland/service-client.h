@@ -102,6 +102,7 @@ typedef struct {
   char *id;
   int pid;
   int ppid;
+  int depth;
   char *user;
   int uid;
   int pr;
@@ -265,6 +266,7 @@ typedef struct {
   char *command_mode;
   int show_per_cpu;
   int show_mem_lines;
+  int show_tree;
   ServiceProcessDetail detail;
 } ServiceProcesses;
 

@@ -1440,6 +1440,7 @@ static int host_cmd_name_is_top_surface(const char *name) {
       strcmp(name, "top toggle attribution") == 0 ||
       strcmp(name, "top toggle cpu lines") == 0 ||
       strcmp(name, "top toggle mem lines") == 0 ||
+      strcmp(name, "top toggle tree") == 0 ||
       strcmp(name, "top detail") == 0 ||
       strcmp(name, "top detail close") == 0 ||
       strcmp(name, "top copy pid") == 0 ||
@@ -1521,6 +1522,7 @@ static int host_command_matches_surface(const HostCommand *cmd,
       strcmp(cmd->name, "set agent build") == 0 ||
       strcmp(cmd->name, "set agent planner") == 0 ||
       strcmp(cmd->name, "toggle code agent") == 0 ||
+      strcmp(cmd->name, "toggle thinking") == 0 ||
       strcmp(cmd->name, "set code model") == 0)
     return strcmp(surface, "code") == 0;
   if (strcmp(cmd->name, "query replace") == 0 ||
@@ -11562,6 +11564,31 @@ static HostCmdResult host_cmd_top_toggle_mem_lines(Host *h, const char *arg) {
              ? HOST_CMD_OK : HOST_CMD_FAILED;
 }
 
+static HostCmdResult host_cmd_top_toggle_tree(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  int visible = 0;
+  int has_visible = 0;
+
+  if (!host_top_focused_entry(h))
+    return HOST_CMD_CONTEXT;
+  if (arg && arg[0]) {
+    if (strcmp(arg, "show") == 0 || strcmp(arg, "on") == 0 ||
+        strcmp(arg, "tree") == 0) {
+      visible = 1;
+      has_visible = 1;
+    }
+    else if (strcmp(arg, "hide") == 0 || strcmp(arg, "off") == 0 ||
+             strcmp(arg, "flat") == 0) {
+      visible = 0;
+      has_visible = 1;
+    }
+    else
+      return HOST_CMD_FAILED;
+  }
+  return host_processes_toggle_tree(h, visible, has_visible, src)
+             ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
 static HostCmdResult host_cmd_top_detail(Host *h, const char *arg) {
   const char *src = host_action_source(h, "command");
 
@@ -14137,6 +14164,8 @@ static const HostCommand host_commands[] = {
   { "top toggle mem lines", "Toggle the two MiB Mem and MiB Swap lines", "m",
     HOST_CTX_SERVICE, host_cmd_top_toggle_mem_lines, NULL,
     HOST_SURF_PROCESSES },
+  { "top toggle tree", "Toggle process tree hierarchy", "t",
+    HOST_CTX_SERVICE, host_cmd_top_toggle_tree, NULL, HOST_SURF_PROCESSES },
   { "top of pane", "Move to first visible line of focused pane", "A-,",
     HOST_CTX_BOTH, host_cmd_pane_edge, "top",
     (HOST_SURF_EDITABLE | HOST_SURF_DIR | HOST_SURF_CORE) },

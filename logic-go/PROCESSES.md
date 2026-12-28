@@ -56,6 +56,7 @@ These constants are normative and reported/observable:
 | `processesMaxCommBytes` | `64` | Display truncation for `comm` at a UTF-8 rune boundary; control bytes (`< 0x20`, `0x7f`), NUL, and invalid UTF-8 are replaced with `?`/space as appropriate. |
 | `processesMaxFilterBytes` | `128` | Filter string cap (UTF-8 rune boundary; control/NUL rejected as `invalid_request`). |
 | `processesMaxCmdlineBytes` | `256` | Maximum displayed command-line bytes (read at most `max+1` bytes from `/proc/<pid>/cmdline`; default full-command display is bounded/redacted; see §6.2 and todo 120). |
+| `processesMaxTreeIndentDepth` | `32` | Display indentation cap (2-space levels) for tree-mode command cells; `depth` wire values may exceed it for deep chains but rendering clamps safely. |
 | `USER_HZ` | `100` | Fixed Linux procfs clock-tick assumption for `utime`/`stime` deltas (reported as `summary.user_hz: 100`). |
 | page size | `os.Getpagesize()` | Pages-to-bytes factor for RSS (`statm` resident pages); reported as `summary.page_size_bytes`. Fixture expectations use the reported page size (4096 on the target Linux hosts). |
 
@@ -79,7 +80,14 @@ sortable column header row. Let
 state line + column header; default 2 CPUs + Mem/Swap = 8). The host
 highlights the first load-average figure, the `MiB Mem` total figure, and the
 `avail Mem` figure on `MiB Swap` in the theme keyword accent without changing
-the summary text or logs. Those header rows
+the summary text or logs. Process tree mode (`show_tree:true`; key `t` /
+processes-scoped `top toggle tree`) flattens rows parent-before-child with an
+additive row `depth` (roots omit depth or 0; children render two spaces per
+level in `COMMAND`, capped at `processesMaxTreeIndentDepth`), filters keep
+matching rows plus their ancestor chain, and roots/siblings follow the active
+sort key/direction with deterministic id tie-breaks; orphan/missing-parent rows
+are roots and PPID cycles are broken deterministically so every filtered row
+appears once. Those header rows
 are excluded from selectable process rows and count as viewport overhead: table
 rows per pane = `max(1, paneRows - processesHeaderRows)`; scroll clamps to
 `max(0, N - tableRows)`; row-window ideal limit is `tableRows + 2*overscan`;
@@ -190,6 +198,7 @@ Minimum payload for an authorized `SurfaceView` of kind `processes`:
     "command_mode": "full",
     "show_per_cpu": true,
     "show_mem_lines": true,
+    "show_tree": false,
     "rows": [
       {
         "id": "1001:500", "pid": 1001, "ppid": 1, "user": "root", "uid": 0,
@@ -254,7 +263,9 @@ Field rules:
   shared pages × `page_size_bytes`), `mem_pct` (`100 * rss_bytes /
   memory.total_bytes`, 0 if total is 0), `threads` (`num_threads`, field 20),
   `time_ticks` (`utime + stime` clock ticks; host formats `TIME+` as
-  `M:SS.cc` using `user_hz`), `starttime` (field 22), `cmdline` (bounded,
+  `M:SS.cc` using `user_hz`), `starttime` (field 22), optional additive `depth`
+  (non-negative tree depth emitted only when `show_tree:true` and depth > 0;
+  omitted/0 for roots and all flat-mode rows), `cmdline` (bounded,
   redacted full command line; empty string when missing/unreadable/empty,
   rendered with deterministic fallback to `comm`), `cmdline_truncated` (bool,
   true when bounded read/UTF-8 truncation applied). Todo 120 makes `cmdline`
@@ -271,6 +282,8 @@ Field rules:
   `summary.tasks`/`summary.scan` counts (those describe the raw sample);
   `row_count` is the number of rows after filtering, `filtered_count` is an
   alias of `row_count` for hosts/tests (`rows` holds the windowed subset).
+  In tree mode filtering additionally retains every matched row's ancestor
+  chain so context remains visible, while unrelated subtrees are hidden.
 - **Cursor/selection:** `cursor` is a 0-based index into the sorted+filtered
   rows clamped to `0..max(0,row_count-1)`; `selection` is the single selected
   row (the current cursor row) or `null` when there are no rows. Both are
@@ -497,6 +510,7 @@ both source and new panes.
 | `toggle-command` | yes | optional `mode:"full"\|"comm"`, optional `toggle:true` (default true) | Todo 120 `c` display toggle: switch per-view `command_mode` between full bounded/redacted command line (`full`, default) and short `comm` (`comm`); omitted `mode` toggles current mode; explicit same mode returns `changed:false,no_mutation:true` no seq bump; invalid mode/toggle returns `invalid_request` no-op. Success bumps `seq`/`revision`, publishes snapshot, and returns `action:"toggle-command"`, `command_mode`, `view_id`, `revision`; state is per view (shared by all pane occurrences) and preserved across refresh/tick/filter/sort/cursor/scroll. |
 | `toggle-cpu-lines` | yes | optional `visible` bool (explicit set), optional `toggle` bool (default true; ignored when `visible` present) | Todo 120 follow-up `1` toggle: set per-view `show_per_cpu` (default true). When false the host renders one aggregate `%Cpu(s):` line instead of the per-CPU `%CpuN` lines; process `%CPU` column/rows unchanged. Explicit same value or `toggle:false` returns `changed:false,no_mutation:true`/no seq bump; invalid visible/toggle returns `invalid_request` no-op. Success bumps `seq`/`revision`, clamps pane scroll to the new header-aware table viewport, publishes snapshot, and returns `action:"toggle-cpu-lines"`, `show_per_cpu`, `view_id`, `revision`; per-view state survives refresh/tick/filter/sort/cursor/scroll and is not persisted (restored default true). |
 | `toggle-mem-lines` | yes | optional `visible` bool, optional `toggle` bool (default true) | Todo 120 follow-up `m` toggle: toggle both `MiB Mem` and `MiB Swap` summary lines together via per-view `show_mem_lines` (default true); same validation/no-op/seq/revision/scroll-clamp semantics and response `action:"toggle-mem-lines"`, `show_mem_lines`, `view_id`, `revision` as `toggle-cpu-lines`; per-view state preserved and not persisted (restored default true). |
+| `toggle-tree` | yes | optional `visible` bool (explicit set), optional `toggle` bool (default true; ignored when `visible` present) | Process tree mode toggle: set per-view `show_tree` (default false); rows flatten parent-before-child with `depth`, filtered matches keep ancestor chains, roots/siblings sort by active key/direction, orphans are roots and PPID cycles are broken deterministically. Explicit same value or `toggle:false` returns `changed:false,no_mutation:true`/no seq bump; invalid visible/toggle returns `invalid_request` no-op. Success resets every pane showing the view to `scroll.y=0`, bumps `seq`/`revision`, reconciles cursor by `row_id`, publishes snapshot, and returns `action:"toggle-tree"`, `show_tree`, `view_id`, `revision`; per-view state survives tick/refresh/sort/filter/cursor/scroll and is not persisted (restored default false). |
 | `move` | yes | one of `delta` (int, clamped), `index`/`row` (non-negative int, clamped), `row_id`/`id` (string; if absent falls back to delta/index behavior), optional `to:"top"\|"bottom"` | Move cursor to deterministic clamped row; selection follows cursor. Out-of-range index clamps; unknown explicit `row_id` returns `row_not_found` no-op. `revision` unchanged (only cursor/selection), `seq++`/publish. |
 | `select` | yes | `row`/`index` or `row_id`/`id` | Explicitly select that row (same clamping/`row_not_found` rules); selection follows cursor. |
 | `scroll` | yes | `y` (non-negative int), or `dy`/`delta` (int applied to current pane `scroll.y`) | Pane-scroll convenience equivalent to `view-scroll` bytes `y`/`dy` on the pane showing the processes view (clamped to `max(0, row_count - tableRows)` with header-aware `tableRows`); requires granted `processes` capability; updates bounded row window, `seq++`/publish, response includes `scroll`/`pane`/`view`. |
@@ -1117,7 +1131,7 @@ JSON key, which is always `"processes"`):
   `columns` (recomputed deterministic), `detail`/children, `pid`/`ppid`/`user`/
   `uid`/`pr`/`ni`/`comm`/`state`/`cmdline`/`cmdline_truncated`/CPU/RSS/VIRT/
   SHR/TIME+/memory/task/scan counters, command lines, `command_mode`,
-  `show_per_cpu`, `show_mem_lines`, environment,
+  `show_per_cpu`, `show_mem_lines`, `show_tree`, environment,
   action target identity, log overlay contents, errors, `host_token` or any
   token, sampled rows/events. Restored processes views resume the configured
   default display configuration (`top.commandMode` default `"full"`,
@@ -1235,6 +1249,12 @@ JSON key, which is always `"processes"`):
    arrows/drag hit-testing aligned only to the table viewport (summary/header
    rows never target the scrollbar), dark/light PPM gutter-top evidence across
    toggles, surface scoping on editable, and secret/token non-leak in logs/PPMs.
+   `tests/225-top-tree.sh` covers Top tree mode key `t`/rawkey/script/command/
+   describe-key/A-x discovery, `show_tree` service/layout logs, sibling sort
+   and ancestor-preserving filter, tree toggle PPM frames, editable-surface
+   scoping, and no secret/token leaks in logs/PPMs; Go tests cover tree order,
+   depth/indent cells, sibling sorting, filter ancestors, orphan/self/PPID-cycle
+   safety, scroll-to-head toggle reset, and restore default-off persistence.
    `tests/run.sh` auto-discovers `tests/[0-9][0-9][0-9]-*.sh`;
    `./test-headless.sh`/`make -C host-wayland check` run all of them.
 5. **Restart-other-trich durability scenario (Stage 3/061):**

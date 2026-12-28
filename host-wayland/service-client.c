@@ -1589,6 +1589,7 @@ static void parse_processes_obj(ServiceProcesses *p, const JVal *po) {
         row->id = dup_json_str(r, "id");
         row->pid = (int)jint(r, "pid", 0);
         row->ppid = (int)jint(r, "ppid", 0);
+        row->depth = (int)jint(r, "depth", 0);
         row->user = dup_json_str(r, "user");
         row->uid = (int)jint(r, "uid", -1);
         row->pr = (int)jint(r, "pr", 0);
@@ -1633,6 +1634,7 @@ static void parse_processes_obj(ServiceProcesses *p, const JVal *po) {
   p->command_mode = dup_json_str(po, "command_mode");
   p->show_per_cpu = jbool(po, "show_per_cpu", 1);
   p->show_mem_lines = jbool(po, "show_mem_lines", 1);
+  p->show_tree = jbool(po, "show_tree", 0);
   cursor = jget(po, "cursor");
   if (cursor && cursor->kind == J_OBJ) {
     p->cursor_row = (int)jint(cursor, "row", 0);

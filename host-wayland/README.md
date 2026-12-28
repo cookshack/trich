@@ -2539,7 +2539,8 @@ Commands:
 - Focused processes/top: `top filter` (`/` opens the filter prompt prefilled with the current filter), `top clear filter`, `top next`,
   `top previous`, `top refresh`, `top close`, `top sort cpu` (`s p`), `top
   sort mem` (`s m`), `top toggle attribution` (`T`), `top toggle cpu lines`
-  (`1`), `top toggle mem lines` (`m`), `top toggle command` (`c`), and `top sort
+  (`1`), `top toggle mem lines` (`m`), `top toggle tree` (`t`), `top toggle
+  command` (`c`), and `top sort
   comm|context|kind|mem|ni|pid|ppid|pr|profile|ref|rss|shr|state|threads|time|user|virt`;
   uppercase `M`/`P` direct sort keys are describe-key aliases for `top sort
   mem`/`top sort cpu` on the processes surface only, and all sort commands,
@@ -7272,7 +7273,16 @@ sort (including repeating the active sort while scrolled, e.g. `P` on an
 already CPU-desc Top) resets all pane occurrences showing Top to the table head
 (`scroll.y=0`) before cursor reconciliation so the sorted head is visible, and
 a scroll-only same-sort reset logs `changed:true` with `scroll_reset:true`
-(seq bump, no process revision bump); header-row count/click/scroll/viewport and the vertical scrollbar
+(seq bump, no process revision bump); key `t` / processes-scoped `top toggle
+tree` (script `top-toggle-tree [on|off]`) toggles per-view `show_tree` process
+tree mode: service rows flatten parent-before-child with additive `depth`,
+siblings/roots sort by the active key/direction, filtering keeps matched rows
+plus ancestors, orphans are roots and PPID cycles are broken deterministically;
+the host indents `COMMAND` two spaces per depth (capped at 32 levels), toggling
+tree resets panes showing Top to the table head, and `show_tree` is per-view/
+not persisted (default off); `toggle thinking` is restricted to Code so the
+shared `t` key resolves correctly by surface in describe-key/command dispatch;
+header-row count/click/scroll/viewport and the vertical scrollbar
 track/thumb/arrows/hover/drag/redraw/partial hash align to the scrollable
 process-table viewport below the fixed summary/header rows (never the full pane
 edge; no scrollbar hit over summary/header rows), recomputing as the summary
@@ -7296,7 +7306,7 @@ registry/describe-key) opens the existing prompt infrastructure (kind
 action:"filter"`, Escape/C-g cancels; prompt text is redacted in logs) and `top clear filter`, `top next/previous`, `top sort
 cpu|mem|pid|comm`, `top refresh`, `top toggle attribution` (key `T`), `top
 toggle command` (key `c`), `top toggle cpu lines` (key `1`), `top toggle mem
-lines` (key `m`), `top close`
+lines` (key `m`), `top toggle tree` (key `t`), `top close`
 are surface-scoped registry commands available only on the `processes`
 surface, while global `top` is
 available in every profile/surface through `A-x top` and the script hook

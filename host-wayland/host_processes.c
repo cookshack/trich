@@ -254,6 +254,35 @@ static const char *proc_row_command(const ServiceProcesses *p,
   return cmd;
 }
 
+#define PROC_TREE_INDENT_MAX_DEPTH 32
+
+static int proc_row_tree_indent_cols(const ServiceProcessRow *r) {
+  int depth = r && r->depth > 0 ? r->depth : 0;
+
+  if (depth > PROC_TREE_INDENT_MAX_DEPTH)
+    depth = PROC_TREE_INDENT_MAX_DEPTH;
+  return depth * 2;
+}
+
+static void proc_row_command_indented(const ServiceProcesses *p,
+                                      const ServiceProcessRow *r, char *out,
+                                      size_t cap) {
+  int indent = proc_row_tree_indent_cols(r);
+  int i;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!r)
+    return;
+  if ((size_t)indent >= cap)
+    indent = (int)cap - 1;
+  for (i = 0; i < indent; i++)
+    out[i] = ' ';
+  out[indent] = '\0';
+  snprintf(out + indent, cap - (size_t)indent, "%s", proc_row_command(p, r));
+}
+
 static int proc_layout_total_cols(int ncols, const int *widths) {
   int total = 0;
   int i;
@@ -329,7 +358,8 @@ static int proc_make_layout(const Host *h, const ServiceProcesses *p,
     if (comm_w < 1)
       comm_w = 1;
     for (r = 0; p && r < p->n_rows; r++) {
-      int w = proc_display_width(proc_row_command(p, &p->rows[r]));
+      int w = proc_display_width(proc_row_command(p, &p->rows[r])) +
+              proc_row_tree_indent_cols(&p->rows[r]);
 
       if (w > comm_w)
         comm_w = w;
@@ -703,7 +733,7 @@ static void proc_cell_value(const Host *h, const ServiceProcesses *p,
       proc_fmt_bytes(r->shr_bytes, out, cap);
   }
   else if (strcmp(key, "comm") == 0)
-    snprintf(out, cap, "%s", proc_row_command(p, r));
+    proc_row_command_indented(p, r, out, cap);
   else if (strcmp(key, "state") == 0)
     snprintf(out, cap, "%s", r->state ? r->state : "");
   else if (strcmp(key, "cpu_pct") == 0)
@@ -1626,10 +1656,10 @@ static void proc_log_layout_state(Host *h, const char *action, int ok,
                                   ? &e->processes : NULL;
 
   printf("info host_processes_layout action=%s source=%s ok=%d "
-         "show_per_cpu=%d show_mem_lines=%d header_rows=%d\n",
+         "show_per_cpu=%d show_mem_lines=%d header_rows=%d show_tree=%d\n",
          action ? action : "", source && source[0] ? source : "key", ok,
          p ? p->show_per_cpu : -1, p ? p->show_mem_lines : -1,
-         p ? host_processes_header_rows(p) : -1);
+         p ? host_processes_header_rows(p) : -1, p ? p->show_tree : -1);
   fflush(stdout);
 }
 
@@ -1666,6 +1696,24 @@ int host_processes_toggle_mem_lines(Host *h, int visible, int has_visible,
   else
     ok = proc_send_fields(h, "toggle-mem-lines", NULL, NULL, source);
   proc_log_layout_state(h, "toggle-mem-lines", ok, source);
+  return ok;
+}
+
+int host_processes_toggle_tree(Host *h, int visible, int has_visible,
+                               const char *source) {
+  char extra[64];
+  int ok;
+
+  if (!h || !h->svc)
+    return 0;
+  if (has_visible) {
+    snprintf(extra, sizeof(extra), "\"visible\":%s",
+             visible ? "true" : "false");
+    ok = proc_send_fields(h, "toggle-tree", extra, NULL, source);
+  }
+  else
+    ok = proc_send_fields(h, "toggle-tree", NULL, NULL, source);
+  proc_log_layout_state(h, "toggle-tree", ok, source);
   return ok;
 }
 
@@ -1859,6 +1907,10 @@ int host_processes_key(Host *h, const ServiceViewEntry *e, const char *tok,
   }
   if (strcmp(tok, "m") == 0) {
     (void)host_processes_toggle_mem_lines(h, 0, 0, src);
+    return 1;
+  }
+  if (strcmp(tok, "t") == 0) {
+    (void)host_processes_toggle_tree(h, 0, 0, src);
     return 1;
   }
   if (strcmp(tok, "q") == 0) {
@@ -2290,6 +2342,7 @@ uint64_t host_processes_visual_sig(const ServiceViewEntry *e) {
   h = proc_hash_str(h, p->command_mode);
   h = proc_hash_i64(h, p->show_per_cpu);
   h = proc_hash_i64(h, p->show_mem_lines);
+  h = proc_hash_i64(h, p->show_tree);
   h = proc_hash_i64(h, p->row_start);
   h = proc_hash_i64(h, p->row_count);
   h = proc_hash_i64(h, p->filtered_count);
@@ -2311,6 +2364,7 @@ uint64_t host_processes_visual_sig(const ServiceViewEntry *e) {
     h = proc_hash_str(h, r->id);
     h = proc_hash_i64(h, r->pid);
     h = proc_hash_i64(h, r->ppid);
+    h = proc_hash_i64(h, r->depth);
     h = proc_hash_str(h, r->user);
     h = proc_hash_i64(h, r->uid);
     h = proc_hash_i64(h, r->pr);

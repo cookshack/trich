@@ -358,6 +358,192 @@ func TestProcessesSortResetsPaneScrollToTop(t *testing.T) {
 	}
 }
 
+func treeRowIDs(p map[string]any) []string {
+	rows, _ := p["rows"].([]any)
+	out := make([]string, 0, len(rows))
+	for _, it := range rows {
+		row, _ := it.(map[string]any)
+		out = append(out, row["id"].(string))
+	}
+	return out
+}
+
+func treeRowDepths(p map[string]any) []int {
+	rows, _ := p["rows"].([]any)
+	out := make([]int, 0, len(rows))
+	for _, it := range rows {
+		row, _ := it.(map[string]any)
+		depth := 0
+		if v, ok := row["depth"].(float64); ok {
+			depth = int(v)
+		}
+		out = append(out, depth)
+	}
+	return out
+}
+
+func TestProcessesTreeOrderFilterAndToggle(t *testing.T) {
+	work := t.TempDir()
+	svc, ioc := newProcTestService(t, work, procFixturePath(t, "basic"), "command", "host", true)
+	defer svc.closeAsync()
+	r := procCall(t, svc, ioc, `{"v":1,"id":"top","op":"top"}`)
+	p := r["processes"].(map[string]any)
+	if p["show_tree"] != false {
+		t.Fatalf("tree mode should default off: %v", p["show_tree"])
+	}
+	if got := treeRowIDs(p); strings.Join(got, ",") != "1:100,1001:500,1002:600" {
+		t.Fatalf("flat baseline order mismatch: %v", got)
+	}
+
+	// t/toggle-tree: parent-before-child order + additive depth (root omitted/0).
+	tog := procCall(t, svc, ioc, `{"v":1,"id":"tree","op":"processes","action":"toggle-tree"}`)
+	if tog["ok"] != true || tog["changed"] != true || tog["show_tree"] != true {
+		t.Fatalf("toggle-tree on mismatch: %v", tog)
+	}
+	p = procPayloadFromResp(t, tog)
+	if p["show_tree"] != true || strings.Join(treeRowIDs(p), ",") != "1:100,1001:500,1002:600" ||
+		strings.Join(intsToCSV(treeRowDepths(p)), ",") != "0,1,1" {
+		t.Fatalf("tree payload mismatch: ids=%v depths=%v", treeRowIDs(p), treeRowDepths(p))
+	}
+	rows := p["rows"].([]any)
+	if _, has := rows[0].(map[string]any)["depth"]; has {
+		t.Fatalf("root depth 0 should be omitted from wire row: %v", rows[0])
+	}
+	if rows[1].(map[string]any)["depth"].(float64) != 1 {
+		t.Fatalf("child depth missing: %v", rows[1])
+	}
+	sv := tog["view"].(map[string]any)["views"].([]any)[0].(map[string]any)
+	for _, it := range sv["rows"].([]any) {
+		sr := it.(map[string]any)
+		if sr["id"] == "1001:500" {
+			cmdCell := sr["cells"].([]any)[11].(map[string]any)["text"].(string)
+			if !strings.HasPrefix(cmdCell, "  proc-1001") {
+				t.Fatalf("tree surface command cell indent missing: %q", cmdCell)
+			}
+		}
+	}
+	// Sibling-local sorting: pid desc preserves root 1 then reorders siblings.
+	srt := procCall(t, svc, ioc, `{"v":1,"id":"sort","op":"processes","action":"sort","key":"pid","direction":"desc"}`)
+	p = procPayloadFromResp(t, srt)
+	if strings.Join(treeRowIDs(p), ",") != "1:100,1002:600,1001:500" ||
+		strings.Join(intsToCSV(treeRowDepths(p)), ",") != "0,1,1" {
+		t.Fatalf("tree sibling sort mismatch: ids=%v depths=%v", treeRowIDs(p), treeRowDepths(p))
+	}
+
+	// Filter keeps ancestor chain: matching worker keeps init -> worker.
+	filt := procCall(t, svc, ioc, `{"v":1,"id":"f","op":"processes","action":"filter","value":"worker"}`)
+	p = procPayloadFromResp(t, filt)
+	if p["filtered_count"].(float64) != 2 ||
+		strings.Join(treeRowIDs(p), ",") != "1:100,1002:600" ||
+		strings.Join(intsToCSV(treeRowDepths(p)), ",") != "0,1" {
+		t.Fatalf("tree filter ancestors mismatch: rows=%v depths=%v", treeRowIDs(p), treeRowDepths(p))
+	}
+	clear := procCall(t, svc, ioc, `{"v":1,"id":"cf","op":"processes","action":"clear-filter"}`)
+	if got := treeRowIDs(procPayloadFromResp(t, clear)); len(got) != 3 {
+		t.Fatalf("tree clear-filter row count: %v", got)
+	}
+
+	// Explicit same visibility is a no-op; toggle:false is a no-op; bad type errors.
+	noop := procCall(t, svc, ioc, `{"v":1,"id":"n","op":"processes","action":"toggle-tree","visible":true}`)
+	if noop["changed"] != false || noop["no_mutation"] != true || noop["show_tree"] != true {
+		t.Fatalf("same tree visible should no-op: %v", noop)
+	}
+	noToggle := procCall(t, svc, ioc, `{"v":1,"id":"nt","op":"processes","action":"toggle-tree","toggle":false}`)
+	if noToggle["changed"] != false || noToggle["no_mutation"] != true || noToggle["show_tree"] != true {
+		t.Fatalf("tree toggle:false should no-op: %v", noToggle)
+	}
+	bad := procCall(t, svc, ioc, `{"v":1,"id":"bad","op":"processes","action":"toggle-tree","visible":"yes"}`)
+	if bad["ok"] != false || bad["code"] != "invalid_request" || bad["no_mutation"] != true {
+		t.Fatalf("bad tree visible should reject no-op: %v", bad)
+	}
+
+	// Toggle off restores flat sorted order and strips indentation/depth.
+	off := procCall(t, svc, ioc, `{"v":1,"id":"off","op":"processes","action":"toggle-tree","visible":false}`)
+	p = procPayloadFromResp(t, off)
+	if off["ok"] != true || off["changed"] != true || off["show_tree"] != false ||
+		p["show_tree"] != false || strings.Join(treeRowIDs(p), ",") != "1002:600,1001:500,1:100" {
+		t.Fatalf("toggle-tree off mismatch: %v rows=%v", off, treeRowIDs(p))
+	}
+	for _, it := range p["rows"].([]any) {
+		row := it.(map[string]any)
+		if _, has := row["depth"]; has {
+			t.Fatalf("flat row retained depth: %v", row)
+		}
+	}
+}
+
+func intsToCSV(v []int) []string {
+	out := make([]string, len(v))
+	for i, n := range v {
+		out[i] = strconv.Itoa(n)
+	}
+	return out
+}
+
+func TestProcessesTreeCyclesOrphansAndScrollReset(t *testing.T) {
+	st := &processesState{
+		SortKey: "pid", SortDir: "asc", ShowTree: true,
+		Rows: []processesRow{
+			{ID: "10:1", PID: 10, PPID: 20, Comm: "cycle-a", Starttime: 1},
+			{ID: "20:1", PID: 20, PPID: 10, Comm: "cycle-b", Starttime: 1},
+			{ID: "30:1", PID: 30, PPID: 999, Comm: "orphan", Starttime: 1},
+			{ID: "40:1", PID: 40, PPID: 30, Comm: "orphan-kid", Starttime: 1},
+			{ID: "50:1", PID: 50, PPID: 50, Comm: "self-parent", Starttime: 1},
+		},
+	}
+	rows := processesFilteredSorted(st)
+	if len(rows) != 5 {
+		t.Fatalf("cycle/orphan tree must keep every row once: %v", rows)
+	}
+	seen := map[string]bool{}
+	for _, r := range rows {
+		if seen[r.ID] {
+			t.Fatalf("duplicate row in tree: %s", r.ID)
+		}
+		seen[r.ID] = true
+		if r.Depth < 0 {
+			t.Fatalf("negative depth: %+v", r)
+		}
+	}
+	wantOrder := []string{"30:1", "40:1", "50:1", "10:1", "20:1"}
+	for i, id := range wantOrder {
+		if rows[i].ID != id {
+			t.Fatalf("tree cycle/orphan order[%d] want %s got %s (%v)", i, id, rows[i].ID, rows)
+		}
+	}
+	if rows[1].Depth != 1 || rows[4].Depth != 1 {
+		t.Fatalf("expected orphan-kid and cycle child depth 1: %+v", rows)
+	}
+
+	// Toggling tree resets all pane occurrences to the table head.
+	root := filepath.Join(t.TempDir(), "many")
+	copyProcTree(t, procFixturePath(t, "basic"), root)
+	addProcFixturePids(t, root, 1001, 36)
+	work := t.TempDir()
+	svc, ioc := newProcTestService(t, work, root, "command", "host", true)
+	defer svc.closeAsync()
+	procCall(t, svc, ioc, `{"v":1,"id":"top","op":"top"}`)
+	scroll := procCall(t, svc, ioc, `{"v":1,"id":"sc","op":"processes","action":"scroll","y":9999}`)
+	if int(scroll["scroll"].(map[string]any)["y"].(float64)) <= 0 {
+		t.Fatalf("fixture scroll max too small: %v", scroll)
+	}
+	pane := svc.vm.activePaneState()
+	on := procCall(t, svc, ioc, `{"v":1,"id":"ton","op":"processes","action":"toggle-tree"}`)
+	p := procPayloadFromResp(t, on)
+	if on["ok"] != true || p["show_tree"] != true || p["row_start"].(float64) != 0 || pane.ScrollY != 0 {
+		t.Fatalf("tree on did not reset scroll to head: resp=%v pane=%v payload=%v", on, pane.ScrollY, p["row_start"])
+	}
+	procCall(t, svc, ioc, `{"v":1,"id":"sc2","op":"processes","action":"scroll","y":9999}`)
+	if pane.ScrollY == 0 {
+		t.Fatal("second scroll did not move")
+	}
+	off := procCall(t, svc, ioc, `{"v":1,"id":"toff","op":"processes","action":"toggle-tree"}`)
+	p = procPayloadFromResp(t, off)
+	if off["ok"] != true || p["show_tree"] != false || p["row_start"].(float64) != 0 || pane.ScrollY != 0 {
+		t.Fatalf("tree off did not reset scroll to head: resp=%v pane=%v payload=%v", off, pane.ScrollY, p["row_start"])
+	}
+}
+
 func TestProcessesRestoreConfigAndValidation(t *testing.T) {
 	work := t.TempDir()
 	restorePath := filepath.Join(t.TempDir(), "restore.json")
@@ -1085,6 +1271,7 @@ func TestProcessesFollowupTogglesHeaderScrollAndRestore(t *testing.T) {
 	// restored view resumes defaults (per-CPU + MiB lines visible).
 	procCall(t, svc, ioc, `{"v":1,"id":"h1","op":"processes","action":"toggle-cpu-lines","visible":false}`)
 	procCall(t, svc, ioc, `{"v":1,"id":"h2","op":"processes","action":"toggle-mem-lines","visible":false}`)
+	procCall(t, svc, ioc, `{"v":1,"id":"h3","op":"processes","action":"toggle-tree","visible":true}`)
 	save := procCall(t, svc, ioc, `{"v":1,"id":"rs","op":"restore-save"}`)
 	if save["ok"] != true {
 		t.Fatalf("restore-save failed: %v", save)
@@ -1094,7 +1281,8 @@ func TestProcessesFollowupTogglesHeaderScrollAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(raw), "show_per_cpu") ||
-		strings.Contains(string(raw), "show_mem_lines") {
+		strings.Contains(string(raw), "show_mem_lines") ||
+		strings.Contains(string(raw), "show_tree") {
 		t.Fatalf("restore persisted visibility toggles: %s", raw)
 	}
 	svc2, ioc2 := newProcTestService(t, work, root, "command", "host", true)
@@ -1105,7 +1293,8 @@ func TestProcessesFollowupTogglesHeaderScrollAndRestore(t *testing.T) {
 	}
 	restored := procCall(t, svc2, ioc2, `{"v":1,"id":"v","op":"view"}`)
 	rp := procPayloadFromResp(t, restored)
-	if rp["show_per_cpu"] != true || rp["show_mem_lines"] != true {
-		t.Fatalf("restored visibility should default visible: %v", rp)
+	if rp["show_per_cpu"] != true || rp["show_mem_lines"] != true ||
+		rp["show_tree"] != false {
+		t.Fatalf("restored visibility/tree should default: %v", rp)
 	}
 }

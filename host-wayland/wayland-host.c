@@ -509,7 +509,7 @@ static void host_log_service_view(Host *h) {
                "state=%s stale=%d revision=%d rows=%d row_start=%d "
                "row_count=%d filtered_count=%d cursor=%d sort_key=%s "
                "sort_dir=%s filter_set=%d window_truncated=%d tasks=%d "
-               "cpu_busy=%.2f command_mode=%s users=%d cpus=%d%s\n",
+               "cpu_busy=%.2f command_mode=%s users=%d cpus=%d show_tree=%d%s\n",
                e->id ? e->id : "", pp->available,
                pp->reason ? pp->reason : "",
                pp->summary_state ? pp->summary_state : "", pp->stale,
@@ -520,7 +520,7 @@ static void host_log_service_view(Host *h) {
                pp->filter && pp->filter[0] ? 1 : 0, pp->window_truncated,
                pp->tasks_total, pp->cpu_busy_pct,
                pp->command_mode && pp->command_mode[0] ? pp->command_mode : "full",
-               pp->users, pp->n_per_cpu, wsuffix);
+               pp->users, pp->n_per_cpu, pp->show_tree, wsuffix);
       }
       else if (e->kind && strcmp(e->kind, "external-stream") == 0) {
         char errbuf[200];
@@ -1067,7 +1067,7 @@ static void usage(const char *argv0) {
           "                       (test-buf: test-buf open|close|bury|status|refresh|move|next|prev|scroll N|page-down|page-up|top|bottom)\n"
           "                       (options UI: options open|list|next|prev|select <n|name>|toggle [name]|detail [name]|expand|collapse|refresh|close|status)\n"
           "                       (dir UI: dir refresh|up|back|move <d>|select <i>|sort <v>|filter <v>|open|create|mkdir|rename|copy|delete|mark|clear-marks|reveal|show-hidden [bool]|show-backups [bool]|chmod <mode> [path]|touch [path]|link <dest>|<target> <dest>)\n"
-          "                       (top UI: top [split [vertical|horizontal]]|top-sort <key> [asc|desc]|top-filter <text>|top-clear-filter|top-move <delta>|top-select <row|id:<row_id>>|top-refresh|top-tick|top-close|top-toggle-attribution [show|hide]|top-toggle-command [full|comm]|top-detail [close|next|prev|scroll N]|top-copy [pid|detail]|top-focus-session|top-open-log|top-log [close|next|prev|scroll N])\n"
+          "                       (top UI: top [split [vertical|horizontal]]|top-sort <key> [asc|desc]|top-filter <text>|top-clear-filter|top-move <delta>|top-select <row|id:<row_id>>|top-refresh|top-tick|top-close|top-toggle-attribution [show|hide]|top-toggle-command [full|comm]|top-toggle-tree [on|off]|top-detail [close|next|prev|scroll N]|top-copy [pid|detail]|top-focus-session|top-open-log|top-log [close|next|prev|scroll N])\n"
           "                       (focused Dir keys/chords: n/p/Enter/^/g/F/m/u/U/t/s n/s s/s t/s h show hidden/s b show backups, M chmod prompt, l link prompt, T touch; command create file)\n"
           "                       (context menu: open [x y]|click <x> <y>|hover <x> <y>|select <i>|activate [i]|key <k>|next|prev|down|up|enter|submit|cancel|close|scroll <delta>|status; also right-click-at|right-down-at|right-up-at <x> <y>)\n"
           "  --ppm-step-dir DIR   client mode: write DIR/step-NN.ppm after each script step\n"
@@ -3589,6 +3589,31 @@ man_script_done:
         return -1;
     }
     if (!host_processes_toggle_attribution(h, visible, has_visible, "script"))
+      return -1;
+  }
+  else if (strcmp(cmd, "top-toggle-tree") == 0) {
+    char *c = rest;
+    char tok[32];
+    int visible = 0;
+    int has_visible = 0;
+
+    if (!h->svc)
+      return -1;
+    if (split_script_word(&c, tok, sizeof(tok))) {
+      if (strcmp(tok, "show") == 0 || strcmp(tok, "on") == 0 ||
+          strcmp(tok, "tree") == 0) {
+        visible = 1;
+        has_visible = 1;
+      }
+      else if (strcmp(tok, "hide") == 0 || strcmp(tok, "off") == 0 ||
+               strcmp(tok, "flat") == 0) {
+        visible = 0;
+        has_visible = 1;
+      }
+      else
+        return -1;
+    }
+    if (!host_processes_toggle_tree(h, visible, has_visible, "script"))
       return -1;
   }
   else if (strcmp(cmd, "top-toggle-command") == 0 ||
