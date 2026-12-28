@@ -1118,6 +1118,9 @@ typedef struct {
   int max_results;
   int timeout_ms;
   char path[HOST_SEARCH_PATH_CAP];
+  /* Absolute directory resolved at submit time (before the Search view
+   * replaces the active pane) for header display/path links. */
+  char resolved_dir[4096];
   char query[HOST_SEARCH_QUERY_CAP + 1];
   char source_view[96];
   char source_title[256];
@@ -3448,6 +3451,9 @@ void host_draw_save_icon(ShmBuffer *b, int x, int y, int size,
 void host_draw_calendar_icon(ShmBuffer *b, int x, int y, int w, int h,
                              int scale, HostColor color, int clip_x0,
                              int clip_y0, int clip_x1, int clip_y1);
+void host_draw_attention_icon(ShmBuffer *b, int x, int y, int w, int h,
+                              int scale, HostColor color, int clip_x0,
+                              int clip_y0, int clip_x1, int clip_y1);
 int host_modified_slot_px(const Host *h);
 void line_bounds(const char *text, size_t len, int line_index,
                         size_t *out_start, size_t *out_end);
@@ -3501,6 +3507,7 @@ int host_pane_is_dir(const Host *h, const ServicePane *p);
 int host_pane_is_processes(const Host *h, const ServicePane *p);
 int host_pane_render_rows(const Host *h, const ServicePane *p);
 int host_pane_modeline_rows(const Host *h, const ServicePane *p);
+int host_pane_modeline_hidden(const Host *h, const ServicePane *p);
 int host_pane_output_footer_rows(const Host *h, const ServicePane *p);
 int host_pane_modeline_y0(const Host *h, const ServicePane *p);
 int host_local_content_rows(const Host *h);
@@ -3820,6 +3827,11 @@ void host_calendar_control_center(const Host *h, double *lx, double *ly);
 int host_calendar_control_action(Host *h, const char *source);
 int host_calendar_control_geom(const Host *h, double *x0, double *y0,
                                double *w, double *h_out);
+int host_attention_control_geom(const Host *h, double *x0, double *y0,
+                                double *w, double *h_out);
+int host_attention_control_at(const Host *h, double lx, double ly);
+void host_attention_control_center(const Host *h, double *lx, double *ly);
+int host_attention_control_action(Host *h, const char *source);
 void draw_window_controls(Host *h, ShmBuffer *b);
 int host_modeline_icon_hit(Host *h, double lx, double ly);
 int host_modeline_pane_at(const Host *h, double lx, double ly,
@@ -3880,6 +3892,7 @@ int host_modeline_close_request(Host *h, int pane_index,
                                 const char *source);
 void host_modeline_label(const HostModeInfo *mi, const char *name, char *out,
                          size_t cap);
+void host_path_short_home(const char *raw, char *out, size_t cap);
 void render_buffer(Host *h, ShmBuffer *b);
 int write_ppm(const ShmBuffer *b, const char *path);
 const char *host_cursor_kind_name(int kind);

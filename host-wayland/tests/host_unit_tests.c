@@ -3487,6 +3487,27 @@ static void test_color_glyph_blit(void) {
   CHECK_INT(h.ink_pixels, 2, "transparent color glyph adds no ink");
 }
 
+static void test_path_short_home(void) {
+  char *old = getenv("HOME") ? strdup(getenv("HOME")) : NULL;
+  char out[64];
+
+  setenv("HOME", "/home/alice", 1);
+  host_path_short_home("/home/alice", out, sizeof(out));
+  CHECK_STR(out, "~", "short home exact");
+  host_path_short_home("/home/alice/src/app", out, sizeof(out));
+  CHECK_STR(out, "~/src/app", "short home child");
+  host_path_short_home("/home/alice2/src", out, sizeof(out));
+  CHECK_STR(out, "/home/alice2/src", "short home prefix boundary");
+  host_path_short_home("/tmp/work", out, sizeof(out));
+  CHECK_STR(out, "/tmp/work", "short home outside unchanged");
+  if (old) {
+    setenv("HOME", old, 1);
+    free(old);
+  }
+  else
+    unsetenv("HOME");
+}
+
 int main(void) {
   test_command_canon();
   test_function_key_names();
@@ -3505,6 +3526,7 @@ int main(void) {
   test_modeline_row_fill();
   test_code_modeline_agent_spacing();
   test_modeline_dir_segment_hover();
+  test_path_short_home();
   test_hover_tooltip_layout_and_meta_font();
   test_dir_header_geom();
   test_ppm_writer();

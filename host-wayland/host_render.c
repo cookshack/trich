@@ -1547,6 +1547,48 @@ void host_draw_calendar_icon(ShmBuffer *b, int x, int y, int w, int h,
   }
 }
 
+/* Attention titlebar icon: ring with a centered exclamation mark, drawn in the
+ * attention/error colour while service attention is pending. */
+void host_draw_attention_icon(ShmBuffer *b, int x, int y, int w, int h,
+                              int scale, HostColor color, int clip_x0,
+                              int clip_y0, int clip_x1, int clip_y1) {
+  int s = scale > 0 ? scale : 1;
+  int size = w < h ? w : h;
+  int ix = x + (w - size) / 2;
+  int iy = y + (h - size) / 2;
+  double cx = (double)ix + (double)size / 2.0;
+  double cy = (double)iy + (double)size / 2.0;
+  double r = (double)size * 0.34;
+  double stroke = (double)(size >= 28 ? 2 * s : s);
+  int px;
+  int py;
+
+  if (!b || w <= 2 || h <= 2)
+    return;
+  if (r < 3.0 * (double)s)
+    r = 3.0 * (double)s;
+  if (stroke < 1.0)
+    stroke = 1.0;
+  for (py = iy; py < iy + size; py++) {
+    for (px = ix; px < ix + size; px++) {
+      double dx = (double)px + 0.5 - cx;
+      double dy = (double)py + 0.5 - cy;
+      double dist = sqrt(dx * dx + dy * dy);
+      int on = dist >= r - stroke && dist <= r + stroke;
+
+      if (!on && fabs(dx) <= stroke * 0.65 &&
+          dy >= -r * 0.48 && dy <= r * 0.18)
+        on = 1;
+      if (!on && fabs(dx) <= stroke * 0.75 &&
+          dy >= r * 0.38 && dy <= r * 0.38 + stroke * 1.8)
+        on = 1;
+      if (on)
+        host_icon_fill(b, px, py, px + 1, py + 1, color, clip_x0, clip_y0,
+                       clip_x1, clip_y1);
+    }
+  }
+}
+
 /* Trich's .edMl-mod save icon (img/save.svg): a floppy outline with shutter and
  * label line, drawn with the emphasis colour its [data-run="save"] gets. */
 void host_draw_save_icon(ShmBuffer *b, int x, int y, int size,
@@ -4764,6 +4806,8 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
   int util_vis = host_utility_view_visible_on_pane(h, p);
 
   if (!h || !p || !g || h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  if (!util_vis && host_pane_modeline_hidden(h, p))
     return 0;
   if (!util_vis && host_pane_is_processes(h, p))
     return 0;
@@ -12278,6 +12322,11 @@ static const char *host_dir_short_home(const char *raw, char *out,
 }
 
 
+void host_path_short_home(const char *raw, char *out, size_t cap) {
+  (void)host_dir_short_home(raw, out, cap);
+}
+
+
 static void host_dir_draw_cell(Host *h, ShmBuffer *b, const char *text,
                                int col, int width, int right_align,
                                int scroll_x, int text_x0, int baseline,
@@ -14549,17 +14598,6 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
             h, focused, &ml_mi, ml_label, sizeof(ml_label));
         if (exec_override) {
           /* Execute overlay owns the pane modeline title; no dir/busy. */
-        }
-        else if (focused && host_buffers_active(h) &&
-                 h->buflist.prompt_mode) {
-          snprintf(ml_label, sizeof(ml_label), "%s", "Switch to Buffer");
-        }
-        else if (focused && host_search_active(h)) {
-          snprintf(ml_label, sizeof(ml_label), "%s",
-                   h->search.kind == HOST_SEARCH_KIND_BUFFERS
-                       ? "Search Buffers"
-                       : (h->search.kind == HOST_SEARCH_KIND_LINES
-                              ? "Search Lines" : "Search"));
         }
         else if (util_vis) {
           const char *ul = host_utility_modeline_label(h, p);
@@ -17274,17 +17312,6 @@ static void host_log_modeline(Host *h) {
           if (host_execute_modeline_override(h, focused, &mi, labeltext,
                                              sizeof(labeltext))) {
             /* overlay title owns the focused pane modeline */
-          }
-          else if (focused && host_buffers_active(h) &&
-                   h->buflist.prompt_mode) {
-            snprintf(labeltext, sizeof(labeltext), "%s", "Switch to Buffer");
-          }
-          else if (focused && host_search_active(h)) {
-            snprintf(labeltext, sizeof(labeltext), "%s",
-                     h->search.kind == HOST_SEARCH_KIND_BUFFERS
-                         ? "Search Buffers"
-                         : (h->search.kind == HOST_SEARCH_KIND_LINES
-                                ? "Search Lines" : "Search"));
           }
           else if (util_vis) {
             const char *ul = host_utility_modeline_label(h, q);

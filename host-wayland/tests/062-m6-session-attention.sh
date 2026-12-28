@@ -572,6 +572,8 @@ key C-x g
 key C-x h
 attention-overlay list
 attention-overlay cancel
+click-control attention
+attention-overlay cancel
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
@@ -601,6 +603,16 @@ if grep -q '^info service_response .*ok=0' "$M6T21_DIR/a.out"; then
   echo "test: M6T21 host A saw a failed service response" >&2
   grep '^info service_response .*ok=0' "$M6T21_DIR/a.out" >&2 || true
   cat "$M6T21_DIR/a.out" >&2 || true
+  exit 1
+fi
+grep -q '^info attention_control action=open source=pointer ok=1 count=5 x=622\.00 y=3\.00 w=22\.00 h=18\.00$' "$M6T21_DIR/a.out" || {
+  echo "test: M6T21 top-bar attention icon click geometry missing" >&2
+  grep '^info attention_control ' "$M6T21_DIR/a.out" >&2 || true
+  exit 1
+}
+if grep -E '^info host_status .*\[attention\]' "$M6T21_DIR/a.out"; then
+  echo "test: M6T21 attention still appended to echo/status bar" >&2
+  grep -E '^info host_status .*\[attention\]' "$M6T21_DIR/a.out" >&2 || true
   exit 1
 fi
 grep -q '^info service_domain attention=5 sessions=2 permission=3 question=2 tool_error=0 error=0' "$M6T21_DIR/a.out" || {

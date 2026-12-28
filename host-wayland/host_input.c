@@ -2127,12 +2127,6 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
       if (used + 24 < cap)
         snprintf(out + used, cap - used, "  [modified on disk]");
     }
-    if (v->n_attention > 0) {
-      size_t used = strlen(out);
-
-      if (used + 16 < cap)
-        snprintf(out + used, cap - used, "  [attention]");
-    }
     host_status_append_window_degraded(h, ae, out, cap);
     return;
   }
@@ -7476,7 +7470,8 @@ static void host_pointer_enter_state(Host *h, uint32_t serial, double lx,
   h->pointer_y = ly;
   if (host_modeline_dir_pointer_redraw(h, lx, ly))
     h->redraw_needed = 1;
-  if (host_calendar_control_at(h, lx, ly))
+  if (host_calendar_control_at(h, lx, ly) ||
+      host_attention_control_at(h, lx, ly))
     h->redraw_needed = 1;
   host_confirm_update_hover(h, "enter");
   (void)host_test_buf_pointer_hover(h, lx, ly, "enter");
@@ -7489,7 +7484,8 @@ static void host_pointer_leave_state(Host *h, uint32_t serial) {
   int was_dir = h && h->pointer_in
       ? host_modeline_dir_pointer_redraw(h, h->pointer_x, h->pointer_y) : 0;
   int was_cal = h && h->pointer_in &&
-                host_calendar_control_at(h, h->pointer_x, h->pointer_y);
+                (host_calendar_control_at(h, h->pointer_x, h->pointer_y) ||
+                 host_attention_control_at(h, h->pointer_x, h->pointer_y));
 
   host_cursor_leave(h, serial);
   h->pointer_in = 0;
@@ -7576,12 +7572,14 @@ static void host_pointer_motion_event(Host *h, uint32_t time, double lx,
   (void)time;
   was_dir = h->pointer_in
       ? host_modeline_dir_pointer_redraw(h, h->pointer_x, h->pointer_y) : 0;
-  was_cal = h->pointer_in && host_calendar_control_at(h, h->pointer_x,
-                                                       h->pointer_y);
+  was_cal = h->pointer_in &&
+            (host_calendar_control_at(h, h->pointer_x, h->pointer_y) ||
+             host_attention_control_at(h, h->pointer_x, h->pointer_y));
   h->pointer_x = lx;
   h->pointer_y = ly;
   is_dir = host_modeline_dir_pointer_redraw(h, lx, ly);
-  is_cal = host_calendar_control_at(h, lx, ly);
+  is_cal = host_calendar_control_at(h, lx, ly) ||
+           host_attention_control_at(h, lx, ly);
   if (was_dir || is_dir || was_cal || is_cal)
     h->redraw_needed = 1;
   if (host_context_menu_active(h)) {
@@ -7746,7 +7744,8 @@ void host_pointer_middle_press(Host *h, uint32_t serial, uint32_t time,
   /* Chrome/controls/dialogs never trigger their left-click actions. */
   if (host_window_control_at(h, h->pointer_x, h->pointer_y) >= 0 ||
       host_assist_control_at(h, h->pointer_x, h->pointer_y) ||
-      host_calendar_control_at(h, h->pointer_x, h->pointer_y)) {
+      host_calendar_control_at(h, h->pointer_x, h->pointer_y) ||
+      host_attention_control_at(h, h->pointer_x, h->pointer_y)) {
     host_middle_result_log(h, "noop", "none", "", "", 0, 0, 0, 0, 0, "none",
                            "chrome_control", 1, src);
     return;
@@ -8764,6 +8763,10 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
   {
     int ctl = host_window_control_at(h, h->pointer_x, h->pointer_y);
 
+    if (host_attention_control_at(h, h->pointer_x, h->pointer_y)) {
+      host_attention_control_action(h, "pointer");
+      return;
+    }
     if (host_calendar_control_at(h, h->pointer_x, h->pointer_y)) {
       host_calendar_control_action(h, "pointer");
       return;
@@ -9477,7 +9480,8 @@ static int host_cursor_desired_kind(Host *h) {
   }
   if (host_window_control_at(h, h->pointer_x, h->pointer_y) >= 0 ||
       host_assist_control_at(h, h->pointer_x, h->pointer_y) ||
-      host_calendar_control_at(h, h->pointer_x, h->pointer_y))
+      host_calendar_control_at(h, h->pointer_x, h->pointer_y) ||
+      host_attention_control_at(h, h->pointer_x, h->pointer_y))
     return HOST_CURSOR_KIND_POINTER;
   if (host_disk_popup_pointer_hover(h, h->pointer_x, h->pointer_y))
     return HOST_CURSOR_KIND_POINTER;
@@ -9608,8 +9612,9 @@ static int host_cursor_desired_kind(Host *h) {
     if (host_search_active(h) && !h->host_prompt_active) {
       int idx = -1;
 
-      if (host_search_hit_at(h, h->pointer_x, h->pointer_y, &idx) &&
-          idx >= 0)
+      if (host_search_path_hit_at(h, h->pointer_x, h->pointer_y, NULL, 0) ||
+          (host_search_hit_at(h, h->pointer_x, h->pointer_y, &idx) &&
+           idx >= 0))
         return HOST_CURSOR_KIND_POINTER;
       return HOST_CURSOR_KIND_DEFAULT;
     }
@@ -9658,8 +9663,9 @@ static int host_cursor_desired_kind(Host *h) {
     if (host_search_active(h) && !h->host_prompt_active) {
       int idx = -1;
 
-      if (host_search_hit_at(h, h->pointer_x, h->pointer_y, &idx) &&
-          idx >= 0)
+      if (host_search_path_hit_at(h, h->pointer_x, h->pointer_y, NULL, 0) ||
+          (host_search_hit_at(h, h->pointer_x, h->pointer_y, &idx) &&
+           idx >= 0))
         return HOST_CURSOR_KIND_POINTER;
       return HOST_CURSOR_KIND_DEFAULT;
     }

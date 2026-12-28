@@ -1415,9 +1415,12 @@ M5 host cockpit (M5-T3, pure service client):
   `cursor`/`selection` (`kind:"row"`, `row`, `row_id`, `items`) and row
   `kind`/`cells`/`actions`/`row_id` plus selected-row `service_row` logs,
   `domain.sessions` (`service_switcher`/`service_switcher_item`), attention
-  list entries (`service_attention_entry`) and status attention counts while
-  keeping existing M4 log lines/fields/order intact; focused Dir row is
-  highlighted.
+  list entries (`service_attention_entry`) while keeping existing M4 log
+  lines/fields/order intact; focused Dir row is highlighted. Pending service
+  attention is no longer appended as `[attention]` to the echo/status bar:
+  the top-right toolbar shows an attention icon next to Calendar while
+  attention is pending and clicking it opens the attention overlay
+  (`attention show`).
 - Transient host prompt (window-owned UI only; ordinary prompts render in the
   top status line with clean visible labels such as `Open directory: ...` —
   no visible `Host prompt [kind]` debug prefix; log-safe `host_status` keeps
@@ -4674,7 +4677,9 @@ windows, all surfaces): `search files` and `search files recursively` (literal
 mode), `match files` and `match files recursively` (regex mode), `search lines`
 and `match lines` (focused buffer, literal/regex), and `search buffers` and
 `match buffers` (all open buffers, literal/regex). A command opens the window
-prompt kind `search-query`; Enter submits with the current path (default `.`),
+prompt kind `search-query` with Bred prompt titles (`Search Buffers`,
+`Search lines`, `Search files`, `Search files recursively`); Enter submits
+with the current path (default `.`),
 `Tab` opens `search-path` to edit the workspace-relative subdir for file
 searches (Tab returns to query, Enter searches), `A-c`/`C-c` toggles file-search
 case sensitivity, and Escape/`C-g` cancels. Empty/over-long queries stay in the
@@ -4697,16 +4702,24 @@ case-sensitive, limit 200, timeout 5000 ms; buffer/line searches default
 case-insensitive) and opens/focuses a pane-local persistent service builtin
 buffer (`surface:"search"`, title `Search`, restore policy `cleared`) rendered
 host-side as `HostSearch` in the current pane instead of a global overlay.
-The buffer header shows a concise kind-aware title/state (`Search: <query> in
-<path>`, `Search Buffers: <query>`, `Search Lines: <query>`; `searching...`,
-`no matches`, `truncated`, `timed out`, `cancelled`, `invalid pattern`,
-`search failed`) and plain `path:line:col: text` / `name:line: text` /
-`line: text` rows (no leading ordinal); the pane modeline is `Search` (or
-`Search Buffers` / `Search Lines`), and the buffer appears as a truthful
-`kind:"builtin"` row in the shared ring and Buffers list (focus/switch/split/
-close work like other builtin buffers; query/result content is host-only and
-never persisted). Truncated/timed-out/cancelled/capped details remain in the
-additive search logs. The serialized service client tracks async request IDs
+The Search pane suppresses its separate modeline row (the first line already
+carries the title) and its header shows the matching Bred kind title with the
+live query highlighted in the first line (`Search Buffers: <query>`,
+`Search lines: <query>`, `Search files: <query>  in <actual-dir>` /
+`Search files recursively: ...`; `searching...`, `no matches`, `truncated`,
+`timed out`, `cancelled`, `invalid pattern`, `search failed`). The `in`
+directory resolves `.`/relative paths to the actual absolute directory,
+home-shortens it (`/home/matt/...` -> `~/...`) and renders each non-home path
+element as a clickable link (`open-dir` for that directory, matching the
+modeline/Dir path links). Result rows show `name:line: text` for buffers
+(Bred's Search Buffers buffer uses a gutter with the source buffer name and
+line number, so source names are expected), `line: text` for lines, and
+`path:line:col: text` for files with display paths home-shortened (`~/...`);
+no leading ordinal. The buffer appears as a truthful `kind:"builtin"` row in
+the shared ring and Buffers list (focus/switch/split/close work like other
+builtin buffers; query/result content is host-only and never persisted).
+Truncated/timed-out/cancelled/capped details remain in the additive search
+logs. The serialized service client tracks async request IDs
 separately from sync responses, so other service requests keep working while a
 search is in flight and an async response never clobbers sync response state.
 Navigation: Up/Down/`j`/`k`/`n`/`p`/`C-n`/`C-p` (clamped), Home/End,
@@ -5444,8 +5457,9 @@ ignore, and non-leak.
 `C-x b` / command `switch to buffer` opens the same pane-local buffer list as a
 Trich-compatible Switch to Buffer prompt (`prompt_mode` on `HostBuffers`):
 the prompt/filter input row renders inside the current pane buffer itself
-(first content row above the list, with the visible cursor; the pane modeline
-labels it `Switch to Buffer`), not in the echo/status bar. Rows stay in
+(first content row above the list, with the visible cursor; the prompt-mode
+Buffers pane suppresses its separate modeline row because the first line
+already carries the title), not in the echo/status bar. Rows stay in
 service MRU order with the focused/current buffer moved last so the first
 selected row is another buffer; typing filters immediately by
 name/path/mode/kind, `Backspace` (and `BS`) deletes the previous UTF-8
@@ -6666,7 +6680,7 @@ under-list/render logs and scale2 PPM.
 
 Visible status/header/overlay text stays concise and human-readable: titles,
 queries, filters, paths, meaningful `path:line:col` results and state words
-(e.g. `Execute: pane`, `Search: query in .  (no matches)`, `Buffers`,
+(e.g. `Execute: pane`, `Search files: query  in ~/work  (no matches)`, `Buffers`,
 `Options`, `Sessions`, `Attention`, `Help: Buffer  name`, `Man: page(1)
 lines 1-20 of 40`) replace raw `key=value` telemetry counters, leading row
 ordinals and parenthetical key legends such as `(Up/Down select, Enter open,

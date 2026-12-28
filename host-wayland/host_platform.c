@@ -156,6 +156,88 @@ int host_calendar_control_action(Host *h, const char *source) {
 }
 
 
+/* Attention titlebar control: shown only while the service reports pending
+ * attention, immediately left of Calendar. Clicking opens the attention
+ * overlay instead of appending an echo-area [attention] marker. */
+static int host_attention_control_visible(const Host *h) {
+  const ServiceView *v;
+
+  if (!h || !h->svc)
+    return 0;
+  v = service_client_view(h->svc);
+  return v && v->n_attention > 0;
+}
+
+int host_attention_control_geom(const Host *h, double *x0_out,
+                                double *y0_out, double *w_out,
+                                double *h_out) {
+  double cx = 0.0, cy = 0.0, cw = 0.0, ch = 0.0;
+  double slot = (double)WINDOW_CTRL_W_LOGICAL;
+  double gap = (double)WINDOW_CTRL_GAP_LOGICAL;
+  double margin = (double)WINDOW_CTRL_MARGIN_LOGICAL;
+  double x;
+
+  if (!host_attention_control_visible(h))
+    return 0;
+  if (!host_calendar_control_geom(h, &cx, &cy, &cw, &ch))
+    return 0;
+  x = cx - (slot + gap);
+  if (x < margin)
+    return 0;
+  if (x0_out)
+    *x0_out = x;
+  if (y0_out)
+    *y0_out = cy;
+  if (w_out)
+    *w_out = cw;
+  if (h_out)
+    *h_out = ch;
+  return 1;
+}
+
+int host_attention_control_at(const Host *h, double lx, double ly) {
+  double x0, y0, w, hh;
+
+  if (!h || !host_attention_control_geom(h, &x0, &y0, &w, &hh))
+    return 0;
+  return lx >= x0 && lx < x0 + w && ly >= y0 && ly < y0 + hh;
+}
+
+void host_attention_control_center(const Host *h, double *lx, double *ly) {
+  double x0, y0, w, hh;
+
+  if (!host_attention_control_geom(h, &x0, &y0, &w, &hh)) {
+    if (lx)
+      *lx = 0.0;
+    if (ly)
+      *ly = 0.0;
+    return;
+  }
+  if (lx)
+    *lx = x0 + w / 2.0;
+  if (ly)
+    *ly = y0 + hh / 2.0;
+}
+
+int host_attention_control_action(Host *h, const char *source) {
+  const char *src = source && source[0] ? source : "pointer";
+  const ServiceView *v = h && h->svc ? service_client_view(h->svc) : NULL;
+  double x0 = 0.0, y0 = 0.0, w = 0.0, hh = 0.0;
+  int count = v ? v->n_attention : 0;
+  int ok;
+
+  if (!h)
+    return 0;
+  host_attention_control_geom(h, &x0, &y0, &w, &hh);
+  ok = count > 0 &&
+       host_execute_named(h, "attention show", src, "run") == HOST_CMD_OK;
+  printf("info attention_control action=open source=%s ok=%d count=%d "
+         "x=%.2f y=%.2f w=%.2f h=%.2f\n", src, ok, count, x0, y0, w, hh);
+  fflush(stdout);
+  return ok;
+}
+
+
 void host_restart_request(Host *h, const char *source) {
   if (!h)
     return;
@@ -303,6 +385,25 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
       buf_fill_color(b, bx, by, bx + bw2, by + bh2, cbg);
       host_draw_calendar_icon(b, bx, by, bw2, bh2, s, cfg, 0, 0, b->w,
                               b->h);
+    }
+  }
+  {
+    double axl, ayl, awl, ahl;
+
+    if (host_attention_control_geom(h, &axl, &ayl, &awl, &ahl)) {
+      int bx = (int)llround(axl * (double)s);
+      int by = (int)llround(ayl * (double)s);
+      int bw2 = (int)llround(awl * (double)s);
+      int bh2 = (int)llround(ahl * (double)s);
+      int hovered = h && h->pointer_in &&
+                    h->pointer_x >= axl && h->pointer_x < axl + awl &&
+                    h->pointer_y >= ayl && h->pointer_y < ayl + ahl;
+      HostColor cbg = hovered ? pal->background : pal->status_bg;
+      HostColor cfg = pal->syntax[SYN_ERROR];
+
+      buf_fill_color(b, bx, by, bx + bw2, by + bh2, cbg);
+      host_draw_attention_icon(b, bx, by, bw2, bh2, s, cfg, 0, 0, b->w,
+                               b->h);
     }
   }
   {

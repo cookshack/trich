@@ -803,9 +803,9 @@ static void host_prompt_panel_title_build(const Host *h, char *out,
   else if (strcmp(k, "man-query") == 0)
     snprintf(out, cap, "Man page");
   else if (strcmp(k, "search-query") == 0)
-    snprintf(out, cap, "Search");
+    host_search_title_text(h, out, cap);
   else if (strcmp(k, "search-path") == 0)
-    snprintf(out, cap, "Search path");
+    snprintf(out, cap, "Search files in");
   else if (strcmp(k, "vc-log-search") == 0)
     snprintf(out, cap, "VC log search");
   else if (strcmp(k, "spell-check") == 0)
@@ -2641,6 +2641,20 @@ int host_pane_output_footer_rows(const Host *h, const ServicePane *p) {
  * metadata, falling back to deterministic host values when absent/invalid.
  * Dir panes have modeline_rows=0 (their path header is the top line); all
  * other panes draw exactly HOST_PANE_MODELINE_ROWS top modeline row. */
+int host_pane_modeline_hidden(const Host *h, const ServicePane *p) {
+  int kind;
+
+  if (!h || !p)
+    return 0;
+  kind = host_special_pane_builtin_kind(h, p);
+  if (kind == HOST_SPECIAL_VIEW_SEARCH)
+    return 1;
+  if (kind == HOST_SPECIAL_VIEW_BUFFERS && h->buflist.prompt_mode)
+    return 1;
+  return 0;
+}
+
+
 int host_pane_modeline_rows(const Host *h, const ServicePane *p) {
   int base = host_pane_base_rows(p);
   int is_dir = host_pane_is_dir(h, p);
@@ -2648,6 +2662,8 @@ int host_pane_modeline_rows(const Host *h, const ServicePane *p) {
 
   if (h && p && host_utility_view_visible_on_pane(h, p))
     return base >= HOST_PANE_MODELINE_ROWS ? HOST_PANE_MODELINE_ROWS : base;
+  if (host_pane_modeline_hidden(h, p))
+    return 0;
   if (is_dir || is_proc) {
     (void)p;
     return 0;

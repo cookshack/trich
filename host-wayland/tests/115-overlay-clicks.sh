@@ -202,9 +202,9 @@ const contentRows = vprows > 0 ? vprows : prows - hasTabs
 const contentY0 = py0 + hasTabs * lineH
 const contentBottom = Math.min(contentY0 + contentRows * lineH, Math.min(py1, statusTop))
 const totalRows = contentRows
-/* Search results live in a pane-local builtin buffer: content row 0 is the
- * header below the pane modeline, rows 1.. are matches. */
-const searchY = (r) => (py0 + lineH + (r + 0.5) * lineH) / scale
+/* Search results live in a pane-local builtin buffer with no modeline row:
+ * content row 0 is the header, rows 1.. are matches. */
+const searchY = (r) => (py0 + (r + 0.5) * lineH) / scale
 const textX0 = px0 + 6 * scale
 const manY = (r) => (contentY0 + (r + 0.5) * lineH) / scale
 const manX = (c) => (textX0 + (c + 0.5) * cell) / scale

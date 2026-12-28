@@ -61,6 +61,7 @@ static void host_messages_close_ui(Host *h, const char *source,
                                    const char *action);
 static void host_messages_log_status(Host *h, const char *source);
 static void host_messages_log_list(Host *h, const char *source);
+static void host_search_resolve_dir(const Host *h, char *abs, size_t cap);
 
 
 
@@ -478,7 +479,8 @@ int host_search_start(Host *h, const char *source) {
                ae->title);
   }
   host_search_history_add(h, h->search.kind, h->search.query);
-  (void)host_search_open_result_view(h, source);
+  host_search_resolve_dir(h, h->search.resolved_dir,
+                          sizeof(h->search.resolved_dir));
   err[0] = '\0';
   {
     const char *scope = "files";
@@ -515,6 +517,7 @@ int host_search_start(Host *h, const char *source) {
     h->search.have_result = 1;
     h->search.in_flight = 0;
     h->search.request_id_str[0] = '\0';
+    (void)host_search_open_result_view(h, source);
     host_search_log_result(h, &h->search.result, source);
     return 0;
   }
@@ -541,6 +544,7 @@ int host_search_start(Host *h, const char *source) {
            source ? source : "");
   }
   fflush(stdout);
+  (void)host_search_open_result_view(h, source);
   h->redraw_needed = 1;
   return 1;
 }
@@ -993,6 +997,312 @@ int host_search_open_selected_other(Host *h, const char *source) {
 }
 
 
+void host_search_title_text(const Host *h, char *out, size_t cap) {
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!h)
+    return;
+  if (h->search.kind == HOST_SEARCH_KIND_BUFFERS)
+    snprintf(out, cap, "%s", "Search Buffers");
+  else if (h->search.kind == HOST_SEARCH_KIND_LINES)
+    snprintf(out, cap, "%s", "Search lines");
+  else if (h->search.recurse)
+    snprintf(out, cap, "%s", "Search files recursively");
+  else
+    snprintf(out, cap, "%s", "Search files");
+}
+
+#define HOST_SEARCH_PATH_MAX_TOKS 64
+
+typedef struct {
+  int start;        /* display column within the path display */
+  int width;
+  size_t off;       /* byte offset in the path display */
+  size_t len;
+  int is_home;
+  int link;
+  char label[256];
+  char target[1024];
+} HostSearchPathTok;
+
+typedef struct {
+  char title[96];
+  char disp[1024];
+  int title_cols;
+  int query_col;
+  int query_cols;
+  int path_col;
+  HostSearchPathTok toks[HOST_SEARCH_PATH_MAX_TOKS];
+  int ntoks;
+} HostSearchHeaderLayout;
+
+static void host_search_resolve_dir(const Host *h, char *abs, size_t cap) {
+  char base[1024];
+  char combined[4096];
+
+  if (!abs || cap == 0)
+    return;
+  abs[0] = '\0';
+  if (!h)
+    return;
+  if (h->search.resolved_dir[0] == '/') {
+    snprintf(abs, cap, "%s", h->search.resolved_dir);
+    return;
+  }
+  if (h->search.path[0] == '/') {
+    (void)host_current_dir_abs(h, h->search.path, abs, cap);
+    return;
+  }
+  if (!host_active_current_dir(h, base, sizeof(base)) || !base[0] ||
+      strcmp(base, ".") == 0)
+    snprintf(base, sizeof(base), "%s", ".");
+  if (strcmp(h->search.path, ".") == 0 || h->search.path[0] == '\0')
+    snprintf(combined, sizeof(combined), "%s", base);
+  else if (host_path_join(combined, sizeof(combined), base,
+                          h->search.path) != 0)
+    snprintf(combined, sizeof(combined), "%s", base);
+  if (host_current_dir_abs(h, combined, abs, cap) != 0 ||
+      abs[0] != '/')
+    (void)host_current_dir_abs(h, base, abs, cap);
+}
+
+static void host_search_header_layout(const Host *h,
+                                      HostSearchHeaderLayout *lay) {
+  char abs[4096];
+  const char *path;
+  size_t len;
+  size_t pos = 0;
+  int col = 0;
+  int n = 0;
+  int nraw = 0;
+  int home_marker;
+  int k;
+  int offset;
+  const char *rp;
+
+  if (!lay)
+    return;
+  memset(lay, 0, sizeof(*lay));
+  if (!h)
+    return;
+  host_search_title_text(h, lay->title, sizeof(lay->title));
+  lay->title_cols = display_width_segment(lay->title, strlen(lay->title), NULL);
+  lay->query_col = lay->title_cols + 2; /* ": " */
+  lay->query_cols = display_width_segment(h->search.query,
+                                          strlen(h->search.query), NULL);
+  lay->path_col = lay->query_col + lay->query_cols + 5; /* "  in " */
+  if (h->search.kind != HOST_SEARCH_KIND_FILES)
+    return;
+  path = h->search.path[0] ? h->search.path : ".";
+  (void)path;
+  abs[0] = '\0';
+  host_search_resolve_dir(h, abs, sizeof(abs));
+  host_path_short_home(abs, lay->disp, sizeof(lay->disp));
+  len = strlen(lay->disp);
+  while (pos < len) {
+    size_t tstart;
+    int tstart_col;
+
+    if (lay->disp[pos] == '/') {
+      pos++;
+      col++;
+      continue;
+    }
+    tstart = pos;
+    tstart_col = col;
+    while (pos < len && lay->disp[pos] != '/') {
+      uint32_t cp = 0;
+      int valid = 0;
+      size_t step = host_utf8_decode(lay->disp, len, pos, &cp, &valid);
+      int w;
+
+      if (step == 0)
+        break;
+      w = host_cp_display_width(cp, valid);
+      if (w < 0)
+        w = 0;
+      col += w;
+      pos += step;
+    }
+    if (n >= HOST_SEARCH_PATH_MAX_TOKS)
+      break;
+    memset(&lay->toks[n], 0, sizeof(lay->toks[n]));
+    lay->toks[n].off = tstart;
+    lay->toks[n].len = pos - tstart;
+    lay->toks[n].start = tstart_col;
+    lay->toks[n].width = col - tstart_col;
+    lay->toks[n].is_home = (n == 0 && pos - tstart == 1 &&
+                            lay->disp[tstart] == '~');
+    if ((!lay->toks[n].is_home && lay->toks[n].width > 0) ||
+        n == 0) {
+      size_t ll = lay->toks[n].len;
+
+      if (ll >= sizeof(lay->toks[n].label))
+        ll = sizeof(lay->toks[n].label) - 1;
+      memcpy(lay->toks[n].label, lay->disp + tstart, ll);
+      lay->toks[n].label[ll] = '\0';
+    }
+    n++;
+  }
+  lay->ntoks = n;
+  if (abs[0] != '/' || n <= 0)
+    return;
+  for (rp = abs; *rp;) {
+    if (*rp == '/') {
+      rp++;
+      continue;
+    }
+    nraw++;
+    while (*rp && *rp != '/')
+      rp++;
+  }
+  home_marker = n > 0 && lay->toks[0].is_home ? 1 : 0;
+  k = n - home_marker;
+  offset = nraw - k;
+  if (offset < 0)
+    return;
+  for (int i = 0; i < n; i++) {
+    int ri;
+    size_t used = 0;
+    const char *ap = abs;
+    int comp = 0;
+
+    if (lay->toks[i].is_home || lay->toks[i].width <= 0)
+      continue;
+    ri = offset + (i - home_marker);
+    if (ri < 0 || ri >= nraw)
+      continue;
+    lay->toks[i].target[used++] = '/';
+    while (*ap) {
+      const char *seg;
+
+      if (*ap == '/') {
+        ap++;
+        continue;
+      }
+      seg = ap;
+      while (*ap && *ap != '/')
+        ap++;
+      if (comp > 0) {
+        if (used + 1 >= sizeof(lay->toks[i].target))
+          break;
+        lay->toks[i].target[used++] = '/';
+      }
+      if (used + (size_t)(ap - seg) >= sizeof(lay->toks[i].target))
+        break;
+      memcpy(lay->toks[i].target + used, seg, (size_t)(ap - seg));
+      used += (size_t)(ap - seg);
+      if (comp == ri)
+        break;
+      comp++;
+    }
+    lay->toks[i].target[used] = '\0';
+    if (used > 1 && host_dir_header_target_reason(lay->toks[i].target) == NULL)
+      lay->toks[i].link = 1;
+  }
+}
+
+static int host_search_path_hover(const Host *h, const ServicePane *p,
+                                  int x0, int content_y0, int x1,
+                                  const HostSearchHeaderLayout *lay) {
+  int s;
+  int bx, by;
+  int text_x0;
+  int col;
+  int i;
+
+  if (!h || !p || !lay || !h->pointer_in || h->cell_w <= 0.0 ||
+      h->line_h <= 0)
+    return -1;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(h->pointer_x * (double)s);
+  by = (int)(h->pointer_y * (double)s);
+  if (bx < x0 || bx >= x1 || by < content_y0 ||
+      by >= content_y0 + h->line_h)
+    return -1;
+  text_x0 = x0 + 4 * s;
+  col = (int)floor(((double)bx - (double)text_x0) / h->cell_w);
+  for (i = 0; i < lay->ntoks; i++) {
+    const HostSearchPathTok *t = &lay->toks[i];
+
+    if (!t->link || t->width <= 0)
+      continue;
+    if (col >= lay->path_col + t->start &&
+        col < lay->path_col + t->start + t->width)
+      return i;
+  }
+  return -1;
+}
+
+int host_search_path_hit_at(const Host *h, double lx, double ly,
+                            char *out_target, size_t out_cap) {
+  HostSearchHeaderLayout lay;
+  const ServicePane *p;
+  const ServiceView *v;
+  int s;
+  int bx, by;
+  int x0, x1, y0, y1;
+  int content_y0;
+  int content_rows;
+  int content_bottom;
+  int text_x0;
+  int col;
+  int i;
+
+  if (out_target && out_cap > 0)
+    out_target[0] = '\0';
+  if (!h || !host_search_active(h) || !h->svc ||
+      h->search.kind != HOST_SEARCH_KIND_FILES)
+    return 0;
+  v = service_client_view(h->svc);
+  p = host_special_pane_at(h, lx, ly, NULL);
+  if (!v || !p || h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(lx * (double)s);
+  by = (int)(ly * (double)s);
+  x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+  x1 = h->margin_px +
+       (int)llround((double)(p->x + p->cols) * h->cell_w);
+  y0 = h->content_top + p->y * h->line_h;
+  y1 = h->content_top + (p->y + p->rows) * h->line_h;
+  if (x0 < 0)
+    x0 = 0;
+  if (x1 > h->width * s)
+    x1 = h->width * s;
+  if (y0 < h->content_top)
+    y0 = h->content_top;
+  if (y1 > h->status_top)
+    y1 = h->status_top;
+  content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
+  content_rows = host_pane_content_rows(h, p);
+  if (content_rows < 1)
+    content_rows = 1;
+  content_bottom = content_y0 + content_rows * h->line_h;
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (bx < x0 || bx >= x1 || by < content_y0 ||
+      by >= content_y0 + h->line_h || content_y0 >= content_bottom)
+    return 0;
+  host_search_header_layout(h, &lay);
+  text_x0 = x0 + 4 * s;
+  col = (int)floor(((double)bx - (double)text_x0) / h->cell_w);
+  for (i = 0; i < lay.ntoks; i++) {
+    const HostSearchPathTok *t = &lay.toks[i];
+
+    if (!t->link || t->width <= 0)
+      continue;
+    if (col >= lay.path_col + t->start &&
+        col < lay.path_col + t->start + t->width) {
+      if (out_target && out_cap > 0)
+        snprintf(out_target, out_cap, "%s", t->target);
+      return 1;
+    }
+  }
+  return 0;
+}
+
 static const char *host_search_state_note(const Host *h, int count) {
   const ServiceSearchResult *r = h ? &h->search.result : NULL;
 
@@ -1074,10 +1384,18 @@ void host_search_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
   int sel = h->search.selection;
   int top;
   int i;
-  char header[1600];
   const char *query = h->search.query[0] ? h->search.query : "";
-  const char *path = h->search.path[0] ? h->search.path : ".";
   const char *state = host_search_state_note(h, count);
+  HostSearchHeaderLayout lay;
+  double cw;
+  int text_x0;
+  int baseline;
+  int header_y1;
+  int hover_tok;
+  int prev_off = 0;
+  int prev_col = 0;
+  size_t disp_len;
+  int path_end_col;
 
   (void)p;
   (void)y0;
@@ -1090,18 +1408,106 @@ void host_search_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
     content_bottom = y1;
   if (content_bottom <= content_y0 || x1 <= x0)
     return;
-  if (h->search.kind == HOST_SEARCH_KIND_BUFFERS)
-    snprintf(header, sizeof(header), "Search Buffers: %.300s%s", query, state);
-  else if (h->search.kind == HOST_SEARCH_KIND_LINES)
-    snprintf(header, sizeof(header), "Search Lines: %.300s%s", query, state);
-  else if (query[0])
-    snprintf(header, sizeof(header), "Search: %s  in %.200s%s", query, path,
-             state);
-  else
-    snprintf(header, sizeof(header), "Search: in %.200s%s", path, state);
-  draw_text_run(h, b, header, strlen(header), (double)(x0 + 4 * s),
-                (double)content_y0 + (double)h->ascent_px, x0, content_y0,
-                x1, content_bottom, pal->text_emph, 0);
+  header_y1 = content_y0 + h->line_h;
+  if (header_y1 > content_bottom)
+    header_y1 = content_bottom;
+  text_x0 = x0 + 4 * s;
+  cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
+  baseline = content_y0 + h->ascent_px;
+  host_search_header_layout(h, &lay);
+  hover_tok = host_search_path_hover(h, p, x0, content_y0, x1, &lay);
+  /* Title prefix. */
+  {
+    char title[128];
+    double pen;
+
+    snprintf(title, sizeof(title), "%s: ", lay.title);
+    pen = (double)text_x0;
+    draw_text_run(h, b, title, strlen(title), pen, (double)baseline, x0,
+                  content_y0, x1, header_y1, pal->text_emph, 0);
+  }
+  /* Highlight the live query in the first line. */
+  if (query[0] && lay.query_cols > 0) {
+    int qx0 = text_x0 + (int)llround((double)lay.query_col * cw);
+    int qx1 = text_x0 + (int)llround((double)(lay.query_col +
+                                              lay.query_cols) * cw);
+
+    if (qx0 < x0)
+      qx0 = x0;
+    if (qx1 > x1)
+      qx1 = x1;
+    if (qx1 > qx0)
+      buf_fill_color(b, qx0, content_y0, qx1, header_y1,
+                     pal->selection_bg);
+    draw_text_run(h, b, query, strlen(query),
+                  (double)(text_x0 + (int)llround(
+                      (double)lay.query_col * cw)),
+                  (double)baseline, x0, content_y0, x1, header_y1,
+                  pal->text_emph, 0);
+  }
+  if (h->search.kind == HOST_SEARCH_KIND_FILES) {
+    static const char *in_text = "  in ";
+    double in_pen = (double)text_x0 +
+                    (double)(lay.query_col + lay.query_cols) * cw;
+
+    draw_text_run(h, b, in_text, strlen(in_text), in_pen, (double)baseline,
+                  x0, content_y0, x1, header_y1, pal->text_dim, 0);
+    disp_len = strlen(lay.disp);
+    for (i = 0; i < lay.ntoks; i++) {
+      const HostSearchPathTok *t = &lay.toks[i];
+      int tok_col = lay.path_col + t->start;
+      double pen = (double)text_x0 + (double)tok_col * cw;
+
+      if ((size_t)t->off > (size_t)prev_off) {
+        size_t gl = t->off - (size_t)prev_off;
+        double gpen = (double)text_x0 +
+                      (double)(lay.path_col + prev_col) * cw;
+
+        draw_text_run(h, b, lay.disp + prev_off, gl, gpen,
+                      (double)baseline, x0, content_y0, x1, header_y1,
+                      pal->text_dim, 0);
+      }
+      if (i == hover_tok && t->width > 0) {
+        int hx0 = text_x0 + (int)llround((double)tok_col * cw);
+        int hx1 = text_x0 + (int)llround((double)(tok_col +
+                                                  t->width) * cw);
+
+        if (hx0 < x0)
+          hx0 = x0;
+        if (hx1 > x1)
+          hx1 = x1;
+        if (hx1 > hx0)
+          buf_fill_color(b, hx0, content_y0, hx1, header_y1,
+                         pal->overlay_selected_bg);
+      }
+      draw_text_run(h, b, t->label, strlen(t->label), pen,
+                    (double)baseline, x0, content_y0, x1, header_y1,
+                    t->link ? (i == hover_tok ? pal->text_emph : pal->dir_link)
+                            : pal->text_primary,
+                    0);
+      prev_off = (int)(t->off + t->len);
+      prev_col = t->start + t->width;
+    }
+    if (disp_len > (size_t)prev_off) {
+      double pen = (double)text_x0 +
+                   (double)(lay.path_col + prev_col) * cw;
+
+      draw_text_run(h, b, lay.disp + prev_off, disp_len - (size_t)prev_off,
+                    pen, (double)baseline, x0, content_y0, x1, header_y1,
+                    pal->text_dim, 0);
+    }
+    path_end_col = lay.path_col +
+                   display_width_segment(lay.disp, disp_len, NULL);
+  }
+  else {
+    path_end_col = lay.query_col + lay.query_cols;
+  }
+  if (state[0]) {
+    double spen = (double)text_x0 + (double)path_end_col * cw;
+
+    draw_text_run(h, b, state, strlen(state), spen, (double)baseline, x0,
+                  content_y0, x1, header_y1, pal->text_dim, 0);
+  }
   row = 1;
   list_rows = content_rows > 1 ? content_rows - 1 : 0;
   if (!h->search.have_result || !r->ok || count <= 0) {
@@ -1142,6 +1548,7 @@ void host_search_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
     const ServiceSearchMatch *m = &r->matches[i];
     int row_y = content_y0 + row * h->line_h;
     char line[8192];
+    char shown[1024];
     double baseline;
 
     if (row >= content_rows || row_y + h->line_h > content_bottom)
@@ -1149,23 +1556,27 @@ void host_search_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
     if (i == sel)
       buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + h->line_h,
                      pal->overlay_selected_bg);
-    if (h->search.kind == HOST_SEARCH_KIND_BUFFERS)
+    if (h->search.kind == HOST_SEARCH_KIND_BUFFERS) {
+      host_path_short_home(m->name && m->name[0]
+                               ? m->name : (m->path ? m->path : ""),
+                           shown, sizeof(shown));
       snprintf(line, sizeof(line), "%s:%d: %s%s",
-               m->name && m->name[0] ? m->name
-                                      : (m->path ? m->path : ""),
-               m->line > 0 ? m->line : 1,
+               shown, m->line > 0 ? m->line : 1,
                m->text ? m->text : "",
                m->line_truncated ? " [truncated]" : "");
+    }
     else if (h->search.kind == HOST_SEARCH_KIND_LINES)
       snprintf(line, sizeof(line), "%d: %s%s",
                m->line > 0 ? m->line : 1,
                m->text ? m->text : "",
                m->line_truncated ? " [truncated]" : "");
-    else
+    else {
+      host_path_short_home(m->path ? m->path : "", shown, sizeof(shown));
       snprintf(line, sizeof(line), "%s:%d:%d: %s%s",
-               m->path ? m->path : "", m->line > 0 ? m->line : 1,
+               shown, m->line > 0 ? m->line : 1,
                m->col > 0 ? m->col : 1, m->text ? m->text : "",
                m->line_truncated ? " [truncated]" : "");
+    }
     baseline = (double)row_y + (double)h->ascent_px;
     draw_text_run(h, b, line, strlen(line), (double)(x0 + 4 * s), baseline,
                   x0, row_y, x1, row_y + h->line_h, pal->text_emph, 0);
@@ -1241,9 +1652,42 @@ int host_search_pointer_click(Host *h, double lx, double ly) {
   int count;
   int consumed;
   const char *reason = "row";
+  char target[1024];
 
   if (!h || !host_search_active(h))
     return 0;
+  if (host_search_path_hit_at(h, lx, ly, target, sizeof(target))) {
+    char esc[2048];
+    char fields[2560];
+    int ok;
+    int response_ok;
+    const char *code;
+    uint64_t hsh = 1469598103934665603ULL;
+    const char *p;
+
+    for (p = target; *p; p++) {
+      hsh ^= (unsigned char)*p;
+      hsh *= 1099511628211ULL;
+    }
+    if (json_escape_string(target, esc, sizeof(esc)) == 0) {
+      snprintf(fields, sizeof(fields), "\"path\":\"%s\",\"replace\":true",
+               esc);
+      ok = host_send_window_request(h, "open-dir", fields);
+    }
+    else {
+      ok = 0;
+      esc[0] = '\0';
+    }
+    response_ok = ok ? service_client_last_ok(h->svc) : 0;
+    code = ok ? service_client_last_code(h->svc) : "invalid_path";
+    printf("info search_path_click action=navigate source=pointer "
+           "target_hash=%016llx path_len=%zu ok=%d response_ok=%d code=%s\n",
+           (unsigned long long)hsh, strlen(target), ok, response_ok,
+           code ? code : "");
+    fflush(stdout);
+    h->redraw_needed = 1;
+    return 1;
+  }
   count = h->search.have_result && h->search.result.ok
               ? h->search.result.n_matches : 0;
   consumed = host_search_hit_at(h, lx, ly, &idx);
