@@ -503,8 +503,8 @@ func TestDirLinkSemanticsErrorsNoMutationAndStale(t *testing.T) {
 	if r["ok"] != true || r["link_target"] != "a.txt" {
 		t.Fatalf("from/to link response = %v", r)
 	}
-	// Destination through an in-workspace directory symlink uses the canonical
-	// parent relation so the stored relative target still resolves to a.txt.
+	// Destination through an in-workspace directory symlink stores the relative
+	// target from the link directory (Bred Path.relative lexical relation).
 	r = dirReq("link-through-dir", "link", map[string]any{"target": "a.txt", "to": "deep/through.txt"})
 	if r["ok"] != true || r["target"] != "deep/through.txt" {
 		t.Fatalf("symlinked-dir link response = %v", r)
@@ -545,7 +545,7 @@ func TestDirLinkSemanticsErrorsNoMutationAndStale(t *testing.T) {
 		t.Fatalf("from-selected.txt target = %q err=%v", target, err)
 	}
 
-	deny("link-exists", map[string]any{"target": "a.txt", "to": "a.txt"}, "invalid_path")
+	deny("link-exists", map[string]any{"target": "a.txt", "to": "a.txt"}, "already_exists")
 	deny("link-exists-other", map[string]any{"target": "a.txt", "to": "b.txt"}, "already_exists")
 	deny("link-exists-dangling", map[string]any{"target": "a.txt", "to": "dangling.txt"}, "already_exists")
 	deny("link-target-control", map[string]any{"target": "bad\x00target", "to": "new8.txt"}, "invalid_path")
@@ -574,8 +574,15 @@ func TestDirLinkSemanticsErrorsNoMutationAndStale(t *testing.T) {
 			t.Fatalf("%s response = %v", tc.id, res)
 		}
 	}
-	if data, err := os.ReadFile(filepath.Join(work, "new6.txt")); err != nil || string(data) != "OUTSIDE_SECRET\n" {
+	// Relative destination joins the target's dirname (Bred file.ln), so a
+	// traversal/absolute target puts the basename link beside that target.
+	if data, err := os.ReadFile(filepath.Join(outside, "new6.txt")); err != nil || string(data) != "OUTSIDE_SECRET\n" {
 		t.Fatalf("outside target link content = %q err=%v", string(data), err)
+	}
+	for _, name := range []string{"new2.txt", "new7.txt"} {
+		if _, err := os.Lstat(filepath.Join(outside, name)); err != nil {
+			t.Fatalf("target-dirname relative link %s missing outside: %v", name, err)
+		}
 	}
 	for _, tc := range []struct {
 		id     string
@@ -594,6 +601,11 @@ func TestDirLinkSemanticsErrorsNoMutationAndStale(t *testing.T) {
 		if _, err := os.Lstat(filepath.Join(outside, name)); err != nil {
 			t.Fatalf("outside link %s missing: %v", name, err)
 		}
+	}
+	// Absolute destination stores the absolute target pathname in Bred.
+	if target, err := os.Readlink(filepath.Join(outside, "new11.txt")); err != nil ||
+		target != filepath.ToSlash(filepath.Join(work, "a.txt")) {
+		t.Fatalf("absolute-destination symlink content = %q err=%v", target, err)
 	}
 	beforeSeq := svc.seq
 	deny("link-stale", map[string]any{"target": "a.txt", "to": "stale-link.txt", "base_seq": beforeSeq - 1}, "conflict")
@@ -714,24 +726,45 @@ func TestDirLinkTildeHomeAttempts(t *testing.T) {
 	if li, err := os.Lstat(linkPath); err != nil || li.Mode()&os.ModeSymlink == 0 {
 		t.Fatalf("~/home-linked.txt not created as symlink: %v err=%v", li, err)
 	}
+	// `~/...` is an absolute destination; Bred stores the absolute target.
 	if target, err := os.Readlink(linkPath); err != nil ||
-		filepath.Clean(filepath.Join(home, target)) != filepath.Join(work, "a.txt") {
+		target != filepath.ToSlash(filepath.Join(work, "a.txt")) {
 		t.Fatalf("~/home-linked.txt target = %q err=%v", target, err)
 	}
 	if _, err := os.Lstat(filepath.Join(work, "~")); !os.IsNotExist(err) {
 		t.Fatalf("literal ~ directory unexpectedly created: %v", err)
 	}
 
-	// `~/...` as the link target is expanded too, and `~` alone names HOME.
+	// `~/...` as the link target is expanded too; a relative destination is
+	// anchored to that target's dirname (HOME), with a relative link target.
 	r = dirReq("link-home-target", "link", map[string]any{
 		"target": "~/target-dir", "to": "home-dir-link",
 	})
 	if r["ok"] != true {
 		t.Fatalf("link from ~/ target failed: %v", r)
 	}
-	if target, err := os.Readlink(filepath.Join(work, "home-dir-link")); err != nil ||
-		filepath.Clean(filepath.Join(work, target)) != filepath.Join(home, "target-dir") {
+	if target, err := os.Readlink(filepath.Join(home, "home-dir-link")); err != nil ||
+		target != "target-dir" {
 		t.Fatalf("home-dir-link target = %q err=%v", target, err)
+	}
+	if _, err := os.Lstat(filepath.Join(work, "home-dir-link")); !os.IsNotExist(err) {
+		t.Fatalf("relative destination unexpectedly created in work dir: %v", err)
+	}
+	// `~` alone expands to HOME with Bred's trailing-slash directory meaning:
+	// the link is created inside HOME named after the target (absolute dest ->
+	// absolute target content).
+	if err := os.WriteFile(filepath.Join(work, "tilde-target"), []byte("t\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r = dirReq("link-bare-tilde", "link", map[string]any{
+		"target": "tilde-target", "to": "~",
+	})
+	if r["ok"] != true {
+		t.Fatalf("link to bare ~ failed: %v", r)
+	}
+	if target, err := os.Readlink(filepath.Join(home, "tilde-target")); err != nil ||
+		target != filepath.ToSlash(filepath.Join(work, "tilde-target")) {
+		t.Fatalf("bare ~ destination target = %q err=%v", target, err)
 	}
 	r = dirReq("link-home-mkdir", "mkdir", map[string]any{"path": "~/new-dir"})
 	if r["ok"] != true {
@@ -752,7 +785,140 @@ func TestDirLinkTildeHomeAttempts(t *testing.T) {
 	if r["ok"] != true {
 		t.Fatalf("link ~/../outside-link.txt failed: %v", r)
 	}
-	if _, err := os.Lstat(filepath.Join(root, "outside-link.txt")); err != nil {
-		t.Fatalf("~/../outside-link.txt not created under normalized HOME parent: %v", err)
+	if target, err := os.Readlink(filepath.Join(root, "outside-link.txt")); err != nil ||
+		target != filepath.ToSlash(filepath.Join(work, "a.txt")) {
+		t.Fatalf("~/../outside-link.txt target = %q err=%v", target, err)
+	}
+}
+
+func TestDirLinkBredPathParity(t *testing.T) {
+	root := t.TempDir()
+	work := filepath.Join(root, "work")
+	outside := filepath.Join(root, "outside")
+	home := filepath.Join(root, "home")
+	for _, d := range []string{
+		work, filepath.Join(work, "sub"), filepath.Join(work, "~user"),
+		outside, home,
+	} {
+		if err := os.MkdirAll(d, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for p, body := range map[string]string{
+		filepath.Join(work, "a.txt"):            "alpha\n",
+		filepath.Join(work, "sub", "inner.txt"): "inner\n",
+		filepath.Join(outside, "secret.txt"):    "outside\n",
+	} {
+		if err := os.WriteFile(p, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HOME", home)
+	svc, ioc := newSaveAsService(t, work, "edit", false)
+	r := auditReq(t, svc, ioc, map[string]any{"id": "od", "op": "open-dir", "path": "."})
+	if r["ok"] != true {
+		t.Fatalf("open-dir failed: %v", r)
+	}
+	dirID := r["view_id"].(string)
+	seq := svc.seq
+	dirReq := func(id, action string, fields map[string]any) map[string]any {
+		req := map[string]any{"id": id, "op": "dir", "view": dirID, "action": action, "base_seq": seq}
+		for k, v := range fields {
+			req[k] = v
+		}
+		res := auditReq(t, svc, ioc, req)
+		if res["ok"] == true {
+			seq = svc.seq
+		}
+		return res
+	}
+	readlink := func(p string) string {
+		t.Helper()
+		target, err := os.Readlink(p)
+		if err != nil {
+			t.Fatalf("Readlink(%s): %v", p, err)
+		}
+		return target
+	}
+	ok := func(id string, fields map[string]any) map[string]any {
+		t.Helper()
+		res := dirReq(id, "link", fields)
+		if res["ok"] != true {
+			t.Fatalf("%s failed: %v", id, res)
+		}
+		return res
+	}
+	deny := func(id string, fields map[string]any, code string) {
+		t.Helper()
+		res := dirReq(id, "link", fields)
+		if res["ok"] == true || res["code"] != code {
+			t.Fatalf("%s = %v, want %s", id, res, code)
+		}
+	}
+
+	// Basename destination (selected entry style): link beside the target,
+	// storing the target pathname relative to the link directory.
+	ok("basename-dest", map[string]any{"target": "a.txt", "to": "a-link"})
+	if got := readlink(filepath.Join(work, "a-link")); got != "a.txt" {
+		t.Fatalf("basename dest link target = %q, want a.txt", got)
+	}
+	// Relative destination joins the target's dirname, not the listing root.
+	ok("nested-basename-dest", map[string]any{"target": "sub/inner.txt", "to": "near"})
+	if got := readlink(filepath.Join(work, "sub", "near")); got != "inner.txt" {
+		t.Fatalf("nested basename dest target = %q, want inner.txt", got)
+	}
+	if _, err := os.Lstat(filepath.Join(work, "near")); !os.IsNotExist(err) {
+		t.Fatalf("nested relative destination wrongly created at listing root: %v", err)
+	}
+	// Relative destination with .. also resolves from target's dirname.
+	ok("nested-up-dest", map[string]any{"target": "sub/inner.txt", "to": "../up-link"})
+	if got := readlink(filepath.Join(work, "up-link")); got != "sub/inner.txt" {
+		t.Fatalf("nested ../ destination target = %q, want sub/inner.txt", got)
+	}
+	// Trailing slash appends the target basename inside that directory.
+	ok("trailing-slash-dest", map[string]any{"target": "a.txt", "to": "sub/"})
+	if got := readlink(filepath.Join(work, "sub", "a.txt")); got != "../a.txt" {
+		t.Fatalf("trailing slash destination target = %q, want ../a.txt", got)
+	}
+	// Basename .. means the parent directory, then appends target basename:
+	// target sub/near -> link work/near pointing back to sub/near.
+	ok("dotdot-dest", map[string]any{"target": "sub/near", "to": ".."})
+	if got := readlink(filepath.Join(work, "near")); got != "sub/near" {
+		t.Fatalf(".. destination target = %q, want sub/near", got)
+	}
+	// Absolute destination stores the absolute target pathname.
+	ok("absolute-dest", map[string]any{
+		"target": "a.txt", "to": filepath.Join(outside, "abs-link"),
+	})
+	if got := readlink(filepath.Join(outside, "abs-link")); got != filepath.ToSlash(filepath.Join(work, "a.txt")) {
+		t.Fatalf("absolute dest target = %q, want absolute work/a.txt", got)
+	}
+	// Basename . is Link to self.
+	deny("dot-dest", map[string]any{"target": "a.txt", "to": "."}, "invalid_path")
+	deny("sub-dot-dest", map[string]any{"target": "a.txt", "to": "sub/."}, "invalid_path")
+	// Absolute destination allows a dangling target even with missing parent
+	// (Bred Fs.symlink never stats the target); relative destination needs the
+	// target dirname to exist (Bred chdir).
+	ok("missing-target-parent-abs", map[string]any{
+		"target": "missingdir/ghost.txt",
+		"to":     filepath.Join(outside, "ghost-link"),
+	})
+	if got := readlink(filepath.Join(outside, "ghost-link")); got != filepath.ToSlash(filepath.Join(work, "missingdir", "ghost.txt")) {
+		t.Fatalf("dangling absolute dest target = %q", got)
+	}
+	deny("missing-target-parent-rel", map[string]any{
+		"target": "missingdir/ghost.txt", "to": "ghost-rel",
+	}, "not_found")
+	// ~user is not tilde-expanded; relative destination anchors at target dir.
+	ok("tilde-user-dest", map[string]any{"target": "a.txt", "to": "~user/link"})
+	if got := readlink(filepath.Join(work, "~user", "link")); got != "../a.txt" {
+		t.Fatalf("~user relative destination target = %q, want ../a.txt", got)
+	}
+	// Absolute target with relative destination anchors in target's dirname.
+	ok("absolute-target-rel-dest", map[string]any{
+		"target": filepath.Join(outside, "secret.txt"), "to": "beside-secret",
+	})
+	if got := readlink(filepath.Join(outside, "beside-secret")); got != "secret.txt" {
+		t.Fatalf("absolute target relative dest target = %q, want secret.txt", got)
 	}
 }

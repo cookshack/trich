@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -527,6 +528,16 @@ func dirLinkAddValue(req *JsonVal, keys ...string) (*string, error) {
 	return nil, nil
 }
 
+func dirLinkBaseName(p string) string {
+	// Node path.basename semantics used by Bred's file.ln: trailing slashes
+	// are ignored, and an all-slash path has an empty basename.
+	trimmed := strings.TrimRight(filepath.ToSlash(p), "/")
+	if trimmed == "" {
+		return ""
+	}
+	return path.Base(trimmed)
+}
+
 func (s *contextService) dirOpLink(rec *serviceViewRec, req *JsonVal) (string, string, error) {
 	d := rec.Dir
 	targetArg, err := dirReqOptString(req, "target")
@@ -579,16 +590,50 @@ func (s *contextService) dirOpLink(rec *serviceViewRec, req *JsonVal) (string, s
 	if err != nil {
 		return "", "", err
 	}
-	destRel, err := s.dirResolveChild(d, destRaw)
-	if err != nil {
-		return "", "", err
+	workRoot := "."
+	if s.core != nil && s.core.WorkRoot != "" {
+		workRoot = s.core.WorkRoot
 	}
-	if targetRel == destRel {
-		return "", "", newDirOpErr("invalid_path", "cannot link a path to itself: %s", TruncBytes(destRel, 120))
+	targetAbs := filepath.Clean(resolveWorkPath(workRoot, targetRel))
+	targetFile := dirLinkBaseName(targetAbs)
+
+	// Bred Dir.link/file.ln destination rules:
+	// - expand only leading `~`/`~/...` (and Loc.home's trailing slash for `~`);
+	// - reject basename `.` as Link to self;
+	// - a trailing `/` or basename `..` appends the target basename;
+	// - absolute destinations store the absolute target pathname;
+	// - relative destinations resolve against the target's dirname and store
+	//   the target pathname relative to the link's directory.
+	dest := destRaw
+	trailingSlash := strings.HasSuffix(dest, "/") || dest == "~"
+	if dest == "~" || strings.HasPrefix(dest, "~/") {
+		expanded, ok := expandHomePathAttempt(dest)
+		if !ok {
+			return "", "", newDirOpErr("invalid_path", "home directory is not available")
+		}
+		dest = expanded
 	}
-	targetFull, _, terr := s.dirConfine(targetRel)
-	if terr != nil {
-		return "", "", terr
+	destBase := dirLinkBaseName(dest)
+	if destBase == "." {
+		return "", "", newDirOpErr("invalid_path", "Link to self")
+	}
+	if destBase == ".." {
+		dest += "/"
+	}
+	if trailingSlash || strings.HasSuffix(dest, "/") {
+		if targetFile != "" {
+			dest = path.Join(dest, targetFile)
+		}
+	}
+	absDest := strings.HasPrefix(dest, "/")
+	var destRel string
+	if absDest {
+		destRel = path.Clean(dest)
+	} else {
+		// Bred prepends "./" to a relative destination and joins it onto the
+		// target's dirname (Path.dirname(absTarget)).
+		targetDir := path.Dir(targetRel)
+		destRel = path.Clean(path.Join(targetDir, dest))
 	}
 	destFull, exists, cerr := s.dirConfine(destRel)
 	if cerr != nil {
@@ -601,21 +646,19 @@ func (s *contextService) dirOpLink(rec *serviceViewRec, req *JsonVal) (string, s
 		return "", "", rerr
 	}
 	defer root.Close()
-	targetParent, ok := resolveCanonicalAllowMissing(filepath.Dir(targetFull))
-	if ok == false {
-		return "", "", newDirOpErr("invalid_path", "invalid link target: %s", TruncBytes(targetRel, 120))
+	var linkTarget string
+	if absDest {
+		// Absolute link destination (including `~/...`): Bred Fs.symlink stores
+		// the absolute target pathname unchanged.
+		linkTarget = filepath.ToSlash(targetAbs)
+	} else {
+		relTarget, rerr := filepath.Rel(filepath.Dir(destFull), targetAbs)
+		if rerr != nil {
+			return "", "", newDirOpErr("invalid_path", "invalid link target: %s", TruncBytes(targetRel, 120))
+		}
+		linkTarget = filepath.ToSlash(relTarget)
 	}
-	destParent, ok := resolveCanonicalAllowMissing(filepath.Dir(destFull))
-	if ok == false {
-		return "", "", newDirOpErr("invalid_path", "invalid path: %s", TruncBytes(destRel, 120))
-	}
-	targetCanon := filepath.Join(targetParent, filepath.Base(targetFull))
-	relTarget, rerr := filepath.Rel(destParent, targetCanon)
-	if rerr != nil {
-		return "", "", newDirOpErr("invalid_path", "invalid link target: %s", TruncBytes(targetRel, 120))
-	}
-	relTarget = filepath.ToSlash(relTarget)
-	if servicePathHasControl(relTarget) || relTarget == "" {
+	if servicePathHasControl(linkTarget) || linkTarget == "" {
 		return "", "", newDirOpErr("invalid_path", "invalid link target: %s", TruncBytes(targetRel, 120))
 	}
 	parentFd, base, _, oerr := root.openParent(trel)
@@ -628,7 +671,7 @@ func (s *contextService) dirOpLink(rec *serviceViewRec, req *JsonVal) (string, s
 	} else if exists {
 		return "", "", newDirOpErr("already_exists", "destination already exists: %s", TruncBytes(destRel, 120))
 	}
-	targetPtr, perr := syscall.BytePtrFromString(relTarget)
+	targetPtr, perr := syscall.BytePtrFromString(linkTarget)
 	if perr != nil {
 		return "", "", newDirOpErr("invalid_path", "invalid link target: %s", TruncBytes(targetRel, 120))
 	}
