@@ -4248,6 +4248,97 @@ static int host_prompt_is_code_kind(const Host *h) {
                strcmp(h->host_prompt_kind, "code-new") == 0);
 }
 
+static int host_code_prompt_draft_kind(const char *kind) {
+  return kind && (strcmp(kind, "code-prompt") == 0 ||
+                  strcmp(kind, "code-steer") == 0);
+}
+
+static void host_code_prompt_draft_key(const char *kind, const char *session,
+                                       char *out, size_t cap) {
+  if (!out || cap == 0)
+    return;
+  snprintf(out, cap, "%s|%s", kind ? kind : "",
+           session ? session : "");
+}
+
+static int host_code_prompt_draft_index(const Host *h, const char *kind,
+                                        const char *session) {
+  char key[HOST_CODE_PROMPT_DRAFT_KEY_CAP];
+  int i;
+
+  if (!h || !kind || !session || !session[0])
+    return -1;
+  host_code_prompt_draft_key(kind, session, key, sizeof(key));
+  for (i = 0; i < h->host_code_prompt_draft_count; i++) {
+    if (strcmp(h->host_code_prompt_draft_sessions[i], key) == 0)
+      return i;
+  }
+  return -1;
+}
+
+static const char *host_code_prompt_draft_get(const Host *h,
+                                              const char *kind,
+                                              const char *session) {
+  int idx = host_code_prompt_draft_index(h, kind, session);
+
+  if (idx < 0)
+    return NULL;
+  return h->host_code_prompt_drafts[idx];
+}
+
+static void host_code_prompt_draft_remove(Host *h, const char *kind,
+                                          const char *session) {
+  int idx;
+  int i;
+
+  if (!h)
+    return;
+  idx = host_code_prompt_draft_index(h, kind, session);
+  if (idx < 0)
+    return;
+  for (i = idx; i + 1 < h->host_code_prompt_draft_count; i++) {
+    snprintf(h->host_code_prompt_draft_sessions[i],
+             sizeof(h->host_code_prompt_draft_sessions[i]), "%s",
+             h->host_code_prompt_draft_sessions[i + 1]);
+    snprintf(h->host_code_prompt_drafts[i],
+             sizeof(h->host_code_prompt_drafts[i]), "%s",
+             h->host_code_prompt_drafts[i + 1]);
+  }
+  h->host_code_prompt_draft_count--;
+  h->host_code_prompt_draft_sessions[h->host_code_prompt_draft_count][0] =
+      '\0';
+  h->host_code_prompt_drafts[h->host_code_prompt_draft_count][0] = '\0';
+}
+
+static void host_code_prompt_draft_store(Host *h, const char *kind,
+                                         const char *session,
+                                         const char *text) {
+  char key[HOST_CODE_PROMPT_DRAFT_KEY_CAP];
+  int i;
+
+  if (!h || !kind || !session || !session[0])
+    return;
+  host_code_prompt_draft_remove(h, kind, session);
+  if (!text || !text[0])
+    return;
+  if (h->host_code_prompt_draft_count >= HOST_CODE_PROMPT_DRAFT_MAX)
+    h->host_code_prompt_draft_count = HOST_CODE_PROMPT_DRAFT_MAX - 1;
+  for (i = h->host_code_prompt_draft_count; i > 0; i--) {
+    snprintf(h->host_code_prompt_draft_sessions[i],
+             sizeof(h->host_code_prompt_draft_sessions[i]), "%s",
+             h->host_code_prompt_draft_sessions[i - 1]);
+    snprintf(h->host_code_prompt_drafts[i],
+             sizeof(h->host_code_prompt_drafts[i]), "%s",
+             h->host_code_prompt_drafts[i - 1]);
+  }
+  host_code_prompt_draft_key(kind, session, key, sizeof(key));
+  snprintf(h->host_code_prompt_draft_sessions[0],
+           sizeof(h->host_code_prompt_draft_sessions[0]), "%s", key);
+  snprintf(h->host_code_prompt_drafts[0],
+           sizeof(h->host_code_prompt_drafts[0]), "%s", text);
+  h->host_code_prompt_draft_count++;
+}
+
 
 static int host_prompt_is_dir_history_kind(const Host *h) {
   return h && (strcmp(h->host_prompt_kind, "dir-link") == 0 ||
@@ -5109,6 +5200,15 @@ void host_prompt_clear(Host *h, const char *event) {
   was_spell = strcmp(h->host_prompt_kind, "spell-check") == 0;
   if (host_processes_confirm_kind(h->host_prompt_kind))
     host_processes_action_reset(h);
+  if (host_code_prompt_draft_kind(h->host_prompt_kind) && event) {
+    if (strcmp(event, "cancel") == 0)
+      host_code_prompt_draft_store(h, h->host_prompt_kind,
+                                   h->host_prompt_session,
+                                   h->host_prompt_text);
+    else if (strcmp(event, "submit") == 0)
+      host_code_prompt_draft_remove(h, h->host_prompt_kind,
+                                    h->host_prompt_session);
+  }
   host_prompt_log(h, event);
   if (was_execute && event && strcmp(event, "cancel") == 0) {
     printf("info host_prompt_result kind=execute action=cancel command=\"\" "
@@ -5298,8 +5398,22 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
     (void)host_entry_current_dir(h, te, h->host_prompt_dir,
                                  sizeof(h->host_prompt_dir));
   }
-  host_prompt_set_text(h, text ? text : "",
-                       strlen(text ? text : ""));
+  {
+    const char *initial = text ? text : "";
+    char restored[sizeof(h->host_prompt_text)];
+
+    restored[0] = '\0';
+    if (host_code_prompt_draft_kind(h->host_prompt_kind) && !initial[0]) {
+      const char *draft = host_code_prompt_draft_get(
+          h, h->host_prompt_kind, h->host_prompt_session);
+
+      if (draft && draft[0]) {
+        snprintf(restored, sizeof(restored), "%s", draft);
+        initial = restored;
+      }
+    }
+    host_prompt_set_text(h, initial, strlen(initial));
+  }
   h->host_prompt_history_index = -1;
   h->proc_filter_history_index = -1;
   h->host_prompt_draft[0] = '\0';

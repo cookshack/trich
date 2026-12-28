@@ -560,12 +560,20 @@ key C-x C-x
 key C-g
 key C-g
 key Enter
+key C-a
+key C-k
+key Escape
+key Enter
 text gamma delta
 key C-space
 key Home
 key M-w
 key C-u
 key C-y
+key Escape
+key Enter
+key C-a
+key C-k
 key Escape
 key Enter
 text gamma delta
@@ -614,7 +622,7 @@ function none(list, re, desc) {
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
 const count = Object.keys(steps).length
-if (count !== 28) fail('expected 28 copy/cancel steps, got ' + count)
+if (count !== 36) fail('expected 36 copy/cancel steps, got ' + count)
 one(step(4).prompts, /kind=code-prompt .*text="alpha beta" event=edit$/, 'C-space mark edit')
 one(step(6).clip, /^info clipboard action=copy source=key ok=1 bytes=10$/, 'A-w copy clipboard')
 one(step(6).prompts, /kind=code-prompt .*text="alpha beta" event=edit$/, 'A-w copy prompt edit')
@@ -627,13 +635,15 @@ one(step(13).cursors, /kind=code-prompt cursor=0 len=10 text="alpha beta" event=
 one(step(14).prompts, /kind=code-prompt .*text="alpha beta" event=edit$/, 'C-g clears active mark')
 none(step(14).prompts, /event=cancel/, 'C-g active mark does not cancel')
 one(step(15).prompts, /kind=code-prompt .*text="alpha beta" event=cancel$/, 'second C-g cancels prompt')
-one(step(20).clip, /^info clipboard action=copy source=key ok=1 bytes=11$/, 'M-w copy clipboard')
-one(step(20).cursors, /kind=code-prompt cursor=0 len=11 text="gamma delta" event=edit$/, 'M-w copy keeps point')
-one(step(22).pastes, /^info host_prompt_paste kind=code-prompt source=key origin=internal action=paste ok=1 bytes=11 inserted=11 truncated=0 cursor=11$/, 'M-w copy then C-y paste')
-one(step(23).prompts, /kind=code-prompt .*text="gamma delta" event=cancel$/, 'Escape after yank cancels')
-one(step(27).clip, /^info clipboard action=delete-word source=key ok=1 bytes=5$/, 'A-Delete word clipboard')
-one(step(27).prompts, /kind=code-prompt .*text=" delta" event=edit$/, 'A-Delete removes next word')
-one(step(28).prompts, /kind=code-prompt .*text=" delta" event=cancel$/, 'A-Delete prompt cancel')
+one(step(16).prompts, /kind=code-prompt .*text="alpha beta" event=open$/, 'Enter after C-g restores draft')
+one(step(24).clip, /^info clipboard action=copy source=key ok=1 bytes=11$/, 'M-w copy clipboard')
+one(step(24).cursors, /kind=code-prompt cursor=0 len=11 text="gamma delta" event=edit$/, 'M-w copy keeps point')
+one(step(26).pastes, /^info host_prompt_paste kind=code-prompt source=key origin=internal action=paste ok=1 bytes=11 inserted=11 truncated=0 cursor=11$/, 'M-w copy then C-y paste')
+one(step(27).prompts, /kind=code-prompt .*text="gamma delta" event=cancel$/, 'Escape after yank cancels')
+one(step(28).prompts, /kind=code-prompt .*text="gamma delta" event=open$/, 'Enter after Escape restores draft')
+one(step(35).clip, /^info clipboard action=delete-word source=key ok=1 bytes=5$/, 'A-Delete word clipboard')
+one(step(35).prompts, /kind=code-prompt .*text=" delta" event=edit$/, 'A-Delete removes next word')
+one(step(36).prompts, /kind=code-prompt .*text=" delta" event=cancel$/, 'A-Delete prompt cancel')
 for (const st of Object.values(steps)) {
   none(st.events, /event=\["(key|type)"|"apply"|"C-|"A-/, 'copy/cancel service event leak')
   none(st.reqs, /op=code-prompt/, 'copy/cancel unexpected request')
@@ -743,7 +753,7 @@ one(step(11).profiles, /^info profile_binding key="C-c p" command="toggle theme"
 one(step(11).commands, /^info host_command kind=execute command="toggle theme" source=key context=service ok=1 result=ok /, 'C-c p command executes in prompt')
 one(step(11).prompts, /kind=code-prompt .*text="abc" event=cancel$/, 'C-c p cancels prompt before global command')
 none(step(11).keys, /C-c p/, 'C-c p not key_empty')
-one(step(12).prompts, /^info host_prompt active=1 kind=code-prompt .*text="" event=open$/, 'prompt reopened after global binding')
+one(step(12).prompts, /^info host_prompt active=1 kind=code-prompt .*text="abc" event=open$/, 'prompt reopened after global binding restores draft')
 none(step(14).prompts, /event=(edit|cancel)/, 'C-c ; structured no-op')
 // C-x z is unbound inside the prompt and does not leak or close it.
 one(step(16).keys, /^info host_key_empty seq="C-x z" source=key context=service .*reason=no_command$/, 'C-x z swallowed')

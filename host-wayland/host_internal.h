@@ -183,6 +183,8 @@ typedef struct {
  * logged verbatim or written into restore/profile/service snapshots). */
 #define HOST_CODE_HISTORY_MAX 32
 #define HOST_CODE_HISTORY_TEXT_CAP 2048
+#define HOST_CODE_PROMPT_DRAFT_MAX 16
+#define HOST_CODE_PROMPT_DRAFT_KEY_CAP (HOST_PROMPT_SESSION_CAP + 32)
 #define HOST_CODE_INITIAL_PENDING_MAX 32
 #define HOST_PROMPT_SESSION_CAP 160
 
@@ -2336,6 +2338,15 @@ struct Host {
   char host_code_initial_history[HOST_CODE_HISTORY_MAX][HOST_CODE_HISTORY_TEXT_CAP];
   int host_code_initial_history_count;
   int host_code_initial_history_loaded;
+  /* Bred Code Prompt nested-buffer draft: per-Code-session prompt/steer text
+   * survives cancel (C-g/Escape/global prompt cancel) and reopens on the next
+   * prompt; clears on successful submit. Window-only and bounded; never
+   * persisted or restored. */
+  char host_code_prompt_draft_sessions[HOST_CODE_PROMPT_DRAFT_MAX]
+                                      [HOST_CODE_PROMPT_DRAFT_KEY_CAP];
+  char host_code_prompt_drafts[HOST_CODE_PROMPT_DRAFT_MAX]
+                              [HOST_CODE_HISTORY_TEXT_CAP];
+  int host_code_prompt_draft_count;
   /* Newly created Code sessions waiting for their first main prompt; until
    * that prompt is submitted, code-prompt uses the initial history like Bred
    * firstPromptSent == false. */

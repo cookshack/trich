@@ -1523,7 +1523,13 @@ M5 host cockpit (M5-T3, pure service client):
   placeholder; `code-new` whitespace-only or empty with no placeholder keeps
   its existing empty-title default create. Submit records trimmed non-empty text even if the service denies
   the request, then clears the prompt/reset cursor; Escape/`C-g` cancel never
-  adds entries or corrupts history. Each global list persists across host restarts as one
+  adds entries or corrupts history. Like Bred's Code Prompt nested buffer,
+  cancelling a non-empty `code-prompt`/`code-steer` prompt keeps its text as a
+  window-only bounded (16) per-session/per-kind draft; the next prompt for
+  that session/kind restores it (Enter after `C-g` shows the typed text), and
+  a successful submit clears the draft. Other prompt kinds still discard on
+  cancel, and drafts are never persisted, restored or logged. Each global
+  list persists across host restarts as one
   prompt per line (mode 0600): chat at
   `$XDG_STATE_HOME/trich/code-history` (fallback
   `~/.local/state/trich/code-history`, overridable with `--code-history-file

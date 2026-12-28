@@ -107,7 +107,7 @@ key Enter
 key A-p
 key Escape
 key Enter
-text prompt two
+key End
 key Enter
 key Enter
 key A-p
@@ -128,7 +128,8 @@ key A-n
 key A-n
 key C-g
 key Enter
-key Space
+key C-a
+key C-k
 key Space
 key Enter
 key A-p
@@ -146,6 +147,8 @@ focus ses_main
 key Enter
 key A-p
 key A-n
+key C-a
+key C-k
 key Escape
 EOF
 run_cph_host history edit "$CPH_DIR/history.txt" \
@@ -198,9 +201,9 @@ function none(list, re, desc) {
   if (list.some(l => re.test(l)))
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
-if (Object.keys(steps).length !== 66)
-  fail('expected 66 script steps, got ' + Object.keys(steps).length)
-for (let n = 1; n <= 66; n++) {
+if (Object.keys(steps).length !== 69)
+  fail('expected 69 script steps, got ' + Object.keys(steps).length)
+for (let n = 1; n <= 69; n++) {
   const st = step(n)
   if (!/response_ok=1 /.test(st.line))
     fail('step ' + n + ' response_ok mismatch: ' + st.line)
@@ -210,6 +213,7 @@ one(step(2).prompts, /^info host_prompt active=1 kind=code-prompt target=ses_mai
 one(step(2).placeholders, /^info host_prompt_placeholder active=1 kind=code-prompt present=0 len=0$/, 'empty initial placeholder')
 one(step(7).placeholders, /^info host_prompt_placeholder active=1 kind=code-prompt present=1 len=10$/, 'history placeholder on reopen')
 one(step(23).placeholders, /^info host_prompt_placeholder active=1 kind=code-prompt present=1 len=10$/, 'history placeholder stays newest')
+one(step(23).prompts, /kind=code-prompt .*text="draft text" event=open$/, 'reopen after C-g restores cancelled draft')
 one([].concat(...Object.values(steps).map(s => s.placeholders)), /^info host_prompt_placeholder active=1 kind=code-steer present=1 len=10$/, 'steer placeholder')
 one(step(6).prompts, /^info host_prompt active=1 kind=code-prompt .*text="prompt one" event=submit$/, 'trimmed submit text')
 one(step(6).histories, /^info host_prompt_history kind=code-prompt hist=chat action=add session=ses_main index=0 count=1$/, 'first add')
@@ -238,6 +242,7 @@ one(step(22).prompts, /kind=code-prompt .*text="draft text" event=cancel$/, 'can
 none(step(22).reqs, /op=code-prompt|op=code-steer/, 'cancel no request')
 none(step(22).histories, /action=add/, 'cancel no history add')
 one(step(24).prompts, /text="prompt two" event=history$/, 'reopen after cancel starts newest')
+one(step(26).prompts, /kind=code-prompt .*text="prompt two" event=open$/, 'Escape cancel restores recalled text')
 // Consecutive duplicate newest is ignored.
 one(step(28).histories, /kind=code-prompt hist=chat action=duplicate session=ses_main index=0 count=2$/, 'duplicate suppressed')
 none(step(28).histories, /action=add/, 'duplicate no add')
@@ -254,23 +259,24 @@ one(step(42).prompts, /kind=code-steer .*text="steer beta" event=history$/, 'ste
 one(step(43).prompts, /kind=code-steer .*text="steer alpha" event=history$/, 'steer alpha recall')
 one(step(44).prompts, /kind=code-steer .*text="steer beta" event=history$/, 'steer forward')
 one(step(45).prompts, /kind=code-steer .*text="" event=history$/, 'steer draft restore')
+one(step(47).prompts, /kind=code-prompt .*text="prompt one" event=open$/, 'Code prompt restores draft after steer cancel')
 // Empty submit rejected, prompt stays open, no request/history add.
-one(step(50).errors, /^info host_prompt_error kind=code-prompt target=ses_main reason=empty_prompt$/, 'empty submit error')
-none(step(50).reqs, /op=code-prompt|op=code-steer/, 'empty submit no request')
-none(step(50).histories, /action=add/, 'empty submit no history add')
-none(step(50).prompts, /event=(submit|cancel)/, 'empty submit prompt stays open')
-one(step(51).prompts, /kind=code-prompt .*text="steer beta" event=history$/, 'empty submit history intact')
+one(step(51).errors, /^info host_prompt_error kind=code-prompt target=ses_main reason=empty_prompt$/, 'empty submit error')
+none(step(51).reqs, /op=code-prompt|op=code-steer/, 'empty submit no request')
+none(step(51).histories, /action=add/, 'empty submit no history add')
+none(step(51).prompts, /event=(submit|cancel)/, 'empty submit prompt stays open')
+one(step(52).prompts, /kind=code-prompt .*text="steer beta" event=history$/, 'empty submit history intact')
 // Global history: ses_sub sees ses_main's entries, and ses_main sees ses_sub's.
-one(step(54).prompts, /kind=code-prompt target=ses_sub session=ses_sub text="" event=open$/, 'ses_sub open')
-one(step(55).histories, /kind=code-prompt hist=chat action=prev session=ses_sub index=0 count=4$/, 'ses_sub global history')
-one(step(55).prompts, /kind=code-prompt .*text="steer beta" event=history$/, 'ses_sub recalls global newest')
-one(step(56).histories, /kind=code-prompt hist=chat action=next session=ses_sub index=-1 count=4$/, 'ses_sub draft restore')
-one(step(58).histories, /action=add session=ses_sub index=0 count=5$/, 'ses_sub add global')
-one(step(58).reqs, /op=code-prompt .*"session":"ses_sub","text":"sub one"$/, 'ses_sub request')
-one(step(60).prompts, /kind=code-prompt .*text="sub one" event=history$/, 'ses_sub recall newest')
-one(step(64).histories, /action=prev session=ses_main index=0 count=5$/, 'ses_main sees shared history')
-one(step(64).prompts, /kind=code-prompt .*text="sub one" event=history$/, 'ses_main recalls shared newest')
-one(step(65).prompts, /kind=code-prompt .*text="" event=history$/, 'ses_main draft restore')
+one(step(55).prompts, /kind=code-prompt target=ses_sub session=ses_sub text="" event=open$/, 'ses_sub open')
+one(step(56).histories, /kind=code-prompt hist=chat action=prev session=ses_sub index=0 count=4$/, 'ses_sub global history')
+one(step(56).prompts, /kind=code-prompt .*text="steer beta" event=history$/, 'ses_sub recalls global newest')
+one(step(57).histories, /kind=code-prompt hist=chat action=next session=ses_sub index=-1 count=4$/, 'ses_sub draft restore')
+one(step(59).histories, /action=add session=ses_sub index=0 count=5$/, 'ses_sub add global')
+one(step(59).reqs, /op=code-prompt .*"session":"ses_sub","text":"sub one"$/, 'ses_sub request')
+one(step(61).prompts, /kind=code-prompt .*text="sub one" event=history$/, 'ses_sub recall newest')
+one(step(65).histories, /action=prev session=ses_main index=0 count=5$/, 'ses_main sees shared history')
+one(step(65).prompts, /kind=code-prompt .*text="sub one" event=history$/, 'ses_main recalls shared newest')
+one(step(66).prompts, /kind=code-prompt .*text="steer beta" event=history$/, 'ses_main draft restore')
 const reqText = Object.values(steps).flatMap(s => s.reqs)
 const cp = reqText.filter(l => /op=code-prompt /.test(l))
 const cs = reqText.filter(l => /op=code-steer /.test(l))
@@ -468,10 +474,17 @@ key A-w
 focus ses_main
 key Enter
 key C-y
+key C-a
+key C-k
 key Escape
 clipboard set line1\nline2\tend
 key Enter
 key C-y
+key C-a
+key C-k
+key Backspace
+key C-a
+key C-k
 key Escape
 key Enter
 text AB
@@ -534,33 +547,33 @@ function none(list, re, desc) {
   if (list.some(l => re.test(l)))
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
-if (Object.keys(steps).length !== 32)
-  fail('expected 32 paste steps, got ' + Object.keys(steps).length)
+if (Object.keys(steps).length !== 39)
+  fail('expected 39 paste steps, got ' + Object.keys(steps).length)
 one(step(5).clip, /^info clipboard action=copy source=key ok=1 bytes=5$/, 'internal copy')
 one(step(8).pastes, /^info host_prompt_paste kind=code-prompt source=key origin=kill-ring action=paste ok=1 bytes=5 inserted=5 truncated=0 cursor=5$/, 'kill-ring paste log')
 one(step(8).prompts, /kind=code-prompt .*text="hello" event=edit$/, 'kill-ring paste text')
 one(step(8).cursors, /kind=code-prompt cursor=5 len=5 text="hello" event=edit$/, 'kill-ring paste cursor')
 none(step(8).events, /C-y|yank-text/, 'prompt paste no service key/yank')
 none(step(8).reqs, /op=apply|op=code-prompt|op=code-steer/, 'prompt paste no request')
-one(step(12).pastes, /kind=code-prompt source=key origin=internal action=paste ok=1 bytes=15 inserted=15 truncated=0 cursor=15$/, 'multiline paste log')
-one(step(12).prompts, /kind=code-prompt .*text="line1\\nline2 end" event=edit$/, 'multiline paste keeps newline, normalizes tab')
-one(step(12).cursors, /kind=code-prompt cursor=15 len=15 text="line1\\nline2 end" event=edit$/, 'multiline paste cursor')
-one(step(12).panels, /^info host_prompt_panel active=1 kind=code-prompt .*input_rows=2 .*cursor=15 .*input_line=1 /, 'multiline paste grows code prompt panel')
-none(step(12).events, /C-y|yank-text/, 'normalized paste no service event')
-one(step(18).pastes, /kind=code-prompt source=key origin=internal action=paste ok=1 bytes=8 inserted=8 truncated=0 cursor=9$/, 'utf8 paste log')
-one(step(18).prompts, /kind=code-prompt .*text="Axé😀yB" event=edit$/, 'utf8 paste text')
-one(step(18).cursors, /kind=code-prompt cursor=9 len=10 text="Axé😀yB" event=edit$/, 'utf8 paste cursor')
-const utf8Cursors = [[19,8],[20,4],[21,2],[22,1],[23,0],[24,1],[25,2],[26,4],[27,8]]
+one(step(14).pastes, /kind=code-prompt source=key origin=internal action=paste ok=1 bytes=15 inserted=15 truncated=0 cursor=15$/, 'multiline paste log')
+one(step(14).prompts, /kind=code-prompt .*text="line1\\nline2 end" event=edit$/, 'multiline paste keeps newline, normalizes tab')
+one(step(14).cursors, /kind=code-prompt cursor=15 len=15 text="line1\\nline2 end" event=edit$/, 'multiline paste cursor')
+one(step(14).panels, /^info host_prompt_panel active=1 kind=code-prompt .*input_rows=2 .*cursor=15 .*input_line=1 /, 'multiline paste grows code prompt panel')
+none(step(14).events, /C-y|yank-text/, 'normalized paste no service event')
+one(step(25).pastes, /kind=code-prompt source=key origin=internal action=paste ok=1 bytes=8 inserted=8 truncated=0 cursor=9$/, 'utf8 paste log')
+one(step(25).prompts, /kind=code-prompt .*text="Axé😀yB" event=edit$/, 'utf8 paste text')
+one(step(25).cursors, /kind=code-prompt cursor=9 len=10 text="Axé😀yB" event=edit$/, 'utf8 paste cursor')
+const utf8Cursors = [[26,8],[27,4],[28,2],[29,1],[30,0],[31,1],[32,2],[33,4],[34,8]]
 for (const [n, cur] of utf8Cursors) {
   one(step(n).cursors, new RegExp('kind=code-prompt cursor=' + cur +
       ' len=10 text="Axé😀yB" event=edit$'), 'step ' + n + ' utf8 cursor')
   none(step(n).events, /C-y|yank-text/, 'step ' + n + ' no service event')
 }
-one(step(28).prompts, /kind=code-prompt .*text="Axé😀yB" event=cancel$/, 'utf8 cancel text')
-one(step(30).clip, /^info clipboard action=clear source=script ok=1$/, 'clipboard clear')
-one(step(31).pastes, /^info host_prompt_paste kind=code-prompt source=key origin=none action=paste ok=0 bytes=0 inserted=0 truncated=0 reason=no_clipboard$/, 'empty clipboard paste no-op')
-none(step(31).events, /C-y|yank-text/, 'empty paste no service event')
-none(step(31).reqs, /op=apply/, 'empty paste no service apply')
+one(step(35).prompts, /kind=code-prompt .*text="Axé😀yB" event=cancel$/, 'utf8 cancel text')
+one(step(37).clip, /^info clipboard action=clear source=script ok=1$/, 'clipboard clear')
+one(step(38).pastes, /^info host_prompt_paste kind=code-prompt source=key origin=none action=paste ok=0 bytes=0 inserted=0 truncated=0 reason=no_clipboard$/, 'empty clipboard paste no-op')
+none(step(38).events, /C-y|yank-text/, 'empty paste no service event')
+none(step(38).reqs, /op=apply/, 'empty paste no service apply')
 console.log('  prompt clipboard paste normalization/UTF-8 assertions PASS')
 NODE
 

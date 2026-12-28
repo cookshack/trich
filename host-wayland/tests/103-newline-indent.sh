@@ -268,7 +268,7 @@ one(non, /^info host_prompt active=1 kind=code-prompt target=ses_main session=se
 const panels = non.filter(l => l.startsWith('info host_prompt_panel '))
 one(panels, /^info host_prompt_panel active=1 kind=code-prompt .*header_rows=1 input_rows=3 under_rows=0 .*cursor=17 cursor_col=5 scroll_col=0 input_line=2 input_scroll=0 /, 'prompt A-j/C-j multiline panel grows and tracks cursor line')
 one(non, /^info profile_binding key="C-c m" command="go commands" source=key$/, 'Code Prompt profile binding C-c m executes')
-one(non, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="draft" event=cancel$/, 'Code Prompt C-c m cancels prompt before global command')
+one(non, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="line1\\nline2\\nline3draft" event=cancel$/, 'Code Prompt C-c m cancels prompt with restored multiline draft')
 one(non, /^info host_profile_command name="go commands" kind=go action=open-dir target="cmds" ok=1$/, 'Code Prompt C-c m opens profile go dir')
 const nonLine = non
 if (nonLine.some(l => /^info window_request .* op=open-file .*fields="path":"parser\.go"/.test(l)))

@@ -286,22 +286,24 @@ if (step(7).reqs.length) fail('prompt history recall sent request')
 one(step(8).prompts, /kind=code-prompt .*text="prompt from enter" event=cancel$/, 'Escape cancel prompt')
 if (step(8).reqs.length) fail('Escape prompt cancel sent request: ' + JSON.stringify(step(8).reqs))
 none(step(8).histories, /action=(add|duplicate)/, 'Escape cancel no history add')
-// C-m alias opens fresh prompt on focused Code; C-g cancels with no mutation.
+// C-m alias opens prompt on focused Code; cancelled prompt text is retained
+// in that Code buffer (Bred Code Prompt nested buffer) and restored on reopen.
 one(step(9).codePrompts, /^info host_code_prompt action=open kind=code-prompt session=ses_main view=view-1 source=key result=ok no_mutation=0$/, 'C-m Enter log')
-one(step(9).prompts, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="" event=open$/, 'C-m prompt open')
+one(step(9).prompts, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="prompt from enter" event=open$/, 'C-m prompt open restores draft')
 if (step(9).reqs.length) fail('C-m prompt open sent request')
-one(step(10).prompts, /kind=code-prompt .*text="cm draft" event=edit$/, 'C-m draft edit')
-one(step(11).prompts, /kind=code-prompt .*text="cm draft" event=cancel$/, 'C-g cancel prompt')
+one(step(10).prompts, /kind=code-prompt .*text="prompt from entercm draft" event=edit$/, 'C-m draft edit')
+one(step(11).prompts, /kind=code-prompt .*text="prompt from entercm draft" event=cancel$/, 'C-g cancel prompt retains draft')
 if (step(11).reqs.length) fail('C-g prompt cancel sent request')
 none(step(11).histories, /action=(add|duplicate)/, 'C-g cancel no history add')
-// Selected diff row with action: Enter opens prompt, never code-row activate/open-file.
+// Selected diff row with action: Enter opens prompt, never code-row activate/open-file,
+// and restores the cancelled Code prompt draft.
 one(step(12).reqs, /op=code-row .*fields="action":"select","row_id":"part:call_diff:diff:5"$/, 'diff row select request')
 none(step(12).codePrompts, /code-prompt/, 'row select is not Enter')
 one(step(13).codePrompts, /^info host_code_prompt action=open kind=code-prompt session=ses_main view=view-1 source=key result=ok no_mutation=0$/, 'selected row Enter log')
-one(step(13).prompts, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="" event=open$/, 'selected row Enter prompt open')
+one(step(13).prompts, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="prompt from entercm draft" event=open$/, 'selected row Enter prompt restores draft')
 if (step(13).reqs.length) fail('selected row Enter sent request: ' + JSON.stringify(step(13).reqs))
 none(step(13).reqs, /op=code-row |op=open-file /, 'selected row Enter no activate/open-file')
-one(step(14).prompts, /kind=code-prompt .*text="" event=cancel$/, 'selected row prompt Escape cancel')
+one(step(14).prompts, /kind=code-prompt .*text="prompt from entercm draft" event=cancel$/, 'selected row prompt Escape cancel')
 if (step(14).reqs.length) fail('selected row prompt cancel sent request')
 // Subagent lane targets ses_sub/session view-2, with isolated history parity.
 one(step(15).reqs, /op=focus .*fields="session":"ses_sub"|op=focus .*"view":"view-2"/, 'focus subagent')
