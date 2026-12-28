@@ -3876,6 +3876,63 @@ static int host_code_enter_prompt_action(Host *h, const char *source) {
   return 1;
 }
 
+/* Bred `yes`/`no` commands (y/n) on a focused Code buffer: answer a pending
+ * permission once/reject first; otherwise submit the literal prompt text
+ * "yes"/"no" to the Code session (unless a question/prompt blocks sending). */
+static int host_code_yesno_action(Host *h, const ServiceViewEntry *e, int yes,
+                                  const char *source) {
+  char session[160];
+  char fields[1024];
+  char esc_s[384];
+  const char *text = yes ? "yes" : "no";
+  const char *src = source && source[0] ? source : "key";
+  int ok;
+  int response_ok;
+  const char *code;
+
+  if (!h || !e)
+    return 0;
+  if (!e->session_id || !e->session_id[0]) {
+    host_yell(h, src, "Code: no Code session for prompt");
+    return 1;
+  }
+  if (e->pending_question && e->pending_question[0]) {
+    host_yell(h, src, "Code: Question pending");
+    return 1;
+  }
+  snprintf(session, sizeof(session), "%s", e->session_id);
+  if (json_escape_string(session, esc_s, sizeof(esc_s)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields), "\"session\":\"%s\",\"text\":\"%s\"",
+           esc_s, text);
+  ok = host_send_window_request(h, "code-prompt", fields);
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  code = ok ? service_client_last_code(h->svc) : "send_failed";
+  printf("info host_code_yesno action=send session=%s text=%s source=%s "
+         "ok=%d response_ok=%d code=%s\n",
+         esc_s, text, src, ok, response_ok, code ? code : "");
+  fflush(stdout);
+  return ok ? 1 : 0;
+}
+
+static int host_code_permission_reply(Host *h, const ServiceViewEntry *e,
+                                      const char *decision) {
+  char esc_s[256];
+  char esc_p[256];
+  char fields[1024];
+
+  if (!h || !e || !e->pending_permission || !e->pending_permission[0] ||
+      !e->session_id)
+    return 0;
+  if (json_escape_string(e->session_id, esc_s, sizeof(esc_s)) != 0 ||
+      json_escape_string(e->pending_permission, esc_p, sizeof(esc_p)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields),
+           "\"session\":\"%s\",\"request_id\":\"%s\",\"decision\":\"%s\"",
+           esc_s, esc_p, decision);
+  return host_send_window_request(h, "code-permission", fields);
+}
+
 static void host_code_cycle_thinking(Host *h, const char *source);
 
 static const ServiceSession *host_code_session_by_id(const ServiceView *v,
@@ -4435,24 +4492,19 @@ static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
                                 e->session_id, "key");
     return 1;
   }
-  if (strcmp(tok, "y") == 0 || strcmp(tok, "a") == 0 ||
-      strcmp(tok, "n") == 0) {
-    const char *decision = strcmp(tok, "y") == 0 ? "once"
-                              : strcmp(tok, "a") == 0 ? "always" : "reject";
-
-    if (e->pending_permission && e->pending_permission[0] &&
-        e->session_id) {
-      char esc_s[256];
-      char esc_p[256];
-
-      if (json_escape_string(e->session_id, esc_s, sizeof(esc_s)) != 0 ||
-          json_escape_string(e->pending_permission, esc_p,
-                             sizeof(esc_p)) != 0)
-        return 0;
-      snprintf(fields, sizeof(fields),
-               "\"session\":\"%s\",\"request_id\":\"%s\",\"decision\":\"%s\"",
-               esc_s, esc_p, decision);
-      return host_send_window_request(h, "code-permission", fields);
+  if (strcmp(tok, "y") == 0 || strcmp(tok, "n") == 0) {
+    if (e->pending_permission && e->pending_permission[0] && e->session_id)
+      return host_code_permission_reply(h, e,
+                                        strcmp(tok, "y") == 0 ? "once"
+                                                              : "reject");
+    return host_code_yesno_action(h, e, strcmp(tok, "y") == 0, "key");
+  }
+  if (strcmp(tok, "a") == 0) {
+    if (e->pending_permission && e->pending_permission[0] && e->session_id)
+      return host_code_permission_reply(h, e, "always");
+    if (e->pending_question && e->pending_question[0] && e->session_id) {
+      host_prompt_open_question(h, e);
+      return 1;
     }
     return 1;
   }
@@ -9358,6 +9410,38 @@ static HostCmdResult host_cmd_code_answer_question(Host *h, const char *arg) {
   return HOST_CMD_OK;
 }
 
+static HostCmdResult host_cmd_code_yes(Host *h, const char *arg) {
+  const ServiceViewEntry *e;
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  e = host_focused_entry(h);
+  if (!host_entry_is_code(e))
+    return HOST_CMD_CONTEXT;
+  if (e->pending_permission && e->pending_permission[0] && e->session_id)
+    return host_code_permission_reply(h, e, "once") ? HOST_CMD_OK
+                                                     : HOST_CMD_FAILED;
+  return host_code_yesno_action(h, e, 1, "command") ? HOST_CMD_OK
+                                                    : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_code_no(Host *h, const char *arg) {
+  const ServiceViewEntry *e;
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  e = host_focused_entry(h);
+  if (!host_entry_is_code(e))
+    return HOST_CMD_CONTEXT;
+  if (e->pending_permission && e->pending_permission[0] && e->session_id)
+    return host_code_permission_reply(h, e, "reject") ? HOST_CMD_OK
+                                                      : HOST_CMD_FAILED;
+  return host_code_yesno_action(h, e, 0, "command") ? HOST_CMD_OK
+                                                    : HOST_CMD_FAILED;
+}
+
 
 static HostCmdResult host_cmd_theme(Host *h, const char *arg) {
   const char *a = arg ? arg : "dark";
@@ -12635,11 +12719,11 @@ static const HostCommand host_commands[] = {
     HOST_CTX_BOTH, host_cmd_pane_next_or_split, NULL, HOST_SURF_ALL },
   { "parent", "Open/reveal parent Dir of current file", "C-x C-j",
     HOST_CTX_SERVICE, host_cmd_parent, NULL, HOST_SURF_ALL },
-  { "permission always", "Always allow pending Code permission", "a",
+  { "permission always", "Always allow pending Code permission", "",
     HOST_CTX_SERVICE, host_cmd_code_permission, "a", HOST_SURF_CODE },
-  { "permission once", "Allow pending Code permission once", "y",
+  { "permission once", "Allow pending Code permission once", "",
     HOST_CTX_SERVICE, host_cmd_code_permission, "y", HOST_SURF_CODE },
-  { "permission reject", "Reject pending Code permission", "n",
+  { "permission reject", "Reject pending Code permission", "",
     HOST_CTX_SERVICE, host_cmd_code_permission, "n", HOST_SURF_CODE },
   { "query replace", "Query replace in editable buffer", "A-%",
     HOST_CTX_BOTH, host_cmd_query_replace, NULL, (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
@@ -13000,6 +13084,10 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_edit, "untabify", HOST_SURF_EDITABLE },
   { "universal argument", "Prefix next command with universal argument, C-u = 4",
     "C-u", HOST_CTX_BOTH, host_cmd_universal_argument, NULL, HOST_SURF_ALL },
+  { "no", "Send no to focused Code session", "n", HOST_CTX_SERVICE,
+    host_cmd_code_no, NULL, HOST_SURF_CODE },
+  { "yes", "Send yes to focused Code session", "y", HOST_CTX_SERVICE,
+    host_cmd_code_yes, NULL, HOST_SURF_CODE },
 };
 
 
