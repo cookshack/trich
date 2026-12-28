@@ -2877,7 +2877,7 @@ edges (including the outer bottom row and the Assist sidebar boundary/footer)
 stay clear so no stray line runs above the actual bottom or over Assist
 entries. The top echo/status bar also draws this same
 `pane_divider` 1px rule along its bottom edge (active prompt keeps its
-`prompt_border` accent and hot-yell keeps its red rule).
+`prompt_border` accent and hot-yell keeps its red rule behind the text).
 Current-pane emphasis is `pane_focus_top` (height
 `round(0.2 * font_px * scale)`, minimum 1px, clamped to pane) drawn after
 pane-local overlays/prompts so overlays cannot erase it; focused panes also
@@ -6196,9 +6196,10 @@ logged or rendered.
 
 Status styling follows Trich Mess: `yell` shows red `--clr-nb3`/syntax-error
 ink after its initial hot period, and for the first 5 seconds renders an
-inverted hot red status bar with bold emphasis in the fixed-height status line
-(no layout shift). `say` uses emphasized ink on the normal status bar. The
-shrug is shown through the yell path (`host_yell`): an inverted hot red bar
+inverted hot red highlight behind the yell text (with bold emphasis in the
+fixed-height status line and the normal status bar fill around it, no layout
+shift). `say` uses emphasized ink on the normal status bar. The
+shrug is shown through the yell path (`host_yell`): a hot red text highlight
 for the first 5 seconds, then red `--clr-nb3`/syntax-error ink on the normal bar,
 with a yell entry in host messages.
 The echo is replaced by the next `say`/`yell` and cleared by the next key, text

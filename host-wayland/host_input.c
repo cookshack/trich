@@ -2646,13 +2646,10 @@ void draw_status(Host *h, ShmBuffer *b) {
                      pal->pane_divider);
   }
   /* Trich-like say/yell status overlay: a yell is red text until the next
-   * key/text/command/say, and its first 5s are an inverted hot red bar
-   * (fixed native status height, bold emphasis, no layout shift). */
+   * key/text/command/say, and its first 5s put an inverted red highlight
+   * just behind the yell text (fixed native status height, bold emphasis, no
+   * layout shift; the rest of the status bar keeps its normal fill). */
   if (echo_kind == HOST_ECHO_YELL && echo_hot) {
-    buf_fill_color(b, 0, bar_y, b->w, bar_bottom, yell_error);
-    if (bar_bottom - h->scale >= bar_y)
-      buf_fill_color(b, 0, bar_bottom - h->scale, b->w, bar_bottom,
-                     yell_error);
     status_fg = pal->text_emph;
   }
   else if (echo_kind == HOST_ECHO_YELL) {
@@ -2677,6 +2674,26 @@ void draw_status(Host *h, ShmBuffer *b) {
       snprintf(log_status + log_used, sizeof(log_status) - log_used,
                "  [describe_key: %s]", dbuf);
   }
+  text_x1 = b->w - h->margin_px;
+  if (echo_hot) {
+    int scale = h->scale > 0 ? h->scale : 1;
+    int cols = display_width_segment(status, strlen(status), NULL);
+    int pad = 4 * scale;
+    int hx0 = h->margin_px - pad;
+    int hx1 = h->margin_px +
+              (int)llround((double)cols * h->cell_w) + pad;
+
+    if (hx0 < 0)
+      hx0 = 0;
+    if (hx1 > text_x1)
+      hx1 = text_x1;
+    if (hx1 > hx0) {
+      buf_fill_color(b, hx0, bar_y, hx1, bar_bottom, yell_error);
+      if (bar_bottom - scale >= bar_y)
+        buf_fill_color(b, hx0, bar_bottom - scale, hx1, bar_bottom,
+                       yell_error);
+    }
+  }
   if (h->svc ||
       (h->core && (host_describe_active(h) || host_about_active(h) ||
                    host_test_buf_active(h) ||
@@ -2700,7 +2717,6 @@ void draw_status(Host *h, ShmBuffer *b) {
       fflush(stdout);
     }
   }
-  text_x1 = b->w - h->margin_px;
   if (echo_hot)
     draw_text_run_scaled(h, b, status, strlen(status),
                          (double)h->margin_px, baseline, 1.0, 1,

@@ -240,8 +240,11 @@ const stepPPM = n => readPPM(path.join(dir, 'steps',
 const red = [ 220, 50, 47 ], darkBar = [ 21, 65, 75 ], light = [ 253, 246, 227 ]
 function hot(n, label) {
   const im = stepPPM(n)
-  if (count(im, red, 0, 0, 760, 19) < 10000)
-    fail(label + ' hot yell status fill missing at step ' + n)
+  const reds = count(im, red, 0, 0, 760, 19)
+  if (reds < 200 || reds >= 10000)
+    fail(label + ' hot yell text highlight wrong size at step ' + n + ': ' + reds)
+  if (count(im, darkBar, 0, 0, 760, 19) < 500)
+    fail(label + ' normal hot-yell bar background missing at step ' + n)
   if (count(im, light, 0, 0, 760, 19) < 20)
     fail(label + ' hot yell emphasized text ink missing at step ' + n)
 }
@@ -402,11 +405,14 @@ function count(im, color, x0, y0, x1, y1) {
 }
 const stepPPM = n => readPPM(path.join(dir, 'steps',
   'step-' + String(n).padStart(2, '0') + '.ppm'))
-const red = [ 220, 50, 47 ]
+const red = [ 220, 50, 47 ], darkBar = [ 21, 65, 75 ]
 function hot(n, label) {
   const im = stepPPM(n)
-  if (count(im, red, 0, 0, 760, 19) < 10000)
-    fail(label + ' hot yell fill missing at step ' + n)
+  const reds = count(im, red, 0, 0, 760, 19)
+  if (reds < 200 || reds >= 10000)
+    fail(label + ' hot yell text highlight wrong size at step ' + n + ': ' + reds)
+  if (count(im, darkBar, 0, 0, 760, 19) < 500)
+    fail(label + ' normal hot-yell bar background missing at step ' + n)
 }
 function cleared(n, label) {
   const im = stepPPM(n)

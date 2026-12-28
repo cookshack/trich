@@ -321,10 +321,14 @@ const red = [ 220, 50, 47 ], darkBar = [ 21, 65, 75 ], light = [ 253, 246, 227 ]
 const s2 = stepPPM(2), s12 = stepPPM(13), s16 = stepPPM(17), s17 = stepPPM(18)
 const s18 = stepPPM(19), s75 = stepPPM(76), s76 = stepPPM(77)
 function hot(im, label) {
-  if (count(im, red, 0, 0, 760, 19) < 10000)
-    fail(label + ' hot yell status fill missing: ' + count(im, red, 0, 0, 760, 19))
+  const reds = count(im, red, 0, 0, 760, 19)
+  const bars = count(im, darkBar, 0, 0, 760, 19)
+  if (reds < 200 || reds >= 10000)
+    fail(label + ' hot yell text highlight wrong size: ' + reds)
   if (count(im, light, 0, 0, 760, 19) < 20)
     fail(label + ' hot yell emphasized text ink missing')
+  if (bars < 500)
+    fail(label + ' normal hot-yell bar background missing around highlight: ' + bars)
 }
 function normal(im, label, lightMin) {
   if (count(im, darkBar, 0, 0, 760, 19) < 10000)

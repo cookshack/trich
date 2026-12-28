@@ -345,20 +345,22 @@ const borderRow = lineH - scale
 const border = rgb(w - 1, borderRow)
 const yellRed = [ 220, 50, 47 ]
 const yellText = [ 253, 246, 227 ]
+const normalBar = [ 21, 65, 75 ]
 function same(a, b) { return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] }
 function diff(a, b) { return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) }
-let hotBar = 0, hotText = 0
+let hotBar = 0, hotText = 0, normalInk = 0
 for (let y = 0; y < borderRow; y++)
   for (let x = 0; x < w; x++) {
     if (same(rgb(x, y), yellRed)) hotBar++
     if (same(rgb(x, y), yellText)) hotText++
+    if (same(rgb(x, y), normalBar)) normalInk++
   }
-if (hotBar < 10000 || hotText < 20) {
-  console.error('test: shrug status is not a hot yell: bar=' + hotBar +
-    ' text=' + hotText)
+if (hotBar < 200 || hotBar >= 10000 || hotText < 20 || normalInk < 1000) {
+  console.error('test: shrug status is not a text-sized hot yell: bar=' +
+    hotBar + ' text=' + hotText + ' normal=' + normalInk)
   process.exit(1)
 }
-function ink(x, y) { return diff(rgb(x, y), bg) > 20 }
+function ink(x, y) { return diff(rgb(x, y), yellRed) > 20 }
 const tx = 8 * scale
 function cellRange(col, width) {
   return [ Math.floor(tx + col * cell), Math.ceil(tx + (col + width) * cell) ]
@@ -383,7 +385,7 @@ for (const col of [ 2, 7 ]) {
   let under = 0
   for (let y = borderRow; y < lineH; y++)
     for (let x = x0; x < x1; x++)
-      if (diff(rgb(x, y), border) > 5) under++
+      if (diff(rgb(x, y), yellRed) > 5) under++
   if (under < 4) {
     console.error('test: shrug status underscore missing ink in cell ' + col)
     process.exit(1)
