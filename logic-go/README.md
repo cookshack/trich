@@ -1627,9 +1627,11 @@ manifest adapters remain the explicit manual/test fallback and keep precedence.
   resolves the selection once its catalog settles). Prompt/steer submitted
   while a container create is still pending are queued and flushed after the
   session is created; the pending placeholder immediately shows `status:"busy"`,
-  `prompt.active:true` and `prompt.last` (code-prompt keeps delivery `queue`
-  until the session exists) so the host Code under-bar shows the busy wave and
-  submitted prompt right away instead of idle `OK`; session events for the
+  `prompt.active:true`, `prompt.last` and a rendered pending user message
+  (`pending-prompt`/`pending-prompt:meta` rows, Bred optimistic send) so the
+  host Code under-bar shows the busy wave and the submitted prompt/message
+  right away instead of idle `OK` and an empty transcript (code-prompt keeps
+  delivery `queue` until the session exists); session events for the
   not-yet-registered id are suppressed so the create cannot spawn a duplicate
   Code view. D18 quit
   leaves containers stopped/cleaned by the supervisor lifecycle as covered by

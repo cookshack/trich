@@ -1826,6 +1826,101 @@ static int host_send_attention_focus(Host *h, const char *target,
 }
 
 
+/* Bred Util.shortTitle: first non-empty trimmed line, whitespace collapsed,
+ * bounded. Also keeps code-session create titles valid (no control chars,
+ * <= 256 UTF-8 bytes) when a prompt/title contains newlines or is long. */
+static void host_code_new_short_title(const char *text, char *out,
+                                      size_t cap) {
+  const char *p = text ? text : "";
+  const char *start = NULL;
+  const char *end = NULL;
+  size_t used = 0;
+  int runes = 0;
+  int pending_space = 0;
+  int truncated = 0;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  while (*p) {
+    const char *ls = p;
+    const char *le = p;
+
+    while (*le && *le != '\n')
+      le++;
+    while (ls < le && (*ls == ' ' || *ls == '\t' || *ls == '\r'))
+      ls++;
+    while (le > ls && (le[-1] == ' ' || le[-1] == '\t' || le[-1] == '\r'))
+      le--;
+    if (le > ls) {
+      start = ls;
+      end = le;
+      break;
+    }
+    p = *le ? le + 1 : le;
+  }
+  if (!start)
+    return;
+  {
+    size_t max_bytes = cap > 4 ? cap - 4 : cap - 1;
+    size_t max_runes = 80;
+    const char *q = start;
+
+    if (max_bytes > 200)
+      max_bytes = 200;
+    while (q < end) {
+      unsigned char c = (unsigned char)*q;
+      size_t clen = 1;
+      size_t k;
+      int is_space = c == ' ' || c == '\t' || c == '\r';
+
+      if (c < 0x20 || c == 0x7f)
+        is_space = 1;
+      if (!is_space && c >= 0x80) {
+        if ((c & 0xe0) == 0xc0)
+          clen = 2;
+        else if ((c & 0xf0) == 0xe0)
+          clen = 3;
+        else if ((c & 0xf8) == 0xf0)
+          clen = 4;
+        if (q + clen > end) {
+          truncated = 1;
+          break;
+        }
+      }
+      if (is_space) {
+        if (used > 0)
+          pending_space = 1;
+        q++;
+        continue;
+      }
+      if (pending_space) {
+        if (used + 1 > max_bytes || runes + 1 > max_runes) {
+          truncated = 1;
+          break;
+        }
+        out[used++] = ' ';
+        runes++;
+        pending_space = 0;
+      }
+      if (used + clen > max_bytes || runes + 1 > max_runes) {
+        truncated = 1;
+        break;
+      }
+      for (k = 0; k < clen; k++)
+        out[used++] = q[k];
+      runes++;
+      q += clen;
+    }
+    if (truncated && used + 3 < cap) {
+      out[used++] = (char)0xe2;
+      out[used++] = (char)0x80;
+      out[used++] = (char)0xa6;
+    }
+  }
+  out[used] = '\0';
+}
+
 /* ---------- M5 host transient prompt + service-mode keymap ---------- */
 
 static void host_question_clear(ServiceQuestion *q) {
@@ -4064,6 +4159,7 @@ static void host_prompt_mounts_reset(Host *h) {
   if (!h)
     return;
   h->host_prompt_mounts_active = 0;
+  h->host_prompt_mounts_initial_prompt = 0;
   h->host_prompt_mounts_focus = 0;
   h->host_prompt_mounts_count = 0;
   h->host_prompt_mounts_cursor = 0;
@@ -8290,22 +8386,44 @@ int host_prompt_submit(Host *h) {
   if (strcmp(kind, "code-new") == 0) {
     char esc_a[256];
     char extra[1024];
+    char initial_text[sizeof(h->host_prompt_text)];
+    int initial_prompt = h->host_prompt_mounts_initial_prompt;
     int mounts_active = host_prompt_code_mounts_active(h);
 
+    {
+      const char *ip = h->host_prompt_text;
+      size_t in;
+
+      while (*ip == ' ' || *ip == '\t' || *ip == '\r' || *ip == '\n')
+        ip++;
+      in = strlen(ip);
+      while (in > 0 && (ip[in - 1] == ' ' || ip[in - 1] == '\t' ||
+                        ip[in - 1] == '\r' || ip[in - 1] == '\n'))
+        in--;
+      if (in >= sizeof(initial_text))
+        in = sizeof(initial_text) - 1;
+      memcpy(initial_text, ip, in);
+      initial_text[in] = '\0';
+    }
     if (json_escape_string(host_code_new_session_agent(h), esc_a,
                            sizeof(esc_a)) != 0)
       return 0;
     host_code_new_session_extra(h, extra, sizeof(extra));
-    if (h->host_prompt_text[0]) {
-      if (json_escape_string(h->host_prompt_text, esc1, sizeof(esc1)) != 0)
-        return 0;
-      snprintf(fields, sizeof(fields),
-               "\"action\":\"create\",\"title\":\"%s\",\"agent\":\"%s\"%s",
-               esc1, esc_a, extra);
+    {
+      char title[256];
+
+      host_code_new_short_title(h->host_prompt_text, title, sizeof(title));
+      if (title[0]) {
+        if (json_escape_string(title, esc1, sizeof(esc1)) != 0)
+          return 0;
+        snprintf(fields, sizeof(fields),
+                 "\"action\":\"create\",\"title\":\"%s\",\"agent\":\"%s\"%s",
+                 esc1, esc_a, extra);
+      }
+      else
+        snprintf(fields, sizeof(fields),
+                 "\"action\":\"create\",\"agent\":\"%s\"%s", esc_a, extra);
     }
-    else
-      snprintf(fields, sizeof(fields),
-               "\"action\":\"create\",\"agent\":\"%s\"%s", esc_a, extra);
     if (mounts_active) {
       size_t used = strlen(fields);
       char mounts_json[16384];
@@ -8361,7 +8479,12 @@ int host_prompt_submit(Host *h) {
         fflush(stdout);
         if (ok && response_ok) {
           host_prompt_clear(h, "submit");
-          host_code_initial_prompt(h);
+          if (initial_prompt && initial_text[0]) {
+            if (!host_code_send_initial_prompt(h, initial_text, "prompt"))
+              host_yell(h, "prompt", "Code: initial prompt failed");
+          }
+          else
+            host_code_initial_prompt(h);
         }
         else {
           host_prompt_error_log(h, "container_failed");
@@ -8372,8 +8495,14 @@ int host_prompt_submit(Host *h) {
     }
     host_prompt_clear(h, "submit");
     ok = host_send_window_request(h, "code-session", fields);
-    if (ok && service_client_last_ok(h->svc))
-      host_code_initial_prompt(h);
+    if (ok && service_client_last_ok(h->svc)) {
+      if (initial_prompt && initial_text[0]) {
+        if (!host_code_send_initial_prompt(h, initial_text, "prompt"))
+          host_yell(h, "prompt", "Code: initial prompt failed");
+      }
+      else
+        host_code_initial_prompt(h);
+    }
     return ok;
   }
   if (strcmp(kind, "code-prompt") == 0 ||

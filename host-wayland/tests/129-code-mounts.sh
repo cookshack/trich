@@ -273,8 +273,10 @@ one(step(7).mounts, /action=(?:move|page) source=key .*cursor=0 /, 'step7 Home')
 one(step(8).mounts, /action=(?:move|page) source=key .*cursor=1 /, 'step8 j move')
 one(step(9).mounts, /action=toggle source=key .*focus=mounts count=3 selected=2 cursor=1 .*selected_cursor_ro=0 selected_cursor_value=1 selected_cursor_checked=0/, 'step9 toggle beta off')
 one(step(10).mounts, /action=(?:move|page) source=key .*cursor=0 /, 'step10 k move')
-// Step 12 Enter: prompt result ok, explicit mounts/work, prompt cleared.
+// Step 12 Enter: prompt result ok, explicit mounts/work, fresh-code prompt
+// text is submitted as the initial code-prompt (Bred behavior), prompt cleared.
 one(step(12).reqs, /op=code-session /, 'step12 create request')
+one(step(12).reqs, /op=code-prompt .*fields="session":"pending-[^"]*","text":"Checklist One"$/, 'step12 initial prompt request')
 one(step(12).results, /kind=code-new action=submit mounts=2 ok=1 response_ok=1 code= no_mutation=0/, 'step12 result')
 one(step(12).prompts, /kind=code-new .*text="Checklist One" event=submit$/, 'step12 prompt submit')
 // Step 13 script hook open with initial title, defaults reset 2/3.

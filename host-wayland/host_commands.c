@@ -3970,6 +3970,47 @@ static int host_code_yesno_action(Host *h, const ServiceViewEntry *e, int yes,
   return ok ? 1 : 0;
 }
 
+/* Submit the initial prompt from the fresh-Code mount checklist prompt
+ * (Bred fresh Code buffer behavior: its prompt input is the first message,
+ * not just a session title). Sends code-prompt to the active/new Code view
+ * and does not reopen an empty prompt on success. */
+int host_code_send_initial_prompt(Host *h, const char *text,
+                                  const char *source) {
+  char session[160];
+  char esc_s[384];
+  char esc_t[16384];
+  char fields[32768];
+  const ServiceViewEntry *e;
+  const char *src = source && source[0] ? source : "prompt";
+  int ok;
+  int response_ok;
+  const char *code;
+
+  if (!h || !h->svc || !text || !text[0])
+    return 0;
+  session[0] = '\0';
+  e = host_find_code_entry(h, NULL, session, sizeof(session), NULL, 0);
+  if (!e || !session[0]) {
+    printf("info host_code_initial_prompt action=send session= source=%s "
+           "ok=0 response_ok=0 code=no_session no_mutation=1\n", src);
+    fflush(stdout);
+    return 0;
+  }
+  if (json_escape_string(session, esc_s, sizeof(esc_s)) != 0 ||
+      json_escape_string(text, esc_t, sizeof(esc_t)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields), "\"session\":\"%s\",\"text\":\"%s\"",
+           esc_s, esc_t);
+  ok = host_send_window_request(h, "code-prompt", fields);
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  code = ok ? service_client_last_code(h->svc) : "send_failed";
+  printf("info host_code_initial_prompt action=send session=%s text_bytes=%zu "
+         "source=%s ok=%d response_ok=%d code=%s\n",
+         esc_s, strlen(text), src, ok, response_ok, code ? code : "");
+  fflush(stdout);
+  return ok && response_ok;
+}
+
 static int host_code_permission_reply(Host *h, const ServiceViewEntry *e,
                                       const char *decision) {
   char esc_s[256];
@@ -8144,9 +8185,13 @@ static HostCmdResult host_cmd_code(Host *h, const char *arg) {
     host_say(h, "command", "Switched to Code buffer");
     return HOST_CMD_OK;
   }
-  if (service_client_has_offered(h->svc, "code-containers"))
-    return host_open_code_new_prompt(h, "command", "") ? HOST_CMD_OK
-                                                      : HOST_CMD_FAILED;
+  if (service_client_has_offered(h->svc, "code-containers")) {
+    int ok = host_open_code_new_prompt(h, "command", "");
+
+    if (ok)
+      h->host_prompt_mounts_initial_prompt = 1;
+    return ok ? HOST_CMD_OK : HOST_CMD_FAILED;
+  }
   {
     char extra[1024];
     char esc_a[256];

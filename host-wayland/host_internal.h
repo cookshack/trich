@@ -2434,6 +2434,7 @@ struct Host {
    * candidate metadata, selection, cursor/scroll/focus; never persisted or
    * logged with paths/values). */
   int host_prompt_mounts_active;
+  int host_prompt_mounts_initial_prompt;
   int host_prompt_mounts_focus; /* 0=title input, 1=mount list */
   int host_prompt_mounts_count;
   int host_prompt_mounts_cursor;
@@ -3976,6 +3977,8 @@ int host_prompt_text(Host *h, const char *text);
 /* Window-only code-new container mount checklist helpers. */
 int host_open_code_new_prompt(Host *h, const char *source,
                                      const char *initial_title);
+int host_code_send_initial_prompt(Host *h, const char *text,
+                                  const char *source);
 int host_prompt_code_mounts_active(const Host *h);
 void host_prompt_code_mounts_move(Host *h, int delta, int page,
                                          const char *source);

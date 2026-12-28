@@ -817,6 +817,28 @@ func renderExternalTailRows(ext *externalViewState, partsHaveRows bool) []viewRo
 			rows[len(rows)-1].Pending = true
 		}
 	}
+	/* A prompt submitted while a per-buffer container session is still
+	 * starting is queued on the placeholder (todo 182). Show it immediately
+	 * as the pending user message like Bred's optimistic send instead of an
+	 * empty transcript while waiting for the session/events to attach. */
+	if partsHaveRows == false && len(ext.Prompt.Queued) == 0 &&
+		ext.Prompt.Active && ext.Prompt.Last != "" &&
+		strings.HasPrefix(ext.SessionID, "pending-") {
+		wp := &externalPart{Type: "user"}
+		lines := externalMultilineDisplayLines(ext, wp, "", ext.Prompt.Last)
+		base := "pending-prompt"
+		for i, display := range lines {
+			rid := base
+			if len(lines) > 1 {
+				rid = fmt.Sprintf("%s:%d", base, i)
+			}
+			addLine(rid, "user", display, nil)
+		}
+		addLine(base+":meta", "user-meta", "", nil)
+		if len(rows) > 0 {
+			rows[len(rows)-1].Pending = true
+		}
+	}
 	if partsHaveRows == false && len(ext.Permissions) == 0 && len(ext.Questions) == 0 && len(ext.Prompt.Queued) == 0 {
 		if ext.SessionID == "" && ext.Title == "" && ext.Agent == "" {
 			addLine("empty", "note", "(no output)", nil)
