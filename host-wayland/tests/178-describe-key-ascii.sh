@@ -182,8 +182,8 @@ command run ascii
 ascii status
 axis vertical 1
 pointer-move 785 100
-pointer-down 785 205
-pointer-up 785 205
+pointer-down 785 224
+pointer-up 785 224
 pointer-down 785 45
 pointer-up 785 45
 command run ascii
@@ -198,9 +198,9 @@ key End
 key Home
 key Up
 axis vertical 1
-pointer-move 785 205
-pointer-down 785 205
-pointer-up 785 205
+pointer-move 785 224
+pointer-down 785 224
+pointer-up 785 224
 pointer-down 785 42
 pointer-up 785 42
 text X
@@ -281,8 +281,8 @@ has_re "$M" '^info ascii_scroll action=scroll pane=pane-[0-9]+ mode_key=ascii de
 has_re "$M" '^info host_scrollbar action=top source=pointer axis=y target=pane pane=pane-[0-9]+ pos=0 old=[0-9]+ max=[0-9]+ moved=1$' "ascii scrollbar top arrow"
 has_re "$M" '^info ascii_scroll action=scroll pane=pane-[0-9]+ mode_key=ascii delta=-[0-9]+ lines=33 scroll=0 old_scroll=[0-9]+ rows=[0-9]+ max_scroll=[0-9]+ moved=1 source=pointer no_mutation=1$' "ascii scrollbar pointer top"
 has_re "$M" '^info ascii_scroll action=scroll pane=pane-[0-9]+ mode_key=ascii delta=1 lines=33 scroll=1 old_scroll=0 rows=[0-9]+ max_scroll=[0-9]+ moved=1 source=key no_mutation=1$' "ascii Down scroll"
-has_re "$M" '^info ascii_scroll action=scroll pane=pane-[0-9]+ mode_key=ascii delta=8 lines=33 scroll=9 old_scroll=1 rows=[0-9]+ max_scroll=[0-9]+ moved=1 source=key no_mutation=1$' "ascii Page_Down scroll"
-has_re "$M" '^info ascii_scroll action=scroll pane=pane-[0-9]+ mode_key=ascii delta=2147483647 lines=33 scroll=[0-9]+ old_scroll=9 rows=[0-9]+ max_scroll=[0-9]+ moved=1 source=key no_mutation=1$' "ascii End scroll"
+has_re "$M" '^info ascii_scroll action=scroll pane=pane-[0-9]+ mode_key=ascii delta=9 lines=33 scroll=10 old_scroll=1 rows=[0-9]+ max_scroll=[0-9]+ moved=1 source=key no_mutation=1$' "ascii Page_Down scroll"
+has_re "$M" '^info ascii_scroll action=scroll pane=pane-[0-9]+ mode_key=ascii delta=2147483647 lines=33 scroll=[0-9]+ old_scroll=10 rows=[0-9]+ max_scroll=[0-9]+ moved=1 source=key no_mutation=1$' "ascii End scroll"
 has_re "$M" '^info ascii_scroll action=scroll pane=pane-[0-9]+ mode_key=ascii delta=-2147483647 lines=33 scroll=0 old_scroll=[0-9]+ rows=[0-9]+ max_scroll=[0-9]+ moved=1 source=key no_mutation=1$' "ascii Home scroll"
 has_re "$M" '^info ascii_scroll action=scroll pane=pane-[0-9]+ mode_key=ascii delta=-1 lines=33 scroll=0 old_scroll=0 rows=[0-9]+ max_scroll=[0-9]+ moved=0 source=key no_mutation=1$' "ascii Up clamp"
 has_re "$M" '^info ascii_scroll action=scroll pane=pane-[0-9]+ mode_key=ascii delta=1 lines=33 scroll=1 old_scroll=0 rows=[0-9]+ max_scroll=[0-9]+ moved=1 source=axis no_mutation=1$' "ascii wheel axis scroll"
@@ -367,7 +367,7 @@ has_fixed "$M" 'info describe_key_line index=11 text="Source Symbol: host_comman
 has_fixed "$M" 'info describe_key_line index=12 text="Binding s: source" source=key' "describe view s binding"
 has_re "$M" '^info host_status text="Help: Describe Key  C-x C-b -> bury  \[describe_key: C-x C-b -> bury\]" theme=dark$' "describe view status"
 has_re "$M" '^info describe_key_view_scroll action=scroll delta=1 lines=13 scroll=1 old_scroll=0 rows=[0-9]+ max_scroll=[0-9]+ moved=1 source=key no_mutation=1$' "describe j scroll"
-has_re "$M" '^info describe_key_view_scroll action=scroll delta=8 lines=13 scroll=[0-9]+ old_scroll=1 rows=[0-9]+ max_scroll=[0-9]+ moved=1 source=key no_mutation=1$' "describe Page_Down scroll"
+has_re "$M" '^info describe_key_view_scroll action=scroll delta=9 lines=13 scroll=[0-9]+ old_scroll=1 rows=[0-9]+ max_scroll=[0-9]+ moved=1 source=key no_mutation=1$' "describe Page_Down scroll"
 has_re "$M" '^info describe_key_view_scroll action=scroll delta=-2147483647 lines=13 scroll=0 old_scroll=[0-9]+ rows=[0-9]+ max_scroll=[0-9]+ moved=1 source=key no_mutation=1$' "describe Home scroll"
 has_re "$M" '^info describe_key_view_scroll action=scroll delta=2147483647 lines=13 scroll=[0-9]+ old_scroll=0 rows=[0-9]+ max_scroll=[0-9]+ moved=1 source=key no_mutation=1$' "describe End scroll"
 has_re "$M" '^info describe_key_view_refresh ok=1 pane=pane-[0-9]+ key_len=7 command="bury" found=1 lines=13 scroll=[0-9]+ rows=[0-9]+ source=script no_mutation=1$' "describe refresh"

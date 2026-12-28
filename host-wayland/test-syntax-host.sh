@@ -1589,9 +1589,10 @@ for (const theme of [ 'dark', 'light' ]) {
   }
   {
     const reqs = requestLines('legacy1-reopen')
-    // No tab bar (todo 157): panes use full content height (19 rows at
-    // 800x400), so the large-file window request carries 19 lines.
-    const bigReqs = reqs.filter(l => /full_doc=0/.test(l) && /lines=19 /.test(l))
+    // No tab bar: panes use the full host content height (20 rows at
+    // 800x400 after the service rows+1 compensation), so the large-file
+    // window request carries 20 lines.
+    const bigReqs = reqs.filter(l => /full_doc=0/.test(l) && /lines=20 /.test(l))
     if (bigReqs.length < 2)
       fail('legacy 1MiB double-open did not perform two large window requests')
   }

@@ -455,7 +455,7 @@ for (const mode of [ 'legacy', 'windowed' ]) {
         first + ',' + (first + contentRows) + ')')
     const im = readPPM(path.join(dir, 'follow-' + mode + '-steps',
       'step-' + String(exp.n).padStart(2, '0') + '.ppm'))
-    const selFill = countColor(im, [ 8, 62, 85 ], 0, 0, im.w, im.h - 20)
+    const selFill = countColor(im, [ 8, 62, 85 ], 0, 0, im.w, im.h)
     if (selFill < 1000)
       fail(mode + ' step ' + exp.n + ' selected row fill missing from PPM: ' + selFill)
   }

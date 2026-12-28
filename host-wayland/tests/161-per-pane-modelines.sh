@@ -813,7 +813,7 @@ function fail(m) { console.error('test: 161 zero-tab ' + m); process.exit(1) }
 let noBarPane = null, dirMl = null, vp = null
 for (const l of lines) {
   if (l.startsWith('info viewport ')) vp = l
-  if (l.startsWith('info service_pane ') && / y=0 /.test(l) && / rows=19 /.test(l))
+  if (l.startsWith('info service_pane ') && / y=0 /.test(l) && / rows=20 /.test(l))
     noBarPane = l
   if (l.startsWith('info host_modeline ') && / surface=dir .* source=modeline$/.test(l))
     dirMl = l

@@ -1137,14 +1137,21 @@ void layout_sync(Host *h) {
     fflush(stdout);
   }
   if (h->svc) {
-    if (h->svc_req_cols != cols || h->svc_req_rows != rows) {
+    /* Service layout rects follow the legacy content-rows = size-rows - 1
+     * contract (the last context row is its status row). The host renders the
+     * global status/echo bar at the top and no bottom status row, so request
+     * one extra service row to let panes and their content reach the actual
+     * bottom of the host content area. */
+    int svc_rows = rows + 1;
+
+    if (h->svc_req_cols != cols || h->svc_req_rows != svc_rows) {
       char ev[128];
       char line[512];
       int attempt;
 
       h->svc_req_cols = cols;
-      h->svc_req_rows = rows;
-      snprintf(ev, sizeof(ev), "[\"resize\",%d,%d]", cols, rows);
+      h->svc_req_rows = svc_rows;
+      snprintf(ev, sizeof(ev), "[\"resize\",%d,%d]", cols, svc_rows);
       for (attempt = 0; attempt <= 8; attempt++) {
         const ServiceView *v;
         const char *code;
@@ -1172,7 +1179,7 @@ void layout_sync(Host *h) {
           break;
         }
         printf("info window_event type=resize cols=%d rows=%d seq=%d\n",
-               cols, rows, sent_base);
+               cols, svc_rows, sent_base);
         fflush(stdout);
         if (host_pump_service(h, HOST_SERVICE_WAIT_MS, 1) != 0)
           break;
@@ -2600,7 +2607,9 @@ void draw_status(Host *h, ShmBuffer *b) {
   int echo_hot = echo_kind == HOST_ECHO_YELL &&
                  h->host_echo_hot_until_ms > 0.0 &&
                  now_ms() < h->host_echo_hot_until_ms;
-  HostColor status_fg = pal->text_dim;
+  /* Bred `--clr-text` (primary), distinct from the text_dim echo-area rule
+   * so underscores/descenders at the bottom of glyphs stay legible. */
+  HostColor status_fg = pal->text_primary;
   HostColor yell_error = pal->syntax[SYN_ERROR];
 
   if (bar_bottom > b->h)

@@ -1218,7 +1218,7 @@ function findPane(node) {
   return null
 }
 const pane = findPane(saved.layout.root)
-check(pane && pane.scroll && pane.scroll.y === 6, 'restore pane scroll mismatch: ' + JSON.stringify(pane && pane.scroll))
+check(pane && pane.scroll && pane.scroll.y === 5, 'restore pane scroll mismatch: ' + JSON.stringify(pane && pane.scroll))
 for (const key of [ 'summary', 'columns', 'scan', 'tasks', 'sampled_at', 'sample', 'window',
                     'cpu_pct', 'rss_bytes', 'comm', 'row_count' ])
   check(!text.includes('"' + key + '"'), 'restore persisted live process field ' + key)
@@ -1237,7 +1237,7 @@ const reattachLines = Fs.readFileSync(Path.join(dir, 'reattach.out'), 'utf8').sp
 check(configLines.some(l => /active_kind=processes .*active_title="top"/.test(l)),
       'config host did not activate top')
 check(reattachLines.some(l => /service_layout .*active_kind=processes .*active_title="top"/.test(l) &&
-      /scroll_y=6 /.test(l)), 'reattach host did not show top scroll=6')
+      /scroll_y=5 /.test(l)), 'reattach host did not show top scroll=5')
 check(reattachLines.some(l => /service_processes view=view-[0-9]+ available=1 .*state=ok .*row_count=80 .*cursor=10 .*sort_key=pid .*sort_dir=asc filter_set=1/.test(l)),
       'reattach host did not show restored config')
 for (const f of [ 'config.out', 'config.err', 'reattach.out', 'reattach.err', 'save.out', 'save.err', 'svc.out', 'svc.err' ]) {
@@ -1275,7 +1275,7 @@ function fail(m) { console.error('test: top restore restart ' + m); process.exit
 function check(c, m) { if (!c) fail(m) }
 const lines = Fs.readFileSync(Path.join(dir, 'restored.out'), 'utf8').split('\n')
 check(lines.some(l => /service_layout .*active_kind=processes .*active_title="top"/.test(l) &&
-      /scroll_y=6 /.test(l)), 'restarted host did not reopen top area with scroll=6')
+      /scroll_y=5 /.test(l)), 'restarted host did not reopen top area with scroll=5')
 check(lines.some(l => /service_processes view=view-[0-9]+ available=1 .*state=ok .*revision=1 .*filtered_count=80 .*cursor=10 .*sort_key=pid .*sort_dir=asc filter_set=1/.test(l)),
       'restarted host did not show restored config + fresh sample')
 check(lines.some(l => /service_processes view=view-[0-9]+ available=1 .*state=ok .*rows=\d+ .*row_count=80/.test(l)),

@@ -168,20 +168,20 @@ pointer-up 782 195
 scroll 999
 key 1
 scroll -5
-pointer-down 782 487
-pointer-up 782 487
+pointer-down 782 506
+pointer-up 782 506
 key 1
 scroll -5
-pointer-down 782 487
-pointer-up 782 487
+pointer-down 782 506
+pointer-up 782 506
 key m
 scroll -5
-pointer-down 782 487
-pointer-up 782 487
+pointer-down 782 506
+pointer-up 782 506
 key 1
 scroll -5
-pointer-down 782 487
-pointer-up 782 487
+pointer-down 782 506
+pointer-up 782 506
 key 1
 key m
 pointer-move 782 281
@@ -499,21 +499,21 @@ let sHdrUp = stepEnv(sc, 'command=pointer-up 782 181', sHdr.idx + 1)
 none(sHdr.step, /window_request .*op=view-scroll/, 'header-row scrollbar-x click scrolled')
 none(sHdrUp.step, /window_request .*op=view-scroll/, 'header-row pointer-up scrolled')
 let sDrag = stepEnv(sc, 'command=pointer-down 782 281', sHdrUp.idx + 1, 'thumb drag start')
-has(sDrag.step, /scrollbar_drag action=start axis=y target=pane pane=pane-\d+ pos=0 max=24/, 'thumb drag geometry/max')
+has(sDrag.step, /scrollbar_drag action=start axis=y target=pane pane=pane-\d+ pos=0 max=23/, 'thumb drag geometry/max')
 none(sDrag.step, /host_scrollbar/, 'drag start should not apply')
 let sMove = stepEnv(sc, 'command=pointer-move 782 301', sDrag.idx + 1, 'thumb drag move')
-has(sMove.step, /host_scrollbar action=drag source=pointer axis=y target=pane pane=pane-\d+ .*max=24 moved=1/, 'thumb drag move applies')
+has(sMove.step, /host_scrollbar action=drag source=pointer axis=y target=pane pane=pane-\d+ .*max=23 moved=1/, 'thumb drag move applies')
 has(sMove.step, /window_request .*op=view-scroll .*"pane":"pane-\d+","y":3/, 'drag view-scroll y3')
 let sDragUp = stepEnv(sc, 'command=pointer-up 782 301', sMove.idx + 1)
 has(sDragUp.step, /scrollbar_drag action=stop axis=y target=pane pane=pane-\d+ pos=3/, 'thumb drag stop pos3')
 let sTop = stepEnv(sc, 'command=pointer-down 782 195', sDragUp.idx + 1, 'top arrow click')
-has(sTop.step, /host_scrollbar action=top source=pointer axis=y target=pane pane=pane-\d+ pos=0 old=3 max=24 moved=1/, 'top arrow geometry')
+has(sTop.step, /host_scrollbar action=top source=pointer axis=y target=pane pane=pane-\d+ pos=0 old=3 max=23 moved=1/, 'top arrow geometry')
 let sTopUp = stepEnv(sc, 'command=pointer-up 782 195', sTop.idx + 1)
 let sWheel = stepEnv(sc, 'command=scroll 999', sTopUp.idx + 1, 'scroll clamp default')
 const rsWheel = Number(viewField(sWheel.step, 'row_start'))
-if (!(rsWheel === 24 || rsWheel === 25))
-  fail('default view-scroll clamp want 24 (+1 legacy): ' + rsWheel)
-const scrollSlack = rsWheel - 24
+if (!(rsWheel === 23 || rsWheel === 24))
+  fail('default view-scroll clamp want 23 (+1 legacy): ' + rsWheel)
+const scrollSlack = rsWheel - 23
 function checkRowStart(st, base, desc) {
   const got = Number(viewField(st, 'row_start'))
   if (got !== base + scrollSlack)
@@ -521,32 +521,32 @@ function checkRowStart(st, base, desc) {
 }
 let sK1 = stepEnv(sc, 'command=key 1', sWheel.idx + 1, 'scroll key 1')
 has(sK1.step, /host_processes_layout action=toggle-cpu-lines .*header_rows=7/, 'scroll key1 header7')
-checkRowStart(sK1.step, 23, '1-hidden toggle clamps scroll to max24')
+checkRowStart(sK1.step, 22, '1-hidden toggle clamps scroll to max23')
 let sDown1 = stepEnv(sc, 'command=scroll -5', sK1.idx + 1, 'scroll up after 1')
-checkRowStart(sDown1.step, 18, 'scroll -5 row_start19')
-let sBot1 = stepEnv(sc, 'command=pointer-down 782 487', sDown1.idx + 1, 'bottom arrow after 1')
-has(sBot1.step, /host_scrollbar action=bottom source=pointer axis=y target=pane pane=pane-\d+ pos=23 old=18 max=23 moved=1/, 'bottom arrow max24 after 1')
-let sBot1Up = stepEnv(sc, 'command=pointer-up 782 487', sBot1.idx + 1)
+checkRowStart(sDown1.step, 17, 'scroll -5 row_start18')
+let sBot1 = stepEnv(sc, 'command=pointer-down 782 506', sDown1.idx + 1, 'bottom arrow after 1')
+has(sBot1.step, /host_scrollbar action=bottom source=pointer axis=y target=pane pane=pane-\d+ pos=22 old=17 max=22 moved=1/, 'bottom arrow max23 after 1')
+let sBot1Up = stepEnv(sc, 'command=pointer-up 782 506', sBot1.idx + 1)
 let sK1b = stepEnv(sc, 'command=key 1', sBot1Up.idx + 1, 'scroll key1 restore')
 has(sK1b.step, /host_processes_layout action=toggle-cpu-lines .*header_rows=8/, 'scroll key1 restore header8')
 let sUp2 = stepEnv(sc, 'command=scroll -5', sK1b.idx + 1, 'scroll up default')
-let sBot2 = stepEnv(sc, 'command=pointer-down 782 487', sUp2.idx + 1, 'bottom arrow default')
-has(sBot2.step, /host_scrollbar action=bottom .*max=24 moved=1/, 'bottom arrow max25 default')
-let sBot2Up = stepEnv(sc, 'command=pointer-up 782 487', sBot2.idx + 1)
+let sBot2 = stepEnv(sc, 'command=pointer-down 782 506', sUp2.idx + 1, 'bottom arrow default')
+has(sBot2.step, /host_scrollbar action=bottom .*max=23 moved=1/, 'bottom arrow max24 default')
+let sBot2Up = stepEnv(sc, 'command=pointer-up 782 506', sBot2.idx + 1)
 let sKm = stepEnv(sc, 'command=key m', sBot2Up.idx + 1, 'scroll key m')
 has(sKm.step, /host_processes_layout action=toggle-mem-lines .*header_rows=6/, 'scroll keym header6')
-checkRowStart(sKm.step, 22, 'm-hidden toggle clamps scroll to max23')
+checkRowStart(sKm.step, 21, 'm-hidden toggle clamps scroll to max22')
 let sUp3 = stepEnv(sc, 'command=scroll -5', sKm.idx + 1)
-let sBot3 = stepEnv(sc, 'command=pointer-down 782 487', sUp3.idx + 1, 'bottom arrow m hidden')
-has(sBot3.step, /host_scrollbar action=bottom .*max=22 moved=1/, 'bottom arrow max23 m-hidden')
-let sBot3Up = stepEnv(sc, 'command=pointer-up 782 487', sBot3.idx + 1)
+let sBot3 = stepEnv(sc, 'command=pointer-down 782 506', sUp3.idx + 1, 'bottom arrow m hidden')
+has(sBot3.step, /host_scrollbar action=bottom .*max=21 moved=1/, 'bottom arrow max22 m-hidden')
+let sBot3Up = stepEnv(sc, 'command=pointer-up 782 506', sBot3.idx + 1)
 let sK1c = stepEnv(sc, 'command=key 1', sBot3Up.idx + 1, 'scroll both hidden key1')
 has(sK1c.step, /host_processes_layout action=toggle-cpu-lines .*show_per_cpu=0 show_mem_lines=0 header_rows=5/, 'scroll both hidden')
-checkRowStart(sK1c.step, 21, 'both-hidden toggle clamps scroll to max22')
+checkRowStart(sK1c.step, 20, 'both-hidden toggle clamps scroll to max21')
 let sUp4 = stepEnv(sc, 'command=scroll -5', sK1c.idx + 1)
-let sBot4 = stepEnv(sc, 'command=pointer-down 782 487', sUp4.idx + 1, 'bottom arrow both hidden')
-has(sBot4.step, /host_scrollbar action=bottom .*max=21 moved=1/, 'bottom arrow max22 both-hidden')
-let sBot4Up = stepEnv(sc, 'command=pointer-up 782 487', sBot4.idx + 1)
+let sBot4 = stepEnv(sc, 'command=pointer-down 782 506', sUp4.idx + 1, 'bottom arrow both hidden')
+has(sBot4.step, /host_scrollbar action=bottom .*max=20 moved=1/, 'bottom arrow max21 both-hidden')
+let sBot4Up = stepEnv(sc, 'command=pointer-up 782 506', sBot4.idx + 1)
 let sRestore1 = stepEnv(sc, 'command=key 1', sBot4Up.idx + 1, 'scroll final key1 restore')
 let sRestoreM = stepEnv(sc, 'command=key m', sRestore1.idx + 1, 'scroll final keym restore')
 let sPmove = stepEnv(sc, 'command=pointer-move 782 281', sRestoreM.idx + 1, 'wheel pointer move')
@@ -555,8 +555,8 @@ let sWheelAxis = stepEnv(sc, 'command=axis vertical -15', sAxisSrc.idx + 1, 'whe
 has(sWheelAxis.step, /window_request .*op=view-scroll .*"dy":-1/, 'wheel sends view-scroll dy -1')
 {
   const got = Number(viewField(sWheelAxis.step, 'row_start'))
-  if (!(got === 20 || got === 21))
-    fail('wheel should scroll process rows to row_start 20/21: ' + got)
+  if (!(got === 19 || got === 20))
+    fail('wheel should scroll process rows to row_start 19/20: ' + got)
 }
 const scSteps = [ sHdrUp.idx, sK1.idx, sKm.idx, sK1c.idx ]
 const scExpected = [ contentTop + (modelineRows + 8) * rowH,

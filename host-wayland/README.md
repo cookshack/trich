@@ -884,7 +884,12 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   HarfBuzz/FreeType at the output scale; amber cursor bar at the core point.
   Tabs expand to 4 columns; long lines clip at the buffer pane. `layout_sync()`
   computes visible cols/rows from the surface and sends `slice_event_resize`
-  so contract state/frame geometry matches the host.
+  so contract state/frame geometry matches the host. In service mode it
+  requests one extra service row (`rows+1`) because the service layout keeps
+  its legacy last context row as the status row (`layout rows = size rows - 1`);
+  the host draws the global status/echo bar at the top and no bottom status
+  row, so panes and their content rows fill the actual host content area to
+  the bottom of the window.
 - **Resize/scroll**: toplevel configure/scale changes reallocate shm buffers,
   recompute layout and core viewport; cursor-follow keeps point visible;
   wheel scrolls the viewport in line steps. The shared page-scroll keys
@@ -2697,7 +2702,9 @@ canvas, field/selection tinted and distinct, overlay/diff washes visible)
 while syntax tokens and the Solarized canvas/status/prompt/selection/diff
 roles stay unchanged. `pane_divider` mirrors `text_dim` (Bred
 `--clr-text-light`) so interior pane separator lines and the matching rule
-under the top echo/status bar stay readable.
+under the top echo/status bar stay readable; default status/echo text uses
+`text_primary` (Bred `--clr-text`) so glyph descenders/underscores stay
+distinct from that rule.
 
 A theme is per host window/session only: no persistence, no service context/
 `apply` request, no seq bump, and no change to canonical v0 `.state`/`.frame`/
@@ -2803,9 +2810,9 @@ thin 1px `pane_divider` line (`text_dim` / `--clr-text-light`): a pane's right
 edge when a neighbor is to its right and its bottom edge when a neighbor is
 below, across vertical/horizontal splits, focused/unfocused panes, and under
 pane-local overlays/prompts (`tests/214-pane-divider-always.sh`). Outer pane
-edges (including the reserved bottom window row and the Assist sidebar
-boundary/footer) stay clear so no stray line runs above the actual bottom or
-over Assist entries. The top echo/status bar also draws this same
+edges (including the outer bottom row and the Assist sidebar boundary/footer)
+stay clear so no stray line runs above the actual bottom or over Assist
+entries. The top echo/status bar also draws this same
 `pane_divider` 1px rule along its bottom edge (active prompt keeps its
 `prompt_border` accent and hot-yell keeps its red rule).
 Current-pane emphasis is `pane_focus_top` (height

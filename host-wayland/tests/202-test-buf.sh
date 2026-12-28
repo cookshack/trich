@@ -1419,14 +1419,14 @@ stop_svc
 start_svc builtin-sb
 cat >"$TB_DIR/script-builtin-sb.txt" <<'EOF'
 key C-h a
-click-at 782 359
+click-at 782 379
 key Down
 key C-x k
 EOF
 run_svc_host builtin-sb "$TB_DIR/script-builtin-sb.txt" 800 400 dark
 must "$TB_DIR/builtin-sb/out" 'info host_scrollbar action=line-down source=pointer axis=y target=builtin pane=pane-0 .*moved=1' 'service About scrollbar line-down'
-must "$TB_DIR/builtin-sb/out" 'info about_scroll action=scroll delta=1 lines=31 scroll=1 old_scroll=0 rows=18 max_scroll=13 moved=1 source=pointer' 'service About scrollbar sync'
-must "$TB_DIR/builtin-sb/out" 'info about_scroll action=scroll delta=1 lines=31 scroll=2 old_scroll=1 rows=18 max_scroll=13 moved=1 source=key' 'service About key sync'
+must "$TB_DIR/builtin-sb/out" 'info about_scroll action=scroll delta=1 lines=31 scroll=1 old_scroll=0 rows=19 max_scroll=12 moved=1 source=pointer' 'service About scrollbar sync'
+must "$TB_DIR/builtin-sb/out" 'info about_scroll action=scroll delta=1 lines=31 scroll=2 old_scroll=1 rows=19 max_scroll=12 moved=1 source=key' 'service About key sync'
 must_not "$TB_DIR/builtin-sb/out" 'TB201_SECRET' 'service builtin scrollbar secret'
 stop_svc
 
