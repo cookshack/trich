@@ -540,6 +540,32 @@ done
 if cmp -s "$D/theme-dark/final.ppm" "$D/theme-light/final.ppm"; then fail "dark/light ASCII PPM identical"; fi
 if cmp -s "$D/theme-dark/final.ppm" "$D/theme-modern-dark/final.ppm"; then fail "dark/modern-dark ASCII PPM identical"; fi
 if cmp -s "$D/theme-light/final.ppm" "$D/theme-modern-light/final.ppm"; then fail "light/modern-light ASCII PPM identical"; fi
+node - "$D/theme-dark/final.ppm" <<'NODE'
+const Fs = require('fs')
+const b = Fs.readFileSync(process.argv[2])
+let p = 0
+const tok = []
+while (tok.length < 4) {
+  while (p < b.length && b[p] <= 32) p++
+  const s = p
+  while (p < b.length && b[p] > 32) p++
+  tok.push(b.toString('ascii', s, p))
+}
+if (tok[0] !== 'P6') { console.error('test: 131 ASCII bad PPM'); process.exit(1) }
+if (b[p] === 13 && b[p + 1] === 10) p += 2; else p++
+let fill = 0
+const targets = [[21, 65, 75], [39, 41, 45]]
+for (let i = p; i + 2 < b.length; i += 3) {
+  for (const t of targets) {
+    if (Math.abs(b[i] - t[0]) <= 2 && Math.abs(b[i + 1] - t[1]) <= 2 &&
+        Math.abs(b[i + 2] - t[2]) <= 2) { fill++; break }
+  }
+}
+if (fill < 1000) {
+  console.error('test: 131 ASCII status_bg header/separator fill missing: ' + fill)
+  process.exit(1)
+}
+NODE
 
 if command -v setsid >/dev/null 2>&1; then
   XDG_RUNTIME_DIR="$RUNTIME" setsid weston \

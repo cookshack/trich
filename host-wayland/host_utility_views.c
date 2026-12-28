@@ -1746,6 +1746,336 @@ static void utility_draw_lines(Host *h, ShmBuffer *b,
   (void)y0;
 }
 
+typedef struct {
+  int start;
+  int end;
+  int col;
+} AsciiDrawSpan;
+
+static const AsciiDrawSpan ascii_draw_default_spans[4] = {
+  { 0, 3, 0 },   /* D */
+  { 4, 6, 1 },   /* H */
+  { 7, 10, 3 },  /* O */
+  { 11, 14, 4 }  /* C */
+};
+
+static const AsciiDrawSpan ascii_draw_verbose_spans[8] = {
+  { 0, 3, 0 },    /* D */
+  { 4, 6, 1 },    /* H */
+  { 7, 14, 2 },   /* B */
+  { 15, 18, 3 },  /* O */
+  { 19, 22, 4 },  /* C */
+  { 23, 26, 5 },  /* ctrl */
+  { 27, 29, 6 },  /* spec */
+  { 30, 56, 7 }   /* long */
+};
+
+static const char *const ascii_draw_labels[8] = {
+  "D", "H", "B", "O", "C", "ctrl", "spec", "long"
+};
+
+static void ascii_draw_trimmed(char *s) {
+  char *p = s;
+  size_t n;
+
+  if (!s)
+    return;
+  while (*p == ' ')
+    p++;
+  if (p != s)
+    memmove(s, p, strlen(p) + 1);
+  n = strlen(s);
+  while (n > 0 && s[n - 1] == ' ')
+    s[--n] = '\0';
+}
+
+static void ascii_draw_cell(Host *h, ShmBuffer *b, const char *text,
+                            int cell_x0, int cell_x1, int row_top,
+                            int clip_bottom, int baseline, HostColor color,
+                            int right_align, int pad) {
+  int clip_x0;
+  int clip_x1;
+  double width;
+  double pen;
+
+  if (!h || !b || !text || !text[0])
+    return;
+  clip_x0 = cell_x0 + pad;
+  clip_x1 = cell_x1 - pad;
+  if (clip_x1 <= clip_x0) {
+    clip_x0 = cell_x0;
+    clip_x1 = cell_x1;
+  }
+  if (clip_x1 <= clip_x0 || clip_bottom <= row_top)
+    return;
+  width = (double)strlen(text) * h->cell_w;
+  if (right_align) {
+    pen = (double)clip_x1 - width;
+    if (pen < (double)clip_x0)
+      pen = (double)clip_x0;
+  }
+  else {
+    pen = (double)clip_x0;
+  }
+  draw_text_run(h, b, text, strlen(text), pen, (double)baseline, clip_x0,
+                row_top, clip_x1, clip_bottom, color, 0);
+}
+
+static void ascii_draw_group_cells(Host *h, ShmBuffer *b, int verbose,
+                                   int header, int blocks, int block,
+                                   int row, int gpr, int left, int table_w,
+                                   int content_y0, int content_bottom,
+                                   HostColor header_color,
+                                   HostColor primary, HostColor emph,
+                                   HostColor string_color, int pad) {
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int px = (h && h->opt.size_px > 0 ? h->opt.size_px : 16) * s;
+  int slot_w = gpr > 0 ? table_w / gpr : table_w;
+  int sep = px / 4;
+  int g;
+
+  if (sep < 2 * s)
+    sep = 2 * s;
+  if (slot_w > 0 && sep > slot_w / 4)
+    sep = slot_w / 4;
+  for (g = 0; g < gpr; g++) {
+    int group_left = left + g * slot_w;
+    int inner_left = group_left + sep;
+    int inner_right = group_left + slot_w;
+    int inner_w;
+    int code;
+    int total = verbose ? 56 : 14;
+    int nspans = verbose ? 8 : 4;
+    const AsciiDrawSpan *spans = verbose ? ascii_draw_verbose_spans
+                                         : ascii_draw_default_spans;
+    char values[8][64];
+    int i;
+
+    if (g == gpr - 1 && inner_right - sep > inner_left)
+      inner_right -= sep;
+    inner_w = inner_right - inner_left;
+    if (inner_w <= 0)
+      continue;
+    memset(values, 0, sizeof(values));
+    if (header) {
+      for (i = 0; i < 8; i++)
+        snprintf(values[i], sizeof(values[i]), "%s", ascii_draw_labels[i]);
+    }
+    else {
+      code = row + 32 * (block * gpr + g);
+      if (code < 0 || code > 127)
+        continue;
+      snprintf(values[0], sizeof(values[0]), "%d", code);
+      snprintf(values[1], sizeof(values[1]), "%x", code);
+      host_ascii_binary(code, values[2], sizeof(values[2]));
+      snprintf(values[3], sizeof(values[3]), "%o", code);
+      host_ascii_char_acro(code, values[4], sizeof(values[4]));
+      host_ascii_char_ctrl(code, values[5], sizeof(values[5]));
+      host_ascii_char_spec(code, values[6], sizeof(values[6]));
+      host_ascii_char_long(code, values[7], sizeof(values[7]));
+    }
+    for (i = 0; i < nspans; i++) {
+      int col = spans[i].col;
+      int cell_x0;
+      int cell_x1;
+      HostColor color;
+      int right_align;
+
+      if (!values[col][0])
+        continue;
+      ascii_draw_trimmed(values[col]);
+      if (!values[col][0])
+        continue;
+      cell_x0 = inner_left + (int)llround((double)inner_w *
+                                          (double)spans[i].start /
+                                          (double)total);
+      cell_x1 = inner_left + (int)llround((double)inner_w *
+                                          (double)spans[i].end /
+                                          (double)total);
+      if (header) {
+        color = header_color;
+        right_align = 1;
+      }
+      else {
+        if (col == 0)
+          color = emph;
+        else if (col == 4)
+          color = string_color;
+        else
+          color = primary;
+        right_align = !(verbose && col == 7);
+      }
+      ascii_draw_cell(h, b, values[col], cell_x0, cell_x1, content_y0,
+                      content_bottom, content_y0 + h->ascent_px, color,
+                      right_align, pad);
+    }
+  }
+  (void)blocks;
+}
+
+/* Bred ext/ascii look: centered 50rem table in default mode, grid-like
+ * column groups with fill separators, status_bg header bands, emph D and
+ * syntax-string C columns, and a sticky block header while scrolling. */
+static void ascii_draw_view(Host *h, ShmBuffer *b, const ServicePane *p,
+                            int x0, int y0, int x1, int y1, int content_y0,
+                            int content_rows) {
+  const HostPalette *pal;
+  HostAsciiView *a;
+  char lines[HOST_UTILITY_MAX_LINES][HOST_UTILITY_LINE_CAP];
+  int n = 0;
+  int cols;
+  int gpr;
+  int blocks;
+  int s;
+  int px;
+  int outer;
+  int left_limit;
+  int right_limit;
+  int avail_w;
+  int max_w;
+  int table_w;
+  int left;
+  int slot_w;
+  int sep;
+  int content_bottom;
+  int scroll;
+  int rows;
+  int max_scroll;
+  int base_y = content_y0;
+  int row;
+  int pad;
+
+  (void)y0;
+  if (!h || !b || !host_utility_view_visible_on_pane(h, p) ||
+      !ascii_visible_on_pane(h, p))
+    return;
+  pal = host_palette(h);
+  a = &h->ascii_view;
+  if (!pal || content_rows < 1 || x1 <= x0)
+    return;
+  s = h->scale > 0 ? h->scale : 1;
+  px = (h->opt.size_px > 0 ? h->opt.size_px : 16) * s;
+  cols = ascii_pane_cols(h, p, x0, x1);
+  gpr = host_ascii_groups_per_row(a->verbose, cols);
+  blocks = gpr > 0 ? 4 / gpr : 4;
+  if (blocks < 1)
+    blocks = 1;
+  ascii_build_lines_for_width(h, a->verbose, cols, lines,
+                              HOST_UTILITY_MAX_LINES, &n, NULL);
+  rows = content_rows;
+  max_scroll = n > rows ? n - rows : 0;
+  scroll = a->scroll;
+  if (scroll < 0)
+    scroll = 0;
+  if (scroll > max_scroll)
+    scroll = max_scroll;
+  content_bottom = base_y + rows * h->line_h;
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (content_bottom <= base_y)
+    return;
+  outer = px / 2;
+  if (outer < 2 * s)
+    outer = 2 * s;
+  left_limit = x0 + outer;
+  right_limit = x1 - outer;
+  if (right_limit - left_limit < (int)llround(12.0 * h->cell_w)) {
+    left_limit = x0 + 2 * s;
+    right_limit = x1 - 2 * s;
+  }
+  if (right_limit <= left_limit) {
+    left_limit = x0;
+    right_limit = x1;
+  }
+  avail_w = right_limit - left_limit;
+  max_w = a->verbose ? avail_w : 50 * px;
+  table_w = avail_w < max_w ? avail_w : max_w;
+  left = left_limit + (avail_w - table_w) / 2;
+  slot_w = gpr > 0 ? table_w / gpr : table_w;
+  sep = px / 4;
+  if (sep < 2 * s)
+    sep = 2 * s;
+  if (sep > slot_w / 4 && slot_w > 0)
+    sep = slot_w / 4;
+  pad = px / 5;
+  if (pad < s)
+    pad = s;
+  if (pad > 6 * s)
+    pad = 6 * s;
+  for (row = 0; row < rows; row++) {
+    int row_top = base_y + row * h->line_h;
+    int clip_bottom = row_top + h->line_h;
+    int idx;
+    int line_in_block;
+
+    if (row_top >= content_bottom)
+      break;
+    if (clip_bottom > content_bottom)
+      clip_bottom = content_bottom;
+    if (scroll > 0 && row == 0 && (scroll % 33) != 0) {
+      int block = scroll / 33;
+
+      if (block < 0)
+        block = 0;
+      if (block >= blocks)
+        block = blocks - 1;
+      buf_fill_color(b, left, row_top, left + table_w, clip_bottom,
+                     pal->status_bg);
+      ascii_draw_group_cells(h, b, a->verbose, 1, blocks, block, 0, gpr,
+                             left, table_w, row_top, clip_bottom,
+                             pal->text_emph, pal->text_primary,
+                             pal->text_emph, pal->syntax[SYN_STRING], pad);
+      continue;
+    }
+    idx = scroll + row;
+    if (idx < 0 || idx >= n)
+      break;
+    line_in_block = idx % 33;
+    if (line_in_block == 0) {
+      int block = idx / 33;
+
+      if (block < 0)
+        block = 0;
+      if (block >= blocks)
+        block = blocks - 1;
+      buf_fill_color(b, left, row_top, left + table_w, clip_bottom,
+                     pal->status_bg);
+      ascii_draw_group_cells(h, b, a->verbose, 1, blocks, block, 0, gpr,
+                             left, table_w, row_top, clip_bottom,
+                             pal->text_emph, pal->text_primary,
+                             pal->text_emph, pal->syntax[SYN_STRING], pad);
+    }
+    else {
+      int block = idx / 33;
+      int r = line_in_block - 1;
+      int g;
+
+      if (block >= blocks)
+        block = blocks - 1;
+      ascii_draw_group_cells(h, b, a->verbose, 0, blocks, block, r, gpr,
+                             left, table_w, row_top, clip_bottom,
+                             pal->text_emph, pal->text_primary,
+                             pal->text_emph, pal->syntax[SYN_STRING], pad);
+      /* Vertical fill borders / group gutters, kept over cell edges. */
+      for (g = 0; g < gpr; g++) {
+        int gx = left + g * slot_w;
+        int gx1 = gx + sep;
+
+        if (gx1 > left + table_w)
+          gx1 = left + table_w;
+        if (gx1 > gx)
+          buf_fill_color(b, gx, row_top, gx1, clip_bottom, pal->status_bg);
+      }
+      if (gpr > 0 && left + table_w - sep >= left) {
+        int rx0 = left + table_w - sep;
+
+        buf_fill_color(b, rx0, row_top, left + table_w, clip_bottom,
+                       pal->status_bg);
+      }
+    }
+  }
+}
+
 int host_utility_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                            int x0, int y0, int x1, int y1, int content_y0,
                            int content_rows) {
@@ -1768,23 +2098,7 @@ int host_utility_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
     return 1;
   }
   if (ascii_visible_on_pane(h, p)) {
-    char lines[HOST_UTILITY_MAX_LINES][HOST_UTILITY_LINE_CAP];
-    int n = 0;
-    int scroll = 0;
-    int rows = content_rows > 0 ? content_rows : 1;
-    int cols = ascii_pane_cols(h, p, x0, x1);
-    int max_scroll;
-
-    ascii_build_lines_for_width(h, h->ascii_view.verbose, cols, lines,
-                                HOST_UTILITY_MAX_LINES, &n, NULL);
-    max_scroll = n > rows ? n - rows : 0;
-    scroll = h->ascii_view.scroll;
-    if (scroll < 0)
-      scroll = 0;
-    if (scroll > max_scroll)
-      scroll = max_scroll;
-    utility_draw_lines(h, b, lines, n, scroll, x0, y0, x1, y1, content_y0,
-                       rows, 0);
+    ascii_draw_view(h, b, p, x0, y0, x1, y1, content_y0, content_rows);
     return 1;
   }
   return 0;
