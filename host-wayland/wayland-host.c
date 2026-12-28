@@ -1028,7 +1028,8 @@ static void usage(const char *argv0) {
           "  --fullscreen         request fullscreen toplevel after initial configure\n"
           "  --window-state-file PATH  write window state JSON on configure/exit (0600)\n"
           "  --profile-config FILE  load trich-init/v1 profile config (places/commands/bindings/options)\n"
-          "  --code-history-file PATH  persistent Code prompt history (default: $XDG_STATE_HOME/trich/code-history)\n"
+          "  --code-history-file PATH  persistent Code prompt/steer history (default: $XDG_STATE_HOME/trich/code-history)\n"
+          "  --code-initial-history-file PATH  persistent initial Code prompt history (default: $XDG_STATE_HOME/trich/code-initial-history)\n"
           "  --samples-dir DIR    bundled samples directory (default: samples; env TRICH_SAMPLES_DIR)\n"
           "  --ppm PATH           write presented surface as P6 PPM\n"
           "  --primary-text TEXT  offer TEXT as PRIMARY selection while focused\n"
@@ -1211,6 +1212,14 @@ static int parse_args(int argc, char **argv, Options *o) {
       o->code_history_file = argv[++i];
       if (o->code_history_file[0] == '\0') {
         fprintf(stderr, "host: --code-history-file requires a non-empty path\n");
+        return -1;
+      }
+    }
+    else if (strcmp(argv[i], "--code-initial-history-file") == 0 &&
+             i + 1 < argc) {
+      o->code_initial_history_file = argv[++i];
+      if (o->code_initial_history_file[0] == '\0') {
+        fprintf(stderr, "host: --code-initial-history-file requires a non-empty path\n");
         return -1;
       }
     }
@@ -3953,6 +3962,8 @@ man_script_done:
                "\"action\":\"create\",\"agent\":\"%s\"%s", esc_a, extra);
     if (!host_send_window_request(h, "code-session", fields))
       return -1;
+    if (service_client_last_ok(h->svc))
+      host_code_initial_prompt(h);
   }
   else if (strcmp(cmd, "code-prompt") == 0 || strcmp(cmd, "code-steer") == 0) {
     char *c = rest;

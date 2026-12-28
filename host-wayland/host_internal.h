@@ -176,6 +176,7 @@ typedef struct {
  * logged verbatim or written into restore/profile/service snapshots). */
 #define HOST_CODE_HISTORY_MAX 32
 #define HOST_CODE_HISTORY_TEXT_CAP 2048
+#define HOST_CODE_INITIAL_PENDING_MAX 32
 #define HOST_PROMPT_SESSION_CAP 160
 
 /* Fixed modeline-style icon slot (cells) at the start of each pane tab strip
@@ -994,6 +995,7 @@ typedef struct {
   const char *window_state_file;
   const char *profile_config_path;
   const char *code_history_file;
+  const char *code_initial_history_file;
   const char *samples_dir;
   const char *latency_samples_path;
   const char *latency_bench_path;
@@ -2317,9 +2319,23 @@ struct Host {
                           [HOST_PROCESS_FILTER_TEXT_CAP];
   int proc_filter_history_count;
   int proc_filter_history_index;
+  /* Bred Code histories are separate: regular Code prompt/steer history
+   * (`code.chat`, hist=chat) and the initial/first prompt history of a new
+   * Code buffer (`code`, hist=initial). Both are global, bounded, persistent
+   * and never logged verbatim or written into restore/service snapshots. */
   char host_code_history[HOST_CODE_HISTORY_MAX][HOST_CODE_HISTORY_TEXT_CAP];
   int host_code_history_count;
   int host_code_history_loaded;
+  char host_code_initial_history[HOST_CODE_HISTORY_MAX][HOST_CODE_HISTORY_TEXT_CAP];
+  int host_code_initial_history_count;
+  int host_code_initial_history_loaded;
+  /* Newly created Code sessions waiting for their first main prompt; until
+   * that prompt is submitted, code-prompt uses the initial history like Bred
+   * firstPromptSent == false. */
+  char host_code_initial_pending[HOST_CODE_INITIAL_PENDING_MAX]
+                                [HOST_PROMPT_SESSION_CAP];
+  int host_code_initial_pending_count;
+  int host_prompt_code_initial;
   /* Window-only last clicked output line (Enter on a diagnostic line). */
   int host_output_line;
   char host_output_line_view[128];
@@ -3742,6 +3758,7 @@ int host_session_select(Host *h, const char *target,
                                const char *action);
 void host_prompt_log(Host *h, const char *event);
 void host_code_history_load(Host *h);
+void host_code_initial_prompt_mark(Host *h, const char *session);
 void host_prompt_error_log(Host *h, const char *reason);
 int host_file_path_has_control(const char *s);
 int host_path_join(char *out, size_t cap, const char *a,

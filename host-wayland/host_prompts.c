@@ -4097,6 +4097,7 @@ static void host_prompt_reset(Host *h) {
   h->host_prompt_history_index = -1;
   h->proc_filter_history_index = -1;
   h->host_prompt_draft[0] = '\0';
+  h->host_prompt_code_initial = 0;
   h->host_prompt_dir_marks = 0;
   h->host_prompt_confirm_selection = 0;
   h->host_prompt_confirm_hover = -1;
@@ -4242,13 +4243,88 @@ static void host_prompt_history_recall(Host *h, int dir) {
 }
 
 
-/* Global persistent Code prompt/steer history: one bounded newest-first list
- * shared by every Code session/buffer, persisted outside restore/service
- * snapshots. Prompt text is never logged raw, only metadata/counts. */
-static int host_code_history_path(const Host *h, char *out, size_t cap) {
+/* Bred Code prompt histories are separate: the regular Code prompt/steer
+ * history (`code.chat`, hist=chat) and the initial/first prompt history of a
+ * new Code buffer (`code`, hist=initial). Both are bounded (32) newest-first
+ * global lists persisted outside restore/service snapshots; prompt text is
+ * never logged raw, only metadata/counts. */
+static char (*host_code_history_table(Host *h, int initial, int *count))
+    [HOST_CODE_HISTORY_TEXT_CAP] {
+  if (initial) {
+    *count = h->host_code_initial_history_count;
+    return h->host_code_initial_history;
+  }
+  *count = h->host_code_history_count;
+  return h->host_code_history;
+}
+
+static int *host_code_history_count_ptr(Host *h, int initial) {
+  return initial ? &h->host_code_initial_history_count
+                 : &h->host_code_history_count;
+}
+
+static int *host_code_history_loaded_ptr(Host *h, int initial) {
+  return initial ? &h->host_code_initial_history_loaded
+                 : &h->host_code_history_loaded;
+}
+
+static int host_code_initial_pending_has(const Host *h, const char *session) {
+  int i;
+
+  if (!h || !session || !session[0])
+    return 0;
+  for (i = 0; i < h->host_code_initial_pending_count; i++)
+    if (strcmp(h->host_code_initial_pending[i], session) == 0)
+      return 1;
+  return 0;
+}
+
+void host_code_initial_prompt_mark(Host *h, const char *session) {
+  int i;
+
+  if (!h || !session || !session[0] ||
+      host_code_initial_pending_has(h, session))
+    return;
+  if (h->host_code_initial_pending_count < HOST_CODE_INITIAL_PENDING_MAX) {
+    snprintf(h->host_code_initial_pending[h->host_code_initial_pending_count],
+             sizeof(h->host_code_initial_pending[0]), "%s", session);
+    h->host_code_initial_pending_count++;
+    return;
+  }
+  for (i = 1; i < h->host_code_initial_pending_count; i++)
+    memcpy(h->host_code_initial_pending[i - 1],
+           h->host_code_initial_pending[i],
+           sizeof(h->host_code_initial_pending[i]));
+  snprintf(h->host_code_initial_pending[
+               h->host_code_initial_pending_count - 1],
+           sizeof(h->host_code_initial_pending[0]), "%s", session);
+}
+
+static void host_code_initial_prompt_clear(Host *h, const char *session) {
+  int i;
+
+  if (!h || !session || !session[0])
+    return;
+  for (i = 0; i < h->host_code_initial_pending_count; i++) {
+    if (strcmp(h->host_code_initial_pending[i], session) != 0)
+      continue;
+    for (; i + 1 < h->host_code_initial_pending_count; i++)
+      memcpy(h->host_code_initial_pending[i],
+             h->host_code_initial_pending[i + 1],
+             sizeof(h->host_code_initial_pending[i]));
+    h->host_code_initial_pending_count--;
+    h->host_code_initial_pending[h->host_code_initial_pending_count][0] =
+        '\0';
+    return;
+  }
+}
+
+static int host_code_history_path(const Host *h, int initial, char *out,
+                                  size_t cap) {
   const char *env;
   const char *xdg;
   const char *home;
+  const char *leaf;
   int n;
 
   if (!out || cap == 0)
@@ -4256,11 +4332,21 @@ static int host_code_history_path(const Host *h, char *out, size_t cap) {
   out[0] = '\0';
   if (!h)
     return 0;
-  if (h->opt.code_history_file && h->opt.code_history_file[0]) {
-    snprintf(out, cap, "%s", h->opt.code_history_file);
-    return out[0] ? 1 : 0;
+  if (initial) {
+    if (h->opt.code_initial_history_file &&
+        h->opt.code_initial_history_file[0]) {
+      snprintf(out, cap, "%s", h->opt.code_initial_history_file);
+      return out[0] ? 1 : 0;
+    }
+    env = getenv("TRICH_CODE_INITIAL_HISTORY_FILE");
   }
-  env = getenv("TRICH_CODE_HISTORY_FILE");
+  else {
+    if (h->opt.code_history_file && h->opt.code_history_file[0]) {
+      snprintf(out, cap, "%s", h->opt.code_history_file);
+      return out[0] ? 1 : 0;
+    }
+    env = getenv("TRICH_CODE_HISTORY_FILE");
+  }
   if (env && env[0]) {
     snprintf(out, cap, "%s", env);
     return out[0] ? 1 : 0;
@@ -4271,10 +4357,11 @@ static int host_code_history_path(const Host *h, char *out, size_t cap) {
     return 0;
   xdg = getenv("XDG_STATE_HOME");
   home = getenv("HOME");
+  leaf = initial ? "code-initial-history" : "code-history";
   if (xdg && xdg[0] == '/')
-    n = snprintf(out, cap, "%s/trich/code-history", xdg);
+    n = snprintf(out, cap, "%s/trich/%s", xdg, leaf);
   else if (home && home[0])
-    n = snprintf(out, cap, "%s/.local/state/trich/code-history", home);
+    n = snprintf(out, cap, "%s/.local/state/trich/%s", home, leaf);
   else
     return 0;
   if (n <= 0 || (size_t)n >= cap) {
@@ -4309,20 +4396,26 @@ static void host_code_history_mkdir_parent(const char *path) {
   (void)mkdir(tmp, 0700);
 }
 
-void host_code_history_load(Host *h) {
+static void host_code_history_load_list(Host *h, int initial) {
   char path[4096];
   char line[HOST_CODE_HISTORY_TEXT_CAP + 256];
+  char (*hist)[HOST_CODE_HISTORY_TEXT_CAP];
+  int *loaded = host_code_history_loaded_ptr(h, initial);
+  int *countp = host_code_history_count_ptr(h, initial);
+  const char *hname = initial ? "initial" : "chat";
   FILE *f;
   int count = 0;
 
-  if (!h || h->host_code_history_loaded)
+  if (!h || *loaded)
     return;
-  h->host_code_history_loaded = 1;
-  if (!host_code_history_path(h, path, sizeof(path)))
+  *loaded = 1;
+  if (!host_code_history_path(h, initial, path, sizeof(path)))
     return;
+  hist = host_code_history_table(h, initial, &count);
   f = fopen(path, "r");
   if (!f) {
-    printf("info host_prompt_history_file action=load count=0 ok=0\n");
+    printf("info host_prompt_history_file hist=%s action=load count=0 ok=0\n",
+           hname);
     fflush(stdout);
     return;
   }
@@ -4340,36 +4433,46 @@ void host_code_history_load(Host *h) {
         ;
       continue;
     }
-    snprintf(h->host_code_history[count], HOST_CODE_HISTORY_TEXT_CAP,
-             "%s", line);
+    snprintf(hist[count], HOST_CODE_HISTORY_TEXT_CAP, "%s", line);
     count++;
   }
   fclose(f);
-  h->host_code_history_count = count;
-  printf("info host_prompt_history_file action=load count=%d ok=1\n", count);
+  *countp = count;
+  printf("info host_prompt_history_file hist=%s action=load count=%d ok=1\n",
+         hname, count);
   fflush(stdout);
 }
 
-static void host_code_history_save(Host *h) {
+void host_code_history_load(Host *h) {
+  if (!h)
+    return;
+  host_code_history_load_list(h, 0);
+  host_code_history_load_list(h, 1);
+}
+
+static void host_code_history_save(Host *h, int initial) {
   char path[4096];
   char tmp[4200];
+  char (*hist)[HOST_CODE_HISTORY_TEXT_CAP];
+  int count;
+  const char *hname = initial ? "initial" : "chat";
   FILE *f;
   int i;
   int ok = 0;
 
   if (!h)
     return;
-  if (!host_code_history_path(h, path, sizeof(path)))
+  if (!host_code_history_path(h, initial, path, sizeof(path)))
     return;
+  hist = host_code_history_table(h, initial, &count);
   host_code_history_mkdir_parent(path);
   snprintf(tmp, sizeof(tmp), "%s.tmp.%ld", path, (long)getpid());
   f = fopen(tmp, "w");
   if (f) {
     (void)chmod(tmp, 0600);
     ok = 1;
-    for (i = 0; i < h->host_code_history_count; i++) {
-      if (fputs(h->host_code_history[i], f) == EOF ||
-          fputc('\n', f) == EOF) {
+    for (i = 0; i < count; i++) {
+      if (fputs(hist[i], f) == EOF || fputc('\n', f) == EOF) {
         ok = 0;
         break;
       }
@@ -4383,52 +4486,61 @@ static void host_code_history_save(Host *h) {
     if (!ok)
       (void)unlink(tmp);
   }
-  printf("info host_prompt_history_file action=save count=%d ok=%d\n",
-         h->host_code_history_count, ok);
+  printf("info host_prompt_history_file hist=%s action=save count=%d ok=%d\n",
+         hname, count, ok);
   fflush(stdout);
 }
 
 static void host_code_history_log(Host *h, const char *action,
-                                  int index, int count) {
+                                  int index, int count, int initial) {
   char session[200];
   char kindbuf[64];
 
   log_escape_text(h->host_prompt_session, session, sizeof(session));
   log_escape_text(h->host_prompt_kind, kindbuf, sizeof(kindbuf));
-  printf("info host_prompt_history kind=%s action=%s session=%s index=%d "
-         "count=%d\n", kindbuf, action ? action : "", session, index, count);
+  printf("info host_prompt_history kind=%s hist=%s action=%s session=%s "
+         "index=%d count=%d\n", kindbuf, initial ? "initial" : "chat",
+         action ? action : "", session, index, count);
   fflush(stdout);
 }
 
-static void host_code_history_add(Host *h, const char *text) {
+static void host_code_history_add(Host *h, const char *text, int initial) {
+  char (*hist)[HOST_CODE_HISTORY_TEXT_CAP];
+  int *countp;
+  int count;
   int i;
 
   if (!host_prompt_is_code_kind(h) || !text || !text[0])
     return;
-  if (h->host_code_history_count > 0 &&
-      strcmp(h->host_code_history[0], text) == 0) {
-    host_code_history_log(h, "duplicate", 0, h->host_code_history_count);
+  hist = host_code_history_table(h, initial, &count);
+  countp = host_code_history_count_ptr(h, initial);
+  if (count > 0 && strcmp(hist[0], text) == 0) {
+    host_code_history_log(h, "duplicate", 0, count, initial);
     return;
   }
-  if (h->host_code_history_count < HOST_CODE_HISTORY_MAX)
-    h->host_code_history_count++;
-  for (i = h->host_code_history_count - 1; i > 0; i--)
-    memcpy(h->host_code_history[i], h->host_code_history[i - 1],
-           sizeof(h->host_code_history[i]));
-  snprintf(h->host_code_history[0], sizeof(h->host_code_history[0]),
-           "%s", text);
-  host_code_history_log(h, "add", 0, h->host_code_history_count);
-  host_code_history_save(h);
+  if (count < HOST_CODE_HISTORY_MAX)
+    count++;
+  for (i = count - 1; i > 0; i--)
+    memcpy(hist[i], hist[i - 1], sizeof(hist[i]));
+  snprintf(hist[0], sizeof(hist[0]), "%s", text);
+  *countp = count;
+  host_code_history_log(h, "add", 0, count, initial);
+  host_code_history_save(h, initial);
 }
 
 static void host_code_history_recall(Host *h, int dir) {
+  char (*hist)[HOST_CODE_HISTORY_TEXT_CAP];
+  int initial;
   int count;
 
   if (!host_prompt_is_code_kind(h))
     return;
-  count = h->host_code_history_count;
+  initial = h->host_prompt_code_initial &&
+            strcmp(h->host_prompt_kind, "code-prompt") == 0;
+  hist = host_code_history_table(h, initial, &count);
   if (count <= 0) {
-    host_code_history_log(h, dir < 0 ? "prev_empty" : "next_empty", -1, 0);
+    host_code_history_log(h, dir < 0 ? "prev_empty" : "next_empty", -1, 0,
+                          initial);
     return;
   }
   if (dir < 0) {
@@ -4443,18 +4555,16 @@ static void host_code_history_recall(Host *h, int dir) {
     else {
       return;
     }
-    host_prompt_set_text(h,
-                         h->host_code_history[h->host_prompt_history_index],
-                         strlen(h->host_code_history[h->host_prompt_history_index]));
+    host_prompt_set_text(h, hist[h->host_prompt_history_index],
+                         strlen(hist[h->host_prompt_history_index]));
   }
   else {
     if (h->host_prompt_history_index < 0)
       return;
     if (h->host_prompt_history_index > 0) {
       h->host_prompt_history_index--;
-      host_prompt_set_text(
-          h, h->host_code_history[h->host_prompt_history_index],
-          strlen(h->host_code_history[h->host_prompt_history_index]));
+      host_prompt_set_text(h, hist[h->host_prompt_history_index],
+                           strlen(hist[h->host_prompt_history_index]));
     }
     else {
       h->host_prompt_history_index = -1;
@@ -4464,7 +4574,7 @@ static void host_code_history_recall(Host *h, int dir) {
   }
   host_prompt_log(h, "history");
   host_code_history_log(h, dir < 0 ? "prev" : "next",
-                        h->host_prompt_history_index, count);
+                        h->host_prompt_history_index, count, initial);
   h->redraw_needed = 1;
 }
 
@@ -5012,12 +5122,24 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
   snprintf(h->host_prompt_session, sizeof(h->host_prompt_session), "%s",
            session ? session : "");
   h->host_prompt_dir[0] = '\0';
+  h->host_prompt_code_initial = 0;
   h->host_prompt_active = 1;
   if (host_prompt_is_code_kind(h)) {
+    char (*hist)[HOST_CODE_HISTORY_TEXT_CAP];
+    int initial = 0;
+    int count = 0;
+
     host_code_history_load(h);
-    if (h->host_code_history_count > 0 && h->host_code_history[0][0])
+    /* Bred firstPromptSent: a new Code buffer's main prompt uses the separate
+     * initial history until its first prompt has been submitted. */
+    if (strcmp(h->host_prompt_kind, "code-prompt") == 0 &&
+        host_code_initial_pending_has(h, h->host_prompt_session))
+      initial = 1;
+    h->host_prompt_code_initial = initial;
+    hist = host_code_history_table(h, initial, &count);
+    if (count > 0 && hist[0][0])
       snprintf(h->host_prompt_placeholder, sizeof(h->host_prompt_placeholder),
-               "%s", h->host_code_history[0]);
+               "%s", hist[0]);
   }
   else if (strcmp(h->host_prompt_kind, "dir-link") == 0 &&
            h->host_dir_history_count > 0 && h->host_dir_history[0][0]) {
@@ -8257,8 +8379,10 @@ int host_prompt_submit(Host *h) {
   if (strcmp(kind, "code-prompt") == 0 ||
       strcmp(kind, "code-steer") == 0) {
     char command[2048];
+    char initial_session[sizeof(h->host_prompt_session)];
     const char *s0 = h->host_prompt_text;
     size_t n;
+    int initial;
     int response_ok;
     const char *code;
 
@@ -8281,7 +8405,15 @@ int host_prompt_submit(Host *h) {
       host_prompt_error_log(h, "prompt_too_large");
       return 1;
     }
-    host_code_history_add(h, command);
+    initial = h->host_prompt_code_initial &&
+              strcmp(kind, "code-prompt") == 0;
+    snprintf(initial_session, sizeof(initial_session), "%s",
+             h->host_prompt_session);
+    host_code_history_add(h, command, initial);
+    if (initial) {
+      host_code_initial_prompt_clear(h, initial_session);
+      h->host_prompt_code_initial = 0;
+    }
     snprintf(fields, sizeof(fields), "\"session\":\"%s\",\"text\":\"%s\"",
              esc1, esc2);
     snprintf(h->host_prompt_text, sizeof(h->host_prompt_text), "%s", command);

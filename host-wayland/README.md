@@ -1480,32 +1480,47 @@ M5 host cockpit (M5-T3, pure service client):
   logs: `host_prompt_suggest`, `host_prompt_completion`, `host_prompt_recent`,
   `host_recent` and `host_prompt_result`; logs are bounded/escaped, recents are
   bounded (16), never persisted, and never include secrets/tokens.
-- **Code prompt/steer history (readline parity):** `code-prompt` and
-  `code-steer` share one bounded (32) newest-first global history across every
-  Code session/buffer, matching Bred's shared `code`/`code.chat` prompt recall
-  instead of per-session isolation. Consecutive duplicate of the newest entry
-  is ignored (`action=duplicate`). `A-p`/`Up`/`C-p` recalls older, `A-n`/`Down`/
-  `C-n` newer; the in-progress draft is saved on first older move and restored
-  when moving past newest; reopening starts at the newest/draft cursor.
-  When the prompt input is empty, a Bred-style dim ghost placeholder shows the
-  newest Code history entry (hidden while typing; never part of prompt text,
-  selection, submit, or raw logs; empty Enter still rejects with `empty_prompt`),
-  logged only as bounded metadata `host_prompt_placeholder active=1 kind=...
-  present=0|1 len=N`. Submit trims whitespace, rejects empty with
-  `host_prompt_error ... reason=empty_prompt` (no request, prompt stays open,
-  no history add), records trimmed non-empty text even if the service denies
-  the request, then clears the prompt/reset cursor; Escape/`C-g` cancel never
-  adds entries or corrupts history. The global list persists across host
-  restarts as one prompt per line (mode 0600) at
+- **Code prompt history (Bred separate initial vs chat histories):**
+  `code-prompt` and `code-steer` use two bounded (32) newest-first global
+  histories across every Code session/buffer, matching Bred's `code` (first
+  prompt) vs `code.chat` (regular prompt/steer) lists instead of one merged
+  or per-session list. A freshly created Code buffer's main prompt uses the
+  **initial** history (`hist=initial`) until its first main prompt is
+  submitted (cancel/reopen keeps the initial history); after that first
+  submit, later `code-prompt` calls on the same session, all `code-steer`
+  calls, subagent lanes and existing/restored Code buffers use the **chat**
+  history (`hist=chat`). A new session is marked pending when created through
+  `code-new`/fresh `code` and cleared on its first non-empty `code-prompt`
+  submit (including a denied service response). Consecutive duplicate of the
+  newest entry is ignored (`action=duplicate`). `A-p`/`Up`/`C-p` recalls
+  older, `A-n`/`Down`/`C-n` newer; the in-progress draft is saved on first
+  older move and restored when moving past newest; reopening starts at the
+  newest/draft cursor. When the prompt input is empty, a Bred-style dim ghost
+  placeholder shows the newest entry from that prompt's selected history
+  (initial prompt never shows chat entries and vice versa; hidden while
+  typing, never part of prompt text, selection, submit, or raw logs; empty
+  Enter still rejects with `empty_prompt`), logged only as bounded metadata
+  `host_prompt_placeholder active=1 kind=... present=0|1 len=N`. Submit trims
+  whitespace, rejects empty with `host_prompt_error ...
+  reason=empty_prompt` (no request, prompt stays open, no history add),
+  records trimmed non-empty text even if the service denies the request, then
+  clears the prompt/reset cursor; Escape/`C-g` cancel never adds entries or
+  corrupts history. Each global list persists across host restarts as one
+  prompt per line (mode 0600): chat at
   `$XDG_STATE_HOME/trich/code-history` (fallback
-  `~/.local/state/trich/code-history`), overridable with
-  `--code-history-file PATH` or `TRICH_CODE_HISTORY_FILE`; scripted/headless
-  hosts stay isolated unless a file is explicitly supplied. Shell/compile keep
-  their existing separate per-kind histories unchanged. History is never
-  written into restore/profile/service snapshots; additive metadata logs
-  `host_prompt_history kind=... action=add|duplicate|prev|next|prev_empty|
-  next_empty session=... index=... count=...` never include entry text, while
-  existing escaped `host_prompt`/`host_prompt_cursor` logs remain the UI trace.
+  `~/.local/state/trich/code-history`, overridable with `--code-history-file
+  PATH` or `TRICH_CODE_HISTORY_FILE`) and initial at
+  `$XDG_STATE_HOME/trich/code-initial-history` (fallback
+  `~/.local/state/trich/code-initial-history`, overridable with
+  `--code-initial-history-file PATH` or `TRICH_CODE_INITIAL_HISTORY_FILE`);
+  scripted/headless hosts stay isolated unless a file is explicitly supplied.
+  Shell/compile keep their existing separate per-kind histories unchanged.
+  History is never written into restore/profile/service snapshots; additive
+  metadata logs `host_prompt_history kind=... hist=initial|chat
+  action=add|duplicate|prev|next|prev_empty|next_empty session=... index=...
+  count=...` and `host_prompt_history_file hist=initial|chat
+  action=load|save count=... ok=...` never include entry text, while existing
+  escaped `host_prompt`/`host_prompt_cursor` logs remain the UI trace.
   `host_prompt_result kind=code-prompt|code-steer action=submit session=...
   ok=... response_ok=... code=...` records submit outcome without text.
 - **Dir listing display:** every Dir pane pins a Trich-style path header as
@@ -1636,7 +1651,7 @@ M5 host cockpit (M5-T3, pure service client):
   `j`/`k`/Down/Up scroll, `[`/`]`
   previous/next `code-row` move, `Space` select current row, `Enter`/`Return`/
   `C-m` open a fresh Code prompt entry (`code-prompt`, same editor-backed
-  prompt buffer and global persistent Code prompt/steer history as `code prompt`;
+  prompt buffer and Bred separate initial/chat persistent Code history as `code prompt`;
   submits the normal `code-prompt` request to the active/selected Code
   session, auto-steering with `delivery:"steer"` while that session is busy; no `code-row activate`/`open-file` on plain Enter; logs
   `info host_code_prompt action=open kind=code-prompt session=... view=...

@@ -273,7 +273,7 @@ one(step(4).prompts, /kind=code-prompt .*text="prompt from enter" event=edit$/, 
 one(step(5).prompts, /kind=code-prompt .*text="prompt from enter" event=submit$/, 'Enter submit')
 one(step(5).reqs, /op=code-prompt .*fields="session":"ses_main","text":"prompt from enter"$/, 'Enter code-prompt request')
 one(step(5).results, /^info host_prompt_result kind=code-prompt action=submit session=ses_main ok=1 response_ok=1 code=$/, 'Enter submit result')
-one(step(5).histories, /^info host_prompt_history kind=code-prompt action=add session=ses_main index=0 count=1$/, 'Enter submit history add')
+one(step(5).histories, /^info host_prompt_history kind=code-prompt hist=chat action=add session=ses_main index=0 count=1$/, 'Enter submit history add')
 none(step(5).reqs, /op=code-row |op=open-file |op=code-session |op=code-config |op=focus |op=code-permission |op=code-question/, 'Enter submit no row/session/agent mutation')
 none(step(5).responses, /^info service_response .*ok=0/, 'Enter submit no failed response')
 // Return opens a fresh prompt; A-p recalls per-session history; Escape cancels.
@@ -281,7 +281,7 @@ one(step(6).codePrompts, /^info host_code_prompt action=open kind=code-prompt se
 one(step(6).prompts, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="" event=open$/, 'Return prompt open')
 if (step(6).reqs.length) fail('Return prompt open sent request')
 one(step(7).prompts, /kind=code-prompt .*text="prompt from enter" event=history$/, 'A-p recall')
-one(step(7).histories, /kind=code-prompt action=prev session=ses_main index=0 count=1$/, 'A-p history metadata')
+one(step(7).histories, /kind=code-prompt hist=chat action=prev session=ses_main index=0 count=1$/, 'A-p history metadata')
 if (step(7).reqs.length) fail('prompt history recall sent request')
 one(step(8).prompts, /kind=code-prompt .*text="prompt from enter" event=cancel$/, 'Escape cancel prompt')
 if (step(8).reqs.length) fail('Escape prompt cancel sent request: ' + JSON.stringify(step(8).reqs))
@@ -312,13 +312,13 @@ one(step(17).prompts, /kind=code-prompt .*text="sub prompt" event=edit$/, 'subag
 one(step(18).prompts, /kind=code-prompt .*text="sub prompt" event=submit$/, 'subagent prompt submit')
 one(step(18).reqs, /op=code-prompt .*fields="session":"ses_sub","text":"sub prompt"$/, 'subagent code-prompt request')
 one(step(18).results, /^info host_prompt_result kind=code-prompt action=submit session=ses_sub ok=1 response_ok=1 code=$/, 'subagent submit result')
-one(step(18).histories, /^info host_prompt_history kind=code-prompt action=add session=ses_sub index=0 count=2$/, 'subagent global history add')
+one(step(18).histories, /^info host_prompt_history kind=code-prompt hist=chat action=add session=ses_sub index=0 count=2$/, 'subagent global history add')
 none(step(18).reqs, /op=code-row |op=open-file |op=code-session |op=code-config |op=focus /, 'subagent submit no row/session/agent mutation')
 one(step(19).codePrompts, /^info host_code_prompt action=open kind=code-prompt session=ses_sub view=view-2 source=key result=ok no_mutation=0$/, 'subagent Return log')
 one(step(19).prompts, /^info host_prompt active=1 kind=code-prompt target=ses_sub session=ses_sub text="" event=open$/, 'subagent Return prompt open')
 if (step(19).reqs.length) fail('subagent Return prompt open sent request')
 one(step(20).prompts, /kind=code-prompt .*text="sub prompt" event=history$/, 'subagent A-p recall')
-one(step(20).histories, /kind=code-prompt action=prev session=ses_sub index=0 count=2$/, 'subagent history metadata')
+one(step(20).histories, /kind=code-prompt hist=chat action=prev session=ses_sub index=0 count=2$/, 'subagent history metadata')
 one(step(21).prompts, /kind=code-prompt .*text="sub prompt" event=cancel$/, 'subagent Escape cancel')
 if (step(21).reqs.length) fail('subagent Escape cancel sent request')
 // Global request/state/non-leak invariants.
@@ -420,7 +420,7 @@ one(steps[3].prompts, /kind=code-prompt .*text="denied enter prompt" event=submi
 one(steps[3].reqs, /op=code-prompt .*fields="session":"ses_main","text":"denied enter prompt"$/, 'readonly code-prompt request')
 one(steps[3].results, /^info host_prompt_result kind=code-prompt action=submit session=ses_main ok=1 response_ok=0 code=capability_denied$/, 'readonly denied submit result')
 one(steps[3].responses, /^info service_response .*ok=0 .*code=capability_denied/, 'readonly service denial response')
-one(steps[3].histories, /^info host_prompt_history kind=code-prompt action=add session=ses_main index=0 count=1$/, 'readonly history add')
+one(steps[3].histories, /^info host_prompt_history kind=code-prompt hist=chat action=add session=ses_main index=0 count=1$/, 'readonly history add')
 for (const bad of [/op=code-row /, /op=open-file /, /op=code-session /,
                    /op=code-config /, /op=code-permission /, /op=code-question /,
                    /op=focus /, /op=attention /]) {
@@ -490,7 +490,7 @@ one(steps[3].prompts, /^info host_prompt active=1 kind=code-prompt target=ses_ma
 if (steps[3].reqs.length) fail('offscreen Enter sent request: ' + JSON.stringify(steps[3].reqs))
 one(steps[4].prompts, /kind=code-prompt .*text="offscreen prompt" event=edit$/, 'offscreen prompt edit')
 one(steps[5].reqs, /op=code-prompt .*fields="session":"ses_main","text":"offscreen prompt"$/, 'offscreen prompt request')
-one(steps[5].histories, /^info host_prompt_history kind=code-prompt action=add session=ses_main index=2 count=2$|^info host_prompt_history kind=code-prompt action=add session=ses_main index=0 count=\d+$/, 'offscreen history add')
+one(steps[5].histories, /^info host_prompt_history kind=code-prompt hist=chat action=add session=ses_main index=2 count=2$|^info host_prompt_history kind=code-prompt hist=chat action=add session=ses_main index=0 count=\d+$/, 'offscreen history add')
 const all = Object.values(steps).flatMap(s => s.reqs)
 if (all.some(l => /op=code-row .*fields="action":"activate"/.test(l)) ||
     all.some(l => /op=open-file /.test(l)))
@@ -681,7 +681,7 @@ if (steps[1].reqs.length) fail('norow prompt open sent request: ' + JSON.stringi
 one(steps[2].prompts, /kind=code-prompt .*text="fake prompt" event=edit$/, 'norow prompt edit')
 one(steps[3].reqs, /op=code-prompt .*fields="session":"ses_fake","text":"fake prompt"$/, 'norow prompt request')
 one(steps[3].results, /^info host_prompt_result kind=code-prompt action=submit session=ses_fake ok=1 response_ok=1 code=$/, 'norow submit result')
-one(steps[3].histories, /^info host_prompt_history kind=code-prompt action=add session=ses_fake index=0 count=1$/, 'norow history add')
+one(steps[3].histories, /^info host_prompt_history kind=code-prompt hist=chat action=add session=ses_fake index=0 count=1$/, 'norow history add')
 const all = Object.values(steps).flatMap(s => s.reqs)
 if (all.some(l => /op=code-row |op=open-file /.test(l)))
   fail('norow Enter sent row/open-file request: ' + JSON.stringify(all))

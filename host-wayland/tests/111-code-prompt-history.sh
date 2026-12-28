@@ -4,10 +4,12 @@ set -eu
 . "$(dirname "$0")/lib.sh"
 
 # 111. Code prompt/steer editing parity and prompt history:
-#     global persistent Code prompt/steer history shared across sessions and
+#     separate global persistent Code initial/first-prompt history (hist=initial)
+#     and regular prompt/steer history (hist=chat) shared across sessions and
 #     host restarts (32 bounded newest-first, consecutive duplicate suppression,
 #     draft save/restore, reopen reset, cancel/empty-safe, service-error
-#     retention, cross-session/restart persistence), shared
+#     retention, pending-initial cancel/reopen, separate files/restart
+#     persistence), shared
 #     prompt editing (C-y clipboard paste with Wayland/internal precedence and
 #     no service events, CRLF/CR-to-LF multiline preservation in Code prompts
 #     with panel growth, TAB/other controls single-line normalization, UTF-8
@@ -210,12 +212,12 @@ one(step(7).placeholders, /^info host_prompt_placeholder active=1 kind=code-prom
 one(step(23).placeholders, /^info host_prompt_placeholder active=1 kind=code-prompt present=1 len=10$/, 'history placeholder stays newest')
 one([].concat(...Object.values(steps).map(s => s.placeholders)), /^info host_prompt_placeholder active=1 kind=code-steer present=1 len=10$/, 'steer placeholder')
 one(step(6).prompts, /^info host_prompt active=1 kind=code-prompt .*text="prompt one" event=submit$/, 'trimmed submit text')
-one(step(6).histories, /^info host_prompt_history kind=code-prompt action=add session=ses_main index=0 count=1$/, 'first add')
+one(step(6).histories, /^info host_prompt_history kind=code-prompt hist=chat action=add session=ses_main index=0 count=1$/, 'first add')
 one(step(6).reqs, /op=code-prompt .*fields="session":"ses_main","text":"prompt one"$/, 'trimmed request')
 one(step(6).results, /^info host_prompt_result kind=code-prompt action=submit session=ses_main ok=1 response_ok=1 code=$/, 'submit result')
 // Recall after reopen starts at newest; next restores the empty draft.
 one(step(8).prompts, /kind=code-prompt .*text="prompt one" event=history$/, 'A-p recall')
-one(step(8).histories, /kind=code-prompt action=prev session=ses_main index=0 count=1$/, 'A-p metadata')
+one(step(8).histories, /kind=code-prompt hist=chat action=prev session=ses_main index=0 count=1$/, 'A-p metadata')
 one(step(9).prompts, /kind=code-prompt .*text="" event=history$/, 'A-n restore empty draft')
 one(step(9).histories, /action=next session=ses_main index=-1 count=1$/, 'A-n metadata')
 one(step(11).histories, /action=add session=ses_main index=0 count=2$/, 'second add')
@@ -237,17 +239,17 @@ none(step(22).reqs, /op=code-prompt|op=code-steer/, 'cancel no request')
 none(step(22).histories, /action=add/, 'cancel no history add')
 one(step(24).prompts, /text="prompt two" event=history$/, 'reopen after cancel starts newest')
 // Consecutive duplicate newest is ignored.
-one(step(28).histories, /kind=code-prompt action=duplicate session=ses_main index=0 count=2$/, 'duplicate suppressed')
+one(step(28).histories, /kind=code-prompt hist=chat action=duplicate session=ses_main index=0 count=2$/, 'duplicate suppressed')
 none(step(28).histories, /action=add/, 'duplicate no add')
 one(step(30).prompts, /text="prompt two" event=history$/, 'duplicate recall newest')
 one(step(31).prompts, /text="prompt one" event=history$/, 'duplicate not between history items')
 // Steer shares the per-session history and records trims.
-one(step(35).histories, /kind=code-steer action=add session=ses_main index=0 count=3$/, 'steer add')
+one(step(35).histories, /kind=code-steer hist=chat action=add session=ses_main index=0 count=3$/, 'steer add')
 one(step(35).reqs, /op=code-steer .*"session":"ses_main","text":"steer alpha"$/, 'steer request')
 one(step(35).results, /kind=code-steer action=submit session=ses_main ok=1 response_ok=1 code=$/, 'steer result')
 one(step(37).prompts, /kind=code-steer .*text="steer alpha" event=history$/, 'steer recall')
 one(step(38).prompts, /kind=code-steer .*text="" event=history$/, 'steer A-n draft')
-one(step(40).histories, /kind=code-steer action=add session=ses_main index=0 count=4$/, 'second steer add')
+one(step(40).histories, /kind=code-steer hist=chat action=add session=ses_main index=0 count=4$/, 'second steer add')
 one(step(42).prompts, /kind=code-steer .*text="steer beta" event=history$/, 'steer beta recall')
 one(step(43).prompts, /kind=code-steer .*text="steer alpha" event=history$/, 'steer alpha recall')
 one(step(44).prompts, /kind=code-steer .*text="steer beta" event=history$/, 'steer forward')
@@ -260,9 +262,9 @@ none(step(50).prompts, /event=(submit|cancel)/, 'empty submit prompt stays open'
 one(step(51).prompts, /kind=code-prompt .*text="steer beta" event=history$/, 'empty submit history intact')
 // Global history: ses_sub sees ses_main's entries, and ses_main sees ses_sub's.
 one(step(54).prompts, /kind=code-prompt target=ses_sub session=ses_sub text="" event=open$/, 'ses_sub open')
-one(step(55).histories, /kind=code-prompt action=prev session=ses_sub index=0 count=4$/, 'ses_sub global history')
+one(step(55).histories, /kind=code-prompt hist=chat action=prev session=ses_sub index=0 count=4$/, 'ses_sub global history')
 one(step(55).prompts, /kind=code-prompt .*text="steer beta" event=history$/, 'ses_sub recalls global newest')
-one(step(56).histories, /kind=code-prompt action=next session=ses_sub index=-1 count=4$/, 'ses_sub draft restore')
+one(step(56).histories, /kind=code-prompt hist=chat action=next session=ses_sub index=-1 count=4$/, 'ses_sub draft restore')
 one(step(58).histories, /action=add session=ses_sub index=0 count=5$/, 'ses_sub add global')
 one(step(58).reqs, /op=code-prompt .*"session":"ses_sub","text":"sub one"$/, 'ses_sub request')
 one(step(60).prompts, /kind=code-prompt .*text="sub one" event=history$/, 'ses_sub recall newest')
@@ -654,12 +656,12 @@ node - "$CPH_DIR/bound.out" <<'NODE'
 const fs = require('fs')
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
 function fail(msg) { console.error('test: 111 bound ' + msg); process.exit(1) }
-const adds = lines.filter(l => /^info host_prompt_history kind=code-prompt action=add /.test(l))
+const adds = lines.filter(l => /^info host_prompt_history kind=code-prompt hist=chat action=add /.test(l))
 if (adds.length !== 34) fail('expected 34 add logs got ' + adds.length)
 const counts = adds.map(l => Number((l.match(/ count=(\d+)/) || [])[1]))
 if (counts[31] !== 32 || counts[32] !== 32 || counts[33] !== 32)
   fail('history did not cap at 32: ' + counts.slice(-4))
-const rec = lines.filter(l => /^info host_prompt_history kind=code-prompt action=prev /.test(l))
+const rec = lines.filter(l => /^info host_prompt_history kind=code-prompt hist=chat action=prev /.test(l))
 if (rec.length !== 32)
   fail('expected 32 prev moves (33rd at oldest no-op) got ' + rec.length)
 const last = rec[rec.length - 1]
@@ -772,7 +774,7 @@ if (compilePrompts.some(l => /text="code-only"/.test(l)))
   fail('compile history merged Code history')
 if (lines.some(l => /^info host_prompt_history kind=(shell|compile) /.test(l)))
   fail('shell/compile history unexpectedly used Code history metadata')
-if (!lines.some(l => /^info host_prompt_history kind=code-prompt action=add session=ses_main index=0 count=1$/.test(l)))
+if (!lines.some(l => /^info host_prompt_history kind=code-prompt hist=chat action=add session=ses_main index=0 count=1$/.test(l)))
   fail('Code history add missing before shell/compile checks')
 console.log('  shell/compile history isolation assertions PASS')
 NODE
@@ -813,7 +815,7 @@ const fs = require('fs')
 const out = fs.readFileSync(process.argv[2], 'utf8').split('\n')
 const hist = fs.readFileSync(process.argv[3], 'utf8')
 function fail(msg) { console.error('test: 111 persist ' + msg); process.exit(1) }
-const rec = out.filter(l => /^info host_prompt_history kind=code-prompt action=prev /.test(l))
+const rec = out.filter(l => /^info host_prompt_history kind=code-prompt hist=chat action=prev /.test(l))
 const prompts = out.filter(l => /^info host_prompt .*event=history$/.test(l))
 if (rec.length !== 2) fail('expected 2 persisted recalls got ' + JSON.stringify(rec))
 if (!/action=prev session=ses_sub index=0 count=2$/.test(rec[0]) ||
@@ -822,7 +824,7 @@ if (!/action=prev session=ses_sub index=0 count=2$/.test(rec[0]) ||
 if (!/text="persisted beta" event=history$/.test(prompts[0]) ||
     !/text="persisted alpha" event=history$/.test(prompts[1]))
   fail('persisted recall order mismatch: ' + JSON.stringify(prompts))
-if (!out.some(l => /^info host_prompt_history_file action=load count=2 ok=1$/.test(l)))
+if (!out.some(l => /^info host_prompt_history_file hist=chat action=load count=2 ok=1$/.test(l)))
   fail('persisted history load log missing')
 if (!out.some(l => /^info host_prompt_placeholder active=1 kind=code-prompt present=1 len=14$/.test(l)))
   fail('persisted newest placeholder missing on open')
@@ -833,6 +835,168 @@ if (out.filter(l => /^info host_prompt_history( |_file )/.test(l))
          .some(l => /persisted (alpha|beta)/.test(l)))
   fail('persisted prompt text leaked into history metadata')
 console.log('  persistent Code history across restart/session assertions PASS')
+NODE
+
+# ---- 10. Separate initial/first-prompt Code history (Bred code vs code.chat) ----
+CPH_INIT_CHAT="$CPH_DIR/code-chat-history.txt"
+CPH_INIT_FIRST="$CPH_DIR/code-initial-history.txt"
+cat >"$CPH_DIR/initial-history.txt" <<'EOF'
+focus ses_main
+key Enter
+text chat seed
+key Enter
+key Escape
+key C-x n
+key Enter
+key Enter
+key Escape
+key Enter
+key A-p
+key A-n
+text first alpha
+key Enter
+key Enter
+key A-p
+key Escape
+key C-x n
+key Enter
+key Enter
+key A-p
+key A-n
+command run code steer
+key A-p
+key Escape
+EOF
+run_cph_host initial-history edit "$CPH_DIR/initial-history.txt" \
+  --code-history-file "$CPH_INIT_CHAT" \
+  --code-initial-history-file "$CPH_INIT_FIRST" \
+  --width 800 --height 300
+
+node - "$CPH_DIR/initial-history.out" "$CPH_INIT_CHAT" "$CPH_INIT_FIRST" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const chatFile = process.argv[3]
+const initFile = process.argv[4]
+const steps = {}
+let pending = blank()
+function blank() {
+  return { prompts: [], cursors: [], histories: [], placeholders: [],
+           panels: [], reqs: [], events: [], statuses: [] }
+}
+for (const line of lines) {
+  if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_prompt_cursor ')) pending.cursors.push(line)
+  else if (line.startsWith('info host_prompt_history ')) pending.histories.push(line)
+  else if (line.startsWith('info host_prompt_placeholder ')) pending.placeholders.push(line)
+  else if (line.startsWith('info host_prompt_panel ')) pending.panels.push(line)
+  else if (line.startsWith('info window_request ')) pending.reqs.push(line)
+  else if (line.startsWith('info window_event ')) pending.events.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line, ...pending }
+      pending = blank()
+    }
+  }
+}
+function fail(msg) { console.error('test: 111 initial-history ' + msg); process.exit(1) }
+function step(n) {
+  if (!steps[n]) fail('missing script step ' + n)
+  return steps[n]
+}
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-8)))
+}
+function none(list, re, desc) {
+  if (list.some(l => re.test(l)))
+    fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
+}
+if (Object.keys(steps).length !== 25)
+  fail('expected 25 initial-history steps, got ' + Object.keys(steps).length)
+// Regular Code prompt records chat history only.
+one(step(4).histories, /^info host_prompt_history kind=code-prompt hist=chat action=add session=ses_main index=0 count=1$/, 'chat seed add')
+// New Code session's initial prompt uses the separate initial history even
+// after cancel/reopen; it does not see the chat seed in placeholder or recall.
+one(step(7).reqs, /op=code-session .*"action":"create"/, 'first new session create')
+one(step(8).prompts, /^info host_prompt active=1 kind=code-prompt .*text="" event=open$/, 'initial open')
+one(step(8).placeholders, /^info host_prompt_placeholder active=1 kind=code-prompt present=0 len=0$/, 'initial placeholder isolated from chat')
+one(step(9).prompts, /kind=code-prompt .*event=cancel$/, 'initial cancel')
+one(step(10).prompts, /^info host_prompt active=1 kind=code-prompt .*text="" event=open$/, 'initial reopen after cancel')
+one(step(10).placeholders, /^info host_prompt_placeholder active=1 kind=code-prompt present=0 len=0$/, 'reopened initial placeholder still empty')
+one(step(11).histories, /^info host_prompt_history kind=code-prompt hist=initial action=prev_empty session=ses_created_\d+ index=-1 count=0$/, 'initial recall empty not chat')
+none(step(11).prompts, /text="chat seed"/, 'initial recall did not see chat history')
+// First main prompt submission records initial history, clears pending so the
+// next prompt on the same session uses chat history and its placeholder.
+one(step(14).histories, /^info host_prompt_history kind=code-prompt hist=initial action=add session=ses_created_\d+ index=0 count=1$/, 'initial add')
+one(step(14).reqs, /op=code-prompt .*"text":"first alpha"$/, 'initial prompt request')
+one(step(15).placeholders, /^info host_prompt_placeholder active=1 kind=code-prompt present=1 len=9$/, 'later prompt placeholder uses chat')
+one(step(16).histories, /^info host_prompt_history kind=code-prompt hist=chat action=prev session=ses_created_\d+ index=0 count=1$/, 'later prompt recall chat')
+one(step(16).prompts, /kind=code-prompt .*text="chat seed" event=history$/, 'later prompt sees chat seed only')
+// A second new Code session starts with initial history again (first alpha),
+// and code-steer always uses chat history like Bred lanes/steers.
+one(step(19).reqs, /op=code-session .*"action":"create"/, 'second new session create')
+one(step(20).placeholders, /^info host_prompt_placeholder active=1 kind=code-prompt present=1 len=11$/, 'new session placeholder uses initial')
+one(step(21).histories, /^info host_prompt_history kind=code-prompt hist=initial action=prev session=ses_created_\d+ index=0 count=1$/, 'new session initial prev')
+one(step(21).prompts, /kind=code-prompt .*text="first alpha" event=history$/, 'new session recalls first alpha')
+one(step(22).histories, /^info host_prompt_history kind=code-prompt hist=initial action=next session=ses_created_\d+ index=-1 count=1$/, 'initial draft restore')
+one(step(22).prompts, /kind=code-prompt .*text="" event=history$/, 'initial draft restored empty')
+one(step(23).prompts, /^info host_prompt active=1 kind=code-steer .*event=open$/, 'steer open')
+one(step(23).placeholders, /^info host_prompt_placeholder active=1 kind=code-steer present=1 len=9$/, 'steer placeholder uses chat')
+one(step(24).histories, /^info host_prompt_history kind=code-steer hist=chat action=prev session=ses_created_\d+ index=0 count=1$/, 'steer recall chat')
+one(step(24).prompts, /kind=code-steer .*text="chat seed" event=history$/, 'steer recalls chat seed')
+// Separate persistence files, modes/content and no metadata text leak.
+const chat = fs.readFileSync(chatFile, 'utf8').trimEnd().split('\n')
+const init = fs.readFileSync(initFile, 'utf8').trimEnd().split('\n')
+if (chat.length !== 1 || chat[0] !== 'chat seed')
+  fail('chat history file mismatch: ' + JSON.stringify(chat))
+if (init.length !== 1 || init[0] !== 'first alpha')
+  fail('initial history file mismatch: ' + JSON.stringify(init))
+if (fs.statSync(chatFile).mode & 0o777 !== 0o600 ||
+    fs.statSync(initFile).mode & 0o777 !== 0o600)
+  fail('Code history file mode is not 0600')
+if (lines.filter(l => /^info host_prompt_history( |_file )/.test(l))
+         .some(l => /chat seed|first alpha/.test(l)))
+  fail('Code history metadata leaked prompt text')
+console.log('  separate initial/chat Code history assertions PASS')
+NODE
+[ "$(stat -c '%a' "$CPH_INIT_CHAT")" = "600" ] &&
+  [ "$(stat -c '%a' "$CPH_INIT_FIRST")" = "600" ] || {
+  echo "test: 111 initial Code history file mode mismatch" >&2
+  exit 1
+}
+
+cat >"$CPH_DIR/initial-read.txt" <<'EOF'
+focus ses_main
+key Enter
+key A-p
+key Escape
+key C-x n
+key Enter
+key Enter
+key A-p
+key Escape
+EOF
+run_cph_host initial-read edit "$CPH_DIR/initial-read.txt" \
+  --code-history-file "$CPH_INIT_CHAT" \
+  --code-initial-history-file "$CPH_INIT_FIRST" \
+  --width 800 --height 300
+node - "$CPH_DIR/initial-read.out" <<'NODE'
+const fs = require('fs')
+const out = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+function fail(msg) { console.error('test: 111 initial-persist ' + msg); process.exit(1) }
+if (!out.some(l => /^info host_prompt_history_file hist=chat action=load count=1 ok=1$/.test(l)))
+  fail('chat history load log missing')
+if (!out.some(l => /^info host_prompt_history_file hist=initial action=load count=1 ok=1$/.test(l)))
+  fail('initial history load log missing')
+const prompts = out.filter(l => l.startsWith('info host_prompt '))
+if (!prompts.some(l => /kind=code-prompt .*text="chat seed" event=history$/.test(l)))
+  fail('persisted chat recall missing')
+if (!prompts.some(l => /kind=code-prompt .*text="first alpha" event=history$/.test(l)))
+  fail('persisted initial recall missing')
+if (!out.some(l => /^info host_prompt_placeholder active=1 kind=code-prompt present=1 len=11$/.test(l)))
+  fail('persisted initial placeholder missing')
+console.log('  persistent separate initial/chat Code history assertions PASS')
 NODE
 
 # ---- Global checks: workspace, token, no secret in paste/clipboard -------
