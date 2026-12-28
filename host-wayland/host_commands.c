@@ -1892,10 +1892,10 @@ static int host_pane_is_output(const Host *h, const ServicePane *p) {
 }
 
 
-/* Pinned bottom busy/done footer rows for a shell/compile output pane (todo
- * 152). One compact row is reserved when the clipped pane has room for the
- * top modeline, at least one output body row, and the footer; one/two-row
- * tiny panes keep the existing modeline/body clamp with no footer. */
+/* Trailing busy/done footer content row for a shell/compile output pane (todo
+ * 152; Bred .shell-exit-w sits at the end of the content). The row is rendered
+ * after the final output line and scrolls with it; it is omitted only when the
+ * clipped pane has no room for modeline+body. */
 int host_pane_output_footer_rows(const Host *h, const ServicePane *p) {
   int base;
   int eff;
@@ -1946,15 +1946,12 @@ int host_pane_content_rows(const Host *h, const ServicePane *p) {
   int mr = host_pane_modeline_rows(h, p);
   int rows = base - mr;
   int is_dir = host_pane_is_dir(h, p);
-  int footer = host_pane_output_footer_rows(h, p);
 
   if (p && p->content_rows >= 0 && p->content_rows <= base &&
       p->content_rows == base - mr)
     rows = p->content_rows;
   if (is_dir && !(h && p && host_utility_view_visible_on_pane(h, p)))
     rows -= 1;
-  else if (footer > 0)
-    rows -= footer;
   return rows > 0 ? rows : 1;
 }
 
@@ -1965,7 +1962,6 @@ int host_pane_content_rows(const Host *h, const ServicePane *p) {
 int host_pane_render_rows(const Host *h, const ServicePane *p) {
   int mr;
   int extra;
-  int footer;
   int rows;
   int avail;
 
@@ -1976,9 +1972,8 @@ int host_pane_render_rows(const Host *h, const ServicePane *p) {
                   !(h && p && host_utility_view_visible_on_pane(h, p))
               ? 1
               : 0;
-  footer = host_pane_output_footer_rows(h, p);
-  rows = host_pane_base_rows(p) - mr - extra - footer;
-  avail = p->rows - mr - extra - footer;
+  rows = host_pane_base_rows(p) - mr - extra;
+  avail = p->rows - mr - extra;
   if (avail < 0)
     avail = 0;
   if (rows > avail)
@@ -2128,6 +2123,9 @@ void host_reveal_cursor(Host *h) {
     line = 0;
   first = p->first_line;
   rows = host_pane_content_rows(h, p);
+  if (host_entry_is_output(ae) && host_pane_output_footer_rows(h, p) > 0 &&
+      rows > 1)
+    rows--; /* keep the trailing footer content line visible at end */
   target_y = first;
   if (h->opt.windowed_view && h->windowed_on &&
       (line < first || line >= first + rows)) {
@@ -2525,6 +2523,9 @@ static int host_scroll_to_edge(Host *h, int end) {
       if (json_escape_string(p->id, pane_esc, sizeof(pane_esc)) != 0)
         return 0;
       lines = ae ? service_entry_line_count(ae) : 1;
+      if (ae && host_entry_is_output(ae) &&
+          host_pane_output_footer_rows(h, p) > 0)
+        lines++; /* trailing footer content line */
       {
         int pane_rows = host_pane_content_rows(h, p);
 

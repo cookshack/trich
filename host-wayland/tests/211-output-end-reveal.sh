@@ -3,10 +3,11 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# 211. Editable shell/compile output end-line reveal: the pinned output footer
-# reserves one body row in the host, and service scroll/reveal clamping must use
-# that same shortened body. Going to buffer end on a long output buffer keeps
-# the point visible on the final line (no one-row off-view clamp).
+# 211. Editable shell/compile output end-line reveal: the trailing output
+# footer is one extra content line after the final output line, and
+# scroll/reveal clamping reserves that same row. Going to buffer end on a long
+# output buffer keeps the point visible on the final line with the footer
+# visible beneath it (no one-row off-view clamp).
 C211_DIR="$TMP/out211"
 C211_RT="$C211_DIR/runtime"
 C211_WORK="$C211_DIR/work"

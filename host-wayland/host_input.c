@@ -6680,12 +6680,12 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
           int body_y0 = content_y0 + (is_dir ? h->line_h : 0);
           int sb_y1 = y1;
 
-          if (host_pane_output_footer_rows(h, p) > 0 &&
-              y1 - h->line_h >= body_y0)
-            sb_y1 = y1 - h->line_h;
           content_cols = host_pane_content_cols(p);
           scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
           pane_total = ae ? service_entry_line_count(ae) : 0;
+          if (ae && host_entry_is_output(ae) &&
+              host_pane_output_footer_rows(h, p) > 0)
+            pane_total++;
           memset(&gv, 0, sizeof(gv));
           memset(&gh, 0, sizeof(gh));
           pane_key[0] = '\0';
@@ -9094,19 +9094,18 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
             int line;
             int line_count;
 
-            /* Pinned footer chrome is display-only (Bred .shell-exit-dir):
-             * clicks there never change the output point/diagnostic line. */
-            if (footer_rows > 0 &&
-                cell_row >= p->y + host_pane_modeline_rows(h, p) +
-                                host_pane_content_rows(h, p)) {
+            line = p->first_line + (cell_row - content_start);
+            line_count = service_entry_line_count(ae);
+            /* Trailing footer content line is display-only (Bred
+             * .shell-exit-w): clicks there never change the output point or
+             * diagnostic line. */
+            if (footer_rows > 0 && line == line_count) {
               printf("info host_output_footer_pointer action=noop pane=%s "
                      "view=%s source=pointer\n",
                      p->id ? p->id : "", ae->id ? ae->id : "");
               fflush(stdout);
               return;
             }
-            line = p->first_line + (cell_row - content_start);
-            line_count = service_entry_line_count(ae);
             if (line >= 0 && (line < line_count || line_count <= 0)) {
               h->host_output_line = line;
               snprintf(h->host_output_line_view,
@@ -9578,8 +9577,9 @@ static int host_cursor_desired_kind(Host *h) {
 
           if (host_entry_is_output(ae) &&
               host_pane_output_footer_rows(h, p) > 0 &&
-              cell_row >= p->y + host_pane_modeline_rows(h, p) +
-                              host_pane_content_rows(h, p))
+              p->first_line +
+                      (cell_row - (p->y + host_pane_modeline_rows(h, p))) ==
+                  service_entry_line_count(ae))
             return HOST_CURSOR_KIND_DEFAULT;
           if (gutter_cols > 0 && bx < gutter_right)
             return HOST_CURSOR_KIND_DEFAULT;

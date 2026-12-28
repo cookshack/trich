@@ -5537,6 +5537,10 @@ static int host_output_footer_build(const Host *h, const ServiceViewEntry *ae,
   HostModeInfo mi;
   int s;
   int line_h;
+  int out_lines;
+  int first_line;
+  int footer_row;
+  int row_top;
   int row_h;
   int left;
   int right;
@@ -5554,6 +5558,18 @@ static int host_output_footer_build(const Host *h, const ServiceViewEntry *ae,
   line_h = h->line_h;
   if (y1 - content_y0 < line_h)
     return 0;
+  /* Bred .shell-exit-w sits after the final output line and scrolls with the
+   * content, rather than staying pinned to the pane bottom. */
+  out_lines = service_entry_line_count(ae);
+  if (out_lines < 0)
+    out_lines = 0;
+  first_line = p->first_line > 0 ? p->first_line : 0;
+  footer_row = out_lines - first_line;
+  if (footer_row < 0 || footer_row >= content_rows)
+    return 0;
+  row_top = content_y0 + footer_row * line_h;
+  if (row_top < content_y0 || row_top >= y1)
+    return 0;
   memset(g, 0, sizeof(*g));
   s = h->scale > 0 ? h->scale : 1;
   g->visible = 1;
@@ -5565,10 +5581,10 @@ static int host_output_footer_build(const Host *h, const ServiceViewEntry *ae,
   if (g->x0 > x1)
     g->x0 = x1;
   g->x1 = x1;
-  g->y1 = y1;
-  g->y0 = y1 - line_h;
-  if (g->y0 < content_y0)
-    g->y0 = content_y0;
+  g->y0 = row_top;
+  g->y1 = row_top + line_h;
+  if (g->y1 > y1)
+    g->y1 = y1;
   row_h = g->y1 - g->y0;
   if (row_h < 1)
     return 0;
@@ -5584,7 +5600,11 @@ static int host_output_footer_build(const Host *h, const ServiceViewEntry *ae,
   left = x0 + 4 * s;
   if (left < x0)
     left = x0;
+  /* Keep the right-aligned cwd clear of a vertical scrollbar that now spans
+   * the footer content row too. */
   right = x1 - 4 * s;
+  if (out_lines + 1 > content_rows)
+    right -= SCROLLBAR_W_LOGICAL * s;
   if (right < left)
     right = left;
   icon_size = row_h - 6 * s;
@@ -10488,11 +10508,10 @@ int host_scroll_by(Host *h, int delta) {
         return 0;
       if (sae && host_entry_is_output(sae) &&
           host_pane_output_footer_rows(h, p) > 0) {
-        /* Host footer reserves one more body row than service wire geometry:
-         * send an absolute base y alongside the existing dy so the service's
-         * own (one-row larger) clamp cannot scroll the final output line out
-         * of the shortened host body. */
-        int lines = service_entry_line_count(sae);
+        /* The trailing footer is one extra content line after the output; the
+         * service reserves that same row in its clamp. Send an absolute base y
+         * alongside dy so the final output line/footer can scroll into view. */
+        int lines = service_entry_line_count(sae) + 1;
         int rows = host_pane_content_rows(h, p);
         int max_scroll = lines > rows ? lines - rows : 0;
         int target = p->first_line + delta;
@@ -13994,6 +14013,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     int disk_pg_ok = 0;
     HostOutputFooterGeom out_fg;
     int out_footer = 0;
+    int out_footer_present = 0;
     int sb_y1;
 
     if (p->cols <= 0 || p->rows <= 0)
@@ -14112,15 +14132,10 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     if (content_bottom > y1)
       content_bottom = y1;
     memset(&out_fg, 0, sizeof(out_fg));
+    out_footer_present = ae && host_entry_is_output(ae) &&
+                         host_pane_output_footer_rows(h, p) > 0;
     out_footer = host_output_footer_build(h, ae, p, x0, x1, content_y0,
                                           content_rows, y1, &out_fg);
-    if (out_footer && out_fg.y0 < content_bottom) {
-      content_bottom = out_fg.y0;
-      content_rows = h->line_h > 0
-                         ? (content_bottom - body_y0) / h->line_h : 1;
-      if (content_rows < 1)
-        content_rows = 1;
-    }
     scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
     content_cols = host_pane_content_cols_for(h, p, ae);
     gutter_left = x0 + 4 * s;
@@ -14157,9 +14172,9 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     pane_key[0] = '\0';
     snprintf(pane_key, sizeof(pane_key), "%s", p->id ? p->id : "");
     pane_total = ae ? service_entry_line_count(ae) : 0;
+    if (out_footer_present)
+      pane_total++;
     sb_y1 = y1;
-    if (out_footer && out_fg.y0 < sb_y1)
-      sb_y1 = out_fg.y0;
     {
       int sb_y0 = body_y0;
       int sb_visible = content_rows;
@@ -18407,6 +18422,9 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     memset(&gv, 0, sizeof(gv));
     memset(&gh, 0, sizeof(gh));
     pane_total = ae ? service_entry_line_count(ae) : 0;
+    if (ae && host_entry_is_output(ae) &&
+        host_pane_output_footer_rows(h, p) > 0)
+      pane_total++;
     {
       int sb_y0 = body_y0;
       int sb_visible = content_rows;

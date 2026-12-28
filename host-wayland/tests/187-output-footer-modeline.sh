@@ -5,10 +5,11 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# 187. Todo 152: shell/compile (scib) output views render a pinned bottom
-# busy/done footer (Bred .shell-exit-w) plus modeline busy/exit indicator
-# (.ml-busy): busy wave+BUSY+--clr-busy bg+cwd right, check+0, cross+code,
-# skull+ERR safe message; rerun/interrupt transitions; footer pinning/scroll/
+# 187. Todo 152: shell/compile (scib) output views render the busy/done
+# footer as the last content line (Bred .shell-exit-w) plus modeline busy/exit
+# indicator (.ml-busy): busy wave+BUSY+--clr-busy bg+cwd right, check+0,
+# cross+code, skull+ERR safe message; rerun/interrupt transitions; footer
+# content-end scroll/visibility/
 # pointer/diagnostics; compile/runline/run-code/region; dark/light/modern/
 # narrow/tiny/split/hidden-tab/windowed/scale2 PPM+geometry; partial/full
 # redraw parity; token/secret non-leak.
@@ -134,7 +135,7 @@ key Enter
 shell-wait 5000
 key g
 shell-wait 5000
-command run output scroll down
+scroll 99
 command run output scroll up
 command run shell command in buffer
 text sleep 5; exit 0
@@ -281,8 +282,11 @@ const pW = kv(busyMl, 'pane_w'), pH = kv(busyMl, 'pane_h')
 const rowY = kv(busyMl, 'row_y'), closeX = kv(busyMl, 'close_x')
 const fY = kv(fBusy, 'footer_y'), fH = kv(fBusy, 'footer_h')
 if (!(fH > 0)) fail('busy footer height missing')
-if (fY + fH !== pY + pH)
-  fail('footer not pinned at pane bottom: ' + fY + '+' + fH + ' vs ' + (pY + pH))
+if (!(fY >= pY && fY + fH <= pY + pH))
+  fail('footer outside pane: ' + fBusy)
+if (fY + fH >= pY + pH)
+  fail('short-output footer unexpectedly pinned to pane bottom: ' +
+       fY + '+' + fH + ' vs ' + (pY + pH))
 if (fY < pY + rowY + kv(busyMl, 'row_h'))
   fail('footer overlaps modeline: ' + fBusy)
 const cwdX = kv(fBusy, 'cwd_x'), cwdW = kv(fBusy, 'cwd_w')
@@ -298,7 +302,7 @@ if (!(bW > 0 && bH > 0 && bY === rowY && bX >= pX &&
       bX + bW <= (kv(busyMl, 'close_present') === 1 ? closeX : pX + pW)))
   fail('modeline busy geometry wrong: ' + fBusy + ' / ' + busyMl)
 // PPM busy background fills inner footer width, including far-right edge
-// (scrollbar shortened above footer), with visible icon/text/cwd ink.
+// (short output has no vertical scrollbar), with visible icon/text/cwd ink.
 const busyIm = readPPM(dir + '/steps/main/step-05.ppm')
 const scale = Number((Fs.readFileSync(dir + '/main.out', 'utf8')
   .match(/^info viewport cols=\d+ rows=\d+ scale=(\d+)/m) || [])[1]) || 1
@@ -320,58 +324,61 @@ if (countNotColor(busyIm, BUSY_DARK, cwdX * scale, fY * scale,
                   (cwdX + cwdW) * scale, (fY + fH) * scale) <= 0)
   fail('busy footer cwd has no visible ink')
 
-// step 6: exit 7 cross + 7 + no busy bg; modeline exit 7.
+// step 6: long output at top hides the content-end footer (not pinned);
+// exit 7 + modeline exit 7, no stale busy bg.
 const fExit7 = footerFor(6, l => / state=exit /.test(l))
-if (!/ running=0 exit_code=7 status=exited error="" footer_visible=1 /.test(fExit7))
-  fail('exit7 metadata wrong: ' + fExit7)
+if (!/ running=0 exit_code=7 status=exited error="" footer_visible=0 /.test(fExit7))
+  fail('exit7 top metadata wrong: ' + fExit7)
 if (!/ footer_bg=0 footer_icon=cross footer_text="7" /.test(fExit7))
   fail('exit7 footer content wrong: ' + fExit7)
 if (!/ modeline_busy="exit 7" /.test(fExit7))
   fail('exit7 modeline text wrong: ' + fExit7)
 const exitIm = readPPM(dir + '/steps/main/step-06.ppm')
-if (!eq(px(exitIm, gx, gy), BG_DARK) || !eq(px(exitIm, rightX * scale, gy), BG_DARK))
-  fail('busy bg stale after exit7')
-if (countColor(exitIm, BUSY_DARK, pX * scale, fY * scale,
-               (pX + pW) * scale, (fY + fH) * scale) !== 0)
+if (countColor(exitIm, BUSY_DARK, pX * scale,
+               (pY + kv(busyMl, 'row_h')) * scale,
+               (pX + pW) * scale, (pY + pH) * scale) !== 0)
   fail('busy bg pixels remain after exit7')
-if (countNotColor(exitIm, BG_DARK, kv(fExit7, 'icon_x') * scale,
-                  fY * scale, (kv(fExit7, 'icon_x') + kv(fExit7, 'icon_w')) * scale,
-                  (fY + fH) * scale) <= 0)
-  fail('exit7 cross icon has no ink')
-if (kv(fExit7, 'footer_y') !== fY || kv(fExit7, 'footer_h') !== fH)
-  fail('footer geometry changed exit7')
 
 // step 7/8: rerun returns to busy then exit 7 on same view.
-const fRerunBusy = footerFor(7, l => / state=busy /.test(l) && / footer_bg=1 /.test(l))
+const fRerunBusy = footerFor(7, l => / state=busy /.test(l))
 if (kvt(fRerunBusy, 'view') !== busyView ||
     !/ modeline_busy="busy" /.test(fRerunBusy))
   fail('rerun busy transition wrong: ' + fRerunBusy)
 if (!/op=shell-run .*"action":"rerun".*"view":"/.test(st(7).reqs.join('\n')))
   fail('rerun request missing')
 const fRerunExit = footerFor(8, l => / state=exit /.test(l) && / exit_code=7 /.test(l))
-if (!/ modeline_busy="exit 7" /.test(fRerunExit))
+if (!/ modeline_busy="exit 7" /.test(fRerunExit) ||
+    !/ footer_visible=0 /.test(fRerunExit))
   fail('rerun exit7 transition wrong: ' + fRerunExit)
 
-// step 9/10: scrolling keeps footer pinned and pixels invariant; body moves.
-one([ st(9).line ], / active_kind=output /, 'scroll keeps output active')
-one(st(9).panes, new RegExp(' pane=' + busyPane + ' first_line=[1-9]'), 'output scrolled')
-const fScroll = footerFor(9, l => / state=exit /.test(l))
-if (kv(fScroll, 'footer_y') !== fY || kv(fScroll, 'footer_h') !== fH ||
-    kvs(fScroll, 'footer_text') !== '7' ||
-    kvs(fScroll, 'modeline_busy') !== 'exit 7')
-  fail('footer changed while scrolled: ' + fScroll)
-function rowBytes(im, y0, y1) {
-  return im.data.subarray(y0 * im.w * 3, y1 * im.w * 3)
-}
-const preScrollIm = readPPM(dir + '/steps/main/step-08.ppm')
-const scrollIm = readPPM(dir + '/steps/main/step-09.ppm')
-if (!rowBytes(preScrollIm, fY * scale, (fY + fH) * scale)
-      .equals(rowBytes(scrollIm, fY * scale, (fY + fH) * scale)))
-  fail('footer pixels changed on body scroll')
-const bodyY0 = pY + kv(busyMl, 'row_h')
-if (rowBytes(preScrollIm, bodyY0 * scale, fY * scale)
-      .equals(rowBytes(scrollIm, bodyY0 * scale, fY * scale)))
-  fail('scroll did not change body pixels')
+// step 9/10: scrolling to the content end shows the footer after the last
+// output line; scrolling back up moves it out of view (not pinned chrome).
+one([ st(9).line ], / active_kind=output /, 'content-end scroll keeps output active')
+const endPane = st(9).panes[st(9).panes.length - 1] || ''
+const endFirst = kv(endPane, 'first_line')
+if (!(endFirst > 0)) fail('content-end scroll did not move output: ' + endPane)
+const fEnd = footerFor(9, l => / state=exit /.test(l))
+if (!/ running=0 exit_code=7 status=exited error="" footer_visible=1 /.test(fEnd) ||
+    !/ footer_bg=0 footer_icon=cross footer_text="7" /.test(fEnd) ||
+    !/ modeline_busy="exit 7" /.test(fEnd))
+  fail('content-end exit7 footer wrong: ' + fEnd)
+const endY = kv(fEnd, 'footer_y'), endH = kv(fEnd, 'footer_h')
+if (!(endY > fY && endH > 0)) fail('content-end footer position wrong: ' + fEnd)
+const endIm = readPPM(dir + '/steps/main/step-09.ppm')
+if (countNotColor(endIm, BG_DARK, kv(fEnd, 'icon_x') * scale,
+                  endY * scale,
+                  (kv(fEnd, 'icon_x') + kv(fEnd, 'icon_w')) * scale,
+                  (endY + endH) * scale) <= 0)
+  fail('content-end exit7 cross icon has no ink')
+if (countColor(endIm, BUSY_DARK, pX * scale, endY * scale,
+               (pX + pW) * scale, (endY + endH) * scale) !== 0)
+  fail('content-end exit7 footer painted busy bg')
+const fUp = footerFor(10, l => / state=exit /.test(l))
+if (!/ footer_visible=0 /.test(fUp))
+  fail('scrolling up should move content-end footer out of view: ' + fUp)
+const upPane = st(10).panes[st(10).panes.length - 1] || ''
+if (!(kv(upPane, 'first_line') < endFirst))
+  fail('scroll up did not move above content end')
 
 // step 13/15: interrupt transitions busy -> exit -1 cross -1 / exit -1.
 const fIntBusy = footerFor(13, l => / state=busy /.test(l))

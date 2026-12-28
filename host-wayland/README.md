@@ -3898,9 +3898,9 @@ editable Ed buffers while preserving output identity/diagnostics/footer:
   gutter, active line underline/cursor cell, mark/region selection span
   (using the same display-cell/wide/tab mapping as editable buffers), and
   output modeline plus editable directory segment and busy/exit segment. The
-  pinned busy/exit footer geometry, content rows, scrollbar bounds, and
-  `host_output_footer`/`host_modeline`/`host_cursor` logs remain unchanged
-  above the footer. Output text stays plain readable (no lexical/tree-sitter
+  busy/exit footer geometry, content rows, scrollbar bounds, and
+  `host_output_footer`/`host_modeline`/`host_cursor` logs remain aligned with
+  the trailing footer content row. Output text stays plain readable (no lexical/tree-sitter
   syntax coloring in this slice). Gutter/footer/modeline cells use the
   default cursor; content uses the I-beam text cursor; output selection drag
   uses the same pointer/primary publication path as editable buffers.
@@ -3988,8 +3988,11 @@ legacy + windowed reveal, token non-leak), `shell-check.mjs` and
 
 ## Shell/compile output busy/done footer and modeline indicator
 
-Shell/compile (`scib`/compile) output panes render a pinned bottom footer row
-inside the pane (Bred `.shell-exit-w`) below the scrollable output body. While
+Shell/compile (`scib`/compile) output panes render the busy/done footer row
+(Bred `.shell-exit-w`) as the last line of the output content, directly after
+the final output line: it scrolls with the body (visible immediately below
+short output, and at the content end of long output) instead of staying pinned
+to the pane bottom. While
 `output_running`, the real 🌊 emoji (U+1F30A, 2 cells, rendered through the
 missing-glyph emoji/symbol font fallback) + `BUSY`
 on `prompt_bg` (the `--clr-busy` / `--clr-fill-aux-light` mapping above); after
@@ -3997,15 +4000,15 @@ exit 0 a check icon + bold `0`; nonzero exit a cross icon + bold exit code;
 spawn/error a skull icon + `ERR <bounded safe message>` (control-free,
 credential-marker redacted, never raw token/secret); unknown/no-result `?`.
 The command directory from `output_cwd` is right-aligned with front/tail-safe
-truncation across narrow panes. The footer uses one compact row when the pane
-has room for its modeline, one body row and footer; tiny panes clamp it hidden.
-Content rows and scrollbar bounds shorten above the footer, wheel/scrollbar/
-body clicks stay on output rows, and footer clicks are display-only no-ops
-(`info host_output_footer_pointer action=noop ...`) with no point/diagnostic
-change. Service scroll/reveal clamp subtracts the same pinned footer row from output
-pane table rows, so host scroll/reveal preserves the final editable output line
-inside the shortened body (including `buffer end` on long compile/shell
-output buffers).
+truncation across narrow panes (clear of the vertical scrollbar). The footer
+uses one compact content row when the pane has room for its modeline and body;
+tiny panes omit it. Total scrollable content is the output line count plus the
+footer row; wheel/scrollbar/body clicks stay on output rows, and footer-line
+clicks are display-only no-ops (`info host_output_footer_pointer action=noop
+...`) with no point/diagnostic change. Service scroll/reveal clamp reserves
+that same trailing row for output panes, so host scroll/reveal preserves the
+final editable output line together with the footer (including `buffer end` on
+long compile/shell output buffers).
 
 Output modelines add a right-aligned busy/exit segment before the close slot
 (`busy`, `exit 0`, `exit <code>`, `exit err`, `exit ?`), with Bred's 0.5rem
