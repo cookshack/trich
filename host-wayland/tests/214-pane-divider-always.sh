@@ -244,6 +244,15 @@ function checkLines(im, pane, panes, vp, palette, label) {
   if (pane.active)
     expectPx(im, pane.x0, pane.y0, palette.focus, label + ' focus left')
 }
+function checkEchoLine(im, vp, palette, label) {
+  const s = vp.scale
+  const y = vp.top - 1 - Math.floor(s / 2)
+  let n = 0
+  for (let x = 0; x < im.w; x++)
+    if (eq(px(im, x, y), palette.divider)) n++
+  if (n < Math.floor(im.w / 2))
+    fail(label + ' echo-area bottom divider line missing: ' + n + '/' + im.w)
+}
 for (const theme of Object.keys(palettes)) {
   const palette = palettes[theme]
   const color = palette.divider
@@ -264,6 +273,7 @@ for (const theme of Object.keys(palettes)) {
       const want = layout === 'single' || stepNo === 1 ? 1 : 2
       if (panes.length !== want)
         fail(name + ' step ' + stepNo + ' expected ' + want + ' panes: ' + JSON.stringify(panes))
+      checkEchoLine(f.im, vp, palette, name + ' step ' + stepNo)
       for (const p of panes)
         checkLines(f.im, p, panes, vp, palette, name + ' step ' + stepNo + ' ' + p.id)
       if (layout === 'vertical' && stepNo === 2) {
@@ -302,7 +312,17 @@ for (const theme of Object.keys(palettes)) {
   const files = Fs.readdirSync(Path.join(dir, 'steps', name))
     .filter(f => /^step-\d+\.ppm$/.test(f)).sort()
   const im = readPPM(Path.join(dir, 'steps', name, files[files.length - 1]))
+  checkEchoLine(im, vp, palettes.dark, name)
   checkLines(im, panes[0], panes, vp, palettes.dark, name)
+  const sumLine = out.split('\n').filter(l => l.startsWith('info host_assist_geometry_summary ')).pop() || ''
+  const sm = sumLine.match(/inner_x0=(\d+) inner_x1=(\d+) .* bottom_y=(\d+)/)
+  if (!sm) fail(name + ' missing assist geometry summary')
+  const ix0 = Number(sm[1]), ix1 = Number(sm[2]), fy = Number(sm[3])
+  let rule = 0
+  for (let x = ix0; x < ix1; x++)
+    if (eq(px(im, x, fy), palettes.dark.divider)) rule++
+  if (rule !== 0)
+    fail(name + ' stray Assist footer divider line pixels=' + rule)
 }
 console.log('  pane divider interior separators vertical/horizontal/focus/overlay/assist dark/light/modern PASS')
 NODE

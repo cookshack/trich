@@ -2616,7 +2616,7 @@ void draw_status(Host *h, ShmBuffer *b) {
     buf_fill_color(b, 0, bar_y, b->w, bar_bottom, pal->status_bg);
     if (bar_bottom - h->scale >= bar_y)
       buf_fill_color(b, 0, bar_bottom - h->scale, b->w, bar_bottom,
-                     pal->status_border);
+                     pal->pane_divider);
   }
   /* Trich-like say/yell status overlay: a yell is red text until the next
    * key/text/command/say, and its first 5s are an inverted hot red bar

@@ -153,7 +153,7 @@ no new dependencies.
   status viewer), head-hash (`vc-log` -> log viewer) and per-segment clickable
   `Dir:` path links opening directories via `open-dir`, pinned bottom footer
   across short/long content with content-only scrolling, tiny-window clamp,
-  home `~` display + resolved target, blank/border footer no-op and wheel-over-
+  home `~` display + resolved target, blank/top-strip footer no-op and wheel-over-
   footer scroll separation, multi-segment Dir links, non-git fallback no-op,
   light/dark/scale PPM evidence, bounded safe footer/action logs and token/
   remote-URL/branch/path/buffer-content non-leak.
@@ -2681,7 +2681,8 @@ follow a checked surface hierarchy (chrome/status/gutter one clear step from
 canvas, field/selection tinted and distinct, overlay/diff washes visible)
 while syntax tokens and the Solarized canvas/status/prompt/selection/diff
 roles stay unchanged. `pane_divider` mirrors `text_dim` (Bred
-`--clr-text-light`) so the always-drawn pane edge line stays readable.
+`--clr-text-light`) so interior pane separator lines and the matching rule
+under the top echo/status bar stay readable.
 
 A theme is per host window/session only: no persistence, no service context/
 `apply` request, no seq bump, and no change to canonical v0 `.state`/`.frame`/
@@ -2789,7 +2790,9 @@ below, across vertical/horizontal splits, focused/unfocused panes, and under
 pane-local overlays/prompts (`tests/214-pane-divider-always.sh`). Outer pane
 edges (including the reserved bottom window row and the Assist sidebar
 boundary/footer) stay clear so no stray line runs above the actual bottom or
-over Assist entries.
+over Assist entries. The top echo/status bar also draws this same
+`pane_divider` 1px rule along its bottom edge (active prompt keeps its
+`prompt_border` accent and hot-yell keeps its red rule).
 Current-pane emphasis is `pane_focus_top` (height
 `round(0.2 * font_px * scale)`, minimum 1px, clamped to pane) drawn after
 pane-local overlays/prompts so overlays cannot erase it; focused panes also
@@ -6863,7 +6866,8 @@ action state and 040's cached async VC snapshot (still no host git/subprocess):
 - **Pinned geometry**: the pane is split into a scrollable content area
   (`content_rows = rows - footer_rows`) and a fixed bottom footer
   (`footer_lines` = up to 2 VC lines + headingless Dir line, drawn at
-  `footer_y = y1 - footer_rows * line_h` with a `pane_divider` rule above).
+  `footer_y = y1 - footer_rows * line_h`; Bred Assist has no horizontal rule
+  above the pinned footer rows).
   `scroll_max = max(0, content_total - content_rows)`; wheel, `assist scroll
   up|down|top|bottom`, and the sidebar scrollbar clamp only content, so the
   footer stays visible at all scroll offsets even with overflowing content.
@@ -6883,8 +6887,9 @@ action state and 040's cached async VC snapshot (still no host git/subprocess):
   link-colored with `pal->dir_link` emphasis (branch icon is a small link-
   colored vector glyph), the pointer cannot extend past the visible columns,
   and cursor/hover hit-testing returns pointer only over link cells. Clicking a
-  footer prefix/separator/blank/oversized-hidden space or the top border is
-  consumed as a safe no-op (`result=no_action ok=0 no_mutation=1`); wheel over
+  footer prefix/separator/blank/oversized-hidden space or the first-pixel
+  top footer strip is consumed as a safe no-op (`result=no_action ok=0
+  no_mutation=1`); wheel over
   the footer scrolls content globally (never a section mapping from a footer
   row).
 - **VC link mapping**: Branch row = branch-icon cell `vc-branch` (read-only
@@ -6929,7 +6934,7 @@ action state and 040's cached async VC snapshot (still no host git/subprocess):
   byte-identical. `tests/140-assist-vc.sh` covers short/long pinned footer,
   scroll independence, tiny clamp, link cursors/styles, branch-icon/name/head
   and multi-segment Dir clicks with service request evidence, home `~` target
-  resolution, non-git no-op fallback, blank/border clicks, wheel-over-footer
+  resolution, non-git no-op fallback, blank/top-strip clicks, wheel-over-footer
   scroll separation, dark/light/scale PPMs, partial parity via 116/120, and
   token/branch/path/content non-leak; 116/120 keep theme/geometry/partial parity
   and updated footer action-row expectations.

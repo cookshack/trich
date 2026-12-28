@@ -3267,12 +3267,9 @@ void host_assist_draw(Host *h, ShmBuffer *b) {
     }
   }
   if (a->footer_rows > 0) {
-    int border_y = a->footer_y < y0 ? y0 : a->footer_y;
-
-    if (border_y < y1)
-      buf_fill_color(b, a->body_x0, border_y, a->body_x1,
-                     border_y + s < y1 ? border_y + s : y1,
-                     pal->pane_divider);
+    /* Bred Assist keeps the pinned VC/Dir footer rows flush with no extra
+     * horizontal rule above them; the first logical pixel stays the
+     * non-actionable top border hit strip in host_assist_pointer_click. */
     for (r = 0; r < a->footer_rows && r < a->footer_display_n; r++) {
       int idx = a->footer_display[r];
       int row_y = a->footer_y + r * h->line_h;
