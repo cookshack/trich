@@ -1654,11 +1654,15 @@ M5 host cockpit (M5-T3, pure service client):
   question or presses twice within 5s to confirm
   `code-interrupt` for the focused session/lane (first press yells "Again to
   stop agent", second stops that exact session), `y`/`n` are Bred's `yes`/`no` commands: a pending Code permission first
-  answers once/reject, otherwise the literal prompt text `yes`/`no` is submitted
-  to the focused Code session (pending questions block sending; permission rows
-  always render compact `[y]es [a]lways [n]o` key chips), `a` allows always
-  when a permission is pending or opens the pending question prompt, `q` buries
-  the Code view through the shared ring
+  answers once/reject without switching agent; otherwise they mirror Bred
+  `yn`/`promptBlocked` (open Code prompt yells `Close the prompt first`,
+  pending questions/session/startup busy/missing model block with the Bred
+  reasons, subagent lanes keep their own agent), switch Main to the `build`
+  agent, and submit literal prompt text `yes`/`no` to the focused Code session
+  (permission rows always render compact `[y]es [a]lways [n]o` key chips;
+  coverage `tests/213-code-yes-no.sh`), `a`
+  allows always when a permission is pending or opens the pending question
+  prompt, `q` buries the Code view through the shared ring
   (`answer question` command opens the question-answer prompt; Enter submits
   `code-question` with `form_id` and answer map), `Esc` cancels a pending
   question/prompt. Pointer click on a Dir row selects it (`dir select`).

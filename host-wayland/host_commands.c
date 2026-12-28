@@ -3876,9 +3876,27 @@ static int host_code_enter_prompt_action(Host *h, const char *source) {
   return 1;
 }
 
+/* Bred `yn`/`promptBlocked` guards shared by the `yes`/`no` commands and
+ * Code `y`/`n` keys. Logs a bounded no-mutation event and yells the exact
+ * Bred reason so blocked prompts do not touch agent/session state. */
+static int host_code_yesno_block(Host *h, const char *session,
+                                 const char *source, const char *reason,
+                                 const char *message) {
+  char esc[384];
+
+  log_escape_text(session ? session : "", esc, sizeof(esc));
+  printf("info host_code_yesno action=blocked session=%s reason=%s source=%s "
+         "no_mutation=1\n", esc, reason, source);
+  fflush(stdout);
+  host_yell(h, source, message);
+  return 1;
+}
+
 /* Bred `yes`/`no` commands (y/n) on a focused Code buffer: answer a pending
- * permission once/reject first; otherwise submit the literal prompt text
- * "yes"/"no" to the Code session (unless a question/prompt blocks sending). */
+ * permission once/reject first (in the key/command handlers); otherwise
+ * mirror Bred `yn`: block when the Code prompt is open or `promptBlocked`
+ * rejects the main session, switch Main's agent to build, then submit the
+ * literal prompt text "yes"/"no" to the Code session. */
 static int host_code_yesno_action(Host *h, const ServiceViewEntry *e, int yes,
                                   const char *source) {
   char session[160];
@@ -3886,21 +3904,59 @@ static int host_code_yesno_action(Host *h, const ServiceViewEntry *e, int yes,
   char esc_s[384];
   const char *text = yes ? "yes" : "no";
   const char *src = source && source[0] ? source : "key";
+  const char *status;
+  const char *provider;
+  const char *model;
+  int is_lane;
   int ok;
   int response_ok;
   const char *code;
 
   if (!h || !e)
     return 0;
-  if (!e->session_id || !e->session_id[0]) {
-    host_yell(h, src, "Code: no Code session for prompt");
-    return 1;
+  session[0] = '\0';
+  if (e->session_id && e->session_id[0])
+    snprintf(session, sizeof(session), "%s", e->session_id);
+  /* Bred promptOpen(codeBuf): an open Code prompt/steer owns the send. */
+  if (h->host_prompt_active &&
+      (strcmp(h->host_prompt_kind, "code-prompt") == 0 ||
+       strcmp(h->host_prompt_kind, "code-steer") == 0))
+    return host_code_yesno_block(h, session, src, "prompt_open",
+                                 "Close the prompt first");
+  if (e->pending_permission && e->pending_permission[0])
+    return host_code_yesno_block(h, session, src, "permission",
+                                 "Permission check pending");
+  is_lane = host_code_entry_subagent_lane(e);
+  if (!is_lane) {
+    /* Bred promptBlocked order: questions, session, startup busy, model. */
+    if ((e->pending_question && e->pending_question[0]) ||
+        e->n_questions > 0)
+      return host_code_yesno_block(h, session, src, "question",
+                                   "Question pending");
+    if (!session[0])
+      return host_code_yesno_block(h, session, src, "session",
+                                   "ERR session missing");
+    status = e->status ? e->status : "";
+    if (!e->prompt_active &&
+        (strcmp(status, "busy") == 0 || strcmp(status, "running") == 0))
+      return host_code_yesno_block(h, session, src, "busy",
+                                   "Agent is busy");
+    provider = e->provider && e->provider[0] ? e->provider
+                                             : h->code_default_provider;
+    model = e->model && e->model[0] ? e->model : h->code_default_model;
+    if (!provider || !provider[0] || !model || !model[0])
+      return host_code_yesno_block(h, session, src, "model",
+                                   "No model selected");
   }
-  if (e->pending_question && e->pending_question[0]) {
-    host_yell(h, src, "Code: Question pending");
-    return 1;
+  else if (!session[0]) {
+    return host_code_yesno_block(h, session, src, "session",
+                                 "ERR session missing");
   }
-  snprintf(session, sizeof(session), "%s", e->session_id);
+  /* Bred `yn`: `if (lane == 0) setAgent(codeBuf, 'build')` before sending;
+   * a subagent lane keeps its own agent. Use the copied session because the
+   * config request refreshes/reallocs the service view entries. */
+  if (!is_lane && !host_code_apply_agent(h, "build", session, src))
+    return 0;
   if (json_escape_string(session, esc_s, sizeof(esc_s)) != 0)
     return 0;
   snprintf(fields, sizeof(fields), "\"session\":\"%s\",\"text\":\"%s\"",
