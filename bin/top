@@ -3,8 +3,16 @@
 # Extra arguments are forwarded to bin/trich (for example --width/--height).
 set -eu
 
-case "$0" in
-  */*) script_dir=${0%/*} ;;
+self=$0
+case "$self" in
+  */*) ;;
+  *) self=$(command -v -- "$self" 2>/dev/null || printf '%s' "$self") ;;
+esac
+if resolved=$(readlink -f -- "$self" 2>/dev/null) && [ -n "$resolved" ]; then
+  self=$resolved
+fi
+case "$self" in
+  */*) script_dir=${self%/*} ;;
   *) script_dir=. ;;
 esac
 here=$(CDPATH='' cd -- "$script_dir" && pwd)

@@ -319,7 +319,9 @@ only a client). A separate monitor trich therefore needs its own service/context
 ```
 
 `bin/top` is a thin wrapper around
-`bin/trich --profile Top --runtime <checkout>/out/top --open top`; it keeps the
+`bin/trich --profile Top --runtime <checkout>/out/top --open top`; it resolves
+symlinks before locating the checkout, so a link such as
+`~/bin/top -> <checkout>/bin/top` works from any directory. It keeps the
 caller's working directory. Bind that command to a GNOME custom shortcut or
 `.desktop` launcher for the owner's workspace. A separate monitor can use any
 dedicated profile/runtime (profile names match `^[A-Z][a-z]+$`), for example:
