@@ -498,6 +498,62 @@ if grep -q '^info window_request .*op=code-session ' "$M_DIR/host-paste.out"; th
   exit 1
 fi
 echo "test: 129 code-new mounts title multiline paste PASS"
+
+# A-p/Up/C-p recall the shared initial Code prompt history in the code-new
+# title input while the mount checklist stays visible; A-n/Down restore the
+# draft and Escape cancels without a create request.
+printf 'Saved Title\n' >"$M_DIR/code-initial-history.txt"
+chmod 600 "$M_DIR/code-initial-history.txt"
+M_HIST="$M_DIR/script-history.txt"
+cat >"$M_HIST" <<'SCRIPT'
+key C-x n
+key A-p
+key A-n
+key Up
+key Down
+key Escape
+SCRIPT
+run_m_host "$M1_RT" "$WORK" "$M_HIST" "$M_DIR/host-history.out" "$M_DIR/host-history.err" \
+  "$M_DIR/steps-history" "$M_DIR/host-history.ppm" \
+  --code-initial-history-file "$M_DIR/code-initial-history.txt"
+grep -q '^info host_prompt_placeholder active=1 kind=code-new present=1 len=11$' \
+  "$M_DIR/host-history.out" || {
+  echo "test: 129 code-new mounts title initial placeholder missing" >&2
+  grep '^info host_prompt_placeholder ' "$M_DIR/host-history.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_prompt_history kind=code-new hist=initial action=prev session= index=0 count=1$' \
+  "$M_DIR/host-history.out" || {
+  echo "test: 129 code-new mounts title A-p history missing" >&2
+  grep '^info host_prompt_history ' "$M_DIR/host-history.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_prompt active=1 kind=code-new target= session= text="Saved Title" event=history$' \
+  "$M_DIR/host-history.out" || {
+  echo "test: 129 code-new mounts title A-p recall text missing" >&2
+  grep '^info host_prompt active=1 kind=code-new ' "$M_DIR/host-history.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_prompt active=1 kind=code-new target= session= text="" event=history$' \
+  "$M_DIR/host-history.out" || {
+  echo "test: 129 code-new mounts title A-n draft restore missing" >&2
+  exit 1
+}
+grep -q '^info code_mounts_render active=1 kind=code-new theme=dark scale=1 .*count=3 selected=2 cursor=0 scroll=0 focus=title' \
+  "$M_DIR/host-history.out" || {
+  echo "test: 129 code-new mounts title history hid checklist" >&2
+  exit 1
+}
+if grep -q '^info host_key_empty seq="A-p"\|^info host_key_empty seq="A-n"\|^info host_key_empty seq="Up"\|^info host_key_empty seq="Down"' \
+    "$M_DIR/host-history.out"; then
+  echo "test: 129 code-new mounts title history key shrugged" >&2
+  exit 1
+fi
+if grep -q '^info window_request .*op=code-session ' "$M_DIR/host-history.out"; then
+  echo "test: 129 code-new mounts title history Escape sent create" >&2
+  exit 1
+fi
+echo "test: 129 code-new mounts title initial history recall PASS"
 stop_m_svc "$M1_RT"
 
 # ---- 2) Empty candidates: checklist visible as empty, confirm sends explicit [] ----

@@ -4233,7 +4233,8 @@ static int host_prompt_is_command_prompt(const Host *h) {
 
 static int host_prompt_is_code_kind(const Host *h) {
   return h && (strcmp(h->host_prompt_kind, "code-prompt") == 0 ||
-               strcmp(h->host_prompt_kind, "code-steer") == 0);
+               strcmp(h->host_prompt_kind, "code-steer") == 0 ||
+               strcmp(h->host_prompt_kind, "code-new") == 0);
 }
 
 
@@ -4632,7 +4633,8 @@ static void host_code_history_recall(Host *h, int dir) {
   if (!host_prompt_is_code_kind(h))
     return;
   initial = h->host_prompt_code_initial &&
-            strcmp(h->host_prompt_kind, "code-prompt") == 0;
+            (strcmp(h->host_prompt_kind, "code-prompt") == 0 ||
+             strcmp(h->host_prompt_kind, "code-new") == 0);
   hist = host_code_history_table(h, initial, &count);
   if (count <= 0) {
     host_code_history_log(h, dir < 0 ? "prev_empty" : "next_empty", -1, 0,
@@ -5226,10 +5228,12 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
     int count = 0;
 
     host_code_history_load(h);
-    /* Bred firstPromptSent: a new Code buffer's main prompt uses the separate
-     * initial history until its first prompt has been submitted. */
-    if (strcmp(h->host_prompt_kind, "code-prompt") == 0 &&
-        host_code_initial_pending_has(h, h->host_prompt_session))
+    /* Bred firstPromptSent: the new-Code-session prompt and a new Code
+     * buffer's main prompt use the separate initial history until the first
+     * prompt has been submitted. */
+    if (strcmp(h->host_prompt_kind, "code-new") == 0 ||
+        (strcmp(h->host_prompt_kind, "code-prompt") == 0 &&
+         host_code_initial_pending_has(h, h->host_prompt_session)))
       initial = 1;
     h->host_prompt_code_initial = initial;
     hist = host_code_history_table(h, initial, &count);
@@ -8409,6 +8413,8 @@ int host_prompt_submit(Host *h) {
                            sizeof(esc_a)) != 0)
       return 0;
     host_code_new_session_extra(h, extra, sizeof(extra));
+    if (initial_text[0])
+      host_code_history_add(h, initial_text, 1);
     {
       char title[256];
 

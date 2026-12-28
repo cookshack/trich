@@ -999,6 +999,104 @@ if (!out.some(l => /^info host_prompt_placeholder active=1 kind=code-prompt pres
 console.log('  persistent separate initial/chat Code history assertions PASS')
 NODE
 
+# ---- 11. New Code Session prompt history (Bred initial prompt A-p/A-n) ----
+CPH_NEW_CHAT="$CPH_DIR/code-new-chat.txt"
+CPH_NEW_FIRST="$CPH_DIR/code-new-initial.txt"
+cat >"$CPH_DIR/code-new-history.txt" <<'EOF'
+focus ses_main
+key Enter
+text chat only
+key Enter
+key Escape
+key C-x n
+key A-p
+key A-n
+text Alpha title
+key Enter
+key C-x n
+key A-p
+key A-n
+key Up
+key Down
+key Escape
+EOF
+run_cph_host code-new-history edit "$CPH_DIR/code-new-history.txt" \
+  --code-history-file "$CPH_NEW_CHAT" \
+  --code-initial-history-file "$CPH_NEW_FIRST" \
+  --width 800 --height 300
+node - "$CPH_DIR/code-new-history.out" "$CPH_NEW_CHAT" "$CPH_NEW_FIRST" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const chatFile = process.argv[3]
+const initFile = process.argv[4]
+const steps = {}
+let pending = blank()
+function blank() {
+  return { prompts: [], cursors: [], histories: [], placeholders: [],
+           reqs: [], keys: [], events: [] }
+}
+for (const line of lines) {
+  if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_prompt_cursor ')) pending.cursors.push(line)
+  else if (line.startsWith('info host_prompt_history ')) pending.histories.push(line)
+  else if (line.startsWith('info host_prompt_placeholder ')) pending.placeholders.push(line)
+  else if (line.startsWith('info window_request ')) pending.reqs.push(line)
+  else if (line.startsWith('info host_key_empty ')) pending.keys.push(line)
+  else if (line.startsWith('info window_event ')) pending.events.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line, ...pending }
+      pending = blank()
+    }
+  }
+}
+function fail(msg) { console.error('test: 111 code-new-history ' + msg); process.exit(1) }
+function step(n) {
+  if (!steps[n]) fail('missing script step ' + n)
+  return steps[n]
+}
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-8)))
+}
+function none(list, re, desc) {
+  if (list.some(l => re.test(l)))
+    fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
+}
+if (Object.keys(steps).length !== 16)
+  fail('expected 16 code-new history steps, got ' + Object.keys(steps).length)
+one(step(4).histories, /^info host_prompt_history kind=code-prompt hist=chat action=add session=ses_main index=0 count=1$/, 'chat seed add')
+// Opening New Code Session uses initial history (not chat), and A-p/A-n are
+// history commands rather than an unbound-key shrug.
+one(step(6).prompts, /^info host_prompt active=1 kind=code-new target= session= text="" event=open$/, 'code-new open')
+one(step(6).placeholders, /^info host_prompt_placeholder active=1 kind=code-new present=0 len=0$/, 'code-new initial placeholder isolated from chat')
+one(step(7).histories, /^info host_prompt_history kind=code-new hist=initial action=prev_empty session= index=-1 count=0$/, 'code-new A-p empty initial history')
+none(step(7).keys, /seq="A-p"/, 'code-new A-p no shrug')
+one(step(8).histories, /^info host_prompt_history kind=code-new hist=initial action=next_empty session= index=-1 count=0$/, 'code-new A-n empty initial history')
+none(step(8).keys, /seq="A-n"/, 'code-new A-n no shrug')
+// Submit adds the entered title to initial history only; reopening shows the
+// newest initial placeholder and A-p/A-n/Up/Down recall/restore the draft.
+one(step(10).histories, /^info host_prompt_history kind=code-new hist=initial action=add session= index=0 count=1$/, 'code-new title initial add')
+one(step(10).reqs, /op=code-session .*"action":"create","title":"Alpha title"/, 'code-new create request')
+one(step(11).placeholders, /^info host_prompt_placeholder active=1 kind=code-new present=1 len=11$/, 'code-new placeholder shows initial newest')
+one(step(12).histories, /^info host_prompt_history kind=code-new hist=initial action=prev session= index=0 count=1$/, 'code-new A-p recall metadata')
+one(step(12).prompts, /kind=code-new .*text="Alpha title" event=history$/, 'code-new A-p recalls title')
+one(step(13).histories, /^info host_prompt_history kind=code-new hist=initial action=next session= index=-1 count=1$/, 'code-new A-n draft metadata')
+one(step(13).prompts, /kind=code-new .*text="" event=history$/, 'code-new A-n restores draft')
+one(step(14).prompts, /kind=code-new .*text="Alpha title" event=history$/, 'code-new Up recalls title')
+one(step(15).prompts, /kind=code-new .*text="" event=history$/, 'code-new Down restores draft')
+one(step(16).prompts, /kind=code-new .*text="" event=cancel$/, 'code-new Escape cancel')
+if (fs.readFileSync(chatFile, 'utf8').trimEnd() !== 'chat only')
+  fail('chat history file mismatch: ' + JSON.stringify(fs.readFileSync(chatFile, 'utf8')))
+if (fs.readFileSync(initFile, 'utf8').trimEnd() !== 'Alpha title')
+  fail('initial history file mismatch: ' + JSON.stringify(fs.readFileSync(initFile, 'utf8')))
+if (lines.filter(l => /^info host_prompt_history( |_file )/.test(l))
+         .some(l => /chat only|Alpha title/.test(l)))
+  fail('code-new history metadata leaked prompt text')
+console.log('  code-new initial prompt history assertions PASS')
+NODE
+
 # ---- Global checks: workspace, token, no secret in paste/clipboard -------
 ( cd "$CPH_WORK" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do
   sha256sum "$f"
