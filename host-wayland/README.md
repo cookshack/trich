@@ -960,7 +960,7 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   messages (`say`/`yell`/`messages`) and direct `code`" below; Dir/Code
   Space/Backspace/`j`/`k` semantics and buffer start/end keys are unchanged.
   Non-editable list/picker overlays accept lowercase `n`/`p` for next/previous
-  wherever `C-n`/`C-p` move the selection (Options, search results,
+  wherever `C-n`/`C-p` move the selection (Options, Search buffer results,
   open-recent, Buffers list, describe buffer), routing plain
   Wayland text keypresses through the same key handlers; text-entry prompts
   (execute filter, session picker, attention overlay, open-file path, shell
@@ -1478,7 +1478,7 @@ M5 host cockpit (M5-T3, pure service client):
   A single `C-h` still starts the `C-h` pending prefix (036 precedence), while
   a pending `C-h` not completing a global chord acts as backspace before the
   next key. Non-editable surfaces stay distinct: y/n confirmations,
-  `open-recent`/`search-results`/goto/code-agent/model pickers,
+  `open-recent`/goto/code-agent/model pickers,
   session/attention selection overlays and `describe-key` capture are not
   editor-backed and keep their list/confirm/capture semantics. Additive
   `host_prompt_cursor` logs + `[cursor=N]` status when not at end remain the
@@ -4694,25 +4694,33 @@ show `name:line: text` for buffers, `line: text` for lines, and
 On submit the host sends one asynchronous `workspace-search` request (query,
 path, regex, case sensitivity, scope, recurse, limit, timeout; file defaults
 case-sensitive, limit 200, timeout 5000 ms; buffer/line searches default
-case-insensitive) and opens a deterministic read-only results overlay
-(`search-results`) showing plain `path:line:col: text` / `name:line: text` /
-`line: text` rows (no leading ordinal) and a concise kind-aware header/status
-(`Search: <query> in <path>`, `Search Buffers: <query>`, `Search Lines:
-<query>`) with human state notes (`searching...`, `no matches`, `truncated`,
-`timed out`, `cancelled`, `invalid pattern`, `search failed`) instead of raw
-`key=value` telemetry; truncated/timed-out/cancelled/capped details remain in
-the additive search logs. The serialized service client tracks async request IDs separately
-from sync responses, so other service requests keep working while a search is
-in flight and an async response never clobbers sync response state. Navigation:
-Up/Down/`j`/`k`/`n`/`p`/`C-n`/`C-p` (clamped), Home/End; Enter opens the selected
-match (`open-file` at its exact line/col for files, `search-open` at the source
-view/offset for buffers/lines) and closes the overlay; `g` reruns the current
-query/options (busy-safe, `search_rerun`), `o` opens the selected result in the
-next pane (or splits horizontally, `search_open_result ... other=1`), and
-Escape/`C-g` closes and, while in flight, sends `workspace-search-cancel` using
-the original request id. Stale responses are
-ignored (`search_stale`). Search itself never bumps `seq`, publishes subscriber
-events, mutates buffers/views, or enters restore snapshots.
+case-insensitive) and opens/focuses a pane-local persistent service builtin
+buffer (`surface:"search"`, title `Search`, restore policy `cleared`) rendered
+host-side as `HostSearch` in the current pane instead of a global overlay.
+The buffer header shows a concise kind-aware title/state (`Search: <query> in
+<path>`, `Search Buffers: <query>`, `Search Lines: <query>`; `searching...`,
+`no matches`, `truncated`, `timed out`, `cancelled`, `invalid pattern`,
+`search failed`) and plain `path:line:col: text` / `name:line: text` /
+`line: text` rows (no leading ordinal); the pane modeline is `Search` (or
+`Search Buffers` / `Search Lines`), and the buffer appears as a truthful
+`kind:"builtin"` row in the shared ring and Buffers list (focus/switch/split/
+close work like other builtin buffers; query/result content is host-only and
+never persisted). Truncated/timed-out/cancelled/capped details remain in the
+additive search logs. The serialized service client tracks async request IDs
+separately from sync responses, so other service requests keep working while a
+search is in flight and an async response never clobbers sync response state.
+Navigation: Up/Down/`j`/`k`/`n`/`p`/`C-n`/`C-p` (clamped), Home/End,
+Space/Backspace/Page keys; Enter opens the selected match (`open-file` at its
+exact line/col for files, `search-open` at the source view/offset for
+buffers/lines) and leaves the Search buffer in the ring; `g` reruns the
+current query/options in the same Search buffer (busy-safe, `search_rerun`),
+`o` opens the selected result in the next pane (or splits horizontally,
+`search_open_result ... other=1`), and Escape/`C-g` closes the Search buffer
+and, while in flight, sends `workspace-search-cancel` using the original
+request id. Stale responses are ignored (`search_stale`). Polling results and
+navigation do not mutate buffers/views; opening the Search builtin buffer
+itself is a normal service view open (one `seq` bump/ring update), while
+query/result text never enters logs, snapshots or restore files.
 
 Script hooks: `search open [files|lines|buffers] [literal|regex] [recurse|norecurse]
 [case|nocase]`, `search scope files|lines|buffers`, `search recurse on|off`,
@@ -5435,8 +5443,11 @@ ignore, and non-leak.
 
 `C-x b` / command `switch to buffer` opens the same pane-local buffer list as a
 Trich-compatible Switch to Buffer prompt (`prompt_mode` on `HostBuffers`):
-rows stay in service MRU order with the focused/current buffer moved last so
-the first selected row is another buffer; typing filters immediately by
+the prompt/filter input row renders inside the current pane buffer itself
+(first content row above the list, with the visible cursor; the pane modeline
+labels it `Switch to Buffer`), not in the echo/status bar. Rows stay in
+service MRU order with the focused/current buffer moved last so the first
+selected row is another buffer; typing filters immediately by
 name/path/mode/kind, `Backspace` (and `BS`) deletes the previous UTF-8
 codepoint from the live filter (repeated Backspace clears the query and
 restores unfiltered rows; Backspace on an empty filter is a safe handled
@@ -5446,12 +5457,12 @@ keys move the selection, Enter switches the active pane to the selected
 service view (including builtin rows, focused by view ID; the legacy Options
 pseudo row is core/no-service only) and cancels the prompt without changing the
 active view, Escape/`C-g` cancels/closes, `g` refreshes, and the filter text is
-never logged (redacted visible/log-safe status). Plain Wayland text input and
-live evdev/rawkey Backspace go through the prompt filter; script
-commands `buffers ...` act on the active list (`buffers prompt` opens the
-prompt, `buffers filter`, `buffers select`, `buffers activate`, `buffers
-refresh`, etc.), and `command run switch to buffer` opens it through the
-registry. The commands `switch to next buffer`, `switch to previous buffer`
+never logged (redacted log-safe status telemetry; visible top bar stays clear).
+Plain Wayland text input and live evdev/rawkey Backspace go through the prompt
+filter; script commands `buffers ...` act on the active list (`buffers prompt`
+opens the prompt, `buffers filter`, `buffers select`, `buffers activate`,
+`buffers refresh`, etc.), and `command run switch to buffer` opens it through
+the registry. The commands `switch to next buffer`, `switch to previous buffer`
 and `switch to selected buffer` operate on the active prompt/list. `C-x b`
 Switch to Buffer and `C-x C-b` bury are the switching UX; area-tab commands
 (`add tab`, `close tab`, `next tab`, `previous tab`, `switch to tab N`) and
@@ -5473,10 +5484,11 @@ Dir, editable, Code, output rows). Service-mode `h->buflist.pseudo_hook` is
 disabled because built-ins now appear directly in the shared ring (the legacy
 Options pseudo row remains for core/no-service compatibility).
 
-Visible status text is concise: `Buffers`, `Buffers: <filter>`,
-`Switch to Buffer[: <filter>]` and `Buffers filter[: <filter>]` (redacted in
-log-safe status), with total/count/selection/scroll/truncation kept in the
-`buffers_status`/`buffers_list` logs. Rows mirror Electron `js/Buf.mjs`'s
+The log-safe status text is concise: `Buffers`, `Buffers: <redacted>`,
+`Switch to Buffer[: <redacted>]` and `Buffers filter[: <redacted>]`, with
+total/count/selection/scroll/truncation kept in the
+`buffers_status`/`buffers_list` logs; the visible top bar remains clear while
+the prompt/filter input row is drawn inside the Buffers pane. Rows mirror Electron `js/Buf.mjs`'s
 Buffers mode layout in bounded cells: Bred marker emoji (🌊 for shell/output,
 🤖 for Code, blank otherwise), mode icon, mode name (`File`, `Dir`, `Code`,
 `Shell`, `Compile`), buffer name, and path/cwd/session derived only from the
@@ -6612,7 +6624,7 @@ completion/descend/open/toggle actions; header/blank/outside clicks are
 absorbed (underlying pane/edit/selection is not hit) and hover reports
 `text` over the input, `pointer` over clickable under rows, and `default`
 elsewhere. Existing picker-only overlays (`execute`, `describe-command`,
-`goto-picker`, workspace-symbol/references/search-results/session/attention,
+`goto-picker`, workspace-symbol/references/session/attention,
 `open-recent`), y/n inline confirms and the goto-line inline band keep their
 dedicated paths and compose cleanly (they are never rendered as the panel;
 cancelling one restores the baseline frame and leaves their shift/priority
@@ -7853,11 +7865,11 @@ strip so they never underlap it.
 The same shared right-edge scrollbar helper covers the other host-rendered
 scrollable builtins/special views in service panes and core local panes:
 About, Options, Buffers, Describe Buffer, Describe Cmd, Messages, Samples,
-Docker Containers/Details, and Test Buf; Man and VC keep their existing
+Docker Containers/Details, Search, and Test Buf; Man and VC keep their existing
 specialized scrollbars (also service/core). Residual scope: host-local modal
-overlays/pickers (search results, execute/describe-command pickers, prompts)
-remain transient overlays rather than scrollable buffers, and nested embedded
-Test Buf panels stay static rich panels.
+overlays/pickers (execute/describe-command pickers, prompts) remain transient
+overlays rather than scrollable buffers, and nested embedded Test Buf panels
+stay static rich panels.
 
 Deliberate divergences from Electron Bred: embedded `Embedded panel`/`Embedded
 code` content is static native panels rather than generic nested-buffer panes,

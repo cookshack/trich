@@ -1402,7 +1402,7 @@ func (s *contextService) handleBuiltin(req *JsonVal, id any, audit *auditMeta) {
 		spec, surfaceOK = normalizeBuiltinSurface(rawSurface)
 		if !surfaceOK {
 			s.respondError(id, "invalid_request",
-				"unknown builtin surface (supported: about, options, samples, man, buffers, describe, describe-command, describe-bindings, messages, vc, test-buf, code-sessions)",
+				"unknown builtin surface (supported: about, options, samples, man, buffers, describe, describe-command, describe-bindings, messages, vc, search, test-buf, code-sessions)",
 				audit, map[string]any{
 					"op": "builtin", "no_mutation": true,
 					"supported": append([]string(nil), builtinSurfaceOrder...),

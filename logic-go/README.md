@@ -235,6 +235,9 @@ canonical relative-path fixtures stay unchanged.
   gated, no seq/state/restore persistence, no query in errors/logs) and
   `workspace-search-cancel`; `workspace_search_test.go` covers matches, caps,
   skips, concurrency/cancel/timeout/read-only, ordering, and restore parity.
+  Search results are displayed by the host in the persistent built-in
+  `search` surface (`builtin surface:"search"`, title `Search`, `cleared`
+  restore policy; query/result content is host-only and never persisted).
 - `saveas.go` — editable-buffer `save-as` (path-attempt syntax validation;
   absolute/`..`/symlink/outside-workspace paths attempted with OS semantics,
   atomic temp+fsync+rename create/replace, overwrite-required `file_exists`,

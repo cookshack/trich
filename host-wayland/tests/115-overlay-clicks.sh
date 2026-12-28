@@ -202,6 +202,9 @@ const contentRows = vprows > 0 ? vprows : prows - hasTabs
 const contentY0 = py0 + hasTabs * lineH
 const contentBottom = Math.min(contentY0 + contentRows * lineH, Math.min(py1, statusTop))
 const totalRows = contentRows
+/* Search results live in a pane-local builtin buffer: content row 0 is the
+ * header below the pane modeline, rows 1.. are matches. */
+const searchY = (r) => (py0 + lineH + (r + 0.5) * lineH) / scale
 const textX0 = px0 + 6 * scale
 const manY = (r) => (contentY0 + (r + 0.5) * lineH) / scale
 const manX = (c) => (textX0 + (c + 0.5) * cell) / scale
@@ -236,17 +239,17 @@ write('search.txt', [
   'search wait 5000',
   'search status',
   'search next',
-  'cursor-probe ' + at(xRow(2), yRow(2)),
-  'cursor-probe ' + at(xHeader, yHeader),
-  'click-at ' + at(xHeader, yHeader),
-  'click-at ' + at(xRow(4), yRow(4)),
+  'cursor-probe ' + at(xRow(2), searchY(2)),
+  'cursor-probe ' + at(xHeader, searchY(0)),
+  'click-at ' + at(xHeader, searchY(0)),
+  'click-at ' + at(xRow(4), searchY(4)),
   'click-at ' + at(xOutside, yOutside),
-  'click-at ' + at(xRow(2), yRow(2)),
+  'click-at ' + at(xRow(2), searchY(2)),
   'search open literal',
   'search query zzznomatchzzz',
   'search submit',
   'search wait 5000',
-  'click-at ' + at(xRow(1), yRow(1)),
+  'click-at ' + at(xRow(1), searchY(1)),
   'key Escape',
 ])
 
@@ -390,11 +393,11 @@ function none(n, field, re, desc) {
 one(7, 'selects', /^info search_select action=next index=1 count=3 event=script$/, 'step7 next')
 one(8, 'cursors', /^info host_cursor kind=pointer .* source=probe /, 'step8 hand over result row')
 one(9, 'cursors', /^info host_cursor kind=default .* source=probe /, 'step9 default over header')
-one(10, 'pointers', /^info prompt_pointer kind=search-results action=noop source=pointer row=0 index=-1 count=0 reason=header$/, 'step10 header consume')
+one(10, 'pointers', /^info prompt_pointer kind=search-results action=noop source=pointer row=0 index=-1 count=3 reason=header$/, 'step10 header consume')
 none(10, 'reqs', /op=(open-file|open-dir|dir|set-point)\b/, 'step10 header no request')
 one(11, 'pointers', /^info prompt_pointer kind=search-results action=noop source=pointer row=4 index=-1 count=3 reason=blank$/, 'step11 blank consume')
 none(11, 'reqs', /op=(open-file|open-dir|dir|set-point)\b/, 'step11 blank no request')
-one(12, 'pointers', /^info prompt_pointer kind=search-results action=noop source=pointer row=-1 index=-1 count=0 reason=outside$/, 'step12 outside consume')
+none(12, 'pointers', /^info prompt_pointer kind=search-results /, 'step12 outside buffer no pointer')
 none(12, 'reqs', /op=(open-file|open-dir|dir|set-point)\b/, 'step12 outside no request')
 one(13, 'pointers', /^info prompt_pointer kind=search-results action=activate source=pointer row=2 index=1 count=3 reason=row$/, 'step13 click row2')
 one(13, 'selects', /^info search_select action=select index=1 count=3 event=pointer$/, 'step13 pointer select')

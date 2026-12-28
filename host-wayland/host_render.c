@@ -3519,6 +3519,10 @@ void host_mode_info_for_entry(const ServiceViewEntry *e,
       host_mode_set(mi, "vc", "vc", "VC", "", "text",
                     HOST_MODE_ICON_BADGE, "V");
       return;
+    case HOST_SPECIAL_VIEW_SEARCH:
+      host_mode_set(mi, "search", "search", "Search", "", "text",
+                    HOST_MODE_ICON_BADGE, "S");
+      return;
     case HOST_SPECIAL_VIEW_DOCKER:
       host_mode_set(mi, "docker", "docker", "Docker", "", "text",
                     HOST_MODE_ICON_BADGE, "D");
@@ -12701,6 +12705,8 @@ static int host_builtin_scroll_field_get(const Host *h, int kind) {
     return h->messages.scroll;
   case HOST_SPECIAL_VIEW_VC:
     return h->vc.scroll_top;
+  case HOST_SPECIAL_VIEW_SEARCH:
+    return h->search.scroll_top;
   case HOST_SPECIAL_VIEW_DOCKER:
     return h->docker.scroll;
   case HOST_SPECIAL_VIEW_DOCKER_DETAILS:
@@ -12742,6 +12748,9 @@ static void host_builtin_scroll_field_set(Host *h, int kind, int v) {
     break;
   case HOST_SPECIAL_VIEW_VC:
     h->vc.scroll_top = v;
+    break;
+  case HOST_SPECIAL_VIEW_SEARCH:
+    h->search.scroll_top = v;
     break;
   case HOST_SPECIAL_VIEW_DOCKER:
     h->docker.scroll = v;
@@ -12831,6 +12840,10 @@ static void host_draw_builtin_pane_for(Host *h, ShmBuffer *b,
   case HOST_SPECIAL_VIEW_VC:
     host_vc_draw_pane(h, b, p, x0, y0, x1, y1, content_y0, content_rows,
                       has_tabs, focused);
+    break;
+  case HOST_SPECIAL_VIEW_SEARCH:
+    host_search_draw_pane(h, b, p, x0, y0, x1, y1, content_y0, content_rows,
+                          has_tabs, focused);
     break;
   case HOST_SPECIAL_VIEW_MESSAGES:
     host_messages_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
@@ -14537,6 +14550,17 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         if (exec_override) {
           /* Execute overlay owns the pane modeline title; no dir/busy. */
         }
+        else if (focused && host_buffers_active(h) &&
+                 h->buflist.prompt_mode) {
+          snprintf(ml_label, sizeof(ml_label), "%s", "Switch to Buffer");
+        }
+        else if (focused && host_search_active(h)) {
+          snprintf(ml_label, sizeof(ml_label), "%s",
+                   h->search.kind == HOST_SEARCH_KIND_BUFFERS
+                       ? "Search Buffers"
+                       : (h->search.kind == HOST_SEARCH_KIND_LINES
+                              ? "Search Lines" : "Search"));
+        }
         else if (util_vis) {
           const char *ul = host_utility_modeline_label(h, p);
 
@@ -14739,6 +14763,9 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
       else if (host_vc_active(h))
         host_vc_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
                           content_rows, has_tabs, focused);
+      else if (host_search_active(h))
+        host_search_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
+                              content_rows, has_tabs, focused);
       else if (host_messages_active(h))
         host_messages_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
                                 content_rows, has_tabs, focused);
@@ -14746,7 +14773,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
           host_describe_command_active(h) ||
           host_describe_bindings_active(h) || host_buffers_active(h) ||
           host_options_active(h) || host_man_active(h) ||
-          host_vc_active(h) || host_messages_active(h))
+          host_vc_active(h) || host_search_active(h) ||
+          host_messages_active(h))
         continue;
     }
     if (ae && host_entry_is_markdown(ae)) {
@@ -16884,140 +16912,6 @@ static void host_man_draw_pane(Host *h, ShmBuffer *b,
 }
 
 
-static void draw_search_overlay(Host *h, ShmBuffer *b) {
-  const HostPalette *pal = host_palette(h);
-  const ServiceSearchResult *r = &h->search.result;
-  int s = h->scale > 0 ? h->scale : 1;
-  int x0 = h->margin_px;
-  int x1 = b->w - h->margin_px;
-  int y0 = h->content_top;
-  int y1 = h->status_top;
-  int max_rows;
-  int row = 0;
-  int sel = h->search.selection;
-  int count = h->search.have_result && r->ok ? r->n_matches : 0;
-  int top = 0;
-  int i;
-
-  if (!h->host_prompt_active ||
-      strcmp(h->host_prompt_kind, "search-results") != 0)
-    return;
-  if (x1 <= x0 || y1 <= y0)
-    return;
-  buf_fill_color(b, x0, y0, x1, y1, pal->overlay_bg);
-  buf_fill_color(b, x0, y0, x1, y0 + s, pal->overlay_border);
-  buf_fill_color(b, x0, y0, x0 + s, y1, pal->overlay_border);
-  buf_fill_color(b, x1 - s, y0, x1, y1, pal->overlay_border);
-  buf_fill_color(b, x0, y1 - s, x1, y1, pal->overlay_border);
-  max_rows = (y1 - y0) / (h->line_h > 0 ? h->line_h : 1) - 1;
-  if (max_rows < 1)
-    max_rows = 1;
-  {
-    char header[1600];
-    double baseline = (double)y0 + (double)h->ascent_px;
-    const char *query = h->search.query[0] ? h->search.query : "";
-    const char *path = h->search.path[0] ? h->search.path : ".";
-    const char *state = "";
-
-    if (h->search.in_flight && !h->search.have_result)
-      state = "  (searching...)";
-    else if (!h->search.have_result)
-      state = "";
-    else if (!r->ok)
-      state = (r->code[0] && strcmp(r->code, "invalid_request") == 0)
-                  ? "  (invalid pattern)" : "  (search failed)";
-    else if (r->timed_out)
-      state = "  (timed out)";
-    else if (r->cancelled)
-      state = "  (cancelled)";
-    else if (count <= 0)
-      state = "  (no matches)";
-    else if (r->truncated || r->per_file_capped || r->scan_truncated)
-      state = "  (truncated)";
-    if (h->search.kind == HOST_SEARCH_KIND_BUFFERS) {
-      snprintf(header, sizeof(header), "Search Buffers: %.300s%s", query,
-               state);
-    } else if (h->search.kind == HOST_SEARCH_KIND_LINES) {
-      snprintf(header, sizeof(header), "Search Lines: %.300s%s", query, state);
-    } else if (query[0])
-      snprintf(header, sizeof(header), "Search: %s  in %.200s%s", query,
-               path, state);
-    else
-      snprintf(header, sizeof(header), "Search: in %.200s%s", path, state);
-    draw_text_run(h, b, header, strlen(header), (double)(x0 + 6 * s),
-                  baseline, x0, y0, x1, y1, pal->text_emph, 0);
-    row++;
-  }
-  if (!h->search.have_result || !r->ok || count <= 0) {
-    const char *msg = NULL;
-
-    if (h->search.in_flight && !h->search.have_result)
-      msg = "(searching...)";
-    else if (h->search.have_result && !r->ok)
-      msg = "(search failed)";
-    else if (h->search.have_result && count <= 0)
-      msg = "(no matches)";
-    if (msg) {
-      int row_y = y0 + row * h->line_h;
-      double baseline = (double)row_y + (double)h->ascent_px;
-
-      if (row_y + h->line_h <= y1)
-        draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 6 * s), baseline,
-                      x0, y0, x1, y1, pal->text_dim, 0);
-    }
-    return;
-  }
-  if (sel < 0)
-    sel = 0;
-  if (sel >= count)
-    sel = count - 1;
-  if (sel < h->search.scroll_top)
-    top = sel;
-  else if (sel >= h->search.scroll_top + max_rows)
-    top = sel - max_rows + 1;
-  else
-    top = h->search.scroll_top;
-  if (top < 0)
-    top = 0;
-  if (top > count - 1)
-    top = count > 0 ? count - 1 : 0;
-  h->search.scroll_top = top;
-  for (i = top; i < count; i++) {
-    const ServiceSearchMatch *m = &r->matches[i];
-    int row_y = y0 + row * h->line_h;
-    char line[8192];
-    double baseline;
-
-    if (row_y + h->line_h > y1)
-      break;
-    if (i == sel)
-      buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + h->line_h,
-                     pal->overlay_selected_bg);
-    if (h->search.kind == HOST_SEARCH_KIND_BUFFERS)
-      snprintf(line, sizeof(line), "%s:%d: %s%s",
-               m->name && m->name[0] ? m->name
-                                      : (m->path ? m->path : ""),
-               m->line > 0 ? m->line : 1,
-               m->text ? m->text : "",
-               m->line_truncated ? " [truncated]" : "");
-    else if (h->search.kind == HOST_SEARCH_KIND_LINES)
-      snprintf(line, sizeof(line), "%d: %s%s",
-               m->line > 0 ? m->line : 1,
-               m->text ? m->text : "",
-               m->line_truncated ? " [truncated]" : "");
-    else
-      snprintf(line, sizeof(line), "%s:%d:%d: %s%s",
-               m->path ? m->path : "", m->line > 0 ? m->line : 1,
-               m->col > 0 ? m->col : 1, m->text ? m->text : "",
-               m->line_truncated ? " [truncated]" : "");
-    baseline = (double)row_y + (double)h->ascent_px;
-    draw_text_run(h, b, line, strlen(line), (double)(x0 + 6 * s), baseline,
-                  x0, y0, x1, y1, pal->text_emph, 0);
-    row++;
-  }
-}
-
-
 int host_modeline_icon_hit(Host *h, double lx, double ly) {
   const ServiceView *v;
   int s;
@@ -17380,6 +17274,17 @@ static void host_log_modeline(Host *h) {
           if (host_execute_modeline_override(h, focused, &mi, labeltext,
                                              sizeof(labeltext))) {
             /* overlay title owns the focused pane modeline */
+          }
+          else if (focused && host_buffers_active(h) &&
+                   h->buflist.prompt_mode) {
+            snprintf(labeltext, sizeof(labeltext), "%s", "Switch to Buffer");
+          }
+          else if (focused && host_search_active(h)) {
+            snprintf(labeltext, sizeof(labeltext), "%s",
+                     h->search.kind == HOST_SEARCH_KIND_BUFFERS
+                         ? "Search Buffers"
+                         : (h->search.kind == HOST_SEARCH_KIND_LINES
+                                ? "Search Lines" : "Search"));
           }
           else if (util_vis) {
             const char *ul = host_utility_modeline_label(h, q);
@@ -20151,9 +20056,6 @@ void render_buffer(Host *h, ShmBuffer *b) {
   else if (h->svc && h->host_prompt_active &&
            strcmp(h->host_prompt_kind, "references-list") == 0)
     draw_references_overlay(h, cb);
-  else if (h->svc && h->host_prompt_active &&
-           strcmp(h->host_prompt_kind, "search-results") == 0)
-    draw_search_overlay(h, cb);
   else if (h->svc && h->host_prompt_active &&
            (strcmp(h->host_prompt_kind, "code-agent-picker") == 0 ||
             strcmp(h->host_prompt_kind, "code-model-picker") == 0))

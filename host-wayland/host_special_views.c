@@ -85,6 +85,95 @@ int host_search_files_recurse_default(const Host *h) {
   return host_search_option_recurse(h);
 }
 
+int host_search_active(const Host *h) {
+  return h && h->special.active &&
+         h->special.kind == HOST_SPECIAL_VIEW_SEARCH;
+}
+
+static const ServicePane *host_search_target_pane(Host *h) {
+  if (!host_search_active(h))
+    return NULL;
+  return host_special_target_pane(h);
+}
+
+static int host_search_body_rows(Host *h) {
+  const ServicePane *p = host_search_target_pane(h);
+  int rows;
+
+  if (p)
+    rows = host_pane_content_rows(h, p);
+  else
+    rows = h ? host_local_content_rows(h) : 1;
+  /* The first content row carries the query/state header. */
+  if (rows > 1)
+    rows--;
+  if (rows < 1)
+    rows = 1;
+  return rows;
+}
+
+static void host_search_ensure_visible(Host *h) {
+  int count;
+  int sel;
+  int body;
+  int max_scroll;
+  int before;
+
+  if (!h)
+    return;
+  count = h->search.have_result && h->search.result.ok
+              ? h->search.result.n_matches : 0;
+  sel = h->search.selection;
+  if (count <= 0) {
+    h->search.selection = 0;
+    h->search.scroll_top = 0;
+    return;
+  }
+  if (sel < 0)
+    sel = 0;
+  if (sel >= count)
+    sel = count - 1;
+  h->search.selection = sel;
+  body = host_search_body_rows(h);
+  max_scroll = count > body ? count - body : 0;
+  before = h->search.scroll_top;
+  if (h->search.scroll_top < 0)
+    h->search.scroll_top = 0;
+  if (h->search.scroll_top > max_scroll)
+    h->search.scroll_top = max_scroll;
+  if (sel < h->search.scroll_top)
+    h->search.scroll_top = sel;
+  if (sel >= h->search.scroll_top + body)
+    h->search.scroll_top = sel - body + 1;
+  if (h->search.scroll_top < 0)
+    h->search.scroll_top = 0;
+  if (h->search.scroll_top > max_scroll)
+    h->search.scroll_top = max_scroll;
+  if (h->svc && host_search_active(h) && h->search.scroll_top != before)
+    host_builtin_scroll_sync_ui(h, h->search.scroll_top, "search");
+}
+
+static int host_search_open_result_view(Host *h, const char *source) {
+  const char *view;
+  const char *kind;
+
+  if (!h || !h->svc)
+    return 0;
+  if (!host_builtin_open_ui(h, HOST_SPECIAL_VIEW_SEARCH,
+                            source ? source : "search", "open", 0))
+    return 0;
+  view = host_special_builtin_view_id(h, HOST_SPECIAL_VIEW_SEARCH);
+  kind = h->search.kind == HOST_SEARCH_KIND_BUFFERS
+             ? "buffers"
+             : (h->search.kind == HOST_SEARCH_KIND_LINES ? "lines"
+                                                         : "files");
+  printf("info search_view action=open pane=%s view=\"%s\" kind=%s source=%s\n",
+         h->special.pane[0] ? h->special.pane : "-",
+         view ? view : "", kind, source ? source : "");
+  fflush(stdout);
+  return 1;
+}
+
 static void host_search_history_log(const Host *h, int kind, const char *action,
                                     int index, int count) {
   (void)h;
@@ -229,6 +318,8 @@ static void host_search_apply_result(Host *h, ServiceSearchResult *res,
   h->search.have_result = 1;
   h->search.selection = 0;
   h->search.scroll_top = 0;
+  if (host_search_active(h))
+    host_search_ensure_visible(h);
   host_search_log_result(h, &h->search.result, source);
   h->redraw_needed = 1;
 }
@@ -280,9 +371,12 @@ void host_search_log_status(Host *h, const char *source) {
   char esc_path[512];
   const char *kind = "";
   const char *status = "idle";
+  int view_active = host_search_active(h);
 
   if (h->host_prompt_active)
     kind = h->host_prompt_kind;
+  else if (view_active)
+    kind = "search-results";
   if (h->search.have_result) {
     if (!r->ok)
       status = "error";
@@ -301,7 +395,7 @@ void host_search_log_status(Host *h, const char *source) {
          "scan_truncated=%d selection=%d mode=%s path=\"%s\" "
          "case_sensitive=%d limit=%d timeout_ms=%d query_len=%zu "
          "query_set=%d source=%s\n",
-         h->host_prompt_active, kind, h->search.in_flight,
+         h->host_prompt_active || view_active, kind, h->search.in_flight,
          h->svc ? service_client_workspace_search_pending(h->svc) : 0,
          h->search.have_result,
          h->search.have_result ? r->ok : 0, status,
@@ -384,6 +478,7 @@ int host_search_start(Host *h, const char *source) {
                ae->title);
   }
   host_search_history_add(h, h->search.kind, h->search.query);
+  (void)host_search_open_result_view(h, source);
   err[0] = '\0';
   {
     const char *scope = "files";
@@ -420,7 +515,6 @@ int host_search_start(Host *h, const char *source) {
     h->search.have_result = 1;
     h->search.in_flight = 0;
     h->search.request_id_str[0] = '\0';
-    host_prompt_open(h, "search-results", "", "", "", "");
     host_search_log_result(h, &h->search.result, source);
     return 0;
   }
@@ -447,7 +541,6 @@ int host_search_start(Host *h, const char *source) {
            source ? source : "");
   }
   fflush(stdout);
-  host_prompt_open(h, "search-results", "", "", "", "");
   h->redraw_needed = 1;
   return 1;
 }
@@ -460,13 +553,10 @@ void host_search_open_prompt_kind(Host *h, int kind, int regex, int recurse,
 
   if (!h || !h->svc)
     return;
-  if (h->host_prompt_active) {
-    if (strcmp(h->host_prompt_kind, "search-results") == 0) {
-      if (h->search.in_flight)
-        (void)host_search_cancel_inflight(h, source ? source : "open");
-    }
+  if (h->host_prompt_active)
     host_prompt_clear(h, "cancel");
-  }
+  if (host_search_active(h) && h->search.in_flight)
+    (void)host_search_cancel_inflight(h, source ? source : "open");
   h->search.kind = kind;
   h->search.prompt_regex = regex ? 1 : 0;
   h->search.regex = regex ? 1 : 0;
@@ -583,6 +673,11 @@ void host_search_cancel_ui(Host *h, const char *source) {
     ok = host_search_cancel_inflight(h, source);
   if (h->host_prompt_active)
     host_prompt_clear(h, "cancel");
+  else if (host_search_active(h))
+    snprintf(kind, sizeof(kind), "%s", "search-results");
+  if (host_search_active(h))
+    host_builtin_close_ui(h, HOST_SPECIAL_VIEW_SEARCH,
+                          source ? source : "key", "close");
   h->search.query[0] = '\0';
   printf("info search_cancel kind=%s in_flight=%d ok=%d source=%s\n",
          kind, was_in_flight, ok, source ? source : "");
@@ -615,9 +710,10 @@ void host_search_move(Host *h, int delta, const char *event) {
   if (sel >= count)
     sel = count - 1;
   h->search.selection = sel;
+  host_search_ensure_visible(h);
   printf("info search_select action=%s index=%d count=%d event=%s\n",
-         delta > 0 ? "next" : (delta < 0 ? "prev" : "move"), sel, count,
-         event ? event : "");
+         delta > 0 ? "next" : (delta < 0 ? "prev" : "move"),
+         h->search.selection, count, event ? event : "");
   fflush(stdout);
   h->redraw_needed = 1;
 }
@@ -644,8 +740,9 @@ void host_search_select_index(Host *h, int index, const char *event) {
   if (sel >= count)
     sel = count - 1;
   h->search.selection = sel;
+  host_search_ensure_visible(h);
   printf("info search_select action=select index=%d count=%d event=%s\n",
-         sel, count, event ? event : "");
+         h->search.selection, count, event ? event : "");
   fflush(stdout);
   h->redraw_needed = 1;
 }
@@ -670,9 +767,6 @@ int host_search_rerun(Host *h, const char *source) {
     fflush(stdout);
     return 0;
   }
-  if (h->host_prompt_active &&
-      strcmp(h->host_prompt_kind, "search-results") == 0)
-    host_prompt_clear(h, "cancel");
   (void)host_search_start(h, source ? source : "rerun");
   printf("info search_rerun ok=1 kind=%s source=%s\n",
          h->search.kind == HOST_SEARCH_KIND_FILES
@@ -898,6 +992,419 @@ int host_search_open_selected_other(Host *h, const char *source) {
   return response_ok ? 1 : 0;
 }
 
+
+static const char *host_search_state_note(const Host *h, int count) {
+  const ServiceSearchResult *r = h ? &h->search.result : NULL;
+
+  if (!h || !r)
+    return "";
+  if (h->search.in_flight && !h->search.have_result)
+    return "  (searching...)";
+  if (!h->search.have_result)
+    return "";
+  if (!r->ok)
+    return (r->code[0] && strcmp(r->code, "invalid_request") == 0)
+               ? "  (invalid pattern)" : "  (search failed)";
+  if (r->timed_out)
+    return "  (timed out)";
+  if (r->cancelled)
+    return "  (cancelled)";
+  if (count <= 0)
+    return "  (no matches)";
+  if (r->truncated || r->per_file_capped || r->scan_truncated)
+    return "  (truncated)";
+  return "";
+}
+
+void host_search_status_text(Host *h, char *out, size_t cap, int log_safe) {
+  const ServiceSearchResult *r;
+  const char *path;
+  const char *state;
+  char qbuf[1100];
+  int count;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!h)
+    return;
+  r = &h->search.result;
+  path = h->search.path[0] ? h->search.path : ".";
+  count = h->search.have_result && r->ok ? r->n_matches : 0;
+  state = host_search_state_note(h, count);
+  if (log_safe)
+    snprintf(qbuf, sizeof(qbuf), "%s",
+             h->search.query[0] ? "<redacted>" : "");
+  else
+    snprintf(qbuf, sizeof(qbuf), "%.1099s", h->search.query);
+  if (h->search.kind == HOST_SEARCH_KIND_BUFFERS) {
+    if (qbuf[0])
+      snprintf(out, cap, "Host prompt [search-results]: %s  Search Buffers%s",
+               qbuf, state);
+    else
+      snprintf(out, cap, "Host prompt [search-results]: Search Buffers%s",
+               state);
+  }
+  else if (h->search.kind == HOST_SEARCH_KIND_LINES) {
+    if (qbuf[0])
+      snprintf(out, cap, "Host prompt [search-results]: %s  Search Lines%s",
+               qbuf, state);
+    else
+      snprintf(out, cap, "Host prompt [search-results]: Search Lines%s",
+               state);
+  }
+  else if (qbuf[0])
+    snprintf(out, cap, "Host prompt [search-results]: %s  in %s%s", qbuf,
+             path, state);
+  else
+    snprintf(out, cap, "Host prompt [search-results]: in %s%s", path,
+             state);
+}
+
+void host_search_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
+                           int x0, int y0, int x1, int y1, int content_y0,
+                           int content_rows, int has_tabs, int focused) {
+  const HostPalette *pal = host_palette(h);
+  const ServiceSearchResult *r = &h->search.result;
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int count = h->search.have_result && r->ok ? r->n_matches : 0;
+  int content_bottom;
+  int list_rows;
+  int row = 0;
+  int sel = h->search.selection;
+  int top;
+  int i;
+  char header[1600];
+  const char *query = h->search.query[0] ? h->search.query : "";
+  const char *path = h->search.path[0] ? h->search.path : ".";
+  const char *state = host_search_state_note(h, count);
+
+  (void)p;
+  (void)y0;
+  (void)has_tabs;
+  (void)focused;
+  if (!h || !host_search_active(h) || !b)
+    return;
+  content_bottom = content_y0 + content_rows * h->line_h;
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (content_bottom <= content_y0 || x1 <= x0)
+    return;
+  if (h->search.kind == HOST_SEARCH_KIND_BUFFERS)
+    snprintf(header, sizeof(header), "Search Buffers: %.300s%s", query, state);
+  else if (h->search.kind == HOST_SEARCH_KIND_LINES)
+    snprintf(header, sizeof(header), "Search Lines: %.300s%s", query, state);
+  else if (query[0])
+    snprintf(header, sizeof(header), "Search: %s  in %.200s%s", query, path,
+             state);
+  else
+    snprintf(header, sizeof(header), "Search: in %.200s%s", path, state);
+  draw_text_run(h, b, header, strlen(header), (double)(x0 + 4 * s),
+                (double)content_y0 + (double)h->ascent_px, x0, content_y0,
+                x1, content_bottom, pal->text_emph, 0);
+  row = 1;
+  list_rows = content_rows > 1 ? content_rows - 1 : 0;
+  if (!h->search.have_result || !r->ok || count <= 0) {
+    const char *msg = NULL;
+
+    if (h->search.in_flight && !h->search.have_result)
+      msg = "(searching...)";
+    else if (h->search.have_result && !r->ok)
+      msg = "(search failed)";
+    else if (h->search.have_result && count <= 0)
+      msg = "(no matches)";
+    if (msg && list_rows > 0) {
+      int row_y = content_y0 + row * h->line_h;
+
+      if (row_y + h->line_h <= content_bottom)
+        draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 4 * s),
+                      (double)row_y + (double)h->ascent_px, x0, row_y, x1,
+                      row_y + h->line_h, pal->text_dim, 0);
+    }
+    return;
+  }
+  if (list_rows <= 0)
+    return;
+  if (sel < 0)
+    sel = 0;
+  if (sel >= count)
+    sel = count - 1;
+  top = h->search.scroll_top;
+  if (sel < top)
+    top = sel;
+  else if (sel >= top + list_rows)
+    top = sel - list_rows + 1;
+  if (top < 0)
+    top = 0;
+  if (top > count - 1)
+    top = count - 1;
+  for (i = top; i < count; i++) {
+    const ServiceSearchMatch *m = &r->matches[i];
+    int row_y = content_y0 + row * h->line_h;
+    char line[8192];
+    double baseline;
+
+    if (row >= content_rows || row_y + h->line_h > content_bottom)
+      break;
+    if (i == sel)
+      buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + h->line_h,
+                     pal->overlay_selected_bg);
+    if (h->search.kind == HOST_SEARCH_KIND_BUFFERS)
+      snprintf(line, sizeof(line), "%s:%d: %s%s",
+               m->name && m->name[0] ? m->name
+                                      : (m->path ? m->path : ""),
+               m->line > 0 ? m->line : 1,
+               m->text ? m->text : "",
+               m->line_truncated ? " [truncated]" : "");
+    else if (h->search.kind == HOST_SEARCH_KIND_LINES)
+      snprintf(line, sizeof(line), "%d: %s%s",
+               m->line > 0 ? m->line : 1,
+               m->text ? m->text : "",
+               m->line_truncated ? " [truncated]" : "");
+    else
+      snprintf(line, sizeof(line), "%s:%d:%d: %s%s",
+               m->path ? m->path : "", m->line > 0 ? m->line : 1,
+               m->col > 0 ? m->col : 1, m->text ? m->text : "",
+               m->line_truncated ? " [truncated]" : "");
+    baseline = (double)row_y + (double)h->ascent_px;
+    draw_text_run(h, b, line, strlen(line), (double)(x0 + 4 * s), baseline,
+                  x0, row_y, x1, row_y + h->line_h, pal->text_emph, 0);
+    row++;
+  }
+}
+
+int host_search_hit_at(Host *h, double lx, double ly, int *out_index) {
+  const ServiceView *v;
+  const ServicePane *p;
+  int s;
+  int bx;
+  int by;
+  int x0;
+  int x1;
+  int y0;
+  int y1;
+  int content_y0;
+  int content_bottom;
+  int content_rows;
+  int row;
+  int count;
+  int index;
+
+  if (out_index)
+    *out_index = -1;
+  if (!h || !host_search_active(h) || !h->svc)
+    return 0;
+  v = service_client_view(h->svc);
+  p = host_special_pane_at(h, lx, ly, NULL);
+  if (!v || !p || h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(lx * (double)s);
+  by = (int)(ly * (double)s);
+  x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+  x1 = h->margin_px +
+       (int)llround((double)(p->x + p->cols) * h->cell_w);
+  y0 = h->content_top + p->y * h->line_h;
+  y1 = h->content_top + (p->y + p->rows) * h->line_h;
+  if (x0 < 0)
+    x0 = 0;
+  if (x1 > h->width * s)
+    x1 = h->width * s;
+  if (y0 < h->content_top)
+    y0 = h->content_top;
+  if (y1 > h->status_top)
+    y1 = h->status_top;
+  content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
+  content_rows = host_pane_content_rows(h, p);
+  if (content_rows < 1)
+    content_rows = 1;
+  content_bottom = content_y0 + content_rows * h->line_h;
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (bx < x0 || bx >= x1 || by < content_y0 || by >= content_bottom)
+    return 0;
+  row = (by - content_y0) / h->line_h;
+  if (row < 0 || row >= content_rows)
+    return 0;
+  if (row == 0)
+    return 1;
+  count = h->search.have_result && h->search.result.ok
+              ? h->search.result.n_matches : 0;
+  index = h->search.scroll_top + row - 1;
+  if (out_index && index >= 0 && index < count)
+    *out_index = index;
+  return 1;
+}
+
+int host_search_pointer_click(Host *h, double lx, double ly) {
+  int idx = -1;
+  int count;
+  int consumed;
+  const char *reason = "row";
+
+  if (!h || !host_search_active(h))
+    return 0;
+  count = h->search.have_result && h->search.result.ok
+              ? h->search.result.n_matches : 0;
+  consumed = host_search_hit_at(h, lx, ly, &idx);
+  if (!consumed) {
+    reason = "outside";
+    printf("info prompt_pointer kind=search-results action=noop "
+           "source=pointer row=-1 index=-1 count=%d reason=%s\n",
+           count, reason);
+    fflush(stdout);
+    h->redraw_needed = 1;
+    return 0;
+  }
+  if (count <= 0) {
+    reason = (h->search.in_flight && !h->search.have_result) ? "pending"
+             : (h->search.have_result ? "no_match" : "empty");
+    printf("info prompt_pointer kind=search-results action=noop "
+           "source=pointer row=1 index=-1 count=0 reason=%s\n", reason);
+    fflush(stdout);
+    h->redraw_needed = 1;
+    return 1;
+  }
+  if (idx < 0) {
+    const ServicePane *p = host_special_pane_at(h, lx, ly, NULL);
+    int row = -1;
+
+    if (p && h->line_h > 0) {
+      int y0 = h->content_top + p->y * h->line_h;
+      int content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
+
+      row = ((int)(ly * (double)(h->scale > 0 ? h->scale : 1)) -
+             content_y0) / h->line_h;
+    }
+    reason = row <= 0 ? "header" : "blank";
+    printf("info prompt_pointer kind=search-results action=noop "
+           "source=pointer row=%d index=-1 count=%d reason=%s\n", row, count,
+           reason);
+    fflush(stdout);
+    h->redraw_needed = 1;
+    return 1;
+  }
+  {
+    const ServicePane *p = host_special_pane_at(h, lx, ly, NULL);
+    int row = -1;
+
+    if (p && h->line_h > 0) {
+      int y0 = h->content_top + p->y * h->line_h;
+      int content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
+
+      row = ((int)(ly * (double)(h->scale > 0 ? h->scale : 1)) -
+             content_y0) / h->line_h;
+    }
+    printf("info prompt_pointer kind=search-results action=activate "
+           "source=pointer row=%d index=%d count=%d reason=row\n", row, idx,
+           count);
+    fflush(stdout);
+  }
+  host_search_select_index(h, idx, "pointer");
+  (void)host_search_open_selected(h, "pointer");
+  return 1;
+}
+
+int host_search_scroll_by(Host *h, int delta, const char *source) {
+  int count;
+  int before;
+  int before_sel;
+
+  if (!h || !host_search_active(h) || delta == 0)
+    return 0;
+  count = h->search.have_result && h->search.result.ok
+              ? h->search.result.n_matches : 0;
+  if (count <= 0)
+    return 0;
+  before = h->search.scroll_top;
+  before_sel = h->search.selection;
+  h->search.selection += delta;
+  if (h->search.selection < 0)
+    h->search.selection = 0;
+  if (h->search.selection >= count)
+    h->search.selection = count - 1;
+  host_search_ensure_visible(h);
+  printf("info search_select action=%s index=%d count=%d event=%s\n",
+         delta > 0 ? "next" : "prev", h->search.selection, count,
+         source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return h->search.selection != before_sel ||
+         h->search.scroll_top != before;
+}
+
+int host_search_page_key(Host *h, const char *seq, const char *source) {
+  int body;
+  int dir;
+
+  if (!host_search_active(h) || !seq || !seq[0])
+    return 0;
+  if (strcmp(seq, "C-l") == 0)
+    return 1;
+  dir = host_display_page_key_dir(seq);
+  if (dir == 0)
+    return 0;
+  body = host_search_body_rows(h);
+  if (body > 1)
+    body--;
+  if (body < 1)
+    body = 1;
+  (void)host_search_scroll_by(h, dir > 0 ? body : -body,
+                              source ? source : "key");
+  return 1;
+}
+
+int host_search_key(Host *h, const char *seq) {
+  if (!h || !host_search_active(h) || !seq)
+    return 0;
+  if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0) {
+    (void)host_search_open_selected(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "o") == 0) {
+    (void)host_search_open_selected_other(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "g") == 0) {
+    (void)host_search_rerun(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Escape") == 0 || strcmp(seq, "C-g") == 0) {
+    host_search_cancel_ui(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Down") == 0 || strcmp(seq, "j") == 0 ||
+      strcmp(seq, "C-n") == 0 || strcmp(seq, "n") == 0) {
+    host_search_move(h, 1, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Up") == 0 || strcmp(seq, "k") == 0 ||
+      strcmp(seq, "C-p") == 0 || strcmp(seq, "p") == 0) {
+    host_search_move(h, -1, "key");
+    return 1;
+  }
+  if (host_search_page_key(h, seq, "key"))
+    return 1;
+  if (strcmp(seq, "Home") == 0 || strcmp(seq, "A-<") == 0) {
+    host_search_select_index(h, 0, "key");
+    return 1;
+  }
+  if (strcmp(seq, "End") == 0 || strcmp(seq, "A->") == 0) {
+    host_search_select_index(h, 0x7fffffff, "key");
+    return 1;
+  }
+  host_key_empty(h, seq, "key");
+  return 1;
+}
+
+int host_search_text(Host *h, const char *text) {
+  if (!h || !host_search_active(h))
+    return 0;
+  if (text && text[0] && !text[1])
+    return host_search_key(h, text);
+  host_key_empty(h, text && text[0] ? text : "<text>", "text");
+  return 1;
+}
 
 /* ---------- todo 068 workspace-symbol and references overlays ---------- */
 
@@ -7088,10 +7595,20 @@ static void host_buffers_fill_row(const ServiceViewEntry *e,
     host_buffers_copy_safe(r->kind, sizeof(r->kind), "editable");
   }
   else if (host_builtin_entry_kind(e) != HOST_SPECIAL_VIEW_NONE) {
-    mode = "View";
-    icon = 'V';
-    path = "";
-    name = e->title ? e->title : name;
+    int bk = host_builtin_entry_kind(e);
+
+    if (bk == HOST_SPECIAL_VIEW_SEARCH) {
+      mode = "Search";
+      icon = 'S';
+      path = "";
+      name = "Search";
+    }
+    else {
+      mode = "View";
+      icon = 'V';
+      path = "";
+      name = e->title ? e->title : name;
+    }
     r->modified = 0;
     host_buffers_copy_safe(r->kind, sizeof(r->kind), "builtin");
   }
@@ -7276,6 +7793,8 @@ int host_special_kind_for_surface(const char *surface) {
     return HOST_SPECIAL_VIEW_MESSAGES;
   if (strcmp(surface, "vc") == 0)
     return HOST_SPECIAL_VIEW_VC;
+  if (strcmp(surface, "search") == 0)
+    return HOST_SPECIAL_VIEW_SEARCH;
   if (strcmp(surface, "docker") == 0)
     return HOST_SPECIAL_VIEW_DOCKER;
   if (strcmp(surface, "docker-details") == 0)
@@ -7309,6 +7828,8 @@ const char *host_special_surface_for_kind(int kind) {
     return "messages";
   case HOST_SPECIAL_VIEW_VC:
     return "vc";
+  case HOST_SPECIAL_VIEW_SEARCH:
+    return "search";
   case HOST_SPECIAL_VIEW_DOCKER:
     return "docker";
   case HOST_SPECIAL_VIEW_DOCKER_DETAILS:
@@ -7657,6 +8178,9 @@ void host_special_sync_ui(Host *h) {
     case HOST_SPECIAL_VIEW_VC:
       HOST_SYNC_BUILTIN_SCROLL(h->vc.scroll_top);
       break;
+    case HOST_SPECIAL_VIEW_SEARCH:
+      HOST_SYNC_BUILTIN_SCROLL(h->search.scroll_top);
+      break;
     case HOST_SPECIAL_VIEW_DOCKER:
       HOST_SYNC_BUILTIN_SCROLL(h->docker.scroll);
       break;
@@ -7698,6 +8222,8 @@ static int host_builtin_host_scroll(Host *h, int kind) {
     return h->messages.scroll;
   case HOST_SPECIAL_VIEW_VC:
     return h->vc.scroll_top;
+  case HOST_SPECIAL_VIEW_SEARCH:
+    return h->search.scroll_top;
   case HOST_SPECIAL_VIEW_DOCKER:
     return h->docker.scroll;
   case HOST_SPECIAL_VIEW_DOCKER_DETAILS:
@@ -7850,6 +8376,8 @@ void host_builtin_close_ui(Host *h, int kind, const char *source,
   drop_tab = was_focused && host_builtin_close_would_drop_tab(h, view_id);
   if (kind == HOST_SPECIAL_VIEW_VC)
     h->vc_return_focus[0] = '\0';
+  if (kind == HOST_SPECIAL_VIEW_SEARCH && h->search.in_flight)
+    (void)host_search_cancel_inflight(h, source ? source : "close");
   if (h->special.active && h->special.kind == kind) {
     h->builtin_hard_close = 1;
     host_special_close_ui(h, source ? source : "key",
@@ -8533,6 +9061,11 @@ static const ServicePane *host_buffers_target_pane(Host *h) {
 }
 
 
+static int host_buffers_prompt_row(const Host *h) {
+  return h && host_buffers_active(h) && h->buflist.filter_edit ? 1 : 0;
+}
+
+
 static int host_buffers_body_rows(Host *h) {
   const ServicePane *p = host_buffers_target_pane(h);
   int rows;
@@ -8541,6 +9074,8 @@ static int host_buffers_body_rows(Host *h) {
     rows = host_pane_content_rows(h, p);
   else
     rows = h ? host_local_content_rows(h) : 1;
+  if (host_buffers_prompt_row(h) && rows > 1)
+    rows--;
   if (rows < 1)
     rows = 1;
   return rows;
@@ -8825,6 +9360,13 @@ void host_special_close_ui(Host *h, const char *source,
     host_options_close_ui(h, source, action);
   else if (host_messages_active(h))
     host_messages_close_ui(h, source, action);
+  else if (host_search_active(h)) {
+    h->special.active = 0;
+    h->special.kind = HOST_SPECIAL_VIEW_NONE;
+    host_special_clear_panes(h);
+    h->pending_prefix[0] = '\0';
+    h->redraw_needed = 1;
+  }
   else if (host_man_active(h)) {
     if (action && strcmp(action, "bury") == 0)
       host_man_bury_ui(h, source);
@@ -9721,6 +10263,11 @@ int host_buffers_hit_at(Host *h, double lx, double ly,
   row = (by - content_y0) / h->line_h;
   if (row < 0 || row >= content_rows)
     return 0;
+  if (host_buffers_prompt_row(h)) {
+    if (row == 0)
+      return 1;
+    row--;
+  }
   count = host_buffers_collect(h, rows, HOST_BUFFERS_MAX_ROWS, &total,
                                &truncated);
   index = h->buflist.scroll + row;
@@ -9809,6 +10356,10 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
   int total = 0;
   int truncated = 0;
   int content_bottom;
+  int prompt_row;
+  int list_y0;
+  int list_rows;
+  int list_bottom;
   int row;
   int i;
 
@@ -9823,18 +10374,68 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
     content_bottom = y1;
   if (content_bottom <= content_y0 || x1 <= x0)
     return;
+  prompt_row = host_buffers_prompt_row(h) && content_rows > 0 ? 1 : 0;
+  list_y0 = content_y0 + prompt_row * h->line_h;
+  list_rows = content_rows - prompt_row;
+  if (list_rows < 0)
+    list_rows = 0;
+  list_bottom = list_y0 + list_rows * h->line_h;
+  if (list_bottom > content_bottom)
+    list_bottom = content_bottom;
+  if (prompt_row) {
+    HostColor fill = pal->prompt_bg;
+    char prompt_text[HOST_BUFFERS_FILTER_CAP + 64];
+    int label_cols;
+    int filter_cols;
+    double baseline = (double)content_y0 + (double)h->ascent_px;
+
+    if (fill.r == pal->background.r && fill.g == pal->background.g &&
+        fill.b == pal->background.b)
+      fill = pal->status_bg;
+    buf_fill_color(b, x0, content_y0, x1,
+                   content_y0 + h->line_h < content_bottom
+                       ? content_y0 + h->line_h : content_bottom,
+                   fill);
+    host_ui_text_log(h, "buffers-prompt",
+                     h->buflist.prompt_mode ? "Switch to Buffer"
+                                            : "Buffers Filter");
+    snprintf(prompt_text, sizeof(prompt_text), "%s%s",
+             h->buflist.prompt_mode ? "Switch to Buffer: " : "Filter: ",
+             h->buflist.filter);
+    draw_text_run(h, b, prompt_text, strlen(prompt_text),
+                  (double)(x0 + 4 * s), baseline, x0, content_y0, x1,
+                  content_y0 + h->line_h < content_bottom
+                      ? content_y0 + h->line_h : content_bottom,
+                  pal->text_emph, 0);
+    label_cols = display_width_segment(
+        h->buflist.prompt_mode ? "Switch to Buffer: " : "Filter: ",
+        strlen(h->buflist.prompt_mode ? "Switch to Buffer: " : "Filter: "),
+        NULL);
+    filter_cols = display_width_segment(h->buflist.filter,
+                                        strlen(h->buflist.filter), NULL);
+    {
+      double cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
+      int cx = x0 + 4 * s + (int)llround((double)(label_cols + filter_cols) * cw);
+      int cy0 = content_y0 + 2 * s;
+      int cy1 = content_y0 + h->line_h - 2 * s;
+
+      if (cx + 2 * s <= x1 && cy1 > cy0 && cy1 <= content_bottom)
+        buf_fill_color(b, cx, cy0, cx + 2 * s, cy1, pal->cursor);
+    }
+  }
   if (count <= 0) {
     const char *msg = h->buflist.filter[0] ? "(no matching buffers)"
                                            : "(no buffers)";
 
-    draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 4 * s),
-                  (double)content_y0 + (double)h->ascent_px, x0,
-                  content_y0, x1, content_bottom, pal->text_dim, 0);
+    if (list_rows > 0)
+      draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 4 * s),
+                    (double)list_y0 + (double)h->ascent_px, x0, list_y0,
+                    x1, list_bottom, pal->text_dim, 0);
     return;
   }
-  for (row = 0; row < content_rows; row++) {
+  for (row = 0; row < list_rows; row++) {
     int idx = h->buflist.scroll + row;
-    int row_y = content_y0 + row * h->line_h;
+    int row_y = list_y0 + row * h->line_h;
     char suffix[HOST_BUFFERS_MODE_CAP + HOST_BUFFERS_NAME_CAP +
                 HOST_BUFFERS_PATH_CAP + 40];
     double baseline;
@@ -9872,8 +10473,8 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
                                                        : "  ";
 
       draw_text_run(h, b, marker_text, strlen(marker_text),
-                    (double)text_x, baseline, text_x, content_y0, text_x1,
-                    content_bottom, fg, 0);
+                    (double)text_x, baseline, text_x, list_y0, text_x1,
+                    list_bottom, fg, 0);
     }
     if (icon_size < 6)
       icon_size = 6;
@@ -9888,15 +10489,15 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
       draw_text_run(h, b, "\xf0\x9f\x8c\x8a", 4,
                     (double)text_x +
                         (double)(marker_cols + gap_cols) * h->cell_w,
-                    baseline, text_x, content_y0, text_x1, content_bottom, fg,
+                    baseline, text_x, list_y0, text_x1, list_bottom, fg,
                     0);
     }
     else {
       host_draw_mode_icon(h, b, rows[i].icon_kind, rows[i].icon_name,
                           rows[i].icon_badge[0] ? rows[i].icon_badge : NULL,
                           icon_x, row_y + (h->line_h - icon_size) / 2,
-                          icon_size, s, fg, text_x, content_y0, text_x1,
-                          content_bottom);
+                          icon_size, s, fg, text_x, list_y0, text_x1,
+                          list_bottom);
     }
     snprintf(suffix, sizeof(suffix), "%-8.8s  %-22.22s  %s",
              rows[i].mode, rows[i].name, rows[i].path);
@@ -9904,7 +10505,7 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
                   (double)text_x +
                       (double)(marker_cols + gap_cols + icon_cols +
                                gap_cols) * h->cell_w,
-                  baseline, text_x, content_y0, text_x1, content_bottom, fg,
+                  baseline, text_x, list_y0, text_x1, list_bottom, fg,
                   0);
     (void)icon_x;
   }
@@ -14689,6 +15290,11 @@ void host_builtin_selection_sync_ui(Host *h, int kind) {
     snprintf(selected, sizeof(selected), "%s",
              h->vc.action[0] ? h->vc.action : "vc");
     break;
+  case HOST_SPECIAL_VIEW_SEARCH:
+    cursor = h->search.scroll_top;
+    line_count = h->search.have_result && h->search.result.ok
+                     ? h->search.result.n_matches + 1 : 1;
+    break;
   case HOST_SPECIAL_VIEW_DOCKER:
     cursor = h->docker.selection >= 0 ? h->docker.selection : 0;
     line_count = h->docker.n_rows;
@@ -16249,6 +16855,10 @@ int host_builtin_scrollbar_geom(Host *h, int kind, const ServicePane *p,
     total = host_buffers_collect(h, rows, HOST_BUFFERS_MAX_ROWS, &all,
                                  &truncated);
     scroll = h->svc && p ? p->first_line : h->buflist.scroll;
+    if (host_buffers_prompt_row(h) && content_rows > 1) {
+      sb_y0 = content_y0 + h->line_h;
+      visible = content_rows - 1;
+    }
     break;
   }
   case HOST_SPECIAL_VIEW_OPTIONS:
@@ -16263,6 +16873,18 @@ int host_builtin_scrollbar_geom(Host *h, int kind, const ServicePane *p,
     total = h->msglog.count;
     scroll = h->svc && p ? p->first_line : h->messages.scroll;
     break;
+  case HOST_SPECIAL_VIEW_SEARCH: {
+    int matches = h->search.have_result && h->search.result.ok
+                      ? h->search.result.n_matches : 0;
+
+    total = matches + 1;
+    scroll = h->svc && p ? p->first_line : h->search.scroll_top;
+    if (content_rows > 1) {
+      sb_y0 = content_y0 + h->line_h;
+      visible = content_rows - 1;
+    }
+    break;
+  }
   case HOST_SPECIAL_VIEW_SAMPLES: {
     char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
 
@@ -16379,6 +17001,8 @@ int host_builtin_scrollbar_apply(Host *h, int kind, const char *pane,
     return host_describe_bindings_scroll_by(h, delta, src);
   case HOST_SPECIAL_VIEW_BUFFERS:
     return host_buffers_scroll_by(h, delta, src);
+  case HOST_SPECIAL_VIEW_SEARCH:
+    return host_search_scroll_by(h, delta, src);
   case HOST_SPECIAL_VIEW_MESSAGES:
     return host_messages_scroll_by(h, delta, src);
   case HOST_SPECIAL_VIEW_OPTIONS:

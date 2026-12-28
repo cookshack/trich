@@ -47,6 +47,7 @@ const (
 	builtinSurfaceDescribeBindings = "describe-bindings"
 	builtinSurfaceMessages         = "messages"
 	builtinSurfaceVC               = "vc"
+	builtinSurfaceSearch           = "search"
 	builtinSurfaceTestBuf          = "test-buf"
 	builtinSurfaceCodeSessions     = "code-sessions"
 
@@ -81,6 +82,7 @@ var builtinSurfaceOrder = []string{
 	builtinSurfaceDescribeBindings,
 	builtinSurfaceMessages,
 	builtinSurfaceVC,
+	builtinSurfaceSearch,
 	builtinSurfaceTestBuf,
 	builtinSurfaceCodeSessions,
 }
@@ -96,6 +98,7 @@ var builtinSurfaceSpecs = map[string]builtinSurfaceSpec{
 	builtinSurfaceDescribeBindings: {Surface: builtinSurfaceDescribeBindings, Title: "Key Bindings", RestorePolicy: builtinRestoreIdentity},
 	builtinSurfaceMessages:         {Surface: builtinSurfaceMessages, Title: "Messages", RestorePolicy: builtinRestoreCleared},
 	builtinSurfaceVC:               {Surface: builtinSurfaceVC, Title: "VC", RestorePolicy: builtinRestoreCleared},
+	builtinSurfaceSearch:           {Surface: builtinSurfaceSearch, Title: "Search", RestorePolicy: builtinRestoreCleared},
 	builtinSurfaceTestBuf:          {Surface: builtinSurfaceTestBuf, Title: "Test Buf", RestorePolicy: builtinRestoreIdentity},
 	builtinSurfaceCodeSessions:     {Surface: builtinSurfaceCodeSessions, Title: "Code Sessions", RestorePolicy: builtinRestoreIdentity},
 }

@@ -1355,6 +1355,7 @@ typedef enum {
   HOST_SPECIAL_VIEW_MAN,
   HOST_SPECIAL_VIEW_MESSAGES,
   HOST_SPECIAL_VIEW_VC,
+  HOST_SPECIAL_VIEW_SEARCH,
   HOST_SPECIAL_VIEW_SAMPLES,
   HOST_SPECIAL_VIEW_DOCKER,
   HOST_SPECIAL_VIEW_DOCKER_DETAILS,
@@ -3990,6 +3991,17 @@ void host_search_cancel_ui(Host *h, const char *source);
 void host_search_move(Host *h, int delta, const char *event);
 void host_search_select_index(Host *h, int index, const char *event);
 int host_search_open_selected(Host *h, const char *source);
+int host_search_active(const Host *h);
+int host_search_key(Host *h, const char *seq);
+int host_search_text(Host *h, const char *text);
+int host_search_page_key(Host *h, const char *seq, const char *source);
+int host_search_scroll_by(Host *h, int delta, const char *source);
+int host_search_hit_at(Host *h, double lx, double ly, int *out_index);
+int host_search_pointer_click(Host *h, double lx, double ly);
+void host_search_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
+                           int x0, int y0, int x1, int y1, int content_y0,
+                           int content_rows, int has_tabs, int focused);
+void host_search_status_text(Host *h, char *out, size_t cap, int log_safe);
 int host_man_parse_query(const char *text, char *page, size_t pagecap,
                                 char *section, size_t seccap,
                                 const char **reason);
