@@ -193,7 +193,7 @@ start_m_svc "$M1_RT" "$WORK" ctx-mounts1 "$M_DIR/svc1.out" "$M_DIR/svc1.err" \
   --opencode-container-timeout-ms 1000
 M1_SCRIPT="$M_DIR/script1.txt"
 cat >"$M1_SCRIPT" <<'SCRIPT'
-key C-x n
+command run code
 text Checklist One
 code-mounts list
 key Tab
@@ -251,10 +251,10 @@ function none(list, re, desc) {
   if (list.some(l => re.test(l)))
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
-// Step 1: C-x n fetches code-mounts and opens checklist with defaults 2/3.
+// Step 1: fresh `code` command fetches code-mounts and opens the checklist with defaults 2/3.
 one(step(1).reqs, /op=code-mounts /, 'step1 code-mounts request')
 none(step(1).reqs, /op=code-session /, 'step1 unexpected create')
-one(step(1).mounts, /action=open ok=1 source=key container=1 create_mode=container candidates=3 shown=3 defaults=2 selected=2 ro=1 truncated=0 prompt=code-new/, 'step1 open defaults/ro')
+one(step(1).mounts, /action=open ok=1 source=command container=1 create_mode=container candidates=3 shown=3 defaults=2 selected=2 ro=1 truncated=0 prompt=code-new/, 'step1 open defaults/ro')
 one(step(1).prompts, /kind=code-new target= session= text="" event=open$/, 'step1 prompt open')
 one(step(1).statuses, /Host prompt \[code-new\]: New session  \[mounts 2\/3 focus=title\]/, 'step1 status mounts 2/3 title focus')
 one(step(1).renders, /code_mounts_render active=1 kind=code-new theme=dark scale=1 .*count=3 selected=2 cursor=0 scroll=0 focus=title/, 'step1 render')

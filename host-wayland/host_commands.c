@@ -7981,10 +7981,14 @@ static HostCmdResult host_cmd_session_picker(Host *h, const char *arg) {
 }
 
 
-/* Trich `code`: focus an existing Code view directly or create a new Code
- * session with the default title/agent, never the title prompt. `new code
- * session` / C-x n keep the code-new prompt. Failures surface as Yell (via
- * host_send_window_request) and leave the existing pane/view untouched. */
+/* Trich `code`: focus an existing Code view for the active buffer's
+ * canonical cwd directly. When no Code view exists and the service offers
+ * per-buffer containers, open the same code-new prompt as Bred's fresh Code
+ * buffer so the mount checklist is shown before creating the session; on
+ * static/non-container services create directly with default title/agent.
+ * `new code session` / C-x n always open the prompt for an additional
+ * session. Failures surface as Yell (via host_send_window_request) and leave
+ * the existing pane/view untouched. */
 static HostCmdResult host_cmd_code(Host *h, const char *arg) {
   char session[160];
   char view[96];
@@ -8008,6 +8012,9 @@ static HostCmdResult host_cmd_code(Host *h, const char *arg) {
     host_say(h, "command", "Switched to Code buffer");
     return HOST_CMD_OK;
   }
+  if (service_client_has_offered(h->svc, "code-containers"))
+    return host_open_code_new_prompt(h, "command", "") ? HOST_CMD_OK
+                                                      : HOST_CMD_FAILED;
   {
     char extra[1024];
     char esc_a[256];
@@ -12581,9 +12588,9 @@ static const HostCommand host_commands[] = {
     host_cmd_messages, NULL, HOST_SURF_ALL },
   { "most recent agent", "Switch to the most recent Code agent", "",
     HOST_CTX_SERVICE, host_cmd_most_recent_agent, NULL, HOST_SURF_ALL },
-  { "code", "Open or create a Code buffer", "", HOST_CTX_SERVICE,
+  { "code", "Open this directory's Code buffer or start one (mount checklist when container-backed)", "", HOST_CTX_SERVICE,
     host_cmd_code, NULL, HOST_SURF_ALL },
-  { "new code session", "Create a new Code session (mount checklist when container-backed)", "C-x n",
+  { "new code session", "Start an additional Code session in this directory", "C-x n",
     HOST_CTX_SERVICE, host_cmd_code_new, NULL, HOST_SURF_ALL },
   { "new line", "Insert a plain newline without indentation or comment continuation",
     "C-j", HOST_CTX_SERVICE, host_cmd_edit, "new line", HOST_SURF_EDITABLE },

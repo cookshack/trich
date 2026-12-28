@@ -236,6 +236,7 @@ command run spell check word at point
 key A-$
 open-file miss.txt 1 1
 command run code
+key Enter
 command run spell check word at point
 open-file doc.md 1 1
 command run rich

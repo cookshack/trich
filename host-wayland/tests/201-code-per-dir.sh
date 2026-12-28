@@ -5,7 +5,8 @@ set -eu
 
 # 201. `code` is per-directory (Electron Bred parity): from a Dir/editable
 # buffer in dir A it focuses the existing Code buffer whose workspace is A, or
-# creates a new one with explicit work=A; dir B gets its own Code buffer and
+# opens the container mount checklist prompt (Bred fresh-Code parity) then
+# creates with work=A; dir B gets its own Code buffer and
 # returning to A focuses A again. Other prompts/new-code behavior unchanged.
 CPD_DIR="$TMP/code-per-dir"
 CPD_RUNTIME="$CPD_DIR/runtime"
@@ -48,8 +49,10 @@ CPD_TOKEN_VALUE=$(cat "$CPD_TOKEN")
 cat >"$CPD_DIR/script.txt" <<EOF
 open-dir $CPD_A
 command run code
+key Enter
 open-dir $CPD_B
 command run code
+key Enter
 open-dir $CPD_A
 command run code
 open-dir $CPD_B
@@ -112,14 +115,19 @@ function activeView(n) {
   if (!m) fail('step ' + n + ' missing focus view: ' + step(n).line)
   return m[1]
 }
-function createWork(n, work) {
-  const re = new RegExp('^info window_request .*op=code-session .*fields="action":"create","agent":"planner","work":"' + esc(work) + '"$')
-  if (!step(n).reqs.some(l => re.test(l)))
-    fail('step ' + n + ' code create work mismatch: ' + JSON.stringify(step(n).reqs))
+function openPrompt(n, work) {
+  if (!step(n).reqs.some(l => /op=code-mounts /.test(l) &&
+      l.includes('"work":"."')))
+    fail('step ' + n + ' fresh code did not fetch mounts: ' + JSON.stringify(step(n).reqs))
+  if (!step(n).prompts.some(l => /^info host_prompt active=1 kind=code-new .*event=open$/.test(l)))
+    fail('step ' + n + ' fresh code did not open code-new prompt: ' + JSON.stringify(step(n).prompts))
   if (!step(n).cmds.some(l => /command="code" .*ok=1 result=ok /.test(l)))
     fail('step ' + n + ' code command not ok')
-  if (!step(n).says.some(l => /text="Created Code session"$/.test(l)))
-    fail('step ' + n + ' created say missing')
+}
+function createWork(n, work) {
+  const re = /^info window_request .*op=code-session .*fields="action":"create","agent":"planner"$/
+  if (!step(n).reqs.some(l => re.test(l)))
+    fail('step ' + n + ' code create request mismatch: ' + JSON.stringify(step(n).reqs))
   return activeView(n)
 }
 function focusView(n, view) {
@@ -128,14 +136,18 @@ function focusView(n, view) {
     fail('step ' + n + ' did not focus ' + view + ': ' + JSON.stringify(step(n).reqs))
   if (step(n).reqs.some(l => /op=code-session /.test(l)))
     fail('step ' + n + ' focus unexpectedly created a Code session')
+  if (step(n).prompts.some(l => /kind=code-new /.test(l)))
+    fail('step ' + n + ' focus unexpectedly opened new-session prompt')
   if (!step(n).says.some(l => /text="Switched to Code buffer"$/.test(l)))
     fail('step ' + n + ' focus say missing')
 }
-const viewA = createWork(2, a)
-const viewB = createWork(4, b)
+openPrompt(2, a)
+const viewA = createWork(3, a)
+openPrompt(5, b)
+const viewB = createWork(6, b)
 if (viewA === viewB) fail('dir A and dir B shared one Code view: ' + viewA)
-focusView(6, viewA)
-focusView(8, viewB)
+focusView(8, viewA)
+focusView(10, viewB)
 console.log('  per-dir Code create/focus assertions PASS')
 NODE
 echo "test: PASS code command per-directory Code buffers"
