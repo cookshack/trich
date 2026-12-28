@@ -554,6 +554,55 @@ if grep -q '^info window_request .*op=code-session ' "$M_DIR/host-history.out"; 
   exit 1
 fi
 echo "test: 129 code-new mounts title initial history recall PASS"
+
+# Fresh `code` initial prompt placeholder: the ghost newest initial history is
+# visible; Enter with empty input submits it as both shortTitle and the initial
+# code-prompt (Bred placeholder submit), without reopening an empty prompt.
+mkdir -p "$WORK/fresh-prompt"
+M_PH="$M_DIR/script-placeholder-submit.txt"
+cat >"$M_PH" <<'SCRIPT'
+open-dir fresh-prompt
+command run code
+key Enter
+SCRIPT
+run_m_host "$M1_RT" "$WORK" "$M_PH" "$M_DIR/host-placeholder.out" "$M_DIR/host-placeholder.err" \
+  "$M_DIR/steps-placeholder" "$M_DIR/host-placeholder.ppm" \
+  --code-initial-history-file "$M_DIR/code-initial-history.txt"
+grep -q '^info host_prompt_placeholder active=1 kind=code-new present=1 len=11$' \
+  "$M_DIR/host-placeholder.out" || {
+  echo "test: 129 fresh code initial placeholder missing" >&2
+  grep '^info host_prompt_placeholder ' "$M_DIR/host-placeholder.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_prompt active=1 kind=code-new target= session= text="Saved Title" event=submit$' \
+  "$M_DIR/host-placeholder.out" || {
+  echo "test: 129 fresh code placeholder submit text missing" >&2
+  grep '^info host_prompt active=1 kind=code-new ' "$M_DIR/host-placeholder.out" >&2 || true
+  exit 1
+}
+grep -q '^info window_request .*op=code-session .*"action":"create","title":"Saved Title","agent":"planner".*"work":"\."' \
+  "$M_DIR/host-placeholder.out" || {
+  echo "test: 129 fresh code placeholder created shortTitle missing" >&2
+  grep '^info window_request .*op=code-session ' "$M_DIR/host-placeholder.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_code_initial_prompt action=send session=[^ ]* text_bytes=11 source=prompt ok=1 response_ok=1 code=$' \
+  "$M_DIR/host-placeholder.out" || {
+  echo "test: 129 fresh code placeholder initial prompt send missing" >&2
+  grep '^info host_code_initial_prompt ' "$M_DIR/host-placeholder.out" >&2 || true
+  exit 1
+}
+grep -q '^info window_request .*op=code-prompt .*fields="session":"[^"]*","text":"Saved Title"$' \
+  "$M_DIR/host-placeholder.out" || {
+  echo "test: 129 fresh code placeholder code-prompt request missing" >&2
+  grep '^info window_request .*op=code-prompt ' "$M_DIR/host-placeholder.out" >&2 || true
+  exit 1
+}
+if grep -q '^info host_prompt active=1 kind=code-prompt .*event=open$' "$M_DIR/host-placeholder.out"; then
+  echo "test: 129 fresh code placeholder reopened empty prompt" >&2
+  exit 1
+fi
+echo "test: 129 fresh code initial placeholder Enter submit PASS"
 stop_m_svc "$M1_RT"
 
 # ---- 2) Empty candidates: checklist visible as empty, confirm sends explicit [] ----

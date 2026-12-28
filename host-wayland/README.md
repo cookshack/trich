@@ -1488,29 +1488,34 @@ M5 host cockpit (M5-T3, pure service client):
   including while its mount checklist title input is focused) uses the
   **initial** history (`hist=initial`) for placeholder and
   `A-p`/`Up`/`C-p`/`A-n`/`Down`/`C-n` recall, and records its non-empty
-  submitted input in initial history (empty/default input and cancel add
-  nothing; mounts-list focus keeps Up/Down/C-p/C-n checklist navigation). A
-  freshly created Code buffer's main prompt uses the same **initial** history
-  until its first main prompt is submitted (cancel/reopen keeps the initial
-  history); after that first submit, later `code-prompt` calls on the same
-  session, all `code-steer` calls, subagent lanes and existing/restored Code
-  buffers use the **chat** history (`hist=chat`). A new session is marked
-  pending when created through `code-new`/fresh `code` and cleared on its
-  first non-empty `code-prompt` submit (including a denied service response).
-  Consecutive duplicate of the newest entry is ignored (`action=duplicate`).
-  `A-p`/`Up`/`C-p` recalls older, `A-n`/`Down`/`C-n` newer; the in-progress
-  draft is saved on first older move and restored when moving past newest;
-  reopening starts at the newest/draft cursor. When the prompt input is empty, a Bred-style dim ghost
+  submitted input in initial history (empty with no placeholder and cancel
+  add nothing; mounts-list focus keeps Up/Down/C-p/C-n checklist navigation).
+  A freshly created Code buffer's main prompt uses the same **initial**
+  history until its first main prompt is submitted (cancel/reopen keeps the
+  initial history); after that first submit, later `code-prompt` calls on the
+  same session, all `code-steer` calls, subagent lanes and existing/restored
+  Code buffers use the **chat** history (`hist=chat`). A new session is
+  marked pending when created through `code-new`/fresh `code` and cleared on
+  its first non-empty `code-prompt` submit (including a denied service
+  response). Consecutive duplicate of the newest entry is ignored
+  (`action=duplicate`). `A-p`/`Up`/`C-p` recalls older, `A-n`/`Down`/`C-n`
+  newer; the in-progress draft is saved on first older move and restored when
+  moving past newest; reopening starts at the newest/draft cursor. When the
+  prompt input is empty, a Bred-style dim ghost
   placeholder shows the newest entry from that prompt's selected history
   (initial prompt never shows chat entries and vice versa; hidden while
-  typing, never part of prompt text, selection, submit, or raw logs; empty
-  Enter still rejects with `empty_prompt`), logged only as bounded metadata
-  `host_prompt_placeholder active=1 kind=... present=0|1 len=N`. Submit trims
-  whitespace, rejects empty with `host_prompt_error ...
-  reason=empty_prompt` (no request, prompt stays open, no history add),
-  records trimmed non-empty text even if the service denies the request, then
-  clears the prompt/reset cursor; Escape/`C-g` cancel never adds entries or
-  corrupts history. Each global list persists across host restarts as one
+  typing), logged only as bounded metadata `host_prompt_placeholder active=1
+  kind=... present=0|1 len=N`. Bred placeholder submit: Enter on an empty
+  Code prompt (`code-new` fresh initial prompt/title, `code-prompt`,
+  `code-steer`) submits the visible placeholder as the submitted text
+  (copied into prompt text/history dedupe/request and escaped submit log);
+  for `code-prompt`/`code-steer`, whitespace-only input still trims to empty
+  and rejects with `host_prompt_error ... reason=empty_prompt` (no request,
+  prompt stays open, no history add), as does an empty prompt with no
+  placeholder; `code-new` whitespace-only or empty with no placeholder keeps
+  its existing empty-title default create. Submit records trimmed non-empty text even if the service denies
+  the request, then clears the prompt/reset cursor; Escape/`C-g` cancel never
+  adds entries or corrupts history. Each global list persists across host restarts as one
   prompt per line (mode 0600): chat at
   `$XDG_STATE_HOME/trich/code-history` (fallback
   `~/.local/state/trich/code-history`, overridable with `--code-history-file

@@ -161,8 +161,8 @@ grep -q '^info service_layout .*focus=view-5 .*active_view=view-5 active_kind=ex
   grep '^info service_layout ' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
-grep -q '^info service_layout .*focus=view-6 .*active_view=view-6 active_kind=external-stream active_title="Code: New session"' "$M6N_DIR/m6n.out" || {
-  echo "test: M6N empty-prompt default view layout/focus/title missing" >&2
+grep -q '^info service_layout .*focus=view-6 .*active_view=view-6 active_kind=external-stream active_title="Code: Key Session"' "$M6N_DIR/m6n.out" || {
+  echo "test: M6N placeholder-submit view layout/focus/title missing" >&2
   grep '^info service_layout ' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
@@ -181,8 +181,8 @@ grep -q '^info service_session .*id=ses_created_4 parent= lane=main lane_kind=ma
   grep '^info service_session ' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
-grep -q '^info service_session .*id=ses_created_5 parent= lane=main lane_kind=main .*view=view-6 title="New session"' "$M6N_DIR/m6n.out" || {
-  echo "test: M6N prompt default-title domain session missing" >&2
+grep -q '^info service_session .*id=ses_created_5 parent= lane=main lane_kind=main .*view=view-6 title="Key Session"' "$M6N_DIR/m6n.out" || {
+  echo "test: M6N prompt placeholder-title domain session missing" >&2
   grep '^info service_session ' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
@@ -260,15 +260,16 @@ req(10, /op=code-session .*fields="action":"create","agent":"planner"$/)
 stepLine(10, /focus=view-5 .*active_kind=external-stream active_title="Code: New session"/)
 status(10, /status: Code: New session  ses_created_4/)
 prompt(11, /kind=code-new .*text="" event=open$/)
-prompt(12, /kind=code-new .*text="" event=submit$/)
-req(12, /op=code-session .*fields="action":"create","agent":"planner"$/)
-stepLine(12, /focus=view-6 .*active_kind=external-stream active_title="Code: New session"/)
-status(12, /status: Code: New session  ses_created_5/)
+prompt(12, /kind=code-new .*text="Key Session" event=submit$/)
+req(12, /op=code-session .*fields="action":"create","title":"Key Session","agent":"planner"$/)
+req(12, /op=code-prompt .*"session":"ses_created_5","text":"Key Session"/)
+stepLine(12, /focus=view-6 .*active_kind=external-stream active_title="Code: Key Session"/)
+status(12, /status: Code: Key Session  ses_created_5/)
 prompt(13, /kind=code-prompt target=ses_created_5 session=ses_created_5 text="" event=open$/)
 prompt(14, /kind=code-prompt .*text="prompt new session" event=edit$/)
 prompt(15, /kind=code-prompt .*text="prompt new session" event=submit$/)
 req(15, /op=code-prompt .*"session":"ses_created_5","text":"prompt new session"/)
-stepLine(15, /response_ok=1 .*active_kind=external-stream active_title="Code: New session"/)
+stepLine(15, /response_ok=1 .*active_kind=external-stream active_title="Code: Key Session"/)
 NODE
 m6n_manifest >"$M6N_DIR/workspace.after"
 cmp -s "$M6N_DIR/workspace.before" "$M6N_DIR/workspace.after" || {

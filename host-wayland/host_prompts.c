@@ -8399,6 +8399,14 @@ int host_prompt_submit(Host *h) {
     int initial_prompt = h->host_prompt_mounts_initial_prompt;
     int mounts_active = host_prompt_code_mounts_active(h);
 
+    /* Bred code-new placeholder submit: empty input + visible ghost
+     * placeholder submits the placeholder text. Whitespace-only input stays
+     * explicit (it is not empty) and keeps its existing behavior. */
+    if (!h->host_prompt_text[0] && h->host_prompt_placeholder[0]) {
+      snprintf(h->host_prompt_text, sizeof(h->host_prompt_text), "%s",
+               h->host_prompt_placeholder);
+      h->host_prompt_cursor = strlen(h->host_prompt_text);
+    }
     {
       const char *ip = h->host_prompt_text;
       size_t in;
@@ -8526,6 +8534,15 @@ int host_prompt_submit(Host *h) {
     int response_ok;
     const char *code;
 
+    /* Bred Prompt placeholder: empty prompt + visible newest-history ghost
+     * submits that history entry on Enter; whitespace-only still trims to
+     * empty_prompt, and no placeholder keeps empty_prompt. */
+    if (!h->host_prompt_text[0] && h->host_prompt_placeholder[0]) {
+      snprintf(h->host_prompt_text, sizeof(h->host_prompt_text), "%s",
+               h->host_prompt_placeholder);
+      h->host_prompt_cursor = strlen(h->host_prompt_text);
+      s0 = h->host_prompt_text;
+    }
     while (*s0 == ' ' || *s0 == '\t' || *s0 == '\r' || *s0 == '\n')
       s0++;
     n = strlen(s0);

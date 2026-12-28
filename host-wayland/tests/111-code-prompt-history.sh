@@ -859,6 +859,7 @@ key Enter
 key A-p
 key Escape
 key C-x n
+key Space
 key Enter
 key Enter
 key A-p
@@ -912,8 +913,8 @@ function none(list, re, desc) {
   if (list.some(l => re.test(l)))
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
-if (Object.keys(steps).length !== 25)
-  fail('expected 25 initial-history steps, got ' + Object.keys(steps).length)
+if (Object.keys(steps).length !== 26)
+  fail('expected 26 initial-history steps, got ' + Object.keys(steps).length)
 // Regular Code prompt records chat history only.
 one(step(4).histories, /^info host_prompt_history kind=code-prompt hist=chat action=add session=ses_main index=0 count=1$/, 'chat seed add')
 // New Code session's initial prompt uses the separate initial history even
@@ -935,16 +936,16 @@ one(step(16).histories, /^info host_prompt_history kind=code-prompt hist=chat ac
 one(step(16).prompts, /kind=code-prompt .*text="chat seed" event=history$/, 'later prompt sees chat seed only')
 // A second new Code session starts with initial history again (first alpha),
 // and code-steer always uses chat history like Bred lanes/steers.
-one(step(19).reqs, /op=code-session .*"action":"create"/, 'second new session create')
-one(step(20).placeholders, /^info host_prompt_placeholder active=1 kind=code-prompt present=1 len=11$/, 'new session placeholder uses initial')
-one(step(21).histories, /^info host_prompt_history kind=code-prompt hist=initial action=prev session=ses_created_\d+ index=0 count=1$/, 'new session initial prev')
-one(step(21).prompts, /kind=code-prompt .*text="first alpha" event=history$/, 'new session recalls first alpha')
-one(step(22).histories, /^info host_prompt_history kind=code-prompt hist=initial action=next session=ses_created_\d+ index=-1 count=1$/, 'initial draft restore')
-one(step(22).prompts, /kind=code-prompt .*text="" event=history$/, 'initial draft restored empty')
-one(step(23).prompts, /^info host_prompt active=1 kind=code-steer .*event=open$/, 'steer open')
-one(step(23).placeholders, /^info host_prompt_placeholder active=1 kind=code-steer present=1 len=9$/, 'steer placeholder uses chat')
-one(step(24).histories, /^info host_prompt_history kind=code-steer hist=chat action=prev session=ses_created_\d+ index=0 count=1$/, 'steer recall chat')
-one(step(24).prompts, /kind=code-steer .*text="chat seed" event=history$/, 'steer recalls chat seed')
+one(step(20).reqs, /op=code-session .*"action":"create"/, 'second new session create')
+one(step(21).placeholders, /^info host_prompt_placeholder active=1 kind=code-prompt present=1 len=11$/, 'new session placeholder uses initial')
+one(step(22).histories, /^info host_prompt_history kind=code-prompt hist=initial action=prev session=ses_created_\d+ index=0 count=1$/, 'new session initial prev')
+one(step(22).prompts, /kind=code-prompt .*text="first alpha" event=history$/, 'new session recalls first alpha')
+one(step(23).histories, /^info host_prompt_history kind=code-prompt hist=initial action=next session=ses_created_\d+ index=-1 count=1$/, 'initial draft restore')
+one(step(23).prompts, /kind=code-prompt .*text="" event=history$/, 'initial draft restored empty')
+one(step(24).prompts, /^info host_prompt active=1 kind=code-steer .*event=open$/, 'steer open')
+one(step(24).placeholders, /^info host_prompt_placeholder active=1 kind=code-steer present=1 len=9$/, 'steer placeholder uses chat')
+one(step(25).histories, /^info host_prompt_history kind=code-steer hist=chat action=prev session=ses_created_\d+ index=0 count=1$/, 'steer recall chat')
+one(step(25).prompts, /kind=code-steer .*text="chat seed" event=history$/, 'steer recalls chat seed')
 // Separate persistence files, modes/content and no metadata text leak.
 const chat = fs.readFileSync(chatFile, 'utf8').trimEnd().split('\n')
 const init = fs.readFileSync(initFile, 'utf8').trimEnd().split('\n')
@@ -972,8 +973,6 @@ key Enter
 key A-p
 key Escape
 key C-x n
-key Enter
-key Enter
 key A-p
 key Escape
 EOF
@@ -992,9 +991,9 @@ if (!out.some(l => /^info host_prompt_history_file hist=initial action=load coun
 const prompts = out.filter(l => l.startsWith('info host_prompt '))
 if (!prompts.some(l => /kind=code-prompt .*text="chat seed" event=history$/.test(l)))
   fail('persisted chat recall missing')
-if (!prompts.some(l => /kind=code-prompt .*text="first alpha" event=history$/.test(l)))
+if (!prompts.some(l => /kind=code-new .*text="first alpha" event=history$/.test(l)))
   fail('persisted initial recall missing')
-if (!out.some(l => /^info host_prompt_placeholder active=1 kind=code-prompt present=1 len=11$/.test(l)))
+if (!out.some(l => /^info host_prompt_placeholder active=1 kind=code-new present=1 len=11$/.test(l)))
   fail('persisted initial placeholder missing')
 console.log('  persistent separate initial/chat Code history assertions PASS')
 NODE
@@ -1095,6 +1094,77 @@ if (lines.filter(l => /^info host_prompt_history( |_file )/.test(l))
          .some(l => /chat only|Alpha title/.test(l)))
   fail('code-new history metadata leaked prompt text')
 console.log('  code-new initial prompt history assertions PASS')
+NODE
+
+# ---- 12. Code prompt placeholder Enter submits (Bred), whitespace rejects ----
+CPH_PH_CHAT="$CPH_DIR/code-placeholder-chat.txt"
+cat >"$CPH_DIR/placeholder-submit.txt" <<'EOF'
+focus ses_main
+key Enter
+text placeholder one
+key Enter
+key Enter
+key Enter
+key Enter
+key Space
+key Space
+key Enter
+key Escape
+command run code steer
+key Enter
+EOF
+run_cph_host placeholder-submit edit "$CPH_DIR/placeholder-submit.txt" \
+  --code-history-file "$CPH_PH_CHAT" --width 800 --height 300
+node - "$CPH_DIR/placeholder-submit.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = {}
+let pending = blank()
+function blank() {
+  return { prompts: [], histories: [], placeholders: [], reqs: [], errors: [] }
+}
+for (const line of lines) {
+  if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_prompt_history ')) pending.histories.push(line)
+  else if (line.startsWith('info host_prompt_placeholder ')) pending.placeholders.push(line)
+  else if (line.startsWith('info window_request ')) pending.reqs.push(line)
+  else if (line.startsWith('info host_prompt_error ')) pending.errors.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line, ...pending }
+      pending = blank()
+    }
+  }
+}
+function fail(msg) { console.error('test: 111 placeholder ' + msg); process.exit(1) }
+function step(n) {
+  if (!steps[n]) fail('missing script step ' + n)
+  return steps[n]
+}
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-8)))
+}
+function none(list, re, desc) {
+  if (list.some(l => re.test(l)))
+    fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
+}
+if (Object.keys(steps).length !== 13)
+  fail('expected 13 placeholder steps, got ' + Object.keys(steps).length)
+one(step(5).placeholders, /^info host_prompt_placeholder active=1 kind=code-prompt present=1 len=15$/, 'code-prompt placeholder visible')
+one(step(6).prompts, /kind=code-prompt .*text="placeholder one" event=submit$/, 'code-prompt Enter submits placeholder text')
+one(step(6).reqs, /op=code-prompt .*"session":"ses_main","text":"placeholder one"$/, 'code-prompt placeholder request')
+one(step(6).histories, /kind=code-prompt hist=chat action=duplicate session=ses_main index=0 count=1$/, 'placeholder submit dedupes history')
+one(step(10).errors, /^info host_prompt_error kind=code-prompt target=ses_main reason=empty_prompt$/, 'whitespace-only still rejects empty_prompt')
+none(step(10).reqs, /op=code-prompt|op=code-steer/, 'whitespace-only no request')
+none(step(10).prompts, /event=(submit|cancel)/, 'whitespace-only prompt stays open')
+one(step(11).prompts, /kind=code-prompt .*event=cancel$/, 'whitespace-only Escape cancel')
+one(step(12).placeholders, /^info host_prompt_placeholder active=1 kind=code-steer present=1 len=15$/, 'code-steer placeholder visible')
+one(step(13).prompts, /kind=code-steer .*text="placeholder one" event=submit$/, 'code-steer Enter submits placeholder text')
+one(step(13).reqs, /op=code-steer .*"session":"ses_main","text":"placeholder one"$/, 'code-steer placeholder request')
+one(step(13).histories, /kind=code-steer hist=chat action=duplicate session=ses_main index=0 count=1$/, 'steer placeholder dedupes history')
+console.log('  Code prompt/steer placeholder Enter submit assertions PASS')
 NODE
 
 # ---- Global checks: workspace, token, no secret in paste/clipboard -------
