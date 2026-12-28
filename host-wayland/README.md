@@ -6196,9 +6196,9 @@ logged or rendered.
 
 Status styling follows Trich Mess: `yell` shows red `--clr-nb3`/syntax-error
 ink after its initial hot period, and for the first 5 seconds renders an
-inverted hot red highlight behind the yell text (with bold emphasis in the
-fixed-height status line and the normal status bar fill around it, no layout
-shift). `say` uses emphasized ink on the normal status bar. The
+inverted hot red highlight tightly behind the yell text (text width/glyph
+height, with bold emphasis in the fixed-height status line and the normal
+status bar fill around it, no layout shift). `say` uses emphasized ink on the normal status bar. The
 shrug is shown through the yell path (`host_yell`): a hot red text highlight
 for the first 5 seconds, then red `--clr-nb3`/syntax-error ink on the normal bar,
 with a yell entry in host messages.

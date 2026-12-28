@@ -2678,21 +2678,28 @@ void draw_status(Host *h, ShmBuffer *b) {
   if (echo_hot) {
     int scale = h->scale > 0 ? h->scale : 1;
     int cols = display_width_segment(status, strlen(status), NULL);
-    int pad = 4 * scale;
+    int pad = 2 * scale;
     int hx0 = h->margin_px - pad;
     int hx1 = h->margin_px +
               (int)llround((double)cols * h->cell_w) + pad;
+    int glyph_h = bar_bottom - bar_y;
+    int vpad;
 
+    if (h->face && h->face->size &&
+        h->face->size->metrics.height > 0)
+      glyph_h = (int)llround((double)h->face->size->metrics.height / 64.0);
+    if (glyph_h < scale)
+      glyph_h = scale;
+    if (glyph_h > bar_bottom - bar_y)
+      glyph_h = bar_bottom - bar_y;
+    vpad = (bar_bottom - bar_y - glyph_h) / 2;
     if (hx0 < 0)
       hx0 = 0;
     if (hx1 > text_x1)
       hx1 = text_x1;
-    if (hx1 > hx0) {
-      buf_fill_color(b, hx0, bar_y, hx1, bar_bottom, yell_error);
-      if (bar_bottom - scale >= bar_y)
-        buf_fill_color(b, hx0, bar_bottom - scale, hx1, bar_bottom,
-                       yell_error);
-    }
+    if (hx1 > hx0 && bar_bottom - vpad > bar_y + vpad)
+      buf_fill_color(b, hx0, bar_y + vpad, hx1, bar_bottom - vpad,
+                     yell_error);
   }
   if (h->svc ||
       (h->core && (host_describe_active(h) || host_about_active(h) ||
