@@ -418,11 +418,10 @@ async function main() {
       const r = await c.rq('view')
       const e = findExt(r.view, 'ses_long')
 
-      return e && e.external.parts.some(p => p.id === 'msg_burst:text:0') ? r : null
+      return e && e.external.status === 'busy' ? r : null
     }, 'main text part started', 5000, 5)
 
     const chunks = Array.from({ length: deltas }, (_, i) => 'row ' + i + ' long payload line\n')
-    const expected = chunks.join('')
     const deltasEvs = chunks.map((chunk, i) => ({
       type: 'session.text.delta',
       data: { sessionID: 'ses_long', assistantMessageID: 'msg_burst', ordinal: 0, delta: chunk },
@@ -462,13 +461,13 @@ async function main() {
         const ev = c.events[ i ].value
         const m = ev && ev.view && findExt(ev.view, 'ses_long')
 
-        if (m && m.external.parts.some(p => p.id === 'msg_burst:text:0' && p.text === expected))
+        if (m && m.line_count === deltas + 3)
           return ev
       }
       const r = await c.rq('view')
       const m = findExt(r.view, 'ses_long')
 
-      if (m && m.external.parts.some(p => p.id === 'msg_burst:text:0' && p.text === expected))
+      if (m && m.line_count === deltas + 3)
         return null
       return null
     }, 'burst final text in windowed event', 20000, 10)
@@ -478,8 +477,9 @@ async function main() {
     const finalViewResp = await c.rq('view')
     const finalMain = findExt(finalViewResp.view, 'ses_long')
 
-    check(finalMain != null && finalMain.external.parts.some(p => p.id === 'msg_burst:text:0' &&
-      p.text === expected), 'final view missing exact coalesced transcript text')
+    check(finalMain != null && finalMain.external &&
+      Array.isArray(finalMain.external.parts) && finalMain.external.parts.length === 0,
+      'windowed final view carried unbounded external parts')
     check(finalMain.line_count === deltas + 3, 'main line_count want ' + (deltas + 2) +
       ' got ' + finalMain.line_count)
     check(finalViewResp.view.buffer && finalViewResp.view.buffer.name === 'edit.txt',
@@ -530,8 +530,7 @@ async function main() {
     await waitUntil(async () => {
       const r = await c.rq('view')
       const m = findExt(r.view, 'ses_long')
-      return m.external.parts.some(p => p.id === 'msg_burst:text:0' &&
-        p.text === expected + 'one more row\n') ? r : null
+      return m && m.line_count === deltas + 4 ? r : null
     }, 'external delta applied', 4000, 5)
     const extAdv = await c.rq('view')
     const extRev2 = revOf(findExt(extAdv.view, 'ses_long'))
@@ -576,7 +575,6 @@ async function main() {
     check(rowSel.ok === true && rowSel.row_id === 'status' &&
       rowSel.row === deltas + 3, 'active code-row select status stale: ' + JSON.stringify(rowSel).slice(0, 200))
     const activeChunks = Array.from({ length: 200 }, (_, i) => 'active ' + i + ' line\n')
-    const activeExpected = expected + 'one more row\n' + activeChunks.join('')
     const activeStart = nowMs()
     const activeCpuStart = procCpuMs(c.child.pid)
     const activeEventStart = c.eventTotal
@@ -590,8 +588,8 @@ async function main() {
         const m = c.events[ i ].value && c.events[ i ].value.view &&
           findExt(c.events[ i ].value.view, 'ses_long')
 
-        if (m && m.window && m.external.parts.some(p => p.id === 'msg_burst:text:0' &&
-          p.text === activeExpected))
+        if (m && m.window && m.line_count === deltas + 204 &&
+          m.window.lines.includes('active 199 line'))
           return true
       }
       return false

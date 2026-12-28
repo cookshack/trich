@@ -1,6 +1,7 @@
 package logic
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -839,5 +840,66 @@ func TestConflictPayloadBoundedForWindowedAndLegacyShapeUnchanged(t *testing.T) 
 	vl, _ := rl["view"].(map[string]any)
 	if vl == nil || vl["view_schema"].(float64) != 1 {
 		t.Fatalf("legacy conflict view missing/schema: %v", rl["view"])
+	}
+}
+
+func TestWindowedExternalSnapshotOmitsTranscriptParts(t *testing.T) {
+	work := t.TempDir()
+	if err := os.WriteFile(filepath.Join(work, "a.txt"), []byte("alpha\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	svc, ioc := newRevealTestService(t, work)
+	if r := revealReq(t, svc, ioc, `{"v":1,"id":"open-a","op":"open-file","path":"a.txt"}`); r["ok"] != true {
+		t.Fatalf("open-a failed: %v", r)
+	}
+	bigText := strings.Repeat("tool-output-transcript-marker line payload\n", 12000)
+	for _, ev := range []OpenCodeEvent{
+		{Type: "session.created", Data: map[string]any{
+			"sessionID": "ses_big", "title": "Big transcript", "agent": "build",
+		}},
+		{Type: "session.text.started", Data: map[string]any{
+			"sessionID": "ses_big", "assistantMessageID": "msg_big", "ordinal": 0,
+		}},
+		{Type: "session.text.ended", Data: map[string]any{
+			"sessionID": "ses_big", "assistantMessageID": "msg_big", "ordinal": 0,
+			"text": bigText,
+		}},
+	} {
+		svc.applyOpenCodeEventQuiet(ev)
+	}
+	rec := svc.vm.findExternal(legacyPrimaryAdapterID, "ses_big")
+	if rec == nil || rec.External == nil || len(rec.External.Parts) == 0 {
+		t.Fatal("missing big external view")
+	}
+	findExt := func(v View) *SurfaceView {
+		for i := range v.Views {
+			if v.Views[i].ID == rec.ID {
+				return &v.Views[i]
+			}
+		}
+		return nil
+	}
+	win := svc.buildServiceViewMode(true)
+	winExt := findExt(win)
+	if winExt == nil || winExt.External == nil {
+		t.Fatal("windowed view missing external entry")
+	}
+	if len(winExt.External.Parts) != 0 {
+		t.Fatalf("windowed external parts=%d want 0", len(winExt.External.Parts))
+	}
+	winJSON := jsonValueBytes(win)
+	if len(winJSON) > 128*1024 {
+		t.Fatalf("windowed view with big external transcript too large: %d bytes", len(winJSON))
+	}
+	if bytes.Contains(winJSON, []byte("tool-output-transcript-marker")) {
+		t.Fatal("windowed view leaked external transcript part text")
+	}
+	legacy := svc.buildServiceViewMode(false)
+	legExt := findExt(legacy)
+	if legExt == nil || legExt.External == nil || len(legExt.External.Parts) == 0 {
+		t.Fatal("legacy view lost external parts")
+	}
+	if !bytes.Contains(jsonValueBytes(legacy), []byte("tool-output-transcript-marker")) {
+		t.Fatal("legacy view missing external transcript text")
 	}
 }

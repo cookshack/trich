@@ -2515,7 +2515,11 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 				}
 			}
 		case viewKindExternal:
-			sv.External = rec.External
+			if windowed {
+				sv.External = rec.External.windowedSummary()
+			} else {
+				sv.External = rec.External
+			}
 			sv.Actions = externalSurfaceActions(rec.External)
 			if rec.External == nil {
 				rowsItems, lines := buildExternalRows(nil)

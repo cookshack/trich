@@ -721,6 +721,25 @@ func newExternalViewState(viewID, sessionID, parentID, lane, laneKind, title, ag
 	}
 }
 
+// emptyExternalParts is the shared empty parts array emitted by negotiated
+// windowed view entries. Full streamed transcripts stay in legacy view_schema
+// 1 snapshots and are delivered to v2 clients through bounded windows/rows;
+// shipping every part's text/input/output/diff on every snapshot made a live
+// Code session response multi-megabyte.
+var emptyExternalParts = []*externalPart{}
+
+// windowedSummary returns a shallow copy of the external state for negotiated
+// windowed view entries with the heavy streamed parts omitted. Metadata
+// (identity, status, prompt, permissions, questions) is unchanged.
+func (e *externalViewState) windowedSummary() *externalViewState {
+	if e == nil {
+		return nil
+	}
+	c := *e
+	c.Parts = emptyExternalParts
+	return &c
+}
+
 func (e *externalViewState) refreshDerived() {
 	if e.Parts == nil {
 		e.Parts = []*externalPart{}

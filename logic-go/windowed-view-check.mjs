@@ -1815,7 +1815,9 @@ async function testSemanticOps(tempRoot) {
 
   check(ext && ext.external && ext.external.session_id, 'Code fixture view missing')
   check(ext.actions && ext.actions.length > 0, 'Code actions missing')
-  check(ext.external.parts && ext.external.parts.length > 0, 'Code external parts missing')
+  check(Array.isArray(ext.external.parts) && ext.external.parts.length === 0,
+        'windowed Code external parts not bounded')
+  check(ext.line_count > 0, 'Code external line_count missing')
   check(r.view.domain && Array.isArray(r.view.domain.attention) && r.view.domain.attention.length > 0,
         'Code attention missing')
   r = await client.request({ v: 1, op: 'attention', action: 'list' })

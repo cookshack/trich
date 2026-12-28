@@ -1891,9 +1891,12 @@ selection/actions/scroll/viewport` and kind-specific fields (`buffer`, `point`,
   at 131072 rows and non-focused views are dropped back to light descriptors
   (line counts/IDs stay exact and rows rebuild lazily). Dir sorted/filtered
   entries and display rows are memoized per content/state key; legacy output
-  `lines[]` copies are cached per output generation. External
-  `external.parts` state is still carried in windowed entries as before (its
-  windowing is a separate host/payload follow-up).
+  `lines[]` copies are cached per output generation. Windowed
+  external-stream entries omit the full streamed transcript: `external.parts`
+  is emitted as an empty array (identity/status/prompt/permission/question
+  metadata is unchanged) and transcript content is served through the bounded
+  `window`/`rows` subset for active views; legacy `view_schema: 1` entries keep
+  the full `external.parts` payload.
 - Deterministic caps: `max_lines: 256`, `max_line_bytes: 4096`,
   `max_bytes: 262144` (256 KiB shared across all windows in one view snapshot,
   measured on JSON-encoded display bytes), `overscan: 4`. Long display lines
@@ -1995,8 +1998,9 @@ as before.
 
 Limitations: this task lands protocol + host client parsing only; the current
 Wayland renderer still consumes legacy v1 until a later host task switches to
-`service_client_attach_windowed`. External `external` state (parts/tool output)
-and Dir listing entry metadata are still carried for active/inactive entries
+`service_client_attach_windowed`. Windowed entries omit `external.parts`
+(empty array; active views carry the bounded window/rows transcript subset) while
+Dir listing entry metadata is still carried for active/inactive entries
 (window caps bound the line-window payload); syntax cache consumption of
 `content_revision`/`dirty_from_line` is future work. `view_schema:2` windows are
 driven by pane scroll (the cursor can lie outside the window until scrolled),

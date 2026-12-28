@@ -563,11 +563,10 @@ async function main() {
       const view = await c.request('view')
       const entry = findExt(view.view, 'ses_load')
 
-      return entry && entry.external.parts.some(p => p.id === 'msg_load:text:0')
+      return entry && entry.external.status === 'busy' && entry.line_count >= 3
     }, 'Code text part started', 5000, 5)
 
     const chunks = Array.from({ length: 2400 }, (_, i) => 'stream row ' + i + '\n')
-    const expectedStream = chunks.join('')
     const streamEventStart = c.events.length
     const streamBytesStart = c.eventBytes.length
     const streamCpu0 = procCpuMs(c.child.pid)
@@ -714,8 +713,7 @@ async function main() {
       const view = await c.request('view')
       const entry = findExt(view.view, 'ses_load')
 
-      return entry && entry.external.parts.some(p => p.id === 'msg_load:text:0' &&
-        p.text === expectedStream) ? view : null
+      return entry && entry.line_count === chunks.length + 3 ? view : null
     }, 'final streamed Code text', 15000, 10)
     const finalCode = findExt(finalCodeResp.view, 'ses_load')
     const streamElapsed = performance.now() - streamStart
