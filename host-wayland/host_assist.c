@@ -1573,6 +1573,88 @@ static int assist_session_is_main_code(const ServiceView *v,
   return 1;
 }
 
+static void assist_add_code_sessions(HostAssist *a, const ServiceView *v) {
+  AssistSec sec;
+  const ServiceViewEntry *ae = v ? service_active_entry(v) : NULL;
+  int active = v ? host_active_session_index(v) : -1;
+  int nrows = 0;
+  int i;
+
+  assist_sec_begin(a, &sec, "code-sessions", "Code Sessions",
+                   HOST_ASSIST_SECTION_WINDOW_ROWS);
+  if (v && v->n_sessions > 0) {
+    for (i = 0; i < v->n_sessions && nrows < HOST_ASSIST_SECTION_ROW_CAP;
+         i++) {
+      const ServiceSession *ss = &v->sessions[i];
+      const ServiceViewEntry *se;
+      const char *title;
+      const char *status;
+      char row[256];
+      int current;
+
+      if (!assist_session_is_main_code(v, ss))
+        continue;
+      se = (ss->view && ss->view[0])
+               ? service_view_find_entry(v, ss->view) : NULL;
+      title = ss->title && ss->title[0] ? ss->title
+              : (se && se->prompt_last && se->prompt_last[0]
+                     ? se->prompt_last : "New session");
+      status = ss->status && ss->status[0] ? ss->status
+               : (se && se->status ? se->status : "");
+      current = i == active;
+      if (ae && ae->session_id && ss->id &&
+          strcmp(ae->session_id, ss->id) == 0)
+        current = 1;
+      if (status && status[0])
+        snprintf(row, sizeof(row), "%s [%s]", title, status);
+      else
+        snprintf(row, sizeof(row), "%s", title);
+      assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, row, current,
+                     HOST_ASSIST_ACTION_SESSION, 0,
+                     ss->id, ss->view);
+      nrows++;
+    }
+  }
+  if (nrows == 0 && v && v->n_sessions == 0) {
+    for (i = 0; i < v->n_entries && nrows < HOST_ASSIST_SECTION_ROW_CAP;
+         i++) {
+      const ServiceViewEntry *se = &v->entries[i];
+      const char *title;
+      const char *status;
+      char row[256];
+      const char *tid;
+      int current;
+
+      if (!host_entry_is_code(se))
+        continue;
+      if (se->lane && strcmp(se->lane, "subagent") == 0 &&
+          (!se->lane_kind || strcmp(se->lane_kind, "adopt") != 0))
+        continue;
+      if (se->lane_kind && strcmp(se->lane_kind, "call") == 0)
+        continue;
+      tid = se->session_id && se->session_id[0] ? se->session_id : se->id;
+      if (!tid || !tid[0])
+        continue;
+      title = se->ext_title && se->ext_title[0] ? se->ext_title
+              : (se->prompt_last && se->prompt_last[0]
+                     ? se->prompt_last : "New session");
+      status = se->status ? se->status : "";
+      current = ae && ae->id && se->id && strcmp(ae->id, se->id) == 0;
+      if (status[0])
+        snprintf(row, sizeof(row), "%s [%s]", title, status);
+      else
+        snprintf(row, sizeof(row), "%s", title);
+      assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, row, current,
+                     HOST_ASSIST_ACTION_SESSION, 0, tid, se->id);
+      nrows++;
+    }
+  }
+  if (nrows == 0)
+    assist_sec_row(&sec, HOST_ASSIST_LINE_DIM, "None", 0,
+                   HOST_ASSIST_ACTION_NONE, 0, NULL, NULL);
+  assist_sec_end(&sec);
+}
+
 static void assist_build_dir(Host *h, HostAssist *a, const ServiceView *v,
                              const ServiceViewEntry *e) {
   char path[1024], sortbuf[128], filterbuf[256], marks[160];
@@ -1664,86 +1746,7 @@ static void assist_build_dir(Host *h, HostAssist *a, const ServiceView *v,
                    HOST_ASSIST_ACTION_NONE, 0, NULL, NULL);
     assist_sec_end(&sec);
   }
-  {
-    AssistSec sec;
-    const ServiceViewEntry *ae = v ? service_active_entry(v) : NULL;
-    int active = v ? host_active_session_index(v) : -1;
-    int nrows = 0;
-
-    assist_sec_begin(a, &sec, "code-sessions", "Code Sessions",
-                     HOST_ASSIST_SECTION_WINDOW_ROWS);
-    if (v && v->n_sessions > 0) {
-      for (i = 0; i < v->n_sessions && nrows < HOST_ASSIST_SECTION_ROW_CAP;
-           i++) {
-        const ServiceSession *ss = &v->sessions[i];
-        const ServiceViewEntry *se;
-        const char *title;
-        const char *status;
-        char row[256];
-        int current;
-
-        if (!assist_session_is_main_code(v, ss))
-          continue;
-        se = (ss->view && ss->view[0])
-                 ? service_view_find_entry(v, ss->view) : NULL;
-        title = ss->title && ss->title[0] ? ss->title
-                : (se && se->prompt_last && se->prompt_last[0]
-                       ? se->prompt_last : "New session");
-        status = ss->status && ss->status[0] ? ss->status
-                 : (se && se->status ? se->status : "");
-        current = i == active;
-        if (ae && ae->session_id && ss->id &&
-            strcmp(ae->session_id, ss->id) == 0)
-          current = 1;
-        if (status && status[0])
-          snprintf(row, sizeof(row), "%s [%s]", title, status);
-        else
-          snprintf(row, sizeof(row), "%s", title);
-        assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, row, current,
-                       HOST_ASSIST_ACTION_SESSION, 0,
-                       ss->id, ss->view);
-        nrows++;
-      }
-    }
-    if (nrows == 0 && v && v->n_sessions == 0) {
-      for (i = 0; i < v->n_entries && nrows < HOST_ASSIST_SECTION_ROW_CAP;
-           i++) {
-        const ServiceViewEntry *se = &v->entries[i];
-        const char *title;
-        const char *status;
-        char row[256];
-        const char *tid;
-        int current;
-
-        if (!host_entry_is_code(se))
-          continue;
-        if (se->lane && strcmp(se->lane, "subagent") == 0 &&
-            (!se->lane_kind || strcmp(se->lane_kind, "adopt") != 0))
-          continue;
-        if (se->lane_kind && strcmp(se->lane_kind, "call") == 0)
-          continue;
-        tid = se->session_id && se->session_id[0] ? se->session_id : se->id;
-        if (!tid || !tid[0])
-          continue;
-        title = se->ext_title && se->ext_title[0] ? se->ext_title
-                : (se->prompt_last && se->prompt_last[0]
-                       ? se->prompt_last : "New session");
-        status = se->status ? se->status : "";
-        current = ae && ae->id && se->id && strcmp(ae->id, se->id) == 0;
-        if (status[0])
-          snprintf(row, sizeof(row), "%s [%s]", title, status);
-        else
-          snprintf(row, sizeof(row), "%s", title);
-        assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, row, current,
-                       HOST_ASSIST_ACTION_SESSION, 0, tid, se->id);
-        nrows++;
-      }
-    }
-    if (nrows == 0)
-      assist_sec_row(&sec, HOST_ASSIST_LINE_DIM, "None", 0,
-                     HOST_ASSIST_ACTION_NONE, 0, NULL, NULL);
-    assist_sec_end(&sec);
-  }
+  assist_add_code_sessions(a, v);
   {
     char fdir[1024];
 
@@ -1932,6 +1935,7 @@ static void assist_build_code(Host *h, HostAssist *a, const ServiceView *v,
     }
     assist_sec_end(&sec);
   }
+  assist_add_code_sessions(a, v);
   {
     AssistSec sec;
 

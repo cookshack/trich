@@ -288,8 +288,9 @@ no new dependencies.
   redraw parity, window-state persistence/fallback, bounded safe logs and
   token/content non-leak), assist extras/clickable navigation coverage
   (`tests/120-assist-extras.sh`: Dir counts/filter/marks + Code Sessions
-  switching/None, Code main/subagent/subsession rows/statuses/current/scroll
-  preserve, Man Sections click + n/p state, editable Pages CRLF/current/click
+  switching/None, Code extras Code Sessions/main/subagent/subsession
+  rows/statuses/current/scroll preserve, Man Sections click + n/p state,
+  editable Pages CRLF/current/click
   point+scroll, diff exclusion, dir line, empty headings, stale/current no-op,
   refresh no-request-storm, pointer click/cursor geometry, light/dark/scale,
   partial/full redraw parity, safe logs/token/secret non-leak), assist VC/
@@ -6922,10 +6923,13 @@ sections/scroll refresh emits no new `window_request` ops or subprocesses
   current update, PPM evidence); clicking the current/stale/closed row is a
   safe no-op with no mutation and no focus request.
 - **Code extras**: headingless `session-title` and `main` rows plus
-  always-drawn `Subagents` (children with `lane_kind=="call"`) and `Subsessions`
-  (`adopt` lanes) headings even when empty; rows show bounded title/agent/
-  status (running/done/error) and the current lane marker. Clicking main,
-  subagent, or subsession rows switches Code view/focus through
+  `Code Sessions`, `Subagents` (children with `lane_kind=="call"`), and
+  `Subsessions` (`adopt` lanes) sections; `Code Sessions` uses the same
+  Dir-style main/adopted session list and click-to-switch path, with the
+  current root marked and `None` when empty; `Subagents`/`Subsessions` stay
+  always-drawn even when empty. Rows show bounded title/agent/status
+  (running/done/error) and the current lane marker. Clicking main,
+  Code Sessions, subagent, or subsession rows switches Code view/focus through
   `host_session_select`; current/stale rows no-op. Section scroll (e.g.
   `Subagents`) survives refresh and Dir/Code round-trips. `session-start` is
   omitted because no tracked runtime/restore start time exists (no fake
