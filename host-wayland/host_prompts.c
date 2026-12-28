@@ -7533,7 +7533,7 @@ int host_prompt_paste_primary(Host *h, const char *source) {
 static int host_prompt_editor_key(Host *h, const char *seq) {
   static const char *editor_keys[] = {
     "Left", "ArrowLeft", "Right", "ArrowRight", "Home", "End",
-    "C-a", "C-e", "C-b", "C-f", "A-b", "M-b", "A-f", "M-f",
+    "C-a", "C-e", "C-b", "C-f", "C-n", "C-p", "A-b", "M-b", "A-f", "M-f",
     "C-space", "C-@", "M-@", "A-w", "M-w", "C-w", "C-k", "A-y", "M-y",
     "A-d", "M-d", "A-Delete", "M-Delete",
     "A-Backspace", "M-Backspace", "A-BS", "M-BS",
@@ -9741,49 +9741,41 @@ int host_prompt_key(Host *h, const char *seq) {
     }
   }
   if (strcmp(h->host_prompt_kind, "top-filter") == 0) {
-    if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
-        strcmp(seq, "A-p") == 0) {
+    if (strcmp(seq, "Up") == 0 || strcmp(seq, "A-p") == 0) {
       host_processes_filter_history_recall(h, -1);
       return 1;
     }
-    if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
-        strcmp(seq, "A-n") == 0) {
+    if (strcmp(seq, "Down") == 0 || strcmp(seq, "A-n") == 0) {
       host_processes_filter_history_recall(h, 1);
       return 1;
     }
   }
   if (host_prompt_is_command_prompt(h)) {
-    if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
-        strcmp(seq, "A-p") == 0) {
+    if (strcmp(seq, "Up") == 0 || strcmp(seq, "A-p") == 0) {
       host_prompt_history_recall(h, -1);
       return 1;
     }
-    if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
-        strcmp(seq, "A-n") == 0) {
+    if (strcmp(seq, "Down") == 0 || strcmp(seq, "A-n") == 0) {
       host_prompt_history_recall(h, 1);
       return 1;
     }
   }
   if (host_prompt_is_code_kind(h)) {
-    if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
-        strcmp(seq, "A-p") == 0) {
+    if (strcmp(seq, "Up") == 0 || strcmp(seq, "A-p") == 0) {
       host_code_history_recall(h, -1);
       return 1;
     }
-    if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
-        strcmp(seq, "A-n") == 0) {
+    if (strcmp(seq, "Down") == 0 || strcmp(seq, "A-n") == 0) {
       host_code_history_recall(h, 1);
       return 1;
     }
   }
   if (host_prompt_is_dir_history_kind(h)) {
-    if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
-        strcmp(seq, "A-p") == 0) {
+    if (strcmp(seq, "Up") == 0 || strcmp(seq, "A-p") == 0) {
       host_prompt_history_recall(h, -1);
       return 1;
     }
-    if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
-        strcmp(seq, "A-n") == 0) {
+    if (strcmp(seq, "Down") == 0 || strcmp(seq, "A-n") == 0) {
       host_prompt_history_recall(h, 1);
       return 1;
     }

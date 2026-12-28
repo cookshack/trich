@@ -661,8 +661,8 @@ Host polish (processes-scoped only; no new global keymap defaults):
   describe-key without conflicting with Dir `s` chords (`s n`/`s t` stay
   unbound no-ops on top).
 - Filter prompt (`top filter` / command) keeps a bounded window-only history
-  (16 entries x 160 bytes, newest first) recalled with Up/Down or C-p/C-n/A-p/
-  A-n inside the top-filter prompt only; history is never persisted to
+  (16 entries x 160 bytes, newest first) recalled with Up/Down or A-p/A-n
+  inside the top-filter prompt only; history is never persisted to
   restore/option stores, never logged (prompt text remains redacted), and does
   not change pending-key/echo/prompt precedence (typing in the prompt never
   shows a pending `[s]`). Filter text is still excluded from logs/artifacts.
