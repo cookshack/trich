@@ -2598,13 +2598,13 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 				// kind:"output" and output metadata for footer/rerun/n/p.
 				sv.Editable = true
 				sv.Modified = false
-				sv.Overwrite = b != nil && b.Overwrite
 				sv.ModifiedOnDisk = false
+				var b *Buffer
 				if windowed {
 					n := out.lineCount()
 					sv.LineCount = n
 					if isActive {
-						b := out.ensureBuf()
+						b = out.ensureBuf()
 						if b != nil {
 							line, col := b.pointLineCol(b.Point)
 							cx, cy := cursorPositionForBuffer(b, cols, contentViewRows)
@@ -2622,7 +2622,7 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 						sv.Window = &w
 					}
 				} else {
-					b := out.ensureBuf()
+					b = out.ensureBuf()
 					if b != nil {
 						line, col := b.pointLineCol(b.Point)
 						cx, cy := cursorPositionForBuffer(b, cols, contentViewRows)
@@ -2635,6 +2635,7 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 					sv.Lines = lines
 					sv.LineCount = len(lines)
 				}
+				sv.Overwrite = b != nil && b.Overwrite
 			}
 		case viewKindListing:
 			if rec.Dir != nil {
