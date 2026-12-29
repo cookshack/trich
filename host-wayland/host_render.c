@@ -18782,6 +18782,192 @@ int host_visual_modal_active(const Host *h) {
 }
 
 
+static int host_other_modal_active(const Host *h) {
+  if (!h)
+    return 1;
+  return (h->special.active && !host_vc_active(h) &&
+          !host_docker_active(h)) || h->man.active ||
+         host_messages_active(h) || h->options.active ||
+         h->host_shrug_active || host_utility_on_active_pane(h) ||
+         h->host_echo_kind != HOST_ECHO_NONE;
+}
+
+/* Prompts that only paint a bounded panel/band/dialog can use the same
+ * dirty-row partial redraw path as the pane content. Other modal surfaces
+ * remain full-redraw (their full-window row hashing is not modelled here). */
+static int host_prompt_partial_supported(const Host *h) {
+  if (!h || !h->host_prompt_active)
+    return 0;
+  return host_prompt_panel_kind(h) || host_prompt_inline_goto_line(h) ||
+         host_prompt_is_yesno(h->host_prompt_kind);
+}
+
+static int host_partial_redraw_allowed(const Host *h) {
+  if (!h || host_other_modal_active(h))
+    return 0;
+  if (!h->host_prompt_active)
+    return 1;
+  return host_prompt_partial_supported(h);
+}
+
+/* Conservative fingerprint of the prompt overlay state. Mixed into every
+ * row hash: when the prompt is unchanged (for example while agent stream
+ * updates redraw only changed pane rows), partial redraw stays enabled; any
+ * prompt visual change invalidates all rows, matching the old full redraw. */
+static uint64_t host_prompt_scene_hash(const Host *h) {
+  uint64_t ph = 1469598103934665603ULL;
+  int s;
+  int W;
+  int H;
+  int i;
+
+  if (!host_prompt_partial_supported(h))
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  W = h->width > 0 ? h->width * s : 0;
+  H = h->height > 0 ? h->height * s
+                    : (h->status_top > 0 ? h->status_top : 0);
+  ph = host_visual_hash_str(ph, h->host_prompt_kind);
+  ph = host_visual_hash_str(ph, h->host_prompt_target);
+  ph = host_visual_hash_str(ph, h->host_prompt_view);
+  ph = host_visual_hash_str(ph, h->host_prompt_pane);
+  ph = host_visual_hash_str(ph, h->host_prompt_session);
+  ph = host_visual_hash_str(ph, h->host_prompt_dir);
+  ph = host_visual_hash_str(ph, h->host_prompt_text);
+  ph = host_visual_hash_str(ph, h->host_prompt_placeholder);
+  ph = host_visual_hash_i64(ph, (long long)h->host_prompt_cursor);
+  ph = host_visual_hash_i64(ph, h->host_prompt_quote_pending);
+  ph = host_visual_hash_str(ph, host_theme_name(h));
+  ph = host_visual_hash_i64(ph, s);
+  ph = host_visual_hash_i64(ph, h->opt.size_px);
+  ph = host_visual_hash_i64(ph, h->line_h);
+  ph = host_visual_hash_i64(ph, W);
+  ph = host_visual_hash_i64(ph, H);
+  ph = host_visual_hash_i64(ph, h->status_top);
+  ph = host_visual_hash_i64(ph, h->content_top);
+  if (host_prompt_panel_kind(h)) {
+    HostPromptPanelGeom g;
+    int ok = host_prompt_panel_geom((Host *)h, W, H, &g);
+
+    ph = host_visual_hash_i64(ph, ok);
+    if (ok) {
+      ph = host_visual_hash_i64(ph, g.valid);
+      ph = host_visual_hash_i64(ph, g.x0);
+      ph = host_visual_hash_i64(ph, g.y0);
+      ph = host_visual_hash_i64(ph, g.x1);
+      ph = host_visual_hash_i64(ph, g.y1);
+      ph = host_visual_hash_i64(ph, g.header_rows);
+      ph = host_visual_hash_i64(ph, g.input_rows);
+      ph = host_visual_hash_i64(ph, g.under_rows);
+      ph = host_visual_hash_i64(ph, g.content_y0);
+      ph = host_visual_hash_i64(ph, g.content_rows);
+      ph = host_visual_hash_i64(ph, g.content_shift_rows);
+      ph = host_visual_hash_i64(ph, g.content_shift);
+      ph = host_visual_hash_i64(ph, g.bottom_anchor);
+      ph = host_visual_hash_i64(ph, g.anchor_rows);
+      ph = host_visual_hash_i64(ph, g.input_text_x0);
+      ph = host_visual_hash_i64(ph, g.input_text_x1);
+      ph = host_visual_hash_i64(ph, g.input_cols);
+      ph = host_visual_hash_i64(ph, g.cursor_col);
+      ph = host_visual_hash_i64(ph, g.scroll_col);
+      ph = host_visual_hash_i64(ph, g.input_line);
+      ph = host_visual_hash_i64(ph, g.input_scroll_line);
+      ph = host_visual_hash_i64(ph, g.cursor_visible);
+      ph = host_visual_hash_str(ph, g.icon_name);
+      ph = host_visual_hash_i64(ph, g.icon_kind);
+      ph = host_visual_hash_str(ph, g.pane);
+      ph = host_visual_hash_str(ph, g.kind);
+      ph = host_visual_hash_str(ph, g.title);
+      ph = host_visual_hash_i64(ph, g.under_kind);
+      ph = host_visual_hash_i64(ph, g.under_count);
+      ph = host_visual_hash_i64(ph, g.under_top);
+      ph = host_visual_hash_i64(ph, g.under_selected);
+      ph = host_visual_hash_i64(ph, g.under_visible);
+      ph = host_visual_hash_i64(ph, g.under_rec_count);
+      ph = host_visual_hash_i64(ph, g.under_rec_shown);
+      ph = host_visual_hash_i64(ph, g.under_all_count);
+      ph = host_visual_hash_str(ph, g.under_key);
+    }
+    ph = host_visual_hash_i64(ph, h->host_prompt_mounts_active);
+    ph = host_visual_hash_i64(ph, h->host_prompt_mounts_focus);
+    ph = host_visual_hash_i64(ph, h->host_prompt_mounts_count);
+    ph = host_visual_hash_i64(ph, h->host_prompt_mounts_cursor);
+    ph = host_visual_hash_i64(ph, h->host_prompt_mounts_scroll);
+    ph = host_visual_hash_i64(ph, h->host_prompt_mounts_truncated);
+    for (i = 0; i < h->host_prompt_mounts_count && i < HOST_CODE_MOUNTS_CAP;
+         i++) {
+      ph = host_visual_hash_str(ph, h->host_prompt_mounts_path[i]);
+      ph = host_visual_hash_str(ph, h->host_prompt_mounts_label[i]);
+      ph = host_visual_hash_i64(ph, h->host_prompt_mounts_ro[i]);
+      ph = host_visual_hash_i64(ph, h->host_prompt_mounts_value[i]);
+      ph = host_visual_hash_i64(ph, h->host_prompt_mounts_selected[i]);
+    }
+    ph = host_visual_hash_str(ph, h->host_file_root);
+    ph = host_visual_hash_i64(ph, h->host_prompt_suggest_count);
+    ph = host_visual_hash_i64(ph, h->host_prompt_suggest_selected);
+    ph = host_visual_hash_str(ph, h->host_prompt_suggest_lead);
+    ph = host_visual_hash_str(ph, h->host_prompt_suggest_dir);
+    ph = host_visual_hash_str(ph, h->host_prompt_suggest_partial);
+    for (i = 0; i < h->host_prompt_suggest_count && i < HOST_FILE_SUGGEST_CAP;
+         i++)
+      ph = host_visual_hash_str(ph, h->host_prompt_suggest[i]);
+    ph = host_visual_hash_i64(ph, h->host_prompt_cycle_active);
+    ph = host_visual_hash_i64(ph, h->host_prompt_cycle_index);
+    ph = host_visual_hash_str(ph, h->host_prompt_cycle_lead);
+    ph = host_visual_hash_i64(ph, h->host_prompt_recent_cursor);
+    ph = host_visual_hash_i64(ph, h->host_prompt_recent_selection);
+    ph = host_visual_hash_i64(ph, h->host_recent_file_count);
+    for (i = 0; i < h->host_recent_file_count && i < HOST_RECENT_CAP; i++)
+      ph = host_visual_hash_str(ph, h->host_recent_files[i]);
+    ph = host_visual_hash_i64(ph, h->host_recent_dir_count);
+    for (i = 0; i < h->host_recent_dir_count && i < HOST_RECENT_CAP; i++)
+      ph = host_visual_hash_str(ph, h->host_recent_dirs[i]);
+  }
+  if (host_prompt_inline_goto_line(h)) {
+    HostPromptBandGeom g;
+
+    if (host_prompt_band_geom((Host *)h, W, &g)) {
+      ph = host_visual_hash_i64(ph, 1);
+      ph = host_visual_hash_i64(ph, g.x0);
+      ph = host_visual_hash_i64(ph, g.y0);
+      ph = host_visual_hash_i64(ph, g.x1);
+      ph = host_visual_hash_i64(ph, g.y1);
+      ph = host_visual_hash_str(ph, g.pane);
+    }
+    else
+      ph = host_visual_hash_i64(ph, 0);
+  }
+  if (host_prompt_is_yesno(h->host_prompt_kind)) {
+    HostConfirmDialogGeom g;
+
+    ph = host_visual_hash_i64(ph, h->host_prompt_confirm_selection);
+    ph = host_visual_hash_i64(ph, h->host_prompt_confirm_hover);
+    ph = host_visual_hash_i64(ph, h->host_quit_restart);
+    ph = host_visual_hash_str(ph, h->host_quit_source);
+    ph = host_visual_hash_str(ph, h->host_quit_keyseq);
+    ph = host_visual_hash_str(ph, h->host_quit_kind);
+    ph = host_visual_hash_str(ph, h->host_quit_message);
+    ph = host_visual_hash_i64(ph, h->host_quit_list_total);
+    ph = host_visual_hash_i64(ph, h->host_quit_list_shown);
+    ph = host_visual_hash_i64(ph, h->host_quit_list_count);
+    for (i = 0; i < h->host_quit_list_count && i < HOST_QUIT_LIST_MAX; i++)
+      ph = host_visual_hash_str(ph, h->host_quit_list[i]);
+    if (host_confirm_dialog_geom(h, W, H, &g)) {
+      ph = host_visual_hash_i64(ph, 1);
+      ph = host_visual_hash_i64(ph, g.box_x0);
+      ph = host_visual_hash_i64(ph, g.box_y0);
+      ph = host_visual_hash_i64(ph, g.box_x1);
+      ph = host_visual_hash_i64(ph, g.box_y1);
+      ph = host_visual_hash_i64(ph, g.list_count);
+      ph = host_visual_hash_i64(ph, g.text.n_lines);
+    }
+    else
+      ph = host_visual_hash_i64(ph, 0);
+  }
+  return ph ? ph : 1;
+}
+
+
 /* Conservative visible-output fingerprint for a service view update: hashes
  * the active pane rows/chrome and status text; inactive views, watcher
  * revisions and invisible metadata do not change it. Returns 0 when a modal
@@ -18796,7 +18982,7 @@ uint64_t host_view_visual_hash(const Host *h) {
   int s = h && h->scale > 0 ? h->scale : 1;
   int W = h && h->width > 0 ? h->width * s : 0;
 
-  if (!h || !h->svc || host_visual_modal_active(h))
+  if (!h || !h->svc || !host_partial_redraw_allowed(h))
     return 0;
   v = service_client_view(h->svc);
   if (!v)
@@ -19104,6 +19290,12 @@ uint64_t host_view_visual_hash(const Host *h) {
     }
   }
   ph = host_context_menu_scene_hash(ph, h);
+  {
+    uint64_t prh = host_prompt_scene_hash(h);
+
+    if (prh)
+      ph = host_visual_hash_i64(ph, (long long)prh);
+  }
   return ph ? ph : 1;
 }
 
@@ -19574,7 +19766,7 @@ static uint64_t host_scene_head_hash(Host *h, int w, int hgt) {
   int row_h;
   int i;
 
-  if (!h || !h->svc || host_visual_modal_active(h))
+  if (!h || !h->svc || !host_partial_redraw_allowed(h))
     return 0;
   v = service_client_view(h->svc);
   if (!v || v->n_panes <= 0)
@@ -19683,6 +19875,13 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     sh = host_visual_hash_i64(sh, h->line_h);
     if (n > 0)
       out[0] = sh;
+  }
+  {
+    uint64_t prompt_h = host_prompt_scene_hash(h);
+
+    if (prompt_h)
+      for (i = 0; i < n; i++)
+        out[i] = host_scene_mix(out[i], prompt_h);
   }
   if (!h->svc) {
     host_context_menu_mix_rows(h, out, n);
@@ -20637,6 +20836,12 @@ void render_buffer(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
   const ServiceView *sv = h->svc ? service_client_view(h->svc) : NULL;
   double render_t0 = h->windowed_on ? now_ms() : 0.0;
+  double scene_t0 = 0.0;
+  double draw_t0 = 0.0;
+  double log_t0 = 0.0;
+  double scene_ms = 0.0;
+  double draw_ms = 0.0;
+  double log_ms = 0.0;
   ShmBuffer *cb = &h->canvas;
   int row_h = h->line_h > 0 ? h->line_h : 1;
   int grid_rows = 0;
@@ -20677,6 +20882,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
     grid_rows = (cb->h + row_h - 1) / row_h;
     if (grid_rows < 1)
       grid_rows = 1;
+    scene_t0 = now_ms();
     head = host_scene_head_hash(h, cb->w, cb->h);
     if (host_scene_rows_alloc(h, grid_rows)) {
       host_scene_build_rows(h, cb->w, cb->h, h->scene_tmp, grid_rows);
@@ -20747,11 +20953,13 @@ void render_buffer(Host *h, ShmBuffer *b) {
       }
       h->frame_dirty_n = nbands;
     }
+    scene_ms = now_ms() - scene_t0;
   }
   if (cb == &h->canvas)
     host_ink_prepare_rows(h, cb->w, cb->h, partial == 0, nbands, band_y0,
                           band_y1);
   reset_ink_stats(h, cb);
+  draw_t0 = now_ms();
   host_syntax_pass_begin(h);
   host_ts_prepare(h);
   host_visual_frame_begin(h, cb->w, cb->h);
@@ -20998,6 +21206,8 @@ void render_buffer(Host *h, ShmBuffer *b) {
   host_context_menu_draw(h, cb);
   host_visual_draw_selection(h, cb);
   host_visual_frame_end(h);
+  draw_ms = now_ms() - draw_t0;
+  log_t0 = now_ms();
   if (h->opt.quiet_log == 0) {
     host_log_modified_indicators(h);
     host_disk_popup_log_sync(h);
@@ -21007,10 +21217,12 @@ void render_buffer(Host *h, ShmBuffer *b) {
     host_log_code_tokens(h);
     host_log_hover_tooltip(h, cb->w, cb->h);
   }
+  log_ms = now_ms() - log_t0;
   if (h->windowed_on && h->opt.quiet_log == 0) {
-    printf("info service_render missing=%d payload=%zu ms=%.3f\n",
+    printf("info service_render missing=%d payload=%zu ms=%.3f "
+           "scene_ms=%.3f draw_ms=%.3f log_ms=%.3f\n",
            h->window_missing_rows, h->window_render_payload,
-           now_ms() - render_t0);
+           now_ms() - render_t0, scene_ms, draw_ms, log_ms);
   }
   host_syntax_pass_end(h);
   if (cb == &h->canvas) {
