@@ -4643,11 +4643,12 @@ static int host_code_yesno_block(Host *h, const char *session,
   return 1;
 }
 
-/* Bred `yes`/`no` commands (y/n) on a focused Code buffer: answer a pending
- * permission once/reject first (in the key/command handlers); otherwise
- * mirror Bred `yn`: block when the Code prompt is open or `promptBlocked`
- * rejects the main session, switch Main's agent to build, then submit the
- * literal prompt text "yes"/"no" to the Code session. */
+/* Bred `yes` command (y) on a focused Code buffer: answer a pending
+ * permission once first (in the key/command handlers); otherwise mirror Bred
+ * `yn`: block when the Code prompt is open or `promptBlocked` rejects the
+ * main session, switch Main's agent to build, then submit literal prompt text
+ * "yes" to the Code session. (The former `no` command/key was removed so `n`
+ * opens a new Code session.) */
 static int host_code_yesno_action(Host *h, const ServiceViewEntry *e, int yes,
                                   const char *source) {
   char session[160];
@@ -5455,12 +5456,10 @@ static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
                                 e->session_id, "key");
     return 1;
   }
-  if (strcmp(tok, "y") == 0 || strcmp(tok, "n") == 0) {
+  if (strcmp(tok, "y") == 0) {
     if (e->pending_permission && e->pending_permission[0] && e->session_id)
-      return host_code_permission_reply(h, e,
-                                        strcmp(tok, "y") == 0 ? "once"
-                                                              : "reject");
-    return host_code_yesno_action(h, e, strcmp(tok, "y") == 0, "key");
+      return host_code_permission_reply(h, e, "once");
+    return host_code_yesno_action(h, e, 1, "key");
   }
   if (strcmp(tok, "a") == 0) {
     if (e->pending_permission && e->pending_permission[0] && e->session_id)
@@ -5477,7 +5476,7 @@ static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
     (void)host_service_bury_action(h, "key");
     return 1;
   }
-  if (strcmp(tok, "N") == 0) {
+  if (strcmp(tok, "n") == 0) {
     (void)host_open_code_new_prompt(h, "key", "");
     return 1;
   }
@@ -9018,7 +9017,7 @@ static HostCmdResult host_cmd_session_picker(Host *h, const char *arg) {
  * per-buffer containers, open the same code-new prompt as Bred's fresh Code
  * buffer so the mount checklist is shown before creating the session; on
  * static/non-container services create directly with default title/agent.
- * `new code session` (N in an existing Code buffer) always opens the prompt
+ * `new code session` (n in an existing Code buffer) always opens the prompt
  * for an additional session. Failures surface as Yell (via
  * host_send_window_request) and leave the existing pane/view untouched. */
 static HostCmdResult host_cmd_code(Host *h, const char *arg) {
@@ -10470,6 +10469,7 @@ static HostCmdResult host_cmd_code_row_activate(Host *h, const char *arg) {
 
 static HostCmdResult host_cmd_code_permission(Host *h, const char *arg) {
   const ServiceViewEntry *e;
+  const char *decision = "once";
 
   if (!h->svc)
     return HOST_CMD_CONTEXT;
@@ -10478,7 +10478,12 @@ static HostCmdResult host_cmd_code_permission(Host *h, const char *arg) {
     return HOST_CMD_CONTEXT;
   if (!e->pending_permission || !e->pending_permission[0] || !e->session_id)
     return HOST_CMD_NOOP;
-  return host_code_key(h, e, arg ? arg : "y") ? HOST_CMD_OK : HOST_CMD_FAILED;
+  if (arg && strcmp(arg, "a") == 0)
+    decision = "always";
+  else if (arg && strcmp(arg, "n") == 0)
+    decision = "reject";
+  return host_code_permission_reply(h, e, decision) ? HOST_CMD_OK
+                                                    : HOST_CMD_FAILED;
 }
 
 
@@ -10510,22 +10515,6 @@ static HostCmdResult host_cmd_code_yes(Host *h, const char *arg) {
     return host_code_permission_reply(h, e, "once") ? HOST_CMD_OK
                                                      : HOST_CMD_FAILED;
   return host_code_yesno_action(h, e, 1, "command") ? HOST_CMD_OK
-                                                    : HOST_CMD_FAILED;
-}
-
-static HostCmdResult host_cmd_code_no(Host *h, const char *arg) {
-  const ServiceViewEntry *e;
-
-  (void)arg;
-  if (!h->svc)
-    return HOST_CMD_CONTEXT;
-  e = host_focused_entry(h);
-  if (!host_entry_is_code(e))
-    return HOST_CMD_CONTEXT;
-  if (e->pending_permission && e->pending_permission[0] && e->session_id)
-    return host_code_permission_reply(h, e, "reject") ? HOST_CMD_OK
-                                                      : HOST_CMD_FAILED;
-  return host_code_yesno_action(h, e, 0, "command") ? HOST_CMD_OK
                                                     : HOST_CMD_FAILED;
 }
 
@@ -14004,7 +13993,7 @@ static const HostCommand host_commands[] = {
   { "code", "Open this directory's Code buffer or start one (mount checklist when container-backed)", "", HOST_CTX_SERVICE,
     host_cmd_code, NULL, HOST_SURF_ALL },
   { "new code session", "Start an additional Code session in this directory",
-    "N", HOST_CTX_SERVICE, host_cmd_code_new, NULL, HOST_SURF_CODE },
+    "n", HOST_CTX_SERVICE, host_cmd_code_new, NULL, HOST_SURF_CODE },
   { "new line", "Insert a plain newline without indentation or comment continuation",
     "C-j", HOST_CTX_SERVICE, host_cmd_edit, "new line", HOST_SURF_EDITABLE },
   { "new line and indent", "Insert a newline and indent the new line",
@@ -14430,8 +14419,6 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_edit, "untabify", HOST_SURF_EDITABLE },
   { "universal argument", "Prefix next command with universal argument, C-u = 4",
     "C-u", HOST_CTX_BOTH, host_cmd_universal_argument, NULL, HOST_SURF_ALL },
-  { "no", "Send no to focused Code session", "n", HOST_CTX_SERVICE,
-    host_cmd_code_no, NULL, HOST_SURF_CODE },
   { "yes", "Send yes to focused Code session", "y", HOST_CTX_SERVICE,
     host_cmd_code_yes, NULL, HOST_SURF_CODE },
 };

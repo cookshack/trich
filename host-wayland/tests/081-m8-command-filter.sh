@@ -329,7 +329,7 @@ hasAll(codeFull, [
 ], 'Code full overlay')
 hasNone(codeFull, [
   'dir refresh', 'dir sort name', 'dir enter', 'dir filter', 'dir mark',
-  'dir delete', 'dir up', 'dir open other pane',
+  'dir delete', 'dir up', 'dir open other pane', 'no',
   'save', 'undo', 'redo', 'query replace', 'search forward', 'search backward'
 ], 'Code full overlay')
 one(step(48).overlays, /needle="save" count=2 selection=0 command="save and exit" results="save and exit\|save and relaunch" .*mode=code$/, 'Code save filter empty')

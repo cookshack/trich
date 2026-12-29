@@ -208,7 +208,7 @@ key Enter
 code-mounts open Hook Title
 code-mounts toggle 1
 code-mounts confirm
-key N
+key n
 text discard-me
 key Escape
 open-file main.go 1 1
@@ -354,7 +354,7 @@ echo "test: 129 main checklist PPM/partial redraw PASS"
 M_LIGHT="$M_DIR/script-light.txt"
 cat >"$M_LIGHT" <<'SCRIPT'
 command run code
-key N
+key n
 key Tab
 key End
 key Space
@@ -428,7 +428,7 @@ echo "test: 129 scale=2 checklist PPM PASS"
 M_AJ="$M_DIR/script-aj.txt"
 cat >"$M_AJ" <<'SCRIPT'
 command run code
-key N
+key n
 key A-j
 text second line
 key A-j
@@ -466,7 +466,7 @@ M_PASTE_CLIP=$(cat "$M_DIR/paste-clip.txt")
 M_PASTE="$M_DIR/script-paste.txt"
 cat >"$M_PASTE" <<'SCRIPT'
 command run code
-key N
+key n
 key C-y
 key Escape
 SCRIPT
@@ -510,7 +510,7 @@ chmod 600 "$M_DIR/code-initial-history.txt"
 M_HIST="$M_DIR/script-history.txt"
 cat >"$M_HIST" <<'SCRIPT'
 command run code
-key N
+key n
 key A-p
 key A-n
 key Up
@@ -675,7 +675,7 @@ start_m_svc "$M4_RT" "$WORK" ctx-mounts4 "$M_DIR/svc4.out" "$M_DIR/svc4.err" \
 M4_SCRIPT="$M_DIR/script4.txt"
 cat >"$M4_SCRIPT" <<'SCRIPT'
 focus ses_static_existing
-key N
+key n
 text Static Title
 key Enter
 SCRIPT

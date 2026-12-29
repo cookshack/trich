@@ -550,12 +550,15 @@ navigation contract, using the owner-approved hybrid D with pragmatic staging:
 
 ## New Code session keybinding (2026-12-29)
 
-- `new code session` is a Code-buffer-only command bound to `N` (Shift+n),
-  matching the existing Code-mode keymap; it opens the `code-new` prompt for
-  an additional session in the focused Code buffer's directory.
-- The old global `C-x n` chord is removed entirely (unbound; `N` and
-  `command run new code session` are no-ops/context mismatches outside Code
-  buffers). Fresh `code` remains the global path to create/focus the first
+- `new code session` is a Code-buffer-only command bound to lowercase `n`;
+  it opens the `code-new` prompt for an additional session in the focused
+  Code buffer's directory.
+- The old global `C-x n` chord and uppercase `N` are removed entirely
+  (unbound; lowercase `n` outside Code and `command run new code session` are
+  no-ops/context mismatches outside Code buffers). The old `no` Code command
+  and its `n` key branch are removed so `n` is free for new code session;
+  permission reject remains available via `permission reject` / permission
+  row action. Fresh `code` remains the global path to create/focus the first
   Code buffer and show its mount checklist; script hook `code-new [title...]`
   remains available for automation.
 

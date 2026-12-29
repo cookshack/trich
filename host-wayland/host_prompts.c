@@ -731,14 +731,16 @@ void host_code_action_chip_text(const ServiceRow *r, int index, char *out,
     return;
   a = &r->actions[index];
   if (a->op && strcmp(a->op, "code-permission") == 0 &&
-      a->decision && a->decision[0]) {
-    label = strcmp(a->decision, "once") == 0 ? "[y]es"
-            : strcmp(a->decision, "always") == 0 ? "[a]lways" : "[n]o";
+      a->decision && a->decision[0] &&
+      (strcmp(a->decision, "once") == 0 ||
+       strcmp(a->decision, "always") == 0)) {
     if (cap < 3)
       return;
-    /* Bred-style compact key chip with the emphasized key letter already in
-     * brackets, e.g. [y]es [a]lways [n]o. */
-    snprintf(out, cap, "%s", label);
+    /* Bred-style compact key chip for the bound y/a decisions; reject has no
+     * single-key binding after n became new code session, so it falls through
+     * to the generic [Reject] label chip. */
+    snprintf(out, cap, "%s",
+             strcmp(a->decision, "once") == 0 ? "[y]es" : "[a]lways");
     return;
   }
   if (a->label && a->label[0])

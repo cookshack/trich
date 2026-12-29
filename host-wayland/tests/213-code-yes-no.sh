@@ -3,11 +3,13 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# 213. Bred `yes`/`no` (Code y/n) parity: pending permission answers
-# once/reject without switching agent, Main y/n first switches to build then
-# submits literal "yes"/"no", subagent lane sends without agent switch, and
-# Bred promptBlocked guards (open Code prompt, pending question, missing model)
-# block with no mutation. Covers keys and commands, logs and token non-leak.
+# 213. Bred Code `yes` parity (key y/command yes): pending permission answers
+# once without switching agent, permission reject remains available via its
+# command, Main y first switches to build then submits literal "yes", subagent
+# lane sends without agent switch, and Bred promptBlocked guards (open Code
+# prompt, pending question, missing model) block with no mutation. The old
+# `no` command/key was removed so `n` opens new code session (covered by 061).
+# Covers keys and commands, logs and token non-leak.
 C213_DIR="$TMP/codeyesno213"
 C213_RT="$C213_DIR/runtime"
 C213_WORK="$C213_DIR/work"
@@ -61,12 +63,10 @@ focus ses_sub
 key y
 focus ses_main
 key y
-key n
 command run yes
-command run no
 focus ses_perm
 key y
-key n
+command run permission reject
 focus ses_main
 key Enter
 command run yes
@@ -156,26 +156,21 @@ one(step(8).configs, /^info host_code_config action=agent agent=build session=se
   if (!(i >= 0 && j > i)) fail('step 8 agent switch must precede code-prompt')
 }
 one(step(8).yesnos, /^info host_code_yesno action=send session=ses_main text=yes source=key ok=1 response_ok=1 code=$/, 'step 8 send log')
-// 9: n submits literal no.
-one(step(9).reqs, /^info window_request .*op=code-prompt .*fields="session":"ses_main","text":"no"$/, 'step 9 no prompt')
-one(step(9).yesnos, /^info host_code_yesno action=send session=ses_main text=no source=key ok=1 response_ok=1 code=$/, 'step 9 send log')
-// 10/11: yes/no commands behave like keys.
-one(step(10).reqs, /^info window_request .*op=code-config .*fields="action":"agent","session":"ses_main","agent":"build"$/, 'step 10 command yes build switch')
-one(step(10).reqs, /^info window_request .*op=code-prompt .*fields="session":"ses_main","text":"yes"$/, 'step 10 command yes prompt')
-one(step(10).yesnos, /^info host_code_yesno action=send session=ses_main text=yes source=command ok=1/, 'step 10 command send log')
-one(step(11).reqs, /^info window_request .*op=code-prompt .*fields="session":"ses_main","text":"no"$/, 'step 11 command no prompt')
-one(step(11).yesnos, /^info host_code_yesno action=send session=ses_main text=no source=command ok=1/, 'step 11 command send log')
-// 13/14: pending permission answers once/reject and never switches agent.
-one(step(13).reqs, /^info window_request .*op=code-permission .*fields="session":"ses_perm","request_id":"perm_y","decision":"once"$/, 'step 13 permission once')
-none(step(13).reqs, /op=code-config|op=code-prompt/, 'step 13 permission no agent switch/prompt')
-one(step(14).reqs, /^info window_request .*op=code-permission .*fields="session":"ses_perm","request_id":"perm_n","decision":"reject"$/, 'step 14 permission reject')
-none(step(14).reqs, /op=code-config|op=code-prompt/, 'step 14 permission no agent switch/prompt')
-// 16 opens code-prompt; 17 command yes must yell Close the prompt first.
-one(step(16).prompts, /^info host_prompt active=1 kind=code-prompt .*event=open$/, 'step 16 prompt open')
-blocked(17, 'prompt_open', 'Close the prompt first')
+// 9: yes command behaves like key y (build switch then literal yes).
+one(step(9).reqs, /^info window_request .*op=code-config .*fields="action":"agent","session":"ses_main","agent":"build"$/, 'step 9 command yes build switch')
+one(step(9).reqs, /^info window_request .*op=code-prompt .*fields="session":"ses_main","text":"yes"$/, 'step 9 command yes prompt')
+one(step(9).yesnos, /^info host_code_yesno action=send session=ses_main text=yes source=command ok=1/, 'step 9 command send log')
+// 11/12: pending permission answers once/reject via key y / permission reject command.
+one(step(11).reqs, /^info window_request .*op=code-permission .*fields="session":"ses_perm","request_id":"perm_y","decision":"once"$/, 'step 11 permission once')
+none(step(11).reqs, /op=code-config|op=code-prompt/, 'step 11 permission no agent switch/prompt')
+one(step(12).reqs, /^info window_request .*op=code-permission .*fields="session":"ses_perm","request_id":"perm_n","decision":"reject"$/, 'step 12 permission reject')
+none(step(12).reqs, /op=code-config|op=code-prompt/, 'step 12 permission no agent switch/prompt')
+// 14 opens code-prompt; 15 command yes must yell Close the prompt first.
+one(step(14).prompts, /^info host_prompt active=1 kind=code-prompt .*event=open$/, 'step 14 prompt open')
+blocked(15, 'prompt_open', 'Close the prompt first')
 NODE
 if grep -q "$C213_TOKEN_VALUE" "$C213_DIR/out"; then
   echo "test: 213 token leaked in host output" >&2
   exit 1
 fi
-echo "test: PASS 213 Code y/n Bred yes/no commands, build switch and promptBlocked guards"
+echo "test: PASS 213 Code y Bred yes command, permission reject command, build switch and promptBlocked guards"

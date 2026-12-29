@@ -7,7 +7,7 @@ set -eu
 #     b/p Code keys, command registry/chooser/picker (agents + provider->model
 #     ->variant stages, scroll/select/cancel/Escape/C-g), remembered defaults
 #     for code-new while default create stays build, session isolation,
-#     subagent lane blocked, permission keys unaffected, service/status/PPM
+#     subagent lane blocked, permission decisions unaffected, service/status/PPM
 #     evidence, describe-key C-h k, workspace/token non-leak.
 CC_DIR="$TMP/cc"
 CC_RUNTIME="$CC_DIR/runtime"
@@ -50,7 +50,7 @@ focus ses_main
 key p
 key b
 key a
-key n
+command run permission reject
 command run set agent
 key Down
 key Enter
@@ -237,11 +237,11 @@ status(5, /status: Code: Fix parser  ses_main  busy  agent=build  model=-/)
 none(step(4).reqs, /session":"ses_created_1/, 'p switched unrelated new session')
 none(step(5).reqs, /session":"ses_created_1/, 'b switched unrelated new session')
 
-// 6-7: a/n remain permission decisions, not agent switches.
+// 6-7: a and permission-reject command remain permission decisions, not agent switches.
 req(6, /op=code-permission .*"session":"ses_main","request_id":"perm_1","decision":"always"$/)
 noReq(6, /op=code-config/, 'a key sent code-config')
 req(7, /op=code-permission .*"session":"ses_main","request_id":"perm_2","decision":"reject"$/)
-noReq(7, /op=code-config/, 'n key sent code-config')
+noReq(7, /op=code-config/, 'permission reject sent code-config')
 
 // 8-10: agent chooser list open/current marker, move, submit.
 req(8, /op=code-config .*fields="action":"list","kind":"agents","session":"ses_main","view":"view-1"$/)
