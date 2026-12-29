@@ -4329,7 +4329,11 @@ kill-ring/clipboard edits:
   `host_editable_bindings[]`, which drives `describe-bindings`, `describe-key`
   lookup, and the editable key-bound check; profile bindings resolve the same
   command-registry names, while raw text and forwarded editor keys keep the
-  direct core/service fast path. Coverage: `tests/240-editor-command-parity.sh`.
+  direct core/service fast path. Global direct-key classification/command
+  routing is `host_global_keys[]` in `host_input.c` (`C-x h/[ ]/B/F`, `C-o`,
+  `A-$`, `A-g e/h/d` dispatch directly through the registry; context-sensitive
+  global handlers are classified in the same table and remain explicit).
+  Coverage: `tests/240-editor-command-parity.sh`.
 - Newline/indent parity: `Enter` inserts `new line and indent` (selection
   replaced, cursor after inserted indentation), `C-j`/`A-j` insert plain
   `new line`, `C-x o` inserts/replaces with `open line` (one newline, cursor

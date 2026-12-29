@@ -3748,25 +3748,96 @@ static void host_search_exit_keep(Host *h);
  * describe-key verbatim capture, editable prompt text/editor bindings,
  * yes/no answers, context-menu navigation, and special-buffer navigation/
  * scrolling. Unbound prefixed keys still fall through to key_empty/shrug. */
-static int host_global_key_is_direct(const Host *h, const char *seq) {
-  static const char *const keys[] = {
-    "C-x k", "C-x C-c", "C-x C-z", "C-x C-s", "C-x C-f",
-    "C-x C-j", "C-x C-b", "C-x A-b",
-    "C-x h", "C-x [", "C-x ]", "C-x B", "C-x F", "C-x G",
-    "C-o", "C-h k", "C-h a", "C-h C-a", "C-h c", "C-h b", "C-h B",
-    "C-h s", "C-h u", "A-x", "M-x", "A-$"
-  };
+static void host_global_prompt_cancel(Host *h);
+
+enum {
+  HOST_GKEY_NONE = 0,
+  HOST_GKEY_CANCEL_PROMPT = 1 << 0,
+  HOST_GKEY_SPECIAL = 1 << 1,
+  HOST_GKEY_LATE = 1 << 2
+};
+
+typedef struct {
+  const char *key;
+  const char *command;
+  int flags;
+} HostGlobalKeyBinding;
+
+/* Global key classification/table. Pure command bindings dispatch through the
+ * registry without per-key branches; context-sensitive handlers remain
+ * explicit and are classified HOST_GKEY_SPECIAL. A-g is also a prefix. */
+static const HostGlobalKeyBinding host_global_keys[] = {
+  { "C-x k", "close buffer", HOST_GKEY_SPECIAL },
+  { "C-x C-c", "quit", HOST_GKEY_SPECIAL },
+  { "C-x C-z", "quit", HOST_GKEY_SPECIAL },
+  { "C-x C-s", "save", HOST_GKEY_SPECIAL },
+  { "C-x C-f", "open file", HOST_GKEY_SPECIAL },
+  { "C-x C-j", "parent", HOST_GKEY_SPECIAL },
+  { "C-x C-b", "bury", HOST_GKEY_SPECIAL },
+  { "C-x A-b", "buffers", HOST_GKEY_SPECIAL },
+  { "C-x h", "select all", HOST_GKEY_NONE },
+  { "C-x [", "page backward", HOST_GKEY_NONE },
+  { "C-x ]", "page forward", HOST_GKEY_NONE },
+  { "C-x B", "history back", HOST_GKEY_NONE },
+  { "C-x F", "history forward", HOST_GKEY_NONE },
+  { "C-x G", "attention prev", HOST_GKEY_SPECIAL },
+  { "C-o", "pane next or split",
+    HOST_GKEY_CANCEL_PROMPT | HOST_GKEY_LATE },
+  { "C-h k", "describe key", HOST_GKEY_SPECIAL },
+  { "C-h a", "about", HOST_GKEY_SPECIAL },
+  { "C-h C-a", "about", HOST_GKEY_SPECIAL },
+  { "C-h c", "describe command", HOST_GKEY_SPECIAL },
+  { "C-h b", "describe buffer", HOST_GKEY_SPECIAL },
+  { "C-h B", "describe bindings", HOST_GKEY_SPECIAL },
+  { "C-h s", "messages", HOST_GKEY_SPECIAL },
+  { "C-h u", "man", HOST_GKEY_SPECIAL },
+  { "A-x", "execute command", HOST_GKEY_SPECIAL },
+  { "M-x", "execute command", HOST_GKEY_SPECIAL },
+  { "A-$", "spell check word at point",
+    HOST_GKEY_CANCEL_PROMPT | HOST_GKEY_LATE },
+  { "A-g e", "goto trich",
+    HOST_GKEY_CANCEL_PROMPT | HOST_GKEY_LATE },
+  { "A-g h", "goto home",
+    HOST_GKEY_CANCEL_PROMPT | HOST_GKEY_LATE },
+  { "A-g d", "goto definition",
+    HOST_GKEY_CANCEL_PROMPT | HOST_GKEY_LATE },
+  { "A-g l", "goto line", HOST_GKEY_SPECIAL }
+};
+
+static const HostGlobalKeyBinding *host_global_key_binding(const char *seq) {
   size_t i;
 
+  if (!seq || !seq[0])
+    return NULL;
+  for (i = 0; i < sizeof(host_global_keys) / sizeof(host_global_keys[0]);
+       i++)
+    if (strcmp(host_global_keys[i].key, seq) == 0)
+      return &host_global_keys[i];
+  return NULL;
+}
+
+static int host_global_key_is_direct(const Host *h, const char *seq) {
   (void)h;
   if (!seq || !seq[0])
     return 0;
-  for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
-    if (strcmp(seq, keys[i]) == 0)
-      return 1;
+  if (host_global_key_binding(seq))
+    return 1;
   if (strncmp(seq, "A-g", 3) == 0 && (seq[3] == '\0' || seq[3] == ' '))
     return 1;
   return 0;
+}
+
+static int host_global_key_table_apply(Host *h, const char *seq,
+                                       int late) {
+  const HostGlobalKeyBinding *b = host_global_key_binding(seq);
+
+  if (!b || (b->flags & HOST_GKEY_SPECIAL) != 0 ||
+      ((b->flags & HOST_GKEY_LATE) != 0) != (late != 0))
+    return 0;
+  if (b->flags & HOST_GKEY_CANCEL_PROMPT)
+    host_global_prompt_cancel(h);
+  (void)host_execute_named(h, b->command, "key", "run");
+  return 1;
 }
 
 static void host_global_prompt_cancel(Host *h) {
@@ -3811,26 +3882,8 @@ static int host_global_key_apply(Host *h, const char *seq) {
     }
     return 0;
   }
-  if (strcmp(seq, "C-x h") == 0) {
-    (void)host_execute_named(h, "select all", "key", "run");
+  if (host_global_key_table_apply(h, seq, 0))
     return 1;
-  }
-  if (strcmp(seq, "C-x [") == 0) {
-    (void)host_execute_named(h, "page backward", "key", "run");
-    return 1;
-  }
-  if (strcmp(seq, "C-x ]") == 0) {
-    (void)host_execute_named(h, "page forward", "key", "run");
-    return 1;
-  }
-  if (strcmp(seq, "C-x B") == 0) {
-    (void)host_execute_named(h, "history back", "key", "run");
-    return 1;
-  }
-  if (strcmp(seq, "C-x F") == 0) {
-    (void)host_execute_named(h, "history forward", "key", "run");
-    return 1;
-  }
   if (strcmp(seq, "C-x G") == 0) {
     if (h->svc)
       return host_send_window_request(h, "attention", "\"action\":\"prev\"");
@@ -3999,11 +4052,6 @@ static int host_global_key_apply(Host *h, const char *seq) {
     (void)host_man_show_or_prompt(h, "key");
     return 1;
   }
-  if (strcmp(seq, "A-$") == 0) {
-    host_global_prompt_cancel(h);
-    (void)host_execute_named(h, "spell check word at point", "key", "run");
-    return 1;
-  }
   if (strcmp(seq, "C-x C-j") == 0) {
     host_global_parent(h, seq, "key");
     return 1;
@@ -4022,32 +4070,13 @@ static int host_global_key_apply(Host *h, const char *seq) {
       host_key_noop_log(h, seq, "buffers", "no_service", "key");
     return 1;
   }
-  if (strcmp(seq, "C-o") == 0) {
-    if (h->host_prompt_active &&
-        strcmp(h->host_prompt_kind, "describe-key") != 0)
-      host_prompt_clear(h, "cancel");
-    (void)host_execute_named(h, "pane next or split", "key", "run");
+  if (host_global_key_table_apply(h, seq, 1))
     return 1;
-  }
-  if (strncmp(seq, "A-g ", 4) == 0) {
-    const char *cmd = NULL;
-
-    if (strcmp(seq, "A-g e") == 0)
-      cmd = "goto trich";
-    else if (strcmp(seq, "A-g h") == 0)
-      cmd = "goto home";
-    else if (strcmp(seq, "A-g d") == 0)
-      cmd = "goto definition";
-    else if (strcmp(seq, "A-g l") == 0)
-      cmd = "goto line";
-    if (!cmd) {
-      host_key_empty(h, seq, "key");
-      return 1;
-    }
+  if (strcmp(seq, "A-g l") == 0) {
     if (h->host_prompt_active &&
         strcmp(h->host_prompt_kind, "describe-key") != 0)
       host_prompt_clear(h, "cancel");
-    if (strcmp(seq, "A-g l") == 0 && host_special_on_active_pane(h) &&
+    if (host_special_on_active_pane(h) &&
         (host_options_active(h) || host_buffers_active(h) ||
          host_describe_active(h) || host_about_active(h) ||
          host_test_buf_active(h) ||
@@ -4062,7 +4091,11 @@ static int host_global_key_apply(Host *h, const char *seq) {
       else
         host_special_dismiss_active(h, "key", "close");
     }
-    (void)host_execute_named(h, cmd, "key", "run");
+    (void)host_execute_named(h, "goto line", "key", "run");
+    return 1;
+  }
+  if (strncmp(seq, "A-g ", 4) == 0) {
+    host_key_empty(h, seq, "key");
     return 1;
   }
   if (strcmp(seq, "C-c") == 0 && h->host_prompt_active &&
