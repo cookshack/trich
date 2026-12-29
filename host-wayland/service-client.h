@@ -295,6 +295,7 @@ typedef struct {
   char *code_lang;
   int code_block;
   int block_cols;
+  int code_pad_cols;
   ServiceRowCell *cells;
   int n_cells;
   ServiceRowSpan *spans;

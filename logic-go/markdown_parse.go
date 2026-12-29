@@ -167,6 +167,7 @@ type mdCodeBlock struct {
 	StartLine int    `json:"start_line"`
 	EndLine   int    `json:"end_line"`
 	Lang      string `json:"lang,omitempty"`
+	PadCols   int    `json:"-"`
 }
 
 type mdRendered struct {
@@ -2527,6 +2528,8 @@ func (r *mdRenderer) renderBlock(b mdBlock, ctx *mdCtx) {
 	case mdBlockCode:
 		lang := strings.ToLower(strings.TrimSpace(b.info))
 		startLine := len(r.out.Lines)
+		padCols := 0
+		havePad := false
 		text := strings.ReplaceAll(b.text, "\r", "")
 		codeLines := strings.Split(text, "\n")
 		if len(codeLines) == 1 && codeLines[0] == "" {
@@ -2548,6 +2551,10 @@ func (r *mdRenderer) renderBlock(b mdBlock, ctx *mdCtx) {
 			if len(ctx.first) == 0 {
 				prefix = ctx.cont + "  "
 			}
+			if !havePad {
+				padCols = mdStringWidth(prefix)
+				havePad = true
+			}
 			ln := r.emitLineWithPrefix(prefix, "code-block-marker", atoms, mdAddStyle(ctx.baseStyle, "code-block"))
 			if ln < 0 {
 				break
@@ -2556,7 +2563,7 @@ func (r *mdRenderer) renderBlock(b mdBlock, ctx *mdCtx) {
 		}
 		endLine := len(r.out.Lines)
 		if endLine > startLine && len(r.out.CodeBlocks) < markdownMaxCodeBlocks {
-			r.out.CodeBlocks = append(r.out.CodeBlocks, mdCodeBlock{StartLine: startLine, EndLine: endLine, Lang: lang})
+			r.out.CodeBlocks = append(r.out.CodeBlocks, mdCodeBlock{StartLine: startLine, EndLine: endLine, Lang: lang, PadCols: padCols})
 		} else if endLine > startLine {
 			r.out.Truncated = true
 		}

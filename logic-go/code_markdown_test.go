@@ -71,8 +71,8 @@ func TestExternalAssistantMessageRendersMarkdownRows(t *testing.T) {
 			if r.CodeLang != "go" {
 				t.Fatalf("code-block row lang=%q want go: %+v", r.CodeLang, r)
 			}
-			if !r.CodeBlock || r.BlockCols <= 0 {
-				t.Fatalf("code-block row missing background metadata: %+v", r)
+			if !r.CodeBlock || r.BlockCols <= 0 || r.CodePadCols != 2 {
+				t.Fatalf("code-block row metadata mismatch: %+v", r)
 			}
 		}
 	}
