@@ -2796,6 +2796,7 @@ struct ServiceClient {
   ServiceCodeConfig last_code_config;
   ServiceCodeMounts last_code_mounts;
   ServiceSaveAll last_save_all;
+  ServiceCompare last_compare;
   /* M7-T22 hello negotiation metadata. */
   int server_view_schema;
   char **server_caps;
@@ -3074,6 +3075,7 @@ static void service_client_reset(ServiceClient *c) {
   code_config_clear(&c->last_code_config);
   code_mounts_clear(&c->last_code_mounts);
   memset(&c->last_save_all, 0, sizeof(c->last_save_all));
+  memset(&c->last_compare, 0, sizeof(c->last_compare));
   c->server_view_schema = 0;
   cap_list_clear(&c->server_caps, &c->n_server_caps);
   cap_list_clear(&c->negotiated_caps, &c->n_negotiated_caps);
@@ -4816,6 +4818,63 @@ static void sc_process_line(ServiceClient *c, const char *line) {
     parse_code_config_response(&c->last_code_config, root, ok);
     parse_code_mounts_response(&c->last_code_mounts, root, ok);
     parse_save_all_response(&c->last_save_all, root, ok);
+    memset(&c->last_compare, 0, sizeof(c->last_compare));
+    {
+      const JVal *cmp = jget(root, "compare");
+
+      if (cmp && cmp->kind == J_OBJ) {
+        ServiceCompare *cr = &c->last_compare;
+        const JVal *a = jget(cmp, "a");
+        const JVal *b = jget(cmp, "b");
+        const char *m;
+
+        cr->present = 1;
+        cr->ok = ok;
+        m = jstr(cmp, "action");
+        if (m)
+          snprintf(cr->action, sizeof(cr->action), "%.15s", m);
+        m = jstr(cmp, "side");
+        if (m)
+          snprintf(cr->side, sizeof(cr->side), "%.7s", m);
+        m = jstr(cmp, "message");
+        if (m)
+          snprintf(cr->message, sizeof(cr->message), "%.255s", m);
+        m = jstr(cmp, "target_view");
+        if (m)
+          snprintf(cr->target_view, sizeof(cr->target_view), "%.127s", m);
+        m = jstr(cmp, "target_buffer");
+        if (m)
+          snprintf(cr->target_buffer, sizeof(cr->target_buffer), "%.255s", m);
+        m = jstr(root, "view_id");
+        if (m)
+          snprintf(cr->view_id, sizeof(cr->view_id), "%.127s", m);
+        m = jstr(root, "title");
+        if (m)
+          snprintf(cr->title, sizeof(cr->title), "%.255s", m);
+        m = NULL;
+        if (a && a->kind == J_OBJ)
+          m = jstr(a, "name");
+        if (m)
+          snprintf(cr->a_name, sizeof(cr->a_name), "%.159s", m);
+        m = NULL;
+        if (b && b->kind == J_OBJ)
+          m = jstr(b, "name");
+        if (m)
+          snprintf(cr->b_name, sizeof(cr->b_name), "%.159s", m);
+        cr->identical = jbool(cmp, "identical", 0);
+        cr->changed = jbool(cmp, "changed", 0);
+        cr->other = jbool(cmp, "other", 0);
+        cr->line = (int)jint(cmp, "line", 0);
+        cr->line_count = (int)jint(cmp, "line_count", 0);
+        cr->hunk_count = (int)jint(cmp, "hunk_count", 0);
+        cr->truncated = jbool(cmp, "truncated", 0);
+        m = jstr(root, "code");
+        if (m)
+          snprintf(cr->code, sizeof(cr->code), "%.63s", m);
+        else if (code)
+          snprintf(cr->code, sizeof(cr->code), "%.63s", code);
+      }
+    }
     {
       const JVal *gw = jget(root, "word");
       const JVal *gp = jget(root, "path");
@@ -5357,6 +5416,10 @@ const ServiceCodeMounts *service_client_last_code_mounts(const ServiceClient *c)
 
 const ServiceSaveAll *service_client_last_save_all(const ServiceClient *c) {
   return c ? &c->last_save_all : NULL;
+}
+
+const ServiceCompare *service_client_last_compare(const ServiceClient *c) {
+  return c ? &c->last_compare : NULL;
 }
 
 const ServiceViewEntry *service_view_find_entry(const ServiceView *v,

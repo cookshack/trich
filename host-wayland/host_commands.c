@@ -254,6 +254,8 @@ static int host_command_surface(Host *h) {
     return HOST_SURF_PROCESSES;
   if (host_entry_is_markdown(e))
     return HOST_SURF_MARKDOWN;
+  if (host_entry_is_compare(e))
+    return HOST_SURF_COMPARE;
   return 0;
 }
 
@@ -279,6 +281,8 @@ const char *host_command_surface_name(Host *h) {
     return "processes";
   if (surface == HOST_SURF_MARKDOWN)
     return "markdown";
+  if (surface == HOST_SURF_COMPARE)
+    return "compare";
   if (surface == HOST_SURF_DOCKER)
     return "docker";
   if (surface == HOST_SURF_DOCKER_DETAILS)
@@ -321,11 +325,11 @@ static int host_command_surface_match(const HostCommand *cmd, int surface) {
 void host_command_modes_text(const HostCommand *cmd, char *out,
                                     size_t cap) {
   size_t used = 0;
-  int bits[13];
-  const char *names[13] = { "editable", "dir", "code", "core", "output",
+  int bits[14];
+  const char *names[14] = { "editable", "dir", "code", "core", "output",
                             "processes", "markdown", "docker",
                             "docker-details", "test-buf", "apt-search",
-                            "apt-contents", "apt-view" };
+                            "apt-contents", "apt-view", "compare" };
   int i;
 
   out[0] = '\0';
@@ -350,16 +354,17 @@ void host_command_modes_text(const HostCommand *cmd, char *out,
   bits[10] = HOST_SURF_APT_SEARCH;
   bits[11] = HOST_SURF_APT_CONTENTS;
   bits[12] = HOST_SURF_APT_VIEW;
+  bits[13] = HOST_SURF_COMPARE;
   if ((cmd->surfaces & (bits[0] | bits[1] | bits[2] | bits[3] | bits[4] |
                         bits[5] | bits[6] | bits[7] | bits[8] | bits[9] |
-                        bits[10] | bits[11] | bits[12])) ==
+                        bits[10] | bits[11] | bits[12] | bits[13])) ==
       (bits[0] | bits[1] | bits[2] | bits[3] | bits[4] | bits[5] |
        bits[6] | bits[7] | bits[8] | bits[9] | bits[10] | bits[11] |
-       bits[12])) {
+       bits[12] | bits[13])) {
     snprintf(out, cap, "global");
     return;
   }
-  for (i = 0; i < 13; i++) {
+  for (i = 0; i < 14; i++) {
     int k;
 
     if ((cmd->surfaces & bits[i]) == 0)
@@ -1467,6 +1472,8 @@ static const char *host_describe_surface(const Host *h) {
     return "processes";
   if (host_entry_is_markdown(e))
     return "markdown";
+  if (host_entry_is_compare(e))
+    return "compare";
   return "service";
 }
 
@@ -1517,6 +1524,9 @@ static int host_command_matches_surface(const HostCommand *cmd,
     return (cmd->contexts & HOST_CTX_CORE) != 0;
   if ((cmd->contexts & HOST_CTX_SERVICE) == 0)
     return 0;
+  if ((cmd->surfaces & HOST_SURF_COMPARE) != 0 &&
+      (cmd->surfaces & ~(HOST_SURF_COMPARE | HOST_SURF_GLOBAL)) == 0)
+    return strcmp(surface, "compare") == 0;
   if (strcmp(surface, "output") == 0 &&
       strcmp(cmd->name, "revert buffer") == 0)
     return 1;
@@ -1688,6 +1698,10 @@ static const HostCommand *host_describe_find_command(const Host *h,
              (strcmp(key, "Enter") == 0 || strcmp(key, "Return") == 0 ||
               strcmp(key, "RET") == 0 || strcmp(key, "C-m") == 0))
       alias = "code prompt";
+    else if (strcmp(surface, "compare") == 0 &&
+             (strcmp(key, "Enter") == 0 || strcmp(key, "Return") == 0 ||
+              strcmp(key, "RET") == 0 || strcmp(key, "C-m") == 0))
+      alias = "compare goto";
     else if (strcmp(key, "C-m") == 0)
       alias = "new line and indent";
     else if (strcmp(surface, "processes") == 0 && strcmp(key, "M") == 0)
@@ -1722,6 +1736,7 @@ static const HostCommand *host_describe_find_command(const Host *h,
              (strcmp(surface, "code") == 0 ||
               strcmp(surface, "processes") == 0 ||
               strcmp(surface, "markdown") == 0 ||
+              strcmp(surface, "compare") == 0 ||
               strcmp(surface, "docker") == 0 ||
               strcmp(surface, "docker-details") == 0 ||
               strcmp(surface, "test-buf") == 0 ||
@@ -1733,6 +1748,7 @@ static const HostCommand *host_describe_find_command(const Host *h,
              (strcmp(surface, "code") == 0 ||
               strcmp(surface, "processes") == 0 ||
               strcmp(surface, "markdown") == 0 ||
+              strcmp(surface, "compare") == 0 ||
               strcmp(surface, "docker") == 0 ||
               strcmp(surface, "docker-details") == 0 ||
               strcmp(surface, "test-buf") == 0 ||
@@ -1755,6 +1771,7 @@ static const HostCommand *host_describe_find_command(const Host *h,
        strcmp(surface, "code") == 0 ||
        strcmp(surface, "processes") == 0 ||
        strcmp(surface, "markdown") == 0 ||
+       strcmp(surface, "compare") == 0 ||
        strcmp(surface, "docker") == 0 ||
        strcmp(surface, "docker-details") == 0 ||
        strcmp(surface, "test-buf") == 0 ||
@@ -1902,6 +1919,8 @@ static int host_binding_surface_bits(const char *surface) {
     return HOST_SURF_PROCESSES;
   if (strcmp(surface, "markdown") == 0)
     return HOST_SURF_MARKDOWN;
+  if (strcmp(surface, "compare") == 0)
+    return HOST_SURF_COMPARE;
   if (strcmp(surface, "docker") == 0)
     return HOST_SURF_DOCKER;
   if (strcmp(surface, "docker-details") == 0)
@@ -2445,6 +2464,39 @@ static void host_bindings_add_local(Host *h, const char *surface,
     host_bindings_add_specs(rows, max, count, total, man,
                             (int)(sizeof(man) / sizeof(man[0])));
     host_bindings_add_display_nav(rows, max, count, total, 1);
+    return;
+  }
+  if (strcmp(surface, "compare") == 0) {
+    static const HostBindingSpec cmp[] = {
+      { "Down", "next line", "Move compare cursor down one line" },
+      { "C-n", "next line", "Move compare cursor down one line" },
+      { "j", "next line", "Move compare cursor down one line" },
+      { "n", "next line", "Move compare cursor down one line" },
+      { "Up", "previous line", "Move compare cursor up one line" },
+      { "C-p", "previous line", "Move compare cursor up one line" },
+      { "k", "previous line", "Move compare cursor up one line" },
+      { "p", "previous line", "Move compare cursor up one line" },
+      { "Space", "scroll down", "Scroll compare view down one page" },
+      { "Page_Down", "scroll down", "Scroll compare view down one page" },
+      { "PageDown", "scroll down", "Scroll compare view down one page" },
+      { "C-v", "scroll down", "Scroll compare view down one page" },
+      { "Backspace", "scroll up", "Scroll compare view up one page" },
+      { "Page_Up", "scroll up", "Scroll compare view up one page" },
+      { "PageUp", "scroll up", "Scroll compare view up one page" },
+      { "A-v", "scroll up", "Scroll compare view up one page" },
+      { "Home", "buffer start", "Move compare cursor to first line" },
+      { "A-<", "buffer start", "Move compare cursor to first line" },
+      { "End", "buffer end", "Move compare cursor to last line" },
+      { "A->", "buffer end", "Move compare cursor to last line" },
+      { "Enter", "compare goto", "Jump to source line in current pane" },
+      { "Return", "compare goto", "Jump to source line in current pane" },
+      { "RET", "compare goto", "Jump to source line in current pane" },
+      { "C-m", "compare goto", "Jump to source line in current pane" },
+      { "q", "bury", "Bury current buffer and switch to next" }
+    };
+
+    host_bindings_add_specs(rows, max, count, total, cmp,
+                            (int)(sizeof(cmp) / sizeof(cmp[0])));
     return;
   }
   if (strcmp(surface, "vc") == 0) {
@@ -6439,6 +6491,8 @@ int host_service_focused_key(Host *h, const char *tok) {
     return host_processes_key(h, e, tok, "key");
   if (host_entry_is_markdown(e))
     return host_markdown_key(h, e, tok, "key");
+  if (host_entry_is_compare(e))
+    return host_compare_key(h, e, tok, "key");
   return 0;
 }
 
@@ -11488,6 +11542,28 @@ static HostCmdResult host_cmd_bury(Host *h, const char *arg) {
 }
 
 
+static HostCmdResult host_cmd_compare_buffers(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_buffers_open_compare(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_compare_goto(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  int other = arg && strcmp(arg, "other") == 0;
+  int r;
+
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  r = host_compare_goto(h, -1, other, src);
+  return r < 0 ? HOST_CMD_FAILED : (r > 0 ? HOST_CMD_OK : HOST_CMD_NOOP);
+}
+
+
 static HostCmdResult host_cmd_buffers(Host *h, const char *arg) {
   (void)arg;
   if (!h || !h->svc)
@@ -15098,6 +15174,12 @@ static const HostCommand host_commands[] = {
     host_cmd_close_buffer, NULL, HOST_SURF_ALL },
   { "compile", "Prompt for a compile command and run it in a buffer", "",
     HOST_CTX_SERVICE, host_cmd_compile, NULL, HOST_SURF_ALL },
+  { "compare buffers", "Compare current buffer with another buffer", "",
+    HOST_CTX_SERVICE, host_cmd_compare_buffers, NULL, HOST_SURF_ALL },
+  { "compare goto", "Jump to the source line for the compare diff line", "e",
+    HOST_CTX_SERVICE, host_cmd_compare_goto, NULL, HOST_SURF_COMPARE },
+  { "compare goto other pane", "Jump to the source line in another pane", "o",
+    HOST_CTX_SERVICE, host_cmd_compare_goto, "other", HOST_SURF_COMPARE },
   { "context menu", "Open the right-click context menu at the pointer", "",
     HOST_CTX_BOTH, host_cmd_context_menu, NULL, HOST_SURF_ALL },
   { "create file", "Create a file in Dir", "", HOST_CTX_SERVICE,

@@ -9592,6 +9592,14 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
                                         "pointer");
             return;
           }
+          if (ae && host_entry_is_compare(ae)) {
+            int line = p->first_line + (cell_row - content_start);
+
+            if (cell_row < content_start || cell_row >= p->y + p->rows)
+              return;
+            host_compare_pointer_click(h, ae, line, "pointer");
+            return;
+          }
           if (ae && host_entry_is_processes(ae)) {
             int x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
             int text_x0 = x0 + 4 * s;

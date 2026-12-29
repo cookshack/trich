@@ -576,6 +576,36 @@ navigation contract, using the owner-approved hybrid D with pragmatic staging:
   The legacy typed `question-answer` prompt remains available via
   `command run answer question` and script hooks for compatibility.
 
+## Native buffer comparison contract (GAP-02, 2026-12-29)
+
+Additive native equivalent of Bred `js/compare.mjs` without porting JS modes or
+mutating source buffers:
+
+- Service `compare` op (edit role; `open`/`goto`) computes a bounded Myers line
+  diff (context 3, jsdiff-compatible unified two-file patch format, including
+  separator/headers/hunk headers and `\ No newline at end of file`) and opens a
+  read-only `kind:"compare"`/`surface:"compare"` view titled
+  `Compare: <nameA> ↔ <nameB>` with modes metadata `[patch,view,equal,compare]`.
+  Identical texts return `identical:true` + `Compare: buffers are identical`
+  with no view/seq mutation; non-text/missing/oversized inputs return structured
+  no-mutation errors. Source buffers are never mutated (text/undo/modified);
+  `goto` maps patch rows to A/B source lines via hunk headers and navigates the
+  source view/point (active pane) or next pane/horizontal split (`other:true`,
+  matching Bred `Pane.nextOrSplit`). Compare views support normal layout/ring/
+  close/view-range/scroll lifecycle and read-only `view-point`; restore stores
+  only source buffer names and rebuilds diff lines on load. Hello advertises
+  `compare` capability and `surface_kinds` compare before processes except the
+  legacy processes-only negotiation (fixture byte-identical). Inputs/diff are
+  bounded (2 MiB/source, 20000 lines/source, Myers edit cap, 4000 rows, 512-byte
+  rows, 256 KiB output, 512 hunks) with deterministic refusal/truncation.
+- Host commands `compare buffers`, `compare goto` (`e`/Enter), `compare goto
+  other pane` (`o`) reuse the pane-local Buffers builtin as the compare picker
+  (title/filter/selection/cancel), render compare views read-only with diff
+  highlighting/cursor, track window-only per-view cursor state, and expose
+  bounded `host_compare` logs/script hooks without content/token leaks.
+- Coverage: `logic-go/compare_test.go` and
+  `host-wayland/tests/236-compare-buffers.sh`.
+
 ## Open questions
 
 - Q2: **resolved by D16** — Go logic layer, C slice kept as baseline/reference.

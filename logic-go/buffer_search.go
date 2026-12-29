@@ -173,6 +173,20 @@ func (s *contextService) runBufferSearch(scope, mode string, matcher *workspaceS
 			}
 			return ""
 		}
+	case viewKindCompare:
+		if rec.Compare == nil {
+			return res, "event_failed", "compare view has no state: " + rec.ID
+		}
+		lineCount = len(rec.Compare.Lines)
+		if lineCount < 1 {
+			lineCount = 1
+		}
+		getLine = func(i int) string {
+			if i >= 0 && i < len(rec.Compare.Lines) {
+				return rec.Compare.Lines[i]
+			}
+			return ""
+		}
 	default:
 		return res, "read_only_view", "search lines target is not searchable as text"
 	}

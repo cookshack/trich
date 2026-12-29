@@ -1980,6 +1980,8 @@ int host_service_edit_key(Host *h, const char *seq) {
     return 0;
   if (host_entry_is_markdown(host_focused_entry(h)))
     return 0;
+  if (host_entry_is_compare(host_focused_entry(h)))
+    return 0;
   if (host_entry_is_text_editable(host_focused_entry(h))) {
     if (strcmp(seq, "Enter") == 0 || strcmp(seq, "RET") == 0 ||
         strcmp(seq, "Return") == 0 || strcmp(seq, "C-m") == 0) {

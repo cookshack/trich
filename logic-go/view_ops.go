@@ -729,11 +729,12 @@ func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMet
 	}
 	closableKind := target.Kind == viewKindEditable ||
 		target.Kind == viewKindListing || target.Kind == viewKindMarkdown ||
-		target.Kind == viewKindBuiltin || target.Kind == viewKindExternal ||
-		target.Kind == viewKindOutput || target.Kind == viewKindProcesses
+		target.Kind == viewKindCompare || target.Kind == viewKindBuiltin ||
+		target.Kind == viewKindExternal || target.Kind == viewKindOutput ||
+		target.Kind == viewKindProcesses
 	if !closableKind {
 		s.respondError(id, "unsupported_view_kind",
-			fmt.Sprintf("view %s (%s) is not closable; close-buffer supports editable document, Dir listing, rendered Markdown, persistent built-in, Code/external, shell/compile output and top/processes buffers",
+			fmt.Sprintf("view %s (%s) is not closable; close-buffer supports editable document, Dir listing, rendered Markdown, compare patch, persistent built-in, Code/external, shell/compile output and top/processes buffers",
 				target.ID, target.Kind),
 			audit, map[string]any{
 				"view_id":  target.ID,
@@ -741,8 +742,8 @@ func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMet
 				"op":       "close-buffer",
 				"editable": false,
 				"supported": []string{viewKindEditable, viewKindListing,
-					viewKindMarkdown, viewKindBuiltin, viewKindExternal,
-					viewKindOutput, viewKindProcesses},
+					viewKindMarkdown, viewKindCompare, viewKindBuiltin,
+					viewKindExternal, viewKindOutput, viewKindProcesses},
 				"no_mutation": true,
 			})
 		return
@@ -1298,6 +1299,8 @@ func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMet
 		if containerStopped {
 			fields["closed_container"] = TruncBytes(containerName, 200)
 		}
+	} else if target.Kind == viewKindCompare {
+		fields["closed_compare"] = TruncBytes(target.Title, 200)
 	} else if target.Kind == viewKindOutput {
 		fields["closed_surface"] = TruncBytes(target.Surface, 40)
 		fields["output_terminated"] = outputTerminated

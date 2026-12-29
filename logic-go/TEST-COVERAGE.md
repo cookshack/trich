@@ -61,6 +61,23 @@ term/output/token and restored apt views keep only generic surface/title with
 cleared transient output and rejected rerun. Host UI coverage is
 `host-wayland/tests/232-apt-browser.sh`.
 
+## Native buffer comparison Go tests (`compare_test.go`, stage 2)
+
+`TestCompareOpenDiffHunkMappingAndGoto` covers the `compare` op open title/
+kind/modes/line_kinds/line_count/hunk_count, jsdiff-compatible unified patch
+rendering, hunk-header source line mapping for `-` (A) / `+` (B) / context (B)
+rows, header no-change without seq bump, source text/modified/undo
+non-mutation, and point line jumps. `TestCompareIdenticalEmptyAndOtherPane`
+covers identical result message/no view/no seq bump, empty-vs-nonempty
+insertion/deletion hunk headers and mapping, empty-vs-empty identity, and
+`other:true` horizontal split plus next-pane reuse. `TestCompareErrorsCancelNoMutationAndRestore`
+covers missing view/not-text-buffer structured errors, bad action, goto on
+non-compare, missing source after close-buffer, and restore-save/load rebuilding
+the compare patch from source buffer names without persisting diff text.
+`TestCompareReadOnlyAndWindowedSurface` covers read-only role denial, windowed
+v2 view-range lines, and view-point `read_only_view`. Host UI coverage is
+`host-wayland/tests/236-compare-buffers.sh`.
+
 ## Harness conversion and fixtures
 
 - **In-process Go service tests (stage 2 + converted stages):** the logic

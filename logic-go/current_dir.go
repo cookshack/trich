@@ -274,6 +274,11 @@ func viewCurrentDirAttemptFor(core *SliceCore, rec *serviceViewRec) string {
 			return pathParentAttempt(rec.Markdown.SourcePath)
 		}
 		return ""
+	case viewKindCompare:
+		if rec.currentDir != "" && !isEphemeralAliasPath(rec.currentDir) {
+			return rec.currentDir
+		}
+		return ""
 	default:
 		return ""
 	}

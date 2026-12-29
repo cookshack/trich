@@ -4156,6 +4156,11 @@ void host_mode_info_for_entry_ctx(const Host *h,
                   HOST_MODE_ICON_BADGE, "M");
     return;
   }
+  if (host_entry_is_compare(e)) {
+    host_mode_set(mi, "compare", "patch", "Patch", "diff", "text",
+                  HOST_MODE_ICON_BADGE, "P");
+    return;
+  }
   if (e->has_builtin && e->builtin_surface) {
     int dk = host_special_kind_for_surface(e->builtin_surface);
 
@@ -15642,6 +15647,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                     (h->windowed_on && ae->has_window))) {
       int is_code = ae->kind && strcmp(ae->kind, "external-stream") == 0;
       int is_output = host_entry_is_output(ae);
+      int is_compare = ae && host_entry_is_compare(ae);
+      int compare_sel = is_compare ? host_compare_cursor_for(h, ae) : -1;
       int code_sel = is_code ? host_code_row_selected_index(ae) : -1;
       int ts_entry = !is_dir && !is_code && !is_output && service_active_entry(v) == ae;
       char doc[HOST_SYNTAX_DOC_MAX];
@@ -15657,7 +15664,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                        ae && host_entry_is_text_editable(ae) && !is_dir &&
                        !is_code;
       /* Bred search_bar disables occurrence highlighting while searching. */
-      if (ae && !is_dir && !is_code && !search_bar_target)
+      if (ae && !is_dir && !is_code && !is_compare && !search_bar_target)
         (void)host_occurrence_prepare_service(h, ae, v, p->first_line,
                                               content_rows, &occ);
 
@@ -15891,6 +15898,20 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
             }
           }
         }
+        if (is_compare) {
+          line_kind = host_compare_line_kind(line_text);
+          if (strcmp(line_kind, "add") == 0) {
+            buf_fill_color(b, x0 + 2 * s, body_y0 + r * h->line_h, x1 - s,
+                           body_y0 + (r + 1) * h->line_h, pal->diff_add_bg);
+          } else if (strcmp(line_kind, "del") == 0) {
+            buf_fill_color(b, x0 + 2 * s, body_y0 + r * h->line_h, x1 - s,
+                           body_y0 + (r + 1) * h->line_h, pal->diff_del_bg);
+          } else if (focused && li == compare_sel) {
+            buf_fill_color(b, x0 + 2 * s, body_y0 + r * h->line_h, x1 - s,
+                           body_y0 + (r + 1) * h->line_h,
+                           pal->overlay_selected_bg);
+          }
+        }
         if (is_dir && dir_entry && host_dir_row_marked(ae, dir_entry->path))
           buf_fill_color(b, x0 + 2 * s, body_y0 + r * h->line_h, x1 - s,
                          body_y0 + (r + 1) * h->line_h, pal->status_bg);
@@ -15932,7 +15953,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
           if (is_code)
             syntax_fetch_code_line(h, doc, li, line_text, line_len, line_kind,
                                    &spans, &n_spans);
-          else if (!is_dir && !is_output) {
+          else if (!is_dir && !is_output && !is_compare) {
             if (ts_entry)
               ts_line = host_ts_take_line(h, li, line_text, line_len, &spans,
                                           &n_spans);
@@ -16001,6 +16022,21 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                        body_y0, text_x1, content_bottom, 1,
                                        spans, n_spans, ts_line, code_scroll_x,
                                        outline_fg);
+          else if (is_compare) {
+            HostColor cfg = pal->text_primary;
+
+            if (line_kind && (strcmp(line_kind, "file") == 0 ||
+                              strcmp(line_kind, "meta") == 0 ||
+                              strcmp(line_kind, "truncated") == 0))
+              cfg = pal->text_dim;
+            else if (line_kind && strcmp(line_kind, "hunk") == 0)
+              cfg = pal->text_emph;
+            draw_expanded_line_colored(h, b, line_text, line_len,
+                                       (double)text_x0, baseline, text_x0,
+                                       body_y0, text_x1, content_bottom, 1,
+                                       spans, n_spans, ts_line, code_scroll_x,
+                                       cfg);
+          }
           else
             draw_expanded_line(h, b, line_text, line_len, (double)text_x0,
                                baseline, text_x0, body_y0, text_x1,
@@ -19254,6 +19290,8 @@ uint64_t host_view_visual_hash(const Host *h) {
       ph = host_visual_hash_str(ph, line);
       if (is_code)
         ph = host_visual_hash_str(ph, host_code_line_kind(ae, li));
+      if (host_entry_is_compare(ae))
+        ph = host_visual_hash_i64(ph, host_compare_cursor_for((Host *)h, ae));
       if (is_dir) {
         const ServiceRow *dr = service_entry_row_at(ae, li);
         const ServiceListingEntry *le = host_dir_find_entry(ae, dr);
@@ -20390,6 +20428,8 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
           rh = host_visual_hash_i64(rh, cr ? cr->time : 0);
           rh = host_visual_hash_i64(rh, li == code_sel);
         }
+        if (ae && host_entry_is_compare(ae))
+          rh = host_visual_hash_i64(rh, li == host_compare_cursor_for(h, ae));
         if (ae && (ae->editable || is_output) && line) {
           int sel0 = 0;
           int sel1 = 0;

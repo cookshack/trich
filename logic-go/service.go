@@ -36,7 +36,7 @@ var serviceCapabilities = []string{
 	"view-only-events", "view-range", "view-point", "bury", "shell-run",
 	"region-edit", "kill-ring", "shell-error", "workspace-search", "search-open",
 	"man", "processes", "process-actions", "vc", "vc-cancel", "markdown", "markdown-link",
-	"symbol-navigation", "builtin-buffers", "docker", "apt", "outline",
+	"symbol-navigation", "builtin-buffers", "docker", "apt", "outline", "compare",
 }
 
 const (
@@ -86,7 +86,7 @@ func opAllowsRole(role, op string) bool {
 		"shell-error", "workspace-search", "workspace-search-cancel", "search-open", "samples-open",
 		"goto-home", "goto-definition", "symbol-at-point", "definition",
 		"references", "workspace-symbol", "symbol-cancel",
-		"markdown", "markdown-link", "builtin", "docker", "apt":
+		"markdown", "markdown-link", "builtin", "docker", "apt", "compare":
 		return rank >= 2
 	case "lifecycle", "quit", "restore-save":
 		return rank >= 3
@@ -1030,6 +1030,8 @@ func (s *contextService) syncContentRevisions() {
 			if rec.Markdown != nil {
 				token = uint64(rec.Markdown.Revision)
 			}
+		case viewKindCompare:
+			token = 1
 		}
 		if token != rec.contentMark {
 			if rec.contentRev < 1 {
@@ -1582,6 +1584,7 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 	}
 	if !procRequested || mdRequested {
 		surfaceKinds = append(surfaceKinds, viewKindMarkdown)
+		surfaceKinds = append(surfaceKinds, viewKindCompare)
 	}
 	surfaceKinds = append(surfaceKinds, viewKindProcesses)
 	fields := map[string]any{
@@ -1792,7 +1795,7 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		"workspace-search", "workspace-search-cancel", "search-open",
 		"man", "man-cancel", "vc", "vc-cancel", "samples-open", "goto-home", "goto-definition",
 		"symbol-at-point", "definition", "references", "workspace-symbol", "symbol-cancel",
-		"top", "processes", "markdown", "markdown-link", "builtin", "docker", "apt":
+		"top", "processes", "markdown", "markdown-link", "builtin", "docker", "apt", "compare":
 		if !opAllowsRole(s.cur.role, op) {
 			s.respondError(id, "capability_denied",
 				fmt.Sprintf("role %q cannot use op %q", s.cur.role, op), audit,
@@ -2047,6 +2050,8 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		s.handleSearchOpen(req, id, audit)
 	case "markdown":
 		s.handleMarkdown(req, id, audit)
+	case "compare":
+		s.handleCompare(req, id, audit)
 	case "markdown-link":
 		s.handleMarkdownLink(req, id, audit)
 	case "man":

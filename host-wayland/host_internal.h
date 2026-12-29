@@ -413,12 +413,13 @@ typedef struct {
 #define HOST_SURF_APT_VIEW 8192
 #define HOST_SURF_APT (HOST_SURF_APT_SEARCH | HOST_SURF_APT_CONTENTS | \
                        HOST_SURF_APT_VIEW)
+#define HOST_SURF_COMPARE 16384
 
 #define HOST_SURF_ALL (HOST_SURF_EDITABLE | HOST_SURF_DIR | HOST_SURF_CODE | \
                        HOST_SURF_CORE | HOST_SURF_GLOBAL | HOST_SURF_OUTPUT | \
                        HOST_SURF_PROCESSES | HOST_SURF_MARKDOWN | \
                        HOST_SURF_DOCKER | HOST_SURF_DOCKER_DETAILS | \
-                       HOST_SURF_TEST_BUF | HOST_SURF_APT)
+                       HOST_SURF_TEST_BUF | HOST_SURF_APT | HOST_SURF_COMPARE)
 
 
 /* ---------- software surface drawing ---------- */
@@ -1634,9 +1635,19 @@ typedef struct {
   char filter_before[HOST_BUFFERS_FILTER_CAP];
   int filter_edit;
   int prompt_mode;
+  int compare_mode;
+  char compare_a_view[HOST_BUFFERS_VIEW_CAP];
+  char compare_a_name[HOST_BUFFERS_NAME_CAP];
   int suppress_close;
   HostPseudoBufferHook pseudo_hook;
 } HostBuffers;
+
+/* Window-only native buffer compare cursor state (per live compare view id;
+ * never service context/restore state). */
+typedef struct {
+  char view[HOST_BUFFERS_VIEW_CAP];
+  int cursor_line;
+} HostCompare;
 
 
 /* Window-owned Help: Buffer (describe buffer) special view state: a
@@ -2709,6 +2720,7 @@ struct Host {
    * view id; never service/context/restore state). */
   char host_markdown_view[96];
   int host_markdown_link;
+  HostCompare compare;
   /* Todo 133 per-pane modified-on-disk popup render/log state (window-only;
    * never service/context/restore state). */
   HostDiskPopupTracker disk_popups[HOST_DISK_POPUP_MAX_PANES];
@@ -4630,6 +4642,7 @@ void host_samples_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                             int has_tabs, int focused);
 int host_buffers_open(Host *h, const char *source);
 int host_buffers_open_switch(Host *h, const char *source);
+int host_buffers_open_compare(Host *h, const char *source);
 int host_code_sessions_active(const Host *h);
 int host_code_sessions_open(Host *h, const char *source);
 int host_code_sessions_refresh(Host *h, const char *source);
@@ -4956,6 +4969,19 @@ int host_markdown_link_hit_at_pane(Host *h, const ServicePane *p,
                                    const ServiceViewEntry *ae, double lx,
                                    double ly);
 int host_markdown_script(Host *h, char *rest);
+
+/* Native buffer compare (GAP-02, Bred js/compare.mjs native equivalent). */
+int host_entry_is_compare(const ServiceViewEntry *e);
+int host_compare_send_open(Host *h, const char *a_view, const char *b_view,
+                           int from_picker, const char *source);
+int host_compare_goto(Host *h, int line, int other, const char *source);
+int host_compare_key(Host *h, const ServiceViewEntry *e, const char *tok,
+                     const char *source);
+int host_compare_pointer_click(Host *h, const ServiceViewEntry *e, int line,
+                               const char *source);
+const char *host_compare_line_kind(const char *line);
+int host_compare_cursor_for(const Host *h, const ServiceViewEntry *e);
+int host_compare_script(Host *h, char *rest);
 int host_markdown_render_current(Host *h, const char *source);
 int host_markdown_edit_action(Host *h, const char *source);
 int host_markdown_reload(Host *h, const char *source);

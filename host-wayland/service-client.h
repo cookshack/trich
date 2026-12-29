@@ -1447,6 +1447,29 @@ const ServiceCodeMounts *service_client_last_code_mounts(const ServiceClient *c)
 /* Additive structured save-all response metadata (counts/saved names/failures
  * with safe short code/error; never file contents or secrets). */
 const ServiceSaveAll *service_client_last_save_all(const ServiceClient *c);
+/* Additive native buffer-compare response metadata (GAP-02). */
+typedef struct {
+  int present;
+  int ok;
+  int identical;
+  int changed;
+  int other;
+  int line;
+  int line_count;
+  int hunk_count;
+  int truncated;
+  char action[16];
+  char side[8];
+  char code[64];
+  char message[256];
+  char target_view[128];
+  char target_buffer[256];
+  char view_id[128];
+  char a_name[160];
+  char b_name[160];
+  char title[256];
+} ServiceCompare;
+const ServiceCompare *service_client_last_compare(const ServiceClient *c);
 const ServiceViewEntry *service_view_find_entry(const ServiceView *v,
                                                  const char *id);
 

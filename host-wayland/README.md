@@ -4869,6 +4869,40 @@ and script step lines redact search arguments. Headless coverage lives in
 cancel/stale/error, prompt keys, navigation, exact-line open, async op
 interleaving, PPM/ink, and query/result/token non-leak).
 
+## Native buffer comparison (`compare buffers`, `compare goto`, GAP-02)
+
+The native equivalent of Bred `js/compare.mjs` is backed by the edit-role
+service `compare` op (`logic-go/PROTOCOL.md`) and a read-only `kind:"compare"`
+surface rendered by the host (patch modeline, diff add/del backgrounds,
+separator/header/hunk/meta colors, cursor row). Commands registered for
+`A-x`/execute and script hooks:
+
+- `compare buffers` (global): requires the focused view to be a text buffer
+  (editable document or transient shell/compile output); otherwise yells
+  `Compare: not a text buffer` and does nothing. Opens the existing pane-local
+  Buffers builtin in compare picker mode (prompt row `Compare <name> with: `,
+  filter/edit/selection/Enter/Escape inherited from the switch picker; existing
+  buffers logs remain), and on selection sends `compare action:"open"` for the
+  original buffer and selected buffer. Diff success replaces the picker with
+  the read-only `Compare: <nameA> ↔ <nameB>` view; identical buffers close the
+  picker back to A and show `Compare: buffers are identical`; missing/non-text
+  selections return to A with a structured yell; Escape cancels cleanly with no
+  compare view or source mutation.
+- `compare goto` (`e`/`Enter`/`Return`/`C-m` in compare mode): maps the cursor
+  row to A (`-` rows) or B (`+`/context/header rows) via the unified hunk header
+  and switches the active pane to the source buffer at that 1-based line.
+- `compare goto other pane` (`o` in compare mode): same jump in the next pane,
+  splitting horizontally when only one pane exists (Bred `Pane.nextOrSplit`).
+- Compare-mode cursor keys: `n`/`j`/Down/`C-n`, `p`/`k`/Up/`C-p`, page keys,
+  Home/End (`A-<`/`A->`), pointer click selection, `q` bury. Header/no-hunk
+  rows report `No change on this line`; `compare status` and script hooks
+  (`compare picker|open <a> [b]|cursor <n>|move next|prev|top|bottom|goto
+  [line] [other]|status`) provide deterministic headless control. Source
+  buffers are never mutated (only point navigation changes on goto); logs carry
+  ids/counts/line numbers only (no diff/source content or tokens). Host UI
+  coverage is `tests/237-compare-buffers.sh`; service tests are
+  `logic-go/compare_test.go`.
+
 ## Native VC/Git read view (`C-x v` prefix, todo 039)
 
 The native host provides a VC/Git special view backed by the

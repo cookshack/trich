@@ -9714,11 +9714,24 @@ void host_buffers_status_text(Host *h, char *out, size_t cap,
   else
     snprintf(fbuf, sizeof(fbuf), "%s", h->buflist.filter);
   if (h->buflist.prompt_mode) {
-    if (fbuf[0] || h->buflist.filter[0])
-      snprintf(out, cap, "Switch to Buffer: %s",
-               fbuf[0] ? fbuf : "<redacted>");
+    const char *label = h->buflist.compare_mode ? "Compare buffer" :
+                        "Switch to Buffer";
+
+    if (h->buflist.compare_mode) {
+      if (fbuf[0] || h->buflist.filter[0])
+        snprintf(out, cap, "Compare %s with: %s",
+                 h->buflist.compare_a_name[0] ? h->buflist.compare_a_name
+                                              : "buffer",
+                 fbuf[0] ? fbuf : "<redacted>");
+      else
+        snprintf(out, cap, "Compare %s with",
+                 h->buflist.compare_a_name[0] ? h->buflist.compare_a_name
+                                              : "buffer");
+    }
+    else if (fbuf[0] || h->buflist.filter[0])
+      snprintf(out, cap, "%s: %s", label, fbuf[0] ? fbuf : "<redacted>");
     else
-      snprintf(out, cap, "Switch to Buffer");
+      snprintf(out, cap, "%s", label);
   }
   else if (h->buflist.filter_edit) {
     if (fbuf[0] || h->buflist.filter[0])
@@ -9765,8 +9778,35 @@ static void host_buffers_close_ui(Host *h, const char *source,
   host_special_clear_panes(h);
   h->buflist.filter_edit = 0;
   h->buflist.prompt_mode = 0;
+  h->buflist.compare_mode = 0;
+  h->buflist.compare_a_view[0] = '\0';
+  h->buflist.compare_a_name[0] = '\0';
   h->buflist.suppress_close = 0;
   h->pending_prefix[0] = '\0';
+  h->redraw_needed = 1;
+}
+
+
+static void host_buffers_picker_return(Host *h, const char *source,
+                                       const char *action) {
+  char prev[HOST_BUFFERS_VIEW_CAP] = "";
+
+  if (!h || !h->svc)
+    return;
+  snprintf(prev, sizeof(prev), "%s", h->builtin_return_focus);
+  h->builtin_return_focus[0] = '\0';
+  host_builtin_transition_ui(h, HOST_SPECIAL_VIEW_BUFFERS,
+                             source ? source : "key",
+                             action ? action : "close");
+  if (prev[0]) {
+    char esc[256];
+    char fields[320];
+
+    if (json_escape_string(prev, esc, sizeof(esc)) == 0) {
+      snprintf(fields, sizeof(fields), "\"view\":\"%s\"", esc);
+      (void)host_send_window_request(h, "focus", fields);
+    }
+  }
   h->redraw_needed = 1;
 }
 
@@ -10032,8 +10072,7 @@ int host_special_suppress_close(const Host *h) {
 }
 
 
-static int host_buffers_open_impl(Host *h, const char *source,
-                                  int prompt_mode) {
+static int host_buffers_open_impl(Host *h, const char *source, int mode) {
   const ServiceView *v;
   const ServicePane *p;
   HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
@@ -10041,9 +10080,30 @@ static int host_buffers_open_impl(Host *h, const char *source,
   int count;
   int total = 0;
   int truncated = 0;
+  int prompt_mode = mode != 0;
+  int compare_mode = mode == 2;
+  char compare_a_view[HOST_BUFFERS_VIEW_CAP] = "";
+  char compare_a_name[HOST_BUFFERS_NAME_CAP] = "";
 
   if (!h || !h->svc)
     return 0;
+  if (compare_mode) {
+    const ServiceViewEntry *fe = host_focused_entry(h);
+
+    if (!fe || !fe->id || !fe->id[0] || !host_entry_is_text_editable(fe)) {
+      printf("info host_compare action=picker_open ok=0 active=0 "
+             "reason=not_text_buffer source=%s\n",
+             source ? source : "command");
+      fflush(stdout);
+      host_yell(h, source ? source : "command", "Compare: not a text buffer");
+      return 0;
+    }
+    snprintf(compare_a_view, sizeof(compare_a_view), "%s", fe->id);
+    snprintf(compare_a_name, sizeof(compare_a_name), "%s",
+             fe->buffer_name && fe->buffer_name[0]
+                 ? fe->buffer_name
+                 : (fe->title ? fe->title : fe->id));
+  }
   if (h->host_prompt_active)
     host_prompt_clear(h, "cancel");
   if (h->options.active || host_options_active(h))
@@ -10093,17 +10153,33 @@ static int host_buffers_open_impl(Host *h, const char *source,
     fflush(stdout);
     return 0;
   }
-  if (!was || prompt_mode || h->buflist.prompt_mode != prompt_mode) {
+  if (!was || prompt_mode || h->buflist.prompt_mode != prompt_mode ||
+      h->buflist.compare_mode != (compare_mode ? 1 : 0)) {
     h->buflist.selection = 0;
     h->buflist.scroll = 0;
     h->buflist.filter[0] = '\0';
     h->buflist.filter_before[0] = '\0';
     h->buflist.filter_edit = prompt_mode ? 1 : 0;
     h->buflist.prompt_mode = prompt_mode ? 1 : 0;
+    h->buflist.compare_mode = compare_mode ? 1 : 0;
+    if (compare_mode) {
+      snprintf(h->buflist.compare_a_view,
+               sizeof(h->buflist.compare_a_view), "%s", compare_a_view);
+      snprintf(h->buflist.compare_a_name,
+               sizeof(h->buflist.compare_a_name), "%s", compare_a_name);
+    } else {
+      h->buflist.compare_a_view[0] = '\0';
+      h->buflist.compare_a_name[0] = '\0';
+    }
     h->buflist.suppress_close = 0;
     host_builtin_scroll_sync_ui(h, 0, source);
     v = service_client_view(h->svc);
     p = service_active_pane(v);
+  } else if (compare_mode) {
+    snprintf(h->buflist.compare_a_view, sizeof(h->buflist.compare_a_view),
+             "%s", compare_a_view);
+    snprintf(h->buflist.compare_a_name, sizeof(h->buflist.compare_a_name),
+             "%s", compare_a_name);
   }
   if (!p || !p->id || !p->id[0]) {
     printf("info buffers_open ok=0 active=0 reason=no_pane source=%s\n",
@@ -10122,12 +10198,23 @@ static int host_buffers_open_impl(Host *h, const char *source,
     host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_BUFFERS);
   printf("info buffers_open ok=1 active=1 pane=%s total=%d count=%d "
          "selection=%d scroll=%d filter_active=%d filter_len=%zu "
-         "truncated=%d prompt_mode=%d refreshed=%d source=%s\n",
+         "truncated=%d prompt_mode=%d compare_mode=%d refreshed=%d source=%s\n",
          h->special.pane, total, count, h->buflist.selection,
          h->buflist.scroll, h->buflist.filter[0] ? 1 : 0,
          strlen(h->buflist.filter), truncated, h->buflist.prompt_mode,
-         was ? 1 : 0, source ? source : "");
+         h->buflist.compare_mode, was ? 1 : 0, source ? source : "");
   fflush(stdout);
+  if (compare_mode) {
+    char evid[160] = "";
+    char ename[256] = "";
+
+    log_escape_text(h->buflist.compare_a_view, evid, sizeof(evid));
+    log_escape_text(h->buflist.compare_a_name, ename, sizeof(ename));
+    printf("info host_compare action=picker_open ok=1 a_view=\"%s\" "
+           "a_name=\"%s\" total=%d count=%d source=%s\n",
+           evid, ename, total, count, source ? source : "command");
+    fflush(stdout);
+  }
   if (prompt_mode)
     host_buffers_filter_changed(h, "prompt", source ? source : "key");
   (void)rows;
@@ -10143,6 +10230,11 @@ int host_buffers_open(Host *h, const char *source) {
 
 int host_buffers_open_switch(Host *h, const char *source) {
   return host_buffers_open_impl(h, source, 1);
+}
+
+
+int host_buffers_open_compare(Host *h, const char *source) {
+  return host_buffers_open_impl(h, source, 2);
 }
 
 
@@ -10386,6 +10478,20 @@ int host_buffers_activate_index(Host *h, int index,
   h->buflist.selection = index;
   (void)host_buffers_ensure(h, rows, &count, &total, &truncated);
   row = &rows[index];
+  if (h->buflist.compare_mode) {
+    int cr;
+
+    cr = host_compare_send_open(h, h->buflist.compare_a_view, row->view, 1,
+                                source ? source : action);
+    if (cr > 0) {
+      host_special_dismiss_active(h, source, "activate");
+      h->redraw_needed = 1;
+      return 1;
+    }
+    host_buffers_picker_return(h, source, "activate");
+    h->redraw_needed = 1;
+    return cr == 0 ? 1 : 0;
+  }
   if (row->pseudo) {
     printf("info buffers_activate ok=1 action=%s index=%d view=\"%s\" "
            "mode=%s pseudo=1 source=%s\n",
@@ -10481,21 +10587,11 @@ int host_buffers_key(Host *h, const char *seq) {
       if (h->buflist.prompt_mode) {
         if (h->svc && h->special.active &&
             h->special.kind == HOST_SPECIAL_VIEW_BUFFERS) {
-          char prev[HOST_BUFFERS_VIEW_CAP];
-
-          snprintf(prev, sizeof(prev), "%s", h->builtin_return_focus);
-          h->builtin_return_focus[0] = '\0';
-          host_builtin_transition_ui(h, HOST_SPECIAL_VIEW_BUFFERS, "key",
-                                     "close");
-          if (prev[0]) {
-            char esc[256];
-            char fields[320];
-
-            if (json_escape_string(prev, esc, sizeof(esc)) == 0) {
-              snprintf(fields, sizeof(fields), "\"view\":\"%s\"", esc);
-              (void)host_send_window_request(h, "focus", fields);
-            }
+          if (h->buflist.compare_mode) {
+            printf("info host_compare action=picker_cancel ok=1 source=key\n");
+            fflush(stdout);
           }
+          host_buffers_picker_return(h, "key", "close");
           return 1;
         }
         host_special_dismiss_active(h, "key", "close");
@@ -10859,21 +10955,35 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
                    content_y0 + h->line_h < content_bottom
                        ? content_y0 + h->line_h : content_bottom,
                    fill);
-    host_ui_text_log(h, "buffers-prompt",
-                     h->buflist.prompt_mode ? "Switch to Buffer"
-                                            : "Buffers Filter");
-    snprintf(prompt_text, sizeof(prompt_text), "%s%s",
-             h->buflist.prompt_mode ? "Switch to Buffer: " : "Filter: ",
-             h->buflist.filter);
-    draw_text_run(h, b, prompt_text, strlen(prompt_text),
-                  (double)(x0 + 4 * s), baseline, x0, content_y0, x1,
-                  content_y0 + h->line_h < content_bottom
-                      ? content_y0 + h->line_h : content_bottom,
-                  pal->text_emph, 0);
-    label_cols = display_width_segment(
-        h->buflist.prompt_mode ? "Switch to Buffer: " : "Filter: ",
-        strlen(h->buflist.prompt_mode ? "Switch to Buffer: " : "Filter: "),
-        NULL);
+    {
+      char prompt_label[256];
+      char ui_label[256];
+
+      if (h->buflist.compare_mode) {
+        snprintf(prompt_label, sizeof(prompt_label), "Compare %s with: ",
+                 h->buflist.compare_a_name[0] ? h->buflist.compare_a_name
+                                              : "buffer");
+        snprintf(ui_label, sizeof(ui_label), "Compare %s with",
+                 h->buflist.compare_a_name[0] ? h->buflist.compare_a_name
+                                              : "buffer");
+      } else if (h->buflist.prompt_mode) {
+        snprintf(prompt_label, sizeof(prompt_label), "Switch to Buffer: ");
+        snprintf(ui_label, sizeof(ui_label), "Switch to Buffer");
+      } else {
+        snprintf(prompt_label, sizeof(prompt_label), "Filter: ");
+        snprintf(ui_label, sizeof(ui_label), "Buffers Filter");
+      }
+      host_ui_text_log(h, "buffers-prompt", ui_label);
+      snprintf(prompt_text, sizeof(prompt_text), "%s%s", prompt_label,
+               h->buflist.filter);
+      draw_text_run(h, b, prompt_text, strlen(prompt_text),
+                    (double)(x0 + 4 * s), baseline, x0, content_y0, x1,
+                    content_y0 + h->line_h < content_bottom
+                        ? content_y0 + h->line_h : content_bottom,
+                    pal->text_emph, 0);
+      label_cols = display_width_segment(prompt_label, strlen(prompt_label),
+                                         NULL);
+    }
     filter_cols = display_width_segment(h->buflist.filter,
                                         strlen(h->buflist.filter), NULL);
     {

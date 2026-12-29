@@ -242,6 +242,14 @@ type restoreMarkdown struct {
 	SourcePath string `json:"source_path"`
 }
 
+// restoreCompare persists only the two source buffer names; diff lines and
+// source text are never stored in restore files (they are rebuilt from the
+// restored buffers on load).
+type restoreCompare struct {
+	A string `json:"a"`
+	B string `json:"b"`
+}
+
 // restoreBuiltin persists only safe built-in view identity/mode/policy
 // metadata (todo 098). Host-rendered content, paths, targets, secrets, and
 // live selection/cursor/line_count are never encoded.
@@ -262,6 +270,7 @@ type restoreView struct {
 	Processes *restoreProcesses `json:"processes,omitempty"`
 	Markdown  *restoreMarkdown  `json:"markdown,omitempty"`
 	Builtin   *restoreBuiltin   `json:"builtin,omitempty"`
+	Compare   *restoreCompare   `json:"compare,omitempty"`
 	// CurrentDir is the additive per-view current-dir origin (todo 106) for
 	// views without a file/listing/cwd source (scratch editable views). It is
 	// persisted only as a canonical workspace-relative safe path.
@@ -480,7 +489,7 @@ func (r *restoreSalvageReport) note(action, detail, reason string) {
 func restoreSafeViewKind(kind string) string {
 	switch kind {
 	case viewKindEditable, viewKindExternal, viewKindOutput, viewKindListing,
-		viewKindProcesses, viewKindMarkdown, viewKindBuiltin:
+		viewKindProcesses, viewKindMarkdown, viewKindBuiltin, viewKindCompare:
 		return kind
 	}
 	return "unknown"
@@ -623,6 +632,7 @@ func (s *contextService) buildRestoreFile() restoreFile {
 			}
 			attempt := s.viewCurrentDirAttempt(rec)
 			if rec.Kind != viewKindEditable && rec.Kind != viewKindMarkdown &&
+				rec.Kind != viewKindCompare &&
 				attempt != "" && attempt != "." && !isEphemeralAliasPath(attempt) && pathAttemptOK(attempt) {
 				rv.CurrentDir = attempt
 			}
@@ -872,6 +882,29 @@ func (s *contextService) buildRestoreFile() restoreFile {
 					rv.Surface = viewKindMarkdown
 					rv.Markdown = &restoreMarkdown{SourcePath: path}
 				}
+			case viewKindCompare:
+				if rec.Compare == nil {
+					continue
+				}
+				aName := ""
+				bName := ""
+				for _, b := range s.core.Buffers {
+					if b == nil {
+						continue
+					}
+					if b.ID == rec.Compare.ABufferID {
+						aName = b.Name
+					}
+					if b.ID == rec.Compare.BBufferID {
+						bName = b.Name
+					}
+				}
+				if aName == "" || bName == "" ||
+					isEphemeralAliasPath(aName) || isEphemeralAliasPath(bName) {
+					continue
+				}
+				rv.Surface = viewKindCompare
+				rv.Compare = &restoreCompare{A: aName, B: bName}
 			case viewKindBuiltin:
 				spec, ok := normalizeBuiltinSurface(rec.Surface)
 				if rec.Builtin != nil {
@@ -2743,6 +2776,18 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 			skipView("invalid_markdown_field")
 			continue
 		}
+		if rv.Kind != viewKindCompare && rv.Compare != nil {
+			skipView("invalid_compare_field")
+			continue
+		}
+		if rv.Kind == viewKindCompare {
+			if rv.Compare == nil || rv.Buffer != "" || rv.External != nil ||
+				rv.Listing != nil || rv.Processes != nil || rv.Markdown != nil ||
+				rv.Builtin != nil || rv.builtinPresent {
+				skipView("malformed_compare_view")
+				continue
+			}
+		}
 		if rv.Kind != viewKindBuiltin && rv.builtinPresent {
 			skipView("invalid_builtin_field")
 			continue
@@ -3262,6 +3307,37 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 			rec.Markdown = st
 			rec.Title = "Rich: " + st.Name
 			s.vm.byMarkdownPath[norm] = rec
+		case viewKindCompare:
+			rc := rv.Compare
+			if rc == nil || !validRestoreText(rc.A, 4096) || !validRestoreText(rc.B, 4096) ||
+				rc.A == "" || rc.B == "" || rc.A == rc.B {
+				skipView("malformed_compare_view")
+				continue
+			}
+			if skippedBuffers[rc.A] || skippedBuffers[rc.B] {
+				skipView("skipped_buffer_ref")
+				continue
+			}
+			bufA := byName[rc.A]
+			bufB := byName[rc.B]
+			if bufA == nil || bufB == nil {
+				skipView("missing_buffer_ref")
+				continue
+			}
+			st, ok := compareStateFromBuffers(rc.A, rc.B, bufA, bufB)
+			if !ok || st == nil {
+				skipView("compare_diff_too_large")
+				continue
+			}
+			if rec.Surface == "" {
+				rec.Surface = viewKindCompare
+			} else if rec.Surface != viewKindCompare {
+				rec.Surface = viewKindCompare
+				repairViewField("compare_surface_default")
+			}
+			rec.Title = compareTitle(st.AName, st.BName)
+			rec.Compare = st
+			rec.currentDir = st.CurrentDir
 		case viewKindBuiltin:
 			b := rv.Builtin
 			if b == nil {

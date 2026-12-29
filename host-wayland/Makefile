@@ -35,7 +35,7 @@ HOST_SOURCES := wayland-host.c host_platform.c host_render.c host_cache.c host_i
 	host_input_queue.c host_prompts.c host_special_views.c host_commands.c \
 	host_clipboard.c host_latency.c host_assist.c host_processes.c \
 	host_vc.c host_markdown.c host_docker.c host_apt.c host_utility_views.c host_spell.c \
-	host_visual.c
+	host_visual.c host_compare.c
 HOST_HEADERS := host_internal.h host_latency.h service-client.h host_processes.h \
 	host_docker.h host_apt.h host_utility_views.h host_spell.h
 ROOT_PACKAGE_JSON := ../package.json

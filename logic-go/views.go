@@ -31,6 +31,9 @@ const (
 	// host-rendered built-in surface (todo 098): About, Options, Samples, Man,
 	// Buffers, Describe, Describe Command, Messages, VC, Test Buf.
 	viewKindBuiltin = "builtin"
+	// viewKindCompare is the additive read-only unified patch view produced by
+	// the native buffer comparison op (GAP-02).
+	viewKindCompare = "compare"
 )
 
 // Persistent built-in surface metadata (todo 098). The service owns identity/
@@ -487,6 +490,7 @@ type SurfaceView struct {
 	Processes       *processesPayload  `json:"processes,omitempty"`
 	Markdown        map[string]any     `json:"markdown,omitempty"`
 	Builtin         *builtinViewState  `json:"builtin,omitempty"`
+	Compare         map[string]any     `json:"compare,omitempty"`
 	// CurrentDir is the additive per-view current directory path attempt
 	// (todo 106): editable file parent, Dir listing path, Code worktree,
 	// output cwd, Markdown source parent, or workspace fallback ".".
@@ -565,6 +569,7 @@ type serviceViewRec struct {
 	Processes *processesState
 	Markdown  *markdownState
 	Builtin   *builtinViewState
+	Compare   *compareViewState
 	// currentDir is an explicit runtime origin directory for views without a
 	// file/listing/cwd source (for example an unsaved scratch editable view);
 	// path commands resolve against this and file-backed derivations override.
@@ -1867,6 +1872,11 @@ func (vm *viewManager) viewLineCountForCols(core *SliceCore, rec *serviceViewRec
 			return len(processesFilteredSorted(rec.Processes))
 		}
 		return 0
+	case viewKindCompare:
+		if rec.Compare != nil {
+			return len(rec.Compare.Lines)
+		}
+		return 0
 	case viewKindMarkdown:
 		if rec.Markdown != nil {
 			return len(rec.Markdown.renderedFor(cols).Lines)
@@ -2706,6 +2716,35 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 				sv.Lines = []string{""}
 				sv.LineCount = 1
 			}
+		case viewKindCompare:
+			if rec.Compare != nil {
+				lines := rec.Compare.Lines
+				sv.Title = rec.Title
+				sv.Editable = false
+				sv.LineCount = len(lines)
+				sv.ContentRevision = rec.contentRev
+				sv.Compare = rec.Compare.surfacePayload()
+				if windowed {
+					if isActive {
+						first := sv.Viewport.FirstLine
+						start := first - viewWindowOverscan
+						end := first + contentViewRows + viewWindowOverscan
+						w, _ := extractViewWindow(len(lines), start, end, viewWindowOverscan, sv.ContentRevision, nil, &budget, func(i int) string {
+							if i >= 0 && i < len(lines) {
+								return lines[i]
+							}
+							return ""
+						})
+						sv.Window = &w
+					}
+				} else {
+					sv.Lines = append([]string(nil), lines...)
+					sv.LineCount = len(sv.Lines)
+				}
+			} else {
+				sv.Lines = []string{""}
+				sv.LineCount = 1
+			}
 		case viewKindProcesses:
 			// Process tables never expose lines/full rows; only the bounded
 			// processes payload and matching windowed display rows.
@@ -3272,6 +3311,22 @@ func (s *contextService) handleViewRange(req *JsonVal, id any, audit *auditMeta)
 		getLine = func(i int) string {
 			if i >= 0 && i < len(rend.Lines) {
 				return rend.Lines[i]
+			}
+			return ""
+		}
+	case viewKindCompare:
+		if rec.Compare == nil {
+			s.respondError(id, "event_failed", "compare view has no state: "+rec.ID, audit, nil)
+			return
+		}
+		lines := rec.Compare.Lines
+		lineCount = len(lines)
+		if lineCount < 1 {
+			lineCount = 1
+		}
+		getLine = func(i int) string {
+			if i >= 0 && i < len(lines) {
+				return lines[i]
 			}
 			return ""
 		}
