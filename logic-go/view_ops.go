@@ -2600,16 +2600,14 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 		}
 		result, err = adapter.AnswerQuestion(sid, fid, answer, cancel)
 		if err == nil {
+			settleStatus := "answered"
+			if cancel {
+				settleStatus = "cancelled"
+			}
 			apply = func() {
-				keep := ext.Questions[:0]
-				for _, q := range ext.Questions {
-					if q.ID == fid {
-						continue
-					}
-					keep = append(keep, q)
+				if !ext.settleQuestion(fid, settleStatus) {
+					ext.refreshDerived()
 				}
-				ext.Questions = keep
-				ext.refreshDerived()
 			}
 		}
 	}

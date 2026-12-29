@@ -575,10 +575,13 @@ navigation contract, using the owner-approved hybrid D with pragmatic staging:
   editing custom / the Answer action) submits selected option values plus
   custom text through the existing `code-question` answer payload, and
   `s`/Escape/`C-g`/Skip cancel it.
-- Cancelled/skipped/answered questions remain visible as disabled record
-  blocks with a Bred-style status header (`▣ Questions (cancelled)` /
-  `(skipped)` / `(answered)`); records are host/window-local, bounded to the
-  most recent settled question, and never persisted. The legacy typed
+- Question blocks (active and settled) are ordinary transcript rows rendered
+  through the service view, so scrolling moves them with all other messages
+  instead of pinning them over the content. Cancelled/skipped/answered
+  questions remain as disabled record blocks with a Bred-style status header
+  (`▣ Questions (cancelled)` / `(skipped)` / `(answered)`); settled records
+  live in the service transcript state and host/window-local selection and
+  custom text stay transient and are never persisted. The legacy typed
   `question-answer` prompt remains available via `command run answer question`
   and script hooks for compatibility.
 

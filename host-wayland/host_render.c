@@ -15430,6 +15430,159 @@ static void host_question_ui_draw(Host *h, ShmBuffer *b,
   }
 }
 
+static int host_question_row_is_record(const ServiceRow *row) {
+  return row && row->id && strncmp(row->id, "question-record:", 16) == 0;
+}
+
+static int host_question_row_form(const ServiceRow *row, char *out,
+                                  size_t cap) {
+  const char *p;
+  const char *end;
+  size_t n;
+
+  if (!row || !row->id || !out || cap == 0)
+    return 0;
+  if (strncmp(row->id, "question-record:", 16) == 0)
+    p = row->id + 16;
+  else if (strncmp(row->id, "question:", 9) == 0)
+    p = row->id + 9;
+  else
+    return 0;
+  end = strchr(p, ':');
+  n = end ? (size_t)(end - p) : strlen(p);
+  if (n >= cap)
+    n = cap - 1;
+  memcpy(out, p, n);
+  out[n] = '\0';
+  return 1;
+}
+
+static int host_question_row_index(const char *id, const char *tag,
+                                   int *fi, int *oi) {
+  const char *p;
+
+  if (!id || !tag)
+    return 0;
+  p = strstr(id, tag);
+  if (!p)
+    return 0;
+  p += strlen(tag);
+  if (oi)
+    return sscanf(p, "%d:%d", fi, oi) == 2;
+  return sscanf(p, "%d", fi) == 1;
+}
+
+static int host_question_row_format(const Host *h, const ServiceRow *row,
+                                    char *out, size_t cap,
+                                    HostColor *color) {
+  const HostPalette *pal = host_palette(h);
+  const char *kind;
+  int record;
+  char form[160];
+  int active_match;
+  int record_match;
+
+  if (!h || !row || !row->kind || !out || cap == 0)
+    return 0;
+  kind = row->kind;
+  if (strncmp(kind, "question", 8) != 0)
+    return 0;
+  record = host_question_row_is_record(row);
+  form[0] = '\0';
+  (void)host_question_row_form(row, form, sizeof(form));
+  active_match = !record && h->host_question_ui_active && form[0] &&
+                 strcmp(form, h->host_question_ui_form) == 0;
+  record_match = record && form[0] &&
+                 strcmp(form, h->host_question_ui_record_form) == 0;
+  if (strcmp(kind, "question") == 0) {
+    snprintf(out, cap, "%s", "\xe2\x96\xa3 Questions");
+    *color = pal->syntax[SYN_ERROR];
+    return 1;
+  }
+  if (strcmp(kind, "question-record") == 0) {
+    const char *status = "cancelled";
+    if (record_match && h->host_question_ui_record_status[0])
+      status = h->host_question_ui_record_status;
+    else if (row->text) {
+      const char *lp = strchr(row->text, '(');
+      static char sbuf[32];
+      size_t n = 0;
+
+      if (lp) {
+        lp++;
+        while (lp[n] && lp[n] != ')' && n + 1 < sizeof(sbuf)) {
+          sbuf[n] = lp[n];
+          n++;
+        }
+        sbuf[n] = '\0';
+        if (n > 0)
+          status = sbuf;
+      }
+    }
+    snprintf(out, cap, "\xe2\x96\xa3 Questions (%s)", status);
+    *color = pal->text_dim;
+    return 1;
+  }
+  if (strcmp(kind, "question-header") == 0 ||
+      strcmp(kind, "question-text") == 0 ||
+      strcmp(kind, "question-actions") == 0 ||
+      strcmp(kind, "question-custom") == 0 ||
+      strcmp(kind, "question-option") == 0) {
+    if (strcmp(kind, "question-option") == 0) {
+      int fi = -1, oi = -1;
+      int sel = 0;
+
+      (void)host_question_row_index(row->id, ":o:", &fi, &oi);
+      if (active_match && fi >= 0 && fi < HOST_QUESTION_UI_MAX_FIELDS &&
+          oi >= 0 && oi < HOST_QUESTION_UI_MAX_OPTIONS)
+        sel = h->host_question_ui_selected[fi][oi];
+      else if (record_match && fi >= 0 && fi < HOST_QUESTION_UI_MAX_FIELDS &&
+               oi >= 0 && oi < HOST_QUESTION_UI_MAX_OPTIONS) {
+        sel = h->host_question_ui_record_selected[fi][oi];
+        if (strcmp(h->host_question_ui_record_status, "cancelled") == 0 ||
+            strcmp(h->host_question_ui_record_status, "skipped") == 0)
+          sel = 0;
+      }
+      snprintf(out, cap, "%s %s", sel ? "\xe2\x97\x8f" : "\xe2\x97\x8b",
+               row->text ? row->text : "");
+      *color = record ? pal->text_dim
+                      : (sel ? pal->text_emph : pal->text_primary);
+      return 1;
+    }
+    if (strcmp(kind, "question-custom") == 0) {
+      int fi = -1;
+      const char *val = "";
+
+      (void)host_question_row_index(row->id, ":c:", &fi, NULL);
+      if (active_match && fi >= 0 && fi < HOST_QUESTION_UI_MAX_FIELDS)
+        val = h->host_question_ui_custom[fi];
+      else if (record_match && fi >= 0 && fi < HOST_QUESTION_UI_MAX_FIELDS)
+        val = h->host_question_ui_record_custom[fi];
+      if (val[0])
+        snprintf(out, cap, "> %s", val);
+      else
+        snprintf(out, cap, "> %s",
+                 row->text ? row->text : "Your answer...");
+      *color = (record || !val[0]) ? pal->text_dim : pal->text_primary;
+      return 1;
+    }
+    if (strcmp(kind, "question-header") == 0) {
+      snprintf(out, cap, "%s", row->text ? row->text : "");
+      *color = record ? pal->text_dim : pal->syntax[SYN_ERROR];
+      return 1;
+    }
+    if (strcmp(kind, "question-actions") == 0) {
+      snprintf(out, cap, "%s", row->text ? row->text : "");
+      *color = record ? pal->text_dim : pal->text_primary;
+      return 1;
+    }
+    snprintf(out, cap, "%s", row->text ? row->text : "");
+    *color = record ? pal->text_dim : pal->text_primary;
+    return 1;
+  }
+  return 0;
+}
+
 static void draw_service_panes(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
 
@@ -15847,6 +16000,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         const ServiceRow *dir_row = NULL;
         const ServiceListingEntry *dir_entry = NULL;
         const ServiceRow *code_row = NULL;
+        char qrow_buf[1400];
         HostColor code_fg = pal->text_primary;
         HostColor code_accent = pal->text_dim;
         int code_fg_reason = 0;
@@ -15909,6 +16063,21 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         }
         if (is_code) {
           line_kind = host_code_line_kind(ae, li);
+          if (code_row) {
+            HostColor qcolor = pal->text_primary;
+
+            if (host_question_row_format(h, code_row, qrow_buf,
+                                         sizeof(qrow_buf), &qcolor)) {
+              line_text = qrow_buf;
+              code_fg = qcolor;
+              code_fg_reason = 1;
+              code_scroll_x = 0;
+              if (line_kind &&
+                  (strcmp(line_kind, "question") == 0 ||
+                   strcmp(line_kind, "question-record") == 0))
+                host_ui_text_log(h, "code-question", line_text);
+            }
+          }
           if (line_kind && host_code_kind_is_meta(line_kind)) {
             code_meta = 1;
           }
@@ -16213,10 +16382,6 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         buf_fill_color(b, bx0, content_y0, gutter_right, content_bottom,
                        pal->gutter_border);
       }
-    }
-    if (focused && ae && host_entry_is_code(ae) && !h->host_prompt_active) {
-      host_question_ui_draw(h, b, ae, x0, x1, content_y0, content_rows,
-                            content_bottom, y1, text_x0, text_x1, s);
     }
     if (out_footer)
       host_output_footer_draw(h, b, &out_fg);

@@ -1009,6 +1009,35 @@ func renderExternalTailRows(ext *externalViewState, partsHaveRows bool) []viewRo
 		}
 		addLine("permission:"+perm.ID, "permission", text, actions)
 	}
+	addQuestionBody := func(baseID string, q externalQuestion) {
+		for fi, f := range q.Fields {
+			if f.Header != "" {
+				addLine(fmt.Sprintf("%s:h:%d", baseID, fi), "question-header",
+					f.Header, nil)
+			}
+			txt := f.Question
+			if txt != "" {
+				addLine(fmt.Sprintf("%s:t:%d", baseID, fi), "question-text",
+					txt, nil)
+			}
+			for oi, o := range f.Options {
+				label := o.Label
+				if label == "" {
+					label = o.Value
+				}
+				if o.Description != "" {
+					label += ": " + o.Description
+				}
+				addLine(fmt.Sprintf("%s:o:%d:%d", baseID, fi, oi),
+					"question-option", label, nil)
+			}
+			if f.Custom {
+				addLine(fmt.Sprintf("%s:c:%d", baseID, fi), "question-custom",
+					"Your answer...", nil)
+			}
+		}
+		addLine(baseID+":a", "question-actions", "[a]nswer  [s]kip", nil)
+	}
 	for _, q := range ext.Questions {
 		text := "Question: " + q.ID
 		if q.Title != "" {
@@ -1017,7 +1046,23 @@ func renderExternalTailRows(ext *externalViewState, partsHaveRows bool) []viewRo
 		actions := []map[string]any{
 			withAdapterAction(map[string]any{"op": "code-question", "session": ext.SessionID, "form_id": q.ID, "cancel": true, "label": "Skip"}, ext),
 		}
-		addLine("question:"+q.ID, "question", text, actions)
+		baseID := "question:" + q.ID
+		addLine(baseID, "question", text, actions)
+		if len(q.Fields) > 0 {
+			addQuestionBody(baseID, q)
+		}
+	}
+	for _, rec := range ext.QuestionRecords {
+		baseID := "question-record:" + rec.ID
+		status := rec.Status
+		if status == "" {
+			status = "cancelled"
+		}
+		addLine(baseID, "question-record",
+			"\xe2\x96\xa3 Questions ("+status+")", nil)
+		if len(rec.Fields) > 0 {
+			addQuestionBody(baseID, rec.externalQuestion)
+		}
 	}
 	for _, q := range ext.Prompt.Queued {
 		// Bred draws a pending steer as a normal right-aligned user message
@@ -1149,6 +1194,18 @@ func externalTailKey(e *externalViewState, partsHaveRows bool) string {
 	}
 	if e.PendingQuestion != nil {
 		writeStr("pendQuestion", e.PendingQuestion.ID)
+	}
+	for _, rec := range e.QuestionRecords {
+		writeStr("recordID", rec.ID)
+		writeStr("recordStatus", rec.Status)
+		writeStr("recordTitle", rec.Title)
+		writeStr("recordSession", rec.Session)
+		for _, f := range rec.Fields {
+			writeStr("rqf", f.Key+"\x00"+f.Header+"\x00"+f.Question)
+			for _, o := range f.Options {
+				writeStr("rqo", o.Value+"\x00"+o.Label+"\x00"+o.Description)
+			}
+		}
 	}
 	return b.String()
 }

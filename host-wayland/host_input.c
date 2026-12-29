@@ -8636,6 +8636,47 @@ static void host_code_pointer_activate_action(Host *h,
 }
 
 
+static int host_q_row_record(const ServiceRow *row) {
+  return row && row->id && strncmp(row->id, "question-record:", 16) == 0;
+}
+
+static int host_q_row_form(const ServiceRow *row, char *out, size_t cap) {
+  const char *p;
+  const char *end;
+  size_t n;
+
+  if (!row || !row->id || !out || cap == 0)
+    return 0;
+  if (strncmp(row->id, "question-record:", 16) == 0)
+    p = row->id + 16;
+  else if (strncmp(row->id, "question:", 9) == 0)
+    p = row->id + 9;
+  else
+    return 0;
+  end = strchr(p, ':');
+  n = end ? (size_t)(end - p) : strlen(p);
+  if (n >= cap)
+    n = cap - 1;
+  memcpy(out, p, n);
+  out[n] = '\0';
+  return 1;
+}
+
+static int host_q_row_index(const char *id, const char *tag, int *fi,
+                            int *oi) {
+  const char *p;
+
+  if (!id || !tag)
+    return 0;
+  p = strstr(id, tag);
+  if (!p)
+    return 0;
+  p += strlen(tag);
+  if (oi)
+    return sscanf(p, "%d:%d", fi, oi) == 2;
+  return sscanf(p, "%d", fi) == 1;
+}
+
 static void host_code_pointer_click(Host *h, const ServiceView *v,
                                     const ServicePane *p,
                                     const ServiceViewEntry *ae, int click_type,
@@ -8666,63 +8707,6 @@ static void host_code_pointer_click(Host *h, const ServiceView *v,
   }
   snprintf(view_id, sizeof(view_id), "%s", ae->id ? ae->id : "");
   snprintf(pane_id, sizeof(pane_id), "%s", p->id ? p->id : "");
-  if (!h->host_prompt_active && p == service_active_pane(v) &&
-      host_question_ui_sync(h, ae)) {
-    const ServiceQuestion *q = host_question_ui_question(h, ae);
-    int total = host_question_ui_row_count(h, q);
-    int gap = h->line_h;
-    int max_rows;
-    int rows;
-    int block_y0;
-
-    if (g.pane_bottom - g.content_bottom - gap < h->line_h)
-      gap = 0;
-    max_rows = h->line_h > 0
-                   ? (g.pane_bottom - g.content_bottom - gap) / h->line_h : 0;
-    if (max_rows <= 0) {
-      gap = 0;
-      max_rows = h->line_h > 0
-                     ? (g.pane_bottom - g.content_bottom) / h->line_h : 0;
-    }
-    rows = total > max_rows ? max_rows : total;
-    block_y0 = g.content_bottom + gap;
-    if (q && total > 0 && by >= g.content_bottom && by < block_y0) {
-      h->code_click_select_armed = 0;
-      host_code_pointer_log("noop", view_id, pane_id, -1, "", click_type,
-                            -1, "", "question_block", 1);
-      return;
-    }
-    if (q && total > 0 && rows > 0 && by >= block_y0 &&
-        by < block_y0 + rows * h->line_h) {
-      int row = (by - block_y0) / h->line_h;
-      int kind = -1, fi = -1, oi = -1;
-
-      if (host_question_ui_row_map(h, q, row, &kind, &fi, &oi)) {
-        if (kind == HOST_QROW_OPTION) {
-          (void)host_question_ui_toggle_option(h, ae, "pointer", fi, oi);
-          return;
-        }
-        if (kind == HOST_QROW_CUSTOM) {
-          host_question_ui_focus_custom(h, ae, "pointer", fi, 1);
-          return;
-        }
-        if (kind == HOST_QROW_ACTIONS) {
-          int col = (int)floor(((double)bx - (double)g.text_x0) /
-                               h->cell_w);
-
-          if (col < 10)
-            (void)host_question_ui_submit(h, ae, "pointer");
-          else
-            (void)host_question_ui_skip(h, ae, "pointer", "skipped");
-          return;
-        }
-        h->code_click_select_armed = 0;
-        host_code_pointer_log("noop", view_id, pane_id, -1, "", click_type,
-                              -1, "", "question_block", 1);
-        return;
-      }
-    }
-  }
   if (by < g.content_y0 || by >= g.content_bottom) {
     host_code_pointer_log("noop", view_id, pane_id, -1, "", click_type, -1,
                           "", g.has_tabs ? "header" : "blank", 1);
@@ -8749,6 +8733,70 @@ static void host_code_pointer_click(Host *h, const ServiceView *v,
     line_text = row->text ? row->text : "";
   if (ae && ae->kind && strcmp(ae->kind, "external-stream") == 0)
     code_kind = host_code_line_kind(ae, li);
+  if (row && row->kind && strncmp(row->kind, "question", 8) == 0 &&
+      strcmp(row->kind, "question") != 0) {
+    int record = host_q_row_record(row);
+    char qform[160];
+
+    qform[0] = '\0';
+    (void)host_q_row_form(row, qform, sizeof(qform));
+    if (record) {
+      h->code_click_select_armed = 0;
+      host_code_pointer_log("noop", view_id, pane_id, row_num, row_id,
+                            click_type, -1, "", "question_record", 1);
+      return;
+    }
+    if (!host_question_ui_sync(h, ae) ||
+        strcmp(qform, h->host_question_ui_form) != 0) {
+      h->code_click_select_armed = 0;
+      host_code_pointer_log("noop", view_id, pane_id, row_num, row_id,
+                            click_type, -1, "", "question_not_pending", 1);
+      return;
+    }
+    if (strcmp(row->kind, "question-option") == 0) {
+      int fi = -1, oi = -1;
+
+      if (host_q_row_index(row->id, ":o:", &fi, &oi) &&
+          host_question_ui_toggle_option(h, ae, "pointer", fi, oi)) {
+        h->code_click_select_armed = 0;
+        host_code_pointer_log("activate", view_id, pane_id, row_num, row_id,
+                              click_type, -1, "question-option", "", 0);
+        return;
+      }
+    }
+    else if (strcmp(row->kind, "question-custom") == 0) {
+      int fi = -1;
+
+      if (host_q_row_index(row->id, ":c:", &fi, NULL)) {
+        host_question_ui_focus_custom(h, ae, "pointer", fi, 1);
+        h->code_click_select_armed = 0;
+        host_code_pointer_log("activate", view_id, pane_id, row_num, row_id,
+                              click_type, -1, "question-custom", "", 0);
+        return;
+      }
+    }
+    else if (strcmp(row->kind, "question-actions") == 0) {
+      int col = (int)floor(((double)bx - (double)g.text_x0) / h->cell_w);
+
+      h->code_click_select_armed = 0;
+      host_code_pointer_log("activate", view_id, pane_id, row_num, row_id,
+                            click_type, -1,
+                            col < 10 ? "question-answer" : "question-skip",
+                            "", 0);
+      if (col < 10)
+        (void)host_question_ui_submit(h, ae, "pointer");
+      else
+        (void)host_question_ui_skip(h, ae, "pointer", "skipped");
+      return;
+    }
+    else if (strcmp(row->kind, "question-header") == 0 ||
+             strcmp(row->kind, "question-text") == 0) {
+      h->code_click_select_armed = 0;
+      host_code_pointer_log("noop", view_id, pane_id, row_num, row_id,
+                            click_type, -1, "", "question_block", 1);
+      return;
+    }
+  }
   tool_row = code_kind && strcmp(code_kind, "tool") == 0;
   instructions_row =
       code_kind && strcmp(code_kind, "instructions") == 0;
@@ -10137,43 +10185,6 @@ static int host_cursor_desired_kind(Host *h) {
             return HOST_CURSOR_KIND_HELP;
           if (!host_code_pane_geom(h, v, p, ae, &g))
             return HOST_CURSOR_KIND_DEFAULT;
-          if (!h->host_prompt_active && p == service_active_pane(v) &&
-              by >= g.content_bottom && by < g.pane_bottom &&
-              host_question_ui_sync(h, ae)) {
-            const ServiceQuestion *q = host_question_ui_question(h, ae);
-            int total = host_question_ui_row_count(h, q);
-            int gap = h->line_h;
-            int max_rows;
-            int rows;
-            int block_y0;
-
-            if (g.pane_bottom - g.content_bottom - gap < h->line_h)
-              gap = 0;
-            max_rows = h->line_h > 0
-                           ? (g.pane_bottom - g.content_bottom - gap) /
-                                 h->line_h : 0;
-            if (max_rows <= 0) {
-              gap = 0;
-              max_rows = h->line_h > 0
-                             ? (g.pane_bottom - g.content_bottom) /
-                                   h->line_h : 0;
-            }
-            rows = total > max_rows ? max_rows : total;
-            block_y0 = g.content_bottom + gap;
-            if (by < block_y0)
-              return HOST_CURSOR_KIND_DEFAULT;
-            if (q && rows > 0 && by < block_y0 + rows * h->line_h) {
-              int row = (by - block_y0) / h->line_h;
-              int kind = -1, fi = -1, oi = -1;
-
-              if (host_question_ui_row_map(h, q, row, &kind, &fi, &oi) &&
-                  (kind == HOST_QROW_OPTION ||
-                   kind == HOST_QROW_CUSTOM ||
-                   kind == HOST_QROW_ACTIONS))
-                return HOST_CURSOR_KIND_POINTER;
-              return HOST_CURSOR_KIND_DEFAULT;
-            }
-          }
           if (by >= g.content_y0 && by < g.content_bottom) {
             int r = (by - g.content_y0) / h->line_h;
             int li = p->first_line + r;
@@ -10183,6 +10194,22 @@ static int host_cursor_desired_kind(Host *h) {
             /* Hand cursor on rows with clickable actions/chips and on a
              * tool/instructions row's disclosure arrow/leading handle;
              * normal transcript text, metadata and status keep default. */
+            if (row && row->kind && strncmp(row->kind, "question", 8) == 0) {
+              char qform[160];
+
+              if (host_q_row_record(row))
+                return HOST_CURSOR_KIND_DEFAULT;
+              qform[0] = '\0';
+              (void)host_q_row_form(row, qform, sizeof(qform));
+              if (host_question_ui_sync(h, ae) &&
+                  strcmp(qform, h->host_question_ui_form) == 0 &&
+                  (strcmp(row->kind, "question-option") == 0 ||
+                   strcmp(row->kind, "question-custom") == 0 ||
+                   strcmp(row->kind, "question-actions") == 0))
+                return HOST_CURSOR_KIND_POINTER;
+              if (strcmp(row->kind, "question") != 0)
+                return HOST_CURSOR_KIND_DEFAULT;
+            }
             if (row && row->n_actions > 0)
               return HOST_CURSOR_KIND_POINTER;
             if (row && row->kind &&

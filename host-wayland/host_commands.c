@@ -2880,6 +2880,13 @@ int host_pane_modeline_rows(const Host *h, const ServicePane *p) {
  * content_rows=rows and subtract their fixed path header row for the visible
  * listing body rows; non-Dir keeps rows-minus-modeline. */
 int host_question_ui_panel_rows(const Host *h, const ServicePane *p) {
+  (void)h;
+  (void)p;
+  return 0; /* questions are transcript rows now, not a pinned panel */
+}
+
+#if 0
+int host_question_ui_panel_rows_old(const Host *h, const ServicePane *p) {
   const ServiceView *v;
   const ServiceViewEntry *e;
   const ServiceQuestion *q;
@@ -2907,6 +2914,7 @@ int host_question_ui_panel_rows(const Host *h, const ServicePane *p) {
   }
   return 0;
 }
+#endif
 
 int host_pane_content_rows(const Host *h, const ServicePane *p) {
   int base = host_pane_base_rows(p);
@@ -2919,12 +2927,6 @@ int host_pane_content_rows(const Host *h, const ServicePane *p) {
     rows = p->content_rows;
   if (is_dir && !(h && p && host_utility_view_visible_on_pane(h, p)))
     rows -= 1;
-  {
-    int qrows = host_question_ui_panel_rows(h, p);
-
-    if (qrows > 0)
-      rows -= qrows;
-  }
   return rows > 0 ? rows : 1;
 }
 
@@ -2951,12 +2953,6 @@ int host_pane_render_rows(const Host *h, const ServicePane *p) {
     avail = 0;
   if (rows > avail)
     rows = avail;
-  {
-    int qrows = host_question_ui_panel_rows(h, p);
-
-    if (qrows > 0)
-      rows -= qrows;
-  }
   return rows > 0 ? rows : 0;
 }
 

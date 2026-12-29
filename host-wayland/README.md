@@ -1806,8 +1806,10 @@ M5 host cockpit (M5-T3, pure service client):
   remains available via its command; coverage `tests/213-code-yes-no.sh`). The
   old `no` command is removed and `n` in a focused Code buffer opens
   `new code session` instead. A pending Code question renders a Bred-style
-  inline block at the bottom of the focused Code pane (with a blank separator
-  row above it so it does not visually merge with the previous message) (`▣ Questions`, each
+  inline block as ordinary scrollable transcript rows before the Code status
+  row (with a blank separator row above it so it does not visually merge with
+  the previous message; active and settled record blocks scroll with the rest
+  of the transcript rather than staying pinned) (`▣ Questions`, each
   field header/question, `○`/`●` single- or multi-select option rows, a
   focused custom input row `> ...`, and `[a]nswer  [s]kip` actions); clicking
   an option toggles selection (single-select clears siblings), clicking the
@@ -1823,10 +1825,10 @@ M5 host cockpit (M5-T3, pure service client):
   `multiple` comma-list, option token resolves value then label, custom
   pass-through; Enter submits `code-question` with `form_id` and answer map),
   and `Esc` cancels a pending question/prompt. Cancelled/skipped/answered
-  questions remain as a disabled transcript record block with a status header
-  (`▣ Questions (cancelled)` / `(skipped)` / `(answered)`) matching Bred.
-  Coverage: `tests/232-code-question-ui.sh`,
-  `tests/233-code-question-record.sh`. Pointer click on a Dir row selects it (`dir select`).
+  questions remain as disabled transcript record blocks with a status header
+  (`▣ Questions (cancelled)` / `(skipped)` / `(answered)`) matching Bred and
+  scroll with the transcript like any other message. Coverage:
+  `tests/232-code-question-ui.sh`, `tests/233-code-question-record.sh`. Pointer click on a Dir row selects it (`dir select`).
   Pointer click on a Code transcript row uses the same pane geometry as render
   (margin/scale, tab/title row offset, `first_line`, horizontal scroll,
   windowed/legacy lines), focuses the pane if needed, and selects the clicked

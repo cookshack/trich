@@ -1,9 +1,5 @@
 {"type":"server.connected","data":{}}
 {"type":"session.created","data":{"sessionID":"ses_q","title":"Question host","agent":"build"}}
-{"type":"session.execution.started","data":{"sessionID":"ses_q"}}
 {"type":"form.created","data":{"sessionID":"ses_q","form":{"id":"form_1","title":"Choose scope","fields":[{"key":"scope","title":"Scope","description":"Which files?","type":"select","options":[{"value":"all","label":"All","description":"Everything"},{"value":"changed","label":"Changed","description":"Changed only"}]}]}}}
 {"type":"question.v2.asked","data":{"id":"form_2","sessionID":"ses_q","questions":[{"header":"Targets","question":"Which targets?","custom":true,"multiple":true,"options":[{"label":"Unit","description":"Go unit tests"},{"label":"E2E","description":"End-to-end tests"}]},{"header":"Note","question":"Add a note?","custom":true}]}}
 {"type":"form.created","data":{"sessionID":"ses_q","form":{"id":"form_3","title":"Custom note","fields":[{"key":"note","title":"Note","description":"Write a note","type":"string","custom":true,"options":[{"value":"pre","label":"Preset","description":"A preset"}]}]}}}
-{"type":"form.created","data":{"sessionID":"ses_q","form":{"id":"form_4","title":"Cancel me","fields":[{"key":"confirm","title":"Confirm","description":"Cancel this form?","type":"string"}]}}}
-{"type":"form.created","data":{"sessionID":"ses_q","form":{"id":"form_5","title":"Script answer","fields":[{"key":"scope","title":"Scope","description":"Which?","type":"select","options":[{"value":"all","label":"All"},{"value":"changed","label":"Changed"}]}]}}}
-{"type":"form.created","data":{"sessionID":"ses_q","form":{"id":"form_6","title":"Script cancel","fields":[{"key":"confirm","title":"Confirm","description":"Cancel this form?","type":"string"}]}}}

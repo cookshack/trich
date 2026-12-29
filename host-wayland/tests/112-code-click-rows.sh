@@ -60,7 +60,7 @@ run_c112_host() {
     --socket "$C112_SOCK" --token-file "$C112_TOKEN" --role edit \
     --exit-after-ready --script "$script" \
     --ppm-step-dir "$C112_DIR/$name-steps" --ppm "$C112_DIR/$name.ppm" \
-    --width 800 --height 400 "$@" \
+    --width 800 --height 600 "$@" \
     >"$C112_DIR/$name.out" 2>"$C112_DIR/$name.err"
   rc=$?
   set -e
@@ -106,13 +106,17 @@ const activePanes = panes.filter(x => x[8] === '1')
 const p = activePanes[activePanes.length - 1] || panes[panes.length - 1]
 if (!p)
   throw new Error('missing active pane geometry')
+const flm = p[0].match(/first_line=(-?\d+)/)
+const firstLine = flm ? Number(flm[1]) : 0
+const vrow = (r) => r - firstLine
 const px = Number(p[1])
 const py = Number(p[2])
 const pcols = Number(p[3])
 const prows = Number(p[4])
 const vprows = Number(p[6])
 const hasTabs = prows > 1 && vprows < prows ? 1 : 0
-const blankRow = Math.max(0, vprows)
+// Non-interactive question-text row (transcript question detail) behaves like blank.
+const blankRow = vrow(13)
 const margin = 8 * scale
 const x0 = margin + px * cell
 // Code transcript text inset: box inset 2 + role border 3 + inner pad 8.
@@ -134,29 +138,29 @@ write('script-a.txt', [
   'cursor-probe ' + f(xAt(1)) + ' ' + f(yAt(0)),
   'cursor-probe ' + f(tabX) + ' ' + f(headerY),
   'cursor-probe ' + f(xAt(1)) + ' ' + f(yAt(blankRow)),
-  'click active 6 1',
-  'cursor-probe ' + f(xAt(1)) + ' ' + f(yAt(6)),
-  'click active 8 1',
+  'click active ' + vrow(6) + ' 1',
+  'cursor-probe ' + f(xAt(1)) + ' ' + f(yAt(vrow(6))),
+  'click active ' + vrow(8) + ' 1',
   'key ]',
   'key [',
 ])
 write('script-b.txt', [
   'focus ses_main',
-  'click active 11 1',
-  'click active 11 38',
-  'click active 10 1',
-  'click active 10 60',
-  'click active 9 1',
-  'click active 9 50',
-  'click active 8 1',
-  'click active 8 42',
-  'click active 7 1',
-  'click active 8 1',
-  'click active 8 2',
+  'click active ' + vrow(11) + ' 1',
+  'click active ' + vrow(11) + ' 38',
+  'click active ' + vrow(10) + ' 1',
+  'click active ' + vrow(10) + ' 60',
+  'click active ' + vrow(9) + ' 1',
+  'click active ' + vrow(9) + ' 50',
+  'click active ' + vrow(8) + ' 1',
+  'click active ' + vrow(8) + ' 42',
+  'click active ' + vrow(7) + ' 1',
+  'click active ' + vrow(8) + ' 1',
+  'click active ' + vrow(8) + ' 2',
 ])
 write('script-c.txt', [
   'focus ses_main',
-  'double-click-at ' + f(xAt(1)) + ' ' + f(yAt(6)),
+  'double-click-at ' + f(xAt(1)) + ' ' + f(yAt(vrow(6))),
   'focus ses_sub',
   'click active 3 1',
   'double-click-at ' + f(xAt(1)) + ' ' + f(yAt(3)),
@@ -164,8 +168,8 @@ write('script-c.txt', [
 ])
 write('script-d.txt', [
   'focus ses_main',
-  'click active 5 1',
-  'cursor-probe ' + f(xAt(1)) + ' ' + f(yAt(5)),
+  'click active ' + vrow(5) + ' 1',
+  'cursor-probe ' + f(xAt(1)) + ' ' + f(yAt(vrow(5))),
 ])
 NODE
 
@@ -210,7 +214,7 @@ if (step(2).pointers.length) fail('step 2 area-tab-bar click reached code pointe
 if (step(3).pointers.length) fail('step 3 focus restore reached code pointer: ' + JSON.stringify(step(3).pointers))
 for (const n of [ 4, 5 ]) {
   none(step(n).reqs, /op=code-row /, 'step ' + n)
-  one(step(n).pointers, /^info code_pointer action=noop source=pointer view=view-1 pane=pane-0 row=-?\d+ row_id="" click=1 action_index=-1 op="" reason=(header|no_row|question_block) no_mutation=1$/, 'step ' + n)
+  one(step(n).pointers, /^info code_pointer action=noop source=pointer view=view-1 pane=pane-0 row=-?\d+ row_id="[^"]*" click=1 action_index=-1 op="" reason=(header|no_row|question_block) no_mutation=1$/, 'step ' + n)
 }
 // Cursor probe: hand over actionable rows and clickable tab-strip/rows, default over blank.
 one(step(6).cursors, /^info host_cursor kind=pointer .* source=probe /, 'step 6')
@@ -232,7 +236,7 @@ one(step(13).reqs, /op=code-row .*fields="action":"move","delta":-1$/, 'step 13'
 one(step(13).rrows, /action=move row=8 row_id=permission:perm_1 row_kind=permission/, 'step 13')
 NODE
 for f in 01 02 09 11 12 13; do
-  check_ppm_ink "$C112_DIR/a-steps/step-$f.ppm" 800 400 50
+  check_ppm_ink "$C112_DIR/a-steps/step-$f.ppm" 800 600 50
 done
 if cmp -s "$C112_DIR/a-steps/step-08.ppm" "$C112_DIR/a-steps/step-09.ppm"; then
   echo "test: codeclick A row select PPM did not change" >&2
@@ -311,7 +315,7 @@ none(step(12).reqs, /op=code-question /, 'step 12')
 one(step(12).rrows, /session=ses_main action=activate row=8 row_id=question:form_2 row_kind=question row_action=focus .*focus=view-1/, 'step 12')
 NODE
 for f in 01 02 03 05 07 09 11 12; do
-  check_ppm_ink "$C112_DIR/b-steps/step-$f.ppm" 800 400 50
+  check_ppm_ink "$C112_DIR/b-steps/step-$f.ppm" 800 600 50
 done
 if cmp -s "$C112_DIR/b-steps/step-01.ppm" "$C112_DIR/b-steps/step-02.ppm"; then
   echo "test: codeclick B question selection PPM did not change" >&2
@@ -388,7 +392,7 @@ one(step(6).reqs, /op=code-row .*fields="action":"activate","row_id":"part:call_
 one(step(6).rrows, /action=activate row=3 row_id=part:call_sub_err:tool-error row_kind=tool-error row_action=focus .*focus=view-2/, 'step 6')
 NODE
 for f in 01 02 03 04 05 06; do
-  check_ppm_ink "$C112_DIR/c-steps/step-$f.ppm" 800 400 50
+  check_ppm_ink "$C112_DIR/c-steps/step-$f.ppm" 800 600 50
 done
 if cmp -s "$C112_DIR/c-steps/step-01.ppm" "$C112_DIR/c-steps/step-02.ppm"; then
   echo "test: codeclick C double-click activate open PPM did not change" >&2
@@ -438,7 +442,7 @@ one(step(2).pointers, /^info code_pointer action=select source=pointer view=view
 one(step(2).rrows, /action=select row=5 row_id=part:call_diff:diff:4 row_kind=diff-del/, 'step 2')
 one(step(3).cursors, /^info host_cursor kind=pointer .* source=probe /, 'step 3')
 NODE
-check_ppm_ink "$C112_DIR/d-steps/step-02.ppm" 800 400 50
+check_ppm_ink "$C112_DIR/d-steps/step-02.ppm" 800 600 50
 if cmp -s "$C112_DIR/d-steps/step-01.ppm" "$C112_DIR/d-steps/step-02.ppm"; then
   echo "test: codeclick D windowed row select PPM did not change" >&2
   exit 1

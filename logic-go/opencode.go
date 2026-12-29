@@ -644,6 +644,11 @@ type externalQuestion struct {
 	Session string                  `json:"session_id"`
 }
 
+type externalQuestionRecord struct {
+	externalQuestion
+	Status string `json:"status"`
+}
+
 type externalQueuedPrompt struct {
 	InboxID string `json:"inbox_id"`
 	Text    string `json:"text"`
@@ -659,31 +664,32 @@ type externalPromptPayload struct {
 }
 
 type externalViewState struct {
-	Adapter           string                `json:"adapter"`
-	AdapterID         string                `json:"adapter_id,omitempty"`
-	BufferID          string                `json:"buffer_id,omitempty"`
-	ContainerRef      string                `json:"container_ref,omitempty"`
-	SessionID         string                `json:"session_id"`
-	ParentSessionID   string                `json:"parent_session_id"`
-	Lane              string                `json:"lane"`
-	LaneKind          string                `json:"lane_kind"`
-	Title             string                `json:"title"`
-	Agent             string                `json:"agent,omitempty"`
-	Model             string                `json:"model,omitempty"`
-	Provider          string                `json:"provider,omitempty"`
-	Variant           string                `json:"variant,omitempty"`
-	Thinking          string                `json:"thinking,omitempty"`
-	Status            string                `json:"status"`
-	Error             string                `json:"error,omitempty"`
-	Reattach          string                `json:"reattach,omitempty"`
-	Parts             []*externalPart       `json:"parts"`
-	Permissions       []externalPermission  `json:"permissions"`
-	PendingPermission *externalPermission   `json:"pending_permission,omitempty"`
-	Questions         []externalQuestion    `json:"questions"`
-	PendingQuestion   *externalQuestion     `json:"pending_question,omitempty"`
-	Prompt            externalPromptPayload `json:"prompt"`
-	LastTokens        int64                 `json:"last_tokens,omitempty"`
-	ContextLimit      int64                 `json:"context_limit,omitempty"`
+	Adapter           string                   `json:"adapter"`
+	AdapterID         string                   `json:"adapter_id,omitempty"`
+	BufferID          string                   `json:"buffer_id,omitempty"`
+	ContainerRef      string                   `json:"container_ref,omitempty"`
+	SessionID         string                   `json:"session_id"`
+	ParentSessionID   string                   `json:"parent_session_id"`
+	Lane              string                   `json:"lane"`
+	LaneKind          string                   `json:"lane_kind"`
+	Title             string                   `json:"title"`
+	Agent             string                   `json:"agent,omitempty"`
+	Model             string                   `json:"model,omitempty"`
+	Provider          string                   `json:"provider,omitempty"`
+	Variant           string                   `json:"variant,omitempty"`
+	Thinking          string                   `json:"thinking,omitempty"`
+	Status            string                   `json:"status"`
+	Error             string                   `json:"error,omitempty"`
+	Reattach          string                   `json:"reattach,omitempty"`
+	Parts             []*externalPart          `json:"parts"`
+	Permissions       []externalPermission     `json:"permissions"`
+	PendingPermission *externalPermission      `json:"pending_permission,omitempty"`
+	Questions         []externalQuestion       `json:"questions"`
+	QuestionRecords   []externalQuestionRecord `json:"question_records,omitempty"`
+	PendingQuestion   *externalQuestion        `json:"pending_question,omitempty"`
+	Prompt            externalPromptPayload    `json:"prompt"`
+	LastTokens        int64                    `json:"last_tokens,omitempty"`
+	ContextLimit      int64                    `json:"context_limit,omitempty"`
 	// Transient provider retry state (opencode session.retry.scheduled /
 	// session.status retry). Displayed in the Code status strip, not as
 	// permanent transcript rows, and never persisted to restore.
@@ -824,6 +830,26 @@ func (e *externalViewState) firstAndLastMessages() (string, string) {
 		last = first
 	}
 	return first, last
+}
+
+// settleQuestion moves one pending question into the transcript record list
+// (answered/cancelled/skipped) so Code views keep it as a scrollable history
+// block like Bred instead of dropping it from the transcript.
+func (e *externalViewState) settleQuestion(id, status string) bool {
+	for i, q := range e.Questions {
+		if q.ID != id {
+			continue
+		}
+		if status == "" {
+			status = "cancelled"
+		}
+		e.QuestionRecords = append(e.QuestionRecords,
+			externalQuestionRecord{externalQuestion: q, Status: status})
+		e.Questions = append(e.Questions[:i], e.Questions[i+1:]...)
+		e.refreshDerived()
+		return true
+	}
+	return false
 }
 
 func (e *externalViewState) refreshDerived() {
@@ -2031,17 +2057,11 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		}
 		ext := rec.External
 		id := GetStr(data, "id")
-		keep := ext.Questions[:0]
-		removed := false
-		for _, q := range ext.Questions {
-			if q.ID == id {
-				removed = true
-				continue
-			}
-			keep = append(keep, q)
+		status := "cancelled"
+		if ev.Type == "form.replied" {
+			status = "answered"
 		}
-		ext.Questions = keep
-		if removed {
+		if ext.settleQuestion(id, status) {
 			changed = true
 		}
 	case "question.v2.asked":
@@ -2115,17 +2135,11 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		if id == "" {
 			id = GetStr(data, "id")
 		}
-		keep := ext.Questions[:0]
-		removed := false
-		for _, q := range ext.Questions {
-			if q.ID == id {
-				removed = true
-				continue
-			}
-			keep = append(keep, q)
+		status := "cancelled"
+		if ev.Type == "question.v2.replied" {
+			status = "answered"
 		}
-		ext.Questions = keep
-		if removed {
+		if ext.settleQuestion(id, status) {
 			changed = true
 		}
 	default:

@@ -78,39 +78,22 @@ run_q233_host() {
   fi
 }
 
-# Probe reduced content-row span while the 5-row question block + 1-row
-# separator are reserved.
-printf 'focus ses_q\n' >"$Q233_DIR/probe.txt"
-run_q233_host probe "$Q233_DIR/probe.txt"
-node - "$Q233_DIR/probe.out" "$Q233_DIR" <<'NODE'
-const fs = require('fs')
-const Path = require('path')
-const [ outFile, dir ] = process.argv.slice(2)
-const text = fs.readFileSync(outFile, 'utf8')
-const spans = [ ...text.matchAll(/^info service_layout .*viewport_row_span=(\d+)/gm) ]
-if (!spans.length) throw new Error('missing viewport_row_span')
-const span = Number(spans[spans.length - 1][1])
-const start = span + 1 // one blank separator row above block
-const customRow = start + 3
-const actionsRow = start + 4
-const lines = [
-  'focus ses_q',
-  'click active ' + customRow + ' 1',
-  'text hello world',
-  'key C-a',
-  'key M-f',
-  'key C-e',
-  'text  end',
-  'key C-a',
-  'key C-k',
-  'key C-y',
-  'key Escape',
-  'key Escape',
-  'key a',
-  'click active ' + actionsRow + ' 1',
-]
-fs.writeFileSync(Path.join(dir, 'script.txt'), lines.join('\n') + '\n')
-NODE
+cat >"$Q233_DIR/script.txt" <<'SCRIPT'
+focus ses_q
+click active 3 1
+text hello world
+key C-a
+key M-f
+key C-e
+text  end
+key C-a
+key C-k
+key C-y
+key Escape
+key Escape
+key a
+click active 4 1
+SCRIPT
 run_q233_host run "$Q233_DIR/script.txt"
 
 Q233_TOKEN_VALUE="$Q233_TOKEN_VALUE" node - "$Q233_DIR/run.out" <<'NODE'

@@ -18,6 +18,13 @@ Q232_STEPS="$Q232_DIR/steps"
 mkdir -p "$Q232_RT" "$Q232_WORK" "$Q232_STEPS"
 chmod 700 "$Q232_RT"
 printf 'package parser\n' >"$Q232_WORK/parser.go"
+cat >"$Q232_FIXTURE" <<'FIX'
+{"type":"server.connected","data":{}}
+{"type":"session.created","data":{"sessionID":"ses_q","title":"Question host","agent":"build"}}
+{"type":"form.created","data":{"sessionID":"ses_q","form":{"id":"form_1","title":"Choose scope","fields":[{"key":"scope","title":"Scope","description":"Which files?","type":"select","options":[{"value":"all","label":"All","description":"Everything"},{"value":"changed","label":"Changed","description":"Changed only"}]}]}}}
+{"type":"question.v2.asked","data":{"id":"form_2","sessionID":"ses_q","questions":[{"header":"Targets","question":"Which targets?","custom":true,"multiple":true,"options":[{"label":"Unit","description":"Go unit tests"},{"label":"E2E","description":"End-to-end tests"}]},{"header":"Note","question":"Add a note?","custom":true}]}}
+{"type":"form.created","data":{"sessionID":"ses_q","form":{"id":"form_3","title":"Custom note","fields":[{"key":"note","title":"Note","description":"Write a note","type":"string","custom":true,"options":[{"value":"pre","label":"Preset","description":"A preset"}]}]}}}
+FIX
 "$GO_WRAPPER" --service socket --runtime-dir "$Q232_RT" --work "$Q232_WORK" \
   --context-id ctx-host-q232 --role command --subscribe-queue 8 \
   --response-queue 64 --dir-watch-interval 0 --file-watch-interval 0 \
@@ -51,7 +58,7 @@ run_q232_host() {
     --socket "$Q232_SOCK" --token-file "$Q232_TOKEN" --role edit \
     --exit-after-ready --script "$script" \
     --ppm-step-dir "$Q232_DIR/$name-steps" --ppm "$Q232_DIR/$name.ppm" \
-    --width 800 --height 400 --no-syntax "$@" \
+    --width 800 --height 600 --no-syntax "$@" \
     >"$Q232_DIR/$name.out" 2>"$Q232_DIR/$name.err"
   rc=$?
   set -e
@@ -72,41 +79,19 @@ run_q232_host() {
   fi
 }
 
-# Probe the focused ses_q pane's reduced content-row span while form_1 (6-row
-# question block) is pending; base rows = span + 6.
-printf 'focus ses_q\n' >"$Q232_DIR/probe.txt"
-run_q232_host probe "$Q232_DIR/probe.txt"
-node - "$Q232_DIR/probe.out" "$Q232_DIR" <<'NODE'
-const fs = require('fs')
-const Path = require('path')
-const [ outFile, dir ] = process.argv.slice(2)
-const text = fs.readFileSync(outFile, 'utf8')
-const spans = [ ...text.matchAll(/^info service_layout .*viewport_row_span=(\d+)/gm) ]
-if (!spans.length) throw new Error('missing service_layout viewport_row_span')
-const span = Number(spans[spans.length - 1][1])
-const base = span + 7
-const q1 = base - 6
-const q2 = base - 10
-const q3 = base - 6
-const script = [
-  'focus ses_q',
-  // form_1: single-select Changed, then key a answers directly.
-  'click active ' + (q1 + 4) + ' 1',
-  'key a',
-  // form_2: multi-select Unit + E2E, custom field 0 "extra", custom field 1
-  // "note text", Enter submits.
-  'click active ' + (q2 + 3) + ' 1',
-  'click active ' + (q2 + 4) + ' 1',
-  'click active ' + (q2 + 5) + ' 1',
-  'text extra',
-  'click active ' + (q2 + 8) + ' 1',
-  'text note text',
-  'key Enter',
-  // form_3: click the [s]kip action button.
-  'click active ' + (q3 + 5) + ' 11',
-]
-fs.writeFileSync(Path.join(dir, 'script.txt'), script.join('\n') + '\n')
-NODE
+cat >"$Q232_DIR/script.txt" <<'SCRIPT'
+focus ses_q
+click active 4 1
+key a
+click active 3 1
+click active 4 1
+click active 5 1
+text extra
+click active 8 1
+text note text
+key Enter
+click active 5 11
+SCRIPT
 run_q232_host run "$Q232_DIR/script.txt"
 
 node - "$Q232_DIR/run.out" <<'NODE'
@@ -164,8 +149,8 @@ if (out.includes(process.env.Q232_TOKEN_VALUE || '__no_token__'))
   fail('token leaked')
 console.log('  Code question UI option/custom/answer/skip assertions PASS')
 NODE
-check_ppm_ink "$Q232_DIR/run.ppm" 800 400 50
-check_ppm_ink "$Q232_DIR/run-steps/step-01.ppm" 800 400 50
+check_ppm_ink "$Q232_DIR/run.ppm" 800 600 50
+check_ppm_ink "$Q232_DIR/run-steps/step-01.ppm" 800 600 50
 if cmp -s "$Q232_DIR/run-steps/step-01.ppm" "$Q232_DIR/run-steps/step-02.ppm"; then
   echo "test: 232 option toggle PPM did not change" >&2
   exit 1
