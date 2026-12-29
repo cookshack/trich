@@ -16729,13 +16729,16 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                    strcmp(line_kind, "tool") == 0))) {
               int box_right =
                   (text_x1 > text_x0 ? text_x1 : x1 - s) - s;
+              int pad = HOST_CODE_INNER_PAD_PX * s;
+              int box_content = box_right - pad;
               int box_w =
                   text_x0 +
-                  (int)llround((double)code_block_max_cols * h->cell_w) +
-                  HOST_CODE_INNER_PAD_PX * s;
+                  (int)llround((double)code_block_max_cols * h->cell_w);
 
-              if (code_block_max_cols <= 0 || box_w > box_right)
-                box_w = box_right;
+              /* Keep the message box's right inner pad outside the code fill
+               * and label, including when the box is clamped to the pane. */
+              if (code_block_max_cols <= 0 || box_w > box_content)
+                box_w = box_content;
               right_limit = box_w;
               if (right_limit < text_x0)
                 right_limit = text_x1;
