@@ -504,7 +504,7 @@ modes via `TRICH_EDITOPS_MODE=both`, while `make check-saveas` still runs
 comma-separated; selected/skipped counts and names printed); `--fast` skips
 scripts tagged `# fast: 0` (currently `077-m7-windowed.sh` 10MiB/200k stress,
 `078-m7-tree-sitter.sh` M7-T18 large syntax stress, and `101-messages.sh`
-5.6s real-time hot-message timeout soak; default remains full; `make
+2.6s real-time hot-message timeout soak; default remains full; `make
 check-fast` is the feature-only fast subset; see `--list` for exact counts); `--with-toplevel`
 adds the 5 scheduled top-level cases as `kind=toplevel` entries (default runner JSON uses the `trich-host-tests/v1`
 schema); `--jobs N` (default auto = `min(nproc,4)` on the 8-vCPU dev
@@ -6305,18 +6305,18 @@ credential markers (`token=`, `password=`, `secret=`, `authorization:`,
 logged or rendered.
 
 Status styling follows Trich Mess: `yell` shows red `--clr-nb3`/syntax-error
-ink after its initial hot period, and for the first 5 seconds renders an
+ink after its initial hot period, and for the first 2 seconds renders an
 inverted hot red highlight tightly behind the yell text (text width/glyph
 height, with bold emphasis in the fixed-height status line and the normal
 status bar fill around it, no layout shift). `say` uses emphasized ink on the normal status bar. The
 shrug is shown through the yell path (`host_yell`): a hot red text highlight
-for the first 5 seconds, then red `--clr-nb3`/syntax-error ink on the normal bar,
+for the first 2 seconds, then red `--clr-nb3`/syntax-error ink on the normal bar,
 with a yell entry in host messages.
 The echo is replaced by the next `say`/`yell` and cleared by the next key, text
 input, host command, or shrug; it takes precedence over normal status, prompt,
 overlay, Dir/editable/Code/special-buffer text while active, and the interactive
 event loop wakes at the hot deadline to redraw as quiet red. `host_say source=
-... text="..."`, `host_yell source=... op=... code=... hot_ms=5000 entries=...
+... text="..."`, `host_yell source=... op=... code=... hot_ms=2000 entries=...
 text="..."`, and `host_status` log bounded/escaped evidence.
 
 Todo 134 input clearing matches Bred `Mess.echoMore`: every user key/text/
@@ -6338,7 +6338,7 @@ clears, while the Messages log retains every `host_say`/`host_yell` entry with
 redaction. Covered by `tests/179-clear-on-input.sh` (service/core, script/
 rawkey Wayland input, save/core echo, pending, prompt/overlay, special view,
 Dir, PPM hot-clear, history, redaction) and updated `092-modind-cg.sh` status
-transitions; `101-messages.sh` keeps the 5s hot timeout/history baselines.
+transitions; `101-messages.sh` keeps the 2s hot timeout/history baselines.
 
 `messages` (command, `C-h s` global shortcut, or script hooks) opens/focuses
 the persistent service `messages` builtin record rendered host-side in the

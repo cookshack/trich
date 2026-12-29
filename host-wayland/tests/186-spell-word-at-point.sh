@@ -288,7 +288,7 @@ has(/^info host_command kind=execute command="spell check word at point" source=
 has(/^info host_command kind=execute command="spell check word at point" source=prompt context=service ok=1 result=ok /, 'A-x prompt dispatch')
 has(/^info describe_key key="A-\$" command="spell check word at point" desc="Check spelling of the word at point" context="service" mode=editable found=1$/, 'describe-key A-$')
 has(/^info host_say source=spell context=service surface=editable mode=editable entries=\d+ text="OK"$/, 'known word say OK')
-has(/^info host_yell source=spell .* hot_ms=5000 entries=\d+ text="hello \(OR  help hell hellos\)"$/, 'helo suggestion format/order')
+has(/^info host_yell source=spell .* hot_ms=2000 entries=\d+ text="hello \(OR  help hell hellos\)"$/, 'helo suggestion format/order')
 has(/^info host_yell source=spell .* text="hello \(OR  hell hellos\)"$/, 'punctuation suggestion format')
 has(/^info host_yell source=spell .* text="aaa \(OR  aaaaa aaab aaac aaad\.\.\.\)"$/, 'cap ellipsis format')
 if (count(/^info host_yell source=spell .* text="\?\?"$/) < 7)

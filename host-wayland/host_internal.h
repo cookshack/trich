@@ -359,7 +359,7 @@ typedef struct {
 
 #define HOST_MESSAGE_SOURCE_CAP 64
 
-#define HOST_MESSAGE_YELL_HOT_MS 5000.0
+#define HOST_MESSAGE_YELL_HOT_MS 2000.0
 
 #define HOST_ECHO_NONE 0
 

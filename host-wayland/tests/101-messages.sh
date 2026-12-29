@@ -1,6 +1,6 @@
 #!/bin/sh
 # weight: 8000 (runner scheduling hint; see tests/run.sh)
-# fast: 0 (5.6s real-time hot-message timeout soak; full tier covers it)
+# fast: 0 (2.6s real-time hot-message timeout soak; full tier covers it)
 set -eu
 
 . "$(dirname "$0")/lib.sh"
@@ -200,10 +200,10 @@ for (let n = 1; n <= 86; n++) {
   if (!steps[n] || !/response_ok=1 /.test(step(n).line))
     fail('step ' + n + ' missing/response_ok mismatch')
 }
-one(step(2).yells, /^info host_yell source=script op= code= context=service surface=editable mode=editable hot_ms=5000 entries=1 text="Editable yell"$/, 'editable yell')
+one(step(2).yells, /^info host_yell source=script op= code= context=service surface=editable mode=editable hot_ms=2000 entries=1 text="Editable yell"$/, 'editable yell')
 one(step(2).statuses, /^info host_status text="Editable yell" theme=dark$/, 'editable yell status')
 none(step(3).statuses, /Editable yell/, 'next key did not clear editable yell status')
-one(step(5).yells, /^info host_yell source=script op= code= context=service surface=dir mode=dir hot_ms=5000 entries=2 text="Dir yell"$/, 'Dir yell')
+one(step(5).yells, /^info host_yell source=script op= code= context=service surface=dir mode=dir hot_ms=2000 entries=2 text="Dir yell"$/, 'Dir yell')
 none(step(6).statuses, /Dir yell/, 'next key did not clear Dir yell status')
 const workRe = fs.realpathSync(process.env.MY_WORK).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 one(step(7).prompts, /^info host_prompt active=1 kind=code-new .*event=open$/, 'code fresh opens code-new prompt')
@@ -226,13 +226,13 @@ one(step(13).says, /^info host_say source=command context=service surface=code m
 one(step(13).statuses, /^info host_status text="Test of Mess.say" theme=dark$/, 'say command status')
 one(step(16).prompts, /^info host_prompt active=1 kind=execute .* event=submit$/, 'execute overlay yell submit')
 one(step(16).cmds, /^info host_command kind=execute command="yell" source=prompt context=service ok=1 result=ok /, 'A-x yell command log')
-one(step(16).yells, /^info host_yell source=command op= code= context=service surface=code mode=code hot_ms=5000 entries=5 text="Test of Mess.yell"$/, 'A-x yell text')
+one(step(16).yells, /^info host_yell source=command op= code= context=service surface=code mode=code hot_ms=2000 entries=5 text="Test of Mess.yell"$/, 'A-x yell text')
 one(step(16).statuses, /^info host_status text="Test of Mess.yell" theme=dark$/, 'A-x yell status')
 one(step(17).says, /^info host_say source=script context=service surface=code mode=code entries=6 text="token=<redacted>"$/, 'say redaction')
 one(step(17).statuses, /^info host_status text="token=<redacted>" theme=dark$/, 'say redaction status')
 if (!/command=say <redacted>/.test(step(17).line))
   fail('script_step did not redact say text: ' + step(17).line)
-one(step(18).yells, /^info host_yell source=command op= code= context=service surface=code mode=code hot_ms=5000 entries=7 text="Test of Mess.yell"$/, 'command run yell')
+one(step(18).yells, /^info host_yell source=command op= code= context=service surface=code mode=code hot_ms=2000 entries=7 text="Test of Mess.yell"$/, 'command run yell')
 one(step(19).opens, /^info messages_open ok=1 active=1 pane=pane-0 entries=7 scroll=0 rows=19 source=key$/, 'C-h s messages open')
 one(step(19).statuses, /^info host_status text="Messages: 7 messages" theme=dark$/, 'messages status after clear')
 none(step(19).statuses, /Test of Mess.yell/, 'C-h s did not clear yell echo')
@@ -281,7 +281,7 @@ one(step(79).prompts, /^info host_prompt active=1 kind=spell-check .*text="" eve
 one(step(80).prompts, /^info host_prompt active=1 kind=spell-check .*text="<redacted>" event=edit$/, 'spell prompt edit redacted')
 if (!/command=text <redacted> /.test(step(80).line))
   fail('script_step leaked spell prompt text: ' + step(80).line)
-one(step(81).yells, /^info host_yell source=spell op= code= context=service surface=editable mode=editable hot_ms=5000 entries=[0-9]+ text="hello \(OR  help hell hellos\)"$/, 'spell misspelling yell')
+one(step(81).yells, /^info host_yell source=spell op= code= context=service surface=editable mode=editable hot_ms=2000 entries=[0-9]+ text="hello \(OR  help hell hellos\)"$/, 'spell misspelling yell')
 one(step(81).statuses, /^info host_status text="hello \(OR  help hell hellos\)"/, 'spell misspelling status')
 one(step(84).says, /^info host_say source=spell context=service surface=editable mode=editable entries=[0-9]+ text="OK"$/, 'spell known say')
 one(step(84).statuses, /^info host_status text="OK" theme=dark$/, 'spell known status')
@@ -357,7 +357,7 @@ EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 20 "$BIN" \
   --socket "$MY_SOCK" --token-file "$MY_TOKEN" --role edit --work "$MY_WORK" \
-  --script "$MY_DIR/quiet.txt" --exit-after-ms 5600 --ppm-final \
+  --script "$MY_DIR/quiet.txt" --exit-after-ms 2600 --ppm-final \
   --ppm "$MY_DIR/quiet.ppm" --width 800 --height 400 \
   >"$MY_DIR/quiet.out" 2>"$MY_DIR/quiet.err"
 rc=$?
@@ -557,7 +557,7 @@ const errRe = errText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const workRe = fs.realpathSync(work).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 one(step(2).reqs, new RegExp('^info window_request .*op=code-session .*fields="action":"create","agent":"planner","work":"' + workRe + '"$'), 'code failure request')
 one(step(2).cmds, /^info host_command kind=execute command="code" source=direct context=service ok=0 result=error response_ok=0 .*reason=error .*mode=dir$/, 'code failure command log')
-one(step(2).yells, new RegExp('^info host_yell source=service op=code-session code=supervisor_unavailable context=service surface=dir mode=dir hot_ms=5000 entries=1 text="' + errRe + '"$'), 'code failure yell')
+one(step(2).yells, new RegExp('^info host_yell source=service op=code-session code=supervisor_unavailable context=service surface=dir mode=dir hot_ms=2000 entries=1 text="' + errRe + '"$'), 'code failure yell')
 one(step(2).statuses, new RegExp('^info host_status text="' + errRe + '" theme=dark$'), 'code failure status')
 if (!new RegExp('active_pane=pane-0 panes=1 .*active_kind=listing active_title="Dir ' + work + '" ').test(step(2).line))
   fail('code failure left blank/changed pane: ' + step(2).line)

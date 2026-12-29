@@ -2783,7 +2783,7 @@ void draw_status(Host *h, ShmBuffer *b) {
                      pal->pane_divider);
   }
   /* Trich-like say/yell status overlay: a yell is red text until the next
-   * key/text/command/say, and its first 5s put an inverted red highlight
+   * key/text/command/say, and its first 2s put an inverted red highlight
    * just behind the yell text (fixed native status height, bold emphasis, no
    * layout shift; the rest of the status bar keeps its normal fill). */
   if (echo_kind == HOST_ECHO_YELL && echo_hot) {
