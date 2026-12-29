@@ -1464,12 +1464,15 @@ typedef struct {
   char status[64];
   int depth;
   int current;
+  int closed;
+  long long updated_at;
 } HostCodeSessionRow;
 
 typedef struct {
   int scroll;
   int selection;
   int show_subagents;
+  int show_closed;
   char filter[HOST_CODE_SESSIONS_FILTER_CAP];
   char filter_before[HOST_CODE_SESSIONS_FILTER_CAP];
   char selected_id[HOST_CODE_SESSIONS_ID_CAP];

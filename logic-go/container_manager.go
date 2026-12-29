@@ -149,42 +149,44 @@ func validateLoopbackURL(raw string) (string, error) {
 }
 
 type containerBuffer struct {
-	BufferID       string
-	WorkspaceID    string
-	AdapterID      string
-	DisplayName    string
-	WorkRel        string
-	WorkAbs        string
-	Mounts         []containerMount
-	MountsHash     string
-	MountRefs      []string
-	Container      string
-	ContainerID    string
-	Runtime        string
-	Version        string
-	SessionID      string
-	Placeholder    string
-	ViewID         string
-	ViewIDs        []string
-	SessionIDs     []string
-	ContainerRef   string
-	Title          string
-	Agent          string
-	Model          string
-	Provider       string
-	Variant        string
-	Pending        bool
-	Creating       bool
-	State          string
-	ErrorMsg       string
-	Secrets        []string
-	Prompts        []containerPendingPrompt
-	NetStale       bool
-	NetFingerprint string
-	Restarting     bool
-	closed         bool
-	cancel         context.CancelFunc
-	opDone         chan struct{}
+	BufferID        string
+	WorkspaceID     string
+	AdapterID       string
+	DisplayName     string
+	WorkRel         string
+	WorkAbs         string
+	Mounts          []containerMount
+	MountsHash      string
+	MountRefs       []string
+	Container       string
+	ContainerID     string
+	Runtime         string
+	Version         string
+	SessionID       string
+	Placeholder     string
+	ViewID          string
+	ViewIDs         []string
+	SessionIDs      []string
+	ContainerRef    string
+	Title           string
+	Agent           string
+	Model           string
+	Provider        string
+	Variant         string
+	Pending         bool
+	Creating        bool
+	State           string
+	ErrorMsg        string
+	Secrets         []string
+	Prompts         []containerPendingPrompt
+	NetStale        bool
+	NetFingerprint  string
+	Restarting      bool
+	closed          bool
+	Reopening       bool
+	ReopenSessionID string
+	cancel          context.CancelFunc
+	opDone          chan struct{}
 }
 
 type containerPendingPrompt struct {
@@ -200,6 +202,9 @@ type containerEvent struct {
 	Result  AdapterResult
 	Err     error
 	Message string
+	// closed-delete completion payload (catalog entry to restore on failure).
+	ClosedDeleteEntry *codeSessionCatalogEntry
+	ClosedDeleteErr   string
 }
 
 func (s *contextService) containerEntry(bufferID string) *containerBuffer {
@@ -934,6 +939,10 @@ func (s *contextService) addAdapterRedaction(adapter OpenCodeAdapter, resp *cont
 }
 
 func (s *contextService) handleContainerEvent(ev containerEvent) {
+	if ev.Kind == "closed_delete_done" {
+		s.handleClosedDeleteDone(ev)
+		return
+	}
 	e := ev.Entry
 	if e == nil {
 		return
@@ -943,7 +952,11 @@ func (s *contextService) handleContainerEvent(ev containerEvent) {
 	}
 	switch ev.Kind {
 	case "ensure_done":
-		s.handleContainerEnsureDone(e, ev)
+		if e.Reopening {
+			s.handleContainerReopenDone(e, ev)
+		} else {
+			s.handleContainerEnsureDone(e, ev)
+		}
 	case "session_done":
 		s.handleContainerSessionDone(e, ev)
 	case "resume_done":
@@ -1188,6 +1201,11 @@ func (s *contextService) handleContainerSessionDone(e *containerBuffer, ev conta
 	e.SessionID = sid
 	e.Pending = false
 	e.State = "attached"
+	recTitle := strings.TrimSpace(ev.Result.Title)
+	if recTitle == "" {
+		recTitle = e.Title
+	}
+	s.recordContainerSession(e, sid, recTitle, e.Agent, e.Model, e.Provider, e.Variant)
 	rec := s.vm.byID[e.ViewID]
 	if rec != nil && rec.External != nil {
 		ext := rec.External
@@ -1920,6 +1938,7 @@ func (s *contextService) handleContainerClose(req *JsonVal, id any, audit *audit
 				"container": containerName})
 		return
 	}
+	s.recordContainerBufferClosed(entry)
 	closedViews := s.removeContainerViews(entry.BufferID, adapterID)
 	s.finalizeContainerClose(entry, adapterID)
 	s.seq++

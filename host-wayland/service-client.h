@@ -593,6 +593,8 @@ typedef struct {
   char *view;
   char *adapter_id;
   char *buffer_id;
+  int closed;
+  long long updated_at;
 } ServiceSession;
 
 /* Additive domain.files entry (bounded metadata only; no buffer text). */
@@ -709,6 +711,9 @@ typedef struct {
   int n_attention;
   ServiceSession *sessions;
   int n_sessions;
+  /* Additive closed-session history rows (domain.sessions closed:true). */
+  ServiceSession *history_sessions;
+  int n_history_sessions;
   ServiceFile *files;
   int n_files;
   /* Additive shared MRU ring of live view IDs (newest first). */

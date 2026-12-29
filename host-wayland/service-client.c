@@ -1080,6 +1080,26 @@ static void view_clear(ServiceView *v) {
     free(s->buffer_id);
   }
   free(v->sessions);
+  for (i = 0; i < v->n_history_sessions; i++) {
+    ServiceSession *s = &v->history_sessions[i];
+
+    free(s->id);
+    free(s->parent_id);
+    free(s->lane);
+    free(s->lane_kind);
+    free(s->agent);
+    free(s->model);
+    free(s->provider);
+    free(s->variant);
+    free(s->title);
+    free(s->first_message);
+    free(s->last_message);
+    free(s->status);
+    free(s->view);
+    free(s->adapter_id);
+    free(s->buffer_id);
+  }
+  free(v->history_sessions);
   for (i = 0; i < v->n_files; i++) {
     ServiceFile *f = &v->files[i];
 
@@ -2514,6 +2534,40 @@ static void parse_view_entries(ServiceView *v, const JVal *arr) {
   }
 }
 
+static void parse_service_session(const JVal *o, ServiceSession *s) {
+  if (!s)
+    return;
+  memset(s, 0, sizeof(*s));
+  if (!o || o->kind != J_OBJ)
+    return;
+  {
+    const char *id = jstr(o, "id");
+    const char *session = jstr(o, "session");
+    const char *session_id = jstr(o, "session_id");
+
+    if (!id || !id[0])
+      id = (session && session[0]) ? session : session_id;
+    s->id = xstrdup0(id);
+  }
+  s->parent_id = dup_json_str(o, "parent_id");
+  s->lane = dup_json_str(o, "lane");
+  s->lane_kind = dup_json_str(o, "lane_kind");
+  s->agent = dup_json_str(o, "agent");
+  s->model = dup_json_str(o, "model");
+  s->provider = dup_json_str(o, "provider");
+  s->variant = dup_json_str(o, "variant");
+  s->title = dup_json_str(o, "title");
+  s->first_message = dup_json_str(o, "first_message");
+  s->last_message = dup_json_str(o, "last_message");
+  s->status = dup_json_str(o, "status");
+  s->prompt_active = jbool(o, "prompt_active", 0);
+  s->view = dup_json_str(o, "view");
+  s->adapter_id = dup_json_str(o, "adapter_id");
+  s->buffer_id = dup_json_str(o, "buffer_id");
+  s->closed = jbool(o, "closed", 0);
+  s->updated_at = jint(o, "updated_at", 0);
+}
+
 static void parse_view_domain(ServiceView *v, const JVal *dom) {
   const JVal *arr;
   const JVal *ctx;
@@ -2559,40 +2613,30 @@ static void parse_view_domain(ServiceView *v, const JVal *dom) {
   }
   arr = jget(dom, "sessions");
   if (arr && arr->kind == J_ARR && arr->len > 0) {
-    v->sessions = calloc((size_t)arr->len, sizeof(ServiceSession));
-    if (v->sessions) {
-      v->n_sessions = arr->len;
-      for (i = 0; i < arr->len; i++) {
-        const JVal *o = arr->items[i];
-        ServiceSession *s = &v->sessions[i];
+    int n_live = 0;
+    int n_hist = 0;
 
-        memset(s, 0, sizeof(*s));
-        if (!o || o->kind != J_OBJ)
-          continue;
-        {
-          const char *id = jstr(o, "id");
-          const char *session = jstr(o, "session");
-          const char *session_id = jstr(o, "session_id");
+    for (i = 0; i < arr->len; i++) {
+      const JVal *o = arr->items[i];
 
-          if (!id || !id[0])
-            id = (session && session[0]) ? session : session_id;
-          s->id = xstrdup0(id);
-        }
-        s->parent_id = dup_json_str(o, "parent_id");
-        s->lane = dup_json_str(o, "lane");
-        s->lane_kind = dup_json_str(o, "lane_kind");
-        s->agent = dup_json_str(o, "agent");
-        s->model = dup_json_str(o, "model");
-        s->provider = dup_json_str(o, "provider");
-        s->variant = dup_json_str(o, "variant");
-        s->title = dup_json_str(o, "title");
-        s->first_message = dup_json_str(o, "first_message");
-        s->last_message = dup_json_str(o, "last_message");
-        s->status = dup_json_str(o, "status");
-        s->prompt_active = jbool(o, "prompt_active", 0);
-        s->view = dup_json_str(o, "view");
-        s->adapter_id = dup_json_str(o, "adapter_id");
-        s->buffer_id = dup_json_str(o, "buffer_id");
+      if (o && o->kind == J_OBJ && jbool(o, "closed", 0))
+        n_hist++;
+      else
+        n_live++;
+    }
+    if (n_live > 0)
+      v->sessions = calloc((size_t)n_live, sizeof(ServiceSession));
+    if (n_hist > 0)
+      v->history_sessions = calloc((size_t)n_hist, sizeof(ServiceSession));
+    for (i = 0; i < arr->len; i++) {
+      const JVal *o = arr->items[i];
+
+      if (o && o->kind == J_OBJ && jbool(o, "closed", 0)) {
+        if (v->history_sessions)
+          parse_service_session(o, &v->history_sessions[v->n_history_sessions++]);
+      }
+      else if (v->sessions) {
+        parse_service_session(o, &v->sessions[v->n_sessions++]);
       }
     }
   }

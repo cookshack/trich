@@ -316,6 +316,35 @@ async function testFixtureCreate(tempRoot) {
       r2.view.views.some(v => v.id === r1.view_id),
       'fixture second single-area/history mismatch: ' + JSON.stringify(r2.view.layout).slice(0, 400))
 
+    const listBefore = await svc.request('state')
+    const listed = await svc.request('code-session', {
+      action: 'list', base_seq: listBefore.seq,
+    })
+
+    check(listed.ok === true && listed.action === 'list' &&
+      listed.seq === listBefore.seq && Array.isArray(listed.sessions),
+      'code-session list failed: ' + JSON.stringify(listed).slice(0, 400))
+    check(listed.sessions.some(x => x.id === 'ses_created_1' &&
+        x.closed !== true && x.view === r1.view_id) &&
+      listed.sessions.some(x => x.id === 'ses_created_2' &&
+        x.closed !== true && x.view === r2.view_id) &&
+      listed.sessions.every(x => typeof x.title === 'string' && x.title.length > 0),
+      'code-session list rows mismatch: ' + JSON.stringify(listed.sessions).slice(0, 600))
+    const listedSub = await svc.request('code-session', {
+      action: 'list', show_subagents: true, limit: 1,
+    })
+
+    check(listedSub.ok === true && listedSub.sessions.length === 1 &&
+      listedSub.total >= 2 && listedSub.dropped === true,
+      'code-session list limit/subagents mismatch: ' +
+      JSON.stringify(listedSub).slice(0, 400))
+    const listedBad = await svc.request('code-session', {
+      action: 'list', limit: 0,
+    })
+
+    check(listedBad.ok === false && listedBad.code === 'invalid_request',
+      'code-session list accepted invalid limit')
+
     const prompt = await svc.request('code-prompt', {
       text: 'hello new session', base_seq: r2.seq,
     })

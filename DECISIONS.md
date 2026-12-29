@@ -835,3 +835,25 @@ separate UI indicator (CodeMirror-style insert/overwrite mode):
   opencode/agent containers — M3 design (M3-T5); scope expanded by D18 to
   include Code session/container reattach plus editor buffers/layout and the
   3–4-context isolation/restore gate.
+
+## Code Sessions closed history, reopen, and auto-import default (2026-12-29)
+
+- The host `code-sessions` browser is both the live session switcher and the
+  persisted-session history surface (bred parity): live rows come from
+  `domain.sessions`; closed per-buffer rows come from a non-secret
+  `code-sessions-catalog.json` (schema `trich-code-session-catalog/v1`) kept
+  beside the context runtime/restore file. Listing never starts a container or
+  server and never stores credentials/transcripts.
+- `code-session action:"list"` is read-only and merges live views, running
+  adapter `ListSessions` (`GET /session?limit=`), and the catalog; rows carry
+  bounded previews, adapter/buffer ids, and `closed`.
+- Opening a closed row (`code-session action:"attach"`) restarts the same
+  buffer container from the catalog spec (same buffer id/work/mounts/data dir),
+  replies pending, and replays the session through the restored HTTP attach
+  settle path. Deleting a closed row follows bred's ensure→delete→stop flow
+  (temporary container stopped again so a history delete leaks nothing); live
+  rows keep the existing adapter delete.
+- `--opencode-import-limit` now defaults to `0`: stored sessions are no longer
+  auto-materialized as Code buffers at startup. Restore still reattaches open
+  Code buffers without a limit; closed sessions are reopened explicitly from
+  history. The flag remains an opt-in cap for shared/static adapters.

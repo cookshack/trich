@@ -12259,6 +12259,24 @@ static int host_code_sessions_title_match(const HostCodeSessionRow *r,
          host_code_sessions_ci_contains(r->status, filter);
 }
 
+static const ServiceSession *host_code_sessions_find_session(
+    const ServiceView *v, const char *id) {
+  int i;
+
+  if (!v || !id || !id[0])
+    return NULL;
+  for (i = 0; i < v->n_sessions; i++) {
+    if (v->sessions[i].id && strcmp(v->sessions[i].id, id) == 0)
+      return &v->sessions[i];
+  }
+  for (i = 0; i < v->n_history_sessions; i++) {
+    if (v->history_sessions[i].id &&
+        strcmp(v->history_sessions[i].id, id) == 0)
+      return &v->history_sessions[i];
+  }
+  return NULL;
+}
+
 static int host_code_sessions_depth(const ServiceView *v,
                                     const ServiceSession *s) {
   int depth = 0;
@@ -12267,21 +12285,65 @@ static int host_code_sessions_depth(const ServiceView *v,
   if (!v || !s)
     return 0;
   while (s && s->parent_id && s->parent_id[0] && guard++ < 8) {
-    const ServiceSession *p = NULL;
-    int i;
+    const ServiceSession *p = host_code_sessions_find_session(v, s->parent_id);
 
-    for (i = 0; i < v->n_sessions; i++) {
-      if (v->sessions[i].id && strcmp(v->sessions[i].id, s->parent_id) == 0) {
-        p = &v->sessions[i];
-        break;
-      }
-    }
     if (!p)
       break;
     s = p;
     depth++;
   }
   return depth > 4 ? 4 : depth;
+}
+
+static int host_code_sessions_collect_one(Host *h, const ServiceView *v,
+                                          const ServiceSession *s,
+                                          const char *active_sid,
+                                          HostCodeSessionRow *rows, int max,
+                                          int *count, int *total,
+                                          int *truncated) {
+  HostCodeSessionRow row;
+  int is_root = host_code_sessions_session_is_root(s);
+
+  if (!s || !s->id || !s->id[0])
+    return 0;
+  if (!h->code_sessions.show_closed && s->closed)
+    return 0;
+  if (!h->code_sessions.show_subagents && !is_root)
+    return 0;
+  memset(&row, 0, sizeof(row));
+  host_buffers_copy_safe(row.id, sizeof(row.id), s->id);
+  host_buffers_copy_safe(row.view, sizeof(row.view),
+                         s->view ? s->view : "");
+  host_buffers_copy_safe(row.parent_id, sizeof(row.parent_id),
+                         s->parent_id ? s->parent_id : "");
+  host_buffers_copy_safe(row.adapter_id, sizeof(row.adapter_id),
+                         s->adapter_id ? s->adapter_id : "");
+  host_buffers_copy_safe(row.title, sizeof(row.title),
+                         s->title && s->title[0] ? s->title : "New session");
+  host_buffers_copy_safe(row.first_message, sizeof(row.first_message),
+                         s->first_message ? s->first_message : "");
+  host_buffers_copy_safe(row.last_message, sizeof(row.last_message),
+                         s->last_message ? s->last_message : "");
+  if (row.first_message[0] && row.last_message[0] &&
+      strcmp(row.first_message, row.last_message) == 0)
+    row.last_message[0] = '\0';
+  host_buffers_copy_safe(row.agent, sizeof(row.agent),
+                         s->agent && s->agent[0] ? s->agent : "agent");
+  host_buffers_copy_safe(row.status, sizeof(row.status),
+                         s->status && s->status[0] ? s->status : "idle");
+  row.depth = host_code_sessions_depth(v, s);
+  row.current = !s->closed && active_sid[0] &&
+                strcmp(active_sid, s->id) == 0;
+  row.closed = s->closed;
+  row.updated_at = s->updated_at;
+  if (!host_code_sessions_title_match(&row, h->code_sessions.filter))
+    return 0;
+  (*total)++;
+  if (*count < max)
+    rows[(*count)++] = row;
+  else
+    *truncated = 1;
+  return 1;
 }
 
 static int host_code_sessions_collect(Host *h, HostCodeSessionRow *rows,
@@ -12307,47 +12369,12 @@ static int host_code_sessions_collect(Host *h, HostCodeSessionRow *rows,
   ae = service_active_entry(v);
   if (ae && ae->session_id && ae->session_id[0])
     active_sid = ae->session_id;
-  for (i = 0; i < v->n_sessions; i++) {
-    const ServiceSession *s = &v->sessions[i];
-    HostCodeSessionRow row;
-    int is_root = host_code_sessions_session_is_root(s);
-
-    if (!s->id || !s->id[0])
-      continue;
-    if (!h->code_sessions.show_subagents && !is_root)
-      continue;
-    memset(&row, 0, sizeof(row));
-    host_buffers_copy_safe(row.id, sizeof(row.id), s->id);
-    host_buffers_copy_safe(row.view, sizeof(row.view),
-                           s->view ? s->view : "");
-    host_buffers_copy_safe(row.parent_id, sizeof(row.parent_id),
-                           s->parent_id ? s->parent_id : "");
-    host_buffers_copy_safe(row.adapter_id, sizeof(row.adapter_id),
-                           s->adapter_id ? s->adapter_id : "");
-    host_buffers_copy_safe(row.title, sizeof(row.title),
-                           s->title && s->title[0] ? s->title
-                                                   : "New session");
-    host_buffers_copy_safe(row.first_message, sizeof(row.first_message),
-                           s->first_message ? s->first_message : "");
-    host_buffers_copy_safe(row.last_message, sizeof(row.last_message),
-                           s->last_message ? s->last_message : "");
-    if (row.first_message[0] && row.last_message[0] &&
-        strcmp(row.first_message, row.last_message) == 0)
-      row.last_message[0] = '\0';
-    host_buffers_copy_safe(row.agent, sizeof(row.agent),
-                           s->agent && s->agent[0] ? s->agent : "agent");
-    host_buffers_copy_safe(row.status, sizeof(row.status),
-                           s->status && s->status[0] ? s->status : "idle");
-    row.depth = host_code_sessions_depth(v, s);
-    row.current = active_sid[0] && strcmp(active_sid, s->id) == 0;
-    if (!host_code_sessions_title_match(&row, h->code_sessions.filter))
-      continue;
-    total++;
-    if (count < max)
-      rows[count++] = row;
-    else
-      truncated = 1;
-  }
+  for (i = 0; i < v->n_sessions; i++)
+    host_code_sessions_collect_one(h, v, &v->sessions[i], active_sid, rows,
+                                   max, &count, &total, &truncated);
+  for (i = 0; i < v->n_history_sessions; i++)
+    host_code_sessions_collect_one(h, v, &v->history_sessions[i], active_sid,
+                                   rows, max, &count, &total, &truncated);
   if (total_out)
     *total_out = total;
   if (truncated_out)
@@ -12478,6 +12505,7 @@ int host_code_sessions_open(Host *h, const char *source) {
     h->code_sessions.filter[0] = '\0';
     h->code_sessions.filter_before[0] = '\0';
     h->code_sessions.show_subagents = 0;
+    h->code_sessions.show_closed = 1;
     h->code_sessions.selected_id[0] = '\0';
     h->code_sessions.suppress_close = 0;
   }
@@ -12603,6 +12631,19 @@ static void host_code_sessions_toggle_subagents(Host *h,
   fflush(stdout);
 }
 
+static void host_code_sessions_toggle_closed(Host *h, const char *source) {
+  if (!host_code_sessions_active(h))
+    return;
+  h->code_sessions.show_closed = !h->code_sessions.show_closed;
+  h->code_sessions.selection = 0;
+  h->code_sessions.scroll = 0;
+  h->code_sessions.selected_id[0] = '\0';
+  host_code_sessions_refresh(h, source);
+  printf("info code_sessions_toggle_closed show_closed=%d source=%s\n",
+         h->code_sessions.show_closed, source ? source : "");
+  fflush(stdout);
+}
+
 void host_code_sessions_set_filter(Host *h, const char *text,
                                    const char *source) {
   if (!h)
@@ -12658,6 +12699,35 @@ static int host_code_sessions_activate_selected(Host *h, const char *source) {
            source ? source : "key");
     fflush(stdout);
     return 1;
+  }
+  if (row.closed) {
+    char esc_sid[HOST_CODE_SESSIONS_ID_CAP * 2];
+    char esc_ad[256];
+    char fields[1024];
+
+    if (json_escape_string(row.id, esc_sid, sizeof(esc_sid)) == 0) {
+      if (row.adapter_id[0] &&
+          json_escape_string(row.adapter_id, esc_ad, sizeof(esc_ad)) == 0)
+        snprintf(fields, sizeof(fields),
+                 "\"action\":\"attach\",\"session\":\"%s\",\"adapter_id\":\"%s\"",
+                 esc_sid, esc_ad);
+      else
+        snprintf(fields, sizeof(fields),
+                 "\"action\":\"attach\",\"session\":\"%s\"", esc_sid);
+      ok = host_send_window_request(h, "code-session", fields);
+      ok = ok && service_client_last_ok(h->svc);
+    }
+    else
+      ok = 0;
+    printf("info code_sessions_action action=open id=\"%s\" result=%s ok=%d "
+           "no_mutation=%d source=%s\n", row.id, ok ? "reopening" : "failed",
+           ok, ok ? 0 : 1, source ? source : "key");
+    fflush(stdout);
+    if (ok) {
+      host_code_sessions_refresh(h, source ? source : "key");
+      h->redraw_needed = 1;
+    }
+    return ok;
   }
   ok = host_session_select(h, row.id, source ? source : "code-sessions");
   printf("info code_sessions_action action=open id=\"%s\" result=%s ok=%d "
@@ -12921,6 +12991,10 @@ int host_code_sessions_key(Host *h, const char *seq) {
   }
   if (strcmp(seq, "t") == 0) {
     host_code_sessions_toggle_subagents(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "c") == 0) {
+    host_code_sessions_toggle_closed(h, "key");
     return 1;
   }
   if (strcmp(seq, "s") == 0 || strcmp(seq, "/") == 0) {
@@ -13192,6 +13266,12 @@ int host_code_sessions_script(Host *h, char *rest) {
     if (!host_code_sessions_active(h))
       (void)host_code_sessions_open(h, "script");
     host_code_sessions_toggle_subagents(h, "script");
+  }
+  else if (strcmp(action, "toggle-closed") == 0 ||
+           strcmp(action, "closed") == 0) {
+    if (!host_code_sessions_active(h))
+      (void)host_code_sessions_open(h, "script");
+    host_code_sessions_toggle_closed(h, "script");
   }
   else if (strcmp(action, "filter") == 0 ||
            strcmp(action, "search") == 0) {

@@ -12,6 +12,7 @@ type AdapterModelInfo = ocmodel.AdapterModelInfo
 type AdapterModelRef = ocmodel.AdapterModelRef
 type OpenCodeEvent = ocmodel.OpenCodeEvent
 type AdapterResult = ocmodel.AdapterResult
+type AdapterSessionInfo = ocmodel.AdapterSessionInfo
 type OpenCodeAdapter = ocmodel.OpenCodeAdapter
 
 const DefaultOpenCodeImportLimit = ocmodel.DefaultOpenCodeImportLimit

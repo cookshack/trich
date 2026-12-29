@@ -973,6 +973,7 @@ async function testDiagnosticsRedaction(tempRoot) {
   let svc = await openService(work, [
     '--opencode-url', mock.base,
     '--opencode-token-env', 'SCOPE_DIAG_AUTH',
+    '--opencode-import-limit', '100',
     '--restore-file', restoreFile,
   ], {
     contextId: 'ctx-diag-401',
@@ -1013,6 +1014,7 @@ async function testDiagnosticsRedaction(tempRoot) {
     svc = await openService(netWork, [
       '--opencode-url', deadBase,
       '--opencode-token-env', 'SCOPE_NET_AUTH',
+      '--opencode-import-limit', '100',
     ], {
       contextId: 'ctx-diag-net',
       env: { SCOPE_NET_AUTH: rawPair },
@@ -1036,6 +1038,7 @@ async function testDiagnosticsRedaction(tempRoot) {
       svc = await openService(sseWork, [
         '--opencode-url', sseMock.base,
         '--opencode-token-env', 'SCOPE_SSE_AUTH',
+        '--opencode-import-limit', '100',
       ], {
         contextId: 'ctx-diag-sse',
         env: { SCOPE_SSE_AUTH: rawPair },

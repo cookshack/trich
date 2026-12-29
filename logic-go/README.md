@@ -1589,16 +1589,23 @@ the documented `restoreMaxBytes` (16 MiB) payload cap and atomic `0600`
 validation; host buffer-list display remains windowed/bounded separately.
 
 Session discovery scope/attach/diagnostics note: `--opencode-import-limit N`
-(default 100; 0 disables automatic discovery/import) bounds fresh HTTP session
+(default 0; automatic discovery/import disabled so stored sessions are not
+materialized as Code buffers on startup; explicit N opts into bounded fresh
 imports in deterministic main-first/time order across direct and manifest
-adapters while explicit restored sessions and `code-session` action `"attach"`
-remain unconditional. `attach` fetches metadata/history/permissions/forms/
+adapters) while explicit restored sessions and `code-session` actions
+`"attach"`/`"list"` remain unconditional. `attach` fetches metadata/history/permissions/forms/
 questions, creates or focuses one Code view idempotently (fixture known
 events/`extraSessions` included), and honors selector/role/base_seq checks with
 no mutation on structured errors. `lifecycle status` exposes per-adapter
 sanitized diagnostics (`state`, `last_error`, discovery/import counts and
 `import_limit`, SSE state/reconnects) with tokens/auth headers/URL userinfo/raw
-secrets redacted; covered by `opencode-session-scope-check.mjs`.
+secrets redacted; covered by `opencode-session-scope-check.mjs`. Closed-session
+history adds read-only `code-session action:"list"` plus a non-secret
+`code-sessions-catalog.json` (schema `trich-code-session-catalog/v1`, next to the
+runtime/restore file) that lets `attach` restart a stopped per-buffer container
+and replay the session and lets `delete` follow bred's ensure→delete→stop flow
+when the container was closed; covered by `per-buffer-container-check.mjs` and
+`code-session-check.mjs`.
 
 Code agent/model selection note (M8-T23): the additive `code-config` op lists
 adapter agents/models (`list` with `kind` `all`/`agents`/`models`), returns

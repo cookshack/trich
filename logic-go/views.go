@@ -581,6 +581,9 @@ type domainSession struct {
 	View         string `json:"view"`
 	AdapterID    string `json:"adapter_id,omitempty"`
 	BufferID     string `json:"buffer_id,omitempty"`
+	Closed       bool   `json:"closed,omitempty"`
+	CreatedAt    int64  `json:"created_at,omitempty"`
+	UpdatedAt    int64  `json:"updated_at,omitempty"`
 }
 
 type domainFile struct {
@@ -3006,6 +3009,39 @@ func (s *contextService) buildDomain() ServiceDomain {
 					AdapterID: adapterID, BufferID: ext.BufferID,
 				})
 			}
+		}
+	}
+	// While the host Code Sessions browser is open, include closed catalog
+	// sessions as additive rows (closed:true, view:"") so the browser can show
+	// and reopen/restart sessions whose container was stopped, without starting
+	// anything. Live rows above win on duplicate session ids.
+	if previews {
+		live := map[string]bool{}
+		for _, ds := range dom.Sessions {
+			live[ds.ID] = true
+		}
+		for _, ce := range s.catalogSortedEntries(true) {
+			if ce == nil || ce.SessionID == "" || live[ce.SessionID] {
+				continue
+			}
+			lane := ce.Lane
+			if lane == "" {
+				lane = "main"
+			}
+			laneKind := ce.LaneKind
+			if laneKind == "" {
+				laneKind = "main"
+			}
+			status := "closed"
+			dom.Sessions = append(dom.Sessions, domainSession{
+				ID: ce.SessionID, ParentID: ce.ParentID,
+				Lane: lane, LaneKind: laneKind, Agent: ce.Agent,
+				Model: ce.Model, Provider: ce.Provider, Variant: ce.Variant,
+				Title: ce.Title, FirstMessage: ce.FirstMessage,
+				LastMessage: ce.LastMessage, Status: status,
+				View: "", AdapterID: ce.AdapterID, BufferID: ce.BufferID,
+				Closed: true, CreatedAt: ce.CreatedAt, UpdatedAt: ce.UpdatedAt,
+			})
 		}
 	}
 	dom.Attention = s.buildAttention()

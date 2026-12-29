@@ -3836,6 +3836,10 @@ func (s *contextService) handleCodeSessionOp(req *JsonVal, id any, audit *auditM
 		s.handleContainerClose(req, id, audit)
 		return
 	}
+	if action == "list" {
+		s.handleCodeSessionList(req, id, audit)
+		return
+	}
 	if action == "attach" {
 		s.handleCodeSessionAttach(req, id, audit)
 		return
@@ -3846,7 +3850,7 @@ func (s *contextService) handleCodeSessionOp(req *JsonVal, id any, audit *auditM
 	}
 	if action != "create" {
 		s.respondError(id, "invalid_request",
-			fmt.Sprintf("unknown code-session action: %s (supported: create, close, attach, delete)", TruncBytes(action, 40)),
+			fmt.Sprintf("unknown code-session action: %s (supported: create, close, attach, delete, list)", TruncBytes(action, 40)),
 			audit, nil)
 		return
 	}
@@ -4151,6 +4155,14 @@ func (s *contextService) handleCodeSessionAttach(req *JsonVal, id any, audit *au
 		s.respondError(id, "invalid_request", errMsg, audit,
 			map[string]any{"op": "code-session", "action": "attach"})
 		return
+	}
+	// A closed per-buffer session is not in domain.sessions/live adapters; its
+	// catalog entry lets attach restart the container and replay the session.
+	if s.vm == nil || s.vm.findExternalBySession(sid) == nil {
+		if ce := s.catalogEntryCopy(sid); ce != nil {
+			s.reopenClosedSession(req, id, audit, ce)
+			return
+		}
 	}
 	selID, selPresent, selCode, selMsg := s.adapterSelectors(req)
 	if selCode != "" {
@@ -4467,6 +4479,12 @@ func (s *contextService) handleCodeSessionDelete(req *JsonVal, id any, audit *au
 		s.respondError(id, "invalid_request", errMsg, audit,
 			map[string]any{"op": "code-session", "action": "delete"})
 		return
+	}
+	if s.vm == nil || s.vm.findExternalBySession(sid) == nil {
+		if ce := s.catalogEntryCopy(sid); ce != nil {
+			s.deleteClosedSession(req, id, audit, ce)
+			return
+		}
 	}
 	selID, selPresent, selCode, selMsg := s.adapterSelectors(req)
 	if selCode != "" {

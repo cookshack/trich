@@ -155,6 +155,25 @@ type AdapterResult struct {
 	Variant      string `json:"variant,omitempty"`
 }
 
+// AdapterSessionInfo is one stored session row returned by a session list
+// operation. It carries only bounded metadata (no transcript content).
+type AdapterSessionInfo struct {
+	SessionID string
+	ParentID  string
+	Title     string
+	Agent     string
+	Model     string
+	Provider  string
+	Variant   string
+	Directory string
+	CreatedAt int64
+	UpdatedAt int64
+}
+
+type sessionLister interface {
+	ListSessions(limit int) ([]AdapterSessionInfo, error)
+}
+
 type OpenCodeAdapter interface {
 	Name() string
 	InitialEvents() []OpenCodeEvent
@@ -407,7 +426,7 @@ func SameWorkspaceDir(a, b string) bool {
 }
 
 const (
-	DefaultOpenCodeImportLimit = 100
+	DefaultOpenCodeImportLimit = 0
 	MaxOpenCodeImportLimit     = 1000
 )
 

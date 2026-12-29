@@ -480,6 +480,17 @@ function startMockOpenCode(opts) {
         json({ data: [] })
         return
       }
+      if (req.method === 'DELETE' && mSession) {
+        const sid = decodeURIComponent(mSession[ 1 ])
+
+        if (!sessions.has(sid)) {
+          json({ error: 'not found' }, 404)
+          return
+        }
+        sessions.delete(sid)
+        json({ data: { deleted: true } })
+        return
+      }
       if (req.method === 'POST' && /^\/api\/session\/[^/]+\/model$/.test(p)) {
         const sid = decodeURIComponent(p.split('/')[ 3 ])
         const s = sessions.get(sid)
@@ -1450,6 +1461,129 @@ async function main() {
       if (svc)
         await closeService(svc, false).catch(() => { if (svc) svc.kill() })
       svc = null
+    }
+
+    // 3b) Closed per-buffer session history: catalog list, All browser
+    // domain rows, reopen/restart, close again, and bred-style closed delete.
+    {
+      const historyRestore = Path.join(root, 'history-restore.json')
+      const histSvc = await openService(work, [
+        '--opencode-supervisor', fakeSup,
+        '--opencode-mounts-fixture', mountsFixture,
+        '--restore-file', historyRestore,
+      ], { contextId: 'ctx-containers-history', env })
+
+      try {
+        const start = await histSvc.request('state')
+        const builtin = await histSvc.request('builtin', {
+          surface: 'code-sessions', base_seq: start.seq,
+        })
+
+        check(builtin.ok === true, 'history builtin open failed')
+        const domRow = builtin.view.domain.sessions.find(x => x.id === alphaSid)
+
+        check(domRow && domRow.closed === true && domRow.view === '' &&
+          domRow.title === 'Alpha' && domRow.buffer_id === 'alpha-buf' &&
+          domRow.adapter_id === alphaAdapter,
+          'closed alpha missing from code-sessions domain: ' +
+          JSON.stringify(builtin.view.domain.sessions).slice(0, 500))
+        const listed = await histSvc.request('code-session', {
+          action: 'list', base_seq: builtin.seq,
+        })
+
+        check(listed.ok === true && listed.action === 'list' &&
+          listed.seq === builtin.seq,
+          'closed history list failed: ' + JSON.stringify(listed).slice(0, 400))
+        const row = listed.sessions.find(x => x.id === alphaSid)
+
+        check(row && row.closed === true && row.status === 'closed' &&
+          row.buffer_id === 'alpha-buf' && row.adapter_id === alphaAdapter &&
+          row.title === 'Alpha',
+          'closed alpha list row mismatch: ' + JSON.stringify(listed.sessions).slice(0, 600))
+        const catalogPath = Path.join(root, 'code-sessions-catalog.json')
+        const catalogText = Fs.readFileSync(catalogPath, 'utf8')
+
+        assertNoSecrets(catalogText, secrets.concat([ urlAlpha, urlBeta, 'fake-container' ]),
+          'session catalog')
+        const reqStart = serverAlpha.calls.length
+        const ensureBefore = readSupervisorLog(logPath).filter(e => e.request &&
+          e.request.action === 'ensure' && e.request.buffer_id === 'alpha-buf').length
+        const reopened = await histSvc.request('code-session', {
+          action: 'attach', session: alphaSid, base_seq: listed.seq,
+        })
+
+        check(reopened.ok === true && reopened.pending === true &&
+          reopened.reopened === true && reopened.attached === false &&
+          reopened.session_id === alphaSid && reopened.buffer_id === 'alpha-buf' &&
+          reopened.adapter_id === alphaAdapter && reopened.seq === listed.seq + 1 &&
+          reopened.view.views.some(v => v.id === reopened.view_id &&
+            v.external.session_id === alphaSid &&
+            v.external.reattach === 'pending'),
+          'closed reopen response mismatch: ' + JSON.stringify(reopened).slice(0, 500))
+        const reattached = await waitUntil(async () => {
+          const rv = await histSvc.request('view')
+
+          if (!rv.ok)
+            return null
+          const v = rv.view.views.find(x => x.id === reopened.view_id)
+
+          if (v && v.external.reattach === 'attached' &&
+            v.external.session_id === alphaSid)
+            return { view: rv, v }
+          return null
+        }, 'reopened alpha attached', 5000, 15)
+        const ensureAfter = readSupervisorLog(logPath).filter(e => e.request &&
+          e.request.action === 'ensure' && e.request.buffer_id === 'alpha-buf').length
+
+        check(ensureAfter === ensureBefore + 1,
+          'closed reopen did not ensure container: before=' + ensureBefore +
+          ' after=' + ensureAfter)
+        check(serverAlpha.calls.slice(reqStart).some(c => c.method === 'GET' &&
+          c.path === '/api/session/' + encodeURIComponent(alphaSid)),
+          'closed reopen did not fetch session from opencode')
+        check(reattached.v.external.buffer_id === 'alpha-buf' &&
+          reattached.v.external.adapter_id === alphaAdapter,
+          'reopened view fields mismatch')
+        const closedAgain = await histSvc.request('code-session', {
+          action: 'close', buffer_id: 'alpha-buf', base_seq: reattached.view.seq,
+        })
+
+        check(closedAgain.ok === true && closedAgain.closed === true,
+          'reopened close failed: ' + JSON.stringify(closedAgain).slice(0, 400))
+        const listedAgain = await histSvc.request('code-session', {
+          action: 'list', base_seq: closedAgain.seq,
+        })
+
+        check(listedAgain.sessions.some(x => x.id === alphaSid && x.closed === true),
+          'reclosed alpha missing from history list')
+        const stopBefore = readSupervisorLog(logPath).filter(e => e.request &&
+          e.request.action === 'stop' && e.request.buffer_id === 'alpha-buf').length
+        const delClosed = await histSvc.request('code-session', {
+          action: 'delete', session: alphaSid, base_seq: listedAgain.seq,
+        })
+
+        check(delClosed.ok === true && delClosed.pending === true &&
+          delClosed.deleted === true && delClosed.session_id === alphaSid &&
+          delClosed.seq === listedAgain.seq + 1,
+          'closed delete response mismatch: ' + JSON.stringify(delClosed).slice(0, 500))
+        await waitUntil(() => serverAlpha.sessions.has(alphaSid) === false,
+          'closed delete removed opencode session', 5000, 15)
+        await waitUntil(() => readSupervisorLog(logPath).filter(e => e.request &&
+            e.request.action === 'stop' && e.request.buffer_id === 'alpha-buf').length >
+          stopBefore, 'closed delete stopped temp container', 5000, 15)
+        const listedAfterDelete = await histSvc.request('code-session', {
+          action: 'list',
+        })
+
+        check(listedAfterDelete.sessions.every(x => x.id !== alphaSid),
+          'deleted closed session still listed')
+        check(JSON.stringify(delClosed).includes(passwordAlpha) === false,
+          'closed delete leaked password')
+        console.log('per-buffer-container-check: PASS closed session history list/browser-domain/reopen/close/delete')
+      }
+      finally {
+        await closeService(histSvc)
+      }
     }
 
     // 4) Foreign container_ref restore is isolated per-view attention.

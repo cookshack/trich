@@ -80,8 +80,9 @@ func usage(out *os.File, argv0 string) {
 			"auth belongs in --opencode-token-env/token_env. Cannot be combined with the\n"+
 			"single-adapter opencode flags.\n"+
 			"--opencode-import-limit N bounds automatic fresh session discovery/import\n"+
-			"(default 100; 0 disables automatic discovery/import). Explicit restore\n"+
-			"and code-session attach are not limited.\n"+
+			"(default 0 disables automatic discovery/import so stored sessions are not\n"+
+			"opened as Code buffers at startup; explicit restore and code-session\n"+
+			"attach/list are not limited).\n"+
 			"--opencode-supervisor PATH selects the trich-opencode supervisor (or env\n"+
 			"TRICH_OPENCODE_SUPERVISOR / sibling ../bin/trich-opencode / PATH). Per-buffer\n"+
 			"Code containers use loopback HTTP auth read from the 0600 password file;\n"+

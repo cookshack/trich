@@ -1326,6 +1326,78 @@ func (a *httpOpenCodeAdapter) AttachSession(sid string) (ocmodel.AdapterResult, 
 	return res, events, nil
 }
 
+// ListSessions returns bounded metadata for stored sessions in this adapter's
+// workspace. It is a read-only GET and never starts a container/server.
+func (a *httpOpenCodeAdapter) ListSessions(limit int) ([]ocmodel.AdapterSessionInfo, error) {
+	a.countCall()
+	if limit <= 0 || limit > ocmodel.MaxOpenCodeImportLimit {
+		limit = ocmodel.MaxOpenCodeImportLimit
+	}
+	res, err := a.getJSON("/session?limit=" + strconv.Itoa(limit))
+	if err != nil {
+		return nil, err
+	}
+	list, _ := res["data"].([]any)
+	if len(list) == 0 {
+		if items, ok := res["data"].([]map[string]any); ok {
+			for _, m := range items {
+				list = append(list, m)
+			}
+		}
+	}
+	out := make([]ocmodel.AdapterSessionInfo, 0, len(list))
+	seen := map[string]bool{}
+	for _, it := range list {
+		m, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		id := ocmodel.GetStr(m, "id")
+		if id == "" || seen[id] {
+			continue
+		}
+		if loc, ok := ocmodel.MapGet(m, "location"); ok {
+			if dir := ocmodel.GetStr(loc, "directory"); dir != "" &&
+				!ocmodel.SameWorkspaceDir(dir, a.workRoot) {
+				continue
+			}
+		}
+		seen[id] = true
+		info := ocmodel.AdapterSessionInfo{
+			SessionID: id,
+			ParentID:  ocmodel.GetStr(m, "parentID"),
+			Title:     ocmodel.SanitizeCatalogText(ocmodel.GetStr(m, "title"), 240),
+			Agent:     ocmodel.SanitizeCatalogText(ocmodel.GetStr(m, "agent"), ocmodel.MaxOpenCodeCatalogID),
+		}
+		if info.Title == "" {
+			info.Title = id
+		}
+		if tm, ok := ocmodel.MapGet(m, "time"); ok {
+			info.CreatedAt = int64(ocmodel.GetInt(tm, "created"))
+			info.UpdatedAt = int64(ocmodel.GetInt(tm, "updated"))
+		}
+		if info.CreatedAt == 0 {
+			info.CreatedAt = int64(mapGetTime(m))
+		}
+		if info.UpdatedAt == 0 {
+			info.UpdatedAt = info.CreatedAt
+		}
+		if ref, ok := ocmodel.ExternalModelRefFromData(m); ok {
+			info.Model = ref.ID
+			info.Provider = ref.ProviderID
+			info.Variant = ref.Variant
+		}
+		if loc, ok := ocmodel.MapGet(m, "location"); ok {
+			info.Directory = ocmodel.GetStr(loc, "directory")
+		}
+		out = append(out, info)
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out, nil
+}
+
 func (a *httpOpenCodeAdapter) DeleteSession(sid string) error {
 	a.countCall()
 	if strings.TrimSpace(sid) == "" {

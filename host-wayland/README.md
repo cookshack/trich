@@ -7419,17 +7419,22 @@ persisted or logged. Coverage: `tests/243-code-new-buffer.sh` plus updated
 
 `code sessions` (A-x command, service contexts) opens the singleton builtin
 `code-sessions` buffer titled `Code Sessions`. The host renders the current
-context's `domain.sessions` list (newest/main roots by default, `t` toggles
-subagents/subsessions), with a fixed header row and aligned **ID / TITLE /
-FIRST MESSAGE / LATEST MESSAGE** columns (no pipe/arrow separators, duplicate
-first/latest collapsed, current marker, selected-row background, syntax accent
-for agent/match highlight), plus selection/scroll, `s`/`/`
-search prompt filtering title/id/agent/status/first/last message, `g` refresh,
-`Enter`/click open/focus, `d`/`x` delete
-with y/n confirmation (service `code-session action:"delete"`), and `q` bury.
-`code-sessions` script hooks (`open/status/refresh/toggle/filter/select/next/
-prev/activate/prompt-search/prompt-delete/delete/close/bury`) provide
-deterministic headless coverage in `tests/225-code-sessions.sh`; rows are
+context's live `domain.sessions` rows plus closed-session history rows
+(`closed:true`, from the service's non-secret catalog while the browser is
+open); all rows are shown by default (`c` or `toggle-closed` hides/shows closed
+history, `t` toggles subagents/subsessions), with a fixed header row and aligned
+**ID / TITLE / FIRST MESSAGE / LATEST MESSAGE** columns (no pipe/arrow
+separators, duplicate first/latest collapsed, current marker, selected-row
+background, syntax accent for agent/match highlight), plus selection/scroll,
+`s`/`/` search prompt filtering title/id/agent/status/first/last message, `g`
+refresh, `Enter`/click open/focus (live rows switch focus; closed rows send
+`code-session action:"attach"` and show pending/reattached state while the
+container restarts), `d`/`x` delete with y/n confirmation (service
+`code-session action:"delete"`; closed history rows follow ensure→delete→stop),
+and `q` bury. `code-sessions` script hooks (`open/status/refresh/toggle/
+toggle-closed/filter/select/next/prev/activate/prompt-search/prompt-delete/
+delete/close/bury`) provide deterministic headless coverage in
+`tests/225-code-sessions.sh` and `tests/245-code-sessions-history.sh`; rows are
 window-local and never stored in restore/canonical state.
 
 ## Assist sidebar mode extras and clickable navigation (todo 027)

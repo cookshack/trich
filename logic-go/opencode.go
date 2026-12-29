@@ -240,6 +240,86 @@ func (a *fixtureAdapter) AttachSession(sessionID string) (AdapterResult, []OpenC
 	}, events, nil
 }
 
+// ListSessions returns bounded metadata for every stored fixture session,
+// including sessions that are not currently open as views. It never starts a
+// server or container.
+func (a *fixtureAdapter) ListSessions(limit int) ([]AdapterSessionInfo, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if limit <= 0 || limit > MaxOpenCodeImportLimit {
+		limit = MaxOpenCodeImportLimit
+	}
+	seen := map[string]bool{}
+	order := []string{}
+	titles := map[string]string{}
+	agents := map[string]string{}
+	parents := map[string]string{}
+	models := map[string]AdapterModelRef{}
+	for _, ev := range a.events {
+		sid := OpenCodeEventSessionID(ev)
+		if sid == "" || (a.deleted != nil && a.deleted[sid]) {
+			continue
+		}
+		if seen[sid] == false {
+			seen[sid] = true
+			order = append(order, sid)
+		}
+		switch ev.Type {
+		case "session.created", "session.renamed", "session.updated":
+			if t := GetStr(ev.Data, "title"); t != "" {
+				titles[sid] = SanitizeCatalogText(t, 240)
+			}
+			if p := GetStr(ev.Data, "parentID"); p != "" {
+				parents[sid] = p
+			}
+			if ag := SanitizeCatalogText(GetStr(ev.Data, "agent"), MaxOpenCodeCatalogID); ag != "" {
+				agents[sid] = ag
+			}
+		case "session.agent.selected":
+			if ag := SanitizeCatalogText(GetStr(ev.Data, "agent"), MaxOpenCodeCatalogID); ag != "" {
+				agents[sid] = ag
+			}
+		}
+		if ref, ok := ExternalModelRefFromData(ev.Data); ok &&
+			(ev.Type == "session.created" || ev.Type == "session.updated" ||
+				ev.Type == "session.model.selected") {
+			models[sid] = ref
+		}
+	}
+	for sid := range a.created {
+		if sid == "" || (a.deleted != nil && a.deleted[sid]) || seen[sid] {
+			continue
+		}
+		seen[sid] = true
+		order = append(order, sid)
+	}
+	for sid := range a.extraSessions {
+		if sid == "" || (a.deleted != nil && a.deleted[sid]) || seen[sid] {
+			continue
+		}
+		seen[sid] = true
+		order = append(order, sid)
+	}
+	sort.Strings(order)
+	out := make([]AdapterSessionInfo, 0, len(order))
+	for _, sid := range order {
+		title := titles[sid]
+		if title == "" {
+			title = sid
+		}
+		ref := models[sid]
+		out = append(out, AdapterSessionInfo{
+			SessionID: sid, ParentID: parents[sid], Title: title,
+			Agent: agents[sid], Model: ref.ID, Provider: ref.ProviderID,
+			Variant: ref.Variant,
+		})
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out, nil
+}
+
 func (a *fixtureAdapter) DeleteSession(sessionID string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
