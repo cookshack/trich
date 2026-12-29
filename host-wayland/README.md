@@ -1756,7 +1756,9 @@ M5 host cockpit (M5-T3, pure service client):
   `subagent_lane` no-op on subagent lanes), `m`/`code main tab` returns from a
   subagent/subsession lane view to its root Main Code session and on Main
   focuses a child lane (preferring a running lane, then the last opened lane,
-  then the last child; no-lane is a structured no-op), `most recent agent`
+  then the last child; no-lane is a structured no-op; its focus request omits
+  `base_seq`, so live subagent stream events bumping service seq cannot turn
+  the toggle into a stale conflict no-op), `most recent agent`
   (unbound default command; profile key `A-g a`) mirrors Bred
   `mostRecentAgents`: the host records main Code buffers in the order they
   were actually looked at (active view changes; subagent lane views map back

@@ -77,6 +77,7 @@ command run code main tab
 focus ses_solo
 command run code main tab
 focus ses_call_r
+assist scroll bottom
 assist geometry
 EOF
 set +e
@@ -184,4 +185,100 @@ if cmp -s "$C207_STEPS/step-01.ppm" "$C207_STEPS/step-04.ppm"; then
   echo "test: 207 Code main/lane PPM did not change" >&2
   exit 1
 fi
+
+# Live stale-seq regression: while the host is blocked reading the script
+# fifo, a live agent update (as a streaming subagent produces) bumps service
+# seq. The next `m` on the focused subagent lane must still return to Main
+# rather than becoming a stale-base_seq conflict no-op that stays in the lane.
+C207_RACE="$C207_DIR/race"
+mkdir -p "$C207_RACE"
+cat >"$C207_RACE/bump.jsonl" <<'JSON'
+{"op":"hello"}
+{"op":"raw","request":{"op":"focus","session":"ses_call_r"}}
+JSON
+mkfifo "$C207_RACE/live.fifo"
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$BIN" \
+  --socket "$C207_SOCK" --token-file "$C207_TOKEN" --role edit \
+  --exit-after-ready --script "$C207_RACE/live.fifo" \
+  --ppm "$C207_RACE/should-not-be-used.ppm" --ppm-step-dir "$C207_RACE/steps" \
+  --width 800 --height 400 --no-syntax \
+  >"$C207_RACE/out" 2>"$C207_RACE/err" &
+C207_HPID=$!
+HLIVE_PID=$C207_HPID
+exec 3<>"$C207_RACE/live.fifo"
+wait_c207_race_step() {
+  want=$1
+  tries=0
+  while ! grep -q "^info script_step index=$want " "$C207_RACE/out" 2>/dev/null; do
+    if ! kill -0 "$C207_HPID" 2>/dev/null; then
+      echo "test: 207 race host exited before step $want" >&2
+      cat "$C207_RACE/out" "$C207_RACE/err" >&2 || true
+      exit 1
+    fi
+    tries=$((tries + 1))
+    if [ "$tries" -ge 300 ]; then
+      echo "test: 207 race host timed out waiting for step $want" >&2
+      cat "$C207_RACE/out" "$C207_RACE/err" >&2 || true
+      exit 1
+    fi
+    sleep 0.05
+  done
+}
+printf 'focus ses_main\n' >&3
+wait_c207_race_step 1
+printf 'key m\n' >&3
+wait_c207_race_step 2
+node "$AGENT_CLI" --socket "$C207_SOCK" --token-file "$C207_TOKEN" --role edit \
+  --source agent --actor code207-race --session ses_code207_race \
+  <"$C207_RACE/bump.jsonl" >"$C207_RACE/bump.out" 2>"$C207_RACE/bump.err"
+grep -q '"ok":true' "$C207_RACE/bump.out" || {
+  echo "test: 207 race seq-bump agent focus update failed" >&2
+  cat "$C207_RACE/bump.out" "$C207_RACE/bump.err" >&2 || true
+  exit 1
+}
+printf 'key m\n' >&3
+wait_c207_race_step 3
+exec 3>&-
+set +e
+wait "$C207_HPID"
+rc=$?
+set -e
+C207_HPID=""
+HLIVE_PID=""
+if [ "$rc" -ne 0 ]; then
+  echo "test: 207 race host exited $rc" >&2
+  cat "$C207_RACE/out" "$C207_RACE/err" >&2 || true
+  exit 1
+fi
+grep -q '^info host_code_main_tab action=to-lane session=ses_main target=ses_call_r result=switched ok=1 no_mutation=0$' \
+  "$C207_RACE/out" || {
+  echo "test: 207 race m did not enter running lane" >&2
+  grep -E 'host_code_main_tab|service_focus|op=focus' "$C207_RACE/out" >&2 || true
+  exit 1
+}
+grep -q '^info host_code_main_tab action=to-main session=ses_call_r target=ses_main result=switched ok=1 no_mutation=0$' \
+  "$C207_RACE/out" || {
+  echo "test: 207 race m did not return lane -> main after seq bump" >&2
+  grep -E 'host_code_main_tab|service_focus|op=focus|service_response' "$C207_RACE/out" >&2 || true
+  exit 1
+}
+grep -q '^info service_focus action=code-main-tab session=ses_main .*ok=1 .*no_mutation=0 source=window actor=window$' \
+  "$C207_RACE/out" || {
+  echo "test: 207 race lane -> main focus failed after seq bump" >&2
+  grep -E 'host_code_main_tab|service_focus|op=focus|service_response' "$C207_RACE/out" >&2 || true
+  exit 1
+}
+grep -q '^info service_layout .*focus=view-1 .*active_title="Code: Main code"' \
+  "$C207_RACE/out" || {
+  echo "test: 207 race lane -> main did not show Main view" >&2
+  grep -E 'service_layout|host_code_main_tab' "$C207_RACE/out" >&2 || true
+  exit 1
+}
+if grep -q 'code=conflict\|"code":"conflict"' "$C207_RACE/out"; then
+  echo "test: 207 race m hit stale-seq conflict" >&2
+  grep -E 'conflict|host_code_main_tab|service_focus' "$C207_RACE/out" >&2 || true
+  exit 1
+fi
+echo "test: 207 Code m lane -> main survives live seq bump PASS"
+
 echo "test: PASS 207 Code m toggles main/lane with running/recent/fallback precedence"
