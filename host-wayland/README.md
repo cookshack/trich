@@ -1940,7 +1940,14 @@ there. Code tool rows
 use Bred's end marks instead of a bracketed status word (`[completed]`): ` ✔`
 after completed/done calls, ` ✘` on error/failed calls (or a part carrying an
 error), and no mark while pending/running, matching Bred's
-`toolMark`/`toolMarkSpan` suffix at the end of the tool label. Tool rows no
+`toolMark`/`toolMarkSpan` suffix at the end of the tool label. Subagent calls
+render Bred's `Task: <description> (<agent> agent) <lane mark>` line in the
+parent transcript (running `◌`, done `✔`, error `✘`, stopped `▪`, updated in
+place from the child lane status), and the child lane seeds its first user
+message from the subagent tool's `prompt` input when the server has not sent a
+separate user message. Tool name lookup is preserved from
+`session.tool.called` through later `progress`/`success`/`failed` events even
+when those events omit `name`, so live tool lines keep their leading tool word. Tool rows no
 longer begin with the literal `Tool ` prefix: the host draws Bred's disclosure
 arrow at the line start (`▾` open, `▸` closed, `➔` when there are no details),
 emphasises the leading tool word/phrase (`leadingWord`: up to a stated colon
@@ -7457,8 +7464,11 @@ sections/scroll refresh emits no new `window_request` ops or subprocesses
   redundant `Session` heading, `Title` row, and
   agent/model/status/session-count/prompt metadata rows are omitted.
   `Code Sessions` is shown only in Dir Assist, not in Code buffers;
-  `Subagents`/`Subsessions` stay always-drawn even when empty. Rows show
-  bounded title/agent/status (running/done/error) and the current lane marker.
+  `Subagents`/`Subsessions` stay always-drawn even when empty. Lane rows show
+  bounded `@agent title` with Bred's right-aligned state icon (`◌` running,
+  `✔` done, `✘` error, `▪` stopped) in place of a bracketed status word; the
+  headingless Main row is just `Main` (title/agent/status already live in the
+  header/status strip) with the filter glyph.
   Clicking main, subagent, or subsession rows switches Code view/focus through
   `host_session_select`; current/stale rows no-op. Section scroll (e.g.
   `Subagents`) survives refresh and Dir/Code round-trips. `session-start` is

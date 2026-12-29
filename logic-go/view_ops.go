@@ -2739,6 +2739,9 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 					ext.clearActiveError()
 					ext.clearRetry()
 					ext.refreshDerived()
+					if ext.Lane == "subagent" {
+						s.syncChildLaneStatus(entry.AdapterID, ext)
+					}
 					s.seq++
 					snap := s.makeSnapshot(audit)
 					s.respond(id, map[string]any{
@@ -2885,6 +2888,9 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 	}
 	apply()
 	ext.refreshDerived()
+	if ext.Lane == "subagent" {
+		s.syncChildLaneStatus(adapterEntry.ID, ext)
+	}
 	if op == "code-prompt" || op == "code-steer" {
 		s.pinCodeViewBottom(rec.ID)
 	}

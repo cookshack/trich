@@ -694,6 +694,11 @@ type externalPart struct {
 
 	lineAuto     bool
 	childSession string
+	// laneStatus mirrors a subagent child's live lane status on the parent
+	// tool part (Bred updates the Task/Subsession line mark in place), and
+	// lanePrompt marks the user message seeded from a subagent tool's prompt.
+	laneStatus string
+	lanePrompt bool
 
 	// Cache/revision bookkeeping (never serialized). gen/textGen identify the
 	// exact part state an external-row cache block was built from; appendOnly
@@ -1098,6 +1103,63 @@ func (e *externalViewState) upsertPart(id, typ string, created int64) *externalP
 	e.partIdx[id] = len(e.Parts) - 1
 	e.markPartDirty(p)
 	return p
+}
+
+func (e *externalViewState) removePart(id string) bool {
+	if e == nil || id == "" || e.partIdx == nil {
+		return false
+	}
+	idx, ok := e.partIdx[id]
+	if !ok || idx < 0 || idx >= len(e.Parts) {
+		return false
+	}
+	e.Parts = append(e.Parts[:idx], e.Parts[idx+1:]...)
+	e.partIdx = make(map[string]int, len(e.Parts))
+	for i, p := range e.Parts {
+		if p != nil {
+			e.partIdx[p.ID] = i
+		}
+	}
+	e.invalidateRenderCache()
+	return true
+}
+
+func (e *externalViewState) hasLanePrompt(text string) bool {
+	if e == nil || text == "" {
+		return false
+	}
+	for _, p := range e.Parts {
+		if p != nil && p.lanePrompt && p.Text == text {
+			return true
+		}
+	}
+	return false
+}
+
+// ensureLanePrompt draws the task prompt a subagent tool passed in its input
+// as the child lane's first user message, like Bred's child transcript. If the
+// child already has a user prompt (from inbox delivery or history) keep it.
+func (e *externalViewState) ensureLanePrompt(text string, created int64) bool {
+	if e == nil || strings.TrimSpace(text) == "" {
+		return false
+	}
+	for _, p := range e.Parts {
+		if p != nil && p.Type == "user" && strings.TrimSpace(p.Text) != "" {
+			if p.lanePrompt && p.Text != text {
+				p.Text = text
+				e.touchPart(p)
+				return true
+			}
+			return false
+		}
+	}
+	id := "lane-prompt:" + e.SessionID
+	p := e.upsertPart(id, "user", created)
+	p.Type = "user"
+	p.Text = text
+	p.lanePrompt = true
+	e.touchPart(p)
+	return true
 }
 
 // clearActiveError drops the transient error/reattach-error status once the
@@ -1972,9 +2034,14 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		if name == "" {
 			name = ext.toolNames[id]
 		}
+		if name != "" {
+			ext.toolNames[id] = name
+		}
 		part := ext.upsertPart(id, "tool", ev.Created)
 		part.Type = "tool"
-		part.Tool = name
+		if name != "" {
+			part.Tool = name
+		}
 		part.Status = "running"
 		input := data["input"]
 		if input == nil {
@@ -1992,6 +2059,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 			}
 			if childID != "" {
 				part.childSession = childID
+				part.laneStatus = "running"
 				in, _ := MapGet(data, "input")
 				desc := GetStr(in, "description")
 				agent := GetStr(in, "agent")
@@ -2012,9 +2080,15 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 				if agent != "" {
 					cex.Agent = agent
 				}
-				if prompt := GetStr(in, "prompt"); prompt != "" && cex.Prompt.Last == "" {
-					cex.Prompt.Last = prompt
+				if prompt := GetStr(in, "prompt"); prompt != "" {
+					if cex.Prompt.Last == "" {
+						cex.Prompt.Last = prompt
+					}
+					if cex.ensureLanePrompt(prompt, ev.Created) {
+						changed = true
+					}
 				}
+				ext.touchPart(part)
 				ag := cex.Agent
 				if ag == "" {
 					ag = "general"
@@ -2035,9 +2109,10 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		ext := rec.External
 		id := GetStr(data, "id")
 		part := ext.upsertPart(id, "tool", ev.Created)
-		part.Tool = ext.toolNames[id]
-		if part.Tool == "" {
-			part.Tool = GetStr(data, "name")
+		if n := ext.toolNames[id]; n != "" {
+			part.Tool = n
+		} else if n := GetStr(data, "name"); n != "" {
+			part.Tool = n
 		}
 		part.Status = "running"
 		if data["metadata"] != nil {
@@ -2050,9 +2125,10 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		ext := rec.External
 		id := GetStr(data, "id")
 		part := ext.upsertPart(id, "tool", ev.Created)
-		part.Tool = ext.toolNames[id]
-		if part.Tool == "" {
-			part.Tool = GetStr(data, "name")
+		if n := ext.toolNames[id]; n != "" {
+			part.Tool = n
+		} else if n := GetStr(data, "name"); n != "" {
+			part.Tool = n
 		}
 		part.Status = "completed"
 		part.Output = textOfContent(data["content"])
@@ -2070,9 +2146,10 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		ext := rec.External
 		id := GetStr(data, "id")
 		part := ext.upsertPart(id, "tool", ev.Created)
-		part.Tool = ext.toolNames[id]
-		if part.Tool == "" {
-			part.Tool = GetStr(data, "name")
+		if n := ext.toolNames[id]; n != "" {
+			part.Tool = n
+		} else if n := GetStr(data, "name"); n != "" {
+			part.Tool = n
 		}
 		part.Status = "error"
 		part.Output = textOfContent(data["content"])
@@ -2111,13 +2188,19 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 			if at != 0 {
 				created = at
 			}
-			part := rec.External.upsertPart(inboxID, "user", created)
-			part.Type = "user"
-			part.Text = text
-			rec.External.touchPart(part)
-			rec.External.Prompt.Last = text
-			rec.External.Prompt.LastID = inboxID
-			changed = true
+			if rec.External.hasLanePrompt(text) {
+				rec.External.Prompt.Last = text
+				rec.External.Prompt.LastID = inboxID
+				changed = true
+			} else {
+				part := rec.External.upsertPart(inboxID, "user", created)
+				part.Type = "user"
+				part.Text = text
+				rec.External.touchPart(part)
+				rec.External.Prompt.Last = text
+				rec.External.Prompt.LastID = inboxID
+				changed = true
+			}
 		}
 	case "session.inbox.cancelled":
 		rec = s.existingOrMain(adapterID, sessionID)
@@ -2348,6 +2431,10 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		before := extDerivedSignature(rec.External)
 		rec.External.refreshDerived()
 		if before != extDerivedSignature(rec.External) {
+			changed = true
+		}
+		if rec.External.Lane == "subagent" &&
+			s.syncChildLaneStatus(adapterID, rec.External) {
 			changed = true
 		}
 	}
@@ -2638,6 +2725,32 @@ func (s *contextService) existingOrMain(adapterID, sessionID string) *serviceVie
 	return rec
 }
 
+// syncChildLaneStatus mirrors a child lane's status onto the parent tool part
+// that started it, so the Task line mark updates in place (running ◌, done ✔,
+// error ✘, stopped ▪) like Bred's redrawCall/updateToolLabel.
+func (s *contextService) syncChildLaneStatus(adapterID string, child *externalViewState) bool {
+	if child == nil || child.Lane != "subagent" || child.SessionID == "" ||
+		child.ParentSessionID == "" {
+		return false
+	}
+	parent := s.vm.findExternal(adapterID, child.ParentSessionID)
+	if parent == nil || parent.External == nil {
+		return false
+	}
+	changed := false
+	for _, p := range parent.External.Parts {
+		if p == nil || p.Type != "tool" || p.childSession != child.SessionID {
+			continue
+		}
+		if p.laneStatus != child.Status {
+			p.laneStatus = child.Status
+			parent.External.touchPart(p)
+			changed = true
+		}
+	}
+	return changed
+}
+
 func (s *contextService) finishChildLane(adapterID string, part *externalPart, status, errMsg string) {
 	childID := ""
 	if part != nil {
@@ -2681,6 +2794,7 @@ func (s *contextService) finishChildLane(adapterID string, part *externalPart, s
 		}
 		ext.Prompt.Active = false
 	}
+	s.syncChildLaneStatus(adapterID, ext)
 }
 
 func cleanRetryMessage(msg string) string {

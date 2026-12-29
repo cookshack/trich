@@ -237,6 +237,10 @@ func externalMultilineCount(text string) int {
 }
 
 func externalToolHasDetails(p *externalPart) bool {
+	if p != nil && (p.Tool == "subagent" || p.Tool == "task" ||
+		p.Tool == "subsession") {
+		return false
+	}
 	return p != nil && (len(p.Diff) > 0 || p.Output != "" || p.Error != "" ||
 		isToolErrorPart(p))
 }
@@ -296,6 +300,20 @@ func externalToolMarkSuffix(status string, hasError bool) string {
 		return " ✔"
 	}
 	return ""
+}
+
+// Bred's subagent lane mark: running ◌, completed ✔, error ✘, stopped ▪.
+func externalLaneMark(status string) string {
+	switch status {
+	case "done", "completed":
+		return "✔"
+	case "error", "failed":
+		return "✘"
+	case "stopped":
+		return "▪"
+	default:
+		return "◌"
+	}
 }
 
 // Bred wraps regular user/assistant/reasoning message text inside its message
@@ -1008,6 +1026,42 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 	switch p.Type {
 	case "tool":
 		if mode == "zen" {
+			return rows
+		}
+		if p.Tool == "subagent" || p.Tool == "task" ||
+			p.Tool == "subsession" {
+			word := "Task"
+			if p.Tool == "subsession" {
+				word = "Subsession"
+			}
+			desc, agent := "", ""
+			if in, ok := p.Input.(map[string]any); ok {
+				desc = GetStr(in, "description")
+				agent = GetStr(in, "agent")
+				if agent == "" {
+					agent = GetStr(in, "subagent_type")
+				}
+			}
+			if desc == "" {
+				desc = p.Description
+			}
+			if agent == "" {
+				agent = "general"
+			}
+			label := word
+			if desc != "" {
+				label += ": " + desc
+			}
+			label += " (" + agent + " agent)"
+			status := p.laneStatus
+			if status == "" {
+				status = p.Status
+			}
+			label += " " + externalLaneMark(status)
+			addLine("part:"+p.ID, "tool", label, nil)
+			if len(rows) > 0 {
+				rows[0].Time = p.Time
+			}
 			return rows
 		}
 		summary := ""

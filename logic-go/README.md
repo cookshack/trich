@@ -555,7 +555,12 @@ canonical relative-path fixtures stay unchanged.
   M4-T1 extracts tool file path/line and renders diff rows (`diff-add`/`diff-del`/
   `diff-context`) with `open-file` row/surface actions. Todo 025 tracks per-part
   mutation/text generations and tool-file population only for touched parts so
-  external row caches are invalidated per actual content change.
+  external row caches are invalidated per actual content change. Subagent tool
+  calls render Bred's `Task: <desc> (<agent> agent)` line with lane-state mark
+  mirrored from child status updates (`◌`/`✔`/`✘`/`▪`), seed the child's first
+  user prompt from the tool `prompt` input without duplicating later inbox
+  delivery, and retain tool names across progress/success/failed events that
+  omit `name` (`subagent_rows_test.go`).
 - `internal/opencodehttp/opencode_http.go` — M3-T6/M4-T1 stdlib opencode v2 HTTP/SSE adapter:
   `GET /api/event` SSE, `GET /api/session` discovery + `/message` history
   (paginated via `limit=200` + opaque `cursor.next` up to 64 pages/12,800

@@ -311,6 +311,7 @@ typedef struct {
   int action_index;
   int filter_state; /* -1 none, 0 all lanes, 1 active lanes only */
   char filter_key[HOST_ASSIST_VIEW_CAP];
+  char trailing_mark[8];
   char action_target[HOST_ASSIST_ACTION_TARGET_CAP];
   char action_ref[HOST_ASSIST_ACTION_REF_CAP];
 } AssistRow;
@@ -369,15 +370,12 @@ static void assist_sec_row(AssistSec *b, int kind, const char *text,
     assist_clean_copy(ref, r->action_ref, sizeof(r->action_ref));
 }
 
-/* Append Bred's `code subagents filter` glyph right-aligned on the Main row
- * and record just the glyph as a clickable content cell. The row itself keeps
- * its session-selection action; pointer hit-testing checks the cell first. */
-static void assist_attach_code_filter(HostAssist *a, HostAssistLine *ln,
-                                      int line_idx, int active,
-                                      const char *key,
-                                      const char *source_text) {
+/* Right-align one small trailing glyph on a content row, reserving a space
+ * from the row text so long titles never collide with it. */
+static int assist_place_trailing_glyph(HostAssist *a, HostAssistLine *ln,
+                                       const char *source_text,
+                                       const char *glyph) {
   char fitted[HOST_ASSIST_LINE_CAP];
-  const char *glyph = active ? "\xE2\x96\xBD" : "\xE2\x89\xA1";
   int maxcols;
   int budget;
   int width;
@@ -386,12 +384,12 @@ static void assist_attach_code_filter(HostAssist *a, HostAssistLine *ln,
   size_t used;
   size_t glen;
 
-  if (!a || !ln || !key || !key[0])
-    return;
+  if (!a || !ln || !glyph || !glyph[0])
+    return -1;
   maxcols = a->text_cols > 0 ? a->text_cols
            : (a->sidebar_cols > 0 ? a->sidebar_cols - 1 : 0);
   if (maxcols < 3)
-    return;
+    return -1;
   if (maxcols > HOST_ASSIST_LINE_CAP - 8)
     maxcols = HOST_ASSIST_LINE_CAP - 8;
   budget = maxcols - 2;
@@ -408,7 +406,7 @@ static void assist_attach_code_filter(HostAssist *a, HostAssistLine *ln,
   glen = strlen(glyph);
   if (used + (size_t)pad + glen + 1 > sizeof(ln->text)) {
     if (used + glen + 1 > sizeof(ln->text))
-      return;
+      return -1;
     pad = (int)(sizeof(ln->text) - used - glen - 1);
     target_col = width + pad;
   }
@@ -419,28 +417,72 @@ static void assist_attach_code_filter(HostAssist *a, HostAssistLine *ln,
   memcpy(ln->text + used, glyph, glen);
   used += glen;
   ln->text[used] = '\0';
-  if (a->n_cells >= HOST_ASSIST_MAX_CELLS)
-    return;
-  {
-    HostAssistCell *c = &a->cells[a->n_cells++];
-    const char *p;
+  return target_col;
+}
 
-    memset(c, 0, sizeof(*c));
-    c->line = line_idx;
-    c->col = target_col;
-    c->cols = 1;
-    c->style = active ? HOST_ASSIST_CELL_CODE_FILTER_ON
-                      : HOST_ASSIST_CELL_CODE_FILTER_OFF;
-    c->action_kind = HOST_ASSIST_ACTION_CODE_SUBAGENTS_FILTER;
-    snprintf(c->target, sizeof(c->target), "%s", key);
-    c->target_len = (int)strlen(c->target);
-    p = c->target;
-    while (*p) {
-      c->target_fp ^= (unsigned char)*p++;
-      c->target_fp *= 1099511628211ULL;
-    }
-    snprintf(c->scope, sizeof(c->scope), "%s", "code-filter");
+static void assist_seed_cell_target(HostAssistCell *c, const char *target) {
+  const char *p;
+
+  if (!c || !target)
+    return;
+  snprintf(c->target, sizeof(c->target), "%s", target);
+  c->target_len = (int)strlen(c->target);
+  p = c->target;
+  while (*p) {
+    c->target_fp ^= (unsigned char)*p++;
+    c->target_fp *= 1099511628211ULL;
   }
+}
+
+/* Append Bred's `code subagents filter` glyph right-aligned on the Main row
+ * and record just the glyph as a clickable content cell. The row itself keeps
+ * its session-selection action; pointer hit-testing checks the cell first. */
+static void assist_attach_code_filter(HostAssist *a, HostAssistLine *ln,
+                                      int line_idx, int active,
+                                      const char *key,
+                                      const char *source_text) {
+  const char *glyph = active ? "\xE2\x96\xBD" : "\xE2\x89\xA1";
+  int col;
+  HostAssistCell *c;
+
+  if (!a || !ln || !key || !key[0] || a->n_cells >= HOST_ASSIST_MAX_CELLS)
+    return;
+  col = assist_place_trailing_glyph(a, ln, source_text, glyph);
+  if (col < 0)
+    return;
+  c = &a->cells[a->n_cells++];
+  memset(c, 0, sizeof(*c));
+  c->line = line_idx;
+  c->col = col;
+  c->cols = 1;
+  c->style = active ? HOST_ASSIST_CELL_CODE_FILTER_ON
+                    : HOST_ASSIST_CELL_CODE_FILTER_OFF;
+  c->action_kind = HOST_ASSIST_ACTION_CODE_SUBAGENTS_FILTER;
+  assist_seed_cell_target(c, key);
+  snprintf(c->scope, sizeof(c->scope), "%s", "code-filter");
+}
+
+/* Bred's lane state mark on every Subagents/Subsessions row; non-clickable
+ * (the row itself still selects the lane). */
+static void assist_attach_lane_mark(HostAssist *a, HostAssistLine *ln,
+                                    int line_idx, const char *mark,
+                                    const char *source_text) {
+  int col;
+  HostAssistCell *c;
+
+  if (!a || !ln || !mark || !mark[0] || a->n_cells >= HOST_ASSIST_MAX_CELLS)
+    return;
+  col = assist_place_trailing_glyph(a, ln, source_text, mark);
+  if (col < 0)
+    return;
+  c = &a->cells[a->n_cells++];
+  memset(c, 0, sizeof(*c));
+  c->line = line_idx;
+  c->col = col;
+  c->cols = 1;
+  c->style = HOST_ASSIST_CELL_LANE_STATE;
+  c->action_kind = HOST_ASSIST_ACTION_NONE;
+  snprintf(c->scope, sizeof(c->scope), "%s", "lane-state");
 }
 
 static void assist_sec_end(AssistSec *b) {
@@ -514,6 +556,9 @@ static void assist_sec_end(AssistSec *b) {
     if (r->filter_state >= 0)
       assist_attach_code_filter(a, ln, a->n_lines - 1, r->filter_state,
                                 r->filter_key, r->text);
+    if (r->trailing_mark[0])
+      assist_attach_lane_mark(a, ln, a->n_lines - 1, r->trailing_mark,
+                              r->text);
     if (ln->action_kind != HOST_ASSIST_ACTION_NONE)
       a->n_actions++;
   }
@@ -1936,6 +1981,18 @@ static const char *assist_session_title(const ServiceView *v,
   return fallback ? fallback : "New session";
 }
 
+static const char *assist_lane_mark(const char *status) {
+  if (status && (strcmp(status, "done") == 0 ||
+                 strcmp(status, "completed") == 0))
+    return "\xE2\x9C\x94"; /* ✔ */
+  if (status && (strcmp(status, "error") == 0 ||
+                 strcmp(status, "failed") == 0))
+    return "\xE2\x9C\x98"; /* ✘ */
+  if (status && strcmp(status, "stopped") == 0)
+    return "\xE2\x96\xAA"; /* ▪ */
+  return "\xE2\x97\x8C"; /* ◌ */
+}
+
 static void assist_code_lane_row(AssistSec *sec, const ServiceView *v,
                                  const ServiceSession *ss, int as_main,
                                  int current) {
@@ -1952,13 +2009,17 @@ static void assist_code_lane_row(AssistSec *sec, const ServiceView *v,
   status = ss && ss->status && ss->status[0] ? ss->status
            : (se && se->error && se->error[0] ? "error" : "idle");
   if (as_main)
-    snprintf(row, sizeof(row), "Main %s [@%s %s]", title, agent, status);
+    snprintf(row, sizeof(row), "Main");
   else
-    snprintf(row, sizeof(row), "@%s %s [%s]", agent, title, status);
+    snprintf(row, sizeof(row), "@%s %s", agent, title);
   assist_sec_row(sec, HOST_ASSIST_LINE_TEXT, row, current,
                  HOST_ASSIST_ACTION_SESSION, 0,
                  ss && ss->id ? ss->id : NULL,
                  ss && ss->view ? ss->view : NULL);
+  if (!as_main && sec && sec->n > 0)
+    snprintf(sec->rows[sec->n - 1].trailing_mark,
+             sizeof(sec->rows[sec->n - 1].trailing_mark), "%s",
+             assist_lane_mark(status));
   if (current && sec && sec->n > 0) {
     const char *sp = strchr(row, ' ');
 
@@ -2036,7 +2097,6 @@ static void assist_build_code(Host *h, HostAssist *a, const ServiceView *v,
                               const ServiceViewEntry *e) {
   char buf[256];
   const char *status;
-  const char *title;
   const char *cur_id = e && e->session_id && e->session_id[0]
                            ? e->session_id : "";
   int active = v ? host_active_session_index(v) : -1;
@@ -2045,9 +2105,6 @@ static void assist_build_code(Host *h, HostAssist *a, const ServiceView *v,
   int filter_active = 0;
   int i;
 
-  title = e && e->ext_title && e->ext_title[0] ? e->ext_title
-          : (e && e->prompt_last && e->prompt_last[0] ? e->prompt_last
-                                                      : "New session");
   if (active >= 0 && v && v->sessions[active].id &&
       v->sessions[active].id[0])
     cur_id = v->sessions[active].id;
@@ -2097,12 +2154,8 @@ static void assist_build_code(Host *h, HostAssist *a, const ServiceView *v,
                            root->id && cur_id && strcmp(root->id, cur_id) == 0);
     }
     else if (cur_id && cur_id[0]) {
-      char row[320];
-      const char *agent = e->agent && e->agent[0] ? e->agent : "subagent";
-      const char *st = status && status[0] ? status : "idle";
-
-      snprintf(row, sizeof(row), "Main %s [@%s %s]", title, agent, st);
-      assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, row, 1,
+      (void)status;
+      assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, "Main", 1,
                      HOST_ASSIST_ACTION_SESSION, 0, cur_id, e->id);
     }
     if (sec.n > 0 && filter_key[0]) {
@@ -3346,12 +3399,17 @@ static void assist_draw_footer_line(Host *h, ShmBuffer *b, HostAssist *a,
   }
 }
 
+static int assist_content_cell_drawn(const HostAssistCell *c) {
+  return c && (c->action_kind != HOST_ASSIST_ACTION_NONE ||
+               c->style == HOST_ASSIST_CELL_LANE_STATE);
+}
+
 static int assist_content_line_has_cell(const HostAssist *a, int line_idx) {
   int i;
 
   for (i = 0; i < a->n_cells; i++) {
     if (a->cells[i].line == line_idx &&
-        a->cells[i].action_kind != HOST_ASSIST_ACTION_NONE)
+        assist_content_cell_drawn(&a->cells[i]))
       return 1;
   }
   return 0;
@@ -3442,6 +3500,8 @@ static void assist_draw_content_cell(Host *h, ShmBuffer *b,
     color = pal->text_emph;
   else if (c->style == HOST_ASSIST_CELL_CODE_FILTER_OFF)
     color = pal->text_dim;
+  else if (c->style == HOST_ASSIST_CELL_LANE_STATE)
+    color = ln && ln->current ? pal->text_emph : pal->text_primary;
   else {
     color = pal->dir_link;
     bold = 1;
@@ -3526,8 +3586,7 @@ void host_assist_draw(Host *h, ShmBuffer *b) {
               int start_col = 0;
               int end_col = 0;
 
-              if (c->line != i ||
-                  c->action_kind == HOST_ASSIST_ACTION_NONE)
+              if (c->line != i || !assist_content_cell_drawn(c))
                 continue;
               if (c->col < prev_col)
                 continue;
@@ -3652,6 +3711,8 @@ static const char *assist_cell_style_name(int style) {
     return "filter-off";
   case HOST_ASSIST_CELL_CODE_FILTER_ON:
     return "filter-on";
+  case HOST_ASSIST_CELL_LANE_STATE:
+    return "lane-state";
   default:
     return "plain";
   }
@@ -3739,7 +3800,8 @@ static int assist_line_cell_ordinal(const HostAssist *a, int line_idx,
   if (!a || line_idx < 0 || ordinal < 0)
     return -1;
   for (i = 0; i < a->n_cells; i++) {
-    if (a->cells[i].line != line_idx)
+    if (a->cells[i].line != line_idx ||
+        a->cells[i].action_kind == HOST_ASSIST_ACTION_NONE)
       continue;
     if (n == ordinal)
       return i;

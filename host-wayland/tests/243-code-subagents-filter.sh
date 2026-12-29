@@ -160,6 +160,10 @@ if (!cells.every(c => c.section === 'main' && c.visible === '1' && c.cols === '1
 const offCell = cells.find(c => c.style === 'filter-off')
 const onCell = cells.find(c => c.style === 'filter-on')
 if (!offCell || !onCell) fail('filter-off/filter-on styles missing: ' + JSON.stringify(cells))
+const stateCells = lines.filter(l => l.startsWith('info host_assist_footer event=cell ')).map(fields)
+  .filter(c => c.style === 'lane-state')
+if (!stateCells.length || stateCells.some(c => c.action !== 'none' || c.visible !== '1'))
+  fail('lane state icon cells missing or actionable: ' + JSON.stringify(stateCells))
 
 const actions = lines.filter(l => l.startsWith('info host_assist_action ') && /kind=code-subagents-filter /.test(l)).map(fields)
 const results = actions.map(a => a.result).join(',')
