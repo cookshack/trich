@@ -1290,6 +1290,33 @@ func (a *httpOpenCodeAdapter) AttachSession(sid string) (ocmodel.AdapterResult, 
 	return res, events, nil
 }
 
+// ActiveSessions returns the server's live active-session set from the
+// read-only GET /session/active endpoint (sessions missing from the set are
+// idle). Used by Code Sessions history rows to mark running sessions.
+func (a *httpOpenCodeAdapter) ActiveSessions() (map[string]bool, error) {
+	a.countCall()
+	res, err := a.getJSON("/session/active")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	data, _ := res["data"].(map[string]any)
+	for sid, v := range data {
+		sid = ocmodel.SanitizeCatalogText(strings.TrimSpace(sid), 256)
+		if sid == "" {
+			continue
+		}
+		if m, ok := v.(map[string]any); ok {
+			t := strings.ToLower(ocmodel.GetStr(m, "type"))
+			if t == "idle" || t == "closed" {
+				continue
+			}
+		}
+		out[sid] = true
+	}
+	return out, nil
+}
+
 // ListSessions returns bounded metadata for stored sessions in this adapter's
 // workspace. It is a read-only GET and never starts a container/server.
 func (a *httpOpenCodeAdapter) ListSessions(limit int) ([]ocmodel.AdapterSessionInfo, error) {

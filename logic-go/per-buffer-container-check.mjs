@@ -396,6 +396,7 @@ function startMockOpenCode(opts) {
   const sockets = new Set()
   const calls = []
   const sessions = new Map()
+  const active = new Set()
   let sseRes = null
   let sseConnected = false
   let counter = 0
@@ -441,6 +442,13 @@ function startMockOpenCode(opts) {
       }
       if (req.method === 'GET' && p === '/api/session') {
         json({ data: Array.from(sessions.values()) })
+        return
+      }
+      if (req.method === 'GET' && p === '/api/session/active') {
+        const data = {}
+        for (const sid of active)
+          data[ sid ] = { type: 'running' }
+        json({ data })
         return
       }
       if (req.method === 'GET' && p === '/api/model') {
@@ -542,6 +550,7 @@ function startMockOpenCode(opts) {
     ready,
     calls,
     sessions,
+    active,
     get sseConnected() { return sseConnected },
     broadcast(ev) {
       check(sseRes != null, opts.name + ' mock SSE not connected')
@@ -1604,6 +1613,7 @@ async function main() {
           id: 'ses_store_old2', title: 'Second same-buffer session', agent: 'build',
           location: { directory: Fs.realpathSync(sub) },
         })
+        serverAlpha.active.add('ses_store_old2')
         const beforeStore = await histSvc.request('state')
         const storeBuiltin = await histSvc.request('builtin', {
           surface: 'code-sessions', base_seq: beforeStore.seq,
@@ -1650,7 +1660,8 @@ async function main() {
           dirList.sessions.length >= 2 &&
           dirList.sessions.every(x => x.work === Fs.realpathSync(sub)) &&
           dirList.sessions.some(x => x.id === 'ses_store_old') &&
-          dirList.sessions.some(x => x.id === 'ses_store_old2' && x.closed === true),
+          dirList.sessions.some(x => x.id === 'ses_store_old2' &&
+            x.closed === true && x.running === true),
           'per-dir session list filter mismatch: ' + JSON.stringify(dirList).slice(0, 500))
         const ensureBeforeSameBuf = readSupervisorLog(logPath).filter(e => e.request &&
           e.request.action === 'ensure' && e.request.buffer_id === 'buf-old').length

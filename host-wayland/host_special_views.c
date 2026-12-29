@@ -12360,6 +12360,7 @@ static int host_code_sessions_collect_one(Host *h, const ServiceView *v,
   row.current = !s->closed && active_sid[0] &&
                 strcmp(active_sid, s->id) == 0;
   row.closed = s->closed;
+  row.running = s->running;
   row.updated_at = s->updated_at;
   if (!host_code_sessions_title_match(&row, h->code_sessions.filter))
     return 0;
@@ -12487,13 +12488,13 @@ void host_code_sessions_log_status(Host *h, const char *source) {
     sel = &rows[h->code_sessions.selection];
   printf("info code_sessions_status active=1 pane=%s total=%d count=%d "
          "selection=%d scroll=%d filter_len=%zu show_subagents=%d "
-         "truncated=%d selected=\"%s\" current=%s closed=%s first_len=%zu "
-         "last_len=%zu source=%s\n",
+         "truncated=%d selected=\"%s\" current=%s closed=%s running=%s "
+         "first_len=%zu last_len=%zu source=%s\n",
          h->special.pane, total, count, h->code_sessions.selection,
          h->code_sessions.scroll, strlen(h->code_sessions.filter),
          h->code_sessions.show_subagents, truncated,
          sel ? sel->id : "", sel && sel->current ? "1" : "0",
-         sel && sel->closed ? "1" : "0",
+         sel && sel->closed ? "1" : "0", sel && sel->running ? "1" : "0",
          sel ? strlen(sel->first_message) : (size_t)0,
          sel ? strlen(sel->last_message) : (size_t)0,
          source ? source : "");
@@ -12600,7 +12601,8 @@ int host_code_sessions_open(Host *h, const char *source) {
            "view=\"%s\" total=%d count=%d "
            "selection=%d scroll=%d filter_len=%zu show_subagents=%d "
            "truncated=%d reused=%d source=%s\n",
-           h->special.pane, cdir, h->code_sessions.view_id,
+           h->special.pane, cdir,
+           host_special_builtin_view_id(h, HOST_SPECIAL_VIEW_CODE_SESSIONS),
            total, count, h->code_sessions.selection,
            h->code_sessions.scroll, strlen(h->code_sessions.filter),
            h->code_sessions.show_subagents, truncated, was ? 1 : 0,
@@ -12639,9 +12641,10 @@ static void host_code_sessions_log_select(Host *h,
                                           const char *action,
                                           const char *source) {
   printf("info code_sessions_select index=%d id=\"%s\" title_len=%zu "
-         "current=%d closed=%d count=%d action=%s source=%s\n",
+         "current=%d closed=%d running=%d count=%d action=%s source=%s\n",
          index, row ? row->id : "", row ? strlen(row->title) : 0,
-         row && row->current ? 1 : 0, row && row->closed ? 1 : 0, count,
+         row && row->current ? 1 : 0, row && row->closed ? 1 : 0,
+         row && row->running ? 1 : 0, count,
          action ? action : "select", source ? source : "");
   fflush(stdout);
   if (h && h->svc)
@@ -13252,9 +13255,14 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
     if (strncmp(sid, "ses_", 4) == 0)
       sid += 4;
     msg_fg = selected ? pal->text_emph
-             : (rows[idx].closed ? pal->text_dim : pal->text_primary);
+             : (rows[idx].closed && !rows[idx].running ? pal->text_dim
+                                                       : pal->text_primary);
     if (rows[idx].current)
       draw_text_run(h, b, "*", 1, pad_x, baseline, (int)pad_x,
+                    content_y0 + h->line_h, (int)id_x, content_bottom,
+                    pal->syntax[SYN_KEYWORD], 0);
+    else if (rows[idx].closed && rows[idx].running)
+      draw_text_run(h, b, "~", 1, pad_x, baseline, (int)pad_x,
                     content_y0 + h->line_h, (int)id_x, content_bottom,
                     pal->syntax[SYN_KEYWORD], 0);
     else if (rows[idx].closed)

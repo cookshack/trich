@@ -42,6 +42,7 @@ type codeSessionCatalogEntry struct {
 	CreatedAt    int64            `json:"created_at,omitempty"`
 	UpdatedAt    int64            `json:"updated_at,omitempty"`
 	Closed       bool             `json:"closed,omitempty"`
+	Running      bool             `json:"running,omitempty"`
 }
 
 type codeSessionCatalogFile struct {

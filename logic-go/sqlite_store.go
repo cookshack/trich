@@ -492,6 +492,24 @@ func (s *contextService) refreshSessionHistory() {
 		}
 	}
 	changed := false
+	activeByAdapter := map[string]map[string]bool{}
+	if s.adapters != nil {
+		for _, aid := range append([]string(nil), s.adapters.order...) {
+			e := s.adapters.get(aid)
+			if e == nil || e.Adapter == nil {
+				continue
+			}
+			as, ok := e.Adapter.(interface {
+				ActiveSessions() (map[string]bool, error)
+			})
+			if !ok {
+				continue
+			}
+			if active, err := as.ActiveSessions(); err == nil {
+				activeByAdapter[aid] = active
+			}
+		}
+	}
 	updateEntry := func(e *codeSessionCatalogEntry) {
 		if e == nil || e.SessionID == "" {
 			return
@@ -589,6 +607,7 @@ func (s *contextService) refreshSessionHistory() {
 					}
 				}
 				entry.Closed = !isLive
+				entry.Running = activeByAdapter[aid][info.SessionID]
 				if entry.Closed {
 					entry.Status = "closed"
 				} else if entry.Status == "" || entry.Status == "closed" {
@@ -651,6 +670,7 @@ func (s *contextService) refreshSessionHistory() {
 				entry.UpdatedAt = info.UpdatedAt
 			}
 			entry.Closed = !isLive
+			entry.Running = activeByAdapter[aid][info.SessionID]
 			if entry.Closed {
 				entry.Status = "closed"
 			} else if entry.Status == "" || entry.Status == "closed" {
@@ -712,6 +732,7 @@ func (s *contextService) refreshSessionHistory() {
 					entry.UpdatedAt = info.UpdatedAt
 				}
 				entry.Closed = !isLive
+				entry.Running = activeByAdapter[aid][info.SessionID]
 				if entry.Closed {
 					entry.Status = "closed"
 				} else if entry.Status == "" || entry.Status == "closed" {
@@ -739,7 +760,7 @@ func catalogMetaEqual(a, b *codeSessionCatalogEntry) bool {
 		a.Provider == b.Provider && a.Variant == b.Variant &&
 		a.FirstMessage == b.FirstMessage && a.LastMessage == b.LastMessage &&
 		a.Status == b.Status && a.CreatedAt == b.CreatedAt &&
-		a.UpdatedAt == b.UpdatedAt && a.Closed == b.Closed &&
+		a.UpdatedAt == b.UpdatedAt && a.Closed == b.Closed && a.Running == b.Running &&
 		len(a.Mounts) == len(b.Mounts) && len(a.MountRefs) == len(b.MountRefs)
 }
 

@@ -642,6 +642,7 @@ type domainSession struct {
 	BufferID     string `json:"buffer_id,omitempty"`
 	Work         string `json:"work,omitempty"`
 	Closed       bool   `json:"closed,omitempty"`
+	Running      bool   `json:"running,omitempty"`
 	CreatedAt    int64  `json:"created_at,omitempty"`
 	UpdatedAt    int64  `json:"updated_at,omitempty"`
 }
@@ -3155,7 +3156,8 @@ func (s *contextService) buildDomain() ServiceDomain {
 					Status:       ext.Status,
 					PromptActive: ext.Prompt.Active, View: rec.ID,
 					AdapterID: adapterID, BufferID: ext.BufferID,
-					Work: liveWorkDir(s, rec, ext),
+					Work:    liveWorkDir(s, rec, ext),
+					Running: ext.Prompt.Active || ext.Status == "busy" || ext.Status == "running",
 				})
 			}
 		}
@@ -3189,8 +3191,9 @@ func (s *contextService) buildDomain() ServiceDomain {
 				Title: ce.Title, FirstMessage: ce.FirstMessage,
 				LastMessage: ce.LastMessage, Status: status,
 				View: "", AdapterID: ce.AdapterID, BufferID: ce.BufferID,
-				Work:   ce.Work,
-				Closed: true, CreatedAt: ce.CreatedAt, UpdatedAt: ce.UpdatedAt,
+				Work:    ce.Work,
+				Running: ce.Running,
+				Closed:  true, CreatedAt: ce.CreatedAt, UpdatedAt: ce.UpdatedAt,
 			})
 		}
 	}

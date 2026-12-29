@@ -1470,6 +1470,7 @@ typedef struct {
   int depth;
   int current;
   int closed;
+  int running;
   long long updated_at;
 } HostCodeSessionRow;
 

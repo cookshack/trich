@@ -2585,6 +2585,7 @@ static void parse_service_session(const JVal *o, ServiceSession *s) {
   s->buffer_id = dup_json_str(o, "buffer_id");
   s->work = dup_json_str(o, "work");
   s->closed = jbool(o, "closed", 0);
+  s->running = jbool(o, "running", 0);
   s->updated_at = jint(o, "updated_at", 0);
 }
 

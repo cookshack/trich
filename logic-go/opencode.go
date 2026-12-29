@@ -237,6 +237,37 @@ func (a *fixtureAdapter) AttachSession(sessionID string) (AdapterResult, []OpenC
 	}, events, nil
 }
 
+// ActiveSessions derives fixture live status from session.status /
+// session.execution events in order (last event wins).
+func (a *fixtureAdapter) ActiveSessions() (map[string]bool, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := map[string]bool{}
+	for _, ev := range a.events {
+		sid := OpenCodeEventSessionID(ev)
+		if sid == "" {
+			continue
+		}
+		switch ev.Type {
+		case "session.status":
+			if st, ok := MapGet(ev.Data, "status"); ok {
+				t := strings.ToLower(GetStr(st, "type"))
+				if t == "busy" || t == "running" {
+					out[sid] = true
+				} else if t == "idle" {
+					delete(out, sid)
+				}
+			}
+		case "session.execution.started":
+			out[sid] = true
+		case "session.execution.succeeded", "session.execution.failed",
+			"session.execution.interrupted", "session.idle":
+			delete(out, sid)
+		}
+	}
+	return out, nil
+}
+
 // ListSessions returns bounded metadata for every stored fixture session,
 // including sessions that are not currently open as views. It never starts a
 // server or container.

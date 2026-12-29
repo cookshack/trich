@@ -604,6 +604,7 @@ typedef struct {
   char *buffer_id;
   char *work;
   int closed;
+  int running;
   long long updated_at;
 } ServiceSession;
 

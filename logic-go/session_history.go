@@ -29,6 +29,7 @@ type codeSessionListRow struct {
 	BufferID     string `json:"buffer_id,omitempty"`
 	Work         string `json:"work,omitempty"`
 	Closed       bool   `json:"closed,omitempty"`
+	Running      bool   `json:"running,omitempty"`
 	CreatedAt    int64  `json:"created_at,omitempty"`
 	UpdatedAt    int64  `json:"updated_at,omitempty"`
 }
@@ -69,6 +70,7 @@ func (s *contextService) codeSessionListRows(includeSubagents bool, limit int, d
 				Status: ext.Status, View: rec.ID,
 				Adapter: ext.Adapter, AdapterID: adapterID,
 				BufferID: ext.BufferID,
+				Running:  ext.Prompt.Active || ext.Status == "busy" || ext.Status == "running",
 			}
 			row.Work = rec.currentDir
 			if row.Work == "" {
@@ -156,6 +158,9 @@ func (s *contextService) codeSessionListRows(includeSubagents bool, limit int, d
 							row.BufferID = ce.BufferID
 						}
 					}
+					if ce.Running {
+						row.Running = true
+					}
 					if !ce.Closed {
 						row.Closed = false
 						row.Status = "idle"
@@ -199,7 +204,8 @@ func (s *contextService) codeSessionListRows(includeSubagents bool, limit int, d
 				// A catalog row with no live view is closed from this
 				// service's perspective even if the persisted record was left
 				// open by an unclean stop.
-				Closed: true, CreatedAt: ce.CreatedAt, UpdatedAt: ce.UpdatedAt,
+				Closed: true, Running: ce.Running,
+				CreatedAt: ce.CreatedAt, UpdatedAt: ce.UpdatedAt,
 			}
 			if row.Title == "" {
 				row.Title = row.ID
