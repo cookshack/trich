@@ -569,7 +569,11 @@ canonical relative-path fixtures stay unchanged.
   `/interrupt`, `/permission/<rid>/reply` (`{decision}`), `/form/<fid>/reply`
   and `DELETE /form/<fid>`, `/question/<rid>/reply|reject`; Basic/Bearer/raw
   auth from `--opencode-token-env` only; fresh workspace discovery and async
-  restored-session reattach. Validated against real opencode v2.4.4 local
+  restored-session reattach. Start/StartRestored best-effort fetch the model
+  catalog and emit internal `adapter.model_limits` so live Code views learn
+  `limit.context` up front (Code under-bar context % works before opening the
+  model picker); the service updates existing views in place when the event
+  arrives. Validated against real opencode v2.4.4 local
   server process (`m4/real-smoke.mjs`) and mock v2 server
   (`m4/check.mjs`); real Docker container gap documented in
   `m4/README.md`.

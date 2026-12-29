@@ -1634,6 +1634,46 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 			}
 		}
 	}
+	if ev.Type == "adapter.model_limits" {
+		arr, _ := data["models"].([]any)
+		models := make([]AdapterModelInfo, 0, len(arr))
+		for _, it := range arr {
+			m, ok := it.(map[string]any)
+			if !ok {
+				continue
+			}
+			info := AdapterModelInfo{
+				ID:           GetStr(m, "id"),
+				ModelID:      GetStr(m, "model_id"),
+				ProviderID:   GetStr(m, "provider_id"),
+				ContextLimit: int64(GetInt(m, "context_limit")),
+			}
+			if (info.ID == "" && info.ModelID == "") || info.ProviderID == "" {
+				continue
+			}
+			models = append(models, info)
+		}
+		changed := false
+		if entry := s.adapterEntryForID(adapterID); entry != nil {
+			s.rememberAdapterModelLimits(entry, models)
+			if s.vm != nil {
+				for _, r := range s.vm.views {
+					if r == nil || r.Kind != viewKindExternal || r.External == nil ||
+						s.adapterRefForExt(r.External) != adapterID {
+						continue
+					}
+					if s.applyExternalContextLimit(adapterID, r.External) {
+						r.External.refreshDerived()
+						changed = true
+					}
+				}
+			}
+		}
+		if changed && bumpSeq {
+			s.seq++
+		}
+		return changed
+	}
 	changed := false
 	var rec *serviceViewRec
 	switch ev.Type {

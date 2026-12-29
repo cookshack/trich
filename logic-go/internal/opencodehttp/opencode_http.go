@@ -370,6 +370,44 @@ func (a *httpOpenCodeAdapter) Diagnostics() map[string]any {
 	}
 }
 
+// emitModelLimits publishes the model catalog's context-window limits so the
+// service can show the Code under-bar context percentage without waiting for
+// the user to open the model picker. Best-effort: a missing/503 catalog is
+// ignored and later picker/refresh calls still learn limits normally.
+func (a *httpOpenCodeAdapter) emitModelLimits() {
+	models, err := a.ListModels()
+	if err != nil || len(models) == 0 {
+		return
+	}
+	rows := make([]any, 0, len(models))
+	for _, m := range models {
+		if m.ContextLimit <= 0 {
+			continue
+		}
+		rows = append(rows, map[string]any{
+			"id":            m.ID,
+			"model_id":      m.ModelID,
+			"provider_id":   m.ProviderID,
+			"context_limit": m.ContextLimit,
+		})
+		if len(rows) >= ocmodel.MaxOpenCodeModels {
+			break
+		}
+	}
+	if len(rows) == 0 {
+		return
+	}
+	select {
+	case <-a.stopCh:
+		return
+	default:
+	}
+	a.sendEvent(ocmodel.OpenCodeEvent{
+		Type: "adapter.model_limits",
+		Data: map[string]any{"models": rows},
+	})
+}
+
 func (a *httpOpenCodeAdapter) Start(emit func(ocmodel.OpenCodeEvent)) {
 	a.emitMu.Lock()
 	a.emit = emit
@@ -378,6 +416,7 @@ func (a *httpOpenCodeAdapter) Start(emit func(ocmodel.OpenCodeEvent)) {
 		d.State = "discovering"
 		d.SSEState = "connecting"
 	})
+	go a.emitModelLimits()
 	go a.streamEvents()
 	go a.discover()
 }
@@ -409,6 +448,7 @@ func (a *httpOpenCodeAdapter) StartRestored(sessions []string, emit func(ocmodel
 		d.State = "restoring"
 		d.SSEState = "connecting"
 	})
+	go a.emitModelLimits()
 	go a.runRestored(sessions)
 }
 

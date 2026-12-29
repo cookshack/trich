@@ -443,3 +443,53 @@ func TestHTTPAdapterHistoryPagination(t *testing.T) {
 		t.Fatalf("history requests = %#v want 3 (two pages + terminal empty)", queries)
 	}
 }
+
+func TestHTTPAdapterStartEmitsModelLimits(t *testing.T) {
+	const token = "model-limits-secret"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/model":
+			_, _ = w.Write([]byte(`{"data":[{"id":"claude-sonnet-4","modelID":"claude-sonnet-4","providerID":"anthropic","limit":{"context":200000}},{"id":"no-limit","providerID":"openai"}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	a, err := newHTTPOpenCodeAdapterWithRawToken(
+		server.URL, "http-limits", token, t.TempDir(), nil, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	events := make(chan ocmodel.OpenCodeEvent, 16)
+	a.Start(func(ev ocmodel.OpenCodeEvent) {
+		events <- ev
+	})
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case ev := <-events:
+			if ev.Type != "adapter.model_limits" {
+				continue
+			}
+			arr, _ := ev.Data["models"].([]any)
+			if len(arr) != 1 {
+				t.Fatalf("model limits rows = %#v", arr)
+			}
+			row, _ := arr[0].(map[string]any)
+			if ocmodel.GetStr(row, "id") != "claude-sonnet-4" ||
+				ocmodel.GetStr(row, "provider_id") != "anthropic" ||
+				ocmodel.GetInt(row, "context_limit") != 200000 {
+				t.Fatalf("model limits row mismatch: %#v", row)
+			}
+			return
+		case <-deadline:
+			t.Fatal("timed out waiting for adapter.model_limits event")
+		}
+	}
+}

@@ -2001,7 +2001,10 @@ description in `text_primary`, with no `"> "` row prefix. The Code under-bar
 status/model row keeps normal
 buffer size and adds Bred's right-aligned token/context strip (`T:<tokens>`,
 `T:<tokens> <pct>%`, or `0%` when a context limit is known) from additive
-`external.last_tokens`/`external.context_limit`; service `session.step.ended`
+`external.last_tokens`/`external.context_limit`; live HTTP adapters publish
+their model catalog limits at start (`adapter.model_limits`), so the context %
+appears next to the token count without opening the model picker; service
+`session.step.ended`
 session tokens sum input+output+reasoning+cache read/write (zero totals do
 not clear), and model context limits come from the adapter catalog
 `limit.context` (`context_limit`, fixture defaults 128000/200000), exposed as
