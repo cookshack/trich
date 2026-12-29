@@ -559,3 +559,83 @@ func TestHTTPAdapterRetriesColdModelCatalog(t *testing.T) {
 		}
 	}
 }
+
+func TestHTTPAdapterModelLimitsBeyondPickerCap(t *testing.T) {
+	const token = "model-beyond-cap-secret"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/model":
+			models := make([]map[string]any, 0, ocmodel.MaxOpenCodeModels+45)
+			for i := 0; i < ocmodel.MaxOpenCodeModels+44; i++ {
+				models = append(models, map[string]any{
+					"id": fmt.Sprintf("bulk-%03d", i), "modelID": fmt.Sprintf("bulk-%03d", i),
+					"providerID": "bulk", "limit": map[string]any{"context": 1000 + i},
+				})
+			}
+			models = append(models, map[string]any{
+				"id": "deepseek-v4.1-flash:1214", "modelID": "deepseek-v4.1-flash:1214",
+				"providerID": "ollama", "limit": map[string]any{"context": 1048576},
+			})
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": models})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	a, err := newHTTPOpenCodeAdapterWithRawToken(
+		server.URL, "http-beyond", token, t.TempDir(), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	models, err := a.ListModels()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(models) != ocmodel.MaxOpenCodeModels {
+		t.Fatalf("picker catalog cap changed: got %d want %d", len(models), ocmodel.MaxOpenCodeModels)
+	}
+	for _, m := range models {
+		if m.ProviderID == "ollama" {
+			t.Fatalf("picker catalog unexpectedly included model beyond cap: %+v", m)
+		}
+	}
+	events := make(chan ocmodel.OpenCodeEvent, 32)
+	a.Start(func(ev ocmodel.OpenCodeEvent) {
+		events <- ev
+	})
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case ev := <-events:
+			if ev.Type != "adapter.model_limits" {
+				continue
+			}
+			arr, _ := ev.Data["models"].([]any)
+			if len(arr) <= ocmodel.MaxOpenCodeModels {
+				t.Fatalf("limits event truncated at picker cap: rows=%d", len(arr))
+			}
+			found := false
+			for _, it := range arr {
+				row, _ := it.(map[string]any)
+				if ocmodel.GetStr(row, "id") == "deepseek-v4.1-flash:1214" &&
+					ocmodel.GetStr(row, "provider_id") == "ollama" &&
+					ocmodel.GetInt(row, "context_limit") == 1048576 {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("target ollama model limit missing from event: rows=%d", len(arr))
+			}
+			return
+		case <-deadline:
+			t.Fatal("timed out waiting for beyond-cap adapter.model_limits event")
+		}
+	}
+}

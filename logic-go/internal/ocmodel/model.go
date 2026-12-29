@@ -89,8 +89,15 @@ func CopyAdapterAgents(in []AdapterAgentInfo) []AdapterAgentInfo {
 }
 
 func CopyAdapterModels(in []AdapterModelInfo) []AdapterModelInfo {
-	if len(in) > MaxOpenCodeModels {
-		in = in[:MaxOpenCodeModels]
+	return CopyAdapterModelsLimit(in, MaxOpenCodeModels)
+}
+
+// CopyAdapterModelsLimit sanitizes model catalog rows. limit > 0 bounds the
+// result (picker/config catalog); limit == 0 keeps the full sanitized catalog
+// for internal context-limit harvesting (response body size is already capped).
+func CopyAdapterModelsLimit(in []AdapterModelInfo, limit int) []AdapterModelInfo {
+	if limit > 0 && len(in) > limit {
+		in = in[:limit]
 	}
 	out := make([]AdapterModelInfo, 0, len(in))
 	for _, m := range in {

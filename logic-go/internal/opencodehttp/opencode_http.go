@@ -390,7 +390,7 @@ func (a *httpOpenCodeAdapter) loadModelLimitsWithRetry() {
 			return
 		default:
 		}
-		models, err := a.ListModels()
+		models, err := a.listModels(0)
 		if err == nil && len(models) > 0 {
 			rows := make([]any, 0, len(models))
 			for _, m := range models {
@@ -403,9 +403,6 @@ func (a *httpOpenCodeAdapter) loadModelLimitsWithRetry() {
 					"provider_id":   m.ProviderID,
 					"context_limit": m.ContextLimit,
 				})
-				if len(rows) >= ocmodel.MaxOpenCodeModels {
-					break
-				}
 			}
 			a.modelLimitsMu.Lock()
 			a.modelLimitsBusy = false
@@ -1438,7 +1435,10 @@ func (a *httpOpenCodeAdapter) ListAgents() ([]ocmodel.AdapterAgentInfo, error) {
 	return ocmodel.CopyAdapterAgents(out), nil
 }
 
-func (a *httpOpenCodeAdapter) ListModels() ([]ocmodel.AdapterModelInfo, error) {
+// ListModels returns the bounded catalog used by pickers and config ops.
+// limit==0 is the internal unbounded (response-body-bounded) pass used to
+// harvest context limits for models that sort past the picker cap.
+func (a *httpOpenCodeAdapter) listModels(limit int) ([]ocmodel.AdapterModelInfo, error) {
 	a.countCall()
 	q := url.Values{}
 	q.Set("location[directory]", a.workRoot)
@@ -1523,11 +1523,18 @@ func (a *httpOpenCodeAdapter) ListModels() ([]ocmodel.AdapterModelInfo, error) {
 			continue
 		}
 		out = append(out, info)
-		if len(out) >= ocmodel.MaxOpenCodeModels {
+		if limit > 0 && len(out) >= limit {
 			break
 		}
 	}
-	return ocmodel.CopyAdapterModels(out), nil
+	if limit <= 0 {
+		return ocmodel.CopyAdapterModelsLimit(out, 0), nil
+	}
+	return ocmodel.CopyAdapterModelsLimit(out, limit), nil
+}
+
+func (a *httpOpenCodeAdapter) ListModels() ([]ocmodel.AdapterModelInfo, error) {
+	return a.listModels(ocmodel.MaxOpenCodeModels)
 }
 
 func (a *httpOpenCodeAdapter) SwitchAgent(sessionID, agent string) (ocmodel.AdapterResult, error) {

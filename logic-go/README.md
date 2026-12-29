@@ -574,7 +574,9 @@ canonical relative-path fixtures stay unchanged.
   `limit.context` up front (Code under-bar context % works before opening the
   model picker); a cold/empty catalog is retried with bounded backoff and
   later session events trigger another pass, and the service updates existing
-  views in place when the event arrives. Validated against real opencode v2.4.4 local
+  views in place when the event arrives. Picker/config `ListModels` keeps its
+  256-row bound, while context-limit harvesting reads the full sanitized
+  response (real catalogs can put ollama/goat models past index 256). Validated against real opencode v2.4.4 local
   server process (`m4/real-smoke.mjs`) and mock v2 server
   (`m4/check.mjs`); real Docker container gap documented in
   `m4/README.md`.
