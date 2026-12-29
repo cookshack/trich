@@ -7033,7 +7033,7 @@ static int host_output_footer_pane_geom(const Host *h, const ServiceView *v,
   content_y0 = y0 + host_pane_modeline_rows(h, p) * line_h;
   if (content_y0 > y1)
     content_y0 = y1;
-  if (host_prompt_panel_kind(h) && p == service_active_pane(v)) {
+  if (host_prompt_panel_kind(h) && host_prompt_on_pane(h, p)) {
     int shift = host_prompt_panel_shift_rows(h, p);
 
     if (!host_prompt_panel_bottom_kind(h))
@@ -12354,7 +12354,7 @@ static int host_pane_visible_rows(Host *h, const ServiceView *v,
     rows = 1;
   if (!h || !p)
     return rows;
-  if (host_prompt_panel_kind(h) && (!v || p == service_active_pane(v)))
+  if (host_prompt_panel_kind(h) && (!v || host_prompt_on_pane(h, p)))
     shift = host_prompt_panel_shift_rows(h, p);
   else if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
       p == host_confirm_pane(h))
@@ -12418,7 +12418,7 @@ static int host_dir_pane_visible_rows(Host *h, const ServiceView *v,
   }
   if (rows <= 0)
     return 0;
-  if (host_prompt_panel_kind(h) && (!v || p == service_active_pane(v)))
+  if (host_prompt_panel_kind(h) && (!v || host_prompt_on_pane(h, p)))
     shift = host_prompt_panel_shift_rows(h, p);
   else if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
            p == host_confirm_pane(h))
@@ -15832,7 +15832,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
       is_dir = 0;
     else
       is_dir = ae && ae->surface && strcmp(ae->surface, "dir") == 0;
-    if (host_prompt_panel_kind(h) && p == service_active_pane(v)) {
+    if (host_prompt_panel_kind(h) && host_prompt_on_pane(h, p)) {
       int shift = host_prompt_panel_shift_rows(h, p);
 
       if (!host_prompt_panel_bottom_kind(h))
@@ -16593,7 +16593,8 @@ static HostColor host_prompt_panel_input_fill(const HostPalette *pal) {
 }
 
 
-static void draw_prompt_panel(Host *h, ShmBuffer *b) {
+static void draw_prompt_panel_for_pane(Host *h, ShmBuffer *b,
+                                       const ServicePane *pane) {
   const HostPalette *pal;
   HostPromptPanelGeom g;
   int s;
@@ -16608,7 +16609,7 @@ static void draw_prompt_panel(Host *h, ShmBuffer *b) {
 
   if (!h || !b || !host_prompt_panel_kind(h))
     return;
-  if (!host_prompt_panel_geom(h, b->w, b->h, &g))
+  if (!host_prompt_panel_geom_for_pane(h, pane, b->w, b->h, &g))
     return;
   pal = host_palette(h);
   s = h->scale > 0 ? h->scale : 1;
@@ -17102,6 +17103,26 @@ static void draw_prompt_panel(Host *h, ShmBuffer *b) {
            g.icon_name[0] ? g.icon_name : "-",
            title_esc);
   }
+}
+
+
+static void draw_prompt_panel(Host *h, ShmBuffer *b) {
+  if (!h || !b || !host_prompt_panel_kind(h))
+    return;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    if (v && v->n_panes > 0) {
+      int i;
+
+      for (i = 0; i < v->n_panes; i++) {
+        if (host_prompt_on_pane(h, &v->panes[i]))
+          draw_prompt_panel_for_pane(h, b, &v->panes[i]);
+      }
+      return;
+    }
+  }
+  draw_prompt_panel_for_pane(h, b, NULL);
 }
 
 
@@ -19253,6 +19274,19 @@ static int host_prompt_scene_bounds(const Host *h, int W, int H, int *y0,
   if (host_prompt_panel_kind(h)) {
     HostPromptPanelGeom g;
 
+    if (h->svc) {
+      const ServiceView *v = service_client_view(h->svc);
+      int visible = 0;
+      int i;
+
+      if (v) {
+        for (i = 0; i < v->n_panes; i++)
+          if (host_prompt_on_pane(h, &v->panes[i]))
+            visible++;
+      }
+      if (visible > 1)
+        return 0; /* multiple pane panels: mix the prompt hash into all rows */
+    }
     if (host_prompt_panel_geom((Host *)h, W, H, &g)) {
       *y0 = g.y0;
       *y1 = g.y1;
@@ -19299,6 +19333,7 @@ static uint64_t host_prompt_scene_hash(const Host *h) {
   ph = host_visual_hash_str(ph, h->host_prompt_kind);
   ph = host_visual_hash_str(ph, h->host_prompt_target);
   ph = host_visual_hash_str(ph, h->host_prompt_view);
+  ph = host_visual_hash_str(ph, h->host_prompt_owner);
   ph = host_visual_hash_str(ph, h->host_prompt_pane);
   ph = host_visual_hash_str(ph, h->host_prompt_session);
   ph = host_visual_hash_str(ph, h->host_prompt_dir);
@@ -20354,9 +20389,9 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     sh = host_visual_hash_i64(sh, h->line_h);
     /* Prompt-active status-bar style (prompt_bg/border vs status_bg/divider)
      * changes row 0 even when the panel prompt keeps the same status string. */
-    sh = host_visual_hash_i64(sh, h->host_prompt_active);
+    sh = host_visual_hash_i64(sh, host_prompt_focused(h));
     sh = host_visual_hash_i64(
-        sh, h->host_prompt_active && !host_prompt_is_execute_picker(h));
+        sh, host_prompt_focused(h) && !host_prompt_is_execute_picker(h));
     if (n > 0)
       out[0] = sh;
   }
@@ -20479,7 +20514,7 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
     if (content_y0 > y1)
       content_y0 = y1;
-    if (host_prompt_panel_kind(h) && p == service_active_pane(v)) {
+    if (host_prompt_panel_kind(h) && host_prompt_on_pane(h, p)) {
       int shift = host_prompt_panel_shift_rows(h, p);
 
       if (!host_prompt_panel_bottom_kind(h))
@@ -21766,33 +21801,34 @@ void render_buffer(Host *h, ShmBuffer *b) {
   host_search_bar_draw_bar(h, cb);
   if (host_prompt_panel_kind(h))
     draw_prompt_panel(h, cb);
-  if (host_prompt_inline_goto_line(h))
+  if (host_prompt_inline_goto_line(h) && host_prompt_focused(h))
     draw_goto_line_band(h, cb);
-  else if (h->host_prompt_active &&
+  else if (host_prompt_focused(h) &&
       (strcmp(h->host_prompt_kind, "execute") == 0 ||
        strcmp(h->host_prompt_kind, "describe-command") == 0))
     draw_execute_overlay(h, cb);
-  else if (h->svc && h->host_prompt_active &&
+  else if (h->svc && host_prompt_focused(h) &&
            strcmp(h->host_prompt_kind, "goto-picker") == 0)
     draw_goto_picker_overlay(h, cb);
-  else if (h->svc && h->host_prompt_active &&
+  else if (h->svc && host_prompt_focused(h) &&
            strcmp(h->host_prompt_kind, "workspace-symbol") == 0)
     draw_workspace_symbol_overlay(h, cb);
-  else if (h->svc && h->host_prompt_active &&
+  else if (h->svc && host_prompt_focused(h) &&
            strcmp(h->host_prompt_kind, "references-list") == 0)
     draw_references_overlay(h, cb);
-  else if (h->svc && h->host_prompt_active &&
+  else if (h->svc && host_prompt_focused(h) &&
            (strcmp(h->host_prompt_kind, "code-agent-picker") == 0 ||
             strcmp(h->host_prompt_kind, "code-model-picker") == 0))
     host_code_picker_draw(h, cb);
-  else if (h->svc && h->host_prompt_active &&
+  else if (h->svc && host_prompt_focused(h) &&
            strcmp(h->host_prompt_kind, "session-picker") == 0)
     draw_session_picker_overlay(h, cb);
-  else if (host_prompt_code_mounts_active(h) &&           !host_prompt_panel_kind(h))
+  else if (host_prompt_code_mounts_active(h) &&
+           !host_prompt_panel_kind(h) && host_prompt_focused(h))
     draw_code_mounts_overlay(h, cb);
-  else if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind))
+  else if (host_prompt_focused(h) && host_prompt_is_yesno(h->host_prompt_kind))
     draw_confirm_dialog_overlay(h, cb);
-  else if (h->host_prompt_active && host_prompt_is_file_kind(h) &&
+  else if (host_prompt_focused(h) && host_prompt_is_file_kind(h) &&
            !host_prompt_panel_kind(h))
     draw_file_prompt_overlay(h, cb);
   draw_status(h, cb);

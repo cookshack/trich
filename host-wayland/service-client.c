@@ -2845,6 +2845,8 @@ struct ServiceClient {
   ServiceCodeMounts last_code_mounts;
   ServiceSaveAll last_save_all;
   ServiceCompare last_compare;
+  ServiceWindowPrompt last_window_prompts[SERVICE_CLIENT_MAX_WINDOW_PROMPTS];
+  int last_window_prompt_count;
   /* M7-T22 hello negotiation metadata. */
   int server_view_schema;
   char **server_caps;
@@ -3063,6 +3065,8 @@ static void code_config_clear(ServiceCodeConfig *r);
 static void code_mounts_clear(ServiceCodeMounts *r);
 static void sc_log_escape(const char *src, char *dst, size_t cap);
 
+static void window_prompts_clear(ServiceClient *c);
+
 static void service_client_reset(ServiceClient *c) {
   int i;
 
@@ -3125,6 +3129,7 @@ static void service_client_reset(ServiceClient *c) {
   code_config_clear(&c->last_code_config);
   code_mounts_clear(&c->last_code_mounts);
   memset(&c->last_save_all, 0, sizeof(c->last_save_all));
+  window_prompts_clear(c);
   memset(&c->last_compare, 0, sizeof(c->last_compare));
   c->server_view_schema = 0;
   cap_list_clear(&c->server_caps, &c->n_server_caps);
@@ -4529,6 +4534,55 @@ static void sc_log_man_response(const ServiceManResult *r,
   fflush(stdout);
 }
 
+static void window_prompts_clear(ServiceClient *c) {
+  int i;
+
+  if (!c)
+    return;
+  for (i = 0; i < c->last_window_prompt_count; i++) {
+    free(c->last_window_prompts[i].view);
+    free(c->last_window_prompts[i].kind);
+    free(c->last_window_prompts[i].text);
+    memset(&c->last_window_prompts[i], 0, sizeof(c->last_window_prompts[i]));
+  }
+  c->last_window_prompt_count = 0;
+}
+
+static void parse_window_prompts_response(ServiceClient *c, const JVal *root,
+                                          int ok) {
+  const JVal *arr;
+  int i;
+
+  if (!c || !ok)
+    return;
+  arr = jget(root, "window_prompts");
+  if (!arr || arr->kind != J_ARR)
+    arr = jget(root, "prompts");
+  if (!arr || arr->kind != J_ARR)
+    return;
+  window_prompts_clear(c);
+  for (i = 0; i < arr->len && i < SERVICE_CLIENT_MAX_WINDOW_PROMPTS; i++) {
+    const JVal *it = arr->items[i];
+    ServiceWindowPrompt *wp = &c->last_window_prompts[c->last_window_prompt_count];
+    const char *v;
+    const char *k;
+    const char *t;
+
+    if (!it || it->kind != J_OBJ)
+      continue;
+    v = jstr(it, "view");
+    k = jstr(it, "kind");
+    t = jstr(it, "text");
+    if (!v || !v[0] || !k || !k[0] || !t)
+      continue;
+    wp->view = xstrdup0(v);
+    wp->kind = xstrdup0(k);
+    wp->text = xstrdup0(t);
+    wp->cursor = (int)jint(it, "cursor", 0);
+    c->last_window_prompt_count++;
+  }
+}
+
 static void parse_save_all_response(ServiceSaveAll *sa, const JVal *root,
                                     int ok) {
   const JVal *o = jget(root, "save_all");
@@ -4923,6 +4977,7 @@ static void sc_process_line(ServiceClient *c, const char *line) {
     parse_code_config_response(&c->last_code_config, root, ok);
     parse_code_mounts_response(&c->last_code_mounts, root, ok);
     parse_save_all_response(&c->last_save_all, root, ok);
+    parse_window_prompts_response(c, root, ok);
     memset(&c->last_compare, 0, sizeof(c->last_compare));
     {
       const JVal *cmp = jget(root, "compare");
@@ -5525,6 +5580,17 @@ const ServiceCodeMounts *service_client_last_code_mounts(const ServiceClient *c)
 
 const ServiceSaveAll *service_client_last_save_all(const ServiceClient *c) {
   return c ? &c->last_save_all : NULL;
+}
+
+int service_client_last_window_prompt_count(const ServiceClient *c) {
+  return c ? c->last_window_prompt_count : 0;
+}
+
+const ServiceWindowPrompt *service_client_last_window_prompt_at(
+    const ServiceClient *c, int index) {
+  if (!c || index < 0 || index >= c->last_window_prompt_count)
+    return NULL;
+  return &c->last_window_prompts[index];
 }
 
 const ServiceCompare *service_client_last_compare(const ServiceClient *c) {

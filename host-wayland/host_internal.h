@@ -2508,6 +2508,12 @@ struct Host {
   char host_prompt_target[512];
   char host_prompt_view[96];
   char host_prompt_pane[96];
+  /* Owner buffer/view identity for the buffer-owned prompt model. Service
+   * mode keys this to the view entry id shared by every pane showing the
+   * buffer; core/no-service prompts use the single core buffer. */
+  char host_prompt_owner[96];
+  int host_prompt_owner_core;
+  int host_prompt_restoring;
   char host_prompt_session[160];
   /* Current directory snapshot for file prompts (active/target view
    * current_dir path attempt; window-only, never persisted). */
@@ -3632,6 +3638,15 @@ int host_prompt_is_execute_picker(const Host *h);
 int host_prompt_panel_shift_rows(const Host *h, const ServicePane *p);
 int host_prompt_panel_geom(Host *h, int win_w, int win_h,
                            HostPromptPanelGeom *g);
+int host_prompt_panel_geom_for_pane(Host *h, const ServicePane *p,
+                                    int win_w, int win_h,
+                                    HostPromptPanelGeom *g);
+int host_prompt_focused(const Host *h);
+int host_prompt_on_pane(const Host *h, const ServicePane *p);
+int host_prompt_owned_by_view(const Host *h, const char *view);
+void host_prompt_owner_sync(Host *h);
+int host_prompt_draft_sync(Host *h, int clear);
+void host_prompt_drafts_restore(Host *h);
 int host_execute_scroll_by(Host *h, int delta, const char *source);
 int host_execute_hit_at(Host *h, double lx, double ly,
                                int *out_index);

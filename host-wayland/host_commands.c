@@ -752,7 +752,9 @@ int host_prompt_panel_shift_rows(const Host *h, const ServicePane *p) {
     v = service_client_view(h->svc);
     if (v && v->n_panes > 0) {
       ap = service_active_pane(v);
-      if (!p || p != ap)
+      if (!p)
+        p = ap;
+      if (!p || !host_prompt_on_pane(h, p))
         return 0;
     }
     else if (p)
@@ -901,10 +903,10 @@ static void host_prompt_panel_icon_build(const Host *h, int *kind,
 }
 
 
-int host_prompt_panel_geom(Host *h, int win_w, int win_h,
-                           HostPromptPanelGeom *g) {
+int host_prompt_panel_geom_for_pane(Host *h, const ServicePane *p,
+                                    int win_w, int win_h,
+                                    HostPromptPanelGeom *g) {
   const ServiceView *v = NULL;
-  const ServicePane *p = NULL;
   int s;
   int line_h;
   int margin;
@@ -921,6 +923,17 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
 
   if (!h || !g || !host_prompt_panel_kind(h))
     return 0;
+  if (h->svc) {
+    v = service_client_view(h->svc);
+    if (v && v->n_panes > 0) {
+      if (!p || !host_prompt_on_pane(h, p))
+        return 0;
+    }
+    else if (p)
+      return 0;
+  }
+  else if (p)
+    return 0;
   if (win_w <= 0)
     win_w = h->width * (h->scale > 0 ? h->scale : 1);
   if (win_h <= 0)
@@ -934,8 +947,6 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
   g->pane_index = -1;
   if (h->svc) {
     v = service_client_view(h->svc);
-    if (v && v->n_panes > 0)
-      p = service_active_pane(v);
   }
   if (p) {
     if (p->cols <= 0 || p->rows <= 0 || h->cell_w <= 0.0)
@@ -1305,6 +1316,20 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
   }
   g->valid = 1;
   return 1;
+}
+
+
+int host_prompt_panel_geom(Host *h, int win_w, int win_h,
+                           HostPromptPanelGeom *g) {
+  const ServicePane *p = NULL;
+
+  if (h && h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    if (v && v->n_panes > 0)
+      p = service_active_pane(v);
+  }
+  return host_prompt_panel_geom_for_pane(h, p, win_w, win_h, g);
 }
 
 
@@ -4993,7 +5018,7 @@ static int host_code_yesno_action(Host *h, const ServiceViewEntry *e, int yes,
   if (e->session_id && e->session_id[0])
     snprintf(session, sizeof(session), "%s", e->session_id);
   /* Bred promptOpen(codeBuf): an open Code prompt/steer owns the send. */
-  if (h->host_prompt_active &&
+  if (host_prompt_owned_by_view(h, e->id) &&
       (strcmp(h->host_prompt_kind, "code-prompt") == 0 ||
        strcmp(h->host_prompt_kind, "code-steer") == 0))
     return host_code_yesno_block(h, session, src, "prompt_open",
@@ -6272,7 +6297,7 @@ int host_question_ui_key_edit(Host *h, const ServiceViewEntry *e,
 int host_question_ui_custom_key(Host *h, const char *seq) {
   const ServiceViewEntry *e;
 
-  if (!h || !h->svc || h->host_prompt_active || !seq || !seq[0])
+  if (!h || !h->svc || host_prompt_focused(h) || !seq || !seq[0])
     return 0;
   e = host_focused_entry(h);
   if (!e || !host_entry_is_code(e))
@@ -8005,8 +8030,7 @@ static HostCmdResult host_cmd_goto_line(Host *h, const char *arg) {
   (void)arg;
   if (!h)
     return HOST_CMD_CONTEXT;
-  if (h->host_prompt_active ||
-      (host_special_on_active_pane(h) &&
+  if ((host_special_on_active_pane(h) &&
        (host_options_active(h) || host_buffers_active(h) ||
         host_describe_active(h) || host_about_active(h) ||
         host_describe_command_active(h) ||
@@ -9934,49 +9958,61 @@ int host_close_buffer_ui_target(Host *h, const char *source,
   if (!h)
     return 0;
   if (h->host_prompt_active) {
-    char pkind[96];
-    int code_prompt = strcmp(h->host_prompt_kind, "code-prompt") == 0 ||
-                      strcmp(h->host_prompt_kind, "code-steer") == 0;
-
-    snprintf(pkind, sizeof(pkind), "%s",
-             h->host_prompt_kind[0] ? h->host_prompt_kind : "prompt");
-    if (code_prompt && h->svc) {
-      const ServiceView *cv = service_client_view(h->svc);
+    if (!host_prompt_is_yesno(h->host_prompt_kind) &&
+        !host_quit_kind(h->host_prompt_kind)) {
+      char pkind[96];
+      const ServiceView *cv = h->svc ? service_client_view(h->svc) : NULL;
       const ServiceViewEntry *ce = NULL;
       char view_id[160];
       char safe[256];
 
+      snprintf(pkind, sizeof(pkind), "%s",
+               h->host_prompt_kind[0] ? h->host_prompt_kind : "prompt");
       view_id[0] = '\0';
       safe[0] = '\0';
-      if (h->host_prompt_view[0]) {
+      if (h->host_prompt_owner[0])
+        snprintf(view_id, sizeof(view_id), "%s", h->host_prompt_owner);
+      if (!view_id[0] && h->host_prompt_view[0])
         snprintf(view_id, sizeof(view_id), "%s", h->host_prompt_view);
-        if (cv)
-          ce = service_view_find_entry(cv, view_id);
-      }
-      if (!view_id[0]) {
-        ce = host_find_code_entry(h, NULL, NULL, 0, NULL, 0);
+      if (cv && view_id[0])
+        ce = service_view_find_entry(cv, view_id);
+      if (!view_id[0] && cv) {
+        ce = service_active_entry(cv);
         if (ce && ce->id && ce->id[0])
           snprintf(view_id, sizeof(view_id), "%s", ce->id);
       }
       if (ce)
         host_close_buffer_safe_target(
             ce->title && ce->title[0] ? ce->title : "", safe, sizeof(safe));
-      /* The Code prompt/steer panel belongs to the Code buffer, so C-x k
-       * closes that buffer (and its prompt) instead of only dismissing the
-       * prompt as if it were a separate buffer. */
+      /* A prompt is part of its owner buffer: C-x k closes that buffer and
+       * takes the prompt with it, just like closing any other buffer. */
       host_prompt_clear(h, "cancel");
-      if (view_id[0]) {
+      if (h->svc && view_id[0]) {
         (void)host_close_buffer_send(h, view_id, safe, source, action, "none");
         return 1;
       }
+      if (!h->svc && h->core) {
+        host_close_buffer_result_log(h, "close", source, action, "none",
+                                     "core", "core", 0, 0,
+                                     "not_closable", 1);
+        return 0;
+      }
+      (void)pkind;
       h->redraw_needed = 1;
       return 1;
     }
-    host_close_buffer_result_log(h, "close", source, action, "none", "prompt",
-                                 pkind, 1, 1, "closed_prompt", 0);
-    host_prompt_clear(h, "cancel");
-    h->redraw_needed = 1;
-    return 1;
+    {
+      char pkind[96];
+
+      snprintf(pkind, sizeof(pkind), "%s",
+               h->host_prompt_kind[0] ? h->host_prompt_kind : "prompt");
+      host_close_buffer_result_log(h, "close", source, action, "none",
+                                   "prompt", pkind, 1, 1,
+                                   "closed_prompt", 0);
+      host_prompt_clear(h, "cancel");
+      h->redraw_needed = 1;
+      return 1;
+    }
   }
   if (host_utility_on_active_pane(h)) {
     const char *ukind =
@@ -14161,7 +14197,7 @@ static int host_context_click_target(Host *h, const ServiceView *v,
   cell_w = (int)llround(h->cell_w);
   cell_row = (by - h->content_top) / line_h;
   content_start = p->y + host_pane_modeline_rows(h, p);
-  if (host_prompt_panel_kind(h) && p == service_active_pane(v) &&
+  if (host_prompt_panel_kind(h) && host_prompt_on_pane(h, p) &&
       !host_prompt_panel_bottom_kind(h))
     content_start += host_prompt_panel_shift_rows(h, p);
   line = p->first_line + (cell_row - content_start);
@@ -16709,7 +16745,7 @@ static int host_profile_binding_matches_surface(
 static const char *host_profile_binding_live_surface(const Host *h) {
   if (!h)
     return "";
-  if (h->host_prompt_active || host_context_menu_active(h) ||
+  if (host_prompt_focused(h) || host_context_menu_active(h) ||
       h->proc_detail_open || h->proc_log_open)
     return "";
   if (h->svc) {

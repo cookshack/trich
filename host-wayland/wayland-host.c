@@ -1158,6 +1158,7 @@ int host_pump_service(Host *h, int timeout_ms, int wait_idle) {
       host_context_menu_validate(h);
     if (host_special_suppress_close(h) == 0)
       host_special_sync_ui(h);
+    host_prompt_owner_sync(h);
     view_updated = 1;
     host_pending_check_context(h);
     host_log_service_view(h);
@@ -6127,6 +6128,7 @@ static int init_service_client(Host *h) {
   fflush(stdout);
   if (host_pump_service(h, 0, 0) != 0)
     return -1;
+  host_prompt_drafts_restore(h);
   {
     int k;
 

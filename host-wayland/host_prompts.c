@@ -3759,22 +3759,56 @@ static size_t host_prompt_panel_click_offset(const char *text, size_t len,
 }
 
 
-static int host_prompt_panel_hit_row(Host *h, double lx, double ly,
-                                     HostPromptPanelGeom *g, int *out_urow) {
+static int host_prompt_panel_hit_pane(Host *h, double lx, double ly,
+                                       HostPromptPanelGeom *g,
+                                       int *out_urow,
+                                       const ServicePane **out_pane) {
   int s;
   int bx, by;
   int line_h;
+  int win_w;
+  int win_h;
 
-  if (!host_prompt_panel_geom(h, h->width * (h->scale > 0 ? h->scale : 1),
-                              h->height * (h->scale > 0 ? h->scale : 1), g))
-    return 0;
-  s = h->scale > 0 ? h->scale : 1;
-  bx = (int)floor(lx * (double)s);
-  by = (int)floor(ly * (double)s);
+  if (out_pane)
+    *out_pane = NULL;
   if (out_urow)
     *out_urow = -1;
-  if (bx < g->pane_x0 || bx >= g->pane_x1 ||
-      by < g->pane_y0 || by >= g->pane_y1)
+  if (!h || !host_prompt_panel_kind(h))
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  win_w = h->width * s;
+  win_h = h->height * s;
+  bx = (int)floor(lx * (double)s);
+  by = (int)floor(ly * (double)s);
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    int i;
+
+    if (!v || v->n_panes <= 0)
+      return 0;
+    for (i = 0; i < v->n_panes; i++) {
+      const ServicePane *p = &v->panes[i];
+
+      if (!host_prompt_on_pane(h, p))
+        continue;
+      if (!host_prompt_panel_geom_for_pane(h, p, win_w, win_h, g))
+        continue;
+      if (bx < g->pane_x0 || bx >= g->pane_x1 ||
+          by < g->pane_y0 || by >= g->pane_y1)
+        continue;
+      if (bx < g->x0 || bx >= g->x1 || by < g->y0 || by >= g->y1)
+        continue;
+      line_h = g->line_h > 0 ? g->line_h : 1;
+      if (by >= g->under_y0 && by < g->under_y1 && g->under_rows > 0 &&
+          out_urow)
+        *out_urow = (by - g->under_y0) / line_h;
+      if (out_pane)
+        *out_pane = p;
+      return 1;
+    }
+    return 0;
+  }
+  if (!host_prompt_panel_geom_for_pane(h, NULL, win_w, win_h, g))
     return 0;
   if (bx < g->x0 || bx >= g->x1 || by < g->y0 || by >= g->y1)
     return 0;
@@ -3792,8 +3826,8 @@ int host_prompt_panel_cursor_hit(Host *h, double lx, double ly) {
 
   if (!host_prompt_panel_kind(h))
     return -1;
-  if (!host_prompt_panel_hit_row(h, lx, ly, &g, &urow))
-    return 0;
+  if (!host_prompt_panel_hit_pane(h, lx, ly, &g, &urow, NULL))
+    return -1;
   if (g.input_rows > 0 && ly * (h->scale > 0 ? h->scale : 1) >= g.input_y0 &&
       ly * (h->scale > 0 ? h->scale : 1) < g.input_y1 &&
       lx * (h->scale > 0 ? h->scale : 1) >= g.input_x0 &&
@@ -3827,14 +3861,64 @@ int host_prompt_panel_pointer_click(Host *h, double lx, double ly) {
   int line_h;
   int prow;
   const char *kind;
+  const ServicePane *hit_pane = NULL;
 
   if (!host_prompt_panel_kind(h))
     return 0;
   kind = h->host_prompt_kind;
   s = h->scale > 0 ? h->scale : 1;
-  if (!host_prompt_panel_hit_row(h, lx, ly, &g, &urow)) {
+  if (!host_prompt_panel_hit_pane(h, lx, ly, &g, &urow, &hit_pane)) {
+    if (h->svc) {
+      const ServiceView *sv = service_client_view(h->svc);
+      int bx = (int)floor(lx * (double)s);
+      int by = (int)floor(ly * (double)s);
+      int i;
+      int in_owner = 0;
+      int in_pane = 0;
+
+      if (sv) {
+        for (i = 0; i < sv->n_panes; i++) {
+          const ServicePane *p = &sv->panes[i];
+          int px0, px1, py0, py1;
+
+          px0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+          px1 = h->margin_px +
+                (int)llround((double)(p->x + p->cols) * h->cell_w);
+          py0 = h->content_top + p->y * h->line_h;
+          py1 = h->content_top + (p->y + p->rows) * h->line_h;
+          if (bx >= px0 && bx < px1 && by >= py0 && by < py1) {
+            in_pane = 1;
+            if (host_prompt_on_pane(h, p))
+              in_owner = 1;
+          }
+        }
+      }
+      if (in_owner) {
+        host_prompt_pointer_log(kind, "noop", -1, -1, 0, "outside");
+        return 1;
+      }
+      if (!in_pane && host_prompt_focused(h)) {
+        host_prompt_pointer_log(kind, "noop", -1, -1, 0, "outside");
+        return 0;
+      }
+      return 0;
+    }
     host_prompt_pointer_log(kind, "noop", -1, -1, 0, "outside");
     return 1;
+  }
+  if (h->svc && hit_pane && hit_pane->id && hit_pane->id[0]) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServicePane *ap = v ? service_active_pane(v) : NULL;
+
+    if (ap != hit_pane) {
+      char eid[128];
+      char fields[256];
+
+      if (json_escape_string(hit_pane->id, eid, sizeof(eid)) == 0) {
+        snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", eid);
+        (void)host_send_window_request(h, "focus", fields);
+      }
+    }
   }
   bx = (int)floor(lx * (double)s);
   by = (int)floor(ly * (double)s);
@@ -3936,7 +4020,8 @@ int host_prompt_overlay_pointer_click(Host *h, double lx, double ly) {
   const char *kind;
   int idx;
 
-  if (!host_prompt_overlay_hit_at(h, lx, ly, &hit))
+  if (!host_prompt_focused(h) ||
+      !host_prompt_overlay_hit_at(h, lx, ly, &hit))
     return 0;
   kind = hit.kind;
   if (!hit.clickable) {
@@ -4132,6 +4217,8 @@ static void host_prompt_reset(Host *h) {
   h->host_prompt_target[0] = '\0';
   h->host_prompt_view[0] = '\0';
   h->host_prompt_pane[0] = '\0';
+  h->host_prompt_owner[0] = '\0';
+  h->host_prompt_owner_core = 0;
   h->host_prompt_session[0] = '\0';
   h->host_prompt_dir[0] = '\0';
   h->host_prompt_text[0] = '\0';
@@ -5558,6 +5645,245 @@ static void host_open_at_point_detect(Host *h, HostOpenAtPoint *r) {
   (void)truncated;
 }
 
+int host_prompt_focused(const Host *h) {
+  const ServiceView *v;
+  const ServicePane *p;
+
+  if (!h || !h->host_prompt_active)
+    return 0;
+  if (h->svc) {
+    if (h->host_prompt_owner_core || !h->host_prompt_owner[0])
+      return 0;
+    v = service_client_view(h->svc);
+    if (!v || v->n_panes <= 0)
+      return 0;
+    p = service_active_pane(v);
+    return p && p->view && strcmp(p->view, h->host_prompt_owner) == 0;
+  }
+  return h->host_prompt_owner_core || !h->core;
+}
+
+int host_prompt_on_pane(const Host *h, const ServicePane *p) {
+  if (!h || !h->host_prompt_active || !p)
+    return 0;
+  if (!h->svc)
+    return h->host_prompt_owner_core || !h->host_prompt_owner[0];
+  if (h->host_prompt_owner_core)
+    return 0;
+  if (h->host_prompt_owner[0])
+    return p->view && strcmp(p->view, h->host_prompt_owner) == 0;
+  {
+    const ServiceView *v = service_client_view(h->svc);
+
+    return v && p == service_active_pane(v);
+  }
+}
+
+int host_prompt_owned_by_view(const Host *h, const char *view) {
+  if (!h || !h->host_prompt_active)
+    return 0;
+  if (!h->svc)
+    return h->host_prompt_owner_core || !h->host_prompt_owner[0];
+  if (h->host_prompt_owner_core)
+    return 0;
+  if (h->host_prompt_owner[0])
+    return view && strcmp(view, h->host_prompt_owner) == 0;
+  {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServicePane *p = v ? service_active_pane(v) : NULL;
+
+    return p && p->view && view && strcmp(p->view, view) == 0;
+  }
+}
+
+void host_prompt_owner_sync(Host *h) {
+  const ServiceView *v;
+
+  if (!h || !h->host_prompt_active || !h->svc || h->host_prompt_owner_core)
+    return;
+  if (!h->host_prompt_owner[0])
+    return;
+  v = service_client_view(h->svc);
+  if (!v)
+    return;
+  if (!service_view_find_entry(v, h->host_prompt_owner)) {
+    printf("info host_prompt action=owner_closed kind=%s owner_present=0 "
+           "no_mutation=1\n", h->host_prompt_kind);
+    fflush(stdout);
+    host_prompt_clear(h, "owner_closed");
+  }
+}
+
+static int host_prompt_draft_kind_ok(const char *kind) {
+  if (!kind)
+    return 0;
+  return strcmp(kind, "compile") == 0 || strcmp(kind, "shell") == 0 ||
+         strcmp(kind, "open-file") == 0 || strcmp(kind, "open-dir") == 0 ||
+         strcmp(kind, "save-as") == 0 || strcmp(kind, "dir-create") == 0 ||
+         strcmp(kind, "dir-mkdir") == 0 || strcmp(kind, "dir-rename") == 0 ||
+         strcmp(kind, "dir-copy") == 0 || strcmp(kind, "dir-filter") == 0 ||
+         strcmp(kind, "dir-chmod") == 0 || strcmp(kind, "dir-link") == 0 ||
+         strcmp(kind, "code-prompt") == 0 || strcmp(kind, "code-steer") == 0 ||
+         strcmp(kind, "code-new") == 0 || strcmp(kind, "top-filter") == 0 ||
+         strcmp(kind, "code-sessions-search") == 0 ||
+         strcmp(kind, "man-query") == 0 || strcmp(kind, "apt-search") == 0 ||
+         strcmp(kind, "search-query") == 0 ||
+         strcmp(kind, "search-path") == 0 ||
+         strcmp(kind, "vc-log-search") == 0 ||
+         strcmp(kind, "spell-check") == 0 ||
+         strcmp(kind, "question-answer") == 0;
+}
+
+static int host_prompt_draft_send(Host *h, const char *action,
+                                  const char *view, const char *kind,
+                                  const char *text, size_t cursor) {
+  char ev_view[256];
+  char ev_kind[128];
+  char ev_text[12288];
+  char fields[13000];
+
+  if (!h || !h->svc || !action || !view || !view[0])
+    return 0;
+  if (json_escape_string(view, ev_view, sizeof(ev_view)) != 0)
+    return 0;
+  if (strcmp(action, "clear") == 0) {
+    snprintf(fields, sizeof(fields), "\"action\":\"clear\",\"view\":\"%s\"",
+             ev_view);
+  }
+  else {
+    if (!kind || !kind[0] || !text)
+      return 0;
+    if (json_escape_string(kind, ev_kind, sizeof(ev_kind)) != 0 ||
+        json_escape_string(text, ev_text, sizeof(ev_text)) != 0)
+      return 0;
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"set\",\"view\":\"%s\",\"kind\":\"%s\","
+             "\"text\":\"%s\",\"cursor\":%zu",
+             ev_view, ev_kind, ev_text, cursor);
+  }
+  if (strcmp(action, "set") == 0 || strcmp(action, "clear") == 0) {
+    char line[16384];
+    int id = service_client_next_id(h->svc);
+    int n = snprintf(line, sizeof(line),
+                     "{\"v\":1,\"id\":\"w%d\",\"op\":\"window-prompt\",%s,"
+                     "\"source\":\"window\",\"actor\":\"window\"}",
+                     id, fields);
+
+    if (n < 0 || (size_t)n >= sizeof(line))
+      return 0;
+    return service_client_send_request(h->svc, line) == 0;
+  }
+  return host_send_window_request(h, "window-prompt", fields);
+}
+
+int host_prompt_draft_sync(Host *h, int clear) {
+  if (!h || !h->svc || !h->host_prompt_active || h->host_prompt_restoring)
+    return 0;
+  if (h->host_prompt_owner_core || !h->host_prompt_owner[0])
+    return 0;
+  if (!host_prompt_draft_kind_ok(h->host_prompt_kind))
+    return 0;
+  if (clear)
+    return host_prompt_draft_send(h, "clear", h->host_prompt_owner, NULL, NULL,
+                                  0);
+  return host_prompt_draft_send(h, "set", h->host_prompt_owner,
+                                h->host_prompt_kind, h->host_prompt_text,
+                                h->host_prompt_cursor);
+}
+
+static void host_prompt_draft_clear_owner(Host *h, const char *view) {
+  if (!h || !h->svc || !view || !view[0])
+    return;
+  (void)host_prompt_draft_send(h, "clear", view, NULL, NULL, 0);
+}
+
+void host_prompt_drafts_restore(Host *h) {
+  const ServiceView *v;
+  int n;
+  int i;
+  int restored = 0;
+  int skipped = 0;
+
+  if (!h || !h->svc || h->host_prompt_active)
+    return;
+  v = service_client_view(h->svc);
+  n = service_client_last_window_prompt_count(h->svc);
+  if (n <= 0 || !v)
+    return;
+  for (i = 0; i < n; i++) {
+    const ServiceWindowPrompt *wp =
+        service_client_last_window_prompt_at(h->svc, i);
+    const ServiceViewEntry *ae = NULL;
+    const char *sess = "";
+    size_t len;
+    size_t cursor;
+    char text[sizeof(h->host_prompt_text)];
+    int saved_restoring;
+
+    if (!wp || !wp->view || !wp->kind || !wp->text)
+      continue;
+    if (!host_prompt_draft_kind_ok(wp->kind)) {
+      skipped++;
+      continue;
+    }
+    ae = service_view_find_entry(v, wp->view);
+    if (!ae) {
+      skipped++;
+      continue;
+    }
+    if (restored) {
+      skipped++;
+      continue;
+    }
+    snprintf(text, sizeof(text), "%s", wp->text);
+    len = strlen(text);
+    cursor = wp->cursor < 0 ? 0 : (size_t)wp->cursor;
+    if (cursor > len)
+      cursor = len;
+    if (ae->session_id && ae->session_id[0])
+      sess = ae->session_id;
+    saved_restoring = h->host_prompt_restoring;
+    h->host_prompt_restoring = 1;
+    host_prompt_open(h, wp->kind,
+                     (strcmp(wp->kind, "code-prompt") == 0 ||
+                      strcmp(wp->kind, "code-steer") == 0) ? sess : "",
+                     wp->view,
+                     (strcmp(wp->kind, "code-prompt") == 0 ||
+                      strcmp(wp->kind, "code-steer") == 0) ? sess : "",
+                     text);
+    if (h->host_prompt_active) {
+      host_prompt_set_text(h, text, cursor);
+      if (strcmp(wp->kind, "compile") == 0 ||
+          strcmp(wp->kind, "shell") == 0 ||
+          strcmp(wp->kind, "open-file") == 0 ||
+          strcmp(wp->kind, "open-dir") == 0 ||
+          strcmp(wp->kind, "save-as") == 0) {
+        char dir[sizeof(h->host_prompt_dir)];
+
+        dir[0] = '\0';
+        if (host_entry_current_dir(h, ae, dir, sizeof(dir)) && dir[0])
+          snprintf(h->host_prompt_dir, sizeof(h->host_prompt_dir), "%s", dir);
+      }
+      h->host_prompt_restoring = saved_restoring;
+      printf("info host_prompt_restore count=%d restored=1 skipped=0 "
+             "kind=%s view=%s cursor=%zu\n",
+             n, h->host_prompt_kind, h->host_prompt_owner,
+             h->host_prompt_cursor);
+      fflush(stdout);
+      restored = 1;
+    }
+    else
+      h->host_prompt_restoring = saved_restoring;
+  }
+  if (!restored && skipped > 0) {
+    printf("info host_prompt_restore count=%d restored=0 skipped=%d\n", n,
+           skipped);
+    fflush(stdout);
+  }
+  if (restored)
+    h->redraw_needed = 1;
+}
+
 void host_prompt_clear(Host *h, const char *event) {
   int was_execute;
   int was_describe_command;
@@ -5667,6 +5993,9 @@ void host_prompt_clear(Host *h, const char *event) {
     (void)host_workspace_symbol_closing(h, event);
   else if (strcmp(h->host_prompt_kind, "references-list") == 0)
     (void)host_references_closing(h, event);
+  if (h->host_prompt_active && !h->host_prompt_restoring &&
+      h->host_prompt_owner[0] && host_prompt_draft_kind_ok(h->host_prompt_kind))
+    host_prompt_draft_clear_owner(h, h->host_prompt_owner);
   host_prompt_reset(h);
   host_code_new_sync_ui(h);
   h->redraw_needed = 1;
@@ -5682,6 +6011,9 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
    * stale quit metadata so close-buffer and other prompts can never inherit a
    * quit message/list or restart/source/keyseq. Quit prompt openers populate
    * host_quit_* before calling here, so preserve those fields for quit kinds. */
+  if (h->host_prompt_active && h->host_prompt_owner[0] &&
+      !h->host_prompt_restoring && host_prompt_draft_kind_ok(kind))
+    host_prompt_draft_clear_owner(h, h->host_prompt_owner);
   if (h->host_prompt_active && host_quit_kind(h->host_prompt_kind) &&
       !host_quit_kind(kind))
     host_prompt_clear(h, "cancel");
@@ -5713,6 +6045,22 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
   h->host_prompt_dir[0] = '\0';
   h->host_prompt_code_initial = 0;
   h->host_prompt_active = 1;
+  h->host_prompt_owner[0] = '\0';
+  h->host_prompt_owner_core = 0;
+  if (h->svc) {
+    const ServiceView *sv = service_client_view(h->svc);
+    const ServiceViewEntry *oe = NULL;
+
+    if (sv && view && view[0] && service_view_find_entry(sv, view))
+      oe = service_view_find_entry(sv, view);
+    else if (sv)
+      oe = service_active_entry(sv);
+    if (oe && oe->id && oe->id[0])
+      snprintf(h->host_prompt_owner, sizeof(h->host_prompt_owner), "%s",
+               oe->id);
+  }
+  else
+    h->host_prompt_owner_core = 1;
   if (host_prompt_is_code_kind(h)) {
     char (*hist)[HOST_CODE_HISTORY_TEXT_CAP];
     int initial = 0;
@@ -5832,6 +6180,8 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
            strcmp(h->host_prompt_kind, "save-as-overwrite") == 0 ||
            strcmp(h->host_prompt_kind, "save-overwrite") == 0)
     host_current_dir_log(h, h->host_prompt_kind, "host", "open");
+  if (!h->host_prompt_restoring)
+    (void)host_prompt_draft_sync(h, 0);
   h->redraw_needed = 1;
 }
 
@@ -7311,6 +7661,8 @@ void host_prompt_set_text(Host *h, const char *text, size_t cursor) {
     (void)host_prompt_editor_init(h, h->host_prompt_text, cursor);
   else
     host_prompt_editor_apply_text(h, h->host_prompt_text, cursor);
+  if (h->host_prompt_active && !h->host_prompt_restoring)
+    (void)host_prompt_draft_sync(h, 0);
 }
 
 
@@ -7434,6 +7786,8 @@ static void host_prompt_editor_after(Host *h, const HostPromptEditorSnap *old) {
     if (h->code_new_editing && !h->host_prompt_active)
       host_code_new_push_state(h, "edit");
     h->redraw_needed = 1;
+    if (host_prompt_draft_kind_ok(h->host_prompt_kind))
+      (void)host_prompt_draft_sync(h, 0);
   }
 }
 

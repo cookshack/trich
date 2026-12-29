@@ -88,7 +88,8 @@ func opAllowsRole(role, op string) bool {
 		"shell-error", "workspace-search", "workspace-search-cancel", "search-open", "samples-open",
 		"goto-home", "goto-definition", "symbol-at-point", "definition",
 		"references", "workspace-symbol", "symbol-cancel",
-		"markdown", "markdown-link", "builtin", "docker", "apt", "compare":
+		"markdown", "markdown-link", "builtin", "docker", "apt", "compare",
+		"window-prompt":
 		return rank >= 2
 	case "lifecycle", "quit", "restore-save":
 		return rank >= 3
@@ -519,6 +520,7 @@ type contextService struct {
 	restoreLoaded          bool
 	restoreSkipped         bool
 	restoreSalvage         restoreSalvageReport
+	windowPrompts          map[string]restorePromptDraft
 	reattachDelay          time.Duration
 	reattachTimeout        time.Duration
 	dirAsyncReady          bool
@@ -1815,7 +1817,7 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		"workspace-search", "workspace-search-cancel", "search-open",
 		"man", "man-cancel", "vc", "vc-cancel", "samples-open", "goto-home", "goto-definition",
 		"symbol-at-point", "definition", "references", "workspace-symbol", "symbol-cancel",
-		"top", "processes", "cuts", "insert-cut", "markdown", "markdown-link", "builtin", "docker", "apt", "compare":
+		"top", "processes", "cuts", "insert-cut", "markdown", "markdown-link", "builtin", "docker", "apt", "compare", "window-prompt":
 		if !opAllowsRole(s.cur.role, op) {
 			s.respondError(id, "capability_denied",
 				fmt.Sprintf("role %q cannot use op %q", s.cur.role, op), audit,
@@ -1866,7 +1868,11 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		v := s.buildServiceViewModeFor(windowed, granted)
 		vJSON := jsonValueBytes(v)
 		v.encodedView = &encodedViewCache{data: vJSON}
-		s.respond(id, map[string]any{"ok": true, "view": v}, audit)
+		fields := map[string]any{"ok": true, "view": v}
+		if audit != nil && audit.Source == "window" && audit.Actor == "window" && len(s.windowPrompts) > 0 {
+			fields["window_prompts"] = s.windowPromptsSlice()
+		}
+		s.respond(id, fields, audit)
 	case "view-range":
 		s.handleViewRange(req, id, audit)
 	case "view-point":
@@ -2060,6 +2066,8 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		s.handleCodeConfigOp(req, id, audit)
 	case "attention":
 		s.handleAttentionOp(req, id, audit)
+	case "window-prompt":
+		s.handleWindowPromptOp(req, id, audit)
 	case "shell-run":
 		s.handleShellRun(req, id, audit)
 	case "shell-interrupt":

@@ -1462,7 +1462,13 @@ M5 host cockpit (M5-T3, pure service client):
   the top-right toolbar shows an attention icon next to Calendar while
   attention is pending and clicking it opens the attention overview
   buffer (`attention show`).
-- Transient host prompt (window-owned UI only; ordinary prompts render in the
+- Host prompt (buffer-owned window UI; prompt state is attached to the owner
+  buffer/view ID rather than a pane or the whole window: every pane showing that
+  buffer renders the same prompt, edits are shared across panes, splitting the
+  same Code buffer opens/shows the prompt in both panes, burying/switching back
+  keeps it attached, focusing another pane/buffer leaves it open while that
+  buffer's keys/globals/scroll work normally, and `C-x k` closes the owner
+  buffer together with its prompt; ordinary prompts render in the
   top status line with clean visible labels such as `Open directory: ...` —
   no visible `Host prompt [kind]` debug prefix; log-safe `host_status` keeps
   the kind. Inline/nested prompts such as `goto-line` and y/n confirmations
@@ -1479,9 +1485,16 @@ M5 host cockpit (M5-T3, pure service client):
   `dir-chmod`, `dir-link`, `code-new` (with the container mount checklist
   below when container-backed), `question-answer`. Text-entry prompts are
   real editor-backed buffers (todo 087): each prompt open creates a
-  window-owned transient local slice `SliceCore` buffer with the prompt text,
-  freed on prompt close/host cleanup, never persisted/listed/restored and
-  never mutating the focused service/core buffer; editing keys and commands
+  host-owned local slice `SliceCore` editor with the prompt text, freed on
+  prompt close/host cleanup, never listed in Buffers or context/canonical
+  state and never mutating the focused service/core buffer by itself. Active
+  unsent text-entry prompt drafts are synced to the service through the
+  host-window-only `window-prompt` op and persisted in the 0600 restore file
+  (`window_prompts` keyed by owner view ID) so they rehydrate on window
+  attach after `restore-save` + service restart; submit/cancel/close-owner
+  clears the persisted draft, drafts are never included in state/view
+  snapshots/logs/agent responses, and old restore files without the additive
+  field load unchanged; editing keys and commands
   resolve through the shared slice core editor keymap/command dispatcher
   (`slice_key` plus additive edit commands mirrored in Go logic-go
   `editkeys.go`/`editops.go`), not a prompt-specific keymap, so prompts share
@@ -1613,7 +1626,9 @@ M5 host cockpit (M5-T3, pure service client):
   window-only bounded (16) per-session/per-kind draft; the next prompt for
   that session/kind restores it (Enter after `C-g` shows the typed text), and
   a successful submit clears the draft. Other prompt kinds still discard on
-  cancel, and drafts are never persisted, restored or logged. Each global
+  cancel; active unsent prompts are restored across `restore-save` restarts
+  through the host-window draft bridge, while canceled prompt text is never
+  restored or logged. Each global
   list persists across host restarts as one
   prompt per line (mode 0600): chat at
   `$XDG_STATE_HOME/trich/code-history` (fallback
@@ -3752,8 +3767,9 @@ kill ring in the Go core, bridged to the host's Wayland CLIPBOARD selection:
   just-yanked region; `C-x C-x` exchanges point/mark (preserving active or
   inactive selection state); `C-g`/Escape clears an active mark. `C-x u`/
   `C-x C-r`/`C-z`/`M-/` undo/redo preserve existing byte-exact save behavior.
-  Text-entry host prompts are backed by a window-owned transient slice editor
-  buffer sharing these semantics/keymap (todo 087; including `A-c`/`A-l`/
+  Text-entry host prompts are backed by a host-owned slice editor buffer
+  attached to the owner buffer/view and sharing these semantics/keymap
+  (todo 087; including `A-c`/`A-l`/
   `A-u`, `A-t`, `C-x t`, `C-q`, `A-d`/`A-Backspace` word deletes and `A-b`/
   `A-f` word motion) with a bounded per-prompt kill ring and host clipboard
   mirror sync; non-editable y/n confirms and list pickers do not use the

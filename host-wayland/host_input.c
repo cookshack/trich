@@ -1037,7 +1037,7 @@ int host_scroll_flush(Host *h) {
     dx = -AXIS_MAX_BURST_STEPS;
   printf("info pointer axis_flush dy=%d dx=%d\n", dy, dx);
   fflush(stdout);
-  if (h->host_prompt_active &&
+  if (host_prompt_focused(h) &&
       (strcmp(h->host_prompt_kind, "execute") == 0 ||
        strcmp(h->host_prompt_kind, "describe-command") == 0)) {
     if (dy != 0)
@@ -1062,7 +1062,7 @@ int host_scroll_flush(Host *h) {
   if ((h->svc && target &&
        host_utility_view_visible_on_pane(h, target)) ||
       (!h->svc && host_utility_on_active_pane(h))) {
-    if (!h->host_prompt_active) {
+    if (!host_prompt_focused(h)) {
       if (dy != 0) {
         if (host_describe_key_view_active(h))
           (void)host_describe_key_view_scroll_by(h, dy, "axis");
@@ -1555,7 +1555,7 @@ static void host_prompt_display_cleanup(const Host *h, char *s, size_t cap) {
   size_t i;
   size_t j;
 
-  if (!h || !s || cap == 0 || !h->host_prompt_active)
+  if (!h || !s || cap == 0 || !host_prompt_focused(h))
     return;
   open = strstr(s, "Host prompt [");
   if (!open)
@@ -1658,7 +1658,7 @@ static void host_pending_context_snapshot(const Host *h, char *out,
            "sprompt=%d:%s hprompt=%d:%s special=%d:%d echo=%d shrug=%d "
            "core=%s",
            h->svc ? 1 : 0, focus, pane, entry, kind, surface, sprompt,
-           sprompt_kind, h->host_prompt_active ? 1 : 0,
+           sprompt_kind, host_prompt_focused(h) ? 1 : 0,
            h->host_prompt_kind, h->special.active ? 1 : 0, h->special.kind,
            h->host_echo_kind, h->host_shrug_active, core_name);
 }
@@ -1738,7 +1738,7 @@ static int host_pending_status_visible(const Host *h) {
     return 0;
   if (h->host_shrug_active)
     return 0;
-  if (h->host_prompt_active)
+  if (host_prompt_focused(h))
     return 0;
   if (host_special_on_active_pane(h))
     return 0;
@@ -1793,19 +1793,19 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
   }
   /* Nested/inline prompts render inside the active pane (goto-line band and
    * y/n confirmation dialog); the top bar must not echo the same prompt. */
-  inline_prompt = h && h->host_prompt_active &&
+  inline_prompt = h && host_prompt_focused(h) &&
                   (host_prompt_inline_goto_line(h) ||
                    host_prompt_is_yesno(h->host_prompt_kind));
   /* Prominent editable prompts live in the pane-top panel, not the top-bar;
    * the visible status falls back to normal status/echo while the log-safe
    * status retains the diagnostic prompt line existing tests/telemetry use. */
-  panel_prompt = h && h->host_prompt_active && host_prompt_panel_kind(h);
+  panel_prompt = h && host_prompt_focused(h) && host_prompt_panel_kind(h);
   /* Execute/Describe-command overlays render their title/needle inside the
    * pane (modeline + overlay). The visible top bar keeps normal status/echo;
    * the log-safe diagnostic line is retained for existing telemetry. */
-  execute_prompt = h && h->host_prompt_active &&
+  execute_prompt = h && host_prompt_focused(h) &&
                    host_prompt_is_execute_picker(h);
-  if (h->host_prompt_active && !(panel_prompt && log_safe == 0) &&
+  if (host_prompt_focused(h) && !(panel_prompt && log_safe == 0) &&
       strcmp(h->host_prompt_kind, "man-query") == 0) {
     char qbuf[1100];
     size_t used;
@@ -1825,7 +1825,7 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
     }
     return;
   }
-  if (h->host_prompt_active && !(panel_prompt && log_safe == 0) &&
+  if (host_prompt_focused(h) && !(panel_prompt && log_safe == 0) &&
       strcmp(h->host_prompt_kind, "vc-log-search") == 0) {
     char qbuf[1100];
     size_t used;
@@ -1846,7 +1846,7 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
     }
     return;
   }
-  if (h->host_prompt_active && !(panel_prompt && log_safe == 0) &&
+  if (host_prompt_focused(h) && !(panel_prompt && log_safe == 0) &&
       strcmp(h->host_prompt_kind, "search-query") == 0) {
     char qbuf[1100];
     size_t used;
@@ -1876,7 +1876,7 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
     }
     return;
   }
-  if (h->host_prompt_active && !(panel_prompt && log_safe == 0) &&
+  if (host_prompt_focused(h) && !(panel_prompt && log_safe == 0) &&
       strcmp(h->host_prompt_kind, "search-path") == 0) {
     size_t used;
 
@@ -1893,7 +1893,7 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
     }
     return;
   }
-  if (h->host_prompt_active &&
+  if (host_prompt_focused(h) &&
       strcmp(h->host_prompt_kind, "search-results") == 0) {
     const ServiceSearchResult *r = &h->search.result;
     const char *path = h->search.path[0] ? h->search.path : ".";
@@ -1959,7 +1959,7 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
     }
     return;
   }
-  if (h->host_prompt_active &&
+  if (host_prompt_focused(h) &&
       strcmp(h->host_prompt_kind, "describe-key") == 0) {
     if (h->host_prompt_text[0])
       snprintf(out, cap,
@@ -1974,19 +1974,19 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
     const ServiceView *v = service_client_view(h->svc);
     const ServiceViewEntry *ae = service_active_entry(v);
 
-    if (host_utility_on_active_pane(h) && !h->host_prompt_active) {
+    if (host_utility_on_active_pane(h) && !host_prompt_focused(h)) {
       if (log_safe && host_utility_status_text(h, out, cap, log_safe))
         return;
     }
     if (host_special_on_active_pane(h) && host_man_active(h) &&
-        !h->host_prompt_active) {
+        !host_prompt_focused(h)) {
       if (log_safe) {
         host_man_status_clean(h, out, cap, 0);
         return;
       }
     }
     if (host_special_on_active_pane(h) && host_vc_active(h) &&
-        !h->host_prompt_active) {
+        !host_prompt_focused(h)) {
       /* The VC pane modeline carries the status/title text; keep the
        * visible top echo bar free of duplicate status. Keep the log-safe
        * host_status diagnostic. */
@@ -1996,13 +1996,13 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
       }
     }
     if (host_special_on_active_pane(h) && host_docker_active(h) &&
-        !h->host_prompt_active) {
+        !host_prompt_focused(h)) {
       if (log_safe) {
         host_docker_status_text(h, out, cap, log_safe);
         return;
       }
     }
-    if (h->host_prompt_active && inline_prompt == 0 &&
+    if (host_prompt_focused(h) && inline_prompt == 0 &&
         !(panel_prompt && log_safe == 0) &&
         !(execute_prompt && log_safe == 0)) {
       size_t used;
@@ -2336,42 +2336,42 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
     host_status_append_window_degraded(h, ae, out, cap);
     return;
   }
-  if (host_utility_on_active_pane(h) && !h->host_prompt_active) {
+  if (host_utility_on_active_pane(h) && !host_prompt_focused(h)) {
     if (log_safe && host_utility_status_text(h, out, cap, log_safe))
       return;
     if (!log_safe)
       return;
   }
-  if (host_messages_active(h) && !h->host_prompt_active) {
+  if (host_messages_active(h) && !host_prompt_focused(h)) {
     if (log_safe)
       host_messages_status_text(h, out, cap, log_safe);
     return;
   }
-  if (host_attention_active(h) && !h->host_prompt_active) {
+  if (host_attention_active(h) && !host_prompt_focused(h)) {
     host_attention_status_text(h, out, cap, log_safe);
     return;
   }
-  if (host_describe_active(h) && !h->host_prompt_active) {
+  if (host_describe_active(h) && !host_prompt_focused(h)) {
     if (log_safe)
       host_describe_status_text(h, out, cap, log_safe);
     return;
   }
-  if (host_about_active(h) && !h->host_prompt_active) {
+  if (host_about_active(h) && !host_prompt_focused(h)) {
     if (log_safe)
       host_about_status_text(h, out, cap, log_safe);
     return;
   }
-  if (host_test_buf_active(h) && !h->host_prompt_active) {
+  if (host_test_buf_active(h) && !host_prompt_focused(h)) {
     if (log_safe)
       host_test_buf_status_text(h, out, cap, log_safe);
     return;
   }
-  if (host_describe_command_active(h) && !h->host_prompt_active) {
+  if (host_describe_command_active(h) && !host_prompt_focused(h)) {
     if (log_safe)
       host_describe_command_status_text(h, out, cap, log_safe);
     return;
   }
-  if (host_describe_bindings_active(h) && !h->host_prompt_active) {
+  if (host_describe_bindings_active(h) && !host_prompt_focused(h)) {
     if (log_safe)
       host_describe_bindings_status_text(h, out, cap, log_safe);
     return;
@@ -3014,7 +3014,7 @@ void draw_status(Host *h, ShmBuffer *b) {
 
   if (bar_bottom > b->h)
     bar_bottom = b->h;
-  if (h->host_prompt_active && !host_prompt_is_execute_picker(h)) {
+  if (host_prompt_focused(h) && !host_prompt_is_execute_picker(h)) {
     buf_fill_color(b, 0, bar_y, b->w, bar_bottom, pal->prompt_bg);
     if (bar_bottom - h->scale >= bar_y)
       buf_fill_color(b, 0, bar_bottom - h->scale, b->w, bar_bottom,
@@ -3042,7 +3042,7 @@ void draw_status(Host *h, ShmBuffer *b) {
   build_status(h, status, sizeof(status), 0);
   host_prompt_display_cleanup(h, status, sizeof(status));
   build_status(h, log_status, sizeof(log_status), 1);
-  if (h->host_describe_status[0] && !h->host_prompt_active &&
+  if (h->host_describe_status[0] && !host_prompt_focused(h) &&
       !host_describe_key_view_active(h)) {
     size_t used = strlen(status);
     size_t log_used = strlen(log_status);
@@ -3638,7 +3638,7 @@ static int host_key_global_prefix_token(const Host *h, const char *seq) {
    * as the VC prefix token for all service contexts (C-x v L/l/S/s/=/v/o...). */
   if (strcmp(seq, "C-x v") == 0 && h && h->svc)
     return 1;
-  if (h && h->svc && !h->host_prompt_active &&
+  if (h && h->svc && !host_prompt_focused(h) &&
       !host_special_on_active_pane((Host *)h) &&
       (strcmp(seq, "C-u") == 0 || strcmp(seq, "C-u C-x") == 0 ||
        strcmp(seq, "C-u C-x v") == 0))
@@ -3678,9 +3678,6 @@ static int host_key_core_known(const char *seq) {
 
 
 static int host_global_parent(Host *h, const char *key, const char *source) {
-  if (h->host_prompt_active &&
-      strcmp(h->host_prompt_kind, "describe-key") != 0)
-    host_prompt_clear(h, "cancel");
   if (!h->svc) {
     host_key_noop_log(h, key, "parent", "no_parent_context", source);
     return 1;
@@ -3694,9 +3691,6 @@ static int host_global_parent(Host *h, const char *key, const char *source) {
 
 
 static int host_global_bury(Host *h, const char *key, const char *source) {
-  if (h->host_prompt_active &&
-      strcmp(h->host_prompt_kind, "describe-key") != 0)
-    host_prompt_clear(h, "cancel");
   if (host_utility_on_active_pane(h)) {
     int kind = host_utility_active_kind(h);
 
@@ -3788,8 +3782,8 @@ static const HostGlobalKeyBinding host_global_keys[] = {
   { "C-x ]", "page forward", HOST_GKEY_NONE },
   { "C-x B", "history back", HOST_GKEY_NONE },
   { "C-x F", "history forward", HOST_GKEY_NONE },
-  { "C-o", "pane next or split",
-    HOST_GKEY_CANCEL_PROMPT | HOST_GKEY_LATE },
+  { "C-x G", "attention prev", HOST_GKEY_SPECIAL },
+  { "C-o", "pane next or split", HOST_GKEY_LATE },
   { "C-h k", "describe key", HOST_GKEY_SPECIAL },
   { "C-h a", "about", HOST_GKEY_SPECIAL },
   { "C-h C-a", "about", HOST_GKEY_SPECIAL },
@@ -3800,14 +3794,10 @@ static const HostGlobalKeyBinding host_global_keys[] = {
   { "C-h u", "man", HOST_GKEY_SPECIAL },
   { "A-x", "execute command", HOST_GKEY_SPECIAL },
   { "M-x", "execute command", HOST_GKEY_SPECIAL },
-  { "A-$", "spell check word at point",
-    HOST_GKEY_CANCEL_PROMPT | HOST_GKEY_LATE },
-  { "A-g e", "goto trich",
-    HOST_GKEY_CANCEL_PROMPT | HOST_GKEY_LATE },
-  { "A-g h", "goto home",
-    HOST_GKEY_CANCEL_PROMPT | HOST_GKEY_LATE },
-  { "A-g d", "goto definition",
-    HOST_GKEY_CANCEL_PROMPT | HOST_GKEY_LATE },
+  { "A-$", "spell check word at point", HOST_GKEY_LATE },
+  { "A-g e", "goto trich", HOST_GKEY_LATE },
+  { "A-g h", "goto home", HOST_GKEY_LATE },
+  { "A-g d", "goto definition", HOST_GKEY_LATE },
   { "A-g l", "goto line", HOST_GKEY_SPECIAL }
 };
 
@@ -3896,7 +3886,7 @@ static int host_global_key_apply(Host *h, const char *seq) {
     char cu_rest[160];
 
     if (host_cu_parse(seq, &cu_count, cu_rest, sizeof(cu_rest)) &&
-        !h->host_prompt_active && !host_special_on_active_pane(h)) {
+        !host_prompt_focused(h) && !host_special_on_active_pane(h)) {
       int guard = 0;
 
       /* Todo 159 Bred universal argument: C-u = 4, repeated C-u multiplies
@@ -4062,9 +4052,6 @@ static int host_global_key_apply(Host *h, const char *seq) {
     return 1;
   }
   if (strcmp(seq, "C-x A-b") == 0) {
-    if (h->host_prompt_active &&
-        strcmp(h->host_prompt_kind, "describe-key") != 0)
-      host_prompt_clear(h, "cancel");
     if (h->svc)
       (void)host_buffers_open(h, "key");
     else
@@ -4099,7 +4086,7 @@ static int host_global_key_apply(Host *h, const char *seq) {
     host_key_empty(h, seq, "key");
     return 1;
   }
-  if (strcmp(seq, "C-c") == 0 && h->host_prompt_active &&
+  if (strcmp(seq, "C-c") == 0 && host_prompt_focused(h) &&
       strcmp(h->host_prompt_kind, "search-query") == 0)
     return 0;
   if (host_key_global_prefix_token(h, seq)) {
@@ -4360,7 +4347,7 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
   }
 
   /* The describe-key prompt captures every key sequence verbatim. */
-  if (h->host_prompt_active &&
+  if (host_prompt_focused(h) &&
       strcmp(h->host_prompt_kind, "describe-key") == 0)
     return host_describe_key_input(h, key);
   if (h->visual_sel.press_pending)
@@ -4377,7 +4364,7 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
     host_visual_clear(h, "key");
   }
 
-  overlay_active = h->host_prompt_active || host_options_active(h) ||
+  overlay_active = host_prompt_focused(h) || host_options_active(h) ||
                    h->options.active || host_buffers_active(h) ||
                    host_search_active(h) || host_attention_active(h) ||
                    host_describe_active(h) || host_about_active(h) ||
@@ -4387,7 +4374,7 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
                    host_vc_active(h) || host_docker_active(h) ||
                    host_utility_on_active_pane(h);
   if (h->pending_prefix[0] != '\0' &&
-      h->host_prompt_active &&
+      host_prompt_focused(h) &&
       strcmp(h->host_prompt_kind, "describe-key") != 0 &&
       !host_prompt_is_yesno(h->host_prompt_kind) &&
       strcmp(h->pending_prefix, "C-h") == 0) {
@@ -4443,7 +4430,7 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
   /* Search-local keys bypass host clipboard/edit/shortcut interception and
    * go straight to the core/service search map (for example live C-w must
    * add a word, not trigger the host cut binding). */
-  if (!h->host_prompt_active && !host_special_on_active_pane(h) &&
+  if (!host_prompt_focused(h) && !host_special_on_active_pane(h) &&
       host_search_prompt_active(h) && host_search_key_local(key)) {
     if (h->svc)
       return host_resend_key_json(h, key);
@@ -4463,7 +4450,7 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
     return 1;
   if (host_question_ui_custom_key(h, key))
     return 1;
-  if (h->host_prompt_active) {
+  if (host_prompt_focused(h)) {
     if (host_key_seq_prefixed(h, key) &&
         !host_prompt_accepts_prefixed_key(h, key)) {
       host_key_empty(h, key, "key");
@@ -4795,7 +4782,7 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
     char esc[8192];
     char ev[8300];
 
-    if (h->host_prompt_active) {
+    if (host_prompt_focused(h)) {
       if (host_prompt_is_list_picker(h) && text && text[0] && !text[1]) {
         char tok[2];
 
@@ -5012,7 +4999,7 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
   }
   if (!h->core)
     return 0;
-  if (h->host_prompt_active) {
+  if (host_prompt_focused(h)) {
     if (host_prompt_is_list_picker(h) && text && text[0] && !text[1]) {
       char tok[2];
 
@@ -5602,7 +5589,7 @@ int handle_key_event(Host *h, uint32_t key, uint32_t state,
   }
   if (pressed) {
     if (ctrl && sym == XKB_KEY_q) {
-      if (h->host_prompt_active)
+      if (host_prompt_focused(h))
         (void)host_prompt_key(h, "C-q");
       else
         (void)host_quit_request_event(h, 0, "key", "C-q");
@@ -5619,7 +5606,7 @@ int handle_key_event(Host *h, uint32_t key, uint32_t state,
       }
     }
     else if (h->pending_prefix[0] == '\0' && token[0] != '\0' &&
-             strcmp(token, "Escape") == 0 && !h->host_prompt_active &&
+             strcmp(token, "Escape") == 0 && !host_prompt_focused(h) &&
              !host_prompt_active(h) && !host_buffers_active(h) &&
              !host_describe_active(h) && !host_about_active(h) &&
              !host_test_buf_active(h) &&
@@ -5643,7 +5630,7 @@ int handle_key_event(Host *h, uint32_t key, uint32_t state,
       if (plain_text && h->pending_prefix[0] == '\0') {
         /* Todo 107: active search_bar consumes printable chars before profile
          * key bindings (mapSearch lookup precedes regular Em.look). */
-        if (!(token[0] && !token[1] && !h->host_prompt_active &&
+        if (!(token[0] && !token[1] && !host_prompt_focused(h) &&
               !host_search_prompt_active(h) &&
               host_profile_binding_apply(h, token, "key")))
           host_apply_text_input(h, text);
@@ -6047,7 +6034,7 @@ static int host_pointer_target_at(Host *h, double lx, double ly, int drag,
       has_tabs = 0;
       (void)has_tabs;
       content_start = p->y + host_pane_modeline_rows(h, p);
-      if (host_prompt_panel_kind(h) && p == service_active_pane(v) &&
+      if (host_prompt_panel_kind(h) && host_prompt_on_pane(h, p) &&
           !host_prompt_panel_bottom_kind(h))
         content_start += host_prompt_panel_shift_rows(h, p);
       if (cell_row < content_start || cell_row >= p->y + p->rows)
@@ -6189,7 +6176,7 @@ static int host_pointer_target_at(Host *h, double lx, double ly, int drag,
 static int host_pointer_overlay_blocks(Host *h) {
   if (!h)
     return 1;
-  if (h->host_prompt_active || host_prompt_active(h))
+  if (host_prompt_focused(h) || host_prompt_active(h))
     return 1;
   if (h->options.active || host_options_active(h) ||
       host_buffers_active(h) || host_man_active(h) ||
@@ -7016,7 +7003,7 @@ static int host_builtin_scrollbar_pointer_at(Host *h, int bx, int by,
         content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
         if (content_y0 > y1)
           content_y0 = y1;
-        if (host_prompt_panel_kind(h) && p == service_active_pane(v)) {
+        if (host_prompt_panel_kind(h) && host_prompt_on_pane(h, p)) {
           int shift = host_prompt_panel_shift_rows(h, p);
 
           if (!host_prompt_panel_bottom_kind(h))
@@ -7391,7 +7378,7 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
       HostScrollbarGeom gv;
       HostScrollbarGeom gh;
 
-      if (host_utility_on_active_pane(h) && !h->host_prompt_active) {
+      if (host_utility_on_active_pane(h) && !host_prompt_focused(h)) {
         int scroll = 0;
 
         memset(&gv, 0, sizeof(gv));
@@ -7431,7 +7418,7 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
       return 0;
     }
   }
-  if (h->core && host_utility_on_active_pane(h) && !h->host_prompt_active) {
+  if (h->core && host_utility_on_active_pane(h) && !host_prompt_focused(h)) {
     int x0 = h->margin_px;
     int x1 = W - h->margin_px;
     int y0 = host_local_content_y0(h);
@@ -7609,11 +7596,11 @@ static void host_confirm_update_hover(Host *h, const char *source) {
 
   if (!h)
     return;
-  if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind))
+  if (host_prompt_focused(h) && host_prompt_is_yesno(h->host_prompt_kind))
     hit = host_confirm_dialog_hit(h, h->pointer_x, h->pointer_y);
   if (hit != h->host_prompt_confirm_hover) {
     h->host_prompt_confirm_hover = hit;
-    if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind)) {
+    if (host_prompt_focused(h) && host_prompt_is_yesno(h->host_prompt_kind)) {
       printf("info host_prompt_dialog_hover active=1 kind=%s hover=%s "
              "selected=%d source=%s event=hover\n",
              h->host_prompt_kind,
@@ -8233,12 +8220,12 @@ void host_pointer_middle_press(Host *h, uint32_t serial, uint32_t time,
                            "chrome_control", 1, src);
     return;
   }
-  if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind)) {
+  if (host_prompt_focused(h) && host_prompt_is_yesno(h->host_prompt_kind)) {
     host_middle_result_log(h, "noop", "prompt", "", "", 0, 0, 0, 0, 0,
                            "none", "prompt_yesno", 1, src);
     return;
   }
-  if (h->host_prompt_active) {
+  if (host_prompt_focused(h)) {
     if (host_prompt_paste_primary(h, src)) {
       host_middle_result_log(h, "paste", "prompt", "", "", 0, 0, 0, 1, 0,
                              "primary", "", 0, src);
@@ -8652,7 +8639,7 @@ static int host_code_pane_geom(Host *h, const ServiceView *v,
   content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
   if (content_y0 > y1)
     content_y0 = y1;
-  if (host_prompt_panel_kind(h) && p == service_active_pane(v)) {
+  if (host_prompt_panel_kind(h) && host_prompt_on_pane(h, p)) {
     int shift = host_prompt_panel_shift_rows(h, p);
 
     if (!host_prompt_panel_bottom_kind(h))
@@ -8661,7 +8648,7 @@ static int host_code_pane_geom(Host *h, const ServiceView *v,
     if (content_rows < 1)
       content_rows = 1;
   }
-  else if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
+  else if (host_prompt_focused(h) && host_prompt_is_yesno(h->host_prompt_kind) &&
       p == host_confirm_pane(h)) {
     int shift = host_confirm_shift_rows(h, p);
 
@@ -9459,7 +9446,7 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
       skip = 1;
     if (lx <= 6 || lx >= W - 6 || ly <= 6 || ly >= H - 6)
       skip = 1;
-    overlay = h->host_prompt_active || host_special_on_active_pane(h) ||
+    overlay = host_prompt_focused(h) || host_special_on_active_pane(h) ||
               host_utility_on_active_pane(h) || h->options.active ||
               host_options_active(h) || host_buffers_active(h) ||
               host_man_active(h) || host_vc_active(h) ||
@@ -9484,7 +9471,7 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
   }
   if (host_disk_popup_pointer_press(h, h->pointer_x, h->pointer_y, "pointer"))
     return;
-  if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind)) {
+  if (host_prompt_focused(h) && host_prompt_is_yesno(h->host_prompt_kind)) {
     int hit = host_confirm_dialog_hit(h, h->pointer_x, h->pointer_y);
 
     printf("info host_prompt_dialog_click active=1 kind=%s hit=%s choice=%s "
@@ -9538,7 +9525,7 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
     return;
   if (h->line_h > 0 && h->content_top > 0 && ly >= 0 &&
       ly < h->content_top / (h->scale > 0 ? h->scale : 1) &&
-      !h->host_prompt_active) {
+      !host_prompt_focused(h)) {
     printf("info topbar_click action=execute source=pointer x=%d y=%d\n", lx,
            ly);
     fflush(stdout);
@@ -9566,7 +9553,7 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
     }
     return;
   }
-  if (!h->host_prompt_active && (h->svc || h->core)) {
+  if ((h->svc || h->core)) {
     int close_idx = -1;
 
     if (host_modeline_close_pane_at(h, h->pointer_x, h->pointer_y,
@@ -10186,7 +10173,7 @@ static int host_cursor_desired_kind(Host *h) {
     return HOST_CURSOR_KIND_POINTER;
   if (host_disk_popup_pointer_hover(h, h->pointer_x, h->pointer_y))
     return HOST_CURSOR_KIND_POINTER;
-  if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind))
+  if (host_prompt_focused(h) && host_prompt_is_yesno(h->host_prompt_kind))
     return host_confirm_dialog_hit(h, h->pointer_x, h->pointer_y) >= 0
                ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
   if (host_prompt_panel_kind(h)) {
@@ -10196,7 +10183,10 @@ static int host_cursor_desired_kind(Host *h) {
       return HOST_CURSOR_KIND_TEXT;
     if (ph == 1)
       return HOST_CURSOR_KIND_POINTER;
-    return HOST_CURSOR_KIND_DEFAULT;
+    if (ph < 0)
+      ; /* outside the prompt panel: normal pane/tab hit testing */
+    else
+      return HOST_CURSOR_KIND_DEFAULT;
   }
   s = h->scale > 0 ? h->scale : 1;
   bx = (int)(h->pointer_x * (double)s);
@@ -10217,7 +10207,7 @@ static int host_cursor_desired_kind(Host *h) {
   if (h->line_h > 0 && h->cell_w > 0.0 &&
       host_scrollbar_hit_at(h, bx, by))
     return HOST_CURSOR_KIND_POINTER;
-  if (h->svc && !h->host_prompt_active) {
+  if (h->svc && !host_prompt_focused(h)) {
     int split_idx = -1;
 
     if (host_pane_split_hit(h, h->pointer_x, h->pointer_y, &split_idx)) {
@@ -10235,14 +10225,14 @@ static int host_cursor_desired_kind(Host *h) {
     return host_assist_hit_action(h, h->pointer_x, h->pointer_y)
                ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
   }
-  if (!h->host_prompt_active && (h->svc || h->core) &&
+  if (!host_prompt_focused(h) && (h->svc || h->core) &&
       host_modeline_close_pane_at(h, h->pointer_x, h->pointer_y, NULL))
     return HOST_CURSOR_KIND_POINTER;
-  if (!h->host_prompt_active &&
+  if (!host_prompt_focused(h) &&
       host_code_modeline_hit_at(h, h->pointer_x, h->pointer_y, NULL, NULL))
     return HOST_CURSOR_KIND_POINTER;
   has_panes = host_cursor_has_service_panes(h);
-  if (!has_panes && host_utility_on_active_pane(h) && !h->host_prompt_active)
+  if (!has_panes && host_utility_on_active_pane(h) && !host_prompt_focused(h))
     return HOST_CURSOR_KIND_DEFAULT;
   /* Builtin utility surfaces (Man/VC/About) can occupy one pane while other
    * panes stay interactive: only return default when not in a multi-pane
@@ -10261,13 +10251,13 @@ static int host_cursor_desired_kind(Host *h) {
     if (!has_panes)
       return HOST_CURSOR_KIND_DEFAULT;
   }
-  if (host_about_active(h) && !h->host_prompt_active) {
+  if (host_about_active(h) && !host_prompt_focused(h)) {
     if (host_about_link_hit_at(h, h->pointer_x, h->pointer_y) >= 0)
       return HOST_CURSOR_KIND_POINTER;
     if (!has_panes)
       return HOST_CURSOR_KIND_DEFAULT;
   }
-  if (host_test_buf_active(h) && !h->host_prompt_active) {
+  if (host_test_buf_active(h) && !host_prompt_focused(h)) {
     if (host_test_buf_pointer_cursor_at(h, h->pointer_x, h->pointer_y))
       return HOST_CURSOR_KIND_POINTER;
     if (!has_panes)
@@ -10284,23 +10274,23 @@ static int host_cursor_desired_kind(Host *h) {
               host_vc_log_hit_at(h, h->pointer_x, h->pointer_y) >= 0 ||
               host_vc_list_hit_at(h, h->pointer_x, h->pointer_y) >= 0)
                  ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
-    if (host_about_active(h) && !h->host_prompt_active)
+    if (host_about_active(h) && !host_prompt_focused(h))
       return host_about_link_hit_at(h, h->pointer_x, h->pointer_y) >= 0
                  ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
-    if (host_test_buf_active(h) && !h->host_prompt_active)
+    if (host_test_buf_active(h) && !host_prompt_focused(h))
       return host_test_buf_pointer_cursor_at(h, h->pointer_x, h->pointer_y)
                  ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
-    if (host_docker_active(h) && !h->host_prompt_active)
+    if (host_docker_active(h) && !host_prompt_focused(h))
       return HOST_CURSOR_KIND_DEFAULT;
-    if (host_describe_active(h) && !h->host_prompt_active)
+    if (host_describe_active(h) && !host_prompt_focused(h))
       return HOST_CURSOR_KIND_DEFAULT;
-    if (host_describe_command_active(h) && !h->host_prompt_active)
+    if (host_describe_command_active(h) && !host_prompt_focused(h))
       return HOST_CURSOR_KIND_DEFAULT;
-    if (host_describe_bindings_active(h) && !h->host_prompt_active)
+    if (host_describe_bindings_active(h) && !host_prompt_focused(h))
       return HOST_CURSOR_KIND_DEFAULT;
-    if (host_messages_active(h) && !h->host_prompt_active)
+    if (host_messages_active(h) && !host_prompt_focused(h))
       return HOST_CURSOR_KIND_DEFAULT;
-    if (host_attention_active(h) && !h->host_prompt_active) {
+    if (host_attention_active(h) && !host_prompt_focused(h)) {
       int idx = -1;
 
       if (host_attention_hit_at(h, h->pointer_x, h->pointer_y, &idx) &&
@@ -10308,7 +10298,7 @@ static int host_cursor_desired_kind(Host *h) {
         return HOST_CURSOR_KIND_POINTER;
       return HOST_CURSOR_KIND_DEFAULT;
     }
-    if (host_buffers_active(h) && !h->host_prompt_active) {
+    if (host_buffers_active(h) && !host_prompt_focused(h)) {
       int idx = -1;
 
       if (host_buffers_hit_at(h, h->pointer_x, h->pointer_y, &idx) &&
@@ -10316,7 +10306,7 @@ static int host_cursor_desired_kind(Host *h) {
         return HOST_CURSOR_KIND_POINTER;
       return HOST_CURSOR_KIND_DEFAULT;
     }
-    if (host_code_sessions_active(h) && !h->host_prompt_active) {
+    if (host_code_sessions_active(h) && !host_prompt_focused(h)) {
       int idx = -1;
 
       if (host_code_sessions_hit_at(h, h->pointer_x, h->pointer_y, &idx) &&
@@ -10324,7 +10314,7 @@ static int host_cursor_desired_kind(Host *h) {
         return HOST_CURSOR_KIND_POINTER;
       return HOST_CURSOR_KIND_DEFAULT;
     }
-    if (host_search_active(h) && !h->host_prompt_active) {
+    if (host_search_active(h) && !host_prompt_focused(h)) {
       int idx = -1;
 
       if (host_search_path_hit_at(h, h->pointer_x, h->pointer_y, NULL, 0) ||
@@ -10333,7 +10323,7 @@ static int host_cursor_desired_kind(Host *h) {
         return HOST_CURSOR_KIND_POINTER;
       return HOST_CURSOR_KIND_DEFAULT;
     }
-    if (host_options_active(h) && !h->host_prompt_active) {
+    if (host_options_active(h) && !host_prompt_focused(h)) {
       if (host_options_hit_at(h, h->pointer_x, h->pointer_y, NULL, NULL))
         return HOST_CURSOR_KIND_POINTER;
       return HOST_CURSOR_KIND_DEFAULT;
@@ -10344,22 +10334,22 @@ static int host_cursor_desired_kind(Host *h) {
       return HOST_CURSOR_KIND_DEFAULT;
     if (host_vc_active(h))
       return HOST_CURSOR_KIND_DEFAULT;
-    if (host_describe_active(h) && !h->host_prompt_active)
+    if (host_describe_active(h) && !host_prompt_focused(h))
       return HOST_CURSOR_KIND_DEFAULT;
-    if (host_about_active(h) && !h->host_prompt_active)
+    if (host_about_active(h) && !host_prompt_focused(h))
       return HOST_CURSOR_KIND_DEFAULT;
-    if (host_test_buf_active(h) && !h->host_prompt_active) {
+    if (host_test_buf_active(h) && !host_prompt_focused(h)) {
       if (host_test_buf_pointer_cursor_at(h, h->pointer_x, h->pointer_y))
         return HOST_CURSOR_KIND_POINTER;
       return HOST_CURSOR_KIND_DEFAULT;
     }
-    if (host_describe_command_active(h) && !h->host_prompt_active)
+    if (host_describe_command_active(h) && !host_prompt_focused(h))
       return HOST_CURSOR_KIND_DEFAULT;
-    if (host_describe_bindings_active(h) && !h->host_prompt_active)
+    if (host_describe_bindings_active(h) && !host_prompt_focused(h))
       return HOST_CURSOR_KIND_DEFAULT;
-    if (host_messages_active(h) && !h->host_prompt_active)
+    if (host_messages_active(h) && !host_prompt_focused(h))
       return HOST_CURSOR_KIND_DEFAULT;
-    if (host_attention_active(h) && !h->host_prompt_active) {
+    if (host_attention_active(h) && !host_prompt_focused(h)) {
       int idx = -1;
 
       if (host_attention_hit_at(h, h->pointer_x, h->pointer_y, &idx) &&
@@ -10367,7 +10357,7 @@ static int host_cursor_desired_kind(Host *h) {
         return HOST_CURSOR_KIND_POINTER;
       return HOST_CURSOR_KIND_DEFAULT;
     }
-    if (host_buffers_active(h) && !h->host_prompt_active) {
+    if (host_buffers_active(h) && !host_prompt_focused(h)) {
       int idx = -1;
 
       if (host_buffers_hit_at(h, h->pointer_x, h->pointer_y, &idx) &&
@@ -10375,7 +10365,7 @@ static int host_cursor_desired_kind(Host *h) {
         return HOST_CURSOR_KIND_POINTER;
       return HOST_CURSOR_KIND_DEFAULT;
     }
-    if (host_code_sessions_active(h) && !h->host_prompt_active) {
+    if (host_code_sessions_active(h) && !host_prompt_focused(h)) {
       int idx = -1;
 
       if (host_code_sessions_hit_at(h, h->pointer_x, h->pointer_y, &idx) &&
@@ -10383,7 +10373,7 @@ static int host_cursor_desired_kind(Host *h) {
         return HOST_CURSOR_KIND_POINTER;
       return HOST_CURSOR_KIND_DEFAULT;
     }
-    if (host_search_active(h) && !h->host_prompt_active) {
+    if (host_search_active(h) && !host_prompt_focused(h)) {
       int idx = -1;
 
       if (host_search_path_hit_at(h, h->pointer_x, h->pointer_y, NULL, 0) ||
@@ -10392,13 +10382,13 @@ static int host_cursor_desired_kind(Host *h) {
         return HOST_CURSOR_KIND_POINTER;
       return HOST_CURSOR_KIND_DEFAULT;
     }
-    if (host_options_active(h) && !h->host_prompt_active) {
+    if (host_options_active(h) && !host_prompt_focused(h)) {
       if (host_options_hit_at(h, h->pointer_x, h->pointer_y, NULL, NULL))
         return HOST_CURSOR_KIND_POINTER;
       return HOST_CURSOR_KIND_DEFAULT;
     }
   }
-  if (h->host_prompt_active) {
+  if (host_prompt_focused(h)) {
     const char *pk = h->host_prompt_kind;
 
     if (strcmp(pk, "execute") == 0 ||

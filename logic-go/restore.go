@@ -73,6 +73,13 @@ type restoreQuestion struct {
 	Session string                  `json:"session_id"`
 }
 
+type restorePromptDraft struct {
+	View   string `json:"view"`
+	Kind   string `json:"kind"`
+	Text   string `json:"text"`
+	Cursor int    `json:"cursor"`
+}
+
 type restorePrompt struct {
 	Active  bool                   `json:"active"`
 	Last    string                 `json:"last"`
@@ -437,23 +444,24 @@ type restoreRefs struct {
 }
 
 type restoreFile struct {
-	Schema         string           `json:"schema"`
-	Version        int              `json:"version"`
-	ContextID      string           `json:"context_id"`
-	Seq            int              `json:"seq"`
-	Size           restoreSize      `json:"size"`
-	Workspace      restoreWorkspace `json:"workspace,omitempty"`
-	Worktree       restoreWorkspace `json:"worktree,omitempty"`
-	CurrentBuffer  string           `json:"current_buffer,omitempty"`
-	Echo           string           `json:"echo,omitempty"`
-	Buffers        []restoreBuffer  `json:"buffers"`
-	Views          []restoreView    `json:"views"`
-	Layout         restoreLayout    `json:"layout"`
-	Ring           []string         `json:"ring,omitempty"`
-	AttentionIndex *int             `json:"attention_index,omitempty"`
-	AttentionID    string           `json:"attention_id,omitempty"`
-	Domain         restoreDomain    `json:"domain,omitempty"`
-	Refs           restoreRefs      `json:"refs,omitempty"`
+	Schema         string               `json:"schema"`
+	Version        int                  `json:"version"`
+	ContextID      string               `json:"context_id"`
+	Seq            int                  `json:"seq"`
+	Size           restoreSize          `json:"size"`
+	Workspace      restoreWorkspace     `json:"workspace,omitempty"`
+	Worktree       restoreWorkspace     `json:"worktree,omitempty"`
+	CurrentBuffer  string               `json:"current_buffer,omitempty"`
+	Echo           string               `json:"echo,omitempty"`
+	Buffers        []restoreBuffer      `json:"buffers"`
+	Views          []restoreView        `json:"views"`
+	Layout         restoreLayout        `json:"layout"`
+	Ring           []string             `json:"ring,omitempty"`
+	AttentionIndex *int                 `json:"attention_index,omitempty"`
+	AttentionID    string               `json:"attention_id,omitempty"`
+	Domain         restoreDomain        `json:"domain,omitempty"`
+	Refs           restoreRefs          `json:"refs,omitempty"`
+	WindowPrompts  []restorePromptDraft `json:"window_prompts,omitempty"`
 }
 
 type restoreWorkspace struct {
@@ -1088,6 +1096,23 @@ func (s *contextService) buildRestoreFile() restoreFile {
 			rf.AttentionID = s.vm.attentionID
 		}
 	}
+	if len(s.windowPrompts) > 0 && s.vm != nil {
+		keys := make([]string, 0, len(s.windowPrompts))
+		for id := range s.windowPrompts {
+			if s.vm.byID[id] != nil {
+				keys = append(keys, id)
+			}
+		}
+		sort.Strings(keys)
+		for _, id := range keys {
+			d := s.windowPrompts[id]
+			if !validRestorePromptDraft(d) || s.vm.byID[d.View] == nil {
+				continue
+			}
+			rf.WindowPrompts = append(rf.WindowPrompts, d)
+		}
+	}
+
 	return rf
 }
 
@@ -2536,12 +2561,44 @@ func (s *contextService) loadRestoreBytes(data []byte) error {
 	s.workspaceID = tmp.workspaceID
 	s.worktreeID = tmp.worktreeID
 	s.restoreSalvage = tmp.restoreSalvage
+	s.windowPrompts = tmp.windowPrompts
 	s.afterRestoreProcesses()
 	// Baselines and modified_on_disk are runtime-only metadata, never
 	// persisted in restore files. Re-stat restored files so flags are fresh
 	// and modified restore text keeps a safe current-disk baseline.
 	s.recomputeFileBaselines()
 	return nil
+}
+
+func restorePromptDraftKindOK(kind string) bool {
+	switch kind {
+	case "compile", "shell", "open-file", "open-dir", "save-as",
+		"dir-create", "dir-mkdir", "dir-rename", "dir-copy", "dir-filter",
+		"dir-chmod", "dir-link", "code-prompt", "code-steer", "code-new",
+		"top-filter", "code-sessions-search", "man-query", "apt-search",
+		"search-query", "search-path", "vc-log-search", "spell-check",
+		"question-answer":
+		return true
+	}
+	return false
+}
+
+func validRestorePromptDraft(d restorePromptDraft) bool {
+	if !validRestoreIdentifier(d.View) || !restorePromptDraftKindOK(d.Kind) {
+		return false
+	}
+	if len(d.Text) > 8192 || !utf8.ValidString(d.Text) {
+		return false
+	}
+	for _, r := range d.Text {
+		if r == 0 {
+			return false
+		}
+	}
+	if d.Cursor < 0 || d.Cursor > len(d.Text) {
+		return false
+	}
+	return true
 }
 
 func (s *contextService) applyRestoreBytes(data []byte) error {
@@ -3700,6 +3757,19 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 		agents = append(agents, ar)
 	}
 	rf.Refs.Agents = agents
+	drafts := make(map[string]restorePromptDraft)
+	if len(rf.WindowPrompts) > restoreMaxViews {
+		report.note("prompt_draft", "dropped", "prompt_draft_limit")
+	} else {
+		for _, d := range rf.WindowPrompts {
+			if viewIDs[d.View] == nil || !validRestorePromptDraft(d) {
+				report.note("prompt_draft", "dropped", "invalid_prompt_draft")
+				continue
+			}
+			drafts[d.View] = d
+		}
+	}
+	s.windowPrompts = drafts
 	s.restoreAttentionCursor(rf.AttentionIndex, rf.AttentionID)
 	return nil
 }

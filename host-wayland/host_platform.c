@@ -2735,19 +2735,21 @@ int host_send_window_request(Host *h, const char *op,
       fprintf(stderr, "host: cannot send service request %s\n", op);
       return 0;
     }
-    if (strcmp(op, "samples-open") == 0 ||
-        strcmp(op, "processes") == 0 ||
-        strcmp(op, "apt") == 0 ||
-        (strcmp(op, "builtin") == 0 && fields_json &&
-         strstr(fields_json, "\"action\":\"select\"") != NULL) ||
-        (strcmp(op, "shell-run") == 0 && fields_json &&
-         strstr(fields_json, "git commit --allow-empty-message") != NULL) ||
-        strcmp(op, "shell-input") == 0)
-      printf("info window_request id=w%d op=%s base_seq=%d fields=<redacted>\n",
-             id, op, sent_base);
-    else
-      printf("info window_request id=w%d op=%s base_seq=%d fields=%.220s\n",
-             id, op, sent_base, fields_json ? fields_json : "");
+    if (strcmp(op, "window-prompt") != 0) {
+      if (strcmp(op, "samples-open") == 0 ||
+          strcmp(op, "processes") == 0 ||
+          strcmp(op, "apt") == 0 ||
+          (strcmp(op, "builtin") == 0 && fields_json &&
+           strstr(fields_json, "\"action\":\"select\"") != NULL) ||
+          (strcmp(op, "shell-run") == 0 && fields_json &&
+           strstr(fields_json, "git commit --allow-empty-message") != NULL) ||
+          strcmp(op, "shell-input") == 0)
+        printf("info window_request id=w%d op=%s base_seq=%d fields=<redacted>\n",
+               id, op, sent_base);
+      else
+        printf("info window_request id=w%d op=%s base_seq=%d fields=%.220s\n",
+               id, op, sent_base, fields_json ? fields_json : "");
+    }
     fflush(stdout);
     if (host_pump_service(h, HOST_SERVICE_WAIT_MS, 1) != 0)
       return 0;

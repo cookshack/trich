@@ -1486,6 +1486,17 @@ const ServiceCodeMounts *service_client_last_code_mounts(const ServiceClient *c)
 /* Additive structured save-all response metadata (counts/saved names/failures
  * with safe short code/error; never file contents or secrets). */
 const ServiceSaveAll *service_client_last_save_all(const ServiceClient *c);
+/* Additive host-window prompt draft response (host-only; never logged). */
+#define SERVICE_CLIENT_MAX_WINDOW_PROMPTS 64
+typedef struct {
+  char *view;
+  char *kind;
+  char *text;
+  int cursor;
+} ServiceWindowPrompt;
+int service_client_last_window_prompt_count(const ServiceClient *c);
+const ServiceWindowPrompt *service_client_last_window_prompt_at(
+    const ServiceClient *c, int index);
 /* Additive native buffer-compare response metadata (GAP-02). */
 typedef struct {
   int present;
