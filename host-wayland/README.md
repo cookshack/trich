@@ -7757,8 +7757,11 @@ overlays attached to the current service focused view id (or the core buffer)
 without mutating service context, views, ring or `seq` and with no `logic-go`
 production changes. `C-h k` / `describe key` keeps the existing capture prompt
 flow (`Host prompt [describe-key]`, prefix support, Escape/C-g cancel, and the
-existing `info describe_key` result log/status badge); on resolution it
-opens or reuses a dedicated Describe Key view in the active pane. The view
+existing `info describe_key` result log); on resolution it opens or reuses a
+dedicated Describe Key view in the active pane. The result view owns its
+key/command summary, so the legacy `[describe_key: ...]` echo-area suffix is
+suppressed while the view is active and cleared on open/close (no duplicate
+top-bar output). The view
 shows the key sequence, resolved command (or `(unbound)`), description,
 context, mode, command surfaces and found state; source metadata is derived
 truthfully from the host registry (`host-wayland/host_commands.c`, symbol

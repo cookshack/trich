@@ -288,13 +288,13 @@ if grep -Eq '^info profile_binding key="(f8|F25|F0|F08|M-F8|C-f8|C--F8|c-F8)"' "
   grep 'profile_binding' "$PC_DIR/fn.out" >&2 || true
   exit 1
 fi
-grep -q 'host_status text=".*\[describe_key: F8 -> shell command in buffer\]"' "$PC_DIR/fn.out" || {
+grep -q 'host_status text="Help: Describe Key  F8 -> shell command in buffer"' "$PC_DIR/fn.out" || {
   echo "test: function-key profile describe-key bound status missing" >&2
   grep 'host_status.*describe_key' "$PC_DIR/fn.out" >&2 || true
   exit 1
 }
 for fn_bad in f8 F2 F25 M-F8; do
-  grep -q "host_status text=\".*\[describe_key: $fn_bad -> unbound\]\"" "$PC_DIR/fn.out" || {
+  grep -q "host_status text=\"Help: Describe Key  $fn_bad -> unbound\"" "$PC_DIR/fn.out" || {
     echo "test: function-key profile unbound status $fn_bad missing" >&2
     grep 'host_status.*describe_key' "$PC_DIR/fn.out" >&2 || true
     exit 1

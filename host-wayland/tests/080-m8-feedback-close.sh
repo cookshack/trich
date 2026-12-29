@@ -1215,7 +1215,7 @@ grep -q '^info describe_key key="F2" command="" desc="" context="service" mode=e
   grep 'describe_key' "$CB_DIR/fn-keys.out" >&2 || true
   exit 1
 }
-grep -q 'host_status text=".*\[describe_key: F2 -> unbound\]"' \
+grep -q 'host_status text="Help: Describe Key  F2 -> unbound"' \
   "$CB_DIR/fn-keys.out" || {
   echo "test: close-buffer unbound F-key status missing" >&2
   grep 'host_status.*describe_key' "$CB_DIR/fn-keys.out" >&2 || true

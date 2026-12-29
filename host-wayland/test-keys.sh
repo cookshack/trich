@@ -2078,18 +2078,23 @@ grep -q '^info describe_key key="f8" command="" desc="" context="service" mode=c
   grep 'describe_key' "$DIR/fn-live.out" >&2 || true
   exit 1
 }
-grep -q 'host_status text=".*\[describe_key: F8 -> shell command in buffer\]"' \
+grep -q 'host_status text="Help: Describe Key  F8 -> shell command in buffer"' \
   "$DIR/fn-live.out" || {
   echo "test: keys describe-key bound status line missing" >&2
   grep 'host_status.*describe_key' "$DIR/fn-live.out" >&2 || true
   exit 1
 }
-grep -q 'host_status text=".*\[describe_key: F2 -> unbound\]"' \
+grep -q 'host_status text="Help: Describe Key  F2 -> unbound"' \
   "$DIR/fn-live.out" || {
   echo "test: keys describe-key unbound status line missing" >&2
   grep 'host_status.*describe_key' "$DIR/fn-live.out" >&2 || true
   exit 1
 }
+if grep -q '\[describe_key:' "$DIR/fn-live.out"; then
+  echo "test: keys duplicate describe-key echo suffix present" >&2
+  grep '\[describe_key:' "$DIR/fn-live.out" >&2 || true
+  exit 1
+fi
 [ "$(grep -c '^info host_prompt active=1 kind=describe-key .* event=cancel$' "$DIR/fn-live.out" || true)" -eq 2 ] || {
   echo "test: keys describe-key live C-g/Escape cancel count mismatch" >&2
   grep 'host_prompt active=1 kind=describe-key' "$DIR/fn-live.out" >&2 || true

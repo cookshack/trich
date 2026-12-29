@@ -205,7 +205,7 @@ must(/^info host_status text="Execute" theme=dark$/, 'topbar prompt with assist'
 must(/^info host_status text="Assist yell" theme=dark$/, 'yell status with assist')
 if (!lines.some(l => l.startsWith('info host_status text="¯') && l.includes('(ツ)') && l.endsWith('theme=dark')))
   fail('shrug status with assist missing')
-must(/^info host_status text=".*\[describe_key: x -> /, 'describe-key status with assist')
+must(/^info host_status text="Help: Describe Key  x -> [^"\[]*" theme=dark$/, 'describe-key status with assist')
 must(/^info host_assist_scroll action=down /, 'sidebar scroll action')
 // Dir sort/filter/marks must refresh the summary hash (distinct content hashes).
 const hashes = []

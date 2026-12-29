@@ -2798,7 +2798,8 @@ void draw_status(Host *h, ShmBuffer *b) {
   build_status(h, status, sizeof(status), 0);
   host_prompt_display_cleanup(h, status, sizeof(status));
   build_status(h, log_status, sizeof(log_status), 1);
-  if (h->host_describe_status[0] && !h->host_prompt_active) {
+  if (h->host_describe_status[0] && !h->host_prompt_active &&
+      !host_describe_key_view_active(h)) {
     size_t used = strlen(status);
     size_t log_used = strlen(log_status);
     char dbuf[256];

@@ -261,7 +261,7 @@ hasShrugStatus(34, 'command run shrug')
 // Profile binding + describe-key support (C-c s -> shrug).
 one(step(35).prompts, /host_prompt active=1 kind=describe-key .*event=open$/, 'describe-key open')
 one(step(36).descs, /^info describe_key key="C-c s" command="shrug" desc="Show the shrug in the status line" context="service" mode=dir found=1$/, 'describe-key shrug')
-one(step(36).statuses, /\[describe_key: C-c s -> shrug\]/, 'describe-key shrug status')
+none(step(36).statuses, /\[describe_key:/, 'describe-key no duplicate echo suffix')
 one(step(37).profile, /^info profile_binding key="C-c s" command="shrug" source=key$/, 'profile binding shrug')
 one(step(37).commands, /host_command kind=execute command="shrug" source=key context=service ok=1 result=ok/, 'profile shrug command')
 one(step(37).shrugs, /^info host_shrug source=command seq="" context=service .*status=/, 'profile shrug log')

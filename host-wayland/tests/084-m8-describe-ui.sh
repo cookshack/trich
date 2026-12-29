@@ -293,7 +293,7 @@ none(step(21).reqs, /./, 'describe C-x C-b request')
 none(step(21).events, /./, 'describe C-x C-b event')
 one(step(21).descs, /^info describe_key key="C-x C-b" command="bury" desc="Bury current buffer and switch to next" context="service" mode=editable found=1$/, 'describe C-x C-b editable report')
 one(step(21).prompts, /^info host_prompt active=1 kind=describe-key .*text="C-x C-b" event=submit$/, 'describe report submit log')
-one(step(21).statuses, /\[describe_key: C-x C-b -> bury\]/, 'describe report status')
+one(step(21).statuses, /host_status text="Help: Describe Key  C-x C-b -> bury" theme=/, 'describe report status')
 if (step(21).focus !== aID) fail('describe C-x C-b focused wrong view')
 // 22-24: key path inside prompt captures multi-key C-x C-b.
 none(step(23).descs, /^info describe_key /, 'describe prefix no report')
@@ -305,7 +305,7 @@ one(step(26).promptsKey, /text="C-h" event=key/, 'describe C-h prefix log')
 one(step(27).descs, /^info describe_key key="C-h k" command="describe key" .*mode=editable found=1$/, 'describe C-h k report')
 // 28-29 unknown key.
 one(step(29).descs, /^info describe_key key="C-q" command="" desc="" context="service" mode=editable found=0$/, 'describe unknown key')
-one(step(29).statuses, /\[describe_key: C-q -> unbound\]/, 'describe unknown status')
+one(step(29).statuses, /host_status text="Help: Describe Key  C-q -> unbound" theme=/, 'describe unknown status')
 // 30-33 Esc/C-g cancel prompt.
 one(step(31).cancels, /^info host_prompt active=1 kind=describe-key .*event=cancel$/, 'describe Escape cancel')
 none(step(31).descs, /^info describe_key /, 'describe Escape cancel report')
@@ -586,9 +586,12 @@ grep -q '^info describe_key key="F2" command="" desc="" context="core" mode=core
 grep -q '^info describe_key key="F8" command="shrug" desc="Show the shrug in the status line" context="core" mode=core found=1$' "$TMP/core-fkey.out" || {
   echo "M8-T20 core fkey bound F8 report missing" >&2; grep 'describe_key' "$TMP/core-fkey.out" >&2 || true; exit 1
 }
-grep -q 'host_status text=".*\[describe_key: F8 -> shrug\]"' "$TMP/core-fkey.out" || {
-  echo "M8-T20 core fkey bound status missing" >&2; grep 'host_status.*describe_key' "$TMP/core-fkey.out" >&2 || true; exit 1
+grep -q 'host_status text=".*(ツ)' "$TMP/core-fkey.out" || {
+  echo "M8-T20 core fkey bound status missing" >&2; grep 'host_status' "$TMP/core-fkey.out" >&2 || true; exit 1
 }
+if grep -q '\[describe_key:' "$TMP/core-fkey.out"; then
+  echo "M8-T20 core fkey duplicate describe echo suffix present" >&2; grep '\[describe_key:' "$TMP/core-fkey.out" >&2 || true; exit 1
+fi
 grep -q '^info profile_binding key="F8" command="shrug" source=key$' "$TMP/core-fkey.out" || {
   echo "M8-T20 core fkey F8 profile binding dispatch missing" >&2; grep 'profile_binding' "$TMP/core-fkey.out" >&2 || true; exit 1
 }

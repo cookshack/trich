@@ -511,6 +511,9 @@ void host_describe_key_view_update(Host *h, const char *key,
   d->active = 1;
   d->initialized = 1;
   d->suppress_close = 0;
+  /* The Describe Key result buffer owns its own key/command summary; drop the
+   * legacy echo-area report so draw_status does not duplicate it. */
+  h->host_describe_status[0] = '\0';
   if (!was_active || !same) {
     if (h->svc && d->base_nopane)
       d->scroll = 0;
@@ -733,6 +736,7 @@ static void describe_key_close_ui(Host *h, const char *source,
   fflush(stdout);
   d->active = 0;
   d->suppress_close = 0;
+  h->host_describe_status[0] = '\0';
   if (!bury) {
     d->initialized = 0;
     d->scroll = 0;
