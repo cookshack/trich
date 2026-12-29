@@ -256,13 +256,7 @@ pass "human output, counts, --hide-stale, status --check"
 
 write_check_root() {
   dir=$1
-  mkdir -p "$dir/tasks" "$dir/todo"
-  cat >"$dir/todo/048-demo.md" <<'EOF'
-# 048 demo queue card
-
-Status: queued
-Owner: lead
-EOF
+  mkdir -p "$dir"
   cat >"$dir/LEDGER.md" <<'EOF'
 Statuses: `proposed`, `ready`, `active`, `blocked`, `done`, `cut`.
 
@@ -284,7 +278,6 @@ Statuses: `proposed`, `ready`, `active`, `blocked`, `done`, `cut`.
 | ID | Status | Owner | Task | Gate / evidence |
 | --- | --- | --- | --- | --- |
 | M8-T1 | done | agent | section milestone task | gate |
-| todo 048 | queued | — | queue reference | `todo/048-demo.md` |
 EOF
 }
 
@@ -295,7 +288,7 @@ write_check_root "$CHECK_OK_ROOT"
 grep -qF -- 'check: ok' "$TMP/check-ok.txt" \
   || fail "valid ledger fixture did not report check: ok"
 [ ! -s "$TMP/check-ok.err" ] || fail "valid ledger fixture wrote stderr"
-pass "ledger check accepts subtask IDs, section milestones, todo references"
+pass "ledger check accepts subtask IDs and section milestones"
 
 check_bad_ledger() {
   label=$1
@@ -303,13 +296,7 @@ check_bad_ledger() {
   status=$3
   want=$4
   dir="$TMP/check-bad-$label"
-  mkdir -p "$dir/tasks" "$dir/todo"
-  cat >"$dir/todo/048-demo.md" <<'EOF'
-# 048 demo queue card
-
-Status: queued
-Owner: lead
-EOF
+  mkdir -p "$dir"
   cat >"$dir/LEDGER.md" <<EOF
 Statuses: \`proposed\`, \`ready\`, \`active\`, \`blocked\`, \`done\`, \`cut\`.
 
@@ -339,8 +326,8 @@ EOF
 check_bad_ledger malformed-id 'M0-T9/bad id' 'done' 'malformed task ID "M0-T9/bad id"'
 check_bad_ledger unknown-status 'M0-T3' 'mystery' 'unknown status "mystery"'
 check_bad_ledger unknown-milestone 'M9-T1' 'done' 'references unknown milestone M9'
-check_bad_ledger missing-todo 'todo 999' 'queued' 'references no card under todo/999-*.md'
-pass "ledger check still rejects malformed IDs, statuses, milestones, todo refs"
+check_bad_ledger retired-todo 'todo 048' 'queued' 'malformed task ID "todo 048"'
+pass "ledger check still rejects malformed IDs, statuses, milestones"
 
 node - <<'EOF'
 import Fs from 'node:fs'

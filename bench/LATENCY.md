@@ -523,7 +523,7 @@ Provenance and evidence gaps (honest status):
 - 088's own acceptance measurements below come from the phase-2 completion
   report (merged `de22e2685`; raw `/tmp/opencode/088-*.json` logs were not
   committed and did not survive the container restart). Review measurements at
-  `31be3e45a` are recorded verbatim in todo card 093; those review JSONs are
+  `31be3e45a` are recorded verbatim in the retired todo card 093 (git history); those review JSONs are
   likewise not committed. The committed post-088 routine capture remains
   `results/host-tests-current.json`, `results/test-suite-current.json` and
   `results/m5-perf-current.json` at clean `6f1a8fdae` (086/092, captured with

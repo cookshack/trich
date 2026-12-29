@@ -13,22 +13,15 @@ the workspace plus selected candidate dirs mounted. Backend/tooling landed
 (`3e92eb880`) and `trich-contexts` diagnostics (`4201cf309`). The older static
 `--opencode-url` path is the manual/test fallback.
 
-It is not yet the default in daily use: the Go service's default supervisor
-lookup misses `bin/trich-opencode` from `.build/trich-service` and
-the host `code-new` prompt has no mount checklist. Todo 048 makes the
-container path default and adds host Code-new mount selection; real
-Docker/provider validation remains M5-T5 owner/host blocked. Details:
-`todo/048-trich-style-container-default-host-mounts.md`.
+The earlier missing default supervisor lookup and host `code-new` mount
+checklist landed in `f43c8e240`; real Docker/provider validation remains M5-T5
+owner/host blocked.
 
-## Native-next daily-driver queue (2026-12-21)
+## Todo queue retired (2026-12-29)
 
-Current reconciled `main`: `611146239` (todo 022 resizable split panes merged;
-daily-driver queue cards 001-027 are all merged). Details in
-`todo/README.md` and card `Status:` lines. No todo worker is active. The
-15-minute checkpoint/stall-watchdog reminder automation is active
-(`aut_299d6c7190014kq2ODbQUnEqJc`). The baseline `tests/093-gutter.sh` failure
-is fixed (step-4 active line expectation corrected for the clicked point;
-standalone PASS); `078-m7-tree-sitter.sh` can still flake under parallel load.
+The numbered todo-card queue (001–215) and old milestone task cards completed
+and were retired. No task-card worker queue is active; historical briefs
+remain available in git history.
 
 Historical M7 digest follows.
 
@@ -129,7 +122,7 @@ Historical M7 digest follows.
 
 - Harness: `m2/bakeoff.mjs`; raw results
   `m2/results/{c-baseline,go,ts}.json`; decision record
-  `tasks/M2-T4-bakeoff-decision.md`, `DECISIONS.md` D16.
+  `DECISIONS.md` D16.
 - Backends: baseline `slice/` (C, unchanged); `logic-go/` (Go 1.27.5 stdlib);
   `logic-ts/` (QuickJS 2025-09-13 TS/JS). All three byte-identical on existing
   scenarios/contracts and protocol sessions.

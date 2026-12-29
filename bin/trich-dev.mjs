@@ -8,11 +8,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const DEFAULT_STATUSES = [ 'proposed', 'ready', 'active', 'blocked', 'done', 'cut' ]
-const REQUIRED_CARD_STATUSES = new Set([ 'ready', 'active', 'blocked' ])
 const TASK_ID_RE = /^M\d+-T\d+(?:\/[A-Za-z0-9._-]+)?$/
 const TASK_MILESTONE_RE = /^(M\d+)-T\d+/
-const TODO_ROW_ID_RE = /^todo (\d+)$/
-const TODO_QUEUE_STATUSES = new Set([ 'queued' ])
 const MILESTONE_ID_RE = /^M\d+$/
 const SCHEMA = 'trich-dev-status/v0'
 const WATCH_SCHEMA = 'trich-dev-watch/v1'
@@ -207,7 +204,6 @@ function makeState(root) {
       taskRows: [],
       rowsById: new Map()
     },
-    taskCards: [],
     status: {
       found: false,
       updated: null,
@@ -369,11 +365,6 @@ function parseLedger(state) {
   }
 
   for (const row of ledger.taskRows) {
-    if (row.externalTodo) {
-      validateTodoRow(state, row)
-      continue
-    }
-
     const milestoneMatch = row.id.match(TASK_MILESTONE_RE)
     const milestone = milestoneMatch ? milestoneMatch[1] : row.id.split('-')[0]
 
@@ -383,44 +374,6 @@ function parseLedger(state) {
       addError(state, 'LEDGER.md', row.line,
         'task ' + row.id + ' references unknown milestone ' + milestone)
   }
-}
-
-function validateTodoRow(state, row) {
-  const match = row.id.match(TODO_ROW_ID_RE)
-
-  if (!match)
-    return
-
-  const todoDir = path.join(state.root, 'todo')
-  const num = match[1]
-
-  if (!fs.existsSync(todoDir) || !fs.statSync(todoDir).isDirectory()) {
-    addError(state, 'LEDGER.md', row.line,
-      'todo row ' + row.id + ' has no todo/ card directory')
-    return
-  }
-
-  let entries = []
-
-  try {
-    entries = fs.readdirSync(todoDir, { withFileTypes: true })
-      .filter(entry => entry.isFile() && entry.name.startsWith(num + '-') &&
-        entry.name.endsWith('.md'))
-      .map(entry => entry.name)
-      .sort()
-  }
-  catch (err) {
-    addError(state, 'LEDGER.md', row.line,
-      'todo row ' + row.id + ' cannot list todo/: ' + err.message)
-    return
-  }
-
-  if (entries.length === 0)
-    addError(state, 'LEDGER.md', row.line,
-      'todo row ' + row.id + ' references no card under todo/' + num + '-*.md')
-  else if (entries.length > 1)
-    addError(state, 'LEDGER.md', row.line,
-      'todo row ' + row.id + ' matches multiple cards: ' + entries.join(', '))
 }
 
 function parseLedgerTable(state, block, heading, seenTaskIds) {
@@ -528,14 +481,11 @@ function parseLedgerTable(state, block, heading, seenTaskIds) {
       continue
     }
 
-    const externalTodo = TODO_ROW_ID_RE.test(id)
-
-    if (!externalTodo && !TASK_ID_RE.test(id))
+    if (!TASK_ID_RE.test(id))
       addError(state, 'LEDGER.md', entry.line, 'malformed task ID "' + id + '"')
     if (!status)
       addError(state, 'LEDGER.md', entry.line, 'task ' + id + ' has an empty status')
-    else if (!ledger.statuses.has(status) &&
-             !(externalTodo && TODO_QUEUE_STATUSES.has(status)))
+    else if (!ledger.statuses.has(status))
       addError(state, 'LEDGER.md', entry.line,
         'task ' + id + ' has unknown status "' + status + '"')
     if (!owner)
@@ -559,149 +509,12 @@ function parseLedgerTable(state, block, heading, seenTaskIds) {
       title,
       gate,
       line: entry.line,
-      heading,
-      taskCard: null,
-      externalTodo
+      heading
     }
 
     ledger.taskRows.push(row)
     if (!ledger.rowsById.has(id))
       ledger.rowsById.set(id, row)
-  }
-}
-
-function parseTaskCards(state) {
-  const ledger = state.ledger
-  const tasksDir = path.join(state.root, 'tasks')
-  const cardsById = new Map()
-
-  if (!fs.existsSync(tasksDir) || !fs.statSync(tasksDir).isDirectory()) {
-    addError(state, 'tasks', null, 'directory not found')
-
-    for (const row of ledger.taskRows) {
-      if (REQUIRED_CARD_STATUSES.has(row.status))
-        addError(state, 'LEDGER.md', row.line,
-          'task ' + row.id + ' (' + row.status + ') has no task card under tasks/')
-    }
-    return
-  }
-
-  let entries = []
-
-  try {
-    entries = fs.readdirSync(tasksDir, { withFileTypes: true })
-  }
-  catch (err) {
-    addError(state, 'tasks', null, 'cannot list directory: ' + err.message)
-    return
-  }
-
-  entries = entries
-    .filter(entry => entry.isFile() && entry.name.endsWith('.md'))
-    .sort((a, b) => a.name.localeCompare(b.name))
-
-  for (const entry of entries) {
-    const full = path.join(tasksDir, entry.name)
-    const rel = relPath(state.root, full)
-    const m = entry.name.match(/^(M\d+-T\d+)(?:[-.]|$)/)
-
-    if (!m) {
-      addError(state, rel, null, 'filename does not start with a task ID (expected M0-T1-...md)')
-      continue
-    }
-
-    const fileId = m[1]
-    const text = readText(state, full, false)
-
-    if (text == null)
-      continue
-
-    const lines = text.split(/\r?\n/)
-    const headingMatch = text.match(/^#\s+(\S+)/m)
-    let headingId = null
-
-    if (!headingMatch) {
-      addError(state, rel, null, 'missing "# <task-id> ..." heading')
-    }
-    else {
-      const headingToken = headingMatch[1].replace(/[—–-]+$/, '')
-      const hm = headingToken.match(/^(M\d+-T\d+)$/)
-
-      if (!hm) {
-        addError(state, rel, null,
-          'heading does not start with a task ID (found "' + headingMatch[1] + '")')
-      }
-      else {
-        headingId = hm[1]
-
-        if (headingId !== fileId)
-          addError(state, rel, null,
-            'heading task ID ' + headingId + ' does not match filename ID ' + fileId)
-      }
-    }
-
-    const statusMatch = text.match(/^Status:\s*(.+?)\s*$/m)
-    const ownerMatch = text.match(/^Owner:\s*(.+?)\s*$/m)
-    let status = null
-
-    if (!statusMatch) {
-      addError(state, rel, null, 'missing "Status:" line')
-    }
-    else {
-      status = statusMatch[1].trim().toLowerCase()
-
-      if (!ledger.statuses.has(status))
-        addError(state, rel, null, 'unknown status "' + status + '"')
-    }
-
-    let owner = null
-
-    if (!ownerMatch) {
-      addError(state, rel, null, 'missing "Owner:" line')
-    }
-    else {
-      owner = normalizeOwner(ownerMatch[1])
-    }
-
-    const ledgerId = headingId || fileId
-    const row = ledger.rowsById.get(ledgerId)
-
-    if (!row)
-      addError(state, rel, null, 'references unknown ledger task ' + ledgerId)
-    else {
-      if (status && status !== row.status)
-        addError(state, rel, null,
-          'status "' + status + '" does not match LEDGER.md status "' + row.status +
-          '" for ' + ledgerId + ' (LEDGER.md:' + row.line + ')')
-
-      if (owner && owner !== row.owner)
-        addError(state, rel, null,
-          'owner "' + owner + '" does not match LEDGER.md owner "' + row.owner +
-          '" for ' + ledgerId + ' (LEDGER.md:' + row.line + ')')
-    }
-
-    const card = { id: fileId, headingId, status, owner, path: rel, lineCount: lines.length }
-
-    state.taskCards.push(card)
-
-    if (!cardsById.has(fileId))
-      cardsById.set(fileId, [])
-    cardsById.get(fileId).push(card)
-  }
-
-  for (const row of ledger.taskRows) {
-    const cards = cardsById.get(row.id) || []
-
-    if (cards.length > 1)
-      addError(state, 'tasks', null,
-        'multiple task cards reference ' + row.id + ': ' + cards.map(c => c.path).join(', '))
-
-    if (cards.length > 0)
-      row.taskCard = cards[0].path
-
-    if (REQUIRED_CARD_STATUSES.has(row.status) && cards.length === 0)
-      addError(state, 'LEDGER.md', row.line,
-        'task ' + row.id + ' (' + row.status + ') has no task card under tasks/')
   }
 }
 
@@ -1300,7 +1113,6 @@ function buildDigest(state) {
         owner: row.owner,
         title: row.title,
         gate: row.gate || null,
-        taskCard: row.taskCard,
         line: row.line
       })
   }
@@ -1910,7 +1722,6 @@ async function main() {
   const state = makeState(root)
 
   parseLedger(state)
-  parseTaskCards(state)
   parseStatusDoc(state)
   parseBench(state)
   parseScenarios(state)

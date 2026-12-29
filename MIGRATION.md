@@ -8,7 +8,8 @@ no rewritten pre-split git history.
 ## What moved
 
 - `native-next/` contents became this repository root (`logic-go/`,
-  `host-wayland/`, `bin/`, `bench/`, `todo/`, etc.).
+  `host-wayland/`, `bin/`, `bench/`, etc.; the old `todo/`/`tasks/` card queue
+  was later retired and remains available in git history).
 - All owned names use `trich`: product display name `Trich`; launcher `trich`;
   service `trich-service`; host `trich-host`; tools `trich-*`; config/state
   under `~/.config/trich/`, `~/.local/state/trich/`, and `<repo>/out/`; Go
@@ -47,8 +48,8 @@ Node/Electron or that checkout.
   provenance base/expected lists.
 - Resolved pre-existing check follow-ups (unrelated to the rename/move):
   `trich-dev status --check` now validates the ledger's `M8-T9/service`-style
-  subtask IDs, `## M8` section milestone heading, and `todo 048` queue-reference
-  row against `todo/` cards without relaxing malformed-row/task-card checks;
+  subtask IDs and `## M8` section milestone heading without relaxing
+  malformed-row checks;
   `bin/trich-profile-e2e-check.sh` already matches owner direction 075
   path-attempt/OS-semantics expectations (agent-cli exit 0, outside/`..`/symlink
   attempts permitted) and passes on current main.

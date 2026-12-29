@@ -1,8 +1,7 @@
 # M4-T1 — Combined agent+edit dogfood workflow (single native context)
 
 One native Go context service + one C Wayland window, with **no Electron**, runs
-the combined agent + editing dogfood workflow from
-`../tasks/M4-T1-agent-workflow-dogfood.md`:
+the combined agent + editing dogfood workflow:
 
 - Code main session + subagent lane as `external-stream` surfaces (`code-session`
   / `code-subagent`), Dir as structured listing, editable files in the same
@@ -260,8 +259,7 @@ node m4/real-smoke.mjs
   available.
 - No Docker/Podman runtime here; containerized opencode deployment/auth wiring
   is unvalidated (URL-based adapter is ready; document security of container
-  network/auth in deployment). Tracked as M5-T5 (`tasks/M5-T5-real-
-  container-provider-validation.md`, `m5/blockers.md`).
+  network/auth in deployment). Tracked as M5-T5 (`m5/blockers.md`).
 - Dir is minimal in M4 (flat rows/cells/actions, explicit `dir refresh`, no
   live fs watcher, no rename/copy/delete/multi-select move); M5-T1 added the
   live watcher, path-attempt file ops/marks/reveal (`m5/`);

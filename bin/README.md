@@ -422,7 +422,7 @@ Durability behavior:
   service, saves/restarts B and verifies top config/scroll restore + fresh
   sample, then exercises stale/error `/proc` states and cleanup/no-orphan checks.
 
-### Default Code container supervisor (todo 048)
+### Default Code container supervisor
 
 A plain `./bin/trich` automatically uses Trich-style
 per-buffer Code containers on a host with Docker/Podman and the
@@ -1050,8 +1050,8 @@ bin/trich-ask log [JOB-ID]
 
 ## `trich-dev status`
 
-Reads `LEDGER.md`, `STATUS.md`, `tasks/`, `bench/` JSON results, and scenario
-results, then prints a concise owner digest. Read-only: the command never writes
+Reads `LEDGER.md`, `STATUS.md`, `bench/` JSON results, and scenario results,
+then prints a concise owner digest. Read-only: the command never writes
 files.
 
 Requirements: `bash` and `node` (no npm packages; `trich-dev` invokes
@@ -1070,9 +1070,9 @@ bin/trich-dev status --root /path/to/trich
   measurements, and decisions needed from the owner.
 - `--json` prints the same data under schema `trich-dev-status/v0`, including
   `rows`, `scenarios.results`, `benchmarks.metrics`, `decisions`, and `check`.
-- `--check` validates ledger/task references and result files and exits nonzero
-  on errors. Human output is line-oriented (`FILE:LINE: message`); `--json`
-  prints the full digest including `check.errors` and `check.warnings`.
+- `--check` validates ledger structure and result files and exits nonzero on
+  errors. Human output is line-oriented (`FILE:LINE: message`); `--json` prints
+  the full digest including `check.errors` and `check.warnings`.
 - `--root DIR` (or `TRICH_NEXT_ROOT=DIR`) points at another `trich`
   directory, useful for tests or a temporary scaffold.
 - Missing measurements and scenario results are shown as `not measured` /
@@ -1083,13 +1083,7 @@ bin/trich-dev status --root /path/to/trich
 - `LEDGER.md` exists and contains well-formed milestone and task tables (column
   count, required cells, known statuses, valid/unique IDs, known milestone
   prefix). Task IDs may carry a `/subtask` suffix; an `M<number>` task section
-  heading records that milestone when the Milestones table omits it; `todo NNN`
-  rows are queue references validated against exactly one `todo/NNN-*.md` card.
-- Every task card under `tasks/*.md` has a filename and `# M0-TX ...` heading
-  that agree, references an existing ledger row, has a valid `Status:` and
-  `Owner:`, and matches the ledger row's status/owner.
-- Every ledger row with status `ready`, `active`, or `blocked` has exactly one
-  task card.
+  heading records that milestone when the Milestones table omits it.
 - JSON files used for bench/scenario results parse cleanly.
 
 ### Result file conventions

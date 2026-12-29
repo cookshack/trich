@@ -268,8 +268,8 @@ Revised M4 (replaces the single-file-only dogfood gate in D15):
   reference, **not bug-for-bug parity**. Add a combined agent+edit scenario
   when feasible (M4-T1 deliverable).
 - Parallel agents proceed on reversible internal defaults without waiting on
-  the owner for approval; task cards record the shared service contract so
-  disjoint surfaces can advance in parallel.
+  the owner for approval; accepted decisions record the shared service contract
+  so disjoint surfaces can advance in parallel.
 
 ### D19 — Generic surface/domain model + surface authority/oracle boundaries; Dir in M3-T6/M4 (owner/planner clarification, 2026-12-19)
 
@@ -409,7 +409,7 @@ per-buffer byte budget in addition to depth 256, dropping oldest snapshots
 ### D24 — Owner dogfood feedback wave (2026-12-22)
 
 Owner feedback from live trich use, recorded as direction; direct fixes
-and ready cards 034-040 in `todo/` implement it. Keep one window/context, one
+and the owner-feedback wave implemented it. Keep one window/context, one
 protocol, and canonical contracts unchanged:
 - Tabs belong to the **window/area** like Electron Bred, not to individual
   panes; there is one tab bar per area at the top of the content, hidden when
@@ -456,9 +456,9 @@ their own instance).
 
 The older static `--opencode-url`/fixture adapter remains an explicit
 manual/test fallback, not the daily Code path. Backend/tooling landed in M8;
-todo 048 wires the default launcher/service supervisor discovery, carries
-Trich starting-mount defaults through `code-mounts`, and adds the host
-`code-new` mount checklist so the container path is what plain
+the default path (merged `f43c8e240`) wires the launcher/service supervisor
+discovery, carries Trich starting-mount defaults through `code-mounts`, and
+adds the host `code-new` mount checklist so the container path is what plain
 `./bin/trich` uses.
 
 ### D26 — Built-in `top` process monitor contract (approved 2026-12-22)
@@ -883,3 +883,25 @@ Short transcripts still float the prompt directly under the content.
   stored sessions are never auto-materialized as Code buffers at startup.
   Restore still reattaches open Code buffers; stored/closed sessions are listed
   and opened explicitly from history (`code-session list`/`attach`).
+
+## Owner directions preserved from the retired todo queue
+
+- **Path policy (2026-12-22):** Trich may attempt any requested filesystem
+  access; OS permissions, filesystems, container mounts, and the harness decide
+  success or structured failure. `--work`/profile roots are defaults/bases, not
+  security allow-lists. Isolation for Code agents comes from container mount
+  selection (D25), not a second workspace-root check inside Trich. Preserve
+  capability/role checks, token/secret redaction, and atomics/no-partial-copy
+  behavior.
+- **`A-g` key namespace (2026-12-24):** do not add new default `A-g` bindings.
+  Existing core `A-g d`/`A-g e`/`A-g h`/`A-g l` stay; new commands should be
+  unbound by default (A-x/command run/profile/script) or use a non-`A-g`
+  default if a key is required.
+
+## Todo/task-card queue retired (owner decision, 2026-12-29)
+
+- The numbered `todo/` card queue and the older `tasks/` milestone cards are
+  retired; the work was complete and the card-by-card workflow is no longer
+  used. The files are removed from the working tree and remain available in
+  git history. `bin/trich-dev status --check` no longer expects `todo/` or
+  `tasks/` cards.

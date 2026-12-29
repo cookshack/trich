@@ -11,10 +11,9 @@ Start here:
 
 - `VISION.md` — goals, constraints, architecture, non-goals
 - `AGENTS.md` — working agreement and definition of done for agents
-- `LEDGER.md` — steering surface: milestones, task cards, statuses
+- `LEDGER.md` — steering surface: milestones, completed task rows, statuses
 - `DECISIONS.md` — accepted decisions and open questions
 - `STATUS.md` — current digest, metrics, and decisions needed from the owner
-- `tasks/` — detailed task cards for ready ledger rows
 - `scenarios/` — event-script scenarios and text contract format notes (`scenarios/README.md`)
 - `contracts/` — validator, pretty-printer, and stub replay runner for the text contracts (`contracts/README.md`)
 - `oracle/` — Electron Bred oracle driver and recorded expectations (`oracle/README.md`)

@@ -4,23 +4,27 @@ For agents working in the Trich repository.
 
 ## Read first
 
-`VISION.md`, `LEDGER.md`, `DECISIONS.md`, `STATUS.md`, then the task card under
-`tasks/` for the row you are taking.
+`VISION.md`, `LEDGER.md`, `DECISIONS.md`, `STATUS.md`, and `GAPS.md`.
 
 ## How to work
 
-- Pick one `ready` row from `LEDGER.md` or a task card assigned by the lead.
-  Keep the row's `owner` and status current.
+- Pick one `ready` row from `LEDGER.md` or work assigned by the lead. Keep the
+  row's `owner` and status current.
 - Work in your own git worktree/branch. Do not modify the external Electron
-  Bred checkout (default `~/src/bred`) unless the task card explicitly says so;
-  oracle/test tooling for this project belongs in this repository.
-- Keep changes tied to the task card. No broad scaffolds or speculative modules
-  without an accepted scenario and ledger row.
+  Bred checkout (default `~/src/bred`) unless explicitly requested; oracle/test
+  tooling for this project belongs in this repository.
+- Keep changes tied to the accepted scenario/ledger row. No broad scaffolds or
+  speculative modules without an accepted scenario and ledger row.
+- **Owner direction (2026-12-24, `A-g` key namespace):** the owner uses `A-g`
+  extensively in their own init; do not add new default `A-g` bindings. Existing
+  core `A-g d`/`A-g e`/`A-g h`/`A-g l` stay; new commands should be unbound by
+  default (A-x/command run/profile/script) or use a non-`A-g` default if a key
+  is required.
 - Use the harness for verification. Do not mark a row `done` on prose alone.
 - Keep host load modest: shared caches, capped build/test parallelism, no
   heavy parallel release builds in the owner's daily instances.
-- Never push. Commit in your worktree with `Loop-item:` or the task id in the
-  commit message when applicable, then hand off to the lead for integration.
+- Never push. Commit in your worktree with `Loop-item:` or a descriptive task
+  reference in the commit message when applicable, then hand off for integration.
 - **Rebuild canonical binaries after every merge.** Workers build in
   worktrees; those `.build` artifacts are not shared with the canonical
   checkout. After fast-forwarding any task into `/home/matt/src/trich` `main`
@@ -42,14 +46,14 @@ A slice is done only when:
 - its acceptance scenario(s) pass and match the JS Bred oracle where applicable,
 - a deterministic trace exists and replays cleanly,
 - startup/rebuild budgets hold (cold, warm, restore measured separately),
-- the task does not introduce host contention or cross-instance leakage,
+- the change does not introduce host contention or cross-instance leakage,
 - no secrets/credentials appear in snapshots, traces, frames, or restore files,
 - a short demo or command shows the behaviour,
 - `LEDGER.md`, `STATUS.md`, and `DECISIONS.md` are updated as needed.
 
-The lead integrates landed cards and bumps the root `package.json` patch
-version once per merged todo card (`0.1.x` -> `0.1.(x+1)`), not for
-planner/todo-queue-only syncs or WIP commits.
+The lead integrates landed changes and bumps the root `package.json` patch
+version once per merged change set (`0.1.x` -> `0.1.(x+1)`), not for docs-only
+syncs or WIP commits.
 
 If the oracle or gate cannot be satisfied, leave the row `blocked` with the
 failing scenario/trace and ask the lead.
