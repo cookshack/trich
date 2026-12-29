@@ -9004,6 +9004,7 @@ static void host_code_pointer_click(Host *h, const ServiceView *v,
   int row_num;
   int tool_row;
   int instructions_row;
+  int compaction_row;
 
   if (!host_code_pane_geom(h, v, p, ae, &g)) {
     host_code_pointer_log("noop", ae && ae->id ? ae->id : "",
@@ -9106,16 +9107,18 @@ static void host_code_pointer_click(Host *h, const ServiceView *v,
   tool_row = code_kind && strcmp(code_kind, "tool") == 0;
   instructions_row =
       code_kind && strcmp(code_kind, "instructions") == 0;
+  compaction_row =
+      code_kind && strcmp(code_kind, "compaction") == 0;
   row_scroll_x =
       (code_kind && (strcmp(code_kind, "user") == 0 ||
                      strcmp(code_kind, "text") == 0 ||
                      strcmp(code_kind, "reasoning") == 0 ||
                      strcmp(code_kind, "note") == 0 ||
-                     tool_row || instructions_row))
+                     tool_row || instructions_row || compaction_row))
           ? 0
           : g.scroll_x;
   line_width = display_width_segment(line_text, strlen(line_text), NULL) +
-               ((tool_row || instructions_row)
+               ((tool_row || instructions_row || compaction_row)
                     ? HOST_CODE_TOOL_PREFIX_COLS : 0);
   col = (int)floor(((double)bx - (double)g.text_x0) / h->cell_w) +
         row_scroll_x;
@@ -9125,7 +9128,8 @@ static void host_code_pointer_click(Host *h, const ServiceView *v,
     if (host_markdown_open_row_link(h, row, line_text, col, "pointer"))
       return;
   }
-  if (click_type == 1 && (tool_row || instructions_row) &&
+  if (click_type == 1 &&
+      (tool_row || instructions_row || compaction_row) &&
       row->tool_details && row->tool_details[0]) {
     size_t llen = strlen(line_text);
     int wlen = host_code_row_handle_bytes(code_kind, line_text, llen);
@@ -10537,7 +10541,8 @@ static int host_cursor_desired_kind(Host *h) {
                    strcmp(row->kind, "reasoning") == 0 ||
                    strcmp(row->kind, "note") == 0 ||
                    strcmp(row->kind, "tool") == 0 ||
-                   strcmp(row->kind, "instructions") == 0);
+                   strcmp(row->kind, "instructions") == 0 ||
+                   strcmp(row->kind, "compaction") == 0);
               int col = (int)floor(
                             ((double)bx - (double)g.text_x0) /
                             (h->cell_w > 0.0 ? h->cell_w : 1.0)) +
@@ -10548,8 +10553,9 @@ static int host_cursor_desired_kind(Host *h) {
             }
 
             /* Hand cursor on rows with clickable actions/chips and on a
-             * tool/instructions row's disclosure arrow/leading handle;
-             * normal transcript text, metadata and status keep default. */
+             * tool/instructions/compaction row's disclosure arrow/leading
+             * handle; normal transcript text, metadata and status keep
+             * default. */
             if (row && row->kind && strncmp(row->kind, "question", 8) == 0) {
               char qform[160];
 
@@ -10570,7 +10576,8 @@ static int host_cursor_desired_kind(Host *h) {
               return HOST_CURSOR_KIND_POINTER;
             if (row && row->kind &&
                 (strcmp(row->kind, "tool") == 0 ||
-                 strcmp(row->kind, "instructions") == 0) &&
+                 strcmp(row->kind, "instructions") == 0 ||
+                 strcmp(row->kind, "compaction") == 0) &&
                 row->tool_details && row->tool_details[0]) {
               const char *line = host_entry_line_for_render(h, ae, li);
               size_t llen = line ? strlen(line) : 0;

@@ -168,7 +168,10 @@ canonical relative-path fixtures stay unchanged.
   streaming text/reasoning deltas, Bred-style `session.instructions` notes
   (folded `📜 instructions updated: <up to 5 files>` summary with pane-width
   wrapped summary/continuation rows and a tool-style disclosure toggle for the
-  200-rune clipped update text; silent on delta-only updates), cached flat
+  200-rune clipped update text; silent on delta-only updates), folded
+  `session.compaction` notes (`🗜️` clamp marker, one replaceable part per
+  cycle, default-closed clipped summary/error detail rows toggled by the same
+  disclosure handle), cached flat
   legacy rows/lines and surface
   actions; Dir sorted/filtered entry and row caches keyed by render state
   (revision/path/sort/filter/visibility/parent); output cached lines snapshot;

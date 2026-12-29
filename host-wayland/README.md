@@ -414,6 +414,11 @@ no new dependencies.
   frames, hand cursor on arrow/leading phrase only, and horizontal-scroll
   clamp/`max_line_cols` checks proving summary and expanded details wrap at
   pane width.
+- `tests/247-code-compaction-fold.sh` — folded/wrapped Code compaction note:
+  Bred's `🗜️` clamp marker, started/ended collapse to one summary row, default
+  closed summary/error details toggled via the same arrow/leading handle and
+  `code-row toggle-details`, open/closed PPM frames, hand cursor on handle
+  only, and horizontal-scroll clamp/`max_line_cols` wrap checks.
 - `tests/221-prompt-cp-cn.sh` — prompt editor `C-p`/`C-n` previous/next-line
   point motion in multiline Code and shell prompts with `A-p`/`A-n` history
   recall/draft restore (`C-p`/`C-n` no longer recall history), no service
@@ -1962,7 +1967,11 @@ the same disclosure arrow and hand-cursor handle on their leading
 and stays anchored, while expanding shows the clipped update blurb as wrapped
 detail rows at pane width (summary and details never drive horizontal
 scrolling; details default folded and toggle via service
-`code-row action:"toggle-details"`). Thinking mode (`mid`/`full`/`zen`) is
+`code-row action:"toggle-details"`). Code compaction notes use Bred's `🗜️`
+clamp marker and the same default-closed disclosure arrow/handle; started and
+ended phases update one replaceable row (`🗜️ compacting the context` →
+`🗜️ context compacted`), and the clipped generated summary or failure error
+expands as wrapped detail rows at pane width. Thinking mode (`mid`/`full`/`zen`) is
 per Code buffer, like Bred's buffer vars: toggling one Code view leaves other
 Code buffers on their own mode (splits of the same view share it). The mode is
 persisted per view in the service/restore file and survives both a fresh host

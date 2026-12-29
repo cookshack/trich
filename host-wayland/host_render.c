@@ -15374,11 +15374,23 @@ int host_code_tool_word_bytes(const char *s, size_t len) {
 int host_code_row_handle_bytes(const char *kind, const char *s, size_t len) {
   static const char instructions_prefix[] =
       "\xf0\x9f\x93\x9c instructions updated";
+  static const char compaction_prefix[] =
+      "\xf0\x9f\x97\x9c\xef\xb8\x8f";
   size_t plen = sizeof(instructions_prefix) - 1;
+  size_t clen = sizeof(compaction_prefix) - 1;
 
   if (kind && strcmp(kind, "instructions") == 0 && s && len >= plen &&
       memcmp(s, instructions_prefix, plen) == 0)
     return (int)plen;
+  if (kind && strcmp(kind, "compaction") == 0 && s && len >= clen &&
+      memcmp(s, compaction_prefix, clen) == 0) {
+    const char *paren = memchr(s, '(', len);
+    size_t end = paren ? (size_t)(paren - s) : len;
+
+    while (end > clen && (s[end - 1] == ' ' || s[end - 1] == '\t'))
+      end--;
+    return (int)end;
+  }
   return host_code_tool_word_bytes(s, len);
 }
 
@@ -16309,6 +16321,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         int code_user = 0;
         int code_tool = 0;
         int code_instructions = 0;
+        int code_compaction = 0;
         int code_scroll_x = scroll_x;
         int code_text_x = text_x0;
         HostSearchBarLine is_line;
@@ -16394,6 +16407,12 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
             code_instructions = 1;
             /* Folded instruction notes wrap their summary/details and stay
              * anchored like message and tool rows. */
+            code_scroll_x = 0;
+          }
+          else if (line_kind && strcmp(line_kind, "compaction") == 0) {
+            code_compaction = 1;
+            /* Folded compaction notes use the same anchored tool-style
+             * disclosure summary/details layout as instructions. */
             code_scroll_x = 0;
           }
           else if (line_kind && strcmp(line_kind, "note") == 0) {
@@ -16603,6 +16622,11 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                     body_y0 + r * h->line_h, s);
           else if (is_code && code_instructions)
             host_code_draw_disclosure_row(h, b, "instructions", line_text,
+                                          line_len, baseline, text_x0,
+                                          body_y0, text_x1, content_bottom,
+                                          code_row);
+          else if (is_code && code_compaction)
+            host_code_draw_disclosure_row(h, b, "compaction", line_text,
                                           line_len, baseline, text_x0,
                                           body_y0, text_x1, content_bottom,
                                           code_row);

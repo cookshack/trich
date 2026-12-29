@@ -3269,7 +3269,8 @@ func (s *contextService) handleCodeRowOp(req *JsonVal, id any, audit *auditMeta)
 			return
 		}
 		row := rows[targetIdx]
-		if (row.Kind != "tool" && row.Kind != "instructions") ||
+		if (row.Kind != "tool" && row.Kind != "instructions" &&
+			row.Kind != "compaction") ||
 			row.ToolDetails == "" ||
 			strings.HasPrefix(row.ID, "part:") == false {
 			s.respondError(id, "no_row_action",

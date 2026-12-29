@@ -84,8 +84,6 @@ func externalMultilineStyleFor(p *externalPart) (externalMultilineStyle, bool) {
 		return externalMultilineStyle{kind: "note", baseID: base}, true
 	case "skill":
 		return externalMultilineStyle{kind: "note", prefix: "Skill " + p.Description + ": ", baseID: base, incremental: true}, true
-	case "compaction":
-		return externalMultilineStyle{kind: "note", prefix: "Compaction (" + p.Status + "): ", baseID: base, incremental: true}, true
 	case "retry":
 		return externalMultilineStyle{kind: "note", baseID: base, incremental: true}, true
 	}
@@ -193,6 +191,8 @@ func (e *externalViewState) toggleDetails(partID string) bool {
 		return e.toggleToolDetails(partID)
 	case "instructions":
 		return e.toggleInstructionsDetails(partID)
+	case "compaction":
+		return e.toggleCompactionDetails(partID)
 	}
 	return false
 }
@@ -324,7 +324,7 @@ func externalPartWrapsMessage(ext *externalViewState, p *externalPart) bool {
 		return false
 	}
 	switch p.Type {
-	case "user", "text", "reasoning", "skill", "compaction", "retry":
+	case "user", "text", "reasoning", "skill", "retry":
 		return true
 	}
 	return false
@@ -417,6 +417,135 @@ func instructionsSummaryLines(ext *externalViewState, p *externalPart) []string 
 	// (also the no-details arrow); wrapped continuation rows carry the same
 	// two-column indent.
 	return wrapExternalMessagePrefixed(summary, ext.wrapCols, "", "  ")
+}
+
+// Compaction notes use Bred's clamp marker and compact phase label. The
+// generated summary/error text stays behind the same disclosure arrow as a
+// tool or instructions note, clipped to 200 runes like Bred's Notes.compaction.
+func compactionDisplaySummary(p *externalPart) string {
+	prefix := "\U0001F5DC\uFE0F "
+	if p == nil {
+		return prefix + "context compaction"
+	}
+	switch p.Status {
+	case "started":
+		prefix += "compacting the context"
+	case "ended":
+		prefix += "context compacted"
+	case "failed":
+		prefix += "context compaction failed"
+	default:
+		prefix += "context compaction"
+	}
+	if reason := clipExternalNote(p.Description); reason != "" {
+		prefix += " (" + reason + ")"
+	}
+	return prefix
+}
+
+func compactionDetailText(p *externalPart) string {
+	if p == nil {
+		return ""
+	}
+	switch p.Status {
+	case "ended":
+		return clipExternalNote(p.Text)
+	case "failed":
+		return clipExternalNote(p.Error)
+	}
+	return ""
+}
+
+func compactionHasDetails(p *externalPart) bool {
+	return p != nil && p.Type == "compaction" &&
+		compactionDetailText(p) != ""
+}
+
+func externalCompactionDetailsOpen(ext *externalViewState,
+	p *externalPart) bool {
+	if ext == nil || !compactionHasDetails(p) {
+		return false
+	}
+	if ext.noteDetailState != nil {
+		switch ext.noteDetailState[p.ID] {
+		case 1:
+			return true
+		case 2:
+			return false
+		}
+	}
+	return false
+}
+
+func (e *externalViewState) toggleCompactionDetails(partID string) bool {
+	if e == nil || partID == "" {
+		return false
+	}
+	idx, ok := e.partIdx[partID]
+	if !ok || idx < 0 || idx >= len(e.Parts) {
+		return false
+	}
+	p := e.Parts[idx]
+	if !compactionHasDetails(p) {
+		return false
+	}
+	if e.noteDetailState == nil {
+		e.noteDetailState = make(map[string]int8)
+	}
+	if externalCompactionDetailsOpen(e, p) {
+		e.noteDetailState[partID] = 2
+	} else {
+		e.noteDetailState[partID] = 1
+	}
+	e.invalidateRenderCache()
+	return true
+}
+
+func compactionSummaryLines(ext *externalViewState, p *externalPart) []string {
+	summary := compactionDisplaySummary(p)
+	if ext == nil || ext.wrapCols < 4 {
+		return []string{summary}
+	}
+	return wrapExternalMessagePrefixed(summary, ext.wrapCols, "", "  ")
+}
+
+func compactionDetailLines(ext *externalViewState, p *externalPart) []string {
+	if !externalCompactionDetailsOpen(ext, p) {
+		return nil
+	}
+	text := compactionDetailText(p)
+	if text == "" {
+		return nil
+	}
+	if ext == nil || ext.wrapCols < 4 {
+		return []string{"  -- " + text}
+	}
+	return wrapExternalMessagePrefixed(text, ext.wrapCols, "  -- ", "     ")
+}
+
+func compactionRowIDs(ext *externalViewState, p *externalPart) []string {
+	if p == nil {
+		return nil
+	}
+	base := "part:" + p.ID
+	summary := compactionSummaryLines(ext, p)
+	details := compactionDetailLines(ext, p)
+	ids := make([]string, 0, len(summary)+len(details))
+	for i := range summary {
+		if i == 0 {
+			ids = append(ids, base)
+		} else {
+			ids = append(ids, fmt.Sprintf("%s:summary:%d", base, i))
+		}
+	}
+	for i := range details {
+		if len(details) == 1 {
+			ids = append(ids, base+":detail")
+		} else {
+			ids = append(ids, fmt.Sprintf("%s:detail:%d", base, i))
+		}
+	}
+	return ids
 }
 
 func instructionsDetailLines(ext *externalViewState, p *externalPart) []string {
@@ -756,6 +885,10 @@ func externalPartRowCount(ext *externalViewState, p *externalPart) int {
 		return len(instructionsSummaryLines(ext, p)) +
 			len(instructionsDetailLines(ext, p))
 	}
+	if p.Type == "compaction" {
+		return len(compactionSummaryLines(ext, p)) +
+			len(compactionDetailLines(ext, p))
+	}
 	if p.Type == "tool" {
 		if mode == "zen" {
 			return 0
@@ -814,6 +947,13 @@ func externalPartRowIDAt(ext *externalViewState, p *externalPart, local int) str
 	}
 	if p.Type == "instructions" {
 		ids := instructionsRowIDs(ext, p)
+		if local < 0 || local >= len(ids) {
+			return ""
+		}
+		return ids[local]
+	}
+	if p.Type == "compaction" {
+		ids := compactionRowIDs(ext, p)
 		if local < 0 || local >= len(ids) {
 			return ""
 		}
@@ -881,6 +1021,14 @@ func externalPartRowLocalIndex(ext *externalViewState, p *externalPart, id strin
 	}
 	if p.Type == "instructions" {
 		for i, rid := range instructionsRowIDs(ext, p) {
+			if rid == id {
+				return i, true
+			}
+		}
+		return 0, false
+	}
+	if p.Type == "compaction" {
+		for i, rid := range compactionRowIDs(ext, p) {
 			if rid == id {
 				return i, true
 			}
@@ -1140,6 +1288,37 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 		if len(rows) > 0 {
 			if instructionsHasDetails(p) {
 				if externalInstructionsDetailsOpen(ext, p) {
+					rows[0].ToolDetails = "open"
+				} else {
+					rows[0].ToolDetails = "closed"
+				}
+			}
+			rows[0].Time = p.Time
+		}
+		return rows
+	}
+	if p.Type == "compaction" {
+		base := "part:" + p.ID
+		summary := compactionSummaryLines(ext, p)
+		details := compactionDetailLines(ext, p)
+		for i, text := range summary {
+			if i == 0 {
+				addLine(base, "compaction", text, nil)
+			} else {
+				addLine(fmt.Sprintf("%s:summary:%d", base, i), "note", text,
+					nil)
+			}
+		}
+		for i, text := range details {
+			rid := base + ":detail"
+			if len(details) > 1 {
+				rid = fmt.Sprintf("%s:detail:%d", base, i)
+			}
+			addLine(rid, "note", text, nil)
+		}
+		if len(rows) > 0 {
+			if compactionHasDetails(p) {
+				if externalCompactionDetailsOpen(ext, p) {
 					rows[0].ToolDetails = "open"
 				} else {
 					rows[0].ToolDetails = "closed"

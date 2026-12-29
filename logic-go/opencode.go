@@ -869,7 +869,10 @@ type externalViewState struct {
 	heldPrompts     map[string]string
 	toolDetailState map[string]int8
 	noteDetailState map[string]int8
-	stopped         bool
+	// activeCompaction links started/ended/failed events of one compaction
+	// cycle onto a single replaceable transcript row.
+	activeCompaction string
+	stopped          bool
 
 	// activeErrorPart links the transient external error state to its
 	// chronological transcript error part. Cleared when the session resumes
@@ -1992,12 +1995,22 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		rec = s.existingOrMain(adapterID, sessionID)
 		ext := rec.External
 		phase := strings.TrimPrefix(ev.Type, "session.compaction.")
-		part := ext.upsertPart("compaction:"+phase, "compaction", ev.Created)
+		id := ext.activeCompaction
+		if phase == "started" {
+			if id == "" {
+				id = fmt.Sprintf("compaction:%d", len(ext.Parts))
+				ext.activeCompaction = id
+			}
+		} else {
+			if id == "" {
+				id = fmt.Sprintf("compaction:%d", len(ext.Parts))
+			}
+			ext.activeCompaction = ""
+		}
+		part := ext.upsertPart(id, "compaction", ev.Created)
 		part.Status = phase
 		if text := GetStr(data, "text"); text != "" {
 			part.Text = text
-		} else if part.Text == "" {
-			part.Text = phase
 		}
 		if reason := GetStr(data, "reason"); reason != "" {
 			part.Description = reason

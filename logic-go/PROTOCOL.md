@@ -1314,6 +1314,14 @@ objects live in `layout` and `domain`:
   folded, wrap at the pane width, and toggle via `code-row`
   `action:"toggle-details"` on the summary `part:<id>` row (the host draws the
   same `▾`/`▸`/`➔` arrow on the leading `📜 instructions updated` handle).
+  Compaction events (`session.compaction.started`/`ended`/`failed`) update one
+  replaceable part per compaction cycle so started and ended share one row.
+  They render a `kind:"compaction"` summary row using Bred's clamp marker and
+  phrasing (`🗜️ compacting the context`, `🗜️ context compacted`,
+  `🗜️ context compaction failed`, with `(<reason>)` when present); the
+  clipped ended summary or failed error becomes a folded `kind:"note"` detail
+  row (`part:<id>:detail[:<n>]`) toggled by the same disclosure arrow/handle
+  and default-closed `tool_details` contract as instructions notes.
 - Attention: `domain.attention` entries (additive `title`, `row_id`) are built
   deterministically across external views in creation order: permissions,
   questions, tool-error parts, reattach errors. `row_id` is
