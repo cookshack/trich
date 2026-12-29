@@ -2555,7 +2555,7 @@ void host_assist_log(Host *h, const char *source, const char *event,
   int i;
   int j;
 
-  if (!h || h->opt.quiet_log)
+  if (!h || h->opt.quiet_log || h->opt.dev_log)
     return;
   a = &h->assist;
   sig = assist_hash_i64(sig, a->enabled);

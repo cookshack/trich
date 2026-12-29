@@ -11269,7 +11269,7 @@ void host_log_gutter(const Host *h, const char *surface,
   const HostPalette *pal = host_palette(h);
   char bg[16], fg[16], border[16], abg[16], afg[16];
 
-  if (h && h->opt.quiet_log)
+  if (h && (h->opt.quiet_log || h->opt.dev_log))
     return;
   host_gutter_hex(pal->gutter_bg, bg, sizeof(bg));
   host_gutter_hex(pal->gutter_fg, fg, sizeof(fg));
@@ -18164,6 +18164,9 @@ static void host_log_modeline(Host *h) {
   const ServicePane *p = NULL;
   char vbuf[160];
   char pane[96];
+
+  if (!h || h->opt.quiet_log || h->opt.dev_log)
+    return;
   int s;
   int W;
 
@@ -18386,7 +18389,7 @@ static void host_log_column_indicator_line(const Host *h, const char *surface,
   int col = g ? g->col : 0;
   int text_cols = g ? g->text_cols : 0;
 
-  if (!h || h->opt.quiet_log)
+  if (!h || h->opt.quiet_log || h->opt.dev_log)
     return;
   log_escape_text_limit(pane ? pane : "", pb, sizeof(pb), 80);
   log_escape_text_limit(view ? view : "", vb, sizeof(vb), 120);
@@ -18423,7 +18426,7 @@ static void host_log_column_indicators(Host *h) {
   int W;
   int i;
 
-  if (!h || h->opt.quiet_log)
+  if (!h || h->opt.quiet_log || h->opt.dev_log)
     return;
   pal = host_palette(h);
   if (!pal)
@@ -21279,7 +21282,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
   host_visual_frame_end(h);
   draw_ms = now_ms() - draw_t0;
   log_t0 = now_ms();
-  if (h->opt.quiet_log == 0) {
+  if (h->opt.quiet_log == 0 && h->opt.dev_log == 0) {
     host_log_modified_indicators(h);
     host_disk_popup_log_sync(h);
     host_log_modeline(h);

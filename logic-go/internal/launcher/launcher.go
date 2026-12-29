@@ -348,9 +348,13 @@ host options forwarded to trich-host (socket/token/role are set by launcher):
   --legacy-view            use legacy v1 full views instead (debugging/tests;
                            also TRICH_LEGACY_VIEW=1)
   --verbose-log            keep the host's full per-update/per-frame verbose
-                           host.log diagnostics (default is the compact quiet
-                           hot path; host.log rotates at 32 MiB; also
-                           TRICH_HOST_VERBOSE_LOG=1)
+                           host.log diagnostics (default is compact dev
+                           telemetry: service_dev/redraw/service_render
+                           timings + session/attention changes; host.log
+                           rotates at 32 MiB; also TRICH_HOST_VERBOSE_LOG=1)
+  --quiet-log              strict quiet host log (suppress redraw/render
+                           timings too; bench/testing)
+  --dev-log                compact dev telemetry (launcher default)
   --text STRING --font FAMILY --primary-text TEXT
   --ppm PATH --ppm-final --ppm-step-dir DIR
   --exit-after-seq N --exit-after-ms N --exit-on-external-update
@@ -778,6 +782,7 @@ func parseArgs(argv []string, env map[string]string) (*parsedArgs, error) {
 		"--exit-after-ready": true, "--exit-on-external-update": true,
 		"--ppm-final": true, "--send-quit": true, "--no-syntax": true,
 		"--windowed-view": true, "--maximized": true, "--fullscreen": true,
+		"--quiet-log": true, "--dev-log": true,
 	}
 	hostValue := map[string]bool{
 		"--text": true, "--font": true, "--size": true, "--width": true,

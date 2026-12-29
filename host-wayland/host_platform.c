@@ -3934,7 +3934,6 @@ static int present_frame_impl(Host *h, int first, int dump_ppm, int commit) {
            h->vis_cols, h->cursor_x, h->cursor_y, h->scroll_top,
            h->scroll_left, h->frame_full, h->frame_dirty_n,
            force_damage ? 1 : 0);
-    fflush(stdout);
   }
   if (!commit) {
     /* Test-only fast script step: canvas pixels were already rendered (and

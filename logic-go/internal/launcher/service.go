@@ -2508,11 +2508,13 @@ func buildHostArgs(cfg *launcherConfig, saved *savedWindow, savedZoom *float64, 
 	if !cfg.legacyView && !hasHostArg(cfg.hostArgs, "--windowed-view") {
 		args = append(args, "--windowed-view")
 	}
-	/* The launcher's normal path uses the compact quiet hot log; verbose
-	 * per-update/per-frame diagnostics are opt-in (--verbose-log or env). */
+	/* The launcher's normal path uses compact dev telemetry (session/attention
+	 * changes + redraw/render timings); full per-update/per-frame diagnostics
+	 * are opt-in (--verbose-log or env), strict quiet via --quiet-log. */
 	if !cfg.verboseLog && !hasHostArg(cfg.hostArgs, "--quiet-log") &&
+		!hasHostArg(cfg.hostArgs, "--dev-log") &&
 		!hasHostArg(cfg.hostArgs, "--verbose-log") {
-		args = append(args, "--quiet-log")
+		args = append(args, "--dev-log")
 	}
 	if !explicit.maximized && saved != nil && saved.maximized {
 		args = append(args, "--maximized")

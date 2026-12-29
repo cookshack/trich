@@ -380,6 +380,36 @@ grep -q '^info service_response ' "$H_DIR/quiet/out" || {
 }
 echo "test: PASS service --quiet-log step PPM parity + suppressed verbose logs"
 
+# 3b. Dev telemetry keeps service_dev/redraw evidence without the full
+# per-update service_view snapshot dump; pixels stay identical.
+run_hot_case dev --dev-log
+for ppm in "$H_DIR"/dev/steps/step-*.ppm; do
+  [ -e "$ppm" ] || continue
+  base=$(basename "$ppm")
+  if ! cmp -s "$ppm" "$H_DIR/partial/steps/$base"; then
+    echo "test: --dev-log changed service step PPM: $base" >&2
+    exit 1
+  fi
+done
+grep -q '^info service_dev seq=' "$H_DIR/dev/out" || {
+  echo "test: --dev-log missing service_dev line" >&2
+  tail -40 "$H_DIR/dev/out" >&2 || true
+  exit 1
+}
+grep -q '^info redraw ' "$H_DIR/dev/out" || {
+  echo "test: --dev-log missing redraw timing/state line" >&2
+  exit 1
+}
+if grep -q '^info service_view ' "$H_DIR/dev/out"; then
+  echo "test: --dev-log emitted verbose service_view snapshot" >&2
+  exit 1
+fi
+if grep -q '^info host_modeline ' "$H_DIR/dev/out"; then
+  echo "test: --dev-log emitted verbose host_modeline line" >&2
+  exit 1
+fi
+echo "test: PASS service --dev-log step PPM parity + compact telemetry"
+
 # Every script/transition frame above attached a shm buffer that matched the
 # canonical canvas byte-for-byte (per-attach parity, including resize steps).
 if grep -q '^info warning=frame_parity_' "$H_DIR"/*/out "$H_DIR"/*/err; then

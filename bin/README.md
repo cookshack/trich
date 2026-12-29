@@ -174,14 +174,15 @@ Options:
 - **Host options forwarded**: `--exit-after-ready`, `--script FILE`, `--width N`,
   `--height N`, `--size PX`, `--theme dark|light` (validated by the launcher;
   missing/other values fail before spawning or reusing anything), `--no-syntax`,
-  `--windowed-view`, `--legacy-view`, `--verbose-log`, `--text`, `--font`,
-  `--primary-text`, `--ppm`, `--ppm-final`, `--ppm-step-dir`, `--exit-after-seq N`,
-  `--exit-after-ms N`, `--exit-on-external-update`, `--send-key SEQ`,
-  `--send-text TEXT`, `--send-point OFFSET`, `--send-quit`.
-  - **Host log**: normal launches use the compact quiet hot log (no per-update
-    full view snapshot dump); `--verbose-log` (or `TRICH_HOST_VERBOSE_LOG=1`)
-    enables the full verbose host log for diagnostics. `host.log` rotates to
-    `host.log.1` at 32 MiB.
+  `--windowed-view`, `--legacy-view`, `--verbose-log`, `--quiet-log`, `--dev-log`,
+  `--text`, `--font`, `--primary-text`, `--ppm`, `--ppm-final`, `--ppm-step-dir`,
+  `--exit-after-seq N`, `--exit-after-ms N`, `--exit-on-external-update`,
+  `--send-key SEQ`, `--send-text TEXT`, `--send-point OFFSET`, `--send-quit`.
+  - **Host log**: normal launches use compact dev telemetry (`service_dev` +
+    redraw/render timings + session/attention changes, no per-update full view
+    snapshot dump). `--verbose-log` (or `TRICH_HOST_VERBOSE_LOG=1`) enables the
+    full verbose host log; `--quiet-log` suppresses hot telemetry. `host.log`
+    rotates to `host.log.1` at 32 MiB.
   - **Light Mode / theme**: `trich --theme light` starts the window in
     the Solarized light theme (`--theme dark` is the default). Interactively,
     `A-x light mode` and `A-x dark mode` (also `A-x toggle theme`) switch the

@@ -2889,7 +2889,7 @@ void draw_status(Host *h, ShmBuffer *b) {
                    h->host_echo_kind != HOST_ECHO_NONE))) {
     char esc[2048];
 
-    if (h->opt.quiet_log == 0) {
+    if (h->opt.quiet_log == 0 && h->opt.dev_log == 0) {
       log_escape_text_limit(log_status, esc, sizeof(esc), 1000);
       if (strcmp(host_theme_family_name(h), "modern") == 0)
         printf("info host_status text=\"%s\" theme=%s palette=%s mode=%s\n",

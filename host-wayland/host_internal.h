@@ -1017,6 +1017,7 @@ typedef struct {
   int windowed_view;
   int async_scroll;
   int quiet_log;
+  int dev_log;
   int full_redraw;
   int verify_frame_parity;
   int maximized;
@@ -2342,6 +2343,10 @@ struct Host {
   uint64_t view_visual_hash;
   int view_visual_valid;
   char quiet_session_sig[512];
+  uint64_t dev_session_sig;
+  int dev_session_sig_valid;
+  uint64_t dev_attention_sig;
+  int dev_attention_sig_valid;
 
   /* Text state. */
   const char *font_path;

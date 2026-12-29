@@ -737,19 +737,27 @@ Options:
   `trich` launcher forwards this flag by default (with `--legacy-view` /
   `TRICH_LEGACY_VIEW=1` opt-out); invoking the host binary directly without the
   flag still uses legacy v1 attach.
-- `--quiet-log` — compact quiet hot logging for the daily/bench path: suppresses
-  per-frame `info redraw`/`service_render`/`host_status`/gutter/modeline/
-  modified-indicator output, verbose per-update `service_view` snapshot dumps and
-  their per-frame `fflush(stdout)`, while preserving one-time startup/surface/
-  PPM/stage/response logs and compact `service_quiet_session` identity lines.
-  The `trich` launcher passes this by default; `--verbose-log` (or
-  `TRICH_HOST_VERBOSE_LOG=1`) opts back into the full verbose host log. Direct
-  host-binary invocations keep verbose diagnostics by default; `bench/latency.mjs`
-  passes `--quiet-log`. `--quiet-log=...` is rejected. Verbose stdout uses a
-  large block buffer and flushes once per event-loop iteration (plus explicit
-  startup/script/error flushes). The launcher caps `host.log` at 32 MiB and
-  rotates it to `host.log.1` (owned regular 0600) so long verbose runs cannot
-  grow without bound.
+- `--dev-log` — compact dev telemetry (launcher default): one `service_dev`
+  active-state line per view update, `service_dev_session`/`service_dev_external`
+  lines only when session state changes, `service_dev_attention` lines only when
+  attention changes, plus `info redraw` and windowed `service_render` timing
+  lines (`ms scene_ms draw_ms log_ms`). Suppresses the verbose per-update
+  `service_view` full snapshot dump and per-frame modeline/gutter/status/assist
+  logs.
+- `--quiet-log` — strict quiet hot logging for bench/tests: suppresses
+  per-frame `info redraw`/`service_render`/gutter/modeline/modified-indicator
+  output, verbose per-update `service_view` snapshot dumps and their per-frame
+  `fflush(stdout)`, while preserving one-time startup/surface/PPM/stage/response
+  logs and compact `service_quiet_session` identity lines. `--quiet-log=...` is
+  rejected.
+- `--verbose-log` — full per-update/per-frame host diagnostics (the direct
+  host-binary default and launcher opt-in via `--verbose-log` or
+  `TRICH_HOST_VERBOSE_LOG=1`). Direct host invocations without a log flag keep
+  verbose diagnostics; `bench/latency.mjs` passes `--quiet-log`. Verbose stdout
+  uses a large block buffer and flushes once per event-loop iteration (plus
+  explicit startup/script/error flushes). The launcher caps `host.log` at 32 MiB
+  and rotates it to `host.log.1` (owned regular 0600) so long verbose runs
+  cannot grow without bound.
 - `--full-redraw` — diagnostic flag disabling dirty-row partial rendering
   (forces full clear/redraw and full-surface damage every frame; used by
   `tests/113-render-hotpath.sh` for partial-vs-full PPM parity).

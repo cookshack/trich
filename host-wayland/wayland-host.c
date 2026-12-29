@@ -223,6 +223,170 @@ static void host_log_service_question_list(const ServiceViewEntry *e) {
 }
 
 
+static uint64_t host_dev_hash_bytes(uint64_t h, const void *data, size_t len) {
+  const unsigned char *p = (const unsigned char *)data;
+  size_t i;
+
+  for (i = 0; i < len; i++) {
+    h ^= p[i];
+    h *= 1099511628211ULL;
+  }
+  return h;
+}
+
+static uint64_t host_dev_hash_i64(uint64_t h, long long v) {
+  return host_dev_hash_bytes(h, &v, sizeof(v));
+}
+
+static uint64_t host_dev_hash_str(uint64_t h, const char *s) {
+  if (!s)
+    s = "";
+  h = host_dev_hash_bytes(h, s, strlen(s));
+  return host_dev_hash_i64(h, (long long)strlen(s));
+}
+
+/* Compact dev telemetry: one active-state line per view update plus
+ * session/attention lines only when their state actually changes. Avoids the
+ * verbose per-update full snapshot dump while keeping the evidence needed to
+ * debug sessions, attention, prompt state and redraw behavior. */
+static void host_log_service_dev(Host *h, const ServiceView *v) {
+  const ServiceViewEntry *ae = service_active_entry(v);
+  char title[240];
+  char status[640];
+  char buffer[240];
+  int busy = 0;
+  int i;
+  uint64_t ssh = 1469598103934665603ULL;
+  uint64_t ash = 1469598103934665603ULL;
+
+  if (!v)
+    return;
+  for (i = 0; i < v->n_sessions; i++) {
+    const ServiceSession *ss = &v->sessions[i];
+    const char *st = ss->status ? ss->status : "";
+
+    if (strcmp(st, "busy") == 0 || strcmp(st, "running") == 0)
+      busy++;
+    ssh = host_dev_hash_str(ssh, ss->id);
+    ssh = host_dev_hash_str(ssh, ss->parent_id);
+    ssh = host_dev_hash_str(ssh, ss->lane);
+    ssh = host_dev_hash_str(ssh, ss->lane_kind);
+    ssh = host_dev_hash_str(ssh, ss->status);
+    ssh = host_dev_hash_str(ssh, ss->view);
+    ssh = host_dev_hash_str(ssh, ss->title);
+    ssh = host_dev_hash_i64(ssh, ss->prompt_active);
+    ssh = host_dev_hash_str(ssh, ss->agent);
+    ssh = host_dev_hash_str(ssh, ss->model);
+    ssh = host_dev_hash_str(ssh, ss->provider);
+    ssh = host_dev_hash_str(ssh, ss->variant);
+    ssh = host_dev_hash_str(ssh, ss->adapter_id);
+    ssh = host_dev_hash_str(ssh, ss->buffer_id);
+  }
+  for (i = 0; i < v->n_entries; i++) {
+    const ServiceViewEntry *e = &v->entries[i];
+
+    if (!e->kind || strcmp(e->kind, "external-stream") != 0 ||
+        !e->session_id)
+      continue;
+    ssh = host_dev_hash_str(ssh, e->id);
+    ssh = host_dev_hash_str(ssh, e->session_id);
+    ssh = host_dev_hash_str(ssh, e->parent_session_id);
+    ssh = host_dev_hash_str(ssh, e->status);
+    ssh = host_dev_hash_i64(ssh, e->prompt_active);
+    ssh = host_dev_hash_i64(ssh, e->prompt_queued);
+    ssh = host_dev_hash_str(ssh, e->pending_permission);
+    ssh = host_dev_hash_str(ssh, e->pending_question);
+    ssh = host_dev_hash_i64(ssh, e->retry_attempt);
+    ssh = host_dev_hash_i64(ssh, e->net_stale);
+    ssh = host_dev_hash_str(ssh, e->reattach);
+  }
+  for (i = 0; i < v->n_attention; i++) {
+    const ServiceAttention *a = &v->attention[i];
+
+    ash = host_dev_hash_str(ash, a->kind);
+    ash = host_dev_hash_str(ash, a->id);
+    ash = host_dev_hash_str(ash, a->session);
+    ash = host_dev_hash_str(ash, a->view);
+    ash = host_dev_hash_str(ash, a->action);
+    ash = host_dev_hash_str(ash, a->row_id);
+    ash = host_dev_hash_str(ash, a->title);
+    ash = host_dev_hash_str(ash, a->message);
+    ash = host_dev_hash_i64(ash, a->has_index);
+    ash = host_dev_hash_i64(ash, a->has_index ? a->index : -1);
+  }
+  log_escape_text_limit(ae && ae->title ? ae->title : "", title,
+                        sizeof(title), 180);
+  log_escape_text_limit(v->status ? v->status : "", status, sizeof(status),
+                        560);
+  log_escape_text_limit(v->has_buffer && v->buffer_name ? v->buffer_name : "",
+                        buffer, sizeof(buffer), 180);
+  printf("info service_dev seq=%d sessions=%d busy=%d attention=%d views=%d "
+         "panes=%d focus=%s active_pane=%s active_view=%s active_kind=%s "
+         "active_title=\"%s\" buffer=%s modified=%d lines=%d prompt_active=%d "
+         "status=\"%s\"\n",
+         v->seq, v->n_sessions, busy, v->n_attention, v->n_entries,
+         v->n_panes, v->focus ? v->focus : "",
+         v->active_pane ? v->active_pane : "",
+         v->active_view ? v->active_view : "",
+         ae && ae->kind ? ae->kind : "", title, buffer, v->modified,
+         ae ? service_entry_line_count(ae) : 0, v->prompt_active, status);
+  if (ssh != h->dev_session_sig || !h->dev_session_sig_valid) {
+    h->dev_session_sig = ssh;
+    h->dev_session_sig_valid = 1;
+    for (i = 0; i < v->n_sessions; i++) {
+      const ServiceSession *ss = &v->sessions[i];
+      char stitle[200];
+
+      log_escape_text_limit(ss->title ? ss->title : "", stitle,
+                            sizeof(stitle), 160);
+      printf("info service_dev_session index=%d id=%s parent=%s lane=%s "
+             "lane_kind=%s status=%s view=%s prompt_active=%d agent=%s "
+             "title=\"%s\"\n",
+             i, ss->id ? ss->id : "", ss->parent_id ? ss->parent_id : "",
+             ss->lane ? ss->lane : "", ss->lane_kind ? ss->lane_kind : "",
+             ss->status ? ss->status : "", ss->view ? ss->view : "",
+             ss->prompt_active, ss->agent ? ss->agent : "", stitle);
+    }
+    for (i = 0; i < v->n_entries; i++) {
+      const ServiceViewEntry *e = &v->entries[i];
+
+      if (!e->kind || strcmp(e->kind, "external-stream") != 0 ||
+          !e->session_id)
+        continue;
+      printf("info service_dev_external view=%s session=%s status=%s "
+             "prompt_active=%d prompt_queued=%d permission=%s question=%s "
+             "retry_attempt=%d net_stale=%d reattach=%s\n",
+             e->id ? e->id : "", e->session_id,
+             e->status ? e->status : "", e->prompt_active,
+             e->prompt_queued,
+             e->pending_permission ? e->pending_permission : "",
+             e->pending_question ? e->pending_question : "",
+             e->retry_attempt, e->net_stale,
+             e->reattach ? e->reattach : "");
+    }
+  }
+  if (ash != h->dev_attention_sig || !h->dev_attention_sig_valid) {
+    h->dev_attention_sig = ash;
+    h->dev_attention_sig_valid = 1;
+    for (i = 0; i < v->n_attention; i++) {
+      const ServiceAttention *a = &v->attention[i];
+      char atitle[200];
+      char msg[200];
+
+      log_escape_text_limit(a->title ? a->title : "", atitle,
+                            sizeof(atitle), 160);
+      log_escape_text_limit(a->message ? a->message : "", msg, sizeof(msg),
+                            160);
+      printf("info service_dev_attention index=%d kind=%s id=%s session=%s "
+             "view=%s action=%s row_id=%s title=\"%s\" message=\"%s\"\n",
+             i, a->kind ? a->kind : "", a->id ? a->id : "",
+             a->session ? a->session : "", a->view ? a->view : "",
+             a->action ? a->action : "", a->row_id ? a->row_id : "",
+             atitle, msg);
+    }
+  }
+}
+
 static void host_log_service_view(Host *h) {
   const ServiceView *v;
 
@@ -285,6 +449,10 @@ static void host_log_service_view(Host *h) {
       }
       fflush(stdout);
     }
+    return;
+  }
+  if (h->opt.dev_log) {
+    host_log_service_dev(h, v);
     return;
   }
   const ServiceViewEntry *ae = service_active_entry(v);
@@ -1097,6 +1265,10 @@ static void usage(const char *argv0) {
           "  Windowed clicks map locally by display cells; service view-point keeps\n"
           "  legacy 1-cell UTF-8-step semantics and is only a fallback.\n"
           "  --async-scroll       force frame-paced async service scroll pipeline\n"
+          "  --dev-log            compact dev telemetry: service_dev/redraw/\n"
+          "                       service_render timings + session/attention changes\n"
+          "                       (launcher default); no full per-update snapshots\n"
+          "  --verbose-log        full per-update/per-frame host diagnostics\n"
           "  --quiet-log          suppress per-frame/update hot-path logs and flushes\n"
           "  --full-redraw        diagnostic: disable partial dirty-row rendering\n"
           "  --verify-frame-parity  diagnostic: compare each attached shm buffer to the\n"
@@ -1339,12 +1511,24 @@ static int parse_args(int argc, char **argv, Options *o) {
       o->async_scroll = 1;
     else if (strcmp(argv[i], "--quiet-log") == 0)
       o->quiet_log = 1;
+    else if (strcmp(argv[i], "--dev-log") == 0)
+      o->dev_log = 1;
+    else if (strcmp(argv[i], "--verbose-log") == 0) {
+      o->quiet_log = 0;
+      o->dev_log = 0;
+    }
     else if (strcmp(argv[i], "--full-redraw") == 0)
       o->full_redraw = 1;
     else if (strcmp(argv[i], "--verify-frame-parity") == 0)
       o->verify_frame_parity = 1;
     else if (strncmp(argv[i], "--quiet-log=", 12) == 0) {
       fprintf(stderr, "host: invalid --quiet-log value: %s (flag takes no value)\n",
+              argv[i]);
+      usage(argv[0]);
+      return -1;
+    }
+    else if (strncmp(argv[i], "--dev-log=", 10) == 0) {
+      fprintf(stderr, "host: invalid --dev-log value: %s (flag takes no value)\n",
               argv[i]);
       usage(argv[0]);
       return -1;

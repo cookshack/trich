@@ -731,15 +731,21 @@ func TestServiceArgsHostArgsAndStaleness(t *testing.T) {
 			t.Fatalf("host args missing %q: %v", needle, ha)
 		}
 	}
-	if !hasHostArg(ha, "--quiet-log") {
-		t.Fatalf("default host args missing quiet log: %v", ha)
+	if !hasHostArg(ha, "--dev-log") || hasHostArg(ha, "--quiet-log") {
+		t.Fatalf("default host args missing dev log: %v", ha)
 	}
 	cfg.verboseLog = true
 	ha = buildHostArgs(cfg, saved, &zoom, &bridge)
-	if hasHostArg(ha, "--quiet-log") {
-		t.Fatalf("verbose-log host args still quiet: %v", ha)
+	if hasHostArg(ha, "--dev-log") || hasHostArg(ha, "--quiet-log") {
+		t.Fatalf("verbose-log host args still dev/quiet: %v", ha)
 	}
 	cfg.verboseLog = false
+	cfg.hostArgs = []string{"--quiet-log"}
+	ha = buildHostArgs(cfg, saved, &zoom, &bridge)
+	if !hasHostArg(ha, "--quiet-log") || hasHostArg(ha, "--dev-log") {
+		t.Fatalf("explicit quiet-log host args mismatch: %v", ha)
+	}
+	cfg.hostArgs = nil
 	cfg.hostArgs = []string{"--width", "640", "--size", "14", "--fullscreen", "--windowed-view"}
 	cfg.legacyView = false
 	ha = buildHostArgs(cfg, saved, &zoom, nil)
