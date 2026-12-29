@@ -16799,8 +16799,7 @@ static void draw_prompt_panel(Host *h, ShmBuffer *b) {
       }
       while (pos <= len && row < g.input_rows) {
         size_t line_end = pos;
-        int is_cur = line_idx == g.input_line;
-        int line_scroll = is_cur ? g.scroll_col : 0;
+        int line_scroll = g.scroll_col;
         int col = 0;
         int start_col = 0;
         size_t dn = 0;

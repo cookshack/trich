@@ -424,6 +424,12 @@ no new dependencies.
   `o` other-pane split, search-files default non-recursive vs recursive
   commands, `C-u` toggle, `core.search.files.recurse` option, and token/log
   non-leak.
+- `tests/244-prompt-multiline-hscroll.sh` — multiline prompt panels (Code
+  Prompt and shell/scib prompt) scroll the whole input buffer horizontally:
+  when the cursor line overflows, earlier lines shift/clip by the shared
+  `scroll_col` instead of staying pinned, Home restores the unscrolled pixels,
+  and pointer clicks map to the clicked logical line with the shared offset;
+  PPM and token non-leak checks.
 - `tests/223-calendar.sh` — todo 220 native Calendar utility view and top-bar
   Calendar icon: `calendar` open/reuse/focus, three-month vs full-year `y`/`3`
   and `year`/`three` commands, Monday-first weekdays/leading blanks/day
@@ -4267,8 +4273,9 @@ kill-ring/clipboard edits:
   editor-backed host prompts use Enter to submit and C-j/A-j/M-j to insert a
   local newline into the prompt text (no service `edit_command`). Multi-line
   prompt text grows the shared prompt panel input area up to 8 rows with
-  vertical line scrolling, per-line horizontal cursor scrolling, and
-  `host_prompt_panel` geometry fields `input_rows`, `input_line`,
+  vertical line scrolling, whole-input-buffer horizontal scrolling (one
+  `scroll_col` offset shifts every visible line together, keeping the cursor
+  visible), and `host_prompt_panel` geometry fields `input_rows`, `input_line`,
   `input_scroll`, `cursor_col`, and `scroll_col`; newlines render as real
   line breaks instead of collapsed spaces (Code Prompt/Steer and the
   container `code-new` mounts title input A-j stays visibly multi-line). Focused
@@ -7011,8 +7018,11 @@ pane only (split siblings keep their own content position):
   (Open-file at-point path or newest Code prompt history) draws from the input
   left edge in `text_dim` and is clipped to the field. Long input
   scrolls horizontally to keep the cursor visible in `input_cols` (Home/End/
-  arrow/mid-text insert all track); UTF-8/wide/combining widths use the same
-  display metric as editor cursor placement.
+  arrow/mid-text insert all track); multiline prompts apply the same
+  `scroll_col` offset to every visible input line so the whole prompt buffer
+  scrolls together, and pointer clicks map through the clicked row and shared
+  offset. UTF-8/wide/combining widths use the same display metric as editor
+  cursor placement.
 - **Optional under area**: `open-file`/`open-dir` suggestions and bounded
   recents render below the input; `code-new` mounts render the existing
   `Mounts (selected/count)  title|mounts [truncated]` header (with the
