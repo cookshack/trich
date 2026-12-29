@@ -4375,6 +4375,9 @@ static int host_utility_mode_info(const Host *h, const ServicePane *p,
   else if (strcmp(label, "Calendar") == 0)
     host_mode_set(mi, "calendar", "calendar", "Calendar", "", "text",
                   HOST_MODE_ICON_BADGE, "C");
+  else if (strcmp(label, "Cuts") == 0)
+    host_mode_set(mi, "cuts", "cuts", "Cuts", "", "text",
+                  HOST_MODE_ICON_BADGE, "C");
   else
     host_mode_set(mi, "describe-key", "describe key", "Describe Key", "",
                   "text", HOST_MODE_ICON_BADGE, "D");
@@ -12681,6 +12684,9 @@ int host_scroll_page_key(Host *h, const char *seq, const char *source) {
       return 1;
     if (host_calendar_view_active(h) &&
         host_calendar_view_page_key(h, seq, source ? source : "key"))
+      return 1;
+    if (host_cuts_view_active(h) &&
+        host_cuts_view_page_key(h, seq, source ? source : "key"))
       return 1;
   }
   if (host_special_on_active_pane(h) && host_docker_active(h))

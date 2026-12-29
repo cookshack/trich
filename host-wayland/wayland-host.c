@@ -2684,6 +2684,10 @@ man_script_done:
     if (host_calendar_view_script(h, rest) != 0)
       return -1;
   }
+  else if (strcmp(cmd, "cuts") == 0) {
+    if (host_cuts_view_script(h, rest) != 0)
+      return -1;
+  }
   else if (strcmp(cmd, "yell") == 0) {
     char *t = trim_script_rest(rest);
     char plain[1024];

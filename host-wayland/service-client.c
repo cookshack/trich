@@ -2792,6 +2792,7 @@ struct ServiceClient {
   char *last_clipboard_action;
   ServiceDirResponse last_dir;
   ServiceGotoResponse last_goto;
+  ServiceCutsResponse last_cuts;
   ServiceCandidates last_candidates;
   ServiceCodeConfig last_code_config;
   ServiceCodeMounts last_code_mounts;
@@ -3009,6 +3010,7 @@ void service_man_result_free(ServiceManResult *r) {
 
 static void dir_response_clear(ServiceDirResponse *r);
 static void goto_response_clear(ServiceGotoResponse *r);
+static void cuts_response_clear(ServiceCutsResponse *r);
 static void candidates_clear(ServiceCandidates *r);
 static void code_config_clear(ServiceCodeConfig *r);
 static void code_mounts_clear(ServiceCodeMounts *r);
@@ -3071,6 +3073,7 @@ static void service_client_reset(ServiceClient *c) {
   c->last_clipboard_action = NULL;
   dir_response_clear(&c->last_dir);
   goto_response_clear(&c->last_goto);
+  cuts_response_clear(&c->last_cuts);
   candidates_clear(&c->last_candidates);
   code_config_clear(&c->last_code_config);
   code_mounts_clear(&c->last_code_mounts);
@@ -3203,6 +3206,7 @@ void service_client_free(ServiceClient *c) {
   free(c->last_clipboard_action);
   dir_response_clear(&c->last_dir);
   goto_response_clear(&c->last_goto);
+  cuts_response_clear(&c->last_cuts);
   candidates_clear(&c->last_candidates);
   code_config_clear(&c->last_code_config);
   code_mounts_clear(&c->last_code_mounts);
@@ -3270,6 +3274,58 @@ static void goto_response_clear(ServiceGotoResponse *r) {
   free(r->word);
   free(r->path);
   memset(r, 0, sizeof(*r));
+}
+
+static void cuts_response_clear(ServiceCutsResponse *r) {
+  int i;
+
+  if (!r)
+    return;
+  for (i = 0; i < SERVICE_CLIENT_MAX_CUTS; i++) {
+    free(r->entries[i].text);
+    r->entries[i].text = NULL;
+  }
+  memset(r, 0, sizeof(*r));
+}
+
+static void cuts_response_parse(ServiceCutsResponse *r, const JVal *root,
+                                const char *idstr, int ok) {
+  const JVal *arr;
+  int i;
+
+  if (!r || !root)
+    return;
+  cuts_response_clear(r);
+  arr = jget(root, "cuts");
+  if (!arr || arr->kind != J_ARR)
+    return;
+  r->present = 1;
+  r->total_bytes = (int)jint(root, "total_bytes", 0);
+  r->max_entries = (int)jint(root, "max_entries", 0);
+  r->max_entry_bytes = (int)jint(root, "max_entry_bytes", 0);
+  r->max_bytes = (int)jint(root, "max_bytes", 0);
+  r->preview_bytes = (int)jint(root, "preview_bytes", 0);
+  for (i = 0; i < arr->len && r->count < SERVICE_CLIENT_MAX_CUTS; i++) {
+    const JVal *it = arr->items[i];
+    const char *text;
+    ServiceCutEntry *e;
+
+    if (!it || it->kind != J_OBJ)
+      continue;
+    e = &r->entries[r->count];
+    text = jstr(it, "text");
+    e->text = xstrdup0(text ? text : "");
+    e->bytes = (int)jint(it, "bytes", 0);
+    e->truncated = jbool(it, "truncated", 0);
+    r->count++;
+  }
+  if (arr->len > r->count)
+    r->truncated = 1;
+  printf("info service_cuts id=%s ok=%d count=%d total_bytes=%d "
+         "preview_bytes=%d truncated=%d\n",
+         idstr ? idstr : "", ok ? 1 : 0, r->count, r->total_bytes,
+         r->preview_bytes, r->truncated);
+  fflush(stdout);
 }
 
 static void candidates_clear(ServiceCandidates *r) {
@@ -4813,8 +4869,10 @@ static void sc_process_line(ServiceClient *c, const char *line) {
     set_str(&c->last_error, err ? err : "");
     dir_response_clear(&c->last_dir);
     goto_response_clear(&c->last_goto);
+    cuts_response_clear(&c->last_cuts);
     candidates_clear(&c->last_candidates);
     candidates_parse(&c->last_candidates, root, ok);
+    cuts_response_parse(&c->last_cuts, root, idstr, ok);
     parse_code_config_response(&c->last_code_config, root, ok);
     parse_code_mounts_response(&c->last_code_mounts, root, ok);
     parse_save_all_response(&c->last_save_all, root, ok);
@@ -5400,6 +5458,10 @@ const ServiceDirResponse *service_client_last_dir_response(const ServiceClient *
 
 const ServiceGotoResponse *service_client_last_goto(const ServiceClient *c) {
   return c ? &c->last_goto : NULL;
+}
+
+const ServiceCutsResponse *service_client_last_cuts(const ServiceClient *c) {
+  return c ? &c->last_cuts : NULL;
 }
 
 const ServiceCandidates *service_client_last_candidates(const ServiceClient *c) {

@@ -80,7 +80,7 @@ func opAllowsRole(role, op string) bool {
 		"code-mounts", "man", "man-cancel", "vc", "vc-cancel":
 		return rank >= 1
 	case "open", "apply", "save", "save-as", "save-all", "revert-buffer", "close-buffer", "open-file", "focus", "tab", "pane", "history",
-		"view-scroll", "open-dir", "dir", "top", "processes", "code-prompt", "code-steer",
+		"view-scroll", "open-dir", "dir", "top", "processes", "cuts", "insert-cut", "code-prompt", "code-steer",
 		"code-interrupt", "code-permission", "code-question", "code-session",
 		"code-row", "code-config", "attention", "bury", "shell-run", "shell-interrupt",
 		"shell-error", "workspace-search", "workspace-search-cancel", "search-open", "samples-open",
@@ -1795,7 +1795,7 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		"workspace-search", "workspace-search-cancel", "search-open",
 		"man", "man-cancel", "vc", "vc-cancel", "samples-open", "goto-home", "goto-definition",
 		"symbol-at-point", "definition", "references", "workspace-symbol", "symbol-cancel",
-		"top", "processes", "markdown", "markdown-link", "builtin", "docker", "apt", "compare":
+		"top", "processes", "cuts", "insert-cut", "markdown", "markdown-link", "builtin", "docker", "apt", "compare":
 		if !opAllowsRole(s.cur.role, op) {
 			s.respondError(id, "capability_denied",
 				fmt.Sprintf("role %q cannot use op %q", s.cur.role, op), audit,
@@ -2003,6 +2003,10 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		s.handleProcessesOp(req, id, audit)
 	case "builtin":
 		s.handleBuiltin(req, id, audit)
+	case "cuts":
+		s.handleCutsOp(req, id, audit)
+	case "insert-cut":
+		s.handleInsertCutOp(req, id, audit)
 	case "samples-open":
 		s.handleSamplesOpen(req, id, audit)
 	case "goto-home":

@@ -597,6 +597,17 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   and other buffers remain off. Option schema manifest/parity fixtures include
   the three `core.highlight.occurrences.*` options.
 
+## Native Cuts list coverage (GAP-09)
+
+- `tests/238-cuts-list.sh` — shared kill ring newest-first Cuts overlay:
+  `C-c C-r`/`cuts` open/reuse, `g`/`refresh`, selection Up/Down, `Enter` and
+  pointer click insert into the target editable buffer without mutating the
+  ring/list, empty Cuts and out-of-range select/Missing cut no-mutation,
+  context-mismatch outside Cuts, command registry/metadata, service ops
+  bounded to `open-file`/`cuts`/`insert-cut`/`save`, PPM ink, and
+  token/secret/cut-text log non-leak. `host_unit_tests.c` `test_cuts_helpers`
+  covers preview formatting/escaping/bounds and the C-slice ring accessor.
+
 ## Native Calendar utility view coverage (todo 220)
 
 - `tests/223-calendar.sh` — core/service Calendar utility + top-bar icon:

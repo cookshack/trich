@@ -2668,6 +2668,57 @@ static void test_utility_ascii_helpers(void) {
   CHECK_INT(line, 0, "command source NULL line 0");
 }
 
+static void test_cuts_helpers(void) {
+  char out[64];
+  int trunc = -1;
+  char big[700];
+  SliceCore *core;
+  SliceResult res;
+  size_t len = 0;
+  const char *entry;
+
+  host_cuts_format_display("a\nb\tc\r", 6, 0, out, sizeof(out), &trunc);
+  CHECK_STR(out, "a\\nb\\tc\\r", "cuts display escapes newline/tab/cr");
+  CHECK_INT(trunc, 0, "cuts display short not truncated");
+  host_cuts_format_display("a\x01" "b", 3, 0, out, sizeof(out), &trunc);
+  CHECK_STR(out, "a\\x01b", "cuts display escapes control bytes");
+  host_cuts_format_display("ok", 2, 1, out, sizeof(out), &trunc);
+  CHECK(strncmp(out, "ok", 2) == 0 && strstr(out, "\xe2\x80\xa6") != NULL,
+        "cuts display marks source truncation with ellipsis");
+  CHECK_INT(trunc, 1, "cuts display source trunc flag");
+  memset(big, 'x', sizeof(big));
+  big[sizeof(big) - 1] = '\0';
+  host_cuts_format_display(big, sizeof(big) - 1, 0, out, 16, &trunc);
+  CHECK_INT(trunc, 1, "cuts display cap trunc flag");
+  CHECK(strlen(out) < 16 && strstr(out, "\xe2\x80\xa6") != NULL,
+        "cuts display cap bounded with ellipsis");
+  host_cuts_format_display("a\xffb", 3, 0, out, sizeof(out), &trunc);
+  CHECK(strchr(out, '?') != NULL, "cuts display invalid utf8 replaced");
+
+  /* Shared C-slice ring accessor: newest-first, bounds-safe, borrowed text. */
+  core = slice_new("");
+  slice_result_init(&res);
+  CHECK(slice_open_text(core, "cuts.txt", "alpha\nbeta\n", &res) != 0,
+        "cuts helper open buffer");
+  slice_result_free(&res);
+  slice_result_init(&res);
+  CHECK(slice_command(core, "cut-line", NULL, 0, &res) != 0,
+        "cuts helper first cut-line");
+  slice_result_free(&res);
+  slice_result_init(&res);
+  CHECK(slice_command(core, "set-point", (const char *[]){"0"}, 1, &res) != 0,
+        "cuts helper set-point");
+  slice_result_free(&res);
+  CHECK_STR(slice_kill_ring_head(core, &len), "alpha", "cuts helper head");
+  CHECK_INT((int)len, 5, "cuts helper head length");
+  entry = slice_kill_ring_entry(core, 0, &len);
+  CHECK(entry != NULL && strcmp(entry, "alpha") == 0 && len == 5,
+        "cuts helper entry 0");
+  entry = slice_kill_ring_entry(core, 1, &len);
+  CHECK(entry == NULL && len == 0, "cuts helper out-of-range entry");
+  slice_free(core);
+}
+
 static void test_calendar_helpers(void) {
   HostCalendarMonth months[12];
   HostCalendarMonth *m;
@@ -3760,6 +3811,7 @@ int main(void) {
   test_startup_presentation_state();
   test_utility_ascii_helpers();
   test_calendar_helpers();
+  test_cuts_helpers();
   test_spell_helpers();
   test_test_buf_helpers();
   test_color_glyph_blit();

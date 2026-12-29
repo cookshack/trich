@@ -2937,6 +2937,32 @@ unknown), resets live cursor/selection to defaults, salvages invalid surfaces/
 duplicates/malformed views/wrong-kind fields with fixed reason codes, and
 rejects unknown/secret fields inside `builtin` transactionally without echo.
 
+## Cuts list (`cuts`, `insert-cut`, additive GAP-09)
+
+The native Cuts view is a host-local read-only pane overlay backed by the
+existing shared `SliceCore` kill ring (no second ring is created):
+
+- `cuts` (edit/command roles; non-mutating, no `seq` bump/publish) returns a
+  bounded newest-first snapshot:
+  `{ok,cuts:[{index,text,bytes,truncated}],cut_count,total_bytes,max_entries,
+  max_entry_bytes,max_bytes,preview_bytes}`. `index` is the kill-ring index
+  (0 = newest); `text` is a UTF-8-safe preview capped at 2048 bytes while
+  `bytes` is the full entry length; the ring limits remain 32 entries / 256 KiB
+  per entry / 2 MiB total. Cut text is never logged, audited, or persisted in
+  canonical state/frame/restore.
+- `insert-cut` (edit/command roles; mutating) takes a non-negative integer
+  `index` and inserts the complete kill-ring entry at point in the focused
+  editable buffer with normal undo/modified/point/view semantics, `seq` bump
+  and publish. It does not add to, reorder, or otherwise mutate the kill ring.
+  Malformed/missing indexes return `invalid_request`; out-of-range/empty rings
+  return `cut_not_found` (`index`, `cut_count`, `no_mutation:true`); non-editable
+  focused views return `read_only_view`; stale `base_seq` returns `conflict`.
+  Read-only roles are denied `capability_denied` with no mutation.
+- Host command/keymap: `cuts` (`C-c C-r`) opens/reuses the `Cuts` overlay
+  (newest first), `g`/`refresh` re-fetches the ring, Up/Down select, `Enter`
+  or clicking a row buries Cuts and inserts that cut, `q`/Escape close; an
+  empty/absent selection reports `Missing cut` with no mutation.
+
 ## Trich attribution overlay (additive, todo 062)
 
 See `PROCESSES.md` §1.5 (authoritative). `processes` rows add a `trich` object
@@ -3295,7 +3321,7 @@ closed/history-navigated like other views, and `close-buffer` supports them
 `invalid_container`, `runtime_unavailable`, `docker_unavailable`, `stop_failed`,
 `row_not_found`, `stale_row`, `action_out_of_scope`, `not_repository`, `outside_repository`, `git_unavailable`,
 `link_escape`, `link_not_found`, `link_unsupported`, `anchor_not_found`,
-`vc_failed`, `unsupported`, `github_token`, `github_auth`,
+`cut_not_found`, `vc_failed`, `unsupported`, `github_token`, `github_auth`,
 `github_not_found`, `github_http`, `github_too_large`, `github_failed`,
 `vc_need_dir`, `vc_dirty`, `vc_fetch_failed`, `vc_checkout_failed`.
 

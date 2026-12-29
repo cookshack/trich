@@ -882,6 +882,8 @@ int host_scroll_flush(Host *h) {
         (void)host_ascii_view_scroll_by(h, dy, "axis");
       else if (host_calendar_view_active(h))
         (void)host_calendar_view_scroll_by(h, dy, "axis");
+      else if (host_cuts_view_active(h))
+        (void)host_cuts_view_scroll_by(h, dy, "axis");
     }
     return 1;
   }
@@ -4202,6 +4204,10 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
   if (h->svc && host_search_prompt_active(h) &&
       host_search_service_shortcut_exit(key))
     host_search_exit_keep(h);
+  if (strcmp(key, "C-c C-r") == 0) {
+    (void)host_execute_named(h, "cuts", "key", "run");
+    return 1;
+  }
   if (h->svc && host_service_shortcut(h, key))
     return 1;
   if (host_utility_on_active_pane(h)) {
@@ -4223,6 +4229,11 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
       if (host_calendar_view_page_key(h, key, "key"))
         return 1;
       return host_calendar_view_key(h, key);
+    }
+    if (host_cuts_view_active(h)) {
+      if (host_cuts_view_page_key(h, key, "key"))
+        return 1;
+      return host_cuts_view_key(h, key);
     }
   }
   if (host_special_on_active_pane(h)) {
@@ -5313,7 +5324,7 @@ int handle_key_event(Host *h, uint32_t key, uint32_t state,
              !host_describe_bindings_active(h) && !host_options_active(h) &&
              !host_man_active(h) && !host_vc_active(h) &&
              !host_docker_active(h) &&
-             !host_messages_active(h) &&
+             !host_messages_active(h) && !host_utility_on_active_pane(h) &&
              !(h->svc && host_focused_entry(h) &&
                host_entry_is_code(host_focused_entry(h)) &&
                host_focused_entry(h)->pending_question &&
@@ -9547,8 +9558,11 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
           const ServiceViewEntry *ae = p->view
               ? service_view_find_entry(v, p->view) : NULL;
 
-          if (host_utility_view_visible_on_pane(h, p))
+          if (host_utility_view_visible_on_pane(h, p)) {
+            if (host_cuts_view_active(h))
+              (void)host_cuts_pointer_click(h, h->pointer_x, h->pointer_y);
             return;
+          }
           content_start = p->y + host_pane_modeline_rows(h, p);
 
           if (ae && ae->surface && strcmp(ae->surface, "dir") == 0) {
@@ -9704,8 +9718,11 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
       int local_y0 = host_local_content_y0(h);
       int row;
 
-      if (host_utility_on_active_pane(h))
+      if (host_utility_on_active_pane(h)) {
+        if (host_cuts_view_active(h))
+          (void)host_cuts_pointer_click(h, h->pointer_x, h->pointer_y);
         return;
+      }
       const ServiceView *sv = h->svc ? service_client_view(h->svc) : NULL;
       int gutter_cols = h->svc ? host_service_local_gutter_cols(h, sv)
                                : host_core_gutter_cols(h);
@@ -10060,8 +10077,14 @@ static int host_cursor_desired_kind(Host *h) {
         return p->id && p->id[0] ? HOST_CURSOR_KIND_POINTER
                                   : HOST_CURSOR_KIND_DEFAULT;
       }
-      if (host_utility_view_visible_on_pane(h, p))
+      if (host_utility_view_visible_on_pane(h, p)) {
+        int idx = -1;
+
+        if (host_cuts_view_active(h) &&
+            host_cuts_hit_at(h, h->pointer_x, h->pointer_y, &idx) && idx >= 0)
+          return HOST_CURSOR_KIND_POINTER;
         return HOST_CURSOR_KIND_DEFAULT;
+      }
       {
         int has_tabs = 0;
         const ServiceViewEntry *ae;

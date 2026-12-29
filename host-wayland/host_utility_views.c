@@ -117,6 +117,7 @@ static int utility_pane_matches_state(const Host *h, const char *pane,
 
 static void calendar_close_ui(Host *h, const char *source,
                               const char *action);
+static void cuts_close_ui(Host *h, const char *source, const char *action);
 
 static int utility_state_visible_on_active(const Host *h, const char *pane,
                                            const char *base_view,
@@ -154,6 +155,10 @@ int host_calendar_view_active(const Host *h) {
   return h && h->calendar_view.active;
 }
 
+int host_cuts_view_active(const Host *h) {
+  return h && h->cuts_view.active;
+}
+
 int host_utility_active_kind(const Host *h) {
   if (!h)
     return 0;
@@ -163,6 +168,8 @@ int host_utility_active_kind(const Host *h) {
     return HOST_UTILITY_KIND_ASCII;
   if (h->calendar_view.active)
     return HOST_UTILITY_KIND_CALENDAR;
+  if (h->cuts_view.active)
+    return HOST_UTILITY_KIND_CUTS;
   return 0;
 }
 
@@ -173,6 +180,8 @@ const char *host_utility_kind_name(int kind) {
     return "ascii";
   if (kind == HOST_UTILITY_KIND_CALENDAR)
     return "calendar";
+  if (kind == HOST_UTILITY_KIND_CUTS)
+    return "cuts";
   return "";
 }
 
@@ -203,14 +212,23 @@ static int calendar_visible_on_active(const Host *h) {
                                          c->base_nopane);
 }
 
+static int cuts_visible_on_active(const Host *h) {
+  const HostCutsView *c = h ? &h->cuts_view : NULL;
+
+  if (!c || !c->active)
+    return 0;
+  return utility_state_visible_on_active(h, c->pane, c->base_view,
+                                         c->base_nopane);
+}
+
 int host_utility_on_active_pane(const Host *h) {
   return describe_key_visible_on_active(h) || ascii_visible_on_active(h) ||
-         calendar_visible_on_active(h);
+         calendar_visible_on_active(h) || cuts_visible_on_active(h);
 }
 
 int host_utility_modal_active(const Host *h) {
   return h && (h->describe_key_view.active || h->ascii_view.active ||
-               h->calendar_view.active);
+               h->calendar_view.active || h->cuts_view.active);
 }
 
 static int describe_key_visible_on_pane(const Host *h,
@@ -241,10 +259,19 @@ static int calendar_visible_on_pane(const Host *h, const ServicePane *p) {
                                     c->base_nopane, p);
 }
 
+static int cuts_visible_on_pane(const Host *h, const ServicePane *p) {
+  const HostCutsView *c = h ? &h->cuts_view : NULL;
+
+  if (!c || !c->active)
+    return 0;
+  return utility_pane_matches_state(h, c->pane, c->base_view,
+                                    c->base_nopane, p);
+}
+
 int host_utility_view_visible_on_pane(const Host *h,
                                       const ServicePane *p) {
   return describe_key_visible_on_pane(h, p) || ascii_visible_on_pane(h, p) ||
-         calendar_visible_on_pane(h, p);
+         calendar_visible_on_pane(h, p) || cuts_visible_on_pane(h, p);
 }
 
 const char *host_utility_modeline_label(const Host *h,
@@ -258,6 +285,8 @@ const char *host_utility_modeline_label(const Host *h,
       return "ASCII";
     if (calendar_visible_on_active(h))
       return "Calendar";
+    if (cuts_visible_on_active(h))
+      return "Cuts";
     return NULL;
   }
   if (describe_key_visible_on_pane(h, p))
@@ -266,6 +295,8 @@ const char *host_utility_modeline_label(const Host *h,
     return "ASCII";
   if (calendar_visible_on_pane(h, p))
     return "Calendar";
+  if (cuts_visible_on_pane(h, p))
+    return "Cuts";
   return NULL;
 }
 
@@ -1595,6 +1626,918 @@ int host_ascii_view_script(Host *h, char *rest) {
   return 0;
 }
 
+
+/* ---------- Cuts view (shared kill ring, newest first) ---------- */
+
+static int cuts_body_rows(const Host *h) {
+  const HostCutsView *c = h ? &h->cuts_view : NULL;
+
+  if (!h)
+    return 1;
+  if (c && c->active)
+    return utility_body_rows(
+        h, utility_target_pane(h, c->pane, c->base_view, c->base_nopane));
+  return utility_body_rows(h, NULL);
+}
+
+void host_cuts_format_display(const char *raw, size_t len, int source_trunc,
+                              char *out, size_t cap, int *out_truncated) {
+  size_t pos = 0;
+  size_t used = 0;
+  size_t limit;
+  int trunc = source_trunc ? 1 : 0;
+
+  if (out_truncated)
+    *out_truncated = 0;
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!raw)
+    len = 0;
+  /* Reserve room for a trailing ellipsis when truncation is needed. */
+  limit = cap > 4 ? cap - 3 : cap;
+  while (pos < len && used + 1 < limit) {
+    uint32_t cp = 0;
+    int valid = 0;
+    size_t n = host_utf8_decode(raw, len, pos, &cp, &valid);
+    char piece[8];
+    size_t plen = 0;
+    size_t k;
+
+    if (n == 0)
+      break;
+    if (valid) {
+      if (cp == '\n') {
+        memcpy(piece, "\\n", 2);
+        plen = 2;
+      }
+      else if (cp == '\r') {
+        memcpy(piece, "\\r", 2);
+        plen = 2;
+      }
+      else if (cp == '\t') {
+        memcpy(piece, "\\t", 2);
+        plen = 2;
+      }
+      else if (cp < 0x20 || cp == 0x7f || (cp >= 0x80 && cp < 0xa0)) {
+        plen = (size_t)snprintf(piece, sizeof(piece), "\\x%02X",
+                                (unsigned)cp);
+      }
+      else {
+        if (n > sizeof(piece))
+          n = sizeof(piece);
+        memcpy(piece, raw + pos, n);
+        plen = n;
+      }
+    }
+    else {
+      piece[0] = '?';
+      plen = 1;
+    }
+    if (used + plen + 1 > limit) {
+      trunc = 1;
+      break;
+    }
+    for (k = 0; k < plen; k++)
+      out[used++] = piece[k];
+    pos += n;
+  }
+  if (pos < len)
+    trunc = 1;
+  if (trunc) {
+    const char *ell = "\xe2\x80\xa6";
+    size_t elen = strlen(ell);
+
+    if (used + elen + 1 <= cap) {
+      memcpy(out + used, ell, elen);
+      used += elen;
+    }
+  }
+  out[used] = '\0';
+  if (out_truncated)
+    *out_truncated = trunc;
+}
+
+static int cuts_fetch(Host *h, HostCutsEntry *out, int max, int *count_out,
+                      int *total_out, int *trunc_out) {
+  int i;
+
+  if (count_out)
+    *count_out = 0;
+  if (total_out)
+    *total_out = 0;
+  if (trunc_out)
+    *trunc_out = 0;
+  if (!h || !out || max <= 0)
+    return 0;
+  if (h->svc) {
+    const ServiceCutsResponse *cr;
+    int n;
+    int trunc = 0;
+
+    if (!host_send_window_request_readonly(h, "cuts", NULL))
+      return 0;
+    cr = service_client_last_cuts(h->svc);
+    if (!cr || !cr->present || !service_client_last_ok(h->svc))
+      return 0;
+    n = cr->count;
+    if (n > max) {
+      n = max;
+      trunc = 1;
+    }
+    if (cr->truncated)
+      trunc = 1;
+    for (i = 0; i < n; i++) {
+      int dt = 0;
+      size_t len = cr->entries[i].text ? strlen(cr->entries[i].text) : 0;
+
+      memset(&out[i], 0, sizeof(out[i]));
+      host_cuts_format_display(cr->entries[i].text, len,
+                               cr->entries[i].truncated, out[i].text,
+                               sizeof(out[i].text), &dt);
+      out[i].bytes = cr->entries[i].bytes;
+      out[i].truncated = dt;
+    }
+    if (count_out)
+      *count_out = n;
+    if (total_out)
+      *total_out = cr->total_bytes;
+    if (trunc_out)
+      *trunc_out = trunc;
+    return 1;
+  }
+  if (h->core) {
+    int total_count = slice_kill_ring_count(h->core);
+    int n = total_count > max ? max : total_count;
+    int total = 0;
+    int trunc = total_count > max ? 1 : 0;
+
+    for (i = 0; i < total_count; i++) {
+      size_t len = 0;
+
+      (void)slice_kill_ring_entry(h->core, i, &len);
+      total += (int)len;
+    }
+    for (i = 0; i < n; i++) {
+      size_t len = 0;
+      const char *text = slice_kill_ring_entry(h->core, i, &len);
+      int dt = 0;
+
+      memset(&out[i], 0, sizeof(out[i]));
+      host_cuts_format_display(text ? text : "", len, 0, out[i].text,
+                               sizeof(out[i].text), &dt);
+      out[i].bytes = (int)len;
+      out[i].truncated = dt;
+    }
+    if (count_out)
+      *count_out = n;
+    if (total_out)
+      *total_out = total;
+    if (trunc_out)
+      *trunc_out = trunc;
+    return 1;
+  }
+  return 0;
+}
+
+static void cuts_clamp(const Host *h, int *count_out, int *selection_out,
+                       int *scroll_out, int *rows_out) {
+  HostCutsView *c = h ? (HostCutsView *)&h->cuts_view : NULL;
+  int count;
+  int rows;
+  int max_scroll;
+  int scroll;
+  int selection;
+
+  if (!c)
+    return;
+  count = c->count < 0 ? 0 : c->count;
+  if (count > HOST_CUTS_MAX_ENTRIES)
+    count = HOST_CUTS_MAX_ENTRIES;
+  rows = cuts_body_rows(h);
+  if (rows < 1)
+    rows = 1;
+  max_scroll = count > rows ? count - rows : 0;
+  scroll = c->scroll;
+  if (scroll < 0)
+    scroll = 0;
+  if (scroll > max_scroll)
+    scroll = max_scroll;
+  selection = c->selection;
+  if (count == 0)
+    selection = -1;
+  else if (selection < 0)
+    selection = 0;
+  else if (selection >= count)
+    selection = count - 1;
+  c->scroll = scroll;
+  c->selection = selection;
+  if (count_out)
+    *count_out = count;
+  if (selection_out)
+    *selection_out = selection;
+  if (scroll_out)
+    *scroll_out = scroll;
+  if (rows_out)
+    *rows_out = rows;
+}
+
+static void cuts_ensure_selection_visible(Host *h) {
+  HostCutsView *c = h ? &h->cuts_view : NULL;
+  int count = 0;
+  int sel = -1;
+  int scroll = 0;
+  int rows = 1;
+  int max_scroll;
+
+  if (!c)
+    return;
+  cuts_clamp(h, &count, &sel, &scroll, &rows);
+  if (count <= 0 || sel < 0) {
+    c->scroll = 0;
+    return;
+  }
+  max_scroll = count > rows ? count - rows : 0;
+  if (sel < scroll)
+    scroll = sel;
+  if (sel >= scroll + rows)
+    scroll = sel - rows + 1;
+  if (scroll < 0)
+    scroll = 0;
+  if (scroll > max_scroll)
+    scroll = max_scroll;
+  c->scroll = scroll;
+}
+
+static void cuts_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
+                           int x0, int y0, int x1, int y1, int content_y0,
+                           int content_rows) {
+  const HostPalette *pal = host_palette(h);
+  HostCutsView *c = h ? &h->cuts_view : NULL;
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int content_bottom;
+  int count = 0;
+  int sel = -1;
+  int scroll = 0;
+  int rows = 1;
+  int row;
+
+  (void)p;
+  (void)y0;
+  if (!h || !b || !c || !c->active || !pal)
+    return;
+  content_bottom = content_y0 + content_rows * h->line_h;
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (content_bottom <= content_y0 || x1 <= x0)
+    return;
+  cuts_clamp(h, &count, &sel, &scroll, &rows);
+  if (count <= 0) {
+    const char *msg = "(no cuts)";
+
+    draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 4 * s),
+                  (double)content_y0 + (double)h->ascent_px, x0, content_y0,
+                  x1, content_bottom, pal->text_dim, 0);
+    return;
+  }
+  for (row = 0; row < content_rows; row++) {
+    int idx = scroll + row;
+    int row_y = content_y0 + row * h->line_h;
+    int row_bottom = row_y + h->line_h;
+    double baseline = (double)row_y + (double)h->ascent_px;
+    HostColor fg;
+
+    if (idx < 0 || idx >= count)
+      break;
+    if (row_bottom > content_bottom)
+      row_bottom = content_bottom;
+    if (idx == sel)
+      buf_fill_color(b, x0, row_y, x1, row_bottom, pal->status_bg);
+    fg = idx == sel ? pal->text_emph : pal->text_primary;
+    draw_text_run(h, b, c->entries[idx].text,
+                  strlen(c->entries[idx].text), (double)(x0 + 4 * s),
+                  baseline, x0, content_y0, x1, content_bottom, fg, 0);
+  }
+}
+
+static void cuts_close_ui(Host *h, const char *source, const char *action) {
+  HostCutsView *c = h ? &h->cuts_view : NULL;
+  const char *act = action ? action : "close";
+  int bury = strcmp(act, "bury") == 0;
+
+  if (!h || !c || !c->active)
+    return;
+  printf("info cuts_close action=%s pane=%s mode_key=cuts count=%d "
+         "selection=%d scroll=%d generation=%d source=%s\n",
+         act, c->pane[0] ? c->pane : "-", c->count, c->selection, c->scroll,
+         c->generation, source ? source : "");
+  fflush(stdout);
+  c->active = 0;
+  c->suppress_close = 0;
+  if (!bury) {
+    c->initialized = 0;
+    c->scroll = 0;
+    c->selection = -1;
+    c->generation = 0;
+    c->count = 0;
+    c->total_bytes = 0;
+    c->truncated = 0;
+    c->base_view[0] = '\0';
+    c->pane[0] = '\0';
+    c->base_nopane = 0;
+    memset(c->entries, 0, sizeof(c->entries));
+  }
+  h->pending_prefix[0] = '\0';
+  h->redraw_needed = 1;
+  h->redraw_partial_ok = 0;
+}
+
+int host_cuts_view_open(Host *h, const char *source) {
+  HostCutsView *c;
+  const char *src = source && source[0] ? source : "command";
+  char pane[HOST_UTILITY_PANE_CAP];
+  char base_view[HOST_UTILITY_VIEW_CAP];
+  int base_nopane = 0;
+  HostCutsEntry fetched[HOST_CUTS_MAX_ENTRIES];
+  int count = 0;
+  int total = 0;
+  int trunc = 0;
+  int was_initialized;
+  int was_active;
+  int same_base;
+  int scroll = 0;
+  int selection = -1;
+  int rows = 1;
+  char esc_pane[192];
+
+  if (!h || (!h->svc && !h->core))
+    return 0;
+  c = &h->cuts_view;
+  if (h->describe_key_view.active)
+    host_utility_close_ui(h, HOST_UTILITY_KIND_DESCRIBE_KEY, src, "close");
+  if (h->ascii_view.active)
+    host_utility_close_ui(h, HOST_UTILITY_KIND_ASCII, src, "close");
+  if (h->calendar_view.active)
+    host_utility_close_ui(h, HOST_UTILITY_KIND_CALENDAR, src, "close");
+  h->host_describe_status[0] = '\0';
+  utility_pane_base_match(h, pane, base_view, &base_nopane);
+  if (h->svc && !base_view[0] && !base_nopane) {
+    printf("info cuts_open ok=0 active=0 reason=no_pane source=%s "
+           "no_mutation=1\n", src);
+    fflush(stdout);
+    return 0;
+  }
+  memset(fetched, 0, sizeof(fetched));
+  if (!cuts_fetch(h, fetched, HOST_CUTS_MAX_ENTRIES, &count, &total,
+                  &trunc)) {
+    printf("info cuts_open ok=0 active=0 reason=service_error source=%s "
+           "no_mutation=1\n", src);
+    fflush(stdout);
+    return 0;
+  }
+  was_initialized = c->initialized;
+  was_active = c->active;
+  same_base = was_initialized && c->base_view[0] &&
+              strcmp(c->base_view, base_view) == 0;
+  if (!was_initialized || !same_base) {
+    c->selection = count > 0 ? 0 : -1;
+    c->scroll = 0;
+    c->generation = 0;
+  }
+  snprintf(c->pane, sizeof(c->pane), "%s", pane);
+  snprintf(c->base_view, sizeof(c->base_view), "%s", base_view);
+  c->base_nopane = base_nopane;
+  memset(c->entries, 0, sizeof(c->entries));
+  if (count > 0)
+    memcpy(c->entries, fetched,
+           (size_t)count * sizeof(c->entries[0]));
+  c->count = count;
+  c->total_bytes = total;
+  c->truncated = trunc;
+  c->active = 1;
+  c->initialized = 1;
+  c->suppress_close = 0;
+  if (was_initialized)
+    c->generation++;
+  if (c->selection < 0 && count > 0)
+    c->selection = 0;
+  cuts_clamp(h, NULL, &selection, &scroll, &rows);
+  cuts_ensure_selection_visible(h);
+  cuts_clamp(h, NULL, &selection, &scroll, &rows);
+  utility_log_text(c->pane, esc_pane, sizeof(esc_pane));
+  printf("info cuts_open ok=1 active=1 pane=%s mode_key=cuts count=%d "
+         "total_bytes=%d selection=%d scroll=%d rows=%d generation=%d "
+         "reused=%d refreshed=%d truncated=%d source=%s no_mutation=1\n",
+         c->pane[0] ? esc_pane : "-", count, total, selection, scroll, rows, c->generation,
+         was_initialized ? 1 : 0, was_active ? 1 : 0, trunc, src);
+  fflush(stdout);
+  h->redraw_needed = 1;
+  h->redraw_partial_ok = 0;
+  return 1;
+}
+
+int host_cuts_view_refresh(Host *h, const char *source) {
+  HostCutsView *c;
+  HostCutsEntry fetched[HOST_CUTS_MAX_ENTRIES];
+  int count = 0;
+  int total = 0;
+  int trunc = 0;
+  int selection = -1;
+  int scroll = 0;
+  int rows = 1;
+
+  if (!h || !h->cuts_view.active)
+    return 0;
+  c = &h->cuts_view;
+  memset(fetched, 0, sizeof(fetched));
+  if (!cuts_fetch(h, fetched, HOST_CUTS_MAX_ENTRIES, &count, &total,
+                  &trunc)) {
+    printf("info cuts_refresh ok=0 pane=%s mode_key=cuts count=%d "
+           "selection=%d scroll=%d reason=service_error source=%s "
+           "no_mutation=1\n",
+           c->pane[0] ? c->pane : "-", c->count, c->selection, c->scroll,
+           source ? source : "key");
+    fflush(stdout);
+    return 0;
+  }
+  memset(c->entries, 0, sizeof(c->entries));
+  if (count > 0)
+    memcpy(c->entries, fetched,
+           (size_t)count * sizeof(c->entries[0]));
+  c->count = count;
+  c->total_bytes = total;
+  c->truncated = trunc;
+  c->generation++;
+  cuts_clamp(h, NULL, &selection, &scroll, &rows);
+  cuts_ensure_selection_visible(h);
+  cuts_clamp(h, NULL, &selection, &scroll, &rows);
+  printf("info cuts_refresh ok=1 pane=%s mode_key=cuts count=%d "
+         "total_bytes=%d selection=%d scroll=%d rows=%d generation=%d "
+         "truncated=%d source=%s no_mutation=1\n",
+         c->pane[0] ? c->pane : "-", count, total, selection, scroll, rows,
+         c->generation, trunc, source ? source : "key");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  h->redraw_partial_ok = 0;
+  return 1;
+}
+
+int host_cuts_view_select(Host *h, int index, const char *source) {
+  HostCutsView *c;
+  int old;
+  int count = 0;
+  int sel = -1;
+  int scroll = 0;
+  int rows = 1;
+
+  if (!h || !h->cuts_view.active)
+    return 0;
+  c = &h->cuts_view;
+  cuts_clamp(h, &count, &sel, &scroll, &rows);
+  if (index < 0 || index >= count) {
+    printf("info cuts_select action=select ok=0 index=%d old=%d count=%d "
+           "reason=out_of_range source=%s no_mutation=1\n",
+           index, sel, count, source ? source : "key");
+    fflush(stdout);
+    return 0;
+  }
+  old = c->selection;
+  c->selection = index;
+  cuts_ensure_selection_visible(h);
+  cuts_clamp(h, NULL, &sel, &scroll, &rows);
+  printf("info cuts_select action=select ok=1 index=%d old=%d count=%d "
+         "scroll=%d source=%s no_mutation=1\n",
+         index, old, count, scroll, source ? source : "key");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  h->redraw_partial_ok = 0;
+  return 1;
+}
+
+static int cuts_move_selection(Host *h, int delta, const char *source) {
+  HostCutsView *c = h ? &h->cuts_view : NULL;
+  int count = 0;
+  int sel = -1;
+  int scroll = 0;
+  int rows = 1;
+  int next;
+
+  if (!c || !c->active)
+    return 0;
+  cuts_clamp(h, &count, &sel, &scroll, &rows);
+  if (count <= 0)
+    return 0;
+  next = sel + delta;
+  if (next < 0)
+    next = 0;
+  if (next >= count)
+    next = count - 1;
+  if (next == sel)
+    return 0;
+  return host_cuts_view_select(h, next, source ? source : "key");
+}
+
+int host_cuts_view_scroll_by(Host *h, int delta, const char *source) {
+  HostCutsView *c;
+  int count = 0;
+  int sel = -1;
+  int scroll = 0;
+  int rows = 1;
+  int before;
+  int max_scroll;
+
+  if (!h || !h->cuts_view.active || delta == 0)
+    return 0;
+  c = &h->cuts_view;
+  cuts_clamp(h, &count, &sel, &scroll, &rows);
+  max_scroll = count > rows ? count - rows : 0;
+  before = scroll;
+  {
+    long long want = (long long)before + (long long)delta;
+
+    if (want < 0)
+      want = 0;
+    if (want > max_scroll)
+      want = max_scroll;
+    scroll = (int)want;
+  }
+  c->scroll = scroll;
+  if (count > 0) {
+    if (c->selection < scroll)
+      c->selection = scroll;
+    if (c->selection >= scroll + rows)
+      c->selection = scroll + rows - 1;
+    if (c->selection >= count)
+      c->selection = count - 1;
+    if (c->selection < 0)
+      c->selection = 0;
+  }
+  cuts_clamp(h, NULL, &sel, &scroll, &rows);
+  printf("info cuts_scroll action=scroll delta=%d count=%d scroll=%d "
+         "old_scroll=%d selection=%d rows=%d moved=%d source=%s "
+         "no_mutation=1\n",
+         delta, count, scroll, before, sel, rows,
+         scroll != before ? 1 : 0, source ? source : "key");
+  fflush(stdout);
+  if (scroll != before)
+    h->redraw_needed = 1;
+  return scroll != before;
+}
+
+int host_cuts_view_page_key(Host *h, const char *seq, const char *source) {
+  int body;
+  int dir;
+
+  if (!h || !h->cuts_view.active || !seq || !seq[0])
+    return 0;
+  if (strcmp(seq, "C-l") == 0)
+    return 1;
+  dir = host_display_page_key_dir(seq);
+  if (dir == 0)
+    return 0;
+  body = cuts_body_rows(h);
+  if (body < 1)
+    body = 1;
+  host_cuts_view_scroll_by(h, dir > 0 ? body : -body,
+                           source ? source : "key");
+  return 1;
+}
+
+int host_cuts_view_insert(Host *h, const char *source, int index) {
+  HostCutsView *c;
+  const char *src = source && source[0] ? source : "key";
+  int count = 0;
+  int sel = -1;
+  int scroll = 0;
+  int rows = 1;
+  int idx;
+  int bytes;
+  int ok = 0;
+  const char *code = "";
+  const char *focus = "";
+
+  if (!h || !h->cuts_view.active)
+    return 0;
+  c = &h->cuts_view;
+  cuts_clamp(h, &count, &sel, &scroll, &rows);
+  idx = index >= 0 ? index : sel;
+  if (count <= 0 || idx < 0 || idx >= count) {
+    host_yell(h, src, "Missing cut");
+    printf("info cuts_insert action=insert ok=0 index=%d bytes=0 "
+           "result=noop reason=missing_cut count=%d source=%s "
+           "no_mutation=1\n",
+           idx, count, src);
+    fflush(stdout);
+    return 0;
+  }
+  bytes = c->entries[idx].bytes;
+  host_utility_close_ui(h, HOST_UTILITY_KIND_CUTS, src, "bury");
+  if (h->svc) {
+    char fields[64];
+    const ServiceView *v;
+
+    snprintf(fields, sizeof(fields), "\"index\":%d", idx);
+    (void)host_send_window_request(h, "insert-cut", fields);
+    ok = service_client_last_ok(h->svc);
+    code = service_client_last_code(h->svc);
+    v = service_client_view(h->svc);
+    focus = v && v->focus ? v->focus : "";
+    printf("info cuts_insert action=insert ok=%d index=%d bytes=%d "
+           "source=%s focus=%s seq=%d code=%s result=%s no_mutation=%d\n",
+           ok ? 1 : 0, idx, bytes, src, focus, v ? v->seq : 0,
+           code ? code : "", ok ? "ok" : "failed", ok ? 0 : 1);
+    fflush(stdout);
+  }
+  else if (h->core) {
+    size_t len = 0;
+    const char *text = slice_kill_ring_entry(h->core, idx, &len);
+
+    if (text && len > 0) {
+      ok = host_apply_command(h, "insert", text);
+      bytes = (int)len;
+    }
+    printf("info cuts_insert action=insert ok=%d index=%d bytes=%d "
+           "source=%s result=%s no_mutation=%d\n",
+           ok ? 1 : 0, idx, bytes, src, ok ? "ok" : "failed",
+           ok ? 0 : 1);
+    fflush(stdout);
+  }
+  h->redraw_needed = 1;
+  h->redraw_partial_ok = 0;
+  return ok;
+}
+
+int host_cuts_view_key(Host *h, const char *seq) {
+  HostCutsView *c;
+  int body;
+
+  if (!h || !h->cuts_view.active || !seq)
+    return 0;
+  c = &h->cuts_view;
+  if (strcmp(seq, "Escape") == 0 || strcmp(seq, "C-g") == 0) {
+    cuts_close_ui(h, "key", "close");
+    return 1;
+  }
+  if (strcmp(seq, "q") == 0) {
+    cuts_close_ui(h, "key", "bury");
+    return 1;
+  }
+  if (strcmp(seq, "g") == 0) {
+    (void)host_execute_named(h, "refresh", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0 ||
+      strcmp(seq, "RET") == 0 || strcmp(seq, "C-m") == 0) {
+    (void)host_cuts_view_insert(h, "key", -1);
+    return 1;
+  }
+  if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
+      strcmp(seq, "j") == 0 || strcmp(seq, "n") == 0) {
+    (void)cuts_move_selection(h, 1, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
+      strcmp(seq, "k") == 0 || strcmp(seq, "p") == 0) {
+    (void)cuts_move_selection(h, -1, "key");
+    return 1;
+  }
+  body = cuts_body_rows(h);
+  if (body < 1)
+    body = 1;
+  if (strcmp(seq, "Space") == 0 || strcmp(seq, " ") == 0) {
+    host_cuts_view_scroll_by(h, body, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Backspace") == 0) {
+    host_cuts_view_scroll_by(h, -body, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Home") == 0 || strcmp(seq, "A-<") == 0) {
+    if (c->count > 0) {
+      c->scroll = 0;
+      (void)host_cuts_view_select(h, 0, "key");
+    }
+    return 1;
+  }
+  if (strcmp(seq, "End") == 0 || strcmp(seq, "A->") == 0) {
+    if (c->count > 0) {
+      c->scroll = c->count;
+      (void)host_cuts_view_select(h, c->count - 1, "key");
+    }
+    return 1;
+  }
+  host_key_empty(h, seq, "key");
+  return 1;
+}
+
+int host_cuts_hit_at(const Host *h, double lx, double ly, int *out_index) {
+  const HostCutsView *c = h ? &h->cuts_view : NULL;
+  int s;
+  int bx;
+  int by;
+  int row;
+
+  if (out_index)
+    *out_index = -1;
+  if (!h || !c || !c->active || h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(lx * (double)s);
+  by = (int)(ly * (double)s);
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    int i;
+
+    if (!v)
+      return 0;
+    if (v->n_panes > 0) {
+      const ServicePane *p = NULL;
+      int content_y0;
+      int content_rows;
+      int content_bottom;
+      int y0;
+      int y1;
+      int x0;
+      int x1;
+
+      for (i = 0; i < v->n_panes; i++) {
+        const ServicePane *q = &v->panes[i];
+
+        if (!utility_pane_matches_state(h, c->pane, c->base_view,
+                                        c->base_nopane, q))
+          continue;
+        x0 = h->margin_px + (int)llround((double)q->x * h->cell_w);
+        x1 = h->margin_px +
+             (int)llround((double)(q->x + q->cols) * h->cell_w);
+        y0 = h->content_top + q->y * h->line_h;
+        y1 = h->content_top + (q->y + q->rows) * h->line_h;
+        if (bx >= x0 && bx < x1 && by >= y0 && by < y1) {
+          p = q;
+          break;
+        }
+      }
+      if (!p)
+        return 0;
+      x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+      x1 = h->margin_px +
+           (int)llround((double)(p->x + p->cols) * h->cell_w);
+      y0 = h->content_top + p->y * h->line_h;
+      y1 = h->content_top + (p->y + p->rows) * h->line_h;
+      content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
+      content_rows = host_pane_content_rows(h, p);
+      if (content_rows < 1)
+        content_rows = 1;
+      content_bottom = content_y0 + content_rows * h->line_h;
+      if (content_bottom > y1)
+        content_bottom = y1;
+      if (bx < x0 || bx >= x1 || by < content_y0 || by >= content_bottom)
+        return 0;
+      row = (by - content_y0) / h->line_h;
+      if (row < 0 || row >= content_rows)
+        return 0;
+      {
+        int idx = c->scroll + row;
+
+        if (idx < 0 || idx >= c->count)
+          return 0;
+        if (out_index)
+          *out_index = idx;
+        return 1;
+      }
+    }
+  }
+  {
+    int y0 = host_local_content_y0(h);
+    int rows = host_local_content_rows(h);
+    int bottom = y0 + rows * h->line_h;
+    int x0 = h->margin_px;
+    int x1 = h->width * s - h->margin_px;
+    int idx;
+
+    if (rows < 1)
+      rows = 1;
+    if (bx < x0 || bx >= x1 || by < y0 || by >= bottom)
+      return 0;
+    row = (by - y0) / h->line_h;
+    if (row < 0 || row >= rows)
+      return 0;
+    idx = c->scroll + row;
+    if (idx < 0 || idx >= c->count)
+      return 0;
+    if (out_index)
+      *out_index = idx;
+    return 1;
+  }
+}
+
+int host_cuts_pointer_click(Host *h, double lx, double ly) {
+  int index = -1;
+
+  if (!h || !h->cuts_view.active)
+    return 0;
+  if (!host_cuts_hit_at(h, lx, ly, &index))
+    return 0;
+  (void)host_cuts_view_select(h, index, "pointer");
+  (void)host_cuts_view_insert(h, "pointer", index);
+  return 1;
+}
+
+int host_cuts_view_script(Host *h, char *rest) {
+  char *c = rest;
+  char action[32];
+
+  if (!h || !split_script_word(&c, action, sizeof(action)))
+    return -1;
+  if (strcmp(action, "open") == 0) {
+    if (!host_cuts_view_open(h, "script"))
+      return -1;
+  }
+  else if (strcmp(action, "close") == 0)
+    cuts_close_ui(h, "script", "close");
+  else if (strcmp(action, "bury") == 0)
+    cuts_close_ui(h, "script", "bury");
+  else if (strcmp(action, "refresh") == 0 ||
+           strcmp(action, "reload") == 0)
+    (void)host_cuts_view_refresh(h, "script");
+  else if (strcmp(action, "status") == 0) {
+    HostCutsView *v = &h->cuts_view;
+    int count = 0;
+    int sel = -1;
+    int scroll = 0;
+    int rows = 1;
+    char esc_pane[192];
+
+    utility_log_text(v->pane, esc_pane, sizeof(esc_pane));
+    if (!v->active) {
+      printf("info cuts_status active=0 pane= mode_key=cuts count=0 "
+             "total_bytes=0 selection=-1 scroll=0 rows=%d generation=0 "
+             "source=script\n",
+             cuts_body_rows(h));
+      fflush(stdout);
+    }
+    else {
+      int i;
+
+      cuts_clamp(h, &count, &sel, &scroll, &rows);
+      printf("info cuts_status active=1 pane=%s mode_key=cuts count=%d "
+             "total_bytes=%d selection=%d scroll=%d rows=%d generation=%d "
+             "truncated=%d source=script\n",
+             esc_pane, count, v->total_bytes, sel, scroll, rows,
+             v->generation, v->truncated);
+      fflush(stdout);
+      for (i = 0; i < count; i++)
+        printf("info cuts_item index=%d bytes=%d truncated=%d\n",
+               i, v->entries[i].bytes, v->entries[i].truncated);
+      fflush(stdout);
+    }
+  }
+  else if (strcmp(action, "list") == 0) {
+    HostCutsView *v = &h->cuts_view;
+    int i;
+
+    for (i = 0; i < v->count && i < HOST_CUTS_MAX_ENTRIES; i++)
+      printf("info cuts_item index=%d bytes=%d truncated=%d\n",
+             i, v->entries[i].bytes, v->entries[i].truncated);
+    fflush(stdout);
+  }
+  else if (strcmp(action, "select") == 0) {
+    char tok[32];
+
+    if (!split_script_word(&c, tok, sizeof(tok)))
+      return -1;
+    (void)host_cuts_view_select(h, atoi(tok), "script");
+  }
+  else if (strcmp(action, "insert") == 0 ||
+           strcmp(action, "enter") == 0)
+    (void)host_cuts_view_insert(h, "script", -1);
+  else if (strcmp(action, "next") == 0 || strcmp(action, "down") == 0)
+    (void)cuts_move_selection(h, 1, "script");
+  else if (strcmp(action, "prev") == 0 || strcmp(action, "up") == 0)
+    (void)cuts_move_selection(h, -1, "script");
+  else if (strcmp(action, "page-down") == 0 ||
+           strcmp(action, "page-up") == 0) {
+    int body = cuts_body_rows(h);
+
+    if (body < 1)
+      body = 1;
+    host_cuts_view_scroll_by(h, strcmp(action, "page-down") == 0 ? body
+                                                                : -body,
+                             "script");
+  }
+  else if (strcmp(action, "top") == 0 || strcmp(action, "home") == 0) {
+    h->cuts_view.scroll = 0;
+    (void)host_cuts_view_select(h, 0, "script");
+  }
+  else if (strcmp(action, "bottom") == 0 || strcmp(action, "end") == 0) {
+    if (h->cuts_view.count > 0)
+      (void)host_cuts_view_select(h, h->cuts_view.count - 1, "script");
+  }
+  else
+    return -1;
+  h->redraw_needed = 1;
+  return 0;
+}
+
 void host_utility_close_ui(Host *h, int kind, const char *source,
                            const char *action) {
   if (!h)
@@ -1605,6 +2548,8 @@ void host_utility_close_ui(Host *h, int kind, const char *source,
     ascii_close_ui(h, source, action);
   else if (kind == HOST_UTILITY_KIND_CALENDAR)
     calendar_close_ui(h, source, action);
+  else if (kind == HOST_UTILITY_KIND_CUTS)
+    cuts_close_ui(h, source, action);
 }
 
 int host_utility_close_active(Host *h, const char *source,
@@ -1621,6 +2566,10 @@ int host_utility_close_active(Host *h, const char *source,
   }
   if (h->calendar_view.active) {
     host_utility_close_ui(h, HOST_UTILITY_KIND_CALENDAR, source, action);
+    return 1;
+  }
+  if (h->cuts_view.active) {
+    host_utility_close_ui(h, HOST_UTILITY_KIND_CUTS, source, action);
     return 1;
   }
   return 0;
@@ -1640,6 +2589,10 @@ int host_utility_close_for_pane(Host *h, const ServicePane *p,
   }
   if (h->calendar_view.active) {
     host_utility_close_ui(h, HOST_UTILITY_KIND_CALENDAR, source, action);
+    return 1;
+  }
+  if (h->cuts_view.active) {
+    host_utility_close_ui(h, HOST_UTILITY_KIND_CUTS, source, action);
     return 1;
   }
   return 0;
@@ -1664,6 +2617,11 @@ int host_utility_close_for_pane_id(Host *h, const char *pane_id,
     host_utility_close_ui(h, HOST_UTILITY_KIND_CALENDAR, source, action);
     return 1;
   }
+  if (h->cuts_view.active && h->cuts_view.pane[0] &&
+      strcmp(h->cuts_view.pane, pane_id) == 0) {
+    host_utility_close_ui(h, HOST_UTILITY_KIND_CUTS, source, action);
+    return 1;
+  }
   return 0;
 }
 
@@ -1684,6 +2642,11 @@ int host_utility_close_for_view(Host *h, const char *view_id,
   if (h->calendar_view.active && h->calendar_view.base_view[0] &&
       strcmp(h->calendar_view.base_view, view_id) == 0) {
     host_utility_close_ui(h, HOST_UTILITY_KIND_CALENDAR, source, action);
+    return 1;
+  }
+  if (h->cuts_view.active && h->cuts_view.base_view[0] &&
+      strcmp(h->cuts_view.base_view, view_id) == 0) {
+    host_utility_close_ui(h, HOST_UTILITY_KIND_CUTS, source, action);
     return 1;
   }
   return 0;
@@ -3078,6 +4041,17 @@ int host_utility_status_text(Host *h, char *out, size_t cap, int log_safe) {
                host_calendar_month_name(c->month), c->year);
     return 1;
   }
+  if (cuts_visible_on_active(h)) {
+    const HostCutsView *c = &h->cuts_view;
+
+    if (c->count == 1)
+      snprintf(out, cap, "Cuts: 1 cut");
+    else if (c->count > 1)
+      snprintf(out, cap, "Cuts: %d cuts", c->count);
+    else
+      snprintf(out, cap, "Cuts");
+    return 1;
+  }
   return 0;
 }
 
@@ -3121,6 +4095,19 @@ int host_utility_pane_metrics(const Host *h, const ServicePane *p,
       *scroll_out = scroll;
     return 1;
   }
+  if (cuts_visible_on_pane(h, p)) {
+    int count = 0;
+    int sel = -1;
+    int scroll = 0;
+    int rows = 1;
+
+    cuts_clamp(h, &count, &sel, &scroll, &rows);
+    if (total_out)
+      *total_out = count;
+    if (scroll_out)
+      *scroll_out = scroll;
+    return 1;
+  }
   return 0;
 }
 
@@ -3145,6 +4132,12 @@ int host_utility_pane_scroll_to(Host *h, const ServicePane *p, int y,
 
     return host_calendar_view_scroll_by(h, y - cur,
                                         source ? source : "pointer");
+  }
+  if (cuts_visible_on_pane(h, p)) {
+    int cur = h->cuts_view.scroll;
+
+    return host_cuts_view_scroll_by(h, y - cur,
+                                    source ? source : "pointer");
   }
   return 0;
 }
@@ -3558,6 +4551,10 @@ int host_utility_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
   }
   if (calendar_visible_on_pane(h, p)) {
     calendar_draw_view(h, b, p, x0, y0, x1, y1, content_y0, content_rows);
+    return 1;
+  }
+  if (cuts_visible_on_pane(h, p)) {
+    cuts_draw_pane(h, b, p, x0, y0, x1, y1, content_y0, content_rows);
     return 1;
   }
   return 0;

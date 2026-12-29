@@ -414,12 +414,14 @@ typedef struct {
 #define HOST_SURF_APT (HOST_SURF_APT_SEARCH | HOST_SURF_APT_CONTENTS | \
                        HOST_SURF_APT_VIEW)
 #define HOST_SURF_COMPARE 16384
+#define HOST_SURF_CUTS 32768
 
 #define HOST_SURF_ALL (HOST_SURF_EDITABLE | HOST_SURF_DIR | HOST_SURF_CODE | \
                        HOST_SURF_CORE | HOST_SURF_GLOBAL | HOST_SURF_OUTPUT | \
                        HOST_SURF_PROCESSES | HOST_SURF_MARKDOWN | \
                        HOST_SURF_DOCKER | HOST_SURF_DOCKER_DETAILS | \
-                       HOST_SURF_TEST_BUF | HOST_SURF_APT | HOST_SURF_COMPARE)
+                       HOST_SURF_TEST_BUF | HOST_SURF_APT | HOST_SURF_COMPARE | \
+                       HOST_SURF_CUTS)
 
 
 /* ---------- software surface drawing ---------- */
@@ -2756,6 +2758,7 @@ struct Host {
   HostDescribeKeyView describe_key_view;
   HostAsciiView ascii_view;
   HostCalendarView calendar_view;
+  HostCutsView cuts_view;
   int builtin_hard_close;
   char builtin_return_focus[HOST_BUFFERS_VIEW_CAP];
   int vc_builtin_pending;

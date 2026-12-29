@@ -1313,6 +1313,28 @@ typedef struct {
 } ServiceGotoResponse;
 const ServiceGotoResponse *service_client_last_goto(const ServiceClient *c);
 
+/* Additive cuts-list response (newest-first bounded kill-ring previews). Text
+ * is borrowed until the next response/reset and must never be logged verbatim;
+ * insert-cut addresses entries by index. */
+#define SERVICE_CLIENT_MAX_CUTS 32
+typedef struct {
+  char *text;
+  int bytes;
+  int truncated;
+} ServiceCutEntry;
+typedef struct {
+  int present;
+  int count;
+  int total_bytes;
+  int max_entries;
+  int max_entry_bytes;
+  int max_bytes;
+  int preview_bytes;
+  int truncated;
+  ServiceCutEntry entries[SERVICE_CLIENT_MAX_CUTS];
+} ServiceCutsResponse;
+const ServiceCutsResponse *service_client_last_cuts(const ServiceClient *c);
+
 /* Additive 066 symbol candidate list (definition/goto-definition/symbol-at-point).
  * Bounded client-side; paths are safe service-emitted work-root-relative
  * paths (or attempted outside-root paths) and are never logged verbatim. */

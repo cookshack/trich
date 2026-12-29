@@ -76,7 +76,19 @@ non-compare, missing source after close-buffer, and restore-save/load rebuilding
 the compare patch from source buffer names without persisting diff text.
 `TestCompareReadOnlyAndWindowedSurface` covers read-only role denial, windowed
 v2 view-range lines, and view-point `read_only_view`. Host UI coverage is
-`host-wayland/tests/236-compare-buffers.sh`.
+`host-wayland/tests/237-compare-buffers.sh`.
+
+## Cuts list service tests (`cuts_test.go`, stage 2)
+
+`TestCutsListNewestFirstNoMutationAndPreviewBounds` drives real `cut-line`
+edits to seed the shared kill ring, verifies `cuts` newest-first order,
+bounds/preview truncation (UTF-8-safe), no `seq`/canonical state/frame/view
+mutation, and role gating. `TestCutsInsertPreservesRingAndHandlesErrors`
+verifies `insert-cut` inserts the full entry at point with undo/modified/point
+semantics while leaving the ring byte-identical, plus malformed/out-of-range/
+stale/read-only/empty error cases with no mutation. `TestCutsRoleGatingAndNoSecretLeak`
+covers read-only denial and confirms cut text never enters canonical
+state/frame/restore or response audit metadata.
 
 ## Harness conversion and fixtures
 

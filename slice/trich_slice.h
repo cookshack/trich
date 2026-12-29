@@ -133,6 +133,11 @@ int slice_mark_active(const SliceCore *core);
 const char *slice_echo(const SliceCore *core);
 int slice_kill_ring_count(const SliceCore *core);
 const char *slice_kill_ring_head(const SliceCore *core, size_t *len);
+/* Newest-first kill-ring entry accessor (index 0 is the head). Returns NULL
+ * and zero length when index is out of range; text is borrowed until the next
+ * slice_apply(). */
+const char *slice_kill_ring_entry(const SliceCore *core, int index,
+                                  size_t *len);
 int slice_prompt_active(const SliceCore *core);
 const char *slice_prompt_kind(const SliceCore *core);
 const char *slice_prompt_text(const SliceCore *core);

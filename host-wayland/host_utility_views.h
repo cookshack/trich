@@ -36,6 +36,32 @@ struct ShmBuffer;
 #define HOST_UTILITY_KIND_DESCRIBE_KEY 1
 #define HOST_UTILITY_KIND_ASCII 2
 #define HOST_UTILITY_KIND_CALENDAR 3
+#define HOST_UTILITY_KIND_CUTS 4
+
+#define HOST_CUTS_MAX_ENTRIES 32
+#define HOST_CUTS_TEXT_CAP 512
+
+typedef struct {
+  char text[HOST_CUTS_TEXT_CAP];
+  int bytes;
+  int truncated;
+} HostCutsEntry;
+
+typedef struct {
+  int active;
+  int initialized;
+  int scroll;
+  int selection;
+  int generation;
+  int suppress_close;
+  int count;
+  int total_bytes;
+  int truncated;
+  char pane[HOST_UTILITY_PANE_CAP];
+  char base_view[HOST_UTILITY_VIEW_CAP];
+  int base_nopane;
+  HostCutsEntry entries[HOST_CUTS_MAX_ENTRIES];
+} HostCutsView;
 
 typedef struct {
   int active;
@@ -148,6 +174,25 @@ int host_calendar_view_page_key(struct Host *h, const char *seq,
                                 const char *source);
 int host_calendar_view_key(struct Host *h, const char *seq);
 int host_calendar_view_script(struct Host *h, char *rest);
+
+/* Cuts (kill-ring list) view lifecycle / actions. */
+int host_cuts_view_open(struct Host *h, const char *source);
+int host_cuts_view_refresh(struct Host *h, const char *source);
+int host_cuts_view_insert(struct Host *h, const char *source, int index);
+int host_cuts_view_select(struct Host *h, int index, const char *source);
+int host_cuts_view_scroll_by(struct Host *h, int delta,
+                             const char *source);
+int host_cuts_view_page_key(struct Host *h, const char *seq,
+                            const char *source);
+int host_cuts_view_key(struct Host *h, const char *seq);
+int host_cuts_view_script(struct Host *h, char *rest);
+int host_cuts_view_active(const struct Host *h);
+int host_cuts_hit_at(const struct Host *h, double lx, double ly,
+                     int *out_index);
+int host_cuts_pointer_click(struct Host *h, double lx, double ly);
+/* Pure safe one-line formatter for a cut preview (covered by host unit tests). */
+void host_cuts_format_display(const char *raw, size_t len, int source_trunc,
+                              char *out, size_t cap, int *out_truncated);
 
 /* Shared close/bury helpers for local overlays. */
 void host_utility_close_ui(struct Host *h, int kind, const char *source,

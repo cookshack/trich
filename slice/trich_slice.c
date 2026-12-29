@@ -5791,6 +5791,20 @@ const char *slice_kill_ring_head(const SliceCore *core, size_t *len)
   return core->kill_ring[0].text;
 }
 
+
+const char *slice_kill_ring_entry(const SliceCore *core, int index,
+                                  size_t *len)
+{
+  if (core == NULL || index < 0 || index >= core->nkill) {
+    if (len != NULL)
+      *len = 0;
+    return NULL;
+  }
+  if (len != NULL)
+    *len = core->kill_ring[index].len;
+  return core->kill_ring[index].text != NULL ? core->kill_ring[index].text : "";
+}
+
 int slice_prompt_active(const SliceCore *core)
 {
   return core ? core->prompt_active : 0;

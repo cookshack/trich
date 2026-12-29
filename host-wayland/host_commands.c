@@ -216,6 +216,8 @@ static int host_command_surface(Host *h) {
 
   if (!h)
     return HOST_SURF_CORE;
+  if (host_cuts_view_active(h))
+    return HOST_SURF_CUTS;
   if (!h->svc)
     return host_test_buf_active(h) ? HOST_SURF_TEST_BUF : HOST_SURF_CORE;
   e = host_focused_entry(h);
@@ -289,6 +291,8 @@ const char *host_command_surface_name(Host *h) {
     return "docker-details";
   if (surface == HOST_SURF_TEST_BUF)
     return "test-buf";
+  if (surface == HOST_SURF_CUTS)
+    return "cuts";
   return "global";
 }
 
@@ -303,6 +307,8 @@ static int host_command_surface_match(const HostCommand *cmd, int surface) {
     return 0;
   if (surface == 0)
     return (cmd->surfaces & HOST_SURF_GLOBAL) != 0;
+  if (cmd->surfaces == HOST_SURF_CUTS)
+    return surface == HOST_SURF_CUTS;
   if ((surface == HOST_SURF_OUTPUT || (surface & HOST_SURF_APT) != 0) &&
       (cmd->surfaces & HOST_SURF_EDITABLE) != 0) {
     /* Output views inherit Ed editing/clipboard/undo commands (todo 155),
@@ -325,11 +331,11 @@ static int host_command_surface_match(const HostCommand *cmd, int surface) {
 void host_command_modes_text(const HostCommand *cmd, char *out,
                                     size_t cap) {
   size_t used = 0;
-  int bits[14];
-  const char *names[14] = { "editable", "dir", "code", "core", "output",
+  int bits[15];
+  const char *names[15] = { "editable", "dir", "code", "core", "output",
                             "processes", "markdown", "docker",
                             "docker-details", "test-buf", "apt-search",
-                            "apt-contents", "apt-view", "compare" };
+                            "apt-contents", "apt-view", "compare", "cuts" };
   int i;
 
   out[0] = '\0';
@@ -355,16 +361,18 @@ void host_command_modes_text(const HostCommand *cmd, char *out,
   bits[11] = HOST_SURF_APT_CONTENTS;
   bits[12] = HOST_SURF_APT_VIEW;
   bits[13] = HOST_SURF_COMPARE;
+  bits[14] = HOST_SURF_CUTS;
   if ((cmd->surfaces & (bits[0] | bits[1] | bits[2] | bits[3] | bits[4] |
                         bits[5] | bits[6] | bits[7] | bits[8] | bits[9] |
-                        bits[10] | bits[11] | bits[12] | bits[13])) ==
+                        bits[10] | bits[11] | bits[12] | bits[13] |
+                        bits[14])) ==
       (bits[0] | bits[1] | bits[2] | bits[3] | bits[4] | bits[5] |
        bits[6] | bits[7] | bits[8] | bits[9] | bits[10] | bits[11] |
-       bits[12] | bits[13])) {
+       bits[12] | bits[13] | bits[14])) {
     snprintf(out, cap, "global");
     return;
   }
-  for (i = 0; i < 14; i++) {
+  for (i = 0; i < 15; i++) {
     int k;
 
     if ((cmd->surfaces & bits[i]) == 0)
@@ -1613,6 +1621,8 @@ static int host_command_matches_surface(const HostCommand *cmd,
     return (cmd->surfaces & HOST_SURF_TEST_BUF) != 0;
   if (cmd->surfaces == HOST_SURF_TEST_BUF)
     return 0;
+  if (cmd->surfaces == HOST_SURF_CUTS)
+    return strcmp(surface, "cuts") == 0;
   if ((cmd->surfaces & HOST_SURF_APT) != 0 &&
       (cmd->surfaces & (HOST_SURF_EDITABLE | HOST_SURF_DIR | HOST_SURF_CODE |
                         HOST_SURF_CORE | HOST_SURF_GLOBAL | HOST_SURF_OUTPUT |
@@ -1927,6 +1937,8 @@ static int host_binding_surface_bits(const char *surface) {
     return HOST_SURF_DOCKER_DETAILS;
   if (strcmp(surface, "test-buf") == 0)
     return HOST_SURF_TEST_BUF;
+  if (strcmp(surface, "cuts") == 0)
+    return HOST_SURF_CUTS;
   if (strcmp(surface, "apt-search") == 0)
     return HOST_SURF_APT_SEARCH;
   if (strcmp(surface, "apt-contents") == 0)
@@ -2400,6 +2412,21 @@ static void host_bindings_add_local(Host *h, const char *surface,
     host_bindings_add_display_nav(rows, max, count, total, 1);
     host_bindings_add_specs(rows, max, count, total, cal,
                             (int)(sizeof(cal) / sizeof(cal[0])));
+    return;
+  }
+  if (strcmp(surface, "cuts") == 0) {
+    static const HostBindingSpec cuts[] = {
+      { "Enter", "insert cut", "Insert selected cut at point" },
+      { "Return", "insert cut", "Insert selected cut at point" },
+      { "RET", "insert cut", "Insert selected cut at point" },
+      { "C-m", "insert cut", "Insert selected cut at point" },
+      { "g", "refresh", "Refresh Cuts list" },
+      { "q", "bury", "Bury current buffer and switch to next" }
+    };
+
+    host_bindings_add_display_nav(rows, max, count, total, 1);
+    host_bindings_add_specs(rows, max, count, total, cuts,
+                            (int)(sizeof(cuts) / sizeof(cuts[0])));
     return;
   }
   if (strcmp(surface, "options") == 0) {
@@ -11697,6 +11724,34 @@ static HostCmdResult host_cmd_calendar(Host *h, const char *arg) {
 }
 
 
+static HostCmdResult host_cmd_cuts(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h || (!h->svc && !h->core))
+    return HOST_CMD_CONTEXT;
+  return host_cuts_view_open(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_insert_cut(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h || (!h->svc && !h->core))
+    return HOST_CMD_CONTEXT;
+  if (!host_cuts_view_active(h)) {
+    host_yell(h, src, "Missing cut");
+    printf("info cuts_insert action=insert ok=0 index=-1 bytes=0 "
+           "result=noop reason=missing_cut count=0 source=%s no_mutation=1\n",
+           src ? src : "command");
+    fflush(stdout);
+    return HOST_CMD_NOOP;
+  }
+  return host_cuts_view_insert(h, src, -1) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
 static HostCmdResult host_cmd_year(Host *h, const char *arg) {
   const char *src = host_action_source(h, "command");
 
@@ -11743,6 +11798,8 @@ static HostCmdResult host_cmd_utility_refresh(Host *h, const char *arg) {
     return host_describe_key_view_refresh(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
   if (host_calendar_view_active(h) && host_utility_on_active_pane(h))
     return host_calendar_view_refresh(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+  if (host_cuts_view_active(h) && host_utility_on_active_pane(h))
+    return host_cuts_view_refresh(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
   return HOST_CMD_NOOP;
 }
 
@@ -15186,6 +15243,8 @@ static const HostCommand host_commands[] = {
     host_cmd_dir_create_file, NULL, HOST_SURF_DIR },
   { "copy", "Copy region to kill ring and clipboard", "A-w",
     HOST_CTX_SERVICE, host_cmd_clipboard, "copy", HOST_SURF_EDITABLE },
+  { "cuts", "List cuts from the kill ring", "C-c C-r", HOST_CTX_BOTH,
+    host_cmd_cuts, NULL, HOST_SURF_ALL },
   { "count region", "Count lines, words, and characters in region", "A-=",
     HOST_CTX_SERVICE, host_cmd_edit, "count region", HOST_SURF_EDITABLE },
   { "code interrupt", "Interrupt focused Code session", "C-x i",
@@ -15309,6 +15368,8 @@ static const HostCommand host_commands[] = {
     host_cmd_history, "back", HOST_SURF_ALL },
   { "history forward", "Go forward in view history", "C-x F",
     HOST_CTX_SERVICE, host_cmd_history, "forward", HOST_SURF_ALL },
+  { "insert cut", "Insert selected cut at point", "Enter", HOST_CTX_BOTH,
+    host_cmd_insert_cut, NULL, HOST_SURF_CUTS },
   { "kill line", "Kill from point to end of line into kill ring", "",
     HOST_CTX_SERVICE, host_cmd_clipboard, "cut-line", HOST_SURF_EDITABLE },
   { "light mode", "Switch active theme family to light", "", HOST_CTX_BOTH,
@@ -16109,7 +16170,8 @@ static int host_profile_key_valid(const char *raw) {
 
 static const char *const host_profile_binding_surface_names[] = {
   "about", "ascii", "buffers", "calendar", "code", "code-sessions", "core",
-  "describe", "describe-bindings", "describe-command", "describe-key", "dir",
+  "cuts", "describe", "describe-bindings", "describe-command", "describe-key",
+  "dir",
   "docker", "docker-details", "editable", "global", "man", "markdown",
   "messages", "options", "output", "processes", "samples", "search",
   "test-buf", "vc"

@@ -3728,6 +3728,16 @@ kill ring in the Go core, bridged to the host's Wayland CLIPBOARD selection:
   describe-key and help): `mark set`, `mark unset`, `mark exchange`, `copy`,
   `cut`, `cut line`, `kill line`, `paste`, `yank`, `yank roll`, `paste roll`.
   Code/Dir/read-only surfaces refuse these without sending a service event.
+- `C-c C-r` (`cuts`) opens/reuses a read-only host-local `Cuts` overlay listing
+  the shared kill ring newest-first (bounded previews; full entries remain in
+  the service ring). `g`/`refresh` re-fetches the list, Up/Down or click
+  selects a cut, `Enter` (or clicking a cut) buries Cuts and inserts the
+  selected cut at point in the target editable buffer via service
+  `insert-cut` (C core uses the same kill-ring entry without mutating it),
+  `q`/Escape closes, and empty/absent selections report `Missing cut` without
+  mutating. `cuts` script hook supports `open|close|bury|refresh|status|list|select N|insert|enter|next|prev|page-down|page-up|top|bottom`; logs carry
+  counts/indices/bytes only (never cut text), and restore/state/frame never
+  persist the cut list or ring.
 - `--clipboard-text TEXT` preseed host CLIPBOARD fallback/external text.
   Copy/cut/cut-line/delete-word responses include a bounded `clipboard`
   payload from the service; the host stores it (256 KiB cap) and publishes
