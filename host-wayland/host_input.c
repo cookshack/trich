@@ -2152,7 +2152,10 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
       }
     }
     if (host_special_on_active_pane(h) && host_attention_active(h)) {
-      host_attention_status_text(h, out, cap, log_safe);
+      /* Attention title/count live in the pane buffer/modeline; keep the
+       * visible top bar/echo area clear. */
+      if (log_safe)
+        host_attention_status_text(h, out, cap, log_safe);
       return;
     }
     if (host_special_on_active_pane(h) && host_describe_active(h)) {
@@ -2348,7 +2351,8 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
     return;
   }
   if (host_attention_active(h) && !host_prompt_focused(h)) {
-    host_attention_status_text(h, out, cap, log_safe);
+    if (log_safe)
+      host_attention_status_text(h, out, cap, log_safe);
     return;
   }
   if (host_describe_active(h) && !host_prompt_focused(h)) {
