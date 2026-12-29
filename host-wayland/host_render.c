@@ -4347,7 +4347,7 @@ void host_mode_info_for_entry_ctx(const Host *h,
       return;
     case HOST_SPECIAL_VIEW_CODE_NEW:
       host_mode_set(mi, "code-new", "code-new", "New Code Session", "",
-                    "text", HOST_MODE_ICON_BADGE, "N");
+                    "robot", HOST_MODE_ICON_ROBOT, "");
       return;
     case HOST_SPECIAL_VIEW_ATTENTION:
       host_mode_set(mi, "attention", "attention", "Attention", "", "text",
@@ -5438,10 +5438,14 @@ static void host_modeline_layout_code(const Host *h, HostModelineGeom *g,
   int dcols, acols;
   int dw, aw, total, bolt_w;
   int y0, y1;
+  int is_new;
 
-  if (!h || !g || !e || !host_entry_is_code(e))
+  if (!h || !g || !e || (!host_entry_is_code(e) && !host_entry_is_code_new(e)))
     return;
-  g->code_thinking_mode = host_code_thinking_mode_for_entry(h, e);
+  is_new = host_entry_is_code_new(e);
+  g->code_thinking_mode = is_new
+                              ? host_code_new_thinking_mode_for_entry(h, e)
+                              : host_code_thinking_mode_for_entry(h, e);
   s = h->scale > 0 ? h->scale : 1;
   y0 = g->row_y0;
   y1 = g->row_y1;
@@ -5472,6 +5476,34 @@ static void host_modeline_layout_code(const Host *h, HostModelineGeom *g,
   btn = icon_size + 4 * s;
   pad = 2 * s;
   gap = s > 0 ? s : 1;
+  if (is_new) {
+    char agentbuf[64];
+
+    if (right - btn >= g->text_x) {
+      host_code_ml_set(&g->code_think_x, &g->code_think_y,
+                       &g->code_think_w, &g->code_think_h,
+                       right - btn, y0, btn, y1 - y0);
+      right -= btn + gap;
+    }
+    host_code_new_entry_agent(h, e, agentbuf, sizeof(agentbuf));
+    agent = agentbuf;
+    acols = display_width_segment(agent, strlen(agent), NULL);
+    if (acols < 1)
+      acols = 1;
+    aw = 2 * pad + icon_size + gap +
+         (int)llround((double)acols * h->cell_w);
+    if (right - aw >= g->text_x) {
+      host_code_ml_set(&g->code_agent_x, &g->code_agent_y,
+                       &g->code_agent_w, &g->code_agent_h,
+                       right - aw, y0, aw, y1 - y0);
+      right -= aw + gap;
+    }
+    g->text_x1 = right > g->text_x ? right : g->text_x;
+    if (g->text_x1 > g->pane_x1)
+      g->text_x1 = g->pane_x1;
+    g->code_hover = host_code_modeline_hover(h, g);
+    return;
+  }
   if (right - btn >= g->text_x) {
     host_code_ml_set(&g->code_down_x, &g->code_down_y,
                      &g->code_down_w, &g->code_down_h,
@@ -5717,7 +5749,7 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
           snprintf(busy, sizeof(busy), "%s", omi.output_modeline);
         }
       }
-      else if (ae && host_entry_is_code(ae)) {
+      else if (ae && (host_entry_is_code(ae) || host_entry_is_code_new(ae))) {
         is_code = 1;
       }
     }
@@ -6106,7 +6138,8 @@ int host_code_modeline_hit_at(const Host *h, double lx, double ly,
     HostModelineGeom g;
     int x0, y0, x1, y1, ctl;
 
-    if (!e || !host_entry_is_code(e) || p->cols <= 0 || p->rows <= 0)
+    if (!e || (!host_entry_is_code(e) && !host_entry_is_code_new(e)) ||
+        p->cols <= 0 || p->rows <= 0)
       continue;
     x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
     x1 = h->margin_px +
@@ -6426,23 +6459,38 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
   if (g->code_agent_w > 0) {
     /* Bred .code-h-right .code-agent keeps --clr-nb3 even on hover. */
     HostColor c = host_code_nb3_color(pal);
+
     if (g->code_hover == HOST_CODE_ML_AGENT)
       buf_fill_color(b, g->code_agent_x, g->row_y0,
                      g->code_agent_x + g->code_agent_w, g->row_y1,
                      pal->background);
     icx = g->code_agent_x + pad;
     icy = g->icon_y;
-    (void)icy;
-    /* Bred agent icon: Unicode ⚡ (U+26A1) beside build/plan. */
-    draw_text_run_modeline(h, b, HOST_CODE_AGENT_GLYPH, 3, (double)icx,
-                           baseline, g->code_agent_x, g->row_y0,
-                           g->code_agent_x + g->code_agent_w, g->row_y1, c);
-    agent = e->agent && e->agent[0] ? e->agent : "build";
-    if (agent[0])
-      draw_text_run_modeline(h, b, agent, strlen(agent),
-                             (double)(icx + bolt_w), baseline,
+    if (host_entry_is_code_new(e)) {
+      char agentbuf[64];
+
+      host_draw_code_ml_icon(h, b, HOST_CODE_ML_AGENT, 0, icx, icy,
+                             icon_size, s, c, g->pane_x0, g->row_y0,
+                             g->pane_x1, g->row_y1);
+      host_code_new_entry_agent(h, e, agentbuf, sizeof(agentbuf));
+      draw_text_run_modeline(h, b, agentbuf, strlen(agentbuf),
+                             (double)(icx + icon_size + gap), baseline,
                              g->code_agent_x, g->row_y0,
                              g->code_agent_x + g->code_agent_w, g->row_y1, c);
+    }
+    else {
+      /* Bred agent icon: Unicode ⚡ (U+26A1) beside build/plan. */
+      draw_text_run_modeline(h, b, HOST_CODE_AGENT_GLYPH, 3, (double)icx,
+                             baseline, g->code_agent_x, g->row_y0,
+                             g->code_agent_x + g->code_agent_w, g->row_y1, c);
+      agent = e->agent && e->agent[0] ? e->agent : "build";
+      if (agent[0])
+        draw_text_run_modeline(h, b, agent, strlen(agent),
+                               (double)(icx + bolt_w), baseline,
+                               g->code_agent_x, g->row_y0,
+                               g->code_agent_x + g->code_agent_w, g->row_y1,
+                               c);
+    }
   }
   if (g->code_plus_w > 0) {
     HostColor c = g->code_hover == HOST_CODE_ML_PLUS
@@ -15855,7 +15903,9 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
             (strcmp(ae->builtin_surface, "docker") == 0 ||
              strcmp(ae->builtin_surface, "docker-details") == 0))
           host_docker_modeline_label(h, ae, ml_label, sizeof(ml_label));
-        else if (ae && host_entry_is_code(ae)) {
+        else if (ae && (host_entry_is_code(ae) ||
+                        (ae->has_builtin && ae->builtin_surface &&
+                         strcmp(ae->builtin_surface, "code-new") == 0))) {
           char cdir[1024], cshort[1024];
           cdir[0] = cshort[0] = '\0';
           (void)host_entry_current_dir(h, ae, cdir, sizeof(cdir));
@@ -16726,6 +16776,54 @@ static void draw_prompt_panel_for_pane(Host *h, ShmBuffer *b,
         draw_text_run(h, b, g.title, strlen(g.title), (double)g.text_x,
                       baseline, g.text_x, g.header_y0, g.text_x1, g.header_y1,
                       pal->text_emph, 0);
+    }
+    if ((strcmp(g.kind, "code-prompt") == 0 ||
+         strcmp(g.kind, "code-steer") == 0) &&
+        g.header_rows > 0) {
+      char model[256];
+      const char *enter = "\xe2\x86\xb5";
+      int meta_cols;
+      int enter_cols;
+      int need_cols;
+      int title_cols;
+      int right_x;
+      double meta_baseline = (double)g.header_y0 + (double)h->ascent_px;
+      double cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
+
+      if (!host_prompt_panel_bottom_kind(h))
+        meta_baseline += (double)((s + 1) / 2);
+      if (meta_baseline > (double)g.header_y1)
+        meta_baseline = (double)g.header_y1;
+      host_code_model_label_for_prompt(h, model, sizeof(model));
+      meta_cols = model[0] ? display_width_segment(model, strlen(model), NULL)
+                           : 0;
+      enter_cols = display_width_segment(enter, strlen(enter), NULL);
+      need_cols = meta_cols + (meta_cols > 0 ? 2 : 0) + enter_cols;
+      title_cols = g.title[0] ? display_width_segment(g.title,
+                                                      strlen(g.title), NULL)
+                              : 0;
+      right_x = g.x1 - 6 * s;
+      if (need_cols > 0 &&
+          right_x - (int)llround((double)need_cols * cw) >
+              g.text_x + (int)llround((double)title_cols * cw) + 4 * s) {
+        double mx = (double)right_x - (double)need_cols * cw;
+
+        if (meta_cols > 0)
+          draw_text_run(h, b, model, strlen(model), mx, meta_baseline,
+                        g.x0, g.header_y0, g.x1, g.header_y1,
+                        pal->text_dim, 0);
+        draw_text_run(h, b, enter, strlen(enter),
+                      (double)right_x - (double)enter_cols * cw,
+                      meta_baseline, g.x0, g.header_y0, g.x1, g.header_y1,
+                      pal->text_emph, 0);
+        if (strcmp(model, h->code_prompt_meta_key) != 0) {
+          snprintf(h->code_prompt_meta_key,
+                   sizeof(h->code_prompt_meta_key), "%s", model);
+          printf("info code_prompt_meta kind=%s model=\"%s\" enter=1 "
+                 "source=render\n", g.kind, model);
+          fflush(stdout);
+        }
+      }
     }
   }
   if (g.input_rows > 0) {
@@ -18670,6 +18768,18 @@ static void host_log_modeline(Host *h) {
                 (strcmp(qe->builtin_surface, "docker") == 0 ||
                  strcmp(qe->builtin_surface, "docker-details") == 0))
               host_docker_modeline_label(h, qe, labeltext, sizeof(labeltext));
+            else if (qe && host_entry_is_code_new(qe)) {
+              char cdir[1024], cshort[1024];
+
+              cdir[0] = cshort[0] = '\0';
+              (void)host_entry_current_dir(h, qe, cdir, sizeof(cdir));
+              if (cdir[0])
+                (void)host_dir_short_home(cdir, cshort, sizeof(cshort));
+              if (cshort[0])
+                snprintf(labeltext, sizeof(labeltext), "%s", cshort);
+              else
+                host_modeline_label(&mi, nm, labeltext, sizeof(labeltext));
+            }
             else
               host_modeline_label(&mi, nm, labeltext, sizeof(labeltext));
             lu = strlen(labeltext);
@@ -20543,6 +20653,8 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     ch = host_visual_hash_i64(ch, h->host_prompt_mounts_cursor);
     ch = host_visual_hash_i64(ch, h->host_prompt_mounts_scroll);
     ch = host_visual_hash_i64(ch, h->host_prompt_mounts_truncated);
+    ch = host_visual_hash_str(ch, h->code_new_agent);
+    ch = host_visual_hash_i64(ch, h->code_new_thinking_mode);
     for (mi = 0; mi < h->host_prompt_mounts_count; mi++) {
       ch = host_visual_hash_i64(ch, h->host_prompt_mounts_selected[mi]);
       ch = host_visual_hash_i64(ch, h->host_prompt_mounts_ro[mi]);

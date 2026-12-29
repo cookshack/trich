@@ -4214,6 +4214,7 @@ static void host_prompt_reset(Host *h) {
   host_prompt_cleanup(h);
   h->host_prompt_active = 0;
   h->host_prompt_kind[0] = '\0';
+  h->code_prompt_meta_key[0] = '\0';
   h->host_prompt_target[0] = '\0';
   h->host_prompt_view[0] = '\0';
   h->host_prompt_pane[0] = '\0';
@@ -4240,6 +4241,7 @@ static void host_prompt_reset(Host *h) {
   h->code_model_count = 0;
   h->code_provider_count = 0;
   h->code_picker_stage = 0;
+  h->code_picker_code_new = 0;
   h->code_picker_selection = 0;
   h->code_picker_scroll = 0;
   h->code_picker_model_index = -1;
@@ -9567,6 +9569,27 @@ static int host_code_picker_submit(Host *h) {
     const HostCodeAgentItem *a = &h->code_agents[sel];
 
     snprintf(model, sizeof(model), "%s", a->id);
+    if (h->code_picker_code_new) {
+      const ServiceView *sv = service_client_view(h->svc);
+      const ServiceViewEntry *ce = sv
+          ? service_view_find_entry(sv, h->code_picker_view) : NULL;
+
+      ok = ce && host_code_new_update_control(h, ce, "agent", model, "prompt");
+      if (!ok) {
+        printf("info host_prompt_result kind=code-agent-picker action=submit "
+               "agent=%s ok=0 response_ok=0 code=agent_error no_mutation=1\n",
+               model);
+        fflush(stdout);
+        host_prompt_error_log(h, "agent_error");
+        h->redraw_needed = 1;
+        return 1;
+      }
+      printf("info host_prompt_result kind=code-agent-picker action=submit "
+             "agent=%s ok=1 response_ok=1 code=\n", model);
+      fflush(stdout);
+      host_prompt_clear(h, "submit");
+      return 1;
+    }
     ok = host_code_apply_agent(h, model, session, "prompt");
     if (!ok) {
       code = service_client_last_code(h->svc);
@@ -10571,10 +10594,28 @@ static int host_code_new_fetch_mounts(Host *h, const char *source,
   return 1;
 }
 
+static const char *host_code_new_thinking_name(int mode) {
+  if (mode == 1)
+    return "full";
+  if (mode == 2)
+    return "zen";
+  return "mid";
+}
+
+static int host_code_new_thinking_from_name(const char *name) {
+  if (name && strcmp(name, "full") == 0)
+    return 1;
+  if (name && strcmp(name, "zen") == 0)
+    return 2;
+  return 0;
+}
+
 static void host_code_new_push_state(Host *h, const char *action) {
   char esc_draft[4600];
   char fields[32768];
   char esc_view[256];
+  char esc_agent[256];
+  const char *agent;
   size_t used = 0;
   int i;
   int first = 1;
@@ -10589,12 +10630,17 @@ static void host_code_new_push_state(Host *h, const char *action) {
     return;
   if (json_escape_string(h->host_prompt_text, esc_draft, sizeof(esc_draft)) != 0)
     return;
+  agent = h->code_new_agent[0] ? h->code_new_agent
+                                : host_code_new_session_agent(h);
+  if (json_escape_string(agent, esc_agent, sizeof(esc_agent)) != 0)
+    return;
   used += (size_t)snprintf(fields + used, sizeof(fields) - used,
                            "\"action\":\"update\",\"surface\":\"code-new\","
                            "\"view\":\"%s\",\"draft\":\"%s\","
                            "\"draft_cursor\":%zu,\"focus\":\"%s\","
                            "\"mount_cursor\":%d,\"mount_scroll\":%d,"
                            "\"initial_prompt\":%s,\"mounts_set\":%s,"
+                           "\"agent\":\"%s\",\"thinking\":\"%s\","
                            "\"mounts\":[",
                            esc_view, esc_draft,
                            h->host_prompt_cursor > 2047
@@ -10604,7 +10650,10 @@ static void host_code_new_push_state(Host *h, const char *action) {
                            h->host_prompt_mounts_scroll,
                            h->host_prompt_mounts_initial_prompt ? "true"
                                                                 : "false",
-                           h->host_prompt_mounts_active ? "true" : "false");
+                           h->host_prompt_mounts_active ? "true" : "false",
+                           esc_agent,
+                           host_code_new_thinking_name(
+                               h->code_new_thinking_mode));
   if (used >= sizeof(fields))
     return;
   if (h->host_prompt_mounts_active) {
@@ -10643,6 +10692,9 @@ static void host_code_new_load_view(Host *h, const ServiceViewEntry *e,
   char view_id[96];
   char draft[2048];
   char current_dir[1024];
+  char agent[64];
+  int thinking_mode;
+  int default_thinking;
   char saved_paths[HOST_CODE_MOUNTS_CAP][HOST_CODE_MOUNT_PATH_CAP];
   char *saved_ptr_table[HOST_CODE_MOUNTS_CAP];
   ServiceViewEntry saved_view;
@@ -10666,6 +10718,14 @@ static void host_code_new_load_view(Host *h, const ServiceViewEntry *e,
            e->builtin_draft ? e->builtin_draft : "");
   snprintf(current_dir, sizeof(current_dir), "%s",
            e->current_dir ? e->current_dir : "");
+  if (e->builtin_agent && e->builtin_agent[0])
+    snprintf(agent, sizeof(agent), "%s", e->builtin_agent);
+  else
+    snprintf(agent, sizeof(agent), "%s", host_code_new_session_agent(h));
+  default_thinking = 1;
+  thinking_mode = e->builtin_thinking && e->builtin_thinking[0]
+                      ? host_code_new_thinking_from_name(e->builtin_thinking)
+                      : default_thinking;
   cursor = (size_t)(e->builtin_draft_cursor > 0 ? e->builtin_draft_cursor : 0);
   initial_prompt = e->builtin_initial_prompt ? 1 : 0;
   focus_mounts = e->builtin_focus && strcmp(e->builtin_focus, "mounts") == 0;
@@ -10746,6 +10806,8 @@ static void host_code_new_load_view(Host *h, const ServiceViewEntry *e,
     cursor = len;
   h->host_prompt_cursor = cursor;
   h->host_prompt_mounts_initial_prompt = initial_prompt ? 1 : 0;
+  snprintf(h->code_new_agent, sizeof(h->code_new_agent), "%s", agent);
+  h->code_new_thinking_mode = thinking_mode;
   h->host_prompt_mounts_focus = focus_mounts ? 1 : 0;
   if (h->host_prompt_mounts_active) {
     h->host_prompt_mounts_cursor =
@@ -10756,6 +10818,7 @@ static void host_code_new_load_view(Host *h, const ServiceViewEntry *e,
   host_prompt_cleanup(h);
   (void)host_prompt_editor_init(h, h->host_prompt_text, h->host_prompt_cursor);
   h->code_new_render_key[0] = '\0';
+  h->code_new_meta_key[0] = '\0';
   h->host_prompt_mounts_render_key[0] = '\0';
   {
     int sel_count = 0;
@@ -10817,6 +10880,8 @@ void host_code_new_sync_ui(Host *h) {
     h->code_new_editing = 0;
     h->code_new_view[0] = '\0';
     h->code_new_mounts_loaded = 0;
+    h->code_new_agent[0] = '\0';
+    h->code_new_thinking_mode = 0;
     h->host_prompt_kind[0] = '\0';
     h->host_prompt_text[0] = '\0';
     h->host_prompt_cursor = 0;
@@ -10860,6 +10925,9 @@ static void host_code_new_set_open_state(Host *h, const char *view_id,
   len = strlen(h->host_prompt_text);
   h->host_prompt_cursor = len;
   h->host_prompt_mounts_initial_prompt = initial_prompt ? 1 : 0;
+  snprintf(h->code_new_agent, sizeof(h->code_new_agent), "%s",
+           host_code_new_session_agent(h));
+  h->code_new_thinking_mode = 1;
   h->host_prompt_mounts_focus = 0;
   h->host_prompt_mounts_cursor = 0;
   h->host_prompt_mounts_scroll = 0;
@@ -11078,6 +11146,8 @@ static void host_code_new_close_after_submit(Host *h, const char *old_view) {
   h->code_new_editing = 0;
   h->code_new_view[0] = '\0';
   h->code_new_mounts_loaded = 0;
+  h->code_new_agent[0] = '\0';
+  h->code_new_thinking_mode = 0;
   h->host_prompt_kind[0] = '\0';
   h->host_prompt_text[0] = '\0';
   h->host_prompt_cursor = 0;
@@ -11108,6 +11178,8 @@ int host_code_new_script_cancel(Host *h) {
   h->code_new_editing = 0;
   h->code_new_view[0] = '\0';
   h->code_new_mounts_loaded = 0;
+  h->code_new_agent[0] = '\0';
+  h->code_new_thinking_mode = 0;
   h->host_prompt_kind[0] = '\0';
   h->host_prompt_text[0] = '\0';
   h->host_prompt_cursor = 0;
@@ -11126,6 +11198,8 @@ static int host_code_new_do_submit(Host *h) {
   char extra[1024];
   char initial_text[sizeof(h->host_prompt_text)];
   char old_view[96];
+  char agent_buf[64];
+  int thinking_mode;
   int initial_prompt = h->host_prompt_mounts_initial_prompt;
   int mounts_active = host_prompt_code_mounts_active(h);
   int ok = 1;
@@ -11133,6 +11207,10 @@ static int host_code_new_do_submit(Host *h) {
   if (!h || !h->code_new_editing || !h->code_new_view[0])
     return 0;
   snprintf(old_view, sizeof(old_view), "%s", h->code_new_view);
+  snprintf(agent_buf, sizeof(agent_buf), "%s",
+           h->code_new_agent[0] ? h->code_new_agent
+                                : host_code_new_session_agent(h));
+  thinking_mode = h->code_new_thinking_mode;
   if (!h->host_prompt_text[0] && h->host_prompt_placeholder[0]) {
     snprintf(h->host_prompt_text, sizeof(h->host_prompt_text), "%s",
              h->host_prompt_placeholder);
@@ -11156,8 +11234,7 @@ static int host_code_new_do_submit(Host *h) {
     memcpy(initial_text, ip, in);
     initial_text[in] = '\0';
   }
-  if (json_escape_string(host_code_new_session_agent(h), esc_a,
-                         sizeof(esc_a)) != 0)
+  if (json_escape_string(agent_buf, esc_a, sizeof(esc_a)) != 0)
     return 0;
   host_code_new_session_extra(h, extra, sizeof(extra));
   if (initial_text[0])
@@ -11233,6 +11310,14 @@ static int host_code_new_do_submit(Host *h) {
       fflush(stdout);
       if (ok && response_ok) {
         host_code_new_close_after_submit(h, old_view);
+        {
+          const ServiceView *sv = service_client_view(h->svc);
+          const ServiceViewEntry *ae = sv ? service_active_entry(sv) : NULL;
+
+          if (ae && host_entry_is_code(ae))
+            (void)host_code_set_thinking_for_entry(h, ae, thinking_mode,
+                                                   "code-new");
+        }
         if (initial_prompt && initial_text[0]) {
           if (!host_code_send_initial_prompt(h, initial_text, "prompt"))
             host_yell(h, "prompt", "Code: initial prompt failed");
@@ -11262,6 +11347,14 @@ static int host_code_new_do_submit(Host *h) {
   }
   if (ok && service_client_last_ok(h->svc)) {
     host_code_new_close_after_submit(h, old_view);
+    {
+      const ServiceView *sv = service_client_view(h->svc);
+      const ServiceViewEntry *ae = sv ? service_active_entry(sv) : NULL;
+
+      if (ae && host_entry_is_code(ae))
+        (void)host_code_set_thinking_for_entry(h, ae, thinking_mode,
+                                               "code-new");
+    }
     if (initial_prompt && initial_text[0]) {
       if (!host_code_send_initial_prompt(h, initial_text, "prompt"))
         host_yell(h, "prompt", "Code: initial prompt failed");
@@ -11324,6 +11417,47 @@ static int host_code_new_cursor_line_col(const char *text, size_t cursor,
   return line;
 }
 
+static void host_code_new_draw_prompt_meta(Host *h, ShmBuffer *b,
+                                           int x0, int x1, int y,
+                                           const HostPalette *pal) {
+  char meta[256];
+  const char *enter = "\xe2\x86\xb5";
+  int s;
+  int meta_cols;
+  int enter_cols;
+  int total_cols;
+  int right;
+  double cw;
+  double baseline;
+
+  if (!h || !b || !pal || h->cell_w <= 0.0)
+    return;
+  host_code_model_label_for_prompt(h, meta, sizeof(meta));
+  if (!meta[0])
+    return;
+  s = h->scale > 0 ? h->scale : 1;
+  meta_cols = display_width_segment(meta, strlen(meta), NULL);
+  enter_cols = display_width_segment(enter, strlen(enter), NULL);
+  total_cols = meta_cols + 2 + enter_cols;
+  cw = h->cell_w;
+  right = x1 - 4 * s;
+  if (right - (int)llround((double)total_cols * cw) < x0 + 4 * s)
+    return;
+  baseline = (double)y + (double)h->ascent_px;
+  draw_text_run(h, b, meta, strlen(meta),
+                (double)right - (double)total_cols * cw, baseline,
+                x0, y, x1, y + h->line_h, pal->text_dim, 0);
+  draw_text_run(h, b, enter, strlen(enter),
+                (double)right - (double)enter_cols * cw, baseline,
+                x0, y, x1, y + h->line_h, pal->text_emph, 0);
+  if (strcmp(meta, h->code_new_meta_key) != 0) {
+    snprintf(h->code_new_meta_key, sizeof(h->code_new_meta_key), "%s", meta);
+    printf("info code_new_prompt_meta model=\"%s\" enter=1 source=render\n",
+           meta);
+    fflush(stdout);
+  }
+}
+
 static void host_code_new_draw_peer(Host *h, ShmBuffer *b,
                                     const ServicePane *p, int x0, int x1,
                                     int content_y0, int content_rows) {
@@ -11359,6 +11493,10 @@ static void host_code_new_draw_peer(Host *h, ShmBuffer *b,
   }
   p_txt = draft;
   line_start = p_txt;
+  if (content_rows > 1) {
+    host_code_new_draw_prompt_meta(h, b, x0, x1, content_y0, pal);
+    row = 1;
+  }
   while (row < content_rows) {
     const char *le = line_start;
     char linebuf[2048];
@@ -11417,6 +11555,9 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
   int s;
   int rows_left;
   int input_rows;
+  int base_row = 0;
+  int input_y0;
+  int input_clip_rows;
   int cursor_line = 0;
   int cursor_col = 0;
   int i;
@@ -11444,7 +11585,13 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
     return;
   if (h->line_h <= 0)
     return;
-  rows_left = content_rows;
+  if (content_rows > 1) {
+    host_code_new_draw_prompt_meta(h, b, x0, x1, content_y0, pal);
+    base_row = 1;
+  }
+  input_y0 = content_y0 + base_row * h->line_h;
+  input_clip_rows = content_rows - base_row;
+  rows_left = input_clip_rows;
   input_rows = host_code_new_input_rows(h, rows_left);
   (void)host_code_new_cursor_line_col(h->host_prompt_text,
                                       h->host_prompt_cursor, &cursor_line,
@@ -11459,12 +11606,13 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
     int max_input = input_rows;
     int visible_lines;
     int first_line = 0;
-    int field_rows = input_rows < content_rows ? input_rows : content_rows;
+    int field_rows = input_rows < input_clip_rows ? input_rows
+                                                  : input_clip_rows;
     HostColor field_fill = host_prompt_panel_input_fill(pal);
 
     if (field_rows > 0)
-      buf_fill_color(b, x0 + 2 * s, content_y0, x1 - 2 * s,
-                     content_y0 + field_rows * h->line_h, field_fill);
+      buf_fill_color(b, x0 + 2 * s, input_y0, x1 - 2 * s,
+                     input_y0 + field_rows * h->line_h, field_fill);
     while (*p_txt) {
       if (*p_txt == '\n')
         total_lines++;
@@ -11482,13 +11630,14 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
       while (*le && *le != '\n')
         le++;
       if (i >= first_line) {
-        int ridx = row++;
-        int ry = content_y0 + ridx * h->line_h;
+        int ridx = row - base_row;
+        int ry = input_y0 + ridx * h->line_h;
         double baseline = (double)ry + (double)h->ascent_px;
         char linebuf[2048];
         size_t n = (size_t)(le - line_start);
 
-        if (ry + h->line_h > content_y0 + content_rows * h->line_h)
+        row++;
+        if (ry + h->line_h > input_y0 + input_clip_rows * h->line_h)
           break;
         if (n >= sizeof(linebuf))
           n = sizeof(linebuf) - 1;
@@ -11496,17 +11645,17 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
         linebuf[n] = '\0';
         if (linebuf[0] || h->host_prompt_text[0]) {
           draw_text_run(h, b, linebuf, strlen(linebuf),
-                        (double)(x0 + 4 * s), baseline, x0, content_y0, x1,
-                        content_y0 + content_rows * h->line_h,
+                        (double)(x0 + 4 * s), baseline, x0, input_y0, x1,
+                        input_y0 + input_clip_rows * h->line_h,
                         h->host_prompt_mounts_focus ? pal->text_primary
                                                     : pal->text_emph, 0);
         }
         else if (i == 0 && h->host_prompt_placeholder[0]) {
           draw_text_run(h, b, h->host_prompt_placeholder,
                         strlen(h->host_prompt_placeholder),
-                        (double)(x0 + 4 * s), baseline, x0, content_y0, x1,
-                        content_y0 + content_rows * h->line_h, pal->text_dim,
-                        0);
+                        (double)(x0 + 4 * s), baseline, x0, input_y0, x1,
+                        input_y0 + input_clip_rows * h->line_h,
+                        pal->text_dim, 0);
         }
         if (!h->host_prompt_mounts_focus && i == cursor_line) {
           int cx = x0 + 4 * s + (int)llround((double)cursor_col * h->cell_w);
@@ -11544,7 +11693,7 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
   }
   if (!host_prompt_code_mounts_active(h))
     return;
-  row = input_rows + 1;
+  row = base_row + input_rows + 1;
   if (row >= content_rows)
     return;
   count = h->host_prompt_mounts_count;

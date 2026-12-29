@@ -966,6 +966,8 @@ static void entry_clear(ServiceViewEntry *e) {
   free(e->builtin_selected);
   free(e->builtin_draft);
   free(e->builtin_focus);
+  free(e->builtin_agent);
+  free(e->builtin_thinking);
   if (e->builtin_mounts) {
     int bmi;
 
@@ -2476,6 +2478,8 @@ static void parse_view_entries(ServiceView *v, const JVal *arr) {
         e->builtin_mount_cursor = (int)jint(bt, "mount_cursor", 0);
         e->builtin_mount_scroll = (int)jint(bt, "mount_scroll", 0);
         e->builtin_initial_prompt = jbool(bt, "initial_prompt", 0);
+        e->builtin_agent = dup_json_str(bt, "agent");
+        e->builtin_thinking = dup_json_str(bt, "thinking");
         {
           const JVal *bm = jget(bt, "mounts");
 

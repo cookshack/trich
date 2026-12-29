@@ -37,13 +37,15 @@ func TestCodeNewMultiDraftUpdateRestoreAndClose(t *testing.T) {
 	r = builtinReq(t, svc, ioc,
 		`{"v":1,"id":"upd-a","op":"builtin","action":"update","surface":"code-new","view":"`+idA+`",`+
 			`"draft":"Line one\nLine two","draft_cursor":8,"focus":"mounts","mount_cursor":1,"mount_scroll":0,`+
-			`"initial_prompt":true,"mounts_set":true,"mounts":["/mnt/alpha"]}`)
+			`"initial_prompt":true,"mounts_set":true,"mounts":["/mnt/alpha"],`+
+			`"agent":"build","thinking":"zen"}`)
 	if r["ok"] != true || r["changed"] != true {
 		t.Fatalf("update code-new A failed: %v", r)
 	}
 	bt, _ := r["builtin"].(map[string]any)
 	if bt["draft"] != "Line one\nLine two" || bt["focus"] != "mounts" ||
-		bt["initial_prompt"] != true || bt["mounts_set"] != true {
+		bt["initial_prompt"] != true || bt["mounts_set"] != true ||
+		bt["agent"] != "build" || bt["thinking"] != "zen" {
 		t.Fatalf("code-new A state mismatch: %v", bt)
 	}
 
@@ -115,7 +117,9 @@ func TestCodeNewMultiDraftUpdateRestoreAndClose(t *testing.T) {
 		t.Fatalf("restored code-new views=%d want 2", restored)
 	}
 	if !svc2.vm.byCodeNew[idA].Builtin.InitialPrompt ||
-		svc2.vm.byCodeNew[idA].Builtin.Focus != "mounts" {
+		svc2.vm.byCodeNew[idA].Builtin.Focus != "mounts" ||
+		svc2.vm.byCodeNew[idA].Builtin.Agent != "build" ||
+		svc2.vm.byCodeNew[idA].Builtin.Thinking != "zen" {
 		t.Fatalf("restored code-new A state mismatch: %+v", svc2.vm.byCodeNew[idA].Builtin)
 	}
 	if len(svc2.vm.byCodeNew[idA].Builtin.Mounts) != 1 ||
@@ -157,6 +161,8 @@ func TestCodeNewUpdateValidationAndNoMutation(t *testing.T) {
 		`{"v":1,"id":"b4","op":"builtin","action":"update","surface":"code-new","view":"` + id + `","mounts":[""]}`,
 		`{"v":1,"id":"b5","op":"builtin","action":"update","surface":"code-new","view":"` + id + `","initial_prompt":1}`,
 		`{"v":1,"id":"b6","op":"builtin","action":"update","surface":"about","draft":"x"}`,
+		`{"v":1,"id":"b7","op":"builtin","action":"update","surface":"code-new","view":"` + id + `","agent":""}`,
+		`{"v":1,"id":"b8","op":"builtin","action":"update","surface":"code-new","view":"` + id + `","thinking":"bogus"}`,
 	}
 	for _, line := range bad {
 		r = builtinReq(t, svc, ioc, line)

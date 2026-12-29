@@ -994,6 +994,12 @@ run_cph_host initial-read edit "$CPH_DIR/initial-read.txt" \
   --code-history-file "$CPH_INIT_CHAT" \
   --code-initial-history-file "$CPH_INIT_FIRST" \
   --width 800 --height 300
+grep -q '^info code_prompt_meta kind=code-prompt model="[^"]*" enter=1 source=render$' \
+  "$CPH_DIR/initial-read.out" || {
+  echo "test: 111 code-prompt model/enter meta missing" >&2
+  grep '^info code_prompt_meta ' "$CPH_DIR/initial-read.out" >&2 || true
+  exit 1
+}
 node - "$CPH_DIR/initial-read.out" <<'NODE'
 const fs = require('fs')
 const out = fs.readFileSync(process.argv[2], 'utf8').split('\n')

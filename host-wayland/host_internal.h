@@ -2718,6 +2718,7 @@ struct Host {
   char code_picker_provider[HOST_CODE_ID_CAP];
   char code_picker_session[160];
   char code_picker_view[96];
+  int code_picker_code_new;
   char code_picker_current_agent[HOST_CODE_ID_CAP];
   char code_picker_current_model[HOST_CODE_ID_CAP];
   char code_picker_current_provider[HOST_CODE_ID_CAP];
@@ -2775,9 +2776,13 @@ struct Host {
    * switching away/restart restores them). */
   int code_new_editing;
   char code_new_view[96];
+  char code_new_agent[64];
+  int code_new_thinking_mode;
   int code_new_mounts_loaded;
   int code_new_loading;
   char code_new_render_key[512];
+  char code_new_meta_key[256];
+  char code_prompt_meta_key[256];
   char code_new_error[160];
   /* M8-T20 window-only describe-key capture/status (never context state). */
   char host_describe_capture[128];
@@ -4581,6 +4586,18 @@ int host_code_thinking_mode_for_entry(const Host *h,
 int host_code_config_script(Host *h, char *rest, const char *session_forced);
 int host_entry_is_dir(const ServiceViewEntry *e);
 int host_entry_is_code(const ServiceViewEntry *e);
+int host_entry_is_code_new(const ServiceViewEntry *e);
+void host_code_new_entry_agent(const Host *h, const ServiceViewEntry *e,
+                               char *out, size_t cap);
+int host_code_new_thinking_mode_for_entry(const Host *h,
+                                          const ServiceViewEntry *e);
+int host_code_new_update_control(Host *h, const ServiceViewEntry *e,
+                                 const char *field, const char *value,
+                                 const char *source);
+int host_code_set_thinking_for_entry(Host *h, const ServiceViewEntry *e,
+                                     int mode, const char *source);
+void host_code_model_label_for_prompt(const Host *h, char *out, size_t cap);
+int host_code_new_script_control(Host *h, const char *action);
 int host_entry_is_editable(const ServiceViewEntry *e);
 int host_entry_is_output(const ServiceViewEntry *e);
 /* Editable-kind buffers and editable transient shell/compile output views

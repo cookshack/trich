@@ -7041,6 +7041,12 @@ pane only (split siblings keep their own content position):
   drawn. Top-anchored prompt headers use the same padded modeline strip height
   and regular-size text baseline as the pane modeline, leaving clear space
   below the focused-pane top chrome and above/below the prompt title.
+- **Code prompt model/enter meta**: `code-prompt`/`code-steer` panel
+  headers show the model that will be used right-aligned with Bred's `↵`
+  enter glyph (`code_prompt_meta kind=... model="..." enter=1` log). New Code
+  Session's in-pane prompt likewise shows its model + `↵` on the top row
+  (`code_new_prompt_meta`); its modeline title is the target directory with
+  the robot/agent icon and agent-picker / thinking-cycle controls on the right.
 - **Padded input row**: the text field is inset inside the pane-width panel
   with Bred-style outer padding (8 logical px horizontal each side, 2 logical
   px vertical inside the input row; narrow panes collapse horizontal padding
@@ -7393,9 +7399,17 @@ rendering and partial/full redraw parity. `test-keys.sh` also pins the
 
 New Code Session (`n` in Code, fresh `code`, `new code session`, script
 `code-mounts open [title]`) is a persistent multi-instance service builtin
-buffer (`kind:"builtin"`, `surface:"code-new"`, title `New Code Session`)
-rendered and edited inside its pane like Search/Dir instead of a host modal
-overlay. The whole visible title/initial-prompt input block uses the shared
+buffer (`kind:"builtin"`, `surface:"code-new"`) rendered and edited inside its
+pane like Search/Dir instead of a host modal overlay. Its visible modeline
+title is its target directory (home-shortened like Code buffers) with the
+robot/agent icon, and its right-side modeline controls expose the draft agent
+(click opens the agent picker; chosen agent is stored per draft and used on
+create) and thinking mode icon (click cycles mid/full/zen; stored per draft,
+persisted, and applied to the created Code session). The prompt area shows the
+model that will be used right-aligned with a Bred-style `↵` enter icon
+(`code_new_prompt_meta` log); regular Code `code-prompt`/`code-steer` prompt
+panels show the same right-aligned model + `↵` in their header
+(`code_prompt_meta` log). The whole visible title/initial-prompt input block uses the shared
 prompt input fill (`prompt_bg`/`host_prompt_panel_input_fill`, not just an
 active-line highlight), matching the other prompt panels; the mount checklist
 stays below it. Each draft is bound to its target directory/`current_dir`, has its

@@ -540,6 +540,8 @@ typedef struct {
   int builtin_mount_cursor;
   int builtin_mount_scroll;
   int builtin_initial_prompt;
+  char *builtin_agent;
+  char *builtin_thinking;
   /* Additive processes/top surface payload (kind "processes"). */
   int has_processes;
   ServiceProcesses processes;

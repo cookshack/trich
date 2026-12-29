@@ -24,6 +24,8 @@ static int host_profile_binding_prefix_for_surface(const Host *h,
 static int host_profile_binding_matches_surface(
     const HostProfileBinding *binding, const char *surface);
 static int host_editable_buffer_key(Host *h, char *out, size_t cap);
+static const char *host_code_thinking_mode_name(int mode);
+static void host_code_thinking_set(Host *h, const char *view, int mode);
 
 
 
@@ -1440,6 +1442,191 @@ int host_entry_is_dir(const ServiceViewEntry *e) {
 
 int host_entry_is_code(const ServiceViewEntry *e) {
   return e && e->kind && strcmp(e->kind, "external-stream") == 0;
+}
+
+int host_entry_is_code_new(const ServiceViewEntry *e) {
+  return e && e->has_builtin && e->builtin_surface &&
+         strcmp(e->builtin_surface, "code-new") == 0;
+}
+
+int host_code_thinking_mode_from_name_public(const char *name) {
+  if (name && strcmp(name, "full") == 0)
+    return 1;
+  if (name && strcmp(name, "zen") == 0)
+    return 2;
+  return 0;
+}
+
+int host_code_new_thinking_mode_for_entry(const Host *h,
+                                          const ServiceViewEntry *e) {
+  if (e && e->builtin_thinking && e->builtin_thinking[0])
+    return host_code_thinking_mode_from_name_public(e->builtin_thinking);
+  if (h && e && e->id && h->code_new_view[0] &&
+      strcmp(h->code_new_view, e->id) == 0 && h->code_new_editing)
+    return h->code_new_thinking_mode;
+  return 1;
+}
+
+void host_code_new_entry_agent(const Host *h, const ServiceViewEntry *e,
+                               char *out, size_t cap) {
+  if (!out || cap == 0)
+    return;
+  if (e && e->builtin_agent && e->builtin_agent[0]) {
+    snprintf(out, cap, "%s", e->builtin_agent);
+    return;
+  }
+  if (h && e && e->id && h->code_new_view[0] &&
+      strcmp(h->code_new_view, e->id) == 0 && h->code_new_agent[0]) {
+    snprintf(out, cap, "%s", h->code_new_agent);
+    return;
+  }
+  snprintf(out, cap, "%s", host_code_new_session_agent(h));
+}
+
+int host_code_new_update_control(Host *h, const ServiceViewEntry *e,
+                                 const char *field, const char *value,
+                                 const char *source) {
+  char esc_v[256];
+  char esc_id[256];
+  char view_id[96];
+  char fields[1024];
+  int ok;
+
+  if (!h || !h->svc || !e || !e->id || !field || !value)
+    return 0;
+  snprintf(view_id, sizeof(view_id), "%s", e->id);
+  if (json_escape_string(view_id, esc_id, sizeof(esc_id)) != 0 ||
+      json_escape_string(value, esc_v, sizeof(esc_v)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields),
+           "\"action\":\"update\",\"surface\":\"code-new\","
+           "\"view\":\"%s\",\"%s\":\"%s\"",
+           esc_id, field, esc_v);
+  ok = host_send_window_request(h, "builtin", fields);
+  if (!ok || !service_client_last_ok(h->svc)) {
+    printf("info code_new action=control ok=0 view=%s field=%s source=%s "
+           "code=%s\n", esc_id, field, source ? source : "",
+           service_client_last_code(h->svc));
+    fflush(stdout);
+    return 0;
+  }
+  if (h->code_new_editing && h->code_new_view[0] &&
+      strcmp(h->code_new_view, view_id) == 0) {
+    if (strcmp(field, "agent") == 0)
+      snprintf(h->code_new_agent, sizeof(h->code_new_agent), "%s", value);
+    else if (strcmp(field, "thinking") == 0)
+      h->code_new_thinking_mode =
+          host_code_thinking_mode_from_name_public(value);
+  }
+  h->redraw_needed = 1;
+  return 1;
+}
+
+int host_code_set_thinking_for_entry(Host *h, const ServiceViewEntry *e,
+                                     int mode, const char *source) {
+  const char *name;
+  char session[160];
+  char view_id[96];
+  int i;
+
+  if (!h || !h->svc || !e || !host_entry_is_code(e) || !e->session_id ||
+      !e->session_id[0])
+    return 0;
+  snprintf(session, sizeof(session), "%s", e->session_id);
+  snprintf(view_id, sizeof(view_id), "%s", e->id ? e->id : "");
+  name = host_code_thinking_mode_name(mode);
+  host_code_thinking_set(h, view_id, mode);
+  for (i = 0; i < 2; i++) {
+    char fields[1024];
+    const char *use = i == 0 ? session : view_id;
+    char esc[320];
+
+    if (json_escape_string(use ? use : "", esc, sizeof(esc)) != 0)
+      continue;
+    if (i == 0)
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"thinking\",\"session\":\"%s\","
+               "\"mode\":\"%s\"", esc, name);
+    else
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"thinking\",\"view\":\"%s\","
+               "\"mode\":\"%s\"", esc, name);
+    if (host_send_window_request(h, "code-config", fields) &&
+        service_client_last_ok(h->svc)) {
+      printf("info host_code_thinking action=set mode=%s source=%s "
+             "session=%s view=%s code_new=1\n", name,
+             source ? source : "code-new", session, view_id);
+      fflush(stdout);
+      h->redraw_needed = 1;
+      return 1;
+    }
+  }
+  printf("info host_code_thinking action=set mode=%s source=%s session=%s "
+         "view=%s code_new=1 ok=0\n", name, source ? source : "code-new",
+         session, view_id);
+  fflush(stdout);
+  return 0;
+}
+
+void host_code_model_label_for_prompt(const Host *h, char *out, size_t cap) {
+  const ServiceView *v;
+  const ServiceViewEntry *e = NULL;
+  const char *provider = "";
+  const char *model = "";
+  const char *variant = "";
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!h)
+    return;
+  if (h->host_prompt_kind[0] &&
+      (strcmp(h->host_prompt_kind, "code-prompt") == 0 ||
+       strcmp(h->host_prompt_kind, "code-steer") == 0) &&
+      h->svc) {
+    v = service_client_view(h->svc);
+    if (v) {
+      if (h->host_prompt_view[0])
+        e = service_view_find_entry(v, h->host_prompt_view);
+      if (!e && h->host_prompt_session[0]) {
+        int i;
+
+        for (i = 0; i < v->n_entries; i++) {
+          if (v->entries[i].session_id &&
+              strcmp(v->entries[i].session_id, h->host_prompt_session) == 0) {
+            e = &v->entries[i];
+            break;
+          }
+        }
+      }
+      if (!e)
+        e = service_active_entry(v);
+    }
+    if (e && host_entry_is_code(e)) {
+      provider = e->provider ? e->provider : "";
+      model = e->model ? e->model : "";
+      variant = e->variant ? e->variant : "";
+    }
+  }
+  if (!model[0]) {
+    provider = h->code_default_provider;
+    model = h->code_default_model;
+    variant = h->code_default_variant;
+  }
+  if (!model[0]) {
+    snprintf(out, cap, "%s", "No model selected");
+    return;
+  }
+  if (provider[0] && strcmp(provider, "default") != 0)
+    snprintf(out, cap, "%s/%s", provider, model);
+  else
+    snprintf(out, cap, "%s", model);
+  if (variant[0] && strcmp(variant, "default") != 0) {
+    size_t used = strlen(out);
+
+    if (used + 2 < cap)
+      snprintf(out + used, cap - used, ":%s", variant);
+  }
 }
 
 
@@ -8722,32 +8909,59 @@ void host_code_picker_open_agent(Host *h, const ServiceViewEntry *e,
   char cur_model[HOST_CODE_ID_CAP];
   char cur_provider[HOST_CODE_ID_CAP];
   char cur_variant[64];
+  char target_view[96];
   const ServiceCodeConfig *cc;
+  const ServiceViewEntry *catalog = NULL;
+  int is_new = host_entry_is_code_new(e);
   int sel;
+  size_t used;
 
   if (!h || !h->svc)
     return;
-  if (!e || !host_entry_is_code(e) || !e->session_id || !e->session_id[0]) {
+  snprintf(target_view, sizeof(target_view), "%s",
+           e && e->id ? e->id : "");
+  if (!is_new && (!e || !host_entry_is_code(e) || !e->session_id ||
+                  !e->session_id[0])) {
     printf("info host_code_config action=list kind=agents source=%s ok=0 "
            "response_ok=0 code=no_session reason=no_session no_mutation=1\n",
            source ? source : "command");
     fflush(stdout);
     return;
   }
-  snprintf(session, sizeof(session), "%s", e->session_id);
-  snprintf(view, sizeof(view), "%s", e->id ? e->id : "");
-  snprintf(cur_agent, sizeof(cur_agent), "%s", e->agent ? e->agent : "");
-  snprintf(cur_model, sizeof(cur_model), "%s", e->model ? e->model : "");
-  snprintf(cur_provider, sizeof(cur_provider), "%s",
-           e->provider ? e->provider : "");
-  snprintf(cur_variant, sizeof(cur_variant), "%s",
-           e->variant ? e->variant : "");
+  if (is_new) {
+    catalog = host_find_code_entry(h, NULL, NULL, 0, NULL, 0);
+    snprintf(session, sizeof(session), "%s",
+             catalog && catalog->session_id ? catalog->session_id : "");
+    snprintf(view, sizeof(view), "%s", catalog && catalog->id ? catalog->id : "");
+    snprintf(cur_agent, sizeof(cur_agent), "%s",
+             h->code_new_agent[0] ? h->code_new_agent
+                                  : (e->builtin_agent && e->builtin_agent[0]
+                                         ? e->builtin_agent
+                                         : host_code_new_session_agent(h)));
+    snprintf(cur_model, sizeof(cur_model), "%s", h->code_default_model);
+    snprintf(cur_provider, sizeof(cur_provider), "%s", h->code_default_provider);
+    snprintf(cur_variant, sizeof(cur_variant), "%s", h->code_default_variant);
+  }
+  else {
+    snprintf(session, sizeof(session), "%s", e->session_id);
+    snprintf(view, sizeof(view), "%s", e->id ? e->id : "");
+    snprintf(cur_agent, sizeof(cur_agent), "%s", e->agent ? e->agent : "");
+    snprintf(cur_model, sizeof(cur_model), "%s", e->model ? e->model : "");
+    snprintf(cur_provider, sizeof(cur_provider), "%s",
+             e->provider ? e->provider : "");
+    snprintf(cur_variant, sizeof(cur_variant), "%s",
+             e->variant ? e->variant : "");
+  }
   if (json_escape_string(session, esc_s, sizeof(esc_s)) != 0 ||
       json_escape_string(view, esc_v, sizeof(esc_v)) != 0)
     return;
-  snprintf(fields, sizeof(fields),
-           "\"action\":\"list\",\"kind\":\"agents\",\"session\":\"%s\","
-           "\"view\":\"%s\"", esc_s, esc_v);
+  if (session[0])
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"list\",\"kind\":\"agents\",\"session\":\"%s\","
+             "\"view\":\"%s\"", esc_s, esc_v);
+  else
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"list\",\"kind\":\"agents\"");
   (void)host_send_window_request(h, "code-config", fields);
   if (!service_client_last_ok(h->svc)) {
     printf("info host_code_config action=list kind=agents session=%s "
@@ -8768,7 +8982,8 @@ void host_code_picker_open_agent(Host *h, const ServiceViewEntry *e,
   }
   printf("info host_code_config action=list kind=agents session=%s view=%s "
          "source=%s ok=1 response_ok=1 agents=%d visible=%d\n",
-         session, view, source ? source : "command",
+         session, is_new && target_view[0] ? target_view : view,
+         source ? source : "command",
          cc ? cc->n_agents : h->code_agent_count, h->code_agent_count);
   fflush(stdout);
   host_code_picker_store_current(h, cur_agent, cur_model, cur_provider,
@@ -8777,7 +8992,14 @@ void host_code_picker_open_agent(Host *h, const ServiceViewEntry *e,
   h->code_picker_selection = sel >= 0 ? sel : 0;
   h->code_picker_scroll = 0;
   h->code_picker_stage = 0;
-  host_prompt_open(h, "code-agent-picker", "", view, session, "");
+  host_prompt_open(h, "code-agent-picker", "",
+                   is_new && target_view[0] ? target_view : view, session, "");
+  h->code_picker_code_new = is_new ? 1 : 0;
+  if (is_new && target_view[0])
+    snprintf(h->code_picker_view, sizeof(h->code_picker_view), "%s",
+             target_view);
+  used = 0;
+  (void)used;
 }
 
 void host_code_picker_open_model(Host *h, const ServiceViewEntry *e,
@@ -10659,11 +10881,41 @@ int host_code_modeline_click(Host *h, double lx, double ly,
     return 0;
   p = &v->panes[idx];
   e = p->view ? service_view_find_entry(v, p->view) : NULL;
-  if (!e || !host_entry_is_code(e))
+  if (!e || (!host_entry_is_code(e) && !host_entry_is_code_new(e)))
     return 0;
   snprintf(pane_buf, sizeof(pane_buf), "%s", p->id ? p->id : "-");
   snprintf(view_buf, sizeof(view_buf), "%s", e->id ? e->id : "-");
   snprintf(ctl_buf, sizeof(ctl_buf), "%s", host_code_ml_control_name(control));
+  if (host_entry_is_code_new(e)) {
+    if (control == HOST_CODE_ML_AGENT) {
+      action = "agent-picker";
+      host_code_picker_open_agent(h, e, src);
+      ok = h->host_prompt_active &&
+           strcmp(h->host_prompt_kind, "code-agent-picker") == 0;
+    }
+    else if (control == HOST_CODE_ML_THINKING) {
+      char next[16];
+      int mode = host_code_new_thinking_mode_for_entry(h, e);
+
+      action = "cycle";
+      mode = (mode + 1) % 3;
+      snprintf(next, sizeof(next), "%s", host_code_thinking_mode_name(mode));
+      ok = host_code_new_update_control(h, e, "thinking", next, src);
+      printf("info host_code_thinking action=cycle mode=%s source=%s "
+             "view=%s code_new=1\n", next, src, e->id ? e->id : "");
+    }
+    else {
+      return 0;
+    }
+    printf("info host_code_modeline_click control=%s action=%s pane=%s "
+           "view=%s ok=%d source=%s mode=%s\n",
+           ctl_buf, action, pane_buf, view_buf, ok, src,
+           host_code_thinking_mode_name(
+               host_code_new_thinking_mode_for_entry(h, e)));
+    fflush(stdout);
+    h->redraw_needed = 1;
+    return 1;
+  }
   switch (control) {
   case HOST_CODE_ML_DOCKER:
     action = "docker";
@@ -18378,4 +18630,31 @@ int host_execute_pointer_click(Host *h, double lx, double ly) {
   else
     (void)host_execute_run_index(h, index, "pointer", "submit");
   return 1;
+}
+
+
+int host_code_new_script_control(Host *h, const char *action) {
+  const ServiceView *v;
+  const ServiceViewEntry *e;
+
+  if (!h || !h->svc || !action)
+    return 0;
+  v = service_client_view(h->svc);
+  e = v ? service_active_entry(v) : NULL;
+  if (!e || !host_entry_is_code_new(e))
+    return 0;
+  if (strcmp(action, "agent") == 0) {
+    host_code_picker_open_agent(h, e, "script");
+    return h->host_prompt_active &&
+           strcmp(h->host_prompt_kind, "code-agent-picker") == 0;
+  }
+  if (strcmp(action, "thinking") == 0) {
+    int mode = host_code_new_thinking_mode_for_entry(h, e);
+    const char *name;
+
+    mode = (mode + 1) % 3;
+    name = host_code_thinking_mode_name(mode);
+    return host_code_new_update_control(h, e, "thinking", name, "script");
+  }
+  return 0;
 }

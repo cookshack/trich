@@ -274,6 +274,8 @@ type restoreBuiltin struct {
 	MountCursor   int      `json:"mount_cursor,omitempty"`
 	MountScroll   int      `json:"mount_scroll,omitempty"`
 	InitialPrompt bool     `json:"initial_prompt,omitempty"`
+	Agent         string   `json:"agent,omitempty"`
+	Thinking      string   `json:"thinking,omitempty"`
 }
 
 type restoreView struct {
@@ -976,6 +978,12 @@ func (s *contextService) buildRestoreFile() restoreFile {
 						rb.MountScroll = rec.Builtin.MountScroll
 					}
 					rb.InitialPrompt = rec.Builtin.InitialPrompt
+					if validCodeNewAgent(rec.Builtin.Agent) {
+						rb.Agent = rec.Builtin.Agent
+					}
+					if validCodeNewThinking(rec.Builtin.Thinking) && rec.Builtin.Thinking != "" {
+						rb.Thinking = rec.Builtin.Thinking
+					}
 				}
 				rv.Builtin = rb
 			}
@@ -3552,6 +3560,16 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 				rec.Builtin.MountCursor = b.MountCursor
 				rec.Builtin.MountScroll = b.MountScroll
 				rec.Builtin.InitialPrompt = b.InitialPrompt
+				if b.Agent != "" && !validCodeNewAgent(b.Agent) {
+					skipView("invalid_code_new_agent")
+					continue
+				}
+				if !validCodeNewThinking(b.Thinking) {
+					skipView("invalid_code_new_thinking")
+					continue
+				}
+				rec.Builtin.Agent = b.Agent
+				rec.Builtin.Thinking = b.Thinking
 				s.vm.byCodeNew[rec.ID] = rec
 			} else {
 				seenBuiltins[spec.Surface] = true

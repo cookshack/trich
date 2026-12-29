@@ -59,6 +59,10 @@ key Escape
 open-dir $CN_ALPHA
 command run code
 key n
+click-at 757 29
+click-at 700 29
+key Home
+key Enter
 text third draft
 buffers open
 buffers status
@@ -108,13 +112,14 @@ const alpha = Fs.realpathSync(process.argv[4])
 const beta = Fs.realpathSync(process.argv[5])
 const steps = {}
 let pending = blank()
-function blank() { return { lines: [], reqs: [], prompts: [], statuses: [], buffers: [], items: [] } }
+function blank() { return { lines: [], reqs: [], prompts: [], statuses: [], buffers: [], items: [], results: [] } }
 for (const line of lines) {
   if (line.startsWith('info window_request ')) pending.reqs.push(line)
   else if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
   else if (line.startsWith('info host_status ')) pending.statuses.push(line)
   else if (line.startsWith('info buffers_list ')) pending.buffers.push(line)
   else if (line.startsWith('info buffers_item ')) pending.items.push(line)
+  else if (line.startsWith('info host_prompt_result ')) pending.results.push(line)
   else if (line.startsWith('info script_step ')) {
     const m = line.match(/index=(\d+)/)
     if (m) { steps[Number(m[1])] = { line, ...pending }; pending = blank() }
@@ -137,17 +142,34 @@ none(step(13).reqs, /op=code-session /, 'new draft created a Code session')
 if (!/active_kind=builtin active_title="New Code Session"/.test(step(13).line))
   fail('third draft not focused: ' + step(13).line)
 one(step(13).prompts, /kind=code-new .*text="" event=open$/, 'new draft starts empty')
-// Buffers list includes all three separate New Code Session buffers.
-const items = step(16).items.join('\n')
+// Agent/thinking controls on the draft modeline update its service draft state.
+one(step(14).reqs, /op=builtin .*"action":"update".*"thinking":"zen"/, 'thinking control update')
+one(step(15).prompts, /kind=code-agent-picker .*event=open$/, 'agent control picker open')
+one(step(17).results, /kind=code-agent-picker action=submit agent=build ok=1/, 'agent picker submit build')
+one(step(17).reqs, /op=builtin .*"action":"update".*"agent":"build"/, 'agent control update')
+// Buffers list includes all three separate New Code Session buffers with robot icon.
+const items = step(20).items.join('\n')
 if ((items.match(/kind=builtin mode=New Code /g) || []).length !== 3)
   fail('buffers list missing three New Code Session rows: ' + items)
-// Focusing saved drafts and switching panes loads and preserves each independent text.
-one(step(18).prompts, /kind=code-new .*text="alpha draft" event=open$/, 'focus alpha draft loads text')
-one(step(20).prompts, /kind=code-new .*text="beta draft" event=open$/, 'focus beta draft loads text')
-one(step(21).prompts, /kind=code-new .*text="alpha draft" event=open$/, 'pane switch back restores alpha draft')
-one(step(23).prompts, /kind=code-new .*text="third draft" event=open$/, 'focus third draft loads text')
-one(step(24).prompts, /kind=code-new .*text="beta draft" event=open$/, 'beta draft unchanged after alpha edit')
-// Service view has three independent code-new drafts with preserved titles.
+if ((items.match(/kind=builtin mode=New Code .*icon_name=robot/g) || []).length !== 3)
+  fail('Buffers New Code rows missing robot icon: ' + items)
+// Focused/pane switching loads each independent draft text.
+one(step(22).prompts, /kind=code-new .*text="alpha draft" event=open$/, 'focus alpha draft loads text')
+one(step(24).prompts, /kind=code-new .*text="beta draft" event=open$/, 'focus beta draft loads text')
+one(step(25).prompts, /kind=code-new .*text="alpha draft" event=open$/, 'pane switch back restores alpha draft')
+one(step(27).prompts, /kind=code-new .*text="third draft" event=open$/, 'focus third draft loads text')
+one(step(28).prompts, /kind=code-new .*text="beta draft" event=open$/, 'beta draft unchanged after alpha edit')
+// Modeline label is the home-short directory with robot agent icon and prompt model/enter meta.
+const modelines = lines.filter(l => l.startsWith('info host_modeline ') &&
+  /mode_key=code-new /.test(l))
+if (!modelines.some(l => /icon=robot icon_kind=robot /.test(l) &&
+    /label="[^"]*\/alpha"/.test(l)))
+  fail('code-new modeline missing dir label/robot icon: ' + JSON.stringify(modelines.slice(-4)))
+if (modelines.some(l => /label="New Code Session"/.test(l)))
+  fail('code-new modeline still titled New Code Session')
+if (!lines.some(l => /^info code_new_prompt_meta model="[^"]*" enter=1 source=render$/.test(l)))
+  fail('code-new prompt model/enter meta render missing')
+// Service view has three independent code-new drafts with preserved titles/controls.
 const q = Fs.readFileSync(process.argv[3], 'utf8').trim().split('\n').map(l => JSON.parse(l))
 const vres = q.find(x => x.id === 'v')
 if (!vres || !vres.ok) fail('service view query failed')
@@ -157,6 +179,9 @@ const drafts = cns.map(e => e.builtin.draft).sort()
 if (drafts[0] !== 'alpha draftmore' || drafts[1] !== 'beta draft' ||
     drafts[2] !== 'third draft')
   fail('draft texts mismatch: ' + JSON.stringify(drafts))
+const third = cns.find(e => e.builtin.draft === 'third draft')
+if (!third || third.builtin.agent !== 'build' || third.builtin.thinking !== 'zen')
+  fail('third draft agent/thinking state mismatch: ' + JSON.stringify(third))
 const dirs = cns.map(e => Fs.realpathSync(e.current_dir)).sort()
 if (dirs.filter(d => d === alpha).length !== 2 || dirs.filter(d => d === beta).length !== 1)
   fail('draft dirs mismatch: ' + JSON.stringify(dirs))
@@ -214,11 +239,17 @@ for (const e of cns) {
   else if (d === 'third draft') c = e.id
 }
 if (!a || !b || !c) { console.error('restored draft ids mismatch'); process.exit(1) }
-process.stdout.write(a + ' ' + b)
+const third = cns.find(e => e.id === c)
+if (!third || third.builtin.agent !== 'build' || third.builtin.thinking !== 'zen') {
+  console.error('restored third draft agent/thinking mismatch'); process.exit(1)
+}
+process.stdout.write(a + ' ' + b + ' ' + c)
 NODE
 )
-CN_AID=${CN_IDS%% *}
-CN_BID=${CN_IDS##* }
+set -- $CN_IDS
+CN_AID=$1
+CN_BID=$2
+CN_CID=$3
 
 cat >"$CN_DIR/script2.txt" <<EOF
 buffers open
@@ -228,6 +259,10 @@ key Enter
 buffers open
 buffers status
 buffers select $CN_BID
+buffers activate
+key Enter
+buffers open
+buffers select $CN_CID
 buffers activate
 key Enter
 EOF
@@ -249,7 +284,7 @@ if grep -q 'script_step .*response_ok=0' "$CN_DIR/run2.out"; then
   grep 'script_step .*response_ok=0' "$CN_DIR/run2.out" >&2 || true
   exit 1
 fi
-node - "$CN_DIR/run2.out" "$CN_DIR/svc2.out" "$CN_AID" "$CN_BID" <<'NODE'
+node - "$CN_DIR/run2.out" "$CN_DIR/svc2.out" "$CN_AID" "$CN_BID" "$CN_CID" <<'NODE'
 const Fs = require('fs')
 function fail(m) { console.error('test: 243 restore ' + m); process.exit(1) }
 const lines = Fs.readFileSync(process.argv[2], 'utf8').split('\n')
@@ -288,6 +323,13 @@ if (!/active_kind=builtin active_title="New Code Session"/.test(step(8).line))
   fail('restored beta draft not focused: ' + step(8).line)
 one(step(8).prompts, /kind=code-new .*text="beta draft" event=open$/, 'restored beta draft text')
 one(step(9).reqs, /op=code-session .*"action":"create","title":"beta draft"/, 'beta submit create')
+// Third restored draft keeps its agent/thinking and applies them on create.
+if (!/active_kind=builtin active_title="New Code Session"/.test(step(12).line))
+  fail('restored third draft not focused: ' + step(12).line)
+one(step(12).prompts, /kind=code-new .*text="third draft" event=open$/, 'restored third draft text')
+one(step(13).reqs, /op=code-session .*"action":"create","title":"third draft","agent":"build"/, 'third submit create agent=build')
+one(step(13).reqs, /op=code-config .*fields="action":"thinking".*"mode":"zen"/, 'third submit thinking zen')
+one(step(13).reqs, /op=close-buffer .*"view":"view-[0-9]+"/, 'third draft consumed')
 if (Fs.readFileSync(process.argv[2], 'utf8').includes('CN_TOKEN_SENTINEL_243'))
   fail('token leaked')
 console.log('  code-new restore/submit-consume assertions PASS')

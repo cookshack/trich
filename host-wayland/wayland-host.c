@@ -4268,6 +4268,14 @@ man_script_done:
     if (host_code_mounts_script(h, rest) != 0)
       return -1;
   }
+  else if (strcmp(cmd, "code-new-control") == 0) {
+    char action[32];
+
+    if (!split_script_word(&rest, action, sizeof(action)))
+      return -1;
+    if (!host_code_new_script_control(h, action))
+      return -1;
+  }
   else if (strcmp(cmd, "code-new") == 0) {
     char *title = trim_script_rest(rest);
     char plain[4096];

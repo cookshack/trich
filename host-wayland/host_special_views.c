@@ -8055,14 +8055,12 @@ static void host_buffers_fill_row(const Host *h,
       char shortdir[1024];
 
       mode = "New Code";
-      icon = 'N';
+      icon = 'R';
       path = "";
       shortdir[0] = '\0';
-      if (e->current_dir && e->current_dir[0]) {
+      if (e->current_dir && e->current_dir[0])
         host_path_short_home(e->current_dir, shortdir, sizeof(shortdir));
-        path = shortdir;
-      }
-      name = "New Code Session";
+      name = shortdir[0] ? shortdir : (e->title ? e->title : "New Code Session");
     }
     else {
       mode = "View";
