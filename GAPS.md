@@ -17,7 +17,7 @@ port.
 | --- | --- | --- | --- | --- | --- |
 | GAP-01 | Browser surface | Web/browser views and commands (`web`, page/link navigation, URL-at-point, reload, browse test). | `js/browse.mjs`, `js/main-browse.mjs`, `js/main-net.mjs` | No browser/webview surface or browser command family in `host_commands.c`; native host is editor/cockpit only. | REMOVED |
 | GAP-02 | Buffer comparison | Side-by-side/diff compare of two buffers (`compare buffers`, goto compare). | `js/compare.mjs` | Native compare picker, read-only unified diff view, and `compare goto`/other-pane source mapping now implemented (merged `6cbde08`; coverage `237-compare-buffers.sh`). | DONE |
-| GAP-03 | Shell/JS interaction | Persistent interactive Shell buffer and JS expression evaluation (`shell`, `shell run`, `js`). | `js/shell.mjs`, `js/exec.mjs` | Native has `shell command in buffer`, run-line/region/code, compile, rerun, editable output, and shell errors, but no persistent interactive shell/REPL and no `js` eval command. | partial |
+| GAP-03 | Shell interaction | Persistent interactive Shell buffer (`shell`, `shell run`, command history, output/status in the same buffer). | `js/shell.mjs`, `js/exec.mjs` | Native has `shell command in buffer`, run-line/region/code, compile, rerun, editable output, and shell errors, but no persistent interactive shell/REPL. | partial |
 | GAP-04 | LSP | LSP completion, signature help, and call hierarchy; LSP diagnostics are ignored by the native client. | `js/lsp.mjs`, `js/main-lsp.mjs` | Native has goto definition/references/workspace symbols and opt-in LSP provider, but no LSP completion/signature/call-hierarchy and diagnostics notifications are ignored (`logic-go/lsp_client.go`). | partial |
 | GAP-05 | Diagnostics UI | Lint panel and first-diagnostic jump/marker. | `js/ed.mjs` (`open lint panel`, `first diagnostic`) | Native has compile/shell-error navigation (`next error`/`previous error`, error row activation) but no lint panel or diagnostic gutter/marker UI. | missing |
 | GAP-06 | Editor commands | Line sorting commands (`sort lines`, `sort buffer lines`). | `js/ed.mjs` | Not present in the native command registry. | missing |
@@ -30,11 +30,13 @@ port.
 | GAP-13 | Collaboration | Peer/collaborative buffer sharing. | `js/main-peer.mjs`, `js/wode-peer.mjs` | No peer/collab protocol or shared-buffer support found in native host/service. | missing |
 | GAP-14 | Keymap divergence | `C-x [` / `C-x ]` map to page backward/forward in Bred but history back/forward in native; `C-x h` maps to select-all in Bred but attention-prev in native. | `js/bred.mjs`, `js/ed.mjs`; `todo/README.md` parking lot | Fixed at `6302850`: Bred `C-x [`/`]` form-feed pages and `C-x h` select-all; native history moved to `C-x B`/`F`; attention prev moved to `C-x G`. | DONE |
 | GAP-15 | JS evaluation | `evaluate line` evaluates a JS expression via Node in Bred; native has unrelated `run this line`. | `js/bred.mjs`; `todo/README.md` parking lot | Parking-lot item: skip unless explicitly requested; no native evaluator. | REMOVED |
+| GAP-16 | JS interaction | Bred `js` prompt evaluates a JS expression via Node; native has no JS evaluator. | `js/shell.mjs` (`js` command) | Split out of GAP-03 and marked removed by owner direction (2026-12-29); native Shell work no longer includes JS evaluation. | REMOVED |
 
 ## Notes
 
-- GAP-01, GAP-11, GAP-12, and GAP-15 are marked **REMOVED** by owner direction
-  (2026-12-29).
+- GAP-01, GAP-11, GAP-12, GAP-15, and GAP-16 are marked **REMOVED** by owner
+  direction (2026-12-29). GAP-16 is the JS-interaction portion split out of
+  GAP-03.
 - GAP-02 is **DONE** (merged `6cbde08`); GAP-09 is **DONE** (merged `0f02312`);
   GAP-14 is **DONE** (merged `6302850`).
 - `apt` browser/commands are **not** listed as a gap: native Apt support landed in
