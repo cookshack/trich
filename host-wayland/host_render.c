@@ -16483,12 +16483,24 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                        body_y0, text_x1, content_bottom, 1,
                                        spans, n_spans, ts_line, code_scroll_x,
                                        pal->text_primary);
-          else if (is_code && code_row && code_row->n_spans > 0)
-            host_markdown_draw_styled_row(h, b, code_row->spans,
-                                          code_row->n_spans, line_text,
-                                          text_x0, baseline, text_x0, body_y0,
-                                          text_x1, content_bottom,
-                                          code_scroll_x, pal->text_primary);
+          else if (is_code && code_row && code_row->n_spans > 0) {
+            const SyntaxSpan *md_syntax = NULL;
+            int md_nsyntax = 0;
+
+            if (code_row->code_lang && code_row->code_lang[0]) {
+              char mddoc[HOST_SYNTAX_DOC_MAX];
+
+              snprintf(mddoc, sizeof(mddoc), "mdrow:%s",
+                       ae && ae->id ? ae->id : "");
+              md_syntax = host_markdown_fetch_row_syntax(
+                  h, mddoc, code_row->code_lang, li, line_text, line_len,
+                  &md_nsyntax);
+            }
+            host_markdown_draw_styled_row(
+                h, b, code_row->spans, code_row->n_spans, md_syntax,
+                md_nsyntax, line_text, text_x0, baseline, text_x0, body_y0,
+                text_x1, content_bottom, code_scroll_x, pal->text_primary);
+          }
           else if (outline_colored)
             draw_expanded_line_colored(h, b, line_text, line_len,
                                        (double)text_x0, baseline, text_x0,
@@ -19857,12 +19869,19 @@ uint64_t host_view_visual_hash(const Host *h) {
         int si;
 
         ph = host_visual_hash_str(ph, host_code_line_kind(ae, li));
+        ph = host_visual_hash_str(ph, sr ? sr->code_lang : NULL);
         ph = host_visual_hash_i64(ph, sr ? sr->n_spans : 0);
         if (sr) {
           for (si = 0; si < sr->n_spans; si++) {
             ph = host_visual_hash_i64(ph, sr->spans[si].start);
             ph = host_visual_hash_i64(ph, sr->spans[si].end);
             ph = host_visual_hash_str(ph, sr->spans[si].style);
+          }
+          ph = host_visual_hash_i64(ph, sr->n_links);
+          for (si = 0; si < sr->n_links; si++) {
+            ph = host_visual_hash_i64(ph, sr->links[si].start);
+            ph = host_visual_hash_i64(ph, sr->links[si].end);
+            ph = host_visual_hash_str(ph, sr->links[si].href);
           }
         }
       }
@@ -21089,6 +21108,7 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
 
           rh = host_visual_hash_str(rh, host_code_line_kind(ae, li));
           rh = host_visual_hash_str(rh, cr ? cr->tool_details : NULL);
+          rh = host_visual_hash_str(rh, cr ? cr->code_lang : NULL);
           rh = host_visual_hash_i64(rh, cr ? cr->time : 0);
           rh = host_visual_hash_i64(rh, cr ? cr->n_spans : 0);
           if (cr) {
@@ -21096,6 +21116,12 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
               rh = host_visual_hash_i64(rh, cr->spans[si].start);
               rh = host_visual_hash_i64(rh, cr->spans[si].end);
               rh = host_visual_hash_str(rh, cr->spans[si].style);
+            }
+            rh = host_visual_hash_i64(rh, cr->n_links);
+            for (si = 0; si < cr->n_links; si++) {
+              rh = host_visual_hash_i64(rh, cr->links[si].start);
+              rh = host_visual_hash_i64(rh, cr->links[si].end);
+              rh = host_visual_hash_str(rh, cr->links[si].href);
             }
           }
           rh = host_visual_hash_i64(rh, li == code_sel);

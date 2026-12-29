@@ -530,6 +530,72 @@ func externalMarkdownRowSpans(rend *mdRendered, line int) []viewRowSpan {
 	return spans
 }
 
+func externalMarkdownRowLinks(rend *mdRendered, line, offset int) []viewRowLink {
+	if rend == nil || line < 0 {
+		return nil
+	}
+	var links []viewRowLink
+	for _, ln := range rend.Links {
+		if ln.Line != line || ln.End <= ln.Start || ln.Start < 0 || ln.Href == "" {
+			continue
+		}
+		kind := ln.Kind
+		if kind == "" {
+			kind, _ = mdLinkKind(ln.Href)
+		}
+		links = append(links, viewRowLink{
+			Start: ln.Start + offset, End: ln.End + offset,
+			Href: ln.Href, Kind: kind, Text: ln.Text,
+		})
+	}
+	return links
+}
+
+func externalMarkdownRowCodeLang(rend *mdRendered, line int) string {
+	if rend == nil || line < 0 {
+		return ""
+	}
+	for _, cb := range rend.CodeBlocks {
+		if line >= cb.StartLine && line < cb.EndLine {
+			return cb.Lang
+		}
+	}
+	return ""
+}
+
+func externalToolOutputMarkdownActive(ext *externalViewState, p *externalPart,
+	text string) bool {
+	if ext == nil || p == nil || p.Type != "tool" ||
+		ext.wrapCols < markdownMinWidth+2 {
+		return false
+	}
+	switch strings.ToLower(p.Tool) {
+	case "webfetch", "web_fetch", "websearch", "web_search":
+	default:
+		return false
+	}
+	return mdLooksLikeMarkdown(text)
+}
+
+func externalToolOutputRendered(ext *externalViewState, p *externalPart,
+	text string) *mdRendered {
+	width := markdownDefaultWidth
+	if ext != nil && ext.wrapCols > 2 {
+		width = ext.wrapCols - 2
+	}
+	return mdRenderDocument(mdParseDocument(text), width)
+}
+
+func externalToolOutputCount(ext *externalViewState, p *externalPart) int {
+	if p == nil || p.Output == "" {
+		return 0
+	}
+	if externalToolOutputMarkdownActive(ext, p, p.Output) {
+		return len(externalToolOutputRendered(ext, p, p.Output).Lines)
+	}
+	return externalMultilineCount(p.Output)
+}
+
 func externalMultilineDisplayLines(ext *externalViewState, p *externalPart,
 	prefix, text string) []string {
 	if externalMarkdownMessageActive(ext, p, text) {
@@ -613,7 +679,7 @@ func externalPartRowCount(ext *externalViewState, p *externalPart) int {
 		if externalToolDetailsOpen(ext, p) {
 			n += len(p.Diff)
 			if p.Output != "" {
-				n += externalMultilineCount(p.Output)
+				n += externalToolOutputCount(ext, p)
 			}
 			if p.Error != "" {
 				n += externalMultilineCount(p.Error)
@@ -695,7 +761,7 @@ func externalPartRowIDAt(ext *externalViewState, p *externalPart, local int) str
 	}
 	offset += len(p.Diff)
 	if p.Output != "" {
-		n := externalMultilineCount(p.Output)
+		n := externalToolOutputCount(ext, p)
 		if local < offset+n {
 			i := local - offset
 			b := base + ":out"
@@ -759,7 +825,7 @@ func externalPartRowLocalIndex(ext *externalViewState, p *externalPart, id strin
 	}
 	offset += len(p.Diff)
 	if p.Output != "" {
-		n := externalMultilineCount(p.Output)
+		n := externalToolOutputCount(ext, p)
 		b := base + ":out"
 		if i, ok := multilineIDIndex(b, n, id); ok {
 			return offset + i, true
@@ -1009,6 +1075,8 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 				}
 				addLine(rid, style.kind, display, nil)
 				rows[len(rows)-1].Spans = externalMarkdownRowSpans(rend, i)
+				rows[len(rows)-1].Links = externalMarkdownRowLinks(rend, i, 0)
+				rows[len(rows)-1].CodeLang = externalMarkdownRowCodeLang(rend, i)
 			}
 		} else {
 			addMultiline("part:"+p.ID, style.kind, style.prefix, text, nil)
@@ -1140,7 +1208,31 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 			addLine(fmt.Sprintf("part:%s:diff:%d", p.ID, di), dkind, dl.Text, diffActions)
 		}
 		if p.Output != "" {
-			addMultiline("part:"+p.ID+":out", "tool-output", "  ", p.Output, nil)
+			if externalToolOutputMarkdownActive(ext, p, p.Output) {
+				rend := externalToolOutputRendered(ext, p, p.Output)
+				for i, display := range rend.Lines {
+					rid := "part:" + p.ID + ":out"
+					if len(rend.Lines) > 1 {
+						rid = rid + ":" + strconv.Itoa(i)
+					}
+					addLine(rid, "tool-output", "  "+display, nil)
+					spans := externalMarkdownRowSpans(rend, i)
+					if len(spans) > 0 {
+						for j := range spans {
+							spans[j].Start += 2
+							spans[j].End += 2
+						}
+						rows[len(rows)-1].Spans = spans
+					}
+					rows[len(rows)-1].Links =
+						externalMarkdownRowLinks(rend, i, 2)
+					rows[len(rows)-1].CodeLang =
+						externalMarkdownRowCodeLang(rend, i)
+				}
+			} else {
+				addMultiline("part:"+p.ID+":out", "tool-output", "  ",
+					p.Output, nil)
+			}
 		}
 		if p.Error != "" {
 			addMultiline("part:"+p.ID+":err", "error", "  error: ", p.Error, nil)

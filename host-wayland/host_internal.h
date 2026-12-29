@@ -5089,10 +5089,20 @@ int host_markdown_key(Host *h, const ServiceViewEntry *e, const char *tok,
                       const char *source);
 void host_markdown_draw_styled_row(Host *h, ShmBuffer *b,
                                    const ServiceRowSpan *spans, int n_spans,
+                                   const SyntaxSpan *syntax, int n_syntax,
                                    const char *line, int text_x0,
                                    double baseline, int clip_x0, int clip_y0,
                                    int clip_x1, int clip_y1, int scroll_x,
                                    HostColor base_color);
+int host_markdown_row_link_at(const ServiceRow *row, const char *line,
+                              int logical_col);
+int host_markdown_open_row_link(Host *h, const ServiceRow *row,
+                                const char *line, int logical_col,
+                                const char *source);
+const SyntaxSpan *host_markdown_fetch_row_syntax(Host *h, const char *doc,
+                                                 const char *lang, int line_no,
+                                                 const char *text, size_t len,
+                                                 int *n_spans);
 void host_markdown_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                              const ServiceViewEntry *ae, int x0, int y0,
                              int x1, int y1, int content_y0, int content_rows,

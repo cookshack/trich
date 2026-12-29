@@ -492,6 +492,14 @@ type viewRowSpan struct {
 	Style string `json:"style"`
 }
 
+type viewRowLink struct {
+	Start int    `json:"start"`
+	End   int    `json:"end"`
+	Href  string `json:"href"`
+	Kind  string `json:"kind,omitempty"`
+	Text  string `json:"text,omitempty"`
+}
+
 type viewRowItem struct {
 	Row         int              `json:"row"`
 	ID          string           `json:"id,omitempty"`
@@ -499,6 +507,8 @@ type viewRowItem struct {
 	Text        string           `json:"text"`
 	Cells       []viewCell       `json:"cells,omitempty"`
 	Spans       []viewRowSpan    `json:"spans,omitempty"`
+	Links       []viewRowLink    `json:"links,omitempty"`
+	CodeLang    string           `json:"code_lang,omitempty"`
 	Mark        string           `json:"mark,omitempty"`
 	Status      string           `json:"status,omitempty"`
 	Time        int64            `json:"time,omitempty"`

@@ -11,7 +11,7 @@ func TestExternalAssistantMessageRendersMarkdownRows(t *testing.T) {
 	ext.Parts = []*externalPart{{
 		ID:   "msg_md:text:0",
 		Type: "text",
-		Text: "## Heading\n\nThis has **strong** and `inline` text.\n\n- first\n- second\n\n```go\nfmt.Println(\"hi\")\n```",
+		Text: "## Heading\n\nThis has **strong**, `inline` and [docs](https://example.com) text.\n\n- first\n- second\n\n```go\nfmt.Println(\"hi\")\n```",
 	}}
 	ext.refreshDerived()
 	ext.setWrapCols(48)
@@ -20,6 +20,7 @@ func TestExternalAssistantMessageRendersMarkdownRows(t *testing.T) {
 		t.Fatalf("rows=%d lines=%d", len(rows), len(lines))
 	}
 	foundHeading, foundStrong, foundCodeSpan, foundFence := false, false, false, false
+	foundLink := false
 	for _, r := range rows {
 		if r.Kind != "text" {
 			continue
@@ -46,16 +47,55 @@ func TestExternalAssistantMessageRendersMarkdownRows(t *testing.T) {
 				t.Fatalf("inline-code row has no style spans: %+v", r)
 			}
 		}
+		if strings.Contains(r.Text, "docs") {
+			foundLink = true
+			if len(r.Links) == 0 || r.Links[0].Href != "https://example.com" ||
+				r.Links[0].Kind != "external" {
+				t.Fatalf("link row missing metadata: %+v", r)
+			}
+		}
 		if strings.Contains(r.Text, "fmt.Println") {
 			foundFence = true
 			if len(r.Spans) == 0 {
 				t.Fatalf("code-block row has no style spans: %+v", r)
 			}
+			if r.CodeLang != "go" {
+				t.Fatalf("code-block row lang=%q want go: %+v", r.CodeLang, r)
+			}
 		}
 	}
-	if !foundHeading || !foundStrong || !foundCodeSpan || !foundFence {
-		t.Fatalf("missing rendered markdown rows: heading=%v strong=%v inline=%v code=%v rows=%#v",
-			foundHeading, foundStrong, foundCodeSpan, foundFence, lines)
+	if !foundHeading || !foundStrong || !foundCodeSpan || !foundFence || !foundLink {
+		t.Fatalf("missing rendered markdown rows: heading=%v strong=%v inline=%v code=%v link=%v rows=%#v",
+			foundHeading, foundStrong, foundCodeSpan, foundFence, foundLink,
+			lines)
+	}
+	// Web tool output Markdown renders in the expanded tool-result block.
+	tool := newExternalViewState("view-tool", "ses_tool", "", "main", "", "Tool", "build")
+	tool.Parts = []*externalPart{{
+		ID: "call_web", Type: "tool", Tool: "webfetch", Status: "completed",
+		Output: "## Fetched\n\nSome **bold** text.",
+	}}
+	tool.toolDetailState = map[string]int8{"call_web": 1}
+	tool.refreshDerived()
+	tool.setWrapCols(48)
+	toolRows, _ := tool.allRowsLines()
+	foundToolHeading := false
+	for _, r := range toolRows {
+		if r.Kind != "tool-output" {
+			continue
+		}
+		if strings.Contains(r.Text, "##") || strings.Contains(r.Text, "**") {
+			t.Fatalf("tool markdown punctuation leaked: %q", r.Text)
+		}
+		if strings.Contains(r.Text, "Fetched") {
+			foundToolHeading = true
+			if len(r.Spans) == 0 || !strings.HasPrefix(r.Text, "  ") {
+				t.Fatalf("tool heading row missing spans/indent: %+v", r)
+			}
+		}
+	}
+	if !foundToolHeading {
+		t.Fatalf("tool markdown output not rendered: %#v", toolRows)
 	}
 	// Plain assistant text keeps the legacy path with no style spans.
 	plain := newExternalViewState("view-plain", "ses_plain", "", "main", "", "Plain", "build")

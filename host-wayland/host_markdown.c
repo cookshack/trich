@@ -308,8 +308,26 @@ static void host_markdown_draw_line(Host *h, ShmBuffer *b,
   }
 }
 
+const SyntaxSpan *host_markdown_fetch_row_syntax(Host *h, const char *doc,
+                                                 const char *lang, int line_no,
+                                                 const char *text, size_t len,
+                                                 int *n_spans) {
+  SyntaxLang sl;
+
+  if (n_spans)
+    *n_spans = 0;
+  if (!h || !text || !lang || !lang[0])
+    return NULL;
+  sl = host_markdown_code_lang(lang);
+  if (sl == SYN_LANG_PLAIN)
+    return NULL;
+  return host_markdown_fetch_syntax(h, doc, sl, line_no, text, len,
+                                    n_spans);
+}
+
 void host_markdown_draw_styled_row(Host *h, ShmBuffer *b,
                                    const ServiceRowSpan *spans, int n_spans,
+                                   const SyntaxSpan *syntax, int n_syntax,
                                    const char *line, int text_x0,
                                    double baseline, int clip_x0, int clip_y0,
                                    int clip_x1, int clip_y1, int scroll_x,
@@ -339,6 +357,22 @@ void host_markdown_draw_styled_row(Host *h, ShmBuffer *b,
     if (end <= start || !sp->style || !sp->style[0])
       continue;
     c = host_markdown_style_color(h, sp->style);
+    for (k = start; k < end; k++)
+      colors[k] = c;
+  }
+  for (i = 0; i < n_syntax; i++) {
+    int start = syntax[i].start < 0 ? 0 : syntax[i].start;
+    int end = syntax[i].end < 0 ? 0 : syntax[i].end;
+    HostColor c;
+    int k;
+
+    if ((size_t)start > len)
+      start = (int)len;
+    if ((size_t)end > len)
+      end = (int)len;
+    if (end <= start || syntax[i].cls == SYN_PLAIN)
+      continue;
+    c = host_markdown_syntax_color(h, syntax[i].cls);
     for (k = start; k < end; k++)
       colors[k] = c;
   }
@@ -1009,6 +1043,116 @@ int host_markdown_open_link(Host *h, int index, int has_index,
   }
   h->redraw_needed = 1;
   return ok && response_ok;
+}
+
+int host_markdown_row_link_at(const ServiceRow *row, const char *line,
+                              int logical_col) {
+  size_t len;
+  int i;
+
+  if (!row || !line || logical_col < 0)
+    return -1;
+  len = strlen(line);
+  for (i = 0; i < row->n_links; i++) {
+    const ServiceRowLink *ln = &row->links[i];
+    int s = ln->start < 0 ? 0 : ln->start;
+    int e = ln->end < 0 ? 0 : ln->end;
+    int c0;
+    int c1;
+
+    if ((size_t)s > len)
+      s = (int)len;
+    if ((size_t)e > len)
+      e = (int)len;
+    if (e <= s)
+      continue;
+    c0 = display_width_segment(line, (size_t)s, NULL);
+    c1 = display_width_segment(line, (size_t)e, NULL);
+    if (logical_col >= c0 && logical_col < c1)
+      return i;
+  }
+  return -1;
+}
+
+int host_markdown_open_row_link(Host *h, const ServiceRow *row,
+                                const char *line, int logical_col,
+                                const char *source) {
+  const char *src = source ? source : "pointer";
+  const ServiceRowLink *ln;
+  const char *href;
+  const char *kind;
+  int idx;
+
+  if (!h || !row || !line)
+    return 0;
+  idx = host_markdown_row_link_at(row, line, logical_col);
+  if (idx < 0)
+    return 0;
+  ln = &row->links[idx];
+  href = ln->href ? ln->href : "";
+  kind = ln->kind ? ln->kind : "";
+  if (!href[0])
+    return 0;
+  if (strcmp(kind, "external") == 0 ||
+      host_markdown_url_scheme_ok(href, NULL, NULL)) {
+    const char *scheme = NULL;
+    size_t slen = 0;
+    int scheme_ok = host_markdown_url_scheme_ok(href, &scheme, &slen);
+    int launched = scheme_ok ? host_markdown_launch_external(href) : -1;
+    int ok = scheme_ok && launched == 0;
+
+    printf("info code_markdown_link action=external link_index=%d kind=%s "
+           "scheme=%s ok=%d reason=%s row_id=\"%s\" source=%s\n",
+           idx, kind, scheme_ok ? scheme : "unsupported", ok,
+           !scheme_ok ? "unsafe_url" : (launched == 0 ? "" : "launch_failed"),
+           row->id ? row->id : "", src);
+    fflush(stdout);
+    if (!ok)
+      host_yell(h, src, "Link unavailable");
+    return 1;
+  }
+  if (strcmp(kind, "file") == 0) {
+    char pathbuf[1024];
+    char esc[1024];
+    char fields[1400];
+    size_t n = 0;
+    const char *p = href;
+    int ok;
+
+    while (p[n] && p[n] != '#' && p[n] != '?' &&
+           n + 1 < sizeof(pathbuf)) {
+      unsigned char c = (unsigned char)p[n];
+
+      if (c < 0x20 || c == 0x7f || c == '\\' || c == '%')
+        break;
+      pathbuf[n] = p[n];
+      n++;
+    }
+    pathbuf[n] = '\0';
+    if (!pathbuf[0] || pathbuf[0] == '/' ||
+        (n >= 2 && pathbuf[1] == ':')) {
+      printf("info code_markdown_link action=file link_index=%d kind=file "
+             "ok=0 reason=unsafe_path row_id=\"%s\" source=%s\n",
+             idx, row->id ? row->id : "", src);
+      fflush(stdout);
+      return 1;
+    }
+    if (json_escape_string(pathbuf, esc, sizeof(esc)) != 0)
+      return 1;
+    snprintf(fields, sizeof(fields),
+             "\"path\":\"%s\",\"replace\":true", esc);
+    ok = host_send_window_request(h, "open-file", fields);
+    if (ok)
+      ok = service_client_last_ok(h->svc);
+    printf("info code_markdown_link action=file link_index=%d kind=file "
+           "path=\"%s\" ok=%d row_id=\"%s\" source=%s\n",
+           idx, pathbuf, ok, row->id ? row->id : "", src);
+    fflush(stdout);
+    if (!ok)
+      host_yell(h, src, "Link target unavailable");
+    return 1;
+  }
+  return 0;
 }
 
 int host_markdown_pointer_click(Host *h, const ServiceView *v,

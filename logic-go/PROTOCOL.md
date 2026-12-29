@@ -1186,11 +1186,13 @@ context, layout, focus, and command model. Surface taxonomy:
 Tool output, prompt/permission/question state, and diff/search results are
 structured rows/cells/actions within external-stream surfaces (or future
 external-stream surface aliases), not separate hardcoded protocol kinds; adding
-one does not change layout/focus/role rules. External rows may also carry an
-additive optional `spans[]` list (`{start,end,style}` byte offsets into `text`,
-using the same bounded Markdown style tokens as rendered Markdown views) for
-styled Code assistant text; rows without `spans` keep the plain text/cells
-contract, and the raw message remains in `external.parts[].text`. Layout/workspace and context/domain
+one does not change layout/focus/role rules. External rows may also carry
+additive optional `spans[]` (`{start,end,style}` byte offsets into `text`,
+using the same bounded Markdown style tokens as rendered Markdown views),
+`links[]` (`{start,end,href,kind,text}`), and `code_lang` for styled Code
+assistant text and web-tool Markdown results; rows without these fields keep
+the plain text/cells contract, and the raw message/output remains in
+`external.parts[]`. Layout/workspace and context/domain
 objects live in `layout` and `domain`:
 
 ```json

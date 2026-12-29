@@ -9105,6 +9105,12 @@ static void host_code_pointer_click(Host *h, const ServiceView *v,
                     ? HOST_CODE_TOOL_PREFIX_COLS : 0);
   col = (int)floor(((double)bx - (double)g.text_x0) / h->cell_w) +
         row_scroll_x;
+  if (click_type == 1 && row->n_links > 0 &&
+      host_markdown_row_link_at(row, line_text, col) >= 0) {
+    h->code_click_select_armed = 0;
+    if (host_markdown_open_row_link(h, row, line_text, col, "pointer"))
+      return;
+  }
   if (click_type == 1 && (tool_row || instructions_row) &&
       row->tool_details && row->tool_details[0]) {
     size_t llen = strlen(line_text);
@@ -10505,6 +10511,24 @@ static int host_cursor_desired_kind(Host *h) {
             int li = p->first_line + r;
             const ServiceRow *row = r >= 0 && r < g.content_rows
                 ? service_entry_row_at(ae, li) : NULL;
+
+            if (row && row->n_links > 0) {
+              const char *line = row->text ? row->text : "";
+              int anchored = row->kind &&
+                  (strcmp(row->kind, "user") == 0 ||
+                   strcmp(row->kind, "text") == 0 ||
+                   strcmp(row->kind, "reasoning") == 0 ||
+                   strcmp(row->kind, "note") == 0 ||
+                   strcmp(row->kind, "tool") == 0 ||
+                   strcmp(row->kind, "instructions") == 0);
+              int col = (int)floor(
+                            ((double)bx - (double)g.text_x0) /
+                            (h->cell_w > 0.0 ? h->cell_w : 1.0)) +
+                        (anchored ? 0 : g.scroll_x);
+
+              if (host_markdown_row_link_at(row, line, col) >= 0)
+                return HOST_CURSOR_KIND_POINTER;
+            }
 
             /* Hand cursor on rows with clickable actions/chips and on a
              * tool/instructions row's disclosure arrow/leading handle;
