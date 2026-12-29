@@ -346,10 +346,28 @@ gs_elapsed_ms=$(( (gs_end - gs_start) / 1000000 ))
   echo "test: gsettings cursor fallback was not bounded (${gs_elapsed_ms}ms)" >&2
   exit 1
 }
-grep -q '^info host_cursor kind=default size=24 scale=1 .* size_source=default theme_source=default ' \
+grep -q '^info host_cursor kind=default size=40 scale=1 .* size_source=cache theme_source=cache ' \
   "$CUR_DIR/cfg-gsettings-timeout.out" || {
-  echo "test: gsettings timeout did not fall back to default size 24" >&2
+  echo "test: gsettings timeout did not fall back to cached cursor config" >&2
   grep 'host_cursor' "$CUR_DIR/cfg-gsettings-timeout.out" >&2 || true
+  exit 1
+}
+CUR_GS_FRESH="$CUR_DIR/home-gsettings-fresh"
+mkdir -p "$CUR_GS_FRESH/.config"
+gs_start=$(date +%s%N)
+run_cursor_host cfg-gsettings-timeout-fresh "$CUR_DIR/probe.txt" wayland-test \
+  HOME="$CUR_GS_FRESH" XDG_CONFIG_HOME="$CUR_GS_FRESH/.config" \
+  PATH="$CUR_DIR/fakebin-slow:$PATH" DBUS_SESSION_BUS_ADDRESS=fake
+gs_end=$(date +%s%N)
+gs_elapsed_ms=$(( (gs_end - gs_start) / 1000000 ))
+[ "$gs_elapsed_ms" -lt 3000 ] || {
+  echo "test: gsettings cursor fresh fallback was not bounded (${gs_elapsed_ms}ms)" >&2
+  exit 1
+}
+grep -q '^info host_cursor kind=default size=24 scale=1 .* size_source=default theme_source=default ' \
+  "$CUR_DIR/cfg-gsettings-timeout-fresh.out" || {
+  echo "test: fresh gsettings timeout did not fall back to default size 24" >&2
+  grep 'host_cursor' "$CUR_DIR/cfg-gsettings-timeout-fresh.out" >&2 || true
   exit 1
 }
 if grep -Fq 'testcfg' "$CUR_DIR/cfg-gsettings.out"; then

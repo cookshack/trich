@@ -934,6 +934,32 @@ static int host_cursor_gsettings_start(const char *key,
       dup2(pfd[1], STDOUT_FILENO);
       close(pfd[1]);
     }
+    if (!getenv("DBUS_SESSION_BUS_ADDRESS") || !getenv("DBUS_SESSION_BUS_ADDRESS")[0]) {
+      char bus[4096];
+      const char *rd = getenv("XDG_RUNTIME_DIR");
+      int have_bus = 0;
+
+      if (rd && rd[0] == '/') {
+        int bn = snprintf(bus, sizeof(bus), "%s/bus", rd);
+
+        if (bn > 0 && (size_t)bn < sizeof(bus) && access(bus, F_OK) == 0)
+          have_bus = 1;
+      }
+      if (!have_bus) {
+        int bn = snprintf(bus, sizeof(bus), "/run/user/%u/bus",
+                          (unsigned)getuid());
+
+        if (bn > 0 && (size_t)bn < sizeof(bus) && access(bus, F_OK) == 0)
+          have_bus = 1;
+      }
+      if (have_bus) {
+        char addr[4096] = "unix:path=";
+        size_t al = strlen(addr);
+
+        snprintf(addr + al, sizeof(addr) - al, "%s", bus);
+        setenv("DBUS_SESSION_BUS_ADDRESS", addr, 1);
+      }
+    }
     execlp("gsettings", "gsettings", "get", "org.gnome.desktop.interface",
            key, (char *)NULL);
     _exit(127);
@@ -1045,6 +1071,111 @@ static void host_cursor_gsettings_finish(HostGsettingsJob *job,
 }
 
 
+/* Last-known desktop cursor config cache (fallback when gsettings is slow or
+ * unavailable). The path is derived from XDG_CACHE_HOME/HOME, values are
+ * sanitized with the same parsers as user config files, and raw values are
+ * never logged. */
+static int host_cursor_cache_path(char *out, size_t cap, int create_dirs) {
+  const char *xdg = getenv("XDG_CACHE_HOME");
+  const char *home = getenv("HOME");
+  char base[4096];
+  char dir[4096];
+  int n;
+
+  if (!out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  if (xdg && xdg[0] == '/')
+    n = snprintf(base, sizeof(base), "%s", xdg);
+  else if (home && home[0])
+    n = snprintf(base, sizeof(base), "%s/.cache", home);
+  else
+    return 0;
+  if (n <= 0 || (size_t)n >= sizeof(base))
+    return 0;
+  if (create_dirs) {
+    (void)mkdir(base, 0700);
+    if (snprintf(dir, sizeof(dir), "%s/trich", base) <= 0 ||
+        strlen(dir) >= sizeof(dir))
+      return 0;
+    if (mkdir(dir, 0700) != 0 && errno != EEXIST)
+      return 0;
+    if (snprintf(out, cap, "%s/cursor-config", dir) <= 0 ||
+        strlen(out) >= cap)
+      return 0;
+  }
+  else if (snprintf(out, cap, "%s/trich/cursor-config", base) <= 0 ||
+           strlen(out) >= cap)
+    return 0;
+  return 1;
+}
+
+static void host_cursor_cache_read(HostCursorConfig *cfg) {
+  char path[4096];
+  char text[HOST_CURSOR_CONFIG_MAX_BYTES];
+  char *line;
+  char *next;
+
+  if (!cfg || !host_cursor_cache_path(path, sizeof(path), 0))
+    return;
+  if (host_cursor_read_file(path, text, sizeof(text)) <= 0)
+    return;
+  line = text;
+  while (line && *line) {
+    next = strchr(line, '\n');
+    if (next)
+      *next++ = '\0';
+    if (strncmp(line, "size=", 5) == 0) {
+      int v;
+
+      if (host_cursor_parse_size_text(line + 5, &v))
+        host_cursor_cfg_set_size(cfg, v, "cache");
+    }
+    else if (strncmp(line, "theme=", 6) == 0)
+      host_cursor_cfg_set_theme(cfg, line + 6, "cache");
+    line = next;
+  }
+}
+
+static void host_cursor_cache_write(const HostCursorConfig *cfg,
+                                    int save_size, int save_theme) {
+  char path[4096];
+  char buf[512];
+  int fd;
+  int n;
+
+  if (!cfg || (!save_size && !save_theme))
+    return;
+  if (!host_cursor_cache_path(path, sizeof(path), 1))
+    return;
+  n = 0;
+  if (save_size && cfg->have_size)
+    n += snprintf(buf + n, sizeof(buf) - (size_t)n, "size=%d\n", cfg->size);
+  if (save_theme && cfg->have_theme)
+    n += snprintf(buf + n, sizeof(buf) - (size_t)n, "theme=%s\n",
+                  cfg->theme);
+  if (n <= 0 || (size_t)n >= sizeof(buf))
+    return;
+  fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+  if (fd < 0)
+    return;
+  (void)fchmod(fd, 0600);
+  {
+    size_t off = 0;
+    size_t len = (size_t)n;
+
+    while (off < len) {
+      ssize_t w = write(fd, buf + off, len - off);
+
+      if (w <= 0)
+        break;
+      off += (size_t)w;
+    }
+  }
+  close(fd);
+}
+
+
 void host_cursor_config_resolve(Host *h) {
   HostCursorConfig cfg;
   char cfgbase[4096] = "";
@@ -1127,42 +1258,76 @@ void host_cursor_config_resolve(Host *h) {
     if (host_cursor_read_file(path, text, sizeof(text)) > 0)
       host_cursor_parse_xresources_text(text, "xresources", &cfg);
   }
-  if (!host_cursor_cfg_done(&cfg) && host_cursor_gsettings_allowed()) {
-    HostGsettingsJob size_job;
-    HostGsettingsJob theme_job;
-    int size_started = 0;
-    int theme_started = 0;
-    int gs_ok = 1;
-    double deadline = now_ms() + HOST_CURSOR_GSETTINGS_TIMEOUT_MS;
+  {
+    HostCursorConfig cachecfg;
 
-    if (!cfg.have_size) {
-      size_started = host_cursor_gsettings_start("cursor-size", &size_job);
-      if (size_started)
-        gsettings_queries++;
-    }
-    if (!cfg.have_theme) {
-      theme_started = host_cursor_gsettings_start("cursor-theme", &theme_job);
-      if (theme_started)
-        gsettings_queries++;
-    }
-    if (size_started) {
-      host_cursor_gsettings_finish(&size_job, deadline);
-      if (size_job.ok) {
-        int v;
+    memset(&cachecfg, 0, sizeof(cachecfg));
+    if (!host_cursor_cfg_done(&cfg))
+      host_cursor_cache_read(&cachecfg);
+    if (!host_cursor_cfg_done(&cfg) && host_cursor_gsettings_allowed()) {
+      HostGsettingsJob size_job;
+      HostGsettingsJob theme_job;
+      int size_started = 0;
+      int theme_started = 0;
+      int gs_ok = 1;
+      int gs_have_size = 0;
+      int gs_have_theme = 0;
+      double deadline = now_ms() + HOST_CURSOR_GSETTINGS_TIMEOUT_MS;
 
-        if (host_cursor_parse_size_text(size_job.out, &v))
-          host_cursor_cfg_set_size(&cfg, v, "gsettings");
+      if (!cfg.have_size) {
+        size_started = host_cursor_gsettings_start("cursor-size", &size_job);
+        if (size_started)
+          gsettings_queries++;
       }
-      else
+      if (!cfg.have_theme) {
+        theme_started = host_cursor_gsettings_start("cursor-theme", &theme_job);
+        if (theme_started)
+          gsettings_queries++;
+      }
+      if (size_started) {
+        host_cursor_gsettings_finish(&size_job, deadline);
+        if (size_job.ok) {
+          int v;
+
+          if (host_cursor_parse_size_text(size_job.out, &v)) {
+            host_cursor_cfg_set_size(&cfg, v, "gsettings");
+            gs_have_size = cfg.have_size &&
+                           strcmp(cfg.size_source, "gsettings") == 0;
+          }
+        }
+        else
+          gs_ok = 0;
+      }
+      else if (!cfg.have_size)
         gs_ok = 0;
+      if (theme_started) {
+        host_cursor_gsettings_finish(&theme_job, deadline);
+        if (gs_ok && theme_job.ok) {
+          host_cursor_cfg_set_theme(&cfg, theme_job.out, "gsettings");
+          gs_have_theme = cfg.have_theme &&
+                          strcmp(cfg.theme_source, "gsettings") == 0;
+        }
+      }
+      if (gs_have_size || gs_have_theme) {
+        HostCursorConfig cached = cfg;
+
+        if (!cached.have_size && cachecfg.have_size) {
+          cached.have_size = 1;
+          cached.size = cachecfg.size;
+        }
+        if (!cached.have_theme && cachecfg.have_theme) {
+          cached.have_theme = 1;
+          snprintf(cached.theme, sizeof(cached.theme), "%s",
+                   cachecfg.theme);
+        }
+        host_cursor_cache_write(&cached, gs_have_size || gs_have_theme,
+                                gs_have_theme || cachecfg.have_theme);
+      }
     }
-    else if (!cfg.have_size)
-      gs_ok = 0;
-    if (theme_started) {
-      host_cursor_gsettings_finish(&theme_job, deadline);
-      if (gs_ok && theme_job.ok)
-        host_cursor_cfg_set_theme(&cfg, theme_job.out, "gsettings");
-    }
+    if (!cfg.have_size && cachecfg.have_size)
+      host_cursor_cfg_set_size(&cfg, cachecfg.size, "cache");
+    if (!cfg.have_theme && cachecfg.have_theme)
+      host_cursor_cfg_set_theme(&cfg, cachecfg.theme, "cache");
   }
   if (!cfg.have_size)
     host_cursor_cfg_set_size(&cfg, HOST_CURSOR_DEFAULT_SIZE, "default");

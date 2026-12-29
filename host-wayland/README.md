@@ -1176,11 +1176,19 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   `[Mouse]` and `kdeglobals` `[KDE]`, `~/.Xresources`/`.Xdefaults`/
   `$XDG_CONFIG_HOME/X11/Xresources`), then an optional shell-free
   `gsettings get org.gnome.desktop.interface cursor-size|cursor-theme`
-  fallback when a session bus/GNOME-like desktop is present; the size and theme
-  queries are started in parallel and share one 250 ms deadline, so a slow or
-  wedged gsettings costs one bound (~250 ms, not two sequential waits) and
-  runs outside the startup critical path. Otherwise size 24 and the default
-  theme. Raw env/config values are never logged, only their source. Theme
+  fallback when a session bus/GNOME-like desktop is present (the child also
+  fills in a missing `DBUS_SESSION_BUS_ADDRESS` from `$XDG_RUNTIME_DIR/bus` or
+  `/run/user/<uid>/bus` when those sockets exist); the size and theme queries
+  are started in parallel and share one 1000 ms deadline, so a slow or wedged
+  gsettings costs one bound (~1 s, not two sequential waits) and runs outside
+  the startup critical path. Successful gsettings values are cached at
+  `$XDG_CACHE_HOME/trich/cursor-config` (or
+  `$HOME/.cache/trich/cursor-config`, mode 0600, sanitized/parse-validated);
+  if gsettings is slow, hung, or unavailable on a later start, the cache
+  supplies the last desktop size/theme (`size_source=cache` /
+  `theme_source=cache`) instead of shrinking to the 24 px default. Otherwise
+  size 24 and the default theme. Raw env/config values are never logged, only
+  their source. Theme
   names are bounded/sanitized and config files are read with a 64 KiB cap.
   An additive `info host_cursor_config ms=<n> size_source=<...>
   theme_source=<...> gsettings_queries=<n>` log records resolution latency and
@@ -1202,7 +1210,7 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   consistent with the output scale.
   Additive `info host_cursor kind=<default|pointer|text|help|resize-h|resize-v> size=<n> scale=<n>
   buffer_scale=<n> image=<W>x<H> logical=<W>x<H> hotspot=<x>,<y>
-  size_source=<env|gtk3|gtk4|xsettingsd|kde|kdeglobals|xresources|gsettings|default>
+  size_source=<env|gtk3|gtk4|xsettingsd|kde|kdeglobals|xresources|gsettings|cache|default>
   theme_source=<...> viewport=<0|1>` logs are emitted on cursor apply; the
   `cursor-probe` script hook logs the same fields with `source=probe x=... y=...`
   for headless verification. The cursor surface/theme/viewporter/cache are
@@ -1229,7 +1237,8 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
 - **Cleanup**: shm buffers, protocol objects, xkb/font/slice state and temp
   scenario work dirs are freed; the only children the host ever spawns are the
   optional bounded gsettings cursor queries (started in parallel under one
-  shared deadline and reaped or killed before resolution returns).
+  shared deadline and reaped or killed before resolution returns); cache fallback
+  under `$XDG_CACHE_HOME/trich/cursor-config` or `$HOME/.cache/trich/cursor-config`.
 
 ## M3-T3 host as a context-service client
 

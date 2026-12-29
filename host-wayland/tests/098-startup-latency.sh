@@ -5,7 +5,7 @@ set -eu
 
 # Focused startup latency + lazy/parallel cursor/gsettings benchmark:
 # --exit-after-ready presents a frame without running cursor config/gsettings;
-# gsettings size+theme queries run in parallel against one 250ms deadline.
+# gsettings size+theme queries run in parallel against one 1000ms deadline.
 SL_DIR="$TMP/startup-latency"
 SL_RUNTIME="$SL_DIR/runtime"
 SL_WORK="$SL_DIR/work"
