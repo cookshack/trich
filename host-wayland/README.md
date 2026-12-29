@@ -2000,7 +2000,8 @@ state mark in the focused-pane blue (`pane_focus_border`) while keeping the
 description in `text_primary`, with no `"> "` row prefix. The Code under-bar
 status/model row keeps normal
 buffer size and adds Bred's right-aligned token/context strip (`T:<tokens>`,
-`T:<tokens> <pct>%`, or `0%` when a context limit is known) from additive
+`T:<tokens> <pct>%` once step usage and the model limit are both known; no
+`0%` placeholder is shown before usage is restored/reported) from additive
 `external.last_tokens`/`external.context_limit`; live HTTP adapters publish
 their model catalog limits at start (`adapter.model_limits`), so the context %
 appears next to the token count without opening the model picker; service

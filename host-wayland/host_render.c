@@ -15286,8 +15286,9 @@ void host_draw_hover_tooltip(Host *h, ShmBuffer *b) {
                 pal->text_primary, 0);
 }
 
-/* Bred under-bar token/context text: `T:<tokens> <pct>%`, `T:<tokens>`,
- * `<pct>%` (0% when a context limit is known but no tokens yet), or empty. */
+/* Under-bar token/context text: `T:<tokens> <pct>%` when both usage and the
+ * model limit are known, `T:<tokens>` when the limit is unknown, or empty.
+ * Do not guess `0%` when no step usage has been restored/reported yet. */
 static void host_code_tokens_text(const ServiceViewEntry *ae, char *out,
                                   size_t cap) {
   long long last_tokens = ae ? ae->last_tokens : 0;
@@ -15308,8 +15309,6 @@ static void host_code_tokens_text(const ServiceViewEntry *ae, char *out,
   }
   else if (last_tokens > 0)
     snprintf(out, cap, "T:%lld", last_tokens);
-  else if (context_limit > 0)
-    snprintf(out, cap, "0%%");
 }
 
 static int host_code_tool_word_char(unsigned char c) {
