@@ -392,6 +392,7 @@ function main()
     { name: 'set-selection', path: path.join(repoRoot, 'scenarios', 'examples', 'set-selection.scn') },
     { name: 'open-line', path: path.join(repoRoot, 'scenarios', 'examples', 'open-line.scn') },
     { name: 'sort-lines', path: path.join(repoRoot, 'scenarios', 'examples', 'sort-lines.scn') },
+    { name: 'overwrite-mode', path: path.join(repoRoot, 'scenarios', 'examples', 'overwrite-mode.scn') },
   ]
   const failures = [
     { name: 'bad-scn', path: path.join(repoRoot, 'scenarios', 'malformed', 'bad.scn') },

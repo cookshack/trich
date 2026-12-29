@@ -4349,6 +4349,21 @@ kill-ring/clipboard edits:
   surfaces reject with no mutation/apply. Coverage:
   `tests/242-sort-lines.sh`, `logic-go/sortlines_test.go`, and C/Go parity
   `scenarios/examples/sort-lines.scn`.
+- Overwrite mode (GAP-07): `toggle overwrite` is in the host registry
+  (editable-only, bound to `Insert` via `host_editable_bindings[]`, with
+  A-x/command-list/profile-binding/describe-key and script hook
+  `toggle-overwrite`; physical/rawkey `Insert` tokenizes to the same key path).
+  The mode is per-buffer transient (never canonical state/restore; splits showing
+  the same buffer share it, buffer switches keep each buffer's own flag,
+  restored/new buffers insert). Overwrite typing replaces one UTF-8 code point
+  per typed non-newline character at point, falls back to insert at EOL/EOF/CRLF,
+  replaces active selections in overwrite mode, preserves newline/auto-indent, handles multi-char
+  type/paste per character, one undo per event, same-character no-op, and
+  mark/point mapping; service view/buffer/editable-surface metadata and safe
+  logs expose `overwrite` only when active. Dir/Code/read-only surfaces reject
+  with no mutation. Coverage: `tests/243-overwrite-mode.sh`,
+  `logic-go/overwrite_test.go`, and C/Go parity
+  `scenarios/examples/overwrite-mode.scn`.
 - Newline/indent parity: `Enter` inserts `new line and indent` (selection
   replaced, cursor after inserted indentation), `C-j`/`A-j` insert plain
   `new line`, `C-x o` inserts/replaces with `open line` (one newline, cursor
@@ -4369,7 +4384,7 @@ kill-ring/clipboard edits:
   `uncomment-region`, `toggle-comment-region`, `flush-trailing
   [buffer]`, `trim`, `flush-lines <needle>`, `flush-lines-regex <pattern>`,
   `keep-lines <needle>`, `keep-lines-regex <pattern>`, `sort-buffer-lines`,
-  `sort-lines`, `new-line`,
+  `sort-lines`, `toggle-overwrite`, `new-line`,
   `new-line-and-indent [width|tab|tabs]`, `open-line`, `insert-slash`,
   `self-insert-and-indent`. The usual `key C-space` + `point <offset>` script
   lines form mark/point selections. Profile bindings, A-x execute, command run

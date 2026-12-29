@@ -466,11 +466,12 @@ static void host_log_service_view(Host *h) {
   log_escape_text(v->buffer_text, escaped, sizeof(escaped));
   printf("info service_view seq=%d size=%dx%d buffer=%s modified=%d point=%d "
          "cursor_col=%d cursor_line=%d lines=%d prompt_active=%d status=\"%s\" "
-         "attention=%d modified_on_disk=%d\n",
+         "attention=%d modified_on_disk=%d overwrite=%d\n",
          v->seq, v->cols, v->rows, name, v->modified, v->point,
          v->cursor_x, v->cursor_y, v->n_visible, v->prompt_active,
          v->status ? v->status : "", v->n_attention,
-         ae && host_entry_is_editable(ae) && ae->modified_on_disk ? 1 : 0);
+         ae && host_entry_is_editable(ae) && ae->modified_on_disk ? 1 : 0,
+         v->overwrite);
   if (strncmp(name, "@samples/", 9) == 0)
     printf("info service_text=\"<redacted>\"\n");
   else {
@@ -814,11 +815,12 @@ static void host_log_service_view(Host *h) {
 
         printf("info service_surface view=%s kind=editable surface=%s "
                "buffer=%s modified=%d point_line=%d point_col=%d lines=%d%s "
-               "point_offset=%d display_col=%d modified_on_disk=%d\n",
+               "point_offset=%d display_col=%d modified_on_disk=%d "
+               "overwrite=%d\n",
                e->id ? e->id : "", e->surface ? e->surface : "",
                e->buffer_name ? e->buffer_name : "", e->modified,
                e->point_line, e->point_col, e->n_lines, wsuffix, poff, dcol,
-               e->modified_on_disk ? 1 : 0);
+               e->modified_on_disk ? 1 : 0, e->overwrite);
       }
     }
     printf("info service_domain attention=%d sessions=%d permission=%d "
@@ -5073,6 +5075,20 @@ man_script_done:
                               ? "sort buffer lines" : "sort lines";
     if (host_edit_send(h, command, NULL, "script", NULL) != 0)
       return -1;
+  }
+  else if (strcmp(cmd, "toggle-overwrite") == 0) {
+    if (h->svc) {
+      if (host_edit_send(h, "toggle overwrite", NULL, "script", NULL) != 0)
+        return -1;
+    }
+    else if (!h->core || slice_current_index(h->core) < 0) {
+      printf("info edit_command command=\"toggle overwrite\" source=script "
+             "ok=0 reason=not_editable no_mutation=1\n");
+      fflush(stdout);
+    }
+    else if (!host_apply_command(h, "toggle overwrite", NULL)) {
+      return -1;
+    }
   }
   else if (strcmp(cmd, "delete-next-word") == 0 ||
            strcmp(cmd, "delete-previous-word") == 0) {

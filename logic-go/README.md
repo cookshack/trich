@@ -131,6 +131,15 @@ canonical relative-path fixtures stay unchanged.
   mark/point mapping, CRLF/UTF-8 preservation, 16 MiB bounds, read-only/Code/Dir
   safety; `editops_test.go`, `newline_indent_test.go`, and `sortlines_test.go`
   cover unit + service legacy/windowed paths.
+- `core.go` overwrite mode (GAP-07): `toggle overwrite` command and `Insert`
+  key toggle a per-buffer transient overwrite flag; typing replaces one UTF-8
+  code point per typed non-newline character at point with EOL/EOF/CRLF insert
+  fallback, selection replacement, newline/auto-indent preservation, multi-
+  char `type`/paste per-character behavior, one undo step per event, mark/point
+  mapping, and same-character no-op safety. State is not canonical/restored;
+  service view metadata exposes `overwrite` only when active. Coverage:
+  `overwrite_test.go`, C/Go parity `scenarios/examples/overwrite-mode.scn`,
+  and host `host-wayland/tests/243-overwrite-mode.sh`.
 - `sexpr.go` — S-expression parser and canonical v0 printer (72-column wrap
   heuristic, escaping) matching `contracts/sexpr.mjs` and the C
   slice byte-for-byte on ASCII fixtures; Unicode wrap width counts UTF-16

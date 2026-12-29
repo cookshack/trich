@@ -114,6 +114,10 @@ type Buffer struct {
 	Mark       int
 	MarkActive bool
 	Modified   bool
+	// Overwrite is the transient insert/overwrite editing mode for this
+	// buffer (Bred Cmd "toggle overwrite" / Insert). It is per-buffer runtime
+	// state, never part of canonical v0 state/frame/trace or restore files.
+	Overwrite bool
 	// Transient marks a non-file-backed editable buffer (shell/compile output
 	// views, todo 154). It carries editable text/point/mark/undo state but has
 	// no file path or disk save semantics; saveInto rejects it with
@@ -1166,8 +1170,72 @@ func moveTo(core *SliceCore, target int, res *SliceResult) {
 	addMoveEffect(res, b, oldp, target)
 }
 
-func insertTextCore(core *SliceCore, text string, res *SliceResult) {
+// overwriteConsumeEnd returns the old-text offset after consuming one logical
+// character per non-newline rune in typed text starting at pos (UTF-8 code
+// points, matching the editor's utf8NextPos semantics). At end-of-line (or
+// end-of-buffer) a typed character falls back to inserting without consuming
+// text, so line breaks/CRLF are never overwritten. Newline characters in the
+// typed text are inserted and do not consume an old character.
+func overwriteConsumeEnd(text string, pos int, typed string) int {
+	if pos < 0 {
+		pos = 0
+	}
+	if pos > len(text) {
+		pos = len(text)
+	}
+	cur := pos
+	for i := 0; i < len(typed); {
+		r, size := utf8.DecodeRuneInString(typed[i:])
+		if size <= 0 {
+			size = 1
+		}
+		if r != '\r' && r != '\n' {
+			_, contentEnd, _ := editLineBoundsAt(text, cur)
+			if cur < contentEnd {
+				next := utf8NextPos(text, len(text), cur)
+				if next > contentEnd {
+					next = contentEnd
+				}
+				if next <= cur {
+					next = cur + 1
+				}
+				if next > contentEnd {
+					next = contentEnd
+				}
+				cur = next
+			}
+		}
+		i += size
+	}
+	return cur
+}
+
+func toggleOverwriteCore(core *SliceCore, res *SliceResult) bool {
 	b := curBuf(core)
+	if b == nil {
+		return false
+	}
+	old := b.Overwrite
+	b.Overwrite = !b.Overwrite
+	resultDiff(res, "buffer."+b.Name+".overwrite", valInt(boolInt(old)), valInt(boolInt(b.Overwrite)))
+	e := addEffect(res, "overwrite-mode")
+	if e != nil {
+		effectArg(e, valString(b.Name))
+		effectArg(e, valInt(boolInt(b.Overwrite)))
+	}
+	return true
+}
+
+// insertTextCore inserts typed text at point. In overwrite mode active
+// selections are replaced and each typed logical character replaces one
+// logical character at point (falling back to insertion at EOL). Normal insert
+// mode keeps the historical insert-at-point behavior/effect and canonical trace
+// shape unchanged.
+func insertTextCore(core *SliceCore, text string, res *SliceResult) bool {
+	b := curBuf(core)
+	if b == nil {
+		return false
+	}
 	oldp := b.Point
 	oldmod := b.Modified
 	oldtext := b.Text
@@ -1178,7 +1246,26 @@ func insertTextCore(core *SliceCore, text string, res *SliceResult) {
 			effectArg(e, valInt(oldp))
 			effectArg(e, valString(""))
 		}
-		return
+		return true
+	}
+	if b.Overwrite {
+		activeSel := b.HasMark && b.MarkActive && b.Mark != b.Point
+		start, end, newPoint := oldp, oldp, oldp+len(text)
+		var mapMark func(int) int
+		if activeSel {
+			lo, hi, _ := editActiveSelection(b)
+			start, end = lo, hi
+			newPoint = start + len(text)
+			mapMark = func(off int) int { return newPoint }
+		} else {
+			start = editClampPos(b.Text, b.Point)
+			end = overwriteConsumeEnd(b.Text, start, text)
+			newPoint = start + len(text)
+			mapMark = func(off int) int {
+				return mapOffsetReplace(off, start, end, len(text))
+			}
+		}
+		return replaceRangeMappedCore(core, b, start, end, text, newPoint, mapMark, res)
 	}
 	pushUndo(b)
 	nextText := b.Text[:oldp] + text + b.Text[oldp:]
@@ -1195,6 +1282,7 @@ func insertTextCore(core *SliceCore, text string, res *SliceResult) {
 	resultDiff(res, "buffer."+b.Name+".text", valString(oldtext), valString(b.Text))
 	resultDiff(res, "buffer."+b.Name+".point", valInt(oldp), valInt(b.Point))
 	resultDiff(res, "buffer."+b.Name+".modified", valInt(boolInt(oldmod)), valInt(1))
+	return true
 }
 
 func deleteRange(core *SliceCore, start, end int, res *SliceResult) {
@@ -2928,6 +3016,14 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, res *SliceResul
 			searchStartDirection(core, true, res)
 			return true
 		}
+		if t == "Insert" {
+			if !requireBuffer(core, res) {
+				return false
+			}
+			setCommand(res, "toggle overwrite")
+			toggleOverwriteCore(core, res)
+			return true
+		}
 		if t == "C-space" || t == "C-@" || t == "M-@" {
 			if !requireBuffer(core, res) {
 				return false
@@ -2983,8 +3079,7 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, res *SliceResul
 				return editSelfInsertAndIndentCore(core, res, nil)
 			}
 			setCommand(res, "insert")
-			insertTextCore(core, t, res)
-			return true
+			return insertTextCore(core, t, res)
 		}
 	}
 	unboundKey(res, seq)
@@ -3138,7 +3233,7 @@ func commandKnown(cmd string) bool {
 		"new line", "new-line", "open line", "open-line",
 		"new line and indent", "new-line-and-indent",
 		"insert /", "insert-slash", "self insert and indent",
-		"self-insert-and-indent":
+		"self-insert-and-indent", "toggle overwrite":
 		return true
 	}
 	return false
@@ -3197,6 +3292,12 @@ func handleCommandInner(core *SliceCore, ev SliceEvent, res *SliceResult) bool {
 			return false
 		}
 		setSelectionCore(core, 0, len(curBuf(core).Text), res)
+		return true
+	case "toggle overwrite":
+		if !requireBuffer(core, res) {
+			return false
+		}
+		toggleOverwriteCore(core, res)
 		return true
 	case "top of pane", "bottom of pane":
 		if !requireBuffer(core, res) {
@@ -3268,8 +3369,7 @@ func handleCommandInner(core *SliceCore, ev SliceEvent, res *SliceResult) bool {
 		} else if arg0 != nil {
 			text = *arg0
 		}
-		insertTextCore(core, text, res)
-		return true
+		return insertTextCore(core, text, res)
 	case "delete-backward":
 		if !requireBuffer(core, res) {
 			return false
@@ -3628,7 +3728,7 @@ func sliceApply(core *SliceCore, ev SliceEvent, res *SliceResult) bool {
 			ok = editSelfInsertAndIndentCore(core, res, nil)
 		} else {
 			setCommand(res, "insert")
-			insertTextCore(core, text, res)
+			ok = insertTextCore(core, text, res)
 		}
 	case SLICE_EVENT_SAVE:
 		setCommand(res, "save")

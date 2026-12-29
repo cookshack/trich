@@ -309,6 +309,12 @@ static int host_command_surface_match(const HostCommand *cmd, int surface) {
     return 0;
   if (surface == 0)
     return (cmd->surfaces & HOST_SURF_GLOBAL) != 0;
+  /* The core host is an editable text surface for registry dispatch: an
+   * editable-only command is valid there even though its mode metadata stays
+   * "editable" (service/core editable surfaces share the command surface). */
+  if (surface == HOST_SURF_CORE &&
+      (cmd->surfaces & HOST_SURF_EDITABLE) != 0)
+    return 1;
   if (cmd->surfaces == HOST_SURF_CUTS)
     return surface == HOST_SURF_CUTS;
   if ((surface == HOST_SURF_OUTPUT || (surface & HOST_SURF_APT) != 0) &&
@@ -2022,6 +2028,7 @@ static const HostBindingSpec host_editable_bindings[] = {
   { "M-b", "word backward", "Move point backward one word" },
   { "C-d", "delete next char", "Delete character after point" },
   { "Delete", "delete next char", "Delete character after point" },
+  { "Insert", "toggle overwrite", "Toggle overwrite editing mode" },
   { "Backspace", "delete previous char", "Delete character before point" },
   { "BS", "delete previous char", "Delete character before point" },
   { "Enter", "new line and indent", "Insert newline and indent" },
@@ -15980,6 +15987,9 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_code_set_model, NULL, HOST_SURF_CODE },
   { "toggle code agent", "Toggle focused Code session agent build/planner",
     "", HOST_CTX_SERVICE, host_cmd_code_set_agent, "toggle", HOST_SURF_CODE },
+  { "toggle overwrite", "Toggle overwrite editing mode for the focused buffer",
+    "Insert", HOST_CTX_BOTH, host_cmd_edit_both, "toggle overwrite",
+    HOST_SURF_EDITABLE },
   { "save as", "Save current buffer to a new path", "C-x C-w",
     HOST_CTX_SERVICE, host_cmd_save_as, NULL, HOST_SURF_EDITABLE },
   { "search backward", "Start backward search", "C-r",

@@ -725,6 +725,45 @@ Additive native equivalent of Bred `sort buffer lines` (`Backend.sortLines`) and
   `scenarios/examples/sort-lines.scn` (stages 4/19), host
   `host-wayland/tests/242-sort-lines.sh`.
 
+## Native overwrite mode (GAP-07, 2026-12-29)
+
+Bred `toggle overwrite` / `Insert` parity for native editable buffers without a
+separate UI indicator (CodeMirror-style insert/overwrite mode):
+
+- State is a **per-buffer transient `overwrite` flag** on the native
+  `Buffer` (Go and C slice). This matches the core's buffer-centric editing
+  model and keeps Go/C parity; in the service, editable panes showing the same
+  buffer share its mode (splits), while switching to another buffer keeps that
+  buffer's own transient flag and newly opened/restored buffers start in insert
+  mode. The flag is never written to canonical v0 `.state`/`.frame`/`.trace`,
+  service restore files, or undo/redo snapshots; save leaves it active.
+- `toggle overwrite` is an editable-only command/key (`Insert`) that flips the
+  active editable buffer's flag, reports an `overwrite-mode` effect and
+  `buffer.<name>.overwrite` diff, and touches no text/point/mark/undo/modified.
+  Host registry/`host_editable_bindings[]` expose it via `Insert`, A-x/command
+  list/profile/script hooks (`toggle-overwrite`), and describe-key (editable
+  mode only). Core host editable-only command dispatch accepts `HOST_SURF_CORE`
+  while preserving `modes=editable` metadata. Non-editable Dir/Code/surfaces
+  reject with no mutation/seq bump; read-only roles are denied.
+- Typing behavior: in overwrite mode active selections are replaced; normal insert mode
+  keeps its historical insert-at-point behavior. Each typed UTF-8 code point replaces one logical character at point
+  (using the native `utf8NextPos` rune-step semantics, so tabs and multi-byte
+  characters count as one character); at EOL/EOF (including before a CRLF
+  terminator) characters fall back to insertion so line breaks are never
+  overwritten. Newline characters/Enter/C-j still insert newline/auto-indent
+  and replace selections. `type` events and paste/yank text apply the same
+  per-character rule (multi-character input consumes accordingly and inserts
+  the remainder at EOL), with one undo snapshot per event and `replace`
+  effects/diffs; overwriting a character with itself is a text no-op (no undo,
+  modified unchanged, point advances). Mode itself is not undone.
+- View metadata is additive/omitted when false: service `view.buffer.overwrite`,
+  `view.overwrite`, and editable surface `overwrite` fields plus safe
+  `service_view`/`service_surface` `overwrite=` log fields and core
+  `core_overwrite` toggle logs (never content/token data).
+- Coverage: `logic-go/overwrite_test.go`, C/Go parity
+  `scenarios/examples/overwrite-mode.scn` (stages 4/19), and host
+  `host-wayland/tests/243-overwrite-mode.sh`.
+
 ## Global init symlink allowed (owner config repo, 2026-12-29)
 
 - The optional global init file `${XDG_CONFIG_HOME:-$HOME/.config}/trich/init.json`

@@ -9,12 +9,16 @@ line-delimited JSON stdio protocol over the same core/event/state path.
 ## Files
 
 - `trich_slice.h` — event/state API (events: open/key/type/save/resize/inject/
-  command/quit; state accessors: buffers, point/mark, prompt, search, echo,
-  viewport, quit; `slice_open_text` for host scratch/new buffers).
+  command/quit; state accessors: buffers, point/mark/overwrite, prompt,
+  search, echo, viewport, quit; `slice_open_text` for host scratch/new
+  buffers).
 - `trich_slice.c` — core editor state and event application (open, insert,
   enter/tab, backspace/delete, char/line movement, undo/redo, incremental
   search, minimal `C-x C-f` prompt, save, echo, quit, `set-point`/`complete`
-  commands, line sorting (`sort buffer lines`/`sort lines`), and local dabbrev
+  commands, line sorting (`sort buffer lines`/`sort lines`), overwrite mode
+  (`toggle overwrite` / `Insert`: per-buffer transient mode with UTF-8
+  per-code-point overwrite, EOL/CRLF insert fallback, selection/newline/paste
+  parity matching Go), and local dabbrev
   completion (`A-/`, bounded/scoped/cycling with
   `word empty`/`That's all` echo; `M-/` remains redo) plus resolved command,
   effect, and diff records for traces; todo 134 clears stale prior echo after

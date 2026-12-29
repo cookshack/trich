@@ -318,7 +318,8 @@ func (o *shellViewState) viewBuffer(windowed bool, name string) *viewBuffer {
 	}
 	vb := &viewBuffer{
 		Name: b.Name, ID: b.ID, Mode: b.Mode, Modified: false,
-		Point: b.Point, Mark: mark, MarkActive: b.HasMark && b.MarkActive,
+		Overwrite: b.Overwrite,
+		Point:     b.Point, Mark: mark, MarkActive: b.HasMark && b.MarkActive,
 	}
 	if windowed {
 		vb.omitText = true

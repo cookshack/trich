@@ -46,6 +46,7 @@ typedef struct {
   size_t mark;
   int mark_active;
   int modified;
+  int overwrite; /* transient insert/overwrite mode; never persisted */
   int id;
   char mode[32];
   UndoEntry *undo;
@@ -831,18 +832,30 @@ static void move_to(SliceCore *core, size_t target, SliceResult *res)
   add_move_effect(res, b, oldp, target);
 }
 
-static void insert_text_core(SliceCore *core, const char *text,
-                             SliceResult *res)
+static int insert_text_overwrite_core(SliceCore *core, Buffer *b,
+                                      const char *text, size_t text_len,
+                                      SliceResult *res);
+
+static int insert_text_core(SliceCore *core, const char *text,
+                            SliceResult *res)
 {
   Buffer *b = cur_buf(core);
   size_t add = strlen(text ? text : "");
-  size_t oldp = b->point;
-  int oldmod = b->modified;
-  char *oldtext = xmalloc(b->len + 1);
+  size_t oldp;
+  int oldmod;
+  char *oldtext;
+  SliceEffect *e;
 
+  if (b == NULL)
+    return 0;
+  if (add > 0 && b->overwrite)
+    return insert_text_overwrite_core(core, b, text, add, res);
+  oldp = b->point;
+  oldmod = b->modified;
+  oldtext = xmalloc(b->len + 1);
   memcpy(oldtext, b->text, b->len + 1);
   if (add == 0) {
-    SliceEffect *e = add_effect(res, "insert");
+    e = add_effect(res, "insert");
 
     if (e != NULL) {
       effect_arg(e, val_string(b->name));
@@ -850,7 +863,7 @@ static void insert_text_core(SliceCore *core, const char *text,
       effect_arg(e, val_string(""));
     }
     free(oldtext);
-    return;
+    return 1;
   }
   push_undo(b);
   if (b->len + add + 1 > b->cap) {
@@ -864,8 +877,8 @@ static void insert_text_core(SliceCore *core, const char *text,
   b->point = oldp + add;
   b->modified = 1;
 
+  e = add_effect(res, "insert");
   {
-    SliceEffect *e = add_effect(res, "insert");
     char key[192];
 
     if (e != NULL) {
@@ -881,6 +894,28 @@ static void insert_text_core(SliceCore *core, const char *text,
     result_diff(res, key, val_int(oldmod), val_int(1));
   }
   free(oldtext);
+  return 1;
+}
+
+static int toggle_overwrite_core(SliceCore *core, SliceResult *res)
+{
+  Buffer *b = cur_buf(core);
+  int old;
+  char key[192];
+  SliceEffect *e;
+
+  if (b == NULL)
+    return 0;
+  old = b->overwrite;
+  b->overwrite = !b->overwrite;
+  snprintf(key, sizeof(key), "buffer.%s.overwrite", b->name);
+  result_diff(res, key, val_int(old), val_int(b->overwrite));
+  e = add_effect(res, "overwrite-mode");
+  if (e != NULL) {
+    effect_arg(e, val_string(b->name));
+    effect_arg(e, val_int(b->overwrite));
+  }
+  return 1;
 }
 
 static void delete_range(SliceCore *core, size_t start, size_t end,
@@ -2401,6 +2436,81 @@ static size_t edit_decode_utf8_at(const char *s, size_t len, size_t pos,
   return need;
 }
 
+static size_t overwrite_consume_end(const char *text, size_t len, size_t pos,
+                                    const char *typed, size_t typed_len)
+{
+  size_t cur = pos > len ? len : pos;
+  size_t i = 0;
+
+  while (i < typed_len) {
+    unsigned int cp = 0;
+    size_t sz = edit_decode_utf8_at(typed, typed_len, i, &cp);
+
+    if (sz == 0)
+      break;
+    if (cp != '\r' && cp != '\n') {
+      size_t line_start;
+      size_t content_end;
+      size_t raw_end;
+
+      edit_line_bounds_at(text, len, cur, &line_start, &content_end, &raw_end);
+      (void)line_start;
+      (void)raw_end;
+      if (cur < content_end) {
+        size_t next = utf8_next_pos(text, len, cur);
+
+        if (next > content_end)
+          next = content_end;
+        if (next <= cur)
+          next = cur + 1;
+        if (next > content_end)
+          next = content_end;
+        cur = next;
+      }
+    }
+    i += sz;
+  }
+  return cur;
+}
+
+static size_t edit_collapse_map_fn(size_t off, const void *ctx)
+{
+  (void)off;
+  return *(const size_t *)ctx;
+}
+
+/* Overwrite typed insertion: active selection is replaced when overwrite is
+ * active; overwrite consumes one logical UTF-8 character per typed non-newline
+ * character and falls back to insertion at EOL. One undo step/replace diff. */
+static int insert_text_overwrite_core(SliceCore *core, Buffer *b,
+                                      const char *text, size_t text_len,
+                                      SliceResult *res)
+{
+  size_t lo;
+  size_t hi;
+  int sel;
+  size_t start;
+  size_t end;
+  size_t new_point;
+  size_t ctx[3];
+
+  edit_active_selection(b, &lo, &hi, &sel);
+  if (sel) {
+    new_point = lo + text_len;
+    return replace_range_mapped_core(core, b, lo, hi, text, text_len,
+                                     new_point, edit_collapse_map_fn,
+                                     &new_point, res);
+  }
+  start = b->point > b->len ? b->len : b->point;
+  end = overwrite_consume_end(b->text, b->len, start, text, text_len);
+  new_point = start + text_len;
+  ctx[0] = start;
+  ctx[1] = end;
+  ctx[2] = text_len;
+  return replace_range_mapped_core(core, b, start, end, text, text_len,
+                                   new_point, edit_map_single_fn, ctx, res);
+}
+
 static int edit_is_space_cp(unsigned int cp)
 {
   if (cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == '\v' ||
@@ -3456,7 +3566,10 @@ static int edit_insert_slash_core(SliceCore *core, SliceResult *res,
   text = xmalloc((size_t)count + 1);
   memset(text, '/', (size_t)count);
   text[count] = '\0';
-  ok = edit_replace_active_selection(core, res, b, text, (size_t)count);
+  if (b->overwrite)
+    ok = insert_text_core(core, text, res);
+  else
+    ok = edit_replace_active_selection(core, res, b, text, (size_t)count);
   free(text);
   return ok;
 }
@@ -3520,7 +3633,8 @@ static int edit_self_insert_and_indent_core(SliceCore *core, SliceResult *res,
     return 0;
   }
   edit_active_selection(b, &lo, &hi, &sel);
-  (void)sel;
+  if (!sel && b->overwrite)
+    hi = overwrite_consume_end(b->text, b->len, lo, inserted, inserted_len);
   old_len = b->len;
   if (old_len - (hi - lo) + inserted_len > SLICE_EDIT_MAX_BYTES) {
     fail_result(res, "buffer too large for editing command");
@@ -4902,6 +5016,13 @@ static int handle_key(SliceCore *core, const char *seq, SliceResult *res)
       search_start(core, res);
       return 1;
     }
+    if (strcmp(t, "Insert") == 0) {
+      if (!require_buffer(core, res))
+        return 0;
+      set_command(res, "toggle overwrite");
+      toggle_overwrite_core(core, res);
+      return 1;
+    }
     if (strcmp(t, "C-space") == 0 || strcmp(t, "C-@") == 0 ||
         strcmp(t, "M-@") == 0) {
       if (!require_buffer(core, res))
@@ -4989,8 +5110,7 @@ static int handle_key(SliceCore *core, const char *seq, SliceResult *res)
         return edit_self_insert_and_indent_core(core, res, NULL, 0);
       }
       set_command(res, "insert");
-      insert_text_core(core, t, res);
-      return 1;
+      return insert_text_core(core, t, res);
     }
   }
   unbound_key(res, seq);
@@ -5351,6 +5471,12 @@ static int handle_command(SliceCore *core, const SliceEvent *ev,
     set_selection_core(core, 0, (long)cur_buf(core)->len, res);
     return 1;
   }
+  if (strcmp(cmd, "toggle overwrite") == 0) {
+    if (!require_buffer(core, res))
+      return 0;
+    toggle_overwrite_core(core, res);
+    return 1;
+  }
   if (strcmp(cmd, "set-point") == 0) {
     long target = 0;
     char *end = NULL;
@@ -5433,8 +5559,7 @@ static int handle_command(SliceCore *core, const SliceEvent *ev,
       text = "\t";
     else if (text == NULL)
       text = "";
-    insert_text_core(core, text, res);
-    return 1;
+    return insert_text_core(core, text, res);
   }
   if (strcmp(cmd, "delete-backward") == 0) {
     if (!require_buffer(core, res))
@@ -5713,7 +5838,7 @@ int slice_apply(SliceCore *core, const SliceEvent *event, SliceResult *res)
         ok = edit_self_insert_and_indent_core(core, res, NULL, 0);
       }
       else
-        insert_text_core(core, text, res);
+        ok = insert_text_core(core, text, res);
     }
     break;
   case SLICE_EVENT_SAVE:
@@ -5942,6 +6067,13 @@ int slice_buffer_modified(const SliceCore *core, int index)
   return core->buffers[index].modified;
 }
 
+int slice_buffer_overwrite(const SliceCore *core, int index)
+{
+  if (core == NULL || index < 0 || index >= core->nbuffers)
+    return 0;
+  return core->buffers[index].overwrite;
+}
+
 int slice_buffer_id(const SliceCore *core, int index)
 {
   if (core == NULL || index < 0 || index >= core->nbuffers)
@@ -6002,6 +6134,13 @@ int slice_current_modified(const SliceCore *core)
   Buffer *b = core ? cur_buf((SliceCore *)core) : NULL;
 
   return b ? b->modified : 0;
+}
+
+int slice_current_overwrite(const SliceCore *core)
+{
+  Buffer *b = core ? cur_buf((SliceCore *)core) : NULL;
+
+  return b ? b->overwrite : 0;
 }
 
 size_t slice_point(const SliceCore *core)

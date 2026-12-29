@@ -331,6 +331,7 @@ type viewBuffer struct {
 	ID         int    `json:"id"`
 	Mode       string `json:"mode"`
 	Modified   bool   `json:"modified"`
+	Overwrite  bool   `json:"overwrite,omitempty"`
 	Point      int    `json:"point"`
 	Mark       *int   `json:"mark"`
 	MarkActive bool   `json:"mark_active"`
@@ -354,14 +355,15 @@ func (b viewBuffer) MarshalJSON() ([]byte, error) {
 		ID         int    `json:"id"`
 		Mode       string `json:"mode"`
 		Modified   bool   `json:"modified"`
+		Overwrite  bool   `json:"overwrite,omitempty"`
 		Point      int    `json:"point"`
 		Mark       *int   `json:"mark"`
 		MarkActive bool   `json:"mark_active"`
 		FirstLine  string `json:"first_line"`
 	}
 	return json.Marshal(windowBuffer{
-		Name: b.Name, ID: b.ID, Mode: b.Mode, Modified: b.Modified, Point: b.Point, Mark: b.Mark,
-		MarkActive: b.MarkActive, FirstLine: b.FirstLine,
+		Name: b.Name, ID: b.ID, Mode: b.Mode, Modified: b.Modified, Overwrite: b.Overwrite,
+		Point: b.Point, Mark: b.Mark, MarkActive: b.MarkActive, FirstLine: b.FirstLine,
 	})
 }
 
@@ -424,6 +426,7 @@ type View struct {
 	Search       *viewSearch   `json:"search,omitempty"`
 	Echo         string        `json:"echo"`
 	Modified     bool          `json:"modified"`
+	Overwrite    bool          `json:"overwrite,omitempty"`
 	Status       string        `json:"status"`
 	ViewSchema   int           `json:"view_schema"`
 	ActiveView   string        `json:"active_view"`
@@ -879,6 +882,7 @@ func buildViewMode(core *SliceCore, seq int, windowed bool) View {
 			ID:         b.ID,
 			Mode:       b.Mode,
 			Modified:   b.Modified,
+			Overwrite:  b.Overwrite,
 			Point:      b.Point,
 			Mark:       mark,
 			MarkActive: b.HasMark && b.MarkActive,
@@ -962,6 +966,7 @@ func buildViewMode(core *SliceCore, seq int, windowed bool) View {
 		Search:       search,
 		Echo:         core.Echo,
 		Modified:     sliceCurrentModified(core),
+		Overwrite:    haveBuf && curBuf(core).Overwrite,
 		Status:       status,
 	}
 }

@@ -2089,6 +2089,7 @@ static void parse_view_entries(ServiceView *v, const JVal *arr) {
 
         e->buffer_name = dup_json_str(buf, "name");
         e->modified = jbool(buf, "modified", jbool(o, "modified", 0));
+        e->overwrite = jbool(buf, "overwrite", jbool(o, "overwrite", 0));
         e->modified_on_disk = jbool(o, "modified_on_disk",
                                    jbool(buf, "modified_on_disk", 0));
         e->text = dup_json_str(buf, "text");
@@ -2112,6 +2113,7 @@ static void parse_view_entries(ServiceView *v, const JVal *arr) {
       }
       else {
         e->modified = jbool(o, "modified", 0);
+        e->overwrite = jbool(o, "overwrite", 0);
         e->modified_on_disk = jbool(o, "modified_on_disk", 0);
       }
       if (pt && pt->kind == J_OBJ) {
@@ -2546,6 +2548,7 @@ static void view_from_jval(ServiceView *v, const JVal *o) {
 
     v->buffer_name = xstrdup0(jstr(x, "name"));
     v->modified = jbool(x, "modified", 0);
+    v->overwrite = jbool(x, "overwrite", jbool(o, "overwrite", 0));
     v->point = (int)jint(x, "point", 0);
     v->buffer_text = xstrdup0(jstr(x, "text"));
     if (bt && bt->kind == J_STR)

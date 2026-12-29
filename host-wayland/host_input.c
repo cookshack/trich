@@ -3579,6 +3579,9 @@ static void host_core_log_apply(Host *h, const char *what, SliceResult *res) {
          slice_prompt_active(h->core));
   if (!res->ok)
     printf("info core_error=%s\n", res->error);
+  if (strcmp(res->command, "toggle overwrite") == 0)
+    printf("info core_overwrite overwrite=%d source=%s\n",
+           slice_current_overwrite(h->core), what);
   fflush(stdout);
   update_scroll(h);
   if (res->ok && slice_quit_requested(h->core)) {
@@ -5207,6 +5210,9 @@ static const char *special_key_token(xkb_keysym_t sym) {
   case XKB_KEY_Delete:
   case XKB_KEY_KP_Delete:
     return "Delete";
+  case XKB_KEY_Insert:
+  case XKB_KEY_KP_Insert:
+    return "Insert";
   case XKB_KEY_Escape:
     return "Escape";
   case XKB_KEY_Home:

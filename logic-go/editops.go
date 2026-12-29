@@ -1808,6 +1808,9 @@ func editInsertSlashCore(core *SliceCore, res *SliceResult, args []string) bool 
 		}
 	}
 	text := strings.Repeat("/", count)
+	if b.Overwrite {
+		return insertTextCore(core, text, res)
+	}
 	return editReplaceActiveSelection(core, res, b, text)
 }
 
@@ -1834,12 +1837,15 @@ func editSelfInsertAndIndentCore(core *SliceCore, res *SliceResult, args []strin
 		failResult(res, "self insert text must be non-empty single line")
 		return false
 	}
-	lo, hi, _ := editActiveSelection(b)
+	lo, hi, sel := editActiveSelection(b)
 	if lo > len(b.Text) {
 		lo = len(b.Text)
 	}
 	if hi > len(b.Text) {
 		hi = len(b.Text)
+	}
+	if !sel && b.Overwrite {
+		hi = overwriteConsumeEnd(b.Text, lo, inserted)
 	}
 	if len(b.Text)-(hi-lo)+len(inserted) > editMaxBytes {
 		failResult(res, "buffer too large for editing command")
@@ -1859,7 +1865,6 @@ func editSelfInsertAndIndentCore(core *SliceCore, res *SliceResult, args []strin
 		return false
 	}
 	leadLen := len(lineContent) - len(trimmed)
-	_, _, sel := editActiveSelection(b)
 	mapMark := func(off int) int {
 		midOff := mapOffsetReplace(off, lo, hi, len(inserted))
 		return mapOffsetReplace(midOff, lineStart, lineStart+leadLen, len(desired))

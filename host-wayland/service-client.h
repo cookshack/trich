@@ -409,6 +409,7 @@ typedef struct {
   char *first_line;
   char *buffer_name;
   int modified;
+  int overwrite;
   int modified_on_disk;
   int has_mark;
   int mark;
@@ -628,6 +629,7 @@ typedef struct {
   int has_buffer;
   char *buffer_name;
   int modified;
+  int overwrite;
   int has_mark;
   int mark;
   int mark_active;

@@ -484,6 +484,7 @@ type SurfaceView struct {
 	Buffer          *viewBuffer        `json:"buffer,omitempty"`
 	Point           *viewPoint         `json:"point,omitempty"`
 	Modified        bool               `json:"modified"`
+	Overwrite       bool               `json:"overwrite,omitempty"`
 	ModifiedOnDisk  bool               `json:"modified_on_disk,omitempty"`
 	External        *externalViewState `json:"external,omitempty"`
 	Listing         *dirListingState   `json:"listing,omitempty"`
@@ -2509,6 +2510,7 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 				sv.Point = &viewPoint{Offset: b.Point, Line: line, Col: col}
 				sv.Cursor = viewCursorState{Kind: "point", Row: line, Col: col, Line: line, Offset: b.Point, X: cx, Y: cy}
 				sv.Modified = b.Modified
+				sv.Overwrite = b.Overwrite
 				sv.ModifiedOnDisk = b.modifiedOnDisk
 				sv.Selection = viewSelectionState{Kind: "none"}
 				if windowed {
@@ -2605,6 +2607,7 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 					sv.Selection = viewSelectionState{Kind: "none"}
 				}
 				sv.Modified = false
+				sv.Overwrite = b != nil && b.Overwrite
 				sv.ModifiedOnDisk = false
 				if windowed {
 					n := out.lineCount()

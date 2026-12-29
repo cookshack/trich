@@ -2299,6 +2299,7 @@ the `editing.go` mark/point region and single-step undo snapshots:
 | `trim` | none | remove whitespace immediately around point on the current line |
 | `sort buffer lines` | none | sort all logical lines in stable ascending bytewise UTF-8 order (CR excluded from compare, CRLF terminators kept with lines); trailing-newline state and empty/duplicate lines preserved; no-op leaves undo/modified untouched |
 | `sort lines` | none | sort exact `mark`..`point` slice lines (orientation normalized; partial first/last lines not expanded), falling back to whole-buffer sort when unmarked or `mark == point`; same stable/CRLF/trailing-newline policy; point/mark map by line identity; one undo step |
+| `toggle overwrite` | none | toggle the active editable buffer's transient overwrite/insert mode (`Insert` key equivalent); emits `overwrite-mode` effect + `buffer.<name>.overwrite` diff, no text/point/mark/undo/modified change; per-buffer runtime state (splits sharing a buffer share mode, newly opened/restored buffers insert), never canonical state or restore; in overwrite mode active selections are replaced by typing; overwrite typing replaces one UTF-8 code point per typed non-newline character at point and inserts at EOL/EOF/CRLF without overwriting line breaks; `type`/paste/yank multi-character text applies the same per-character rule with one undo step and `replace` effect (same-character overwrite is a text no-op while point advances); newline/auto-indent commands insert/replace normally; no buffer -> `event_failed`; read-only role `capability_denied`; focused Dir/Code/read-only `read_only_view` with no seq bump; service view metadata adds `overwrite` on view/buffer/editable surface only when active |
 | `new line` (aliases `new-line`, `newline`) | none | plain `\n` (or `\r\n` when current line/buffer is CRLF), replacing an active selection; no indent/comment continuation |
 | `open line` (alias `open-line`) | none | insert one `\n` at point, or replace the active selection with one `\n`, leaving point at the insertion/selection start before the inserted line break (CodeMirror `splitLine`); active mark collapses to that start, an inactive mark maps through the insert; one undo/modified/replace diff step |
 | `new line and indent` | optional indent width `1..16` or `tab`/`tabs` (default 2 spaces, or one tab when the line leads with a tab) | newline plus indentation: copy current line leading whitespace; brace languages align/smart-indent using the bounded heuristic below; replaces active selection; cursor after inserted indentation |
@@ -2318,10 +2319,11 @@ MiB fail closed (`event_failed`, no mutation). Apply on a read-only role is
 `read_only_view` with no seq bump; shell/compile output buffers accept these
 editing commands through the transient editable output buffer path (todo 154). `scripts`/host hooks and the command table are documented in
 `../host-wayland/README.md`; Go coverage lives in `editops_test.go`,
-`newline_indent_test.go`, and `sortlines_test.go`; headless coverage in
-`test-editops.sh`, `tests/103-newline-indent.sh`, and
-`tests/242-sort-lines.sh`; C/Go sort parity is
-`scenarios/examples/sort-lines.scn` (stages 4/19).
+`newline_indent_test.go`, `sortlines_test.go`, and `overwrite_test.go`;
+headless coverage in `test-editops.sh`, `tests/103-newline-indent.sh`,
+`tests/242-sort-lines.sh`, and `tests/243-overwrite-mode.sh`; C/Go parity is
+`scenarios/examples/sort-lines.scn` and
+`scenarios/examples/overwrite-mode.scn` (stages 4/19).
 
 ### Newline/indent, JsDoc, and self-insert rules and limitations
 

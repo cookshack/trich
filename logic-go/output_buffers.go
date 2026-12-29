@@ -35,6 +35,7 @@ type outputEditSnapshot struct {
 	mark            int
 	markActive      bool
 	modified        bool
+	overwrite       bool
 	streamSuffixLen int
 	undo            []UndoEntry
 	redo            []UndoEntry
@@ -44,7 +45,8 @@ func snapshotOutputBuffer(b *Buffer) outputEditSnapshot {
 	snap := outputEditSnapshot{
 		point: b.Point, hasMark: b.HasMark, mark: b.Mark,
 		markActive: b.MarkActive, modified: b.Modified,
-		text: b.Text, streamSuffixLen: b.StreamSuffixLen,
+		overwrite: b.Overwrite,
+		text:      b.Text, streamSuffixLen: b.StreamSuffixLen,
 	}
 	snap.undo = append([]UndoEntry(nil), b.Undo...)
 	snap.redo = append([]UndoEntry(nil), b.Redo...)
@@ -63,6 +65,7 @@ func restoreOutputBuffer(b *Buffer, snap outputEditSnapshot) {
 	b.Mark = snap.mark
 	b.MarkActive = snap.markActive
 	b.Modified = false
+	b.Overwrite = snap.overwrite
 	b.Transient = true
 	b.StreamSuffixLen = snap.streamSuffixLen
 	b.Undo = snap.undo
