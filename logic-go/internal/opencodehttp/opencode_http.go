@@ -71,6 +71,9 @@ type httpOpenCodeAdapter struct {
 	questionIDs     map[string]bool
 	questionKeys    map[string][]string
 	redactTerms     []string
+	modelLimitsMu   sync.Mutex
+	modelLimitsDone bool
+	modelLimitsBusy bool
 }
 
 type openCodeAdapterDiagnostics struct {
@@ -359,42 +362,81 @@ func (a *httpOpenCodeAdapter) Diagnostics() map[string]any {
 	}
 }
 
-// emitModelLimits publishes the model catalog's context-window limits so the
-// service can show the Code under-bar context percentage without waiting for
-// the user to open the model picker. Best-effort: a missing/503 catalog is
-// ignored and later picker/refresh calls still learn limits normally.
-func (a *httpOpenCodeAdapter) emitModelLimits() {
-	models, err := a.ListModels()
-	if err != nil || len(models) == 0 {
+// maybeLoadModelLimits fetches the model catalog's context-window limits in
+// the background so Code views can show the under-bar context percentage
+// without opening the model picker. A freshly spawned opencode server can
+// publish an empty catalog until plugins/models activate, so an empty/failed
+// answer is retried with bounded backoff and later session events can trigger
+// another pass (matching Bred's cold-catalog lookup).
+func (a *httpOpenCodeAdapter) maybeLoadModelLimits() {
+	a.modelLimitsMu.Lock()
+	if a.modelLimitsDone || a.modelLimitsBusy {
+		a.modelLimitsMu.Unlock()
 		return
 	}
-	rows := make([]any, 0, len(models))
-	for _, m := range models {
-		if m.ContextLimit <= 0 {
-			continue
+	a.modelLimitsBusy = true
+	a.modelLimitsMu.Unlock()
+	go a.loadModelLimitsWithRetry()
+}
+
+func (a *httpOpenCodeAdapter) loadModelLimitsWithRetry() {
+	backoff := 150 * time.Millisecond
+	for attempt := 0; attempt < 6; attempt++ {
+		select {
+		case <-a.stopCh:
+			a.modelLimitsMu.Lock()
+			a.modelLimitsBusy = false
+			a.modelLimitsMu.Unlock()
+			return
+		default:
 		}
-		rows = append(rows, map[string]any{
-			"id":            m.ID,
-			"model_id":      m.ModelID,
-			"provider_id":   m.ProviderID,
-			"context_limit": m.ContextLimit,
-		})
-		if len(rows) >= ocmodel.MaxOpenCodeModels {
+		models, err := a.ListModels()
+		if err == nil && len(models) > 0 {
+			rows := make([]any, 0, len(models))
+			for _, m := range models {
+				if m.ContextLimit <= 0 {
+					continue
+				}
+				rows = append(rows, map[string]any{
+					"id":            m.ID,
+					"model_id":      m.ModelID,
+					"provider_id":   m.ProviderID,
+					"context_limit": m.ContextLimit,
+				})
+				if len(rows) >= ocmodel.MaxOpenCodeModels {
+					break
+				}
+			}
+			a.modelLimitsMu.Lock()
+			a.modelLimitsBusy = false
+			if len(rows) > 0 {
+				a.modelLimitsDone = true
+			}
+			a.modelLimitsMu.Unlock()
+			if len(rows) > 0 {
+				select {
+				case <-a.stopCh:
+					return
+				default:
+				}
+				a.sendEvent(ocmodel.OpenCodeEvent{
+					Type: "adapter.model_limits",
+					Data: map[string]any{"models": rows},
+				})
+				return
+			}
+		}
+		if attempt == 5 || !a.sleepOrStop(backoff) {
 			break
 		}
+		backoff *= 2
+		if backoff > 2*time.Second {
+			backoff = 2 * time.Second
+		}
 	}
-	if len(rows) == 0 {
-		return
-	}
-	select {
-	case <-a.stopCh:
-		return
-	default:
-	}
-	a.sendEvent(ocmodel.OpenCodeEvent{
-		Type: "adapter.model_limits",
-		Data: map[string]any{"models": rows},
-	})
+	a.modelLimitsMu.Lock()
+	a.modelLimitsBusy = false
+	a.modelLimitsMu.Unlock()
 }
 
 func (a *httpOpenCodeAdapter) Start(emit func(ocmodel.OpenCodeEvent)) {
@@ -405,7 +447,7 @@ func (a *httpOpenCodeAdapter) Start(emit func(ocmodel.OpenCodeEvent)) {
 		d.State = "discovering"
 		d.SSEState = "connecting"
 	})
-	go a.emitModelLimits()
+	a.maybeLoadModelLimits()
 	go a.streamEvents()
 	go a.discover()
 }
@@ -437,7 +479,7 @@ func (a *httpOpenCodeAdapter) StartRestored(sessions []string, emit func(ocmodel
 		d.State = "restoring"
 		d.SSEState = "connecting"
 	})
-	go a.emitModelLimits()
+	a.maybeLoadModelLimits()
 	go a.runRestored(sessions)
 }
 
@@ -514,6 +556,12 @@ func (a *httpOpenCodeAdapter) noteEventKind(ev ocmodel.OpenCodeEvent) {
 
 func (a *httpOpenCodeAdapter) sendEvent(ev ocmodel.OpenCodeEvent) {
 	a.noteEventKind(ev)
+	switch ev.Type {
+	case "session.created", "session.updated", "session.model.selected",
+		"session.step.ended", "session.execution.started", "session.status",
+		"session.idle":
+		a.maybeLoadModelLimits()
+	}
 	a.emitMu.Lock()
 	fn := a.emit
 	a.emitMu.Unlock()

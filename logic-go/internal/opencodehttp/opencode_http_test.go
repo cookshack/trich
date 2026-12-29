@@ -461,7 +461,7 @@ func TestHTTPAdapterStartEmitsModelLimits(t *testing.T) {
 	defer server.Close()
 
 	a, err := newHTTPOpenCodeAdapterWithRawToken(
-		server.URL, "http-limits", token, t.TempDir(), nil, 0, 0)
+		server.URL, "http-limits", token, t.TempDir(), nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -490,6 +490,72 @@ func TestHTTPAdapterStartEmitsModelLimits(t *testing.T) {
 			return
 		case <-deadline:
 			t.Fatal("timed out waiting for adapter.model_limits event")
+		}
+	}
+}
+
+func TestHTTPAdapterRetriesColdModelCatalog(t *testing.T) {
+	const token = "model-cold-secret"
+	var mu sync.Mutex
+	modelCalls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/model":
+			mu.Lock()
+			modelCalls++
+			call := modelCalls
+			mu.Unlock()
+			if call == 1 {
+				_, _ = w.Write([]byte(`{"data":[]}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":[{"id":"test-model","modelID":"test-model","providerID":"goat","limit":{"context":240}}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	a, err := newHTTPOpenCodeAdapterWithRawToken(
+		server.URL, "http-cold", token, t.TempDir(), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	events := make(chan ocmodel.OpenCodeEvent, 32)
+	a.Start(func(ev ocmodel.OpenCodeEvent) {
+		events <- ev
+	})
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case ev := <-events:
+			if ev.Type != "adapter.model_limits" {
+				continue
+			}
+			arr, _ := ev.Data["models"].([]any)
+			if len(arr) != 1 {
+				t.Fatalf("cold retry model limits rows = %#v", arr)
+			}
+			row, _ := arr[0].(map[string]any)
+			if ocmodel.GetStr(row, "provider_id") != "goat" ||
+				ocmodel.GetStr(row, "id") != "test-model" ||
+				ocmodel.GetInt(row, "context_limit") != 240 {
+				t.Fatalf("cold retry model limits row mismatch: %#v", row)
+			}
+			mu.Lock()
+			calls := modelCalls
+			mu.Unlock()
+			if calls < 2 {
+				t.Fatalf("cold catalog was not retried: calls=%d", calls)
+			}
+			return
+		case <-deadline:
+			t.Fatal("timed out waiting for retried adapter.model_limits event")
 		}
 	}
 }
