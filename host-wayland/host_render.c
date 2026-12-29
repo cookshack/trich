@@ -16688,6 +16688,23 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                 md_nsyntax, line_text, text_x0, baseline, text_x0, body_y0,
                 text_x1, content_bottom, code_scroll_x, pal->text_primary,
                 alt_bg);
+            if (code_row->code_label && code_row->code_label[0] &&
+                code_row->code_block && code_row->block_cols > 0) {
+              const char *label = code_row->code_label;
+              int lcols = display_width_segment(label, strlen(label), NULL);
+              int bx1 = text_x0 + (int)llround((double)code_row->block_cols *
+                                               h->cell_w);
+              double lx;
+
+              if (bx1 > text_x1)
+                bx1 = text_x1;
+              lx = (double)bx1 - (double)lcols * h->cell_w;
+              if (lx < (double)text_x0)
+                lx = (double)text_x0;
+              draw_text_run(h, b, label, strlen(label), lx, baseline, text_x0,
+                            body_y0, text_x1, content_bottom,
+                            pal->syntax[SYN_CONSTANT], 0);
+            }
           }
           else if (outline_colored)
             draw_expanded_line_colored(h, b, line_text, line_len,
@@ -20097,6 +20114,7 @@ uint64_t host_view_visual_hash(const Host *h) {
 
         ph = host_visual_hash_str(ph, host_code_line_kind(ae, li));
         ph = host_visual_hash_str(ph, sr ? sr->code_lang : NULL);
+        ph = host_visual_hash_str(ph, sr ? sr->code_label : NULL);
         ph = host_visual_hash_i64(ph, sr ? sr->code_block : 0);
         ph = host_visual_hash_i64(ph, sr ? sr->block_cols : 0);
         ph = host_visual_hash_i64(ph, sr ? sr->code_pad_cols : 0);
@@ -21341,6 +21359,7 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
           rh = host_visual_hash_str(rh, host_code_line_kind(ae, li));
           rh = host_visual_hash_str(rh, cr ? cr->tool_details : NULL);
           rh = host_visual_hash_str(rh, cr ? cr->code_lang : NULL);
+          rh = host_visual_hash_str(rh, cr ? cr->code_label : NULL);
           rh = host_visual_hash_i64(rh, cr ? cr->code_block : 0);
           rh = host_visual_hash_i64(rh, cr ? cr->block_cols : 0);
           rh = host_visual_hash_i64(rh, cr ? cr->code_pad_cols : 0);

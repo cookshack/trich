@@ -1187,10 +1187,11 @@ external-stream surface aliases), not separate hardcoded protocol kinds; adding
 one does not change layout/focus/role rules. External rows may also carry
 additive optional `spans[]` (`{start,end,style}` byte offsets into `text`,
 using the same bounded Markdown style tokens as rendered Markdown views),
-`links[]` (`{start,end,href,kind,text}`), `code_lang`, and
-`code_block`/`block_cols`/`code_pad_cols` (row-wide alternate fill, Markdown
-indent pad kept outside the fill, and optional language label) for styled Code
-assistant text and web-tool Markdown results; rows without
+`links[]` (`{start,end,href,kind,text}`), `code_lang`, `code_label` (right-
+aligned language tag overlaid on the first code line), and
+`code_block`/`block_cols`/`code_pad_cols` (row-wide alternate fill and Markdown
+indent pad kept outside the fill) for styled Code assistant text and web-tool
+Markdown results; rows without
 these fields keep the plain text/cells contract, and the raw message/output
 remains in `external.parts[]`. Layout/workspace and context/domain
 objects live in `layout` and `domain`:

@@ -560,6 +560,7 @@ type viewRowItem struct {
 	Spans       []viewRowSpan    `json:"spans,omitempty"`
 	Links       []viewRowLink    `json:"links,omitempty"`
 	CodeLang    string           `json:"code_lang,omitempty"`
+	CodeLabel   string           `json:"code_label,omitempty"`
 	CodeBlock   bool             `json:"code_block,omitempty"`
 	BlockCols   int              `json:"block_cols,omitempty"`
 	CodePadCols int              `json:"code_pad_cols,omitempty"`

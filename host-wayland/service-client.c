@@ -622,6 +622,7 @@ static void row_clear(ServiceRow *r) {
   free(r->text);
   free(r->tool_details);
   free(r->code_lang);
+  free(r->code_label);
   for (i = 0; i < r->n_cells; i++) {
     free(r->cells[i].text);
     free(r->cells[i].kind);
@@ -1460,6 +1461,7 @@ static void parse_view_rows(ServiceViewEntry *e, const JVal *rows) {
     r->pending = jbool(o, "pending", 0);
     r->tool_details = dup_json_str(o, "tool_details");
     r->code_lang = dup_json_str(o, "code_lang");
+    r->code_label = dup_json_str(o, "code_label");
     r->code_block = jbool(o, "code_block", 0);
     r->block_cols = (int)jint(o, "block_cols", 0);
     r->code_pad_cols = (int)jint(o, "code_pad_cols", 0);
