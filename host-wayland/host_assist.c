@@ -2129,20 +2129,6 @@ static void assist_build_code(Host *h, HostAssist *a, const ServiceView *v,
   }
   assist_clean_copy(e->session_id, buf, sizeof(buf));
   assist_addf(a, HOST_ASSIST_LINE_TEXT, "Session: %s", buf[0] ? buf : "-");
-  if ((e->lane && e->lane[0]) || (e->lane_kind && e->lane_kind[0])) {
-    char lane[128];
-
-    assist_clean_copy(e->lane && e->lane[0] ? e->lane : e->lane_kind,
-                      lane, sizeof(lane));
-    if (e->lane && e->lane[0] && e->lane_kind && e->lane_kind[0]) {
-      char lkind[64];
-
-      assist_clean_copy(e->lane_kind, lkind, sizeof(lkind));
-      assist_addf(a, HOST_ASSIST_LINE_TEXT, "Lane: %s (%s)", lane, lkind);
-    }
-    else
-      assist_addf(a, HOST_ASSIST_LINE_TEXT, "Lane: %s", lane);
-  }
   status = e->status && e->status[0] ? e->status
            : ((e->error && e->error[0]) ? "error" : "idle");
   {
@@ -3372,7 +3358,7 @@ static void assist_draw_footer_line(Host *h, ShmBuffer *b, HostAssist *a,
   else if (ln->kind == HOST_ASSIST_LINE_DIM)
     base = pal->text_dim;
   else if (ln->current) {
-    base = pal->text_emph;
+    base = pal->pane_focus_border;
     bold = 1;
   }
   for (i = 0; i < a->n_cells; i++) {
@@ -3464,7 +3450,7 @@ static void assist_draw_content_text_range(Host *h, ShmBuffer *b,
   else if (ln->kind == HOST_ASSIST_LINE_DIM)
     base = pal->text_dim;
   else if (ln->current) {
-    base = pal->text_emph;
+    base = pal->pane_focus_border;
     bold = 1;
   }
   if ((ln->kind == HOST_ASSIST_LINE_HEADER || ln->current) &&
@@ -3528,7 +3514,7 @@ static void assist_draw_content_cell(Host *h, ShmBuffer *b,
   else if (c->style == HOST_ASSIST_CELL_CODE_FILTER_OFF)
     color = pal->text_dim;
   else if (c->style == HOST_ASSIST_CELL_LANE_STATE)
-    color = ln && ln->current ? pal->text_emph : pal->text_primary;
+    color = ln && ln->current ? pal->pane_focus_border : pal->text_primary;
   else {
     color = pal->dir_link;
     bold = 1;

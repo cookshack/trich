@@ -1995,9 +1995,9 @@ and the under-bar status model name so build/plan and model identifiers stand
 out, while dates keep their role accent and the status OK/busy glyph its
 status colour. Agent/model/variant picker selection uses the row fill plus
 `text_emph` colour without a `"> "` row prefix; Assist active Code
-subagent/subsession lane rows emphasise the leading `@agent`/`Main` name in
-`text_emph` while keeping the description in `text_primary` (Bred
-`.assist-subagent-current`), with no `"> "` row prefix. The Code under-bar
+subagent/subsession lane rows emphasise the leading `@agent`/`Main` name and
+state mark in the focused-pane blue (`pane_focus_border`) while keeping the
+description in `text_primary`, with no `"> "` row prefix. The Code under-bar
 status/model row keeps normal
 buffer size and adds Bred's right-aligned token/context strip (`T:<tokens>`,
 `T:<tokens> <pct>%`, or `0%` when a context limit is known) from additive
@@ -7464,6 +7464,10 @@ sections/scroll refresh emits no new `window_request` ops or subprocesses
   redundant `Session` heading, `Title` row, and
   agent/model/status/session-count/prompt metadata rows are omitted.
   `Code Sessions` is shown only in Dir Assist, not in Code buffers;
+  The active lane's leading name and state mark use the focused-pane blue
+  (`pane_focus_border`) instead of `text_emph`; the redundant `Lane:` metadata
+  row is omitted because the highlighted Main/Subagents/Subsessions row already
+  shows which lane is active.
   `Subagents`/`Subsessions` stay always-drawn even when empty. Lane rows show
   bounded `@agent title` with Bred's right-aligned state icon (`◌` running,
   `✔` done, `✘` error, `▪` stopped) in place of a bracketed status word; the
