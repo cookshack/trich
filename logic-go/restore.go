@@ -3039,7 +3039,8 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 			}
 			if rec.Surface == "" {
 				rec.Surface = shellSurfaceShell
-			} else if rec.Surface != shellSurfaceShell && rec.Surface != shellSurfaceCompile {
+			} else if rec.Surface != shellSurfaceShell && rec.Surface != shellSurfaceCompile &&
+				!isAptSurface(rec.Surface) {
 				rec.Surface = shellSurfaceShell
 				repairViewField("output_surface_default")
 			}

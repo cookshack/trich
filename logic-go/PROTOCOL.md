@@ -489,6 +489,7 @@ to `edit`). A stdio connection keeps M3-T1 strict role behavior: requested
 | `lifecycle` (`status`, `quit`) | denied | denied | yes |
 | top-level `quit` | denied | denied | yes |
 | `docker` (list/details/cancel; host-window `docker` capability; stop deferred) | denied | yes (host window) | yes (host window) |
+| `apt` (search/info/contents/install/remove; host-window `apt` capability; fixed argv-only helpers) | denied | yes (host window) | yes (host window) |
 | reserved top-level `resize`, `set-point`, `scroll`, `attach`, `detach`, `propose` | `not_implemented` | `not_implemented` | `not_implemented` |
 
 Notes:
@@ -642,11 +643,15 @@ Success response:
                  "external-stream","listing","semantic-ops","opencode-adapter",
                  "code-config","restore","attention","dir-watch","view-window-v1",
                  "view-only-events","view-range","view-point","man","vc","vc-cancel",
-                 "symbol-navigation","builtin-buffers","docker"],
+                 "symbol-navigation","builtin-buffers","docker","apt"],
  "denied_capabilities":["shell","lsp","clipboard"],
  "docker_access":{"granted":false,"actions":["list","details","cancel"],
                   "stop":{"granted":false,"policy":"deferred",
                           "reason":"owner_approval_required"}},
+ "apt_access":{"granted":false,
+               "actions":["search","info","contents","install","remove"],
+               "mutating_actions":["install","remove"],
+               "host_window_only":true},
  "surface_kinds":["editable","external-stream","listing"],
  "view_schema":1,
  "reserved_ops":["resize","set-point","scroll","attach","detach","propose"],
@@ -677,7 +682,11 @@ additive todo 098)" below. `hello` additionally advertises the additive
 `"docker"` to `negotiated_capabilities` iff requested and granted, and always
 returns additive `docker_access` (`granted`, `actions`, deferred `stop`
 policy); see "Docker container service backend (`docker`, additive todo 135)"
-below.
+below. `hello` likewise advertises the additive `apt` capability, accepts
+`"apt"` in `capabilities`, adds it to `negotiated_capabilities` iff requested
+and granted, and returns additive `apt_access`
+(`granted`/`actions`/`mutating_actions`/`host_window_only`); see "Native Apt
+browser service backend (`apt`, additive)" below.
 
 ## Opt-in LSP provider (todo 069)
 
@@ -839,6 +848,7 @@ for a future omnisearch queue are specified in
 | `man` | read-only | no | `page` (safe lowercase token string), optional `section` (1..9 with optional lowercase suffix, string or int), optional `timeout_ms` (1..30000, default 5000) | Bounded async read-only system man page render via `man -w`/`man -Tutf8 -P cat` (separate args, no shell): returns structured plain text/lines/title/section/path/sections/links plus caps/status flags (`ok:true` for ok/timed_out/cancelled); structured `invalid_request`/`not_found`/`man_ambiguous`/`man_failed` errors; never bumps `seq`, publishes events, mutates buffers/views, or persists to restore. |
 | `man-cancel` | read-only | no | optional `man_id` (assigned `man-N`) or `request_id` (original request id, string or number); neither cancels all in-flight reads for this client | Cancel matching running `man` reads owned by the calling client; responds `{ok,cancelled,cancelled_count,man_ids}`; unknown explicit target returns `not_found`; the cancelled read still receives one `ok:true` response with `cancelled:true,status:"cancelled"`. |
 | `docker` | edit (host-window `docker` capability) | no (read-only; stop deferred) | `action?` (`list` default, `details`, `stop`, `cancel`), `container?`/`container_id?` (strict 1..64 byte `[A-Za-z0-9][A-Za-z0-9_.-]*` ref for details/stop), `timeout_ms?` (1..30000, default 5000), `docker_id?`/`request_id?` for cancel | Additive host-window-only bounded Docker container service backend for Bred Containers/Details (companion host UI todo 136). List uses exact `ps --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}'`; details uses `ps --no-trunc --filter id=<ref> --format` seven Bred fields; stop validates ref then always returns deferred `capability_denied` (`capability:"docker-stop"`, `policy:"deferred"`, `reason:"owner_approval_required"`, `no_mutation:true`, no runtime invocation/mutation) pending owner approval; cancel kills matching running runtime process groups. No shell/no user args/formats/filters; filtered non-secret env; stdout 256 KiB/stderr 8 KiB never returned, rows <=256, columns sanitized/redacted/bounded; reuses `--opencode-runtime-kind auto|docker|podman`; structured `invalid_request`/`invalid_container`/`not_found`/`capability_denied`/`runtime_unavailable`/`docker_unavailable`/`event_failed`; async off-loop max 4 jobs; no `seq` bump/events/views/restore/state mutation; never logs/returns container rows/secrets/env/raw stderr. See "Docker container service backend (`docker`, additive todo 135)" below. |
+| `apt` | edit (host-window `apt` capability) | yes (creates/reuses transient `output` view; no file/system mutation on read actions) | `action?` (`search` default, `info`, `contents`, `install`, `remove`), `term?` (search term 1..128 printable bytes for `search`), `package?` (strict 1..128 byte apt package name; alias `name`; required for info/contents/install/remove), `timeout_ms?` (1..300000, default 30000), `open_in?:"current"\|"split"` (default current), `orientation?:"vertical"\|"horizontal"` (default vertical) | Additive host-window-only Apt browser backend (native host keys/commands/open-file routing). Fixed argv-only commands, no shell: `apt-cache search <term>`, `apt-cache show <pkg>`, `dpkg --listfiles <pkg>`, `sudo -n apt-get install --yes <pkg>`, `sudo -n apt-get remove --yes <pkg>`. Creates/reuses editable transient `output` views with surfaces `apt-search`/`apt-info`/`apt-contents`/`apt-install`/`apt-remove` and titles `Apt Search Result: <term>` / `Apt Info: <pkg>` / `Apt Contents: <pkg>` / `Apt Install: <pkg>` / `Apt Remove: <pkg>` (empty output starts at point line 0; no `$` echo line), placing in the active pane or split; reuses same surface+subject idle view and rejects running duplicate `event_failed`; max 4 concurrent output jobs. Filtered non-secret child env (PATH/HOME/USER/LOGNAME/TMPDIR/TZ plus fixed `LC_ALL=C`/`LANG=C`/`DEBIAN_FRONTEND=noninteractive`/`APT_LISTCHANGES_FRONTEND=none`/`NEEDRESTART_SUSPEND=1`), 64 KiB capped output, process-group timeout/cancel/shutdown (`shell-interrupt` cancels), ANSI/control stripped and capability token redacted from apt output. Structured `invalid_request` reasons (`missing_search_term`/`empty_search_term`/`invalid_search_term`/`missing_package`/`invalid_package`/`invalid_action`), `capability_denied` (`capability:"apt"`, `reason:"capability_required"|"host_window_required"`, `no_mutation:true`), `event_failed`; no shell re-run of apt subjects (`shell-run action:"rerun"` rejects apt views); errors never bump `seq`/create views/change files; successful request bumps `seq`/publishes and returns `action`/`surface`/`view`/`view_id`/`apt` metadata. Restore preserves only apt surface identity/generic title with cleared transient output/command/no rerun. See "Native Apt browser service backend (`apt`, additive)" below. |
 | `vc` | read-only (except edit/command `apply`) | yes for `apply` only | `action` (`info`/`status`/`log`/`diff`/`show`/`apply`), optional `path` (work-relative, absolute, `..`, or symlink path attempt; default active view target: editable file parent/repo, Dir listing path, Code worktree, output cwd, markdown source, else workspace root), optional `mode` (`head`/`unstaged`/`staged`, diff default `head`), optional `scope` (`file` default, `worktree`/`all`, `branch`; `commit` accepted for show; diff/show only), optional `untracked` bool (diff default true), optional `commit` (safe ref/hash, show only, default `HEAD`), optional `format` (`full` default or `one-line`, log only), optional `search` (bounded `-S` pickaxe term, 1..128 printable bytes, log only, never echoed/logged), optional `range` (safe ref or `A..B`/`A...B` range, <=128 bytes, log only; e.g. `main..HEAD`), optional `limit` (log commits 1..500; omitted = all commits up to the 500-commit/256KiB/4000-line safety cap, explicit value caps and sets `truncated` with a marker), optional `timeout_ms` (1..30000, default 5000), optional `base_seq` | Bounded async read-only VC/Git read via argv-exec `git` (no shell; filtered env; `--no-pager --no-ext-diff --no-textconv --no-color`; bounded process group). `info` returns repository branch/HEAD/upstream/detached/no_head/dirty summary, staged/unstaged/untracked/conflicted counts, and configured remote **name** only (never remote URLs/userinfo/credentials); `status` returns branch + changed files with index/worktree status codes and state (`staged`/`unstaged`/`staged+unstaged`/`untracked`/`conflicted`); `log` returns full (default) or one-line bounded commit data + pre-rendered log rows or status `no_head`: `commits[]` (`hash`, `full_hash`, `author`, `date`, `subject`, plus full-only bounded `refs`, `body_lines[]` and `body_truncated`), `log_lines[]` (`kind` in `commit-hash`/`refs`/`author`/`date`/`blank`/`subject`/`body`/`separator`/`oneline`/`truncated`, bounded `text`, `commit` index or -1), parallel `lines[]`/`line_kinds[]`, `format`, `search` bool, `range`, bounded by 500 commits, 256 KiB output, 4000 rows/512 bytes per row, 32 body lines/200 bytes each with visible truncation marker; `diff` returns bounded unified diff lines + parallel `line_kinds`, hunks with old/new ranges (`old_start`/`old_lines`/`new_start`/`new_lines`), `header`, `line`, `open_line`, `original_line`, and `action:"open-file"`, plus `binary`/`large`/`empty`/`truncated` flags and a bounded truncation marker. `scope:"file"` preserves single-file/subtree explicit behavior; `scope:"worktree"` (plain `vc equal`) diffs unstaged tracked files (worktree vs index, staged-only excluded) plus non-ignored untracked files with large-untracked skip notes and complete-file truncation; `scope:"branch"` (universal-argument equal) diffs working tree against `merge-base origin/main HEAD` with index fallback; `show` returns a bounded commit patch (`git show --no-prefix`) for `<`/`>` log navigation. Additive fields `scope`, `commit`, `commit_short`, `base`, `format`, `search`, `range`, `applied`, `reverse`, `log_lines`, `log_line_count`, `untracked_skipped`, per-hunk `path`, per-file `hunks`/`binary`/`large`, and `limits.max_tree_output_bytes`/`limits.max_untracked_bytes`/`limits.max_apply_bytes`/`limits.max_log_lines`/`limits.max_commit_body_lines`/`limits.max_search_bytes`/`limits.max_range_bytes`. `apply` is a bounded single-hunk mutation (`hunk`/`old_start`/`new_start`/`reverse`) available to edit/command roles; reconstructs a fresh diff for the path/scope, returns `already_applied` on reverse-check success, rejects `stale_hunk`/`unsaved_buffer`/`apply_failed` with `no_mutation:true`; read-only remains `capability_denied`; other mutations remain unsupported. Runs off the serialized loop with 4-job bound; structured errors `invalid_request`/`invalid_path`/`not_repository`/`outside_repository`/`not_found` (show missing commit)/`vc_failed`/`git_unavailable`/`event_failed`; git stderr/raw file contents/remote URLs/credentials/token and invalid search/range values are never logged or returned in errors; search terms are never echoed in responses or logs (only `search:true`). Never bumps `seq`, publishes events, mutates Git/buffers/views/files, or persists to restore. Read-only role allowed for read actions and denied `apply`; other mutating actions (`revert`/`stage`/`unstage`/`commit`/`reset`/`push`/`pull`/`stash`/`checkout`/`branch`/`merge`) return `capability_denied` for read-only and `unsupported` (`no_mutation:true`) for edit/command. Stale `base_seq` returns `conflict` with no job. |
 | `vc-cancel` | read-only | no | optional `vc_id` (assigned `vc-N`) or `request_id` (original request id, string or number); neither cancels all in-flight `vc` jobs for this client | Cancel matching running `vc` requests owned by the calling client; responds `{ok,cancelled,cancelled_count,vc_ids}`; unknown explicit target returns `not_found`; the cancelled original request still receives one `ok:true` response with `cancelled:true,status:"cancelled"` after the git process group is killed. |
 | `builtin` | edit | yes (`open`/`focus`/`select`) | `action` (`open` default, `focus`, `select`); for open/focus: `surface` (canonical built-in surface token, also accepted as `builtin`), optional `open_in:"current"\|"split"`, `orientation:"vertical"\|"horizontal"`, `replace?` bool; for select: target `view` or `surface` (default focused built-in), optional bounded `cursor` (0..1000000), `selected` (<=128 bytes control-free string), `line_count` (0..1000000), `base_seq` | Additive todo 098 persistent built-in surface lifecycle op. Opens/focuses the singleton service-owned record for `surface` in `about, options, samples, man, buffers, describe, describe-command, describe-bindings, messages, vc, search, test-buf, code-sessions` (`describe-buffer`/`describe-cmd` aliases normalize) with `kind:"builtin"`, canonical title/mode `"read-only"`/restore policy metadata; re-running reuses/focuses the existing record (never duplicates) preserving live per-view selection state and per-pane scroll; `open_in:"split"` duplicates the same view ID into a new pane with independent pane scroll; `replace:true` replaces the active pane's view (keeping the previous view in the MRU ring). `select` updates live-only bounded cursor/selected/line_count state (`changed:false`, no seq/publish when unchanged). Returns `ok, action, surface, kind, title, mode, restore_policy, view_id, created, reused, focus, pane, builtin:{surface,mode,restore_policy,cursor,selected?,line_count?}, view`; structured errors `invalid_request`/`builtin_not_found`/`view_not_found`/`event_failed`/`conflict`/`capability_denied` with `no_mutation:true` (no seq/event on errors). Host-rendered content is never stored/returned by the service (host slice 118). |
@@ -3019,6 +3029,63 @@ samples for host 136 live in `fixtures/docker/contract-samples.jsonl` and
   denial, sanitization/redaction, caps/truncation, timeout/cancel/process
   group cleanup, unavailable/fallback, capability/role denials, deferred stop,
   no mutation and secret/log non-leak.
+
+
+## Native Apt browser service backend (`apt`, additive)
+
+The additive `apt` op backs the native host Apt browser matching Bred
+`js/apt.mjs` user-visible behavior without exposing a shell:
+
+- **Capability/roles:** `hello` advertises `"apt"`, accepts `"apt"` in
+  `capabilities`, adds it to `negotiated_capabilities` iff requested and
+  granted, and always returns `apt_access:{granted,actions:["search","info",
+  "contents","install","remove"],mutating_actions:["install","remove"],
+  host_window_only:true}`. Grant requires edit/command role and a host-window
+  connection (stdio, or socket that presented the service `host_token` as
+  `hello.host_token`); read-only roles/agents/containers are denied
+  (`capability_denied`, `capability:"apt"`, `no_mutation:true`, no `seq`).
+  `install`/`remove` are host-window system mutations via fixed argv
+  `sudo -n apt-get install|remove --yes <pkg>` with no shell and filtered env;
+  host launch uses the default edit-role window connection with the instance
+  host token.
+- **Actions/fields:** `action` defaults to `search`; supported actions are
+  `search` (`term` required, trimmed non-empty printable <=128 bytes, no
+  leading `-`/NUL/control), `info` (`apt-cache show`), `contents`
+  (`dpkg --listfiles`), `install`/`remove` (`sudo -n apt-get ... --yes`);
+  package actions accept `package` (or alias `name`), strict
+  `[A-Za-z0-9][A-Za-z0-9+._:-]{0,127}` with no `..`. Optional `timeout_ms`
+  (1..300000, default 30000), `open_in:"current"|"split"` (default current),
+  `orientation:"vertical"|"horizontal"` (default vertical). Missing/empty/
+  invalid terms or packages return structured `invalid_request` with reasons
+  `missing_search_term`/`empty_search_term`/`invalid_search_term`/
+  `missing_package`/`invalid_package`/`invalid_action`, no view/seq change.
+- **Output views:** Each request creates/reuses an editable transient
+  `output` view (`surface` one of `apt-search`/`apt-info`/`apt-contents`/
+  `apt-install`/`apt-remove`, title `Apt Search Result: <term>` / `Apt Info:
+  <pkg>` / `Apt Contents: <pkg>` / `Apt Install: <pkg>` / `Apt Remove: <pkg>`),
+  placed in the active pane or a new split (`open_in:"split"` focuses the new
+  pane and leaves the source pane intact). Output starts empty at point line 0
+  (Bred `afterEndPoint`-style, no echoed command line); same surface+subject
+  idle view is reused, a running duplicate returns `event_failed` "Command
+  already running", and at most 4 output jobs run concurrently. Successful
+  requests `seq++`/publish and return `ok/action/surface/view/view_id/apt`;
+  canonical `.state`/`.frame` remain core-buffer-only and unchanged.
+- **Bounds/security:** argv-only fixed executables (no shell, no user flags/
+  formats), filtered non-secret child env (PATH/HOME/USER/LOGNAME/TMPDIR/TZ
+  plus fixed `LC_ALL=C`, `LANG=C`, `DEBIAN_FRONTEND=noninteractive`,
+  `APT_LISTCHANGES_FRONTEND=none`, `NEEDRESTART_SUSPEND=1`), 64 KiB output cap,
+  process-group timeout/cancel (`shell-interrupt`/`close-buffer`/shutdown),
+  ANSI/control stripped and auth token redacted from apt output chunks.
+  `shell-run action:"rerun"` rejects apt views so subjects are never
+  re-executed through `/bin/sh`. Restore preserves apt output-view
+  surface/identity with generic title only, clearing command/output/text and
+  rejecting rerun. No secrets/tokens/raw env are persisted or logged.
+- **Coverage:** `logic-go/apt_test.go` covers capability/role matrix,
+  missing/empty/invalid inputs, exact fixed argv + filtered env (fake
+  `apt-cache`/`dpkg`/`sudo`), output view reuse/split placement, titles/
+  surfaces/point, timeout/cancel/concurrency/duplicate conflicts, ANSI/token
+  sanitization, shell-run rerun rejection, canonical stability and
+  restore-clears-transient-output.
 
 ## Rendered Markdown view (`markdown`, `markdown-link`, additive todo 076)
 

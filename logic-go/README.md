@@ -1684,6 +1684,42 @@ no view/restore/state mutation, and no secret/env/raw-stderr leak. Covered by
 `docker_test.go` (fake-runtime fixture tests) and `docker-check.mjs` (stage
 61). `stop_failed` is reserved for a future approved stop path.
 
+### Native Apt browser service backend (`apt`, additive)
+
+Additive host-window `apt` op backing the native host Apt browser (Bred
+`js/apt.mjs` behavior): `hello` advertises `"apt"` and returns
+`apt_access:{granted,actions:["search","info","contents","install","remove"],
+mutating_actions:["install","remove"],host_window_only:true}` only for
+edit/command host-window connections (stdio, or socket with the instance host
+token as `hello.host_token`); read-only/agent/container clients are denied
+`capability_denied` with `no_mutation:true`. Actions run fixed argv-only
+commands with no shell and a filtered non-secret env (`LC_ALL=C`, `LANG=C`,
+`DEBIAN_FRONTEND=noninteractive`, etc; `PATH` preserved for helper lookup):
+`search` -> `apt-cache search <term>`, `info` -> `apt-cache show <pkg>`,
+`contents` -> `dpkg --listfiles <pkg>`, `install`/`remove` ->
+`sudo -n apt-get install|remove --yes <pkg>`. Terms/packages are strictly
+validated (non-empty printable term <=128 bytes no leading `-`;
+`[A-Za-z0-9][A-Za-z0-9+._:-]{0,127}` package no `..`); missing/empty/invalid
+inputs return structured `invalid_request` with reasons
+`missing_search_term`/`empty_search_term`/`invalid_search_term`/
+`missing_package`/`invalid_package`/`invalid_action` and no view/seq mutation.
+
+Requests create/reuse editable transient `output` views with surfaces
+`apt-search`/`apt-info`/`apt-contents`/`apt-install`/`apt-remove` and titles
+`Apt Search Result: <term>` / `Apt Info: <pkg>` / `Apt Contents: <pkg>` /
+`Apt Install: <pkg>` / `Apt Remove: <pkg>` (empty output at point line 0, no
+echoed `$` line; same surface+subject idle view reuse; running duplicate
+`event_failed`; max 4 concurrent output jobs; `open_in:"split"` places in a
+new focused pane preserving the source pane). Output is capped at 64 KiB,
+process-group killed on timeout/cancel/shutdown (`shell-interrupt` cancels),
+ANSI/control-stripped and auth-token-redacted; `shell-run action:"rerun"`
+rejects apt views. Successful requests bump `seq`/publish and return
+`action/surface/view/view_id/apt`; canonical `.state`/`.frame` remain
+unchanged. Restore keeps apt surface/title identity only and clears transient
+output/command. Covered by `apt_test.go` (capability/role matrix, validation,
+exact argv + env fixtures, reuse/split, timeout/cancel/concurrency,
+sanitization, rerun rejection, restore and token/non-leak checks).
+
 ## Test runtime phase-2 results (todo 088 / 093)
 
 Phase-2 runtime results (todo 088; full evidence, commands and load context in

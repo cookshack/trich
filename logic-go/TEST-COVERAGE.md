@@ -42,6 +42,25 @@ additive `mode`, `jobs` and `selected_count` fields; full runs still emit all
 emit rows for the selected stages and set `counts.unrun=54-rows.length`, with
 path/token-free stage names.
 
+## Native Apt browser Go tests (`apt_test.go`, stage 2)
+
+`TestAptCapabilitiesRolesAndValidation` covers the `apt` hello capability
+request/grant matrix (stdio/socket edit/command vs read-only/no-token),
+structured missing/empty/invalid search-term and package validation reasons,
+no view/seq mutation on errors, and fixed-argv validation. `TestAptSearchResultViewEnvOutputAndSanitize`
+uses fake `apt-cache`/`dpkg`/`sudo` helpers to assert exact argv, filtered child
+env (no secret/token vars; `LC_ALL=C`/`DEBIAN_FRONTEND=noninteractive`),
+ANSI/token sanitization, editable output view title/surface/point/canonical
+stability, and same-surface reuse. `TestAptInfoContentsInstallRemoveArgvAndSplit`
+covers info/contents/install/remove titles/argv/output, `open_in:"split"`
+placement, and rejection of `shell-run` rerun on apt subjects.
+`TestAptTimeoutCancelConflictAndConcurrency` covers process-group timeout,
+running duplicate conflict, `shell-interrupt` cancel, and the 4-job cap.
+`TestAptRestoreClearsTransientOutput` verifies restore-save omits apt
+term/output/token and restored apt views keep only generic surface/title with
+cleared transient output and rejected rerun. Host UI coverage is
+`host-wayland/tests/232-apt-browser.sh`.
+
 ## Harness conversion and fixtures
 
 - **In-process Go service tests (stage 2 + converted stages):** the logic

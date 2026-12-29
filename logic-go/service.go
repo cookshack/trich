@@ -36,7 +36,7 @@ var serviceCapabilities = []string{
 	"view-only-events", "view-range", "view-point", "bury", "shell-run",
 	"region-edit", "kill-ring", "shell-error", "workspace-search", "search-open",
 	"man", "processes", "process-actions", "vc", "vc-cancel", "markdown", "markdown-link",
-	"symbol-navigation", "builtin-buffers", "docker",
+	"symbol-navigation", "builtin-buffers", "docker", "apt",
 }
 
 const (
@@ -86,7 +86,7 @@ func opAllowsRole(role, op string) bool {
 		"shell-error", "workspace-search", "workspace-search-cancel", "search-open", "samples-open",
 		"goto-home", "goto-definition", "symbol-at-point", "definition",
 		"references", "workspace-symbol", "symbol-cancel",
-		"markdown", "markdown-link", "builtin", "docker":
+		"markdown", "markdown-link", "builtin", "docker", "apt":
 		return rank >= 2
 	case "lifecycle", "quit", "restore-save":
 		return rank >= 3
@@ -482,6 +482,8 @@ type clientState struct {
 	procActionsGranted   bool
 	dockerRequested      bool
 	dockerGranted        bool
+	aptRequested         bool
+	aptGranted           bool
 	symbolLspGranted     bool
 }
 
@@ -1475,6 +1477,7 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 	mdRequested := false
 	builtinRequested := false
 	dockerRequested := false
+	aptRequested := false
 	if cv := jsonGet(req, "capabilities"); cv != nil && cv.Kind == JSONArray {
 		for _, it := range cv.Items {
 			if it != nil && it.Kind == JSONString {
@@ -1485,6 +1488,8 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 					builtinRequested = true
 				case "docker":
 					dockerRequested = true
+				case "apt":
+					aptRequested = true
 				}
 			}
 		}
@@ -1506,6 +1511,7 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 	lspGranted := roleRank(requestedRole) >= 2 &&
 		(transport == "stdio" || (hostTokenOK && s.hostToken != ""))
 	dockerGranted := s.dockerGrantFor(requestedRole, transport, dockerRequested, hostTokenOK)
+	aptGranted := s.aptGrantFor(requestedRole, transport, aptRequested, hostTokenOK)
 	if s.cur != nil {
 		s.cur.role = requestedRole
 		s.cur.windowed = windowed
@@ -1517,6 +1523,8 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 		s.cur.procActionsGranted = s.processActionsGrantFor(requestedRole, s.cur.transport, procActionsRequested, hostTokenOK)
 		s.cur.dockerRequested = dockerRequested
 		s.cur.dockerGranted = dockerGranted
+		s.cur.aptRequested = aptRequested
+		s.cur.aptGranted = aptGranted
 		s.cur.symbolLspGranted = lspGranted
 		s.cur.ready = true
 	}
@@ -1528,6 +1536,7 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 	granted := s.cur != nil && s.cur.processesGranted
 	actionsGranted := s.cur != nil && s.cur.procActionsGranted
 	dockerAccessGranted := s.cur != nil && s.cur.dockerGranted
+	aptAccessGranted := s.cur != nil && s.cur.aptGranted
 	negotiated := []string{}
 	if windowed {
 		negotiated = append(negotiated, viewCapabilityWindow)
@@ -1543,6 +1552,9 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 	}
 	if dockerRequested && dockerAccessGranted {
 		negotiated = append(negotiated, "docker")
+	}
+	if aptRequested && aptAccessGranted {
+		negotiated = append(negotiated, "apt")
 	}
 	if builtinRequested {
 		negotiated = append(negotiated, "builtin-buffers")
@@ -1588,6 +1600,12 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 			"stop": map[string]any{
 				"granted": false, "policy": "deferred", "reason": "owner_approval_required",
 			},
+		},
+		"apt_access": map[string]any{
+			"granted":          aptAccessGranted,
+			"actions":          []string{"search", "info", "contents", "install", "remove"},
+			"mutating_actions": []string{"install", "remove"},
+			"host_window_only": true,
 		},
 		"view_schema":           schema,
 		"reserved_ops":          reservedServiceOps,
@@ -1772,7 +1790,7 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		"workspace-search", "workspace-search-cancel", "search-open",
 		"man", "man-cancel", "vc", "vc-cancel", "samples-open", "goto-home", "goto-definition",
 		"symbol-at-point", "definition", "references", "workspace-symbol", "symbol-cancel",
-		"top", "processes", "markdown", "markdown-link", "builtin", "docker":
+		"top", "processes", "markdown", "markdown-link", "builtin", "docker", "apt":
 		if !opAllowsRole(s.cur.role, op) {
 			s.respondError(id, "capability_denied",
 				fmt.Sprintf("role %q cannot use op %q", s.cur.role, op), audit,
@@ -2037,6 +2055,8 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		s.handleVCCancel(req, id, audit)
 	case "docker":
 		s.handleDocker(req, id, audit)
+	case "apt":
+		s.handleApt(req, id, audit)
 	case "restore-save":
 		s.handleRestoreSave(req, id, audit)
 	case "subscribe":

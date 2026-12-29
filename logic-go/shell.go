@@ -137,17 +137,10 @@ const shellMaxBufferBytes = 256 << 10
 // bufferName returns the transient editable buffer display name. It is never
 // a filesystem path and never persisted.
 func (o *shellViewState) bufferName() string {
-	surface := o.Kind
-	if surface != shellSurfaceCompile {
-		surface = shellSurfaceShell
-	}
 	if o.Command != "" {
-		return shellTitleFor(surface, o.Command)
+		return shellTitleFor(o.Kind, o.Command)
 	}
-	if surface == shellSurfaceCompile {
-		return "Compile"
-	}
-	return "Shell"
+	return restoredShellTitle(o.Kind)
 }
 
 // linesText returns the current output text (lines joined with newlines).
@@ -441,6 +434,9 @@ func (w *shellOutputWriter) Write(p []byte) (int, error) {
 }
 
 func shellTitleFor(surface, command string) string {
+	if isAptSurface(surface) {
+		return aptTitleFor(surface, command)
+	}
 	prefix := "Shell: "
 	if surface == shellSurfaceCompile {
 		prefix = "Compile: "
@@ -799,7 +795,8 @@ func (s *contextService) handleShellRun(req *JsonVal, id any, audit *auditMeta) 
 			s.respondError(id, "view_not_found", "unknown view: "+viewVal.Str, audit, nil)
 			return
 		}
-		if rec.Kind != viewKindOutput || rec.Output == nil {
+		if rec.Kind != viewKindOutput || rec.Output == nil ||
+			!isShellRunSurface(rec.Surface) || !isShellRunSurface(rec.Output.Kind) {
 			s.respondError(id, "invalid_request", "view is not a shell/compile output view: "+rec.ID, audit, nil)
 			return
 		}
@@ -1002,6 +999,9 @@ func (s *contextService) handleShellEvent(ev shellEvent) {
 	audit := &auditMeta{Source: "shell", Actor: "shell"}
 	switch ev.kind {
 	case "output":
+		if isAptSurface(rec.Surface) {
+			ev.data = sanitizeAptOutputChunk(ev.data, s.authToken)
+		}
 		if out.Truncated == false && ev.truncated {
 			out.Truncated = true
 		}
@@ -1046,7 +1046,9 @@ func (s *contextService) handleShellEvent(ev shellEvent) {
 				out.appendLine("### Compile " + out.Status)
 			}
 		}
-		out.ensureDiagnostics(s.shellRoot(), s.authToken)
+		if !isAptSurface(rec.Surface) {
+			out.ensureDiagnostics(s.shellRoot(), s.authToken)
+		}
 		out.touch()
 		s.seq++
 		snap := s.makeSnapshot(audit)
@@ -1057,6 +1059,9 @@ func (s *contextService) handleShellEvent(ev shellEvent) {
 func restoredShellTitle(surface string) string {
 	if surface == shellSurfaceCompile {
 		return "Compile"
+	}
+	if isAptSurface(surface) {
+		return aptDefaultTitle(surface)
 	}
 	return "Shell"
 }
