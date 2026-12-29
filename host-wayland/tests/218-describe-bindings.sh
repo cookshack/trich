@@ -162,7 +162,7 @@ hasKey(step(3), 'C-h B', 'describe bindings', 'C-h B listed')
 hasKey(step(3), 'C-c t', 'describe bindings', 'profile binding listed')
 hasKey(step(3), 'C-x C-f', 'open file', 'editable global open file')
 hasKey(step(3), 'C-w', 'cut', 'editable clipboard cut')
-hasKey(step(3), 'C-f', 'forward char', 'editable movement')
+hasKey(step(3), 'C-f', 'forward', 'editable movement')
 hasKey(step(3), 'C-x u', 'undo', 'editable undo')
 noKey(step(3), 'q', 'editable q self-inserts, not bury')
 noKey(step(3), 'm', 'Code key absent on editable')
@@ -284,7 +284,7 @@ grep -q 'info describe_bindings_line .*text="Context: core"' "$DB_DIR/core.out" 
 grep -q 'info describe_bindings_line .*text="  C-x C-f  *open file  *Open file with path prompt"' "$DB_DIR/core.out" || {
   echo "test: 218 core open-file binding missing" >&2; cat "$DB_DIR/core.out" >&2; exit 1
 }
-grep -q 'info describe_bindings_line .*text="  C-f  *forward char  *Move point forward one character"' "$DB_DIR/core.out" || {
+grep -q 'info describe_bindings_line .*text="  C-f  *forward  *Move point forward one character"' "$DB_DIR/core.out" || {
   echo "test: 218 core movement binding missing" >&2; cat "$DB_DIR/core.out" >&2; exit 1
 }
 grep -q '^info describe_bindings_close action=close pane= surface=core .*source=script$' "$DB_DIR/core.out" || {

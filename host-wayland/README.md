@@ -4322,7 +4322,11 @@ kill-ring/clipboard edits:
   apt-contents movement. `self insert` and the page-or-self commands use the
   invoking profile-binding key token (`self insert` no-ops when invoked without
   a printable key, e.g. from A-x), and page-or-self pages only when chained
-  after a page command. Coverage: `tests/240-editor-command-parity.sh`.
+  after a page command. Editable key metadata is single-sourced in
+  `host_editable_bindings[]`, which drives `describe-bindings`, `describe-key`
+  lookup, and the editable key-bound check; profile bindings resolve the same
+  command-registry names, while raw text and forwarded editor keys keep the
+  direct core/service fast path. Coverage: `tests/240-editor-command-parity.sh`.
 - Newline/indent parity: `Enter` inserts `new line and indent` (selection
   replaced, cursor after inserted indentation), `C-j`/`A-j` insert plain
   `new line`, `C-x o` inserts/replaces with `open line` (one newline, cursor

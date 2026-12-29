@@ -7,6 +7,8 @@ static const HostCommand *host_command_table(int *n_out);
 static int host_service_code_prompt_action(Host *h, int steer);
 static int host_code_entry_subagent_lane(const ServiceViewEntry *e);
 static const HostCommand *host_command_find_any(Host *h, const char *name);
+static const HostCommand *host_editable_binding_command(
+    const Host *h, const char *key, const char *surface);
 static int host_profile_command_find(const Host *h, const char *canon);
 static int host_command_surface(Host *h);
 static int host_command_find(const char *name);
@@ -1672,6 +1674,12 @@ static const HostCommand *host_describe_find_command(const Host *h,
     if (bc && host_command_matches_surface(bc, h, surface))
       return bc;
   }
+  {
+    const HostCommand *ec = host_editable_binding_command(h, key, surface);
+
+    if (ec)
+      return ec;
+  }
   for (i = 0; i < total; i++) {
     const HostCommand *cmd = host_command_at((Host *)h, i);
 
@@ -1993,113 +2001,154 @@ static void host_bindings_add_specs(HostKeyBindingRow *rows, int max,
                          specs[i].command, specs[i].description);
 }
 
-static void host_bindings_add_editing(HostKeyBindingRow *rows, int max,
-                                      int *count, int *total) {
-  static const HostBindingSpec specs[] = {
-    { "C-f", "forward char", "Move point forward one character" },
-    { "Right", "forward char", "Move point forward one character" },
-    { "ArrowRight", "forward char", "Move point forward one character" },
-    { "C-b", "backward char", "Move point backward one character" },
-    { "Left", "backward char", "Move point backward one character" },
-    { "ArrowLeft", "backward char", "Move point backward one character" },
-    { "C-n", "next line", "Move point to next line" },
-    { "Down", "next line", "Move point to next line" },
-    { "ArrowDown", "next line", "Move point to next line" },
-    { "C-p", "previous line", "Move point to previous line" },
-    { "Up", "previous line", "Move point to previous line" },
-    { "ArrowUp", "previous line", "Move point to previous line" },
-    { "C-a", "line start", "Move point to start of line" },
-    { "C-e", "line end", "Move point to end of line" },
-    { "A-f", "word forward", "Move point forward one word" },
-    { "M-f", "word forward", "Move point forward one word" },
-    { "A-b", "word backward", "Move point backward one word" },
-    { "M-b", "word backward", "Move point backward one word" },
-    { "C-d", "delete-char", "Delete character after point" },
-    { "Delete", "delete-char", "Delete character after point" },
-    { "Backspace", "delete-backward", "Delete character before point" },
-    { "BS", "delete-backward", "Delete character before point" },
-    { "Enter", "new line and indent", "Insert newline and indent" },
-    { "RET", "new line and indent", "Insert newline and indent" },
-    { "Return", "new line and indent", "Insert newline and indent" },
-    { "C-m", "new line and indent", "Insert newline and indent" },
-    { "C-j", "new line", "Insert a plain newline" },
-    { "A-j", "new line", "Insert a plain newline" },
-    { "M-j", "new line", "Insert a plain newline" },
-    { "Tab", "indent region", "Indent current line or selected lines" },
-    { "C-i", "indent region", "Indent current line or selected lines" },
-    { "C-space", "mark set", "Toggle region mark at point" },
-    { "C-@", "mark set", "Toggle region mark at point" },
-    { "M-@", "mark set", "Toggle region mark at point" },
-    { "C-x u", "undo", "Undo edit" },
-    { "C-/", "undo", "Undo edit" },
-    { "C-z", "undo", "Undo edit" },
-    { "C-x C-r", "redo", "Redo edit" },
-    { "C-x r", "redo", "Redo edit" },
-    { "M-/", "redo", "Redo edit" },
-    { "C-x o", "open line", "Open a new line at point" },
-    { "C-x t", "transpose chars", "Transpose characters around point" },
-    { "C-c ;", "comment region", "Comment selected lines" },
-    { "A-<", "buffer start", "Move to start of buffer" },
-    { "M-<", "buffer start", "Move to start of buffer" },
-    { "Home", "buffer start", "Move to start of buffer" },
-    { "A->", "buffer end", "Move to end of buffer" },
-    { "M->", "buffer end", "Move to end of buffer" },
-    { "End", "buffer end", "Move to end of buffer" },
-    { "A-,", "top of pane", "Move to first visible line of focused pane" },
-    { "M-,", "top of pane", "Move to first visible line of focused pane" },
-    { "A-.", "bottom of pane", "Move to last visible line of focused pane" },
-    { "M-.", "bottom of pane", "Move to last visible line of focused pane" },
-    { "C-l", "recenter", "Center point line in viewport" },
-    { "C-v", "scroll down", "Scroll view down by one page" },
-    { "Page_Down", "scroll down", "Scroll view down by one page" },
-    { "PageDown", "scroll down", "Scroll view down by one page" },
-    { "A-v", "scroll up", "Scroll view up by one page" },
-    { "Page_Up", "scroll up", "Scroll view up by one page" },
-    { "PageUp", "scroll up", "Scroll view up by one page" },
-    { "C-s", "search forward", "Start forward search" },
-    { "C-r", "search backward", "Start backward search" },
-    { "A-%", "query replace", "Query replace in editable buffer" },
-    { "M-%", "query replace", "Query replace in editable buffer" },
-    { "A-c", "capitalize word", "Capitalize next word or group" },
-    { "M-c", "capitalize word", "Capitalize next word or group" },
-    { "A-l", "lowercase word", "Lowercase next word or group" },
-    { "M-l", "lowercase word", "Lowercase next word or group" },
-    { "A-u", "uppercase word", "Uppercase next word or group" },
-    { "M-u", "uppercase word", "Uppercase next word or group" },
-    { "A-t", "transpose words", "Transpose words around point" },
-    { "M-t", "transpose words", "Transpose words around point" },
-    { "A-=", "count region", "Count lines, words, and characters in region" },
-    { "M-=", "count region", "Count lines, words, and characters in region" },
-    { "A-z", "trim", "Delete whitespace around point on line" },
-    { "M-z", "trim", "Delete whitespace around point on line" },
-    { "A-/", "complete", "Complete word before point from buffer text" },
-    { "C-A-a", "top level start", "Move to start of top-level block" },
-    { "C-A-e", "top level end", "Move to end of top-level block" },
-    { "C-x Tab", "indent rigidly", "Rigidly indent selected lines by spaces" },
-    { "/", "insert /", "Insert slash or close a JsDoc comment line" },
-    { "}", "self insert and indent", "Insert character and reindent current line" },
-    { "A-w", "copy", "Copy region to kill ring and clipboard" },
-    { "M-w", "copy", "Copy region to kill ring and clipboard" },
-    { "C-w", "cut", "Cut region to kill ring and clipboard" },
-    { "C-y", "paste", "Paste kill-ring/clipboard text at point" },
-    { "A-y", "yank roll", "Rotate kill ring and replace last yank" },
-    { "M-y", "paste roll", "Rotate kill ring and replace last yank" },
-    { "C-k", "cut line", "Kill from point to end of line into kill ring" },
-    { "A-d", "delete next word", "Delete next word into kill ring" },
-    { "M-d", "delete next word", "Delete next word into kill ring" },
-    { "A-Delete", "delete next word", "Delete next word into kill ring" },
-    { "M-Delete", "delete next word", "Delete next word into kill ring" },
-    { "A-Backspace", "delete previous word", "Delete previous word into kill ring" },
-    { "M-Backspace", "delete previous word", "Delete previous word into kill ring" },
-    { "A-BS", "delete previous word", "Delete previous word into kill ring" },
-    { "M-BS", "delete previous word", "Delete previous word into kill ring" },
-    { "C-g", "keyboard quit", "Cancel current action / clear mark" },
-    { "Escape", "keyboard quit", "Cancel current action / clear mark" },
-    { "Esc", "keyboard quit", "Cancel current action / clear mark" }
+static const HostBindingSpec host_editable_bindings[] = {
+  { "C-f", "forward", "Move point forward one character" },
+  { "Right", "forward", "Move point forward one character" },
+  { "ArrowRight", "forward", "Move point forward one character" },
+  { "C-b", "backward", "Move point backward one character" },
+  { "Left", "backward", "Move point backward one character" },
+  { "ArrowLeft", "backward", "Move point backward one character" },
+  { "C-n", "next line", "Move point to next line" },
+  { "Down", "next line", "Move point to next line" },
+  { "ArrowDown", "next line", "Move point to next line" },
+  { "C-p", "previous line", "Move point to previous line" },
+  { "Up", "previous line", "Move point to previous line" },
+  { "ArrowUp", "previous line", "Move point to previous line" },
+  { "C-a", "line start", "Move point to start of line" },
+  { "C-e", "line end", "Move point to end of line" },
+  { "A-f", "word forward", "Move point forward one word" },
+  { "M-f", "word forward", "Move point forward one word" },
+  { "A-b", "word backward", "Move point backward one word" },
+  { "M-b", "word backward", "Move point backward one word" },
+  { "C-d", "delete next char", "Delete character after point" },
+  { "Delete", "delete next char", "Delete character after point" },
+  { "Backspace", "delete previous char", "Delete character before point" },
+  { "BS", "delete previous char", "Delete character before point" },
+  { "Enter", "new line and indent", "Insert newline and indent" },
+  { "RET", "new line and indent", "Insert newline and indent" },
+  { "Return", "new line and indent", "Insert newline and indent" },
+  { "C-m", "new line and indent", "Insert newline and indent" },
+  { "C-j", "new line", "Insert a plain newline" },
+  { "A-j", "new line", "Insert a plain newline" },
+  { "M-j", "new line", "Insert a plain newline" },
+  { "Tab", "indent region", "Indent current line or selected lines" },
+  { "C-i", "indent region", "Indent current line or selected lines" },
+  { "C-space", "mark set", "Toggle region mark at point" },
+  { "C-@", "mark set", "Toggle region mark at point" },
+  { "M-@", "mark set", "Toggle region mark at point" },
+  { "C-x u", "undo", "Undo edit" },
+  { "C-/", "undo", "Undo edit" },
+  { "C-z", "undo", "Undo edit" },
+  { "C-x C-r", "redo", "Redo edit" },
+  { "C-x r", "redo", "Redo edit" },
+  { "M-/", "redo", "Redo edit" },
+  { "C-x o", "open line", "Open a new line at point" },
+  { "C-x t", "transpose chars", "Transpose characters around point" },
+  { "C-c ;", "comment region", "Comment selected lines" },
+  { "A-<", "buffer start", "Move to start of buffer" },
+  { "M-<", "buffer start", "Move to start of buffer" },
+  { "Home", "buffer start", "Move to start of buffer" },
+  { "A->", "buffer end", "Move to end of buffer" },
+  { "M->", "buffer end", "Move to end of buffer" },
+  { "End", "buffer end", "Move to end of buffer" },
+  { "A-,", "top of pane", "Move to first visible line of focused pane" },
+  { "M-,", "top of pane", "Move to first visible line of focused pane" },
+  { "A-.", "bottom of pane", "Move to last visible line of focused pane" },
+  { "M-.", "bottom of pane", "Move to last visible line of focused pane" },
+  { "C-l", "recenter", "Center point line in viewport" },
+  { "C-v", "scroll down", "Scroll view down by one page" },
+  { "Page_Down", "scroll down", "Scroll view down by one page" },
+  { "PageDown", "scroll down", "Scroll view down by one page" },
+  { "A-v", "scroll up", "Scroll view up by one page" },
+  { "Page_Up", "scroll up", "Scroll view up by one page" },
+  { "PageUp", "scroll up", "Scroll view up by one page" },
+  { "C-s", "search forward", "Start forward search" },
+  { "C-r", "search backward", "Start backward search" },
+  { "A-%", "query replace", "Query replace in editable buffer" },
+  { "M-%", "query replace", "Query replace in editable buffer" },
+  { "A-c", "capitalize word", "Capitalize next word or group" },
+  { "M-c", "capitalize word", "Capitalize next word or group" },
+  { "A-l", "lowercase word", "Lowercase next word or group" },
+  { "M-l", "lowercase word", "Lowercase next word or group" },
+  { "A-u", "uppercase word", "Uppercase next word or group" },
+  { "M-u", "uppercase word", "Uppercase next word or group" },
+  { "A-t", "transpose words", "Transpose words around point" },
+  { "M-t", "transpose words", "Transpose words around point" },
+  { "A-=", "count region", "Count lines, words, and characters in region" },
+  { "M-=", "count region", "Count lines, words, and characters in region" },
+  { "A-z", "trim", "Delete whitespace around point on line" },
+  { "M-z", "trim", "Delete whitespace around point on line" },
+  { "A-/", "complete", "Complete word before point from buffer text" },
+  { "C-A-a", "top level start", "Move to start of top-level block" },
+  { "C-A-e", "top level end", "Move to end of top-level block" },
+  { "C-x Tab", "indent rigidly", "Rigidly indent selected lines by spaces" },
+  { "/", "insert /", "Insert slash or close a JsDoc comment line" },
+  { "}", "self insert and indent", "Insert character and reindent current line" },
+  { "A-w", "copy", "Copy region to kill ring and clipboard" },
+  { "M-w", "copy", "Copy region to kill ring and clipboard" },
+  { "C-w", "cut", "Cut region to kill ring and clipboard" },
+  { "C-y", "paste", "Paste kill-ring/clipboard text at point" },
+  { "A-y", "yank roll", "Rotate kill ring and replace last yank" },
+  { "M-y", "paste roll", "Rotate kill ring and replace last yank" },
+  { "C-k", "cut line", "Kill from point to end of line into kill ring" },
+  { "A-d", "delete next word", "Delete next word into kill ring" },
+  { "M-d", "delete next word", "Delete next word into kill ring" },
+  { "A-Delete", "delete next word", "Delete next word into kill ring" },
+  { "M-Delete", "delete next word", "Delete next word into kill ring" },
+  { "A-Backspace", "delete previous word", "Delete previous word into kill ring" },
+  { "M-Backspace", "delete previous word", "Delete previous word into kill ring" },
+  { "A-BS", "delete previous word", "Delete previous word into kill ring" },
+  { "M-BS", "delete previous word", "Delete previous word into kill ring" },
+  { "C-g", "keyboard quit", "Cancel current action / clear mark" },
+  { "Escape", "keyboard quit", "Cancel current action / clear mark" },
+  { "Esc", "keyboard quit", "Cancel current action / clear mark" }
   };
 
-  host_bindings_add_specs(rows, max, count, total, specs,
-                          (int)(sizeof(specs) / sizeof(specs[0])));
+static const HostBindingSpec *host_editable_binding_find(const char *key) {
+  size_t i;
+
+  if (!key || !key[0])
+    return NULL;
+  for (i = 0; i < sizeof(host_editable_bindings) /
+                      sizeof(host_editable_bindings[0]); i++)
+    if (strcmp(host_editable_bindings[i].key, key) == 0)
+      return &host_editable_bindings[i];
+  return NULL;
+}
+
+static int host_editable_surface(const char *surface) {
+  return surface &&
+         (strcmp(surface, "editable") == 0 ||
+          strcmp(surface, "output") == 0 ||
+          strcmp(surface, "core") == 0 ||
+          strcmp(surface, "apt-search") == 0 ||
+          strcmp(surface, "apt-contents") == 0 ||
+          strcmp(surface, "apt-info") == 0 ||
+          strcmp(surface, "apt-install") == 0 ||
+          strcmp(surface, "apt-remove") == 0);
+}
+
+static const HostCommand *host_editable_binding_command(
+    const Host *h, const char *key, const char *surface) {
+  const HostBindingSpec *spec;
+  const HostCommand *cmd;
+
+  if (!host_editable_surface(surface))
+    return NULL;
+  spec = host_editable_binding_find(key);
+  if (!spec)
+    return NULL;
+  cmd = host_command_find_any((Host *)h, spec->command);
+  if (!cmd || !host_command_matches_surface(cmd, h, surface))
+    return NULL;
+  return cmd;
+}
+
+static void host_bindings_add_editing(HostKeyBindingRow *rows, int max,
+                                      int *count, int *total) {
+  host_bindings_add_specs(rows, max, count, total, host_editable_bindings,
+                          (int)(sizeof(host_editable_bindings) /
+                                sizeof(host_editable_bindings[0])));
 }
 
 static void host_bindings_add_display_nav(HostKeyBindingRow *rows, int max,
@@ -6848,28 +6897,6 @@ int host_service_focused_key(Host *h, const char *tok) {
  * bound editor commands from command-less keys so the host can show Trich's
  * shrug without changing service semantics. */
 int host_service_editable_key_bound(const Host *h, const char *seq) {
-  static const char *editor_keys[] = {
-    "A->", "M->", "End", "A-<", "M-<", "Home",
-    "A-,", "M-,", "A-.", "M-.",
-    "C-f", "C-b", "A-f", "M-f", "A-b", "M-b",
-    "A-d", "M-d", "A-Delete", "M-Delete",
-    "A-Backspace", "M-Backspace", "A-BS", "M-BS",
-    "A-c", "M-c", "A-l", "M-l", "A-u", "M-u", "A-t", "M-t",
-    "A-=", "M-=", "A-z", "M-z",
-    "C-A-a", "C-A-e", "C-n", "C-p", "C-a", "C-e", "C-k",
-    "A-w", "M-w", "C-w", "C-y", "A-y", "M-y",
-    "C-d", "Delete", "Backspace", "BS", "Enter", "RET", "Return",
-    "C-m", "C-j", "A-j", "M-j", "/", "}", "Tab", "C-i", "A-%", "M-%",
-    "C-s", "C-r",
-    "C-space", "C-@", "M-@", "C-/", "C-z", "M-/", "A-/",
-    "C-g", "Escape", "Esc", "C-l", "C-v", "A-v",
-    "Page_Up", "Page_Down", "PageUp", "PageDown",
-    "Left", "ArrowLeft", "Right", "ArrowRight",
-    "Up", "ArrowUp", "Down", "ArrowDown",
-    "C-x C-s", "C-x C-f", "C-x u", "C-x C-r", "C-x r",
-    "C-x C-x", "C-x t", "C-x Tab", "C-x o", "C-x C-c",
-    "C-c ;", "C-c A-r"
-  };
   static const char *prompt_keys[] = {
     "Enter", "RET", "Return", "C-m", "C-g", "Escape", "Esc",
     "Backspace", "BS", "Delete", "C-d", "Left", "ArrowLeft", "C-b",
@@ -6903,20 +6930,14 @@ int host_service_editable_key_bound(const Host *h, const char *seq) {
                           sizeof(search_local_keys[0]); i++)
         if (strcmp(seq, search_local_keys[i]) == 0)
           return 1;
-      for (i = 0; i < sizeof(editor_keys) / sizeof(editor_keys[0]); i++)
-        if (strcmp(seq, editor_keys[i]) == 0)
-          return 1;
-      return 0;
+      return host_editable_binding_find(seq) != NULL;
     }
     for (i = 0; i < sizeof(prompt_keys) / sizeof(prompt_keys[0]); i++)
       if (strcmp(seq, prompt_keys[i]) == 0)
         return 1;
     return 0;
   }
-  for (i = 0; i < sizeof(editor_keys) / sizeof(editor_keys[0]); i++)
-    if (strcmp(seq, editor_keys[i]) == 0)
-      return 1;
-  return 0;
+  return host_editable_binding_find(seq) != NULL;
 }
 
 
