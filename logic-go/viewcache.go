@@ -514,7 +514,7 @@ func externalMarkdownMessageActive(ext *externalViewState, p *externalPart,
 	return mdLooksLikeMarkdown(text)
 }
 
-func externalMarkdownRowSpans(rend *mdRendered, line int) []viewRowSpan {
+func externalMarkdownRowSpans(rend *mdRendered, line, offset int) []viewRowSpan {
 	if rend == nil || line < 0 {
 		return nil
 	}
@@ -524,7 +524,7 @@ func externalMarkdownRowSpans(rend *mdRendered, line int) []viewRowSpan {
 			continue
 		}
 		spans = append(spans, viewRowSpan{
-			Start: sp.Start, End: sp.End, Style: sp.Style,
+			Start: sp.Start + offset, End: sp.End + offset, Style: sp.Style,
 		})
 	}
 	return spans
@@ -563,6 +563,62 @@ func externalMarkdownRowCodeLang(rend *mdRendered, line int) string {
 	return ""
 }
 
+type externalMarkdownDisplayRow struct {
+	Text     string
+	Spans    []viewRowSpan
+	Links    []viewRowLink
+	CodeLang string
+}
+
+// externalMarkdownDisplayRows turns a parsed/render Markdown document into
+// transcript rows. Fenced blocks get a Bred-style right-aligned uppercase
+// language label row before the highlighted code (the parser itself omits the
+// fence opening line). The label is padded to the message block width so it
+// anchors the same way Bred's .code-md-code-start line does.
+func externalMarkdownDisplayRows(rend *mdRendered, prefix string) []externalMarkdownDisplayRow {
+	if rend == nil {
+		return nil
+	}
+	maxWidth := 0
+	for _, line := range rend.Lines {
+		if w := mdStringWidth(line); w > maxWidth {
+			maxWidth = w
+		}
+	}
+	startLang := make(map[int]string)
+	for _, cb := range rend.CodeBlocks {
+		if lang := strings.TrimSpace(cb.Lang); lang != "" {
+			startLang[cb.StartLine] = strings.ToUpper(lang)
+		}
+	}
+	offset := len(prefix)
+	out := make([]externalMarkdownDisplayRow, 0, len(rend.Lines)+len(startLang))
+	for i, line := range rend.Lines {
+		if label, ok := startLang[i]; ok {
+			pad := maxWidth - mdStringWidth(label)
+			if pad < 0 {
+				pad = 0
+			}
+			spaces := strings.Repeat(" ", pad)
+			out = append(out, externalMarkdownDisplayRow{
+				Text: prefix + spaces + label,
+				Spans: []viewRowSpan{{
+					Start: offset + len(spaces),
+					End:   offset + len(spaces) + len(label),
+					Style: "code-lang",
+				}},
+			})
+		}
+		out = append(out, externalMarkdownDisplayRow{
+			Text:     prefix + line,
+			Spans:    externalMarkdownRowSpans(rend, i, offset),
+			Links:    externalMarkdownRowLinks(rend, i, offset),
+			CodeLang: externalMarkdownRowCodeLang(rend, i),
+		})
+	}
+	return out
+}
+
 func externalToolOutputMarkdownActive(ext *externalViewState, p *externalPart,
 	text string) bool {
 	if ext == nil || p == nil || p.Type != "tool" ||
@@ -591,7 +647,8 @@ func externalToolOutputCount(ext *externalViewState, p *externalPart) int {
 		return 0
 	}
 	if externalToolOutputMarkdownActive(ext, p, p.Output) {
-		return len(externalToolOutputRendered(ext, p, p.Output).Lines)
+		return len(externalMarkdownDisplayRows(
+			externalToolOutputRendered(ext, p, p.Output), "  "))
 	}
 	return externalMultilineCount(p.Output)
 }
@@ -599,7 +656,13 @@ func externalToolOutputCount(ext *externalViewState, p *externalPart) int {
 func externalMultilineDisplayLines(ext *externalViewState, p *externalPart,
 	prefix, text string) []string {
 	if externalMarkdownMessageActive(ext, p, text) {
-		return externalMarkdownMessageRendered(ext, p, text).Lines
+		rows := externalMarkdownDisplayRows(
+			externalMarkdownMessageRendered(ext, p, text), prefix)
+		lines := make([]string, len(rows))
+		for i := range rows {
+			lines[i] = rows[i].Text
+		}
+		return lines
 	}
 	rawLines := splitNormalizedLines(text)
 	out := make([]string, 0, len(rawLines))
@@ -1067,16 +1130,17 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 	if style, ok := externalMultilineStyleFor(p); ok {
 		text := externalMultilineDisplayText(p)
 		if externalMarkdownMessageActive(ext, p, text) {
-			rend := externalMarkdownMessageRendered(ext, p, text)
-			for i, display := range rend.Lines {
+			mdRows := externalMarkdownDisplayRows(
+				externalMarkdownMessageRendered(ext, p, text), "")
+			for i, mdRow := range mdRows {
 				rid := "part:" + p.ID
-				if len(rend.Lines) > 1 {
+				if len(mdRows) > 1 {
 					rid = rid + ":" + strconv.Itoa(i)
 				}
-				addLine(rid, style.kind, display, nil)
-				rows[len(rows)-1].Spans = externalMarkdownRowSpans(rend, i)
-				rows[len(rows)-1].Links = externalMarkdownRowLinks(rend, i, 0)
-				rows[len(rows)-1].CodeLang = externalMarkdownRowCodeLang(rend, i)
+				addLine(rid, style.kind, mdRow.Text, nil)
+				rows[len(rows)-1].Spans = mdRow.Spans
+				rows[len(rows)-1].Links = mdRow.Links
+				rows[len(rows)-1].CodeLang = mdRow.CodeLang
 			}
 		} else {
 			addMultiline("part:"+p.ID, style.kind, style.prefix, text, nil)
@@ -1209,25 +1273,17 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 		}
 		if p.Output != "" {
 			if externalToolOutputMarkdownActive(ext, p, p.Output) {
-				rend := externalToolOutputRendered(ext, p, p.Output)
-				for i, display := range rend.Lines {
+				mdRows := externalMarkdownDisplayRows(
+					externalToolOutputRendered(ext, p, p.Output), "  ")
+				for i, mdRow := range mdRows {
 					rid := "part:" + p.ID + ":out"
-					if len(rend.Lines) > 1 {
+					if len(mdRows) > 1 {
 						rid = rid + ":" + strconv.Itoa(i)
 					}
-					addLine(rid, "tool-output", "  "+display, nil)
-					spans := externalMarkdownRowSpans(rend, i)
-					if len(spans) > 0 {
-						for j := range spans {
-							spans[j].Start += 2
-							spans[j].End += 2
-						}
-						rows[len(rows)-1].Spans = spans
-					}
-					rows[len(rows)-1].Links =
-						externalMarkdownRowLinks(rend, i, 2)
-					rows[len(rows)-1].CodeLang =
-						externalMarkdownRowCodeLang(rend, i)
+					addLine(rid, "tool-output", mdRow.Text, nil)
+					rows[len(rows)-1].Spans = mdRow.Spans
+					rows[len(rows)-1].Links = mdRow.Links
+					rows[len(rows)-1].CodeLang = mdRow.CodeLang
 				}
 			} else {
 				addMultiline("part:"+p.ID+":out", "tool-output", "  ",

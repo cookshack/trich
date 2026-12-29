@@ -20,10 +20,16 @@ func TestExternalAssistantMessageRendersMarkdownRows(t *testing.T) {
 		t.Fatalf("rows=%d lines=%d", len(rows), len(lines))
 	}
 	foundHeading, foundStrong, foundCodeSpan, foundFence := false, false, false, false
-	foundLink := false
+	foundLink, foundLang := false, false
 	for _, r := range rows {
 		if r.Kind != "text" {
 			continue
+		}
+		if strings.TrimSpace(r.Text) == "GO" {
+			foundLang = true
+			if len(r.Spans) == 0 || r.Spans[0].Style != "code-lang" {
+				t.Fatalf("code language label missing style span: %+v", r)
+			}
 		}
 		if strings.Contains(r.Text, "##") || strings.Contains(r.Text, "**") ||
 			strings.Contains(r.Text, "`") || strings.Contains(r.Text, "```") {
@@ -64,10 +70,11 @@ func TestExternalAssistantMessageRendersMarkdownRows(t *testing.T) {
 			}
 		}
 	}
-	if !foundHeading || !foundStrong || !foundCodeSpan || !foundFence || !foundLink {
-		t.Fatalf("missing rendered markdown rows: heading=%v strong=%v inline=%v code=%v link=%v rows=%#v",
+	if !foundHeading || !foundStrong || !foundCodeSpan || !foundFence ||
+		!foundLink || !foundLang {
+		t.Fatalf("missing rendered markdown rows: heading=%v strong=%v inline=%v code=%v link=%v lang=%v rows=%#v",
 			foundHeading, foundStrong, foundCodeSpan, foundFence, foundLink,
-			lines)
+			foundLang, lines)
 	}
 	// Web tool output Markdown renders in the expanded tool-result block.
 	tool := newExternalViewState("view-tool", "ses_tool", "", "main", "", "Tool", "build")

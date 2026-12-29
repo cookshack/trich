@@ -48,6 +48,8 @@ static HostColor host_markdown_style_color(const Host *h, const char *style) {
     return pal->text_emph;
   if (host_markdown_style_has(style, "table-cell"))
     return pal->text_primary;
+  if (host_markdown_style_has(style, "code-lang"))
+    return pal->syntax[SYN_CONSTANT];
   if (host_markdown_style_has(style, "list-marker"))
     return pal->syntax[SYN_CONSTANT];
   if (host_markdown_style_has(style, "task-done"))
