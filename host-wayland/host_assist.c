@@ -3084,10 +3084,22 @@ static int assist_body_same_group(const HostAssistLine *a,
   return 1;
 }
 
+static int assist_is_code_lane_section(const HostAssist *a,
+                                       const HostAssistLine *ln) {
+  const char *key;
+
+  if (!a || !ln || ln->section < 0 || ln->section >= a->n_key_sections)
+    return 0;
+  key = a->sections[ln->section].key;
+  return strcmp(key, "main") == 0 || strcmp(key, "subagents") == 0 ||
+         strcmp(key, "subsessions") == 0;
+}
+
 /* Build the shared per-content-line geometry: outer top padding, 0.5rem gap
  * before each section heading, 0.25rem padded header bands with --clr-fill,
- * 0.25rem padded body groups with 1px fill border-bottom, and a 2rem end
- * spacer after the last content group. */
+ * 0.25rem padded body groups with 1px fill border-bottom (suppressed between
+ * Code Main/Subagents/Subsessions, which are one list), a separator rule
+ * before Pending, and a 2rem end spacer after the last content group. */
 static void assist_build_line_geometry(Host *h) {
   HostAssist *a;
   int line_h;
@@ -3120,18 +3132,26 @@ static void assist_build_line_geometry(Host *h) {
     int text_dy = 0;
     int fill = 0;
     int group_end = 0;
+    int lane_group_end = 0;
 
     memset(g, 0, sizeof(*g));
     g->border_y = -1;
+    g->top_border_y = -1;
     g->text_x = is_header ? a->inner_x0 : a->text_x0;
     if (is_header) {
       pre = i == 0 ? a->outer_pad_px : 0;
     }
     else if (is_section) {
-      pre = (i == 0 ? a->outer_pad_px : 0) + a->section_gap_px;
+      int gap = a->section_gap_px;
+
+      pre = (i == 0 ? a->outer_pad_px : 0) + gap;
       band_h = line_h + 2 * a->box_pad_y_px;
       text_dy = a->box_pad_y_px;
       fill = 1;
+      if (i > 0 && strcmp(ln->text, "Pending") == 0) {
+        g->top_border_y = cursor + (gap > 2 ? gap / 2 : 0);
+        g->top_border_h = a->border_px;
+      }
     }
     else {
       int same_prev = assist_body_same_group(prev, ln);
@@ -3139,6 +3159,10 @@ static void assist_build_line_geometry(Host *h) {
       if (!same_prev)
         pre = (i == 0 ? a->outer_pad_px : 0) + a->box_pad_y_px;
       group_end = !assist_body_same_group(ln, next);
+      if (group_end && assist_is_code_lane_section(a, ln)) {
+        group_end = 0;
+        lane_group_end = 1;
+      }
     }
     cursor += pre;
     g->band_y = cursor;
@@ -3150,6 +3174,9 @@ static void assist_build_line_geometry(Host *h) {
       g->border_y = cursor + a->box_pad_y_px;
       g->border_h = a->border_px;
       cursor += a->box_pad_y_px + a->border_px;
+    }
+    else if (lane_group_end) {
+      cursor += a->box_pad_y_px;
     }
     a->n_geom = i + 1;
   }
@@ -3551,6 +3578,19 @@ void host_assist_draw(Host *h, ShmBuffer *b) {
       int bot;
       int baseline;
 
+      if (g->top_border_y >= 0) {
+        int ty = origin + g->top_border_y;
+
+        top = ty;
+        bot = ty + g->top_border_h;
+        if (top < y0)
+          top = y0;
+        if (bot > bottom)
+          bot = bottom;
+        if (bot > top)
+          buf_fill_color(b, a->inner_x0, top, a->inner_x1, bot,
+                         fill_color);
+      }
       if (g->fill) {
         top = origin + g->band_y;
         bot = top + g->band_h;
@@ -4846,13 +4886,16 @@ static void assist_log_geometry(Host *h) {
     const HostAssistLine *ln = &a->lines[i];
     int sy = origin + g->band_y;
     int border_sy = g->border_y >= 0 ? origin + g->border_y : -1;
+    int top_border_sy = g->top_border_y >= 0 ? origin + g->top_border_y : -1;
     int visible = sy < bottom && sy + g->band_h > a->y0;
 
     printf("info host_assist_geometry line=%d kind=%s y=%d h=%d sy=%d "
            "text_x=%d text_dy=%d fill=%d border_y=%d border_h=%d "
+           "top_border_y=%d top_border_h=%d "
            "section=%d row=%d current=%d action=%s visible=%d\n",
            i, assist_line_kind_name(ln->kind), g->band_y, g->band_h, sy,
            g->text_x, g->text_dy, g->fill, border_sy, g->border_h,
+           top_border_sy, g->top_border_h,
            ln->section, ln->row, ln->current,
            assist_action_kind_name(ln->action_kind), visible);
   }
@@ -4905,10 +4948,14 @@ uint64_t host_assist_band_hash(const Host *h, int band_y, int band_h) {
     const HostAssistLine *ln = &a->lines[i];
     int sy = origin + g->band_y;
     int border_sy = g->border_y >= 0 ? origin + g->border_y : -1;
+    int top_border_sy = g->top_border_y >= 0 ? origin + g->top_border_y : -1;
     int touch = sy < band_end && sy + g->band_h > band_y;
 
     if (border_sy >= 0 && border_sy < band_end &&
         border_sy + g->border_h > band_y)
+      touch = 1;
+    if (top_border_sy >= 0 && top_border_sy < band_end &&
+        top_border_sy + g->top_border_h > band_y)
       touch = 1;
     if (!touch)
       continue;
@@ -4921,6 +4968,8 @@ uint64_t host_assist_band_hash(const Host *h, int band_y, int band_h) {
     ph = assist_hash_i64(ph, g->fill);
     ph = assist_hash_i64(ph, border_sy);
     ph = assist_hash_i64(ph, g->border_h);
+    ph = assist_hash_i64(ph, top_border_sy);
+    ph = assist_hash_i64(ph, g->top_border_h);
     ph = assist_hash_i64(ph, ln->kind);
     ph = assist_hash_i64(ph, ln->current);
     ph = assist_hash_i64(ph, ln->action_kind);

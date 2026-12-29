@@ -38,6 +38,7 @@ cat >"$F_FIXTURE" <<'FIX'
 {"type":"session.execution.started","data":{"sessionID":"ses_other_r"}}
 {"type":"session.created","data":{"sessionID":"ses_other_d","parentID":"ses_main2","title":"other done","agent":"build"}}
 {"type":"session.execution.succeeded","data":{"sessionID":"ses_other_d"}}
+{"type":"permission.asked","data":{"id":"perm_sep243","sessionID":"ses_main","action":"edit","resources":["parser.go"]}}
 FIX
 "$GO_WRAPPER" --service socket --runtime-dir "$F_RT" --work "$F_WORK" \
   --context-id ctx-host-code-filter243 --role command --subscribe-queue 8 \
@@ -64,6 +65,7 @@ cat >"$F_DIR/script.txt" <<'EOF'
 assist on
 focus ses_main
 assist sections
+assist geometry
 assist footer
 assist row main 0 0
 assist sections
@@ -151,6 +153,21 @@ expectSnap(5, 0, 1, 0, -1, -1, 'command active-only second buffer')
 expectSnap(6, 1, 1, 0, -1, -1, 'first buffer filter preserved')
 expectSnap(7, 2, 2, 0, -1, -1, 'command restores all')
 expectSnap(8, 1, 1, 0, -1, -1, 'glyph click on again')
+
+// Code Main/Subagents/Subsessions are one list: no 1px body borders between
+// them; Pending gets a top separator rule.
+const geom = lines.filter(l => l.startsWith('info host_assist_geometry ')).map(fields)
+if (!geom.length) fail('missing Code Assist geometry')
+const snap0 = snapshots[0]
+const mainRow = Number(snap0.main.first_row_line)
+const subFirst = Number(snap0.subagents.first_row_line)
+const subsFirst = Number(snap0.subsessions.first_row_line)
+for (const line of [ mainRow, subFirst, subFirst + 1, subsFirst, subsFirst + 1 ]) {
+  const g = geom.find(r => Number(r.line) === line)
+  if (!g || g.border_y !== '-1') fail('code lane row missing/no-border at line ' + line + ': ' + JSON.stringify(g))
+}
+if (!geom.some(g => g.kind === 'section' && g.top_border_y !== '-1' && Number(g.top_border_h) > 0))
+  fail('missing separator rule before Pending: ' + JSON.stringify(geom))
 
 const cells = lines.filter(l => l.startsWith('info host_assist_footer event=cell ')).map(fields)
   .filter(c => c.action === 'code-subagents-filter')

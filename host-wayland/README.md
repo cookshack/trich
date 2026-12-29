@@ -7468,7 +7468,9 @@ sections/scroll refresh emits no new `window_request` ops or subprocesses
   bounded `@agent title` with Bred's right-aligned state icon (`◌` running,
   `✔` done, `✘` error, `▪` stopped) in place of a bracketed status word; the
   headingless Main row is just `Main` (title/agent/status already live in the
-  header/status strip) with the filter glyph.
+  header/status strip) with the filter glyph. Main/Subagents/Subsections are
+  one list like Bred: their body groups have no 1px fill border-bottom between
+  each other (the `Pending` section gets a top separator rule instead).
   Clicking main, subagent, or subsession rows switches Code view/focus through
   `host_session_select`; current/stale rows no-op. Section scroll (e.g.
   `Subagents`) survives refresh and Dir/Code round-trips. `session-start` is

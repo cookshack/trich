@@ -1880,6 +1880,8 @@ typedef struct {
   int text_dy;
   int border_y;
   int border_h;
+  int top_border_y;
+  int top_border_h;
   int fill;
 } HostAssistRowGeom;
 
