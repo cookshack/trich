@@ -565,6 +565,7 @@ type contextService struct {
 	nextVCID               uint64
 	vcJobs                 map[string]*vcJob
 	vcWG                   sync.WaitGroup
+	gh                     *ghState
 	// todo 059 processes/top surface state and background sampler.
 	procRoot         string
 	procAttribRoot   string
@@ -648,6 +649,7 @@ func newContextService(core *SliceCore, ioc serviceIO, contextID, role string, q
 		manJobs:                make(map[string]*manJob),
 		vcEvents:               make(chan vcEvent, 32),
 		vcJobs:                 make(map[string]*vcJob),
+		gh:                     newGhState(),
 		procRoot:               "/proc",
 		procTickMs:             1000,
 		procAccessMode:         "host",

@@ -6366,19 +6366,25 @@ HostCmdResult host_output_error_request(Host *h, const ServiceViewEntry *e,
  *    no live stdin contract (todo 154). */
 static int host_output_key(Host *h, const ServiceViewEntry *e, const char *tok) {
   int compile;
+  int commit_result;
   int page;
 
   if (!tok || !tok[0] || !e)
     return 0;
   compile = (e->surface && strcmp(e->surface, "compile") == 0) ||
             (e->output_kind && strcmp(e->output_kind, "compile") == 0);
+  commit_result = e->output_command &&
+                  strstr(e->output_command,
+                         "git commit --allow-empty-message") != NULL;
   if (strcmp(tok, "q") == 0) {
     (void)host_service_bury_action(h, "key");
     return 1;
   }
   if (host_apt_surface(e))
     return host_apt_key(h, e, tok);
-  if (compile) {
+  if (commit_result && strcmp(tok, "g") == 0)
+    return 1;
+  if (compile || commit_result) {
     if (strcmp(tok, "n") == 0 || strcmp(tok, "p") == 0) {
       (void)host_output_error_request(h, e,
                                       strcmp(tok, "n") == 0 ? "next" : "prev",
@@ -9062,8 +9068,64 @@ int host_service_shortcut(Host *h, const char *seq) {
     (void)host_execute_named(h, "vc log search one-line", "key", "run");
     return 1;
   }
+  if (strcmp(seq, "C-x v a") == 0) {
+    (void)host_execute_named(h, "vc stash apply", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v b") == 0) {
+    (void)host_execute_named(h, "vc branch", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v c") == 0) {
+    (void)host_execute_named(h, "vc commit", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v d") == 0) {
+    (void)host_execute_named(h, "vc stash drop", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v e") == 0) {
+    (void)host_execute_named(h, "vc stash enumerate", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v g") == 0) {
+    (void)host_execute_named(h, "vc annotate", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v h") == 0) {
+    (void)host_execute_named(h, "vc hub", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v H") == 0) {
+    (void)host_execute_named(h, "vc prs", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v R") == 0) {
+    (void)host_execute_named(h, "vc review", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v i") == 0) {
+    (void)host_execute_named(h, "vc show", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v m") == 0) {
+    (void)host_execute_named(h, "vc main", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v o") == 0) {
+    (void)host_execute_named(h, "vc stash pop", "key", "run");
+    return 1;
+  }
   if (strcmp(seq, "C-x v r") == 0) {
-    (void)host_execute_named(h, "vc refresh", "key", "run");
+    (void)host_execute_named(h, "vc reset", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v u") == 0) {
+    (void)host_execute_named(h, "vc pull", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v w") == 0) {
+    (void)host_execute_named(h, "vc stash", "key", "run");
     return 1;
   }
   if (strcmp(seq, "C-x v n") == 0) {
@@ -9072,10 +9134,6 @@ int host_service_shortcut(Host *h, const char *seq) {
   }
   if (strcmp(seq, "C-x v p") == 0) {
     (void)host_execute_named(h, "vc push", "key", "run");
-    return 1;
-  }
-  if (strcmp(seq, "C-x v o") == 0) {
-    (void)host_execute_named(h, "vc open", "key", "run");
     return 1;
   }
   if (strcmp(seq, "C-x v q") == 0) {
@@ -12749,22 +12807,24 @@ static HostCmdResult host_cmd_vc_status(Host *h, const char *arg) {
 
 static HostCmdResult host_cmd_vc_log(Host *h, const char *arg) {
   const char *src = host_action_source(h, "command");
+  const char *range = h->host_active_universal_arg == 4 ? "main..HEAD" : "";
 
   (void)arg;
   if (!h->svc)
     return HOST_CMD_CONTEXT;
-  return host_vc_request_log(h, "full", "", "", 0, src) ? HOST_CMD_OK
-                                                       : HOST_CMD_FAILED;
+  return host_vc_request_log(h, "full", "", range, 0, src) ? HOST_CMD_OK
+                                                          : HOST_CMD_FAILED;
 }
 
 static HostCmdResult host_cmd_vc_log_one_line(Host *h, const char *arg) {
   const char *src = host_action_source(h, "command");
+  const char *range = h->host_active_universal_arg == 4 ? "main..HEAD" : "";
 
   (void)arg;
   if (!h->svc)
     return HOST_CMD_CONTEXT;
-  return host_vc_request_log(h, "one-line", "", "", 0, src) ? HOST_CMD_OK
-                                                           : HOST_CMD_FAILED;
+  return host_vc_request_log(h, "one-line", "", range, 0, src) ? HOST_CMD_OK
+                                                              : HOST_CMD_FAILED;
 }
 
 static HostCmdResult host_cmd_vc_log_search(Host *h, const char *arg) {
@@ -12849,7 +12909,7 @@ static HostCmdResult host_cmd_vc_push(Host *h, const char *arg) {
     return HOST_CMD_CONTEXT;
   snprintf(fields, sizeof(fields),
            "\"surface\":\"shell\",\"action\":\"run\","
-           "\"command\":\"git push\"");
+           "\"command\":\"git push origin HEAD\"");
   ok = host_send_window_request(h, "shell-run", fields);
   response_ok = service_client_last_ok(h->svc);
   code = service_client_last_code(h->svc);
@@ -12857,6 +12917,239 @@ static HostCmdResult host_cmd_vc_push(Host *h, const char *arg) {
          ok, response_ok, code ? code : "", src);
   fflush(stdout);
   return ok && response_ok ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_vc_annotate(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_vc_request_annotate(h, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_vc_branch(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_vc_request_branch(h, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_vc_branch_op(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  int ok = 0;
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!arg)
+    return HOST_CMD_FAILED;
+  if (strcmp(arg, "add") == 0)
+    ok = host_vc_branch_add_prompt(h, src);
+  else if (strcmp(arg, "main") == 0)
+    ok = host_vc_branch_select_main(h, src);
+  else if (strcmp(arg, "*") == 0)
+    ok = host_vc_branch_select_current(h, src);
+  else if (strcmp(arg, "switch") == 0)
+    ok = host_vc_branch_switch_selected(h, src);
+  else if (strcmp(arg, "update") == 0)
+    ok = host_vc_branch_update(h, src);
+  return ok ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+static HostCmdResult host_cmd_vc_commit_message(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  host_vc_open_commit_prompt(h, src);
+  return HOST_CMD_OK;
+}
+
+static HostCmdResult host_cmd_vc_reset(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  host_vc_open_reset_prompt(h, src);
+  return HOST_CMD_OK;
+}
+
+static HostCmdResult host_cmd_vc_show(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_vc_show_head(h, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_vc_main(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_vc_main(h, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_vc_pull(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_vc_pull(h, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_vc_stash(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  int ok = 0;
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!arg || strcmp(arg, "all") == 0)
+    ok = host_vc_stash_all(h, src);
+  else if (strcmp(arg, "apply") == 0)
+    ok = host_vc_stash_apply_top(h, src);
+  else if (strcmp(arg, "drop") == 0)
+    ok = host_vc_stash_drop_top(h, src);
+  else if (strcmp(arg, "enumerate") == 0)
+    ok = host_vc_request_stash(h, src);
+  else if (strcmp(arg, "pop") == 0)
+    ok = host_vc_stash_pop(h, src);
+  return ok ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_stash_selected(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  int ok = 0;
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!arg)
+    return HOST_CMD_FAILED;
+  if (strcmp(arg, "open") == 0)
+    ok = host_vc_stash_open_selected(h, src);
+  else if (strcmp(arg, "apply") == 0)
+    ok = host_vc_stash_apply_selected(h, src);
+  else if (strcmp(arg, "drop") == 0)
+    ok = host_vc_stash_drop_selected(h, src);
+  return ok ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+static HostCmdResult host_cmd_vc_hub(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_vc_request_hub(h, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_vc_hub_json(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_vc_request_hub_json(h, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_vc_prs(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_vc_request_prs(h, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_vc_prs_json(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_vc_request_prs_json(h, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_vc_review(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_vc_review_start(h, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_vc_hub_action(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  int ok = 0;
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!arg || !arg[0])
+    return HOST_CMD_FAILED;
+  if (strcmp(arg, "next") == 0 || strcmp(arg, "prev") == 0) {
+    int delta = strcmp(arg, "next") == 0 ? 1 : -1;
+    const ServiceVcResult *r = &h->vc.result;
+
+    if (!host_vc_active(h) || !r->ok || r->n_lines <= 0)
+      return HOST_CMD_NOOP;
+    h->vc.cursor_line += delta;
+    if (h->vc.cursor_line < 0)
+      h->vc.cursor_line = 0;
+    if (h->vc.cursor_line >= r->n_lines)
+      h->vc.cursor_line = r->n_lines - 1;
+    host_vc_scroll_to(h, h->vc.cursor_line, "select", 0, src);
+    return HOST_CMD_OK;
+  }
+  if (strcmp(arg, "mark done") == 0) {
+    const ServiceVcResult *r = &h->vc.result;
+    int idx = h->vc.cursor_line;
+
+    if (!host_vc_active(h) || !r->ok || !r->web_rows || idx < 0 ||
+        idx >= r->n_web_rows || !r->web_rows[idx].id ||
+        !r->web_rows[idx].id[0]) {
+      host_yell(h, src, "Missing thread ID");
+      return HOST_CMD_NOOP;
+    }
+    host_prompt_open(h, "vc-hub-done-confirm", r->web_rows[idx].id, "", "",
+                     "");
+    return HOST_CMD_OK;
+  }
+  ok = host_vc_hub_selected_action(h, arg, src);
+  return ok ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+static HostCmdResult host_cmd_vc_prs_action(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  int ok = 0;
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!arg || !arg[0])
+    return HOST_CMD_FAILED;
+  if (strcmp(arg, "next") == 0 || strcmp(arg, "prev") == 0) {
+    int delta = strcmp(arg, "next") == 0 ? 1 : -1;
+    const ServiceVcResult *r = &h->vc.result;
+
+    if (!host_vc_active(h) || !r->ok || r->n_lines <= 0)
+      return HOST_CMD_NOOP;
+    h->vc.cursor_line += delta;
+    if (h->vc.cursor_line < 0)
+      h->vc.cursor_line = 0;
+    if (h->vc.cursor_line >= r->n_lines)
+      h->vc.cursor_line = r->n_lines - 1;
+    host_vc_scroll_to(h, h->vc.cursor_line, "select", 0, src);
+    return HOST_CMD_OK;
+  }
+  ok = host_vc_prs_selected_action(h, arg, src);
+  return ok ? HOST_CMD_OK : HOST_CMD_NOOP;
 }
 
 static HostCmdResult host_cmd_vc_close(Host *h, const char *arg) {
@@ -15233,16 +15526,76 @@ static const HostCommand host_commands[] = {
     "undo", (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
   { "uppercase word", "Uppercase next word or group", "A-u",
     HOST_CTX_SERVICE, host_cmd_edit, "uppercase word", HOST_SURF_EDITABLE },
+  { "branch *", "Select current branch in branch view", "",
+    HOST_CTX_SERVICE, host_cmd_vc_branch_op, "*", HOST_SURF_ALL },
+  { "branch add", "Create and switch to a new branch", "",
+    HOST_CTX_SERVICE, host_cmd_vc_branch_op, "add", HOST_SURF_ALL },
+  { "branch main", "Select main/master branch in branch view", "",
+    HOST_CTX_SERVICE, host_cmd_vc_branch_op, "main", HOST_SURF_ALL },
+  { "branch switch", "Switch to selected branch", "",
+    HOST_CTX_SERVICE, host_cmd_vc_branch_op, "switch", HOST_SURF_ALL },
+  { "branch update", "Fetch all remotes/tags and prune", "",
+    HOST_CTX_SERVICE, host_cmd_vc_branch_op, "update", HOST_SURF_ALL },
+  { "stash apply", "Apply selected stash", "",
+    HOST_CTX_SERVICE, host_cmd_stash_selected, "apply", HOST_SURF_ALL },
+  { "stash drop", "Drop selected stash", "",
+    HOST_CTX_SERVICE, host_cmd_stash_selected, "drop", HOST_SURF_ALL },
+  { "stash open", "Open selected stash patch", "",
+    HOST_CTX_SERVICE, host_cmd_stash_selected, "open", HOST_SURF_ALL },
+  { "vc annotate", "Annotate current file with Git blame", "C-x v g",
+    HOST_CTX_SERVICE, host_cmd_vc_annotate, NULL, HOST_SURF_ALL },
   { "vc apply hunk", "Apply selected diff hunk", "a", HOST_CTX_SERVICE,
     host_cmd_vc_apply, NULL, HOST_SURF_ALL },
+  { "vc branch", "List Git branches", "C-x v b",
+    HOST_CTX_SERVICE, host_cmd_vc_branch, NULL, HOST_SURF_ALL },
   { "vc close", "Close the VC/Git view", "C-x v q", HOST_CTX_SERVICE,
     host_cmd_vc_close, NULL, HOST_SURF_ALL },
+  { "vc commit", "Commit tracked changes with a message", "C-x v c",
+    HOST_CTX_SERVICE, host_cmd_vc_commit_message, NULL, HOST_SURF_ALL },
   { "vc diff", "Diff current file or buffer against Git", "",
     HOST_CTX_SERVICE, host_cmd_vc_diff, NULL, HOST_SURF_ALL },
   { "vc equal", "Diff working tree across all changed files", "C-x v =",
     HOST_CTX_SERVICE, host_cmd_vc_equal, NULL, HOST_SURF_ALL },
   { "vc equal branch", "Diff working tree against merge base origin/main", "",
     HOST_CTX_SERVICE, host_cmd_vc_equal_branch, NULL, HOST_SURF_ALL },
+  { "vc hub", "Show GitHub notifications hub", "C-x v h",
+    HOST_CTX_SERVICE, host_cmd_vc_hub, NULL, HOST_SURF_ALL },
+  { "vc hub branch", "Check out PR notification branch", "",
+    HOST_CTX_SERVICE, host_cmd_vc_hub_action, "branch", HOST_SURF_ALL },
+  { "vc hub equal", "Show PR notification diff", "",
+    HOST_CTX_SERVICE, host_cmd_vc_hub_action, "equal", HOST_SURF_ALL },
+  { "vc hub json", "Show notifications JSON", "",
+    HOST_CTX_SERVICE, host_cmd_vc_hub_json, NULL, HOST_SURF_ALL },
+  { "vc hub json pr", "Show selected PR notification JSON", "",
+    HOST_CTX_SERVICE, host_cmd_vc_hub_action, "json-pr", HOST_SURF_ALL },
+  { "vc hub mark done", "Mark selected notification done", "",
+    HOST_CTX_SERVICE, host_cmd_vc_hub_action, "mark done", HOST_SURF_ALL },
+  { "vc hub mark read", "Mark selected notification read", "",
+    HOST_CTX_SERVICE, host_cmd_vc_hub_action, "mark-read", HOST_SURF_ALL },
+  { "vc hub next notification", "Select next notification", "",
+    HOST_CTX_SERVICE, host_cmd_vc_hub_action, "next", HOST_SURF_ALL },
+  { "vc hub open notification", "Open selected notification in browser", "",
+    HOST_CTX_SERVICE, host_cmd_vc_hub_action, "open", HOST_SURF_ALL },
+  { "vc hub previous notification", "Select previous notification", "",
+    HOST_CTX_SERVICE, host_cmd_vc_hub_action, "prev", HOST_SURF_ALL },
+  { "vc hub refresh", "Refresh notifications", "",
+    HOST_CTX_SERVICE, host_cmd_vc_hub_action, "refresh", HOST_SURF_ALL },
+  { "vc hub refresh full", "Refresh notifications fully", "",
+    HOST_CTX_SERVICE, host_cmd_vc_hub_action, "refresh-full", HOST_SURF_ALL },
+  { "vc hub show", "Show selected notification", "",
+    HOST_CTX_SERVICE, host_cmd_vc_hub_action, "show", HOST_SURF_ALL },
+  { "vc hub show pr", "Show selected PR notification", "",
+    HOST_CTX_SERVICE, host_cmd_vc_hub_action, "show", HOST_SURF_ALL },
+  { "vc hub show release", "Show selected release notification", "",
+    HOST_CTX_SERVICE, host_cmd_vc_hub_action, "show", HOST_SURF_ALL },
+  { "vc hub show issue", "Show selected issue notification", "",
+    HOST_CTX_SERVICE, host_cmd_vc_hub_action, "show", HOST_SURF_ALL },
+  { "vc hub show discussion", "Show selected discussion notification", "",
+    HOST_CTX_SERVICE, host_cmd_vc_hub_action, "show", HOST_SURF_ALL },
+  { "vc hub thread json", "Show selected notification thread JSON", "",
+    HOST_CTX_SERVICE, host_cmd_vc_hub_action, "json", HOST_SURF_ALL },
+  { "vc hub toggle hidden", "Toggle all notifications visibility", "",
+    HOST_CTX_SERVICE, host_cmd_vc_hub_action, "toggle-hidden", HOST_SURF_ALL },
   { "vc log", "Show full Git commit log", "C-x v L", HOST_CTX_SERVICE,
     host_cmd_vc_log, NULL, HOST_SURF_ALL },
   { "vc log one-line", "Show one-line Git commit log", "C-x v l",
@@ -15251,20 +15604,58 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_vc_log_search, NULL, HOST_SURF_ALL },
   { "vc log search one-line", "Search one-line Git commit log", "C-x v s",
     HOST_CTX_SERVICE, host_cmd_vc_log_search_one_line, NULL, HOST_SURF_ALL },
+  { "vc main", "Switch to main or master branch", "C-x v m",
+    HOST_CTX_SERVICE, host_cmd_vc_main, NULL, HOST_SURF_ALL },
   { "vc next commit", "Show next/newer commit patch", ">", HOST_CTX_SERVICE,
     host_cmd_vc_commit, "next", HOST_SURF_ALL },
   { "vc next hunk", "Jump to next diff hunk", "C-x v n", HOST_CTX_SERVICE,
     host_cmd_vc_hunk, "next", HOST_SURF_ALL },
-  { "vc open", "Open source file at selected diff hunk line", "C-x v o",
+  { "vc open", "Open source file at selected diff hunk line", "",
     HOST_CTX_SERVICE, host_cmd_vc_open, NULL, HOST_SURF_ALL },
   { "vc previous commit", "Show previous/older commit patch", "<",
     HOST_CTX_SERVICE, host_cmd_vc_commit, "prev", HOST_SURF_ALL },
   { "vc prev hunk", "Jump to previous diff hunk", "", HOST_CTX_SERVICE,
     host_cmd_vc_hunk, "prev", HOST_SURF_ALL },
+  { "vc prs", "Show authored GitHub PRs", "C-x v H",
+    HOST_CTX_SERVICE, host_cmd_vc_prs, NULL, HOST_SURF_ALL },
+  { "vc prs branch", "Check out selected PR branch", "",
+    HOST_CTX_SERVICE, host_cmd_vc_prs_action, "branch", HOST_SURF_ALL },
+  { "vc prs equal", "Show selected PR diff", "",
+    HOST_CTX_SERVICE, host_cmd_vc_prs_action, "equal", HOST_SURF_ALL },
+  { "vc prs json", "Show authored PRs JSON", "",
+    HOST_CTX_SERVICE, host_cmd_vc_prs_json, NULL, HOST_SURF_ALL },
+  { "vc prs next pr", "Select next PR", "",
+    HOST_CTX_SERVICE, host_cmd_vc_prs_action, "next", HOST_SURF_ALL },
+  { "vc prs open pr", "Open selected PR in browser", "",
+    HOST_CTX_SERVICE, host_cmd_vc_prs_action, "open", HOST_SURF_ALL },
+  { "vc prs previous pr", "Select previous PR", "",
+    HOST_CTX_SERVICE, host_cmd_vc_prs_action, "prev", HOST_SURF_ALL },
+  { "vc prs refresh", "Refresh authored PRs", "",
+    HOST_CTX_SERVICE, host_cmd_vc_prs_action, "refresh", HOST_SURF_ALL },
+  { "vc prs show pr", "Show selected PR", "",
+    HOST_CTX_SERVICE, host_cmd_vc_prs_action, "show", HOST_SURF_ALL },
+  { "vc pull", "Pull current branch from upstream remote", "C-x v u",
+    HOST_CTX_SERVICE, host_cmd_vc_pull, NULL, HOST_SURF_ALL },
   { "vc push", "Push current branch to remote", "C-x v p", HOST_CTX_SERVICE,
     host_cmd_vc_push, NULL, HOST_SURF_ALL },
-  { "vc refresh", "Refresh the current VC/Git view", "C-x v r",
+  { "vc refresh", "Refresh the current VC/Git view", "",
     HOST_CTX_SERVICE, host_cmd_vc_refresh, NULL, HOST_SURF_ALL },
+  { "vc reset", "Reset Git dir to previous commit", "C-x v r",
+    HOST_CTX_SERVICE, host_cmd_vc_reset, NULL, HOST_SURF_ALL },
+  { "vc review", "Start a code review for the current PR branch", "C-x v R",
+    HOST_CTX_SERVICE, host_cmd_vc_review, NULL, HOST_SURF_ALL },
+  { "vc show", "Show HEAD commit patch", "C-x v i",
+    HOST_CTX_SERVICE, host_cmd_vc_show, NULL, HOST_SURF_ALL },
+  { "vc stash", "Stash changes including untracked files", "C-x v w",
+    HOST_CTX_SERVICE, host_cmd_vc_stash, NULL, HOST_SURF_ALL },
+  { "vc stash apply", "Apply top stash and reset index", "C-x v a",
+    HOST_CTX_SERVICE, host_cmd_vc_stash, "apply", HOST_SURF_ALL },
+  { "vc stash drop", "Drop top stash", "C-x v d",
+    HOST_CTX_SERVICE, host_cmd_vc_stash, "drop", HOST_SURF_ALL },
+  { "vc stash enumerate", "List stashes", "C-x v e",
+    HOST_CTX_SERVICE, host_cmd_vc_stash, "enumerate", HOST_SURF_ALL },
+  { "vc stash pop", "Pop top stash", "C-x v o",
+    HOST_CTX_SERVICE, host_cmd_vc_stash, "pop", HOST_SURF_ALL },
   { "vc status", "Show Git working tree status", "C-x v v", HOST_CTX_SERVICE,
     host_cmd_vc_status, NULL, HOST_SURF_ALL },
   { "yank", "Yank kill-ring head at point", "", HOST_CTX_SERVICE,

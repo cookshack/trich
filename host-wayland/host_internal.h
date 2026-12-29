@@ -1254,6 +1254,16 @@ typedef struct {
   int equal_pending_dir;
   char equal_pending_source[16];
   int log_index;
+  /* GitHub hub/PRs/review request parameters (window-only; never logged). */
+  char gh_owner[128];
+  int gh_number;
+  char gh_branch[128];
+  char gh_tag[128];
+  char gh_thread[64];
+  int gh_all;
+  int hub_all_override; /* 0 unset, 1 on, 2 off */
+  int mark_refresh_pending;
+  int review_stage;
 } HostVc;
 
 
@@ -2521,6 +2531,10 @@ struct Host {
    * "apt search"; search term redacted in prompt/status logs). */
   char host_apt_history[32][2048];
   int host_apt_history_count;
+  /* VC commit message prompt history (Bred Hist.ensure('commit'); bounded,
+   * persisted as hist.json "commit"; message text is redacted in logs). */
+  char host_vc_commit_history[32][2048];
+  int host_vc_commit_history_count;
   /* Todo 064 top filter prompt history (bounded; persisted per profile as
    * hist.json "top"; filter text is redacted in prompt logs and history-store
    * logs carry counts only). */
@@ -4265,9 +4279,45 @@ int host_vc_pointer_click(Host *h, double lx, double ly,
                                  const char *source);
 int host_vc_hunk_hit_at(Host *h, double lx, double ly);
 int host_vc_log_hit_at(Host *h, double lx, double ly);
+int host_vc_list_hit_at(Host *h, double lx, double ly);
 int host_vc_page_key(Host *h, const char *seq, const char *source);
 int host_vc_key(Host *h, const char *seq);
 int host_vc_have_diff(const Host *h);
+/* Bred VC parity commands (annotate/branch/stash/commit/reset/show/pull/main) */
+int host_vc_request_annotate(Host *h, const char *source);
+int host_vc_request_branch(Host *h, const char *source);
+int host_vc_request_stash(Host *h, const char *source);
+int host_vc_branch_add_prompt(Host *h, const char *source);
+int host_vc_branch_select_main(Host *h, const char *source);
+int host_vc_branch_select_current(Host *h, const char *source);
+int host_vc_branch_switch_selected(Host *h, const char *source);
+int host_vc_branch_update(Host *h, const char *source);
+int host_vc_main(Host *h, const char *source);
+int host_vc_pull(Host *h, const char *source);
+int host_vc_stash_all(Host *h, const char *source);
+int host_vc_stash_pop(Host *h, const char *source);
+int host_vc_stash_apply_top(Host *h, const char *source);
+int host_vc_stash_drop_top(Host *h, const char *source);
+int host_vc_stash_open_selected(Host *h, const char *source);
+int host_vc_stash_apply_selected(Host *h, const char *source);
+int host_vc_stash_drop_selected(Host *h, const char *source);
+void host_vc_open_commit_prompt(Host *h, const char *source);
+int host_vc_submit_commit(Host *h, const char *message, const char *source);
+void host_vc_open_reset_prompt(Host *h, const char *source);
+int host_vc_reset_confirm(Host *h, const char *source);
+int host_vc_show_head(Host *h, const char *source);
+int host_vc_request_hub(Host *h, const char *source);
+int host_vc_request_hub_json(Host *h, const char *source);
+int host_vc_request_prs(Host *h, const char *source);
+int host_vc_request_prs_json(Host *h, const char *source);
+int host_vc_review_start(Host *h, const char *source);
+int host_vc_review_submit_pr(Host *h, const char *pr_text, const char *source);
+int host_vc_hub_mark_done(Host *h, const char *thread_id, const char *source);
+int host_vc_hub_key(Host *h, const char *seq);
+int host_vc_prs_key(Host *h, const char *seq);
+int host_vc_hub_selected_action(Host *h, const char *action, const char *source);
+int host_vc_prs_selected_action(Host *h, const char *action, const char *source);
+int host_markdown_open_external_url(const char *url);
 uint64_t host_vc_scene_row_hash(const Host *h, int grid_row, int row_h);
 void host_vc_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                               int x0, int y0, int x1, int y1, int content_y0,

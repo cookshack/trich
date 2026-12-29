@@ -653,6 +653,14 @@ static int host_markdown_launch_external(const char *url) {
   return 0;
 }
 
+int host_markdown_open_external_url(const char *url) {
+  if (!url || !url[0])
+    return -1;
+  if (strncmp(url, "https://", 8) != 0 && strncmp(url, "http://", 7) != 0)
+    return -1;
+  return host_markdown_launch_external(url);
+}
+
 static void host_markdown_log_status(Host *h, const char *source) {
   const ServiceView *v = h && h->svc ? service_client_view(h->svc) : NULL;
   const ServiceViewEntry *ae = h && h->svc ? service_active_entry(v) : NULL;

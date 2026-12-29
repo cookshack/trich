@@ -11,10 +11,43 @@
 #define HOST_VC_EQUAL_BRANCH 4
 
 static void host_vc_reload_target_buffer(Host *h, const char *path);
+static int host_vc_start_gh_impl(Host *h, const char *action,
+                                 const char *path, const char *owner_repo,
+                                 int number, const char *branch,
+                                 const char *tag, const char *thread_id,
+                                 int all, const char *source);
+static int host_vc_request_hub_ex(Host *h, const char *source);
 
 static int host_vc_is_patch_result(const ServiceVcResult *r) {
   return r && (strcmp(r->action, "diff") == 0 ||
                strcmp(r->action, "show") == 0);
+}
+
+static int host_vc_is_lines_result(const ServiceVcResult *r) {
+  return r && r->ok &&
+         (strcmp(r->action, "annotate") == 0 ||
+          strcmp(r->action, "branch") == 0 ||
+          strcmp(r->action, "stash") == 0 ||
+          strcmp(r->action, "hub") == 0 ||
+          strcmp(r->action, "prs") == 0 ||
+          strcmp(r->action, "text") == 0);
+}
+
+static int host_vc_is_gh_action(const char *action) {
+  static const char *const acts[] = {
+    "hub", "prs", "hub-json", "prs-json", "hub-thread-json",
+    "hub-pr-json", "pr-show", "pr-diff", "release-show", "issue-show",
+    "discussion-show", "hub-mark-read", "hub-mark-done", "pr-branch",
+    "review-info", "review-prepare"
+  };
+  size_t i;
+
+  if (!action || !action[0])
+    return 0;
+  for (i = 0; i < sizeof(acts) / sizeof(acts[0]); i++)
+    if (strcmp(action, acts[i]) == 0)
+      return 1;
+  return 0;
 }
 
 static int host_vc_scope_is_tree(const ServiceVcResult *r) {
@@ -114,6 +147,26 @@ static const char *host_vc_error_text(const char *code) {
     return "hunk is stale";
   if (strcmp(code, "unsaved_buffer") == 0)
     return "please save first";
+  if (strcmp(code, "github_token") == 0)
+    return "GitHub token not set";
+  if (strcmp(code, "github_auth") == 0)
+    return "GitHub authentication failed";
+  if (strcmp(code, "github_not_found") == 0)
+    return "GitHub resource not found";
+  if (strcmp(code, "github_http") == 0)
+    return "GitHub request failed";
+  if (strcmp(code, "github_too_large") == 0)
+    return "GitHub response too large";
+  if (strcmp(code, "github_failed") == 0)
+    return "GitHub request failed";
+  if (strcmp(code, "vc_need_dir") == 0)
+    return "Need a dir in core.vc.github.pr.dirs";
+  if (strcmp(code, "vc_dirty") == 0)
+    return "Changes present; commit or stash first";
+  if (strcmp(code, "vc_fetch_failed") == 0)
+    return "git fetch failed";
+  if (strcmp(code, "vc_checkout_failed") == 0)
+    return "git checkout failed";
   return "unavailable";
 }
 
@@ -134,6 +187,8 @@ int host_vc_body_lines(const Host *h) {
   if (!v->have_result || !r->ok)
     return 0;
   if (host_vc_is_patch_result(r))
+    n = r->n_lines;
+  else if (host_vc_is_lines_result(r))
     n = r->n_lines;
   else if (strcmp(r->action, "status") == 0)
     n = r->n_files > 0 ? r->n_files : 1;
@@ -305,6 +360,79 @@ void host_vc_status_clean(const Host *h, char *out, size_t cap,
       snprintf(out + used, cap - used, "  (truncated)");
     return;
   }
+  if (strcmp(r->action, "text") == 0) {
+    size_t used;
+
+    if (r->path && r->path[0])
+      snprintf(out, cap, "VC: %.160s", r->path);
+    else
+      snprintf(out, cap, "VC: text");
+    used = strlen(out);
+    if (r->truncated && used + 14 < cap)
+      snprintf(out + used, cap - used, "  (truncated)");
+    return;
+  }
+  if (strcmp(r->action, "hub") == 0) {
+    size_t used;
+
+    snprintf(out, cap, "VC: hub");
+    used = strlen(out);
+    if (used + 24 < cap)
+      used += (size_t)snprintf(out + used, cap - used, "  %d items",
+                               r->row_count > 0 ? r->row_count : 0);
+    return;
+  }
+  if (strcmp(r->action, "prs") == 0) {
+    size_t used;
+
+    snprintf(out, cap, "VC: prs");
+    used = strlen(out);
+    if (used + 24 < cap)
+      used += (size_t)snprintf(out + used, cap - used, "  %d PRs",
+                               r->row_count > 0 ? r->row_count : 0);
+    return;
+  }
+  if (strcmp(r->action, "annotate") == 0) {
+    size_t used;
+
+    if (include_target && r->path && r->path[0])
+      snprintf(out, cap, "VC: annotate %s", r->path);
+    else
+      snprintf(out, cap, "VC: annotate");
+    used = strlen(out);
+    if (used + 24 < cap)
+      used += (size_t)snprintf(out + used, cap - used, "  %d lines",
+                               r->line_count > 0 ? r->line_count : 0);
+    if (r->truncated && used + 14 < cap)
+      snprintf(out + used, cap - used, "  (truncated)");
+    return;
+  }
+  if (strcmp(r->action, "branch") == 0) {
+    size_t used;
+
+    snprintf(out, cap, "VC: branch");
+    used = strlen(out);
+    if (include_target && r->branch && r->branch[0] && used + 140 < cap)
+      used += (size_t)snprintf(out + used, cap - used, " %s", r->branch);
+    if (used + 24 < cap)
+      used += (size_t)snprintf(out + used, cap - used, "  %d branches",
+                               r->line_count > 0 ? r->line_count : 0);
+    if (r->truncated && used + 14 < cap)
+      snprintf(out + used, cap - used, "  (truncated)");
+    return;
+  }
+  if (strcmp(r->action, "stash") == 0) {
+    size_t used;
+
+    snprintf(out, cap, "VC: stash");
+    used = strlen(out);
+    if (used + 24 < cap)
+      used += (size_t)snprintf(out + used, cap - used, "  %d stashes",
+                               r->line_count > 0 ? r->line_count : 0);
+    if (r->truncated && used + 14 < cap)
+      snprintf(out + used, cap - used, "  (truncated)");
+    return;
+  }
   if (strcmp(r->action, "info") == 0) {
     size_t used;
 
@@ -451,6 +579,54 @@ static void host_vc_apply_result(Host *h, ServiceVcResult *res,
   h->vc.in_flight = 0;
   h->vc.request_id = 0;
   h->vc.request_id_str[0] = '\0';
+  if (h->vc.mark_refresh_pending) {
+    h->vc.mark_refresh_pending = 0;
+    if (res->ok) {
+      if (res->n_lines > 0 && res->lines && res->lines[0] &&
+          res->lines[0][0])
+        host_yell(h, "vc", res->lines[0]);
+      (void)host_vc_request_hub_ex(h, "vc-mark");
+      return;
+    }
+  }
+  if (res->ok && strcmp(res->action, "review-info") == 0) {
+    char owner[128];
+    char branch[128];
+    char commit[64];
+
+    snprintf(owner, sizeof(owner), "%s", res->path ? res->path : "");
+    snprintf(branch, sizeof(branch), "%s", res->branch ? res->branch : "");
+    snprintf(commit, sizeof(commit), "%s", res->commit ? res->commit : "");
+    snprintf(h->vc.gh_owner, sizeof(h->vc.gh_owner), "%s", owner);
+    snprintf(h->vc.gh_branch, sizeof(h->vc.gh_branch), "%s", branch);
+    if (commit[0]) {
+      long n = strtol(commit, NULL, 10);
+
+      if (n > 0) {
+        h->vc.review_stage = 2;
+        (void)host_vc_start_gh_impl(h, "review-prepare", h->vc.path, owner,
+                                    (int)n, branch, "", "", -1, source);
+        return;
+      }
+    }
+    host_prompt_open(h, "vc-review-pr", "", "", "", "");
+    return;
+  }
+  if (res->ok && strcmp(res->action, "review") == 0 && res->n_lines > 0 &&
+      res->lines && res->lines[0] &&
+      strncmp(res->lines[0], "Please review ", 14) == 0) {
+    char prompt[4096];
+
+    snprintf(prompt, sizeof(prompt), "%s", res->lines[0]);
+    (void)host_execute_named(h, "code", "vc-review", "run");
+    if (h->host_prompt_active &&
+        strcmp(h->host_prompt_kind, "code-new") == 0) {
+      host_prompt_text(h, prompt);
+    }
+    else
+      (void)host_code_send_initial_prompt(h, prompt, "vc-review");
+    return;
+  }
   if (strcmp(res->action, "apply") == 0 ||
       (h->vc.apply_pending && !res->ok)) {
     int reverse = h->vc.apply_reverse;
@@ -655,7 +831,8 @@ static int host_vc_start_impl(Host *h, const char *action, const char *path,
   snprintf(pathcopy, sizeof(pathcopy), "%s", path ? path : "");
   if (strcmp(action, "info") != 0 && strcmp(action, "status") != 0 &&
       strcmp(action, "log") != 0 && strcmp(action, "diff") != 0 &&
-      strcmp(action, "show") != 0) {
+      strcmp(action, "show") != 0 && strcmp(action, "annotate") != 0 &&
+      strcmp(action, "branch") != 0 && strcmp(action, "stash") != 0) {
     printf("info vc_request id=- op=vc ok=0 action=invalid reason=bad_action "
            "source=%s\n", source ? source : "");
     fflush(stdout);
@@ -830,6 +1007,117 @@ int host_vc_start_ex_public(Host *h, const char *action, const char *path,
                             limit, NULL, NULL, NULL, source);
 }
 
+static int host_vc_start_gh_impl(Host *h, const char *action,
+                                 const char *path, const char *owner_repo,
+                                 int number, const char *branch,
+                                 const char *tag, const char *thread_id,
+                                 int all, const char *source) {
+  char err[256];
+  char rid[32];
+  char owner_copy[128];
+  char branch_copy[128];
+  char tag_copy[128];
+  char thread_copy[64];
+  char path_copy[HOST_VC_PATH_CAP];
+  int id = 0;
+  int was_active;
+
+  if (!h || !h->svc || !action || !action[0] ||
+      !host_vc_is_gh_action(action))
+    return 0;
+  snprintf(owner_copy, sizeof(owner_copy), "%s", owner_repo ? owner_repo : "");
+  snprintf(branch_copy, sizeof(branch_copy), "%s", branch ? branch : "");
+  snprintf(tag_copy, sizeof(tag_copy), "%s", tag ? tag : "");
+  snprintf(thread_copy, sizeof(thread_copy), "%s", thread_id ? thread_id : "");
+  snprintf(path_copy, sizeof(path_copy), "%s", path ? path : "");
+  owner_repo = owner_copy;
+  branch = branch_copy;
+  tag = tag_copy;
+  thread_id = thread_copy;
+  path = path_copy;
+  was_active = host_vc_active(h);
+  if (!was_active && host_special_on_active_pane(h))
+    host_special_close_ui(h, source ? source : "vc", "close");
+  if (h->vc.in_flight)
+    (void)host_vc_cancel_inflight(h, source ? source : "new-vc");
+  if (was_active)
+    host_vc_reset_content(h);
+  else {
+    host_vc_reset_view(h);
+    host_special_attach_ui(h, HOST_SPECIAL_VIEW_VC);
+  }
+  h->vc.active = 1;
+  h->vc.have_view = 1;
+  h->vc.equal_pending = 0;
+  h->vc.equal_pending_dir = 0;
+  snprintf(h->vc.action, sizeof(h->vc.action), "%s", action);
+  snprintf(h->vc.path, sizeof(h->vc.path), "%s", path ? path : "");
+  snprintf(h->vc.gh_owner, sizeof(h->vc.gh_owner), "%s",
+           owner_repo ? owner_repo : "");
+  h->vc.gh_number = number;
+  snprintf(h->vc.gh_branch, sizeof(h->vc.gh_branch), "%s",
+           branch ? branch : "");
+  snprintf(h->vc.gh_tag, sizeof(h->vc.gh_tag), "%s", tag ? tag : "");
+  snprintf(h->vc.gh_thread, sizeof(h->vc.gh_thread), "%s",
+           thread_id ? thread_id : "");
+  h->vc.gh_all = all;
+  h->vc.format[0] = '\0';
+  h->vc.search[0] = '\0';
+  h->vc.range[0] = '\0';
+  h->vc.mode[0] = '\0';
+  h->vc.scope[0] = '\0';
+  if (h->vc.timeout_ms < 1)
+    h->vc.timeout_ms = HOST_VC_DEFAULT_TIMEOUT_MS;
+  err[0] = '\0';
+  if (service_client_vc_gh(h->svc, &id, action, path ? path : "",
+                           owner_repo ? owner_repo : "", number,
+                           branch ? branch : "", tag ? tag : "",
+                           thread_id ? thread_id : "", all,
+                           h->vc.timeout_ms, err, sizeof(err)) != 0) {
+    snprintf(rid, sizeof(rid), "v%d", id);
+    printf("info vc_request id=%s op=vc ok=0 action=%s reason=send_failed "
+           "source=%s\n", rid, action, source ? source : "");
+    fflush(stdout);
+    h->vc.result.valid = 1;
+    h->vc.result.ok = 0;
+    h->vc.result.request_id = strdup(rid);
+    snprintf(h->vc.result.action, sizeof(h->vc.result.action), "%.23s",
+             action);
+    snprintf(h->vc.result.status, sizeof(h->vc.result.status), "%s",
+             "error");
+    snprintf(h->vc.result.code, sizeof(h->vc.result.code), "%s",
+             "send_failed");
+    h->vc.have_result = 1;
+    h->vc.in_flight = 0;
+    h->vc.request_id_str[0] = '\0';
+    host_vc_log_result(h, &h->vc.result, source ? source : "");
+    h->redraw_needed = 1;
+    return 0;
+  }
+  snprintf(rid, sizeof(rid), "v%d", id);
+  h->vc.in_flight = 1;
+  h->vc.request_id = id;
+  snprintf(h->vc.request_id_str, sizeof(h->vc.request_id_str), "%s", rid);
+  printf("info vc_request id=%s op=vc ok=1 action=%s has_path=%d "
+         "has_owner=%d has_number=%d has_branch=%d has_tag=%d has_thread=%d "
+         "timeout_ms=%d source=%s\n",
+         rid, action, path && path[0] ? 1 : 0, owner_repo && owner_repo[0] ? 1 : 0,
+         number > 0, branch && branch[0] ? 1 : 0, tag && tag[0] ? 1 : 0,
+         thread_id && thread_id[0] ? 1 : 0, h->vc.timeout_ms,
+         source ? source : "");
+  fflush(stdout);
+  if (!was_active) {
+    h->vc_builtin_pending = 0;
+    if (!host_builtin_open_ui(h, HOST_SPECIAL_VIEW_VC,
+                              source ? source : "vc", "open", 0))
+      h->vc_builtin_pending = 1;
+    else
+      host_special_sync_ui(h);
+  }
+  h->redraw_needed = 1;
+  return 1;
+}
+
 int host_vc_request_log(Host *h, const char *format, const char *search,
                         const char *range, int limit, const char *source) {
   char target[HOST_VC_PATH_CAP];
@@ -990,6 +1278,21 @@ int host_vc_refresh(Host *h, const char *source) {
 
   if (!h || !h->svc || !host_vc_active(h) || !h->vc.have_result)
     return 0;
+  if (host_vc_is_gh_action(h->vc.action) &&
+      strcmp(h->vc.action, "review-info") != 0 &&
+      strcmp(h->vc.action, "review-prepare") != 0 &&
+      strcmp(h->vc.action, "hub-mark-read") != 0 &&
+      strcmp(h->vc.action, "hub-mark-done") != 0 &&
+      strcmp(h->vc.action, "pr-branch") != 0) {
+    printf("info vc_refresh action=%s has_owner=%d has_number=%d source=%s\n",
+           h->vc.action, h->vc.gh_owner[0] ? 1 : 0, h->vc.gh_number > 0,
+           source ? source : "");
+    fflush(stdout);
+    return host_vc_start_gh_impl(h, h->vc.action, h->vc.path, h->vc.gh_owner,
+                                 h->vc.gh_number, h->vc.gh_branch,
+                                 h->vc.gh_tag, h->vc.gh_thread, h->vc.gh_all,
+                                 "refresh");
+  }
   snprintf(action, sizeof(action), "%s",
            h->vc.action[0] ? h->vc.action : "diff");
   snprintf(path, sizeof(path), "%s", h->vc.path);
@@ -1574,6 +1877,44 @@ int host_vc_open_source(Host *h, int index, int has_index, int other,
   r = &h->vc.result;
   if (strcmp(r->action, "log") == 0)
     return host_vc_open_selected_commit(h, has_index, index, source);
+  if (strcmp(r->action, "annotate") == 0) {
+    if (r->path && r->path[0]) {
+      if (r->path[0] == '/')
+        snprintf(pathbuf, sizeof(pathbuf), "%s", r->path);
+      else if (r->root && r->root[0])
+        snprintf(pathbuf, sizeof(pathbuf), "%s/%s", r->root, r->path);
+      else
+        snprintf(pathbuf, sizeof(pathbuf), "%s", r->path);
+      path = pathbuf;
+    }
+    if (!path || !path[0]) {
+      printf("info vc_open_source ok=0 reason=no_path action=annotate source=%s\n",
+             source ? source : "");
+      fflush(stdout);
+      return 0;
+    }
+    line = h->vc.cursor_line >= 0 ? h->vc.cursor_line + 1 : 1;
+    if (line < 1)
+      line = 1;
+    path_len = strlen(path);
+    if (json_escape_string(path, esc, sizeof(esc)) != 0)
+      return 0;
+    if (other)
+      snprintf(fields, sizeof(fields),
+               "\"path\":\"%s\",\"line\":%d,\"col\":1,\"open_in\":\"split\"",
+               esc, line);
+    else
+      snprintf(fields, sizeof(fields),
+               "\"path\":\"%s\",\"line\":%d,\"col\":1", esc, line);
+    send_ok = host_send_window_request(h, "open-file", fields);
+    response_ok = send_ok ? service_client_last_ok(h->svc) : 0;
+    printf("info vc_open_source ok=%d action=open-file kind=annotate path_len=%zu "
+           "line=%d response_ok=%d source=%s\n",
+           response_ok, path_len, line, response_ok, source ? source : "");
+    fflush(stdout);
+    h->redraw_needed = 1;
+    return response_ok;
+  }
   if (!host_vc_is_patch_result(r)) {
     printf("info vc_open_source ok=0 reason=not_diff action=%s source=%s\n",
            r->action, source ? source : "");
@@ -1748,6 +2089,958 @@ int host_vc_apply_hunk(Host *h, int reverse, const char *source) {
   fflush(stdout);
   h->redraw_needed = 1;
   return 1;
+}
+
+/* ---------- Bred VC parity helpers: branch/stash/annotate/commit ---------- */
+
+static void host_vc_shell_quote(const char *in, char *out, size_t cap) {
+  size_t o = 0;
+  const unsigned char *p = (const unsigned char *)(in ? in : "");
+
+  if (!out || cap == 0)
+    return;
+  if (o + 1 < cap)
+    out[o++] = '\'';
+  while (*p && o + 6 < cap) {
+    if (*p == '\'') {
+      memcpy(out + o, "'\\''", 4);
+      o += 4;
+    }
+    else if (*p == '\0') {
+      break;
+    }
+    else {
+      out[o++] = (char)*p;
+    }
+    p++;
+  }
+  if (o + 1 < cap)
+    out[o++] = '\'';
+  out[o] = '\0';
+}
+
+static int host_vc_shell_request(Host *h, const char *command,
+                                 const char *action, const char *source) {
+  char *fields;
+  char *esc;
+  size_t need;
+  int ok;
+  int response_ok;
+  const char *code;
+
+  if (!h || !h->svc || !command || !command[0])
+    return 0;
+  need = strlen(command) * 2 + 256;
+  fields = malloc(need + 128);
+  esc = malloc(need);
+  if (!fields || !esc) {
+    free(fields);
+    free(esc);
+    return 0;
+  }
+  if (json_escape_string(command, esc, need) != 0) {
+    free(fields);
+    free(esc);
+    return 0;
+  }
+  snprintf(fields, need + 128,
+           "\"surface\":\"shell\",\"action\":\"run\",\"command\":\"%s\"", esc);
+  ok = host_send_window_request(h, "shell-run", fields);
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  code = ok ? service_client_last_code(h->svc) : "send_failed";
+  printf("info vc_shell action=%s ok=%d response_ok=%d code=%s source=%s\n",
+         action ? action : "", ok, response_ok, code ? code : "",
+         source ? source : "");
+  fflush(stdout);
+  free(fields);
+  free(esc);
+  h->redraw_needed = 1;
+  return ok && response_ok;
+}
+
+static int host_vc_list_move(Host *h, int delta, const char *source) {
+  const ServiceVcResult *r = h ? &h->vc.result : NULL;
+  int line;
+
+  if (!h || !host_vc_active(h) || !r || !r->ok ||
+      !host_vc_is_lines_result(r) || r->n_lines <= 0)
+    return 0;
+  line = h->vc.cursor_line + delta;
+  if (line < 0)
+    line = 0;
+  if (line >= r->n_lines)
+    line = r->n_lines - 1;
+  if (line == h->vc.cursor_line)
+    return 0;
+  h->vc.cursor_line = line;
+  host_vc_ensure_line_visible(h, line);
+  host_vc_scroll_sync(h, source && source[0] ? source : "key");
+  printf("info vc_cursor action=%s line=%d line_count=%d source=%s\n",
+         delta >= 0 ? "down" : "up", h->vc.cursor_line, r->n_lines,
+         source ? source : "key");
+  fflush(stdout);
+  host_vc_note_dirty(h);
+  return 1;
+}
+
+static const char *host_vc_selected_line(Host *h) {
+  const ServiceVcResult *r = h ? &h->vc.result : NULL;
+  int i;
+
+  if (!r || !r->ok || !r->lines || r->n_lines <= 0)
+    return NULL;
+  i = h->vc.cursor_line;
+  if (i < 0)
+    i = 0;
+  if (i >= r->n_lines)
+    i = r->n_lines - 1;
+  return r->lines[i] ? r->lines[i] : "";
+}
+
+static int host_vc_stash_ref_selected(Host *h, char *out, size_t cap) {
+  const char *line = host_vc_selected_line(h);
+  const char *p;
+  int n = 0;
+
+  if (!out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  if (!line)
+    return 0;
+  while (*line == ' ' || *line == '\t')
+    line++;
+  if (strncmp(line, "stash@{", 7) != 0)
+    return 0;
+  p = line + 7;
+  while (*p >= '0' && *p <= '9' && n < 4) {
+    out[n++] = *p++;
+  }
+  if (n == 0 || *p != '}')
+    return 0;
+  out[n] = '\0';
+  {
+    char tmp[32];
+
+    snprintf(tmp, sizeof(tmp), "stash@{%s}", out);
+    if (strlen(tmp) >= cap)
+      return 0;
+    snprintf(out, cap, "%s", tmp);
+  }
+  return 1;
+}
+
+static int host_vc_branch_name_selected(Host *h, char *out, size_t cap,
+                                        int *is_current) {
+  const char *line = host_vc_selected_line(h);
+  const char *p;
+  size_t n = 0;
+  int cur = 0;
+
+  if (out && cap)
+    out[0] = '\0';
+  if (is_current)
+    *is_current = 0;
+  if (!line || !out || cap == 0)
+    return 0;
+  while (*line == ' ' || *line == '\t')
+    line++;
+  if (*line == '*') {
+    cur = 1;
+    line++;
+  }
+  while (*line == ' ' || *line == '\t')
+    line++;
+  p = line;
+  if (strncmp(p, "remotes/", 8) == 0) {
+    const char *slash;
+
+    p += 8;
+    slash = strchr(p, '/');
+    if (slash)
+      p = slash + 1;
+  }
+  while (*p && !(*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') &&
+         n + 1 < cap) {
+    unsigned char c = (unsigned char)*p;
+
+    if (c < 0x20 || c == 0x7f)
+      return 0;
+    out[n++] = (char)c;
+    p++;
+  }
+  out[n] = '\0';
+  if (n == 0)
+    return 0;
+  if (is_current)
+    *is_current = cur;
+  return 1;
+}
+
+static int host_vc_annotate_show_selected(Host *h, const char *source) {
+  const char *line = host_vc_selected_line(h);
+  char hash[16];
+  size_t n = 0;
+
+  if (!line)
+    return 0;
+  while (*line == ' ' && n == 0)
+    line++;
+  while (n < 8 && ((line[n] >= '0' && line[n] <= '9') ||
+                   (line[n] >= 'a' && line[n] <= 'f') ||
+                   (line[n] >= 'A' && line[n] <= 'F')))
+    n++;
+  if (n < 7)
+    return 0;
+  memcpy(hash, line, n);
+  hash[n] = '\0';
+  return host_vc_start_ex(h, "show", h->vc.path, "", "commit", hash, -1, 0,
+                          source && source[0] ? source : "key");
+}
+
+static int host_vc_select_line_matching(Host *h, const char *name,
+                                        const char *source) {
+  const ServiceVcResult *r = h ? &h->vc.result : NULL;
+  int i;
+
+  if (!r || !r->ok || !host_vc_is_lines_result(r))
+    return 0;
+  for (i = 0; i < r->n_lines; i++) {
+    const char *ln = r->lines && r->lines[i] ? r->lines[i] : "";
+    const char *p = ln;
+    size_t n;
+
+    while (*p == ' ' || *p == '\t')
+      p++;
+    if (*p == '*') {
+      p++;
+      while (*p == ' ' || *p == '\t')
+        p++;
+    }
+    n = strlen(name);
+    if (strncmp(p, name, n) == 0 &&
+        (p[n] == '\0' || p[n] == ' ' || p[n] == '\t')) {
+      h->vc.cursor_line = i;
+      host_vc_ensure_line_visible(h, i);
+      host_vc_scroll_sync(h, source ? source : "key");
+      printf("info vc_select_line action=match line=%d count=%d source=%s\n",
+             i, r->n_lines, source ? source : "key");
+      fflush(stdout);
+      host_vc_note_dirty(h);
+      return 1;
+    }
+  }
+  return 0;
+}
+
+int host_vc_request_annotate(Host *h, const char *source) {
+  char target[HOST_VC_PATH_CAP];
+  int has_target;
+
+  if (!h || !h->svc)
+    return 0;
+  has_target = host_vc_active_target_path(h, target, sizeof(target));
+  return host_vc_start_ex(h, "annotate", has_target ? target : "", "", "", "",
+                          -1, 0, source && source[0] ? source : "command");
+}
+
+int host_vc_request_branch(Host *h, const char *source) {
+  char target[HOST_VC_PATH_CAP];
+  int has_target;
+
+  if (!h || !h->svc)
+    return 0;
+  has_target = host_vc_active_target_path(h, target, sizeof(target));
+  return host_vc_start_ex(h, "branch", has_target ? target : "", "", "", "",
+                          -1, 0, source && source[0] ? source : "command");
+}
+
+int host_vc_request_stash(Host *h, const char *source) {
+  char target[HOST_VC_PATH_CAP];
+  int has_target;
+
+  if (!h || !h->svc)
+    return 0;
+  has_target = host_vc_active_target_path(h, target, sizeof(target));
+  return host_vc_start_ex(h, "stash", has_target ? target : "", "", "", "",
+                          -1, 0, source && source[0] ? source : "command");
+}
+
+int host_vc_branch_add_prompt(Host *h, const char *source) {
+  if (!h || !h->svc)
+    return 0;
+  host_prompt_open(h, "shell", "", "", "", "git checkout -b ");
+  printf("info vc_branch action=add_prompt source=%s\n",
+         source ? source : "command");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+int host_vc_branch_select_main(Host *h, const char *source) {
+  if (!host_vc_select_line_matching(h, "main", source))
+    return host_vc_select_line_matching(h, "master", source);
+  return 1;
+}
+
+int host_vc_branch_select_current(Host *h, const char *source) {
+  const ServiceVcResult *r = h ? &h->vc.result : NULL;
+  int i;
+
+  if (!r || !r->ok || !host_vc_is_lines_result(r))
+    return 0;
+  for (i = 0; i < r->n_lines; i++) {
+    const char *ln = r->lines && r->lines[i] ? r->lines[i] : "";
+
+    if (ln[0] == '*') {
+      h->vc.cursor_line = i;
+      host_vc_ensure_line_visible(h, i);
+      host_vc_scroll_sync(h, source ? source : "key");
+      host_vc_note_dirty(h);
+      return 1;
+    }
+  }
+  host_yell(h, source ? source : "key", "Missing");
+  return 0;
+}
+
+int host_vc_branch_switch_selected(Host *h, const char *source) {
+  char branch[512];
+  char q[2048];
+  char cmd[2300];
+  int current = 0;
+
+  if (!h || !h->svc || !host_vc_active(h) ||
+      strcmp(h->vc.result.action, "branch") != 0) {
+    host_yell(h, source ? source : "key", "VC: no branch view");
+    return 0;
+  }
+  if (!host_vc_branch_name_selected(h, branch, sizeof(branch), &current)) {
+    host_yell(h, source ? source : "key", "Empty line");
+    return 0;
+  }
+  if (current) {
+    (void)host_service_parent_action(h);
+    return 1;
+  }
+  host_vc_shell_quote(branch, q, sizeof(q));
+  snprintf(cmd, sizeof(cmd), "git switch %s", q);
+  return host_vc_shell_request(h, cmd, "vc_branch_switch",
+                               source ? source : "key");
+}
+
+int host_vc_branch_update(Host *h, const char *source) {
+  if (!h || !h->svc)
+    return 0;
+  return host_vc_shell_request(h, "git fetch --all --tags --prune",
+                               "vc_branch_update",
+                               source ? source : "command");
+}
+
+int host_vc_main(Host *h, const char *source) {
+  if (!h || !h->svc)
+    return 0;
+  return host_vc_shell_request(
+      h,
+      "if git branch --list main | grep -q .; then git switch main; "
+      "else git switch master; fi",
+      "vc_main", source ? source : "command");
+}
+
+int host_vc_pull(Host *h, const char *source) {
+  if (!h || !h->svc)
+    return 0;
+  return host_vc_shell_request(
+      h,
+      "b=$(git rev-parse --abbrev-ref HEAD); echo \"BRANCH: $b\"; "
+      "if [ -z \"$b\" ] || [ \"$b\" = HEAD ]; then echo Failed to get branch; "
+      "exit 1; fi; "
+      "r=$(git for-each-ref --format='%(upstream:remotename)' "
+      "\"$(git symbolic-ref -q HEAD)\"); echo \"REMOTE: $r\"; "
+      "if [ -z \"$r\" ]; then echo Failed to get remote; "
+      "echo \"  looked for $(git symbolic-ref -q HEAD)\"; "
+      "echo \"## Remote branches\"; git branch -r | grep \"$b\"; exit 1; fi; "
+      "echo \"git pull $r $b\"; git pull \"$r\" \"$b\"",
+      "vc_pull", source ? source : "command");
+}
+
+int host_vc_stash_all(Host *h, const char *source) {
+  if (!h || !h->svc)
+    return 0;
+  return host_vc_shell_request(h, "git stash --include-untracked",
+                               "vc_stash", source ? source : "command");
+}
+
+int host_vc_stash_pop(Host *h, const char *source) {
+  if (!h || !h->svc)
+    return 0;
+  return host_vc_shell_request(h, "git stash pop", "vc_stash_pop",
+                               source ? source : "command");
+}
+
+int host_vc_stash_apply_top(Host *h, const char *source) {
+  if (!h || !h->svc)
+    return 0;
+  return host_vc_shell_request(
+      h, "git stash apply; git reset HEAD; echo done.", "vc_stash_apply",
+      source ? source : "command");
+}
+
+int host_vc_stash_drop_top(Host *h, const char *source) {
+  if (!h || !h->svc)
+    return 0;
+  return host_vc_shell_request(h, "git stash drop; echo done.",
+                               "vc_stash_drop",
+                               source ? source : "command");
+}
+
+int host_vc_stash_open_selected(Host *h, const char *source) {
+  char ref[32];
+
+  if (!h || !h->svc || !host_vc_active(h) ||
+      strcmp(h->vc.result.action, "stash") != 0) {
+    host_yell(h, source ? source : "key", "VC: no stash view");
+    return 0;
+  }
+  if (!host_vc_stash_ref_selected(h, ref, sizeof(ref))) {
+    host_yell(h, source ? source : "key", "Missing stash");
+    return 0;
+  }
+  return host_vc_start_ex(h, "show", h->vc.path, "", "commit", ref, -1, 0,
+                          source ? source : "key");
+}
+
+int host_vc_stash_apply_selected(Host *h, const char *source) {
+  char ref[32];
+  char cmd[128];
+
+  if (!h || !h->svc || !host_vc_active(h) ||
+      strcmp(h->vc.result.action, "stash") != 0) {
+    host_yell(h, source ? source : "key", "VC: no stash view");
+    return 0;
+  }
+  if (!host_vc_stash_ref_selected(h, ref, sizeof(ref))) {
+    host_yell(h, source ? source : "key", "Missing stash");
+    return 0;
+  }
+  snprintf(cmd, sizeof(cmd), "git stash apply %s; git reset HEAD; echo done.",
+           ref);
+  return host_vc_shell_request(h, cmd, "vc_stash_apply",
+                               source ? source : "key");
+}
+
+int host_vc_stash_drop_selected(Host *h, const char *source) {
+  char ref[32];
+  char cmd[128];
+
+  if (!h || !h->svc || !host_vc_active(h) ||
+      strcmp(h->vc.result.action, "stash") != 0) {
+    host_yell(h, source ? source : "key", "VC: no stash view");
+    return 0;
+  }
+  if (!host_vc_stash_ref_selected(h, ref, sizeof(ref))) {
+    host_yell(h, source ? source : "key", "Missing stash");
+    return 0;
+  }
+  snprintf(cmd, sizeof(cmd), "git stash drop %s; echo done.", ref);
+  return host_vc_shell_request(h, cmd, "vc_stash_drop",
+                               source ? source : "key");
+}
+
+void host_vc_open_commit_prompt(Host *h, const char *source) {
+  if (!h || !h->svc)
+    return;
+  host_prompt_open(h, "vc-commit", "", "", "", "");
+  printf("info vc_commit_prompt active=1 source=%s\n",
+         source ? source : "command");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+int host_vc_submit_commit(Host *h, const char *message, const char *source) {
+  char quoted[9000];
+  char cmd[12000];
+  const char *msg = message ? message : "";
+
+  if (!h || !h->svc)
+    return 0;
+  host_vc_shell_quote(msg, quoted, sizeof(quoted));
+  snprintf(cmd, sizeof(cmd),
+           "ROOT=$(git rev-parse --show-toplevel) || exit 1; "
+           "cd \"$ROOT\" || exit 1; "
+           "u=\"$(git ls-files --exclude-standard --others --full-name)\"; "
+           "if [ -n \"$u\" ]; then echo 'Untracked files must be added first:'; "
+           "echo \"$u\"; printf 'cd %%s && git add' \"$ROOT\"; "
+           "printf '%%s\\n' \"$u\" | while IFS= read -r f; do "
+           "printf ' \"%%s\"' \"$f\"; done; echo; exit 1; fi; "
+           "printf '%%s' %s | git commit --allow-empty-message -v -a "
+           "--file=-",
+           quoted);
+  return host_vc_shell_request(h, cmd, "vc_commit",
+                               source ? source : "prompt");
+}
+
+void host_vc_open_reset_prompt(Host *h, const char *source) {
+  if (!h || !h->svc)
+    return;
+  host_prompt_open(h, "vc-reset-confirm", "", "", "", "");
+  printf("info vc_reset_prompt active=1 source=%s\n",
+         source ? source : "command");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+int host_vc_reset_confirm(Host *h, const char *source) {
+  if (!h || !h->svc)
+    return 0;
+  return host_vc_shell_request(h, "git reset HEAD~1", "vc_reset",
+                               source ? source : "prompt");
+}
+
+int host_vc_show_head(Host *h, const char *source) {
+  char target[HOST_VC_PATH_CAP];
+  int has_target;
+  int ok;
+
+  if (!h || !h->svc)
+    return 0;
+  has_target = host_vc_active_target_path(h, target, sizeof(target));
+  ok = host_vc_start_ex(h, "show", has_target ? target : "", "", "commit",
+                        "HEAD", -1, 0, source ? source : "command");
+  if (ok) {
+    h->vc.equal_mode = HOST_VC_EQUAL_HEADNUM;
+    h->vc.equal_num = 0;
+    h->vc.equal_hash[0] = '\0';
+    h->vc.equal_log_count = 0;
+    h->vc.equal_log_index = -1;
+  }
+  return ok;
+}
+
+static const ServiceVcWebRow *host_vc_selected_web_row(Host *h) {
+  const ServiceVcResult *r = h ? &h->vc.result : NULL;
+  int i;
+
+  if (!r || !r->ok || !r->web_rows || r->n_web_rows <= 0)
+    return NULL;
+  i = h->vc.cursor_line;
+  if (i < 0)
+    i = 0;
+  if (i >= r->n_web_rows)
+    i = r->n_web_rows - 1;
+  return &r->web_rows[i];
+}
+
+static int host_vc_gh_all_arg(const Host *h) {
+  if (!h)
+    return -1;
+  if (h->vc.hub_all_override == 1)
+    return 1;
+  if (h->vc.hub_all_override == 2)
+    return 0;
+  return -1;
+}
+
+static int host_vc_request_hub_ex(Host *h, const char *source) {
+  char target[HOST_VC_PATH_CAP];
+  int has_target;
+
+  if (!h || !h->svc)
+    return 0;
+  has_target = host_vc_active_target_path(h, target, sizeof(target));
+  return host_vc_start_gh_impl(h, "hub", has_target ? target : "", "", 0,
+                               "", "", "", host_vc_gh_all_arg(h),
+                               source ? source : "command");
+}
+
+int host_vc_request_hub(Host *h, const char *source) {
+  return host_vc_request_hub_ex(h, source);
+}
+
+int host_vc_request_hub_json(Host *h, const char *source) {
+  char target[HOST_VC_PATH_CAP];
+  int has_target;
+
+  if (!h || !h->svc)
+    return 0;
+  has_target = host_vc_active_target_path(h, target, sizeof(target));
+  return host_vc_start_gh_impl(h, "hub-json", has_target ? target : "", "", 0,
+                               "", "", "", host_vc_gh_all_arg(h),
+                               source ? source : "command");
+}
+
+int host_vc_request_prs(Host *h, const char *source) {
+  char target[HOST_VC_PATH_CAP];
+  int has_target;
+
+  if (!h || !h->svc)
+    return 0;
+  has_target = host_vc_active_target_path(h, target, sizeof(target));
+  return host_vc_start_gh_impl(h, "prs", has_target ? target : "", "", 0,
+                               "", "", "", -1,
+                               source ? source : "command");
+}
+
+int host_vc_request_prs_json(Host *h, const char *source) {
+  char target[HOST_VC_PATH_CAP];
+  int has_target;
+
+  if (!h || !h->svc)
+    return 0;
+  has_target = host_vc_active_target_path(h, target, sizeof(target));
+  return host_vc_start_gh_impl(h, "prs-json", has_target ? target : "", "", 0,
+                               "", "", "", -1,
+                               source ? source : "command");
+}
+
+int host_vc_hub_selected_action(Host *h, const char *action,
+                                const char *source) {
+  const ServiceVcWebRow *row;
+  const char *src = source ? source : "key";
+
+  if (!h || !h->svc || !host_vc_active(h) || !action)
+    return 0;
+  if (strcmp(action, "toggle-hidden") == 0) {
+    h->vc.hub_all_override = h->vc.hub_all_override == 2 ? 1 : 2;
+    printf("info vc_hub action=toggle_hidden all=%d source=%s\n",
+           h->vc.hub_all_override == 1 ? 1 : 0, src);
+    fflush(stdout);
+    return host_vc_request_hub_ex(h, src);
+  }
+  if (strcmp(action, "refresh") == 0 ||
+      strcmp(action, "refresh-full") == 0)
+    return host_vc_request_hub_ex(h, src);
+  row = host_vc_selected_web_row(h);
+  if (!row) {
+    host_yell(h, src, "No row selected");
+    return 0;
+  }
+  if (strcmp(action, "show") == 0) {
+    if (!row->owner_repo || !row->owner_repo[0]) {
+      host_yell(h, src, "Missing ownerRepo");
+      return 0;
+    }
+    if (strcmp(row->type, "PullRequest") == 0 && row->pr_num > 0) {
+      return host_vc_start_gh_impl(h, "pr-show", h->vc.path, row->owner_repo,
+                                   row->pr_num, "", "", "", -1, src);
+    }
+    if (strcmp(row->type, "Release") == 0 && row->tag && row->tag[0]) {
+      return host_vc_start_gh_impl(h, "release-show", h->vc.path,
+                                   row->owner_repo, 0, "", row->tag, "", -1,
+                                   src);
+    }
+    if ((strcmp(row->type, "Issue") == 0 ||
+         strcmp(row->type, "Discussion") == 0) && row->issue_num > 0) {
+      return host_vc_start_gh_impl(
+          h, strcmp(row->type, "Issue") == 0 ? "issue-show"
+                                             : "discussion-show",
+          h->vc.path, row->owner_repo, row->issue_num, "", "", "", -1, src);
+    }
+    host_yell(h, src, "Missing handling for type");
+    return 0;
+  }
+  if (strcmp(action, "equal") == 0) {
+    if (strcmp(row->type, "PullRequest") != 0) {
+      host_yell(h, src, "This is for PR notifications");
+      return 0;
+    }
+    if (!row->owner_repo || !row->owner_repo[0] || row->pr_num <= 0) {
+      host_yell(h, src, "Missing ownerRepo or prNum");
+      return 0;
+    }
+    return host_vc_start_gh_impl(h, "pr-diff", h->vc.path, row->owner_repo,
+                                 row->pr_num, "", "", "", -1, src);
+  }
+  if (strcmp(action, "branch") == 0) {
+    if (strcmp(row->type, "PullRequest") != 0) {
+      host_yell(h, src, "This command is for PR notifications");
+      return 0;
+    }
+    if (!row->branch || !row->branch[0]) {
+      host_yell(h, src, "Branch missing");
+      return 0;
+    }
+    if (!row->owner_repo || !row->owner_repo[0]) {
+      host_yell(h, src, "Missing ownerRepo");
+      return 0;
+    }
+    return host_vc_start_gh_impl(h, "pr-branch", h->vc.path, row->owner_repo,
+                                 0, row->branch, "", "", -1, src);
+  }
+  if (strcmp(action, "json") == 0) {
+    if (!row->id || !row->id[0]) {
+      host_yell(h, src, "Missing thread ID");
+      return 0;
+    }
+    return host_vc_start_gh_impl(h, "hub-thread-json", h->vc.path, "", 0,
+                                 "", "", row->id, -1, src);
+  }
+  if (strcmp(action, "json-pr") == 0) {
+    if (strcmp(row->type, "PullRequest") != 0) {
+      host_yell(h, src, "This is for PR notifications");
+      return 0;
+    }
+    if (!row->owner_repo || !row->owner_repo[0] || row->pr_num <= 0) {
+      host_yell(h, src, "Missing ownerRepo or prNum");
+      return 0;
+    }
+    return host_vc_start_gh_impl(h, "hub-pr-json", h->vc.path,
+                                 row->owner_repo, row->pr_num, "", "", "", -1,
+                                 src);
+  }
+  if (strcmp(action, "mark-read") == 0) {
+    if (!row->id || !row->id[0]) {
+      host_yell(h, src, "Missing thread ID");
+      return 0;
+    }
+    h->vc.mark_refresh_pending = 1;
+    return host_vc_start_gh_impl(h, "hub-mark-read", h->vc.path, "", 0, "", "",
+                                 row->id, -1, src);
+  }
+  if (strcmp(action, "open") == 0) {
+    int ok;
+
+    if (!row->url || !row->url[0]) {
+      host_yell(h, src, "Missing URL");
+      return 0;
+    }
+    ok = host_markdown_open_external_url(row->url) == 0;
+    printf("info vc_hub action=open_external ok=%d source=%s\n", ok, src);
+    fflush(stdout);
+    if (!ok)
+      host_yell(h, src, "Cannot open URL");
+    return ok;
+  }
+  host_yell(h, src, "Unknown hub action");
+  return 0;
+}
+
+int host_vc_prs_selected_action(Host *h, const char *action,
+                                const char *source) {
+  const ServiceVcWebRow *row;
+  const char *src = source ? source : "key";
+
+  if (!h || !h->svc || !host_vc_active(h) || !action)
+    return 0;
+  if (strcmp(action, "refresh") == 0)
+    return host_vc_request_prs(h, src);
+  if (strcmp(action, "json") == 0)
+    return host_vc_request_prs_json(h, src);
+  row = host_vc_selected_web_row(h);
+  if (!row) {
+    host_yell(h, src, "No row selected");
+    return 0;
+  }
+  if (strcmp(action, "show") == 0) {
+    if (!row->owner_repo || !row->owner_repo[0] || row->number <= 0) {
+      host_yell(h, src, "Missing ownerRepo or num");
+      return 0;
+    }
+    return host_vc_start_gh_impl(h, "pr-show", h->vc.path, row->owner_repo,
+                                 row->number, "", "", "", -1, src);
+  }
+  if (strcmp(action, "equal") == 0) {
+    if (!row->owner_repo || !row->owner_repo[0] || row->number <= 0) {
+      host_yell(h, src, "Missing ownerRepo or num");
+      return 0;
+    }
+    return host_vc_start_gh_impl(h, "pr-diff", h->vc.path, row->owner_repo,
+                                 row->number, "", "", "", -1, src);
+  }
+  if (strcmp(action, "branch") == 0) {
+    if (!row->owner_repo || !row->owner_repo[0]) {
+      host_yell(h, src, "Missing ownerRepo");
+      return 0;
+    }
+    if (!row->branch || !row->branch[0]) {
+      host_yell(h, src, "Branch missing");
+      return 0;
+    }
+    return host_vc_start_gh_impl(h, "pr-branch", h->vc.path, row->owner_repo,
+                                 0, row->branch, "", "", -1, src);
+  }
+  if (strcmp(action, "open") == 0) {
+    int ok;
+
+    if (!row->url || !row->url[0]) {
+      host_yell(h, src, "Missing URL");
+      return 0;
+    }
+    ok = host_markdown_open_external_url(row->url) == 0;
+    printf("info vc_prs action=open_external ok=%d source=%s\n", ok, src);
+    fflush(stdout);
+    if (!ok)
+      host_yell(h, src, "Cannot open URL");
+    return ok;
+  }
+  host_yell(h, src, "Unknown PR action");
+  return 0;
+}
+
+int host_vc_hub_key(Host *h, const char *seq) {
+  if (!h || !host_vc_active(h) || !seq || !h->vc.have_result ||
+      !h->vc.result.ok || strcmp(h->vc.result.action, "hub") != 0)
+    return 0;
+  if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
+      strcmp(seq, "n") == 0) {
+    (void)host_vc_list_move(h, 1, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
+      strcmp(seq, "p") == 0) {
+    (void)host_vc_list_move(h, -1, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0) {
+    (void)host_vc_hub_selected_action(h, "show", "key");
+    return 1;
+  }
+  if (strcmp(seq, "=") == 0) {
+    (void)host_vc_hub_selected_action(h, "equal", "key");
+    return 1;
+  }
+  if (strcmp(seq, "b") == 0) {
+    (void)host_vc_hub_selected_action(h, "branch", "key");
+    return 1;
+  }
+  if (strcmp(seq, "d") == 0) {
+    const ServiceVcWebRow *row = host_vc_selected_web_row(h);
+
+    if (!row || !row->id || !row->id[0]) {
+      host_yell(h, "key", "Missing thread ID");
+      return 1;
+    }
+    host_prompt_open(h, "vc-hub-done-confirm", row->id, "", "", "");
+    return 1;
+  }
+  if (strcmp(seq, "g") == 0) {
+    (void)host_vc_hub_selected_action(h, "refresh", "key");
+    return 1;
+  }
+  if (strcmp(seq, "G") == 0) {
+    (void)host_vc_hub_selected_action(h, "refresh-full", "key");
+    return 1;
+  }
+  if (strcmp(seq, "h") == 0) {
+    (void)host_vc_hub_selected_action(h, "toggle-hidden", "key");
+    return 1;
+  }
+  if (strcmp(seq, "j") == 0) {
+    (void)host_vc_hub_selected_action(h, "json", "key");
+    return 1;
+  }
+  if (strcmp(seq, "J") == 0) {
+    (void)host_vc_request_hub_json(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "P") == 0) {
+    (void)host_vc_hub_selected_action(h, "json-pr", "key");
+    return 1;
+  }
+  if (strcmp(seq, "r") == 0) {
+    (void)host_vc_hub_selected_action(h, "mark-read", "key");
+    return 1;
+  }
+  if (strcmp(seq, "w") == 0) {
+    (void)host_vc_hub_selected_action(h, "open", "key");
+    return 1;
+  }
+  return 0;
+}
+
+int host_vc_prs_key(Host *h, const char *seq) {
+  if (!h || !host_vc_active(h) || !seq || !h->vc.have_result ||
+      !h->vc.result.ok || strcmp(h->vc.result.action, "prs") != 0)
+    return 0;
+  if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
+      strcmp(seq, "j") == 0 || strcmp(seq, "n") == 0) {
+    (void)host_vc_list_move(h, 1, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
+      strcmp(seq, "k") == 0 || strcmp(seq, "p") == 0) {
+    (void)host_vc_list_move(h, -1, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0) {
+    (void)host_vc_prs_selected_action(h, "show", "key");
+    return 1;
+  }
+  if (strcmp(seq, "=") == 0) {
+    (void)host_vc_prs_selected_action(h, "equal", "key");
+    return 1;
+  }
+  if (strcmp(seq, "b") == 0) {
+    (void)host_vc_prs_selected_action(h, "branch", "key");
+    return 1;
+  }
+  if (strcmp(seq, "g") == 0) {
+    (void)host_vc_prs_selected_action(h, "refresh", "key");
+    return 1;
+  }
+  if (strcmp(seq, "J") == 0) {
+    (void)host_vc_prs_selected_action(h, "json", "key");
+    return 1;
+  }
+  if (strcmp(seq, "w") == 0) {
+    (void)host_vc_prs_selected_action(h, "open", "key");
+    return 1;
+  }
+  return 0;
+}
+
+int host_vc_review_start(Host *h, const char *source) {
+  char target[HOST_VC_PATH_CAP];
+  int has_target;
+
+  if (!h || !h->svc)
+    return 0;
+  h->vc.gh_owner[0] = '\0';
+  h->vc.gh_branch[0] = '\0';
+  h->vc.gh_number = 0;
+  h->vc.review_stage = 1;
+  has_target = host_vc_active_target_path(h, target, sizeof(target));
+  return host_vc_start_gh_impl(h, "review-info", has_target ? target : "", "",
+                               0, "", "", "", -1,
+                               source ? source : "command");
+}
+
+int host_vc_review_submit_pr(Host *h, const char *pr_text, const char *source) {
+  const char *p = pr_text ? pr_text : "";
+  char *end = NULL;
+  long n;
+  const char *src = source ? source : "prompt";
+
+  while (*p == ' ' || *p == '\t')
+    p++;
+  if (!*p) {
+    host_yell(h, src, "Need a PR num");
+    return 0;
+  }
+  n = strtol(p, &end, 10);
+  while (end && (*end == ' ' || *end == '\t' || *end == '\r' ||
+                 *end == '\n'))
+    end++;
+  if (!end || *end != '\0' || n < 1 || n > 1000000000L) {
+    host_yell(h, src, "Need a PR num");
+    return 0;
+  }
+  if (!h->vc.gh_owner[0] || !h->vc.gh_branch[0]) {
+    host_yell(h, src, "Failed to parse owner/repo from remote");
+    return 0;
+  }
+  h->vc.review_stage = 2;
+  return host_vc_start_gh_impl(h, "review-prepare", h->vc.path,
+                               h->vc.gh_owner, (int)n, h->vc.gh_branch, "",
+                               "", -1, src);
+}
+
+int host_vc_hub_mark_done(Host *h, const char *thread_id, const char *source) {
+  if (!h || !h->svc || !thread_id || !thread_id[0])
+    return 0;
+  h->vc.mark_refresh_pending = 1;
+  return host_vc_start_gh_impl(h, "hub-mark-done", h->vc.path, "", 0, "", "",
+                               thread_id, -1,
+                               source ? source : "prompt");
 }
 
 void host_vc_log_status(Host *h, const char *source) {
@@ -1943,6 +3236,43 @@ static void host_vc_draw_line(Host *h, ShmBuffer *b, const char *text,
   draw_text_run(h, b, buf, strlen(buf), x, baseline, x0, y0, x1, y1, fg, 0);
 }
 
+static void host_vc_draw_list_line(Host *h, ShmBuffer *b, const char *text,
+                                   const char *kind, double x, double baseline,
+                                   int x0, int y0, int x1, int y1,
+                                   const HostPalette *pal, int row_y, int row_h,
+                                   int selected) {
+  char buf[4096];
+  HostColor fg = pal->text_primary;
+  const char *t = text ? text : "";
+
+  if (selected)
+    buf_fill_color(b, x0, row_y, x1, row_y + row_h, pal->overlay_selected_bg);
+  if (kind && strcmp(kind, "annotate") == 0) {
+    const char *sp = strchr(t, ' ');
+
+    if (sp && sp > t) {
+      double cell = h && h->cell_w > 0.0 ? h->cell_w : 0.0;
+
+      draw_text_run(h, b, t, (size_t)(sp - t), x, baseline, x0, y0, x1, y1,
+                    pal->syntax[SYN_COMMENT], 0);
+      if (cell > 0.0)
+        draw_text_run(h, b, sp, strlen(sp), x + (double)(sp - t) * cell,
+                      baseline, x0, y0, x1, y1, pal->text_primary, 0);
+      return;
+    }
+  }
+  if (kind && strcmp(kind, "branch-current") == 0)
+    fg = pal->syntax[SYN_TYPE];
+  else if (kind && strcmp(kind, "branch-remote") == 0)
+    fg = pal->text_dim;
+  else if (kind && strcmp(kind, "stash") == 0)
+    fg = pal->syntax[SYN_CONSTANT];
+  else if (kind && strcmp(kind, "meta") == 0)
+    fg = pal->text_dim;
+  snprintf(buf, sizeof(buf), "%s", t);
+  draw_text_run(h, b, buf, strlen(buf), x, baseline, x0, y0, x1, y1, fg, 0);
+}
+
 void host_vc_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p, int x0,
                        int y0, int x1, int y1, int content_y0,
                        int content_rows, int has_tabs, int focused) {
@@ -2019,6 +3349,35 @@ void host_vc_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p, int x0,
                           row_y, row_h,
                           h->vc.cursor_line >= 0 &&
                               i == h->vc.cursor_line);
+      }
+      else if (host_vc_is_lines_result(r)) {
+        if (r->n_lines <= 0) {
+          if (i == 0) {
+            const char *empty = strcmp(r->action, "branch") == 0
+                                    ? "(no branches)"
+                                    : (strcmp(r->action, "stash") == 0
+                                           ? "(no stashes)"
+                                           : "(empty)");
+            host_vc_draw_line(h, b, empty, "meta", "",
+                              (double)(x0 + 6 * s), baseline, x0, content_y0,
+                              x1, content_bottom, pal, row_y, row_h, 0);
+          }
+        }
+        else {
+          const char *kind;
+
+          if (i < 0 || i >= r->n_lines)
+            break;
+          snprintf(text, sizeof(text), "%s",
+                   r->lines && r->lines[i] ? r->lines[i] : "");
+          kind = r->line_kinds && r->line_kinds[i]
+                     ? r->line_kinds[i] : "";
+          host_vc_draw_list_line(h, b, text, kind, (double)(x0 + 6 * s),
+                                 baseline, x0, content_y0, x1, content_bottom,
+                                 pal, row_y, row_h,
+                                 h->vc.cursor_line >= 0 &&
+                                     i == h->vc.cursor_line);
+        }
       }
       else if (strcmp(r->action, "status") == 0) {
         if (r->n_files <= 0) {
@@ -2162,6 +3521,21 @@ void host_vc_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p, int x0,
           snprintf(foot1 + used, sizeof(foot1) - used, "No hunks%s",
                    r->truncated ? " (truncated)" : "");
         }
+      }
+      else if (host_vc_is_lines_result(r)) {
+        const char *label = "Lines";
+
+        if (strcmp(r->action, "branch") == 0)
+          label = "Branches";
+        else if (strcmp(r->action, "stash") == 0)
+          label = "Stashes";
+        else if (strcmp(r->action, "hub") == 0)
+          label = "Items";
+        else if (strcmp(r->action, "prs") == 0)
+          label = "PRs";
+        snprintf(foot1, sizeof(foot1), "%s %d%s", label,
+                 r->line_count > 0 ? r->line_count : 0,
+                 r->truncated ? " (truncated)" : "");
       }
       else if (strcmp(r->action, "status") == 0) {
         snprintf(foot1, sizeof(foot1),
@@ -2313,6 +3687,15 @@ uint64_t host_vc_scene_row_hash(const Host *h, int grid_row, int row_h) {
     if (local >= 1 && h->vc.hunk_index >= 0 &&
         h->vc.hunk_index < r->n_hunks)
       ph = host_vc_hash_u64(ph, r->hunks[h->vc.hunk_index].line);
+  }
+  else if (r->ok && host_vc_is_lines_result(r)) {
+    int li = h->vc.scroll_top + local - 1;
+
+    if (local >= 1 && li >= 0 && li < r->n_lines) {
+      ph = host_vc_hash_str(ph, r->lines ? r->lines[li] : "");
+      ph = host_vc_hash_str(ph, r->line_kinds ? r->line_kinds[li] : "");
+    }
+    ph = host_vc_hash_u64(ph, h->vc.cursor_line);
   }
   else if (r->ok && strcmp(r->action, "status") == 0) {
     int li = h->vc.scroll_top + local - 1;
@@ -2481,6 +3864,29 @@ int host_vc_log_hit_at(Host *h, double lx, double ly) {
   return -1;
 }
 
+int host_vc_list_hit_at(Host *h, double lx, double ly) {
+  HostVcGeom g;
+  const ServiceVcResult *r;
+  int row;
+  int line;
+
+  if (!host_vc_active(h) || !h->vc.have_result || !h->vc.result.ok ||
+      !host_vc_is_lines_result(&h->vc.result) ||
+      !host_vc_pane_geom(h, lx, ly, &g))
+    return -1;
+  if (g.bx < g.x0 || g.bx >= g.x1 || g.by < g.content_y0 ||
+      g.by >= g.content_bottom)
+    return -1;
+  row = (g.by - g.content_y0) / g.row_h;
+  if (row < 1 || row > g.page_rows)
+    return -1;
+  line = h->vc.scroll_top + row - 1;
+  r = &h->vc.result;
+  if (line >= 0 && line < r->n_lines)
+    return line;
+  return -1;
+}
+
 int host_vc_pointer_click(Host *h, double lx, double ly,
                                  const char *source) {
   HostVcGeom g;
@@ -2528,6 +3934,34 @@ int host_vc_pointer_click(Host *h, double lx, double ly,
   }
   if (row >= 1 && row <= g.page_rows) {
     line = h->vc.scroll_top + row - 1;
+    if (h->vc.have_result && h->vc.result.ok &&
+        host_vc_is_lines_result(&h->vc.result)) {
+      const ServiceVcResult *lr = &h->vc.result;
+
+      if (line >= 0 && line < lr->n_lines) {
+        int is_annot = strcmp(lr->action, "annotate") == 0;
+        double col = h->cell_w > 0.0
+                         ? ((double)g.bx - (double)g.text_x0) / h->cell_w
+                         : 999.0;
+
+        h->vc.cursor_line = line;
+        host_vc_ensure_line_visible(h, line);
+        host_vc_scroll_sync(h, src);
+        printf("info vc_pointer action=select source=%s region=body "
+               "action_kind=%s line=%d line_count=%d\n",
+               src, lr->action, line, lr->n_lines);
+        fflush(stdout);
+        host_vc_note_dirty(h);
+        if (is_annot && col >= 0.0 && col < 8.0)
+          (void)host_vc_annotate_show_selected(h, src);
+        return 1;
+      }
+      printf("info vc_pointer action=noop source=%s region=body "
+             "reason=no_line line_count=%d\n",
+             src, lr->n_lines);
+      fflush(stdout);
+      return 1;
+    }
     if (h->vc.have_result && h->vc.result.ok &&
         strcmp(h->vc.result.action, "log") == 0) {
       const ServiceVcResult *lr = &h->vc.result;
@@ -2627,6 +4061,106 @@ int host_vc_key(Host *h, const char *seq) {
   if (strcmp(seq, "q") == 0) {
     (void)host_service_bury_action(h, "key");
     return 1;
+  }
+  if (host_vc_hub_key(h, seq) || host_vc_prs_key(h, seq))
+    return 1;
+  if (h->vc.have_result && h->vc.result.ok) {
+    const char *act = h->vc.result.action;
+
+    if (strcmp(act, "annotate") == 0) {
+      if (strcmp(seq, "n") == 0 || strcmp(seq, "Tab") == 0 ||
+          strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
+          strcmp(seq, "j") == 0) {
+        (void)host_vc_list_move(h, 1, "key");
+        return 1;
+      }
+      if (strcmp(seq, "p") == 0 || strcmp(seq, "Shift-Tab") == 0 ||
+          strcmp(seq, "Backtab") == 0 || strcmp(seq, "ISO_Left_Tab") == 0 ||
+          strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
+          strcmp(seq, "k") == 0) {
+        (void)host_vc_list_move(h, -1, "key");
+        return 1;
+      }
+      if (strcmp(seq, "e") == 0 || strcmp(seq, "Enter") == 0 ||
+          strcmp(seq, "Return") == 0) {
+        (void)host_vc_open_source(h, 0, 0, 0, "key");
+        return 1;
+      }
+      if (strcmp(seq, "o") == 0) {
+        (void)host_vc_open_source(h, 0, 0, 1, "key");
+        return 1;
+      }
+      if (strcmp(seq, "=") == 0) {
+        (void)host_vc_annotate_show_selected(h, "key");
+        return 1;
+      }
+    }
+    else if (strcmp(act, "branch") == 0) {
+      if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
+          strcmp(seq, "j") == 0 || strcmp(seq, "n") == 0) {
+        (void)host_vc_list_move(h, 1, "key");
+        return 1;
+      }
+      if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
+          strcmp(seq, "k") == 0 || strcmp(seq, "p") == 0) {
+        (void)host_vc_list_move(h, -1, "key");
+        return 1;
+      }
+      if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0 ||
+          strcmp(seq, "s") == 0) {
+        (void)host_vc_branch_switch_selected(h, "key");
+        return 1;
+      }
+      if (strcmp(seq, "+") == 0) {
+        (void)host_vc_branch_add_prompt(h, "key");
+        return 1;
+      }
+      if (strcmp(seq, "*") == 0) {
+        (void)host_vc_branch_select_current(h, "key");
+        return 1;
+      }
+      if (strcmp(seq, "m") == 0) {
+        (void)host_vc_branch_select_main(h, "key");
+        return 1;
+      }
+      if (strcmp(seq, "u") == 0) {
+        (void)host_vc_branch_update(h, "key");
+        return 1;
+      }
+      if (strcmp(seq, "g") == 0) {
+        (void)host_vc_refresh(h, "key");
+        return 1;
+      }
+    }
+    else if (strcmp(act, "stash") == 0) {
+      if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
+          strcmp(seq, "j") == 0 || strcmp(seq, "n") == 0) {
+        (void)host_vc_list_move(h, 1, "key");
+        return 1;
+      }
+      if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
+          strcmp(seq, "k") == 0 || strcmp(seq, "p") == 0) {
+        (void)host_vc_list_move(h, -1, "key");
+        return 1;
+      }
+      if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0 ||
+          strcmp(seq, "e") == 0 || strcmp(seq, "=") == 0) {
+        (void)host_vc_stash_open_selected(h, "key");
+        return 1;
+      }
+      if (strcmp(seq, "a") == 0) {
+        (void)host_vc_stash_apply_selected(h, "key");
+        return 1;
+      }
+      if (strcmp(seq, "d") == 0) {
+        (void)host_vc_stash_drop_selected(h, "key");
+        return 1;
+      }
+      if (strcmp(seq, "g") == 0) {
+        (void)host_vc_refresh(h, "key");
+        return 1;
+      }
+    }
   }
   if (strcmp(seq, "n") == 0 || strcmp(seq, "Tab") == 0 ||
       strcmp(seq, "C-i") == 0) {

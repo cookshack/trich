@@ -3606,6 +3606,20 @@ static int host_global_key_apply(Host *h, const char *seq) {
         host_key_empty(h, seq, "key");
         return 1;
       }
+      if (strcmp(cu_rest, "C-x v L") == 0 ||
+          strcmp(cu_rest, "C-x v l") == 0) {
+        if (h->svc) {
+          const char *fmt = strcmp(cu_rest, "C-x v l") == 0 ? "one-line"
+                                                            : "full";
+
+          (void)host_vc_request_log(h, fmt, "", "main..HEAD", 0, "key");
+          host_universal_reset(h);
+          return 1;
+        }
+        host_universal_reset(h);
+        host_key_empty(h, seq, "key");
+        return 1;
+      }
       if (strcmp(cu_rest, "C-x") == 0 || strcmp(cu_rest, "C-x v") == 0) {
         host_pending_set(h, seq, "prefix");
         return 1;
@@ -9800,7 +9814,8 @@ static int host_cursor_desired_kind(Host *h) {
   }
   if (host_vc_active(h)) {
     if (host_vc_hunk_hit_at(h, h->pointer_x, h->pointer_y) >= 0 ||
-        host_vc_log_hit_at(h, h->pointer_x, h->pointer_y) >= 0)
+        host_vc_log_hit_at(h, h->pointer_x, h->pointer_y) >= 0 ||
+        host_vc_list_hit_at(h, h->pointer_x, h->pointer_y) >= 0)
       return HOST_CURSOR_KIND_POINTER;
     if (!has_panes)
       return HOST_CURSOR_KIND_DEFAULT;
@@ -9825,7 +9840,8 @@ static int host_cursor_desired_kind(Host *h) {
       return HOST_CURSOR_KIND_DEFAULT;
     if (host_vc_active(h))
       return (host_vc_hunk_hit_at(h, h->pointer_x, h->pointer_y) >= 0 ||
-              host_vc_log_hit_at(h, h->pointer_x, h->pointer_y) >= 0)
+              host_vc_log_hit_at(h, h->pointer_x, h->pointer_y) >= 0 ||
+              host_vc_list_hit_at(h, h->pointer_x, h->pointer_y) >= 0)
                  ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
     if (host_about_active(h) && !h->host_prompt_active)
       return host_about_link_hit_at(h, h->pointer_x, h->pointer_y) >= 0

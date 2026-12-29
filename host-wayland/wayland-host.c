@@ -5209,6 +5209,7 @@ static int run_host_script(Host *h) {
                   strcmp(h->host_prompt_kind, "references-list") == 0 ||
                   strcmp(h->host_prompt_kind, "man-query") == 0 ||
                   strcmp(h->host_prompt_kind, "vc-log-search") == 0 ||
+                  strcmp(h->host_prompt_kind, "vc-commit") == 0 ||
                   strcmp(h->host_prompt_kind, "top-filter") == 0 ||
                   strcmp(h->host_prompt_kind, "dir-chmod") == 0 ||
                   strcmp(h->host_prompt_kind, "spell-check") == 0 ||

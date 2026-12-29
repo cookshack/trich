@@ -165,6 +165,8 @@ type vcResult struct {
 	Hunks            []vcHunk
 	Files            []vcFile
 	Commits          []vcCommit
+	WebRows          []vcWebRow `json:"web_rows,omitempty"`
+	RowCount         int        `json:"row_count,omitempty"`
 }
 
 type vcJob struct {
@@ -2111,8 +2113,15 @@ func vcRunApply(args vcApplyArgs, cancel, stop <-chan struct{}) vcOutcome {
 			return vcOutcome{code: "invalid_request", message: "invalid vc commit reference",
 				extra: map[string]any{"no_mutation": true}}
 		}
-		dr := d.git(root, "show", "--no-prefix", "--no-ext-diff", "--no-textconv",
-			"--no-color", "--unified=3", "--format=", ref, "--", rel)
+		var dr vcCmdResult
+		if strings.HasPrefix(ref, "stash@{") {
+			dr = d.git(root, "stash", "show", "--patch", "--no-prefix",
+				"--no-ext-diff", "--no-textconv", "--no-color", "--unified=3",
+				ref, "--", rel)
+		} else {
+			dr = d.git(root, "show", "--no-prefix", "--no-ext-diff", "--no-textconv",
+				"--no-color", "--unified=3", "--format=", ref, "--", rel)
+		}
 		if out := vcResultForGitStatus(res, dr.status); out.code != "" || out.stopped || out.result.Status != "" {
 			return out
 		}
@@ -2204,9 +2213,16 @@ func vcRunApply(args vcApplyArgs, cancel, stop <-chan struct{}) vcOutcome {
 }
 
 var vcCommitRefRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/~^-]{0,127}$`)
+var vcStashRefRe = regexp.MustCompile(`^stash@\{[0-9]{1,4}\}$`)
 
 func vcCommitRefOK(raw string) bool {
-	if raw == "" || !vcCommitRefRe.MatchString(raw) {
+	if raw == "" {
+		return false
+	}
+	if vcStashRefRe.MatchString(raw) {
+		return true
+	}
+	if !vcCommitRefRe.MatchString(raw) {
 		return false
 	}
 	if strings.Contains(raw, "..") {
@@ -2270,8 +2286,14 @@ func vcRunShow(args struct {
 		res.Commits = []vcCommit{cm}
 		res.CommitCount = 1
 	}
-	patch := d.git(root, "show", "--no-prefix", "--no-ext-diff", "--no-textconv",
-		"--no-color", "--unified=3", "--date=short", "--pretty=medium", ref, "--")
+	var patch vcCmdResult
+	if strings.HasPrefix(ref, "stash@{") {
+		patch = d.git(root, "stash", "show", "--patch", "--no-prefix",
+			"--no-ext-diff", "--no-textconv", "--no-color", "--unified=3", ref)
+	} else {
+		patch = d.git(root, "show", "--no-prefix", "--no-ext-diff", "--no-textconv",
+			"--no-color", "--unified=3", "--date=short", "--pretty=medium", ref, "--")
+	}
 	if out := vcResultForGitStatus(res, patch.status); out.code != "" || out.stopped || out.result.Status != "" {
 		return out
 	}
@@ -2348,6 +2370,9 @@ func (s *contextService) handleVCEvent(ev vcEvent) {
 	if res.LogLines == nil {
 		res.LogLines = []vcLogLine{}
 	}
+	if res.WebRows == nil {
+		res.WebRows = []vcWebRow{}
+	}
 	fields := map[string]any{
 		"ok":                true,
 		"vc_id":             ev.vcID,
@@ -2397,6 +2422,8 @@ func (s *contextService) handleVCEvent(ev vcEvent) {
 		"conflicted_count":  res.Conflicted,
 		"commits":           res.Commits,
 		"commit_count":      res.CommitCount,
+		"web_rows":          res.WebRows,
+		"row_count":         res.RowCount,
 		"limit":             res.Limit,
 		"limits": map[string]any{
 			"max_output_bytes":      vcMaxOutputBytes,
@@ -2556,7 +2583,18 @@ func (s *contextService) handleVC(req *JsonVal, id any, audit *auditMeta) {
 	}
 	action := actVal.Str
 	switch action {
-	case "info", "status", "log", "diff", "show":
+	case "info", "status", "log", "diff", "show", "annotate", "branch", "stash",
+		"hub", "prs", "hub-json", "prs-json", "hub-thread-json",
+		"hub-pr-json", "pr-show", "pr-diff", "release-show", "issue-show",
+		"discussion-show", "review-info":
+	case "hub-mark-read", "hub-mark-done", "pr-branch", "review-prepare":
+		if s.cur == nil || rankOfRole(s.cur.role) < 2 {
+			s.respondError(id, "capability_denied",
+				fmt.Sprintf("role %q cannot use mutating vc action %q", roleOfClient(s.cur), action),
+				audit, map[string]any{"role": roleOfClient(s.cur), "op": "vc",
+					"action": action, "no_mutation": true})
+			return
+		}
 	case "apply":
 		if s.cur == nil || rankOfRole(s.cur.role) < 2 {
 			s.respondError(id, "capability_denied",
@@ -2833,6 +2871,67 @@ func (s *contextService) handleVC(req *JsonVal, id any, audit *auditMeta) {
 		}
 		limit = n
 	}
+	ghOwnerRepo := ""
+	if v := jsonGet(req, "owner_repo"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString || len(v.Str) > 201 || !ghOwnerRepoRe.MatchString(v.Str) {
+			s.respondError(id, "invalid_request", "vc owner_repo must be owner/repo",
+				audit, map[string]any{"no_mutation": true})
+			return
+		}
+		ghOwnerRepo = v.Str
+	}
+	ghNumber := 0
+	if v := jsonGet(req, "number"); v != nil && v.Kind != JSONNull {
+		n, ok := jsonIntStrict(v)
+		if !ok || n < 0 || n > 1000000000 {
+			s.respondError(id, "invalid_request", "vc number must be a non-negative integer",
+				audit, map[string]any{"no_mutation": true})
+			return
+		}
+		ghNumber = n
+	}
+	ghBranch := ""
+	if v := jsonGet(req, "branch"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString || len(v.Str) == 0 || len(v.Str) > 128 ||
+			servicePathHasControl(v.Str) || strings.ContainsAny(v.Str, " \t\r\n") {
+			s.respondError(id, "invalid_request", "invalid vc branch",
+				audit, map[string]any{"no_mutation": true})
+			return
+		}
+		ghBranch = v.Str
+	}
+	ghTag := ""
+	if v := jsonGet(req, "tag"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString || len(v.Str) == 0 || len(v.Str) > 128 ||
+			servicePathHasControl(v.Str) {
+			s.respondError(id, "invalid_request", "invalid vc tag",
+				audit, map[string]any{"no_mutation": true})
+			return
+		}
+		ghTag = v.Str
+	}
+	ghThreadID := ""
+	if v := jsonGet(req, "thread_id"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString || !ghThreadIDRe.MatchString(v.Str) {
+			s.respondError(id, "invalid_request", "invalid vc thread_id",
+				audit, map[string]any{"no_mutation": true})
+			return
+		}
+		ghThreadID = v.Str
+	}
+	ghAll := -1
+	if v := jsonGet(req, "all"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONBool {
+			s.respondError(id, "invalid_request", "vc all must be a boolean",
+				audit, map[string]any{"no_mutation": true})
+			return
+		}
+		if v.Boolean {
+			ghAll = 1
+		} else {
+			ghAll = 0
+		}
+	}
 	timeoutMs := vcDefaultTimeoutMs
 	if v := jsonGet(req, "timeout_ms"); v != nil && v.Kind != JSONNull {
 		n, ok := jsonIntStrict(v)
@@ -2921,11 +3020,50 @@ func (s *contextService) handleVC(req *JsonVal, id any, audit *auditMeta) {
 				commit    string
 				timeoutMs int
 			}{workRoot, rawPath, pathGiven, commitRef, timeoutMs}, cancelCh, s.stopCh)
+		case "annotate":
+			outcome = vcRunAnnotate(struct {
+				workRoot  string
+				rawPath   string
+				pathGiven bool
+				timeoutMs int
+			}{workRoot, rawPath, pathGiven, timeoutMs}, cancelCh, s.stopCh)
+		case "branch":
+			outcome = vcRunBranch(struct {
+				workRoot  string
+				rawPath   string
+				pathGiven bool
+				timeoutMs int
+			}{workRoot, rawPath, pathGiven, timeoutMs}, cancelCh, s.stopCh)
+		case "stash":
+			outcome = vcRunStashList(struct {
+				workRoot  string
+				rawPath   string
+				pathGiven bool
+				timeoutMs int
+			}{workRoot, rawPath, pathGiven, timeoutMs}, cancelCh, s.stopCh)
 		case "apply":
 			outcome = vcRunApply(vcApplyArgs{workRoot: workRoot, rawPath: rawPath,
 				pathGiven: pathGiven, mode: mode, scope: scope, commit: commitRef,
 				hunk: applyHunk, oldStart: applyOldStart, newStart: applyNewStart,
 				reverse: applyReverse, timeoutMs: timeoutMs}, cancelCh, s.stopCh)
+		case "hub", "prs", "hub-json", "prs-json", "hub-thread-json",
+			"hub-pr-json", "pr-show", "pr-diff", "release-show", "issue-show",
+			"discussion-show", "hub-mark-read", "hub-mark-done", "pr-branch",
+			"review-info", "review-prepare":
+			outcome = s.vcRunHub(struct {
+				workRoot  string
+				rawPath   string
+				pathGiven bool
+				ownerRepo string
+				num       int
+				branch    string
+				threadID  string
+				tag       string
+				all       int
+				timeoutMs int
+				action    string
+			}{workRoot, rawPath, pathGiven, ghOwnerRepo, ghNumber, ghBranch,
+				ghThreadID, ghTag, ghAll, timeoutMs, action}, cancelCh, s.stopCh)
 		}
 		if outcome.stopped {
 			return

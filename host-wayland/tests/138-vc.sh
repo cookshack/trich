@@ -5,7 +5,7 @@ set -eu
 . "$(dirname "$0")/lib.sh"
 
 # 138. Todo 039 native VC/Git integration:
-#   C-x v prefix commands (diff/status/log/refresh/next/prev/open/close),
+#   C-x v prefix commands (equal/diff/status/log/refresh/hunks/close and Bred parity keys),
 #   command registry / A-x / describe-key / profile binding / script hooks,
 #   bounded read-only Go service vc diff/status/log/info with branch/HEAD/
 #   upstream/remote-without-URL summary, hunk navigation, source open via
@@ -216,9 +216,7 @@ key v
 key l
 vc wait 5000
 vc status
-key C-x
-key v
-key r
+key g
 vc wait 5000
 vc status
 key C-x
@@ -255,9 +253,7 @@ cat >>"$VC_DIR/main.txt" <<SCRIPT
 vc refresh
 vc wait 5000
 vc status
-key C-x
-key v
-key o
+key e
 vc wait 5000
 vc status
 open-file b.txt 1 1
@@ -301,6 +297,8 @@ describe-key key C-x v l
 describe-key open
 describe-key key C-x v r
 describe-key open
+describe-key key C-x v o
+describe-key open
 describe-key key C-x v n
 describe-key open
 describe-key key C-x v p
@@ -308,6 +306,26 @@ describe-key open
 describe-key key C-x v o
 describe-key open
 describe-key key C-x v q
+describe-key open
+describe-key key C-x v g
+describe-key open
+describe-key key C-x v b
+describe-key open
+describe-key key C-x v c
+describe-key open
+describe-key key C-x v w
+describe-key open
+describe-key key C-x v i
+describe-key open
+describe-key key C-x v m
+describe-key open
+describe-key key C-x v u
+describe-key open
+describe-key key C-x v h
+describe-key open
+describe-key key C-x v H
+describe-key open
+describe-key key C-x v R
 describe-key open
 open-file a.txt 1 1
 vc open diff $VC_NOGIT_FILE
@@ -357,14 +375,29 @@ for (const [ name, key, desc ] of [
   [ 'vc log one-line', 'C-x v l', 'Show one-line Git commit log' ],
   [ 'vc log search', 'C-x v S', 'Search full Git commit log' ],
   [ 'vc log search one-line', 'C-x v s', 'Search one-line Git commit log' ],
-  [ 'vc refresh', 'C-x v r', 'Refresh the current VC/Git view' ],
+  [ 'vc refresh', '', 'Refresh the current VC/Git view' ],
   [ 'vc next commit', '>', 'Show next/newer commit patch' ],
   [ 'vc next hunk', 'C-x v n', 'Jump to next diff hunk' ],
   [ 'vc prev hunk', '', 'Jump to previous diff hunk' ],
   [ 'vc previous commit', '<', 'Show previous/older commit patch' ],
-  [ 'vc open', 'C-x v o', 'Open source file at selected diff hunk line' ],
+  [ 'vc open', '', 'Open source file at selected diff hunk line' ],
   [ 'vc close', 'C-x v q', 'Close the VC/Git view' ],
   [ 'vc push', 'C-x v p', 'Push current branch to remote' ],
+  [ 'vc annotate', 'C-x v g', 'Annotate current file with Git blame' ],
+  [ 'vc branch', 'C-x v b', 'List Git branches' ],
+  [ 'vc commit', 'C-x v c', 'Commit tracked changes with a message' ],
+  [ 'vc reset', 'C-x v r', 'Reset Git dir to previous commit' ],
+  [ 'vc stash', 'C-x v w', 'Stash changes including untracked files' ],
+  [ 'vc stash apply', 'C-x v a', 'Apply top stash and reset index' ],
+  [ 'vc stash drop', 'C-x v d', 'Drop top stash' ],
+  [ 'vc stash enumerate', 'C-x v e', 'List stashes' ],
+  [ 'vc stash pop', 'C-x v o', 'Pop top stash' ],
+  [ 'vc show', 'C-x v i', 'Show HEAD commit patch' ],
+  [ 'vc main', 'C-x v m', 'Switch to main or master branch' ],
+  [ 'vc pull', 'C-x v u', 'Pull current branch from upstream remote' ],
+  [ 'vc hub', 'C-x v h', 'Show GitHub notifications hub' ],
+  [ 'vc prs', 'C-x v H', 'Show authored GitHub PRs' ],
+  [ 'vc review', 'C-x v R', 'Start a code review for the current PR branch' ],
 ]) {
   has(new RegExp('^info host_command_list index=\\d+ name="' + name + '" key="' + key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '" contexts=service description="' + desc + '" modes=global$'), 'command list ' + name)
 }
@@ -375,10 +408,8 @@ has(/^info vc_request id=v\d+ op=vc ok=1 action=diff has_path=1 mode=head scope=
 has(/^info host_command kind=execute command="vc equal" source=key .* ok=1 /, 'key vc equal command')
 has(/^info host_command kind=execute command="vc status" source=key .* ok=1 /, 'key vc status command')
 has(/^info host_command kind=execute command="vc log one-line" source=key .* ok=1 /, 'key vc log one-line command')
-has(/^info host_command kind=execute command="vc refresh" source=key .* ok=1 /, 'key vc refresh command')
 has(/^info host_command kind=execute command="vc next hunk" source=key .* ok=1 /, 'key vc next hunk command')
 has(/^info vc_hunk action=prev index=0 count=4 .* source=key$/, 'VC view p key prev hunk')
-has(/^info host_command kind=execute command="vc open" source=key .* ok=1 /, 'key vc open command')
 has(/^info host_command kind=execute command="vc close" source=key .* ok=1 /, 'key vc close command')
 // Pending C-x and C-x v prefix tokens.
 has(/^info core pending=C-x$/, 'pending C-x')
@@ -453,8 +484,14 @@ for (const [ key, cmd ] of [
   [ 'C-x v =', 'vc equal' ], [ 'C-x v v', 'vc status' ], [ 'C-x v L', 'vc log' ],
   [ 'C-x v l', 'vc log one-line' ], [ 'C-x v S', 'vc log search' ],
   [ 'C-x v s', 'vc log search one-line' ],
-  [ 'C-x v r', 'vc refresh' ], [ 'C-x v n', 'vc next hunk' ],
-  [ 'C-x v p', 'vc push' ], [ 'C-x v o', 'vc open' ], [ 'C-x v q', 'vc close' ],
+  [ 'C-x v n', 'vc next hunk' ],
+  [ 'C-x v p', 'vc push' ], [ 'C-x v q', 'vc close' ],
+  [ 'C-x v r', 'vc reset' ], [ 'C-x v o', 'vc stash pop' ],
+  [ 'C-x v g', 'vc annotate' ], [ 'C-x v b', 'vc branch' ],
+  [ 'C-x v c', 'vc commit' ], [ 'C-x v w', 'vc stash' ],
+  [ 'C-x v i', 'vc show' ], [ 'C-x v m', 'vc main' ],
+  [ 'C-x v u', 'vc pull' ], [ 'C-x v h', 'vc hub' ],
+  [ 'C-x v H', 'vc prs' ], [ 'C-x v R', 'vc review' ],
 ]) {
   const esc = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   has(new RegExp('^info describe_key key="' + esc + '" command="' + cmd + '" .*found=1$'), 'describe-key ' + key)
@@ -517,11 +554,11 @@ check_ppm_ink "$VC_STEPS/step-07.ppm" 800 400 100
 check_ppm_ink "$VC_STEPS/step-15.ppm" 800 400 100
 check_ppm_ink "$VC_STEPS/step-22.ppm" 800 400 100
 check_ppm_ink "$VC_STEPS/step-27.ppm" 800 400 100
-if cmp -s "$VC_STEPS/step-33.ppm" "$VC_STEPS/step-35.ppm"; then
+if cmp -s "$VC_STEPS/step-32.ppm" "$VC_STEPS/step-33.ppm"; then
   echo "test: 138 vc hunk navigation PPM unchanged" >&2
   exit 1
 fi
-if cmp -s "$VC_STEPS/step-43.ppm" "$VC_STEPS/step-44.ppm"; then
+if cmp -s "$VC_STEPS/step-40.ppm" "$VC_STEPS/step-41.ppm"; then
   echo "test: 138 vc scroll PPM unchanged" >&2
   exit 1
 fi
@@ -773,7 +810,7 @@ grep -q '^info host_command kind=execute command="vc push" source=key .* ok=1 .*
   grep 'vc push\|host_command' "$PUSH_DIR/push.out" >&2 || true
   exit 1
 }
-grep -q '^info window_request .* op=shell-run .*"surface":"shell","action":"run","command":"git push"' "$PUSH_DIR/push.out" || {
+grep -q '^info window_request .* op=shell-run .*"surface":"shell","action":"run","command":"git push origin HEAD"' "$PUSH_DIR/push.out" || {
   echo "test: 138 vc push shell-run request missing" >&2
   grep 'shell-run\|vc_push' "$PUSH_DIR/push.out" >&2 || true
   exit 1
@@ -783,7 +820,7 @@ grep -q '^info vc_push ok=1 response_ok=1 code= source=key$' "$PUSH_DIR/push.out
   grep 'vc_push' "$PUSH_DIR/push.out" >&2 || true
   exit 1
 }
-grep -q '^info service_output .*surface=shell command="git push" .*status=exited exit=0 running=0 ' "$PUSH_DIR/push.out" || {
+grep -q '^info service_output .*surface=shell command="git push origin HEAD" .*status=exited exit=0 running=0 ' "$PUSH_DIR/push.out" || {
   echo "test: 138 vc push shell output did not exit 0" >&2
   grep 'service_output' "$PUSH_DIR/push.out" >&2 || true
   exit 1

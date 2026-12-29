@@ -388,8 +388,14 @@ static int host_input_dispatch(Host *h) {
     fflush(stdout);
   }
   else {
-    printf("info window_request id=w%d op=%s base_seq=%d fields=%.220s\n",
-           id, o->op, o->fallback ? -1 : seq, o->payload ? o->payload : "");
+    if (strcmp(o->op, "shell-run") == 0 && o->payload &&
+        strstr(o->payload, "git commit --allow-empty-message") != NULL)
+      printf("info window_request id=w%d op=%s base_seq=%d fields=<redacted>\n",
+             id, o->op, o->fallback ? -1 : seq);
+    else
+      printf("info window_request id=w%d op=%s base_seq=%d fields=%.220s\n",
+             id, o->op, o->fallback ? -1 : seq,
+             o->payload ? o->payload : "");
     fflush(stdout);
   }
   free(line_dyn);

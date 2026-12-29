@@ -2545,15 +2545,27 @@ Commands:
   `vc equal` (`C-x v =`; plain full working-tree diff, `C-u C-x v =` /
   `vc equal branch` merge-base branch mode), `vc diff` (unbound; explicit
   single-file `path`/`mode` against Git), `vc status` (`C-x v v`), `vc log`
-  (`C-x v L` full; `vc log one-line` `C-x v l` compact), `vc log search`
+  (`C-x v L` full; `vc log one-line` `C-x v l` compact; `C-u C-x v L/l`
+  universal range `main..HEAD`), `vc log search`
   (`C-x v S` full pickaxe prompt), `vc log search one-line` (`C-x v s`
-  one-line pickaxe prompt), `vc refresh` (`C-x v r`), `vc next hunk` (`C-x v n`),
+  one-line pickaxe prompt), `vc refresh` (unbound; `g` in VC views),
+  `vc next hunk` (`C-x v n`),
   `vc prev hunk` (unbound; `p`/Shift-Tab in patch views), `vc push` (`C-x v p`;
-  fixed `git push` in a normal shell output view, Bred parity), `vc next commit`
-  (`>` in Equal patches),
-  `vc previous commit` (`<` in Equal patches), `vc open` (`C-x v o`),
-  `vc close` (`C-x v q`; all service surfaces including Code use `C-x v` as a
-  pending VC prefix; no new default `A-g` bindings),
+  fixed `git push origin HEAD` in a normal shell output view, Bred parity),
+  `vc next commit` (`>` in Equal patches),
+  `vc previous commit` (`<` in Equal patches), `vc open` (unbound; `Enter`/`e`
+  in patch views), `vc close` (`C-x v q`; all service surfaces including Code
+  use `C-x v` as a pending VC prefix; no new default `A-g` bindings),
+  `vc annotate` (`C-x v g`), `vc branch` (`C-x v b`), `branch add`/`branch
+  switch`/`branch main`/`branch *`/`branch update` (Bred branch mode),
+  `vc commit` (`C-x v c`), `vc reset` (`C-x v r`, y/n confirm),
+  `vc stash` (`C-x v w`), `vc stash apply` (`C-x v a`), `vc stash drop`
+  (`C-x v d`), `vc stash enumerate` (`C-x v e`), `vc stash pop` (`C-x v o`),
+  `stash open`/`stash apply`/`stash drop` (Bred stash mode),
+  `vc show` (`C-x v i`), `vc main` (`C-x v m`), `vc pull` (`C-x v u`),
+  `vc hub` (`C-x v h`), `vc prs` (`C-x v H`), `vc review` (`C-x v R`), plus
+  GitHub hub/prs mode commands/JSON (`vc hub json`, `vc prs json`, branch,
+  equal, mark read/done, toggle hidden, open notification/PR, refresh),
   `open dir` (unbound direct workspace-root Dir; kept separate from Electron
   `open directory`), `open line` (`C-x o`, editable), `goto trich` (`A-g e`),
   `goto definition` (`A-g d`), `find references` (unbound by default;
@@ -4851,26 +4863,38 @@ interleaving, PPM/ink, and query/result/token non-leak).
 
 ## Native VC/Git read view (`C-x v` prefix, todo 039)
 
-The native host provides a read-only VC/Git special view backed by the
+The native host provides a VC/Git special view backed by the
 bounded async Go service ops `vc`/`vc-cancel` (`logic-go/PROTOCOL.md`). Truth
 is the filesystem/Git worktree via argv-exec `git` (no shell), never Electron
-UI state; read actions are read-only, while the single scoped `apply` hunk
-action is allowed to edit/command roles (read-only rejects with
-`capability_denied`; all other mutations remain structured `unsupported` with
-`no_mutation:true`). Commands `vc equal` (`C-x v =`), `vc equal branch`
+UI state; read actions are read-only, the single scoped `apply` hunk action is
+allowed to edit/command roles, and GitHub mutations (`hub-mark-read`,
+`hub-mark-done`, `pr-branch`, `review-prepare`) are likewise edit/command-only.
+Other local Git mutations (`commit`, `reset`, `stash`, `pull`, `push`, branch
+switch/add/main/update) follow Bred by running fixed shell commands through the
+normal `shell-run` output view (argv-safe quoting, no secrets in logs; commit
+messages are redacted from request/prompt logs and persisted only in bounded
+`hist.json` `commit` history). Commands `vc equal` (`C-x v =`), `vc equal branch`
 (unbound command; `C-u C-x v =` universal-argument key path), `vc diff`
 (unbound; explicit single-file `path`/`mode`), `vc status` (`C-x v v`),
 `vc log` (`C-x v L`, full multi-line log), `vc log one-line` (`C-x v l`,
 compact hash+subject log), `vc log search` (`C-x v S`, full `-S` pickaxe
 prompt), `vc log search one-line` (`C-x v s`, compact `-S` pickaxe prompt),
-`vc refresh` (`C-x v r`), `vc next hunk` (`C-x v n`),
+`vc annotate` (`C-x v g`, blame view), `vc branch` (`C-x v b`, branch view),
+`branch add`/`branch switch`/`branch main`/`branch *`/`branch update`,
+`vc commit` (`C-x v c`, commit-message prompt + commit-result shell view),
+`vc reset` (`C-x v r`, y/n confirm), `vc stash` (`C-x v w`), `vc stash apply`
+(`C-x v a`), `vc stash drop` (`C-x v d`), `vc stash enumerate` (`C-x v e`),
+`vc stash pop` (`C-x v o`), `stash open`/`stash apply`/`stash drop`, `vc show`
+(`C-x v i`), `vc main` (`C-x v m`), `vc pull` (`C-x v u`), `vc hub` (`C-x v h`),
+`vc prs` (`C-x v H`), `vc review` (`C-x v R`), `vc refresh` (unbound; `g` in
+VC views), `vc next hunk` (`C-x v n`),
 `vc prev hunk` (unbound; `p`/Shift-Tab in patch views), `vc push` (`C-x v p`;
-runs the fixed `git push` command in a shell output view, Bred parity),
+runs fixed `git push origin HEAD` in a shell output view, Bred parity),
 `vc apply hunk` (`a` in patch views, scoped
 single-hunk apply/reverse), `vc next commit` (`>`), `vc previous commit`
-(`<`), `vc open` (`C-x v o`), and `vc close` (`C-x v q`) are registered for
-all service surfaces and work through A-x, script, profile bindings, and
-`C-h k` describe-key. All service surfaces, including Code, treat `C-x v` as a
+(`<`), `vc open` (unbound; `Enter`/`e` in patch views), and `vc close`
+(`C-x v q`) are registered for all service surfaces and work through A-x,
+script, profile bindings, and `C-h k` describe-key. All service surfaces, including Code, treat `C-x v` as a
 pending prefix (`C-x v =`, etc.) with normal pending status display; `C-u` is a
 universal-argument pending prefix for `C-u C-x v =`. Opening the VC view is
 pane-local (same special buffer model as Man/Options/Buffers), keeps pane
@@ -4996,6 +5020,65 @@ never include path/branch/line/commit-subject text, remote URLs, credentials,
 or capability tokens; `vc_result`/`vc_status`/`vc_request`/`vc_refresh`/
 `vc_commit`/`vc_cancel`/`vc_stale`/service response lines carry bounded
 counts/status only.
+
+### Bred VC parity modes (annotate, branch, stash, show, commit, GitHub)
+
+- **Annotate (`C-x v g`)** requests `action:"annotate"` for the focused file
+  (`git annotate --line-porcelain`, bounded lines/bytes): rows render as
+  `hash author date content` with hash accent and a line cursor (`Down`/`Up`/
+  `j`/`k`/`n`/`p`); `e`/`Enter` opens the source file at the selected line,
+  `o` opens it in the other pane, `=` (or clicking the hash column) shows the
+  selected commit patch via bounded `action:"show"`.
+- **Branch (`C-x v b`)** requests `action:"branch"` (`git branch --all`,
+  structured lines): `Down`/`Up`/`j`/`k`/`n`/`p` select, `Enter`/`s` switches
+  (current branch line runs parent; remote `remotes/<remote>/<name>` strips to
+  `<name>` and runs quoted `git switch`), `+` opens the prefilled shell prompt
+  `git checkout -b `, `*` selects current, `m` selects main/master, `u` runs
+  `git fetch --all --tags --prune`, `g` refreshes.
+- **Stash (`C-x v e`)** requests `action:"stash"` (`git stash list`):
+  `Enter`/`e`/`=` opens the selected stash patch (`action:"show"` with safe
+  `stash@{N}` ref via `git stash show -p`), `a` applies selected
+  (`git stash apply <ref>; git reset HEAD`), `d` drops selected, `g` refreshes.
+  Top-level `C-x v w` stashes (`--include-untracked`), `C-x v a`/`d` apply/drop
+  top stash, and `C-x v o` pops.
+- **Commit (`C-x v c`)** opens the `vc-commit` prompt (Commit Message; bounded
+  `commit` history, message redacted in logs) and runs the Bred-style fixed
+  shell commit in a `shell` output view: refuses when untracked files exist
+  (prints the `git add` hint and exits 1), otherwise pipes the message to
+  `git commit --allow-empty-message -v -a --file=-`. Commit-result output keys
+  `e`/`Enter`/`n`/`p` route to output error navigation; `g` is disabled to avoid
+  accidental re-commit. `C-x v r` prompts `Reset Git dir?` and runs
+  `git reset HEAD~1` on yes. `C-x v i` shows `HEAD` via bounded `show` with
+  `HEAD~n` stepping; `C-x v m` switches main or master; `C-x v u` pulls the
+  current branch from its upstream remotename (Bred `git-pull-with-name`
+  behavior); `C-x v p` pushes `origin HEAD`.
+- **Log universal range**: `C-u C-x v L` / `C-u C-x v l` (and `vc log`/
+  `vc log one-line` executed with universal arg) pass `range:"main..HEAD"`.
+- **GitHub hub/PRs/review** use bounded Go HTTP with 5s timeout, 4 MiB body /
+  2 MiB diff caps, token from profile option `core.vc.github.token` (read
+  only; never logged/echoed), `core.vc.github.notifications.all` default true,
+  and `core.vc.github.pr.dirs` owner/repo -> directory map. `C-x v h` opens
+  `VC: hub` rows (`action:"hub"`, `web_rows[]` metadata): `Enter` shows the
+  selected PR/release/issue/discussion document (`pr-show`/`release-show`/
+  `issue-show`/`discussion-show` text view), `=` PR diff (`pr-diff` bounded
+  patch), `b` checks out the PR branch in its mapped dir (`pr-branch`, refuses
+  dirty/current/dir/fetch/checkout failures), `w` opens the URL via `xdg-open`,
+  `j`/`P` fetch selected thread/PR JSON, `J` full notifications JSON, `r`
+  marks read (PATCH) then refreshes, `d` confirms (`You sure? Done and read
+  look the same in the API`) and marks done (DELETE), `h` toggles hidden
+  (`notifications.all` override) and refreshes, `g`/`G` refresh. `C-x v H`
+  opens `VC: prs` authored PRs (`action:"prs"`) with `Enter` show, `=` diff,
+  `b` branch, `w` open, `J` JSON, `g` refresh. `C-x v R` runs the review flow:
+  `review-info` reads current branch + origin owner/repo + cached PR number,
+  opens the `vc-review-pr` PR Number prompt if uncached, `review-prepare`
+  verifies PR branch, fetches origin and updates the default branch, then
+  opens/creates Code with the Bred review prompt prefilled.
+- **Errors/roles**: GitHub failures map to bounded codes (`github_token`,
+  `github_auth`, `github_not_found`, `github_http`, `github_too_large`,
+  `github_failed`, `vc_need_dir`, `vc_dirty`, `vc_fetch_failed`,
+  `vc_checkout_failed`); mutations are `capability_denied` for read-only
+  roles. Tests `tests/234-vc-bred.sh` (local parity) and
+  `tests/235-vc-github.sh` (fake GitHub API) cover the above.
 
 ## Native man page buffer (`man`, `C-h u`)
 

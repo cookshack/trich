@@ -2940,6 +2940,21 @@ void service_vc_result_free(ServiceVcResult *r) {
     free(r->files[i].orig_path);
   }
   free(r->files);
+  for (i = 0; i < r->n_web_rows; i++) {
+    free(r->web_rows[i].id);
+    free(r->web_rows[i].owner_repo);
+    free(r->web_rows[i].repo);
+    free(r->web_rows[i].tag);
+    free(r->web_rows[i].pr_state);
+    free(r->web_rows[i].branch);
+    free(r->web_rows[i].author);
+    free(r->web_rows[i].approved_by);
+    free(r->web_rows[i].reason);
+    free(r->web_rows[i].subject);
+    free(r->web_rows[i].updated);
+    free(r->web_rows[i].url);
+  }
+  free(r->web_rows);
   for (i = 0; i < r->n_commits; i++) {
     free(r->commits[i].hash);
     free(r->commits[i].full_hash);
@@ -4291,6 +4306,51 @@ static void vc_result_parse(ServiceVcResult *r, const JVal *root,
           }
         }
         r->n_commits++;
+      }
+    }
+  }
+  r->row_count = (int)jint(root, "row_count", 0);
+  arr = jget(root, "web_rows");
+  if (arr && arr->kind == J_ARR && arr->len > 0) {
+    int i;
+    int n = arr->len;
+
+    if (n > SERVICE_CLIENT_MAX_VC_WEB_ROWS)
+      n = SERVICE_CLIENT_MAX_VC_WEB_ROWS;
+    r->web_rows = calloc((size_t)n, sizeof(ServiceVcWebRow));
+    if (r->web_rows) {
+      for (i = 0; i < n; i++) {
+        const JVal *it = arr->items[i];
+        ServiceVcWebRow *wr = &r->web_rows[i];
+
+        if (!it || it->kind != J_OBJ) {
+          wr->id = xstrdup0("");
+          wr->owner_repo = xstrdup0("");
+          wr->repo = xstrdup0("");
+          r->n_web_rows++;
+          continue;
+        }
+        wr->id = xstrdup_cap(jstr(it, "id"), 64);
+        snprintf(wr->type, sizeof(wr->type), "%.23s",
+                 jstr(it, "type") ? jstr(it, "type") : "");
+        wr->owner_repo = xstrdup_cap(jstr(it, "owner_repo"), 128);
+        wr->repo = xstrdup_cap(jstr(it, "repo"), 64);
+        wr->number = (int)jint(it, "number", 0);
+        wr->pr_num = (int)jint(it, "pr_num", 0);
+        wr->issue_num = (int)jint(it, "issue_num", 0);
+        wr->tag = xstrdup_cap(jstr(it, "tag"), 128);
+        snprintf(wr->state, sizeof(wr->state), "%.7s",
+                 jstr(it, "state") ? jstr(it, "state") : "");
+        wr->pr_state = xstrdup_cap(jstr(it, "pr_state"), 32);
+        wr->branch = xstrdup_cap(jstr(it, "branch"), 128);
+        wr->author = xstrdup_cap(jstr(it, "author"), 96);
+        wr->approved_by = xstrdup_cap(jstr(it, "approved_by"), 96);
+        wr->reason = xstrdup_cap(jstr(it, "reason"), 32);
+        wr->subject = xstrdup_cap(jstr(it, "subject"), 256);
+        wr->updated = xstrdup_cap(jstr(it, "updated"), 32);
+        wr->url = xstrdup_cap(jstr(it, "url"), 512);
+        wr->comments = (int)jint(it, "comments", 0);
+        r->n_web_rows++;
       }
     }
   }
@@ -6086,6 +6146,108 @@ int service_client_vc_ext2(ServiceClient *c, int *id_out, const char *action,
     }
     snprintf(nbuf, sizeof(nbuf), "%d", timeout_ms);
     if (sb_puts(&b, nbuf) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (sb_puts(&b, ",\"source\":\"window\",\"actor\":\"window\"}") != 0) {
+    free(b.data);
+    snprintf(errbuf, errcap, "out of memory");
+    return -1;
+  }
+  if (send_async_request(c, b.data, idbuf, SERVICE_CLIENT_ASYNC_VC) != 0) {
+    free(b.data);
+    snprintf(errbuf, errcap, "cannot send vc");
+    return -1;
+  }
+  free(b.data);
+  if (id_out)
+    *id_out = id;
+  return 0;
+}
+
+int service_client_vc_gh(ServiceClient *c, int *id_out, const char *action,
+                         const char *path, const char *owner_repo, int number,
+                         const char *branch, const char *tag,
+                         const char *thread_id, int all, int timeout_ms,
+                         char *errbuf, size_t errcap) {
+  StrBuf b;
+  char idbuf[64];
+  char nbuf[64];
+  int id;
+
+  if (!c || !action || !action[0]) {
+    snprintf(errbuf, errcap, "missing vc action");
+    return -1;
+  }
+  id = service_client_next_id(c);
+  snprintf(idbuf, sizeof(idbuf), "v%d", id);
+  memset(&b, 0, sizeof(b));
+  if (sb_puts(&b, "{\"v\":1,\"id\":\"") != 0 ||
+      sb_puts(&b, idbuf) != 0 ||
+      sb_puts(&b, "\",\"op\":\"vc\",\"action\":") != 0 ||
+      sb_json_string(&b, action) != 0) {
+    free(b.data);
+    snprintf(errbuf, errcap, "out of memory");
+    return -1;
+  }
+  if (path && path[0]) {
+    if (sb_puts(&b, ",\"path\":") != 0 || sb_json_string(&b, path) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (owner_repo && owner_repo[0]) {
+    if (sb_puts(&b, ",\"owner_repo\":") != 0 ||
+        sb_json_string(&b, owner_repo) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (number > 0) {
+    snprintf(nbuf, sizeof(nbuf), "%d", number);
+    if (sb_puts(&b, ",\"number\":") != 0 || sb_puts(&b, nbuf) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (branch && branch[0]) {
+    if (sb_puts(&b, ",\"branch\":") != 0 ||
+        sb_json_string(&b, branch) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (tag && tag[0]) {
+    if (sb_puts(&b, ",\"tag\":") != 0 || sb_json_string(&b, tag) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (thread_id && thread_id[0]) {
+    if (sb_puts(&b, ",\"thread_id\":") != 0 ||
+        sb_json_string(&b, thread_id) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (all >= 0) {
+    if (sb_puts(&b, all ? ",\"all\":true" : ",\"all\":false") != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (timeout_ms > 0) {
+    snprintf(nbuf, sizeof(nbuf), "%d", timeout_ms);
+    if (sb_puts(&b, ",\"timeout_ms\":") != 0 || sb_puts(&b, nbuf) != 0) {
       free(b.data);
       snprintf(errbuf, errcap, "out of memory");
       return -1;

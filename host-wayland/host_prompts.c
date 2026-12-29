@@ -881,6 +881,10 @@ static void host_confirm_dialog_message(const Host *h, char *out, size_t cap) {
     snprintf(out, cap, "Stop %s?", target);
   else if (strcmp(h->host_prompt_kind, "vc-apply-reverse") == 0)
     snprintf(out, cap, "Looks like hunk is already applied. Reverse it?");
+  else if (strcmp(h->host_prompt_kind, "vc-reset-confirm") == 0)
+    snprintf(out, cap, "Reset Git dir?");
+  else if (strcmp(h->host_prompt_kind, "vc-hub-done-confirm") == 0)
+    snprintf(out, cap, "You sure? Done and read look the same in the API");
   else
     snprintf(out, cap, "Confirm \"%s\"?", target);
 }
@@ -2028,6 +2032,7 @@ void host_prompt_log(Host *h, const char *event) {
       strcmp(h->host_prompt_kind, "code-sessions-search") == 0 ||
       strcmp(h->host_prompt_kind, "dir-chmod") == 0 ||
       strcmp(h->host_prompt_kind, "vc-log-search") == 0 ||
+      strcmp(h->host_prompt_kind, "vc-commit") == 0 ||
       strcmp(h->host_prompt_kind, "spell-check") == 0;
 
   if (host_processes_confirm_kind(h->host_prompt_kind))
@@ -4248,7 +4253,8 @@ static int host_prompt_is_command_prompt(const Host *h) {
   return h && (strcmp(h->host_prompt_kind, "shell") == 0 ||
                strcmp(h->host_prompt_kind, "compile") == 0 ||
                strcmp(h->host_prompt_kind, "vc-log-search") == 0 ||
-               strcmp(h->host_prompt_kind, "apt-search") == 0);
+               strcmp(h->host_prompt_kind, "apt-search") == 0 ||
+               strcmp(h->host_prompt_kind, "vc-commit") == 0);
 }
 
 
@@ -4370,6 +4376,10 @@ static char (*host_prompt_history_table(Host *h, int *count))[2048] {
     *count = h->host_apt_history_count;
     return h->host_apt_history;
   }
+  if (strcmp(h->host_prompt_kind, "vc-commit") == 0) {
+    *count = h->host_vc_commit_history_count;
+    return h->host_vc_commit_history;
+  }
   if (host_prompt_is_dir_history_kind(h)) {
     *count = h->host_dir_history_count;
     return h->host_dir_history;
@@ -4397,6 +4407,10 @@ void host_prompt_history_add(Host *h, const char *command) {
   else if (strcmp(h->host_prompt_kind, "apt-search") == 0) {
     hist = h->host_apt_history;
     count = &h->host_apt_history_count;
+  }
+  else if (strcmp(h->host_prompt_kind, "vc-commit") == 0) {
+    hist = h->host_vc_commit_history;
+    count = &h->host_vc_commit_history_count;
   }
   else if (host_prompt_is_dir_history_kind(h)) {
     hist = h->host_dir_history;
@@ -4716,7 +4730,7 @@ static void host_code_history_save(Host *h, int initial) {
  * JSON store decided for profile data (no SQLite/cgo dependency):
  *   {"version":1,"histories":{"<key>":["newest", ...], ...}}
  * Keys match Bred's canonical prompt names where they exist (cmd, compile,
- * dir, search files, search lines, shell, top, vc-log-search). The file is
+ * dir, search files, search lines, shell, top, vc-log-search, commit). The file is
  * created 0600 atomically; text is never logged, only counts. Scripted test
  * hosts stay isolated unless --history-file / TRICH_HISTORY_FILE is explicit.
  * Legacy Code history files remain separate (see host_code_history_*). */
@@ -4843,6 +4857,13 @@ static int host_prompt_history_slots(Host *h, HostHistorySlot *slots,
   slots[n].text_cap = (int)sizeof(h->host_apt_history[0]);
   slots[n].count = &h->host_apt_history_count;
   n++;
+  slots[n].key = "commit";
+  slots[n].data = &h->host_vc_commit_history[0][0];
+  slots[n].stride = (int)sizeof(h->host_vc_commit_history[0]);
+  slots[n].cap = 32;
+  slots[n].text_cap = (int)sizeof(h->host_vc_commit_history[0]);
+  slots[n].count = &h->host_vc_commit_history_count;
+  n++;
   return n;
 }
 
@@ -4900,7 +4921,7 @@ static void host_prompt_history_log(const char *action, int count, int ok) {
 void host_prompt_history_load(Host *h) {
   char path[4096];
   char why[160];
-  HostHistorySlot slots[9];
+  HostHistorySlot slots[16];
   int nslots;
   int total = 0;
   int i;
@@ -4910,7 +4931,7 @@ void host_prompt_history_load(Host *h) {
 
   if (!h || !host_prompt_history_store_path(h, path, sizeof(path)))
     return;
-  nslots = host_prompt_history_slots(h, slots, 9);
+  nslots = host_prompt_history_slots(h, slots, 16);
   if (nslots <= 0)
     return;
   for (i = 0; i < nslots; i++) {
@@ -5077,7 +5098,7 @@ static int host_history_write_atomic(const char *path, const char *data,
 
 void host_prompt_history_save(Host *h) {
   char path[4096];
-  HostHistorySlot slots[9];
+  HostHistorySlot slots[16];
   HostHistoryOut out;
   int nslots;
   int total = 0;
@@ -5088,7 +5109,7 @@ void host_prompt_history_save(Host *h) {
 
   if (!h || !host_prompt_history_store_path(h, path, sizeof(path)))
     return;
-  nslots = host_prompt_history_slots(h, slots, 9);
+  nslots = host_prompt_history_slots(h, slots, 16);
   if (nslots <= 0)
     return;
   memset(&out, 0, sizeof(out));
@@ -6794,6 +6815,8 @@ static int host_prompt_is_confirm(const char *kind) {
           strcmp(kind, "revert-buffer") == 0 ||
           strcmp(kind, "close-buffer") == 0 ||
           strcmp(kind, "vc-apply-reverse") == 0 ||
+          strcmp(kind, "vc-reset-confirm") == 0 ||
+          strcmp(kind, "vc-hub-done-confirm") == 0 ||
           host_processes_confirm_kind(kind) ||
           host_docker_confirm_kind(kind) ||
           host_quit_kind(kind));
@@ -8424,6 +8447,36 @@ int host_prompt_submit(Host *h) {
   if (strcmp(kind, "vc-apply-reverse") == 0) {
     host_prompt_clear(h, "submit");
     (void)host_vc_apply_hunk(h, 1, "prompt");
+    return 1;
+  }
+  if (strcmp(kind, "vc-reset-confirm") == 0) {
+    host_prompt_clear(h, "submit");
+    (void)host_vc_reset_confirm(h, "prompt");
+    return 1;
+  }
+  if (strcmp(kind, "vc-hub-done-confirm") == 0) {
+    char target[sizeof(h->host_prompt_target)];
+
+    snprintf(target, sizeof(target), "%s", h->host_prompt_target);
+    host_prompt_clear(h, "submit");
+    (void)host_vc_hub_mark_done(h, target, "prompt");
+    return 1;
+  }
+  if (strcmp(kind, "vc-review-pr") == 0) {
+    char pr[sizeof(h->host_prompt_text)];
+
+    snprintf(pr, sizeof(pr), "%s", h->host_prompt_text);
+    host_prompt_clear(h, "submit");
+    (void)host_vc_review_submit_pr(h, pr, "prompt");
+    return 1;
+  }
+  if (strcmp(kind, "vc-commit") == 0) {
+    char msg[sizeof(h->host_prompt_text)];
+
+    snprintf(msg, sizeof(msg), "%s", h->host_prompt_text);
+    host_prompt_history_add(h, msg);
+    host_prompt_clear(h, "submit");
+    (void)host_vc_submit_commit(h, msg, "prompt");
     return 1;
   }
   if (strcmp(kind, "search-query") == 0) {

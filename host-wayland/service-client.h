@@ -906,6 +906,7 @@ void service_man_result_free(ServiceManResult *r);
 #define SERVICE_CLIENT_MAX_VC_FILES 512
 #define SERVICE_CLIENT_MAX_VC_COMMITS 500
 #define SERVICE_CLIENT_MAX_VC_LOG_LINES 4000
+#define SERVICE_CLIENT_MAX_VC_WEB_ROWS 150
 #define SERVICE_CLIENT_VC_LINE_CAP 1024
 #define SERVICE_CLIENT_VC_PATH_CAP 1024
 #define SERVICE_CLIENT_VC_REF_CAP 128
@@ -964,6 +965,27 @@ typedef struct {
 } ServiceVcLogLine;
 
 typedef struct {
+  char *id;
+  char type[24];
+  char *owner_repo;
+  char *repo;
+  int number;
+  int pr_num;
+  int issue_num;
+  char *tag;
+  char state[8];
+  char *pr_state;
+  char *branch;
+  char *author;
+  char *approved_by;
+  char *reason;
+  char *subject;
+  char *updated;
+  char *url;
+  int comments;
+} ServiceVcWebRow;
+
+typedef struct {
   int valid;
   int ok;
   char *request_id;
@@ -1015,6 +1037,9 @@ typedef struct {
   ServiceVcCommit *commits;
   int n_commits;
   int commit_count;
+  ServiceVcWebRow *web_rows;
+  int n_web_rows;
+  int row_count;
   int staged_count;
   int unstaged_count;
   int untracked_count;
@@ -1045,6 +1070,12 @@ int service_client_vc_apply(ServiceClient *c, int *id_out, const char *path,
                             const char *commit, int hunk, int old_start,
                             int new_start, int reverse, int timeout_ms,
                             char *errbuf, size_t errcap);
+/* GitHub/VC extra bounded async request (owner_repo/number/branch/tag/thread/all). */
+int service_client_vc_gh(ServiceClient *c, int *id_out, const char *action,
+                         const char *path, const char *owner_repo, int number,
+                         const char *branch, const char *tag,
+                         const char *thread_id, int all, int timeout_ms,
+                         char *errbuf, size_t errcap);
 int service_client_vc_pending(const ServiceClient *c);
 int service_client_take_vc(ServiceClient *c, ServiceVcResult *out);
 
