@@ -1785,7 +1785,9 @@ typedef struct {
   int kind;
   int current;
   /* For an active Code lane row (Bred .assist-subagent-current), only the
-   * leading name token is emphasized and the description stays text colour. */
+   * leading name token is emphasized and the description stays text colour.
+   * On a mode header row it is the byte length of the mode name drawn in the
+   * Bred syntax0 highlight, with the trailing " Mode" kept as plain text. */
   int name_len;
   int action_kind;
   int action_index;

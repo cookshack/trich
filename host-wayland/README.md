@@ -7095,16 +7095,19 @@ when the focused view or host Man/special state changes; no subprocesses or
 git on the redraw path) with a small sidebar scrollbar when taller than the
 pane. Summary sections are human-readable, not raw telemetry:
 
-- **Header**: mode/kind name, title/buffer name, `(modified)` marker; clear
-  `No view` empty state.
+- **Header**: Bred-style `<Mode> Mode` line with only the mode name highlighted
+  in the `--clr-syntax0` token (no `Assist` heading), followed by the
+  title/buffer name with its `(modified)` marker; clear `No view Mode` empty
+  state.
 - **Editable/core**: file name, dir line, Clean/Modified, cursor line/col.
 - **Dir/listing**: path, bounded dir/file/link counts from listing entries,
   sort mode, filter, hidden/backups state, bounded mark count/names (no raw
   revision/cursor internals).
-- **Code/external**: session id/title, lane/agent/model if present,
-  busy/idle/done/error status, session count, concise pending
+- **Code/external**: session id and lane if present, concise pending
   permission/question/attention state rows without parenthetical key hints,
-  bounded error text.
+  bounded error text. Agent/model/status/session-count/prompt/title metadata is
+  already visible in the Code pane modeline/top title or header, so the
+  sidebar omits those rows to save vertical space like Bred.
 - **Output**: bounded command, cwd when present, status/exit code,
   running/restored/truncated state, bytes/limit, diagnostic count/index and
   bounded error text (no visible `Keys:` hint line).
@@ -7180,9 +7183,11 @@ sections/scroll refresh emits no new `window_request` ops or subprocesses
   existing `host_session_select` focus path (`host_assist_action` log, focus/
   current update, PPM evidence); clicking the current/stale/closed row is a
   safe no-op with no mutation and no focus request.
-- **Code extras**: headingless `session-title` and `main` rows plus
-  `Code Sessions`, `Subagents` (children with `lane_kind=="call"`), and
-  `Subsessions` (`adopt` lanes) sections; `Code Sessions` uses the same
+- **Code extras**: headingless `main` row plus `Code Sessions`, `Subagents`
+  (children with `lane_kind=="call"`), and `Subsessions` (`adopt` lanes)
+  sections; the redundant `Session` heading, `Title` row, and
+  agent/model/status/session-count/prompt metadata rows are omitted;
+  `Code Sessions` uses the same
   Dir-style main/adopted session list and click-to-switch path, with the
   current root marked and `None` when empty; `Subagents`/`Subsessions` stay
   always-drawn even when empty. Rows show bounded title/agent/status

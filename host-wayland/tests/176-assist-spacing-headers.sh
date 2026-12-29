@@ -191,10 +191,10 @@ for (const l of lines) {
 if (geomSummaries.length !== 4)
   fail('expected 4 geometry summaries got ' + geomSummaries.length)
 const themes = [
-  { name: 'dark', step: '03', bg: [ 0, 43, 54 ], fill: [ 21, 65, 75 ] },
-  { name: 'light', step: '05', bg: [ 253, 246, 227 ], fill: [ 238, 232, 213 ] },
-  { name: 'modern-dark', step: '07', bg: [ 13, 17, 23 ], fill: [ 39, 41, 45 ] },
-  { name: 'modern-light', step: '09', bg: [ 255, 255, 255 ], fill: [ 234, 234, 234 ] },
+  { name: 'dark', step: '03', bg: [ 0, 43, 54 ], fill: [ 21, 65, 75 ], syntax0: [ 133, 153, 0 ] },
+  { name: 'light', step: '05', bg: [ 253, 246, 227 ], fill: [ 238, 232, 213 ], syntax0: [ 133, 153, 0 ] },
+  { name: 'modern-dark', step: '07', bg: [ 13, 17, 23 ], fill: [ 39, 41, 45 ], syntax0: [ 126, 231, 135 ] },
+  { name: 'modern-light', step: '09', bg: [ 255, 255, 255 ], fill: [ 234, 234, 234 ], syntax0: [ 17, 99, 41 ] },
 ]
 const baseDims = statusDims.find(f => / visible=1 /.test(f.visible || '')) ||
                   statusDims.find(f => f.visible === '1') ||
@@ -269,6 +269,14 @@ for (let ti = 0; ti < themes.length; ti++) {
   const im = readPPM(Path.join(dir, 'steps-pal', 'step-' + theme.step + '.ppm'))
   if (im.w !== 800 * scale || im.h !== 400 * scale)
     fail(theme.name + ' PPM dims ' + im.w + 'x' + im.h)
+  const firstHeader = headers[0]
+  const modeInk = count(im, theme.syntax0, Number(g.inner_x0),
+                        Number(firstHeader.sy),
+                        Number(g.inner_x1),
+                        Number(firstHeader.sy) + Number(firstHeader.h))
+  if (modeInk < 4)
+    fail(theme.name + ' Bred <Mode> Mode header highlight ink missing: ' +
+         modeInk + ' ' + JSON.stringify(firstHeader))
   const firstSec = secRows[0]
   const hx = Number(g.inner_x0) + scale
   const hy = Number(firstSec.sy) + 1
@@ -353,7 +361,7 @@ const keys = new Set(sec.map(s => s.key))
 for (const k of [ 'dir-counts', 'code-sessions', 'pages', 'dir', 'man-sections', 'main', 'subagents', 'subsessions' ])
   if (!keys.has(k)) fail('missing section key ' + k)
 const texts = lines.filter(l => l.startsWith('info host_assist ')).map(l => (l.match(/ text="([^"]*)"/) || [])[1]).filter(Boolean)
-for (const want of [ 'Directory', 'Listing', 'Marks', 'Code Sessions', 'Pages', 'Page', 'Sections', 'Session', 'Subagents', 'Subsessions' ])
+for (const want of [ 'Directory', 'Listing', 'Marks', 'Code Sessions', 'Pages', 'Page', 'Sections', 'Subagents', 'Subsessions' ])
   if (!texts.some(t => t.includes(want))) fail('missing summary section ' + want)
 for (let i = 0; i < 5; i++) {
   const g = summaries[i]

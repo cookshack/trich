@@ -233,6 +233,27 @@ static void assist_addf(HostAssist *a, int kind, const char *fmt, ...) {
   assist_add_line(a, kind, buf);
 }
 
+/* Bred assist.mjs renders `<span class="assist-mode">Code</span> Mode` as the
+ * sidebar header (mode name in --clr-syntax0, " Mode" normal, no "Assist"
+ * heading). Mark the mode-name byte prefix on the header line for draw. */
+static HostAssistLine *assist_add_mode_header(HostAssist *a, const char *mode) {
+  char clean[128];
+  char text[HOST_ASSIST_LINE_CAP];
+  HostAssistLine *ln;
+  size_t prefix;
+
+  assist_clean_copy(mode && mode[0] ? mode : "No view", clean, sizeof(clean));
+  snprintf(text, sizeof(text), "%s Mode", clean);
+  ln = assist_append_line(a, HOST_ASSIST_LINE_HEADER, text);
+  if (!ln)
+    return NULL;
+  prefix = strlen(clean);
+  if (prefix > strlen(ln->text))
+    prefix = strlen(ln->text);
+  ln->name_len = (int)prefix;
+  return ln;
+}
+
 /* Per-keyed-section builder: rows are collected boundedly, then the heading
  * and visible window are appended to the flat line list. */
 typedef struct {
@@ -1817,7 +1838,6 @@ static void assist_code_lane_row(AssistSec *sec, const ServiceView *v,
 static void assist_build_code(Host *h, HostAssist *a, const ServiceView *v,
                               const ServiceViewEntry *e) {
   char buf[256];
-  int sessions = v ? v->n_sessions : 0;
   const char *status;
   const char *title;
   const char *cur_id = e && e->session_id && e->session_id[0]
@@ -1826,12 +1846,6 @@ static void assist_build_code(Host *h, HostAssist *a, const ServiceView *v,
   const ServiceSession *root = NULL;
   int i;
 
-  (void)h;
-  if (sessions <= 0 && v) {
-    for (i = 0; i < v->n_entries; i++)
-      if (host_entry_is_code(&v->entries[i]))
-        sessions++;
-  }
   title = e && e->ext_title && e->ext_title[0] ? e->ext_title
           : (e && e->prompt_last && e->prompt_last[0] ? e->prompt_last
                                                       : "New session");
@@ -1862,7 +1876,6 @@ static void assist_build_code(Host *h, HostAssist *a, const ServiceView *v,
       guard++;
     }
   }
-  assist_add_section(a, "Session");
   assist_clean_copy(e->session_id, buf, sizeof(buf));
   assist_addf(a, HOST_ASSIST_LINE_TEXT, "Session: %s", buf[0] ? buf : "-");
   if ((e->lane && e->lane[0]) || (e->lane_kind && e->lane_kind[0])) {
@@ -1879,43 +1892,8 @@ static void assist_build_code(Host *h, HostAssist *a, const ServiceView *v,
     else
       assist_addf(a, HOST_ASSIST_LINE_TEXT, "Lane: %s", lane);
   }
-  if (e->agent && e->agent[0]) {
-    assist_clean_copy(e->agent, buf, sizeof(buf));
-    assist_addf(a, HOST_ASSIST_LINE_TEXT, "Agent: %s", buf);
-  }
-  if (e->model && e->model[0]) {
-    char model[256];
-
-    assist_clean_copy(e->model, model, sizeof(model));
-    if (e->provider && e->provider[0]) {
-      char prov[128];
-
-      assist_clean_copy(e->provider, prov, sizeof(prov));
-      assist_addf(a, HOST_ASSIST_LINE_TEXT, "Model: %s/%s", prov, model);
-    }
-    else
-      assist_addf(a, HOST_ASSIST_LINE_TEXT, "Model: %s", model);
-  }
   status = e->status && e->status[0] ? e->status
            : ((e->error && e->error[0]) ? "error" : "idle");
-  assist_clean_copy(status, buf, sizeof(buf));
-  assist_addf(a, HOST_ASSIST_LINE_TEXT, "Status: %s",
-              buf[0] ? buf : "idle");
-  assist_addf(a, HOST_ASSIST_LINE_TEXT, "Sessions: %d", sessions);
-  if (e->prompt_active)
-    assist_add_line(a, HOST_ASSIST_LINE_TEXT, "Prompt: active");
-  if (e->prompt_active)
-    host_ui_text_log(h, "assist-prompt", "Prompt: active");
-  {
-    AssistSec sec;
-    char trow[HOST_ASSIST_LINE_CAP];
-
-    snprintf(trow, sizeof(trow), "Title: %s", title);
-    assist_sec_begin(a, &sec, "session-title", "", 0);
-    assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, trow, 0,
-                   HOST_ASSIST_ACTION_NONE, 0, NULL, NULL);
-    assist_sec_end(&sec);
-  }
   {
     AssistSec sec;
 
@@ -2111,7 +2089,7 @@ static void assist_build_man(Host *h, HostAssist *a) {
   snprintf(a->surface, sizeof(a->surface), "man");
   snprintf(a->pane, sizeof(a->pane), "%s", h->special.pane);
   snprintf(a->view, sizeof(a->view), "man");
-  assist_add_line(a, HOST_ASSIST_LINE_HEADER, "Assist");
+  assist_add_mode_header(a, a->mode_name);
   if (m->in_flight && !m->have_result)
     assist_add_line(a, HOST_ASSIST_LINE_HEADER, "Man - loading");
   else if (!m->have_result)
@@ -2203,8 +2181,7 @@ static void assist_build_special(Host *h, HostAssist *a, const char *kind) {
   snprintf(a->surface, sizeof(a->surface), "%s", kind ? kind : "special");
   snprintf(a->pane, sizeof(a->pane), "%s", h->special.pane);
   snprintf(a->view, sizeof(a->view), "%s", kind ? kind : "special");
-  assist_add_line(a, HOST_ASSIST_LINE_HEADER, "Assist");
-  assist_addf(a, HOST_ASSIST_LINE_HEADER, "%s", name);
+  assist_add_mode_header(a, a->mode_name);
   assist_add_section(a, "View");
   assist_addf(a, HOST_ASSIST_LINE_TEXT, "Kind: %s", name);
   if (strcmp(kind ? kind : "", "messages") == 0)
@@ -2343,8 +2320,7 @@ static void host_assist_build_content(Host *h) {
     snprintf(a->mode_key, sizeof(a->mode_key), "none");
     snprintf(a->surface, sizeof(a->surface), "none");
     snprintf(a->view, sizeof(a->view), "-");
-    assist_add_line(a, HOST_ASSIST_LINE_HEADER, "Assist");
-    assist_add_line(a, HOST_ASSIST_LINE_HEADER, "No view");
+    assist_add_mode_header(a, a->mode_name);
     assist_add_section(a, "View");
     assist_add_line(a, HOST_ASSIST_LINE_TEXT, "No active view");
     {
@@ -2394,11 +2370,10 @@ static void host_assist_build_content(Host *h) {
   if (!title[0])
     snprintf(title, sizeof(title), "(no title)");
   if (modified)
-    snprintf(htxt, sizeof(htxt), "%s - %s (modified)", a->mode_name,
-             title);
+    snprintf(htxt, sizeof(htxt), "%s (modified)", title);
   else
-    snprintf(htxt, sizeof(htxt), "%s - %s", a->mode_name, title);
-  assist_add_line(a, HOST_ASSIST_LINE_HEADER, "Assist");
+    snprintf(htxt, sizeof(htxt), "%s", title);
+  assist_add_mode_header(a, a->mode_name);
   assist_add_line(a, HOST_ASSIST_LINE_HEADER, htxt);
   if (e) {
     if (host_entry_is_dir(e))
@@ -2452,6 +2427,7 @@ finish:
   for (i = 0; i < a->n_lines; i++) {
     ch = assist_hash_i64(ch, a->lines[i].kind);
     ch = assist_hash_i64(ch, a->lines[i].current);
+    ch = assist_hash_i64(ch, a->lines[i].name_len);
     ch = assist_hash_i64(ch, a->lines[i].action_kind);
     ch = assist_hash_i64(ch, a->lines[i].action_index);
     ch = assist_hash_i64(ch, a->lines[i].section);
@@ -3241,15 +3217,20 @@ void host_assist_draw(Host *h, ShmBuffer *b) {
           color = pal->text_primary;
           bold = 0;
         }
-        if (ln->current && ln->name_len > 0 &&
+        if ((ln->kind == HOST_ASSIST_LINE_HEADER ||
+             ln->current) &&
+            ln->name_len > 0 &&
             (size_t)ln->name_len < strlen(ln->text)) {
+          int is_mode_header = ln->kind == HOST_ASSIST_LINE_HEADER;
+          HostColor lead = is_mode_header ? pal->syntax[SYN_STRING] : color;
+          int lead_bold = is_mode_header ? 0 : bold;
           int name_w;
           int clip_x1 = a->text_x1 > g->text_x ? a->text_x1 : a->inner_x1;
           int rest_x;
 
           draw_text_run(h, b, ln->text, (size_t)ln->name_len,
                         (double)g->text_x, (double)baseline, g->text_x, top,
-                        clip_x1, bot, color, bold);
+                        clip_x1, bot, lead, lead_bold);
           name_w = display_width_segment(ln->text, (size_t)ln->name_len,
                                          NULL);
           rest_x = g->text_x + (int)llround((double)name_w * h->cell_w);
