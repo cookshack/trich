@@ -15187,15 +15187,25 @@ static void host_question_ui_draw(Host *h, ShmBuffer *b,
   int fill_x0;
   int fill_x1;
   int border;
+  int is_record = 0;
+  int active;
 
   (void)content_y0;
   (void)content_rows;
   if (!h || !b || !ae || !host_entry_is_code(ae) || h->host_prompt_active ||
       host_special_on_active_pane(h) || host_utility_on_active_pane(h))
     return;
-  if (!host_question_ui_sync(h, ae))
-    return;
-  q = host_question_ui_question(h, ae);
+  active = host_question_ui_sync(h, ae);
+  if (active)
+    q = host_question_ui_question(h, ae);
+  else if (h->host_question_ui_record.id &&
+           strcmp(h->host_question_ui_record_view,
+                  ae->id ? ae->id : "") == 0) {
+    q = &h->host_question_ui_record;
+    is_record = 1;
+  }
+  else
+    q = NULL;
   if (!q)
     return;
   total = host_question_ui_row_count(h, q);
@@ -15225,7 +15235,8 @@ static void host_question_ui_draw(Host *h, ShmBuffer *b,
     if (border > 0)
       buf_fill_color(b, fill_x0, block_y0,
                      fill_x0 + border > fill_x1 ? fill_x1 : fill_x0 + border,
-                     block_bottom, pal->syntax[SYN_ERROR]);
+                     block_bottom,
+                     is_record ? pal->text_dim : pal->syntax[SYN_ERROR]);
   }
   for (row = 0; row < rows; row++) {
     int kind = -1, fi = -1, oi = -1;
@@ -15241,13 +15252,18 @@ static void host_question_ui_draw(Host *h, ShmBuffer *b,
       continue;
     text[0] = '\0';
     if (kind == HOST_QROW_TITLE) {
-      snprintf(text, sizeof(text), "%s", "\xe2\x96\xa3 Questions");
-      color = pal->syntax[SYN_ERROR];
+      if (is_record && h->host_question_ui_record_status[0])
+        snprintf(text, sizeof(text), "\xe2\x96\xa3 Questions (%s)",
+                 h->host_question_ui_record_status);
+      else
+        snprintf(text, sizeof(text), "%s", "\xe2\x96\xa3 Questions");
+      color = is_record ? pal->text_dim : pal->syntax[SYN_ERROR];
+      host_ui_text_log(h, "code-question", text);
     }
     else if (kind == HOST_QROW_HEADER && fi >= 0 && fi < q->n_fields) {
       snprintf(text, sizeof(text), "%s",
                q->fields[fi].header ? q->fields[fi].header : "");
-      color = pal->syntax[SYN_ERROR];
+      color = is_record ? pal->text_dim : pal->syntax[SYN_ERROR];
     }
     else if (kind == HOST_QROW_TEXT && fi >= 0 && fi < q->n_fields) {
       const ServiceQuestionField *f = &q->fields[fi];
@@ -15264,23 +15280,32 @@ static void host_question_ui_draw(Host *h, ShmBuffer *b,
       const char *desc = o->description ? o->description : "";
       int sel = fi < HOST_QUESTION_UI_MAX_FIELDS &&
                 oi < HOST_QUESTION_UI_MAX_OPTIONS &&
-                h->host_question_ui_selected[fi][oi];
+                (is_record ? h->host_question_ui_record_selected[fi][oi]
+                           : h->host_question_ui_selected[fi][oi]);
+      if (is_record &&
+          (strcmp(h->host_question_ui_record_status, "cancelled") == 0 ||
+           strcmp(h->host_question_ui_record_status, "skipped") == 0))
+        sel = 0;
       if (desc[0])
         snprintf(text, sizeof(text), "%s %s: %s",
                  sel ? "\xe2\x97\x8f" : "\xe2\x97\x8b", label, desc);
       else
         snprintf(text, sizeof(text), "%s %s",
                  sel ? "\xe2\x97\x8f" : "\xe2\x97\x8b", label);
-      color = sel ? pal->text_emph : pal->text_primary;
+      color = is_record ? pal->text_dim
+                        : (sel ? pal->text_emph : pal->text_primary);
     }
     else if (kind == HOST_QROW_CUSTOM && fi >= 0 && fi < q->n_fields) {
       const char *val = fi < HOST_QUESTION_UI_MAX_FIELDS
-                            ? h->host_question_ui_custom[fi] : "";
-      int focused = h->host_question_ui_custom_focus == fi;
+                            ? (is_record
+                                   ? h->host_question_ui_record_custom[fi]
+                                   : h->host_question_ui_custom[fi])
+                            : "";
+      int focused = !is_record && h->host_question_ui_custom_focus == fi;
 
       if (val[0]) {
         snprintf(text, sizeof(text), "> %s", val);
-        color = pal->text_primary;
+        color = is_record ? pal->text_dim : pal->text_primary;
       }
       else {
         snprintf(text, sizeof(text), "> Your answer...");
@@ -15316,7 +15341,7 @@ static void host_question_ui_draw(Host *h, ShmBuffer *b,
     }
     else if (kind == HOST_QROW_ACTIONS) {
       snprintf(text, sizeof(text), "%s", "[a]nswer  [s]kip");
-      color = pal->text_primary;
+      color = is_record ? pal->text_dim : pal->text_primary;
     }
     if (text[0])
       draw_text_run(h, b, text, strlen(text), (double)start_x, baseline,

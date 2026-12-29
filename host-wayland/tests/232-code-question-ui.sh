@@ -156,7 +156,7 @@ one(step(9).questions, /action=input .* form=form_2 field=1 bytes=9 len=9 cursor
 one(step(10).questions, /action=answer .* form=form_2 fields=2 source=key ok=1 response_ok=1 code= no_mutation=0/, 'form_2 answer log')
 one(step(10).reqs, /op=code-question .*fields="session":"ses_q","form_id":"form_2","answer":\{"Targets":\["Unit","E2E","extra"\],"Note":"note text"\}$/, 'form_2 answer payload')
 // Step 11 action-row click on [s]kip cancels form_3.
-one(step(11).questions, /action=skip view=\S+ form=form_3 source=pointer ok=1 no_mutation=0/, 'form_3 skip log')
+one(step(11).questions, /action=skip view=\S+ form=form_3 source=pointer status=skipped ok=1 no_mutation=0/, 'form_3 skip log')
 one(step(11).reqs, /op=code-question .*fields="session":"ses_q","form_id":"form_3","cancel":true$/, 'form_3 skip request')
 none(lines, /info window_request .*"answer":\{.*hello|secret/i, 'unrelated answer/secret')
 const out = lines.join('\n')

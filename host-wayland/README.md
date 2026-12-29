@@ -1799,8 +1799,10 @@ M5 host cockpit (M5-T3, pure service client):
   field header/question, `○`/`●` single- or multi-select option rows, a
   focused custom input row `> ...`, and `[a]nswer  [s]kip` actions); clicking
   an option toggles selection (single-select clears siblings), clicking the
-  custom row focuses it and typing/Backspace/Left/Right/Home/End edit the
-  custom text, key `a` or the Answer action/Enter submits the selected option
+  custom row focuses a shared editor-backed field (typing, `M-f`/`M-b` and
+  `A-f`/`A-b` word motion, `C-a`/`C-e`/`C-b`/`C-f`, `C-k`/`C-w`/`C-y`,
+  `M-d`/`M-Backspace`, etc. match other editing fields), key `a` or the Answer
+  action/Enter submits the selected option
   values plus custom text through `code-question`
   (`answer:{...}`), and `s`/Escape/`C-g` skip/cancel. Permission pending `a`
   still means allow always first. `q` buries the Code view through the shared
@@ -1808,8 +1810,11 @@ M5 host cockpit (M5-T3, pure service client):
   prompt (single-field plain text/`key=value`, multi-field `key=value;...`,
   `multiple` comma-list, option token resolves value then label, custom
   pass-through; Enter submits `code-question` with `form_id` and answer map),
-  and `Esc` cancels a pending question/prompt. Coverage:
-  `tests/232-code-question-ui.sh`. Pointer click on a Dir row selects it (`dir select`).
+  and `Esc` cancels a pending question/prompt. Cancelled/skipped/answered
+  questions remain as a disabled transcript record block with a status header
+  (`▣ Questions (cancelled)` / `(skipped)` / `(answered)`) matching Bred.
+  Coverage: `tests/232-code-question-ui.sh`,
+  `tests/233-code-question-record.sh`. Pointer click on a Dir row selects it (`dir select`).
   Pointer click on a Code transcript row uses the same pane geometry as render
   (margin/scale, tab/title row offset, `first_line`, horizontal scroll,
   windowed/legacy lines), focuses the pane if needed, and selects the clicked

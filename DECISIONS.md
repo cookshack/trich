@@ -570,11 +570,17 @@ navigation contract, using the owner-approved hybrid D with pragmatic staging:
   host/window-local selection and custom-text state; it is never persisted and
   logs carry counts/indices only.
 - Clicking options toggles single/multiple selection, clicking the custom row
-  focuses in-place text editing, key `a` (or Enter while editing custom / the
-  Answer action) submits selected option values plus custom text through the
-  existing `code-question` answer payload, and `s`/Escape/`C-g`/Skip cancel it.
-  The legacy typed `question-answer` prompt remains available via
-  `command run answer question` and script hooks for compatibility.
+  focuses a shared editor-backed input with the regular editing bindings
+  (word motion, kill/yank, line/char motion, etc.), key `a` (or Enter while
+  editing custom / the Answer action) submits selected option values plus
+  custom text through the existing `code-question` answer payload, and
+  `s`/Escape/`C-g`/Skip cancel it.
+- Cancelled/skipped/answered questions remain visible as disabled record
+  blocks with a Bred-style status header (`▣ Questions (cancelled)` /
+  `(skipped)` / `(answered)`); records are host/window-local, bounded to the
+  most recent settled question, and never persisted. The legacy typed
+  `question-answer` prompt remains available via `command run answer question`
+  and script hooks for compatibility.
 
 ## Native buffer comparison contract (GAP-02, 2026-12-29)
 

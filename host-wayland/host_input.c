@@ -4191,7 +4191,11 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
   if (host_search_prompt_active(h) && !host_search_key_local(key) &&
       host_key_global_candidate(h, key))
     host_search_exit_keep(h);
+  if (strcmp(key, "C-u") == 0 && host_question_ui_custom_key(h, key))
+    return 1;
   if (host_global_key_apply(h, key))
+    return 1;
+  if (host_question_ui_custom_key(h, key))
     return 1;
   if (h->host_prompt_active) {
     if (host_key_seq_prefixed(h, key) &&
@@ -8708,7 +8712,7 @@ static void host_code_pointer_click(Host *h, const ServiceView *v,
           if (col < 10)
             (void)host_question_ui_submit(h, ae, "pointer");
           else
-            (void)host_question_ui_skip(h, ae, "pointer");
+            (void)host_question_ui_skip(h, ae, "pointer", "skipped");
           return;
         }
         h->code_click_select_armed = 0;

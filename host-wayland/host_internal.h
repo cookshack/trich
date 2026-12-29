@@ -2503,6 +2503,18 @@ struct Host {
                               [HOST_QUESTION_UI_CUSTOM_CAP];
   int host_question_ui_custom_focus;
   size_t host_question_ui_custom_cursor;
+  SliceCore *question_editor;
+  ServiceQuestion host_question_ui_data;
+  ServiceQuestion host_question_ui_record;
+  char host_question_ui_record_status[16];
+  char host_question_ui_record_view[96];
+  char host_question_ui_record_form[160];
+  char host_question_ui_record_session[160];
+  int host_question_ui_record_selected[HOST_QUESTION_UI_MAX_FIELDS]
+                                      [HOST_QUESTION_UI_MAX_OPTIONS];
+  char host_question_ui_record_custom[HOST_QUESTION_UI_MAX_FIELDS]
+                                     [HOST_QUESTION_UI_CUSTOM_CAP];
+  char host_question_ui_finish_status[16];
   /* Host file/dir prompt workspace suggestions, completion cycle and bounded
    * in-memory session recents (window UI only; never persisted or context
    * state). */
@@ -4410,7 +4422,8 @@ int host_question_ui_key_edit(Host *h, const ServiceViewEntry *e,
 int host_question_ui_submit(Host *h, const ServiceViewEntry *e,
                             const char *source);
 int host_question_ui_skip(Host *h, const ServiceViewEntry *e,
-                          const char *source);
+                          const char *source, const char *status);
+int host_question_ui_custom_key(Host *h, const char *seq);
 int host_prompt_submit(Host *h);
 int host_spell_prompt_check(Host *h, const char *text);
 void host_prompt_confirm_action_log(Host *h, const char *action,
