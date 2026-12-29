@@ -127,10 +127,10 @@ cat >"$CB_DIR/script.txt" <<'EOF'
 command list
 open-file a.txt 1 1
 open-file b.txt 1 1
-key C-x n
+command run code
 text Keep One
 key Enter
-key C-x n
+key N
 text Close Two
 key Enter
 key C-x k
@@ -140,11 +140,11 @@ describe-key close
 key A-x
 text close buffer
 key Enter
-key C-x n
+command run code
 text Command Three
 key Enter
 command run close buffer
-key C-x n
+command run code
 text Profile Four
 key Enter
 key C-c k

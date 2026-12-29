@@ -208,7 +208,7 @@ key Enter
 code-mounts open Hook Title
 code-mounts toggle 1
 code-mounts confirm
-key C-x n
+key N
 text discard-me
 key Escape
 open-file main.go 1 1
@@ -353,7 +353,8 @@ echo "test: 129 main checklist PPM/partial redraw PASS"
 # Light theme + larger font PPM parity render evidence on same service.
 M_LIGHT="$M_DIR/script-light.txt"
 cat >"$M_LIGHT" <<'SCRIPT'
-key C-x n
+command run code
+key N
 key Tab
 key End
 key Space
@@ -426,7 +427,8 @@ echo "test: 129 scale=2 checklist PPM PASS"
 # keeping the mount checklist visible below.
 M_AJ="$M_DIR/script-aj.txt"
 cat >"$M_AJ" <<'SCRIPT'
-key C-x n
+command run code
+key N
 key A-j
 text second line
 key A-j
@@ -463,7 +465,8 @@ printf 'first\r\nsecond\rthird\tfour' >"$M_DIR/paste-clip.txt"
 M_PASTE_CLIP=$(cat "$M_DIR/paste-clip.txt")
 M_PASTE="$M_DIR/script-paste.txt"
 cat >"$M_PASTE" <<'SCRIPT'
-key C-x n
+command run code
+key N
 key C-y
 key Escape
 SCRIPT
@@ -506,7 +509,8 @@ printf 'Saved Title\n' >"$M_DIR/code-initial-history.txt"
 chmod 600 "$M_DIR/code-initial-history.txt"
 M_HIST="$M_DIR/script-history.txt"
 cat >"$M_HIST" <<'SCRIPT'
-key C-x n
+command run code
+key N
 key A-p
 key A-n
 key Up
@@ -612,12 +616,12 @@ start_m_svc "$M2_RT" "$WORK" ctx-mounts2 "$M_DIR/svc2.out" "$M_DIR/svc2.err" \
   --opencode-supervisor "$M_FAKE_SUP" --opencode-mounts-fixture "$M_EMPTY_FIXTURE"
 M2_SCRIPT="$M_DIR/script2.txt"
 cat >"$M2_SCRIPT" <<'SCRIPT'
-key C-x n
+command run code
 key Enter
 SCRIPT
 run_m_host "$M2_RT" "$WORK" "$M2_SCRIPT" "$M_DIR/host2.out" "$M_DIR/host2.err" \
   "$M_DIR/steps-empty" "$M_DIR/host2.ppm"
-grep -q '^info code_mounts action=open ok=1 source=key container=1 create_mode=container candidates=0 shown=0 defaults=0 selected=0 ro=0 truncated=0 prompt=code-new' \
+grep -q '^info code_mounts action=open ok=1 source=command container=1 create_mode=container candidates=0 shown=0 defaults=0 selected=0 ro=0 truncated=0 prompt=code-new' \
   "$M_DIR/host2.out" || { echo "test: 129 empty open log missing" >&2; grep 'code_mounts action=open' "$M_DIR/host2.out" >&2 || true; exit 1; }
 grep -q '^info code_mounts_render active=1 kind=code-new theme=dark scale=1 .* count=0 selected=0 cursor=0 scroll=0 focus=title' \
   "$M_DIR/host2.out" || { echo "test: 129 empty render log missing" >&2; exit 1; }
@@ -642,12 +646,12 @@ start_m_svc "$M3_RT" "$WORK" ctx-mounts3 "$M_DIR/svc3.out" "$M_DIR/svc3.err" \
   --opencode-container-timeout-ms 1000
 M3_SCRIPT="$M_DIR/script3.txt"
 cat >"$M3_SCRIPT" <<'SCRIPT'
-key C-x n
+command run code
 code-mounts open
 SCRIPT
 M_ALLOW_FAIL=1 run_m_host "$M3_RT" "$WORK" "$M3_SCRIPT" "$M_DIR/host3.out" "$M_DIR/host3.err" \
   "$M_DIR/steps-fail" "$M_DIR/host3.ppm"
-grep -q '^info code_mounts action=open_fail ok=0 response_ok=0 source=key code=supervisor_error no_mutation=1' \
+grep -q '^info code_mounts action=open_fail ok=0 response_ok=0 source=command code=supervisor_error no_mutation=1' \
   "$M_DIR/host3.out" || { echo "test: 129 fail open_fail log missing" >&2; grep 'code_mounts action=' "$M_DIR/host3.out" >&2 || true; exit 1; }
 grep -q '^info host_yell source=service op=code-mounts code=supervisor_error .* no_mutation' \
   "$M_DIR/host3.out" || grep -q '^info host_yell source=service op=code-mounts code=supervisor_error ' "$M_DIR/host3.out" || {
@@ -670,7 +674,8 @@ start_m_svc "$M4_RT" "$WORK" ctx-mounts4 "$M_DIR/svc4.out" "$M_DIR/svc4.err" \
   --opencode-supervisor "$M_FAKE_SUP" --opencode-mounts-fixture "$M_FIXTURE"
 M4_SCRIPT="$M_DIR/script4.txt"
 cat >"$M4_SCRIPT" <<'SCRIPT'
-key C-x n
+focus ses_static_existing
+key N
 text Static Title
 key Enter
 SCRIPT

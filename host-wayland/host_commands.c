@@ -1534,7 +1534,8 @@ static int host_command_matches_surface(const HostCommand *cmd,
       strcmp(cmd->name, "set agent planner") == 0 ||
       strcmp(cmd->name, "toggle code agent") == 0 ||
       strcmp(cmd->name, "toggle thinking") == 0 ||
-      strcmp(cmd->name, "set code model") == 0)
+      strcmp(cmd->name, "set code model") == 0 ||
+      strcmp(cmd->name, "new code session") == 0)
     return strcmp(surface, "code") == 0;
   if (strcmp(cmd->name, "query replace") == 0 ||
       strcmp(cmd->name, "search forward") == 0 ||
@@ -5476,6 +5477,10 @@ static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
     (void)host_service_bury_action(h, "key");
     return 1;
   }
+  if (strcmp(tok, "N") == 0) {
+    (void)host_open_code_new_prompt(h, "key", "");
+    return 1;
+  }
   if (strcmp(tok, "Escape") == 0 || strcmp(tok, "C-g") == 0) {
     if (e->pending_question && e->pending_question[0] && e->session_id)
       return host_code_question_cancel(h, e);
@@ -8316,10 +8321,6 @@ int host_service_shortcut(Host *h, const char *seq) {
     return host_open_session_picker(h);
   if (strcmp(seq, "C-x a") == 0)
     return host_open_attention_overlay(h);
-  if (strcmp(seq, "C-x n") == 0) {
-    (void)host_open_code_new_prompt(h, "key", "");
-    return 1;
-  }
   if (strcmp(seq, "C-x v =") == 0) {
     (void)host_execute_named(h, "vc equal", "key", "run");
     return 1;
@@ -9017,9 +9018,9 @@ static HostCmdResult host_cmd_session_picker(Host *h, const char *arg) {
  * per-buffer containers, open the same code-new prompt as Bred's fresh Code
  * buffer so the mount checklist is shown before creating the session; on
  * static/non-container services create directly with default title/agent.
- * `new code session` / C-x n always open the prompt for an additional
- * session. Failures surface as Yell (via host_send_window_request) and leave
- * the existing pane/view untouched. */
+ * `new code session` (N in an existing Code buffer) always opens the prompt
+ * for an additional session. Failures surface as Yell (via
+ * host_send_window_request) and leave the existing pane/view untouched. */
 static HostCmdResult host_cmd_code(Host *h, const char *arg) {
   char session[160];
   char view[96];
@@ -14002,8 +14003,8 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_most_recent_agent, NULL, HOST_SURF_ALL },
   { "code", "Open this directory's Code buffer or start one (mount checklist when container-backed)", "", HOST_CTX_SERVICE,
     host_cmd_code, NULL, HOST_SURF_ALL },
-  { "new code session", "Start an additional Code session in this directory", "C-x n",
-    HOST_CTX_SERVICE, host_cmd_code_new, NULL, HOST_SURF_ALL },
+  { "new code session", "Start an additional Code session in this directory",
+    "N", HOST_CTX_SERVICE, host_cmd_code_new, NULL, HOST_SURF_CODE },
   { "new line", "Insert a plain newline without indentation or comment continuation",
     "C-j", HOST_CTX_SERVICE, host_cmd_edit, "new line", HOST_SURF_EDITABLE },
   { "new line and indent", "Insert a newline and indent the new line",

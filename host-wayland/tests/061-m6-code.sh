@@ -4,7 +4,7 @@ set -eu
 . "$(dirname "$0")/lib.sh"
 
 # 8. M6-T2 host new Code session UX: window-owned `code-new` transient prompt
-#    via service-mode `C-x n`, script `code-new [title...]`, empty-title
+#    via Code-buffer `N` (and `C-x n` unbound), script `code-new [title...]`, empty-title
 #    service default, cancel no-request, service `code-session` create with
 #    window audit/base_seq, focused/rendered new Code view + title + domain
 #    session, optional code-prompt on the new session, unchanged workspace and
@@ -66,21 +66,26 @@ cp "$M6N_RESTORE" "$M6N_DIR/restore.before"
 # legacy op=tab prep is needed or accepted.
 
 cat >"$M6N_DIR/script.txt" <<'EOF'
-key C-x n
+key N
+focus ses_main
+key N
 text Key Session
 key Backspace
 text n
 key Enter
-key C-x n
+key N
 text discard-me
 key Escape
 code-new Script Session Title
 code-new
-key C-x n
+key N
 key Enter
 key Enter
 text prompt new session
 key Enter
+key C-x n
+open-dir .
+command run new code session
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
@@ -196,11 +201,12 @@ const fs = require('fs')
 const file = process.argv[2]
 const lines = fs.readFileSync(file, 'utf8').split('\n')
 const steps = {}
-let pending = { reqs: [], prompts: [], statuses: [] }
+let pending = { reqs: [], prompts: [], statuses: [], commands: [] }
 for (const line of lines) {
   if (line.startsWith('info window_request ')) pending.reqs.push(line)
   else if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
   else if (line.startsWith('info host_status ')) pending.statuses.push(line)
+  else if (line.startsWith('info host_command kind=')) pending.commands.push(line)
   else if (line.startsWith('info script_step ')) {
     const m = line.match(/index=(\d+)/)
     if (m) {
@@ -209,8 +215,9 @@ for (const line of lines) {
         reqs: pending.reqs,
         prompts: pending.prompts,
         statuses: pending.statuses,
+        commands: pending.commands,
       }
-      pending = { reqs: [], prompts: [], statuses: [] }
+      pending = { reqs: [], prompts: [], statuses: [], commands: [] }
     }
   }
 }
@@ -235,41 +242,55 @@ function stepLine(n, re) {
   if (!re.test(step(n).line))
     fail('step ' + n + ' line mismatch ' + re + ': ' + step(n).line)
 }
-for (let n = 1; n <= 15; n++)
+for (let n = 1; n <= 20; n++)
   stepLine(n, /response_ok=1 /)
-prompt(1, /kind=code-new target= session= text="" event=open$/)
-status(1, /Host prompt \[code-new\]: New session"/)
-prompt(2, /kind=code-new .*text="Key Session" event=edit$/)
-status(2, /Host prompt \[code-new\]: Key Session"/)
-prompt(3, /kind=code-new .*text="Key Sessio" event=edit$/)
+if (step(1).prompts.length)
+  fail('N outside Code buffer opened a prompt')
+if (step(2).prompts.length)
+  fail('focus ses_main unexpectedly opened a prompt')
+prompt(3, /kind=code-new target= session= text="" event=open$/)
+status(3, /Host prompt \[code-new\]: New session"/)
 prompt(4, /kind=code-new .*text="Key Session" event=edit$/)
-prompt(5, /kind=code-new .*text="Key Session" event=submit$/)
-req(5, /op=code-session .*"action":"create","title":"Key Session","agent":"planner"/)
-req(5, /op=code-prompt .*"session":"ses_created_1","text":"Key Session"/)
-stepLine(5, /focus=view-3 .*active_kind=external-stream active_title="Code: Key Session"/)
-status(5, /status: Code: Key Session  ses_created_1/)
-prompt(6, /kind=code-new .*text="" event=open$/)
-prompt(7, /kind=code-new .*text="discard-me" event=edit$/)
-prompt(8, /kind=code-new .*text="discard-me" event=cancel$/)
-if (step(8).reqs.some(r => /op=code-session /.test(r)))
+status(4, /Host prompt \[code-new\]: Key Session"/)
+prompt(5, /kind=code-new .*text="Key Sessio" event=edit$/)
+prompt(6, /kind=code-new .*text="Key Session" event=edit$/)
+prompt(7, /kind=code-new .*text="Key Session" event=submit$/)
+req(7, /op=code-session .*"action":"create","title":"Key Session","agent":"planner"/)
+req(7, /op=code-prompt .*"session":"ses_created_1","text":"Key Session"/)
+stepLine(7, /focus=view-3 .*active_kind=external-stream active_title="Code: Key Session"/)
+status(7, /status: Code: Key Session  ses_created_1/)
+prompt(8, /kind=code-new .*text="" event=open$/)
+prompt(9, /kind=code-new .*text="discard-me" event=edit$/)
+prompt(10, /kind=code-new .*text="discard-me" event=cancel$/)
+if (step(10).reqs.some(r => /op=code-session /.test(r)))
   fail('Escape cancel sent a code-session request')
-req(9, /op=code-session .*"action":"create","title":"Script Session Title","agent":"planner"/)
-stepLine(9, /focus=view-4 .*active_kind=external-stream active_title="Code: Script Session Title"/)
-status(9, /status: Code: Script Session Title  ses_created_3/)
-req(10, /op=code-session .*fields="action":"create","agent":"planner"$/)
-stepLine(10, /focus=view-5 .*active_kind=external-stream active_title="Code: New session"/)
-status(10, /status: Code: New session  ses_created_4/)
-prompt(11, /kind=code-new .*text="" event=open$/)
-prompt(12, /kind=code-new .*text="Key Session" event=submit$/)
-req(12, /op=code-session .*fields="action":"create","title":"Key Session","agent":"planner"$/)
-req(12, /op=code-prompt .*"session":"ses_created_5","text":"Key Session"/)
-stepLine(12, /focus=view-6 .*active_kind=external-stream active_title="Code: Key Session"/)
-status(12, /status: Code: Key Session  ses_created_5/)
-prompt(13, /kind=code-prompt target=ses_created_5 session=ses_created_5 text="" event=open$/)
-prompt(14, /kind=code-prompt .*text="prompt new session" event=edit$/)
-prompt(15, /kind=code-prompt .*text="prompt new session" event=submit$/)
-req(15, /op=code-prompt .*"session":"ses_created_5","text":"prompt new session"/)
-stepLine(15, /response_ok=1 .*active_kind=external-stream active_title="Code: Key Session"/)
+req(11, /op=code-session .*"action":"create","title":"Script Session Title","agent":"planner"/)
+stepLine(11, /focus=view-4 .*active_kind=external-stream active_title="Code: Script Session Title"/)
+status(11, /status: Code: Script Session Title  ses_created_3/)
+req(12, /op=code-session .*fields="action":"create","agent":"planner"$/)
+stepLine(12, /focus=view-5 .*active_kind=external-stream active_title="Code: New session"/)
+status(12, /status: Code: New session  ses_created_4/)
+prompt(13, /kind=code-new .*text="" event=open$/)
+prompt(14, /kind=code-new .*text="Key Session" event=submit$/)
+req(14, /op=code-session .*fields="action":"create","title":"Key Session","agent":"planner"$/)
+req(14, /op=code-prompt .*"session":"ses_created_5","text":"Key Session"/)
+stepLine(14, /focus=view-6 .*active_kind=external-stream active_title="Code: Key Session"/)
+status(14, /status: Code: Key Session  ses_created_5/)
+prompt(15, /kind=code-prompt target=ses_created_5 session=ses_created_5 text="" event=open$/)
+prompt(16, /kind=code-prompt .*text="prompt new session" event=edit$/)
+prompt(17, /kind=code-prompt .*text="prompt new session" event=submit$/)
+req(17, /op=code-prompt .*"session":"ses_created_5","text":"prompt new session"/)
+stepLine(17, /response_ok=1 .*active_kind=external-stream active_title="Code: Key Session"/)
+if (step(18).prompts.some(p => /kind=code-new /.test(p)))
+  fail('removed C-x n still opened code-new')
+if (step(18).reqs.some(r => /op=code-session /.test(r)))
+  fail('removed C-x n sent code-session request')
+if (step(20).prompts.some(p => /kind=code-new /.test(p)))
+  fail('new code session command opened prompt outside Code buffer')
+if (step(20).reqs.some(r => /op=code-session /.test(r)))
+  fail('new code session command sent request outside Code buffer')
+if (!step(20).commands.some(c => /host_command kind=execute command="new code session" source=direct context=service ok=0 result=context_mismatch /.test(c)))
+  fail('new code session command outside Code was not context_mismatch: ' + JSON.stringify(step(20).commands))
 NODE
 m6n_manifest >"$M6N_DIR/workspace.after"
 cmp -s "$M6N_DIR/workspace.before" "$M6N_DIR/workspace.after" || {
@@ -281,34 +302,34 @@ cmp -s "$M6N_RESTORE" "$M6N_DIR/restore.before" || {
   echo "test: M6N code-new mutated restore file" >&2
   exit 1
 }
-check_ppm_ink "$M6N_STEPS/step-01.ppm" 800 400 100
-check_ppm_ink "$M6N_STEPS/step-02.ppm" 800 400 100
-check_ppm_ink "$M6N_STEPS/step-05.ppm" 800 400 100
-check_ppm_ink "$M6N_STEPS/step-09.ppm" 800 400 100
-check_ppm_ink "$M6N_STEPS/step-12.ppm" 800 400 100
-check_ppm_ink "$M6N_STEPS/step-15.ppm" 800 400 100
+check_ppm_ink "$M6N_STEPS/step-03.ppm" 800 400 100
+check_ppm_ink "$M6N_STEPS/step-04.ppm" 800 400 100
+check_ppm_ink "$M6N_STEPS/step-07.ppm" 800 400 100
+check_ppm_ink "$M6N_STEPS/step-11.ppm" 800 400 100
+check_ppm_ink "$M6N_STEPS/step-14.ppm" 800 400 100
+check_ppm_ink "$M6N_STEPS/step-17.ppm" 800 400 100
 check_ppm_ink "$M6N_DIR/m6n.ppm" 800 400 100
-if cmp -s "$M6N_STEPS/step-01.ppm" "$M6N_STEPS/step-02.ppm"; then
+if cmp -s "$M6N_STEPS/step-03.ppm" "$M6N_STEPS/step-04.ppm"; then
   echo "test: M6N code-new prompt edit PPM did not change" >&2
   exit 1
 fi
-if cmp -s "$M6N_STEPS/step-04.ppm" "$M6N_STEPS/step-05.ppm"; then
+if cmp -s "$M6N_STEPS/step-06.ppm" "$M6N_STEPS/step-07.ppm"; then
   echo "test: M6N code-new key submit PPM did not change" >&2
   exit 1
 fi
-if cmp -s "$M6N_STEPS/step-12.ppm" "$M6N_STEPS/step-13.ppm"; then
+if cmp -s "$M6N_STEPS/step-14.ppm" "$M6N_STEPS/step-15.ppm"; then
   echo "test: M6N code-prompt open on new session PPM did not change" >&2
   exit 1
 fi
-if cmp -s "$M6N_STEPS/step-13.ppm" "$M6N_STEPS/step-14.ppm"; then
+if cmp -s "$M6N_STEPS/step-15.ppm" "$M6N_STEPS/step-16.ppm"; then
   echo "test: M6N code-prompt edit on new session PPM did not change" >&2
   exit 1
 fi
-if cmp -s "$M6N_STEPS/step-11.ppm" "$M6N_STEPS/step-12.ppm"; then
+if cmp -s "$M6N_STEPS/step-13.ppm" "$M6N_STEPS/step-14.ppm"; then
   echo "test: M6N code-new empty-default submit PPM did not change" >&2
   exit 1
 fi
-if cmp -s "$M6N_STEPS/step-14.ppm" "$M6N_STEPS/step-15.ppm"; then
+if cmp -s "$M6N_STEPS/step-16.ppm" "$M6N_STEPS/step-17.ppm"; then
   echo "test: M6N code-prompt on new session PPM did not change" >&2
   exit 1
 fi
@@ -339,7 +360,7 @@ grep -q '"adapter":"fake-opencode"' "$M6N_DIR/quit.out" || {
   cat "$M6N_DIR/quit.out" >&2 || true
   exit 1
 }
-echo "test: PASS M6 code-new host prompt/key/script/default/cancel/focus/domain/code-prompt/PPM under Weston"
+echo "test: PASS M6 code-new host prompt/key-N/script/default/cancel/focus/domain/code-prompt/C-x-n-unbound/PPM under Weston"
 
 
 # 9. M6-T14 host question answer prompt, full question field parsing, and

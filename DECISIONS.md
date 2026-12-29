@@ -548,6 +548,17 @@ navigation contract, using the owner-approved hybrid D with pragmatic staging:
   window-only per-view override. Per-row scene hashes include occurrence spans
   so partial/full redraws stay identical.
 
+## New Code session keybinding (2026-12-29)
+
+- `new code session` is a Code-buffer-only command bound to `N` (Shift+n),
+  matching the existing Code-mode keymap; it opens the `code-new` prompt for
+  an additional session in the focused Code buffer's directory.
+- The old global `C-x n` chord is removed entirely (unbound; `N` and
+  `command run new code session` are no-ops/context mismatches outside Code
+  buffers). Fresh `code` remains the global path to create/focus the first
+  Code buffer and show its mount checklist; script hook `code-new [title...]`
+  remains available for automation.
+
 ## Open questions
 
 - Q2: **resolved by D16** — Go logic layer, C slice kept as baseline/reference.

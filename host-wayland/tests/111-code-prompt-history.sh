@@ -859,7 +859,7 @@ key Enter
 text chat seed
 key Enter
 key Escape
-key C-x n
+key N
 key Enter
 key Enter
 key Escape
@@ -871,7 +871,7 @@ key Enter
 key Enter
 key A-p
 key Escape
-key C-x n
+key N
 key Space
 key Enter
 key Enter
@@ -985,7 +985,7 @@ focus ses_main
 key Enter
 key A-p
 key Escape
-key C-x n
+key N
 key A-p
 key Escape
 EOF
@@ -1020,12 +1020,12 @@ key Enter
 text chat only
 key Enter
 key Escape
-key C-x n
+key N
 key A-p
 key A-n
 text Alpha title
 key Enter
-key C-x n
+key N
 key A-p
 key A-n
 key Up
