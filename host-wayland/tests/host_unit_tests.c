@@ -3292,6 +3292,18 @@ static void test_output_editable_helpers(void) {
   CHECK_INT(host_modeline_dir_text(NULL, &out, dirbuf, sizeof(dirbuf)), 1,
             "output modeline dir from output_cwd");
   CHECK(strstr(dirbuf, "sub") != NULL, "output modeline dir contains cwd leaf");
+  {
+    Host hh;
+
+    memset(&hh, 0, sizeof(hh));
+    snprintf(hh.host_file_root, sizeof(hh.host_file_root), "%s", "/tmp/work");
+    out.output_cwd = "sub";
+    dirbuf[0] = '\0';
+    CHECK_INT(host_modeline_dir_text(&hh, &out, dirbuf, sizeof(dirbuf)), 1,
+              "relative output modeline dir resolved");
+    CHECK_STR(dirbuf, "/tmp/work/sub",
+              "relative output modeline dir resolves against work root");
+  }
 }
 
 static void test_startup_presentation_state(void) {

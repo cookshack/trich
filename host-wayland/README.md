@@ -4903,19 +4903,22 @@ interleaving, PPM/ink, and query/result/token non-leak).
 
 The native persistent interactive Shell buffer is backed by the edit-role
 service `shell-open`/`shell-input` ops (`../logic-go/PROTOCOL.md`) and rendered
-through the editable transient `output`/`shell` view (`Shell` modeline,
-busy/exit footer). Commands registered for `A-x`/execute and script hooks:
-`shell` (open/reuse singleton), `shell run`, `shell previous`, `shell next`,
-`shell clear`, existing `shell interrupt`/`rerun command`. Shell keys: Enter
-submits the current `$ ` prompt line, Up/Down/A-p/A-n recall history, `g`
-self-inserts while running and reruns after exit, `q` buries, `C-x k` closes
-and kills the shell process group. Bred `js/shell.mjs` registers only
-`Cmd.add('shell', shell)` with no default key binding, so `shell` is
-unbound/A-x/script only. Script hooks: `shell open|input [text]|history
-previous|next|clear|interrupt|rerun|status|wait-idle [ms]`. Logs (`host_shell`,
-`host_shell_status`, redacted `shell-input` requests, `service_output`
-`interactive/busy/command_exit_code`, footer) carry metadata only, never shell
-input/output/history; restore stores only a safe `interactive:true` marker.
+through the editable transient `output`/`shell` view (Shell modeline with
+right-aligned busy/exit state and clickable absolute directory links; no
+trailing busy footer row). Commands registered for `A-x`/execute and script
+hooks: `shell` (open/reuse singleton), `shell run`, `shell previous`,
+`shell next`, `shell clear`, existing `shell interrupt`/`rerun command`. Shell
+keys: Enter submits the current `$ ` prompt line and pins the view to the
+output end (streaming output follows bottom; scrolling up unpins, Enter
+re-pins), Up/Down/A-p/A-n recall history, `g` self-inserts while running and
+reruns after exit, `q` buries, `C-x k` closes and kills the shell process
+group. Bred `js/shell.mjs` registers only `Cmd.add('shell', shell)` with no
+default key binding, so `shell` is unbound/A-x/script only. Script hooks:
+`shell open|input [text]|history previous|next|clear|interrupt|rerun|status|wait-idle [ms]`.
+Logs (`host_shell`, `host_shell_status`, redacted `shell-input` requests,
+`service_output` `interactive/busy/command_exit_code`) carry metadata only,
+never shell input/output/history; restore stores only a safe `interactive:true`
+marker.
 Coverage is `tests/239-shell-interactive.sh` and
 `../logic-go/interactive_shell_test.go`/`shell-check.mjs`.
 

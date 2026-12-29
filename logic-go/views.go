@@ -333,8 +333,9 @@ func paneTableRowsFor(rec *serviceViewRec, paneRows int) int {
 			// (Bred .shell-exit-w) after the final output line whenever there
 			// is room for modeline+body+footer. Scroll/reveal/window clamping
 			// reserves that trailing row so the final output line/footer can
-			// scroll into view (no one-row service/host mismatch).
-			if tableRows >= 2 {
+			// scroll into view (no one-row service/host mismatch). Interactive
+			// Shell has no footer row: its busy/exit state lives on the modeline.
+			if !(rec.Output != nil && rec.Output.Interactive) && tableRows >= 2 {
 				tableRows--
 			}
 		}
@@ -3081,10 +3082,16 @@ func (vm *viewManager) syncCodeFollowBottom(core *SliceCore, viewports map[strin
 			continue
 		}
 		rec := vm.byID[p.View]
-		if rec == nil || rec.Kind != viewKindExternal || rec.External == nil {
+		if rec == nil {
 			continue
 		}
-		if rec.External.Reattach == "pending" {
+		follow := (rec.Kind == viewKindExternal && rec.External != nil) ||
+			(rec.Kind == viewKindOutput && rec.Output != nil &&
+				rec.Output.Interactive)
+		if !follow {
+			continue
+		}
+		if rec.Kind == viewKindExternal && rec.External.Reattach == "pending" {
 			// A restored transcript is waiting for async history replay; its
 			// current row count is only the placeholder. Preserve the saved
 			// scroll and seed follow-bottom from the real transcript once

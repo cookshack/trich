@@ -4618,8 +4618,9 @@ void host_modeline_label(const HostModeInfo *mi, const char *name, char *out,
 /* Bounded, control-free, home-shortened editable buffer directory text. */
 int host_modeline_dir_text(const Host *h, const ServiceViewEntry *e,
                            char *out, size_t cap) {
-  char raw[1024];
-  char shortp[1024];
+  char raw[4096];
+  char abs[4096];
+  char shortp[4096];
   size_t used = 0;
 
   if (!out || cap == 0)
@@ -4633,6 +4634,8 @@ int host_modeline_dir_text(const Host *h, const ServiceViewEntry *e,
   (void)host_entry_current_dir(h, e, raw, sizeof(raw));
   if (!raw[0])
     return 0;
+  if (host_current_dir_abs(h, raw, abs, sizeof(abs)) == 0 && abs[0] == '/')
+    snprintf(raw, sizeof(raw), "%s", abs);
   host_dir_short_home(raw, shortp, sizeof(shortp));
   host_modeline_append_text(out, cap, &used, shortp, cap > 1 ? cap - 1 : 0);
   return out[0] ? 1 : 0;
@@ -6761,8 +6764,8 @@ static int host_output_footer_build(const Host *h, const ServiceViewEntry *ae,
   int icon_size;
   int status_px;
   int cwd_start;
-  char raw[512];
-  char shortp[512];
+  char raw[4096];
+  char shortp[4096];
 
   if (!h || !ae || !p || !g || !pal || h->line_h <= 0 ||
       !host_entry_is_output(ae))
@@ -6867,6 +6870,11 @@ static int host_output_footer_build(const Host *h, const ServiceViewEntry *ae,
   else if (ae->current_dir && ae->current_dir[0])
     snprintf(raw, sizeof(raw), "%s", ae->current_dir);
   if (raw[0]) {
+    char abs[4096];
+
+    if (host_current_dir_abs(h, raw, abs, sizeof(abs)) == 0 &&
+        abs[0] == '/')
+      snprintf(raw, sizeof(raw), "%s", abs);
     host_dir_short_home(raw, shortp, sizeof(shortp));
     host_close_buffer_safe_target(shortp, g->cwd_full, sizeof(g->cwd_full));
   }

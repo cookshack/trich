@@ -48,6 +48,61 @@ func interactiveWaitIdle(t *testing.T, svc *contextService, viewID string) *shel
 	return rec.Output
 }
 
+func TestInteractiveShellFollowsOutputBottom(t *testing.T) {
+	t.Parallel()
+	svc, ioc := newShellTestService(t, t.TempDir(), "edit")
+	viewID, _ := interactiveOpen(t, svc, ioc, nil)
+	p := svc.vm.paneForView(viewID)
+	if p == nil {
+		t.Fatalf("interactive shell pane missing")
+	}
+	r := interactiveInput(t, svc, ioc, map[string]any{
+		"view": viewID, "action": "enter",
+		"input": "i=0; while [ $i -lt 60 ]; do i=$((i+1)); echo line-$i; done",
+	})
+	if r["ok"] != true {
+		t.Fatalf("long shell input failed: %v", r)
+	}
+	rec := shellOutputView(t, svc, viewID)
+	pumpShellEvents(t, svc, func() bool { return !rec.Output.Busy })
+	_ = shellReq(t, svc, ioc, map[string]any{"id": "view-after-output", "op": "view"})
+	_, viewports, _ := svc.vm.buildLayout(svc.core)
+	maxScroll := rec.Output.lineCount() - paneTableRowsFor(rec, viewports[p.ID].Rows)
+	if maxScroll < 1 {
+		maxScroll = 1
+	}
+	if p.ScrollY != maxScroll || !p.codeFollowBottom {
+		t.Fatalf("shell output did not follow bottom: y=%d max=%d pin=%v init=%v rows=%d lines=%d view=%s paneView=%s",
+			p.ScrollY, maxScroll, p.codeFollowBottom, p.codeFollowInit,
+			viewports[p.ID].Rows, rec.Output.lineCount(), viewID, p.View)
+	}
+	// Scrolling up unpins; submitting another command re-pins to the end.
+	r = shellReq(t, svc, ioc, map[string]any{
+		"id": "scroll-up", "op": "view-scroll", "pane": p.ID, "y": 0,
+	})
+	if r["ok"] != true || p.ScrollY != 0 || p.codeFollowBottom {
+		t.Fatalf("shell scroll-up did not unpin: r=%v y=%d pin=%v",
+			r, p.ScrollY, p.codeFollowBottom)
+	}
+	r = interactiveInput(t, svc, ioc, map[string]any{
+		"view": viewID, "action": "enter", "input": "echo tail",
+	})
+	if r["ok"] != true {
+		t.Fatalf("second shell input failed: %v", r)
+	}
+	pumpShellEvents(t, svc, func() bool { return !rec.Output.Busy })
+	_ = shellReq(t, svc, ioc, map[string]any{"id": "view-after-tail", "op": "view"})
+	_, viewports, _ = svc.vm.buildLayout(svc.core)
+	maxScroll = rec.Output.lineCount() - paneTableRowsFor(rec, viewports[p.ID].Rows)
+	if maxScroll < 1 {
+		maxScroll = 1
+	}
+	if p.ScrollY != maxScroll || !p.codeFollowBottom {
+		t.Fatalf("second shell command did not re-pin bottom: y=%d max=%d pin=%v",
+			p.ScrollY, maxScroll, p.codeFollowBottom)
+	}
+}
+
 func TestInteractiveShellOpenReuseAndCommandLifecycle(t *testing.T) {
 	t.Parallel()
 	work := t.TempDir()

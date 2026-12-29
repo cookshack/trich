@@ -66,7 +66,7 @@ run_host() {
   set +e
   XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 55 "$BIN" \
     --socket "$d/runtime/context.sock" --token-file "$d/runtime/token" \
-    --role edit --exit-after-ready --script "$script" \
+    --role edit --work "$SHELL_WORK" --exit-after-ready --script "$script" \
     --ppm-step-dir "$d/steps" --ppm "$d/final.ppm" \
     --width 800 --height 400 --no-syntax "$@" \
     >"$d/host.out" 2>"$d/host.err"
@@ -158,6 +158,8 @@ has_re "$L" 'host_command_list .* name="shell command in buffer" key="" contexts
 has_re "$L" 'window_request .*op=shell-open ' "shell-open request"
 has_re "$L" 'host_shell action=open view=view-[0-9]+ ok=1 response_ok=1 code= interactive=1 running=1 busy=0 status=running exit_code=- command_exit_code=- cwd="sub" lines=1 direction=- source=direct no_mutation=0' "shell open cwd sub"
 has_re "$L" 'service_output .*kind=output surface=shell .*cwd=sub status=running exit=- running=1 .*interactive=1 busy=0 command_exit_code=-' "interactive shell output metadata"
+has_re "$L" 'host_output_footer .*footer_visible=0 .*interactive=1 ' "interactive shell has no duplicate busy footer"
+has_re "$L" 'host_modeline surface=output .* label="Shell".* dir="/[^"]+"' "shell modeline dir is absolute"
 # Buffer line typing + Enter derives command; output streams and finishes.
 has_re "$L" 'window_event type=apply .*event=\["type","pwd"\]' "typed pwd into prompt line"
 has_re "$L" 'host_shell action=enter view=view-[0-9]+ ok=1 response_ok=1 code= interactive=1 running=1 busy=[01] .*cwd="sub".*direction=- source=key' "Enter submits shell command"

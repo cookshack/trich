@@ -2835,6 +2835,8 @@ static int host_pane_is_output(const Host *h, const ServicePane *p) {
  * after the final output line and scrolls with it; it is omitted only when the
  * clipped pane has no room for modeline+body. */
 int host_pane_output_footer_rows(const Host *h, const ServicePane *p) {
+  const ServiceView *v;
+  const ServiceViewEntry *e;
   int base;
   int eff;
   int mr;
@@ -2842,6 +2844,10 @@ int host_pane_output_footer_rows(const Host *h, const ServicePane *p) {
   if (!h || !p || !host_pane_is_output(h, p))
     return 0;
   if (host_utility_view_visible_on_pane(h, p))
+    return 0;
+  v = h->svc ? service_client_view(h->svc) : NULL;
+  e = v && p->view ? service_view_find_entry(v, p->view) : NULL;
+  if (host_entry_is_interactive_shell(e))
     return 0;
   base = host_pane_base_rows(p);
   eff = base;

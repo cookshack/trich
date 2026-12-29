@@ -571,6 +571,7 @@ func (s *contextService) handleShellOpen(req *JsonVal, id any, audit *auditMeta)
 		s.placeShellOutputView(rec.ID)
 		started = true
 	}
+	s.pinCodeViewBottom(rec.ID)
 	s.seq++
 	snap := s.makeSnapshot(audit)
 	fields := map[string]any{
@@ -781,6 +782,7 @@ func (s *contextService) handleInteractiveEnter(req *JsonVal, id any, audit *aud
 		return
 	}
 	out.touch()
+	s.pinCodeViewBottom(rec.ID)
 	s.seq++
 	snap := s.makeSnapshot(audit)
 	s.respond(id, map[string]any{
