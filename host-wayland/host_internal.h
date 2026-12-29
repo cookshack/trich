@@ -3799,6 +3799,14 @@ void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
                             const HostModelineGeom *g, int focused,
                             const char *label, const char *dir,
                             const ServiceViewEntry *code_entry);
+/* Same modeline row, with label bytes from accent_at onward drawn in the
+ * palette accent (prompt_border); accent_at < 0 draws the whole label fg. */
+void host_draw_modeline_row_accent(Host *h, ShmBuffer *b,
+                                   const HostModeInfo *mi,
+                                   const HostModelineGeom *g, int focused,
+                                   const char *label, int accent_at,
+                                   const char *dir,
+                                   const ServiceViewEntry *code_entry);
 /* Todo 167/169 column indicator overlay helpers (host_render.c); display_col
  * is 0-based (flush-left display column 0 shows C0). */
 int host_column_indicator_geom(int clip_x0, int clip_y0, int clip_x1,

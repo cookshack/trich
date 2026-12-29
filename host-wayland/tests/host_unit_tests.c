@@ -2028,22 +2028,22 @@ static void test_buffers_filter_key_status(void) {
   snprintf(h.buflist.filter, sizeof(h.buflist.filter), "%s", "f0");
   CHECK_INT(host_buffers_modeline_label(&h, &e, 0, out, sizeof(out)), 1,
             "filtered Buffers modeline helper");
-  CHECK_STR(out, "Buffers [filter: f0]", "visible Buffers filter modeline label");
+  CHECK_STR(out, "Buffers: f0", "visible Buffers filter modeline label");
   CHECK_INT(host_buffers_modeline_label(&h, &e, 1, out, sizeof(out)), 1,
             "log-safe Buffers modeline helper");
-  CHECK_STR(out, "Buffers [filter: <redacted>]",
+  CHECK_STR(out, "Buffers: <redacted>",
             "redacted Buffers filter modeline label");
   CHECK_INT(host_buffers_modeline_label(&h, NULL, 0, out, sizeof(out)), 1,
             "local Buffers modeline fallback");
-  CHECK_STR(out, "Buffers [filter: f0]",
+  CHECK_STR(out, "Buffers: f0",
             "local Buffers filter modeline label");
   snprintf(h.buflist.filter, sizeof(h.buflist.filter), "%s", "a\tb\nc");
   host_buffers_modeline_label(&h, &e, 0, out, sizeof(out));
-  CHECK_STR(out, "Buffers [filter: a b c]",
+  CHECK_STR(out, "Buffers: a b c",
             "sanitized Buffers filter modeline label");
   snprintf(h.buflist.filter, sizeof(h.buflist.filter), "%s", "caf\xc3\xa9");
   host_buffers_modeline_label(&h, &e, 0, out, sizeof(out));
-  CHECK_STR(out, "Buffers [filter: caf\xc3\xa9]",
+  CHECK_STR(out, "Buffers: caf\xc3\xa9",
             "UTF-8 Buffers filter modeline label");
   e.builtin_surface = "about";
   CHECK_INT(host_buffers_modeline_label(&h, &e, 0, out, sizeof(out)), 0,

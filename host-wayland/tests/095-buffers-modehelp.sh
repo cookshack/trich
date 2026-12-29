@@ -745,6 +745,21 @@ const file = process.argv[2]
 const stepsDir = process.env.BUF_FILTER_STEPS
 const lines = Fs.readFileSync(file, 'utf8').split('\n')
 function fail(m) { console.error('test: buffers filter ' + m); process.exit(1) }
+function readPPM(file) {
+  const b = Fs.readFileSync(file)
+  let p = 0
+  function tok() {
+    while (b[p] <= 32) p++
+    const s = p
+    while (b[p] > 32) p++
+    return b.toString('ascii', s, p)
+  }
+  if (tok() !== 'P6') throw new Error('bad PPM ' + file)
+  const w = +tok(), h = +tok()
+  tok()
+  p++
+  return { w, h, d: b.subarray(p) }
+}
 const filters = lines.filter(l => l.startsWith('info buffers_filter '))
 const statuses = lines.filter(l => l.startsWith('info buffers_status '))
 const selects = lines.filter(l => l.startsWith('info buffers_select '))
@@ -832,22 +847,22 @@ if (!steps.some(l => /command=text <redacted>/.test(l)))
 const modelines = lines.filter(l => l.startsWith('info host_modeline '))
 if (!modelines.some(l => / surface=buffers .* label="Buffers" /.test(l)))
   fail('unfiltered Buffers modeline label missing')
-if (!modelines.some(l => / surface=buffers .* label="Buffers \[filter: <redacted>\]" /.test(l)))
+if (!modelines.some(l => / surface=buffers .* label="Buffers: <redacted>" /.test(l)))
   fail('filtered Buffers modeline label missing')
-if (modelines.some(l => / surface=buffers .* label="Buffers \[filter: f0\]" /.test(l)) ||
-    modelines.some(l => / surface=buffers .* label="Buffers \[filter: 03\]" /.test(l)))
+if (modelines.some(l => / surface=buffers .* label="Buffers: f0" /.test(l)) ||
+    modelines.some(l => / surface=buffers .* label="Buffers: 03" /.test(l)))
   fail('raw Buffers filter term leaked into modeline log')
 const filterCommitIdx = lines.findIndex(l =>
   l.startsWith('info buffers_filter ') && / event=commit .* filter_len=2 /.test(l))
 if (filterCommitIdx < 0 ||
     !lines.slice(filterCommitIdx).some(l =>
-      / surface=buffers .* label="Buffers \[filter: <redacted>\]" /.test(l)))
+      / surface=buffers .* label="Buffers: <redacted>" /.test(l)))
   fail('committed Buffers filter term did not stay in modeline')
 const secretCommitIdx = lines.findIndex(l =>
   l.startsWith('info buffers_filter ') && / event=commit .* filter_len=21 /.test(l))
 if (secretCommitIdx < 0 ||
     !lines.slice(secretCommitIdx).some(l =>
-      / surface=buffers .* label="Buffers \[filter: <redacted>\]" /.test(l)))
+      / surface=buffers .* label="Buffers: <redacted>" /.test(l)))
   fail('secret Buffers modeline redaction missing')
 // PPM changes across the first filter Backspace edit.
 const stepEvents = []
@@ -878,6 +893,21 @@ if (!Fs.existsSync(casePpm0) || !Fs.existsSync(casePpm1))
   fail('buffer filter modeline PPM files missing')
 if (Fs.readFileSync(casePpm0).equals(Fs.readFileSync(casePpm1)))
   fail('Buffers filter term change did not change rendered modeline PPM')
+const bmode = modelines.find(l => / surface=buffers /.test(l) &&
+  /row_y=\d+ row_h=\d+/.test(l))
+const bgeom = bmode && bmode.match(/ row_y=(\d+) row_h=(\d+) /)
+if (!bgeom) fail('Buffers modeline geometry missing')
+const cim = readPPM(casePpm0)
+let accentPixels = 0
+for (let y = +bgeom[1]; y < +bgeom[1] + +bgeom[2]; y++) {
+  for (let x = 0; x < cim.w; x++) {
+    const i = (y * cim.w + x) * 3
+    if (cim.d[i] === 38 && cim.d[i + 1] === 139 && cim.d[i + 2] === 210)
+      accentPixels++
+  }
+}
+if (accentPixels <= 0)
+  fail('Buffers filter term missing prompt_border accent pixels')
 console.log('  buffers filter/backspace assertions PASS')
 NODE
 check_ppm_ink "$BUF_DIR/filter.ppm" 800 400 100

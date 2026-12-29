@@ -9889,12 +9889,12 @@ int host_buffers_modeline_label(const Host *h, const ServiceViewEntry *e,
     return 0;
   if (h && h->buflist.filter[0]) {
     if (log_safe)
-      snprintf(out, cap, "Buffers [filter: <redacted>]");
+      snprintf(out, cap, "Buffers: <redacted>");
     else {
       char safe[HOST_BUFFERS_FILTER_CAP];
 
       host_buffers_copy_safe(safe, sizeof(safe), h->buflist.filter);
-      snprintf(out, cap, "Buffers [filter: %s]", safe);
+      snprintf(out, cap, "Buffers: %s", safe);
     }
   }
   else

@@ -6498,10 +6498,12 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
   (void)focused;
 }
 
-void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
-                            const HostModelineGeom *g, int focused,
-                            const char *label, const char *dir,
-                            const ServiceViewEntry *code_entry) {
+void host_draw_modeline_row_accent(Host *h, ShmBuffer *b,
+                                   const HostModeInfo *mi,
+                                   const HostModelineGeom *g, int focused,
+                                   const char *label, int accent_at,
+                                   const char *dir,
+                                   const ServiceViewEntry *code_entry) {
   const HostPalette *pal;
   int s;
   HostColor fg;
@@ -6532,14 +6534,41 @@ void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
                           g->pane_x1, g->row_y1);
   }
   if (label && label[0] && g->text_x1 > g->text_x) {
+    size_t label_len = strlen(label);
     double baseline = host_modeline_baseline(h, g);
 
     shadow = g->row_y0 + h->line_h;
     if (shadow > g->row_y1)
       shadow = g->row_y1;
-    draw_text_run_modeline(h, b, label, strlen(label), (double)g->text_x,
-                           baseline, g->text_x, g->row_y0, g->text_x1, shadow,
-                           fg);
+    if (accent_at > 0 && (size_t)accent_at < label_len) {
+      int prefix_cols = display_width_segment(label, (size_t)accent_at, NULL);
+      double accent_x = (double)g->text_x +
+                        (double)prefix_cols * h->cell_w;
+      int prefix_clip_x1 = g->text_x1;
+      int accent_clip_x0;
+
+      if (accent_x < (double)prefix_clip_x1)
+        prefix_clip_x1 = (int)ceil(accent_x);
+      if (prefix_clip_x1 > g->text_x)
+        draw_text_run_modeline(h, b, label, (size_t)accent_at,
+                               (double)g->text_x, baseline, g->text_x,
+                               g->row_y0, prefix_clip_x1, shadow, fg);
+      if (accent_x < (double)g->text_x1) {
+        if (accent_x < (double)g->text_x)
+          accent_x = (double)g->text_x;
+        accent_clip_x0 = (int)floor(accent_x);
+        if (accent_clip_x0 < g->text_x)
+          accent_clip_x0 = g->text_x;
+        draw_text_run_modeline(h, b, label + accent_at,
+                               label_len - (size_t)accent_at, accent_x,
+                               baseline, accent_clip_x0, g->row_y0,
+                               g->text_x1, shadow, pal->prompt_border);
+      }
+    }
+    else
+      draw_text_run_modeline(h, b, label, label_len, (double)g->text_x,
+                             baseline, g->text_x, g->row_y0, g->text_x1,
+                             shadow, fg);
   }
   if (code_entry && g->code_controls)
     host_draw_code_modeline_controls(h, b, g, code_entry, focused, fg);
@@ -6659,6 +6688,24 @@ void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
                                     g->close_h, s, icon_color, clip_x0,
                                     g->row_y0, clip_x1, g->row_y1);
   }
+}
+
+
+void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
+                            const HostModelineGeom *g, int focused,
+                            const char *label, const char *dir,
+                            const ServiceViewEntry *code_entry) {
+  host_draw_modeline_row_accent(h, b, mi, g, focused, label, -1, dir,
+                                code_entry);
+}
+
+
+static int host_modeline_buffers_accent_at(const char *label) {
+  static const char prefix[] = "Buffers: ";
+
+  if (!label || strncmp(label, prefix, sizeof(prefix) - 1) != 0)
+    return -1;
+  return (int)(sizeof(prefix) - 1);
 }
 
 
@@ -15739,6 +15786,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     char ml_dir[1024];
     int ml_ok;
     int ml_label_ok;
+    int ml_accent_at = -1;
     HostDiskPopupGeom disk_pg;
     int disk_pg_ok = 0;
     HostOutputFooterGeom out_fg;
@@ -15798,6 +15846,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         else if (ae && host_buffers_modeline_label(h, ae, 0, ml_label,
                                                   sizeof(ml_label))) {
           /* Buffers modeline carries the live/committed filter term. */
+          ml_accent_at = host_modeline_buffers_accent_at(ml_label);
         }
         else if (ae && ae->has_builtin && ae->builtin_surface &&
             strcmp(ae->builtin_surface, "vc") == 0)
@@ -15825,9 +15874,10 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         ml_dir[0] = '\0';
         if (!exec_override && !util_vis && ae)
           (void)host_modeline_dir_text(h, ae, ml_dir, sizeof(ml_dir));
-        host_draw_modeline_row(h, b, &ml_mi, &ml_g, focused, ml_label,
-                               ml_dir[0] ? ml_dir : NULL,
-                               (exec_override || util_vis) ? NULL : ae);
+        host_draw_modeline_row_accent(h, b, &ml_mi, &ml_g, focused,
+                                      ml_label, ml_accent_at,
+                                      ml_dir[0] ? ml_dir : NULL,
+                                      (exec_override || util_vis) ? NULL : ae);
       }
     }
     if (content_rows < 1)
@@ -21663,6 +21713,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
     int local_col_ok;
     char ml_label[256];
     const char *ml_name = "";
+    int ml_accent_at = -1;
 
     memset(&local_disk_pg, 0, sizeof(local_disk_pg));
     local_disk_ok = host_disk_popup_local_geom(h, &local_disk_pg);
@@ -21685,6 +21736,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
       else if (host_buffers_modeline_label(h, NULL, 0, ml_label,
                                            sizeof(ml_label))) {
         /* local Buffers modeline carries the live/committed filter term */
+        ml_accent_at = host_modeline_buffers_accent_at(ml_label);
       }
       else if (host_vc_active(h))
         host_vc_modeline_label(h, NULL, ml_label, sizeof(ml_label));
@@ -21696,8 +21748,9 @@ void render_buffer(Host *h, ShmBuffer *b) {
         ml_dir[0] = '\0';
         if (!host_utility_on_active_pane(h))
           (void)host_modeline_core_dir_text(h, ml_dir, sizeof(ml_dir));
-        host_draw_modeline_row(h, cb, &ml_mi, &ml_g, 1, ml_label,
-                               ml_dir[0] ? ml_dir : NULL, NULL);
+        host_draw_modeline_row_accent(h, cb, &ml_mi, &ml_g, 1, ml_label,
+                                      ml_accent_at,
+                                      ml_dir[0] ? ml_dir : NULL, NULL);
         local_ml_ok = 1;
       }
     }
