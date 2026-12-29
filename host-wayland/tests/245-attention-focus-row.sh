@@ -27,7 +27,6 @@ const events = [
   { type: 'session.text.ended', data: { sessionID: 'ses_main', assistantMessageID: 'msg_1', ordinal: 0, text: before } },
   { type: 'session.tool.called', data: { sessionID: 'ses_main', assistantMessageID: 'msg_1', id: 'call_err', name: 'bash', input: { command: 'false' } } },
   { type: 'session.tool.failed', data: { sessionID: 'ses_main', assistantMessageID: 'msg_1', id: 'call_err', name: 'bash', content: [{ type: 'text', text: 'command failed' }], error: { message: 'exit 1' } } },
-  { type: 'session.text.ended', data: { sessionID: 'ses_main', assistantMessageID: 'msg_2', ordinal: 0, text: after } },
   { type: 'session.execution.succeeded', data: { sessionID: 'ses_main' } },
 ]
 fs.writeFileSync(process.argv[2], events.map(e => JSON.stringify(e)).join('\n') + '\n')
@@ -94,7 +93,7 @@ const fs = require('fs')
 const [ outFile, ppmFile ] = process.argv.slice(2)
 const lines = fs.readFileSync(outFile, 'utf8').split('\n')
 function fail(m) { console.error('test: 245 ' + m); process.exit(1) }
-const req = lines.find(l => /^info window_request .* op=attention .*"action":"focus","index":0/.test(l))
+const req = lines.find(l => /^info window_request .* op=attention .*"action":"focus","attention_id":"view-[0-9]+\|part:call_err:tool-error"/.test(l))
 if (!req) fail('missing attention focus request: ' + JSON.stringify(lines.filter(l => l.includes('op=attention')).slice(-5)))
 if (!lines.some(l => /^info attention_buffer_open ok=1 /.test(l)))
   fail('attention buffer did not open')

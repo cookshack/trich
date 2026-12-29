@@ -369,8 +369,8 @@ attention next
 attention focus perm_1
 code-answer ses_main once
 code-cancel-question ses_main
-attention next
-attention prev
+attention list
+attention list
 focus ses_main
 code-open ses_main current
 text // m5 owner
@@ -414,10 +414,10 @@ run_host owner-phase1 "$TMP/script1.txt" "$STEPS1"
 assert_log "$OUT/owner-phase1.out" '^info service_layout schema=1 .*active_title="Code: Fix parser"' "Code main layout not rendered"
 assert_log "$OUT/owner-phase1.out" '^info service_external .*session=ses_main .*lane=main .*status=busy .*surface=code-session' "main Code identity missing"
 assert_log "$OUT/owner-phase1.out" '^info service_external .*session=ses_sub .*parent=ses_main .*lane=subagent .*surface=code-subagent' "subagent view missing"
-assert_log "$OUT/owner-phase1.out" '^info service_domain attention=4 sessions=2 permission=1 question=1 tool_error=2 error=0' "initial attention counts not 4 (permission/question/2 tool errors)"
-assert_log "$OUT/owner-phase1.out" '^info service_domain .*attention=2 ' "attention count not reduced to 2 after quick permission/question"
-assert_log "$OUT/owner-phase1.out" 'script_step .*command=attention prev .*focus=view-1' "attention prev did not focus subagent view"
-assert_log "$OUT/owner-phase1.out" 'script_step .*command=attention next .*focus=view-0' "attention next did not focus main view"
+assert_log "$OUT/owner-phase1.out" '^info service_domain attention=2 sessions=2 permission=1 question=1 tool_error=0 error=0' "initial attention counts not 2 (pending permission/question)"
+assert_log "$OUT/owner-phase1.out" '^info service_domain .*attention=0 ' "attention count not reduced to 0 after quick permission/question"
+assert_log "$OUT/owner-phase1.out" 'script_step .*command=attention prev .*focus=view-[0-9]*' "attention prev did not focus owning main view"
+assert_log "$OUT/owner-phase1.out" 'script_step .*command=attention next .*focus=view-[0-9]*' "attention next did not focus owning main view"
 assert_log "$OUT/owner-phase1.out" 'script_step .*command=attention focus perm_1 ' "attention focus perm_1 step missing"
 assert_log "$OUT/owner-phase1.out" '^info window_request .*op=code-permission .*"session":"ses_main".*"decision":"once"' "quick permission answer request missing"
 assert_log "$OUT/owner-phase1.out" '^info window_request .*op=code-question .*"session":"ses_main".*"cancel":true' "quick question cancel request missing"

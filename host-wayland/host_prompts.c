@@ -1723,38 +1723,74 @@ static int host_send_attention_focus(Host *h, const char *target,
   host_attention_focus_log(h, "submit", target, selection, field, value, ok,
                            ok ? "" : code, ok ? "" : "service_error",
                            sent_base, ok ? 0 : 1);
-  if (!ok && code && strcmp(code, "conflict") != 0)
-    host_yell_service_error(h, "service", "attention", code,
-                            service_client_last_error(h->svc));
+  if (!ok) {
+    if (code && strcmp(code, "conflict") == 0)
+      host_yell(h, "service", "Attention changed; no action taken");
+    else
+      host_yell_service_error(h, "service", "attention", code,
+                              service_client_last_error(h->svc));
+  }
   h->redraw_needed = 1;
   return ok ? 1 : 0;
 }
 
 
+/* Stable view-qualified attention key matching service attentionItemKey:
+ * "view|row_id" when present, else "view|id". Keeps a click pinned to the
+ * exact item instead of a shifting list index. */
+static int host_attention_item_key(const ServiceAttention *a, char *out,
+                                   size_t cap) {
+  const char *tail;
+
+  if (!a || !out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  tail = (a->row_id && a->row_id[0]) ? a->row_id
+                                      : (a->id && a->id[0] ? a->id : "");
+  if (a->view && a->view[0] && tail && tail[0]) {
+    snprintf(out, cap, "%s|%s", a->view, tail);
+    return 1;
+  }
+  if (tail && tail[0]) {
+    snprintf(out, cap, "%s", tail);
+    return 1;
+  }
+  if (a->kind && a->kind[0]) {
+    snprintf(out, cap, "%s", a->kind);
+    return 1;
+  }
+  return 0;
+}
+
 /* Focus one attention entry by 0-based service list index (used by the
  * attention overview buffer). Sends a normal window-audited one-shot focus
- * with the current base_seq and logs the shared attention_focus line. */
+ * with the current base_seq and logs the shared attention_focus line. The
+ * request targets the stable view|row_id attention_id so a list change can
+ * never silently focus a different item at the same index. */
 int host_attention_focus_index(Host *h, int index, const char *source) {
   const ServiceView *v;
   const ServiceAttention *a;
   char target[512];
-  char value[32];
-  char fields[160];
+  char key[768];
+  char esc[1600];
+  char fields[2048];
+  const char *src = source && source[0] ? source : "service";
   int ok;
 
-  (void)source;
   if (!h || !h->svc)
     return 0;
   v = service_client_view(h->svc);
   if (!v || v->n_attention <= 0) {
     host_attention_focus_log(h, "submit", "", index, "index", "", 0,
                              "no_attention", "empty", v ? v->seq : 0, 1);
+    host_yell(h, src, "No pending attention");
     return 0;
   }
   if (index < 0 || index >= v->n_attention) {
     host_attention_focus_log(h, "submit", "", index, "index", "", 0,
                              "attention_not_found", "out_of_range",
                              v->seq, 1);
+    host_yell(h, src, "Attention changed; no action taken");
     return 0;
   }
   a = &v->attention[index];
@@ -1766,10 +1802,17 @@ int host_attention_focus_index(Host *h, int index, const char *source) {
     snprintf(target, sizeof(target), "%s", a->kind);
   else
     snprintf(target, sizeof(target), "%d", index);
-  snprintf(value, sizeof(value), "%d", index);
-  snprintf(fields, sizeof(fields), "\"action\":\"focus\",\"index\":%d",
-           index);
-  ok = host_send_attention_focus(h, target, index, "index", value, fields);
+  if (!host_attention_item_key(a, key, sizeof(key)) ||
+      json_escape_string(key, esc, sizeof(esc)) != 0) {
+    host_attention_focus_log(h, "submit", target, index, "attention_id", "", 0,
+                             "invalid_request", "local_error", v->seq, 1);
+    host_yell(h, src, "Attention changed; no action taken");
+    return 0;
+  }
+  snprintf(fields, sizeof(fields),
+           "\"action\":\"focus\",\"attention_id\":\"%s\"", esc);
+  ok = host_send_attention_focus(h, target, index, "attention_id", key,
+                                 fields);
   return ok;
 }
 

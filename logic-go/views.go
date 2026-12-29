@@ -3276,17 +3276,29 @@ func (s *contextService) buildAttention() []domainAttention {
 				Title: title, RowID: "question:" + q.ID, AdapterID: adapterID,
 			})
 		}
-		for _, p := range ext.Parts {
-			if isToolErrorPart(p) {
+		blocked := len(ext.Permissions) > 0 || len(ext.Questions) > 0 ||
+			ext.Prompt.Blocked != ""
+		hasError := ext.Error != "" || ext.Reattach == "error"
+		if ext.Lane == "main" && ext.awaitingUser && !blocked && !hasError {
+			if ext.awaitingKind == "tool-error" {
+				if p := ext.findPart(ext.awaitingPartID); isToolErrorPart(p) {
+					out = append(out, domainAttention{
+						Kind: "tool-error", ID: "tool:" + p.ID, Session: ext.SessionID,
+						View: rec.ID, Action: toolErrorAction(p),
+						Message: toolErrorMessage(p), Title: toolErrorTitle(p),
+						RowID: ext.awaitingRowID, AdapterID: adapterID,
+					})
+				}
+			} else if ext.awaitingRowID != "" {
 				out = append(out, domainAttention{
-					Kind: "tool-error", ID: "tool:" + p.ID, Session: ext.SessionID,
-					View: rec.ID, Action: toolErrorAction(p),
-					Message: toolErrorMessage(p), Title: toolErrorTitle(p),
-					RowID: "part:" + p.ID + ":tool-error", AdapterID: adapterID,
+					Kind: "ready", ID: "ready:" + ext.SessionID,
+					Session: ext.SessionID, View: rec.ID,
+					Action: "focus", Title: title,
+					RowID: ext.awaitingRowID, AdapterID: adapterID,
 				})
 			}
 		}
-		if ext.Error != "" || ext.Reattach == "error" {
+		if hasError {
 			msg := ext.Error
 			if msg == "" {
 				msg = "opencode session unavailable"

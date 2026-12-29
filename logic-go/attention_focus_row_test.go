@@ -13,14 +13,12 @@ func newAttentionFocusRowService(t *testing.T, work string) (*contextService, *r
 	dir := t.TempDir()
 	path := filepath.Join(dir, "fixture.events.jsonl")
 	before := strings.ReplaceAll(strings.Repeat("before line\n", 30), "\n", `\n`)
-	after := strings.ReplaceAll(strings.Repeat("after line\n", 30), "\n", `\n`)
 	seed := `{"type":"server.connected","data":{}}
 {"type":"session.created","data":{"sessionID":"ses_main","title":"Attention focus","agent":"build"}}
 {"type":"session.execution.started","data":{"sessionID":"ses_main"}}
 {"type":"session.text.ended","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0,"text":"` + before + `"}}
 {"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_err","name":"bash","input":{"command":"false"}}}
 {"type":"session.tool.failed","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_err","name":"bash","content":[{"type":"text","text":"command failed"}],"error":{"message":"exit 1"}}}
-{"type":"session.text.ended","data":{"sessionID":"ses_main","assistantMessageID":"msg_2","ordinal":0,"text":"` + after + `"}}
 {"type":"session.execution.succeeded","data":{"sessionID":"ses_main"}}
 `
 	if err := os.WriteFile(path, []byte(seed), 0600); err != nil {
@@ -102,8 +100,8 @@ func TestAttentionFocusSelectsAndRevealsToolErrorRow(t *testing.T) {
 		t.Fatalf("tool-error row %d not visible at scroll=%d visible=%d (max=%d)",
 			row.Row, p.ScrollY, visible, codeScrollMax(svc, rec, p))
 	}
-	if p.ScrollY >= codeScrollMax(svc, rec, p) || p.codeFollowBottom {
-		t.Fatalf("attention focus left pane at end/follow-bottom: y=%d max=%d pin=%v",
+	if p.ScrollY != codeScrollMax(svc, rec, p) || !p.codeFollowBottom {
+		t.Fatalf("attention focus did not land at stopped tool-error tail: y=%d max=%d pin=%v",
 			p.ScrollY, codeScrollMax(svc, rec, p), p.codeFollowBottom)
 	}
 

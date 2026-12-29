@@ -893,6 +893,31 @@ Short transcripts still float the prompt directly under the content.
   add `options_edit action=open|submit` with name/scope/`value_len` only.
   Coverage: `host-wayland/tests/250-option-string-edit.sh`.
 
+## Attention means waiting on the user (2026-12-29)
+
+- `domain.attention` is the cross-session "waiting on you" queue, not an
+  event/error log. Entries: pending `permission`, pending `question`, stopped
+  `tool-error`, `error`/reattach error, and `ready` (main-session turn ended and
+  waiting for review/next prompt). Normal agent responses and questions are
+  both turn/mid-turn waits; agent replies are not a separate attention kind.
+- A `tool-error` entry is emitted only when the agent actually stopped there:
+  the latest work part at a main-session turn end is an unrecovered failed tool
+  call. Failures while the agent is still working, recovered failures, and
+  historical failed tool rows stay red transcript rows without attention.
+  `execution.failed`/reattach errors remain the `error` entry (no duplicate
+  tool-error). Subagent `done` does not emit `ready`; subagent
+  permission/question/error can still surface.
+- Turn-end waiting is explicit live/replay state (set on busy/running -> idle/
+  done, cleared on busy, prompt/steer, interrupt, or error). Initial/untouched
+  or merely restored idle sessions do not become ready without a completed
+  turn transition. Selecting/focusing never clears attention; acting on the
+  session or the session resuming does.
+- Host attention-buffer activation sends the stable `view|row_id` (or
+  `view|id`) `attention_id` instead of a list index, so a shifting queue cannot
+  focus the wrong item; stale/vanished/empty clicks yell
+  (`Attention changed; no action taken` / `No pending attention`) instead of
+  silently doing nothing.
+
 ## Open questions
 
 - Q2: **resolved by D16** — Go logic layer, C slice kept as baseline/reference.

@@ -942,6 +942,16 @@ type externalViewState struct {
 	// activity; the historical part stays in the transcript.
 	activeErrorPart string
 
+	// Turn-end waiting state for attention: a main session that finished a
+	// turn and is waiting on the user (ready) or that ended on an unrecovered
+	// failed tool call (tool-error). Cleared when the session becomes busy,
+	// the user acts, or an error/reattach state takes over. Never persisted;
+	// derived from live/replay transitions.
+	awaitingUser      bool
+	awaitingKind      string
+	awaitingPartID    string
+	awaitingRowID     string
+
 	// External-stream row cursor/selection (view JSON only, never canonical
 	// .state/.frame). Selection is tracked by row_id so live stream updates can
 	// preserve it while the row still exists, else clamp deterministically.
@@ -1219,6 +1229,9 @@ func (e *externalViewState) upsertPart(id, typ string, created int64) *externalP
 		// Any real transcript activity means a previous execution/reattach
 		// error is no longer active. Keep its chronological transcript part.
 		e.clearActiveError()
+		// New work also ends any previous turn-end waiting state; a later
+		// idle/completion transition re-derives it from the new transcript.
+		e.clearAwaitingUser()
 	}
 	if idx, ok := e.partIdx[id]; ok && idx >= 0 && idx < len(e.Parts) {
 		return e.Parts[idx]
@@ -1285,6 +1298,62 @@ func (e *externalViewState) ensureLanePrompt(text string, created int64) bool {
 	p.lanePrompt = true
 	e.touchPart(p)
 	return true
+}
+
+// clearAwaitingUser drops the turn-end waiting attention state. It returns
+// true when the state changed so callers can mark the view dirty.
+func (e *externalViewState) clearAwaitingUser() bool {
+	if e == nil || (!e.awaitingUser && e.awaitingKind == "" &&
+		e.awaitingPartID == "" && e.awaitingRowID == "") {
+		return false
+	}
+	e.awaitingUser = false
+	e.awaitingKind = ""
+	e.awaitingPartID = ""
+	e.awaitingRowID = ""
+	return true
+}
+
+func (e *externalViewState) lastTurnPart() *externalPart {
+	if e == nil {
+		return nil
+	}
+	for i := len(e.Parts) - 1; i >= 0; i-- {
+		if p := e.Parts[i]; p != nil {
+			return p
+		}
+	}
+	return nil
+}
+
+// setTurnEndedAwaiting records that a main-session turn ended and is waiting
+// on the user. A turn whose latest work part is an unrecovered failed tool
+// call is the only case that keeps a tool-error attention item; otherwise the
+// session is simply ready for review/next prompt. Subagent lanes are internal
+// work and never emit turn-end waiting attention.
+func (e *externalViewState) setTurnEndedAwaiting() bool {
+	if e == nil || e.Lane != "main" {
+		return e.clearAwaitingUser()
+	}
+	last := e.lastTurnPart()
+	if last == nil || last.Type == "user" {
+		return e.clearAwaitingUser()
+	}
+	kind := "ready"
+	partID := ""
+	rowID := "part:" + last.ID
+	if isToolErrorPart(last) {
+		kind = "tool-error"
+		partID = last.ID
+		rowID = "part:" + last.ID + ":tool-error"
+	}
+	changed := !e.awaitingUser || e.awaitingKind != kind ||
+		e.awaitingPartID != partID || e.awaitingRowID != rowID
+	e.awaitingUser = true
+	e.awaitingKind = kind
+	e.awaitingPartID = partID
+	e.awaitingRowID = rowID
+	return changed
 }
 
 // clearActiveError drops the transient error/reattach-error status once the
@@ -1980,6 +2049,9 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		rec = s.existingOrMain(adapterID, sessionID)
 		ext := rec.External
 		if ext.clearRetry() {
+			changed = true
+		}
+		if ext.clearAwaitingUser() {
 			changed = true
 		}
 		if msg := ErrorText(data["error"]); msg != "" {
@@ -3003,6 +3075,9 @@ func extSetBusy(e *externalViewState) bool {
 	if e.clearActiveError() {
 		changed = true
 	}
+	if e.clearAwaitingUser() {
+		changed = true
+	}
 	if e.Status != status {
 		e.Status = status
 		changed = true
@@ -3022,6 +3097,7 @@ func extSetIdle(e *externalViewState, interrupted bool) bool {
 	if e == nil {
 		return false
 	}
+	wasActive := e.Status == "busy" || e.Status == "running" || e.Prompt.Active
 	changed := e.clearRetry()
 	if interrupted {
 		if !e.stopped {
@@ -3044,6 +3120,15 @@ func extSetIdle(e *externalViewState, interrupted bool) bool {
 	if e.Prompt.Active {
 		e.Prompt.Active = false
 		changed = true
+	}
+	if interrupted {
+		if e.clearAwaitingUser() {
+			changed = true
+		}
+	} else if wasActive {
+		if e.setTurnEndedAwaiting() {
+			changed = true
+		}
 	}
 	return changed
 }

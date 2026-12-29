@@ -824,12 +824,13 @@ static void host_log_service_view(Host *h) {
       }
     }
     printf("info service_domain attention=%d sessions=%d permission=%d "
-           "question=%d tool_error=%d error=%d files=%d\n",
+           "question=%d tool_error=%d error=%d ready=%d files=%d\n",
            v->n_attention, v->n_sessions,
            service_attention_count(v, "permission"),
            service_attention_count(v, "question"),
            service_attention_count(v, "tool-error"),
-           service_attention_count(v, "error"), v->n_files);
+           service_attention_count(v, "error"),
+           service_attention_count(v, "ready"), v->n_files);
     for (i = 0; i < v->n_attention; i++) {
       const ServiceAttention *a = &v->attention[i];
       char title[200];

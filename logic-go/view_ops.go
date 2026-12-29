@@ -2800,6 +2800,7 @@ func applyExternalPromptStarted(ext *externalViewState, delivery, text, subID st
 		return
 	}
 	ext.clearActiveError()
+	ext.clearAwaitingUser()
 	if delivery == "steer" {
 		if subID != "" {
 			ext.setQueued(subID, text, 0)
@@ -2879,6 +2880,7 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 			ext.Prompt.Active = true
 			ext.Prompt.Last = textV.Str
 			ext.Prompt.LastID = ""
+			ext.clearAwaitingUser()
 			if ext.Lane == "subagent" {
 				if ext.Status != "running" {
 					ext.Status = "running"
@@ -2929,6 +2931,7 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 					}
 					ext.clearActiveError()
 					ext.clearRetry()
+					ext.clearAwaitingUser()
 					if op == "code-prompt" {
 						ext.Prompt.Last = textV.Str
 						ext.Prompt.LastID = ""
@@ -2975,6 +2978,7 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 					ext.Prompt.Active = false
 					ext.clearActiveError()
 					ext.clearRetry()
+					ext.clearAwaitingUser()
 					ext.refreshDerived()
 					if ext.Lane == "subagent" {
 						s.syncChildLaneStatus(entry.AdapterID, ext)
@@ -3038,6 +3042,7 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 				}
 				ext.Prompt.Active = false
 				ext.clearRetry()
+				ext.clearAwaitingUser()
 			}
 		}
 	case "code-permission":

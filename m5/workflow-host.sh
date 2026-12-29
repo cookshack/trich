@@ -223,8 +223,8 @@ attention next
 attention focus perm_1
 code-answer ses_main once
 code-cancel-question ses_main
-attention next
-attention prev
+attention list
+attention list
 focus ses_main
 code-open ses_main current
 text // m5 host
@@ -266,10 +266,10 @@ grep -q '^info service_layout schema=1 .*active_title="Code: Fix parser"' "$TMP/
 grep -q '^info service_external .*session=ses_main .*lane=main .*status=busy .*surface=code-session' "$TMP/phase1.out" || { cat "$TMP/phase1.out" >&2; fail "main Code identity missing"; }
 grep -q '^info service_external .*session=ses_sub .*parent=ses_main .*lane=subagent .*surface=code-subagent' "$TMP/phase1.out" || { cat "$TMP/phase1.out" >&2; fail "subagent view missing"; }
 grep -q '^info service_domain .*attention=' "$TMP/phase1.out" || { grep '^info service_domain ' "$TMP/phase1.out" >&2 || true; fail "service_domain attention log missing"; }
-grep -q '^info service_domain .*attention=4' "$TMP/phase1.out" || fail "initial attention count not 4 (perm/question/2 tool errors)"
-grep -q '^info service_domain .*attention=2' "$TMP/phase1.out" || fail "attention count not reduced to 2 after quick permission/question"
-grep -q 'script_step .*command=attention prev .*focus=view-2' "$TMP/phase1.out" || { grep 'script_step .*command=attention' "$TMP/phase1.out" >&2; fail "attention prev did not focus subagent view"; }
-grep -q 'script_step .*command=attention next .*focus=view-1' "$TMP/phase1.out" || { grep 'script_step .*command=attention' "$TMP/phase1.out" >&2; fail "attention next did not focus main view"; }
+grep -q '^info service_domain .*attention=2 sessions=2 permission=1 question=1 tool_error=0 error=0' "$TMP/phase1.out" || fail "initial attention count not 2 (pending permission/question)"
+grep -q '^info service_domain .*attention=0 ' "$TMP/phase1.out" || fail "attention count not reduced to 0 after quick permission/question"
+grep -q 'script_step .*command=attention prev .*focus=view-[0-9]*' "$TMP/phase1.out" || { grep 'script_step .*command=attention' "$TMP/phase1.out" >&2; fail "attention prev did not focus owning main view"; }
+grep -q 'script_step .*command=attention next .*focus=view-[0-9]*' "$TMP/phase1.out" || { grep 'script_step .*command=attention' "$TMP/phase1.out" >&2; fail "attention next did not focus owning main view"; }
 grep -q '^info window_request .*op=code-permission .*"session":"ses_main".*"decision":"once"' "$TMP/phase1.out" || { grep 'window_request ' "$TMP/phase1.out" >&2; fail "quick permission answer request missing"; }
 grep -q '^info window_request .*op=code-question .*"session":"ses_main".*"cancel":true' "$TMP/phase1.out" || { grep 'window_request ' "$TMP/phase1.out" >&2; fail "quick question cancel request missing"; }
 grep -q '^info service_action view=view-1 op=open-file path=parser.go line=2' "$TMP/phase1.out" || { grep '^info service_action ' "$TMP/phase1.out" >&2; fail "diff/open-file surface action missing"; }

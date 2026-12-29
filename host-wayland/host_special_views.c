@@ -12100,6 +12100,9 @@ int host_attention_pointer_click(Host *h, double lx, double ly) {
     host_attention_select_index(h, index, "click", "pointer");
     (void)host_attention_activate_selected(h, "pointer");
   }
+  else {
+    host_yell(h, "pointer", "Attention changed; no action taken");
+  }
   return 1;
 }
 

@@ -130,6 +130,16 @@ func (s *contextService) revealAttentionCodeRow(p *paneState, rec *serviceViewRe
 			row, ok = findRowByID(rows, base)
 		}
 	}
+	if !ok && strings.HasPrefix(rowID, "part:") {
+		// Multiline/markdown/tool detail rows split a part base ID into
+		// sub-rows (for example part:<id>:0); reveal the first matching row.
+		for i := range rows {
+			if strings.HasPrefix(rows[i].ID, rowID+":") {
+				row, ok = rows[i], true
+				break
+			}
+		}
+	}
 	if !ok {
 		return
 	}

@@ -4820,6 +4820,9 @@ func (s *contextService) markReattachError(rec *serviceViewRec, msg string) bool
 		ext.Prompt.Active = false
 		changed = true
 	}
+	if ext.clearAwaitingUser() {
+		changed = true
+	}
 	if len(ext.Permissions) > 0 {
 		ext.Permissions = []externalPermission{}
 		changed = true

@@ -725,8 +725,8 @@ none(step(3).reqs, /op=attention /, 'step 3 builtin open only')
 noReq(4)
 buf(4, /^info attention_buffer_select index=1 id=perm_2 kind=permission count=5 action=select source=script$/)
 // Step 5: activate selected entry sends one-shot focus index 1.
-req(5, /op=attention base_seq=\d+ fields="action":"focus","index":1$/)
-focusLine(5, /^info attention_focus action=submit target=perm_2 selection=1 field=index value=1 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/)
+req(5, /op=attention base_seq=\d+ fields="action":"focus","attention_id":"view-[0-9]+\|permission:perm_2"$/)
+focusLine(5, /^info attention_focus action=submit target=perm_2 selection=1 field=attention_id value=view-[0-9]+\|permission:perm_2 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/)
 buf(5, /^info attention_buffer_activate index=1 kind=permission id=perm_2 title_len=\d+ view=view-1 ok=1 code= source=script$/)
 if (!/focus=view-1 .*active_title="Code: Fix parser"/.test(step(5).line))
   fail('step 5 activate did not focus main view: ' + step(5).line)
@@ -736,8 +736,8 @@ buf(6, /^info attention_buffer_open ok=1 active=1 .* selection=1 scroll=0 reused
 // Step 7-8: script select by kind question -> index 2; submit focuses it.
 noReq(7)
 buf(7, /^info attention_buffer_select index=2 id=form_1 kind=question count=5 action=select source=script$/)
-req(8, /op=attention base_seq=\d+ fields="action":"focus","index":2$/)
-focusLine(8, /^info attention_focus action=submit target=form_1 selection=2 field=index value=2 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/)
+req(8, /op=attention base_seq=\d+ fields="action":"focus","attention_id":"view-[0-9]+\|question:form_1"$/)
+focusLine(8, /^info attention_focus action=submit target=form_1 selection=2 field=attention_id value=view-[0-9]+\|question:form_1 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/)
 // Steps 9-14: reopen preserved selection, keyboard navigation + Enter focus.
 req(9, /op=builtin .*"surface":"attention"$/)
 buf(9, /^info attention_buffer_open ok=1 active=1 .* selection=2 .* reused=1 source=key$/)
@@ -745,8 +745,8 @@ buf(10, /^info attention_buffer_select index=3 .* action=next source=key$/)
 buf(11, /^info attention_buffer_select index=2 .* action=prev source=key$/)
 buf(12, /^info attention_buffer_select index=4 id=perm_sub .* action=end source=key$/)
 buf(13, /^info attention_buffer_select index=0 id=perm_1 .* action=home source=key$/)
-req(14, /op=attention base_seq=\d+ fields="action":"focus","index":0$/)
-focusLine(14, /^info attention_focus action=submit target=perm_1 selection=0 field=index value=0 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/)
+req(14, /op=attention base_seq=\d+ fields="action":"focus","attention_id":"view-[0-9]+\|permission:perm_1"$/)
+focusLine(14, /^info attention_focus action=submit target=perm_1 selection=0 field=attention_id value=view-[0-9]+\|permission:perm_1 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/)
 if (!/focus=view-1 .*active_title="Code: Fix parser"/.test(step(14).line))
   fail('step 14 Enter focus did not focus main: ' + step(14).line)
 // Steps 15-17: reopen then C-x < / C-x > attention next/prev.
@@ -762,8 +762,8 @@ buf(19, /^info attention_buffer_status active=1 pane=\S+ total=5 selection=0 scr
 one(step(19).buffer, /^info attention_buffer_item index=0 kind=permission id=perm_1 view=view-1 title_len=\d+ selected=1$/, 'step 19 list item 0')
 buf(20, /^info attention_buffer_select index=-1 id= kind= count=0 action=no_match source=script$/)
 noReq(20)
-req(21, /op=attention base_seq=\d+ fields="action":"focus","index":0$/)
-focusLine(21, /^info attention_focus action=submit target=perm_1 selection=0 field=index value=0 ok=1 .* focus=view-1 /)
+req(21, /op=attention base_seq=\d+ fields="action":"focus","attention_id":"view-[0-9]+\|permission:perm_1"$/)
+focusLine(21, /^info attention_focus action=submit target=perm_1 selection=0 field=attention_id value=view-[0-9]+\|permission:perm_1 ok=1 .* focus=view-1 /)
 // Steps 22-26: reopen, q bury keeps record (reused reopen), Escape closes the
 // buffer record, C-x a creates a fresh one (reused=0).
 req(22, /op=builtin .*"surface":"attention"$/)
@@ -959,7 +959,7 @@ const fs = require('fs')
 const file = process.argv[2]
 const lines = fs.readFileSync(file, 'utf8').split('\n')
 const steps = {}
-const blank = () => ({ reqs: [], responses: [], focus: [], buffer: [], events: [], errors: [] })
+const blank = () => ({ reqs: [], responses: [], focus: [], buffer: [], events: [], errors: [], yells: [] })
 let pending = blank()
 for (const line of lines) {
   if (line.startsWith('info window_request ')) pending.reqs.push(line)
@@ -968,6 +968,7 @@ for (const line of lines) {
   else if (line.startsWith('info attention_buffer_')) pending.buffer.push(line)
   else if (line.startsWith('info host_prompt_error ')) pending.errors.push(line)
   else if (line.startsWith('info service_event ')) pending.events.push(line)
+  else if (line.startsWith('info host_yell ')) pending.yells.push(line)
   else if (line.startsWith('info script_step ')) {
     const m = line.match(/index=(\d+)/)
     if (m) {
@@ -998,29 +999,30 @@ if (!/response_ok=0 response_code=conflict /.test(step(3).line))
 const req3 = step(3).reqs.filter(l => /op=attention/.test(l))
 if (req3.length !== 1)
   fail('step 3 stale conflict retried/extra request: ' + JSON.stringify(req3))
-if (!/op=attention base_seq=\d+ fields="action":"focus","index":1$/.test(req3[0]))
+if (!/op=attention base_seq=\d+ fields="action":"focus","attention_id":"view-[0-9]+\|permission:perm_2"$/.test(req3[0]))
   fail('step 3 stale conflict focus request mismatch: ' + req3[0])
 one(step(3).responses, /^info service_response .*ok=0 .*code=conflict /, 'step 3 conflict response')
 const focus3 = step(3).focus.filter(l => /^info attention_focus /.test(l))
 if (focus3.length !== 1)
   fail('step 3 stale conflict focus log count mismatch: ' + JSON.stringify(focus3))
-if (!/^info attention_focus action=submit target=perm_2 selection=1 field=index value=1 ok=0 code=conflict reason=service_error base_seq=\d+ seq=\d+ focus=\S+ no_mutation=1 source=window actor=window$/.test(focus3[0]))
+if (!/^info attention_focus action=submit target=perm_2 selection=1 field=attention_id value=view-[0-9]+\|permission:perm_2 ok=0 code=conflict reason=service_error base_seq=\d+ seq=\d+ focus=\S+ no_mutation=1 source=window actor=window$/.test(focus3[0]))
   fail('step 3 stale conflict focus log mismatch: ' + focus3[0])
 none(step(3).focus, / ok=1 /, 'step 3 stale conflict success')
 one(step(3).buffer, /^info attention_buffer_activate index=1 kind=permission id=perm_2 title_len=\d+ view=view-1 ok=0 code=conflict source=script$/, 'step 3 activate conflict log')
+one(step(3).yells, /^info host_yell .* text="Attention changed; no action taken"$/, 'step 3 stale/missing attention yell')
 if (!/response_ok=1 /.test(step(4).line))
   fail('step 4 recovery response_ok mismatch: ' + step(4).line)
 const req4 = step(4).reqs.filter(l => /op=attention/.test(l))
 if (req4.length !== 1)
   fail('step 4 recovery request count mismatch: ' + JSON.stringify(req4))
-if (!/op=attention base_seq=(\d+) fields="action":"focus","index":1$/.test(req4[0]))
+if (!/op=attention base_seq=(\d+) fields="action":"focus","attention_id":"view-[0-9]+\|permission:perm_2"$/.test(req4[0]))
   fail('step 4 recovery focus request mismatch: ' + req4[0])
 const base3 = Number(req3[0].match(/base_seq=(\d+)/)[1])
 const base4 = Number(req4[0].match(/base_seq=(\d+)/)[1])
 if (!(base4 > base3))
   fail('step 4 recovery did not use fresh base_seq: ' + base3 + ' -> ' + base4)
 one(step(4).responses, /^info service_response .*ok=1 /, 'step 4 recovery response')
-one(step(4).focus, /^info attention_focus action=submit target=perm_2 selection=1 field=index value=1 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/, 'step 4 recovery focus')
+one(step(4).focus, /^info attention_focus action=submit target=perm_2 selection=1 field=attention_id value=view-[0-9]+\|permission:perm_2 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/, 'step 4 recovery focus')
 if (!/focus=view-1 .*active_title="Code: Fix parser"/.test(step(4).line))
   fail('step 4 recovery did not focus perm_2 view: ' + step(4).line)
 NODE
@@ -1159,6 +1161,11 @@ grep -q '^info attention_focus action=submit target= selection=0 field=index val
 grep -q '^info attention_buffer_activate index=0 kind= id= title_len=0 view= ok=0 code=no_attention source=key$' "$M6T21E_DIR/e.out" || {
   echo "test: M6T21E empty buffer activate no-op mismatch" >&2
   grep '^info attention_buffer_activate ' "$M6T21E_DIR/e.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_yell .* text="No pending attention"$' "$M6T21E_DIR/e.out" || {
+  echo "test: M6T21E empty attention click did not yell" >&2
+  grep '^info host_yell ' "$M6T21E_DIR/e.out" >&2 || true
   exit 1
 }
 if grep -q '^info attention_focus .* ok=1 ' "$M6T21E_DIR/e.out"; then

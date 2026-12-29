@@ -199,8 +199,9 @@ Result PASS:
 }
 ```
 
-Current main (M5 foundation only) `domain.attention` reports the pending
-permission/question; tool-error attention entries are added by M5-T2 at merge.
+`domain.attention` reports sessions waiting on the user: pending
+permission/question entries, stopped tool-error/error entries, and ready
+main-session turn ends; recovered tool errors stay transcript rows only.
 
 ### Performance (`node m5/perf.mjs`, 5 runs each, medians in ms)
 
@@ -380,9 +381,10 @@ What `workflow-host.sh` verifies then (all written to the cards' interfaces):
 
 - **M5-T2 Code/attention/diff**: `attention list/next/prev/focus`, permission
   `perm_1` + question `form_1` quick actions (`code-answer`/`code-cancel-
-  question`), `domain.attention` reduction 4 -> 2, main+subagent focus via
-  attention next/prev, diff open-file action `parser.go:2` and `code-open`
-  jump, `open-file-new` create; `m5/fixtures` multi-hunk diff/tool-error data.
+  question`), `domain.attention` reduction 2 -> 0 (recovered tool errors are
+  transcript rows only), main-view attention focus, diff open-file action
+  `parser.go:2` and `code-open` jump, `open-file-new` create; `m5/fixtures`
+  multi-hunk diff/tool-error data.
 - **M5-T3 host cockpit**: `service_domain attention=...`, listing
   `marks=... invalidation=...`, `info host_prompt` open-file prompt create/
   edit/save (`C-x C-f`, text, Enter), interactive Dir keys `n`/`p` (Electron

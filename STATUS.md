@@ -31,6 +31,19 @@ plain string rows are now editable via Enter/e prefilled `option-edit` prompt
 with target-layer submit/cancel, sensitive refusal, and bridge persistence
 (`host-wayland/tests/250-option-string-edit.sh`).
 
+## Attention waiting-on-user semantics (2026-12-29)
+
+Attention now means "session is waiting on the user": pending
+permission/question, a stopped tool-error (only when a main turn ends on an
+unrecovered failed tool), execution/reattach error, and `ready` (main turn
+ended normally, awaiting review/next prompt). Recovered tool failures and
+historical failed tool rows stay transcript rows only; subagent `done` does not
+emit ready. Selection never clears; acting/agent resuming clears. Host clicks
+send stable `view|row_id` attention_id and yell on stale/missing/empty items.
+Coverage: `logic-go/attention_waiting_test.go`, `logic-go/code-ux-check.mjs`,
+`host-wayland/tests/062-m6-session-attention.sh`,
+`host-wayland/tests/245-attention-focus-row.sh`, `m5/workflow-host.sh`.
+
 ## Todo queue retired (2026-12-29)
 
 The numbered todo-card queue (001–215) and old milestone task cards completed

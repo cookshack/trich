@@ -160,7 +160,7 @@ for (let n = 1; n <= 18; n++)
     fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
 // Attention buffer owns Enter: activates the selected attention entry, never
 // opens code-prompt.
-one(step(7).reqs, /op=attention .*"action":"focus","index":0$/, 'attention buffer focus request')
+one(step(7).reqs, /op=attention .*"action":"focus","attention_id":"view-[0-9]+\\|permission:perm_1"$/, 'attention buffer focus request')
 none(step(7).codePrompts, /code-prompt/, 'attention buffer no code prompt')
 none(step(7).prompts, /kind=(code-prompt|attention-overlay) /, 'attention buffer opens no prompt')
 // Existing code-prompt owns Enter: submits once, no nested/duplicate prompt.

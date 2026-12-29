@@ -294,7 +294,7 @@ async function testFixtureAttention(tempRoot) {
     check(mainView && subView, 'fixture main/sub views missing')
     check(mainView.surface === 'code-session' && subView.surface === 'code-subagent',
       'surface kinds mismatch')
-    check(view.domain.attention.length === 8,
+    check(view.domain.attention.length === 6,
       'initial attention total mismatch: ' + JSON.stringify(view.domain.attention))
 
     const expected = [
@@ -306,15 +306,9 @@ async function testFixtureAttention(tempRoot) {
         row_id: 'question:form_main_1', title: mainView.title },
       { kind: 'question', id: 'form_main_2', session: 'ses_main', view: mainView.id,
         row_id: 'question:form_main_2', title: mainView.title },
-      { kind: 'tool-error', id: 'tool:call_err', session: 'ses_main', view: mainView.id,
-        action: 'open-file', message: 'edit failed on parser', title: 'edit',
-        row_id: 'part:call_err' },
       { kind: 'error', id: 'reattach:ses_main', session: 'ses_main', view: mainView.id,
         action: 'reattach', message: 'session failed', row_id: 'part:error:ses_main',
         title: mainView.title },
-      { kind: 'tool-error', id: 'tool:call_sub_err', session: 'ses_sub', view: subView.id,
-        action: 'focus', message: 'command failed', title: 'bash',
-        row_id: 'part:call_sub_err' },
       { kind: 'error', id: 'reattach:ses_sub', session: 'ses_sub', view: subView.id,
         action: 'reattach', message: 'sub failed', row_id: 'part:error:ses_sub',
         title: subView.title },
@@ -349,10 +343,10 @@ async function testFixtureAttention(tempRoot) {
       action: 'list', base_seq: seq })
     const listed = findAttentionOp(r, 'list')
 
-    check(listed.seq === seq && listed.total === 8 &&
-      listed.attention.length === 8 &&
-      listed.attention[ 4 ].id === 'tool:call_err' &&
-      listed.attention[ 6 ].row_id === 'part:call_sub_err',
+    check(listed.seq === seq && listed.total === 6 &&
+      listed.attention.length === 6 &&
+      listed.attention[ 4 ].id === 'reattach:ses_main' &&
+      listed.attention[ 5 ].row_id === 'part:error:ses_sub',
       'attention list mismatch: ' + JSON.stringify(listed).slice(0, 500))
     check(Object.keys(r.view || {}).length === 0, 'attention list should not mutate view')
 
@@ -361,7 +355,7 @@ async function testFixtureAttention(tempRoot) {
       action: 'prev', base_seq: seq })
     let res = findAttentionOp(r, 'prev')
 
-    check(res.index === 7 && res.total === 8 &&
+    check(res.index === 5 && res.total === 6 &&
       res.attention.id === 'reattach:ses_sub' &&
       res.view_id === subView.id && res.focus === subView.id &&
       res.view.layout.active_pane === splitSubPane && res.seq === seq + 1,
@@ -381,7 +375,7 @@ async function testFixtureAttention(tempRoot) {
     r = await svc.request({ v: 1, id: 'att-prev-wrap', op: 'attention',
       action: 'prev', base_seq: seq })
     res = findAttentionOp(r, 'prev')
-    check(res.index === 7 && res.attention.id === 'reattach:ses_sub' &&
+    check(res.index === 5 && res.attention.id === 'reattach:ses_sub' &&
       res.view.layout.active_pane === splitSubPane, 'attention prev wrap mismatch')
     seq = res.seq
 
@@ -396,9 +390,10 @@ async function testFixtureAttention(tempRoot) {
     r = await svc.request({ v: 1, id: 'att-focus-idx', op: 'attention',
       action: 'focus', index: 4, base_seq: seq })
     res = findAttentionOp(r, 'focus')
-    check(res.index === 4 && res.attention.kind === 'tool-error' &&
-      res.attention.id === 'tool:call_err' &&
-      res.attention.action === 'open-file' &&
+    check(res.index === 4 && res.attention.kind === 'error' &&
+      res.attention.id === 'reattach:ses_main' &&
+      res.attention.action === 'reattach' &&
+      res.attention.row_id === 'part:error:ses_main' &&
       res.view_id === mainView.id && res.focus === mainView.id &&
       res.view.layout.active_pane === 'pane-0',
       'attention focus index mismatch: ' + JSON.stringify(res).slice(0, 400))
@@ -408,9 +403,9 @@ async function testFixtureAttention(tempRoot) {
     // protocol request id shares the "id" key, so a target id is sent as the
     // request id itself (or via the attention_id alias below).
     r = await svc.request({ v: 1, op: 'attention',
-      action: 'focus', id: 'tool:call_sub_err', base_seq: seq })
+      action: 'focus', id: 'reattach:ses_sub', base_seq: seq })
     res = findAttentionOp(r, 'focus')
-    check(res.index === 6 && res.view_id === subView.id &&
+    check(res.index === 5 && res.view_id === subView.id &&
       res.view.layout.active_pane === splitSubPane, 'attention focus id mismatch')
     seq = res.seq
     r = await svc.request({ v: 1, id: 'att-focus-rowid', op: 'attention',
@@ -732,7 +727,7 @@ async function testReadOnlyDenial(tempRoot) {
   try {
     const v = await svc.request('view')
 
-    check(v.ok === true && v.view.domain.attention.length === 8,
+    check(v.ok === true && v.view.domain.attention.length === 6,
       'read-only view missing attention')
     for (const [ id, fields ] of [
       [ 'ro-att-next', { action: 'next' } ],
@@ -937,6 +932,12 @@ async function testMockHttpSse(tempRoot) {
 
   try {
     await waitUntil(() => mock.sseConnected, 'mock SSE connected', 3000, 10)
+    // Stored-session auto-discovery is gone; the live SSE session.created
+    // event is what materializes the Code view for this explicit mock session.
+    mock.broadcast({
+      type: 'session.created',
+      data: { sessionID: 'ses_mock', title: 'Mock Main', agent: 'build' },
+    })
     await waitUntil(async () => {
       const r = await svc.request('view')
 
@@ -1032,25 +1033,22 @@ async function testMockHttpSse(tempRoot) {
     check(mockView.actions.some(a => a.op === 'open-file' &&
       a.path === 'parser.go' && a.line === 5),
       'mock surface open-file line mismatch')
-    check(view.domain.attention.length === 3 &&
+    check(view.domain.attention.length === 2 &&
       view.domain.attention[ 0 ].id === 'perm_mock' &&
       view.domain.attention[ 1 ].id === 'form_mock' &&
-      view.domain.attention[ 2 ].kind === 'tool-error' &&
-      view.domain.attention[ 2 ].id === 'tool:call_m_err' &&
-      view.domain.attention[ 2 ].action === 'focus' &&
-      view.domain.attention[ 2 ].row_id === 'part:call_m_err',
+      view.domain.attention.every(a => a.kind !== 'tool-error'),
       'mock attention order/fields mismatch: ' + JSON.stringify(view.domain.attention))
 
     const cur = await svc.request('view')
     let r = await svc.request({ v: 1, id: 'mock-att-list', op: 'attention',
       action: 'list', base_seq: cur.seq })
 
-    check(r.ok === true && r.total === 3 && r.seq === cur.seq &&
-      r.attention.map(a => a.id).join(',') === 'perm_mock,form_mock,tool:call_m_err',
+    check(r.ok === true && r.total === 2 && r.seq === cur.seq &&
+      r.attention.map(a => a.id).join(',') === 'perm_mock,form_mock',
       'mock attention list mismatch: ' + JSON.stringify(r).slice(0, 400))
     r = await svc.request({ v: 1, id: 'mock-att-kind', op: 'attention',
-      action: 'focus', kind: 'tool-error', base_seq: cur.seq })
-    check(r.ok === true && r.index === 2 && r.attention.id === 'tool:call_m_err' &&
+      action: 'focus', kind: 'question', base_seq: cur.seq })
+    check(r.ok === true && r.index === 1 && r.attention.id === 'form_mock' &&
       r.focus === mockView.id && r.seq === cur.seq + 1,
       'mock attention focus kind mismatch: ' + JSON.stringify(r).slice(0, 400))
 
@@ -1156,7 +1154,7 @@ async function testDuplicateAttentionTargeting(tempRoot) {
       JSON.stringify(r).slice(0, 400))
     seq = r.seq
     r = await svc.request({ v: 1, id: 'dup-att-sub-after', op: 'attention',
-      action: 'focus', index: 7, base_seq: seq })
+      action: 'focus', index: 5, base_seq: seq })
     check(r.ok === true && r.focus === subView.id &&
       r.view.layout.active_pane === subPane,
       'attention after collapse did not target surviving split sub pane: ' +
