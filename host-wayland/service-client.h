@@ -628,6 +628,9 @@ typedef struct {
    * invalid and host derives the legacy one-row-modeline values. */
   int modeline_rows;
   int content_rows;
+  /* Additive transient bottom inset rows for an active Code prompt/steer
+   * panel (window-owned; subtracted from the usable transcript viewport). */
+  int bottom_inset;
 } ServicePane;
 
 /* Deprecated compatibility parse of layout.tabs (todo 157 host removes all

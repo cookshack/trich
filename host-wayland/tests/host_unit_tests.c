@@ -1936,6 +1936,7 @@ static void test_prompt_panel_geom(void) {
   CHECK_INT(g.input_y1, 381, "code prompt input row at bottom");
   CHECK_INT(g.content_shift_rows, 0, "code prompt does not shift content down");
   CHECK_INT(g.content_shift, 0, "code prompt content shift pixels zero");
+  CHECK_INT(g.inset_rows, 2, "code prompt reports reserved inset rows");
   CHECK_INT(g.content_y0, 38, "code prompt content stays at top");
   CHECK_INT(g.content_rows, 16, "code prompt still reduces content rows");
   strcpy(h.host_prompt_text, "one\ntwo\nthree");

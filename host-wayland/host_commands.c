@@ -1082,6 +1082,7 @@ int host_prompt_panel_geom_for_pane(Host *h, const ServicePane *p,
   if (host_prompt_panel_bottom_kind(h)) {
     g->content_shift_rows = 0;
     g->content_shift = 0;
+    g->inset_rows = shift_rows;
     g->content_y0 = pane_y0 + line_h;
     if (g->content_y0 > y_limit)
       g->content_y0 = y_limit;

@@ -2364,6 +2364,65 @@ func (s *contextService) handleHistory(req *JsonVal, id any, audit *auditMeta) {
 	s.publish(snap)
 }
 
+// handleViewInset sets the transient window-owned bottom inset for a pane
+// (active Code prompt/steer panel height). It is display geometry only: no
+// context seq bump, no content mutation, and never persisted/restored.
+func (s *contextService) handleViewInset(req *JsonVal, id any, audit *auditMeta) {
+	if s.vm == nil {
+		s.respondError(id, "event_failed", "no view manager", audit, nil)
+		return
+	}
+	p, perr := s.resolvePaneTarget(req)
+	if p == nil {
+		code := "pane_not_found"
+		if strings.Contains(perr, "must be") {
+			code = "invalid_request"
+		}
+		s.respondError(id, code, perr, audit, nil)
+		return
+	}
+	rowsPtr, errMsg := optIntField(req, "rows")
+	if errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit, nil)
+		return
+	}
+	if rowsPtr == nil {
+		s.respondError(id, "invalid_request", "rows is required", audit, nil)
+		return
+	}
+	rows := *rowsPtr
+	if rows < 0 || rows > 1000 {
+		s.respondError(id, "invalid_request", "rows must be in 0..1000", audit, nil)
+		return
+	}
+	old := s.vm.paneBottomInset(p.ID)
+	changed := old != rows
+	if changed {
+		s.vm.setPaneBottomInset(p.ID, rows)
+		if s.cur != nil {
+			if rows > 0 {
+				if s.cur.insetPanes == nil {
+					s.cur.insetPanes = make(map[string]bool)
+				}
+				s.cur.insetPanes[p.ID] = true
+			} else {
+				delete(s.cur.insetPanes, p.ID)
+			}
+		}
+	}
+	windowed := s.cur != nil && s.cur.windowed
+	granted := true
+	if s.cur != nil {
+		granted = s.cur.processesGranted
+	} else {
+		granted = s.procAccessMode != "off"
+	}
+	v := s.buildServiceViewModeFor(windowed, granted)
+	s.respond(id, map[string]any{
+		"ok": true, "pane": p.ID, "rows": rows, "changed": changed, "view": v,
+	}, audit)
+}
+
 func (s *contextService) handleViewScroll(req *JsonVal, id any, audit *auditMeta) {
 	if !s.precondition(req, id, audit) {
 		return
@@ -2479,7 +2538,7 @@ func (s *contextService) handleViewScroll(req *JsonVal, id any, audit *auditMeta
 			}
 		} else {
 			lines := s.vm.viewLineCountForCols(s.core, rec, paneCols)
-			tableRows := paneTableRowsFor(rec, paneRows)
+			tableRows := s.vm.effectiveTableRowsForPane(p.ID, rec, paneRows)
 			maxScroll = lines - tableRows
 			if maxScroll < 0 {
 				maxScroll = 0

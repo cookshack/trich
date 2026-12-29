@@ -240,6 +240,11 @@ type viewPaneViewport struct {
 	// metadata defaults to one modeline row (content rows derived).
 	ModelineRows int `json:"modeline_rows"`
 	ContentRows  int `json:"content_rows"`
+	// BottomInset is window-owned Code prompt/steer panel height in rows.
+	// It is additive, transient, never persisted, and subtracted from the
+	// usable table viewport for scroll/window math without changing the raw
+	// pane geometry above.
+	BottomInset int `json:"bottom_inset,omitempty"`
 }
 
 // paneIsDirSurface reports whether rec is a Dir listing surface. Dir panes
@@ -379,6 +384,46 @@ func paneTableRowsFor(rec *serviceViewRec, paneRows int) int {
 		tableRows = 1
 	}
 	return tableRows
+}
+
+// paneBottomInset returns the transient bottom inset rows for a pane.
+func (vm *viewManager) paneBottomInset(paneID string) int {
+	if vm == nil || paneID == "" || vm.bottomInsets == nil {
+		return 0
+	}
+	if n := vm.bottomInsets[paneID]; n > 0 {
+		return n
+	}
+	return 0
+}
+
+// setPaneBottomInset updates the transient bottom inset for a pane.
+func (vm *viewManager) setPaneBottomInset(paneID string, rows int) {
+	if vm == nil || paneID == "" {
+		return
+	}
+	if vm.bottomInsets == nil {
+		vm.bottomInsets = make(map[string]int)
+	}
+	if rows <= 0 {
+		delete(vm.bottomInsets, paneID)
+		return
+	}
+	vm.bottomInsets[paneID] = rows
+}
+
+// effectiveTableRowsForPane returns scrolling rows visible after subtracting a
+// transient window-owned bottom inset (Code prompt/steer panel). It never goes
+// below one row so a tiny pane still keeps a transcript row visible.
+func (vm *viewManager) effectiveTableRowsForPane(paneID string, rec *serviceViewRec, paneRows int) int {
+	rows := paneTableRowsFor(rec, paneRows)
+	if inset := vm.paneBottomInset(paneID); inset > 0 {
+		rows -= inset
+		if rows < 1 {
+			rows = 1
+		}
+	}
+	return rows
 }
 
 // viewWindowLimits documents the deterministic caps applied to a window.
@@ -724,10 +769,13 @@ type viewManager struct {
 	activeTab  int
 	// tabBarHidden mirrors the permanent no-tab-bar state: the single implicit
 	// implicit layout record stays live with no reserved tab-bar row.
-	tabBarHidden   bool
-	nextTab        int
-	nextView       int
-	nextPane       int
+	tabBarHidden bool
+	nextTab      int
+	nextView     int
+	nextPane     int
+	// bottomInsets maps pane ID -> transient window-owned bottom inset rows
+	// (active Code prompt/steer panel). Not restored or serialized.
+	bottomInsets   map[string]int
 	adapterName    string
 	attentionIndex int
 	attentionID    string
@@ -754,6 +802,7 @@ func newViewManager() *viewManager {
 		tabBarHidden:     true,
 		nextTab:          1,
 		nextPane:         1,
+		bottomInsets:     make(map[string]int),
 		attentionIndex:   -1,
 	}
 	vm.tabs = []*areaTab{{
@@ -2099,7 +2148,7 @@ func (vm *viewManager) buildLayoutTree(core *SliceCore, rootNode *treeNode, rect
 					}
 				} else {
 					lines := vm.viewLineCountForCols(core, rec, rect.Cols)
-					tableRows := paneTableRowsFor(rec, paneRows)
+					tableRows := vm.effectiveTableRowsForPane(p.ID, rec, paneRows)
 					maxScroll := lines - tableRows
 					if maxScroll < 0 {
 						maxScroll = 0
@@ -2117,6 +2166,7 @@ func (vm *viewManager) buildLayoutTree(core *SliceCore, rootNode *treeNode, rect
 			vp := viewPaneViewport{
 				Cols: rect.Cols, Rows: paneRows, FirstLine: firstLine,
 				ModelineRows: modelineRows, ContentRows: contentRows,
+				BottomInset: vm.paneBottomInset(p.ID),
 			}
 			sc := viewScroll{X: p.ScrollX, Y: firstLine}
 			if viewports != nil {
@@ -2193,6 +2243,18 @@ func (vm *viewManager) buildLayout(core *SliceCore) (ServiceLayout, map[string]*
 	viewports := make(map[string]*viewPaneViewport)
 	scrolls := make(map[string]*viewScroll)
 	root := vm.buildLayoutTree(core, vm.root, viewRect{X: 0, Y: tabRows, Cols: cols, Rows: layoutRows}, viewports, scrolls)
+	if len(vm.bottomInsets) > 0 {
+		live := make(map[string]int, len(vm.bottomInsets))
+		for _, p := range walkPanes(vm.root) {
+			if p == nil {
+				continue
+			}
+			if n := vm.bottomInsets[p.ID]; n > 0 {
+				live[p.ID] = n
+			}
+		}
+		vm.bottomInsets = live
+	}
 	tabs := vm.areaTabEntries()
 	layout := ServiceLayout{
 		ActivePane:   vm.activePane,
@@ -2575,12 +2637,16 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 			contentRows = displayVP.ContentRows
 		}
 		contentViewRows := contentRows
+		if inset := vm.paneBottomInset(displayPane); inset > 0 {
+			contentViewRows -= inset
+		}
 		if contentViewRows < 1 {
 			contentViewRows = 1
 		}
 		sv.Viewport = viewPaneViewport{
 			Cols: cols, Rows: rows, FirstLine: sv.Scroll.Y,
 			ModelineRows: modelineRows, ContentRows: contentRows,
+			BottomInset: vm.paneBottomInset(displayPane),
 		}
 		if windowed {
 			sv.ContentRevision = viewContentRev(rec)
@@ -3251,7 +3317,7 @@ func (vm *viewManager) syncCodeFollowBottom(core *SliceCore, viewports map[strin
 			continue
 		}
 		lines := vm.viewLineCountForCols(core, rec, vp.Cols)
-		tableRows := paneTableRowsFor(rec, vp.Rows)
+		tableRows := vm.effectiveTableRowsForPane(p.ID, rec, vp.Rows)
 		maxScroll := lines - tableRows
 		if maxScroll < 0 {
 			maxScroll = 0

@@ -17316,11 +17316,11 @@ static void draw_prompt_panel_for_pane(Host *h, ShmBuffer *b,
   else if (g.y1 - s >= g.y0)
     buf_fill_color(b, g.x0, g.y1 - s, g.x1, g.y1, pal->prompt_border);
   snprintf(key, sizeof(key),
-           "%s|%s|%s|%d,%d,%d,%d|h=%d|i=%d|u=%d|shift=%d|cur=%zu|col=%d|"
+           "%s|%s|%s|%d,%d,%d,%d|h=%d|i=%d|u=%d|shift=%d|inset=%d|cur=%zu|col=%d|"
            "scroll=%d|line=%d|iscroll=%d|uc=%d,%d,%d,%d,%d|%s|%s",
            g.kind, host_theme_name(h), g.pane, g.x0, g.y0, g.x1 - g.x0,
            g.y1 - g.y0, g.header_rows, g.input_rows, g.under_rows,
-           g.content_shift, cursor, g.cursor_col, g.scroll_col,
+           g.content_shift, g.inset_rows, cursor, g.cursor_col, g.scroll_col,
            g.input_line, g.input_scroll_line,
            g.under_kind, g.under_count, g.under_top, g.under_selected,
            g.under_visible, g.title, g.icon_name);
@@ -17333,7 +17333,7 @@ static void draw_prompt_panel_for_pane(Host *h, ShmBuffer *b,
            "pane=%s x=%d y=%d w=%d h=%d header_row=%d input_row=%d "
            "header_rows=%d input_rows=%d under_rows=%d header_y=%d "
            "input_y=%d under_y=%d content_y=%d content_shift=%d "
-           "content_rows=%d font_px=%d cursor=%zu cursor_col=%d "
+           "inset=%d content_rows=%d font_px=%d cursor=%zu cursor_col=%d "
            "scroll_col=%d input_line=%d input_scroll=%d input_cols=%d "
            "cursor_x=%d input_x=%d input_w=%d "
            "under_kind=%d under_count=%d under_visible=%d "
@@ -17343,7 +17343,8 @@ static void draw_prompt_panel_for_pane(Host *h, ShmBuffer *b,
            g.x0, g.y0, g.x1 - g.x0, g.y1 - g.y0, 0,
            (g.input_y0 - g.y0) / line_h, g.header_rows, g.input_rows,
            g.under_rows, g.header_y0, g.input_y0, g.under_y0,
-           g.content_y0, g.content_shift, g.content_rows, g.font_px, cursor,
+           g.content_y0, g.content_shift, g.inset_rows, g.content_rows,
+           g.font_px, cursor,
            g.cursor_col, g.scroll_col, g.input_line, g.input_scroll_line,
            g.input_cols, g.cursor_x, g.input_x0,
            g.input_x1 - g.input_x0, g.under_kind, g.under_count,

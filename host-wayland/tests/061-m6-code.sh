@@ -888,13 +888,13 @@ rrow(8, /action=select row=6 row_id=part:call_diff:diff:5 row_kind=diff-add/)
 row(8, /row=6 row_id=part:call_diff:diff:5 kind=diff-add cells=1 actions=1 selected=1 action_op=open-file label="Open parser.go at line 25"/)
 status(8, /status: Code: Row actions  ses_main/)
 // Plain Enter opens a fresh Code prompt entry without row activation/open-file.
-if (step(9).reqs.length)
+if (step(9).reqs.filter(l => !/ op=view-inset /.test(l)).length)
   fail('step 9 Enter prompt entry sent a request: ' + JSON.stringify(step(9).reqs))
 notOne(step(9).reqs, /op=code-row |op=open-file /, 'step 9 Enter prompt entry')
 prompt(9, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="" event=open$/)
 codePrompt(9, /^info host_code_prompt action=open kind=code-prompt session=ses_main view=view-1 source=key result=ok no_mutation=0$/)
 // Escape cancels the Enter-opened prompt with no mutation/request.
-if (step(10).reqs.length)
+if (step(10).reqs.filter(l => !/ op=view-inset /.test(l)).length)
   fail('step 10 Escape prompt cancel sent a request: ' + JSON.stringify(step(10).reqs))
 prompt(10, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="" event=cancel$/)
 // Explicit `code row activate` command keeps exact-line diff activation.

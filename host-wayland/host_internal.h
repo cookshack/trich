@@ -2514,6 +2514,9 @@ struct Host {
   char host_prompt_target[512];
   char host_prompt_view[96];
   char host_prompt_pane[96];
+  /* Last window-owned Code prompt bottom inset sent to the service. */
+  char host_code_inset_pane[128];
+  int host_code_inset_rows;
   /* Owner buffer/view identity for the buffer-owned prompt model. Service
    * mode keys this to the view entry id shared by every pane showing the
    * buffer; core/no-service prompts use the single core buffer. */
@@ -3222,6 +3225,7 @@ typedef struct {
   int content_y0, content_rows;
   int content_shift_rows;
   int content_shift;
+  int inset_rows;          /* bottom Code prompt rows reserved from transcript */
   int bottom_anchor;       /* 0 top, 1 pane bottom, 2 Code content bottom */
   int anchor_rows;         /* Code content rows above a content-bottom panel */
   int line_h;
@@ -3648,6 +3652,7 @@ int host_prompt_panel_kind(const Host *h);
 int host_prompt_panel_bottom_kind(const Host *h);
 int host_prompt_is_execute_picker(const Host *h);
 int host_prompt_panel_shift_rows(const Host *h, const ServicePane *p);
+void host_prompt_sync_service_inset(Host *h);
 int host_prompt_panel_geom(Host *h, int win_w, int win_h,
                            HostPromptPanelGeom *g);
 int host_prompt_panel_geom_for_pane(Host *h, const ServicePane *p,

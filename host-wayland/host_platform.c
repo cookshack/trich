@@ -3959,6 +3959,7 @@ static int present_frame_impl(Host *h, int first, int dump_ppm, int commit) {
     return -1;
   force_damage = h->present_force_damage;
   layout_sync(h);
+  host_prompt_sync_service_inset(h);
   host_cursor_refresh(h, "redraw");
   b = pick_buffer(h);
   if (!b) {

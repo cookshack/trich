@@ -1252,6 +1252,9 @@ static void parse_layout_node(ServiceView *v, const JVal *node,
       p->viewport_cols = (int)jint(viewport, "cols", p->cols);
       p->viewport_rows = (int)jint(viewport, "rows", p->rows);
       p->first_line = (int)jint(viewport, "first_line", 0);
+      p->bottom_inset = (int)jint(viewport, "bottom_inset", 0);
+      if (p->bottom_inset < 0)
+        p->bottom_inset = 0;
       base_rows = p->viewport_rows > 0 ? p->viewport_rows : p->rows;
       if (base_rows < 1)
         base_rows = 1;

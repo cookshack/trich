@@ -583,17 +583,16 @@ if (!codePanels.length)
   if (!vm) fail('missing viewport for code-prompt bottom check')
   const lineH = Number(vm[1]), statusTop = Number(vm[3])
   const bottom = field('y') + field('h')
-  // Bred .code-prompt-w follows .code-w: with a short transcript the prompt
-  // sits at the bottom of the content (directly below the last content row),
-  // leaving the remaining pane area below it; it is not pinned to the pane.
-  if (!/ anchor=content anchor_rows=[1-9][0-9]* /.test(cp))
-    fail('code-prompt short content anchor missing: ' + cp)
-  if (field('y') !== field('content_y') + field('anchor_rows') * lineH)
-    fail('code-prompt panel not at content bottom: ' + cp)
-  if (!(bottom < statusTop) || !(field('y') < statusTop - field('h')) ||
+  // With the prompt reserving two rows, this transcript fills the remaining
+  // viewport: the prompt pins to the pane bottom and the transcript scrolls
+  // above it instead of being covered by the panel.
+  if (!/ anchor=pane anchor_rows=0 /.test(cp) || !/ inset=2 /.test(cp))
+    fail('code-prompt reserved viewport/pane anchor missing: ' + cp)
+  if (!(bottom <= statusTop && bottom >= statusTop - 2 * lineH) ||
       field('input_y') + lineH !== bottom ||
-      field('content_shift') !== 0 || field('content_y') >= field('y'))
-    fail('code-prompt panel content-bottom geometry wrong: ' + cp)
+      field('content_shift') !== 0 ||
+      Math.abs((field('content_y') + field('content_rows') * lineH) - field('y')) > 1)
+    fail('code-prompt panel reserved-row geometry wrong: ' + cp)
   const compilePanels = panelOf('shell', 'Shell') || []
   void compilePanels
   // Bred .code-prompt-w border-top: bottom-anchored Code prompt panel draws
@@ -665,13 +664,15 @@ const field = name => {
   return m ? Number(m[1]) : NaN
 }
 const bottom = field('y') + field('h')
-if (!/ anchor=content anchor_rows=[1-9][0-9]* /.test(cp))
-  fail('short code-prompt should anchor to content bottom: ' + cp)
+// A genuinely short transcript still places the prompt directly under content,
+// while reserving its rows in the service viewport.
+if (!/ anchor=content anchor_rows=[1-9][0-9]* /.test(cp) || !/ inset=2 /.test(cp))
+  fail('short code-prompt should reserve rows and anchor to content bottom: ' + cp)
 if (field('y') !== field('content_y') + field('anchor_rows') * lineH)
   fail('short code-prompt y not directly under transcript: ' + cp)
 if (!(bottom < statusTop - 2 * lineH))
   fail('short code-prompt still pinned near pane bottom: ' + cp)
-console.log('  code-prompt short content floats at content bottom PASS')
+console.log('  code-prompt short content reserves rows/floats at content bottom PASS')
 NODE
 
 # Bred Code prompt stays pane-bottom anchored when the transcript scrolls
@@ -698,12 +699,14 @@ const field = name => {
   const m = cp.match(new RegExp('(?:^| )' + name + '=([0-9]+)(?: |$)'))
   return m ? Number(m[1]) : NaN
 }
-if (!/ anchor=pane anchor_rows=0 /.test(cp))
-  fail('tall code-prompt should stay pane anchored: ' + cp)
+if (!/ inset=2 /.test(cp))
+  fail('tall code-prompt should reserve rows: ' + cp)
 const bottom = field('y') + field('h')
 if (!(bottom <= statusTop && bottom >= statusTop - 2 * lineH))
   fail('tall code-prompt panel not at pane bottom: ' + cp)
-console.log('  code-prompt tall content pane-bottom anchor PASS')
+if (Math.abs((field('content_y') + field('content_rows') * lineH) - field('y')) > 1)
+  fail('tall code-prompt transcript viewport does not end at prompt top: ' + cp)
+console.log('  code-prompt tall content reserved viewport/pane-bottom anchor PASS')
 NODE
 
 # ---------- 5. Pointer hit/cursor/click geometry in the moved panel --------

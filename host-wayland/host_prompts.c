@@ -11800,3 +11800,81 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
   }
   (void)line_count;
 }
+
+/* ---------- Code prompt bottom inset sync (service viewport geometry) ---------- */
+
+static int host_view_has_pane(const ServiceView *v, const char *pane_id) {
+  int i;
+
+  if (!v || !pane_id || !pane_id[0])
+    return 0;
+  for (i = 0; i < v->n_panes; i++)
+    if (v->panes[i].id && strcmp(v->panes[i].id, pane_id) == 0)
+      return 1;
+  return 0;
+}
+
+static int host_send_view_inset(Host *h, const char *pane_id, int rows) {
+  char esc[256];
+  char fields[384];
+
+  if (!h || !h->svc || !pane_id || !pane_id[0])
+    return 0;
+  if (json_escape_string(pane_id, esc, sizeof(esc)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"rows\":%d", esc, rows);
+  return host_send_window_request(h, "view-inset", fields);
+}
+
+/* Keep the service's usable transcript viewport in sync with the active
+ * window-owned Code prompt/steer panel. The panel is not persisted; closing
+ * it (or switching/focusing another pane) clears the inset back to zero. */
+void host_prompt_sync_service_inset(Host *h) {
+  const ServiceView *v;
+  const ServicePane *ap = NULL;
+  const ServicePane *target = NULL;
+  char target_id[128];
+  int rows = 0;
+
+  if (!h || !h->svc)
+    return;
+  v = service_client_view(h->svc);
+  if (!v)
+    return;
+  ap = service_active_pane(v);
+  if (host_prompt_panel_bottom_kind(h) && ap && host_prompt_on_pane(h, ap)) {
+    rows = host_prompt_panel_shift_rows(h, ap);
+    if (rows > 0)
+      target = ap;
+  }
+  target_id[0] = '\0';
+  if (target && target->id)
+    snprintf(target_id, sizeof(target_id), "%s", target->id);
+  if (h->host_code_inset_pane[0] &&
+      (!target_id[0] || strcmp(target_id, h->host_code_inset_pane) != 0)) {
+    char old_pane[128];
+    int ok = 1;
+
+    snprintf(old_pane, sizeof(old_pane), "%s", h->host_code_inset_pane);
+    if (host_view_has_pane(v, old_pane))
+      ok = host_send_view_inset(h, old_pane, 0);
+    printf("info host_code_inset pane=%s rows=0 changed=1 ok=%d source=render\n",
+           old_pane, ok);
+    fflush(stdout);
+    h->host_code_inset_pane[0] = '\0';
+    h->host_code_inset_rows = 0;
+  }
+  if (target_id[0]) {
+    if (strcmp(h->host_code_inset_pane, target_id) != 0 ||
+        h->host_code_inset_rows != rows) {
+      int ok = host_send_view_inset(h, target_id, rows);
+
+      snprintf(h->host_code_inset_pane, sizeof(h->host_code_inset_pane),
+               "%s", target_id);
+      h->host_code_inset_rows = rows;
+      printf("info host_code_inset pane=%s rows=%d changed=1 ok=%d source=render\n",
+             target_id, rows, ok);
+      fflush(stdout);
+    }
+  }
+}

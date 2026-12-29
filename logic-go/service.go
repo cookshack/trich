@@ -37,7 +37,7 @@ var serviceCapabilities = []string{
 	"region-edit", "kill-ring", "shell-error", "workspace-search", "search-open",
 	"man", "processes", "process-actions", "vc", "vc-cancel", "markdown", "markdown-link",
 	"symbol-navigation", "builtin-buffers", "docker", "apt", "outline", "compare",
-	"shell-open", "shell-input", "shell-interactive",
+	"shell-open", "shell-input", "shell-interactive", "view-inset",
 }
 
 const (
@@ -89,7 +89,7 @@ func opAllowsRole(role, op string) bool {
 		"goto-home", "goto-definition", "symbol-at-point", "definition",
 		"references", "workspace-symbol", "symbol-cancel",
 		"markdown", "markdown-link", "builtin", "docker", "apt", "compare",
-		"window-prompt":
+		"window-prompt", "view-inset":
 		return rank >= 2
 	case "lifecycle", "quit", "restore-save":
 		return rank >= 3
@@ -491,6 +491,9 @@ type clientState struct {
 	aptRequested         bool
 	aptGranted           bool
 	symbolLspGranted     bool
+	// insetPanes tracks transient window-owned pane insets set by this client
+	// so detach/disconnect clears them.
+	insetPanes map[string]bool
 }
 
 type contextService struct {
@@ -1818,7 +1821,7 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		"workspace-search", "workspace-search-cancel", "search-open",
 		"man", "man-cancel", "vc", "vc-cancel", "samples-open", "goto-home", "goto-definition",
 		"symbol-at-point", "definition", "references", "workspace-symbol", "symbol-cancel",
-		"top", "processes", "cuts", "insert-cut", "markdown", "markdown-link", "builtin", "docker", "apt", "compare", "window-prompt":
+		"top", "processes", "cuts", "insert-cut", "markdown", "markdown-link", "builtin", "docker", "apt", "compare", "window-prompt", "view-inset":
 		if !opAllowsRole(s.cur.role, op) {
 			s.respondError(id, "capability_denied",
 				fmt.Sprintf("role %q cannot use op %q", s.cur.role, op), audit,
@@ -1874,6 +1877,8 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 			fields["window_prompts"] = s.windowPromptsSlice()
 		}
 		s.respond(id, fields, audit)
+	case "view-inset":
+		s.handleViewInset(req, id, audit)
 	case "view-range":
 		s.handleViewRange(req, id, audit)
 	case "view-point":
@@ -2247,6 +2252,12 @@ func (s *contextService) stopSubscribers() {
 }
 
 func (s *contextService) removeClientSubscribers(c *clientState) {
+	if s.vm != nil && c != nil && len(c.insetPanes) > 0 {
+		for paneID := range c.insetPanes {
+			s.vm.setPaneBottomInset(paneID, 0)
+		}
+		c.insetPanes = nil
+	}
 	s.cancelSearchesForClient(c)
 	s.cancelMansForClient(c)
 	s.cancelVCsForClient(c)

@@ -142,7 +142,7 @@ func (s *contextService) revealAttentionCodeRow(p *paneState, rec *serviceViewRe
 	} else if s.core != nil && s.core.Rows > 0 {
 		paneRows = s.core.Rows
 	}
-	visible := paneTableRowsFor(rec, paneRows)
+	visible := s.vm.effectiveTableRowsForPane(p.ID, rec, paneRows)
 	if visible < 1 {
 		visible = 1
 	}
