@@ -12507,8 +12507,13 @@ int host_code_sessions_open(Host *h, const char *source) {
     h->code_sessions.filter_before[0] = '\0';
     h->code_sessions.show_subagents = 0;
     h->code_sessions.show_closed = 1;
+    h->code_sessions.closed_initialized = 1;
     h->code_sessions.selected_id[0] = '\0';
     h->code_sessions.suppress_close = 0;
+  } else if (!h->code_sessions.closed_initialized) {
+    /* A restored/reused Code Sessions builtin starts on All (live + closed). */
+    h->code_sessions.show_closed = 1;
+    h->code_sessions.closed_initialized = 1;
   }
   host_special_sync_ui(h);
   count = host_code_sessions_ensure(h, rows, &count, &total, &truncated);

@@ -1473,6 +1473,7 @@ typedef struct {
   int selection;
   int show_subagents;
   int show_closed;
+  int closed_initialized;
   char filter[HOST_CODE_SESSIONS_FILTER_CAP];
   char filter_before[HOST_CODE_SESSIONS_FILTER_CAP];
   char selected_id[HOST_CODE_SESSIONS_ID_CAP];
