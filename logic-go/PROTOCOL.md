@@ -1471,8 +1471,9 @@ objects live in `layout` and `domain`:
   Multiple clients (window + agent) therefore observe the same `seq`/view.
   Todo 025 coalesces publishes without losing events: adapter emits go through
   an ordered non-dropping queue; each serialized-loop turn drains at most 128
-  pending events (waiting up to a 2 ms frame-scale window when a partial burst
-  is already available), applies every event in order (each event that changes
+  pending events (waiting up to a 16 ms frame-scale window when a partial burst
+  is already available, coalescing stream deltas to ~60 Hz), applies every
+  event in order (each event that changes
   state still increments `seq` deterministically), and publishes one complete
   snapshot at the final `seq` for the batch with the last changed event's
   audit. `__reattach.*` control events are publication barriers: a pending
@@ -1923,12 +1924,15 @@ selection/actions/scroll/viewport` and kind-specific fields (`buffer`, `point`,
     open/restore until the first edit). Legacy v1 view bytes omit both fields.
 - Inactive/detached views (including views not currently shown in any pane) carry
   metadata/`line_count`/`content_revision` only: no `window`, no `lines[]`, no
-  `rows[]`, no `buffer.text`. Layout/focus/domain/
-  cursor/selection/marks/actions and Code attention/session identity remain
-  accurate for host focus/tab/pane/history/scroll/Code/Dir/attention actions.
-  Todo 025 serves inactive windowed external/listing/output entries from light
-  cached descriptors (row counts/IDs, Dir rows, output line count) without
-  building full transcript rows or copying output lines.
+  `rows[]`, no `buffer.text`, no Markdown `lines`/render payload, and no
+  surface `actions[]` in negotiated windowed views. Layout/focus/domain/
+  cursor/selection/marks and Code attention/session identity remain accurate
+  for host focus/tab/pane/history/scroll/Code/Dir/attention actions; focusing
+  a view restores its full active payload. Todo 025 serves inactive windowed
+  external/listing/output entries from light cached descriptors (row counts/IDs,
+  Dir rows, output line count) without building full transcript rows or copying
+  output lines. Windowed `external.prompt.last`/queued prompt previews are
+  bounded to 512 bytes; legacy `view_schema:1` keeps full prompt text.
 - Todo 025 derived caches: external-stream rows are cached per part block
   keyed by per-part mutation/text generations; streaming text/reasoning delta
   bursts append only the new suffix to the cached block (sublinear in
@@ -2057,11 +2061,12 @@ invalid UTF-8 bytes become `?`, overlong lines are cut at a UTF-8 boundary and
 end with `...`, and metadata flags record degradations. Legacy entries parse
 as before.
 
-Limitations: this task lands protocol + host client parsing only; the current
-Wayland renderer still consumes legacy v1 until a later host task switches to
-`service_client_attach_windowed`. Windowed entries omit `external.parts`
-(empty array; active views carry the bounded window/rows transcript subset) while
-Dir listing entry metadata is still carried for active/inactive entries
+Limitations: inactive windowed Markdown entries omit their rendered line and
+style payload and inactive external/listing entries omit surface `actions[]`;
+the active/focused entry carries the full bounded payload. Windowed entries omit
+`external.parts` (empty array; active views carry the bounded window/rows
+transcript subset) while Dir listing entry metadata is still carried for
+active/inactive entries
 (window caps bound the line-window payload); syntax cache consumption of
 `content_revision`/`dirty_from_line` is future work. `view_schema:2` windows are
 driven by pane scroll (the cursor can lie outside the window until scrolled),
@@ -2091,7 +2096,10 @@ creates no subscriber.
   (`audit` only if that mutation carried `source`/`actor`). Subscribers whose
   connection negotiated `view-only-events` (M7-T16) receive the same event
   without `state`/`frame`, with the v2 windowed `view` if `view-window-v1` was
-  negotiated; legacy subscribers keep this exact shape.
+  negotiated; legacy subscribers keep this exact shape. Exception: a
+  windowed connection's `view-scroll` response already carries the
+  authoritative `view`/`seq`, so that requester's own duplicate update event
+  is omitted; other subscribers still receive the scroll update event.
 - Legacy events carry the full `state`/`frame`/`view` snapshot at `seq`, so old
   events are safely droppable/coalescible; windowed view-only events carry the
   bounded windowed `view` plus `seq`/`subscriber`/`audit` and coalesce the same

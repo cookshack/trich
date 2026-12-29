@@ -2213,7 +2213,14 @@ func (s *contextService) handleViewScroll(req *JsonVal, id any, audit *auditMeta
 		"ok": true, "view": s.snapView(&snap), "pane": p.ID,
 		"scroll": viewScroll{X: x, Y: y},
 	}, audit)
-	s.publish(snap)
+	if s.cur != nil && s.cur.windowed {
+		// The requester's scroll response already carries the authoritative
+		// view/seq. Avoid duplicating the full windowed snapshot as an event on
+		// the same connection; other subscribers still receive the update.
+		s.publishExcept(snap, s.cur)
+	} else {
+		s.publish(snap)
+	}
 }
 
 // containerPlaceholderView maps a stale host prompt target (the temporary

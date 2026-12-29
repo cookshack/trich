@@ -2539,7 +2539,9 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 			} else {
 				sv.External = rec.External
 			}
-			sv.Actions = externalSurfaceActions(rec.External)
+			if !windowed || isActive {
+				sv.Actions = externalSurfaceActions(rec.External)
+			}
 			if rec.External == nil {
 				rowsItems, lines := buildExternalRows(nil)
 				sv.Rows = rowsItems
@@ -2698,20 +2700,24 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 					items = []string{listing.Selection.ID}
 				}
 				sv.Selection = viewSelectionState{Kind: "cursor", Row: listing.Cursor, Items: items}
-				sv.Actions = dirSurfaceActions(rec.Dir.Path)
+				if !windowed || isActive {
+					sv.Actions = dirSurfaceActions(rec.Dir.Path)
+				}
 			}
 		case viewKindMarkdown:
 			if rec.Markdown != nil {
 				sv.Title = rec.Title
 				rend := rec.Markdown.renderedFor(cols)
-				sv.Lines = rend.Lines
 				sv.LineCount = len(rend.Lines)
 				sv.ContentRevision = rec.contentRev
-				sv.Markdown = rec.Markdown.payload(rend)
 				sv.Editable = false
 				sv.ModifiedOnDisk = rec.Markdown.ModifiedOnDisk
-				if rec.Markdown.Doc != nil && rec.Markdown.Doc.truncated {
-					sv.Markdown["truncated"] = true
+				if !windowed || isActive {
+					sv.Lines = rend.Lines
+					sv.Markdown = rec.Markdown.payload(rend)
+					if rec.Markdown.Doc != nil && rec.Markdown.Doc.truncated {
+						sv.Markdown["truncated"] = true
+					}
 				}
 			} else {
 				sv.Lines = []string{""}

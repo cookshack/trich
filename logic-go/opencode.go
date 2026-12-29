@@ -767,15 +767,36 @@ func newExternalViewState(viewID, sessionID, parentID, lane, laneKind, title, ag
 // Code session response multi-megabyte.
 var emptyExternalParts = []*externalPart{}
 
+// windowedSummaryTextCap bounds prompt preview strings in negotiated windowed
+// view entries. Full prompt text remains in legacy view_schema 1 snapshots,
+// restore state, and the service's own model; windowed clients only display a
+// compact preview/label and should not re-serialize every session's last
+// prompt on each stream/scroll update.
+const windowedSummaryTextCap = 512
+
 // windowedSummary returns a shallow copy of the external state for negotiated
-// windowed view entries with the heavy streamed parts omitted. Metadata
-// (identity, status, prompt, permissions, questions) is unchanged.
+// windowed view entries with the heavy streamed parts omitted and long prompt
+// preview text bounded. Metadata (identity, status, prompt active/blocked,
+// permissions, questions) is unchanged.
 func (e *externalViewState) windowedSummary() *externalViewState {
 	if e == nil {
 		return nil
 	}
 	c := *e
 	c.Parts = emptyExternalParts
+	if len(c.Prompt.Last) > windowedSummaryTextCap {
+		c.Prompt.Last = TruncBytes(c.Prompt.Last, windowedSummaryTextCap)
+	}
+	if len(c.Prompt.Queued) > 0 {
+		queued := make([]externalQueuedPrompt, len(c.Prompt.Queued))
+		copy(queued, c.Prompt.Queued)
+		for i := range queued {
+			if len(queued[i].Text) > windowedSummaryTextCap {
+				queued[i].Text = TruncBytes(queued[i].Text, windowedSummaryTextCap)
+			}
+		}
+		c.Prompt.Queued = queued
+	}
 	return &c
 }
 

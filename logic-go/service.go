@@ -1233,12 +1233,15 @@ func (s *contextService) extEventCh() <-chan struct{} {
 	return s.extEvents.notify
 }
 
-func (s *contextService) publish(snap serviceSnapshot) {
+func (s *contextService) publishExcept(snap serviceSnapshot, exclude *clientState) {
 	if len(s.subscribers) == 0 {
 		return
 	}
 	needText := false
 	for _, sub := range s.subscribers {
+		if exclude != nil && sub.owner == exclude {
+			continue
+		}
 		if !sub.viewOnlyEvents {
 			needText = true
 			break
@@ -1248,9 +1251,16 @@ func (s *contextService) publish(snap serviceSnapshot) {
 		s.ensureSnapshotText(&snap)
 	}
 	for _, sub := range s.subscribers {
+		if exclude != nil && sub.owner == exclude {
+			continue
+		}
 		line := s.eventLine(sub, &snap)
 		sub.enqueue(line)
 	}
+}
+
+func (s *contextService) publish(snap serviceSnapshot) {
+	s.publishExcept(snap, nil)
 }
 
 /* ------------------------------------------------------------------------- */

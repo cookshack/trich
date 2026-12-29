@@ -24,8 +24,11 @@ const (
 	// exceeded; counts/IDs remain exact and rebuild on demand.
 	externalCacheTotalMaxRows = 131072
 	// Upper bound for one external batch applied per serialized-loop turn.
-	externalEventBatchMax    = 128
-	externalEventBatchWindow = 2 // ms
+	externalEventBatchMax = 128
+	// Coalesce live stream deltas to roughly one display frame (60 Hz) so a
+	// burst of adapter events publishes one bounded windowed view instead of a
+	// full snapshot every couple of milliseconds.
+	externalEventBatchWindow = 16 // ms
 )
 
 type externalRowBlock struct {
