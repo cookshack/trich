@@ -284,7 +284,7 @@ func TestHTTPAdapterAttachMetadataAndHistory(t *testing.T) {
 			_, _ = w.Write([]byte(`{"data":{"id":"ses_attach","title":"Attached","agent":"planner","model":{"id":"claude-sonnet-4","providerID":"anthropic","variant":"high"}}}`))
 		case "/api/session/ses_attach/message":
 			_, _ = w.Write([]byte(`{"data":[
-				{"id":"m1","type":"assistant","sessionID":"ses_attach","agent":"build","model":{"id":"gpt-5","providerID":"openai","variant":"low"},"content":[]},
+				{"id":"m1","type":"assistant","sessionID":"ses_attach","agent":"build","model":{"id":"gpt-5","providerID":"openai","variant":"low"},"content":[],"tokens":{"input":100,"output":20}},
 				{"id":"m2","type":"model-switched","sessionID":"ses_attach","model":{"id":"claude-sonnet-4","providerID":"anthropic","variant":"high"}}
 			]}`))
 		case "/api/session/ses_attach/permission",
@@ -335,6 +335,16 @@ func TestHTTPAdapterAttachMetadataAndHistory(t *testing.T) {
 		modelEvents[1].ProviderID != "anthropic" ||
 		modelEvents[1].Variant != "high" {
 		t.Fatalf("http attach model history mismatch: %#v", modelEvents)
+	}
+	var stepTokens any
+	for _, ev := range events {
+		if ev.Type == "session.step.ended" {
+			stepTokens = ev.Data["tokens"]
+		}
+	}
+	stepMap, _ := stepTokens.(map[string]any)
+	if ocmodel.GetInt(stepMap, "input") != 100 || ocmodel.GetInt(stepMap, "output") != 20 {
+		t.Fatalf("history step tokens event mismatch: %#v", stepTokens)
 	}
 	foundSessionModel := false
 	for _, ev := range events {

@@ -576,7 +576,10 @@ canonical relative-path fixtures stay unchanged.
   later session events trigger another pass, and the service updates existing
   views in place when the event arrives. Picker/config `ListModels` keeps its
   256-row bound, while context-limit harvesting reads the full sanitized
-  response (real catalogs can put ollama/goat models past index 256). Validated against real opencode v2.4.4 local
+  response (real catalogs can put ollama/goat models past index 256).
+  History replay also emits `session.step.ended` for assistant messages that
+  carry `tokens`, so existing/restored Code views show usage and context %
+  before a new message is sent. Validated against real opencode v2.4.4 local
   server process (`m4/real-smoke.mjs`) and mock v2 server
   (`m4/check.mjs`); real Docker container gap documented in
   `m4/README.md`.

@@ -1067,6 +1067,22 @@ func (a *httpOpenCodeAdapter) collectHistoryEvents(sid string) ([]ocmodel.OpenCo
 					}
 				}
 			}
+			// Replayed history carries the assistant message's step usage; emit
+			// the same session.step.ended the live stream sends so restored
+			// existing Code views show T:<tokens> <pct>% before a new message.
+			var tokens any
+			if tv, ok := m["tokens"]; ok && tv != nil {
+				tokens = tv
+			} else if info, ok := ocmodel.MapGet(m, "info"); ok {
+				if tv, ok := info["tokens"]; ok && tv != nil {
+					tokens = tv
+				}
+			}
+			if tokens != nil {
+				events = append(events, ocmodel.OpenCodeEvent{Type: "session.step.ended", Created: created, Data: map[string]any{
+					"sessionID": msid, "assistantMessageID": mid, "tokens": tokens,
+				}})
+			}
 		}
 	}
 	return events, nil
