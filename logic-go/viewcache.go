@@ -564,10 +564,12 @@ func externalMarkdownRowCodeLang(rend *mdRendered, line int) string {
 }
 
 type externalMarkdownDisplayRow struct {
-	Text     string
-	Spans    []viewRowSpan
-	Links    []viewRowLink
-	CodeLang string
+	Text      string
+	Spans     []viewRowSpan
+	Links     []viewRowLink
+	CodeLang  string
+	CodeBlock bool
+	BlockCols int
 }
 
 // externalMarkdownDisplayRows turns a parsed/render Markdown document into
@@ -586,12 +588,17 @@ func externalMarkdownDisplayRows(rend *mdRendered, prefix string) []externalMark
 		}
 	}
 	startLang := make(map[int]string)
+	inCode := make(map[int]bool)
 	for _, cb := range rend.CodeBlocks {
 		if lang := strings.TrimSpace(cb.Lang); lang != "" {
 			startLang[cb.StartLine] = strings.ToUpper(lang)
 		}
+		for line := cb.StartLine; line < cb.EndLine; line++ {
+			inCode[line] = true
+		}
 	}
 	offset := len(prefix)
+	blockCols := offset + maxWidth
 	out := make([]externalMarkdownDisplayRow, 0, len(rend.Lines)+len(startLang))
 	for i, line := range rend.Lines {
 		if label, ok := startLang[i]; ok {
@@ -607,13 +614,21 @@ func externalMarkdownDisplayRows(rend *mdRendered, prefix string) []externalMark
 					End:   offset + len(spaces) + len(label),
 					Style: "code-lang",
 				}},
+				CodeBlock: true,
+				BlockCols: blockCols,
 			})
 		}
+		rowBlockCols := 0
+		if inCode[i] {
+			rowBlockCols = blockCols
+		}
 		out = append(out, externalMarkdownDisplayRow{
-			Text:     prefix + line,
-			Spans:    externalMarkdownRowSpans(rend, i, offset),
-			Links:    externalMarkdownRowLinks(rend, i, offset),
-			CodeLang: externalMarkdownRowCodeLang(rend, i),
+			Text:      prefix + line,
+			Spans:     externalMarkdownRowSpans(rend, i, offset),
+			Links:     externalMarkdownRowLinks(rend, i, offset),
+			CodeLang:  externalMarkdownRowCodeLang(rend, i),
+			CodeBlock: inCode[i],
+			BlockCols: rowBlockCols,
 		})
 	}
 	return out
@@ -1141,6 +1156,8 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 				rows[len(rows)-1].Spans = mdRow.Spans
 				rows[len(rows)-1].Links = mdRow.Links
 				rows[len(rows)-1].CodeLang = mdRow.CodeLang
+				rows[len(rows)-1].CodeBlock = mdRow.CodeBlock
+				rows[len(rows)-1].BlockCols = mdRow.BlockCols
 			}
 		} else {
 			addMultiline("part:"+p.ID, style.kind, style.prefix, text, nil)
@@ -1284,6 +1301,8 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 					rows[len(rows)-1].Spans = mdRow.Spans
 					rows[len(rows)-1].Links = mdRow.Links
 					rows[len(rows)-1].CodeLang = mdRow.CodeLang
+					rows[len(rows)-1].CodeBlock = mdRow.CodeBlock
+					rows[len(rows)-1].BlockCols = mdRow.BlockCols
 				}
 			} else {
 				addMultiline("part:"+p.ID+":out", "tool-output", "  ",

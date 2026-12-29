@@ -293,6 +293,8 @@ typedef struct {
   int pending;
   char *tool_details;
   char *code_lang;
+  int code_block;
+  int block_cols;
   ServiceRowCell *cells;
   int n_cells;
   ServiceRowSpan *spans;

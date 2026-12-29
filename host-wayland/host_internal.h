@@ -5115,7 +5115,7 @@ void host_markdown_draw_styled_row(Host *h, ShmBuffer *b,
                                    const char *line, int text_x0,
                                    double baseline, int clip_x0, int clip_y0,
                                    int clip_x1, int clip_y1, int scroll_x,
-                                   HostColor base_color);
+                                   HostColor base_color, HostColor alt_bg);
 int host_markdown_row_link_at(const ServiceRow *row, const char *line,
                               int logical_col);
 int host_markdown_open_row_link(Host *h, const ServiceRow *row,

@@ -512,6 +512,8 @@ type viewRowItem struct {
 	Spans       []viewRowSpan    `json:"spans,omitempty"`
 	Links       []viewRowLink    `json:"links,omitempty"`
 	CodeLang    string           `json:"code_lang,omitempty"`
+	CodeBlock   bool             `json:"code_block,omitempty"`
+	BlockCols   int              `json:"block_cols,omitempty"`
 	Mark        string           `json:"mark,omitempty"`
 	Status      string           `json:"status,omitempty"`
 	Time        int64            `json:"time,omitempty"`

@@ -1454,6 +1454,8 @@ static void parse_view_rows(ServiceViewEntry *e, const JVal *rows) {
     r->pending = jbool(o, "pending", 0);
     r->tool_details = dup_json_str(o, "tool_details");
     r->code_lang = dup_json_str(o, "code_lang");
+    r->code_block = jbool(o, "code_block", 0);
+    r->block_cols = (int)jint(o, "block_cols", 0);
     parse_row_cells(r, jget(o, "cells"));
     parse_row_spans(r, jget(o, "spans"));
     parse_row_links(r, jget(o, "links"));

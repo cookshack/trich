@@ -333,7 +333,7 @@ void host_markdown_draw_styled_row(Host *h, ShmBuffer *b,
                                    const char *line, int text_x0,
                                    double baseline, int clip_x0, int clip_y0,
                                    int clip_x1, int clip_y1, int scroll_x,
-                                   HostColor base_color) {
+                                   HostColor base_color, HostColor alt_bg) {
   const HostPalette *pal = host_palette(h);
   HostColor colors[4096];
   size_t len = line ? strlen(line) : 0;
@@ -377,6 +377,45 @@ void host_markdown_draw_styled_row(Host *h, ShmBuffer *b,
     c = host_markdown_syntax_color(h, syntax[i].cls);
     for (k = start; k < end; k++)
       colors[k] = c;
+  }
+  /* Inline code spans get Bred's alternate background so they stand out
+   * inside the message box. Fenced-code rows get a row-wide fill in
+   * host_render from the row's code_block/block_cols metadata. */
+  for (i = 0; i < n_spans; i++) {
+    const ServiceRowSpan *sp = &spans[i];
+    int start = sp->start < 0 ? 0 : sp->start;
+    int end = sp->end < 0 ? 0 : sp->end;
+    int c0;
+    int c1;
+    int x0;
+    int x1;
+    int top;
+    int bottom;
+
+    if (!sp->style || !host_markdown_style_has(sp->style, "code"))
+      continue;
+    if ((size_t)start > len)
+      start = (int)len;
+    if ((size_t)end > len)
+      end = (int)len;
+    if (end <= start)
+      continue;
+    c0 = display_width_segment(line, (size_t)start, NULL);
+    c1 = display_width_segment(line, (size_t)end, NULL);
+    x0 = text_x0 + (int)llround((double)(c0 - scroll_x) * h->cell_w);
+    x1 = text_x0 + (int)llround((double)(c1 - scroll_x) * h->cell_w);
+    if (x0 < clip_x0)
+      x0 = clip_x0;
+    if (x1 > clip_x1)
+      x1 = clip_x1;
+    top = (int)floor(baseline) - (int)llround(h->ascent_px);
+    bottom = top + (int)llround(h->line_h);
+    if (top < clip_y0)
+      top = clip_y0;
+    if (bottom > clip_y1)
+      bottom = clip_y1;
+    if (x1 > x0 && bottom > top)
+      buf_fill_color(b, x0, top, x1, bottom, alt_bg);
   }
   while (pos < len) {
     size_t end = pos + 1;

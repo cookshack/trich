@@ -30,6 +30,9 @@ func TestExternalAssistantMessageRendersMarkdownRows(t *testing.T) {
 			if len(r.Spans) == 0 || r.Spans[0].Style != "code-lang" {
 				t.Fatalf("code language label missing style span: %+v", r)
 			}
+			if !r.CodeBlock || r.BlockCols <= 0 {
+				t.Fatalf("code language label missing block background: %+v", r)
+			}
 		}
 		if strings.Contains(r.Text, "##") || strings.Contains(r.Text, "**") ||
 			strings.Contains(r.Text, "`") || strings.Contains(r.Text, "```") {
@@ -67,6 +70,9 @@ func TestExternalAssistantMessageRendersMarkdownRows(t *testing.T) {
 			}
 			if r.CodeLang != "go" {
 				t.Fatalf("code-block row lang=%q want go: %+v", r.CodeLang, r)
+			}
+			if !r.CodeBlock || r.BlockCols <= 0 {
+				t.Fatalf("code-block row missing background metadata: %+v", r)
 			}
 		}
 	}

@@ -16572,10 +16572,30 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                        body_y0, text_x1, content_bottom, 1,
                                        spans, n_spans, ts_line, code_scroll_x,
                                        pal->text_primary);
-          else if (is_code && code_row && code_row->n_spans > 0) {
+          else if (is_code && code_row &&
+                   (code_row->n_spans > 0 || code_row->code_block)) {
             const SyntaxSpan *md_syntax = NULL;
             int md_nsyntax = 0;
+            HostColor alt_bg = (line_kind &&
+                                (strcmp(line_kind, "tool-output") == 0 ||
+                                 strcmp(line_kind, "tool") == 0))
+                                   ? pal->status_bg
+                                   : pal->background;
 
+            if (code_row->code_block && code_row->block_cols > 0) {
+              int bx0 = text_x0;
+              int bx1 = text_x0 + (int)llround((double)code_row->block_cols *
+                                               h->cell_w);
+              int by0 = body_y0 + r * h->line_h;
+              int by1 = by0 + h->line_h;
+
+              if (bx1 > text_x1)
+                bx1 = text_x1;
+              if (by1 > content_bottom)
+                by1 = content_bottom;
+              if (bx1 > bx0 && by1 > by0)
+                buf_fill_color(b, bx0, by0, bx1, by1, alt_bg);
+            }
             if (code_row->code_lang && code_row->code_lang[0]) {
               char mddoc[HOST_SYNTAX_DOC_MAX];
 
@@ -16588,7 +16608,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
             host_markdown_draw_styled_row(
                 h, b, code_row->spans, code_row->n_spans, md_syntax,
                 md_nsyntax, line_text, text_x0, baseline, text_x0, body_y0,
-                text_x1, content_bottom, code_scroll_x, pal->text_primary);
+                text_x1, content_bottom, code_scroll_x, pal->text_primary,
+                alt_bg);
           }
           else if (outline_colored)
             draw_expanded_line_colored(h, b, line_text, line_len,
@@ -20019,6 +20040,8 @@ uint64_t host_view_visual_hash(const Host *h) {
 
         ph = host_visual_hash_str(ph, host_code_line_kind(ae, li));
         ph = host_visual_hash_str(ph, sr ? sr->code_lang : NULL);
+        ph = host_visual_hash_i64(ph, sr ? sr->code_block : 0);
+        ph = host_visual_hash_i64(ph, sr ? sr->block_cols : 0);
         ph = host_visual_hash_i64(ph, sr ? sr->n_spans : 0);
         if (sr) {
           for (si = 0; si < sr->n_spans; si++) {
@@ -21260,6 +21283,8 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
           rh = host_visual_hash_str(rh, host_code_line_kind(ae, li));
           rh = host_visual_hash_str(rh, cr ? cr->tool_details : NULL);
           rh = host_visual_hash_str(rh, cr ? cr->code_lang : NULL);
+          rh = host_visual_hash_i64(rh, cr ? cr->code_block : 0);
+          rh = host_visual_hash_i64(rh, cr ? cr->block_cols : 0);
           rh = host_visual_hash_i64(rh, cr ? cr->time : 0);
           rh = host_visual_hash_i64(rh, cr ? cr->n_spans : 0);
           if (cr) {
