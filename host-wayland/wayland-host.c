@@ -970,8 +970,11 @@ int host_pump_service(Host *h, int timeout_ms, int wait_idle) {
   if (service_client_view_updated(h->svc)) {
     uint64_t vh;
 
-    if (host_visual_active(h))
-      host_visual_clear(h, "view_update");
+    /* Keep an active visual selection across service view updates: live
+     * Code/session updates (including unrelated views) arrive continuously
+     * and must not drop an in-progress drag or completed selection. The
+     * selection stays anchored to its rendered screen coordinates and is
+     * remapped to the current text on the next frame. */
     if (host_context_menu_active(h))
       host_context_menu_validate(h);
     if (host_special_suppress_close(h) == 0)

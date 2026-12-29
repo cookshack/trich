@@ -1958,8 +1958,8 @@ help cursor on date spans with default cursor on model/text rows, nb3 modeline
 agent/status/meta model colours, compact content-sized user/assistant
 highlights, long-response wrapping into multiple boxed rows, token/context
 strip values, inline-date frame preservation, hover off restoration,
-action-less selection PPM equality, 0.9x meta glyph width, partial/full parity
-and token non-leak.
+action-less selection PPM equality, visual selection survival across service
+view updates, 0.9x meta glyph width, partial/full parity and token non-leak.
 `tests/204-code-busy-wave.sh` covers the 🌊 busy status emoji in dark and
 modern-dark palettes, accepting color emoji when a color fallback font is
 loaded and the theme-blue accent path in minimal font environments.
@@ -5113,7 +5113,10 @@ modelines/top bar, prompt panels/inputs, pickers, menus and overlays.
   copy`/`A-x copy`) copy the visual selection to CLIPBOARD with the existing
   `host_clipboard_prompt_set` path; `C-g`/`Escape` or any other key clears the
   visual selection first, and wheel/axis scroll, right/middle click, pointer
-  press elsewhere, resize, focus/view updates clear it cleanly.
+  press elsewhere and resize clear it cleanly. Service view updates preserve an
+  active or in-progress visual selection (live Code/session updates no longer
+  drop it); anchor/point stay screen coordinates and remap to the current
+  rendered text on the next frame.
 - Additive logs: `info visual_selection action=start source=pointer
   anchor=X,Y point=X,Y`; `action=select|copy source=... reason=... bytes=N
   lines=N truncated=0|1 text="<bounded escaped visible text>"`; `action=clear
@@ -5125,7 +5128,8 @@ editable drag/shift/word/line/clear/outside/wide/tab/combining/scroll/
 start_line/copy/cut/PPM, margin and deterministic multi-click time checks, plus
 Dir visible-text visual drag/A-w copy) and `tests/203-code-tooltip-meta.sh`
 (Code user-message/status-model visual selection, A-w clipboard copy, no Code
-row activation on drag, highlight PPM diff and C-g frame restoration),
+row activation on drag, highlight PPM diff and C-g frame restoration, plus
+selection survival across service view updates during drag/after release),
 `tests/156-code-enter-prompt.sh` (open Code prompt panel input visual
 select/copy + C-g clear + Escape cancel) plus existing pointer/Dir/Code/
 execute/prompt scripts run by `make check`.

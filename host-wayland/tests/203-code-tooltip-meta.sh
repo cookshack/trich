@@ -125,7 +125,7 @@ if [ "$prc" -ne 0 ]; then
   cat "$C203_DIR/probe.out" "$C203_DIR/probe.err" >&2 || true
   exit 1
 fi
-node - "$C203_DIR/probe.out" "$C203_DIR/script.txt" "$C203_DIR/parity.txt" "$C203_DIR/geom.json" <<'NODE'
+node - "$C203_DIR/probe.out" "$C203_DIR/script.txt" "$C203_DIR/parity.txt" "$C203_DIR/geom.json" "$C203_DIR/update.txt" <<'NODE'
 const fs = require('fs')
 const text = fs.readFileSync(process.argv[2], 'utf8')
 const vp = text.match(/info viewport cols=(\d+) rows=(\d+) scale=(\d+) cell=([0-9.]+) line_h=(\d+) content_top=(\d+) status_top=(\d+)/)
@@ -203,6 +203,20 @@ fs.writeFileSync(process.argv[4], [
   hoverLine,
   'pointer-leave',
   hoverLine,
+].join('\n') + '\n')
+// A service view update (here code-row select of a no-visual-effect row)
+// must not clear an in-progress or completed visual selection while dragging
+// or copying live Code/UI text.
+fs.writeFileSync(process.argv[6], [
+  'focus ses_main',
+  'pointer-move 10 10',
+  'pointer-down ' + f(userDragX0) + ' ' + f(rowY(0)),
+  'pointer-move ' + f(userDragX1) + ' ' + f(rowY(0)),
+  'code-row select 0',
+  'pointer-up ' + f(userDragX1) + ' ' + f(rowY(0)),
+  'code-row select 1',
+  'key A-w',
+  'key C-g',
 ].join('\n') + '\n')
 const x0Px = Math.round(margin + px * cell)
 const userBorderX1 = Math.round(textX1 - scale)
@@ -710,6 +724,88 @@ if (versionInk < 10 || versionMaxX < geom.versionX1 - 2 * cell)
   fail('Code status-bar opencode version ink missing: ink=' + versionInk +
        ' maxX=' + versionMaxX + ' region=' + geom.versionX0 + '..' + geom.versionX1)
 console.log('  Code meta tooltip/date-only hover/help cursor/nb3 names/0.9x font/padding/border/compact boxes/wrap/tokens/version assertions PASS')
+NODE
+
+# 203c. Visual text selection survives service view updates (in-progress drag
+# and completed selection) and remains copyable.
+mkdir -p "$C203_DIR/usteps"
+run_c203_host update "$C203_DIR/update.ppm" "$C203_DIR/usteps" \
+  "$C203_DIR/update.txt" --verify-frame-parity
+node - "$C203_DIR/update.out" "$C203_DIR/usteps" <<'NODE'
+const fs = require('fs')
+const Path = require('path')
+const [ outFile, stepsDir ] = process.argv.slice(2)
+const lines = fs.readFileSync(outFile, 'utf8').split('\n')
+const steps = {}
+let pending = { visuals: [], clips: [] }
+for (const line of lines) {
+  if (line.startsWith('info visual_selection ')) pending.visuals.push(line)
+  else if (line.startsWith('info clipboard ')) pending.clips.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line, ...pending }
+      pending = { visuals: [], clips: [] }
+    }
+  }
+}
+function fail(msg) { console.error('test: 203c ' + msg); process.exit(1) }
+function step(n) { if (!steps[n]) fail('missing script step ' + n); return steps[n] }
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-4)))
+}
+for (let n = 1; n <= 9; n++) {
+  if (!/response_ok=1 /.test(step(n).line))
+    fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
+}
+if (lines.some(l => /^info visual_selection action=clear reason=view_update$/.test(l)))
+  fail('view update cleared visual selection')
+one(step(4).visuals,
+  /^info visual_selection action=start source=pointer anchor=\d+,\d+ point=\d+,\d+$/,
+  'step 4 visual drag start')
+one(step(6).visuals,
+  /^info visual_selection action=select source=pointer reason=drag bytes=18 lines=1 truncated=0 text="Fix the parser bug"$/,
+  'step 6 visual drag survived view update and released')
+one(step(8).clips,
+  /^info clipboard action=copy source=key ok=1 bytes=18$/,
+  'step 8 visual copy after second view update')
+one(step(8).visuals,
+  /^info visual_selection action=copy source=key key=A-w ok=1 bytes=18 lines=1 truncated=0 text="Fix the parser bug"$/,
+  'step 8 visual copy log')
+one(step(9).visuals, /^info visual_selection action=clear reason=key$/,
+  'step 9 C-g clears visual selection')
+function readPPM(file) {
+  const d = fs.readFileSync(file)
+  if (d.toString('ascii', 0, 2) !== 'P6') fail('bad PPM magic ' + file)
+  let pos = 3
+  const tok = () => {
+    while (pos < d.length && /\s/.test(String.fromCharCode(d[pos]))) pos++
+    const s = pos
+    while (pos < d.length && !/\s/.test(String.fromCharCode(d[pos]))) pos++
+    return d.toString('ascii', s, pos)
+  }
+  const w = Number(tok()), h = Number(tok()), max = Number(tok())
+  if (max !== 255) fail('bad PPM max ' + file)
+  pos++
+  const data = d.subarray(pos)
+  if (data.length !== w * h * 3) fail('bad PPM payload ' + file)
+  return { w, h, data }
+}
+const ppm = (n) => readPPM(Path.join(stepsDir, 'step-' + String(n).padStart(2, '0') + '.ppm'))
+const base = ppm(2), drag = ppm(4), updated = ppm(5), released = ppm(6),
+      updated2 = ppm(7), cleared = ppm(9)
+if (Buffer.compare(base.data, drag.data) === 0)
+  fail('visual drag did not highlight text')
+for (const [name, im] of [ [ 'view update during drag', updated ],
+                           [ 'release', released ],
+                           [ 'view update after release', updated2 ] ]) {
+  if (Buffer.compare(drag.data, im.data) !== 0)
+    fail(name + ' changed frame (selection highlight lost)')
+}
+if (Buffer.compare(base.data, cleared.data) !== 0)
+  fail('C-g did not restore baseline frame')
+console.log('  visual selection survives view updates (drag/release/copy/PPM) PASS')
 NODE
 
 if grep -Fq "$C203_TOKEN_VALUE" "$C203_DIR"/*.out "$C203_DIR"/*.err \
