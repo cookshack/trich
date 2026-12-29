@@ -4714,6 +4714,8 @@ const ServicePane *host_special_pane_at(Host *h, double lx,
                                                const ServiceView **out_v);
 void host_buffers_status_text(Host *h, char *out, size_t cap,
                                      int log_safe);
+int host_buffers_modeline_label(const Host *h, const ServiceViewEntry *e,
+                                int log_safe, char *out, size_t cap);
 void host_special_close_ui(Host *h, const char *source,
                                   const char *action);
 void host_special_dismiss_active(Host *h, const char *source,

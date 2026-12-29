@@ -5911,7 +5911,14 @@ The log-safe status text is concise: `Buffers`, `Buffers: <redacted>`,
 `Switch to Buffer[: <redacted>]` and `Buffers filter[: <redacted>]`, with
 total/count/selection/scroll/truncation kept in the
 `buffers_status`/`buffers_list` logs; the visible top bar remains clear while
-the prompt/filter input row is drawn inside the Buffers pane. Rows mirror Electron `js/Buf.mjs`'s
+the prompt/filter input row is drawn inside the Buffers pane. The Buffers pane
+modeline title is `Buffers` when unfiltered and `Buffers [filter: <term>]`
+whenever the host filter is non-empty (live while editing and after
+Enter/script filter commit, so a committed filter stays visible after the
+in-pane prompt row closes); prompt-mode `C-x b`/Compare keeps its hidden
+modeline because the prompt row already carries title and term. Log-safe
+`host_modeline` telemetry records `Buffers [filter: <redacted>]` so raw filter
+text never reaches logs. Rows mirror Electron `js/Buf.mjs`'s
 Buffers mode layout in bounded cells: Bred marker emoji (🌊 for shell/output,
 🤖 for Code, blank otherwise), mode icon, mode name (`File`, `Dir`, `Code`,
 `Shell`, `Compile`), buffer name, and path/cwd/session derived only from the

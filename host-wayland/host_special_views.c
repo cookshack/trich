@@ -9869,6 +9869,40 @@ void host_buffers_status_text(Host *h, char *out, size_t cap,
 }
 
 
+/* Modeline title for the Buffers builtin.  A committed or live host filter
+ * stays visible after the in-pane prompt row closes; telemetry uses the
+ * log-safe redacted form so raw filter text never reaches logs.  Returns 0
+ * when e (or the active host special when e is NULL) is not Buffers. */
+int host_buffers_modeline_label(const Host *h, const ServiceViewEntry *e,
+                                int log_safe, char *out, size_t cap) {
+  int is_buffers = 0;
+
+  if (!out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  if (e)
+    is_buffers = host_builtin_entry_kind(e) == HOST_SPECIAL_VIEW_BUFFERS;
+  else if (h)
+    is_buffers = h->special.active &&
+                 h->special.kind == HOST_SPECIAL_VIEW_BUFFERS;
+  if (!is_buffers)
+    return 0;
+  if (h && h->buflist.filter[0]) {
+    if (log_safe)
+      snprintf(out, cap, "Buffers [filter: <redacted>]");
+    else {
+      char safe[HOST_BUFFERS_FILTER_CAP];
+
+      host_buffers_copy_safe(safe, sizeof(safe), h->buflist.filter);
+      snprintf(out, cap, "Buffers [filter: %s]", safe);
+    }
+  }
+  else
+    snprintf(out, cap, "Buffers");
+  return 1;
+}
+
+
 static void host_buffers_close_ui(Host *h, const char *source,
                                   const char *action) {
   HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];

@@ -694,6 +694,21 @@ key Backspace
 buffers status
 key Escape
 buffers status
+buffers open
+key /
+text $BUF_FILTER_145_SECRET
+key Enter
+buffers status
+key f
+key C-u
+key Enter
+buffers status
+key Escape
+buffers open
+buffers filter f03
+buffers filter F03
+buffers status
+key Escape
 SCRIPT
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 50 "$BIN" \
@@ -772,7 +787,10 @@ const expected = [
   'edit:2:key', 'edit:1:key', 'edit:0:key',
   'edit:6:key', 'edit:3:key', 'edit:0:key',
   'cancel:0:key',
-  'open:0:key', 'edit:3:key', 'edit:2:key', 'commit:2:key'
+  'open:0:key', 'edit:3:key', 'edit:2:key', 'commit:2:key',
+  'open:0:key', 'edit:21:key', 'commit:21:key',
+  'open:21:key', 'clear:0:key', 'commit:0:key',
+  'script:3:script', 'script:3:script'
 ]
 if (JSON.stringify(seq) !== JSON.stringify(expected))
   fail('filter event sequence mismatch:\n  got  ' + JSON.stringify(seq) + '\n  want ' + JSON.stringify(expected))
@@ -811,6 +829,26 @@ if (!lines.some(l => /^info host_status text="Buffers: <redacted>"/))
   fail('redacted committed Buffers filter status missing')
 if (!steps.some(l => /command=text <redacted>/.test(l)))
   fail('filter text steps not redacted')
+const modelines = lines.filter(l => l.startsWith('info host_modeline '))
+if (!modelines.some(l => / surface=buffers .* label="Buffers" /.test(l)))
+  fail('unfiltered Buffers modeline label missing')
+if (!modelines.some(l => / surface=buffers .* label="Buffers \[filter: <redacted>\]" /.test(l)))
+  fail('filtered Buffers modeline label missing')
+if (modelines.some(l => / surface=buffers .* label="Buffers \[filter: f0\]" /.test(l)) ||
+    modelines.some(l => / surface=buffers .* label="Buffers \[filter: 03\]" /.test(l)))
+  fail('raw Buffers filter term leaked into modeline log')
+const filterCommitIdx = lines.findIndex(l =>
+  l.startsWith('info buffers_filter ') && / event=commit .* filter_len=2 /.test(l))
+if (filterCommitIdx < 0 ||
+    !lines.slice(filterCommitIdx).some(l =>
+      / surface=buffers .* label="Buffers \[filter: <redacted>\]" /.test(l)))
+  fail('committed Buffers filter term did not stay in modeline')
+const secretCommitIdx = lines.findIndex(l =>
+  l.startsWith('info buffers_filter ') && / event=commit .* filter_len=21 /.test(l))
+if (secretCommitIdx < 0 ||
+    !lines.slice(secretCommitIdx).some(l =>
+      / surface=buffers .* label="Buffers \[filter: <redacted>\]" /.test(l)))
+  fail('secret Buffers modeline redaction missing')
 // PPM changes across the first filter Backspace edit.
 const stepEvents = []
 let bucket = []
@@ -832,6 +870,14 @@ if (!Fs.existsSync(stepFile(typeStep.n)) || !Fs.existsSync(stepFile(bsStep.n)))
   fail('filter step PPM files missing')
 if (Fs.readFileSync(stepFile(typeStep.n)).equals(Fs.readFileSync(stepFile(bsStep.n))))
   fail('filter Backspace did not change rendered PPM')
+const caseSteps = stepEvents.filter(s => s.cmd === 'buffers filter <redacted>')
+if (caseSteps.length < 2) fail('buffers filter case-change steps missing')
+const casePpm0 = stepFile(caseSteps[caseSteps.length - 2].n)
+const casePpm1 = stepFile(caseSteps[caseSteps.length - 1].n)
+if (!Fs.existsSync(casePpm0) || !Fs.existsSync(casePpm1))
+  fail('buffer filter modeline PPM files missing')
+if (Fs.readFileSync(casePpm0).equals(Fs.readFileSync(casePpm1)))
+  fail('Buffers filter term change did not change rendered modeline PPM')
 console.log('  buffers filter/backspace assertions PASS')
 NODE
 check_ppm_ink "$BUF_DIR/filter.ppm" 800 400 100

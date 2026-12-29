@@ -15795,6 +15795,10 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
 
           snprintf(ml_label, sizeof(ml_label), "%s", ul ? ul : "");
         }
+        else if (ae && host_buffers_modeline_label(h, ae, 0, ml_label,
+                                                  sizeof(ml_label))) {
+          /* Buffers modeline carries the live/committed filter term. */
+        }
         else if (ae && ae->has_builtin && ae->builtin_surface &&
             strcmp(ae->builtin_surface, "vc") == 0)
           host_vc_modeline_label(h, p, ml_label, sizeof(ml_label));
@@ -18587,7 +18591,11 @@ static void host_log_modeline(Host *h) {
                                                           : ""));
             size_t lu;
 
-            if (qe && qe->has_builtin && qe->builtin_surface &&
+            if (qe && host_buffers_modeline_label(h, qe, 1, labeltext,
+                                                  sizeof(labeltext))) {
+              /* telemetry keeps the filter term redacted */
+            }
+            else if (qe && qe->has_builtin && qe->builtin_surface &&
                 strcmp(qe->builtin_surface, "vc") == 0)
               host_vc_modeline_label(h, q, labeltext, sizeof(labeltext));
             else if (qe && qe->has_builtin && qe->builtin_surface &&
@@ -18649,6 +18657,10 @@ static void host_log_modeline(Host *h) {
 
         if (ul)
           snprintf(labeltext, sizeof(labeltext), "%s", ul);
+        else if (host_buffers_modeline_label(h, NULL, 1, labeltext,
+                                             sizeof(labeltext))) {
+          /* local Buffers fallback keeps filter term redacted */
+        }
         else
           host_modeline_label(&mi, nm, labeltext, sizeof(labeltext));
         host_log_modeline_line("service", "-", vbuf[0] ? vbuf : "-", &mi,
@@ -18690,6 +18702,10 @@ static void host_log_modeline(Host *h) {
 
       if (ul)
         snprintf(labeltext, sizeof(labeltext), "%s", ul);
+      else if (host_buffers_modeline_label(h, NULL, 1, labeltext,
+                                           sizeof(labeltext))) {
+        /* legacy local Buffers keeps filter term redacted */
+      }
       else
         host_modeline_label(&mi, nm ? nm : "", labeltext, sizeof(labeltext));
       host_log_modeline_line(host_test_buf_active(h) ? "testbuf" : "core",
@@ -19605,6 +19621,22 @@ uint64_t host_view_visual_hash(const Host *h) {
         ph = host_visual_hash_str(ph, pmi.output_status_text);
         ph = host_visual_hash_str(ph, pmi.output_modeline);
       }
+    }
+    {
+      char bmlabel[256];
+
+      if (ae && host_buffers_modeline_label(h, ae, 0, bmlabel,
+                                            sizeof(bmlabel))) {
+        ph = host_visual_hash_i64(ph, 1);
+        ph = host_visual_hash_str(ph, bmlabel);
+        ph = host_visual_hash_str(ph, h->buflist.filter);
+        ph = host_visual_hash_i64(ph, h->buflist.filter_edit);
+        ph = host_visual_hash_i64(ph, h->buflist.prompt_mode);
+        ph = host_visual_hash_i64(ph, h->buflist.selection);
+        ph = host_visual_hash_i64(ph, h->buflist.scroll);
+      }
+      else
+        ph = host_visual_hash_i64(ph, 0);
     }
     ph = host_visual_hash_i64(ph, pfocused);
     ph = host_visual_hash_i64(ph, host_pane_modeline_rows(h, p));
@@ -20704,6 +20736,22 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
       }
       pbase = host_visual_hash_str(pbase, dirtext);
     }
+    {
+      char bmlabel[256];
+
+      if (ae && host_buffers_modeline_label(h, ae, 0, bmlabel,
+                                            sizeof(bmlabel))) {
+        pbase = host_visual_hash_i64(pbase, 1);
+        pbase = host_visual_hash_str(pbase, bmlabel);
+        pbase = host_visual_hash_str(pbase, h->buflist.filter);
+        pbase = host_visual_hash_i64(pbase, h->buflist.filter_edit);
+        pbase = host_visual_hash_i64(pbase, h->buflist.prompt_mode);
+        pbase = host_visual_hash_i64(pbase, h->buflist.selection);
+        pbase = host_visual_hash_i64(pbase, h->buflist.scroll);
+      }
+      else
+        pbase = host_visual_hash_i64(pbase, 0);
+    }
     memset(&out_fg, 0, sizeof(out_fg));
     out_fg_ok = host_output_footer_pane_geom(h, v, p, x0, y0, x1, y1,
                                              &out_fg);
@@ -21633,6 +21681,10 @@ void render_buffer(Host *h, ShmBuffer *b) {
         const char *ul = host_utility_modeline_label(h, NULL);
 
         snprintf(ml_label, sizeof(ml_label), "%s", ul ? ul : "");
+      }
+      else if (host_buffers_modeline_label(h, NULL, 0, ml_label,
+                                           sizeof(ml_label))) {
+        /* local Buffers modeline carries the live/committed filter term */
       }
       else if (host_vc_active(h))
         host_vc_modeline_label(h, NULL, ml_label, sizeof(ml_label));

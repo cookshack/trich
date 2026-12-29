@@ -1980,9 +1980,14 @@ static void test_prompt_panel_geom(void) {
 
 static void test_buffers_filter_key_status(void) {
   Host h;
+  ServiceViewEntry e;
   char out[128];
 
   memset(&h, 0, sizeof(h));
+  memset(&e, 0, sizeof(e));
+  e.has_builtin = 1;
+  e.kind = "builtin";
+  e.builtin_surface = "buffers";
   h.special.active = 1;
   h.special.kind = HOST_SPECIAL_VIEW_BUFFERS;
   h.buflist.filter_edit = 1;
@@ -2017,6 +2022,33 @@ static void test_buffers_filter_key_status(void) {
   h.buflist.filter[0] = '\0';
   host_buffers_status_text(&h, out, sizeof(out), 0);
   CHECK_STR(out, "Buffers", "unfiltered Buffers status");
+  CHECK_INT(host_buffers_modeline_label(&h, &e, 0, out, sizeof(out)), 1,
+            "Buffers modeline helper recognizes builtin");
+  CHECK_STR(out, "Buffers", "unfiltered Buffers modeline label");
+  snprintf(h.buflist.filter, sizeof(h.buflist.filter), "%s", "f0");
+  CHECK_INT(host_buffers_modeline_label(&h, &e, 0, out, sizeof(out)), 1,
+            "filtered Buffers modeline helper");
+  CHECK_STR(out, "Buffers [filter: f0]", "visible Buffers filter modeline label");
+  CHECK_INT(host_buffers_modeline_label(&h, &e, 1, out, sizeof(out)), 1,
+            "log-safe Buffers modeline helper");
+  CHECK_STR(out, "Buffers [filter: <redacted>]",
+            "redacted Buffers filter modeline label");
+  CHECK_INT(host_buffers_modeline_label(&h, NULL, 0, out, sizeof(out)), 1,
+            "local Buffers modeline fallback");
+  CHECK_STR(out, "Buffers [filter: f0]",
+            "local Buffers filter modeline label");
+  snprintf(h.buflist.filter, sizeof(h.buflist.filter), "%s", "a\tb\nc");
+  host_buffers_modeline_label(&h, &e, 0, out, sizeof(out));
+  CHECK_STR(out, "Buffers [filter: a b c]",
+            "sanitized Buffers filter modeline label");
+  snprintf(h.buflist.filter, sizeof(h.buflist.filter), "%s", "caf\xc3\xa9");
+  host_buffers_modeline_label(&h, &e, 0, out, sizeof(out));
+  CHECK_STR(out, "Buffers [filter: caf\xc3\xa9]",
+            "UTF-8 Buffers filter modeline label");
+  e.builtin_surface = "about";
+  CHECK_INT(host_buffers_modeline_label(&h, &e, 0, out, sizeof(out)), 0,
+            "non-Buffers builtin has no Buffers modeline label");
+  CHECK_STR(out, "", "non-Buffers modeline label stays empty");
 }
 
 static void test_describe_key_prompt_status(void) {
