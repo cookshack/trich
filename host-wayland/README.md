@@ -5934,11 +5934,11 @@ modeline title is `Buffers` when unfiltered and `Buffers: <term>` whenever the
 host filter is non-empty or inline editing is active (`Buffers: ` while the
 edit is empty); while editing there is no separate `Filter:` prompt row, so the
 list does not shift, and the inline cursor follows the term in the modeline.
-The editing modeline row uses the shared prompt input fill
-(`host_prompt_panel_input_fill`, the `prompt_bg`-based fill used by other
-prompt inputs) instead of `status_bg`; committed filters return to the normal
-modeline fill while keeping the term in the palette accent (`prompt_border`).
-Prompt-mode `C-x b`/Compare
+The modeline row itself keeps `status_bg`; only the input field after
+`Buffers:` uses the shared prompt input fill (`host_prompt_panel_input_fill`,
+the `prompt_bg`-based fill used by other prompt inputs) up to the right-side
+close control. Committed filters keep the normal modeline fill and the term in
+the palette accent (`prompt_border`). Prompt-mode `C-x b`/Compare
 keeps its hidden modeline and in-pane prompt row because that row already
 carries title and term. Log-safe `host_modeline` telemetry records
 `Buffers: <redacted>` (or `Buffers:` for an empty edit) so raw filter text

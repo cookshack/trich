@@ -6563,12 +6563,30 @@ void host_draw_modeline_row_accent(Host *h, ShmBuffer *b,
     return;
   pal = host_palette(h);
   s = h->scale > 0 ? h->scale : 1;
-  bg = input_fill ? host_prompt_panel_input_fill(pal) : pal->status_bg;
+  bg = pal->status_bg;
   /* Bred parity (todo 165): the modeline row is a uniform fill across the
    * pane width/height with no 1px bottom border strip; focus is conveyed by
-   * the emphasis text/icon colour.  Inline Buffers filter editing swaps the
-   * fill to the shared prompt input fill so it matches other inputs. */
+   * the emphasis text/icon colour.  Inline Buffers filter editing paints only
+   * the input field after "Buffers:" with the shared prompt input fill. */
   buf_fill_color(b, g->pane_x0, g->row_y0, g->pane_x1, g->row_y1, bg);
+  if (input_fill && label && accent_at > 0 &&
+      (size_t)accent_at <= strlen(label)) {
+    double cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
+    int field_cols = display_width_segment(label, (size_t)accent_at, NULL);
+    int field_x0;
+    int field_x1 = g->text_x1;
+    int field_y0 = g->row_y0 + 2 * s;
+    int field_y1 = g->row_y1 - 2 * s;
+
+    if (label[accent_at - 1] == ' ' && field_cols > 0)
+      field_cols--;
+    field_x0 = g->text_x + (int)llround((double)field_cols * cw);
+    if (field_x0 < g->text_x)
+      field_x0 = g->text_x;
+    if (field_x1 > field_x0 && field_y1 > field_y0)
+      buf_fill_color(b, field_x0, field_y0, field_x1, field_y1,
+                     host_prompt_panel_input_fill(pal));
+  }
   fg = focused ? pal->text_emph : pal->text_primary;
   icon_color = focused ? pal->text_emph : pal->text_primary;
   if (mi && mi->valid) {

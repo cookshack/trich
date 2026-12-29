@@ -964,8 +964,8 @@ for (let y = modelineY0; y < modelineY1; y++) {
 }
 if (modelineCursor <= 0)
   fail('inline Buffers filter cursor missing from modeline PPM')
-if (simInputFill <= 0 || simInputFill <= simStatusBg || openInputFill !== 0)
-  fail('inline Buffers filter input background does not use prompt input fill: ' +
+if (simInputFill <= 0 || simStatusBg <= 0 || openInputFill !== 0)
+  fail('inline Buffers filter input background is not limited to the field: ' +
        'edit=' + simInputFill + ' statusBg=' + simStatusBg +
        ' open=' + openInputFill)
 const vp = lines.find(l => /^info viewport cols=\d+ rows=\d+/.test(l))
