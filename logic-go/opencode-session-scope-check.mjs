@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
-// M8 opencode session discovery scope, explicit attach and diagnostics checks:
-// - --opencode-import-limit N bounds automatic fresh discovery/import
-//   deterministically (main-first/time) and 0 disables discovery/import;
-// - restored session IDs still reattach regardless of the import limit;
+// M8 opencode session scope, explicit attach/list and diagnostics checks:
+// - fresh stored sessions are never auto-imported as Code buffers;
+// - restored session IDs still reattach;
+// - code-session action:"list" returns stored sessions without opening views;
 // - code-session action:"attach" fetches metadata/history/permissions/forms/
 //   questions, creates/focuses one view idempotently, and reports
 //   seq/audit/publish and structured errors with no mutation;
@@ -456,59 +456,9 @@ function sessionList(sessions, work) {
 }
 
 /* ------------------------------------------------------------------------- */
-/* 1. Bounded discovery/import limit                                          */
+/* 1. No automatic import + explicit attach                                   */
 
-async function testImportLimit(tempRoot) {
-  const work = makeWork(tempRoot, 'limit-work')
-  const sessions = sessionList([
-    { id: 'ses_a', title: 'A', agent: 'build', time: { created: 30 } },
-    { id: 'ses_b', title: 'B', agent: 'build', time: { created: 10 } },
-    { id: 'ses_c', title: 'C', agent: 'build', time: { created: 20 } },
-    { id: 'ses_child1', title: 'Child 1', agent: 'explore', parentID: 'ses_b',
-      time: { created: 1 } },
-    { id: 'ses_child2', title: 'Child 2', agent: 'explore', parentID: 'ses_a',
-      time: { created: 2 } },
-  ], work)
-  const histories = {
-    ses_a: [ { id: 'msg_a1', type: 'user', sessionID: 'ses_a',
-      time: { created: 100 }, payload: { text: 'old history A' } } ],
-  }
-  const mock = await startMock({ sessions, histories })
-  const svc = await openService(work, [
-    '--opencode-url', mock.base, '--opencode-import-limit', '3',
-  ], { contextId: 'ctx-limit' })
-
-  try {
-    const got = await waitDiag(svc, d =>
-      d.sessions_imported === 3 && d.sessions_discovered === 5 &&
-      d.sessions_skipped === 2 && d.import_limit === 3,
-    'import limit diagnostics')
-    const view = (await svc.request('view')).view
-    const ids = view.domain.sessions.map(s => s.id)
-
-    expectEqual(ids, [ 'ses_b', 'ses_c', 'ses_a' ],
-      'import limit deterministic main-first/time order')
-    check(view.views.filter(v => v.kind === 'external-stream').length === 3 &&
-      findExternalView(view, 'ses_child1') == null &&
-      findExternalView(view, 'ses_child2') == null,
-      'import limit imported wrong count: ' + JSON.stringify(ids))
-    check(mock.requests.some(r => r.method === 'GET' && r.path === '/api/session' &&
-      r.query.includes('limit=3')),
-      'discovery did not request bounded limit query')
-    check(got.st.adapter_diagnostics.state === 'ok' &&
-      got.st.adapter_sessions_imported === 3 &&
-      Array.isArray(got.st.adapters) && got.st.adapters.length === 1,
-      'lifecycle status diagnostics mismatch: ' + JSON.stringify(got.st).slice(0, 500))
-    await closeService(svc)
-    console.log('opencode-session-scope-check: PASS import limit N exact/deterministic/diagnostics')
-  }
-  finally {
-    await closeService(svc)
-    await mock.close()
-  }
-}
-
-async function testImportLimitZeroAndAttach(tempRoot) {
+async function testNoAutoImportAndAttach(tempRoot) {
   const work = makeWork(tempRoot, 'zero-work')
   const sessions = sessionList([
     { id: 'ses_a', title: 'Alpha', agent: 'build', time: { created: 10 } },
@@ -535,23 +485,22 @@ async function testImportLimitZeroAndAttach(tempRoot) {
   }
   const mock = await startMock({ sessions, histories, permissions, forms, questions })
   const svc = await openService(work, [
-    '--opencode-url', mock.base, '--opencode-import-limit', '0',
+    '--opencode-url', mock.base,
   ], { contextId: 'ctx-zero' })
   const reqStart = mock.requests.length
 
   try {
-    await waitUntil(() => mock.sseConnected, 'limit 0 SSE connected', 3000, 10)
+    await waitUntil(() => mock.sseConnected, 'no-auto-import SSE connected', 3000, 10)
     await sleep(120)
     const state0 = await svc.request('state')
 
     check(state0.ok === true && state0.view.views.length === 0 &&
       state0.view.domain.sessions.length === 0,
-      'limit 0 imported sessions: ' + JSON.stringify(state0.view).slice(0, 400))
+      'auto-imported sessions: ' + JSON.stringify(state0.view).slice(0, 400))
     check(mock.requests.slice(reqStart).every(r => r.path !== '/api/session'),
-      'limit 0 issued automatic discovery request')
-    const got = await waitDiag(svc, d => d.import_limit === 0 &&
-      d.sessions_imported === 0 && d.sessions_discovered === 0 &&
-      d.sessions_skipped === 0, 'limit 0 diagnostics')
+      'service issued automatic discovery request')
+    const got = await waitDiag(svc, d => d.state === 'ok' &&
+      d.sse_state === 'connected', 'no-auto-import diagnostics')
     const before = await svc.request('state')
     const attached = await svc.request('code-session', {
       action: 'attach', session: 'ses_a', base_seq: before.seq,
@@ -564,7 +513,7 @@ async function testImportLimitZeroAndAttach(tempRoot) {
       attached.view.active_view === attached.view_id &&
       attached.view.layout.focus === attached.view_id &&
       attached.adapter === 'http-opencode' && attached.action === 'session.attach',
-      'limit 0 explicit attach mismatch: ' + JSON.stringify(attached).slice(0, 600))
+      'explicit attach mismatch: ' + JSON.stringify(attached).slice(0, 600))
     check(attached.audit && attached.audit.source === 'agent' &&
       attached.audit.actor === 'scope-attach',
       'attach audit metadata missing: ' + JSON.stringify(attached.audit))
@@ -668,11 +617,11 @@ async function testImportLimitZeroAndAttach(tempRoot) {
       findExternalViews(refocus.view, 'ses_a').length === 1 &&
       refocus.seq === f.seq + 1,
       'attach did not focus existing idempotently: ' + JSON.stringify(refocus).slice(0, 500))
-    check(got.d.import_limit === 0 &&
+    check(got.d.state === 'ok' &&
       findExternalView(afterAttach.view, 'ses_extra') == null,
-      'limit 0 diagnostics/import state mismatch')
+      'no-auto-import diagnostics/state mismatch')
     await closeService(svc)
-    console.log('opencode-session-scope-check: PASS limit 0 disables import + explicit attach/idempotent/focus/seq/audit/errors')
+    console.log('opencode-session-scope-check: PASS no auto-import + explicit attach/idempotent/focus/seq/audit/errors')
   }
   finally {
     await closeService(svc)
@@ -681,9 +630,9 @@ async function testImportLimitZeroAndAttach(tempRoot) {
 }
 
 /* ------------------------------------------------------------------------- */
-/* 2. Restore ignores import limit                                           */
+/* 2. Restore reattaches independently of auto-import                        */
 
-async function testRestoreBeyondLimit(tempRoot) {
+async function testRestoreReattach(tempRoot) {
   const work = makeWork(tempRoot, 'restore-work')
   const restoreFile = Path.join(tempRoot, 'restore.json')
   const sessions = sessionList([
@@ -695,30 +644,34 @@ async function testRestoreBeyondLimit(tempRoot) {
   }
   const mock = await startMock({ sessions, histories })
   let svc = await openService(work, [
-    '--opencode-url', mock.base, '--opencode-import-limit', '10',
+    '--opencode-url', mock.base,
     '--restore-file', restoreFile,
   ], { contextId: 'ctx-restore-a' })
 
   try {
-    await waitUntil(async () => {
-      const r = await svc.request('view')
+    const st0 = await svc.request('state')
+    const attached = await svc.request('code-session', {
+      action: 'attach', session: 'ses_restore', base_seq: st0.seq,
+    })
 
-      return r.ok && findExternalView(r.view, 'ses_restore') != null &&
-        findExternalView(r.view, 'ses_restore').external.parts.length > 0
-    }, 'initial restore session import', 4000, 15)
+    check(attached.ok === true && attached.session_id === 'ses_restore' &&
+      attached.view.views.some(v => v.external &&
+        v.external.session_id === 'ses_restore' &&
+        v.external.parts.length > 0),
+      'initial explicit attach failed: ' + JSON.stringify(attached).slice(0, 400))
     const saved = await svc.request('restore-save')
 
     check(saved.ok === true && Fs.existsSync(restoreFile),
       'restore-save failed: ' + JSON.stringify(saved).slice(0, 300))
     await closeService(svc)
     svc = null
-    // Add another session that auto discovery would import if limit 0 did not disable it.
+    // Add another stored session that must not be auto-imported.
     mock.setSessions(sessionList([
       { id: 'ses_restore', title: 'Restore Me', agent: 'build', time: { created: 10 } },
       { id: 'ses_other', title: 'Other', agent: 'build', time: { created: 5 } },
     ], work))
     svc = await openService(work, [
-      '--opencode-url', mock.base, '--opencode-import-limit', '0',
+      '--opencode-url', mock.base,
       '--restore-file', restoreFile,
     ], { contextId: 'ctx-restore-a' })
     const view = await waitUntil(async () => {
@@ -732,18 +685,18 @@ async function testRestoreBeyondLimit(tempRoot) {
         v.external.parts.some(p => p.text === 'restored history'))
         return r.view
       return null
-    }, 'restored session attach with import limit 0', 5000, 15)
+    }, 'restored session attach', 5000, 15)
 
     check(findExternalViews(view, 'ses_restore').length === 1 &&
       findExternalView(view, 'ses_other') == null,
-      'restore/limit 0 view mismatch: ' +
+      'restore view mismatch: ' +
         JSON.stringify(view.domain.sessions).slice(0, 400))
     const got = await adapterDiag(svc)
 
-    check(got && got.d.import_limit === 0 && got.d.sessions_imported === 0,
-      'restore diagnostics import_limit mismatch: ' + JSON.stringify(got && got.d))
+    check(got && typeof got.d.state === 'string',
+      'restore diagnostics mismatch: ' + JSON.stringify(got && got.d))
     await closeService(svc)
-    console.log('opencode-session-scope-check: PASS restored sessions still attach with import limit 0')
+    console.log('opencode-session-scope-check: PASS restored sessions still attach without auto-import')
   }
   finally {
     await closeService(svc)
@@ -800,7 +753,7 @@ async function testFixtureAttach(tempRoot) {
       { id: 'fix_b', name: 'Fix B', fixture: emptyFixture, sessions: [ 'ses_fix_extra' ] },
     ] }), 'utf8')
     svc = await openService(work, [
-      '--opencode-adapters', manifest, '--opencode-import-limit', '4',
+      '--opencode-adapters', manifest,
     ], { contextId: 'ctx-fixture-manifest' })
     const st0 = await svc.request('state')
     const wrong = await svc.request('code-session', {
@@ -839,13 +792,8 @@ async function testFixtureAttach(tempRoot) {
       status.adapters.length === 2 &&
       status.adapters.every(a => typeof a.state === 'string' &&
         typeof a.last_error === 'string' &&
-        typeof a.sessions_discovered === 'number' &&
-        typeof a.sessions_imported === 'number' &&
-        typeof a.sessions_skipped === 'number' &&
-        typeof a.import_limit === 'number' &&
         typeof a.sse_state === 'string' &&
         typeof a.sse_reconnects === 'number') &&
-      status.adapters.find(a => a.id === 'fix_b').import_limit === 4 &&
       status.adapters.find(a => a.id === 'fix_b').state === 'ok',
       'fixture manifest lifecycle diagnostics mismatch: ' +
         JSON.stringify(status.adapters).slice(0, 600))
@@ -858,10 +806,10 @@ async function testFixtureAttach(tempRoot) {
 }
 
 /* ------------------------------------------------------------------------- */
-/* 4. Manifest HTTP import limit passthrough                                */
+/* 4. Manifest HTTP adapter does not auto-import stored sessions             */
 
-async function runManifestImportLimit(tempRoot) {
-  const work = makeWork(tempRoot, 'manifest-limit-work')
+async function testManifestNoAutoImport(tempRoot) {
+  const work = makeWork(tempRoot, 'manifest-work')
   const manifest = Path.join(tempRoot, 'http-adapters.json')
   const sessions = sessionList([
     { id: 'ses_m1', title: 'M1', agent: 'build', time: { created: 1 } },
@@ -869,32 +817,39 @@ async function runManifestImportLimit(tempRoot) {
     { id: 'ses_m3', title: 'M3', agent: 'build', time: { created: 3 } },
   ], work)
   const mock = await startMock({ sessions })
+  const reqStart = mock.requests.length
 
   Fs.writeFileSync(manifest, JSON.stringify({ adapters: [
     { id: 'http_m', name: 'HTTP M', url: mock.base },
   ] }), 'utf8')
   const svc = await openService(work, [
-    '--opencode-adapters', manifest, '--opencode-import-limit', '1',
-  ], { contextId: 'ctx-manifest-limit' })
+    '--opencode-adapters', manifest,
+  ], { contextId: 'ctx-manifest' })
 
   try {
-    const view = await waitUntil(async () => {
-      const r = await svc.request('view')
+    await waitUntil(() => mock.sseConnected, 'manifest SSE connected', 3000, 10)
+    await sleep(100)
+    const before = await svc.request('view')
 
-      return r.ok && r.view.domain.sessions.length === 1 &&
-        r.view.domain.sessions[ 0 ].id === 'ses_m1' ? r.view : null
-    }, 'manifest HTTP limit 1 import', 4000, 15)
-    const got = await waitDiag(svc, d => d.import_limit === 1 &&
-      d.sessions_discovered === 3 && d.sessions_imported === 1 &&
-      d.sessions_skipped === 2, 'manifest HTTP diagnostics')
+    check(before.ok === true && before.view.domain.sessions.length === 0 &&
+      before.view.views.length === 0,
+      'manifest auto-imported sessions: ' + JSON.stringify(before.view.domain.sessions))
+    check(mock.requests.slice(reqStart).every(r => r.path !== '/api/session'),
+      'manifest issued automatic discovery request')
+    const listed = await svc.request('code-session', { action: 'list' })
 
-    check(findExternalViews(view, 'ses_m1', 'http_m').length === 1 &&
-      findExternalView(view, 'ses_m2') == null &&
-      got.st.adapters[ 0 ].import_limit === 1,
-      'manifest HTTP import limit passthrough mismatch: ' +
-        JSON.stringify({ sessions: view.domain.sessions, d: got.d }).slice(0, 500))
+    check(listed.ok === true && listed.sessions.length === 3 &&
+      listed.sessions.every(x => x.closed === true) &&
+      listed.sessions.map(x => x.id).sort().join(',') === 'ses_m1,ses_m2,ses_m3' &&
+      mock.requests.some(r => r.method === 'GET' && r.path === '/api/session'),
+      'manifest explicit list mismatch: ' + JSON.stringify(listed).slice(0, 500))
+    const after = await svc.request('view')
+
+    check(after.view.domain.sessions.length === 0 &&
+      after.view.views.length === 0,
+      'manifest list opened views')
     await closeService(svc)
-    console.log('opencode-session-scope-check: PASS manifest HTTP import limit passthrough')
+    console.log('opencode-session-scope-check: PASS manifest no auto-import + explicit list')
   }
   finally {
     await closeService(svc)
@@ -909,7 +864,7 @@ async function testAttachGates(tempRoot) {
   const work = makeWork(tempRoot, 'gates-work')
   const mock = await startMock({ sessions: [] })
   let svc = await openService(work, [
-    '--opencode-url', mock.base, '--opencode-import-limit', '0',
+    '--opencode-url', mock.base,
   ], { role: 'read-only', contextId: 'ctx-readonly' })
 
   try {
@@ -951,7 +906,6 @@ async function testAttachGates(tempRoot) {
 /* 6. Discovery/SSE error diagnostics + redaction                            */
 
 async function testDiagnosticsRedaction(tempRoot) {
-  const work = makeWork(tempRoot, 'diag-work')
   const password = 'scope-diag-secret-pass-9921'
   const rawPair = 'opencode:' + password
   const authB64 = Buffer.from(rawPair).toString('base64')
@@ -960,66 +914,20 @@ async function testDiagnosticsRedaction(tempRoot) {
     password, authB64, authHeader, rawPair,
     'URLPASS_LEAK', 'LEAK_BEARER',
   ]
-  const restoreFile = Path.join(tempRoot, 'diag-restore.json')
-  const sessions = sessionList([
-    { id: 'ses_diag', title: 'Diag', agent: 'build', time: { created: 1 } },
-  ], work)
-  let mock = await startMock({
-    sessions,
-    discoveryMode: '401',
-    leakError: true,
-    sseMode: 'ok',
-  })
-  let svc = await openService(work, [
-    '--opencode-url', mock.base,
-    '--opencode-token-env', 'SCOPE_DIAG_AUTH',
-    '--opencode-import-limit', '100',
-    '--restore-file', restoreFile,
+  // Network failure: sanitized last_error and no URL/token leak.
+  const deadBase = await closedPortBase()
+  const netWork = makeWork(tempRoot, 'net-work')
+  const netSecrets = [ password, authB64, authHeader, rawPair ]
+  let svc = await openService(netWork, [
+    '--opencode-url', deadBase,
+    '--opencode-token-env', 'SCOPE_NET_AUTH',
   ], {
-    contextId: 'ctx-diag-401',
-    env: { SCOPE_DIAG_AUTH: rawPair },
+    contextId: 'ctx-diag-net',
+    env: { SCOPE_NET_AUTH: rawPair },
   })
 
   try {
-    const got = await waitDiag(svc, d => d.state === 'error' &&
-      String(d.last_error).includes('HTTP 401') &&
-      String(d.last_error).includes('[redacted]') &&
-      d.sse_state === 'connected',
-    '401 discovery diagnostics', 5000)
-    const statusText = JSON.stringify(got.st) + JSON.stringify(got.d)
-
-    assertNoSecrets(statusText, secrets.concat([ mock.base ]),
-      '401 diagnostics/status')
-    check(got.d.sse_state === 'connected' &&
-      got.d.import_limit === 100 &&
-      got.d.sessions_imported === 0,
-      '401 diagnostics fields mismatch: ' + JSON.stringify(got.d))
-    assertNoSecrets(svc.s.stderr, secrets.concat([ mock.base ]), '401 stderr')
-    const saved = await svc.request('restore-save')
-
-    check(saved.ok === true, '401 restore-save failed: ' + JSON.stringify(saved).slice(0, 300))
-    const restoreText = Fs.readFileSync(restoreFile, 'utf8')
-
-    assertNoSecrets(restoreText, secrets.concat([ mock.base ]), '401 restore')
-    await closeService(svc)
-    svc = null
-    await mock.close()
-    mock = null
-
-    // Network failure: sanitized last_error and no URL/token leak.
-    const deadBase = await closedPortBase()
-    const netWork = makeWork(tempRoot, 'net-work')
-    const netSecrets = [ password, authB64, authHeader, rawPair ]
-
-    svc = await openService(netWork, [
-      '--opencode-url', deadBase,
-      '--opencode-token-env', 'SCOPE_NET_AUTH',
-      '--opencode-import-limit', '100',
-    ], {
-      contextId: 'ctx-diag-net',
-      env: { SCOPE_NET_AUTH: rawPair },
-    })
-    const net = await waitDiag(svc, d => d.state === 'error' &&
+    const net = await waitDiag(svc, d => d.state === 'degraded' &&
       String(d.last_error).includes('request failed') &&
       String(d.last_error).includes('[redacted]'),
     'network failure diagnostics', 5000)
@@ -1030,7 +938,7 @@ async function testDiagnosticsRedaction(tempRoot) {
     await closeService(svc)
     svc = null
 
-    // SSE failure with successful discovery: degraded state + reconnect count.
+    // SSE failure: degraded state + reconnect count, redacted.
     const sseWork = makeWork(tempRoot, 'sse-work')
     const sseMock = await startMock({ sessions: [], sseMode: '500' })
 
@@ -1038,7 +946,6 @@ async function testDiagnosticsRedaction(tempRoot) {
       svc = await openService(sseWork, [
         '--opencode-url', sseMock.base,
         '--opencode-token-env', 'SCOPE_SSE_AUTH',
-        '--opencode-import-limit', '100',
       ], {
         contextId: 'ctx-diag-sse',
         env: { SCOPE_SSE_AUTH: rawPair },
@@ -1053,53 +960,32 @@ async function testDiagnosticsRedaction(tempRoot) {
         'SSE diagnostics')
       assertNoSecrets(svc.s.stderr, netSecrets.concat([ sseMock.base ]),
         'SSE stderr')
-      check(sse.d.import_limit === 100 && sse.d.sessions_discovered === 0 &&
-        sse.d.sessions_imported === 0,
-        'SSE diagnostics discovery counts mismatch')
+      check(sse.d.sse_state === 'reconnecting' && sse.d.sse_reconnects >= 1,
+        'SSE diagnostics fields mismatch')
       await closeService(svc)
       svc = null
     }
     finally {
       await sseMock.close()
     }
-    console.log('opencode-session-scope-check: PASS discovery/network/SSE diagnostics redacted')
+    console.log('opencode-session-scope-check: PASS network/SSE diagnostics redacted')
   }
   finally {
     await closeService(svc)
-    if (mock)
-      await mock.close()
   }
-}
-
-function testImportLimitValidation() {
-  for (const bad of [ '-1', 'abc', '1001' ]) {
-    const r = spawnSync(binary, [
-      '--protocol', 'stdio', '--protocol-version', '1',
-      '--opencode-import-limit', bad,
-    ], { encoding: 'utf8' })
-
-    check(r.status === 2 &&
-      String(r.stderr).includes('--opencode-import-limit') &&
-      String(r.stderr).includes('between 0 and 1000'),
-      'invalid --opencode-import-limit ' + bad + ' not rejected: ' +
-        'status=' + r.status + ' stderr=' + r.stderr)
-  }
-  console.log('opencode-session-scope-check: PASS import limit validation')
 }
 
 async function main() {
   const root = tempRoot('main')
 
   try {
-    testImportLimitValidation()
-    await testImportLimit(root)
-    await testImportLimitZeroAndAttach(root)
-    await testRestoreBeyondLimit(root)
+    await testNoAutoImportAndAttach(root)
+    await testRestoreReattach(root)
     await testFixtureAttach(root)
-    await runManifestImportLimit(root)
+    await testManifestNoAutoImport(root)
     await testAttachGates(root)
     await testDiagnosticsRedaction(root)
-    console.log('opencode-session-scope-check: PASS all discovery scope/attach/diagnostics checks')
+    console.log('opencode-session-scope-check: PASS all session scope/list/attach/diagnostics checks')
   }
   finally {
     Fs.rmSync(root, { recursive: true, force: true })

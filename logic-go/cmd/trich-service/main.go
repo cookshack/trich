@@ -28,7 +28,6 @@ func usage(out *os.File, argv0 string) {
 			"              [--opencode-reattach-timeout MS]\n"+
 			"              [--opencode-fixture FILE | --opencode-url URL [--opencode-token-env VAR]\n"+
 			"               | --opencode-adapters FILE]\n"+
-			"              [--opencode-import-limit N]\n"+
 			"              [--opencode-supervisor PATH] [--opencode-runtime-kind auto|docker|podman]\n"+
 			"              [--opencode-image NAME] [--opencode-mounts-extra FILE]\n"+
 			"              [--opencode-container-timeout-ms N] [--opencode-mounts-fixture FILE]\n"+
@@ -79,10 +78,6 @@ func usage(out *os.File, argv0 string) {
 			"be http/https URLs with a host and no userinfo, query string or fragment;\n"+
 			"auth belongs in --opencode-token-env/token_env. Cannot be combined with the\n"+
 			"single-adapter opencode flags.\n"+
-			"--opencode-import-limit N bounds automatic fresh session discovery/import\n"+
-			"(default 0 disables automatic discovery/import so stored sessions are not\n"+
-			"opened as Code buffers at startup; explicit restore and code-session\n"+
-			"attach/list are not limited).\n"+
 			"--opencode-supervisor PATH selects the trich-opencode supervisor (or env\n"+
 			"TRICH_OPENCODE_SUPERVISOR / sibling ../bin/trich-opencode / PATH). Per-buffer\n"+
 			"Code containers use loopback HTTP auth read from the 0600 password file;\n"+
@@ -120,12 +115,10 @@ func protocolMain(args []string, defaultVersion int) int {
 	procOpts := logic.DefaultProcessesOptions()
 	procFlagsSet := false
 	containerFlagsSet := false
-	importLimitSet := false
 	ocOpts := logic.OpenCodeAdapterOptions{
 		RuntimeKind:        "auto",
 		Image:              "trich-code",
 		ContainerTimeoutMs: logic.DefaultContainerTimeoutMs,
-		ImportLimit:        logic.DefaultOpenCodeImportLimit,
 	}
 	if len(args) < 3 {
 		fmt.Fprintf(os.Stderr, "trich-slice: %s needs a transport\n", args[1])
@@ -265,19 +258,6 @@ func protocolMain(args []string, defaultVersion int) int {
 				return 2
 			}
 			ocOpts.ManifestPath = args[i+1]
-			i++
-		case "--opencode-import-limit":
-			if !needValue(i, args[i]) {
-				return 2
-			}
-			n, err := strconv.Atoi(args[i+1])
-			if err != nil || n < 0 || n > logic.MaxOpenCodeImportLimit {
-				fmt.Fprintf(os.Stderr, "trich-slice: --opencode-import-limit must be an integer between 0 and %d\n", logic.MaxOpenCodeImportLimit)
-				return 2
-			}
-			ocOpts.ImportLimit = n
-			ocOpts.ImportLimitSet = true
-			importLimitSet = true
 			i++
 		case "--opencode-supervisor":
 			if !needValue(i, args[i]) {
@@ -478,7 +458,7 @@ func protocolMain(args []string, defaultVersion int) int {
 			responseQueue != logic.DefaultResponseQueue || runtimeDir != "" || socketPath != "" ||
 			tokenFile != "" || tokenEnv != "" || restoreFile != "" || reattachDelaySet || reattachTimeoutSet ||
 			dirWatchSet || fileWatchSet || profileConfigSet || ocOpts.FixturePath != "" || ocOpts.URL != "" || ocOpts.TokenEnv != "" ||
-			ocOpts.ManifestPath != "" || containerFlagsSet || importLimitSet {
+			ocOpts.ManifestPath != "" || containerFlagsSet {
 			fmt.Fprintf(os.Stderr, "trich-slice: --service pool accepts only --pool-dir and --pool-size\n")
 			return 2
 		}
@@ -528,7 +508,7 @@ func protocolMain(args []string, defaultVersion int) int {
 			fmt.Fprintf(os.Stderr, "trich-slice: token auth is only supported for v1 service mode\n")
 			return 2
 		}
-		if ocOpts.FixturePath != "" || ocOpts.URL != "" || ocOpts.TokenEnv != "" || ocOpts.ManifestPath != "" || containerFlagsSet || importLimitSet {
+		if ocOpts.FixturePath != "" || ocOpts.URL != "" || ocOpts.TokenEnv != "" || ocOpts.ManifestPath != "" || containerFlagsSet {
 			fmt.Fprintf(os.Stderr, "trich-slice: opencode adapter options are only supported for v1 service mode\n")
 			return 2
 		}

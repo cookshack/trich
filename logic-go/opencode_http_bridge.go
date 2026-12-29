@@ -7,37 +7,37 @@ import "fmt"
 // here so this package never imports the adapter implementation; editing the
 // adapter therefore only rebuilds the adapter package and the thin command.
 type httpAdapterConstructors struct {
-	Named        func(baseURL, name, tokenEnv, workRoot string, restoreSessions []string, reattachDelayMs, importLimit int) (OpenCodeAdapter, error)
-	WithRawToken func(baseURL, name, rawToken, workRoot string, restoreSessions []string, reattachDelayMs, importLimit int) (OpenCodeAdapter, error)
+	Named        func(baseURL, name, tokenEnv, workRoot string, restoreSessions []string, reattachDelayMs int) (OpenCodeAdapter, error)
+	WithRawToken func(baseURL, name, rawToken, workRoot string, restoreSessions []string, reattachDelayMs int) (OpenCodeAdapter, error)
 }
 
 var newHTTPAdapterConstructors httpAdapterConstructors
 
 // SetHTTPAdapterConstructors installs the HTTP/SSE adapter constructors.
 func SetHTTPAdapterConstructors(
-	named func(baseURL, name, tokenEnv, workRoot string, restoreSessions []string, reattachDelayMs, importLimit int) (OpenCodeAdapter, error),
-	withRawToken func(baseURL, name, rawToken, workRoot string, restoreSessions []string, reattachDelayMs, importLimit int) (OpenCodeAdapter, error),
+	named func(baseURL, name, tokenEnv, workRoot string, restoreSessions []string, reattachDelayMs int) (OpenCodeAdapter, error),
+	withRawToken func(baseURL, name, rawToken, workRoot string, restoreSessions []string, reattachDelayMs int) (OpenCodeAdapter, error),
 ) {
 	newHTTPAdapterConstructors.Named = named
 	newHTTPAdapterConstructors.WithRawToken = withRawToken
 }
 
-func newHTTPOpenCodeAdapter(baseURL, tokenEnv, workRoot string, restoreSessions []string, reattachDelayMs, importLimit int) (OpenCodeAdapter, error) {
-	return newHTTPOpenCodeAdapterNamed(baseURL, "http-opencode", tokenEnv, workRoot, restoreSessions, reattachDelayMs, importLimit)
+func newHTTPOpenCodeAdapter(baseURL, tokenEnv, workRoot string, restoreSessions []string, reattachDelayMs int) (OpenCodeAdapter, error) {
+	return newHTTPOpenCodeAdapterNamed(baseURL, "http-opencode", tokenEnv, workRoot, restoreSessions, reattachDelayMs)
 }
 
-func newHTTPOpenCodeAdapterNamed(baseURL, name, tokenEnv, workRoot string, restoreSessions []string, reattachDelayMs, importLimit int) (OpenCodeAdapter, error) {
+func newHTTPOpenCodeAdapterNamed(baseURL, name, tokenEnv, workRoot string, restoreSessions []string, reattachDelayMs int) (OpenCodeAdapter, error) {
 	if newHTTPAdapterConstructors.Named == nil {
 		return nil, fmt.Errorf("opencode HTTP adapter unavailable in this build")
 	}
-	return newHTTPAdapterConstructors.Named(baseURL, name, tokenEnv, workRoot, restoreSessions, reattachDelayMs, importLimit)
+	return newHTTPAdapterConstructors.Named(baseURL, name, tokenEnv, workRoot, restoreSessions, reattachDelayMs)
 }
 
-func newHTTPOpenCodeAdapterWithRawToken(baseURL, name, rawToken, workRoot string, restoreSessions []string, reattachDelayMs, importLimit int) (OpenCodeAdapter, error) {
+func newHTTPOpenCodeAdapterWithRawToken(baseURL, name, rawToken, workRoot string, restoreSessions []string, reattachDelayMs int) (OpenCodeAdapter, error) {
 	if newHTTPAdapterConstructors.WithRawToken == nil {
 		return nil, fmt.Errorf("opencode HTTP adapter unavailable in this build")
 	}
-	return newHTTPAdapterConstructors.WithRawToken(baseURL, name, rawToken, workRoot, restoreSessions, reattachDelayMs, importLimit)
+	return newHTTPAdapterConstructors.WithRawToken(baseURL, name, rawToken, workRoot, restoreSessions, reattachDelayMs)
 }
 
 // restoringOpenCodeAdapter is implemented by the HTTP/SSE adapter, which

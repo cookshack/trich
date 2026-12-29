@@ -426,8 +426,7 @@ func SameWorkspaceDir(a, b string) bool {
 }
 
 const (
-	DefaultOpenCodeImportLimit = 0
-	MaxOpenCodeImportLimit     = 1000
+	MaxCodeSessionList = 1000
 )
 
 var (

@@ -52,7 +52,6 @@ type httpOpenCodeAdapter struct {
 	workRoot        string
 	restoreSessions []string
 	reattachDelay   time.Duration
-	importLimit     int
 	diagMu          sync.Mutex
 	diag            openCodeAdapterDiagnostics
 	client          *http.Client
@@ -75,16 +74,12 @@ type httpOpenCodeAdapter struct {
 }
 
 type openCodeAdapterDiagnostics struct {
-	State              string
-	LastError          string
-	SessionsDiscovered int
-	SessionsImported   int
-	SessionsSkipped    int
-	ImportLimit        int
-	SSEState           string
-	SSEReconnects      int
-	discoveryFailed    bool
-	sseFailed          bool
+	State           string
+	LastError       string
+	SSEState        string
+	SSEReconnects   int
+	discoveryFailed bool
+	sseFailed       bool
 }
 
 func collectRedactionTerms(raw, authHeader string, u *url.URL, extras ...string) []string {
@@ -207,11 +202,11 @@ func (a *httpOpenCodeAdapter) sanitizeErrorText(s string) string {
 	return s
 }
 
-func newHTTPOpenCodeAdapter(baseURL, tokenEnv, workRoot string, restoreSessions []string, reattachDelayMs, importLimit int) (*httpOpenCodeAdapter, error) {
-	return newHTTPOpenCodeAdapterNamed(baseURL, "http-opencode", tokenEnv, workRoot, restoreSessions, reattachDelayMs, importLimit)
+func newHTTPOpenCodeAdapter(baseURL, tokenEnv, workRoot string, restoreSessions []string, reattachDelayMs int) (*httpOpenCodeAdapter, error) {
+	return newHTTPOpenCodeAdapterNamed(baseURL, "http-opencode", tokenEnv, workRoot, restoreSessions, reattachDelayMs)
 }
 
-func newHTTPOpenCodeAdapterNamed(baseURL, name, tokenEnv, workRoot string, restoreSessions []string, reattachDelayMs, importLimit int) (*httpOpenCodeAdapter, error) {
+func newHTTPOpenCodeAdapterNamed(baseURL, name, tokenEnv, workRoot string, restoreSessions []string, reattachDelayMs int) (*httpOpenCodeAdapter, error) {
 	if _, err := ocmodel.ValidateOpenCodeURL(baseURL); err != nil {
 		return nil, err
 	}
@@ -223,14 +218,14 @@ func newHTTPOpenCodeAdapterNamed(baseURL, name, tokenEnv, workRoot string, resto
 		}
 		rawToken = raw
 	}
-	return newHTTPOpenCodeAdapterWithRawToken(baseURL, name, rawToken, workRoot, restoreSessions, reattachDelayMs, importLimit)
+	return newHTTPOpenCodeAdapterWithRawToken(baseURL, name, rawToken, workRoot, restoreSessions, reattachDelayMs)
 }
 
 // newHTTPOpenCodeAdapterWithRawToken is the in-memory auth path used by
 // per-buffer container adapters: the supervisor password is read from its
 // 0600 file and turned into an Authorization header without mutating process
 // environment variables or placing the value on argv.
-func newHTTPOpenCodeAdapterWithRawToken(baseURL, name, rawToken, workRoot string, restoreSessions []string, reattachDelayMs, importLimit int) (*httpOpenCodeAdapter, error) {
+func newHTTPOpenCodeAdapterWithRawToken(baseURL, name, rawToken, workRoot string, restoreSessions []string, reattachDelayMs int) (*httpOpenCodeAdapter, error) {
 	if name == "" {
 		name = "http-opencode"
 	}
@@ -257,11 +252,9 @@ func newHTTPOpenCodeAdapterWithRawToken(baseURL, name, rawToken, workRoot string
 		workRoot:        workRootClean,
 		restoreSessions: append([]string(nil), restoreSessions...),
 		reattachDelay:   time.Duration(reattachDelayMs) * time.Millisecond,
-		importLimit:     importLimit,
 		diag: openCodeAdapterDiagnostics{
-			State:       "idle",
-			ImportLimit: importLimit,
-			SSEState:    "idle",
+			State:    "idle",
+			SSEState: "idle",
 		},
 		client:       &http.Client{Timeout: 10 * time.Second},
 		streamClient: &http.Client{},
@@ -359,14 +352,10 @@ func (a *httpOpenCodeAdapter) Diagnostics() map[string]any {
 	d := a.diag
 	a.diagMu.Unlock()
 	return map[string]any{
-		"state":               d.State,
-		"last_error":          d.LastError,
-		"sessions_discovered": d.SessionsDiscovered,
-		"sessions_imported":   d.SessionsImported,
-		"sessions_skipped":    d.SessionsSkipped,
-		"import_limit":        d.ImportLimit,
-		"sse_state":           d.SSEState,
-		"sse_reconnects":      d.SSEReconnects,
+		"state":          d.State,
+		"last_error":     d.LastError,
+		"sse_state":      d.SSEState,
+		"sse_reconnects": d.SSEReconnects,
 	}
 }
 
@@ -834,103 +823,17 @@ func (a *httpOpenCodeAdapter) discoverRestored(sessions []string) []string {
 	return out
 }
 
-func (a *httpOpenCodeAdapter) setDiscoveryCounts(discovered, imported int) {
-	a.setDiagnostic(func(d *openCodeAdapterDiagnostics) {
-		d.SessionsDiscovered = discovered
-		d.SessionsImported = imported
-		skipped := discovered - imported
-		if skipped < 0 {
-			skipped = 0
-		}
-		d.SessionsSkipped = skipped
-		d.discoveryFailed = false
-		d.recomputeState()
-	})
-}
-
 func (a *httpOpenCodeAdapter) discover() {
 	if len(a.restoreSessions) > 0 {
 		a.discoverRestored(a.restoreSessions)
 		return
 	}
-	if a.importLimit <= 0 {
-		a.setDiagnostic(func(d *openCodeAdapterDiagnostics) {
-			d.SessionsDiscovered = 0
-			d.SessionsImported = 0
-			d.SessionsSkipped = 0
-			d.discoveryFailed = false
-			d.recomputeState()
-		})
-		return
-	}
-	res, err := a.getJSON("/session?limit=" + strconv.Itoa(a.importLimit))
-	if err != nil {
-		a.setDiagnostic(func(d *openCodeAdapterDiagnostics) {
-			d.SessionsDiscovered = 0
-			d.SessionsImported = 0
-			d.SessionsSkipped = 0
-		})
-		a.recordDiscoveryError(err.Error())
-		return
-	}
-	list, _ := res["data"].([]any)
-	sessions := make([]map[string]any, 0, len(list))
-	seenIDs := map[string]bool{}
-	seen := map[string]bool{}
-	discovered := 0
-	for _, it := range list {
-		m, ok := it.(map[string]any)
-		if !ok {
-			continue
-		}
-		id := ocmodel.GetStr(m, "id")
-		if id == "" {
-			continue
-		}
-		if seenIDs[id] == false {
-			seenIDs[id] = true
-			discovered++
-		}
-		if seen[id] {
-			continue
-		}
-		loc, _ := ocmodel.MapGet(m, "location")
-		if !ocmodel.SameWorkspaceDir(ocmodel.GetStr(loc, "directory"), a.workRoot) {
-			continue
-		}
-		seen[id] = true
-		sessions = append(sessions, m)
-	}
-	sort.SliceStable(sessions, func(i, j int) bool {
-		pi := ocmodel.GetStr(sessions[i], "parentID")
-		pj := ocmodel.GetStr(sessions[j], "parentID")
-		if (pi == "") != (pj == "") {
-			return pi == ""
-		}
-		ti := mapGetTime(sessions[i])
-		tj := mapGetTime(sessions[j])
-		if ti != tj {
-			return ti < tj
-		}
-		return ocmodel.GetStr(sessions[i], "id") < ocmodel.GetStr(sessions[j], "id")
+	// Fresh sessions are never auto-imported as Code buffers. Stored sessions
+	// are listed/attached explicitly (code-session list/attach).
+	a.setDiagnostic(func(d *openCodeAdapterDiagnostics) {
+		d.discoveryFailed = false
+		d.recomputeState()
 	})
-	if len(sessions) > a.importLimit {
-		sessions = sessions[:a.importLimit]
-	}
-	for _, m := range sessions {
-		select {
-		case <-a.stopCh:
-			return
-		default:
-		}
-		id := ocmodel.GetStr(m, "id")
-		a.sendEvent(a.sessionEvent(m))
-		a.loadHistory(id)
-		a.loadPermissions(id)
-		a.loadForms(id)
-		a.loadQuestions(id)
-	}
-	a.setDiscoveryCounts(discovered, len(sessions))
 }
 
 const (
@@ -1330,8 +1233,8 @@ func (a *httpOpenCodeAdapter) AttachSession(sid string) (ocmodel.AdapterResult, 
 // workspace. It is a read-only GET and never starts a container/server.
 func (a *httpOpenCodeAdapter) ListSessions(limit int) ([]ocmodel.AdapterSessionInfo, error) {
 	a.countCall()
-	if limit <= 0 || limit > ocmodel.MaxOpenCodeImportLimit {
-		limit = ocmodel.MaxOpenCodeImportLimit
+	if limit <= 0 || limit > ocmodel.MaxCodeSessionList {
+		limit = ocmodel.MaxCodeSessionList
 	}
 	res, err := a.getJSON("/session?limit=" + strconv.Itoa(limit))
 	if err != nil {
@@ -1773,12 +1676,12 @@ func (a *httpOpenCodeAdapter) AnswerQuestion(sessionID, formID string, answer ma
 }
 
 // NewNamed constructs the live HTTP/SSE adapter with a custom display name.
-func NewNamed(baseURL, name, tokenEnv, workRoot string, restoreSessions []string, reattachDelayMs, importLimit int) (ocmodel.OpenCodeAdapter, error) {
-	return newHTTPOpenCodeAdapterNamed(baseURL, name, tokenEnv, workRoot, restoreSessions, reattachDelayMs, importLimit)
+func NewNamed(baseURL, name, tokenEnv, workRoot string, restoreSessions []string, reattachDelayMs int) (ocmodel.OpenCodeAdapter, error) {
+	return newHTTPOpenCodeAdapterNamed(baseURL, name, tokenEnv, workRoot, restoreSessions, reattachDelayMs)
 }
 
 // NewWithRawToken constructs the live HTTP/SSE adapter with a raw Authorization
 // header value or user:password pair (per-buffer container auth).
-func NewWithRawToken(baseURL, name, rawToken, workRoot string, restoreSessions []string, reattachDelayMs, importLimit int) (ocmodel.OpenCodeAdapter, error) {
-	return newHTTPOpenCodeAdapterWithRawToken(baseURL, name, rawToken, workRoot, restoreSessions, reattachDelayMs, importLimit)
+func NewWithRawToken(baseURL, name, rawToken, workRoot string, restoreSessions []string, reattachDelayMs int) (ocmodel.OpenCodeAdapter, error) {
+	return newHTTPOpenCodeAdapterWithRawToken(baseURL, name, rawToken, workRoot, restoreSessions, reattachDelayMs)
 }

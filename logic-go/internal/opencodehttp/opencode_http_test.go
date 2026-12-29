@@ -131,7 +131,7 @@ func TestHTTPAdapterCatalogAndSwitch(t *testing.T) {
 	defer server.Close()
 
 	a, err := newHTTPOpenCodeAdapterWithRawToken(
-		server.URL, "http-test", token, work, nil, 0, ocmodel.DefaultOpenCodeImportLimit)
+		server.URL, "http-test", token, work, nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +298,7 @@ func TestHTTPAdapterAttachMetadataAndHistory(t *testing.T) {
 	defer server.Close()
 
 	a, err := newHTTPOpenCodeAdapterWithRawToken(
-		server.URL, "http-attach", token, t.TempDir(), nil, 0, ocmodel.DefaultOpenCodeImportLimit)
+		server.URL, "http-attach", token, t.TempDir(), nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -408,7 +408,7 @@ func TestHTTPAdapterHistoryPagination(t *testing.T) {
 	defer server.Close()
 
 	a, err := newHTTPOpenCodeAdapterWithRawToken(
-		server.URL, "http-pages", token, t.TempDir(), nil, 0, ocmodel.DefaultOpenCodeImportLimit)
+		server.URL, "http-pages", token, t.TempDir(), nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

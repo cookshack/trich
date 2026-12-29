@@ -15,8 +15,7 @@ type AdapterResult = ocmodel.AdapterResult
 type AdapterSessionInfo = ocmodel.AdapterSessionInfo
 type OpenCodeAdapter = ocmodel.OpenCodeAdapter
 
-const DefaultOpenCodeImportLimit = ocmodel.DefaultOpenCodeImportLimit
-const MaxOpenCodeImportLimit = ocmodel.MaxOpenCodeImportLimit
+const MaxCodeSessionList = ocmodel.MaxCodeSessionList
 const MaxOpenCodeAgents = ocmodel.MaxOpenCodeAgents
 const MaxOpenCodeModels = ocmodel.MaxOpenCodeModels
 const MaxOpenCodeVariants = ocmodel.MaxOpenCodeVariants

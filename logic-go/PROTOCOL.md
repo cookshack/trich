@@ -28,7 +28,6 @@ trich-service --protocol stdio --protocol-version 1 \
   [--dir-watch-interval MS] [--file-watch-interval MS] [--profile-config FILE] \
   [--token-file PATH | --token-env VAR] [--restore-file PATH] [--no-restore] \
   [--opencode-reattach-delay MS] [--opencode-reattach-timeout MS] \
-  [--opencode-import-limit N] \
   [--opencode-fixture FILE | --opencode-url URL [--opencode-token-env VAR]]
 
 # Same v1 mode (alias):
@@ -37,7 +36,6 @@ trich-service --service stdio \
   [--dir-watch-interval MS] [--file-watch-interval MS] [--profile-config FILE] \
   [--token-file PATH | --token-env VAR] [--restore-file PATH] [--no-restore] \
   [--opencode-reattach-delay MS] [--opencode-reattach-timeout MS] \
-  [--opencode-import-limit N] \
   [--opencode-fixture FILE | --opencode-url URL [--opencode-token-env VAR]]
 
 # Per-context Unix socket service (v1 only):
@@ -47,7 +45,6 @@ trich-service --service socket [--runtime-dir DIR] [--socket PATH] \
   [--file-watch-interval MS] \
   [--profile-config FILE] [--restore-file PATH] [--no-restore] \
   [--opencode-reattach-delay MS] [--opencode-reattach-timeout MS] \
-  [--opencode-import-limit N] \
   [--opencode-fixture FILE | --opencode-url URL [--opencode-token-env VAR]]
 # --protocol socket is an equivalent entry point.
 
@@ -200,12 +197,10 @@ trich-service --protocol stdio --protocol-version 0
   escapes, control/drive syntax, and paths for roots no longer active are
   never accepted/followed and are skipped/dropped per restore salvage rules,
   and profile root config values/absolute paths are never persisted.
-- `--opencode-import-limit N` (default `0`, range `0..1000`) bounds
-  automatic fresh HTTP workspace discovery/import deterministically
-  (main-first/time); `0` (default) disables automatic discovery/import so old
-  stored sessions are not materialized as Code buffers on startup. Explicit
-  `code-session` `attach`/`list` and restored session IDs are not limited by it;
-  use the Code Sessions history browser or `code-session action:"list"`.
+- Stored opencode sessions are never auto-imported as Code buffers on startup.
+  Use `code-session action:"list"` / the Code Sessions history browser to see
+  stored sessions and `code-session action:"attach"` to open one; restored
+  session IDs still reattach on startup.
 - `--opencode-reattach-delay MS` (default `0`) delays fixture reattach replay
   or HTTP restored-session discovery after startup; `--opencode-reattach-timeout MS` (default `2000`) marks
   restored sessions still pending as structured `reattach:"error"` attention
@@ -897,7 +892,7 @@ for a future omnisearch queue are specified in
 | `attention` | edit | `next`/`prev`/`focus` yes; `list` no | optional `action` (`next` default, `prev`, `focus`, `list`), `index?`, `id?`/`attention_id?`, `kind?`, `base_seq` | Navigate the deterministic domain attention queue: `next`/`prev` wrap; `focus` selects by index/`attention_id`/kind; focuses the owning view/pane, increments `seq`, publishes; response includes `index`, `total`, `attention`, `focus`, `view_id`. `list` returns `attention` array + `total` without mutation. Empty queue: `no_attention` (`list` ok empty); unmatched selection: `attention_not_found`. Envelope request `id` shares the JSON key with a target id; use `attention_id` for exact target selection (matches id or row_id). |
 | `restore-save` | command | no (persistence) | — (uses `--restore-file PATH`) | Atomically write the v1 restore file (`0600`, temp+fsync+rename) with context/domain refs, editable buffers, layout/focus/history/scroll, and reconstructible external Code UI refs/state; returns `schema`/`version`/`bytes`/`buffers`/`views`; does not bump `seq`. Returns `restore_unconfigured` if started without `--restore-file`, `restore_write_failed` on I/O error. |
 | `window-prompt` | edit (host-window origin only) | no (transient UI bridge) | `action` (`set`/`clear`/`list`, default `list`), `view`, `kind`, `text` (<=8192 bytes), `cursor` | Host-window-only unsent prompt-draft bridge: `set` stores one bounded draft per owner view ID (`kind` allowlisted editable prompt kinds) in service memory, `clear` removes it, `list` returns `{view,kind,text,cursor}` entries. Requires `source:"window"` and `actor:"window"`; other clients return `capability_denied` (`host_window_required`, no mutation). Draft text is never included in state/view snapshots, logs, events, or agent responses; the initial `view` response for a window client carries additive `window_prompts` when drafts exist so the host can rehydrate them. `restore-save` writes active drafts in additive restore field `window_prompts` (validated/owner-view-filtered), restore load rehydrates them, and closing the owner view clears persistence; does not bump `seq` or publish. |
-| `lifecycle` | command | quit only | optional `action`: `"status"` (default) or `"quit"` | `status` returns `lifecycle:"running"`, `context_id`, `role`, `subscribers`, plus socket `clients`/`max_role`/`socket`, `dir_watch:{enabled,interval_ms,watched,stats:{full_scans,full_scan_ms,full_scan_entries,last_full_scan_ms,quick_batches,quick_checks,quick_check_ms,last_quick_check_ms}}`, `file_watch:{enabled,interval_ms,watched,modified_on_disk,stats:{scans,paths_stat,publishes,last_scan_ms}}`, additive `dir_async:{pending,queued,queue_bound,watch_refreshing}`, `restore_file`/`restore_loaded` plus additive `restore_skipped:true` (with `--no-restore`) and `restore_salvage:{views_skipped,views_repaired,layout_repairs,ring_refs_dropped,domain_refs_dropped,reasons,events}` when startup/per-view salvage ran, and `reattach_pending` when restore is configured/pending, and adapter `adapter`/`adapter_calls` when configured; configured adapters also expose sanitized diagnostics in `adapters[]` and `adapter_diagnostics` (plus `adapter_*` flattened primary fields): `state`, `last_error`, `sessions_discovered`, `sessions_imported`, `sessions_skipped`, `import_limit`, `sse_state`, `sse_reconnects` (tokens/auth headers/URL userinfo/raw secrets are redacted, never logged). `quit` responds `lifecycle:"quitting"`, `quitting:true`, then shuts the context down cleanly. |
+| `lifecycle` | command | quit only | optional `action`: `"status"` (default) or `"quit"` | `status` returns `lifecycle:"running"`, `context_id`, `role`, `subscribers`, plus socket `clients`/`max_role`/`socket`, `dir_watch:{enabled,interval_ms,watched,stats:{full_scans,full_scan_ms,full_scan_entries,last_full_scan_ms,quick_batches,quick_checks,quick_check_ms,last_quick_check_ms}}`, `file_watch:{enabled,interval_ms,watched,modified_on_disk,stats:{scans,paths_stat,publishes,last_scan_ms}}`, additive `dir_async:{pending,queued,queue_bound,watch_refreshing}`, `restore_file`/`restore_loaded` plus additive `restore_skipped:true` (with `--no-restore`) and `restore_salvage:{views_skipped,views_repaired,layout_repairs,ring_refs_dropped,domain_refs_dropped,reasons,events}` when startup/per-view salvage ran, and `reattach_pending` when restore is configured/pending, and adapter `adapter`/`adapter_calls` when configured; configured adapters also expose sanitized diagnostics in `adapters[]` and `adapter_diagnostics` (plus `adapter_*` flattened primary fields): `state`, `last_error`, `sse_state`, `sse_reconnects` (tokens/auth headers/URL userinfo/raw secrets are redacted, never logged). `quit` responds `lifecycle:"quitting"`, `quitting:true`, then shuts the context down cleanly. |
 | `quit` | command | no (lifecycle) | optional `reason` string | Respond `ok:true, quitting:true` and shut the context service down cleanly (socket removed/token cleanup, exit 0). Direct service `quit`/`lifecycle action:"quit"` stays immediate with no prompts (socket/stdio clients and tests rely on it); the user-facing safe quit/restart/close guard is a host-level flow over `domain.files`/`domain.sessions` and `save-all`. |
 | `resize`, `set-point`, `scroll`, `attach`, `detach`, `propose` | — | reserved | — | Return `ok:false`, `code:"not_implemented"`, `reserved:true`, `reserved_ops:[...]`, no state change. |
 

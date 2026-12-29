@@ -149,7 +149,6 @@ type adapterEntry struct {
 	BufferID      string
 	Failed        string
 	ReattachDelay time.Duration
-	ImportLimit   int
 	// Model context-window limits remembered from the adapter catalog (keyed
 	// by provider/model and bare model); used for Code under-bar context %.
 	modelContextLimits map[string]int64
@@ -495,19 +494,14 @@ func (s *contextService) markRestoredAdapterErrors() {
 
 func adapterDiagnosticsForEntry(e *adapterEntry) map[string]any {
 	diag := map[string]any{
-		"state":               "ok",
-		"last_error":          "",
-		"sessions_discovered": 0,
-		"sessions_imported":   0,
-		"sessions_skipped":    0,
-		"import_limit":        0,
-		"sse_state":           "not_applicable",
-		"sse_reconnects":      0,
+		"state":          "ok",
+		"last_error":     "",
+		"sse_state":      "not_applicable",
+		"sse_reconnects": 0,
 	}
 	if e == nil {
 		return diag
 	}
-	diag["import_limit"] = e.ImportLimit
 	if e.Adapter == nil {
 		diag["state"] = "error"
 		if e.Failed != "" {
@@ -706,19 +700,15 @@ func (s *contextService) configureManifestAdapters(opts OpenCodeAdapterOptions) 
 		if m.Fixture != "" {
 			var fa *fixtureAdapter
 			fa, aerr = newFixtureAdapterWithOptions(m.Fixture, m.Name, m.Sessions)
-			if fa != nil {
-				fa.importLimit = opts.effectiveImportLimit()
-			}
 			a = fa
 		} else {
-			a, aerr = newHTTPOpenCodeAdapterNamed(m.URL, m.Name, m.TokenEnv, opts.workRoot, m.Sessions, delayMs, opts.effectiveImportLimit())
+			a, aerr = newHTTPOpenCodeAdapterNamed(m.URL, m.Name, m.TokenEnv, opts.workRoot, m.Sessions, delayMs)
 		}
 		e := &adapterEntry{
 			ID:            m.ID,
 			Name:          m.Name,
 			Adapter:       a,
 			ReattachDelay: time.Duration(delayMs) * time.Millisecond,
-			ImportLimit:   opts.effectiveImportLimit(),
 		}
 		if aerr != nil {
 			e.Failed = sanitizeAdapterConfigError(aerr.Error())

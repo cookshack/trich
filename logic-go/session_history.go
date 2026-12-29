@@ -34,8 +34,8 @@ type codeSessionListRow struct {
 }
 
 func (s *contextService) codeSessionListRows(includeSubagents bool, limit int) ([]codeSessionListRow, int, bool) {
-	if limit <= 0 || limit > MaxOpenCodeImportLimit {
-		limit = MaxOpenCodeImportLimit
+	if limit <= 0 || limit > MaxCodeSessionList {
+		limit = MaxCodeSessionList
 	}
 	rows := []codeSessionListRow{}
 	seen := map[string]bool{}
@@ -233,15 +233,15 @@ func (s *contextService) handleCodeSessionList(req *JsonVal, id any, audit *audi
 	} else if present {
 		includeSubagents = v
 	}
-	limit := MaxOpenCodeImportLimit
+	limit := MaxCodeSessionList
 	if n, errMsg := optIntField(req, "limit"); errMsg != "" {
 		s.respondError(id, "invalid_request", errMsg, audit,
 			map[string]any{"op": "code-session", "action": "list"})
 		return
 	} else if n != nil {
-		if *n <= 0 || *n > MaxOpenCodeImportLimit {
+		if *n <= 0 || *n > MaxCodeSessionList {
 			s.respondError(id, "invalid_request",
-				fmt.Sprintf("limit must be an integer between 1 and %d", MaxOpenCodeImportLimit),
+				fmt.Sprintf("limit must be an integer between 1 and %d", MaxCodeSessionList),
 				audit, map[string]any{"op": "code-session", "action": "list"})
 			return
 		}
@@ -426,7 +426,7 @@ func (s *contextService) handleContainerReopenDone(e *containerBuffer, ev contai
 	e.Version = strings.TrimSpace(resp.Version)
 	e.ContainerRef = e.Container
 	adapter, aerr := newHTTPOpenCodeAdapterWithRawToken(urlStr, e.DisplayName,
-		"opencode:"+password, e.WorkAbs, nil, int(s.reattachDelay/1e6), 0)
+		"opencode:"+password, e.WorkAbs, nil, int(s.reattachDelay/1e6))
 	if aerr != nil {
 		s.failContainerBuffer(e, "cannot create container adapter", true)
 		return
@@ -554,7 +554,7 @@ func (s *contextService) deleteClosedSession(req *JsonVal, id any, audit *auditM
 					derr = perr
 				} else {
 					adapter, aerr := newHTTPOpenCodeAdapterWithRawToken(urlStr, displayName,
-						"opencode:"+pw, workAbs, nil, 0, 0)
+						"opencode:"+pw, workAbs, nil, 0)
 					if aerr != nil {
 						derr = errors.New("cannot create container adapter")
 					} else if del, ok := adapter.(interface{ DeleteSession(string) error }); ok {

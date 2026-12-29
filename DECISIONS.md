@@ -836,7 +836,7 @@ separate UI indicator (CodeMirror-style insert/overwrite mode):
   include Code session/container reattach plus editor buffers/layout and the
   3–4-context isolation/restore gate.
 
-## Code Sessions closed history, reopen, and auto-import default (2026-12-29)
+## Code Sessions closed history, reopen, and no auto-import (2026-12-29)
 
 - The host `code-sessions` browser is both the live session switcher and the
   persisted-session history surface (bred parity): live rows come from
@@ -853,7 +853,8 @@ separate UI indicator (CodeMirror-style insert/overwrite mode):
   settle path. Deleting a closed row follows bred's ensure→delete→stop flow
   (temporary container stopped again so a history delete leaks nothing); live
   rows keep the existing adapter delete.
-- `--opencode-import-limit` now defaults to `0`: stored sessions are no longer
-  auto-materialized as Code buffers at startup. Restore still reattaches open
-  Code buffers without a limit; closed sessions are reopened explicitly from
-  history. The flag remains an opt-in cap for shared/static adapters.
+- Automatic stored-session import is removed entirely (including the
+  `--opencode-import-limit` flag and discovery/import diagnostics counters):
+  stored sessions are never auto-materialized as Code buffers at startup.
+  Restore still reattaches open Code buffers; stored/closed sessions are listed
+  and opened explicitly from history (`code-session list`/`attach`).

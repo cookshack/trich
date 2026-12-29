@@ -634,7 +634,7 @@ canonical relative-path fixtures stay unchanged.
   `--service stdio|socket|pool`, `--runtime-dir`, `--socket`, `--pool-dir`,
   `--pool-size`, `--token-file`, `--token-env`, `--role`,
   `--subscribe-queue`, `--response-queue`, `--opencode-fixture`,
-  `--opencode-url`, `--opencode-token-env`, `--opencode-import-limit`,
+  `--opencode-url`, `--opencode-token-env`,
   `--version`, `--help`; internal `--standby`) and usage/exit codes.
 - `PROTOCOL.md` — exact v1 envelope/ops/view/subscription/audit spec and
   legacy compatibility notes.
@@ -1588,18 +1588,16 @@ baseline and <=32 canonical fixtures stay byte-identical. Restore still has
 the documented `restoreMaxBytes` (16 MiB) payload cap and atomic `0600`
 validation; host buffer-list display remains windowed/bounded separately.
 
-Session discovery scope/attach/diagnostics note: `--opencode-import-limit N`
-(default 0; automatic discovery/import disabled so stored sessions are not
-materialized as Code buffers on startup; explicit N opts into bounded fresh
-imports in deterministic main-first/time order across direct and manifest
-adapters) while explicit restored sessions and `code-session` actions
-`"attach"`/`"list"` remain unconditional. `attach` fetches metadata/history/permissions/forms/
-questions, creates or focuses one Code view idempotently (fixture known
-events/`extraSessions` included), and honors selector/role/base_seq checks with
-no mutation on structured errors. `lifecycle status` exposes per-adapter
-sanitized diagnostics (`state`, `last_error`, discovery/import counts and
-`import_limit`, SSE state/reconnects) with tokens/auth headers/URL userinfo/raw
-secrets redacted; covered by `opencode-session-scope-check.mjs`. Closed-session
+Session scope/attach/diagnostics note: stored sessions are never auto-imported
+as Code buffers on startup (there is no import-limit flag). Explicit restored
+sessions and `code-session` actions `"attach"`/`"list"` remain unconditional.
+`attach` fetches metadata/history/permissions/forms/questions, creates or
+focuses one Code view idempotently (fixture known events/`extraSessions`
+included), and honors selector/role/base_seq checks with no mutation on
+structured errors. `lifecycle status` exposes per-adapter sanitized diagnostics
+(`state`, `last_error`, SSE state/reconnects) with tokens/auth headers/URL
+userinfo/raw secrets redacted; covered by `opencode-session-scope-check.mjs`.
+Closed-session
 history adds read-only `code-session action:"list"` plus a non-secret
 `code-sessions-catalog.json` (schema `trich-code-session-catalog/v1`, next to the
 runtime/restore file) that lets `attach` restart a stopped per-buffer container
@@ -1672,8 +1670,8 @@ manifest adapters remain the explicit manual/test fallback and keep precedence.
   `h:<sha256-prefix>`) are stored for restore/resume; resume resolves refs
   against fresh candidates and reports missing/ambiguous/foreign references as
   structured errors/attention rather than silently changing mounts. Fresh
-  container ensures pass `importLimit=0` to avoid discovery racing duplicate
-  views. Static-adapter creates also validate and accept the host's `work`
+  container adapters never auto-import shared sessions. Static-adapter creates
+  also validate and accept the host's `work`
   hint (the shared static adapter has one workspace, so the view inherits the
   active cwd; `buffer_id`/`mounts` still require per-buffer container create).
   Container creates accept optional `model`/`provider`/`variant`:

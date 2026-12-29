@@ -40,8 +40,6 @@ type OpenCodeAdapterOptions struct {
 	workRoot           string
 	restoreSessions    []string
 	reattachDelayMs    int
-	ImportLimit        int
-	ImportLimitSet     bool
 	ManifestPath       string
 	SupervisorPath     string
 	RuntimeKind        string
@@ -51,20 +49,12 @@ type OpenCodeAdapterOptions struct {
 	MountsFixture      string
 }
 
-func (o OpenCodeAdapterOptions) effectiveImportLimit() int {
-	if o.ImportLimitSet {
-		return o.ImportLimit
-	}
-	return DefaultOpenCodeImportLimit
-}
-
 type fixtureAdapter struct {
 	name          string
 	events        []OpenCodeEvent
 	extraSessions map[string]bool
 	created       map[string]bool
 	deleted       map[string]bool
-	importLimit   int
 	agents        []AdapterAgentInfo
 	models        []AdapterModelInfo
 	emit          func(OpenCodeEvent)
@@ -117,8 +107,7 @@ func newFixtureAdapterWithOptions(path, name string, extraSessions []string) (*f
 	return &fixtureAdapter{
 		name: name, events: events, extraSessions: extra,
 		created: make(map[string]bool), deleted: make(map[string]bool),
-		importLimit: DefaultOpenCodeImportLimit,
-		agents:      fixtureDefaultAgents(), models: fixtureDefaultModels(),
+		agents: fixtureDefaultAgents(), models: fixtureDefaultModels(),
 	}, nil
 }
 
@@ -246,8 +235,8 @@ func (a *fixtureAdapter) AttachSession(sessionID string) (AdapterResult, []OpenC
 func (a *fixtureAdapter) ListSessions(limit int) ([]AdapterSessionInfo, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if limit <= 0 || limit > MaxOpenCodeImportLimit {
-		limit = MaxOpenCodeImportLimit
+	if limit <= 0 || limit > MaxCodeSessionList {
+		limit = MaxCodeSessionList
 	}
 	seen := map[string]bool{}
 	order := []string{}
@@ -338,19 +327,11 @@ func (a *fixtureAdapter) DeleteSession(sessionID string) error {
 }
 
 func (a *fixtureAdapter) Diagnostics() map[string]any {
-	known := a.KnownSessions()
-	a.mu.Lock()
-	limit := a.importLimit
-	a.mu.Unlock()
 	return map[string]any{
-		"state":               "ok",
-		"last_error":          "",
-		"sessions_discovered": 0,
-		"sessions_imported":   len(known),
-		"sessions_skipped":    0,
-		"import_limit":        limit,
-		"sse_state":           "not_applicable",
-		"sse_reconnects":      0,
+		"state":          "ok",
+		"last_error":     "",
+		"sse_state":      "not_applicable",
+		"sse_reconnects": 0,
 	}
 }
 
@@ -524,12 +505,11 @@ func newOpenCodeAdapter(opts OpenCodeAdapterOptions) (OpenCodeAdapter, error) {
 		if err != nil {
 			return nil, err
 		}
-		a.importLimit = opts.effectiveImportLimit()
 		return a, nil
 	}
 	if opts.URL != "" {
 		return newHTTPOpenCodeAdapter(opts.URL, opts.TokenEnv, opts.workRoot, opts.restoreSessions,
-			opts.reattachDelayMs, opts.effectiveImportLimit())
+			opts.reattachDelayMs)
 	}
 	return nil, nil
 }
@@ -560,7 +540,6 @@ func (s *contextService) configureAdapter(opts OpenCodeAdapterOptions) error {
 	entry := &adapterEntry{
 		ID: legacyPrimaryAdapterID, Name: a.Name(), Adapter: a,
 		Legacy: true, ReattachDelay: s.reattachDelay,
-		ImportLimit: opts.effectiveImportLimit(),
 	}
 	reg.add(entry)
 	s.adapters = reg

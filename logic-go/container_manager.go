@@ -1005,7 +1005,7 @@ func (s *contextService) handleContainerEnsureDone(e *containerBuffer, ev contai
 	// skip shared-adapter session discovery/import so a concurrent discovery
 	// poll cannot import the just-created session as a duplicate view.
 	adapter, aerr := newHTTPOpenCodeAdapterWithRawToken(urlStr, e.DisplayName,
-		"opencode:"+password, e.WorkAbs, nil, int(s.reattachDelay/1e6), 0)
+		"opencode:"+password, e.WorkAbs, nil, int(s.reattachDelay/1e6))
 	if aerr != nil {
 		s.failContainerBuffer(e, "cannot create container adapter", true)
 		return
@@ -1618,8 +1618,7 @@ func (s *contextService) handleContainerResumeDone(e *containerBuffer, ev contai
 		e.ContainerRef = e.Container
 	}
 	adapter, aerr := newHTTPOpenCodeAdapterWithRawToken(urlStr, e.DisplayName,
-		"opencode:"+password, e.WorkAbs, nil, int(s.reattachDelay/1e6),
-		DefaultOpenCodeImportLimit)
+		"opencode:"+password, e.WorkAbs, nil, int(s.reattachDelay/1e6))
 	if aerr != nil {
 		s.failContainerBuffer(e, "cannot create container adapter", true)
 		return
