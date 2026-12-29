@@ -1379,6 +1379,9 @@ func (vm *viewManager) activateView(core *SliceCore, p *paneState, viewID string
 	}
 	p.View = viewID
 	if rec.Kind == viewKindExternal && rec.External != nil {
+		// Focusing a session acknowledges a plain ready turn-end attention
+		// item (reviewed / happy for now); blockers stay until acted on.
+		rec.External.clearReadyAttention()
 		// A newly shown Code transcript follows its end from the start;
 		// restored panes seed their pin from saved scroll on first observation.
 		p.codeFollowInit = true

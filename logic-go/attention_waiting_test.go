@@ -53,18 +53,18 @@ func TestAttentionReadyOnTurnEndAndClearOnNextWork(t *testing.T) {
 	if r["ok"] != true || ext.rowSelectedID != "part:msg_1:text:0" {
 		t.Fatalf("ready focus reveal mismatch: %v row=%q", r, ext.rowSelectedID)
 	}
+	// Focusing a plain turn-end ready item clears it: the user saw the
+	// response and may be happy for now.
+	if items := svc.buildAttention(); len(items) != 0 {
+		t.Fatalf("ready attention survived focus: %s", attentionKinds(items))
+	}
 
-	// Starting the next turn clears ready immediately.
+	// Starting and ending the next turn re-derives ready at the fresh row.
 	svc.applyOpenCodeEventQuiet(OpenCodeEvent{
 		AdapterID: adapterID,
 		Type:      "session.execution.started",
 		Data:      map[string]any{"sessionID": "ses_ready"},
 	})
-	if items := svc.buildAttention(); len(items) != 0 {
-		t.Fatalf("busy session kept ready attention: %s", attentionKinds(items))
-	}
-
-	// Ending the new turn re-derives ready at the fresh response row.
 	svc.applyOpenCodeEventQuiet(OpenCodeEvent{
 		AdapterID: adapterID,
 		Type:      "session.text.ended",
@@ -88,6 +88,49 @@ func TestAttentionReadyOnTurnEndAndClearOnNextWork(t *testing.T) {
 			attentionKinds(items), items)
 	}
 
+	// Any normal focus/session-focus of the owning view acknowledges ready.
+	r = revealReq(t, svc, ioc,
+		`{"v":1,"id":"focus-view","op":"focus","view":"`+rec.ID+`"}`)
+	if r["ok"] != true {
+		t.Fatalf("focus view failed: %v", r)
+	}
+	if items := svc.buildAttention(); len(items) != 0 {
+		t.Fatalf("ready attention survived view focus: %s", attentionKinds(items))
+	}
+
+	// Starting the next turn keeps ready cleared while busy, then readiness
+	// re-derives again on the following turn end.
+	svc.applyOpenCodeEventQuiet(OpenCodeEvent{
+		AdapterID: adapterID,
+		Type:      "session.execution.started",
+		Data:      map[string]any{"sessionID": "ses_ready"},
+	})
+	svc.applyOpenCodeEventQuiet(OpenCodeEvent{
+		AdapterID: adapterID,
+		Type:      "session.text.ended",
+		Data: map[string]any{
+			"sessionID": "ses_ready", "assistantMessageID": "msg_3",
+			"ordinal": 0, "text": "Third turn done.",
+		},
+	})
+	svc.applyOpenCodeEventQuiet(OpenCodeEvent{
+		AdapterID: adapterID,
+		Type:      "session.execution.succeeded",
+		Data:      map[string]any{"sessionID": "ses_ready"},
+	})
+	if items := svc.buildAttention(); len(items) != 1 ||
+		items[0].RowID != "part:msg_3:text:0" {
+		t.Fatalf("third completed turn attention mismatch: %s", attentionKinds(items))
+	}
+	svc.applyOpenCodeEventQuiet(OpenCodeEvent{
+		AdapterID: adapterID,
+		Type:      "session.execution.started",
+		Data:      map[string]any{"sessionID": "ses_ready"},
+	})
+	if items := svc.buildAttention(); len(items) != 0 {
+		t.Fatalf("busy session kept ready attention: %s", attentionKinds(items))
+	}
+
 	// A plain idle status on an untouched session never creates attention.
 	rec2, ext2 := testExternalView(t, svc, work, "ses_fresh", "buf-fresh2")
 	_ = rec2
@@ -109,7 +152,7 @@ func TestAttentionReadyOnTurnEndAndClearOnNextWork(t *testing.T) {
 
 func TestAttentionToolErrorOnlyWhenItStoppedAgent(t *testing.T) {
 	work := t.TempDir()
-	svc, _ := newRestoreAuditService(t, work, "edit", "ctx-attention-toolerr", "", nil)
+	svc, ioc := newRestoreAuditService(t, work, "edit", "ctx-attention-toolerr", "", nil)
 	rec, ext := testExternalView(t, svc, work, "ses_tool", "buf-tool")
 	ext.Parts = nil
 	ext.partIdx = map[string]int{}
@@ -195,6 +238,17 @@ func TestAttentionToolErrorOnlyWhenItStoppedAgent(t *testing.T) {
 		t.Fatalf("stopped tool-error attention mismatch: %s %+v",
 			attentionKinds(items), items)
 	}
+	// Focusing a stopped tool-error (like a blocker) does not acknowledge or
+	// clear it; only a plain turn-end ready item clears on focus.
+	if r := revealReq(t, svc, ioc,
+		`{"v":1,"id":"focus-toolerr","op":"focus","view":"`+rec.ID+`"}`); r["ok"] != true {
+		t.Fatalf("focus stopped tool-error view failed: %v", r)
+	}
+	if items := svc.buildAttention(); len(items) != 1 ||
+		items[0].Kind != "tool-error" || items[0].ID != "tool:call_stop" {
+		t.Fatalf("focus cleared stopped tool-error attention: %s %+v",
+			attentionKinds(items), items)
+	}
 
 	// An execution failure takes over as the session error attention (no
 	// duplicate tool-error item).
@@ -255,5 +309,47 @@ func TestAttentionSubagentDoneDoesNotNag(t *testing.T) {
 		if a.Kind == "ready" {
 			t.Fatalf("subagent done produced ready attention: %+v", a)
 		}
+	}
+}
+
+func TestAttentionFocusKeepsPermissionQuestionBlockers(t *testing.T) {
+	work := t.TempDir()
+	svc, ioc := newRestoreAuditService(t, work, "edit", "ctx-attention-blockers", "", nil)
+	rec, ext := testExternalView(t, svc, work, "ses_block", "buf-block")
+	ext.Parts = nil
+	ext.partIdx = map[string]int{}
+	svc.vm.adapterName = ext.AdapterID
+	adapterID := ext.AdapterID
+
+	svc.applyOpenCodeEventQuiet(OpenCodeEvent{
+		AdapterID: adapterID,
+		Type:      "permission.asked",
+		Data: map[string]any{
+			"sessionID": "ses_block", "id": "perm_1", "action": "edit",
+			"resources": []any{"alpha.go"},
+		},
+	})
+	svc.applyOpenCodeEventQuiet(OpenCodeEvent{
+		AdapterID: adapterID,
+		Type:      "form.created",
+		Data: map[string]any{
+			"sessionID": "ses_block",
+			"form": map[string]any{
+				"id": "form_1", "title": "Question", "fields": []any{},
+			},
+		},
+	})
+	if items := svc.buildAttention(); len(items) != 2 {
+		t.Fatalf("blocker attention setup mismatch: %s", attentionKinds(items))
+	}
+	if r := revealReq(t, svc, ioc,
+		`{"v":1,"id":"focus-block","op":"focus","view":"`+rec.ID+`"}`); r["ok"] != true {
+		t.Fatalf("focus blocker view failed: %v", r)
+	}
+	items := svc.buildAttention()
+	if len(items) != 2 || items[0].Kind != "permission" ||
+		items[1].Kind != "question" {
+		t.Fatalf("focus cleared permission/question blockers: %s",
+			attentionKinds(items))
 	}
 }

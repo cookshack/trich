@@ -910,8 +910,10 @@ Short transcripts still float the prompt directly under the content.
 - Turn-end waiting is explicit live/replay state (set on busy/running -> idle/
   done, cleared on busy, prompt/steer, interrupt, or error). Initial/untouched
   or merely restored idle sessions do not become ready without a completed
-  turn transition. Selecting/focusing never clears attention; acting on the
-  session or the session resuming does.
+  turn transition. Focusing/selecting a session clears only a plain `ready`
+  turn-end item (the user saw the response and may be happy for now); pending
+  permission/question, stopped tool-error, and error items stay until acted on
+  or recovered.
 - Host attention-buffer activation sends the stable `view|row_id` (or
   `view|id`) `attention_id` instead of a list index, so a shifting queue cannot
   focus the wrong item; stale/vanished/empty clicks yell

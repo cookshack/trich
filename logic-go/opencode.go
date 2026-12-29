@@ -1356,6 +1356,17 @@ func (e *externalViewState) setTurnEndedAwaiting() bool {
 	return changed
 }
 
+// clearReadyAttention acknowledges a turn-end waiting item when its session is
+// focused/selected. Permission, question, stopped tool-error, and error items
+// stay until acted on or recovered; only a plain ready turn end clears on
+// focus because the user has seen the response and may be happy for now.
+func (e *externalViewState) clearReadyAttention() bool {
+	if e == nil || !e.awaitingUser || e.awaitingKind != "ready" {
+		return false
+	}
+	return e.clearAwaitingUser()
+}
+
 // clearActiveError drops the transient error/reattach-error status once the
 // session resumes work or attaches. The error part remains in transcript
 // order so later messages stay below it.

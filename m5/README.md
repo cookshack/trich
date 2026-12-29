@@ -201,7 +201,8 @@ Result PASS:
 
 `domain.attention` reports sessions waiting on the user: pending
 permission/question entries, stopped tool-error/error entries, and ready
-main-session turn ends; recovered tool errors stay transcript rows only.
+main-session turn ends (focusing/selecting clears only a plain ready item);
+recovered tool errors stay transcript rows only.
 
 ### Performance (`node m5/perf.mjs`, 5 runs each, medians in ms)
 
