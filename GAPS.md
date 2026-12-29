@@ -22,7 +22,7 @@ port.
 | GAP-04 | LSP | LSP completion, signature help, and call hierarchy; LSP diagnostics are ignored by the native client. | `js/lsp.mjs`, `js/main-lsp.mjs` | Native has goto definition/references/workspace symbols and opt-in LSP provider, but no LSP completion/signature/call-hierarchy and diagnostics notifications are ignored (`logic-go/lsp_client.go`). | partial |
 | GAP-05 | Diagnostics UI | Lint panel and first-diagnostic jump/marker. | `js/ed.mjs` (`open lint panel`, `first diagnostic`) | Native has compile/shell-error navigation (`next error`/`previous error`, error row activation) but no lint panel or diagnostic gutter/marker UI. | missing |
 | GAP-06 | Editor commands | Line sorting commands (`sort lines`, `sort buffer lines`). | `js/ed.mjs` | Native whole-buffer/region sorting with mark orientation, trailing-newline/CRLF handling, undo/no-op guards, command registry/script hooks now implemented (merged `057b2b7`; coverage `242-sort-lines.sh`). | DONE |
-| GAP-07 | Editor modes | Overwrite mode (`toggle overwrite`). | `js/ed.mjs` | Native `select all` command and `C-x h` are present (GAP-14/GAP-20); no native `toggle overwrite` command/mode found. | partial |
+| GAP-07 | Editor modes | Overwrite mode (`toggle overwrite`). | `js/ed.mjs` | Native per-buffer overwrite mode, `toggle overwrite` command/`Insert` key, Go/C editing parity, and host coverage now implemented (merged `e5f45f5`; coverage `243-overwrite-mode.sh`); `select all` is already done. | DONE |
 | GAP-08 | Help/lookup | Word lookup (`describe word`) and language listing/help (`lang`, `langs`). | `js/about.mjs`, `js/ed.mjs` | Native has about, describe key/buffer/command, source, syntax status, messages; no dictionary/browser word lookup or `lang`/`langs` views. | missing |
 | GAP-09 | Cut list | Visible cuts/kill list buffer and insert-cut UI. | `js/cut.mjs` (`cuts`, `insert cut`, refresh) | Native Cuts overlay, newest-first list, `g` refresh, Enter/click insert, and missing-selection handling now implemented (merged `0f02312`; coverage `238-cuts-list.sh`). | DONE |
 | GAP-10 | Dir actions | Dir shell command on file, open in external/web browser, show in folder, bury/close Dir, and compare marked/selected Dir files (`equal`); `edit if supported` mode selection. | `js/dir-ops.mjs`, `js/dir.mjs` | Native documents these as unbound/local no-op service gaps (`host-wayland/README.md` M7-T5 note); core Dir ops, marks, sort/filter, edit/open/split and markdown-vs-text handling are present, but no Dir `equal` diff or browser/shell-on-file/show-in-folder actions. | partial |
@@ -48,8 +48,8 @@ port.
   GAP-21 is **REMOVED** by
   the earlier native tab-removal decision (todo 157).
 - GAP-02 is **DONE** (merged `6cbde08`); GAP-03 is **DONE** (merged `e2860bf`);
-  GAP-06 is **DONE** (merged `057b2b7`); GAP-09 is **DONE** (merged `0f02312`);
-  GAP-14 is **DONE** (merged `6302850`).
+  GAP-06 is **DONE** (merged `057b2b7`); GAP-07 is **DONE** (merged `e5f45f5`);
+  GAP-09 is **DONE** (merged `0f02312`); GAP-14 is **DONE** (merged `6302850`).
 - `apt` browser/commands are **not** listed as a gap: native Apt support landed in
   `M7-T29` (`8fcac70`).
 - `outline` is not listed as a gap: native Outline mode landed at `2f33c51`.
