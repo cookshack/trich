@@ -6,7 +6,7 @@ set -eu
 
 # 236. GAP-14 Bred keymap parity: C-x [ / C-x ] navigate form-feed pages
 # (not view history), C-x h selects the whole buffer (not attention prev);
-# native history moves to C-x B / C-x F and attention prev to C-x G.
+# native history moves to C-x B / C-x F and attention prev to C-x > (and next to C-x <; hscroll step moved to C-x , / C-x .).
 K_DIR="$TMP/keymap14"
 K_WORK="$K_DIR/work"
 K_RUNTIME="$K_DIR/runtime"

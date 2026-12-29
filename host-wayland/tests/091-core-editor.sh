@@ -32,14 +32,14 @@ run_core_h() {
   }
 }
 run_core_h base
-run_core_h scroll --send-key 'C-x >' --send-key 'C-x >'
+run_core_h scroll --send-key 'C-x .' --send-key 'C-x .'
 grep -q '^info host_hscroll action=scroll right source=key pane=core x=8 ' "$TMP/core-h-scroll.out" || {
-  echo "test: core hscroll C-x > x=8 log missing" >&2
+  echo "test: core hscroll C-x . x=8 log missing" >&2
   grep 'host_hscroll' "$TMP/core-h-scroll.out" >&2 || true
   exit 1
 }
 grep -q '^info host_hscroll action=scroll right source=key pane=core x=16 ' "$TMP/core-h-scroll.out" || {
-  echo "test: core hscroll C-x > x=16 log missing" >&2
+  echo "test: core hscroll C-x . x=16 log missing" >&2
   exit 1
 }
 grep -q '^info surface=.*scroll=0 scroll_x=16$' "$TMP/core-h-scroll.out" || {
@@ -118,9 +118,9 @@ grep -q "^info surface=.*cursor_col=120 cursor_line=0 scroll=0 scroll_x=$CORE_W_
   grep '^info surface=' "$TMP/core-wide-end.out" >&2 || true
   exit 1
 }
-run_core_wide scroll "$CORE_W_TEXT" --send-key 'C-x >' --send-key 'C-x >'
+run_core_wide scroll "$CORE_W_TEXT" --send-key 'C-x .' --send-key 'C-x .'
 grep -q '^info host_hscroll action=scroll right source=key pane=core x=16 ' "$TMP/core-wide-scroll.out" || {
-  echo "test: core wide C-x > scroll_x=16 log missing" >&2
+  echo "test: core wide C-x . scroll_x=16 log missing" >&2
   grep 'host_hscroll' "$TMP/core-wide-scroll.out" >&2 || true
   exit 1
 }

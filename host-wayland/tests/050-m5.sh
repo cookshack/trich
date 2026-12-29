@@ -76,11 +76,11 @@ cat >"$M5_DIR/script-a.txt" <<'EOF'
 attention list
 attention focus perm_sub
 attention focus perm_1
-key C-x g
-key C-x g
-key C-x g
-key C-x g
-key C-x G
+key C-x <
+key C-x <
+key C-x <
+key C-x <
+key C-x >
 attention focus question
 focus ses_main
 key y
@@ -131,14 +131,14 @@ grep -q 'script_step .*command=attention focus perm_sub .*active_title="Task: sc
   grep 'script_step ' "$M5_DIR/m5a.out" >&2 || true
   exit 1
 }
-grep -q 'script_step .*command=key C-x g .*active_title="Task: scan tests (explore agent)"' "$M5_DIR/m5a.out" || {
-  echo "test: M5 C-x g attention next did not focus subagent view" >&2
-  grep 'script_step .*command=key C-x g ' "$M5_DIR/m5a.out" >&2 || true
+grep -q 'script_step .*command=key C-x < .*active_title="Task: scan tests (explore agent)"' "$M5_DIR/m5a.out" || {
+  echo "test: M5 C-x < attention next did not focus subagent view" >&2
+  grep 'script_step .*command=key C-x < ' "$M5_DIR/m5a.out" >&2 || true
   exit 1
 }
-grep -q 'script_step .*command=key C-x G .*active_title="Code: Fix parser"' "$M5_DIR/m5a.out" || {
-  echo "test: M5 C-x G attention prev did not focus Code main view" >&2
-  grep 'script_step .*command=key C-x G ' "$M5_DIR/m5a.out" >&2 || true
+grep -q 'script_step .*command=key C-x > .*active_title="Code: Fix parser"' "$M5_DIR/m5a.out" || {
+  echo "test: M5 C-x > attention prev did not focus Code main view" >&2
+  grep 'script_step .*command=key C-x > ' "$M5_DIR/m5a.out" >&2 || true
   exit 1
 }
 grep -q '^info service_external view=view-1 .*question=form_1 question_title="Choose scope"' "$M5_DIR/m5a.out" || {

@@ -811,7 +811,7 @@ for (const name of fs.readdirSync(dir)) {
     if (l.length > 400) fails.push(name + ': action log unbounded')
   }
   for (const l of lines) {
-    if (/C-x v steer|y allow|q answer|C-x g next|C-x a show|Keys: n next|Up\/Down\/Page scroll|\(A-x options\)/.test(l))
+    if (/C-x v steer|y allow|q answer|C-x < next|C-x a show|Keys: n next|Up\/Down\/Page scroll|\(A-x options\)/.test(l))
       fails.push(name + ': removed visible key hint leaked: ' + l)
   }
 }

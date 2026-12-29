@@ -387,7 +387,7 @@ open-markdown $M_WORK/docs/large.md
 markdown status
 open-markdown $M_WORK/docs/wide.md
 markdown status
-key C-x >
+key C-x .
 markdown status
 command run close buffer
 key Escape
@@ -409,7 +409,7 @@ one(/^info host_markdown_status active=1 view=view-\d+ status=ok .* links=.* anc
 one(/^info host_markdown_status active=1 view=view-\d+ status=fallback reason=binary_file .* path="[^"]*docs\/binary\.md"/, 'binary fallback')
 one(/^info host_markdown_status active=1 view=view-\d+ status=fallback reason=too_large .*truncated=1 .*path="[^"]*docs\/large\.md"/, 'oversized fallback')
 one(/^info script_step .* command=open-markdown \S*docs\/wide\.md .* active_kind=markdown active_title="Rich: wide\.md"/, 'wide table rendered')
-one(/^info script_step .* command=key C-x > .* active_kind=markdown .* scroll_x=[1-9]/, 'wide markdown horizontal scroll')
+one(/^info script_step .* command=key C-x . .* active_kind=markdown .* scroll_x=[1-9]/, 'wide markdown horizontal scroll')
 if (/op=tab /.test(text)) fail('markdown multi sent removed area tab request')
 if (/^info script_step .* command=command run (add|close) tab /m.test(text))
   fail('removed area tab command still dispatched')

@@ -331,14 +331,14 @@ node "$R_DIR/ruler-check.mjs" line "$R_DIR/zoom.ppm" "$R_DIR/zoom.out" 20
 # 4. Horizontal scroll offsets the guide; scrolled past col hides it.
 cat >"$R_DIR/scroll8.txt" <<'SCRIPT'
 open-file ruler.txt 1 1
-key C-x >
+key C-x .
 SCRIPT
 cat >"$R_DIR/scroll32.txt" <<'SCRIPT'
 open-file ruler.txt 1 1
-key C-x >
-key C-x >
-key C-x >
-key C-x >
+key C-x .
+key C-x .
+key C-x .
+key C-x .
 SCRIPT
 run_host scroll8 "$R_CFG" scroll8.txt 800 400
 grep -q '^info gutter surface=editable .* scroll_x=8 ' "$R_DIR/scroll8.out" || {
@@ -527,7 +527,7 @@ command run buffer enable ruler
 command run buffer enable ruler
 key Down
 key Right
-key C-x >
+key C-x .
 command run enable ruler
 command run enable ruler
 SCRIPT

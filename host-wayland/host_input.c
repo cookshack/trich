@@ -1116,6 +1116,11 @@ int host_scroll_flush(Host *h) {
         (void)host_code_sessions_scroll_by(h, dy, "axis");
       return 1;
     }
+    if (host_attention_active(h)) {
+      if (dy != 0)
+        (void)host_attention_scroll_by(h, dy, "axis");
+      return 1;
+    }
     if (host_search_active(h)) {
       int moved_search = 1;
 
@@ -2096,16 +2101,6 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
         else
           snprintf(out, cap, "Host prompt [session-picker]:");
       }
-      else if (strcmp(h->host_prompt_kind, "attention-overlay") == 0) {
-        if (h->host_prompt_text[0])
-          snprintf(out, cap, "Host prompt [attention-overlay]: %s",
-                   h->host_prompt_text);
-        else if (v->n_attention > 0)
-          snprintf(out, cap, "Host prompt [attention-overlay]:");
-        else
-          snprintf(out, cap,
-                   "Host prompt [attention-overlay]: no pending attention");
-      }
       else if (strcmp(h->host_prompt_kind, "open-recent") == 0) {
         int sel = h->host_prompt_recent_selection;
         int count = h->host_recent_file_count;
@@ -2155,6 +2150,10 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
         host_messages_status_text(h, out, cap, log_safe);
         return;
       }
+    }
+    if (host_special_on_active_pane(h) && host_attention_active(h)) {
+      host_attention_status_text(h, out, cap, log_safe);
+      return;
     }
     if (host_special_on_active_pane(h) && host_describe_active(h)) {
       if (log_safe) {
@@ -2346,6 +2345,10 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
   if (host_messages_active(h) && !h->host_prompt_active) {
     if (log_safe)
       host_messages_status_text(h, out, cap, log_safe);
+    return;
+  }
+  if (host_attention_active(h) && !h->host_prompt_active) {
+    host_attention_status_text(h, out, cap, log_safe);
     return;
   }
   if (host_describe_active(h) && !h->host_prompt_active) {
@@ -3415,7 +3418,7 @@ int host_hscroll_to(Host *h, int x, const char *source,
        host_describe_command_active(h) ||
        host_describe_bindings_active(h) || host_man_active(h) ||
        host_vc_active(h) || host_messages_active(h) ||
-       host_docker_active(h)))
+       host_attention_active(h) || host_docker_active(h)))
     return 0;
   if (h->svc) {
     const ServiceView *v = service_client_view(h->svc);
@@ -3495,7 +3498,7 @@ int host_hscroll_by(Host *h, int delta, const char *source,
        host_describe_command_active(h) ||
        host_describe_bindings_active(h) || host_man_active(h) ||
        host_vc_active(h) || host_messages_active(h) ||
-       host_docker_active(h)))
+       host_attention_active(h) || host_docker_active(h)))
     return 0;
   if (h->svc) {
     const ServiceView *v = service_client_view(h->svc);
@@ -3535,11 +3538,11 @@ static int host_hscroll_key(Host *h, const char *seq) {
   page = host_active_view_cols(h);
   if (page > 1)
     page--;
-  if (strcmp(seq, "C-x <") == 0) {
+  if (strcmp(seq, "C-x ,") == 0) {
     (void)host_hscroll_by(h, -HOST_HSCROLL_STEP, "key", "scroll left");
     return 1;
   }
-  if (strcmp(seq, "C-x >") == 0) {
+  if (strcmp(seq, "C-x .") == 0) {
     (void)host_hscroll_by(h, HOST_HSCROLL_STEP, "key", "scroll right");
     return 1;
   }
@@ -3785,7 +3788,6 @@ static const HostGlobalKeyBinding host_global_keys[] = {
   { "C-x ]", "page forward", HOST_GKEY_NONE },
   { "C-x B", "history back", HOST_GKEY_NONE },
   { "C-x F", "history forward", HOST_GKEY_NONE },
-  { "C-x G", "attention prev", HOST_GKEY_SPECIAL },
   { "C-o", "pane next or split",
     HOST_GKEY_CANCEL_PROMPT | HOST_GKEY_LATE },
   { "C-h k", "describe key", HOST_GKEY_SPECIAL },
@@ -3889,12 +3891,6 @@ static int host_global_key_apply(Host *h, const char *seq) {
   }
   if (host_global_key_table_apply(h, seq, 0))
     return 1;
-  if (strcmp(seq, "C-x G") == 0) {
-    if (h->svc)
-      return host_send_window_request(h, "attention", "\"action\":\"prev\"");
-    host_key_empty(h, seq, "key");
-    return 1;
-  }
   {
     int cu_count = 0;
     char cu_rest[160];
@@ -4088,7 +4084,7 @@ static int host_global_key_apply(Host *h, const char *seq) {
        host_describe_command_active(h) ||
          host_describe_bindings_active(h) || host_man_active(h) ||
          host_vc_active(h) || host_messages_active(h) ||
-         host_docker_active(h))) {
+         host_attention_active(h) || host_docker_active(h))) {
       if (h->svc && h->special.kind != HOST_SPECIAL_VIEW_NONE) {
         host_builtin_transition_ui(h, h->special.kind, "key", "close");
         (void)host_send_window_request(h, "bury", "");
@@ -4383,7 +4379,7 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
 
   overlay_active = h->host_prompt_active || host_options_active(h) ||
                    h->options.active || host_buffers_active(h) ||
-                   host_search_active(h) ||
+                   host_search_active(h) || host_attention_active(h) ||
                    host_describe_active(h) || host_about_active(h) ||
                    host_test_buf_active(h) ||
                    host_describe_command_active(h) ||
@@ -4628,6 +4624,15 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
       if (host_messages_page_key(h, key, "key"))
         return 1;
       return host_messages_key(h, key);
+    }
+    if (host_attention_active(h)) {
+      if (host_key_seq_prefixed(h, key)) {
+        host_key_empty(h, key, "key");
+        return 1;
+      }
+      if (host_attention_page_key(h, key, "key"))
+        return 1;
+      return host_attention_key(h, key);
     }
     if (host_samples_active(h)) {
       if (host_key_seq_prefixed(h, key)) {
@@ -4914,6 +4919,18 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
         return 1;
       }
       if (host_messages_active(h)) {
+        if (text && text[0] && !text[1]) {
+          char tok[2];
+
+          tok[0] = text[0];
+          tok[1] = '\0';
+          if (text[0] == ' ')
+            return host_apply_key_seq(h, "Space");
+          return host_apply_key_seq(h, tok);
+        }
+        return 1;
+      }
+      if (host_attention_active(h)) {
         if (text && text[0] && !text[1]) {
           char tok[2];
 
@@ -5610,7 +5627,8 @@ int handle_key_event(Host *h, uint32_t key, uint32_t state,
              !host_describe_bindings_active(h) && !host_options_active(h) &&
              !host_man_active(h) && !host_vc_active(h) &&
              !host_docker_active(h) &&
-             !host_messages_active(h) && !host_utility_on_active_pane(h) &&
+             !host_messages_active(h) && !host_attention_active(h) &&
+             !host_utility_on_active_pane(h) &&
              !(h->svc && host_focused_entry(h) &&
                host_entry_is_code(host_focused_entry(h)) &&
                host_focused_entry(h)->pending_question &&
@@ -6179,7 +6197,8 @@ static int host_pointer_overlay_blocks(Host *h) {
       host_describe_active(h) || host_about_active(h) ||
       host_test_buf_active(h) ||
       host_describe_command_active(h) ||
-      host_describe_bindings_active(h) || host_messages_active(h))
+      host_describe_bindings_active(h) || host_messages_active(h) ||
+      host_attention_active(h))
     return 1;
   return 0;
 }
@@ -8237,7 +8256,8 @@ void host_pointer_middle_press(Host *h, uint32_t serial, uint32_t time,
       host_about_active(h) || host_test_buf_active(h) ||
       host_describe_active(h) ||
       host_describe_command_active(h) ||
-      host_describe_bindings_active(h) || host_messages_active(h)) {
+      host_describe_bindings_active(h) || host_messages_active(h) ||
+      host_attention_active(h)) {
     host_middle_result_log(h, "noop", "special", "", "", 0, 0, 0, 0, 0,
                            "none", "non_editable_overlay", 1, src);
     return;
@@ -9448,6 +9468,7 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
               host_describe_command_active(h) ||
               host_describe_bindings_active(h) ||
               host_messages_active(h) ||
+              host_attention_active(h) ||
               (h->core && slice_prompt_active(h->core));
     if (!skip && !overlay && by >= host_local_content_y0(h)) {
       PointerTarget pt;
@@ -9646,6 +9667,8 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
       else if (host_code_sessions_active(h))
         (void)host_code_sessions_pointer_click(h, h->pointer_x,
                                                h->pointer_y);
+      else if (host_attention_active(h))
+        (void)host_attention_pointer_click(h, h->pointer_x, h->pointer_y);
       else if (host_search_active(h))
         (void)host_search_pointer_click(h, h->pointer_x, h->pointer_y);
       else if (host_options_active(h))
@@ -9704,6 +9727,8 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
     if (host_describe_bindings_active(h))
       return;
     if (host_messages_active(h))
+      return;
+    if (host_attention_active(h))
       return;
     if (host_options_active(h) &&
         host_options_pointer_click(h, h->pointer_x, h->pointer_y))
@@ -10275,6 +10300,14 @@ static int host_cursor_desired_kind(Host *h) {
       return HOST_CURSOR_KIND_DEFAULT;
     if (host_messages_active(h) && !h->host_prompt_active)
       return HOST_CURSOR_KIND_DEFAULT;
+    if (host_attention_active(h) && !h->host_prompt_active) {
+      int idx = -1;
+
+      if (host_attention_hit_at(h, h->pointer_x, h->pointer_y, &idx) &&
+          idx >= 0)
+        return HOST_CURSOR_KIND_POINTER;
+      return HOST_CURSOR_KIND_DEFAULT;
+    }
     if (host_buffers_active(h) && !h->host_prompt_active) {
       int idx = -1;
 
@@ -10326,6 +10359,14 @@ static int host_cursor_desired_kind(Host *h) {
       return HOST_CURSOR_KIND_DEFAULT;
     if (host_messages_active(h) && !h->host_prompt_active)
       return HOST_CURSOR_KIND_DEFAULT;
+    if (host_attention_active(h) && !h->host_prompt_active) {
+      int idx = -1;
+
+      if (host_attention_hit_at(h, h->pointer_x, h->pointer_y, &idx) &&
+          idx >= 0)
+        return HOST_CURSOR_KIND_POINTER;
+      return HOST_CURSOR_KIND_DEFAULT;
+    }
     if (host_buffers_active(h) && !h->host_prompt_active) {
       int idx = -1;
 
@@ -10370,8 +10411,7 @@ static int host_cursor_desired_kind(Host *h) {
       return HOST_CURSOR_KIND_DEFAULT;
     }
     if (strcmp(pk, "search-results") == 0 ||
-        strcmp(pk, "session-picker") == 0 ||
-        strcmp(pk, "attention-overlay") == 0 || host_prompt_is_file_kind(h))
+        strcmp(pk, "session-picker") == 0 || host_prompt_is_file_kind(h))
       return HOST_CURSOR_KIND_DEFAULT;
   }
   if (h->svc) {

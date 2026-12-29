@@ -196,7 +196,7 @@ must(/^info host_assist .* visible=1 enabled=1 .* theme=dark /, 'dark theme side
 none(/^info host_ui_text kind=assist-prompt /, 'removed Assist Prompt row')
 must(/^info host_ui_text kind=assist-status text="[^"]*Permission: pending[^"]*Question: pending[^"]*" source=render$/, 'clean Assist pending lines')
 for (const l of lines) {
-  if (/C-x v steer|y allow|q answer|C-x g next|C-x a show|Keys: n next, p prev|Up\/Down\/Page scroll/.test(l))
+  if (/C-x v steer|y allow|q answer|C-x < next|C-x a show|Keys: n next, p prev|Up\/Down\/Page scroll/.test(l))
     fail('removed Assist key hint leaked in log: ' + l)
 }
 must(/^info host_assist action=click in_sidebar=1 consumed=1 source=pointer /, 'sidebar click consumed')

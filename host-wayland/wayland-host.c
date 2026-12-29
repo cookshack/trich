@@ -1267,7 +1267,7 @@ static void usage(const char *argv0) {
           "  A-= count region, C-A-a/C-A-e top level start/end; A-,/A-. top/bottom\n"
           "  of the visible pane without scrolling (editable service/core and Dir\n"
           "  listing visible rows, excluding the pinned path header).\n"
-          "  Horizontal scroll: C-x </C-x > step 8 display cells, C-x {/C-x } page;\n"
+          "  Horizontal scroll: C-x ,/C-x . step 8 display cells, C-x {/C-x } page;\n"
           "  horizontal wheel/touchpad or Shift+vertical wheel; script scroll-x <dx>,\n"
           "  scroll-to-x <x>, axis horizontal|axis-shift vertical <val>.\n"
           "  Display cells: CJK/fullwidth/emoji 2 columns, combining/format marks 0,\n"
@@ -2842,6 +2842,10 @@ man_script_done:
     if (host_code_sessions_script(h, rest) != 0)
       return -1;
   }
+  else if (strcmp(cmd, "attention-buffer") == 0) {
+    if (host_attention_script(h, rest) != 0)
+      return -1;
+  }
   else if (strcmp(cmd, "describe-buffer") == 0) {
     if (host_describe_script(h, rest) != 0)
       return -1;
@@ -4253,41 +4257,6 @@ man_script_done:
     else
       return -1;
     if (!host_send_window_request(h, "attention", fields))
-      return -1;
-  }
-  else if (strcmp(cmd, "attention-overlay") == 0) {
-    char *c = rest;
-    char action[32];
-
-    if (!split_script_word(&c, action, sizeof(action)))
-      return -1;
-    if (strcmp(action, "open") == 0 || strcmp(action, "list") == 0) {
-      host_open_attention_overlay(h);
-    }
-    else if (strcmp(action, "select") == 0) {
-      char *target = trim_script_rest(c);
-
-      if (!target[0])
-        return -1;
-      if (!h->host_prompt_active ||
-          strcmp(h->host_prompt_kind, "attention-overlay") != 0)
-        host_open_attention_overlay(h);
-      host_prompt_set_text(h, target, strlen(target));
-      host_prompt_log(h, "edit");
-      h->redraw_needed = 1;
-    }
-    else if (strcmp(action, "submit") == 0) {
-      if (!h->host_prompt_active ||
-          strcmp(h->host_prompt_kind, "attention-overlay") != 0)
-        return -1;
-      host_prompt_submit(h);
-    }
-    else if (strcmp(action, "cancel") == 0) {
-      if (h->host_prompt_active &&
-          strcmp(h->host_prompt_kind, "attention-overlay") == 0)
-        host_prompt_clear(h, "cancel");
-    }
-    else
       return -1;
   }
   else if (strcmp(cmd, "code-config") == 0) {

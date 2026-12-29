@@ -346,7 +346,7 @@ echo "test: PASS modified-buffer indicator service edit/undo/save/save-as/revert
 
 # 15. C-g cancels every host prompt/overlay consistently: generic text
 #     (open-file/open-dir), save-as, dirty-revert confirm, describe-key,
-#     question-answer, session picker, attention overlay, open-recent and
+#     question-answer, session picker, open-recent and
 #     execute; cancel logs, no request sent, status/PPM changes, token non-leak.
 CG_DIR="$TMP/cg"
 CG_RUNTIME="$CG_DIR/runtime"
@@ -469,7 +469,6 @@ const cases = [
   { step: 16, kind: 'revert-buffer', no: /op=revert-buffer / },
   { step: 18, kind: 'describe-key' },
   { step: 20, kind: 'session-picker', no: /op=focus / },
-  { step: 22, kind: 'attention-overlay', no: /op=attention / },
   { step: 24, kind: 'open-recent' },
   { step: 27, kind: 'execute' },
 ]
@@ -494,6 +493,19 @@ if (!steps[16].results.some(l => l.includes('kind=revert-buffer action=cancel pa
   fail('revert-buffer C-g missing host_prompt_result cancel: ' + JSON.stringify(steps[16].results))
 if (!steps[27].results.some(l => l.includes('kind=execute action=cancel command="" ok=1 source=prompt context=service result=cancel')))
   fail('execute C-g missing host_prompt_result cancel: ' + JSON.stringify(steps[27].results))
+// C-x a now opens the attention overview buffer; C-g closes it without an
+// attention focus request or a prompt status.
+if (!lines.some(l => /^info attention_buffer_open ok=1 /.test(l)))
+  fail('attention buffer open log missing')
+if (!lines.some(l => /^info attention_buffer_close action=close /.test(l)))
+  fail('attention buffer close log missing')
+if (!steps[22]) fail('missing attention close step 22')
+if (steps[22].reqs.some(l => /op=attention /.test(l)))
+  fail('attention C-g cancel sent attention request: ' + JSON.stringify(steps[22].reqs))
+if (steps[22].prompts.length)
+  fail('attention C-g cancel logged a prompt: ' + JSON.stringify(steps[22].prompts))
+if (!steps[22].statuses.length || steps[22].statuses.some(l => l.includes('Host prompt [')))
+  fail('attention close status still shows prompt: ' + JSON.stringify(steps[22].statuses))
 NODE
 for cg_step in 02 04 06 07 12 15 16 17 18 21 22 25 27; do
   check_ppm_ink "$CG_STEPS/step-$cg_step.ppm" 800 400 100

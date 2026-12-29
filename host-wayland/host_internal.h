@@ -1443,7 +1443,8 @@ typedef enum {
   HOST_SPECIAL_VIEW_DOCKER_DETAILS,
   HOST_SPECIAL_VIEW_TEST_BUF,
   HOST_SPECIAL_VIEW_CODE_SESSIONS,
-  HOST_SPECIAL_VIEW_CODE_NEW
+  HOST_SPECIAL_VIEW_CODE_NEW,
+  HOST_SPECIAL_VIEW_ATTENTION
 } HostSpecialViewKind;
 
 #define HOST_CODE_SESSIONS_MAX_ROWS 256
@@ -1474,6 +1475,16 @@ typedef struct {
   char selected_id[HOST_CODE_SESSIONS_ID_CAP];
   int suppress_close;
 } HostCodeSessions;
+
+/* Window-only attention overview buffer state (builtin surface `attention`).
+ * Content is rebuilt each frame from service domain.attention; only scroll and
+ * the selected entry key are retained locally. */
+#define HOST_ATTENTION_SELECTED_CAP 320
+typedef struct {
+  int scroll;
+  int selection;
+  char selected_key[HOST_ATTENTION_SELECTED_CAP];
+} HostAttention;
 
 
 typedef struct {
@@ -2813,6 +2824,7 @@ struct Host {
   char vc_return_focus[HOST_BUFFERS_VIEW_CAP];
   HostBuffers buflist;
   HostCodeSessions code_sessions;
+  HostAttention attention;
   HostDescribe describe;
   HostAbout about;
   HostDescribeCommand dcmd;
@@ -3583,7 +3595,6 @@ const ServiceViewEntry *service_active_entry(const ServiceView *v);
 const ServicePane *service_active_pane(const ServiceView *v);
 int host_active_session_index(const ServiceView *v);
 int host_session_picker_selection(Host *h);
-int host_attention_overlay_selection(Host *h);
 #define HOST_CODE_ACTION_GAP 2
 int host_code_row_count(const ServiceViewEntry *e);
 int host_code_tool_word_bytes(const char *s, size_t len);
@@ -4452,7 +4463,6 @@ int host_send_save_request(Host *h, const char *source, int overwrite,
                            const char *path);
 int host_service_revert_action(Host *h, const char *source);
 int host_open_session_picker(Host *h);
-int host_open_attention_overlay(Host *h);
 void host_prompt_open_question(Host *h, const ServiceViewEntry *e);
 void host_question_ui_reset(Host *h);
 int host_question_ui_sync(Host *h, const ServiceViewEntry *e);
@@ -4742,6 +4752,23 @@ void host_code_sessions_delete_prompt(Host *h, const char *source);
 void host_code_sessions_delete_confirm(Host *h, const char *session_id,
                                        const char *adapter_id,
                                        const char *source);
+int host_attention_active(const Host *h);
+int host_attention_open(Host *h, const char *source);
+int host_attention_refresh(Host *h, const char *source);
+int host_attention_key(Host *h, const char *seq);
+int host_attention_page_key(Host *h, const char *seq, const char *source);
+int host_attention_scroll_by(Host *h, int delta, const char *source);
+int host_attention_pointer_click(Host *h, double lx, double ly);
+int host_attention_hit_at(Host *h, double lx, double ly, int *out_index);
+int host_attention_script(Host *h, char *rest);
+void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
+                              int x0, int y0, int x1, int y1,
+                              int content_y0, int content_rows,
+                              int has_tabs, int focused);
+void host_attention_log_status(Host *h, const char *source);
+void host_attention_status_text(Host *h, char *out, size_t cap,
+                                int log_safe);
+int host_attention_focus_index(Host *h, int index, const char *source);
 void host_buffers_move(Host *h, int delta, const char *action,
                               const char *source);
 int host_buffers_activate_index(Host *h, int index,

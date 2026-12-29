@@ -158,7 +158,7 @@ int host_calendar_control_action(Host *h, const char *source) {
 
 /* Attention titlebar control: shown only while the service reports pending
  * attention, immediately left of Calendar. Clicking opens the attention
- * overlay instead of appending an echo-area [attention] marker. */
+ * overview buffer instead of appending an echo-area [attention] marker. */
 static int host_attention_control_visible(const Host *h) {
   const ServiceView *v;
 

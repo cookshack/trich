@@ -83,12 +83,12 @@ run_at_host() {
 cat >"$AT_DIR/main.txt" <<'XEOF'
 command list
 command run top
-key C-x >
-key C-x <
+key C-x .
+key C-x ,
 scroll-x 60
 top-toggle-attribution show
-key C-x >
-key C-x <
+key C-x .
+key C-x ,
 top-toggle-attribution hide
 scroll-to-x 0
 top-toggle-attribution show
@@ -110,8 +110,8 @@ top-filter proc-10
 top-clear-filter
 top-tick
 top-refresh
-key C-x >
-key C-x <
+key C-x .
+key C-x ,
 top-detail
 top-detail close
 XEOF
@@ -187,11 +187,11 @@ check(/modes=processes/.test(cmdLine) && !/modes=global/.test(cmdLine),
 
 const openIdx = findStep(steps, 'command=command run top')
 check(openIdx >= 0, 'top open step missing')
-const firstRight = findStep(steps, 'command=key C-x >', openIdx + 1)
-const firstLeft = findStep(steps, 'command=key C-x <', firstRight + 1)
+const firstRight = findStep(steps, 'command=key C-x .', openIdx + 1)
+const firstLeft = findStep(steps, 'command=key C-x ,', firstRight + 1)
 const showIdx = findStep(steps, 'command=top-toggle-attribution show', firstLeft + 1)
-const showRight = findStep(steps, 'command=key C-x >', showIdx + 1)
-const showLeft = findStep(steps, 'command=key C-x <', showRight + 1)
+const showRight = findStep(steps, 'command=key C-x .', showIdx + 1)
+const showLeft = findStep(steps, 'command=key C-x ,', showRight + 1)
 const hideIdx = findStep(steps, 'command=top-toggle-attribution hide', showLeft + 1)
 const show2Idx = findStep(steps, 'command=top-toggle-attribution show', hideIdx + 1)
 const keyT1 = findStep(steps, 'command=key T', show2Idx + 1)
@@ -241,8 +241,8 @@ check(layoutLog(steps[axEnter], 'toggle-attribution').includes('attrib_show=0'),
 
 const preserveShow = findStep(steps, 'command=top-toggle-attribution show', axEnter + 1)
 check(preserveShow > axEnter, 'preserve show step missing')
-const lastRight = steps.map((s, i) => i).filter(i => steps[i].step.includes('command=key C-x >')).pop()
-const lastLeft = steps.map((s, i) => i).filter(i => steps[i].step.includes('command=key C-x <')).pop()
+const lastRight = steps.map((s, i) => i).filter(i => steps[i].step.includes('command=key C-x .')).pop()
+const lastLeft = steps.map((s, i) => i).filter(i => steps[i].step.includes('command=key C-x ,')).pop()
 check(lastRight > preserveShow && lastLeft > lastRight, 'preservation scroll steps missing')
 check(hscrollMax(steps[lastRight]) === shownMax,
   'attribution visibility not preserved across sort/filter/tick/refresh')

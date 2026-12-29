@@ -54,6 +54,7 @@ const (
 	builtinSurfaceTestBuf          = "test-buf"
 	builtinSurfaceCodeSessions     = "code-sessions"
 	builtinSurfaceCodeNew          = "code-new"
+	builtinSurfaceAttention        = "attention"
 
 	builtinModeReadOnly = "read-only"
 
@@ -101,6 +102,7 @@ var builtinSurfaceOrder = []string{
 	builtinSurfaceTestBuf,
 	builtinSurfaceCodeSessions,
 	builtinSurfaceCodeNew,
+	builtinSurfaceAttention,
 }
 
 var builtinSurfaceSpecs = map[string]builtinSurfaceSpec{
@@ -118,6 +120,7 @@ var builtinSurfaceSpecs = map[string]builtinSurfaceSpec{
 	builtinSurfaceTestBuf:          {Surface: builtinSurfaceTestBuf, Title: "Test Buf", RestorePolicy: builtinRestoreIdentity},
 	builtinSurfaceCodeSessions:     {Surface: builtinSurfaceCodeSessions, Title: "Code Sessions", RestorePolicy: builtinRestoreIdentity},
 	builtinSurfaceCodeNew:          {Surface: builtinSurfaceCodeNew, Title: "New Code Session", RestorePolicy: builtinRestoreIdentity, Multi: true},
+	builtinSurfaceAttention:        {Surface: builtinSurfaceAttention, Title: "Attention", RestorePolicy: builtinRestoreIdentity},
 }
 
 // normalizeBuiltinSurface accepts the canonical built-in surface tokens plus

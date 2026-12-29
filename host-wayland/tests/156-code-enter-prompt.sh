@@ -158,11 +158,11 @@ function none(list, re, desc) {
 for (let n = 1; n <= 18; n++)
   if (!/response_ok=1 /.test(step(n).line))
     fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
-// Attention overlay owns Enter: submits overlay focus, never opens code-prompt.
-one(step(7).prompts, /kind=attention-overlay .*event=submit$/, 'attention overlay submit')
-one(step(7).reqs, /op=attention .*"action":"focus"/, 'attention focus request')
-none(step(7).codePrompts, /code-prompt/, 'attention overlay no code prompt')
-none(step(7).prompts, /kind=code-prompt /, 'attention overlay opens no code prompt')
+// Attention buffer owns Enter: activates the selected attention entry, never
+// opens code-prompt.
+one(step(7).reqs, /op=attention .*"action":"focus","index":0$/, 'attention buffer focus request')
+none(step(7).codePrompts, /code-prompt/, 'attention buffer no code prompt')
+none(step(7).prompts, /kind=(code-prompt|attention-overlay) /, 'attention buffer opens no prompt')
 // Existing code-prompt owns Enter: submits once, no nested/duplicate prompt.
 one(step(11).prompts, /kind=code-prompt .*text="active prompt" event=submit$/, 'active prompt submit')
 one(step(11).reqs, /op=code-prompt .*fields="session":"ses_main","text":"active prompt"$/, 'active prompt request')

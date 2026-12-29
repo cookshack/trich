@@ -84,12 +84,12 @@ for (const l of statuses) {
     fail('diagnostic telemetry in visible status evidence: ' + l)
   if (/Host prompt \[execute\]:/.test(l))
     fail('old execute diagnostic prompt status: ' + l)
-  if (/Enter open|Esc\/C-g cancel|Esc cancel|Up\/Down select|Enter select|n\/p hunk|C-x g next|C-x v steer/.test(l))
+  if (/Enter open|Esc\/C-g cancel|Esc cancel|Up\/Down select|Enter select|n\/p hunk|C-x < next|C-x v steer/.test(l))
     fail('removed key hint/legend in visible status: ' + l)
 }
 for (const l of lines) {
   if (!/^info (host_ui_text|host_status|host_prompt_dialog|host_assist) /.test(l)) continue
-  if (/Enter open|Esc\/C-g cancel|Esc cancel|Up\/Down select|Enter select|n\/p hunk|Tab: |Space: toggle|Enter: create|Esc: cancel|C-x g next|C-x a show|C-x v steer|y allow|q answer|Keys: n next|Up\/Down\/Page scroll|\(A-x options\)/.test(l))
+  if (/Enter open|Esc\/C-g cancel|Esc cancel|Up\/Down select|Enter select|n\/p hunk|Tab: |Space: toggle|Enter: create|Esc: cancel|C-x < next|C-x a show|C-x v steer|y allow|q answer|Keys: n next|Up\/Down\/Page scroll|\(A-x options\)/.test(l))
     fail('removed visible key legend in render/log: ' + l)
 }
 const ui = lines.filter(l => l.startsWith('info host_ui_text '))
@@ -114,7 +114,7 @@ if (!modelines.some(l => / surface=options .* mode_key=options mode_name=Options
 if (modelines.some(l => / surface=(buffers|options) .* mode_key=view mode_name=View /.test(l)))
   fail('builtin list/options still uses generic View modeline')
 has(/^info host_status text="Host prompt \[session-picker\]: 2" theme=dark$/, 'clean session picker status')
-has(/^info host_status text="Host prompt \[attention-overlay\]:" theme=dark$/, 'clean attention overlay status')
+has(/^info host_status text="Attention: 5 pending" theme=dark$/, 'clean attention buffer status')
 has(/^info host_status text="Host prompt \[open-recent\]/, 'clean open recent status')
 has(/^info host_status text="Host prompt \[search-results\]: <redacted>  in \./, 'clean search results status')
 console.log('  clean A-x/list visible status assertions PASS')

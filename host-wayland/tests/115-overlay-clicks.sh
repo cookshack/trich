@@ -5,7 +5,7 @@ set -eu
 
 # 115. Prompt overlays/pickers and Man link pointer interactions:
 #   search-results click selects/opens exact match with source=pointer; session
-#   picker click switches; attention overlay click focuses; open-recent click
+#   picker click switches; attention buffer click focuses; open-recent click
 #   opens selected recent; open-file/open-dir suggestion click accepts through
 #   validated completion/path-submit (dir descent, confinement/empty safe);
 #   header/blank/outside clicks consume with no underlying requests; Man footer
@@ -330,15 +330,16 @@ write('session.txt', [
   'click-at ' + at(xRow(2), yRow(2)),
 ])
 
-// Attention overlay (5 entries; row 2 selects index 1).
+// Attention buffer (pane-local builtin; modeline row 0, entry 0 row 1, so
+// row 2 selects index 1 perm_2).
 write('attention.txt', [
-  'attention-overlay open',
+  'attention-buffer open',
   'cursor-probe ' + at(xRow(2), yRow(2)),
-  'cursor-probe ' + at(xHeader, yHeader),
+  'cursor-probe ' + at(xRow(8), yRow(8)),
   'click-at ' + at(xHeader, yHeader),
   'click-at ' + at(xOutside, yOutside),
   'click-at ' + at(xRow(2), yRow(2)),
-  'attention-overlay open',
+  'attention-buffer open',
   'click-at ' + at(xRow(8), yRow(8)),
   'key Escape',
 ])
@@ -595,18 +596,18 @@ node - "$C115_DIR/attention.out" <<'NODE'
 const fs = require('fs')
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
 const steps = {}
-let pending = { pointers: [], cursors: [], reqs: [], focus: [], prompts: [] }
+let pending = { reqs: [], focus: [], prompts: [], cursors: [], buffer: [] }
 for (const line of lines) {
-  if (line.startsWith('info prompt_pointer ')) pending.pointers.push(line)
-  else if (line.startsWith('info host_cursor ')) pending.cursors.push(line)
-  else if (line.startsWith('info window_request ')) pending.reqs.push(line)
+  if (line.startsWith('info window_request ')) pending.reqs.push(line)
   else if (line.startsWith('info attention_focus ')) pending.focus.push(line)
+  else if (line.startsWith('info attention_buffer_')) pending.buffer.push(line)
   else if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
-  else if (line.startsWith('info script_step ')) {
+  else if (line.startsWith('info host_cursor ')) pending.cursors.push(line)
+  if (line.startsWith('info script_step ')) {
     const m = line.match(/index=(\d+)/)
     if (m) {
       steps[Number(m[1])] = { line, ...pending }
-      pending = { pointers: [], cursors: [], reqs: [], focus: [], prompts: [] }
+      pending = { reqs: [], focus: [], prompts: [], cursors: [], buffer: [] }
     }
   }
 }
@@ -623,19 +624,19 @@ function none(n, field, re, desc) {
   if (s[field].some(l => re.test(l)))
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(s[field].filter(l => re.test(l))))
 }
-one(1, 'prompts', /^info host_prompt active=1 kind=attention-overlay .* event=open$/, 'step1 attention open')
+one(1, 'reqs', /op=builtin base_seq=-?\d+ fields="action":"open","surface":"attention"$/, 'step1 attention buffer open request')
+one(1, 'buffer', /^info attention_buffer_open ok=1 active=1 .* reused=0 source=/, 'step1 attention buffer open log')
+none(1, 'prompts', /attention-overlay/, 'step1 not overlay prompt')
 one(2, 'cursors', /^info host_cursor kind=pointer .* source=probe /, 'step2 attention row hand')
-one(3, 'cursors', /^info host_cursor kind=default .* source=probe /, 'step3 attention header default')
-one(4, 'pointers', /^info prompt_pointer kind=attention-overlay action=noop source=pointer row=0 index=-1 count=0 reason=header$/, 'step4 attention header')
-none(4, 'reqs', /op=(attention|open-file|dir|set-point)\b/, 'step4 header no request')
-one(5, 'pointers', /^info prompt_pointer kind=attention-overlay action=noop source=pointer .* reason=outside$/, 'step5 attention outside')
+one(3, 'cursors', /^info host_cursor kind=default .* source=probe /, 'step3 attention blank default')
+none(4, 'reqs', /op=(attention|open-file|dir|set-point)\b/, 'step4 modeline no attention request')
 none(5, 'reqs', /op=(attention|open-file|dir|set-point)\b/, 'step5 outside no request')
-one(6, 'pointers', /^info prompt_pointer kind=attention-overlay action=activate source=pointer row=2 index=1 count=6 reason=row$/, 'step6 attention row click')
-one(6, 'reqs', /op=attention .*"action":"focus".*"attention_id":"perm_2"/, 'step6 attention focus request')
-one(6, 'focus', /^info attention_focus action=submit target=perm_2 selection=1 field=attention_id value=perm_2 ok=1 .* source=window actor=window$/, 'step6 attention focus log')
-one(8, 'pointers', /^info prompt_pointer kind=attention-overlay action=noop source=pointer .* reason=blank$/, 'step8 stale row consume')
-none(8, 'reqs', /op=(attention|open-file|dir|set-point)\b/, 'step8 stale no request')
-console.log('  attention overlay pointer assertions PASS')
+one(6, 'buffer', /^info attention_buffer_select index=1 id=perm_2 kind=permission count=\d+ action=click source=pointer$/, 'step6 attention row select')
+one(6, 'reqs', /op=attention base_seq=\d+ fields="action":"focus","index":1$/, 'step6 attention focus request')
+one(6, 'focus', /^info attention_focus action=submit target=perm_2 selection=1 field=index value=1 ok=1 .* source=window actor=window$/, 'step6 attention focus log')
+one(7, 'buffer', /^info attention_buffer_open ok=1 active=1 .* reused=1 source=/, 'step7 attention buffer reopen')
+none(8, 'reqs', /op=(attention|open-file|dir|set-point)\b/, 'step8 stale row no request')
+console.log('  attention buffer pointer assertions PASS')
 NODE
 
 check_ppm_ink "$C115_STEPS/search/step-06.ppm" 800 400 100

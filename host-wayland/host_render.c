@@ -4349,6 +4349,10 @@ void host_mode_info_for_entry_ctx(const Host *h,
       host_mode_set(mi, "code-new", "code-new", "New Code Session", "",
                     "text", HOST_MODE_ICON_BADGE, "N");
       return;
+    case HOST_SPECIAL_VIEW_ATTENTION:
+      host_mode_set(mi, "attention", "attention", "Attention", "", "text",
+                    HOST_MODE_ICON_BADGE, "A");
+      return;      return;
     default:
       break;
     }
@@ -11786,6 +11790,8 @@ static int host_scroll_by_impl(Host *h, int delta, int allow_async) {
       return host_buffers_scroll_by(h, delta, "scroll");
     if (host_messages_active(h))
       return host_messages_scroll_by(h, delta, "scroll");
+    if (host_attention_active(h))
+      return host_attention_scroll_by(h, delta, "scroll");
     if (host_man_active(h)) {
       int before = h->man.scroll_top;
 
@@ -13586,6 +13592,8 @@ static int host_builtin_scroll_field_get(const Host *h, int kind) {
     return h->testbuf.scroll;
   case HOST_SPECIAL_VIEW_CODE_SESSIONS:
     return h->code_sessions.scroll;
+  case HOST_SPECIAL_VIEW_ATTENTION:
+    return h->attention.scroll;
   default:
     return 0;
   }
@@ -13634,6 +13642,9 @@ static void host_builtin_scroll_field_set(Host *h, int kind, int v) {
     break;
   case HOST_SPECIAL_VIEW_CODE_SESSIONS:
     h->code_sessions.scroll = v;
+    break;
+  case HOST_SPECIAL_VIEW_ATTENTION:
+    h->attention.scroll = v;
     break;
   default:
     break;
@@ -13741,6 +13752,10 @@ static void host_draw_builtin_pane_for(Host *h, ShmBuffer *b,
     host_code_new_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
                             content_rows, focused);
     break;
+  case HOST_SPECIAL_VIEW_ATTENTION:
+    host_attention_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
+                             content_rows, has_tabs, focused);
+    break;    break;
   default:
     break;
   }
@@ -17803,74 +17818,6 @@ static void draw_session_picker_overlay(Host *h, ShmBuffer *b) {
 }
 
 
-static void draw_attention_overlay(Host *h, ShmBuffer *b) {
-  const HostPalette *pal = host_palette(h);
-  const ServiceView *v = service_client_view(h->svc);
-  int s = h->scale > 0 ? h->scale : 1;
-  int x0 = h->margin_px;
-  int x1 = b->w - h->margin_px;
-  int y0 = h->content_top;
-  int y1 = h->status_top;
-  int sel = host_attention_overlay_selection(h);
-  int row = 0;
-  int i;
-
-  if (!v || x1 <= x0 || y1 <= y0)
-    return;
-  buf_fill_color(b, x0, y0, x1, y1, pal->overlay_bg);
-  buf_fill_color(b, x0, y0, x1, y0 + s, pal->overlay_border);
-  buf_fill_color(b, x0, y0, x0 + s, y1, pal->overlay_border);
-  buf_fill_color(b, x1 - s, y0, x1, y1, pal->overlay_border);
-  buf_fill_color(b, x0, y1 - s, x1, y1, pal->overlay_border);
-  {
-    char header[512];
-    double baseline = (double)y0 + (double)h->ascent_px;
-
-    if (v->n_attention > 0)
-      snprintf(header, sizeof(header), "Attention");
-    else
-      snprintf(header, sizeof(header), "Attention: no pending attention");
-    host_ui_text_log(h, "attention", header);
-    draw_text_run(h, b, header, strlen(header), (double)(x0 + 6 * s),
-                  baseline, x0, y0, x1, y1, pal->text_emph, 0);
-    row++;
-  }
-  for (i = 0; i < v->n_attention; i++) {
-    const ServiceAttention *a = &v->attention[i];
-    int row_y = y0 + row * h->line_h;
-    char line[2000];
-    size_t used = 0;
-    double baseline;
-    const char *kind = a->kind ? a->kind : "";
-    const char *title = a->title ? a->title : "";
-    const char *id = a->id ? a->id : "";
-    const char *message = a->message ? a->message : "";
-
-    if (row_y + h->line_h > y1)
-      break;
-    if (i == sel)
-      buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + h->line_h,
-                     pal->overlay_selected_bg);
-    line[0] = '\0';
-    if (kind[0])
-      host_text_append(line, sizeof(line), &used, "%s", kind);
-    if (title[0])
-      host_text_append(line, sizeof(line), &used, "%s%s",
-                       used ? "  " : "", title);
-    if (message[0] && strcmp(message, title) != 0)
-      host_text_append(line, sizeof(line), &used, "%s%s",
-                       used ? "  " : "", message);
-    if (id[0])
-      host_text_append(line, sizeof(line), &used, "%s(%s)",
-                       used ? "  " : "", id);
-    baseline = (double)row_y + (double)h->ascent_px;
-    draw_text_run(h, b, line, strlen(line), (double)(x0 + 6 * s), baseline,
-                  x0, y0, x1, y1, pal->text_emph, 0);
-    row++;
-  }
-}
-
-
 static void draw_execute_overlay(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
   const HostCommand *list[HOST_COMMAND_PICKER_MAX];
@@ -21841,11 +21788,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
   else if (h->svc && h->host_prompt_active &&
            strcmp(h->host_prompt_kind, "session-picker") == 0)
     draw_session_picker_overlay(h, cb);
-  else if (h->svc && h->host_prompt_active &&
-           strcmp(h->host_prompt_kind, "attention-overlay") == 0)
-    draw_attention_overlay(h, cb);
-  else if (h->host_prompt_active && host_prompt_code_mounts_active(h) &&
-           !host_prompt_panel_kind(h))
+  else if (host_prompt_code_mounts_active(h) &&           !host_prompt_panel_kind(h))
     draw_code_mounts_overlay(h, cb);
   else if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind))
     draw_confirm_dialog_overlay(h, cb);

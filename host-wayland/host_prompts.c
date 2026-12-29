@@ -502,130 +502,6 @@ int host_session_picker_selection(Host *h) {
 }
 
 
-/* ---------- M6-T21 attention overlay helpers ---------- */
-
-/* Resolve an attention overlay target against the current domain list: numeric
- * index (0-based, matching service_attention index= and attention focus index),
- * then exact id/row_id, exact kind, then case-insensitive id/row_id/kind.
- * Returns the array index or -1; mode_out receives "index"/"attention_id"/
- * "kind" and value_out the canonical value to send to the service. */
-static int host_attention_index_by_target(const ServiceView *v,
-                                          const char *target,
-                                          const char **mode_out,
-                                          char *value_out, size_t vcap) {
-  char buf[2048];
-  char *s;
-  char *end;
-  size_t n;
-  int i;
-  int all_digits = 1;
-
-  if (mode_out)
-    *mode_out = "";
-  if (value_out && vcap > 0)
-    value_out[0] = '\0';
-  if (!v || !target || v->n_attention <= 0)
-    return -1;
-  snprintf(buf, sizeof(buf), "%s", target);
-  s = buf;
-  while (*s == ' ' || *s == '\t')
-    s++;
-  n = strlen(s);
-  while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t'))
-    s[--n] = '\0';
-  if (!*s)
-    return -1;
-  for (end = s; *end; end++) {
-    if (*end < '0' || *end > '9') {
-      all_digits = 0;
-      break;
-    }
-  }
-  if (all_digits) {
-    long idx = strtol(s, NULL, 10);
-
-    if (idx >= 0 && idx < v->n_attention) {
-      if (mode_out)
-        *mode_out = "index";
-      if (value_out)
-        snprintf(value_out, vcap, "%ld", idx);
-      return (int)idx;
-    }
-    return -1;
-  }
-  for (i = 0; i < v->n_attention; i++) {
-    const ServiceAttention *a = &v->attention[i];
-
-    if ((a->id && strcmp(a->id, s) == 0) ||
-        (a->row_id && strcmp(a->row_id, s) == 0)) {
-      if (mode_out)
-        *mode_out = "attention_id";
-      if (value_out)
-        snprintf(value_out, vcap, "%s",
-                 a->id && strcmp(a->id, s) == 0 ? a->id : a->row_id);
-      return i;
-    }
-  }
-  for (i = 0; i < v->n_attention; i++) {
-    const ServiceAttention *a = &v->attention[i];
-
-    if (a->kind && strcmp(a->kind, s) == 0) {
-      if (mode_out)
-        *mode_out = "kind";
-      if (value_out)
-        snprintf(value_out, vcap, "%s", a->kind);
-      return i;
-    }
-  }
-  for (i = 0; i < v->n_attention; i++) {
-    const ServiceAttention *a = &v->attention[i];
-
-    if ((a->id && strcasecmp(a->id, s) == 0) ||
-        (a->row_id && strcasecmp(a->row_id, s) == 0)) {
-      if (mode_out)
-        *mode_out = "attention_id";
-      if (value_out)
-        snprintf(value_out, vcap, "%s",
-                 a->id && strcasecmp(a->id, s) == 0 ? a->id : a->row_id);
-      return i;
-    }
-  }
-  for (i = 0; i < v->n_attention; i++) {
-    const ServiceAttention *a = &v->attention[i];
-
-    if (a->kind && strcasecmp(a->kind, s) == 0) {
-      if (mode_out)
-        *mode_out = "kind";
-      if (value_out)
-        snprintf(value_out, vcap, "%s", a->kind);
-      return i;
-    }
-  }
-  return -1;
-}
-
-
-int host_attention_overlay_selection(Host *h) {
-  const ServiceView *v;
-  const char *mode = "";
-  char value[512];
-
-  if (!h || !h->svc)
-    return -1;
-  v = service_client_view(h->svc);
-  if (v->n_attention <= 0)
-    return -1;
-  if (h->host_prompt_active &&
-      strcmp(h->host_prompt_kind, "attention-overlay") == 0 &&
-      h->host_prompt_text[0])
-    return host_attention_index_by_target(v, h->host_prompt_text, &mode,
-                                          value, sizeof(value));
-  /* Empty input highlights the first entry deterministically (like the
-   * session picker's active default), without sending any request. */
-  return 0;
-}
-
-
 int host_code_row_count(const ServiceViewEntry *e) {
   int n;
 
@@ -1855,6 +1731,49 @@ static int host_send_attention_focus(Host *h, const char *target,
 }
 
 
+/* Focus one attention entry by 0-based service list index (used by the
+ * attention overview buffer). Sends a normal window-audited one-shot focus
+ * with the current base_seq and logs the shared attention_focus line. */
+int host_attention_focus_index(Host *h, int index, const char *source) {
+  const ServiceView *v;
+  const ServiceAttention *a;
+  char target[512];
+  char value[32];
+  char fields[160];
+  int ok;
+
+  (void)source;
+  if (!h || !h->svc)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v || v->n_attention <= 0) {
+    host_attention_focus_log(h, "submit", "", index, "index", "", 0,
+                             "no_attention", "empty", v ? v->seq : 0, 1);
+    return 0;
+  }
+  if (index < 0 || index >= v->n_attention) {
+    host_attention_focus_log(h, "submit", "", index, "index", "", 0,
+                             "attention_not_found", "out_of_range",
+                             v->seq, 1);
+    return 0;
+  }
+  a = &v->attention[index];
+  if (a->id && a->id[0])
+    snprintf(target, sizeof(target), "%s", a->id);
+  else if (a->row_id && a->row_id[0])
+    snprintf(target, sizeof(target), "%s", a->row_id);
+  else if (a->kind && a->kind[0])
+    snprintf(target, sizeof(target), "%s", a->kind);
+  else
+    snprintf(target, sizeof(target), "%d", index);
+  snprintf(value, sizeof(value), "%d", index);
+  snprintf(fields, sizeof(fields), "\"action\":\"focus\",\"index\":%d",
+           index);
+  ok = host_send_attention_focus(h, target, index, "index", value, fields);
+  return ok;
+}
+
+
 /* Bred Util.shortTitle: first non-empty trimmed line, whitespace collapsed,
  * bounded. Also keeps code-session create titles valid (no control chars,
  * <= 256 UTF-8 bytes) when a prompt/title contains newlines or is long. */
@@ -2086,24 +2005,6 @@ void host_prompt_log(Host *h, const char *event) {
   if (strcmp(h->host_prompt_kind, "code-agent-picker") == 0 ||
       strcmp(h->host_prompt_kind, "code-model-picker") == 0)
     host_code_picker_log(h, event);
-  if (strcmp(h->host_prompt_kind, "attention-overlay") == 0) {
-    const ServiceView *v = h->svc ? service_client_view(h->svc) : NULL;
-    int sel = host_attention_overlay_selection(h);
-    const char *mode = "";
-    char canon[512];
-
-    canon[0] = '\0';
-    if (v && sel >= 0 && h->host_prompt_text[0])
-      (void)host_attention_index_by_target(v, h->host_prompt_text, &mode,
-                                           canon, sizeof(canon));
-    printf("info attention_overlay active=%d kind=attention-overlay count=%d "
-           "selection=%d selection_id=%s selection_kind=%s selection_value=%s "
-           "text=\"%s\" event=%s\n",
-           h->host_prompt_active, v ? v->n_attention : 0, sel,
-           sel >= 0 && v && sel < v->n_attention && v->attention[sel].id
-               ? v->attention[sel].id : "",
-           mode, canon, text, event ? event : "");
-  }
   if (strcmp(h->host_prompt_kind, "execute") == 0 ||
       strcmp(h->host_prompt_kind, "describe-command") == 0)
     host_execute_overlay_log(h, event);
@@ -3406,7 +3307,6 @@ static int host_prompt_overlay_kind(const char *kind) {
                   strcmp(kind, "workspace-symbol") == 0 ||
                   strcmp(kind, "references-list") == 0 ||
                   strcmp(kind, "session-picker") == 0 ||
-                  strcmp(kind, "attention-overlay") == 0 ||
                   strcmp(kind, "code-agent-picker") == 0 ||
                   strcmp(kind, "code-model-picker") == 0 ||
                   strcmp(kind, "open-recent") == 0);
@@ -3690,18 +3590,13 @@ static int host_prompt_overlay_hit_at(Host *h, double lx, double ly,
     hit->reason = "row";
     return 1;
   }
-  if (strcmp(kind, "session-picker") == 0 ||
-      strcmp(kind, "attention-overlay") == 0) {
+  if (strcmp(kind, "session-picker") == 0) {
     const ServiceView *v = h->svc ? service_client_view(h->svc) : NULL;
     int count = 0;
     int index;
 
-    if (v) {
-      if (strcmp(kind, "session-picker") == 0)
-        count = v->n_sessions;
-      else
-        count = v->n_attention;
-    }
+    if (v)
+      count = v->n_sessions;
     hit->count = count;
     if (count <= 0) {
       hit->reason = "empty";
@@ -4141,31 +4036,6 @@ int host_prompt_overlay_pointer_click(Host *h, double lx, double ly) {
                               "no_target");
       return 1;
     }
-    host_prompt_pointer_log(kind, "activate", hit.row, idx, hit.count,
-                            hit.reason);
-    host_prompt_set_text(h, target, strlen(target));
-    (void)host_prompt_submit(h);
-    h->redraw_needed = 1;
-    return 1;
-  }
-  if (strcmp(kind, "attention-overlay") == 0) {
-    const ServiceView *v = h->svc ? service_client_view(h->svc) : NULL;
-    const ServiceAttention *a = NULL;
-    char target[512];
-
-    target[0] = '\0';
-    if (v && idx >= 0 && idx < v->n_attention)
-      a = &v->attention[idx];
-    if (a) {
-      if (a->id && a->id[0])
-        snprintf(target, sizeof(target), "%s", a->id);
-      else if (a->row_id && a->row_id[0])
-        snprintf(target, sizeof(target), "%s", a->row_id);
-      else if (a->kind && a->kind[0])
-        snprintf(target, sizeof(target), "%s", a->kind);
-    }
-    if (!target[0])
-      snprintf(target, sizeof(target), "%d", idx);
     host_prompt_pointer_log(kind, "activate", hit.row, idx, hit.count,
                             hit.reason);
     host_prompt_set_text(h, target, strlen(target));
@@ -7305,14 +7175,6 @@ int host_open_session_picker(Host *h) {
 }
 
 
-int host_open_attention_overlay(Host *h) {
-  if (!h->svc)
-    return 0;
-  host_prompt_open(h, "attention-overlay", "", "", "", "");
-  return 1;
-}
-
-
 void host_prompt_open_question(Host *h, const ServiceViewEntry *e) {
   const ServiceQuestion *src = NULL;
   int i;
@@ -8523,67 +8385,6 @@ int host_prompt_submit(Host *h) {
            psv && psv->active_view ? psv->active_view : "");
     fflush(stdout);
     return ok;
-  }
-  if (strcmp(kind, "attention-overlay") == 0) {
-    const ServiceView *v = service_client_view(h->svc);
-    char target[2048];
-    char *s;
-    size_t tlen;
-    const char *mode = "";
-    char value[512];
-    char esc_val[1024];
-    int index;
-    int response_ok;
-    const char *code;
-
-    if (!v || v->n_attention <= 0) {
-      host_prompt_error_log(h, "no_attention");
-      host_attention_focus_log(h, "submit", "", -1, "none", "", 0,
-                               "no_attention", "empty", v ? v->seq : 0, 1);
-      return 1;
-    }
-    snprintf(target, sizeof(target), "%s", h->host_prompt_text);
-    s = target;
-    while (*s == ' ' || *s == '\t')
-      s++;
-    tlen = strlen(s);
-    while (tlen > 0 && (s[tlen - 1] == ' ' || s[tlen - 1] == '\t'))
-      s[--tlen] = '\0';
-    if (!*s) {
-      host_prompt_error_log(h, "empty_selection");
-      host_attention_focus_log(h, "submit", "", -1, "none", "", 0,
-                               "empty_selection", "no_selection", v->seq, 1);
-      return 1;
-    }
-    index = host_attention_index_by_target(v, s, &mode, value, sizeof(value));
-    if (index < 0) {
-      host_prompt_error_log(h, "attention_not_found");
-      host_attention_focus_log(h, "submit", s, -1, "", "", 0,
-                               "attention_not_found", "no_match", v->seq, 1);
-      return 1;
-    }
-    if (strcmp(mode, "index") == 0)
-      snprintf(fields, sizeof(fields), "\"action\":\"focus\",\"index\":%d",
-               index);
-    else {
-      if (json_escape_string(value, esc_val, sizeof(esc_val)) != 0)
-        return 0;
-      if (strcmp(mode, "attention_id") == 0)
-        snprintf(fields, sizeof(fields),
-                 "\"action\":\"focus\",\"attention_id\":\"%s\"", esc_val);
-      else
-        snprintf(fields, sizeof(fields),
-                 "\"action\":\"focus\",\"kind\":\"%s\"", esc_val);
-    }
-    host_prompt_clear(h, "submit");
-    ok = host_send_attention_focus(h, s, index, mode, value, fields);
-    response_ok = service_client_last_ok(h->svc);
-    code = service_client_last_code(h->svc);
-    printf("info host_prompt_result kind=attention-overlay action=submit "
-           "selection=%d field=%s value=\"%s\" ok=%d response_ok=%d code=%s\n",
-           index, mode, value, ok, response_ok, code ? code : "");
-    fflush(stdout);
-    return 1;
   }
   if (strcmp(kind, "session-picker") == 0) {
     const ServiceView *v = service_client_view(h->svc);

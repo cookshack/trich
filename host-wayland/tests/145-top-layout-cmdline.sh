@@ -75,8 +75,8 @@ click active 7 2
 click active 10 5
 key c
 key c
-key C-x >
-key C-x <
+key C-x .
+key C-x ,
 rawkey 46 down
 rawkey 46 up
 rawkey 46 down
@@ -239,19 +239,19 @@ check(lines.some(l => l.startsWith('info execute_overlay ') &&
 check(stepLogs(axEnter).some(l => /host_processes action=toggle-command source=/.test(l)),
   'A-x top toggle command did not execute')
 // Horizontal scroll exposes the naturally wide final COMMAND column in full mode.
-const hsRight = findStep('command=key C-x >', key2 + 1)
-const hsLeft = findStep('command=key C-x <', hsRight + 1)
+const hsRight = findStep('command=key C-x .', key2 + 1)
+const hsLeft = findStep('command=key C-x ,', hsRight + 1)
 check(hsRight > key2 && hsLeft > hsRight,
-  'C-x >/< horizontal scroll steps missing')
+  'C-x ./< horizontal scroll steps missing')
 const hsRightLog = stepLogs(hsRight).find(l =>
   /^info host_hscroll action=scroll right source=key .*moved=1 /.test(l))
-check(hsRightLog, 'top C-x > did not move horizontally: ' +
+check(hsRightLog, 'top C-x . did not move horizontally: ' +
   JSON.stringify(stepLogs(hsRight).filter(l => l.includes('host_hscroll'))))
 const hsMax = Number((hsRightLog.match(/ max_x=(\d+) /) || [])[1])
 check(hsMax > 100, 'top natural-width horizontal max_x too small: ' + hsRightLog)
 check(stepLogs(hsLeft).some(l =>
       /^info host_hscroll action=scroll left source=key .*x=0 old_x=8 .*moved=1 /.test(l)),
-  'top C-x < did not return to x=0')
+  'top C-x , did not return to x=0')
 // Header geometry clicks: summary rows are not header sort/row select;
 // column header row 7 sorts pid; table row cell_row 10 selects row index 2.
 const sumClick = findStep('command=click active 0 2', openIdx + 1)

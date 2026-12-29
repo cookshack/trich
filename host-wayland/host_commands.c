@@ -9442,10 +9442,10 @@ int host_service_shortcut(Host *h, const char *seq) {
   }
   if (strcmp(seq, "C-h u") == 0)
     return host_man_show_or_prompt(h, "key");
-  if (strcmp(seq, "C-x g") == 0) {
+  if (strcmp(seq, "C-x <") == 0) {
     return host_send_window_request(h, "attention", "\"action\":\"next\"");
   }
-  if (strcmp(seq, "C-x G") == 0) {
+  if (strcmp(seq, "C-x >") == 0) {
     return host_send_window_request(h, "attention", "\"action\":\"prev\"");
   }
   if (strcmp(seq, "C-x d") == 0 || strcmp(seq, "C-x C-d") == 0) {
@@ -9485,7 +9485,7 @@ int host_service_shortcut(Host *h, const char *seq) {
   if (strcmp(seq, "C-x l") == 0)
     return host_open_session_picker(h);
   if (strcmp(seq, "C-x a") == 0)
-    return host_open_attention_overlay(h);
+    return host_attention_open(h, "key");
   if (strcmp(seq, "C-x v =") == 0) {
     (void)host_execute_named(h, "vc equal", "key", "run");
     return 1;
@@ -9906,6 +9906,8 @@ static const char *host_close_special_kind_name(int kind) {
     return "man";
   case HOST_SPECIAL_VIEW_MESSAGES:
     return "messages";
+  case HOST_SPECIAL_VIEW_ATTENTION:
+    return "attention";
   case HOST_SPECIAL_VIEW_VC:
     return "vc";
   case HOST_SPECIAL_VIEW_SAMPLES:
@@ -10208,7 +10210,7 @@ static HostCmdResult host_cmd_attention_show(Host *h, const char *arg) {
   (void)arg;
   if (!h->svc)
     return HOST_CMD_CONTEXT;
-  return host_open_attention_overlay(h) ? HOST_CMD_OK : HOST_CMD_NOOP;
+  return host_attention_open(h, "command") ? HOST_CMD_OK : HOST_CMD_NOOP;
 }
 
 
@@ -15661,11 +15663,11 @@ static const HostCommand host_commands[] = {
     host_cmd_apt_open, NULL, HOST_SURF_APT_CONTENTS },
   { "open in other pane", "Open the selected package file in another pane", "o",
     HOST_CTX_SERVICE, host_cmd_apt_open, "other", HOST_SURF_APT_CONTENTS },
-  { "attention next", "Focus next pending attention", "C-x g",
+  { "attention next", "Focus next pending attention", "C-x <",
     HOST_CTX_SERVICE, host_cmd_attention_cycle, "next", HOST_SURF_ALL },
-  { "attention prev", "Focus previous pending attention", "C-x G",
+  { "attention prev", "Focus previous pending attention", "C-x >",
     HOST_CTX_SERVICE, host_cmd_attention_cycle, "prev", HOST_SURF_ALL },
-  { "attention show", "Show attention overlay", "C-x a", HOST_CTX_SERVICE,
+  { "attention show", "Show attention buffer", "C-x a", HOST_CTX_SERVICE,
     host_cmd_attention_show, NULL, HOST_SURF_ALL },
   { "bottom of pane", "Move to last visible line of focused pane", "A-.",
     HOST_CTX_BOTH, host_cmd_pane_edge, "bottom",
@@ -16028,11 +16030,11 @@ static const HostCommand host_commands[] = {
     HOST_CTX_BOTH, host_cmd_search, "C-s", (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
   { "scroll down", "Scroll view down by one page", "C-v", HOST_CTX_BOTH,
     host_cmd_scroll, "down", HOST_SURF_ALL },
-  { "scroll left", "Scroll view left by 8 columns", "C-x <", HOST_CTX_BOTH,
+  { "scroll left", "Scroll view left by 8 columns", "C-x ,", HOST_CTX_BOTH,
     host_cmd_hscroll, "left", HOST_SURF_ALL },
   { "scroll left page", "Scroll view left by one page", "C-x {",
     HOST_CTX_BOTH, host_cmd_hscroll, "page-left", HOST_SURF_ALL },
-  { "scroll right", "Scroll view right by 8 columns", "C-x >", HOST_CTX_BOTH,
+  { "scroll right", "Scroll view right by 8 columns", "C-x .", HOST_CTX_BOTH,
     host_cmd_hscroll, "right", HOST_SURF_ALL },
   { "scroll right page", "Scroll view right by one page", "C-x }",
     HOST_CTX_BOTH, host_cmd_hscroll, "page-right", HOST_SURF_ALL },

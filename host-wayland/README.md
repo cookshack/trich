@@ -313,7 +313,7 @@ no new dependencies.
   success/failure, restart/close/raw-key paths,
   PPM/dialog logs and token non-leak), a C-g prompt/overlay cancel consistency section (generic/open-file,
   open-dir, save-as, dirty-revert confirm, describe-key, question-answer,
-  session picker, attention overlay, open-recent, execute; cancel logs, no
+  session picker, open-recent, execute; cancel logs, no
   request sent, status/PPM changes and token non-leak), and a y/n confirmation
   inline prompt section (Dir delete pane-top band bounds/shifted buffer, no
   modal box/centering, lowercase yes/no with emphasized first letter and no
@@ -818,7 +818,7 @@ Options:
   and M6 `code-new`, `code-question-answer <session> <form_id> key=value ...`,
   `code-question-cancel <session> [form_id]`, `code-row
   move|select|activate ...`, `session next|prev|select|picker`,
-  `attention-overlay open|list|select|submit|cancel`), and M7-T14 `command
+  `attention-buffer open|close|bury|status|refresh|select <idx|id|row_id|kind>|next|prev|activate|page-up|page-down|top|bottom`), and M7-T14 `command
   list|run|open|select|next|prev|submit|cancel`, plus M7-T12 `theme
   dark|light|toggle`, and native `save-as <path> [overwrite]` /
   `revert-buffer` hooks and `save [path] [overwrite]` (including opening the
@@ -993,7 +993,7 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   wherever `C-n`/`C-p` move the selection (Options, Search buffer results,
   open-recent, Buffers list, describe buffer), routing plain
   Wayland text keypresses through the same key handlers; text-entry prompts
-  (execute filter, session picker, attention overlay, open-file path, shell
+  (execute filter, session picker, attention buffer, open-file path, shell
   history) keep `n`/`p` as typed characters. Man keeps `n`/`p` for
   next/previous section and `C-n`/`C-p` for line scroll, and Dir/output
   `n`/`p` bindings remain unchanged.
@@ -1438,7 +1438,7 @@ Panes have no tab strips: each non-Dir, non-Top pane renders its own top modelin
   Code semantic ops including M4-T1 `code-open`/`code-question`, M5-T3
   `attention`/Dir ops/`open-file-new`/`code-answer`/`code-cancel-question`, M6
   `code-new`/`code-question-answer`/`code-question-cancel`/`code-row`/`session`/
-  `attention-overlay`, todo 048 `code-mounts open [title...]|list|status|
+  `attention-buffer`, todo 048 `code-mounts open [title...]|list|status|
   cancel|confirm|submit|next|prev|up|down|home|end|pageup|pagedown|toggle
   [idx]|focus title|mounts|list|0|1|toggle`, and top-level external
   `open-file` action logging (`info service_action ...`); `--ppm-step-dir`
@@ -1460,8 +1460,8 @@ M5 host cockpit (M5-T3, pure service client):
   lines/fields/order intact; focused Dir row is highlighted. Pending service
   attention is no longer appended as `[attention]` to the echo/status bar:
   the top-right toolbar shows an attention icon next to Calendar while
-  attention is pending and clicking it opens the attention overlay
-  (`attention show`).
+  attention is pending and clicking it opens the attention overview
+  buffer (`attention show`).
 - Transient host prompt (window-owned UI only; ordinary prompts render in the
   top status line with clean visible labels such as `Open directory: ...` —
   no visible `Host prompt [kind]` debug prefix; log-safe `host_status` keeps
@@ -1551,7 +1551,7 @@ M5 host cockpit (M5-T3, pure service client):
   Escape or `C-g` cancels every
   prompt/overlay consistently (including open-file/open-dir/open-recent,
   save-as, revert-buffer/save-as-overwrite/dir-delete-confirm confirms,
-  session-picker, attention-overlay, execute, describe-key, question-answer,
+  session-picker, execute, describe-key, question-answer,
   dir prompts, search/man prompts, and pending C-x/C-c
   prefixes) without sending a request, delete confirm
   `y`/Enter or `n`/Esc/`C-g`. `open-file`/`open-dir` prompts additionally show a
@@ -1664,7 +1664,7 @@ M5 host cockpit (M5-T3, pure service client):
   drive-like segment metadata logs `reason=invalid_path|path_too_long` and
   sends no request. Header clicks never trigger row mark/chmod/open. Narrow
   panes clip path segments before the pinned clear control/right edge;
-  horizontal pane scroll (`C-x <`/`>`, wheel axes) shifts the path area while
+  horizontal pane scroll (`C-x ,`/`.`, wheel axes) shifts the path area while
   the icon and clear control stay pinned, hit regions share the scrolled
   renderer geometry (`dir_header_geom`/`host_dir_header_hit`/
   `host_dir_header_click_request`), and header path width contributes to pane
@@ -1713,7 +1713,7 @@ M5 host cockpit (M5-T3, pure service client):
   covers every absolute element (root `/`, first prefix, workspace base,
   nested/current), exact absolute navigation/history, long-path truncation +
   horizontal-scroll hit-testing, blank no-op and PPM/token checks.
-- Service-mode keys (editable views keep core key behavior): `C-x g`/`h`
+- Service-mode keys (editable views keep core key behavior): `C-x <`/`C-x >`
   attention next/prev, `C-x d` and `C-x C-d` open the host `open-dir` path
   prompt (existing validation/suggestions/recents; no direct service request
   before submit; typing `/` and Enter submits the filesystem root path itself
@@ -1740,8 +1740,10 @@ M5 host cockpit (M5-T3, pure service client):
   editable, `C-x j` next Code session, `C-x k` close buffer (Trich parity),
   `C-x l` session picker
   overlay (1-based index, exact id/title; Enter select, Escape cancel), `C-x a`
-  attention overlay/list (0-based index or id/row_id/kind; Enter focus, Escape
-  cancel, empty/no-match/stale structured no-op). Removed area-tab keys
+  opens/creates the regular pane-local attention overview buffer (surface
+  `attention`, title `Attention`, modeline, shared ring/Buffers membership;
+  reusable/persistent with selection/scroll preserved, `q` buries, Escape/`C-x k`
+  closes the buffer record). Removed area-tab keys
   `C-t` (`add tab`), `A-1..A-9` (`switch to tab 1..9`), and `C-x C-p`
   (`previous tab`) are unbound safe no-ops with no service request/mutation;
   describe-key reports them unbound and `A-x`/command lists contain no tab
@@ -2437,7 +2439,7 @@ M8-T23 host: focused Code `b`/`p` keys and commands `set agent build`, `set agen
 M6-T14 host: focused Code question handling includes the Bred-style inline block (fields/options/custom input/Answer/Skip; `tests/232-code-question-ui.sh`) and `command run answer question` keeps the typed question-answer prompt (single-field plain text/`key=value`, multi-field `key=value;...`, `multiple` comma-list, option token resolves value then label, custom pass-through; malformed leaves prompt open), Escape/`C-g` prompt-cancel plus explicit cancel, script `code-question-answer <session> <form_id> key=value ...` and `code-question-cancel <session> [form_id]`, shared editor-backed prompt editing (todo 087), M6Q headless Weston section.
 M6-T15/T126 host: focused Code `[`/`]` row move, `Space` row select, `Enter`/`Return`/`C-m` open a fresh Code prompt entry (`code-prompt`, `host_prompt_open`, same flow/history as `code prompt` (auto-steers while busy); structured `host_code_prompt` log, no Code session -> bounded Yell/no mutation, prompt/overlay/question/y-n precedence), while explicit `code row activate` command/script/action-index activates selected row action (diff exact-line open, permission/question focus fallback), script `code-row move <delta>|move index <n>`, `select <index>|<row_id>`, `activate [<index>|<row_id>]`; selected-row `service_row` logs + M6R headless Weston section/PPM/token checks. Additive Code pointer rows/action chips: `code_pointer action=select|activate|noop source=pointer view=... pane=... row=... row_id="..." click=... action_index=... op="..." reason=... no_mutation=...`; inline selected-row action chips hit-tested with render width, row selection by `row_id`/index, double-click single activation, `code-row activate action_index` for non-primary open-file/focus actions, permission/question chips routed through existing `code-permission`/`code-question` paths, and `tests/112-code-click-rows.sh` headless Weston coverage.
 M6-T20 host: `C-x j`/`k` cycle Code sessions, `C-x l` session picker overlay (1-based index/exact id/title input, concise `Sessions` header and title/id/agent rows with selection fill and `[active]`, Enter/Escape/`C-g`, cursor editing); script `session next|prev|select <idx|id|title>|picker`; additive `service_switcher`/`switch` logs and M6-T20 headless Weston section/PPM/token checks.
-M6-T21 host: `C-x a` attention overlay/list prompt (0-based index or id/row_id/kind input, concise `Attention` header and kind/title/message/id rows with selection fill, Enter one-shot `attention focus`, Escape/`C-g` cancel, empty/no-match/stale no-op); script `attention-overlay open|list|select|submit|cancel`; additive `service_attention_entry`/overlay focus logs + M6-T21 headless Weston section/PPM/token checks.
+Attention overview buffer (builtin surface `attention`): `C-x a`/`attention show` opens or creates the regular pane-local `Attention` buffer (read-only, modeline title/icon, persistent identity restore record, ring/Buffers membership) showing live `domain.attention` entries (kind/title/message/id) with selection fill; scrolling/selection keys (`Down`/`Up`/`j`/`k`/`n`/`p`/`C-n`/`C-p`, `Page_Down`/`Page_Up`/`C-v`/`A-v`, `Space`/`Backspace`, `Home`/`End`, wheel/axis/scrollbar/pointer), Enter/click activates the selected entry via one-shot `attention focus` (`base_seq` + window audit), `g` refreshes, `q` buries, Escape/`C-g` closes the buffer record, `C-x <`/`C-x >` attention next/prev; script `attention-buffer open|close|bury|status|refresh|select <idx|id|row_id|kind>|next|prev|activate|page-up|page-down|top|bottom`; additive `attention_buffer_*` logs plus `service_attention_entry`/`attention_focus`, empty/no-pending deterministic message with no attention request, stale conflict one-shot no-op, PPM/token coverage in `tests/062-m6-session-attention.sh`.
 M7-T5 host: Dir/View keymap aligned with Electron Bred (`js/dir.mjs`, `js/dir-ops.mjs`, `js/view-mode.mjs`) and global `C-x C-j` Parent alias while `C-x d`/`C-x C-d` open the open-dir prompt (`open dir` remains an unbound direct workspace-root command); see the Focused Dir list above. Implementation reuses service dir ops: `m`/`u` read listing marks before issuing the toggle-style `dir mark` for the current row, `t` toggles each visible row via `dir mark` (preserving marks outside the current filter/listing), `U` sends `dir clear-marks`, `s n`/`s s`/`s t` send `dir sort` (M7-T10 adds time and repeated-press `toggle:true`), `e`/Enter send `dir open`, `o` sends `dir open` with `open_in:"split"` (or `open-dir` split for a selected dir), and rename/copy/delete/create/mkdir/filter prompts send child-relative paths (service joins them onto the current listing path). Service gaps left unbound/local no-op and documented: single-action unmark/toggle-all/invert marks (host composes current mark/clear-marks), bury/close Dir, and shell/browser/equal/show-in-folder. `m`/`u` operate on the current row without Electron's post-mark cursor advance. Headless Weston M7-T5 section covers every implemented key/chord, prompt ops, marks m/u/U/t, old invented-key no-collision, Space/Backspace scroll, C-x C-j editable-parent reveal + Code/Dir root, C-x d open-dir prompt/cancel with no direct request, PPM/token checks.
 
 Host Dir service operations (hidden/backups/chmod/link/touch): `service_listing` parses and logs additive `show_hidden`/`show_backups` listing flags plus hidden/backup entry counts before `sort=`/`filter=` (preserving existing log suffixes), visible dir status shows only the concise title and active filter text (full flags remain in logs), and responses parse/log `service_dir_response` (id/ok/action/path/target/mode/link_target/show_hidden/show_backups) alongside `host_dir_op` and `host_prompt_result`. Dir name-carrying prompt submits (`dir-mkdir`/`dir-create` and `dir-rename`/`dir-copy`) preserve the entered name text byte-exact with no numeric coercion or leading-zero stripping (`02`, `002`, `02.txt` stay literal and `02` is distinct from an existing `2`) and log `host_dir_op action=create|mkdir|rename|copy source=prompt target=<exact service target or name> ok=... response_ok=... code=...` plus `host_prompt_result kind=dir-mkdir|dir-create|dir-rename|dir-copy action=submit target="<exact target>" ok=... response_ok=... code=...`; exact existing paths still refuse with `already_exists` and no mutation/seq bump. Focused `tests/169-dir-numeric-names.sh` covers numeric siblings, leading zeros, nested/absolute Dir, rename/copy destinations, rawkey/paste/script input and token non-leak. `s h`/`s b` keys, `show hidden`/`show backups` commands, and `dir show-hidden [bool]`/`dir show-backups [bool]` scripts send service `dir` visibility actions; hidden/backups are absent by default and shown/toggled after the request. `M`/`chmod` opens a `dir-chmod` prompt prefilled from the host file mode when the host has a captured launch cwd (its process cwd) (selected entry; marked entries prompt `target=marks` and apply sequentially). The host validates 1-4 octal digits or permissive symbolic mode syntax locally, keeps invalid input open with `invalid_mode`, redacts raw prompt mode text in `host_prompt`/`host_status` log mode and script `text` steps, sends `dir chmod` with path/selected and `base_seq`, logs validated/derived mode/target, and reopens the prompt with the original text on service `invalid_request`. `l`/`link` opens a `dir-link` prompt matching Bred `Dir.link`/`file.ln` with the shared per-profile Dir prompt history (`histories.dir` in `<profile-dir>/hist.json`: one newest-first raw path history across link/copy/rename; Up/Down/A-p/A-n recall, `C-p`/`C-n` move the prompt point by line, `dir-link` shows the newest entry as ghost placeholder; history-store metadata logs carry counts only): the typed destination expands leading `~`/`~/...` to HOME (`~`/trailing `/` append the target basename), `.` is rejected as Link to self, a bare basename or relative path resolves against the target's dirname (so a nested target places the link beside it) and stores the target relative to the link directory, while an absolute destination stores the absolute target pathname; `..` appends the target basename in the parent dir, and leading `~/...` also covers link targets and other typed Dir op paths. Empty destinations reject safely and visibly (prompt cancels, no request), marks reject (`clear_marks_first`), and sends `dir link` logging target/link_target plus service errors (e.g. `already_exists`) without changing state, selecting/opening the new symlink on success. `T`/`touch` sends `dir touch` for the selected entry or each marked entry (real atime/mtime update, content preserved); `create file` retains the old file-create prompt. Script hooks and the headless Weston Dir service ops section cover chords/commands/script, default-absent then shown hidden/backups, mode prefill/edit/cancel/local validation/octal+symbolic/fs changes/service errors, link create/listing/open/existing/marks errors, touch selected/marked mtime, create-file command, PPM/status/token and raw-mode non-leak.
@@ -2974,7 +2976,7 @@ switch, partial/full redraw parity, cursor geometry, gutter-number color
 parity, and token/secret non-leak).
 
 Photorealism/behavior notes: focused Dir rows, Code selected-row state (action chips/metadata; no row-bg highlight), host prompts
-(status fill + top border), execute/session-picker/attention overlays, pane
+(status fill + top border), execute/session-picker overlays, attention buffer, pane
 focus top bar, dividers, split panes, zoom and cursor all use the active
 palette. The shared palette table retains `tab_bg`/`tab_bg_focused`/`tab_text`
 for the todo 124 theme baseline, but the host no longer draws any area tab bar
@@ -4537,7 +4539,7 @@ offset/line text is unavailable). The cursor is drawn at
 `(display_col - scroll_x) * cell_w` and hidden when outside the visible
 columns. Auto-reveal and clamping use display columns:
 `max_scroll_x = max(0, max_display_cols(visible lines and cursor line) -
-viewport_cols + 1)`. Explicit controls: `C-x <` / `C-x >` scroll left/right by
+viewport_cols + 1)`. Explicit controls: `C-x ,` / `C-x .` scroll left/right by
 8 columns, `C-x {` / `C-x }` scroll by one page (`viewport_cols - 1`), and both
 are registered `A-x` commands (`scroll left`, `scroll right`, `scroll left
 page`, `scroll right page`). The horizontal pointer axis and Shift+vertical
@@ -7238,7 +7240,7 @@ display column and log `prompt_pointer action=cursor`; suggestion/mount-row
 clicks keep the row logs below relative to the panel under rows. Search
 results select then open the exact match via `host_search_open_selected`
 with `source=pointer`; session picker resolves the clicked session id through
-the normal `focus` submit path; attention overlay focuses the clicked entry via
+the normal `focus` submit path; attention buffer focuses the clicked row via
 the normal one-shot attention submit; open-recent sets the clicked row and
 submits; open-file/open-dir suggestion clicks validate `selected_rel`, update
 the prompt text to the completion candidate, descend directory rows like Enter
@@ -7264,7 +7266,7 @@ source=pointer region=...` and consume safely; hand cursor appears over
 clickable Man links and default elsewhere, with tab/scrollbar/pane behavior
 unchanged. Headless Weston coverage: `tests/115-overlay-clicks.sh` (search,
 open-recent, open-file/open-dir incl. descent/outside/symlink-attempt, session
-picker, attention overlay, Man inline+footer safe open and unsafe URL refusal,
+picker, attention buffer, Man inline+footer safe open and unsafe URL refusal,
 cursor probes, PPM selection/open changes and token/page-text non-leak).
 
 ## Assist sidebar shell and contextual summary (todo 026)
@@ -7797,7 +7799,7 @@ and `processes action:"toggle-command"` expose it. The host renders the
 `COMMAND` column last (after `PROFILE`/`CTX`/`KIND`/`REF`) at its natural
 width—the longest visible command (or title), bounded by the service cmdline
 cap—instead of squeezing it into the remaining pane width; overflow scrolls
-horizontally with the shared `C-x <`/`C-x >`/`C-x {`/`C-x }`, wheel/touchpad
+horizontally with the shared `C-x ,`/`C-x .`/`C-x {`/`C-x }`, wheel/touchpad
 axis and horizontal scrollbar path. Service payload `columns`/cells keep their
 normative order; `top.hiddenColumns` still hides columns before layout.
 Focused `/` (and the `top filter` command, key `/` in the processes-scoped

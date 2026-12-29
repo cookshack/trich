@@ -59,6 +59,8 @@ static void host_describe_bindings_close_ui(Host *h, const char *source,
                                             const char *action);
 static void host_messages_close_ui(Host *h, const char *source,
                                    const char *action);
+static void host_attention_close_ui(Host *h, const char *source,
+                                   const char *action);
 static void host_messages_log_status(Host *h, const char *source);
 static void host_messages_log_list(Host *h, const char *source);
 static void host_search_resolve_dir(const Host *h, char *abs, size_t cap);
@@ -8265,6 +8267,8 @@ int host_special_kind_for_surface(const char *surface) {
     return HOST_SPECIAL_VIEW_CODE_SESSIONS;
   if (strcmp(surface, "code-new") == 0)
     return HOST_SPECIAL_VIEW_CODE_NEW;
+  if (strcmp(surface, "attention") == 0)
+    return HOST_SPECIAL_VIEW_ATTENTION;
   return HOST_SPECIAL_VIEW_NONE;
 }
 
@@ -8302,6 +8306,8 @@ const char *host_special_surface_for_kind(int kind) {
     return "code-sessions";
   case HOST_SPECIAL_VIEW_CODE_NEW:
     return "code-new";
+  case HOST_SPECIAL_VIEW_ATTENTION:
+    return "attention";
   default:
     return "";
   }
@@ -8664,6 +8670,9 @@ void host_special_sync_ui(Host *h) {
     case HOST_SPECIAL_VIEW_CODE_SESSIONS:
       HOST_SYNC_BUILTIN_SCROLL(h->code_sessions.scroll);
       break;
+    case HOST_SPECIAL_VIEW_ATTENTION:
+      HOST_SYNC_BUILTIN_SCROLL(h->attention.scroll);
+      break;
     default:
       break;
     }
@@ -8718,6 +8727,9 @@ static void host_builtin_host_scroll_set(Host *h, int kind, int v) {
   case HOST_SPECIAL_VIEW_CODE_SESSIONS:
     h->code_sessions.scroll = v;
     break;
+  case HOST_SPECIAL_VIEW_ATTENTION:
+    h->attention.scroll = v;
+    break;
   default:
     break;
   }
@@ -8756,6 +8768,8 @@ static int host_builtin_host_scroll(Host *h, int kind) {
     return h->testbuf.scroll;
   case HOST_SPECIAL_VIEW_CODE_SESSIONS:
     return h->code_sessions.scroll;
+  case HOST_SPECIAL_VIEW_ATTENTION:
+    return h->attention.scroll;
   default:
     return 0;
   }
@@ -9965,6 +9979,8 @@ void host_special_close_ui(Host *h, const char *source,
     host_options_close_ui(h, source, action);
   else if (host_messages_active(h))
     host_messages_close_ui(h, source, action);
+  else if (host_attention_active(h))
+    host_attention_close_ui(h, source, action);
   else if (host_search_active(h)) {
     h->special.active = 0;
     h->special.kind = HOST_SPECIAL_VIEW_NONE;
@@ -11300,6 +11316,846 @@ int host_buffers_script(Host *h, char *rest) {
     return -1;
   h->redraw_needed = 1;
   (void)host_buffers_scroll_by;
+  return 0;
+}
+
+
+/* ---------- Attention overview buffer (builtin surface attention) ---------- */
+
+int host_attention_active(const Host *h) {
+  return h && h->special.active &&
+         h->special.kind == HOST_SPECIAL_VIEW_ATTENTION;
+}
+
+static int host_attention_body_rows(Host *h) {
+  const ServicePane *p = host_special_target_pane(h);
+  int rows;
+
+  if (p)
+    rows = host_pane_content_rows(h, p);
+  else
+    rows = h ? host_local_content_rows(h) : 1;
+  if (rows < 1)
+    rows = 1;
+  return rows;
+}
+
+static void host_attention_item_key(const ServiceAttention *a, char *out,
+                                    size_t cap) {
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!a)
+    return;
+  snprintf(out, cap, "%s|%s", a->view ? a->view : "",
+           a->row_id && a->row_id[0] ? a->row_id
+                                     : (a->id ? a->id : ""));
+}
+
+static void host_attention_sync_key(Host *h, const ServiceView *v) {
+  const ServiceAttention *a;
+
+  if (!h || !v || v->n_attention <= 0 || h->attention.selection < 0 ||
+      h->attention.selection >= v->n_attention) {
+    if (h)
+      h->attention.selected_key[0] = '\0';
+    return;
+  }
+  a = &v->attention[h->attention.selection];
+  host_attention_item_key(a, h->attention.selected_key,
+                          sizeof(h->attention.selected_key));
+}
+
+/* Clamp scroll/selection against the live attention list and the focused
+ * pane's content rows; reconcile the selection by stable item key across
+ * live updates. Returns the entry count. */
+static int host_attention_clamp(Host *h, int *body_out) {
+  const ServiceView *v;
+  int count;
+  int body;
+  int max_scroll;
+  int found = -1;
+  int i;
+  char key[HOST_ATTENTION_SELECTED_CAP];
+
+  if (!h)
+    return 0;
+  v = h->svc ? service_client_view(h->svc) : NULL;
+  count = v ? v->n_attention : 0;
+  body = host_attention_body_rows(h);
+  if (body < 1)
+    body = 1;
+  if (count <= 0) {
+    h->attention.selection = 0;
+    h->attention.scroll = 0;
+    h->attention.selected_key[0] = '\0';
+    if (body_out)
+      *body_out = body;
+    return 0;
+  }
+  if (h->attention.selected_key[0]) {
+    for (i = 0; i < count; i++) {
+      host_attention_item_key(&v->attention[i], key, sizeof(key));
+      if (strcmp(key, h->attention.selected_key) == 0) {
+        found = i;
+        break;
+      }
+    }
+  }
+  if (found >= 0)
+    h->attention.selection = found;
+  else if (h->attention.selection < 0)
+    h->attention.selection = 0;
+  else if (h->attention.selection >= count)
+    h->attention.selection = count - 1;
+  max_scroll = count > body ? count - body : 0;
+  if (h->attention.scroll < 0)
+    h->attention.scroll = 0;
+  if (h->attention.scroll > max_scroll)
+    h->attention.scroll = max_scroll;
+  if (h->attention.selection < 0)
+    h->attention.selection = 0;
+  if (h->attention.selection >= count)
+    h->attention.selection = count - 1;
+  host_attention_sync_key(h, v);
+  if (body_out)
+    *body_out = body;
+  return count;
+}
+
+static void host_attention_reveal(Host *h, int body) {
+  const ServiceView *v;
+  int count;
+  int max_scroll;
+  int before;
+
+  if (!h || !h->svc)
+    return;
+  v = service_client_view(h->svc);
+  count = host_attention_clamp(h, &body);
+  if (count <= 0)
+    return;
+  max_scroll = count > body ? count - body : 0;
+  before = h->attention.scroll;
+  if (h->attention.selection < h->attention.scroll)
+    h->attention.scroll = h->attention.selection;
+  if (h->attention.selection >= h->attention.scroll + body)
+    h->attention.scroll = h->attention.selection - body + 1;
+  if (h->attention.scroll < 0)
+    h->attention.scroll = 0;
+  if (h->attention.scroll > max_scroll)
+    h->attention.scroll = max_scroll;
+  if (h->svc && h->attention.scroll != before)
+    host_builtin_scroll_sync_ui(h, h->attention.scroll, "attention");
+  (void)v;
+}
+
+void host_attention_status_text(Host *h, char *out, size_t cap, int log_safe) {
+  const ServiceView *v;
+  int n = 0;
+
+  (void)log_safe;
+  if (!h || !out || cap == 0)
+    return;
+  v = h->svc ? service_client_view(h->svc) : NULL;
+  if (v)
+    n = v->n_attention;
+  if (n <= 0)
+    snprintf(out, cap, "%s", "Attention");
+  else if (n == 1)
+    snprintf(out, cap, "%s", "Attention: 1 pending");
+  else
+    snprintf(out, cap, "Attention: %d pending", n);
+}
+
+static void host_attention_log_list(Host *h, const char *source) {
+  const ServiceView *v;
+
+  if (!h || !h->svc)
+    return;
+  v = service_client_view(h->svc);
+  if (!v)
+    return;
+  for (int i = 0; i < v->n_attention; i++) {
+    const ServiceAttention *a = &v->attention[i];
+    printf("info attention_buffer_item index=%d kind=%s id=%s view=%s "
+           "title_len=%zu selected=%d\n",
+           i, a->kind ? a->kind : "", a->id ? a->id : "",
+           a->view ? a->view : "",
+           a->title ? strlen(a->title) : (size_t)0,
+           i == h->attention.selection ? 1 : 0);
+  }
+  fflush(stdout);
+  (void)source;
+}
+
+void host_attention_log_status(Host *h, const char *source) {
+  const ServiceView *v;
+  const ServiceAttention *a = NULL;
+  int body = 1;
+  int count;
+
+  if (!h || !h->svc)
+    return;
+  v = service_client_view(h->svc);
+  count = host_attention_clamp(h, &body);
+  if (v && count > 0 && h->attention.selection >= 0 &&
+      h->attention.selection < count)
+    a = &v->attention[h->attention.selection];
+  printf("info attention_buffer_status active=%d pane=%s total=%d selection=%d "
+         "scroll=%d rows=%d selected_id=%s selected_kind=%s source=%s\n",
+         host_attention_active(h) ? 1 : 0,
+         host_attention_active(h) && h->special.pane[0] ? h->special.pane : "-",
+         count, h->attention.selection, h->attention.scroll, body,
+         a && a->id ? a->id : "", a && a->kind ? a->kind : "",
+         source ? source : "");
+  fflush(stdout);
+}
+
+int host_attention_open(Host *h, const char *source) {
+  const ServiceView *v;
+  const ServicePane *p;
+  int was;
+  int body = 1;
+  int count;
+
+  if (!h || !h->svc)
+    return 0;
+  if (h->host_prompt_active)
+    host_prompt_clear(h, "cancel");
+  v = service_client_view(h->svc);
+  p = v ? service_active_pane(v) : NULL;
+  if (!p || !p->id || !p->id[0]) {
+    printf("info attention_buffer_open ok=0 active=0 reason=no_pane "
+           "source=%s\n", source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  was = host_special_builtin_live(h, HOST_SPECIAL_VIEW_ATTENTION);
+  if (!host_builtin_open_ui(h, HOST_SPECIAL_VIEW_ATTENTION, source, "open",
+                            0)) {
+    printf("info attention_buffer_open ok=0 active=0 reason=service_error "
+           "source=%s\n", source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  if (!was) {
+    h->attention.selection = 0;
+    h->attention.scroll = 0;
+    h->attention.selected_key[0] = '\0';
+  }
+  host_special_sync_ui(h);
+  count = host_attention_clamp(h, &body);
+  host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_ATTENTION);
+  printf("info attention_buffer_open ok=1 active=1 pane=%s total=%d "
+         "selection=%d scroll=%d reused=%d source=%s\n",
+         h->special.pane[0] ? h->special.pane : "-", count,
+         h->attention.selection, h->attention.scroll, was ? 1 : 0,
+         source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+int host_attention_refresh(Host *h, const char *source) {
+  int body = 1;
+  int count;
+
+  if (!host_attention_active(h))
+    return 0;
+  count = host_attention_clamp(h, &body);
+  host_attention_reveal(h, body);
+  count = host_attention_clamp(h, &body);
+  if (h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_ATTENTION);
+  printf("info attention_buffer_refresh ok=1 total=%d selection=%d scroll=%d "
+         "rows=%d source=%s\n",
+         count, h->attention.selection, h->attention.scroll, body,
+         source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+static void host_attention_select_index(Host *h, int index,
+                                        const char *action,
+                                        const char *source) {
+  const ServiceView *v;
+  const ServiceAttention *a = NULL;
+  int body = 1;
+  int count;
+  int sel;
+
+  if (!host_attention_active(h) || !h->svc)
+    return;
+  v = service_client_view(h->svc);
+  count = v ? v->n_attention : 0;
+  if (count > 0) {
+    if (index < 0)
+      index = 0;
+    if (index >= count)
+      index = count - 1;
+    h->attention.selection = index;
+    host_attention_sync_key(h, v);
+  }
+  else {
+    h->attention.selection = 0;
+    h->attention.selected_key[0] = '\0';
+  }
+  host_attention_clamp(h, &body);
+  host_attention_reveal(h, body);
+  sel = h->attention.selection;
+  if (v && count > 0 && sel >= 0 && sel < count)
+    a = &v->attention[sel];
+  printf("info attention_buffer_select index=%d id=%s kind=%s count=%d "
+         "action=%s source=%s\n",
+         sel, a && a->id ? a->id : "", a && a->kind ? a->kind : "", count,
+         action ? action : "select", source ? source : "");
+  fflush(stdout);
+  if (h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_ATTENTION);
+  h->redraw_needed = 1;
+}
+
+static void host_attention_move(Host *h, int delta, const char *action,
+                                const char *source) {
+  int body = 1;
+  int count;
+
+  if (!host_attention_active(h))
+    return;
+  count = host_attention_clamp(h, &body);
+  if (count <= 0) {
+    host_attention_select_index(h, 0, action, source);
+    return;
+  }
+  host_attention_select_index(h, h->attention.selection + delta, action,
+                              source);
+}
+
+static int host_attention_activate_selected(Host *h, const char *source) {
+  const ServiceView *v;
+  const ServiceAttention *a = NULL;
+  int body = 1;
+  int count;
+  int index;
+  int ok;
+  const char *code = "";
+  char kind[128] = "";
+  char id[256] = "";
+  char view[128] = "";
+  size_t title_len = 0;
+
+  if (!host_attention_active(h) || !h->svc)
+    return 0;
+  v = service_client_view(h->svc);
+  count = host_attention_clamp(h, &body);
+  index = h->attention.selection;
+  if (v && count > 0 && index >= 0 && index < count)
+    a = &v->attention[index];
+  if (a) {
+    snprintf(kind, sizeof(kind), "%s", a->kind ? a->kind : "");
+    snprintf(id, sizeof(id), "%s", a->id ? a->id : "");
+    snprintf(view, sizeof(view), "%s", a->view ? a->view : "");
+    title_len = a->title ? strlen(a->title) : (size_t)0;
+  }
+  ok = host_attention_focus_index(h, index, source);
+  if (!ok) {
+    if (count <= 0)
+      code = "no_attention";
+    else {
+      const char *sc = service_client_last_code(h->svc);
+
+      code = sc && sc[0] ? sc : "service_error";
+    }
+  }
+  printf("info attention_buffer_activate index=%d kind=%s id=%s title_len=%zu "
+         "view=%s ok=%d code=%s source=%s\n",
+         index, kind, id, title_len, view, ok, code,
+         source && source[0] ? source : "key");
+  fflush(stdout);
+  if (ok)
+    h->redraw_needed = 1;
+  return ok;
+}
+
+int host_attention_scroll_by(Host *h, int delta, const char *source) {
+  int body = 1;
+  int count;
+  int max_scroll;
+  int before;
+
+  if (!host_attention_active(h) || delta == 0)
+    return 0;
+  count = host_attention_clamp(h, &body);
+  if (count <= 0)
+    return 0;
+  max_scroll = count > body ? count - body : 0;
+  before = h->attention.scroll;
+  {
+    long long want = (long long)before + (long long)delta;
+
+    if (want < 0)
+      want = 0;
+    if (want > max_scroll)
+      want = max_scroll;
+    h->attention.scroll = (int)want;
+  }
+  if (h->attention.selection < h->attention.scroll)
+    h->attention.selection = h->attention.scroll;
+  if (h->attention.selection >= h->attention.scroll + body)
+    h->attention.selection = h->attention.scroll + body - 1;
+  if (h->attention.selection < 0)
+    h->attention.selection = 0;
+  if (h->attention.selection >= count)
+    h->attention.selection = count - 1;
+  if (h->svc)
+    host_attention_sync_key(h, service_client_view(h->svc));
+  if (h->svc && h->attention.scroll != before)
+    host_builtin_scroll_sync_ui(h, h->attention.scroll, source);
+  printf("info attention_buffer_scroll delta=%d total=%d scroll=%d "
+         "old_scroll=%d selection=%d rows=%d moved=%d source=%s\n",
+         delta, count, h->attention.scroll, before, h->attention.selection,
+         body, h->attention.scroll != before ? 1 : 0,
+         source ? source : "");
+  fflush(stdout);
+  if (h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_ATTENTION);
+  if (h->attention.scroll != before)
+    h->redraw_needed = 1;
+  return h->attention.scroll != before;
+}
+
+int host_attention_page_key(Host *h, const char *seq, const char *source) {
+  int body;
+  int dir;
+
+  if (!host_attention_active(h) || !seq || !seq[0])
+    return 0;
+  if (strcmp(seq, "C-l") == 0)
+    return 1;
+  dir = host_display_page_key_dir(seq);
+  if (dir == 0)
+    return 0;
+  body = host_attention_body_rows(h);
+  if (body > 1)
+    body--;
+  if (body < 1)
+    body = 1;
+  host_attention_move(h, dir > 0 ? body : -body,
+                      dir > 0 ? "page-down" : "page-up",
+                      source ? source : "key");
+  return 1;
+}
+
+int host_attention_key(Host *h, const char *seq) {
+  int body;
+
+  if (!host_attention_active(h) || !seq)
+    return 0;
+  if (strcmp(seq, "Escape") == 0 || strcmp(seq, "C-g") == 0) {
+    host_special_dismiss_active(h, "key", "close");
+    return 1;
+  }
+  if (strcmp(seq, "q") == 0) {
+    (void)host_service_bury_action(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
+      strcmp(seq, "j") == 0 || strcmp(seq, "n") == 0) {
+    host_attention_move(h, 1, "next", "key");
+    return 1;
+  }
+  if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
+      strcmp(seq, "k") == 0 || strcmp(seq, "p") == 0) {
+    host_attention_move(h, -1, "prev", "key");
+    return 1;
+  }
+  if (host_attention_page_key(h, seq, "key"))
+    return 1;
+  body = host_attention_body_rows(h);
+  if (body > 1)
+    body--;
+  if (body < 1)
+    body = 1;
+  if (strcmp(seq, "Space") == 0 || strcmp(seq, " ") == 0) {
+    host_attention_move(h, body, "page-down", "key");
+    return 1;
+  }
+  if (strcmp(seq, "Backspace") == 0) {
+    host_attention_move(h, -body, "page-up", "key");
+    return 1;
+  }
+  if (strcmp(seq, "Home") == 0 || strcmp(seq, "A-<") == 0) {
+    host_attention_select_index(h, 0, "home", "key");
+    return 1;
+  }
+  if (strcmp(seq, "End") == 0 || strcmp(seq, "A->") == 0) {
+    host_attention_select_index(h, 0x7fffffff, "end", "key");
+    return 1;
+  }
+  if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0) {
+    (void)host_attention_activate_selected(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "g") == 0) {
+    (void)host_attention_refresh(h, "key");
+    return 1;
+  }
+  host_key_empty(h, seq, "key");
+  return 1;
+}
+
+int host_attention_hit_at(Host *h, double lx, double ly, int *out_index) {
+  const ServiceView *v;
+  const ServicePane *p;
+  int s;
+  int bx;
+  int by;
+  int x0;
+  int x1;
+  int y0;
+  int y1;
+  int content_y0;
+  int content_rows;
+  int content_bottom;
+  int row;
+  int count;
+  int body = 1;
+  int index;
+
+  if (out_index)
+    *out_index = -1;
+  if (!host_attention_active(h) || !h->svc)
+    return 0;
+  v = service_client_view(h->svc);
+  p = host_special_pane_at(h, lx, ly, NULL);
+  if (!v || !p || h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(lx * (double)s);
+  by = (int)(ly * (double)s);
+  x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+  x1 = h->margin_px +
+       (int)llround((double)(p->x + p->cols) * h->cell_w);
+  y0 = h->content_top + p->y * h->line_h;
+  y1 = h->content_top + (p->y + p->rows) * h->line_h;
+  if (x0 < 0)
+    x0 = 0;
+  if (x1 > h->width * s)
+    x1 = h->width * s;
+  if (y0 < h->content_top)
+    y0 = h->content_top;
+  if (y1 > h->status_top)
+    y1 = h->status_top;
+  content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
+  content_rows = host_pane_content_rows(h, p);
+  if (content_rows < 1)
+    content_rows = 1;
+  content_bottom = content_y0 + content_rows * h->line_h;
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (bx < x0 || bx >= x1 || by < content_y0 || by >= content_bottom)
+    return 0;
+  row = (by - content_y0) / h->line_h;
+  if (row < 0 || row >= content_rows)
+    return 0;
+  count = host_attention_clamp(h, &body);
+  index = h->attention.scroll + row;
+  if (out_index && index >= 0 && index < count)
+    *out_index = index;
+  return 1;
+}
+
+int host_attention_pointer_click(Host *h, double lx, double ly) {
+  int index = -1;
+
+  if (!host_attention_active(h))
+    return 0;
+  if (!host_attention_hit_at(h, lx, ly, &index))
+    return 0;
+  if (index >= 0) {
+    host_attention_select_index(h, index, "click", "pointer");
+    (void)host_attention_activate_selected(h, "pointer");
+  }
+  return 1;
+}
+
+void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
+                              int x0, int y0, int x1, int y1,
+                              int content_y0, int content_rows,
+                              int has_tabs, int focused) {
+  const HostPalette *pal = host_palette(h);
+  const ServiceView *v;
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int content_bottom;
+  int body = 1;
+  int count;
+  int row;
+
+  if (!host_attention_active(h) || !p || !b || !h->svc)
+    return;
+  (void)y0;
+  (void)has_tabs;
+  (void)focused;
+  v = service_client_view(h->svc);
+  if (!v)
+    return;
+  content_bottom = content_y0 + content_rows * h->line_h;
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (content_bottom <= content_y0 || x1 <= x0)
+    return;
+  count = host_attention_clamp(h, &body);
+  host_ui_text_log(h, "attention", "Attention");
+  if (count <= 0) {
+    const char *msg = "(no pending attention)";
+
+    draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 4 * s),
+                  (double)content_y0 + (double)h->ascent_px, x0,
+                  content_y0, x1, content_bottom, pal->text_dim, 0);
+    return;
+  }
+  for (row = 0; row < content_rows; row++) {
+    int idx = h->attention.scroll + row;
+    int row_y = content_y0 + row * h->line_h;
+    char line[2000];
+    size_t used = 0;
+    const ServiceAttention *a;
+    const char *kind;
+    const char *title;
+    const char *id;
+    const char *message;
+    double baseline;
+    int selected;
+
+    if (idx < 0 || idx >= count)
+      break;
+    a = &v->attention[idx];
+    selected = idx == h->attention.selection;
+    if (selected)
+      buf_fill_color(b, x0 + 2 * s, row_y + 2 * s, x1 - 2 * s,
+                     row_y + h->line_h - 2 * s, pal->overlay_selected_bg);
+    kind = a->kind ? a->kind : "";
+    title = a->title ? a->title : "";
+    id = a->id ? a->id : "";
+    message = a->message ? a->message : "";
+    line[0] = '\0';
+    used = 0;
+    {
+      const char *parts[4];
+      size_t nparts = 0;
+      size_t pi;
+
+      if (kind[0])
+        parts[nparts++] = kind;
+      if (title[0])
+        parts[nparts++] = title;
+      if (message[0] && strcmp(message, title) != 0)
+        parts[nparts++] = message;
+      for (pi = 0; pi < nparts; pi++) {
+        int wrote = snprintf(line + used, sizeof(line) - used, "%s%s",
+                             used ? "  " : "", parts[pi]);
+
+        if (wrote < 0 || (size_t)wrote >= sizeof(line) - used)
+          break;
+        used += (size_t)wrote;
+      }
+      if (id[0] && used < sizeof(line))
+        snprintf(line + used, sizeof(line) - used, "%s(%s)",
+                 used ? "  " : "", id);
+    }
+    baseline = (double)row_y + (double)h->ascent_px;
+    draw_text_run(h, b, line, strlen(line), (double)(x0 + 4 * s), baseline,
+                  x0, row_y, x1, content_bottom,
+                  selected ? pal->text_emph : pal->text_primary, 0);
+  }
+}
+
+static void host_attention_close_ui(Host *h, const char *source,
+                                    const char *action) {
+  int count;
+  int body = 1;
+  int sel;
+  int scroll;
+
+  if (!host_attention_active(h))
+    return;
+  count = host_attention_clamp(h, &body);
+  sel = h->attention.selection;
+  scroll = h->attention.scroll;
+  printf("info attention_buffer_close action=%s pane=%s total=%d selection=%d "
+         "scroll=%d source=%s\n",
+         action ? action : "close",
+         h->special.pane[0] ? h->special.pane : "-", count, sel, scroll,
+         source ? source : "");
+  fflush(stdout);
+  h->special.active = 0;
+  h->special.kind = HOST_SPECIAL_VIEW_NONE;
+  host_special_clear_panes(h);
+  if (!(h->svc && !h->builtin_hard_close)) {
+    h->attention.scroll = 0;
+    h->attention.selection = 0;
+    h->attention.selected_key[0] = '\0';
+  }
+  h->pending_prefix[0] = '\0';
+  h->redraw_needed = 1;
+}
+
+static int host_attention_resolve_target(const ServiceView *v,
+                                         const char *target) {
+  char buf[512];
+  char *s;
+  size_t n;
+  int all_digits = 1;
+  char *end;
+  int i;
+
+  if (!v || !target || v->n_attention <= 0)
+    return -1;
+  snprintf(buf, sizeof(buf), "%s", target);
+  s = buf;
+  while (*s == ' ' || *s == '\t')
+    s++;
+  n = strlen(s);
+  while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t'))
+    s[--n] = '\0';
+  if (!*s)
+    return -1;
+  for (end = s; *end; end++) {
+    if (*end < '0' || *end > '9') {
+      all_digits = 0;
+      break;
+    }
+  }
+  if (all_digits) {
+    long idx = strtol(s, NULL, 10);
+
+    if (idx >= 0 && idx < v->n_attention)
+      return (int)idx;
+    return -1;
+  }
+  for (i = 0; i < v->n_attention; i++) {
+    const ServiceAttention *a = &v->attention[i];
+
+    if ((a->id && strcmp(a->id, s) == 0) ||
+        (a->row_id && strcmp(a->row_id, s) == 0))
+      return i;
+  }
+  for (i = 0; i < v->n_attention; i++) {
+    const ServiceAttention *a = &v->attention[i];
+
+    if (a->kind && strcmp(a->kind, s) == 0)
+      return i;
+  }
+  for (i = 0; i < v->n_attention; i++) {
+    const ServiceAttention *a = &v->attention[i];
+
+    if ((a->id && strcasecmp(a->id, s) == 0) ||
+        (a->row_id && strcasecmp(a->row_id, s) == 0))
+      return i;
+  }
+  for (i = 0; i < v->n_attention; i++) {
+    const ServiceAttention *a = &v->attention[i];
+
+    if (a->kind && strcasecmp(a->kind, s) == 0)
+      return i;
+  }
+  return -1;
+}
+
+int host_attention_script(Host *h, char *rest) {
+  char *c = rest;
+  char action[32];
+
+  if (!h)
+    return -1;
+  if (!split_script_word(&c, action, sizeof(action)))
+    return -1;
+  if (strcmp(action, "open") == 0 || strcmp(action, "show") == 0 ||
+      strcmp(action, "list") == 0) {
+    if (!host_attention_open(h, "script"))
+      return -1;
+  }
+  else if (strcmp(action, "close") == 0) {
+    if (h->svc)
+      host_builtin_close_ui(h, HOST_SPECIAL_VIEW_ATTENTION, "script",
+                            "close");
+  }
+  else if (strcmp(action, "bury") == 0) {
+    if (h->svc) {
+      HostCmdResult br = host_service_bury_action(h, "script");
+
+      if (br == HOST_CMD_FAILED || br == HOST_CMD_CONTEXT)
+        return -1;
+    }
+  }
+  else if (strcmp(action, "status") == 0) {
+    host_attention_log_status(h, "script");
+    host_attention_log_list(h, "script");
+  }
+  else if (strcmp(action, "refresh") == 0 ||
+           strcmp(action, "reload") == 0) {
+    if (!host_attention_active(h) && !host_attention_open(h, "script"))
+      return -1;
+    (void)host_attention_refresh(h, "script");
+  }
+  else if (strcmp(action, "select") == 0) {
+    char *target = trim_script_rest(c);
+    int index;
+
+    if (!target[0])
+      return -1;
+    if (!host_attention_active(h) && !host_attention_open(h, "script"))
+      return -1;
+    index = host_attention_resolve_target(
+        service_client_view(h->svc), target);
+    if (index < 0) {
+      printf("info attention_buffer_select index=-1 id= kind= count=0 "
+             "action=no_match source=script\n");
+      fflush(stdout);
+      return 0;
+    }
+    host_attention_select_index(h, index, "select", "script");
+  }
+  else if (strcmp(action, "next") == 0 || strcmp(action, "prev") == 0) {
+    if (!host_attention_active(h) && !host_attention_open(h, "script"))
+      return -1;
+    host_attention_move(h, strcmp(action, "next") == 0 ? 1 : -1, action,
+                        "script");
+  }
+  else if (strcmp(action, "activate") == 0 ||
+           strcmp(action, "submit") == 0 ||
+           strcmp(action, "enter") == 0) {
+    if (!host_attention_active(h) && !host_attention_open(h, "script"))
+      return -1;
+    (void)host_attention_activate_selected(h, "script");
+  }
+  else if (strcmp(action, "page-down") == 0 ||
+           strcmp(action, "page-up") == 0) {
+    int body;
+
+    if (!host_attention_active(h))
+      return -1;
+    body = host_attention_body_rows(h);
+    if (body > 1)
+      body--;
+    host_attention_move(h, strcmp(action, "page-down") == 0 ? body : -body,
+                        action, "script");
+  }
+  else if (strcmp(action, "top") == 0 || strcmp(action, "home") == 0) {
+    if (!host_attention_active(h))
+      return -1;
+    host_attention_select_index(h, 0, "home", "script");
+  }
+  else if (strcmp(action, "bottom") == 0 || strcmp(action, "end") == 0) {
+    if (!host_attention_active(h))
+      return -1;
+    host_attention_select_index(h, 0x7fffffff, "end", "script");
+  }
+  else
+    return -1;
+  h->redraw_needed = 1;
   return 0;
 }
 
@@ -16188,6 +17044,18 @@ void host_builtin_selection_sync_ui(Host *h, int kind) {
       snprintf(selected, sizeof(selected), "%s", rows[sel].id);
     break;
   }
+  case HOST_SPECIAL_VIEW_ATTENTION: {
+    const ServiceView *av = service_client_view(h->svc);
+    int count = host_attention_clamp(h, NULL);
+    int sel = h->attention.selection;
+
+    cursor = sel;
+    line_count = count;
+    if (av && count > 0 && sel >= 0 && sel < av->n_attention &&
+        av->attention[sel].id)
+      snprintf(selected, sizeof(selected), "%s", av->attention[sel].id);
+    break;
+  }
   default:
     return;
   }
@@ -17380,6 +18248,9 @@ int host_special_scroll_by_pane(Host *h, const ServicePane *p, int kind,
   case HOST_SPECIAL_VIEW_CODE_SESSIONS:
     moved = host_code_sessions_scroll_by(h, delta, source);
     break;
+  case HOST_SPECIAL_VIEW_ATTENTION:
+    moved = host_attention_scroll_by(h, delta, source);
+    break;
   default:
     break;
   }
@@ -17853,6 +18724,13 @@ int host_builtin_scrollbar_geom(Host *h, int kind, const ServicePane *p,
       visible = 1;
     break;
   }
+  case HOST_SPECIAL_VIEW_ATTENTION: {
+    const ServiceView *av = h->svc ? service_client_view(h->svc) : NULL;
+
+    total = av ? av->n_attention : 0;
+    scroll = h->svc && p ? p->first_line : h->attention.scroll;
+    break;
+  }
   default:
     return 0;
   }
@@ -17960,6 +18838,8 @@ int host_builtin_scrollbar_apply(Host *h, int kind, const char *pane,
     return host_docker_scroll_by(h, delta, src);
   case HOST_SPECIAL_VIEW_CODE_SESSIONS:
     return host_code_sessions_scroll_by(h, delta, src);
+  case HOST_SPECIAL_VIEW_ATTENTION:
+    return host_attention_scroll_by(h, delta, src);
   default:
     return 0;
   }

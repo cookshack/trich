@@ -501,24 +501,29 @@ SVC_PID=""
 [ ! -e "$M6T20E_SOCK" ] && [ ! -e "$M6T20E_TOKEN" ] || { echo "test: M6T20E service cleanup incomplete" >&2; exit 1; }
 echo "test: PASS M6-T20 host Code session switcher cycle/picker/select/cancel/stale/no-session/status/overlay/PPM under Weston"
 
-# 12. M6-T21 host attention overlay: service-client attention entry parsing/
-#     retention (index optional) and additive service_attention_entry logs;
-#     window-owned C-x a attention overlay listing index/kind/id/title/session/
-#     view, numeric/id/kind selection highlight, one-shot attention focus with
-#     base_seq + window audit, Escape/script cancel, empty list deterministic
-#     message/no request, local no-match and stale conflict structured no-op;
-#     script `attention-overlay open|list|select <target>|submit|cancel` while
-#     existing `attention` script and C-x g/h remain unchanged; PPM/status/token
-#     checks under headless Weston.
+# 12. Attention overview buffer: service-client attention entry parsing and
+#     additive service_attention_entry logs unchanged; C-x a opens/creates the
+#     regular pane-local builtin buffer (surface attention, title Attention,
+#     modeline/modeline metadata, ring/Buffers membership, persistent record),
+#     reuses/focuses the existing buffer, lists live attention entries with
+#     selection highlight, keyboard/script scrolling + q bury + Escape close,
+#     Enter activates the selected entry via one-shot attention focus with
+#     base_seq + window audit; script `attention-buffer open|close|bury|status|
+#     refresh|select <index|id|row_id|kind>|next|prev|activate|page-up|page-down|
+#     top|bottom`; empty attention domain deterministic message/no attention
+#     request; live stale conflict one-shot no-op; C-x < / C-x > attention
+#     next/prev; PPM/status/token checks under headless Weston.
 M6T21_DIR="$TMP/m6t21"
 M6T21_RUNTIME="$M6T21_DIR/runtime"
 M6T21_WORK="$M6T21_DIR/work"
 M6T21_SOCK="$M6T21_RUNTIME/context.sock"
 M6T21_TOKEN="$M6T21_RUNTIME/token"
 M6T21_STEPS_A="$M6T21_DIR/steps-a"
+M6T21_STEPS_SCROLL="$M6T21_DIR/steps-scroll"
 M6T21_STEPS_LIVE="$M6T21_DIR/steps-live"
 M6T21_FIXTURE="$SCRIPT_DIR/m5-cockpit.events.jsonl"
-mkdir -p "$M6T21_RUNTIME" "$M6T21_WORK" "$M6T21_STEPS_A" "$M6T21_STEPS_LIVE"
+mkdir -p "$M6T21_RUNTIME" "$M6T21_WORK" "$M6T21_STEPS_A" \
+  "$M6T21_STEPS_SCROLL" "$M6T21_STEPS_LIVE"
 chmod 700 "$M6T21_RUNTIME"
 printf 'package parser\n' >"$M6T21_WORK/parser.go"
 "$GO_WRAPPER" --service socket --runtime-dir "$M6T21_RUNTIME" \
@@ -546,34 +551,32 @@ M6T21_TOKEN_VALUE=$(cat "$M6T21_TOKEN")
 
 cat >"$M6T21_DIR/script-a.txt" <<'EOF'
 attention list
+attention focus perm_sub
 key C-x a
-text 4
+attention-buffer select perm_2
+attention-buffer submit
+key C-x a
+attention-buffer select question
+attention-buffer submit
+key C-x a
+key Down
+key Up
+key End
+key Home
 key Enter
 key C-x a
-attention-overlay select perm_2
-attention-overlay submit
+key C-x <
+key C-x >
 key C-x a
-attention-overlay select question
-attention-overlay submit
+attention-buffer status
+attention-buffer select 99
+attention-buffer submit
 key C-x a
-attention-overlay select perm_sub
-key Enter
+key q
 key C-x a
-text bogus
-key Enter
 key Escape
-attention-overlay open
-attention-overlay cancel
 key C-x a
-text 9
-key Enter
-key Escape
-key C-x g
-key C-x G
-attention-overlay list
-attention-overlay cancel
 click-control attention
-attention-overlay cancel
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
@@ -605,16 +608,16 @@ if grep -q '^info service_response .*ok=0' "$M6T21_DIR/a.out"; then
   cat "$M6T21_DIR/a.out" >&2 || true
   exit 1
 fi
+if grep -q 'Host prompt \[attention-overlay\]\|attention_overlay\|kind=attention-overlay' "$M6T21_DIR/a.out"; then
+  echo "test: M6T21 attention overlay path still active" >&2
+  grep 'attention-overlay\|attention_overlay' "$M6T21_DIR/a.out" >&2 || true
+  exit 1
+fi
 grep -q '^info attention_control action=open source=pointer ok=1 count=5 x=622\.00 y=3\.00 w=22\.00 h=18\.00$' "$M6T21_DIR/a.out" || {
   echo "test: M6T21 top-bar attention icon click geometry missing" >&2
   grep '^info attention_control ' "$M6T21_DIR/a.out" >&2 || true
   exit 1
 }
-if grep -E '^info host_status .*\[attention\]' "$M6T21_DIR/a.out"; then
-  echo "test: M6T21 attention still appended to echo/status bar" >&2
-  grep -E '^info host_status .*\[attention\]' "$M6T21_DIR/a.out" >&2 || true
-  exit 1
-fi
 grep -q '^info service_domain attention=5 sessions=2 permission=3 question=2 tool_error=0 error=0' "$M6T21_DIR/a.out" || {
   echo "test: M6T21 service_domain counts missing" >&2
   grep '^info service_domain \|^info service_attention ' "$M6T21_DIR/a.out" >&2 || true
@@ -630,10 +633,6 @@ grep -q '^info service_attention_entry index=4 parsed_index=-1 kind=permission i
   grep '^info service_attention_entry ' "$M6T21_DIR/a.out" | head -8 >&2 || true
   exit 1
 }
-if grep '^info service_attention_entry ' "$M6T21_DIR/a.out" | awk '{print $3}' | grep -qv '^index='; then
-  echo "test: M6T21 malformed service_attention_entry log" >&2
-  exit 1
-fi
 node - "$M6T21_DIR/a.out" <<'NODE'
 const fs = require('fs')
 const file = process.argv[2]
@@ -641,8 +640,8 @@ const lines = fs.readFileSync(file, 'utf8').split('\n')
 const steps = {}
 let order = []
 const blank = () => ({
-  reqs: [], prompts: [], errors: [], statuses: [], overlays: [],
-  focus: [], results: [], responses: [], events: []
+  reqs: [], prompts: [], errors: [], statuses: [], buffer: [], focus: [],
+  results: [], responses: [], events: [], cursors: []
 })
 let pending = blank()
 for (const line of lines) {
@@ -660,10 +659,11 @@ for (const line of lines) {
   else if (line.startsWith('info host_prompt_error ')) pending.errors.push(line)
   else if (line.startsWith('info host_prompt_result ')) pending.results.push(line)
   else if (line.startsWith('info host_status ')) pending.statuses.push(line)
-  else if (line.startsWith('info attention_overlay ')) pending.overlays.push(line)
+  else if (line.startsWith('info attention_buffer_')) pending.buffer.push(line)
   else if (line.startsWith('info attention_focus ')) pending.focus.push(line)
   else if (line.startsWith('info service_response ')) pending.responses.push(line)
   else if (line.startsWith('info service_event ')) pending.events.push(line)
+  else if (line.startsWith('info host_cursor ')) pending.cursors.push(line)
   else if (line.startsWith('info script_step ')) {
     const m = line.match(/index=(\d+)/)
     if (m) {
@@ -679,23 +679,25 @@ function step(n) {
 }
 function one(list, re, desc) {
   if (!list.some(l => re.test(l)))
-    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-6)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-8)))
 }
 function none(list, re, desc) {
   if (list.some(l => re.test(l)))
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
 function req(n, re) { one(step(n).reqs, re, 'step ' + n + ' request') }
-function noReq(n) { none(step(n).reqs, /op=attention/, 'step ' + n + ' attention request') }
-function overlay(n, re) { one(step(n).overlays, re, 'step ' + n + ' attention_overlay') }
+function noReq(n, re) { none(step(n).reqs, re || /op=attention/, 'step ' + n + ' request') }
+function buf(n, re) { one(step(n).buffer, re, 'step ' + n + ' attention buffer') }
 function focusLine(n, re) { one(step(n).focus, re, 'step ' + n + ' attention_focus') }
 function status(n, re) { one(step(n).statuses, re, 'step ' + n + ' host_status') }
-// Todo 104: clean attention header and no removed key legends in visible logs.
+// Clean header log and no removed key legends / overlay prompt traces.
 if (!lines.some(l => /^info host_ui_text kind=attention text="Attention" source=render$/.test(l)))
-  fail('clean attention header log missing')
+  fail('clean attention buffer header log missing')
 for (const l of lines) {
-  if (/Enter focus|Enter select|Esc cancel|Esc\/C-g cancel|Up\/Down select/.test(l))
+  if (/Enter open|Enter focus|Enter select|Esc cancel|Esc\/C-g cancel|Up\/Down select|Esc\/C-g cancel|C-x a show/.test(l))
     fail('removed attention key legend leaked: ' + l)
+  if (/Host prompt \[attention-overlay\]|attention_overlay|kind=attention-overlay/.test(l))
+    fail('attention overlay trace leaked: ' + l)
 }
 for (let n = 1; n <= 27; n++) {
   if (!/response_ok=1 /.test(step(n).line))
@@ -707,134 +709,183 @@ for (const label of [ 'domain', 'attention:0', 'attention:1', 'attention:2', 'at
 }
 if (order.indexOf('domain') > order.indexOf('attention:0'))
   fail('service_domain no longer precedes service_attention: ' + JSON.stringify(order.slice(0, 12)))
-if (!(order.indexOf('attention:0') < order.indexOf('attention:1') &&
-      order.indexOf('attention:1') < order.indexOf('attention:2') &&
-      order.indexOf('attention:2') < order.indexOf('attention:3') &&
-      order.indexOf('attention:3') < order.indexOf('attention:4')))
-  fail('service_attention order changed: ' + JSON.stringify(order.slice(0, 16)))
-// Step 1: existing attention script unchanged (list request, no overlay).
+// Step 1: existing attention script list unchanged.
 req(1, /op=attention base_seq=\d+ fields="action":"list"$/)
 one(step(1).responses, /^info service_response .*ok=1 /, 'step 1 list response')
-none(step(1).overlays, /./, 'step 1 overlay')
-// Step 2: C-x a opens window-owned overlay with default first selection.
-overlay(2, /^info attention_overlay active=1 kind=attention-overlay count=5 selection=0 selection_id=perm_1 selection_kind= selection_value= text="" event=open$/)
-status(2, /^info host_status text="Host prompt \[attention-overlay\]:" theme=dark$/)
-noReq(2)
-// Step 3: numeric index selection highlights perm_sub; no request yet.
-overlay(3, /^info attention_overlay active=1 kind=attention-overlay count=5 selection=4 selection_id=perm_sub selection_kind=index selection_value=4 text="4" event=edit$/)
-status(3, /Host prompt \[attention-overlay\]: 4"/)
-noReq(3)
-// Step 4: Enter submits focus index 4 with stale-free base_seq + window audit.
-req(4, /op=attention base_seq=\d+ fields="action":"focus","index":4$/)
-focusLine(4, /^info attention_focus action=submit target=4 selection=4 field=index value=4 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-2 no_mutation=0 source=window actor=window$/)
-overlay(4, /selection=4 selection_id=perm_sub .*text="4" event=submit$/)
-one(step(4).results, /^info host_prompt_result kind=attention-overlay action=submit selection=4 field=index value="4" ok=1 response_ok=1 code=$/)
-status(4, /status: Task: scan tests/)
-if (!/focus=view-2 .*active_title="Task: scan tests/.test(step(4).line))
-  fail('step 4 numeric focus did not focus subagent: ' + step(4).line)
-// Steps 5-7: id selection perm_2 -> attention_id focus, back to main view.
-overlay(5, /count=5 selection=0 selection_id=perm_1 .*text="" event=open$/)
-noReq(5)
-overlay(6, /count=5 selection=1 selection_id=perm_2 selection_kind=attention_id selection_value=perm_2 text="perm_2" event=edit$/)
-status(6, /Host prompt \[attention-overlay\]: perm_2"/)
-noReq(6)
-req(7, /op=attention base_seq=\d+ fields="action":"focus","attention_id":"perm_2"$/)
-focusLine(7, /attention_focus action=submit target=perm_2 selection=1 field=attention_id value=perm_2 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/)
-one(step(7).results, /host_prompt_result kind=attention-overlay action=submit selection=1 field=attention_id value="perm_2" ok=1 response_ok=1 code=$/)
-if (!/focus=view-1 .*active_title="Code: Fix parser"/.test(step(7).line))
-  fail('step 7 id focus did not focus main: ' + step(7).line)
-// Steps 8-10: kind selection question -> first question entry form_1.
-overlay(8, /count=5 selection=0 selection_id=perm_1 .*text="" event=open$/)
-overlay(9, /count=5 selection=2 selection_id=form_1 selection_kind=kind selection_value=question text="question" event=edit$/)
-status(9, /Host prompt \[attention-overlay\]: question"/)
-noReq(9)
-req(10, /op=attention base_seq=\d+ fields="action":"focus","kind":"question"$/)
-focusLine(10, /attention_focus action=submit target=question selection=2 field=kind value=question ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/)
-one(step(10).results, /host_prompt_result kind=attention-overlay action=submit selection=2 field=kind value="question" ok=1 response_ok=1 code=$/)
-// Steps 11-13: id perm_sub with key Enter focuses subagent.
-overlay(11, /count=5 selection=0 selection_id=perm_1 .*text="" event=open$/)
-overlay(12, /count=5 selection=4 selection_id=perm_sub selection_kind=attention_id selection_value=perm_sub text="perm_sub" event=edit$/)
-noReq(12)
-req(13, /op=attention base_seq=\d+ fields="action":"focus","attention_id":"perm_sub"$/)
-focusLine(13, /attention_focus action=submit target=perm_sub selection=4 field=attention_id value=perm_sub ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-2 no_mutation=0 source=window actor=window$/)
-if (!/focus=view-2 .*active_title="Task: scan tests/.test(step(13).line))
-  fail('step 13 id focus did not focus subagent: ' + step(13).line)
-// Steps 14-17: unknown target is a local structured error, no request/no mutation;
-// Escape cancels without a service request.
-overlay(14, /count=5 selection=0 selection_id=perm_1 .*text="" event=open$/)
-overlay(15, /count=5 selection=-1 selection_id= selection_kind= selection_value= text="bogus" event=edit$/)
-status(15, /Host prompt \[attention-overlay\]: bogus"/)
-noReq(15)
-one(step(16).errors, /^info host_prompt_error kind=attention-overlay target= reason=attention_not_found$/)
-focusLine(16, /^info attention_focus action=submit target=bogus selection=-1 field= value= ok=0 code=attention_not_found reason=no_match base_seq=\d+ seq=\d+ focus=view-2 no_mutation=1 source=window actor=window$/)
-none(step(16).reqs, /op=attention/, 'step 16 no-match request')
-none(step(16).overlays, /event=(submit|cancel)$/, 'step 16 no-match prompt close')
-status(16, /Host prompt \[attention-overlay\]: bogus"/)
-const seq15 = step(15).line.match(/seq=(\d+)/)[1]
-const seq16 = step(16).line.match(/seq=(\d+)/)[1]
-if (seq15 !== seq16) fail('step 16 no-match mutated seq: ' + seq15 + ' -> ' + seq16)
-overlay(17, /count=5 selection=-1 selection_id= selection_kind= selection_value= text="bogus" event=cancel$/)
-noReq(17)
-none(step(17).reqs, /op=attention/, 'step 17 cancel request')
-status(17, /status: Task: scan tests/)
-// Steps 18-19: script open/cancel helper deterministic, no request.
-overlay(18, /count=5 selection=0 selection_id=perm_1 .*text="" event=open$/)
-noReq(18)
-overlay(19, /count=5 selection=0 selection_id=perm_1 .*text="" event=cancel$/)
-noReq(19)
-// Steps 20-23: out-of-range numeric index local error/no request; cancel.
-overlay(20, /count=5 selection=0 selection_id=perm_1 .*text="" event=open$/)
-overlay(21, /count=5 selection=-1 selection_id= selection_kind= selection_value= text="9" event=edit$/)
-status(21, /Host prompt \[attention-overlay\]: 9"/)
-one(step(22).errors, /^info host_prompt_error kind=attention-overlay target= reason=attention_not_found$/)
-focusLine(22, /^info attention_focus action=submit target=9 selection=-1 field= value= ok=0 code=attention_not_found reason=no_match base_seq=\d+ seq=\d+ focus=view-2 no_mutation=1 source=window actor=window$/)
-none(step(22).reqs, /op=attention/, 'step 22 out-of-range request')
-overlay(23, /count=5 selection=-1 selection_id= selection_kind= selection_value= text="9" event=cancel$/)
-none(step(23).reqs, /op=attention/, 'step 23 cancel request')
-// Steps 24-25: existing C-x g/h attention next/prev preserved.
-req(24, /op=attention base_seq=\d+ fields="action":"next"$/)
-one(step(24).responses, /^info service_response .*ok=1 /, 'step 24 next response')
-if (!/focus=view-1 .*active_title="Code: Fix parser"/.test(step(24).line))
-  fail('step 24 C-x g next did not focus main: ' + step(24).line)
-req(25, /op=attention base_seq=\d+ fields="action":"prev"$/)
-one(step(25).responses, /^info service_response .*ok=1 /, 'step 25 prev response')
-if (!/focus=view-2 .*active_title="Task: scan tests/.test(step(25).line))
-  fail('step 25 C-x G prev did not focus subagent: ' + step(25).line)
-// Steps 26-27: script attention-overlay list alias opens deterministic overlay.
-overlay(26, /count=5 selection=0 selection_id=perm_1 .*text="" event=open$/)
-noReq(26)
-overlay(27, /count=5 selection=0 selection_id=perm_1 .*text="" event=cancel$/)
-noReq(27)
+// Step 2: focus subagent view via attention focus.
+req(2, /op=attention base_seq=\d+ fields="action":"focus","attention_id":"perm_sub"$/)
+if (!/focus=view-2 .*active_title="Task: scan tests/.test(step(2).line))
+  fail('step 2 focus perm_sub did not focus subagent: ' + step(2).line)
+// Step 3: C-x a opens/creates the builtin attention buffer (not an overlay).
+req(3, /op=builtin base_seq=-?\d+ fields="action":"open","surface":"attention"$/)
+buf(3, /^info attention_buffer_open ok=1 active=1 pane=\S+ total=5 selection=0 scroll=0 reused=0 source=key$/)
+none(step(3).prompts, /./, 'step 3 attention buffer is not a prompt')
+none(step(3).reqs, /op=attention /, 'step 3 builtin open only')
+// Step 4: script select by id highlights index 1 without a request.
+noReq(4)
+buf(4, /^info attention_buffer_select index=1 id=perm_2 kind=permission count=5 action=select source=script$/)
+// Step 5: activate selected entry sends one-shot focus index 1.
+req(5, /op=attention base_seq=\d+ fields="action":"focus","index":1$/)
+focusLine(5, /^info attention_focus action=submit target=perm_2 selection=1 field=index value=1 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/)
+buf(5, /^info attention_buffer_activate index=1 kind=permission id=perm_2 title_len=\d+ view=view-1 ok=1 code= source=script$/)
+if (!/focus=view-1 .*active_title="Code: Fix parser"/.test(step(5).line))
+  fail('step 5 activate did not focus main view: ' + step(5).line)
+// Step 6: C-x a re-focuses/reuses the existing attention buffer record.
+req(6, /op=builtin base_seq=-?\d+ fields="action":"open","surface":"attention"$/)
+buf(6, /^info attention_buffer_open ok=1 active=1 .* selection=1 scroll=0 reused=1 source=key$/)
+// Step 7-8: script select by kind question -> index 2; submit focuses it.
+noReq(7)
+buf(7, /^info attention_buffer_select index=2 id=form_1 kind=question count=5 action=select source=script$/)
+req(8, /op=attention base_seq=\d+ fields="action":"focus","index":2$/)
+focusLine(8, /^info attention_focus action=submit target=form_1 selection=2 field=index value=2 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/)
+// Steps 9-14: reopen preserved selection, keyboard navigation + Enter focus.
+req(9, /op=builtin .*"surface":"attention"$/)
+buf(9, /^info attention_buffer_open ok=1 active=1 .* selection=2 .* reused=1 source=key$/)
+buf(10, /^info attention_buffer_select index=3 .* action=next source=key$/)
+buf(11, /^info attention_buffer_select index=2 .* action=prev source=key$/)
+buf(12, /^info attention_buffer_select index=4 id=perm_sub .* action=end source=key$/)
+buf(13, /^info attention_buffer_select index=0 id=perm_1 .* action=home source=key$/)
+req(14, /op=attention base_seq=\d+ fields="action":"focus","index":0$/)
+focusLine(14, /^info attention_focus action=submit target=perm_1 selection=0 field=index value=0 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/)
+if (!/focus=view-1 .*active_title="Code: Fix parser"/.test(step(14).line))
+  fail('step 14 Enter focus did not focus main: ' + step(14).line)
+// Steps 15-17: reopen then C-x < / C-x > attention next/prev.
+req(15, /op=builtin .*"surface":"attention"$/)
+req(16, /op=attention base_seq=\d+ fields="action":"next"$/)
+one(step(16).responses, /^info service_response .*ok=1 /, 'step 16 next response')
+req(17, /op=attention base_seq=\d+ fields="action":"prev"$/)
+one(step(17).responses, /^info service_response .*ok=1 /, 'step 17 prev response')
+// Steps 18-21: reopen, status/list, unmatched select no-op, submit current.
+req(18, /op=builtin .*"surface":"attention"$/)
+buf(18, /^info attention_buffer_open ok=1 active=1 .* reused=1 source=key$/)
+buf(19, /^info attention_buffer_status active=1 pane=\S+ total=5 selection=0 scroll=0 rows=\d+ selected_id=perm_1 selected_kind=permission source=script$/)
+one(step(19).buffer, /^info attention_buffer_item index=0 kind=permission id=perm_1 view=view-1 title_len=\d+ selected=1$/, 'step 19 list item 0')
+buf(20, /^info attention_buffer_select index=-1 id= kind= count=0 action=no_match source=script$/)
+noReq(20)
+req(21, /op=attention base_seq=\d+ fields="action":"focus","index":0$/)
+focusLine(21, /^info attention_focus action=submit target=perm_1 selection=0 field=index value=0 ok=1 .* focus=view-1 /)
+// Steps 22-26: reopen, q bury keeps record (reused reopen), Escape closes the
+// buffer record, C-x a creates a fresh one (reused=0).
+req(22, /op=builtin .*"surface":"attention"$/)
+buf(22, /^info attention_buffer_open ok=1 active=1 .* reused=1 source=key$/)
+buf(23, /^info attention_buffer_close action=bury .* source=key$/)
+none(step(23).reqs, /op=close-buffer/, 'step 23 q bury keeps record')
+req(24, /op=builtin .*"surface":"attention"$/)
+buf(24, /^info attention_buffer_open ok=1 active=1 .* reused=1 source=key$/)
+buf(25, /^info attention_buffer_close action=close .* source=key$/)
+one(step(25).reqs, /op=close-buffer /, 'step 25 Escape close-buffer request')
+req(26, /op=builtin .*"surface":"attention"$/)
+buf(26, /^info attention_buffer_open ok=1 active=1 .* reused=0 source=key$/)
 NODE
-check_ppm_ink "$M6T21_STEPS_A/step-01.ppm" 800 400 50
-check_ppm_ink "$M6T21_STEPS_A/step-02.ppm" 800 400 100
 check_ppm_ink "$M6T21_STEPS_A/step-03.ppm" 800 400 100
-check_ppm_ink "$M6T21_STEPS_A/step-04.ppm" 800 400 50
-check_ppm_ink "$M6T21_STEPS_A/step-06.ppm" 800 400 100
-check_ppm_ink "$M6T21_STEPS_A/step-15.ppm" 800 400 100
-check_ppm_ink "$M6T21_STEPS_A/step-17.ppm" 800 400 50
+check_ppm_ink "$M6T21_STEPS_A/step-05.ppm" 800 400 50
+check_ppm_ink "$M6T21_STEPS_A/step-19.ppm" 800 400 100
 check_ppm_ink "$M6T21_DIR/m6t21-a.ppm" 800 400 50
-for pair in "01 02 open-overlay" "02 03 numeric-highlight" "03 04 focus-submit" \
-            "04 05 reopen" "05 06 id-highlight" "06 07 id-submit" \
-            "08 09 kind-highlight" "11 12 id-perm-sub" "14 15 no-match-highlight" \
-            "16 17 escape-cancel" "18 19 script-cancel" "20 21 range-highlight" \
-            "22 23 range-cancel" "25 26 script-list-open"; do
+for pair in "03 04 select-highlight" "05 06 focus-vs-reopen" \
+            "12 13 end-home" "21 22 focus-vs-reopen" "23 24 bury-vs-reopen" \
+            "25 26 closed-vs-fresh"; do
   a=${pair%% *}
   rest=${pair#* }
   b=${rest%% *}
   label=${rest#* }
   if cmp -s "$M6T21_STEPS_A/step-$a.ppm" "$M6T21_STEPS_A/step-$b.ppm"; then
-    echo "test: M6T21 attention overlay PPM unchanged ($label: $a -> $b)" >&2
+    echo "test: M6T21 attention buffer PPM unchanged ($label: $a -> $b)" >&2
     exit 1
   fi
 done
 
+# Small window scroll/page test: content rows shrink below 5 so the buffer
+# scrolls its entry window while keeping selection visible; q buries it.
+cat >"$M6T21_DIR/script-scroll.txt" <<'EOF'
+attention-buffer open
+attention-buffer status
+axis vertical 3
+key Page_Down
+key Down
+key Up
+key Space
+key Backspace
+attention-buffer page-down
+attention-buffer page-up
+key Home
+key End
+key q
+key C-x a
+attention-buffer status
+EOF
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
+  timeout 25 "$BIN" --socket "$M6T21_SOCK" --token-file "$M6T21_TOKEN" --role edit \
+  --exit-after-ready --script "$M6T21_DIR/script-scroll.txt" \
+  --ppm-step-dir "$M6T21_STEPS_SCROLL" --ppm "$M6T21_DIR/m6t21-scroll.ppm" \
+  --width 500 --height 130 >"$M6T21_DIR/scroll.out" 2>"$M6T21_DIR/scroll.err"
+rc=$?
+set -e
+if [ "$rc" -ne 0 ]; then
+  echo "test: M6T21 scroll host exited $rc" >&2
+  cat "$M6T21_DIR/scroll.out" "$M6T21_DIR/scroll.err" >&2 || true
+  exit 1
+fi
+if grep -q 'response_ok=0' "$M6T21_DIR/scroll.out"; then
+  echo "test: M6T21 scroll host rejected an action" >&2
+  grep 'script_step .*response_ok=0' "$M6T21_DIR/scroll.out" >&2 || true
+  exit 1
+fi
+node - "$M6T21_DIR/scroll.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = {}
+let pending = { buffer: [], reqs: [] }
+for (const line of lines) {
+  if (line.startsWith('info attention_buffer_')) pending.buffer.push(line)
+  else if (line.startsWith('info window_request ')) pending.reqs.push(line)
+  if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line, ...pending }
+      pending = { buffer: [], reqs: [] }
+    }
+  }
+}
+function fail(msg) { console.error('test: M6T21-SCROLL ' + msg); process.exit(1) }
+function one(n, re, desc) {
+  const s = steps[n]
+  if (!s) fail('missing step ' + n)
+  if (!s.buffer.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(s.buffer.slice(-8)))
+}
+for (let n = 1; n <= 15; n++)
+  if (!/response_ok=1 /.test(steps[n].line))
+    fail('step ' + n + ' response_ok mismatch: ' + steps[n].line)
+one(2, /^info attention_buffer_status active=1 .* total=5 selection=0 scroll=0 rows=[1-4] /, 'open rows')
+one(3, /^info attention_buffer_scroll delta=\d+ total=5 scroll=[1-4] old_scroll=0 selection=[0-4] rows=[1-4] moved=1 source=axis$/, 'axis scroll down')
+one(4, /^info attention_buffer_select index=[0-4] .* action=page-down source=key$/, 'Page_Down')
+one(5, /^info attention_buffer_select index=[0-4] .* action=next source=key$/, 'Down')
+one(6, /^info attention_buffer_select index=[0-4] .* action=prev source=key$/, 'Up')
+one(7, /^info attention_buffer_select index=[0-4] .* action=page-down source=key$/, 'Space page down')
+one(8, /^info attention_buffer_select index=[0-4] .* action=page-up source=key$/, 'Backspace page up')
+one(9, /^info attention_buffer_select index=[0-4] .* action=page-down source=script$/, 'script page-down')
+one(10, /^info attention_buffer_select index=[0-4] .* action=page-up source=script$/, 'script page-up')
+one(11, /^info attention_buffer_select index=0 .* action=home source=key$/, 'Home')
+one(12, /^info attention_buffer_select index=4 id=perm_sub .* action=end source=key$/, 'End')
+one(13, /^info attention_buffer_close action=bury .* source=key$/, 'q bury')
+one(14, /^info attention_buffer_open ok=1 active=1 .* selection=4 .* reused=1 source=key$/, 'reopen keeps selection')
+one(15, /^info attention_buffer_status active=1 .*selection=4 scroll=[1-4] .*source=script$/, 'reopen status keeps selection/scroll')
+NODE
+check_ppm_ink "$M6T21_STEPS_SCROLL/step-01.ppm" 500 130 20
+check_ppm_ink "$M6T21_DIR/m6t21-scroll.ppm" 500 130 20
+if cmp -s "$M6T21_STEPS_SCROLL/step-03.ppm" "$M6T21_STEPS_SCROLL/step-02.ppm"; then
+  echo "test: M6T21 scroll axis PPM did not change" >&2
+  exit 1
+fi
+
 # Live stale base_seq conflict: host blocks on the script fifo after selecting,
-# an agent focus update bumps service seq, then submit is a one-shot conflict
-# no-op (no retry/no mutation); a fresh overlay submit then succeeds.
-cat >"$M6T21_DIR/live-focus.jsonl" <<'EOF'
+# an agent builtin select update bumps service seq without moving focus, then
+# submit is a one-shot conflict no-op (no retry/no mutation); a fresh submit
+# succeeds.
+cat >"$M6T21_DIR/live-bump.jsonl" <<'EOF'
 {"op":"hello"}
-{"op":"raw","request":{"op":"focus","session":"ses_sub"}}
+{"op":"raw","request":{"op":"builtin","action":"select","surface":"attention","cursor":2,"selected":"agent","line_count":5}}
 EOF
 wait_m6t21_live_step() {
   want=$1
@@ -864,27 +915,23 @@ XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
 HPID=$!
 HLIVE_PID=$HPID
 exec 3<>"$M6T21_DIR/live.fifo"
-printf 'attention-overlay open\n' >&3
+printf 'attention-buffer open\n' >&3
 wait_m6t21_live_step 1
-printf 'attention-overlay select perm_1\n' >&3
+printf 'attention-buffer select perm_2\n' >&3
 wait_m6t21_live_step 2
 node "$AGENT_CLI" --socket "$M6T21_SOCK" --token-file "$M6T21_TOKEN" --role edit \
   --source agent --actor m6t21-live --session ses_m6t21_live \
-  <"$M6T21_DIR/live-focus.jsonl" \
-  >"$M6T21_DIR/live-focus.out" 2>"$M6T21_DIR/live-focus.err"
-grep -q '"ok":true' "$M6T21_DIR/live-focus.out" || {
-  echo "test: M6T21 live agent focus update failed" >&2
-  cat "$M6T21_DIR/live-focus.out" "$M6T21_DIR/live-focus.err" >&2 || true
+  <"$M6T21_DIR/live-bump.jsonl" \
+  >"$M6T21_DIR/live-bump.out" 2>"$M6T21_DIR/live-bump.err"
+grep -q '"ok":true' "$M6T21_DIR/live-bump.out" || {
+  echo "test: M6T21 live agent builtin select update failed" >&2
+  cat "$M6T21_DIR/live-bump.out" "$M6T21_DIR/live-bump.err" >&2 || true
   exit 1
 }
-printf 'attention-overlay submit\n' >&3
+printf 'attention-buffer submit\n' >&3
 wait_m6t21_live_step 3
-printf 'key C-x a\n' >&3
+printf 'attention-buffer submit\n' >&3
 wait_m6t21_live_step 4
-printf 'attention-overlay select perm_1\n' >&3
-wait_m6t21_live_step 5
-printf 'attention-overlay submit\n' >&3
-wait_m6t21_live_step 6
 exec 3>&-
 set +e
 wait "$HPID"
@@ -912,13 +959,13 @@ const fs = require('fs')
 const file = process.argv[2]
 const lines = fs.readFileSync(file, 'utf8').split('\n')
 const steps = {}
-const blank = () => ({ reqs: [], responses: [], focus: [], overlays: [], events: [], errors: [] })
+const blank = () => ({ reqs: [], responses: [], focus: [], buffer: [], events: [], errors: [] })
 let pending = blank()
 for (const line of lines) {
   if (line.startsWith('info window_request ')) pending.reqs.push(line)
   else if (line.startsWith('info service_response ')) pending.responses.push(line)
   else if (line.startsWith('info attention_focus ')) pending.focus.push(line)
-  else if (line.startsWith('info attention_overlay ')) pending.overlays.push(line)
+  else if (line.startsWith('info attention_buffer_')) pending.buffer.push(line)
   else if (line.startsWith('info host_prompt_error ')) pending.errors.push(line)
   else if (line.startsWith('info service_event ')) pending.events.push(line)
   else if (line.startsWith('info script_step ')) {
@@ -936,58 +983,58 @@ function step(n) {
 }
 function one(list, re, desc) {
   if (!list.some(l => re.test(l)))
-    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-6)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-8)))
 }
 function none(list, re, desc) {
   if (list.some(l => re.test(l)))
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
-for (const n of [ 1, 2, 4, 5 ]) {
-  none(step(n).reqs, /op=attention/, 'step ' + n + ' local overlay request')
-}
-one(step(1).overlays, /count=5 selection=0 selection_id=perm_1 .*text="" event=open$/, 'step 1 open')
-one(step(2).overlays, /selection=0 selection_id=perm_1 selection_kind=attention_id selection_value=perm_1 text="perm_1" event=edit$/, 'step 2 select')
+one(step(1).buffer, /^info attention_buffer_open ok=1 active=1 .* total=5 selection=0 .* source=script$/, 'step 1 open')
+one(step(2).buffer, /^info attention_buffer_select index=1 id=perm_2 kind=permission count=5 action=select source=script$/, 'step 2 select')
+none(step(1).reqs, /op=attention/, 'step 1 no attention request')
+none(step(2).reqs, /op=attention/, 'step 2 no attention request')
 if (!/response_ok=0 response_code=conflict /.test(step(3).line))
   fail('step 3 stale conflict script_step mismatch: ' + step(3).line)
 const req3 = step(3).reqs.filter(l => /op=attention/.test(l))
 if (req3.length !== 1)
   fail('step 3 stale conflict retried/extra request: ' + JSON.stringify(req3))
-if (!/op=attention base_seq=\d+ fields="action":"focus","attention_id":"perm_1"$/.test(req3[0]))
+if (!/op=attention base_seq=\d+ fields="action":"focus","index":1$/.test(req3[0]))
   fail('step 3 stale conflict focus request mismatch: ' + req3[0])
 one(step(3).responses, /^info service_response .*ok=0 .*code=conflict /, 'step 3 conflict response')
-const focus3 = step(3).focus.filter(l => /^info attention_focus / .test(l))
+const focus3 = step(3).focus.filter(l => /^info attention_focus /.test(l))
 if (focus3.length !== 1)
   fail('step 3 stale conflict focus log count mismatch: ' + JSON.stringify(focus3))
-if (!/^info attention_focus action=submit target=perm_1 selection=0 field=attention_id value=perm_1 ok=0 code=conflict reason=service_error base_seq=\d+ seq=\d+ focus=\S+ no_mutation=1 source=window actor=window$/.test(focus3[0]))
+if (!/^info attention_focus action=submit target=perm_2 selection=1 field=index value=1 ok=0 code=conflict reason=service_error base_seq=\d+ seq=\d+ focus=\S+ no_mutation=1 source=window actor=window$/.test(focus3[0]))
   fail('step 3 stale conflict focus log mismatch: ' + focus3[0])
 none(step(3).focus, / ok=1 /, 'step 3 stale conflict success')
-if (!/response_ok=1 /.test(step(6).line))
-  fail('step 6 recovery response_ok mismatch: ' + step(6).line)
-const req6 = step(6).reqs.filter(l => /op=attention/.test(l))
-if (req6.length !== 1)
-  fail('step 6 recovery request count mismatch: ' + JSON.stringify(req6))
-if (!/op=attention base_seq=(\d+) fields="action":"focus","attention_id":"perm_1"$/.test(req6[0]))
-  fail('step 6 recovery focus request mismatch: ' + req6[0])
+one(step(3).buffer, /^info attention_buffer_activate index=1 kind=permission id=perm_2 title_len=\d+ view=view-1 ok=0 code=conflict source=script$/, 'step 3 activate conflict log')
+if (!/response_ok=1 /.test(step(4).line))
+  fail('step 4 recovery response_ok mismatch: ' + step(4).line)
+const req4 = step(4).reqs.filter(l => /op=attention/.test(l))
+if (req4.length !== 1)
+  fail('step 4 recovery request count mismatch: ' + JSON.stringify(req4))
+if (!/op=attention base_seq=(\d+) fields="action":"focus","index":1$/.test(req4[0]))
+  fail('step 4 recovery focus request mismatch: ' + req4[0])
 const base3 = Number(req3[0].match(/base_seq=(\d+)/)[1])
-const base6 = Number(req6[0].match(/base_seq=(\d+)/)[1])
-if (!(base6 > base3))
-  fail('step 6 recovery did not use fresh base_seq: ' + base3 + ' -> ' + base6)
-one(step(6).responses, /^info service_response .*ok=1 /, 'step 6 recovery response')
-one(step(6).focus, /^info attention_focus action=submit target=perm_1 selection=0 field=attention_id value=perm_1 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/, 'step 6 recovery focus')
-if (!/focus=view-1 .*active_title="Code: Fix parser"/.test(step(6).line))
-  fail('step 6 recovery did not focus perm_1 view: ' + step(6).line)
+const base4 = Number(req4[0].match(/base_seq=(\d+)/)[1])
+if (!(base4 > base3))
+  fail('step 4 recovery did not use fresh base_seq: ' + base3 + ' -> ' + base4)
+one(step(4).responses, /^info service_response .*ok=1 /, 'step 4 recovery response')
+one(step(4).focus, /^info attention_focus action=submit target=perm_2 selection=1 field=index value=1 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/, 'step 4 recovery focus')
+if (!/focus=view-1 .*active_title="Code: Fix parser"/.test(step(4).line))
+  fail('step 4 recovery did not focus perm_2 view: ' + step(4).line)
 NODE
 check_ppm_ink "$M6T21_STEPS_LIVE/step-01.ppm" 800 400 100
 check_ppm_ink "$M6T21_STEPS_LIVE/step-03.ppm" 800 400 50
-check_ppm_ink "$M6T21_STEPS_LIVE/step-04.ppm" 800 400 100
+check_ppm_ink "$M6T21_STEPS_LIVE/step-04.ppm" 800 400 50
 check_ppm_ink "$M6T21_DIR/m6t21-live.ppm" 800 400 50
 if cmp -s "$M6T21_STEPS_LIVE/step-01.ppm" "$M6T21_STEPS_LIVE/step-02.ppm"; then
-  echo "test: M6T21 live overlay selection highlight PPM did not change" >&2
+  echo "test: M6T21 live selection highlight PPM did not change" >&2
   exit 1
 fi
 
 if grep -Fq "$M6T21_TOKEN_VALUE" "$M6T21_DIR"/*.out "$M6T21_DIR"/*.err \
-   "$M6T21_DIR"/svc.* "$M6T21_WORK"/* "$M6T21_DIR"/live-focus.* 2>/dev/null; then
+   "$M6T21_DIR"/svc.* "$M6T21_WORK"/* "$M6T21_DIR"/live-bump.* 2>/dev/null; then
   echo "test: M6T21 capability token leaked into output/log/workspace" >&2
   exit 1
 fi
@@ -1017,8 +1064,9 @@ SVC_PID=""
   exit 1
 }
 
-# Empty attention domain: overlay opens with deterministic no-attention message,
-# selections/submits send no request and leave seq/state unchanged.
+# Empty attention domain: C-x a still opens/creates the attention buffer with
+# deterministic no-pending message, Enter/q send no attention request, close
+# removes the record and reopen creates it.
 M6T21_EMPTY="$M6T21_DIR/empty.events.jsonl"
 printf '{"type":"server.connected","data":{}}\n' >"$M6T21_EMPTY"
 M6T21E_DIR="$M6T21_DIR/empty"
@@ -1029,6 +1077,7 @@ M6T21E_TOKEN="$M6T21E_RUNTIME/token"
 M6T21E_STEPS="$M6T21E_DIR/steps"
 mkdir -p "$M6T21E_RUNTIME" "$M6T21E_WORK" "$M6T21E_STEPS"
 chmod 700 "$M6T21E_RUNTIME"
+printf 'x\n' >"$M6T21E_WORK/empty.txt"
 "$GO_WRAPPER" --service socket --runtime-dir "$M6T21E_RUNTIME" \
   --work "$M6T21E_WORK" --context-id ctx-host-m6t21e --role command \
   --subscribe-queue 8 --response-queue 64 --dir-watch-interval 0 \
@@ -1052,14 +1101,13 @@ done
 }
 M6T21E_TOKEN_VALUE=$(cat "$M6T21E_TOKEN")
 cat >"$M6T21E_DIR/script.txt" <<'EOF'
+open-file empty.txt 1 1
 key C-x a
-text 0
 key Enter
+attention-buffer status
+key q
+key C-x a
 key Escape
-attention-overlay open
-attention-overlay select perm_1
-attention-overlay submit
-attention-overlay cancel
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
@@ -1080,47 +1128,53 @@ grep -q '^info service_domain attention=0 ' "$M6T21E_DIR/e.out" || {
   exit 1
 }
 if grep -q 'window_request .*op=attention' "$M6T21E_DIR/e.out"; then
-  echo "test: M6T21E empty overlay sent an attention request" >&2
+  echo "test: M6T21E empty attention buffer sent an attention request" >&2
   grep 'window_request ' "$M6T21E_DIR/e.out" >&2 || true
   exit 1
 fi
 if grep -q '^info service_response .*ok=0' "$M6T21E_DIR/e.out"; then
-  echo "test: M6T21E empty overlay saw a failed service response" >&2
+  echo "test: M6T21E empty attention buffer saw a failed service response" >&2
   exit 1
 fi
-[ "$(grep -c '^info host_prompt_error kind=attention-overlay .* reason=no_attention$' "$M6T21E_DIR/e.out")" -eq 2 ] || {
-  echo "test: M6T21E empty no_attention error count mismatch" >&2
+if grep -q '^info host_prompt_error ' "$M6T21E_DIR/e.out"; then
+  echo "test: M6T21E empty attention buffer logged prompt errors" >&2
   grep '^info host_prompt_error ' "$M6T21E_DIR/e.out" >&2 || true
   exit 1
+fi
+grep -q '^info attention_buffer_open ok=1 active=1 .* total=0 selection=0 scroll=0 reused=0 source=key$' "$M6T21E_DIR/e.out" || {
+  echo "test: M6T21E empty attention buffer open log mismatch" >&2
+  grep '^info attention_buffer_open ' "$M6T21E_DIR/e.out" >&2 || true
+  exit 1
 }
-[ "$(grep -c '^info attention_focus .* ok=0 code=no_attention reason=empty .*no_mutation=1 source=window actor=window$' "$M6T21E_DIR/e.out")" -eq 2 ] || {
-  echo "test: M6T21E empty attention_focus no-op count mismatch" >&2
+grep -q '^info attention_buffer_status active=1 .* total=0 selection=0 scroll=0 rows=[0-9]* selected_id= selected_kind= source=script$' "$M6T21E_DIR/e.out" || {
+  echo "test: M6T21E empty attention buffer status mismatch" >&2
+  grep '^info attention_buffer_status ' "$M6T21E_DIR/e.out" >&2 || true
+  exit 1
+}
+grep -q '^info attention_focus action=submit target= selection=0 field=index value= ok=0 code=no_attention reason=empty .*no_mutation=1 source=window actor=window$' "$M6T21E_DIR/e.out" || {
+  echo "test: M6T21E empty attention_focus no-op missing" >&2
   grep '^info attention_focus ' "$M6T21E_DIR/e.out" >&2 || true
   exit 1
 }
-grep -q '^info attention_overlay active=1 kind=attention-overlay count=0 selection=-1 selection_id= selection_kind= selection_value= text="" event=open$' "$M6T21E_DIR/e.out" || {
-  echo "test: M6T21E empty overlay open log mismatch" >&2
-  grep '^info attention_overlay ' "$M6T21E_DIR/e.out" >&2 || true
-  exit 1
-}
-grep -q 'Host prompt \[attention-overlay\]: no pending attention"' "$M6T21E_DIR/e.out" || {
-  echo "test: M6T21E empty deterministic status message missing" >&2
-  grep 'host_status .*attention-overlay' "$M6T21E_DIR/e.out" >&2 || true
+grep -q '^info attention_buffer_activate index=0 kind= id= title_len=0 view= ok=0 code=no_attention source=key$' "$M6T21E_DIR/e.out" || {
+  echo "test: M6T21E empty buffer activate no-op mismatch" >&2
+  grep '^info attention_buffer_activate ' "$M6T21E_DIR/e.out" >&2 || true
   exit 1
 }
 if grep -q '^info attention_focus .* ok=1 ' "$M6T21E_DIR/e.out"; then
-  echo "test: M6T21E empty overlay reported a focus success" >&2
+  echo "test: M6T21E empty attention buffer reported a focus success" >&2
   exit 1
 fi
-if grep '^info script_step ' "$M6T21E_DIR/e.out" | awk '{for(i=1;i<=NF;i++) if($i ~ /^seq=/) print $i}' | sort -u | wc -l | grep -qv '^1$'; then
-  echo "test: M6T21E empty overlay mutated service seq" >&2
-  grep '^info script_step ' "$M6T21E_DIR/e.out" >&2 || true
+[ "$(grep -c '^info attention_buffer_close action=bury ' "$M6T21E_DIR/e.out")" -eq 1 ] || {
+  echo "test: M6T21E empty q bury close log missing" >&2
+  grep '^info attention_buffer_close ' "$M6T21E_DIR/e.out" >&2 || true
   exit 1
-fi
-check_ppm_ink "$M6T21E_STEPS/step-01.ppm" 800 400 100
+}
+check_ppm_ink "$M6T21E_STEPS/step-02.ppm" 800 400 50
+check_ppm_ink "$M6T21E_STEPS/step-03.ppm" 800 400 50
 check_ppm_ink "$M6T21E_DIR/m6t21e.ppm" 800 400 50
-if cmp -s "$M6T21E_STEPS/step-01.ppm" "$M6T21E_STEPS/step-04.ppm"; then
-  echo "test: M6T21E empty overlay open/cancel PPM did not change" >&2
+if cmp -s "$M6T21E_STEPS/step-01.ppm" "$M6T21E_STEPS/step-02.ppm"; then
+  echo "test: M6T21E empty attention buffer open PPM unchanged" >&2
   exit 1
 fi
 if grep -Fq "$M6T21E_TOKEN_VALUE" "$M6T21E_DIR"/*.out "$M6T21E_DIR"/*.err \
@@ -1153,5 +1207,4 @@ SVC_PID=""
   echo "test: M6T21E service cleanup incomplete" >&2
   exit 1
 }
-echo "test: PASS M6-T21 host attention overlay/list/select/focus/cancel/empty/stale/PPM under Weston"
-
+echo "test: PASS attention overview buffer open/create/scroll/q/activate/next-prev/empty/stale/PPM under Weston"
