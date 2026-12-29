@@ -4876,6 +4876,7 @@ int host_code_sessions_active(const Host *h);
 int host_code_sessions_open(Host *h, const char *source);
 int host_code_sessions_refresh(Host *h, const char *source);
 int host_code_sessions_key(Host *h, const char *seq);
+int host_code_sessions_text(Host *h, const char *text);
 int host_code_sessions_page_key(Host *h, const char *seq, const char *source);
 int host_code_sessions_pointer_click(Host *h, double lx, double ly);
 int host_code_sessions_hit_at(Host *h, double lx, double ly, int *out_index);

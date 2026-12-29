@@ -99,6 +99,8 @@ code-sessions status
 key t
 code-sessions status
 key Space
+rawkey 57 down
+rawkey 57 up
 code-sessions select 0
 open-dir sub
 code-sessions open
@@ -167,8 +169,9 @@ if (csOpen.length < 3 ||
     csOpen[1].reused !== '0' ||
     csOpen[2].view !== csOpen[0].view || csOpen[2].reused !== '1')
   fail('per-dir sessions open/dir/reuse mismatch: ' + JSON.stringify(csOpen))
-if (!lines.some(l => /^info code_sessions_select .* action=page-down source=key$/.test(l)))
-  fail('Space page-down missing: ' + JSON.stringify(lines.filter(l => /code_sessions_select/.test(l))))
+const pageDowns = lines.filter(l => /^info code_sessions_select .* action=page-down source=key$/.test(l))
+if (pageDowns.length < 2)
+  fail('script/physical Space page-down missing: ' + JSON.stringify(lines.filter(l => /code_sessions_select/.test(l))))
 if (!lines.some(l => /^info host_bury action=bury source=key ok=1 result=ok/.test(l)))
   fail('q bury missing: ' + JSON.stringify(lines.filter(l => /host_bury/.test(l))))
 console.log('  Code Sessions closed history rows/toggle/filter/open-route/per-dir/q-space PASS')

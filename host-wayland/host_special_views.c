@@ -11078,6 +11078,17 @@ int host_buffers_key(Host *h, const char *seq) {
 }
 
 
+int host_code_sessions_text(Host *h, const char *text) {
+  if (!host_code_sessions_active(h))
+    return 0;
+  /* Real Wayland plain keyboard keys arrive through host_apply_text_input;
+   * route single-character list keys (Space/q/c/t/d...) to the list key
+   * handler so they behave like script key steps. */
+  if (text && text[0] && !text[1])
+    return host_code_sessions_key(h, text);
+  return 1;
+}
+
 int host_buffers_text(Host *h, const char *text) {
   if (!host_buffers_active(h))
     return 0;

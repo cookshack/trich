@@ -4959,6 +4959,8 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
         }
         return 1;
       }
+      if (host_code_sessions_active(h))
+        return host_code_sessions_text(h, text);
       if (host_search_active(h))
         return host_search_text(h, text);
       if (host_buffers_active(h))
@@ -5127,6 +5129,8 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
     }
     return 1;
   }
+  if (host_special_on_active_pane(h) && host_code_sessions_active(h))
+    return host_code_sessions_text(h, text);
   if (!host_search_prompt_active(h) && text && text[0] && !text[1]) {
     char tok[2];
 
