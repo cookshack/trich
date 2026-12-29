@@ -572,8 +572,11 @@ Search/Dir:
 - Each draft is a live service view in the shared ring/layout/restore and
   Buffers list (`kind=builtin mode=New Code`), bound to its target
   directory/current_dir; multiple drafts coexist (for example one per dir).
-  `code`/`n`/command/script open/focus or create drafts without replacing
-  other dirs' drafts.
+  Every `code`/`n`/command/script New Code Session invocation creates a fresh
+  separate draft buffer (never reuses/overwrites another draft, including in
+  the same directory). Inactive panes render their own draft state from the
+  service entry; focusing/switching panes reloads that draft without losing
+  content or sharing state with another code-new buffer.
 - Bounded draft state (`draft`, `draft_cursor`, selected mount paths
   `mounts`/`mounts_set`, `focus`, `mount_cursor`, `mount_scroll`,
   `initial_prompt`) lives on the service builtin record via additive

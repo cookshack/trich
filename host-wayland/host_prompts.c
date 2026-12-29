@@ -10434,38 +10434,6 @@ int host_prompt_text(Host *h, const char *text) {
  * pane (no modal overlay); title/mount/focus state is pushed to the service
  * view so switching away or restarting restores the draft. */
 
-static int host_code_new_work_abs(const Host *h, char *out, size_t cap) {
-  char cur[1024];
-  char resolved[4096];
-
-  if (!h || !out || cap == 0)
-    return 0;
-  out[0] = '\0';
-  (void)host_active_current_dir(h, cur, sizeof(cur));
-  if (!cur[0])
-    snprintf(cur, sizeof(cur), "%s", ".");
-  (void)host_current_dir_abs(h, cur, out, cap);
-  if (out[0] && realpath(out, resolved))
-    snprintf(out, cap, "%s", resolved);
-  return out[0] ? 1 : 0;
-}
-
-static int host_code_new_entry_matches_work(const Host *h,
-                                            const ServiceViewEntry *e,
-                                            const char *work_abs) {
-  char abs[4096];
-  char resolved[4096];
-  char target[4096];
-
-  if (!e || !work_abs || !work_abs[0] || !e->current_dir ||
-      !e->current_dir[0])
-    return 0;
-  (void)host_current_dir_abs(h, e->current_dir, abs, sizeof(abs));
-  if (realpath(abs, resolved) && realpath(work_abs, target))
-    return strcmp(resolved, target) == 0;
-  return strcmp(abs, work_abs) == 0;
-}
-
 int host_code_new_focused(const Host *h) {
   const ServiceView *v;
   const ServiceViewEntry *e;
@@ -10672,44 +10640,92 @@ static void host_code_new_push_state(Host *h, const char *action) {
 
 static void host_code_new_load_view(Host *h, const ServiceViewEntry *e,
                                     int fetch_mounts) {
-  const char *draft;
+  char view_id[96];
+  char draft[2048];
+  char current_dir[1024];
+  char saved_paths[HOST_CODE_MOUNTS_CAP][HOST_CODE_MOUNT_PATH_CAP];
+  char *saved_ptr_table[HOST_CODE_MOUNTS_CAP];
+  ServiceViewEntry saved_view;
   size_t len;
   size_t cursor;
+  int saved_count = 0;
+  int initial_prompt;
+  int focus_mounts;
+  int mount_cursor;
+  int mount_scroll;
+  int mounts_set;
   char (*hist)[HOST_CODE_HISTORY_TEXT_CAP];
   int count = 0;
   int initial = 1;
+  int i;
 
   if (!h || !e || !e->id)
     return;
+  snprintf(view_id, sizeof(view_id), "%s", e->id);
+  snprintf(draft, sizeof(draft), "%s",
+           e->builtin_draft ? e->builtin_draft : "");
+  snprintf(current_dir, sizeof(current_dir), "%s",
+           e->current_dir ? e->current_dir : "");
+  cursor = (size_t)(e->builtin_draft_cursor > 0 ? e->builtin_draft_cursor : 0);
+  initial_prompt = e->builtin_initial_prompt ? 1 : 0;
+  focus_mounts = e->builtin_focus && strcmp(e->builtin_focus, "mounts") == 0;
+  mount_cursor = e->builtin_mount_cursor;
+  mount_scroll = e->builtin_mount_scroll;
+  mounts_set = e->builtin_mounts_set ? 1 : 0;
+  if (mounts_set && e->builtin_mounts) {
+    for (i = 0; i < e->n_builtin_mounts && saved_count < HOST_CODE_MOUNTS_CAP;
+         i++) {
+      if (!e->builtin_mounts[i] ||
+          strlen(e->builtin_mounts[i]) >= HOST_CODE_MOUNT_PATH_CAP)
+        continue;
+      snprintf(saved_paths[saved_count], sizeof(saved_paths[saved_count]),
+               "%s", e->builtin_mounts[i]);
+      saved_count++;
+    }
+  }
   if (fetch_mounts) {
     int offered = h->svc &&
                   service_client_has_offered(h->svc, "code-containers");
 
     h->code_new_loading = 1;
-    if (offered && !host_code_new_fetch_mounts(h, "service", "load", 0, e)) {
-      h->code_new_loading = 0;
-      h->host_prompt_mounts_active = 0;
-      h->host_prompt_mounts_count = 0;
+    if (offered) {
+      memset(&saved_view, 0, sizeof(saved_view));
+      for (i = 0; i < saved_count; i++)
+        saved_ptr_table[i] = saved_paths[i];
+      saved_view.builtin_mounts_set = mounts_set;
+      saved_view.builtin_mounts = saved_ptr_table;
+      saved_view.n_builtin_mounts = saved_count;
+      saved_view.builtin_mount_cursor = mount_cursor;
+      saved_view.builtin_mount_scroll = mount_scroll;
+      saved_view.builtin_focus = focus_mounts ? "mounts" : "title";
+      if (!host_code_new_fetch_mounts(h, "service", "load", 0, &saved_view)) {
+        h->code_new_loading = 0;
+        h->host_prompt_mounts_active = 0;
+        h->host_prompt_mounts_count = 0;
+      }
+      else if (focus_mounts) {
+        focus_mounts = h->host_prompt_mounts_focus;
+      }
     }
-    else if (!offered) {
+    else {
       host_prompt_mounts_reset(h);
     }
     h->code_new_loading = 0;
     h->code_new_mounts_loaded = 1;
   }
-  snprintf(h->code_new_view, sizeof(h->code_new_view), "%s", e->id);
+  snprintf(h->code_new_view, sizeof(h->code_new_view), "%s", view_id);
   h->code_new_editing = 1;
   h->host_prompt_active = 0;
   snprintf(h->host_prompt_kind, sizeof(h->host_prompt_kind), "%s",
            "code-new");
   h->host_prompt_target[0] = '\0';
-  snprintf(h->host_prompt_view, sizeof(h->host_prompt_view), "%s", e->id);
+  snprintf(h->host_prompt_view, sizeof(h->host_prompt_view), "%s", view_id);
   snprintf(h->host_prompt_pane, sizeof(h->host_prompt_pane), "%s",
            h->special.pane);
   h->host_prompt_session[0] = '\0';
-  if (e->current_dir && e->current_dir[0])
+  if (current_dir[0])
     snprintf(h->host_prompt_dir, sizeof(h->host_prompt_dir), "%s",
-             e->current_dir);
+             current_dir);
   else
     h->host_prompt_dir[0] = '\0';
   host_code_history_load(h);
@@ -10721,26 +10737,21 @@ static void host_code_new_load_view(Host *h, const ServiceViewEntry *e,
   h->host_prompt_code_initial = 1;
   h->host_prompt_history_index = -1;
   h->host_prompt_draft[0] = '\0';
-  draft = e->builtin_draft ? e->builtin_draft : "";
   len = strlen(draft);
   if (len >= sizeof(h->host_prompt_text))
     len = sizeof(h->host_prompt_text) - 1;
   memcpy(h->host_prompt_text, draft, len);
   h->host_prompt_text[len] = '\0';
-  cursor = (size_t)(e->builtin_draft_cursor > 0 ? e->builtin_draft_cursor : 0);
   if (cursor > len)
     cursor = len;
   h->host_prompt_cursor = cursor;
-  h->host_prompt_mounts_initial_prompt = e->builtin_initial_prompt ? 1 : 0;
-  h->host_prompt_mounts_focus =
-      (e->builtin_focus && strcmp(e->builtin_focus, "mounts") == 0) ? 1 : 0;
+  h->host_prompt_mounts_initial_prompt = initial_prompt ? 1 : 0;
+  h->host_prompt_mounts_focus = focus_mounts ? 1 : 0;
   if (h->host_prompt_mounts_active) {
-    int mc = e->builtin_mount_cursor;
-    int ms = e->builtin_mount_scroll;
-
     h->host_prompt_mounts_cursor =
-        mc >= 0 && mc < h->host_prompt_mounts_count ? mc : 0;
-    h->host_prompt_mounts_scroll = ms >= 0 ? ms : 0;
+        mount_cursor >= 0 && mount_cursor < h->host_prompt_mounts_count
+            ? mount_cursor : 0;
+    h->host_prompt_mounts_scroll = mount_scroll >= 0 ? mount_scroll : 0;
   }
   host_prompt_cleanup(h);
   (void)host_prompt_editor_init(h, h->host_prompt_text, h->host_prompt_cursor);
@@ -10757,7 +10768,7 @@ static void host_code_new_load_view(Host *h, const ServiceViewEntry *e,
     }
     printf("info code_new action=load view=%s draft_len=%zu mounts=%d "
            "selected=%d focus=%s initial=%d\n",
-           e->id, len, h->host_prompt_mounts_active, sel_count,
+           view_id, len, h->host_prompt_mounts_active, sel_count,
            h->host_prompt_mounts_focus ? "mounts" : "title",
            h->host_prompt_mounts_initial_prompt);
   }
@@ -10861,69 +10872,15 @@ static void host_code_new_set_open_state(Host *h, const char *view_id,
 static int host_code_new_open_buffer(Host *h, const char *source,
                                      const char *initial_title) {
   const ServiceView *v;
-  const ServiceViewEntry *e;
-  const ServiceViewEntry *existing = NULL;
   const ServiceViewEntry *ae;
-  char work_abs[4096];
   char fields[512];
   char view_id[96] = "";
-  char esc_view[256];
-  char esc_title[4600];
-  int have_work = 0;
   int offered = 0;
   int initial_prompt;
-  int i;
   int ok;
 
   if (!h || !h->svc)
     return 0;
-  have_work = host_code_new_work_abs(h, work_abs, sizeof(work_abs));
-  v = service_client_view(h->svc);
-  if (v && have_work) {
-    for (i = 0; i < v->n_entries; i++) {
-      e = &v->entries[i];
-      if (e->has_builtin && e->builtin_surface &&
-          strcmp(e->builtin_surface, "code-new") == 0 &&
-          host_code_new_entry_matches_work(h, e, work_abs)) {
-        existing = e;
-        break;
-      }
-    }
-  }
-  if (existing && existing->id && existing->id[0]) {
-    if (json_escape_string(existing->id, esc_view, sizeof(esc_view)) != 0)
-      return 0;
-    snprintf(fields, sizeof(fields), "\"view\":\"%s\"", esc_view);
-    ok = host_send_window_request(h, "focus", fields);
-    if (ok && service_client_last_ok(h->svc)) {
-      host_code_new_sync_ui(h);
-      if (initial_title && initial_title[0] && h->code_new_editing &&
-          !h->host_prompt_text[0]) {
-        snprintf(h->host_prompt_text, sizeof(h->host_prompt_text), "%s",
-                 initial_title);
-        h->host_prompt_cursor = strlen(h->host_prompt_text);
-        if (h->prompt_editor)
-          host_prompt_editor_apply_text(h, h->host_prompt_text,
-                                        h->host_prompt_cursor);
-        host_code_new_push_state(h, "open_title");
-      }
-      else if (initial_title && initial_title[0] && h->code_new_editing) {
-        snprintf(h->host_prompt_text, sizeof(h->host_prompt_text), "%s",
-                 initial_title);
-        h->host_prompt_cursor = strlen(h->host_prompt_text);
-        if (h->prompt_editor)
-          host_prompt_editor_apply_text(h, h->host_prompt_text,
-                                        h->host_prompt_cursor);
-        host_code_new_push_state(h, "open_title");
-      }
-      printf("info code_new action=open source=%s view=%s reused=1 "
-             "prompt=code-new\n", source ? source : "", existing->id);
-      fflush(stdout);
-      h->redraw_needed = 1;
-      return 1;
-    }
-    return 0;
-  }
   offered = service_client_has_offered(h->svc, "code-containers");
   if (offered) {
     if (!host_code_new_fetch_mounts(h, source, "open", 1, NULL))
@@ -10975,7 +10932,6 @@ static int host_code_new_open_buffer(Host *h, const char *source,
            sel_count);
   }
   fflush(stdout);
-  (void)esc_title;
   h->redraw_needed = 1;
   return 1;
 }
@@ -11368,6 +11324,92 @@ static int host_code_new_cursor_line_col(const char *text, size_t cursor,
   return line;
 }
 
+static void host_code_new_draw_peer(Host *h, ShmBuffer *b,
+                                    const ServicePane *p, int x0, int x1,
+                                    int content_y0, int content_rows) {
+  const ServiceView *v;
+  const ServiceViewEntry *e;
+  const HostPalette *pal;
+  const char *draft;
+  const char *line_start;
+  const char *p_txt;
+  int s;
+  int row = 0;
+  int total;
+  double bottom;
+
+  if (!h || !b || !h->svc || !p || !p->view || h->line_h <= 0)
+    return;
+  v = service_client_view(h->svc);
+  e = v ? service_view_find_entry(v, p->view) : NULL;
+  if (!e || !e->has_builtin || !e->builtin_surface ||
+      strcmp(e->builtin_surface, "code-new") != 0)
+    return;
+  pal = host_palette(h);
+  s = h->scale > 0 ? h->scale : 1;
+  bottom = (double)content_y0 + (double)content_rows * (double)h->line_h;
+  draft = e->builtin_draft ? e->builtin_draft : "";
+  p_txt = draft;
+  line_start = p_txt;
+  total = 1;
+  while (*p_txt) {
+    if (*p_txt == '\n')
+      total++;
+    p_txt++;
+  }
+  p_txt = draft;
+  line_start = p_txt;
+  while (row < content_rows) {
+    const char *le = line_start;
+    char linebuf[2048];
+    size_t n;
+
+    if (row >= total)
+      break;
+    while (*le && *le != '\n')
+      le++;
+    n = (size_t)(le - line_start);
+    if (n >= sizeof(linebuf))
+      n = sizeof(linebuf) - 1;
+    memcpy(linebuf, line_start, n);
+    linebuf[n] = '\0';
+    draw_text_run(h, b, linebuf, strlen(linebuf),
+                  (double)(x0 + 4 * s),
+                  (double)(content_y0 + row * h->line_h) +
+                      (double)h->ascent_px,
+                  x0, content_y0, x1, (int)bottom, pal->text_primary, 0);
+    row++;
+    if (!*le)
+      break;
+    line_start = le + 1;
+  }
+  if (e->builtin_mounts_set && row < content_rows) {
+    char header[96];
+    int i;
+
+    snprintf(header, sizeof(header), "Mounts (%d)", e->n_builtin_mounts);
+    draw_text_run(h, b, header, strlen(header), (double)(x0 + 4 * s),
+                  (double)(content_y0 + row * h->line_h) +
+                      (double)h->ascent_px,
+                  x0, content_y0, x1, (int)bottom, pal->text_emph, 0);
+    row++;
+    for (i = 0; i < e->n_builtin_mounts && row < content_rows; i++) {
+      char shortp[512];
+      char line[HOST_CODE_MOUNT_LABEL_CAP + 64];
+
+      if (!e->builtin_mounts[i] || !e->builtin_mounts[i][0])
+        continue;
+      host_path_short_home(e->builtin_mounts[i], shortp, sizeof(shortp));
+      snprintf(line, sizeof(line), "[x] %.160s", shortp);
+      draw_text_run(h, b, line, strlen(line), (double)(x0 + 4 * s),
+                    (double)(content_y0 + row * h->line_h) +
+                        (double)h->ascent_px,
+                    x0, content_y0, x1, (int)bottom, pal->text_primary, 0);
+      row++;
+    }
+  }
+}
+
 void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                              int x0, int y0, int x1, int y1,
                              int content_y0, int content_rows, int focused) {
@@ -11386,12 +11428,16 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
   char header[256];
   char key[512];
 
-  (void)p;
   (void)y0;
   (void)y1;
   (void)focused;
-  if (!h || !b || !h->code_new_editing)
+  if (!h || !b)
     return;
+  if (!h->code_new_editing ||
+      (p && p->view && strcmp(p->view, h->code_new_view) != 0)) {
+    host_code_new_draw_peer(h, b, p, x0, x1, content_y0, content_rows);
+    return;
+  }
   pal = host_palette(h);
   s = h->scale > 0 ? h->scale : 1;
   if (x1 <= x0 || content_rows < 1)

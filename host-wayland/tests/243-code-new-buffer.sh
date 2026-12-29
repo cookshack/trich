@@ -4,9 +4,10 @@ set -eu
 . "$(dirname "$0")/lib.sh"
 
 # 243. New Code Session is a persistent multi-instance builtin buffer (not a
-# modal overlay): per-directory drafts switch away/back without loss, appear
-# in the Buffers list, C-g/Escape never discard input, restore preserves
-# drafts, and successful submit consumes only the submitted buffer.
+# modal overlay): every invocation creates a fresh separate buffer, drafts
+# switch panes/buffers without loss (including peer-pane rendering), appear in
+# the Buffers list, C-g/Escape never discard input, restore preserves drafts,
+# and successful submit consumes only the submitted buffer.
 CN_DIR="$TMP/code-new-buf"
 CN_RT="$CN_DIR/runtime"
 CN_WORK="$CN_DIR/work"
@@ -58,9 +59,17 @@ key Escape
 open-dir $CN_ALPHA
 command run code
 key n
+text third draft
 buffers open
 buffers status
 buffers close
+focus view-3
+key C-x 2
+focus view-6
+command run pane next
+text more
+focus view-7
+focus view-6
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$BIN" \
@@ -122,27 +131,34 @@ function none(list, re, desc) {
 none(step(5).reqs, /op=(close-buffer|code-session) /, 'C-g closed/submitted draft')
 // Escape also only no-ops; beta draft persists.
 none(step(10).reqs, /op=(close-buffer|code-session) /, 'Escape closed/submitted draft')
-// Reopening New Code Session for alpha focuses existing draft A rather than
-// creating another record; no new code-session request.
-none(step(13).reqs, /op=code-session /, 'reused alpha draft created a Code session')
+// New Code Session always opens a fresh separate buffer (no reuse even in same dir).
+one(step(13).reqs, /op=builtin .*fields="action":"open","surface":"code-new"/, 'new draft open')
+none(step(13).reqs, /op=code-session /, 'new draft created a Code session')
 if (!/active_kind=builtin active_title="New Code Session"/.test(step(13).line))
-  fail('alpha draft not focused: ' + step(13).line)
-one(step(13).prompts, /kind=code-new .*text="alpha draft" event=open$/, 'alpha draft preserved across dir switch')
-// Buffers list includes both separate New Code Session buffers (with dirs).
-const items = step(15).items.join('\n')
-if ((items.match(/kind=builtin mode=New Code /g) || []).length !== 2)
-  fail('buffers list missing two New Code Session rows: ' + items)
-// Service view has two independent code-new drafts with preserved titles.
+  fail('third draft not focused: ' + step(13).line)
+one(step(13).prompts, /kind=code-new .*text="" event=open$/, 'new draft starts empty')
+// Buffers list includes all three separate New Code Session buffers.
+const items = step(16).items.join('\n')
+if ((items.match(/kind=builtin mode=New Code /g) || []).length !== 3)
+  fail('buffers list missing three New Code Session rows: ' + items)
+// Focusing saved drafts and switching panes loads and preserves each independent text.
+one(step(18).prompts, /kind=code-new .*text="alpha draft" event=open$/, 'focus alpha draft loads text')
+one(step(20).prompts, /kind=code-new .*text="beta draft" event=open$/, 'focus beta draft loads text')
+one(step(21).prompts, /kind=code-new .*text="alpha draft" event=open$/, 'pane switch back restores alpha draft')
+one(step(23).prompts, /kind=code-new .*text="third draft" event=open$/, 'focus third draft loads text')
+one(step(24).prompts, /kind=code-new .*text="beta draft" event=open$/, 'beta draft unchanged after alpha edit')
+// Service view has three independent code-new drafts with preserved titles.
 const q = Fs.readFileSync(process.argv[3], 'utf8').trim().split('\n').map(l => JSON.parse(l))
 const vres = q.find(x => x.id === 'v')
 if (!vres || !vres.ok) fail('service view query failed')
 const cns = vres.view.views.filter(e => e.kind === 'builtin' && e.surface === 'code-new')
-if (cns.length !== 2) fail('service code-new views=' + cns.length + ' want 2')
+if (cns.length !== 3) fail('service code-new views=' + cns.length + ' want 3')
 const drafts = cns.map(e => e.builtin.draft).sort()
-if (drafts[0] !== 'alpha draft' || drafts[1] !== 'beta draft')
+if (drafts[0] !== 'alpha draftmore' || drafts[1] !== 'beta draft' ||
+    drafts[2] !== 'third draft')
   fail('draft texts mismatch: ' + JSON.stringify(drafts))
 const dirs = cns.map(e => Fs.realpathSync(e.current_dir)).sort()
-if (!dirs.includes(alpha) || !dirs.includes(beta))
+if (dirs.filter(d => d === alpha).length !== 2 || dirs.filter(d => d === beta).length !== 1)
   fail('draft dirs mismatch: ' + JSON.stringify(dirs))
 console.log('  code-new multi-draft/C-g/Escape/persist/Buffers assertions PASS')
 NODE
@@ -188,17 +204,16 @@ const Fs = require('fs')
 const q = Fs.readFileSync(process.argv[2], 'utf8').trim().split('\n').map(l => JSON.parse(l))
 const vres = q.find(x => x.id === 'v')
 if (!vres || !vres.ok) { console.error('missing view response'); process.exit(1) }
-const alpha = Fs.realpathSync(process.argv[3])
-const beta = Fs.realpathSync(process.argv[4])
 const cns = vres.view.views.filter(e => e.kind === 'builtin' && e.surface === 'code-new')
-if (cns.length !== 2) { console.error('restored code-new count ' + cns.length); process.exit(1) }
-let a = '', b = ''
+if (cns.length !== 3) { console.error('restored code-new count ' + cns.length); process.exit(1) }
+let a = '', b = '', c = ''
 for (const e of cns) {
-  const d = Fs.realpathSync(e.current_dir)
-  if (d === alpha) a = e.id
-  else if (d === beta) b = e.id
+  const d = e.builtin && e.builtin.draft
+  if (d === 'alpha draftmore') a = e.id
+  else if (d === 'beta draft') b = e.id
+  else if (d === 'third draft') c = e.id
 }
-if (!a || !b) { console.error('restored dirs mismatch'); process.exit(1) }
+if (!a || !b || !c) { console.error('restored draft ids mismatch'); process.exit(1) }
 process.stdout.write(a + ' ' + b)
 NODE
 )
@@ -258,9 +273,9 @@ function one(list, re, desc) {
 // Activating restored alpha draft loads its saved text from the service.
 if (!/active_kind=builtin active_title="New Code Session"/.test(step(3).line))
   fail('restored alpha draft not focused: ' + step(3).line)
-one(step(3).prompts, /kind=code-new .*text="alpha draft" event=open$/, 'restored alpha draft text')
+one(step(3).prompts, /kind=code-new .*text="alpha draftmore" event=open$/, 'restored alpha draft text')
 // Submit consumes only alpha draft and creates a Code session from its title.
-one(step(4).reqs, /op=code-session .*"action":"create","title":"alpha draft"/, 'alpha submit create')
+one(step(4).reqs, /op=code-session .*"action":"create","title":"alpha draftmore"/, 'alpha submit create')
 one(step(4).reqs, /op=close-buffer .*"view":"view-[0-9]+"/, 'alpha draft consumed')
 // Buffers list after submit still contains beta draft (and no alpha draft).
 const items = step(6).items.join('\n')

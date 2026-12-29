@@ -7377,9 +7377,11 @@ overlay. Each draft is bound to its target directory/`current_dir`, has its
 own bounded title/initial-prompt text, selected mount paths, focus cursor and
 initial-prompt flag synced via `builtin action:"update"`, and appears in the
 shared ring/layout/restore and Buffers list (`kind=builtin mode=New Code`,
-row path = directory). Multiple drafts coexist (per-dir/current_dir); opening
-New Code Session for an existing unsent draft's dir focuses that draft, while
-another dir opens/keeps its own. `C-g`/Escape never discard input or close the
+row path = directory). Multiple drafts coexist (per-dir/current_dir); every
+New Code Session invocation creates a fresh separate draft buffer (never
+reuses another draft, even in the same dir). Inactive panes render their own
+draft text/mounts from the service entry and pane switches reload the focused
+draft without losing content. `C-g`/Escape never discard input or close the
 buffer (they only return mount focus to title/clear active region); explicit
 `C-x k`/`close-buffer` or a successful submit removes that draft; failed
 create keeps the draft/mount state intact. Restore preserves all drafts,
