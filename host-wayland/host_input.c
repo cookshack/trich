@@ -8629,11 +8629,28 @@ static void host_code_pointer_click(Host *h, const ServiceView *v,
       host_question_ui_sync(h, ae)) {
     const ServiceQuestion *q = host_question_ui_question(h, ae);
     int total = host_question_ui_row_count(h, q);
-    int max_rows = h->line_h > 0
-                       ? (g.pane_bottom - g.content_bottom) / h->line_h : 0;
-    int rows = total > max_rows ? max_rows : total;
-    int block_y0 = g.content_bottom;
+    int gap = h->line_h;
+    int max_rows;
+    int rows;
+    int block_y0;
 
+    if (g.pane_bottom - g.content_bottom - gap < h->line_h)
+      gap = 0;
+    max_rows = h->line_h > 0
+                   ? (g.pane_bottom - g.content_bottom - gap) / h->line_h : 0;
+    if (max_rows <= 0) {
+      gap = 0;
+      max_rows = h->line_h > 0
+                     ? (g.pane_bottom - g.content_bottom) / h->line_h : 0;
+    }
+    rows = total > max_rows ? max_rows : total;
+    block_y0 = g.content_bottom + gap;
+    if (q && total > 0 && by >= g.content_bottom && by < block_y0) {
+      h->code_click_select_armed = 0;
+      host_code_pointer_log("noop", view_id, pane_id, -1, "", click_type,
+                            -1, "", "question_block", 1);
+      return;
+    }
     if (q && total > 0 && rows > 0 && by >= block_y0 &&
         by < block_y0 + rows * h->line_h) {
       int row = (by - block_y0) / h->line_h;
@@ -10049,13 +10066,28 @@ static int host_cursor_desired_kind(Host *h) {
               host_question_ui_sync(h, ae)) {
             const ServiceQuestion *q = host_question_ui_question(h, ae);
             int total = host_question_ui_row_count(h, q);
-            int max_rows = h->line_h > 0
-                               ? (g.pane_bottom - g.content_bottom) /
-                                     h->line_h : 0;
-            int rows = total > max_rows ? max_rows : total;
+            int gap = h->line_h;
+            int max_rows;
+            int rows;
+            int block_y0;
 
-            if (q && rows > 0 && by < g.content_bottom + rows * h->line_h) {
-              int row = (by - g.content_bottom) / h->line_h;
+            if (g.pane_bottom - g.content_bottom - gap < h->line_h)
+              gap = 0;
+            max_rows = h->line_h > 0
+                           ? (g.pane_bottom - g.content_bottom - gap) /
+                                 h->line_h : 0;
+            if (max_rows <= 0) {
+              gap = 0;
+              max_rows = h->line_h > 0
+                             ? (g.pane_bottom - g.content_bottom) /
+                                   h->line_h : 0;
+            }
+            rows = total > max_rows ? max_rows : total;
+            block_y0 = g.content_bottom + gap;
+            if (by < block_y0)
+              return HOST_CURSOR_KIND_DEFAULT;
+            if (q && rows > 0 && by < block_y0 + rows * h->line_h) {
+              int row = (by - block_y0) / h->line_h;
               int kind = -1, fi = -1, oi = -1;
 
               if (host_question_ui_row_map(h, q, row, &kind, &fi, &oi) &&

@@ -2820,7 +2820,7 @@ int host_question_ui_panel_rows(const Host *h, const ServicePane *p) {
   if (!q)
     return 0;
   total = host_question_ui_row_count(h, q);
-  return total > 0 ? total : 0;
+  return total > 0 ? total + 1 : 0; /* + one blank separator row above */
 }
 
 int host_pane_content_rows(const Host *h, const ServicePane *p) {

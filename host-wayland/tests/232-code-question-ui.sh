@@ -84,7 +84,7 @@ const text = fs.readFileSync(outFile, 'utf8')
 const spans = [ ...text.matchAll(/^info service_layout .*viewport_row_span=(\d+)/gm) ]
 if (!spans.length) throw new Error('missing service_layout viewport_row_span')
 const span = Number(spans[spans.length - 1][1])
-const base = span + 6
+const base = span + 7
 const q1 = base - 6
 const q2 = base - 10
 const q3 = base - 6

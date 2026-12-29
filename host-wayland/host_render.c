@@ -15170,6 +15170,7 @@ static void host_question_ui_draw(Host *h, ShmBuffer *b,
   int total;
   int rows;
   int max_rows;
+  int gap;
   int block_y0;
   int block_bottom;
   int row;
@@ -15190,11 +15191,18 @@ static void host_question_ui_draw(Host *h, ShmBuffer *b,
   total = host_question_ui_row_count(h, q);
   if (total <= 0 || pane_bottom <= content_bottom || h->line_h <= 0)
     return;
-  max_rows = (pane_bottom - content_bottom) / h->line_h;
+  gap = h->line_h;
+  if (pane_bottom - content_bottom - gap < h->line_h)
+    gap = 0;
+  max_rows = (pane_bottom - content_bottom - gap) / h->line_h;
+  if (max_rows <= 0) {
+    gap = 0;
+    max_rows = (pane_bottom - content_bottom) / h->line_h;
+  }
   if (max_rows <= 0)
     return;
   rows = total > max_rows ? max_rows : total;
-  block_y0 = content_bottom;
+  block_y0 = content_bottom + gap;
   block_bottom = block_y0 + rows * h->line_h;
   if (block_bottom > pane_bottom)
     block_bottom = pane_bottom;

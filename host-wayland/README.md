@@ -1787,7 +1787,8 @@ M5 host cockpit (M5-T3, pure service client):
   remains available via its command; coverage `tests/213-code-yes-no.sh`). The
   old `no` command is removed and `n` in a focused Code buffer opens
   `new code session` instead. A pending Code question renders a Bred-style
-  inline block at the bottom of the focused Code pane (`▣ Questions`, each
+  inline block at the bottom of the focused Code pane (with a blank separator
+  row above it so it does not visually merge with the previous message) (`▣ Questions`, each
   field header/question, `○`/`●` single- or multi-select option rows, a
   focused custom input row `> ...`, and `[a]nswer  [s]kip` actions); clicking
   an option toggles selection (single-select clears siblings), clicking the
