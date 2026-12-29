@@ -14668,32 +14668,43 @@ static void host_code_model_text(const ServiceViewEntry *e, char *out,
     snprintf(out, cap, "%s", model);
 }
 
-/* Widest rendered line in the contiguous run of rows with `kind` around `li`.
- * Bred message boxes wrap their text, so short user/assistant/reasoning
- * messages get compact content-sized highlights instead of full-width bars. */
-static int host_code_block_cols(Host *h, const ServiceViewEntry *ae,
-                                int li, const char *kind) {
-  int lo = li, hi = li;
+/* Contiguous run of Code rows with `kind` around `li`, and the widest rendered
+ * line in that run. Bred message boxes wrap their text, so short user/
+ * assistant/reasoning messages get compact content-sized highlights instead
+ * of full-width bars. Callers cache the block bounds/width while drawing a
+ * pane so an N-line block is scanned once per frame rather than N times. */
+static void host_code_block_bounds(const ServiceViewEntry *ae, int li,
+                                  const char *kind, int *lo_out,
+                                  int *hi_out) {
+  int lo = li;
+  int hi = li;
   int total = host_code_row_count(ae);
+
+  if (kind && kind[0]) {
+    while (lo > 0) {
+      const char *k = host_code_line_kind(ae, lo - 1);
+
+      if (!k || strcmp(k, kind) != 0)
+        break;
+      lo--;
+    }
+    while (hi + 1 < total) {
+      const char *k = host_code_line_kind(ae, hi + 1);
+
+      if (!k || strcmp(k, kind) != 0)
+        break;
+      hi++;
+    }
+  }
+  *lo_out = lo;
+  *hi_out = hi;
+}
+
+static int host_code_block_max_cols(Host *h, const ServiceViewEntry *ae,
+                                    int lo, int hi) {
   int maxc = 0;
   int i;
 
-  if (!kind || !kind[0])
-    return 0;
-  while (lo > 0) {
-    const char *k = host_code_line_kind(ae, lo - 1);
-
-    if (!k || strcmp(k, kind) != 0)
-      break;
-    lo--;
-  }
-  while (hi + 1 < total) {
-    const char *k = host_code_line_kind(ae, hi + 1);
-
-    if (!k || strcmp(k, kind) != 0)
-      break;
-    hi++;
-  }
   for (i = lo; i <= hi; i++) {
     const char *ln = host_entry_line_for_render(h, ae, i);
     int c;
@@ -15972,6 +15983,11 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
       HostSearchBarState search_bar;
       int search_bar_target = 0;
 
+      const char *code_block_kind = NULL;
+      int code_block_lo = -1;
+      int code_block_hi = -1;
+      int code_block_max_cols = 0;
+
       memset(&occ, 0, sizeof(occ));
       memset(&search_bar, 0, sizeof(search_bar));
       (void)host_search_bar_state(h, &search_bar);
@@ -16192,40 +16208,56 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
               code_fg = accent;
               code_fg_reason = 1;
             }
-            if (is_user) {
-              int max_cols = host_code_block_cols(h, ae, li, line_kind);
-              int right = (text_x1 > text_x0 ? text_x1 : x1 - s) - s;
-              int border = HOST_CODE_ROLE_BORDER_PX * s;
-              int pad = HOST_CODE_INNER_PAD_PX * s;
-              int text_right = right - border - pad;
-              int block_left = text_right -
-                               (int)llround((double)max_cols * h->cell_w);
+            {
+              int max_cols;
 
-              if (block_left < text_x0)
-                block_left = text_x0;
-              code_user = 1;
-              code_text_x = block_left;
-              if (block_left - pad < right)
-                buf_fill_color(b, block_left - pad, ry, right, ry1,
-                               pal->status_bg);
-              if (right - border < right)
-                buf_fill_color(b, right - border, ry, right, ry1, accent);
-            }
-            else {
-              int max_cols = host_code_block_cols(h, ae, li, line_kind);
-              int border = HOST_CODE_ROLE_BORDER_PX * s;
-              int pad = HOST_CODE_INNER_PAD_PX * s;
-              int bx0 = x0 + HOST_CODE_BOX_INSET_PX * s;
-              int box_right = (text_x1 > text_x0 ? text_x1 : x1 - s) - s;
-              int bx1 = text_x0 +
-                        (int)llround((double)max_cols * h->cell_w) + pad;
+              if (code_block_kind && line_kind &&
+                  strcmp(code_block_kind, line_kind) == 0 &&
+                  li >= code_block_lo && li <= code_block_hi) {
+                max_cols = code_block_max_cols;
+              }
+              else {
+                host_code_block_bounds(ae, li, line_kind, &code_block_lo,
+                                       &code_block_hi);
+                code_block_max_cols = host_code_block_max_cols(
+                    h, ae, code_block_lo, code_block_hi);
+                code_block_kind = line_kind;
+                max_cols = code_block_max_cols;
+              }
+              if (is_user) {
+                int right = (text_x1 > text_x0 ? text_x1 : x1 - s) - s;
+                int border = HOST_CODE_ROLE_BORDER_PX * s;
+                int pad = HOST_CODE_INNER_PAD_PX * s;
+                int text_right = right - border - pad;
+                int block_left = text_right -
+                                 (int)llround((double)max_cols * h->cell_w);
 
-              if (bx1 > box_right)
-                bx1 = box_right;
-              if (bx1 < bx0 + border)
-                bx1 = bx0 + border;
-              buf_fill_color(b, bx0, ry, bx1, ry1, pal->status_bg);
-              buf_fill_color(b, bx0, ry, bx0 + border, ry1, accent);
+                if (block_left < text_x0)
+                  block_left = text_x0;
+                code_user = 1;
+                code_text_x = block_left;
+                if (block_left - pad < right)
+                  buf_fill_color(b, block_left - pad, ry, right, ry1,
+                                 pal->status_bg);
+                if (right - border < right)
+                  buf_fill_color(b, right - border, ry, right, ry1,
+                                 accent);
+              }
+              else {
+                int border = HOST_CODE_ROLE_BORDER_PX * s;
+                int pad = HOST_CODE_INNER_PAD_PX * s;
+                int bx0 = x0 + HOST_CODE_BOX_INSET_PX * s;
+                int box_right = (text_x1 > text_x0 ? text_x1 : x1 - s) - s;
+                int bx1 = text_x0 +
+                          (int)llround((double)max_cols * h->cell_w) + pad;
+
+                if (bx1 > box_right)
+                  bx1 = box_right;
+                if (bx1 < bx0 + border)
+                  bx1 = bx0 + border;
+                buf_fill_color(b, bx0, ry, bx1, ry1, pal->status_bg);
+                buf_fill_color(b, bx0, ry, bx0 + border, ry1, accent);
+              }
             }
           }
         }
@@ -21254,8 +21286,9 @@ static void host_buf_copy_canvas_rows(Host *h, ShmBuffer *dst, int y0, int y1) {
 }
 
 
-static void host_copy_canvas_to_buffers(Host *h, int full, int nbands,
-                                        const int *y0, const int *y1) {
+static void host_copy_canvas_to_buffers(Host *h, ShmBuffer *target, int full,
+                                        int nbands, const int *y0,
+                                        const int *y1) {
   int i;
   int bi;
 
@@ -21286,10 +21319,12 @@ static void host_copy_canvas_to_buffers(Host *h, int full, int nbands,
           host_buf_missed_add(dst, y0[bi], y1[bi]);
       continue;
     }
-    /* Idle: sync every row this buffer has missed since its last attach from
-     * the canonical canvas. pending_* is intentionally kept until the next
-     * attach so damage includes rows changed while the other buffer was on
-     * screen, even if they arrived while this buffer was idle. */
+    /* Only the buffer selected for this present needs the canvas copy now.
+     * An idle non-target buffer keeps its accumulated pending rows and catches
+     * up lazily when it is next picked; syncing both idle double buffers each
+     * frame doubled full-frame shm copy cost. */
+    if (dst != target)
+      continue;
     if (dst->pending_full) {
       host_buf_copy_canvas_rows(h, dst, 0, h->canvas.h);
     }
@@ -21793,7 +21828,8 @@ void render_buffer(Host *h, ShmBuffer *b) {
     h->frame_catchup_full = b->missed_full;
     h->frame_catchup_bands = b->missed_n;
     h->frame_catchup_rows = host_buf_missed_rows(b);
-    host_copy_canvas_to_buffers(h, partial == 0, nbands, band_y0, band_y1);
+    host_copy_canvas_to_buffers(h, b, partial == 0, nbands, band_y0,
+                                band_y1);
     if (!h->frame_full) {
       /* Damage must cover every row changed since this buffer was last
        * attached, not only the rows changed by this render: the other buffer

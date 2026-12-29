@@ -7105,10 +7105,28 @@ const char *service_entry_line_at(const ServiceViewEntry *e,
 
 const ServiceRow *service_entry_row_at(const ServiceViewEntry *e,
                                        int global_row) {
+  int lo;
+  int hi;
   int i;
 
   if (!e || global_row < 0)
     return NULL;
+  /* Rows are normally emitted in ascending global-row order; binary search
+   * avoids an O(n_rows) scan per visible Code line. Fall back to the linear
+   * scan if an out-of-order response misses the binary search. */
+  lo = 0;
+  hi = e->n_rows - 1;
+  while (lo <= hi) {
+    int mid = lo + (hi - lo) / 2;
+    int r = e->rows[mid].row;
+
+    if (r == global_row)
+      return &e->rows[mid];
+    if (r < global_row)
+      lo = mid + 1;
+    else
+      hi = mid - 1;
+  }
   for (i = 0; i < e->n_rows; i++) {
     if (e->rows[i].row == global_row)
       return &e->rows[i];
