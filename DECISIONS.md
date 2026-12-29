@@ -586,6 +586,21 @@ navigation contract, using the owner-approved hybrid D with pragmatic staging:
   `question-answer` prompt remains available via `command run answer question`
   and script hooks for compatibility.
 
+## Code error transcript ordering and reattach recovery (2026-12-29)
+
+- External Code errors (execution failure, step failure, container/prompt
+  failure, reattach timeout/unavailable) are chronological transcript error
+  parts (`Error: ...`), not a permanently pinned tail row. Later messages
+  append below them, matching settled question records.
+- The transient `external.error`/`reattach:"error"` state and its domain
+  attention entry clear when the session proves reachable again: a late
+  `__reattach.done`/`__reattach.live`, accepted prompt, busy/execution-start
+  event, or any real transcript part activity. The historical error part stays
+  in the transcript above subsequent messages; unreachable sessions remain in
+  error/attention until such recovery.
+- Error attention `row_id` points at the active transcript error part
+  (`part:<id>`), so attention focus/selection lands on the visible row.
+
 ## Native buffer comparison contract (GAP-02, 2026-12-29)
 
 Additive native equivalent of Bred `js/compare.mjs` without porting JS modes or

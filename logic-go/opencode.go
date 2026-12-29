@@ -714,6 +714,11 @@ type externalViewState struct {
 	noteDetailState map[string]int8
 	stopped         bool
 
+	// activeErrorPart links the transient external error state to its
+	// chronological transcript error part. Cleared when the session resumes
+	// activity; the historical part stays in the transcript.
+	activeErrorPart string
+
 	// External-stream row cursor/selection (view JSON only, never canonical
 	// .state/.frame). Selection is tracked by row_id so live stream updates can
 	// preserve it while the row still exists, else clamp deterministically.
@@ -966,6 +971,11 @@ func (e *externalViewState) upsertPart(id, typ string, created int64) *externalP
 	// Real transcript work (text/tool/reasoning/note/inbox) proves a pending
 	// retry wait is over (Bred clearRetry); drop the transient status.
 	e.clearRetry()
+	if typ != "error" {
+		// Any real transcript activity means a previous execution/reattach
+		// error is no longer active. Keep its chronological transcript part.
+		e.clearActiveError()
+	}
 	if idx, ok := e.partIdx[id]; ok && idx >= 0 && idx < len(e.Parts) {
 		return e.Parts[idx]
 	}
@@ -973,6 +983,71 @@ func (e *externalViewState) upsertPart(id, typ string, created int64) *externalP
 	e.Parts = append(e.Parts, p)
 	e.partIdx[id] = len(e.Parts) - 1
 	e.markPartDirty(p)
+	return p
+}
+
+// clearActiveError drops the transient error/reattach-error status once the
+// session resumes work or attaches. The error part remains in transcript
+// order so later messages stay below it.
+func (e *externalViewState) clearActiveError() bool {
+	if e == nil {
+		return false
+	}
+	changed := false
+	if e.Error != "" {
+		e.Error = ""
+		changed = true
+	}
+	if e.activeErrorPart != "" {
+		e.activeErrorPart = ""
+		changed = true
+	}
+	if e.Reattach == "error" {
+		e.Reattach = "attached"
+		changed = true
+	}
+	if e.Status == "error" {
+		if e.Lane == "subagent" {
+			if e.Prompt.Active {
+				e.Status = "running"
+			} else {
+				e.Status = "done"
+			}
+		} else if e.Prompt.Active {
+			e.Status = "busy"
+		} else {
+			e.Status = "idle"
+		}
+		changed = true
+	}
+	return changed
+}
+
+// setActiveError records the current transient error and makes sure it has a
+// chronological transcript error part (never a permanently pinned tail row).
+func (e *externalViewState) setActiveError(prefix, msg string, created int64) *externalPart {
+	if e == nil || strings.TrimSpace(msg) == "" {
+		return nil
+	}
+	e.Error = msg
+	if e.activeErrorPart != "" {
+		if p := e.findPart(e.activeErrorPart); p != nil && p.Type == "error" {
+			if p.Text != msg {
+				p.Text = msg
+				e.touchPart(p)
+			}
+			return p
+		}
+	}
+	id := prefix
+	for n := 1; e.findPart(id) != nil; n++ {
+		id = fmt.Sprintf("%s:%d", prefix, n)
+	}
+	p := e.upsertPart(id, "error", created)
+	p.Type = "error"
+	p.Text = msg
+	e.touchPart(p)
+	e.activeErrorPart = id
 	return p
 }
 
@@ -1567,10 +1642,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 			changed = true
 		}
 		if msg := ErrorText(data["error"]); msg != "" {
-			ext.Error = msg
-			part := ext.upsertPart("error:"+ext.SessionID, "error", ev.Created)
-			part.Text = msg
-			ext.touchPart(part)
+			ext.setActiveError("error:"+ext.SessionID, msg, ev.Created)
 			ext.Status = "error"
 			ext.Prompt.Active = false
 			changed = true
@@ -2491,7 +2563,7 @@ func (s *contextService) finishChildLane(adapterID string, part *externalPart, s
 	} else {
 		ext.Status = "error"
 		if errMsg != "" {
-			ext.Error = errMsg
+			ext.setActiveError("error:"+childID, errMsg, 0)
 		}
 		ext.Prompt.Active = false
 	}
@@ -2525,6 +2597,9 @@ func extSetBusy(e *externalViewState) bool {
 		status = "running"
 	}
 	changed := e.clearRetry()
+	if e.clearActiveError() {
+		changed = true
+	}
 	if e.Status != status {
 		e.Status = status
 		changed = true

@@ -2999,11 +2999,15 @@ func (s *contextService) buildAttention() []domainAttention {
 			if msg == "" {
 				msg = "opencode session unavailable"
 			}
+			rowID := "reattach-error"
+			if ext.activeErrorPart != "" {
+				rowID = "part:" + ext.activeErrorPart
+			}
 			out = append(out, domainAttention{
 				Kind: "error", ID: "reattach:" + ext.SessionID,
 				Session: ext.SessionID, View: rec.ID,
 				Action: "reattach", Message: msg,
-				Title: title, RowID: "reattach-error", AdapterID: adapterID,
+				Title: title, RowID: rowID, AdapterID: adapterID,
 			})
 		}
 	}

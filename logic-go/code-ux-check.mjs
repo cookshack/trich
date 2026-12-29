@@ -310,13 +310,13 @@ async function testFixtureAttention(tempRoot) {
         action: 'open-file', message: 'edit failed on parser', title: 'edit',
         row_id: 'part:call_err' },
       { kind: 'error', id: 'reattach:ses_main', session: 'ses_main', view: mainView.id,
-        action: 'reattach', message: 'session failed', row_id: 'reattach-error',
+        action: 'reattach', message: 'session failed', row_id: 'part:error:ses_main',
         title: mainView.title },
       { kind: 'tool-error', id: 'tool:call_sub_err', session: 'ses_sub', view: subView.id,
         action: 'focus', message: 'command failed', title: 'bash',
         row_id: 'part:call_sub_err' },
       { kind: 'error', id: 'reattach:ses_sub', session: 'ses_sub', view: subView.id,
-        action: 'reattach', message: 'sub failed', row_id: 'reattach-error',
+        action: 'reattach', message: 'sub failed', row_id: 'part:error:ses_sub',
         title: subView.title },
     ]
 
@@ -803,11 +803,11 @@ async function testRestoreReattachError(tempRoot) {
     check(view.domain.attention.length === 2 &&
       view.domain.attention[ 0 ].kind === 'error' &&
       view.domain.attention[ 0 ].id === 'reattach:ses_main' &&
-      view.domain.attention[ 0 ].row_id === 'reattach-error' &&
+      view.domain.attention[ 0 ].row_id === 'part:reattach-error:ses_main' &&
       view.domain.attention[ 0 ].view === main.id &&
       view.domain.attention[ 1 ].kind === 'error' &&
       view.domain.attention[ 1 ].id === 'reattach:ses_sub' &&
-      view.domain.attention[ 1 ].row_id === 'reattach-error' &&
+      view.domain.attention[ 1 ].row_id === 'part:reattach-error:ses_sub' &&
       view.domain.attention[ 1 ].view === sub.id,
       'restored reattach error attention order mismatch: ' +
       JSON.stringify(view.domain.attention))

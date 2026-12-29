@@ -1384,7 +1384,9 @@ async function testMissingContainer(tempRoot, meta) {
       const sv = findSessionView(ev.view, sid)
 
       check(sv.external.status === 'error' && sv.external.reattach === 'error' &&
-            sv.external.error.includes(sid) && sv.external.parts.length === 0 &&
+            sv.external.error.includes(sid) && sv.external.parts.length === 1 &&
+            sv.external.parts[ 0 ].type === 'error' &&
+            sv.external.parts[ 0 ].text.includes(sid) &&
             sv.external.pending_permission === undefined &&
             sv.external.pending_question === undefined &&
             !sv.actions.some(a => a.op === 'code-permission' ||

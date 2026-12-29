@@ -392,7 +392,8 @@ func (a *httpOpenCodeAdapter) Start(emit func(ocmodel.OpenCodeEvent)) {
 //     live events never settle pending views, and each restored session
 //     settles only on a live event naming that session;
 //   - if nothing ever settles, restore.go's timeout control sets the error
-//     state; timeout/error paths are never marked attached.
+//     state; a later live event for that session can still emit
+//     __reattach.live and recover the errored view.
 func (a *httpOpenCodeAdapter) StartRestored(sessions []string, emit func(ocmodel.OpenCodeEvent), settle func(ocmodel.OpenCodeEvent)) {
 	if len(sessions) == 0 {
 		sessions = append([]string(nil), a.restoreSessions...)

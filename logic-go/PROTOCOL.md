@@ -1310,7 +1310,8 @@ objects live in `layout` and `domain`:
 - Attention: `domain.attention` entries (additive `title`, `row_id`) are built
   deterministically across external views in creation order: permissions,
   questions, tool-error parts, reattach errors. `row_id` is
-  `permission:<id>`, `question:<id>`, `part:<id>`, or `reattach-error`; the
+  `permission:<id>`, `question:<id>`, or `part:<id>` (including the active
+  chronological error part for reattach/execution errors); the
   `attention` op navigates them (`next`/`prev`/`focus`/`list`); focus
   activates the owning view in the pane actively showing it (active pane
   first, then first showing pane in layout order), else the active/containing
@@ -1571,12 +1572,17 @@ processes, sockets, tokens, or workspaces.
    event or the reattach timeout.
 7. A restored session absent from the fixture or an HTTP container that fails
    to produce events before `--opencode-reattach-timeout MS` transitions to
-   `external.reattach:"error"` / `status:"error"` with `external.error`, an
-   error row in the external view, and a domain attention entry
-   `{kind:"error", id:"reattach:<session>", session, view, action:"reattach",
-   message}`; stale pending permissions/questions/queued prompts are cleared.
-   Other views, editor buffers, and other contexts remain usable and
-   unblocked.
+   `external.reattach:"error"` / `status:"error"` with `external.error`, a
+   chronological transcript error part row in the external view, and a domain
+   attention entry `{kind:"error", id:"reattach:<session>", session, view,
+   action:"reattach", row_id:"part:<error-part-id>", message}`; stale pending
+   permissions/questions/queued prompts are cleared. Other views, editor
+   buffers, and other contexts remain usable and unblocked. If the session
+   later proves reachable (late `__reattach.done`/`__reattach.live`, accepted
+   prompt, busy/execution-start event, or real transcript work), the active
+   error/reattach state and attention clear and the view becomes
+   `reattach:"attached"`; the historical error part stays in transcript order
+   above later messages.
 
 **Restore file schema v1 (`schema:"trich-restore"`, `version:1`):**
 
@@ -1799,7 +1805,9 @@ Restore file rules:
   validation errors (`exit 2`).
 - **Async reattach / update semantics:** restored Code views have
   `external.reattach:"pending"` (rows include `Reattaching <session>...`), then
-  `"attached"` with live parts, or `"error"` + error row/attention on failure.
+  `"attached"` with live parts, or `"error"` + chronological error part/attention on failure;
+  late successful attach/live activity clears the active error state and leaves
+  the error part in transcript order.
   Reattach mutations advance `seq` and publish one coalesced snapshot per
   changed event to subscribers. `restore-save` itself does not change `seq`.
   Editor mutations/steering work immediately after the first restored frame;

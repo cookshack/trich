@@ -9,8 +9,9 @@
 // replay completion (plus error/timeout paths), live+restored permission safe
 // metadata sanitizer roundtrip/duplicate callID behavior/secret non-leak,
 // mock HTTP/SSE delayed discovery, ordered history completion, degraded
-// per-session SSE fallback, timeout/partial-discovery errors never attaching,
-// read-only denial/no mutation, and canonical .state/.frame stability. Stdlib
+// per-session SSE fallback, timeout/partial-discovery errors with late live
+// recovery only for the reachable session, read-only denial/no mutation, and
+// canonical .state/.frame stability. Stdlib
 // Node only; accepts the service binary path.
 
 import { spawn, spawnSync } from './test-spawn.mjs'
@@ -1208,20 +1209,29 @@ async function testMockHTTPTimeoutError(root, work, restoreFile, baseline, secre
         main: timeoutMain.external, other: timeoutOther.external,
       }).slice(0, 400))
 
-    // A late live event after timeout must never attach an errored view.
+    // A late live event after timeout proves that session is reachable: it
+    // recovers the errored view while keeping the historical error part above
+    // the new transcript message; the session with no live event stays error.
     mock.broadcast({ type: 'session.text.ended', data: {
       sessionID: 'ses_main', assistantMessageID: 'msg_late',
       ordinal: 0, text: 'late main',
     } })
     await sleep(150)
-    const stillError = await svc.rq('view')
+    const recovered = await svc.rq('view')
+    const recoveredMain = findView(recovered.view, 'ses_main')
+    const recoveredOther = findView(recovered.view, 'ses_other')
 
-    check(findView(stillError.view, 'ses_main').external.reattach === 'error' &&
-      findView(stillError.view, 'ses_other').external.reattach === 'error',
-      'late live event attached timed-out view: ' +
+    check(recoveredMain.external.reattach === 'attached' &&
+      !recoveredMain.external.error &&
+      recoveredMain.external.parts.some(p => p.type === 'error' &&
+        p.text.includes('timed out')) &&
+      recoveredOther.external.reattach === 'error' &&
+      recoveredOther.external.error.includes('timed out'),
+      'late live event recovery mismatch: ' +
       JSON.stringify({
-        main: findView(stillError.view, 'ses_main').external.reattach,
-        other: findView(stillError.view, 'ses_other').external.reattach,
+        main: recoveredMain.external.reattach,
+        mainError: recoveredMain.external.error,
+        other: recoveredOther.external.reattach,
       }))
     const state = await svc.rq('state')
 
@@ -1231,13 +1241,13 @@ async function testMockHTTPTimeoutError(root, work, restoreFile, baseline, secre
       'mock HTTP timeout changed canonical .frame')
     check(Buffer.compare(savedBytes, Fs.readFileSync(restoreFile)) === 0,
       'mock HTTP timeout mutated restore file')
-    assertNoSecrets(JSON.stringify(stillError) + state.state + state.frame,
+    assertNoSecrets(JSON.stringify(recovered) + state.state + state.frame,
       secrets, 'mock HTTP timeout view/state/frame')
     const h = svc
 
     svc = null
     await quitService(h, 'mock-http-timeout', secrets)
-    console.log('opencode-event-fidelity-check: PASS mock HTTP failed discovery timeout never attaches')
+    console.log('opencode-event-fidelity-check: PASS mock HTTP failed discovery timeout recovers on live event')
   }
   finally {
     await killService(svc)

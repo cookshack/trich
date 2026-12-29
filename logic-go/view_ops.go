@@ -2302,6 +2302,7 @@ func applyExternalPromptStarted(ext *externalViewState, delivery, text, subID st
 	if ext == nil {
 		return
 	}
+	ext.clearActiveError()
 	if delivery == "steer" {
 		if subID != "" {
 			ext.setQueued(subID, text, 0)
@@ -2429,7 +2430,7 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 							return
 						}
 					}
-					ext.Error = ""
+					ext.clearActiveError()
 					ext.clearRetry()
 					if op == "code-prompt" {
 						ext.Prompt.Last = textV.Str
@@ -2475,7 +2476,7 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 						ext.Status = "idle"
 					}
 					ext.Prompt.Active = false
-					ext.Error = ""
+					ext.clearActiveError()
 					ext.clearRetry()
 					ext.refreshDerived()
 					s.seq++

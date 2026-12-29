@@ -1094,7 +1094,8 @@ func (s *contextService) sendContainerPendingPrompts(e *containerBuffer, sid str
 			if perr != nil {
 				if rec != nil && rec.External != nil {
 					rec.External.Prompt.Active = false
-					rec.External.Error = "queued prompt failed: " + s.sanitizeContainerError(perr.Error())
+					rec.External.setActiveError("error:"+sid,
+						"queued prompt failed: "+s.sanitizeContainerError(perr.Error()), 0)
 					rec.External.refreshDerived()
 				}
 				break
@@ -1211,7 +1212,7 @@ func (s *contextService) handleContainerSessionDone(e *containerBuffer, ev conta
 		}
 		ext.Status = "idle"
 		ext.Reattach = "attached"
-		ext.Error = ""
+		ext.clearActiveError()
 		ext.Adapter = e.DisplayName
 		ext.AdapterID = e.AdapterID
 		ext.BufferID = e.BufferID

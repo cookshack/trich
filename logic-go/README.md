@@ -1015,7 +1015,8 @@ trich-service --help
   `reattach:"pending"` and reattach asynchronously (fixture replay after
   `--opencode-reattach-delay`, or HTTP/SSE live events) with update events/`seq`;
   missing/unreachable sessions become structured `reattach:"error"` attention
-  without blocking the editor or other contexts.
+  with a chronological transcript error part; late attach/live activity clears
+  the active error/attention without blocking the editor or other contexts.
 - Persistent built-in pane surfaces (todo 098, additive `builtin` op): About,
   Options, Samples, Man, Buffers list, Describe Buffer, Describe Cmd, Messages,
   VC and Test Buf are service-owned non-editable `kind:"builtin"` view records with

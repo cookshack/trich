@@ -4526,15 +4526,22 @@ func (s *contextService) markReattachAttached(rec *serviceViewRec) bool {
 		return false
 	}
 	ext := rec.External
-	if ext.Reattach == "attached" {
+	if ext.Reattach == "attached" && ext.Error == "" &&
+		ext.activeErrorPart == "" && ext.Status != "error" {
 		return false
 	}
-	ext.Reattach = "attached"
-	if ext.Error != "" && strings.HasPrefix(ext.Error, "opencode session") {
-		ext.Error = ""
-		if ext.Status == "error" {
-			ext.Status = "idle"
+	changed := false
+	if ext.Reattach != "attached" {
+		ext.Reattach = "attached"
+		changed = true
+	}
+	if ext.Error != "" || ext.activeErrorPart != "" || ext.Status == "error" {
+		if ext.clearActiveError() {
+			changed = true
 		}
+	}
+	if !changed {
+		return false
 	}
 	ext.refreshDerived()
 	if ext.rowExplicit {
@@ -4559,8 +4566,8 @@ func (s *contextService) markReattachError(rec *serviceViewRec, msg string) bool
 		ext.Status = "error"
 		changed = true
 	}
-	if ext.Error != msg {
-		ext.Error = msg
+	if ext.Error != msg || ext.activeErrorPart == "" {
+		ext.setActiveError("reattach-error:"+ext.SessionID, msg, 0)
 		changed = true
 	}
 	if ext.Prompt.Active {
@@ -4606,32 +4613,40 @@ func (s *contextService) applyReattachControl(ev OpenCodeEvent) (*auditMeta, boo
 		known := reattachKnownFromData(ev.Data)
 		for _, rec := range s.vm.views {
 			if rec.Kind != viewKindExternal || rec.External == nil ||
-				rec.External.Reattach != "pending" || matchesAdapter(rec) == false {
+				matchesAdapter(rec) == false {
 				continue
 			}
-			sid := rec.External.SessionID
+			ext := rec.External
+			if ext.Reattach != "pending" && ext.Reattach != "error" {
+				continue
+			}
+			sid := ext.SessionID
 			if known[sid] {
 				if s.markReattachAttached(rec) {
 					changed = true
 				}
-			} else if s.markReattachError(rec,
-				"opencode session "+sid+" is not available on reattach") {
+			} else if ext.Reattach == "pending" &&
+				s.markReattachError(rec,
+					"opencode session "+sid+" is not available on reattach") {
 				changed = true
 			}
 		}
 	case "__reattach.live":
-		// Degraded SSE-only fallback: discovery failed for every restored
-		// session, so each pending view settles only when a live event names
-		// that restored session. Other pending views stay pending (until their
-		// own live event or timeout) instead of attaching/erroring early.
+		// Degraded SSE-only fallback: each view settles/recovers when a live
+		// event names that restored session. Other pending views stay pending
+		// (until their own live event or timeout).
 		sid := GetStr(ev.Data, "sessionID")
 		if sid == "" {
 			return nil, false
 		}
 		for _, rec := range s.vm.views {
 			if rec.Kind != viewKindExternal || rec.External == nil ||
-				rec.External.Reattach != "pending" || matchesAdapter(rec) == false ||
+				matchesAdapter(rec) == false ||
 				rec.External.SessionID != sid {
+				continue
+			}
+			ext := rec.External
+			if ext.Reattach != "pending" && ext.Reattach != "error" {
 				continue
 			}
 			if s.markReattachAttached(rec) {

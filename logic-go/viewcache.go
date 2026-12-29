@@ -1123,9 +1123,6 @@ func renderExternalTailRows(ext *externalViewState, partsHaveRows bool) []viewRo
 		addLine("net-stale", "note",
 			"Network changed — restarting this Code container on the next prompt (C-x i to interrupt)", nil)
 	}
-	if ext.Error != "" {
-		addLine("reattach-error", "error", "Error: "+ext.Error, nil)
-	}
 	statusText := "Status: " + ext.Status
 	if ext.RetryAttempt > 0 || ext.RetryMessage != "" {
 		statusText = fmt.Sprintf("🔁 retry %d", ext.RetryAttempt)
