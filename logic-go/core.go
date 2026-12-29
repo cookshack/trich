@@ -3134,6 +3134,7 @@ func commandKnown(cmd string) bool {
 		"toggle comment region", "flush trailing whitespace",
 		"delete trailing whitespace", "flush lines", "flush lines regex",
 		"keep lines", "keep lines regex", "trim", "untabify",
+		"sort buffer lines", "sort lines",
 		"new line", "new-line", "open line", "open-line",
 		"new line and indent", "new-line-and-indent",
 		"insert /", "insert-slash", "self insert and indent",

@@ -696,6 +696,35 @@ disturbing one-shot `shell-run`/compile/runline/scib output views:
   exactly once without mutating the ring. Coverage: `238-cuts-list.sh` and
   `host_unit_tests.c` `test_cuts_helpers`.
 
+## Native line sorting commands (GAP-06, 2026-12-29)
+
+Additive native equivalent of Bred `sort buffer lines` (`Backend.sortLines`) and
+`sort lines` (`Backend.sortRegion`) without locale-sensitive JS collation:
+
+- Service/core commands `sort buffer lines` and `sort lines` (`apply` command
+  events, edit role; host registry/A-x/command list/script hooks
+  `sort-buffer-lines`/`sort-lines`, unbound keys matching Bred). Whole-buffer
+  sorting sorts every logical line, preserves trailing-newline state and
+  internal empty/duplicate lines, and uses stable ascending bytewise
+  UTF-8/code-point order (the existing native deterministic ordering
+  convention; intentionally not locale-dependent `String.localeCompare`).
+- `sort lines` sorts the exact `mark`..`point` slice (mark orientation
+  normalized; partial first/last lines are not expanded) and falls back to
+  whole-buffer sort when there is no mark or `mark == point` (Bred empty-region
+  fallback). Region sorting also preserves trailing-newline state and empty
+  lines (unlike Bred's raw split where a region-ending newline becomes an empty
+  first line); CRLF terminators stay with their lines and compare by line
+  content without CR.
+- Point and mark map with their line identity through the reorder and clamp to
+  the new range; text changes are one undoable edit with `replace`
+  effect/diffs and modified flag. No-op (already sorted/empty/single line)
+  pushes no undo and leaves modified/point/mark unchanged; >16 MiB fails closed;
+  read-only role is `capability_denied`, focused Code/Dir/read-only surfaces
+  reject with `read_only_view` and no `seq` bump.
+- Coverage: `logic-go/sortlines_test.go`, C/Go parity
+  `scenarios/examples/sort-lines.scn` (stages 4/19), host
+  `host-wayland/tests/242-sort-lines.sh`.
+
 ## Global init symlink allowed (owner config repo, 2026-12-29)
 
 - The optional global init file `${XDG_CONFIG_HOME:-$HOME/.config}/trich/init.json`

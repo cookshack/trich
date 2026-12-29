@@ -78,6 +78,21 @@ the compare patch from source buffer names without persisting diff text.
 v2 view-range lines, and view-point `read_only_view`. Host UI coverage is
 `host-wayland/tests/237-compare-buffers.sh`.
 
+## Native line sorting Go tests (`sortlines_test.go`, stage 2)
+
+`TestSortBufferLinesTrailingEmptyDuplicatesCRLFAndUndo` covers whole-buffer
+sorting with/without trailing newline, internal empty lines, duplicate
+stability, CRLF preservation, no-op empty/sorted/single-line buffers,
+point/mark line-identity mapping, single-step undo/redo, oversize fail-closed,
+and no-buffer failure. `TestSortLinesRegionOrientationFallbackAndUndo` covers
+marked-region sorting with forward/reverse mark orientation, partial first/last
+line replacement, trailing-newline policy, unmarked and mark==point whole-buffer
+fallback, no-op region behavior, and undo/redo mapping. `TestSortLinesServiceRolesSurfacesWindowed`
+covers legacy/windowed service apply + save bytes, Dir/Code `read_only_view` no
+seq mutation, and read-only role `capability_denied`. C/Go byte parity is
+`scenarios/examples/sort-lines.scn` (stages 4 and 19), and host coverage is
+`host-wayland/tests/242-sort-lines.sh`.
+
 ## Cuts list service tests (`cuts_test.go`, stage 2)
 
 `TestCutsListNewestFirstNoMutationAndPreviewBounds` drives real `cut-line`
@@ -165,7 +180,7 @@ assertion remains executed in full mode.
 | 1 | wrapper on-demand build (`trich-service --help`) | fast | E2E build prerequisite; wrapper build key/launcher baselines unchanged |
 | 2 | `go test` root + subpackages | fast | Go-inproc, sharded 8-way max; 221 root tests incl. `TestSlowSubscriberNonBlocking`, `TestViewRowsMatchFrame`, `TestAuditSanitize` |
 | 3 | C baseline compile into temp | fast | E2E build prerequisite; no writes under `slice/` |
-| 4 | `check_scenario` C/Go byte parity + contracts | full | E2E canonical fixtures (state/frame/trace/stdout/stderr/workspace/contracts) |
+| 4 | `check_scenario` C/Go byte parity + contracts | full | E2E canonical fixtures (state/frame/trace/stdout/stderr/workspace/contracts), including `sort-lines` |
 | 5 | `protocol-check.mjs` v0 stdio direct-vs-protocol | fast | E2E stdio protocol/error probes/contracts |
 | 6 | `protocol-v1-check.mjs` v1 stdio negotiation/subscribe/audit/parity | fast | E2E stdio protocol/roles/canonical parity vs C |
 | 7 | `socket-check.mjs` auth/roles/multi-client/slow/lifecycle | fast | E2E Unix socket transport, token/modes, roles, coalescing, SIGTERM |
@@ -180,7 +195,7 @@ assertion remains executed in full mode.
 | 16 | `code-ux-check.mjs` attention/diff/open-file | full | E2E stdio Code/attention/open-file; Go `code_row_actions_test.go`, `code_config_test.go` |
 | 17 | `hardening-check.mjs` adversarial/soak | full | E2E + Timing malformed/oversize/slow/watcher soak; Go `async_stress_test.go`, `socket_test.go` |
 | 18 | `code-session-check.mjs` create fixture/HTTP | full | E2E stdio + mock HTTP create/auth/errors/restore; Go `code_config_test.go` |
-| 19 | `scenario-expansion-check.mjs` expanded C/Go parity | full | E2E C/Go byte parity + contracts/temp cleanup |
+| 19 | `scenario-expansion-check.mjs` expanded C/Go parity | full | E2E C/Go byte parity + contracts/temp cleanup (incl. `sort-lines`) |
 | 20 | `m6/fixture-edge-check.mjs` edge fixture translation | full | E2E fixture replay (two mains/streams/inbox/questions/restore) |
 | 21 | `code-row-check.mjs` row cursor/selection/activation | full | E2E stdio Code rows/live stream/read-only; Go `code_row_actions_test.go` |
 | 22 | `dir-bulk-check.mjs` marks/bulk ops | fast | E2E stdio+socket bulk marks/rename/delete/copy/restore |

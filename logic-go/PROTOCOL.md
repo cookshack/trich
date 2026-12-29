@@ -2289,6 +2289,8 @@ the `editing.go` mark/point region and single-step undo snapshots:
 | `flush trailing whitespace` (alias `delete trailing whitespace`) | optional `buffer`/`all` | strip trailing horizontal/Unicode whitespace before CR/EOF on mark region, point line..EOF, or whole buffer with arg; CRLF kept |
 | `flush lines` / `flush lines regex` / `keep lines` / `keep lines regex` | required needle/pattern (<=1024 bytes) | remove matching lines (or keep only matching) in mark region or whole buffer; literal is case-sensitive substring, regex uses Go RE2 (invalid regex -> `event_failed` no mutation); trailing newline/CRLF preserved |
 | `trim` | none | remove whitespace immediately around point on the current line |
+| `sort buffer lines` | none | sort all logical lines in stable ascending bytewise UTF-8 order (CR excluded from compare, CRLF terminators kept with lines); trailing-newline state and empty/duplicate lines preserved; no-op leaves undo/modified untouched |
+| `sort lines` | none | sort exact `mark`..`point` slice lines (orientation normalized; partial first/last lines not expanded), falling back to whole-buffer sort when unmarked or `mark == point`; same stable/CRLF/trailing-newline policy; point/mark map by line identity; one undo step |
 | `new line` (aliases `new-line`, `newline`) | none | plain `\n` (or `\r\n` when current line/buffer is CRLF), replacing an active selection; no indent/comment continuation |
 | `open line` (alias `open-line`) | none | insert one `\n` at point, or replace the active selection with one `\n`, leaving point at the insertion/selection start before the inserted line break (CodeMirror `splitLine`); active mark collapses to that start, an inactive mark maps through the insert; one undo/modified/replace diff step |
 | `new line and indent` | optional indent width `1..16` or `tab`/`tabs` (default 2 spaces, or one tab when the line leads with a tab) | newline plus indentation: copy current line leading whitespace; brace languages align/smart-indent using the bounded heuristic below; replaces active selection; cursor after inserted indentation |
@@ -2307,9 +2309,11 @@ MiB fail closed (`event_failed`, no mutation). Apply on a read-only role is
 `capability_denied`; focused Code/Dir/Markdown/builtin/processes views return
 `read_only_view` with no seq bump; shell/compile output buffers accept these
 editing commands through the transient editable output buffer path (todo 154). `scripts`/host hooks and the command table are documented in
-`../host-wayland/README.md`; Go coverage lives in `editops_test.go` and
-`newline_indent_test.go`, headless coverage in `test-editops.sh` and
-`tests/103-newline-indent.sh`.
+`../host-wayland/README.md`; Go coverage lives in `editops_test.go`,
+`newline_indent_test.go`, and `sortlines_test.go`; headless coverage in
+`test-editops.sh`, `tests/103-newline-indent.sh`, and
+`tests/242-sort-lines.sh`; C/Go sort parity is
+`scenarios/examples/sort-lines.scn` (stages 4/19).
 
 ### Newline/indent, JsDoc, and self-insert rules and limitations
 

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -1903,6 +1904,135 @@ func editSelfInsertAndIndentCore(core *SliceCore, res *SliceResult, args []strin
 }
 
 /* ------------------------------------------------------------------------- */
+/* Line sorting (GAP-06: Bred sort buffer lines / sort lines) */
+
+// editSortLine describes one logical line inside a sortable region. rawStart
+// and rawLen are relative to the region start and include a trailing '\r'
+// when present; contentLen excludes that CR so CRLF files compare by line
+// content while the terminator moves with its line. Sorting itself is a
+// stable bytewise UTF-8/code-point ascending order (the existing native
+// deterministic ordering convention, not locale-sensitive JS localeCompare).
+type editSortLine struct {
+	rawStart   int
+	rawLen     int
+	contentLen int
+}
+
+func editSortSplitRange(text string) ([]editSortLine, bool) {
+	trailingNewline := strings.HasSuffix(text, "\n")
+	lines := make([]editSortLine, 0, strings.Count(text, "\n")+1)
+	start := 0
+	appendLine := func(end int) {
+		rawLen := end - start
+		contentLen := rawLen
+		if contentLen > 0 && text[end-1] == '\r' {
+			contentLen--
+		}
+		lines = append(lines, editSortLine{
+			rawStart: start, rawLen: rawLen, contentLen: contentLen,
+		})
+	}
+	for i := 0; i < len(text); i++ {
+		if text[i] == '\n' {
+			appendLine(i)
+			start = i + 1
+		}
+	}
+	if start < len(text) || !trailingNewline {
+		appendLine(len(text))
+	}
+	return lines, trailingNewline
+}
+
+func editSortBuild(text string, lines []editSortLine, trailing bool) (string, []int) {
+	order := make([]int, len(lines))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		a := lines[order[i]]
+		b := lines[order[j]]
+		ac := text[a.rawStart : a.rawStart+a.contentLen]
+		bc := text[b.rawStart : b.rawStart+b.contentLen]
+		return ac < bc
+	})
+	newStarts := make([]int, len(lines))
+	var builder strings.Builder
+	builder.Grow(len(text))
+	for k, orig := range order {
+		line := lines[orig]
+		newStarts[orig] = builder.Len()
+		builder.WriteString(text[line.rawStart : line.rawStart+line.rawLen])
+		if k < len(order)-1 || trailing {
+			builder.WriteByte('\n')
+		}
+	}
+	return builder.String(), newStarts
+}
+
+func editSortOffsetMap(off, base, rangeLen int, lines []editSortLine,
+	newStarts []int, trailing bool) int {
+	if off < base {
+		return off
+	}
+	if off > base+rangeLen {
+		off = base + rangeLen
+	}
+	rel := off - base
+	if trailing && rel == rangeLen {
+		return base + rangeLen
+	}
+	for i := range lines {
+		line := lines[i]
+		if rel <= line.rawStart+line.rawLen {
+			within := rel - line.rawStart
+			if within < 0 {
+				within = 0
+			}
+			if within > line.rawLen {
+				within = line.rawLen
+			}
+			pos := base + newStarts[i] + within
+			if pos > base+rangeLen {
+				pos = base + rangeLen
+			}
+			return pos
+		}
+	}
+	return base + rangeLen
+}
+
+func editSortCore(core *SliceCore, res *SliceResult, whole bool) bool {
+	b := curBuf(core)
+	if b == nil {
+		failResult(res, "event needs an open buffer")
+		return false
+	}
+	if len(b.Text) > editMaxBytes {
+		failResult(res, "buffer too large for editing command")
+		return false
+	}
+	start, end := 0, len(b.Text)
+	if !whole && b.HasMark {
+		lo, hi, _ := markRegion(b)
+		if hi > lo {
+			start, end = lo, hi
+		}
+	}
+	region := b.Text[start:end]
+	lines, trailing := editSortSplitRange(region)
+	sorted, newStarts := editSortBuild(region, lines, trailing)
+	if sorted == region {
+		return true
+	}
+	mapOffset := func(off int) int {
+		return editSortOffsetMap(off, start, end-start, lines, newStarts, trailing)
+	}
+	newPoint := mapOffset(b.Point)
+	return replaceRangeMappedCore(core, b, start, end, sorted, newPoint, mapOffset, res)
+}
+
+/* ------------------------------------------------------------------------- */
 /* Command / key dispatch hooks */
 
 func handleEditOpsCommand(core *SliceCore, cmd string, args []string, res *SliceResult) (bool, bool) {
@@ -1939,6 +2069,11 @@ func handleEditOpsCommand(core *SliceCore, cmd string, args []string, res *Slice
 			return true, false
 		}
 		return true, editUntabifyCore(core, res, args)
+	case "sort buffer lines", "sort lines":
+		if !requireBuffer(core, res) {
+			return true, false
+		}
+		return true, editSortCore(core, res, cmd == "sort buffer lines")
 	case "new line", "new-line":
 		setCommand(res, "new line")
 		if !requireBuffer(core, res) {

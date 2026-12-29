@@ -391,6 +391,7 @@ function main()
     { name: 'dabbrev-complete', path: path.join(repoRoot, 'scenarios', 'examples', 'dabbrev-complete.scn') },
     { name: 'set-selection', path: path.join(repoRoot, 'scenarios', 'examples', 'set-selection.scn') },
     { name: 'open-line', path: path.join(repoRoot, 'scenarios', 'examples', 'open-line.scn') },
+    { name: 'sort-lines', path: path.join(repoRoot, 'scenarios', 'examples', 'sort-lines.scn') },
   ]
   const failures = [
     { name: 'bad-scn', path: path.join(repoRoot, 'scenarios', 'malformed', 'bad.scn') },

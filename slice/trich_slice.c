@@ -5054,6 +5054,262 @@ static void move_command(SliceCore *core, const char *cmd, SliceResult *res)
   move_to(core, target, res);
 }
 
+/* ------------------------------------------------------------------------- */
+/* Line sorting (GAP-06: Bred sort buffer lines / sort lines) */
+
+typedef struct {
+  size_t start;
+  size_t raw_len;
+  size_t content_len;
+  int orig;
+} EditSortLine;
+
+typedef struct {
+  size_t base;
+  size_t range_len;
+  int trailing;
+  const EditSortLine *lines;
+  const size_t *new_starts;
+  int n;
+} EditSortMap;
+
+static int edit_sort_content_cmp(const char *text, const EditSortLine *a,
+                                 const EditSortLine *b)
+{
+  const unsigned char *ac = (const unsigned char *)(text + a->start);
+  const unsigned char *bc = (const unsigned char *)(text + b->start);
+  size_t min = a->content_len < b->content_len ? a->content_len
+                                               : b->content_len;
+  int cmp = min ? memcmp(ac, bc, min) : 0;
+
+  if (cmp != 0)
+    return cmp;
+  if (a->content_len != b->content_len)
+    return a->content_len < b->content_len ? -1 : 1;
+  if (a->orig != b->orig)
+    return a->orig < b->orig ? -1 : 1;
+  return 0;
+}
+
+static void edit_sort_merge(const char *text, const EditSortLine *lines,
+                            int *order, int *tmp, int lo, int mid, int hi)
+{
+  int i = lo, j = mid, k = lo;
+
+  while (i < mid && j < hi) {
+    if (edit_sort_content_cmp(text, &lines[order[i]], &lines[order[j]]) <= 0)
+      tmp[k++] = order[i++];
+    else
+      tmp[k++] = order[j++];
+  }
+  while (i < mid)
+    tmp[k++] = order[i++];
+  while (j < hi)
+    tmp[k++] = order[j++];
+  for (i = lo; i < hi; i++)
+    order[i] = tmp[i];
+}
+
+static void edit_sort_msort(const char *text, const EditSortLine *lines,
+                            int *order, int *tmp, int lo, int hi)
+{
+  int mid;
+
+  if (hi - lo < 2)
+    return;
+  mid = lo + (hi - lo) / 2;
+  edit_sort_msort(text, lines, order, tmp, lo, mid);
+  edit_sort_msort(text, lines, order, tmp, mid, hi);
+  edit_sort_merge(text, lines, order, tmp, lo, mid, hi);
+}
+
+/* Stable merge order over line content using bytewise UTF-8 ordering; ties
+ * preserve original index (stable, matching Bred sort). */
+static void edit_sort_order(const char *text, const EditSortLine *lines, int n,
+                            int *order)
+{
+  int *tmp;
+  int i;
+
+  if (n <= 1) {
+    if (n == 1)
+      order[0] = 0;
+    return;
+  }
+  tmp = xmalloc((size_t)n * sizeof(*tmp));
+  for (i = 0; i < n; i++)
+    order[i] = i;
+  edit_sort_msort(text, lines, order, tmp, 0, n);
+  free(tmp);
+}
+
+static void edit_sort_split_range(const char *text, size_t len,
+                                  EditSortLine **out_lines, int *out_n,
+                                  int *out_trailing)
+{
+  int cap = 0, n = 0;
+  EditSortLine *lines = NULL;
+  size_t start = 0, i;
+  int trailing = len > 0 && text[len - 1] == '\n';
+
+#define EDIT_SORT_APPEND_LINE(END)                                          \
+  do {                                                                      \
+    size_t raw_len = (END) - start;                                         \
+    size_t content_len = raw_len;                                           \
+    if (content_len > 0 && text[(END) - 1] == '\r')                         \
+      content_len--;                                                        \
+    if (n == cap) {                                                         \
+      cap = cap ? cap * 2 : 16;                                             \
+      lines = xrealloc(lines, (size_t)cap * sizeof(*lines));                \
+    }                                                                       \
+    lines[n].start = start;                                                 \
+    lines[n].raw_len = raw_len;                                             \
+    lines[n].content_len = content_len;                                     \
+    lines[n].orig = n;                                                      \
+    n++;                                                                    \
+  } while (0)
+
+  for (i = 0; i < len; i++) {
+    if (text[i] == '\n') {
+      EDIT_SORT_APPEND_LINE(i);
+      start = i + 1;
+    }
+  }
+  if (start < len || !trailing)
+    EDIT_SORT_APPEND_LINE(len);
+#undef EDIT_SORT_APPEND_LINE
+  if (n == 0) {
+    if (cap == 0) {
+      cap = 1;
+      lines = xrealloc(lines, sizeof(*lines));
+    }
+    lines[0].start = 0;
+    lines[0].raw_len = 0;
+    lines[0].content_len = 0;
+    lines[0].orig = 0;
+    n = 1;
+  }
+  *out_lines = lines;
+  *out_n = n;
+  *out_trailing = trailing;
+}
+
+static char *edit_sort_build(const char *text, size_t len,
+                             const EditSortLine *lines, int n, int trailing,
+                             int *order, size_t **out_new_starts)
+{
+  size_t *new_starts = xmalloc((size_t)n * sizeof(*new_starts));
+  char *out = xmalloc(len + 2);
+  size_t pos = 0;
+  int k;
+
+  for (k = 0; k < n; k++) {
+    const EditSortLine *line = &lines[order[k]];
+
+    new_starts[line->orig] = pos;
+    if (line->raw_len > 0) {
+      memcpy(out + pos, text + line->start, line->raw_len);
+      pos += line->raw_len;
+    }
+    if (k < n - 1 || trailing)
+      out[pos++] = '\n';
+  }
+  out[pos] = '\0';
+  *out_new_starts = new_starts;
+  return out;
+}
+
+static size_t edit_sort_offset_map(size_t off, const EditSortMap *map)
+{
+  size_t rel, i;
+
+  if (off < map->base)
+    return off;
+  if (off > map->base + map->range_len)
+    off = map->base + map->range_len;
+  rel = off - map->base;
+  if (map->trailing && rel == map->range_len)
+    return map->base + map->range_len;
+  for (i = 0; i < (size_t)map->n; i++) {
+    const EditSortLine *line = &map->lines[i];
+
+    if (rel <= line->start + line->raw_len) {
+      size_t within = rel > line->start ? rel - line->start : 0;
+      size_t pos;
+
+      if (within > line->raw_len)
+        within = line->raw_len;
+      pos = map->base + map->new_starts[i] + within;
+      if (pos > map->base + map->range_len)
+        pos = map->base + map->range_len;
+      return pos;
+    }
+  }
+  return map->base + map->range_len;
+}
+
+static size_t edit_sort_map_mark_fn(size_t off, const void *ctx)
+{
+  return edit_sort_offset_map(off, (const EditSortMap *)ctx);
+}
+
+static int edit_sort_core(SliceCore *core, int whole, SliceResult *res)
+{
+  Buffer *b = cur_buf(core);
+  size_t start = 0, end, len, new_point, *new_starts = NULL;
+  char *sorted;
+  EditSortLine *lines = NULL;
+  int n = 0, trailing = 0, *order = NULL, ok;
+  EditSortMap map;
+
+  if (b == NULL) {
+    fail_result(res, "event needs an open buffer");
+    return 0;
+  }
+  if (b->len > SLICE_EDIT_MAX_BYTES) {
+    fail_result(res, "buffer too large for editing command");
+    return 0;
+  }
+  end = b->len;
+  if (!whole && b->has_mark && b->mark != b->point) {
+    if (b->mark < b->point) {
+      start = b->mark;
+      end = b->point;
+    }
+    else {
+      start = b->point;
+      end = b->mark;
+    }
+  }
+  len = end - start;
+  edit_sort_split_range(b->text + start, len, &lines, &n, &trailing);
+  order = xmalloc((size_t)n * sizeof(*order));
+  edit_sort_order(b->text + start, lines, n, order);
+  sorted = edit_sort_build(b->text + start, len, lines, n, trailing, order,
+                           &new_starts);
+  if (memcmp(sorted, b->text + start, len) == 0) {
+    free(sorted);
+    free(new_starts);
+    free(order);
+    free(lines);
+    return 1;
+  }
+  map.base = start;
+  map.range_len = len;
+  map.trailing = trailing;
+  map.lines = lines;
+  map.new_starts = new_starts;
+  map.n = n;
+  new_point = edit_sort_offset_map(b->point, &map);
+  ok = replace_range_mapped_core(core, b, start, end, sorted, len, new_point,
+                                 edit_sort_map_mark_fn, &map, res);
+  free(sorted);
+  free(new_starts);
+  free(order);
+  free(lines);
+  return ok;
+}
+
 static int handle_command(SliceCore *core, const SliceEvent *ev,
                           SliceResult *res)
 {
@@ -5312,6 +5568,12 @@ static int handle_command(SliceCore *core, const SliceEvent *ev,
     if (!require_buffer(core, res))
       return 0;
     return edit_transpose_chars_core(core, res);
+  }
+  if (strcmp(cmd, "sort buffer lines") == 0 ||
+      strcmp(cmd, "sort lines") == 0) {
+    if (!require_buffer(core, res))
+      return 0;
+    return edit_sort_core(core, strcmp(cmd, "sort buffer lines") == 0, res);
   }
   if (strcmp(cmd, "cut-line") == 0 || strcmp(cmd, "cut line") == 0 ||
       strcmp(cmd, "kill-line") == 0 || strcmp(cmd, "kill line") == 0) {

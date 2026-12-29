@@ -4279,8 +4279,9 @@ kill-ring/clipboard edits:
   `unindent buffer`, `indent rigidly`, `untabify`, `comment region`,
   `uncomment region`, `toggle comment region`, `flush trailing whitespace`
   (alias `delete trailing whitespace`), `trim`, `flush lines`,
-  `flush lines regex`, `keep lines`, `keep lines regex`, `new line` (key
-  `C-j`), `new line and indent` (key `Enter`), `open line` (key `C-x o`),
+  `flush lines regex`, `keep lines`, `keep lines regex`, `sort buffer lines`,
+  `sort lines`, `new line` (key `C-j`), `new line and indent` (key `Enter`),
+  `open line` (key `C-x o`),
   `open directory` (key `C-x d`, alias `C-x C-d`, prompt), `insert /` (key
   `/`), and `self insert and indent` (key `}`). The four line-filter commands open a
   prompt for the string/regex; `/^...$/` style regexes use Go's bounded RE2
@@ -4334,6 +4335,19 @@ kill-ring/clipboard edits:
   `A-$`, `A-g e/h/d` dispatch directly through the registry; context-sensitive
   global handlers are classified in the same table and remain explicit).
   Coverage: `tests/240-editor-command-parity.sh`.
+- Line sorting (GAP-06): `sort buffer lines` and `sort lines` are in the host
+  registry (editable-only, unbound keys like Bred's `Cmd.add`), A-x/command
+  list/profile-binding/script hooks (`sort-buffer-lines`/`sort-lines`) and
+  route to the Go/C core commands. `sort buffer lines` sorts all logical lines
+  stably in deterministic bytewise UTF-8 order, preserving trailing-newline
+  state, empty/duplicate lines, and CRLF terminators per line. `sort lines`
+  sorts the exact mark..point slice with orientation normalized, partial line
+  edges preserved, and whole-buffer fallback when unmarked or mark==point
+  (Bred empty-region fallback); both map point/mark by line identity, use one
+  undoable edit, and leave undo/modified untouched on no-op. Dir/Code/read-only
+  surfaces reject with no mutation/apply. Coverage:
+  `tests/242-sort-lines.sh`, `logic-go/sortlines_test.go`, and C/Go parity
+  `scenarios/examples/sort-lines.scn`.
 - Newline/indent parity: `Enter` inserts `new line and indent` (selection
   replaced, cursor after inserted indentation), `C-j`/`A-j` insert plain
   `new line`, `C-x o` inserts/replaces with `open line` (one newline, cursor
@@ -4353,7 +4367,8 @@ kill-ring/clipboard edits:
   `untabify [width]`, `comment-region [comment|uncomment|toggle]`,
   `uncomment-region`, `toggle-comment-region`, `flush-trailing
   [buffer]`, `trim`, `flush-lines <needle>`, `flush-lines-regex <pattern>`,
-  `keep-lines <needle>`, `keep-lines-regex <pattern>`, `new-line`,
+  `keep-lines <needle>`, `keep-lines-regex <pattern>`, `sort-buffer-lines`,
+  `sort-lines`, `new-line`,
   `new-line-and-indent [width|tab|tabs]`, `open-line`, `insert-slash`,
   `self-insert-and-indent`. The usual `key C-space` + `point <offset>` script
   lines form mark/point selections. Profile bindings, A-x execute, command run

@@ -14,7 +14,8 @@ line-delimited JSON stdio protocol over the same core/event/state path.
 - `trich_slice.c` — core editor state and event application (open, insert,
   enter/tab, backspace/delete, char/line movement, undo/redo, incremental
   search, minimal `C-x C-f` prompt, save, echo, quit, `set-point`/`complete`
-  commands, and local dabbrev completion (`A-/`, bounded/scoped/cycling with
+  commands, line sorting (`sort buffer lines`/`sort lines`), and local dabbrev
+  completion (`A-/`, bounded/scoped/cycling with
   `word empty`/`That's all` echo; `M-/` remains redo) plus resolved command,
   effect, and diff records for traces; todo 134 clears stale prior echo after
   key/type/command/save events unless the handler explicitly sets/reasserts a

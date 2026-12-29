@@ -5067,6 +5067,13 @@ man_script_done:
     if (host_edit_send(h, "trim", NULL, "script", NULL) != 0)
       return -1;
   }
+  else if (strcmp(cmd, "sort-buffer-lines") == 0 ||
+           strcmp(cmd, "sort-lines") == 0) {
+    const char *command = strcmp(cmd, "sort-buffer-lines") == 0
+                              ? "sort buffer lines" : "sort lines";
+    if (host_edit_send(h, command, NULL, "script", NULL) != 0)
+      return -1;
+  }
   else if (strcmp(cmd, "delete-next-word") == 0 ||
            strcmp(cmd, "delete-previous-word") == 0) {
     const ServiceViewEntry *se = host_focused_entry(h);

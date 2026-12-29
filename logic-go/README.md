@@ -125,11 +125,12 @@ canonical relative-path fixtures stay unchanged.
 - `editops.go` — Trich-like native editing commands over editable buffers:
   indent/unindent line/region/buffer, rigid indent, untabify, comment/uncomment/
   toggle region by file extension, flush trailing whitespace, flush/keep lines
-  (literal/regex), trim, `new line`, `new line and indent`, `insert /`, and
-  `self insert and indent` (JsDoc continuation/close and brace-language
-  reindent heuristics); single-step undo, mark/point mapping, CRLF/UTF-8
-  preservation, 16 MiB bounds, read-only/Code/Dir safety; `editops_test.go` and
-  `newline_indent_test.go` cover unit + service legacy/windowed paths.
+  (literal/regex), trim, `sort buffer lines`/`sort lines`, `new line`,
+  `new line and indent`, `insert /`, and `self insert and indent` (JsDoc
+  continuation/close and brace-language reindent heuristics); single-step undo,
+  mark/point mapping, CRLF/UTF-8 preservation, 16 MiB bounds, read-only/Code/Dir
+  safety; `editops_test.go`, `newline_indent_test.go`, and `sortlines_test.go`
+  cover unit + service legacy/windowed paths.
 - `sexpr.go` — S-expression parser and canonical v0 printer (72-column wrap
   heuristic, escaping) matching `contracts/sexpr.mjs` and the C
   slice byte-for-byte on ASCII fixtures; Unicode wrap width counts UTF-16

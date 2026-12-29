@@ -662,6 +662,7 @@ check_scenario newline-indent "$repo_root/scenarios/examples/newline-indent.scn"
 check_scenario dabbrev-complete "$repo_root/scenarios/examples/dabbrev-complete.scn"
 check_scenario set-selection "$repo_root/scenarios/examples/set-selection.scn"
 check_scenario open-line "$repo_root/scenarios/examples/open-line.scn"
+check_scenario sort-lines "$repo_root/scenarios/examples/sort-lines.scn"
 check_failure_parity bad-scn "$repo_root/scenarios/malformed/bad.scn"
 check_failure_parity bad-syntax "$repo_root/scenarios/malformed/bad-syntax.state"
 }
