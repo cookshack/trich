@@ -1,6 +1,6 @@
 # M7-T29 — Native Apt browser (Bred `js/apt.mjs` parity)
 
-Status: active (implemented on branch `agent/trich-apt-browser`, worktree `/home/matt/worktrees/buf-4/trich-apt`; awaiting lead integration)
+Status: done (merged to `main` at `8fcac70`; canonical binaries rebuilt; focused Go/host/headless checks pass)
 Owner: agent
 
 ## Goal
