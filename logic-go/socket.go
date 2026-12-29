@@ -806,7 +806,9 @@ loop:
 		case <-svc.procNotifyCh():
 			svc.handleProcessesPending()
 		case <-svc.extEventCh():
-			svc.handleExternalEventBatch()
+			svc.handleExternalEventBatchNonBlocking()
+		case <-svc.extPublishTimerCh():
+			svc.flushExternalPublish()
 		case cev := <-svc.containerEvents:
 			svc.handleContainerEvent(cev)
 		case fp := <-svc.netEvents:

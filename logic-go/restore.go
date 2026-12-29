@@ -4700,6 +4700,7 @@ func (s *contextService) markRestoredUnconfigured() {
 
 func (s *contextService) closeAsync() {
 	s.stopOnce.Do(func() {
+		s.stopExtPublishTimer()
 		s.stopProcessesSampler()
 		if s.vm != nil {
 			for _, rec := range s.vm.views {

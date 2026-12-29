@@ -74,6 +74,10 @@ func TestWindowedViewSlimsInactiveSurfacesAndPromptPreview(t *testing.T) {
 	if view.ViewSchema != 2 {
 		t.Fatalf("windowed view schema=%d", view.ViewSchema)
 	}
+	if view.Rows != nil || view.VisibleLines != nil {
+		t.Fatalf("windowed top-level legacy rows=%d visible_lines=%d want nil",
+			len(view.Rows), len(view.VisibleLines))
+	}
 	find := func(id string) *SurfaceView {
 		for i := range view.Views {
 			if view.Views[i].ID == id {
@@ -223,4 +227,55 @@ func TestWindowedViewScrollSkipsDuplicateOwnEvent(t *testing.T) {
 	if ev["seq"] != r["seq"] {
 		t.Fatalf("event seq=%v response seq=%v", ev["seq"], r["seq"])
 	}
+}
+
+func TestExternalEventBatchDeferredDoesNotBlockOrPublishImmediately(t *testing.T) {
+	work := t.TempDir()
+	if err := os.WriteFile(filepath.Join(work, "a.txt"), []byte("alpha\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	svc, ioc := newRevealTestService(t, work)
+	defer svc.closeAsync()
+	if r := revealReq(t, svc, ioc,
+		`{"v":1,"id":"sub","op":"subscribe"}`); r["ok"] != true {
+		t.Fatalf("subscribe failed: %v", r)
+	}
+	waitEventCount(t, ioc, 1)
+	settleRevealEvents(ioc)
+	before := ioc.eventCount()
+	baseSeq := svc.seq
+	svc.extEvents = newExternalEventQueue()
+	svc.extEvents.push(OpenCodeEvent{Type: "session.created", Data: map[string]any{
+		"sessionID": "ses_defer", "title": "Deferred", "agent": "build",
+	}})
+	svc.extEvents.push(OpenCodeEvent{Type: "session.text.started", Data: map[string]any{
+		"sessionID": "ses_defer", "assistantMessageID": "msg_d", "ordinal": 0,
+	}})
+	svc.extEvents.push(OpenCodeEvent{Type: "session.text.delta", Data: map[string]any{
+		"sessionID": "ses_defer", "assistantMessageID": "msg_d", "ordinal": 0,
+		"delta": "hello deferred\n",
+	}})
+	svc.handleExternalEventBatchNonBlocking()
+	if svc.seq != baseSeq+3 {
+		t.Fatalf("deferred batch seq=%d want %d", svc.seq, baseSeq+3)
+	}
+	if ioc.eventCount() != before {
+		t.Fatalf("deferred batch published immediately: events %d->%d",
+			before, ioc.eventCount())
+	}
+	svc.flushExternalPublish()
+	waitEventCount(t, ioc, before+1)
+	if ioc.eventCount() != before+1 {
+		t.Fatalf("deferred flush events=%d want %d", ioc.eventCount(), before+1)
+	}
+	raw := ioc.events[len(ioc.events)-1]
+	var ev map[string]any
+	if err := json.Unmarshal(raw, &ev); err != nil {
+		t.Fatalf("deferred event JSON: %v", err)
+	}
+	if int(ev["seq"].(float64)) != svc.seq {
+		t.Fatalf("deferred event seq=%v want %d", ev["seq"], svc.seq)
+	}
+	svc.stopSubscribers()
+	svc.waitSubscribers()
 }

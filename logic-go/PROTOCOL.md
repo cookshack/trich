@@ -1471,15 +1471,16 @@ objects live in `layout` and `domain`:
   Multiple clients (window + agent) therefore observe the same `seq`/view.
   Todo 025 coalesces publishes without losing events: adapter emits go through
   an ordered non-dropping queue; each serialized-loop turn drains at most 128
-  pending events (waiting up to a 16 ms frame-scale window when a partial burst
-  is already available, coalescing stream deltas to ~60 Hz), applies every
-  event in order (each event that changes
-  state still increments `seq` deterministically), and publishes one complete
-  snapshot at the final `seq` for the batch with the last changed event's
-  audit. `__reattach.*` control events are publication barriers: a pending
-  replay snapshot is published before the attached/error transition. Complete
-  snapshots make coalesced intermediate updates safely collapsed; final
-  state/order and deterministic `seq` are unchanged.
+  already-queued events without blocking, applies every event in order (each
+  event that changes state still increments `seq` deterministically), and
+  schedules one complete snapshot publish on a ~16 ms coalescing timer
+  (handled by the event-loop select, so `view-scroll`/typing/state requests are
+  never stuck behind the coalescing window). The published snapshot carries
+  the final applied `seq` and last changed event's audit. `__reattach.*` control
+  events are publication barriers: any pending snapshot is flushed before the
+  attached/error transition. Complete snapshots make coalesced intermediate
+  updates safely collapsed; final state/order and deterministic `seq` are
+  unchanged.
   HTTP/SSE translation follows opencode v2 events (`ext/code/event.mjs`
   references); M4-T1 validates the live path against a real local opencode
   server process and mock v2 server, with the real Docker container gap
@@ -1924,15 +1925,18 @@ selection/actions/scroll/viewport` and kind-specific fields (`buffer`, `point`,
     open/restore until the first edit). Legacy v1 view bytes omit both fields.
 - Inactive/detached views (including views not currently shown in any pane) carry
   metadata/`line_count`/`content_revision` only: no `window`, no `lines[]`, no
-  `rows[]`, no `buffer.text`, no Markdown `lines`/render payload, and no
-  surface `actions[]` in negotiated windowed views. Layout/focus/domain/
-  cursor/selection/marks and Code attention/session identity remain accurate
-  for host focus/tab/pane/history/scroll/Code/Dir/attention actions; focusing
-  a view restores its full active payload. Todo 025 serves inactive windowed
-  external/listing/output entries from light cached descriptors (row counts/IDs,
-  Dir rows, output line count) without building full transcript rows or copying
-  output lines. Windowed `external.prompt.last`/queued prompt previews are
-  bounded to 512 bytes; legacy `view_schema:1` keeps full prompt text.
+  `rows[]`, no `buffer.text`, no Markdown `lines`/render payload, no inactive
+  output `buffer`/`point`/`cursor` duplication, and no surface `actions[]` in
+  negotiated windowed views. Layout/focus/domain/cursor/selection/marks and
+  Code attention/session identity remain accurate for host focus/tab/pane/
+  history/scroll/Code/Dir/attention actions; focusing a view restores its full
+  active payload. Todo 025 serves inactive windowed external/listing/output
+  entries from light cached descriptors (row counts/IDs, Dir rows, output line
+  count) without building full transcript rows or copying output lines.
+  Windowed `external.prompt.last`/queued prompt previews are bounded to 240
+  bytes; legacy `view_schema:1` keeps full prompt text. Windowed top-level
+  legacy `rows`/`visible_lines` are omitted (null) because pane `views[]`
+  entries provide the windowed content; legacy `view_schema:1` keeps them.
 - Todo 025 derived caches: external-stream rows are cached per part block
   keyed by per-part mutation/text generations; streaming text/reasoning delta
   bursts append only the new suffix to the cached block (sublinear in

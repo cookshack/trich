@@ -2597,15 +2597,6 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 				// cursor/selection shape as document buffers while preserving
 				// kind:"output" and output metadata for footer/rerun/n/p.
 				sv.Editable = true
-				b := out.ensureBuf()
-				if b != nil {
-					line, col := b.pointLineCol(b.Point)
-					cx, cy := cursorPositionForBuffer(b, cols, contentViewRows)
-					sv.Buffer = out.viewBuffer(windowed, rec.Title)
-					sv.Point = &viewPoint{Offset: b.Point, Line: line, Col: col}
-					sv.Cursor = viewCursorState{Kind: "point", Row: line, Col: col, Line: line, Offset: b.Point, X: cx, Y: cy}
-					sv.Selection = viewSelectionState{Kind: "none"}
-				}
 				sv.Modified = false
 				sv.Overwrite = b != nil && b.Overwrite
 				sv.ModifiedOnDisk = false
@@ -2613,6 +2604,15 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 					n := out.lineCount()
 					sv.LineCount = n
 					if isActive {
+						b := out.ensureBuf()
+						if b != nil {
+							line, col := b.pointLineCol(b.Point)
+							cx, cy := cursorPositionForBuffer(b, cols, contentViewRows)
+							sv.Buffer = out.viewBuffer(true, rec.Title)
+							sv.Point = &viewPoint{Offset: b.Point, Line: line, Col: col}
+							sv.Cursor = viewCursorState{Kind: "point", Row: line, Col: col, Line: line, Offset: b.Point, X: cx, Y: cy}
+							sv.Selection = viewSelectionState{Kind: "none"}
+						}
 						first := sv.Viewport.FirstLine
 						start := first - viewWindowOverscan
 						end := first + contentViewRows + viewWindowOverscan
@@ -2622,6 +2622,15 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 						sv.Window = &w
 					}
 				} else {
+					b := out.ensureBuf()
+					if b != nil {
+						line, col := b.pointLineCol(b.Point)
+						cx, cy := cursorPositionForBuffer(b, cols, contentViewRows)
+						sv.Buffer = out.viewBuffer(false, rec.Title)
+						sv.Point = &viewPoint{Offset: b.Point, Line: line, Col: col}
+						sv.Cursor = viewCursorState{Kind: "point", Row: line, Col: col, Line: line, Offset: b.Point, X: cx, Y: cy}
+						sv.Selection = viewSelectionState{Kind: "none"}
+					}
 					lines := out.linesSnapshot()
 					sv.Lines = lines
 					sv.LineCount = len(lines)

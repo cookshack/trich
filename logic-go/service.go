@@ -511,6 +511,10 @@ type contextService struct {
 	vm                     *viewManager
 	adapters               *adapterRegistry
 	extEvents              *externalEventQueue
+	extPublishPending      bool
+	extPublishAudit        *auditMeta
+	extPublishTimer        *time.Timer
+	extPublishCh           <-chan time.Time
 	restorePath            string
 	restoreLoaded          bool
 	restoreSkipped         bool
@@ -906,23 +910,22 @@ func buildViewMode(core *SliceCore, seq int, windowed bool) View {
 		status = "status: (no buffer)"
 	}
 
-	viewRows := make([]viewRow, 0, rows)
-	visibleLines := make([]string, 0, rows)
-	for i := 0; i < rows; i++ {
-		if rows == 1 || i == statusY {
-			text, attrs := rowBuild(status, '2', cols)
-			viewRows = append(viewRows, viewRow{Row: i, Kind: "status", Text: text, Attrs: attrs})
-		} else {
-			line := ""
-			if haveBuf {
-				line = curBuf(core).lineSlice(i)
-			}
-			text, attrs := rowBuild(line, '0', cols)
-			viewRows = append(viewRows, viewRow{Row: i, Kind: "buffer", Text: text, Attrs: attrs})
-			if windowed {
-				display, _ := truncateDisplayLine(line, viewWindowMaxLineBytes)
-				visibleLines = append(visibleLines, display)
+	var viewRows []viewRow
+	var visibleLines []string
+	if !windowed {
+		viewRows = make([]viewRow, 0, rows)
+		visibleLines = make([]string, 0, rows)
+		for i := 0; i < rows; i++ {
+			if rows == 1 || i == statusY {
+				text, attrs := rowBuild(status, '2', cols)
+				viewRows = append(viewRows, viewRow{Row: i, Kind: "status", Text: text, Attrs: attrs})
 			} else {
+				line := ""
+				if haveBuf {
+					line = curBuf(core).lineSlice(i)
+				}
+				text, attrs := rowBuild(line, '0', cols)
+				viewRows = append(viewRows, viewRow{Row: i, Kind: "buffer", Text: text, Attrs: attrs})
 				visibleLines = append(visibleLines, line)
 			}
 		}
@@ -2323,7 +2326,9 @@ loop:
 		case <-svc.procNotifyCh():
 			svc.handleProcessesPending()
 		case <-svc.extEventCh():
-			svc.handleExternalEventBatch()
+			svc.handleExternalEventBatchNonBlocking()
+		case <-svc.extPublishTimerCh():
+			svc.flushExternalPublish()
 		case cev := <-svc.containerEvents:
 			svc.handleContainerEvent(cev)
 		case fp := <-svc.netEvents:

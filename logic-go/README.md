@@ -156,8 +156,9 @@ canonical relative-path fixtures stay unchanged.
   token/role negotiation, `seq`, `base_seq` conflicts, structured `view`,
   separate audit metadata, bounded/coalescing subscriptions, role capability
   checks, implemented `lifecycle`/`quit`, reserved ops. Todo 025 adds the
-  ordered non-dropping external-event queue with bounded batching (128 events /
-  16 ms frame-scale coalescing window), one coalesced snapshot publish per batch (per-event
+  ordered non-dropping external-event queue with bounded nonblocking batching
+  (128 events / 16 ms deferred coalescing timer in the event loop), one
+  coalesced snapshot publish per batch (per-event
   `seq` increments preserved; `__reattach.*` controls are publish barriers),
   per-schema lazy snapshot view building independent of the last handled
   client, and per-view accurate `content_revision` tracking.

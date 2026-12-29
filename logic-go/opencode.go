@@ -531,6 +531,99 @@ func (s *contextService) handleExternalEventBatch() {
 	s.applyExternalEventBatch(events)
 }
 
+// handleExternalEventBatchNonBlocking drains already-queued adapter events
+// without sleeping in the serialized service loop and defers the coalesced
+// snapshot publish to a timer handled by the event-loop select. Requests such
+// as view-scroll/typing are never stuck behind the coalescing window.
+func (s *contextService) handleExternalEventBatchNonBlocking() {
+	if s.extEvents == nil {
+		return
+	}
+	events := s.extEvents.drain(externalEventBatchMax, 0)
+	if len(events) == 0 {
+		return
+	}
+	s.applyExternalEventBatchDeferred(events)
+}
+
+func (s *contextService) extPublishTimerCh() <-chan time.Time {
+	return s.extPublishCh
+}
+
+func (s *contextService) scheduleExternalPublish(audit *auditMeta) {
+	if audit != nil && (audit.Source != "" || audit.Actor != "") {
+		s.extPublishAudit = audit
+	}
+	s.extPublishPending = true
+	if s.extPublishTimer == nil {
+		s.extPublishTimer = time.NewTimer(
+			time.Duration(externalEventBatchWindow) * time.Millisecond)
+		s.extPublishCh = s.extPublishTimer.C
+	}
+}
+
+func (s *contextService) stopExtPublishTimer() {
+	if s.extPublishTimer != nil {
+		if !s.extPublishTimer.Stop() {
+			select {
+			case <-s.extPublishTimer.C:
+			default:
+			}
+		}
+		s.extPublishTimer = nil
+		s.extPublishCh = nil
+	}
+}
+
+func (s *contextService) flushExternalPublish() {
+	s.stopExtPublishTimer()
+	if !s.extPublishPending {
+		return
+	}
+	audit := s.extPublishAudit
+	s.extPublishPending = false
+	s.extPublishAudit = nil
+	snap := s.makeSnapshot(audit)
+	s.publish(snap)
+}
+
+// applyExternalEventBatchDeferred applies events in order without blocking the
+// serialized loop on additional arrivals; a single coalesced snapshot publish
+// is scheduled for the batch window. Reattach controls remain publication
+// barriers and force any pending snapshot out before the transition.
+func (s *contextService) applyExternalEventBatchDeferred(events []OpenCodeEvent) {
+	changed := false
+	var lastAudit *auditMeta
+	flush := func() {
+		if !changed {
+			return
+		}
+		s.scheduleExternalPublish(lastAudit)
+		changed = false
+		lastAudit = nil
+	}
+	for i := range events {
+		ev := events[i]
+		if ev.AdapterID == "" {
+			ev.AdapterID = s.primaryAdapterID()
+		}
+		if strings.HasPrefix(ev.Type, "__reattach.") {
+			flush()
+			s.flushExternalPublish()
+			if audit, ch := s.applyReattachControl(ev); ch {
+				snap := s.makeSnapshot(audit)
+				s.publish(snap)
+			}
+			continue
+		}
+		if s.applyOpenCodeEvent(ev, true) {
+			changed = true
+			lastAudit = &auditMeta{Source: "opencode", Actor: "adapter:" + s.adapterDisplayNameForID(ev.AdapterID)}
+		}
+	}
+	flush()
+}
+
 // applyExternalEventBatch applies every event in order (preserving per-event
 // seq increments for determinism) and publishes one coalesced snapshot for the
 // whole batch when any event changed state. Audit carries the last changed
@@ -772,7 +865,7 @@ var emptyExternalParts = []*externalPart{}
 // restore state, and the service's own model; windowed clients only display a
 // compact preview/label and should not re-serialize every session's last
 // prompt on each stream/scroll update.
-const windowedSummaryTextCap = 512
+const windowedSummaryTextCap = 240
 
 // windowedSummary returns a shallow copy of the external state for negotiated
 // windowed view entries with the heavy streamed parts omitted and long prompt
