@@ -11797,6 +11797,20 @@ static HostCmdResult host_cmd_code_key(Host *h, const char *arg) {
 }
 
 
+static HostCmdResult host_cmd_code_subagents_filter(Host *h, const char *arg) {
+  const ServiceViewEntry *e;
+  const char *source = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  e = host_focused_entry(h);
+  if (!host_entry_is_code(e))
+    return HOST_CMD_CONTEXT;
+  return host_assist_code_subagents_filter_toggle(h, source)
+             ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
 static HostCmdResult host_cmd_code_row_activate(Host *h, const char *arg) {
   const ServiceViewEntry *e;
   const ServiceRow *sr;
@@ -15712,6 +15726,9 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_code_interrupt, NULL, HOST_SURF_CODE },
   { "code main tab", "Switch between a Code lane and its main session", "m",
     HOST_CTX_SERVICE, host_cmd_code_key, "m", HOST_SURF_CODE },
+  { "code subagents filter",
+    "Show only running Code lanes in Assist (toggle all/active)", "",
+    HOST_CTX_SERVICE, host_cmd_code_subagents_filter, NULL, HOST_SURF_CODE },
   { "skip question or stop",
     "Skip pending Code question or press s twice to stop the agent", "s",
     HOST_CTX_SERVICE, host_cmd_code_key, "s", HOST_SURF_CODE },

@@ -1769,6 +1769,7 @@ typedef struct {
 #define HOST_ASSIST_FOOTER_MAX_LINES 4
 #define HOST_ASSIST_MAX_CELLS 32
 #define HOST_ASSIST_CELL_TARGET_CAP 1024
+#define HOST_ASSIST_CODE_FILTER_MAX 24
 
 enum {
   HOST_ASSIST_LINE_TEXT = 0,
@@ -1785,13 +1786,16 @@ enum {
   HOST_ASSIST_ACTION_VC_STATUS,
   HOST_ASSIST_ACTION_VC_LOG,
   HOST_ASSIST_ACTION_VC_BRANCH,
-  HOST_ASSIST_ACTION_OPEN_DIR
+  HOST_ASSIST_ACTION_OPEN_DIR,
+  HOST_ASSIST_ACTION_CODE_SUBAGENTS_FILTER
 };
 
 enum {
   HOST_ASSIST_CELL_PLAIN = 0,
   HOST_ASSIST_CELL_LINK,
-  HOST_ASSIST_CELL_ICON_BRANCH
+  HOST_ASSIST_CELL_ICON_BRANCH,
+  HOST_ASSIST_CELL_CODE_FILTER_OFF,
+  HOST_ASSIST_CELL_CODE_FILTER_ON
 };
 
 typedef struct {
@@ -1846,6 +1850,13 @@ typedef struct {
   int scroll;
 } HostAssistScroll;
 
+/* Host-only Bred `code subagents filter` state, keyed by root Code session
+ * (fallback active Code view). Bounded; never part of service/restore state. */
+typedef struct {
+  char key[HOST_ASSIST_VIEW_CAP];
+  int active;
+} HostAssistCodeFilter;
+
 /* Bred Assist parity layout geometry (todo 148). One entry per flat content
  * line; band_y/band_h/text_x are shared by draw, pointer hit-testing, wheel
  * section routing, scroll reveal and partial-redraw row hashing. */
@@ -1887,6 +1898,10 @@ typedef struct {
   int n_key_sections;
   HostAssistScroll scrolls[HOST_ASSIST_MAX_SCROLLS];
   int n_scrolls;
+  HostAssistCodeFilter code_filters[HOST_ASSIST_CODE_FILTER_MAX];
+  int n_code_filters;
+  char code_filter_key[HOST_ASSIST_VIEW_CAP];
+  int code_filter_active;
   int n_actions;
   int dir_counts_valid;
   int dir_files;
@@ -3861,6 +3876,7 @@ void host_assist_prepare(Host *h);
 void host_assist_draw(Host *h, ShmBuffer *b);
 void host_assist_state_load(Host *h);
 int host_assist_script(Host *h, const char *arg, const char *source);
+int host_assist_code_subagents_filter_toggle(Host *h, const char *source);
 int host_assist_set_enabled(Host *h, int enabled, const char *source,
                             const char *event);
 int host_assist_contains(const Host *h, double lx, double ly);

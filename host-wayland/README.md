@@ -7397,8 +7397,14 @@ sections/scroll refresh emits no new `window_request` ops or subprocesses
   `host_session_select`; current/stale rows no-op. Section scroll (e.g.
   `Subagents`) survives refresh and Dir/Code round-trips. `session-start` is
   omitted because no tracked runtime/restore start time exists (no fake
-  values); the optional running-only filter is not implemented (runtime-only
-  nicety, not required).
+  values). Bred's per-buffer running-only filter is implemented as a
+  right-aligned glyph on the `Main` row: dim `≡` shows all lanes, emphasized
+  `▽` shows only active lanes (`status=="running"` and `prompt_active`) in both
+  `Subagents` and `Subsessions`; the glyph is a clickable content cell, stays
+  reachable on Main even when no lanes match, survives lane switches/rebuilds
+  per root Code session, and is isolated between Code buffers. Host command
+  `code subagents filter` toggles the same host-only state with no default key
+  binding and no service/restore mutation (`tests/243-code-subagents-filter.sh`).
 - **Man extras**: `Sections` lists the current host Man result TOC titles
   (bounded, skipped/hidden when the page has no sections) with the current
   section marker. Clicking a section validates the man request/page and calls
