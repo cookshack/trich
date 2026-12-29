@@ -3133,11 +3133,12 @@ CT_SUP="$TMP/ct-supervisor.mjs"
 printf '#!/usr/bin/env node\n' >"$CT_SUP"
 CT_IMAGE="opencode-bred-test:1"
 CT_MOUNTS="$TMP/ct-mounts-extra.json"
-printf '{}\n' >"$CT_MOUNTS"
+printf '[]\n' >"$CT_MOUNTS"
 CT_TIMEOUT=4321
 CT_MFIX="$TMP/ct-mounts-fixture.jsonl"
 printf '{}\n' >"$CT_MFIX"
 CT_SESS="$TMP/sess-containers"
+CT_MANAGED_MOUNTS="$CT_SESS/opencode-mounts-extra.json"
 SESSIONS+=("$CT_SESS")
 
 CT_LOG="$TMP/ct-log-start"
@@ -3162,7 +3163,7 @@ ct_check_pairs "$CT_SESS/service.argv" json "startup service.argv" \
   --opencode-supervisor "$CT_SUP" \
   --opencode-runtime-kind docker \
   --opencode-image "$CT_IMAGE" \
-  --opencode-mounts-extra "$CT_MOUNTS" \
+  --opencode-mounts-extra "$CT_MANAGED_MOUNTS" \
   --opencode-container-timeout-ms "$CT_TIMEOUT" \
   --opencode-mounts-fixture "$CT_MFIX" \
   --opencode-fixture "$FIXTURE"
@@ -3170,7 +3171,7 @@ ct_check_pairs "$CT_LOG" lines "startup forwarded service argv" \
   --opencode-supervisor "$CT_SUP" \
   --opencode-runtime-kind docker \
   --opencode-image "$CT_IMAGE" \
-  --opencode-mounts-extra "$CT_MOUNTS" \
+  --opencode-mounts-extra "$CT_MANAGED_MOUNTS" \
   --opencode-container-timeout-ms "$CT_TIMEOUT" \
   --opencode-mounts-fixture "$CT_MFIX" \
   --opencode-fixture "$FIXTURE"
@@ -3181,7 +3182,7 @@ ct_check_pairs "$TMP/ct-status-json.out" status "status --json argv" \
   --opencode-supervisor "$CT_SUP" \
   --opencode-runtime-kind docker \
   --opencode-image "$CT_IMAGE" \
-  --opencode-mounts-extra "$CT_MOUNTS" \
+  --opencode-mounts-extra "$CT_MANAGED_MOUNTS" \
   --opencode-container-timeout-ms "$CT_TIMEOUT" \
   --opencode-mounts-fixture "$CT_MFIX"
 env -u WAYLAND_DISPLAY -u XDG_RUNTIME_DIR timeout 10 "$LAUNCHER" status \
@@ -3240,7 +3241,6 @@ for spec in \
   "supervisor|--opencode-supervisor|$TMP/ct-other-supervisor.mjs|$CT_SUP" \
   "runtime-kind|--opencode-runtime-kind|podman|docker" \
   "image|--opencode-image|opencode-bred-other:2|$CT_IMAGE" \
-  "mounts-extra|--opencode-mounts-extra|$TMP/ct-other-mounts.json|$CT_MOUNTS" \
   "container-timeout|--opencode-container-timeout-ms|9999|$CT_TIMEOUT" \
   "mounts-fixture|--opencode-mounts-fixture|$TMP/ct-other-fixture.jsonl|$CT_MFIX"; do
   IFS='|' read -r label flag requested running <<EOF
@@ -3322,14 +3322,14 @@ ct_check_pairs "$CT_SESS/service.argv" json "upgrade service.argv" \
   --opencode-supervisor "$CT_SUP" \
   --opencode-runtime-kind docker \
   --opencode-image "$CT_IMAGE" \
-  --opencode-mounts-extra "$CT_MOUNTS" \
+  --opencode-mounts-extra "$CT_MANAGED_MOUNTS" \
   --opencode-container-timeout-ms "$CT_TIMEOUT" \
   --opencode-mounts-fixture "$CT_MFIX"
 ct_check_pairs "$CT_LOG" lines "upgrade forwarded service argv" \
   --opencode-supervisor "$CT_SUP" \
   --opencode-runtime-kind docker \
   --opencode-image "$CT_IMAGE" \
-  --opencode-mounts-extra "$CT_MOUNTS" \
+  --opencode-mounts-extra "$CT_MANAGED_MOUNTS" \
   --opencode-container-timeout-ms "$CT_TIMEOUT" \
   --opencode-mounts-fixture "$CT_MFIX"
 
@@ -3364,14 +3364,14 @@ ct_check_pairs "$CT_SESS/service.argv" json "restart service.argv" \
   --opencode-supervisor "$CT_SUP" \
   --opencode-runtime-kind auto \
   --opencode-image "$CT_IMAGE2" \
-  --opencode-mounts-extra "$CT_MOUNTS" \
+  --opencode-mounts-extra "$CT_MANAGED_MOUNTS" \
   --opencode-container-timeout-ms "$CT_TIMEOUT2" \
   --opencode-mounts-fixture "$CT_MFIX"
 ct_check_pairs "$CT_LOG" lines "restart forwarded service argv" \
   --opencode-supervisor "$CT_SUP" \
   --opencode-runtime-kind auto \
   --opencode-image "$CT_IMAGE2" \
-  --opencode-mounts-extra "$CT_MOUNTS" \
+  --opencode-mounts-extra "$CT_MANAGED_MOUNTS" \
   --opencode-container-timeout-ms "$CT_TIMEOUT2" \
   --opencode-mounts-fixture "$CT_MFIX"
 pass "container flags stale auto-upgrade + restart forward argv"
