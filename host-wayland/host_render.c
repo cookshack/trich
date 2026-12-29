@@ -3953,6 +3953,29 @@ void host_mode_info_for_entry(const ServiceViewEntry *e,
                   HOST_MODE_ICON_ROBOT, "");
     return;
   }
+  {
+    const char *as = host_apt_surface(e);
+
+    if (as) {
+      if (strcmp(as, "apt-search") == 0)
+        host_mode_set(mi, as, "apt-search", "Apt Search Result", "", "shell",
+                      HOST_MODE_ICON_SHELL, "");
+      else if (strcmp(as, "apt-info") == 0)
+        host_mode_set(mi, as, "apt-info", "Apt Info", "", "shell",
+                      HOST_MODE_ICON_SHELL, "");
+      else if (strcmp(as, "apt-contents") == 0)
+        host_mode_set(mi, as, "apt-contents", "Apt Contents", "", "shell",
+                      HOST_MODE_ICON_SHELL, "");
+      else if (strcmp(as, "apt-install") == 0)
+        host_mode_set(mi, as, "apt-install", "Apt Install", "", "shell",
+                      HOST_MODE_ICON_SHELL, "");
+      else
+        host_mode_set(mi, as, "apt-remove", "Apt Remove", "", "shell",
+                      HOST_MODE_ICON_SHELL, "");
+      host_output_fill_status(e, mi);
+      return;
+    }
+  }
   if (host_entry_is_output(e)) {
     int compile = (e->surface && strcmp(e->surface, "compile") == 0) ||
                   (e->output_kind && strcmp(e->output_kind, "compile") == 0);
@@ -15517,6 +15540,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         size_t line_len;
         const SyntaxSpan *spans = NULL;
         int n_spans = 0;
+        SyntaxSpan apt_span;
         double baseline;
         const ServiceRow *dir_row = NULL;
         const ServiceListingEntry *dir_entry = NULL;
@@ -15735,6 +15759,17 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
             if (!ts_line)
               syntax_fetch_line(h, doc, src_lang, li, line_text, line_len,
                                 &spans, &n_spans);
+          }
+          if (is_output && ae && host_apt_is_search_surface(ae)) {
+            int pkg_end = host_apt_package_prefix_len(line_text);
+
+            if (pkg_end > 0) {
+              apt_span.start = 0;
+              apt_span.end = pkg_end;
+              apt_span.cls = SYN_COMMENT;
+              spans = &apt_span;
+              n_spans = 1;
+            }
           }
           baseline =
               (double)(body_y0 + r * h->line_h) + (double)h->ascent_px;

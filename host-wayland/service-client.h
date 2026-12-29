@@ -1119,6 +1119,9 @@ int service_client_docker_granted(const ServiceClient *c);
 int service_client_docker_stop_granted(const ServiceClient *c);
 const char *service_client_docker_stop_policy(const ServiceClient *c);
 const char *service_client_docker_stop_reason(const ServiceClient *c);
+/* Additive Apt browser host-window capability (hello apt_access). */
+int service_client_apt_access_present(const ServiceClient *c);
+int service_client_apt_granted(const ServiceClient *c);
 /* Send one asynchronous man page read request. Registers the request id in
  * the shared async table by kind so its response never clobbers serialized
  * sync response state and never blocks other service requests. Returns 0 on

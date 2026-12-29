@@ -3547,6 +3547,50 @@ static void test_path_short_home(void) {
     unsetenv("HOME");
 }
 
+static void test_apt_helpers(void) {
+  ServiceViewEntry e;
+  char out[256];
+
+  CHECK_INT(host_apt_package_prefix_len("bash - GNU Bourne-Again SHell"), 4,
+            "apt package prefix highlighted");
+  CHECK_INT(host_apt_package_prefix_len("pkg02 - demo"), 5, "apt package prefix");
+  CHECK_INT(host_apt_package_prefix_len("no-dash-here"), 0,
+            "apt package prefix requires - separator");
+  CHECK_INT(host_apt_package_prefix_len(""), 0, "apt package prefix empty");
+  CHECK_INT(host_apt_extract_package("bash - GNU", out, sizeof(out)), 1,
+            "apt extract package ok");
+  CHECK_STR(out, "bash", "apt extract package value");
+  CHECK_INT(host_apt_extract_package("  pkg02 - demo", out, sizeof(out)), 1,
+            "apt extract package leading spaces");
+  CHECK_STR(out, "pkg02", "apt extract package leading spaces value");
+  CHECK_INT(host_apt_extract_package("-oApt::Get=evil", out, sizeof(out)), 0,
+            "apt extract package rejects option injection");
+  CHECK_INT(host_apt_extract_package("foo;bar - x", out, sizeof(out)), 0,
+            "apt extract package rejects shell metachar");
+  CHECK_INT(host_apt_extract_package("foo/bar - x", out, sizeof(out)), 0,
+            "apt extract package rejects slash");
+  CHECK_INT(host_apt_extract_package("..", out, sizeof(out)), 0,
+            "apt extract package rejects dotdot");
+  CHECK_INT(host_apt_extract_path("  /usr/bin/foo  \r\n", out, sizeof(out)), 1,
+            "apt extract path ok");
+  CHECK_STR(out, "/usr/bin/foo", "apt extract path trims whitespace");
+  CHECK_INT(host_apt_extract_path("bad\x01path", out, sizeof(out)), 0,
+            "apt extract path rejects control byte");
+  CHECK_INT(host_apt_extract_path("   ", out, sizeof(out)), 0,
+            "apt extract path rejects empty");
+  memset(&e, 0, sizeof(e));
+  e.surface = "apt-search";
+  CHECK_INT(host_apt_is_search_surface(&e), 1, "apt search surface predicate");
+  CHECK_STR(host_apt_surface(&e), "apt-search", "apt search surface name");
+  e.surface = "apt-contents";
+  CHECK_INT(host_apt_is_contents_surface(&e), 1, "apt contents surface predicate");
+  e.surface = "shell";
+  CHECK_INT(host_apt_surface(&e) == NULL, 1, "non-apt surface rejected");
+  memset(&e, 0, sizeof(e));
+  e.output_kind = "apt-info";
+  CHECK_STR(host_apt_surface(&e), "apt-info", "apt output_kind fallback surface");
+}
+
 int main(void) {
   test_command_canon();
   test_function_key_names();
@@ -3580,6 +3624,7 @@ int main(void) {
   test_buffers_filter_key_status();
   test_message_echo_clear();
   test_docker_helpers();
+  test_apt_helpers();
   test_first_line_mode_detection();
   test_ruler_geometry();
   test_column_indicator_geometry();

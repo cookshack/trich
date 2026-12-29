@@ -2678,6 +2678,7 @@ int host_send_window_request(Host *h, const char *op,
     }
     if (strcmp(op, "samples-open") == 0 ||
         strcmp(op, "processes") == 0 ||
+        strcmp(op, "apt") == 0 ||
         (strcmp(op, "builtin") == 0 && fields_json &&
          strstr(fields_json, "\"action\":\"select\"") != NULL))
       printf("info window_request id=w%d op=%s base_seq=%d fields=<redacted>\n",

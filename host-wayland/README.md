@@ -7542,6 +7542,53 @@ the service, so real-service end-to-end host use remains blocked on that
 additive registration; 175 uses a fake 135-contract fixture. The host side
 does not mutate Docker state directly and never leaks container/token data.
 
+## Native Apt browser host UI
+
+Native host support for Bred's Apt browser lives in `host_apt.c/.h` and
+consumes the additive Go service `apt` op; the host never runs `apt-cache`,
+`dpkg`, `sudo`, or a shell. `apt search` (global command, unbound by default;
+discoverable from A-x/command list/script) opens the `Search Apt` prompt with
+dedicated persisted prompt history (`histories["apt search"]`,
+Up/Down/A-p/A-n recall, empty/whitespace error `Empty search term`, invalid
+term error, secret/term redaction in prompt logs). Submission creates/reuses
+an editable transient `output` view: **Apt Search Result** (`surface
+apt-search`, title `Apt Search Result: <term>`) listing `apt-cache search`
+lines with the package-name prefix before ` - ` highlighted using the theme
+comment color. **Apt Info** / **Apt Info in other pane** (`apt-cache show`),
+**Apt Contents** (`dpkg --listfiles`), **Apt Install** and **Apt Remove**
+(`sudo -n apt-get ... --yes`) use matching native surfaces/titles/modeline
+icons; `info in other pane`/`open in other pane` split into a new focused
+pane leaving the source pane intact.
+
+Keys and command registry:
+- Apt Search Result (`surface=apt-search`): `Enter`/`e`/`info` package info,
+  `c`/`l`/`contents` package contents, `i`/`install`, `o`/`info in other pane`,
+  `r`/`remove`, `n`/`p` (`next line`/`previous line`) move point one line,
+  `q`/`bury`, `Space`/`Backspace` page scroll; `next line`/`previous line` and
+  all apt commands are exposed with `apt-search` surface metadata.
+- Apt Contents (`surface=apt-contents`): `Enter`/`open` opens the selected
+  line path via `open-file` (absolute/package paths attempted normally; no
+  host shell), `o`/`open in other pane` opens it in a split, `n`/`p` line nav,
+  `q` bury, `Space`/`Backspace` scroll; `open`/`open in other pane` are
+  exposed on the Contents surface only.
+- Apt Info/Install/Remove keep regular editable/output scroll/edit key
+  semantics with `q` bury and modeline/footer status.
+
+Host logs are bounded and safe: `host_apt action=<search|info|contents|
+install|remove|open|next-line|previous-line> ok= response_ok= code= view=
+surface= other= reason= source= no_mutation=` (no search term/package/path
+values), generic `window_request` redacts `op=apt` fields, prompt/history logs
+redact apt search text, and host/service logs/PPMs never contain capability
+tokens or child env secrets. Capability denial when the host lacks the
+host-window `apt` capability logs `capability_denied`/
+`reason=host_window_required` with a visible Yell and sends no service
+request. Headless coverage is `tests/232-apt-browser.sh` (prompt/history
+persist+recall, empty error, search result surface/highlight key, info/
+contents/install/remove, info/open other-pane splits, content file open,
+key/command/A-x registry/describe metadata, capability denial, dark/light/
+windowed PPMs, exact fake-helper argv and token/env non-leak), plus
+`host_unit_tests.c` apt extractor/prefix/surface checks.
+
 ## Assist sidebar spacing and section-header fills (todo 148)
 
 Assist sidebar rows share one layout geometry table derived from Bred

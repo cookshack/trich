@@ -2023,6 +2023,7 @@ void host_prompt_log(Host *h, const char *event) {
       strcmp(h->host_prompt_kind, "workspace-symbol") == 0 ||
       strcmp(h->host_prompt_kind, "references-list") == 0 ||
       strcmp(h->host_prompt_kind, "man-query") == 0 ||
+      strcmp(h->host_prompt_kind, "apt-search") == 0 ||
       strcmp(h->host_prompt_kind, "top-filter") == 0 ||
       strcmp(h->host_prompt_kind, "code-sessions-search") == 0 ||
       strcmp(h->host_prompt_kind, "dir-chmod") == 0 ||
@@ -4246,7 +4247,8 @@ static void host_prompt_reset(Host *h) {
 static int host_prompt_is_command_prompt(const Host *h) {
   return h && (strcmp(h->host_prompt_kind, "shell") == 0 ||
                strcmp(h->host_prompt_kind, "compile") == 0 ||
-               strcmp(h->host_prompt_kind, "vc-log-search") == 0);
+               strcmp(h->host_prompt_kind, "vc-log-search") == 0 ||
+               strcmp(h->host_prompt_kind, "apt-search") == 0);
 }
 
 
@@ -4364,6 +4366,10 @@ static char (*host_prompt_history_table(Host *h, int *count))[2048] {
     *count = h->host_vc_log_history_count;
     return h->host_vc_log_history;
   }
+  if (strcmp(h->host_prompt_kind, "apt-search") == 0) {
+    *count = h->host_apt_history_count;
+    return h->host_apt_history;
+  }
   if (host_prompt_is_dir_history_kind(h)) {
     *count = h->host_dir_history_count;
     return h->host_dir_history;
@@ -4387,6 +4393,10 @@ void host_prompt_history_add(Host *h, const char *command) {
   else if (strcmp(h->host_prompt_kind, "vc-log-search") == 0) {
     hist = h->host_vc_log_history;
     count = &h->host_vc_log_history_count;
+  }
+  else if (strcmp(h->host_prompt_kind, "apt-search") == 0) {
+    hist = h->host_apt_history;
+    count = &h->host_apt_history_count;
   }
   else if (host_prompt_is_dir_history_kind(h)) {
     hist = h->host_dir_history;
@@ -4768,7 +4778,7 @@ static int host_prompt_history_slots(Host *h, HostHistorySlot *slots,
                                      int max) {
   int n = 0;
 
-  if (!h || !slots || max < 8)
+  if (!h || !slots || max < 9)
     return 0;
   slots[n].key = "cmd";
   slots[n].data = &h->host_execute_history[0][0];
@@ -4825,6 +4835,13 @@ static int host_prompt_history_slots(Host *h, HostHistorySlot *slots,
   slots[n].cap = 32;
   slots[n].text_cap = (int)sizeof(h->host_vc_log_history[0]);
   slots[n].count = &h->host_vc_log_history_count;
+  n++;
+  slots[n].key = "apt search";
+  slots[n].data = &h->host_apt_history[0][0];
+  slots[n].stride = (int)sizeof(h->host_apt_history[0]);
+  slots[n].cap = 32;
+  slots[n].text_cap = (int)sizeof(h->host_apt_history[0]);
+  slots[n].count = &h->host_apt_history_count;
   n++;
   return n;
 }
@@ -4883,7 +4900,7 @@ static void host_prompt_history_log(const char *action, int count, int ok) {
 void host_prompt_history_load(Host *h) {
   char path[4096];
   char why[160];
-  HostHistorySlot slots[8];
+  HostHistorySlot slots[9];
   int nslots;
   int total = 0;
   int i;
@@ -4893,7 +4910,7 @@ void host_prompt_history_load(Host *h) {
 
   if (!h || !host_prompt_history_store_path(h, path, sizeof(path)))
     return;
-  nslots = host_prompt_history_slots(h, slots, 8);
+  nslots = host_prompt_history_slots(h, slots, 9);
   if (nslots <= 0)
     return;
   for (i = 0; i < nslots; i++) {
@@ -5060,7 +5077,7 @@ static int host_history_write_atomic(const char *path, const char *data,
 
 void host_prompt_history_save(Host *h) {
   char path[4096];
-  HostHistorySlot slots[8];
+  HostHistorySlot slots[9];
   HostHistoryOut out;
   int nslots;
   int total = 0;
@@ -5071,7 +5088,7 @@ void host_prompt_history_save(Host *h) {
 
   if (!h || !host_prompt_history_store_path(h, path, sizeof(path)))
     return;
-  nslots = host_prompt_history_slots(h, slots, 8);
+  nslots = host_prompt_history_slots(h, slots, 9);
   if (nslots <= 0)
     return;
   memset(&out, 0, sizeof(out));
@@ -5774,6 +5791,11 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
     /* Bred Prompt.ask({hist}) shows the newest history entry as placeholder. */
     snprintf(h->host_prompt_placeholder, sizeof(h->host_prompt_placeholder),
              "%s", h->host_dir_history[0]);
+  }
+  else if (strcmp(h->host_prompt_kind, "apt-search") == 0 &&
+           h->host_apt_history_count > 0 && h->host_apt_history[0][0]) {
+    snprintf(h->host_prompt_placeholder, sizeof(h->host_prompt_placeholder),
+             "%s", h->host_apt_history[0]);
   }
   if (h->svc && h->host_prompt_kind[0] &&
       (strcmp(h->host_prompt_kind, "compile") == 0 ||
@@ -8389,6 +8411,10 @@ int host_prompt_submit(Host *h) {
   }
   if (strcmp(kind, "man-query") == 0) {
     host_man_submit_prompt(h, "prompt");
+    return 1;
+  }
+  if (strcmp(kind, "apt-search") == 0) {
+    (void)host_apt_search_submit(h, "prompt");
     return 1;
   }
   if (strcmp(kind, "vc-log-search") == 0) {

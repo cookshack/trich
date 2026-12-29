@@ -2809,6 +2809,8 @@ struct ServiceClient {
   int docker_stop_granted;
   char docker_stop_policy[32];
   char docker_stop_reason[64];
+  int apt_access_present;
+  int apt_access_granted;
   /* M7-T23 view-point response offset. */
   int last_offset;
   int last_has_offset;
@@ -3064,6 +3066,8 @@ static void service_client_reset(ServiceClient *c) {
   c->docker_stop_granted = 0;
   c->docker_stop_policy[0] = '\0';
   c->docker_stop_reason[0] = '\0';
+  c->apt_access_present = 0;
+  c->apt_access_granted = 0;
   c->last_offset = 0;
   c->last_has_offset = 0;
   memset(&c->last_error_nav, 0, sizeof(c->last_error_nav));
@@ -3134,6 +3138,18 @@ const char *service_client_docker_stop_policy(const ServiceClient *c) {
 
 const char *service_client_docker_stop_reason(const ServiceClient *c) {
   return c && c->docker_stop_reason[0] ? c->docker_stop_reason : "";
+}
+
+int service_client_apt_access_present(const ServiceClient *c) {
+  return c ? c->apt_access_present : 0;
+}
+
+int service_client_apt_granted(const ServiceClient *c) {
+  if (!c)
+    return 0;
+  if (c->apt_access_present)
+    return c->apt_access_granted;
+  return service_client_has_negotiated(c, "apt");
 }
 
 static double now_ms(void) {
@@ -4879,6 +4895,14 @@ static void sc_process_line(ServiceClient *c, const char *line) {
       }
     }
     {
+      const JVal *aa = jget(root, "apt_access");
+
+      if (aa && aa->kind == J_OBJ) {
+        c->apt_access_present = 1;
+        c->apt_access_granted = jbool(aa, "granted", 0);
+      }
+    }
+    {
       const JVal *off = jget(root, "offset");
 
       if (off && off->kind == J_NUM) {
@@ -6295,7 +6319,7 @@ int service_client_attach_ext(ServiceClient *c, const char *socket_path,
       }
       if (request_process_actions) {
         if ((!first_cap && sb_puts(&b, ",") != 0) ||
-            sb_puts(&b, "\"process-actions\",\"docker\"") != 0) {
+            sb_puts(&b, "\"process-actions\",\"docker\",\"apt\"") != 0) {
           free(b.data);
           snprintf(errbuf, errcap, "cannot send hello");
           return -1;

@@ -236,6 +236,17 @@ static int host_command_surface(Host *h) {
     return HOST_SURF_CODE;
   if (host_entry_is_editable(e))
     return HOST_SURF_EDITABLE;
+  {
+    const char *as = host_apt_surface(e);
+
+    if (as) {
+      if (strcmp(as, "apt-search") == 0)
+        return HOST_SURF_APT_SEARCH;
+      if (strcmp(as, "apt-contents") == 0)
+        return HOST_SURF_APT_CONTENTS;
+      return HOST_SURF_APT_VIEW;
+    }
+  }
   if (host_entry_is_output(e))
     return HOST_SURF_OUTPUT;
   if (host_entry_is_processes(e))
@@ -248,7 +259,11 @@ static int host_command_surface(Host *h) {
 
 const char *host_command_surface_name(Host *h) {
   int surface = host_command_surface(h);
+  const ServiceViewEntry *focused_apt = h ? host_focused_entry(h) : NULL;
+  const char *apt_surface = host_apt_surface(focused_apt);
 
+  if (apt_surface)
+    return apt_surface;
   if (surface == HOST_SURF_EDITABLE)
     return "editable";
   if (surface == HOST_SURF_DIR)
@@ -283,7 +298,7 @@ static int host_command_surface_match(const HostCommand *cmd, int surface) {
     return 0;
   if (surface == 0)
     return (cmd->surfaces & HOST_SURF_GLOBAL) != 0;
-  if (surface == HOST_SURF_OUTPUT &&
+  if ((surface == HOST_SURF_OUTPUT || (surface & HOST_SURF_APT) != 0) &&
       (cmd->surfaces & HOST_SURF_EDITABLE) != 0) {
     /* Output views inherit Ed editing/clipboard/undo commands (todo 155),
      * excluding commands that require a real document buffer/source. */
@@ -305,10 +320,11 @@ static int host_command_surface_match(const HostCommand *cmd, int surface) {
 void host_command_modes_text(const HostCommand *cmd, char *out,
                                     size_t cap) {
   size_t used = 0;
-  int bits[10];
-  const char *names[10] = { "editable", "dir", "code", "core", "output",
+  int bits[13];
+  const char *names[13] = { "editable", "dir", "code", "core", "output",
                             "processes", "markdown", "docker",
-                            "docker-details", "test-buf" };
+                            "docker-details", "test-buf", "apt-search",
+                            "apt-contents", "apt-view" };
   int i;
 
   out[0] = '\0';
@@ -330,14 +346,19 @@ void host_command_modes_text(const HostCommand *cmd, char *out,
   bits[7] = HOST_SURF_DOCKER;
   bits[8] = HOST_SURF_DOCKER_DETAILS;
   bits[9] = HOST_SURF_TEST_BUF;
+  bits[10] = HOST_SURF_APT_SEARCH;
+  bits[11] = HOST_SURF_APT_CONTENTS;
+  bits[12] = HOST_SURF_APT_VIEW;
   if ((cmd->surfaces & (bits[0] | bits[1] | bits[2] | bits[3] | bits[4] |
-                        bits[5] | bits[6] | bits[7] | bits[8] | bits[9])) ==
+                        bits[5] | bits[6] | bits[7] | bits[8] | bits[9] |
+                        bits[10] | bits[11] | bits[12])) ==
       (bits[0] | bits[1] | bits[2] | bits[3] | bits[4] | bits[5] |
-       bits[6] | bits[7] | bits[8] | bits[9])) {
+       bits[6] | bits[7] | bits[8] | bits[9] | bits[10] | bits[11] |
+       bits[12])) {
     snprintf(out, cap, "global");
     return;
   }
-  for (i = 0; i < 10; i++) {
+  for (i = 0; i < 13; i++) {
     int k;
 
     if ((cmd->surfaces & bits[i]) == 0)
@@ -608,6 +629,7 @@ int host_prompt_panel_kind(const Host *h) {
          strcmp(k, "top-filter") == 0 ||
          strcmp(k, "code-sessions-search") == 0 ||
          strcmp(k, "man-query") == 0 ||
+         strcmp(k, "apt-search") == 0 ||
          strcmp(k, "search-query") == 0 ||
          strcmp(k, "search-path") == 0 ||
          strcmp(k, "vc-log-search") == 0 ||
@@ -810,6 +832,8 @@ static void host_prompt_panel_title_build(const Host *h, char *out,
     snprintf(out, cap, "Search sessions");
   else if (strcmp(k, "man-query") == 0)
     snprintf(out, cap, "Man page");
+  else if (strcmp(k, "apt-search") == 0)
+    snprintf(out, cap, "Search Apt");
   else if (strcmp(k, "search-query") == 0)
     host_search_title_text(h, out, cap);
   else if (strcmp(k, "search-path") == 0)
@@ -1414,6 +1438,12 @@ static const char *host_describe_surface(const Host *h) {
   if (!h || !h->svc)
     return "core";
   e = host_focused_entry((Host *)h);
+  {
+    const char *as = host_apt_surface(e);
+
+    if (as)
+      return as;
+  }
   if (e && e->has_builtin && e->builtin_surface) {
     int dk = host_special_kind_for_surface(e->builtin_surface);
 
@@ -1492,7 +1522,15 @@ static int host_command_matches_surface(const HostCommand *cmd,
   if ((cmd->surfaces & HOST_SURF_MARKDOWN) != 0 && cmd->surfaces != HOST_SURF_ALL) {
     int bit = 0;
 
-    if (strcmp(surface, "editable") == 0)
+    if (strcmp(surface, "apt-search") == 0)
+      bit = HOST_SURF_APT_SEARCH;
+    else if (strcmp(surface, "apt-contents") == 0)
+      bit = HOST_SURF_APT_CONTENTS;
+    else if (strcmp(surface, "apt-info") == 0 ||
+             strcmp(surface, "apt-install") == 0 ||
+             strcmp(surface, "apt-remove") == 0)
+      bit = HOST_SURF_APT_VIEW;
+    else if (strcmp(surface, "editable") == 0)
       bit = HOST_SURF_EDITABLE;
     else if (strcmp(surface, "dir") == 0)
       bit = HOST_SURF_DIR;
@@ -1529,6 +1567,7 @@ static int host_command_matches_surface(const HostCommand *cmd,
        strcmp(cmd->name, "code interrupt") != 0) ||
       strncmp(cmd->name, "permission ", 11) == 0 ||
       strcmp(cmd->name, "answer question") == 0 ||
+      strcmp(cmd->name, "skip question or stop") == 0 ||
       strcmp(cmd->name, "set agent") == 0 ||
       strcmp(cmd->name, "set agent build") == 0 ||
       strcmp(cmd->name, "set agent planner") == 0 ||
@@ -1563,13 +1602,35 @@ static int host_command_matches_surface(const HostCommand *cmd,
     return (cmd->surfaces & HOST_SURF_TEST_BUF) != 0;
   if (cmd->surfaces == HOST_SURF_TEST_BUF)
     return 0;
+  if ((cmd->surfaces & HOST_SURF_APT) != 0 &&
+      (cmd->surfaces & (HOST_SURF_EDITABLE | HOST_SURF_DIR | HOST_SURF_CODE |
+                        HOST_SURF_CORE | HOST_SURF_GLOBAL | HOST_SURF_OUTPUT |
+                        HOST_SURF_PROCESSES | HOST_SURF_MARKDOWN |
+                        HOST_SURF_DOCKER | HOST_SURF_DOCKER_DETAILS |
+                        HOST_SURF_TEST_BUF)) == 0) {
+    if (strcmp(surface, "apt-search") == 0)
+      return (cmd->surfaces & HOST_SURF_APT_SEARCH) != 0;
+    if (strcmp(surface, "apt-contents") == 0)
+      return (cmd->surfaces & HOST_SURF_APT_CONTENTS) != 0;
+    if (strcmp(surface, "apt-info") == 0 ||
+        strcmp(surface, "apt-install") == 0 ||
+        strcmp(surface, "apt-remove") == 0)
+      return (cmd->surfaces & HOST_SURF_APT_VIEW) != 0;
+    return 0;
+  }
   if ((cmd->surfaces & HOST_SURF_EDITABLE) != 0 &&
       (cmd->surfaces & (HOST_SURF_DIR | HOST_SURF_CODE | HOST_SURF_GLOBAL |
                         HOST_SURF_CORE | HOST_SURF_OUTPUT |
                         HOST_SURF_PROCESSES | HOST_SURF_MARKDOWN |
-                        HOST_SURF_DOCKER | HOST_SURF_DOCKER_DETAILS)) == 0)
+                        HOST_SURF_DOCKER | HOST_SURF_DOCKER_DETAILS |
+                        HOST_SURF_APT)) == 0)
     return strcmp(surface, "editable") == 0 ||
-           strcmp(surface, "output") == 0;
+           strcmp(surface, "output") == 0 ||
+           strcmp(surface, "apt-search") == 0 ||
+           strcmp(surface, "apt-contents") == 0 ||
+           strcmp(surface, "apt-info") == 0 ||
+           strcmp(surface, "apt-install") == 0 ||
+           strcmp(surface, "apt-remove") == 0;
   return 1;
 }
 
@@ -1663,6 +1724,8 @@ static const HostCommand *host_describe_find_command(const Host *h,
               strcmp(surface, "docker") == 0 ||
               strcmp(surface, "docker-details") == 0 ||
               strcmp(surface, "test-buf") == 0 ||
+              strcmp(surface, "apt-search") == 0 ||
+              strcmp(surface, "apt-contents") == 0 ||
               strcmp(surface, "service") == 0))
       alias = "scroll down";
     else if (strcmp(key, "Backspace") == 0 &&
@@ -1672,6 +1735,8 @@ static const HostCommand *host_describe_find_command(const Host *h,
               strcmp(surface, "docker") == 0 ||
               strcmp(surface, "docker-details") == 0 ||
               strcmp(surface, "test-buf") == 0 ||
+              strcmp(surface, "apt-search") == 0 ||
+              strcmp(surface, "apt-contents") == 0 ||
               strcmp(surface, "service") == 0))
       alias = "scroll up";
     if (alias) {
@@ -1692,6 +1757,11 @@ static const HostCommand *host_describe_find_command(const Host *h,
        strcmp(surface, "docker") == 0 ||
        strcmp(surface, "docker-details") == 0 ||
        strcmp(surface, "test-buf") == 0 ||
+       strcmp(surface, "apt-search") == 0 ||
+       strcmp(surface, "apt-contents") == 0 ||
+       strcmp(surface, "apt-info") == 0 ||
+       strcmp(surface, "apt-install") == 0 ||
+       strcmp(surface, "apt-remove") == 0 ||
        strcmp(surface, "output") == 0 ||
        strcmp(surface, "service") == 0)) {
     const HostCommand *bury = host_command_find_any((Host *)h, "bury");
@@ -1837,6 +1907,13 @@ static int host_binding_surface_bits(const char *surface) {
     return HOST_SURF_DOCKER_DETAILS;
   if (strcmp(surface, "test-buf") == 0)
     return HOST_SURF_TEST_BUF;
+  if (strcmp(surface, "apt-search") == 0)
+    return HOST_SURF_APT_SEARCH;
+  if (strcmp(surface, "apt-contents") == 0)
+    return HOST_SURF_APT_CONTENTS;
+  if (strcmp(surface, "apt-info") == 0 || strcmp(surface, "apt-install") == 0 ||
+      strcmp(surface, "apt-remove") == 0)
+    return HOST_SURF_APT_VIEW;
   return 0;
 }
 
@@ -2037,6 +2114,38 @@ static void host_bindings_add_local(Host *h, const char *surface,
                            cmd->name, cmd->description);
   }
 
+  if (strcmp(surface, "apt-search") == 0) {
+    static const HostBindingSpec apts[] = {
+      { "Enter", "info", "Show package info" },
+      { "Return", "info", "Show package info" },
+      { "RET", "info", "Show package info" },
+      { "C-m", "info", "Show package info" },
+      { "l", "contents", "List package files" }
+    };
+
+    host_bindings_add_editing(rows, max, count, total);
+    host_bindings_add_specs(rows, max, count, total, apts,
+                            (int)(sizeof(apts) / sizeof(apts[0])));
+    return;
+  }
+  if (strcmp(surface, "apt-contents") == 0) {
+    static const HostBindingSpec aptc[] = {
+      { "Return", "open", "Open selected package file" },
+      { "RET", "open", "Open selected package file" },
+      { "C-m", "open", "Open selected package file" }
+    };
+
+    host_bindings_add_editing(rows, max, count, total);
+    host_bindings_add_specs(rows, max, count, total, aptc,
+                            (int)(sizeof(aptc) / sizeof(aptc[0])));
+    return;
+  }
+  if (strcmp(surface, "apt-info") == 0 ||
+      strcmp(surface, "apt-install") == 0 ||
+      strcmp(surface, "apt-remove") == 0) {
+    host_bindings_add_editing(rows, max, count, total);
+    return;
+  }
   if (strcmp(surface, "editable") == 0 || strcmp(surface, "output") == 0 ||
       strcmp(surface, "core") == 0) {
     host_bindings_add_editing(rows, max, count, total);
@@ -6266,6 +6375,8 @@ static int host_output_key(Host *h, const ServiceViewEntry *e, const char *tok) 
     (void)host_service_bury_action(h, "key");
     return 1;
   }
+  if (host_apt_surface(e))
+    return host_apt_key(h, e, tok);
   if (compile) {
     if (strcmp(tok, "n") == 0 || strcmp(tok, "p") == 0) {
       (void)host_output_error_request(h, e,
@@ -11425,6 +11536,68 @@ static HostCmdResult host_cmd_search_text(Host *h, const char *arg) {
 }
 
 
+static HostCmdResult host_cmd_apt_search(Host *h, const char *arg) {
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_apt_search_prompt(h, "command") ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_apt_info(Host *h, const char *arg) {
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_apt_action(h, "info", 0, "command") ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+static HostCmdResult host_cmd_apt_info_other(Host *h, const char *arg) {
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_apt_action(h, "info", 1, "command") ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+static HostCmdResult host_cmd_apt_contents(Host *h, const char *arg) {
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_apt_action(h, "contents", 0, "command") ? HOST_CMD_OK
+                                                      : HOST_CMD_NOOP;
+}
+
+static HostCmdResult host_cmd_apt_install(Host *h, const char *arg) {
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_apt_action(h, "install", 0, "command") ? HOST_CMD_OK
+                                                     : HOST_CMD_NOOP;
+}
+
+static HostCmdResult host_cmd_apt_remove(Host *h, const char *arg) {
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_apt_action(h, "remove", 0, "command") ? HOST_CMD_OK
+                                                    : HOST_CMD_NOOP;
+}
+
+static HostCmdResult host_cmd_apt_move(Host *h, const char *arg) {
+  int delta = arg && strcmp(arg, "prev") == 0 ? -1 : 1;
+
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_apt_move(h, delta, "command") ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+static HostCmdResult host_cmd_apt_open(Host *h, const char *arg) {
+  int other = arg && strcmp(arg, "other") == 0;
+
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_apt_open_current(h, other, "command") ? HOST_CMD_OK
+                                                     : HOST_CMD_NOOP;
+}
+
 static HostCmdResult host_cmd_man(Host *h, const char *arg) {
   (void)arg;
   if (!h || !h->svc)
@@ -14411,6 +14584,28 @@ static const HostCommand host_commands[] = {
     host_cmd_ascii, NULL, HOST_SURF_ALL },
   { "assist", "Toggle the Assist sidebar", "", HOST_CTX_BOTH, host_cmd_assist,
     NULL, HOST_SURF_ALL },
+  { "apt search", "Search Apt packages", "", HOST_CTX_SERVICE,
+    host_cmd_apt_search, NULL, HOST_SURF_ALL },
+  { "contents", "List files in the selected package", "c",
+    HOST_CTX_SERVICE, host_cmd_apt_contents, NULL, HOST_SURF_APT_SEARCH },
+  { "info", "Show information for the selected package", "e",
+    HOST_CTX_SERVICE, host_cmd_apt_info, NULL, HOST_SURF_APT_SEARCH },
+  { "info in other pane", "Show package information in another pane", "o",
+    HOST_CTX_SERVICE, host_cmd_apt_info_other, NULL, HOST_SURF_APT_SEARCH },
+  { "install", "Install the selected package", "i", HOST_CTX_SERVICE,
+    host_cmd_apt_install, NULL, HOST_SURF_APT_SEARCH },
+  { "remove", "Remove the selected package", "r", HOST_CTX_SERVICE,
+    host_cmd_apt_remove, NULL, HOST_SURF_APT_SEARCH },
+  { "next line", "Move to the next line in the apt result", "n",
+    HOST_CTX_SERVICE, host_cmd_apt_move, "next",
+    (HOST_SURF_APT_SEARCH | HOST_SURF_APT_CONTENTS) },
+  { "previous line", "Move to the previous line in the apt result", "p",
+    HOST_CTX_SERVICE, host_cmd_apt_move, "prev",
+    (HOST_SURF_APT_SEARCH | HOST_SURF_APT_CONTENTS) },
+  { "open", "Open the selected package file", "Enter", HOST_CTX_SERVICE,
+    host_cmd_apt_open, NULL, HOST_SURF_APT_CONTENTS },
+  { "open in other pane", "Open the selected package file in another pane", "o",
+    HOST_CTX_SERVICE, host_cmd_apt_open, "other", HOST_SURF_APT_CONTENTS },
   { "attention next", "Focus next pending attention", "C-x g",
     HOST_CTX_SERVICE, host_cmd_attention_cycle, "next", HOST_SURF_ALL },
   { "attention prev", "Focus previous pending attention", "C-x h",

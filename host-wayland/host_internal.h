@@ -93,6 +93,7 @@
 #include "host_processes.h"
 
 #include "host_docker.h"
+#include "host_apt.h"
 #include "host_utility_views.h"
 #include "host_spell.h"
 
@@ -407,11 +408,17 @@ typedef struct {
 
 #define HOST_SURF_TEST_BUF 1024
 
+#define HOST_SURF_APT_SEARCH 2048
+#define HOST_SURF_APT_CONTENTS 4096
+#define HOST_SURF_APT_VIEW 8192
+#define HOST_SURF_APT (HOST_SURF_APT_SEARCH | HOST_SURF_APT_CONTENTS | \
+                       HOST_SURF_APT_VIEW)
+
 #define HOST_SURF_ALL (HOST_SURF_EDITABLE | HOST_SURF_DIR | HOST_SURF_CODE | \
                        HOST_SURF_CORE | HOST_SURF_GLOBAL | HOST_SURF_OUTPUT | \
                        HOST_SURF_PROCESSES | HOST_SURF_MARKDOWN | \
                        HOST_SURF_DOCKER | HOST_SURF_DOCKER_DETAILS | \
-                       HOST_SURF_TEST_BUF)
+                       HOST_SURF_TEST_BUF | HOST_SURF_APT)
 
 
 /* ---------- software surface drawing ---------- */
@@ -2501,6 +2508,10 @@ struct Host {
    * hist.json "vc-log-search"; term redacted in prompt/status logs). */
   char host_vc_log_history[32][2048];
   int host_vc_log_history_count;
+  /* Apt search prompt history (bounded; persisted per profile as hist.json
+   * "apt search"; search term redacted in prompt/status logs). */
+  char host_apt_history[32][2048];
+  int host_apt_history_count;
   /* Todo 064 top filter prompt history (bounded; persisted per profile as
    * hist.json "top"; filter text is redacted in prompt logs and history-store
    * logs carry counts only). */
