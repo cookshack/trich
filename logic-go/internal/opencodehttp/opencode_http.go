@@ -1451,10 +1451,33 @@ func (a *httpOpenCodeAdapter) ListAgents() ([]ocmodel.AdapterAgentInfo, error) {
 	return ocmodel.CopyAdapterAgents(out), nil
 }
 
-// ListModels returns the bounded catalog used by pickers and config ops.
-// limit==0 is the internal unbounded (response-body-bounded) pass used to
-// harvest context limits for models that sort past the picker cap.
-func (a *httpOpenCodeAdapter) listModels(limit int) ([]ocmodel.AdapterModelInfo, error) {
+// ListProviders returns the available provider catalog (bounded/sanitized)
+// from opencode's /api/provider endpoint.
+func (a *httpOpenCodeAdapter) ListProviders() ([]ocmodel.AdapterProviderInfo, error) {
+	a.countCall()
+	q := url.Values{}
+	q.Set("location[directory]", a.workRoot)
+	res, _, err := a.doJSON("GET", "/provider?"+q.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	list, _ := res["data"].([]any)
+	out := make([]ocmodel.AdapterProviderInfo, 0, len(list))
+	for _, it := range list {
+		p, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		out = append(out, ocmodel.AdapterProviderInfo{
+			ID:   ocmodel.GetStr(p, "id"),
+			Name: ocmodel.GetStr(p, "name"),
+		})
+	}
+	return ocmodel.CopyAdapterProviders(out), nil
+}
+
+// fetchModels returns the full sanitized model catalog from opencode.
+func (a *httpOpenCodeAdapter) fetchModels() ([]ocmodel.AdapterModelInfo, error) {
 	a.countCall()
 	q := url.Values{}
 	q.Set("location[directory]", a.workRoot)
@@ -1539,18 +1562,46 @@ func (a *httpOpenCodeAdapter) listModels(limit int) ([]ocmodel.AdapterModelInfo,
 			continue
 		}
 		out = append(out, info)
-		if limit > 0 && len(out) >= limit {
-			break
-		}
+	}
+	return ocmodel.CopyAdapterModelsLimit(out, 0), nil
+}
+
+// listModels returns the bounded legacy catalog used by pickers and config ops.
+// limit==0 is the internal unbounded (response-body-bounded) pass used to
+// harvest context limits for models that sort past the picker cap.
+func (a *httpOpenCodeAdapter) listModels(limit int) ([]ocmodel.AdapterModelInfo, error) {
+	models, err := a.fetchModels()
+	if err != nil {
+		return nil, err
 	}
 	if limit <= 0 {
-		return ocmodel.CopyAdapterModelsLimit(out, 0), nil
+		return models, nil
 	}
-	return ocmodel.CopyAdapterModelsLimit(out, limit), nil
+	return ocmodel.CopyAdapterModelsLimit(models, limit), nil
 }
 
 func (a *httpOpenCodeAdapter) ListModels() ([]ocmodel.AdapterModelInfo, error) {
 	return a.listModels(ocmodel.MaxOpenCodeModels)
+}
+
+// ListProviderModels returns one provider's models (bounded by its own cap)
+// without the shared catalog cap that can truncate providers sorted late.
+func (a *httpOpenCodeAdapter) ListProviderModels(providerID string) ([]ocmodel.AdapterModelInfo, error) {
+	providerID = ocmodel.SanitizeCatalogText(providerID, ocmodel.MaxOpenCodeCatalogID)
+	if providerID == "" {
+		return []ocmodel.AdapterModelInfo{}, nil
+	}
+	models, err := a.fetchModels()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ocmodel.AdapterModelInfo, 0)
+	for _, m := range models {
+		if m.ProviderID == providerID {
+			out = append(out, m)
+		}
+	}
+	return ocmodel.CopyAdapterModelsLimit(out, ocmodel.MaxOpenCodeProviderModels), nil
 }
 
 func (a *httpOpenCodeAdapter) SwitchAgent(sessionID, agent string) (ocmodel.AdapterResult, error) {

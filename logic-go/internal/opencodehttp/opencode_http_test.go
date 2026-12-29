@@ -67,6 +67,15 @@ func TestHTTPAdapterCatalogAndSwitch(t *testing.T) {
 				})
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"location": work, "data": agents})
+		case r.Method == "GET" && r.URL.Path == "/api/provider":
+			if r.URL.Query().Get("location[directory]") != work {
+				t.Errorf("provider location query = %q want %q", r.URL.Query().Get("location[directory]"), work)
+			}
+			providers := []map[string]any{
+				{"id": "anthropic", "name": "Anthropic"},
+				{"id": "openai", "name": "OpenAI"},
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"location": work, "data": providers})
 		case r.Method == "GET" && r.URL.Path == "/api/model":
 			if r.URL.Query().Get("location[directory]") != work {
 				t.Errorf("model location query = %q want %q", r.URL.Query().Get("location[directory]"), work)
@@ -147,6 +156,15 @@ func TestHTTPAdapterCatalogAndSwitch(t *testing.T) {
 			len(agents), agents[0], agents[1])
 	}
 
+	providers, err := a.ListProviders()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(providers) != 2 || providers[0].ID != "anthropic" ||
+		providers[0].Name != "Anthropic" || providers[1].ID != "openai" {
+		t.Fatalf("http providers mismatch: %+v", providers)
+	}
+
 	models, err := a.ListModels()
 	if err != nil {
 		t.Fatal(err)
@@ -159,6 +177,14 @@ func TestHTTPAdapterCatalogAndSwitch(t *testing.T) {
 		models[1].Variants[0] != "low" || models[1].Variants[1] != "medium" {
 		t.Fatalf("http models parse/bounds/variants mismatch: len=%d first=%+v second=%+v",
 			len(models), models[0], models[1])
+	}
+	providerModels, err := a.ListProviderModels("anthropic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(providerModels) != 1 || providerModels[0].ID != "claude-sonnet-4" ||
+		providerModels[0].ProviderID != "anthropic" {
+		t.Fatalf("http provider models filter mismatch: %+v", providerModels)
 	}
 
 	res, err := a.SwitchAgent("ses_1", "planner")
@@ -578,6 +604,11 @@ func TestHTTPAdapterModelLimitsBeyondPickerCap(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
+		case "/api/provider":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{
+				{"id": "bulk", "name": "Bulk"},
+				{"id": "ollama", "name": "Ollama"},
+			}})
 		case "/api/model":
 			models := make([]map[string]any, 0, ocmodel.MaxOpenCodeModels+45)
 			for i := 0; i < ocmodel.MaxOpenCodeModels+44; i++ {
@@ -614,6 +645,21 @@ func TestHTTPAdapterModelLimitsBeyondPickerCap(t *testing.T) {
 		if m.ProviderID == "ollama" {
 			t.Fatalf("picker catalog unexpectedly included model beyond cap: %+v", m)
 		}
+	}
+	providers, err := a.ListProviders()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(providers) != 2 || providers[1].ID != "ollama" {
+		t.Fatalf("provider catalog mismatch: %+v", providers)
+	}
+	ollama, err := a.ListProviderModels("ollama")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ollama) != 1 || ollama[0].ID != "deepseek-v4.1-flash:1214" ||
+		ollama[0].ProviderID != "ollama" {
+		t.Fatalf("lazy provider models missed late-sorted provider: %+v", ollama)
 	}
 	events := make(chan ocmodel.OpenCodeEvent, 32)
 	a.Start(func(ev ocmodel.OpenCodeEvent) {

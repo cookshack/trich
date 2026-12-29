@@ -246,7 +246,7 @@ assertion remains executed in full mode.
 | 47 | `dir-visibility-check.mjs` hidden/backup visibility | fast | E2E stdio+socket+CLI; Go `dir_visibility_test.go` |
 | 48 | `editkeys-check.mjs` Electron-Bred edit keys | fast | E2E stdio+C parity+agent CLI; Go `editkeys_test.go`, `dabbrev_test.go` |
 | 49 | `opencode-session-scope-check.mjs` discovery/attach | full | E2E stdio + mock HTTP import limit/attach/diagnostics redaction |
-| 50 | `opencode-code-config-check.mjs` code-config catalogs | fast | E2E stdio + mock HTTP auth/redaction/errors; Go `code_config_test.go`, `internal/opencodehttp` |
+| 50 | `opencode-code-config-check.mjs` code-config catalogs | fast | E2E stdio + mock HTTP auth/redaction/errors + provider-scoped model catalogs; Go `code_config_test.go`, `internal/opencodehttp` |
 | 51 | `snapshot-hotpath-check.mjs` view snapshot hot path | fast | E2E + metrics burst/coalesce/revisions; Go `snapshot_hotpath_test.go` |
 | 52 | `pane-resize-check.mjs` ratio/addressing/restore | fast | E2E stdio+C parity; Go `pane_resize_test.go` |
 | 53 | `service-responsive-check.mjs` responsiveness under load | full | E2E + Timing async Dir/queue/typing/Code stream/idle soaks/large-file; hardlinked fixtures |

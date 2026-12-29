@@ -1617,7 +1617,8 @@ when the container was closed; covered by `per-buffer-container-check.mjs` and
 `code-session-check.mjs`.
 
 Code agent/model selection note (M8-T23): the additive `code-config` op lists
-adapter agents/models (`list` with `kind` `all`/`agents`/`models`), returns
+adapter agents/providers/models (`list` with `kind` `all`/`agents`/`providers`/`models`,
+with optional `provider` filter for lazy per-provider models), returns
 per-session selection `status`, and switches the focused/explicit session via
 `agent`/`model` actions; `code-session create` accepts optional
 `model`/`provider`/`variant` validated before create and applied after create,
@@ -1625,10 +1626,13 @@ while default `agent:"planner"` (Bred `code.agent` default) stays unchanged. Ext
 restore files carry additive `model`/`provider`/`variant` fields (omitted when
 absent), updated from create/attach/session info/history and
 `session.agent.selected`/`session.model.selected` events; HTTP uses
-`GET /api/agent`, `GET /api/model`, `POST /api/session/<id>/agent|model` with
-existing auth/redaction/path-attempt/bounds and model-catalog 503 mapped to
-`model_unavailable`. Covered by `opencode-code-config-check.mjs` and
-`code_config_test.go`.
+`GET /api/agent`, `GET /api/provider`, `GET /api/model`,
+`POST /api/session/<id>/agent|model` with existing auth/redaction/path-attempt/bounds
+and model-catalog 503 mapped to `model_unavailable`. Chat buffers fetch the
+provider catalog then the selected provider's models on demand, so providers
+whose models sort past the bounded global 256-entry model list (for example
+`ollama`/`goat`) remain selectable. Covered by `opencode-code-config-check.mjs`
+and `code_config_test.go`.
 
 ### Per-buffer Code containers and mount selection (todo 048)
 

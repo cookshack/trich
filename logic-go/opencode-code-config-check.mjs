@@ -267,6 +267,9 @@ async function testFixture(tempRoot) {
       listAll.agents.length === 4 &&
       listAll.agents[0].id === 'build' && listAll.agents[1].id === 'planner' &&
       listAll.agents[2].id === 'explore' && listAll.agents[2].hidden === true &&
+      Array.isArray(listAll.providers) && listAll.providers.length === 2 &&
+      listAll.providers[0].id === 'openai' && listAll.providers[0].name === 'OpenAI' &&
+      listAll.providers[1].id === 'anthropic' &&
       Array.isArray(listAll.models) && listAll.models.length === 2 &&
       listAll.models[0].id === 'gpt-5' &&
       listAll.models[0].provider_id === 'openai' &&
@@ -288,6 +291,23 @@ async function testFixture(tempRoot) {
     check(listModels.ok === true && listModels.models.length === 2 &&
       listModels.agents === undefined, 'list models mismatch: ' +
       JSON.stringify(listModels).slice(0, 400))
+    const listProviders = await svc.request('code-config', {
+      action: 'list', kind: 'providers',
+    })
+
+    check(listProviders.ok === true && listProviders.providers.length === 2 &&
+      listProviders.providers[0].id === 'openai' &&
+      listProviders.models === undefined, 'list providers mismatch: ' +
+      JSON.stringify(listProviders).slice(0, 400))
+    const listProviderModels = await svc.request('code-config', {
+      action: 'list', kind: 'models', provider: 'anthropic',
+    })
+
+    check(listProviderModels.ok === true && listProviderModels.provider === 'anthropic' &&
+      listProviderModels.models.length === 1 &&
+      listProviderModels.models[0].id === 'claude-sonnet-4',
+      'list provider models mismatch: ' +
+      JSON.stringify(listProviderModels).slice(0, 400))
 
     for (const [ label, fields ] of [
       [ 'bad kind', { action: 'list', kind: 'bogus' } ],
@@ -698,6 +718,14 @@ function startMockOpenCode(token, work) {
         ] }))
         return
       }
+      if (req.method === 'GET' && p === '/api/provider') {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ location: work, data: [
+          { id: 'openai', name: 'OpenAI' },
+          { id: 'anthropic', name: 'Anthropic' },
+        ] }))
+        return
+      }
       if (req.method === 'GET' && p === '/api/model') {
         if (mode === 'model-503') {
           res.writeHead(503, { 'content-type': 'application/json' })
@@ -929,6 +957,24 @@ async function testHTTP(tempRoot) {
       (agentListErr.code === 'adapter_error' || agentListErr.code === 'model_unavailable') &&
       agentListErr.seq === seq && JSON.stringify(agentListErr).includes(token) === false,
       'http agent list error mismatch: ' + JSON.stringify(agentListErr).slice(0, 400))
+
+    const providerList = await svc.request('code-config', {
+      action: 'list', kind: 'providers',
+    })
+
+    check(providerList.ok === true && providerList.providers.length === 2 &&
+      providerList.providers[0].id === 'openai' &&
+      providerList.providers[1].id === 'anthropic',
+      'http provider list mismatch: ' + JSON.stringify(providerList).slice(0, 400))
+    const providerModels = await svc.request('code-config', {
+      action: 'list', kind: 'models', provider: 'openai',
+    })
+
+    check(providerModels.ok === true && providerModels.provider === 'openai' &&
+      providerModels.models.length === 1 &&
+      providerModels.models[0].id === 'gpt-5',
+      'http provider models filter mismatch: ' +
+      JSON.stringify(providerModels).slice(0, 400))
 
     mock.setMode('ok')
     const stateAfterErr = await svc.request('state')

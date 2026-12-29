@@ -1461,7 +1461,8 @@ int service_client_take_symbol(ServiceClient *c, ServiceSymbolResult *out);
 /* Additive Code agent/model catalog/status response (bounded caps; borrowed
  * until the next response/reset). */
 #define SERVICE_CLIENT_MAX_CODE_AGENTS 64
-#define SERVICE_CLIENT_MAX_CODE_MODELS 256
+#define SERVICE_CLIENT_MAX_CODE_MODELS 512
+#define SERVICE_CLIENT_MAX_CODE_PROVIDERS 64
 #define SERVICE_CLIENT_MAX_CODE_VARIANTS 32
 typedef struct {
   char *id;
@@ -1470,6 +1471,10 @@ typedef struct {
   char *description;
   int hidden;
 } ServiceCodeAgent;
+typedef struct {
+  char *id;
+  char *name;
+} ServiceCodeProvider;
 typedef struct {
   char *id;
   char *provider_id;
@@ -1493,6 +1498,8 @@ typedef struct {
   char *status;
   ServiceCodeAgent *agents;
   int n_agents;
+  ServiceCodeProvider *providers;
+  int n_providers;
   ServiceCodeModel *models;
   int n_models;
 } ServiceCodeConfig;

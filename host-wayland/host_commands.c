@@ -8962,6 +8962,28 @@ static void host_code_catalog_copy_agents(Host *h, const ServiceCodeConfig *cc) 
   }
 }
 
+static void host_code_catalog_copy_providers(Host *h,
+                                             const ServiceCodeConfig *cc) {
+  int i;
+
+  if (!h)
+    return;
+  h->code_provider_count = 0;
+  if (!cc || cc->n_providers <= 0)
+    return;
+  for (i = 0; i < cc->n_providers && i < HOST_CODE_PROVIDER_CAP; i++) {
+    const ServiceCodeProvider *p = &cc->providers[i];
+    HostCodeProviderItem *dst = &h->code_providers[h->code_provider_count];
+
+    if (!p->id || !p->id[0])
+      continue;
+    snprintf(dst->id, sizeof(dst->id), "%s", p->id);
+    snprintf(dst->name, sizeof(dst->name), "%s",
+             p->name && p->name[0] ? p->name : p->id);
+    h->code_provider_count++;
+  }
+}
+
 static void host_code_catalog_copy_models(Host *h, const ServiceCodeConfig *cc) {
   int i;
   int j;
@@ -8969,13 +8991,11 @@ static void host_code_catalog_copy_models(Host *h, const ServiceCodeConfig *cc) 
   if (!h)
     return;
   h->code_model_count = 0;
-  h->code_provider_count = 0;
   if (!cc || cc->n_models <= 0)
     return;
   for (i = 0; i < cc->n_models && i < HOST_CODE_MODEL_CAP; i++) {
     const ServiceCodeModel *m = &cc->models[i];
     HostCodeModelItem *dst = &h->code_models[h->code_model_count];
-    int p;
 
     if (!m->id || !m->id[0] || !m->provider_id || !m->provider_id[0])
       continue;
@@ -8993,21 +9013,6 @@ static void host_code_catalog_copy_models(Host *h, const ServiceCodeConfig *cc) 
       dst->n_variants++;
     }
     h->code_model_count++;
-    for (p = 0; p < h->code_provider_count; p++) {
-      if (strcmp(h->code_providers[p], dst->provider) == 0)
-        break;
-    }
-    if (p == h->code_provider_count &&
-        h->code_provider_count < HOST_CODE_PROVIDER_CAP) {
-      size_t pn = strlen(dst->provider);
-      size_t pc = sizeof(h->code_providers[0]);
-
-      if (pn >= pc)
-        pn = pc - 1;
-      memcpy(h->code_providers[h->code_provider_count], dst->provider, pn);
-      h->code_providers[h->code_provider_count][pn] = '\0';
-      h->code_provider_count++;
-    }
   }
 }
 
@@ -9029,7 +9034,7 @@ static int host_code_provider_index(const Host *h, const char *provider) {
   if (!h || !provider || !provider[0])
     return -1;
   for (i = 0; i < h->code_provider_count; i++) {
-    if (strcmp(h->code_providers[i], provider) == 0)
+    if (strcmp(h->code_providers[i].id, provider) == 0)
       return i;
   }
   return -1;
@@ -9105,7 +9110,7 @@ const char *host_code_picker_selected_id(const Host *h) {
   if (strcmp(h->host_prompt_kind, "code-model-picker") != 0)
     return "";
   if (h->code_picker_stage == 0)
-    return h->code_providers[sel];
+    return h->code_providers[sel].id;
   if (h->code_picker_stage == 1) {
     idx = host_code_model_filtered_index(h, h->code_picker_provider, sel);
     return idx >= 0 ? h->code_models[idx].id : "";
@@ -9144,7 +9149,12 @@ const char *host_code_picker_row_label(const Host *h, int index,
   if (strcmp(h->host_prompt_kind, "code-model-picker") != 0)
     return out;
   if (h->code_picker_stage == 0) {
-    snprintf(out, cap, "%s", h->code_providers[index]);
+    const HostCodeProviderItem *p = &h->code_providers[index];
+
+    if (strcmp(p->name, p->id) == 0)
+      snprintf(out, cap, "%s", p->id);
+    else
+      snprintf(out, cap, "%s  %s", p->id, p->name);
     return out;
   }
   if (h->code_picker_stage == 1) {
@@ -9323,6 +9333,69 @@ void host_code_picker_open_agent(Host *h, const ServiceViewEntry *e,
   (void)used;
 }
 
+int host_code_picker_load_models(Host *h, const char *session, const char *view,
+                                 const char *source) {
+  char fields[1024];
+  char esc_p[256];
+  char esc_s[256] = "";
+  char esc_v[256] = "";
+  char provider[HOST_CODE_ID_CAP];
+  const ServiceCodeConfig *cc;
+  int ok;
+  int response_ok;
+  const char *code;
+
+  if (!h || !h->svc || !h->code_picker_provider[0])
+    return 0;
+  snprintf(provider, sizeof(provider), "%s", h->code_picker_provider);
+  if (json_escape_string(provider, esc_p, sizeof(esc_p)) != 0)
+    return 0;
+  if (session && json_escape_string(session, esc_s, sizeof(esc_s)) != 0)
+    return 0;
+  if (view && json_escape_string(view, esc_v, sizeof(esc_v)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields),
+           "\"action\":\"list\",\"kind\":\"models\",\"provider\":\"%s\"", esc_p);
+  if (session && session[0] && view && view[0])
+    snprintf(fields + strlen(fields), sizeof(fields) - strlen(fields),
+             ",\"session\":\"%s\",\"view\":\"%s\"", esc_s, esc_v);
+  else if (session && session[0])
+    snprintf(fields + strlen(fields), sizeof(fields) - strlen(fields),
+             ",\"session\":\"%s\"", esc_s);
+  else if (view && view[0])
+    snprintf(fields + strlen(fields), sizeof(fields) - strlen(fields),
+             ",\"view\":\"%s\"", esc_v);
+  ok = host_send_window_request(h, "code-config", fields);
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  code = ok ? service_client_last_code(h->svc) : "";
+  if (!ok || !response_ok) {
+    h->code_model_count = 0;
+    printf("info host_code_config action=list kind=models provider=%s "
+           "session=%s view=%s source=%s ok=0 response_ok=%d code=%s\n",
+           provider, session ? session : "", view ? view : "",
+           source ? source : "command", response_ok, code ? code : "");
+    fflush(stdout);
+    return 0;
+  }
+  cc = service_client_last_code_config(h->svc);
+  host_code_catalog_copy_models(h, cc);
+  if (h->code_model_count <= 0) {
+    printf("info host_code_config action=list kind=models provider=%s "
+           "session=%s view=%s source=%s ok=0 response_ok=1 "
+           "code=no_models no_mutation=1\n",
+           provider, session ? session : "", view ? view : "",
+           source ? source : "command");
+    fflush(stdout);
+    return 0;
+  }
+  printf("info host_code_config action=list kind=models provider=%s "
+         "session=%s view=%s source=%s ok=1 response_ok=1 models=%d\n",
+         provider, session ? session : "", view ? view : "",
+         source ? source : "command", h->code_model_count);
+  fflush(stdout);
+  return 1;
+}
+
 void host_code_picker_open_model(Host *h, const ServiceViewEntry *e,
                                  const char *source) {
   char fields[1024];
@@ -9348,7 +9421,7 @@ void host_code_picker_open_model(Host *h, const ServiceViewEntry *e,
            e && e->id ? e->id : "");
   if (!is_new && (!e || !host_entry_is_code(e) || !e->session_id ||
                   !e->session_id[0])) {
-    printf("info host_code_config action=list kind=models source=%s ok=0 "
+    printf("info host_code_config action=list kind=providers source=%s ok=0 "
            "response_ok=0 code=no_session reason=no_session no_mutation=1\n",
            source ? source : "command");
     fflush(stdout);
@@ -9383,14 +9456,14 @@ void host_code_picker_open_model(Host *h, const ServiceViewEntry *e,
     return;
   if (session[0] && view[0])
     snprintf(fields, sizeof(fields),
-             "\"action\":\"list\",\"kind\":\"models\","
+             "\"action\":\"list\",\"kind\":\"providers\","
              "\"session\":\"%s\",\"view\":\"%s\"", esc_s, esc_v);
   else
     snprintf(fields, sizeof(fields),
-             "\"action\":\"list\",\"kind\":\"models\"");
+             "\"action\":\"list\",\"kind\":\"providers\"");
   (void)host_send_window_request(h, "code-config", fields);
   if (!service_client_last_ok(h->svc)) {
-    printf("info host_code_config action=list kind=models session=%s "
+    printf("info host_code_config action=list kind=providers session=%s "
            "source=%s ok=0 response_ok=0 code=%s\n",
            session, source ? source : "command",
            service_client_last_code(h->svc));
@@ -9398,19 +9471,19 @@ void host_code_picker_open_model(Host *h, const ServiceViewEntry *e,
     return;
   }
   cc = service_client_last_code_config(h->svc);
-  host_code_catalog_copy_models(h, cc);
-  if (h->code_model_count <= 0) {
-    printf("info host_code_config action=list kind=models session=%s "
-           "source=%s ok=0 response_ok=1 code=no_models no_mutation=1\n",
+  host_code_catalog_copy_providers(h, cc);
+  h->code_model_count = 0;
+  if (h->code_provider_count <= 0) {
+    printf("info host_code_config action=list kind=providers session=%s "
+           "source=%s ok=0 response_ok=1 code=no_providers no_mutation=1\n",
            session, source ? source : "command");
     fflush(stdout);
     return;
   }
-  printf("info host_code_config action=list kind=models session=%s view=%s "
-         "source=%s ok=1 response_ok=1 models=%d providers=%d\n",
+  printf("info host_code_config action=list kind=providers session=%s view=%s "
+         "source=%s ok=1 response_ok=1 providers=%d\n",
          session, is_new && target_view[0] ? target_view : view,
-         source ? source : "command", h->code_model_count,
-         h->code_provider_count);
+         source ? source : "command", h->code_provider_count);
   fflush(stdout);
   host_code_picker_store_current(h, cur_agent, cur_model, cur_provider,
                                  cur_variant, session, view);
@@ -9426,6 +9499,10 @@ void host_code_picker_open_model(Host *h, const ServiceViewEntry *e,
   if (is_new && target_view[0])
     snprintf(h->code_picker_view, sizeof(h->code_picker_view), "%s",
              target_view);
+  snprintf(h->code_picker_query_session,
+           sizeof(h->code_picker_query_session), "%s", session);
+  snprintf(h->code_picker_query_view, sizeof(h->code_picker_query_view),
+           "%s", view);
 }
 
 
@@ -9758,6 +9835,7 @@ int host_code_config_script(Host *h, char *rest, const char *session_forced) {
   char session[256];
   char view[256];
   char kind[256];
+  char provider[256];
 
   if (!h || !h->svc)
     return -1;
@@ -9766,6 +9844,7 @@ int host_code_config_script(Host *h, char *rest, const char *session_forced) {
   session[0] = '\0';
   view[0] = '\0';
   kind[0] = '\0';
+  provider[0] = '\0';
   if (session_forced && session_forced[0])
     snprintf(session, sizeof(session), "%s", session_forced);
   if (strcmp(action, "list") == 0 || strcmp(action, "status") == 0) {
@@ -9775,19 +9854,22 @@ int host_code_config_script(Host *h, char *rest, const char *session_forced) {
 
     if (strcmp(action, "list") == 0 && split_script_word(&c, tok, sizeof(tok))) {
       if (strcmp(tok, "agents") == 0 || strcmp(tok, "models") == 0 ||
-          strcmp(tok, "all") == 0)
+          strcmp(tok, "providers") == 0 || strcmp(tok, "all") == 0)
         snprintf(kind, sizeof(kind), "%s", tok);
       else {
         char opt[256];
         char val[256];
 
-        /* A non-kind token is the first trailing session/view option. */
-        if (strcmp(tok, "session") != 0 && strcmp(tok, "view") != 0)
+        /* A non-kind token is the first trailing provider/session/view option. */
+        if (strcmp(tok, "provider") != 0 && strcmp(tok, "session") != 0 &&
+            strcmp(tok, "view") != 0)
           return -1;
         snprintf(opt, sizeof(opt), "%s", tok);
         if (!split_script_word(&c, val, sizeof(val)))
           return -1;
-        if (strcmp(opt, "session") == 0)
+        if (strcmp(opt, "provider") == 0)
+          snprintf(provider, sizeof(provider), "%s", val);
+        else if (strcmp(opt, "session") == 0)
           snprintf(session, sizeof(session), "%s", val);
         else
           snprintf(view, sizeof(view), "%s", val);
@@ -9796,11 +9878,14 @@ int host_code_config_script(Host *h, char *rest, const char *session_forced) {
     while (split_script_word(&c, tok, sizeof(tok))) {
       char val[256];
 
-      if (strcmp(tok, "session") != 0 && strcmp(tok, "view") != 0)
+      if (strcmp(tok, "provider") != 0 && strcmp(tok, "session") != 0 &&
+          strcmp(tok, "view") != 0)
         return -1;
       if (!split_script_word(&c, val, sizeof(val)))
         return -1;
-      if (strcmp(tok, "session") == 0)
+      if (strcmp(tok, "provider") == 0)
+        snprintf(provider, sizeof(provider), "%s", val);
+      else if (strcmp(tok, "session") == 0)
         snprintf(session, sizeof(session), "%s", val);
       else
         snprintf(view, sizeof(view), "%s", val);
@@ -9812,6 +9897,7 @@ int host_code_config_script(Host *h, char *rest, const char *session_forced) {
     if (kind[0])
       snprintf(fields + strlen(fields), sizeof(fields) - strlen(fields),
                ",\"kind\":\"%s\"", kind);
+    host_code_script_appended_opt(fields, sizeof(fields), "provider", provider);
     host_code_script_appended_opt(fields, sizeof(fields), "session", session);
     host_code_script_appended_opt(fields, sizeof(fields), "view", view);
     if (!host_send_window_request(h, "code-config", fields))
@@ -9829,12 +9915,13 @@ int host_code_config_script(Host *h, char *rest, const char *session_forced) {
     if (strcmp(action, "list") == 0) {
       printf("info host_code_config action=list kind=%s session=%s view=%s "
              "source=script mode=%s ok=1 response_ok=1 adapter=%s "
-             "adapter_id=%s agents=%d models=%d\n",
+             "adapter_id=%s agents=%d models=%d providers=%d\n",
              kind[0] ? kind : "all", session, view,
              host_command_mode_name(h),
              cc && cc->adapter ? cc->adapter : "",
              cc && cc->adapter_id ? cc->adapter_id : "",
-             cc ? cc->n_agents : 0, cc ? cc->n_models : 0);
+             cc ? cc->n_agents : 0, cc ? cc->n_models : 0,
+             cc ? cc->n_providers : 0);
     }
     else {
       printf("info host_code_config action=status session=%s view=%s "
@@ -11409,7 +11496,7 @@ static HostCmdResult host_cmd_code_set_model(Host *h, const char *arg) {
   }
   e = host_code_focused_session_entry(h);
   if (!e) {
-    printf("info host_code_config action=list kind=models source=%s mode=%s "
+    printf("info host_code_config action=list kind=providers source=%s mode=%s "
            "ok=0 response_ok=0 code=no_session reason=no_session "
            "no_mutation=1\n",
            source, host_command_mode_name(h));
@@ -11417,7 +11504,7 @@ static HostCmdResult host_cmd_code_set_model(Host *h, const char *arg) {
     return HOST_CMD_NOOP;
   }
   if (host_code_entry_subagent_lane(e)) {
-    printf("info host_code_config action=list kind=models session=%s "
+    printf("info host_code_config action=list kind=providers session=%s "
            "source=%s mode=%s ok=0 response_ok=0 code=subagent_lane "
            "reason=subagent_lane no_mutation=1\n",
            e->session_id, source, host_command_mode_name(h));

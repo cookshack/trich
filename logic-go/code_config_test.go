@@ -37,6 +37,31 @@ func TestCatalogCopyBoundsAndSanitize(t *testing.T) {
 		}
 	}
 
+	providers := []AdapterProviderInfo{
+		{ID: " openai\n", Name: "Open\x00AI"},
+		{ID: ""},
+		{ID: "openai", Name: "Duplicate"},
+	}
+	for i := 0; i < MaxOpenCodeProviders+5; i++ {
+		providers = append(providers, AdapterProviderInfo{
+			ID: fmt.Sprintf("provider-%02d", i), Name: strings.Repeat("p", 300),
+		})
+	}
+	gotProviders := CopyAdapterProviders(providers)
+
+	if len(gotProviders) != MaxOpenCodeProviders || gotProviders[0].ID != "openai" ||
+		gotProviders[0].Name != "OpenAI" || gotProviders[1].ID != "provider-00" {
+		t.Fatalf("providers copy mismatch: len=%d first=%+v second=%+v",
+			len(gotProviders), gotProviders[0], gotProviders[1])
+	}
+	for _, p := range gotProviders {
+		if p.ID == "" || len(p.ID) > MaxOpenCodeCatalogID ||
+			len(p.Name) > MaxOpenCodeCatalogName ||
+			strings.ContainsAny(p.ID+p.Name, "\n\r\t\x00\x01") {
+			t.Fatalf("provider not sanitized/bounded: %+v", p)
+		}
+	}
+
 	models := make([]AdapterModelInfo, 0, MaxOpenCodeModels+5)
 	models = append(models,
 		AdapterModelInfo{
@@ -137,6 +162,22 @@ func TestFixtureAdapterCatalogSwitchAndEvents(t *testing.T) {
 	if len(agents) != 4 || agents[0].ID != "build" || agents[1].ID != "planner" ||
 		agents[2].ID != "explore" || agents[2].Hidden == false {
 		t.Fatalf("fixture agents mismatch: %+v", agents)
+	}
+	providers, err := a.ListProviders()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(providers) != 2 || providers[0].ID != "openai" || providers[0].Name != "OpenAI" ||
+		providers[1].ID != "anthropic" || providers[1].Name != "Anthropic" {
+		t.Fatalf("fixture providers mismatch: %+v", providers)
+	}
+	providerModels, err := a.ListProviderModels("anthropic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(providerModels) != 1 || providerModels[0].ID != "claude-sonnet-4" ||
+		providerModels[0].ProviderID != "anthropic" {
+		t.Fatalf("fixture provider models mismatch: %+v", providerModels)
 	}
 	models, err := a.ListModels()
 	if err != nil {

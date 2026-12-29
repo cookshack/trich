@@ -22,6 +22,13 @@ func fixtureDefaultAgents() []AdapterAgentInfo {
 	}
 }
 
+func fixtureDefaultProviders() []AdapterProviderInfo {
+	return []AdapterProviderInfo{
+		{ID: "openai", Name: "OpenAI"},
+		{ID: "anthropic", Name: "Anthropic"},
+	}
+}
+
 func fixtureDefaultModels() []AdapterModelInfo {
 	return []AdapterModelInfo{
 		{ID: "gpt-5", ModelID: "gpt-5", ProviderID: "openai", Name: "GPT-5",
@@ -56,6 +63,7 @@ type fixtureAdapter struct {
 	created       map[string]bool
 	deleted       map[string]bool
 	agents        []AdapterAgentInfo
+	providers     []AdapterProviderInfo
 	models        []AdapterModelInfo
 	emit          func(OpenCodeEvent)
 	mu            sync.Mutex
@@ -107,7 +115,7 @@ func newFixtureAdapterWithOptions(path, name string, extraSessions []string) (*f
 	return &fixtureAdapter{
 		name: name, events: events, extraSessions: extra,
 		created: make(map[string]bool), deleted: make(map[string]bool),
-		agents: fixtureDefaultAgents(), models: fixtureDefaultModels(),
+		agents: fixtureDefaultAgents(), providers: fixtureDefaultProviders(), models: fixtureDefaultModels(),
 	}, nil
 }
 
@@ -395,6 +403,30 @@ func (a *fixtureAdapter) ListModels() ([]AdapterModelInfo, error) {
 	defer a.mu.Unlock()
 	a.calls++
 	return CopyAdapterModels(a.models), nil
+}
+
+func (a *fixtureAdapter) ListProviders() ([]AdapterProviderInfo, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.calls++
+	return CopyAdapterProviders(a.providers), nil
+}
+
+func (a *fixtureAdapter) ListProviderModels(providerID string) ([]AdapterModelInfo, error) {
+	providerID = SanitizeCatalogText(providerID, MaxOpenCodeCatalogID)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.calls++
+	if providerID == "" {
+		return []AdapterModelInfo{}, nil
+	}
+	out := make([]AdapterModelInfo, 0)
+	for _, m := range a.models {
+		if m.ProviderID == providerID {
+			out = append(out, m)
+		}
+	}
+	return CopyAdapterModelsLimit(out, MaxOpenCodeProviderModels), nil
 }
 
 func (a *fixtureAdapter) SwitchAgent(sessionID, agent string) (AdapterResult, error) {

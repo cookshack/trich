@@ -11,13 +11,17 @@ import (
 )
 
 const (
-	defaultOpenCodeAgent   = "build"
-	MaxOpenCodeAgents      = 64
-	MaxOpenCodeModels      = 256
-	MaxOpenCodeVariants    = 32
-	MaxOpenCodeCatalogID   = 128
-	MaxOpenCodeCatalogName = 160
-	MaxOpenCodeCatalogText = 512
+	defaultOpenCodeAgent = "build"
+	MaxOpenCodeAgents    = 64
+	MaxOpenCodeModels    = 256
+	MaxOpenCodeProviders = 64
+	// Provider-scoped lazy model lists carry one provider only (the picker
+	// fetches on provider selection), so they can keep a provider's full list.
+	MaxOpenCodeProviderModels = 512
+	MaxOpenCodeVariants       = 32
+	MaxOpenCodeCatalogID      = 128
+	MaxOpenCodeCatalogName    = 160
+	MaxOpenCodeCatalogText    = 512
 )
 
 type AdapterAgentInfo struct {
@@ -26,6 +30,11 @@ type AdapterAgentInfo struct {
 	Mode        string `json:"mode,omitempty"`
 	Description string `json:"description,omitempty"`
 	Hidden      bool   `json:"hidden,omitempty"`
+}
+
+type AdapterProviderInfo struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
 }
 
 type AdapterModelInfo struct {
@@ -84,6 +93,24 @@ func CopyAdapterAgents(in []AdapterAgentInfo) []AdapterAgentInfo {
 		a.Mode = SanitizeCatalogText(a.Mode, 32)
 		a.Description = SanitizeCatalogText(a.Description, MaxOpenCodeCatalogText)
 		out = append(out, a)
+	}
+	return out
+}
+
+func CopyAdapterProviders(in []AdapterProviderInfo) []AdapterProviderInfo {
+	out := make([]AdapterProviderInfo, 0, len(in))
+	seen := map[string]bool{}
+	for _, p := range in {
+		p.ID = SanitizeCatalogText(p.ID, MaxOpenCodeCatalogID)
+		if p.ID == "" || seen[p.ID] {
+			continue
+		}
+		seen[p.ID] = true
+		p.Name = SanitizeCatalogText(p.Name, MaxOpenCodeCatalogName)
+		out = append(out, p)
+		if len(out) >= MaxOpenCodeProviders {
+			break
+		}
 	}
 	return out
 }
@@ -194,6 +221,8 @@ type OpenCodeAdapter interface {
 	AnswerQuestion(sessionID, formID string, answer map[string]any, cancel bool) (AdapterResult, error)
 	ListAgents() ([]AdapterAgentInfo, error)
 	ListModels() ([]AdapterModelInfo, error)
+	ListProviders() ([]AdapterProviderInfo, error)
+	ListProviderModels(providerID string) ([]AdapterModelInfo, error)
 	SwitchAgent(sessionID, agent string) (AdapterResult, error)
 	SwitchModel(sessionID string, model AdapterModelRef) (AdapterResult, error)
 	CallCount() int

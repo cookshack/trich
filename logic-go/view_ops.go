@@ -3609,6 +3609,13 @@ func codeConfigErrorCode(err error, fallback string) string {
 	return "adapter_error"
 }
 
+func validationModelsForProvider(adapter OpenCodeAdapter, providerID string) ([]AdapterModelInfo, error) {
+	if providerID != "" {
+		return adapter.ListProviderModels(providerID)
+	}
+	return adapter.ListModels()
+}
+
 func (s *contextService) validateCodeModelSelectionWithLimit(adapter OpenCodeAdapter,
 	modelID, providerID, variant string) (AdapterModelRef, int64, string, string) {
 	modelID = SanitizeCatalogText(modelID, MaxOpenCodeCatalogID)
@@ -3617,7 +3624,7 @@ func (s *contextService) validateCodeModelSelectionWithLimit(adapter OpenCodeAda
 	if modelID == "" {
 		return AdapterModelRef{}, 0, "invalid_request", "model must be a non-empty string"
 	}
-	models, err := adapter.ListModels()
+	models, err := validationModelsForProvider(adapter, providerID)
 	if err != nil {
 		return AdapterModelRef{}, 0, codeConfigErrorCode(err, "adapter_error"), err.Error()
 	}
@@ -3681,11 +3688,28 @@ func (s *contextService) handleCodeConfigOp(req *JsonVal, id any, audit *auditMe
 				kind = *v
 			}
 		}
-		if kind != "all" && kind != "agents" && kind != "models" {
+		if kind != "all" && kind != "agents" && kind != "models" && kind != "providers" {
 			s.respondError(id, "invalid_request",
-				"code-config list kind must be agents, models, or all", audit,
+				"code-config list kind must be agents, models, providers, or all", audit,
 				map[string]any{"op": "code-config", "action": "list"})
 			return
+		}
+		providerFilter := ""
+		for _, key := range []string{"provider", "provider_id", "providerID"} {
+			if v, errMsg := optStringField(req, key); errMsg != "" {
+				s.respondError(id, "invalid_request", errMsg, audit,
+					map[string]any{"op": "code-config", "action": "list"})
+				return
+			} else if v != nil && *v != "" {
+				clean := SanitizeCatalogText(*v, MaxOpenCodeCatalogID)
+				if clean == "" {
+					s.respondError(id, "invalid_request",
+						"provider must be a non-empty string", audit,
+						map[string]any{"op": "code-config", "action": "list"})
+					return
+				}
+				providerFilter = clean
+			}
 		}
 		entry, rec, code, msg := s.resolveCodeConfigAdapter(req, "code-config")
 		if entry == nil {
@@ -3717,7 +3741,16 @@ func (s *contextService) handleCodeConfigOp(req *JsonVal, id any, audit *auditMe
 			fields["agents"] = agents
 		}
 		if kind == "all" || kind == "models" {
-			models, err := entry.Adapter.ListModels()
+			var models []AdapterModelInfo
+			var err error
+			if providerFilter != "" {
+				models, err = entry.Adapter.ListProviderModels(providerFilter)
+				if err == nil {
+					fields["provider"] = providerFilter
+				}
+			} else {
+				models, err = entry.Adapter.ListModels()
+			}
 			if err != nil {
 				s.respondError(id, codeConfigErrorCode(err, "adapter_error"),
 					err.Error(), audit, map[string]any{
@@ -3728,6 +3761,18 @@ func (s *contextService) handleCodeConfigOp(req *JsonVal, id any, audit *auditMe
 			}
 			s.rememberAdapterModelLimits(entry, models)
 			fields["models"] = models
+		}
+		if kind == "all" || kind == "providers" {
+			providers, err := entry.Adapter.ListProviders()
+			if err != nil {
+				s.respondError(id, codeConfigErrorCode(err, "adapter_error"),
+					err.Error(), audit, map[string]any{
+						"op": "code-config", "action": "list", "kind": kind,
+						"adapter": entry.displayName(), "adapter_id": entry.ID,
+					})
+				return
+			}
+			fields["providers"] = providers
 		}
 		s.respond(id, fields, audit)
 		return

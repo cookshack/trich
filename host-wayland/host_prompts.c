@@ -4275,6 +4275,8 @@ static void host_prompt_reset(Host *h) {
   h->code_picker_provider[0] = '\0';
   h->code_picker_session[0] = '\0';
   h->code_picker_view[0] = '\0';
+  h->code_picker_query_session[0] = '\0';
+  h->code_picker_query_view[0] = '\0';
   h->code_picker_current_agent[0] = '\0';
   h->code_picker_current_model[0] = '\0';
   h->code_picker_current_provider[0] = '\0';
@@ -9616,7 +9618,7 @@ static int host_prompt_open_model_picker(Host *h, const char *source,
     return 0;
   target = host_prompt_model_entry(h);
   if (!target) {
-    printf("info host_code_config action=list kind=models source=%s ok=0 "
+    printf("info host_code_config action=list kind=providers source=%s ok=0 "
            "response_ok=0 code=no_session reason=no_session no_mutation=1\n",
            source ? source : "prompt");
     fflush(stdout);
@@ -9800,28 +9802,36 @@ static int host_code_picker_submit(Host *h) {
     return 1;
   }
   if (h->code_picker_stage == 0) {
+    const char *code;
+    int i;
+    int seen;
+
     if (sel < 0 || sel >= h->code_provider_count)
       return 1;
     snprintf(h->code_picker_provider, sizeof(h->code_picker_provider), "%s",
-             h->code_providers[sel]);
+             h->code_providers[sel].id);
+    h->code_model_count = 0;
+    if (!host_code_picker_load_models(h, h->code_picker_query_session,
+                                      h->code_picker_query_view, "prompt")) {
+      code = service_client_last_code(h->svc);
+      host_prompt_error_log(h, code && code[0] ? code : "model_error");
+      h->redraw_needed = 1;
+      return 1;
+    }
     h->code_picker_stage = 1;
     h->code_picker_model_index = -1;
     h->code_picker_selection = 0;
-    {
-      int i;
-      int seen = 0;
-
-      for (i = 0; i < h->code_model_count; i++) {
-        if (strcmp(h->code_models[i].provider, h->code_picker_provider) != 0)
-          continue;
-        if (strcmp(h->code_models[i].id, h->code_picker_current_model) == 0 &&
-            strcmp(h->code_models[i].provider,
-                   h->code_picker_current_provider) == 0) {
-          h->code_picker_selection = seen;
-          break;
-        }
-        seen++;
+    seen = 0;
+    for (i = 0; i < h->code_model_count; i++) {
+      if (strcmp(h->code_models[i].provider, h->code_picker_provider) != 0)
+        continue;
+      if (strcmp(h->code_models[i].id, h->code_picker_current_model) == 0 &&
+          strcmp(h->code_models[i].provider,
+                 h->code_picker_current_provider) == 0) {
+        h->code_picker_selection = seen;
+        break;
       }
+      seen++;
     }
     h->code_picker_scroll = 0;
     host_code_picker_ensure_visible(h);
@@ -10106,7 +10116,7 @@ void host_code_picker_draw(Host *h, ShmBuffer *b) {
                          h->code_picker_current_agent) == 0;
     }
     else if (h->code_picker_stage == 0) {
-      current = strcmp(h->code_providers[idx],
+      current = strcmp(h->code_providers[idx].id,
                        h->code_picker_current_provider) == 0;
     }
     else if (h->code_picker_stage == 1) {

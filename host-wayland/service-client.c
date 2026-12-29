@@ -3682,6 +3682,11 @@ static void code_config_clear(ServiceCodeConfig *r) {
     free(r->agents[i].description);
   }
   free(r->agents);
+  for (i = 0; i < r->n_providers; i++) {
+    free(r->providers[i].id);
+    free(r->providers[i].name);
+  }
+  free(r->providers);
   for (i = 0; i < r->n_models; i++) {
     ServiceCodeModel *m = &r->models[i];
 
@@ -3789,18 +3794,19 @@ static void parse_code_config_response(ServiceCodeConfig *cc,
                                        const JVal *root, int ok) {
   const char *action = jstr(root, "action");
   const JVal *agents = jget(root, "agents");
+  const JVal *providers = jget(root, "providers");
   const JVal *models = jget(root, "models");
   int config_action = 0;
 
   code_config_clear(cc);
-  if (!action && !agents && !models)
+  if (!action && !agents && !providers && !models)
     return;
   if (action &&
       (strcmp(action, "list") == 0 || strcmp(action, "status") == 0 ||
        strcmp(action, "session.agent") == 0 ||
        strcmp(action, "session.model") == 0))
     config_action = 1;
-  if (!config_action && !agents && !models)
+  if (!config_action && !agents && !providers && !models)
     return;
   cc->present = 1;
   cc->ok = ok ? 1 : 0;
@@ -3833,6 +3839,26 @@ static void parse_code_config_response(ServiceCodeConfig *cc,
         a->mode = dup_json_str(it, "mode");
         a->description = dup_json_str(it, "description");
         a->hidden = jbool(it, "hidden", 0);
+      }
+    }
+  }
+  if (providers && providers->kind == J_ARR && providers->len > 0) {
+    int n = providers->len;
+    int i;
+
+    if (n > SERVICE_CLIENT_MAX_CODE_PROVIDERS)
+      n = SERVICE_CLIENT_MAX_CODE_PROVIDERS;
+    cc->providers = calloc((size_t)n, sizeof(ServiceCodeProvider));
+    if (cc->providers) {
+      cc->n_providers = n;
+      for (i = 0; i < n; i++) {
+        const JVal *it = providers->items[i];
+        ServiceCodeProvider *p = &cc->providers[i];
+
+        if (!it || it->kind != J_OBJ)
+          continue;
+        p->id = dup_json_str(it, "id");
+        p->name = dup_json_str(it, "name");
       }
     }
   }
@@ -3891,9 +3917,10 @@ static void parse_code_config_response(ServiceCodeConfig *cc,
     sc_log_escape(cc->variant ? cc->variant : "", vabuf, sizeof(vabuf));
     printf("info service_code_config action=%s ok=%d adapter=%s "
            "adapter_id=%s session=%s agent=%s model=%s provider=%s "
-           "variant=%s agents=%d models=%d\n",
+           "variant=%s agents=%d providers=%d models=%d\n",
            abuf, cc->ok, adbuf, cc->adapter_id ? cc->adapter_id : "",
-           sidbuf, agbuf, mobuf, prbuf, vabuf, cc->n_agents, cc->n_models);
+           sidbuf, agbuf, mobuf, prbuf, vabuf, cc->n_agents,
+           cc->n_providers, cc->n_models);
     fflush(stdout);
   }
 }

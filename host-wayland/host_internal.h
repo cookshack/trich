@@ -127,11 +127,11 @@
 
 #define HOST_CODE_AGENT_VIEW_CAP 160
 
-#define HOST_CODE_MODEL_CAP 128
+#define HOST_CODE_MODEL_CAP 512
 
 #define HOST_CODE_VARIANT_CAP 32
 
-#define HOST_CODE_PROVIDER_CAP 32
+#define HOST_CODE_PROVIDER_CAP 64
 
 #define HOST_CODE_ID_CAP 128
 
@@ -155,6 +155,11 @@ typedef struct {
   char variants[HOST_CODE_VARIANT_CAP][64];
   int n_variants;
 } HostCodeModelItem;
+
+typedef struct {
+  char id[HOST_CODE_ID_CAP];
+  char name[HOST_CODE_NAME_CAP];
+} HostCodeProviderItem;
 
 #define WINDOW_CTRL_W_LOGICAL 22
 
@@ -2713,7 +2718,7 @@ struct Host {
   int code_agent_count;
   HostCodeModelItem code_models[HOST_CODE_MODEL_CAP];
   int code_model_count;
-  char code_providers[HOST_CODE_PROVIDER_CAP][HOST_CODE_ID_CAP];
+  HostCodeProviderItem code_providers[HOST_CODE_PROVIDER_CAP];
   int code_provider_count;
   int code_picker_stage;
   int code_picker_selection;
@@ -2722,6 +2727,8 @@ struct Host {
   char code_picker_provider[HOST_CODE_ID_CAP];
   char code_picker_session[160];
   char code_picker_view[96];
+  char code_picker_query_session[160];
+  char code_picker_query_view[96];
   int code_picker_code_new;
   char code_picker_current_agent[HOST_CODE_ID_CAP];
   char code_picker_current_model[HOST_CODE_ID_CAP];
@@ -4592,6 +4599,8 @@ int host_code_apply_model(Host *h, const char *provider, const char *model,
                           const char *variant, const char *session,
                           const char *source);
 void host_code_picker_open_agent(Host *h, const ServiceViewEntry *e,
+                                 const char *source);
+int host_code_picker_load_models(Host *h, const char *session, const char *view,
                                  const char *source);
 void host_code_picker_open_model(Host *h, const ServiceViewEntry *e,
                                  const char *source);
