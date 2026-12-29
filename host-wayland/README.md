@@ -741,7 +741,11 @@ Options:
   active-state line per view update, `service_dev_session`/`service_dev_external`
   lines only when session state changes, `service_dev_attention` lines only when
   attention changes, plus `info redraw` and windowed `service_render` timing
-  lines (`ms scene_ms draw_ms log_ms`). Suppresses the verbose per-update
+  lines (`ms scene_ms draw_ms prep_ms fill_ms pane_ms ui_ms log_ms`). Background
+  service view updates are skipped while a host-owned full-pane modal/utility
+  view (describe-key/ascii/calendar/cuts/options/man/describe/about/test-buf)
+  is active, since its visible content cannot change from a service update.
+  Suppresses the verbose per-update
   `service_view` full snapshot dump and per-frame modeline/gutter/status/assist
   logs.
 - `--quiet-log` — strict quiet hot logging for bench/tests: suppresses

@@ -2,6 +2,9 @@
  * Split mechanically from wayland-host.c; behavior preserved. */
 #include "host_internal.h"
 #include "palette/palette_data.h"
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 /* File-local forward declarations. */
 static void host_man_draw_pane(Host *h, ShmBuffer *b,
@@ -277,6 +280,61 @@ static HostColor host_ts_class_color(const Host *h, int cls) {
 }
 
 
+/* Fill one row span with a 32-bit pixel. The old scalar per-pixel loop took
+ * ~6-17 ms for a full 3840x2110 frame at scale 2; full background fill
+ * dominated the whole render budget. x86 `rep stosl` uses the CPU fast-string
+ * path (~2x faster than a scalar/wide C loop here); other targets fall back
+ * to the scalar loop. */
+static void fill_row32(uint32_t *row, int x0, int x1, uint32_t px) {
+  int x = x0;
+
+  if (x >= x1)
+    return;
+#if defined(__i386__) || defined(__x86_64__)
+  {
+    uint32_t *d = row + x0;
+    size_t n = (size_t)(x1 - x0);
+
+    __asm__ volatile("rep stosl"
+                     : "+D"(d), "+c"(n)
+                     : "a"(px)
+                     : "memory");
+  }
+#else
+  for (; x < x1; x++)
+    row[x] = px;
+#endif
+}
+
+
+#if defined(__SSE2__)
+/* Streaming fill for very large clears (full 3840x2110 frame = 32 MB): avoids
+ * the read-for-ownership traffic of normal stores (~2x faster than C/rep
+ * stores here). Small fills stay in cache with fill_row32. Caller must issue
+ * one _mm_sfence() after all streaming rows complete. */
+static void fill_row32_nt(uint32_t *row, int x0, int x1, uint32_t px) {
+  __m128i v = _mm_set1_epi32((int)px);
+  int x = x0;
+
+  while (x < x1 && (((uintptr_t)(row + x)) & 15u) != 0)
+    row[x++] = px;
+  while (x + 16 <= x1) {
+    _mm_stream_si128((__m128i *)(row + x), v);
+    _mm_stream_si128((__m128i *)(row + x + 4), v);
+    _mm_stream_si128((__m128i *)(row + x + 8), v);
+    _mm_stream_si128((__m128i *)(row + x + 12), v);
+    x += 16;
+  }
+  while (x + 4 <= x1) {
+    _mm_stream_si128((__m128i *)(row + x), v);
+    x += 4;
+  }
+  while (x < x1)
+    row[x++] = px;
+}
+#endif
+
+
 static void fill_pixels32(ShmBuffer *b, int x0, int y0, int x1, int y1,
                           unsigned char bb, unsigned char gg,
                           unsigned char rr) {
@@ -286,7 +344,6 @@ static void fill_pixels32(ShmBuffer *b, int x0, int y0, int x1, int y1,
   int Y0 = y0 < 0 ? 0 : y0;
   int X1 = x1 > b->w ? b->w : x1;
   int Y1 = y1 > b->h ? b->h : y1;
-  int x;
   int y;
   int bi;
 
@@ -296,25 +353,49 @@ static void fill_pixels32(ShmBuffer *b, int x0, int y0, int x1, int y1,
   p[3] = 0xff;
   if (X1 <= X0 || Y1 <= Y0)
     return;
-  if (b->clip_active) {
-    for (bi = 0; bi < b->n_clip; bi++) {
-      int a = Y0 > b->clip_y0[bi] ? Y0 : b->clip_y0[bi];
-      int z = Y1 < b->clip_y1[bi] ? Y1 : b->clip_y1[bi];
+  {
+    size_t bytes = (size_t)(X1 - X0) * (size_t)(Y1 - Y0) * sizeof(uint32_t);
+    int use_nt = 0;
 
-      for (y = a; y < z; y++) {
-        uint32_t *row = (uint32_t *)(b->data + (size_t)y * b->stride);
+#if defined(__SSE2__)
+    use_nt = bytes >= (4u << 20);
+#endif
+    if (b->clip_active) {
+      for (bi = 0; bi < b->n_clip; bi++) {
+        int a = Y0 > b->clip_y0[bi] ? Y0 : b->clip_y0[bi];
+        int z = Y1 < b->clip_y1[bi] ? Y1 : b->clip_y1[bi];
 
-        for (x = X0; x < X1; x++)
-          row[x] = px;
+        for (y = a; y < z; y++) {
+          uint32_t *row = (uint32_t *)(b->data + (size_t)y * b->stride);
+
+#if defined(__SSE2__)
+          if (use_nt)
+            fill_row32_nt(row, X0, X1, px);
+          else
+#endif
+            fill_row32(row, X0, X1, px);
+        }
       }
+#if defined(__SSE2__)
+      if (use_nt)
+        _mm_sfence();
+#endif
+      return;
     }
-    return;
-  }
-  for (y = Y0; y < Y1; y++) {
-    uint32_t *row = (uint32_t *)(b->data + (size_t)y * b->stride);
+    for (y = Y0; y < Y1; y++) {
+      uint32_t *row = (uint32_t *)(b->data + (size_t)y * b->stride);
 
-    for (x = X0; x < X1; x++)
-      row[x] = px;
+#if defined(__SSE2__)
+      if (use_nt)
+        fill_row32_nt(row, X0, X1, px);
+      else
+#endif
+        fill_row32(row, X0, X1, px);
+    }
+#if defined(__SSE2__)
+    if (use_nt)
+      _mm_sfence();
+#endif
   }
 }
 
@@ -18880,6 +18961,52 @@ static int host_partial_redraw_allowed(const Host *h) {
   return host_prompt_partial_supported(h);
 }
 
+/* Host-owned modal/overlay views that fully replace the active pane content
+ * and depend only on host state (never on the service view). A service view
+ * update arriving while one of these is open cannot change what is visible,
+ * so skip the redraw instead of repainting the whole 4K frame for every
+ * background agent update. Service-derived builtins (buffers/code-sessions/
+ * search/samples), prompts, messages/shrug/echo and other overlays stay
+ * conservative (redraw on view updates). */
+static int host_modal_skip_safe(const Host *h) {
+  int safe = 0;
+
+  if (!h || h->host_prompt_active)
+    return 0;
+  if (h->host_shrug_active || h->host_echo_kind != HOST_ECHO_NONE)
+    return 0;
+  if (host_messages_active(h))
+    return 0;
+  if (h->options.active)
+    safe = 1;
+  if (host_utility_on_active_pane(h)) {
+    if (!host_utility_modal_active(h))
+      return 0;
+    safe = 1;
+  }
+  if (h->man.active) {
+    if (!host_man_active(h))
+      return 0;
+    safe = 1;
+  }
+  if (h->special.active && !host_vc_active(h) && !host_docker_active(h)) {
+    switch (h->special.kind) {
+    case HOST_SPECIAL_VIEW_DESCRIBE:
+    case HOST_SPECIAL_VIEW_ABOUT:
+    case HOST_SPECIAL_VIEW_DESCRIBE_COMMAND:
+    case HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS:
+    case HOST_SPECIAL_VIEW_OPTIONS:
+    case HOST_SPECIAL_VIEW_MAN:
+    case HOST_SPECIAL_VIEW_TEST_BUF:
+      safe = 1;
+      break;
+    default:
+      return 0;
+    }
+  }
+  return safe;
+}
+
 /* Conservative fingerprint of the prompt overlay state. Mixed into every
  * row hash: when the prompt is unchanged (for example while agent stream
  * updates redraw only changed pane rows), partial redraw stays enabled; any
@@ -19052,8 +19179,16 @@ uint64_t host_view_visual_hash(const Host *h) {
   int s = h && h->scale > 0 ? h->scale : 1;
   int W = h && h->width > 0 ? h->width * s : 0;
 
-  if (!h || !h->svc || !host_partial_redraw_allowed(h))
+  if (!h || !h->svc)
     return 0;
+  if (!host_partial_redraw_allowed(h)) {
+    /* Host-owned modal views: a stable nonzero fingerprint lets the caller
+     * skip service-update redraws; changed modal state is redrawn by the host
+     * event path, and non-safe modal kinds keep returning 0 (full redraw). */
+    if (host_modal_skip_safe(h))
+      return 0x484f53544d4f4441ULL;
+    return 0;
+  }
   v = service_client_view(h->svc);
   if (!v)
     return 0;
@@ -20915,7 +21050,12 @@ void render_buffer(Host *h, ShmBuffer *b) {
   double log_t0 = 0.0;
   double scene_ms = 0.0;
   double draw_ms = 0.0;
+  double prep_ms = 0.0;
+  double fill_ms = 0.0;
+  double pane_ms = 0.0;
+  double ui_ms = 0.0;
   double log_ms = 0.0;
+  double sub_t0 = 0.0;
   ShmBuffer *cb = &h->canvas;
   int row_h = h->line_h > 0 ? h->line_h : 1;
   int grid_rows = 0;
@@ -21037,8 +21177,12 @@ void render_buffer(Host *h, ShmBuffer *b) {
   host_syntax_pass_begin(h);
   host_ts_prepare(h);
   host_visual_frame_begin(h, cb->w, cb->h);
+  prep_ms = now_ms() - draw_t0;
+  sub_t0 = now_ms();
   fill_pixels32(cb, 0, 0, cb->w, cb->h, pal->background.b,
                 pal->background.g, pal->background.r);
+  fill_ms = now_ms() - sub_t0;
+  sub_t0 = now_ms();
   if (sv && sv->n_panes > 0) {
     draw_service_panes(h, cb);
   }
@@ -21233,6 +21377,8 @@ void render_buffer(Host *h, ShmBuffer *b) {
     h->content_top = saved_content_top;
     h->vis_rows = saved_vis_rows;
   }
+  pane_ms = now_ms() - sub_t0;
+  sub_t0 = now_ms();
   host_assist_draw(h, cb);
   host_search_bar_draw_bar(h, cb);
   if (host_prompt_panel_kind(h))
@@ -21280,6 +21426,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
   host_context_menu_draw(h, cb);
   host_visual_draw_selection(h, cb);
   host_visual_frame_end(h);
+  ui_ms = now_ms() - sub_t0;
   draw_ms = now_ms() - draw_t0;
   log_t0 = now_ms();
   if (h->opt.quiet_log == 0 && h->opt.dev_log == 0) {
@@ -21294,9 +21441,11 @@ void render_buffer(Host *h, ShmBuffer *b) {
   log_ms = now_ms() - log_t0;
   if (h->windowed_on && h->opt.quiet_log == 0) {
     printf("info service_render missing=%d payload=%zu ms=%.3f "
-           "scene_ms=%.3f draw_ms=%.3f log_ms=%.3f\n",
+           "scene_ms=%.3f draw_ms=%.3f prep_ms=%.3f fill_ms=%.3f "
+           "pane_ms=%.3f ui_ms=%.3f log_ms=%.3f\n",
            h->window_missing_rows, h->window_render_payload,
-           now_ms() - render_t0, scene_ms, draw_ms, log_ms);
+           now_ms() - render_t0, scene_ms, draw_ms, prep_ms, fill_ms, pane_ms,
+           ui_ms, log_ms);
   }
   host_syntax_pass_end(h);
   if (cb == &h->canvas) {
