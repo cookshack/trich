@@ -1610,6 +1610,163 @@ void host_vc_modeline_label(const Host *h, const ServicePane *p, char *out,
   }
 }
 
+static int host_vc_hunk_for_cursor(const Host *h, int line);
+
+static int host_vc_log_selectable_commit(const Host *h, int row) {
+  const ServiceVcResult *r = h ? &h->vc.result : NULL;
+  const ServiceVcLogLine *ll;
+
+  if (!r || !r->ok || strcmp(r->action, "log") != 0 || row < 0)
+    return -1;
+  if (r->n_log_lines > 0) {
+    if (row >= r->n_log_lines)
+      return -1;
+    ll = &r->log_lines[row];
+    if (ll->commit < 0 || ll->commit >= r->n_commits)
+      return -1;
+    if (ll->kind[0] && strcmp(ll->kind, "commit-hash") != 0 &&
+        strcmp(ll->kind, "oneline") != 0)
+      return -1;
+    return ll->commit;
+  }
+  if (row < r->n_commits)
+    return row;
+  return -1;
+}
+
+static int host_vc_log_row_commit(const Host *h, int row) {
+  const ServiceVcResult *r = h ? &h->vc.result : NULL;
+  int c;
+
+  c = host_vc_log_selectable_commit(h, row);
+  if (c >= 0 || !r || !r->ok || strcmp(r->action, "log") != 0 || row < 0)
+    return c;
+  if (r->n_log_lines > 0) {
+    if (row < r->n_log_lines) {
+      c = r->log_lines[row].commit;
+      if (c >= 0 && c < r->n_commits)
+        return c;
+    }
+    return -1;
+  }
+  if (row < r->n_commits)
+    return row;
+  return -1;
+}
+
+static int host_vc_log_commit_visible(const Host *h, int commit, int top,
+                                      int bottom) {
+  const ServiceVcResult *r = h ? &h->vc.result : NULL;
+  int i;
+  int start = -1;
+  int end = -1;
+
+  if (!r || !r->ok || strcmp(r->action, "log") != 0 || commit < 0)
+    return 0;
+  if (r->n_log_lines > 0) {
+    for (i = 0; i < r->n_log_lines; i++) {
+      if (r->log_lines[i].commit == commit) {
+        if (start < 0)
+          start = i;
+        end = i;
+      }
+    }
+  }
+  else if (commit < r->n_commits) {
+    start = commit;
+    end = commit;
+  }
+  if (start < 0)
+    return 0;
+  return end >= top && start <= bottom;
+}
+
+/* Keep the selected line/commit inside the viewport after a scroll so the
+ * next n/p/selection move continues from what is visible instead of jumping
+ * back to an off-screen selection. Mirrors the shared list-view scroll rule
+ * (selection clamps into the visible rows) for VC log/patch/list views. */
+static void host_vc_scroll_selection_sync(Host *h) {
+  const ServiceVcResult *r = h ? &h->vc.result : NULL;
+  int rows;
+  int top;
+  int bottom;
+  int body;
+
+  if (!h || !r || !r->ok || !h->vc.have_result)
+    return;
+  rows = host_vc_page_rows(h);
+  if (rows < 1)
+    rows = 1;
+  top = h->vc.scroll_top;
+  body = host_vc_body_lines(h);
+  bottom = top + rows - 1;
+  if (body > 0 && bottom >= body)
+    bottom = body - 1;
+  if (bottom < top)
+    bottom = top;
+  if (strcmp(r->action, "log") == 0) {
+    int count = r->n_commits;
+    int anchor;
+    int found = -1;
+    int i;
+
+    if (count <= 0)
+      return;
+    if (host_vc_log_commit_visible(h, h->vc.log_index, top, bottom))
+      return;
+    anchor = host_vc_log_line_for_commit(h, h->vc.log_index);
+    if (anchor < top) {
+      for (i = top; i <= bottom; i++) {
+        found = host_vc_log_selectable_commit(h, i);
+        if (found >= 0)
+          break;
+      }
+      if (found < 0) {
+        for (i = top; i <= bottom; i++) {
+          found = host_vc_log_row_commit(h, i);
+          if (found >= 0)
+            break;
+        }
+      }
+    }
+    else {
+      for (i = bottom; i >= top; i--) {
+        found = host_vc_log_selectable_commit(h, i);
+        if (found >= 0)
+          break;
+      }
+      if (found < 0) {
+        for (i = bottom; i >= top; i--) {
+          found = host_vc_log_row_commit(h, i);
+          if (found >= 0)
+            break;
+        }
+      }
+    }
+    if (found < 0)
+      found = h->vc.log_index;
+    if (found >= count)
+      found = count - 1;
+    if (found < 0)
+      found = 0;
+    h->vc.log_index = found;
+    return;
+  }
+  if (r->n_lines > 0 && (host_vc_is_patch_result(r) ||
+                          host_vc_is_lines_result(r))) {
+    if (h->vc.cursor_line < top)
+      h->vc.cursor_line = top;
+    else if (h->vc.cursor_line > bottom)
+      h->vc.cursor_line = bottom;
+    if (h->vc.cursor_line < 0)
+      h->vc.cursor_line = 0;
+    if (h->vc.cursor_line >= r->n_lines)
+      h->vc.cursor_line = r->n_lines - 1;
+    if (host_vc_is_patch_result(r))
+      h->vc.hunk_index = host_vc_hunk_for_cursor(h, h->vc.cursor_line);
+  }
+}
+
 static void host_vc_scroll_sync(Host *h, const char *source) {
   if (!h || !h->svc || !host_vc_active(h))
     return;
@@ -1630,11 +1787,14 @@ void host_vc_scroll_to(Host *h, int top, const char *action,
   if (top > max_top)
     top = max_top;
   h->vc.scroll_top = top;
+  host_vc_scroll_selection_sync(h);
   host_vc_scroll_sync(h, source);
   printf("info vc_scroll action=%s delta=%d line_index=%d max_line=%d "
-         "line_count=%d rows=%d source=%s\n",
+         "line_count=%d rows=%d log_index=%d cursor_line=%d hunk_index=%d "
+         "source=%s\n",
          action ? action : "move", delta, h->vc.scroll_top, max_top, lines,
-         rows, source ? source : "");
+         rows, h->vc.log_index, h->vc.cursor_line, h->vc.hunk_index,
+         source ? source : "");
   fflush(stdout);
   host_vc_note_dirty(h);
 }

@@ -5097,6 +5097,9 @@ The pane modeline renders the VC title/status text (`VC: equal  N files  hunk
 X/Y  lines A-B of M` / `VC: equal branch ...` / `VC: show ...` / `VC: diff ...
 ` / `VC: status <branch>  N changed` / `VC: log [one-line]  N commits [
 (search)] [ (truncated)]`); there is no second in-content title/header row.
+Page/wheel/scrollbar scrolling keeps the selected hunk/line/commit inside the
+visible viewport (clamping/advancing the selection with the scroll) so `n`/`p`
+and list actions continue from the visible selection instead of jumping back.
 Content renders colorized diff add/del/context/header rows and highlighted log
 rows (hash/one-line hash in the comment/accent color and clickable, refs in
 constant yellow, author in type blue, date in keyword cyan, subject emphasis,

@@ -469,6 +469,21 @@ has(/^info vc_cursor action=down .* source=key$/, 'Down cursor move')
 has(/^info vc_cursor action=up .* source=key$/, 'Up cursor move')
 has(/^info vc_scroll action=top .* source=key$/, 'Home top')
 has(/^info vc_scroll action=bottom .* source=key$/, 'End bottom')
+// Scrolling/clamping keeps the selected patch line inside the viewport so
+// subsequent cursor/hunk navigation continues from the visible selection.
+{
+  const patchScrolls = lines.filter(l => /^info vc_scroll action=(page-down|page-up|top|bottom) .*line_count=39 /.test(l))
+  if (!patchScrolls.length) fail('missing patch vc_scroll lines')
+  for (const l of patchScrolls) {
+    const m = l.match(/line_index=(\d+) .* rows=(\d+) .* cursor_line=(-?\d+) /)
+    if (!m) fail('patch vc_scroll missing selection fields: ' + l)
+    const top = Number(m[1])
+    const rows = Number(m[2])
+    const cursor = Number(m[3])
+    if (cursor < top || cursor >= top + rows)
+      fail('patch scroll left selection outside viewport: ' + l)
+  }
+}
 // Pointer cursor/click hit-testing.
 has(/^info host_cursor kind=pointer .* source=probe /, 'pointer cursor over hunk')
 has(/^info host_cursor kind=default .* source=probe /, 'default cursor over non-hunk first body line')

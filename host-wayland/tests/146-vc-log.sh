@@ -299,7 +299,28 @@ key Escape
 vc open log 7
 vc wait 5000
 vc status
+key Page_Down
+vc status
+key n
+key p
+key Page_Up
+vc status
+key n
+key p
 vc scroll bottom
+key Page_Up
+vc status
+key n
+key p
+command run vc log one-line
+vc wait 5000
+vc status
+key Page_Down
+vc status
+key n
+key p
+key Page_Up
+vc status
 key Escape
 vc status
 describe-key open
@@ -399,6 +420,17 @@ hasAll(/^info vc_hunk action=next index=1 count=55 /, 'log next commit')
 hasAll(/^info vc_hunk action=prev index=0 count=55 /, 'log prev commit')
 has(/^info vc_hunk action=next index=1 count=55 .* log_index=1 .*source=key$/, 'n/Tab next log commit')
 has(/^info vc_hunk action=prev index=0 count=55 .* log_index=0 .*source=key$/, 'p/C-Tab prev log commit')
+// Scrolling moves the selected commit into the new viewport so the next
+// n/p continues from the visible selection instead of jumping back.
+has(/^info vc_scroll action=page-down delta=18 line_index=18 max_line=26 line_count=44 rows=18 log_index=3 /, 'full log Page_Down moves selection')
+has(/^info vc_hunk action=next index=4 count=7 line=18 open_line=0 log_index=4 row=25 source=key$/, 'full log Page_Down then n next commit')
+has(/^info vc_hunk action=prev index=3 count=7 line=18 open_line=0 log_index=3 row=19 source=key$/, 'full log Page_Down then p prev commit')
+has(/^info vc_scroll action=page-up delta=-18 line_index=0 max_line=26 line_count=44 rows=18 log_index=2 /, 'full log Page_Up moves selection')
+has(/^info vc_scroll action=page-up delta=-18 line_index=8 max_line=26 line_count=44 rows=18 log_index=4 /, 'full log bottom then Page_Up moves selection')
+has(/^info vc_scroll action=page-down delta=18 line_index=18 max_line=37 line_count=55 rows=18 log_index=18 /, 'one-line log Page_Down moves selection')
+has(/^info vc_hunk action=next index=19 count=55 line=18 open_line=0 log_index=19 row=19 source=key$/, 'one-line Page_Down then n next commit')
+has(/^info vc_hunk action=prev index=18 count=55 line=18 open_line=0 log_index=18 row=18 source=key$/, 'one-line Page_Down then p prev commit')
+has(/^info vc_scroll action=page-up delta=-18 line_index=0 max_line=37 line_count=55 rows=18 log_index=17 /, 'one-line log Page_Up moves selection')
 // Open commit patch read-only via =/e/Enter/click and < / > log stepping.
 has(/^info vc_commit action=open ok=1 index=0 count=55 source=key$/, '= open selected commit')
 has(/^info vc_commit action=open ok=1 index=0 count=55 source=pointer$/, 'hash click open selected commit')
