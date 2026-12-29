@@ -7423,7 +7423,7 @@ context's live `domain.sessions` rows plus closed-session history rows
 (`closed:true`, from the service's non-secret catalog while the browser is
 open); all rows are shown by default (`c` or `toggle-closed` hides/shows closed
 history, `t` toggles subagents/subsessions), with a fixed header row and aligned
-**ID / TITLE / FIRST MESSAGE / LATEST MESSAGE** columns (no pipe/arrow
+**ID / FIRST MESSAGE / LATEST MESSAGE** columns (the session title column is omitted because it duplicates the first message; rows without a first message fall back to the title) (no pipe/arrow
 separators, duplicate first/latest collapsed, row markers: `*` current active session, `+` another
 open session, `-` dim closed history row, selected-row background, syntax
 accent for agent/match highlight), plus selection/scroll,

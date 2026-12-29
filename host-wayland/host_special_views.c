@@ -13079,12 +13079,10 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
   int body_rows;
   int avail_cols;
   int id_w;
-  int title_w;
   int msg_w;
   double cell_w;
   double pad_x;
   double id_x;
-  double title_x;
   double first_x;
   double last_x;
   double right_x;
@@ -13108,19 +13106,13 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
   if (avail_cols < 40)
     avail_cols = 40;
   id_w = 9;
-  title_w = avail_cols / 5;
-  if (title_w < 12)
-    title_w = 12;
-  if (title_w > 24)
-    title_w = 24;
-  msg_w = (avail_cols - id_w - title_w - 8) / 2;
+  msg_w = (avail_cols - id_w - 6) / 2;
   if (msg_w < 10)
     msg_w = 10;
-  if (msg_w > 48)
-    msg_w = 48;
+  if (msg_w > 64)
+    msg_w = 64;
   id_x = pad_x + 2.0 * cell_w;
-  title_x = id_x + (double)(id_w + 2) * cell_w;
-  first_x = title_x + (double)(title_w + 2) * cell_w;
+  first_x = id_x + (double)(id_w + 2) * cell_w;
   last_x = first_x + (double)(msg_w + 2) * cell_w;
   body_rows = content_rows > 1 ? content_rows - 1 : 0;
   /* Header row with a filled band and column labels (Bred-like grid). */
@@ -13130,10 +13122,7 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
     double hb = (double)content_y0 + (double)h->ascent_px;
 
     draw_text_run(h, b, "ID", 2, id_x, hb, (int)id_x, content_y0,
-                  (int)(title_x - cell_w), content_y0 + h->line_h,
-                  pal->text_emph, 0);
-    draw_text_run(h, b, "TITLE", 5, title_x, hb, (int)title_x,
-                  content_y0, (int)(first_x - cell_w), content_y0 + h->line_h,
+                  (int)(first_x - cell_w), content_y0 + h->line_h,
                   pal->text_emph, 0);
     draw_text_run(h, b, "FIRST MESSAGE", 13, first_x, hb, (int)first_x,
                   content_y0, (int)(last_x - cell_w), content_y0 + h->line_h,
@@ -13161,12 +13150,9 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
     const char *sid;
     const char *first;
     const char *last;
-    const char *agent;
     double baseline;
-    HostColor title_fg;
     HostColor msg_fg;
     int selected;
-    int depth;
     int row_pad_y = 2 * s;
 
     if (idx < 0 || idx >= count)
@@ -13180,12 +13166,8 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
     sid = rows[idx].id;
     if (strncmp(sid, "ses_", 4) == 0)
       sid += 4;
-    title_fg = selected || rows[idx].current ? pal->text_emph
-              : (rows[idx].closed ? pal->text_dim : pal->text_primary);
     msg_fg = selected ? pal->text_emph
              : (rows[idx].closed ? pal->text_dim : pal->text_primary);
-    depth = rows[idx].depth;
-    agent = rows[idx].agent[0] ? rows[idx].agent : "";
     if (rows[idx].current)
       draw_text_run(h, b, "*", 1, pad_x, baseline, (int)pad_x,
                     content_y0 + h->line_h, (int)id_x, content_bottom,
@@ -13203,33 +13185,8 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
                                  selected ? pal->text_emph : pal->text_dim,
                                  pal->syntax[SYN_KEYWORD],
                                  h->code_sessions.filter);
-    if (depth > 0 && agent[0]) {
-      char atagent[80];
-      double ax = title_x;
-      double aw;
-
-      snprintf(atagent, sizeof(atagent), "@%s ", agent);
-      aw = (double)display_width_segment(atagent, strlen(atagent), NULL) *
-           cell_w;
-      if (aw > (double)title_w * cell_w * 0.6)
-        aw = (double)title_w * cell_w * 0.6;
-      draw_text_run(h, b, atagent, strlen(atagent), ax, baseline,
-                    (int)ax, row_y, (int)(title_x + aw), row_y + h->line_h,
-                    pal->syntax[SYN_KEYWORD], 0);
-      host_code_sessions_draw_cell(h, b, rows[idx].title, ax + aw,
-                                   (double)title_w * cell_w - aw, baseline,
-                                   row_y, row_y + h->line_h, title_fg,
-                                   pal->syntax[SYN_KEYWORD],
-                                   h->code_sessions.filter);
-    }
-    else {
-      host_code_sessions_draw_cell(h, b, rows[idx].title, title_x,
-                                   (double)title_w * cell_w, baseline,
-                                   row_y, row_y + h->line_h, title_fg,
-                                   pal->syntax[SYN_KEYWORD],
-                                   h->code_sessions.filter);
-    }
-    first = rows[idx].first_message;
+    first = rows[idx].first_message[0] ? rows[idx].first_message
+                                       : rows[idx].title;
     last = rows[idx].last_message;
     host_code_sessions_draw_cell(h, b, first, first_x,
                                  (double)msg_w * cell_w, baseline, row_y,
