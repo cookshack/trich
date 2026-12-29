@@ -9017,7 +9017,7 @@ int host_service_shortcut(Host *h, const char *seq) {
   if (strcmp(seq, "C-x g") == 0) {
     return host_send_window_request(h, "attention", "\"action\":\"next\"");
   }
-  if (strcmp(seq, "C-x h") == 0) {
+  if (strcmp(seq, "C-x G") == 0) {
     return host_send_window_request(h, "attention", "\"action\":\"prev\"");
   }
   if (strcmp(seq, "C-x d") == 0 || strcmp(seq, "C-x C-d") == 0) {
@@ -9047,12 +9047,6 @@ int host_service_shortcut(Host *h, const char *seq) {
   if (strcmp(seq, "C-x b") == 0) {
     (void)host_buffers_open_switch(h, "key");
     return 1;
-  }
-  if (strcmp(seq, "C-x [") == 0) {
-    return host_send_window_request(h, "history", "\"action\":\"back\"");
-  }
-  if (strcmp(seq, "C-x ]") == 0) {
-    return host_send_window_request(h, "history", "\"action\":\"forward\"");
   }
   if (strcmp(seq, "C-x j") == 0)
     return host_session_cycle(h, 1, "next");
@@ -11136,6 +11130,42 @@ static HostCmdResult host_cmd_buffer_edge(Host *h, const char *arg) {
   if (!h->core)
     return HOST_CMD_CONTEXT;
   return host_apply_command(h, name, NULL) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_page(Host *h, const char *arg) {
+  const char *name = arg && strcmp(arg, "backward") == 0
+                         ? "page backward"
+                         : "page forward";
+  const ServiceViewEntry *e;
+
+  if (h->svc) {
+    e = host_focused_entry(h);
+    if (!host_entry_is_text_editable(e))
+      return HOST_CMD_CONTEXT;
+    return host_apply_command(h, name, NULL) ? HOST_CMD_OK : HOST_CMD_FAILED;
+  }
+  if (!h->core)
+    return HOST_CMD_CONTEXT;
+  return host_apply_command(h, name, NULL) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_select_all(Host *h, const char *arg) {
+  const ServiceViewEntry *e;
+
+  (void)arg;
+  if (h->svc) {
+    e = host_focused_entry(h);
+    if (!host_entry_is_text_editable(e))
+      return HOST_CMD_CONTEXT;
+    return host_apply_command(h, "select all", NULL) ? HOST_CMD_OK
+                                                     : HOST_CMD_FAILED;
+  }
+  if (!h->core)
+    return HOST_CMD_CONTEXT;
+  return host_apply_command(h, "select all", NULL) ? HOST_CMD_OK
+                                                   : HOST_CMD_FAILED;
 }
 
 
@@ -15025,7 +15055,7 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_apt_open, "other", HOST_SURF_APT_CONTENTS },
   { "attention next", "Focus next pending attention", "C-x g",
     HOST_CTX_SERVICE, host_cmd_attention_cycle, "next", HOST_SURF_ALL },
-  { "attention prev", "Focus previous pending attention", "C-x h",
+  { "attention prev", "Focus previous pending attention", "C-x G",
     HOST_CTX_SERVICE, host_cmd_attention_cycle, "prev", HOST_SURF_ALL },
   { "attention show", "Show attention overlay", "C-x a", HOST_CTX_SERVICE,
     host_cmd_attention_show, NULL, HOST_SURF_ALL },
@@ -15043,6 +15073,15 @@ static const HostCommand host_commands[] = {
     host_cmd_buffer_edge, "end", HOST_SURF_ALL },
   { "buffer start", "Move to start of focused buffer/view", "A-<",
     HOST_CTX_BOTH, host_cmd_buffer_edge, "start", HOST_SURF_ALL },
+  { "page backward", "Move to the previous form-feed page", "C-x [",
+    HOST_CTX_BOTH, host_cmd_page, "backward",
+    (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
+  { "page forward", "Move to the next form-feed page", "C-x ]",
+    HOST_CTX_BOTH, host_cmd_page, "forward",
+    (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
+  { "select all", "Select the whole focused buffer", "C-x h",
+    HOST_CTX_BOTH, host_cmd_select_all, NULL,
+    (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
   { "buffers", "List open buffers", "C-x A-b", HOST_CTX_SERVICE,
     host_cmd_buffers, NULL, HOST_SURF_ALL },
   { "code sessions", "Open the Code Sessions browser", "", HOST_CTX_SERVICE,
@@ -15184,9 +15223,9 @@ static const HostCommand host_commands[] = {
     host_cmd_goto_home, NULL, HOST_SURF_ALL },
   { "goto line", "Jump to a line number", "A-g l", HOST_CTX_BOTH,
     host_cmd_goto_line, NULL, HOST_SURF_ALL },
-  { "history back", "Go back in view history", "C-x [", HOST_CTX_SERVICE,
+  { "history back", "Go back in view history", "C-x B", HOST_CTX_SERVICE,
     host_cmd_history, "back", HOST_SURF_ALL },
-  { "history forward", "Go forward in view history", "C-x ]",
+  { "history forward", "Go forward in view history", "C-x F",
     HOST_CTX_SERVICE, host_cmd_history, "forward", HOST_SURF_ALL },
   { "kill line", "Kill from point to end of line into kill ring", "",
     HOST_CTX_SERVICE, host_cmd_clipboard, "cut-line", HOST_SURF_EDITABLE },

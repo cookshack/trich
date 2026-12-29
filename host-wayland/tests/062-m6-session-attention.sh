@@ -569,7 +569,7 @@ text 9
 key Enter
 key Escape
 key C-x g
-key C-x h
+key C-x G
 attention-overlay list
 attention-overlay cancel
 click-control attention
@@ -799,7 +799,7 @@ if (!/focus=view-1 .*active_title="Code: Fix parser"/.test(step(24).line))
 req(25, /op=attention base_seq=\d+ fields="action":"prev"$/)
 one(step(25).responses, /^info service_response .*ok=1 /, 'step 25 prev response')
 if (!/focus=view-2 .*active_title="Task: scan tests/.test(step(25).line))
-  fail('step 25 C-x h prev did not focus subagent: ' + step(25).line)
+  fail('step 25 C-x G prev did not focus subagent: ' + step(25).line)
 // Steps 26-27: script attention-overlay list alias opens deterministic overlay.
 overlay(26, /count=5 selection=0 selection_id=perm_1 .*text="" event=open$/)
 noReq(26)

@@ -4997,6 +4997,39 @@ static int handle_key(SliceCore *core, const char *seq, SliceResult *res)
   return 1;
 }
 
+static void page_move_core(SliceCore *core, int forward, SliceResult *res)
+{
+  Buffer *b = cur_buf(core);
+  size_t target = forward ? b->len : 0;
+  size_t start = line_start_pos(b, b->point);
+  size_t end = line_end_pos(b, b->point);
+
+  if (forward) {
+    size_t line = end < b->len ? end + 1 : b->len;
+    while (line < b->len) {
+      if (b->text[line] == '\f') {
+        target = line;
+        break;
+      }
+      line = line_end_pos(b, line);
+      if (line < b->len)
+        line++;
+    }
+  } else {
+    size_t prev_end = start;
+
+    while (prev_end > 0) {
+      size_t prev_start = line_start_pos(b, prev_end - 1);
+      if (prev_start < b->len && b->text[prev_start] == '\f') {
+        target = prev_start;
+        break;
+      }
+      prev_end = prev_start;
+    }
+  }
+  move_to(core, target, res);
+}
+
 static void move_command(SliceCore *core, const char *cmd, SliceResult *res)
 {
   Buffer *b = cur_buf(core);
@@ -5047,6 +5080,19 @@ static int handle_command(SliceCore *core, const SliceEvent *ev,
     if (!require_buffer(core, res))
       return 0;
     move_command(core, cmd, res);
+    return 1;
+  }
+  if (strcmp(cmd, "page forward") == 0 ||
+      strcmp(cmd, "page backward") == 0) {
+    if (!require_buffer(core, res))
+      return 0;
+    page_move_core(core, strcmp(cmd, "page forward") == 0, res);
+    return 1;
+  }
+  if (strcmp(cmd, "select all") == 0) {
+    if (!require_buffer(core, res))
+      return 0;
+    set_selection_core(core, 0, (long)cur_buf(core)->len, res);
     return 1;
   }
   if (strcmp(cmd, "set-point") == 0) {

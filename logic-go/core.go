@@ -2991,6 +2991,35 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, res *SliceResul
 	return true
 }
 
+func pageMoveCore(core *SliceCore, forward bool, res *SliceResult) {
+	b := curBuf(core)
+	starts := b.ensureLineStarts()
+	line, _ := b.lineOfOffset(b.Point)
+	target := -1
+	if forward {
+		for i := line + 1; i < len(starts); i++ {
+			if strings.HasPrefix(b.lineSlice(i), "\f") {
+				target = starts[i]
+				break
+			}
+		}
+		if target < 0 {
+			target = len(b.Text)
+		}
+	} else {
+		for i := line - 1; i >= 0; i-- {
+			if strings.HasPrefix(b.lineSlice(i), "\f") {
+				target = starts[i]
+				break
+			}
+		}
+		if target < 0 {
+			target = 0
+		}
+	}
+	moveTo(core, target, res)
+}
+
 func moveCommand(core *SliceCore, cmd string, res *SliceResult) {
 	b := curBuf(core)
 	target := b.Point
@@ -3081,6 +3110,7 @@ func commandKnown(cmd string) bool {
 	switch cmd {
 	case "save", "open",
 		"line end", "line start", "buffer end", "buffer start",
+		"page forward", "page backward", "select all",
 		"forward char", "backward char", "next line", "previous line",
 		"word forward", "word backward",
 		"top of pane", "bottom of pane", "set-point", "set-selection",
@@ -3154,6 +3184,18 @@ func handleCommandInner(core *SliceCore, ev SliceEvent, res *SliceResult) bool {
 			return false
 		}
 		moveCommand(core, cmd, res)
+		return true
+	case "page forward", "page backward":
+		if !requireBuffer(core, res) {
+			return false
+		}
+		pageMoveCore(core, cmd == "page forward", res)
+		return true
+	case "select all":
+		if !requireBuffer(core, res) {
+			return false
+		}
+		setSelectionCore(core, 0, len(curBuf(core).Text), res)
 		return true
 	case "top of pane", "bottom of pane":
 		if !requireBuffer(core, res) {

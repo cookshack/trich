@@ -80,7 +80,7 @@ key C-x g
 key C-x g
 key C-x g
 key C-x g
-key C-x h
+key C-x G
 attention focus question
 focus ses_main
 key y
@@ -111,8 +111,8 @@ key C-x i
 key C-x 2
 key C-x 3
 key C-o
-key C-x [
-key C-x ]
+key C-x B
+key C-x F
 EOF
 run_m5_host m5a "$M5_DIR/script-a.txt" "$M5_STEPS_A"
 grep -q '^info service_domain attention=5 sessions=2 permission=3 question=2 tool_error=0 error=0' "$M5_DIR/m5a.out" || {
@@ -136,9 +136,9 @@ grep -q 'script_step .*command=key C-x g .*active_title="Task: scan tests (explo
   grep 'script_step .*command=key C-x g ' "$M5_DIR/m5a.out" >&2 || true
   exit 1
 }
-grep -q 'script_step .*command=key C-x h .*active_title="Code: Fix parser"' "$M5_DIR/m5a.out" || {
-  echo "test: M5 C-x h attention prev did not focus Code main view" >&2
-  grep 'script_step .*command=key C-x h ' "$M5_DIR/m5a.out" >&2 || true
+grep -q 'script_step .*command=key C-x G .*active_title="Code: Fix parser"' "$M5_DIR/m5a.out" || {
+  echo "test: M5 C-x G attention prev did not focus Code main view" >&2
+  grep 'script_step .*command=key C-x G ' "$M5_DIR/m5a.out" >&2 || true
   exit 1
 }
 grep -q '^info service_external view=view-1 .*question=form_1 question_title="Choose scope"' "$M5_DIR/m5a.out" || {
@@ -262,11 +262,11 @@ if grep -q 'window_request .*op=tab ' "$M5_DIR/m5a.out"; then
   exit 1
 fi
 grep -q 'window_request .*op=history .*"action":"back"' "$M5_DIR/m5a.out" || {
-  echo "test: M5 C-x [ history back request missing" >&2
+  echo "test: M5 C-x B history back request missing" >&2
   exit 1
 }
 grep -q 'window_request .*op=history .*"action":"forward"' "$M5_DIR/m5a.out" || {
-  echo "test: M5 C-x ] history forward request missing" >&2
+  echo "test: M5 C-x F history forward request missing" >&2
   exit 1
 }
 check_ppm_ink "$M5_STEPS_A/step-07.ppm" 800 400 100

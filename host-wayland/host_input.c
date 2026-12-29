@@ -3518,6 +3518,7 @@ static int host_global_key_is_direct(const Host *h, const char *seq) {
   static const char *const keys[] = {
     "C-x k", "C-x C-c", "C-x C-z", "C-x C-s", "C-x C-f",
     "C-x C-j", "C-x C-b", "C-x A-b",
+    "C-x h", "C-x [", "C-x ]", "C-x B", "C-x F", "C-x G",
     "C-o", "C-h k", "C-h a", "C-h C-a", "C-h c", "C-h b", "C-h B",
     "C-h s", "C-h u", "A-x", "M-x", "A-$"
   };
@@ -3575,6 +3576,32 @@ static int host_global_key_apply(Host *h, const char *seq) {
       return 1;
     }
     return 0;
+  }
+  if (strcmp(seq, "C-x h") == 0) {
+    (void)host_execute_named(h, "select all", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x [") == 0) {
+    (void)host_execute_named(h, "page backward", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x ]") == 0) {
+    (void)host_execute_named(h, "page forward", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x B") == 0) {
+    (void)host_execute_named(h, "history back", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x F") == 0) {
+    (void)host_execute_named(h, "history forward", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x G") == 0) {
+    if (h->svc)
+      return host_send_window_request(h, "attention", "\"action\":\"prev\"");
+    host_key_empty(h, seq, "key");
+    return 1;
   }
   {
     int cu_count = 0;
