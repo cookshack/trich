@@ -1,0 +1,773 @@
+//go:build cgo
+
+package logic
+
+/*
+#cgo LDFLAGS: -lsqlite3
+#include <sqlite3.h>
+#include <stdlib.h>
+
+static int trich_bind_text(sqlite3_stmt *stmt, int idx, const char *s) {
+	return sqlite3_bind_text(stmt, idx, s, -1, SQLITE_TRANSIENT);
+}
+
+static int trich_backup_db(sqlite3 *dst, sqlite3 *src) {
+	sqlite3_backup *b = sqlite3_backup_init(dst, "main", src, "main");
+	if (!b) return SQLITE_ERROR;
+	int rc;
+	for (int i = 0; i < 10000; i++) {
+		rc = sqlite3_backup_step(b, -1);
+		if (rc == SQLITE_DONE) break;
+		if (rc == SQLITE_BUSY || rc == SQLITE_LOCKED) {
+			sqlite3_sleep(10);
+			continue;
+		}
+		if (rc != SQLITE_OK) {
+			sqlite3_backup_finish(b);
+			return rc;
+		}
+	}
+	if (rc != SQLITE_DONE) {
+		sqlite3_backup_finish(b);
+		return rc;
+	}
+	return sqlite3_backup_finish(b);
+}
+*/
+import "C"
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+	"unsafe"
+)
+
+// storeSessionInfo is one read-only row from an opencode SQLite store.
+type storeSessionInfo struct {
+	SessionID    string
+	ParentID     string
+	Title        string
+	Agent        string
+	Model        string
+	Provider     string
+	Variant      string
+	Directory    string
+	FirstMessage string
+	LastMessage  string
+	CreatedAt    int64
+	UpdatedAt    int64
+}
+
+type sqliteStore struct {
+	db *C.sqlite3
+}
+
+func openSQLiteStoreReadOnly(path string) (*sqliteStore, error) {
+	path = strings.TrimSpace(path)
+	if path == "" || servicePathHasControl(path) || len(path) > 4096 {
+		return nil, fmt.Errorf("invalid store path")
+	}
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return nil, fmt.Errorf("store not accessible")
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("store is not a regular file")
+	}
+	cpath := C.CString(path)
+	defer C.free(unsafe.Pointer(cpath))
+	var db *C.sqlite3
+	flags := C.int(C.SQLITE_OPEN_READONLY | C.SQLITE_OPEN_FULLMUTEX)
+	rc := C.sqlite3_open_v2(cpath, &db, flags, nil)
+	if rc != C.SQLITE_OK {
+		if db != nil {
+			C.sqlite3_close(db)
+		}
+		return nil, fmt.Errorf("cannot open store")
+	}
+	C.sqlite3_busy_timeout(db, 250)
+	return &sqliteStore{db: db}, nil
+}
+
+func (s *sqliteStore) close() {
+	if s != nil && s.db != nil {
+		C.sqlite3_close(s.db)
+		s.db = nil
+	}
+}
+
+func (s *sqliteStore) queryScalarText(sqlText string, bind ...string) (string, bool, error) {
+	csql := C.CString(sqlText)
+	defer C.free(unsafe.Pointer(csql))
+	var stmt *C.sqlite3_stmt
+	if rc := C.sqlite3_prepare_v2(s.db, csql, -1, &stmt, nil); rc != C.SQLITE_OK {
+		return "", false, fmt.Errorf("prepare failed")
+	}
+	defer C.sqlite3_finalize(stmt)
+	for i, arg := range bind {
+		ca := C.CString(arg)
+		rc := C.trich_bind_text(stmt, C.int(i+1), ca)
+		C.free(unsafe.Pointer(ca))
+		if rc != C.SQLITE_OK {
+			return "", false, fmt.Errorf("bind failed")
+		}
+	}
+	rc := C.sqlite3_step(stmt)
+	if rc == C.SQLITE_DONE {
+		return "", false, nil
+	}
+	if rc != C.SQLITE_ROW {
+		return "", false, fmt.Errorf("step failed")
+	}
+	if C.sqlite3_column_type(stmt, 0) == C.SQLITE_NULL {
+		return "", false, nil
+	}
+	ptr := C.sqlite3_column_text(stmt, 0)
+	if ptr == nil {
+		return "", false, nil
+	}
+	return C.GoString((*C.char)(unsafe.Pointer(ptr))), true, nil
+}
+
+func (s *sqliteStore) queryRows(sqlText string) ([]map[string]string, error) {
+	csql := C.CString(sqlText)
+	defer C.free(unsafe.Pointer(csql))
+	var stmt *C.sqlite3_stmt
+	if rc := C.sqlite3_prepare_v2(s.db, csql, -1, &stmt, nil); rc != C.SQLITE_OK {
+		return nil, fmt.Errorf("prepare failed")
+	}
+	defer C.sqlite3_finalize(stmt)
+	ncols := int(C.sqlite3_column_count(stmt))
+	names := make([]string, ncols)
+	for i := 0; i < ncols; i++ {
+		n := C.GoString(C.sqlite3_column_name(stmt, C.int(i)))
+		names[i] = strings.ToLower(strings.TrimSpace(n))
+	}
+	out := []map[string]string{}
+	for {
+		rc := C.sqlite3_step(stmt)
+		if rc == C.SQLITE_DONE {
+			break
+		}
+		if rc != C.SQLITE_ROW {
+			return nil, fmt.Errorf("step failed")
+		}
+		row := make(map[string]string, ncols)
+		for i := 0; i < ncols; i++ {
+			if C.sqlite3_column_type(stmt, C.int(i)) == C.SQLITE_NULL {
+				row[names[i]] = ""
+				continue
+			}
+			ptr := C.sqlite3_column_text(stmt, C.int(i))
+			if ptr == nil {
+				row[names[i]] = ""
+				continue
+			}
+			row[names[i]] = C.GoString((*C.char)(unsafe.Pointer(ptr)))
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
+func (s *sqliteStore) tableColumns(table string) map[string]bool {
+	cols := map[string]bool{}
+	if table == "" {
+		return cols
+	}
+	rows, err := s.queryRows("PRAGMA table_info(" + table + ")")
+	if err != nil {
+		return cols
+	}
+	for _, r := range rows {
+		if name := strings.ToLower(strings.TrimSpace(r["name"])); name != "" {
+			cols[name] = true
+		}
+	}
+	return cols
+}
+
+func (s *sqliteStore) firstTable(candidates ...string) (string, map[string]bool) {
+	for _, t := range candidates {
+		cols := s.tableColumns(t)
+		if len(cols) > 0 {
+			return t, cols
+		}
+	}
+	return "", nil
+}
+
+func storeIntColumn(row map[string]string, col string) int64 {
+	raw := strings.TrimSpace(row[col])
+	if raw == "" {
+		return 0
+	}
+	var v int64
+	if _, err := fmt.Sscanf(raw, "%d", &v); err != nil {
+		return 0
+	}
+	return v
+}
+
+func parseStoreModel(raw string) (string, string, string) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "null" {
+		return "", "", ""
+	}
+	var m map[string]any
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		return "", "", ""
+	}
+	get := func(k string) string {
+		if v, ok := m[k].(string); ok {
+			return SanitizeCatalogText(v, MaxOpenCodeCatalogID)
+		}
+		return ""
+	}
+	return get("id"), get("providerID"), get("variant")
+}
+
+// readOpenCodeStoreSessions lists bounded session metadata from an opencode
+// SQLite store without starting a container/server. It detects session_v2 or
+// session schemas and never mutates the file.
+func readOpenCodeStoreSessions(path string, limit int) ([]storeSessionInfo, error) {
+	if limit <= 0 || limit > MaxCodeSessionList {
+		limit = MaxCodeSessionList
+	}
+	st, err := openSQLiteStoreReadOnly(path)
+	if err != nil {
+		return nil, err
+	}
+	defer st.close()
+	table, cols := st.firstTable("session_v2", "session")
+	if table == "" || cols["id"] == false {
+		return nil, fmt.Errorf("no session table")
+	}
+	selectExpr := []string{"id"}
+	has := func(c string) bool { return cols[c] }
+	if has("title") {
+		selectExpr = append(selectExpr, "title")
+	} else {
+		selectExpr = append(selectExpr, "'' AS title")
+	}
+	if has("parent_id") {
+		selectExpr = append(selectExpr, "parent_id")
+	} else {
+		selectExpr = append(selectExpr, "'' AS parent_id")
+	}
+	if has("agent") {
+		selectExpr = append(selectExpr, "agent")
+	} else {
+		selectExpr = append(selectExpr, "'' AS agent")
+	}
+	if has("model") {
+		selectExpr = append(selectExpr, "model")
+	} else {
+		selectExpr = append(selectExpr, "'' AS model")
+	}
+	if has("directory") {
+		selectExpr = append(selectExpr, "directory")
+	} else {
+		selectExpr = append(selectExpr, "'' AS directory")
+	}
+	if has("time_created") {
+		selectExpr = append(selectExpr, "time_created")
+	} else {
+		selectExpr = append(selectExpr, "0 AS time_created")
+	}
+	if has("time_updated") {
+		selectExpr = append(selectExpr, "time_updated")
+	} else {
+		selectExpr = append(selectExpr, "0 AS time_updated")
+	}
+	order := "id"
+	if has("time_updated") {
+		order = "time_updated DESC, id DESC"
+	}
+	sqlText := fmt.Sprintf("SELECT %s FROM %s ORDER BY %s LIMIT %d",
+		strings.Join(selectExpr, ", "), table, order, limit)
+	rows, err := st.queryRows(sqlText)
+	if err != nil {
+		return nil, err
+	}
+	msgTable, msgCols := st.firstTable("session_message")
+	hasMsg := msgTable != "" && msgCols["session_id"] && msgCols["type"] && msgCols["data"] && msgCols["seq"]
+	out := make([]storeSessionInfo, 0, len(rows))
+	for _, r := range rows {
+		sid := SanitizeCatalogText(strings.TrimSpace(r["id"]), 256)
+		if sid == "" {
+			continue
+		}
+		title := SanitizeCatalogText(strings.TrimSpace(r["title"]), 240)
+		if title == "" {
+			title = sid
+		}
+		modelID, provider, variant := parseStoreModel(r["model"])
+		info := storeSessionInfo{
+			SessionID: sid,
+			ParentID:  SanitizeCatalogText(strings.TrimSpace(r["parent_id"]), 256),
+			Title:     title,
+			Agent:     SanitizeCatalogText(strings.TrimSpace(r["agent"]), MaxOpenCodeCatalogID),
+			Model:     modelID, Provider: provider, Variant: variant,
+			Directory: SanitizeCatalogText(strings.TrimSpace(r["directory"]), 4096),
+			CreatedAt: storeIntColumn(r, "time_created"),
+			UpdatedAt: storeIntColumn(r, "time_updated"),
+		}
+		if hasMsg {
+			if first, ok, _ := st.queryScalarText(
+				"SELECT json_extract(data, '$.text') FROM session_message WHERE session_id = ? AND type = 'user' AND json_extract(data, '$.text') IS NOT NULL ORDER BY seq ASC LIMIT 1",
+				sid); ok {
+				info.FirstMessage = SanitizeCatalogText(strings.TrimSpace(first), 240)
+			}
+			if last, ok, _ := st.queryScalarText(
+				"SELECT COALESCE(json_extract(data, '$.text'), json_extract(data, '$.content[0].text')) FROM session_message WHERE session_id = ? AND type IN ('user', 'assistant') AND COALESCE(json_extract(data, '$.text'), json_extract(data, '$.content[0].text')) IS NOT NULL ORDER BY seq DESC LIMIT 1",
+				sid); ok {
+				info.LastMessage = SanitizeCatalogText(strings.TrimSpace(last), 240)
+			}
+		}
+		out = append(out, info)
+	}
+	return out, nil
+}
+
+// opencodeStoreCandidates returns candidate store paths for context-visible
+// opencode data directories (per-buffer data dirs and legacy runtime stores).
+func (s *contextService) opencodeStoreCandidates() []storeCandidate {
+	seen := map[string]bool{}
+	out := []storeCandidate{}
+	add := func(path, bufferID string) {
+		path = filepath.Clean(path)
+		if path == "" || seen[path] {
+			return
+		}
+		if _, err := os.Lstat(path); err != nil {
+			return
+		}
+		seen[path] = true
+		out = append(out, storeCandidate{Path: path, BufferID: bufferID})
+	}
+	addBufferDirs := func(runtimeDir string) {
+		runtimeDir = strings.TrimSpace(runtimeDir)
+		if runtimeDir == "" {
+			return
+		}
+		buffersDir := filepath.Join(runtimeDir, "opencode", "buffers")
+		entries, err := os.ReadDir(buffersDir)
+		if err != nil {
+			return
+		}
+		for _, ent := range entries {
+			if !ent.IsDir() || !validBufferID(ent.Name()) {
+				continue
+			}
+			mdDir := filepath.Join(buffersDir, ent.Name())
+			add(filepath.Join(mdDir, "data", "opencode.db"), ent.Name())
+			add(filepath.Join(mdDir, "opencode.db"), ent.Name())
+		}
+		add(filepath.Join(runtimeDir, "opencode-data", "opencode.db"), "")
+	}
+	if s.supervisor != nil {
+		addBufferDirs(s.supervisor.runtimeDir())
+	}
+	addBufferDirs(s.runtimeDir)
+	if s.restorePath != "" {
+		addBufferDirs(filepath.Dir(s.restorePath))
+	}
+	if env := strings.TrimSpace(os.Getenv("TRICH_OPENCODE_RUNTIME")); env != "" {
+		addBufferDirs(env)
+	}
+	if xdg := strings.TrimSpace(os.Getenv("XDG_STATE_HOME")); xdg != "" {
+		addBufferDirs(filepath.Join(xdg, "trich", "opencode"))
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		addBufferDirs(filepath.Join(home, ".local", "state", "trich", "opencode"))
+		add(filepath.Join(home, ".local", "share", "opencode", "opencode.db"), "")
+	}
+	if xdg := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); xdg != "" {
+		add(filepath.Join(xdg, "opencode", "opencode.db"), "")
+	}
+	// Stable order for deterministic tests.
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out
+}
+
+type storeCandidate struct {
+	Path     string
+	BufferID string
+}
+
+func (s *contextService) refreshSessionHistory() {
+	if s == nil {
+		return
+	}
+	s.ensureSessionCatalogLoaded()
+	if s.sessionCatalog == nil {
+		return
+	}
+	live := map[string]bool{}
+	if s.vm != nil {
+		for _, rec := range s.vm.views {
+			if rec == nil || rec.Kind != viewKindExternal || rec.External == nil {
+				continue
+			}
+			ext := rec.External
+			if ext.SessionID == "" || strings.HasPrefix(ext.SessionID, "pending-") {
+				continue
+			}
+			live[s.adapterRefForExt(ext)+"\x00"+ext.SessionID] = true
+		}
+	}
+	changed := false
+	updateEntry := func(e *codeSessionCatalogEntry) {
+		if e == nil || e.SessionID == "" {
+			return
+		}
+		clean := sanitizeCatalogEntry(e)
+		prev := s.sessionCatalog[clean.SessionID]
+		if prev == nil || !catalogMetaEqual(prev, clean) {
+			s.sessionCatalog[clean.SessionID] = clean
+			changed = true
+		}
+	}
+	for _, cand := range s.opencodeStoreCandidates() {
+		infos, err := readOpenCodeStoreSessions(cand.Path, MaxCodeSessionList)
+		if err != nil {
+			continue
+		}
+		bufferID := cand.BufferID
+		if bufferID != "" {
+			aid := dynamicAdapterID(bufferID)
+			display := dynamicDisplayName(bufferID)
+			var ceBuf *containerBuffer
+			if s.containers != nil {
+				ceBuf = s.containers[bufferID]
+			}
+			for _, info := range infos {
+				isLive := live[aid+"\x00"+info.SessionID]
+				entry := s.catalogEntryCopy(info.SessionID)
+				if entry == nil {
+					if isLive {
+						continue
+					}
+					entry = &codeSessionCatalogEntry{SessionID: info.SessionID}
+				}
+				entry.ParentID = info.ParentID
+				if info.ParentID != "" {
+					if entry.Lane == "" {
+						entry.Lane = "subagent"
+					}
+					if entry.LaneKind == "" {
+						entry.LaneKind = "adopt"
+					}
+				} else if entry.Lane == "" {
+					entry.Lane = "main"
+					entry.LaneKind = "main"
+				}
+				if info.Title != "" {
+					entry.Title = info.Title
+				}
+				if info.Agent != "" {
+					entry.Agent = info.Agent
+				}
+				if info.Model != "" {
+					entry.Model = info.Model
+				}
+				if info.Provider != "" {
+					entry.Provider = info.Provider
+				}
+				if info.Variant != "" {
+					entry.Variant = info.Variant
+				}
+				if info.FirstMessage != "" {
+					entry.FirstMessage = info.FirstMessage
+				}
+				if info.LastMessage != "" {
+					entry.LastMessage = info.LastMessage
+				}
+				if info.CreatedAt != 0 && entry.CreatedAt == 0 {
+					entry.CreatedAt = info.CreatedAt
+				}
+				if info.UpdatedAt != 0 && info.UpdatedAt > entry.UpdatedAt {
+					entry.UpdatedAt = info.UpdatedAt
+				}
+				if entry.BufferID == "" {
+					entry.BufferID = bufferID
+					entry.WorkspaceID = bufferID
+				}
+				if entry.AdapterID == "" {
+					entry.AdapterID = aid
+				}
+				if entry.Adapter == "" {
+					entry.Adapter = display
+				}
+				if entry.Work == "" && info.Directory != "" {
+					entry.Work = info.Directory
+				}
+				if ceBuf != nil {
+					if entry.Work == "" || entry.Work == "." {
+						entry.Work = ceBuf.WorkRel
+					}
+					if len(entry.Mounts) == 0 {
+						entry.Mounts = append([]containerMount(nil), ceBuf.Mounts...)
+						entry.MountRefs = append([]string(nil), ceBuf.MountRefs...)
+						entry.MountsHash = ceBuf.MountsHash
+					}
+				}
+				entry.Closed = !isLive
+				if entry.Closed {
+					entry.Status = "closed"
+				} else if entry.Status == "" || entry.Status == "closed" {
+					entry.Status = "idle"
+				}
+				updateEntry(entry)
+			}
+			continue
+		}
+		// Default/static opencode store: only surface rows when a live
+		// non-dynamic adapter owns that store, filtered to this workspace.
+		if s.adapters == nil {
+			continue
+		}
+		primary := s.adapters.primaryEntry()
+		if primary == nil || primary.Dynamic || primary.Adapter == nil {
+			continue
+		}
+		workRoot := ""
+		if s.core != nil {
+			workRoot = s.core.WorkRoot
+		}
+		for _, info := range infos {
+			if workRoot != "" && info.Directory != "" && !SameWorkspaceDir(info.Directory, workRoot) {
+				continue
+			}
+			aid := primary.ID
+			isLive := live[aid+"\x00"+info.SessionID]
+			entry := s.catalogEntryCopy(info.SessionID)
+			if entry == nil {
+				if isLive {
+					continue
+				}
+				entry = &codeSessionCatalogEntry{SessionID: info.SessionID}
+			}
+			entry.ParentID = info.ParentID
+			if entry.Title == "" {
+				entry.Title = info.Title
+			}
+			if entry.FirstMessage == "" {
+				entry.FirstMessage = info.FirstMessage
+			}
+			if entry.LastMessage == "" {
+				entry.LastMessage = info.LastMessage
+			}
+			if entry.Agent == "" {
+				entry.Agent = info.Agent
+			}
+			if entry.Work == "" {
+				entry.Work = info.Directory
+			}
+			if entry.AdapterID == "" {
+				entry.AdapterID = aid
+				entry.Adapter = primary.displayName()
+			}
+			if info.CreatedAt != 0 && entry.CreatedAt == 0 {
+				entry.CreatedAt = info.CreatedAt
+			}
+			if info.UpdatedAt != 0 && info.UpdatedAt > entry.UpdatedAt {
+				entry.UpdatedAt = info.UpdatedAt
+			}
+			entry.Closed = !isLive
+			if entry.Closed {
+				entry.Status = "closed"
+			} else if entry.Status == "" || entry.Status == "closed" {
+				entry.Status = "idle"
+			}
+			updateEntry(entry)
+		}
+	}
+	// Running adapters may expose stored sessions over HTTP too (custom
+	// manifests): fold those into the catalog without starting anything.
+	if s.adapters != nil {
+		for _, aid := range append([]string(nil), s.adapters.order...) {
+			e := s.adapters.get(aid)
+			if e == nil || e.Adapter == nil || e.Dynamic {
+				continue
+			}
+			lister, ok := e.Adapter.(interface {
+				ListSessions(limit int) ([]AdapterSessionInfo, error)
+			})
+			if !ok {
+				continue
+			}
+			infos, err := lister.ListSessions(MaxCodeSessionList)
+			if err != nil {
+				continue
+			}
+			for _, info := range infos {
+				if info.SessionID == "" {
+					continue
+				}
+				isLive := live[aid+"\x00"+info.SessionID]
+				entry := s.catalogEntryCopy(info.SessionID)
+				if entry == nil {
+					if isLive {
+						continue
+					}
+					entry = &codeSessionCatalogEntry{SessionID: info.SessionID}
+				}
+				if entry.Title == "" {
+					entry.Title = info.Title
+				}
+				if entry.Agent == "" {
+					entry.Agent = info.Agent
+				}
+				if entry.ParentID == "" {
+					entry.ParentID = info.ParentID
+				}
+				if entry.Work == "" {
+					entry.Work = info.Directory
+				}
+				if entry.AdapterID == "" {
+					entry.AdapterID = aid
+					entry.Adapter = e.displayName()
+				}
+				if info.CreatedAt != 0 && entry.CreatedAt == 0 {
+					entry.CreatedAt = info.CreatedAt
+				}
+				if info.UpdatedAt != 0 && entry.UpdatedAt == 0 {
+					entry.UpdatedAt = info.UpdatedAt
+				}
+				entry.Closed = !isLive
+				if entry.Closed {
+					entry.Status = "closed"
+				} else if entry.Status == "" || entry.Status == "closed" {
+					entry.Status = "idle"
+				}
+				updateEntry(entry)
+			}
+		}
+	}
+	if changed {
+		s.saveSessionCatalog()
+	}
+}
+
+func catalogMetaEqual(a, b *codeSessionCatalogEntry) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.SessionID == b.SessionID && a.ParentID == b.ParentID &&
+		a.Lane == b.Lane && a.LaneKind == b.LaneKind &&
+		a.BufferID == b.BufferID && a.WorkspaceID == b.WorkspaceID &&
+		a.AdapterID == b.AdapterID && a.Adapter == b.Adapter &&
+		a.Work == b.Work && a.MountsHash == b.MountsHash &&
+		a.Title == b.Title && a.Agent == b.Agent && a.Model == b.Model &&
+		a.Provider == b.Provider && a.Variant == b.Variant &&
+		a.FirstMessage == b.FirstMessage && a.LastMessage == b.LastMessage &&
+		a.Status == b.Status && a.CreatedAt == b.CreatedAt &&
+		a.UpdatedAt == b.UpdatedAt && a.Closed == b.Closed &&
+		len(a.Mounts) == len(b.Mounts) && len(a.MountRefs) == len(b.MountRefs)
+}
+
+func openSQLiteStoreCreate(path string) (*sqliteStore, error) {
+	cpath := C.CString(path)
+	defer C.free(unsafe.Pointer(cpath))
+	var db *C.sqlite3
+	flags := C.int(C.SQLITE_OPEN_READWRITE | C.SQLITE_OPEN_CREATE | C.SQLITE_OPEN_FULLMUTEX)
+	rc := C.sqlite3_open_v2(cpath, &db, flags, nil)
+	if rc != C.SQLITE_OK {
+		if db != nil {
+			C.sqlite3_close(db)
+		}
+		return nil, fmt.Errorf("cannot create backup store")
+	}
+	C.sqlite3_busy_timeout(db, 250)
+	return &sqliteStore{db: db}, nil
+}
+
+// backupOpenCodeStore writes a consistent SQLite snapshot of dbPath into
+// backupDir using the SQLite online backup API, keeping the newest keep
+// snapshots (0600 regular files). It never mutates dbPath.
+func backupOpenCodeStore(dbPath, backupDir string, keep int) (string, error) {
+	if keep <= 0 {
+		keep = 3
+	}
+	if len(dbPath) > 4096 || servicePathHasControl(dbPath) || servicePathHasControl(backupDir) {
+		return "", fmt.Errorf("invalid backup path")
+	}
+	fi, err := os.Lstat(dbPath)
+	if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+		return "", fmt.Errorf("store not accessible")
+	}
+	if err := os.MkdirAll(backupDir, 0o700); err != nil {
+		return "", fmt.Errorf("cannot create backup dir")
+	}
+	if bfi, err := os.Lstat(backupDir); err != nil || bfi.Mode()&os.ModeSymlink != 0 || !bfi.IsDir() {
+		return "", fmt.Errorf("invalid backup dir")
+	}
+	src, err := openSQLiteStoreReadOnly(dbPath)
+	if err != nil {
+		return "", err
+	}
+	defer src.close()
+	finalPath := filepath.Join(backupDir, fmt.Sprintf("opencode-%d.db", time.Now().UnixNano()))
+	tmpPath := finalPath + ".tmp"
+	_ = os.Remove(tmpPath)
+	dst, err := openSQLiteStoreCreate(tmpPath)
+	if err != nil {
+		return "", err
+	}
+	rc := C.trich_backup_db(dst.db, src.db)
+	dst.close()
+	if rc != C.SQLITE_OK {
+		_ = os.Remove(tmpPath)
+		return "", fmt.Errorf("sqlite backup failed")
+	}
+	if err := os.Chmod(tmpPath, 0o600); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", fmt.Errorf("cannot chmod backup")
+	}
+	if err := os.Rename(tmpPath, finalPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", fmt.Errorf("cannot finalize backup")
+	}
+	// Prune old snapshots, newest first by filename timestamp.
+	entries, err := os.ReadDir(backupDir)
+	if err == nil {
+		names := []string{}
+		for _, ent := range entries {
+			n := ent.Name()
+			if strings.HasPrefix(n, "opencode-") && strings.HasSuffix(n, ".db") && !ent.IsDir() {
+				names = append(names, n)
+			}
+		}
+		sort.Sort(sort.Reverse(sort.StringSlice(names)))
+		for i := keep; i < len(names); i++ {
+			_ = os.Remove(filepath.Join(backupDir, names[i]))
+		}
+	}
+	return finalPath, nil
+}
+
+// backupContainerStore snapshots a per-buffer opencode store after its
+// container has stopped (upgrade/rollback preservation). Missing stores are a
+// no-op.
+func (s *contextService) backupContainerStore(bufferID string) {
+	if s == nil || s.supervisor == nil || strings.TrimSpace(bufferID) == "" {
+		return
+	}
+	runtime := strings.TrimSpace(s.supervisor.runtimeDir())
+	if runtime == "" {
+		return
+	}
+	md := filepath.Join(runtime, "opencode", "buffers", bufferID)
+	db := filepath.Join(md, "data", "opencode.db")
+	if _, err := os.Lstat(db); err != nil {
+		return
+	}
+	_, _ = backupOpenCodeStore(db, filepath.Join(md, "backups"), 3)
+}

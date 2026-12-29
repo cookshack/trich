@@ -1,5 +1,6 @@
-# M2-T2 Go logic backend. Go standard library only; no network/module
-# downloads. Override GO to use a different Go toolchain.
+# M2-T2 Go logic backend. No network/module downloads; the cgo SQLite
+# session-store reader links the system libsqlite3 (CGO_ENABLED=1).
+# Override GO to use a different Go toolchain.
 GO ?= /home/matt/tools/m2/go/bin/go
 BIN := .build/trich-service
 NATIVE_BIN := .build/trich
@@ -16,11 +17,11 @@ build: $(BIN) $(NATIVE_BIN)
 
 $(BIN): go.mod Makefile $(NON_TEST_SRC)
 	@mkdir -p .build
-	cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 $(GO) build -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/trich-service
+	cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 $(GO) build -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/trich-service
 
 $(NATIVE_BIN): go.mod Makefile $(NON_TEST_SRC)
 	@mkdir -p .build
-	cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 $(GO) build -ldflags "$(LDFLAGS)" -o $(NATIVE_BIN) ./cmd/trich
+	cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 $(GO) build -ldflags "$(LDFLAGS)" -o $(NATIVE_BIN) ./cmd/trich
 
 test: build
 	./test.sh

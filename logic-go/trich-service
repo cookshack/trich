@@ -47,7 +47,7 @@ if [ "$rebuild" = 1 ]; then
   )
   mkdir -p "$dir/.build"
   tmp="$bin.tmp.$$"
-  if ! (cd "$dir" && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 \
+  if ! (cd "$dir" && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 \
       "$go_bin" build -ldflags "-X trich.BuildKey=v1-$key" -o "$tmp" ./cmd/trich-service); then
     rm -f "$tmp"
     exit 1

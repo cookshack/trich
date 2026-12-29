@@ -706,7 +706,7 @@ assert_eq "existing corrupt json preserved" "$(cat "$EXIST/profile.json")" '{bad
 pass "migration safe failures (corrupt/schema/name/json/busy/symlink/mode/dir/backup/existing)"
 
 # ---------------------------------------------------------------------------
-# cross-language: Node writes -> Go stdlib-only (CGO_ENABLED=0 GOPROXY=off)
+# cross-language: Node writes -> Go stdlib-only (CGO_ENABLED=1 GOPROXY=off)
 # reads/updates -> Node reads; Go unit tests cover missing/corrupt/permission/
 # symlink/large-value/concurrency cases.
 # ---------------------------------------------------------------------------
@@ -716,7 +716,7 @@ expect_ok "cross seed window" "$BIN" --profile Main --profile-dir "$XL" window s
 (
   cd "$LOGIC_GO"
   env TRICH_GO_STORE_CHECK_DIR="$XL" TRICH_GO_STORE_CHECK_PROFILE=Main \
-    GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 \
+    GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 \
     "$GO" test -count=1 -run '^TestProfileStoreCrossLanguage$' .
 ) || fail "Go cross-language read/write failed"
 expect_ok "node reads Go opt" "$BIN" --profile Main --profile-dir "$XL" get opt go.wrote
@@ -739,12 +739,12 @@ NODE
 assert_eq "cross profile json mode" "$(stat -c '%a' "$XL/profile.json")" "600"
 (
   cd "$LOGIC_GO"
-  GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 "$GO" test -count=1 -run 'TestProfileStoreLifecycle|TestGlobalStoreLifecycle|TestGlobalStoreDirectorySafety|TestProfileStoreSafetyAndBounds|TestProfileStoreStaleLockAndConcurrency' .
+  GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 "$GO" test -count=1 -run 'TestProfileStoreLifecycle|TestGlobalStoreLifecycle|TestGlobalStoreDirectorySafety|TestProfileStoreSafetyAndBounds|TestProfileStoreStaleLockAndConcurrency' .
 ) || fail "Go store tests failed"
 GOBIN="$TMP/trich-service-build"
 (
   cd "$LOGIC_GO"
-  GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 "$GO" build -o "$GOBIN" ./cmd/trich-service
+  GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 "$GO" build -o "$GOBIN" ./cmd/trich-service
 ) || fail "Go stdlib-only build failed"
 [ -x "$GOBIN" ] || fail "Go build output missing"
 pass "cross-language Node<->Go store roundtrip + focused Go stdlib-only build/tests"

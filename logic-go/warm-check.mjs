@@ -737,7 +737,7 @@ function buildAltBinary(outPath, key) {
   const r = spawnSync(goBin, args, {
     cwd: logicDir,
     encoding: 'utf8',
-    env: { ...Process.env, GOTOOLCHAIN: 'local', GOPROXY: 'off', CGO_ENABLED: '0' },
+    env: { ...Process.env, GOTOOLCHAIN: 'local', GOPROXY: 'off', CGO_ENABLED: '1' },
   })
 
   if (r.status != 0)

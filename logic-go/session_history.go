@@ -247,6 +247,7 @@ func (s *contextService) handleCodeSessionList(req *JsonVal, id any, audit *audi
 		}
 		limit = *n
 	}
+	s.refreshSessionHistory()
 	rows, total, dropped := s.codeSessionListRows(includeSubagents, limit)
 	fields := map[string]any{
 		"ok": true, "action": "list", "sessions": rows,
@@ -275,6 +276,20 @@ func (s *contextService) reopenClosedSession(req *JsonVal, id any, audit *auditM
 			map[string]any{"op": "code-session", "action": "attach", "session_id": ce.SessionID})
 		return
 	}
+	mounts := append([]containerMount(nil), ce.Mounts...)
+	mrefs := append([]string(nil), ce.MountRefs...)
+	mhash := ce.MountsHash
+	if len(mounts) == 0 && strings.TrimSpace(mhash) == "" && s.supervisor != nil && s.supervisor.available() {
+		cands, serr := s.supervisor.listMountCandidates(context.Background(), workAbs)
+		if serr == nil {
+			selected := defaultMountCandidates(cands, workAbs)
+			mounts, mrefs = s.fillMountsFromCandidates(selected)
+			mhash = mountsHash(mounts)
+		}
+	}
+	if mhash == "" {
+		mhash = mountsHash(mounts)
+	}
 	bufferID := ce.BufferID
 	if bufferID == "" {
 		bufferID = s.allocateBufferID()
@@ -292,12 +307,6 @@ func (s *contextService) reopenClosedSession(req *JsonVal, id any, audit *auditM
 		title = ce.SessionID
 	}
 	agent := ce.Agent
-	mounts := append([]containerMount(nil), ce.Mounts...)
-	mrefs := append([]string(nil), ce.MountRefs...)
-	mhash := ce.MountsHash
-	if mhash == "" {
-		mhash = mountsHash(mounts)
-	}
 	rec := s.vm.createExternalView(adapterID, displayName, ce.SessionID, "", title, agent, "main", s.core)
 	rec.currentDir = workAbs
 	rec.Surface = "code-session"

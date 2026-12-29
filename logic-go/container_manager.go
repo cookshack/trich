@@ -1300,6 +1300,13 @@ func (s *contextService) stopContainerAsync(entry *containerBuffer, adapterID st
 			cancel()
 		}
 		_, _ = supervisor.invoke(context.Background(), "stop", req)
+		if runtime := strings.TrimSpace(supervisor.runtimeDir()); runtime != "" {
+			md := filepath.Join(runtime, "opencode", "buffers", entry.BufferID)
+			db := filepath.Join(md, "data", "opencode.db")
+			if _, err := os.Lstat(db); err == nil {
+				_, _ = backupOpenCodeStore(db, filepath.Join(md, "backups"), 3)
+			}
+		}
 	}()
 }
 
@@ -1319,6 +1326,13 @@ func (s *contextService) stopContainerBestEffort(e *containerBuffer) {
 	}
 	go func() {
 		_, _ = supervisor.invoke(context.Background(), "stop", req)
+		if runtime := strings.TrimSpace(supervisor.runtimeDir()); runtime != "" {
+			md := filepath.Join(runtime, "opencode", "buffers", e.BufferID)
+			db := filepath.Join(md, "data", "opencode.db")
+			if _, err := os.Lstat(db); err == nil {
+				_, _ = backupOpenCodeStore(db, filepath.Join(md, "backups"), 3)
+			}
+		}
 	}()
 }
 
@@ -1936,6 +1950,7 @@ func (s *contextService) handleContainerClose(req *JsonVal, id any, audit *audit
 		return
 	}
 	s.recordContainerBufferClosed(entry)
+	s.backupContainerStore(entry.BufferID)
 	closedViews := s.removeContainerViews(entry.BufferID, adapterID)
 	s.finalizeContainerClose(entry, adapterID)
 	s.seq++
@@ -2157,4 +2172,19 @@ func (s *contextService) containerStatusList() []map[string]any {
 		out = append(out, row)
 	}
 	return out
+}
+
+func (s *contextService) fillMountsFromCandidates(selected []mountCandidate) ([]containerMount, []string) {
+	sort.Slice(selected, func(i, j int) bool { return selected[i].Path < selected[j].Path })
+	mounts := make([]containerMount, 0, len(selected))
+	refs := make([]string, 0, len(selected))
+	for _, c := range selected {
+		ro := 0
+		if c.Ro != 0 {
+			ro = 1
+		}
+		mounts = append(mounts, containerMount{Path: c.Path, Ro: ro})
+		refs = append(refs, mountRefForCandidate(c))
+	}
+	return mounts, refs
 }

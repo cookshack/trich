@@ -632,6 +632,7 @@ async function main() {
       'gamma-buf': { url: urlGamma, password: passwordGamma, container: 'fake-container-gamma' },
       'fail-buf': { url: urlAlpha, password: passwordFail, container: 'fake-container-fail' },
       'slow-buf': { url: urlBeta, password: passwordSlow, container: 'fake-container-slow' },
+      'buf-old': { url: urlAlpha, password: passwordAlpha, container: 'fake-container-old' },
     },
     fail_buffers: { 'fail-buf': 'ensure' },
     delay_ms: { 'slow-buf': 1500 },
@@ -1579,7 +1580,64 @@ async function main() {
           'deleted closed session still listed')
         check(JSON.stringify(delClosed).includes(passwordAlpha) === false,
           'closed delete leaked password')
-        console.log('per-buffer-container-check: PASS closed session history list/browser-domain/reopen/close/delete')
+        // Store-backed backfill: a session present only in a per-buffer
+        // opencode.db (no catalog row) appears as closed history, then
+        // reopens with default mounts resolved from the buffer spec.
+        const storeDbPath = Path.join(root, 'opencode', 'buffers', 'buf-old', 'data', 'opencode.db')
+        Fs.mkdirSync(Path.dirname(storeDbPath), { recursive: true, mode: 0o700 })
+        const { DatabaseSync } = await import('node:sqlite')
+        const storeDb = new DatabaseSync(storeDbPath)
+        storeDb.exec('CREATE TABLE session_v2 (id TEXT, title TEXT, parent_id TEXT, agent TEXT, model TEXT, directory TEXT, time_created INTEGER, time_updated INTEGER)')
+        storeDb.exec('CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, seq INTEGER, data TEXT)')
+        const stmtSession = storeDb.prepare('INSERT INTO session_v2 VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        stmtSession.run('ses_store_old', 'Old store session', null, 'build', '', Fs.realpathSync(sub), 100, 200)
+        const stmtMsg = storeDb.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, ?)')
+        stmtMsg.run('m1', 'ses_store_old', 'user', 1, JSON.stringify({ text: 'old store prompt' }))
+        storeDb.close()
+        serverAlpha.sessions.set('ses_store_old', {
+          id: 'ses_store_old', title: 'Old store session', agent: 'build',
+          location: { directory: Fs.realpathSync(sub) },
+        })
+        const beforeStore = await histSvc.request('state')
+        const storeBuiltin = await histSvc.request('builtin', {
+          surface: 'code-sessions', base_seq: beforeStore.seq,
+        })
+        check(storeBuiltin.ok === true,
+          'store history builtin refresh failed')
+        const storeDom = storeBuiltin.view.domain.sessions.find(x => x.id === 'ses_store_old')
+        check(storeDom && storeDom.closed === true && storeDom.buffer_id === 'buf-old' &&
+          storeDom.first_message === 'old store prompt',
+          'store-backed closed row missing from domain: ' +
+          JSON.stringify(storeBuiltin.view.domain.sessions).slice(0, 600))
+        const storeList = await histSvc.request('code-session', { action: 'list' })
+        const storeRow = storeList.sessions.find(x => x.id === 'ses_store_old')
+        check(storeRow && storeRow.closed === true && storeRow.buffer_id === 'buf-old' &&
+          storeRow.work === Fs.realpathSync(sub) && storeRow.status === 'closed',
+          'store-backed list row mismatch: ' + JSON.stringify(storeList.sessions).slice(0, 600))
+        const storeEnsureBefore = readSupervisorLog(logPath).filter(e => e.request &&
+          e.request.action === 'ensure' && e.request.buffer_id === 'buf-old').length
+        const storeReopen = await histSvc.request('code-session', {
+          action: 'attach', session: 'ses_store_old', base_seq: storeList.seq,
+        })
+        check(storeReopen.ok === true && storeReopen.pending === true &&
+          storeReopen.reopened === true && storeReopen.buffer_id === 'buf-old' &&
+          storeReopen.seq === storeList.seq + 1,
+          'store-backed reopen response mismatch: ' + JSON.stringify(storeReopen).slice(0, 400))
+        const storeAttached = await waitUntil(async () => {
+          const rv = await histSvc.request('view')
+          if (!rv.ok) return null
+          const v = rv.view.views.find(x => x.id === storeReopen.view_id)
+          return v && v.external.reattach === 'attached' &&
+            v.external.session_id === 'ses_store_old' ? v : null
+        }, 'store-backed session attached', 5000, 15)
+        const storeEnsureAfter = readSupervisorLog(logPath).filter(e => e.request &&
+          e.request.action === 'ensure' && e.request.buffer_id === 'buf-old')
+        check(storeEnsureAfter.length === storeEnsureBefore + 1 &&
+          storeEnsureAfter[storeEnsureAfter.length - 1].request.mounts.length === 2 &&
+          storeAttached.external.buffer_id === 'buf-old',
+          'store-backed reopen ensure/mounts mismatch: ' +
+          JSON.stringify(storeEnsureAfter.slice(-1)).slice(0, 500))
+        console.log('per-buffer-container-check: PASS closed session history list/browser-domain/reopen/close/delete + sqlite backfill/reopen')
       }
       finally {
         await closeService(histSvc)

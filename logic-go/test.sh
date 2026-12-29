@@ -569,7 +569,7 @@ run_go_tests_sharded() {
     need_build=1
   fi
   if [ "$need_build" -eq 1 ]; then
-    if ! (cd "$dir" && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 "$GO" test -c -o "$gdir/logic.test.build" .) >"$log" 2>&1; then
+    if ! (cd "$dir" && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 "$GO" test -c -o "$gdir/logic.test.build" .) >"$log" 2>&1; then
       echo "go-test: FAIL root test binary build"
       cat "$log"
       return 1
@@ -591,7 +591,7 @@ run_go_tests_sharded() {
     printf '%s\n' "$t" >>"$gdir/shard-$sh.txt"
   done <"$tests_list"
   sublog="$gdir/subpackages.log"
-  ( cd "$dir" && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 "$GO" test -count=1 ./cmd/... ./internal/... ) >"$sublog" 2>&1 &
+  ( cd "$dir" && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 "$GO" test -count=1 ./cmd/... ./internal/... ) >"$sublog" 2>&1 &
   pids+=("$!")
   started=$SECONDS
   for sh in $(seq 1 "$shards"); do
@@ -638,7 +638,7 @@ run_go_group() {
   if [ -x "$testbin" ] && [ -z "$(find "$dir" -path "$dir/.build" -prune -o -type f \( -name '*.go' -o -name go.mod \) -newer "$testbin" -print -quit)" ]; then
     (cd "$dir" && "$testbin" -test.count=1 -test.timeout 120s -test.run "$pattern")
   else
-    (cd "$dir" && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 "$GO" test -count=1 -timeout 120s -run "$pattern" .)
+    (cd "$dir" && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 "$GO" test -count=1 -timeout 120s -run "$pattern" .)
   fi
 }
 

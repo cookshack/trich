@@ -386,7 +386,7 @@ function readMeta
     go: fileVersion('go', [ 'version' ]) || fileVersion('/home/matt/tools/m2/go/bin/go', [ 'version' ]),
     flags: {
       host: 'Makefile defaults (CFLAGS ?= -O1; CORE_CFLAGS ?= -O1; CFLAGS += -std=c11 -Wall -Wextra; no overrides)',
-      go: 'GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 (Makefile defaults)'
+      go: 'GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 (Makefile defaults)'
     },
     representative_module: opts.module,
     go_source: opts.goSource,
@@ -505,7 +505,7 @@ function measureGoSection
     },
     runs,
     command: command ||
-      'cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 go build -o .build/trich-service ./cmd/trich-service'
+      'cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 go build -o .build/trich-service ./cmd/trich-service'
   }
 }
 

@@ -1722,6 +1722,9 @@ func (s *contextService) handleBuiltin(req *JsonVal, id any, audit *auditMeta) {
 		}
 		paneID = p.ID
 	}
+	if spec.Surface == builtinSurfaceCodeSessions {
+		s.refreshSessionHistory()
+	}
 	rec.contentRev++
 	s.seq++
 	snap := s.makeSnapshot(audit)
@@ -4306,7 +4309,7 @@ func (s *contextService) handleCodeSessionAttach(req *JsonVal, id any, audit *au
 	// A closed per-buffer session is not in domain.sessions/live adapters; its
 	// catalog entry lets attach restart the container and replay the session.
 	if s.vm == nil || s.vm.findExternalBySession(sid) == nil {
-		if ce := s.catalogEntryCopy(sid); ce != nil {
+		if ce := s.catalogEntryCopy(sid); ce != nil && ce.BufferID != "" {
 			s.reopenClosedSession(req, id, audit, ce)
 			return
 		}
@@ -4628,7 +4631,7 @@ func (s *contextService) handleCodeSessionDelete(req *JsonVal, id any, audit *au
 		return
 	}
 	if s.vm == nil || s.vm.findExternalBySession(sid) == nil {
-		if ce := s.catalogEntryCopy(sid); ce != nil {
+		if ce := s.catalogEntryCopy(sid); ce != nil && ce.BufferID != "" {
 			s.deleteClosedSession(req, id, audit, ce)
 			return
 		}
@@ -4699,6 +4702,7 @@ func (s *contextService) handleCodeSessionDelete(req *JsonVal, id any, audit *au
 		return
 	}
 	deletedViews := s.removeExternalSessionViews(selected.ID, sid)
+	s.catalogRemove(sid)
 	s.seq++
 	snap := s.makeSnapshot(audit)
 	fields := map[string]any{

@@ -945,7 +945,8 @@ logic-go/trich-service --help
 GO=/path/to/go make -C logic-go build
 ```
 
-`go build` uses `GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0` and writes the
+`go build` uses `GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1` (small cgo
+`libsqlite3` wrapper for read-only opencode session-store listing/backup) and writes the
 service binary to `logic-go/.build/trich-service` and the Go
 launcher binary to `logic-go/.build/trich` (both gitignored)
 from `./cmd/trich-service` and `./cmd/trich`. No network access or

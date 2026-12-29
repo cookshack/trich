@@ -905,3 +905,8 @@ Short transcripts still float the prompt directly under the content.
   used. The files are removed from the working tree and remain available in
   git history. `bin/trich-dev status --check` no longer expects `todo/` or
   `tasks/` cards.
+## Code session store-backed history, SQLite reader, and upgrade backups (2026-12-29)
+
+- Trich adopts a small cgo wrapper around system `libsqlite3` (`logic-go/sqlite_store.go`, make/test wrappers use `CGO_ENABLED=1`) instead of Node/`node:sqlite`, pure-Go SQLite modules, or HTTP-only listing: no new Go modules/network, in-process read-only store access, no container/server start to list sessions. `CGO_ENABLED=0` builds still compile via a no-op stub but have no store-backed history.
+- Opening Code Sessions (or `code-session list`) scans per-buffer `opencode.db` stores and running static adapters read-only, schema-detects `session_v2`/`session` and message previews, and backfills non-secret catalog entries for uncatalogued closed sessions. Reopening a backfilled per-buffer session reuses its buffer id/data dir and resolves default mount candidates when the old spec was lost.
+- Closing a stopped container writes a consistent SQLite online-backup snapshot to `<runtime>/opencode/buffers/<buffer-id>/backups/` (keep newest 3, `0600`) so an opencode upgrade/migration can be rolled back; data dirs remain host bind mounts reused across image upgrades.

@@ -60,7 +60,7 @@ pass "Node option schema manifest/merge/sanitize fixture parity"
 
 (
   cd "$LOGIC_GO"
-  GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 "$GO" test -count=1 -run 'TestOptionSchema|TestValidateOptionValue' .
+  GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 "$GO" test -count=1 -run 'TestOptionSchema|TestValidateOptionValue' .
 )
-pass "Go stdlib option schema manifest/merge/sanitize parity (CGO_ENABLED=0 GOPROXY=off)"
+pass "Go stdlib option schema manifest/merge/sanitize parity (CGO_ENABLED=1 GOPROXY=off)"
 echo "check: PASS option-schema parity"
