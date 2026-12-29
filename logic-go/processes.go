@@ -2060,7 +2060,7 @@ func (s *contextService) stopProcessesSampler() {
 	}
 	select {
 	case <-ps.done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(150 * time.Millisecond):
 	}
 	// Discard any pending handoff for the stopped view.
 	s.procMu.Lock()

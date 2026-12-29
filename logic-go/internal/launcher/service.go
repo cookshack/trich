@@ -778,7 +778,7 @@ func startService(cfg *launcherConfig, state *launcherState, write func(string))
 	go func() { exitCh <- cmd.Wait() }()
 	deadline := time.Now().Add(10 * time.Second)
 	ready := false
-	pollMs := 5
+	const pollMs = 5
 	var earlyExit error
 	hasEarlyExit := false
 	for time.Now().Before(deadline) {
@@ -810,9 +810,6 @@ func startService(cfg *launcherConfig, state *launcherState, write func(string))
 			}
 		}
 		time.Sleep(time.Duration(pollMs) * time.Millisecond)
-		if pollMs < 25 {
-			pollMs += 5
-		}
 	}
 	if !ready {
 		tail := logTail(cfg.logFile, logOffset)
@@ -1421,12 +1418,12 @@ func openTopOnService(cfg *launcherConfig) error {
 func fallbackRestoreSave(cfg *launcherConfig, timeoutMs int) *restoreSaveResult {
 	token, err := tokenForRestoreSave(cfg)
 	if err != nil {
-		return &restoreSaveResult{why: err.Error()}
+		return &restoreSaveResult{unusable: true, why: err.Error()}
 	}
 	sockFi, serr := lstatOrNil(cfg.socket)
 	if serr != nil || sockFi == nil || sockFi.Mode()&os.ModeSymlink != 0 ||
 		sockFi.Mode()&os.ModeSocket == 0 || !sameUID(sockFi) {
-		return &restoreSaveResult{why: "context socket is missing or unsafe: " + cfg.socket}
+		return &restoreSaveResult{unusable: true, why: "context socket is missing or unsafe: " + cfg.socket}
 	}
 	safe := func(text string) string {
 		if token != "" {
@@ -1596,9 +1593,14 @@ func autoSaveRestore(cfg *launcherConfig, mode string, write func(string), stder
 	if cfg.noRestoreSave {
 		return nil
 	}
-	res := siblingRestoreSave(cfg)
+	// Fast path: speak the v1 protocol directly over the existing runtime
+	// socket from the launcher process. This avoids spawning a sibling
+	// trich-session interpreter just to send hello+restore-save on
+	// stop/restart. Keep the sibling as a fallback only when the direct client
+	// cannot be initialized (e.g. token/socket state unavailable).
+	res := fallbackRestoreSave(cfg, RestoreSaveTimeoutMs)
 	if res.unusable {
-		res = fallbackRestoreSave(cfg, RestoreSaveTimeoutMs)
+		res = siblingRestoreSave(cfg)
 	}
 	if res.ok {
 		path := cfg.restoreFile
@@ -1701,7 +1703,7 @@ func stopVerifiedService(cfg *launcherConfig, pid int, write func(string), expec
 			gone = true
 			break
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(5 * time.Millisecond)
 	}
 	if !gone {
 		if err := runSignalTestHook(cfg, "pre-sigkill", pid); err != nil {
@@ -1717,7 +1719,7 @@ func stopVerifiedService(cfg *launcherConfig, pid int, write func(string), expec
 			_ = syscall.Kill(pid, syscall.SIGKILL)
 			deadline2 := time.Now().Add(2 * time.Second)
 			for time.Now().Before(deadline2) && procAlive(pid) {
-				time.Sleep(50 * time.Millisecond)
+				time.Sleep(5 * time.Millisecond)
 			}
 		}
 		if !gone && procAlive(pid) {

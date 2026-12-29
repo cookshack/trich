@@ -667,22 +667,28 @@ func runSocketService(opts SocketServiceOptions, hook *socketLifecycleHook) int 
 		}
 		svc.logRestoreSalvage(os.Stderr)
 	}
+	StageMark("restore_loaded")
 	if err := svc.ensureStartupDirView(work); err != nil {
 		msg := fmt.Sprintf("startup directory: %s", StrerrorLike(err))
 		hookSetupError(hook, "startup_dir", msg)
 		fmt.Fprintf(os.Stderr, "trich-slice: %s\n", msg)
 		return 2
 	}
+	StageMark("startup_dir")
 	if err := svc.configureAdapter(opts.OCOpts); err != nil {
 		msg := fmt.Sprintf("opencode adapter: %s", StrerrorLike(err))
 		hookSetupError(hook, "adapter", msg)
 		fmt.Fprintf(os.Stderr, "trich-slice: %s\n", msg)
 		return 2
 	}
+	StageMark("adapter")
 	svc.startNetworkWatch()
+	StageMark("network")
 	svc.configureContainers(opts.OCOpts)
 	defer svc.closeAdapters()
+	StageMark("containers")
 	svc.initDirWatchSignatures()
+	StageMark("dirwatch")
 
 	jobs := make(chan serviceJob, 128)
 	done := make(chan struct{})

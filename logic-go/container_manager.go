@@ -195,13 +195,15 @@ type containerPendingPrompt struct {
 }
 
 type containerEvent struct {
-	Kind    string
-	Entry   *containerBuffer
-	Resp    *containerSupervisorResponse
-	SupErr  *supervisorError
-	Result  AdapterResult
-	Err     error
-	Message string
+	Kind       string
+	Entry      *containerBuffer
+	Resp       *containerSupervisorResponse
+	SupErr     *supervisorError
+	Result     AdapterResult
+	Err        error
+	Message    string
+	Mounts     []containerMount
+	MountsHash string
 	// closed-delete completion payload (catalog entry to restore on failure).
 	ClosedDeleteEntry *codeSessionCatalogEntry
 	ClosedDeleteErr   string
@@ -959,6 +961,14 @@ func (s *contextService) handleContainerEvent(ev containerEvent) {
 		}
 	case "session_done":
 		s.handleContainerSessionDone(e, ev)
+	case "restore_mounts_done":
+		if ev.SupErr != nil {
+			s.failContainerBuffer(e, ev.SupErr.message, true)
+			return
+		}
+		e.Mounts = ev.Mounts
+		e.MountsHash = ev.MountsHash
+		s.startRestoredContainerResume(e)
 	case "resume_done":
 		s.handleContainerResumeDone(e, ev)
 	case "restart_done":
@@ -1425,6 +1435,21 @@ func (s *contextService) scheduleRestoredContainers() {
 		groups[ext.BufferID] = append(groups[ext.BufferID], rec)
 	}
 	sort.Strings(order)
+	type restoredMountGroup struct {
+		workAbs string
+		entries []*containerBuffer
+	}
+	mountGroups := map[string]*restoredMountGroup{}
+	mountOrder := []string{}
+	queueMountResume := func(entry *containerBuffer) {
+		g := mountGroups[entry.WorkAbs]
+		if g == nil {
+			g = &restoredMountGroup{workAbs: entry.WorkAbs}
+			mountGroups[entry.WorkAbs] = g
+			mountOrder = append(mountOrder, entry.WorkAbs)
+		}
+		g.entries = append(g.entries, entry)
+	}
 	for _, bufferID := range order {
 		group := groups[bufferID]
 		valid := []*serviceViewRec{}
@@ -1507,26 +1532,6 @@ func (s *contextService) scheduleRestoredContainers() {
 				continue
 			}
 		}
-		mounts := []containerMount{}
-		if len(mountRefs) > 0 {
-			cands, serr := s.supervisor.listMountCandidates(context.Background(), workAbs)
-			if serr != nil {
-				clean := s.sanitizeContainerError(serr.message)
-				for _, rec := range okViews {
-					s.markReattachError(rec, clean)
-				}
-				continue
-			}
-			resolved, merr := resolveMountRefs(mountRefs, cands)
-			if merr != nil {
-				clean := s.sanitizeContainerError(merr.Error())
-				for _, rec := range okViews {
-					s.markReattachError(rec, clean)
-				}
-				continue
-			}
-			mounts = resolved
-		}
 		workRel := workAbs
 		placeholder := ""
 		if strings.HasPrefix(first.External.SessionID, "pending-") {
@@ -1539,8 +1544,6 @@ func (s *contextService) scheduleRestoredContainers() {
 			DisplayName:  first.External.Adapter,
 			WorkRel:      workRel,
 			WorkAbs:      workAbs,
-			Mounts:       mounts,
-			MountsHash:   mountsHash(mounts),
 			MountRefs:    mountRefs,
 			ContainerRef: first.External.ContainerRef,
 			Title:        first.External.Title,
@@ -1574,34 +1577,89 @@ func (s *contextService) scheduleRestoredContainers() {
 		entry.SessionIDs = sessionIDs
 		entry.NetFingerprint = s.networkFingerprintKey()
 		s.containers[bufferID] = entry
-		ctx, cancel := context.WithCancel(context.Background())
-		entry.cancel = cancel
-		supervisor := s.supervisor
-		cfg := s.containerCfg
-		done := make(chan struct{})
-		entry.opDone = done
-		go func() {
-			defer close(done)
-			supReq := containerSupervisorRequest{
-				Schema:      "trich-opencode-buffer-request/v1",
-				Action:      "resume",
-				Runtime:     supervisor.runtimeDir(),
-				RuntimeKind: cfg.runtimeKind,
-				ContextID:   s.contextID,
-				BufferID:    entry.BufferID,
-				WorkspaceID: entry.WorkspaceID,
-				Work:        entry.WorkAbs,
-				Mounts:      entry.Mounts,
-				MountsHash:  entry.MountsHash,
-				Image:       cfg.image,
-			}
-			resp, serr := supervisor.invoke(ctx, "resume", supReq)
-			select {
-			case s.containerEvents <- containerEvent{Kind: "resume_done", Entry: entry, Resp: resp, SupErr: serr}:
-			case <-s.stopCh:
-			}
-		}()
+		if len(mountRefs) == 0 {
+			entry.Mounts = []containerMount{}
+			entry.MountsHash = mountsHash(entry.Mounts)
+			s.startRestoredContainerResume(entry)
+			continue
+		}
+		// Mount candidate discovery spawns a helper (and touches the
+		// filesystem), so resolve restored mounts asynchronously off the
+		// startup/accept path. Group restored buffers by work directory so one
+		// helper invocation serves every Code buffer sharing that cwd; the loop
+		// applies the result and then starts the resume request, while the
+		// restored frame is served immediately meanwhile.
+		queueMountResume(entry)
 	}
+	if len(mountOrder) == 0 {
+		return
+	}
+	supervisor := s.supervisor
+	for _, workAbs := range mountOrder {
+		group := mountGroups[workAbs]
+		go func(group *restoredMountGroup) {
+			cands, serr := supervisor.listMountCandidates(context.Background(), group.workAbs)
+			if serr != nil {
+				for _, entry := range group.entries {
+					select {
+					case s.containerEvents <- containerEvent{Kind: "restore_mounts_done", Entry: entry, SupErr: serr}:
+					case <-s.stopCh:
+						return
+					}
+				}
+				return
+			}
+			for _, entry := range group.entries {
+				resolved, merr := resolveMountRefs(entry.MountRefs, cands)
+				if merr != nil {
+					select {
+					case s.containerEvents <- containerEvent{Kind: "restore_mounts_done", Entry: entry, SupErr: newSupervisorError("supervisor_error", merr.Error())}:
+					case <-s.stopCh:
+						return
+					}
+					continue
+				}
+				select {
+				case s.containerEvents <- containerEvent{Kind: "restore_mounts_done", Entry: entry, Mounts: resolved, MountsHash: mountsHash(resolved)}:
+				case <-s.stopCh:
+					return
+				}
+			}
+		}(group)
+	}
+}
+
+func (s *contextService) startRestoredContainerResume(entry *containerBuffer) {
+	if entry == nil || entry.cancel != nil || entry.opDone != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	entry.cancel = cancel
+	supervisor := s.supervisor
+	cfg := s.containerCfg
+	done := make(chan struct{})
+	entry.opDone = done
+	go func() {
+		defer close(done)
+		supReq := containerSupervisorRequest{
+			Schema:      "trich-opencode-buffer-request/v1",
+			Action:      "resume",
+			Runtime:     supervisor.runtimeDir(),
+			RuntimeKind: cfg.runtimeKind,
+			ContextID:   s.contextID,
+			BufferID:    entry.BufferID,
+			WorkspaceID: entry.WorkspaceID,
+			Work:        entry.WorkAbs,
+			Mounts:      entry.Mounts,
+			MountsHash:  entry.MountsHash,
+			Image:       cfg.image,
+		}
+		resp, serr := supervisor.invoke(ctx, "resume", supReq)
+		select {
+		case s.containerEvents <- containerEvent{Kind: "resume_done", Entry: entry, Resp: resp, SupErr: serr}:
+		case <-s.stopCh:
+		}
+	}()
 }
 
 func (s *contextService) handleContainerResumeDone(e *containerBuffer, ev containerEvent) {

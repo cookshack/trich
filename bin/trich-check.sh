@@ -2246,13 +2246,23 @@ AUTO_RESTART_PID=$(cat "$SESS_AUTO_RESTART/service.pid")
 AUTO_RESTART_TOKEN=$(cat "$SESS_AUTO_RESTART/token")
 [ ! -e "$SESS_AUTO_RESTART/restore.json" ] \
   || fail "auto-save restart setup unexpectedly had restore.json"
-XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$LAUNCHER" \
+XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test TRICH_NATIVE_TIMING=1 timeout 30 "$LAUNCHER" \
   --restart --runtime "$SESS_AUTO_RESTART" --work "$WORK_AUTO_RESTART" --no-build \
   --exit-after-ready --width 640 --height 240 --script "$AUTO_SCRIPT_VERIFY" \
   >"$TMP/auto-restart.out" 2>"$TMP/auto-restart.err" || {
   cat "$TMP/auto-restart.out" "$TMP/auto-restart.err" >&2 || true
   fail "auto-save restart failed"
 }
+for stage in restart_stop service_ready host_spawn; do
+  grep -q "^trich: timing stage=$stage " "$TMP/auto-restart.err" \
+    || { cat "$TMP/auto-restart.err" >&2 || true; fail "restart timing stage $stage missing"; }
+done
+for stage in restart_stop service_ready; do
+  stage_delta=$(sed -n "s/^trich: timing stage=$stage ms=[0-9.]* delta=\\([0-9.]*\\).*/\\1/p" \
+    "$TMP/auto-restart.err" | head -n 1)
+  awk -v d="$stage_delta" 'BEGIN { exit !(d >= 0 && d < 500) }' \
+    || fail "restart stage $stage too slow (${stage_delta}ms)"
+done
 AUTO_RESTART_NEW_PID=$(cat "$SESS_AUTO_RESTART/service.pid")
 [ "$AUTO_RESTART_NEW_PID" != "$AUTO_RESTART_PID" ] \
   || fail "auto-save restart kept old pid"
@@ -2304,8 +2314,9 @@ if (j.ok !== true || j.restore_loaded !== true) {
 ' "$AUTO_RESTART_STATUS" || fail "restarted service did not load restored layout"
 pass "restart auto-saves restore, reloads split layout, saves once"
 
-# 28. Single save per restart: wrapping sibling trich-session logs exactly one
-#     invocation for a verified live restart.
+# 28. Single save per restart: the launcher uses the in-process socket
+#     restore-save fast path (no sibling trich-session spawn) for a verified
+#     live restart, with exactly one save summary.
 SB_AUTO_COUNT="$TMP/sandbox-auto-count"
 mkdir -p "$SB_AUTO_COUNT/bin"
 copy_launcher "$SB_AUTO_COUNT/bin/trich"
@@ -2347,17 +2358,15 @@ XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 \
   cat "$TMP/auto-count-restart.out" "$TMP/auto-count-restart.err" >&2 || true
   fail "single-save sandbox restart failed"
 }
-[ -f "$AUTO_COUNT_LOG" ] || fail "sibling trich-session wrapper not invoked"
-[ "$(wc -l <"$AUTO_COUNT_LOG" | tr -d ' ')" -eq 1 ] \
-  || fail "restart did not invoke sibling trich-session exactly once"
-grep -q -- 'save' "$AUTO_COUNT_LOG" || fail "sibling call did not request save"
+[ ! -e "$AUTO_COUNT_LOG" ] \
+  || fail "restart spawned sibling trich-session instead of in-process save"
 [ "$(grep -c '^trich: auto-saved restore ' "$TMP/auto-count-restart.err")" -eq 1 ] \
   || fail "single-save restart summary count != 1"
 AUTO_COUNT_NEW_PID=$(cat "$SESS_AUTO_COUNT/service.pid")
 [ "$AUTO_COUNT_NEW_PID" != "$AUTO_COUNT_PID" ] || fail "single-save restart kept old pid"
 wait_process_dead "$AUTO_COUNT_PID" || fail "single-save restart old pid alive"
 check_restore_file "$SESS_AUTO_COUNT/restore.json" "$AUTO_COUNT_TOKEN"
-pass "restart auto-save invokes save exactly once per restart"
+pass "restart auto-save uses in-process save exactly once per restart"
 
 # 29. --no-restore-save skips save for stop/restart, preserves sentinel restore
 #     files, and is a no-op for launch/status.

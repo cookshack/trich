@@ -267,7 +267,7 @@ func (m *lspManager) close() {
 	}()
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(150 * time.Millisecond):
 		for _, p := range procs {
 			p.kill()
 		}
@@ -489,13 +489,13 @@ func (p *lspProc) gracefulStop() {
 	}
 	p.stopOnce.Do(func() {
 		if !p.isDead() {
-			dummy := &symbolQueryCtx{deadline: time.Now().Add(250 * time.Millisecond)}
-			_, _ = p.roundTrip(dummy, "shutdown", nil, 250*time.Millisecond, false)
-			_ = p.writeNotification("exit", nil, 200*time.Millisecond)
+			dummy := &symbolQueryCtx{deadline: time.Now().Add(60 * time.Millisecond)}
+			_, _ = p.roundTrip(dummy, "shutdown", nil, 60*time.Millisecond, false)
+			_ = p.writeNotification("exit", nil, 40*time.Millisecond)
 			if p.waitDone != nil {
 				select {
 				case <-p.waitDone:
-				case <-time.After(300 * time.Millisecond):
+				case <-time.After(60 * time.Millisecond):
 				}
 			}
 		}

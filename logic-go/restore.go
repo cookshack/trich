@@ -4947,9 +4947,12 @@ func (s *contextService) closeAsync() {
 			s.symbolWG.Wait()
 			close(done)
 		}()
+		// Service stop/restart must be fast: background job stop channels are
+		// already closed above, so give workers a short grace period to kill
+		// children and unwind, then let process exit reap anything left.
 		select {
 		case <-done:
-		case <-time.After(2 * time.Second):
+		case <-time.After(150 * time.Millisecond):
 		}
 		s.flushSymbolIndex()
 		s.closeSymbolIndex()
