@@ -301,6 +301,15 @@ func (s *contextService) handleCodeSessionList(req *JsonVal, id any, audit *audi
 }
 
 func (s *contextService) reopenClosedSession(req *JsonVal, id any, audit *auditMeta, ce *codeSessionCatalogEntry) {
+	// The session may be closed while another session in the SAME per-buffer
+	// container is open: attach into the live container adapter instead of
+	// trying to start a second container for the same buffer.
+	if ce.BufferID != "" {
+		if entry := s.containerEntry(ce.BufferID); entry != nil {
+			s.attachClosedSessionInLiveBuffer(id, audit, ce, entry)
+			return
+		}
+	}
 	if s.supervisor == nil || s.supervisor.available() == false {
 		msg := "container supervisor is not available"
 		if s.supervisor != nil && s.supervisor.unavailable != "" {
@@ -334,10 +343,8 @@ func (s *contextService) reopenClosedSession(req *JsonVal, id any, audit *auditM
 	if bufferID == "" {
 		bufferID = s.allocateBufferID()
 	}
-	if s.containerEntry(bufferID) != nil {
-		s.respondError(id, "session_busy", "session buffer is already open", audit,
-			map[string]any{"op": "code-session", "action": "attach",
-				"session_id": ce.SessionID, "buffer_id": bufferID})
+	if entry := s.containerEntry(bufferID); entry != nil {
+		s.attachClosedSessionInLiveBuffer(id, audit, ce, entry)
 		return
 	}
 	adapterID := dynamicAdapterID(bufferID)
@@ -449,6 +456,183 @@ func (s *contextService) reopenClosedSession(req *JsonVal, id any, audit *auditM
 		resp["variant"] = ce.Variant
 	}
 	s.respond(id, resp, audit)
+	s.publish(snap)
+}
+
+// attachClosedSessionInLiveBuffer opens a closed history session inside an
+// already-running per-buffer container. It never starts/restarts a container
+// and reuses the live adapter so opening a '-' row whose buffer is already open
+// focuses/attaches in place instead of returning session_busy.
+func (s *contextService) attachClosedSessionInLiveBuffer(id any, audit *auditMeta, ce *codeSessionCatalogEntry, entry *containerBuffer) {
+	if s.vm == nil || ce == nil || entry == nil {
+		s.respondError(id, "event_failed", "no active view manager", audit,
+			map[string]any{"op": "code-session", "action": "attach",
+				"session_id": ce.SessionID, "buffer_id": ce.BufferID})
+		return
+	}
+	adapterID := entry.AdapterID
+	if adapterID == "" {
+		adapterID = dynamicAdapterID(entry.BufferID)
+	}
+	if rec := s.vm.findExternal(adapterID, ce.SessionID); rec != nil {
+		p := s.vm.paneForView(rec.ID)
+		if p == nil {
+			p = s.vm.activePaneState()
+		}
+		if p == nil {
+			s.respondError(id, "event_failed", "no active pane", audit, nil)
+			return
+		}
+		s.vm.activateView(s.core, p, rec.ID, true)
+		if ceCopy := s.catalogEntryCopy(ce.SessionID); ceCopy != nil && ceCopy.Closed {
+			ceCopy.Closed = false
+			if ceCopy.Status == "closed" || ceCopy.Status == "" {
+				ceCopy.Status = "idle"
+			}
+			s.catalogPut(ceCopy)
+		}
+		s.seq++
+		snap := s.makeSnapshot(audit)
+		fields := map[string]any{
+			"ok": true, "view": s.snapView(&snap), "view_id": rec.ID,
+			"focus": s.vm.focus, "session_id": ce.SessionID, "title": ce.Title,
+			"agent": ce.Agent, "adapter_id": adapterID, "buffer_id": entry.BufferID,
+			"action": "session.attach", "attached": true, "created": false,
+			"pane": p.ID,
+		}
+		if rec.External != nil {
+			fields["adapter"] = rec.External.Adapter
+		}
+		s.respond(id, fields, audit)
+		s.publish(snap)
+		return
+	}
+	if entry.Pending || entry.Creating {
+		s.respondError(id, "session_busy", "session buffer is still starting", audit,
+			map[string]any{"op": "code-session", "action": "attach",
+				"session_id": ce.SessionID, "buffer_id": entry.BufferID})
+		return
+	}
+	ae := s.adapterEntryForID(adapterID)
+	if ae == nil || ae.Adapter == nil {
+		s.respondError(id, "adapter_unavailable", "container adapter is unavailable", audit,
+			map[string]any{"op": "code-session", "action": "attach", "session_id": ce.SessionID,
+				"adapter_id": adapterID, "buffer_id": entry.BufferID})
+		return
+	}
+	result, events, err := ae.Adapter.AttachSession(ce.SessionID)
+	if err != nil {
+		fields := map[string]any{
+			"adapter": ae.displayName(), "adapter_id": adapterID,
+			"op": "code-session", "action": "attach", "session_id": ce.SessionID,
+			"buffer_id": entry.BufferID,
+		}
+		if errors.Is(err, ErrOpenCodeSessionNotFound) {
+			s.respondError(id, "session_not_found",
+				"unknown opencode session: "+TruncBytes(ce.SessionID, 120), audit, fields)
+			return
+		}
+		s.respondError(id, "adapter_error", err.Error(), audit, fields)
+		return
+	}
+	existed := s.vm.findExternal(adapterID, ce.SessionID) != nil
+	for _, ev := range events {
+		if ev.AdapterID == "" {
+			ev.AdapterID = adapterID
+		}
+		s.applyOpenCodeEventQuiet(ev)
+	}
+	rec := s.vm.findExternal(adapterID, ce.SessionID)
+	title := ce.Title
+	if strings.TrimSpace(result.Title) != "" {
+		title = result.Title
+	}
+	if title == "" {
+		title = ce.SessionID
+	}
+	agent := ce.Agent
+	if result.Agent != "" {
+		agent = SanitizeCatalogText(result.Agent, MaxOpenCodeCatalogID)
+	}
+	if rec == nil {
+		rec, _ = s.ensureExternalRecord(adapterID, ce.SessionID, "", title, agent, "main")
+	}
+	if rec == nil {
+		s.respondError(id, "event_failed", "cannot create session view", audit, nil)
+		return
+	}
+	rec.currentDir = entry.WorkRel
+	rec.Surface = "code-session"
+	rec.Title = "Code: " + title
+	ext := rec.External
+	if ext != nil {
+		ext.adapterRef = adapterID
+		ext.Adapter = entry.DisplayName
+		ext.AdapterID = adapterID
+		ext.BufferID = entry.BufferID
+		ext.bufferWork = entry.WorkRel
+		ext.mountRefs = append([]string(nil), entry.MountRefs...)
+		ext.ContainerRef = entry.Container
+		ext.Lane = "main"
+		ext.LaneKind = "main"
+		ext.ParentSessionID = ""
+		ext.Title = title
+		ext.Agent = agent
+		if ce.Model != "" {
+			ext.Model = ce.Model
+			ext.Provider = ce.Provider
+			ext.Variant = ce.Variant
+		}
+		if result.Model != "" {
+			ext.Model = SanitizeCatalogText(result.Model, MaxOpenCodeCatalogID)
+		}
+		if result.Provider != "" {
+			ext.Provider = SanitizeCatalogText(result.Provider, MaxOpenCodeCatalogID)
+		}
+		if result.Variant != "" {
+			ext.Variant = SanitizeCatalogText(result.Variant, 64)
+		}
+		ext.Reattach = "attached"
+		ext.Status = "idle"
+		ext.clearActiveError()
+		ext.refreshDerived()
+	}
+	s.exposeAdapterID(ext)
+	p := s.vm.paneForView(rec.ID)
+	if p == nil {
+		p = s.vm.activePaneState()
+	}
+	if p == nil {
+		s.respondError(id, "event_failed", "no active pane", audit, nil)
+		return
+	}
+	s.vm.activateView(s.core, p, rec.ID, true)
+	if ceCopy := s.catalogEntryCopy(ce.SessionID); ceCopy != nil && ceCopy.Closed {
+		ceCopy.Closed = false
+		ceCopy.Status = "idle"
+		if ceCopy.Title == "" {
+			ceCopy.Title = title
+		}
+		s.catalogPut(ceCopy)
+	}
+	s.seq++
+	snap := s.makeSnapshot(audit)
+	adapterName := result.Adapter
+	if adapterName == "" {
+		adapterName = entry.DisplayName
+	}
+	actionName := result.Action
+	if actionName == "" {
+		actionName = "session.attach"
+	}
+	fields := map[string]any{
+		"ok": true, "view": s.snapView(&snap), "view_id": rec.ID,
+		"focus": s.vm.focus, "session_id": ce.SessionID, "title": title,
+		"agent": agent, "adapter": adapterName, "adapter_id": adapterID,
+		"buffer_id": entry.BufferID, "action": actionName,
+		"attached": true, "created": !existed, "pane": p.ID,
+	}
+	s.respond(id, fields, audit)
 	s.publish(snap)
 }
 

@@ -922,3 +922,7 @@ Short transcripts still float the prompt directly under the content.
 - `code-sessions` is a ByDir builtin keyed by the normalized current directory of the buffer the command is run in (`dir` override accepted by service; title/modeline `Code Sessions: <dir>`, `builtin.dir` + `current_dir`). Same directory focuses/reuses the existing view; another directory creates a new Code Sessions buffer; close/restore preserve per-dir identity.
 - The browser (and `code-session list dir:`) shows only sessions whose `domain.sessions.work` matches that directory; rows now carry bounded `work` paths (live external buffer work or catalog/store session directory).
 - Code Sessions has the usual view keys `q` bury and `Space` page-down (plus script `page-down`/`page-up`).
+
+## Closed history rows inside a live Code buffer (2026-12-29)
+
+- A `-` history row can belong to a per-buffer container that is already open for another session. Attaching such a row no longer returns `session_busy`: the service reuses the live container adapter, fetches/replays that session into a new view (or focuses it if already open), clears the catalog closed flag, and never starts a second container. `-` means the session is not open as a view, not that its buffer container is stopped.

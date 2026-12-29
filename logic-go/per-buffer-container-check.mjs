@@ -1591,11 +1591,17 @@ async function main() {
         storeDb.exec('CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, seq INTEGER, data TEXT)')
         const stmtSession = storeDb.prepare('INSERT INTO session_v2 VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
         stmtSession.run('ses_store_old', 'Old store session', null, 'build', '', Fs.realpathSync(sub), 100, 200)
+        stmtSession.run('ses_store_old2', 'Second same-buffer session', null, 'build', '', Fs.realpathSync(sub), 110, 210)
         const stmtMsg = storeDb.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, ?)')
         stmtMsg.run('m1', 'ses_store_old', 'user', 1, JSON.stringify({ text: 'old store prompt' }))
+        stmtMsg.run('m2', 'ses_store_old2', 'user', 1, JSON.stringify({ text: 'second store prompt' }))
         storeDb.close()
         serverAlpha.sessions.set('ses_store_old', {
           id: 'ses_store_old', title: 'Old store session', agent: 'build',
+          location: { directory: Fs.realpathSync(sub) },
+        })
+        serverAlpha.sessions.set('ses_store_old2', {
+          id: 'ses_store_old2', title: 'Second same-buffer session', agent: 'build',
           location: { directory: Fs.realpathSync(sub) },
         })
         const beforeStore = await histSvc.request('state')
@@ -1641,10 +1647,32 @@ async function main() {
           action: 'list', dir: Fs.realpathSync(sub),
         })
         check(dirList.ok === true && dirList.dir === Fs.realpathSync(sub) &&
-          dirList.sessions.length >= 1 &&
+          dirList.sessions.length >= 2 &&
           dirList.sessions.every(x => x.work === Fs.realpathSync(sub)) &&
-          dirList.sessions.some(x => x.id === 'ses_store_old'),
+          dirList.sessions.some(x => x.id === 'ses_store_old') &&
+          dirList.sessions.some(x => x.id === 'ses_store_old2' && x.closed === true),
           'per-dir session list filter mismatch: ' + JSON.stringify(dirList).slice(0, 500))
+        const ensureBeforeSameBuf = readSupervisorLog(logPath).filter(e => e.request &&
+          e.request.action === 'ensure' && e.request.buffer_id === 'buf-old').length
+        const sameBuf = await histSvc.request('code-session', {
+          action: 'attach', session: 'ses_store_old2', base_seq: dirList.seq,
+        })
+        check(sameBuf.ok === true && sameBuf.attached === true &&
+          sameBuf.session_id === 'ses_store_old2' && sameBuf.buffer_id === 'buf-old' &&
+          sameBuf.view_id && sameBuf.view_id !== storeReopen.view_id &&
+          sameBuf.view.views.some(v => v.id === sameBuf.view_id &&
+            v.external.session_id === 'ses_store_old2' &&
+            v.external.buffer_id === 'buf-old' &&
+            v.external.reattach === 'attached') &&
+          sameBuf.seq === dirList.seq + 1,
+          'same-buffer closed attach mismatch: ' + JSON.stringify(sameBuf).slice(0, 600))
+        check(readSupervisorLog(logPath).filter(e => e.request &&
+            e.request.action === 'ensure' && e.request.buffer_id === 'buf-old').length ===
+          ensureBeforeSameBuf,
+          'same-buffer attach restarted container unnecessarily')
+        check(serverAlpha.calls.some(c => c.method === 'GET' &&
+          c.path === '/api/session/ses_store_old2'),
+          'same-buffer attach did not fetch session from live adapter')
         const errDir = await histSvc.request('code-session', {
           action: 'list', dir: '',
         })

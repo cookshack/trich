@@ -4550,6 +4550,11 @@ func (s *contextService) handleCodeSessionAttach(req *JsonVal, id any, audit *au
 		}
 		ext.refreshDerived()
 	}
+	if ce := s.catalogEntryCopy(sid); ce != nil && (ce.Closed || ce.Status == "closed") {
+		ce.Closed = false
+		ce.Status = "idle"
+		s.catalogPut(ce)
+	}
 	p := s.vm.paneForView(rec.ID)
 	if p == nil {
 		p = s.vm.activePaneState()
