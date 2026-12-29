@@ -709,6 +709,11 @@ buffers filter f03
 buffers filter F03
 buffers status
 key Escape
+buffers open
+key /
+key Escape
+buffers status
+key Escape
 SCRIPT
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 50 "$BIN" \
@@ -805,7 +810,8 @@ const expected = [
   'open:0:key', 'edit:3:key', 'edit:2:key', 'commit:2:key',
   'open:0:key', 'edit:21:key', 'commit:21:key',
   'open:21:key', 'clear:0:key', 'commit:0:key',
-  'script:3:script', 'script:3:script'
+  'script:3:script', 'script:3:script',
+  'open:0:key', 'cancel:0:key'
 ]
 if (JSON.stringify(seq) !== JSON.stringify(expected))
   fail('filter event sequence mismatch:\n  got  ' + JSON.stringify(seq) + '\n  want ' + JSON.stringify(expected))
@@ -849,6 +855,10 @@ if (!modelines.some(l => / surface=buffers .* label="Buffers" /.test(l)))
   fail('unfiltered Buffers modeline label missing')
 if (!modelines.some(l => / surface=buffers .* label="Buffers: <redacted>" /.test(l)))
   fail('filtered Buffers modeline label missing')
+if (!modelines.some(l => / surface=buffers .* label="Buffers:" /.test(l)))
+  fail('empty inline Buffers filter modeline label missing')
+if (lines.some(l => /^info host_ui_text kind=buffers-prompt text="Buffers Filter"/.test(l)))
+  fail('non-prompt Buffers filter still rendered a separate prompt row')
 if (modelines.some(l => / surface=buffers .* label="Buffers: f0" /.test(l)) ||
     modelines.some(l => / surface=buffers .* label="Buffers: 03" /.test(l)))
   fail('raw Buffers filter term leaked into modeline log')
@@ -908,6 +918,56 @@ for (let y = +bgeom[1]; y < +bgeom[1] + +bgeom[2]; y++) {
 }
 if (accentPixels <= 0)
   fail('Buffers filter term missing prompt_border accent pixels')
+let openEditIdx = -1
+for (let i = stepEvents.length - 1; i >= 0; i--) {
+  if (/^buffers open(?: <redacted>)?$/.test(stepEvents[i].cmd)) {
+    openEditIdx = i
+    break
+  }
+}
+const slashEditStep = openEditIdx >= 0 ? stepEvents[openEditIdx + 1] : null
+if (!slashEditStep || slashEditStep.cmd !== 'key /')
+  fail('inline Buffers filter edit step missing')
+const openPpm = stepFile(stepEvents[openEditIdx].n)
+const slashPpm = stepFile(slashEditStep.n)
+if (!Fs.existsSync(openPpm) || !Fs.existsSync(slashPpm))
+  fail('inline Buffers filter PPM files missing')
+const oim = readPPM(openPpm)
+const sim = readPPM(slashPpm)
+const modelineY0 = +bgeom[1], modelineY1 = modelineY0 + +bgeom[2]
+let modelineDiff = 0
+for (let y = modelineY0; y < modelineY1; y++) {
+  for (let x = 0; x < oim.w; x++) {
+    const i = (y * oim.w + x) * 3
+    if (oim.d[i] !== sim.d[i] || oim.d[i + 1] !== sim.d[i + 1] ||
+        oim.d[i + 2] !== sim.d[i + 2]) modelineDiff++
+  }
+}
+if (modelineDiff <= 0)
+  fail('inline Buffers filter edit did not change modeline PPM')
+let modelineCursor = 0
+for (let y = modelineY0; y < modelineY1; y++) {
+  for (let x = 0; x < sim.w; x++) {
+    const i = (y * sim.w + x) * 3
+    if (sim.d[i] === 220 && sim.d[i + 1] === 50 && sim.d[i + 2] === 47)
+      modelineCursor++
+  }
+}
+if (modelineCursor <= 0)
+  fail('inline Buffers filter cursor missing from modeline PPM')
+const vp = lines.find(l => /^info viewport cols=\d+ rows=\d+/.test(l))
+const vpm = vp && vp.match(/ status_top=(\d+)/)
+const contentBottom = vpm ? +vpm[1] : sim.h
+let contentDiff = 0
+for (let y = modelineY1; y < contentBottom; y++) {
+  for (let x = 0; x < oim.w; x++) {
+    const i = (y * oim.w + x) * 3
+    if (oim.d[i] !== sim.d[i] || oim.d[i + 1] !== sim.d[i + 1] ||
+        oim.d[i + 2] !== sim.d[i + 2]) contentDiff++
+  }
+}
+if (contentDiff !== 0)
+  fail('inline Buffers filter edit shifted/changed list content pixels: ' + contentDiff)
 console.log('  buffers filter/backspace assertions PASS')
 NODE
 check_ppm_ink "$BUF_DIR/filter.ppm" 800 400 100

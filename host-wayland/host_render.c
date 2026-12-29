@@ -6757,6 +6757,39 @@ static int host_modeline_buffers_accent_at(const char *label) {
 }
 
 
+/* Inline Buffers filter input cursor: immediately after the modeline label
+ * (after "Buffers: " when the filter is empty, after the term otherwise). */
+static void host_draw_modeline_filter_cursor(Host *h, ShmBuffer *b,
+                                             const HostModelineGeom *g,
+                                             const char *label) {
+  const HostPalette *pal;
+  int s;
+  int cols;
+  double cw;
+  int cx;
+  int cx1;
+  int cy0;
+  int cy1;
+
+  if (!h || !b || !g || !label || g->text_x1 <= g->text_x)
+    return;
+  pal = host_palette(h);
+  s = h->scale > 0 ? h->scale : 1;
+  cols = display_width_segment(label, strlen(label), NULL);
+  cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
+  cx = g->text_x + (int)llround((double)cols * cw);
+  cx1 = cx + 2 * s;
+  if (cx < g->text_x)
+    cx = g->text_x;
+  if (cx1 > g->text_x1)
+    cx1 = g->text_x1;
+  cy0 = g->row_y0 + 2 * s;
+  cy1 = g->row_y1 - 2 * s;
+  if (cx1 > cx && cy1 > cy0)
+    buf_fill_color(b, cx, cy0, cx1, cy1, pal->cursor);
+}
+
+
 /* ---- Output view bottom busy/done footer (todo 152) -------------------- */
 typedef struct {
   int visible;
@@ -15835,6 +15868,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     int ml_ok;
     int ml_label_ok;
     int ml_accent_at = -1;
+    int ml_buffers_edit = 0;
     HostDiskPopupGeom disk_pg;
     int disk_pg_ok = 0;
     HostOutputFooterGeom out_fg;
@@ -15895,6 +15929,9 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                                   sizeof(ml_label))) {
           /* Buffers modeline carries the live/committed filter term. */
           ml_accent_at = host_modeline_buffers_accent_at(ml_label);
+          ml_buffers_edit = h->buflist.filter_edit &&
+                            !h->buflist.prompt_mode &&
+                            host_buffers_active(h);
         }
         else if (ae && ae->has_builtin && ae->builtin_surface &&
             strcmp(ae->builtin_surface, "vc") == 0)
@@ -15928,6 +15965,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                       ml_label, ml_accent_at,
                                       ml_dir[0] ? ml_dir : NULL,
                                       (exec_override || util_vis) ? NULL : ae);
+        if (ml_buffers_edit && focused && !exec_override && !util_vis)
+          host_draw_modeline_filter_cursor(h, b, &ml_g, ml_label);
       }
     }
     if (content_rows < 1)
@@ -21880,6 +21919,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
     char ml_label[256];
     const char *ml_name = "";
     int ml_accent_at = -1;
+    int ml_buffers_edit = 0;
 
     memset(&local_disk_pg, 0, sizeof(local_disk_pg));
     local_disk_ok = host_disk_popup_local_geom(h, &local_disk_pg);
@@ -21903,6 +21943,9 @@ void render_buffer(Host *h, ShmBuffer *b) {
                                            sizeof(ml_label))) {
         /* local Buffers modeline carries the live/committed filter term */
         ml_accent_at = host_modeline_buffers_accent_at(ml_label);
+        ml_buffers_edit = h->buflist.filter_edit &&
+                          !h->buflist.prompt_mode &&
+                          host_buffers_active(h);
       }
       else if (host_vc_active(h))
         host_vc_modeline_label(h, NULL, ml_label, sizeof(ml_label));
@@ -21917,6 +21960,8 @@ void render_buffer(Host *h, ShmBuffer *b) {
         host_draw_modeline_row_accent(h, cb, &ml_mi, &ml_g, 1, ml_label,
                                       ml_accent_at,
                                       ml_dir[0] ? ml_dir : NULL, NULL);
+        if (ml_buffers_edit)
+          host_draw_modeline_filter_cursor(h, cb, &ml_g, ml_label);
         local_ml_ok = 1;
       }
     }

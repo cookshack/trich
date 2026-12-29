@@ -9639,7 +9639,10 @@ static const ServicePane *host_buffers_target_pane(Host *h) {
 
 
 static int host_buffers_prompt_row(const Host *h) {
-  return h && host_buffers_active(h) && h->buflist.filter_edit ? 1 : 0;
+  /* Only prompt-mode C-x b/Compare reserves an in-pane row for the title +
+   * input; regular Buffers f// filter editing puts the input in the modeline. */
+  return h && host_buffers_active(h) && h->buflist.prompt_mode &&
+         h->buflist.filter_edit ? 1 : 0;
 }
 
 
@@ -9895,6 +9898,8 @@ int host_buffers_modeline_label(const Host *h, const ServiceViewEntry *e,
       snprintf(out, cap, "Buffers: %s", safe);
     }
   }
+  else if (h && h->buflist.filter_edit && !h->buflist.prompt_mode)
+    snprintf(out, cap, "%s", log_safe ? "Buffers:" : "Buffers: ");
   else
     snprintf(out, cap, "Buffers");
   return 1;
@@ -11116,12 +11121,9 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
         snprintf(ui_label, sizeof(ui_label), "Compare %s with",
                  h->buflist.compare_a_name[0] ? h->buflist.compare_a_name
                                               : "buffer");
-      } else if (h->buflist.prompt_mode) {
+      } else {
         snprintf(prompt_label, sizeof(prompt_label), "Switch to Buffer: ");
         snprintf(ui_label, sizeof(ui_label), "Switch to Buffer");
-      } else {
-        snprintf(prompt_label, sizeof(prompt_label), "Filter: ");
-        snprintf(ui_label, sizeof(ui_label), "Buffers Filter");
       }
       host_ui_text_log(h, "buffers-prompt", ui_label);
       snprintf(prompt_text, sizeof(prompt_text), "%s%s", prompt_label,

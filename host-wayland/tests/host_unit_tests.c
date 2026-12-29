@@ -2045,6 +2045,23 @@ static void test_buffers_filter_key_status(void) {
   host_buffers_modeline_label(&h, &e, 0, out, sizeof(out));
   CHECK_STR(out, "Buffers: caf\xc3\xa9",
             "UTF-8 Buffers filter modeline label");
+  h.buflist.filter[0] = '\0';
+  h.buflist.filter_edit = 1;
+  h.buflist.prompt_mode = 0;
+  CHECK_INT(host_buffers_modeline_label(&h, &e, 0, out, sizeof(out)), 1,
+            "empty inline Buffers filter modeline helper");
+  CHECK_STR(out, "Buffers: ",
+            "empty inline Buffers filter modeline label");
+  CHECK_INT(host_buffers_modeline_label(&h, &e, 1, out, sizeof(out)), 1,
+            "log-safe empty inline Buffers filter helper");
+  CHECK_STR(out, "Buffers:",
+            "log-safe empty inline Buffers filter modeline label");
+  h.buflist.prompt_mode = 1;
+  host_buffers_modeline_label(&h, &e, 0, out, sizeof(out));
+  CHECK_STR(out, "Buffers",
+            "prompt-mode empty filter leaves modeline title unchanged");
+  h.buflist.prompt_mode = 0;
+  h.buflist.filter_edit = 0;
   e.builtin_surface = "about";
   CHECK_INT(host_buffers_modeline_label(&h, &e, 0, out, sizeof(out)), 0,
             "non-Buffers builtin has no Buffers modeline label");

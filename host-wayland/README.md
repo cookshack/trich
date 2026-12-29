@@ -5880,10 +5880,13 @@ ignore, and non-leak.
 
 `C-x b` / command `switch to buffer` opens the same pane-local buffer list as a
 Trich-compatible Switch to Buffer prompt (`prompt_mode` on `HostBuffers`):
-the prompt/filter input row renders inside the current pane buffer itself
+the prompt input row renders inside the current pane buffer itself
 (first content row above the list, with the visible cursor; the prompt-mode
 Buffers pane suppresses its separate modeline row because the first line
-already carries the title), not in the echo/status bar. Rows stay in
+already carries the title), not in the echo/status bar. Regular Buffers `f`/`/`
+filter editing does not add that first content row: the live input sits inline
+in the modeline after `Buffers: ` with the cursor immediately after the text
+(`Buffers: ` when empty) and the list body keeps every content row. Rows stay in
 service MRU order with the focused/current buffer moved last so the first
 selected row is another buffer; typing filters immediately by
 name/path/mode/kind, `Backspace` (and `BS`) deletes the previous UTF-8
@@ -5926,14 +5929,17 @@ The log-safe status text is concise: `Buffers`, `Buffers: <redacted>`,
 `Switch to Buffer[: <redacted>]` and `Buffers filter[: <redacted>]`, with
 total/count/selection/scroll/truncation kept in the
 `buffers_status`/`buffers_list` logs; the visible top bar remains clear while
-the prompt/filter input row is drawn inside the Buffers pane. The Buffers pane
+the prompt-mode input row is drawn inside the Buffers pane. The Buffers pane
 modeline title is `Buffers` when unfiltered and `Buffers: <term>` whenever the
-host filter is non-empty (live while editing and after Enter/script filter
-commit, so a committed filter stays visible after the in-pane prompt row
-closes); the filter term is drawn in the palette accent (`prompt_border`).
-Prompt-mode `C-x b`/Compare keeps its hidden modeline because the prompt row
-already carries title and term. Log-safe `host_modeline` telemetry records
-`Buffers: <redacted>` so raw filter text never reaches logs. Rows mirror Electron `js/Buf.mjs`'s
+host filter is non-empty or inline editing is active (`Buffers: ` while the
+edit is empty); while editing there is no separate `Filter:` prompt row, so the
+list does not shift, and the inline cursor follows the term in the modeline.
+Committed filters stay visible after Enter/script filter; the filter term is
+drawn in the palette accent (`prompt_border`). Prompt-mode `C-x b`/Compare
+keeps its hidden modeline and in-pane prompt row because that row already
+carries title and term. Log-safe `host_modeline` telemetry records
+`Buffers: <redacted>` (or `Buffers:` for an empty edit) so raw filter text
+never reaches logs. Rows mirror Electron `js/Buf.mjs`'s
 Buffers mode layout in bounded cells: Bred marker emoji (🌊 for shell/output,
 🤖 for Code, blank otherwise), mode icon, mode name (`File`, `Dir`, `Code`,
 `Shell`, `Compile`), buffer name, and path/cwd/session derived only from the
