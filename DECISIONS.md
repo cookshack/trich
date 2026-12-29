@@ -830,6 +830,19 @@ separate UI indicator (CodeMirror-style insert/overwrite mode):
   already-selected mounts. The previous `--opencode-mounts-extra` reuse
   mismatch/restart block is removed. Coverage: `bin/trich-profile-mounts-check.sh`.
 
+## Code prompt reserves transcript rows (2026-12-29)
+
+The active Code prompt/steer panel is laid out as real rows at the bottom of
+its pane instead of being painted over the transcript. The host sends a
+window-owned, transient additive `view-inset` (`pane?`, `rows` 0..1000) to the
+service; the service subtracts it from the effective table viewport for
+scroll clamping, follow-bottom, reveal, and windowed-v2 ranges, while raw
+`viewport.rows`/`content_rows` stay unchanged and `viewport.bottom_inset` is
+emitted only when non-zero. It never bumps `seq`, mutates content, or enters
+restore/logs; closing the prompt or detaching clears it, preserving a
+scrolled-up top line and keeping a bottom-follow pin on the newest message.
+Short transcripts still float the prompt directly under the content.
+
 ## Open questions
 
 - Q2: **resolved by D16** — Go logic layer, C slice kept as baseline/reference.
