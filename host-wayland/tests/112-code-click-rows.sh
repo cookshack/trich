@@ -148,15 +148,16 @@ write('script-b.txt', [
   'focus ses_main',
   'click active ' + vrow(11) + ' 1',
   'click active ' + vrow(11) + ' 38',
-  'click active ' + vrow(10) + ' 1',
-  'click active ' + vrow(10) + ' 60',
-  'click active ' + vrow(9) + ' 1',
-  'click active ' + vrow(9) + ' 50',
-  'click active ' + vrow(8) + ' 1',
-  'click active ' + vrow(8) + ' 42',
+  // Cancelled question record part inserts 6 transcript rows before permissions.
+  'click active ' + vrow(16) + ' 1',
+  'click active ' + vrow(16) + ' 60',
+  'click active ' + vrow(15) + ' 1',
+  'click active ' + vrow(15) + ' 50',
+  'click active ' + vrow(14) + ' 1',
+  'click active ' + vrow(14) + ' 42',
   'click active ' + vrow(7) + ' 1',
-  'click active ' + vrow(8) + ' 1',
-  'click active ' + vrow(8) + ' 2',
+  'click active ' + vrow(14) + ' 1',
+  'click active ' + vrow(14) + ' 2',
 ])
 write('script-c.txt', [
   'focus ses_main',
@@ -297,13 +298,13 @@ one(step(3).reqs, /op=code-question .*fields="session":"ses_main","form_id":"for
 none(step(3).reqs, /op=code-row /, 'step 3')
 // Permission action chips select non-primary actions and send code-permission.
 one(step(4).reqs, /op=code-row .*fields="action":"select","row_id":"permission:perm_3"$/, 'step 4')
-one(step(5).pointers, /^info code_pointer action=activate source=pointer .* row=10 row_id="permission:perm_3" .* action_index=2 op="code-permission" /, 'step 5')
+one(step(5).pointers, /^info code_pointer action=activate source=pointer .* row=16 row_id="permission:perm_3" .* action_index=2 op="code-permission" /, 'step 5')
 one(step(5).reqs, /op=code-permission .*fields="session":"ses_main","request_id":"perm_3","decision":"reject"$/, 'step 5')
 one(step(6).reqs, /op=code-row .*fields="action":"select","row_id":"permission:perm_2"$/, 'step 6')
-one(step(7).pointers, /^info code_pointer action=activate source=pointer .* row=9 row_id="permission:perm_2" .* action_index=1 op="code-permission" /, 'step 7')
+one(step(7).pointers, /^info code_pointer action=activate source=pointer .* row=15 row_id="permission:perm_2" .* action_index=1 op="code-permission" /, 'step 7')
 one(step(7).reqs, /op=code-permission .*fields="session":"ses_main","request_id":"perm_2","decision":"always"$/, 'step 7')
 one(step(8).reqs, /op=code-row .*fields="action":"select","row_id":"permission:perm_1"$/, 'step 8')
-one(step(9).pointers, /^info code_pointer action=activate source=pointer .* row=8 row_id="permission:perm_1" .* action_index=0 op="code-permission" /, 'step 9')
+one(step(9).pointers, /^info code_pointer action=activate source=pointer .* row=14 row_id="permission:perm_1" .* action_index=0 op="code-permission" /, 'step 9')
 one(step(9).reqs, /op=code-permission .*fields="session":"ses_main","request_id":"perm_1","decision":"once"$/, 'step 9')
 // Move selection off the auto-clamped question row, then select it by click
 // and click it again to run code-row activate once (focus fallback, no
@@ -312,7 +313,7 @@ one(step(10).reqs, /op=code-row .*fields="action":"select","row_id":"part:call_d
 one(step(11).reqs, /op=code-row .*fields="action":"select","row_id":"question:form_2"$/, 'step 11')
 one(step(12).reqs, /op=code-row .*fields="action":"activate"$/, 'step 12')
 none(step(12).reqs, /op=code-question /, 'step 12')
-one(step(12).rrows, /session=ses_main action=activate row=8 row_id=question:form_2 row_kind=question row_action=focus .*focus=view-1/, 'step 12')
+one(step(12).rrows, /session=ses_main action=activate row=14 row_id=question:form_2 row_kind=question row_action=focus .*focus=view-1/, 'step 12')
 NODE
 for f in 01 02 03 05 07 09 11 12; do
   check_ppm_ink "$C112_DIR/b-steps/step-$f.ppm" 800 600 50

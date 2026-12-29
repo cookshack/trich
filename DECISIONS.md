@@ -577,7 +577,8 @@ navigation contract, using the owner-approved hybrid D with pragmatic staging:
   `s`/Escape/`C-g`/Skip cancel it.
 - Question blocks (active and settled) are ordinary transcript rows rendered
   through the service view, so scrolling moves them with all other messages
-  instead of pinning them over the content. Cancelled/skipped/answered
+  instead of pinning them over the content. Settled records become transcript
+  parts at their settlement position, so later messages append below them. Cancelled/skipped/answered
   questions remain as disabled record blocks with a Bred-style status header
   (`▣ Questions (cancelled)` / `(skipped)` / `(answered)`); settled records
   live in the service transcript state and host/window-local selection and

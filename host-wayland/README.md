@@ -1827,7 +1827,8 @@ M5 host cockpit (M5-T3, pure service client):
   and `Esc` cancels a pending question/prompt. Cancelled/skipped/answered
   questions remain as disabled transcript record blocks with a status header
   (`▣ Questions (cancelled)` / `(skipped)` / `(answered)`) matching Bred and
-  scroll with the transcript like any other message. Coverage:
+  sit at their settlement position in the transcript like any other message,
+  so later messages appear below them and scrolling is normal. Coverage:
   `tests/232-code-question-ui.sh`, `tests/233-code-question-record.sh`. Pointer click on a Dir row selects it (`dir select`).
   Pointer click on a Code transcript row uses the same pane geometry as render
   (margin/scale, tab/title row offset, `first_line`, horizontal scroll,

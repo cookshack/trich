@@ -83,14 +83,14 @@ cat >"$Q232_DIR/script.txt" <<'SCRIPT'
 focus ses_q
 click active 4 1
 key a
-click active 3 1
-click active 4 1
-click active 5 1
+click active 9 1
+click active 10 1
+click active 11 1
 text extra
-click active 8 1
+click active 14 1
 text note text
 key Enter
-click active 5 11
+click active 21 11
 SCRIPT
 run_q232_host run "$Q232_DIR/script.txt"
 
