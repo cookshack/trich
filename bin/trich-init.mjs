@@ -767,8 +767,10 @@ function initModeText
 
 // Load and validate the optional global declarative init file. Mirrors the
 // Go launcher's evaluateGlobalInit rules: missing is silent/absent; unsafe
-// directory/file (symlink, wrong type/owner, unsafe permissions) or invalid
-// declarative content yields a safe warning and is ignored by callers.
+// directory/file (wrong type/owner, unsafe permissions, dangling/bad
+// symlink) or invalid declarative content yields a safe warning and is
+// ignored by callers. A symlink is allowed when its resolved target passes
+// the regular/owner/mode checks; profile init stays non-symlink-only.
 export function evaluateGlobalInit
 (options = {}) {
   const profile = options.profile === undefined ? PROFILE_DEFAULT : options.profile
@@ -838,7 +840,28 @@ export function evaluateGlobalInit
       return out
     return fail('unavailable', 'cannot inspect global init config')
   }
-  const fileStat = fileRes.stat
+  let sourcePath = path
+  let fileStat = fileRes.stat
+
+  if (fileStat.isSymbolicLink()) {
+    try {
+      sourcePath = Fs.realpathSync(path)
+    }
+    catch (err) {
+      if (err && [ 'ENOENT', 'ENOTDIR', 'ELOOP' ].includes(err.code))
+        return fail('unsafe', 'global init config is unsafe')
+      return fail('unavailable', 'cannot inspect global init config')
+    }
+    try {
+      fileStat = Fs.lstatSync(sourcePath)
+    }
+    catch (err) {
+      if (err && (err.code == 'ENOENT' || err.code == 'ENOTDIR'))
+        return fail('unsafe', 'global init config is unsafe')
+      return fail('unavailable', 'cannot inspect global init config')
+    }
+    out.mode = initModeText(fileStat)
+  }
   const validFile = fileStat.isSymbolicLink() == false
                     && fileStat.isFile()
                     && (fileStat.mode & 0o022) == 0
@@ -847,7 +870,10 @@ export function evaluateGlobalInit
   if (validFile == false)
     return fail('unsafe', 'global init config is unsafe')
   try {
-    out.config = loadDeclarativeConfig(profile, path, home)
+    const config = loadDeclarativeConfig(profile, sourcePath, home)
+
+    config.init_file = path
+    out.config = config
   }
   catch (err) {
     out.present = true

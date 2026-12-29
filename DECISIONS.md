@@ -681,6 +681,20 @@ disturbing one-shot `shell-run`/compile/runline/scib output views:
   exactly once without mutating the ring. Coverage: `238-cuts-list.sh` and
   `host_unit_tests.c` `test_cuts_helpers`.
 
+## Global init symlink allowed (owner config repo, 2026-12-29)
+
+- The optional global init file `${XDG_CONFIG_HOME:-$HOME/.config}/trich/init.json`
+  may be a symlink (for example into `~/src/sync/init.json`). The launcher/JS
+  loader resolves the link and applies the same target checks as a regular
+  file: regular non-symlink target, current-user owned, no group/other write
+  bits, 1 MiB/parse/schema limits. The `trich` parent directory still must be
+  current-user owned, non-symlink, and `0700`.
+- Dangling, looping, non-regular, wrong-owner, or writable symlink targets keep
+  the existing `unsafe` + `global_init_invalid` warning/exit behavior before
+  side effects. Profile `init.json` remains non-symlink-only. Go
+  `evaluateGlobalInit` and JS `trich-init.mjs` stay in parity; coverage is in
+  `global_init_test.go` and `bin/trich-profile-config-check.sh`.
+
 ## Open questions
 
 - Q2: **resolved by D16** — Go logic layer, C slice kept as baseline/reference.

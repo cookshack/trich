@@ -1074,12 +1074,38 @@ func evaluateGlobalInit(profile string, env map[string]string) *globalInitEvalua
 		}
 		return fail("unavailable", "cannot inspect global init config")
 	}
-	validFile := fileFi.Mode()&os.ModeSymlink == 0 && fileFi.Mode().IsRegular() &&
-		fileFi.Mode().Perm()&0o022 == 0 && sameUID(fileFi)
+	// Global init may be a symlink into a user-managed config repo (for
+	// example ~/src/sync/init.json). Resolve it lexically and validate the
+	// target with the same regular/owner/mode rules; profile init remains
+	// non-symlink-only.
+	sourcePath := path
+	fileInfo := fileFi
+	if fileFi.Mode()&os.ModeSymlink != 0 {
+		resolved, rerr := filepath.EvalSymlinks(path)
+		if rerr != nil {
+			if errors.Is(rerr, os.ErrPermission) {
+				return fail("unavailable", "cannot inspect global init config")
+			}
+			return fail("unsafe", "global init config is unsafe")
+		}
+		sourcePath = resolved
+		targetFi, serr := os.Lstat(resolved)
+		if serr != nil {
+			if os.IsNotExist(serr) || errors.Is(serr, syscall.ENOTDIR) {
+				return fail("unsafe", "global init config is unsafe")
+			}
+			return fail("unavailable", "cannot inspect global init config")
+		}
+		fileInfo = targetFi
+		mode := modeText3(fileInfo)
+		out.Mode = &mode
+	}
+	validFile := fileInfo.Mode()&os.ModeSymlink == 0 && fileInfo.Mode().IsRegular() &&
+		fileInfo.Mode().Perm()&0o022 == 0 && sameUID(fileInfo)
 	if !validFile {
 		return fail("unsafe", "global init config is unsafe")
 	}
-	cfg, err := loadDeclarativeConfig(profile, path, userHome(env))
+	cfg, err := loadDeclarativeConfig(profile, sourcePath, userHome(env))
 	if err != nil {
 		out.Present = true
 		if ie, ok := err.(*initError); ok && ie.Code != "" {
@@ -1087,6 +1113,7 @@ func evaluateGlobalInit(profile string, env map[string]string) *globalInitEvalua
 		}
 		return fail("invalid", "global init config is invalid")
 	}
+	cfg.InitFile = path
 	out.State = "ok"
 	out.Safe = true
 	out.Config = cfg

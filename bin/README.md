@@ -604,10 +604,11 @@ values, key names like `core.fontSize`, `code.mounts.extra`); legacy SQLite
   (see below). It layers above the global opt store and below profile
   options/init: `defaults < global opt < global init < profile opt < profile
   init`. It is read-only and never created or persisted by the loader:
-  file must be regular, non-symlink, current-user owned, not group/other
-  writable (`0644`/`0600` allowed), under a current-user-owned non-symlink
-  `trich` parent dir without group/other access (`0700`); missing
-  global init is silent and zero-cost. Invalid/unsafe global init (validation
+  file must be regular (or a symlink whose resolved target is regular),
+  current-user owned, not group/other writable (`0644`/`0600` allowed), under
+  a current-user-owned non-symlink `trich` parent dir without group/other
+  access (`0700`); missing global init is silent and zero-cost.
+  Invalid/unsafe global init (validation
   failure or unsafe directory/file) exits launch/restart (exit 2) with a
   warning containing `global_init_invalid`, the specific safe code/issue, and
   path, before service/host/runtime side effects and without writing the
@@ -865,10 +866,12 @@ inherits global init state but ignores stale persisted profile init state.
 
 Security/validation matches the shared parent directory rules: the
 `trich` parent dir must be current-user owned, non-symlink, and not
-group/other accessible (`0700`), and `init.json` must be a regular non-symlink
-current-user-owned file without group/other write bits. Missing global init
-(or absent parent dir) is silent and no-cost. Invalid/unsafe global init
-(symlink, wrong type/owner/mode, malformed JSON/schema, unknown fields/limits)
+group/other accessible (`0700`). `init.json` may be a regular file or a
+symlink (for example into a separate config repo); its resolved target must
+be a regular, current-user-owned file without group/other write bits. Missing
+global init (or absent parent dir) is silent and no-cost. Invalid/unsafe
+global init (wrong type/owner/mode, dangling or unsafe symlink target,
+malformed JSON/schema, unknown fields/limits)
 exits launch/restart (exit 2) with a warning containing `global_init_invalid`,
 the specific safe code/issue, and path, before service/host/runtime side
 effects and without writing the profile store; `doctor`/`status` report the

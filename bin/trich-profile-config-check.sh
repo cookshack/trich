@@ -982,8 +982,21 @@ assert_contains "global init unsafe file warning" "$LAST_OUT" '"code":"global_in
 chmod 600 "$GI_XDG/trich/init.json"
 mv "$GI_XDG/trich/init.json" "$TMP/gi-init-target.json"
 ln -s "$TMP/gi-init-target.json" "$GI_XDG/trich/init.json"
-expect_ok "global init symlink continues" gi_config --no-write --json
-assert_contains "global init symlink warning" "$LAST_OUT" '"code":"global_init_invalid"'
+expect_ok "global init symlink accepted" gi_config --no-write --json
+GI_SYMLINK="$LAST_OUT" node --input-type=module -e '
+import Fs from "node:fs"
+const d = JSON.parse(Fs.readFileSync(process.env.GI_SYMLINK, "utf8"))
+if (d.warnings.some(w => w.code === "global_init_invalid")) process.exit(1)
+if (d.options["global.only"] !== "gi") process.exit(2)
+' || { cat "$LAST_OUT" >&2; fail "safe global init symlink not loaded"; }
+chmod 666 "$TMP/gi-init-target.json"
+expect_ok "global init unsafe symlink target continues" gi_config --no-write --json
+assert_contains "global init unsafe symlink target warning" "$LAST_OUT" '"code":"global_init_invalid"'
+chmod 600 "$TMP/gi-init-target.json"
+rm -f "$GI_XDG/trich/init.json"
+ln -s "$TMP/gi-missing-target.json" "$GI_XDG/trich/init.json"
+expect_ok "global init dangling symlink continues" gi_config --no-write --json
+assert_contains "global init dangling symlink warning" "$LAST_OUT" '"code":"global_init_invalid"'
 rm -f "$GI_XDG/trich/init.json"
 pass "global declarative init precedence/merge/security/no-persist/zero-write"
 

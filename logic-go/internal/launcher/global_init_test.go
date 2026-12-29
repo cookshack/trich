@@ -683,18 +683,6 @@ func TestGlobalInitInvalidUnsafeAndAbsent(t *testing.T) {
 			wantSafe: false, wantIssue: "global init config is unsafe",
 		},
 		{
-			name: "unsafe-file-symlink",
-			setup: func(t *testing.T) {
-				target := filepath.Join(e.base, "target-init.json")
-				globalInitTestWrite(t, target, `{"schema":"trich-init-input/v1"}`, 0o600)
-				if err := os.Symlink(target, path); err != nil {
-					t.Fatal(err)
-				}
-			},
-			wantState: "unsafe", wantCode: "", wantPresent: true,
-			wantSafe: false, wantIssue: "global init config is unsafe",
-		},
-		{
 			name: "unsafe-dir-mode",
 			setup: func(t *testing.T) {
 				globalInitTestWrite(t, path, `{"schema":"trich-init-input/v1"}`, 0o600)
@@ -745,6 +733,120 @@ func TestGlobalInitInvalidUnsafeAndAbsent(t *testing.T) {
 	}
 	if roots := cfg["roots"].([]any); len(roots) != 1 || !hasString(roots, e.work) {
 		t.Fatalf("profile init state lost after invalid global init: %v", roots)
+	}
+}
+
+func TestGlobalInitSymlinkValidation(t *testing.T) {
+	e := setupGlobalInitTestEnv(t)
+	dir := filepath.Join(e.xdg, "trich")
+	path := filepath.Join(dir, DeclarativeInitFile)
+	cases := []struct {
+		name      string
+		setup     func(t *testing.T, target string)
+		wantState string
+		wantSafe  bool
+		wantIssue string
+		wantMode  string
+	}{
+		{
+			name: "safe-target",
+			setup: func(t *testing.T, target string) {
+				globalInitTestWrite(t, target, `{"schema":"trich-init-input/v1","options":{"core.fontSize":21}}`, 0o600)
+				if err := os.Symlink(target, path); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantState: "ok", wantSafe: true, wantMode: "600",
+		},
+		{
+			name: "chained-safe-target",
+			setup: func(t *testing.T, target string) {
+				globalInitTestWrite(t, target, `{"schema":"trich-init-input/v1","options":{"core.fontSize":21}}`, 0o600)
+				link := target + ".link"
+				if err := os.Symlink(target, link); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(link, path); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantState: "ok", wantSafe: true, wantMode: "600",
+		},
+		{
+			name: "unsafe-target-mode",
+			setup: func(t *testing.T, target string) {
+				globalInitTestWrite(t, target, `{"schema":"trich-init-input/v1"}`, 0o666)
+				if err := os.Symlink(target, path); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantState: "unsafe", wantSafe: false, wantIssue: "global init config is unsafe",
+		},
+		{
+			name: "target-directory",
+			setup: func(t *testing.T, target string) {
+				if err := os.Mkdir(target, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(target, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, path); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantState: "unsafe", wantSafe: false, wantIssue: "global init config is unsafe",
+		},
+		{
+			name: "dangling-symlink",
+			setup: func(t *testing.T, target string) {
+				if err := os.Symlink(target, path); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantState: "unsafe", wantSafe: false, wantIssue: "global init config is unsafe",
+		},
+		{
+			name: "symlink-loop",
+			setup: func(t *testing.T, target string) {
+				link := target + ".loop"
+				if err := os.Symlink(link, link); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(link, path); err != nil {
+					t.Fatal(err)
+				}
+			},
+			wantState: "unsafe", wantSafe: false, wantIssue: "global init config is unsafe",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_ = os.RemoveAll(dir)
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			target := filepath.Join(t.TempDir(), "target-init.json")
+			tc.setup(t, target)
+			got := evaluateGlobalInit("Work", e.env)
+			wantWarning := ""
+			if tc.wantState != "ok" {
+				wantWarning = GlobalInitWarningCode
+			}
+			if got.State != tc.wantState || got.Safe != tc.wantSafe ||
+				!got.Present || got.Warning != wantWarning || got.Issue != tc.wantIssue {
+				t.Fatalf("global init symlink mismatch: got=%+v want state=%s safe=%v warning=%q issue=%q",
+					got, tc.wantState, tc.wantSafe, wantWarning, tc.wantIssue)
+			}
+			if tc.wantMode != "" && (got.Mode == nil || *got.Mode != tc.wantMode) {
+				t.Fatalf("global init symlink mode = %v, want %s", got.Mode, tc.wantMode)
+			}
+			if tc.wantState == "ok" {
+				if got.Config == nil || got.Config.InitFile != path || len(got.Config.Options) != 1 {
+					t.Fatalf("global init symlink config mismatch: %+v", got.Config)
+				}
+			}
+		})
 	}
 }
 
