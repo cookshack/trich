@@ -606,8 +606,16 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   ring/list, empty Cuts and out-of-range select/Missing cut no-mutation,
   context-mismatch outside Cuts, command registry/metadata, service ops
   bounded to `open-file`/`cuts`/`insert-cut`/`save`, PPM ink, and
-  token/secret/cut-text log non-leak. `host_unit_tests.c` `test_cuts_helpers`
-  covers preview formatting/escaping/bounds and the C-slice ring accessor.
+  token/secret/cut-text log non-leak. Multi-line cut blocks preserve
+  newlines, empty lines and tabs with Bred-like padding/`status_bg` bottom
+  separator in dark/light PPM probes; clicking every visible line (including
+  the padding and empty line), core and narrow-window clicks insert exact
+  multi-line bytes; Space visual-row scrolling, scrollbar non-insertion, and
+  clicks after scroll target the right block; 12-line/192-byte/2048-byte
+  bounded rendering emits clear truncation markers. `host_unit_tests.c`
+  `test_cuts_helpers` covers both legacy preview formatting and the bounded
+  multi-line formatter (newlines/empty lines/tabs/controls/CRLF/invalid
+  UTF-8/source+line+line-count truncation) plus the C-slice ring accessor.
 
 ## Native Calendar utility view coverage (todo 220)
 

@@ -1,4 +1,5 @@
-/* Todo 131/220 host-local utility buffers: Describe Key + ASCII table + Calendar.
+/* Todo 131/220 + GAP-09 host-local utility buffers: Describe Key + ASCII
+ * table + Calendar + Cuts.
  *
  * These are pane-local, read-only host overlays layered over the current
  * pane's view. They are intentionally host-only (no service builtin record,
@@ -9,8 +10,11 @@
  * 0..127 code chart with default/verbose columns and reusable singleton
  * buffer state. Calendar is Bred's static three-month / full-year (y/3)
  * read-only calendar with today highlighting and a reusable transient
- * overlay (like ASCII/Describe Key; not persisted/restored). All rendered/
- * logged text is UTF-8-safe and control-free. */
+ * overlay (like ASCII/Describe Key; not persisted/restored). Cuts renders the
+ * shared kill ring as bounded Bred-like multi-line blocks (newlines/tabs/empty
+ * lines preserved, ellipsis markers for bounded truncation) with pointer hit
+ * regions for every visible line of each block. All rendered/logged text is
+ * UTF-8-safe and control-free; cut contents are never logged. */
 #ifndef TRICH_HOST_UTILITY_VIEWS_H
 #define TRICH_HOST_UTILITY_VIEWS_H
 
@@ -40,9 +44,21 @@ struct ShmBuffer;
 
 #define HOST_CUTS_MAX_ENTRIES 32
 #define HOST_CUTS_TEXT_CAP 512
+/* Bounded per-cut multi-line rendering: each entry keeps at most
+ * HOST_CUTS_MAX_LINES display lines of HOST_CUTS_LINE_CAP bytes, and at most
+ * HOST_CUTS_PREVIEW_BYTES input bytes are scanned. Newlines split lines, tabs
+ * expand to 8-column stops, empty lines are preserved, and any source/input/
+ * line/line-count truncation is marked with a trailing ellipsis or a final
+ * ellipsis-only line. */
+#define HOST_CUTS_MAX_LINES 12
+#define HOST_CUTS_LINE_CAP 192
+#define HOST_CUTS_PREVIEW_BYTES 2048
+#define HOST_CUTS_MAX_ROWS \
+  (HOST_CUTS_MAX_ENTRIES * (HOST_CUTS_MAX_LINES + 1))
 
 typedef struct {
-  char text[HOST_CUTS_TEXT_CAP];
+  char lines[HOST_CUTS_MAX_LINES][HOST_CUTS_LINE_CAP];
+  int n_lines;
   int bytes;
   int truncated;
 } HostCutsEntry;
@@ -190,7 +206,13 @@ int host_cuts_view_active(const struct Host *h);
 int host_cuts_hit_at(const struct Host *h, double lx, double ly,
                      int *out_index);
 int host_cuts_pointer_click(struct Host *h, double lx, double ly);
-/* Pure safe one-line formatter for a cut preview (covered by host unit tests). */
+/* Pure safe multi-line formatter for a cut block (covered by host unit
+ * tests). Returns the number of lines (>=1) and sets *out_truncated when the
+ * source, input cap, a line cap, or the line count truncated the cut. */
+int host_cuts_format_lines(const char *raw, size_t len, int source_trunc,
+                           char lines[][HOST_CUTS_LINE_CAP], int max_lines,
+                           int *out_truncated);
+/* Legacy pure safe one-line formatter (kept for API/unit-test compatibility). */
 void host_cuts_format_display(const char *raw, size_t len, int source_trunc,
                               char *out, size_t cap, int *out_truncated);
 

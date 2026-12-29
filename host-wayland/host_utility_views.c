@@ -1629,6 +1629,15 @@ int host_ascii_view_script(Host *h, char *rest) {
 
 /* ---------- Cuts view (shared kill ring, newest first) ---------- */
 
+typedef struct {
+  int count;
+  int total_rows;
+  int starts[HOST_CUTS_MAX_ENTRIES];
+  int ends[HOST_CUTS_MAX_ENTRIES];
+  int row_cut[HOST_CUTS_MAX_ROWS];
+  int row_line[HOST_CUTS_MAX_ROWS]; /* -1 = top padding row, >=0 text line */
+} HostCutsLayout;
+
 static int cuts_body_rows(const Host *h) {
   const HostCutsView *c = h ? &h->cuts_view : NULL;
 
@@ -1638,6 +1647,48 @@ static int cuts_body_rows(const Host *h) {
     return utility_body_rows(
         h, utility_target_pane(h, c->pane, c->base_view, c->base_nopane));
   return utility_body_rows(h, NULL);
+}
+
+static void cuts_build_layout(const HostCutsView *c, HostCutsLayout *lay) {
+  int count;
+  int row = 0;
+  int i;
+
+  if (!lay)
+    return;
+  memset(lay, 0, sizeof(*lay));
+  if (!c)
+    return;
+  count = c->count;
+  if (count < 0)
+    count = 0;
+  if (count > HOST_CUTS_MAX_ENTRIES)
+    count = HOST_CUTS_MAX_ENTRIES;
+  lay->count = count;
+  for (i = 0; i < count; i++) {
+    int nlines = c->entries[i].n_lines;
+    int k;
+
+    lay->starts[i] = row;
+    if (row < HOST_CUTS_MAX_ROWS) {
+      lay->row_cut[row] = i;
+      lay->row_line[row] = -1; /* Bred .cuts-cut padding-top gap */
+      row++;
+    }
+    if (nlines < 1)
+      nlines = 1;
+    if (nlines > HOST_CUTS_MAX_LINES)
+      nlines = HOST_CUTS_MAX_LINES;
+    for (k = 0; k < nlines; k++) {
+      if (row >= HOST_CUTS_MAX_ROWS)
+        break;
+      lay->row_cut[row] = i;
+      lay->row_line[row] = k;
+      row++;
+    }
+    lay->ends[i] = row;
+  }
+  lay->total_rows = row;
 }
 
 void host_cuts_format_display(const char *raw, size_t len, int source_trunc,
@@ -1718,6 +1769,200 @@ void host_cuts_format_display(const char *raw, size_t len, int source_trunc,
     *out_truncated = trunc;
 }
 
+static int cuts_has_ellipsis_suffix(const char *s) {
+  const char *ell = "\xe2\x80\xa6";
+  size_t len = s ? strlen(s) : 0;
+
+  return len >= 3 && memcmp(s + len - 3, ell, 3) == 0;
+}
+
+static void cuts_set_ellipsis_marker(char *line) {
+  const char *ell = "\xe2\x80\xa6";
+
+  if (!line)
+    return;
+  memcpy(line, ell, 3);
+  line[3] = '\0';
+}
+
+static void cuts_append_ellipsis(char *line) {
+  const char *ell = "\xe2\x80\xa6";
+  size_t used;
+
+  if (!line || cuts_has_ellipsis_suffix(line))
+    return;
+  used = strlen(line);
+  if (used + 3 + 1 <= HOST_CUTS_LINE_CAP) {
+    memcpy(line + used, ell, 3);
+    line[used + 3] = '\0';
+  }
+}
+
+int host_cuts_format_lines(const char *raw, size_t len, int source_trunc,
+                           char lines[][HOST_CUTS_LINE_CAP], int max_lines,
+                           int *out_truncated) {
+  size_t pos = 0;
+  size_t input_len;
+  int n = 0;
+  int trunc = source_trunc ? 1 : 0;
+
+  if (out_truncated)
+    *out_truncated = 0;
+  if (!lines || max_lines <= 0)
+    return 0;
+  if (max_lines > HOST_CUTS_MAX_LINES)
+    max_lines = HOST_CUTS_MAX_LINES;
+  if (!raw)
+    len = 0;
+  input_len = len;
+  if (input_len > HOST_CUTS_PREVIEW_BYTES) {
+    input_len = HOST_CUTS_PREVIEW_BYTES;
+    trunc = 1;
+  }
+  if (input_len == 0) {
+    lines[0][0] = '\0';
+    if (trunc)
+      cuts_append_ellipsis(lines[0]);
+    if (out_truncated)
+      *out_truncated = trunc;
+    return 1;
+  }
+  while (pos < input_len && n < max_lines) {
+    char *line = lines[n];
+    size_t used = 0;
+    size_t limit = HOST_CUTS_LINE_CAP > 4 ? HOST_CUTS_LINE_CAP - 4 : 0;
+    int col = 0;
+    int line_trunc = 0;
+    int ended_nl = 0;
+
+    line[0] = '\0';
+    while (pos < input_len) {
+      uint32_t cp = 0;
+      int valid = 0;
+      size_t step = host_utf8_decode(raw, input_len, pos, &cp, &valid);
+      char piece[8];
+      size_t plen = 0;
+      size_t k;
+
+      if (step == 0)
+        break;
+      if (valid && cp == '\n') {
+        pos += step;
+        ended_nl = 1;
+        break;
+      }
+      if (valid && cp == '\r') {
+        if (pos + step < input_len && raw[pos + step] == '\n') {
+          pos += step;
+          continue;
+        }
+        memcpy(piece, "\\r", 2);
+        plen = 2;
+      }
+      else if (valid && cp == '\t') {
+        int spaces = TAB_WIDTH - (col % TAB_WIDTH);
+
+        if (used + (size_t)spaces > limit) {
+          line_trunc = 1;
+          trunc = 1;
+          pos += step;
+          while (pos < input_len) {
+            if (raw[pos] == '\n') {
+              pos++;
+              ended_nl = 1;
+              break;
+            }
+            pos++;
+          }
+          break;
+        }
+        for (k = 0; k < (size_t)spaces; k++)
+          line[used++] = ' ';
+        line[used] = '\0';
+        col += spaces;
+        pos += step;
+        continue;
+      }
+      else if (valid &&
+               (cp < 0x20 || cp == 0x7f ||
+                (cp >= 0x80 && cp < 0xa0))) {
+        plen = (size_t)snprintf(piece, sizeof(piece), "\\x%02X",
+                                (unsigned)cp);
+      }
+      else if (valid) {
+        size_t copy = step;
+
+        if (copy > sizeof(piece))
+          copy = sizeof(piece);
+        memcpy(piece, raw + pos, copy);
+        plen = copy;
+      }
+      else {
+        piece[0] = '?';
+        plen = 1;
+      }
+      if (used + plen > limit) {
+        line_trunc = 1;
+        trunc = 1;
+        pos += step;
+        while (pos < input_len) {
+          if (raw[pos] == '\n') {
+            pos++;
+            ended_nl = 1;
+            break;
+          }
+          pos++;
+        }
+        break;
+      }
+      memcpy(line + used, piece, plen);
+      used += plen;
+      line[used] = '\0';
+      if (valid && plen == step && cp != '\r')
+        col += host_cp_display_width(cp, 1);
+      else
+        col += (int)plen;
+      pos += step;
+    }
+    if (line_trunc)
+      cuts_append_ellipsis(line);
+    n++;
+    if (pos >= input_len) {
+      /* Preserve a trailing empty line (e.g. "a\n") within the bound. */
+      if (ended_nl && n < max_lines) {
+        lines[n][0] = '\0';
+        n++;
+      }
+      break;
+    }
+    if (n >= max_lines) {
+      int show = max_lines - 1;
+
+      if (show < 1)
+        show = 1;
+      n = show;
+      if (n >= max_lines) {
+        n = max_lines - 1;
+        if (n < 0)
+          n = 0;
+      }
+      cuts_set_ellipsis_marker(lines[n]);
+      n++;
+      trunc = 1;
+      break;
+    }
+  }
+  if (n <= 0) {
+    lines[0][0] = '\0';
+    n = 1;
+  }
+  if (trunc && !cuts_has_ellipsis_suffix(lines[n - 1]))
+    cuts_append_ellipsis(lines[n - 1]);
+  if (out_truncated)
+    *out_truncated = trunc;
+  return n;
+}
+
 static int cuts_fetch(Host *h, HostCutsEntry *out, int max, int *count_out,
                       int *total_out, int *trunc_out) {
   int i;
@@ -1752,9 +1997,10 @@ static int cuts_fetch(Host *h, HostCutsEntry *out, int max, int *count_out,
       size_t len = cr->entries[i].text ? strlen(cr->entries[i].text) : 0;
 
       memset(&out[i], 0, sizeof(out[i]));
-      host_cuts_format_display(cr->entries[i].text, len,
-                               cr->entries[i].truncated, out[i].text,
-                               sizeof(out[i].text), &dt);
+      out[i].n_lines =
+          host_cuts_format_lines(cr->entries[i].text, len,
+                                 cr->entries[i].truncated, out[i].lines,
+                                 HOST_CUTS_MAX_LINES, &dt);
       out[i].bytes = cr->entries[i].bytes;
       out[i].truncated = dt;
     }
@@ -1784,8 +2030,8 @@ static int cuts_fetch(Host *h, HostCutsEntry *out, int max, int *count_out,
       int dt = 0;
 
       memset(&out[i], 0, sizeof(out[i]));
-      host_cuts_format_display(text ? text : "", len, 0, out[i].text,
-                               sizeof(out[i].text), &dt);
+      out[i].n_lines = host_cuts_format_lines(
+          text ? text : "", len, 0, out[i].lines, HOST_CUTS_MAX_LINES, &dt);
       out[i].bytes = (int)len;
       out[i].truncated = dt;
     }
@@ -1803,6 +2049,7 @@ static int cuts_fetch(Host *h, HostCutsEntry *out, int max, int *count_out,
 static void cuts_clamp(const Host *h, int *count_out, int *selection_out,
                        int *scroll_out, int *rows_out) {
   HostCutsView *c = h ? (HostCutsView *)&h->cuts_view : NULL;
+  HostCutsLayout lay;
   int count;
   int rows;
   int max_scroll;
@@ -1811,13 +2058,12 @@ static void cuts_clamp(const Host *h, int *count_out, int *selection_out,
 
   if (!c)
     return;
-  count = c->count < 0 ? 0 : c->count;
-  if (count > HOST_CUTS_MAX_ENTRIES)
-    count = HOST_CUTS_MAX_ENTRIES;
+  cuts_build_layout(c, &lay);
+  count = lay.count;
   rows = cuts_body_rows(h);
   if (rows < 1)
     rows = 1;
-  max_scroll = count > rows ? count - rows : 0;
+  max_scroll = lay.total_rows > rows ? lay.total_rows - rows : 0;
   scroll = c->scroll;
   if (scroll < 0)
     scroll = 0;
@@ -1844,11 +2090,14 @@ static void cuts_clamp(const Host *h, int *count_out, int *selection_out,
 
 static void cuts_ensure_selection_visible(Host *h) {
   HostCutsView *c = h ? &h->cuts_view : NULL;
+  HostCutsLayout lay;
   int count = 0;
   int sel = -1;
   int scroll = 0;
   int rows = 1;
   int max_scroll;
+  int start;
+  int end;
 
   if (!c)
     return;
@@ -1857,11 +2106,16 @@ static void cuts_ensure_selection_visible(Host *h) {
     c->scroll = 0;
     return;
   }
-  max_scroll = count > rows ? count - rows : 0;
-  if (sel < scroll)
-    scroll = sel;
-  if (sel >= scroll + rows)
-    scroll = sel - rows + 1;
+  cuts_build_layout(c, &lay);
+  max_scroll = lay.total_rows > rows ? lay.total_rows - rows : 0;
+  start = lay.starts[sel];
+  end = lay.ends[sel];
+  if (end - start >= rows)
+    scroll = start;
+  else if (start < scroll)
+    scroll = start;
+  else if (end > scroll + rows)
+    scroll = end - rows;
   if (scroll < 0)
     scroll = 0;
   if (scroll > max_scroll)
@@ -1869,17 +2123,98 @@ static void cuts_ensure_selection_visible(Host *h) {
   c->scroll = scroll;
 }
 
+static void cuts_visible_cut_range(const HostCutsLayout *lay, int scroll,
+                                   int rows, int *first, int *last) {
+  int i;
+
+  if (first)
+    *first = -1;
+  if (last)
+    *last = -1;
+  if (!lay || rows < 1)
+    return;
+  for (i = 0; i < lay->count; i++) {
+    if (lay->ends[i] <= scroll)
+      continue;
+    if (lay->starts[i] >= scroll + rows)
+      break;
+    if (first && *first < 0)
+      *first = i;
+    if (last)
+      *last = i;
+  }
+}
+
+static void cuts_draw_line_text(Host *h, ShmBuffer *b, const char *text,
+                                double pen_x, double baseline, int clip_x0,
+                                int clip_y0, int clip_x1, int clip_y1,
+                                HostColor color) {
+  size_t len;
+  size_t pos = 0;
+  size_t used = 0;
+  int avail;
+  int width;
+  char tmp[HOST_CUTS_LINE_CAP + 8];
+
+  if (!h || !b || !text || !text[0] || h->cell_w <= 0.0)
+    return;
+  len = strlen(text);
+  avail = (int)floor(((double)clip_x1 - pen_x) / h->cell_w);
+  if (avail <= 0)
+    return;
+  width = display_width_segment(text, len, NULL);
+  if (width <= avail) {
+    draw_text_run(h, b, text, len, pen_x, baseline, clip_x0, clip_y0,
+                  clip_x1, clip_y1, color, 0);
+    return;
+  }
+  while (pos < len) {
+    uint32_t cp = 0;
+    int valid = 0;
+    size_t step = host_utf8_decode(text, len, pos, &cp, &valid);
+    int cw;
+
+    if (step == 0)
+      break;
+    cw = valid ? host_cp_display_width(cp, 1) : 1;
+    if (used + step + 3 + 1 > sizeof(tmp))
+      break;
+    if (width > avail && used == 0 && avail <= 1)
+      break;
+    /* Keep one display cell for the trailing ellipsis marker. */
+    {
+      int before = display_width_segment(tmp, used, NULL);
+
+      if (before + cw > avail - 1)
+        break;
+    }
+    memcpy(tmp + used, text + pos, step);
+    used += step;
+    pos += step;
+  }
+  memcpy(tmp + used, "\xe2\x80\xa6", 3);
+  used += 3;
+  tmp[used] = '\0';
+  draw_text_run(h, b, tmp, used, pen_x, baseline, clip_x0, clip_y0, clip_x1,
+                clip_y1, color, 0);
+}
+
 static void cuts_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                            int x0, int y0, int x1, int y1, int content_y0,
                            int content_rows) {
   const HostPalette *pal = host_palette(h);
   HostCutsView *c = h ? &h->cuts_view : NULL;
+  HostCutsLayout lay;
   int s = h && h->scale > 0 ? h->scale : 1;
   int content_bottom;
   int count = 0;
   int sel = -1;
   int scroll = 0;
   int rows = 1;
+  int px;
+  int pad;
+  int left;
+  int right;
   int row;
 
   (void)p;
@@ -1900,23 +2235,87 @@ static void cuts_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                   x1, content_bottom, pal->text_dim, 0);
     return;
   }
-  for (row = 0; row < content_rows; row++) {
-    int idx = scroll + row;
-    int row_y = content_y0 + row * h->line_h;
-    int row_bottom = row_y + h->line_h;
-    double baseline = (double)row_y + (double)h->ascent_px;
-    HostColor fg;
+  cuts_build_layout(c, &lay);
+  px = (h->opt.size_px > 0 ? h->opt.size_px : 16) * s;
+  pad = px / 2;
+  if (pad < 2 * s)
+    pad = 2 * s;
+  if (pad > 12 * s)
+    pad = 12 * s;
+  left = x0 + pad;
+  right = x1 - pad;
+  if (right - left < 8 * s) {
+    left = x0 + 2 * s;
+    right = x1 - 2 * s;
+  }
+  if (right <= left) {
+    left = x0;
+    right = x1;
+  }
+  if (right <= left)
+    return;
+  if (lay.total_rows > rows && content_bottom > content_y0) {
+    HostScrollbarGeom gv;
 
-    if (idx < 0 || idx >= count)
+    if (host_sb_v_geom(s, x0, content_y0, x1, y1, lay.total_rows, rows,
+                       scroll, 0, 0, &gv) &&
+        gv.present) {
+      int nr = gv.x0 - 2 * s;
+
+      if (nr > left + 4 * s)
+        right = nr;
+      else if (gv.x0 > left)
+        right = gv.x0;
+    }
+  }
+  for (row = 0; row < rows; row++) {
+    int vrow = scroll + row;
+    int cut;
+    int line_idx;
+    int row_y;
+    int row_bottom;
+    int nlines;
+    const char *text;
+
+    if (vrow < 0 || vrow >= lay.total_rows)
       break;
+    cut = lay.row_cut[vrow];
+    line_idx = lay.row_line[vrow];
+    if (cut < 0 || cut >= count)
+      continue;
+    row_y = content_y0 + row * h->line_h;
+    row_bottom = row_y + h->line_h;
     if (row_bottom > content_bottom)
       row_bottom = content_bottom;
-    if (idx == sel)
-      buf_fill_color(b, x0, row_y, x1, row_bottom, pal->status_bg);
-    fg = idx == sel ? pal->text_emph : pal->text_primary;
-    draw_text_run(h, b, c->entries[idx].text,
-                  strlen(c->entries[idx].text), (double)(x0 + 4 * s),
-                  baseline, x0, content_y0, x1, content_bottom, fg, 0);
+    if (row_bottom <= row_y)
+      break;
+    if (cut == sel)
+      buf_fill_color(b, left, row_y, right, row_bottom, pal->selection_bg);
+    nlines = c->entries[cut].n_lines;
+    if (nlines < 1)
+      nlines = 1;
+    if (line_idx >= 0) {
+      if (line_idx == nlines - 1) {
+        int sep = 2 * s;
+        int sep_top = row_bottom - sep;
+
+        if (sep_top < row_y)
+          sep_top = row_y;
+        if (sep_top < row_bottom)
+          buf_fill_color(b, left, sep_top, right, row_bottom,
+                         pal->status_bg);
+      }
+      text = c->entries[cut].lines[line_idx];
+      if (text && text[0]) {
+        HostColor fg = cut == sel ? pal->text_emph : pal->text_primary;
+
+        if (strcmp(text, "\xe2\x80\xa6") == 0)
+          fg = pal->text_dim;
+        cuts_draw_line_text(h, b, text, (double)left,
+                            (double)row_y + (double)h->ascent_px, left, row_y,
+                            right, row_bottom, fg);
+      }
+    }
   }
 }
 
@@ -2139,6 +2538,7 @@ static int cuts_move_selection(Host *h, int delta, const char *source) {
 
 int host_cuts_view_scroll_by(Host *h, int delta, const char *source) {
   HostCutsView *c;
+  HostCutsLayout lay;
   int count = 0;
   int sel = -1;
   int scroll = 0;
@@ -2149,8 +2549,9 @@ int host_cuts_view_scroll_by(Host *h, int delta, const char *source) {
   if (!h || !h->cuts_view.active || delta == 0)
     return 0;
   c = &h->cuts_view;
+  cuts_build_layout(c, &lay);
   cuts_clamp(h, &count, &sel, &scroll, &rows);
-  max_scroll = count > rows ? count - rows : 0;
+  max_scroll = lay.total_rows > rows ? lay.total_rows - rows : 0;
   before = scroll;
   {
     long long want = (long long)before + (long long)delta;
@@ -2163,14 +2564,16 @@ int host_cuts_view_scroll_by(Host *h, int delta, const char *source) {
   }
   c->scroll = scroll;
   if (count > 0) {
-    if (c->selection < scroll)
-      c->selection = scroll;
-    if (c->selection >= scroll + rows)
-      c->selection = scroll + rows - 1;
-    if (c->selection >= count)
-      c->selection = count - 1;
-    if (c->selection < 0)
-      c->selection = 0;
+    int first = -1;
+    int last = -1;
+
+    cuts_visible_cut_range(&lay, scroll, rows, &first, &last);
+    if (first >= 0) {
+      if (c->selection < first)
+        c->selection = first;
+      if (last >= 0 && c->selection > last)
+        c->selection = last;
+    }
   }
   cuts_clamp(h, NULL, &sel, &scroll, &rows);
   printf("info cuts_scroll action=scroll delta=%d count=%d scroll=%d "
@@ -2320,22 +2723,66 @@ int host_cuts_view_key(Host *h, const char *seq) {
     return 1;
   }
   if (strcmp(seq, "End") == 0 || strcmp(seq, "A->") == 0) {
-    if (c->count > 0) {
-      c->scroll = c->count;
+    if (c->count > 0)
       (void)host_cuts_view_select(h, c->count - 1, "key");
-    }
     return 1;
   }
   host_key_empty(h, seq, "key");
   return 1;
 }
 
+static int cuts_hit_in_pane(const Host *h, const HostCutsLayout *lay, int scroll,
+                            int bx, int by, int x0, int y0, int x1, int y1,
+                            int content_y0, int content_rows,
+                            int *out_index) {
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int content_bottom;
+  int row;
+  int vrow;
+  int cut;
+  HostScrollbarGeom gv;
+
+  (void)y0;
+  if (!h || !lay || content_rows < 1 || h->line_h <= 0)
+    return 0;
+  content_bottom = content_y0 + content_rows * h->line_h;
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (x1 <= x0 || content_bottom <= content_y0)
+    return 0;
+  if (bx < x0 || bx >= x1 || by < content_y0 || by >= content_bottom)
+    return 0;
+  /* Scrollbar owns its strip even when the cut row extends underneath. */
+  memset(&gv, 0, sizeof(gv));
+  if (lay->total_rows > content_rows &&
+      host_sb_v_geom(s, x0, content_y0, x1, y1, lay->total_rows,
+                     content_rows, scroll, 0, 0, &gv) &&
+      gv.present && bx >= gv.x0 && bx < gv.x1 && by >= gv.y0 &&
+      by < gv.y1)
+    return 0;
+  row = (by - content_y0) / h->line_h;
+  if (row < 0 || row >= content_rows)
+    return 0;
+  vrow = scroll + row;
+  if (vrow < 0 || vrow >= lay->total_rows)
+    return 0;
+  cut = lay->row_cut[vrow];
+  if (cut < 0 || cut >= lay->count)
+    return 0;
+  if (out_index)
+    *out_index = cut;
+  return 1;
+}
+
 int host_cuts_hit_at(const Host *h, double lx, double ly, int *out_index) {
   const HostCutsView *c = h ? &h->cuts_view : NULL;
+  HostCutsLayout lay;
   int s;
   int bx;
   int by;
-  int row;
+  int rows;
+  int max_scroll;
+  int scroll;
 
   if (out_index)
     *out_index = -1;
@@ -2344,6 +2791,18 @@ int host_cuts_hit_at(const Host *h, double lx, double ly, int *out_index) {
   s = h->scale > 0 ? h->scale : 1;
   bx = (int)(lx * (double)s);
   by = (int)(ly * (double)s);
+  cuts_build_layout(c, &lay);
+  if (lay.count <= 0 || lay.total_rows <= 0)
+    return 0;
+  rows = cuts_body_rows(h);
+  if (rows < 1)
+    rows = 1;
+  max_scroll = lay.total_rows > rows ? lay.total_rows - rows : 0;
+  scroll = c->scroll;
+  if (scroll < 0)
+    scroll = 0;
+  if (scroll > max_scroll)
+    scroll = max_scroll;
   if (h->svc) {
     const ServiceView *v = service_client_view(h->svc);
     int i;
@@ -2354,7 +2813,6 @@ int host_cuts_hit_at(const Host *h, double lx, double ly, int *out_index) {
       const ServicePane *p = NULL;
       int content_y0;
       int content_rows;
-      int content_bottom;
       int y0;
       int y1;
       int x0;
@@ -2387,46 +2845,21 @@ int host_cuts_hit_at(const Host *h, double lx, double ly, int *out_index) {
       content_rows = host_pane_content_rows(h, p);
       if (content_rows < 1)
         content_rows = 1;
-      content_bottom = content_y0 + content_rows * h->line_h;
-      if (content_bottom > y1)
-        content_bottom = y1;
-      if (bx < x0 || bx >= x1 || by < content_y0 || by >= content_bottom)
-        return 0;
-      row = (by - content_y0) / h->line_h;
-      if (row < 0 || row >= content_rows)
-        return 0;
-      {
-        int idx = c->scroll + row;
-
-        if (idx < 0 || idx >= c->count)
-          return 0;
-        if (out_index)
-          *out_index = idx;
-        return 1;
-      }
+      return cuts_hit_in_pane(h, &lay, scroll, bx, by, x0, y0, x1, y1,
+                              content_y0, content_rows, out_index);
     }
   }
   {
     int y0 = host_local_content_y0(h);
-    int rows = host_local_content_rows(h);
-    int bottom = y0 + rows * h->line_h;
+    int rows_local = host_local_content_rows(h);
     int x0 = h->margin_px;
     int x1 = h->width * s - h->margin_px;
-    int idx;
+    int y1 = h->status_top;
 
-    if (rows < 1)
-      rows = 1;
-    if (bx < x0 || bx >= x1 || by < y0 || by >= bottom)
-      return 0;
-    row = (by - y0) / h->line_h;
-    if (row < 0 || row >= rows)
-      return 0;
-    idx = c->scroll + row;
-    if (idx < 0 || idx >= c->count)
-      return 0;
-    if (out_index)
-      *out_index = idx;
-    return 1;
+    if (rows_local < 1)
+      rows_local = 1;
+    return cuts_hit_in_pane(h, &lay, scroll, bx, by, x0, y0, x1, y1, y0,
+                            rows_local, out_index);
   }
 }
 
@@ -2485,9 +2918,12 @@ int host_cuts_view_script(Host *h, char *rest) {
              esc_pane, count, v->total_bytes, sel, scroll, rows,
              v->generation, v->truncated);
       fflush(stdout);
-      for (i = 0; i < count; i++)
+      for (i = 0; i < count; i++) {
         printf("info cuts_item index=%d bytes=%d truncated=%d\n",
                i, v->entries[i].bytes, v->entries[i].truncated);
+        printf("info cuts_item_lines index=%d lines=%d\n", i,
+               v->entries[i].n_lines);
+      }
       fflush(stdout);
     }
   }
@@ -2495,9 +2931,12 @@ int host_cuts_view_script(Host *h, char *rest) {
     HostCutsView *v = &h->cuts_view;
     int i;
 
-    for (i = 0; i < v->count && i < HOST_CUTS_MAX_ENTRIES; i++)
+    for (i = 0; i < v->count && i < HOST_CUTS_MAX_ENTRIES; i++) {
       printf("info cuts_item index=%d bytes=%d truncated=%d\n",
              i, v->entries[i].bytes, v->entries[i].truncated);
+      printf("info cuts_item_lines index=%d lines=%d\n", i,
+             v->entries[i].n_lines);
+    }
     fflush(stdout);
   }
   else if (strcmp(action, "select") == 0) {
@@ -2521,7 +2960,7 @@ int host_cuts_view_script(Host *h, char *rest) {
     if (body < 1)
       body = 1;
     host_cuts_view_scroll_by(h, strcmp(action, "page-down") == 0 ? body
-                                                                : -body,
+                                                                 : -body,
                              "script");
   }
   else if (strcmp(action, "top") == 0 || strcmp(action, "home") == 0) {
@@ -4096,14 +4535,24 @@ int host_utility_pane_metrics(const Host *h, const ServicePane *p,
     return 1;
   }
   if (cuts_visible_on_pane(h, p)) {
-    int count = 0;
-    int sel = -1;
-    int scroll = 0;
-    int rows = 1;
+    const HostCutsView *c = &h->cuts_view;
+    HostCutsLayout lay;
+    int rows;
+    int max_scroll;
+    int scroll;
 
-    cuts_clamp(h, &count, &sel, &scroll, &rows);
+    cuts_build_layout(c, &lay);
+    rows = cuts_body_rows(h);
+    if (rows < 1)
+      rows = 1;
+    max_scroll = lay.total_rows > rows ? lay.total_rows - rows : 0;
+    scroll = c->scroll;
+    if (scroll < 0)
+      scroll = 0;
+    if (scroll > max_scroll)
+      scroll = max_scroll;
     if (total_out)
-      *total_out = count;
+      *total_out = lay.total_rows;
     if (scroll_out)
       *scroll_out = scroll;
     return 1;

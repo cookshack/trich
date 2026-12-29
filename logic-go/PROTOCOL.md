@@ -2960,8 +2960,17 @@ existing shared `SliceCore` kill ring (no second ring is created):
   Read-only roles are denied `capability_denied` with no mutation.
 - Host command/keymap: `cuts` (`C-c C-r`) opens/reuses the `Cuts` overlay
   (newest first), `g`/`refresh` re-fetches the ring, Up/Down select, `Enter`
-  or clicking a row buries Cuts and inserts that cut, `q`/Escape close; an
-  empty/absent selection reports `Missing cut` with no mutation.
+  or clicking any visible block row/line buries Cuts and inserts that cut,
+  `q`/Escape close; an empty/absent selection reports `Missing cut` with no
+  mutation. Each cut renders as a bounded Bred-like multi-line block
+  (monospace, top padding row, `status_bg`/`--clr-fill` bottom separator,
+  8-column tab stops, preserved newlines/empty lines) with at most 12 display
+  lines / 192 bytes per line / 2048 scanned preview bytes and explicit ellipsis
+  markers on source, line, or line-count truncation. Scrolling is in visual
+  block rows (scrollbar/hit geometry matches the rendered rows); pointer hit
+  regions cover every visible line/padding row of each block, exclude the
+  scrollbar strip, and target the block's ring index. Additive non-content log
+  `cuts_item_lines index=<i> lines=<n>` accompanies `cuts_item`.
 
 ## Trich attribution overlay (additive, todo 062)
 

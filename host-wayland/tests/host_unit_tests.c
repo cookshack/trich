@@ -2695,6 +2695,71 @@ static void test_cuts_helpers(void) {
   host_cuts_format_display("a\xffb", 3, 0, out, sizeof(out), &trunc);
   CHECK(strchr(out, '?') != NULL, "cuts display invalid utf8 replaced");
 
+  /* Multi-line bounded formatter: preserve newlines/tabs/empty lines, escape
+   * controls, and mark line-count/line-length/source truncation clearly. */
+  {
+    char lines[HOST_CUTS_MAX_LINES][HOST_CUTS_LINE_CAP];
+    char many[512];
+    char *mp = many;
+    int n;
+    int i;
+
+    memset(lines, 0, sizeof(lines));
+    n = host_cuts_format_lines("alpha\n\nbeta\tx", 13, 0, lines,
+                               HOST_CUTS_MAX_LINES, &trunc);
+    CHECK_INT(n, 3, "cuts lines preserves multiline count");
+    CHECK_STR(lines[0], "alpha", "cuts lines first line");
+    CHECK_STR(lines[1], "", "cuts lines preserves empty line");
+    CHECK_STR(lines[2], "beta    x", "cuts lines expands tabs to stop");
+    CHECK_INT(trunc, 0, "cuts lines multiline not truncated");
+
+    n = host_cuts_format_lines("a\r\nb\n", 5, 0, lines,
+                               HOST_CUTS_MAX_LINES, &trunc);
+    CHECK_INT(n, 3, "cuts lines CRLF and trailing empty line");
+    CHECK_STR(lines[0], "a", "cuts lines CRLF first");
+    CHECK_STR(lines[1], "b", "cuts lines CRLF second");
+    CHECK_STR(lines[2], "", "cuts lines trailing empty preserved");
+    CHECK_INT(trunc, 0, "cuts lines CRLF not truncated");
+
+    n = host_cuts_format_lines("a\x01" "b\xff", 4, 0, lines,
+                               HOST_CUTS_MAX_LINES, &trunc);
+    CHECK_INT(n, 1, "cuts lines control single line");
+    CHECK_STR(lines[0], "a\\x01b?", "cuts lines escapes control/invalid");
+
+    {
+      char bigline[512];
+
+      memset(bigline, 'x', sizeof(bigline));
+      bigline[400] = '\0';
+      n = host_cuts_format_lines(bigline, 400, 0, lines, HOST_CUTS_MAX_LINES,
+                                 &trunc);
+      CHECK_INT(n, 1, "cuts lines long line stays one bounded line");
+      CHECK(strlen(lines[0]) < HOST_CUTS_LINE_CAP,
+            "cuts lines caps long line bytes");
+      CHECK(strstr(lines[0], "\xe2\x80\xa6") != NULL,
+            "cuts lines long line has ellipsis marker");
+      CHECK_INT(trunc, 1, "cuts lines long line trunc flag");
+    }
+
+    for (i = 0; i < 20; i++)
+      mp += snprintf(mp, (size_t)(many + sizeof(many) - mp), "l%d\n", i);
+    n = host_cuts_format_lines(many, (size_t)(mp - many), 0, lines,
+                               HOST_CUTS_MAX_LINES, &trunc);
+    CHECK_INT(n, HOST_CUTS_MAX_LINES, "cuts lines caps line count");
+    CHECK_STR(lines[0], "l0", "cuts lines many first");
+    CHECK_STR(lines[HOST_CUTS_MAX_LINES - 2], "l10", "cuts lines many last real");
+    CHECK_STR(lines[HOST_CUTS_MAX_LINES - 1], "\xe2\x80\xa6",
+              "cuts lines many ends with clear marker line");
+    CHECK_INT(trunc, 1, "cuts lines many trunc flag");
+
+    n = host_cuts_format_lines("abc", 3, 1, lines, HOST_CUTS_MAX_LINES,
+                               &trunc);
+    CHECK_INT(n, 1, "cuts lines source trunc one line");
+    CHECK(strstr(lines[0], "\xe2\x80\xa6") != NULL,
+          "cuts lines source trunc marked");
+    CHECK_INT(trunc, 1, "cuts lines source trunc flag");
+  }
+
   /* Shared C-slice ring accessor: newest-first, bounds-safe, borrowed text. */
   core = slice_new("");
   slice_result_init(&res);

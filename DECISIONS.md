@@ -637,6 +637,23 @@ mutating source buffers:
   asserts VC modeline labels and that content row 0 is body/no-hunk (no
   `region=header`), plus 144/146/234/235 modeline label checks.
 
+## Native Cuts multi-line rendering and block clicks (GAP-09 UI follow-up, 2026-12-29)
+
+- Host Cuts overlay renders each shared kill-ring cut as a bounded Bred-like
+  block: one top padding row (`padding-top` equivalent), preserved newlines,
+  8-column tab stops and empty lines, monospace text, `text_primary` /
+  selected `text_emph` on `selection_bg`, and a 2px `status_bg` (`--clr-fill`)
+  bottom separator. Bounds are 32 cuts x 12 display lines x 192 bytes/line
+  from at most 2048 scanned preview bytes; line/line-count/source truncation
+  ends with a visible ellipsis (or a final ellipsis-only line). List scrolling
+  is in visual block rows (scrollbar metrics follow block heights); every
+  visible padding/text row maps to its cut index for pointer click, excluding
+  scrollbar geometry and adjacent panes/splits. Selection/logs remain
+  content-free (`cuts_item_lines` logs only line counts); insert still uses
+  the service/core kill ring index so full multi-line/tabbed text is inserted
+  exactly once without mutating the ring. Coverage: `238-cuts-list.sh` and
+  `host_unit_tests.c` `test_cuts_helpers`.
+
 ## Open questions
 
 - Q2: **resolved by D16** — Go logic layer, C slice kept as baseline/reference.
