@@ -643,28 +643,115 @@ void host_blit_glyph(Host *h, ShmBuffer *b,
                             int origin_y, int clip_x0, int clip_y0,
                             int clip_x1, int clip_y1, HostColor color,
                             int is_buffer) {
-  int row;
-  int col;
+  int x0;
+  int x1;
+  int y0;
+  int y1;
+  int py;
+  unsigned int cb = color.b;
+  unsigned int cg = color.g;
+  unsigned int cr = color.r;
 
-  if (!ge || ge->width <= 0 || ge->height <= 0 || !ge->cover)
+  if (!h || !b || !b->data || !ge || ge->width <= 0 || ge->height <= 0 ||
+      !ge->cover)
     return;
-  for (row = 0; row < ge->height; row++) {
-    int py = origin_y + row;
-    const unsigned char *src = ge->cover + (size_t)row * (size_t)ge->width;
+  /* Clip the glyph rectangle once instead of checking bounds/clip bands and
+   * calling buf_blend/host_note_ink for every covered pixel. Ink accounting
+   * is aggregated per row with identical counts/min/max. */
+  x0 = origin_x > clip_x0 ? origin_x : clip_x0;
+  y0 = origin_y > clip_y0 ? origin_y : clip_y0;
+  x1 = origin_x + ge->width;
+  y1 = origin_y + ge->height;
+  if (x1 > clip_x1)
+    x1 = clip_x1;
+  if (y1 > clip_y1)
+    y1 = clip_y1;
+  if (x0 < 0)
+    x0 = 0;
+  if (y0 < 0)
+    y0 = 0;
+  if (x1 > b->w)
+    x1 = b->w;
+  if (y1 > b->h)
+    y1 = b->h;
+  if (x0 >= x1 || y0 >= y1)
+    return;
+  for (py = y0; py < y1; py++) {
+    const unsigned char *src = ge->cover +
+        (size_t)(py - origin_y) * (size_t)ge->width + (size_t)(x0 - origin_x);
+    unsigned char *dst = b->data + (size_t)py * (size_t)b->stride +
+                         (size_t)x0 * 4u;
+    int n = x1 - x0;
+    int col;
+    int row_ink = 0;
+    int row_min = x1;
+    int row_max = -1;
 
-    if (py < clip_y0 || py >= clip_y1)
+    if (b->clip_active && host_clip_y_ok(b, py) == 0)
       continue;
-    for (col = 0; col < ge->width; col++) {
-      unsigned char cover = src[col];
-      int px;
+    for (col = 0; col < n; col++) {
+      unsigned int a = src[col];
+      unsigned char *p;
 
-      if (cover == 0)
+      if (a == 0)
         continue;
-      px = origin_x + col;
-      if (px < clip_x0 || px >= clip_x1)
-        continue;
-      buf_blend(b, px, py, cover, color.b, color.g, color.r);
-      host_note_ink(h, b, px, py, is_buffer);
+      p = dst + (size_t)col * 4u;
+      {
+        unsigned int inv = 255u - a;
+
+        p[0] = (unsigned char)((p[0] * inv + cb * a) / 255u);
+        p[1] = (unsigned char)((p[1] * inv + cg * a) / 255u);
+        p[2] = (unsigned char)((p[2] * inv + cr * a) / 255u);
+        p[3] = 0xff;
+      }
+      row_ink++;
+      if (col < row_min)
+        row_min = col;
+      if (col > row_max)
+        row_max = col;
+    }
+    if (row_ink <= 0)
+      continue;
+    {
+      int px0 = x0 + row_min;
+      int px1 = x0 + row_max;
+
+      if (h->ink_rows && py < h->ink_rows_n) {
+        HostInkRow *row = &h->ink_rows[py];
+
+        row->ink += row_ink;
+        if (px0 < row->ink_min_x)
+          row->ink_min_x = px0;
+        if (px1 > row->ink_max_x)
+          row->ink_max_x = px1;
+        if (is_buffer) {
+          row->buffer_ink += row_ink;
+          if (px0 < row->buffer_min_x)
+            row->buffer_min_x = px0;
+          if (px1 > row->buffer_max_x)
+            row->buffer_max_x = px1;
+        }
+      }
+      h->ink_pixels += row_ink;
+      if (px0 < h->ink_min_x)
+        h->ink_min_x = px0;
+      if (px1 > h->ink_max_x)
+        h->ink_max_x = px1;
+      if (py < h->ink_min_y)
+        h->ink_min_y = py;
+      if (py > h->ink_max_y)
+        h->ink_max_y = py;
+      if (is_buffer) {
+        h->buffer_ink_pixels += row_ink;
+        if (px0 < h->buffer_ink_min_x)
+          h->buffer_ink_min_x = px0;
+        if (px1 > h->buffer_ink_max_x)
+          h->buffer_ink_max_x = px1;
+        if (py < h->buffer_ink_min_y)
+          h->buffer_ink_min_y = py;
+        if (py > h->buffer_ink_max_y)
+          h->buffer_ink_max_y = py;
+      }
     }
   }
 }

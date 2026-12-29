@@ -1332,9 +1332,22 @@ static void draw_text_run_ex(Host *h, ShmBuffer *b, const char *text,
   unsigned int i;
   int s = h->scale > 0 ? h->scale : 1;
   int base_px = h->opt.size_px * s;
+  int spans_sorted = 1;
+  int span_hint = 0;
 
   if (len == 0 || !h->hb_font || !h->hb_buf)
     return;
+  if (spans && n_spans > 1 && cluster_map) {
+    int k;
+
+    for (k = 1; k < n_spans; k++) {
+      if (spans[k].start < spans[k - 1].start ||
+          spans[k].end < spans[k - 1].end) {
+        spans_sorted = 0;
+        break;
+      }
+    }
+  }
   if (h->visual_collecting)
     host_visual_note_run(h, text, len, pen_x, baseline, 1.0, clip_x0,
                          clip_y0, clip_x1, clip_y1);
@@ -1362,8 +1375,15 @@ static void draw_text_run_ex(Host *h, ShmBuffer *b, const char *text,
     cend = j < count ? infos[j].cluster : (unsigned int)len;
     if (cend <= cstart || cend > len)
       cend = (unsigned int)len;
-    logical_width =
-        display_width_segment(text + cstart, (size_t)(cend - cstart), &adjust);
+    if (cend == cstart + 1 && (unsigned char)text[cstart] >= 0x20 &&
+        (unsigned char)text[cstart] < 0x7f) {
+      logical_width = 1;
+      adjust = 0;
+    }
+    else
+      logical_width =
+          display_width_segment(text + cstart, (size_t)(cend - cstart),
+                                &adjust);
     for (; i < j; i++) {
       FT_UInt glyph_id = (FT_UInt)infos[i].codepoint;
       HostColor glyph_color = text_color;
@@ -1377,21 +1397,40 @@ static void draw_text_run_ex(Host *h, ShmBuffer *b, const char *text,
       int origin_y;
 
       pen_x += (double)positions[i].x_advance * h->units_to_px;
-      missing = host_glyph_missing(h, glyph_id, text, len, infos[i].cluster,
-                                   &cp, &cp_valid);
+      if (infos[i].cluster < len &&
+          (unsigned char)text[infos[i].cluster] < 0x80) {
+        cp = (unsigned char)text[infos[i].cluster];
+        cp_valid = 1;
+        missing = glyph_id == 0;
+      }
+      else
+        missing = host_glyph_missing(h, glyph_id, text, len, infos[i].cluster,
+                                     &cp, &cp_valid);
       if (spans && n_spans > 0 && cluster_map) {
         unsigned int cl = infos[i].cluster;
         int src_off;
-        int k;
 
         if (cl >= len)
           cl = len ? (unsigned int)(len - 1) : 0;
         src_off = cluster_map[cl];
-        for (k = 0; k < n_spans; k++) {
-          if (src_off >= spans[k].start && src_off < spans[k].end) {
-            glyph_color = ts_classes ? host_ts_class_color(h, spans[k].cls)
-                                     : syntax_class_color(h, spans[k].cls);
-            break;
+        if (spans_sorted) {
+          while (span_hint < n_spans && spans[span_hint].end <= src_off)
+            span_hint++;
+          if (span_hint < n_spans && src_off >= spans[span_hint].start &&
+              src_off < spans[span_hint].end)
+            glyph_color = ts_classes
+                              ? host_ts_class_color(h, spans[span_hint].cls)
+                              : syntax_class_color(h, spans[span_hint].cls);
+        }
+        else {
+          int k;
+
+          for (k = 0; k < n_spans; k++) {
+            if (src_off >= spans[k].start && src_off < spans[k].end) {
+              glyph_color = ts_classes ? host_ts_class_color(h, spans[k].cls)
+                                       : syntax_class_color(h, spans[k].cls);
+              break;
+            }
           }
         }
       }
