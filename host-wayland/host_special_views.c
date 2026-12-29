@@ -6632,6 +6632,55 @@ int host_options_set_string_by_name(Host *h, const char *name,
 }
 
 
+static void host_options_open_edit(Host *h, int idx, const char *source) {
+  HostOption *o;
+  char nbuf[256];
+  char initial[sizeof(h->host_prompt_text)];
+  int scope;
+  const char *scope_name;
+
+  if (!h || idx < 0 || idx >= h->options.count) {
+    printf("info options_edit action=open ok=0 reason=no_selection source=%s\n",
+           source ? source : "");
+    fflush(stdout);
+    return;
+  }
+  o = &h->options.items[idx];
+  log_escape_text(o->name, nbuf, sizeof(nbuf));
+  if (strcmp(o->type, "str") != 0) {
+    printf("info options_edit action=open ok=0 name=\"%s\" type=%s "
+           "reason=not_string source=%s\n", nbuf, o->type,
+           source ? source : "key");
+    fflush(stdout);
+    return;
+  }
+  if (o->sensitive || host_option_name_sensitive(o->name)) {
+    printf("info options_edit action=open ok=0 name=\"%s\" type=%s "
+           "reason=sensitive no_mutation=1 source=%s\n",
+           nbuf, o->type, source ? source : "key");
+    fflush(stdout);
+    return;
+  }
+  scope = host_options_target_scope_index(h);
+  scope_name = host_option_scope_name(scope);
+  initial[0] = '\0';
+  if (o->layer_present[scope] && o->layer_value[scope] &&
+      o->layer_value[scope]->kind == PJ_STR && o->layer_value[scope]->str)
+    snprintf(initial, sizeof(initial), "%s", o->layer_value[scope]->str);
+  else if (o->value && o->value->kind == PJ_STR && o->value->str)
+    snprintf(initial, sizeof(initial), "%s", o->value->str);
+  h->options.selection = idx;
+  host_prompt_open(h, "option-edit", o->name, "", "", initial);
+  snprintf(h->options_edit_scope, sizeof(h->options_edit_scope), "%s",
+           scope_name);
+  printf("info options_edit action=open ok=1 name=\"%s\" scope=%s "
+         "value_len=%zu source=%s\n", nbuf, scope_name, strlen(initial),
+         source ? source : "key");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+
 static void host_options_activate_index(Host *h, int idx, const char *source) {
   HostOption *o;
   char nbuf[256];
@@ -6679,6 +6728,10 @@ static void host_options_activate_index(Host *h, int idx, const char *source) {
                             ? h->options.target_scope : "profile";
 
     host_code_picker_open_default_agent(h, scope, source);
+    return;
+  }
+  if (strcmp(o->type, "str") == 0) {
+    host_options_open_edit(h, idx, source);
     return;
   }
   if (strcmp(o->type, "array") == 0 || strcmp(o->type, "struct") == 0) {
@@ -6959,6 +7012,10 @@ int host_options_key(Host *h, const char *seq) {
   }
   if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0) {
     host_options_activate_index(h, h->options.selection, "key");
+    return 1;
+  }
+  if (strcmp(seq, "e") == 0) {
+    host_options_open_edit(h, h->options.selection, "key");
     return 1;
   }
   if (strcmp(seq, "g") == 0) {

@@ -657,7 +657,8 @@ int host_prompt_panel_kind(const Host *h) {
          strcmp(k, "search-query") == 0 ||
          strcmp(k, "search-path") == 0 ||
          strcmp(k, "vc-log-search") == 0 ||
-         strcmp(k, "spell-check") == 0;
+         strcmp(k, "spell-check") == 0 ||
+         strcmp(k, "option-edit") == 0;
 }
 
 
@@ -868,6 +869,16 @@ static void host_prompt_panel_title_build(const Host *h, char *out,
     snprintf(out, cap, "VC log search");
   else if (strcmp(k, "spell-check") == 0)
     snprintf(out, cap, "Check spelling of");
+  else if (strcmp(k, "option-edit") == 0) {
+    char target[256];
+    const char *scope = h->options_edit_scope[0]
+                            ? h->options_edit_scope : "profile";
+
+    host_prompt_panel_clean(h->host_prompt_target[0]
+                                ? h->host_prompt_target : "option",
+                            target, sizeof(target));
+    snprintf(out, cap, "Edit option: %s (%s)", target, scope);
+  }
   else
     host_prompt_panel_clean(k, out, cap);
 }

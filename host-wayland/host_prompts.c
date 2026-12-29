@@ -4243,6 +4243,7 @@ static void host_prompt_reset(Host *h) {
   h->host_prompt_kind[0] = '\0';
   h->code_prompt_meta_key[0] = '\0';
   h->host_prompt_target[0] = '\0';
+  h->options_edit_scope[0] = '\0';
   h->host_prompt_view[0] = '\0';
   h->host_prompt_pane[0] = '\0';
   h->host_prompt_owner[0] = '\0';
@@ -6077,6 +6078,7 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
            kind ? kind : "");
   snprintf(h->host_prompt_target, sizeof(h->host_prompt_target), "%s",
            target ? target : "");
+  h->options_edit_scope[0] = '\0';
   snprintf(h->host_prompt_view, sizeof(h->host_prompt_view), "%s",
            view ? view : "");
   snprintf(h->host_prompt_pane, sizeof(h->host_prompt_pane), "%s", "");
@@ -8656,6 +8658,31 @@ int host_prompt_submit(Host *h) {
     snprintf(text, sizeof(text), "%s", h->host_prompt_text);
     host_prompt_clear(h, "submit");
     (void)host_spell_prompt_check(h, text);
+    return 1;
+  }
+  if (strcmp(kind, "option-edit") == 0) {
+    char name[sizeof(h->host_prompt_target)];
+    char scope[HOST_OPTION_SCOPE_CAP];
+    int ok;
+
+    snprintf(name, sizeof(name), "%s", h->host_prompt_target);
+    snprintf(scope, sizeof(scope), "%s",
+             h->options_edit_scope[0] ? h->options_edit_scope : "profile");
+    ok = host_options_set_string_by_name(h, name, h->host_prompt_text,
+                                         scope, "options");
+    if (!ok) {
+      printf("info options_edit action=submit name=\"%s\" scope=%s ok=0 "
+             "reason=option_value_invalid no_mutation=1\n", name, scope);
+      fflush(stdout);
+      host_prompt_error_log(h, "option_value_invalid");
+      h->redraw_needed = 1;
+      return 1;
+    }
+    printf("info options_edit action=submit name=\"%s\" scope=%s ok=1\n",
+           name, scope);
+    fflush(stdout);
+    host_prompt_clear(h, "submit");
+    h->redraw_needed = 1;
     return 1;
   }
   if (strcmp(kind, "quit-unsaved") == 0) {

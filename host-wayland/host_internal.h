@@ -2520,6 +2520,9 @@ struct Host {
   int host_prompt_active;
   char host_prompt_kind[32];
   char host_prompt_target[512];
+  /* Target option layer while editing a string option from the Options
+   * overlay (empty for all other prompt kinds). */
+  char options_edit_scope[HOST_OPTION_SCOPE_CAP];
   char host_prompt_view[96];
   char host_prompt_pane[96];
   /* Last window-owned Code prompt bottom inset sent to the service. */

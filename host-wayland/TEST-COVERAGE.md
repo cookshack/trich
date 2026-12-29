@@ -107,6 +107,12 @@ verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
   thinking`, Options overlay global-scope code.thinking enum and code model
   row picker activation/cancel, live default updates, and persistent
   `option_changes` bridge output.
+- `250-option-string-edit.sh` covers Options overlay plain string editing:
+  Enter/e prefilled option-edit prompt, C-u clear + typed submit into profile
+  and global target layers with prefilled current-layer value, Enter submit
+  persistence through `option_changes`, Escape cancel no mutation, `e` edit on
+  string rows, sensitive option activation/edit refusal without prompt or value
+  logs, secret non-leak, and options_edit/options_set log evidence.
 - `166-modified-on-disk-popup.sh` covers the todo 133 host modified-on-disk
   popup overlay for editable and rendered Markdown panes: show/hide/log/PPM
   geometry, pointer precedence/buttons/scale clipping, Revert/Overwrite
@@ -291,6 +297,7 @@ by both full and `--fast`; `full only (# fast: 0)` means skipped only by
 | `164-symbol-polish.sh` | fast + full | E2E real-Wayland | Todo 070 symbol overlay polish: goto-picker/workspace-symbol/references UTF-8 rune-boundary truncation with ellipsis and geometry fit, pointer click select/activate parity with keyboard, in-flight activation `searching` no-op messages, failed/references-timeout messages, light-theme/zoomed overlay PPMs, clean logs and token/absolute-path non-leak. |
 | `165-code-profile-defaults.sh` | fast + full | E2E real-Wayland | Profile/global `code.provider.agent`/`code.model.agent`/`code.variant.agent`/`code.agent`/`code.thinking` options seed new Code session defaults in `code-session` create requests and status/session logs; untouched hosts without code options still create with agent only. |
 | `249-code-default-options.sh` | fast + full | E2E real-Wayland | Code option defaults isolation and global default changes: per-buffer agent/model/thinking switches stay on that buffer (new Code buffers in the same dir use option defaults), `set global code model`/`set global code agent` pickers, `toggle global code thinking`, Options overlay global-scope `code.thinking` enum and `code.model.agent` row picker activation/cancel, live defaults for subsequent creates, and `option_changes` global persistence. |
+| `250-option-string-edit.sh` | fast + full | E2E real-Wayland | Options overlay string option editing: Enter/e opens prefilled option-edit prompt, C-u + typed value submits into profile/global target layer, Escape cancels no mutation, bridge `option_changes` persistence, sensitive option refusal/no prompt/no value logs, secret non-leak. |
 | `166-modified-on-disk-popup.sh` | fast + full | E2E real-Wayland | Todo 133 host-only prominent Bred-style `Buffer modified on disk` popup for editable and rendered Markdown panes: geometry/draw/visual-hash/partial-full redraw parity, split pane independence, pointer body consume/button cursor/scale/narrow/tiny clipping, popup Revert/Overwrite dirty-confirm/save-overwrite safety, clean direct revert, Markdown Revert/Reload no-write, denied/clean/from-buffer no-popup, dark/light/modern/scale2/windowed/no-tab PPMs, bounded safe `host_disk_popup` logs and token/content/path non-leak. |
 | `167-prompt-panel.sh` | fast + full | E2E real-Wayland | Todo 138 prominent Bred-style editable prompt panel above the buffer: compile `C-c c`/command panel geometry/title/icon (`Compile Command in <dir>`), inset distinct-fill input field with background outer padding (geometry/PPM), visible editor cursor tracking typing/Left/Home/mid-insert/horizontal scroll, shifted content rows and cancel baseline PPM, submit/history/paste/C-g/Escape and compile-vs-shell history separation, open-file under suggestions/recents, save-as/dir-filter/code-prompt panel parity, pointer text/pointer/default hover + input click cursor placement + suggestion click + header/outside absorption, dark/light/modern-dark/modern-light/windowed/narrow/tiny/split/no-tab/scale=2 PPM geometry, y/n + goto-line inline-band compose, redraw parity and token/workspace non-leak. |
 

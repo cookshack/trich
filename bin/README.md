@@ -199,7 +199,11 @@ Options:
     the value falls back profile -> global init -> global -> default; script
     `options set <key> <json>` sets the target layer. Bool toggles,
     `core.theme.mode` / `core.theme.palette`, array/struct detail expansion and `g` refresh keep
-    working. Effective options follow schema defaults < global opt < global
+    working. `Enter` on a plain string option (or `e` on any non-sensitive
+    string row, including picker-backed Code rows/enums) opens a prefilled
+    option-edit prompt; Enter saves the typed value into the target layer,
+    Escape/`C-g` cancels without mutation, and sensitive rows refuse editing
+    without opening a prompt or logging values. Effective options follow schema defaults < global opt < global
     init < profile opt < profile init config options (`init.json`; see
     "Option layers and `trich-profile`" below).
     Changed options

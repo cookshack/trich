@@ -883,6 +883,15 @@ Short transcripts still float the prompt directly under the content.
   `host-wayland/tests/216-code-thinking-per-buffer.sh`,
   `host-wayland/tests/249-code-default-options.sh`, and option-schema parity
   checks.
+- Generic string-option editing in the Options overlay (2026-12-29): Enter or
+  pointer click on a plain `str` row opens a prefilled `option-edit` prompt
+  panel; Enter writes the typed value into the target scope layer through the
+  same validation/pending/`option_changes` path, Escape/`C-g` cancels without
+  mutation, and `e` edits the selected non-sensitive string row directly even
+  when Enter is a catalog picker or enum cycle. Sensitive option rows refuse
+  editing with `reason=sensitive`, open no prompt, and never log values. Logs
+  add `options_edit action=open|submit` with name/scope/`value_len` only.
+  Coverage: `host-wayland/tests/250-option-string-edit.sh`.
 
 ## Open questions
 

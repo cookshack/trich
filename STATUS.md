@@ -26,7 +26,10 @@ effective `code.agent` (default `planner`), `code.provider.agent`,
 thinking`, or the Options overlay target-scope rows (`A-x options global`);
 changes apply live to new buffers and persist via `option_changes`
 (`host-wayland/tests/249-code-default-options.sh` + updated 103/165/216/217;
-option-schema parity and profile/profile-config checks PASS).
+option-schema parity and profile/profile-config checks PASS). Options overlay
+plain string rows are now editable via Enter/e prefilled `option-edit` prompt
+with target-layer submit/cancel, sensitive refusal, and bridge persistence
+(`host-wayland/tests/250-option-string-edit.sh`).
 
 ## Todo queue retired (2026-12-29)
 

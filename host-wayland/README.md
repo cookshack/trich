@@ -5839,7 +5839,14 @@ options with schema/inferred types (`bool`, `int`, `float`, `str`, `array`,
 eight families (applying the combined host palette family/mode
 immediately with redraw and logs), and expands/collapses array/struct rows into
 indented pretty-printed JSON detail
-(bounded to 2 KiB / 24 lines with safe truncation). `t` switches the edit
+(bounded to 2 KiB / 24 lines with safe truncation). Plain string rows (plus
+picker-backed Code option rows and enums via `e`) open a prefilled
+`option-edit` prompt panel (`Edit option: <name> (<scope>)`): Enter writes the
+typed string into the target layer through the same validation/pending/log
+path (`options_edit action=open|submit`, `options_set`), Escape/`C-g` cancels
+with no mutation, and sensitive rows refuse editing (`reason=sensitive`,
+no prompt, no value logs). Code picker-backed rows keep Enter as the catalog
+picker and `e` edits their raw string. `t` switches the edit
 target layer between `profile` (default) and `global`; `d` deletes/resets the
 selected key in the target layer so the effective value falls back
 profile -> global -> default (the displayed value/source updates immediately
@@ -5858,8 +5865,8 @@ Sensitive option names (segments such as `secret`, `token`, `password`,
 columns. Logs (`options_open`, `options_list`/`options_item`, `options_select`,
 `options_toggle`, `options_set`, `options_delete`, `options_scope`,
 `options_change`, `options_detail`, `options_refresh`, `options_close`,
-`options_status`) contain only names, types, scopes, indices, booleans, counts,
-pane ids, and events — never option values.
+`options_status`, `options_edit`) contain only names, types, scopes, indices,
+booleans, counts, pane ids, and events — never option values.
 
 Because Options is a normal host special buffer, global routing runs before
 its local keys: `C-h k` describe-key, `C-x C-j` parent, `C-o` pane
