@@ -3889,6 +3889,11 @@ int host_hover_tooltip_layout(const char *kind, const char *text,
 int host_hover_tooltip_geom(const Host *h, int width, int height,
                             HostHoverTooltipGeom *g);
 int host_code_time_hover_at(const Host *h);
+int host_code_model_hover_at(const Host *h);
+int host_code_model_span(const Host *h, const ServiceViewEntry *ae,
+                         const ServiceRow *row, const char *kind,
+                         int text_x0, int text_x1, int x0, int x1, int s,
+                         double *out_x0, double *out_x1);
 void host_draw_hover_tooltip(Host *h, ShmBuffer *b);
 uint64_t host_hover_tooltip_scene_hash(uint64_t ph,
                                        const HostHoverTooltipGeom *g);
@@ -4617,6 +4622,7 @@ int host_code_thinking_mode_for_entry(const Host *h,
 int host_code_config_script(Host *h, char *rest, const char *session_forced);
 int host_entry_is_dir(const ServiceViewEntry *e);
 int host_entry_is_code(const ServiceViewEntry *e);
+int host_code_entry_model_switchable(const ServiceViewEntry *e);
 int host_entry_is_code_new(const ServiceViewEntry *e);
 void host_code_new_entry_agent(const Host *h, const ServiceViewEntry *e,
                                char *out, size_t cap);

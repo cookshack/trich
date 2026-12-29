@@ -595,7 +595,12 @@ Search/Dir:
   regular Code prompt it switches that session (preserving the open prompt text
   across picker submit/cancel), and for a New Code Session draft it updates the
   draft's stored model/provider/variant (used by create and persisted in
-  restore).
+  restore). The assistant model+variant label under a transcript message is
+  also clickable (hand cursor, consumed before row selection) and opens that
+  same picker targeting the clicked Code view/session; timestamp clicks stay
+  date-hover/select-only, and `code-subagent`/subagent-lane labels remain
+  non-clickable. Coverage: `host-wayland/tests/248-code-msg-model-click.sh`
+  plus updated `203-code-tooltip-meta.sh` pointer cursor assertions.
 - `C-g`/Escape never discard the draft or close the buffer; they only cancel
   transient sub-state (e.g. mount focus back to title, active region clear).
   Explicit `C-x k`/`close-buffer` or a successful submit removes that draft.

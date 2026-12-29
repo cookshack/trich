@@ -3752,6 +3752,52 @@ static void test_hover_tooltip_layout_and_meta_font(void) {
             0, "empty tooltip text rejected");
 }
 
+static void test_code_meta_model_span(void) {
+  Host h;
+  ServiceViewEntry e;
+  ServiceRow r;
+  double x0 = 0.0, x1 = 0.0;
+  double clipped_x0 = 0.0, clipped_x1 = 0.0;
+
+  memset(&h, 0, sizeof(h));
+  memset(&e, 0, sizeof(e));
+  memset(&r, 0, sizeof(r));
+  h.scale = 1;
+  h.cell_w = 9.0;
+  h.line_h = 19;
+  h.opt.size_px = 16;
+  e.kind = "external-stream";
+  e.surface = "code";
+  e.model = "claude-sonnet-4";
+  e.variant = "high";
+  r.kind = "text-meta";
+  r.time = 1700000000000LL;
+  CHECK_INT(host_code_model_span(&h, &e, &r, r.kind, 80, 500, 80, 500, 1,
+                                 &x0, &x1),
+            1, "Code metadata model span exists");
+  CHECK(x1 - x0 > 160.0 && x1 - x0 < 165.0,
+        "Code metadata model span is 0.9x full model+variant width");
+  CHECK_INT(host_code_model_span(&h, &e, &r, r.kind, 80,
+                                 (int)(x0 + 50.0), 80, 500, 1,
+                                 &clipped_x0, &clipped_x1),
+            1, "clipped Code metadata model span remains hit-testable");
+  CHECK(clipped_x0 == x0 && clipped_x1 > x0 + 49.0 &&
+            clipped_x1 <= x0 + 50.0,
+        "clipped Code metadata model span stops at text clip edge");
+  CHECK_INT(host_code_model_span(&h, &e, &r, "reasoning-meta", 80, 500,
+                                 80, 500, 1, &x0, &x1),
+            0, "reasoning metadata has no model span");
+  CHECK_INT(host_code_entry_model_switchable(&e), 1,
+            "main Code view model label is switchable");
+  e.lane = "subagent";
+  CHECK_INT(host_code_entry_model_switchable(&e), 0,
+            "subagent lane model label stays blocked");
+  e.lane = NULL;
+  e.surface = "code-subagent";
+  CHECK_INT(host_code_entry_model_switchable(&e), 0,
+            "code-subagent surface model label stays blocked");
+}
+
 static void test_color_glyph_blit(void) {
   Host h;
   ShmBuffer b;
@@ -3927,6 +3973,7 @@ int main(void) {
   test_path_short_home();
   test_seat_caps_transition();
   test_hover_tooltip_layout_and_meta_font();
+  test_code_meta_model_span();
   test_dir_header_geom();
   test_ppm_writer();
   test_icon_font();

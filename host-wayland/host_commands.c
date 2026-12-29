@@ -1445,6 +1445,16 @@ int host_entry_is_code(const ServiceViewEntry *e) {
   return e && e->kind && strcmp(e->kind, "external-stream") == 0;
 }
 
+int host_code_entry_model_switchable(const ServiceViewEntry *e) {
+  if (!host_entry_is_code(e))
+    return 0;
+  if (e->lane && strcmp(e->lane, "subagent") == 0)
+    return 0;
+  if (e->surface && strcmp(e->surface, "code-subagent") == 0)
+    return 0;
+  return 1;
+}
+
 int host_entry_is_code_new(const ServiceViewEntry *e) {
   return e && e->has_builtin && e->builtin_surface &&
          strcmp(e->builtin_surface, "code-new") == 0;

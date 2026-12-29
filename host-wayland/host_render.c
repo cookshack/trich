@@ -15062,10 +15062,59 @@ static void host_code_meta_layout(const Host *h, const ServiceViewEntry *ae,
     l->date_x1 = l->date_x0;
 }
 
-/* Resolve the hovered Code metadata date: only the timestamp text span (not
- * the whole row/model/agent) gets the hover tooltip. */
-static int host_code_time_hover_info(const Host *h, int *out_li,
-                                     int64_t *out_time) {
+static int host_code_meta_model_span(const Host *h,
+                                     const HostCodeMetaLayout *l,
+                                     int text_x0, int text_x1,
+                                     double *out_x0, double *out_x1) {
+  double x0, x1;
+  int cols;
+
+  if (out_x0)
+    *out_x0 = 0.0;
+  if (out_x1)
+    *out_x1 = 0.0;
+  if (!h || !l || !l->has_model || !l->model[0])
+    return 0;
+  cols = display_width_segment(l->model, strlen(l->model), NULL);
+  if (cols <= 0)
+    return 0;
+  x0 = l->model_x;
+  x1 = x0 + (double)cols * h->cell_w * l->scale;
+  if (x0 < (double)text_x0)
+    x0 = (double)text_x0;
+  if (x1 > (double)text_x1)
+    x1 = (double)text_x1;
+  if (x1 <= x0)
+    return 0;
+  if (out_x0)
+    *out_x0 = x0;
+  if (out_x1)
+    *out_x1 = x1;
+  return 1;
+}
+
+int host_code_model_span(const Host *h, const ServiceViewEntry *ae,
+                         const ServiceRow *row, const char *kind,
+                         int text_x0, int text_x1, int x0, int x1, int s,
+                         double *out_x0, double *out_x1) {
+  HostCodeMetaLayout l;
+
+  host_code_meta_layout(h, ae, row, kind, text_x0, text_x1, x0, x1, s, &l);
+  return host_code_meta_model_span(h, &l, text_x0, text_x1, out_x0,
+                                   out_x1);
+}
+
+enum {
+  HOST_CODE_META_HOVER_NONE = 0,
+  HOST_CODE_META_HOVER_DATE = 1,
+  HOST_CODE_META_HOVER_MODEL = 2
+};
+
+/* Resolve a Code metadata hover to the timestamp or model span. The two
+ * spans are disjoint; date wins only on its own text, and the model label is
+ * interactive only for main Code views (subagent lanes stay blocked). */
+static int host_code_meta_hover_hit(const Host *h, int *out_li,
+                                    int64_t *out_time) {
   const ServiceView *v;
   int s, bx, by, W, i;
 
@@ -15075,10 +15124,10 @@ static int host_code_time_hover_info(const Host *h, int *out_li,
     *out_time = 0;
   if (!h || !h->svc || !h->pointer_in || h->line_h <= 0 ||
       h->cell_w <= 0.0)
-    return 0;
+    return HOST_CODE_META_HOVER_NONE;
   v = service_client_view(h->svc);
   if (!v || v->n_panes <= 0)
-    return 0;
+    return HOST_CODE_META_HOVER_NONE;
   s = h->scale > 0 ? h->scale : 1;
   bx = (int)(h->pointer_x * (double)s);
   by = (int)(h->pointer_y * (double)s);
@@ -15092,7 +15141,7 @@ static int host_code_time_hover_info(const Host *h, int *out_li,
     HostScrollbarGeom gv;
     const ServiceRow *row;
     HostCodeMetaLayout ml;
-    double px;
+    double px, mx0, mx1;
 
     if (!e || !host_entry_is_code(e) || p->cols <= 0 || p->rows <= 0)
       continue;
@@ -15113,15 +15162,15 @@ static int host_code_time_hover_info(const Host *h, int *out_li,
       continue;
     cy0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
     if (by < cy0 || by >= y1)
-      return 0;
+      return HOST_CODE_META_HOVER_NONE;
     r = (by - cy0) / h->line_h;
     content_rows = host_pane_content_rows(h, p);
     if (r < 0 || r >= content_rows || content_rows < 1)
-      return 0;
+      return HOST_CODE_META_HOVER_NONE;
     li = p->first_line + r;
     row = service_entry_row_at(e, li);
     if (!row || !row->kind || !host_code_kind_is_meta(row->kind))
-      return 0;
+      return HOST_CODE_META_HOVER_NONE;
     text_x0 = x0 + HOST_CODE_TEXT_OFFSET_PX * s;
     text_x1 = x1;
     pane_total = service_entry_line_count(e);
@@ -15137,15 +15186,27 @@ static int host_code_time_hover_info(const Host *h, int *out_li,
     host_code_meta_layout(h, e, row, row->kind, text_x0, text_x1, x0, x1,
                           s, &ml);
     px = h->pointer_x * (double)s;
-    if (px < ml.date_x0 || px >= ml.date_x1)
-      return 0;
-    if (out_li)
-      *out_li = li;
-    if (out_time)
-      *out_time = row->time;
-    return 1;
+    if (px >= ml.date_x0 && px < ml.date_x1) {
+      if (out_li)
+        *out_li = li;
+      if (out_time)
+        *out_time = row->time;
+      return HOST_CODE_META_HOVER_DATE;
+    }
+    if (host_code_entry_model_switchable(e) &&
+        host_code_meta_model_span(h, &ml, text_x0, text_x1, &mx0, &mx1) &&
+        px >= mx0 && px < mx1)
+      return HOST_CODE_META_HOVER_MODEL;
+    return HOST_CODE_META_HOVER_NONE;
   }
-  return 0;
+  return HOST_CODE_META_HOVER_NONE;
+}
+
+/* Only the timestamp text span gets the hover tooltip. */
+static int host_code_time_hover_info(const Host *h, int *out_li,
+                                     int64_t *out_time) {
+  return host_code_meta_hover_hit(h, out_li, out_time) ==
+         HOST_CODE_META_HOVER_DATE;
 }
 
 static int host_code_time_hover_row(const Host *h) {
@@ -15157,6 +15218,11 @@ static int host_code_time_hover_row(const Host *h) {
 
 int host_code_time_hover_at(const Host *h) {
   return host_code_time_hover_info(h, NULL, NULL);
+}
+
+int host_code_model_hover_at(const Host *h) {
+  return host_code_meta_hover_hit(h, NULL, NULL) ==
+         HOST_CODE_META_HOVER_MODEL;
 }
 
 static void host_code_draw_meta_row(Host *h, ShmBuffer *b,

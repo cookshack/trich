@@ -436,12 +436,13 @@ if (step(9).tooltips.length)
 one(step(10).tooltips,
   new RegExp('^info host_tooltip visible=1 kind=date text="' + fullDate + '" '),
   'step 10 hover again')
-// Bred [data-hover] date tooltip uses the help arrow cursor; model/meta text
-// and ordinary transcript rows keep the default arrow (never the hand).
+// Bred [data-hover] date tooltip uses the help arrow cursor; the assistant
+// model label is clickable (hand), while ordinary transcript rows stay
+// default (never the hand).
 one(step(11).cursors, /^info host_cursor kind=help .* source=probe /,
   'step 11 assistant date tooltip cursor help')
-one(step(12).cursors, /^info host_cursor kind=default .* source=probe /,
-  'step 12 Code model meta cursor default')
+one(step(12).cursors, /^info host_cursor kind=pointer .* source=probe /,
+  'step 12 Code model meta cursor pointer')
 one(step(13).cursors, /^info host_cursor kind=default .* source=probe /,
   'step 13 Code text cursor default')
 one(step(14).cursors, /^info host_cursor kind=help .* source=probe /,

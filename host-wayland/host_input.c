@@ -8983,6 +8983,41 @@ static int host_q_row_index(const char *id, const char *tag, int *fi,
   return sscanf(p, "%d", fi) == 1;
 }
 
+static int host_code_pointer_model_hit(const Host *h, const ServicePane *p,
+                                       const ServiceViewEntry *ae,
+                                       const HostCodePaneGeom *g,
+                                       const ServiceRow *row, int bx) {
+  int s, W, x1, text_x1, pane_total, has_v = 0;
+  HostScrollbarGeom gv;
+  double mx0, mx1;
+
+  if (!h || !p || !ae || !g || !row || !row->kind ||
+      !host_code_entry_model_switchable(ae))
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  W = h->width * s;
+  x1 = h->margin_px +
+       (int)llround((double)(p->x + p->cols) * h->cell_w);
+  if (x1 > W)
+    x1 = W;
+  text_x1 = x1;
+  pane_total = service_entry_line_count(ae);
+  memset(&gv, 0, sizeof(gv));
+  if (pane_total > 0 && g->content_y0 < g->pane_bottom)
+    has_v = host_sb_v_geom(s, g->x0, g->content_y0, x1, g->pane_bottom,
+                           pane_total, g->content_rows, p->first_line, 0, 0,
+                           &gv);
+  if (has_v) {
+    text_x1 = x1 - SCROLLBAR_W_LOGICAL * s;
+    if (text_x1 < g->text_x0 + s)
+      text_x1 = x1;
+  }
+  if (!host_code_model_span(h, ae, row, row->kind, g->text_x0, text_x1,
+                            g->x0, x1, s, &mx0, &mx1))
+    return 0;
+  return (double)bx >= mx0 && (double)bx < mx1;
+}
+
 static void host_code_pointer_click(Host *h, const ServiceView *v,
                                     const ServicePane *p,
                                     const ServiceViewEntry *ae, int click_type,
@@ -9040,6 +9075,15 @@ static void host_code_pointer_click(Host *h, const ServiceView *v,
     line_text = row->text ? row->text : "";
   if (ae && ae->kind && strcmp(ae->kind, "external-stream") == 0)
     code_kind = host_code_line_kind(ae, li);
+  if (click_type == 1 &&
+      host_code_pointer_model_hit(h, p, ae, &g, row, bx)) {
+    h->code_click_select_armed = 0;
+    host_code_pointer_log("activate", view_id, pane_id, row_num, row_id,
+                          click_type, -1, "model", "", 0);
+    host_code_picker_open_model(h, ae, "transcript");
+    h->redraw_needed = 1;
+    return;
+  }
   if (row && row->kind && strncmp(row->kind, "question", 8) == 0 &&
       strcmp(row->kind, "question") != 0) {
     int record = host_q_row_record(row);
@@ -10525,6 +10569,8 @@ static int host_cursor_desired_kind(Host *h) {
            * question mark rather than the hand pointer). */
           if (host_code_time_hover_at(h))
             return HOST_CURSOR_KIND_HELP;
+          if (host_code_model_hover_at(h))
+            return HOST_CURSOR_KIND_POINTER;
           if (!host_code_pane_geom(h, v, p, ae, &g))
             return HOST_CURSOR_KIND_DEFAULT;
           if (by >= g.content_y0 && by < g.content_bottom) {
