@@ -2040,8 +2040,10 @@ the assistant metadata model+variant label is clickable like Bred
 `data-run="set code model"`: hover uses the hand pointer and a click opens the
 existing provider->model->variant picker for the clicked Code session before
 row selection, without changing prompt state; submit switches that session
-and cancel leaves it untouched. User-meta and reasoning-meta rows and
-subagent-lane labels stay non-clickable. Coverage: `tests/248-code-msg-model-click.sh`.
+and cancel leaves it untouched. Only metadata rows are hit-tested for the
+label, so ordinary transcript/tool rows never open the picker. User-meta and
+reasoning-meta rows and subagent-lane labels stay non-clickable. Coverage:
+`tests/248-code-msg-model-click.sh`.
 The Code busy status strip now draws
 the real 🌊 emoji (U+1F30A, 2 cells) at the left instead of the old procedural
 two-line wave symbol: color emoji fonts render it in color through the

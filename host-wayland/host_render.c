@@ -15099,6 +15099,13 @@ int host_code_model_span(const Host *h, const ServiceViewEntry *ae,
                          double *out_x0, double *out_x1) {
   HostCodeMetaLayout l;
 
+  if (!host_code_kind_is_meta(kind)) {
+    if (out_x0)
+      *out_x0 = 0.0;
+    if (out_x1)
+      *out_x1 = 0.0;
+    return 0;
+  }
   host_code_meta_layout(h, ae, row, kind, text_x0, text_x1, x0, x1, s, &l);
   return host_code_meta_model_span(h, &l, text_x0, text_x1, out_x0,
                                    out_x1);

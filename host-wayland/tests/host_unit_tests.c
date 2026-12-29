@@ -3787,6 +3787,9 @@ static void test_code_meta_model_span(void) {
   CHECK_INT(host_code_model_span(&h, &e, &r, "reasoning-meta", 80, 500,
                                  80, 500, 1, &x0, &x1),
             0, "reasoning metadata has no model span");
+  CHECK_INT(host_code_model_span(&h, &e, &r, "text", 80, 500,
+                                 80, 500, 1, &x0, &x1),
+            0, "ordinary transcript row has no model span");
   CHECK_INT(host_code_entry_model_switchable(&e), 1,
             "main Code view model label is switchable");
   e.lane = "subagent";

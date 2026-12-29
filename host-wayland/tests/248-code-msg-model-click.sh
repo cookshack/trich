@@ -102,9 +102,13 @@ const assistantDate = physX(textX0 + dateW * 0.5)
 const modelStart = textX0 + dateW + 2 * cell
 const assistantModel = physX(modelStart + 4 * cell)
 const y = f(rowY(3))
+const textY = f(rowY(2))
 fs.writeFileSync(process.argv[3], [
   'focus ses_main',
   'pointer-move 10 10',
+  'pointer-move ' + f(assistantModel) + ' ' + textY,
+  'pointer-down ' + f(assistantModel) + ' ' + textY,
+  'pointer-up ' + f(assistantModel) + ' ' + textY,
   'pointer-move ' + f(assistantModel) + ' ' + y,
   'pointer-down ' + f(assistantModel) + ' ' + y,
   'pointer-up ' + f(assistantModel) + ' ' + y,
@@ -163,6 +167,9 @@ function one(re, desc) {
 }
 if (count(/^info code_pointer action=activate .* row=3 .* op="model" /) !== 2)
   fail('expected exactly two metadata model activations (cancel + submit)')
+if (lines.some(l => /^info code_pointer action=activate /.test(l) &&
+    / op="model" /.test(l) && !/ row=3 /.test(l)))
+  fail('ordinary transcript row opened the model picker')
 if (count(/^info code_picker kind=code-model-picker stage=provider selection=1 count=2 selection_id=anthropic .* event=open$/) !== 2)
   fail('expected two model picker opens at the current anthropic provider; picker=' +
        JSON.stringify(lines.filter(l => /^info code_picker /.test(l))))
