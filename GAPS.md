@@ -29,11 +29,11 @@ port.
 | GAP-12 | Windows | Multiple OS windows (`new window`, per-window lifecycle). | `js/main-window-state.mjs`, `js/init-new-window.mjs` | Native host is single-window; launcher/restore/window state exist, no new-window command. | REMOVED |
 | GAP-13 | Collaboration | Peer/collaborative buffer sharing. | `js/main-peer.mjs`, `js/wode-peer.mjs` | No peer/collab protocol or shared-buffer support found in native host/service. | missing |
 | GAP-14 | Keymap divergence | `C-x [` / `C-x ]` map to page backward/forward in Bred but history back/forward in native; `C-x h` maps to select-all in Bred but attention-prev in native. | `js/bred.mjs`, `js/ed.mjs`; `todo/README.md` parking lot | Native tests depend on current history/attention bindings. Needs owner decision on which binding wins or where to move the other action. | decision |
-| GAP-15 | JS evaluation | `evaluate line` evaluates a JS expression via Node in Bred; native has unrelated `run this line`. | `js/bred.mjs`; `todo/README.md` parking lot | Parking-lot item: skip unless explicitly requested; no native evaluator. | decision |
+| GAP-15 | JS evaluation | `evaluate line` evaluates a JS expression via Node in Bred; native has unrelated `run this line`. | `js/bred.mjs`; `todo/README.md` parking lot | Parking-lot item: skip unless explicitly requested; no native evaluator. | REMOVED |
 
 ## Notes
 
-- GAP-01, GAP-11, and GAP-12 are marked **REMOVED** by owner direction
+- GAP-01, GAP-11, GAP-12, and GAP-15 are marked **REMOVED** by owner direction
   (2026-12-29).
 - `apt` browser/commands are **not** listed as a gap: native Apt support landed in
   `M7-T29` (`8fcac70`).
