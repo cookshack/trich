@@ -11624,6 +11624,7 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
       first_line = cursor_line - visible_lines + 1;
     p_txt = h->host_prompt_text;
     line_start = p_txt;
+    row = base_row;
     for (i = 0; i < total_lines && i < first_line + visible_lines; i++) {
       const char *le = line_start;
 
