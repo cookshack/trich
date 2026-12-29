@@ -11579,6 +11579,25 @@ int host_gutter_line_blank(const char *line, size_t len) {
 }
 
 
+/* Bred gutter box ends with the last rendered content line instead of filling
+ * the remaining viewport height. */
+int host_gutter_content_rows(int total_lines, int first_line,
+                             int content_rows) {
+  int rows;
+
+  if (content_rows <= 0 || total_lines <= 0)
+    return 0;
+  if (first_line < 0)
+    first_line = 0;
+  rows = total_lines - first_line;
+  if (rows <= 0)
+    return 0;
+  if (rows > content_rows)
+    rows = content_rows;
+  return rows;
+}
+
+
 void host_draw_gutter_number(Host *h, ShmBuffer *b, int x0,
                                     int gutter_right, int number_width,
                                     int line_no, int row_y, int clip_y0,
@@ -15864,6 +15883,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     int number_width = 0;
     int gutter_left;
     int gutter_right;
+    int gutter_bottom;
     int editable_gutter = 0;
     int content_bottom;
     int scroll_x = 0;
@@ -16239,9 +16259,14 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         snprintf(doc + used, sizeof(doc) - used, "|rev=%d",
                  service_entry_content_revision(ae));
       }
-      if (editable_gutter && content_bottom > content_y0)
-        buf_fill_color(b, gutter_left, content_y0, gutter_right,
-                       content_bottom, pal->gutter_bg);
+      gutter_bottom = body_y0 +
+          host_gutter_content_rows(gutter_lines, p->first_line,
+                                   content_rows) * h->line_h;
+      if (gutter_bottom > content_bottom)
+        gutter_bottom = content_bottom;
+      if (editable_gutter && gutter_bottom > body_y0)
+        buf_fill_color(b, gutter_left, body_y0, gutter_right,
+                       gutter_bottom, pal->gutter_bg);
       if (editable_gutter && content_bottom > body_y0) {
         char rkey[HOST_RULER_KEY_CAP];
         const char *rid = ae && ae->id ? ae->id
@@ -16714,13 +16739,13 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                          host_active_line_color(pal, focused));
         }
       }
-      if (editable_gutter && content_bottom > content_y0 &&
+      if (editable_gutter && gutter_bottom > body_y0 &&
           gutter_right > gutter_left) {
         int bx0 = gutter_right - s;
 
         if (bx0 < gutter_left)
           bx0 = gutter_left;
-        buf_fill_color(b, bx0, content_y0, gutter_right, content_bottom,
+        buf_fill_color(b, bx0, body_y0, gutter_right, gutter_bottom,
                        pal->gutter_border);
       }
     }

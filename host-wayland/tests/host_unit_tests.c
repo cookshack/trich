@@ -100,6 +100,16 @@ static void test_display_metrics(void) {
   CHECK_INT(host_gutter_number_width(99), 2, "gutter 2 digits");
   CHECK_INT(host_gutter_number_width(100), 3, "gutter 3 digits");
   CHECK_INT(host_gutter_number_width(10000), 5, "gutter 5 digits");
+  CHECK_INT(host_gutter_content_rows(3, 0, 20), 3,
+            "gutter rows stop at short content");
+  CHECK_INT(host_gutter_content_rows(40, 7, 20), 20,
+            "gutter rows fill viewport for long content");
+  CHECK_INT(host_gutter_content_rows(40, 35, 20), 5,
+            "gutter rows stop at scrolled content end");
+  CHECK_INT(host_gutter_content_rows(3, 5, 20), 0,
+            "gutter rows empty past content");
+  CHECK_INT(host_gutter_content_rows(10, 0, 0), 0,
+            "gutter rows empty without rows");
 }
 
 static void seed_stale_quit_state(Host *h) {

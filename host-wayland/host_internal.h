@@ -3997,6 +3997,8 @@ void host_log_gutter(const Host *h, const char *surface,
                             int first_line, int scroll_x, int active_line,
                             int focused);
 int host_gutter_line_blank(const char *line, size_t len);
+int host_gutter_content_rows(int total_lines, int first_line,
+                             int content_rows);
 void host_draw_gutter_number(Host *h, ShmBuffer *b, int x0,
                                     int gutter_right, int number_width,
                                     int line_no, int row_y, int clip_y0,

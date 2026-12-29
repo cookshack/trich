@@ -2438,6 +2438,7 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
     int number_width;
     int gutter_left;
     int gutter_right;
+    int gutter_bottom;
     int text_x0;
     int content_bottom;
     int active_line = -1;
@@ -2471,6 +2472,11 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
     content_bottom = h->content_top + h->vis_rows * h->line_h;
     if (content_bottom > h->status_top)
       content_bottom = h->status_top;
+    gutter_bottom = h->content_top +
+        host_gutter_content_rows(gutter_lines, h->scroll_top,
+                                 h->vis_rows) * h->line_h;
+    if (gutter_bottom > content_bottom)
+      gutter_bottom = content_bottom;
     if (gutter_cols > 0) {
       (void)host_service_cursor_display_col(h, v, ae, &active_line, NULL,
                                             NULL);
@@ -2478,8 +2484,9 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
                       gutter_cols, gutter_left, gutter_right, text_x0,
                       h->content_top, h->scroll_top,
                       h->scroll_left > 0 ? h->scroll_left : 0, active_line, 1);
-      buf_fill_color(b, gutter_left, h->content_top, gutter_right,
-                     content_bottom, pal->gutter_bg);
+      if (gutter_bottom > h->content_top)
+        buf_fill_color(b, gutter_left, h->content_top, gutter_right,
+                       gutter_bottom, pal->gutter_bg);
     }
     memset(&gv, 0, sizeof(gv));
     memset(&gh, 0, sizeof(gh));
@@ -2620,13 +2627,13 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
               h->scroll_left > 0 ? h->scroll_left : 0, text_x0, text_x1,
               row_y);
       }
-      if (gutter_cols > 0 && content_bottom > h->content_top &&
+      if (gutter_cols > 0 && gutter_bottom > h->content_top &&
           gutter_right > gutter_left) {
         int bx0 = gutter_right - s;
 
         if (bx0 < gutter_left)
           bx0 = gutter_left;
-        buf_fill_color(b, bx0, h->content_top, gutter_right, content_bottom,
+        buf_fill_color(b, bx0, h->content_top, gutter_right, gutter_bottom,
                        pal->gutter_border);
       }
       if (has_v)
@@ -2723,13 +2730,13 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
             h->scroll_left > 0 ? h->scroll_left : 0, text_x0, text_x1,
             row_y);
     }
-    if (gutter_cols > 0 && content_bottom > h->content_top &&
+    if (gutter_cols > 0 && gutter_bottom > h->content_top &&
         gutter_right > gutter_left) {
       int bx0 = gutter_right - s;
 
       if (bx0 < gutter_left)
         bx0 = gutter_left;
-      buf_fill_color(b, bx0, h->content_top, gutter_right, content_bottom,
+      buf_fill_color(b, bx0, h->content_top, gutter_right, gutter_bottom,
                      pal->gutter_border);
     }
     if (has_v)
@@ -2752,6 +2759,7 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
     int gutter_right = gutter_cols > 0
         ? gutter_left + (int)llround((double)gutter_cols * h->cell_w)
         : gutter_left;
+    int gutter_bottom;
     int text_x0 = host_gutter_text_x0(h, gutter_left, gutter_cols);
     int content_bottom = h->content_top + h->vis_rows * h->line_h;
     int active_line = 0;
@@ -2766,14 +2774,20 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
     search_bar_target = search_bar.active;
     if (content_bottom > h->status_top)
       content_bottom = h->status_top;
+    gutter_bottom = h->content_top +
+        host_gutter_content_rows(gutter_lines, h->scroll_top,
+                                 h->vis_rows) * h->line_h;
+    if (gutter_bottom > content_bottom)
+      gutter_bottom = content_bottom;
     core_cursor_line_col(h, &active_line, &active_col);
     if (gutter_cols > 0) {
       host_log_gutter(h, "core", "", name ? name : "", gutter_lines,
                       number_width, gutter_cols, gutter_left, gutter_right,
                       text_x0, h->content_top, h->scroll_top,
                       h->scroll_left > 0 ? h->scroll_left : 0, active_line, 1);
-      buf_fill_color(b, gutter_left, h->content_top, gutter_right,
-                     content_bottom, pal->gutter_bg);
+      if (gutter_bottom > h->content_top)
+        buf_fill_color(b, gutter_left, h->content_top, gutter_right,
+                       gutter_bottom, pal->gutter_bg);
     }
     snprintf(doc, sizeof(doc), "core:%s", name ? name : "");
     memset(&gv, 0, sizeof(gv));
@@ -2893,13 +2907,13 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
             h->scroll_left > 0 ? h->scroll_left : 0, text_x0, text_x1,
             row_y);
     }
-    if (gutter_cols > 0 && content_bottom > h->content_top &&
+    if (gutter_cols > 0 && gutter_bottom > h->content_top &&
         gutter_right > gutter_left) {
       int bx0 = gutter_right - s;
 
       if (bx0 < gutter_left)
         bx0 = gutter_left;
-      buf_fill_color(b, bx0, h->content_top, gutter_right, content_bottom,
+      buf_fill_color(b, bx0, h->content_top, gutter_right, gutter_bottom,
                      pal->gutter_border);
     }
     if (has_v)

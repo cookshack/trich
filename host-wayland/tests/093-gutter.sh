@@ -6,9 +6,9 @@ set -eu
 # Native Trich-like editor line-number gutter: core and service editable panes.
 GUTTER_DIR="$TMP/gutter"
 mkdir -p "$GUTTER_DIR"
-node - "$GUTTER_DIR/core.txt" "$GUTTER_DIR/many.txt" <<'NODE'
+node - "$GUTTER_DIR/core.txt" "$GUTTER_DIR/many.txt" "$GUTTER_DIR/short.txt" <<'NODE'
 const Fs = require('fs')
-const [ coreFile, manyFile ] = process.argv.slice(2)
+const [ coreFile, manyFile, shortFile ] = process.argv.slice(2)
 const lines = []
 for (let i = 1; i <= 40; i++) {
   if (i === 2) lines.push('')
@@ -20,6 +20,7 @@ Fs.writeFileSync(coreFile, lines.join('\n'))
 const many = []
 for (let i = 1; i <= 100; i++) many.push('row ' + i)
 Fs.writeFileSync(manyFile, many.join('\n'))
+Fs.writeFileSync(shortFile, 'one\ntwo\nthree')
 NODE
 
 run_gutter_core() {
@@ -49,6 +50,7 @@ run_gutter_core dark "$GUTTER_DIR/core.txt" --theme dark
 run_gutter_core light "$GUTTER_DIR/core.txt" --theme light
 run_gutter_core scroll "$GUTTER_DIR/core.txt" --theme dark --send-key C-v
 run_gutter_core many "$GUTTER_DIR/many.txt" --theme dark
+run_gutter_core short "$GUTTER_DIR/short.txt" --theme dark
 
 grep -q '^info gutter surface=core pane=- view=core.txt lines=40 number_width=2 gutter_cols=3 x0=8 gutter_right=37 text_x0=39 top=38 first_line=0 scroll_x=0 active_line=0 focused=1 blank_lines=empty bg=#15414b fg=#839496 border=#244d56 active_bg=#002b36 active_fg=#dc322f$' "$GUTTER_DIR/core-dark.out" || {
   echo "test: gutter core dark log mismatch" >&2
@@ -68,6 +70,11 @@ grep -q '^info gutter surface=core pane=- view=core.txt lines=40 number_width=2 
 grep -q '^info gutter surface=core pane=- view=many.txt lines=100 number_width=3 gutter_cols=4 x0=8 gutter_right=47 text_x0=49 ' "$GUTTER_DIR/core-many.out" || {
   echo "test: gutter core 100-line digit width mismatch" >&2
   grep '^info gutter' "$GUTTER_DIR/core-many.out" >&2 || true
+  exit 1
+}
+grep -q '^info gutter surface=core pane=- view=short.txt lines=3 number_width=2 gutter_cols=3 x0=8 gutter_right=37 text_x0=39 ' "$GUTTER_DIR/core-short.out" || {
+  echo "test: gutter core short log mismatch" >&2
+  grep '^info gutter' "$GUTTER_DIR/core-short.out" >&2 || true
   exit 1
 }
 
@@ -195,7 +202,58 @@ console.log('  gutter core ' + mode + ' scroll rows changed=' + diff + ' ink=' +
 NODE
 node "$GUTTER_DIR/core-probe.js" "$GUTTER_DIR/core-dark.ppm" \
   "$GUTTER_DIR/core-scroll.ppm" "$GUTTER_DIR/core-scroll.out" dark
-for gutter_core_ppm in core-dark core-light core-scroll core-many; do
+PPM="$GUTTER_DIR/core-short.ppm" OUT="$GUTTER_DIR/core-short.out" node <<'NODE'
+const Fs = require('fs')
+const [ ppmFile, outFile ] = [ process.env.PPM, process.env.OUT ]
+function fail(m) { console.error('test: gutter core short ' + m); process.exit(1) }
+function readPpm(file) {
+  const b = Fs.readFileSync(file)
+  let p = 0
+  function tok() {
+    while (b[p] <= 32) p++
+    const s = p
+    while (b[p] > 32) p++
+    return b.toString('ascii', s, p)
+  }
+  if (tok() !== 'P6') fail('bad PPM magic')
+  const w = Number(tok()), h = Number(tok())
+  tok()
+  if (b[p] === 13 && b[p + 1] === 10) p += 2
+  else p++
+  return { w, h, data: b.subarray(p) }
+}
+function px(im, x, y) {
+  const i = (y * im.w + x) * 3
+  return [ im.data[i], im.data[i + 1], im.data[i + 2] ]
+}
+function same(a, b) { return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] }
+const out = Fs.readFileSync(outFile, 'utf8')
+const gm = out.match(/^info gutter (.*)$/m)
+const vm = out.match(/^info viewport cols=\d+ rows=(\d+) scale=\d+ cell=[0-9.]+ line_h=(\d+)/m)
+if (!gm || !vm) fail('missing gutter/viewport log')
+const gf = {}
+for (const part of gm[1].split(' ')) {
+  const i = part.indexOf('=')
+  if (i > 0) gf[part.slice(0, i)] = part.slice(i + 1)
+}
+const lineH = Number(vm[2]), rows = Number(vm[1])
+if (rows <= 3) fail('viewport too short rows=' + rows)
+const x0 = Number(gf.x0), gr = Number(gf.gutter_right), top = Number(gf.top)
+const im = readPpm(ppmFile)
+const bg = [ 21, 65, 75 ], background = [ 0, 43, 54 ], border = [ 36, 77, 86 ]
+function rowMid(r) { return top + r * lineH + Math.floor(lineH / 2) }
+if (!same(px(im, x0 + 1, rowMid(0)), background))
+  fail('focused active line gutter background wrong')
+if (!same(px(im, x0 + 1, rowMid(1)), bg) || !same(px(im, x0 + 1, rowMid(2)), bg))
+  fail('content rows 2-3 gutter background wrong')
+if (!same(px(im, x0 + 1, rowMid(3)), background))
+  fail('gutter background continued past content: ' + px(im, x0 + 1, rowMid(3)))
+if (!same(px(im, gr - 1, rowMid(1)), border))
+  fail('gutter border missing beside content')
+if (!same(px(im, gr - 1, rowMid(3)), background))
+  fail('gutter border continued past content: ' + px(im, gr - 1, rowMid(3)))
+NODE
+for gutter_core_ppm in core-dark core-light core-scroll core-many core-short; do
   check_ppm_ink "$GUTTER_DIR/$gutter_core_ppm.ppm" 320 200 100
 done
 echo "test: PASS native core line-number gutter dark/light/blank/digits/scroll/PPM"
@@ -209,7 +267,7 @@ GS_SOCK="$GS_RUNTIME/context.sock"
 GS_TOKEN="$GS_RUNTIME/token"
 mkdir -p "$GS_RUNTIME" "$GS_WORK"
 chmod 700 "$GS_RUNTIME"
-node - "$GS_WORK/notes.txt" <<'NODE'
+node - "$GS_WORK/notes.txt" "$GS_WORK/short.txt" <<'NODE'
 const Fs = require('fs')
 const lines = []
 for (let i = 1; i <= 105; i++) {
@@ -219,6 +277,7 @@ for (let i = 1; i <= 105; i++) {
   else lines.push('line ' + i)
 }
 Fs.writeFileSync(process.argv[2], lines.join('\n'))
+Fs.writeFileSync(process.argv[3], 'one\ntwo\nthree')
 NODE
 "$GO_WRAPPER" --service socket --runtime-dir "$GS_RUNTIME" --work "$GS_WORK" \
   --context-id ctx-host-gutter --role command --subscribe-queue 8 \
@@ -250,6 +309,8 @@ scroll 5
 theme light
 open-dir .
 focus ses_main
+theme dark
+open-file short.txt 1 1
 EOF
 
 for gmode in legacy windowed; do
@@ -332,6 +393,9 @@ if (step(6).logs.some(l => l.startsWith('info gutter ')))
   fail('step 6 Dir pane unexpectedly rendered a line-number gutter')
 if (step(7).logs.some(l => l.startsWith('info gutter ')))
   fail('step 7 Code pane unexpectedly rendered a line-number gutter')
+const g9 = step(9).logs.filter(l => l.startsWith('info gutter '))
+if (!g9.some(l => /surface=editable pane=pane-[0-9]+ view=view-\d+ lines=3 number_width=2 gutter_cols=3 /.test(l)))
+  fail('step 9 short editable gutter log mismatch: ' + JSON.stringify(g9))
 NODE
 done
 
@@ -445,11 +509,81 @@ if (diff <= 0) fail('vertical scroll did not change gutter numbers')
 console.log('  gutter service dark/light/blank/scroll/click PPM PASS')
 NODE
 
+GS_DIR="$GS_DIR" node <<'NODE'
+const Fs = require('fs')
+const Path = require('path')
+const dir = process.env.GS_DIR
+function fail(m) { console.error('test: gutter service short ' + m); process.exit(1) }
+function readPpm(file) {
+  const b = Fs.readFileSync(file)
+  let p = 0
+  function tok() {
+    while (b[p] <= 32) p++
+    const s = p
+    while (b[p] > 32) p++
+    return b.toString('ascii', s, p)
+  }
+  if (tok() !== 'P6') fail('bad PPM magic')
+  const w = Number(tok()), h = Number(tok())
+  tok()
+  if (b[p] === 13 && b[p + 1] === 10) p += 2
+  else p++
+  return { w, h, data: b.subarray(p) }
+}
+function px(im, x, y) {
+  const i = (y * im.w + x) * 3
+  return [ im.data[i], im.data[i + 1], im.data[i + 2] ]
+}
+function same(a, b) { return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] }
+for (const mode of [ 'legacy', 'windowed' ]) {
+  const out = Fs.readFileSync(Path.join(dir, mode + '.out'), 'utf8')
+  const vm = out.match(/^info viewport cols=\d+ rows=(\d+) scale=\d+ cell=[0-9.]+ line_h=(\d+)/m)
+  if (!vm) fail(mode + ' missing viewport line_h')
+  const lineH = Number(vm[2]), rows = Number(vm[1])
+  if (rows <= 3) fail(mode + ' viewport too short rows=' + rows)
+  const stepLogs = {}
+  let pending = []
+  for (const line of out.split('\n')) {
+    if (line.startsWith('info script_step ')) {
+      const m = line.match(/index=(\d+)/)
+      if (m) {
+        stepLogs[Number(m[1])] = pending
+        pending = []
+      }
+    }
+    else pending.push(line)
+  }
+  const gl = (stepLogs[9] || []).find(l => l.startsWith('info gutter surface=editable '))
+  if (!gl) fail(mode + ' missing step 9 gutter log')
+  const gf = {}
+  for (const part of gl.slice('info gutter '.length).split(' ')) {
+    const i = part.indexOf('=')
+    if (i > 0) gf[part.slice(0, i)] = part.slice(i + 1)
+  }
+  if (gf.lines !== '3' || gf.gutter_cols !== '3') fail(mode + ' short gutter log mismatch ' + gl)
+  const im = readPpm(Path.join(dir, 'steps-' + mode, 'step-09.ppm'))
+  const x0 = Number(gf.x0), gr = Number(gf.gutter_right), top = Number(gf.top)
+  const bg = [ 21, 65, 75 ], background = [ 0, 43, 54 ], border = [ 36, 77, 86 ]
+  function mid(r) { return top + r * lineH + Math.floor(lineH / 2) }
+  if (!same(px(im, x0 + 1, mid(0)), background))
+    fail(mode + ' active line gutter background wrong')
+  if (!same(px(im, x0 + 1, mid(1)), bg) || !same(px(im, x0 + 1, mid(2)), bg))
+    fail(mode + ' content rows gutter background wrong')
+  if (!same(px(im, x0 + 1, mid(3)), background))
+    fail(mode + ' gutter background continued past content: ' + px(im, x0 + 1, mid(3)))
+  if (!same(px(im, gr - 1, mid(1)), border))
+    fail(mode + ' gutter border missing beside content')
+  if (!same(px(im, gr - 1, mid(3)), background))
+    fail(mode + ' gutter border continued past content: ' + px(im, gr - 1, mid(3)))
+}
+NODE
+
 kill -TERM "$SVC_PID" 2>/dev/null || true
 wait "$SVC_PID" 2>/dev/null || true
 SVC_PID=""
 for gutter_svc_ppm in steps-legacy/step-01 steps-legacy/step-04 steps-legacy/step-05 \
-                       steps-windowed/step-01 steps-windowed/step-05; do
+                       steps-legacy/step-09 steps-windowed/step-01 \
+                       steps-windowed/step-05 steps-windowed/step-09; do
   check_ppm_ink "$GS_DIR/$gutter_svc_ppm.ppm" 800 400 100
 done
 echo "test: PASS native service editable line-number gutter legacy/windowed/dark/light/scroll/click/Dir-Code/PPM"

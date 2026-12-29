@@ -4146,6 +4146,15 @@ contract for host companion 155 (documented in full in
   footer/modeline overlay, diagnostics continuing to parse edited lines, 106
   cwd and 075/redaction/path policy.
 
+### Editable gutter extent
+
+Editable buffer gutters (core-local, service-local and pane render paths) draw
+their background fill and right border only through the last visible content
+row, clamped to the viewport (`host_gutter_content_rows`). A short buffer ends
+its gutter at its final line, matching Bred's Ed buffer, while line numbers,
+active-line gutter background and scroll/theme behavior are unchanged. Covered
+by `tests/093-gutter.sh` and `host_gutter_content_rows` unit checks.
+
 ### Host editable output views (todo 155)
 
 The host now treats shell and compile (`scib`) output views as regular
