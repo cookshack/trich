@@ -3822,12 +3822,16 @@ static int host_prompt_panel_hit_pane(Host *h, double lx, double ly,
 
 int host_prompt_panel_cursor_hit(Host *h, double lx, double ly) {
   HostPromptPanelGeom g;
+  HostPromptMetaGeom mg;
   int urow = -1;
 
   if (!host_prompt_panel_kind(h))
     return -1;
   if (!host_prompt_panel_hit_pane(h, lx, ly, &g, &urow, NULL))
     return -1;
+  if (host_code_prompt_enter_geom(h, &g, &mg) &&
+      host_prompt_meta_enter_hit(&mg, h, lx, ly))
+    return 1;
   if (g.input_rows > 0 && ly * (h->scale > 0 ? h->scale : 1) >= g.input_y0 &&
       ly * (h->scale > 0 ? h->scale : 1) < g.input_y1 &&
       lx * (h->scale > 0 ? h->scale : 1) >= g.input_x0 &&
@@ -3924,6 +3928,17 @@ int host_prompt_panel_pointer_click(Host *h, double lx, double ly) {
   by = (int)floor(ly * (double)s);
   line_h = g.line_h > 0 ? g.line_h : 1;
   prow = (by - g.y0) / line_h;
+  {
+    HostPromptMetaGeom mg;
+
+    if (host_code_prompt_enter_geom(h, &g, &mg) &&
+        host_prompt_meta_enter_hit(&mg, h, lx, ly)) {
+      host_prompt_pointer_log(kind, "activate", prow, -1, 0, "enter");
+      (void)host_prompt_submit(h);
+      h->redraw_needed = 1;
+      return 1;
+    }
+  }
   if (g.input_rows > 0 && by >= g.input_y0 && by < g.input_y1 &&
       bx >= g.input_x0 && bx < g.input_x1) {
     char copy[sizeof(h->host_prompt_text)];
@@ -10469,6 +10484,84 @@ int host_code_new_focused(const Host *h) {
          strcmp(e->builtin_surface, "code-new") == 0;
 }
 
+int host_code_new_prompt_pointer_click(Host *h, double lx, double ly,
+                                       const char *source) {
+  const ServiceView *v;
+  const ServicePane *p = NULL;
+  const ServiceViewEntry *e;
+  HostPromptMetaGeom mg;
+  char pane_id[96];
+  char view_id[96];
+  const char *src = source && source[0] ? source : "pointer";
+  int s;
+  int bx;
+  int by;
+  int i;
+  int active;
+
+  if (!h || !h->svc || h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)floor(lx * (double)s);
+  by = (int)floor(ly * (double)s);
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *q = &v->panes[i];
+    int px0;
+    int px1;
+    int py0;
+    int py1;
+
+    if (q->cols <= 0 || q->rows <= 0)
+      continue;
+    px0 = h->margin_px + (int)llround((double)q->x * h->cell_w);
+    px1 = h->margin_px +
+          (int)llround((double)(q->x + q->cols) * h->cell_w);
+    py0 = h->content_top + q->y * h->line_h;
+    py1 = h->content_top + (q->y + q->rows) * h->line_h;
+    if (bx >= px0 && bx < px1 && by >= py0 && by < py1) {
+      p = q;
+      break;
+    }
+  }
+  if (!p || !p->view)
+    return 0;
+  e = service_view_find_entry(v, p->view);
+  if (!e || !host_entry_is_code_new(e))
+    return 0;
+  if (!host_code_new_prompt_enter_geom(h, p, &mg) ||
+      !host_prompt_meta_enter_hit(&mg, h, lx, ly))
+    return 0;
+  snprintf(pane_id, sizeof(pane_id), "%s", p->id ? p->id : "");
+  snprintf(view_id, sizeof(view_id), "%s", e->id ? e->id : p->view);
+  active = v->active_pane && pane_id[0] &&
+           strcmp(v->active_pane, pane_id) == 0;
+  if (!active && pane_id[0]) {
+    char esc[256];
+    char fields[384];
+
+    if (json_escape_string(pane_id, esc, sizeof(esc)) == 0) {
+      snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", esc);
+      (void)host_send_window_request(h, "focus", fields);
+    }
+  }
+  host_code_new_sync_ui(h);
+  if (!host_code_new_focused(h) || strcmp(h->code_new_view, view_id) != 0) {
+    h->redraw_needed = 1;
+    return 1;
+  }
+  printf("info prompt_pointer kind=code-new action=activate source=%s row=0 "
+         "index=-1 count=0 reason=enter\n", src);
+  printf("info code_new action=submit source=%s view=%s click=enter\n", src,
+         view_id);
+  fflush(stdout);
+  (void)host_prompt_submit(h);
+  h->redraw_needed = 1;
+  return 1;
+}
+
 static int host_code_new_mount_selected_saved(const ServiceViewEntry *e,
                                               const char *path) {
   int i;
@@ -11420,40 +11513,24 @@ static int host_code_new_cursor_line_col(const char *text, size_t cursor,
 static void host_code_new_draw_prompt_meta(Host *h, ShmBuffer *b,
                                            int x0, int x1, int y,
                                            const HostPalette *pal) {
-  char meta[256];
   const char *enter = "\xe2\x86\xb5";
-  int s;
-  int meta_cols;
-  int enter_cols;
-  int total_cols;
-  int right;
-  double cw;
+  HostPromptMetaGeom mg;
   double baseline;
 
   if (!h || !b || !pal || h->cell_w <= 0.0)
     return;
-  host_code_model_label_for_prompt(h, meta, sizeof(meta));
-  if (!meta[0])
-    return;
-  s = h->scale > 0 ? h->scale : 1;
-  meta_cols = display_width_segment(meta, strlen(meta), NULL);
-  enter_cols = display_width_segment(enter, strlen(enter), NULL);
-  total_cols = meta_cols + 2 + enter_cols;
-  cw = h->cell_w;
-  right = x1 - 4 * s;
-  if (right - (int)llround((double)total_cols * cw) < x0 + 4 * s)
+  if (!host_code_new_prompt_meta_layout(h, x0, x1, y, &mg))
     return;
   baseline = (double)y + (double)h->ascent_px;
-  draw_text_run(h, b, meta, strlen(meta),
-                (double)right - (double)total_cols * cw, baseline,
+  draw_text_run(h, b, mg.model, strlen(mg.model), mg.model_x, baseline,
                 x0, y, x1, y + h->line_h, pal->text_dim, 0);
-  draw_text_run(h, b, enter, strlen(enter),
-                (double)right - (double)enter_cols * cw, baseline,
+  draw_text_run(h, b, enter, strlen(enter), mg.enter_x, baseline,
                 x0, y, x1, y + h->line_h, pal->text_emph, 0);
-  if (strcmp(meta, h->code_new_meta_key) != 0) {
-    snprintf(h->code_new_meta_key, sizeof(h->code_new_meta_key), "%s", meta);
+  if (strcmp(mg.model, h->code_new_meta_key) != 0) {
+    snprintf(h->code_new_meta_key, sizeof(h->code_new_meta_key), "%s",
+             mg.model);
     printf("info code_new_prompt_meta model=\"%s\" enter=1 source=render\n",
-           meta);
+           mg.model);
     fflush(stdout);
   }
 }

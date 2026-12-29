@@ -1631,6 +1631,183 @@ void host_code_model_label_for_prompt(const Host *h, char *out, size_t cap) {
 }
 
 
+int host_code_prompt_enter_geom(const Host *h, const HostPromptPanelGeom *g,
+                                HostPromptMetaGeom *out) {
+  char model[256];
+  const char *enter = "\xe2\x86\xb5";
+  int s;
+  int meta_cols;
+  int enter_cols;
+  int need_cols;
+  int title_cols;
+  int right_x;
+  double cw;
+
+  if (!out)
+    return 0;
+  memset(out, 0, sizeof(*out));
+  if (!h || !g || !g->header_rows || !g->kind[0])
+    return 0;
+  if (strcmp(g->kind, "code-prompt") != 0 &&
+      strcmp(g->kind, "code-steer") != 0)
+    return 0;
+  if (h->cell_w <= 0.0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  cw = h->cell_w;
+  host_code_model_label_for_prompt(h, model, sizeof(model));
+  meta_cols = model[0] ? display_width_segment(model, strlen(model), NULL) : 0;
+  enter_cols = display_width_segment(enter, strlen(enter), NULL);
+  need_cols = meta_cols + (meta_cols > 0 ? 2 : 0) + enter_cols;
+  title_cols = g->title[0]
+                   ? display_width_segment(g->title, strlen(g->title), NULL)
+                   : 0;
+  right_x = g->x1 - 6 * s;
+  if (need_cols <= 0)
+    return 0;
+  if (!(right_x - (int)llround((double)need_cols * cw) >
+        g->text_x + (int)llround((double)title_cols * cw) + 4 * s))
+    return 0;
+  snprintf(out->model, sizeof(out->model), "%s", model);
+  out->model_x = (double)right_x - (double)need_cols * cw;
+  out->enter_x = (double)right_x - (double)enter_cols * cw;
+  out->enter_w = (double)enter_cols * cw;
+  out->row_y0 = g->header_y0;
+  out->row_y1 = g->header_y1;
+  out->present = 1;
+  return 1;
+}
+
+
+int host_code_new_prompt_meta_layout(const Host *h, int x0, int x1, int y,
+                                     HostPromptMetaGeom *out) {
+  char model[256];
+  const char *enter = "\xe2\x86\xb5";
+  int s;
+  int meta_cols;
+  int enter_cols;
+  int total_cols;
+  int right;
+  double cw;
+
+  if (!out)
+    return 0;
+  memset(out, 0, sizeof(*out));
+  if (!h || h->cell_w <= 0.0 || h->line_h <= 0)
+    return 0;
+  host_code_model_label_for_prompt(h, model, sizeof(model));
+  if (!model[0])
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  cw = h->cell_w;
+  meta_cols = display_width_segment(model, strlen(model), NULL);
+  enter_cols = display_width_segment(enter, strlen(enter), NULL);
+  total_cols = meta_cols + 2 + enter_cols;
+  right = x1 - 4 * s;
+  if (right - (int)llround((double)total_cols * cw) < x0 + 4 * s)
+    return 0;
+  snprintf(out->model, sizeof(out->model), "%s", model);
+  out->model_x = (double)right - (double)total_cols * cw;
+  out->enter_x = (double)right - (double)enter_cols * cw;
+  out->enter_w = (double)enter_cols * cw;
+  out->row_y0 = y;
+  out->row_y1 = y + h->line_h;
+  out->present = 1;
+  return 1;
+}
+
+
+int host_code_new_prompt_enter_geom(const Host *h, const ServicePane *p,
+                                    HostPromptMetaGeom *out) {
+  const ServiceView *v;
+  int s;
+  int win_w;
+  int line_h;
+  int x0;
+  int x1;
+  int y0;
+  int y1;
+  int content_y0;
+  int content_rows;
+
+  if (!out)
+    return 0;
+  memset(out, 0, sizeof(*out));
+  if (!h || !p || h->cell_w <= 0.0 || h->line_h <= 0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  line_h = h->line_h;
+  win_w = h->width * s;
+  x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+  x1 = h->margin_px +
+       (int)llround((double)(p->x + p->cols) * h->cell_w);
+  y0 = h->content_top + p->y * line_h;
+  y1 = h->content_top + (p->y + p->rows) * line_h;
+  if (x0 < 0)
+    x0 = 0;
+  if (win_w > 0 && x1 > win_w)
+    x1 = win_w;
+  if (y0 < h->content_top)
+    y0 = h->content_top;
+  if (y1 > h->status_top)
+    y1 = h->status_top;
+  if (x1 <= x0 || y1 <= y0)
+    return 0;
+  content_rows = host_pane_render_rows(h, p);
+  content_y0 = y0 + host_pane_modeline_rows(h, p) * line_h;
+  if (content_y0 > y1)
+    content_y0 = y1;
+  if (host_prompt_panel_kind(h) && host_prompt_on_pane(h, p)) {
+    int shift = host_prompt_panel_shift_rows(h, p);
+
+    if (!host_prompt_panel_bottom_kind(h))
+      content_y0 += shift * line_h;
+    content_rows -= shift;
+  }
+  else if (h->host_prompt_active &&
+           host_prompt_is_yesno(h->host_prompt_kind) &&
+           p == host_confirm_pane(h)) {
+    int shift = host_confirm_shift_rows(h, p);
+
+    content_y0 += shift * line_h;
+    content_rows -= shift;
+  }
+  else if (host_prompt_inline_goto_line(h)) {
+    v = h->svc ? service_client_view(h->svc) : NULL;
+    if (v && p == service_active_pane(v)) {
+      content_y0 += line_h;
+      content_rows -= 1;
+    }
+  }
+  if (content_rows <= 1 || content_y0 + line_h > y1)
+    return 0;
+  return host_code_new_prompt_meta_layout(h, x0, x1, content_y0, out);
+}
+
+
+int host_prompt_meta_enter_hit(const HostPromptMetaGeom *mg, const Host *h,
+                               double lx, double ly) {
+  int s;
+  int bx;
+  int by;
+  int pad;
+  int rx0;
+  int rx1;
+
+  if (!mg || !mg->present || !h)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)floor(lx * (double)s);
+  by = (int)floor(ly * (double)s);
+  pad = 2 * s;
+  rx0 = (int)floor(mg->enter_x) - pad;
+  rx1 = (int)ceil(mg->enter_x + mg->enter_w) + pad;
+  if (rx1 <= rx0)
+    return 0;
+  return bx >= rx0 && bx < rx1 && by >= mg->row_y0 && by < mg->row_y1;
+}
+
+
 int host_entry_is_editable(const ServiceViewEntry *e) {
   return e && e->kind && strcmp(e->kind, "editable") == 0;
 }

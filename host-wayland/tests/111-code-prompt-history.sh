@@ -1193,6 +1193,65 @@ one(step(13).histories, /kind=code-steer hist=chat action=duplicate session=ses_
 console.log('  Code prompt/steer placeholder Enter submit assertions PASS')
 NODE
 
+# ---- Code prompt/steer header model+enter icon hover pointer + click submit ----
+cat >"$CPH_DIR/enter-click.txt" <<'EOF'
+focus ses_main
+key Enter
+text prompt enter click
+cursor-probe 778 370
+pointer-enter 600 370
+cursor-probe 600 370
+pointer-enter 778 370
+cursor-probe 778 370
+pointer-enter 778 370
+click-at 778 370
+command run code steer
+text steer enter click
+pointer-enter 778 370
+click-at 778 370
+EOF
+run_cph_host enter-click edit "$CPH_DIR/enter-click.txt" --width 800 --height 400
+node - "$CPH_DIR/enter-click.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = {}
+let pending = blank()
+function blank() {
+  return { prompts: [], cursors: [], ptr: [], reqs: [], results: [] }
+}
+for (const line of lines) {
+  if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_cursor ')) pending.cursors.push(line)
+  else if (line.startsWith('info prompt_pointer ')) pending.ptr.push(line)
+  else if (line.startsWith('info window_request ')) pending.reqs.push(line)
+  else if (line.startsWith('info host_prompt_result ')) pending.results.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) { steps[Number(m[1])] = { line, ...pending }; pending = blank() }
+  }
+}
+function fail(msg) { console.error('test: 111 enter-click ' + msg); process.exit(1) }
+function step(n) { if (!steps[n]) fail('missing script step ' + n); return steps[n] }
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-8)))
+}
+// Probe over the prompt header enter icon is pointer; header elsewhere default.
+one(step(4).cursors, /^info host_cursor kind=pointer .* source=probe /, 'code-prompt enter pointer probe')
+one(step(6).cursors, /^info host_cursor kind=default .* source=probe /, 'code-prompt header default probe')
+one(step(8).cursors, /^info host_cursor kind=pointer .* source=probe /, 'code-prompt enter hover pointer probe')
+// Clicking the enter icon submits the prompt/steer with the current text.
+one(step(10).ptr, /^info prompt_pointer kind=code-prompt action=activate source=pointer row=0 index=-1 count=0 reason=enter$/, 'code-prompt enter click activate')
+one(step(10).prompts, /kind=code-prompt .*text="prompt enter click" event=submit$/, 'code-prompt enter click submit')
+one(step(10).reqs, /op=code-prompt .*"session":"ses_main","text":"prompt enter click"$/, 'code-prompt enter click request')
+one(step(10).results, /kind=code-prompt action=submit session=ses_main ok=1 response_ok=1 code=$/, 'code-prompt enter click result')
+one(step(14).ptr, /^info prompt_pointer kind=code-steer action=activate source=pointer row=0 index=-1 count=0 reason=enter$/, 'code-steer enter click activate')
+one(step(14).prompts, /kind=code-steer .*text="steer enter click" event=submit$/, 'code-steer enter click submit')
+one(step(14).reqs, /op=code-steer .*"session":"ses_main","text":"steer enter click"$/, 'code-steer enter click request')
+one(step(14).results, /kind=code-steer action=submit session=ses_main ok=1 response_ok=1 code=$/, 'code-steer enter click result')
+console.log('  Code prompt/steer enter icon pointer/click assertions PASS')
+NODE
+
 # ---- Global checks: workspace, token, no secret in paste/clipboard -------
 ( cd "$CPH_WORK" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do
   sha256sum "$f"

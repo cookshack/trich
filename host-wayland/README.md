@@ -7056,6 +7056,9 @@ pane only (split siblings keep their own content position):
   Session's in-pane prompt likewise shows its model + `↵` on the top row
   (`code_new_prompt_meta`); its modeline title is the target directory with
   the robot/agent icon and agent-picker / thinking-cycle controls on the right.
+  The `↵` enter glyph is a click target with a hand/pointer hover cursor in
+  both panels; clicking it submits the prompt/steer or New Code Session draft
+  (`prompt_pointer kind=... action=activate ... reason=enter`).
 - **Padded input row**: the text field is inset inside the pane-width panel
   with Bred-style outer padding (8 logical px horizontal each side, 2 logical
   px vertical inside the input row; narrow panes collapse horizontal padding
@@ -7418,7 +7421,8 @@ persisted, and applied to the created Code session). The prompt area shows the
 model that will be used right-aligned with a Bred-style `↵` enter icon
 (`code_new_prompt_meta` log); regular Code `code-prompt`/`code-steer` prompt
 panels show the same right-aligned model + `↵` in their header
-(`code_prompt_meta` log). The whole visible title/initial-prompt input block uses the shared
+(`code_prompt_meta` log); the `↵` icon is a pointer-cursor click target that
+submits the prompt (or the draft on New Code Session). The whole visible title/initial-prompt input block uses the shared
 prompt input fill (`prompt_bg`/`host_prompt_panel_input_fill`, not just an
 active-line highlight), matching the other prompt panels; the mount checklist
 stays below it. Each draft is bound to its target directory/`current_dir`, has its

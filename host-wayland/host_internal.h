@@ -4603,6 +4603,25 @@ int host_code_new_update_control(Host *h, const ServiceViewEntry *e,
 int host_code_set_thinking_for_entry(Host *h, const ServiceViewEntry *e,
                                      int mode, const char *source);
 void host_code_model_label_for_prompt(const Host *h, char *out, size_t cap);
+typedef struct {
+  int present;
+  double model_x;
+  double enter_x;
+  double enter_w;
+  int row_y0;
+  int row_y1;
+  char model[256];
+} HostPromptMetaGeom;
+int host_code_prompt_enter_geom(const Host *h, const HostPromptPanelGeom *g,
+                                HostPromptMetaGeom *out);
+int host_code_new_prompt_meta_layout(const Host *h, int x0, int x1, int y,
+                                     HostPromptMetaGeom *out);
+int host_code_new_prompt_enter_geom(const Host *h, const ServicePane *p,
+                                    HostPromptMetaGeom *out);
+int host_prompt_meta_enter_hit(const HostPromptMetaGeom *mg, const Host *h,
+                               double lx, double ly);
+int host_code_new_prompt_pointer_click(Host *h, double lx, double ly,
+                                       const char *source);
 int host_code_new_script_control(Host *h, const char *action);
 int host_entry_is_editable(const ServiceViewEntry *e);
 int host_entry_is_output(const ServiceViewEntry *e);

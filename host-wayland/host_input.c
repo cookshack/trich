@@ -9652,6 +9652,9 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
       return;
     }
     if (sp) {
+      if (host_code_new_prompt_pointer_click(h, h->pointer_x, h->pointer_y,
+                                             "pointer"))
+        return;
       if (sp->id && pv && pv->active_pane &&
           strcmp(sp->id, pv->active_pane) != 0) {
         char fields[256];
@@ -10606,6 +10609,14 @@ static int host_cursor_desired_kind(Host *h) {
               line < line_count && !(gutter_cols > 0 && bx < gutter_right) &&
               host_apt_clickable_at(ae, line, logical_col))
             return HOST_CURSOR_KIND_POINTER;
+        }
+        if (ae && host_entry_is_code_new(ae)) {
+          HostPromptMetaGeom mg;
+
+          if (host_code_new_prompt_enter_geom(h, p, &mg) &&
+              host_prompt_meta_enter_hit(&mg, h, h->pointer_x, h->pointer_y))
+            return HOST_CURSOR_KIND_POINTER;
+          return HOST_CURSOR_KIND_DEFAULT;
         }
         if (ae && host_entry_is_text_editable(ae)) {
           int x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);

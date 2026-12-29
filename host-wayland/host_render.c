@@ -16857,50 +16857,28 @@ static void draw_prompt_panel_for_pane(Host *h, ShmBuffer *b,
                       baseline, g.text_x, g.header_y0, g.text_x1, g.header_y1,
                       pal->text_emph, 0);
     }
-    if ((strcmp(g.kind, "code-prompt") == 0 ||
-         strcmp(g.kind, "code-steer") == 0) &&
-        g.header_rows > 0) {
-      char model[256];
+    if (g.header_rows > 0) {
+      HostPromptMetaGeom mg;
       const char *enter = "\xe2\x86\xb5";
-      int meta_cols;
-      int enter_cols;
-      int need_cols;
-      int title_cols;
-      int right_x;
       double meta_baseline = (double)g.header_y0 + (double)h->ascent_px;
-      double cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
 
       if (!host_prompt_panel_bottom_kind(h))
         meta_baseline += (double)((s + 1) / 2);
       if (meta_baseline > (double)g.header_y1)
         meta_baseline = (double)g.header_y1;
-      host_code_model_label_for_prompt(h, model, sizeof(model));
-      meta_cols = model[0] ? display_width_segment(model, strlen(model), NULL)
-                           : 0;
-      enter_cols = display_width_segment(enter, strlen(enter), NULL);
-      need_cols = meta_cols + (meta_cols > 0 ? 2 : 0) + enter_cols;
-      title_cols = g.title[0] ? display_width_segment(g.title,
-                                                      strlen(g.title), NULL)
-                              : 0;
-      right_x = g.x1 - 6 * s;
-      if (need_cols > 0 &&
-          right_x - (int)llround((double)need_cols * cw) >
-              g.text_x + (int)llround((double)title_cols * cw) + 4 * s) {
-        double mx = (double)right_x - (double)need_cols * cw;
-
-        if (meta_cols > 0)
-          draw_text_run(h, b, model, strlen(model), mx, meta_baseline,
-                        g.x0, g.header_y0, g.x1, g.header_y1,
+      if (host_code_prompt_enter_geom(h, &g, &mg)) {
+        if (mg.model[0])
+          draw_text_run(h, b, mg.model, strlen(mg.model), mg.model_x,
+                        meta_baseline, g.x0, g.header_y0, g.x1, g.header_y1,
                         pal->text_dim, 0);
-        draw_text_run(h, b, enter, strlen(enter),
-                      (double)right_x - (double)enter_cols * cw,
-                      meta_baseline, g.x0, g.header_y0, g.x1, g.header_y1,
-                      pal->text_emph, 0);
-        if (strcmp(model, h->code_prompt_meta_key) != 0) {
-          snprintf(h->code_prompt_meta_key,
-                   sizeof(h->code_prompt_meta_key), "%s", model);
+        draw_text_run(h, b, enter, strlen(enter), mg.enter_x, meta_baseline,
+                      g.x0, g.header_y0, g.x1, g.header_y1, pal->text_emph,
+                      0);
+        if (strcmp(mg.model, h->code_prompt_meta_key) != 0) {
+          snprintf(h->code_prompt_meta_key, sizeof(h->code_prompt_meta_key),
+                   "%s", mg.model);
           printf("info code_prompt_meta kind=%s model=\"%s\" enter=1 "
-                 "source=render\n", g.kind, model);
+                 "source=render\n", g.kind, mg.model);
           fflush(stdout);
         }
       }

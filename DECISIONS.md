@@ -587,7 +587,8 @@ Search/Dir:
   the robot/agent icon, plus agent/thinking controls on the right (agent opens
   the agent picker; thinking cycles mid/full/zen and applies on create). The
   draft prompt and regular Code prompt panels show the model that will be used
-  right-aligned with a Bred-style `↵` enter icon.
+  right-aligned with a Bred-style `↵` enter icon; the icon has a pointer
+  hover cursor and clicking it submits that prompt/draft.
 - `C-g`/Escape never discard the draft or close the buffer; they only cancel
   transient sub-state (e.g. mount focus back to title, active region clear).
   Explicit `C-x k`/`close-buffer` or a successful submit removes that draft.

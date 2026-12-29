@@ -265,6 +265,17 @@ buffers open
 buffers select $CN_CID
 buffers activate
 key Enter
+key C-x 1
+key n
+text enter click
+cursor-probe 780 50
+pointer-enter 780 50
+cursor-probe 780 50
+pointer-leave
+pointer-enter 600 50
+cursor-probe 600 50
+pointer-enter 780 50
+click-at 780 50
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$BIN" \
@@ -290,12 +301,17 @@ function fail(m) { console.error('test: 243 restore ' + m); process.exit(1) }
 const lines = Fs.readFileSync(process.argv[2], 'utf8').split('\n')
 const steps = {}
 let pending = blank()
-function blank() { return { lines: [], reqs: [], prompts: [], items: [], buffers: [] } }
+function blank() { return { lines: [], reqs: [], prompts: [], items: [], buffers: [],
+  cursors: [], ptr: [], codeNew: [], results: [] } }
 for (const line of lines) {
   if (line.startsWith('info window_request ')) pending.reqs.push(line)
   else if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
   else if (line.startsWith('info buffers_item ')) pending.items.push(line)
   else if (line.startsWith('info buffers_list ')) pending.buffers.push(line)
+  else if (line.startsWith('info host_cursor ')) pending.cursors.push(line)
+  else if (line.startsWith('info prompt_pointer ')) pending.ptr.push(line)
+  else if (line.startsWith('info code_new ')) pending.codeNew.push(line)
+  else if (line.startsWith('info host_prompt_result ')) pending.results.push(line)
   else if (line.startsWith('info script_step ')) {
     const m = line.match(/index=(\d+)/)
     if (m) { steps[Number(m[1])] = { line, ...pending }; pending = blank() }
@@ -330,9 +346,23 @@ one(step(12).prompts, /kind=code-new .*text="third draft" event=open$/, 'restore
 one(step(13).reqs, /op=code-session .*"action":"create","title":"third draft","agent":"build"/, 'third submit create agent=build')
 one(step(13).reqs, /op=code-config .*fields="action":"thinking".*"mode":"zen"/, 'third submit thinking zen')
 one(step(13).reqs, /op=close-buffer .*"view":"view-[0-9]+"/, 'third draft consumed')
+// Enter icon on the draft prompt has a hand cursor and submits on click.
+one(step(14).reqs, /op=pane .*"action":"max"/, 'maximize pane before enter click')
+if (!/active_kind=builtin active_title="New Code Session"/.test(step(15).line))
+  fail('fresh draft after n not focused: ' + step(15).line)
+if (!step(17).cursors.some(l => /^info host_cursor kind=pointer .* source=probe /.test(l)))
+  fail('code-new enter icon pointer probe missing: ' + JSON.stringify(step(17).cursors))
+if (!step(19).cursors.some(l => /^info host_cursor kind=pointer .* source=probe /.test(l)))
+  fail('code-new enter icon hover pointer probe missing: ' + JSON.stringify(step(19).cursors))
+if (!step(22).cursors.some(l => /^info host_cursor kind=default .* source=probe /.test(l)))
+  fail('code-new non-enter prompt pointer should be default: ' + JSON.stringify(step(22).cursors))
+one(step(24).ptr, /^info prompt_pointer kind=code-new action=activate source=pointer row=0 index=-1 count=0 reason=enter$/, 'code-new enter click activate')
+one(step(24).codeNew, /^info code_new action=submit source=pointer view=view-[0-9]+ click=enter$/, 'code-new enter click submit')
+one(step(24).reqs, /op=code-session .*"action":"create","title":"enter click"/, 'code-new enter click create request')
+one(step(24).results, /kind=code-new action=submit mounts=0 ok=1 response_ok=1 code= no_mutation=0/, 'code-new enter click submit result')
 if (Fs.readFileSync(process.argv[2], 'utf8').includes('CN_TOKEN_SENTINEL_243'))
   fail('token leaked')
-console.log('  code-new restore/submit-consume assertions PASS')
+console.log('  code-new restore/submit-consume/enter-click assertions PASS')
 NODE
 
 echo "test: PASS code-new persistent multi-instance buffer (switch/C-g/restore/Buffers/submit-consume)"
