@@ -116,6 +116,16 @@ run_hot_case() {
   if [ "$hname" = typing ]
   then
     write_typing_script "$hdir/script.txt"
+  elif [ "$hname" = prompt ] || [ "$hname" = prompt-full ]
+  then
+    cat >"$hdir/script.txt" <<'EOS'
+open-file f.txt 1 1
+key C-x C-f
+text abc
+key Left
+text Z
+key Backspace
+EOS
   elif [ "${hname#transitions}" != "$hname" ]
   then
     write_transitions_script "$hdir/script.txt"
@@ -409,6 +419,37 @@ if grep -q '^info host_modeline ' "$H_DIR/dev/out"; then
   exit 1
 fi
 echo "test: PASS service --dev-log step PPM parity + compact telemetry"
+
+# 3c. Prompt typing/cursor movement uses bounded row-band partial redraws
+# (not full-frame redraws) and preserves PPM parity vs forced full redraw.
+run_hot_case prompt
+run_hot_case prompt-full --full-redraw
+PROMPT_PARTIAL=$(grep -c '^info redraw .* full=0 ' "$H_DIR/prompt/out" || true)
+[ "$PROMPT_PARTIAL" -ge 3 ] || {
+  echo "test: prompt typing stayed full-frame (partial=$PROMPT_PARTIAL)" >&2
+  grep '^info redraw ' "$H_DIR/prompt/out" >&2 || true
+  exit 1
+}
+n_prompt=0
+for ppm in "$H_DIR"/prompt/steps/step-*.ppm; do
+  [ -e "$ppm" ] || continue
+  base=$(basename "$ppm")
+  fullppm="$H_DIR/prompt-full/steps/$base"
+  [ -s "$fullppm" ] || {
+    echo "test: prompt full redraw missing $base" >&2
+    exit 1
+  }
+  if ! cmp -s "$ppm" "$fullppm"; then
+    echo "test: prompt partial PPM differs from full redraw: $base" >&2
+    exit 1
+  fi
+  n_prompt=$((n_prompt + 1))
+done
+[ "$n_prompt" -ge 5 ] || {
+  echo "test: too few prompt step PPMs compared ($n_prompt)" >&2
+  exit 1
+}
+echo "test: PASS prompt typing stays row-partial (partial=$PROMPT_PARTIAL steps=$n_prompt)"
 
 # Every script/transition frame above attached a shm buffer that matched the
 # canonical canvas byte-for-byte (per-attach parity, including resize steps).

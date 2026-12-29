@@ -3871,6 +3871,7 @@ int host_assist_vc_result(Host *h, const ServiceVcResult *res,
 int host_gutter_text_x0(const Host *h, int x0, int gutter_cols);
 void host_build_status(Host *h, char *out, size_t cap);
 int host_visual_modal_active(const Host *h);
+int host_partial_redraw_allowed(const Host *h);
 void host_render_caches_clear(Host *h);
 void host_render_caches_free(Host *h);
 const HostGlyphEntry *host_glyph_get(Host *h, FT_UInt glyph_id, int px);

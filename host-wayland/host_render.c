@@ -19172,7 +19172,7 @@ static int host_prompt_partial_supported(const Host *h) {
          host_prompt_is_yesno(h->host_prompt_kind);
 }
 
-static int host_partial_redraw_allowed(const Host *h) {
+int host_partial_redraw_allowed(const Host *h) {
   if (!h || host_other_modal_active(h))
     return 0;
   if (!h->host_prompt_active)
@@ -19226,10 +19226,48 @@ static int host_modal_skip_safe(const Host *h) {
   return safe;
 }
 
-/* Conservative fingerprint of the prompt overlay state. Mixed into every
- * row hash: when the prompt is unchanged (for example while agent stream
- * updates redraw only changed pane rows), partial redraw stays enabled; any
- * prompt visual change invalidates all rows, matching the old full redraw. */
+/* Conservative fingerprint of the prompt overlay state. Mixed only into the
+ * grid rows covered by the prompt's bounded panel/band/dialog: unchanged
+ * prompt rows stay clean while prompt typing/cursor changes dirty just those
+ * rows; closing or moving the prompt naturally invalidates the old row range
+ * because those rows no longer carry the prompt hash. */
+static int host_prompt_scene_bounds(const Host *h, int W, int H, int *y0,
+                                   int *y1) {
+  if (!host_prompt_partial_supported(h))
+    return 0;
+  if (host_prompt_panel_kind(h)) {
+    HostPromptPanelGeom g;
+
+    if (host_prompt_panel_geom((Host *)h, W, H, &g)) {
+      *y0 = g.y0;
+      *y1 = g.y1;
+      return 1;
+    }
+    return 0;
+  }
+  if (host_prompt_inline_goto_line(h)) {
+    HostPromptBandGeom g;
+
+    if (host_prompt_band_geom((Host *)h, W, &g)) {
+      *y0 = g.y0;
+      *y1 = g.y1;
+      return 1;
+    }
+    return 0;
+  }
+  if (host_prompt_is_yesno(h->host_prompt_kind)) {
+    HostConfirmDialogGeom g;
+
+    if (host_confirm_dialog_geom(h, W, H, &g)) {
+      *y0 = g.box_y0;
+      *y1 = g.box_y1;
+      return 1;
+    }
+    return 0;
+  }
+  return 0;
+}
+
 static uint64_t host_prompt_scene_hash(const Host *h) {
   uint64_t ph = 1469598103934665603ULL;
   int s;
@@ -20217,9 +20255,9 @@ static uint64_t host_scene_head_hash(Host *h, int w, int hgt) {
   /* Ruler guide state/geometry is row content (hashed per row in
    * host_scene_build_rows), not structural head state: option/toggle or
    * editable-view switches must stay eligible for partial row redraws. */
-  ph = host_visual_hash_bytes(ph, &h->pointer_x, sizeof(h->pointer_x));
-  ph = host_visual_hash_bytes(ph, &h->pointer_y, sizeof(h->pointer_y));
-  ph = host_visual_hash_i64(ph, h->pointer_in);
+  /* Pointer position is tracked per-row (hover/modeline/tooltip/context-menu
+   * row effects); keeping it out of the structural head lets a view update
+   * after mouse movement stay row-partial instead of forcing a full redraw. */
   ph = host_visual_hash_i64(ph, h->sb_drag_axis);
   ph = host_visual_hash_i64(ph, h->sb_drag_target);
   ph = host_visual_hash_str(ph, h->sb_drag_pane);
@@ -20299,15 +20337,30 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     sh = host_visual_hash_i64(sh, h->scale);
     sh = host_visual_hash_i64(sh, h->width);
     sh = host_visual_hash_i64(sh, h->line_h);
+    /* Prompt-active status-bar style (prompt_bg/border vs status_bg/divider)
+     * changes row 0 even when the panel prompt keeps the same status string. */
+    sh = host_visual_hash_i64(sh, h->host_prompt_active);
+    sh = host_visual_hash_i64(
+        sh, h->host_prompt_active && !host_prompt_is_execute_picker(h));
     if (n > 0)
       out[0] = sh;
   }
   {
     uint64_t prompt_h = host_prompt_scene_hash(h);
 
-    if (prompt_h)
-      for (i = 0; i < n; i++)
-        out[i] = host_scene_mix(out[i], prompt_h);
+    if (prompt_h) {
+      int py0 = 0;
+      int py1 = hgt;
+      int pbounded = host_prompt_scene_bounds(h, w, hgt, &py0, &py1);
+
+      for (i = 0; i < n; i++) {
+        int row_y0 = i * row_h;
+        int row_y1 = row_y0 + row_h;
+
+        if (!pbounded || (row_y1 > py0 && row_y0 < py1))
+          out[i] = host_scene_mix(out[i], prompt_h);
+      }
+    }
   }
   if (!h->svc) {
     host_context_menu_mix_rows(h, out, n);
@@ -20385,10 +20438,38 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
       continue;
     ae = p->view ? service_view_find_entry(v, p->view) : NULL;
     has_tabs = 0;
-    content_rows = host_pane_content_rows(h, p);
+    content_rows = host_pane_render_rows(h, p);
     if (content_rows < 1)
       content_rows = 1;
     content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
+    if (content_y0 > y1)
+      content_y0 = y1;
+    if (host_prompt_panel_kind(h) && p == service_active_pane(v)) {
+      int shift = host_prompt_panel_shift_rows(h, p);
+
+      if (!host_prompt_panel_bottom_kind(h))
+        content_y0 += shift * h->line_h;
+      content_rows -= shift;
+      if (content_rows < 1)
+        content_rows = 1;
+    }
+    else if (h->host_prompt_active &&
+             host_prompt_is_yesno(h->host_prompt_kind) &&
+             p == host_confirm_pane(h)) {
+      int shift = host_confirm_shift_rows(h, p);
+
+      content_y0 += shift * h->line_h;
+      content_rows -= shift;
+      if (content_rows < 1)
+        content_rows = 1;
+    }
+    else if (host_prompt_inline_goto_line(h) &&
+             p == service_active_pane(v)) {
+      content_y0 += h->line_h;
+      content_rows -= 1;
+      if (content_rows < 1)
+        content_rows = 1;
+    }
     is_dir = ae && ae->surface && strcmp(ae->surface, "dir") == 0;
     body_y0 = content_y0 + (is_dir ? row_h : 0);
     focused = p->id && v->active_pane && strcmp(p->id, v->active_pane) == 0;
@@ -21132,6 +21213,41 @@ static void host_buf_copy_canvas_rows(Host *h, ShmBuffer *dst, int y0, int y1) {
     y0 = 0;
   if (y1 > h->canvas.h)
     y1 = h->canvas.h;
+#if defined(__SSE2__)
+  if ((size_t)(y1 - y0) * row_bytes >= (4u << 20)) {
+    for (y = y0; y < y1; y++) {
+      const unsigned char *src =
+          h->canvas.data + (size_t)y * h->canvas.stride;
+      unsigned char *drow = dst->data + (size_t)y * dst->stride;
+      size_t x = 0;
+
+      while (x < row_bytes && (((uintptr_t)(drow + x)) & 15u) != 0)
+        drow[x] = src[x], x++;
+      while (x + 64 <= row_bytes) {
+        __m128i a = _mm_loadu_si128((const __m128i *)(src + x));
+        __m128i b = _mm_loadu_si128((const __m128i *)(src + x + 16));
+        __m128i c = _mm_loadu_si128((const __m128i *)(src + x + 32));
+        __m128i d = _mm_loadu_si128((const __m128i *)(src + x + 48));
+
+        _mm_stream_si128((__m128i *)(drow + x), a);
+        _mm_stream_si128((__m128i *)(drow + x + 16), b);
+        _mm_stream_si128((__m128i *)(drow + x + 32), c);
+        _mm_stream_si128((__m128i *)(drow + x + 48), d);
+        x += 64;
+      }
+      while (x + 16 <= row_bytes) {
+        __m128i a = _mm_loadu_si128((const __m128i *)(src + x));
+
+        _mm_stream_si128((__m128i *)(drow + x), a);
+        x += 16;
+      }
+      if (x < row_bytes)
+        memcpy(drow + x, src + x, row_bytes - x);
+    }
+    _mm_sfence();
+    return;
+  }
+#endif
   for (y = y0; y < y1; y++)
     memcpy(dst->data + (size_t)y * dst->stride,
            h->canvas.data + (size_t)y * h->canvas.stride, row_bytes);
@@ -21281,6 +21397,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
   double pane_ms = 0.0;
   double ui_ms = 0.0;
   double log_ms = 0.0;
+  double sync_ms = 0.0;
   double sub_t0 = 0.0;
   ShmBuffer *cb = &h->canvas;
   int row_h = h->line_h > 0 ? h->line_h : 1;
@@ -21667,14 +21784,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
     host_log_hover_tooltip(h, cb->w, cb->h);
   }
   log_ms = now_ms() - log_t0;
-  if (h->windowed_on && h->opt.quiet_log == 0) {
-    printf("info service_render missing=%d payload=%zu ms=%.3f "
-           "scene_ms=%.3f draw_ms=%.3f prep_ms=%.3f fill_ms=%.3f "
-           "pane_ms=%.3f ui_ms=%.3f log_ms=%.3f\n",
-           h->window_missing_rows, h->window_render_payload,
-           now_ms() - render_t0, scene_ms, draw_ms, prep_ms, fill_ms, pane_ms,
-           ui_ms, log_ms);
-  }
+  sub_t0 = now_ms();
   host_syntax_pass_end(h);
   if (cb == &h->canvas) {
     host_ink_recompute(h, cb);
@@ -21706,6 +21816,15 @@ void render_buffer(Host *h, ShmBuffer *b) {
       memcpy(h->scene_rows, h->scene_tmp,
              (size_t)grid_rows * sizeof(*h->scene_rows));
     h->scene_valid = head != 0 && h->scene_tmp != NULL;
+  }
+  sync_ms = now_ms() - sub_t0;
+  if (h->windowed_on && h->opt.quiet_log == 0) {
+    printf("info service_render missing=%d payload=%zu ms=%.3f "
+           "scene_ms=%.3f draw_ms=%.3f prep_ms=%.3f fill_ms=%.3f "
+           "pane_ms=%.3f ui_ms=%.3f log_ms=%.3f sync_ms=%.3f\n",
+           h->window_missing_rows, h->window_render_payload,
+           now_ms() - render_t0, scene_ms, draw_ms, prep_ms, fill_ms, pane_ms,
+           ui_ms, log_ms, sync_ms);
   }
   h->redraw_partial_ok = 0;
 }

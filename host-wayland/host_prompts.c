@@ -7464,6 +7464,11 @@ static void host_prompt_editor_apply_text(Host *h, const char *text,
 }
 
 
+static void host_prompt_note_partial(Host *h) {
+  if (h && h->canvas_valid && host_partial_redraw_allowed(h))
+    h->redraw_partial_ok = 1;
+}
+
 void host_prompt_set_text(Host *h, const char *text, size_t cursor) {
   size_t len;
 
@@ -7475,6 +7480,7 @@ void host_prompt_set_text(Host *h, const char *text, size_t cursor) {
   if (cursor > len)
     cursor = len;
   h->host_prompt_cursor = cursor;
+  host_prompt_note_partial(h);
   if (!host_prompt_is_editable_kind(h))
     return;
   if (!h->prompt_editor)
@@ -9932,7 +9938,7 @@ void host_code_picker_draw(Host *h, ShmBuffer *b) {
   }
 }
 
-int host_prompt_key(Host *h, const char *seq) {
+static int host_prompt_key_impl(Host *h, const char *seq) {
   if (!h->host_prompt_active)
     return 0;
   if (!seq)
@@ -10328,6 +10334,17 @@ int host_prompt_key(Host *h, const char *seq) {
 }
 
 
+int host_prompt_key(Host *h, const char *seq) {
+  int r;
+
+  if (!h)
+    return 0;
+  r = host_prompt_key_impl(h, seq);
+  host_prompt_note_partial(h);
+  return r;
+}
+
+
 int host_prompt_accepts_prefixed_key(const Host *h, const char *seq) {
   if (!h || !h->host_prompt_active || !seq)
     return 0;
@@ -10356,7 +10373,7 @@ int host_prompt_is_list_picker(const Host *h) {
 }
 
 
-int host_prompt_text(Host *h, const char *text) {
+static int host_prompt_text_impl(Host *h, const char *text) {
   if (!h->host_prompt_active)
     return 0;
   if (strcmp(h->host_prompt_kind, "describe-key") == 0)
@@ -10405,4 +10422,15 @@ int host_prompt_text(Host *h, const char *text) {
   }
   host_prompt_editor_insert_text(h, text ? text : "");
   return 1;
+}
+
+
+int host_prompt_text(Host *h, const char *text) {
+  int r;
+
+  if (!h)
+    return 0;
+  r = host_prompt_text_impl(h, text);
+  host_prompt_note_partial(h);
+  return r;
 }
