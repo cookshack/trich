@@ -16722,9 +16722,14 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                    strcmp(line_kind, "tool") == 0))) {
               int box_right =
                   (text_x1 > text_x0 ? text_x1 : x1 - s) - s;
+              int box_w =
+                  text_x0 +
+                  (int)llround((double)code_block_max_cols * h->cell_w) +
+                  HOST_CODE_INNER_PAD_PX * s;
 
-              if (right_limit > box_right)
-                right_limit = box_right;
+              if (code_block_max_cols <= 0 || box_w > box_right)
+                box_w = box_right;
+              right_limit = box_w;
               if (right_limit < text_x0)
                 right_limit = text_x1;
             }
