@@ -626,6 +626,9 @@ static void row_clear(ServiceRow *r) {
     free(r->cells[i].kind);
   }
   free(r->cells);
+  for (i = 0; i < r->n_spans; i++)
+    free(r->spans[i].style);
+  free(r->spans);
   for (i = 0; i < r->n_actions; i++)
     row_action_clear(&r->actions[i]);
   free(r->actions);
@@ -1350,6 +1353,27 @@ static void parse_row_cells(ServiceRow *r, const JVal *cells) {
   }
 }
 
+static void parse_row_spans(ServiceRow *r, const JVal *spans) {
+  int i;
+
+  if (!spans || spans->kind != J_ARR || spans->len <= 0)
+    return;
+  r->spans = calloc((size_t)spans->len, sizeof(ServiceRowSpan));
+  if (!r->spans)
+    return;
+  r->n_spans = spans->len;
+  for (i = 0; i < spans->len; i++) {
+    const JVal *s = spans->items[i];
+    ServiceRowSpan *span = &r->spans[i];
+
+    if (!s || s->kind != J_OBJ)
+      continue;
+    span->start = (int)jint(s, "start", 0);
+    span->end = (int)jint(s, "end", 0);
+    span->style = dup_json_str(s, "style");
+  }
+}
+
 static void parse_view_rows(ServiceViewEntry *e, const JVal *rows) {
   int i;
 
@@ -1378,6 +1402,7 @@ static void parse_view_rows(ServiceViewEntry *e, const JVal *rows) {
     r->pending = jbool(o, "pending", 0);
     r->tool_details = dup_json_str(o, "tool_details");
     parse_row_cells(r, jget(o, "cells"));
+    parse_row_spans(r, jget(o, "spans"));
     parse_row_actions(r, jget(o, "actions"));
   }
 }

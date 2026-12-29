@@ -271,6 +271,12 @@ typedef struct {
 } ServiceProcesses;
 
 typedef struct {
+  int start;
+  int end;
+  char *style;
+} ServiceRowSpan;
+
+typedef struct {
   int row;
   char *id;
   char *kind;
@@ -280,6 +286,8 @@ typedef struct {
   char *tool_details;
   ServiceRowCell *cells;
   int n_cells;
+  ServiceRowSpan *spans;
+  int n_spans;
   int n_actions;
   ServiceRowAction *actions;
   /* Legacy first-action mirror kept for existing logs/key paths. */

@@ -440,8 +440,83 @@ func instructionsRowIDs(ext *externalViewState, p *externalPart) []string {
 	return ids
 }
 
+// mdLooksLikeMarkdown keeps plain assistant text on the legacy row path while
+// routing normal agent Markdown (fences, emphasis, headings, lists, quotes,
+// tables, rules, links/images) through the bounded service Markdown renderer.
+func mdLooksLikeMarkdown(text string) bool {
+	if text == "" {
+		return false
+	}
+	if strings.HasPrefix(text, "#") || strings.HasPrefix(text, ">") ||
+		strings.Contains(text, "`") || strings.Contains(text, "*") ||
+		strings.Contains(text, "__") || strings.Contains(text, "~~") ||
+		strings.Contains(text, "~~~") || strings.Contains(text, "](") ||
+		strings.Contains(text, "![") ||
+		strings.Contains(text, "\n#") || strings.Contains(text, "\n> ") ||
+		strings.Contains(text, "\n- ") || strings.Contains(text, "\n* ") ||
+		strings.Contains(text, "\n+ ") || strings.Contains(text, "\n|") ||
+		strings.Contains(text, "\n---") || strings.Contains(text, "\n***") ||
+		strings.Contains(text, "\n___") {
+		return true
+	}
+	for _, ln := range strings.Split(text, "\n") {
+		i := 0
+		for i < len(ln) && ln[i] >= '0' && ln[i] <= '9' {
+			i++
+		}
+		if i > 0 && i+1 < len(ln) && ln[i] == '.' && ln[i+1] == ' ' {
+			return true
+		}
+		if len(ln) > 0 && (ln[0] == '-' || ln[0] == '*' || ln[0] == '+') &&
+			len(ln) > 1 && ln[1] == ' ' {
+			return true
+		}
+	}
+	return false
+}
+
+func externalMarkdownMessageRendered(ext *externalViewState, p *externalPart,
+	text string) *mdRendered {
+	width := markdownDefaultWidth
+	if ext != nil && ext.wrapCols > 0 {
+		width = ext.wrapCols
+	}
+	return mdRenderDocument(mdParseDocument(text), width)
+}
+
+func externalMarkdownMessageActive(ext *externalViewState, p *externalPart,
+	text string) bool {
+	if ext == nil || p == nil || p.Type != "text" ||
+		ext.wrapCols < markdownMinWidth {
+		return false
+	}
+	if strings.TrimSpace(text) == "" {
+		return false
+	}
+	return mdLooksLikeMarkdown(text)
+}
+
+func externalMarkdownRowSpans(rend *mdRendered, line int) []viewRowSpan {
+	if rend == nil || line < 0 {
+		return nil
+	}
+	var spans []viewRowSpan
+	for _, sp := range rend.Spans {
+		if sp.Line != line || sp.End <= sp.Start || sp.Start < 0 {
+			continue
+		}
+		spans = append(spans, viewRowSpan{
+			Start: sp.Start, End: sp.End, Style: sp.Style,
+		})
+	}
+	return spans
+}
+
 func externalMultilineDisplayLines(ext *externalViewState, p *externalPart,
 	prefix, text string) []string {
+	if externalMarkdownMessageActive(ext, p, text) {
+		return externalMarkdownMessageRendered(ext, p, text).Lines
+	}
 	rawLines := splitNormalizedLines(text)
 	out := make([]string, 0, len(rawLines))
 	wrap := externalPartWrapsMessage(ext, p)
@@ -907,7 +982,19 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 	}
 	if style, ok := externalMultilineStyleFor(p); ok {
 		text := externalMultilineDisplayText(p)
-		addMultiline("part:"+p.ID, style.kind, style.prefix, text, nil)
+		if externalMarkdownMessageActive(ext, p, text) {
+			rend := externalMarkdownMessageRendered(ext, p, text)
+			for i, display := range rend.Lines {
+				rid := "part:" + p.ID
+				if len(rend.Lines) > 1 {
+					rid = rid + ":" + strconv.Itoa(i)
+				}
+				addLine(rid, style.kind, display, nil)
+				rows[len(rows)-1].Spans = externalMarkdownRowSpans(rend, i)
+			}
+		} else {
+			addMultiline("part:"+p.ID, style.kind, style.prefix, text, nil)
+		}
 		if externalPartHasMeta(ext, p) {
 			addLine("part:"+p.ID+":meta", externalMetaKind(p.Type), "", nil)
 			if len(rows) > 0 {

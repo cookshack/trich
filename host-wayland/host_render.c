@@ -16483,6 +16483,12 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                        body_y0, text_x1, content_bottom, 1,
                                        spans, n_spans, ts_line, code_scroll_x,
                                        pal->text_primary);
+          else if (is_code && code_row && code_row->n_spans > 0)
+            host_markdown_draw_styled_row(h, b, code_row->spans,
+                                          code_row->n_spans, line_text,
+                                          text_x0, baseline, text_x0, body_y0,
+                                          text_x1, content_bottom,
+                                          code_scroll_x, pal->text_primary);
           else if (outline_colored)
             draw_expanded_line_colored(h, b, line_text, line_len,
                                        (double)text_x0, baseline, text_x0,
@@ -19846,8 +19852,20 @@ uint64_t host_view_visual_hash(const Host *h) {
       int is_code = ae->kind && strcmp(ae->kind, "external-stream") == 0;
 
       ph = host_visual_hash_str(ph, line);
-      if (is_code)
+      if (is_code) {
+        const ServiceRow *sr = service_entry_row_at(ae, li);
+        int si;
+
         ph = host_visual_hash_str(ph, host_code_line_kind(ae, li));
+        ph = host_visual_hash_i64(ph, sr ? sr->n_spans : 0);
+        if (sr) {
+          for (si = 0; si < sr->n_spans; si++) {
+            ph = host_visual_hash_i64(ph, sr->spans[si].start);
+            ph = host_visual_hash_i64(ph, sr->spans[si].end);
+            ph = host_visual_hash_str(ph, sr->spans[si].style);
+          }
+        }
+      }
       if (host_entry_is_compare(ae))
         ph = host_visual_hash_i64(ph, host_compare_cursor_for((Host *)h, ae));
       if (is_dir) {
@@ -21067,9 +21085,19 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
           int code_sel = host_code_row_selected_index(ae);
           const ServiceRow *cr = service_entry_row_at(ae, li);
 
+          int si;
+
           rh = host_visual_hash_str(rh, host_code_line_kind(ae, li));
           rh = host_visual_hash_str(rh, cr ? cr->tool_details : NULL);
           rh = host_visual_hash_i64(rh, cr ? cr->time : 0);
+          rh = host_visual_hash_i64(rh, cr ? cr->n_spans : 0);
+          if (cr) {
+            for (si = 0; si < cr->n_spans; si++) {
+              rh = host_visual_hash_i64(rh, cr->spans[si].start);
+              rh = host_visual_hash_i64(rh, cr->spans[si].end);
+              rh = host_visual_hash_str(rh, cr->spans[si].style);
+            }
+          }
           rh = host_visual_hash_i64(rh, li == code_sel);
         }
         if (ae && host_entry_is_compare(ae))

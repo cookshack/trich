@@ -482,12 +482,23 @@ type viewCell struct {
 	forceX bool
 }
 
+// viewRowSpan is an additive byte-offset style span on a rendered row text.
+// Code assistant-message rows reuse the Markdown parser's span tokens
+// (heading/bold/italic/code/link/code-block/...) so the host can draw styled
+// message text without changing the plain row text contract.
+type viewRowSpan struct {
+	Start int    `json:"start"`
+	End   int    `json:"end"`
+	Style string `json:"style"`
+}
+
 type viewRowItem struct {
 	Row         int              `json:"row"`
 	ID          string           `json:"id,omitempty"`
 	Kind        string           `json:"kind"`
 	Text        string           `json:"text"`
 	Cells       []viewCell       `json:"cells,omitempty"`
+	Spans       []viewRowSpan    `json:"spans,omitempty"`
 	Mark        string           `json:"mark,omitempty"`
 	Status      string           `json:"status,omitempty"`
 	Time        int64            `json:"time,omitempty"`

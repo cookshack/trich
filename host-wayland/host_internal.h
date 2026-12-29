@@ -5086,6 +5086,12 @@ int handle_scenario_event(void *ctx, const SliceEvent *ev,
 int host_entry_is_markdown(const ServiceViewEntry *e);
 int host_markdown_key(Host *h, const ServiceViewEntry *e, const char *tok,
                       const char *source);
+void host_markdown_draw_styled_row(Host *h, ShmBuffer *b,
+                                   const ServiceRowSpan *spans, int n_spans,
+                                   const char *line, int text_x0,
+                                   double baseline, int clip_x0, int clip_y0,
+                                   int clip_x1, int clip_y1, int scroll_x,
+                                   HostColor base_color);
 void host_markdown_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                              const ServiceViewEntry *ae, int x0, int y0,
                              int x1, int y1, int content_y0, int content_rows,

@@ -308,6 +308,57 @@ static void host_markdown_draw_line(Host *h, ShmBuffer *b,
   }
 }
 
+void host_markdown_draw_styled_row(Host *h, ShmBuffer *b,
+                                   const ServiceRowSpan *spans, int n_spans,
+                                   const char *line, int text_x0,
+                                   double baseline, int clip_x0, int clip_y0,
+                                   int clip_x1, int clip_y1, int scroll_x,
+                                   HostColor base_color) {
+  const HostPalette *pal = host_palette(h);
+  HostColor colors[4096];
+  size_t len = line ? strlen(line) : 0;
+  int i;
+  size_t pos = 0;
+
+  if (!h || !b || !pal || !line || len == 0 || len > sizeof(colors))
+    return;
+  colors[0] = base_color;
+  for (i = 1; i < (int)len; i++)
+    colors[i] = base_color;
+  for (i = 0; i < n_spans; i++) {
+    const ServiceRowSpan *sp = &spans[i];
+    int start = sp->start < 0 ? 0 : sp->start;
+    int end = sp->end < 0 ? 0 : sp->end;
+    HostColor c;
+    int k;
+
+    if ((size_t)start > len)
+      start = (int)len;
+    if ((size_t)end > len)
+      end = (int)len;
+    if (end <= start || !sp->style || !sp->style[0])
+      continue;
+    c = host_markdown_style_color(h, sp->style);
+    for (k = start; k < end; k++)
+      colors[k] = c;
+  }
+  while (pos < len) {
+    size_t end = pos + 1;
+    int col;
+    double px;
+
+    while (end < len &&
+           memcmp(&colors[end], &colors[pos], sizeof(HostColor)) == 0)
+      end++;
+    col = display_width_segment(line, pos, NULL);
+    px = (double)text_x0 +
+         (double)(col - scroll_x) * (h->cell_w > 0.0 ? h->cell_w : 1.0);
+    draw_text_run(h, b, line + pos, end - pos, px, baseline, clip_x0,
+                  clip_y0, clip_x1, clip_y1, colors[pos], 0);
+    pos = end;
+  }
+}
+
 void host_markdown_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                              const ServiceViewEntry *ae, int x0, int y0,
                              int x1, int y1, int content_y0, int content_rows,
