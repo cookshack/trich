@@ -16715,6 +16715,19 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                  strcmp(line_kind, "tool") == 0))
                                    ? pal->status_bg
                                    : pal->background;
+            int right_limit = text_x1;
+
+            if (!(line_kind &&
+                  (strcmp(line_kind, "tool-output") == 0 ||
+                   strcmp(line_kind, "tool") == 0))) {
+              int box_right =
+                  (text_x1 > text_x0 ? text_x1 : x1 - s) - s;
+
+              if (right_limit > box_right)
+                right_limit = box_right;
+              if (right_limit < text_x0)
+                right_limit = text_x1;
+            }
 
             if (code_row->code_block && code_row->block_cols > 0) {
               int bx0 = text_x0;
@@ -16731,10 +16744,10 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                 bx0 += (int)llround((double)code_row->code_pad_cols *
                                     h->cell_w);
               }
-              if (bx0 > text_x1)
-                bx0 = text_x1;
-              if (bx1 > text_x1)
-                bx1 = text_x1;
+              if (bx0 > right_limit)
+                bx0 = right_limit;
+              if (bx1 > right_limit)
+                bx1 = right_limit;
               if (by1 > content_bottom)
                 by1 = content_bottom;
               if (bx1 > bx0 && by1 > by0)
@@ -16762,13 +16775,13 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                                h->cell_w);
               double lx;
 
-              if (bx1 > text_x1)
-                bx1 = text_x1;
+              if (bx1 > right_limit)
+                bx1 = right_limit;
               lx = (double)bx1 - (double)lcols * h->cell_w;
               if (lx < (double)text_x0)
                 lx = (double)text_x0;
               draw_text_run(h, b, label, strlen(label), lx, baseline, text_x0,
-                            body_y0, text_x1, content_bottom,
+                            body_y0, right_limit, content_bottom,
                             pal->syntax[SYN_CONSTANT], 0);
             }
           }
