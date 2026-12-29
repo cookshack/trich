@@ -185,7 +185,7 @@ must(/^info host_command_list index=\d+ name="assist" key="" contexts=service,co
 must(/^info host_assist source=script event=on .* visible=1 enabled=1 /, 'assist on')
 must(/^info host_assist source=state .* surface=document .* mode=go .* text="Assist Go: File"/, 'editable summary')
 must(/^info host_assist .* surface=dir .* mode=dir .* sections=4 .* text="Assist Dir: Directory, Listing, Marks, Code Sessions"/, 'Dir summary')
-must(/^info host_assist .* surface=code-session .* mode=code .* sections=4 .* text="Assist Code: Code Sessions, Subagents, Subsessions, Pending"/, 'Code summary')
+must(/^info host_assist .* surface=code-session .* mode=code .* sections=3 .* text="Assist Code: Subagents, Subsessions, Pending"/, 'Code summary')
 must(/^info host_assist .* surface=shell .* mode=shell .* sections=2 .* text="Assist Shell: Command, Status"/, 'output summary')
 must(/^info host_assist .* surface=man .* mode=man .* text="Assist Man: Page, Sections"/, 'Man summary')
 must(/^info host_assist .* surface=man .* text="Assist Man: Page, Sections"/, 'Man sidebar')

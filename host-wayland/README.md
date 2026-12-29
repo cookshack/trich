@@ -288,8 +288,9 @@ no new dependencies.
   redraw parity, window-state persistence/fallback, bounded safe logs and
   token/content non-leak), assist extras/clickable navigation coverage
   (`tests/120-assist-extras.sh`: Dir counts/filter/marks + Code Sessions
-  switching/None, Code extras Code Sessions/main/subagent/subsession
-  rows/statuses/current/scroll preserve, Man Sections click + n/p state,
+  switching/None, Code extras (no Code Sessions section in Code buffers)
+  Main/Subagents/Subsessions rows/statuses/current/scroll preserve, Man
+  Sections click + n/p state,
   editable Pages CRLF/current/click
   point+scroll, diff exclusion, dir line, empty headings, stale/current no-op,
   refresh no-request-storm, pointer click/cursor geometry, light/dark/scale,
@@ -7326,16 +7327,14 @@ sections/scroll refresh emits no new `window_request` ops or subprocesses
   existing `host_session_select` focus path (`host_assist_action` log, focus/
   current update, PPM evidence); clicking the current/stale/closed row is a
   safe no-op with no mutation and no focus request.
-- **Code extras**: headingless `main` row plus `Code Sessions`, `Subagents`
-  (children with `lane_kind=="call"`), and `Subsessions` (`adopt` lanes)
-  sections; the redundant `Session` heading, `Title` row, and
-  agent/model/status/session-count/prompt metadata rows are omitted;
-  `Code Sessions` uses the same
-  Dir-style main/adopted session list and click-to-switch path, with the
-  current root marked and `None` when empty; `Subagents`/`Subsessions` stay
-  always-drawn even when empty. Rows show bounded title/agent/status
-  (running/done/error) and the current lane marker. Clicking main,
-  Code Sessions, subagent, or subsession rows switches Code view/focus through
+- **Code extras**: headingless `main` row plus `Subagents` (children with
+  `lane_kind=="call"`) and `Subsessions` (`adopt` lanes) sections; the
+  redundant `Session` heading, `Title` row, and
+  agent/model/status/session-count/prompt metadata rows are omitted.
+  `Code Sessions` is shown only in Dir Assist, not in Code buffers;
+  `Subagents`/`Subsessions` stay always-drawn even when empty. Rows show
+  bounded title/agent/status (running/done/error) and the current lane marker.
+  Clicking main, subagent, or subsession rows switches Code view/focus through
   `host_session_select`; current/stale rows no-op. Section scroll (e.g.
   `Subagents`) survives refresh and Dir/Code round-trips. `session-start` is
   omitted because no tracked runtime/restore start time exists (no fake

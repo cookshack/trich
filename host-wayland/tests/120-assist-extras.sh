@@ -7,9 +7,9 @@ set -eu
 # 120. Assist sidebar mode extras and clickable navigation (todo 027):
 #   Dir counts + Code Sessions (titles/status/current, click switches code
 #   session, None/empty state), Code Session title/Main/Subagents/Subsessions
-#   extras (always-drawn headings, statuses/current marker, click switches
-#   main/Code Sessions/subagent/subsession, current/stale no-op, section scroll
-#   preserved),
+#   extras (no Code Sessions section in Code buffers, always-drawn headings,
+#   statuses/current marker, click switches main/subagent/subsession,
+#   current/stale no-op, section scroll preserved),
 #   Man Sections list from host Man result (current marker, click jumps section,
 #   key n/p state preserved, hidden with no sections), editable Pages (N)
 #   form-feed/CRLF pages, current page marker, click moves point/reveal,
@@ -255,7 +255,7 @@ if (lines.some(l => /^info window_event .*set-point/.test(l)))
 const sections = lines.filter(l => l.startsWith('info host_assist_section '))
 const lastMain = sections.filter(l => / key=main .* current=0 /.test(l)).pop()
 if (!lastMain) fail('Code view Main current marker missing after switch')
-if (!lines.some(l => /^info host_assist .* surface=code-session .* mode=code .* text="Assist Code: Code Sessions, Subagents, Subsessions, Pending"/.test(l)))
+if (!lines.some(l => /^info host_assist .* surface=code-session .* mode=code .* sections=3 .* text="Assist Code: Subagents, Subsessions, Pending"/.test(l)))
   fail('Code extras summary missing after pointer switch')
 console.log('  pointer Code Sessions click/focus/current assertions PASS')
 NODE
@@ -282,7 +282,6 @@ const secs = lines.filter(l => l.startsWith('info host_assist_section ')).map(fi
 const get = k => secs.find(s => s.key === k)
 for (const [ key, heading, rows, shown, current ] of [
   [ 'main', '', '1', '1', '0' ],
-  [ 'code-sessions', 'Code Sessions', '3', '3', '0' ],
   [ 'subagents', 'Subagents', '7', '6', '-1' ],
   [ 'subsessions', 'Subsessions', '2', '2', '-1' ],
 ]) {
@@ -291,9 +290,11 @@ for (const [ key, heading, rows, shown, current ] of [
       s.current !== current)
     fail(key + ' section mismatch: ' + JSON.stringify(s))
 }
+if (secs.some(s => s.key === 'code-sessions'))
+  fail('Code Assist still shows Code Sessions section: ' + JSON.stringify(secs))
 if (get('subagents').action_rows !== '6' || get('subsessions').action_rows !== '2')
   fail('lane action rows mismatch: ' + JSON.stringify(secs))
-if (!lines.some(l => /^info host_assist .* surface=code-session .* mode=code .* sections=4 .* text="Assist Code: Code Sessions, Subagents, Subsessions, Pending"/.test(l)))
+if (!lines.some(l => /^info host_assist .* surface=code-session .* mode=code .* sections=3 .* text="Assist Code: Subagents, Subsessions, Pending"/.test(l)))
   fail('Code extras text missing')
 const f = n => Number(n)
 const mainLine = f(get('main').first_row_line)
@@ -318,11 +319,6 @@ fs.writeFileSync(Path.join(dir, 'code-action.txt'), [
   'focus ses_main',
   'assist sections',
   'assist row subsessions 0',
-  'assist sections',
-  'assist row main 0',
-  'assist sections',
-  'assist row code-sessions 0',
-  'assist row code-sessions 1',
   'assist sections',
   'assist row main 0',
   'assist sections',
@@ -361,14 +357,14 @@ if (!lines.some(l => /^info service_layout .* focus=view-[0-9]+ .* active_kind=e
   fail('subsession row click did not switch view')
 if (!secs.some(s => s.key === 'subsessions' && s.current === '0'))
   fail('subsession current marker missing after switch')
-if (!lines.some(l => /^info host_assist_action .* section=code-sessions row=0 .* target="ses_main" result=current ok=1 no_mutation=1$/.test(l)))
-  fail('Code Sessions current row no-op missing')
-if (!lines.some(l => /^info host_assist_action .* section=code-sessions row=1 .* target="ses_adopt_1" result=switched ok=1 no_mutation=0$/.test(l)))
-  fail('Code Sessions row switch log missing')
-if (!lines.some(l => /^info host_assist .* surface=code-session .* mode=code .* text="Assist Code: Code Sessions, Subagents, Subsessions, Pending"/.test(l)))
-  fail('Code Sessions row switch did not rebuild Code extras')
+if (!lines.some(l => /^info host_assist .* surface=code-session .* mode=code .* sections=3 .* text="Assist Code: Subagents, Subsessions, Pending"/.test(l)))
+  fail('Code extras summary wrong after Dir round-trip')
+if (lines.some(l => /^info host_assist .* surface=code-session .* text="[^"]*Code Sessions/.test(l)))
+  fail('Code Assist still lists Code Sessions after Dir round-trip')
+if (lines.some(l => /^info host_assist_action .* section=code-sessions /.test(l)))
+  fail('Code view activated a Code Sessions row')
 if (!secs.some(s => s.key === 'code-sessions' && s.rows === '3' && s.action_rows === '3'))
-  fail('Code/Dir Code Sessions section missing in round-trip')
+  fail('Dir Code Sessions section missing in round-trip')
 if (!subSections.some(s => s.scroll === '1' && s.current === '-1'))
   fail('subagents scroll offset lost across rebuild')
 console.log('  Code main/subagent/subsession switch + scroll preserve assertions PASS')
@@ -400,8 +396,10 @@ for (const [ key, heading, rows, actionRows ] of [
   if (!s || s.heading !== heading || s.rows !== rows || s.action_rows !== actionRows)
     fail(key + ' empty-heading mismatch: ' + JSON.stringify(s))
 }
-if (!lines.some(l => /^info host_assist .* surface=code-session .* mode=code .* text="Assist Code: Code Sessions, Subagents, Subsessions, Pending"/.test(l)))
+if (!lines.some(l => /^info host_assist .* surface=code-session .* mode=code .* sections=3 .* text="Assist Code: Subagents, Subsessions, Pending"/.test(l)))
   fail('empty Code extras text/headings missing')
+if (secs.some(x => x.key === 'code-sessions'))
+  fail('empty Code extras still show Code Sessions')
 if (secs.find(x => x.key === 'main').current !== '0')
   fail('new Code session main current marker missing')
 const mainLine = Number(secs.find(x => x.key === 'main').first_row_line)

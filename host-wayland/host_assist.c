@@ -1913,7 +1913,6 @@ static void assist_build_code(Host *h, HostAssist *a, const ServiceView *v,
     }
     assist_sec_end(&sec);
   }
-  assist_add_code_sessions(a, v);
   {
     AssistSec sec;
 
