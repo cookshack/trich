@@ -4978,9 +4978,12 @@ while git runs go to the VC buffer (absorbed/scrolling/burying) and never edit
 the previous source buffer (the vc path/return focus are remembered for
 refresh/close). Space/Backspace/Page_Down/Page_Up/C-v/A-v and cursor/hunk moves
 update the builtin pane's service scroll as well as the host scroll so scrolling
-redraws and persists like a normal buffer; the visible top echo bar does not
-duplicate the VC buffer's own status header (the log-safe `host_status`
-diagnostic still carries it). Split duplicates the same view ID with
+redraws and persists like a normal buffer; the pane modeline is the single
+VC status/title line (e.g. `VC: equal  2 files  hunk 1/4  lines 1-18 of 60`,
+`VC: log one-line  N commits`, `VC: annotate <file>  N lines`, `VC: hub  N
+items`, loading/error text), and VC content has no duplicate title/header row
+(body starts at content row 0; the visible top echo bar also stays clear; the
+log-safe `host_status` diagnostic still carries its prior form). Split duplicates the same view ID with
 independent per-pane scroll, `q`/`C-x C-b` bury through the shared ring, and
 `Escape`/`C-g`/`vc close` perform normal `close-buffer` semantics and focus
 the remembered editable target. While an async VC request is in flight the VC
@@ -5062,10 +5065,11 @@ patches preserve hunk navigation and open-source path/line mapping (per-hunk
 `path` joined with the repository root), and header/footer targets update to
 `VC: show <short>  N files  hunk X/Y` / `Commit <short>  Hunk ...`.
 
-The view renders a visible `VC: equal  N files  hunk X/Y lines A-B of M` /
-`VC: equal branch ...` / `VC: show ...` / `VC: diff ...` / `VC: status ...
-N changed` / `VC: log [one-line]  N commits [ (search)] [ (truncated)]`
-header with colorized diff add/del/context/header rows and highlighted log
+The pane modeline renders the VC title/status text (`VC: equal  N files  hunk
+X/Y  lines A-B of M` / `VC: equal branch ...` / `VC: show ...` / `VC: diff ...
+` / `VC: status <branch>  N changed` / `VC: log [one-line]  N commits [
+(search)] [ (truncated)]`); there is no second in-content title/header row.
+Content renders colorized diff add/del/context/header rows and highlighted log
 rows (hash/one-line hash in the comment/accent color and clickable, refs in
 constant yellow, author in type blue, date in keyword cyan, subject emphasis,
 body primary; plain blank/separator rows; selected commit rows use the
@@ -5893,7 +5897,12 @@ tabs (todo 157), while underlying service title/log fields stay `Dir ...`.
 
 Buffer title ownership is consistent across surface types: every non-Dir
 buffer/view puts its identity in the pane modeline, never in idle top status
-text. Persistent built-in buffers map to dedicated mode metadata/icons rather
+text. Built-in/special views must not draw a duplicate title/header row inside
+their content when the pane modeline already carries the title/status; any
+extra info the title would add belongs in the modeline label (owner rule,
+DECISIONS.md "Built-in pane title/modeline rule"). VC follows this for every
+action (`equal`/`diff`/`show`/`status`/`log`/`annotate`/`branch`/`stash`/`hub`/
+`prs`/text/loading/error). Persistent built-in buffers map to dedicated mode metadata/icons rather
 than the generic `View`/text fallback (`buffers`/`Buffers`/badge `B`,
 `options`/`Options`/`O`, `about`/`About`/`A`, `messages`/`Messages`/`N`,
 `man`/`Man`/`M`, `vc`/`VC`/`V`, `describe`/`Describe Buffer`/`D`,

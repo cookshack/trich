@@ -4278,6 +4278,8 @@ void host_vc_poll(Host *h);
 void host_vc_cleanup(Host *h);
 void host_vc_status_clean(const Host *h, char *out, size_t cap,
                                  int include_target);
+void host_vc_modeline_label(const Host *h, const ServicePane *p, char *out,
+                            size_t cap);
 int host_vc_start(Host *h, const char *action, const char *path,
                          const char *mode, int limit, const char *source);
 int host_vc_start_ex_public(Host *h, const char *action, const char *path,

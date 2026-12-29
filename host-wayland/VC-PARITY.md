@@ -5,6 +5,19 @@ Audit against Electron Bred `js/vc.mjs` (plus `js/vc-github.mjs`,
 Evidence: `tests/234-vc-bred.sh` (local), `tests/235-vc-github.sh`
 (GitHub with fake API), plus existing `138`/`140`/`144`/`146`/`154`/`155`/`188`.
 
+## Title/modeline rule (owner feedback 2026-12-29)
+
+- VC views never draw a duplicate title/status header row inside content.
+  The pane modeline is the single VC title/status line and includes the
+  prior in-pane title information (status/header text plus patch `lines A-B
+  of M`, search/truncated markers, loading/errors). Content starts at row 0;
+  only the concise footer row remains at the bottom on tall panes.
+- This applies to every VC action/view (`equal` worktree/branch, `diff`,
+  `show`, `status`, `log`/`log one-line`, `annotate`, `branch`, `stash`,
+  `hub`, `prs`, text/JSON, loading/error/timeout/cancel). The rule is also
+  recorded in `DECISIONS.md` ("Built-in pane title/modeline rule") and
+  exercised by `tests/138-vc.sh`, `144`, `146`, `234`, and `235`.
+
 ## Commands and prefixes
 
 | Bred key / command | Native status |

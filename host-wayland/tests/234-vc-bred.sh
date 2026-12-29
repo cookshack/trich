@@ -195,6 +195,10 @@ has(/^info vc_result .* ok=1 action=stash status=ok .* lines=\d+ line_count=\d+/
 has(/^info vc_shell action=vc_stash_apply .* response_ok=1/, 'stash apply selected')
 has(/^info vc_shell action=vc_stash_drop .* response_ok=1/, 'stash drop selected')
 has(/^info vc_shell action=vc_stash_pop .* response_ok=1/, 'stash pop')
+has(/^info host_modeline surface=vc .* label="VC: annotate /, 'annotate modeline label')
+has(/^info host_modeline surface=vc .* label="VC: branch /, 'branch modeline label')
+has(/^info host_modeline surface=vc .* label="VC: stash /, 'stash modeline label')
+has(/^info host_modeline surface=vc .* label="VC: show /, 'show modeline label')
 has(/^info vc_request .* action=log .* has_range=1 /, 'log universal range')
 has(/^info vc_request .* action=log .* has_range=1 .* source=key$/, 'C-u C-x v L request')
 NODE

@@ -15535,6 +15535,9 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
           snprintf(ml_label, sizeof(ml_label), "%s", ul ? ul : "");
         }
         else if (ae && ae->has_builtin && ae->builtin_surface &&
+            strcmp(ae->builtin_surface, "vc") == 0)
+          host_vc_modeline_label(h, p, ml_label, sizeof(ml_label));
+        else if (ae && ae->has_builtin && ae->builtin_surface &&
             (strcmp(ae->builtin_surface, "docker") == 0 ||
              strcmp(ae->builtin_surface, "docker-details") == 0))
           host_docker_modeline_label(h, ae, ml_label, sizeof(ml_label));
@@ -18339,6 +18342,9 @@ static void host_log_modeline(Host *h) {
             size_t lu;
 
             if (qe && qe->has_builtin && qe->builtin_surface &&
+                strcmp(qe->builtin_surface, "vc") == 0)
+              host_vc_modeline_label(h, q, labeltext, sizeof(labeltext));
+            else if (qe && qe->has_builtin && qe->builtin_surface &&
                 (strcmp(qe->builtin_surface, "docker") == 0 ||
                  strcmp(qe->builtin_surface, "docker-details") == 0))
               host_docker_modeline_label(h, qe, labeltext, sizeof(labeltext));
@@ -20542,6 +20548,13 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
           rh = host_visual_hash_i64(rh, pmi.icon_kind);
           rh = host_visual_hash_i64(rh, pmi.modified);
         }
+        if (ae && ae->has_builtin && ae->builtin_surface &&
+            strcmp(ae->builtin_surface, "vc") == 0) {
+          char vclabel[256];
+
+          host_vc_modeline_label(h, p, vclabel, sizeof(vclabel));
+          rh = host_visual_hash_str(rh, vclabel);
+        }
         rh = host_visual_hash_i64(rh, focused);
       }
       else if (py >= body_y0 && py < y1 &&
@@ -21218,6 +21231,8 @@ void render_buffer(Host *h, ShmBuffer *b) {
 
         snprintf(ml_label, sizeof(ml_label), "%s", ul ? ul : "");
       }
+      else if (host_vc_active(h))
+        host_vc_modeline_label(h, NULL, ml_label, sizeof(ml_label));
       else
         host_modeline_label(&ml_mi, ml_name, ml_label, sizeof(ml_label));
       {

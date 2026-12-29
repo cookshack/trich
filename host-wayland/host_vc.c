@@ -1536,9 +1536,11 @@ int host_vc_page_rows(const Host *h) {
     total = h ? host_local_content_rows(h) : 1;
   if (total < 1)
     total = 1;
+  /* No in-content title/header row: content rows are body (+ footer when
+   * total_rows >= 3); the pane modeline carries the VC status/title text. */
   if (total < 3)
-    return total > 1 ? total - 1 : 1;
-  return total - 2;
+    return total;
+  return total - 1;
 }
 
 static int host_vc_pane_rows_for(const Host *h, const ServicePane *p) {
@@ -1557,8 +1559,55 @@ static int host_vc_page_rows_pane(const Host *h, const ServicePane *p) {
   int total = host_vc_pane_rows_for(h, p);
 
   if (total < 3)
-    return total > 1 ? total - 1 : 1;
-  return total - 2;
+    return total;
+  return total - 1;
+}
+
+/* The pane modeline owns the VC status/title text; VC content has no
+ * separate title row. Keep this the single source for both visible modeline
+ * and scroll/hunk/result updates (owner rule, DECISIONS.md). */
+void host_vc_modeline_label(const Host *h, const ServicePane *p, char *out,
+                            size_t cap) {
+  const ServiceView *v = NULL;
+  const ServiceVcResult *r = h ? &h->vc.result : NULL;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!h)
+    return;
+  host_vc_status_clean(h, out, cap, 1);
+  /* Non-active split panes show their own service scroll position; replace
+   * the active-pane lines range with this pane's range when they differ. */
+  if (p && h->svc) {
+    v = service_client_view(h->svc);
+    if (v && p->id && v->active_pane &&
+        strcmp(p->id, v->active_pane) != 0 &&
+        h->vc.have_result && r->ok && host_vc_is_patch_result(r) &&
+        r->n_lines > 0) {
+      char *mark;
+      int scroll = p->first_line;
+      int rows = host_vc_page_rows_pane(h, p);
+      int first, last;
+      size_t used;
+
+      if (rows < 1)
+        rows = 1;
+      if (scroll < 0)
+        scroll = 0;
+      mark = strstr(out, "  lines ");
+      if (mark)
+        *mark = '\0';
+      used = strlen(out);
+      first = scroll + 1;
+      last = scroll + rows;
+      if (last > r->n_lines)
+        last = r->n_lines;
+      if (used + 32 < cap)
+        (void)snprintf(out + used, cap - used, "  lines %d-%d of %d",
+                       first, last, r->n_lines);
+    }
+  }
 }
 
 static void host_vc_scroll_sync(Host *h, const char *source) {
@@ -3284,7 +3333,6 @@ void host_vc_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p, int x0,
   int total_rows = content_rows;
   int page_rows;
   int row;
-  char header[2400];
 
   (void)p;
   (void)y0;
@@ -3296,34 +3344,12 @@ void host_vc_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p, int x0,
     content_bottom = y1;
   if (x1 <= x0 || content_bottom <= content_y0 || total_rows < 1)
     return;
-  page_rows = total_rows >= 3 ? total_rows - 2
-                              : (total_rows > 1 ? total_rows - 1 : 1);
+  /* The status/title text lives only in the pane modeline; content has no
+   * duplicate title row. Body starts at row 0 (+ footer when tall enough). */
+  page_rows = total_rows >= 3 ? total_rows - 1 : total_rows;
   if (page_rows < 1)
     page_rows = 1;
-  if ((h->vc.in_flight && !h->vc.have_result) || !h->vc.have_result ||
-      !r->ok) {
-    host_vc_status_clean(h, header, sizeof(header), 1);
-  }
-  else {
-    size_t used;
-
-    host_vc_status_clean(h, header, sizeof(header), 1);
-    used = strlen(header);
-    if (host_vc_is_patch_result(r) && r->n_lines > 0 &&
-        used + 32 < sizeof(header)) {
-      int first = h->vc.scroll_top + 1;
-      int last = h->vc.scroll_top + page_rows;
-
-      if (last > r->n_lines)
-        last = r->n_lines;
-      (void)snprintf(header + used, sizeof(header) - used,
-                     "  lines %d-%d of %d", first, last, r->n_lines);
-    }
-  }
-  draw_text_run(h, b, header, strlen(header), (double)(x0 + 6 * s),
-                (double)content_y0 + (double)h->ascent_px, x0, content_y0,
-                x1, content_bottom, pal->text_emph, 0);
-  row = 1;
+  row = 0;
   if (h->vc.have_result && r->ok) {
     int i;
 
@@ -3582,7 +3608,7 @@ void host_vc_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p, int x0,
   }
   if (h->vc.have_result && r->ok && host_vc_body_lines(h) > 0) {
     HostScrollbarGeom gv;
-    int body_y0 = content_y0 + row_h;
+    int body_y0 = content_y0;
     int body_y1 = total_rows >= 3 ? content_bottom - row_h
                                   : content_bottom;
 
@@ -3630,7 +3656,6 @@ uint64_t host_vc_scene_row_hash(const Host *h, int grid_row, int row_h) {
   int local;
   uint64_t ph = 1469598103934665603ULL;
   int i;
-  char header[512];
 
   if (!h || !host_vc_active(h) || !h->svc || row_h < 1)
     return 0;
@@ -3663,8 +3688,6 @@ uint64_t host_vc_scene_row_hash(const Host *h, int grid_row, int row_h) {
     return 0;
   local = (py - content_y0) / row_h;
   r = &h->vc.result;
-  host_vc_status_clean(h, header, sizeof(header), 1);
-  ph = host_vc_hash_str(ph, header);
   ph = host_vc_hash_str(ph, r->action);
   ph = host_vc_hash_str(ph, r->status);
   ph = host_vc_hash_u64(ph, h->vc.scroll_top);
@@ -3678,40 +3701,40 @@ uint64_t host_vc_scene_row_hash(const Host *h, int grid_row, int row_h) {
   ph = host_vc_hash_u64(ph, r->n_commits);
   ph = host_vc_hash_u64(ph, local);
   if (r->ok && host_vc_is_patch_result(r)) {
-    int li = h->vc.scroll_top + local - 1;
+    int li = h->vc.scroll_top + local;
 
-    if (local >= 1 && li >= 0 && li < r->n_lines) {
+    if (local >= 0 && li >= 0 && li < r->n_lines) {
       ph = host_vc_hash_str(ph, r->lines ? r->lines[li] : "");
       ph = host_vc_hash_str(ph, r->line_kinds ? r->line_kinds[li] : "");
     }
-    if (local >= 1 && h->vc.hunk_index >= 0 &&
+    if (local >= 0 && h->vc.hunk_index >= 0 &&
         h->vc.hunk_index < r->n_hunks)
       ph = host_vc_hash_u64(ph, r->hunks[h->vc.hunk_index].line);
   }
   else if (r->ok && host_vc_is_lines_result(r)) {
-    int li = h->vc.scroll_top + local - 1;
+    int li = h->vc.scroll_top + local;
 
-    if (local >= 1 && li >= 0 && li < r->n_lines) {
+    if (local >= 0 && li >= 0 && li < r->n_lines) {
       ph = host_vc_hash_str(ph, r->lines ? r->lines[li] : "");
       ph = host_vc_hash_str(ph, r->line_kinds ? r->line_kinds[li] : "");
     }
     ph = host_vc_hash_u64(ph, h->vc.cursor_line);
   }
   else if (r->ok && strcmp(r->action, "status") == 0) {
-    int li = h->vc.scroll_top + local - 1;
+    int li = h->vc.scroll_top + local;
 
-    if (local >= 1 && li >= 0 && li < r->n_files) {
+    if (local >= 0 && li >= 0 && li < r->n_files) {
       ph = host_vc_hash_str(ph, r->files[li].path);
       ph = host_vc_hash_str(ph, r->files[li].state);
     }
   }
   else if (r->ok && strcmp(r->action, "log") == 0) {
-    int li = h->vc.scroll_top + local - 1;
+    int li = h->vc.scroll_top + local;
 
     if (r->n_log_lines > 0) {
       ph = host_vc_hash_str(ph, host_vc_log_is_one_line(h, r) ? "one-line"
                                                               : "full");
-      if (local >= 1 && li >= 0 && li < r->n_log_lines) {
+      if (local >= 0 && li >= 0 && li < r->n_log_lines) {
         const ServiceVcLogLine *ll = &r->log_lines[li];
 
         ph = host_vc_hash_str(ph, ll->kind);
@@ -3721,7 +3744,7 @@ uint64_t host_vc_scene_row_hash(const Host *h, int grid_row, int row_h) {
                                   ll->commit == h->vc.log_index);
       }
     }
-    else if (local >= 1 && li >= 0 && li < r->n_commits) {
+    else if (local >= 0 && li >= 0 && li < r->n_commits) {
       ph = host_vc_hash_str(ph, r->commits[li].hash);
       ph = host_vc_hash_str(ph, r->commits[li].subject);
     }
@@ -3830,9 +3853,9 @@ int host_vc_hunk_hit_at(Host *h, double lx, double ly) {
       g.by >= g.content_bottom)
     return -1;
   row = (g.by - g.content_y0) / g.row_h;
-  if (row < 1 || row > g.page_rows)
+  if (row < 0 || row >= g.page_rows)
     return -1;
-  line = h->vc.scroll_top + row - 1;
+  line = h->vc.scroll_top + row;
   return host_vc_hunk_at_line(h, line);
 }
 
@@ -3849,9 +3872,9 @@ int host_vc_log_hit_at(Host *h, double lx, double ly) {
       g.by >= g.content_bottom)
     return -1;
   row = (g.by - g.content_y0) / g.row_h;
-  if (row < 1 || row > g.page_rows)
+  if (row < 0 || row >= g.page_rows)
     return -1;
-  line = h->vc.scroll_top + row - 1;
+  line = h->vc.scroll_top + row;
   r = &h->vc.result;
   if (r->n_log_lines > 0) {
     if (line >= 0 && line < r->n_log_lines && r->log_lines[line].commit >= 0 &&
@@ -3878,9 +3901,9 @@ int host_vc_list_hit_at(Host *h, double lx, double ly) {
       g.by >= g.content_bottom)
     return -1;
   row = (g.by - g.content_y0) / g.row_h;
-  if (row < 1 || row > g.page_rows)
+  if (row < 0 || row >= g.page_rows)
     return -1;
-  line = h->vc.scroll_top + row - 1;
+  line = h->vc.scroll_top + row;
   r = &h->vc.result;
   if (line >= 0 && line < r->n_lines)
     return line;
@@ -3918,13 +3941,6 @@ int host_vc_pointer_click(Host *h, double lx, double ly,
     return 1;
   }
   row = (g.by - g.content_y0) / g.row_h;
-  if (row == 0) {
-    printf("info vc_pointer action=noop source=%s region=header "
-           "reason=header hunk_index=-1 hunk_count=%d\n", src,
-           h->vc.have_result ? h->vc.result.n_hunks : 0);
-    fflush(stdout);
-    return 1;
-  }
   if (g.total_rows >= 3 && row >= g.total_rows - 1) {
     printf("info vc_pointer action=noop source=%s region=footer_info "
            "reason=footer hunk_index=-1 hunk_count=%d\n", src,
@@ -3932,8 +3948,8 @@ int host_vc_pointer_click(Host *h, double lx, double ly,
     fflush(stdout);
     return 1;
   }
-  if (row >= 1 && row <= g.page_rows) {
-    line = h->vc.scroll_top + row - 1;
+  if (row >= 0 && row < g.page_rows) {
+    line = h->vc.scroll_top + row;
     if (h->vc.have_result && h->vc.result.ok &&
         host_vc_is_lines_result(&h->vc.result)) {
       const ServiceVcResult *lr = &h->vc.result;

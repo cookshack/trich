@@ -275,6 +275,7 @@ has(/^info vc_request id=v\d+ op=vc ok=1 action=diff has_path=1 mode=head scope=
 // staged-only b.txt change is excluded from equal (still in status).
 has(/^info vc_result id=v\d+ ok=1 action=diff status=ok files=4 file_count=4 commits=0 commit_count=0 lines=\d+ line_count=\d+ hunks=3 hunk_count=3 truncated=0 binary=0 large=0 .* scope=worktree .*source=poll$/, 'equal tree result 4 files 3 hunks')
 has(/^info host_status text="VC: equal  4 files  hunk 1\/3 /, 'equal visible header files/hunks')
+has(/^info host_modeline surface=vc .* label="VC: equal\s+4 files\s+hunk 1\/3\s+lines \d+-\d+ of \d+"/, 'equal modeline label')
 has(/^info host_ui_text kind=vc-footer text="Hunk 1\/3  -[0-9]+,[0-9]+ \+[0-9]+,[0-9]+  open line [0-9]+"/, 'equal footer hunk')
 has(/^info vc_cursor action=down line=\d+ line_count=\d+ hunk_index=0 source=key$/, 'diff line cursor Down')
 has(/^info vc_open_source ok=1 action=open-file path_len=\d+ line=2 hunk_index=0 hunk_count=3 response_ok=1 source=key$/, 'open source a.txt cursor-mapped line')
@@ -290,6 +291,7 @@ has(/^info vc_commit action=previous ok=1 target=head_num num=0 source=key$/, 'w
 has(/^info vc_request id=v\d+ op=vc ok=1 action=show has_path=1 mode= scope=commit has_commit=1 untracked=-1 limit=0 timeout_ms=5000 source=key$/, 'show HEAD request')
 has(/^info vc_result id=v\d+ ok=1 action=show status=ok files=1 file_count=1 .* scope=commit commit_short=[0-9a-f]+ .*source=poll$/, 'show HEAD commit patch result')
 has(/^info host_status text="VC: show [0-9a-f]+  1 files  hunk 1\/1 /, 'show header commit target')
+has(/^info host_modeline surface=vc .* label="VC: show [0-9a-f]+\s+1 files\s+hunk 1\/1\s+lines \d+-\d+ of \d+"/, 'show modeline label')
 has(/^info host_ui_text kind=vc-footer text="Commit [0-9a-f]+  Hunk 1\/1 /, 'show footer commit target')
 has(/^info vc_commit action=previous ok=1 target=head_num num=1 source=key$/, 'HEAD < older HEAD~1')
 has(/^info vc_result id=v\d+ ok=1 action=show status=ok files=4 file_count=4 .* scope=commit /, 'show older commit files')
@@ -312,6 +314,7 @@ has(/^info host_command kind=execute command="vc equal branch" source=key .* ok=
 has(/^info vc_request id=v\d+ op=vc ok=1 action=diff has_path=1 mode=head scope=branch has_commit=0 untracked=0 limit=0 timeout_ms=5000 source=key$/, 'equal branch request')
 has(/^info vc_result id=v\d+ ok=1 action=diff status=ok files=4 file_count=4 .* hunks=3 hunk_count=3 .* scope=branch /, 'equal branch result excludes untracked')
 has(/^info host_status text="VC: equal branch  4 files  hunk 1\/3 /, 'equal branch visible header')
+has(/^info host_modeline surface=vc .* label="VC: equal branch\s+4 files\s+hunk 1\/3\s+lines \d+-\d+ of \d+"/, 'equal branch modeline label')
 has(/^info vc_hunk action=select index=1 count=2 .*log_index=1 .*source=script$/, 'log hunk select commit row')
 has(/^info vc_commit action=open ok=1 index=1 count=2 source=key$/, 'log second commit pick')
 // Show HEAD commit patch hunk is already in the worktree: `a` asks to reverse.

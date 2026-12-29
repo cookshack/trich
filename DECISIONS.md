@@ -612,6 +612,27 @@ mutating source buffers:
 - Coverage: `logic-go/compare_test.go` and
   `host-wayland/tests/236-compare-buffers.sh`.
 
+## Built-in pane title/modeline rule (owner feedback 2026-12-29)
+
+- A built-in/special/buffer view has a single visible title/status source: the
+  pane modeline label. Never draw a duplicate title/header row as content row 0
+  when the pane modeline is already visible.
+- Move whatever info the content title added into the modeline label, and start
+  content at row 0 (footer-only chrome remains at the bottom). This applies to
+  all VC view actions/modes: `equal` (worktree/branch), `diff`, `show`,
+  `status`, `log`/`log one-line`, `annotate`, `branch`, `stash`, `hub`, `prs`,
+  text details/JSON, loading, non-git/error, and timed-out/cancelled states.
+- VC modeline label is `host_vc_modeline_label()` = the prior
+  `host_vc_status_clean(..., include_target=1)` text (action/scope/branch/
+  repo counts/hunk index/lines range/truncated/error/loading). Content body
+  starts immediately below the modeline, with the existing concise footer row
+  reserved only on tall panes.
+- Geometry, pointer hit-testing, scrollbar/page rows, partial-redraw scene
+  hashes (including the modeline row label), and tests must all account for the
+  removed title row. Regression coverage: `host-wayland/tests/138-vc.sh`
+  asserts VC modeline labels and that content row 0 is body/no-hunk (no
+  `region=header`), plus 144/146/234/235 modeline label checks.
+
 ## Open questions
 
 - Q2: **resolved by D16** — Go logic layer, C slice kept as baseline/reference.

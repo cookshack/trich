@@ -437,6 +437,12 @@ has(/^info host_status text="VC: status  3 changed" theme=/, 'status visible cle
 has(/^info host_status text="VC: log one-line  1 commits" theme=/, 'one-line log visible clean')
 has(/^info host_status text="VC: log  1 commits" theme=/, 'full log visible clean')
 has(/^info host_status text="VC: repository  dirty" theme=/, 'info visible clean')
+// VC status/title info is in the pane modeline (no in-content title row).
+has(/^info host_modeline surface=vc .* label="VC: equal\s+2 files\s+hunk 1\/4\s+lines \d+-\d+ of \d+"/, 'equal modeline label')
+has(/^info host_modeline surface=vc .* label="VC: status\s+.*3 changed"/, 'status modeline label')
+has(/^info host_modeline surface=vc .* label="VC: log one-line\s+.*1 commits"/, 'one-line log modeline label')
+has(/^info host_modeline surface=vc .* label="VC: log\s+.*1 commits"/, 'full log modeline label')
+has(/^info host_modeline surface=vc .* label="VC:\s+.*dirty"/, 'info modeline label')
 // Todo 104: one concise footer summary row (no second key-hint row) and no
 // removed key legends in any visible/log render text.
 has(/^info host_ui_text kind=vc-footer text="Hunk 1\/4  -[0-9]+,[0-9]+ \+[0-9]+,[0-9]+  open line [0-9]+"/, 'equal clean footer')
@@ -465,9 +471,13 @@ has(/^info vc_scroll action=top .* source=key$/, 'Home top')
 has(/^info vc_scroll action=bottom .* source=key$/, 'End bottom')
 // Pointer cursor/click hit-testing.
 has(/^info host_cursor kind=pointer .* source=probe /, 'pointer cursor over hunk')
-has(/^info host_cursor kind=default .* source=probe /, 'default cursor over header')
+has(/^info host_cursor kind=default .* source=probe /, 'default cursor over non-hunk first body line')
 has(/^info vc_pointer action=select source=pointer region=body hunk_index=\d+ hunk_count=4 /, 'hunk click select')
-has(/^info vc_pointer action=noop source=pointer region=header reason=header /, 'header click noop')
+// The old in-content VC title row is gone: content row 0 is body line 0
+// (the diff --git header, not inside a hunk), while the pane modeline owns
+// the VC status/title text.
+has(/^info vc_pointer action=noop source=pointer region=body reason=no_hunk /, 'first body line click noop')
+none(/region=header/, 'removed VC in-content title/header region')
 has(/^info vc_pointer action=noop source=pointer region=footer_info reason=footer /, 'footer click noop')
 // Open source via open-file, close/cancel, status/log/info script actions.
 has(/^info vc_open_source ok=1 action=open-file path_len=\d+ line=\d+ hunk_index=\d+ hunk_count=4 response_ok=1 source=key$/, 'vc open source')
@@ -499,6 +509,7 @@ for (const [ key, cmd ] of [
 // Non-git error UX.
 has(/^info vc_result .* ok=0 action=.* status=error .* code=not_repository /, 'non-git result')
 has(/^info host_status text="VC: not a git repository"/, 'non-git visible status')
+has(/^info host_modeline surface=vc .* label="VC: not a git repository"/, 'non-git modeline label')
 // Persistent VC builtin lifecycle ops may mutate seq (open/close/scroll/
 // select); before editor open-source only those lifecycle requests appear,
 // never text apply mutations.
@@ -916,6 +927,7 @@ const loading = lines.findIndex((l, i) => i > bi && i < vr &&
   /^info vc_status active=1 .*in_flight=1 pending=1 have_result=0 .*status=loading /.test(l))
 if (loading < 0) fail('vc loading state not visible before result')
 has(/^info host_status text="VC: loading\.\.\."/, 'loading host_status')
+has(/^info host_modeline surface=vc .* label="VC: loading\.\.\."/, 'loading modeline label')
 const absorbed = lines.findIndex((l, i) => i > bi && i < vr &&
   /^info host_key_empty seq="x" /.test(l))
 if (absorbed < 0) fail('typed key during loading was not absorbed by VC view')

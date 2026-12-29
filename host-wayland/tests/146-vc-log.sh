@@ -169,7 +169,7 @@ const textX0 = px0 + 6 * scale
 const f = (n) => n.toFixed(3)
 const at = (x, y) => f(x) + ' ' + f(y)
 const xHash = (textX0 + (2 + 0.5) * cell) / scale
-const yRow1 = (contentY0 + (1 + 0.5) * lineH) / scale
+const yRow1 = (contentY0 + (0 + 0.5) * lineH) / scale
 const body = [
   'cursor-probe ' + at(xHash, yRow1),
   'click-at ' + at(xHash, yRow1),
@@ -383,6 +383,8 @@ has(/^info vc_result id=v\d+ ok=1 action=log .* commits=7 commit_count=7 .* trun
 has(/^info vc_result id=v\d+ ok=1 action=log .* commits=0 commit_count=0 .* search=1 log_lines=0 limit=0 /, 'no-hit search result')
 // Visible mode/title, count and footer summaries (no key-hint footers).
 has(/^info host_status text="VC: log  55 commits" theme=/, 'full log title/count')
+has(/^info host_modeline surface=vc .* label="VC: log\s+.*55 commits"/, 'full log modeline label')
+has(/^info host_modeline surface=vc .* label="VC: log one-line\s+.*55 commits"/, 'one-line log modeline label')
 has(/^info host_status text="VC: log one-line  55 commits" theme=/, 'one-line log title/count')
 has(/^info host_status text="VC: log  \(search\)  1 commits" theme=/, 'full search title/count')
 has(/^info host_status text="VC: log one-line  \(search\)  1 commits" theme=/, 'one-line search title/count')
