@@ -555,6 +555,7 @@ type contextService struct {
 	supervisor             *supervisorClient
 	containers             map[string]*containerBuffer
 	sessionCatalog         map[string]*codeSessionCatalogEntry
+	sessionCatalogDirty    map[string]bool
 	containerEvents        chan containerEvent
 	runtimeDir             string
 	netEvents              chan []string

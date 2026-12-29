@@ -3,7 +3,6 @@ package logic
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -92,13 +91,6 @@ type indexFile struct {
 
 func (f *indexFile) isBuffer() bool { return f != nil && f.buffer }
 
-type symbolCacheFile struct {
-	Schema          string       `json:"schema"`
-	Version         int          `json:"version"`
-	ProviderVersion string       `json:"provider_version"`
-	Entries         []*indexFile `json:"entries"`
-}
-
 type symbolIndex struct {
 	workAbs   string
 	workCanon string
@@ -115,8 +107,9 @@ type symbolIndex struct {
 	cacheMemory   map[string]*indexFile
 	cacheLoaded   bool
 	cacheOK       bool
-	cacheDirty    bool
-	cacheLastMs   float64
+	cacheDirty     bool
+	cacheDirtyKeys map[string]bool
+	cacheLastMs    float64
 	lastCacheAt   time.Time
 	cacheEnabled  bool
 	cacheRemoved  int
@@ -506,7 +499,7 @@ func (idx *symbolIndex) cacheFilePath() (string, bool) {
 	if !ok || idx.contextKey == "" {
 		return "", false
 	}
-	return filepath.Join(dir, idx.contextKey+".json"), true
+	return filepath.Join(dir, idx.contextKey+".db"), true
 }
 
 func validateCachedFileEntry(ce *indexFile, roots map[string]symbolRoot) *indexFile {
@@ -583,80 +576,16 @@ func (idx *symbolIndex) noteCacheRemoved(n int) {
 }
 
 func (idx *symbolIndex) loadCache(roots []symbolRoot) map[string]*indexFile {
-	out := map[string]*indexFile{}
 	if !idx.cacheEnabled {
-		return out
+		return map[string]*indexFile{}
 	}
 	path, ok := idx.cacheFilePath()
 	if !ok {
-		return out
+		return map[string]*indexFile{}
 	}
-	fi, err := os.Lstat(path)
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			return out
-		}
-		return out
-	}
-	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
-		return out
-	}
-	if fi.Size() > symbolIndexCacheMaxFileBytes {
-		// Stale/oversized regular cache file: remove without following links.
-		if err := os.Remove(path); err == nil {
-			idx.noteCacheRemoved(1)
-		}
-		return out
-	}
-	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW, 0)
-	if err != nil {
-		return out
-	}
-	f := os.NewFile(uintptr(fd), path)
-	data := make([]byte, 0, fi.Size())
-	buf := make([]byte, 32<<10)
-	for {
-		n, rerr := f.Read(buf)
-		if n > 0 {
-			if len(data)+n > symbolIndexCacheMaxFileBytes {
-				_ = f.Close()
-				if err := os.Remove(path); err == nil {
-					idx.noteCacheRemoved(1)
-				}
-				return map[string]*indexFile{}
-			}
-			data = append(data, buf[:n]...)
-		}
-		if rerr != nil {
-			break
-		}
-	}
-	_ = f.Close()
-	var cf symbolCacheFile
-	if err := json.Unmarshal(data, &cf); err != nil {
-		if err := os.Remove(path); err == nil {
-			idx.noteCacheRemoved(1)
-		}
-		return out
-	}
-	if cf.Schema != symbolIndexSchema || cf.Version != symbolIndexCacheVersion ||
-		cf.ProviderVersion != symbolIndexProviderVersion {
-		if err := os.Remove(path); err == nil {
-			idx.noteCacheRemoved(1)
-		}
-		return out
-	}
-	rootsByKey := make(map[string]symbolRoot, len(roots))
-	for _, r := range roots {
-		rootsByKey[symbolIndexRootKey(rootKeyCanon(r))] = r
-	}
-	for _, ent := range cf.Entries {
-		valid := validateCachedFileEntry(ent, rootsByKey)
-		if valid == nil {
-			continue
-		}
-		key := valid.RootKey + "\x00" + valid.RootRelPath
-		out[key] = valid
+	out, _, removed := sqliteSymbolCacheLoad(path, roots)
+	if removed > 0 {
+		idx.noteCacheRemoved(removed)
 	}
 	return out
 }
@@ -672,8 +601,8 @@ func (idx *symbolIndex) writeCache(ctx *symbolQueryCtx) {
 	start := time.Now()
 	idx.mu.Lock()
 	contextKey := idx.contextKey
-	files := make([]*indexFile, 0, len(idx.files))
-	for _, f := range idx.files {
+	files := make(map[string]*indexFile, len(idx.files))
+	for key, f := range idx.files {
 		if f == nil || f.buffer {
 			continue
 		}
@@ -682,33 +611,26 @@ func (idx *symbolIndex) writeCache(ctx *symbolQueryCtx) {
 		cp.RootAlias = ""
 		cp.canonAbs = ""
 		cp.buffer = false
-		files = append(files, &cp)
+		files[key] = &cp
+	}
+	dirty := make(map[string]bool, len(idx.cacheDirtyKeys))
+	for key := range idx.cacheDirtyKeys {
+		dirty[key] = true
 	}
 	idx.mu.Unlock()
-	sort.Slice(files, func(i, j int) bool {
-		if files[i].RootKey != files[j].RootKey {
-			return files[i].RootKey < files[j].RootKey
-		}
-		return files[i].RootRelPath < files[j].RootRelPath
-	})
-	cf := symbolCacheFile{
-		Schema: symbolIndexSchema, Version: symbolIndexCacheVersion,
-		ProviderVersion: symbolIndexProviderVersion, Entries: files,
-	}
-	data, err := json.Marshal(cf)
-	if err != nil || len(data) > symbolIndexCacheMaxFileBytes {
-		return
-	}
 	if ctx != nil {
 		if err := ctxCheckIndex(ctx); err != nil {
 			return
 		}
 	}
-	final := filepath.Join(dir, contextKey+".json")
+	final := filepath.Join(dir, contextKey+".db")
+	if err := sqliteSymbolCacheWrite(final, dirty, files); err != nil {
+		return
+	}
 	// Prune total cache directory budget (64 MiB) deterministically by mtime
-	// ascending then lexical name, keeping the new file bounded. Stale
-	// leftover temp files older than the bounded age are removed safely
-	// (regular files only, never following symlinks).
+	// ascending then lexical name, keeping the new database bounded. Stale
+	// leftover temp/legacy JSON cache files are removed safely (regular files
+	// only, never following symlinks).
 	removed := 0
 	if entries, derr := os.ReadDir(dir); derr == nil {
 		type oldFile struct {
@@ -735,15 +657,27 @@ func (idx *symbolIndex) writeCache(ctx *symbolQueryCtx) {
 				}
 				continue
 			}
-			if strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".json") {
+			if strings.HasPrefix(name, ".") {
+				continue
+			}
+			if strings.HasSuffix(name, ".json") {
+				// Legacy JSON symbol caches are replaced by SQLite caches.
+				fi, serr := os.Lstat(full)
+				if serr == nil && fi.Mode()&os.ModeSymlink == 0 && fi.Mode().IsRegular() &&
+					os.Remove(full) == nil {
+					removed++
+				}
+				continue
+			}
+			if !strings.HasSuffix(name, ".db") && !strings.HasSuffix(name, ".db-journal") {
 				continue
 			}
 			fi, serr := os.Lstat(full)
 			if serr != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
 				continue
 			}
-			if name == contextKey+".json" {
-				total += int64(len(data))
+			if name == contextKey+".db" || name == contextKey+".db-journal" {
+				total += fi.Size()
 				continue
 			}
 			total += fi.Size()
@@ -765,40 +699,12 @@ func (idx *symbolIndex) writeCache(ctx *symbolQueryCtx) {
 			}
 		}
 		idx.noteCacheRemoved(removed)
-		if total > symbolIndexCacheMaxDirBytes {
-			return
-		}
 	}
-	tmp := filepath.Join(dir, "."+contextKey+"-"+strconvItoa(int64(os.Getpid()))+"-"+strconvItoa(time.Now().UnixNano())+".tmp")
-	fd, err := syscall.Open(tmp, syscall.O_WRONLY|syscall.O_CREAT|syscall.O_EXCL|syscall.O_NOFOLLOW, 0600)
-	if err != nil {
-		return
-	}
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmp)
-		}
-	}()
-	f := os.NewFile(uintptr(fd), tmp)
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		return
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return
-	}
-	if err := f.Close(); err != nil {
-		return
-	}
-	_ = os.Chmod(tmp, 0600)
-	if err := os.Rename(tmp, final); err != nil {
-		return
-	}
-	cleanup = false
 	idx.mu.Lock()
-	idx.cacheDirty = false
+	for key := range dirty {
+		delete(idx.cacheDirtyKeys, key)
+	}
+	idx.cacheDirty = len(idx.cacheDirtyKeys) > 0
 	idx.cacheLastMs = float64(time.Since(start).Microseconds()) / 1000.0
 	idx.lastCacheAt = time.Now()
 	idx.mu.Unlock()
@@ -1102,9 +1008,32 @@ func (idx *symbolIndex) syncDiskLocked(ctx *symbolQueryCtx) error {
 			}
 		}
 	}
+	dirtyKeys := map[string]bool{}
+	for key, ent := range newFiles {
+		if existing[key] != ent {
+			dirtyKeys[key] = true
+		}
+	}
+	for key := range existing {
+		if _, ok := newFiles[key]; !ok {
+			dirtyKeys[key] = true
+		}
+	}
 	idx.mu.Lock()
 	initial := !idx.built
 	if changed || initial || rootsChanged {
+		if rootsChanged {
+			idx.cacheDirtyKeys = map[string]bool{}
+			for key := range newFiles {
+				dirtyKeys[key] = true
+			}
+		}
+		if idx.cacheDirtyKeys == nil {
+			idx.cacheDirtyKeys = map[string]bool{}
+		}
+		for key := range dirtyKeys {
+			idx.cacheDirtyKeys[key] = true
+		}
 		idx.files = newFiles
 		idx.revision++
 		idx.built = true

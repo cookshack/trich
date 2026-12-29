@@ -1501,7 +1501,7 @@ async function main() {
           row.buffer_id === 'alpha-buf' && row.adapter_id === alphaAdapter &&
           row.title === 'Alpha',
           'closed alpha list row mismatch: ' + JSON.stringify(listed.sessions).slice(0, 600))
-        const catalogPath = Path.join(root, 'code-sessions-catalog.json')
+        const catalogPath = Path.join(root, 'code-sessions-catalog.sqlite')
         const catalogText = Fs.readFileSync(catalogPath, 'utf8')
 
         assertNoSecrets(catalogText, secrets.concat([ urlAlpha, urlBeta, 'fake-container' ]),

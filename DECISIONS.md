@@ -926,3 +926,9 @@ Short transcripts still float the prompt directly under the content.
 ## Closed history rows inside a live Code buffer (2026-12-29)
 
 - A `-` history row can belong to a per-buffer container that is already open for another session. Attaching such a row no longer returns `session_busy`: the service reuses the live container adapter, fetches/replays that session into a new view (or focuses it if already open), clears the catalog closed flag, and never starts a second container. `-` means the session is not open as a view, not that its buffer container is stopped.
+
+## SQLite for service caches/catalog and in-process mount candidates (2026-12-29)
+
+- With the cgo `libsqlite3` wrapper already linked into both Go binaries, internal mutable service state uses SQLite where whole-file JSON rewriting was slower/wasteful: the per-context symbol index cache is now `<context>.db` with schema/version/provider metadata and one row per source file, flushed by dirty-key upserts/deletes (legacy `.json` caches are discarded); the closed Code session catalog is now `code-sessions-catalog.sqlite` with per-session row upserts/deletes and a one-time read/migration of legacy `code-sessions-catalog.json`. Both keep owned 0600 regular-file checks, no-symlink checks, sidecar-free journaling, bounded transactions, and `CGO_ENABLED=0` compile stubs.
+- The service resolves Code mount candidates in-process in Go (matching the frozen `trich-mounts` candidate contract), avoiding a Node helper spawn on Code mounts menus, container create, and restored container attach. `trich-mounts` remains the standalone parity oracle/CLI.
+- The Node profile/global JSON store decision is unchanged: `profile.json`/`global.json` remain the cross-language contract; converting it to SQLite is a separate contract migration, not a hot-path requirement. `trich-opencode.mjs` remains the container supervisor for now; further Go porting of its ensure/resume paths is a separate lifecycle rewrite.

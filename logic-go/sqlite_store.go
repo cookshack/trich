@@ -43,6 +43,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 	"unsafe"
 )
@@ -135,6 +136,10 @@ func (s *sqliteStore) queryScalarText(sqlText string, bind ...string) (string, b
 }
 
 func (s *sqliteStore) queryRows(sqlText string) ([]map[string]string, error) {
+	return s.queryRowsBind(sqlText)
+}
+
+func (s *sqliteStore) queryRowsBind(sqlText string, bind ...string) ([]map[string]string, error) {
 	csql := C.CString(sqlText)
 	defer C.free(unsafe.Pointer(csql))
 	var stmt *C.sqlite3_stmt
@@ -142,6 +147,14 @@ func (s *sqliteStore) queryRows(sqlText string) ([]map[string]string, error) {
 		return nil, fmt.Errorf("prepare failed")
 	}
 	defer C.sqlite3_finalize(stmt)
+	for i, arg := range bind {
+		ca := C.CString(arg)
+		rc := C.trich_bind_text(stmt, C.int(i+1), ca)
+		C.free(unsafe.Pointer(ca))
+		if rc != C.SQLITE_OK {
+			return nil, fmt.Errorf("bind failed")
+		}
+	}
 	ncols := int(C.sqlite3_column_count(stmt))
 	names := make([]string, ncols)
 	for i := 0; i < ncols; i++ {
@@ -173,6 +186,62 @@ func (s *sqliteStore) queryRows(sqlText string) ([]map[string]string, error) {
 		out = append(out, row)
 	}
 	return out, nil
+}
+
+func (s *sqliteStore) execSQL(sqlText string, bind ...string) error {
+	if s == nil || s.db == nil {
+		return fmt.Errorf("store closed")
+	}
+	csql := C.CString(sqlText)
+	defer C.free(unsafe.Pointer(csql))
+	var stmt *C.sqlite3_stmt
+	if rc := C.sqlite3_prepare_v2(s.db, csql, -1, &stmt, nil); rc != C.SQLITE_OK {
+		return fmt.Errorf("prepare failed")
+	}
+	defer C.sqlite3_finalize(stmt)
+	for i, arg := range bind {
+		ca := C.CString(arg)
+		rc := C.trich_bind_text(stmt, C.int(i+1), ca)
+		C.free(unsafe.Pointer(ca))
+		if rc != C.SQLITE_OK {
+			return fmt.Errorf("bind failed")
+		}
+	}
+	for {
+		rc := C.sqlite3_step(stmt)
+		if rc == C.SQLITE_DONE {
+			return nil
+		}
+		if rc == C.SQLITE_ROW {
+			continue
+		}
+		return fmt.Errorf("step failed")
+	}
+}
+
+func (s *sqliteStore) queryScalarTextBind(sqlText string, bind ...string) (string, bool, error) {
+	rows, err := s.queryRowsBind(sqlText, bind...)
+	if err != nil {
+		return "", false, err
+	}
+	if len(rows) == 0 {
+		return "", false, nil
+	}
+	for _, v := range rows[0] {
+		return v, true, nil
+	}
+	return "", false, nil
+}
+
+func withSQLiteTx(s *sqliteStore, fn func(*sqliteStore) error) error {
+	if err := s.execSQL("BEGIN IMMEDIATE"); err != nil {
+		return err
+	}
+	if err := fn(s); err != nil {
+		_ = s.execSQL("ROLLBACK")
+		return err
+	}
+	return s.execSQL("COMMIT")
 }
 
 func (s *sqliteStore) tableColumns(table string) map[string]bool {
@@ -431,6 +500,7 @@ func (s *contextService) refreshSessionHistory() {
 		prev := s.sessionCatalog[clean.SessionID]
 		if prev == nil || !catalogMetaEqual(prev, clean) {
 			s.sessionCatalog[clean.SessionID] = clean
+			s.markSessionCatalogDirty(clean.SessionID)
 			changed = true
 		}
 	}
@@ -671,6 +741,60 @@ func catalogMetaEqual(a, b *codeSessionCatalogEntry) bool {
 		a.Status == b.Status && a.CreatedAt == b.CreatedAt &&
 		a.UpdatedAt == b.UpdatedAt && a.Closed == b.Closed &&
 		len(a.Mounts) == len(b.Mounts) && len(a.MountRefs) == len(b.MountRefs)
+}
+
+// openOwnedSQLite opens/creates an owned regular SQLite file (0600, no
+// symlinks, current user) for internal caches/catalogs. It does not merge
+// arbitrary paths; callers validate parent directory safety.
+func openOwnedSQLite(path string, create bool) (*sqliteStore, error) {
+	path = strings.TrimSpace(path)
+	if path == "" || servicePathHasControl(path) || len(path) > 4096 {
+		return nil, fmt.Errorf("invalid store path")
+	}
+	fi, err := os.Lstat(path)
+	if err != nil {
+		if !os.IsNotExist(err) || !create {
+			return nil, fmt.Errorf("store not accessible")
+		}
+		f, cerr := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+		if cerr != nil {
+			if os.IsExist(cerr) {
+				// Another process created it first; re-validate below.
+				fi, err = os.Lstat(path)
+			} else {
+				return nil, fmt.Errorf("cannot create store")
+			}
+		} else {
+			_ = f.Chmod(0o600)
+			_ = f.Close()
+			fi, err = os.Lstat(path)
+		}
+	}
+	if err != nil || fi == nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("store is not a regular file")
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
+		return nil, fmt.Errorf("store is not owned by current user")
+	}
+	if fi.Mode().Perm()&0o077 != 0 || fi.Mode().Perm()&0o7000 != 0 {
+		return nil, fmt.Errorf("store has unsafe mode")
+	}
+	db, err := openSQLiteStoreCreate(path)
+	if err != nil {
+		return nil, err
+	}
+	// Cache/catalog writes are bounded and modify one owner process; keep
+	// sidecar-free journaling and durable commits.
+	_ = db.execSQL("PRAGMA journal_mode=DELETE")
+	_ = db.execSQL("PRAGMA synchronous=FULL")
+	_ = db.execSQL("PRAGMA busy_timeout=1000")
+	if after, aerr := os.Lstat(path); aerr != nil || after.Mode()&os.ModeSymlink != 0 ||
+		!after.Mode().IsRegular() || after.Mode().Perm()&0o077 != 0 ||
+		!os.SameFile(fi, after) {
+		db.close()
+		return nil, fmt.Errorf("store changed or unsafe")
+	}
+	return db, nil
 }
 
 func openSQLiteStoreCreate(path string) (*sqliteStore, error) {

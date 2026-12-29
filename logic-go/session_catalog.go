@@ -2,7 +2,6 @@ package logic
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -55,15 +54,25 @@ func (s *contextService) sessionCatalogPath() string {
 		return ""
 	}
 	if strings.TrimSpace(s.runtimeDir) != "" {
-		return filepath.Join(s.runtimeDir, "code-sessions-catalog.json")
+		return filepath.Join(s.runtimeDir, "code-sessions-catalog.sqlite")
 	}
 	// stdio/embedded runs without a socket runtime dir keep the catalog next
 	// to the restore file when one is configured (same per-context directory,
 	// same 0600/no-secret rules), otherwise the catalog is in-memory only.
 	if rp := strings.TrimSpace(s.restorePath); rp != "" {
-		return filepath.Join(filepath.Dir(rp), "code-sessions-catalog.json")
+		return filepath.Join(filepath.Dir(rp), "code-sessions-catalog.sqlite")
 	}
 	return ""
+}
+
+func (s *contextService) markSessionCatalogDirty(sessionID string) {
+	if s == nil || sessionID == "" {
+		return
+	}
+	if s.sessionCatalogDirty == nil {
+		s.sessionCatalogDirty = map[string]bool{}
+	}
+	s.sessionCatalogDirty[sessionID] = true
 }
 
 // ensureSessionCatalogLoaded loads the catalog lazily once the runtime dir is
@@ -78,11 +87,18 @@ func (s *contextService) ensureSessionCatalogLoaded() {
 	if path == "" {
 		return
 	}
-	fi, err := os.Lstat(path)
+	if entries, ok := sessionCatalogSQLiteLoad(path); ok {
+		s.sessionCatalog = entries
+		return
+	}
+	// One-time migration read of the legacy v1 JSON catalog. Existing entries
+	// are marked dirty so the next save persists them into SQLite.
+	legacyPath := strings.TrimSuffix(path, ".sqlite") + ".json"
+	fi, err := os.Lstat(legacyPath)
 	if err != nil || !fi.Mode().IsRegular() || fi.Size() > 4*1024*1024 {
 		return
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(legacyPath)
 	if err != nil {
 		return
 	}
@@ -98,6 +114,7 @@ func (s *contextService) ensureSessionCatalogLoaded() {
 			continue
 		}
 		s.sessionCatalog[e.SessionID] = sanitizeCatalogEntry(e)
+		s.markSessionCatalogDirty(e.SessionID)
 	}
 }
 
@@ -152,34 +169,21 @@ func (s *contextService) saveSessionCatalog() {
 	if path == "" || s.sessionCatalog == nil {
 		return
 	}
+	if len(s.sessionCatalogDirty) == 0 {
+		return
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return
 	}
-	payload := codeSessionCatalogFile{
-		Schema:  "trich-code-session-catalog/v1",
-		Entries: s.sessionCatalog,
+	dirty := make(map[string]bool, len(s.sessionCatalogDirty))
+	for sid := range s.sessionCatalogDirty {
+		dirty[sid] = true
 	}
-	data, err := json.MarshalIndent(payload, "", "  ")
-	if err != nil {
+	if err := sessionCatalogSQLiteSave(path, dirty, s.sessionCatalog); err != nil {
 		return
 	}
-	tmp := fmt.Sprintf("%s.tmp.%d", path, os.Getpid())
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return
-	}
-	_, werr := f.Write(append(data, '\n'))
-	if werr == nil {
-		_ = f.Sync()
-	}
-	cerr := f.Close()
-	if werr != nil || cerr != nil {
-		_ = os.Remove(tmp)
-		return
-	}
-	_ = os.Chmod(tmp, 0o600)
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	for sid := range dirty {
+		delete(s.sessionCatalogDirty, sid)
 	}
 }
 
@@ -213,6 +217,7 @@ func (s *contextService) catalogPut(entry *codeSessionCatalogEntry) {
 	}
 	clean := sanitizeCatalogEntry(entry)
 	s.sessionCatalog[clean.SessionID] = clean
+	s.markSessionCatalogDirty(clean.SessionID)
 	s.saveSessionCatalog()
 }
 
@@ -229,11 +234,13 @@ func (s *contextService) catalogRemove(sessionIDs ...string) bool {
 		if _, ok := s.sessionCatalog[sid]; ok {
 			delete(s.sessionCatalog, sid)
 			removed = true
+			s.markSessionCatalogDirty(sid)
 		}
 		for id, e := range s.sessionCatalog {
 			if e != nil && e.ParentID == sid {
 				delete(s.sessionCatalog, id)
 				removed = true
+				s.markSessionCatalogDirty(id)
 			}
 		}
 	}
@@ -305,6 +312,7 @@ func (s *contextService) recordContainerBufferClosed(entry *containerBuffer) {
 				}
 			}
 			s.sessionCatalog[ce.SessionID] = sanitizeCatalogEntry(ce)
+			s.markSessionCatalogDirty(ce.SessionID)
 			changed = true
 		}
 	}
@@ -352,6 +360,7 @@ func (s *contextService) recordContainerSession(entry *containerBuffer, sid, tit
 		}
 	}
 	s.sessionCatalog[sid] = sanitizeCatalogEntry(ce)
+	s.markSessionCatalogDirty(sid)
 	s.saveSessionCatalog()
 }
 

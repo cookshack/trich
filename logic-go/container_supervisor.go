@@ -760,6 +760,11 @@ func (c *supervisorClient) listMountCandidates(parent context.Context, workAbs s
 		}
 		return cands, nil
 	}
+	// Production candidates are pure filesystem work; resolve them in-process
+	// instead of spawning Node (trich-mounts) or the supervisor CLI.
+	if c != nil {
+		return nativeMountCandidates(workAbs, c.cfg.mountsExtra)
+	}
 	helper, herr := c.resolveMountsHelper()
 	if herr != "" {
 		return nil, newSupervisorError("supervisor_unavailable", herr)

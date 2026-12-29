@@ -841,9 +841,11 @@ Index limits (`max_files`/`max_symbols`/64 MiB estimate/16 MiB file/64 MiB
 dir cache) and the v1 language scope remain contract-fixed in `SYMBOLS.md`
 §5/§6 (no unapproved overrides); provider-tier disable covers the approved
 index/tags/fallback enable/disable knob. Cache stale/prune/cleanup behavior:
-corrupt/version-mismatched/oversized regular cache files are removed safely
-(no symlink follow), stale temp files (>1 h) and over-budget LRU context files
-are pruned deterministically, deleted/renamed entries are pruned from the
+per-context SQLite cache DBs (`<context>.db`, meta + per-file rows, incremental
+upserts/deletes) replace the legacy whole-file JSON cache; corrupt/version-
+mismatched/oversized regular cache files and legacy `.json` caches are removed
+safely (no symlink follow), stale temp files (>1 h) and over-budget LRU context
+files are pruned deterministically, deleted/renamed entries are pruned from the
 index and next cache write. `lifecycle action:"status"` exposes additive safe
 `symbol_index:{active,revision,files,symbols,bytes_scanned,truncated,
 cache_enabled,cache_warm,cache_removed,skipped?}` counts only — no absolute
@@ -1610,8 +1612,9 @@ structured errors. `lifecycle status` exposes per-adapter sanitized diagnostics
 userinfo/raw secrets redacted; covered by `opencode-session-scope-check.mjs`.
 Closed-session
 history adds read-only `code-session action:"list"` plus a non-secret
-`code-sessions-catalog.json` (schema `trich-code-session-catalog/v1`, next to the
-runtime/restore file) that lets `attach` restart a stopped per-buffer container
+`code-sessions-catalog.sqlite` (schema `trich-code-session-catalog/v1`, next to
+the runtime/restore file; legacy `code-sessions-catalog.json` is read once and
+migrated on next write) that lets `attach` restart a stopped per-buffer container
 and replay the session and lets `delete` follow bred's ensure→delete→stop flow
 when the container was closed; covered by `per-buffer-container-check.mjs` and
 `code-session-check.mjs`.
@@ -1666,7 +1669,9 @@ manifest adapters remain the explicit manual/test fallback and keep precedence.
   `{ok, work, candidates:[{path,label,ro,value}], defaults:[paths]}` plus
   additive `create_mode` (`container`|`static`|`unavailable`) and `container`
   boolean so hosts know whether a create will use the per-buffer container
-  path. `value` and `ro` come from `trich-mounts`/`trich-opencode` metadata
+  path. `value` and `ro` come from the service's in-process Go mount candidate
+  resolver (matching `trich-mounts`; no Node helper spawn) and
+  `trich-opencode` metadata
   (missing `value` defaults to 1); the default selection is candidates with
   `value != 0` excluding the workspace. The op is bounded, read-only, and
   performs no state mutation; logs stay bounded and do not include candidate

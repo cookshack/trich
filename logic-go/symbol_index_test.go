@@ -521,14 +521,14 @@ func TestSymbolIndexCacheWarmAndCorruption(t *testing.T) {
 	if strings.Contains(string(data), "CACHE_SECRET") {
 		t.Fatalf("cache leaked source comment/string secret")
 	}
-	var cf symbolCacheFile
-	if err := json.Unmarshal(data, &cf); err != nil {
-		t.Fatalf("cache JSON invalid: %v", err)
+	schema, version, provider, entries, rerr := symbolCacheTestRead(cpath)
+	if rerr != nil {
+		t.Fatalf("cache sqlite invalid: %v", rerr)
 	}
-	if cf.Schema != "trich-symbol-cache" || cf.Version != 1 || len(cf.Entries) == 0 {
-		t.Fatalf("cache schema/entries = %+v", cf)
+	if schema != "trich-symbol-cache" || version != "1" || provider != symbolIndexProviderVersion || len(entries) == 0 {
+		t.Fatalf("cache schema/entries = schema=%q version=%q provider=%q n=%d", schema, version, provider, len(entries))
 	}
-	for _, ent := range cf.Entries {
+	for _, ent := range entries {
 		if len(ent.RootKey) != 16 || strings.HasPrefix(ent.Path, "/") || strings.Contains(ent.RootKey, "/") {
 			t.Fatalf("cache entry unsafe: %+v", ent)
 		}
@@ -561,7 +561,7 @@ func TestSymbolIndexCacheWarmAndCorruption(t *testing.T) {
 		t.Fatalf("corrupt cache cold rebuild = %v", r)
 	}
 	// Version mismatch -> discard and rebuild cold.
-	if err := os.WriteFile(cpath, []byte(`{"schema":"trich-symbol-cache","version":99,"provider_version":"x","entries":[]}`), 0600); err != nil {
+	if err := symbolCacheTestSetVersion(cpath, "99"); err != nil {
 		t.Fatal(err)
 	}
 	svc4, ioc4 := symbolTestService(t, work, "edit", []string{gvmLibs}, nil)
@@ -572,14 +572,10 @@ func TestSymbolIndexCacheWarmAndCorruption(t *testing.T) {
 	if r["status"] != "ok" || candidateList(t, r)[0]["line"].(float64) != 1 {
 		t.Fatalf("version mismatch rebuild = %v", r)
 	}
-	data, err = os.ReadFile(cpath)
-	if err != nil {
-		t.Fatalf("version mismatch rebuilt cache missing: %v", err)
-	}
-	var cf4 symbolCacheFile
-	if err := json.Unmarshal(data, &cf4); err != nil || cf4.Version != 1 ||
-		cf4.Schema != "trich-symbol-cache" || len(cf4.Entries) == 0 {
-		t.Fatalf("version mismatch did not discard/replace cache: %v %+v", err, cf4)
+	schema, version, provider, entries, rerr = symbolCacheTestRead(cpath)
+	if rerr != nil || version != "1" || schema != "trich-symbol-cache" ||
+		provider != symbolIndexProviderVersion || len(entries) == 0 {
+		t.Fatalf("version mismatch did not discard/replace cache: %v schema=%q version=%q n=%d", rerr, schema, version, len(entries))
 	}
 }
 
@@ -682,8 +678,8 @@ func TestSymbolIndexCacheDisabledCleanupAndLifecycle(t *testing.T) {
 	}
 	_ = os.Remove(oldTmp)
 	cacheDirPath := filepath.Dir(cpath)
-	padOld := filepath.Join(cacheDirPath, "old-aaaa.json")
-	padNew := filepath.Join(cacheDirPath, "old-bbbb.json")
+	padOld := filepath.Join(cacheDirPath, "old-aaaa.db")
+	padNew := filepath.Join(cacheDirPath, "old-bbbb.db")
 	for name, age := range map[string]time.Duration{padOld: 4 * time.Hour, padNew: 2 * time.Hour} {
 		f, ferr := os.Create(name)
 		if ferr != nil {

@@ -642,19 +642,24 @@ async function main() {
       const symbolsCache = Path.join(perfCacheDir, 'trich', 'symbols')
       const cacheEntries = Fs.readdirSync(symbolsCache)
 
-      check(cacheEntries.some(n => n.endsWith('.json')), 'cache file missing after first service')
+      check(cacheEntries.some(n => n.endsWith('.db')), 'cache file missing after first service')
       check((Fs.statSync(symbolsCache).mode & 0o777) === 0o700, 'cache dir mode not 0700')
-      const cacheFile = Path.join(symbolsCache, cacheEntries.find(n => n.endsWith('.json')))
+      const cacheFile = Path.join(symbolsCache, cacheEntries.find(n => n.endsWith('.db')))
 
       check((Fs.statSync(cacheFile).mode & 0o777) === 0o600, 'cache file mode not 0600')
       const cacheRaw = Fs.readFileSync(cacheFile, 'utf8')
-      const cacheJson = JSON.parse(cacheRaw)
+      check(cacheRaw.startsWith('SQLite format 3'), 'cache file is not SQLite')
+      const { DatabaseSync } = await import('node:sqlite')
+      const cacheDb = new DatabaseSync(cacheFile, { readOnly: true })
+      const cacheMeta = Object.fromEntries(cacheDb.prepare('SELECT key, value FROM meta').all().map(r => [ r.key, r.value ]))
+      const cacheEntriesRows = cacheDb.prepare('SELECT entry FROM files').all().map(r => JSON.parse(r.entry))
+      cacheDb.close()
 
-      check(cacheJson.schema === 'trich-symbol-cache' && cacheJson.version === 1 &&
-            cacheJson.provider_version && Array.isArray(cacheJson.entries) && cacheJson.entries.length > 0,
+      check(cacheMeta.schema === 'trich-symbol-cache' && cacheMeta.version === '1' &&
+            cacheMeta.provider_version && cacheEntriesRows.length > 0,
             'cache schema/version malformed')
       check(!cacheRaw.includes(root) && !cacheRaw.includes('SYMBOL_SECRET'), 'cache leaked absolute path/secret')
-      for (const ent of cacheJson.entries) {
+      for (const ent of cacheEntriesRows) {
         check(/^[0-9a-f]{16}$/.test(ent.root_key) && !ent.path.startsWith('/') &&
               typeof ent.content_sha256 === 'string' && ent.content_sha256.length === 64,
               'cache entry unsafe: ' + JSON.stringify(ent).slice(0, 120))
@@ -686,11 +691,15 @@ async function main() {
         const r = await p3.request({ id: 'perf-corrupt', op: 'definition', base: 'workspace', symbol: `fn_${fileCount - 1}`, path: 'src/d0/f0.c' }, 15000)
 
         check(r.ok === true && r.status === 'ok', 'corrupt cache rebuild failed')
-        const rebuilt = JSON.parse(Fs.readFileSync(cacheFile, 'utf8'))
-
-        check(rebuilt.schema === 'trich-symbol-cache' && rebuilt.version === 1 &&
-              !Fs.readFileSync(cacheFile, 'utf8').includes('broken cache'),
+        const rebuiltRaw = Fs.readFileSync(cacheFile, 'utf8')
+        check(rebuiltRaw.startsWith('SQLite format 3') && !rebuiltRaw.includes('broken cache'),
               'corrupt cache not replaced on rebuild')
+        const rebuiltDb = new DatabaseSync(cacheFile, { readOnly: true })
+        const rebuiltMeta = Object.fromEntries(rebuiltDb.prepare('SELECT key, value FROM meta').all().map(r => [ r.key, r.value ]))
+        const rebuiltCount = rebuiltDb.prepare('SELECT COUNT(*) AS n FROM files').get().n
+        rebuiltDb.close()
+        check(rebuiltMeta.schema === 'trich-symbol-cache' && rebuiltMeta.version === '1' && rebuiltCount > 0,
+              'corrupt cache rebuild schema malformed')
       }
       finally {
         await quitCleanly(p3, 'perf3')
