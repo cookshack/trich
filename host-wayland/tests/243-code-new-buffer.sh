@@ -143,7 +143,8 @@ if (!/active_kind=builtin active_title="New Code Session"/.test(step(13).line))
   fail('third draft not focused: ' + step(13).line)
 one(step(13).prompts, /kind=code-new .*text="" event=open$/, 'new draft starts empty')
 // Agent/thinking controls on the draft modeline update its service draft state.
-one(step(14).reqs, /op=builtin .*"action":"update".*"thinking":"zen"/, 'thinking control update')
+// Drafts default to mid, so one click cycles mid -> full.
+one(step(14).reqs, /op=builtin .*"action":"update".*"thinking":"full"/, 'thinking control update mid->full')
 one(step(15).prompts, /kind=code-agent-picker .*event=open$/, 'agent control picker open')
 one(step(17).results, /kind=code-agent-picker action=submit agent=build ok=1/, 'agent picker submit build')
 one(step(17).reqs, /op=builtin .*"action":"update".*"agent":"build"/, 'agent control update')
@@ -179,8 +180,14 @@ const drafts = cns.map(e => e.builtin.draft).sort()
 if (drafts[0] !== 'alpha draftmore' || drafts[1] !== 'beta draft' ||
     drafts[2] !== 'third draft')
   fail('draft texts mismatch: ' + JSON.stringify(drafts))
+const alphaDraft = cns.find(e => e.builtin.draft === 'alpha draftmore')
+const betaDraft = cns.find(e => e.builtin.draft === 'beta draft')
 const third = cns.find(e => e.builtin.draft === 'third draft')
-if (!third || third.builtin.agent !== 'build' || third.builtin.thinking !== 'zen')
+if (!alphaDraft || alphaDraft.builtin.thinking !== 'mid')
+  fail('alpha draft default thinking mismatch: ' + JSON.stringify(alphaDraft))
+if (!betaDraft || betaDraft.builtin.thinking !== 'mid')
+  fail('beta draft default thinking mismatch: ' + JSON.stringify(betaDraft))
+if (!third || third.builtin.agent !== 'build' || third.builtin.thinking !== 'full')
   fail('third draft agent/thinking state mismatch: ' + JSON.stringify(third))
 const dirs = cns.map(e => Fs.realpathSync(e.current_dir)).sort()
 if (dirs.filter(d => d === alpha).length !== 2 || dirs.filter(d => d === beta).length !== 1)
@@ -240,7 +247,7 @@ for (const e of cns) {
 }
 if (!a || !b || !c) { console.error('restored draft ids mismatch'); process.exit(1) }
 const third = cns.find(e => e.id === c)
-if (!third || third.builtin.agent !== 'build' || third.builtin.thinking !== 'zen') {
+if (!third || third.builtin.agent !== 'build' || third.builtin.thinking !== 'full') {
   console.error('restored third draft agent/thinking mismatch'); process.exit(1)
 }
 process.stdout.write(a + ' ' + b + ' ' + c)
@@ -344,7 +351,7 @@ if (!/active_kind=builtin active_title="New Code Session"/.test(step(12).line))
   fail('restored third draft not focused: ' + step(12).line)
 one(step(12).prompts, /kind=code-new .*text="third draft" event=open$/, 'restored third draft text')
 one(step(13).reqs, /op=code-session .*"action":"create","title":"third draft","agent":"build"/, 'third submit create agent=build')
-one(step(13).reqs, /op=code-config .*fields="action":"thinking".*"mode":"zen"/, 'third submit thinking zen')
+one(step(13).reqs, /op=code-config .*fields="action":"thinking".*"mode":"full"/, 'third submit thinking full')
 one(step(13).reqs, /op=close-buffer .*"view":"view-[0-9]+"/, 'third draft consumed')
 // Enter icon on the draft prompt has a hand cursor and submits on click.
 one(step(14).reqs, /op=pane .*"action":"max"/, 'maximize pane before enter click')

@@ -7442,8 +7442,8 @@ pane like Search/Dir instead of a host modal overlay. Its visible modeline
 title is its target directory (home-shortened like Code buffers) with the
 robot/agent icon, and its right-side modeline controls expose the draft agent
 (click opens the agent picker; chosen agent is stored per draft and used on
-create) and thinking mode icon (click cycles mid/full/zen; stored per draft,
-persisted, and applied to the created Code session). The prompt area shows the
+create) and thinking mode icon (click cycles mid/full/zen; new drafts start in
+mid, stored per draft, persisted, and applied to the created Code session). The prompt area shows the
 model that will be used right-aligned with a Bred-style `↵` enter icon
 (`code_new_prompt_meta` log); regular Code `code-prompt`/`code-steer` prompt
 panels show the same right-aligned model + `↵` in their header

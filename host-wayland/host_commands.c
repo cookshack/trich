@@ -1465,7 +1465,7 @@ int host_code_new_thinking_mode_for_entry(const Host *h,
   if (h && e && e->id && h->code_new_view[0] &&
       strcmp(h->code_new_view, e->id) == 0 && h->code_new_editing)
     return h->code_new_thinking_mode;
-  return 1;
+  return 0;
 }
 
 void host_code_new_entry_agent(const Host *h, const ServiceViewEntry *e,

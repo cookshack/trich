@@ -586,7 +586,8 @@ Search/Dir:
   candidates on restore; no candidate list/secrets are persisted or logged.
   The draft's pane modeline title is its home-short directory with the
   robot/agent icon, plus agent/thinking controls on the right (agent opens the
-  agent picker; thinking cycles mid/full/zen and applies on create). The draft
+  agent picker; thinking cycles mid/full/zen, new drafts start in mid, and the
+  chosen mode applies on create). The draft
   prompt and regular Code prompt panels show the model that will be used
   right-aligned with a Bred-style `↵` enter icon; the icon has a pointer hover
   cursor and clicking it submits that prompt/draft. Clicking the model label in

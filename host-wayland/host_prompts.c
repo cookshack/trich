@@ -11047,7 +11047,9 @@ static void host_code_new_load_view(Host *h, const ServiceViewEntry *e,
     snprintf(agent, sizeof(agent), "%s", host_code_new_session_agent(h));
   host_code_new_entry_model(h, e, provider, sizeof(provider), model,
                             sizeof(model), variant, sizeof(variant));
-  default_thinking = 1;
+  // Host thinking mode indices are 0=mid, 1=full, 2=zen; new drafts
+  // start at mid (Bred's default), not full.
+  default_thinking = 0;
   thinking_mode = e->builtin_thinking && e->builtin_thinking[0]
                       ? host_code_new_thinking_from_name(e->builtin_thinking)
                       : default_thinking;
@@ -11258,7 +11260,7 @@ static void host_code_new_set_open_state(Host *h, const char *view_id,
   h->host_prompt_mounts_initial_prompt = initial_prompt ? 1 : 0;
   snprintf(h->code_new_agent, sizeof(h->code_new_agent), "%s",
            host_code_new_session_agent(h));
-  h->code_new_thinking_mode = 1;
+  h->code_new_thinking_mode = 0;
   snprintf(h->code_new_provider, sizeof(h->code_new_provider), "%s",
            h->code_default_provider);
   snprintf(h->code_new_model, sizeof(h->code_new_model), "%s",
