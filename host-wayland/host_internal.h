@@ -2142,6 +2142,16 @@ typedef struct {
   int has_anchor;
 } HostVisualSelection;
 
+#define HOST_QUESTION_UI_MAX_FIELDS 8
+#define HOST_QUESTION_UI_MAX_OPTIONS 16
+#define HOST_QUESTION_UI_CUSTOM_CAP 512
+#define HOST_QROW_TITLE 0
+#define HOST_QROW_HEADER 1
+#define HOST_QROW_TEXT 2
+#define HOST_QROW_OPTION 3
+#define HOST_QROW_CUSTOM 4
+#define HOST_QROW_ACTIONS 5
+
 struct Host {
   Options opt;
   char launch_cwd[4096];
@@ -2437,6 +2447,21 @@ struct Host {
   /* Pending save-as target held across the overwrite confirm prompt. */
   char host_save_as_path[2048];
   ServiceQuestion host_prompt_question;
+  /* Bred-style inline Code question form state (host/window-local; answers
+   * still go through service `code-question`). Keyed by view/form id; custom
+   * text/selections are never persisted or logged verbatim. */
+  int host_question_ui_active;
+  char host_question_ui_view[96];
+  char host_question_ui_form[160];
+  char host_question_ui_session[160];
+  int host_question_ui_n_fields;
+  int host_question_ui_n_options[HOST_QUESTION_UI_MAX_FIELDS];
+  int host_question_ui_selected[HOST_QUESTION_UI_MAX_FIELDS]
+                               [HOST_QUESTION_UI_MAX_OPTIONS];
+  char host_question_ui_custom[HOST_QUESTION_UI_MAX_FIELDS]
+                              [HOST_QUESTION_UI_CUSTOM_CAP];
+  int host_question_ui_custom_focus;
+  size_t host_question_ui_custom_cursor;
   /* Host file/dir prompt workspace suggestions, completion cycle and bounded
    * in-memory session recents (window UI only; never persisted or context
    * state). */
@@ -4252,6 +4277,26 @@ int host_service_revert_action(Host *h, const char *source);
 int host_open_session_picker(Host *h);
 int host_open_attention_overlay(Host *h);
 void host_prompt_open_question(Host *h, const ServiceViewEntry *e);
+void host_question_ui_reset(Host *h);
+int host_question_ui_sync(Host *h, const ServiceViewEntry *e);
+const ServiceQuestion *host_question_ui_question(const Host *h,
+                                                 const ServiceViewEntry *e);
+int host_question_ui_row_count(const Host *h, const ServiceQuestion *q);
+int host_question_ui_panel_rows(const Host *h, const ServicePane *p);
+int host_question_ui_row_map(const Host *h, const ServiceQuestion *q, int row,
+                             int *kind, int *fi, int *oi);
+int host_question_ui_toggle_option(Host *h, const ServiceViewEntry *e,
+                                   const char *source, int fi, int oi);
+void host_question_ui_focus_custom(Host *h, const ServiceViewEntry *e,
+                                   const char *source, int fi, int cursor_end);
+int host_question_ui_text(Host *h, const ServiceViewEntry *e,
+                          const char *source, const char *text);
+int host_question_ui_key_edit(Host *h, const ServiceViewEntry *e,
+                              const char *tok, const char *source);
+int host_question_ui_submit(Host *h, const ServiceViewEntry *e,
+                            const char *source);
+int host_question_ui_skip(Host *h, const ServiceViewEntry *e,
+                          const char *source);
 int host_prompt_submit(Host *h);
 int host_spell_prompt_check(Host *h, const char *text);
 void host_prompt_confirm_action_log(Host *h, const char *action,

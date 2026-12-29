@@ -562,6 +562,20 @@ navigation contract, using the owner-approved hybrid D with pragmatic staging:
   Code buffer and show its mount checklist; script hook `code-new [title...]`
   remains available for automation.
 
+## Bred-style Code question handling (2026-12-29)
+
+- A pending Code question is shown inline in the focused Code pane as a
+  Bred-style block (`▣ Questions`, field header/question, option radio/checkbox
+  rows, custom `> Your answer...` input, `[a]nswer  [s]kip` actions) using
+  host/window-local selection and custom-text state; it is never persisted and
+  logs carry counts/indices only.
+- Clicking options toggles single/multiple selection, clicking the custom row
+  focuses in-place text editing, key `a` (or Enter while editing custom / the
+  Answer action) submits selected option values plus custom text through the
+  existing `code-question` answer payload, and `s`/Escape/`C-g`/Skip cancel it.
+  The legacy typed `question-answer` prompt remains available via
+  `command run answer question` and script hooks for compatibility.
+
 ## Open questions
 
 - Q2: **resolved by D16** — Go logic layer, C slice kept as baseline/reference.

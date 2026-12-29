@@ -4584,6 +4584,17 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
         return 1;
       }
     }
+    /* Bred-style inline Code question custom input owns typed text while its
+     * field is focused. */
+    if (!host_search_prompt_active(h) && text && text[0]) {
+      const ServiceViewEntry *qe = host_focused_entry(h);
+
+      if (qe && host_entry_is_code(qe) && host_question_ui_sync(h, qe) &&
+          h->host_question_ui_custom_focus >= 0) {
+        if (host_question_ui_text(h, qe, "text", text))
+          return 1;
+      }
+    }
     /* Todo 107: active incremental search consumes printable text before
      * profile/focused key bindings, matching mapSearch precedence. */
     if (!host_search_prompt_active(h) && text && text[0] && !text[1]) {
@@ -8209,6 +8220,7 @@ typedef struct {
   int content_y0;
   int content_bottom;
   int content_rows;
+  int pane_bottom;
   int scroll_x;
   int has_tabs;
 } HostCodePaneGeom;
@@ -8277,6 +8289,7 @@ static int host_code_pane_geom(Host *h, const ServiceView *v,
   g->content_bottom = content_y0 + content_rows * h->line_h;
   if (g->content_bottom > y1)
     g->content_bottom = y1;
+  g->pane_bottom = y1;
   g->scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
   g->has_tabs = has_tabs;
   return 1;
@@ -8559,6 +8572,46 @@ static void host_code_pointer_click(Host *h, const ServiceView *v,
   }
   snprintf(view_id, sizeof(view_id), "%s", ae->id ? ae->id : "");
   snprintf(pane_id, sizeof(pane_id), "%s", p->id ? p->id : "");
+  if (!h->host_prompt_active && p == service_active_pane(v) &&
+      host_question_ui_sync(h, ae)) {
+    const ServiceQuestion *q = host_question_ui_question(h, ae);
+    int total = host_question_ui_row_count(h, q);
+    int max_rows = h->line_h > 0
+                       ? (g.pane_bottom - g.content_bottom) / h->line_h : 0;
+    int rows = total > max_rows ? max_rows : total;
+    int block_y0 = g.content_bottom;
+
+    if (q && total > 0 && rows > 0 && by >= block_y0 &&
+        by < block_y0 + rows * h->line_h) {
+      int row = (by - block_y0) / h->line_h;
+      int kind = -1, fi = -1, oi = -1;
+
+      if (host_question_ui_row_map(h, q, row, &kind, &fi, &oi)) {
+        if (kind == HOST_QROW_OPTION) {
+          (void)host_question_ui_toggle_option(h, ae, "pointer", fi, oi);
+          return;
+        }
+        if (kind == HOST_QROW_CUSTOM) {
+          host_question_ui_focus_custom(h, ae, "pointer", fi, 1);
+          return;
+        }
+        if (kind == HOST_QROW_ACTIONS) {
+          int col = (int)floor(((double)bx - (double)g.text_x0) /
+                               h->cell_w);
+
+          if (col < 10)
+            (void)host_question_ui_submit(h, ae, "pointer");
+          else
+            (void)host_question_ui_skip(h, ae, "pointer");
+          return;
+        }
+        h->code_click_select_armed = 0;
+        host_code_pointer_log("noop", view_id, pane_id, -1, "", click_type,
+                              -1, "", "question_block", 1);
+        return;
+      }
+    }
+  }
   if (by < g.content_y0 || by >= g.content_bottom) {
     host_code_pointer_log("noop", view_id, pane_id, -1, "", click_type, -1,
                           "", g.has_tabs ? "header" : "blank", 1);
@@ -9935,6 +9988,28 @@ static int host_cursor_desired_kind(Host *h) {
             return HOST_CURSOR_KIND_HELP;
           if (!host_code_pane_geom(h, v, p, ae, &g))
             return HOST_CURSOR_KIND_DEFAULT;
+          if (!h->host_prompt_active && p == service_active_pane(v) &&
+              by >= g.content_bottom && by < g.pane_bottom &&
+              host_question_ui_sync(h, ae)) {
+            const ServiceQuestion *q = host_question_ui_question(h, ae);
+            int total = host_question_ui_row_count(h, q);
+            int max_rows = h->line_h > 0
+                               ? (g.pane_bottom - g.content_bottom) /
+                                     h->line_h : 0;
+            int rows = total > max_rows ? max_rows : total;
+
+            if (q && rows > 0 && by < g.content_bottom + rows * h->line_h) {
+              int row = (by - g.content_bottom) / h->line_h;
+              int kind = -1, fi = -1, oi = -1;
+
+              if (host_question_ui_row_map(h, q, row, &kind, &fi, &oi) &&
+                  (kind == HOST_QROW_OPTION ||
+                   kind == HOST_QROW_CUSTOM ||
+                   kind == HOST_QROW_ACTIONS))
+                return HOST_CURSOR_KIND_POINTER;
+              return HOST_CURSOR_KIND_DEFAULT;
+            }
+          }
           if (by >= g.content_y0 && by < g.content_bottom) {
             int r = (by - g.content_y0) / h->line_h;
             int li = p->first_line + r;

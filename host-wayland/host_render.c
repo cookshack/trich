@@ -14961,8 +14961,161 @@ static void host_code_draw_status_row(Host *h, ShmBuffer *b,
   }
 }
 
+/* Bred-style inline Code question block: ▣ Questions, each field's header /
+ * question / radio- or checkbox-style options / custom input, and
+ * [a]nswer/[s]kip actions. The block is window-local (selection/custom text
+ * never persisted) and pinned above the bottom of the focused Code pane. */
+static void host_question_ui_draw(Host *h, ShmBuffer *b,
+                                  const ServiceViewEntry *ae,
+                                  int x0, int x1, int content_y0,
+                                  int content_rows, int content_bottom,
+                                  int pane_bottom, int text_x0, int text_x1,
+                                  int s) {
+  const HostPalette *pal = host_palette(h);
+  const ServiceQuestion *q;
+  int total;
+  int rows;
+  int max_rows;
+  int block_y0;
+  int block_bottom;
+  int row;
+  int fill_x0;
+  int fill_x1;
+  int border;
+
+  (void)content_y0;
+  (void)content_rows;
+  if (!h || !b || !ae || !host_entry_is_code(ae) || h->host_prompt_active ||
+      host_special_on_active_pane(h) || host_utility_on_active_pane(h))
+    return;
+  if (!host_question_ui_sync(h, ae))
+    return;
+  q = host_question_ui_question(h, ae);
+  if (!q)
+    return;
+  total = host_question_ui_row_count(h, q);
+  if (total <= 0 || pane_bottom <= content_bottom || h->line_h <= 0)
+    return;
+  max_rows = (pane_bottom - content_bottom) / h->line_h;
+  if (max_rows <= 0)
+    return;
+  rows = total > max_rows ? max_rows : total;
+  block_y0 = content_bottom;
+  block_bottom = block_y0 + rows * h->line_h;
+  if (block_bottom > pane_bottom)
+    block_bottom = pane_bottom;
+  fill_x0 = x0 + HOST_CODE_BOX_INSET_PX * s;
+  fill_x1 = x1 - s;
+  border = HOST_CODE_ROLE_BORDER_PX * s;
+  if (fill_x1 > fill_x0) {
+    buf_fill_color(b, fill_x0, block_y0, fill_x1, block_bottom,
+                   pal->status_bg);
+    if (border > 0)
+      buf_fill_color(b, fill_x0, block_y0,
+                     fill_x0 + border > fill_x1 ? fill_x1 : fill_x0 + border,
+                     block_bottom, pal->syntax[SYN_ERROR]);
+  }
+  for (row = 0; row < rows; row++) {
+    int kind = -1, fi = -1, oi = -1;
+    int ry = block_y0 + row * h->line_h;
+    double baseline = (double)ry + (double)h->ascent_px;
+    int clip_y1 = ry + h->line_h > block_bottom ? block_bottom
+                                                : ry + h->line_h;
+    char text[1400];
+    HostColor color = pal->text_primary;
+    int start_x = text_x0;
+
+    if (!host_question_ui_row_map(h, q, row, &kind, &fi, &oi))
+      continue;
+    text[0] = '\0';
+    if (kind == HOST_QROW_TITLE) {
+      snprintf(text, sizeof(text), "%s", "\xe2\x96\xa3 Questions");
+      color = pal->syntax[SYN_ERROR];
+    }
+    else if (kind == HOST_QROW_HEADER && fi >= 0 && fi < q->n_fields) {
+      snprintf(text, sizeof(text), "%s",
+               q->fields[fi].header ? q->fields[fi].header : "");
+      color = pal->syntax[SYN_ERROR];
+    }
+    else if (kind == HOST_QROW_TEXT && fi >= 0 && fi < q->n_fields) {
+      const ServiceQuestionField *f = &q->fields[fi];
+      const char *txt = f->question && f->question[0] ? f->question
+                        : (f->description ? f->description : "");
+      snprintf(text, sizeof(text), "%s", txt ? txt : "");
+    }
+    else if (kind == HOST_QROW_OPTION && fi >= 0 && fi < q->n_fields &&
+             oi >= 0 && oi < q->fields[fi].n_options) {
+      const ServiceQuestionField *f = &q->fields[fi];
+      const ServiceQuestionOption *o = &f->options[oi];
+      const char *label = o->label && o->label[0] ? o->label
+                          : (o->value ? o->value : "");
+      const char *desc = o->description ? o->description : "";
+      int sel = fi < HOST_QUESTION_UI_MAX_FIELDS &&
+                oi < HOST_QUESTION_UI_MAX_OPTIONS &&
+                h->host_question_ui_selected[fi][oi];
+      if (desc[0])
+        snprintf(text, sizeof(text), "%s %s: %s",
+                 sel ? "\xe2\x97\x8f" : "\xe2\x97\x8b", label, desc);
+      else
+        snprintf(text, sizeof(text), "%s %s",
+                 sel ? "\xe2\x97\x8f" : "\xe2\x97\x8b", label);
+      color = sel ? pal->text_emph : pal->text_primary;
+    }
+    else if (kind == HOST_QROW_CUSTOM && fi >= 0 && fi < q->n_fields) {
+      const char *val = fi < HOST_QUESTION_UI_MAX_FIELDS
+                            ? h->host_question_ui_custom[fi] : "";
+      int focused = h->host_question_ui_custom_focus == fi;
+
+      if (val[0]) {
+        snprintf(text, sizeof(text), "> %s", val);
+        color = pal->text_primary;
+      }
+      else {
+        snprintf(text, sizeof(text), "> Your answer...");
+        color = pal->text_dim;
+      }
+      if (focused && ry >= block_y0 && clip_y1 > ry)
+        buf_fill_color(b, fill_x0 + border, ry, fill_x1, clip_y1,
+                       pal->overlay_selected_bg);
+      if (focused) {
+        int pref = 2;
+        size_t cursor = h->host_question_ui_custom_cursor;
+        size_t len = strlen(val);
+        char before[512];
+        int cols;
+
+        if (cursor > len)
+          cursor = len;
+        if (cursor >= sizeof(before))
+          cursor = sizeof(before) - 1;
+        memcpy(before, val, cursor);
+        before[cursor] = '\0';
+        cols = pref + display_width_segment(before, strlen(before), NULL);
+        start_x = text_x0;
+        {
+          int cx = text_x0 + (int)llround((double)cols * h->cell_w);
+
+          if (cx >= text_x0 && cx < text_x1 && clip_y1 > ry)
+            buf_fill_color(b, cx, ry + s, cx + s > text_x1 ? text_x1 : cx + s,
+                           clip_y1, pal->cursor);
+        }
+        color = pal->text_primary;
+      }
+    }
+    else if (kind == HOST_QROW_ACTIONS) {
+      snprintf(text, sizeof(text), "%s", "[a]nswer  [s]kip");
+      color = pal->text_primary;
+    }
+    if (text[0])
+      draw_text_run(h, b, text, strlen(text), (double)start_x, baseline,
+                    text_x0, ry, text_x1, clip_y1, color, 0);
+  }
+}
+
 static void draw_service_panes(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
+
+  (void)host_question_ui_sync(h, host_focused_entry(h));
   const ServiceView *v;
   int i;
   int s = h->scale > 0 ? h->scale : 1;
@@ -15684,6 +15837,10 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         buf_fill_color(b, bx0, content_y0, gutter_right, content_bottom,
                        pal->gutter_border);
       }
+    }
+    if (focused && ae && host_entry_is_code(ae) && !h->host_prompt_active) {
+      host_question_ui_draw(h, b, ae, x0, x1, content_y0, content_rows,
+                            content_bottom, y1, text_x0, text_x1, s);
     }
     if (out_footer)
       host_output_footer_draw(h, b, &out_fg);

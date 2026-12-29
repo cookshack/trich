@@ -112,7 +112,7 @@ const pcols = Number(p[3])
 const prows = Number(p[4])
 const vprows = Number(p[6])
 const hasTabs = prows > 1 && vprows < prows ? 1 : 0
-const blankRow = Math.max(0, vprows - 1)
+const blankRow = Math.max(0, vprows)
 const margin = 8 * scale
 const x0 = margin + px * cell
 // Code transcript text inset: box inset 2 + role border 3 + inner pad 8.
@@ -210,7 +210,7 @@ if (step(2).pointers.length) fail('step 2 area-tab-bar click reached code pointe
 if (step(3).pointers.length) fail('step 3 focus restore reached code pointer: ' + JSON.stringify(step(3).pointers))
 for (const n of [ 4, 5 ]) {
   none(step(n).reqs, /op=code-row /, 'step ' + n)
-  one(step(n).pointers, /^info code_pointer action=noop source=pointer view=view-1 pane=pane-0 row=-?\d+ row_id="" click=1 action_index=-1 op="" reason=(header|no_row) no_mutation=1$/, 'step ' + n)
+  one(step(n).pointers, /^info code_pointer action=noop source=pointer view=view-1 pane=pane-0 row=-?\d+ row_id="" click=1 action_index=-1 op="" reason=(header|no_row|question_block) no_mutation=1$/, 'step ' + n)
 }
 // Cursor probe: hand over actionable rows and clickable tab-strip/rows, default over blank.
 one(step(6).cursors, /^info host_cursor kind=pointer .* source=probe /, 'step 6')

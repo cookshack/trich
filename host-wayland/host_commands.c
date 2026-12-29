@@ -2690,6 +2690,29 @@ int host_pane_modeline_rows(const Host *h, const ServicePane *p) {
  * else derives the fallback value. Dir panes accept modeline_rows=0/
  * content_rows=rows and subtract their fixed path header row for the visible
  * listing body rows; non-Dir keeps rows-minus-modeline. */
+int host_question_ui_panel_rows(const Host *h, const ServicePane *p) {
+  const ServiceView *v;
+  const ServiceViewEntry *e;
+  const ServiceQuestion *q;
+  int total;
+
+  if (!h || !p || !h->svc || h->host_prompt_active)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v || p != service_active_pane(v))
+    return 0;
+  e = p->view ? service_view_find_entry(v, p->view) : NULL;
+  if (!e || !host_entry_is_code(e) || !e->pending_question ||
+      !e->pending_question[0])
+    return 0;
+  (void)host_question_ui_sync((Host *)h, e);
+  q = host_question_ui_question(h, e);
+  if (!q)
+    return 0;
+  total = host_question_ui_row_count(h, q);
+  return total > 0 ? total : 0;
+}
+
 int host_pane_content_rows(const Host *h, const ServicePane *p) {
   int base = host_pane_base_rows(p);
   int mr = host_pane_modeline_rows(h, p);
@@ -2701,6 +2724,12 @@ int host_pane_content_rows(const Host *h, const ServicePane *p) {
     rows = p->content_rows;
   if (is_dir && !(h && p && host_utility_view_visible_on_pane(h, p)))
     rows -= 1;
+  {
+    int qrows = host_question_ui_panel_rows(h, p);
+
+    if (qrows > 0)
+      rows -= qrows;
+  }
   return rows > 0 ? rows : 1;
 }
 
@@ -2727,6 +2756,12 @@ int host_pane_render_rows(const Host *h, const ServicePane *p) {
     avail = 0;
   if (rows > avail)
     rows = avail;
+  {
+    int qrows = host_question_ui_panel_rows(h, p);
+
+    if (qrows > 0)
+      rows -= qrows;
+  }
   return rows > 0 ? rows : 0;
 }
 
@@ -5282,6 +5317,568 @@ static int host_code_question_cancel(Host *h, const ServiceViewEntry *e) {
   return host_send_window_request(h, "code-question", fields);
 }
 
+/* ---------- Bred-style Code question form (host/window-local state) ---------- */
+
+void host_question_ui_reset(Host *h) {
+  if (!h)
+    return;
+  h->host_question_ui_active = 0;
+  h->host_question_ui_view[0] = '\0';
+  h->host_question_ui_form[0] = '\0';
+  h->host_question_ui_session[0] = '\0';
+  h->host_question_ui_n_fields = 0;
+  memset(h->host_question_ui_n_options, 0,
+         sizeof(h->host_question_ui_n_options));
+  memset(h->host_question_ui_selected, 0,
+         sizeof(h->host_question_ui_selected));
+  memset(h->host_question_ui_custom, 0,
+         sizeof(h->host_question_ui_custom));
+  h->host_question_ui_custom_focus = -1;
+  h->host_question_ui_custom_cursor = 0;
+}
+
+const ServiceQuestion *host_question_ui_question(const Host *h,
+                                                 const ServiceViewEntry *e) {
+  int i;
+
+  (void)h;
+  if (!e || !e->pending_question || !e->pending_question[0])
+    return NULL;
+  if (e->pending_question_data.id && e->pending_question_data.id[0] &&
+      strcmp(e->pending_question_data.id, e->pending_question) == 0)
+    return &e->pending_question_data;
+  for (i = 0; i < e->n_questions; i++) {
+    if (e->questions[i].id &&
+        strcmp(e->questions[i].id, e->pending_question) == 0)
+      return &e->questions[i];
+  }
+  if (e->pending_question_data.id && e->pending_question_data.id[0])
+    return &e->pending_question_data;
+  return e->n_questions > 0 ? &e->questions[0] : NULL;
+}
+
+int host_question_ui_sync(Host *h, const ServiceViewEntry *e) {
+  const ServiceQuestion *q;
+  const char *view;
+  int i;
+
+  if (!h || !e || !host_entry_is_code(e) || !e->pending_question ||
+      !e->pending_question[0] || !e->session_id || !e->session_id[0]) {
+    if (h && h->host_question_ui_active)
+      host_question_ui_reset(h);
+    return 0;
+  }
+  view = e->id ? e->id : "";
+  if (!h->host_question_ui_active ||
+      strcmp(h->host_question_ui_view, view) != 0 ||
+      strcmp(h->host_question_ui_form, e->pending_question) != 0 ||
+      strcmp(h->host_question_ui_session, e->session_id) != 0) {
+    host_question_ui_reset(h);
+    h->host_question_ui_active = 1;
+    snprintf(h->host_question_ui_view, sizeof(h->host_question_ui_view),
+             "%s", view);
+    snprintf(h->host_question_ui_form, sizeof(h->host_question_ui_form),
+             "%s", e->pending_question);
+    snprintf(h->host_question_ui_session,
+             sizeof(h->host_question_ui_session), "%s", e->session_id);
+  }
+  q = host_question_ui_question(h, e);
+  if (q) {
+    int nf = q->n_fields;
+
+    if (nf < 0)
+      nf = 0;
+    if (nf > HOST_QUESTION_UI_MAX_FIELDS)
+      nf = HOST_QUESTION_UI_MAX_FIELDS;
+    h->host_question_ui_n_fields = nf;
+    for (i = 0; i < nf; i++) {
+      int no = q->fields[i].n_options;
+
+      if (no < 0)
+        no = 0;
+      if (no > HOST_QUESTION_UI_MAX_OPTIONS)
+        no = HOST_QUESTION_UI_MAX_OPTIONS;
+      h->host_question_ui_n_options[i] = no;
+    }
+  }
+  else
+    h->host_question_ui_n_fields = 0;
+  if (h->host_question_ui_custom_focus >= h->host_question_ui_n_fields) {
+    h->host_question_ui_custom_focus = -1;
+    h->host_question_ui_custom_cursor = 0;
+  }
+  return 1;
+}
+
+int host_question_ui_row_count(const Host *h, const ServiceQuestion *q) {
+  int total = 1;
+  int i;
+
+  if (!h || !q)
+    return 0;
+  for (i = 0; i < h->host_question_ui_n_fields && i < q->n_fields; i++) {
+    const ServiceQuestionField *f = &q->fields[i];
+    const char *txt = f->question && f->question[0] ? f->question
+                      : (f->description && f->description[0] ? f->description
+                                                             : "");
+
+    if (f->header && f->header[0])
+      total++;
+    if (txt[0])
+      total++;
+    total += h->host_question_ui_n_options[i];
+    if (f->custom)
+      total++;
+  }
+  return total + 1;
+}
+
+int host_question_ui_row_map(const Host *h, const ServiceQuestion *q, int row,
+                             int *kind, int *fi, int *oi) {
+  int cur = 0;
+  int i;
+
+  if (kind)
+    *kind = -1;
+  if (fi)
+    *fi = -1;
+  if (oi)
+    *oi = -1;
+  if (!h || !q || row < 0)
+    return 0;
+  if (row == 0) {
+    if (kind)
+      *kind = HOST_QROW_TITLE;
+    return 1;
+  }
+  cur = 1;
+  for (i = 0; i < h->host_question_ui_n_fields && i < q->n_fields; i++) {
+    const ServiceQuestionField *f = &q->fields[i];
+    const char *txt = f->question && f->question[0] ? f->question
+                      : (f->description && f->description[0] ? f->description
+                                                             : "");
+    int j;
+
+    if (f->header && f->header[0]) {
+      if (cur == row) {
+        if (kind)
+          *kind = HOST_QROW_HEADER;
+        if (fi)
+          *fi = i;
+        return 1;
+      }
+      cur++;
+    }
+    if (txt[0]) {
+      if (cur == row) {
+        if (kind)
+          *kind = HOST_QROW_TEXT;
+        if (fi)
+          *fi = i;
+        return 1;
+      }
+      cur++;
+    }
+    for (j = 0; j < h->host_question_ui_n_options[i]; j++) {
+      if (cur == row) {
+        if (kind)
+          *kind = HOST_QROW_OPTION;
+        if (fi)
+          *fi = i;
+        if (oi)
+          *oi = j;
+        return 1;
+      }
+      cur++;
+    }
+    if (f->custom) {
+      if (cur == row) {
+        if (kind)
+          *kind = HOST_QROW_CUSTOM;
+        if (fi)
+          *fi = i;
+        return 1;
+      }
+      cur++;
+    }
+  }
+  if (cur == row) {
+    if (kind)
+      *kind = HOST_QROW_ACTIONS;
+    return 1;
+  }
+  return 0;
+}
+
+int host_question_ui_toggle_option(Host *h, const ServiceViewEntry *e,
+                                   const char *source, int fi, int oi) {
+  const ServiceQuestion *q;
+  int multiple;
+  int selected;
+  int j;
+
+  if (!h || !host_question_ui_sync(h, e))
+    return 0;
+  q = host_question_ui_question(h, e);
+  if (!q || fi < 0 || fi >= h->host_question_ui_n_fields ||
+      fi >= q->n_fields || oi < 0 ||
+      oi >= h->host_question_ui_n_options[fi])
+    return 0;
+  multiple = q->fields[fi].multiple != 0;
+  if (!multiple) {
+    for (j = 0; j < h->host_question_ui_n_options[fi]; j++)
+      h->host_question_ui_selected[fi][j] = 0;
+  }
+  h->host_question_ui_selected[fi][oi] =
+      !h->host_question_ui_selected[fi][oi];
+  selected = h->host_question_ui_selected[fi][oi];
+  printf("info host_code_question action=toggle view=%s form=%s field=%d "
+         "option=%d multiple=%d selected=%d source=%s ok=1\n",
+         h->host_question_ui_view, h->host_question_ui_form, fi, oi,
+         multiple, selected, source ? source : "pointer");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+void host_question_ui_focus_custom(Host *h, const ServiceViewEntry *e,
+                                   const char *source, int fi,
+                                   int cursor_end) {
+  const ServiceQuestion *q;
+  size_t len;
+
+  if (!h || !host_question_ui_sync(h, e))
+    return;
+  q = host_question_ui_question(h, e);
+  if (!q || fi < 0 || fi >= h->host_question_ui_n_fields ||
+      fi >= q->n_fields || !q->fields[fi].custom)
+    return;
+  h->host_question_ui_custom_focus = fi;
+  len = strlen(h->host_question_ui_custom[fi]);
+  h->host_question_ui_custom_cursor =
+      cursor_end ? len : (len > 0 ? len : 0);
+  printf("info host_code_question action=focus view=%s form=%s field=%d "
+         "custom=1 cursor=%zu source=%s ok=1\n",
+         h->host_question_ui_view, h->host_question_ui_form, fi,
+         h->host_question_ui_custom_cursor, source ? source : "pointer");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+static size_t host_question_utf8_prev(const char *s, size_t pos) {
+  if (!s || pos == 0)
+    return 0;
+  pos--;
+  while (pos > 0 && ((unsigned char)s[pos] & 0xC0) == 0x80)
+    pos--;
+  return pos;
+}
+
+static size_t host_question_utf8_next(const char *s, size_t pos) {
+  size_t len;
+
+  if (!s)
+    return 0;
+  len = strlen(s);
+  if (pos >= len)
+    return len;
+  pos++;
+  while (pos < len && ((unsigned char)s[pos] & 0xC0) == 0x80)
+    pos++;
+  return pos;
+}
+
+int host_question_ui_text(Host *h, const ServiceViewEntry *e,
+                          const char *source, const char *text) {
+  int fi;
+  char *buf;
+  size_t cap = HOST_QUESTION_UI_CUSTOM_CAP;
+  size_t len;
+  size_t cursor;
+  size_t add;
+  size_t tail;
+
+  if (!h || !text || !text[0] || !host_question_ui_sync(h, e))
+    return 0;
+  fi = h->host_question_ui_custom_focus;
+  if (fi < 0 || fi >= h->host_question_ui_n_fields)
+    return 0;
+  buf = h->host_question_ui_custom[fi];
+  len = strlen(buf);
+  cursor = h->host_question_ui_custom_cursor;
+  if (cursor > len)
+    cursor = len;
+  add = strlen(text);
+  if (cursor + add >= cap)
+    add = cap - 1 > cursor ? cap - 1 - cursor : 0;
+  if (add == 0)
+    return 1;
+  tail = len - cursor;
+  if (cursor + add + tail >= cap)
+    tail = cap - 1 - cursor - add;
+  memmove(buf + cursor + add, buf + cursor, tail);
+  memcpy(buf + cursor, text, add);
+  buf[cursor + add + tail] = '\0';
+  h->host_question_ui_custom_cursor = cursor + add;
+  printf("info host_code_question action=input view=%s form=%s field=%d "
+         "bytes=%zu len=%zu cursor=%zu source=%s ok=1\n",
+         h->host_question_ui_view, h->host_question_ui_form, fi, add,
+         strlen(buf), h->host_question_ui_custom_cursor,
+         source ? source : "text");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+int host_question_ui_skip(Host *h, const ServiceViewEntry *e,
+                          const char *source) {
+  char form[160];
+  int ok;
+
+  if (!h || !host_question_ui_sync(h, e))
+    return 0;
+  snprintf(form, sizeof(form), "%s", e->pending_question);
+  ok = host_code_question_cancel(h, e);
+  if (ok) {
+    printf("info host_code_question action=skip view=%s form=%s source=%s "
+           "ok=1 no_mutation=0\n",
+           h->host_question_ui_view, form, source ? source : "key");
+    fflush(stdout);
+    host_question_ui_reset(h);
+  }
+  else {
+    printf("info host_code_question action=skip view=%s form=%s source=%s "
+           "ok=0 no_mutation=1\n",
+           h->host_question_ui_view, form, source ? source : "key");
+    fflush(stdout);
+  }
+  return ok;
+}
+
+int host_question_ui_key_edit(Host *h, const ServiceViewEntry *e,
+                              const char *tok, const char *source) {
+  int fi;
+  char *buf;
+  size_t len;
+  size_t cursor;
+  size_t prev;
+  size_t next;
+
+  (void)e;
+  if (!h || !tok)
+    return 0;
+  fi = h->host_question_ui_custom_focus;
+  if (fi < 0 || fi >= h->host_question_ui_n_fields)
+    return 0;
+  buf = h->host_question_ui_custom[fi];
+  len = strlen(buf);
+  cursor = h->host_question_ui_custom_cursor;
+  if (cursor > len)
+    cursor = len;
+  if (strcmp(tok, "Escape") == 0 || strcmp(tok, "C-g") == 0) {
+    h->host_question_ui_custom_focus = -1;
+    h->host_question_ui_custom_cursor = 0;
+    printf("info host_code_question action=unfocus view=%s form=%s field=%d "
+           "source=%s ok=1\n",
+           h->host_question_ui_view, h->host_question_ui_form, fi,
+           source ? source : "key");
+    fflush(stdout);
+    h->redraw_needed = 1;
+    return 1;
+  }
+  if (strcmp(tok, "Enter") == 0 || strcmp(tok, "Return") == 0 ||
+      strcmp(tok, "RET") == 0 || strcmp(tok, "C-m") == 0) {
+    (void)host_question_ui_submit(h, e, source ? source : "key");
+    return 1;
+  }
+  if (strcmp(tok, "Backspace") == 0 || strcmp(tok, "BS") == 0 ||
+      strcmp(tok, "C-h") == 0) {
+    if (cursor > 0) {
+      prev = host_question_utf8_prev(buf, cursor);
+      memmove(buf + prev, buf + cursor, len - cursor + 1);
+      h->host_question_ui_custom_cursor = prev;
+      h->redraw_needed = 1;
+    }
+    return 1;
+  }
+  if (strcmp(tok, "Delete") == 0) {
+    if (cursor < len) {
+      next = host_question_utf8_next(buf, cursor);
+      memmove(buf + cursor, buf + next, len - next + 1);
+      h->redraw_needed = 1;
+    }
+    return 1;
+  }
+  if (strcmp(tok, "Left") == 0 || strcmp(tok, "C-b") == 0) {
+    h->host_question_ui_custom_cursor =
+        host_question_utf8_prev(buf, cursor);
+    h->redraw_needed = 1;
+    return 1;
+  }
+  if (strcmp(tok, "Right") == 0 || strcmp(tok, "C-f") == 0) {
+    h->host_question_ui_custom_cursor = host_question_utf8_next(buf, cursor);
+    h->redraw_needed = 1;
+    return 1;
+  }
+  if (strcmp(tok, "Home") == 0 || strcmp(tok, "C-a") == 0) {
+    h->host_question_ui_custom_cursor = 0;
+    h->redraw_needed = 1;
+    return 1;
+  }
+  if (strcmp(tok, "End") == 0 || strcmp(tok, "C-e") == 0) {
+    h->host_question_ui_custom_cursor = len;
+    h->redraw_needed = 1;
+    return 1;
+  }
+  if (strcmp(tok, "Space") == 0 || strcmp(tok, "SPC") == 0) {
+    return host_question_ui_text(h, e, source ? source : "key", " ");
+  }
+  if (tok[0] && !tok[1]) {
+    return host_question_ui_text(h, e, source ? source : "key", tok);
+  }
+  return 0;
+}
+
+int host_question_ui_submit(Host *h, const ServiceViewEntry *e,
+                            const char *source) {
+  const ServiceQuestion *q;
+  char answer[4096];
+  char fields[4608];
+  char esc_s[384];
+  char esc_f[384];
+  size_t used = 0;
+  int i;
+  int ok;
+  int response_ok;
+  const char *code;
+  char session[160];
+  char form[160];
+  char view[96];
+  int nfields_before;
+
+  if (!h || !host_question_ui_sync(h, e))
+    return 0;
+  q = host_question_ui_question(h, e);
+  if (!q)
+    return 0;
+  nfields_before = h->host_question_ui_n_fields;
+  snprintf(session, sizeof(session), "%s",
+           h->host_question_ui_session);
+  snprintf(form, sizeof(form), "%s", h->host_question_ui_form);
+  snprintf(view, sizeof(view), "%s", h->host_question_ui_view);
+  answer[0] = '\0';
+  if (snprintf(answer + used, sizeof(answer) - used, "{") < 0)
+    return 0;
+  used++;
+  for (i = 0; i < h->host_question_ui_n_fields && i < q->n_fields; i++) {
+    const ServiceQuestionField *f = &q->fields[i];
+    char key[256];
+    char ek[1024];
+    int j;
+
+    if (f->key && f->key[0])
+      snprintf(key, sizeof(key), "%s", f->key);
+    else
+      snprintf(key, sizeof(key), "%d", i);
+    if (json_escape_string(key, ek, sizeof(ek)) != 0)
+      return 0;
+    if (i > 0)
+      answer[used++] = ',';
+    if (used + strlen(ek) + 8 >= sizeof(answer))
+      return 0;
+    used += (size_t)snprintf(answer + used, sizeof(answer) - used,
+                             "\"%s\":", ek);
+    if (f->multiple) {
+      int first = 1;
+
+      if (used + 2 >= sizeof(answer))
+        return 0;
+      answer[used++] = '[';
+      for (j = 0; j < h->host_question_ui_n_options[i]; j++) {
+        const ServiceQuestionOption *o;
+        const char *val;
+        char ev[2048];
+
+        if (!h->host_question_ui_selected[i][j] || j >= f->n_options)
+          continue;
+        o = &f->options[j];
+        val = o->value && o->value[0] ? o->value
+              : (o->label ? o->label : "");
+        if (json_escape_string(val, ev, sizeof(ev)) != 0)
+          return 0;
+        if (used + strlen(ev) + 8 >= sizeof(answer))
+          return 0;
+        used += (size_t)snprintf(answer + used, sizeof(answer) - used,
+                                 "%s\"%s\"", first ? "" : ",", ev);
+        first = 0;
+      }
+      if (h->host_question_ui_custom[i][0]) {
+        char ev[2048];
+
+        if (json_escape_string(h->host_question_ui_custom[i], ev,
+                               sizeof(ev)) != 0)
+          return 0;
+        if (used + strlen(ev) + 8 >= sizeof(answer))
+          return 0;
+        used += (size_t)snprintf(answer + used, sizeof(answer) - used,
+                                 "%s\"%s\"", first ? "" : ",", ev);
+      }
+      if (used + 2 >= sizeof(answer))
+        return 0;
+      answer[used++] = ']';
+      answer[used] = '\0';
+    }
+    else {
+      const char *val = NULL;
+      char ev[2048];
+
+      for (j = 0; j < h->host_question_ui_n_options[i]; j++) {
+        if (h->host_question_ui_selected[i][j] && j < f->n_options) {
+          const ServiceQuestionOption *o = &f->options[j];
+
+          val = o->value && o->value[0] ? o->value
+                : (o->label ? o->label : "");
+          break;
+        }
+      }
+      if (!val && h->host_question_ui_custom[i][0])
+        val = h->host_question_ui_custom[i];
+      if (!val)
+        val = "";
+      if (json_escape_string(val, ev, sizeof(ev)) != 0)
+        return 0;
+      if (used + strlen(ev) + 8 >= sizeof(answer))
+        return 0;
+      used += (size_t)snprintf(answer + used, sizeof(answer) - used,
+                               "\"%s\"", ev);
+    }
+  }
+  if (used + 2 >= sizeof(answer))
+    return 0;
+  answer[used++] = '}';
+  answer[used] = '\0';
+  if (json_escape_string(session, esc_s, sizeof(esc_s)) != 0 ||
+      json_escape_string(form, esc_f, sizeof(esc_f)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields),
+           "\"session\":\"%s\",\"form_id\":\"%s\",\"answer\":%s",
+           esc_s, esc_f, answer);
+  ok = host_send_window_request(h, "code-question", fields);
+  response_ok = ok && service_client_last_ok(h->svc);
+  code = service_client_last_code(h->svc);
+  printf("info host_code_question action=answer view=%s form=%s fields=%d "
+         "source=%s ok=%d response_ok=%d code=%s no_mutation=%d\n",
+         view, form, nfields_before,
+         source ? source : "key", ok, response_ok, code ? code : "",
+         ok && response_ok ? 0 : 1);
+  fflush(stdout);
+  if (ok && response_ok) {
+    host_question_ui_reset(h);
+    h->redraw_needed = 1;
+  }
+  return ok && response_ok;
+}
+
 /* Bred `s` (`skip question or stop`): a pending question is skipped; otherwise
  * the first press arms the focused session/active lane for five seconds and
  * the second press interrupts that exact session. */
@@ -5379,9 +5976,16 @@ static int host_code_row_select_request(Host *h,
 static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
   char fields[1024];
   int edge;
+  int question_active;
 
   if (!tok || !tok[0] || !e)
     return 0;
+  question_active = host_question_ui_sync(h, e);
+  if (question_active && h->host_question_ui_custom_focus >= 0) {
+    if (host_question_ui_key_edit(h, e, tok, "key"))
+      return 1;
+    return 1;
+  }
   /* Bred Code mode binds Space/Backspace (and Page/C-v/A-v) to display-style
    * page down/up, like every other non-editable display/view buffer. */
   {
@@ -5421,7 +6025,7 @@ static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
 
       snprintf(session, sizeof(session), "%s", e->session_id);
       snprintf(form, sizeof(form), "%s", e->pending_question);
-      ok = host_code_question_cancel(h, e);
+      ok = host_question_ui_skip(h, e, "key");
       log_escape_text(session, esc_s, sizeof(esc_s));
       log_escape_text(form, esc_f, sizeof(esc_f));
       printf("info host_code_stop action=skip_question session=%s form=%s "
@@ -5465,7 +6069,7 @@ static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
     if (e->pending_permission && e->pending_permission[0] && e->session_id)
       return host_code_permission_reply(h, e, "always");
     if (e->pending_question && e->pending_question[0] && e->session_id) {
-      host_prompt_open_question(h, e);
+      (void)host_question_ui_submit(h, e, "key");
       return 1;
     }
     return 1;
@@ -5481,8 +6085,10 @@ static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
     return 1;
   }
   if (strcmp(tok, "Escape") == 0 || strcmp(tok, "C-g") == 0) {
-    if (e->pending_question && e->pending_question[0] && e->session_id)
-      return host_code_question_cancel(h, e);
+    if (e->pending_question && e->pending_question[0] && e->session_id) {
+      (void)host_question_ui_skip(h, e, "key");
+      return 1;
+    }
     return 0;
   }
   return 0;
