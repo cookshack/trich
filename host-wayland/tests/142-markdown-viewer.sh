@@ -118,9 +118,9 @@ done
 cat >"$M_WORK/docs/wide.md" <<'EOF'
 # Wide Table
 
-| First Column | Second Column | Third Column | Fourth Column | Fifth Column | Sixth Column |
+| FirstColumnIdentifier | SecondColumnIdentifier | ThirdColumnIdentifier | FourthColumnIdentifier | FifthColumnIdentifier | SixthColumnIdentifier |
 | --- | --- | --- | --- | --- | --- |
-| alpha | beta | gamma | delta | epsilon | zeta |
+| alphaIdentifierBeta | betaIdentifierGamma | gammaIdentifierDelta | deltaIdentifierEpsilon | epsilonIdentifierZeta | zetaIdentifierEta |
 EOF
 
 start_m_service() {

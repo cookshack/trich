@@ -44,10 +44,6 @@ static HostColor host_markdown_style_color(const Host *h, const char *style) {
     return pal->syntax[SYN_COMMENT];
   if (host_markdown_style_has(style, "code-block"))
     return pal->text_primary;
-  if (host_markdown_style_has(style, "table-header"))
-    return pal->text_emph;
-  if (host_markdown_style_has(style, "table-cell"))
-    return pal->text_primary;
   if (host_markdown_style_has(style, "code-lang"))
     return pal->syntax[SYN_CONSTANT];
   if (host_markdown_style_has(style, "list-marker"))
@@ -81,6 +77,10 @@ static HostColor host_markdown_style_color(const Host *h, const char *style) {
   if (host_markdown_style_has(style, "italic") ||
       host_markdown_style_has(style, "strike"))
     return pal->text_dim;
+  if (host_markdown_style_has(style, "table-header"))
+    return pal->text_emph;
+  if (host_markdown_style_has(style, "table-cell"))
+    return pal->text_primary;
   if (host_markdown_style_has(style, "fallback"))
     return pal->syntax[SYN_CONSTANT];
   return pal->text_primary;

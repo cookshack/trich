@@ -1348,3 +1348,326 @@ func TestMarkdownExplicitReloadBinaryOversizedAndFromBufferPreview(t *testing.T)
 		t.Fatalf("preview reload did not read disk truth: %+v %v", fbRec.Markdown, fbRec.Markdown.renderedFor(80).Lines)
 	}
 }
+
+func mdTestCellLineCells(line string) []string {
+	return strings.Split(line, "\u2502")
+}
+
+func TestMarkdownTableBoxRenderingWrappingAlignmentAndLinks(t *testing.T) {
+	src := "| Name | Align Center | Value |\n" +
+		"| :--- | :---: | ---: |\n" +
+		"| a\\|b | **bold** and `code` | 10 |\n" +
+		"| long cell words wrap here | [Docs](https://example.invalid/d) | 200 |\n"
+	rend := mdTestRender(src, 42)
+	top, bottom := -1, -1
+	for i, line := range rend.Lines {
+		if strings.HasPrefix(line, "\u250c") {
+			top = i
+		}
+		if strings.HasPrefix(line, "\u2514") {
+			bottom = i
+		}
+	}
+	if top < 0 || bottom <= top {
+		t.Fatalf("box table borders missing: %v", rend.Lines)
+	}
+	tableLines := rend.Lines[top : bottom+1]
+	width := mdStringWidth(rend.Lines[top])
+	if width > 42 {
+		t.Fatalf("table exceeds wrap width 42: %d (%q)", width, rend.Lines[top])
+	}
+	for i, line := range tableLines {
+		if w := mdStringWidth(line); w != width {
+			t.Fatalf("table line %d ragged: width=%d want %d line=%q", top+i, w, width, line)
+		}
+	}
+	if !strings.Contains(rend.Lines[top], "\u250c") ||
+		!strings.Contains(rend.Lines[top], "\u252c") ||
+		!strings.Contains(rend.Lines[top], "\u2510") ||
+		!strings.Contains(rend.Lines[bottom], "\u2514") ||
+		!strings.Contains(rend.Lines[bottom], "\u2534") ||
+		!strings.Contains(rend.Lines[bottom], "\u2518") {
+		t.Fatalf("table corner/junction chars missing: %q / %q", rend.Lines[top], rend.Lines[bottom])
+	}
+	joined := strings.Join(tableLines, "\n")
+	if !strings.Contains(joined, "Name") || !strings.Contains(joined, "Value") ||
+		!strings.Contains(joined, "a|b") || !strings.Contains(joined, "200") {
+		t.Fatalf("table content missing: %v", tableLines)
+	}
+	if strings.Contains(joined, "| ---") || strings.Contains(joined, "| :---") {
+		t.Fatalf("markdown delimiter leaked into rendered table: %v", tableLines)
+	}
+	// Escaped pipe must be cell content, not an extra column: every bordered
+	// row has exactly cols+2 segments when split on the box vertical border.
+	for _, line := range tableLines {
+		if !strings.HasPrefix(line, "\u2502") && !strings.HasPrefix(line, "\u251c") &&
+			!strings.HasPrefix(line, "\u250c") && !strings.HasPrefix(line, "\u2514") {
+			continue
+		}
+		if strings.HasPrefix(line, "\u2502") {
+			if parts := mdTestCellLineCells(line); len(parts) != 5 {
+				t.Fatalf("table row column count wrong: %q parts=%d", line, len(parts))
+			}
+		}
+	}
+	// Aligned left/center/right cells retain their markers in the padded cell.
+	foundRight := false
+	for _, line := range tableLines {
+		if !strings.HasPrefix(line, "\u2502") {
+			continue
+		}
+		parts := mdTestCellLineCells(line)
+		if len(parts) < 5 {
+			continue
+		}
+		c3 := parts[3]
+		if strings.Contains(c3, "10") && !strings.Contains(c3, "200") {
+			// Right aligned: padded on the left, one trailing pad cell space.
+			trimmed := strings.TrimRight(c3, " ")
+			if strings.HasPrefix(c3, "  ") && strings.HasSuffix(trimmed, "10") {
+				foundRight = true
+			}
+		}
+	}
+	if !foundRight {
+		t.Fatalf("right-aligned cell not padded: %v", tableLines)
+	}
+	// Wrapped long cell stays inside the box with vertical borders on every
+	// continuation line and the whole table remains rectangular.
+	wrapped := false
+	for _, line := range tableLines {
+		if strings.HasPrefix(line, "\u2502") && strings.Contains(line, "long") {
+			wrapped = true
+		}
+		if strings.HasPrefix(line, "\u2502") && strings.Contains(line, "wrap") {
+			wrapped = true
+		}
+	}
+	if !wrapped {
+		t.Fatalf("long cell content missing after wrap: %v", tableLines)
+	}
+	// Style spans and link metadata stay within their line bounds.
+	sawHeader, sawCell, sawRule, sawCode, sawLink := false, false, false, false, false
+	for _, sp := range rend.Spans {
+		if sp.Line < 0 || sp.Line >= len(rend.Lines) || sp.Start < 0 ||
+			sp.End > len(rend.Lines[sp.Line]) || sp.End <= sp.Start {
+			t.Fatalf("table span out of bounds: %+v line=%q", sp, safeLine(rend.Lines, sp.Line))
+		}
+		if mdStyleHas(sp.Style, "table-header") {
+			sawHeader = true
+		}
+		if mdStyleHas(sp.Style, "table-cell") {
+			sawCell = true
+		}
+		if mdStyleHas(sp.Style, "table-rule") {
+			sawRule = true
+		}
+		if mdStyleHas(sp.Style, "code") && mdStyleHas(sp.Style, "table-cell") {
+			sawCode = true
+		}
+	}
+	for _, ln := range rend.Links {
+		if ln.Line < 0 || ln.Line >= len(rend.Lines) || ln.Start < 0 ||
+			ln.End > len(rend.Lines[ln.Line]) || ln.End <= ln.Start {
+			t.Fatalf("table link out of bounds: %+v", ln)
+		}
+		if ln.Href == "https://example.invalid/d" && ln.Kind == "external" &&
+			rend.Lines[ln.Line][ln.Start:ln.End] == "Docs" {
+			sawLink = true
+		}
+	}
+	if !sawHeader || !sawCell || !sawRule || !sawCode || !sawLink {
+		t.Fatalf("table styles/links missing: header=%v cell=%v rule=%v code=%v link=%v spans=%+v links=%+v",
+			sawHeader, sawCell, sawRule, sawCode, sawLink, rend.Spans, rend.Links)
+	}
+}
+
+func safeLine(lines []string, i int) string {
+	if i < 0 || i >= len(lines) {
+		return ""
+	}
+	return lines[i]
+}
+
+func TestMarkdownTableAlignmentAndRaggedColumns(t *testing.T) {
+	src := "| L | CCCC | RRR |\n| :--- | :---: | ---: |\n| a | b | c |\n| dd | ee | ff |\n"
+	rend := mdTestRender(src, 40)
+	joined := strings.Join(rend.Lines, "\n")
+	if !strings.Contains(joined, "L") || !strings.Contains(joined, "dd") {
+		t.Fatalf("aligned table missing content: %v", rend.Lines)
+	}
+	for _, line := range rend.Lines {
+		if !strings.HasPrefix(line, "\u2502") {
+			continue
+		}
+		parts := mdTestCellLineCells(line)
+		if len(parts) != 5 {
+			t.Fatalf("aligned table row columns wrong: %q", line)
+		}
+		for _, cell := range parts[1:4] {
+			if strings.TrimSpace(cell) == "" {
+				t.Fatalf("aligned table row has empty cell: %q", line)
+			}
+		}
+	}
+	// Center cell is padded on both sides; right cell padded on the left.
+	centerFound, rightFound := false, false
+	for _, line := range rend.Lines {
+		if !strings.HasPrefix(line, "\u2502") || strings.Contains(line, "dd") {
+			continue
+		}
+		parts := mdTestCellLineCells(line)
+		if len(parts) != 5 {
+			continue
+		}
+		if strings.TrimSpace(parts[2]) == "b" {
+			leftPad := strings.Index(parts[2], "b")
+			rightPad := len(parts[2]) - leftPad - 1
+			if leftPad >= 2 && rightPad >= 3 {
+				centerFound = true
+			}
+		}
+		if strings.TrimSpace(parts[3]) == "c" && strings.HasPrefix(parts[3], "  ") {
+			rightFound = true
+		}
+	}
+	if !centerFound {
+		t.Fatalf("center alignment lost: %v", rend.Lines)
+	}
+	if !rightFound {
+		t.Fatalf("right alignment lost: %v", rend.Lines)
+	}
+	// Header has three columns but delimiter only two: keep all three header
+	// columns, with the missing alignment defaulting to left.
+	ragged := mdTestRender("| A | B | C |\n| --- | --- |\n| x | y | z |\n", 40)
+	row := ""
+	for _, line := range ragged.Lines {
+		if strings.HasPrefix(line, "\u2502") && strings.Contains(line, " A ") {
+			row = line
+		}
+	}
+	if row == "" {
+		t.Fatalf("ragged table header missing: %v", ragged.Lines)
+	}
+	if parts := mdTestCellLineCells(row); len(parts) != 5 {
+		t.Fatalf("ragged table dropped header column: %q", row)
+	}
+	if !strings.Contains(strings.Join(ragged.Lines, "\n"), "z") {
+		t.Fatalf("ragged table body missing: %v", ragged.Lines)
+	}
+	// Header only (no body) closes with a bottom border.
+	headOnly := mdTestRender("| Only | Header |\n| --- | --- |\n", 40)
+	hj := strings.Join(headOnly.Lines, "\n")
+	if !strings.Contains(hj, "\u250c") || !strings.Contains(hj, "\u2514") ||
+		!strings.Contains(hj, "Only") || !strings.Contains(hj, "Header") {
+		t.Fatalf("header-only table wrong: %v", headOnly.Lines)
+	}
+}
+
+func TestMarkdownTableNarrowAndWideOverflowBounded(t *testing.T) {
+	// A narrow pane shrinks columns and wraps words, never panicking or
+	// exceeding the line byte cap or span/link bounds.
+	src := "| Alpha | Beta | Gamma |\n| --- | --- | --- |\n" +
+		"| one two three | four five six | [site](https://example.invalid/x) |\n"
+	for _, width := range []int{20, 28, 44, 120} {
+		rend := mdTestRender(src, width)
+		if len(rend.Lines) == 0 {
+			t.Fatalf("width %d produced no lines", width)
+		}
+		for _, line := range rend.Lines {
+			if len(line) > markdownMaxRenderedLine {
+				t.Fatalf("width %d table line exceeds byte cap: %d", width, len(line))
+			}
+		}
+		for _, sp := range rend.Spans {
+			if sp.Line < 0 || sp.Line >= len(rend.Lines) || sp.Start < 0 ||
+				sp.End > len(rend.Lines[sp.Line]) {
+				t.Fatalf("width %d span out of bounds: %+v", width, sp)
+			}
+		}
+		for _, ln := range rend.Links {
+			if ln.Line < 0 || ln.Line >= len(rend.Lines) || ln.Start < 0 ||
+				ln.End > len(rend.Lines[ln.Line]) {
+				t.Fatalf("width %d link out of bounds: %+v", width, ln)
+			}
+		}
+	}
+	// Unbreakable wide words keep their min-content width and overflow
+	// horizontally (scrollable) rather than breaking mid-token or panicking.
+	wide := mdTestRender("| AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA | BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB |\n"+
+		"| --- | --- |\n| c | d |\n", 24)
+	topW := 0
+	for _, line := range wide.Lines {
+		if strings.HasPrefix(line, "\u250c") {
+			topW = mdStringWidth(line)
+		}
+	}
+	if topW <= 24 {
+		t.Fatalf("wide unbreakable table should overflow, width=%d lines=%v", topW, wide.Lines)
+	}
+}
+
+func TestMarkdownCodeMessageRendersBoxTableRows(t *testing.T) {
+	ext := newExternalViewState("view-md-table", "ses_md_table", "", "main", "", "Markdown", "build")
+	ext.Parts = []*externalPart{{
+		ID:   "msg_md_table:text:0",
+		Type: "text",
+		Text: "Intro\n\n| Tool | Result |\n| --- | :---: |\n| build | **ok** |\n| long cell words wrap cleanly | [Docs](https://example.com/table) |\n",
+	}}
+	ext.setWrapCols(44)
+	ext.refreshDerived()
+	rows, lines := ext.allRowsLines()
+	if len(rows) != len(lines) {
+		t.Fatalf("rows=%d lines=%d", len(rows), len(lines))
+	}
+	tableRows := 0
+	sawHeader, sawCell, sawLink, sawWrap := false, false, false, false
+	var topWidth int
+	for _, r := range rows {
+		if r.Kind != "text" {
+			continue
+		}
+		if strings.Contains(r.Text, "| ---") || strings.Contains(r.Text, "| :---:") {
+			t.Fatalf("raw markdown delimiter leaked into Code row: %q", r.Text)
+		}
+		if strings.HasPrefix(r.Text, "\u250c") || strings.HasPrefix(r.Text, "\u2514") ||
+			strings.HasPrefix(r.Text, "\u2502") || strings.HasPrefix(r.Text, "\u251c") {
+			tableRows++
+			w := mdStringWidth(r.Text)
+			if topWidth == 0 && strings.HasPrefix(r.Text, "\u250c") {
+				topWidth = w
+			}
+			if w > 44 {
+				t.Fatalf("Code table row exceeds wrap width: %q width=%d", r.Text, w)
+			}
+			if topWidth > 0 && w != topWidth && !strings.HasPrefix(r.Text, "Intro") {
+				t.Fatalf("Code table ragged row: %q width=%d want %d", r.Text, w, topWidth)
+			}
+		}
+		if len(r.Spans) > 0 {
+			for _, sp := range r.Spans {
+				if mdStyleHas(sp.Style, "table-header") {
+					sawHeader = true
+				}
+				if mdStyleHas(sp.Style, "table-cell") {
+					sawCell = true
+				}
+			}
+		}
+		for _, ln := range r.Links {
+			if ln.Href == "https://example.com/table" {
+				sawLink = true
+			}
+		}
+		if strings.Contains(r.Text, "wrap") || strings.Contains(r.Text, "cleanly") {
+			sawWrap = true
+		}
+	}
+	if tableRows < 5 {
+		t.Fatalf("expected bordered table rows in Code message, got %d rows=%#v", tableRows, rows)
+	}
+	if !sawHeader || !sawCell || !sawLink || !sawWrap {
+		t.Fatalf("Code table spans/link/wrap missing: header=%v cell=%v link=%v wrap=%v rows=%#v",
+			sawHeader, sawCell, sawLink, sawWrap, rows)
+	}
+}

@@ -24,7 +24,7 @@ const (
 	markdownMaxRenderedLines = 3000
 	markdownMaxRenderedLine  = 512
 	markdownMaxSpans         = 4096
-	markdownMaxSpansPerLine  = 24
+	markdownMaxSpansPerLine  = 64
 	markdownMaxLinks         = 512
 	markdownMaxAnchors       = 512
 	markdownMaxHeadings      = 512
@@ -32,6 +32,7 @@ const (
 	markdownMaxTableCells    = 128
 	markdownMaxTableRows     = 128
 	markdownMaxTableCols     = 24
+	markdownTableMaxColWidth = 48
 	markdownMaxBlockDepth    = 12
 	markdownMaxInlineDepth   = 12
 	markdownDefaultWidth     = 72
@@ -1658,9 +1659,23 @@ func mdParseBlocks(lines []string, start, end, depth int) ([]mdBlock, int) {
 			if aligns, ok := mdParseDelimiterRow(lines[i+1]); ok && strings.Contains(line, "|") {
 				headerCells, hok := mdSplitTableRow(line)
 				if hok {
-					cols := len(aligns)
+					cols := len(headerCells)
+					if cols < len(aligns) && len(aligns) > 0 && cols == 0 {
+						cols = len(aligns)
+					}
 					if cols > markdownMaxTableCols {
 						cols = markdownMaxTableCols
+					}
+					if cols == 0 {
+						cols = 1
+					}
+					alignRow := make([]mdAlign, cols)
+					for c := 0; c < cols; c++ {
+						if c < len(aligns) {
+							alignRow[c] = aligns[c]
+						} else {
+							alignRow[c] = mdAlignLeft
+						}
 					}
 					header := make([][]mdInline, cols)
 					for c := 0; c < cols; c++ {
@@ -1692,7 +1707,7 @@ func mdParseBlocks(lines []string, start, end, depth int) ([]mdBlock, int) {
 						totalCells += cols
 						i++
 					}
-					out = append(out, mdBlock{kind: mdBlockTable, aligns: aligns[:cols], header: header, rows: rows})
+					out = append(out, mdBlock{kind: mdBlockTable, aligns: alignRow, header: header, rows: rows})
 					continue
 				}
 			}
@@ -2783,22 +2798,201 @@ func (r *mdRenderer) renderBlockWithMarker(b mdBlock, ctx *mdCtx, markerStyle, t
 	_ = prefixBytes
 }
 
-func mdAlignPad(text string, width int, align mdAlign) (string, int) {
-	w := mdStringWidth(text)
-	if w >= width {
-		return text, 0
+func mdAtomsDisplayWidth(atoms []mdAtom) int {
+	w := 0
+	for _, a := range atoms {
+		w += mdRuneWidth(a.r)
 	}
-	diff := width - w
-	switch align {
-	case mdAlignRight:
-		return strings.Repeat(" ", diff) + text, diff
-	case mdAlignCenter:
-		left := diff / 2
-		right := diff - left
-		return strings.Repeat(" ", left) + text + strings.Repeat(" ", right), left
-	default:
-		return text + strings.Repeat(" ", diff), 0
+	return w
+}
+
+func mdAtomsTrimSpaces(atoms []mdAtom) []mdAtom {
+	start, end := 0, len(atoms)
+	for start < end && atoms[start].r == ' ' {
+		start++
 	}
+	for end > start && atoms[end-1].r == ' ' {
+		end--
+	}
+	return atoms[start:end]
+}
+
+func mdCellMetrics(atoms []mdAtom) (natural, minWidth int) {
+	minWidth = 1
+	for _, seg := range mdSplitSegments(atoms) {
+		seg = mdAtomsTrimSpaces(seg)
+		if w := mdAtomsDisplayWidth(seg); w > natural {
+			natural = w
+		}
+		token := 0
+		flush := func() {
+			if token > minWidth {
+				minWidth = token
+			}
+			token = 0
+		}
+		for _, a := range seg {
+			rw := mdRuneWidth(a.r)
+			if a.r == ' ' {
+				flush()
+				continue
+			}
+			if rw > minWidth {
+				minWidth = rw
+			}
+			token += rw
+		}
+		flush()
+	}
+	if minWidth > markdownTableMaxColWidth {
+		minWidth = markdownTableMaxColWidth
+	}
+	if minWidth < 1 {
+		minWidth = 1
+	}
+	if natural < minWidth {
+		natural = minWidth
+	}
+	return natural, minWidth
+}
+
+func mdTrimAtomsBytes(atoms []mdAtom, limit int) ([]mdAtom, bool) {
+	total := 0
+	for _, a := range atoms {
+		n := utf8.RuneLen(a.r)
+		if n < 0 {
+			n = len(string(a.r))
+		}
+		total += n
+	}
+	if total <= limit {
+		return atoms, false
+	}
+	keep := limit - 3
+	if keep < 0 {
+		keep = 0
+	}
+	out := make([]mdAtom, 0, len(atoms)+1)
+	used := 0
+	for _, a := range atoms {
+		n := utf8.RuneLen(a.r)
+		if n < 0 {
+			n = len(string(a.r))
+		}
+		if used+n > keep {
+			break
+		}
+		out = append(out, a)
+		used += n
+	}
+	style := ""
+	if len(out) > 0 {
+		style = out[len(out)-1].style
+	}
+	out = append(out, mdAtom{r: '\u2026', style: style})
+	return out, true
+}
+
+func mdWrapCellAtoms(atoms []mdAtom, width int) [][]mdAtom {
+	if width < 1 {
+		width = 1
+	}
+	var lines [][]mdAtom
+	for _, seg := range mdSplitSegments(atoms) {
+		lines = append(lines, mdWrapAtoms(seg, width, width)...)
+	}
+	if len(lines) == 0 {
+		lines = append(lines, nil)
+	}
+	return lines
+}
+
+// mdFitColumnWidths shrinks natural column widths to fit avail cells while
+// keeping each column at least as wide as its longest unbreakable word. If
+// the words themselves do not fit, columns keep their minimum widths and the
+// table overflows horizontally (the pane scrolls it, matching Bred's
+// overflow-x:auto table wrapper).
+func mdFitColumnWidths(natural, minWidth []int, avail int) []int {
+	cols := len(natural)
+	widths := make([]int, cols)
+	total, minTotal := 0, 0
+	for i := range natural {
+		if minWidth[i] < 1 {
+			minWidth[i] = 1
+		}
+		if natural[i] < minWidth[i] {
+			natural[i] = minWidth[i]
+		}
+		widths[i] = natural[i]
+		total += widths[i]
+		minTotal += minWidth[i]
+	}
+	if total <= avail {
+		return widths
+	}
+	if avail <= minTotal {
+		copy(widths, minWidth)
+		return widths
+	}
+	maxNat := 0
+	for _, w := range widths {
+		if w > maxNat {
+			maxNat = w
+		}
+	}
+	g := func(cap int) int {
+		s := 0
+		for i := range natural {
+			w := natural[i]
+			if w > cap {
+				w = cap
+			}
+			if w < minWidth[i] {
+				w = minWidth[i]
+			}
+			s += w
+		}
+		return s
+	}
+	lo, hi := 0, maxNat
+	for lo < hi {
+		mid := (lo + hi + 1) / 2
+		if g(mid) <= avail {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	sum := 0
+	for i := range natural {
+		w := natural[i]
+		if w > lo {
+			w = lo
+		}
+		if w < minWidth[i] {
+			w = minWidth[i]
+		}
+		widths[i] = w
+		sum += w
+	}
+	rem := avail - sum
+	for rem > 0 {
+		progressed := false
+		for i := range widths {
+			if rem == 0 {
+				break
+			}
+			if widths[i] < natural[i] {
+				widths[i]++
+				rem--
+				progressed = true
+			}
+		}
+		if !progressed {
+			break
+		}
+	}
+	return widths
 }
 
 func (r *mdRenderer) renderTable(b mdBlock, ctx *mdCtx) {
@@ -2806,168 +3000,189 @@ func (r *mdRenderer) renderTable(b mdBlock, ctx *mdCtx) {
 	if cols == 0 {
 		return
 	}
-	// Build cell renderings.
-	type cellRender struct {
-		text  string
-		spans []mdSpan
-		links []mdLink
+	type rawCell struct {
+		atoms    []mdAtom
+		natural  int
+		minWidth int
 	}
-	renderRow := func(cells [][]mdInline, baseStyle string) []cellRender {
-		out := make([]cellRender, cols)
+	buildRow := func(cells [][]mdInline, baseStyle string) []rawCell {
+		out := make([]rawCell, cols)
 		for c := 0; c < cols; c++ {
 			var inl []mdInline
 			if c < len(cells) {
 				inl = cells[c]
 			}
 			var atoms []mdAtom
-			mdFlattenInlines(inl, "", nil, &atoms)
-			txt, sp, ln := r.renderAtomsHeadless(atoms, baseStyle)
-			out[c] = cellRender{text: txt, spans: sp, links: ln}
+			mdFlattenInlines(inl, baseStyle, nil, &atoms)
+			var trimmed bool
+			atoms, trimmed = mdTrimAtomsBytes(atoms, markdownMaxRenderedLine)
+			if trimmed {
+				r.out.Truncated = true
+			}
+			nat, minw := mdCellMetrics(atoms)
+			out[c] = rawCell{atoms: atoms, natural: nat, minWidth: minw}
 		}
 		return out
 	}
-	header := renderRow(b.header, "table-header")
-	rows := make([][]cellRender, len(b.rows))
+	headerRow := buildRow(b.header, "table-header")
+	bodyRows := make([][]rawCell, len(b.rows))
 	for i, row := range b.rows {
-		rows[i] = renderRow(row, "table-cell")
+		bodyRows[i] = buildRow(row, "table-cell")
 	}
-	widths := make([]int, cols)
+	natural := make([]int, cols)
+	colMin := make([]int, cols)
 	for c := 0; c < cols; c++ {
-		widths[c] = mdStringWidth(header[c].text)
-		for _, row := range rows {
-			if w := mdStringWidth(row[c].text); w > widths[c] {
-				widths[c] = w
+		colMin[c] = 1
+	}
+	scanRow := func(row []rawCell) {
+		for c := 0; c < cols && c < len(row); c++ {
+			if row[c].natural > natural[c] {
+				natural[c] = row[c].natural
 			}
-		}
-		if widths[c] > 48 {
-			widths[c] = 48
-		}
-		if widths[c] < 1 {
-			widths[c] = 1
+			if row[c].minWidth > colMin[c] {
+				colMin[c] = row[c].minWidth
+			}
 		}
 	}
-	emitRow := func(cells []cellRender, baseStyle, prefix string) {
-		var parts []string
-		var offsets []int
-		// Build text with padding for alignment; style spans/links map offsets.
-		// Determine final cell placements first.
-		cellTexts := make([]string, cols)
-		cellPads := make([]int, cols)
-		for c := 0; c < cols; c++ {
-			t := cells[c].text
-			if len(t) > markdownMaxRenderedLine {
-				t = t[:markdownMaxRenderedLine-3] + "\u2026"
-			}
-			padded, leftPad := mdAlignPad(t, widths[c], b.aligns[c])
-			cellTexts[c] = padded
-			cellPads[c] = leftPad
+	scanRow(headerRow)
+	for _, row := range bodyRows {
+		scanRow(row)
+	}
+	prefixFirst := ctx.first
+	prefixCont := ctx.cont
+	prefixCols := mdStringWidth(prefixFirst)
+	if w := mdStringWidth(prefixCont); w > prefixCols {
+		prefixCols = w
+	}
+	prefixBytes := len(prefixFirst)
+	if len(prefixCont) > prefixBytes {
+		prefixBytes = len(prefixCont)
+	}
+	tableMaxCols := r.width - prefixCols
+	if tableMaxCols < cols {
+		tableMaxCols = cols
+	}
+	byteCapCols := (markdownMaxRenderedLine - prefixBytes - 4) / 3
+	if byteCapCols > 0 && tableMaxCols > byteCapCols {
+		tableMaxCols = byteCapCols
+	}
+	availContent := tableMaxCols - (3*cols + 1)
+	widths := mdFitColumnWidths(natural, colMin, availContent)
+
+	firstLine := true
+	prefixFor := func() string {
+		if firstLine {
+			firstLine = false
+			return prefixFirst
 		}
-		var bld strings.Builder
-		bld.WriteString(prefix)
-		cursor := len(prefix)
-		colStarts := make([]int, cols)
+		return prefixCont
+	}
+	emitAtoms := func(atoms []mdAtom) bool {
+		if r.full {
+			return false
+		}
+		return r.emitLineWithPrefix(prefixFor(), "table-rule", atoms, "") >= 0
+	}
+	borderAtoms := func(left, mid, right rune) []mdAtom {
+		atoms := []mdAtom{{r: left, style: "table-rule"}}
 		for c := 0; c < cols; c++ {
 			if c > 0 {
-				bld.WriteString(" \u2502 ")
-				cursor += len(" \u2502 ")
+				atoms = append(atoms, mdAtom{r: mid, style: "table-rule"})
 			}
-			colStarts[c] = cursor
-			cellOff := cursor + cellPads[c]
-			// Convert cell byte offsets to display cell positions for padding.
-			// mdAlignPad used display width; to map spans we need byte offset
-			// from display alignment. Since cells are generally ASCII/short,
-			// compute byte offset of text start within padded cell by counting
-			// leading spaces inserted.
-			padBytes := cellPads[c]
-			if b.aligns[c] == mdAlignCenter {
-				// leftPad already number of spaces.
-				padBytes = cellPads[c]
-			}
-			_ = cellOff
-			_ = padBytes
-			bld.WriteString(cellTexts[c])
-			cursor += len(cellTexts[c])
+			mdAppendAtoms(&atoms, strings.Repeat("\u2500", widths[c]+2), "table-rule", nil)
 		}
-		text := bld.String()
-		line := r.addLine(text)
-		if line < 0 {
+		atoms = append(atoms, mdAtom{r: right, style: "table-rule"})
+		return atoms
+	}
+	emitBorder := func(left, mid, right rune) bool {
+		return emitAtoms(borderAtoms(left, mid, right))
+	}
+	emitRow := func(row []rawCell, header bool) bool {
+		baseStyle := "table-cell"
+		if header {
+			baseStyle = "table-header"
+		}
+		wrapped := make([][][]mdAtom, cols)
+		height := 1
+		for c := 0; c < cols; c++ {
+			var atoms []mdAtom
+			if c < len(row) {
+				atoms = row[c].atoms
+			}
+			lines := mdWrapCellAtoms(atoms, widths[c])
+			wrapped[c] = lines
+			if len(lines) > height {
+				height = len(lines)
+			}
+		}
+		for li := 0; li < height; li++ {
+			if r.full {
+				return false
+			}
+			atoms := make([]mdAtom, 0, 4*cols+16)
+			atoms = append(atoms, mdAtom{r: '\u2502', style: "table-rule"})
+			for c := 0; c < cols; c++ {
+				var line []mdAtom
+				if c < len(wrapped) && li < len(wrapped[c]) {
+					line = wrapped[c][li]
+				}
+				lw := mdAtomsDisplayWidth(line)
+				diff := widths[c] - lw
+				if diff < 0 {
+					diff = 0
+				}
+				left, rightPad := 0, diff
+				switch b.aligns[c] {
+				case mdAlignRight:
+					left, rightPad = diff, 0
+				case mdAlignCenter:
+					left = diff / 2
+					rightPad = diff - left
+				}
+				atoms = append(atoms, mdAtom{r: ' ', style: baseStyle})
+				for i := 0; i < left; i++ {
+					atoms = append(atoms, mdAtom{r: ' ', style: baseStyle})
+				}
+				atoms = append(atoms, line...)
+				for i := 0; i < rightPad; i++ {
+					atoms = append(atoms, mdAtom{r: ' ', style: baseStyle})
+				}
+				atoms = append(atoms, mdAtom{r: ' ', style: baseStyle})
+				atoms = append(atoms, mdAtom{r: '\u2502', style: "table-rule"})
+			}
+			if !emitAtoms(atoms) {
+				return false
+			}
+		}
+		return true
+	}
+	if !emitBorder('\u250c', '\u252c', '\u2510') {
+		return
+	}
+	if !emitRow(headerRow, true) {
+		return
+	}
+	if len(bodyRows) == 0 {
+		if !emitBorder('\u2514', '\u2534', '\u2518') {
 			return
 		}
-		// Reconstruct spans/links with byte offsets using per-cell byte pads.
-		cursor = len(prefix)
-		for c := 0; c < cols; c++ {
-			if c > 0 {
-				cursor += len(" \u2502 ")
+	} else {
+		if !emitBorder('\u251c', '\u253c', '\u2524') {
+			return
+		}
+		for i, row := range bodyRows {
+			if !emitRow(row, false) {
+				return
 			}
-			displayPad := 0
-			if b.aligns[c] == mdAlignRight {
-				displayPad = widths[c] - mdStringWidth(cells[c].text)
-			} else if b.aligns[c] == mdAlignCenter {
-				displayPad = (widths[c] - mdStringWidth(cells[c].text)) / 2
-			}
-			// Convert display pad to byte offset by locating cell text content.
-			textStart := strings.Index(text[cursor:], cells[c].text)
-			if textStart < 0 {
-				textStart = displayPad
-			}
-			cellStart := cursor + textStart
-			for _, sp := range cells[c].spans {
-				st := baseStyle
-				if sp.Style != "" {
-					if st == "" {
-						st = sp.Style
-					} else {
-						st = ""
-						if baseStyle != "" {
-							st = baseStyle
-						}
-						for _, tok := range strings.Fields(sp.Style) {
-							st = mdAddStyle(st, tok)
-						}
-					}
+			if i < len(bodyRows)-1 {
+				if !emitBorder('\u251c', '\u253c', '\u2524') {
+					return
 				}
-				r.out.Spans = append(r.out.Spans, mdSpan{Line: line, Start: cellStart + sp.Start, End: cellStart + sp.End, Style: st})
 			}
-			for _, ln := range cells[c].links {
-				r.out.Links = append(r.out.Links, mdLink{Line: line, Start: cellStart + ln.Start, End: cellStart + ln.End, Text: ln.Text, Href: ln.Href, Kind: ln.Kind, Anchor: ln.Anchor})
-			}
-			cursor += len(cellTexts[c])
 		}
-		// Prefix style span.
-		if prefix != "" {
-			r.addSpan(line, 0, len(prefix), "table-rule")
+		if !emitBorder('\u2514', '\u2534', '\u2518') {
+			return
 		}
-		// Cap spans/links arrays after direct appends.
-		if len(r.out.Spans) > markdownMaxSpans {
-			r.out.Spans = r.out.Spans[:markdownMaxSpans]
-			r.out.SpansTruncated = true
-		}
-		if len(r.out.Links) > markdownMaxLinks {
-			r.out.Links = r.out.Links[:markdownMaxLinks]
-			r.out.LinksTruncated = true
-		}
-		_ = parts
-		_ = offsets
-	}
-	prefix := ctx.first
-	emitRow(header, "table-header", prefix)
-	r.emitLineWithPrefix(ctx.cont, "table-rule", func() []mdAtom {
-		var atoms []mdAtom
-		n := 0
-		for c := 0; c < cols; c++ {
-			if c > 0 {
-				n += mdStringWidth(" \u253c ")
-			}
-			n += widths[c]
-		}
-		mdAppendAtoms(&atoms, strings.Repeat("\u2500", n), "table-rule", nil)
-		return atoms
-	}(), "table-rule")
-	for _, row := range rows {
-		if r.full {
-			break
-		}
-		emitRow(row, "table-cell", ctx.cont)
 	}
 	ctx.first = ctx.cont
 }

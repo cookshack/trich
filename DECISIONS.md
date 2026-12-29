@@ -999,3 +999,35 @@ Short transcripts still float the prompt directly under the content.
 ## Running indicator for closed Code Sessions history rows (2026-12-29)
 
 - History rows carry additive `running` from live adapters' read-only `GET /session/active` (fixture derives from session.status/execution events), refreshed whenever Code Sessions opens/lists; stopped containers are never marked running from stale DB fields. Host marker changes from `-` to `~` for a closed session currently running in its live buffer container, and status/select logs expose `running=1`.
+
+## Box-drawn rendered Markdown tables (2026-12-29)
+
+- Rendered Markdown tables (Rich viewer and Code assistant/web-tool Markdown
+  rows) use a monospace Unicode box grid
+  (`┌─┬─┐` / `│` / `├─┼─┤` / `└─┴─┘`) instead of the old borderless text row
+  + solid rule. The service still omits any style tokens outside the existing
+  bounded Markdown token set: header/body text carries `table-header` /
+  `table-cell` (including inline formatting/link/code tokens), and border
+  glyphs carry `table-rule`. `markdownMaxSpansPerLine` rises from 24 to 64 so
+  a max-24-column table's borders and cells keep their spans; the existing
+  per-line span truncation remains the bound for extreme inline-rich rows.
+- Column widths start from natural cell widths, shrink evenly to the pane or
+  Code row wrap width, and never below each column's unbreakable min-content
+  word width (capped at 48 columns); cells wrap on word boundaries with the box
+  borders re-drawn on every continuation line. If min-content widths (or the
+  max 24 columns) exceed the available width the table keeps its minimum width
+  and overflows horizontally for pane scrolling, matching Bred's
+  `overflow-x:auto` table wrapper. Long cell text is bounded by the existing
+  512-byte line cap (cell-level truncation keeps the ellipsis). Tables are also
+  capped to a byte-safe display width so box-drawing's 3-byte UTF-8 glyphs do
+  not hit the 512-byte line cap on ordinary wide panes.
+- Alignment markers (`:---`/`:---:`/`---:`) pad every visual line of a cell;
+  escaped `\|` stays content rather than a column break. Ragged tables now use
+  the header row's column count (missing delimiter alignments default to left)
+  instead of truncating to the delimiter row, preserving all header columns.
+  Parser/renderer limits and the `table-header`/`table-cell`/`table-rule`
+  style-token contract stay additive; host style colors prioritize inline
+  link/code/italic/bold tokens over the table cell base color so table inline
+  formatting matches message Markdown. Coverage: `logic-go/markdown_test.go`
+  table box/wrap/alignment/ragged/overflow/Code-row tests and updated
+  `host-wayland/tests/142-markdown-viewer.sh` wide-table fixture/scroll check.

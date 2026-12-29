@@ -1193,7 +1193,9 @@ using the same bounded Markdown style tokens as rendered Markdown views),
 aligned language tag overlaid on the first code line), and
 `code_block`/`block_cols`/`code_pad_cols` (row-wide alternate fill and Markdown
 indent pad kept outside the fill) for styled Code assistant text and web-tool
-Markdown results; rows without
+Markdown results (Markdown tables use the same bounded `table-header`,
+`table-cell`, and `table-rule` style tokens in box-drawn grid rows); rows
+without
 these fields keep the plain text/cells contract, and the raw message/output
 remains in `external.parts[]`. Layout/workspace and context/domain
 objects live in `layout` and `domain`:
@@ -3314,7 +3316,7 @@ closed/history-navigated like other views, and `close-buffer` supports them
   `line_count`, bounded `spans[]` (`{line,start,end,style}` byte offsets over
   `lines`; style tokens include `h1`..`h6`, `bold`, `italic`, `strike`, `code`,
   `code-block`, `link`, `quote`, `list-marker`, `task-done`, `task-todo`,
-  `table-header`, `table-cell`, `rule`, `html`, `math`, `image`, `fallback`),
+  `table-header`, `table-cell`, `table-rule`, `rule`, `html`, `math`, `image`, `fallback`),
   additive `line_scales[]` aligned with `lines` (default 1.0; heading levels
   use Trich-like sizes 2.0/1.75/1.5/1.25/1.125/1.0625; headings wrap using
   width/scale base columns and trailing spacer rows reserve the extra glyph
@@ -3340,13 +3342,19 @@ closed/history-navigated like other views, and `close-buffer` supports them
   executed), backslash escapes/entities, and optional `\(...\)`/`\[...\]`/
   `$$...$$` math pass-through. Rendering wraps to the pane content width
   (20..240 columns; scaled heading lines wrap using width/scale columns and
-  emit trailing spacer rows for their larger glyphs), keeps table/code
-  overflow horizontally scrollable, and
-  caps source bytes 256 KiB, source lines 4000, rendered lines 3000, line bytes
-  512, spans 4096 (24/line), links 512, anchors/headings 512, code blocks 128,
-  table cells 128/table, rows 128/table and nesting depth 12; binary or
-  oversized files render a safe bounded fallback message/plain preview without
-  raw binary content.
+  emit trailing spacer rows for their larger glyphs). Markdown tables render
+  as box-drawn monospace grids (`┌─┬─┐`, `│`, `├─┼─┤`, `└─┴─┘`) with column
+  alignment, header/body style spans (`table-header`/`table-cell`) and border
+  `table-rule` spans, inline formatting/links/code fills, word wrapping to
+  fitted column widths, and horizontal overflow (scrollable) when unbreakable
+  min-content words or many columns exceed the pane width; ragged
+  header/delimiter column counts keep the header column count with missing
+  alignments left-aligned. Code and table overflow stays horizontally
+  scrollable. Caps: source bytes 256 KiB, source lines 4000, rendered lines
+  3000, line bytes 512, spans 4096 (64/line), links 512, anchors/headings 512,
+  code blocks 128, table cells 128/table, rows 128/table and nesting depth 12;
+  binary or oversized files render a safe bounded fallback message/plain
+  preview without raw binary content.
 - **Read-only:** `apply` (except window-global resize/quit), `save`, `save-as`,
   `revert-buffer` (unless the target is the markdown view; see below), typing
   keys and undo never mutate a focused rendered markdown view and return
