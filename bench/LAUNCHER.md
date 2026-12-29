@@ -233,12 +233,13 @@ startup is 9.15 ms median (direct Go binary `--version` 3.80 ms). The remaining
 cold/restore cost is the Go service start (~17 ms), host ready (~2.4–5.9 ms),
 and for declarative profile init the JSON parse/validate + config build/merge
 (owner 2.6–6.5 ms median; 10x large 26.5–35.5 ms) plus profile-store read
-(owner 0.9–2.9 ms; large 7.3–13.9 ms). Legacy `init.mjs` is not evaluated by
-the Node-free launcher (warning + zero write; convert with `trich-init
---init <file> --to-declarative <init.json>`). See `INIT-CONFIG.md` for full
-before/after tables, fixture correction (actual owner shape 22 go / 9 bind / 10
-keyed place), parity/conversion, first-vs-second persistence, and payload
-bytes.
+(owner 0.9–2.9 ms; large 7.3–13.9 ms). Legacy `init.mjs` is unsupported: the
+Node-free launcher ignores it as nonexistent (no evaluation, no warning, no
+fallback, and the offline converter was removed). Historical 086 results below
+still record the earlier warning/conversion behavior. See `INIT-CONFIG.md` for
+full before/after tables, fixture correction (actual owner shape 22 go / 9 bind
+/ 10 keyed place), historical parity/conversion, first-vs-second persistence,
+and payload bytes.
 
 Owner-ratified 2026-12-23 Go launcher/init budget (opt-in tracking, **no**
 wall-clock gate in `make check`/hooks; revisit and consider tightening after

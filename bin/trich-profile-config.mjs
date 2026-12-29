@@ -2,9 +2,8 @@
 
 // Native profile configuration loader. Loads an optional out-of-repo
 // <profile-dir>/init.json (schema trich-init-input/v1, parsed as JSON without JS
-// evaluation) or legacy <profile-dir>/init.mjs via trich-init's collector,
-// merges the resulting trich-init/v1 config into the profile JSON store
-// (profile.json via trich-profile.mjs), and emits the effective config.
+// evaluation), merges the resulting trich-init/v1 config into the profile JSON
+// store (profile.json via trich-profile.mjs), and emits the effective config.
 // Persistence batches all changed options and profile-config state into one
 // atomic store update (lock + temp + fsync + rename) and performs zero writes
 // when nothing changed.
@@ -292,7 +291,7 @@ export async function loadProfileConfig
     home,
     xdgConfigHome
   })
-  // Evaluate before opening/writing the store so invalid init.mjs cannot
+  // Evaluate before opening/writing the store so invalid init.json cannot
   // modify persisted profile config.
   const evaluated = await loadInitConfig({
     profile,
@@ -402,9 +401,9 @@ export function usageText
   return [
     'usage: trich-profile-config [options]',
     '',
-    'Load optional <profile-dir>/init.json (canonical declarative schema',
-    'trich-init-input/v1, no JS evaluation) or legacy init.mjs, merge it into the',
-    'profile JSON store, and print the effective trich-init/v1 config as JSON.',
+    'Load optional <profile-dir>/init.json (schema trich-init-input/v1, no JS',
+    'evaluation), merge it into the profile JSON store, and print the effective',
+    'trich-init/v1 config as JSON.',
     'Stable JSON schema: ' + SCHEMA,
     '',
     'options:',
@@ -424,10 +423,9 @@ export function usageText
     '  global init: ${XDG_CONFIG_HOME:-$HOME/.config}/trich/init.json',
     '               (optional declarative config for every profile; read-only,',
     '                never persisted into the profile store; absent is silent)',
-    '  init file: <profile-dir>/init.json (preferred) or legacy init.mjs; must be',
-    '             regular, non-symlink, current-user owned, not group/other writable',
-    '  both present: init.json wins and legacy init.mjs is ignored (warning',
-    '             legacy_init_ignored); invalid declarative config never falls back',
+    '  init file: <profile-dir>/init.json; must be regular, non-symlink,',
+    '             current-user owned, not group/other writable',
+    '  invalid declarative config never falls back',
     '  missing init: not an error; reload persisted profile options with warning',
     '             init_missing; stale persisted init state (commands/bindings/places/',
     '             roots) is ignored',
@@ -464,7 +462,7 @@ export function usageText
     '                  overrides by name/key (bindings may carry optional surfaces);',
     '                  roots are a sorted union; without profile init, only global',
     '                  init state applies (persisted profile state is ignored); warnings are the current',
-    '                  evaluation warnings (plus init_missing / legacy_init_mjs /',
+    '                  evaluation warnings (plus init_missing /',
     '                  global_store_invalid / global_init_invalid / option_value_invalid',
     '                  for invalid known layer values; values are never printed)',
     '',

@@ -193,9 +193,8 @@ Options:
     `options set <key> <json>` sets the target layer. Bool toggles,
     `core.theme.mode` / `core.theme.palette`, array/struct detail expansion and `g` refresh keep
     working. Effective options follow schema defaults < global opt < global
-    init < profile opt < profile init config options (`init.json`; legacy
-    `init.mjs` triggers an actionable conversion warning without evaluation;
-    see "Option layers and `trich-profile`" below).
+    init < profile opt < profile init config options (`init.json`; see
+    "Option layers and `trich-profile`" below).
     Changed options
     are written to the `trich-window-state/v1` bridge as an optional bounded
     `"option_changes"` map (`{"<key>":{"scope":"profile|global","value":...}}`
@@ -619,8 +618,7 @@ Effective option precedence:
 defaults  <  global opt  <  global init  <  profile opt  <  profile init
 ```
 
-Init config options are `init.json` (`trich-init-input/v1`) normally, or legacy
-`init.mjs` `Opt.set` while it remains as a compatibility/conversion path.
+Init config options come from `init.json` (`trich-init-input/v1`).
 Profile init overrides global init, which overrides global opt; deleting a
 profile key falls back to global init then global, and deleting a global key
 falls back to the layer below. Profile init options are merged by
@@ -781,8 +779,8 @@ config path. The input schema is
   must match `^[A-Za-z0-9][A-Za-z0-9._-]*$`; values are bounded to 64 nesting
   levels.
 - `go`: `{key, name, path}` entries equivalent to `go(key, name, path)`
-  (command + key binding). `name`/`key`/`path` bounds and normalization match
-  legacy init.
+  (command + key binding). `name`/`key`/`path` bounds and normalization follow
+  the shared init grammar.
 - `bindings`: `{key, command}` entries covering `bind(key, command)` and
   `Em.on(key, command)`. An optional `surfaces` array (1..16 unique names)
   scopes the binding to host surfaces; omitted scope is the existing
@@ -796,8 +794,8 @@ config path. The input schema is
   fail declarative validation with `invalid_surfaces`. Output/merge still
   dedupe bindings by normalized key, with scoped entries normalized to sorted
   surface names.
-- Key-sequence grammar (shared with legacy `init.mjs`, the Go launcher
-  declarative loader, and host profile-config loading): spaces separate 1..16
+- Key-sequence grammar (shared by the Go launcher declarative loader,
+  `trich-init.mjs`, and host profile-config loading): spaces separate 1..16
   printable ASCII tokens; each token is a common named key or a single
   printable ASCII character, with optional uppercase `C-`/`A-` prefixes
   (including `C-A-`). Named function keys are `F1`..`F24` uppercase only;
@@ -810,61 +808,35 @@ config path. The input schema is
   describe-key resolution.
 - `places`: `{name, path}` or `{name, path, key}` entries covering
   `place(name, path, key?)`/`Place.add`. With `key`, the loader also registers
-  the `go <lower name>` command + binding exactly like legacy `place(..., key)`.
+  the `go <lower name>` command + binding.
 - `commands`: `{name, path}` entries equivalent to the statically supported
   `Cmd.add(name, () => Pane.open(path))` form (go command with `key: null`,
   `place: false`).
 - `roots`: array of explicit `root(path)` equivalent entries.
 - Processing order is fixed: `options`, `go`, `places`, `commands`,
-  `bindings`, `roots`; last-wins/dedup/sorting rules match the legacy
-  collector. Path expansion (`~`, `home:`, `:`, absolute only), realpath/
-  missing-path `path_missing` warnings, derived unique sorted roots, and output
-  schema `trich-init/v1` are unchanged. Effective output is identical to an
-  equivalent legacy `init.mjs` (only `init_file` names the source path).
+  `bindings`, `roots`; last-wins/dedup/sorting rules are fixed. Path expansion
+  (`~`, `home:`, `:`, absolute only), realpath/missing-path `path_missing`
+  warnings, derived unique sorted roots, and output schema `trich-init/v1` are
+  fixed. `init_file` names the declarative source path.
 
-Validation/security mirrors the legacy collector: `init.json` must be a
-regular non-symlink, current-user-owned file without group/other write bits
-under a valid profile directory; missing `init.json` falls back to legacy
-`init.mjs` (missing both keeps `init_missing`, reloads only persisted profile
-options, and ignores stale persisted init state). Declarative input is bounded to
-1 MiB per file, 1024 entries per section/options, and 64 option nesting levels;
-errors are generic and never echo paths, option values, or secrets. Invalid
-declarative config fails before any profile store write and never falls back to
-`init.mjs`. If both `init.json` and `init.mjs` exist, `init.json` is canonical;
-legacy `init.mjs` is ignored with warning `legacy_init_ignored` and is never
-evaluated.
-
-Legacy `init.mjs` compatibility/conversion policy: the Node-free launcher
-never evaluates or spawns Node for `init.mjs`. When a profile has only legacy
-`init.mjs`, launch emits an actionable warning with the conversion command,
-uses persisted/global options with warning code `legacy_init_mjs` (and no init
-options/commands/bindings/places are loaded), and `doctor` reports the
-conversion next step; if both `init.json` and `init.mjs` exist, `init.json`
-wins with warning `legacy_init_ignored`. The existing Node `trich-init`
-converter remains available for offline conversion only. Convert with:
-
-```sh
-trich-init --init <profile-dir>/init.mjs --to-declarative <profile-dir>/init.json
-# or select the profile's init.mjs with --profile/--profile-dir; `-` writes stdout
-trich-init --to-declarative <legacy-init.mjs>   # existing legacy file -> stdout JSON
-```
-
-The converter evaluates the legacy module once with the existing collector,
-freezes the resulting `options`/`go`/`bindings`/`places`/`commands`/explicit
-`roots` into deterministic `trich-init-input/v1` JSON, verifies that reloading
-produces the identical effective config, refuses to overwrite an existing
-output file (mode `0600`), and fails clearly (`unsupported_init_pattern`) on
-unsupported callbacks/dynamic patterns instead of silently dropping them.
-`Place.add` and `Em.on` aliases are preserved. Personal `ext/init`/profile
-configs remain user-owned and out of repo tests; fixtures/tests use synthetic
-temp paths. Go launcher tests (`internal/launcher`) include JS reference
-parity for absent, owner-shape (22 go / 9 bindings / 10 keyed places), and
-large (200-option) fixtures, plus wrapper no-Node/freshness/signal checks and
-the legacy-only conversion-warning/no-Node check. `doctor`, `status`, and
-`status --json` report the same persisted/global effective source and
-option/state counts for legacy-only `init.mjs`, include `legacy_init_mjs` in
-`effective.warnings`, and validate `code.mounts.extra` from merged
-global/profile layers even when the profile store is absent.
+Validation/security: `init.json` must be a regular non-symlink,
+current-user-owned file without group/other write bits under a valid profile
+directory; missing `init.json` keeps `init_missing`, reloads only persisted
+profile options, and ignores stale persisted init state. Declarative input is
+bounded to 1 MiB per file, 1024 entries per section/options, and 64 option
+nesting levels; errors are generic and never echo paths, option values, or
+secrets. Invalid declarative config fails before any profile store write.
+Legacy profile `init.mjs` files are unsupported and ignored as if absent: they
+are never evaluated, emit no warning, and have no offline converter or fallback
+layer. Personal `ext/init`/profile configs remain user-owned and out of repo
+tests; fixtures/tests use synthetic temp paths. Go launcher tests
+(`internal/launcher`) include JS reference parity for absent, owner-shape (22
+go / 9 bindings / 10 keyed places), and large (200-option) fixtures, plus
+wrapper no-Node/freshness/signal checks and regression coverage that `init.mjs`
+is ignored without Node evaluation. `doctor`, `status`, and `status --json`
+report the effective source and option/state counts and validate
+`code.mounts.extra` from merged global/profile layers even when the profile
+store is absent.
 
 ### Global declarative init (`trich/init.json`)
 
@@ -875,9 +847,7 @@ evaluation) and applies to every profile. Precedence is `defaults < global opt
 state (commands/places by `name`, bindings by normalized `key`, roots as a
 sorted union; no deletion syntax initially), while profile options override
 global init options. Missing profile init keeps persisted profile options and
-inherits global init state but ignores stale persisted profile init state;
-legacy-only init.mjs still falls back to persisted profile state with warning
-`legacy_init_mjs`.
+inherits global init state but ignores stale persisted profile init state.
 
 Security/validation matches the shared parent directory rules: the
 `trich` parent dir must be current-user owned, non-symlink, and not
@@ -900,7 +870,7 @@ same precedence/merge/warnings. `doctor`, `status`, and `status --json` report
 metadata-only `globalInit` (path/state/present/safe/mode/code/issue/warning/
 counts/warnings), effective merged option/state counts, mounts, and
 human `global init:` lines; no option values or secrets appear. Focused
-checks cover precedence/merge, missing/legacy inheritance, invalid/unsafe/
+checks cover precedence/merge, missing-init inheritance, invalid/unsafe/
 symlink/missing cases, mounts/zoom, sensitive redaction, no-profile-store-write
 steady state, and Node/Go byte parity.
 
@@ -910,33 +880,32 @@ Persistence: `trich-profile-config` writes changed options and the
 writes (no temp/lock files). `--no-write`/`--check` and fresh-profile reads create
 neither profile nor global stores, preserve profile/global isolation, and never
 copy global values into the profile store. `trich-profile` listing/copy/delete
-and the launcher profile config/doctor paths recognize `init.json` as a managed
-init file alongside legacy `init.mjs`.
+and the launcher profile config/doctor paths recognize `init.json` as the
+managed init file.
 
 Check: `./bin/trich-init-declarative-check.sh` covers schema/parity
-(owner-shape synthetic 22 `go`/9 `bind`/10 keyed `place`), conversion,
-validation/security/bounds, conflict/precedence/no-write/isolation, batched
-large-options persistence (200 options) and zero-write second launch, profile
-management, read-only doctor, and prints a synthetic temp-profile measurement
-line (declarative vs legacy config stage and batched vs per-option first write).
+(owner-shape synthetic 22 `go`/9 `bind`/10 keyed `place`),
+validation/security/bounds, ignored-`init.mjs`/precedence/no-write/isolation,
+batched large-options persistence (200 options) and zero-write second launch,
+profile management, read-only doctor, and prints a synthetic temp-profile
+measurement line (declarative vs absent config stage and batched vs per-option
+first write).
 Global init has its own coverage in `./bin/trich-profile-config-check.sh`
 (precedence/merge, sensitive redaction, invalid/unsafe/symlink warnings,
 profile-store no-persist and zero-write steady state),
 `./bin/trich-option-schema-parity-check.sh` (`global_init` layer/
 source/shadowing/sensitive fixture parity), and Go
 `internal/launcher/global_init_test.go` (all-layer precedence, merge semantics,
-missing/legacy inheritance, invalid/unsafe evaluation, mounts/zoom,
+missing-init inheritance, invalid/unsafe evaluation, mounts/zoom,
 diagnostics/redaction, and bridge inherited-value isolation).
 
-### Migration from `init.mjs` `Opt.set`
+### Option and init config migration
 
-Static `Opt.set` values in `ext/init/init.native.mjs` or a per-profile
-`<profile-dir>/init.mjs` belong in the opt stores instead of init code: put
+Static option values belong in the opt stores instead of init config: put
 values that should be shared by every profile in the global store with
 `trich-profile --global opt set ...`, and per-profile values via
 `trich-profile opt set ...`. Key bindings, places, commands, roots, and static config belong in declarative
-`init.json` (convert legacy `init.mjs` with `trich-init --to-declarative`; see
-above); values shared by every profile can go in the global declarative init
+`init.json`; values shared by every profile can go in the global declarative init
 `${XDG_CONFIG_HOME:-$HOME/.config}/trich/init.json` (same schema,
 overridden by profile `init.json`), while profile-specific overrides stay in
 `<profile-dir>/init.json`. Init config keeps overriding the stores where still

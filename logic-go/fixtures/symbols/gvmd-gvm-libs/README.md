@@ -21,8 +21,6 @@ cp -R logic-go/fixtures/symbols/gvmd-gvm-libs/gvm-libs /tmp/work/gvm-libs
 
 # 2. Profile declarative init.json in the profile dir:
 #    {"schema":"trich-init-input/v1","roots":["/tmp/work/gvm-libs"]}
-#    (legacy init.mjs equivalent: api.root("/tmp/work/gvm-libs"); convert with
-#     trich-init --to-declarative)
 node bin/trich-profile-config.mjs --profile Main --profile-dir PROFILE_DIR --json > profile-config.json
 
 # 3. Start the context with work root /tmp/work/gvmd and pass

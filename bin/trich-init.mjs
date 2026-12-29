@@ -1,22 +1,20 @@
 #!/usr/bin/env node
 
-// Native profile init config extractor. Loads a profile's canonical
-// declarative init.json (schema trich-init-input/v1) without evaluating JS, or
-// migrates/falls back to legacy init.mjs through the existing collector, and
-// emits a deterministic trich-init/v1 JSON config. Read-only: never creates
-// profile dirs/db or writes files, never reads secrets/auth files.
+// Native profile init config extractor. Loads a profile's declarative
+// init.json (schema trich-init-input/v1) without evaluating JS and emits a
+// deterministic trich-init/v1 JSON config. Read-only: never creates profile
+// dirs/db or writes files, never reads secrets/auth files.
 
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'
 import Process from 'node:process'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 
 export const SCHEMA = 'trich-init/v1'
 export const INPUT_SCHEMA = 'trich-init-input/v1'
 export const PROFILE_DEFAULT = 'Main'
 export const DECLARATIVE_INIT_FILE = 'init.json'
-export const LEGACY_INIT_FILE = 'init.mjs'
 export const GLOBAL_INIT_WARNING_CODE = 'global_init_invalid'
 
 const PROFILE_NAME_PATTERN = /^[A-Z][a-z]+$/
@@ -37,9 +35,6 @@ const BINDING_SURFACES = new Set([
   'messages', 'options', 'output', 'processes', 'samples', 'search',
   'test-buf', 'vc'
 ])
-
-class CallbackUnsupported extends Error
-{}
 
 export class InitError extends Error
 {
@@ -156,12 +151,7 @@ function resolveInitFile
       throw new InitError('invalid_init_path', 'invalid init file path', 2)
     return Path.resolve(initOverride)
   }
-  return Path.resolve(Path.join(profileDir, LEGACY_INIT_FILE))
-}
-
-function isDeclarativePath
-(file) {
-  return Path.extname(file).toLowerCase() == '.json'
+  return Path.resolve(Path.join(profileDir, DECLARATIVE_INIT_FILE))
 }
 
 function inspectProfileDir
@@ -456,57 +446,11 @@ function createCollector
   const placeRoots = new Map()
   const placeMissing = new Map()
   const explicitRoots = new Map()
-  const explicitRootPaths = []
-  const warnings = new Set()
-  let activeCapture = null
-
-  function guardCallback
-  () {
-    if (activeCapture) {
-      activeCapture.disallowed = true
-      throw new CallbackUnsupported()
-    }
-  }
-
-  function snapshot
-  () {
-    return {
-      options: new Map(options),
-      commands: new Map(commands),
-      commandRoots: new Map(commandRoots),
-      commandMissing: new Map(commandMissing),
-      bindings: new Map(bindings),
-      places: new Map(places),
-      placeRoots: new Map(placeRoots),
-      placeMissing: new Map(placeMissing),
-      explicitRoots: new Map(explicitRoots),
-      explicitRootPaths: explicitRootPaths.slice(),
-      warnings: new Set(warnings)
-    }
-  }
-
-  function restore
-  (snap) {
-    for (const [ name, map ] of [ [ 'options', options ], [ 'commands', commands ], [ 'commandRoots', commandRoots ], [ 'commandMissing', commandMissing ], [ 'bindings', bindings ], [ 'places', places ], [ 'placeRoots', placeRoots ], [ 'placeMissing', placeMissing ], [ 'explicitRoots', explicitRoots ] ]) {
-      map.clear()
-      for (const [ key, value ] of snap[name])
-        map.set(key, value)
-    }
-    explicitRootPaths.length = 0
-    for (const rawPath of snap.explicitRootPaths)
-      explicitRootPaths.push(rawPath)
-    warnings.clear()
-    for (const code of snap.warnings)
-      warnings.add(code)
-  }
 
   function addOption
   (name, value) {
-    guardCallback()
     validateOptionName(name)
-    const cloned = cloneOption(value)
-
-    options.set(name, cloned)
+    options.set(name, cloneOption(value, MAX_OPTION_DEPTH))
   }
 
   function addBinding
@@ -521,7 +465,7 @@ function createCollector
   }
 
   function registerGo
-  (key, name, rawPath, isPlace) {
+  (key, name, rawPath) {
     const normKey = validateKey(key)
 
     validateCommandName(name)
@@ -534,25 +478,13 @@ function createCollector
       description: 'Open ' + rawPath,
       path: rawPath,
       resolved_path: target.resolved,
-      place: isPlace
+      place: false
     }
 
     commands.set(name, command)
     commandRoots.set(name, root)
     commandMissing.set(name, target.missing)
     bindings.set(normKey, { command: name })
-  }
-
-  function addGo
-  (key, name, rawPath) {
-    guardCallback()
-    registerGo(key, name, rawPath, false)
-  }
-
-  function addBind
-  (key, command) {
-    guardCallback()
-    addBinding(key, command)
   }
 
   function registerPlace
@@ -589,32 +521,17 @@ function createCollector
     placeMissing.set(name, target.missing)
   }
 
-  function addPlace
-  (name, rawPath, key) {
-    guardCallback()
-    registerPlace(name, rawPath, key !== undefined, key)
-  }
-
-  function addPlaceAlias
-  (name, rawPath) {
-    guardCallback()
-    registerPlace(name, rawPath, false, undefined)
-  }
-
   function addRoot
   (rawPath) {
-    guardCallback()
     const target = resolveTarget(rawPath, home, 'root')
     const root = deriveRoot(target, 'root')
     const wasMissing = explicitRoots.get(root)
 
     explicitRoots.set(root, target.missing || wasMissing === true)
-    explicitRootPaths.push(rawPath)
   }
 
   function addOpenCommand
   (name, rawPath) {
-    guardCallback()
     validateCommandName(name)
     const target = resolveTarget(rawPath, home, 'path')
     const root = deriveRoot(target, 'path')
@@ -631,115 +548,6 @@ function createCollector
     commands.set(name, command)
     commandRoots.set(name, root)
     commandMissing.set(name, target.missing)
-  }
-
-  function paneOpen
-  (rawPath) {
-    if (activeCapture) {
-      if (typeof rawPath != 'string' || activeCapture.calls.length > 0) {
-        activeCapture.disallowed = true
-        throw new CallbackUnsupported()
-      }
-      activeCapture.calls.push(rawPath)
-      return undefined
-    }
-    throw new InitError('pane_open_unavailable', 'Pane.open is only available inside Cmd.add during init', 2)
-  }
-
-  function addCommand
-  (name, fn) {
-    guardCallback()
-    validateCommandName(name)
-    if (typeof fn != 'function')
-      throw new InitError('invalid_command', 'command handler must be a function', 2)
-    const snap = snapshot()
-    const capture = { calls: [], disallowed: false }
-    let result
-    let threw = false
-
-    activeCapture = capture
-    try {
-      result = fn()
-    }
-    catch {
-      threw = true
-    }
-    finally {
-      activeCapture = null
-    }
-    try {
-      if (result !== null && (typeof result == 'object' || typeof result == 'function') && typeof result.then == 'function')
-        Promise.resolve(result).catch(() => {})
-    }
-    catch {
-      // Ignore thenable inspection errors; the callback is already unsupported.
-    }
-    const supported = threw == false && capture.disallowed == false && capture.calls.length == 1 && typeof capture.calls[0] == 'string' && result === undefined
-
-    if (supported == 0) {
-      restore(snap)
-      warnings.add('unsupported_command')
-      return
-    }
-    const rawPath = capture.calls[0]
-    const target = resolveTarget(rawPath, home, 'path')
-    const root = deriveRoot(target, 'path')
-    const command = {
-      name,
-      kind: 'go',
-      key: null,
-      description: 'Open ' + rawPath,
-      path: rawPath,
-      resolved_path: target.resolved,
-      place: false
-    }
-
-    commands.set(name, command)
-    commandRoots.set(name, root)
-    commandMissing.set(name, target.missing)
-  }
-
-  const api = {
-    Opt: {
-      set(name, value) {
-        addOption(name, value)
-      }
-    },
-    go(key, name, rawPath) {
-      addGo(key, name, rawPath)
-    },
-    bind(key, command) {
-      addBind(key, command)
-    },
-    place(name, rawPath, key) {
-      addPlace(name, rawPath, key)
-    },
-    Cmd: {
-      add(name, fn) {
-        addCommand(name, fn)
-      }
-    },
-    Pane: {
-      open: paneOpen
-    },
-    Em: {
-      on(key, command) {
-        addBind(key, command)
-      }
-    },
-    Place: {
-      add(name, rawPath) {
-        addPlaceAlias(name, rawPath)
-      }
-    },
-    root(rawPath) {
-      addRoot(rawPath)
-    }
-  }
-
-  function warn
-  (code) {
-    warnings.add(code)
   }
 
   function finalize
@@ -778,11 +586,7 @@ function createCollector
           pathMissing = true
       }
     }
-    const warningCodes = new Set(warnings)
-
-    if (pathMissing)
-      warningCodes.add('path_missing')
-    const warningsList = [ ...warningCodes ].sort(compareStrings).map(code => ({ code }))
+    const warnings = pathMissing ? [ { code: 'path_missing' } ] : []
     const roots = [ ...rootSet ].sort(compareStrings)
 
     return {
@@ -794,20 +598,11 @@ function createCollector
       bindings: bindingList,
       places: placeList,
       roots,
-      warnings: warningsList
+      warnings
     }
   }
 
-  return {
-    api,
-    warn,
-    finalize,
-    addBinding,
-    addOpenCommand,
-    explicitRootPaths() {
-      return explicitRootPaths.slice()
-    }
-  }
+  return { addOption, addBinding, registerGo, registerPlace, addOpenCommand, addRoot, finalize }
 }
 
 function isPlainObject
@@ -902,7 +697,7 @@ function readDeclarativeSource
 }
 
 function evaluateDeclarative
-(raw, profile, initFile, home, legacyIgnored = false) {
+(raw, profile, initFile, home) {
   if (isPlainObject(raw) == false)
     throw new InitError('invalid_init_config', 'init config must be a JSON object', 2)
   if (raw.schema !== INPUT_SCHEMA)
@@ -933,19 +728,17 @@ function evaluateDeclarative
     throw new InitError('init_config_too_large', 'init config has too many entries', 2)
   const collector = createCollector(home)
 
-  if (legacyIgnored)
-    collector.warn('legacy_init_ignored')
   for (const key of optionKeys) {
     validateOptionName(key)
-    collector.api.Opt.set(key, cloneOption(rawOptions[key], MAX_OPTION_DEPTH))
+    collector.addOption(key, rawOptions[key])
   }
   for (const entry of goEntries)
-    collector.api.go(entry.key, entry.name, entry.path)
+    collector.registerGo(entry.key, entry.name, entry.path)
   for (const entry of placeEntries) {
     if (Object.hasOwn(entry, 'key'))
-      collector.api.place(entry.name, entry.path, entry.key)
+      collector.registerPlace(entry.name, entry.path, true, entry.key)
     else
-      collector.api.place(entry.name, entry.path)
+      collector.registerPlace(entry.name, entry.path, false, undefined)
   }
   for (const entry of commandEntries)
     collector.addOpenCommand(entry.name, entry.path)
@@ -956,15 +749,15 @@ function evaluateDeclarative
     collector.addBinding(entry.key, entry.command, surfaces)
   }
   for (const rawPath of rawRoots)
-    collector.api.root(rawPath)
+    collector.addRoot(rawPath)
   return collector.finalize({ profile, initFile })
 }
 
 function loadDeclarativeConfig
-(profile, initFile, home, legacyIgnored = false) {
+(profile, initFile, home) {
   const parsed = readDeclarativeSource(initFile)
 
-  return evaluateDeclarative(parsed, profile, initFile, home, legacyIgnored)
+  return evaluateDeclarative(parsed, profile, initFile, home)
 }
 
 function initModeText
@@ -1054,7 +847,7 @@ export function evaluateGlobalInit
   if (validFile == false)
     return fail('unsafe', 'global init config is unsafe')
   try {
-    out.config = loadDeclarativeConfig(profile, path, home, false)
+    out.config = loadDeclarativeConfig(profile, path, home)
   }
   catch (err) {
     out.present = true
@@ -1078,20 +871,6 @@ export function stableStringify
   return '{' + keys.map(key => JSON.stringify(key) + ':' + stableStringify(value[key])).join(',') + '}'
 }
 
-const moduleLoads = new Map()
-
-function initModuleUrl
-(file) {
-  const count = moduleLoads.get(file) || 0
-
-  moduleLoads.set(file, count + 1)
-  const url = pathToFileURL(file)
-
-  if (count > 0)
-    url.searchParams.set('trich-init-reload', String(count))
-  return url.href
-}
-
 function emptyResult
 (profile, initFile, warningCodes) {
   const warnings = [ ...warningCodes ].sort(compareStrings).map(code => ({ code }))
@@ -1109,59 +888,6 @@ function emptyResult
   }
 }
 
-async function collectInitDetailed
-(profile, initFile, home) {
-  let mod
-
-  try {
-    mod = await import(initModuleUrl(initFile))
-  }
-  catch (err) {
-    if (err && (err.name == 'SyntaxError' || err instanceof SyntaxError))
-      throw new InitError('init_syntax_error', 'init module failed to parse', 2)
-    throw new InitError('init_load_error', 'init module failed to load', 1)
-  }
-  const collector = createCollector(home)
-  let hasInit = false
-  let initFn
-
-  if (Object.hasOwn(mod, 'init')) {
-    hasInit = true
-    initFn = mod.init
-  }
-  else if (mod.default !== undefined) {
-    hasInit = true
-    initFn = mod.default
-  }
-  if (hasInit && typeof initFn != 'function')
-    throw new InitError('init_export_invalid', 'init export must be a function', 2)
-  if (hasInit == 0) {
-    collector.warn('init_export_missing')
-  }
-  else {
-    try {
-      await initFn(collector.api)
-    }
-    catch (err) {
-      if (err instanceof InitError)
-        throw err
-      throw new InitError('init_runtime_error', 'init function failed', 1)
-    }
-  }
-  return { config: collector.finalize({ profile, initFile }), collector }
-}
-
-function hasLegacyEntry
-(file) {
-  try {
-    Fs.lstatSync(file)
-    return true
-  }
-  catch (err) {
-    return err == null || err.code != 'ENOENT'
-  }
-}
-
 export async function loadInitConfig
 (options = {}) {
   const profile = validateProfileName(options.profile === undefined ? PROFILE_DEFAULT : options.profile)
@@ -1174,150 +900,22 @@ export async function loadInitConfig
     home,
     xdgConfigHome: options.xdgConfigHome
   })
-  const source = options.source
 
-  if (source !== undefined && source != 'auto' && source != 'legacy' && source != 'declarative')
-    throw new InitError('invalid_arguments', 'invalid init source mode', 2)
   if (options.initFile !== undefined) {
     const initFile = resolveInitFile(profileDir, options.initFile)
 
     if (inspectInitFile(initFile).missing)
       return emptyResult(profile, initFile, [ 'init_missing' ])
-    if (source == 'legacy')
-      return (await collectInitDetailed(profile, initFile, home)).config
-    if (source == 'declarative' || isDeclarativePath(initFile))
-      return loadDeclarativeConfig(profile, initFile, home)
-    return (await collectInitDetailed(profile, initFile, home)).config
+    return loadDeclarativeConfig(profile, initFile, home)
   }
-  const legacyFile = Path.resolve(Path.join(profileDir, LEGACY_INIT_FILE))
   const declarativeFile = Path.resolve(Path.join(profileDir, DECLARATIVE_INIT_FILE))
   const dirState = inspectProfileDir(profileDir)
 
   if (dirState == 'missing')
-    return emptyResult(profile, legacyFile, [ 'init_missing' ])
-  if (source == 'legacy') {
-    if (inspectInitFile(legacyFile).missing)
-      return emptyResult(profile, legacyFile, [ 'init_missing' ])
-    return (await collectInitDetailed(profile, legacyFile, home)).config
-  }
-  if (source == 'declarative') {
-    if (inspectInitFile(declarativeFile).missing)
-      return emptyResult(profile, declarativeFile, [ 'init_missing' ])
-    return loadDeclarativeConfig(profile, declarativeFile, home,
-                                 hasLegacyEntry(legacyFile))
-  }
-  if (inspectInitFile(declarativeFile).missing == false)
-    return loadDeclarativeConfig(profile, declarativeFile, home,
-                                 hasLegacyEntry(legacyFile))
-  if (inspectInitFile(legacyFile).missing)
-    return emptyResult(profile, legacyFile, [ 'init_missing' ])
-  return (await collectInitDetailed(profile, legacyFile, home)).config
-}
-
-function declarativeFromLegacyConfig
-(config, explicitRootPaths) {
-  const keyedPlaceByName = new Map()
-
-  for (const command of config.commands) {
-    if (command.place !== true || command.key == null || command.name.startsWith('go ') == false)
-      continue
-    const lower = command.name.slice(3)
-    const place = config.places.find(candidate =>
-      keyedPlaceByName.has(candidate.name) == false
-      && candidate.name.toLowerCase() == lower)
-
-    if (place !== undefined)
-      keyedPlaceByName.set(place.name, command.key)
-  }
-  const keyedCommandNames = new Set()
-
-  for (const placeName of keyedPlaceByName.keys())
-    keyedCommandNames.add('go ' + placeName.toLowerCase())
-  const go = []
-  const commands = []
-
-  for (const command of config.commands) {
-    if (command.kind != 'go')
-      continue
-    if (command.place === true && command.key != null
-        && keyedCommandNames.has(command.name))
-      continue
-    if (command.key != null)
-      go.push({ key: command.key, name: command.name, path: command.path })
-    else
-      commands.push({ name: command.name, path: command.path })
-  }
-  const places = config.places.map(place => {
-    const entry = { name: place.name, path: place.path }
-
-    if (keyedPlaceByName.has(place.name)
-        && keyedCommandNames.has('go ' + place.name.toLowerCase()))
-      entry.key = keyedPlaceByName.get(place.name)
-    return entry
-  })
-  const bindings = config.bindings.map(binding => {
-    const entry = { key: binding.key, command: binding.command }
-
-    if (Array.isArray(binding.surfaces))
-      entry.surfaces = binding.surfaces.slice()
-    return entry
-  })
-  const options = {}
-
-  for (const key of Object.keys(config.options).sort(compareStrings))
-    options[key] = config.options[key]
-  return {
-    schema: INPUT_SCHEMA,
-    options,
-    go,
-    bindings,
-    places,
-    commands,
-    roots: explicitRootPaths.slice()
-  }
-}
-
-export async function convertLegacyInit
-(options = {}) {
-  const profile = validateProfileName(options.profile === undefined ? PROFILE_DEFAULT : options.profile)
-  const env = options.env || Process.env
-  const home = options.home || homeDir(env)
-  const profileDir = resolveProfileDir({
-    name: profile,
-    dir: options.profileDir,
-    env,
-    home,
-    xdgConfigHome: options.xdgConfigHome
-  })
-  let initFile
-
-  if (options.initFile !== undefined) {
-    initFile = resolveInitFile(profileDir, options.initFile)
-    if (isDeclarativePath(initFile))
-      throw new InitError('invalid_arguments', 'conversion source must be a legacy init.mjs', 2)
-  }
-  else {
-    const dirState = inspectProfileDir(profileDir)
-
-    if (dirState == 'missing')
-      throw new InitError('conversion_source_missing', 'legacy init file not found', 2)
-    initFile = Path.resolve(Path.join(profileDir, LEGACY_INIT_FILE))
-  }
-  if (inspectInitFile(initFile).missing)
-    throw new InitError('conversion_source_missing', 'legacy init file not found', 2)
-  const { config, collector } = await collectInitDetailed(profile, initFile, home)
-  const warningCodes = config.warnings.map(warning => warning.code)
-
-  if (warningCodes.includes('unsupported_command'))
-    throw new InitError('unsupported_init_pattern',
-                        'legacy init uses an unsupported callback or dynamic pattern', 2)
-  const declarative = declarativeFromLegacyConfig(config, collector.explicitRootPaths())
-  const verified = evaluateDeclarative(declarative, profile, initFile, home, false)
-
-  if (stableStringify(verified) != stableStringify(config))
-    throw new InitError('conversion_conflict',
-                        'legacy init cannot be converted without changing the effective config', 2)
-  return { declarative, warnings: warningCodes.sort(compareStrings) }
+    return emptyResult(profile, declarativeFile, [ 'init_missing' ])
+  if (inspectInitFile(declarativeFile).missing)
+    return emptyResult(profile, declarativeFile, [ 'init_missing' ])
+  return loadDeclarativeConfig(profile, declarativeFile, home)
 }
 
 function formatHuman
@@ -1334,11 +932,6 @@ function formatHuman
 
   for (const warning of config.warnings)
     lines.push('warning: ' + warning.code)
-  const initMissing = config.warnings.some(warning => warning.code == 'init_missing')
-
-  if (initMissing == false && isDeclarativePath(config.init_file) == false)
-    lines.push('notice: legacy init.mjs is deprecated; migrate with '
-               + 'trich-init --init <file> --to-declarative <init.json>')
   return lines.join('\n') + '\n'
 }
 
@@ -1347,18 +940,14 @@ export function usageText
   return [
     'usage: trich-init [options]',
     '',
-    'Validate a native profile init config (init.json preferred; legacy init.mjs',
-    'compatibility/conversion) and emit a deterministic config (read-only).',
-    'Input schema: ' + INPUT_SCHEMA + '; stable JSON output schema: ' + SCHEMA,
+    'Validate a native profile init config (init.json) and emit a deterministic',
+    'config (read-only). Input schema: ' + INPUT_SCHEMA + '; stable JSON output schema: ' + SCHEMA,
     '',
     'options:',
     '  --profile NAME      profile name matching ^[A-Z][a-z]+$ (default: Main)',
     '  --profile-dir DIR   explicit profile directory (overrides TRICH_NATIVE_PROFILE_DIR)',
-    '  --init FILE         explicit init source path; .json selects declarative, else legacy',
-    '                      (default: <profile-dir>/init.json, else <profile-dir>/init.mjs)',
-    '  --to-declarative FILE  convert legacy init source to declarative JSON at FILE;',
-    '                      FILE "-" or an existing legacy file converts to stdout;',
-    '                      otherwise FILE is a new output path (refuses overwrite)',
+    '  --init FILE         explicit init.json source path',
+    '                      (default: <profile-dir>/init.json)',
     '  --json              print stable JSON on stdout (keys recursively sorted)',
     '  --quiet             suppress the human summary (does not suppress --json)',
     '  --check             validate/generate without writing (normal mode is also read-only)',
@@ -1371,17 +960,15 @@ export function usageText
     '  init file: regular, non-symlink, current-user owned, not group/other writable',
     '  profile dir (default init path): non-symlink, current-user owned, not group/other writable',
     '  --init FILE resolves relative to cwd; tool never writes the profile store or reads secrets/auth',
-    '  if init.json and init.mjs both exist: init.json is canonical and init.mjs is ignored',
-    '  with warning legacy_init_ignored (init.mjs is never evaluated in that case)',
     '',
-    'declarative init.json (preferred; parsed as JSON with no JS evaluation):',
+    'declarative init.json (parsed as JSON with no JS evaluation):',
     '  schema "trich-init-input/v1" (required, exact match; unknown fields rejected)',
     '  fields (all optional except schema):',
-    '    options:  { "<option name>": <JSON value>, ... }  same as Opt.set; last JSON key wins',
+    '    options:  { "<option name>": <JSON value>, ... }  option value; last JSON key wins',
     '              finite JSON only, bounded nesting depth; option name ^[A-Za-z0-9][A-Za-z0-9._-]*$',
     '    go:       [ { "key": "...", "name": "...", "path": "..." }, ... ]',
     '    bindings: [ { "key": "...", "command": "...", "surfaces": ["processes"]? }, ... ]',
-    '              (bind/Em.on equivalent; optional non-empty surfaces scope to named host surfaces;',
+    '              (optional non-empty surfaces scope to named host surfaces;',
     '               omitted scope is global, valid names: about, ascii, buffers,',
     '               calendar, code, code-sessions, core, describe, describe-bindings,',
     '               describe-command, describe-key, dir, docker, docker-details,',
@@ -1390,53 +977,19 @@ export function usageText
     '    places:   [ { "name": "...", "path": "...", "key": "..."? }, ... ]',
     '              with key also registers "go <lower name>" command + binding',
     '    commands: [ { "name": "...", "path": "..." }, ... ]',
-    '              declarative open-path command equivalent to supported Cmd.add/Pane.open',
-    '    roots:    [ "/path", ... ]  (explicit root() equivalent)',
+    '              declarative open-path command',
+    '    roots:    [ "/path", ... ]  (explicit root entries)',
     '  fixed processing order: options, go, places, commands, bindings, roots',
     '  bounds: file <= 1 MiB, each section <= 1024 entries, option depth <= 64;',
-    '          names/keys/paths/places use the same validation as legacy init.mjs',
+    '          names/keys/paths/places validated before output',
     '  derived fields (resolved_path, warnings, effective roots) are rejected as unknown',
-    '',
-    'legacy init.mjs (deprecated conversion compatibility; trusted local JS):',
-    '  ES module loaded with import(pathToFileURL(init.mjs)) only when init.json is absent',
-    '  recommended: export function init(api) { ... }; also export default function (api)',
-    '  no implicit globals; top-level code runs at import but cannot register without api',
-    '  missing init/default export: exit 0 with warning init_export_missing',
-    '',
-    'legacy api (members of the api argument):',
-    '  Opt.set(name, value)       store JSON option (last wins); name ^[A-Za-z0-9][A-Za-z0-9._-]*$',
-    '                             value must be finite, acyclic JSON; deep-cloned on set',
-    '  go(key, name, path)        register command {kind:"go"} and bind key to it',
-    '  bind(key, command)         bind key sequence to a go or native built-in command',
-    '  Em.on(key, command)        alias for bind(key, command)',
-    '  place(name, path, key?)    add place; with key also registers "go <lower name>" + binding',
-    '  Place.add(name, path)      alias for place(name, path)',
-    '  root(path)                 add explicit root directory (must not be /)',
-    '  Cmd.add(name, fn)          run fn once synchronously; supported only when fn calls',
-    '                             Pane.open(<string path>) exactly once, calls no other api,',
-    '                             returns undefined and throws nothing; then registers go',
-    '                             command with key null. Otherwise warning unsupported_command',
-    '                             and any api effects of the callback are rolled back.',
-    '  Pane.open(path)            only available inside a Cmd.add callback; otherwise throws',
-    '  key sequence: spaces separate 1..16 ASCII printable tokens; C-/A- prefixes and uppercase F1-F24',
-    '                and common named keys allowed (lowercase f8/M-F8/F25 rejected); leading/trailing/repeated spaces normalized',
-    '  duplicate key binding: later wins; duplicate command/place name: later wins',
-    '  place/command name and description bounded; control chars/NUL/newline rejected',
-    '',
-    'migration/conversion:',
-    '  trich-init --init legacy.mjs --to-declarative out.json (or selected profile init.mjs)',
-    '  trich-init --to-declarative legacy.mjs  (existing legacy file -> stdout JSON)',
-    '  evaluates legacy once, freezes final supported options/go/bind/place/root/Cmd.open',
-    '  into deterministic trich-init-input/v1 JSON; fails clearly on unsupported callbacks',
-    '  (unsupported_command), dynamic conflicts, or loss (never silently drops config)',
-    '  refuses to overwrite existing output; personal init remains user-owned/out-of-repo',
     '',
     'paths (go/place/root):',
     '  must start with /, ~/~/, :, or home:; ~user rejected; relative paths rejected',
     '  :foo and home:foo expand to $HOME/foo; ~ is $HOME; duplicate / and .. collapsed',
     '  existing paths use realpath; nonexistent paths stay lexical and add warning path_missing',
     '  roots: path itself when existing dir or raw ends with /; otherwise its parent dir;',
-    '         plus explicit root() paths. / is rejected. roots sorted unique.',
+    '         plus explicit roots. / is rejected. roots sorted unique.',
     '',
     'json output:',
     '  fields: schema, profile, init_file, options, commands, bindings, places, roots, warnings',
@@ -1444,8 +997,7 @@ export function usageText
     '  binding: {key, command}; place: {name, path, resolved_path}; warning: {code}',
     '  arrays sorted: commands/places by name, bindings by key, roots/warnings by value',
     '  options object keys sorted; option value object keys sorted recursively',
-    '  warnings codes: init_missing, init_export_missing, unsupported_command, path_missing,',
-    '                 legacy_init_ignored',
+    '  warnings codes: init_missing, path_missing',
     '',
     'human output: profile/init/options/commands/bindings/places/roots counts + warnings',
     '',
@@ -1463,7 +1015,6 @@ function parseCli
     json: false,
     quiet: false,
     check: false,
-    toDeclarative: undefined,
     help: false
   }
   const positional = []
@@ -1524,84 +1075,9 @@ function parseCli
       opts.initFile = value
       continue
     }
-    value = optionValue('--to-declarative')
-    if (value !== undefined) {
-      opts.toDeclarative = value
-      continue
-    }
     throw new InitError('invalid_arguments', 'unknown option', 2)
   }
   return { opts, positional }
-}
-
-function validateOutputPath
-(raw) {
-  if (typeof raw != 'string' || raw.length == 0 || hasControl(raw))
-    throw new InitError('invalid_output_path', 'invalid output path', 2)
-  const output = Path.resolve(raw)
-
-  if (output == '/')
-    throw new InitError('invalid_output_path', 'invalid output path', 2)
-  try {
-    Fs.lstatSync(output)
-    throw new InitError('output_exists', 'output file already exists', 2)
-  }
-  catch (err) {
-    if (err instanceof InitError)
-      throw err
-    if (err == null || err.code != 'ENOENT')
-      throw new InitError('invalid_output_path', 'cannot inspect output path', 2)
-  }
-  return output
-}
-
-function writeDeclarativeOutput
-(output, text) {
-  const nofollow = Fs.constants.O_NOFOLLOW || 0
-  const flags = Fs.constants.O_WRONLY | Fs.constants.O_CREAT | Fs.constants.O_EXCL | nofollow
-  let fd
-
-  try {
-    fd = Fs.openSync(output, flags, 0o600)
-  }
-  catch (err) {
-    if (err && err.code == 'EEXIST')
-      throw new InitError('output_exists', 'output file already exists', 2)
-    throw new InitError('output_write_failed', 'cannot write declarative init config', 1)
-  }
-  try {
-    const buffer = Buffer.from(text, 'utf8')
-    let offset = 0
-
-    while (offset < buffer.length) {
-      const written = Fs.writeSync(fd, buffer, offset, buffer.length - offset)
-
-      if (written <= 0)
-        throw new InitError('output_write_failed', 'cannot write declarative init config', 1)
-      offset += written
-    }
-  }
-  catch (err) {
-    try {
-      Fs.closeSync(fd)
-    }
-    catch {
-      // Ignore close failures while reporting the write failure.
-    }
-    fd = undefined
-    throw err instanceof InitError ? err
-      : new InitError('output_write_failed', 'cannot write declarative init config', 1)
-  }
-  finally {
-    if (fd !== undefined) {
-      try {
-        Fs.closeSync(fd)
-      }
-      catch {
-        throw new InitError('output_write_failed', 'cannot write declarative init config', 1)
-      }
-    }
-  }
 }
 
 export async function cliMain
@@ -1618,60 +1094,6 @@ export async function cliMain
     }
     if (parsed.positional.length > 0)
       throw new InitError('invalid_arguments', 'unexpected argument', 2)
-    if (parsed.opts.toDeclarative !== undefined) {
-      const target = parsed.opts.toDeclarative
-      let sourceOverride = parsed.opts.initFile
-      let stdoutOnly = target == '-'
-
-      if (stdoutOnly == false && sourceOverride === undefined
-          && isDeclarativePath(target) == false) {
-        try {
-          const targetStat = Fs.lstatSync(target)
-
-          if (targetStat.isFile() && targetStat.isSymbolicLink() == false)
-            stdoutOnly = true
-        }
-        catch {
-          // Non-existent target is the output file path.
-        }
-      }
-      if (stdoutOnly) {
-        if (target != '-' && sourceOverride === undefined)
-          sourceOverride = target
-        const result = await convertLegacyInit({
-          profile: parsed.opts.profile,
-          profileDir: parsed.opts.profileDir,
-          initFile: sourceOverride
-        })
-
-        Process.stdout.write(stableStringify(result.declarative) + '\n')
-        return 0
-      }
-      const output = validateOutputPath(target)
-      const result = await convertLegacyInit({
-        profile: parsed.opts.profile,
-        profileDir: parsed.opts.profileDir,
-        initFile: parsed.opts.initFile
-      })
-
-      writeDeclarativeOutput(output, stableStringify(result.declarative) + '\n')
-      if (parsed.opts.quiet == 0) {
-        if (parsed.opts.json) {
-          Process.stdout.write(stableStringify({
-            schema: INPUT_SCHEMA,
-            converted: true,
-            output,
-            warnings: result.warnings.map(code => ({ code }))
-          }) + '\n')
-        }
-        else {
-          Process.stdout.write('wrote declarative init config: ' + output + '\n')
-          for (const code of result.warnings)
-            Process.stdout.write('warning: ' + code + '\n')
-        }
-      }
-      return 0
-    }
     const config = await loadInitConfig({
       profile: parsed.opts.profile,
       profileDir: parsed.opts.profileDir,

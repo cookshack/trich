@@ -173,27 +173,35 @@ ENV_SECRET='PROFILE_E2E_ENV_SECRET_2a6d5b'
 
 mkdir -p "$PROFILE_DIR"
 chmod 700 "$XDG/trich" "$PROFILE_DIR"
-cat >"$PROFILE_DIR/init.mjs" <<EOF
-export function init({ Opt, go, bind, place, Place, Cmd, Pane, root }) {
-  Opt.set('core.fontSize', 19)
-  Opt.set('auth.secret', '$CONFIG_SECRET')
-  Opt.set('code.mounts.extra', [
-    '~/mounts/selected',
-    { path: '~/mounts/ro', ro: 1 },
-    { path: '~/mounts/off', value: 0 }
-  ])
-  go('C-c g', 'go place file', '$PLACE/place.txt')
-  go('C-c h', 'go home place', '~/places/homeplace/file.txt')
-  bind('C-c b', 'goto line')
-  place('HomePlace', '~/places/homeplace', 'C-c m')
-  Place.add('RelPlace', ':relplace')
-  Cmd.add('go rel cmd', () => Pane.open(':relplace'))
-  bind('C-c z', 'go rel cmd')
-  root('$PLACE')
-  root('$ROOT_BELOW')
+cat >"$PROFILE_DIR/init.json" <<EOF
+{
+  "schema": "trich-init-input/v1",
+  "options": {
+    "core.fontSize": 19,
+    "auth.secret": "$CONFIG_SECRET",
+    "code.mounts.extra": [
+      "~/mounts/selected",
+      { "path": "~/mounts/ro", "ro": 1 },
+      { "path": "~/mounts/off", "value": 0 }
+    ]
+  },
+  "go": [
+    { "key": "C-c g", "name": "go place file", "path": "$PLACE/place.txt" },
+    { "key": "C-c h", "name": "go home place", "path": "~/places/homeplace/file.txt" }
+  ],
+  "bindings": [
+    { "key": "C-c b", "command": "goto line" },
+    { "key": "C-c z", "command": "go rel cmd" }
+  ],
+  "places": [
+    { "name": "HomePlace", "path": "~/places/homeplace", "key": "C-c m" },
+    { "name": "RelPlace", "path": ":relplace" }
+  ],
+  "commands": [ { "name": "go rel cmd", "path": ":relplace" } ],
+  "roots": [ "$PLACE", "$ROOT_BELOW" ]
 }
 EOF
-chmod 600 "$PROFILE_DIR/init.mjs"
+chmod 600 "$PROFILE_DIR/init.json"
 
 profile_config_plain() {
   env -u TRICH_NATIVE_PROFILE_DIR HOME="$H" XDG_CONFIG_HOME="$XDG" \
@@ -201,7 +209,7 @@ profile_config_plain() {
 }
 
 # ---------------------------------------------------------------------------
-# 1. profile config: init.mjs -> JSON store -> deterministic effective JSON
+# 1. profile config: init.json -> JSON store -> deterministic effective JSON
 # ---------------------------------------------------------------------------
 
 env -u TRICH_NATIVE_PROFILE_DIR -u TRICH_PROFILE_SECRET -u SECRET_TOKEN \
@@ -220,7 +228,7 @@ cmp -s "$TMP/config1.json" "$TMP/config2.json" \
 
 assert_eq "profile dir mode" "$(stat -c '%a' "$PROFILE_DIR")" "700"
 assert_eq "profile db mode" "$(stat -c '%a' "$PROFILE_DIR/profile.json")" "600"
-assert_eq "init.mjs mode" "$(stat -c '%a' "$PROFILE_DIR/init.mjs")" "600"
+assert_eq "init.json mode" "$(stat -c '%a' "$PROFILE_DIR/init.json")" "600"
 
 export DB_PATH="$PROFILE_DIR/profile.json"
 export CONFIG1_JSON="$TMP/config1.json"
@@ -266,10 +274,10 @@ const cfg = JSON.parse(Fs.readFileSync(process.env.CONFIG1_JSON, 'utf8'))
 
 if (cfg.schema !== 'trich-init/v1' || cfg.profile !== 'Main')
   fail('schema/profile')
-if (cfg.init_file !== Path.join(profileDir, 'init.mjs'))
+if (cfg.init_file !== Path.join(profileDir, 'init.json'))
   fail('init_file=' + cfg.init_file)
 if (cfg.init_file.startsWith('/home/matt/src/trich'))
-  fail('init.mjs is not out-of-repo')
+  fail('init.json is not out-of-repo')
 const mounts = [
   '~/mounts/selected',
   { path: '~/mounts/ro', ro: 1 },
@@ -387,18 +395,15 @@ assert_no_secret "profile config output" "$ENV_SECRET" \
   "$TMP/config1.json" "$TMP/config2.json" "$TMP/profile-get.out" "$TMP/profile-get.err" \
   "$TMP/profile-list.out" "$TMP/profile-list.err"
 
-# invalid init: syntax error and runtime throw must fail safely without DB writes.
-cp -p "$PROFILE_DIR/init.mjs" "$TMP/init-valid.mjs"
-chmod 600 "$TMP/init-valid.mjs"
+# invalid init.json must fail safely without DB writes.
+cp -p "$PROFILE_DIR/init.json" "$TMP/init-valid.json"
+chmod 600 "$TMP/init-valid.json"
 DB_HASH_BEFORE=$(sha256sum "$PROFILE_DIR/profile.json" | cut -d' ' -f1)
 
-cat >"$PROFILE_DIR/init.mjs" <<EOF
-export function init(api) {
-  const secret = '$INPUT_SECRET'
-  return (
-}
+cat >"$PROFILE_DIR/init.json" <<EOF
+{"schema":"trich-init-input/v1","options":{"secret":"$INPUT_SECRET",}
 EOF
-chmod 600 "$PROFILE_DIR/init.mjs"
+chmod 600 "$PROFILE_DIR/init.json"
 set +e
 env -u TRICH_NATIVE_PROFILE_DIR HOME="$H" XDG_CONFIG_HOME="$XDG" \
   "$PROFILE_CONFIG" --json >"$TMP/bad-syntax.out" 2>"$TMP/bad-syntax.err"
@@ -406,34 +411,32 @@ rc=$?
 set -e
 assert_eq "syntax invalid init exit" "$rc" "2"
 [ ! -s "$TMP/bad-syntax.out" ] || fail "syntax invalid init wrote stdout"
-assert_contains "syntax invalid init code" "$TMP/bad-syntax.err" '"code":"init_syntax_error"'
+assert_contains "syntax invalid init code" "$TMP/bad-syntax.err" '"code":"invalid_init_json"'
 assert_no_secret "syntax invalid init" "$INPUT_SECRET" \
   "$TMP/bad-syntax.out" "$TMP/bad-syntax.err"
 assert_eq "syntax invalid init DB unchanged" \
   "$(sha256sum "$PROFILE_DIR/profile.json" | cut -d' ' -f1)" "$DB_HASH_BEFORE"
 
-cat >"$PROFILE_DIR/init.mjs" <<EOF
-export function init() {
-  throw new Error('$INPUT_SECRET')
-}
+cat >"$PROFILE_DIR/init.json" <<EOF
+{"schema":"wrong","options":{"secret":"$INPUT_SECRET"}}
 EOF
-chmod 600 "$PROFILE_DIR/init.mjs"
+chmod 600 "$PROFILE_DIR/init.json"
 set +e
 env -u TRICH_NATIVE_PROFILE_DIR HOME="$H" XDG_CONFIG_HOME="$XDG" \
-  "$PROFILE_CONFIG" --json >"$TMP/bad-runtime.out" 2>"$TMP/bad-runtime.err"
+  "$PROFILE_CONFIG" --json >"$TMP/bad-schema.out" 2>"$TMP/bad-schema.err"
 rc=$?
 set -e
-assert_eq "runtime invalid init exit" "$rc" "1"
-[ ! -s "$TMP/bad-runtime.out" ] || fail "runtime invalid init wrote stdout"
-assert_contains "runtime invalid init code" "$TMP/bad-runtime.err" '"code":"init_runtime_error"'
-assert_no_secret "runtime invalid init" "$INPUT_SECRET" \
-  "$TMP/bad-runtime.out" "$TMP/bad-runtime.err"
-assert_eq "runtime invalid init DB unchanged" \
+assert_eq "invalid schema init exit" "$rc" "2"
+[ ! -s "$TMP/bad-schema.out" ] || fail "invalid schema init wrote stdout"
+assert_contains "invalid schema init code" "$TMP/bad-schema.err" '"code":"invalid_init_schema"'
+assert_no_secret "invalid schema init" "$INPUT_SECRET" \
+  "$TMP/bad-schema.out" "$TMP/bad-schema.err"
+assert_eq "invalid schema init DB unchanged" \
   "$(sha256sum "$PROFILE_DIR/profile.json" | cut -d' ' -f1)" "$DB_HASH_BEFORE"
 
 # missing init: reload persisted options with init_missing warning; stale init
 # state is ignored, deterministically.
-rm -f "$PROFILE_DIR/init.mjs"
+rm -f "$PROFILE_DIR/init.json"
 profile_config_plain --json >"$TMP/reload1.json" 2>"$TMP/reload1.err" \
   || { cat "$TMP/reload1.err" >&2 || true; fail "missing init reload failed"; }
 [ ! -s "$TMP/reload1.err" ] || { cat "$TMP/reload1.err" >&2; fail "missing init reload wrote stderr"; }
@@ -479,8 +482,8 @@ NODE
 assert_eq "missing init reload DB mode" "$(stat -c '%a' "$PROFILE_DIR/profile.json")" "600"
 
 # restore the valid init for later launcher integration.
-cp -p "$TMP/init-valid.mjs" "$PROFILE_DIR/init.mjs"
-chmod 600 "$PROFILE_DIR/init.mjs"
+cp -p "$TMP/init-valid.json" "$PROFILE_DIR/init.json"
+chmod 600 "$PROFILE_DIR/init.json"
 
 pass "profile config init/JSON-store/0600/deterministic/secret-safe/invalid/missing-init"
 
@@ -809,13 +812,12 @@ if [ "$run_launcher" -eq 1 ]; then
     fail "weston socket did not appear"
   fi
 
-  # Fresh launcher profile: init.mjs only, no seeded DB, so host sees the
+  # Fresh launcher profile: init.json only, no seeded DB, so host sees the
   # profile config core.fontSize directly (not just launcher saved zoom).
   LA_PROF="$TMP/launcher-profile"
   mkdir -p "$LA_PROF"
   chmod 700 "$LA_PROF"
-  "$HERE/trich-init" --profile Work --init "$TMP/init-valid.mjs"     --to-declarative "$LA_PROF/init.json" >"$TMP/la-init-convert.out" 2>"$TMP/la-init-convert.err" \
-    || { cat "$TMP/la-init-convert.err" >&2 || true; fail "declarative init conversion failed"; }
+  cp -p "$TMP/init-valid.json" "$LA_PROF/init.json"
   chmod 600 "$LA_PROF/init.json"
 
   LR1="$TMP/launcher-runtime"

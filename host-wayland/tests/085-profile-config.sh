@@ -35,7 +35,7 @@ done
 [ -S "$PC_SOCK" ] || { cat "$PC_DIR/svc.err" >&2; exit 1; }
 PC_TOKEN_VALUE=$(cat "$PC_TOKEN")
 cat >"$PC_CFG" <<EOF
-{"schema":"trich-init/v1","profile":"Main","init_file":"$PC_DIR/init.mjs","options":{"core.fontSize":19,"auth.secret":"do-not-log"},"commands":[{"name":"go alpha","kind":"go","key":"C-c a","description":"Open alpha","path":"a.txt","resolved_path":"$PC_WORK/a.txt","place":false},{"name":"go notes","kind":"go","key":"C-c n","description":"Open notes","path":"notes","resolved_path":"$PC_WORK/notes","place":true}],"bindings":[{"key":"C-c a","command":"go alpha"},{"key":"C-c n","command":"go notes"},{"key":"C-c s","command":"save"}],"places":[{"name":"Notes","path":"notes","resolved_path":"$PC_WORK/notes"}],"roots":["$PC_WORK","$PC_WORK/notes"],"warnings":[]}
+{"schema":"trich-init/v1","profile":"Main","init_file":"$PC_DIR/init.json","options":{"core.fontSize":19,"auth.secret":"do-not-log"},"commands":[{"name":"go alpha","kind":"go","key":"C-c a","description":"Open alpha","path":"a.txt","resolved_path":"$PC_WORK/a.txt","place":false},{"name":"go notes","kind":"go","key":"C-c n","description":"Open notes","path":"notes","resolved_path":"$PC_WORK/notes","place":true}],"bindings":[{"key":"C-c a","command":"go alpha"},{"key":"C-c n","command":"go notes"},{"key":"C-c s","command":"save"}],"places":[{"name":"Notes","path":"notes","resolved_path":"$PC_WORK/notes"}],"roots":["$PC_WORK","$PC_WORK/notes"],"warnings":[]}
 EOF
 chmod 600 "$PC_CFG"
 cat >"$PC_BAD" <<EOF
@@ -136,7 +136,7 @@ PC_FN_CFG="$PC_DIR/fn-profile.json"
 PC_FN_STEPS="$PC_DIR/fn-steps"
 mkdir -p "$PC_FN_STEPS"
 cat >"$PC_FN_CFG" <<EOF
-{"schema":"trich-init/v1","profile":"FnBindings","init_file":"$PC_DIR/init.mjs","options":{"auth.secret":"$PC_FN_SECRET"},"commands":[{"name":"go fn","kind":"go","key":"F12","description":"Open fn file","path":"fn.txt","resolved_path":"$PC_WORK/fn.txt","place":false},{"name":"go bad","kind":"go","key":"f10","description":"Invalid lowercase key","path":"fn.txt","resolved_path":"$PC_WORK/fn.txt","place":false}],"bindings":[{"key":"F8","command":"shell command in buffer"},{"key":"F1","command":"shrug"},{"key":"F13","command":"shrug"},{"key":"F24","command":"shrug"},{"key":"C-F8","command":"shrug"},{"key":"A-F8","command":"shrug"},{"key":"C-A-F8","command":"shrug"},{"key":"f8","command":"save"},{"key":"F25","command":"save"},{"key":"F0","command":"save"},{"key":"F08","command":"save"},{"key":"M-F8","command":"save"},{"key":"C-f8","command":"save"},{"key":"C--F8","command":"save"},{"key":"c-F8","command":"save"}],"places":[],"roots":["$PC_WORK"],"warnings":[]}
+{"schema":"trich-init/v1","profile":"FnBindings","init_file":"$PC_DIR/init.json","options":{"auth.secret":"$PC_FN_SECRET"},"commands":[{"name":"go fn","kind":"go","key":"F12","description":"Open fn file","path":"fn.txt","resolved_path":"$PC_WORK/fn.txt","place":false},{"name":"go bad","kind":"go","key":"f10","description":"Invalid lowercase key","path":"fn.txt","resolved_path":"$PC_WORK/fn.txt","place":false}],"bindings":[{"key":"F8","command":"shell command in buffer"},{"key":"F1","command":"shrug"},{"key":"F13","command":"shrug"},{"key":"F24","command":"shrug"},{"key":"C-F8","command":"shrug"},{"key":"A-F8","command":"shrug"},{"key":"C-A-F8","command":"shrug"},{"key":"f8","command":"save"},{"key":"F25","command":"save"},{"key":"F0","command":"save"},{"key":"F08","command":"save"},{"key":"M-F8","command":"save"},{"key":"C-f8","command":"save"},{"key":"C--F8","command":"save"},{"key":"c-F8","command":"save"}],"places":[],"roots":["$PC_WORK"],"warnings":[]}
 EOF
 chmod 600 "$PC_FN_CFG"
 cat >"$PC_DIR/fn-script.txt" <<'SCRIPT'
@@ -329,7 +329,7 @@ PC_ROOT="$PC_DIR/cwd-root"
 PC_CFG_CWD="$PC_DIR/profile-cwd.json"
 mkdir -p "$PC_HOME/tmp" "$PC_ROOT/tmp"
 cat >"$PC_CFG_CWD" <<EOF
-{"schema":"trich-init/v1","profile":"Main","init_file":"$PC_DIR/init.mjs","options":{},"commands":[{"name":"go home tmp","kind":"go","key":"C-c t","description":"Open home tmp","path":":tmp/","resolved_path":"$PC_HOME/tmp","place":true},{"name":"go root tmp","kind":"go","key":"C-c T","description":"Open root tmp","path":"/tmp/","resolved_path":"$PC_ROOT/tmp","place":false}],"bindings":[{"key":"C-c t","command":"go home tmp"},{"key":"C-c T","command":"go root tmp"}],"places":[{"name":"home tmp","path":":tmp/","resolved_path":"$PC_HOME/tmp"}],"roots":["$PC_HOME","$PC_ROOT"],"warnings":[]}
+{"schema":"trich-init/v1","profile":"Main","init_file":"$PC_DIR/init.json","options":{},"commands":[{"name":"go home tmp","kind":"go","key":"C-c t","description":"Open home tmp","path":":tmp/","resolved_path":"$PC_HOME/tmp","place":true},{"name":"go root tmp","kind":"go","key":"C-c T","description":"Open root tmp","path":"/tmp/","resolved_path":"$PC_ROOT/tmp","place":false}],"bindings":[{"key":"C-c t","command":"go home tmp"},{"key":"C-c T","command":"go root tmp"}],"places":[{"name":"home tmp","path":":tmp/","resolved_path":"$PC_HOME/tmp"}],"roots":["$PC_HOME","$PC_ROOT"],"warnings":[]}
 EOF
 chmod 600 "$PC_CFG_CWD"
 cat >"$PC_DIR/cwd-script.txt" <<SCRIPT

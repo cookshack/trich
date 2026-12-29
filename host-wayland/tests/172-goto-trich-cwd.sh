@@ -40,7 +40,7 @@ printf 'tmp place marker\n' >"$GT_TMP/place.txt"
 printf 'outside marker\n' >"$GT_OUT/out-marker.txt"
 cp -p "$REAL_HOST" "$GT_APP/host-wayland/trich-host"
 cat >"$GT_CFG" <<JSON
-{"schema":"trich-init/v1","profile":"GotoTrich","init_file":"$GT_DIR/init.mjs","options":{"auth.secret":"$GT_SECRET"},"commands":[{"name":"go tmp","kind":"go","key":"A-g t","description":"Open place tmp","path":":tmp/","resolved_path":"$GT_TMP","place":true}],"bindings":[{"key":"A-g t","command":"go tmp"}],"places":[{"name":"tmp","path":":tmp/","resolved_path":"$GT_TMP"}],"roots":["$GT_APP","$GT_HOME"],"warnings":[]}
+{"schema":"trich-init/v1","profile":"GotoTrich","init_file":"$GT_DIR/init.json","options":{"auth.secret":"$GT_SECRET"},"commands":[{"name":"go tmp","kind":"go","key":"A-g t","description":"Open place tmp","path":":tmp/","resolved_path":"$GT_TMP","place":true}],"bindings":[{"key":"A-g t","command":"go tmp"}],"places":[{"name":"tmp","path":":tmp/","resolved_path":"$GT_TMP"}],"roots":["$GT_APP","$GT_HOME"],"warnings":[]}
 JSON
 chmod 600 "$GT_CFG"
 

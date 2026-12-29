@@ -89,7 +89,6 @@ const O_NOFOLLOW = Fs.constants.O_NOFOLLOW || 0
 const O_EXCL = Fs.constants.O_EXCL || 0
 const O_CREAT = Fs.constants.O_CREAT || 0
 const O_RDWR = Fs.constants.O_RDWR || 0
-const INIT_FILENAME = 'init.mjs'
 const DECLARATIVE_INIT_FILENAME = 'init.json'
 const MANAGED_PROFILE_FILES = new Set([
   'profile.json',
@@ -98,7 +97,6 @@ const MANAGED_PROFILE_FILES = new Set([
   'profile.db-wal',
   'profile.db-shm',
   'profile.db-journal',
-  'init.mjs',
   'init.json',
   'opencode-mounts-extra.json'
 ])
@@ -188,13 +186,8 @@ function describeProfile
 
   if (dir.present) {
     db = inspectEntryKind(Path.join(dirPath, PROFILE_STORE_FILENAME), 'file', 'profile store')
-    const legacyInit = inspectEntryKind(Path.join(dirPath, INIT_FILENAME), 'file', 'profile init file')
-    const declarativeInit = inspectEntryKind(Path.join(dirPath, DECLARATIVE_INIT_FILENAME),
-                                             'file', 'profile init file')
-
-    init = declarativeInit.exists ? declarativeInit : legacyInit
-    if (declarativeInit.exists && legacyInit.exists && legacyInit.safe == false)
-      init = { ...init, safe: false }
+    init = inspectEntryKind(Path.join(dirPath, DECLARATIVE_INIT_FILENAME),
+                            'file', 'profile init file')
   }
   const safe = dir.present && dir.safe &&
     (db.exists == false || db.safe) &&
@@ -564,14 +557,13 @@ function copyProfile
   if (srcDoc == null)
     throw new ProfileError('source profile store not found', 1)
   const srcInitFiles = []
-
-  for (const filename of [ INIT_FILENAME, DECLARATIVE_INIT_FILENAME ]) {
-    const srcInit = Path.join(src.target, filename)
+  {
+    const srcInit = Path.join(src.target, DECLARATIVE_INIT_FILENAME)
     const srcInitStat = lstatOrNull(srcInit, 'profile init file')
 
     if (srcInitStat != null) {
       validateOwnership(srcInitStat, 'profile init file', false)
-      srcInitFiles.push({ filename, src: srcInit })
+      srcInitFiles.push({ filename: DECLARATIVE_INIT_FILENAME, src: srcInit })
     }
   }
   const hasInit = srcInitFiles.length > 0
@@ -1249,7 +1241,7 @@ function usageText
     '  remove <name> --yes                   alias for delete-profile',
     '  delete <name> --yes | delete --profile <name> --yes',
     '  profile delete|remove <name> --yes    alias for delete-profile',
-    '  copy <source> <dest>                  copy profile.json and optional init.json/init.mjs',
+    '  copy <source> <dest>                  copy profile.json and optional init.json',
     '  clone <source> <dest>                 alias for copy',
     '  copy --profile <source> <dest>        copy named profile to dest',
     '  profile copy|clone <source> <dest>    alias for copy',
@@ -1283,7 +1275,7 @@ function usageText
     '  writable; symlinked roots, directories, stores or init files are refused',
     '  delete requires explicit --yes/--force (no prompt), refuses unexpected entries,',
     '  and removes only owned regular managed files: profile.json, legacy profile.db/SQLite',
-    '  sidecars/backup, init.json/init.mjs, opencode-mounts-extra.json; it never follows',
+    '  sidecars/backup, init.json, opencode-mounts-extra.json; it never follows',
     '  symlinks or recurses',
     '  copy refuses to overwrite any existing destination and writes dir 0700,',
     '  profile.json 0600 and init config files 0600; copied store profile_name is updated',

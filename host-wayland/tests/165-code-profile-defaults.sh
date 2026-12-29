@@ -30,7 +30,7 @@ done
 CP_TOKEN_VALUE=$(cat "$CP_TOKEN")
 
 cat >"$CP_CFG" <<EOF
-{"schema":"trich-init/v1","profile":"Main","init_file":"$CP_DIR/init.mjs","options":{"code.provider.agent":"anthropic","code.model.agent":"claude-sonnet-4","code.variant.agent":"high"},"commands":[],"bindings":[],"places":[],"roots":[],"warnings":[]}
+{"schema":"trich-init/v1","profile":"Main","init_file":"$CP_DIR/init.json","options":{"code.provider.agent":"anthropic","code.model.agent":"claude-sonnet-4","code.variant.agent":"high"},"commands":[],"bindings":[],"places":[],"roots":[],"warnings":[]}
 EOF
 chmod 600 "$CP_CFG"
 

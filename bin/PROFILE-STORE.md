@@ -159,7 +159,6 @@ bash bin/trich-profile-check.sh
 bash bin/trich-profile-config-check.sh
 bash bin/trich-profile-store-check.sh
 bash bin/trich-option-schema-parity-check.sh
-bash bin/trich-init-check.sh
 bash bin/trich-init-declarative-check.sh
 bash bin/trich-profile-mounts-check.sh
 (cd logic-go && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 \

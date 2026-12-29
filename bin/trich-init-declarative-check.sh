@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Focused check for todo 083: declarative profile init.json schema/loader,
-# legacy init.mjs parity + conversion, security/validation bounds, precedence,
-# batched persistence/zero-write second launch, profile management, read-only
-# doctor, and synthetic temp-profile measurements.
+# Focused check for declarative profile init.json schema/loader,
+# security/validation bounds, precedence, batched persistence/zero-write
+# second launch, profile management, read-only doctor, and synthetic
+# temp-profile measurements.
 set -eu
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -121,14 +121,14 @@ bash -n "$INIT_BIN" "$CONFIG_BIN" "$PROFILE_BIN" "$0"
 pass "syntax"
 
 # ---------------------------------------------------------------------------
-# help documents declarative schema, conflict policy and converter
+# help documents declarative schema and loader
 # ---------------------------------------------------------------------------
 expect_ok "trich-init help" "$INIT_BIN" --help
-for needle in 'trich-init-input/v1' 'init.json' '--to-declarative' 'legacy_init_ignored' 'commands:' 'roots:' 'legacy init.mjs'; do
+for needle in 'trich-init-input/v1' 'init.json' 'commands:' 'roots:' 'warnings codes: init_missing'; do
   assert_contains "trich-init help documents [$needle]" "$LAST_OUT" "$needle"
 done
 expect_ok "trich-profile-config help" "$CONFIG_BIN" --help
-for needle in 'init.json' 'legacy_init_ignored' 'trich-init-input/v1' 'batched transaction'; do
+for needle in 'init.json' 'trich-init-input/v1' 'batched transaction'; do
   assert_contains "profile-config help documents [$needle]" "$LAST_OUT" "$needle"
 done
 pass "help docs"
@@ -146,7 +146,7 @@ assert_empty "missing init stderr" "$TMP/missing.err"
 MISS_JSON="$TMP/missing.json" BASE_XDG="$BASE_XDG" node --input-type=module -e '
 import Fs from "node:fs"
 const d = JSON.parse(Fs.readFileSync(process.env.MISS_JSON, "utf8"))
-if (d.init_file !== process.env.BASE_XDG + "/trich/profile/Main/init.mjs") process.exit(1)
+if (d.init_file !== process.env.BASE_XDG + "/trich/profile/Main/init.json") process.exit(1)
 if (JSON.stringify(d.warnings) !== "[{\"code\":\"init_missing\"}]") process.exit(2)
 ' || fail "missing init contract"
 [ ! -e "$BASE_XDG" ] || fail "trich-init missing created XDG tree"
@@ -260,69 +260,40 @@ if (!pt || Object.hasOwn(pt, "surfaces")) fail("persisted unscoped binding " + J
 pass "scoped profile bindings normalize/persist through profile-config"
 
 # ---------------------------------------------------------------------------
-# parity fixture: owner-shape 22 go / 9 bind / 10 keyed place + options,
-# Cmd.add open-path commands, explicit roots, missing path warning.
+# owner-shape declarative fixture: 22 go / 9 bind / 10 keyed place + options,
+# commands, explicit roots, missing path warning.
 # ---------------------------------------------------------------------------
 expr_home="$TMP/parity-home"
-legacy_dir="$TMP/parity-legacy"
 decl_dir="$TMP/parity-declarative"
-mkdir -p "$expr_home/src" "$expr_home/places" "$legacy_dir" "$decl_dir"
-chmod 700 "$legacy_dir" "$decl_dir"
+mkdir -p "$expr_home/src" "$expr_home/places" "$decl_dir"
+chmod 700 "$decl_dir"
 for i in $(seq -w 0 21); do mkdir -p "$expr_home/src/repo$i"; done
 for i in $(seq -w 0 9); do mkdir -p "$expr_home/places/p$i"; done
 printf 'root file\n' >"$expr_home/rootfile"
 chmod 600 "$expr_home/rootfile"
-
-PARITY_HOME="$expr_home" LEGACY_DIR="$legacy_dir" DECL_DIR="$decl_dir" node --input-type=module <<'NODE'
+PARITY_HOME="$expr_home" DECL_DIR="$decl_dir" node --input-type=module <<'NODE'
 import Fs from 'node:fs'
 const home = process.env.PARITY_HOME
-const legacyDir = process.env.LEGACY_DIR
-const declDir = process.env.DECL_DIR
+const dir = process.env.DECL_DIR
 const letters = 'abcdefghijklmnopqrstuv'
 const goEntries = []
-let legacy = 'export function init(api) {\n'
-legacy += '  const { Opt, go, bind, place, Em, Place, Cmd, Pane, root } = api\n'
-legacy += '  Opt.set(\'core.fontSize\', 17)\n'
-legacy += '  Opt.set(\'core.theme.mode\', \'light\')\n'
-legacy += '  Opt.set(\'code.mounts.extra\', [ { path: \'~/src/repo00\', value: 0 }, { path: \'~/places/p00\', ro: 1 } ])\n'
-legacy += '  const nested = { z: 9, a: [ 1, 2, 3 ] }\n'
-legacy += '  Opt.set(\'fixture.nested\', nested)\n'
-legacy += '  nested.a.push(4)\n'
-legacy += '  Opt.set(\'fixture.dup\', { v: 1 })\n'
-legacy += '  Opt.set(\'fixture.dup\', { v: 2 })\n'
 for (let i = 0; i < 22; i++) {
   const nn = String(i).padStart(2, '0')
-  const entry = { key: 'A-g ' + letters[i], name: 'go cmd ' + nn, path: '~/src/repo' + nn }
-  goEntries.push(entry)
-  legacy += `  go(${JSON.stringify(entry.key)}, ${JSON.stringify(entry.name)}, ${JSON.stringify(entry.path)})\n`
+  goEntries.push({ key: 'A-g ' + letters[i], name: 'go cmd ' + nn, path: '~/src/repo' + nn })
 }
-const bindings = []
-bindings.push({ key: 'C-x a', command: 'go cmd extra 0' })
-legacy += `  bind(${JSON.stringify('C-x a')}, ${JSON.stringify('go cmd extra 0')})\n`
-for (let i = 1; i < 9; i++) {
-  const entry = { key: 'C-x ' + letters[i], command: 'native command ' + i }
-  bindings.push(entry)
-  legacy += `  Em.on(${JSON.stringify(entry.key)}, ${JSON.stringify(entry.command)})\n`
-}
+const bindings = [ { key: 'C-x a', command: 'go cmd extra 0' } ]
+for (let i = 1; i < 9; i++)
+  bindings.push({ key: 'C-x ' + letters[i], command: 'native command ' + i })
 const places = []
 for (let i = 0; i < 10; i++) {
   const nn = String(i).padStart(2, '0')
-  const entry = { name: 'Place ' + nn, path: '~/places/p' + nn, key: 'A-p ' + letters[i] }
-  places.push(entry)
-  legacy += `  place(${JSON.stringify(entry.name)}, ${JSON.stringify(entry.path)}, ${JSON.stringify(entry.key)})\n`
+  places.push({ name: 'Place ' + nn, path: '~/places/p' + nn, key: 'A-p ' + letters[i] })
 }
 const commands = [
   { name: 'go cmd extra 0', path: '~/src/repo00' },
   { name: 'go cmd extra 1', path: '~/missing-file.txt' },
 ]
-legacy += `  Cmd.add(${JSON.stringify(commands[0].name)}, () => Pane.open(${JSON.stringify(commands[0].path)}))\n`
-legacy += `  Cmd.add(${JSON.stringify(commands[1].name)}, () => Pane.open(${JSON.stringify(commands[1].path)}))\n`
-const roots = [ '~/src', '~/places' ]
-legacy += `  root(${JSON.stringify(roots[0])})\n`
-legacy += `  root(${JSON.stringify(roots[1])})\n`
-legacy += '}\n'
-Fs.writeFileSync(legacyDir + '/init.mjs', legacy, { mode: 0o600 })
-const declarative = {
+const raw = {
   schema: 'trich-init-input/v1',
   options: {
     'core.fontSize': 17,
@@ -335,187 +306,42 @@ const declarative = {
   bindings,
   places,
   commands,
-  roots
+  roots: [ '~/src', '~/places' ]
 }
-Fs.writeFileSync(declDir + '/init.json', JSON.stringify(declarative), { mode: 0o600 })
+Fs.writeFileSync(dir + '/init.json', JSON.stringify(raw), { mode: 0o600 })
 NODE
-# owner-shape synthetic source checks (counts only)
-assert_eq "legacy fixture go count" "$(grep -c '^  go(' "$legacy_dir/init.mjs")" "22"
-assert_eq "legacy fixture bind/Em.on count" "$(grep -cE '^  (bind|Em\.on)\(' "$legacy_dir/init.mjs")" "9"
-assert_eq "legacy fixture place count" "$(grep -c '^  place(' "$legacy_dir/init.mjs")" "10"
 
-env -u TRICH_NATIVE_PROFILE_DIR HOME="$expr_home" XDG_CONFIG_HOME="$TMP/parity-xdg" \
-  "$INIT_BIN" --profile-dir "$legacy_dir" --json >"$TMP/legacy-effective.json" 2>"$TMP/legacy.err"
-assert_empty "legacy parity stderr" "$TMP/legacy.err"
 env -u TRICH_NATIVE_PROFILE_DIR HOME="$expr_home" XDG_CONFIG_HOME="$TMP/parity-xdg" \
   "$INIT_BIN" --profile-dir "$decl_dir" --json >"$TMP/decl-effective.json" 2>"$TMP/decl.err"
 assert_empty "declarative parity stderr" "$TMP/decl.err"
-PARITY_LEGACY="$TMP/legacy-effective.json" PARITY_DECL="$TMP/decl-effective.json" \
-  LEGACY_DIR="$legacy_dir" DECL_DIR="$decl_dir" node --input-type=module -e '
+PARITY_DECL="$TMP/decl-effective.json" DECL_DIR="$decl_dir" \
+  HOME_DIR="$expr_home" node --input-type=module -e '
 import Fs from "node:fs"
-const legacyRaw = Fs.readFileSync(process.env.PARITY_LEGACY, "utf8")
-const declRaw = Fs.readFileSync(process.env.PARITY_DECL, "utf8")
-const legacy = JSON.parse(legacyRaw)
-const decl = JSON.parse(declRaw)
+const d = JSON.parse(Fs.readFileSync(process.env.PARITY_DECL, "utf8"))
 const fail = m => { console.error("assert: " + m); process.exit(1) }
-const normalize = d => ({ ...d, init_file: "<source>" })
-const stable = v => {
-  if (v === null || typeof v !== "object") return JSON.stringify(v)
-  if (Array.isArray(v)) return "[" + v.map(stable).join(",") + "]"
-  return "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + stable(v[k])).join(",") + "}"
-}
-if (stable(normalize(legacy)) !== stable(normalize(decl))) fail("effective config differs")
-if (legacy.init_file !== process.env.LEGACY_DIR + "/init.mjs") fail("legacy init_file")
-if (decl.init_file !== process.env.DECL_DIR + "/init.json") fail("decl init_file")
-if (legacy.schema !== "trich-init/v1" || decl.schema !== "trich-init/v1") fail("schema")
-if (legacy.commands.length !== 34 || decl.commands.length !== 34) fail("command count " + legacy.commands.length)
-if (legacy.bindings.length !== 41 || decl.bindings.length !== 41) fail("binding count " + legacy.bindings.length)
-if (legacy.places.length !== 10 || decl.places.length !== 10) fail("place count")
-if (Object.keys(legacy.options).length !== 5 || Object.keys(decl.options).length !== 5) fail("option count")
-if (legacy.options["fixture.dup"].v !== 2 || legacy.options["fixture.nested"].a.length !== 3) fail("option clone/last wins")
-if (JSON.stringify(legacy.warnings) !== "[{\"code\":\"path_missing\"}]") fail("warnings " + JSON.stringify(legacy.warnings))
-if (decl.warnings.length !== 1 || decl.warnings[0].code !== "path_missing") fail("decl warnings")
-if (JSON.stringify(legacy.places) !== JSON.stringify(decl.places)) fail("places not identical")
-' || fail "parity effective config contract"
+const home = Fs.realpathSync(process.env.HOME_DIR)
+if (d.init_file !== process.env.DECL_DIR + "/init.json") fail("decl init_file")
+if (d.schema !== "trich-init/v1") fail("schema")
+if (d.commands.length !== 34) fail("command count " + d.commands.length)
+if (d.bindings.length !== 41) fail("binding count " + d.bindings.length)
+if (d.places.length !== 10) fail("place count")
+if (Object.keys(d.options).length !== 5) fail("option count")
+if (d.options["fixture.dup"].v !== 2 || d.options["fixture.nested"].a.length !== 3) fail("option clone/last wins")
+if (d.warnings.length !== 1 || d.warnings[0].code !== "path_missing") fail("warnings " + JSON.stringify(d.warnings))
+if (!d.roots.includes(Fs.realpathSync(home + "/src")) || !d.roots.includes(Fs.realpathSync(home + "/places"))) fail("roots")
+' || fail "declarative owner-shape contract"
 
-# profile-config output parity (options, option_meta, commands, bindings,
-# places, roots, warnings; only init_file source path differs).
 PARITY_CONFIG_XDG="$TMP/parity-config-xdg"
-env -u TRICH_NATIVE_PROFILE_DIR HOME="$expr_home" XDG_CONFIG_HOME="$PARITY_CONFIG_XDG" \
-  "$CONFIG_BIN" --profile-dir "$legacy_dir" --json >"$TMP/legacy-config.json" 2>"$TMP/legacy-config.err"
-assert_empty "legacy profile-config stderr" "$TMP/legacy-config.err"
 env -u TRICH_NATIVE_PROFILE_DIR HOME="$expr_home" XDG_CONFIG_HOME="$PARITY_CONFIG_XDG" \
   "$CONFIG_BIN" --profile-dir "$decl_dir" --json >"$TMP/decl-config.json" 2>"$TMP/decl-config.err"
 assert_empty "declarative profile-config stderr" "$TMP/decl-config.err"
-PARITY_LEGACY="$TMP/legacy-config.json" PARITY_DECL="$TMP/decl-config.json" node --input-type=module -e '
+PARITY_DECL="$TMP/decl-config.json" node --input-type=module -e '
 import Fs from "node:fs"
-const legacy = JSON.parse(Fs.readFileSync(process.env.PARITY_LEGACY, "utf8"))
-const decl = JSON.parse(Fs.readFileSync(process.env.PARITY_DECL, "utf8"))
-const stable = v => {
-  if (v === null || typeof v !== "object") return JSON.stringify(v)
-  if (Array.isArray(v)) return "[" + v.map(stable).join(",") + "]"
-  return "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + stable(v[k])).join(",") + "}"
-}
-legacy.init_file = "<source>"
-decl.init_file = "<source>"
-if (stable(legacy) !== stable(decl)) process.exit(1)
-if (legacy.options["core.fontSize"] !== 17 || legacy.option_meta["core.fontSize"].source !== "init") process.exit(2)
-' || fail "profile-config parity contract"
-pass "owner-shape legacy/declarative parity"
-
-# ---------------------------------------------------------------------------
-# converter: owner fixture -> declarative JSON, reload parity, refusals
-# ---------------------------------------------------------------------------
-CONV_OUT="$TMP/converted-init.json"
-expect_ok "convert owner-shape legacy fixture" env -u TRICH_NATIVE_PROFILE_DIR HOME="$expr_home" \
-  XDG_CONFIG_HOME="$TMP/parity-xdg" "$INIT_BIN" --init "$legacy_dir/init.mjs" \
-  --to-declarative "$CONV_OUT" --quiet
-assert_eq "converted file mode" "$(stat -c '%a' "$CONV_OUT")" "600"
-CONV_OUT="$CONV_OUT" node --input-type=module -e '
-import Fs from "node:fs"
-const d = JSON.parse(Fs.readFileSync(process.env.CONV_OUT, "utf8"))
-const fail = m => { console.error("assert: " + m); process.exit(1) }
-if (d.schema !== "trich-init-input/v1") fail("schema")
-if (!Array.isArray(d.go) || d.go.length !== 22) fail("go length " + (d.go && d.go.length))
-if (!Array.isArray(d.places) || d.places.length !== 10 || d.places.some(p => typeof p.key !== "string")) fail("keyed places")
-if (!Array.isArray(d.bindings) || d.bindings.length !== 41) fail("bindings length " + (d.bindings && d.bindings.length))
-if (!Array.isArray(d.commands) || d.commands.length !== 2) fail("commands length")
-if (Object.keys(d.options).length !== 5 || d.options["fixture.dup"].v !== 2) fail("options")
-if (JSON.stringify(d.roots) !== JSON.stringify([ "~/src", "~/places" ])) fail("roots " + JSON.stringify(d.roots))
-for (const key of Object.keys(d)) {
-  if (![ "schema", "options", "go", "bindings", "places", "commands", "roots" ].includes(key))
-    fail("unknown top key " + key)
-}
-' || fail "converted declarative shape"
-
-CONV_DIR="$TMP/converted-profile"
-mkdir -p "$CONV_DIR"
-chmod 700 "$CONV_DIR"
-cp "$CONV_OUT" "$CONV_DIR/init.json"
-chmod 600 "$CONV_DIR/init.json"
-env -u TRICH_NATIVE_PROFILE_DIR HOME="$expr_home" XDG_CONFIG_HOME="$TMP/parity-xdg" \
-  "$INIT_BIN" --profile-dir "$CONV_DIR" --json >"$TMP/converted-effective.json" 2>"$TMP/converted.err"
-assert_empty "converted reload stderr" "$TMP/converted.err"
-PARITY_LEGACY="$TMP/legacy-effective.json" PARITY_DECL="$TMP/converted-effective.json" node --input-type=module -e '
-import Fs from "node:fs"
-const legacy = JSON.parse(Fs.readFileSync(process.env.PARITY_LEGACY, "utf8"))
-const decl = JSON.parse(Fs.readFileSync(process.env.PARITY_DECL, "utf8"))
-const stable = v => {
-  if (v === null || typeof v !== "object") return JSON.stringify(v)
-  if (Array.isArray(v)) return "[" + v.map(stable).join(",") + "]"
-  return "{" + Object.keys(v).sort().map(k => JSON.stringify(k) + ":" + stable(v[k])).join(",") + "}"
-}
-legacy.init_file = "<source>"
-decl.init_file = "<source>"
-if (stable(legacy) !== stable(decl)) process.exit(1)
-' || fail "converted effective config differs from legacy"
-
-expect_exit 2 "converter refuses overwrite" env -u TRICH_NATIVE_PROFILE_DIR HOME="$expr_home" \
-  XDG_CONFIG_HOME="$TMP/parity-xdg" "$INIT_BIN" --json --init "$legacy_dir/init.mjs" \
-  --to-declarative "$CONV_OUT"
-assert_contains "converter overwrite code" "$LAST_ERR" '"code":"output_exists"'
-expect_ok "converter stdout form" env -u TRICH_NATIVE_PROFILE_DIR HOME="$expr_home" \
-  XDG_CONFIG_HOME="$TMP/parity-xdg" "$INIT_BIN" --init "$legacy_dir/init.mjs" \
-  --to-declarative -
-assert_empty "converter stdout no stderr" "$LAST_ERR"
-cp "$LAST_OUT" "$TMP/converted-stdout.json"
-node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$TMP/converted-stdout.json" \
-  || fail "converter stdout not pure JSON"
-cmp -s "$CONV_OUT" "$TMP/converted-stdout.json" || fail "converter stdout differs"
-expect_ok "converter existing legacy file shorthand" env -u TRICH_NATIVE_PROFILE_DIR HOME="$expr_home" \
-  XDG_CONFIG_HOME="$TMP/parity-xdg" "$INIT_BIN" --to-declarative "$legacy_dir/init.mjs"
-cmp -s "$CONV_OUT" "$LAST_OUT" || fail "converter legacy-file shorthand differs"
-pass "converter owner-shape without loss"
-
-# unsupported callback/dynamic pattern fails clearly before writing
-UNSUP="$TMP/unsupported.mjs"
-SECRET_UNSUP="CONV_SECRET_SENTINEL_92a1"
-cat >"$UNSUP" <<EOF
-export function init(api) {
-  const secret = '$SECRET_UNSUP'
-  api.Opt.set('keep.opt', 'ok')
-  api.Cmd.add('dynamic', () => { const s = secret; void s })
-}
-EOF
-chmod 600 "$UNSUP"
-UNSUP_OUT="$TMP/unsupported-out.json"
-expect_exit 2 "converter unsupported pattern" env -u TRICH_NATIVE_PROFILE_DIR HOME="$expr_home" \
-  XDG_CONFIG_HOME="$TMP/parity-xdg" "$INIT_BIN" --json --init "$UNSUP" --to-declarative "$UNSUP_OUT"
-assert_contains "converter unsupported code" "$LAST_ERR" '"code":"unsupported_init_pattern"'
-assert_not_contains "converter unsupported no secret" "$LAST_ERR" "$SECRET_UNSUP"
-assert_not_contains "converter unsupported stdout no secret" "$LAST_OUT" "$SECRET_UNSUP"
-[ ! -e "$UNSUP_OUT" ] || fail "converter created output for unsupported pattern"
-pass "converter rejects unsupported callbacks clearly"
-
-# alias fixture: Place.add + Em.on convert/reload equivalently
-ALIAS_DIR="$TMP/alias"
-mkdir -p "$ALIAS_DIR"
-chmod 700 "$ALIAS_DIR"
-cat >"$ALIAS_DIR/init.mjs" <<'EOF'
-export function init({ Opt, Place, Em, Cmd, Pane }) {
-  Opt.set('alias.opt', true)
-  Place.add('Alias', '~')
-  Em.on('C-c e', 'go alias')
-  Cmd.add('go open', () => Pane.open('~'))
-}
-EOF
-chmod 600 "$ALIAS_DIR/init.mjs"
-expect_ok "convert alias fixture" env -u TRICH_NATIVE_PROFILE_DIR HOME="$expr_home" \
-  XDG_CONFIG_HOME="$TMP/parity-xdg" "$INIT_BIN" --init "$ALIAS_DIR/init.mjs" \
-  --to-declarative "$ALIAS_DIR/init.json" --quiet
-env -u TRICH_NATIVE_PROFILE_DIR HOME="$expr_home" XDG_CONFIG_HOME="$TMP/parity-xdg" \
-  "$INIT_BIN" --init "$ALIAS_DIR/init.mjs" --json >"$TMP/alias-legacy.json" 2>/dev/null
-env -u TRICH_NATIVE_PROFILE_DIR HOME="$expr_home" XDG_CONFIG_HOME="$TMP/parity-xdg" \
-  "$INIT_BIN" --init "$ALIAS_DIR/init.json" --json >"$TMP/alias-decl.json" 2>/dev/null
-PARITY_LEGACY="$TMP/alias-legacy.json" PARITY_DECL="$TMP/alias-decl.json" node --input-type=module -e '
-import Fs from "node:fs"
-const a = JSON.parse(Fs.readFileSync(process.env.PARITY_LEGACY, "utf8"))
-const b = JSON.parse(Fs.readFileSync(process.env.PARITY_DECL, "utf8"))
-a.init_file = b.init_file = "<source>"
-if (JSON.stringify(a) !== JSON.stringify(b)) process.exit(1)
-if (a.places.length !== 1 || a.commands.length !== 1 || a.bindings.length !== 1) process.exit(2)
-' || fail "alias fixture parity"
-pass "converter alias constructs"
+const d = JSON.parse(Fs.readFileSync(process.env.PARITY_DECL, "utf8"))
+if (d.options["core.fontSize"] !== 17 || d.option_meta["core.fontSize"].source !== "init") process.exit(1)
+if (d.commands.length !== 34 || d.bindings.length !== 41 || d.places.length !== 10) process.exit(2)
+' || fail "profile-config declarative owner-shape contract"
+pass "owner-shape declarative init.json"
 
 # ---------------------------------------------------------------------------
 # validation, security, bounds failures (safe errors, no secret leaks)
@@ -661,8 +487,26 @@ assert_contains "persisted option survives invalid init.json" \
     "$PROFILE_BIN" --profile Main --profile-dir "$BAD_WRITE_DIR" get opt keep.opt 2>/dev/null) '"original"'
 pass "invalid declarative config fails before writes"
 
-# conflict policy: init.json canonical, init.mjs ignored with warning and
-# never evaluated; invalid init.json never falls back to init.mjs.
+# legacy init.mjs alone is ignored as nonexistent: init_missing, no warning, no eval.
+LEGACY_ONLY_DIR="$TMP/legacy-only-dir"
+mkdir -p "$LEGACY_ONLY_DIR"
+chmod 700 "$LEGACY_ONLY_DIR"
+LEGACY_ONLY_SIDE_EFFECT="$TMP/legacy-only-side-effect"
+cat >"$LEGACY_ONLY_DIR/init.mjs" <<EOF
+import Fs from 'node:fs'
+Fs.writeFileSync('$LEGACY_ONLY_SIDE_EFFECT', 'executed')
+export function init({ Opt }) { Opt.set('from.legacy', true) }
+EOF
+chmod 600 "$LEGACY_ONLY_DIR/init.mjs"
+expect_ok "legacy-only init.mjs ignored" "$INIT_BIN" --profile-dir "$LEGACY_ONLY_DIR" --json
+assert_contains "legacy-only init.json path" "$LAST_OUT" "$LEGACY_ONLY_DIR/init.json"
+assert_contains "legacy-only init_missing" "$LAST_OUT" '"warnings":[{"code":"init_missing"}]'
+assert_not_contains "legacy-only no legacy warning" "$LAST_OUT" 'legacy_init'
+assert_not_contains "legacy-only not applied" "$LAST_OUT" 'from.legacy'
+[ ! -e "$LEGACY_ONLY_SIDE_EFFECT" ] || fail "init.mjs was evaluated without init.json"
+pass "legacy-only init.mjs ignored"
+
+# init.json only: init.mjs is ignored completely (never evaluated, no warning).
 CONFLICT_DIR="$TMP/conflict"
 mkdir -p "$CONFLICT_DIR"
 chmod 700 "$CONFLICT_DIR"
@@ -681,20 +525,21 @@ expect_ok "conflict declarative wins" env -u TRICH_NATIVE_PROFILE_DIR HOME="$BAS
   XDG_CONFIG_HOME="$TMP/conflict-xdg" "$CONFIG_BIN" --profile Main \
   --profile-dir "$CONFLICT_DIR" --json
 assert_contains "conflict option applied" "$LAST_OUT" '"from.declarative":true'
-assert_contains "conflict warning" "$LAST_OUT" '{"code":"legacy_init_ignored"}'
+assert_not_contains "conflict no legacy warning" "$LAST_OUT" 'legacy_init'
+assert_not_contains "conflict no legacy ignored warning" "$LAST_OUT" 'legacy_init_ignored'
 assert_not_contains "conflict legacy not applied" "$LAST_OUT" 'from.legacy'
 assert_not_contains "conflict legacy secret not leaked" "$LAST_OUT" "$SECRET_ERR"
-[ ! -e "$SIDE_EFFECT" ] || fail "legacy init.mjs was evaluated when init.json exists"
+[ ! -e "$SIDE_EFFECT" ] || fail "init.mjs was evaluated when init.json exists"
 printf '{ invalid json' >"$CONFLICT_DIR/init.json"
 chmod 600 "$CONFLICT_DIR/init.json"
 cp "$CONFLICT_DIR/profile.json" "$TMP/conflict-before.db"
-expect_exit 2 "invalid init.json no legacy fallback" env -u TRICH_NATIVE_PROFILE_DIR \
+expect_exit 2 "invalid init.json" env -u TRICH_NATIVE_PROFILE_DIR \
   HOME="$BASE_HOME" XDG_CONFIG_HOME="$TMP/conflict-xdg" "$CONFIG_BIN" --profile Main \
   --profile-dir "$CONFLICT_DIR" --json
-assert_contains "invalid init.json no fallback code" "$LAST_ERR" '"code":"invalid_init_json"'
+assert_contains "invalid init.json code" "$LAST_ERR" '"code":"invalid_init_json"'
 cmp -s "$CONFLICT_DIR/profile.json" "$TMP/conflict-before.db" \
-  || fail "invalid conflict init.json wrote store"
-pass "conflict policy and no JS evaluation for declarative path"
+  || fail "invalid init.json wrote store"
+pass "init.json only and no JS evaluation"
 
 # ---------------------------------------------------------------------------
 # precedence, --no-write read-only, profile/global isolation, zero-write launch
@@ -888,8 +733,7 @@ assert_eq "doctor init.json readonly" "$(tree_snapshot "$DOC_PROF")" "$DOC_BEFOR
 pass "doctor declarative init.json"
 
 # ---------------------------------------------------------------------------
-# concise measurement: synthetic temp fixture load, steady-state stage, and
-# first-write many-options improvement (legacy init.mjs vs declarative init.json)
+# concise measurement: synthetic temp fixture load and steady-state stage
 # ---------------------------------------------------------------------------
 MEASURE_TMP="$TMP/measure"
 mkdir -p "$MEASURE_TMP"
@@ -905,75 +749,50 @@ const tmp = process.env.MEASURE_TMP
 const n = 200
 const opts = {}
 for (let i = 0; i < n; i++) opts['perf.opt' + String(i).padStart(4, '0')] = { i, s: 'value-' + i }
-function makeLegacy(dir) {
-  Fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-  let s = 'export function init({ Opt, go, bind, place, Cmd, Pane, root }) {\n'
-  for (let i = 0; i < n; i++)
-    s += `  Opt.set(${JSON.stringify('perf.opt' + String(i).padStart(4, '0'))}, ${JSON.stringify(opts['perf.opt' + String(i).padStart(4, '0')])})\n`
-  for (let i = 0; i < 22; i++) s += `  go(${JSON.stringify('A-g ' + String.fromCharCode(97 + i))}, ${JSON.stringify('go cmd ' + i)}, "~")\n`
-  for (let i = 0; i < 9; i++) s += `  bind(${JSON.stringify('C-x ' + String.fromCharCode(97 + i))}, "save")\n`
-  for (let i = 0; i < 10; i++) s += `  place(${JSON.stringify('Place ' + i)}, "~", ${JSON.stringify('A-p ' + String.fromCharCode(97 + i))})\n`
-  s += '}\n'
-  Fs.writeFileSync(dir + '/init.mjs', s, { mode: 0o600 })
-}
-function makeDeclarative(dir) {
-  Fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-  const go = []
-  for (let i = 0; i < 22; i++) go.push({ key: 'A-g ' + String.fromCharCode(97 + i), name: 'go cmd ' + i, path: '~' })
-  const bindings = []
-  for (let i = 0; i < 9; i++) bindings.push({ key: 'C-x ' + String.fromCharCode(97 + i), command: 'save' })
-  const places = []
-  for (let i = 0; i < 10; i++) places.push({ name: 'Place ' + i, path: '~', key: 'A-p ' + String.fromCharCode(97 + i) })
-  Fs.writeFileSync(dir + '/init.json', JSON.stringify({ schema: 'trich-init-input/v1', options: opts, go, bindings, places }), { mode: 0o600 })
-}
-const common = { profile: 'Main', env: {}, home: tmp, xdgConfigHome: tmp }
-async function measure(dir, kind) {
-  let t = performance.now()
-  const first = await loadProfileConfig({ ...common, profileDir: dir })
-  const firstWriteMs = performance.now() - t
-  if (Object.keys(first.options).length < n)
-    throw new Error('first write persisted too few options')
-  t = performance.now()
-  await loadProfileConfig({ ...common, profileDir: dir })
-  const steadyMs = performance.now() - t
-  const samples = []
-  for (let i = 0; i < 11; i++) {
-    t = performance.now()
-    await loadProfileConfig({ ...common, profileDir: dir, write: false })
-    samples.push(performance.now() - t)
-  }
-  samples.sort((a, b) => a - b)
-  const noWriteMs = samples[5]
-  return { kind, firstWriteMs, steadyMs, noWriteMs }
-}
-const legacyDir = Path.join(tmp, 'legacy')
 const declDir = Path.join(tmp, 'decl')
-makeLegacy(legacyDir)
-makeDeclarative(declDir)
-const legacy = await measure(legacyDir, 'legacy-init.mjs')
-const decl = await measure(declDir, 'declarative-init.json')
-for (const [ dir, label ] of [ [ legacyDir, 'legacy' ], [ declDir, 'declarative' ] ]) {
-  const check = openProfile({ ...common, dir })
-  const optsCount = Object.keys(check.listOpt()).length
-  const state = check.getState('trich-profile-config/v1')
-  check.close()
-  if (optsCount < n || !state || !Array.isArray(state.commands) || state.commands.length === 0)
-    throw new Error(label + ' batch persisted options/state incorrectly')
+Fs.mkdirSync(declDir, { recursive: true, mode: 0o700 })
+const go = []
+for (let i = 0; i < 22; i++) go.push({ key: 'A-g ' + String.fromCharCode(97 + i), name: 'go cmd ' + i, path: '~' })
+const bindings = []
+for (let i = 0; i < 9; i++) bindings.push({ key: 'C-x ' + String.fromCharCode(97 + i), command: 'save' })
+const places = []
+for (let i = 0; i < 10; i++) places.push({ name: 'Place ' + i, path: '~', key: 'A-p ' + String.fromCharCode(97 + i) })
+Fs.writeFileSync(declDir + '/init.json', JSON.stringify({ schema: 'trich-init-input/v1', options: opts, go, bindings, places }), { mode: 0o600 })
+const common = { profile: 'Main', env: {}, home: tmp, xdgConfigHome: tmp }
+let t = performance.now()
+const first = await loadProfileConfig({ ...common, profileDir: declDir })
+const firstWriteMs = performance.now() - t
+if (Object.keys(first.options).length < n)
+  throw new Error('first write persisted too few options')
+t = performance.now()
+await loadProfileConfig({ ...common, profileDir: declDir })
+const steadyMs = performance.now() - t
+const samples = []
+for (let i = 0; i < 11; i++) {
+  t = performance.now()
+  await loadProfileConfig({ ...common, profileDir: declDir, write: false })
+  samples.push(performance.now() - t)
 }
+samples.sort((a, b) => a - b)
+const noWriteMs = samples[5]
+const check = openProfile({ ...common, dir: declDir })
+const optsCount = Object.keys(check.listOpt()).length
+const state = check.getState('trich-profile-config/v1')
+check.close()
+if (optsCount < n || !state || !Array.isArray(state.commands) || state.commands.length === 0)
+  throw new Error('batch persisted options/state incorrectly')
 const singleDir = Path.join(tmp, 'single')
 Fs.mkdirSync(singleDir, { recursive: true, mode: 0o700 })
-let t = performance.now()
+t = performance.now()
 const store = openProfile({ ...common, dir: singleDir })
 for (let i = 0; i < n; i++)
   store.setOpt('perf.opt' + String(i).padStart(4, '0'), opts['perf.opt' + String(i).padStart(4, '0')])
 store.close()
 const perOptionMs = performance.now() - t
-const report = { options: n, legacy, decl, perOptionMs }
+const report = { options: n, decl: { kind: 'declarative-init.json', firstWriteMs, steadyMs, noWriteMs }, perOptionMs }
 console.log('measure: ' + JSON.stringify(report))
-if (!(decl.firstWriteMs < perOptionMs / 3))
-  throw new Error('declarative batched first write not materially faster: ' + decl.firstWriteMs + ' vs ' + perOptionMs)
-if (!(legacy.firstWriteMs < perOptionMs / 3))
-  throw new Error('legacy batched first write not materially faster: ' + legacy.firstWriteMs + ' vs ' + perOptionMs)
+if (!(firstWriteMs < perOptionMs / 3))
+  throw new Error('declarative batched first write not materially faster: ' + firstWriteMs + ' vs ' + perOptionMs)
 NODE
 cat "$TMP/measure.out"
 pass "synthetic temp-profile measurement"

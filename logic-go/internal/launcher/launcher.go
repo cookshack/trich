@@ -242,7 +242,7 @@ commands:
                          works without a display and never prints the token
   doctor                 read-only diagnostics (binaries/runtime/display/
                          container readiness plus selected profile directory,
-                         store, optional init.json/init.mjs, effective config counts,
+                         store, optional init.json, effective config counts,
                          profile mounts and managed runtime files) with
                          actionable next steps; never starts/stops a service,
                          creates runtime state, or writes profile/DB/init files
@@ -273,7 +273,7 @@ launcher options:
   --runtime-dir DIR      alias for --runtime
   --profile NAME         profile name matching ^[A-Z][a-z]+$ (default: __PROFILE_DEFAULT__);
                          selects saved window state, zoom, code.mounts.extra
-                         mounts, and declarative init.json/init.mjs config from
+                         mounts, and declarative init.json config from
                          the trich-profile JSON store (profile.json)
   --profile-dir DIR      explicit profile directory (overrides TRICH_NATIVE_PROFILE_DIR;
                          default: ${XDG_CONFIG_HOME:-$HOME/.config}/trich/profile/NAME)
@@ -363,8 +363,7 @@ falls back to defaults without blocking launch.
 Option layers and schema: defaults (static defaults from the shared
 bin/trich-option-schema.mjs, dynamic host/CLI-derived defaults kept
 metadata-only) < global opt store < profile opt store < init config options
-(init.json schema trich-init-input/v1 preferred; legacy init.mjs compatible
-deprecated escape hatch). Known native options carry
+(init.json schema trich-init-input/v1 only). Known native options carry
 committed types/ranges/enums; invalid known layer values are ignored with a
 generic option_value_invalid warning and fall back to the lower layer; unknown
 names are preserved. The global store is
@@ -378,7 +377,7 @@ flags (--size, --theme, mounts, etc.) still win downstream. Never store secrets
 in opt stores.
 
 Container mounts for a profile: at launch the effective code.mounts.extra
-option (profile over global) is read directly (no init.json/init.mjs is
+option (profile over global) is read directly (no init.json is
 loaded on the fast path) and validated as a JSON array of
 path strings or {path,ro,value} entries (ro/value 0 or 1; value 0 starts offered
 but unmounted). It is merged with --opencode-mounts-extra; explicit CLI entries
@@ -391,18 +390,15 @@ a service is live is a reuse mismatch (exit 2) until restart; stop/restart and
 failed starts clean up the managed file.
 
 Profile config: at launch the profile's declarative init.json (schema
-trich-init-input/v1, parsed as JSON without JS evaluation; legacy init.mjs
-compatibility if init.json is absent) merged with persisted profile.json
-options, the global opt layer, and schema defaults is loaded with
-trich-profile-config into a deterministic trich-init/v1 JSON file
+trich-init-input/v1, parsed as JSON without JS evaluation) merged with
+persisted profile.json options, the global opt layer, and schema defaults is
+loaded with trich-profile-config into a deterministic trich-init/v1 JSON file
 RUNTIME/profile-config.json (0600), including additive sorted option_meta
 (type/default/dynamic/source/shadowed/sensitive/layers) for the host Options
-overlay. If both init.json and legacy init.mjs exist, init.json is canonical
-and init.mjs is ignored with warning legacy_init_ignored; legacy init.mjs emits
-a deprecation warning and remains conversion-only. When both init files are
-missing, persisted profile options still apply with warning init_missing, but
-persisted init-generated commands/bindings/places/roots are ignored so removed
-init files cannot leave stale commands behind. Options carry values only;
+overlay. When init.json is missing, persisted profile options still apply with
+warning init_missing, but persisted init-generated
+commands/bindings/places/roots are ignored so removed init files cannot leave
+stale commands behind. Options carry values only;
 capability tokens and secrets are never placed on argv or printed. When
 non-empty the file is passed to the service and host as --profile-config FILE.
 Explicit CLI options (--size, --theme, etc.) always win over profile config
@@ -426,7 +422,7 @@ Profile diagnostics (doctor and status): read-only inspection of the selected
 profile reports profile directory and profile.json presence/mode/ownership safety,
 plus the global opt store path/presence/safety/opt count from metadata only
 (values never printed, absent global never created),
-optional init.json (preferred) or legacy init.mjs presence and validity
+optional init.json presence and validity
 (counts/error codes only), effective
 commands/bindings/places/roots counts, and code.mounts.extra validation
 (count/valid/disabled/read-only; entry paths and values are never printed).

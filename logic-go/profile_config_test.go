@@ -61,7 +61,7 @@ func TestLoadProfileConfigParsingValidation(t *testing.T) {
 		],
 		"roots":[%q,"relative","/",42,%q,%q],
 		"warnings":[{"code":"path_missing"},{"code":"init_missing"},{"code":"path_missing"},{"code":42}]
-	}`, filepath.Join(base, "init.mjs"), rootDir, rootDir, placeDir, filePath, otherDir, placeDir, placeDir, otherDir, placeDir, rootDir+"/../root", otherDir, rootDir)
+	}`, filepath.Join(base, "init.json"), rootDir, rootDir, placeDir, filePath, otherDir, placeDir, placeDir, otherDir, placeDir, rootDir+"/../root", otherDir, rootDir)
 	path := writeProfileConfigFile(t, base, "profile.json", body, 0600)
 	cfg, err := LoadProfileConfigFile(path)
 	if err != nil {

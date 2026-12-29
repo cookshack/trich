@@ -644,7 +644,7 @@ explicit owner decision.
 ### 2.3 Top option defaults, host polish, and scope (todo 064)
 
 Top options use the existing 044/045 layers and committed schema
-(`defaults < global < global_init < profile < init.mjs Opt.set`; explicit
+(`defaults < global < global_init < profile < profile init.json options`; explicit
 CLI/service flags win downstream). Known keys (validated strictly by
 `bin/trich-option-schema.mjs` and its Go mirror; unknown keys stay preserved):
 

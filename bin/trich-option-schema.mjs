@@ -583,9 +583,8 @@ function mergeOptionLayersCore
 
   for (const key of sortOptionKeys(Object.keys(effective)))
     options[ key ] = effective[ key ]
-  // init.mjs options are persisted into the profile opt table for
-  // backward compatibility, so a repeated run would otherwise show the same
-  // init value as a profile layer. Keep option_meta deterministic by hiding
+  // init.json options are persisted into the profile opt table so a repeated
+  // run would otherwise show the same init value as a profile layer. Keep option_meta deterministic by hiding
   // profile entries for keys the init layer owns; removing init reveals the
   // persisted profile value again.
   const metaLayers = {

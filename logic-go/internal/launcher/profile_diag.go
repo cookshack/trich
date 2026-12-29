@@ -709,20 +709,14 @@ func buildProfileDiagnostics(cfg *launcherConfig, stderr io.Writer) *profileDiag
 	}
 
 	persistedOptions := map[string]any{}
-	persistedState := emptyStateCounts()
 	if store != nil && store.ok {
 		persistedOptions = store.options
-		persistedState = store.stateData
 	}
-	legacyPath := filepath.Join(dirInfo.path, LegacyInitFile)
 	declPath := filepath.Join(dirInfo.path, DeclarativeInitFile)
-	if abs, err := filepath.Abs(legacyPath); err == nil {
-		legacyPath = abs
-	}
 	if abs, err := filepath.Abs(declPath); err == nil {
 		declPath = abs
 	}
-	initPath := legacyPath
+	initPath := declPath
 	out.Init.Path = initPath
 	var initResult *initConfig
 	initOK := false
@@ -732,22 +726,7 @@ func buildProfileDiagnostics(cfg *launcherConfig, stderr io.Writer) *profileDiag
 		out.Init.State = "unavailable"
 		addLine("info", "profile init: unavailable (profile directory unsafe)")
 	} else {
-		var initSt os.FileInfo
-		var initErr error
-		declSt, derr := lstatOrNil(declPath)
-		if derr != nil {
-			initErr = derr
-		} else if declSt != nil {
-			initPath = declPath
-			initSt = declSt
-		} else {
-			legacySt, lerr := lstatOrNil(legacyPath)
-			if lerr != nil {
-				initErr = lerr
-			} else {
-				initSt = legacySt
-			}
-		}
+		initSt, initErr := lstatOrNil(declPath)
 		out.Init.Path = initPath
 		if initErr != nil {
 			out.Init.State = "unsafe"
@@ -780,8 +759,8 @@ func buildProfileDiagnostics(cfg *launcherConfig, stderr io.Writer) *profileDiag
 				out.Init.Error = unsafeMsg
 				addBlocker("profile init: unsafe (" + unsafeCode + ": " + unsafeMsg + "; " + initPath + ")")
 				addNext("fix or replace the profile init file safely: " + initPath)
-			} else if strings.HasSuffix(strings.ToLower(initPath), ".json") {
-				cfgResult, eerr := loadDeclarativeConfig(cfg.profile, initPath, userHome(cfg.env), hasLegacyEntry(legacyPath))
+			} else {
+				cfgResult, eerr := loadDeclarativeConfig(cfg.profile, initPath, userHome(cfg.env))
 				if eerr != nil {
 					code := profileDiagSafeCode(eerr, "load_failed")
 					msg := "init failed"
@@ -827,14 +806,6 @@ func buildProfileDiagnostics(cfg *launcherConfig, stderr io.Writer) *profileDiag
 						addNext("review profile init warnings: " + strings.Join(out.Init.Warnings, ", "))
 					}
 				}
-			} else {
-				// Legacy init.mjs is never evaluated by the Node-free launcher.
-				msg := "legacy init.mjs is not evaluated by the Node-free launcher; convert with: trich-init --to-declarative " + initPath
-				out.Init.State = "unavailable"
-				out.Init.Code = "legacy_init_mjs"
-				out.Init.Error = msg
-				addWarning("profile init: unavailable (legacy_init_mjs: " + msg + "; " + initPath + ")")
-				addNext("convert legacy init.mjs to init.json: trich-init --init " + initPath + " --to-declarative " + declPath)
 			}
 		}
 	}
@@ -849,7 +820,6 @@ func buildProfileDiagnostics(cfg *launcherConfig, stderr io.Writer) *profileDiag
 	effectiveOptions := map[string]any{}
 	var mountRaw any
 	hasMountRaw := false
-	isLegacyOnly := out.Init.Code != nil && toStr(out.Init.Code) == "legacy_init_mjs"
 	if initOK && (dbInfo.State == "ok" || dbInfo.State == "absent") {
 		for k, v := range globalOptions {
 			effectiveOptions[k] = v
@@ -877,36 +847,25 @@ func buildProfileDiagnostics(cfg *launcherConfig, stderr io.Writer) *profileDiag
 		}
 		out.Effective.Warnings = sortedDedup(warnings)
 		mountRaw, hasMountRaw = effectiveOptions[MountsExtraOption]
-	} else if (out.Init.State == "missing" || isLegacyOnly) && (dbInfo.State == "ok" || dbInfo.State == "absent") {
+	} else if out.Init.State == "missing" && (dbInfo.State == "ok" || dbInfo.State == "absent") {
 		for k, v := range globalOptions {
 			effectiveOptions[k] = v
 		}
 		for k, v := range globalInitOptions {
 			effectiveOptions[k] = v
 		}
-		profileState := map[string]any(nil)
 		if dbInfo.State == "ok" {
 			for k, v := range persistedOptions {
 				effectiveOptions[k] = v
 			}
-			if isLegacyOnly {
-				profileState = persistedState
-			}
 		}
-		state := mergeInitState(globalInitCfg, profileState)
+		state := mergeInitState(globalInitCfg, nil)
 		options := len(effectiveOptions)
 		commands := len(toAnySlice(state["commands"]))
 		bindings := len(toAnySlice(state["bindings"]))
 		places := len(toAnySlice(state["places"]))
 		roots := len(toAnySlice(state["roots"]))
-		persistedContent := false
-		if dbInfo.State == "ok" {
-			persistedContent = len(persistedOptions) > 0 ||
-				(isLegacyOnly && (len(toAnySlice(persistedState["commands"])) > 0 ||
-					len(toAnySlice(persistedState["bindings"])) > 0 ||
-					len(toAnySlice(persistedState["places"])) > 0 ||
-					len(toAnySlice(persistedState["roots"])) > 0))
-		}
+		persistedContent := dbInfo.State == "ok" && len(persistedOptions) > 0
 		hasContent := options > 0 || commands > 0 || bindings > 0 || places > 0 || roots > 0
 		if persistedContent {
 			out.Effective.Source = "persisted"
@@ -920,16 +879,10 @@ func buildProfileDiagnostics(cfg *launcherConfig, stderr io.Writer) *profileDiag
 		out.Effective.Bindings = bindings
 		out.Effective.Places = places
 		out.Effective.Roots = roots
-		baseCode := "init_missing"
-		if isLegacyOnly {
-			baseCode = "legacy_init_mjs"
-		}
 		// Preserve the historical missing-profile/no-content case (db absent and
-		// no effective content leaves effective warnings/mounts unset), while
-		// legacy-only always reports its conversion warning and global init
-		// content reports effective warnings/mounts.
-		if isLegacyOnly || dbInfo.State == "ok" || hasContent {
-			out.Effective.Warnings = effectiveWarnings(baseCode)
+		// no effective content leaves effective warnings/mounts unset).
+		if dbInfo.State == "ok" || hasContent {
+			out.Effective.Warnings = effectiveWarnings("init_missing")
 			mountRaw, hasMountRaw = effectiveOptions[MountsExtraOption]
 		}
 	} else {

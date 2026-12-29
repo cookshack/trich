@@ -45,9 +45,10 @@ Native options use two versioned JSON `opt` layers (schema
 (`${XDG_CONFIG_HOME:-$HOME/.config}/trich/global.json`, `trich-profile
 --global opt ...`) and per-profile stores (`<profile-dir>/profile.json`,
 `trich-profile --profile NAME opt ...`), with precedence defaults < global <
-profile < init.mjs `Opt.set`. Legacy SQLite `profile.db`/`global.db` migrate
-explicitly via `trich-profile migrate`; see `bin/PROFILE-STORE.md`.
-Bindings/places/commands stay in `init.mjs`; secrets stay out of opt stores.
+global init < profile < profile init `init.json` options. Legacy SQLite
+`profile.db`/`global.db` migrate explicitly via `trich-profile migrate`; see
+`bin/PROFILE-STORE.md`. Bindings/places/commands live in declarative `init.json`;
+secrets stay out of opt stores.
 See `bin/README.md` ("Option layers and `trich-profile`") for usage, migration,
 and the owner worked example.
 

@@ -15,7 +15,6 @@ const (
 	InitSchema          = "trich-init/v1"
 	InitInputSchema     = "trich-init-input/v1"
 	DeclarativeInitFile = "init.json"
-	LegacyInitFile      = "init.mjs"
 )
 
 var (
@@ -186,14 +185,6 @@ func inspectInitFile(file string) (missing bool, err error) {
 		return false, newInitError("init_unsafe_permissions", "init file is group/other writable", 2)
 	}
 	return false, nil
-}
-
-func hasLegacyEntry(file string) bool {
-	_, err := os.Lstat(file)
-	if err == nil {
-		return true
-	}
-	return os.IsNotExist(err) == false
 }
 
 func normalizeLexical(absPath string) string {
@@ -861,7 +852,7 @@ func readDeclarativeSection(raw map[string]any, field string, required []string,
 	return out, nil
 }
 
-func evaluateDeclarative(raw any, profile, initFile, home string, legacyIgnored bool) (*initConfig, error) {
+func evaluateDeclarative(raw any, profile, initFile, home string) (*initConfig, error) {
 	root, ok := raw.(map[string]any)
 	if !ok {
 		return nil, newInitError("invalid_init_config", "init config must be a JSON object", 2)
@@ -923,9 +914,6 @@ func evaluateDeclarative(raw any, profile, initFile, home string, legacyIgnored 
 		return nil, newInitError("init_config_too_large", "init config has too many entries", 2)
 	}
 	c := newInitCollector(home)
-	if legacyIgnored {
-		c.warn("legacy_init_ignored")
-	}
 	for _, key := range optionKeys {
 		if err := c.addOption(key, rawOptions[key]); err != nil {
 			return nil, err
@@ -972,12 +960,12 @@ func evaluateDeclarative(raw any, profile, initFile, home string, legacyIgnored 
 	return c.finalize(profile, initFile), nil
 }
 
-func loadDeclarativeConfig(profile, initFile, home string, legacyIgnored bool) (*initConfig, error) {
+func loadDeclarativeConfig(profile, initFile, home string) (*initConfig, error) {
 	parsed, err := readDeclarativeSource(initFile)
 	if err != nil {
 		return nil, err
 	}
-	return evaluateDeclarative(parsed, profile, initFile, home, legacyIgnored)
+	return evaluateDeclarative(parsed, profile, initFile, home)
 }
 
 func emptyInitResult(profile, initFile string, codes ...string) *initConfig {
@@ -990,23 +978,17 @@ func emptyInitResult(profile, initFile string, codes ...string) *initConfig {
 }
 
 // initEvaluation is the result of looking at a profile dir's declarative init
-// config. Legacy-only init.mjs is reported explicitly (not evaluated).
+// config (init.json only).
 type initEvaluation struct {
-	Result         *initConfig
-	LegacyOnly     bool
-	LegacyInitPath string
-	Missing        bool
+	Result  *initConfig
+	Missing bool
 }
 
 func evaluateProfileInit(profile, profileDir, home string) (*initEvaluation, error) {
 	if err := validateInitProfileName(profile); err != nil {
 		return nil, err
 	}
-	legacyFile := filepath.Join(profileDir, LegacyInitFile)
 	declarativeFile := filepath.Join(profileDir, DeclarativeInitFile)
-	if abs, err := filepath.Abs(legacyFile); err == nil {
-		legacyFile = abs
-	}
 	if abs, err := filepath.Abs(declarativeFile); err == nil {
 		declarativeFile = abs
 	}
@@ -1015,31 +997,20 @@ func evaluateProfileInit(profile, profileDir, home string) (*initEvaluation, err
 		return nil, err
 	}
 	if dirState == "missing" {
-		return &initEvaluation{Result: emptyInitResult(profile, legacyFile, "init_missing"), Missing: true}, nil
+		return &initEvaluation{Result: emptyInitResult(profile, declarativeFile, "init_missing"), Missing: true}, nil
 	}
 	declMissing, err := inspectInitFile(declarativeFile)
 	if err != nil {
 		return nil, err
 	}
-	if !declMissing {
-		cfg, err := loadDeclarativeConfig(profile, declarativeFile, home, hasLegacyEntry(legacyFile))
-		if err != nil {
-			return nil, err
-		}
-		return &initEvaluation{Result: cfg}, nil
+	if declMissing {
+		return &initEvaluation{Result: emptyInitResult(profile, declarativeFile, "init_missing"), Missing: true}, nil
 	}
-	legacyMissing, err := inspectInitFile(legacyFile)
+	cfg, err := loadDeclarativeConfig(profile, declarativeFile, home)
 	if err != nil {
 		return nil, err
 	}
-	if legacyMissing {
-		return &initEvaluation{Result: emptyInitResult(profile, legacyFile, "init_missing"), Missing: true}, nil
-	}
-	return &initEvaluation{
-		Result:         emptyInitResult(profile, legacyFile, "legacy_init_mjs"),
-		LegacyOnly:     true,
-		LegacyInitPath: legacyFile,
-	}, nil
+	return &initEvaluation{Result: cfg}, nil
 }
 
 // globalInitEvaluation is the result of loading the optional global
@@ -1108,7 +1079,7 @@ func evaluateGlobalInit(profile string, env map[string]string) *globalInitEvalua
 	if !validFile {
 		return fail("unsafe", "global init config is unsafe")
 	}
-	cfg, err := loadDeclarativeConfig(profile, path, userHome(env), false)
+	cfg, err := loadDeclarativeConfig(profile, path, userHome(env))
 	if err != nil {
 		out.Present = true
 		if ie, ok := err.(*initError); ok && ie.Code != "" {

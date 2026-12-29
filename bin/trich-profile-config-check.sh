@@ -169,7 +169,7 @@ const fail = m => { console.error("assert: " + m); process.exit(1) }
 const keys = Object.keys(d).join(",")
 if (keys !== "bindings,commands,init_file,option_meta,options,places,profile,roots,schema,warnings") fail("keys " + keys)
 if (d.schema !== "trich-init/v1" || d.profile !== "Main") fail("schema/profile")
-if (d.init_file !== process.env.XDG_DIR + "/trich/profile/Main/init.mjs") fail("init_file " + d.init_file)
+if (d.init_file !== process.env.XDG_DIR + "/trich/profile/Main/init.json") fail("init_file " + d.init_file)
 const optKeys = Object.keys(d.options)
 if (optKeys.join(",") !== [...optKeys].sort().join(",")) fail("options keys not sorted")
 for (const k of [ "core.fontSize", "core.theme.mode", "code.mounts.extra" ])
@@ -253,27 +253,29 @@ assert_contains "no-write missing warning" "$LAST_OUT" '"warnings":[{"code":"ini
 pass "missing init and no-write"
 
 # ---------------------------------------------------------------------------
-# valid init.mjs -> JSON store persistence and deterministic effective config
+# valid init.json -> JSON store persistence and deterministic effective config
 # ---------------------------------------------------------------------------
 
 PROF_DIR="$XDG_DIR/trich/profile/Main"
-write_init "$PROF_DIR/init.mjs" <<'INIT_EOF'
-export function init(api) {
-  const { Opt, go, bind, place, Place, Cmd, Pane, root } = api
-  const mounts = [ { path: '~/foo', value: 0 }, { path: '~/src' } ]
-
-  Opt.set('core.fontSize', 14)
-  Opt.set('code.mounts.extra', mounts)
-  mounts.push({ path: '~/mutated' })
-  Opt.set('nested.opt', { z: 9, a: 1 })
-
-  go('C-c d', 'go dot', '~/src/trich')
-  bind('C-c b', 'goto line')
-  place('Mark', '~/src/trich', 'C-c m')
-  Place.add('Other', ':foo')
-  Cmd.add('go cmd dot', () => Pane.open('~/src/trich'))
-  bind('C-c z', 'go cmd dot')
-  root('~/src')
+write_init "$PROF_DIR/init.json" <<'INIT_EOF'
+{
+  "schema": "trich-init-input/v1",
+  "options": {
+    "core.fontSize": 14,
+    "code.mounts.extra": [ { "path": "~/foo", "value": 0 }, { "path": "~/src" } ],
+    "nested.opt": { "z": 9, "a": 1 }
+  },
+  "go": [ { "key": "C-c d", "name": "go dot", "path": "~/src/trich" } ],
+  "bindings": [
+    { "key": "C-c b", "command": "goto line" },
+    { "key": "C-c z", "command": "go cmd dot" }
+  ],
+  "places": [
+    { "name": "Mark", "path": "~/src/trich", "key": "C-c m" },
+    { "name": "Other", "path": ":foo" }
+  ],
+  "commands": [ { "name": "go cmd dot", "path": "~/src/trich" } ],
+  "roots": [ "~/src" ]
 }
 INIT_EOF
 
@@ -292,7 +294,7 @@ const d = JSON.parse(Fs.readFileSync(process.env.INIT1_JSON, "utf8"))
 const home = process.env.HOME_DIR
 const rp = p => Fs.realpathSync(p)
 if (d.schema !== "trich-init/v1" || d.profile !== "Main") fail("schema/profile")
-if (d.init_file !== process.env.PROF_DIR + "/init.mjs") fail("init_file")
+if (d.init_file !== process.env.PROF_DIR + "/init.json") fail("init_file")
 if (d.options["core.fontSize"] !== 14) fail("fontSize")
 if (JSON.stringify(d.options["code.mounts.extra"]) !== JSON.stringify([ { path: "~/foo", value: 0 }, { path: "~/src" } ])) fail("mounts")
 if (JSON.stringify(d.options["nested.opt"]) !== "{\"a\":1,\"z\":9}") fail("nested")
@@ -332,13 +334,13 @@ assert_eq "trich-profile persisted opt value" "$(cat "$LAST_OUT")" "14"
 expect_ok "trich-profile lists persisted opt keys" profile_cli --profile Main list opt --json
 assert_contains "trich-profile opt key present" "$LAST_OUT" '"core.fontSize":14'
 assert_contains "trich-profile opt mounts present" "$LAST_OUT" '"code.mounts.extra":[{"path":"~/foo","value":0},{"path":"~/src"}]'
-pass "init.mjs to JSON store persistence"
+pass "init.json to JSON store persistence"
 
 # ---------------------------------------------------------------------------
-# reload without init.mjs: persisted options remain, stale init state ignored
+# reload without init.json: persisted options remain, stale init state ignored
 # ---------------------------------------------------------------------------
 
-mv "$PROF_DIR/init.mjs" "$TMP/init-saved.mjs"
+mv "$PROF_DIR/init.json" "$TMP/init-saved.json"
 expect_ok "reload without init" cli_default --json
 cp "$LAST_OUT" "$TMP/reload.json"
 assert_empty "reload no stderr" "$LAST_ERR"
@@ -357,7 +359,7 @@ if (JSON.stringify(b.warnings) !== "[{\"code\":\"init_missing\"}]") fail("reload
 ' || fail "reload persisted config contract"
 expect_ok "reload deterministic" cli_default --json
 cmp -s "$TMP/reload.json" "$LAST_OUT" || fail "reload output changed"
-pass "reload without init.mjs"
+pass "reload without init.json"
 
 # ---------------------------------------------------------------------------
 # merge/override behavior
@@ -368,12 +370,15 @@ expect_ok "seed Work persisted opt" profile_cli --profile Work set opt core.font
 expect_ok "seed Work persisted option" profile_cli --profile Work set opt 'persisted.keep' '{"z":1,"a":2}'
 expect_ok "seed Work mounts" profile_cli --profile Work set opt 'code.mounts.extra' '[{"path":"~/old"}]'
 expect_ok "seed Work old state" profile_cli --profile Work set state trich-profile-config/v1 '{"commands":[{"name":"old"}],"bindings":[],"places":[],"roots":[]}'
-write_init "$WORK_DIR/init.mjs" <<'INIT_EOF'
-export function init({ Opt, place }) {
-  Opt.set('core.fontSize', 22)
-  Opt.set('code.mounts.extra', [ { path: '~/new' } ])
-  Opt.set('new.option', true)
-  place('NewPlace', '~/src')
+write_init "$WORK_DIR/init.json" <<'INIT_EOF'
+{
+  "schema": "trich-init-input/v1",
+  "options": {
+    "core.fontSize": 22,
+    "code.mounts.extra": [ { "path": "~/new" } ],
+    "new.option": true
+  },
+  "places": [ { "name": "NewPlace", "path": "~/src" } ]
 }
 INIT_EOF
 expect_ok "merge init into Work" cli_default --profile Work --json
@@ -396,10 +401,8 @@ if (keep.a !== 2 || keep.z !== 1) fail("store persisted.keep")
 if (state.commands.length !== 0 || state.places.length !== 1) fail("store state replacement")
 ' || fail "merge/override contract"
 
-write_init "$WORK_DIR/init.mjs" <<'INIT_EOF'
-export function init({ Opt }) {
-  Opt.set('core.fontSize', 24)
-}
+write_init "$WORK_DIR/init.json" <<'INIT_EOF'
+{"schema":"trich-init-input/v1","options":{"core.fontSize":24}}
 INIT_EOF
 expect_ok "second init overrides" cli_default --profile Work --json
 assert_contains "second init fontSize" "$LAST_OUT" '"core.fontSize":24'
@@ -414,38 +417,31 @@ pass "merge/override behavior"
 BAD_DIR="$XDG_DIR/trich/profile/Bad"
 expect_ok "seed Bad option" profile_cli --profile Bad set opt keep '"original"'
 SECRET='PROFILE_CONFIG_SECRET_SENTINEL_41f8'
-write_init "$BAD_DIR/init.mjs" <<'INIT_EOF'
-export function init(api) {
-  const secret = 'PROFILE_CONFIG_SECRET_SENTINEL_41f8'
-  return (
-}
+write_init "$BAD_DIR/init.json" <<'INIT_EOF'
+{"schema":"trich-init-input/v1","options":{"leaked":"PROFILE_CONFIG_SECRET_SENTINEL_41f8",}
 INIT_EOF
 expect_exit 2 "syntax error init" cli_default --profile Bad --json
 assert_empty "syntax error stdout" "$LAST_OUT"
-assert_contains "syntax error code" "$LAST_ERR" '"code":"init_syntax_error"'
+assert_contains "syntax error code" "$LAST_ERR" '"code":"invalid_init_json"'
 assert_not_contains "syntax error secret stderr" "$LAST_ERR" "$SECRET"
 expect_ok "persisted opt survives invalid init" profile_cli --profile Bad get opt keep
 assert_eq "persisted opt unchanged" "$(cat "$LAST_OUT")" '"original"'
 
-write_init "$BAD_DIR/init.mjs" <<'INIT_EOF'
-export function init() {
-  throw new Error('PROFILE_CONFIG_SECRET_SENTINEL_41f8')
-}
+write_init "$BAD_DIR/init.json" <<'INIT_EOF'
+{"schema":"wrong","options":{"leaked":"PROFILE_CONFIG_SECRET_SENTINEL_41f8"}}
 INIT_EOF
-expect_exit 1 "runtime init failure" cli_default --profile Bad --json
-assert_empty "runtime failure stdout" "$LAST_OUT"
-assert_contains "runtime failure code" "$LAST_ERR" '"code":"init_runtime_error"'
-assert_not_contains "runtime failure secret stdout" "$LAST_OUT" "$SECRET"
-assert_not_contains "runtime failure secret stderr" "$LAST_ERR" "$SECRET"
+expect_exit 2 "invalid schema init" cli_default --profile Bad --json
+assert_empty "invalid schema stdout" "$LAST_OUT"
+assert_contains "invalid schema code" "$LAST_ERR" '"code":"invalid_init_schema"'
+assert_not_contains "invalid schema secret stdout" "$LAST_OUT" "$SECRET"
+assert_not_contains "invalid schema secret stderr" "$LAST_ERR" "$SECRET"
 
-REAL_INIT="$TMP/real-init.mjs"
+REAL_INIT="$TMP/real-init.json"
 write_init "$REAL_INIT" <<'INIT_EOF'
-export function init({ Opt }) {
-  Opt.set('leaked.opt', true)
-}
+{"schema":"trich-init-input/v1","options":{"leaked.opt":true}}
 INIT_EOF
-rm -f "$BAD_DIR/init.mjs"
-ln -s "$REAL_INIT" "$BAD_DIR/init.mjs"
+rm -f "$BAD_DIR/init.json"
+ln -s "$REAL_INIT" "$BAD_DIR/init.json"
 expect_exit 2 "symlink init refused" cli_default --profile Bad --json
 assert_contains "symlink init code" "$LAST_ERR" '"code":"init_symlink"'
 expect_ok "symlink init did not write" profile_cli --profile Bad get opt keep
@@ -596,13 +592,9 @@ if (d.options["global.only"] !== undefined) process.exit(1)
 if (d.options["core.fontSize"] !== 18) process.exit(1)
 ' || fail "delete global fallback failed"
 
-# init.mjs still overrides both global and profile layers.
-write_init "$CG_PROF/init.mjs" <<'INIT_EOF'
-export function init({ Opt }) {
-  Opt.set('core.fontSize', 23)
-  Opt.set('shared.key', 'init')
-  Opt.set('init.only', 'yes')
-}
+# init.json still overrides both global and profile layers.
+write_init "$CG_PROF/init.json" <<'INIT_EOF'
+{"schema":"trich-init-input/v1","options":{"core.fontSize":23,"shared.key":"init","init.only":"yes"}}
 INIT_EOF
 expect_ok "init overrides global+profile" cg_config --json
 CG_INIT="$LAST_OUT" node --input-type=module -e '
@@ -618,7 +610,7 @@ assert_eq "profile has init override" "$(cat "$LAST_OUT")" '"init"'
 expect_ok "global unchanged by init" cg_profile --global opt get core.theme.mode
 assert_eq "global theme intact after init" "$(cat "$LAST_OUT")" '"light"'
 expect_exit 1 "global shared stays deleted" cg_profile --global opt get shared.key
-rm -f "$CG_PROF/init.mjs"
+rm -f "$CG_PROF/init.json"
 
 # Invalid/corrupt global store: generic warning code, no value leak, profile
 # layer still works; --no-write leaves corrupt global and profile untouched.
@@ -680,10 +672,8 @@ expect_ok "schema seed profile ruler" sc_profile opt set ruler.col 90
 expect_ok "schema seed profile ruler enabled" sc_profile opt set ruler.enabled true
 expect_ok "schema seed profile minimap" sc_profile opt set minimap.enabled true
 expect_ok "schema seed profile bool" sc_profile opt set core.throwOnWarn.enabled true
-write_init "$SC_PROF/init.mjs" <<'INIT_EOF'
-export function init({ Opt }) {
-  Opt.set('ruler.col', 95)
-}
+write_init "$SC_PROF/init.json" <<'INIT_EOF'
+{"schema":"trich-init-input/v1","options":{"ruler.col":95}}
 INIT_EOF
 expect_ok "schema init precedence config" sc_config --json
 SC_PREC="$LAST_OUT" node --input-type=module -e '
@@ -704,7 +694,7 @@ if (mm.source !== "profile" || mm.shadowed !== true) fail("minimap profile shado
 if (mm.layers.global !== false || mm.layers.profile !== true) fail("minimap layers")
 if (mm.default !== true || mm.type !== "bool") fail("minimap default/type")
 ' || fail "schema precedence/meta contract"
-rm -f "$SC_PROF/init.mjs"
+rm -f "$SC_PROF/init.json"
 expect_ok "schema after init removed" sc_config --no-write --json
 SC_PREC2="$LAST_OUT" node --input-type=module -e '
 import Fs from "node:fs"
@@ -787,11 +777,8 @@ if (d.option_meta["ruler.col"].source !== "default") fail("ruler source")
 
 # Invalid init known value is ignored, falls back, warns, and is not persisted.
 SC_INIT_SECRET='SC_INIT_BAD_THEME_SENTINEL_7a4'
-write_init "$SC_PROF/init.mjs" <<'INIT_EOF'
-export function init({ Opt }) {
-  Opt.set('core.theme.mode', 'SC_INIT_BAD_THEME_SENTINEL_7a4')
-  Opt.set('core.fontSize', 22)
-}
+write_init "$SC_PROF/init.json" <<'INIT_EOF'
+{"schema":"trich-init-input/v1","options":{"core.theme.mode":"SC_INIT_BAD_THEME_SENTINEL_7a4","core.fontSize":22}}
 INIT_EOF
 expect_ok "schema invalid init value" sc_config --json
 SC_INIT="$LAST_OUT" SC_INIT_SECRET="$SC_INIT_SECRET" SC_PROF="$SC_PROF" node --input-type=module -e '
@@ -813,7 +800,7 @@ if (theme !== undefined && String(theme).includes(process.env.SC_INIT_SECRET))
 if (font !== 22) fail("valid init font not persisted")
 ' || fail "schema invalid init fallback contract"
 assert_not_contains "schema invalid init stderr no secret" "$LAST_ERR" "$SC_INIT_SECRET"
-rm -f "$SC_PROF/init.mjs"
+rm -f "$SC_PROF/init.json"
 pass "option schema defaults/precedence/invalid fallback/meta/no-leak"
 
 # ---------------------------------------------------------------------------
@@ -1026,9 +1013,9 @@ assert.equal(mod.CONFIG_STATE_KEY, "trich-profile-config/v1")
 const tmp = process.env.API_TMP
 const dir = Path.join(tmp, "api-profile")
 Fs.mkdirSync(dir, { mode: 0o700 })
-const initPath = Path.join(dir, "init.mjs")
+const initPath = Path.join(dir, "init.json")
 const options = { profile: "Api", profileDir: dir, env: {}, home: tmp, xdgConfigHome: tmp }
-Fs.writeFileSync(initPath, "export function init({ Opt }) { Opt.set(\"api.opt\", \"one\") }\n", { mode: 0o600 })
+Fs.writeFileSync(initPath, JSON.stringify({ schema: "trich-init-input/v1", options: { "api.opt": "one" } }) + "\n", { mode: 0o600 })
 let r = await mod.loadProfileConfig(options)
 assert.equal(r.schema, "trich-init/v1")
 assert.equal(r.profile, "Api")
@@ -1041,7 +1028,7 @@ assert.equal(Fs.existsSync(missingDir), false)
 assert.equal(r.warnings[0].code, "init_missing")
 assert.equal(r.options["api.opt"], undefined)
 
-Fs.writeFileSync(initPath, "export function init({ Opt }) { Opt.set(\"api.opt\", \"two\") }\n", { mode: 0o600 })
+Fs.writeFileSync(initPath, JSON.stringify({ schema: "trich-init-input/v1", options: { "api.opt": "two" } }) + "\n", { mode: 0o600 })
 r = await mod.loadProfileConfig({ ...options, write: false })
 assert.equal(r.options["api.opt"], "two")
 const store = (await import(pathToFileURL(process.env.MOD_URL.replace(/trich-profile-config\.mjs$/, "trich-profile.mjs")).href)).openProfile({ name: "Api", dir })

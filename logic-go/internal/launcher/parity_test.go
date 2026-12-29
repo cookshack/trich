@@ -168,7 +168,7 @@ func TestProfileConfigParityWithJSReference(t *testing.T) {
 
 	t.Run("absent-with-global-option", func(t *testing.T) {
 		home, xdg, prof := setupParityDir(t)
-		// Seed only the global store; neither init.json nor init.mjs exists.
+		// Seed only the global store; no init.json exists.
 		globalPath := filepath.Join(xdg, "trich", "global.json")
 		if err := os.MkdirAll(filepath.Dir(globalPath), 0o700); err != nil {
 			t.Fatal(err)

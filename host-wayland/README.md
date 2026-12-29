@@ -5534,7 +5534,7 @@ profile-layer sets. A bridge containing both maps is rejected whole. Host
 bridge buffers are enlarged (32 KiB option map / 64 KiB state) and an
 oversized pending map is rejected cleanly with `options_bridge ok=0
 reason=too_large`, removing any stale bridge instead of writing partial JSON.
-On the next launch `trich-profile-config` still applies `init.mjs` options over
+On the next launch `trich-profile-config` still applies `init.json` options over
 persisted values. The normal bridge keys (`width`, `height`, `size_px`,
 `theme`, `theme_palette`, ...) remain compatible (`theme` stays dark/light
 polarity; `theme_palette` is the additive family name); when `option_changes` owns
@@ -5893,8 +5893,8 @@ and About follows it on the next build, and no fake Electron `-<git count>`
 suffix is invented. `Host PID` is `getpid()`; the protocol has no service PID
 field, so the view stays host-only instead of adding protocol/secrets. Electron
 fields intentionally omitted as not truthfully available natively or unsafe:
-Node/Electron/Chrome/V8/CodeMirror/SQLite versions, renderer PID, JS `init.mjs`
-path, Home/Config Dir/Secrets File/Profile Dir (apart from the resolved Global
+Node/Electron/Chrome/V8/CodeMirror/SQLite versions, renderer PID, Electron JS
+init path, Home/Config Dir/Secrets File/Profile Dir (apart from the resolved Global
 Init path), and any secrets-file content, capability-token or environment value
 beyond that safe path. Opening the profile config buffer still
 redacts its contents from `service_text` diagnostics so `auth.secret` values do
@@ -6258,9 +6258,8 @@ special-buffer split/dismiss semantics:
 - **Multi-root gvmd + gvm-libs workspace recipe:** a context can search, jump,
   edit, save and restore symbols across the launch cwd plus configured profile roots
   without extra schema. Create a profile `init.json` (preferred, declarative
-  `trich-init-input/v1`): `{"schema":"trich-init-input/v1","roots":["/abs/path/to/gvm-libs"]}`
-  (or legacy `init.mjs` with `export function init(api) {
-  api.root("/abs/path/to/gvm-libs"); }`), then run
+  `trich-init-input/v1`): `{"schema":"trich-init-input/v1","roots":["/abs/path/to/gvm-libs"]}`,
+  then run
   `node bin/trich-profile-config.mjs --profile Main --profile-dir DIR`
   to emit the `trich-init/v1` profile config JSON, and pass
   `--profile-config FILE` to both the context service and `trich-host`.

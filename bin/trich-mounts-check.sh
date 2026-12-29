@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deterministic check for trich-mounts: frozen oracle parity, CLI wiring,
-# extras sources, init.mjs literal extraction, path safety, error exits, and
+# extras sources, path safety, error exits, and
 # secret non-leak/read-only behavior. The legacy js/main-code-mounts.mjs module
 # is only read with --legacy-oracle (compare) or --update-oracle (re-record).
 set -euo pipefail
@@ -80,7 +80,6 @@ pass "syntax (bash -n wrapper, node --check module)"
 [ ! -s "$OUT/help.err" ] || fail "--help wrote stderr"
 grep -q 'usage: trich-mounts' "$OUT/help.txt" || fail "--help missing usage"
 grep -q 'candidates' "$OUT/help.txt" || fail "--help missing candidates"
-grep -q -- '--extra-init' "$OUT/help.txt" || fail "--help missing --extra-init"
 grep -q -- '--selected' "$OUT/help.txt" || fail "--help missing --selected"
 pass "--help"
 
@@ -117,108 +116,6 @@ EOF
 
 cat > "$FX/selected-object.json" <<'EOF'
 { "selected": [ "~/src/sync" ] }
-EOF
-
-cat > "$FX/init.mjs" <<EOF
-import * as Opt from '../../js/opt.mjs'
-
-// comment $SENTINEL
-const decoy = "Opt.set('code.mounts.extra', [ '~/decoy-string' ])"
-process.exit(97)
-Opt.set('code.mounts.extra', [
-  '~/src/sync',
-  { path: '~/4', value: 0 },
-  { path: '~/src/infra', value: 0, ro: 1 },
-  { path: '~/src/opencode', ro: 0, value: 0 },
-  { path: '~/missing-extra' },
-])
-EOF
-
-cat > "$FX/init-declare.mjs" <<'EOF'
-Opt.declare('code.mounts.extra', 'array', [
-  '~/src/sync',
-  { path: '~/src/infra', ro: 1, value: 0 },
-])
-EOF
-
-cat > "$FX/init-nonliteral.mjs" <<EOF
-// $SENTINEL
-Opt.set('code.mounts.extra', makeList())
-EOF
-
-cat > "$FX/init-empty.mjs" <<EOF
-// no assignment $SENTINEL
-Opt.set('some.other.option', [ '~/not-mounts' ])
-EOF
-
-cat > "$FX/init-tricky.mjs" <<'EOF'
-// Opt.set('code.mounts.extra', [ '~/comment-decoy' ])
-const re = /Opt\.set\('code.mounts.extra', \[ '~regex-decoy' \]\)/
-const tpl = `hello ${1 + 1}`
-const quoted = "Opt.set('code.mounts.extra', [ '~/string-decoy' ])"
-Opt.set('code.mounts.extra', [ '~/src/sync' ])
-EOF
-
-cat > "$FX/init-conditional.mjs" <<'EOF'
-import * as Opt from '../../js/opt.mjs'
-
-if (false)
-  Opt.set('code.mounts.extra', [ '~/src/decoy-cond' ])
-if (process.env.NOPE)
-  Opt.set('code.mounts.extra', [ '~/src/decoy-cond' ])
-else
-  Opt.set('code.mounts.extra', [ '~/src/decoy-else' ])
-EOF
-
-cat > "$FX/init-fn.mjs" <<'EOF'
-import * as Opt from '../../js/opt.mjs'
-
-export
-function init
-()
-{
-  Opt.set('ruler.col', 80)
-  Opt.set('code.mounts.extra', [ '~/src/fn-extra' ])
-}
-EOF
-
-cat > "$FX/init-fn-conditional.mjs" <<'EOF'
-export function init()
-{
-  if (false)
-    Opt.set('code.mounts.extra', [ '~/src/decoy-fn' ])
-}
-EOF
-
-cat > "$FX/init-early.mjs" <<'EOF'
-export function init()
-{
-  if (process.env.NOPE)
-    return
-  Opt.set('code.mounts.extra', [ '~/src/decoy-early' ])
-}
-EOF
-
-cat > "$FX/init-ternary.mjs" <<'EOF'
-const flag = false
-const value = flag ? Opt.set('code.mounts.extra', [ '~/src/decoy-ternary' ]) : null
-EOF
-
-cat > "$FX/init-never.mjs" <<'EOF'
-function never()
-{
-  Opt.set('code.mounts.extra', [ '~/src/decoy-never' ])
-}
-EOF
-
-cat > "$FX/init-dead.mjs" <<'EOF'
-throw new Error('stops before assignment')
-Opt.set('code.mounts.extra', [ '~/src/decoy-dead' ])
-EOF
-
-cat > "$FX/init-conflict.mjs" <<'EOF'
-Opt.set('code.mounts.extra', [ '~/src/conflict-a' ])
-Opt.set('code.mounts.extra', [ '~/src/conflict-b' ])
 EOF
 
 printf '[\n  "~/src/fn-extra"\n]\n' > "$FX/hardlink-source.json"
@@ -378,63 +275,6 @@ for (const fx of fixtures) {
   }
 }
 
-// Direct extractor checks: only a literal array, never executes code.
-const initText = `
-import * as Opt from '../../js/opt.mjs'
-// Opt.set('code.mounts.extra', [ '~/comment-decoy' ])
-const decoy = "Opt.set('code.mounts.extra', [ '~/string-decoy' ])"
-process.exit(97)
-Opt.set('code.mounts.extra', [ '~/src/sync', { path: '~/4', value: 0, ro: 1 } ])
-`
-deepStrictEqual(ours.extractInitExtras(initText),
-                [ '~/src/sync', { path: '~/4', value: 0, ro: 1 } ])
-deepStrictEqual(ours.extractInitExtras("Opt.set('some.other', [ '~/x' ])"), [])
-deepStrictEqual(ours.extractInitExtras("Opt.declare('code.mounts.extra', 'array', [ '~/declared' ])"),
-                [ '~/declared' ])
-deepStrictEqual(ours.extractInitExtras(`
-export
-function init
-()
-{
-  Opt.set('ruler.col', 80)
-  Opt.set('code.mounts.extra', [ '~/src/sync' ])
-}
-`), [ '~/src/sync' ])
-for (const [ name, src ] of [
-  [ 'if false', "if (false) Opt.set('code.mounts.extra', [ '~/if-false' ])" ],
-  [ 'if block', "if (flag) { Opt.set('code.mounts.extra', [ '~/if-block' ]) }" ],
-  [ 'if else', "if (flag) { Opt.set('code.mounts.extra', [ '~/if-a' ]) } else { Opt.set('code.mounts.extra', [ '~/if-b' ]) }" ],
-  [ 'ternary', "const v = flag ? Opt.set('code.mounts.extra', [ '~/ternary' ]) : null" ],
-  [ 'never called', "function never() { Opt.set('code.mounts.extra', [ '~/never' ]) }" ],
-  [ 'arrow', "const f = () => { Opt.set('code.mounts.extra', [ '~/arrow' ]) }" ],
-  [ 'nested block', "{ Opt.set('code.mounts.extra', [ '~/block' ]) }" ],
-  [ 'loop', "for (let i = 0; i < 1; i++) Opt.set('code.mounts.extra', [ '~/loop' ])" ],
-  [ 'try catch', "try { Opt.set('code.mounts.extra', [ '~/try' ]) } catch {}" ],
-  [ 'exported init conditional', "export function init() { if (false) Opt.set('code.mounts.extra', [ '~/fn-if' ]) }" ],
-  [ 'exported init early return', "export function init() { if (flag) return; Opt.set('code.mounts.extra', [ '~/early' ]) }" ],
-  [ 'exported init throw', "export function init() { throw new Error('x'); Opt.set('code.mounts.extra', [ '~/throw' ]) }" ],
-  [ 'module throw', "throw new Error('x')\nOpt.set('code.mounts.extra', [ '~/module-throw' ])" ],
-  [ 'conflicting', "Opt.set('code.mounts.extra', [ '~/c1' ])\nOpt.set('code.mounts.extra', [ '~/c2' ])" ],
-]) {
-  deepStrictEqual(ours.extractInitExtras(src), [], 'ignored init assignment: ' + name)
-  const detail = ours.extractInitExtrasDetailed(src)
-
-  ok(detail.extras.length == 0, name + ': extras empty')
-  ok(detail.warnings.length > 0, name + ': warning emitted')
-}
-deepStrictEqual(ours.extractInitExtras(
-  "Opt.set('code.mounts.extra', [ '~/same' ])\nOpt.set('code.mounts.extra', [ '~/same' ])"),
-  [ '~/same' ])
-let threw = false
-try {
-  ours.extractInitExtras("Opt.set('code.mounts.extra', makeList())")
-}
-catch {
-  threw = true
-}
-ok(threw, 'non-literal init assignment must throw')
-comparisons += 4
-
 console.log('parity ok (' + fixtures.length + ' fixtures, ' + comparisons + ' comparisons)')
 EOF
 
@@ -498,36 +338,6 @@ env_bad_code=$?
 set -e
 [ "$env_bad_code" -eq 2 ] || fail "invalid TRICH_MOUNTS_EXTRA exit $env_bad_code (want 2)"
 pass "extras from env and explicit flag precedence"
-
-# CLI init.mjs literal extractor.
-"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init.mjs" --json \
-  > "$OUT/cand-init.json"
-"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-declare.mjs" --json \
-  > "$OUT/cand-init-declare.json"
-"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-empty.mjs" --json \
-  > "$OUT/cand-init-empty.json"
-"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-tricky.mjs" --json \
-  > "$OUT/cand-init-tricky.json"
-"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-fn.mjs" --json \
-  > "$OUT/cand-init-fn.json" 2> "$OUT/cand-init-fn.err"
-[ ! -s "$OUT/cand-init-fn.err" ] || fail "valid init function wrote stderr"
-"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-conditional.mjs" --json \
-  > "$OUT/cand-init-conditional.json" 2> "$OUT/cand-init-conditional.err"
-"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-fn-conditional.mjs" --json \
-  > "$OUT/cand-init-fn-conditional.json" 2> "$OUT/cand-init-fn-conditional.err"
-"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-early.mjs" --json \
-  > "$OUT/cand-init-early.json" 2> "$OUT/cand-init-early.err"
-"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-ternary.mjs" --json \
-  > "$OUT/cand-init-ternary.json" 2> "$OUT/cand-init-ternary.err"
-"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-never.mjs" --json \
-  > "$OUT/cand-init-never.json" 2> "$OUT/cand-init-never.err"
-"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-dead.mjs" --json \
-  > "$OUT/cand-init-dead.json" 2> "$OUT/cand-init-dead.err"
-"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-conflict.mjs" --json \
-  > "$OUT/cand-init-conflict.json" 2> "$OUT/cand-init-conflict.err"
-grep -q 'ignored' "$OUT/cand-init-conditional.err" || fail "conditional init warning missing"
-grep -q 'conflicting' "$OUT/cand-init-conflict.err" || fail "conflicting init warning missing"
-pass "init.mjs literal array extraction (Opt.set/Opt.declare, no execution)"
 
 # CLI references: default, inline selected JSON, selected file, determinism.
 SEL_INLINE=$(printf '["%s/4","%s/src/opencode","%s/src/infra"]' "$H" "$H" "$H")
@@ -599,10 +409,6 @@ expect_exit2 missing-extra-file "$CLI" candidates --cwd "$W" --home "$H" \
   --extra-file "$FX/nope.json"
 expect_exit2 dir-extra-file "$CLI" candidates --cwd "$W" --home "$H" \
   --extra-file "$FX"
-expect_exit2 nonliteral-init "$CLI" candidates --cwd "$W" --home "$H" \
-  --extra-init "$FX/init-nonliteral.mjs"
-expect_exit2 missing-init "$CLI" candidates --cwd "$W" --home "$H" \
-  --extra-init "$FX/nope.mjs"
 expect_exit2 bad-selected-json "$CLI" references --cwd "$W" --home "$H" \
   --selected "[$SENTINEL"
 expect_exit2 selected-not-array "$CLI" references --cwd "$W" --home "$H" \
@@ -615,8 +421,6 @@ expect_exit2 selected-missing-file "$CLI" references --cwd "$W" --home "$H" \
   --selected "$FX/nope-sel.json"
 expect_exit2 auth-extra-file "$CLI" candidates --cwd "$W" --home "$H" \
   --auth-path "$A" --extra-file "$A"
-expect_exit2 auth-extra-init "$CLI" candidates --cwd "$W" --home "$H" \
-  --auth-path "$A" --extra-init "$A"
 expect_exit2 auth-selected-file "$CLI" references --cwd "$W" --home "$H" \
   --auth-path "$A" --selected "$A"
 expect_exit2 relative-data-dir "$CLI" mounts --cwd "$W" --home "$H" \
@@ -647,10 +451,7 @@ expect_exit2 bad-json-file "$CLI" candidates --cwd "$W" --home "$H" \
   --extra-file "$FX/bad-json-file.json"
 expect_exit2 symlink-selected-file "$CLI" references --cwd "$W" --home "$H" \
   --selected "$FX/extras-symlink.json"
-expect_exit2 symlink-init-file "$CLI" candidates --cwd "$W" --home "$H" \
-  --extra-init "$FX/extras-symlink.json"
 
-grep -q 'literal' "$OUT/err-nonliteral-init.err" || fail "nonliteral init message not actionable"
 grep -q ':' "$OUT/err-colon-work.err" || fail "colon path message not actionable"
 grep -q 'absolute' "$OUT/err-relative-work.err" || fail "relative path message not actionable"
 grep -q 'auth path' "$OUT/err-auth-extra-file.err" || fail "auth guard message missing"
@@ -697,7 +498,6 @@ function checkNoSentinel(name) {
 
 checkNoSentinel('cand.json')
 checkNoSentinel('cand.human')
-checkNoSentinel('cand-init.json')
 checkNoSentinel('refs-default.json')
 checkNoSentinel('refs-inline.json')
 checkNoSentinel('refs-file.json')
@@ -735,56 +535,6 @@ const candEnvIgnored = readJson('cand-env-ignored.json')
 
 deepStrictEqual(candEnvIgnored.candidates, oracle.candidateList(W, H, exists, []))
 ok(candEnvIgnored.candidates.some(c => c.path == H + '/src/sync') == false, 'explicit flag ignores env')
-
-// init.mjs extractor
-const initExtras = [ '~/src/sync',
-                     { path: '~/4', value: 0 },
-                     { path: '~/src/infra', value: 0, ro: 1 },
-                     { path: '~/src/opencode', ro: 0, value: 0 },
-                     { path: '~/missing-extra' } ]
-
-const candInit = readJson('cand-init.json')
-
-deepStrictEqual(candInit.candidates, oracle.candidateList(W, H, exists, initExtras))
-ok(candInit.candidates.some(c => c.path == H + '/src/opencode' && c.ro == 1 && c.value == 1),
-   'builtin wins dedupe over init extra')
-ok(candInit.candidates.some(c => c.path == H + '/src/infra' && c.ro == 1 && c.value == 0),
-   'init extra flags')
-ok(candInit.candidates.some(c => c.path == H + '/missing-extra') == false,
-   'missing init extra skipped')
-
-const candDeclare = readJson('cand-init-declare.json')
-
-deepStrictEqual(candDeclare.candidates,
-                oracle.candidateList(W, H, exists,
-                                     [ '~/src/sync', { path: '~/src/infra', ro: 1, value: 0 } ]))
-
-const candInitEmpty = readJson('cand-init-empty.json')
-
-deepStrictEqual(candInitEmpty.candidates, oracle.candidateList(W, H, exists, []))
-
-const candInitTricky = readJson('cand-init-tricky.json')
-
-deepStrictEqual(candInitTricky.candidates,
-                oracle.candidateList(W, H, exists, [ '~/src/sync' ]))
-ok(candInitTricky.candidates.some(c => c.path.endsWith('-decoy')) == false,
-   'init decoys ignored')
-
-const candInitFn = readJson('cand-init-fn.json')
-
-deepStrictEqual(candInitFn.candidates,
-                oracle.candidateList(W, H, exists, [ '~/src/fn-extra' ]))
-ok(candInitFn.candidates.some(c => c.path == H + '/src/fn-extra'), 'exported init function extra')
-
-for (const name of [ 'conditional', 'fn-conditional', 'early', 'ternary', 'never', 'dead', 'conflict' ]) {
-  const out = readJson('cand-init-' + name + '.json')
-
-  deepStrictEqual(out.candidates, oracle.candidateList(W, H, exists, []),
-                  'unsafe/ignored init fixture must have no extras: ' + name)
-  ok(out.candidates.every(c => c.path.includes('decoy') == false), name + ': no decoy candidate')
-  ok(read('cand-init-' + name + '.err').includes('ignored'), name + ': warning emitted')
-}
-ok(read('cand-init-conflict.err').includes('conflicting'), 'conflict warning names conflict')
 
 // references
 const refsDefault = readJson('refs-default.json')

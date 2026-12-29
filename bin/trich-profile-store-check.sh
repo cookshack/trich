@@ -583,7 +583,8 @@ assert_contains "migrate all work migrated" "$LAST_OUT" '"profile":"Work"'
 assert_contains "migrate all main already" "$LAST_OUT" '"status":"already_migrated"'
 [ -f "$MIG_WORK/profile.json" ] || fail "Work profile not migrated"
 [ -f "$MIG_WORK/profile.db.bak" ] || fail "Work backup missing"
-# Effective merged config: global < profile < defaults, state/commands preserved.
+# Effective merged config: global < profile < defaults. Migrated legacy init
+# state is preserved in the JSON store, but not applied without init.json.
 expect_ok "config merged after migration" env -u TRICH_NATIVE_PROFILE_DIR HOME="$MIG_H" XDG_CONFIG_HOME="$MIG_X" "$CONFIG_BIN" --profile Main --no-write --json
 MIG_CFG="$LAST_OUT" MIG_SECRET="$MIG_SECRET" node --input-type=module <<'NODE' || fail "merged config after migration"
 import Fs from 'node:fs'
@@ -592,7 +593,8 @@ if (d.options['core.fontSize'] !== 18) process.exit(1)
 if (d.options['global.only'].from !== 'global') process.exit(2)
 if (d.options['core.theme.mode'] !== 'light') process.exit(3)
 if (d.options['code.mounts.extra'][0].path !== '~/src') process.exit(4)
-if (d.commands.length !== 1 || d.commands[0].name !== 'go dot') process.exit(5)
+if (d.commands.length !== 0) process.exit(5)
+if (!d.warnings.some(w => w.code === 'init_missing')) process.exit(11)
 if (d.option_meta['core.fontSize'].layers.global !== 17 || d.option_meta['core.fontSize'].layers.profile !== 18) process.exit(6)
 if (d.option_meta['global.only'].source !== 'global' || d.option_meta['global.only'].shadowed !== false) process.exit(7)
 if (JSON.stringify(d.option_meta).includes(process.env.MIG_SECRET)) process.exit(8)

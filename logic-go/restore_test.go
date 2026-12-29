@@ -268,7 +268,7 @@ func TestRestoreProfileConfigNotPersisted(t *testing.T) {
 		"bindings":[{"key":"C-z","command":"CmdSecret"}],
 		"places":[{"name":"PlaceSecret","path":%q,"resolved_path":%q}],
 		"roots":[%q]
-	}`, filepath.Join(base, "init.mjs"), rootDir, rootDir, rootDir, rootDir, rootDir)
+	}`, filepath.Join(base, "init.json"), rootDir, rootDir, rootDir, rootDir, rootDir)
 	cfg, err := parseProfileConfig([]byte(body))
 	if err != nil {
 		t.Fatalf("parseProfileConfig: %v", err)
@@ -285,7 +285,7 @@ func TestRestoreProfileConfigNotPersisted(t *testing.T) {
 	forbidden := []string{
 		"PROFILE-NAME-SECRET", "PROFILE-OPTION-SECRET", "SecretOption",
 		"PROFILE-NESTED-SECRET", "PROFILE-DESC-SECRET", "CmdSecret",
-		"PlaceSecret", "init.mjs", rootDir, base,
+		"PlaceSecret", "init.json", rootDir, base,
 	}
 	assertRestoreNoSecret(t, data, forbidden, "restore file")
 	var top map[string]any

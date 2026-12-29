@@ -5246,14 +5246,14 @@ else
 fi
 grep -Fq "[ok] profile store: present ($DIAG_MISSING/profile.json, mode 0600)" \
   "$TMP/diag-missing-doctor.out" || fail "doctor missing init db line missing"
-grep -Fq "[info] profile init: missing ($DIAG_MISSING/init.mjs; optional, using persisted profile options; init state ignored)" \
+grep -Fq "[info] profile init: missing ($DIAG_MISSING/init.json; optional, using persisted profile options; init state ignored)" \
   "$TMP/diag-missing-doctor.out" || fail "doctor missing init line missing"
 grep -Fq "[ok] profile effective: source=persisted options=1 commands=0 bindings=0 places=0 roots=0" \
   "$TMP/diag-missing-doctor.out" || fail "doctor missing init effective counts missing"
 grep -Fq "[ok] profile mounts code.mounts.extra: count=2 valid=2 disabled=1 read-only=1" \
   "$TMP/diag-missing-doctor.out" || fail "doctor missing init persisted mounts missing"
 [ ! -e "$DIAG_MISSING_RT" ] || fail "doctor missing init created runtime dir"
-[ ! -e "$DIAG_MISSING/init.mjs" ] || fail "doctor missing init created init.mjs"
+[ ! -e "$DIAG_MISSING/init.json" ] || fail "doctor missing init created init.json"
 [ "$(snapshot_tree "$DIAG_MISSING")" = "$DIAG_MISSING_BEFORE" ] \
   || fail "doctor missing init modified profile/DB"
 diag_no_leak "doctor missing init" "$TMP/diag-missing-doctor.out" "$TMP/diag-missing-doctor.err"
@@ -5374,7 +5374,7 @@ pass "profile diagnostics corrupt DB fail safely + read-only"
 
 # 50e. Symlink init is refused and never imported/evaluated.
 DIAG_SYM="$TMP/diag-profile-sym"
-DIAG_SYM_TARGET="$TMP/diag-sym-init-target.mjs"
+DIAG_SYM_TARGET="$TMP/diag-sym-init-target.json"
 DIAG_SYM_MARKER="$TMP/diag-sym-marker"
 DIAG_SYM_RT="$TMP/diag-rt-sym"
 mkdir -p "$DIAG_SYM"
@@ -5386,7 +5386,7 @@ const secret = '$DIAG_SYM_SECRET'
 export function init() {}
 EOF
 chmod 600 "$DIAG_SYM_TARGET"
-ln -s "$DIAG_SYM_TARGET" "$DIAG_SYM/init.mjs"
+ln -s "$DIAG_SYM_TARGET" "$DIAG_SYM/init.json"
 DIAG_SYM_BEFORE=$(snapshot_tree "$DIAG_SYM")
 DIAG_SYM_TARGET_BEFORE=$(sha256sum "$DIAG_SYM_TARGET" | cut -d' ' -f1)
 set +e
@@ -5395,10 +5395,10 @@ diag_doctor "$TMP/diag-sym-doctor.out" "$TMP/diag-sym-doctor.err" \
 rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "doctor symlink init unexpectedly succeeded"
-grep -Fq "[fail] profile init: unsafe (init_symlink: init file must not be a symlink; $DIAG_SYM/init.mjs)" \
+grep -Fq "[fail] profile init: unsafe (init_symlink: init file must not be a symlink; $DIAG_SYM/init.json)" \
   "$TMP/diag-sym-doctor.out" || fail "doctor symlink init refusal missing"
 [ ! -e "$DIAG_SYM_MARKER" ] || fail "doctor followed/evaluated symlink init"
-[ -L "$DIAG_SYM/init.mjs" ] || fail "doctor removed symlink init"
+[ -L "$DIAG_SYM/init.json" ] || fail "doctor removed symlink init"
 [ ! -e "$DIAG_SYM_RT" ] || fail "doctor symlink init created runtime dir"
 [ "$(snapshot_tree "$DIAG_SYM")" = "$DIAG_SYM_BEFORE" ] \
   || fail "doctor symlink init modified profile/symlink"
@@ -5450,17 +5450,17 @@ DIAG_PERM="$TMP/diag-profile-perm"
 DIAG_PERM_RT="$TMP/diag-rt-perm"
 mkdir -p "$DIAG_PERM"
 chmod 700 "$DIAG_PERM"
-cat >"$DIAG_PERM/init.mjs" <<'EOF'
-export function init() {}
+cat >"$DIAG_PERM/init.json" <<'EOF'
+{"schema":"trich-init-input/v1"}
 EOF
-chmod 666 "$DIAG_PERM/init.mjs"
+chmod 666 "$DIAG_PERM/init.json"
 set +e
 diag_doctor "$TMP/diag-perm-doctor.out" "$TMP/diag-perm-doctor.err" \
   "$DIAG_PERM_RT" Perm "$DIAG_PERM"
 rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "doctor unsafe init mode unexpectedly succeeded"
-grep -Fq "[fail] profile init: unsafe (init_unsafe_permissions: init file is group/other writable; $DIAG_PERM/init.mjs)" \
+grep -Fq "[fail] profile init: unsafe (init_unsafe_permissions: init file is group/other writable; $DIAG_PERM/init.json)" \
   "$TMP/diag-perm-doctor.out" || fail "doctor unsafe init mode refusal missing"
 [ ! -e "$DIAG_PERM_RT" ] || fail "doctor unsafe init mode created runtime dir"
 diag_no_leak "doctor unsafe init mode" "$TMP/diag-perm-doctor.out" "$TMP/diag-perm-doctor.err"

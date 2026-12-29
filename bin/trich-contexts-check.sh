@@ -259,7 +259,7 @@ SECRET="$MANAGEDSECRET" node <<'EOF' > "$LIVE/profile-config.json"
 console.log(JSON.stringify({
   schema: 'trich-init/v1',
   profile: 'Main',
-  init_file: '/home/matt/.config/trich/profile/Main/init.mjs',
+  init_file: '/home/matt/.config/trich/profile/Main/init.json',
   options: {
     'core.fontSize': 19,
     'auth.secret': process.env.SECRET,

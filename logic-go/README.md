@@ -53,19 +53,17 @@ canonical relative-path fixtures stay unchanged.
   and `TRICH_NATIVE_TIMING=1` stages. `cmd/trich` is a tiny entrypoint;
   `launcher_export.go` exports the shared option-meta sanitizer bridge. The
   daily `../bin/trich` is a thin POSIX `exec`/freshness wrapper around
-  `.build/trich` and never invokes Node. It emits an actionable
-  conversion warning (no evaluation) for legacy-only `init.mjs`, and `--version`
+  `.build/trich` and never invokes Node. It loads only declarative `init.json`
+  (legacy `init.mjs` is ignored as nonexistent), and `--version`
   prints `trich build_key=... protocol=1`. Launcher tests
   (`internal/launcher/*_test.go`) cover args/validation/redaction, init/store/
   security errors, freshness decisions, service/host arg construction, signal/
   cleanup, JS reference profile-config byte parity (absent, owner-shape, large
-  200-option fixtures), legacy conversion-warning/no-Node, and wrapper
-  freshness/stdin/exit/signal behavior with a failing fake `node`. Legacy-init
-  diagnostics tests also cover persisted/global/none effective source parity,
-  warning propagation, global-only mounts, and no-Node/read-only behavior.
+  200-option fixtures), ignored-`init.mjs`/no-Node regression, and wrapper
+  freshness/stdin/exit/signal behavior with a failing fake `node`.
   Global declarative init tests (`global_init_test.go`) cover four-layer
   option precedence and metadata source/shadowing/sensitive redaction,
-  commands/bindings/places/roots merge semantics, missing/legacy profile
+  commands/bindings/places/roots merge semantics, missing-init profile
   inheritance with mounts/zoom, invalid/unsafe/symlink/missing evaluation and
   warn-and-continue, profile-store no-persist and zero-write steady state,
   diagnostics/status JSON+human counts, and bridge inherited-value isolation.
@@ -827,10 +825,8 @@ paths, option values, query text, or source/secrets.
    {"schema":"trich-init-input/v1","roots":["/abs/path/to/gvm-libs"]}
    ```
 
-   Legacy `init.mjs` with `export function init(api) { api.root("/abs/path/to/gvm-libs"); }`
-   is equivalent (convert offline with `trich-init --to-declarative`); a profile
-   binding for `C-c w` -> `workspace symbols` / `C-c f` -> `find references`
-   can be added in `bindings` if desired.
+   A profile binding for `C-c w` -> `workspace symbols` / `C-c f` ->
+   `find references` can be added in `bindings` if desired.
 2. Generate the effective service/host config:
    `node bin/trich-profile-config.mjs --profile Main --profile-dir DIR --json`
    (or `trich-profile-config --profile Main --profile-dir DIR --json`) and pass

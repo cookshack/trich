@@ -233,14 +233,14 @@ func TestInitLoaderDeclarativeSecurityAndSemantics(t *testing.T) {
 		"places":   places,
 		"roots":    []any{work},
 	}
-	cfg, err := evaluateDeclarative(raw, "Work", filepath.Join(base, "init.json"), home, true)
+	cfg, err := evaluateDeclarative(raw, "Work", filepath.Join(base, "init.json"), home)
 	if err != nil {
 		t.Fatalf("evaluate: %v", err)
 	}
 	if len(cfg.Commands) != 32 || len(cfg.Bindings) != 19 || len(cfg.Places) != 10 || len(cfg.Roots) != 2 || len(cfg.Options) != 2 {
 		t.Fatalf("counts cmds=%d binds=%d places=%d roots=%d opts=%d", len(cfg.Commands), len(cfg.Bindings), len(cfg.Places), len(cfg.Roots), len(cfg.Options))
 	}
-	if len(cfg.Warnings) != 1 || cfg.Warnings[0] != "legacy_init_ignored" {
+	if len(cfg.Warnings) != 0 {
 		t.Fatalf("warnings = %v", cfg.Warnings)
 	}
 	// Path expansion/tilde/home/missing paths.
@@ -250,7 +250,7 @@ func TestInitLoaderDeclarativeSecurityAndSemantics(t *testing.T) {
 		"go":      []any{map[string]any{"key": "C-x g", "name": "go home", "path": "~/missing/file.txt"}},
 		"roots":   []any{"home:", ":", "~/missing-dir/"},
 	}
-	cfg2, err := evaluateDeclarative(raw2, "Main", "/tmp/init.json", home, false)
+	cfg2, err := evaluateDeclarative(raw2, "Main", "/tmp/init.json", home)
 	if err != nil {
 		t.Fatalf("expand: %v", err)
 	}
@@ -275,7 +275,7 @@ func TestInitLoaderDeclarativeSecurityAndSemantics(t *testing.T) {
 	}
 	cfgF, err := evaluateDeclarative(map[string]any{
 		"schema": "trich-init-input/v1", "go": fkeyGo, "bindings": fkeyBinds,
-	}, "Keys", "/tmp/init.json", home, false)
+	}, "Keys", "/tmp/init.json", home)
 	if err != nil {
 		t.Fatalf("function-key grammar: %v", err)
 	}
@@ -301,7 +301,7 @@ func TestInitLoaderDeclarativeSecurityAndSemantics(t *testing.T) {
 			map[string]any{"key": "q", "command": "quit", "surfaces": []any{"processes", "editable", "processes"}},
 			map[string]any{"key": "C-c t", "command": "toggle theme"},
 		},
-	}, "Scoped", "/tmp/init.json", home, false)
+	}, "Scoped", "/tmp/init.json", home)
 	if err != nil {
 		t.Fatalf("scoped binding: %v", err)
 	}
@@ -369,41 +369,38 @@ func TestInitLoaderDeclarativeSecurityAndSemantics(t *testing.T) {
 		{map[string]any{"schema": "trich-init-input/v1", "roots": []any{file}}, "invalid_root"},
 	}
 	for i, tc := range badCases {
-		_, err := evaluateDeclarative(tc.raw, "Main", "/tmp/init.json", home, false)
+		_, err := evaluateDeclarative(tc.raw, "Main", "/tmp/init.json", home)
 		ie, ok := err.(*initError)
 		if !ok || ie.Code != tc.code {
 			t.Fatalf("case %d: got %v want %q", i, err, tc.code)
 		}
 	}
-	// File security and legacy conflict.
+	// File security; init.mjs is ignored entirely.
 	prof := filepath.Join(base, "profile")
 	if err := os.MkdirAll(prof, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	declPath := filepath.Join(prof, DeclarativeInitFile)
 	writeFileTest(t, declPath, `{"schema":"trich-init-input/v1","options":{"a":1}}`, 0o600)
-	writeFileTest(t, filepath.Join(prof, LegacyInitFile), `export function init(){ throw new Error("MUST NOT RUN") }`, 0o600)
+	writeFileTest(t, filepath.Join(prof, "init.mjs"), `export function init(){ throw new Error("MUST NOT RUN") }`, 0o600)
 	ev, err := evaluateProfileInit("Main", prof, home)
-	if err != nil || ev.Result == nil || ev.LegacyOnly {
-		t.Fatalf("declarative precedence: %+v %v", ev, err)
+	if err != nil || ev.Result == nil || ev.Missing || len(ev.Result.Warnings) != 0 {
+		t.Fatalf("declarative init: %+v %v", ev, err)
 	}
-	if len(ev.Result.Warnings) != 1 || ev.Result.Warnings[0] != "legacy_init_ignored" {
-		t.Fatalf("missing legacy_init_ignored: %v", ev.Result.Warnings)
-	}
-	// Invalid declarative never falls back to legacy.
+	// Invalid declarative config is rejected.
 	writeFileTest(t, declPath, `{bad json`, 0o600)
 	if _, err := evaluateProfileInit("Main", prof, home); err == nil {
 		t.Fatal("invalid init.json accepted")
 	} else if ie, ok := err.(*initError); !ok || ie.Code != "invalid_init_json" {
 		t.Fatalf("invalid json code: %v", err)
 	}
-	// Legacy-only is reported, not evaluated.
+	// Without init.json (even with init.mjs present) init is missing.
 	if err := os.Remove(declPath); err != nil {
 		t.Fatal(err)
 	}
 	ev, err = evaluateProfileInit("Main", prof, home)
-	if err != nil || ev == nil || !ev.LegacyOnly || ev.LegacyInitPath != filepath.Join(prof, LegacyInitFile) {
-		t.Fatalf("legacy-only: %+v %v", ev, err)
+	if err != nil || ev == nil || !ev.Missing || ev.Result.InitFile != declPath {
+		t.Fatalf("missing init: %+v %v", ev, err)
 	}
 	// Symlink / writable / non-regular refusal.
 	writeFileTest(t, declPath, `{"schema":"trich-init-input/v1"}`, 0o600)
@@ -1051,7 +1048,7 @@ func TestProfileStateProfileConfigAndBridgeIsolation(t *testing.T) {
 	}
 }
 
-func TestLegacyInitWarningNoNodeAndProfileConfigFallback(t *testing.T) {
+func TestInitMjsIsIgnoredWithoutNodeEval(t *testing.T) {
 	base := t.TempDir()
 	home := filepath.Join(base, "home")
 	xdg := filepath.Join(base, "xdg")
@@ -1062,245 +1059,18 @@ func TestLegacyInitWarningNoNodeAndProfileConfigFallback(t *testing.T) {
 		}
 	}
 	marker := filepath.Join(base, "legacy-ran")
-	writeFileTest(t, filepath.Join(prof, LegacyInitFile), `require('fs').writeFileSync("`+marker+`","ran")`, 0o600)
-	// Fake node that would fail loudly; launcher path must never exec it.
-	fakeBin := filepath.Join(base, "bin")
-	writeFileTest(t, filepath.Join(fakeBin, "node"), "#!/bin/sh\necho NODE_CALLED >> \""+marker+"\"\nexit 99\n", 0o755)
-	env := map[string]string{"HOME": home, "XDG_CONFIG_HOME": xdg, "PATH": fakeBin + ":" + os.Getenv("PATH")}
-	cfg := &launcherConfig{
-		profile: "Main", profileDir: &prof, env: env, runtime: filepath.Join(base, "rt"),
-		profileConfig: filepath.Join(base, "rt", ProfileConfigFile), mountsExtra: filepath.Join(base, "rt", MountsExtraFile),
-		lines: 80,
-	}
-	var stderr bytes.Buffer
-	lp, err := loadLaunchProfileState(cfg, &stderr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	prepareProfileConfig(cfg, lp, &stderr)
-	if _, err := os.Stat(marker); err == nil {
-		t.Fatal("legacy init.mjs was evaluated/spawned node")
-	}
-	out := stderr.String()
-	if !strings.Contains(out, "deprecated init.mjs") || !strings.Contains(out, "trich-init --init") ||
-		!strings.Contains(out, "--to-declarative") || !strings.Contains(out, "legacy_init_mjs") {
-		t.Fatalf("legacy warning not actionable: %q", out)
-	}
-}
-
-func newLegacyDiagConfigTest(t *testing.T, base, prof string) (*launcherConfig, string) {
-	t.Helper()
-	home := filepath.Join(base, "home")
-	xdg := filepath.Join(base, "xdg")
-	for _, d := range []string{home, xdg, prof} {
-		if err := os.MkdirAll(d, 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	marker := filepath.Join(base, "legacy-ran")
-	writeFileTest(t, filepath.Join(prof, LegacyInitFile),
+	writeFileTest(t, filepath.Join(prof, "init.mjs"),
 		`require('fs').writeFileSync("`+marker+`","ran")`, 0o600)
 	fakeBin := filepath.Join(base, "bin")
 	writeFileTest(t, filepath.Join(fakeBin, "node"),
 		"#!/bin/sh\necho NODE_CALLED >> \""+marker+"\"\nexit 99\n", 0o755)
-	env := map[string]string{
-		"HOME": home, "XDG_CONFIG_HOME": xdg,
-		"PATH": fakeBin + ":" + os.Getenv("PATH"),
-	}
+	env := map[string]string{"HOME": home, "XDG_CONFIG_HOME": xdg, "PATH": fakeBin + ":" + os.Getenv("PATH")}
 	cfg := &launcherConfig{
-		profile: "Work", profileDir: &prof, env: env,
-		runtime:       filepath.Join(base, "rt"),
+		profile: "Main", profileDir: &prof, env: env, runtime: filepath.Join(base, "rt"),
 		profileConfig: filepath.Join(base, "rt", ProfileConfigFile),
 		mountsExtra:   filepath.Join(base, "rt", MountsExtraFile),
 		lines:         80,
 	}
-	return cfg, marker
-}
-
-func legacyDiagSnapshotTest(t *testing.T, dir string) string {
-	t.Helper()
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return ""
-		}
-		t.Fatal(err)
-	}
-	var b strings.Builder
-	for _, e := range entries {
-		b.WriteString(e.Name())
-		b.WriteString("\x00")
-		if e.Type().IsRegular() {
-			data, err := os.ReadFile(filepath.Join(dir, e.Name()))
-			if err != nil {
-				t.Fatal(err)
-			}
-			b.Write(data)
-		}
-		b.WriteString("\x01")
-	}
-	return b.String()
-}
-
-func legacyDiagAssertNoLeakTest(t *testing.T, label, secret string, texts ...string) {
-	t.Helper()
-	for _, text := range texts {
-		if strings.Contains(text, secret) {
-			t.Fatalf("%s leaked secret %q", label, secret)
-		}
-	}
-}
-
-func legacyDiagSummaryJSONTest(t *testing.T, summary any) string {
-	t.Helper()
-	data, err := json.Marshal(summary)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
-func TestLegacyInitDiagnosticsPersistedStateAndConfigParity(t *testing.T) {
-	base := t.TempDir()
-	prof := filepath.Join(base, "profile")
-	cfg, marker := newLegacyDiagConfigTest(t, base, prof)
-	const secret = "LEGACY_DIAG_SECRET_SENTINEL_95a"
-	globalPath := globalStorePath(cfg.env)
-	if err := os.MkdirAll(filepath.Dir(globalPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	gs, err := logicEnsureGlobal(globalPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := gs.SetOpt("core.theme.mode", "dark"); err != nil {
-		t.Fatal(err)
-	}
-	_ = gs.Close()
-	ps, err := logicEnsureProfile(prof, "Work")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := ps.SetOpt("core.fontSize", 17); err != nil {
-		t.Fatal(err)
-	}
-	if err := ps.SetOpt("auth.secret", secret); err != nil {
-		t.Fatal(err)
-	}
-	state := map[string]any{
-		"commands": []any{
-			map[string]any{"name": "go one", "kind": "go", "resolved_path": "/bin/true", "path": "/bin/true", "description": "run", "key": nil, "place": false},
-			map[string]any{"name": "go two", "kind": "go", "resolved_path": "/bin/true", "path": "/bin/true", "description": "run", "key": "C-c g", "place": false},
-		},
-		"bindings": []any{map[string]any{"key": "C-c s", "command": "save"}},
-		"places":   []any{map[string]any{"name": "root", "path": "/bin", "resolved_path": "/bin"}},
-		"roots":    []any{"/bin"},
-	}
-	if err := ps.SetState(ProfileConfigStateKey, state); err != nil {
-		t.Fatal(err)
-	}
-	_ = ps.Close()
-	profBefore := legacyDiagSnapshotTest(t, prof)
-	globalBefore := legacyDiagSnapshotTest(t, filepath.Dir(globalPath))
-
-	var diagStderr bytes.Buffer
-	diag := buildProfileDiagnostics(cfg, &diagStderr)
-	s := diag.Summary
-	if s.Init.State != "unavailable" || s.Init.Code != "legacy_init_mjs" ||
-		!strings.Contains(toStr(s.Init.Error), "--to-declarative") {
-		t.Fatalf("legacy init diag = %+v", s.Init)
-	}
-	if s.Init.Counts != (profileInitCounts{}) {
-		t.Fatalf("legacy init counts should be zero: %+v", s.Init.Counts)
-	}
-	if s.Effective.Source != "persisted" || s.Effective.Options != 3 ||
-		s.Effective.Commands != 2 || s.Effective.Bindings != 1 ||
-		s.Effective.Places != 1 || s.Effective.Roots != 1 {
-		t.Fatalf("legacy effective diag = %+v", s.Effective)
-	}
-	hasLegacyWarning := false
-	for _, code := range s.Effective.Warnings {
-		if code == "legacy_init_mjs" {
-			hasLegacyWarning = true
-		}
-	}
-	if !hasLegacyWarning {
-		t.Fatalf("legacy effective warnings missing code: %v", s.Effective.Warnings)
-	}
-	var lines []string
-	for _, line := range diag.Lines {
-		lines = append(lines, line.level+" "+line.text)
-	}
-	diagText := strings.Join(lines, "\n")
-	if !strings.Contains(diagText, "profile init: unavailable (legacy_init_mjs") ||
-		!strings.Contains(diagText, "profile effective: source=persisted options=3 commands=2 bindings=1 places=1 roots=1") {
-		t.Fatalf("legacy diag lines missing: %q", diagText)
-	}
-	nextText := strings.Join(diag.NextSteps, "\n")
-	if !strings.Contains(nextText, "trich-init --init") || !strings.Contains(nextText, "--to-declarative") {
-		t.Fatalf("legacy conversion next step missing: %q", nextText)
-	}
-	if _, err := os.Stat(marker); err == nil {
-		t.Fatal("legacy diagnostics evaluated init.mjs/spawned node")
-	}
-	if legacyDiagSnapshotTest(t, prof) != profBefore || legacyDiagSnapshotTest(t, filepath.Dir(globalPath)) != globalBefore {
-		t.Fatal("legacy diagnostics modified profile/global store")
-	}
-	if _, err := os.Stat(cfg.runtime); err == nil {
-		t.Fatal("legacy diagnostics created runtime dir")
-	}
-
-	// Status human and JSON report the same effective summary without leaking values.
-	var humanOut, humanErr bytes.Buffer
-	rc, err := statusCmd(cfg, &humanOut, &humanErr)
-	if err != nil || rc != 1 {
-		t.Fatalf("status human rc=%d err=%v", rc, err)
-	}
-	humanText := humanOut.String()
-	if !strings.Contains(humanText, "effective=persisted(options=3,commands=2,bindings=1,places=1,roots=1)") ||
-		!strings.Contains(humanText, "init=unavailable(legacy_init_mjs)") ||
-		!strings.Contains(humanText, "profile warn: profile init: unavailable (legacy_init_mjs") {
-		t.Fatalf("status human missing legacy effective: %q", humanText)
-	}
-	var jsonOut, jsonErr bytes.Buffer
-	rc, err = statusJsonCmd(cfg, &jsonOut, &jsonErr)
-	if err != nil || rc != 1 {
-		t.Fatalf("status json rc=%d err=%v", rc, err)
-	}
-	var statusDoc map[string]any
-	if err := json.Unmarshal(jsonOut.Bytes(), &statusDoc); err != nil {
-		t.Fatalf("status json parse: %v", err)
-	}
-	profileObj, _ := statusDoc["profile"].(map[string]any)
-	effObj, _ := profileObj["effective"].(map[string]any)
-	if effObj["source"] != "persisted" || effObj["options"] != float64(3) ||
-		effObj["commands"] != float64(2) || effObj["bindings"] != float64(1) ||
-		effObj["places"] != float64(1) || effObj["roots"] != float64(1) {
-		t.Fatalf("status json effective = %v", effObj)
-	}
-	effWarnings, _ := effObj["warnings"].([]any)
-	foundJSONWarning := false
-	for _, w := range effWarnings {
-		if w == "legacy_init_mjs" {
-			foundJSONWarning = true
-		}
-	}
-	if !foundJSONWarning {
-		t.Fatalf("status json effective warnings = %v", effObj["warnings"])
-	}
-	initObj, _ := profileObj["init"].(map[string]any)
-	initCounts, _ := initObj["counts"].(map[string]any)
-	if initObj["state"] != "unavailable" || initObj["code"] != "legacy_init_mjs" ||
-		initCounts["commands"] != float64(0) || initCounts["options"] != float64(0) {
-		t.Fatalf("status json init = %v", initObj)
-	}
-	summaryText := profileStatusSummaryText(s)
-	jsonSummary := legacyDiagSummaryJSONTest(t, s)
-	legacyDiagAssertNoLeakTest(t, "legacy persisted diagnostics", secret,
-		diagText, diagStderr.String(), nextText, humanText, humanErr.String(),
-		jsonOut.String(), jsonErr.String(), summaryText, jsonSummary)
-
-	// Launch fallback consumes the same persisted/global layers, never init.mjs.
 	var stderr bytes.Buffer
 	lp, err := loadLaunchProfileState(cfg, &stderr)
 	if err != nil {
@@ -1308,238 +1078,25 @@ func TestLegacyInitDiagnosticsPersistedStateAndConfigParity(t *testing.T) {
 	}
 	prepareProfileConfig(cfg, lp, &stderr)
 	if _, err := os.Stat(marker); err == nil {
-		t.Fatal("legacy launch evaluated init.mjs/spawned node")
+		t.Fatal("init.mjs was evaluated/spawned node")
+	}
+	if strings.Contains(stderr.String(), "init.mjs") || strings.Contains(stderr.String(), "legacy_init") {
+		t.Fatalf("unexpected init.mjs handling warning: %q", stderr.String())
 	}
 	if cfg.profileText == nil {
-		t.Fatalf("legacy launch produced no profile config: %s", stderr.String())
-	}
-	if !strings.Contains(stderr.String(), "legacy_init_mjs") ||
-		!strings.Contains(stderr.String(), "deprecated init.mjs") {
-		t.Fatalf("legacy launch warning missing: %q", stderr.String())
+		t.Fatal("no profile config generated")
 	}
 	var launchCfg map[string]any
 	if err := json.Unmarshal([]byte(*cfg.profileText), &launchCfg); err != nil {
-		t.Fatalf("launch profile config parse: %v", err)
-	}
-	launchOpts, _ := launchCfg["options"].(map[string]any)
-	if launchOpts["core.fontSize"] != float64(17) || launchOpts["core.theme.mode"] != "dark" ||
-		launchOpts["auth.secret"] != secret {
-		t.Fatalf("launch options mismatch: %v", launchOpts)
-	}
-	for field, want := range map[string]int{"commands": 2, "bindings": 1, "places": 1, "roots": 1} {
-		arr, _ := launchCfg[field].([]any)
-		if len(arr) != want {
-			t.Fatalf("launch %s count = %d want %d", field, len(arr), want)
-		}
-	}
-	launchWarnings, _ := launchCfg["warnings"].([]any)
-	foundLaunchWarning := false
-	for _, item := range launchWarnings {
-		if obj, ok := item.(map[string]any); ok && obj["code"] == "legacy_init_mjs" {
-			foundLaunchWarning = true
-		}
-	}
-	if !foundLaunchWarning {
-		t.Fatalf("launch warnings missing legacy_init_mjs: %v", launchWarnings)
-	}
-	legacyDiagAssertNoLeakTest(t, "legacy launch stderr", secret, stderr.String())
-}
-
-func TestLegacyInitDiagnosticsGlobalOnlyAndGlobalMounts(t *testing.T) {
-	base := t.TempDir()
-	prof := filepath.Join(base, "profile")
-	cfg, marker := newLegacyDiagConfigTest(t, base, prof)
-	const secret = "LEGACY_MOUNT_SECRET_SENTINEL_95b"
-	mountDir := filepath.Join(base, secret)
-	if err := os.MkdirAll(mountDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	globalPath := globalStorePath(cfg.env)
-	if err := os.MkdirAll(filepath.Dir(globalPath), 0o700); err != nil {
-		t.Fatal(err)
+	warnings, _ := launchCfg["warnings"].([]any)
+	if len(warnings) != 1 {
+		t.Fatalf("warnings = %v", warnings)
 	}
-	gs, err := logicEnsureGlobal(globalPath)
-	if err != nil {
-		t.Fatal(err)
+	if code, _ := warnings[0].(map[string]any)["code"].(string); code != "init_missing" {
+		t.Fatalf("warning code = %q", code)
 	}
-	if err := gs.SetOpt("core.fontSize", 21); err != nil {
-		t.Fatal(err)
-	}
-	if err := gs.SetOpt(MountsExtraOption, []any{
-		map[string]any{"path": mountDir, "value": 0},
-		map[string]any{"path": mountDir, "ro": 1},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	_ = gs.Close()
-	profBefore := legacyDiagSnapshotTest(t, prof)
-	globalBefore := legacyDiagSnapshotTest(t, filepath.Dir(globalPath))
-
-	var diagStderr bytes.Buffer
-	diag := buildProfileDiagnostics(cfg, &diagStderr)
-	s := diag.Summary
-	if s.Init.State != "unavailable" || s.Init.Code != "legacy_init_mjs" {
-		t.Fatalf("legacy init diag = %+v", s.Init)
-	}
-	if s.Effective.Source != "global" || s.Effective.Options != 2 ||
-		s.Effective.Commands != 0 || s.Effective.Bindings != 0 ||
-		s.Effective.Places != 0 || s.Effective.Roots != 0 {
-		t.Fatalf("legacy global effective = %+v", s.Effective)
-	}
-	hasLegacyWarning := false
-	for _, code := range s.Effective.Warnings {
-		if code == "legacy_init_mjs" {
-			hasLegacyWarning = true
-		}
-	}
-	if !hasLegacyWarning {
-		t.Fatalf("legacy global warnings missing code: %v", s.Effective.Warnings)
-	}
-	if !s.Mounts.Present || s.Mounts.State != "ok" || s.Mounts.Count != 2 ||
-		s.Mounts.Valid != 2 || s.Mounts.Disabled != 1 || s.Mounts.ReadOnly != 1 {
-		t.Fatalf("legacy global mounts = %+v", s.Mounts)
-	}
-	var lines []string
-	for _, line := range diag.Lines {
-		lines = append(lines, line.level+" "+line.text)
-	}
-	diagText := strings.Join(lines, "\n")
-	if !strings.Contains(diagText, "profile effective: source=global options=2 commands=0 bindings=0 places=0 roots=0") ||
-		!strings.Contains(diagText, "profile mounts code.mounts.extra: count=2 valid=2 disabled=1 read-only=1") {
-		t.Fatalf("legacy global diag lines missing: %q", diagText)
-	}
-	if _, err := os.Stat(marker); err == nil {
-		t.Fatal("legacy global diagnostics evaluated init.mjs/spawned node")
-	}
-	if legacyDiagSnapshotTest(t, prof) != profBefore {
-		t.Fatal("legacy global diagnostics created/modified profile files")
-	}
-	if legacyDiagSnapshotTest(t, filepath.Dir(globalPath)) != globalBefore {
-		t.Fatal("legacy global diagnostics modified global store")
-	}
-	if _, err := os.Stat(filepath.Join(prof, ProfileDBFile)); err == nil {
-		t.Fatal("legacy global diagnostics created profile store")
-	}
-	if _, err := os.Stat(cfg.runtime); err == nil {
-		t.Fatal("legacy global diagnostics created runtime dir")
-	}
-	legacyDiagAssertNoLeakTest(t, "legacy global diagnostics", secret,
-		diagText, diagStderr.String(), strings.Join(diag.NextSteps, "\n"),
-		legacyDiagSummaryJSONTest(t, s))
-}
-
-func TestLegacyInitDiagnosticsNoneAndGlobalWarning(t *testing.T) {
-	// Neither profile nor global content: effective none, warning still present.
-	base := t.TempDir()
-	prof := filepath.Join(base, "profile")
-	cfg, marker := newLegacyDiagConfigTest(t, base, prof)
-	profBefore := legacyDiagSnapshotTest(t, prof)
-	var diagStderr bytes.Buffer
-	diag := buildProfileDiagnostics(cfg, &diagStderr)
-	s := diag.Summary
-	if s.Init.State != "unavailable" || s.Init.Code != "legacy_init_mjs" {
-		t.Fatalf("legacy none init diag = %+v", s.Init)
-	}
-	if s.Effective.Source != "none" || s.Effective.Options != 0 ||
-		s.Effective.Commands != 0 || s.Effective.Bindings != 0 ||
-		s.Effective.Places != 0 || s.Effective.Roots != 0 {
-		t.Fatalf("legacy none effective = %+v", s.Effective)
-	}
-	hasLegacyWarning := false
-	for _, code := range s.Effective.Warnings {
-		if code == "legacy_init_mjs" {
-			hasLegacyWarning = true
-		}
-	}
-	if !hasLegacyWarning {
-		t.Fatalf("legacy none warnings missing code: %v", s.Effective.Warnings)
-	}
-	var lines []string
-	for _, line := range diag.Lines {
-		lines = append(lines, line.level+" "+line.text)
-	}
-	if !strings.Contains(strings.Join(lines, "\n"), "profile effective: source=none options=0 commands=0 bindings=0 places=0 roots=0") {
-		t.Fatalf("legacy none lines missing: %q", strings.Join(lines, "\n"))
-	}
-	if _, err := os.Stat(marker); err == nil {
-		t.Fatal("legacy none diagnostics evaluated init.mjs/spawned node")
-	}
-	if legacyDiagSnapshotTest(t, prof) != profBefore {
-		t.Fatal("legacy none diagnostics modified profile dir")
-	}
-	if _, err := os.Stat(filepath.Join(prof, ProfileDBFile)); err == nil {
-		t.Fatal("legacy none diagnostics created profile store")
-	}
-	if _, err := os.Stat(globalStorePath(cfg.env)); err == nil {
-		t.Fatal("legacy none diagnostics created global store")
-	}
-	if _, err := os.Stat(cfg.runtime); err == nil {
-		t.Fatal("legacy none diagnostics created runtime dir")
-	}
-
-	// Empty profile store with no global content is still effective none.
-	base2 := t.TempDir()
-	prof2 := filepath.Join(base2, "profile")
-	cfg2, _ := newLegacyDiagConfigTest(t, base2, prof2)
-	ps, err := logicEnsureProfile(prof2, "Work")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = ps.Close()
-	prof2Before := legacyDiagSnapshotTest(t, prof2)
-	diag2 := buildProfileDiagnostics(cfg2, &diagStderr)
-	if diag2.Summary.Effective.Source != "none" || diag2.Summary.Effective.Options != 0 {
-		t.Fatalf("legacy empty-store effective = %+v", diag2.Summary.Effective)
-	}
-	foundLegacy := false
-	for _, code := range diag2.Summary.Effective.Warnings {
-		if code == "legacy_init_mjs" {
-			foundLegacy = true
-		}
-	}
-	if !foundLegacy {
-		t.Fatalf("legacy empty-store warnings missing legacy_init_mjs: %v", diag2.Summary.Effective.Warnings)
-	}
-	if legacyDiagSnapshotTest(t, prof2) != prof2Before {
-		t.Fatal("legacy empty-store diagnostics modified profile dir")
-	}
-
-	// Global store warning code is included alongside legacy_init_mjs, no leak.
-	base3 := t.TempDir()
-	prof3 := filepath.Join(base3, "profile")
-	cfg3, _ := newLegacyDiagConfigTest(t, base3, prof3)
-	const corruptSecret = "LEGACY_GLOBAL_CORRUPT_SECRET_95c"
-	ps3, err := logicEnsureProfile(prof3, "Work")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := ps3.SetOpt("core.fontSize", 17); err != nil {
-		t.Fatal(err)
-	}
-	_ = ps3.Close()
-	globalPath := globalStorePath(cfg3.env)
-	if err := os.MkdirAll(filepath.Dir(globalPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	writeFileTest(t, globalPath, `{"opt": "`+corruptSecret+`"`, 0o600)
-	diag3 := buildProfileDiagnostics(cfg3, &diagStderr)
-	if diag3.Summary.Effective.Source != "persisted" || diag3.Summary.Effective.Options != 1 {
-		t.Fatalf("legacy global-warning effective = %+v", diag3.Summary.Effective)
-	}
-	codes := map[string]bool{}
-	for _, code := range diag3.Summary.Effective.Warnings {
-		codes[code] = true
-	}
-	if !codes["legacy_init_mjs"] || !codes[GlobalWarningCode] {
-		t.Fatalf("legacy global-warning codes = %v", diag3.Summary.Effective.Warnings)
-	}
-	var lines3 []string
-	for _, line := range diag3.Lines {
-		lines3 = append(lines3, line.level+" "+line.text)
-	}
-	legacyDiagAssertNoLeakTest(t, "legacy global warning", corruptSecret,
-		strings.Join(lines3, "\n"), diagStderr.String(),
-		legacyDiagSummaryJSONTest(t, diag3.Summary))
 }
 
 func TestSecurityRefusalsAndOwnedFileCleanup(t *testing.T) {

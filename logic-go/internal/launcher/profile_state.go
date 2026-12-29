@@ -406,33 +406,6 @@ func normalizeSavedWindow(win *logic.StoreWindow, stderr io.Writer) *savedWindow
 		assist: win.Assist, assistWidth: assistWidth}
 }
 
-func persistedStateFromRaw(raw any, present bool) (map[string]any, string) {
-	empty := func() map[string]any {
-		return map[string]any{"commands": []any{}, "bindings": []any{}, "places": []any{}, "roots": []any{}}
-	}
-	if !present {
-		return empty(), ""
-	}
-	obj, ok := raw.(map[string]any)
-	if !ok {
-		return nil, "invalid_persisted_config"
-	}
-	out := map[string]any{}
-	for _, field := range []string{"commands", "bindings", "places", "roots"} {
-		val, has := obj[field]
-		if !has {
-			out[field] = []any{}
-			continue
-		}
-		arr, ok := val.([]any)
-		if !ok {
-			return nil, "invalid_persisted_config"
-		}
-		out[field] = arr
-	}
-	return out, ""
-}
-
 // loadProfileDoc reads an existing profile store without taking the writer
 // lock (and its lock-file fsync) on the common fast path. If the store does not
 // exist yet it falls back to EnsureProfileStore's create semantics, then reads
@@ -554,28 +527,13 @@ func loadLaunchProfileState(cfg *launcherConfig, stderr io.Writer) (*launchProfi
 			out.persistedStateFound = true
 		}
 	}
-	legacyInit := filepath.Join(dir, LegacyInitFile)
 	declarativeInit := filepath.Join(dir, DeclarativeInitFile)
-	if abs, err := filepath.Abs(legacyInit); err == nil {
-		legacyInit = abs
-	}
 	if abs, err := filepath.Abs(declarativeInit); err == nil {
 		declarativeInit = abs
 	}
 	declSt, declErr := lstatOrNil(declarativeInit)
-	legacySt, legacyErr := lstatOrNil(legacyInit)
-	if declErr == nil && legacyErr == nil {
-		if declSt != nil {
-			out.initFile = declarativeInit
-		} else {
-			out.initFile = legacyInit
-		}
-		if declSt == nil && legacySt == nil {
-			out.configReady = true
-		}
-	} else {
-		out.configReady = false
-	}
+	out.initFile = declarativeInit
+	out.configReady = declErr == nil && declSt == nil
 	// Store closes on return.
 	if hasMountsRaw {
 		entries, merr := validateMountList(mountsRaw, "profile "+MountsExtraOption, cfg.env)
@@ -1039,36 +997,7 @@ func prepareProfileConfig(cfg *launcherConfig, lp *launchProfileState, stderr io
 			windowWarn(stderr, "profile config unavailable ("+code+"); continuing without profile config")
 			return
 		}
-		if eval.LegacyOnly {
-			windowWarn(stderr, "profile init uses deprecated init.mjs which is not evaluated by the Node-free launcher; convert it with: trich-init --init "+eval.LegacyInitPath+" --to-declarative "+filepath.Join(profileDir, DeclarativeInitFile)+" (continuing without init config)")
-			state, code := persistedStateFromRaw(lp.persistedStateRaw, lp.persistedStateFound)
-			if code != "" {
-				windowWarn(stderr, "profile config unavailable ("+code+"); continuing without profile config")
-				return
-			}
-			if globalInitHasContent(lp) {
-				raw = buildProfileRawNoInit(cfg, lp, state, eval.LegacyInitPath, []string{"legacy_init_mjs"})
-			} else {
-				codes := []string{"legacy_init_mjs"}
-				codes = append(codes, globalInitWarningList(lp)...)
-				if lp.globalWarning != "" {
-					codes = append(codes, lp.globalWarning)
-				}
-				codes = append(codes, lp.optionWarnings...)
-				warningsCodes = sortedDedup(codes)
-				rawWarnings := make([]any, 0, len(warningsCodes))
-				for _, c := range warningsCodes {
-					rawWarnings = append(rawWarnings, map[string]any{"code": c})
-				}
-				raw = map[string]any{
-					"schema": ProfileConfigSchema, "profile": cfg.profile,
-					"init_file": eval.LegacyInitPath, "options": lp.persistedOptions,
-					"option_meta": lp.optionMeta, "commands": state["commands"],
-					"bindings": state["bindings"], "places": state["places"],
-					"roots": state["roots"], "warnings": rawWarnings,
-				}
-			}
-		} else if eval.Missing {
+		if eval.Missing {
 			// Missing profile init: persisted profile options still apply, but
 			// init-generated commands/bindings/places/roots are not reused.
 			state := emptyStateCounts()
@@ -1107,16 +1036,6 @@ func prepareProfileConfig(cfg *launcherConfig, lp *launchProfileState, stderr io
 		}
 	}
 	config := sanitizeProfileConfig(raw, cfg.profile)
-	initMissing := false
-	for _, w := range config["warnings"].([]any) {
-		if obj, ok := w.(map[string]any); ok && obj["code"] == "init_missing" {
-			initMissing = true
-		}
-	}
-	initFile, _ := config["init_file"].(string)
-	if !initMissing && initFile != "" && !strings.HasSuffix(strings.ToLower(initFile), ".json") {
-		windowWarn(stderr, "profile init uses deprecated init.mjs; migrate to init.json with trich-init --init <file> --to-declarative <init.json>")
-	}
 	for _, w := range config["warnings"].([]any) {
 		obj, ok := w.(map[string]any)
 		if !ok {

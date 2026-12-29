@@ -474,7 +474,7 @@ const work = process.env.WORK5
 const cfg = {
   schema: 'trich-init/v1',
   profile: 'M4Refresh',
-  init_file: work + '/init.mjs',
+  init_file: work + '/init.json',
   options: { 'core.fontSize': 19, 'auth.secret': 'M4PROFILESECRET' },
   commands: [
     { name: 'go parser', kind: 'go', key: 'C-c p', description: 'Open parser',
@@ -819,8 +819,8 @@ profile6_cli --profile Main path >/dev/null
 profile6_cli --profile Work path >/dev/null
 profile6_cli --profile Main set opt probe "\"$PROFILE6_SECRET\"" >/dev/null
 profile6_cli --profile Xray path >/dev/null
-printf 'export function init() {}\n' >"$PROFILE6_ROOT/Xray/init.mjs"
-chmod 666 "$PROFILE6_ROOT/Xray/init.mjs"
+printf '{"schema":"trich-init-input/v1"}\n' >"$PROFILE6_ROOT/Xray/init.json"
+chmod 666 "$PROFILE6_ROOT/Xray/init.json"
 PROFILE6_VICTIM="$TMP/phase6-victim-profile"
 mkdir -p "$PROFILE6_VICTIM"
 chmod 700 "$PROFILE6_VICTIM"

@@ -33,7 +33,7 @@ while [ ! -S "$PG_SOCK" ] && [ "$i" -lt 300 ]; do
 done
 [ -S "$PG_SOCK" ] || { cat "$PG_DIR/svc.err" >&2; exit 1; }
 cat >"$PG_CFG" <<JSON
-{"schema":"trich-init/v1","profile":"Main","init_file":"$PG_DIR/init.mjs","options":{},"commands":[{"name":"go home tmp","kind":"go","key":"C-c t","description":"Open home tmp","path":":tmp/","resolved_path":"$PG_HOME/tmp","place":true},{"name":"go root tmp","kind":"go","key":"C-c T","description":"Open root tmp","path":"/tmp/","resolved_path":"$PG_ROOT/tmp","place":false}],"bindings":[{"key":"C-c t","command":"go home tmp"},{"key":"C-c T","command":"go root tmp"}],"places":[{"name":"home tmp","path":":tmp/","resolved_path":"$PG_HOME/tmp"}],"roots":["$PG_HOME","$PG_ROOT"],"warnings":[]}
+{"schema":"trich-init/v1","profile":"Main","init_file":"$PG_DIR/init.json","options":{},"commands":[{"name":"go home tmp","kind":"go","key":"C-c t","description":"Open home tmp","path":":tmp/","resolved_path":"$PG_HOME/tmp","place":true},{"name":"go root tmp","kind":"go","key":"C-c T","description":"Open root tmp","path":"/tmp/","resolved_path":"$PG_ROOT/tmp","place":false}],"bindings":[{"key":"C-c t","command":"go home tmp"},{"key":"C-c T","command":"go root tmp"}],"places":[{"name":"home tmp","path":":tmp/","resolved_path":"$PG_HOME/tmp"}],"roots":["$PG_HOME","$PG_ROOT"],"warnings":[]}
 JSON
 chmod 600 "$PG_CFG"
 cat >"$PG_DIR/script.txt" <<SCRIPT

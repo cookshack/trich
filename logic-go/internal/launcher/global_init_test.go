@@ -596,27 +596,28 @@ func TestGlobalInitMissingAndLegacyProfileInheritance(t *testing.T) {
 		t.Fatalf("missing-init global layer wrote profile store")
 	}
 
-	// Legacy-only profile init still layers global init over persisted state.
+	// An init.mjs file is ignored completely; behavior stays init_missing.
 	time.Sleep(10 * time.Millisecond)
-	globalInitTestWrite(t, filepath.Join(e.prof, LegacyInitFile), "export function init() {}\n", 0o600)
-	cfgLegacy, stderrLegacy, _ := e.prepare(t)
-	if !strings.Contains(stderrLegacy, "legacy_init_mjs") {
-		t.Fatalf("expected legacy init warning in stderr: %s", stderrLegacy)
+	globalInitTestWrite(t, filepath.Join(e.prof, "init.mjs"), "export function init() {}\n", 0o600)
+	cfgIgnored, stderrIgnored, _ := e.prepare(t)
+	if strings.Contains(stderrIgnored, "legacy") || strings.Contains(stderrIgnored, "init.mjs") {
+		t.Fatalf("init.mjs produced legacy warning: %s", stderrIgnored)
 	}
-	codes := globalInitWarningCodes(t, cfgLegacy)
-	if len(codes) != 1 || codes[0] != "legacy_init_mjs" {
-		t.Fatalf("legacy warnings mismatch: %v", codes)
+	codes := globalInitWarningCodes(t, cfgIgnored)
+	if len(codes) != 1 || codes[0] != "init_missing" {
+		t.Fatalf("ignored init.mjs warnings mismatch: %v", codes)
 	}
-	if optsLegacy := cfgLegacy["options"].(map[string]any); optsLegacy["global.only"] != "gi" ||
-		optsLegacy["profile.only"] != "p" {
-		t.Fatalf("legacy option merge mismatch: %v", optsLegacy)
+	if optsIgnored := cfgIgnored["options"].(map[string]any); optsIgnored["global.only"] != "gi" ||
+		optsIgnored["profile.only"] != "p" {
+		t.Fatalf("ignored init.mjs option merge mismatch: %v", optsIgnored)
 	}
-	if cmds := cfgLegacy["commands"].([]any); len(cmds) != 2 {
-		t.Fatalf("legacy state merge mismatch: %v", cmds)
+	if cmds := cfgIgnored["commands"].([]any); len(cmds) != 1 ||
+		cmds[0].(map[string]any)["name"] != "globalcmd" {
+		t.Fatalf("ignored init.mjs command merge mismatch: %v", cmds)
 	}
-	afterLegacyBytes, afterLegacyTime := snapshot()
-	if !bytes.Equal(beforeBytes, afterLegacyBytes) || !beforeTime.Equal(afterLegacyTime) {
-		t.Fatalf("legacy global-init launch wrote profile store")
+	afterIgnoredBytes, afterIgnoredTime := snapshot()
+	if !bytes.Equal(beforeBytes, afterIgnoredBytes) || !beforeTime.Equal(afterIgnoredTime) {
+		t.Fatalf("ignored init.mjs launch wrote profile store")
 	}
 }
 

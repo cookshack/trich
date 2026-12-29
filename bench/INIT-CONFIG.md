@@ -1,5 +1,10 @@
 # Launcher/profile-init startup after the Go + declarative switch (todo 086)
 
+> Note: legacy profile `init.mjs` support, its warning/fallback path, and the
+> offline `trich-init --to-declarative` converter were removed after these 086
+> measurements. `owner-legacy` rows and converter-parity checks in the
+> historical artifacts/report below are preserved as historical records only.
+
 > Note (todo 091 follow-up, 2026-12-23): the committed
 > `results/init-config-startup-before.json` / `-after.json` artifacts were
 > recaptured clean at reachable `85928272c` (baseline source still

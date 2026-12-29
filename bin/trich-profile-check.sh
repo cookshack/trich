@@ -614,11 +614,10 @@ mgmt_cli --profile Alpha path >/dev/null
 mgmt_cli --profile Main path >/dev/null
 mgmt_cli --profile Work path >/dev/null
 mgmt_cli_secret --profile Main set opt visible "\"$MGMT_SECRET\"" >/dev/null
-cat >"$MGMT_ROOT/Main/init.mjs" <<EOF
-// $SECRET_INIT_SENTINEL
-export function init() {}
+cat >"$MGMT_ROOT/Main/init.json" <<EOF
+{"schema":"trich-init-input/v1","comment":"$SECRET_INIT_SENTINEL"}
 EOF
-chmod 600 "$MGMT_ROOT/Main/init.mjs"
+chmod 600 "$MGMT_ROOT/Main/init.json"
 
 # managed mounts file is copied by nothing and deleted with the profile
 printf '{}\n' >"$MGMT_ROOT/Main/opencode-mounts-extra.json"
@@ -629,8 +628,8 @@ mkdir -p "$MGMT_ROOT/Uniform"
 chmod 700 "$MGMT_ROOT/Uniform"
 
 mgmt_cli --profile Xray path >/dev/null
-printf 'export function init() {}\n' >"$MGMT_ROOT/Xray/init.mjs"
-chmod 666 "$MGMT_ROOT/Xray/init.mjs"
+printf '{"schema":"trich-init-input/v1"}\n' >"$MGMT_ROOT/Xray/init.json"
+chmod 666 "$MGMT_ROOT/Xray/init.json"
 
 mgmt_cli --profile Yankee path >/dev/null
 chmod 666 "$MGMT_ROOT/Yankee/profile.json"
@@ -700,14 +699,14 @@ fi
 [ ! -L "$MGMT_ROOT/Bravo" ] || fail "copy dest dir symlink"
 [ -f "$MGMT_ROOT/Bravo/profile.json" ] || fail "copy dest db missing"
 [ ! -L "$MGMT_ROOT/Bravo/profile.json" ] || fail "copy dest db symlink"
-[ -f "$MGMT_ROOT/Bravo/init.mjs" ] || fail "copy dest init missing"
-[ ! -L "$MGMT_ROOT/Bravo/init.mjs" ] || fail "copy dest init symlink"
+[ -f "$MGMT_ROOT/Bravo/init.json" ] || fail "copy dest init missing"
+[ ! -L "$MGMT_ROOT/Bravo/init.json" ] || fail "copy dest init symlink"
 [ ! -e "$MGMT_ROOT/Bravo/opencode-mounts-extra.json" ] || fail "copy copied managed mounts file"
 assert_eq "copy dest dir mode" "$(stat -c '%a' "$MGMT_ROOT/Bravo")" "700"
 assert_eq "copy dest db mode" "$(stat -c '%a' "$MGMT_ROOT/Bravo/profile.json")" "600"
-assert_eq "copy dest init mode" "$(stat -c '%a' "$MGMT_ROOT/Bravo/init.mjs")" "600"
+assert_eq "copy dest init mode" "$(stat -c '%a' "$MGMT_ROOT/Bravo/init.json")" "600"
 assert_eq "copy dest dir owner" "$(stat -c '%u' "$MGMT_ROOT/Bravo")" "$(id -u)"
-cmp -s "$MGMT_ROOT/Main/init.mjs" "$MGMT_ROOT/Bravo/init.mjs" || fail "copied init differs"
+cmp -s "$MGMT_ROOT/Main/init.json" "$MGMT_ROOT/Bravo/init.json" || fail "copied init differs"
 expect_ok "copied profile reads opt" mgmt_cli --profile Bravo get opt visible
 assert_eq "copied profile value" "$(cat "$LAST_OUT")" "\"$MGMT_SECRET\""
 expect_ok "source profile still reads opt" mgmt_cli --profile Main get opt visible
@@ -745,10 +744,10 @@ expect_ok "clone-profile alias" mgmt_cli clone-profile Main Hotel
 expect_ok "alias copied value" mgmt_cli --profile Hotel get opt visible
 assert_eq "alias copied value content" "$(cat "$LAST_OUT")" "\"$MGMT_SECRET\""
 
-# copy of profile without init.mjs works and copies DB only
+# copy of profile without init.json works and copies DB only
 expect_ok "copy profile without init" mgmt_cli copy Work Zebra
 [ -f "$MGMT_ROOT/Zebra/profile.json" ] || fail "copy without init missing db"
-[ ! -e "$MGMT_ROOT/Zebra/init.mjs" ] || fail "copy without init created init"
+[ ! -e "$MGMT_ROOT/Zebra/init.json" ] || fail "copy without init created init"
 assert_eq "copy without init db mode" "$(stat -c '%a' "$MGMT_ROOT/Zebra/profile.json")" "600"
 
 # overwrite refusals
@@ -782,7 +781,7 @@ chmod 600 "$MGMT_ROOT/November/profile.json"
 mgmt_cli --profile Papa path >/dev/null
 printf 'init-target' >"$TMP/copy-init-target"
 chmod 600 "$TMP/copy-init-target"
-ln -s "$TMP/copy-init-target" "$MGMT_ROOT/Papa/init.mjs"
+ln -s "$TMP/copy-init-target" "$MGMT_ROOT/Papa/init.json"
 expect_exit 1 "copy symlink source init refused" mgmt_cli copy Papa Quebec
 [ ! -e "$MGMT_ROOT/Quebec" ] || fail "copy symlink init created dest"
 assert_eq "symlink init target unchanged" "$(cat "$TMP/copy-init-target")" 'init-target'
@@ -847,13 +846,13 @@ expect_exit 2 "delete rejects --profile-dir" mgmt_cli --profile-dir "$MGMT_ROOT/
 
 # managed files and sidecars are removed
 mgmt_cli --profile Managed path >/dev/null
-printf 'export function init() {}\n' >"$MGMT_ROOT/Managed/init.mjs"
+printf '{"schema":"trich-init-input/v1"}\n' >"$MGMT_ROOT/Managed/init.json"
 printf '{}\n' >"$MGMT_ROOT/Managed/opencode-mounts-extra.json"
 for sidecar in profile.db-wal profile.db-shm profile.db-journal; do
   : >"$MGMT_ROOT/Managed/$sidecar"
   chmod 600 "$MGMT_ROOT/Managed/$sidecar"
 done
-chmod 600 "$MGMT_ROOT/Managed/init.mjs" "$MGMT_ROOT/Managed/opencode-mounts-extra.json"
+chmod 600 "$MGMT_ROOT/Managed/init.json" "$MGMT_ROOT/Managed/opencode-mounts-extra.json"
 expect_ok "delete profile with managed files" mgmt_cli delete Managed --yes
 [ ! -e "$MGMT_ROOT/Managed" ] || fail "delete left managed profile"
 
@@ -885,10 +884,10 @@ expect_exit 1 "delete refuses writable dir" mgmt_cli delete Zulu --yes
 expect_exit 1 "delete refuses writable db" mgmt_cli delete Yankee --yes
 [ -f "$MGMT_ROOT/Yankee/profile.json" ] || fail "writable db refusal removed db"
 expect_exit 1 "delete refuses writable init" mgmt_cli delete Xray --yes
-[ -f "$MGMT_ROOT/Xray/init.mjs" ] || fail "writable init refusal removed init"
+[ -f "$MGMT_ROOT/Xray/init.json" ] || fail "writable init refusal removed init"
 chmod 700 "$MGMT_ROOT/Zulu"
 chmod 600 "$MGMT_ROOT/Yankee/profile.json"
-chmod 600 "$MGMT_ROOT/Xray/init.mjs"
+chmod 600 "$MGMT_ROOT/Xray/init.json"
 expect_ok "delete after mode restored" mgmt_cli delete Zulu --yes
 expect_ok "delete db after mode restored" mgmt_cli delete Yankee --yes
 expect_ok "delete init after mode restored" mgmt_cli delete Xray --yes
