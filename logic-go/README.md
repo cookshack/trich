@@ -45,8 +45,9 @@ canonical relative-path fixtures stay unchanged.
   layers, declarative `init.json` loader/security/path/roots/warnings,
   optional global declarative init (`~/.config/trich/init.json`)
   evaluation/layering (defaults < global opt < global init < profile opt <
-  profile init; warn-and-continue `global_init_invalid`; no persistence;
-  recomputed each launch), deterministic `profile-config.json` generation,
+  profile init; invalid/unsafe global init or directory fails launch/restart
+  with warning `global_init_invalid`, while doctor/status report it read-only;
+  no persistence; recomputed each launch), deterministic `profile-config.json` generation,
   mounts validation, Wayland/
   build freshness, service preflight/reuse/start/restart/stop, host spawn and
   window-state bridge, restore/script/exit handling, signals/cleanup/redaction,
@@ -65,8 +66,9 @@ canonical relative-path fixtures stay unchanged.
   option precedence and metadata source/shadowing/sensitive redaction,
   commands/bindings/places/roots merge semantics, missing-init profile
   inheritance with mounts/zoom, invalid/unsafe/symlink/missing evaluation and
-  warn-and-continue, profile-store no-persist and zero-write steady state,
-  diagnostics/status JSON+human counts, and bridge inherited-value isolation.
+  launch-fail-closed warnings, profile-store no-persist and zero-write steady
+  state, diagnostics/status JSON+human counts, and bridge inherited-value
+  isolation.
   `logs`/`logs -f` use bounded reverse-chunk tail scanning, with tests covering
   large logs/bounded allocation, trailing/no-trailing newline, empty/fewer/zero
   lines, non-UTF8 bytes, append, truncation, and rotation. See

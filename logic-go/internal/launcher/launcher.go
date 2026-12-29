@@ -372,9 +372,11 @@ ${XDG_CONFIG_HOME:-$HOME/.config}/trich/global.json (managed by
 never created by launch/status/doctor. Profile keys override global per key;
 deleting a profile key falls back to global; deleting a global key falls back to
 the layer below. Invalid/unsafe/corrupt global store warns generically
-(global_store_invalid, no values) and acts as no global layer. Explicit CLI
-flags (--size, --theme, mounts, etc.) still win downstream. Never store secrets
-in opt stores.
+(global_store_invalid, no values) and acts as no global layer. Invalid/unsafe
+global init.json exits launch/restart with a warning (global_init_invalid,
+specific safe code, no values) before service/host/runtime side effects;
+doctor/status report it read-only. Explicit CLI flags (--size, --theme, mounts,
+etc.) still win downstream. Never store secrets in opt stores.
 
 Container mounts for a profile: at launch the effective code.mounts.extra
 option (profile over global) is read directly (no init.json is
@@ -402,11 +404,13 @@ stale commands behind. Options carry values only;
 capability tokens and secrets are never placed on argv or printed. When
 non-empty the file is passed to the service and host as --profile-config FILE.
 Explicit CLI options (--size, --theme, etc.) always win over profile config
-options (saved zoom precedes profile opt core.fontSize). Invalid/unreadable
-profile config warns and falls back without blocking launch; invalid init
-config fails before any profile-store write. Init config can contribute
-options, commands, bindings, places, and roots; diagnostics report only counts
-and warning/error codes, never option values or secrets. Host Options UI
+options (saved zoom precedes profile opt core.fontSize). Invalid/unsafe profile init.json or
+profile directory exits launch/restart with a warning (exit 2) before
+service/host/runtime side effects and before any profile-store write; missing
+init.json keeps warning init_missing and persisted profile options only.
+Init config contributes options, commands, bindings, places, and roots;
+diagnostics report only counts and warning/error codes, never option values or
+secrets. Host Options UI
 changes arrive in the window-state bridge as
 an optional bounded scope-aware "option_changes" map
 ({"<key>":{"scope":"profile|global","value":...}} or {...,"delete":true});

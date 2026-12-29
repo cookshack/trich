@@ -483,6 +483,12 @@ func runLauncher(cfg *launcherConfig, state *launcherState, stdin io.Reader, std
 	case "stop":
 		return stopCmd(cfg, func(line string) { fmt.Fprintln(stdout, line) }, "warn", stderr, state)
 	}
+	if err := requireLaunchGlobalInit(cfg); err != nil {
+		return 2, err
+	}
+	if err := requireLaunchProfileInit(cfg); err != nil {
+		return 2, err
+	}
 	state.timingLog("cli_ready", "")
 	if err := ensureWayland(cfg.env); err != nil {
 		return 1, err

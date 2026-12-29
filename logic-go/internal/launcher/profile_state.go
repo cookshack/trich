@@ -264,6 +264,49 @@ func loadLaunchGlobalInit(cfg *launcherConfig, stderr io.Writer) *globalInitEval
 	return res
 }
 
+// requireLaunchGlobalInit validates the optional global init.json before a
+// launch/restart starts a service or host. Invalid content and unsafe
+// directories/files are fatal with an actionable warning instead of silently
+// running without the configured bindings/options.
+func requireLaunchGlobalInit(cfg *launcherConfig) error {
+	res := evaluateGlobalInit(cfg.profile, cfg.env)
+	if res == nil || res.Warning == "" {
+		cfg.globalInitLayer = res
+		return nil
+	}
+	detail := res.Issue
+	if res.Code != "" {
+		detail = res.Code + ": " + detail
+	}
+	return cliErr("warning: global init config "+res.State+" ("+res.Warning+"; "+detail+"; "+res.Path+"); fix or remove the global init config", 2)
+}
+
+// requireLaunchProfileInit validates the selected profile's init.json (and
+// profile directory safety) before launch/restart starts any service or host.
+// Missing profile init is allowed; invalid or unsafe init config is fatal.
+func requireLaunchProfileInit(cfg *launcherConfig) error {
+	dir, err := resolveLauncherProfileDir(cfg.profile, cfg.profileDir, cfg.env)
+	if err != nil {
+		code, msg := "invalid_profile_dir", err.Error()
+		if ie, ok := err.(*initError); ok {
+			code, msg = ie.Code, ie.Message
+		}
+		return cliErr("warning: profile init error ("+code+": "+msg+"); fix or remove the profile init config", 2)
+	}
+	path := filepath.Join(dir, DeclarativeInitFile)
+	if abs, aerr := filepath.Abs(path); aerr == nil {
+		path = abs
+	}
+	if _, err := evaluateProfileInit(cfg.profile, dir, userHome(cfg.env)); err != nil {
+		code, msg := "init_invalid", err.Error()
+		if ie, ok := err.(*initError); ok {
+			code, msg = ie.Code, ie.Message
+		}
+		return cliErr("warning: profile init error ("+code+": "+msg+"; "+path+"); fix or remove the profile init config", 2)
+	}
+	return nil
+}
+
 func loadLaunchGlobalLayer(cfg *launcherConfig, stderr io.Writer) *launchGlobalLayer {
 	if cfg.globalLayer != nil {
 		return cfg.globalLayer

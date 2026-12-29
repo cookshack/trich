@@ -4278,21 +4278,26 @@ env -u TRICH_NATIVE_PROFILE_DIR XDG_CONFIG_HOME="$PROF_XDG" HOME="$PROF_HOME" \
 PROF_SYM_DIR="$TMP/prof-sym-link"
 ln -s "$PROF_REAL_DIR" "$PROF_SYM_DIR"
 SYM_BEFORE=$(sha256sum "$PROF_REAL_DIR/profile.json" | cut -d' ' -f1)
+set +e
 env -u TRICH_NATIVE_PROFILE_DIR XDG_CONFIG_HOME="$PROF_XDG" HOME="$PROF_HOME" \
   XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$LAUNCHER" \
   --profile Sym --profile-dir "$PROF_SYM_DIR" \
   --runtime "$SESS_PROF" --work "$WORK_PROF" --no-build --exit-after-ready \
-  >"$TMP/m8t19-sym.out" 2>"$TMP/m8t19-sym.err" || {
+  >"$TMP/m8t19-sym.out" 2>"$TMP/m8t19-sym.err"
+sym_rc=$?
+set -e
+[ "$sym_rc" -eq 2 ] || {
   cat "$TMP/m8t19-sym.out" "$TMP/m8t19-sym.err" >&2 || true
-  fail "M8-T19 symlink profile dir launch failed"
+  fail "M8-T19 symlink profile dir launch exit $sym_rc != 2"
 }
-grep -q '^info surface=800x200 ' "$TMP/m8t19-sym.out" \
-  || fail "symlink profile dir was unexpectedly followed"
-grep -q '^trich: warning: cannot read profile window state' "$TMP/m8t19-sym.err" \
-  || fail "symlink profile dir warning missing"
+grep -Fq "trich: warning: profile init error (invalid_profile_dir: profile directory must not be a symlink; $PROF_SYM_DIR/init.json)" \
+  "$TMP/m8t19-sym.err" || {
+  cat "$TMP/m8t19-sym.err" >&2 || true
+  fail "symlink profile dir warning missing"
+}
 [ "$(sha256sum "$PROF_REAL_DIR/profile.json" | cut -d' ' -f1)" = "$SYM_BEFORE" ] \
   || fail "symlink profile dir launch changed target db"
-pass "M8-T19 missing/out-of-range/corrupt/symlink window state warns and uses defaults"
+pass "M8-T19 missing/out-of-range/corrupt window state warns and uses defaults; symlink profile dir exits with warning"
 
 # Host exit bridge round-trip: normal detach (--exit-after-ms) and SIGTERM.
 PROF_ROUND_DIR="$TMP/prof-round-dir"
@@ -5001,7 +5006,7 @@ env -u WAYLAND_DISPLAY -u XDG_RUNTIME_DIR timeout 15 "$LA_LAUNCHER" stop \
 [ ! -e "$LA_SESS/profile-config.json" ] || fail "stop left managed profile-config.json"
 pass "profile config launch load/0600/forward/precedence/cleanup/non-leak"
 
-# Invalid init.json warns and falls back without blocking launch or leaking.
+# Invalid/unsafe init.json exits launch with a warning before side effects.
 LA_BAD="$TMP/la-bad-profile"
 LA_BAD_SECRET='BAD_INIT_SECRET_SENTINEL_3c2f'
 mkdir -p "$LA_BAD"
@@ -5011,37 +5016,94 @@ cat >"$LA_BAD/init.json" <<EOF
 EOF
 chmod 600 "$LA_BAD/init.json"
 LA_SESS_BAD="$TMP/sess-la-bad"
-SESSIONS+=("$LA_SESS_BAD")
 FAKE_SVC_BAD="$TMP/la-svc-bad.txt"
 FAKE_HOST_BAD="$TMP/la-host-bad.txt"
+set +e
 env -u TRICH_NATIVE_PROFILE_DIR XDG_CONFIG_HOME="$XDG_CONFIG_HOME" \
   FAKE_SVC_ARGV="$FAKE_SVC_BAD" FAKE_HOST_ARGV="$FAKE_HOST_BAD" \
   XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 \
   "$LA_LAUNCHER" --profile Bad --profile-dir "$LA_BAD" \
   --runtime "$LA_SESS_BAD" --work "$LA_WORK" --no-build --exit-after-ready \
-  >"$TMP/la-bad.out" 2>"$TMP/la-bad.err" || {
+  >"$TMP/la-bad.out" 2>"$TMP/la-bad.err"
+la_bad_rc=$?
+set -e
+[ "$la_bad_rc" -eq 2 ] || {
   cat "$TMP/la-bad.out" "$TMP/la-bad.err" >&2 || true
-  fail "invalid profile config launch was not fallback"
+  fail "invalid profile init launch exit $la_bad_rc != 2"
 }
-grep -q 'profile config unavailable (invalid_init_json)' "$TMP/la-bad.err" || {
+grep -Fq "trich: warning: profile init error (invalid_init_json: init file is not valid JSON; $LA_BAD/init.json)" \
+  "$TMP/la-bad.err" || {
   cat "$TMP/la-bad.err" >&2 || true
-  fail "invalid profile config warning missing"
+  fail "invalid profile init warning missing"
 }
-if grep -Fq -- '--profile-config' "$FAKE_SVC_BAD" "$FAKE_HOST_BAD"; then
-  fail "invalid profile config forwarded to service/host"
+[ ! -e "$FAKE_SVC_BAD" ] && [ ! -e "$FAKE_HOST_BAD" ] \
+  || fail "invalid profile init spawned service/host"
+[ ! -e "$LA_SESS_BAD" ] || fail "invalid profile init created runtime state"
+if grep -Fq -- "$LA_BAD_SECRET" "$TMP/la-bad.out" "$TMP/la-bad.err"; then
+  fail "invalid profile config leaked secret"
 fi
-[ ! -e "$LA_SESS_BAD/profile-config.json" ] \
-  || fail "invalid profile config created runtime file"
-for f in "$TMP/la-bad.out" "$TMP/la-bad.err" "$FAKE_SVC_BAD" "$FAKE_HOST_BAD" \
-         "$LA_SESS_BAD/service.log" "$LA_SESS_BAD/service.argv" "$LA_SESS_BAD/host.log"; do
-  [ -e "$f" ] || continue
-  if grep -Fq -- "$LA_BAD_SECRET" "$f"; then
-    fail "invalid profile config leaked secret into $f"
-  fi
-done
-env -u WAYLAND_DISPLAY -u XDG_RUNTIME_DIR timeout 15 "$LA_LAUNCHER" stop \
-  --no-restore-save --runtime "$LA_SESS_BAD" >/dev/null 2>&1 || true
-pass "invalid profile config warns/fallback without secret leak"
+pass "invalid profile init exits with warning without side effects or secret leak"
+
+# Global init validation/unsafe dir exits launch with warning before side effects.
+LA_GI_XDG="$TMP/la-gi-xdg"
+LA_GI_HOME="$TMP/la-gi-home"
+LA_GI_DIR="$LA_GI_XDG/trich"
+LA_GI_PROF="$TMP/la-gi-prof"
+LA_GI_SESS="$TMP/sess-la-gi-bad"
+LA_GI_SECRET='GLOBAL_INIT_SECRET_SENTINEL_5f21'
+mkdir -p "$LA_GI_HOME" "$LA_GI_DIR" "$LA_GI_PROF"
+chmod 700 "$LA_GI_HOME" "$LA_GI_XDG" "$LA_GI_DIR" "$LA_GI_PROF"
+cat >"$LA_GI_DIR/init.json" <<EOF
+{"schema":"trich-init-input/v1","options":{"auth.secret":"$LA_GI_SECRET",}}
+EOF
+chmod 600 "$LA_GI_DIR/init.json"
+set +e
+env -u TRICH_NATIVE_PROFILE_DIR XDG_CONFIG_HOME="$LA_GI_XDG" HOME="$LA_GI_HOME" \
+  FAKE_SVC_ARGV="$TMP/la-gi-svc.txt" FAKE_HOST_ARGV="$TMP/la-gi-host.txt" \
+  XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 \
+  "$LA_LAUNCHER" --profile Main --profile-dir "$LA_GI_PROF" \
+  --runtime "$LA_GI_SESS" --work "$LA_WORK" --no-build --exit-after-ready \
+  >"$TMP/la-gi-bad.out" 2>"$TMP/la-gi-bad.err"
+la_gi_rc=$?
+set -e
+[ "$la_gi_rc" -eq 2 ] || {
+  cat "$TMP/la-gi-bad.out" "$TMP/la-gi-bad.err" >&2 || true
+  fail "invalid global init launch exit $la_gi_rc != 2"
+}
+grep -Fq "trich: warning: global init config invalid (global_init_invalid; invalid_init_json: global init config is invalid; $LA_GI_DIR/init.json)" \
+  "$TMP/la-gi-bad.err" || {
+  cat "$TMP/la-gi-bad.err" >&2 || true
+  fail "invalid global init warning missing"
+}
+[ ! -e "$TMP/la-gi-svc.txt" ] && [ ! -e "$TMP/la-gi-host.txt" ] \
+  || fail "invalid global init spawned service/host"
+[ ! -e "$LA_GI_SESS" ] || fail "invalid global init created runtime state"
+if grep -Fq -- "$LA_GI_SECRET" "$TMP/la-gi-bad.out" "$TMP/la-gi-bad.err"; then
+  fail "invalid global init leaked secret"
+fi
+printf '{"schema":"trich-init-input/v1"}\n' >"$LA_GI_DIR/init.json"
+chmod 600 "$LA_GI_DIR/init.json"
+chmod 755 "$LA_GI_DIR"
+set +e
+env -u TRICH_NATIVE_PROFILE_DIR XDG_CONFIG_HOME="$LA_GI_XDG" HOME="$LA_GI_HOME" \
+  XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 \
+  "$LA_LAUNCHER" --profile Main --profile-dir "$LA_GI_PROF" \
+  --runtime "$LA_GI_SESS" --work "$LA_WORK" --no-build --exit-after-ready \
+  >"$TMP/la-gi-unsafe.out" 2>"$TMP/la-gi-unsafe.err"
+la_gi_rc=$?
+set -e
+[ "$la_gi_rc" -eq 2 ] || {
+  cat "$TMP/la-gi-unsafe.out" "$TMP/la-gi-unsafe.err" >&2 || true
+  fail "unsafe global init dir launch exit $la_gi_rc != 2"
+}
+grep -Fq "trich: warning: global init config unsafe (global_init_invalid; global init directory is unsafe; $LA_GI_DIR/init.json)" \
+  "$TMP/la-gi-unsafe.err" || {
+  cat "$TMP/la-gi-unsafe.err" >&2 || true
+  fail "unsafe global init dir warning missing"
+}
+[ ! -e "$LA_GI_SESS" ] || fail "unsafe global init dir created runtime state"
+chmod 700 "$LA_GI_DIR"
+pass "global init validation/unsafe dir exits with warning without side effects"
 
 # 50. Profile diagnostics: doctor/status read-only profile health (dir/db
 #     mode safety, init validity counts, effective commands/bindings/places/
@@ -6893,28 +6955,38 @@ fi
 chmod 600 "$GL_BAD_XDG/trich/global.json"
 pass "invalid/unsafe global warns generically and launch succeeds"
 
-# Unsafe global parent directory with absent global.json: still warns generically
-# across launch/profile-config/doctor/status, acts as no layer, creates nothing,
-# and leaks no values.
+# Unsafe global parent directory with absent global.json: launch exits with a
+# warning before service/host/runtime side effects; doctor/status still report
+# generic metadata warnings read-only and create nothing.
 GL_UDIR_XDG="$TMP/gl-udir-xdg"
 GL_UDIR_DIR="$GL_UDIR_XDG/trich"
 GL_UDIR_DB="$GL_UDIR_DIR/global.json"
 mkdir -p "$GL_UDIR_DIR"
 chmod 770 "$GL_UDIR_DIR"
+GL_UDIR_PID_BEFORE=$(cat "$GL_SESS/service.pid")
+set +e
 env -u TRICH_NATIVE_PROFILE_DIR XDG_CONFIG_HOME="$GL_UDIR_XDG" HOME="$GL_HOME" \
   FAKE_HOST_ARGV="$TMP/gl-udir-host.txt" FAKE_HOST_CONFIG_COPY="$TMP/gl-udir-config.json" \
   XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 \
   "$GL_LAUNCHER" --profile Main --profile-dir "$GL_BAD_PROF" \
   --runtime "$GL_SESS" --work "$GL_WORK" --no-build --restart \
   --width 420 --height 200 --exit-after-ready \
-  >"$TMP/gl-udir.out" 2>"$TMP/gl-udir.err" || {
+  >"$TMP/gl-udir.out" 2>"$TMP/gl-udir.err"
+udir_launch_rc=$?
+set -e
+[ "$udir_launch_rc" -eq 2 ] || {
   cat "$TMP/gl-udir.out" "$TMP/gl-udir.err" >&2 || true
-  fail "unsafe absent-db global launch did not succeed"
+  fail "unsafe absent-db global launch exit $udir_launch_rc != 2"
 }
-grep -q 'global_store_invalid' "$TMP/gl-udir.err" || {
+grep -Fq "trich: warning: global init config unsafe (global_init_invalid; global init directory is unsafe; $GL_UDIR_DIR/init.json)" \
+  "$TMP/gl-udir.err" || {
   cat "$TMP/gl-udir.err" >&2 || true
-  fail "unsafe absent-db global generic warning missing"
+  fail "unsafe absent-db global init warning missing"
 }
+[ ! -e "$TMP/gl-udir-host.txt" ] && [ ! -e "$TMP/gl-udir-config.json" ] \
+  || fail "unsafe absent-db global launch spawned host"
+[ "$(cat "$GL_SESS/service.pid")" = "$GL_UDIR_PID_BEFORE" ] \
+  || fail "unsafe absent-db global launch touched live service"
 for f in "$TMP/gl-udir.out" "$TMP/gl-udir.err" "$TMP/gl-udir-host.txt" \
          "$TMP/gl-udir-config.json"; do
   [ -e "$f" ] || continue
@@ -6922,13 +6994,6 @@ for f in "$TMP/gl-udir.out" "$TMP/gl-udir.err" "$TMP/gl-udir-host.txt" \
     fail "unsafe absent-db global leaked value into $f"
   fi
 done
-GL_UDIR_CFG="$TMP/gl-udir-config.json" node --input-type=module -e '
-import Fs from "node:fs"
-const d = JSON.parse(Fs.readFileSync(process.env.GL_UDIR_CFG, "utf8"))
-if (d.options["ruler.col"] !== 77) process.exit(1)
-if (d.options["core.fontSize"] !== undefined) process.exit(2)
-if (!d.warnings.some(w => w.code === "global_store_invalid")) process.exit(3)
-' || fail "unsafe absent-db global profile config contract"
 [ ! -e "$GL_UDIR_DB" ] || fail "unsafe absent-db global launch created global.json"
 gl_assert_eq "unsafe absent-db dir mode preserved" "$(stat -c '%a' "$GL_UDIR_DIR")" "770"
 
@@ -6979,7 +7044,7 @@ grep -Fq 'global=unsafe(present=0,safe=0,options=0)' "$TMP/gl-udir-status-human.
   fail "status human unsafe absent-db global summary missing"
 }
 [ ! -e "$GL_UDIR_DB" ] || fail "status created unsafe absent-db global store"
-pass "unsafe global dir with absent db warns generically across launch/config/doctor/status"
+pass "unsafe global dir with absent db fails launch warning and warns generically in doctor/status"
 
 # Absent-global init-absent fast path: no trich-profile-config dependency,
 # timing stage lines present, merged profile options still forwarded.

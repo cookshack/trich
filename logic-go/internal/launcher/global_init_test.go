@@ -748,6 +748,168 @@ func TestGlobalInitInvalidUnsafeAndAbsent(t *testing.T) {
 	}
 }
 
+func TestGlobalInitInvalidAndUnsafeLaunchExitWithWarning(t *testing.T) {
+	e := setupGlobalInitTestEnv(t)
+	dir := filepath.Join(e.xdg, "trich")
+	path := filepath.Join(dir, DeclarativeInitFile)
+	envList := []string{
+		"HOME=" + e.home,
+		"XDG_CONFIG_HOME=" + e.xdg,
+		"PATH=" + os.Getenv("PATH"),
+	}
+	run := func(args ...string) (int, string) {
+		var stdout, stderr bytes.Buffer
+		rc := Main(append([]string{"trich"}, args...), envList,
+			strings.NewReader(""), &stdout, &stderr)
+		return rc, stderr.String()
+	}
+
+	secret := "BAD_GI_SECRET_SENTINEL"
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	globalInitTestWrite(t, path,
+		`{"schema":"trich-init-input/v1","options":{"auth.secret":"`+secret+`",`, 0o600)
+	runtimeInvalid := filepath.Join(e.base, "rt-invalid")
+	rc, stderr := run("--runtime", runtimeInvalid)
+	if rc != 2 {
+		t.Fatalf("invalid global init launch exit = %d, want 2 (stderr: %s)", rc, stderr)
+	}
+	for _, needle := range []string{
+		"trich: warning: global init config invalid",
+		"global_init_invalid",
+		"invalid_init_json",
+		path,
+	} {
+		if !strings.Contains(stderr, needle) {
+			t.Fatalf("invalid global init launch warning missing %q: %s", needle, stderr)
+		}
+	}
+	if strings.Contains(stderr, secret) {
+		t.Fatalf("invalid global init launch leaked secret: %s", stderr)
+	}
+	if _, err := os.Stat(runtimeInvalid); !os.IsNotExist(err) {
+		t.Fatalf("invalid global init launch created runtime state")
+	}
+
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	globalInitTestWrite(t, path, `{"schema":"trich-init-input/v1"}`, 0o600)
+	runtimeUnsafe := filepath.Join(e.base, "rt-unsafe")
+	rc, stderr = run("--runtime", runtimeUnsafe)
+	if rc != 2 {
+		t.Fatalf("unsafe global init dir launch exit = %d, want 2 (stderr: %s)", rc, stderr)
+	}
+	for _, needle := range []string{
+		"trich: warning: global init config unsafe",
+		"global_init_invalid",
+		"global init directory is unsafe",
+		path,
+	} {
+		if !strings.Contains(stderr, needle) {
+			t.Fatalf("unsafe global init dir launch warning missing %q: %s", needle, stderr)
+		}
+	}
+	if _, err := os.Stat(runtimeUnsafe); !os.IsNotExist(err) {
+		t.Fatalf("unsafe global init dir launch created runtime state")
+	}
+}
+
+func TestLaunchProfileInitInvalidAndUnsafeExitsWithWarning(t *testing.T) {
+	e := setupGlobalInitTestEnv(t)
+	envList := []string{
+		"HOME=" + e.home,
+		"XDG_CONFIG_HOME=" + e.xdg,
+		"PATH=" + os.Getenv("PATH"),
+	}
+	run := func(runtime string, extra ...string) (int, string) {
+		args := []string{"trich", "--profile", "Work", "--profile-dir", e.prof,
+			"--runtime", runtime}
+		args = append(args, extra...)
+		var stdout, stderr bytes.Buffer
+		rc := Main(args, envList, strings.NewReader(""), &stdout, &stderr)
+		return rc, stderr.String()
+	}
+	initPath := filepath.Join(e.prof, DeclarativeInitFile)
+	secret := "PROFILE_INIT_SECRET_SENTINEL"
+	globalInitTestWrite(t, initPath,
+		`{"schema":"trich-init-input/v1","options":{"auth.secret":"`+secret+`",`, 0o600)
+	runtimeInvalid := filepath.Join(e.base, "rt-profile-invalid")
+	rc, stderr := run(runtimeInvalid)
+	if rc != 2 {
+		t.Fatalf("invalid profile init launch exit = %d, want 2 (stderr: %s)", rc, stderr)
+	}
+	for _, needle := range []string{
+		"trich: warning: profile init error",
+		"invalid_init_json",
+		"init file is not valid JSON",
+		initPath,
+	} {
+		if !strings.Contains(stderr, needle) {
+			t.Fatalf("invalid profile init launch warning missing %q: %s", needle, stderr)
+		}
+	}
+	if strings.Contains(stderr, secret) {
+		t.Fatalf("invalid profile init launch leaked secret: %s", stderr)
+	}
+	if _, err := os.Stat(runtimeInvalid); !os.IsNotExist(err) {
+		t.Fatalf("invalid profile init launch created runtime state")
+	}
+
+	if err := os.Remove(initPath); err != nil {
+		t.Fatal(err)
+	}
+	linkTarget := filepath.Join(e.base, "profile-init-target.json")
+	globalInitTestWrite(t, linkTarget, `{"schema":"trich-init-input/v1"}`, 0o600)
+	if err := os.Symlink(linkTarget, initPath); err != nil {
+		t.Fatal(err)
+	}
+	runtimeSymlink := filepath.Join(e.base, "rt-profile-symlink")
+	rc, stderr = run(runtimeSymlink)
+	if rc != 2 {
+		t.Fatalf("symlink profile init launch exit = %d, want 2 (stderr: %s)", rc, stderr)
+	}
+	for _, needle := range []string{
+		"trich: warning: profile init error",
+		"init_symlink",
+		initPath,
+	} {
+		if !strings.Contains(stderr, needle) {
+			t.Fatalf("symlink profile init launch warning missing %q: %s", needle, stderr)
+		}
+	}
+	if _, err := os.Stat(runtimeSymlink); !os.IsNotExist(err) {
+		t.Fatalf("symlink profile init launch created runtime state")
+	}
+
+	if err := os.Remove(initPath); err != nil {
+		t.Fatal(err)
+	}
+	globalInitTestWrite(t, initPath, `{"schema":"trich-init-input/v1"}`, 0o600)
+	if err := os.Chmod(e.prof, 0o775); err != nil {
+		t.Fatal(err)
+	}
+	runtimeUnsafe := filepath.Join(e.base, "rt-profile-dir-unsafe")
+	rc, stderr = run(runtimeUnsafe)
+	if rc != 2 {
+		t.Fatalf("unsafe profile dir launch exit = %d, want 2 (stderr: %s)", rc, stderr)
+	}
+	for _, needle := range []string{
+		"trich: warning: profile init error",
+		"invalid_profile_dir",
+		"profile directory is group/other writable",
+		initPath,
+	} {
+		if !strings.Contains(stderr, needle) {
+			t.Fatalf("unsafe profile dir launch warning missing %q: %s", needle, stderr)
+		}
+	}
+	if _, err := os.Stat(runtimeUnsafe); !os.IsNotExist(err) {
+		t.Fatalf("unsafe profile dir launch created runtime state")
+	}
+}
+
 func TestGlobalInitBridgeInheritedValuesNotPersisted(t *testing.T) {
 	e := setupGlobalInitTestEnv(t)
 	e.writeGlobalInit(t, map[string]any{

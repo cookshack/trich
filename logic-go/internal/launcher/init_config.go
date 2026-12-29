@@ -1015,8 +1015,8 @@ func evaluateProfileInit(profile, profileDir, home string) (*initEvaluation, err
 
 // globalInitEvaluation is the result of loading the optional global
 // declarative init file (~/.config/trich/init.json). It applies to every
-// profile below profile options/init; invalid or unsafe files warn and are
-// ignored rather than blocking launch.
+// profile below profile options/init; invalid or unsafe files are reported by
+// diagnostics and rejected by launch/restart before side effects.
 type globalInitEvaluation struct {
 	Path    string
 	State   string

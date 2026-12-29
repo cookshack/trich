@@ -97,8 +97,10 @@ at most once per launch (stat/absence checks keep the common missing case cheap;
 launch never creates either). Effective options merge `global opt < global
 init < profile opt < profile init` (profile wins per key; global init layers
 below profile stores/init and is recomputed every launch without persistence;
-missing global init is silent, invalid/unsafe warns `global_init_invalid` and
-continues without it). The declarative `init.json` loader
+missing global init is silent; invalid/unsafe global `init.json` or its
+directory exits launch/restart with a warning (`global_init_invalid` plus the
+specific safe code/path) before service/host/runtime side effects, while
+`doctor`/`status` report the warning and continue read-only). The declarative `init.json` loader
 and deterministic profile-config generator/schema sanitizer are compiled into
 the Go launcher (`internal/launcher`, reusing 084's Go store/schema/option-meta
 layer); absent init builds the effective profile config from persisted profile
@@ -596,10 +598,13 @@ values, key names like `core.fontSize`, `code.mounts.extra`); legacy SQLite
   file must be regular, non-symlink, current-user owned, not group/other
   writable (`0644`/`0600` allowed), under a current-user-owned non-symlink
   `trich` parent dir without group/other access (`0700`); missing
-  global init is silent and zero-cost. Invalid/unsafe global init warns
-  generically as `global_init_invalid` (specific safe code in diagnostics),
-  acts as no global init layer, never writes the profile store, and lets
-  profile config/init continue. Global init options/state are recomputed on
+  global init is silent and zero-cost. Invalid/unsafe global init (validation
+  failure or unsafe directory/file) exits launch/restart (exit 2) with a
+  warning containing `global_init_invalid`, the specific safe code/issue, and
+  path, before service/host/runtime side effects and without writing the
+  profile store. `doctor`/`status` report the warning and continue read-only;
+  direct `trich-profile-config --json` calls still emit the warning and omit
+  the global layer. Global init options/state are recomputed on
   every launch and never persisted into the profile store, so steady-state
   launches keep zero writes and changing global init updates effective config
   without touching profile stores. `doctor`/`status` JSON/human diagnostics
@@ -855,9 +860,12 @@ group/other accessible (`0700`), and `init.json` must be a regular non-symlink
 current-user-owned file without group/other write bits. Missing global init
 (or absent parent dir) is silent and no-cost. Invalid/unsafe global init
 (symlink, wrong type/owner/mode, malformed JSON/schema, unknown fields/limits)
-warns as `global_init_invalid` (diagnostics expose the specific safe code),
-continues without the global init layer, never blocks launch, and never writes
-the profile store; profile options/init still apply.
+exits launch/restart (exit 2) with a warning containing `global_init_invalid`,
+the specific safe code/issue, and path, before service/host/runtime side
+effects and without writing the profile store; `doctor`/`status` report the
+warning read-only, and direct `trich-profile-config --json` calls still emit
+the warning without the global layer. Profile options/init still apply in
+diagnostics/config generation.
 
 Global init options/state are never persisted into the profile store:
 `trich-profile-config` persists only profile init options/state as before, so
