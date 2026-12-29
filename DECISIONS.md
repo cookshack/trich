@@ -1022,7 +1022,13 @@ Short transcripts still float the prompt directly under the content.
   `overflow-x:auto` table wrapper. Long cell text is bounded by the existing
   512-byte line cap (cell-level truncation keeps the ellipsis). Tables are also
   capped to a byte-safe display width so box-drawing's 3-byte UTF-8 glyphs do
-  not hit the 512-byte line cap on ordinary wide panes.
+  not hit the 512-byte line cap on ordinary wide panes. Code transcript and
+  tool-output rows are horizontally anchored, so those Markdown tables use a
+  strict-fit mode instead: columns shrink to glyph width and long tokens
+  hard-wrap to stay inside the Code wrap width (the Rich viewer keeps
+  min-content widths + pane scroll). Code-message Markdown detection also
+  recognizes a pipe header followed by a GFM delimiter row even when the table
+  has no outer pipes or rules (for example `A|B` / `-|-`).
 - Alignment markers (`:---`/`:---:`/`---:`) pad every visual line of a cell;
   escaped `\|` stays content rather than a column break. Ragged tables now use
   the header row's column count (missing delimiter alignments default to left)

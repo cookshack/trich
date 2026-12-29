@@ -3348,7 +3348,9 @@ closed/history-navigated like other views, and `close-buffer` supports them
   alignment, header/body style spans (`table-header`/`table-cell`) and border
   `table-rule` spans, inline formatting/links/code fills, word wrapping to
   fitted column widths, and horizontal overflow (scrollable) when unbreakable
-  min-content words or many columns exceed the pane width; ragged
+  min-content words or many columns exceed the pane width (Code transcript/
+  tool Markdown uses strict-fit shrinking + hard token wraps because those
+  rows are horizontally anchored); ragged
   header/delimiter column counts keep the header column count with missing
   alignments left-aligned. Code and table overflow stays horizontally
   scrollable. Caps: source bytes 256 KiB, source lines 4000, rendered lines

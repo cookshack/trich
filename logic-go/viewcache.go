@@ -606,12 +606,18 @@ func mdLooksLikeMarkdown(text string) bool {
 		strings.Contains(text, "\n___") {
 		return true
 	}
-	for _, ln := range strings.Split(text, "\n") {
-		i := 0
-		for i < len(ln) && ln[i] >= '0' && ln[i] <= '9' {
-			i++
+	lines := strings.Split(text, "\n")
+	for i, ln := range lines {
+		if i+1 < len(lines) && strings.Contains(ln, "|") {
+			if _, ok := mdParseDelimiterRow(lines[i+1]); ok {
+				return true
+			}
 		}
-		if i > 0 && i+1 < len(ln) && ln[i] == '.' && ln[i+1] == ' ' {
+		n := 0
+		for n < len(ln) && ln[n] >= '0' && ln[n] <= '9' {
+			n++
+		}
+		if n > 0 && n+1 < len(ln) && ln[n] == '.' && ln[n+1] == ' ' {
 			return true
 		}
 		if len(ln) > 0 && (ln[0] == '-' || ln[0] == '*' || ln[0] == '+') &&
@@ -628,7 +634,7 @@ func externalMarkdownMessageRendered(ext *externalViewState, p *externalPart,
 	if ext != nil && ext.wrapCols > 0 {
 		width = ext.wrapCols
 	}
-	return mdRenderDocument(mdParseDocument(text), width)
+	return mdRenderDocumentFitTables(mdParseDocument(text), width)
 }
 
 func externalMarkdownMessageActive(ext *externalViewState, p *externalPart,
@@ -773,7 +779,7 @@ func externalToolOutputRendered(ext *externalViewState, p *externalPart,
 	if ext != nil && ext.wrapCols > 2 {
 		width = ext.wrapCols - 2
 	}
-	return mdRenderDocument(mdParseDocument(text), width)
+	return mdRenderDocumentFitTables(mdParseDocument(text), width)
 }
 
 func externalToolOutputCount(ext *externalViewState, p *externalPart) int {

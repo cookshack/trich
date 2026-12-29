@@ -1931,11 +1931,12 @@ func mdAddStyle(style, token string) string {
 }
 
 type mdRenderer struct {
-	width      int
-	out        *mdRendered
-	anchors    map[string]int
-	anchorSeen map[string]int
-	full       bool
+	width          int
+	out            *mdRendered
+	anchors        map[string]int
+	anchorSeen     map[string]int
+	full           bool
+	tableStrictFit bool
 }
 
 func mdNewRenderer(width int) *mdRenderer {
@@ -2817,8 +2818,9 @@ func mdAtomsTrimSpaces(atoms []mdAtom) []mdAtom {
 	return atoms[start:end]
 }
 
-func mdCellMetrics(atoms []mdAtom) (natural, minWidth int) {
+func mdCellMetrics(atoms []mdAtom) (natural, minWidth, minRune int) {
 	minWidth = 1
+	minRune = 1
 	for _, seg := range mdSplitSegments(atoms) {
 		seg = mdAtomsTrimSpaces(seg)
 		if w := mdAtomsDisplayWidth(seg); w > natural {
@@ -2833,6 +2835,9 @@ func mdCellMetrics(atoms []mdAtom) (natural, minWidth int) {
 		}
 		for _, a := range seg {
 			rw := mdRuneWidth(a.r)
+			if rw > minRune {
+				minRune = rw
+			}
 			if a.r == ' ' {
 				flush()
 				continue
@@ -2853,7 +2858,7 @@ func mdCellMetrics(atoms []mdAtom) (natural, minWidth int) {
 	if natural < minWidth {
 		natural = minWidth
 	}
-	return natural, minWidth
+	return natural, minWidth, minRune
 }
 
 func mdTrimAtomsBytes(atoms []mdAtom, limit int) ([]mdAtom, bool) {
@@ -3004,6 +3009,7 @@ func (r *mdRenderer) renderTable(b mdBlock, ctx *mdCtx) {
 		atoms    []mdAtom
 		natural  int
 		minWidth int
+		minRune  int
 	}
 	buildRow := func(cells [][]mdInline, baseStyle string) []rawCell {
 		out := make([]rawCell, cols)
@@ -3019,8 +3025,9 @@ func (r *mdRenderer) renderTable(b mdBlock, ctx *mdCtx) {
 			if trimmed {
 				r.out.Truncated = true
 			}
-			nat, minw := mdCellMetrics(atoms)
-			out[c] = rawCell{atoms: atoms, natural: nat, minWidth: minw}
+			nat, minw, minrune := mdCellMetrics(atoms)
+			out[c] = rawCell{atoms: atoms, natural: nat, minWidth: minw,
+				minRune: minrune}
 		}
 		return out
 	}
@@ -3031,8 +3038,10 @@ func (r *mdRenderer) renderTable(b mdBlock, ctx *mdCtx) {
 	}
 	natural := make([]int, cols)
 	colMin := make([]int, cols)
+	colMinRune := make([]int, cols)
 	for c := 0; c < cols; c++ {
 		colMin[c] = 1
+		colMinRune[c] = 1
 	}
 	scanRow := func(row []rawCell) {
 		for c := 0; c < cols && c < len(row); c++ {
@@ -3041,6 +3050,9 @@ func (r *mdRenderer) renderTable(b mdBlock, ctx *mdCtx) {
 			}
 			if row[c].minWidth > colMin[c] {
 				colMin[c] = row[c].minWidth
+			}
+			if row[c].minRune > colMinRune[c] {
+				colMinRune[c] = row[c].minRune
 			}
 		}
 	}
@@ -3067,7 +3079,15 @@ func (r *mdRenderer) renderTable(b mdBlock, ctx *mdCtx) {
 		tableMaxCols = byteCapCols
 	}
 	availContent := tableMaxCols - (3*cols + 1)
-	widths := mdFitColumnWidths(natural, colMin, availContent)
+	fitMin := colMin
+	if r.tableStrictFit {
+		// Code transcript rows are horizontally anchored, so shrink tables all
+		// the way to glyph width and hard-wrap long tokens instead of letting
+		// the box overflow/clip. The Rich viewer keeps min-content widths and
+		// pane horizontal scrolling.
+		fitMin = colMinRune
+	}
+	widths := mdFitColumnWidths(natural, fitMin, availContent)
 
 	firstLine := true
 	prefixFor := func() string {
@@ -3188,7 +3208,16 @@ func (r *mdRenderer) renderTable(b mdBlock, ctx *mdCtx) {
 }
 
 func mdRenderDocument(doc *mdDocument, width int) *mdRendered {
+	return mdRenderDocumentMode(doc, width, false)
+}
+
+func mdRenderDocumentFitTables(doc *mdDocument, width int) *mdRendered {
+	return mdRenderDocumentMode(doc, width, true)
+}
+
+func mdRenderDocumentMode(doc *mdDocument, width int, fitTables bool) *mdRendered {
 	r := mdNewRenderer(width)
+	r.tableStrictFit = fitTables
 	ctx := &mdCtx{width: r.width}
 	r.renderBlocks(doc.blocks, ctx, false)
 	if doc.truncated {

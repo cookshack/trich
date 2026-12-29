@@ -125,3 +125,37 @@ func TestExternalAssistantMessageRendersMarkdownRows(t *testing.T) {
 		t.Fatalf("user row changed: %+v", userRows)
 	}
 }
+
+func TestCodeMessageMinimalPipeTableDetectedAndFitted(t *testing.T) {
+	ext := newExternalViewState("view-md-min", "ses_md_min", "", "main", "", "Markdown", "build")
+	ext.Parts = []*externalPart{{
+		ID:   "msg_md_min:text:0",
+		Type: "text",
+		Text: "A|B\n-|-\n1|2\n",
+	}}
+	ext.setWrapCols(30)
+	ext.refreshDerived()
+	rows, _ := ext.allRowsLines()
+	sawTop, sawBottom, sawCell := false, false, false
+	for _, r := range rows {
+		if r.Kind != "text" {
+			continue
+		}
+		if strings.Contains(r.Text, "\u250c") {
+			sawTop = true
+		}
+		if strings.Contains(r.Text, "\u2514") {
+			sawBottom = true
+		}
+		if strings.Contains(r.Text, "\u2502") && strings.Contains(r.Text, "A") &&
+			strings.Contains(r.Text, "B") {
+			sawCell = true
+		}
+		if mdStringWidth(r.Text) > 30 {
+			t.Fatalf("minimal table row exceeds wrap width: %q", r.Text)
+		}
+	}
+	if !sawTop || !sawBottom || !sawCell {
+		t.Fatalf("minimal pipe table not rendered as box table: %#v", rows)
+	}
+}
