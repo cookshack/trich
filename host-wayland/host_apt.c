@@ -213,14 +213,23 @@ static int host_apt_request_action(struct Host *h, const char *action,
     int n = snprintf(fields, sizeof(fields),
                      "\"action\":\"%s\",\"package\":\"%s\"",
                      esc_action, esc_subject);
+    int next = 0;
 
     if (n < 0 || (size_t)n >= sizeof(fields))
       return 0;
     if (other) {
-      if ((size_t)n + 48 >= sizeof(fields))
+      next = host_other_pane_prepare(h, src);
+      if (next < 0) {
+        host_apt_log_action(action, 0, 0, "focus_failed", "-", "-", other,
+                            "focus_failed", src);
         return 0;
-      snprintf(fields + n, sizeof(fields) - (size_t)n,
-               ",\"open_in\":\"split\",\"orientation\":\"vertical\"");
+      }
+      if (next == 0) {
+        if ((size_t)n + 48 >= sizeof(fields))
+          return 0;
+        snprintf(fields + n, sizeof(fields) - (size_t)n,
+                 ",\"open_in\":\"split\",\"orientation\":\"vertical\"");
+      }
     }
   }
   ok = host_send_window_request(h, "apt", fields);
@@ -368,10 +377,8 @@ int host_apt_action(struct Host *h, const char *action, int other,
   return host_apt_request_package(h, action, other, source);
 }
 
-int host_apt_open_current(struct Host *h, int other, const char *source) {
-  const ServiceViewEntry *e;
-  const char *line;
-  char path[HOST_APT_LINE_CAP];
+static int host_apt_open_path(struct Host *h, const char *path, int other,
+                              const char *source) {
   char fields[6144];
   char esc[4096];
   int ok;
@@ -381,31 +388,26 @@ int host_apt_open_current(struct Host *h, int other, const char *source) {
   const ServiceViewEntry *ae;
   const char *src = source && source[0] ? source : "command";
 
-  if (!h || !h->svc)
+  if (!h || !h->svc || !path || !path[0])
     return 0;
-  e = host_focused_entry(h);
-  if (!e || !host_apt_is_contents_surface(e)) {
-    host_apt_log_action("open", 0, 0, "context_mismatch", "-", "-", other,
-                        "not_apt_contents", src);
-    return 0;
-  }
-  if (e->output_restored) {
-    host_apt_log_action("open", 0, 0, "context_mismatch", e->id ? e->id : "-",
-                        "apt-contents", other, "restored", src);
-    return 0;
-  }
-  line = host_apt_current_line(e);
-  if (!line || !host_apt_extract_path(line, path, sizeof(path))) {
-    host_apt_log_action("open", 0, 0, "no_selection", e->id ? e->id : "-",
-                        "apt-contents", other, "no_path", src);
-    return 0;
-  }
   if (json_escape_string(path, esc, sizeof(esc)) != 0)
     return 0;
-  if (other)
-    snprintf(fields, sizeof(fields),
-             "\"path\":\"%s\",\"open_in\":\"split\",\"orientation\":\"vertical\"",
-             esc);
+  if (other) {
+    int next = host_other_pane_prepare(h, src);
+
+    if (next < 0) {
+      host_apt_log_action("open", 0, 0, "focus_failed", "-", "-", other,
+                          "focus_failed", src);
+      return 0;
+    }
+    if (next == 1)
+      snprintf(fields, sizeof(fields), "\"path\":\"%s\",\"replace\":true",
+               esc);
+    else
+      snprintf(fields, sizeof(fields),
+               "\"path\":\"%s\",\"open_in\":\"split\",\"orientation\":\"vertical\"",
+               esc);
+  }
   else
     snprintf(fields, sizeof(fields), "\"path\":\"%s\",\"replace\":true", esc);
   ok = host_send_window_request(h, "open-file", fields);
@@ -427,6 +429,75 @@ int host_apt_open_current(struct Host *h, int other, const char *source) {
                       src);
   h->redraw_needed = 1;
   return response_ok;
+}
+
+int host_apt_open_current(struct Host *h, int other, const char *source) {
+  const ServiceViewEntry *e;
+  const char *line;
+  char path[HOST_APT_LINE_CAP];
+  const char *src = source && source[0] ? source : "command";
+
+  if (!h || !h->svc)
+    return 0;
+  e = host_focused_entry(h);
+  if (!e || !host_apt_is_contents_surface(e)) {
+    host_apt_log_action("open", 0, 0, "context_mismatch", "-", "-", other,
+                        "not_apt_contents", src);
+    return 0;
+  }
+  if (e->output_restored) {
+    host_apt_log_action("open", 0, 0, "context_mismatch", e->id ? e->id : "-",
+                        "apt-contents", other, "restored", src);
+    return 0;
+  }
+  line = host_apt_current_line(e);
+  if (!line || !host_apt_extract_path(line, path, sizeof(path))) {
+    host_apt_log_action("open", 0, 0, "no_selection", e->id ? e->id : "-",
+                        "apt-contents", other, "no_path", src);
+    return 0;
+  }
+  return host_apt_open_path(h, path, other, src);
+}
+
+int host_apt_pointer_click(Host *h, const ServiceViewEntry *e, int line,
+                           int col, int click_type, const char *source) {
+  const char *surface;
+  const char *text;
+  const char *src = source && source[0] ? source : "pointer";
+
+  if (!h || !e || click_type != 1 || e->output_restored)
+    return 0;
+  surface = host_apt_surface_of(e);
+  if (!surface)
+    return 0;
+  text = service_entry_line_at(e, line);
+  if (!text)
+    return 0;
+  if (strcmp(surface, "apt-search") == 0) {
+    char pkg[HOST_APT_SUBJECT_CAP + 1];
+    int prefix = host_apt_package_prefix_len(text);
+
+    if (prefix <= 0 || col < 0 || col >= prefix ||
+        !host_apt_extract_package(text, pkg, sizeof(pkg)))
+      return 0;
+    printf("info host_apt_click surface=apt-search action=info line=%d col=%d "
+           "source=%s\n", line, col, src);
+    fflush(stdout);
+    (void)host_apt_request_action(h, "info", pkg, 0, src);
+    return 1;
+  }
+  if (strcmp(surface, "apt-contents") == 0) {
+    char path[HOST_APT_LINE_CAP];
+
+    if (!host_apt_extract_path(text, path, sizeof(path)))
+      return 0;
+    printf("info host_apt_click surface=apt-contents action=open line=%d col=%d "
+           "source=%s\n", line, col, src);
+    fflush(stdout);
+    (void)host_apt_open_path(h, path, 0, src);
+    return 1;
+  }
+  return 0;
 }
 
 int host_apt_key(struct Host *h, const ServiceViewEntry *e, const char *tok) {

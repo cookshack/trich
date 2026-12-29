@@ -7698,8 +7698,13 @@ lines with the package-name prefix before ` - ` highlighted using the theme
 comment color. **Apt Info** / **Apt Info in other pane** (`apt-cache show`),
 **Apt Contents** (`dpkg --listfiles`), **Apt Install** and **Apt Remove**
 (`sudo -n apt-get ... --yes`) use matching native surfaces/titles/modeline
-icons; `info in other pane`/`open in other pane` split into a new focused
-pane leaving the source pane intact.
+icons; `info in other pane`/`open in other pane` follow Bred
+`Pane.nextOrSplit()`: when another pane exists they focus the adjacent
+(wrapping next) pane and place the result there, splitting into a new focused
+pane only when the source pane is the only pane. Direct pointer activation on
+Apt Search Result package prefixes runs `info`; clicking elsewhere on the line
+only selects it. Direct pointer activation on any Apt Contents line runs
+`open`.
 
 Keys and command registry:
 - Apt Search Result (`surface=apt-search`): `Enter`/`e`/`info` package info,
@@ -7709,7 +7714,8 @@ Keys and command registry:
   all apt commands are exposed with `apt-search` surface metadata.
 - Apt Contents (`surface=apt-contents`): `Enter`/`open` opens the selected
   line path via `open-file` (absolute/package paths attempted normally; no
-  host shell), `o`/`open in other pane` opens it in a split, `n`/`p` line nav,
+  host shell), `o`/`open in other pane` opens it in the adjacent pane (or
+  splits when none), `n`/`p` line nav,
   `q` bury, `Space`/`Backspace` scroll; `open`/`open in other pane` are
   exposed on the Contents surface only.
 - Apt Info/Install/Remove keep regular editable/output scroll/edit key
@@ -7717,15 +7723,19 @@ Keys and command registry:
 
 Host logs are bounded and safe: `host_apt action=<search|info|contents|
 install|remove|open|next-line|previous-line> ok= response_ok= code= view=
-surface= other= reason= source= no_mutation=` (no search term/package/path
-values), generic `window_request` redacts `op=apt` fields, prompt/history logs
+surface= other= reason= source= no_mutation=`, plus `host_apt_click
+surface=<apt-search|apt-contents> action=<info|open> line= col= source=pointer`
+and `host_other_pane branch=next panes= ok= source=` (no search
+term/package/path values), generic `window_request` redacts `op=apt` fields,
+prompt/history logs
 redact apt search text, and host/service logs/PPMs never contain capability
 tokens or child env secrets. Capability denial when the host lacks the
 host-window `apt` capability logs `capability_denied`/
 `reason=host_window_required` with a visible Yell and sends no service
 request. Headless coverage is `tests/232-apt-browser.sh` (prompt/history
 persist+recall, empty error, search result surface/highlight key, info/
-contents/install/remove, info/open other-pane splits, content file open,
+contents/install/remove, info/open other-pane adjacent reuse and single-pane
+split, direct pointer click activation, content file open,
 key/command/A-x registry/describe metadata, capability denial, dark/light/
 windowed PPMs, exact fake-helper argv and token/env non-leak), plus
 `host_unit_tests.c` apt extractor/prefix/surface checks.

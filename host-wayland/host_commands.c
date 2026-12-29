@@ -6840,6 +6840,26 @@ static int host_service_pane_next_action(Host *h) {
 }
 
 
+int host_other_pane_prepare(Host *h, const char *source) {
+  const ServiceView *v;
+  int panes_before;
+  int ok;
+
+  if (!h || !h->svc)
+    return 0;
+  v = service_client_view(h->svc);
+  panes_before = v ? v->n_panes : 0;
+  if (panes_before <= 1)
+    return 0;
+  ok = host_service_pane_next_action(h);
+  printf("info host_other_pane branch=%s panes=%d ok=%d source=%s\n",
+         ok ? "next" : "focus_failed", panes_before, ok,
+         source && source[0] ? source : "command");
+  fflush(stdout);
+  return ok ? 1 : -1;
+}
+
+
 static int host_app_dir_resolve(char *out, size_t cap) {
   char exe[4096];
   char cur[4096];

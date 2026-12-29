@@ -237,6 +237,87 @@ log_has "$CO_OUT" '^info host_apt action=open ok=1 response_ok=1 code= view=.* s
 log_has "$CO_OUT" '^info window_request .*op=open-file .*"open_in":"split"' "open in other pane split request missing"
 log_has "$CO_OUT" 'service_layout .*panes=2' "contents open other pane split missing"
 
+# Direct pointer activation: click package prefix opens info, click outside
+# package prefix only selects; click an Apt Contents row opens the file.
+cat >"$APT_DIR/click.txt" <<'SCRIPTEOF'
+command run apt search
+text bash
+key Enter
+shell-wait 5000
+click active 0 0
+shell-wait 5000
+SCRIPTEOF
+run_apt_scenario click "$APT_DIR/click.txt" 1
+CL_OUT="$APT_DIR/click/host.out"
+log_has "$CL_OUT" '^info host_apt_click surface=apt-search action=info line=0 col=0 source=pointer' "apt search package click missing"
+log_has "$CL_OUT" '^info host_apt action=info ok=1 response_ok=1 code= view=.* surface=apt-info .*source=pointer' "apt search package click did not open info"
+
+cat >"$APT_DIR/clickmiss.txt" <<'SCRIPTEOF'
+command run apt search
+text bash
+key Enter
+shell-wait 5000
+click active 0 10
+shell-wait 5000
+SCRIPTEOF
+run_apt_scenario clickmiss "$APT_DIR/clickmiss.txt" 1
+CM_OUT="$APT_DIR/clickmiss/host.out"
+if grep -q '^info host_apt_click ' "$CM_OUT" ||
+   grep -q '^info host_apt action=info ' "$CM_OUT"; then
+  fail "apt search click outside package prefix activated info"
+fi
+
+cat >"$APT_DIR/clickcontents.txt" <<'SCRIPTEOF'
+command run apt search
+text bash
+key Enter
+shell-wait 5000
+key c
+shell-wait 5000
+click active 0 0
+SCRIPTEOF
+run_apt_scenario clickcontents "$APT_DIR/clickcontents.txt" 1
+CC_OUT="$APT_DIR/clickcontents/host.out"
+log_has "$CC_OUT" '^info host_apt_click surface=apt-contents action=open line=0 col=0 source=pointer' "apt contents row click missing"
+log_has "$CC_OUT" '^info host_apt action=open ok=1 response_ok=1 code= view=.* surface=document other=0 .*source=pointer' "apt contents row click did not open file"
+
+# Other-pane commands reuse an adjacent pane instead of adding a third pane.
+cat >"$APT_DIR/adjacent-info.txt" <<'SCRIPTEOF'
+command run split
+command run apt search
+text bash
+key Enter
+shell-wait 5000
+key o
+shell-wait 5000
+SCRIPTEOF
+run_apt_scenario adjacent-info "$APT_DIR/adjacent-info.txt" 1
+AI_OUT="$APT_DIR/adjacent-info/host.out"
+log_has "$AI_OUT" '^info host_other_pane branch=next panes=2 ok=1 source=key' "apt info other pane did not focus adjacent pane"
+log_has "$AI_OUT" '^info host_apt action=info ok=1 response_ok=1 code= view=.* surface=apt-info other=1 .*source=key' "apt info adjacent pane missing"
+if grep -q 'service_layout .*panes=3' "$AI_OUT"; then
+  fail "apt info other pane split despite adjacent pane"
+fi
+
+cat >"$APT_DIR/adjacent-open.txt" <<'SCRIPTEOF'
+command run split
+command run apt search
+text bash
+key Enter
+shell-wait 5000
+key c
+shell-wait 5000
+key n
+key o
+SCRIPTEOF
+run_apt_scenario adjacent-open "$APT_DIR/adjacent-open.txt" 1
+AO_OUT="$APT_DIR/adjacent-open/host.out"
+log_has "$AO_OUT" '^info host_other_pane branch=next panes=2 ok=1 source=key' "apt contents other pane did not focus adjacent pane"
+log_has "$AO_OUT" '^info host_apt action=open ok=1 response_ok=1 code= view=.* surface=document other=1 .*source=key' "apt contents adjacent pane open missing"
+if grep -q 'service_layout .*panes=3' "$AO_OUT"; then
+  fail "apt contents other pane split despite adjacent pane"
+fi
+
 # History recall across host restart.
 cat >"$APT_DIR/recall.txt" <<'SCRIPTEOF'
 command run apt search
@@ -271,4 +352,4 @@ if grep -Eq 'script_step .*response_ok=0' "$APT_DIR/main/host.out"; then
   grep 'script_step .*response_ok=0' "$APT_DIR/main/host.out" >&2 || true
   exit 1
 fi
-echo "test: PASS 232 apt browser prompt/history/results/actions/keys/open/registry/capability/PPM"
+echo "test: PASS 232 apt browser prompt/history/results/actions/keys/click/adjacent-pane/open/registry/capability/PPM"

@@ -1024,9 +1024,11 @@ int host_docker_refresh(Host *h, const char *source) {
   return ok;
 }
 
-static int docker_show_details_impl(Host *h, int split, const char *source) {
+static int docker_show_details_impl(Host *h, int split, int other,
+                                    const char *source) {
   HostDockerRow row;
   char shortid[HOST_DOCKER_SHORT_ID_CAP];
+  int replace = 0;
   const char *src = source && source[0] ? source : "command";
 
   if (!h || !h->svc)
@@ -1057,8 +1059,32 @@ static int docker_show_details_impl(Host *h, int split, const char *source) {
     return 0;
   }
   host_docker_short_id(row.id, shortid, sizeof(shortid));
-  if (!host_builtin_open_ui(h, HOST_SPECIAL_VIEW_DOCKER_DETAILS, src, "open",
-                            split)) {
+  if (other) {
+    int next = host_other_pane_prepare(h, src);
+
+    if (next < 0) {
+      printf("info host_docker_action action=details result=failed ok=0 "
+             "container=%s reason=focus_failed source=%s\n", shortid, src);
+      fflush(stdout);
+      return 0;
+    }
+    if (next == 1) {
+      split = 0;
+      replace = 1;
+    }
+  }
+  if (replace) {
+    if (!host_builtin_open_ui_replace(h, HOST_SPECIAL_VIEW_DOCKER_DETAILS, src,
+                                      "open", 1)) {
+      printf("info host_docker_action action=details result=failed ok=0 "
+             "container=%s source=%s\n", shortid, src);
+      fflush(stdout);
+      host_yell(h, "docker", "Container details are unavailable");
+      return 0;
+    }
+  }
+  else if (!host_builtin_open_ui(h, HOST_SPECIAL_VIEW_DOCKER_DETAILS, src,
+                                 "open", split)) {
     printf("info host_docker_action action=details result=failed ok=0 "
            "container=%s source=%s\n", shortid, src);
     fflush(stdout);
@@ -1085,11 +1111,11 @@ static int docker_show_details_impl(Host *h, int split, const char *source) {
 }
 
 int host_docker_show_details(Host *h, const char *source) {
-  return docker_show_details_impl(h, 0, source);
+  return docker_show_details_impl(h, 0, 0, source);
 }
 
 int host_docker_show_details_other(Host *h, const char *source) {
-  return docker_show_details_impl(h, 1, source);
+  return docker_show_details_impl(h, 1, 1, source);
 }
 
 /* ---------- stop action + native y/n confirm ---------- */

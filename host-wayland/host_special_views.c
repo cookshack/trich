@@ -8705,8 +8705,9 @@ void host_builtin_restore_host_scroll(Host *h, const char *source) {
   host_builtin_scroll_sync_ui(h, saved, source);
 }
 
-int host_builtin_open_ui(Host *h, int kind, const char *source,
-                         const char *action, int split) {
+static int host_builtin_open_ui_flags(Host *h, int kind, const char *source,
+                                      const char *action, int split,
+                                      int replace) {
   const char *surface = host_special_surface_for_kind(kind);
   char fields[512];
   int ok;
@@ -8718,6 +8719,11 @@ int host_builtin_open_ui(Host *h, int kind, const char *source,
     snprintf(fields, sizeof(fields),
              "\"action\":\"%s\",\"surface\":\"%s\","
              "\"open_in\":\"split\",\"orientation\":\"horizontal\"",
+             action && strcmp(action, "focus") == 0 ? "focus" : "open",
+             surface);
+  else if (replace)
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"%s\",\"surface\":\"%s\",\"replace\":true",
              action && strcmp(action, "focus") == 0 ? "focus" : "open",
              surface);
   else
@@ -8737,6 +8743,16 @@ int host_builtin_open_ui(Host *h, int kind, const char *source,
     }
   }
   return 0;
+}
+
+int host_builtin_open_ui(Host *h, int kind, const char *source,
+                         const char *action, int split) {
+  return host_builtin_open_ui_flags(h, kind, source, action, split, 0);
+}
+
+int host_builtin_open_ui_replace(Host *h, int kind, const char *source,
+                                 const char *action, int replace) {
+  return host_builtin_open_ui_flags(h, kind, source, action, 0, replace);
 }
 
 void host_builtin_scroll_sync_ui(Host *h, int y, const char *source) {

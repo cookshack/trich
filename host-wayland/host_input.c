@@ -9605,6 +9605,21 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
                      ae->id ? ae->id : "", line);
               fflush(stdout);
             }
+            if (ae && host_apt_surface(ae) && line >= 0 &&
+                line < line_count && click_type == 1) {
+              int x0 = h->margin_px +
+                       (int)llround((double)p->x * h->cell_w);
+              int gutter_cols = host_entry_gutter_cols(h, ae);
+              int text_x0 = host_gutter_text_x0(h, x0 + 4 * s, gutter_cols);
+              int scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
+              int logical_col =
+                  (int)floor(((double)bx - (double)text_x0) / h->cell_w) +
+                  scroll_x;
+
+              if (host_apt_pointer_click(h, ae, line, logical_col,
+                                         click_type, "pointer"))
+                return;
+            }
             /* Fall through to normal editable-buffer pointer selection /
              * set-point handling (todo 155). */
           }

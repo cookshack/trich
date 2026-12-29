@@ -75,7 +75,7 @@ command-registry entries matching existing surface/role/capability policies.
 
 - `sudo -n` is used for non-interactive install/remove (vs Bred bare `sudo
   apt-get`); password-required sudo fails visibly rather than prompting.
-- `info in other pane` always splits a new pane (does not reuse an existing
-  adjacent pane like Bred `nextOrSplit`).
-- Direct pointer click-to-activate on apt search/contents rows is not added;
-  clicking selects the line and Enter/key/command activates it.
+- Follow-up fixes: `info in other pane` / `open in other pane` now reuse the
+  adjacent next pane (splitting only with one pane), and direct pointer clicks
+  activate Apt Search Result package prefixes (`info`) and Apt Contents rows
+  (`open`). Covered by 232 pointer/adjacent-pane scenarios.

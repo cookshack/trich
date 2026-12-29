@@ -4510,6 +4510,10 @@ int host_dir_chmod_submit(Host *h, const char *source,
 int host_dir_link_submit(Host *h, const char *source,
                                 const char *action);
 int host_dir_key(Host *h, const ServiceViewEntry *e, const char *tok);
+/* Other-pane commands: Bred Pane.nextOrSplit(). Returns 1 when an adjacent
+ * (next, wrapping) pane exists and was focused, 0 when only one pane is open
+ * (caller requests a split), or -1 if the focus request failed. */
+int host_other_pane_prepare(Host *h, const char *source);
 HostCmdResult host_output_error_request(Host *h, const ServiceViewEntry *e,
                                                const char *action, int line,
                                                const char *source);
@@ -4608,6 +4612,8 @@ void host_special_after_pane_request(
 int host_special_suppress_close(const Host *h);
 int host_builtin_open_ui(Host *h, int kind, const char *source,
                          const char *action, int split);
+int host_builtin_open_ui_replace(Host *h, int kind, const char *source,
+                                 const char *action, int replace);
 void host_builtin_close_ui(Host *h, int kind, const char *source,
                            const char *action);
 void host_builtin_transition_ui(Host *h, int kind, const char *source,
