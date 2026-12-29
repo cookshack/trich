@@ -23,7 +23,7 @@ port.
 | GAP-06 | Editor commands | Line sorting commands (`sort lines`, `sort buffer lines`). | `js/ed.mjs` | Not present in the native command registry. | missing |
 | GAP-07 | Editor modes | Overwrite mode (`toggle overwrite`) and select-all command. | `js/ed.mjs` | No native `toggle overwrite`/`select all` command found; selection/mark primitives exist. | missing |
 | GAP-08 | Help/lookup | Word lookup (`describe word`) and language listing/help (`lang`, `langs`). | `js/about.mjs`, `js/ed.mjs` | Native has about, describe key/buffer/command, source, syntax status, messages; no dictionary/browser word lookup or `lang`/`langs` views. | missing |
-| GAP-09 | Cut list | Visible cuts/kill list buffer and insert-cut UI. | `js/cut.mjs` (`cuts`, `insert cut`, refresh) | Native has kill ring, yank roll, cut/copy/paste, but no cuts-list buffer. | partial |
+| GAP-09 | Cut list | Visible cuts/kill list buffer and insert-cut UI. | `js/cut.mjs` (`cuts`, `insert cut`, refresh) | Native Cuts overlay, newest-first list, `g` refresh, Enter/click insert, and missing-selection handling now implemented (merged `0f02312`; coverage `238-cuts-list.sh`). | DONE |
 | GAP-10 | Dir actions | Dir shell command on file, open in external/web browser, show in folder, bury/close Dir. | `js/dir-ops.mjs`, `js/dir.mjs` | Native documents these as unbound/local no-op service gaps (`host-wayland/README.md` M7-T5 note); core Dir ops, marks, sort/filter, edit/open/split are present. | partial |
 | GAP-11 | Welcome/startup | Welcome buffer with recent commands/dirs/files/links and theme buttons. | `js/welcome.mjs` | Native has theme commands/options and startup presentation, but no Welcome buffer. | REMOVED |
 | GAP-12 | Windows | Multiple OS windows (`new window`, per-window lifecycle). | `js/main-window-state.mjs`, `js/init-new-window.mjs` | Native host is single-window; launcher/restore/window state exist, no new-window command. | REMOVED |
@@ -35,7 +35,8 @@ port.
 
 - GAP-01, GAP-11, GAP-12, and GAP-15 are marked **REMOVED** by owner direction
   (2026-12-29).
-- GAP-02 is **DONE** (merged `6cbde08`); GAP-14 is **DONE** (merged `6302850`).
+- GAP-02 is **DONE** (merged `6cbde08`); GAP-09 is **DONE** (merged `0f02312`);
+  GAP-14 is **DONE** (merged `6302850`).
 - `apt` browser/commands are **not** listed as a gap: native Apt support landed in
   `M7-T29` (`8fcac70`).
 - `outline` is not listed as a gap: native Outline mode landed at `2f33c51`.
