@@ -617,8 +617,9 @@ func externalMarkdownDisplayRows(rend *mdRendered, prefix string) []externalMark
 					End:   offset + len(spaces) + len(label),
 					Style: "code-lang",
 				}},
-				CodeBlock: true,
-				BlockCols: blockCols,
+				CodeBlock:   true,
+				BlockCols:   blockCols,
+				CodePadCols: codePad[i],
 			})
 		}
 		rowBlockCols := 0

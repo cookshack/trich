@@ -30,7 +30,7 @@ func TestExternalAssistantMessageRendersMarkdownRows(t *testing.T) {
 			if len(r.Spans) == 0 || r.Spans[0].Style != "code-lang" {
 				t.Fatalf("code language label missing style span: %+v", r)
 			}
-			if !r.CodeBlock || r.BlockCols <= 0 {
+			if !r.CodeBlock || r.BlockCols <= 0 || r.CodePadCols != 2 {
 				t.Fatalf("code language label missing block background: %+v", r)
 			}
 		}

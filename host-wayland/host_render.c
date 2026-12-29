@@ -16632,13 +16632,12 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                                h->cell_w);
               int by0 = body_y0 + r * h->line_h;
               int by1 = by0 + h->line_h;
-              int is_lang_label =
-                  code_row->n_spans > 0 && code_row->spans[0].style &&
-                  strstr(code_row->spans[0].style, "code-lang") != NULL;
 
               /* Leave the Markdown code-prefix pad on the message background
-               * so the code fill begins at the first code character. */
-              if (!is_lang_label && code_row->code_pad_cols > 0) {
+               * so the code fill begins at the first code character; the
+               * language label is the first line of the same block and shares
+               * that left edge. */
+              if (code_row->code_pad_cols > 0) {
                 bx0 += (int)llround((double)code_row->code_pad_cols *
                                     h->cell_w);
               }
