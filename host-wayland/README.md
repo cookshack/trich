@@ -3183,7 +3183,8 @@ file copy) in Bred order:
    value lowercased and accepted only when present in the host mode registry:
    `text`/`plain`, `go`, `c`, `javascript`/`js`, `python`, `json`,
    `shell`/`sh`/`bash`, `markdown`, `diff`/`patch`, `sql`, `html`, `xml`,
-   `makefile`/`make`, `cmake`, `css` (mapping shown in parity table below).
+   `makefile`/`make`, `cmake`, `css`, `outline` (mapping shown in parity
+   table below).
    Unknown keys and the first unknown match are ignored; unlike Bred's
    whole-content regex match this bounded helper intentionally reads line 0
    only, so modelines later in the file are ignored (known bounded difference).
@@ -3195,6 +3196,7 @@ file copy) in Bred order:
 | `makefile` / `make` alias | `makefile` / `Makefile` / `make` | `letter-m` badge |
 | `python` | `python` / `Python` / `python` | `python` badge |
 | `javascript` / `js` | `javascript` / `Javascript` / `js` | `javascript` badge |
+| `outline` (also native `.outline` extension) | `outline` / `Outline` / `outline` | `letter-o` badge |
 | other registry keys | existing `host_mode_from_syntax` projection | existing icon |
 
 The effective language is computed once per view
@@ -3221,6 +3223,53 @@ Buffers/Describe agreement, dark/light/modern/narrow/scale2 PPMs, and
 first-line/content/token non-leak; unit helper parity lives in
 `tests/host_unit_tests.c` and Go windowed metadata coverage in
 `logic-go/firstline_test.go`.
+
+### Bred Outline mode (`outline mode`, ext/outline parity)
+
+Native equivalent of Bred `ext/outline`: Outline is a host mode/language
+(`SYN_LANG_OUTLINE`, `mode_key=outline`, `mode_name=Outline`, `lang=outline`,
+icon `letter-o` badge `O`) selected by the native `.outline` extension or by
+the Emacs first-line modeline `-*- outline -*-`/`-*- mode: outline -*-`
+(filename/extension detection still wins over the modeline fallback).
+`.outline` is a native convenience mapping; Bred itself only selects Outline
+through the modeline or the command. Command `outline mode` (registered for
+editable and core surfaces, no default key; `A-x outline mode`/profile/
+`command run`) enables Outline on the focused editable buffer using the same
+window-only per-buffer override pattern as ruler/occurrences: it is idempotent
+and logs `info outline_command action=set scope=buffer enabled=1 ok=1
+source=<src>` plus echo `Outline on`. The override is never persisted,
+restored, or included in canonical state; another buffer is unaffected.
+
+Heading line decorators mirror Bred `ext/outline/outline.mjs` exactly and use
+the theme palette syntax colors (independent of `--no-syntax` and syntax
+token spans) so they recolor on theme change:
+
+| Bred decorator regex | Bred CSS variable (Solarized) | Host palette class |
+| --- | --- | --- |
+| `/^(\*{6,})/d` | `--clr-syntax5` orange | `SYN_FUNCTION` (`#cb4b16`) |
+| `/^(\*{4}\s)/d` | `--clr-syntax4` yellow | `SYN_CONSTANT` (`#b58900`) |
+| `/^(\*{3}\s)/d` | `--clr-syntax0` green | `SYN_STRING` (`#859900`) |
+| `/^(\*{2}\s)/d` | `--clr-syntax1` cyan | `SYN_KEYWORD` (`#2aa198`) |
+| `/^(\*{1}\s)/d` | `--clr-syntax3` violet | `SYN_NUMBER` (`#6c71c4`) |
+
+Bred has no 5-star decorator regex, so 5-star lines keep the default text
+color (pinned parity gap); 6+ star runs need no trailing whitespace (bare
+`******` is colored), and `\s` follows JS whitespace including NBSP/Zs/BOM.
+Heading highlighting applies to non-heading lines as default text color;
+modeline/icon/gutter/Assist/Buffers/Describe all report the Outline mode
+metadata. The fold range service is implemented natively in Go
+(`logic-go/outline.go`, protocol op `outline`, exact Bred
+`outlineFoldService` ranges); host command `outline foldable` (service editable
+surfaces, no default key) queries the range at point, logs
+`info outline_fold action=query ok=1 ... heading_level=... foldable=...
+from_line=... from_offset=... to_line=... to_offset=...` and echoes
+`Foldable: lines A-B`/`Heading (no body)`/`Not a heading`. The native host has
+no generic fold gutter/collapse UI yet, so fold ranges are exposed to
+clients/commands/future folding rather than rendered as fold markers. Tests:
+`tests/233-outline-mode.sh` (core/legacy/windowed detection, palette PPM
+matrix, 5-star/bare-star parity, `outline mode` override, `outline foldable`
+query, command/Describe/Buffers evidence, token non-leak),
+`tests/host_unit_tests.c` `test_outline_helpers`, and Go `outline_test.go`.
 
 ### Cache, dirty invalidation, caps and degrade states
 
@@ -5670,7 +5719,8 @@ plus the bounded first-line fallback for editable plain/text buffers (todo
 149; see "Bred-compatible first-line mode detection" above). It covers text
 (`text`), language badges/letter fallbacks (`go`/`letter-g`, `c`/`letter-c`,
 `javascript`, `python`, `json`, `markdown`, `diff`, `sql`, `html`, `xml`,
-`makefile`, `cmake`, `css`), Dir folder, Code robot, and shell prompt icons,
+`makefile`, `cmake`, `css`, `outline`/`letter-o`), Dir folder, Code robot, and
+shell prompt icons,
 plus `top`/text for the processes surface, each
 drawn with bounded geometry from the active dark/light palette (`text_emph`)
 where used. When the gitignored MIT Bootstrap Icons font is present
@@ -5761,7 +5811,10 @@ suffix, hidden-tab-bar/core blank geometry, dark/light/windowed/modern/
 scale2/tiny PPMs, partial/full redraw parity and token non-leak.
 `tests/181-first-line-mode.sh` covers first-line shebang/modeline mode
 projection into modeline/icon/gutter/syntax/Buffers/Assist/Describe across
-core, legacy and windowed/large/restored buffers.
+core, legacy and windowed/large/restored buffers. `tests/233-outline-mode.sh`
+covers Outline modeline/`.outline` detection, heading decorator palette PPMs
+(dark/light/`--no-syntax`/plain/narrow), `outline mode` per-buffer override,
+and Describe/Buffers metadata in core and legacy/windowed service.
 `tests/150-dir-header.sh` / `tests/157-dir-header-absolute.sh` cover the Dir
 path-header top line (no modeline row), conditional clear-marks tick pixels/
 hit/click/gone-after-clear, close-slot path-limit geometry and long-path scroll

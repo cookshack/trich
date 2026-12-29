@@ -7971,7 +7971,8 @@ static int host_buffers_contains_ci(const char *hay, const char *needle) {
 }
 
 
-static void host_buffers_fill_row(const ServiceViewEntry *e,
+static void host_buffers_fill_row(const Host *h,
+                                  const ServiceViewEntry *e,
                                   const char *id, HostBuffersRow *r,
                                   int ring_index) {
   const char *path = "";
@@ -8073,8 +8074,9 @@ static void host_buffers_fill_row(const ServiceViewEntry *e,
   {
     HostModeInfo mi;
 
-    host_mode_info_for_entry(e, &mi);
+    host_mode_info_for_entry_ctx(h, e, &mi);
     if (mi.valid) {
+      /* keep mode metadata host-aware for outline overrides */
       snprintf(r->mode_key, sizeof(r->mode_key), "%s", mi.mode_key);
       snprintf(r->lang, sizeof(r->lang), "%s", mi.lang);
       snprintf(r->icon_name, sizeof(r->icon_name), "%s", mi.icon_name);
@@ -8141,7 +8143,7 @@ static int host_buffers_collect(Host *h, HostBuffersRow *rows, int max,
     if (!id || !id[0])
       continue;
     e = service_view_find_entry(v, id);
-    host_buffers_fill_row(e, id, &row, i);
+    host_buffers_fill_row(h, e, id, &row, i);
     if (h->buflist.prompt_mode && v->focus && strcmp(id, v->focus) == 0) {
       if (host_buffers_row_matches(&row, h->buflist.filter)) {
         focus_row = row;
@@ -12237,7 +12239,7 @@ static int host_describe_gather(Host *h, HostDescribeTarget *t) {
       const char *path = "";
       int compile;
 
-      host_mode_info_for_entry(e, &t->mi);
+      host_mode_info_for_entry_ctx(h, e, &t->mi);
       t->var_modified = e->modified ? 1 : 0;
       snprintf(t->var_surface, sizeof(t->var_surface), "%s",
                e->surface ? e->surface : (e->kind ? e->kind : ""));
@@ -12316,8 +12318,8 @@ static int host_describe_gather(Host *h, HostDescribeTarget *t) {
     if (v->n_panes == 0 && v->has_buffer) {
       const char *name = v->buffer_name ? v->buffer_name : "";
 
-      host_mode_from_syntax(host_view_buffer_syntax_language(v), "editable",
-                            v->modified ? 1 : 0, &t->mi);
+      host_mode_from_syntax(host_view_buffer_effective_language(h, v),
+                            "editable", v->modified ? 1 : 0, &t->mi);
       host_buffers_copy_safe(t->name, sizeof(t->name),
                              host_buffers_basename(name));
       host_buffers_copy_safe(t->file, sizeof(t->file), name);
@@ -12341,7 +12343,7 @@ static int host_describe_gather(Host *h, HostDescribeTarget *t) {
     int col = 0;
 
     name = name ? name : "";
-    host_mode_from_syntax(host_core_syntax_language(h), "core",
+    host_mode_from_syntax(host_core_effective_language(h), "core",
                           slice_current_modified(h->core) ? 1 : 0, &t->mi);
     host_buffers_copy_safe(t->name, sizeof(t->name),
                            host_buffers_basename(name));

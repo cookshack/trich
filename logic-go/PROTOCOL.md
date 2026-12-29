@@ -452,7 +452,7 @@ events are applied before serving on a fresh (non-restore) service (so a
 fixture-driven service starts at the fixture's mutation count); on a restored
 service replay is asynchronous after the restored `seq` and events advance it.
 `restore-save`, `subscribe`, `state`/`view`, `hello`, `lifecycle status`,
-symbol queries (`symbol-at-point`, `definition`, `references`, `workspace-symbol`,
+`outline`, symbol queries (`symbol-at-point`, `definition`, `references`, `workspace-symbol`,
 `symbol-cancel`, cancelled/timed-out/ambiguous/failed opens), `docker`
 (list/details/cancel and deferred stop; all no-mutation), and reserved probes do not change `seq`. Failed ops, `base_seq` conflicts,
 unauthorized ops (`capability_denied`), read-only view rejections,
@@ -482,6 +482,7 @@ to `edit`). A stdio connection keeps M3-T1 strict role behavior: requested
 | `apply` `["inject","shell",...]` / `["inject","lsp",...]` | denied | denied | denied (default-deny; no shell/LSP/clipboard capability exists) |
 | `open-file`, `focus`, `tab`, `pane`, `history`, `view-scroll` | denied | yes | yes |
 | `open-dir`, `dir` (listing operations), `goto-home`, `goto-definition`, `symbol-at-point`, `definition`, `references`, `workspace-symbol`, `symbol-cancel` | denied | yes | yes |
+| `outline` (read-only Outline heading/fold-service query) | yes | yes | yes |
 | `man`, `man-cancel` (bounded man page read/cancel) | yes | yes | yes |
 | `vc`, `vc-cancel` (bounded async read-only Git read/cancel; mutating actions denied/unsupported with `no_mutation:true`) | yes | yes | yes |
 | `code-prompt`, `code-steer`, `code-interrupt`, `code-permission`, `code-question`, `code-session`, `code-row`, `code-config`, `attention` | denied | yes | yes |
@@ -642,7 +643,7 @@ Success response:
                  "roles","lifecycle","quit","layout","surfaces",
                  "external-stream","listing","semantic-ops","opencode-adapter",
                  "code-config","restore","attention","dir-watch","view-window-v1",
-                 "view-only-events","view-range","view-point","man","vc","vc-cancel",
+                 "view-only-events","view-range","view-point","outline","man","vc","vc-cancel",
                  "symbol-navigation","builtin-buffers","docker","apt"],
  "denied_capabilities":["shell","lsp","clipboard"],
  "docker_access":{"granted":false,"actions":["list","details","cancel"],
@@ -845,6 +846,7 @@ for a future omnisearch queue are specified in
 | `view` | read-only | no | — | Return structured `view` snapshot only (windowed if v2 negotiated). |
 | `view-range` | read-only | no | optional target (`view`/`session`/`path`/`dir`; default focused/current), `start_line?` (0-based, default 0), `count?` (default 64, capped 256) | Bounded explicit nonvisible line range for windowed hosts: returns `{ok,view_id,kind,title,start_line,lines,line_count,content_revision,limits,truncated?,truncated_lines?,truncated_window?}` with the same 256KiB/4KiB display caps; allows read-only. Shell/compile output ranges reflect the current editable output text (including user edits) via the output line cache. |
 | `view-point` | read-only | no | optional target (`view`/`session`/`path`/`dir`; default focused/current), `line` (required 0-based global line, non-negative int 0..1073741824), `col?` (0-based display cell, non-negative int 0..1073741824, default 0) | Read-only click mapping for editable views and editable shell/compile output views (legacy or windowed): returns `{ok,view_id,line,col,offset,line_start,line_end,line_count,content_revision}` with exact host `offset_for_text`/`expand_line` display-cell semantics (8-column tab stops; click inside a tab stays before the tab unless `col` reaches the tab end; control/C0 and each UTF-8 rune/lead step including invalid bytes = 1 cell; past EOL clamps to `line_end`; past EOF clamps to `len(text)` matching `offset_for_text` and reports the last line). Uses the line index/`lineSlice` O(log N + line bytes) with no full-text copy/scan; never increments `seq`, mutates state/files, or publishes an event. External/listing/Markdown/builtin/processes targets return `read_only_view` with view metadata (`view_id`/`kind`/`op`/`editable:false`); missing/negative/overflow/absurd (>1073741824) params return `invalid_request`; allows read-only. Output view-point works for read-only roles and reports the transient output buffer offsets. |
+| `outline` | read-only | no | optional target (`view`/`session`/`path`/`dir`; default focused/current), optional `action` (`foldable` default/only), optional `line` (0-based global line; default current point line for editable view) | Read-only Bred `ext/outline` fold-service query for an editable view (legacy or windowed): heading lines match `^(\*+)\s` (JS whitespace); a heading folds when one or more following lines occur before the next same/shallower heading (the trailing empty line from a final newline is not content). Returns `{ok,view_id,line,heading_level,foldable,line_count,content_revision}` plus, when foldable, `from_line`/`from_offset`/`to_line`/`to_offset` (heading line end through last included line end; native byte offsets, matching Bred `{from,to}` for ASCII; line numbers match Bred). `heading_level` is 0 for non-headings and still reported for unfoldable headings. Missing/negative/non-int/out-of-range `line` or unsupported `action` returns `invalid_request` (`no_mutation:true`, `line_count` for out-of-range); non-editable views return `read_only_view` metadata; allowed for read-only roles; never bumps `seq`, mutates state/files, or publishes events. |
 | `man` | read-only | no | `page` (safe lowercase token string), optional `section` (1..9 with optional lowercase suffix, string or int), optional `timeout_ms` (1..30000, default 5000) | Bounded async read-only system man page render via `man -w`/`man -Tutf8 -P cat` (separate args, no shell): returns structured plain text/lines/title/section/path/sections/links plus caps/status flags (`ok:true` for ok/timed_out/cancelled); structured `invalid_request`/`not_found`/`man_ambiguous`/`man_failed` errors; never bumps `seq`, publishes events, mutates buffers/views, or persists to restore. |
 | `man-cancel` | read-only | no | optional `man_id` (assigned `man-N`) or `request_id` (original request id, string or number); neither cancels all in-flight reads for this client | Cancel matching running `man` reads owned by the calling client; responds `{ok,cancelled,cancelled_count,man_ids}`; unknown explicit target returns `not_found`; the cancelled read still receives one `ok:true` response with `cancelled:true,status:"cancelled"`. |
 | `docker` | edit (host-window `docker` capability) | no (read-only; stop deferred) | `action?` (`list` default, `details`, `stop`, `cancel`), `container?`/`container_id?` (strict 1..64 byte `[A-Za-z0-9][A-Za-z0-9_.-]*` ref for details/stop), `timeout_ms?` (1..30000, default 5000), `docker_id?`/`request_id?` for cancel | Additive host-window-only bounded Docker container service backend for Bred Containers/Details (companion host UI todo 136). List uses exact `ps --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}'`; details uses `ps --no-trunc --filter id=<ref> --format` seven Bred fields; stop validates ref then always returns deferred `capability_denied` (`capability:"docker-stop"`, `policy:"deferred"`, `reason:"owner_approval_required"`, `no_mutation:true`, no runtime invocation/mutation) pending owner approval; cancel kills matching running runtime process groups. No shell/no user args/formats/filters; filtered non-secret env; stdout 256 KiB/stderr 8 KiB never returned, rows <=256, columns sanitized/redacted/bounded; reuses `--opencode-runtime-kind auto|docker|podman`; structured `invalid_request`/`invalid_container`/`not_found`/`capability_denied`/`runtime_unavailable`/`docker_unavailable`/`event_failed`; async off-loop max 4 jobs; no `seq` bump/events/views/restore/state mutation; never logs/returns container rows/secrets/env/raw stderr. See "Docker container service backend (`docker`, additive todo 135)" below. |
@@ -1965,6 +1967,20 @@ selection/actions/scroll/viewport` and kind-specific fields (`buffer`, `point`,
   `invalid_request`. It uses `lineStarts`/`lineSlice` O(log N + line bytes),
   never copies/scans full text, never increments `seq`, mutates state/files,
   or publishes subscriber events, and is allowed for `read-only` clients.
+- `outline` (Bred `ext/outline` equivalent) exposes the pure Outline fold
+  service without host folding UI: target resolution mirrors `view-range`
+  (default focused editable view); `line` defaults to the buffer point line;
+  heading detection and range boundaries follow Bred
+  `ext/outline/outline-fold.mjs` exactly (one or more `*` followed by JS
+  whitespace; deeper headings included; same/shallower stops; trailing final
+  empty line excluded; no foldable range when no body lines). Range offsets are
+  native byte offsets (ASCII equals Bred's UTF-16 offsets; line numbers match
+  Bred for all UTF-8). It is a pure read query: no `seq` bump, no view/file
+  mutation, no event/publish, no restore persistence; non-editable targets
+  return `read_only_view`, and malformed/out-of-range requests return
+  `invalid_request` with no mutation. Host command `outline foldable` (service
+  editable surfaces) consumes this op at point and logs `outline_fold` plus a
+  `Foldable: lines A-B`/`Heading (no body)`/`Not a heading` echo.
 
 ### Lazy canonical snapshots and view-only events
 

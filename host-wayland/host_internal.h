@@ -742,7 +742,8 @@ typedef enum {
   SYN_LANG_MAKE,
   SYN_LANG_CMAKE,
   SYN_LANG_CSS,
-  SYN_LANG_MIXED
+  SYN_LANG_MIXED,
+  SYN_LANG_OUTLINE
 } SyntaxLang;
 
 
@@ -1335,6 +1336,14 @@ typedef struct {
   int whole_words;
   int word_around_cursor;
 } HostOccurrenceOptions;
+
+/* Bred ext/outline native Outline mode: window-only per-buffer override for
+ * `outline mode` (bounded; never persisted or restored). */
+#define HOST_OUTLINE_OVERRIDE_MAX 32
+typedef struct {
+  char key[HOST_RULER_KEY_CAP];
+  int enabled;
+} HostOutlineOverride;
 
 typedef struct {
   int active;
@@ -2703,6 +2712,9 @@ struct Host {
   /* Window-only per-buffer core.highlight.occurrences.enabled overrides. */
   HostOccurrenceOverride occurrence_overrides[HOST_OCCURRENCE_OVERRIDE_MAX];
   int occurrence_override_count;
+  /* Window-only per-buffer Outline mode overrides (`outline mode`). */
+  HostOutlineOverride outline_overrides[HOST_OUTLINE_OVERRIDE_MAX];
+  int outline_override_count;
   /* Window-owned Assist sidebar visibility/width/geometry + cached summary. */
   HostAssist assist;
   /* Pane-local normal host special view + Buffers list/describe state
@@ -3625,16 +3637,33 @@ SyntaxLang syntax_detect_effective(const char *name, const char *alt,
 SyntaxLang host_entry_syntax_language(const ServiceViewEntry *e);
 SyntaxLang host_view_buffer_syntax_language(const ServiceView *v);
 SyntaxLang host_core_syntax_language(Host *h);
+SyntaxLang host_entry_effective_language(const Host *h,
+                                         const ServiceViewEntry *e);
+SyntaxLang host_view_buffer_effective_language(const Host *h,
+                                               const ServiceView *v);
+SyntaxLang host_core_effective_language(Host *h);
+int host_outline_override_get(const Host *h, const char *key);
+int host_outline_heading_class(const char *line, size_t len);
+int host_outline_line_color(const Host *h, const char *line, size_t len,
+                            HostColor *out);
 void host_mode_from_syntax(SyntaxLang lang, const char *surface,
                                   int modified, HostModeInfo *mi);
 void host_mode_info_for_entry(const ServiceViewEntry *e,
                                      HostModeInfo *mi);
+void host_mode_info_for_entry_ctx(const Host *h,
+                                  const ServiceViewEntry *e,
+                                  HostModeInfo *mi);
 int host_mode_info_current(Host *h, HostModeInfo *mi,
                                   const ServiceViewEntry **out_entry,
                                   const ServicePane **out_pane);
 int host_mode_info_for_service_pane(const ServiceView *v,
                                     const ServicePane *p,
                                     HostModeInfo *mi, int *out_focused);
+int host_mode_info_for_service_pane_with_host(const Host *h,
+                                              const ServiceView *v,
+                                              const ServicePane *p,
+                                              HostModeInfo *mi,
+                                              int *out_focused);
 int host_pane_base_rows(const ServicePane *p);
 int host_pane_is_dir(const Host *h, const ServicePane *p);
 int host_pane_is_processes(const Host *h, const ServicePane *p);
@@ -3721,6 +3750,13 @@ void host_icon_font_free(Host *h);
 void syntax_fetch_line(Host *h, const char *doc, SyntaxLang lang,
                               int line_no, const char *src, size_t len,
                               const SyntaxSpan **out_spans, int *out_n);
+void draw_expanded_line_colored(Host *h, ShmBuffer *b, const char *src,
+                                size_t len, double pen_x, double baseline,
+                                int clip_x0, int clip_y0, int clip_x1,
+                                int clip_y1, int is_buffer,
+                                const SyntaxSpan *spans, int n_spans,
+                                int ts_classes, int scroll_cells,
+                                HostColor base_color);
 void draw_expanded_line(Host *h, ShmBuffer *b, const char *src,
                                size_t len, double pen_x, double baseline,
                                int clip_x0, int clip_y0, int clip_x1,

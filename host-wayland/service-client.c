@@ -2814,6 +2814,9 @@ struct ServiceClient {
   /* M7-T23 view-point response offset. */
   int last_offset;
   int last_has_offset;
+  /* Bred ext/outline fold-service response. */
+  int last_has_outline;
+  ServiceOutlineFold last_outline;
   /* M7-T22 bounded view-range responses/cache. */
   ServiceRange last_range;
   char *last_range_id;
@@ -3070,6 +3073,8 @@ static void service_client_reset(ServiceClient *c) {
   c->apt_access_granted = 0;
   c->last_offset = 0;
   c->last_has_offset = 0;
+  c->last_has_outline = 0;
+  memset(&c->last_outline, 0, sizeof(c->last_outline));
   memset(&c->last_error_nav, 0, sizeof(c->last_error_nav));
   service_range_free(&c->last_range);
   free(c->last_range_id);
@@ -4914,6 +4919,29 @@ static void sc_process_line(ServiceClient *c, const char *line) {
         c->last_has_offset = 0;
       }
     }
+    {
+      const JVal *fb = jget(root, "foldable");
+      const JVal *hl = jget(root, "heading_level");
+
+      if (fb && fb->kind == J_BOOL && hl && hl->kind == J_NUM) {
+        c->last_has_outline = 1;
+        memset(&c->last_outline, 0, sizeof(c->last_outline));
+        c->last_outline.line = (int)jint(root, "line", 0);
+        c->last_outline.heading_level = (int)hl->inum;
+        c->last_outline.foldable = fb->b ? 1 : 0;
+        c->last_outline.line_count = (int)jint(root, "line_count", 0);
+        c->last_outline.content_revision =
+            (int)jint(root, "content_revision", 0);
+        c->last_outline.from_line = (int)jint(root, "from_line", -1);
+        c->last_outline.from_offset = (int)jint(root, "from_offset", -1);
+        c->last_outline.to_line = (int)jint(root, "to_line", -1);
+        c->last_outline.to_offset = (int)jint(root, "to_offset", -1);
+      }
+      else {
+        c->last_has_outline = 0;
+        memset(&c->last_outline, 0, sizeof(c->last_outline));
+      }
+    }
     free(c->last_range_id);
     c->last_range_id = xstrdup0(idstr);
     service_range_free(&c->last_range);
@@ -6513,6 +6541,73 @@ int service_client_view_point(ServiceClient *c, const char *view_id, int line,
     return -1;
   }
   *offset_out = c->last_offset;
+  return 0;
+}
+
+int service_client_outline_foldable(ServiceClient *c, const char *view_id,
+                                    int line, ServiceOutlineFold *out,
+                                    char *errbuf, size_t errcap) {
+  StrBuf b;
+  char idbuf[64];
+  int id;
+
+  if (!c || !out) {
+    snprintf(errbuf, errcap, "invalid outline request");
+    return -1;
+  }
+  id = service_client_next_id(c);
+  snprintf(idbuf, sizeof(idbuf), "w%d", id);
+  memset(&b, 0, sizeof(b));
+  if (sb_puts(&b, "{\"v\":1,\"id\":\"") != 0 ||
+      sb_puts(&b, idbuf) != 0 ||
+      sb_puts(&b, "\",\"op\":\"outline\",\"action\":\"foldable\","
+                  "\"source\":\"window\",\"actor\":\"window\"") != 0) {
+    free(b.data);
+    snprintf(errbuf, errcap, "out of memory");
+    return -1;
+  }
+  if (view_id && view_id[0]) {
+    if (sb_puts(&b, ",\"view\":") != 0 ||
+        sb_json_string(&b, view_id) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (line >= 0) {
+    char nbuf[64];
+
+    snprintf(nbuf, sizeof(nbuf), "%d", line);
+    if (sb_puts(&b, ",\"line\":") != 0 || sb_puts(&b, nbuf) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (sb_puts(&b, "}") != 0) {
+    free(b.data);
+    snprintf(errbuf, errcap, "out of memory");
+    return -1;
+  }
+  if (service_client_send_request(c, b.data) != 0) {
+    free(b.data);
+    snprintf(errbuf, errcap, "cannot send outline query");
+    return -1;
+  }
+  free(b.data);
+  if (wait_response_id(c, idbuf, SERVICE_CLIENT_WAIT_MS, errbuf, errcap) != 0)
+    return -1;
+  if (!c->last_response_ok) {
+    snprintf(errbuf, errcap, "%s: %s",
+             c->last_code && c->last_code[0] ? c->last_code : "error",
+             c->last_error && c->last_error[0] ? c->last_error : "rejected");
+    return -1;
+  }
+  if (!c->last_has_outline) {
+    snprintf(errbuf, errcap, "outline response has no foldable result");
+    return -1;
+  }
+  *out = c->last_outline;
   return 0;
 }
 

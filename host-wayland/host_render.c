@@ -3453,6 +3453,8 @@ static SyntaxLang syntax_lang_from_name(const char *name) {
     return SYN_LANG_CMAKE;
   if (strcmp(ext, ".css") == 0)
     return SYN_LANG_CSS;
+  if (strcmp(ext, ".outline") == 0)
+    return SYN_LANG_OUTLINE;
   return SYN_LANG_PLAIN;
 }
 
@@ -3579,6 +3581,8 @@ static SyntaxLang host_mode_from_registry_key(const char *key) {
     return SYN_LANG_CMAKE;
   if (strcmp(key, "css") == 0)
     return SYN_LANG_CSS;
+  if (strcmp(key, "outline") == 0)
+    return SYN_LANG_OUTLINE;
   return SYN_LANG_PLAIN;
 }
 
@@ -3728,6 +3732,152 @@ SyntaxLang host_core_syntax_language(Host *h) {
   return syntax_detect_effective(name, NULL, text, len);
 }
 
+/* ---------- Bred ext/outline native Outline mode ----------
+ * Heading decorators mirror ext/outline/outline.mjs (line colors by star
+ * run length): 6+ -> syntax5/orange (SYN_FUNCTION), 4 -> syntax4/yellow
+ * (SYN_CONSTANT), 3 -> syntax0/green (SYN_STRING), 2 -> syntax1/cyan
+ * (SYN_KEYWORD), 1 -> syntax3/violet (SYN_NUMBER). Bred has no 5-star
+ * decorator regex, so 5-star headings keep the default text color (exact
+ * oracle parity, pinned by tests). */
+int host_outline_override_get(const Host *h, const char *key) {
+  int i;
+
+  if (!h || !key || !key[0])
+    return -1;
+  for (i = 0; i < h->outline_override_count &&
+              i < HOST_OUTLINE_OVERRIDE_MAX; i++) {
+    if (strcmp(h->outline_overrides[i].key, key) == 0)
+      return h->outline_overrides[i].enabled ? 1 : 0;
+  }
+  return -1;
+}
+
+static int host_outline_js_space(const char *line, size_t len, size_t pos) {
+  unsigned char c;
+  unsigned char a;
+  unsigned char b;
+
+  if (!line || pos >= len)
+    return 0;
+  c = (unsigned char)line[pos];
+  if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' ||
+      c == '\v')
+    return 1;
+  if (c == 0xc2 && pos + 1 < len && (unsigned char)line[pos + 1] == 0xa0)
+    return 1;
+  if (c == 0xe1 && pos + 2 < len && (unsigned char)line[pos + 1] == 0x9a &&
+      (unsigned char)line[pos + 2] == 0x80)
+    return 1;
+  if (c == 0xe2 && pos + 2 < len) {
+    a = (unsigned char)line[pos + 1];
+    b = (unsigned char)line[pos + 2];
+    if (a == 0x80 && ((b >= 0x80 && b <= 0x8a) || b == 0xa8 || b == 0xa9 ||
+                      b == 0xaf))
+      return 1;
+    if (a == 0x81 && b == 0x9f)
+      return 1;
+  }
+  if (c == 0xe3 && pos + 2 < len && (unsigned char)line[pos + 1] == 0x80 &&
+      (unsigned char)line[pos + 2] == 0x80)
+    return 1;
+  if (c == 0xef && pos + 2 < len && (unsigned char)line[pos + 1] == 0xbb &&
+      (unsigned char)line[pos + 2] == 0xbf)
+    return 1;
+  return 0;
+}
+
+int host_outline_heading_class(const char *line, size_t len) {
+  size_t stars = 0;
+
+  if (!line)
+    return -1;
+  while (stars < len && line[stars] == '*')
+    stars++;
+  if (stars == 0)
+    return -1;
+  if (stars >= 6)
+    return SYN_FUNCTION;
+  if (stars == 5)
+    return -1;
+  if (!host_outline_js_space(line, len, stars))
+    return -1;
+  switch (stars) {
+  case 4:
+    return SYN_CONSTANT;
+  case 3:
+    return SYN_STRING;
+  case 2:
+    return SYN_KEYWORD;
+  case 1:
+    return SYN_NUMBER;
+  default:
+    return -1;
+  }
+}
+
+int host_outline_line_color(const Host *h, const char *line, size_t len,
+                            HostColor *out) {
+  int cls = host_outline_heading_class(line, len);
+
+  if (cls < 0 || cls >= SYN_CLASS_COUNT)
+    return 0;
+  if (out)
+    *out = syntax_class_color(h, cls);
+  return 1;
+}
+
+SyntaxLang host_entry_effective_language(const Host *h,
+                                         const ServiceViewEntry *e) {
+  SyntaxLang base = host_entry_syntax_language(e);
+  char key[HOST_RULER_KEY_CAP];
+  int ov;
+
+  if (!h || !e || !host_entry_is_editable(e) || !e->id || !e->id[0])
+    return base;
+  snprintf(key, sizeof(key), "svc:%s", e->id);
+  ov = host_outline_override_get(h, key);
+  if (ov == 1)
+    return SYN_LANG_OUTLINE;
+  if (ov == 0 && base == SYN_LANG_OUTLINE)
+    return SYN_LANG_PLAIN;
+  return base;
+}
+
+SyntaxLang host_view_buffer_effective_language(const Host *h,
+                                               const ServiceView *v) {
+  SyntaxLang base = host_view_buffer_syntax_language(v);
+  char key[HOST_RULER_KEY_CAP];
+  int ov;
+
+  if (!h || !v || !v->buffer_name || !v->buffer_name[0])
+    return base;
+  snprintf(key, sizeof(key), "svc:%s", v->buffer_name);
+  ov = host_outline_override_get(h, key);
+  if (ov == 1)
+    return SYN_LANG_OUTLINE;
+  if (ov == 0 && base == SYN_LANG_OUTLINE)
+    return SYN_LANG_PLAIN;
+  return base;
+}
+
+SyntaxLang host_core_effective_language(Host *h) {
+  SyntaxLang base = host_core_syntax_language(h);
+  const char *name;
+  char key[HOST_RULER_KEY_CAP];
+  int ov;
+
+  if (!h || !h->core || slice_current_index(h->core) < 0)
+    return base;
+  name = slice_current_name(h->core);
+  snprintf(key, sizeof(key), "core:%s", name ? name : "");
+  ov = host_outline_override_get(h, key);
+  if (ov == 1)
+    return SYN_LANG_OUTLINE;
+  if (ov == 0 && base == SYN_LANG_OUTLINE)
+    return SYN_LANG_PLAIN;
+  return base;
+}
+
 
 static const char *syntax_lang_name(int lang) {
   switch (lang) {
@@ -3763,6 +3913,8 @@ static const char *syntax_lang_name(int lang) {
     return "css";
   case SYN_LANG_MIXED:
     return "mixed";
+  case SYN_LANG_OUTLINE:
+    return "outline";
   default:
     return "plain";
   }
@@ -3855,6 +4007,10 @@ void host_mode_from_syntax(SyntaxLang lang, const char *surface,
     host_mode_set(mi, surface, "mixed", "Mixed", langname, "text",
                   HOST_MODE_ICON_TEXT, "");
     break;
+  case SYN_LANG_OUTLINE:
+    host_mode_set(mi, surface, "outline", "Outline", langname, "letter-o",
+                  HOST_MODE_ICON_BADGE, "O");
+    break;
   case SYN_LANG_PLAIN:
   default:
     host_mode_set(mi, surface, "text", "Text", langname, "text",
@@ -3936,8 +4092,9 @@ static void host_output_fill_status(const ServiceViewEntry *e,
 }
 
 
-void host_mode_info_for_entry(const ServiceViewEntry *e,
-                                     HostModeInfo *mi) {
+void host_mode_info_for_entry_ctx(const Host *h,
+                                  const ServiceViewEntry *e,
+                                  HostModeInfo *mi) {
   if (!mi)
     return;
   memset(mi, 0, sizeof(*mi));
@@ -4068,12 +4225,17 @@ void host_mode_info_for_entry(const ServiceViewEntry *e,
     }
   }
   if (host_entry_is_editable(e)) {
-    host_mode_from_syntax(host_entry_syntax_language(e),
+    host_mode_from_syntax(host_entry_effective_language(h, e),
                           "editable", e->modified ? 1 : 0, mi);
     return;
   }
   host_mode_set(mi, e->surface ? e->surface : "view", "view", "View", "",
                 "text", HOST_MODE_ICON_TEXT, "");
+}
+
+void host_mode_info_for_entry(const ServiceViewEntry *e,
+                                     HostModeInfo *mi) {
+  host_mode_info_for_entry_ctx(NULL, e, mi);
 }
 
 
@@ -4100,10 +4262,10 @@ int host_mode_info_current(Host *h, HostModeInfo *mi,
     p = service_active_pane(v);
     e = service_active_entry(v);
     if (e) {
-      host_mode_info_for_entry(e, mi);
+      host_mode_info_for_entry_ctx(h, e, mi);
     }
     else if (v->n_panes == 0 && v->has_buffer) {
-      host_mode_from_syntax(host_view_buffer_syntax_language(v),
+      host_mode_from_syntax(host_view_buffer_effective_language(h, v),
                             "editable", v->modified ? 1 : 0, mi);
     }
     else
@@ -4122,7 +4284,7 @@ int host_mode_info_current(Host *h, HostModeInfo *mi,
   if (h->core && slice_current_index(h->core) >= 0) {
     int modified = slice_current_modified(h->core) ? 1 : 0;
 
-    host_mode_from_syntax(host_core_syntax_language(h), "core",
+    host_mode_from_syntax(host_core_effective_language(h), "core",
                           modified, mi);
     return 1;
   }
@@ -4130,10 +4292,11 @@ int host_mode_info_current(Host *h, HostModeInfo *mi,
 }
 
 
-int host_mode_info_for_service_pane(const ServiceView *v,
-                                          const ServicePane *p,
-                                          HostModeInfo *mi,
-                                          int *out_focused) {
+int host_mode_info_for_service_pane_with_host(const Host *h,
+                                              const ServiceView *v,
+                                              const ServicePane *p,
+                                              HostModeInfo *mi,
+                                              int *out_focused) {
   const ServiceViewEntry *e;
 
   if (out_focused)
@@ -4147,15 +4310,22 @@ int host_mode_info_for_service_pane(const ServiceView *v,
                    strcmp(p->id, v->active_pane) == 0 ? 1 : 0;
   e = p->view ? service_view_find_entry(v, p->view) : NULL;
   if (e) {
-    host_mode_info_for_entry(e, mi);
+    host_mode_info_for_entry_ctx(h, e, mi);
     return mi && mi->valid ? 1 : 0;
   }
   if (v->n_panes == 0 && v->has_buffer) {
-    host_mode_from_syntax(host_view_buffer_syntax_language(v),
+    host_mode_from_syntax(host_view_buffer_effective_language(h, v),
                           "editable", v->modified ? 1 : 0, mi);
     return mi && mi->valid ? 1 : 0;
   }
   return 0;
+}
+
+int host_mode_info_for_service_pane(const ServiceView *v,
+                                    const ServicePane *p,
+                                    HostModeInfo *mi, int *out_focused) {
+  return host_mode_info_for_service_pane_with_host(NULL, v, p, mi,
+                                                   out_focused);
 }
 
 
@@ -4213,7 +4383,8 @@ static int host_mode_info_for_service_pane_ctx(const Host *h,
                                                const ServicePane *p,
                                                HostModeInfo *mi,
                                                int *out_focused) {
-  int ok = host_mode_info_for_service_pane(v, p, mi, out_focused);
+  int ok = host_mode_info_for_service_pane_with_host(h, v, p, mi,
+                                                     out_focused);
   int focused = 0;
 
   if (!h || !v || !p)
@@ -9010,7 +9181,7 @@ static void expanded_cell_slice(const char *s, size_t len, int start_cells,
 }
 
 
-static void draw_expanded_line_colored(Host *h, ShmBuffer *b,
+void draw_expanded_line_colored(Host *h, ShmBuffer *b,
                                        const char *src, size_t len,
                                        double pen_x, double baseline,
                                        int clip_x0, int clip_y0, int clip_x1,
@@ -9980,7 +10151,7 @@ static void host_ts_prepare(Host *h) {
     name = (ae->buffer_name && ae->buffer_name[0]) ? ae->buffer_name
                                                     : "";
     title = ae->title ? ae->title : "";
-    lex_lang = host_entry_syntax_language(ae);
+    lex_lang = host_entry_effective_language(h, ae);
     lang = host_ts_bridge_lang(lex_lang);
     if (!host_ts_lang_allowed(lex_lang))
       return;
@@ -10134,7 +10305,7 @@ static void host_ts_prepare(Host *h) {
     if (!h->core || slice_current_index(h->core) < 0)
       return;
     name = slice_current_name(h->core);
-    lex_lang = host_core_syntax_language(h);
+    lex_lang = host_core_effective_language(h);
     lang = host_ts_bridge_lang(lex_lang);
     if (!host_ts_lang_allowed(lex_lang))
       return;
@@ -15503,7 +15674,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
 
         snprintf(doc, sizeof(doc), "src:%s", key);
         (void)nm;
-        src_lang = host_entry_syntax_language(ae);
+        src_lang = host_entry_effective_language(h, ae);
       }
       if (h->windowed_on && ae) {
         size_t used = strlen(doc);
@@ -15542,6 +15713,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         int n_spans = 0;
         SyntaxSpan apt_span;
         double baseline;
+        HostColor outline_fg = pal->text_primary;
+        int outline_colored = 0;
         const ServiceRow *dir_row = NULL;
         const ServiceListingEntry *dir_entry = NULL;
         const ServiceRow *code_row = NULL;
@@ -15771,6 +15944,10 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
               n_spans = 1;
             }
           }
+          if (!is_dir && !is_output && !is_code &&
+              src_lang == SYN_LANG_OUTLINE)
+            outline_colored = host_outline_line_color(h, line_text, line_len,
+                                                      &outline_fg);
           baseline =
               (double)(body_y0 + r * h->line_h) + (double)h->ascent_px;
           if (is_dir && dir_row)
@@ -15811,6 +15988,12 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                        body_y0, text_x1, content_bottom, 1,
                                        spans, n_spans, ts_line, code_scroll_x,
                                        pal->text_primary);
+          else if (outline_colored)
+            draw_expanded_line_colored(h, b, line_text, line_len,
+                                       (double)text_x0, baseline, text_x0,
+                                       body_y0, text_x1, content_bottom, 1,
+                                       spans, n_spans, ts_line, code_scroll_x,
+                                       outline_fg);
           else
             draw_expanded_line(h, b, line_text, line_len, (double)text_x0,
                                baseline, text_x0, body_y0, text_x1,
@@ -18046,7 +18229,7 @@ static void host_log_modeline(Host *h) {
       dirtext[0] = '\0';
       memset(&mi, 0, sizeof(mi));
       if (!host_utility_mode_info(h, NULL, &mi))
-        host_mode_from_syntax(host_view_buffer_syntax_language(v),
+        host_mode_from_syntax(host_view_buffer_effective_language(h, v),
                               "service", v->modified ? 1 : 0, &mi);
       vbuf[0] = '\0';
       if (v->buffer_name)
@@ -18562,6 +18745,12 @@ static uint64_t host_ruler_overrides_hash(uint64_t ph, const Host *h) {
   for (i = 0; i < h->ruler_override_count && i < HOST_RULER_OVERRIDE_MAX; i++) {
     ph = host_visual_hash_str(ph, h->ruler_overrides[i].key);
     ph = host_visual_hash_i64(ph, h->ruler_overrides[i].enabled);
+  }
+  ph = host_visual_hash_i64(ph, h->outline_override_count);
+  for (i = 0; i < h->outline_override_count &&
+              i < HOST_OUTLINE_OVERRIDE_MAX; i++) {
+    ph = host_visual_hash_str(ph, h->outline_overrides[i].key);
+    ph = host_visual_hash_i64(ph, h->outline_overrides[i].enabled);
   }
   return ph;
 }

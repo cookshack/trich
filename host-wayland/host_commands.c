@@ -21,6 +21,7 @@ static int host_profile_binding_prefix_for_surface(const Host *h,
                                                    const char *surface);
 static int host_profile_binding_matches_surface(
     const HostProfileBinding *binding, const char *surface);
+static int host_editable_buffer_key(Host *h, char *out, size_t cap);
 
 
 
@@ -11268,6 +11269,109 @@ static HostCmdResult host_cmd_syntax(Host *h, const char *arg) {
 }
 
 
+/* Bred ext/outline `outline mode`: set Outline mode on the focused editable
+ * buffer (window-only per-buffer override; idempotent like Bred's Mode.add
+ * command). Outline heading colors and the fold service are native host/Go
+ * equivalents of ext/outline's line decorators and outlineFoldService. */
+static HostCmdResult host_cmd_outline_mode(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  char key[HOST_RULER_KEY_CAP];
+  int i;
+  int idx = -1;
+
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  if (!host_editable_buffer_key(h, key, sizeof(key))) {
+    printf("info outline_command action=set scope=buffer enabled=0 ok=0 "
+           "reason=not_editable no_mutation=1 source=%s\n", src);
+    fflush(stdout);
+    return HOST_CMD_CONTEXT;
+  }
+  for (i = 0; i < h->outline_override_count &&
+              i < HOST_OUTLINE_OVERRIDE_MAX; i++) {
+    if (strcmp(h->outline_overrides[i].key, key) == 0) {
+      idx = i;
+      break;
+    }
+  }
+  if (idx < 0) {
+    if (h->outline_override_count >= HOST_OUTLINE_OVERRIDE_MAX) {
+      for (i = 0; i + 1 < h->outline_override_count; i++)
+        h->outline_overrides[i] = h->outline_overrides[i + 1];
+      h->outline_override_count = HOST_OUTLINE_OVERRIDE_MAX - 1;
+    }
+    idx = h->outline_override_count++;
+    memset(&h->outline_overrides[idx], 0,
+           sizeof(h->outline_overrides[idx]));
+    snprintf(h->outline_overrides[idx].key,
+             sizeof(h->outline_overrides[idx].key), "%s", key);
+  }
+  h->outline_overrides[idx].enabled = 1;
+  printf("info outline_command action=set scope=buffer enabled=1 ok=1 "
+         "source=%s\n", src);
+  fflush(stdout);
+  h->redraw_needed = 1;
+  h->redraw_partial_ok = 0;
+  host_say(h, src, "Outline on");
+  return HOST_CMD_OK;
+}
+
+
+/* Native read-only Outline fold-service query at point (Bred
+ * outlineFoldService exposed through the service `outline` op). */
+static HostCmdResult host_cmd_outline_foldable(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  const ServiceView *v;
+  const ServiceViewEntry *ae;
+  ServiceOutlineFold out;
+  char errbuf[256];
+  char view_id[160];
+  char msg[96];
+  int line;
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  v = service_client_view(h->svc);
+  ae = service_active_entry(v);
+  if (!ae || !host_entry_is_editable(ae) || !ae->id || !ae->id[0]) {
+    printf("info outline_fold action=query ok=0 reason=not_editable "
+           "source=%s\n", src);
+    fflush(stdout);
+    return HOST_CMD_CONTEXT;
+  }
+  snprintf(view_id, sizeof(view_id), "%s", ae->id);
+  line = ae->point_line < 0 ? 0 : ae->point_line;
+  if (service_client_outline_foldable(h->svc, view_id, line, &out, errbuf,
+                                      sizeof(errbuf)) != 0) {
+    printf("info outline_fold action=query ok=0 reason=request_failed "
+           "source=%s\n", src);
+    fflush(stdout);
+    host_yell(h, src, "Outline fold query failed");
+    return HOST_CMD_FAILED;
+  }
+  printf("info outline_fold action=query ok=1 view=\"%s\" line=%d "
+         "heading_level=%d foldable=%d from_line=%d from_offset=%d "
+         "to_line=%d to_offset=%d line_count=%d content_revision=%d "
+         "source=%s\n",
+         view_id, out.line, out.heading_level, out.foldable, out.from_line,
+         out.from_offset, out.to_line, out.to_offset, out.line_count,
+         out.content_revision, src);
+  fflush(stdout);
+  if (out.foldable)
+    snprintf(msg, sizeof(msg), "Foldable: lines %d-%d", out.from_line + 1,
+             out.to_line + 1);
+  else if (out.heading_level > 0)
+    snprintf(msg, sizeof(msg), "%s", "Heading (no body)");
+  else
+    snprintf(msg, sizeof(msg), "%s", "Not a heading");
+  host_say(h, src, msg);
+  h->redraw_needed = 1;
+  return HOST_CMD_OK;
+}
+
+
 static HostCmdResult host_cmd_bury(Host *h, const char *arg) {
   (void)arg;
   if (!h->svc)
@@ -14824,6 +14928,11 @@ static const HostCommand host_commands[] = {
     HOST_CTX_BOTH, host_cmd_options_scope, "global", HOST_SURF_ALL },
   { "options profile", "Show options targeting the profile layer", "",
     HOST_CTX_BOTH, host_cmd_options_scope, "profile", HOST_SURF_ALL },
+  { "outline mode", "Enable Outline heading highlighting on this buffer",
+    "", HOST_CTX_BOTH, host_cmd_outline_mode, NULL,
+    (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
+  { "outline foldable", "Show Outline fold range at point", "",
+    HOST_CTX_SERVICE, host_cmd_outline_foldable, NULL, HOST_SURF_EDITABLE },
   { "pane close", "Close active pane", "C-x 0", HOST_CTX_SERVICE,
     host_cmd_pane_action, "close", HOST_SURF_ALL },
   { "paste", "Paste kill-ring/clipboard text at point", "C-y",
@@ -16809,7 +16918,7 @@ int host_modeline_icon_click(Host *h, const char *source) {
   if (!v || index < 0 || index >= v->n_panes)
     return 0;
   p = &v->panes[index];
-  ok = host_mode_info_for_service_pane(v, p, &mi, &focused);
+  ok = host_mode_info_for_service_pane_with_host(h, v, p, &mi, &focused);
   if (p->view) {
     const ServiceViewEntry *e = service_view_find_entry(v, p->view);
 

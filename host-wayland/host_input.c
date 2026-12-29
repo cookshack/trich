@@ -2239,8 +2239,8 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
     if (!v->has_buffer)
       return;
     name = v->buffer_name ? v->buffer_name : "";
-    lang = ae ? host_entry_syntax_language(ae)
-              : host_view_buffer_syntax_language(v);
+    lang = ae ? host_entry_effective_language(h, ae)
+              : host_view_buffer_effective_language(h, v);
     if (h->windowed_on && ae)
       snprintf(doc, sizeof(doc), "buf:%s|rev=%d", name,
                service_entry_content_revision(ae));
@@ -2325,6 +2325,8 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
         HostSearchBarLine is_line;
         int is_start = 0;
         int is_has_start = 0;
+        HostColor outline_fg = pal->text_primary;
+        int outline_colored = 0;
 
         memset(&is_line, 0, sizeof(is_line));
         if (!line) {
@@ -2387,10 +2389,21 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
           if (!ts_line)
             syntax_fetch_line(h, doc, lang, line_index, line, line_len, &spans,
                               &n_spans);
-          draw_expanded_line(h, b, line, line_len, (double)text_x0,
-                             baseline, text_x0, h->content_top, text_x1,
-                             h->status_top, 1, spans, n_spans, ts_line,
-                             h->scroll_left > 0 ? h->scroll_left : 0);
+          if (lang == SYN_LANG_OUTLINE)
+            outline_colored = host_outline_line_color(h, line, line_len,
+                                                      &outline_fg);
+          if (outline_colored)
+            draw_expanded_line_colored(h, b, line, line_len, (double)text_x0,
+                                       baseline, text_x0, h->content_top,
+                                       text_x1, h->status_top, 1, spans,
+                                       n_spans, ts_line,
+                                       h->scroll_left > 0 ? h->scroll_left : 0,
+                                       outline_fg);
+          else
+            draw_expanded_line(h, b, line, line_len, (double)text_x0,
+                               baseline, text_x0, h->content_top, text_x1,
+                               h->status_top, 1, spans, n_spans, ts_line,
+                               h->scroll_left > 0 ? h->scroll_left : 0);
         }
         if (search_bar_target && is_line.has_current)
           host_search_bar_draw_line_current_text(
@@ -2424,6 +2437,8 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
       HostSearchBarLine is_line;
       int is_start = 0;
       int is_has_start = 0;
+      HostColor outline_fg = pal->text_primary;
+      int outline_colored = 0;
 
       memset(&is_line, 0, sizeof(is_line));
       if (line_index < 0 || line_index >= v->n_visible)
@@ -2477,10 +2492,21 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
         if (!ts_line)
           syntax_fetch_line(h, doc, lang, line_index, line, line_len, &spans,
                             &n_spans);
-        draw_expanded_line(h, b, line, line_len, (double)text_x0,
-                           baseline, text_x0, h->content_top, text_x1,
-                           h->status_top, 1, spans, n_spans, ts_line,
-                           h->scroll_left > 0 ? h->scroll_left : 0);
+        if (lang == SYN_LANG_OUTLINE)
+          outline_colored = host_outline_line_color(h, line, line_len,
+                                                    &outline_fg);
+        if (outline_colored)
+          draw_expanded_line_colored(h, b, line, line_len, (double)text_x0,
+                                     baseline, text_x0, h->content_top,
+                                     text_x1, h->status_top, 1, spans,
+                                     n_spans, ts_line,
+                                     h->scroll_left > 0 ? h->scroll_left : 0,
+                                     outline_fg);
+        else
+          draw_expanded_line(h, b, line, line_len, (double)text_x0,
+                             baseline, text_x0, h->content_top, text_x1,
+                             h->status_top, 1, spans, n_spans, ts_line,
+                             h->scroll_left > 0 ? h->scroll_left : 0);
       }
       if (search_bar_target && is_line.has_current)
         host_search_bar_draw_line_current_text(
@@ -2507,7 +2533,7 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
     return;
   {
     const char *name = slice_current_name(h->core);
-    SyntaxLang lang = host_core_syntax_language(h);
+    SyntaxLang lang = host_core_effective_language(h);
     const char *text = slice_current_text(h->core);
     size_t len = strlen(text);
     int gutter_cols = host_core_gutter_cols(h);
@@ -2581,6 +2607,8 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
       double baseline = (double)row_y + (double)h->ascent_px;
       size_t line_len;
       HostSearchBarLine is_line;
+      HostColor outline_fg = pal->text_primary;
+      int outline_colored = 0;
 
       memset(&is_line, 0, sizeof(is_line));
       line_bounds(text, len, line_index, &start, &end);
@@ -2633,11 +2661,22 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
         if (!ts_line)
           syntax_fetch_line(h, doc, lang, line_index, text + start,
                             end - start, &spans, &n_spans);
-        draw_expanded_line(h, b, text + start, end - start,
-                           (double)text_x0, baseline, text_x0,
-                           h->content_top, text_x1, h->status_top,
-                           1, spans, n_spans, ts_line,
-                           h->scroll_left > 0 ? h->scroll_left : 0);
+        if (lang == SYN_LANG_OUTLINE)
+          outline_colored = host_outline_line_color(h, text + start, end - start,
+                                                    &outline_fg);
+        if (outline_colored)
+          draw_expanded_line_colored(h, b, text + start, end - start,
+                                     (double)text_x0, baseline, text_x0,
+                                     h->content_top, text_x1, h->status_top,
+                                     1, spans, n_spans, ts_line,
+                                     h->scroll_left > 0 ? h->scroll_left : 0,
+                                     outline_fg);
+        else
+          draw_expanded_line(h, b, text + start, end - start,
+                             (double)text_x0, baseline, text_x0,
+                             h->content_top, text_x1, h->status_top,
+                             1, spans, n_spans, ts_line,
+                             h->scroll_left > 0 ? h->scroll_left : 0);
       }
       if (search_bar_target && is_line.has_current)
         host_search_bar_draw_line_current_text(
@@ -9169,7 +9208,8 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
       char ml_view[160] = "-";
       char ml_pane[96] = "-";
       int focused = 0;
-      int ok = host_mode_info_for_service_pane(pv, sp, &ml_mi, &focused);
+      int ok = host_mode_info_for_service_pane_with_host(h, pv, sp, &ml_mi,
+                                                         &focused);
 
       if (sp->id)
         snprintf(ml_pane, sizeof(ml_pane), "%s", sp->id);
@@ -9355,7 +9395,7 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
                         strcmp(p->id, v->active_pane) == 0;
 
           if (ml_ae) {
-            host_mode_info_for_entry(ml_ae, &ml_mi);
+            host_mode_info_for_entry_ctx(h, ml_ae, &ml_mi);
             if (ml_ae->id)
               log_escape_text(ml_ae->id, ml_view, sizeof(ml_view));
           }
@@ -9412,7 +9452,7 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
                * for pane focus/no-op. */
               host_dir_header_click_request(h, dae, p, scroll_x, header_col,
                                             "pointer");
-              host_mode_info_for_entry(dae, &ml_mi);
+              host_mode_info_for_entry_ctx(h, dae, &ml_mi);
               if (dae->id)
                 log_escape_text(dae->id, ml_view, sizeof(ml_view));
               if (!focused && p->id && p->id[0]) {

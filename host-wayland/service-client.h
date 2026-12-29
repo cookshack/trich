@@ -1181,6 +1181,26 @@ int service_client_view_point(ServiceClient *c, const char *view_id, int line,
                               int col, int *offset_out, char *errbuf,
                               size_t errcap);
 
+/* Read-only Bred ext/outline fold-service query (`outline` op): returns the
+ * foldable heading range around a 0-based line (or the focused point line when
+ * line < 0). Offsets are native service byte offsets; errors never include the
+ * token. */
+typedef struct {
+  int line;
+  int heading_level;
+  int foldable;
+  int line_count;
+  int content_revision;
+  int from_line;
+  int from_offset;
+  int to_line;
+  int to_offset;
+} ServiceOutlineFold;
+
+int service_client_outline_foldable(ServiceClient *c, const char *view_id,
+                                    int line, ServiceOutlineFold *out,
+                                    char *errbuf, size_t errcap);
+
 /* M7-T22 bounded view-range fetch, cached in the client by view_id /
  * start_line / content_revision (client caps: 512 lines, 16 KiB/line,
  * 256 KiB/range). Returns a borrowed pointer valid until the next fetch. */

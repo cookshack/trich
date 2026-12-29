@@ -2287,6 +2287,115 @@ static void test_first_line_mode_detection(void) {
             "view .sh filename wins over content");
 }
 
+static void test_outline_helpers(void) {
+  Host h;
+  HostModeInfo mi;
+  ServiceViewEntry e;
+  ServiceView v;
+  HostColor c;
+
+  /* Bred ext/outline decorators: exact star-level -> palette class mapping
+   * (6+ orange, 4 yellow, 3 green, 2 cyan, 1 violet; no 5-star decorator). */
+  CHECK_INT(host_outline_heading_class("* A", 3), SYN_NUMBER, "outline * -> syntax3");
+  CHECK_INT(host_outline_heading_class("** A", 4), SYN_KEYWORD, "outline ** -> syntax1");
+  CHECK_INT(host_outline_heading_class("*** A", 5), SYN_STRING, "outline *** -> syntax0");
+  CHECK_INT(host_outline_heading_class("**** A", 6), SYN_CONSTANT, "outline **** -> syntax4");
+  CHECK_INT(host_outline_heading_class("***** A", 7), -1,
+            "outline ***** has no Bred decorator");
+  CHECK_INT(host_outline_heading_class("****** A", 8), SYN_FUNCTION,
+            "outline ****** -> syntax5");
+  CHECK_INT(host_outline_heading_class("******", 6), SYN_FUNCTION,
+            "outline bare 6-star run still decorated");
+  CHECK_INT(host_outline_heading_class("*******", 7), SYN_FUNCTION,
+            "outline 7+ stars decorated");
+  CHECK_INT(host_outline_heading_class("*\tA", 3), SYN_NUMBER, "outline tab whitespace");
+  CHECK_INT(host_outline_heading_class("*\xc2\xa0" "A", 4), SYN_NUMBER,
+            "outline NBSP JS whitespace");
+  CHECK_INT(host_outline_heading_class("*A", 2), -1, "outline no whitespace no decor");
+  CHECK_INT(host_outline_heading_class(" * A", 4), -1, "outline leading space no decor");
+  CHECK_INT(host_outline_heading_class("", 0), -1, "outline empty line no decor");
+  memset(&h, 0, sizeof(h));
+  CHECK_INT(host_outline_line_color(&h, "* A", 3, &c), 1,
+            "outline line color matched");
+  CHECK_INT(c.r, 0x6c, "outline level1 violet r");
+  CHECK_INT(c.g, 0x71, "outline level1 violet g");
+  CHECK_INT(c.b, 0xc4, "outline level1 violet b");
+  CHECK_INT(host_outline_line_color(&h, "***** A", 7, &c), 0,
+            "outline 5-star keeps default text color");
+  CHECK_INT(host_outline_line_color(&h, "****** A", 8, &c), 1,
+            "outline 6-star orange matched");
+  CHECK_INT(c.r, 0xcb, "outline level6+ orange r");
+  CHECK_INT(c.g, 0x4b, "outline level6+ orange g");
+  CHECK_INT(c.b, 0x16, "outline level6+ orange b");
+
+  /* Mode detection: .outline extension is a native mapping; Emacs modeline
+   * -*- outline -*- matches Bred's modeFromFirstLine registry path. */
+  CHECK_INT(syntax_detect_language("notes.outline", NULL), SYN_LANG_OUTLINE,
+            "outline extension detects Outline");
+  CHECK_INT(syntax_detect_language("NOTES.OUTLINE", NULL), SYN_LANG_OUTLINE,
+            "outline extension case-insensitive");
+  CHECK_INT(syntax_detect_first_line("# -*- outline -*-\n",
+                                     strlen("# -*- outline -*-\n")),
+            SYN_LANG_OUTLINE, "outline modeline");
+  CHECK_INT(syntax_detect_first_line("# -*- mode: outline -*-\n",
+                                     strlen("# -*- mode: outline -*-\n")),
+            SYN_LANG_OUTLINE, "outline modeline mode prefix");
+  CHECK_INT(syntax_detect_effective("notes.txt", NULL,
+                                    "# -*- outline -*-\n", 19),
+            SYN_LANG_OUTLINE, "effective .txt outline modeline");
+  CHECK_INT(syntax_detect_effective("notes.md", NULL,
+                                    "# -*- outline -*-\n", 19),
+            SYN_LANG_MARKDOWN, "effective filename wins over outline modeline");
+
+  memset(&mi, 0, sizeof(mi));
+  host_mode_from_syntax(SYN_LANG_OUTLINE, "editable", 1, &mi);
+  CHECK_STR(mi.mode_key, "outline", "outline mode key");
+  CHECK_STR(mi.mode_name, "Outline", "outline mode name");
+  CHECK_STR(mi.lang, "outline", "outline mode backend lang");
+  CHECK_STR(mi.icon_name, "letter-o", "outline Bred letter icon");
+  CHECK_STR(mi.badge, "O", "outline badge");
+  CHECK_INT(mi.icon_kind, HOST_MODE_ICON_BADGE, "outline badge icon kind");
+  CHECK_INT(mi.modified, 1, "outline mode modified flag");
+
+  /* `outline mode` window-only per-buffer override toggles effective language
+   * for editable service entries and view buffers; it never mutates base
+   * detection. */
+  memset(&e, 0, sizeof(e));
+  e.id = (char *)"view-1";
+  e.kind = (char *)"editable";
+  e.buffer_name = (char *)"notes.txt";
+  e.title = (char *)"notes.txt";
+  CHECK_INT(host_entry_syntax_language(&e), SYN_LANG_PLAIN,
+            "outline override base plain");
+  h.outline_override_count = 1;
+  snprintf(h.outline_overrides[0].key, sizeof(h.outline_overrides[0].key),
+           "%s", "svc:view-1");
+  h.outline_overrides[0].enabled = 1;
+  CHECK_INT(host_entry_effective_language(&h, &e), SYN_LANG_OUTLINE,
+            "outline override forces Outline on editable entry");
+  memset(&v, 0, sizeof(v));
+  v.buffer_name = (char *)"notes.txt";
+  h.outline_override_count = 1;
+  snprintf(h.outline_overrides[0].key, sizeof(h.outline_overrides[0].key),
+           "%s", "svc:notes.txt");
+  h.outline_overrides[0].enabled = 1;
+  CHECK_INT(host_view_buffer_effective_language(&h, &v), SYN_LANG_OUTLINE,
+            "outline override forces Outline on window buffer");
+  memset(&e, 0, sizeof(e));
+  e.id = (char *)"view-2";
+  e.kind = (char *)"editable";
+  e.buffer_name = (char *)"notes.outline";
+  e.title = (char *)"notes.outline";
+  h.outline_override_count = 1;
+  snprintf(h.outline_overrides[0].key, sizeof(h.outline_overrides[0].key),
+           "%s", "svc:view-2");
+  h.outline_overrides[0].enabled = 0;
+  CHECK_INT(host_entry_effective_language(&h, &e), SYN_LANG_PLAIN,
+            "outline override can disable detected Outline per buffer");
+  CHECK_INT(host_outline_override_get(&h, "svc:missing"), -1,
+            "outline override absent returns -1");
+}
+
 static void test_ruler_geometry(void) {
   HostRulerOptions opt = { 1, 100 };
   HostRulerGeom g;
@@ -3626,6 +3735,7 @@ int main(void) {
   test_docker_helpers();
   test_apt_helpers();
   test_first_line_mode_detection();
+  test_outline_helpers();
   test_ruler_geometry();
   test_column_indicator_geometry();
   test_startup_presentation_state();

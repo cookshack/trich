@@ -36,7 +36,7 @@ var serviceCapabilities = []string{
 	"view-only-events", "view-range", "view-point", "bury", "shell-run",
 	"region-edit", "kill-ring", "shell-error", "workspace-search", "search-open",
 	"man", "processes", "process-actions", "vc", "vc-cancel", "markdown", "markdown-link",
-	"symbol-navigation", "builtin-buffers", "docker", "apt",
+	"symbol-navigation", "builtin-buffers", "docker", "apt", "outline",
 }
 
 const (
@@ -76,8 +76,8 @@ func rolesUpTo(role string) []string {
 func opAllowsRole(role, op string) bool {
 	rank := roleRank(role)
 	switch op {
-	case "state", "view", "subscribe", "view-range", "view-point", "code-mounts",
-		"man", "man-cancel", "vc", "vc-cancel":
+	case "state", "view", "subscribe", "view-range", "view-point", "outline",
+		"code-mounts", "man", "man-cancel", "vc", "vc-cancel":
 		return rank >= 1
 	case "open", "apply", "save", "save-as", "save-all", "revert-buffer", "close-buffer", "open-file", "focus", "tab", "pane", "history",
 		"view-scroll", "open-dir", "dir", "top", "processes", "code-prompt", "code-steer",
@@ -1782,7 +1782,7 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		return
 	}
 	switch op {
-	case "state", "view", "view-range", "view-point", "open", "apply", "save", "save-as", "save-all", "revert-buffer", "close-buffer", "subscribe", "lifecycle", "quit",
+	case "state", "view", "view-range", "view-point", "outline", "open", "apply", "save", "save-as", "save-all", "revert-buffer", "close-buffer", "subscribe", "lifecycle", "quit",
 		"restore-save", "open-file", "focus", "tab", "pane", "history", "view-scroll",
 		"open-dir", "dir", "code-prompt", "code-steer", "code-interrupt",
 		"code-permission", "code-question", "code-session", "code-row", "code-config", "attention", "code-mounts", "bury",
@@ -1846,6 +1846,8 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		s.handleViewRange(req, id, audit)
 	case "view-point":
 		s.handleViewPoint(req, id, audit)
+	case "outline":
+		s.handleOutline(req, id, audit)
 	case "open":
 		path := jsonGet(req, "path")
 		if path == nil || path.Kind != JSONString {

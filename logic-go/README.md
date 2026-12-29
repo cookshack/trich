@@ -112,6 +112,16 @@ canonical relative-path fixtures stay unchanged.
   legacy/windowed paths and `dabbrev_test.go` covers completion phases,
   cycling/exhaustion, NUL/UTF-8 hazards, other-buffer order, undo/mark, and
   service gating.
+- `outline.go` — Bred `ext/outline` native fold service: read-only
+  `outline` protocol op (`action:"foldable"`, optional target and 0-based
+  `line`/point default) with exact Bred heading regex/fold-range algorithm
+  (stops at same/shallower heading, ignores trailing final empty line, native
+  byte offsets, line numbers matching Bred), no `seq`/mutation/publish,
+  `read_only_view` for non-editable targets, allowed for read-only roles;
+  `outline_test.go` covers all Bred `test/outline-fold.mjs` cases plus edge/
+  CRLF/UTF-8/service legacy/windowed/validation/role cases and the host
+  Outline mode/heading decorators live in `host-wayland/host_render.c`
+  (`SYN_LANG_OUTLINE`, `outline mode` command in `host_commands.c`).
 - `editops.go` — Trich-like native editing commands over editable buffers:
   indent/unindent line/region/buffer, rigid indent, untabify, comment/uncomment/
   toggle region by file extension, flush trailing whitespace, flush/keep lines
