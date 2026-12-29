@@ -7804,7 +7804,10 @@ icons; `info in other pane`/`open in other pane` follow Bred
 pane only when the source pane is the only pane. Direct pointer activation on
 Apt Search Result package prefixes runs `info`; clicking elsewhere on the line
 only selects it. Direct pointer activation on any Apt Contents line runs
-`open`.
+`open`. Hovering those clickable regions changes the pointer cursor image to
+the hand pointer; bare Enter on an empty prompt submits the visible newest-
+history placeholder (as in Bred `Prompt.ask`) instead of reporting an empty
+search term.
 
 Keys and command registry:
 - Apt Search Result (`surface=apt-search`): `Enter`/`e`/`info` package info,

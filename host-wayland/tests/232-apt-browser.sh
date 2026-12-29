@@ -244,11 +244,13 @@ command run apt search
 text bash
 key Enter
 shell-wait 5000
+cursor-probe 48 48
 click active 0 0
 shell-wait 5000
 SCRIPTEOF
 run_apt_scenario click "$APT_DIR/click.txt" 1
 CL_OUT="$APT_DIR/click/host.out"
+log_has "$CL_OUT" '^info host_cursor kind=pointer .* source=probe ' "apt search package prefix pointer cursor missing"
 log_has "$CL_OUT" '^info host_apt_click surface=apt-search action=info line=0 col=0 source=pointer' "apt search package click missing"
 log_has "$CL_OUT" '^info host_apt action=info ok=1 response_ok=1 code= view=.* surface=apt-info .*source=pointer' "apt search package click did not open info"
 
@@ -257,11 +259,15 @@ command run apt search
 text bash
 key Enter
 shell-wait 5000
+cursor-probe 150 48
 click active 0 10
 shell-wait 5000
 SCRIPTEOF
 run_apt_scenario clickmiss "$APT_DIR/clickmiss.txt" 1
 CM_OUT="$APT_DIR/clickmiss/host.out"
+if grep -q '^info host_cursor kind=pointer .* source=probe ' "$CM_OUT"; then
+  fail "apt search non-clickable description showed pointer cursor"
+fi
 if grep -q '^info host_apt_click ' "$CM_OUT" ||
    grep -q '^info host_apt action=info ' "$CM_OUT"; then
   fail "apt search click outside package prefix activated info"
@@ -274,10 +280,12 @@ key Enter
 shell-wait 5000
 key c
 shell-wait 5000
+cursor-probe 48 48
 click active 0 0
 SCRIPTEOF
 run_apt_scenario clickcontents "$APT_DIR/clickcontents.txt" 1
 CC_OUT="$APT_DIR/clickcontents/host.out"
+log_has "$CC_OUT" '^info host_cursor kind=pointer .* source=probe ' "apt contents row pointer cursor missing"
 log_has "$CC_OUT" '^info host_apt_click surface=apt-contents action=open line=0 col=0 source=pointer' "apt contents row click missing"
 log_has "$CC_OUT" '^info host_apt action=open ok=1 response_ok=1 code= view=.* surface=document other=0 .*source=pointer' "apt contents row click did not open file"
 
@@ -317,6 +325,20 @@ log_has "$AO_OUT" '^info host_apt action=open ok=1 response_ok=1 code= view=.* s
 if grep -q 'service_layout .*panes=3' "$AO_OUT"; then
   fail "apt contents other pane split despite adjacent pane"
 fi
+
+# Visible history placeholder submits on bare Enter instead of empty error.
+cat >"$APT_DIR/placeholder.txt" <<'SCRIPTEOF'
+command run apt search
+key Enter
+shell-wait 5000
+SCRIPTEOF
+run_apt_scenario placeholder "$APT_DIR/placeholder.txt" 1 --history-file "$APT_HIST"
+PH_OUT="$APT_DIR/placeholder/host.out"
+log_has "$PH_OUT" '^info host_prompt_placeholder active=1 kind=apt-search present=1 ' "apt placeholder missing"
+if grep -q 'empty_search_term' "$PH_OUT"; then
+  fail "bare Enter with visible apt placeholder reported empty search term"
+fi
+log_has "$PH_OUT" '^info host_apt action=search ok=1 response_ok=1 code= view=.* surface=apt-search ' "bare Enter apt placeholder did not search"
 
 # History recall across host restart.
 cat >"$APT_DIR/recall.txt" <<'SCRIPTEOF'

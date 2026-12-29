@@ -29,6 +29,7 @@ int host_apt_move(struct Host *h, int delta, const char *source);
 int host_apt_action(struct Host *h, const char *action, int other,
                     const char *source);
 int host_apt_open_current(struct Host *h, int other, const char *source);
+int host_apt_clickable_at(const ServiceViewEntry *e, int line, int col);
 int host_apt_pointer_click(struct Host *h, const ServiceViewEntry *e, int line,
                            int col, int click_type, const char *source);
 int host_apt_key(struct Host *h, const ServiceViewEntry *e, const char *tok);

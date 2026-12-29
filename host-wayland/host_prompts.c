@@ -5888,7 +5888,8 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
   host_pending_clear(h, "prompt_open");
   host_prompt_log(h, "open");
   if (host_prompt_is_code_kind(h) ||
-      strcmp(h->host_prompt_kind, "dir-link") == 0) {
+      strcmp(h->host_prompt_kind, "dir-link") == 0 ||
+      strcmp(h->host_prompt_kind, "apt-search") == 0) {
     printf("info host_prompt_placeholder active=1 kind=%s present=%d len=%zu\n",
            h->host_prompt_kind,
            h->host_prompt_placeholder[0] ? 1 : 0,

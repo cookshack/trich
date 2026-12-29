@@ -10247,6 +10247,27 @@ static int host_cursor_desired_kind(Host *h) {
           return host_processes_cursor_hit_at(h, ae, p, cell_row, logical_col)
                      ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
         }
+        if (ae && host_apt_surface(ae)) {
+          int content_start = p->y + host_pane_modeline_rows(h, p);
+          int line = p->first_line + (cell_row - content_start);
+          int line_count = service_entry_line_count(ae);
+          int x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+          int base_x0 = x0 + 4 * s;
+          int gutter_cols = host_entry_gutter_cols(h, ae);
+          int gutter_right = gutter_cols > 0
+              ? base_x0 + (int)llround((double)gutter_cols * h->cell_w)
+              : base_x0;
+          int text_x0 = host_gutter_text_x0(h, base_x0, gutter_cols);
+          int scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
+          int logical_col =
+              (int)floor(((double)bx - (double)text_x0) / h->cell_w) +
+              scroll_x;
+
+          if (cell_row >= content_start && line >= 0 &&
+              line < line_count && !(gutter_cols > 0 && bx < gutter_right) &&
+              host_apt_clickable_at(ae, line, logical_col))
+            return HOST_CURSOR_KIND_POINTER;
+        }
         if (ae && host_entry_is_text_editable(ae)) {
           int x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
           int base_x0 = x0 + 4 * s;

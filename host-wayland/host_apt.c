@@ -281,7 +281,10 @@ int host_apt_search_submit(struct Host *h, const char *source) {
   if (!h || !h->svc || !h->host_prompt_active ||
       strcmp(h->host_prompt_kind, "apt-search") != 0)
     return 0;
-  p = h->host_prompt_text;
+  p = h->host_prompt_text[0] ? h->host_prompt_text
+                             : h->host_prompt_placeholder;
+  if (!p[0])
+    p = h->host_prompt_text;
   while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
     p++;
   end = p + strlen(p);
@@ -457,6 +460,33 @@ int host_apt_open_current(struct Host *h, int other, const char *source) {
     return 0;
   }
   return host_apt_open_path(h, path, other, src);
+}
+
+int host_apt_clickable_at(const ServiceViewEntry *e, int line, int col) {
+  const char *surface;
+  const char *text;
+
+  if (!e || col < 0 || e->output_restored)
+    return 0;
+  surface = host_apt_surface_of(e);
+  if (!surface)
+    return 0;
+  text = service_entry_line_at(e, line);
+  if (!text)
+    return 0;
+  if (strcmp(surface, "apt-search") == 0) {
+    char pkg[HOST_APT_SUBJECT_CAP + 1];
+    int prefix = host_apt_package_prefix_len(text);
+
+    return prefix > 0 && col < prefix &&
+           host_apt_extract_package(text, pkg, sizeof(pkg));
+  }
+  if (strcmp(surface, "apt-contents") == 0) {
+    char path[HOST_APT_LINE_CAP];
+
+    return host_apt_extract_path(text, path, sizeof(path));
+  }
+  return 0;
 }
 
 int host_apt_pointer_click(Host *h, const ServiceViewEntry *e, int line,
