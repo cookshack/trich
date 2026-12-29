@@ -449,6 +449,70 @@ func TestMissingProfileInitIgnoresPersistedStateKeepsOptions(t *testing.T) {
 	}
 }
 
+func TestProfileInitChangeReplacesStateAndOptions(t *testing.T) {
+	e := setupGlobalInitTestEnv(t)
+	initPath := filepath.Join(e.prof, DeclarativeInitFile)
+	write := func(raw map[string]any) {
+		t.Helper()
+		data, err := json.Marshal(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		globalInitTestWrite(t, initPath, string(data)+"\n", 0o600)
+	}
+	write(map[string]any{
+		"schema":  "trich-init-input/v1",
+		"options": map[string]any{"core.fontSize": 17},
+		"commands": []any{
+			map[string]any{"name": "code question", "path": e.work2},
+		},
+		"bindings": []any{map[string]any{"key": "A-g q", "command": "code question"}},
+		"roots":    []any{e.work2},
+	})
+	cfg, _, _ := e.prepare(t)
+	if opts := cfg["options"].(map[string]any); opts["core.fontSize"] != float64(17) {
+		t.Fatalf("first init option mismatch: %v", opts)
+	}
+	if cmds := cfg["commands"].([]any); len(cmds) != 1 ||
+		cmds[0].(map[string]any)["name"] != "code question" {
+		t.Fatalf("first init commands mismatch: %v", cmds)
+	}
+
+	write(map[string]any{
+		"schema":  "trich-init-input/v1",
+		"options": map[string]any{"core.fontSize": 19},
+		"commands": []any{
+			map[string]any{"name": "go work", "path": e.work3},
+		},
+		"bindings": []any{map[string]any{"key": "A-g w", "command": "go work"}},
+		"roots":    []any{e.work3},
+	})
+	cfg2, _, _ := e.prepare(t)
+	if opts := cfg2["options"].(map[string]any); opts["core.fontSize"] != float64(19) {
+		t.Fatalf("changed init option mismatch: %v", opts)
+	}
+	cmds := cfg2["commands"].([]any)
+	if len(cmds) != 1 || cmds[0].(map[string]any)["name"] != "go work" {
+		t.Fatalf("changed init commands did not replace old state: %v", cmds)
+	}
+	if bindings := cfg2["bindings"].([]any); len(bindings) != 1 ||
+		bindings[0].(map[string]any)["key"] != "A-g w" {
+		t.Fatalf("changed init bindings did not replace old state: %v", bindings)
+	}
+	doc, err := logic.ReadProfileStore(e.prof, "Work")
+	if err != nil || doc == nil {
+		t.Fatalf("read profile store: %v", err)
+	}
+	var stored map[string]any
+	if err := json.Unmarshal(doc.State[ProfileConfigStateKey], &stored); err != nil {
+		t.Fatalf("parse stored state: %v", err)
+	}
+	storedCmds := stored["commands"].([]any)
+	if len(storedCmds) != 1 || storedCmds[0].(map[string]any)["name"] != "go work" {
+		t.Fatalf("stored state not replaced on init change: %v", stored)
+	}
+}
+
 func TestGlobalInitMissingAndLegacyProfileInheritance(t *testing.T) {
 	e := setupGlobalInitTestEnv(t)
 	e.writeGlobalInit(t, map[string]any{

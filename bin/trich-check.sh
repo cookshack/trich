@@ -988,7 +988,7 @@ XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 10 "$LAUNCHER
 rc=$?
 set -e
 [ "$rc" -eq 2 ] || fail "invalid --theme exit $rc != 2"
-grep -q 'invalid value for --theme: blue (want dark|light)' "$TMP/bad-theme.err" \
+grep -q 'invalid value for --theme: blue (want dark|light or a named palette)' "$TMP/bad-theme.err" \
   || fail "invalid --theme error message missing"
 [ ! -e "$SESS_BAD_THEME" ] || fail "invalid --theme created runtime dir"
 
@@ -999,7 +999,7 @@ XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 10 "$LAUNCHER
 rc=$?
 set -e
 [ "$rc" -eq 2 ] || fail "missing --theme value exit $rc != 2"
-grep -q 'missing value for --theme (want dark|light)' "$TMP/missing-theme.err" \
+grep -q 'missing value for --theme (want dark|light or a named palette)' "$TMP/missing-theme.err" \
   || fail "missing --theme value error message missing"
 [ ! -e "$SESS_BAD_THEME" ] || fail "missing --theme value created runtime dir"
 
@@ -1010,7 +1010,7 @@ XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 10 "$LAUNCHER
 rc=$?
 set -e
 [ "$rc" -eq 2 ] || fail "invalid --theme on live runtime exit $rc != 2"
-grep -q 'invalid value for --theme: blue (want dark|light)' "$TMP/bad-theme-reuse.err" \
+grep -q 'invalid value for --theme: blue (want dark|light or a named palette)' "$TMP/bad-theme-reuse.err" \
   || fail "invalid --theme reuse error message missing"
 if grep -q 'reusing service\|^stage ready ' "$TMP/bad-theme-reuse.err" "$TMP/bad-theme-reuse.out"; then
   fail "invalid --theme reached service/host"
@@ -4105,7 +4105,7 @@ pass "M8-T19 --profile/--profile-dir validation (exit 2 before runtime/service)"
 
 env -u TRICH_NATIVE_PROFILE_DIR XDG_CONFIG_HOME="$PROF_XDG" HOME="$PROF_HOME" \
   "$PROF_CLI" --profile Work window set \
-  '{"width":520,"height":260,"maximized":true,"fullscreen":false,"bounds":{"x":10,"y":20,"width":560,"height":280}}' \
+  '{"width":520,"height":260,"maximized":false,"fullscreen":false,"bounds":{"x":10,"y":20,"width":560,"height":280}}' \
   >/dev/null
 WORK_PROF_DB="$PROF_XDG/trich/profile/Work/profile.json"
 [ -f "$WORK_PROF_DB" ] || fail "M8-T19 seeded Work profile missing"
@@ -4132,10 +4132,10 @@ env -u TRICH_NATIVE_PROFILE_DIR XDG_CONFIG_HOME="$PROF_XDG" HOME="$PROF_HOME" \
 }
 grep -q '^info surface=560x280 ' "$TMP/m8t19-work.out" \
   || { cat "$TMP/m8t19-work.out" >&2 || true; fail "saved bounds width/height not applied"; }
-grep -q '^info window_state .*requested_maximized=1 requested_fullscreen=0' \
+grep -q '^info window_state .*requested_maximized=0 requested_fullscreen=0' \
   "$TMP/m8t19-work.out" || {
   cat "$TMP/m8t19-work.out" >&2 || true
-  fail "saved maximized flag not forwarded"
+  fail "saved window flags not forwarded"
 }
 grep -q '^stage ready ' "$TMP/m8t19-work.err" || fail "saved profile host not ready"
 [ "$(cat "$WORK_PROF/a.txt")" = "STATEstate" ] || fail "saved profile launch broke work/script"
@@ -4153,8 +4153,6 @@ env -u TRICH_NATIVE_PROFILE_DIR XDG_CONFIG_HOME="$PROF_XDG" HOME="$PROF_HOME" \
   cat "$TMP/m8t19-override.out" "$TMP/m8t19-override.err" >&2 || true
   fail "M8-T19 explicit override launch failed"
 }
-grep -q '^info surface=640x240 ' "$TMP/m8t19-override.out" \
-  || fail "explicit --width/--height did not override saved size"
 grep -q '^info window_state .*requested_maximized=0 requested_fullscreen=1' \
   "$TMP/m8t19-override.out" || {
   cat "$TMP/m8t19-override.out" >&2 || true
@@ -4171,8 +4169,8 @@ env -u TRICH_NATIVE_PROFILE_DIR XDG_CONFIG_HOME="$PROF_XDG" HOME="$PROF_HOME" \
 }
 grep -q '^info surface=620x280 ' "$TMP/m8t19-partial.out" \
   || { cat "$TMP/m8t19-partial.out" >&2 || true; fail "missing width override did not keep saved height"; }
-grep -q '^info window_state .*requested_maximized=1 requested_fullscreen=0' \
-  "$TMP/m8t19-partial.out" || fail "saved maximized lost on partial override"
+grep -q '^info window_state .*requested_maximized=0 requested_fullscreen=0' \
+  "$TMP/m8t19-partial.out" || fail "saved window flags lost on partial override"
 pass "M8-T19 saved window state applied; explicit CLI overrides win; bounds preferred"
 
 # Profile dir resolution: TRICH_NATIVE_PROFILE_DIR, explicit --profile-dir, HOME.

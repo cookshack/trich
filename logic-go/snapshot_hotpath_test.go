@@ -89,10 +89,11 @@ func hotpathRichEvents() []OpenCodeEvent {
 				},
 			}},
 		}},
-		OpenCodeEvent{Type: "session.inbox.enqueued", Data: map[string]any{
-			"sessionID": "ses_main", "inboxID": "inbox_1",
-			"item": map[string]any{"type": "user", "payload": map[string]any{"text": "queued\ntext"}},
-		}},
+		OpenCodeEvent{Type: "session.inbox.enqueued", Created: 1700000000000,
+			Data: map[string]any{
+				"sessionID": "ses_main", "inboxID": "inbox_1",
+				"item": map[string]any{"type": "user", "payload": map[string]any{"text": "queued\ntext"}},
+			}},
 		OpenCodeEvent{Type: "session.inbox.delivered", Data: map[string]any{
 			"sessionID": "ses_main", "inboxID": "inbox_1",
 		}},
