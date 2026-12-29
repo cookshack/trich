@@ -1001,9 +1001,7 @@ func (s *contextService) handleContainerEnsureDone(e *containerBuffer, ev contai
 		rec.External.AdapterID = e.AdapterID
 		rec.External.BufferID = e.BufferID
 	}
-	// Fresh per-buffer containers are dedicated to the session created below;
-	// skip shared-adapter session discovery/import so a concurrent discovery
-	// poll cannot import the just-created session as a duplicate view.
+	// Fresh per-buffer containers are dedicated to the session created below.
 	adapter, aerr := newHTTPOpenCodeAdapterWithRawToken(urlStr, e.DisplayName,
 		"opencode:"+password, e.WorkAbs, nil, int(s.reattachDelay/1e6))
 	if aerr != nil {

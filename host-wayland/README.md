@@ -7424,8 +7424,9 @@ context's live `domain.sessions` rows plus closed-session history rows
 open); all rows are shown by default (`c` or `toggle-closed` hides/shows closed
 history, `t` toggles subagents/subsessions), with a fixed header row and aligned
 **ID / TITLE / FIRST MESSAGE / LATEST MESSAGE** columns (no pipe/arrow
-separators, duplicate first/latest collapsed, current marker, selected-row
-background, syntax accent for agent/match highlight), plus selection/scroll,
+separators, duplicate first/latest collapsed, row markers: `*` current active session, `+` another
+open session, `-` dim closed history row, selected-row background, syntax
+accent for agent/match highlight), plus selection/scroll,
 `s`/`/` search prompt filtering title/id/agent/status/first/last message, `g`
 refresh, `Enter`/click open/focus (live rows switch focus; closed rows send
 `code-session action:"attach"` and show pending/reattached state while the

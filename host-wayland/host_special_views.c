@@ -12462,12 +12462,13 @@ void host_code_sessions_log_status(Host *h, const char *source) {
     sel = &rows[h->code_sessions.selection];
   printf("info code_sessions_status active=1 pane=%s total=%d count=%d "
          "selection=%d scroll=%d filter_len=%zu show_subagents=%d "
-         "truncated=%d selected=\"%s\" current=%s first_len=%zu last_len=%zu "
-         "source=%s\n",
+         "truncated=%d selected=\"%s\" current=%s closed=%s first_len=%zu "
+         "last_len=%zu source=%s\n",
          h->special.pane, total, count, h->code_sessions.selection,
          h->code_sessions.scroll, strlen(h->code_sessions.filter),
          h->code_sessions.show_subagents, truncated,
          sel ? sel->id : "", sel && sel->current ? "1" : "0",
+         sel && sel->closed ? "1" : "0",
          sel ? strlen(sel->first_message) : (size_t)0,
          sel ? strlen(sel->last_message) : (size_t)0,
          source ? source : "");
@@ -12553,10 +12554,10 @@ static void host_code_sessions_log_select(Host *h,
                                           const char *action,
                                           const char *source) {
   printf("info code_sessions_select index=%d id=\"%s\" title_len=%zu "
-         "current=%d count=%d action=%s source=%s\n",
+         "current=%d closed=%d count=%d action=%s source=%s\n",
          index, row ? row->id : "", row ? strlen(row->title) : 0,
-         row && row->current ? 1 : 0, count, action ? action : "select",
-         source ? source : "");
+         row && row->current ? 1 : 0, row && row->closed ? 1 : 0, count,
+         action ? action : "select", source ? source : "");
   fflush(stdout);
   if (h && h->svc)
     host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
@@ -13158,7 +13159,6 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
     int idx = h->code_sessions.scroll + row;
     int row_y = content_y0 + (row + 1) * h->line_h;
     const char *sid;
-    const char *title;
     const char *first;
     const char *last;
     const char *agent;
@@ -13181,14 +13181,23 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
     if (strncmp(sid, "ses_", 4) == 0)
       sid += 4;
     title_fg = selected || rows[idx].current ? pal->text_emph
-                                            : pal->text_primary;
-    msg_fg = selected ? pal->text_emph : pal->text_primary;
+              : (rows[idx].closed ? pal->text_dim : pal->text_primary);
+    msg_fg = selected ? pal->text_emph
+             : (rows[idx].closed ? pal->text_dim : pal->text_primary);
     depth = rows[idx].depth;
     agent = rows[idx].agent[0] ? rows[idx].agent : "";
     if (rows[idx].current)
       draw_text_run(h, b, "*", 1, pad_x, baseline, (int)pad_x,
                     content_y0 + h->line_h, (int)id_x, content_bottom,
                     pal->syntax[SYN_KEYWORD], 0);
+    else if (rows[idx].closed)
+      draw_text_run(h, b, "-", 1, pad_x, baseline, (int)pad_x,
+                    content_y0 + h->line_h, (int)id_x, content_bottom,
+                    pal->text_dim, 0);
+    else
+      draw_text_run(h, b, "+", 1, pad_x, baseline, (int)pad_x,
+                    content_y0 + h->line_h, (int)id_x, content_bottom,
+                    pal->syntax[SYN_STRING], 0);
     host_code_sessions_draw_cell(h, b, sid, id_x, (double)id_w * cell_w,
                                  baseline, row_y, row_y + h->line_h,
                                  selected ? pal->text_emph : pal->text_dim,

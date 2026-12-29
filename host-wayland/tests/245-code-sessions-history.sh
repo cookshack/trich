@@ -132,8 +132,11 @@ const opens = lines.filter(l => l.startsWith('info code_sessions_open ')).map(fi
 if (!opens.some(o => o.ok === '1' && o.total === '2'))
   fail('default All list missing closed row: ' + JSON.stringify(opens))
 const states = lines.filter(l => l.startsWith('info code_sessions_status ')).map(fields)
-if (!states.some(s => s.total === '1' && s.filter_len === '6' && s.selected === 'ses_closed'))
+if (!states.some(s => s.total === '1' && s.filter_len === '6' &&
+    s.selected === 'ses_closed' && s.closed === '1' && s.current === '0'))
   fail('closed filter/select missing: ' + JSON.stringify(states))
+if (!lines.some(l => /^info code_sessions_select .* id="ses_closed" .*current=0 closed=1 /.test(l)))
+  fail('closed select marker log missing')
 if (!lines.some(l => /^info code_sessions_action action=open id="ses_closed" result=failed ok=0 no_mutation=1 source=script$/.test(l)))
   fail('closed open failure log missing: ' + JSON.stringify(lines.filter(l => /code_sessions_action/.test(l))))
 if (!lines.some(l => /^info code_sessions_toggle_closed show_closed=0 source=key$/.test(l)) ||
