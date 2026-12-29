@@ -35,7 +35,7 @@ port.
 | GAP-17 | Editor motions/editing | Small Bred editing/motion commands (`quoted insert`, `insert two spaces`, `discard and revert` confirmation flow, `activate mark`, `group backward/forward`, `next/previous boundary`, `syntax backward/forward`, `insert }`). | `js/ed.mjs`, `js/wode-mode.mjs` | Native core has basic char/word/line motion, mark/selection, and revert; no quoted insert, two-space insert, group/boundary/syntax motion commands, or `insert }` auto-close command. | partial |
 | GAP-18 | Man command coverage | Man command registry/actions (`man goto section`, `man next/previous section`, `man next link`, `man refresh`, `man show all failures`, `man suggestion`). | `js/man.mjs` | Native man viewer supports next/prev section/link and refresh through keys/script (`n`/`p`/`Tab`/`Shift-Tab`/`g`), but not the full Bred command set (`goto section`, `show all failures`, `suggestion`) or its failure picker. | partial |
 | GAP-19 | Performance/timing views | In-app timing and performance views (`show timing`, `show performance`). | `js/bred.mjs` (`Timing.get`, `perf`) | Marked **REMOVED** by owner direction (2026-12-29); native benchmark/log timing evidence remains, no in-app views. | REMOVED |
-| GAP-20 | Command-registry parity | Bred registers core/key commands in its command registry (`line end`, `line start`, `backward`/`forward`, `next line`, `previous line`, `word forward/backward`, `self insert`, `delete next/previous char`, `page forward/backward or self insert`). | `js/bred.mjs`, `js/ed.mjs` | Native core/key paths implement these motions/inserts/scrolling, but they are not top-level commands in the registry/A-x/describe metadata; `next line`/`previous line` are registered only on apt-search/apt-contents (and compare-mode keys), and `backward`/`forward` correspond to native core `backward char`/`forward char`. | partial |
+| GAP-20 | Command-registry parity | Bred registers core/key commands in its command registry (`line end`, `line start`, `backward`/`forward`, `next line`, `previous line`, `word forward/backward`, `self insert`, `delete next/previous char`, `page forward/backward or self insert`). | `js/bred.mjs`, `js/ed.mjs` | Native now registers all of these as Bred-named commands with A-x/command-list/profile-binding/describe-key routing to the existing core/service edit paths; `self insert` and page-or-self-insert use the invoking profile key, page-or-self keeps Bred's paging-vs-insert branch, and `next/previous line` retain apt-search/contents navigation. Coverage `240-editor-command-parity.sh`. | DONE |
 | GAP-21 | Tabs | Bred per-area tab commands (`add tab`, `close tab`, `switch to tab [1..9]`). | `js/bred.mjs` | Native deliberately removed area tabs (`todo/157-remove-area-tabs-host.md`) in favor of panes and the buffer ring; tab commands/keys are absent by design. | REMOVED |
 | GAP-22 | Output error editing | From compile/shell output, Bred's `edit`/`edit in other pane` opens the file at an error line; native supports error navigation/row activation but not the `edit in other pane` path. | `js/shell.mjs` (`edit`, `edit in other pane`) | Native `next error`/`previous error` and error-row activation exist; no command to edit the selected error file in the adjacent pane. | partial |
 
@@ -43,8 +43,9 @@ port.
 
 - GAP-01, GAP-11, GAP-12, GAP-15, and GAP-16 are marked **REMOVED** by owner
   direction (2026-12-29). GAP-16 is the JS-interaction portion split out of
-  GAP-03. GAP-19 is **REMOVED** by owner direction (2026-12-29). GAP-21 is
-  **REMOVED** by the earlier native tab-removal decision (todo 157).
+  GAP-03. GAP-19 is **REMOVED** by owner direction (2026-12-29). GAP-20 is
+  **DONE** (coverage `240-editor-command-parity.sh`). GAP-21 is **REMOVED** by
+  the earlier native tab-removal decision (todo 157).
 - GAP-02 is **DONE** (merged `6cbde08`); GAP-03 is **DONE** (merged `e2860bf`);
   GAP-09 is **DONE** (merged `0f02312`); GAP-14 is **DONE** (merged `6302850`).
 - `apt` browser/commands are **not** listed as a gap: native Apt support landed in

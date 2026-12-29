@@ -4311,6 +4311,18 @@ kill-ring/clipboard edits:
   `read_only_view` and no seq bump. Shell/compile output views accept
   editops/indent/comment commands/key routing as editable transient buffers
   (todo 154/155).
+- Bred editor command-registry parity (GAP-20): editable/core commands
+  `line end`, `line start`, `forward`, `backward`, `next line`,
+  `previous line`, `word forward`, `word backward`, `delete next char`,
+  `delete previous char`, `self insert`, `page forward or self insert`, and
+  `page backward or self insert` are in the host registry with A-x/command
+  list/profile-binding/describe-key metadata. They route to the existing core
+  edit commands (`forward char`/`backward char`, `delete-char`/
+  `delete-backward`, etc.); `next line`/`previous line` also keep apt-search/
+  apt-contents movement. `self insert` and the page-or-self commands use the
+  invoking profile-binding key token (`self insert` no-ops when invoked without
+  a printable key, e.g. from A-x), and page-or-self pages only when chained
+  after a page command. Coverage: `tests/240-editor-command-parity.sh`.
 - Newline/indent parity: `Enter` inserts `new line and indent` (selection
   replaced, cursor after inserted indentation), `C-j`/`A-j` insert plain
   `new line`, `C-x o` inserts/replaces with `open line` (one newline, cursor

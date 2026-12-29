@@ -1685,8 +1685,26 @@ static const HostCommand *host_describe_find_command(const Host *h,
   {
     const char *alias = NULL;
 
-    if (strcmp(key, "A-d") == 0 || strcmp(key, "M-d") == 0 ||
-        strcmp(key, "A-Delete") == 0 || strcmp(key, "M-Delete") == 0)
+    if ((strcmp(surface, "apt-search") == 0 ||
+         strcmp(surface, "apt-contents") == 0) && strcmp(key, "n") == 0)
+      alias = "next line";
+    else if ((strcmp(surface, "apt-search") == 0 ||
+              strcmp(surface, "apt-contents") == 0) && strcmp(key, "p") == 0)
+      alias = "previous line";
+    else if (strcmp(key, "Down") == 0 || strcmp(key, "ArrowDown") == 0)
+      alias = "next line";
+    else if (strcmp(key, "Up") == 0 || strcmp(key, "ArrowUp") == 0)
+      alias = "previous line";
+    else if (strcmp(key, "Right") == 0 || strcmp(key, "ArrowRight") == 0)
+      alias = "forward";
+    else if (strcmp(key, "Left") == 0 || strcmp(key, "ArrowLeft") == 0)
+      alias = "backward";
+    else if (strcmp(key, "C-d") == 0)
+      alias = "delete next char";
+    else if (strcmp(key, "BS") == 0)
+      alias = "delete previous char";
+    else if (strcmp(key, "A-d") == 0 || strcmp(key, "M-d") == 0 ||
+             strcmp(key, "A-Delete") == 0 || strcmp(key, "M-Delete") == 0)
       alias = "delete next word";
     else if (strcmp(key, "A-Backspace") == 0 ||
              strcmp(key, "M-Backspace") == 0 || strcmp(key, "A-BS") == 0 ||
@@ -10826,6 +10844,102 @@ static HostCmdResult host_cmd_edit(Host *h, const char *arg) {
 }
 
 
+static int host_command_editable_context(Host *h) {
+  if (!h)
+    return 0;
+  if (h->svc)
+    return host_command_service_editable(h);
+  return h->core && slice_current_index(h->core) >= 0;
+}
+
+
+static HostCmdResult host_cmd_edit_both(Host *h, const char *arg) {
+  if (!arg || !arg[0])
+    return HOST_CMD_CONTEXT;
+  if (!host_command_editable_context(h))
+    return HOST_CMD_CONTEXT;
+  if (!host_apply_command(h, arg, NULL))
+    return HOST_CMD_FAILED;
+  if (h->svc && !service_client_last_ok(h->svc))
+    return HOST_CMD_FAILED;
+  return HOST_CMD_OK;
+}
+
+
+static HostCmdResult host_cmd_line_move(Host *h, const char *arg) {
+  const ServiceViewEntry *e;
+  int delta = arg && strcmp(arg, "prev") == 0 ? -1 : 1;
+  const char *cmd = delta > 0 ? "next line" : "previous line";
+  const char *src = h ? host_action_source(h, "command") : "command";
+
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  if (h->svc) {
+    e = host_focused_entry(h);
+    if (e && host_apt_surface(e))
+      return host_apt_move(h, delta, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+  }
+  if (!host_command_editable_context(h))
+    return HOST_CMD_CONTEXT;
+  if (!host_apply_command(h, cmd, NULL))
+    return HOST_CMD_FAILED;
+  if (h->svc && !service_client_last_ok(h->svc))
+    return HOST_CMD_FAILED;
+  return HOST_CMD_OK;
+}
+
+
+static int host_command_key_single_char(const Host *h) {
+  const char *s = h ? h->host_command_key_seq : NULL;
+
+  return s && s[0] && !s[1] && (unsigned char)s[0] >= 0x20 &&
+         (unsigned char)s[0] != 0x7f;
+}
+
+
+static HostCmdResult host_cmd_self_insert(Host *h, const char *arg) {
+  (void)arg;
+  if (!host_command_editable_context(h))
+    return HOST_CMD_CONTEXT;
+  if (!host_command_key_single_char(h))
+    return HOST_CMD_NOOP;
+  if (!host_apply_command(h, "insert", h->host_command_key_seq))
+    return HOST_CMD_FAILED;
+  if (h->svc && !service_client_last_ok(h->svc))
+    return HOST_CMD_FAILED;
+  return HOST_CMD_OK;
+}
+
+
+static HostCmdResult host_cmd_page_or_self_insert(Host *h, const char *arg) {
+  int backward = arg && strcmp(arg, "backward") == 0;
+  const char *last = h ? h->host_last_command : "";
+  int last_page;
+
+  if (!host_command_editable_context(h))
+    return HOST_CMD_CONTEXT;
+  last_page = strcmp(last, "page forward") == 0 ||
+              strcmp(last, "page backward") == 0 ||
+              ((strcmp(last, "page forward or self insert") == 0 ||
+                strcmp(last, "page backward or self insert") == 0) &&
+               h->host_last_page_or_self_paged);
+  if (!last_page && host_command_key_single_char(h)) {
+    h->host_last_page_or_self_paged = 0;
+    if (!host_apply_command(h, "insert", h->host_command_key_seq))
+      return HOST_CMD_FAILED;
+  }
+  else {
+    h->host_last_page_or_self_paged = 1;
+    if (!host_apply_command(h, backward ? "page backward" : "page forward",
+                            NULL))
+      return HOST_CMD_FAILED;
+  }
+  if (h->svc && !service_client_last_ok(h->svc))
+    return HOST_CMD_FAILED;
+  return HOST_CMD_OK;
+}
+
+
 static HostCmdResult host_cmd_line_filter(Host *h, const char *arg) {
   if (!h->svc)
     return HOST_CMD_CONTEXT;
@@ -12227,13 +12341,7 @@ static HostCmdResult host_cmd_apt_remove(Host *h, const char *arg) {
                                                     : HOST_CMD_NOOP;
 }
 
-static HostCmdResult host_cmd_apt_move(Host *h, const char *arg) {
-  int delta = arg && strcmp(arg, "prev") == 0 ? -1 : 1;
 
-  if (!h || !h->svc)
-    return HOST_CMD_CONTEXT;
-  return host_apt_move(h, delta, "command") ? HOST_CMD_OK : HOST_CMD_NOOP;
-}
 
 static HostCmdResult host_cmd_apt_open(Host *h, const char *arg) {
   int other = arg && strcmp(arg, "other") == 0;
@@ -15477,12 +15585,36 @@ static const HostCommand host_commands[] = {
     host_cmd_apt_install, NULL, HOST_SURF_APT_SEARCH },
   { "remove", "Remove the selected package", "r", HOST_CTX_SERVICE,
     host_cmd_apt_remove, NULL, HOST_SURF_APT_SEARCH },
-  { "next line", "Move to the next line in the apt result", "n",
-    HOST_CTX_SERVICE, host_cmd_apt_move, "next",
-    (HOST_SURF_APT_SEARCH | HOST_SURF_APT_CONTENTS) },
-  { "previous line", "Move to the previous line in the apt result", "p",
-    HOST_CTX_SERVICE, host_cmd_apt_move, "prev",
-    (HOST_SURF_APT_SEARCH | HOST_SURF_APT_CONTENTS) },
+  { "next line", "Move to the next line", "C-n", HOST_CTX_BOTH,
+    host_cmd_line_move, "next", HOST_SURF_EDITABLE },
+  { "previous line", "Move to the previous line", "C-p", HOST_CTX_BOTH,
+    host_cmd_line_move, "prev", HOST_SURF_EDITABLE },
+  { "backward", "Move point backward one character", "C-b", HOST_CTX_BOTH,
+    host_cmd_edit_both, "backward char", HOST_SURF_EDITABLE },
+  { "forward", "Move point forward one character", "C-f", HOST_CTX_BOTH,
+    host_cmd_edit_both, "forward char", HOST_SURF_EDITABLE },
+  { "line end", "Move point to end of line", "C-e", HOST_CTX_BOTH,
+    host_cmd_edit_both, "line end", HOST_SURF_EDITABLE },
+  { "line start", "Move point to start of line", "C-a", HOST_CTX_BOTH,
+    host_cmd_edit_both, "line start", HOST_SURF_EDITABLE },
+  { "word forward", "Move point forward one word", "A-f", HOST_CTX_BOTH,
+    host_cmd_edit_both, "word forward", HOST_SURF_EDITABLE },
+  { "word backward", "Move point backward one word", "A-b", HOST_CTX_BOTH,
+    host_cmd_edit_both, "word backward", HOST_SURF_EDITABLE },
+  { "delete next char", "Delete character after point", "Delete",
+    HOST_CTX_BOTH, host_cmd_edit_both, "delete-char", HOST_SURF_EDITABLE },
+  { "delete previous char", "Delete character before point", "Backspace",
+    HOST_CTX_BOTH, host_cmd_edit_both, "delete-backward", HOST_SURF_EDITABLE },
+  { "self insert", "Insert the key that invoked this command", "",
+    HOST_CTX_BOTH, host_cmd_self_insert, NULL, HOST_SURF_EDITABLE },
+  { "page forward or self insert",
+    "Page forward after paging, otherwise insert the invoking key", "",
+    HOST_CTX_BOTH, host_cmd_page_or_self_insert, "forward",
+    HOST_SURF_EDITABLE },
+  { "page backward or self insert",
+    "Page backward after paging, otherwise insert the invoking key", "",
+    HOST_CTX_BOTH, host_cmd_page_or_self_insert, "backward",
+    HOST_SURF_EDITABLE },
   { "open", "Open the selected package file", "Enter", HOST_CTX_SERVICE,
     host_cmd_apt_open, NULL, HOST_SURF_APT_CONTENTS },
   { "open in other pane", "Open the selected package file in another pane", "o",
@@ -16608,7 +16740,16 @@ int host_profile_binding_apply(Host *h, const char *seq,
   printf("info profile_binding key=\"%s\" command=\"%s\" source=%s\n",
          kbuf, cbuf, source ? source : "key");
   fflush(stdout);
-  (void)host_execute_named(h, command, source ? source : "key", "run");
+  {
+    char prev_key[sizeof(h->host_command_key_seq)];
+
+    snprintf(prev_key, sizeof(prev_key), "%s", h->host_command_key_seq);
+    snprintf(h->host_command_key_seq, sizeof(h->host_command_key_seq), "%s",
+             seq ? seq : "");
+    (void)host_execute_named(h, command, source ? source : "key", "run");
+    snprintf(h->host_command_key_seq, sizeof(h->host_command_key_seq), "%s",
+             prev_key);
+  }
   return 1;
 }
 
@@ -18028,6 +18169,8 @@ static int host_execute_named_impl(Host *h, const char *input,
     snprintf(h->host_active_source, sizeof(h->host_active_source), "%s",
              prev_source);
   }
+  snprintf(h->host_last_command, sizeof(h->host_last_command), "%s",
+           cmd->name);
   host_execute_history_add(h, cmd->name);
   if (h->svc) {
     const ServiceView *v = service_client_view(h->svc);

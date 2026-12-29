@@ -2425,6 +2425,12 @@ struct Host {
   int host_shrug_active;
   /* Source of the currently executing registry command (key/command/prompt). */
   char host_active_source[16];
+  /* Key sequence that invoked the current registry command (for self-insert
+   * commands bound through profile bindings), and the previous command name
+   * for Bred page-or-self-insert chaining. Window-only. */
+  char host_command_key_seq[64];
+  char host_last_command[64];
+  int host_last_page_or_self_paged;
   /* Window-only host say/yell echo + bounded message log (Trich Mess parity;
    * never service/restore state). Cleared/replaced on next key/text/command/
    * say/echo like Mess.echoMore. */
