@@ -7380,7 +7380,10 @@ New Code Session (`n` in Code, fresh `code`, `new code session`, script
 `code-mounts open [title]`) is a persistent multi-instance service builtin
 buffer (`kind:"builtin"`, `surface:"code-new"`, title `New Code Session`)
 rendered and edited inside its pane like Search/Dir instead of a host modal
-overlay. Each draft is bound to its target directory/`current_dir`, has its
+overlay. The whole visible title/initial-prompt input block uses the shared
+prompt input fill (`prompt_bg`/`host_prompt_panel_input_fill`, not just an
+active-line highlight), matching the other prompt panels; the mount checklist
+stays below it. Each draft is bound to its target directory/`current_dir`, has its
 own bounded title/initial-prompt text, selected mount paths, focus cursor and
 initial-prompt flag synced via `builtin action:"update"`, and appears in the
 shared ring/layout/restore and Buffers list (`kind=builtin mode=New Code`,

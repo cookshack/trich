@@ -457,6 +457,65 @@ grep -q '^info code_mounts_render active=1 kind=code-new .*count=3 selected=2 cu
 }
 echo "test: 129 code-new mounts title A-j multiline input PASS"
 
+# The whole multiline code-new title input uses the prompt input fill
+# (prompt_bg) on every visible line, not just an active-line highlight.
+M_BG="$M_DIR/script-bg.txt"
+cat >"$M_BG" <<'SCRIPT'
+command run code
+key n
+text first line
+key A-j
+text second line
+key A-j
+text third
+SCRIPT
+for bg_theme in dark light; do
+  run_m_host "$M1_RT" "$WORK" "$M_BG" "$M_DIR/host-bg-$bg_theme.out" \
+    "$M_DIR/host-bg-$bg_theme.err" "$M_DIR/steps-bg-$bg_theme" \
+    "$M_DIR/host-bg-$bg_theme.ppm" --theme "$bg_theme"
+done
+node - "$M_DIR/host-bg-dark.ppm" "$M_DIR/host-bg-light.ppm" <<'NODE'
+const Fs = require('fs')
+function fail(m) { console.error('test: 129 ' + m); process.exit(1) }
+function load(p) {
+  const b = Fs.readFileSync(p)
+  let pos = 0
+  function tok() {
+    while (pos < b.length && b[pos] <= 32) pos++
+    const s = pos
+    while (pos < b.length && b[pos] > 32) pos++
+    return b.toString('ascii', s, pos)
+  }
+  if (tok() !== 'P6') fail('bg PPM magic')
+  const w = Number(tok()), h = Number(tok())
+  if (w !== 800 || h !== 400) fail('bg PPM dims ' + w + 'x' + h)
+  tok()
+  pos++
+  return { w, h, d: b.subarray(pos) }
+}
+function rowsWithColor(img, rgb, min) {
+  let rows = 0
+  for (let y = 0; y < img.h - 20; y++) {
+    let n = 0
+    for (let x = 0; x < img.w; x++) {
+      const o = (y * img.w + x) * 3
+      if (img.d[o] === rgb[0] && img.d[o + 1] === rgb[1] && img.d[o + 2] === rgb[2]) n++
+    }
+    if (n >= min) rows++
+  }
+  return rows
+}
+const dark = load(process.argv[2])
+const light = load(process.argv[3])
+// Solarized dark prompt_bg #084048; light #e8ead8. A multiline prompt must
+// fill at least three visible input rows (each row has a wide background run).
+if (rowsWithColor(dark, [8, 64, 72], 200) < 3)
+  fail('code-new multiline prompt missing dark prompt_bg fill across lines')
+if (rowsWithColor(light, [232, 234, 216], 200) < 3)
+  fail('code-new multiline prompt missing light prompt_bg fill across lines')
+console.log('  code-new multiline prompt full-input bg fill PASS')
+NODE
+
 # Pasting multi-line text into the code-new title keeps line breaks (CRLF/CR
 # normalize to LF), grows the input panel up to the existing multiline rows,
 # and keeps the mount checklist visible below. Other controls still become

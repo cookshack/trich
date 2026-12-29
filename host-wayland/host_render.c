@@ -16578,7 +16578,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
 }
 
 
-static HostColor host_prompt_panel_input_fill(const HostPalette *pal) {
+HostColor host_prompt_panel_input_fill(const HostPalette *pal) {
   HostColor c = pal->prompt_bg;
 
   if (c.r == pal->background.r && c.g == pal->background.g &&

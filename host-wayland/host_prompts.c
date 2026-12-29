@@ -11449,7 +11449,9 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
   (void)host_code_new_cursor_line_col(h->host_prompt_text,
                                       h->host_prompt_cursor, &cursor_line,
                                       &cursor_col);
-  /* Draw multiline title/initial-prompt input inside the pane. */
+  /* Draw multiline title/initial-prompt input inside the pane. The whole
+   * input block uses the prompt input fill (same as other prompt panels and
+   * the previous code-new prompt overlay), not just the cursor line. */
   {
     const char *p_txt = h->host_prompt_text;
     const char *line_start = p_txt;
@@ -11457,7 +11459,12 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
     int max_input = input_rows;
     int visible_lines;
     int first_line = 0;
+    int field_rows = input_rows < content_rows ? input_rows : content_rows;
+    HostColor field_fill = host_prompt_panel_input_fill(pal);
 
+    if (field_rows > 0)
+      buf_fill_color(b, x0 + 2 * s, content_y0, x1 - 2 * s,
+                     content_y0 + field_rows * h->line_h, field_fill);
     while (*p_txt) {
       if (*p_txt == '\n')
         total_lines++;
@@ -11480,8 +11487,6 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
         double baseline = (double)ry + (double)h->ascent_px;
         char linebuf[2048];
         size_t n = (size_t)(le - line_start);
-        int is_focus_line = !h->host_prompt_mounts_focus &&
-                            i == cursor_line;
 
         if (ry + h->line_h > content_y0 + content_rows * h->line_h)
           break;
@@ -11489,9 +11494,6 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
           n = sizeof(linebuf) - 1;
         memcpy(linebuf, line_start, n);
         linebuf[n] = '\0';
-        if (!h->host_prompt_mounts_focus && is_focus_line)
-          buf_fill_color(b, x0 + 2 * s, ry, x1 - 2 * s, ry + h->line_h,
-                         pal->overlay_selected_bg);
         if (linebuf[0] || h->host_prompt_text[0]) {
           draw_text_run(h, b, linebuf, strlen(linebuf),
                         (double)(x0 + 4 * s), baseline, x0, content_y0, x1,

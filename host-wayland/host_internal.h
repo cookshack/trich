@@ -3632,6 +3632,7 @@ void host_execute_move(Host *h, int delta);
 int host_execute_geom(Host *h, int win_w, HostExecuteGeom *g);
 int host_prompt_inline_goto_line(const Host *h);
 int host_prompt_band_geom(Host *h, int win_w, HostPromptBandGeom *g);
+HostColor host_prompt_panel_input_fill(const HostPalette *pal);
 int host_prompt_panel_kind(const Host *h);
 int host_prompt_panel_bottom_kind(const Host *h);
 int host_prompt_is_execute_picker(const Host *h);
