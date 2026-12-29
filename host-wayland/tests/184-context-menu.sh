@@ -1706,7 +1706,7 @@ function noControls(lines, desc) {
       'cmdpar describe-key report')
   one(lines, /^info describe_key_view_open ok=1 active=1 pane=pane-0 key="F5" command="context menu" desc="Open the right-click context menu at the pointer" context=service mode=editable surface=global found=1 source_file="host-wayland\/host_commands.c" source_line=unavailable source_available=1 s_binding=source /,
       'cmdpar describe-key view')
-  one(lines, /^info describe_key_line index=3 text="Command: context menu" source=key$/,
+  one(lines, /^info describe_key_line index=1 text="Command: context menu" source=key$/,
       'cmdpar describe-key command line')
   one(lines, /^info execute_overlay active=1 kind=describe-command needle="context menu" count=1 selection=0 command="context menu" results="context menu"/,
       'cmdpar describe-command filter')

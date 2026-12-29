@@ -8160,8 +8160,9 @@ dedicated Describe Key view in the active pane. The result view owns its
 key/command summary, so the legacy `[describe_key: ...]` echo-area suffix is
 suppressed while the view is active and cleared on open/close (no duplicate
 top-bar output). The view
-shows the key sequence, resolved command (or `(unbound)`), description,
-context, mode, command surfaces and found state; source metadata is derived
+starts directly with the key sequence (no in-body title, since the modeline
+already shows `Describe Key`) and shows the resolved command (or `(unbound)`),
+description, context, mode, command surfaces and found state; source metadata is derived
 truthfully from the host registry (`host-wayland/host_commands.c`, symbol
 `host_commands[]`, with line explicitly `(unavailable)` because per-entry
 lines are not stored; profile commands and unbound keys have no source).

@@ -357,8 +357,6 @@ static const ServicePane *utility_target_pane(const Host *h,
 
 /* ---------- Describe Key view ---------- */
 
-#define HOST_DESKEY_TITLE "Describe Key"
-
 static int describe_key_build_lines(const Host *h,
                                     char lines[][HOST_UTILITY_LINE_CAP],
                                     int max) {
@@ -401,8 +399,6 @@ static int describe_key_build_lines(const Host *h,
     if (n < max)                                                              \
       snprintf(lines[n++], HOST_UTILITY_LINE_CAP, __VA_ARGS__);               \
   } while (0)
-  DESKEY_ADD("%s", HOST_DESKEY_TITLE);
-  DESKEY_ADD("%s", "");
   DESKEY_ADD("Key: %s", key);
   DESKEY_ADD("Command: %s", cmd);
   DESKEY_ADD("Description: %s", desc);
@@ -4628,8 +4624,7 @@ static void utility_draw_lines(Host *h, ShmBuffer *b,
       break;
     if (!lines[idx][0])
       continue;
-    heading = strcmp(lines[idx], HOST_DESKEY_TITLE) == 0 ||
-              strncmp(lines[idx], "  D  H", 6) == 0 ||
+    heading = strncmp(lines[idx], "  D  H", 6) == 0 ||
               (lines[idx][0] == 'D' && strstr(lines[idx], " H ") != NULL);
     (void)heading_title;
     if (heading)
