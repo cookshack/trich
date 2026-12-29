@@ -1209,9 +1209,11 @@ expect_ok "schema valid ruler enabled profile" sch_profile opt set ruler.enabled
 expect_ok "schema valid ruler enabled global" sch_profile --global opt set ruler.enabled true
 expect_ok "schema valid pr dirs" sch_profile opt set core.vc.github.pr.dirs '{"o/r":"/tmp/p"}'
 expect_ok "schema valid mounts" sch_profile opt set code.mounts.extra '["/mnt/a",{"path":"~/b","ro":1,"value":0}]'
+expect_ok "schema valid agent" sch_profile --string opt set code.agent planner
 expect_ok "schema valid provider agent" sch_profile --string opt set code.provider.agent builder
 expect_ok "schema valid model agent" sch_profile --string opt set code.model.agent deepseek/test
 expect_ok "schema valid variant agent" sch_profile --string opt set code.variant.agent fast
+expect_ok "schema valid thinking" sch_profile --string opt set code.thinking full
 expect_ok "schema valid query prefix" sch_profile --string opt set query.search.url.prefix 'https://x/?q='
 expect_ok "schema valid query local" sch_profile --string opt set query.model.local tiny
 expect_ok "schema valid top interval" sch_profile opt set top.intervalMs 500
@@ -1254,7 +1256,9 @@ for bad_cmd in \
   'opt set code.mounts.extra [{"path":"/ok","ro":2}]' \
   'opt set code.mounts.extra [{"path":"/"}]' \
   'opt set code.mounts.extra [{"path":"/tmp/.."}]' \
+  'opt set code.agent 7' \
   'opt set code.provider.agent 7' \
+  '--string opt set code.thinking bogus' \
   'opt set query.model.local false' \
   'opt set top.intervalMs 99' \
   'opt set top.intervalMs 60001' \

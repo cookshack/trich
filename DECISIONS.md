@@ -857,6 +857,33 @@ restore/logs; closing the prompt or detaching clears it, preserving a
 scrolled-up top line and keeping a bottom-follow pin on the newest message.
 Short transcripts still float the prompt directly under the content.
 
+## Code buffer option defaults vs per-buffer selection (2026-12-29)
+
+- Bred declares build/code option defaults (`code.agent`, `code.provider.agent`,
+  `code.model.agent`, `code.variant.agent`) and keeps buffer picker changes in
+  per-buffer state. Trich now matches that split: switching agent/model or
+  cycling thinking in an existing Code buffer changes only that focused
+  session/per-view state and never writes host defaults or options. New Code
+  buffers/sessions/drafts (including in the same directory) seed from the
+  effective options `code.provider.agent`, `code.model.agent`,
+  `code.variant.agent`, `code.agent` (default `planner`), and `code.thinking`
+  (new enum `mid|full|zen`, default `mid`); hosts without configured code
+  options still send exactly `agent:"planner"` and no model fields.
+- Easy global default changes: commands `set global code model` /
+  `set global code agent` open the adapter catalog picker and save the
+  provider/model/variant or agent to the global opt layer; `toggle global code
+  thinking` cycles `code.thinking`. The Options overlay target layer (`A-x
+  options global`/`profile`) can also activate `code.provider.agent`,
+  `code.model.agent`, `code.variant.agent`, and `code.agent` rows through the
+  same pickers and toggles `code.thinking`; saved changes apply live to new
+  buffers and persist via the existing `option_changes` bridge. Shadowing by
+  profile/init layers follows normal precedence.
+- Coverage: `host-wayland/tests/103-code-config.sh`,
+  `host-wayland/tests/165-code-profile-defaults.sh`,
+  `host-wayland/tests/216-code-thinking-per-buffer.sh`,
+  `host-wayland/tests/249-code-default-options.sh`, and option-schema parity
+  checks.
+
 ## Open questions
 
 - Q2: **resolved by D16** — Go logic layer, C slice kept as baseline/reference.

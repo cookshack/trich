@@ -4269,6 +4269,8 @@ static void host_prompt_reset(Host *h) {
   h->code_provider_count = 0;
   h->code_picker_stage = 0;
   h->code_picker_code_new = 0;
+  snprintf(h->code_picker_save_scope, sizeof(h->code_picker_save_scope), "%s",
+           "");
   h->code_picker_selection = 0;
   h->code_picker_scroll = 0;
   h->code_picker_model_index = -1;
@@ -9763,6 +9765,22 @@ static int host_code_picker_submit(Host *h) {
     const HostCodeAgentItem *a = &h->code_agents[sel];
 
     snprintf(model, sizeof(model), "%s", a->id);
+    if (h->code_picker_save_scope[0]) {
+      ok = host_code_save_default_agent(h, model, h->code_picker_save_scope,
+                                        "prompt");
+      printf("info host_prompt_result kind=code-agent-picker action=submit "
+             "agent=%s scope=%s ok=%d response_ok=%d code=%s\n",
+             model, h->code_picker_save_scope, ok, ok,
+             ok ? "" : "default_save_failed");
+      fflush(stdout);
+      if (!ok) {
+        host_prompt_error_log(h, "agent_error");
+        h->redraw_needed = 1;
+        return 1;
+      }
+      host_code_picker_done(h, "submit");
+      return 1;
+    }
     if (h->code_picker_code_new) {
       const ServiceView *sv = service_client_view(h->svc);
       const ServiceViewEntry *ce = sv
@@ -9876,6 +9894,23 @@ static int host_code_picker_submit(Host *h) {
       h->redraw_needed = 1;
       return 1;
     }
+    if (h->code_picker_save_scope[0]) {
+      ok = host_code_save_default_model(h, h->code_picker_provider, model, "",
+                                        h->code_picker_save_scope, "prompt");
+      printf("info host_prompt_result kind=code-model-picker action=submit "
+             "provider=%s model=%s variant= scope=%s ok=%d response_ok=%d "
+             "code=%s\n",
+             h->code_picker_provider, model, h->code_picker_save_scope,
+             ok, ok, ok ? "" : "default_save_failed");
+      fflush(stdout);
+      if (!ok) {
+        host_prompt_error_log(h, "model_error");
+        h->redraw_needed = 1;
+        return 1;
+      }
+      host_code_picker_done(h, "submit");
+      return 1;
+    }
     if (h->code_picker_code_new)
       return host_code_picker_submit_new_model(h, h->code_picker_provider,
                                                model, "");
@@ -9911,6 +9946,23 @@ static int host_code_picker_submit(Host *h) {
     snprintf(variant, sizeof(variant), "%s",
              h->code_models[h->code_picker_model_index].variants[sel]);
     snprintf(provider, sizeof(provider), "%s", h->code_picker_provider);
+    if (h->code_picker_save_scope[0]) {
+      ok = host_code_save_default_model(h, provider, model, variant,
+                                        h->code_picker_save_scope, "prompt");
+      printf("info host_prompt_result kind=code-model-picker action=submit "
+             "provider=%s model=%s variant=%s scope=%s ok=%d response_ok=%d "
+             "code=%s\n",
+             provider, model, variant, h->code_picker_save_scope,
+             ok, ok, ok ? "" : "default_save_failed");
+      fflush(stdout);
+      if (!ok) {
+        host_prompt_error_log(h, "model_error");
+        h->redraw_needed = 1;
+        return 1;
+      }
+      host_code_picker_done(h, "submit");
+      return 1;
+    }
     if (h->code_picker_code_new)
       return host_code_picker_submit_new_model(h, provider, model, variant);
     ok = host_code_apply_model(h, provider, model, variant, session, "prompt");
@@ -9998,24 +10050,36 @@ static int host_code_picker_key(Host *h, const char *seq) {
 }
 
 static void host_code_picker_header(const Host *h, char *out, size_t cap) {
+  const char *scope_tag = "";
+  const char *kind_label = "Code model";
+
   if (!h || !out || cap == 0)
     return;
+  if (h->code_picker_save_scope[0]) {
+    if (strcmp(h->code_picker_save_scope, "global") == 0)
+      scope_tag = " (global)";
+    else if (strcmp(h->code_picker_save_scope, "profile") == 0)
+      scope_tag = " (profile)";
+  }
+  if (strcmp(h->host_prompt_kind, "code-agent-picker") == 0)
+    kind_label = "Code agent";
   if (strcmp(h->host_prompt_kind, "code-agent-picker") == 0) {
-    snprintf(out, cap, HOST_CODE_AGENT_GLYPH " Code agent");
+    snprintf(out, cap, HOST_CODE_AGENT_GLYPH " %s%s", kind_label, scope_tag);
     return;
   }
   if (h->code_picker_stage == 0)
-    snprintf(out, cap, HOST_CODE_AGENT_GLYPH " Code model: provider");
+    snprintf(out, cap, HOST_CODE_AGENT_GLYPH " %s%s: provider", kind_label,
+             scope_tag);
   else if (h->code_picker_stage == 1)
-    snprintf(out, cap, HOST_CODE_AGENT_GLYPH " Code model: %s",
-             h->code_picker_provider);
+    snprintf(out, cap, HOST_CODE_AGENT_GLYPH " %s%s: %s", kind_label,
+             scope_tag, h->code_picker_provider);
   else if (h->code_picker_model_index >= 0 &&
            h->code_picker_model_index < h->code_model_count)
-    snprintf(out, cap, HOST_CODE_AGENT_GLYPH " Code variant: %s/%s",
-             h->code_picker_provider,
+    snprintf(out, cap, HOST_CODE_AGENT_GLYPH " %s%s: %s/%s",
+             kind_label, scope_tag, h->code_picker_provider,
              h->code_models[h->code_picker_model_index].id);
   else
-    snprintf(out, cap, HOST_CODE_AGENT_GLYPH " Code variant");
+    snprintf(out, cap, HOST_CODE_AGENT_GLYPH " %s%s", kind_label, scope_tag);
 }
 
 void host_code_picker_draw(Host *h, ShmBuffer *b) {
@@ -11047,9 +11111,9 @@ static void host_code_new_load_view(Host *h, const ServiceViewEntry *e,
     snprintf(agent, sizeof(agent), "%s", host_code_new_session_agent(h));
   host_code_new_entry_model(h, e, provider, sizeof(provider), model,
                             sizeof(model), variant, sizeof(variant));
-  // Host thinking mode indices are 0=mid, 1=full, 2=zen; new drafts
-  // start at mid (Bred's default), not full.
-  default_thinking = 0;
+  // Host thinking mode indices are 0=mid, 1=full, 2=zen; new drafts start
+  // from the configured code.thinking default (Bred default mid).
+  default_thinking = h->code_default_thinking_mode;
   thinking_mode = e->builtin_thinking && e->builtin_thinking[0]
                       ? host_code_new_thinking_from_name(e->builtin_thinking)
                       : default_thinking;
@@ -11260,7 +11324,7 @@ static void host_code_new_set_open_state(Host *h, const char *view_id,
   h->host_prompt_mounts_initial_prompt = initial_prompt ? 1 : 0;
   snprintf(h->code_new_agent, sizeof(h->code_new_agent), "%s",
            host_code_new_session_agent(h));
-  h->code_new_thinking_mode = 0;
+  h->code_new_thinking_mode = h->code_default_thinking_mode;
   snprintf(h->code_new_provider, sizeof(h->code_new_provider), "%s",
            h->code_default_provider);
   snprintf(h->code_new_model, sizeof(h->code_new_model), "%s",

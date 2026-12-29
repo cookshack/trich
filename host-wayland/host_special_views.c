@@ -4637,6 +4637,29 @@ static PJson *pj_make_str_enum2(const char *a, const char *b) {
 }
 
 
+static PJson *pj_make_str_enum3(const char *a, const char *b, const char *c) {
+  PJson *v = calloc(1, sizeof(*v));
+
+  if (!v)
+    return NULL;
+  v->kind = PJ_ARR;
+  v->items = calloc(3, sizeof(*v->items));
+  if (!v->items) {
+    free(v);
+    return NULL;
+  }
+  v->items[0] = pj_make_str(a);
+  v->items[1] = pj_make_str(b);
+  v->items[2] = pj_make_str(c);
+  if (!v->items[0] || !v->items[1] || !v->items[2]) {
+    pj_free(v);
+    return NULL;
+  }
+  v->n = 3;
+  return v;
+}
+
+
 static void pj_out_putn(PjOut *o, const char *s, size_t n) {
   size_t avail;
 
@@ -5494,6 +5517,55 @@ static int host_option_add_builtin(Host *h, const char *name, const char *type,
 }
 
 
+static int host_options_ensure_code_default(Host *h, const char *name) {
+  static const struct {
+    const char *name;
+    const char *def;
+  } items[] = {
+    {"code.agent", "planner"},
+    {"code.model.agent", "deepseek-v4.1-flash:1214"},
+    {"code.provider.agent", "ollama"},
+    {"code.thinking", "mid"},
+    {"code.variant.agent", ""},
+  };
+  const char *def = NULL;
+  PJson *v;
+  int idx;
+  size_t i;
+
+  if (!h || !name)
+    return -1;
+  idx = host_options_find(h, name);
+  if (idx >= 0)
+    goto enum_fix;
+  for (i = 0; i < sizeof(items) / sizeof(items[0]); i++) {
+    if (strcmp(items[i].name, name) == 0) {
+      def = items[i].def;
+      break;
+    }
+  }
+  if (!def || h->options.count >= HOST_OPTIONS_MAX)
+    return -1;
+  v = pj_make_str(def);
+  if (!v)
+    return -1;
+  idx = host_option_add_builtin(h, name, "str", v);
+  if (idx < 0) {
+    pj_free(v);
+    return -1;
+  }
+  qsort(h->options.items, (size_t)h->options.count,
+        sizeof(h->options.items[0]), host_options_cmp);
+  idx = host_options_find(h, name);
+enum_fix:
+  if (strcmp(name, "code.thinking") == 0 && idx >= 0 &&
+      !h->options.items[idx].enum_values)
+    h->options.items[idx].enum_values =
+        pj_make_str_enum3("mid", "full", "zen");
+  return idx;
+}
+
+
 void host_options_sync_effective_values(Host *h) {
   PJson *v;
   int idx;
@@ -6066,6 +6138,7 @@ static void host_options_toggle_bool(Host *h, int idx, const char *source) {
   pj_free(nv);
   host_options_record_pending(h, o, scope);
   host_option_recompute_effective(h, o);
+  host_code_defaults_apply_option(h, o);
   host_processes_options_sync(h);
   log_escape_text(o->name, nbuf, sizeof(nbuf));
   printf("info options_toggle ok=1 action=toggle name=\"%s\" type=bool "
@@ -6142,6 +6215,7 @@ int host_options_toggle_bool_named(Host *h, const char *name, int default_val,
   pj_free(nv);
   host_options_record_pending(h, o, scope);
   host_option_recompute_effective(h, o);
+  host_code_defaults_apply_option(h, o);
   host_processes_options_sync(h);
   log_escape_text(o->name, nbuf, sizeof(nbuf));
   printf("info options_toggle ok=1 action=toggle name=\"%s\" type=bool "
@@ -6340,6 +6414,7 @@ static void host_options_toggle_enum(Host *h, int idx, const char *source) {
   host_options_record_pending(h, o, scope);
   host_option_recompute_effective(h, o);
   host_options_apply_theme_effective(h, o);
+  host_code_defaults_apply_option(h, o);
   host_processes_options_sync(h);
   log_escape_text(o->name, nbuf, sizeof(nbuf));
   printf("info options_toggle ok=1 action=toggle name=\"%s\" type=str "
@@ -6529,6 +6604,34 @@ static void host_options_toggle_detail(Host *h, int idx, const char *source) {
 }
 
 
+int host_options_set_string_by_name(Host *h, const char *name,
+                                    const char *value, const char *scope,
+                                    const char *source) {
+  PJson *v;
+  int idx;
+  int scope_idx;
+  int ok;
+
+  if (!h || !name || !value)
+    return 0;
+  scope_idx = host_option_scope_index(scope && scope[0] ? scope : "global");
+  if (scope_idx < 0 || scope_idx > 1)
+    return 0;
+  host_options_sync_effective_values(h);
+  idx = host_options_find(h, name);
+  if (idx < 0)
+    idx = host_options_ensure_code_default(h, name);
+  if (idx < 0)
+    return 0;
+  v = pj_make_str(value);
+  if (!v)
+    return 0;
+  ok = host_options_set_value(h, idx, scope_idx, v, source);
+  pj_free(v);
+  return ok;
+}
+
+
 static void host_options_activate_index(Host *h, int idx, const char *source) {
   HostOption *o;
   char nbuf[256];
@@ -6560,6 +6663,22 @@ static void host_options_activate_index(Host *h, int idx, const char *source) {
   if (strcmp(o->type, "str") == 0 && o->enum_values &&
       o->enum_values->kind == PJ_ARR && o->enum_values->n > 0) {
     host_options_toggle_enum(h, idx, source);
+    return;
+  }
+  if (strcmp(o->name, "code.provider.agent") == 0 ||
+      strcmp(o->name, "code.model.agent") == 0 ||
+      strcmp(o->name, "code.variant.agent") == 0) {
+    const char *scope = h->options.target_scope[0]
+                            ? h->options.target_scope : "profile";
+
+    host_code_picker_open_default_model(h, scope, source);
+    return;
+  }
+  if (strcmp(o->name, "code.agent") == 0) {
+    const char *scope = h->options.target_scope[0]
+                            ? h->options.target_scope : "profile";
+
+    host_code_picker_open_default_agent(h, scope, source);
     return;
   }
   if (strcmp(o->type, "array") == 0 || strcmp(o->type, "struct") == 0) {

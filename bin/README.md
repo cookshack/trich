@@ -674,9 +674,11 @@ native options:
 | `ruler.col` | int | default `100` | no invented range; host draws guide only when `> 0` and visible |
 | `ruler.enabled` | bool | `true` | static default (Bred `ext/ruler`); host vertical guide in editable buffers |
 | `core.vc.github.pr.dirs` | struct | object of strings, default `{}` | `value_type: "str"` in metadata |
-| `code.provider.agent` | str | default `ollama` | |
-| `code.model.agent` | str | default `deepseek-v4.1-flash:1214` | |
-| `code.variant.agent` | str | default `""` | |
+| `code.agent` | str | default `planner` | default Code agent for new buffers (ignored by per-buffer pickers) |
+| `code.provider.agent` | str | default `ollama` | default provider for new Code sessions |
+| `code.model.agent` | str | default `deepseek-v4.1-flash:1214` | default model for new Code sessions |
+| `code.variant.agent` | str | default `""` | default variant for new Code sessions |
+| `code.thinking` | str | enum `mid|full|zen`, default `mid` | default thinking mode for new Code sessions |
 | `query.search.url.prefix` | str | default `https://google.com/search?q=` | |
 | `query.model.local` | str | default `mistral` | |
 | `top.intervalMs` | int | `1000`, range 100..60000 | default top sampler interval; explicit `--proc-tick-ms` wins |
@@ -952,6 +954,8 @@ trich-profile --global opt set core.throwOnWarn.enabled true
 trich-profile --global opt set --string minimap.text.type characters
 trich-profile --global opt set ruler.col 80
 trich-profile --global opt set --string code.variant.agent fast
+trich-profile --global opt set --string code.agent planner
+trich-profile --global opt set --string code.thinking mid
 trich-profile --global opt set code.mounts.extra '[{"path":"~/src"}]'
 
 # A profile-specific override (for example Work uses another mount/theme/size)
@@ -959,6 +963,19 @@ trich-profile --profile Work opt set core.fontSize 21
 trich-profile --profile Work opt set --string core.theme.mode dark
 trich-profile --profile Work opt set code.mounts.extra '[{"path":"~/work"}]'
 ```
+
+Inside Trich, Code defaults are also editable without typing option names:
+`set global code model` and `set global code agent` open the adapter-backed
+pickers and save `code.provider.agent`/`code.model.agent`/`code.variant.agent`
+and `code.agent` to the global opt layer; `toggle global code thinking` cycles
+`code.thinking`. In the Options overlay (`A-x options global` or `options
+profile`), Enter on a Code model/provider/variant/agent row opens the same
+default picker for the selected target layer, and Enter on `code.thinking`
+cycles its `mid`/`full`/`zen` enum. Saved global values apply to new Code
+buffers in the running host and persist through the scoped `option_changes`
+bridge; profile/init values still shadow global values per the precedence
+above. Per-buffer Code pickers (`set code model`, `set agent`, thinking
+toggle) change only the focused Code buffer and never overwrite these options.
 
 The owner/lead runs this migration; agent work does not edit personal init files
 or live `~/.config/trich/profile/*` stores.

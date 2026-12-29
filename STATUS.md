@@ -17,6 +17,17 @@ The earlier missing default supervisor lookup and host `code-new` mount
 checklist landed in `f43c8e240`; real Docker/provider validation remains M5-T5
 owner/host blocked.
 
+Code buffer option defaults (2026-12-29): per-buffer Code agent/model/thinking
+switches stay on the focused buffer only; new Code buffers/drafts seed from
+effective `code.agent` (default `planner`), `code.provider.agent`,
+`code.model.agent`, `code.variant.agent`, and `code.thinking`
+(`mid|full|zen`, default `mid`). Global defaults can be changed with
+`set global code model` / `set global code agent` pickers, `toggle global code
+thinking`, or the Options overlay target-scope rows (`A-x options global`);
+changes apply live to new buffers and persist via `option_changes`
+(`host-wayland/tests/249-code-default-options.sh` + updated 103/165/216/217;
+option-schema parity and profile/profile-config checks PASS).
+
 ## Todo queue retired (2026-12-29)
 
 The numbered todo-card queue (001–215) and old milestone task cards completed

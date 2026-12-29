@@ -4301,8 +4301,16 @@ man_script_done:
                "\"action\":\"create\",\"agent\":\"%s\"%s", esc_a, extra);
     if (!host_send_window_request(h, "code-session", fields))
       return -1;
-    if (service_client_last_ok(h->svc))
+    if (service_client_last_ok(h->svc)) {
+      const ServiceView *sv = service_client_view(h->svc);
+      const ServiceViewEntry *ae = sv ? service_active_entry(sv) : NULL;
+
+      if (ae && host_entry_is_code(ae))
+        (void)host_code_set_thinking_for_entry(h, ae,
+                                               h->code_default_thinking_mode,
+                                               "create");
       host_code_initial_prompt(h);
+    }
   }
   else if (strcmp(cmd, "code-prompt") == 0 || strcmp(cmd, "code-steer") == 0) {
     char *c = rest;

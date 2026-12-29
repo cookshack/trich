@@ -27,6 +27,11 @@ export const OPTION_LAYERS_WITH_GLOBAL_INIT = [ 'global', 'global_init', 'profil
 // Keep known defaults verified against the Electron Bred option declarations
 // and current native behavior. Do not guess a default when none is known.
 export const OPTIONS_SCHEMA = Object.freeze({
+  'code.agent': {
+    type: 'str',
+    default: 'planner',
+    source: 'ext/code/code.mjs',
+  },
   'code.model.agent': {
     type: 'str',
     default: 'deepseek-v4.1-flash:1214',
@@ -43,6 +48,12 @@ export const OPTIONS_SCHEMA = Object.freeze({
     type: 'str',
     default: 'ollama',
     source: 'ext/code/code.mjs',
+  },
+  'code.thinking': {
+    type: 'str',
+    enum: [ 'mid', 'full', 'zen' ],
+    default: 'mid',
+    source: 'ext/code/code.mjs (Bred buffer thinking default mid)',
   },
   'code.variant.agent': {
     type: 'str',

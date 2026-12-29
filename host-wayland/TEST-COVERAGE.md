@@ -97,9 +97,16 @@ verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
   and references timeout handling, light-font/zoomed PPMs, clean logs and
   token/path non-leak.
 - `165-code-profile-defaults.sh` covers profile/global Code
-  `code.provider.agent`/`code.model.agent`/`code.variant.agent` options
-  seeding new-session model defaults (with untouched no-option hosts preserving
-  the agent-only create request).
+  `code.provider.agent`/`code.model.agent`/`code.variant.agent`/`code.agent`/
+  `code.thinking` options seeding new-session defaults (with untouched
+  no-option hosts preserving the agent-only create request).
+- `249-code-default-options.sh` covers per-buffer Code agent/model/thinking
+  isolation (new buffers use option defaults even in the same directory after
+  in-buffer switches), global default picker commands
+  `set global code model`/`set global code agent`, `toggle global code
+  thinking`, Options overlay global-scope code.thinking enum and code model
+  row picker activation/cancel, live default updates, and persistent
+  `option_changes` bridge output.
 - `166-modified-on-disk-popup.sh` covers the todo 133 host modified-on-disk
   popup overlay for editable and rendered Markdown panes: show/hide/log/PPM
   geometry, pointer precedence/buttons/scale clipping, Revert/Overwrite
@@ -282,7 +289,8 @@ by both full and `--fast`; `full only (# fast: 0)` means skipped only by
 | `193-no-tab-host.sh` | fast + full | E2E real-Wayland | Todo 157 focused host no-tab slice: no area tab bar/row/colors/icons/geometry/hit/cursor/logs, panes y=0 full rows with top modeline at content_top, no `op=tab`, no `host_tab_bar`/`host_tab_action`/`host_dir_tab`/`tab_icon`, command registry/A-x/describe-key omit tab commands and old `C-t`/`A-1..A-9`/`C-x C-p` keys are unbound safe no-ops; C-x b/buffers/bury/ring/close-buffer + pane split/focus/resize/history + open-file/Dir/runline/compile/builtin stay live; legacy/windowed-light/narrow PPMs no full-width tab fill, token non-leak. |
 | `163-top-options-polish.sh` | fast + full | E2E real-Wayland | Todo 064 built-in top options/polish: top.* option schema values through profile layers (sampling interval, sort defaults, command mode full/comm, summary visibility, hidden columns, units), Options overlay display/toggle/set/delete/reset with validation, bounded persisted filter prompt history, expanded top sort commands/keyboard/click parity, dynamic header geometry, theme/font zoom, pending/prompt precedence, and secret/token non-leak in logs/PPM. |
 | `164-symbol-polish.sh` | fast + full | E2E real-Wayland | Todo 070 symbol overlay polish: goto-picker/workspace-symbol/references UTF-8 rune-boundary truncation with ellipsis and geometry fit, pointer click select/activate parity with keyboard, in-flight activation `searching` no-op messages, failed/references-timeout messages, light-theme/zoomed overlay PPMs, clean logs and token/absolute-path non-leak. |
-| `165-code-profile-defaults.sh` | fast + full | E2E real-Wayland | Profile/global `code.provider.agent`/`code.model.agent`/`code.variant.agent` options seed new Code session provider/model/variant defaults in `code-session` create requests and status/session logs; untouched hosts without code options still create with agent only. |
+| `165-code-profile-defaults.sh` | fast + full | E2E real-Wayland | Profile/global `code.provider.agent`/`code.model.agent`/`code.variant.agent`/`code.agent`/`code.thinking` options seed new Code session defaults in `code-session` create requests and status/session logs; untouched hosts without code options still create with agent only. |
+| `249-code-default-options.sh` | fast + full | E2E real-Wayland | Code option defaults isolation and global default changes: per-buffer agent/model/thinking switches stay on that buffer (new Code buffers in the same dir use option defaults), `set global code model`/`set global code agent` pickers, `toggle global code thinking`, Options overlay global-scope `code.thinking` enum and `code.model.agent` row picker activation/cancel, live defaults for subsequent creates, and `option_changes` global persistence. |
 | `166-modified-on-disk-popup.sh` | fast + full | E2E real-Wayland | Todo 133 host-only prominent Bred-style `Buffer modified on disk` popup for editable and rendered Markdown panes: geometry/draw/visual-hash/partial-full redraw parity, split pane independence, pointer body consume/button cursor/scale/narrow/tiny clipping, popup Revert/Overwrite dirty-confirm/save-overwrite safety, clean direct revert, Markdown Revert/Reload no-write, denied/clean/from-buffer no-popup, dark/light/modern/scale2/windowed/no-tab PPMs, bounded safe `host_disk_popup` logs and token/content/path non-leak. |
 | `167-prompt-panel.sh` | fast + full | E2E real-Wayland | Todo 138 prominent Bred-style editable prompt panel above the buffer: compile `C-c c`/command panel geometry/title/icon (`Compile Command in <dir>`), inset distinct-fill input field with background outer padding (geometry/PPM), visible editor cursor tracking typing/Left/Home/mid-insert/horizontal scroll, shifted content rows and cancel baseline PPM, submit/history/paste/C-g/Escape and compile-vs-shell history separation, open-file under suggestions/recents, save-as/dir-filter/code-prompt panel parity, pointer text/pointer/default hover + input click cursor placement + suggestion click + header/outside absorption, dark/light/modern-dark/modern-light/windowed/narrow/tiny/split/no-tab/scale=2 PPM geometry, y/n + goto-line inline-band compose, redraw parity and token/workspace non-leak. |
 

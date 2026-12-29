@@ -47,6 +47,9 @@ type OptionSpec struct {
 func i64ptr(v int64) *int64 { return &v }
 
 var optionSchemaGo = map[string]OptionSpec{
+	"code.agent": {
+		Type: "str", HasDefault: true, Default: "planner", Source: "ext/code/code.mjs",
+	},
 	"code.model.agent": {
 		Type: "str", HasDefault: true, Default: "deepseek-v4.1-flash:1214",
 		Source: "ext/code/code.mjs",
@@ -57,6 +60,11 @@ var optionSchemaGo = map[string]OptionSpec{
 	},
 	"code.provider.agent": {
 		Type: "str", HasDefault: true, Default: "ollama", Source: "ext/code/code.mjs",
+	},
+	"code.thinking": {
+		Type: "str", HasDefault: true, Default: "mid",
+		Enum:   []string{"mid", "full", "zen"},
+		Source: "ext/code/code.mjs (Bred buffer thinking default mid)",
 	},
 	"code.variant.agent": {
 		Type: "str", HasDefault: true, Default: "", Source: "ext/code/code.mjs",

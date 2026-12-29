@@ -5,8 +5,9 @@ set -eu
 
 # 103. Code agent/model selection and status: code-config script hook,
 #     b/p Code keys, command registry/chooser/picker (agents + provider->model
-#     ->variant stages, scroll/select/cancel/Escape/C-g), remembered defaults
-#     for code-new while default create stays build, session isolation,
+#     ->variant stages, scroll/select/cancel/Escape/C-g), per-buffer
+#     selections without new-session leakage (new creates use option defaults),
+#     session isolation,
 #     subagent lane blocked, permission decisions unaffected, service/status/PPM
 #     evidence, describe-key C-h k, workspace/token non-leak.
 CC_DIR="$TMP/cc"
@@ -221,8 +222,9 @@ for (let n = 1; n <= 41; n++) {
 
 // 1-2: look at ses_main then default code-new starts in planner and no model.
 none(step(1).reqs, /op=code-config/, 'focus should not send code-config')
-none(step(2).reqs, /op=code-config/, 'default code-new sent code-config')
+none(step(2).reqs, /op=code-config .*"action":"(agent|model)"/, 'default code-new sent code-config agent/model')
 req(2, /op=code-session .*fields="action":"create","agent":"planner"$/, 'default create')
+req(2, /op=code-config .*fields="action":"thinking","session":"ses_created_1","mode":"mid"$/, 'default thinking')
 status(2, /status: Code: New session  ses_created_1  idle  agent=planner  model=-/)
 one(step(2).sessions, /id=ses_created_1 .*title="New session" agent=planner$/)
 one(step(2).externals, /view=view-3 .*session=ses_created_1 .*agent=planner$/)
@@ -294,11 +296,14 @@ status(24, /status: Code: Fix parser  ses_main  busy  agent=planner  model=anthr
 one(step(24).externals, /view=view-1 session=ses_main .*agent=planner model=claude-sonnet-4 provider=anthropic variant=high/)
 one(step(24).sessions, /id=ses_main .*agent=planner model=claude-sonnet-4 provider=anthropic variant=high$/)
 
-// 25: remembered defaults flow into new session creation.
-req(25, /op=code-session .*fields="action":"create","title":"Remembered","agent":"planner","model":"claude-sonnet-4","provider":"anthropic","variant":"high"$/)
-status(25, /status: Code: Remembered  ses_created_[0-9]+  idle  agent=planner  model=anthropic\/claude-sonnet-4  variant=high/)
-one(step(25).sessions, /title="Remembered" agent=planner model=claude-sonnet-4 provider=anthropic variant=high$/)
-one(step(25).externals, /session=ses_created_[0-9]+ .*agent=planner model=claude-sonnet-4 provider=anthropic variant=high/)
+// 25: per-buffer selections do not leak into new session creation; the new
+// Code buffer uses option defaults (none configured in this headless host, so
+// exactly agent planner and no model fields) and starts at mid thinking.
+req(25, /op=code-session .*fields="action":"create","title":"Remembered","agent":"planner"$/)
+req(25, /op=code-config .*fields="action":"thinking","session":"ses_created_[0-9]+","mode":"mid"$/, 'new thinking default')
+status(25, /status: Code: Remembered  ses_created_[0-9]+  idle  agent=planner  model=-/)
+one(step(25).sessions, /title="Remembered" agent=planner$/)
+one(step(25).externals, /session=ses_created_[0-9]+ .*agent=planner$/)
 
 // 26-28: subagent lane is blocked for p/b with no request and no mutation.
 none(step(27).reqs, /op=code-config/, 'subagent p sent code-config')
@@ -348,7 +353,7 @@ status(41, /host_status text="Help: Describe Key  b -> set agent build" theme=/)
 // mutate the focused session; new session from step 2 stayed planner/no model.
 const allReqs = Object.values(steps).flatMap(s => s.reqs)
 none(allReqs, /"session":"ses_sub"/, 'any code-config targeted ses_sub')
-none(allReqs, /"session":"ses_created_1"/, 'any code-config targeted default new session')
+none(allReqs, /op=code-config .*fields="action":"(agent|model)".*"session":"ses_created_/, 'any code-config agent/model targeted default new session')
 const lastExternals = []
 for (const st of Object.values(steps))
   for (const l of st.externals) lastExternals.push(l)

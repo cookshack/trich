@@ -9336,6 +9336,8 @@ void host_code_picker_open_agent(Host *h, const ServiceViewEntry *e,
   host_prompt_open(h, "code-agent-picker", "",
                    is_new && target_view[0] ? target_view : view, session, "");
   h->code_picker_code_new = is_new ? 1 : 0;
+  snprintf(h->code_picker_save_scope, sizeof(h->code_picker_save_scope), "%s",
+           "");
   if (is_new && target_view[0])
     snprintf(h->code_picker_view, sizeof(h->code_picker_view), "%s",
              target_view);
@@ -9506,6 +9508,8 @@ void host_code_picker_open_model(Host *h, const ServiceViewEntry *e,
   host_prompt_open(h, "code-model-picker", "",
                    is_new && target_view[0] ? target_view : view, session, "");
   h->code_picker_code_new = is_new ? 1 : 0;
+  snprintf(h->code_picker_save_scope, sizeof(h->code_picker_save_scope), "%s",
+           "");
   if (is_new && target_view[0])
     snprintf(h->code_picker_view, sizeof(h->code_picker_view), "%s",
              target_view);
@@ -9513,6 +9517,111 @@ void host_code_picker_open_model(Host *h, const ServiceViewEntry *e,
            sizeof(h->code_picker_query_session), "%s", session);
   snprintf(h->code_picker_query_view, sizeof(h->code_picker_query_view),
            "%s", view);
+}
+
+void host_code_picker_open_default_agent(Host *h, const char *scope,
+                                         const char *source) {
+  char fields[640];
+  const ServiceCodeConfig *cc;
+  const char *sc = scope && scope[0] ? scope : "global";
+  int sel;
+
+  if (!h || !h->svc)
+    return;
+  h->code_picker_return_prompt = 0;
+  snprintf(fields, sizeof(fields),
+           "\"action\":\"list\",\"kind\":\"agents\"");
+  (void)host_send_window_request(h, "code-config", fields);
+  if (!service_client_last_ok(h->svc)) {
+    printf("info host_code_config action=list kind=agents session= source=%s "
+           "ok=0 response_ok=0 code=%s\n",
+           source ? source : "command", service_client_last_code(h->svc));
+    fflush(stdout);
+    return;
+  }
+  cc = service_client_last_code_config(h->svc);
+  host_code_catalog_copy_agents(h, cc);
+  if (h->code_agent_count <= 0) {
+    printf("info host_code_config action=list kind=agents session= source=%s "
+           "ok=0 response_ok=1 code=no_agents no_mutation=1\n",
+           source ? source : "command");
+    fflush(stdout);
+    return;
+  }
+  printf("info host_code_config action=list kind=agents session= source=%s "
+         "ok=1 response_ok=1 agents=%d visible=%d default_scope=%s\n",
+         source ? source : "command",
+         cc ? cc->n_agents : h->code_agent_count, h->code_agent_count, sc);
+  fflush(stdout);
+  host_code_picker_store_current(h,
+                                 h->code_default_agent[0]
+                                     ? h->code_default_agent : "planner",
+                                 h->code_default_model,
+                                 h->code_default_provider,
+                                 h->code_default_variant, "", "");
+  sel = host_code_agent_index(h, h->code_picker_current_agent);
+  h->code_picker_selection = sel >= 0 ? sel : 0;
+  h->code_picker_scroll = 0;
+  h->code_picker_stage = 0;
+  host_prompt_open(h, "code-agent-picker", "", "", "", "");
+  h->code_picker_code_new = 0;
+  snprintf(h->code_picker_save_scope, sizeof(h->code_picker_save_scope),
+           "%s", sc);
+}
+
+void host_code_picker_open_default_model(Host *h, const char *scope,
+                                         const char *source) {
+  char fields[1024];
+  const ServiceCodeConfig *cc;
+  const char *sc = scope && scope[0] ? scope : "global";
+  int sel;
+
+  if (!h || !h->svc)
+    return;
+  h->code_picker_return_prompt = 0;
+  snprintf(fields, sizeof(fields),
+           "\"action\":\"list\",\"kind\":\"providers\"");
+  (void)host_send_window_request(h, "code-config", fields);
+  if (!service_client_last_ok(h->svc)) {
+    printf("info host_code_config action=list kind=providers session= "
+           "source=%s ok=0 response_ok=0 code=%s\n",
+           source ? source : "command", service_client_last_code(h->svc));
+    fflush(stdout);
+    return;
+  }
+  cc = service_client_last_code_config(h->svc);
+  host_code_catalog_copy_providers(h, cc);
+  h->code_model_count = 0;
+  if (h->code_provider_count <= 0) {
+    printf("info host_code_config action=list kind=providers session= "
+           "source=%s ok=0 response_ok=1 code=no_providers no_mutation=1\n",
+           source ? source : "command");
+    fflush(stdout);
+    return;
+  }
+  printf("info host_code_config action=list kind=providers session= "
+         "source=%s ok=1 response_ok=1 providers=%d default_scope=%s\n",
+         source ? source : "command", h->code_provider_count, sc);
+  fflush(stdout);
+  host_code_picker_store_current(h, h->code_default_agent[0]
+                                       ? h->code_default_agent : "planner",
+                                 h->code_default_model,
+                                 h->code_default_provider,
+                                 h->code_default_variant, "", "");
+  h->code_picker_stage = 0;
+  h->code_picker_provider[0] = '\0';
+  h->code_picker_model_index = -1;
+  sel = host_code_provider_index(h, h->code_picker_current_provider);
+  h->code_picker_selection = sel >= 0 ? sel : 0;
+  h->code_picker_scroll = 0;
+  host_prompt_open(h, "code-model-picker", "", "", "", "");
+  h->code_picker_code_new = 0;
+  snprintf(h->code_picker_save_scope, sizeof(h->code_picker_save_scope),
+           "%s", sc);
+  snprintf(h->code_picker_query_session,
+           sizeof(h->code_picker_query_session), "%s", "");
+  snprintf(h->code_picker_query_view, sizeof(h->code_picker_query_view),
+           "%s", "");
 }
 
 
@@ -9523,7 +9632,6 @@ int host_code_apply_agent(Host *h, const char *agent, const char *session,
   char esc_s[256];
   char agentbuf[128];
   char sessionbuf[160];
-  const ServiceCodeConfig *cc;
   int ok;
   int response_ok;
   const char *code;
@@ -9554,7 +9662,6 @@ int host_code_apply_agent(Host *h, const char *agent, const char *session,
   ok = host_send_window_request(h, "code-config", fields);
   response_ok = ok ? service_client_last_ok(h->svc) : 0;
   code = ok ? service_client_last_code(h->svc) : "";
-  cc = ok && response_ok ? service_client_last_code_config(h->svc) : NULL;
   printf("info host_code_config action=agent agent=%s session=%s source=%s "
          "mode=%s ok=%d response_ok=%d code=%s no_mutation=%d\n",
          agentbuf, sessionbuf, source ? source : "",
@@ -9562,8 +9669,8 @@ int host_code_apply_agent(Host *h, const char *agent, const char *session,
          code ? code : "", ok && response_ok ? 0 : 1);
   fflush(stdout);
   if (ok && response_ok) {
-    snprintf(h->code_default_agent, sizeof(h->code_default_agent), "%s",
-             cc && cc->agent && cc->agent[0] ? cc->agent : agentbuf);
+    /* Per-buffer/session selection only; new Code buffers keep the configured
+     * code.agent default. */
     h->redraw_needed = 1;
     return 1;
   }
@@ -9582,11 +9689,9 @@ int host_code_apply_model(Host *h, const char *provider, const char *model,
   char modelbuf[128];
   char variantbuf[96];
   char sessionbuf[160];
-  const ServiceCodeConfig *cc;
   int ok;
   int response_ok;
   const char *code;
-  const char *use_model;
 
   if (!h || !h->svc)
     return 0;
@@ -9630,7 +9735,6 @@ int host_code_apply_model(Host *h, const char *provider, const char *model,
   ok = host_send_window_request(h, "code-config", fields);
   response_ok = ok ? service_client_last_ok(h->svc) : 0;
   code = ok ? service_client_last_code(h->svc) : "";
-  cc = ok && response_ok ? service_client_last_code_config(h->svc) : NULL;
   printf("info host_code_config action=model provider=%s model=%s variant=%s "
          "session=%s source=%s mode=%s ok=%d response_ok=%d code=%s "
          "no_mutation=%d\n",
@@ -9639,14 +9743,8 @@ int host_code_apply_model(Host *h, const char *provider, const char *model,
          code ? code : "", ok && response_ok ? 0 : 1);
   fflush(stdout);
   if (ok && response_ok) {
-    use_model = cc && cc->model && cc->model[0] ? cc->model : modelbuf;
-    snprintf(h->code_default_model, sizeof(h->code_default_model), "%s",
-             use_model);
-    snprintf(h->code_default_provider, sizeof(h->code_default_provider), "%s",
-             cc && cc->provider && cc->provider[0] ? cc->provider
-                                                   : providerbuf);
-    snprintf(h->code_default_variant, sizeof(h->code_default_variant), "%.63s",
-             cc && cc->variant && cc->variant[0] ? cc->variant : variantbuf);
+    /* Per-buffer/session selection only; new Code buffers keep the configured
+     * code.provider.agent / code.model.agent / code.variant.agent defaults. */
     h->redraw_needed = 1;
     return 1;
   }
@@ -9657,7 +9755,7 @@ const char *host_code_new_session_agent(const Host *h) {
   if (h && h->code_default_agent[0])
     return h->code_default_agent;
   /* Bred declares code.agent default "planner": a fresh Code buffer starts
-   * in Planner unless the host user selected another agent in this session. */
+   * in Planner unless a global/profile option changed the default. */
   return "planner";
 }
 
@@ -9734,7 +9832,11 @@ static void host_code_option_str(const PJson *v, char *out, size_t cap,
 void host_code_defaults_apply_option(Host *h, const HostOption *o) {
   if (!h || !o)
     return;
-  if (strcmp(o->name, "code.provider.agent") == 0)
+  if (strcmp(o->name, "code.agent") == 0)
+    host_code_option_str(o->value, h->code_default_agent,
+                         sizeof(h->code_default_agent),
+                         sizeof(h->code_default_agent) - 1);
+  else if (strcmp(o->name, "code.provider.agent") == 0)
     host_code_option_str(o->value, h->code_default_provider,
                          sizeof(h->code_default_provider),
                          HOST_CODE_ID_CAP - 1);
@@ -9746,6 +9848,17 @@ void host_code_defaults_apply_option(Host *h, const HostOption *o) {
     host_code_option_str(o->value, h->code_default_variant,
                          sizeof(h->code_default_variant),
                          sizeof(h->code_default_variant) - 1);
+  else if (strcmp(o->name, "code.thinking") == 0) {
+    char buf[16];
+
+    host_code_option_str(o->value, buf, sizeof(buf), sizeof(buf) - 1);
+    if (strcmp(buf, "full") == 0)
+      h->code_default_thinking_mode = 1;
+    else if (strcmp(buf, "zen") == 0)
+      h->code_default_thinking_mode = 2;
+    else
+      h->code_default_thinking_mode = 0;
+  }
 }
 
 void host_code_defaults_load_options(Host *h) {
@@ -9755,6 +9868,77 @@ void host_code_defaults_load_options(Host *h) {
     return;
   for (i = 0; i < h->options.count; i++)
     host_code_defaults_apply_option(h, &h->options.items[i]);
+}
+
+int host_code_save_default_model(Host *h, const char *provider,
+                                 const char *model, const char *variant,
+                                 const char *scope, const char *source) {
+  const char *sc = scope && scope[0] ? scope : "global";
+  const char *p = provider ? provider : "";
+  const char *v = variant ? variant : "";
+  int okp;
+  int okm;
+  int okv;
+
+  if (!h || !model || !model[0])
+    return 0;
+  okp = host_options_set_string_by_name(h, "code.provider.agent", p, sc,
+                                        "code-default");
+  okm = host_options_set_string_by_name(h, "code.model.agent", model, sc,
+                                        "code-default");
+  okv = host_options_set_string_by_name(h, "code.variant.agent", v, sc,
+                                        "code-default");
+  printf("info host_code_default action=model scope=%s provider=%s model=%s "
+         "variant=%s source=%s ok=%d\n",
+         sc, p, model, v, source ? source : "", okp && okm && okv);
+  fflush(stdout);
+  if (okp && okm && okv) {
+    h->redraw_needed = 1;
+    return 1;
+  }
+  return 0;
+}
+
+int host_code_save_default_agent(Host *h, const char *agent,
+                                 const char *scope, const char *source) {
+  const char *sc = scope && scope[0] ? scope : "global";
+  int ok;
+
+  if (!h || !agent || !agent[0])
+    return 0;
+  ok = host_options_set_string_by_name(h, "code.agent", agent, sc,
+                                       "code-default");
+  printf("info host_code_default action=agent scope=%s agent=%s source=%s "
+         "ok=%d\n",
+         sc, agent, source ? source : "", ok);
+  fflush(stdout);
+  if (ok) {
+    h->redraw_needed = 1;
+    return 1;
+  }
+  return 0;
+}
+
+int host_code_save_default_thinking(Host *h, const char *mode,
+                                    const char *scope, const char *source) {
+  const char *sc = scope && scope[0] ? scope : "global";
+  int ok;
+
+  if (!h || !mode || (strcmp(mode, "mid") != 0 &&
+                      strcmp(mode, "full") != 0 &&
+                      strcmp(mode, "zen") != 0))
+    return 0;
+  ok = host_options_set_string_by_name(h, "code.thinking", mode, sc,
+                                       "code-default");
+  printf("info host_code_default action=thinking scope=%s mode=%s source=%s "
+         "ok=%d\n",
+         sc, mode, source ? source : "", ok);
+  fflush(stdout);
+  if (ok) {
+    h->redraw_needed = 1;
+    return 1;
+  }
+  return 0;
 }
 
 static int host_code_script_target(Host *h, char *session, size_t scap,
@@ -11034,6 +11218,15 @@ static HostCmdResult host_cmd_code(Host *h, const char *arg) {
   if (!service_client_last_ok(h->svc))
     return HOST_CMD_FAILED;
   host_say(h, "command", "Created Code session");
+  {
+    const ServiceView *sv = service_client_view(h->svc);
+    const ServiceViewEntry *ae = sv ? service_active_entry(sv) : NULL;
+
+    if (ae && host_entry_is_code(ae))
+      (void)host_code_set_thinking_for_entry(h, ae,
+                                             h->code_default_thinking_mode,
+                                             "create");
+  }
   host_code_initial_prompt(h);
   return HOST_CMD_OK;
 }
@@ -11118,8 +11311,11 @@ int host_code_thinking_mode_for_entry(const Host *h,
       return h->code_thinking[i].mode;
   }
   /* Seed from the service view (restored/persisted mode); a new Code buffer
-   * without a service mode starts in Bred's default mid mode. */
-  return e->thinking ? host_code_thinking_mode_from_name(e->thinking) : 0;
+   * without a service mode starts from the configured code.thinking default
+   * (Bred default mid). */
+  return (e->thinking && e->thinking[0])
+             ? host_code_thinking_mode_from_name(e->thinking)
+             : (h ? h->code_default_thinking_mode : 0);
 }
 
 static void host_code_thinking_prune(Host *h, const ServiceView *v) {
@@ -11147,7 +11343,9 @@ static int host_code_thinking_ensure(Host *h, const ServiceViewEntry *e) {
 
   if (!h || !e)
     return 0;
-  mode = e->thinking ? host_code_thinking_mode_from_name(e->thinking) : 0;
+  mode = (e->thinking && e->thinking[0])
+             ? host_code_thinking_mode_from_name(e->thinking)
+             : h->code_default_thinking_mode;
   if (e->id && e->id[0]) {
     i = host_code_thinking_find(h, e->id);
     if (i >= 0)
@@ -11525,6 +11723,47 @@ static HostCmdResult host_cmd_code_set_model(Host *h, const char *arg) {
   return h->host_prompt_active &&
                  strcmp(h->host_prompt_kind, "code-model-picker") == 0
              ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+static HostCmdResult host_cmd_code_set_global_model(Host *h, const char *arg) {
+  const char *source = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  host_code_picker_open_default_model(h, "global", source);
+  return h->host_prompt_active &&
+                 strcmp(h->host_prompt_kind, "code-model-picker") == 0 &&
+                 strcmp(h->code_picker_save_scope, "global") == 0
+             ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+static HostCmdResult host_cmd_code_set_global_agent(Host *h, const char *arg) {
+  const char *source = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  host_code_picker_open_default_agent(h, "global", source);
+  return h->host_prompt_active &&
+                 strcmp(h->host_prompt_kind, "code-agent-picker") == 0 &&
+                 strcmp(h->code_picker_save_scope, "global") == 0
+             ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+static HostCmdResult host_cmd_code_toggle_global_thinking(Host *h,
+                                                          const char *arg) {
+  const char *source = host_action_source(h, "command");
+  int mode;
+  const char *name;
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  mode = (h->code_default_thinking_mode + 1) % 3;
+  name = host_code_thinking_mode_name(mode);
+  return host_code_save_default_thinking(h, name, "global", source)
+             ? HOST_CMD_OK : HOST_CMD_FAILED;
 }
 
 
@@ -16785,6 +17024,16 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_code_set_agent, "planner", HOST_SURF_CODE },
   { "set code model", "Choose the Code model and variant", "",
     HOST_CTX_SERVICE, host_cmd_code_set_model, NULL, HOST_SURF_CODE },
+  { "set global code agent",
+    "Choose the default Code agent for new buffers (global option)", "",
+    HOST_CTX_SERVICE, host_cmd_code_set_global_agent, NULL, HOST_SURF_ALL },
+  { "set global code model",
+    "Choose the default Code model for new buffers (global option)", "",
+    HOST_CTX_SERVICE, host_cmd_code_set_global_model, NULL, HOST_SURF_ALL },
+  { "toggle global code thinking",
+    "Cycle the default Code thinking level (global option)", "",
+    HOST_CTX_SERVICE, host_cmd_code_toggle_global_thinking, NULL,
+    HOST_SURF_ALL },
   { "toggle code agent", "Toggle focused Code session agent build/planner",
     "", HOST_CTX_SERVICE, host_cmd_code_set_agent, "toggle", HOST_SURF_CODE },
   { "toggle overwrite", "Toggle overwrite editing mode for the focused buffer",

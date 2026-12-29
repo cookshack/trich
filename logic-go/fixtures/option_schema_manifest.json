@@ -1,6 +1,11 @@
 {
   "version": "trich-option-schema/v1",
   "options": {
+    "code.agent": {
+      "type": "str",
+      "default": "planner",
+      "source": "ext/code/code.mjs"
+    },
     "code.model.agent": {
       "type": "str",
       "default": "deepseek-v4.1-flash:1214",
@@ -17,6 +22,16 @@
       "type": "str",
       "default": "ollama",
       "source": "ext/code/code.mjs"
+    },
+    "code.thinking": {
+      "type": "str",
+      "enum": [
+        "mid",
+        "full",
+        "zen"
+      ],
+      "default": "mid",
+      "source": "ext/code/code.mjs (Bred buffer thinking default mid)"
     },
     "code.variant.agent": {
       "type": "str",

@@ -178,9 +178,11 @@ if (d.options["minimap.enabled"] !== true || d.options["minimap.text.type"] !== 
     || d.options["ruler.col"] !== 100 || d.options["ruler.enabled"] !== true
     || d.options["core.throwOnWarn.enabled"] !== false
     || JSON.stringify(d.options["core.vc.github.pr.dirs"]) !== "{}"
+    || d.options["code.agent"] !== "planner"
     || d.options["code.provider.agent"] !== "ollama"
     || d.options["code.model.agent"] !== "deepseek-v4.1-flash:1214"
     || d.options["code.variant.agent"] !== ""
+    || d.options["code.thinking"] !== "mid"
     || d.options["query.search.url.prefix"] !== "https://google.com/search?q="
     || d.options["query.model.local"] !== "mistral"
     || d.options["top.intervalMs"] !== 1000

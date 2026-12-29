@@ -2732,6 +2732,9 @@ struct Host {
   char code_picker_query_session[160];
   char code_picker_query_view[96];
   int code_picker_code_new;
+  /* Empty for per-buffer/session picker; "global"/"profile" while choosing
+   * a persisted default option target. */
+  char code_picker_save_scope[HOST_OPTION_SCOPE_CAP];
   char code_picker_current_agent[HOST_CODE_ID_CAP];
   char code_picker_current_model[HOST_CODE_ID_CAP];
   char code_picker_current_provider[HOST_CODE_ID_CAP];
@@ -2746,6 +2749,7 @@ struct Host {
   char code_picker_return_text[2048];
   size_t code_picker_return_cursor;
   char code_default_agent[HOST_CODE_ID_CAP];
+  int code_default_thinking_mode;
   /* Per-Code-buffer thinking mode (keyed by external view id). Bred keeps
    * thinkingMode in buffer vars, so separate Code buffers keep independent
    * modes; splits of the same Code view share its entry. */
@@ -4611,6 +4615,17 @@ int host_code_picker_load_models(Host *h, const char *session, const char *view,
                                  const char *source);
 void host_code_picker_open_model(Host *h, const ServiceViewEntry *e,
                                  const char *source);
+void host_code_picker_open_default_model(Host *h, const char *scope,
+                                         const char *source);
+void host_code_picker_open_default_agent(Host *h, const char *scope,
+                                         const char *source);
+int host_code_save_default_model(Host *h, const char *provider,
+                                 const char *model, const char *variant,
+                                 const char *scope, const char *source);
+int host_code_save_default_agent(Host *h, const char *agent,
+                                 const char *scope, const char *source);
+int host_code_save_default_thinking(Host *h, const char *mode,
+                                    const char *scope, const char *source);
 const char *host_code_new_session_agent(const Host *h);
 void host_code_new_session_extra(const Host *h, char *out, size_t cap);
 void host_code_defaults_apply_option(Host *h, const HostOption *o);
@@ -4785,6 +4800,9 @@ void host_options_draw_pane(Host *h, ShmBuffer *b,
 int host_options_script(Host *h, char *rest);
 int host_options_toggle_bool_named(Host *h, const char *name, int default_val,
                                    const char *source);
+int host_options_set_string_by_name(Host *h, const char *name,
+                                    const char *value, const char *scope,
+                                    const char *source);
 
 /* Todo 137 editor ruler guide (Bred ext/ruler parity). */
 void host_ruler_options_resolve(const Host *h, const char *buffer_key,
