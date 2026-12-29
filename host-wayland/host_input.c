@@ -1077,6 +1077,8 @@ int host_scroll_flush(Host *h) {
     }
   }
   if (host_special_on_active_pane(h) && active_is_target) {
+    if (host_code_new_focused(h))
+      return 1;
     if (host_describe_active(h)) {
       if (dy != 0)
         (void)host_describe_scroll_by(h, dy, "axis");
@@ -4509,6 +4511,13 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
     }
   }
   if (host_special_on_active_pane(h)) {
+    if (host_code_new_focused(h)) {
+      if (host_key_seq_prefixed(h, key)) {
+        host_key_empty(h, key, "key");
+        return 1;
+      }
+      return host_code_new_key(h, key);
+    }
     if (host_search_active(h)) {
       if (host_key_seq_prefixed(h, key)) {
         host_key_empty(h, key, "key");
@@ -4806,6 +4815,8 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
       return 1;
     }
     if (host_special_on_active_pane(h)) {
+      if (host_code_new_focused(h))
+        return host_code_new_text(h, text);
       if (host_man_active(h)) {
         if (text && text[0] && !text[1]) {
           char tok[2];

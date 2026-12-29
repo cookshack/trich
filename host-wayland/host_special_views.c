@@ -8049,6 +8049,19 @@ static void host_buffers_fill_row(const Host *h,
       path = "";
       name = "Search";
     }
+    else if (bk == HOST_SPECIAL_VIEW_CODE_NEW) {
+      char shortdir[1024];
+
+      mode = "New Code";
+      icon = 'N';
+      path = "";
+      shortdir[0] = '\0';
+      if (e->current_dir && e->current_dir[0]) {
+        host_path_short_home(e->current_dir, shortdir, sizeof(shortdir));
+        path = shortdir;
+      }
+      name = "New Code Session";
+    }
     else {
       mode = "View";
       icon = 'V';
@@ -8250,6 +8263,8 @@ int host_special_kind_for_surface(const char *surface) {
     return HOST_SPECIAL_VIEW_TEST_BUF;
   if (strcmp(surface, "code-sessions") == 0)
     return HOST_SPECIAL_VIEW_CODE_SESSIONS;
+  if (strcmp(surface, "code-new") == 0)
+    return HOST_SPECIAL_VIEW_CODE_NEW;
   return HOST_SPECIAL_VIEW_NONE;
 }
 
@@ -8285,6 +8300,8 @@ const char *host_special_surface_for_kind(int kind) {
     return "test-buf";
   case HOST_SPECIAL_VIEW_CODE_SESSIONS:
     return "code-sessions";
+  case HOST_SPECIAL_VIEW_CODE_NEW:
+    return "code-new";
   default:
     return "";
   }
@@ -8322,6 +8339,12 @@ const ServiceViewEntry *host_special_builtin_entry(const Host *h, int kind) {
   v = service_client_view(h->svc);
   if (!v)
     return NULL;
+  if (kind == HOST_SPECIAL_VIEW_CODE_NEW) {
+    const ServiceViewEntry *ae = service_active_entry(v);
+
+    if (ae && host_builtin_entry_kind(ae) == kind)
+      return ae;
+  }
   for (i = 0; i < v->n_entries; i++) {
     const ServiceViewEntry *e = &v->entries[i];
 
@@ -8532,6 +8555,7 @@ void host_special_sync_ui(Host *h) {
       h->special.pane[0] = '\0';
       h->special.n_panes = 0;
       memset(h->special.panes, 0, sizeof(h->special.panes));
+      host_code_new_sync_ui(h);
       return;
     }
     ap = pick;
@@ -8645,6 +8669,7 @@ void host_special_sync_ui(Host *h) {
     }
 #undef HOST_SYNC_BUILTIN_SCROLL
   }
+  host_code_new_sync_ui(h);
 }
 
 static void host_builtin_host_scroll_set(Host *h, int kind, int v) {
@@ -16145,6 +16170,8 @@ void host_builtin_selection_sync_ui(Host *h, int kind) {
     }
     break;
   }
+  case HOST_SPECIAL_VIEW_CODE_NEW:
+    return;
   case HOST_SPECIAL_VIEW_CODE_SESSIONS: {
     HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
     int total = 0;
@@ -17811,6 +17838,8 @@ int host_builtin_scrollbar_geom(Host *h, int kind, const ServicePane *p,
       sb_y0 = content_y0 + h->line_h;
     break;
   }
+  case HOST_SPECIAL_VIEW_CODE_NEW:
+    return 0;
   case HOST_SPECIAL_VIEW_CODE_SESSIONS: {
     HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
     int truncated = 0;

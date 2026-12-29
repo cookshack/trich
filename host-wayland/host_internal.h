@@ -1442,7 +1442,8 @@ typedef enum {
   HOST_SPECIAL_VIEW_DOCKER,
   HOST_SPECIAL_VIEW_DOCKER_DETAILS,
   HOST_SPECIAL_VIEW_TEST_BUF,
-  HOST_SPECIAL_VIEW_CODE_SESSIONS
+  HOST_SPECIAL_VIEW_CODE_SESSIONS,
+  HOST_SPECIAL_VIEW_CODE_NEW
 } HostSpecialViewKind;
 
 #define HOST_CODE_SESSIONS_MAX_ROWS 256
@@ -2746,6 +2747,15 @@ struct Host {
   int host_prompt_mounts_value[HOST_CODE_MOUNTS_CAP];
   int host_prompt_mounts_selected[HOST_CODE_MOUNTS_CAP];
   char host_prompt_mounts_render_key[512];
+  /* Persistent New Code Session builtin buffer editing state (per focused
+   * service view; draft/mounts are synced to the service view state so
+   * switching away/restart restores them). */
+  int code_new_editing;
+  char code_new_view[96];
+  int code_new_mounts_loaded;
+  int code_new_loading;
+  char code_new_render_key[512];
+  char code_new_error[160];
   /* M8-T20 window-only describe-key capture/status (never context state). */
   char host_describe_capture[128];
   char host_describe_status[384];
@@ -4484,6 +4494,15 @@ int host_prompt_text(Host *h, const char *text);
 /* Window-only code-new container mount checklist helpers. */
 int host_open_code_new_prompt(Host *h, const char *source,
                                      const char *initial_title);
+int host_code_new_focused(const Host *h);
+void host_code_new_sync_ui(Host *h);
+int host_code_new_key(Host *h, const char *seq);
+int host_code_new_text(Host *h, const char *text);
+int host_code_new_submit(Host *h);
+int host_code_new_script_cancel(Host *h);
+void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
+                             int x0, int y0, int x1, int y1,
+                             int content_y0, int content_rows, int focused);
 int host_code_send_initial_prompt(Host *h, const char *text,
                                   const char *source);
 int host_prompt_code_mounts_active(const Host *h);

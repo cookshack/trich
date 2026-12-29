@@ -562,6 +562,36 @@ navigation contract, using the owner-approved hybrid D with pragmatic staging:
   Code buffer and show its mount checklist; script hook `code-new [title...]`
   remains available for automation.
 
+## Persistent multi-instance New Code Session buffers (2026-12-29)
+
+Owner direction: New Code Session must be a normal buffer everywhere, not a
+host overlay. Implemented as a multi-instance service builtin surface
+`code-new` (title `New Code Session`) rendered/edited inside its pane like
+Search/Dir:
+
+- Each draft is a live service view in the shared ring/layout/restore and
+  Buffers list (`kind=builtin mode=New Code`), bound to its target
+  directory/current_dir; multiple drafts coexist (for example one per dir).
+  `code`/`n`/command/script open/focus or create drafts without replacing
+  other dirs' drafts.
+- Bounded draft state (`draft`, `draft_cursor`, selected mount paths
+  `mounts`/`mounts_set`, `focus`, `mount_cursor`, `mount_scroll`,
+  `initial_prompt`) lives on the service builtin record via additive
+  `builtin action:"update"` and is persisted in restore v1 (`restoreBuiltin`
+  fields). Mount selections are revalidated against live `code-mounts`
+  candidates on restore; no candidate list/secrets are persisted or logged.
+- `C-g`/Escape never discard the draft or close the buffer; they only cancel
+  transient sub-state (e.g. mount focus back to title, active region clear).
+  Explicit `C-x k`/`close-buffer` or a successful submit removes that draft.
+- Successful `code-session create` consumes only the submitted New Code
+  Session buffer (and focuses the new Code view); failed create keeps the
+  draft/mount state intact. Script `code-new [title...]` remains the
+  title-only automation hook; `code-mounts cancel` is an explicit script
+  discard.
+- Coverage: `logic-go/code_new_test.go`,
+  `host-wayland/tests/243-code-new-buffer.sh` (multi-draft switch/C-g/
+  Escape/Buffers/restore/submit-consume) plus updated 061/101/111/129.
+
 ## Bred-style Code question handling (2026-12-29)
 
 - A pending Code question is shown inline in the focused Code pane as a

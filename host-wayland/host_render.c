@@ -4345,6 +4345,10 @@ void host_mode_info_for_entry_ctx(const Host *h,
       host_mode_set(mi, "code-sessions", "code-sessions", "Code Sessions",
                     "", "text", HOST_MODE_ICON_BADGE, "C");
       return;
+    case HOST_SPECIAL_VIEW_CODE_NEW:
+      host_mode_set(mi, "code-new", "code-new", "New Code Session", "",
+                    "text", HOST_MODE_ICON_BADGE, "N");
+      return;
     default:
       break;
     }
@@ -13733,6 +13737,10 @@ static void host_draw_builtin_pane_for(Host *h, ShmBuffer *b,
     host_code_sessions_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
                                  content_rows, has_tabs, focused);
     break;
+  case HOST_SPECIAL_VIEW_CODE_NEW:
+    host_code_new_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
+                            content_rows, focused);
+    break;
   default:
     break;
   }
@@ -19214,7 +19222,9 @@ static int host_other_modal_active(const Host *h) {
   if (!h)
     return 1;
   return (h->special.active && !host_vc_active(h) &&
-          !host_docker_active(h)) || h->man.active ||
+          !host_docker_active(h) &&
+          h->special.kind != HOST_SPECIAL_VIEW_CODE_NEW) ||
+         h->man.active ||
          host_messages_active(h) || h->options.active ||
          h->host_shrug_active || host_utility_on_active_pane(h) ||
          h->host_echo_kind != HOST_ECHO_NONE;
@@ -20419,6 +20429,26 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
           out[i] = host_scene_mix(out[i], prompt_h);
       }
     }
+  }
+  if (h->code_new_editing) {
+    uint64_t ch = base;
+    int mi;
+
+    ch = host_visual_hash_str(ch, h->host_prompt_text);
+    ch = host_visual_hash_i64(ch, (long long)h->host_prompt_cursor);
+    ch = host_visual_hash_i64(ch, h->host_prompt_mounts_active);
+    ch = host_visual_hash_i64(ch, h->host_prompt_mounts_focus);
+    ch = host_visual_hash_i64(ch, h->host_prompt_mounts_count);
+    ch = host_visual_hash_i64(ch, h->host_prompt_mounts_cursor);
+    ch = host_visual_hash_i64(ch, h->host_prompt_mounts_scroll);
+    ch = host_visual_hash_i64(ch, h->host_prompt_mounts_truncated);
+    for (mi = 0; mi < h->host_prompt_mounts_count; mi++) {
+      ch = host_visual_hash_i64(ch, h->host_prompt_mounts_selected[mi]);
+      ch = host_visual_hash_i64(ch, h->host_prompt_mounts_ro[mi]);
+      ch = host_visual_hash_str(ch, h->host_prompt_mounts_label[mi]);
+    }
+    for (i = 0; i < n; i++)
+      out[i] = host_scene_mix(out[i], ch);
   }
   if (!h->svc) {
     host_context_menu_mix_rows(h, out, n);
@@ -21814,7 +21844,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
   else if (h->svc && h->host_prompt_active &&
            strcmp(h->host_prompt_kind, "attention-overlay") == 0)
     draw_attention_overlay(h, cb);
-  else if (host_prompt_code_mounts_active(h) &&
+  else if (h->host_prompt_active && host_prompt_code_mounts_active(h) &&
            !host_prompt_panel_kind(h))
     draw_code_mounts_overlay(h, cb);
   else if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind))

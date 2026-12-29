@@ -211,6 +211,7 @@ code-mounts confirm
 key n
 text discard-me
 key Escape
+key C-x k
 open-file main.go 1 1
 SCRIPT
 run_m_host "$M1_RT" "$WORK" "$M1_SCRIPT" "$M_DIR/host1.out" "$M_DIR/host1.err" \
@@ -256,10 +257,8 @@ one(step(1).reqs, /op=code-mounts /, 'step1 code-mounts request')
 none(step(1).reqs, /op=code-session /, 'step1 unexpected create')
 one(step(1).mounts, /action=open ok=1 source=command container=1 create_mode=container candidates=3 shown=3 defaults=2 selected=2 ro=1 truncated=0 prompt=code-new/, 'step1 open defaults/ro')
 one(step(1).prompts, /kind=code-new target= session= text="" event=open$/, 'step1 prompt open')
-one(step(1).statuses, /Host prompt \[code-new\]: New session  \[mounts 2\/3 focus=title\]/, 'step1 status mounts 2/3 title focus')
 one(step(1).renders, /code_mounts_render active=1 kind=code-new theme=dark scale=1 .*count=3 selected=2 cursor=0 scroll=0 focus=title/, 'step1 render')
 // Step 2 title edit remains editable.
-one(step(2).statuses, /Host prompt \[code-new\]: Checklist One  \[mounts 2\/3 focus=title\]/, 'step2 title edit')
 // Step 3 list hook.
 one(step(3).mounts, /action=list source=script .*focus=title count=3 selected=2 cursor=0 .*selected_cursor_ro=1 selected_cursor_value=1 selected_cursor_checked=1/, 'step3 list ro/value')
 // Step 4 Tab focus mounts.
@@ -288,9 +287,8 @@ one(step(14).mounts, /action=toggle source=script .*count=3 selected=1 cursor=1 
 one(step(15).results, /kind=code-new action=submit mounts=1 ok=1 response_ok=1 code= no_mutation=0/, 'step15 script confirm')
 one(step(15).reqs, /op=code-session /, 'step15 create request')
 // Steps 16-18 cancel with no request.
-one(step(18).mounts, /action=cancel source=key .*focus=title count=3 selected=2 .*no_mutation=1/, 'step18 cancel log')
-none(step(18).reqs, /./, 'step18 cancel sent request')
-none(step(18).prompts, /event=submit/, 'step18 cancel submitted')
+none(step(18).reqs, /op=(code-session|close-buffer) /, 'step18 Escape closed/submitted draft')
+none(step(18).prompts, /event=(submit|cancel)/, 'step18 Escape submitted/cancelled prompt')
 // Todo 104: clean Mounts header has counts/focus only (no key legend) and no
 // removed key-hint text appears in visible header/status logs.
 const uiTexts = lines.filter(l => l.startsWith('info host_ui_text '))
@@ -359,6 +357,7 @@ key Tab
 key End
 key Space
 key Escape
+key C-x k
 SCRIPT
 run_m_host "$M1_RT" "$WORK" "$M_LIGHT" "$M_DIR/host-light.out" "$M_DIR/host-light.err" \
   "$M_DIR/steps-light" "$M_DIR/host-light.ppm" --theme light --size 20
@@ -434,6 +433,7 @@ text second line
 key A-j
 text third
 key Escape
+key C-x k
 SCRIPT
 run_m_host "$M1_RT" "$WORK" "$M_AJ" "$M_DIR/host-aj.out" "$M_DIR/host-aj.err" \
   "$M_DIR/steps-aj" "$M_DIR/host-aj.ppm"
@@ -469,6 +469,7 @@ command run code
 key n
 key C-y
 key Escape
+key C-x k
 SCRIPT
 run_m_host "$M1_RT" "$WORK" "$M_PASTE" "$M_DIR/host-paste.out" "$M_DIR/host-paste.err" \
   "$M_DIR/steps-paste" "$M_DIR/host-paste.ppm" --clipboard-text "$M_PASTE_CLIP"
@@ -516,6 +517,7 @@ key A-n
 key Up
 key Down
 key Escape
+key C-x k
 SCRIPT
 run_m_host "$M1_RT" "$WORK" "$M_HIST" "$M_DIR/host-history.out" "$M_DIR/host-history.err" \
   "$M_DIR/steps-history" "$M_DIR/host-history.ppm" \

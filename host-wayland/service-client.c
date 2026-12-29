@@ -954,6 +954,15 @@ static void entry_clear(ServiceViewEntry *e) {
   free(e->builtin_mode);
   free(e->builtin_restore_policy);
   free(e->builtin_selected);
+  free(e->builtin_draft);
+  free(e->builtin_focus);
+  if (e->builtin_mounts) {
+    int bmi;
+
+    for (bmi = 0; bmi < e->n_builtin_mounts; bmi++)
+      free(e->builtin_mounts[bmi]);
+    free(e->builtin_mounts);
+  }
   free(e->listing_header_icon);
   free(e->listing_header_path);
   for (i = 0; i < e->n_listing_header_segments; i++) {
@@ -2383,6 +2392,31 @@ static void parse_view_entries(ServiceView *v, const JVal *arr) {
         e->builtin_cursor = (int)jint(bt, "cursor", 0);
         e->builtin_selected = dup_json_str(bt, "selected");
         e->builtin_line_count = (int)jint(bt, "line_count", 0);
+        e->builtin_draft = dup_json_str(bt, "draft");
+        e->builtin_draft_cursor = (int)jint(bt, "draft_cursor", 0);
+        e->builtin_mounts_set = jbool(bt, "mounts_set", 0);
+        e->builtin_focus = dup_json_str(bt, "focus");
+        e->builtin_mount_cursor = (int)jint(bt, "mount_cursor", 0);
+        e->builtin_mount_scroll = (int)jint(bt, "mount_scroll", 0);
+        e->builtin_initial_prompt = jbool(bt, "initial_prompt", 0);
+        {
+          const JVal *bm = jget(bt, "mounts");
+
+          if (bm && bm->kind == J_ARR && bm->len > 0) {
+            int bmi;
+
+            e->builtin_mounts = calloc((size_t)bm->len, sizeof(char *));
+            if (e->builtin_mounts) {
+              e->n_builtin_mounts = bm->len;
+              for (bmi = 0; bmi < bm->len; bmi++) {
+                const JVal *it = bm->items[bmi];
+
+                e->builtin_mounts[bmi] =
+                    xstrdup0(it && it->kind == J_STR ? it->str : "");
+              }
+            }
+          }
+        }
       }
     }
     parse_view_rows(e, jget(o, "rows"));

@@ -1,0 +1,170 @@
+package logic
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestCodeNewMultiDraftUpdateRestoreAndClose(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	dirA := filepath.Join(work, "alpha")
+	dirB := filepath.Join(work, "beta")
+	if err := os.MkdirAll(dirA, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dirB, 0755); err != nil {
+		t.Fatal(err)
+	}
+	svc, ioc := newBuiltinTestService(t, work, "edit", `,"capabilities":["builtin-buffers"]`)
+	defer svc.closeAsync()
+
+	// Open a draft in alpha (inherits active Dir current_dir).
+	if r := builtinReq(t, svc, ioc, `{"v":1,"id":"dir-a","op":"open-dir","path":"`+dirA+`"}`); r["ok"] != true {
+		t.Fatalf("open-dir alpha failed: %v", r)
+	}
+	r := builtinReq(t, svc, ioc, `{"v":1,"id":"cn-a","op":"builtin","action":"open","surface":"code-new"}`)
+	if r["ok"] != true || r["created"] != true || r["surface"] != builtinSurfaceCodeNew {
+		t.Fatalf("open code-new A failed: %v", r)
+	}
+	idA, _ := r["view_id"].(string)
+	if idA == "" {
+		t.Fatal("code-new A missing view_id")
+	}
+	// Update A draft/mounts/focus/initial_prompt (booleans strict true/false).
+	r = builtinReq(t, svc, ioc,
+		`{"v":1,"id":"upd-a","op":"builtin","action":"update","surface":"code-new","view":"`+idA+`",`+
+			`"draft":"Line one\nLine two","draft_cursor":8,"focus":"mounts","mount_cursor":1,"mount_scroll":0,`+
+			`"initial_prompt":true,"mounts_set":true,"mounts":["/mnt/alpha"]}`)
+	if r["ok"] != true || r["changed"] != true {
+		t.Fatalf("update code-new A failed: %v", r)
+	}
+	bt, _ := r["builtin"].(map[string]any)
+	if bt["draft"] != "Line one\nLine two" || bt["focus"] != "mounts" ||
+		bt["initial_prompt"] != true || bt["mounts_set"] != true {
+		t.Fatalf("code-new A state mismatch: %v", bt)
+	}
+
+	// Open a second draft in beta; must be a distinct live record.
+	if r := builtinReq(t, svc, ioc, `{"v":1,"id":"dir-b","op":"open-dir","path":"`+dirB+`"}`); r["ok"] != true {
+		t.Fatalf("open-dir beta failed: %v", r)
+	}
+	r = builtinReq(t, svc, ioc, `{"v":1,"id":"cn-b","op":"builtin","action":"open","surface":"code-new"}`)
+	if r["ok"] != true || r["created"] != true {
+		t.Fatalf("open code-new B failed: %v", r)
+	}
+	idB, _ := r["view_id"].(string)
+	if idB == "" || idB == idA {
+		t.Fatalf("code-new second instance id=%q first=%q", idB, idA)
+	}
+	if got := builtinCountKind(r["view"].(map[string]any), viewKindBuiltin); got < 2 {
+		t.Fatalf("expected at least 2 builtin views, got %d", got)
+	}
+	// Update B uses explicit view id; A's draft is untouched.
+	r = builtinReq(t, svc, ioc,
+		`{"v":1,"id":"upd-b","op":"builtin","action":"update","surface":"code-new","view":"`+idB+`",`+
+			`"draft":"Beta draft","draft_cursor":4,"initial_prompt":false,"mounts_set":true,"mounts":[]}`)
+	if r["ok"] != true || r["changed"] != true {
+		t.Fatalf("update code-new B failed: %v", r)
+	}
+	foundA := false
+	for _, it := range r["view"].(map[string]any)["views"].([]any) {
+		sv := it.(map[string]any)
+		if sv["id"] == idA {
+			foundA = true
+			b := sv["builtin"].(map[string]any)
+			if b["draft"] != "Line one\nLine two" {
+				t.Fatalf("draft A changed by B update: %v", b)
+			}
+		}
+	}
+	if !foundA {
+		t.Fatal("draft A missing after B update")
+	}
+
+	// Restore-save and reload preserve both drafts, current_dir, focus/mounts.
+	data, err := json.Marshal(svc.buildRestoreFile())
+	if err != nil {
+		t.Fatalf("marshal restore failed: %v", err)
+	}
+	svc2, _ := newBuiltinTestService(t, work, "edit", `,"capabilities":["builtin-buffers"]`)
+	defer svc2.closeAsync()
+	if err := svc2.loadRestoreBytes(data); err != nil {
+		t.Fatalf("load restore failed: %v", err)
+	}
+	r = builtinReq(t, svc2, ioc, `{"v":1,"id":"v","op":"view"}`)
+	view := r["view"].(map[string]any)
+	restored := 0
+	for _, it := range view["views"].([]any) {
+		sv := it.(map[string]any)
+		if sv["kind"] == viewKindBuiltin && sv["surface"] == builtinSurfaceCodeNew {
+			restored++
+			b, _ := sv["builtin"].(map[string]any)
+			if b == nil {
+				t.Fatalf("restored code-new missing builtin: %v", sv)
+			}
+			draft, _ := b["draft"].(string)
+			if draft != "Line one\nLine two" && draft != "Beta draft" {
+				t.Fatalf("restored draft mismatch: %q", draft)
+			}
+		}
+	}
+	if restored != 2 {
+		t.Fatalf("restored code-new views=%d want 2", restored)
+	}
+	if !svc2.vm.byCodeNew[idA].Builtin.InitialPrompt ||
+		svc2.vm.byCodeNew[idA].Builtin.Focus != "mounts" {
+		t.Fatalf("restored code-new A state mismatch: %+v", svc2.vm.byCodeNew[idA].Builtin)
+	}
+	if len(svc2.vm.byCodeNew[idA].Builtin.Mounts) != 1 ||
+		svc2.vm.byCodeNew[idA].Builtin.Mounts[0] != "/mnt/alpha" {
+		t.Fatalf("restored code-new A mounts mismatch: %+v", svc2.vm.byCodeNew[idA].Builtin.Mounts)
+	}
+
+	// Close one draft leaves the other live; no sequence error no-op.
+	r = builtinReq(t, svc, ioc, `{"v":1,"id":"close-a","op":"close-buffer","view":"`+idA+`"}`)
+	if r["ok"] != true {
+		t.Fatalf("close code-new A failed: %v", r)
+	}
+	if svc.vm.byID[idA] != nil || svc.vm.byID[idB] == nil {
+		t.Fatalf("close A wrong live records: A=%v B=%v", svc.vm.byID[idA], svc.vm.byID[idB])
+	}
+	if _, ok := svc.vm.byCodeNew[idA]; ok {
+		t.Fatal("closed code-new still indexed")
+	}
+	if _, ok := svc.vm.byCodeNew[idB]; !ok {
+		t.Fatal("live code-new B missing from index")
+	}
+}
+
+func TestCodeNewUpdateValidationAndNoMutation(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	svc, ioc := newBuiltinTestService(t, work, "edit", `,"capabilities":["builtin-buffers"]`)
+	defer svc.closeAsync()
+	r := builtinReq(t, svc, ioc, `{"v":1,"id":"open","op":"builtin","action":"open","surface":"code-new"}`)
+	if r["ok"] != true {
+		t.Fatalf("open failed: %v", r)
+	}
+	id := r["view_id"].(string)
+	seqBefore := svc.seq
+	bad := []string{
+		`{"v":1,"id":"b1","op":"builtin","action":"update","surface":"code-new","view":"` + id + `","draft":"bad\u0001"}`,
+		`{"v":1,"id":"b2","op":"builtin","action":"update","surface":"code-new","view":"` + id + `","draft_cursor":-1}`,
+		`{"v":1,"id":"b3","op":"builtin","action":"update","surface":"code-new","view":"` + id + `","focus":"bogus"}`,
+		`{"v":1,"id":"b4","op":"builtin","action":"update","surface":"code-new","view":"` + id + `","mounts":[""]}`,
+		`{"v":1,"id":"b5","op":"builtin","action":"update","surface":"code-new","view":"` + id + `","initial_prompt":1}`,
+		`{"v":1,"id":"b6","op":"builtin","action":"update","surface":"about","draft":"x"}`,
+	}
+	for _, line := range bad {
+		r = builtinReq(t, svc, ioc, line)
+		if r["ok"] != false {
+			t.Fatalf("bad update accepted: %s -> %v", line, r)
+		}
+	}
+	if svc.seq != seqBefore {
+		t.Fatalf("invalid updates bumped seq %d -> %d", seqBefore, svc.seq)
+	}
+}

@@ -257,6 +257,16 @@ type restoreBuiltin struct {
 	Surface       string `json:"surface"`
 	Mode          string `json:"mode,omitempty"`
 	RestorePolicy string `json:"restore_policy,omitempty"`
+	// Additive New Code Session draft state (safe bounded text/paths only;
+	// surface code-new). Revalidated against live code-mounts on restore.
+	Draft         string   `json:"draft,omitempty"`
+	DraftCursor   int      `json:"draft_cursor,omitempty"`
+	Mounts        []string `json:"mounts,omitempty"`
+	MountsSet     bool     `json:"mounts_set,omitempty"`
+	Focus         string   `json:"focus,omitempty"`
+	MountCursor   int      `json:"mount_cursor,omitempty"`
+	MountScroll   int      `json:"mount_scroll,omitempty"`
+	InitialPrompt bool     `json:"initial_prompt,omitempty"`
 }
 
 type restoreView struct {
@@ -925,11 +935,41 @@ func (s *contextService) buildRestoreFile() restoreFile {
 				rv.Kind = viewKindBuiltin
 				rv.Surface = spec.Surface
 				rv.Title = spec.Title
-				rv.Builtin = &restoreBuiltin{
+				rb := &restoreBuiltin{
 					Surface:       spec.Surface,
 					Mode:          builtinModeReadOnly,
 					RestorePolicy: spec.RestorePolicy,
 				}
+				if spec.Surface == builtinSurfaceCodeNew && rec.Builtin != nil {
+					if validCodeNewDraft(rec.Builtin.Draft) && rec.Builtin.Draft != "" {
+						rb.Draft = rec.Builtin.Draft
+					}
+					if rec.Builtin.DraftCursor > 0 && rec.Builtin.DraftCursor <= codeNewDraftMaxBytes {
+						rb.DraftCursor = rec.Builtin.DraftCursor
+					}
+					if rec.Builtin.MountsSet {
+						rb.MountsSet = true
+						for _, m := range rec.Builtin.Mounts {
+							if len(rb.Mounts) >= codeNewMountMax {
+								break
+							}
+							if validCodeNewMountPath(m) {
+								rb.Mounts = append(rb.Mounts, m)
+							}
+						}
+					}
+					if validCodeNewFocus(rec.Builtin.Focus) && rec.Builtin.Focus != "" {
+						rb.Focus = rec.Builtin.Focus
+					}
+					if rec.Builtin.MountCursor > 0 && rec.Builtin.MountCursor <= builtinMaxScroll {
+						rb.MountCursor = rec.Builtin.MountCursor
+					}
+					if rec.Builtin.MountScroll > 0 && rec.Builtin.MountScroll <= builtinMaxScroll {
+						rb.MountScroll = rec.Builtin.MountScroll
+					}
+					rb.InitialPrompt = rec.Builtin.InitialPrompt
+				}
+				rv.Builtin = rb
 			}
 			rf.Views = append(rf.Views, rv)
 		}
@@ -2621,6 +2661,7 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 	s.vm.byDirPath = make(map[string]*serviceViewRec)
 	s.vm.byMarkdownPath = make(map[string]*serviceViewRec)
 	s.vm.byBuiltin = make(map[string]*serviceViewRec)
+	s.vm.byCodeNew = make(map[string]*serviceViewRec)
 	s.vm.nextView = 0
 	s.vm.nextPane = 0
 	s.vm.nextTab = 0
@@ -3384,9 +3425,11 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 				skipView("invalid_builtin_surface")
 				continue
 			}
-			if seenBuiltins[spec.Surface] {
-				skipView("duplicate_builtin_view")
-				continue
+			if !spec.Multi {
+				if seenBuiltins[spec.Surface] {
+					skipView("duplicate_builtin_view")
+					continue
+				}
 			}
 			if b.Mode != "" && b.Mode != builtinModeReadOnly {
 				repairViewField("builtin_mode_default")
@@ -3401,8 +3444,62 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 			rec.Kind = viewKindBuiltin
 			rec.Surface = spec.Surface
 			rec.Builtin = newBuiltinViewState(spec.Surface)
-			seenBuiltins[spec.Surface] = true
-			s.vm.byBuiltin[spec.Surface] = rec
+			if spec.Surface == builtinSurfaceCodeNew {
+				if b.Draft != "" && !validCodeNewDraft(b.Draft) {
+					skipView("invalid_code_new_draft")
+					continue
+				}
+				if b.DraftCursor < 0 || b.DraftCursor > codeNewDraftMaxBytes {
+					skipView("invalid_code_new_cursor")
+					continue
+				}
+				if !validCodeNewFocus(b.Focus) {
+					skipView("invalid_code_new_focus")
+					continue
+				}
+				if b.MountCursor < 0 || b.MountCursor > builtinMaxScroll ||
+					b.MountScroll < 0 || b.MountScroll > builtinMaxScroll {
+					skipView("invalid_code_new_mount_cursor")
+					continue
+				}
+				if len(b.Mounts) > codeNewMountMax {
+					skipView("invalid_code_new_mounts")
+					continue
+				}
+				mounts := make([]string, 0, len(b.Mounts))
+				badMount := false
+				for _, m := range b.Mounts {
+					if !validCodeNewMountPath(m) {
+						badMount = true
+						break
+					}
+					mounts = append(mounts, m)
+				}
+				if badMount {
+					skipView("invalid_code_new_mount_path")
+					continue
+				}
+				rec.Builtin.Draft = b.Draft
+				if b.DraftCursor <= len(b.Draft) {
+					rec.Builtin.DraftCursor = b.DraftCursor
+				} else {
+					rec.Builtin.DraftCursor = len(b.Draft)
+				}
+				rec.Builtin.Mounts = mounts
+				rec.Builtin.MountsSet = b.MountsSet
+				focus := b.Focus
+				if focus == "" {
+					focus = "title"
+				}
+				rec.Builtin.Focus = focus
+				rec.Builtin.MountCursor = b.MountCursor
+				rec.Builtin.MountScroll = b.MountScroll
+				rec.Builtin.InitialPrompt = b.InitialPrompt
+				s.vm.byCodeNew[rec.ID] = rec
+			} else {
+				seenBuiltins[spec.Surface] = true
+				s.vm.byBuiltin[spec.Surface] = rec
+			}
 		default:
 			skipView("invalid_view_kind")
 			continue

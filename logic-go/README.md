@@ -1045,6 +1045,14 @@ trich-service --help
   `builtin_views_test.go` covers metadata/ring/reuse/per-pane state/About->
   Dir->bury/close/role/conflict/restore salvage/round-trip/no-leak; canonical
   `.state`/`.frame`/`.trace` and existing v0/v1 fixtures are unchanged.
+- Persistent New Code Session buffers (`code-new`, 2026-12-29): additive
+  multi-instance `kind:"builtin"` surface `code-new` (`New Code Session`) with
+  bounded draft/mount/focus/initial-prompt state (`builtin action:"update"`,
+  restore `restoreBuiltin` fields), multiple live drafts per context/dir, normal
+  ring/layout/restore/Buffers list/close-buffer lifecycle, and safe restore
+  revalidation (no candidate list/secrets persisted). Host renders/edits the
+  focused draft in-pane like Search/Dir; `C-g`/Escape never discard, successful
+  submit consumes only that draft.
 - Native `Test Buf` rendering-test surface (todo 173, builtin surface
   `test-buf`): the native equivalent of Bred's Test Buffer, registered as a
   read-only persistent built-in with canonical title `Test Buf` and

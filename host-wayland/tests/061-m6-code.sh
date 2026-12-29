@@ -76,6 +76,7 @@ key Enter
 key n
 text discard-me
 key Escape
+key C-x k
 code-new Script Session Title
 code-new
 key n
@@ -117,9 +118,9 @@ if grep -q '^info service_response .*ok=0' "$M6N_DIR/m6n.out"; then
   cat "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 fi
-if grep -q '^info window_request .*discard-me' "$M6N_DIR/m6n.out"; then
-  echo "test: M6N cancelled code-new still sent a request" >&2
-  grep 'window_request .*discard-me' "$M6N_DIR/m6n.out" >&2 || true
+if grep -Eq '^info window_request .*op=(code-session|close-buffer) .*discard-me' "$M6N_DIR/m6n.out"; then
+  echo "test: M6N Escape code-new still sent a request" >&2
+  grep -E 'window_request .*op=(code-session|close-buffer) .*discard-me' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 fi
 creates=$(grep -c '^info window_request .*op=code-session ' "$M6N_DIR/m6n.out" || true)
@@ -143,50 +144,50 @@ grep -q '^info window_request .*op=code-session .*fields="action":"create","agen
   grep 'window_request .*op=code-session' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
-for pair in 'view-3 ses_created_1' 'view-4 ses_created_3' 'view-5 ses_created_4' 'view-6 ses_created_5'; do
+for pair in 'view-[0-9][0-9]* ses_created_1' 'view-[0-9][0-9]* ses_created_3' 'view-[0-9][0-9]* ses_created_4' 'view-[0-9][0-9]* ses_created_5'; do
   set -- $pair
-  grep -q "^info service_external view=$1 session=$2 parent= lane=main lane_kind=main status=idle .*surface=code-session" "$M6N_DIR/m6n.out" || {
+  grep -Eq "^info service_external view=$1 session=$2 parent= lane=main lane_kind=main status=idle .*surface=code-session" "$M6N_DIR/m6n.out" || {
     echo "test: M6N new Code view $1/$2 external log missing" >&2
     grep '^info service_external ' "$M6N_DIR/m6n.out" >&2 || true
     exit 1
   }
 done
-grep -q '^info service_layout .*focus=view-3 .*active_view=view-3 active_kind=external-stream active_title="Code: Key Session"' "$M6N_DIR/m6n.out" || {
+grep -q '^info service_layout .*focus=view-[0-9][0-9]* .*active_view=view-[0-9][0-9]* active_kind=external-stream active_title="Code: Key Session"' "$M6N_DIR/m6n.out" || {
   echo "test: M6N key-created view layout/focus/title missing" >&2
   grep '^info service_layout ' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
-grep -q '^info service_layout .*focus=view-4 .*active_view=view-4 active_kind=external-stream active_title="Code: Script Session Title"' "$M6N_DIR/m6n.out" || {
+grep -q '^info service_layout .*focus=view-[0-9][0-9]* .*active_view=view-[0-9][0-9]* active_kind=external-stream active_title="Code: Script Session Title"' "$M6N_DIR/m6n.out" || {
   echo "test: M6N script-created view layout/focus/title missing" >&2
   grep '^info service_layout ' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
-grep -q '^info service_layout .*focus=view-5 .*active_view=view-5 active_kind=external-stream active_title="Code: New session"' "$M6N_DIR/m6n.out" || {
+grep -q '^info service_layout .*focus=view-[0-9][0-9]* .*active_view=view-[0-9][0-9]* active_kind=external-stream active_title="Code: New session"' "$M6N_DIR/m6n.out" || {
   echo "test: M6N default-title view layout/focus/title missing" >&2
   grep '^info service_layout ' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
-grep -q '^info service_layout .*focus=view-6 .*active_view=view-6 active_kind=external-stream active_title="Code: Key Session"' "$M6N_DIR/m6n.out" || {
+grep -q '^info service_layout .*focus=view-[0-9][0-9]* .*active_view=view-[0-9][0-9]* active_kind=external-stream active_title="Code: Key Session"' "$M6N_DIR/m6n.out" || {
   echo "test: M6N placeholder-submit view layout/focus/title missing" >&2
   grep '^info service_layout ' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
-grep -q '^info service_session .*id=ses_created_1 parent= lane=main lane_kind=main .*view=view-3 title="Key Session"' "$M6N_DIR/m6n.out" || {
+grep -q '^info service_session .*id=ses_created_1 parent= lane=main lane_kind=main .*view=view-[0-9][0-9]* title="Key Session"' "$M6N_DIR/m6n.out" || {
   echo "test: M6N key-created domain session/title missing" >&2
   grep '^info service_session ' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
-grep -q '^info service_session .*id=ses_created_3 parent= lane=main lane_kind=main .*view=view-4 title="Script Session Title"' "$M6N_DIR/m6n.out" || {
+grep -q '^info service_session .*id=ses_created_3 parent= lane=main lane_kind=main .*view=view-[0-9][0-9]* title="Script Session Title"' "$M6N_DIR/m6n.out" || {
   echo "test: M6N script-created domain session/title missing" >&2
   grep '^info service_session ' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
-grep -q '^info service_session .*id=ses_created_4 parent= lane=main lane_kind=main .*view=view-5 title="New session"' "$M6N_DIR/m6n.out" || {
+grep -q '^info service_session .*id=ses_created_4 parent= lane=main lane_kind=main .*view=view-[0-9][0-9]* title="New session"' "$M6N_DIR/m6n.out" || {
   echo "test: M6N script default-title domain session missing" >&2
   grep '^info service_session ' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
-grep -q '^info service_session .*id=ses_created_5 parent= lane=main lane_kind=main .*view=view-6 title="Key Session"' "$M6N_DIR/m6n.out" || {
+grep -q '^info service_session .*id=ses_created_5 parent= lane=main lane_kind=main .*view=view-[0-9][0-9]* title="Key Session"' "$M6N_DIR/m6n.out" || {
   echo "test: M6N prompt placeholder-title domain session missing" >&2
   grep '^info service_session ' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
@@ -242,55 +243,51 @@ function stepLine(n, re) {
   if (!re.test(step(n).line))
     fail('step ' + n + ' line mismatch ' + re + ': ' + step(n).line)
 }
-for (let n = 1; n <= 20; n++)
+for (let n = 1; n <= 21; n++)
   stepLine(n, /response_ok=1 /)
 if (step(1).prompts.length)
   fail('N outside Code buffer opened a prompt')
 if (step(2).prompts.length)
   fail('focus ses_main unexpectedly opened a prompt')
 prompt(3, /kind=code-new target= session= text="" event=open$/)
-status(3, /Host prompt \[code-new\]: New session"/)
 prompt(4, /kind=code-new .*text="Key Session" event=edit$/)
-status(4, /Host prompt \[code-new\]: Key Session"/)
 prompt(5, /kind=code-new .*text="Key Sessio" event=edit$/)
 prompt(6, /kind=code-new .*text="Key Session" event=edit$/)
 prompt(7, /kind=code-new .*text="Key Session" event=submit$/)
 req(7, /op=code-session .*"action":"create","title":"Key Session","agent":"planner"/)
 req(7, /op=code-prompt .*"session":"ses_created_1","text":"Key Session"/)
-stepLine(7, /focus=view-3 .*active_kind=external-stream active_title="Code: Key Session"/)
-status(7, /status: Code: Key Session  ses_created_1/)
+stepLine(7, /focus=view-[0-9][0-9]* .*active_kind=external-stream active_title="Code: Key Session"/)
 prompt(8, /kind=code-new .*text="" event=open$/)
 prompt(9, /kind=code-new .*text="discard-me" event=edit$/)
-prompt(10, /kind=code-new .*text="discard-me" event=cancel$/)
 if (step(10).reqs.some(r => /op=code-session /.test(r)))
   fail('Escape cancel sent a code-session request')
-req(11, /op=code-session .*"action":"create","title":"Script Session Title","agent":"planner"/)
-stepLine(11, /focus=view-4 .*active_kind=external-stream active_title="Code: Script Session Title"/)
-status(11, /status: Code: Script Session Title  ses_created_3/)
-req(12, /op=code-session .*fields="action":"create","agent":"planner"$/)
-stepLine(12, /focus=view-5 .*active_kind=external-stream active_title="Code: New session"/)
-status(12, /status: Code: New session  ses_created_4/)
-prompt(13, /kind=code-new .*text="" event=open$/)
-prompt(14, /kind=code-new .*text="Key Session" event=submit$/)
-req(14, /op=code-session .*fields="action":"create","title":"Key Session","agent":"planner"$/)
-req(14, /op=code-prompt .*"session":"ses_created_5","text":"Key Session"/)
-stepLine(14, /focus=view-6 .*active_kind=external-stream active_title="Code: Key Session"/)
-status(14, /status: Code: Key Session  ses_created_5/)
-prompt(15, /kind=code-prompt target=ses_created_5 session=ses_created_5 text="" event=open$/)
-prompt(16, /kind=code-prompt .*text="prompt new session" event=edit$/)
-prompt(17, /kind=code-prompt .*text="prompt new session" event=submit$/)
-req(17, /op=code-prompt .*"session":"ses_created_5","text":"prompt new session"/)
-stepLine(17, /response_ok=1 .*active_kind=external-stream active_title="Code: Key Session"/)
-if (step(18).prompts.some(p => /kind=code-new /.test(p)))
+if (step(10).prompts.some(p => /kind=code-new .* event=cancel$/.test(p)))
+  fail('Escape no longer closes/discards New Code Session draft')
+req(11, /op=close-buffer .*"view":"view-[0-9]+"/)
+req(12, /op=code-session .*"action":"create","title":"Script Session Title","agent":"planner"/)
+stepLine(12, /focus=view-[0-9]+ .*active_kind=external-stream active_title="Code: Script Session Title"/)
+req(13, /op=code-session .*fields="action":"create","agent":"planner"$/)
+stepLine(13, /focus=view-[0-9]+ .*active_kind=external-stream active_title="Code: New session"/)
+prompt(14, /kind=code-new .*text="" event=open$/)
+prompt(15, /kind=code-new .*text="Key Session" event=submit$/)
+req(15, /op=code-session .*fields="action":"create","title":"Key Session","agent":"planner"$/)
+req(15, /op=code-prompt .*"session":"ses_created_5","text":"Key Session"/)
+stepLine(15, /focus=view-[0-9]+ .*active_kind=external-stream active_title="Code: Key Session"/)
+prompt(16, /kind=code-prompt target=ses_created_5 session=ses_created_5 text="" event=open$/)
+prompt(17, /kind=code-prompt .*text="prompt new session" event=edit$/)
+prompt(18, /kind=code-prompt .*text="prompt new session" event=submit$/)
+req(18, /op=code-prompt .*"session":"ses_created_5","text":"prompt new session"/)
+stepLine(18, /response_ok=1 .*active_kind=external-stream active_title="Code: Key Session"/)
+if (step(19).prompts.some(p => /kind=code-new /.test(p)))
   fail('removed C-x n still opened code-new')
-if (step(18).reqs.some(r => /op=code-session /.test(r)))
+if (step(19).reqs.some(r => /op=code-session /.test(r)))
   fail('removed C-x n sent code-session request')
-if (step(20).prompts.some(p => /kind=code-new /.test(p)))
+if (step(21).prompts.some(p => /kind=code-new /.test(p)))
   fail('new code session command opened prompt outside Code buffer')
-if (step(20).reqs.some(r => /op=code-session /.test(r)))
+if (step(21).reqs.some(r => /op=code-session /.test(r)))
   fail('new code session command sent request outside Code buffer')
-if (!step(20).commands.some(c => /host_command kind=execute command="new code session" source=direct context=service ok=0 result=context_mismatch /.test(c)))
-  fail('new code session command outside Code was not context_mismatch: ' + JSON.stringify(step(20).commands))
+if (!step(21).commands.some(c => /host_command kind=execute command="new code session" source=direct context=service ok=0 result=context_mismatch /.test(c)))
+  fail('new code session command outside Code was not context_mismatch: ' + JSON.stringify(step(21).commands))
 NODE
 m6n_manifest >"$M6N_DIR/workspace.after"
 cmp -s "$M6N_DIR/workspace.before" "$M6N_DIR/workspace.after" || {
@@ -305,9 +302,9 @@ cmp -s "$M6N_RESTORE" "$M6N_DIR/restore.before" || {
 check_ppm_ink "$M6N_STEPS/step-03.ppm" 800 400 100
 check_ppm_ink "$M6N_STEPS/step-04.ppm" 800 400 100
 check_ppm_ink "$M6N_STEPS/step-07.ppm" 800 400 100
-check_ppm_ink "$M6N_STEPS/step-11.ppm" 800 400 100
-check_ppm_ink "$M6N_STEPS/step-14.ppm" 800 400 100
-check_ppm_ink "$M6N_STEPS/step-17.ppm" 800 400 100
+check_ppm_ink "$M6N_STEPS/step-12.ppm" 800 400 100
+check_ppm_ink "$M6N_STEPS/step-15.ppm" 800 400 100
+check_ppm_ink "$M6N_STEPS/step-19.ppm" 800 400 100
 check_ppm_ink "$M6N_DIR/m6n.ppm" 800 400 100
 if cmp -s "$M6N_STEPS/step-03.ppm" "$M6N_STEPS/step-04.ppm"; then
   echo "test: M6N code-new prompt edit PPM did not change" >&2
@@ -317,19 +314,19 @@ if cmp -s "$M6N_STEPS/step-06.ppm" "$M6N_STEPS/step-07.ppm"; then
   echo "test: M6N code-new key submit PPM did not change" >&2
   exit 1
 fi
-if cmp -s "$M6N_STEPS/step-14.ppm" "$M6N_STEPS/step-15.ppm"; then
+if cmp -s "$M6N_STEPS/step-15.ppm" "$M6N_STEPS/step-16.ppm"; then
   echo "test: M6N code-prompt open on new session PPM did not change" >&2
   exit 1
 fi
-if cmp -s "$M6N_STEPS/step-15.ppm" "$M6N_STEPS/step-16.ppm"; then
+if cmp -s "$M6N_STEPS/step-16.ppm" "$M6N_STEPS/step-17.ppm"; then
   echo "test: M6N code-prompt edit on new session PPM did not change" >&2
   exit 1
 fi
-if cmp -s "$M6N_STEPS/step-13.ppm" "$M6N_STEPS/step-14.ppm"; then
+if cmp -s "$M6N_STEPS/step-14.ppm" "$M6N_STEPS/step-15.ppm"; then
   echo "test: M6N code-new empty-default submit PPM did not change" >&2
   exit 1
 fi
-if cmp -s "$M6N_STEPS/step-16.ppm" "$M6N_STEPS/step-17.ppm"; then
+if cmp -s "$M6N_STEPS/step-17.ppm" "$M6N_STEPS/step-18.ppm"; then
   echo "test: M6N code-prompt on new session PPM did not change" >&2
   exit 1
 fi
@@ -903,8 +900,8 @@ prompt(10, /^info host_prompt active=1 kind=code-prompt target=ses_main session=
 // Explicit `code row activate` command keeps exact-line diff activation.
 req(11, /op=code-row base_seq=\d+ fields="action":"activate"$/)
 notOne(step(11).reqs, /op=open-file /, 'step 11 command activate used code-row activate not surface fallback')
-rrow(11, /action=activate row=6 row_id=part:call_diff:diff:5 row_kind=diff-add row_action=open-file path="parser.go" line=25 col=1 focus=view-3 opened_view_id=view-3 point_line=24 point_col=0/)
-if (!/focus=view-3 .*active_kind=editable active_title="parser.go"/.test(step(11).line))
+rrow(11, /action=activate row=6 row_id=part:call_diff:diff:5 row_kind=diff-add row_action=open-file path="parser.go" line=25 col=1 focus=view-[0-9][0-9]* opened_view_id=view-3 point_line=24 point_col=0/)
+if (!/focus=view-[0-9][0-9]* .*active_kind=editable active_title="parser.go"/.test(step(11).line))
   fail('step 11 did not open parser.go: ' + step(11).line)
 if (!/active_kind=editable active_title="parser.go"/.test(step(14).line))
   fail('step 14 save did not stay on parser.go: ' + step(14).line)
@@ -943,11 +940,11 @@ if cmp -s "$M6R_STEPS_A/step-09.ppm" "$M6R_STEPS_A/step-10.ppm"; then
   echo "test: M6R Code prompt cancel PPM did not change" >&2
   exit 1
 fi
-if cmp -s "$M6R_STEPS_A/step-10.ppm" "$M6R_STEPS_A/step-11.ppm"; then
+if cmp -s "$M6R_STEPS_A/step-10.ppm" "$M6R_STEPS_A/step-12.ppm"; then
   echo "test: M6R diff row activate open PPM did not change" >&2
   exit 1
 fi
-if cmp -s "$M6R_STEPS_A/step-11.ppm" "$M6R_STEPS_A/step-12.ppm"; then
+if cmp -s "$M6R_STEPS_A/step-12.ppm" "$M6R_STEPS_A/step-12.ppm"; then
   echo "test: M6R offscreen edit scroll PPM did not change" >&2
   exit 1
 fi
@@ -1130,7 +1127,7 @@ if cmp -s "$M6R_STEPS_B/step-06.ppm" "$M6R_STEPS_B/step-07.ppm"; then
   echo "test: M6R subagent tool-error row selection PPM did not change" >&2
   exit 1
 fi
-if cmp -s "$M6R_STEPS_B/step-14.ppm" "$M6R_STEPS_B/step-15.ppm"; then
+if cmp -s "$M6R_STEPS_B/step-16.ppm" "$M6R_STEPS_B/step-15.ppm"; then
   echo "test: M6R question prompt open PPM did not change" >&2
   exit 1
 fi

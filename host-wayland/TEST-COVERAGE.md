@@ -651,3 +651,4 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   calendar` geometry, normal service request ops only, and token/secret/safe
   log checks. `host_unit_tests.c` `test_calendar_helpers` mirrors pure
   calendar/month/date/icon-geometry assertions.
+| `243-code-new-buffer.sh` | fast + full | E2E real-Wayland | Persistent multi-instance New Code Session builtin buffers (`code-new`): per-dir drafts switch/reuse without loss, C-g/Escape never discard, Buffers list rows with dirs, service view draft/current_dir isolation, restore-save/reload preserves both drafts, submit consumes only its draft and creates a Code session, token non-leak. |

@@ -53,6 +53,7 @@ const (
 	builtinSurfaceSearch           = "search"
 	builtinSurfaceTestBuf          = "test-buf"
 	builtinSurfaceCodeSessions     = "code-sessions"
+	builtinSurfaceCodeNew          = "code-new"
 
 	builtinModeReadOnly = "read-only"
 
@@ -66,12 +67,23 @@ const (
 	builtinMaxLineCount     = 1000000
 	builtinMaxScroll        = 1000000
 	builtinMaxSelectedBytes = 128
+
+	// Persistent New Code Session draft bounds (additive multi-instance
+	// builtin surface). Draft text is user input bounded like the host prompt;
+	// mount selections are bounded safe paths revalidated against live
+	// code-mounts candidates on restore.
+	codeNewDraftMaxBytes = 2048
+	codeNewMountMax      = 64
+	codeNewMountPathMax  = 1024
 )
 
 type builtinSurfaceSpec struct {
 	Surface       string
 	Title         string
 	RestorePolicy string
+	// Multi allows more than one live instance (unique view ID per draft)
+	// instead of the singleton per-surface reuse map.
+	Multi bool
 }
 
 var builtinSurfaceOrder = []string{
@@ -88,6 +100,7 @@ var builtinSurfaceOrder = []string{
 	builtinSurfaceSearch,
 	builtinSurfaceTestBuf,
 	builtinSurfaceCodeSessions,
+	builtinSurfaceCodeNew,
 }
 
 var builtinSurfaceSpecs = map[string]builtinSurfaceSpec{
@@ -104,6 +117,7 @@ var builtinSurfaceSpecs = map[string]builtinSurfaceSpec{
 	builtinSurfaceSearch:           {Surface: builtinSurfaceSearch, Title: "Search", RestorePolicy: builtinRestoreCleared},
 	builtinSurfaceTestBuf:          {Surface: builtinSurfaceTestBuf, Title: "Test Buf", RestorePolicy: builtinRestoreIdentity},
 	builtinSurfaceCodeSessions:     {Surface: builtinSurfaceCodeSessions, Title: "Code Sessions", RestorePolicy: builtinRestoreIdentity},
+	builtinSurfaceCodeNew:          {Surface: builtinSurfaceCodeNew, Title: "New Code Session", RestorePolicy: builtinRestoreIdentity, Multi: true},
 }
 
 // normalizeBuiltinSurface accepts the canonical built-in surface tokens plus
@@ -130,6 +144,18 @@ type builtinViewState struct {
 	Cursor        int    `json:"cursor"`
 	Selected      string `json:"selected,omitempty"`
 	LineCount     int    `json:"line_count,omitempty"`
+	// Additive New Code Session draft state (surface code-new only). Safe
+	// bounded title/initial-prompt draft, selected mount paths (revalidated
+	// against live code-mounts on restore), title/mount focus + cursor/scroll
+	// and the interactive initial-prompt flag. Never contains secrets.
+	Draft         string   `json:"draft,omitempty"`
+	DraftCursor   int      `json:"draft_cursor,omitempty"`
+	Mounts        []string `json:"mounts,omitempty"`
+	MountsSet     bool     `json:"mounts_set,omitempty"`
+	Focus         string   `json:"focus,omitempty"`
+	MountCursor   int      `json:"mount_cursor,omitempty"`
+	MountScroll   int      `json:"mount_scroll,omitempty"`
+	InitialPrompt bool     `json:"initial_prompt,omitempty"`
 }
 
 func newBuiltinViewState(surface string) *builtinViewState {
@@ -149,6 +175,9 @@ func (b *builtinViewState) clone() *builtinViewState {
 		return nil
 	}
 	c := *b
+	if b.Mounts != nil {
+		c.Mounts = append([]string(nil), b.Mounts...)
+	}
 	return &c
 }
 
@@ -652,6 +681,7 @@ type viewManager struct {
 	byDirPath        map[string]*serviceViewRec
 	byMarkdownPath   map[string]*serviceViewRec
 	byBuiltin        map[string]*serviceViewRec
+	byCodeNew        map[string]*serviceViewRec
 	// root/activePane/focus are the single live area layout. tabs always holds
 	// exactly one implicit layout record at index 0 for canonical restore/wire
 	// compatibility; there is no user-visible multi-tab behavior.
@@ -685,6 +715,7 @@ func newViewManager() *viewManager {
 		byDirPath:        make(map[string]*serviceViewRec),
 		byMarkdownPath:   make(map[string]*serviceViewRec),
 		byBuiltin:        make(map[string]*serviceViewRec),
+		byCodeNew:        make(map[string]*serviceViewRec),
 		root:             root,
 		activePane:       p.ID,
 		activeTab:        0,
@@ -1116,10 +1147,34 @@ func (vm *viewManager) builtinView(surface string) *serviceViewRec {
 	if vm.byBuiltin == nil {
 		vm.byBuiltin = make(map[string]*serviceViewRec)
 	}
+	if spec.Multi {
+		if vm.byCodeNew == nil {
+			vm.byCodeNew = make(map[string]*serviceViewRec)
+		}
+		rec := vm.newView(viewKindBuiltin, spec.Surface, spec.Title)
+		rec.Builtin = newBuiltinViewState(spec.Surface)
+		vm.byCodeNew[rec.ID] = rec
+		return rec
+	}
 	rec := vm.newView(viewKindBuiltin, spec.Surface, spec.Title)
 	rec.Builtin = newBuiltinViewState(spec.Surface)
 	vm.byBuiltin[spec.Surface] = rec
 	return rec
+}
+
+// codeNewViewRecords returns live code-new draft records in stable view order.
+func (vm *viewManager) codeNewViewRecords() []*serviceViewRec {
+	if vm == nil || len(vm.byCodeNew) == 0 {
+		return nil
+	}
+	out := make([]*serviceViewRec, 0, len(vm.byCodeNew))
+	for _, rec := range vm.views {
+		if rec != nil && rec.Kind == viewKindBuiltin && rec.Surface == builtinSurfaceCodeNew &&
+			vm.byCodeNew[rec.ID] == rec {
+			out = append(out, rec)
+		}
+	}
+	return out
 }
 
 // removeBuiltinRecord drops one built-in view record from every index/ring
@@ -1140,6 +1195,11 @@ func (vm *viewManager) removeBuiltinRecord(rec *serviceViewRec) {
 	for surface, r := range vm.byBuiltin {
 		if r == nil || r.ID == rec.ID {
 			delete(vm.byBuiltin, surface)
+		}
+	}
+	for id, r := range vm.byCodeNew {
+		if r == nil || r.ID == rec.ID || id == rec.ID {
+			delete(vm.byCodeNew, id)
 		}
 	}
 	vm.ringRemove(rec.ID)

@@ -949,6 +949,11 @@ func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMet
 			delete(s.vm.byBuiltin, surface)
 		}
 	}
+	for id, rec := range s.vm.byCodeNew {
+		if rec == nil || closedSet[rec.ID] || closedSet[id] {
+			delete(s.vm.byCodeNew, id)
+		}
+	}
 	if target.Kind == viewKindListing {
 		if target.Dir != nil {
 			target.Dir.watchGen++
@@ -1336,6 +1341,30 @@ func cancelShellOutputForClose(out *shellViewState) bool {
 	return wasRunning
 }
 
+func validCodeNewDraft(v string) bool {
+	if len(v) > codeNewDraftMaxBytes || !utf8.ValidString(v) {
+		return false
+	}
+	for _, r := range v {
+		if r == '\n' || r == '\t' {
+			continue
+		}
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func validCodeNewFocus(v string) bool {
+	return v == "" || v == "title" || v == "mounts"
+}
+
+func validCodeNewMountPath(v string) bool {
+	return v != "" && len(v) <= codeNewMountPathMax && utf8.ValidString(v) &&
+		!servicePathHasControl(v) && pathAttemptOK(v) && !isEphemeralAliasPath(v)
+}
+
 func validBuiltinSelected(v string) bool {
 	if len(v) > builtinMaxSelectedBytes || !utf8.ValidString(v) {
 		return false
@@ -1369,9 +1398,9 @@ func (s *contextService) handleBuiltin(req *JsonVal, id any, audit *auditMeta) {
 		action = v.Str
 	}
 	switch action {
-	case "open", "focus", "select":
+	case "open", "focus", "select", "update":
 	default:
-		s.respondError(id, "invalid_request", "unknown builtin action (supported: open, focus, select)", audit,
+		s.respondError(id, "invalid_request", "unknown builtin action (supported: open, focus, select, update)", audit,
 			map[string]any{"op": "builtin", "action": TruncBytes(action, 40), "no_mutation": true})
 		return
 	}
@@ -1408,7 +1437,7 @@ func (s *contextService) handleBuiltin(req *JsonVal, id any, audit *auditMeta) {
 		spec, surfaceOK = normalizeBuiltinSurface(rawSurface)
 		if !surfaceOK {
 			s.respondError(id, "invalid_request",
-				"unknown builtin surface (supported: about, options, samples, man, buffers, describe, describe-command, describe-bindings, messages, vc, search, test-buf, code-sessions)",
+				"unknown builtin surface (supported: about, options, samples, man, buffers, describe, describe-command, describe-bindings, messages, vc, search, test-buf, code-sessions, code-new)",
 				audit, map[string]any{
 					"op": "builtin", "no_mutation": true,
 					"supported": append([]string(nil), builtinSurfaceOrder...),
@@ -1457,12 +1486,20 @@ func (s *contextService) handleBuiltin(req *JsonVal, id any, audit *auditMeta) {
 	if !s.precondition(req, id, audit) {
 		return
 	}
+	if action == "update" {
+		s.handleBuiltinCodeNewUpdate(req, id, audit, spec, surfacePresent)
+		return
+	}
 	if action == "select" {
 		rec := s.resolveBuiltinSelectTarget(req, spec, surfacePresent)
 		if rec == nil {
 			code := "builtin_not_found"
 			msg := "no matching built-in view"
-			if surfacePresent {
+			if surfacePresent && spec.Multi {
+				if recs := s.vm.codeNewViewRecords(); len(recs) > 0 {
+					rec = recs[0]
+				}
+			} else if surfacePresent {
 				// spec always valid here; surfacePresent implies valid surface.
 				if r := s.vm.byBuiltin[spec.Surface]; r != nil && s.vm.byID[r.ID] == r {
 					rec = r
@@ -1574,9 +1611,27 @@ func (s *contextService) handleBuiltin(req *JsonVal, id any, audit *auditMeta) {
 		return
 	}
 	// open/focus
-	rec := s.vm.byBuiltin[spec.Surface]
-	if rec != nil && s.vm.byID[rec.ID] != rec {
-		rec = nil
+	var rec *serviceViewRec
+	if spec.Multi {
+		// Multi-instance surface: open always creates a fresh draft view;
+		// focus reuses the focused/first live draft when present.
+		if action == "focus" {
+			if s.vm.focus != "" {
+				if r := s.vm.byID[s.vm.focus]; r != nil && r.Kind == viewKindBuiltin && r.Surface == spec.Surface {
+					rec = r
+				}
+			}
+			if rec == nil {
+				if recs := s.vm.codeNewViewRecords(); len(recs) > 0 {
+					rec = recs[len(recs)-1]
+				}
+			}
+		}
+	} else {
+		rec = s.vm.byBuiltin[spec.Surface]
+		if rec != nil && s.vm.byID[rec.ID] != rec {
+			rec = nil
+		}
 	}
 	created := rec == nil
 	if created {
@@ -1662,10 +1717,208 @@ func (s *contextService) handleBuiltin(req *JsonVal, id any, audit *auditMeta) {
 	s.publish(snap)
 }
 
+// handleBuiltinCodeNewUpdate mutates the bounded draft state of one persistent
+// New Code Session buffer. Only surface code-new supports draft updates; the
+// target is an explicit view id (preferred for multi-instance drafts) or the
+// focused code-new view. No-op updates do not bump seq/publish.
+func (s *contextService) handleBuiltinCodeNewUpdate(req *JsonVal, id any, audit *auditMeta, spec builtinSurfaceSpec, surfacePresent bool) {
+	if !surfacePresent || spec.Surface != builtinSurfaceCodeNew {
+		s.respondError(id, "invalid_request",
+			"builtin update is only supported for surface code-new", audit,
+			map[string]any{"op": "builtin", "action": "update", "no_mutation": true})
+		return
+	}
+	var rec *serviceViewRec
+	if v := jsonGet(req, "view"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString {
+			s.respondError(id, "invalid_request", "view must be a string", audit,
+				map[string]any{"op": "builtin", "action": "update", "no_mutation": true})
+			return
+		}
+		rec = s.vm.byID[v.Str]
+	} else if s.vm.focus != "" {
+		r := s.vm.byID[s.vm.focus]
+		if r != nil && r.Kind == viewKindBuiltin && r.Surface == builtinSurfaceCodeNew {
+			rec = r
+		}
+	}
+	if rec == nil || rec.Kind != viewKindBuiltin || rec.Builtin == nil ||
+		rec.Builtin.Surface != builtinSurfaceCodeNew || s.vm.byID[rec.ID] != rec {
+		s.respondError(id, "builtin_not_found", "no matching New Code Session buffer", audit,
+			map[string]any{"op": "builtin", "action": "update", "no_mutation": true})
+		return
+	}
+	next := rec.Builtin.clone()
+	changed := false
+	provided := false
+	if v := jsonGet(req, "draft"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString || !validCodeNewDraft(v.Str) {
+			s.respondError(id, "invalid_request",
+				fmt.Sprintf("draft must be valid UTF-8 text up to %d bytes without control characters", codeNewDraftMaxBytes),
+				audit, map[string]any{"op": "builtin", "action": "update", "no_mutation": true})
+			return
+		}
+		provided = true
+		if next.Draft != v.Str {
+			next.Draft = v.Str
+			changed = true
+		}
+	}
+	if v := jsonGet(req, "draft_cursor"); v != nil && v.Kind != JSONNull {
+		n, ok := jsonIntStrict(v)
+		if !ok || n < 0 || n > codeNewDraftMaxBytes {
+			s.respondError(id, "invalid_request", "draft_cursor must be between 0 and 2048", audit,
+				map[string]any{"op": "builtin", "action": "update", "no_mutation": true})
+			return
+		}
+		provided = true
+		if next.DraftCursor != n {
+			next.DraftCursor = n
+			changed = true
+		}
+	}
+	if v := jsonGet(req, "focus"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString || !validCodeNewFocus(v.Str) {
+			s.respondError(id, "invalid_request", "focus must be title or mounts", audit,
+				map[string]any{"op": "builtin", "action": "update", "no_mutation": true})
+			return
+		}
+		f := v.Str
+		if f == "" {
+			f = "title"
+		}
+		provided = true
+		if next.Focus != f {
+			next.Focus = f
+			changed = true
+		}
+	}
+	if v := jsonGet(req, "mount_cursor"); v != nil && v.Kind != JSONNull {
+		n, ok := jsonIntStrict(v)
+		if !ok || n < 0 || n > builtinMaxScroll {
+			s.respondError(id, "invalid_request", "mount_cursor out of range", audit,
+				map[string]any{"op": "builtin", "action": "update", "no_mutation": true})
+			return
+		}
+		provided = true
+		if next.MountCursor != n {
+			next.MountCursor = n
+			changed = true
+		}
+	}
+	if v := jsonGet(req, "mount_scroll"); v != nil && v.Kind != JSONNull {
+		n, ok := jsonIntStrict(v)
+		if !ok || n < 0 || n > builtinMaxScroll {
+			s.respondError(id, "invalid_request", "mount_scroll out of range", audit,
+				map[string]any{"op": "builtin", "action": "update", "no_mutation": true})
+			return
+		}
+		provided = true
+		if next.MountScroll != n {
+			next.MountScroll = n
+			changed = true
+		}
+	}
+	if v := jsonGet(req, "initial_prompt"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONBool {
+			s.respondError(id, "invalid_request", "initial_prompt must be a boolean", audit,
+				map[string]any{"op": "builtin", "action": "update", "no_mutation": true})
+			return
+		}
+		provided = true
+		if next.InitialPrompt != v.Boolean {
+			next.InitialPrompt = v.Boolean
+			changed = true
+		}
+	}
+	if v := jsonGet(req, "mounts"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONArray || len(v.Items) > codeNewMountMax {
+			s.respondError(id, "invalid_request",
+				fmt.Sprintf("mounts must be an array of at most %d paths", codeNewMountMax), audit,
+				map[string]any{"op": "builtin", "action": "update", "no_mutation": true})
+			return
+		}
+		mounts := make([]string, 0, len(v.Items))
+		for _, it := range v.Items {
+			if it.Kind != JSONString || !validCodeNewMountPath(it.Str) {
+				s.respondError(id, "invalid_request", "mounts entries must be valid non-empty path strings", audit,
+					map[string]any{"op": "builtin", "action": "update", "no_mutation": true})
+				return
+			}
+			mounts = append(mounts, it.Str)
+		}
+		provided = true
+		if !equalStringSlice(next.Mounts, mounts) {
+			next.Mounts = mounts
+			changed = true
+		}
+	}
+	if v := jsonGet(req, "mounts_set"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONBool {
+			s.respondError(id, "invalid_request", "mounts_set must be a boolean", audit,
+				map[string]any{"op": "builtin", "action": "update", "no_mutation": true})
+			return
+		}
+		provided = true
+		if next.MountsSet != v.Boolean {
+			next.MountsSet = v.Boolean
+			changed = true
+		}
+	}
+	if !provided {
+		s.respondError(id, "invalid_request",
+			"builtin update needs draft, draft_cursor, focus, mounts, mounts_set, mount_cursor, mount_scroll, or initial_prompt",
+			audit, map[string]any{"op": "builtin", "action": "update", "no_mutation": true})
+		return
+	}
+	if !changed {
+		snap := s.makeSnapshot(audit)
+		s.respond(id, map[string]any{
+			"ok": true, "action": "update", "changed": false,
+			"view_id": rec.ID, "surface": next.Surface, "builtin": next,
+			"view": s.snapView(&snap),
+		}, audit)
+		return
+	}
+	rec.Builtin = next
+	rec.contentRev++
+	s.seq++
+	snap := s.makeSnapshot(audit)
+	s.respond(id, map[string]any{
+		"ok": true, "action": "update", "changed": true,
+		"view_id": rec.ID, "surface": next.Surface, "builtin": next,
+		"view": s.snapView(&snap),
+	}, audit)
+	s.publish(snap)
+}
+
+func equalStringSlice(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // resolveBuiltinSelectTarget resolves an explicit surface/builtin target (or a
 // view ID when handled by caller); it returns nil when not resolvable here.
 func (s *contextService) resolveBuiltinSelectTarget(req *JsonVal, spec builtinSurfaceSpec, surfacePresent bool) *serviceViewRec {
 	if surfacePresent {
+		if spec.Multi {
+			if s.vm.focus != "" {
+				if r := s.vm.byID[s.vm.focus]; r != nil && r.Kind == viewKindBuiltin && r.Surface == spec.Surface {
+					return r
+				}
+			}
+			if recs := s.vm.codeNewViewRecords(); len(recs) > 0 {
+				return recs[0]
+			}
+			return nil
+		}
 		if rec := s.vm.byBuiltin[spec.Surface]; rec != nil && s.vm.byID[rec.ID] == rec {
 			return rec
 		}

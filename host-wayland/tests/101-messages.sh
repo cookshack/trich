@@ -63,7 +63,7 @@ key Enter
 open-file parser.go 1 1
 command run code
 command run new code session
-key Escape
+key C-x k
 command run say
 key A-x
 text yell
@@ -220,7 +220,8 @@ if (!/active_kind=external-stream active_title="Code: New session"/.test(step(10
   fail('code focus did not return to Code view: ' + step(10).line)
 one(step(11).prompts, /^info host_prompt active=1 kind=code-new target= session= text="" event=open$/, 'new code session prompt')
 none(step(11).reqs, /op=code-session/, 'new code session prompt sent request early')
-one(step(12).prompts, /^info host_prompt active=1 kind=code-new .* event=cancel$/, 'new code session prompt cancel')
+none(step(12).reqs, /op=code-session /, 'new code session Escape/close did not submit')
+one(step(12).reqs, /op=close-buffer /, 'new code session explicit close')
 none(step(13).reqs, /./, 'say command no request')
 one(step(13).says, /^info host_say source=command context=service surface=code mode=code entries=4 text="Test of Mess.say"$/, 'say command text')
 one(step(13).statuses, /^info host_status text="Test of Mess.say" theme=dark$/, 'say command status')

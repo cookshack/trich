@@ -511,6 +511,16 @@ typedef struct {
   int builtin_cursor;
   char *builtin_selected;
   int builtin_line_count;
+  /* Additive New Code Session draft state (surface code-new). */
+  char *builtin_draft;
+  int builtin_draft_cursor;
+  char **builtin_mounts;
+  int n_builtin_mounts;
+  int builtin_mounts_set;
+  char *builtin_focus;
+  int builtin_mount_cursor;
+  int builtin_mount_scroll;
+  int builtin_initial_prompt;
   /* Additive processes/top surface payload (kind "processes"). */
   int has_processes;
   ServiceProcesses processes;

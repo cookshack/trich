@@ -988,6 +988,7 @@ key Escape
 key n
 key A-p
 key Escape
+key C-x k
 EOF
 run_cph_host initial-read edit "$CPH_DIR/initial-read.txt" \
   --code-history-file "$CPH_INIT_CHAT" \
@@ -1031,6 +1032,7 @@ key A-n
 key Up
 key Down
 key Escape
+key C-x k
 EOF
 run_cph_host code-new-history edit "$CPH_DIR/code-new-history.txt" \
   --code-history-file "$CPH_NEW_CHAT" \
@@ -1076,8 +1078,12 @@ function none(list, re, desc) {
   if (list.some(l => re.test(l)))
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
-if (Object.keys(steps).length !== 16)
-  fail('expected 16 code-new history steps, got ' + Object.keys(steps).length)
+function req(n, re) {
+  if (!step(n).reqs.some(r => re.test(r)))
+    fail('missing request ' + re + ' in ' + JSON.stringify(step(n).reqs))
+}
+if (Object.keys(steps).length !== 17)
+  fail('expected 17 code-new history steps, got ' + Object.keys(steps).length)
 one(step(4).histories, /^info host_prompt_history kind=code-prompt hist=chat action=add session=ses_main index=0 count=1$/, 'chat seed add')
 // Opening New Code Session uses initial history (not chat), and A-p/A-n are
 // history commands rather than an unbound-key shrug.
@@ -1098,7 +1104,8 @@ one(step(13).histories, /^info host_prompt_history kind=code-new hist=initial ac
 one(step(13).prompts, /kind=code-new .*text="" event=history$/, 'code-new A-n restores draft')
 one(step(14).prompts, /kind=code-new .*text="Alpha title" event=history$/, 'code-new Up recalls title')
 one(step(15).prompts, /kind=code-new .*text="" event=history$/, 'code-new Down restores draft')
-one(step(16).prompts, /kind=code-new .*text="" event=cancel$/, 'code-new Escape cancel')
+none(step(16).prompts, /event=cancel$/, 'code-new Escape did not cancel/close draft')
+req(17, /op=close-buffer /, 'code-new explicit C-x k close')
 if (fs.readFileSync(chatFile, 'utf8').trimEnd() !== 'chat only')
   fail('chat history file mismatch: ' + JSON.stringify(fs.readFileSync(chatFile, 'utf8')))
 if (fs.readFileSync(initFile, 'utf8').trimEnd() !== 'Alpha title')
