@@ -18817,7 +18817,7 @@ static void host_log_output_footers(Host *h) {
            "cwd=\"%s\" cwd_visible=\"%s\" cwd_x=%d cwd_w=%d cwd_cols=%d "
            "text_x=%d text_w=%d icon_x=%d icon_w=%d "
            "modeline_busy=\"%s\" busy_x=%d busy_y=%d busy_w=%d busy_h=%d "
-           "busy_cols=%d\n",
+           "busy_cols=%d interactive=%d busy=%d\n",
            pbuf, vbuf, kindbuf, mi.output_state, mi.output_running,
            exitbuf, statusbuf, errbuf,
            have_fg ? 1 : 0,
@@ -18839,7 +18839,8 @@ static void host_log_output_footers(Host *h) {
            have_ml ? ml.busy_y : 0,
            have_ml ? ml.busy_w : 0,
            have_ml ? ml.busy_h : 0,
-           have_ml ? ml.busy_cols : 0);
+           have_ml ? ml.busy_cols : 0,
+           ae->output_interactive, ae->output_busy);
   }
 }
 

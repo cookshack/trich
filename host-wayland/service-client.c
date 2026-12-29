@@ -2346,6 +2346,16 @@ static void parse_view_entries(ServiceView *v, const JVal *arr) {
         e->output_limit = (int)jint(out, "output_limit", 0);
         e->output_timeout_ms = (int)jint(out, "timeout_ms", 0);
         e->output_restored = jbool(out, "restored", 0);
+        e->output_interactive = jbool(out, "interactive", 0);
+        e->output_busy = jbool(out, "busy", 0);
+        {
+          const JVal *cex = jget(out, "command_exit_code");
+
+          if (cex && cex->kind == J_NUM) {
+            e->output_has_command_exit_code = 1;
+            e->output_command_exit_code = (int)jint(out, "command_exit_code", 0);
+          }
+        }
         e->output_diagnostic_count =
             (int)jint(out, "diagnostic_count", 0);
         e->output_diagnostic_index =

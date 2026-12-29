@@ -249,7 +249,7 @@ one(listLines, / host_command_list .* name="shell interrupt" key="" contexts=ser
 one(listLines, / host_command_list .* name="output scroll down" key="Space" contexts=service .*modes=output$/, 'output scroll down list entry')
 one(listLines, / host_command_list .* name="output scroll up" key="Backspace" contexts=service .*modes=output$/, 'output scroll up list entry')
 // 2: A-x filter includes shell command; 4 includes compile.
-one(step(2).overlays, /execute_overlay .*needle="shell" count=1 .*command="shell command in buffer"/, 'shell overlay filter')
+one(step(2).overlays, /execute_overlay .*needle="shell" count=2 .*command="shell" results="shell\|shell command in buffer"/, 'shell overlay filter')
 one(step(4).overlays, /execute_overlay .*needle="compile" count=1 .*command="compile"/, 'compile overlay filter')
 
 // 7-9: shell prompt opens, accepts text, runs in selected file dir, exits 3.

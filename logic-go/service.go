@@ -37,6 +37,7 @@ var serviceCapabilities = []string{
 	"region-edit", "kill-ring", "shell-error", "workspace-search", "search-open",
 	"man", "processes", "process-actions", "vc", "vc-cancel", "markdown", "markdown-link",
 	"symbol-navigation", "builtin-buffers", "docker", "apt", "outline", "compare",
+	"shell-open", "shell-input", "shell-interactive",
 }
 
 const (
@@ -83,6 +84,7 @@ func opAllowsRole(role, op string) bool {
 		"view-scroll", "open-dir", "dir", "top", "processes", "cuts", "insert-cut", "code-prompt", "code-steer",
 		"code-interrupt", "code-permission", "code-question", "code-session",
 		"code-row", "code-config", "attention", "bury", "shell-run", "shell-interrupt",
+		"shell-open", "shell-input",
 		"shell-error", "workspace-search", "workspace-search-cancel", "search-open", "samples-open",
 		"goto-home", "goto-definition", "symbol-at-point", "definition",
 		"references", "workspace-symbol", "symbol-cancel",
@@ -1791,7 +1793,7 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		"restore-save", "open-file", "focus", "tab", "pane", "history", "view-scroll",
 		"open-dir", "dir", "code-prompt", "code-steer", "code-interrupt",
 		"code-permission", "code-question", "code-session", "code-row", "code-config", "attention", "code-mounts", "bury",
-		"shell-run", "shell-interrupt", "shell-error",
+		"shell-run", "shell-interrupt", "shell-error", "shell-open", "shell-input",
 		"workspace-search", "workspace-search-cancel", "search-open",
 		"man", "man-cancel", "vc", "vc-cancel", "samples-open", "goto-home", "goto-definition",
 		"symbol-at-point", "definition", "references", "workspace-symbol", "symbol-cancel",
@@ -2046,6 +2048,10 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		s.handleShellInterrupt(req, id, audit)
 	case "shell-error":
 		s.handleShellError(req, id, audit)
+	case "shell-open":
+		s.handleShellOpen(req, id, audit)
+	case "shell-input":
+		s.handleShellInput(req, id, audit)
 	case "workspace-search":
 		s.handleWorkspaceSearch(req, id, audit)
 	case "workspace-search-cancel":

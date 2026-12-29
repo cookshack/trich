@@ -129,6 +129,15 @@ func (s *contextService) handleOutputApply(req *JsonVal, id any, audit *auditMet
 			})
 		return
 	}
+	if out.Interactive && !out.Running &&
+		(ev.Type == SLICE_EVENT_TYPE ||
+			(ev.Type == SLICE_EVENT_KEY && len(ev.S1) == 1 &&
+				ev.S1[0] >= 32 && ev.S1[0] < 127)) {
+		s.respondError(id, "event_failed", "Process has exited", audit,
+			map[string]any{"view_id": rec.ID, "kind": rec.Kind, "op": "apply",
+				"editable": true, "no_mutation": true})
+		return
+	}
 	b := out.syncBufFromLines()
 	if b == nil {
 		s.respondError(id, "event_failed", "output buffer has no editable state", audit,

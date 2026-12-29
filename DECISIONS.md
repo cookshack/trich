@@ -616,6 +616,33 @@ mutating source buffers:
 - Coverage: `logic-go/compare_test.go` and
   `host-wayland/tests/236-compare-buffers.sh`.
 
+## Native persistent interactive Shell buffer (GAP-03 shell half, 2026-12-29)
+
+Additive native equivalent of Bred `js/shell.mjs` persistent Shell buffer
+without JS evaluation (`js` eval remains a separate REMOVED gap) and without
+disturbing one-shot `shell-run`/compile/runline/scib output views:
+
+- Service edit-role ops `shell-open`/`shell-input` (plus existing
+  `shell-interrupt`/`close-buffer`/`shell-run rerun` semantics) own one
+  singleton interactive transient `output`/`shell` view titled `Shell`
+  (`output.interactive:true`) with a persistent filtered-env `/bin/sh`
+  process per context. Transcript/prompt (`$ `), streaming output with the
+  existing 64 KiB cap/truncation marker, work-root-relative confined cwd,
+  process `running` vs per-command `busy`/`command_exit_code`, live-only
+  128-entry history, SIGINT-to-descendants keep-shell-alive interrupt, and
+  process-group close/shutdown cleanup. Restore persists only the safe
+  `interactive:true` marker; command/output/history/secrets never persist;
+  canonical `.state`/`.frame` remain editor-core-only.
+- Host commands `shell` (open/reuse), `shell run`, `shell previous`,
+  `shell next`, `shell clear`; Shell keys Enter, Up/Down/A-p/A-n history, `g`
+  rerun after exit/self-insert while running, existing `shell interrupt` and
+  `C-x k` close; script hooks `shell open|input|history|clear|interrupt|rerun|
+  status|wait-idle`. Bred `js/shell.mjs` has no default key binding for
+  `shell` (`Cmd.add` only), so native leaves `shell` unbound rather than
+  inventing `C-c C-s`.
+- Coverage: `logic-go/interactive_shell_test.go`, `logic-go/shell-check.mjs`
+  interactive section, `host-wayland/tests/239-shell-interactive.sh`.
+
 ## Built-in pane title/modeline rule (owner feedback 2026-12-29)
 
 - A built-in/special/buffer view has a single visible title/status source: the

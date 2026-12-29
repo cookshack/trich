@@ -260,6 +260,7 @@ by both full and `--fast`; `full only (# fast: 0)` means skipped only by
 | `232-code-question-ui.sh` | fast + full | E2E real-Wayland | Bred-style inline Code question form: focused Code pane reserves/lays out `▣ Questions` fields/options/custom input/`[a]nswer [s]kip`; pointer single/multiple option toggles, custom focus plus typed text and Enter/key `a` answer payloads (`scope`, multi-select+custom arrays, scalar custom note), `[s]kip` action-row cancel, logs/PPM changed frames/token non-leak. |
 | `231-profile-scoped-bindings.sh` | fast + full | E2E real-Wayland | Profile `bindings[].surfaces` scope: processes-scoped `q` -> `quit` resolves in describe-key/describe-bindings and quits host via script/rawkey while detail overlay, filter prompt, editable typing and unscoped bindings keep local/global precedence; context service stays alive for reattach. |
 | `232-apt-browser.sh` | fast + full | E2E real-Wayland | Native Apt browser over the additive Go service `apt` op: `apt search` prompt/history persist+recall/empty-term error; Apt Search Result `apt-search` editable output view, comment-colored package prefix, Bred keys `Enter`/`e` info, `c`/`l` contents, `i` install, `o` info other pane, `r` remove, `n`/`p` line nav, `q` bury, `Space`/`Backspace` scroll; `apt-info`/`apt-contents`/`apt-install`/`apt-remove` surfaces/titles; contents `Enter`/`o` open-file current/other-pane adjacent reuse or split; direct pointer click on search package prefix -> info (else select) and contents row -> open; command registry `apt search`/`info`/`info in other pane`/`contents`/`install`/`remove`/`open`/`open in other pane`/`next line`/`previous line`; capability denial without host token; exact fake `apt-cache`/`dpkg`/`sudo -n apt-get --yes` argv and filtered env; dark/light/windowed PPM and token/secret non-leak. |
+| `239-shell-interactive.sh` | fast + full | E2E real-Wayland | GAP-03 native persistent interactive Shell buffer: `shell` open/reuse singleton, typed Enter command entry, streaming/async busy/finish metadata, cwd updates, Up/Down/A-p/A-n history + `shell previous`/`shell next`, `shell clear`, `shell interrupt`, exit/g rerun/restart, `shell run`, clear/interrupt/exit footers, close/reopen, error no-mutation (exited input/typing, blank Enter, context mismatch), script hooks, service view transcript/restore identity marker/secrets/token/env non-leak, PPM ink/change. |
 | `237-compare-buffers.sh` | fast + full | E2E real-Wayland | GAP-02 native buffer comparison: `compare buffers` picker in the pane-local Buffers builtin (focus/title/filter/select/activate/Escape cancel), `Compare: a.txt ↔ b.txt` read-only patch view (separator/header/hunk/diff line rendering + PPM ink/change), identical message, empty-vs-nonempty diff, `e`/Enter/`compare goto` source mapping to A/B/context lines and header no-change, `o`/other-pane split, Dir non-text refusal, `compare` script/commands/registry, no source mutation, and logs/token/secret non-leak. |
 | `233-outline-mode.sh` | fast + full | E2E real-Wayland | Bred `ext/outline` native Outline slice: Emacs modeline `-*- outline -*-` and `.outline` detection; heading decorator palette PPM matrix dark/light/`--no-syntax`/plain/narrow (1/2/3/4/6+ star levels, 5-star no-decorator gap, bare 6+ star, leading-space/non-heading default); `outline mode` window-only per-buffer override/idempotence/isolation; `outline foldable` service query at heading/non-heading point; modeline/Describe/Buffers metadata agreement in core and legacy/windowed service; token non-leak. |
 | `229-assist-resize.sh` | fast + full | E2E real-Wayland | Assist sidebar horizontal divider drag (Bred `frameRight` resize): separator hit band excludes main scrollbar/content, live width + service main-pane resize, min/max column clamps, release persistence in `trich-window-state/v1` and restart restore, pointer-leave cancel with no stray requests, `resize-h` cursor over separator and reset on main/sidebar/leave, no click-through/row activation/set-point, narrow hidden no target, light/dark and scale=2 private Weston drag/cursor, partial/full redraw PPM parity, bounded token/secret-safe logs. |
@@ -597,6 +598,18 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   profile/buffer toggles, per-buffer override works under profile-disabled,
   and other buffers remain off. Option schema manifest/parity fixtures include
   the three `core.highlight.occurrences.*` options.
+
+## Native persistent interactive Shell coverage (GAP-03 shell half)
+
+- `tests/239-shell-interactive.sh` — singleton `output`/`shell` interactive
+  Shell view open/reuse/restart, prompt line typing + Enter submission,
+  streaming async busy/command exit metadata, cwd `$PWD` tracking, history
+  Up/Down/A-p/A-n and `shell previous`/`next`, `shell clear`, `shell
+  interrupt` keeping the shell alive with non-zero command exit, `exit 4` /
+  `g` rerun / fresh restart, `shell run`, footer/modeline busy/exit states,
+  close-buffer + fresh reopen, exited input/typing no-mutation errors and
+  contexts, script hooks, transcript/restore identity marker/secrets/token/env
+  non-leak and PPM ink/change.
 
 ## Native Cuts list coverage (GAP-09)
 

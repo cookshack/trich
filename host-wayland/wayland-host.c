@@ -604,6 +604,7 @@ static void host_log_service_view(Host *h) {
         char statusbuf[80];
         char errbuf[160];
         char exitbuf[32];
+        char cmdexitbuf[32];
 
         log_escape_text(e->output_command, cmdbuf, sizeof(cmdbuf));
         log_escape_text(e->output_cwd, cwdbuf, sizeof(cwdbuf));
@@ -613,11 +614,17 @@ static void host_log_service_view(Host *h) {
           snprintf(exitbuf, sizeof(exitbuf), "%d", e->output_exit_code);
         else
           snprintf(exitbuf, sizeof(exitbuf), "-");
+        if (e->output_has_command_exit_code)
+          snprintf(cmdexitbuf, sizeof(cmdexitbuf), "%d",
+                   e->output_command_exit_code);
+        else
+          snprintf(cmdexitbuf, sizeof(cmdexitbuf), "-");
         printf("info service_output view=%s kind=%s surface=%s command=\"%s\" "
                "cwd=%s status=%s exit=%s running=%d truncated=%d bytes=%d "
                "limit=%d timeout_ms=%d restored=%d lines=%d error=\"%s\" "
                "diagnostic_count=%d diagnostic_index=%d diagnostic_limit=%d "
-               "diagnostics_truncated=%d%s\n",
+               "diagnostics_truncated=%d interactive=%d busy=%d "
+               "command_exit_code=%s%s\n",
                e->id ? e->id : "", e->kind ? e->kind : "",
                e->surface ? e->surface : "", cmdbuf, cwdbuf, statusbuf,
                exitbuf, e->output_running, e->output_truncated,
@@ -625,7 +632,8 @@ static void host_log_service_view(Host *h) {
                e->output_restored, e->n_lines, errbuf,
                e->output_diagnostic_count, e->output_diagnostic_index,
                e->output_diagnostic_limit,
-               e->output_diagnostics_truncated, wsuffix);
+               e->output_diagnostics_truncated, e->output_interactive,
+               e->output_busy, cmdexitbuf, wsuffix);
       }
       else if (e->surface && strcmp(e->surface, "dir") == 0) {
         char marks[512];
@@ -4699,6 +4707,10 @@ man_script_done:
       if (r == HOST_CMD_FAILED)
         return -1;
     }
+  }
+  else if (strcmp(cmd, "shell") == 0) {
+    if (host_shell_script(h, rest) != 0)
+      return -1;
   }
   else if (strcmp(cmd, "shell-wait") == 0) {
     char *c = rest;

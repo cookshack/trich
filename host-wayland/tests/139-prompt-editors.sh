@@ -508,7 +508,7 @@ one(step(45).prompts, /kind=code-prompt .*text="" event=edit$/, 'code-prompt C-u
 one(step(46).prompts, /kind=code-prompt .*text="" event=cancel$/, 'code-prompt cancel')
 // execute overlay filter uses the editor while keeping selection semantics.
 one(step(47).prompts, /^info host_prompt active=1 kind=execute target= session= text="" event=open$/, 'execute open')
-one(step(48).overlays, /execute_overlay active=1 kind=execute needle="shell" count=1 selection=0 command="shell command in buffer"/, 'execute shell filter')
+one(step(48).overlays, /execute_overlay active=1 kind=execute needle="shell" count=2 selection=0 command="shell" results="shell\|shell command in buffer"/, 'execute shell filter')
 one(step(49).overlays, /execute_overlay active=1 kind=execute needle="" count=\d+ selection=0/, 'execute C-u clear filter')
 one(step(50).overlays, /execute_overlay active=1 kind=execute needle="compile" count=1 .*command="compile"/, 'execute compile filter')
 one(step(51).prompts, /kind=execute .*text="compile" event=cancel$/, 'execute cancel')

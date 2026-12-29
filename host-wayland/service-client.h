@@ -492,6 +492,11 @@ typedef struct {
   int output_limit;
   int output_timeout_ms;
   int output_restored;
+  /* Additive persistent interactive Shell metadata (kind "output"). */
+  int output_interactive;
+  int output_busy;
+  int output_has_command_exit_code;
+  int output_command_exit_code;
   /* Compiler/tool diagnostic navigation metadata for output views. */
   int output_diagnostic_count;
   int output_diagnostic_index;

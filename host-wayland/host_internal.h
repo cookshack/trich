@@ -5005,6 +5005,15 @@ int host_compare_pointer_click(Host *h, const ServiceViewEntry *e, int line,
 const char *host_compare_line_kind(const char *line);
 int host_compare_cursor_for(const Host *h, const ServiceViewEntry *e);
 int host_compare_script(Host *h, char *rest);
+int host_entry_is_interactive_shell(const ServiceViewEntry *e);
+int host_shell_open(Host *h, const char *source);
+int host_shell_script(Host *h, char *rest);
+int host_shell_key(Host *h, const ServiceViewEntry *e, const char *tok);
+HostCmdResult host_cmd_shell(Host *h, const char *arg);
+HostCmdResult host_cmd_shell_run(Host *h, const char *arg);
+HostCmdResult host_cmd_shell_previous(Host *h, const char *arg);
+HostCmdResult host_cmd_shell_next(Host *h, const char *arg);
+HostCmdResult host_cmd_shell_clear(Host *h, const char *arg);
 int host_markdown_render_current(Host *h, const char *source);
 int host_markdown_edit_action(Host *h, const char *source);
 int host_markdown_reload(Host *h, const char *source);

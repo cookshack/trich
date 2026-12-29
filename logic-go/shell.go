@@ -3,6 +3,7 @@ package logic
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,6 +48,14 @@ type shellViewState struct {
 	TimeoutMs   int    `json:"timeout_ms"`
 	Error       string `json:"error,omitempty"`
 	Restored    bool   `json:"restored,omitempty"`
+	// Interactive marks the persistent Shell buffer (Bred Shell mode) as
+	// opposed to a one-shot shell/compile output view. Busy is per-command
+	// execution state while Running tracks the live persistent process;
+	// CommandExit is the last completed command's exit status. None of these
+	// are persisted to restore files.
+	Interactive bool `json:"interactive,omitempty"`
+	Busy        bool `json:"busy,omitempty"`
+	CommandExit *int `json:"command_exit_code,omitempty"`
 	// Edited is live transient edit metadata: true after the user mutates the
 	// editable output buffer text (apply/key/type), false after rerun/restore.
 	// It is never persisted and never marks a file dirty.
@@ -78,6 +87,18 @@ type shellViewState struct {
 	textCache    string
 	textCacheGen uint64
 	textReady    bool
+
+	// Persistent interactive shell process/input/history state (never
+	// serialized or persisted; history entries stay live-only and are never
+	// logged).
+	stdin        io.WriteCloser
+	shellPID     int
+	markerSeq    uint64
+	activeMarker uint64
+	pendingOut   string
+	history      []string
+	historyIndex int
+	historyDraft string
 }
 
 func (o *shellViewState) lineCount() int {
@@ -466,7 +487,8 @@ func (vm *viewManager) findShellOutputView(surface, command string) *serviceView
 	}
 	var idle *serviceViewRec
 	for _, rec := range vm.views {
-		if rec == nil || rec.Kind != viewKindOutput || rec.Output == nil {
+		if rec == nil || rec.Kind != viewKindOutput || rec.Output == nil ||
+			rec.Output.Interactive {
 			continue
 		}
 		if rec.Surface != surface || rec.Output.Restored ||
@@ -642,6 +664,9 @@ func (s *contextService) prepareShellView(rec *serviceViewRec, command, cwd stri
 	out := rec.Output
 	out.Kind = rec.Surface
 	out.Command = command
+	out.Interactive = false
+	out.Busy = false
+	out.CommandExit = nil
 	out.Cwd = cwd
 	rec.currentDir = cwd
 	out.Status = shellStatusRunning
@@ -798,6 +823,31 @@ func (s *contextService) handleShellRun(req *JsonVal, id any, audit *auditMeta) 
 		if rec.Kind != viewKindOutput || rec.Output == nil ||
 			!isShellRunSurface(rec.Surface) || !isShellRunSurface(rec.Output.Kind) {
 			s.respondError(id, "invalid_request", "view is not a shell/compile output view: "+rec.ID, audit, nil)
+			return
+		}
+		if rec.Output.Interactive {
+			if rec.Output.Running {
+				s.respondError(id, "event_failed", "Command already running", audit,
+					map[string]any{"view_id": rec.ID, "status": rec.Output.Status, "no_mutation": true})
+				return
+			}
+			cwd := rec.Output.Cwd
+			if c, err := normalizeInteractiveCwd(s.shellRoot(), cwd); err == nil {
+				cwd = c
+			}
+			if err := s.startInteractiveShell(rec, cwd, true); err != nil {
+				s.respondError(id, "event_failed", err.Error(), audit,
+					map[string]any{"view_id": rec.ID, "no_mutation": true})
+				return
+			}
+			s.placeShellOutputView(rec.ID)
+			s.seq++
+			snap := s.makeSnapshot(audit)
+			s.respond(id, map[string]any{
+				"ok": true, "view": s.snapView(&snap), "view_id": rec.ID,
+				"shell": rec.Output, "rerun": true,
+			}, audit)
+			s.publish(snap)
 			return
 		}
 		if rec.Output.Running {
@@ -966,6 +1016,29 @@ func (s *contextService) handleShellInterrupt(req *JsonVal, id any, audit *audit
 		s.respondError(id, "invalid_request", "no focused shell/compile output view", audit, nil)
 		return
 	}
+	if rec.Output.Interactive {
+		if !rec.Output.Running {
+			s.respondError(id, "event_failed", "Process has exited", audit,
+				map[string]any{"view_id": rec.ID, "status": rec.Output.Status,
+					"no_mutation": true})
+			return
+		}
+		if !rec.Output.Busy {
+			s.respondError(id, "event_failed", "command is not running", audit,
+				map[string]any{"view_id": rec.ID, "status": rec.Output.Status,
+					"no_mutation": true})
+			return
+		}
+		s.interruptInteractiveShell(rec)
+		s.seq++
+		snap := s.makeSnapshot(audit)
+		s.respond(id, map[string]any{
+			"ok": true, "view": s.snapView(&snap), "view_id": rec.ID,
+			"interrupted": true, "shell": rec.Output,
+		}, audit)
+		s.publish(snap)
+		return
+	}
 	if !rec.Output.Running {
 		s.respondError(id, "event_failed", "command is not running", audit,
 			map[string]any{"view_id": rec.ID, "status": rec.Output.Status})
@@ -997,6 +1070,10 @@ func (s *contextService) handleShellEvent(ev shellEvent) {
 		return
 	}
 	audit := &auditMeta{Source: "shell", Actor: "shell"}
+	if out.Interactive {
+		s.handleInteractiveShellEvent(rec, ev, audit)
+		return
+	}
 	switch ev.kind {
 	case "output":
 		if isAptSurface(rec.Surface) {
@@ -1071,7 +1148,8 @@ func restoredShellState(surface string) *shellViewState {
 		Kind: surface, Status: shellStatusRestored, Restored: true,
 		OutputLimit: shellMaxOutputBytes, TimeoutMs: 0,
 		DiagnosticIndex: -1, DiagnosticLimit: shellDiagMaxCount,
-		lines: []string{""}, gen: 1,
+		historyIndex: -1,
+		lines:        []string{""}, gen: 1,
 	}
 	o.resetEditable()
 	return o

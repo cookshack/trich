@@ -202,7 +202,7 @@ assertion remains executed in full mode.
 | 38 | `dir-latency-check.mjs` large-tree nav/watcher latency | full | E2E + Timing p50/max/CPU bounds (huge tree); Go `dir_async_test.go` covers async budgets |
 | 39 | `multi-adapter-check.mjs` manifest/routing/restore | full | E2E stdio + mock HTTP multi-adapter isolation/secret non-leak |
 | 40 | `audit-fixes-check.mjs` M8-T14 | fast | E2E stdio CLI URL/manifest/discovery/metadata/restore/attention; Go `audit_fixes_test.go`, `internal/opencodehttp` |
-| 41 | `shell-check.mjs` shell/compile/roles/timeout/restore | full | E2E stdio+socket shell/compile; Go `shell_test.go`, `runline_test.go`, `shell_errors_test.go` |
+| 41 | `shell-check.mjs` shell/compile + interactive shell roles/timeout/restore | full | E2E stdio+socket shell/compile + persistent interactive shell; Go `shell_test.go`, `interactive_shell_test.go`, `runline_test.go`, `shell_errors_test.go` |
 | 42 | `container-mount-audit-check.mjs` S2/M8 | fast | E2E Node `bin/trich-mounts.mjs` + `trich-opencode.mjs` privacy audit (JS production modules); Go `container_mount_test.go` |
 | 43 | `workspace-search-demo.mjs` | fast | E2E agent CLI search; Go `workspace_search_test.go` |
 | 44 | `man-check.mjs` + `agent-cli/man-demo.mjs` | full | E2E stdio+socket+CLI man read; Go `man_test.go` |

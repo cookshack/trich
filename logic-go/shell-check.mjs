@@ -1107,6 +1107,186 @@ try {
           'runline agent-cli semantic mismatch: ' + JSON.stringify(sol) + ' err=' + r.stderr)
   }
 
+  // Persistent interactive Shell buffer (GAP-03 shell half) over socket:
+  // open/reuse, command output/cwd/exit, history, clear/interrupt/exit,
+  // restart, restore non-persistence, role gating and secret non-leak.
+  {
+    const roSeqBefore = (await ro.request({ op: 'view' })).seq
+    const roOpen = await ro.request({ op: 'shell-open' })
+    check(roOpen.ok === false && roOpen.code === 'capability_denied' &&
+          roOpen.seq === roSeqBefore,
+          'read-only shell-open not denied: ' + JSON.stringify(roOpen).slice(0, 250))
+    const roInput = await ro.request({
+      op: 'shell-input', action: 'enter', input: 'echo no',
+    })
+    check(roInput.ok === false && roInput.code === 'capability_denied' &&
+          roInput.seq === roSeqBefore,
+          'read-only shell-input not denied: ' + JSON.stringify(roInput).slice(0, 250))
+    const openFile = await edit.request({
+      op: 'open-file', base: 'workspace', path: 'sub/a.txt',
+    })
+    check(openFile.ok === true, 'interactive open-file failed: ' + JSON.stringify(openFile).slice(0, 250))
+    const so = await edit.request({ op: 'shell-open' })
+    check(so.ok === true && so.view_id && so.reused === false && so.started === true &&
+          so.shell && so.shell.interactive === true && so.shell.running === true &&
+          so.shell.busy !== true && so.shell.cwd === 'sub' &&
+          so.shell.status === 'running',
+          'interactive shell-open mismatch: ' + JSON.stringify(so).slice(0, 400))
+    const sid = so.view_id
+    const reuse = await edit.request({ op: 'shell-open' })
+    check(reuse.ok === true && reuse.view_id === sid && reuse.reused === true &&
+          reuse.started === false && reuse.shell && reuse.shell.running === true,
+          'interactive shell-open reuse mismatch: ' + JSON.stringify(reuse).slice(0, 350))
+    const waitIdle = async (viewId, timeoutMs = 5000) => {
+      const start = Date.now()
+      for (;;) {
+        const res = await edit.request({ op: 'view' })
+        if (!res.ok) fail('interactive view failed: ' + JSON.stringify(res).slice(0, 250))
+        const e = viewEntry(res.view, viewId)
+        if (e && e.output && e.output.busy !== true && e.output.running === true)
+          return { entry: e, view: res.view }
+        if (Date.now() - start > timeoutMs)
+          fail('timed out waiting interactive idle: ' + JSON.stringify(e && e.output))
+        await wait(20)
+      }
+    }
+    const waitStopped = async (viewId, timeoutMs = 5000) => {
+      const start = Date.now()
+      for (;;) {
+        const res = await edit.request({ op: 'view' })
+        const e = viewEntry(res.view, viewId)
+        if (e && e.output && e.output.running === false)
+          return { entry: e, view: res.view }
+        if (Date.now() - start > timeoutMs)
+          fail('timed out waiting interactive exit: ' + JSON.stringify(e && e.output))
+        await wait(20)
+      }
+    }
+    const runRes = await edit.request({
+      op: 'shell-input', action: 'enter',
+      input: 'pwd; printf "interactive-out\\n"',
+    })
+    check(runRes.ok === true && runRes.view_id === sid && runRes.submitted === true &&
+          runRes.shell && runRes.shell.busy === true &&
+          runRes.shell.command_exit_code === undefined,
+          'interactive enter response mismatch: ' + JSON.stringify(runRes).slice(0, 350))
+    const done = await waitIdle(sid)
+    const dtext = done.entry.lines.join('\n')
+    check(done.entry.output.status === 'running' && done.entry.output.running === true &&
+          done.entry.output.busy !== true && done.entry.output.command_exit_code === 0 &&
+          done.entry.output.cwd === 'sub' && dtext.includes('interactive-out') &&
+          dtext.includes('sub') && dtext.endsWith('$ '),
+          'interactive command output/state mismatch: ' + JSON.stringify(done.entry.output) + ' text=' + dtext)
+    const histPrev = await edit.request({
+      op: 'shell-input', action: 'history', direction: 'previous',
+    })
+    check(histPrev.ok === true && histPrev.changed === true &&
+          histPrev.shell && histPrev.shell.busy !== true,
+          'interactive history previous mismatch: ' + JSON.stringify(histPrev).slice(0, 300))
+    const histPrevView = await edit.request({ op: 'view' })
+    const hpe = viewEntry(histPrevView.view, sid)
+    check(hpe && (hpe.lines || []).join('\n').includes('$ pwd; printf "interactive-out\\n"'),
+          'interactive history previous text mismatch: ' +
+          JSON.stringify(hpe && (hpe.lines || []).slice(-2)))
+    const histNext = await edit.request({
+      op: 'shell-input', action: 'history', direction: 'next',
+    })
+    check(histNext.ok === true && histNext.changed === true,
+          'interactive history next mismatch: ' + JSON.stringify(histNext).slice(0, 300))
+    const cleared = await edit.request({ op: 'shell-input', action: 'clear' })
+    check(cleared.ok === true && cleared.shell && cleared.shell.output_bytes === 0 &&
+          cleared.shell.truncated !== true && cleared.shell.running === true,
+          'interactive clear mismatch: ' + JSON.stringify(cleared).slice(0, 300))
+    const clearedView = await edit.request({ op: 'view' })
+    const cle = viewEntry(clearedView.view, sid)
+    check(cle && cle.lines.length === 1 && cle.lines[0] === '$ ',
+          'interactive clear lines mismatch: ' + JSON.stringify(cle && cle.lines))
+    const sleeper = await edit.request({
+      op: 'shell-input', action: 'enter', input: 'sleep 5',
+    })
+    check(sleeper.ok === true && sleeper.shell && sleeper.shell.busy === true,
+          'interactive sleep start mismatch: ' + JSON.stringify(sleeper).slice(0, 300))
+    const busyHist = await edit.request({
+      op: 'shell-input', action: 'history', direction: 'previous',
+    })
+    check(busyHist.ok === false && busyHist.code === 'event_failed' &&
+          busyHist.no_mutation === true,
+          'interactive busy history not rejected: ' + JSON.stringify(busyHist).slice(0, 300))
+    const intr = await edit.request({ op: 'shell-interrupt', view: sid })
+    check(intr.ok === true && intr.interrupted === true &&
+          intr.shell && intr.shell.running === true,
+          'interactive interrupt mismatch: ' + JSON.stringify(intr).slice(0, 300))
+    const idone = await waitIdle(sid)
+    check(idone.entry.output.running === true &&
+          idone.entry.output.busy !== true &&
+          idone.entry.output.status === 'running' &&
+          idone.entry.output.command_exit_code !== 0,
+          'interactive post-interrupt state mismatch: ' + JSON.stringify(idone.entry.output))
+    const idleIntr = await edit.request({ op: 'shell-interrupt', view: sid })
+    check(idleIntr.ok === false && idleIntr.code === 'event_failed' &&
+          idleIntr.no_mutation === true,
+          'interactive idle interrupt not rejected: ' + JSON.stringify(idleIntr).slice(0, 300))
+    const exitRes = await edit.request({
+      op: 'shell-input', action: 'enter', input: 'exit 6',
+    })
+    check(exitRes.ok === true, 'interactive exit submit failed: ' + JSON.stringify(exitRes).slice(0, 300))
+    const exited = await waitStopped(sid)
+    check(exited.entry.output.status === 'exited' &&
+          exited.entry.output.running === false &&
+          exited.entry.output.exit_code === 6 &&
+          exited.entry.output.command_exit_code === 6 &&
+          exited.entry.output.busy !== true,
+          'interactive exit state mismatch: ' + JSON.stringify(exited.entry.output))
+    const deadInput = await edit.request({
+      op: 'shell-input', view: sid, action: 'enter', input: 'echo no',
+    })
+    check(deadInput.ok === false && deadInput.code === 'event_failed' &&
+          deadInput.no_mutation === true && /Process has exited/.test(deadInput.error || ''),
+          'interactive exited input not rejected: ' + JSON.stringify(deadInput).slice(0, 300))
+    const deadType = await edit.request({
+      op: 'apply', view: sid, event: [ 'type', 'x' ],
+    })
+    check(deadType.ok === false && deadType.code === 'event_failed' &&
+          deadType.no_mutation === true,
+          'interactive exited typing not rejected: ' + JSON.stringify(deadType).slice(0, 300))
+    const restart = await edit.request({ op: 'shell-open' })
+    check(restart.ok === true && restart.view_id === sid && restart.reused === true &&
+          restart.started === true && restart.shell && restart.shell.running === true &&
+          restart.shell.exit_code === undefined,
+          'interactive restart mismatch: ' + JSON.stringify(restart).slice(0, 400))
+    const secRes = await edit.request({
+      op: 'shell-input', action: 'enter',
+      input: "printf 'interactive-secret-output\\n'",
+    })
+    check(secRes.ok === true, 'interactive secret command failed: ' + JSON.stringify(secRes).slice(0, 300))
+    const secDone = await waitIdle(sid)
+    const secText = secDone.entry.lines.join('\n')
+    check(secText.includes('interactive-secret-output') &&
+          !secText.includes(token) && !secText.includes(secretEnv),
+          'interactive secret output/token mismatch: ' + secText.slice(0, 300))
+    const rsInt = await cmd.request({ op: 'restore-save' })
+    check(rsInt.ok === true, 'interactive restore-save failed: ' + JSON.stringify(rsInt).slice(0, 250))
+    const rInt = Fs.readFileSync(restorePath, 'utf8')
+    const leakHits = ['interactive-secret-output', '$ sleep 5', 'exit 6', token, secretEnv]
+      .filter(x => rInt.includes(x))
+    check(leakHits.length === 0,
+          'interactive restore leaked command/output/secret: ' + JSON.stringify(leakHits))
+    const rfInt = JSON.parse(rInt)
+    const rvInt = rfInt.views.find(v => v.id === sid)
+    check(rvInt && rvInt.kind === 'output' && rvInt.surface === 'shell' &&
+          rvInt.title === 'Shell' && rvInt.interactive === true &&
+          rvInt.output === undefined,
+          'interactive restore marker mismatch: ' + JSON.stringify(rvInt))
+    const closeRes = await edit.request({ op: 'close-buffer', view: sid })
+    check(closeRes.ok === true, 'interactive close-buffer failed: ' + JSON.stringify(closeRes).slice(0, 300))
+    const afterClose = await edit.request({ op: 'view' })
+    check(!viewEntry(afterClose.view, sid),
+          'interactive view survived close-buffer close=' +
+          JSON.stringify(closeRes).slice(0, 250) + ' entry=' +
+          String(JSON.stringify(viewEntry(afterClose.view, sid))).slice(0, 250))
+    console.log('  interactive shell open/entry/history/clear/interrupt/exit/restart/restore/role assertions PASS')
+  }
+
   // Quit via command role cleans up.
   {
     const q = await cmd.request({ op: 'quit' })

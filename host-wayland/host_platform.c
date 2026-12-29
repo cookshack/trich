@@ -2682,7 +2682,8 @@ int host_send_window_request(Host *h, const char *op,
         (strcmp(op, "builtin") == 0 && fields_json &&
          strstr(fields_json, "\"action\":\"select\"") != NULL) ||
         (strcmp(op, "shell-run") == 0 && fields_json &&
-         strstr(fields_json, "git commit --allow-empty-message") != NULL))
+         strstr(fields_json, "git commit --allow-empty-message") != NULL) ||
+        strcmp(op, "shell-input") == 0)
       printf("info window_request id=w%d op=%s base_seq=%d fields=<redacted>\n",
              id, op, v->seq);
     else

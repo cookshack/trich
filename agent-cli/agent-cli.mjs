@@ -233,6 +233,9 @@ optional "id" echoed by the service):
                                        the command from the focused editable
                                        buffer)
   shell-interrupt {view?}              op shell-interrupt (stop running command)
+  shell-open                           op shell-open (open/reuse persistent interactive Shell)
+  shell-input {action?, direction?, view?, input?, base_seq?}
+                                       op shell-input (enter/history/clear/rerun)
   shell-error {action?, view?, line?}  op shell-error (next/prev/line diagnostic navigation)
   workspace-search {query?|pattern?, path?/prefix?/subdir?, regex?, mode?,
              case_sensitive?, ignore_case?, max_results?/limit?, timeout_ms?}
@@ -2119,6 +2122,15 @@ async function main() {
       case 'shell-interrupt':
         return semantic(cmd, common, 'shell-interrupt', {
           view: 'string',
+        })
+      case 'shell-open':
+        return semantic(cmd, common, 'shell-open', {})
+      case 'shell-input':
+        return semantic(cmd, common, 'shell-input', {
+          action: 'string',
+          direction: 'string',
+          view: 'string',
+          input: 'string',
         })
       case 'shell-error':
         return semantic(cmd, common, 'shell-error', {

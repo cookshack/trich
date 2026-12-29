@@ -2193,9 +2193,26 @@ static void host_bindings_add_local(Host *h, const char *surface,
         { "C-m", "code row activate", "Open selected diagnostic line" },
         { "o", "code row activate", "Open selected diagnostic in other pane" }
       };
+      static const HostBindingSpec sh[] = {
+        { "Enter", "shell run", "Run the interactive Shell command at the prompt" },
+        { "Return", "shell run", "Run the interactive Shell command at the prompt" },
+        { "C-m", "shell run", "Run the interactive Shell command at the prompt" },
+        { "Up", "shell previous", "Recall previous Shell command from history" },
+        { "A-p", "shell previous", "Recall previous Shell command from history" },
+        { "Down", "shell next", "Recall next Shell command from history" },
+        { "A-n", "shell next", "Recall next Shell command from history" },
+        { "g", "rerun command", "Rerun focused shell/compile command" },
+        { "q", "bury", "Bury current buffer and switch to next" }
+      };
 
-      host_bindings_add_specs(rows, max, count, total, out,
-                              (int)(sizeof(out) / sizeof(out[0])));
+      if (host_entry_is_interactive_shell(host_focused_entry((Host *)h))) {
+        host_bindings_add_specs(rows, max, count, total, sh,
+                                (int)(sizeof(sh) / sizeof(sh[0])));
+      }
+      else {
+        host_bindings_add_specs(rows, max, count, total, out,
+                                (int)(sizeof(out) / sizeof(out[0])));
+      }
     }
     return;
   }
@@ -6735,6 +6752,10 @@ static int host_output_key(Host *h, const ServiceViewEntry *e, const char *tok) 
   }
   if (host_apt_surface(e))
     return host_apt_key(h, e, tok);
+  if (host_entry_is_interactive_shell(e)) {
+    if (host_shell_key(h, e, tok))
+      return 1;
+  }
   if (commit_result && strcmp(tok, "g") == 0)
     return 1;
   if (compile || commit_result) {
@@ -15853,10 +15874,20 @@ static const HostCommand host_commands[] = {
     HOST_SURF_DOCKER },
   { "shrug", "Show the shrug in the status line", "", HOST_CTX_BOTH,
     host_cmd_shrug, NULL, HOST_SURF_ALL },
+  { "shell", "Open or reuse the persistent interactive Shell buffer", "",
+    HOST_CTX_SERVICE, host_cmd_shell, NULL, HOST_SURF_ALL },
+  { "shell clear", "Clear the interactive Shell buffer output", "",
+    HOST_CTX_SERVICE, host_cmd_shell_clear, NULL, HOST_SURF_OUTPUT },
   { "shell command in buffer", "Prompt for a shell command and run it in a buffer",
     "", HOST_CTX_SERVICE, host_cmd_shell_command, NULL, HOST_SURF_ALL },
   { "shell interrupt", "Interrupt focused running shell/compile command", "",
     HOST_CTX_SERVICE, host_cmd_output_interrupt, NULL, HOST_SURF_OUTPUT },
+  { "shell next", "Recall next Shell command from history", "",
+    HOST_CTX_SERVICE, host_cmd_shell_next, NULL, HOST_SURF_OUTPUT },
+  { "shell previous", "Recall previous Shell command from history", "",
+    HOST_CTX_SERVICE, host_cmd_shell_previous, NULL, HOST_SURF_OUTPUT },
+  { "shell run", "Run the interactive Shell command at the prompt", "",
+    HOST_CTX_SERVICE, host_cmd_shell_run, NULL, HOST_SURF_OUTPUT },
   { "split", "Split into stacked panes (horizontal split, top/bottom)",
     "C-x 2", HOST_CTX_SERVICE, host_cmd_split, "horizontal", HOST_SURF_ALL },
   { "stop container", "Stop selected Docker container", "s",

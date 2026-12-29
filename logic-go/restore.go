@@ -271,6 +271,9 @@ type restoreView struct {
 	Markdown  *restoreMarkdown  `json:"markdown,omitempty"`
 	Builtin   *restoreBuiltin   `json:"builtin,omitempty"`
 	Compare   *restoreCompare   `json:"compare,omitempty"`
+	// Interactive is the safe identity marker for a restored persistent Shell
+	// buffer (no command/output/history is ever persisted).
+	Interactive bool `json:"interactive,omitempty"`
 	// CurrentDir is the additive per-view current-dir origin (todo 106) for
 	// views without a file/listing/cwd source (scratch editable views). It is
 	// persisted only as a canonical workspace-relative safe path.
@@ -814,9 +817,13 @@ func (s *contextService) buildRestoreFile() restoreFile {
 				// view identity/surface/layout with a generic title, never
 				// command, output, environment, or capability tokens.
 				// Restored views are read-only cleared output views that
-				// cannot rerun.
+				// cannot rerun. Interactive Shell identity is a safe boolean
+				// marker only (no command/output/history).
 				rv.Surface = rec.Surface
 				rv.Title = restoredShellTitle(rec.Surface)
+				if rec.Output != nil && rec.Output.Interactive {
+					rv.Interactive = true
+				}
 				outputTitles[rec.ID] = rv.Title
 			case viewKindListing:
 				if rec.Dir != nil {
@@ -2792,6 +2799,10 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 			skipView("invalid_builtin_field")
 			continue
 		}
+		if rv.Interactive && rv.Kind != viewKindOutput {
+			skipView("invalid_interactive_field")
+			continue
+		}
 		if rv.Kind == viewKindBuiltin {
 			if rv.builtinNull || rv.Builtin == nil {
 				skipView("malformed_builtin_view")
@@ -3094,6 +3105,9 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 			// is intentionally discarded.
 			rec.Title = restoredShellTitle(rec.Surface)
 			rec.Output = restoredShellState(rec.Surface)
+			if rv.Interactive {
+				rec.Output.Interactive = true
+			}
 		case viewKindListing:
 			if rv.Listing == nil {
 				skipView("missing_listing_state")
@@ -4672,6 +4686,14 @@ func (s *contextService) markRestoredUnconfigured() {
 func (s *contextService) closeAsync() {
 	s.stopOnce.Do(func() {
 		s.stopProcessesSampler()
+		if s.vm != nil {
+			for _, rec := range s.vm.views {
+				if rec != nil && rec.Kind == viewKindOutput && rec.Output != nil &&
+					rec.Output.Interactive {
+					rec.Output.terminateInteractive()
+				}
+			}
+		}
 		close(s.stopCh)
 		if s.dirWatchWorker != nil {
 			s.dirWatchWorker.stop()

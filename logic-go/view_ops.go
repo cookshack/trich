@@ -1322,6 +1322,9 @@ func cancelShellOutputForClose(out *shellViewState) bool {
 	if out == nil {
 		return false
 	}
+	if out.Interactive {
+		return out.terminateInteractive()
+	}
 	wasRunning := out.Running
 	if out.cancel != nil && !out.cancelSent {
 		out.cancelSent = true
