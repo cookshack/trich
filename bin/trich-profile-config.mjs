@@ -15,9 +15,11 @@
 //   state map: key "trich-profile-config/v1" holds a JSON object with
 //            { commands, bindings, places, roots } arrays.
 //
-// Missing init config is not an error: persisted store values are reloaded and
-// the effective config keeps warning init_missing. Invalid init config raises a
-// safe InitError before any profile store writes happen.
+// Missing init config is not an error: persisted profile options are reloaded
+// and the effective config keeps warning init_missing. Persisted
+// trich-profile-config/v1 state (commands/bindings/places/roots) is ignored so
+// removed init files cannot leave stale commands behind. Invalid init config
+// raises a safe InitError before any profile store writes happen.
 
 import Fs from 'node:fs'
 import Path from 'node:path'
@@ -49,8 +51,6 @@ import {
 } from './trich-option-schema.mjs'
 
 export const CONFIG_STATE_KEY = 'trich-profile-config/v1'
-
-const CONFIG_FIELDS = [ 'commands', 'bindings', 'places', 'roots' ]
 
 export class ProfileConfigError extends Error
 {
@@ -89,30 +89,6 @@ function emptyState
     places: [],
     roots: []
   }
-}
-
-function persistedStateFromRaw
-(raw) {
-  if (raw === undefined)
-    return emptyState()
-  if (raw === null || typeof raw != 'object' || Array.isArray(raw))
-    throw new ProfileConfigError('invalid_persisted_config', 'persisted profile config is invalid', 1)
-  const state = {}
-
-  for (const field of CONFIG_FIELDS) {
-    if (raw[field] === undefined)
-      state[field] = []
-    else if (Array.isArray(raw[field]) == 0)
-      throw new ProfileConfigError('invalid_persisted_config', 'persisted profile config is invalid', 1)
-    else
-      state[field] = raw[field]
-  }
-  return state
-}
-
-function readPersistedState
-(store) {
-  return persistedStateFromRaw(store.getState(CONFIG_STATE_KEY))
 }
 
 function stateFromConfig
@@ -263,15 +239,12 @@ function hasPersistedStore
 function readPersistedWithoutWrites
 (profile, dir, env, home, xdgConfigHome) {
   if (hasPersistedStore(dir) == 0)
-    return { options: {}, state: emptyState() }
+    return { options: {} }
   const doc = readProfileSnapshot({ name: profile, dir, env, home, xdgConfigHome })
 
   if (doc == null)
-    return { options: {}, state: emptyState() }
-  return {
-    options: doc.opt,
-    state: persistedStateFromRaw(doc.state[CONFIG_STATE_KEY])
-  }
+    return { options: {} }
+  return { options: doc.opt }
 }
 
 function resolveGlobalLayer
@@ -361,7 +334,7 @@ export async function loadProfileConfig
       init: initLayer
     })
     const allWarnings = combineWarnings(warnings, layers.warnings)
-    const profileState = initMissing ? persisted.state : stateFromConfig(evaluated)
+    const profileState = initMissing ? emptyState() : stateFromConfig(evaluated)
     const state = mergeInitState(globalInitConfig, profileState)
 
     return buildConfig(profile, evaluated.init_file, layers, state, allWarnings)
@@ -372,7 +345,6 @@ export async function loadProfileConfig
   try {
     if (initMissing) {
       const persistedOptions = store.listOpt()
-      const state = readPersistedState(store)
       const layers = mergeOptionLayersWithGlobalInit({
         global: globalLayer.options,
         global_init: globalInitOptions,
@@ -381,7 +353,7 @@ export async function loadProfileConfig
       const allWarnings = combineWarnings(warnings, layers.warnings)
 
       return buildConfig(profile, evaluated.init_file, layers,
-                         mergeInitState(globalInitConfig, state), allWarnings)
+                         mergeInitState(globalInitConfig, emptyState()), allWarnings)
     }
     const persistedOptions = store.listOpt()
     const validInit = mergeOptionLayersWithGlobalInit({
@@ -456,7 +428,9 @@ export function usageText
     '             regular, non-symlink, current-user owned, not group/other writable',
     '  both present: init.json wins and legacy init.mjs is ignored (warning',
     '             legacy_init_ignored); invalid declarative config never falls back',
-    '  missing init: not an error; reload persisted values with warning init_missing',
+    '  missing init: not an error; reload persisted profile options with warning',
+    '             init_missing; stale persisted init state (commands/bindings/places/',
+    '             roots) is ignored',
     '  invalid/unsafe/corrupt global store: generic warning global_store_invalid and',
     '             acts as no global layer (absent global needs no warning)',
     '  invalid/unsafe global init: generic warning global_init_invalid and acts as',
@@ -488,8 +462,8 @@ export function usageText
     '                  persisted opt keys stay; deleting a profile key falls back to global init then global;',
     '                  commands/bindings/places merge global init base with profile init',
     '                  overrides by name/key (bindings may carry optional surfaces);',
-    '                  roots are a sorted union; without profile init',
-    '                  global init state layers below persisted profile state; warnings are the current',
+    '                  roots are a sorted union; without profile init, only global',
+    '                  init state applies (persisted profile state is ignored); warnings are the current',
     '                  evaluation warnings (plus init_missing / legacy_init_mjs /',
     '                  global_store_invalid / global_init_invalid / option_value_invalid',
     '                  for invalid known layer values; values are never printed)',

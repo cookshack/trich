@@ -392,14 +392,17 @@ failed starts clean up the managed file.
 
 Profile config: at launch the profile's declarative init.json (schema
 trich-init-input/v1, parsed as JSON without JS evaluation; legacy init.mjs
-compatibility if init.json is absent) or persisted profile.json config merged with
-the global opt layer and schema defaults is loaded with trich-profile-config
-into a deterministic trich-init/v1 JSON file RUNTIME/profile-config.json
-(0600), including additive sorted option_meta
+compatibility if init.json is absent) merged with persisted profile.json
+options, the global opt layer, and schema defaults is loaded with
+trich-profile-config into a deterministic trich-init/v1 JSON file
+RUNTIME/profile-config.json (0600), including additive sorted option_meta
 (type/default/dynamic/source/shadowed/sensitive/layers) for the host Options
 overlay. If both init.json and legacy init.mjs exist, init.json is canonical
 and init.mjs is ignored with warning legacy_init_ignored; legacy init.mjs emits
-a deprecation warning and remains conversion-only. Options carry values only;
+a deprecation warning and remains conversion-only. When both init files are
+missing, persisted profile options still apply with warning init_missing, but
+persisted init-generated commands/bindings/places/roots are ignored so removed
+init files cannot leave stale commands behind. Options carry values only;
 capability tokens and secrets are never placed on argv or printed. When
 non-empty the file is passed to the service and host as --profile-config FILE.
 Explicit CLI options (--size, --theme, etc.) always win over profile config

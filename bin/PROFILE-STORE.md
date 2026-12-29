@@ -53,6 +53,8 @@ invalid JSON are refused generically without echoing values.
   "meta": {"schema_version": "1", "profile_name": "Main"},
   "opt": {"core.fontSize": 18, "code.mounts.extra": [{"path": "~/src"}]},
   "state": {"trich-profile-config/v1": {"commands": [], "bindings": [], "places": [], "roots": []}},
+  // state holds the last evaluated init-generated commands/bindings/places/roots
+  // while an init file exists; missing init ignores this state (options remain)
   "window": {"width": 1280, "height": 800, "maximized": false, "fullscreen": false},
   "legacy": {"source": "sqlite", "tables": {"urls": {"sql": "...", "columns": ["id", "url", "title"], "rows": []}}}
 }

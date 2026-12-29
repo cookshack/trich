@@ -431,7 +431,8 @@ assert_no_secret "runtime invalid init" "$INPUT_SECRET" \
 assert_eq "runtime invalid init DB unchanged" \
   "$(sha256sum "$PROFILE_DIR/profile.json" | cut -d' ' -f1)" "$DB_HASH_BEFORE"
 
-# missing init: reload persisted store with init_missing warning, deterministically.
+# missing init: reload persisted options with init_missing warning; stale init
+# state is ignored, deterministically.
 rm -f "$PROFILE_DIR/init.mjs"
 profile_config_plain --json >"$TMP/reload1.json" 2>"$TMP/reload1.err" \
   || { cat "$TMP/reload1.err" >&2 || true; fail "missing init reload failed"; }
@@ -466,11 +467,11 @@ if (b.schema !== 'trich-init/v1' || b.profile !== 'Main')
   fail('schema/profile')
 if (b.init_file !== a.init_file)
   fail('init_file changed')
-for (const field of [ 'options', 'commands', 'bindings', 'places', 'roots' ]) {
-  const got = stable(b[field])
-  const want = stable(a[field])
-  if (got !== want)
-    fail('reload changed ' + field + ' got=' + got + ' want=' + want)
+if (stable(b.options) !== stable(a.options))
+  fail('reload changed options')
+for (const field of [ 'commands', 'bindings', 'places', 'roots' ]) {
+  if (stable(b[field]) !== '[]')
+    fail('reload reused stale init state ' + field + '=' + stable(b[field]))
 }
 if (JSON.stringify(b.warnings) !== '[{"code":"init_missing"}]')
   fail('reload warnings=' + JSON.stringify(b.warnings))

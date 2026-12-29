@@ -998,11 +998,9 @@ func prepareProfileConfig(cfg *launcherConfig, lp *launchProfileState, stderr io
 	var raw map[string]any
 	warningsCodes := []string{}
 	if lp.configReady {
-		state, code := persistedStateFromRaw(lp.persistedStateRaw, lp.persistedStateFound)
-		if code != "" {
-			windowWarn(stderr, "profile config unavailable ("+code+"); continuing without profile config")
-			return
-		}
+		// Missing profile init: persisted profile options still apply, but
+		// init-generated commands/bindings/places/roots are not reused.
+		state := emptyStateCounts()
 		if globalInitHasContent(lp) {
 			raw = buildProfileRawNoInit(cfg, lp, state, lp.initFile, []string{"init_missing"})
 		} else {
@@ -1071,11 +1069,9 @@ func prepareProfileConfig(cfg *launcherConfig, lp *launchProfileState, stderr io
 				}
 			}
 		} else if eval.Missing {
-			state, code := persistedStateFromRaw(lp.persistedStateRaw, lp.persistedStateFound)
-			if code != "" {
-				windowWarn(stderr, "profile config unavailable ("+code+"); continuing without profile config")
-				return
-			}
+			// Missing profile init: persisted profile options still apply, but
+			// init-generated commands/bindings/places/roots are not reused.
+			state := emptyStateCounts()
 			if globalInitHasContent(lp) {
 				raw = buildProfileRawNoInit(cfg, lp, state, eval.Result.InitFile, []string{"init_missing"})
 			} else {

@@ -101,10 +101,12 @@ missing global init is silent, invalid/unsafe warns `global_init_invalid` and
 continues without it). The declarative `init.json` loader
 and deterministic profile-config generator/schema sanitizer are compiled into
 the Go launcher (`internal/launcher`, reusing 084's Go store/schema/option-meta
-layer); absent init builds the effective profile config without spawning Node
-or importing any `.mjs` module, and when either init file is present the
-declarative loader/profile-config path runs and unchanged option/state values
-are not rewritten. Existing profile-store reads skip the writer lock (and its
+layer); absent init builds the effective profile config from persisted profile
+options plus global init without spawning Node or importing any `.mjs` module,
+and ignores persisted init-generated commands/bindings/places/roots (warning
+`init_missing`) so removed init files cannot leave stale commands behind; when
+either init file is present the declarative loader/profile-config path runs and
+unchanged option/state values are not rewritten. Existing profile-store reads skip the writer lock (and its
 lock-file fsync) on the common fast path; the store lock/atomic write path runs
 only when the store is absent or values actually change. On live reuse one health probe is shared between the preflight
 decision and attach (no duplicate socket roundtrip), service readiness polling
@@ -823,7 +825,8 @@ config path. The input schema is
 Validation/security mirrors the legacy collector: `init.json` must be a
 regular non-symlink, current-user-owned file without group/other write bits
 under a valid profile directory; missing `init.json` falls back to legacy
-`init.mjs` (missing both keeps `init_missing`). Declarative input is bounded to
+`init.mjs` (missing both keeps `init_missing`, reloads only persisted profile
+options, and ignores stale persisted init state). Declarative input is bounded to
 1 MiB per file, 1024 entries per section/options, and 64 option nesting levels;
 errors are generic and never echo paths, option values, or secrets. Invalid
 declarative config fails before any profile store write and never falls back to
@@ -871,9 +874,10 @@ evaluation) and applies to every profile. Precedence is `defaults < global opt
 < global init < profile opt < profile init`: profile init overlays global init
 state (commands/places by `name`, bindings by normalized `key`, roots as a
 sorted union; no deletion syntax initially), while profile options override
-global init options. Without profile init, global init state layers below
-persisted profile state and options layer between the global store and
-profile opt; legacy-only and missing profile init both inherit global init.
+global init options. Missing profile init keeps persisted profile options and
+inherits global init state but ignores stale persisted profile init state;
+legacy-only init.mjs still falls back to persisted profile state with warning
+`legacy_init_mjs`.
 
 Security/validation matches the shared parent directory rules: the
 `trich` parent dir must be current-user owned, non-symlink, and not

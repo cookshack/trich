@@ -393,6 +393,62 @@ func TestGlobalInitPrecedenceMergeAndNoPersistence(t *testing.T) {
 	}
 }
 
+func TestMissingProfileInitIgnoresPersistedStateKeepsOptions(t *testing.T) {
+	e := setupGlobalInitTestEnv(t)
+	store, err := logic.EnsureProfileStore(e.prof, "Work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetOpt("profile.only", "p"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetOpt("core.fontSize", 19); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SetMany(logic.StoreManyChanges{State: []logic.StoreChange{{
+		Key: ProfileConfigStateKey,
+		Value: map[string]any{
+			"commands": []any{map[string]any{
+				"name": "code question", "kind": "go",
+				"description": "Open :tmp/question", "path": ":tmp/question",
+				"resolved_path": e.work2, "place": false,
+			}},
+			"bindings": []any{map[string]any{"key": "A-g q", "command": "code question"}},
+			"places":   []any{map[string]any{"name": "old", "path": e.work2, "resolved_path": e.work2}},
+			"roots":    []any{e.work2},
+		},
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = store.Close()
+	storePath := filepath.Join(e.prof, ProfileDBFile)
+	before, err := os.ReadFile(storePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, _, _ := e.prepare(t)
+	if codes := globalInitWarningCodes(t, cfg); len(codes) != 1 || codes[0] != "init_missing" {
+		t.Fatalf("warnings mismatch: %v", codes)
+	}
+	opts := cfg["options"].(map[string]any)
+	if opts["profile.only"] != "p" || opts["core.fontSize"] != float64(19) {
+		t.Fatalf("persisted profile options lost: %v", opts)
+	}
+	for _, field := range []string{"commands", "bindings", "places", "roots"} {
+		if arr, ok := cfg[field].([]any); !ok || len(arr) != 0 {
+			t.Fatalf("stale persisted init %s reused: %v", field, cfg[field])
+		}
+	}
+	after, err := os.ReadFile(storePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("missing profile init modified profile store")
+	}
+}
+
 func TestGlobalInitMissingAndLegacyProfileInheritance(t *testing.T) {
 	e := setupGlobalInitTestEnv(t)
 	e.writeGlobalInit(t, map[string]any{
@@ -448,7 +504,8 @@ func TestGlobalInitMissingAndLegacyProfileInheritance(t *testing.T) {
 	}
 	beforeBytes, beforeTime := snapshot()
 
-	// Missing profile init: global init layers over persisted profile values.
+	// Missing profile init: global init layers over persisted profile options;
+	// stale persisted init state (commands/bindings/places/roots) is ignored.
 	cfg, _, lp := e.prepare(t)
 	if lp.mounts == nil || len(lp.mounts.entries) != 2 {
 		t.Fatalf("global init mounts missing: %+v", lp.mounts)
@@ -463,8 +520,12 @@ func TestGlobalInitMissingAndLegacyProfileInheritance(t *testing.T) {
 	if codes := globalInitWarningCodes(t, cfg); len(codes) != 1 || codes[0] != "init_missing" {
 		t.Fatalf("missing-init warnings mismatch: %v", codes)
 	}
-	if cmds := cfg["commands"].([]any); len(cmds) != 2 {
-		t.Fatalf("missing-init command merge mismatch: %v", cmds)
+	if cmds := cfg["commands"].([]any); len(cmds) != 1 ||
+		cmds[0].(map[string]any)["name"] != "globalcmd" {
+		t.Fatalf("missing-init command merge mismatch (want global only, stale persisted ignored): %v", cmds)
+	}
+	if roots := cfg["roots"].([]any); len(roots) != 1 || !hasString(roots, e.work) {
+		t.Fatalf("missing-init root merge mismatch (want global only, stale persisted ignored): %v", roots)
 	}
 	afterBytes, afterTime := snapshot()
 	if !bytes.Equal(beforeBytes, afterBytes) || !beforeTime.Equal(afterTime) {

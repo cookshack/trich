@@ -335,7 +335,7 @@ assert_contains "trich-profile opt mounts present" "$LAST_OUT" '"code.mounts.ext
 pass "init.mjs to JSON store persistence"
 
 # ---------------------------------------------------------------------------
-# reload without init.mjs
+# reload without init.mjs: persisted options remain, stale init state ignored
 # ---------------------------------------------------------------------------
 
 mv "$PROF_DIR/init.mjs" "$TMP/init-saved.mjs"
@@ -350,8 +350,9 @@ const a = JSON.parse(Fs.readFileSync(process.env.INIT1_JSON, "utf8"))
 const b = JSON.parse(Fs.readFileSync(process.env.RELOAD_JSON, "utf8"))
 if (b.schema !== "trich-init/v1" || b.profile !== "Main") fail("schema/profile")
 if (b.init_file !== a.init_file) fail("init_file changed")
-for (const field of [ "options", "commands", "bindings", "places", "roots" ])
-  if (JSON.stringify(b[field]) !== JSON.stringify(a[field])) fail("reload changed " + field)
+if (JSON.stringify(b.options) !== JSON.stringify(a.options)) fail("reload changed options")
+for (const field of [ "commands", "bindings", "places", "roots" ])
+  if (JSON.stringify(b[field]) !== "[]") fail("reload reused stale init state " + field + ": " + JSON.stringify(b[field]))
 if (JSON.stringify(b.warnings) !== "[{\"code\":\"init_missing\"}]") fail("reload warnings " + JSON.stringify(b.warnings))
 ' || fail "reload persisted config contract"
 expect_ok "reload deterministic" cli_default --json

@@ -5248,9 +5248,9 @@ else
 fi
 grep -Fq "[ok] profile store: present ($DIAG_MISSING/profile.json, mode 0600)" \
   "$TMP/diag-missing-doctor.out" || fail "doctor missing init db line missing"
-grep -Fq "[info] profile init: missing ($DIAG_MISSING/init.mjs; optional, using persisted profile config)" \
+grep -Fq "[info] profile init: missing ($DIAG_MISSING/init.mjs; optional, using persisted profile options; init state ignored)" \
   "$TMP/diag-missing-doctor.out" || fail "doctor missing init line missing"
-grep -Fq "[ok] profile effective: source=persisted options=1 commands=2 bindings=1 places=0 roots=1" \
+grep -Fq "[ok] profile effective: source=persisted options=1 commands=0 bindings=0 places=0 roots=0" \
   "$TMP/diag-missing-doctor.out" || fail "doctor missing init effective counts missing"
 grep -Fq "[ok] profile mounts code.mounts.extra: count=2 valid=2 disabled=1 read-only=1" \
   "$TMP/diag-missing-doctor.out" || fail "doctor missing init persisted mounts missing"
@@ -5273,8 +5273,8 @@ const fail = m => { console.error(m); process.exit(1) }
 if (p.db.state !== 'ok' || p.db.mode !== '0600') fail('db state/mode')
 if (p.init.state !== 'missing') fail('init missing state')
 if (p.effective.source !== 'persisted' || p.effective.options !== 1
-    || p.effective.commands !== 2 || p.effective.bindings !== 1
-    || p.effective.places !== 0 || p.effective.roots !== 1) fail('persisted effective')
+    || p.effective.commands !== 0 || p.effective.bindings !== 0
+    || p.effective.places !== 0 || p.effective.roots !== 0) fail('persisted effective')
 if (p.mounts.state !== 'ok' || p.mounts.count !== 2 || p.mounts.valid !== 2
     || p.mounts.disabled !== 1 || p.mounts.readOnly !== 1) fail('persisted mounts')
 if (p.blockers.length !== 0 || p.warnings.length !== 0) fail('unexpected issues')
@@ -5282,7 +5282,7 @@ NODE
 [ "$(snapshot_tree "$DIAG_MISSING")" = "$DIAG_MISSING_BEFORE" ] \
   || fail "status --json missing init modified profile/DB"
 diag_no_leak "status missing json" "$TMP/diag-missing-json.out" "$TMP/diag-missing-json.err"
-pass "profile diagnostics missing init uses persisted config read-only"
+pass "profile diagnostics missing init uses persisted options and ignores stale init state read-only"
 
 # 50c. Invalid init syntax: warns/fallback safely without secret leakage.
 DIAG_BAD="$TMP/diag-profile-bad"

@@ -727,7 +727,7 @@ func buildProfileDiagnostics(cfg *launcherConfig, stderr io.Writer) *profileDiag
 	var initResult *initConfig
 	initOK := false
 	if dirInfo.state == "absent" {
-		addLine("info", "profile init: missing ("+initPath+"; optional, using persisted profile config)")
+		addLine("info", "profile init: missing ("+initPath+"; optional, using persisted profile options; init state ignored)")
 	} else if dirInfo.state != "ok" {
 		out.Init.State = "unavailable"
 		addLine("info", "profile init: unavailable (profile directory unsafe)")
@@ -757,7 +757,7 @@ func buildProfileDiagnostics(cfg *launcherConfig, stderr io.Writer) *profileDiag
 			addNext("fix permissions or remove the profile init path: " + initPath)
 		} else if initSt == nil {
 			out.Init.State = "missing"
-			addLine("info", "profile init: missing ("+initPath+"; optional, using persisted profile config)")
+			addLine("info", "profile init: missing ("+initPath+"; optional, using persisted profile options; init state ignored)")
 		} else {
 			unsafeCode := ""
 			unsafeMsg := ""
@@ -889,7 +889,9 @@ func buildProfileDiagnostics(cfg *launcherConfig, stderr io.Writer) *profileDiag
 			for k, v := range persistedOptions {
 				effectiveOptions[k] = v
 			}
-			profileState = persistedState
+			if isLegacyOnly {
+				profileState = persistedState
+			}
 		}
 		state := mergeInitState(globalInitCfg, profileState)
 		options := len(effectiveOptions)
@@ -900,10 +902,10 @@ func buildProfileDiagnostics(cfg *launcherConfig, stderr io.Writer) *profileDiag
 		persistedContent := false
 		if dbInfo.State == "ok" {
 			persistedContent = len(persistedOptions) > 0 ||
-				len(toAnySlice(persistedState["commands"])) > 0 ||
-				len(toAnySlice(persistedState["bindings"])) > 0 ||
-				len(toAnySlice(persistedState["places"])) > 0 ||
-				len(toAnySlice(persistedState["roots"])) > 0
+				(isLegacyOnly && (len(toAnySlice(persistedState["commands"])) > 0 ||
+					len(toAnySlice(persistedState["bindings"])) > 0 ||
+					len(toAnySlice(persistedState["places"])) > 0 ||
+					len(toAnySlice(persistedState["roots"])) > 0))
 		}
 		hasContent := options > 0 || commands > 0 || bindings > 0 || places > 0 || roots > 0
 		if persistedContent {
