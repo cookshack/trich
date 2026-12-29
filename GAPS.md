@@ -21,7 +21,7 @@ port.
 | GAP-03 | Shell interaction | Persistent interactive Shell buffer (`shell`, `shell run`, command history, output/status in the same buffer). | `js/shell.mjs`, `js/exec.mjs` | Native persistent interactive Shell buffer now implemented (merged `e2860bf`; coverage `239-shell-interactive.sh`); existing compile/runline/scib views preserved. | DONE |
 | GAP-04 | LSP | LSP completion, signature help, and call hierarchy; LSP diagnostics are ignored by the native client. | `js/lsp.mjs`, `js/main-lsp.mjs` | Native has goto definition/references/workspace symbols and opt-in LSP provider, but no LSP completion/signature/call-hierarchy and diagnostics notifications are ignored (`logic-go/lsp_client.go`). | partial |
 | GAP-05 | Diagnostics UI | Lint panel and first-diagnostic jump/marker. | `js/ed.mjs` (`open lint panel`, `first diagnostic`) | Native has compile/shell-error navigation (`next error`/`previous error`, error row activation) but no lint panel or diagnostic gutter/marker UI. | missing |
-| GAP-06 | Editor commands | Line sorting commands (`sort lines`, `sort buffer lines`). | `js/ed.mjs` | Not present in the native command registry. | missing |
+| GAP-06 | Editor commands | Line sorting commands (`sort lines`, `sort buffer lines`). | `js/ed.mjs` | Native whole-buffer/region sorting with mark orientation, trailing-newline/CRLF handling, undo/no-op guards, command registry/script hooks now implemented (merged `057b2b7`; coverage `242-sort-lines.sh`). | DONE |
 | GAP-07 | Editor modes | Overwrite mode (`toggle overwrite`) and select-all command. | `js/ed.mjs` | No native `toggle overwrite`/`select all` command found; selection/mark primitives exist. | missing |
 | GAP-08 | Help/lookup | Word lookup (`describe word`) and language listing/help (`lang`, `langs`). | `js/about.mjs`, `js/ed.mjs` | Native has about, describe key/buffer/command, source, syntax status, messages; no dictionary/browser word lookup or `lang`/`langs` views. | missing |
 | GAP-09 | Cut list | Visible cuts/kill list buffer and insert-cut UI. | `js/cut.mjs` (`cuts`, `insert cut`, refresh) | Native Cuts overlay, newest-first list, `g` refresh, Enter/click insert, and missing-selection handling now implemented (merged `0f02312`; coverage `238-cuts-list.sh`). | DONE |
@@ -47,7 +47,8 @@ port.
   **DONE** (coverage `240-editor-command-parity.sh`). GAP-21 is **REMOVED** by
   the earlier native tab-removal decision (todo 157).
 - GAP-02 is **DONE** (merged `6cbde08`); GAP-03 is **DONE** (merged `e2860bf`);
-  GAP-09 is **DONE** (merged `0f02312`); GAP-14 is **DONE** (merged `6302850`).
+  GAP-06 is **DONE** (merged `057b2b7`); GAP-09 is **DONE** (merged `0f02312`);
+  GAP-14 is **DONE** (merged `6302850`).
 - `apt` browser/commands are **not** listed as a gap: native Apt support landed in
   `M7-T29` (`8fcac70`).
 - `outline` is not listed as a gap: native Outline mode landed at `2f33c51`.
