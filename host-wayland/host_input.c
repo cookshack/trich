@@ -3,11 +3,16 @@
 #include "host_internal.h"
 
 /* File-local forward declarations. */
-static void host_scroll_async_queue(Host *h, int dy, int dx);
+static void host_scroll_async_queue(Host *h, const char *pane_id,
+                                    int dy, int dx);
 static int host_scroll_async_dispatch(Host *h);
 static int host_cursor_desired_kind(Host *h);
 static int host_scrollbar_hit_at(Host *h, int bx, int by);
 static int host_hscroll_key(Host *h, const char *seq);
+static int host_hscroll_to_pane(Host *h, const ServicePane *p, int x,
+                                const char *source, const char *action);
+static int host_hscroll_by_pane(Host *h, const ServicePane *p, int delta,
+                                const char *source, const char *action);
 static void build_status(Host *h, char *out, size_t cap, int log_safe);
 static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
                                     int shift);
@@ -88,6 +93,94 @@ static uint32_t host_axis_effective(Host *h, uint32_t axis) {
 }
 
 
+static const ServicePane *host_service_pane_by_id(const ServiceView *v,
+                                                  const char *pane_id) {
+  int i;
+
+  if (!v || !pane_id || !pane_id[0])
+    return NULL;
+  for (i = 0; i < v->n_panes; i++) {
+    if (v->panes[i].id && strcmp(v->panes[i].id, pane_id) == 0)
+      return &v->panes[i];
+  }
+  return NULL;
+}
+
+
+/* Pane cell-rectangle hit test shared by scroll targeting and middle paste. */
+static const ServicePane *host_pane_at_xy(Host *h, double lx, double ly) {
+  const ServiceView *v;
+  int s;
+  int bx;
+  int by;
+  int cell_col;
+  int cell_row;
+  int i;
+
+  if (!h || !h->svc || !h->line_h || h->cell_w <= 0.0)
+    return NULL;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes <= 0)
+    return NULL;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(lx * (double)s);
+  by = (int)(ly * (double)s);
+  if (by < h->content_top || by >= h->status_top)
+    return NULL;
+  cell_col = (int)floor(((double)bx - (double)h->margin_px) / h->cell_w);
+  cell_row = (by - h->content_top) / h->line_h;
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *q = &v->panes[i];
+
+    if (cell_col >= q->x && cell_col < q->x + q->cols &&
+        cell_row >= q->y && cell_row < q->y + q->rows)
+      return q;
+  }
+  return NULL;
+}
+
+
+/* Resolve the pane a pointer-driven scroll should move. A latched fling keeps
+ * its starting pane; a live pointer uses the pane under the pointer (and
+ * blocks scrolling when the pointer is over chrome); script/headless input
+ * with no pointer keeps the legacy active-pane fallback. */
+static const ServicePane *host_scroll_pane_target(Host *h, int *explicit_out,
+                                                  int *blocked_out) {
+  const ServiceView *v;
+  const ServicePane *p = NULL;
+
+  if (explicit_out)
+    *explicit_out = 0;
+  if (blocked_out)
+    *blocked_out = 0;
+  if (!h || !h->svc)
+    return NULL;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes <= 0)
+    return NULL;
+  if (h->axis_fling_active && h->axis_fling_pane[0]) {
+    p = host_service_pane_by_id(v, h->axis_fling_pane);
+    if (p && explicit_out)
+      *explicit_out = 1;
+  }
+  if (!p && h->pointer_in) {
+    p = host_pane_at_xy(h, h->pointer_x, h->pointer_y);
+    if (p) {
+      if (explicit_out)
+        *explicit_out = 1;
+    }
+    else {
+      if (blocked_out)
+        *blocked_out = 1;
+      return NULL;
+    }
+  }
+  if (!p)
+    p = service_active_pane(v);
+  return p;
+}
+
+
 static void axis_fling_stop(Host *h, const char *reason) {
   if (!h || !h->axis_fling_active)
     return;
@@ -100,6 +193,7 @@ static void axis_fling_stop(Host *h, const char *reason) {
   h->axis_fling_accum = 0.0;
   h->axis_fling_time_ms = 0.0;
   h->axis_motion_pending = 0;
+  h->axis_fling_pane[0] = '\0';
 }
 
 
@@ -116,6 +210,7 @@ void host_axis_abort_motion(Host *h, const char *reason) {
   if (h->axis_fling_active)
     axis_fling_stop(h, reason);
   h->axis_motion_pending = 0;
+  h->axis_fling_pane[0] = '\0';
   axis_velocity_reset(h);
   h->axis_last_vertical_touchpad = 0;
 }
@@ -182,6 +277,21 @@ void host_axis_fling_start(Host *h, double velocity,
                                   : AXIS_FLING_TICK_MS);
   h->axis_fling_last_ms = now;
   h->axis_motion_pending = 0;
+  h->axis_fling_pane[0] = '\0';
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServicePane *p = NULL;
+
+    if (v && v->n_panes > 0) {
+      if (h->pointer_in)
+        p = host_pane_at_xy(h, h->pointer_x, h->pointer_y);
+      if (!p)
+        p = service_active_pane(v);
+      if (p && p->id)
+        snprintf(h->axis_fling_pane, sizeof(h->axis_fling_pane), "%s",
+                 p->id);
+    }
+  }
   printf("info pointer axis_fling start=1 velocity=%.3f trigger=%s "
          "axis=vertical\n",
          velocity, trigger ? trigger : "stop");
@@ -202,7 +312,18 @@ static int axis_scroll_at_bound(Host *h, int direction) {
 
     if (!v)
       return 0;
-    p = service_active_pane(v);
+    if (v->n_panes > 0) {
+      if (h->axis_fling_active && h->axis_fling_pane[0])
+        p = host_service_pane_by_id(v, h->axis_fling_pane);
+      else if (h->pointer_in)
+        p = host_pane_at_xy(h, h->pointer_x, h->pointer_y);
+      else
+        p = service_active_pane(v);
+      if (!p && h->pointer_in)
+        return 1;
+    }
+    else
+      p = service_active_pane(v);
     if (v->n_panes > 0) {
       const ServiceViewEntry *e;
 
@@ -578,9 +699,28 @@ static int axis_add_clamp(int base, int delta) {
 }
 
 
-static void host_scroll_async_queue(Host *h, int dy, int dx) {
+static void host_scroll_async_queue(Host *h, const char *pane_id, int dy,
+                                    int dx) {
   if (!h || (dy == 0 && dx == 0))
     return;
+  if ((h->scroll_async_pending_dy != 0 ||
+       h->scroll_async_pending_dx != 0) &&
+      h->scroll_async_pending_pane[0] && pane_id && pane_id[0] &&
+      strcmp(h->scroll_async_pending_pane, pane_id) != 0) {
+    (void)host_scroll_async_drain(h);
+  }
+  if (h->scroll_async_pending_dy == 0 &&
+      h->scroll_async_pending_dx == 0) {
+    if (pane_id && pane_id[0])
+      snprintf(h->scroll_async_pending_pane,
+               sizeof(h->scroll_async_pending_pane), "%s", pane_id);
+    else
+      h->scroll_async_pending_pane[0] = '\0';
+  }
+  else if (!h->scroll_async_pending_pane[0] && pane_id && pane_id[0]) {
+    snprintf(h->scroll_async_pending_pane,
+             sizeof(h->scroll_async_pending_pane), "%s", pane_id);
+  }
   h->scroll_async_pending_dy =
       axis_add_clamp(h->scroll_async_pending_dy, dy);
   h->scroll_async_pending_dx =
@@ -610,17 +750,22 @@ static int host_scroll_async_dispatch(Host *h) {
   v = service_client_view(h->svc);
   if (!v || v->n_panes <= 0)
     return 0;
-  p = service_active_pane(v);
+  p = h->scroll_async_pending_pane[0]
+          ? host_service_pane_by_id(v, h->scroll_async_pending_pane)
+          : NULL;
+  if (!p)
+    p = service_active_pane(v);
   if (!p || !p->id || !p->id[0])
     return 0;
   dy = h->scroll_async_pending_dy;
   dx = h->scroll_async_pending_dx;
   h->scroll_async_pending_dy = 0;
   h->scroll_async_pending_dx = 0;
+  h->scroll_async_pending_pane[0] = '\0';
   if (dy == 0 && dx == 0)
     return 0;
   if (json_escape_string(p->id, pane_esc, sizeof(pane_esc)) != 0) {
-    host_scroll_async_queue(h, dy, dx);
+    host_scroll_async_queue(h, p->id, dy, dx);
     return 0;
   }
   if (dx != 0 && dy != 0)
@@ -638,12 +783,12 @@ static int host_scroll_async_dispatch(Host *h) {
                "\"base_seq\":%d,\"source\":\"window\",\"actor\":\"window\"}",
                id, fields, v->seq);
   if (n < 0 || (size_t)n >= sizeof(line)) {
-    host_scroll_async_queue(h, dy, dx);
+    host_scroll_async_queue(h, p->id, dy, dx);
     return -1;
   }
   if (service_client_send_request(h->svc, line) != 0) {
     fprintf(stderr, "host: cannot send service request view-scroll\n");
-    host_scroll_async_queue(h, dy, dx);
+    host_scroll_async_queue(h, p->id, dy, dx);
     return -1;
   }
   printf("info window_request id=w%d op=view-scroll base_seq=%d fields=%.220s\n",
@@ -654,6 +799,8 @@ static int host_scroll_async_dispatch(Host *h) {
   h->scroll_async_batches_sent = h->scroll_async_batches;
   h->scroll_inflight = 1;
   h->scroll_inflight_id = id;
+  snprintf(h->scroll_inflight_pane, sizeof(h->scroll_inflight_pane), "%s",
+           p->id);
   h->scroll_inflight_dy = dy;
   h->scroll_inflight_dx = dx;
   h->scroll_inflight_batches = batches;
@@ -739,10 +886,20 @@ int host_scroll_async_complete(Host *h) {
     h->scroll_async_wait_max_ms = wait_ms;
   if (ok == 0 && code && strcmp(code, "conflict") == 0) {
     h->scroll_async_conflicts++;
-    h->scroll_async_pending_dy =
-        axis_add_clamp(h->scroll_async_pending_dy, dy);
-    h->scroll_async_pending_dx =
-        axis_add_clamp(h->scroll_async_pending_dx, dx);
+    if (!h->scroll_async_pending_pane[0] ||
+        (h->scroll_inflight_pane[0] &&
+         strcmp(h->scroll_async_pending_pane,
+                h->scroll_inflight_pane) == 0)) {
+      if (!h->scroll_async_pending_pane[0] &&
+          h->scroll_inflight_pane[0])
+        snprintf(h->scroll_async_pending_pane,
+                 sizeof(h->scroll_async_pending_pane), "%s",
+                 h->scroll_inflight_pane);
+      h->scroll_async_pending_dy =
+          axis_add_clamp(h->scroll_async_pending_dy, dy);
+      h->scroll_async_pending_dx =
+          axis_add_clamp(h->scroll_async_pending_dx, dx);
+    }
   }
   printf("info host_scroll_async action=complete id=w%d ok=%d wait_ms=%.3f "
          "coalesced=%d dy=%d dx=%d inflight=0\n",
@@ -752,6 +909,7 @@ int host_scroll_async_complete(Host *h) {
   fflush(stdout);
   h->scroll_inflight = 0;
   h->scroll_inflight_id = 0;
+  h->scroll_inflight_pane[0] = '\0';
   h->scroll_inflight_dy = 0;
   h->scroll_inflight_dx = 0;
   h->scroll_inflight_batches = 0;
@@ -841,6 +999,12 @@ void host_scroll_log_summary(Host *h) {
 
 
 int host_scroll_flush(Host *h) {
+  const ServiceView *v = NULL;
+  const ServicePane *active = NULL;
+  const ServicePane *target = NULL;
+  int explicit_target = 0;
+  int blocked = 0;
+  int active_is_target;
   int dy;
   int dx;
   int moved = 1;
@@ -874,20 +1038,35 @@ int host_scroll_flush(Host *h) {
     (void)host_assist_scroll_at(h, h->pointer_x, h->pointer_y, dy, "axis");
     return 1;
   }
-  if (host_utility_on_active_pane(h) && !h->host_prompt_active) {
-    if (dy != 0) {
-      if (host_describe_key_view_active(h))
-        (void)host_describe_key_view_scroll_by(h, dy, "axis");
-      else if (host_ascii_view_active(h))
-        (void)host_ascii_view_scroll_by(h, dy, "axis");
-      else if (host_calendar_view_active(h))
-        (void)host_calendar_view_scroll_by(h, dy, "axis");
-      else if (host_cuts_view_active(h))
-        (void)host_cuts_view_scroll_by(h, dy, "axis");
-    }
-    return 1;
+  if (h->svc) {
+    v = service_client_view(h->svc);
+    active = v ? service_active_pane(v) : NULL;
+    if (v && v->n_panes > 0)
+      target = host_scroll_pane_target(h, &explicit_target, &blocked);
   }
-  if (host_special_on_active_pane(h)) {
+  if (blocked)
+    return 1;
+  active_is_target = !explicit_target ||
+                     (target && active && target->id && active->id &&
+                      strcmp(target->id, active->id) == 0);
+  if ((h->svc && target &&
+       host_utility_view_visible_on_pane(h, target)) ||
+      (!h->svc && host_utility_on_active_pane(h))) {
+    if (!h->host_prompt_active) {
+      if (dy != 0) {
+        if (host_describe_key_view_active(h))
+          (void)host_describe_key_view_scroll_by(h, dy, "axis");
+        else if (host_ascii_view_active(h))
+          (void)host_ascii_view_scroll_by(h, dy, "axis");
+        else if (host_calendar_view_active(h))
+          (void)host_calendar_view_scroll_by(h, dy, "axis");
+        else if (host_cuts_view_active(h))
+          (void)host_cuts_view_scroll_by(h, dy, "axis");
+      }
+      return 1;
+    }
+  }
+  if (host_special_on_active_pane(h) && active_is_target) {
     if (host_describe_active(h)) {
       if (dy != 0)
         (void)host_describe_scroll_by(h, dy, "axis");
@@ -964,13 +1143,24 @@ int host_scroll_flush(Host *h) {
       return 1;
     }
   }
-  if (host_scroll_async_active(h)) {
-    const ServiceView *v = service_client_view(h->svc);
-    const ServicePane *p = v ? service_active_pane(v) : NULL;
+  if (h->svc && target && target->id && target->id[0]) {
+    int kind = host_special_pane_builtin_kind(h, target);
 
-    if (v && v->n_panes > 0 && p && p->id && p->id[0]) {
-      host_scroll_async_queue(h, dy, dx);
+    if (!active_is_target && kind != HOST_SPECIAL_VIEW_NONE) {
+      if (dy != 0)
+        (void)host_special_scroll_by_pane(h, target, kind, dy, "axis");
       return 1;
+    }
+    if (host_scroll_async_active(h)) {
+      host_scroll_async_queue(h, target->id, dy, dx);
+      return 1;
+    }
+    if (explicit_target) {
+      if (dx != 0 && !host_hscroll_by_pane(h, target, dx, "axis", "scroll"))
+        moved = 0;
+      if (dy != 0 && !host_scroll_service_pane(h, target, dy))
+        moved = 0;
+      return moved;
     }
   }
   if (dx != 0 && !host_hscroll_by(h, dx, "axis", "scroll"))
@@ -979,7 +1169,6 @@ int host_scroll_flush(Host *h) {
     moved = 0;
   return moved;
 }
-
 
 void host_axis_fling_tick(Host *h, double dt_ms) {
   double tau_ms = AXIS_FLING_TAU_MS * (h && h->axis_live_touchpad ? 1.35 : 1.0);
@@ -3139,6 +3328,70 @@ const struct wl_keyboard_listener keyboard_listener = {
 };
 
 
+static int host_hscroll_to_pane(Host *h, const ServicePane *p, int x,
+                                const char *source, const char *action) {
+  const ServiceView *v;
+  const ServiceViewEntry *ae;
+  char pane_esc[128];
+  char fields[256];
+  int cols;
+  int max_x;
+  int old_x;
+  int moved;
+  int max_line_cols = 0;
+
+  if (!h || !h->svc || !p || !p->id || !p->id[0])
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes <= 0)
+    return 0;
+  ae = p->view ? service_view_find_entry(v, p->view) : NULL;
+  cols = host_pane_content_cols_for(h, p, ae);
+  max_x = host_pane_max_scroll_x_metrics(h, v, p, ae, &max_line_cols);
+  old_x = host_pane_scroll_x_clamped(h, v, p, ae);
+  if (x < 0)
+    x = 0;
+  if (x > max_x)
+    x = max_x;
+  moved = x != old_x;
+  printf("info host_hscroll action=%s source=%s pane=%s x=%d old_x=%d "
+         "max_x=%d viewport_cols=%d moved=%d max_line_cols=%d\n",
+         action ? action : "scroll", source ? source : "", p->id, x,
+         old_x, max_x, cols, moved, max_line_cols);
+  fflush(stdout);
+  if (!moved)
+    return 0;
+  if (json_escape_string(p->id, pane_esc, sizeof(pane_esc)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"x\":%d",
+           pane_esc, x);
+  return host_send_window_request(h, "view-scroll", fields);
+}
+
+
+static int host_hscroll_by_pane(Host *h, const ServicePane *p, int delta,
+                                const char *source, const char *action) {
+  const ServiceView *v;
+  const ServiceViewEntry *ae;
+  int old_x;
+  int target;
+
+  if (!h || !h->svc || !p || !p->id || !p->id[0] || delta == 0)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes <= 0)
+    return 0;
+  ae = p->view ? service_view_find_entry(v, p->view) : NULL;
+  old_x = host_pane_scroll_x_clamped(h, v, p, ae);
+  target = old_x + delta;
+  if (delta > 0 && target < old_x)
+    target = 0x7fffffff;
+  if (delta < 0 && target > old_x)
+    target = -0x7fffffff;
+  return host_hscroll_to_pane(h, p, target, source, action);
+}
+
+
 int host_hscroll_to(Host *h, int x, const char *source,
                            const char *action) {
   if (!h)
@@ -3157,41 +3410,9 @@ int host_hscroll_to(Host *h, int x, const char *source,
 
     if (!v)
       return 0;
-    if (v->n_panes > 0) {
-      const ServicePane *p = service_active_pane(v);
-      const ServiceViewEntry *ae;
-      char pane_esc[128];
-      char fields[256];
-      int cols;
-      int max_x;
-      int old_x;
-      int moved;
-      int max_line_cols = 0;
-
-      if (!p || !p->id || !p->id[0])
-        return 0;
-      ae = p->view ? service_view_find_entry(v, p->view) : NULL;
-      cols = host_pane_content_cols_for(h, p, ae);
-      max_x = host_pane_max_scroll_x_metrics(h, v, p, ae, &max_line_cols);
-      old_x = host_pane_scroll_x_clamped(h, v, p, ae);
-      if (x < 0)
-        x = 0;
-      if (x > max_x)
-        x = max_x;
-      moved = x != old_x;
-      printf("info host_hscroll action=%s source=%s pane=%s x=%d old_x=%d "
-             "max_x=%d viewport_cols=%d moved=%d max_line_cols=%d\n",
-             action ? action : "scroll", source ? source : "", p->id, x,
-             old_x, max_x, cols, moved, max_line_cols);
-      fflush(stdout);
-      if (!moved)
-        return 0;
-      if (json_escape_string(p->id, pane_esc, sizeof(pane_esc)) != 0)
-        return 0;
-      snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"x\":%d",
-               pane_esc, x);
-      return host_send_window_request(h, "view-scroll", fields);
-    }
+    if (v->n_panes > 0)
+      return host_hscroll_to_pane(h, service_active_pane(v), x, source,
+                                  action);
     {
       int maxw = 0;
       int max_x = host_service_local_max_scroll_x_metrics(h, v, &maxw);

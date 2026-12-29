@@ -4615,6 +4615,24 @@ sync and async event-loop paths, coalesced async deltas across a boundary
 no-op, fling stop-at-bound followed by a reverse gesture, PPM frame movement,
 token non-leak and bounded request/frame counters.
 
+Pointer/touchpad/wheel scroll targets the pane under the pointer rather than
+the focused active pane (`host_pane_at_xy`/`host_scroll_pane_target` in
+`host_input.c`). Pane hit-testing uses the service pane cell rectangles with
+the same scale/margin/content-origin math as pointer paste/modeline hit tests;
+the resolved pane id is sent as the explicit `pane` of `view-scroll`, leaving
+focus/active pane unchanged. The target id is carried with queued/in-flight
+async scroll deltas so coalescing cannot mix panes, and an active touchpad fling
+latches its starting pane until the fling stops (bounds checks use that latched
+pane). Non-active host special panes (About/Man/VC/Buffers/etc.) scroll through
+the existing pane-local scroll handlers with a temporary pane/kind override so
+clamping, cache and per-pane render stay consistent; assist sidebar, prompts,
+context menu and pointer-over-chrome precedence remain intact, and
+script/headless input without pointer focus keeps the legacy active-pane
+fallback (keyboard/script `scroll` always targets the active pane).
+`tests/241-pointer-pane-scroll.sh` covers split editable panes, inactive
+special pane, fling latch, horizontal/shift-axis targeting, chrome no-op,
+script active fallback and async per-pane coalescing.
+
 ## Native ordered non-blocking interactive input pipeline (todo 012)
 
 Interactive key/text/point/selection/Dir-move input used to call

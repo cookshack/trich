@@ -8647,6 +8647,58 @@ void host_special_sync_ui(Host *h) {
   }
 }
 
+static void host_builtin_host_scroll_set(Host *h, int kind, int v) {
+  if (!h)
+    return;
+  switch (kind) {
+  case HOST_SPECIAL_VIEW_ABOUT:
+    h->about.scroll = v;
+    break;
+  case HOST_SPECIAL_VIEW_OPTIONS:
+    h->options.scroll = v;
+    break;
+  case HOST_SPECIAL_VIEW_MAN:
+    h->man.scroll_top = v;
+    break;
+  case HOST_SPECIAL_VIEW_BUFFERS:
+    h->buflist.scroll = v;
+    break;
+  case HOST_SPECIAL_VIEW_DESCRIBE:
+    h->describe.scroll = v;
+    break;
+  case HOST_SPECIAL_VIEW_DESCRIBE_COMMAND:
+    h->dcmd.scroll = v;
+    break;
+  case HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS:
+    h->dbind.scroll = v;
+    break;
+  case HOST_SPECIAL_VIEW_MESSAGES:
+    h->messages.scroll = v;
+    break;
+  case HOST_SPECIAL_VIEW_VC:
+    h->vc.scroll_top = v;
+    break;
+  case HOST_SPECIAL_VIEW_SEARCH:
+    h->search.scroll_top = v;
+    break;
+  case HOST_SPECIAL_VIEW_DOCKER:
+    h->docker.scroll = v;
+    break;
+  case HOST_SPECIAL_VIEW_DOCKER_DETAILS:
+    h->docker.details_scroll = v;
+    break;
+  case HOST_SPECIAL_VIEW_TEST_BUF:
+    h->testbuf.scroll = v;
+    break;
+  case HOST_SPECIAL_VIEW_CODE_SESSIONS:
+    h->code_sessions.scroll = v;
+    break;
+  default:
+    break;
+  }
+}
+
+
 static int host_builtin_host_scroll(Host *h, int kind) {
   if (!h)
     return 0;
@@ -8759,26 +8811,43 @@ void host_builtin_scroll_sync_ui(Host *h, int y, const char *source) {
   const ServiceView *v;
   const ServicePane *p;
   char fields[256];
+  int kind;
 
   if (!h || !h->svc)
     return;
   v = service_client_view(h->svc);
   if (!v)
     return;
-  p = service_active_pane(v);
+  if (h->scroll_target_pane[0]) {
+    int i;
+
+    p = NULL;
+    for (i = 0; i < v->n_panes; i++) {
+      if (v->panes[i].id &&
+          strcmp(v->panes[i].id, h->scroll_target_pane) == 0) {
+        p = &v->panes[i];
+        break;
+      }
+    }
+    kind = h->scroll_target_kind;
+  }
+  else {
+    p = service_active_pane(v);
+    kind = host_special_focused_builtin_kind(h);
+  }
   if (!p || !p->id || !p->id[0])
     return;
-  if (host_special_focused_builtin_kind(h) == HOST_SPECIAL_VIEW_NONE)
+  if (kind == HOST_SPECIAL_VIEW_NONE)
     return;
   if (y < 0)
     y = 0;
   if (y > 1000000)
     y = 1000000;
   snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"y\":%d", p->id, y);
-  host_special_scroll_cache_set(h, host_special_focused_builtin_kind(h),
-                                p->id, y);
+  host_special_scroll_cache_set(h, kind, p->id, y);
   (void)host_send_window_request(h, "view-scroll", fields);
-  host_special_sync_ui(h);
+  if (!h->scroll_target_pane[0])
+    host_special_sync_ui(h);
   (void)source;
 }
 
@@ -9104,6 +9173,14 @@ static const ServicePane *host_special_target_pane(Host *h) {
   v = service_client_view(h->svc);
   if (!v)
     return NULL;
+  if (h->scroll_target_pane[0]) {
+    for (i = 0; i < v->n_panes; i++) {
+      const ServicePane *p = &v->panes[i];
+
+      if (p->id && strcmp(p->id, h->scroll_target_pane) == 0)
+        return p;
+    }
+  }
   active = service_active_pane(v);
   if (active && active->id && host_special_has_pane(h, active->id)) {
     snprintf(h->special.pane, sizeof(h->special.pane), "%s", active->id);
@@ -15942,6 +16019,8 @@ void host_builtin_selection_sync_ui(Host *h, int kind) {
 
   if (!h || !h->svc || kind == HOST_SPECIAL_VIEW_NONE)
     return;
+  if (h->scroll_target_pane[0])
+    return;
   e = host_special_builtin_entry(h, kind);
   if (!e)
     return;
@@ -17191,6 +17270,100 @@ int host_test_buf_scroll_by(Host *h, int delta, const char *source) {
     return 0;
   p = host_special_target_pane(h);
   return host_test_buf_scroll_by_pane(h, p, delta, source);
+}
+
+/* Scroll a service-backed host special pane that is not the active pane.
+ * Existing special handlers operate on the active surface, so temporarily
+ * bind the pane/kind/scroll mirror, send view-scroll for the explicit pane via
+ * host_builtin_scroll_sync_ui, and restore the active surface afterwards. */
+int host_special_scroll_by_pane(Host *h, const ServicePane *p, int kind,
+                                int delta, const char *source) {
+  HostSpecialView saved_special;
+  char saved_target[HOST_SPECIAL_PANE_CAP];
+  int saved_kind;
+  int saved_scroll;
+  int moved = 0;
+
+  if (!h || !h->svc || !p || !p->id || !p->id[0] ||
+      kind == HOST_SPECIAL_VIEW_NONE || delta == 0)
+    return 0;
+  saved_special = h->special;
+  saved_scroll = host_builtin_host_scroll(h, kind);
+  snprintf(saved_target, sizeof(saved_target), "%s", h->scroll_target_pane);
+  saved_kind = h->scroll_target_kind;
+  snprintf(h->scroll_target_pane, sizeof(h->scroll_target_pane), "%s", p->id);
+  h->scroll_target_kind = kind;
+  h->special.active = 1;
+  h->special.kind = kind;
+  snprintf(h->special.pane, sizeof(h->special.pane), "%s", p->id);
+  h->special.n_panes = 1;
+  memset(h->special.panes, 0, sizeof(h->special.panes));
+  snprintf(h->special.panes[0], sizeof(h->special.panes[0]), "%s", p->id);
+  host_builtin_host_scroll_set(h, kind, p->first_line > 0 ? p->first_line : 0);
+  switch (kind) {
+  case HOST_SPECIAL_VIEW_TEST_BUF:
+    moved = host_test_buf_scroll_by_pane(h, p, delta, source);
+    break;
+  case HOST_SPECIAL_VIEW_ABOUT:
+    moved = host_about_scroll_by(h, delta, source);
+    break;
+  case HOST_SPECIAL_VIEW_DESCRIBE:
+    moved = host_describe_scroll_by(h, delta, source);
+    break;
+  case HOST_SPECIAL_VIEW_DESCRIBE_COMMAND:
+    moved = host_describe_command_scroll_by(h, delta, source);
+    break;
+  case HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS:
+    moved = host_describe_bindings_scroll_by(h, delta, source);
+    break;
+  case HOST_SPECIAL_VIEW_BUFFERS:
+    moved = host_buffers_scroll_by(h, delta, source);
+    break;
+  case HOST_SPECIAL_VIEW_OPTIONS:
+    moved = host_options_scroll_by(h, delta, source);
+    break;
+  case HOST_SPECIAL_VIEW_MESSAGES:
+    moved = host_messages_scroll_by(h, delta, source);
+    break;
+  case HOST_SPECIAL_VIEW_SEARCH:
+    moved = host_search_scroll_by(h, delta, source);
+    break;
+  case HOST_SPECIAL_VIEW_MAN: {
+    int before = h->man.scroll_top;
+
+    host_man_scroll_to(h, h->man.scroll_top + delta,
+                       delta >= 0 ? "axis-down" : "axis-up", delta,
+                       source ? source : "axis");
+    moved = h->man.scroll_top != before;
+    break;
+  }
+  case HOST_SPECIAL_VIEW_VC: {
+    int before = h->vc.scroll_top;
+
+    host_vc_scroll_to(h, h->vc.scroll_top + delta,
+                      delta >= 0 ? "axis-down" : "axis-up", delta,
+                      source ? source : "axis");
+    moved = h->vc.scroll_top != before;
+    break;
+  }
+  case HOST_SPECIAL_VIEW_DOCKER:
+  case HOST_SPECIAL_VIEW_DOCKER_DETAILS:
+    moved = host_docker_scroll_by(h, delta, source);
+    break;
+  case HOST_SPECIAL_VIEW_CODE_SESSIONS:
+    moved = host_code_sessions_scroll_by(h, delta, source);
+    break;
+  default:
+    break;
+  }
+  host_builtin_host_scroll_set(h, kind, saved_scroll);
+  h->special = saved_special;
+  snprintf(h->scroll_target_pane, sizeof(h->scroll_target_pane), "%s",
+           saved_target);
+  h->scroll_target_kind = saved_kind;
+  if (moved)
+    h->redraw_needed = 1;
+  return moved;
 }
 
 int host_test_buf_page_key(Host *h, const char *seq, const char *source) {

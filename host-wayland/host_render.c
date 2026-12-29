@@ -11709,6 +11709,53 @@ void update_scroll(Host *h) {
 }
 
 
+int host_scroll_service_pane(Host *h, const ServicePane *p, int delta) {
+  const ServiceView *v;
+  const ServiceViewEntry *sae;
+  char fields[256];
+
+  if (!h || !delta)
+    return 0;
+  v = h->svc ? service_client_view(h->svc) : NULL;
+  if (!v || v->n_panes <= 0)
+    return 0;
+  if (!p || !p->id || !p->id[0])
+    return 0;
+  sae = p->view ? service_view_find_entry(v, p->view) : NULL;
+  if (sae && host_entry_is_output(sae) &&
+      host_pane_output_footer_rows(h, p) > 0) {
+    /* The trailing footer is one extra content line after the output; the
+     * service reserves that same row in its clamp. Send an absolute base y
+     * alongside dy so the final output line/footer can scroll into view. */
+    int lines = service_entry_line_count(sae) + 1;
+    int rows = host_pane_content_rows(h, p);
+    int max_scroll = lines > rows ? lines - rows : 0;
+    int target = p->first_line + delta;
+    int base;
+    int dy;
+
+    if (max_scroll < 0)
+      max_scroll = 0;
+    if (target < 0)
+      target = 0;
+    if (target > max_scroll)
+      target = max_scroll;
+    base = target - delta;
+    if (base < 0)
+      base = 0;
+    dy = target - base;
+    snprintf(fields, sizeof(fields),
+             "\"pane\":\"%s\",\"y\":%d,\"dy\":%d", p->id, base, dy);
+  }
+  else {
+    snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"dy\":%d",
+             p->id, delta);
+  }
+  host_send_window_request(h, "view-scroll", fields);
+  return 1;
+}
+
+
 int host_scroll_by(Host *h, int delta) {
   int lines;
   int max_scroll;
@@ -11761,45 +11808,8 @@ int host_scroll_by(Host *h, int delta) {
     if (!v)
       return 0;
     p = service_active_pane(v);
-    if (v->n_panes > 0) {
-      char fields[256];
-      const ServiceViewEntry *sae = p && p->view
-          ? service_view_find_entry(v, p->view) : NULL;
-
-      if (!p || !p->id || !p->id[0])
-        return 0;
-      if (sae && host_entry_is_output(sae) &&
-          host_pane_output_footer_rows(h, p) > 0) {
-        /* The trailing footer is one extra content line after the output; the
-         * service reserves that same row in its clamp. Send an absolute base y
-         * alongside dy so the final output line/footer can scroll into view. */
-        int lines = service_entry_line_count(sae) + 1;
-        int rows = host_pane_content_rows(h, p);
-        int max_scroll = lines > rows ? lines - rows : 0;
-        int target = p->first_line + delta;
-        int base;
-        int dy;
-
-        if (max_scroll < 0)
-          max_scroll = 0;
-        if (target < 0)
-          target = 0;
-        if (target > max_scroll)
-          target = max_scroll;
-        base = target - delta;
-        if (base < 0)
-          base = 0;
-        dy = target - base;
-        snprintf(fields, sizeof(fields),
-                 "\"pane\":\"%s\",\"y\":%d,\"dy\":%d", p->id, base, dy);
-      }
-      else {
-        snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"dy\":%d",
-                 p->id, delta);
-      }
-      host_send_window_request(h, "view-scroll", fields);
-      return 1;
-    }
+    if (v->n_panes > 0)
+      return host_scroll_service_pane(h, p, delta);
     if (h->windowed_on) {
       const ServiceViewEntry *ae = service_active_entry(v);
 

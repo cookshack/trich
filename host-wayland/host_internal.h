@@ -2934,6 +2934,14 @@ struct Host {
   double scroll_inflight_start_ms;
   int scroll_async_pending_dy;
   int scroll_async_pending_dx;
+  char scroll_async_pending_pane[HOST_SPECIAL_PANE_CAP];
+  char scroll_inflight_pane[HOST_SPECIAL_PANE_CAP];
+  /* Pointer-axis scroll targeting (todo buffer scroll-under-pointer): latch
+   * the pane for an active touchpad fling; temporary override used while a
+   * non-active host special pane is scrolled through its existing handler. */
+  char axis_fling_pane[HOST_SPECIAL_PANE_CAP];
+  char scroll_target_pane[HOST_SPECIAL_PANE_CAP];
+  int scroll_target_kind;
   int scroll_async_batches;
   int scroll_async_batches_sent;
   int scroll_async_requests;
@@ -3933,6 +3941,7 @@ int host_core_max_scroll_x_metrics(Host *h, int *out_maxw);
 int host_core_max_scroll_x(Host *h);
 void update_scroll(Host *h);
 int host_scroll_by(Host *h, int delta);
+int host_scroll_service_pane(Host *h, const ServicePane *p, int delta);
 int host_scroll_page_key_dir(const char *seq);
 /* Display/view ("div") buffer loose standard (todo 125): every non-editable
  * display buffer gets q safe bury plus usual line/page/Home/End scroll keys
@@ -4661,6 +4670,8 @@ void host_builtin_close_ui(Host *h, int kind, const char *source,
 void host_builtin_transition_ui(Host *h, int kind, const char *source,
                                 const char *action);
 void host_builtin_scroll_sync_ui(Host *h, int y, const char *source);
+int host_special_scroll_by_pane(Host *h, const ServicePane *p, int kind,
+                                int delta, const char *source);
 void host_builtin_restore_host_scroll(Host *h, const char *source);
 void host_builtin_selection_sync_ui(Host *h, int kind);
 int host_builtin_open_kind_from_view(const ServiceView *v,
