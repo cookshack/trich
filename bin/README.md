@@ -291,15 +291,19 @@ Lifecycle:
 - **Host exit** (close window, `--exit-after-ready`, Escape/Ctrl+q, failure)
   detaches/ends only the host; the service and context stay alive for the next
   attach. The launcher returns the host's exit code. Host exit code `7`
-  (the host restart titlebar control/command) triggers the interactive restart
-  loop in the same launcher process: sync/save the window-state bridge,
-  auto-save restore, stop the verified service, regenerate profile config,
-  start a fresh service (new token, same launch-cwd/restore/container options), and
-  relaunch the host with the same host options. `--no-restore-save` skips the
-  restore save in this loop too; notices stay concise and never include the
-  token or profile option values. Unless `--exit-after-ready` is used, the
-  host's bridge file is synced into the profile (window state/zoom/theme plus
-  any changed `"options"` map entries).
+  (the host restart titlebar control/command) re-execs the on-disk launcher
+  binary with the same argv/env/cwd after syncing/saving the window-state
+  bridge. Restart therefore runs the full fresh-launch path again: global/
+  profile `init.json` safety checks, host/service build+preflight, profile and
+  mounts reload, auto-save restore, verified stop of the old service, fresh
+  service/token/context, regenerated profile config, and host relaunch with
+  the same host options (and any newer launcher log defaults). An unsafe or
+  invalid init config now makes Restart fail with the same exit-2 warning as a
+  fresh launch before stopping the old service. `--no-restore-save` skips the
+  restore save; notices stay concise and never include the token or profile
+  option values. Unless `--exit-after-ready` is used, the host's bridge file
+  is synced into the profile (window state/zoom/theme plus any changed
+  `"options"` map entries).
 - **`stop`** reads `service.pid` and verifies `/proc/<pid>/cmdline` is the
   `trich-service --service socket` for this runtime before `SIGTERM` (with a
   re-verified `SIGKILL` fallback). It stops only that recorded pid and removes
@@ -310,7 +314,7 @@ Lifecycle:
   process is never killed). Restore files, logs, and the runtime dir remain.
 - **`restart`/`--restart`** runs stop (same verification) then starts a fresh
   service (new token/context; restore file persists) and the host; a later
-  host exit 7 still runs the interactive restart loop.
+  host exit 7 re-execs the launcher for the full interactive restart path.
 
 ### Monitor trich (`top`) durability workflow (todo 061)
 

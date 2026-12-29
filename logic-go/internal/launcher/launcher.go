@@ -57,6 +57,7 @@ const (
 	GlobalWarningCode       = "global_store_invalid"
 	GlobalInitWarningCode   = "global_init_invalid"
 	HostLogMaxBytes         = 32 * 1024 * 1024
+	InternalRestartEnv      = "TRICH_INTERNAL_RESTART"
 )
 
 var profileConfigOptionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
@@ -191,6 +192,7 @@ type launcherConfig struct {
 	serviceExpl     launcherServiceExplicit
 	legacyView      bool
 	verboseLog      bool
+	internalRestart bool
 	hostArgs        []string
 	globalLayer     *launchGlobalLayer
 	globalInitLayer *globalInitEvaluation
@@ -1328,6 +1330,8 @@ func resolveLauncherConfig(opts *parsedArgs, env map[string]string, exe string) 
 // exit codes, streams, and timing stages without spawning Node.
 func Main(argv []string, environ []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	env := envMap(environ)
+	internalRestart := env[InternalRestartEnv] == "1"
+	delete(env, InternalRestartEnv)
 	state := &launcherState{started: time.Now(), timing: env["TRICH_NATIVE_TIMING"] == "1", stderr: stderr}
 	exe, _ := os.Executable()
 	// Allow tests to run Main directly against a fixture root.
@@ -1352,6 +1356,9 @@ func Main(argv []string, environ []string, stdin io.Reader, stdout, stderr io.Wr
 		return 0
 	}
 	cfg := resolveLauncherConfig(opts, env, exe)
+	if internalRestart && opts.cmd == "launch" {
+		cfg.internalRestart = true
+	}
 	code, err := runLauncher(cfg, state, stdin, stdout, stderr)
 	if err != nil {
 		return reportError(err, stderr)

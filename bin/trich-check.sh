@@ -351,7 +351,7 @@ XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$LAUNCHER
 }
 grep -q '^trich: started service pid=' "$TMP/run1.err" || fail "start notice missing"
 grep -q '^stage ready ' "$TMP/run1.err" || fail "host ready stage missing"
-grep -q '^info service_external .*session=ses_main' "$TMP/run1.out" || fail "fixture Code session not rendered"
+grep -q '^info service_dev_external .*session=ses_main' "$TMP/run1.out" || fail "fixture Code session not rendered"
 grep -q '^info script_step .*command=save .*response_ok=1' "$TMP/run1.out" || fail "script save step not executed"
 grep -q '^info surface=640x240 ' "$TMP/run1.out" || fail "width/height not forwarded"
 grep -q '^info text=.*size_px=14 ' "$TMP/run1.out" || fail "--size not forwarded"
@@ -391,7 +391,7 @@ grep -q "^trich: reusing service pid=$PID1 " "$TMP/run2.err" || fail "reuse noti
 [ "$(cat "$SESS1/service.pid")" = "$PID1" ] || fail "second attach replaced service pid"
 kill -0 "$PID1" 2>/dev/null || fail "service pid died after first host exit"
 grep -q '^stage ready ' "$TMP/run2.err" || fail "second host ready stage missing"
-grep -q '^info service_external .*session=ses_main' "$TMP/run2.out" || fail "second host did not see fixture context"
+grep -q '^info service_dev_external .*session=ses_main' "$TMP/run2.out" || fail "second host did not see fixture context"
 grep -q '^info script_step .*command=save .*response_ok=1' "$TMP/run2.out" || fail "second script did not save"
 grep -q '^info surface=500x200 ' "$TMP/run2.out" || fail "second host width/height not forwarded"
 [ "$(cat "$WORK1/a.txt")" = "TWOONEalpha" ] || fail "second attach did not edit shared context/work"
@@ -962,7 +962,7 @@ WORK_THEME="$TMP/work-theme"
 mkdir -p "$WORK_THEME"
 printf 'theme\n' >"$WORK_THEME/a.txt"
 XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$LAUNCHER" \
-  --runtime "$SESS_THEME" --work "$WORK_THEME" --no-build \
+  --runtime "$SESS_THEME" --work "$WORK_THEME" --no-build --verbose-log \
   --theme light --exit-after-ready --ppm "$TMP/theme-light.ppm" \
   --width 640 --height 240 \
   >"$TMP/theme-light.out" 2>"$TMP/theme-light.err" || {
@@ -8192,7 +8192,7 @@ SESSIONS+=("$SESS_MON")
 OPEN_WORK="$TMP/work-open-top"
 mkdir -p "$OPEN_WORK"
 XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test TRICH_NATIVE_TIMING=1 timeout 30 "$LAUNCHER" \
-  --runtime "$SESS_MON" --work "$OPEN_WORK" --profile Monitor \
+  --runtime "$SESS_MON" --work "$OPEN_WORK" --profile Monitor --verbose-log \
   --proc-root "$REPO_ROOT/logic-go/fixtures/procfs/basic" --proc-tick-ms 100 \
   --open top --no-build --exit-after-ready --width 640 --height 240 \
   >"$TMP/open1.out" 2>"$TMP/open1.err" || {
@@ -8226,7 +8226,7 @@ for f in "$TMP/open1.out" "$TMP/open1.err" "$SESS_MON/service.log" "$SESS_MON/ho
 done
 # Reuse the live service with --open top: same pid, no duplicate views/tabs.
 XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$LAUNCHER" \
-  --runtime "$SESS_MON" --work "$OPEN_WORK" --profile Monitor --no-build \
+  --runtime "$SESS_MON" --work "$OPEN_WORK" --profile Monitor --no-build --verbose-log \
   --proc-root "$REPO_ROOT/logic-go/fixtures/procfs/basic" --proc-tick-ms 100 \
   --open top --exit-after-ready --width 640 --height 240 \
   >"$TMP/open2.out" 2>"$TMP/open2.err" || {

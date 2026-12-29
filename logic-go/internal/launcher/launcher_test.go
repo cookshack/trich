@@ -138,6 +138,38 @@ func TestParseArgsModesAndValidation(t *testing.T) {
 	}
 }
 
+func TestReexecLauncherPropagatesInternalRestartEnv(t *testing.T) {
+	oldExec := launcherExecSelf
+	defer func() { launcherExecSelf = oldExec }()
+	t.Setenv(InternalRestartEnv, "old")
+	var gotExe string
+	var gotArgv, gotEnv []string
+	launcherExecSelf = func(argv0 string, argv, envv []string) error {
+		gotExe = argv0
+		gotArgv = append([]string{}, argv...)
+		gotEnv = append([]string{}, envv...)
+		return nil
+	}
+	if err := reexecLauncher(); err != nil {
+		t.Fatalf("reexecLauncher: %v", err)
+	}
+	if gotExe == "" || len(gotArgv) == 0 {
+		t.Fatalf("reexec missing exe/argv: exe=%q argv=%v", gotExe, gotArgv)
+	}
+	count := 0
+	for _, kv := range gotEnv {
+		if strings.HasPrefix(kv, InternalRestartEnv+"=") {
+			count++
+			if kv != InternalRestartEnv+"=1" {
+				t.Fatalf("unexpected internal restart env: %q", kv)
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("expected exactly one %s=1, got %d in %v", InternalRestartEnv, count, gotEnv)
+	}
+}
+
 func TestHostLogSinkRotation(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "host.log")

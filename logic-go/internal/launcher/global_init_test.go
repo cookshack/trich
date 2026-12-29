@@ -814,6 +814,17 @@ func TestGlobalInitInvalidAndUnsafeLaunchExitWithWarning(t *testing.T) {
 	if _, err := os.Stat(runtimeUnsafe); !os.IsNotExist(err) {
 		t.Fatalf("unsafe global init dir launch created runtime state")
 	}
+	restartEnv := append(append([]string{}, envList...), InternalRestartEnv+"=1")
+	runtimeRestart := filepath.Join(e.base, "rt-internal-restart-unsafe")
+	var restartStdout, restartStderr bytes.Buffer
+	rc = Main([]string{"trich", "--runtime", runtimeRestart}, restartEnv,
+		strings.NewReader(""), &restartStdout, &restartStderr)
+	if rc != 2 || !strings.Contains(restartStderr.String(), "global init config unsafe") {
+		t.Fatalf("internal restart unsafe global init exit=%d stderr=%s", rc, restartStderr.String())
+	}
+	if _, err := os.Stat(runtimeRestart); !os.IsNotExist(err) {
+		t.Fatalf("internal restart unsafe global init created runtime state")
+	}
 }
 
 func TestLaunchProfileInitInvalidAndUnsafeExitsWithWarning(t *testing.T) {

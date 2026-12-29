@@ -473,6 +473,7 @@ func serviceReuseProbe(cfg *launcherConfig) *reuseInfo {
 }
 
 func runLauncher(cfg *launcherConfig, state *launcherState, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	isRestart := cfg.cmd == "restart" || cfg.internalRestart
 	switch cfg.cmd {
 	case "status":
 		return statusCmd(cfg, stdout, stderr)
@@ -501,7 +502,7 @@ func runLauncher(cfg *launcherConfig, state *launcherState, stdin io.Reader, std
 	state.timingLog("build_host", fmt.Sprintf("rebuilt=%d reason=%s", boolInt(build.rebuilt), jsonString(build.why)))
 
 	var reuseCh chan *reuseInfo
-	if cfg.cmd != "restart" {
+	if !isRestart {
 		reuseCh = make(chan *reuseInfo, 1)
 		go func() { reuseCh <- serviceReuseProbe(cfg) }()
 	}
@@ -519,7 +520,7 @@ func runLauncher(cfg *launcherConfig, state *launcherState, stdin io.Reader, std
 		reuse = <-reuseCh
 	}
 	state.timingLog("service_probe", fmt.Sprintf("live=%d", boolInt(reuse.live)))
-	if cfg.cmd == "restart" || !reuse.live {
+	if isRestart || !reuse.live {
 		if err := servicePreflight(cfg); err != nil {
 			return 1, err
 		}
@@ -529,18 +530,73 @@ func runLauncher(cfg *launcherConfig, state *launcherState, stdin io.Reader, std
 		return 1, err
 	}
 	state.timingLog("runtime_prepare", "")
-	if cfg.cmd == "restart" {
+	if isRestart {
+		if cfg.internalRestart {
+			stderrLine(stderr)(fmt.Sprintf("host requested restart (exit %d); auto-saving restore and restarting service", HostRestartExitCode))
+		}
 		if _, err := stopCmd(cfg, stderrLine(stderr), "abort", stderr, state); err != nil {
 			return 1, err
 		}
 		state.timingLog("restart_stop", "")
 	}
 	var cachedProbe *probeResult
-	if cfg.cmd != "restart" && reuse.probe != nil && reuse.probe.state == "healthy" {
+	if !isRestart && reuse.probe != nil && reuse.probe.state == "healthy" {
 		cachedProbe = reuse.probe
 	}
-	reloadProfile := cfg.cmd == "restart"
+	reloadProfile := isRestart
 	return launchLoop(cfg, state, launchProfile, reloadProfile, cachedProbe, stdout, stderr)
+}
+
+/* Re-exec the launcher binary on in-app Restart instead of looping in the
+ * already-running process. That makes Restart take the same launch path as a
+ * fresh `trich` invocation: init.json/global-init safety checks, host/service
+ * rebuild/preflight, fresh log flags and profile state. The process image is
+ * replaced, so all args/env and cwd are preserved. */
+var launcherExecSelf = syscall.Exec
+
+func launcherSelfPath() string {
+	exe, err := os.Executable()
+	candidates := []string{}
+	if err == nil && exe != "" {
+		candidates = append(candidates, exe)
+		if strings.HasSuffix(exe, " (deleted)") {
+			candidates = append(candidates, strings.TrimSuffix(exe, " (deleted)"))
+		}
+	}
+	if len(os.Args) > 0 && strings.Contains(os.Args[0], "/") {
+		if abs, aerr := filepath.Abs(os.Args[0]); aerr == nil {
+			candidates = append(candidates, abs)
+		}
+	}
+	for _, path := range candidates {
+		if fi, serr := os.Stat(path); serr == nil && fi.Mode().IsRegular() {
+			return path
+		}
+	}
+	if len(candidates) > 0 {
+		return candidates[0]
+	}
+	return ""
+}
+
+func reexecLauncher() error {
+	exe := launcherSelfPath()
+	if exe == "" {
+		return cliErr("cannot locate launcher binary for Restart", 1)
+	}
+	argv := append([]string{}, os.Args...)
+	env := make([]string, 0, len(os.Environ())+1)
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, InternalRestartEnv+"=") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	env = append(env, InternalRestartEnv+"=1")
+	if err := launcherExecSelf(exe, argv, env); err != nil {
+		return cliErr("cannot re-exec launcher for Restart: "+err.Error(), 1)
+	}
+	return nil
 }
 
 func boolInt(v bool) int {
@@ -619,12 +675,16 @@ func launchLoop(cfg *launcherConfig, state *launcherState, launchProfile *launch
 		if code != HostRestartExitCode {
 			return code, nil
 		}
-		stderrLine(stderr)(fmt.Sprintf("host requested restart (exit %d); auto-saving restore and restarting service", HostRestartExitCode))
-		if _, err := stopCmd(cfg, stderrLine(stderr), "abort", stderr, state); err != nil {
+		/* Do not stop the service or loop in this process: re-exec the
+		 * on-disk launcher so Restart runs the full launch checks/build/
+		 * preflight path (including init.json and global-init validation)
+		 * and picks up any rebuilt launcher/host binaries and log defaults.
+		 * The new process stops the old service after validation. */
+		removeProfileConfigFile(cfg, stderr)
+		if err := reexecLauncher(); err != nil {
 			return 1, err
 		}
-		state.timingLog("restart_stop", "")
-		reloadProfile = true
+		return 1, nil
 	}
 }
 
