@@ -2726,6 +2726,15 @@ struct Host {
   char code_picker_current_model[HOST_CODE_ID_CAP];
   char code_picker_current_provider[HOST_CODE_ID_CAP];
   char code_picker_current_variant[64];
+  /* Return-to-prompt state when a model picker is opened from a regular Code
+   * prompt/steer header; restored after picker submit/cancel. */
+  int code_picker_return_prompt;
+  char code_picker_return_kind[32];
+  char code_picker_return_target[512];
+  char code_picker_return_view[96];
+  char code_picker_return_session[160];
+  char code_picker_return_text[2048];
+  size_t code_picker_return_cursor;
   char code_default_agent[HOST_CODE_ID_CAP];
   /* Per-Code-buffer thinking mode (keyed by external view id). Bred keeps
    * thinkingMode in buffer vars, so separate Code buffers keep independent
@@ -2781,6 +2790,9 @@ struct Host {
   char code_new_view[96];
   char code_new_agent[64];
   int code_new_thinking_mode;
+  char code_new_provider[HOST_CODE_ID_CAP];
+  char code_new_model[HOST_CODE_ID_CAP];
+  char code_new_variant[64];
   int code_new_mounts_loaded;
   int code_new_loading;
   char code_new_render_key[512];
@@ -4605,9 +4617,20 @@ int host_code_new_update_control(Host *h, const ServiceViewEntry *e,
 int host_code_set_thinking_for_entry(Host *h, const ServiceViewEntry *e,
                                      int mode, const char *source);
 void host_code_model_label_for_prompt(const Host *h, char *out, size_t cap);
+void host_code_model_label_for_entry(const Host *h,
+                                     const ServiceViewEntry *e, char *out,
+                                     size_t cap);
+void host_code_new_entry_model(const Host *h, const ServiceViewEntry *e,
+                               char *provider, size_t pcap, char *model,
+                               size_t mcap, char *variant, size_t vcap);
+int host_code_new_update_model(Host *h, const ServiceViewEntry *e,
+                               const char *provider, const char *model,
+                               const char *variant, const char *source);
+void host_code_new_draft_extra(const Host *h, char *out, size_t cap);
 typedef struct {
   int present;
   double model_x;
+  double model_w;
   double enter_x;
   double enter_w;
   int row_y0;
@@ -4616,11 +4639,14 @@ typedef struct {
 } HostPromptMetaGeom;
 int host_code_prompt_enter_geom(const Host *h, const HostPromptPanelGeom *g,
                                 HostPromptMetaGeom *out);
-int host_code_new_prompt_meta_layout(const Host *h, int x0, int x1, int y,
+int host_code_new_prompt_meta_layout(const Host *h, const ServiceViewEntry *e,
+                                     int x0, int x1, int y,
                                      HostPromptMetaGeom *out);
 int host_code_new_prompt_enter_geom(const Host *h, const ServicePane *p,
                                     HostPromptMetaGeom *out);
 int host_prompt_meta_enter_hit(const HostPromptMetaGeom *mg, const Host *h,
+                               double lx, double ly);
+int host_prompt_meta_model_hit(const HostPromptMetaGeom *mg, const Host *h,
                                double lx, double ly);
 int host_code_new_prompt_pointer_click(Host *h, double lx, double ly,
                                        const char *source);

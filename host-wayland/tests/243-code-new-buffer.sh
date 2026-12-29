@@ -272,8 +272,8 @@ cursor-probe 780 50
 pointer-enter 780 50
 cursor-probe 780 50
 pointer-leave
-pointer-enter 600 50
-cursor-probe 600 50
+pointer-enter 300 50
+cursor-probe 300 50
 pointer-enter 780 50
 click-at 780 50
 EOF

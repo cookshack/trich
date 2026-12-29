@@ -968,6 +968,9 @@ static void entry_clear(ServiceViewEntry *e) {
   free(e->builtin_focus);
   free(e->builtin_agent);
   free(e->builtin_thinking);
+  free(e->builtin_provider);
+  free(e->builtin_model);
+  free(e->builtin_variant);
   if (e->builtin_mounts) {
     int bmi;
 
@@ -2486,6 +2489,9 @@ static void parse_view_entries(ServiceView *v, const JVal *arr) {
         e->builtin_initial_prompt = jbool(bt, "initial_prompt", 0);
         e->builtin_agent = dup_json_str(bt, "agent");
         e->builtin_thinking = dup_json_str(bt, "thinking");
+        e->builtin_provider = dup_json_str(bt, "provider");
+        e->builtin_model = dup_json_str(bt, "model");
+        e->builtin_variant = dup_json_str(bt, "variant");
         {
           const JVal *bm = jget(bt, "mounts");
 

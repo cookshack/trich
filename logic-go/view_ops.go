@@ -1376,6 +1376,18 @@ func validCodeNewThinking(v string) bool {
 	return v == "" || v == "mid" || v == "full" || v == "zen"
 }
 
+func validCodeNewModelField(v string, max int) bool {
+	if len(v) > max || !utf8.ValidString(v) {
+		return false
+	}
+	for _, r := range v {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
 func validCodeNewMountPath(v string) bool {
 	return v != "" && len(v) <= codeNewMountPathMax && utf8.ValidString(v) &&
 		!servicePathHasControl(v) && pathAttemptOK(v) && !isEphemeralAliasPath(v)
@@ -1905,9 +1917,45 @@ func (s *contextService) handleBuiltinCodeNewUpdate(req *JsonVal, id any, audit 
 			changed = true
 		}
 	}
+	if v := jsonGet(req, "provider"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString || !validCodeNewModelField(v.Str, 128) {
+			s.respondError(id, "invalid_request", "provider must be a control-free string up to 128 bytes", audit,
+				map[string]any{"op": "builtin", "action": "update", "no_mutation": true})
+			return
+		}
+		provided = true
+		if next.Provider != v.Str {
+			next.Provider = v.Str
+			changed = true
+		}
+	}
+	if v := jsonGet(req, "model"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString || !validCodeNewModelField(v.Str, 128) {
+			s.respondError(id, "invalid_request", "model must be a control-free string up to 128 bytes", audit,
+				map[string]any{"op": "builtin", "action": "update", "no_mutation": true})
+			return
+		}
+		provided = true
+		if next.Model != v.Str {
+			next.Model = v.Str
+			changed = true
+		}
+	}
+	if v := jsonGet(req, "variant"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString || !validCodeNewModelField(v.Str, 64) {
+			s.respondError(id, "invalid_request", "variant must be a control-free string up to 64 bytes", audit,
+				map[string]any{"op": "builtin", "action": "update", "no_mutation": true})
+			return
+		}
+		provided = true
+		if next.Variant != v.Str {
+			next.Variant = v.Str
+			changed = true
+		}
+	}
 	if !provided {
 		s.respondError(id, "invalid_request",
-			"builtin update needs draft, draft_cursor, focus, mounts, mounts_set, mount_cursor, mount_scroll, initial_prompt, agent, or thinking",
+			"builtin update needs draft, draft_cursor, focus, mounts, mounts_set, mount_cursor, mount_scroll, initial_prompt, agent, thinking, provider, model, or variant",
 			audit, map[string]any{"op": "builtin", "action": "update", "no_mutation": true})
 		return
 	}

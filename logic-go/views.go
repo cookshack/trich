@@ -159,9 +159,12 @@ type builtinViewState struct {
 	MountCursor   int      `json:"mount_cursor,omitempty"`
 	MountScroll   int      `json:"mount_scroll,omitempty"`
 	InitialPrompt bool     `json:"initial_prompt,omitempty"`
-	// Per-draft agent/thinking controls for a new Code session.
+	// Per-draft agent/thinking/model controls for a new Code session.
 	Agent    string `json:"agent,omitempty"`
 	Thinking string `json:"thinking,omitempty"`
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Variant  string `json:"variant,omitempty"`
 }
 
 func newBuiltinViewState(surface string) *builtinViewState {

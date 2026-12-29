@@ -276,6 +276,9 @@ type restoreBuiltin struct {
 	InitialPrompt bool     `json:"initial_prompt,omitempty"`
 	Agent         string   `json:"agent,omitempty"`
 	Thinking      string   `json:"thinking,omitempty"`
+	Provider      string   `json:"provider,omitempty"`
+	Model         string   `json:"model,omitempty"`
+	Variant       string   `json:"variant,omitempty"`
 }
 
 type restoreView struct {
@@ -983,6 +986,15 @@ func (s *contextService) buildRestoreFile() restoreFile {
 					}
 					if validCodeNewThinking(rec.Builtin.Thinking) && rec.Builtin.Thinking != "" {
 						rb.Thinking = rec.Builtin.Thinking
+					}
+					if validCodeNewModelField(rec.Builtin.Provider, 128) && rec.Builtin.Provider != "" {
+						rb.Provider = rec.Builtin.Provider
+					}
+					if validCodeNewModelField(rec.Builtin.Model, 128) && rec.Builtin.Model != "" {
+						rb.Model = rec.Builtin.Model
+					}
+					if validCodeNewModelField(rec.Builtin.Variant, 64) && rec.Builtin.Variant != "" {
+						rb.Variant = rec.Builtin.Variant
 					}
 				}
 				rv.Builtin = rb
@@ -3568,8 +3580,23 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 					skipView("invalid_code_new_thinking")
 					continue
 				}
+				if !validCodeNewModelField(b.Provider, 128) {
+					skipView("invalid_code_new_provider")
+					continue
+				}
+				if !validCodeNewModelField(b.Model, 128) {
+					skipView("invalid_code_new_model")
+					continue
+				}
+				if !validCodeNewModelField(b.Variant, 64) {
+					skipView("invalid_code_new_variant")
+					continue
+				}
 				rec.Builtin.Agent = b.Agent
 				rec.Builtin.Thinking = b.Thinking
+				rec.Builtin.Provider = b.Provider
+				rec.Builtin.Model = b.Model
+				rec.Builtin.Variant = b.Variant
 				s.vm.byCodeNew[rec.ID] = rec
 			} else {
 				seenBuiltins[spec.Surface] = true

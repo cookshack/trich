@@ -1062,8 +1062,8 @@ trich-service --help
   `.state`/`.frame`/`.trace` and existing v0/v1 fixtures are unchanged.
 - Persistent New Code Session buffers (`code-new`, 2026-12-29): additive
   multi-instance `kind:"builtin"` surface `code-new` (`New Code Session`) with
-  bounded draft/mount/focus/initial-prompt/agent/thinking state (`builtin
-  action:"update"`, restore `restoreBuiltin` fields), multiple live drafts per
+  bounded draft/mount/focus/initial-prompt/agent/thinking/provider/model/variant
+  state (`builtin action:"update"`, restore `restoreBuiltin` fields), multiple live drafts per
   context/dir, normal
   ring/layout/restore/Buffers list/close-buffer lifecycle, and safe restore
   revalidation (no candidate list/secrets persisted). Host renders/edits the

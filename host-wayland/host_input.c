@@ -10628,7 +10628,10 @@ static int host_cursor_desired_kind(Host *h) {
           HostPromptMetaGeom mg;
 
           if (host_code_new_prompt_enter_geom(h, p, &mg) &&
-              host_prompt_meta_enter_hit(&mg, h, h->pointer_x, h->pointer_y))
+              (host_prompt_meta_enter_hit(&mg, h, h->pointer_x,
+                                          h->pointer_y) ||
+               host_prompt_meta_model_hit(&mg, h, h->pointer_x,
+                                          h->pointer_y)))
             return HOST_CURSOR_KIND_POINTER;
           return HOST_CURSOR_KIND_DEFAULT;
         }

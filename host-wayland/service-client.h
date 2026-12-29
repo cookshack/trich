@@ -545,6 +545,9 @@ typedef struct {
   int builtin_initial_prompt;
   char *builtin_agent;
   char *builtin_thinking;
+  char *builtin_provider;
+  char *builtin_model;
+  char *builtin_variant;
   /* Additive processes/top surface payload (kind "processes"). */
   int has_processes;
   ServiceProcesses processes;

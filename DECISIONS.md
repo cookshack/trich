@@ -579,16 +579,22 @@ Search/Dir:
   content or sharing state with another code-new buffer.
 - Bounded draft state (`draft`, `draft_cursor`, selected mount paths
   `mounts`/`mounts_set`, `focus`, `mount_cursor`, `mount_scroll`,
-  `initial_prompt`, per-draft `agent`, `thinking`) lives on the service builtin
-  record via additive `builtin action:"update"` and is persisted in restore v1
-  (`restoreBuiltin` fields). Mount selections are revalidated against live
-  `code-mounts` candidates on restore; no candidate list/secrets are persisted
-  or logged. The draft's pane modeline title is its home-short directory with
-  the robot/agent icon, plus agent/thinking controls on the right (agent opens
-  the agent picker; thinking cycles mid/full/zen and applies on create). The
-  draft prompt and regular Code prompt panels show the model that will be used
-  right-aligned with a Bred-style `↵` enter icon; the icon has a pointer
-  hover cursor and clicking it submits that prompt/draft.
+  `initial_prompt`, per-draft `agent`, `thinking`, `provider`, `model`,
+  `variant`) lives on the service builtin record via additive
+  `builtin action:"update"` and is persisted in restore v1 (`restoreBuiltin`
+  fields). Mount selections are revalidated against live `code-mounts`
+  candidates on restore; no candidate list/secrets are persisted or logged.
+  The draft's pane modeline title is its home-short directory with the
+  robot/agent icon, plus agent/thinking controls on the right (agent opens the
+  agent picker; thinking cycles mid/full/zen and applies on create). The draft
+  prompt and regular Code prompt panels show the model that will be used
+  right-aligned with a Bred-style `↵` enter icon; the icon has a pointer hover
+  cursor and clicking it submits that prompt/draft. Clicking the model label in
+  either prompt opens the Bred-style provider→model→variant picker: for a
+  regular Code prompt it switches that session (preserving the open prompt text
+  across picker submit/cancel), and for a New Code Session draft it updates the
+  draft's stored model/provider/variant (used by create and persisted in
+  restore).
 - `C-g`/Escape never discard the draft or close the buffer; they only cancel
   transient sub-state (e.g. mount focus back to title, active region clear).
   Explicit `C-x k`/`close-buffer` or a successful submit removes that draft.

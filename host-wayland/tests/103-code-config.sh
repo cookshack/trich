@@ -367,4 +367,169 @@ one(lastSessions, /id=ses_created_1 .*agent=planner$/)
 console.log('  code-config/keys/pickers/status/errors/isolation/describe-key assertions PASS')
 NODE
 
+# ---- Prompt model-label click opens picker; prompt preserved; code-new draft model ----
+cat >"$CC_DIR/model-click.txt" <<'EOF'
+focus ses_main
+key Enter
+text keep model prompt
+cursor-probe 672 370
+pointer-enter 300 370
+cursor-probe 300 370
+pointer-enter 672 370
+cursor-probe 672 370
+click-at 672 370
+key Escape
+click-at 672 370
+key Down
+key Enter
+key Enter
+key Down
+key Enter
+key Escape
+EOF
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
+  timeout 30 "$BIN" --socket "$CC_SOCK" --token-file "$CC_TOKEN" --role edit \
+  --exit-after-ready --script "$CC_DIR/model-click.txt" \
+  --ppm "$CC_DIR/model-click.ppm" --width 800 --height 400 \
+  >"$CC_DIR/model-click.out" 2>"$CC_DIR/model-click.err"
+rc=$?
+set -e
+if [ "$rc" -ne 0 ]; then
+  echo "test: 103 model-click host exited $rc" >&2
+  cat "$CC_DIR/model-click.out" "$CC_DIR/model-click.err" >&2 || true
+  exit 1
+fi
+if grep -q 'script_step .*response_ok=0' "$CC_DIR/model-click.out"; then
+  echo "test: 103 model-click rejected a script action" >&2
+  grep 'script_step .*response_ok=0' "$CC_DIR/model-click.out" >&2 || true
+  exit 1
+fi
+node - "$CC_DIR/model-click.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = {}
+let pending = blank()
+function blank() {
+  return { prompts: [], cursors: [], ptr: [], reqs: [], results: [],
+           pickers: [], configs: [] }
+}
+for (const line of lines) {
+  if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_cursor ')) pending.cursors.push(line)
+  else if (line.startsWith('info prompt_pointer ')) pending.ptr.push(line)
+  else if (line.startsWith('info window_request ')) pending.reqs.push(line)
+  else if (line.startsWith('info host_prompt_result ')) pending.results.push(line)
+  else if (line.startsWith('info code_picker ')) pending.pickers.push(line)
+  else if (line.startsWith('info host_code_config ')) pending.configs.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) { steps[Number(m[1])] = { line, ...pending }; pending = blank() }
+  }
+}
+function fail(msg) { console.error('test: 103 model-click ' + msg); process.exit(1) }
+function step(n) { if (!steps[n]) fail('missing step ' + n); return steps[n] }
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-8)))
+}
+one(step(4).cursors, /^info host_cursor kind=pointer .* source=probe /, 'model-label pointer cursor')
+one(step(6).cursors, /^info host_cursor kind=default .* source=probe /, 'header non-model default cursor')
+one(step(8).cursors, /^info host_cursor kind=pointer .* source=probe /, 'model-label hover pointer cursor')
+one(step(9).ptr, /^info prompt_pointer kind=code-prompt action=activate source=pointer row=0 index=-1 count=0 reason=model$/, 'model label click activate')
+one(step(9).reqs, /op=code-config .*fields="action":"list","kind":"models","session":"ses_main","view":"view-1"$/, 'model picker list request')
+one(step(9).pickers, /code-model-picker stage=provider .*current_model=gpt-5 current_provider=openai current_variant=high event=open/, 'model picker current model marked')
+one(step(10).results, /kind=code-model-picker action=cancel ok=1 result=cancel no_mutation=1/, 'model picker Escape cancel')
+one(step(10).prompts, /host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="keep model prompt" event=open/, 'prompt restored after picker cancel')
+one(step(12).pickers, /code-model-picker stage=provider selection=1 count=2 selection_id=anthropic/, 'provider move to anthropic')
+one(step(13).pickers, /code-model-picker stage=model selection=0 count=1 selection_id=claude-sonnet-4/, 'model select claude')
+one(step(15).pickers, /code-model-picker stage=variant selection=1 .*selection_id=high/, 'variant move high')
+one(step(16).reqs, /op=code-config .*fields="action":"model","model":"claude-sonnet-4","provider":"anthropic","variant":"high","session":"ses_main"$/, 'model picker submit request')
+one(step(16).results, /kind=code-model-picker action=submit provider=anthropic model=claude-sonnet-4 variant=high ok=1 response_ok=1/, 'model picker submit result')
+one(step(16).prompts, /host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="keep model prompt" event=open/, 'prompt restored after model submit')
+one(step(17).prompts, /kind=code-prompt .*event=cancel$/, 'restored prompt Escape cancels')
+console.log('  Code prompt model-label pointer/click/restore assertions PASS')
+NODE
+
+cat >"$CC_DIR/model-new.txt" <<'EOF'
+focus ses_main
+key n
+text new model draft
+cursor-probe 672 50
+pointer-enter 300 50
+cursor-probe 300 50
+pointer-enter 672 50
+cursor-probe 672 50
+click-at 672 50
+key Down
+key Enter
+key Enter
+key Down
+key Enter
+key Enter
+EOF
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
+  timeout 30 "$BIN" --socket "$CC_SOCK" --token-file "$CC_TOKEN" --role edit \
+  --exit-after-ready --script "$CC_DIR/model-new.txt" \
+  --ppm "$CC_DIR/model-new.ppm" --width 800 --height 400 \
+  >"$CC_DIR/model-new.out" 2>"$CC_DIR/model-new.err"
+rc=$?
+set -e
+if [ "$rc" -ne 0 ]; then
+  echo "test: 103 model-new host exited $rc" >&2
+  cat "$CC_DIR/model-new.out" "$CC_DIR/model-new.err" >&2 || true
+  exit 1
+fi
+if grep -q 'script_step .*response_ok=0' "$CC_DIR/model-new.out"; then
+  echo "test: 103 model-new rejected a script action" >&2
+  grep 'script_step .*response_ok=0' "$CC_DIR/model-new.out" >&2 || true
+  exit 1
+fi
+node - "$CC_DIR/model-new.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = {}
+let pending = blank()
+function blank() {
+  return { prompts: [], cursors: [], ptr: [], reqs: [], results: [],
+           pickers: [], codeNew: [], metas: [] }
+}
+for (const line of lines) {
+  if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_cursor ')) pending.cursors.push(line)
+  else if (line.startsWith('info prompt_pointer ')) pending.ptr.push(line)
+  else if (line.startsWith('info window_request ')) pending.reqs.push(line)
+  else if (line.startsWith('info host_prompt_result ')) pending.results.push(line)
+  else if (line.startsWith('info code_picker ')) pending.pickers.push(line)
+  else if (line.startsWith('info code_new ')) pending.codeNew.push(line)
+  else if (line.startsWith('info code_new_prompt_meta ')) pending.metas.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) { steps[Number(m[1])] = { line, ...pending }; pending = blank() }
+  }
+}
+function fail(msg) { console.error('test: 103 model-new ' + msg); process.exit(1) }
+function step(n) { if (!steps[n]) fail('missing step ' + n); return steps[n] }
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-8)))
+}
+one(step(4).cursors, /^info host_cursor kind=pointer .* source=probe /, 'code-new model pointer')
+one(step(6).cursors, /^info host_cursor kind=default .* source=probe /, 'code-new non-model default')
+one(step(8).cursors, /^info host_cursor kind=pointer .* source=probe /, 'code-new model hover pointer')
+one(step(9).ptr, /^info prompt_pointer kind=code-new action=activate source=pointer row=0 index=-1 count=0 reason=model$/, 'code-new model click activate')
+one(step(9).codeNew, /^info code_new action=model-picker source=pointer view=view-[0-9]+$/, 'code-new model picker open')
+one(step(9).reqs, /op=code-config .*fields="action":"list","kind":"models","session":"ses_main","view":"view-1"$/, 'code-new model catalog request')
+one(step(9).pickers, /code-model-picker stage=provider selection=0 count=2 selection_id=openai/, 'code-new model provider open')
+one(step(14).reqs, /op=builtin .*fields="action":"update","surface":"code-new","view":"view-[0-9]+","provider":"anthropic","model":"claude-sonnet-4","variant":"high"$/, 'code-new draft model update request')
+one(step(14).codeNew, /^info code_new action=model ok=1 view=view-[0-9]+ provider=anthropic model=claude-sonnet-4 variant=high source=prompt$/, 'code-new draft model update log')
+one(step(14).results, /kind=code-model-picker action=submit provider=anthropic model=claude-sonnet-4 variant=high ok=1 response_ok=1/, 'code-new model submit result')
+one(step(14).prompts, /host_prompt active=1 kind=code-new .*text="new model draft" event=open/, 'code-new draft restored after model submit')
+one(step(14).metas, /^info code_new_prompt_meta model="anthropic\/claude-sonnet-4:high" enter=1 source=render$/, 'code-new prompt meta shows selected model')
+one(step(15).reqs, /op=code-session .*fields="action":"create","title":"new model draft","agent":"planner","model":"claude-sonnet-4","provider":"anthropic","variant":"high"$/, 'code-new create carries draft model')
+one(step(15).results, /kind=code-new action=submit mounts=0 ok=1 response_ok=1 code= no_mutation=0/, 'code-new submit result')
+console.log('  New Code Session draft model pointer/click/submit assertions PASS')
+NODE
+
 echo "test: PASS 103 code agent/model config, keys, pickers, status, isolation under Weston"

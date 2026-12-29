@@ -7068,7 +7068,14 @@ pane only (split siblings keep their own content position):
   the robot/agent icon and agent-picker / thinking-cycle controls on the right.
   The `↵` enter glyph is a click target with a hand/pointer hover cursor in
   both panels; clicking it submits the prompt/steer or New Code Session draft
-  (`prompt_pointer kind=... action=activate ... reason=enter`).
+  (`prompt_pointer kind=... action=activate ... reason=enter`). The model label
+  is also a hand/pointer click target (`reason=model`): it opens the
+  provider→model→variant picker for that Code session or draft. A regular
+  Code prompt/steer is restored with its text/cursor after the picker submits
+  or cancels; a New Code Session draft updates its stored
+  agent/thinking/model state and create request carries the selected
+  provider/model/variant. Command `set code model` works in New Code Session
+  drafts as well as Code sessions.
 - **Padded input row**: the text field is inset inside the pane-width panel
   with Bred-style outer padding (8 logical px horizontal each side, 2 logical
   px vertical inside the input row; narrow panes collapse horizontal padding
@@ -7432,7 +7439,10 @@ model that will be used right-aligned with a Bred-style `↵` enter icon
 (`code_new_prompt_meta` log); regular Code `code-prompt`/`code-steer` prompt
 panels show the same right-aligned model + `↵` in their header
 (`code_prompt_meta` log); the `↵` icon is a pointer-cursor click target that
-submits the prompt (or the draft on New Code Session). The whole visible title/initial-prompt input block uses the shared
+submits the prompt (or the draft on New Code Session), and the model label is
+a pointer-cursor click target opening the model picker for the focused
+session or draft (provider/model/variant stored per draft, persisted in
+restore, and sent on create). The whole visible title/initial-prompt input block uses the shared
 prompt input fill (`prompt_bg`/`host_prompt_panel_input_fill`, not just an
 active-line highlight), matching the other prompt panels; the mount checklist
 stays below it. Each draft is bound to its target directory/`current_dir`, has its

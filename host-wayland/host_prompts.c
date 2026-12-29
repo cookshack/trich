@@ -3291,6 +3291,10 @@ static int host_file_prompt_recent(Host *h, int delta, const char *event) {
 
 static int host_code_picker_submit(Host *h);
 static void host_code_picker_ensure_visible(Host *h);
+static void host_code_picker_done(Host *h, const char *event);
+static const ServiceViewEntry *host_prompt_model_entry(Host *h);
+static int host_prompt_open_model_picker(Host *h, const char *source,
+                                         int from_prompt);
 
 typedef struct {
   const char *kind;
@@ -3830,7 +3834,8 @@ int host_prompt_panel_cursor_hit(Host *h, double lx, double ly) {
   if (!host_prompt_panel_hit_pane(h, lx, ly, &g, &urow, NULL))
     return -1;
   if (host_code_prompt_enter_geom(h, &g, &mg) &&
-      host_prompt_meta_enter_hit(&mg, h, lx, ly))
+      (host_prompt_meta_enter_hit(&mg, h, lx, ly) ||
+       host_prompt_meta_model_hit(&mg, h, lx, ly)))
     return 1;
   if (g.input_rows > 0 && ly * (h->scale > 0 ? h->scale : 1) >= g.input_y0 &&
       ly * (h->scale > 0 ? h->scale : 1) < g.input_y1 &&
@@ -3931,12 +3936,19 @@ int host_prompt_panel_pointer_click(Host *h, double lx, double ly) {
   {
     HostPromptMetaGeom mg;
 
-    if (host_code_prompt_enter_geom(h, &g, &mg) &&
-        host_prompt_meta_enter_hit(&mg, h, lx, ly)) {
-      host_prompt_pointer_log(kind, "activate", prow, -1, 0, "enter");
-      (void)host_prompt_submit(h);
-      h->redraw_needed = 1;
-      return 1;
+    if (host_code_prompt_enter_geom(h, &g, &mg)) {
+      if (host_prompt_meta_enter_hit(&mg, h, lx, ly)) {
+        host_prompt_pointer_log(kind, "activate", prow, -1, 0, "enter");
+        (void)host_prompt_submit(h);
+        h->redraw_needed = 1;
+        return 1;
+      }
+      if (host_prompt_meta_model_hit(&mg, h, lx, ly)) {
+        host_prompt_pointer_log(kind, "activate", prow, -1, 0, "model");
+        (void)host_prompt_open_model_picker(h, "prompt", 1);
+        h->redraw_needed = 1;
+        return 1;
+      }
     }
   }
   if (g.input_rows > 0 && by >= g.input_y0 && by < g.input_y1 &&
@@ -4267,6 +4279,13 @@ static void host_prompt_reset(Host *h) {
   h->code_picker_current_model[0] = '\0';
   h->code_picker_current_provider[0] = '\0';
   h->code_picker_current_variant[0] = '\0';
+  h->code_picker_return_prompt = 0;
+  h->code_picker_return_kind[0] = '\0';
+  h->code_picker_return_target[0] = '\0';
+  h->code_picker_return_view[0] = '\0';
+  h->code_picker_return_session[0] = '\0';
+  h->code_picker_return_text[0] = '\0';
+  h->code_picker_return_cursor = 0;
   host_prompt_mounts_reset(h);
   host_file_prompt_reset(h);
   host_execute_selection_reset(h);
@@ -9555,6 +9574,164 @@ static void host_code_picker_ensure_visible(Host *h) {
     h->code_picker_scroll = 0;
 }
 
+static const ServiceViewEntry *host_prompt_model_entry(Host *h) {
+  const ServiceView *v;
+  const ServiceViewEntry *e = NULL;
+
+  if (!h || !h->svc)
+    return NULL;
+  v = service_client_view(h->svc);
+  if (!v)
+    return NULL;
+  if (h->host_prompt_view[0])
+    e = service_view_find_entry(v, h->host_prompt_view);
+  if (!e && h->host_prompt_session[0]) {
+    int i;
+
+    for (i = 0; i < v->n_entries; i++) {
+      if (v->entries[i].session_id &&
+          strcmp(v->entries[i].session_id, h->host_prompt_session) == 0) {
+        e = &v->entries[i];
+        break;
+      }
+    }
+  }
+  if (!e)
+    e = service_active_entry(v);
+  return e;
+}
+
+static int host_prompt_open_model_picker(Host *h, const char *source,
+                                         int from_prompt) {
+  const ServiceViewEntry *target;
+  char kind[32] = "";
+  char target_buf[512] = "";
+  char view_buf[96] = "";
+  char session_buf[160] = "";
+  char text_buf[2048] = "";
+  size_t cursor = 0;
+  int saved = 0;
+
+  if (!h || !h->svc)
+    return 0;
+  target = host_prompt_model_entry(h);
+  if (!target) {
+    printf("info host_code_config action=list kind=models source=%s ok=0 "
+           "response_ok=0 code=no_session reason=no_session no_mutation=1\n",
+           source ? source : "prompt");
+    fflush(stdout);
+    return 0;
+  }
+  if (from_prompt && h->host_prompt_active &&
+      (strcmp(h->host_prompt_kind, "code-prompt") == 0 ||
+       strcmp(h->host_prompt_kind, "code-steer") == 0)) {
+    snprintf(kind, sizeof(kind), "%s", h->host_prompt_kind);
+    snprintf(target_buf, sizeof(target_buf), "%s", h->host_prompt_target);
+    snprintf(view_buf, sizeof(view_buf), "%s", h->host_prompt_view);
+    snprintf(session_buf, sizeof(session_buf), "%s",
+             h->host_prompt_session);
+    snprintf(text_buf, sizeof(text_buf), "%s", h->host_prompt_text);
+    cursor = h->host_prompt_cursor;
+    saved = 1;
+  }
+  host_code_picker_open_model(h, target, source ? source : "prompt");
+  if (saved && h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "code-model-picker") == 0) {
+    h->code_picker_return_prompt = 1;
+    snprintf(h->code_picker_return_kind,
+             sizeof(h->code_picker_return_kind), "%s", kind);
+    snprintf(h->code_picker_return_target,
+             sizeof(h->code_picker_return_target), "%s", target_buf);
+    snprintf(h->code_picker_return_view,
+             sizeof(h->code_picker_return_view), "%s", view_buf);
+    snprintf(h->code_picker_return_session,
+             sizeof(h->code_picker_return_session), "%s", session_buf);
+    snprintf(h->code_picker_return_text,
+             sizeof(h->code_picker_return_text), "%s", text_buf);
+    h->code_picker_return_cursor = cursor;
+  }
+  return h->host_prompt_active &&
+         strcmp(h->host_prompt_kind, "code-model-picker") == 0;
+}
+
+static void host_code_picker_done(Host *h, const char *event) {
+  int ret;
+  char kind[32] = "";
+  char target[512] = "";
+  char view[96] = "";
+  char session[160] = "";
+  char text[2048] = "";
+  size_t cursor = 0;
+
+  if (!h)
+    return;
+  ret = h->code_picker_return_prompt;
+  if (ret) {
+    snprintf(kind, sizeof(kind), "%s", h->code_picker_return_kind);
+    snprintf(target, sizeof(target), "%s", h->code_picker_return_target);
+    snprintf(view, sizeof(view), "%s", h->code_picker_return_view);
+    snprintf(session, sizeof(session), "%s", h->code_picker_return_session);
+    snprintf(text, sizeof(text), "%s", h->code_picker_return_text);
+    cursor = h->code_picker_return_cursor;
+  }
+  host_prompt_clear(h, event);
+  if (ret && kind[0]) {
+    size_t len;
+
+    host_prompt_open(h, kind, target, view, session, text);
+    len = strlen(h->host_prompt_text);
+    h->host_prompt_cursor = cursor <= len ? cursor : len;
+    if (h->prompt_editor)
+      host_prompt_editor_apply_text(h, h->host_prompt_text,
+                                    h->host_prompt_cursor);
+    h->redraw_needed = 1;
+  }
+}
+
+static int host_code_picker_submit_new_model(Host *h, const char *provider,
+                                             const char *model,
+                                             const char *variant) {
+  const ServiceView *sv;
+  const ServiceViewEntry *ce;
+  const char *code;
+  int ok;
+
+  sv = h && h->svc ? service_client_view(h->svc) : NULL;
+  ce = sv && h->code_picker_view[0]
+           ? service_view_find_entry(sv, h->code_picker_view) : NULL;
+  if (!ce || !host_entry_is_code_new(ce)) {
+    printf("info host_prompt_result kind=code-model-picker action=submit "
+           "provider=%s model=%s variant=%s ok=0 response_ok=0 "
+           "code=model_missing no_mutation=1\n",
+           provider ? provider : "", model ? model : "",
+           variant ? variant : "");
+    fflush(stdout);
+    host_prompt_error_log(h, "model_missing");
+    h->redraw_needed = 1;
+    return 1;
+  }
+  ok = host_code_new_update_model(h, ce, provider, model, variant, "prompt");
+  if (!ok) {
+    code = service_client_last_code(h->svc);
+    printf("info host_prompt_result kind=code-model-picker action=submit "
+           "provider=%s model=%s variant=%s ok=0 response_ok=0 code=%s "
+           "no_mutation=1\n",
+           provider ? provider : "", model ? model : "",
+           variant ? variant : "", code ? code : "error");
+    fflush(stdout);
+    host_prompt_error_log(h, code && code[0] ? code : "model_error");
+    h->redraw_needed = 1;
+    return 1;
+  }
+  printf("info host_prompt_result kind=code-model-picker action=submit "
+         "provider=%s model=%s variant=%s ok=1 response_ok=1 code=\n",
+         provider ? provider : "", model ? model : "",
+         variant ? variant : "");
+  fflush(stdout);
+  host_code_picker_done(h, "submit");
+  return 1;
+}
+
 static int host_code_picker_submit(Host *h) {
   char session[160];
   char provider[HOST_CODE_ID_CAP];
@@ -9619,7 +9796,7 @@ static int host_code_picker_submit(Host *h) {
     printf("info host_prompt_result kind=code-agent-picker action=submit "
            "agent=%s ok=1 response_ok=1 code=\n", model);
     fflush(stdout);
-    host_prompt_clear(h, "submit");
+    host_code_picker_done(h, "submit");
     return 1;
   }
   if (h->code_picker_stage == 0) {
@@ -9689,6 +9866,9 @@ static int host_code_picker_submit(Host *h) {
       h->redraw_needed = 1;
       return 1;
     }
+    if (h->code_picker_code_new)
+      return host_code_picker_submit_new_model(h, h->code_picker_provider,
+                                               model, "");
     ok = host_code_apply_model(h, h->code_picker_provider, model, "", session,
                                "prompt");
     if (!ok) {
@@ -9706,7 +9886,7 @@ static int host_code_picker_submit(Host *h) {
            "provider=%s model=%s variant= ok=1 response_ok=1 code=\n",
            h->code_picker_provider, model);
     fflush(stdout);
-    host_prompt_clear(h, "submit");
+    host_code_picker_done(h, "submit");
     return 1;
   }
   if (h->code_picker_stage == 2) {
@@ -9721,6 +9901,8 @@ static int host_code_picker_submit(Host *h) {
     snprintf(variant, sizeof(variant), "%s",
              h->code_models[h->code_picker_model_index].variants[sel]);
     snprintf(provider, sizeof(provider), "%s", h->code_picker_provider);
+    if (h->code_picker_code_new)
+      return host_code_picker_submit_new_model(h, provider, model, variant);
     ok = host_code_apply_model(h, provider, model, variant, session, "prompt");
     if (!ok) {
       code = service_client_last_code(h->svc);
@@ -9737,7 +9919,7 @@ static int host_code_picker_submit(Host *h) {
            "provider=%s model=%s variant=%s ok=1 response_ok=1 code=\n",
            provider, model, variant);
     fflush(stdout);
-    host_prompt_clear(h, "submit");
+    host_code_picker_done(h, "submit");
     return 1;
   }
   return 1;
@@ -9756,7 +9938,7 @@ static int host_code_picker_key(Host *h, const char *seq) {
            "result=cancel no_mutation=1\n",
            h->host_prompt_kind);
     fflush(stdout);
-    host_prompt_clear(h, "cancel");
+    host_code_picker_done(h, "cancel");
     return 1;
   }
   if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0)
@@ -10531,35 +10713,55 @@ int host_code_new_prompt_pointer_click(Host *h, double lx, double ly,
   e = service_view_find_entry(v, p->view);
   if (!e || !host_entry_is_code_new(e))
     return 0;
-  if (!host_code_new_prompt_enter_geom(h, p, &mg) ||
-      !host_prompt_meta_enter_hit(&mg, h, lx, ly))
+  if (!host_code_new_prompt_enter_geom(h, p, &mg))
     return 0;
-  snprintf(pane_id, sizeof(pane_id), "%s", p->id ? p->id : "");
-  snprintf(view_id, sizeof(view_id), "%s", e->id ? e->id : p->view);
-  active = v->active_pane && pane_id[0] &&
-           strcmp(v->active_pane, pane_id) == 0;
-  if (!active && pane_id[0]) {
-    char esc[256];
-    char fields[384];
+  {
+    int is_enter = host_prompt_meta_enter_hit(&mg, h, lx, ly);
+    int is_model = host_prompt_meta_model_hit(&mg, h, lx, ly);
 
-    if (json_escape_string(pane_id, esc, sizeof(esc)) == 0) {
-      snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", esc);
-      (void)host_send_window_request(h, "focus", fields);
+    if (!is_enter && !is_model)
+      return 0;
+    snprintf(pane_id, sizeof(pane_id), "%s", p->id ? p->id : "");
+    snprintf(view_id, sizeof(view_id), "%s", e->id ? e->id : p->view);
+    active = v->active_pane && pane_id[0] &&
+             strcmp(v->active_pane, pane_id) == 0;
+    if (!active && pane_id[0]) {
+      char esc[256];
+      char fields[384];
+
+      if (json_escape_string(pane_id, esc, sizeof(esc)) == 0) {
+        snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", esc);
+        (void)host_send_window_request(h, "focus", fields);
+      }
     }
-  }
-  host_code_new_sync_ui(h);
-  if (!host_code_new_focused(h) || strcmp(h->code_new_view, view_id) != 0) {
+    host_code_new_sync_ui(h);
+    if (!host_code_new_focused(h) || strcmp(h->code_new_view, view_id) != 0) {
+      h->redraw_needed = 1;
+      return 1;
+    }
+    if (is_model) {
+      const ServiceView *sv = service_client_view(h->svc);
+      const ServiceViewEntry *ae = sv ? service_active_entry(sv) : NULL;
+
+      printf("info prompt_pointer kind=code-new action=activate source=%s "
+             "row=0 index=-1 count=0 reason=model\n", src);
+      printf("info code_new action=model-picker source=%s view=%s\n", src,
+             view_id);
+      fflush(stdout);
+      if (ae && host_entry_is_code_new(ae))
+        host_code_picker_open_model(h, ae, src);
+      h->redraw_needed = 1;
+      return 1;
+    }
+    printf("info prompt_pointer kind=code-new action=activate source=%s row=0 "
+           "index=-1 count=0 reason=enter\n", src);
+    printf("info code_new action=submit source=%s view=%s click=enter\n", src,
+           view_id);
+    fflush(stdout);
+    (void)host_prompt_submit(h);
     h->redraw_needed = 1;
     return 1;
   }
-  printf("info prompt_pointer kind=code-new action=activate source=%s row=0 "
-         "index=-1 count=0 reason=enter\n", src);
-  printf("info code_new action=submit source=%s view=%s click=enter\n", src,
-         view_id);
-  fflush(stdout);
-  (void)host_prompt_submit(h);
-  h->redraw_needed = 1;
-  return 1;
 }
 
 static int host_code_new_mount_selected_saved(const ServiceViewEntry *e,
@@ -10708,6 +10910,9 @@ static void host_code_new_push_state(Host *h, const char *action) {
   char fields[32768];
   char esc_view[256];
   char esc_agent[256];
+  char esc_provider[256];
+  char esc_model[256];
+  char esc_variant[128];
   const char *agent;
   size_t used = 0;
   int i;
@@ -10727,6 +10932,16 @@ static void host_code_new_push_state(Host *h, const char *action) {
                                 : host_code_new_session_agent(h);
   if (json_escape_string(agent, esc_agent, sizeof(esc_agent)) != 0)
     return;
+  if (json_escape_string(h->code_new_provider[0] ? h->code_new_provider
+                                                  : h->code_default_provider,
+                         esc_provider, sizeof(esc_provider)) != 0 ||
+      json_escape_string(h->code_new_model[0] ? h->code_new_model
+                                              : h->code_default_model,
+                         esc_model, sizeof(esc_model)) != 0 ||
+      json_escape_string(h->code_new_variant[0] ? h->code_new_variant
+                                                : h->code_default_variant,
+                         esc_variant, sizeof(esc_variant)) != 0)
+    return;
   used += (size_t)snprintf(fields + used, sizeof(fields) - used,
                            "\"action\":\"update\",\"surface\":\"code-new\","
                            "\"view\":\"%s\",\"draft\":\"%s\","
@@ -10734,7 +10949,8 @@ static void host_code_new_push_state(Host *h, const char *action) {
                            "\"mount_cursor\":%d,\"mount_scroll\":%d,"
                            "\"initial_prompt\":%s,\"mounts_set\":%s,"
                            "\"agent\":\"%s\",\"thinking\":\"%s\","
-                           "\"mounts\":[",
+                           "\"provider\":\"%s\",\"model\":\"%s\","
+                           "\"variant\":\"%s\",\"mounts\":[",
                            esc_view, esc_draft,
                            h->host_prompt_cursor > 2047
                                ? (size_t)2047 : h->host_prompt_cursor,
@@ -10746,7 +10962,8 @@ static void host_code_new_push_state(Host *h, const char *action) {
                            h->host_prompt_mounts_active ? "true" : "false",
                            esc_agent,
                            host_code_new_thinking_name(
-                               h->code_new_thinking_mode));
+                               h->code_new_thinking_mode),
+                           esc_provider, esc_model, esc_variant);
   if (used >= sizeof(fields))
     return;
   if (h->host_prompt_mounts_active) {
@@ -10786,6 +11003,9 @@ static void host_code_new_load_view(Host *h, const ServiceViewEntry *e,
   char draft[2048];
   char current_dir[1024];
   char agent[64];
+  char provider[HOST_CODE_ID_CAP];
+  char model[HOST_CODE_ID_CAP];
+  char variant[64];
   int thinking_mode;
   int default_thinking;
   char saved_paths[HOST_CODE_MOUNTS_CAP][HOST_CODE_MOUNT_PATH_CAP];
@@ -10815,6 +11035,8 @@ static void host_code_new_load_view(Host *h, const ServiceViewEntry *e,
     snprintf(agent, sizeof(agent), "%s", e->builtin_agent);
   else
     snprintf(agent, sizeof(agent), "%s", host_code_new_session_agent(h));
+  host_code_new_entry_model(h, e, provider, sizeof(provider), model,
+                            sizeof(model), variant, sizeof(variant));
   default_thinking = 1;
   thinking_mode = e->builtin_thinking && e->builtin_thinking[0]
                       ? host_code_new_thinking_from_name(e->builtin_thinking)
@@ -10901,6 +11123,9 @@ static void host_code_new_load_view(Host *h, const ServiceViewEntry *e,
   h->host_prompt_mounts_initial_prompt = initial_prompt ? 1 : 0;
   snprintf(h->code_new_agent, sizeof(h->code_new_agent), "%s", agent);
   h->code_new_thinking_mode = thinking_mode;
+  snprintf(h->code_new_provider, sizeof(h->code_new_provider), "%s", provider);
+  snprintf(h->code_new_model, sizeof(h->code_new_model), "%s", model);
+  snprintf(h->code_new_variant, sizeof(h->code_new_variant), "%s", variant);
   h->host_prompt_mounts_focus = focus_mounts ? 1 : 0;
   if (h->host_prompt_mounts_active) {
     h->host_prompt_mounts_cursor =
@@ -10974,6 +11199,9 @@ void host_code_new_sync_ui(Host *h) {
     h->code_new_view[0] = '\0';
     h->code_new_mounts_loaded = 0;
     h->code_new_agent[0] = '\0';
+    h->code_new_provider[0] = '\0';
+    h->code_new_model[0] = '\0';
+    h->code_new_variant[0] = '\0';
     h->code_new_thinking_mode = 0;
     h->host_prompt_kind[0] = '\0';
     h->host_prompt_text[0] = '\0';
@@ -11021,6 +11249,12 @@ static void host_code_new_set_open_state(Host *h, const char *view_id,
   snprintf(h->code_new_agent, sizeof(h->code_new_agent), "%s",
            host_code_new_session_agent(h));
   h->code_new_thinking_mode = 1;
+  snprintf(h->code_new_provider, sizeof(h->code_new_provider), "%s",
+           h->code_default_provider);
+  snprintf(h->code_new_model, sizeof(h->code_new_model), "%s",
+           h->code_default_model);
+  snprintf(h->code_new_variant, sizeof(h->code_new_variant), "%s",
+           h->code_default_variant);
   h->host_prompt_mounts_focus = 0;
   h->host_prompt_mounts_cursor = 0;
   h->host_prompt_mounts_scroll = 0;
@@ -11240,6 +11474,9 @@ static void host_code_new_close_after_submit(Host *h, const char *old_view) {
   h->code_new_view[0] = '\0';
   h->code_new_mounts_loaded = 0;
   h->code_new_agent[0] = '\0';
+  h->code_new_provider[0] = '\0';
+  h->code_new_model[0] = '\0';
+  h->code_new_variant[0] = '\0';
   h->code_new_thinking_mode = 0;
   h->host_prompt_kind[0] = '\0';
   h->host_prompt_text[0] = '\0';
@@ -11272,6 +11509,9 @@ int host_code_new_script_cancel(Host *h) {
   h->code_new_view[0] = '\0';
   h->code_new_mounts_loaded = 0;
   h->code_new_agent[0] = '\0';
+  h->code_new_provider[0] = '\0';
+  h->code_new_model[0] = '\0';
+  h->code_new_variant[0] = '\0';
   h->code_new_thinking_mode = 0;
   h->host_prompt_kind[0] = '\0';
   h->host_prompt_text[0] = '\0';
@@ -11329,7 +11569,7 @@ static int host_code_new_do_submit(Host *h) {
   }
   if (json_escape_string(agent_buf, esc_a, sizeof(esc_a)) != 0)
     return 0;
-  host_code_new_session_extra(h, extra, sizeof(extra));
+  host_code_new_draft_extra(h, extra, sizeof(extra));
   if (initial_text[0])
     host_code_history_add(h, initial_text, 1);
   {
@@ -11510,16 +11750,17 @@ static int host_code_new_cursor_line_col(const char *text, size_t cursor,
   return line;
 }
 
-static void host_code_new_draw_prompt_meta(Host *h, ShmBuffer *b,
-                                           int x0, int x1, int y,
-                                           const HostPalette *pal) {
+static void host_code_new_draw_prompt_meta(Host *h,
+                                           const ServiceViewEntry *e,
+                                           ShmBuffer *b, int x0, int x1,
+                                           int y, const HostPalette *pal) {
   const char *enter = "\xe2\x86\xb5";
   HostPromptMetaGeom mg;
   double baseline;
 
   if (!h || !b || !pal || h->cell_w <= 0.0)
     return;
-  if (!host_code_new_prompt_meta_layout(h, x0, x1, y, &mg))
+  if (!host_code_new_prompt_meta_layout(h, e, x0, x1, y, &mg))
     return;
   baseline = (double)y + (double)h->ascent_px;
   draw_text_run(h, b, mg.model, strlen(mg.model), mg.model_x, baseline,
@@ -11571,7 +11812,7 @@ static void host_code_new_draw_peer(Host *h, ShmBuffer *b,
   p_txt = draft;
   line_start = p_txt;
   if (content_rows > 1) {
-    host_code_new_draw_prompt_meta(h, b, x0, x1, content_y0, pal);
+    host_code_new_draw_prompt_meta(h, e, b, x0, x1, content_y0, pal);
     row = 1;
   }
   while (row < content_rows) {
@@ -11663,7 +11904,11 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
   if (h->line_h <= 0)
     return;
   if (content_rows > 1) {
-    host_code_new_draw_prompt_meta(h, b, x0, x1, content_y0, pal);
+    const ServiceView *v = h->svc ? service_client_view(h->svc) : NULL;
+    const ServiceViewEntry *e = v && p && p->view
+        ? service_view_find_entry(v, p->view) : NULL;
+
+    host_code_new_draw_prompt_meta(h, e, b, x0, x1, content_y0, pal);
     base_row = 1;
   }
   input_y0 = content_y0 + base_row * h->line_h;

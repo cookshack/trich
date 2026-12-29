@@ -1199,8 +1199,8 @@ focus ses_main
 key Enter
 text prompt enter click
 cursor-probe 778 370
-pointer-enter 600 370
-cursor-probe 600 370
+pointer-enter 300 370
+cursor-probe 300 370
 pointer-enter 778 370
 cursor-probe 778 370
 pointer-enter 778 370
