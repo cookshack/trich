@@ -13414,8 +13414,9 @@ int host_pane_focus_top_height(const Host *h) {
  * lines (Bred `.paneWW` / `--clr-text-light` = text_dim) are drawn on interior
  * pane boundaries whenever a pane has a neighboring pane to its right/below,
  * so they separate panes without drawing stray outer lines above the bottom
- * window row or over the Assist sidebar. The focused pane adds its top focus
- * bar and left border. Pane rects are clipped like draw_service_panes: inside
+ * window row or over the Assist sidebar. The focused pane adds only its top
+ * focus bar; the left edge stays clear so separator lines appear only between
+ * panes. Pane rects are clipped like draw_service_panes: inside
  * the content area, below the top echo row and above the bottom row. */
 static void draw_focused_pane_focus_chrome(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
@@ -13518,7 +13519,6 @@ static void draw_focused_pane_focus_chrome(Host *h, ShmBuffer *b) {
         th = y1 - y0;
       if (th > 0)
         buf_fill_color(b, x0, y0, x1, y0 + th, pal->pane_focus_top);
-      buf_fill_color(b, x0, y0, x0 + s, y1, pal->pane_focus_border);
     }
     return;
   }

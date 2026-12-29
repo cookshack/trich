@@ -7,8 +7,9 @@ set -eu
 # 214. Bred `.paneWW` parity: every interior pane boundary draws a thin
 # `pane_divider` line (Bred --clr-text-light = text_dim) whenever there is a
 # neighboring pane to the right/below, in vertical/horizontal splits,
-# focused/unfocused, and under overlays; outer right/bottom edges (including
-# the unused bottom row and Assist sidebar boundary) stay clear. Covered
+# focused/unfocused, and under overlays; the focused pane keeps only its top
+# bar (no blue left outline); outer right/bottom edges (including the unused
+# bottom row and Assist sidebar boundary) stay clear. Covered
 # across dark/light/modern-dark/modern-light plus Assist.
 
 M214_DIR="$TMP/pane-divider-always"
@@ -239,10 +240,12 @@ function checkLines(im, pane, panes, vp, palette, label) {
     expectNotPx(im, Math.floor((xStart + pane.x1) / 2), by + Math.floor(s / 2),
                 color, label + ' no outer bottom line')
   }
-  // Focused pane keeps its top bar and left border; interior separator lines
-  // remain visible alongside them.
-  if (pane.active)
-    expectPx(im, pane.x0, pane.y0, palette.focus, label + ' focus left')
+  // Focused pane keeps its top bar only: no blue left edge below the bar.
+  if (pane.active) {
+    expectPx(im, pane.x0, pane.y0, palette.focus, label + ' focus top')
+    expectNotPx(im, pane.x0, pane.y0 + focusTopH + 5, palette.focus,
+                label + ' no focus left line')
+  }
 }
 function checkEchoLine(im, vp, palette, label) {
   const s = vp.scale
@@ -277,9 +280,9 @@ for (const theme of Object.keys(palettes)) {
       for (const p of panes)
         checkLines(f.im, p, panes, vp, palette, name + ' step ' + stepNo + ' ' + p.id)
       if (layout === 'vertical' && stepNo === 2) {
-        // The focused right pane still keeps the neutral divider line along
-        // the left pane's right edge (at the split boundary), adjacent to the
-        // blue left focus border.
+        // The focused right pane keeps only the neutral divider line along
+        // the left pane's right edge (at the split boundary); there is no
+        // blue left focus border beside it.
         const left = panes.find(p => !p.active)
         const right = panes.find(p => p.active)
         if (!left || !right || left.x1 !== right.x0)

@@ -1325,7 +1325,7 @@ Panes have no tab strips: each non-Dir, non-Top pane renders its own top modelin
   ascenders/descenders clear top/bottom edges and the focus bar); the strip extends over only the blank
   top padding of the first content row, leaving the content row grid
   unchanged. Focus is conveyed by `text_emph` text/icons and the unrelated pane
-  outer focus borders/dividers remain. Visible
+  top focus bar and interior divider lines remain. Visible
   labels carry only the buffer name/title (plus ` [disk]` when that pane's
   editable buffer is modified on disk); a leading service mode-name prefix
   (`Text`, `Dir`, `Code`, `Rich`, `JavaScript`, ...) is stripped so mode names
@@ -2720,8 +2720,8 @@ Execute overlay behaviour and matching (Electron `js/exec.mjs` oracle):
 - Rendering: the execute UI is pane-local like Electron Bred's execute buffer
   (M7-T14 follow-up): it draws and clips strictly inside the active service
   pane's content rectangle (inside the pane rect, below the pane top
-  modeline/Dir header chrome and no tab bar, inside the left divider/focus border, never over the task/status
-  chrome, other split panes or the pane focus border), and sizes its
+  modeline/Dir header chrome and no tab bar, inside the pane's left divider boundary, never over the task/status
+  chrome, other split panes or the pane focus top bar), and sizes its
   header/list/selection scrolling to that
   pane's rows and columns. With no service pane (core mode / legacy local) it
   uses the window content area. The pane-local area mimics Electron Bred's
@@ -2969,7 +2969,7 @@ parity, and token/secret non-leak).
 
 Photorealism/behavior notes: focused Dir rows, Code selected-row state (action chips/metadata; no row-bg highlight), host prompts
 (status fill + top border), execute/session-picker/attention overlays, pane
-focus borders, dividers, split panes, zoom and cursor all use the active
+focus top bar, dividers, split panes, zoom and cursor all use the active
 palette. The shared palette table retains `tab_bg`/`tab_bg_focused`/`tab_text`
 for the todo 124 theme baseline, but the host no longer draws any area tab bar
 (todo 157); Dark diff backgrounds equal the dark background on Solarized so
@@ -2987,8 +2987,9 @@ entries. The top echo/status bar also draws this same
 `prompt_border` accent and hot-yell keeps its red rule behind the text).
 Current-pane emphasis is `pane_focus_top` (height
 `round(0.2 * font_px * scale)`, minimum 1px, clamped to pane) drawn after
-pane-local overlays/prompts so overlays cannot erase it; focused panes also
-keep their `pane_focus_border` left edge above the shared pane lines.
+pane-local overlays/prompts so overlays cannot erase it. Focused panes draw no
+left outline (`pane_focus_border` remains a palette field only); separator
+lines appear only on interior pane boundaries between panes.
 
 Input/flags/commands/script/logs/options:
 

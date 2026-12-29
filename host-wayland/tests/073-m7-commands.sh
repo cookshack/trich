@@ -579,8 +579,8 @@ for (let y = topBarBottom; y < gR.y; y++) {
       fail('right pane tab chrome changed above overlay at ' + x + ',' + y)
   }
 }
-if (!eq(px(s80, gR.x - 1, gR.y + 5), blue))
-  fail('right pane focus border overwritten by execute overlay')
+if (eq(px(s80, gR.x - 1, gR.y + 5), blue))
+  fail('right pane unexpected blue left focus border under execute overlay')
 if (!eq(px(s80, gR.x + gR.w - 10, gR.y + gR.h - 10), overlayBg))
   fail('right pane execute overlay fill missing at bottom-right')
 const rightFill80 = count(s80, overlayBg, gR.x + 2, gR.y + 2, gR.x + gR.w - 2, gR.y + gR.h - 2)
@@ -590,8 +590,8 @@ if (rightFill80 < 20000)
 // the right pane (old overlay area) returns to visible buffer background.
 if (!eq(px(s82, gL.x + gL.w - 10, gL.y + gL.h - 10), overlayBg))
   fail('left pane execute overlay fill missing at bottom-right')
-if (!eq(px(s82, gL.x - 1, gL.y + 5), blue))
-  fail('left pane focus border overwritten by execute overlay')
+if (eq(px(s82, gL.x - 1, gL.y + 5), blue))
+  fail('left pane unexpected blue left focus border under execute overlay')
 const leftFill82 = count(s82, overlayBg, gL.x + 2, gL.y + 2, gL.x + gL.w - 2, gL.y + gL.h - 2)
 if (leftFill82 < 20000)
   fail('left pane execute overlay fill too small: ' + leftFill82)
