@@ -83,6 +83,27 @@ fi
 
 echo "trich-merge-build: rebuilding canonical binaries in $repo"
 
+if ! command -v make >/dev/null 2>&1; then
+  echo "trich-merge-build: make not found; skipped host rebuild" >&2
+  [ "$mode" = "--post-merge" ] && exit 0
+  exit 1
+fi
+
+# Serialize concurrent post-merge rebuilds. Two agents merging close together
+# can otherwise run overlapping make invocations against a changing source
+# tree, producing a binary linked from objects compiled with different Host
+# struct layouts (observed 2026-12-29: blank view / "No view" assist).
+if command -v flock >/dev/null 2>&1; then
+  git_dir=$(git -C "$repo" rev-parse --git-common-dir 2>/dev/null || true)
+  case "$git_dir" in
+    "") git_dir="$repo/.git" ;;
+    /*) ;;
+    *) git_dir="$repo/$git_dir" ;;
+  esac
+  exec 9>"$git_dir/trich-merge-build.lock"
+  flock 9
+fi
+
 # A Makefile-only timestamp change still makes the binaries stale to
 # bin/trich-build --check, but host-wayland's link target does not list its
 # Makefile as a prerequisite, so plain make reports "up to date". Force the
@@ -91,34 +112,46 @@ makefile_newer_than_bin() {
   [ -f "$2" ] && [ "$1" -nt "$2" ]
 }
 
-if makefile_newer_than_bin "$repo/logic-go/Makefile" "$repo/logic-go/.build/trich-service"; then
-  if ! GO="$go_bin" make -C "$repo/logic-go" -B build; then
-    echo "trich-merge-build: logic-go build failed" >&2
+attempt=0
+force=0
+while :; do
+  attempt=$((attempt + 1))
+  before=$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)
+  if [ "$force" = 1 ] ||
+      makefile_newer_than_bin "$repo/logic-go/Makefile" "$repo/logic-go/.build/trich-service"; then
+    if ! GO="$go_bin" make -C "$repo/logic-go" -B build; then
+      echo "trich-merge-build: logic-go build failed" >&2
+      exit 1
+    fi
+  else
+    if ! GO="$go_bin" make -C "$repo/logic-go" build; then
+      echo "trich-merge-build: logic-go build failed" >&2
+      exit 1
+    fi
+  fi
+  if [ "$force" = 1 ] ||
+      makefile_newer_than_bin "$repo/host-wayland/Makefile" "$repo/host-wayland/trich-host"; then
+    if ! make -C "$repo/host-wayland" -B trich-host; then
+      echo "trich-merge-build: host-wayland build failed" >&2
+      exit 1
+    fi
+  else
+    if ! make -C "$repo/host-wayland" trich-host; then
+      echo "trich-merge-build: host-wayland build failed" >&2
+      exit 1
+    fi
+  fi
+  after=$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)
+  if [ -z "$before" ] || [ -z "$after" ] || [ "$before" = "$after" ]; then
+    break
+  fi
+  if [ "$attempt" -ge 4 ]; then
+    echo "trich-merge-build: repository kept moving during build; retry later" >&2
     exit 1
   fi
-else
-  if ! GO="$go_bin" make -C "$repo/logic-go" build; then
-    echo "trich-merge-build: logic-go build failed" >&2
-    exit 1
-  fi
-fi
-
-if ! command -v make >/dev/null 2>&1; then
-  echo "trich-merge-build: make not found; skipped host rebuild" >&2
-  [ "$mode" = "--post-merge" ] && exit 0
-  exit 1
-fi
-if makefile_newer_than_bin "$repo/host-wayland/Makefile" "$repo/host-wayland/trich-host"; then
-  if ! make -C "$repo/host-wayland" -B trich-host; then
-    echo "trich-merge-build: host-wayland build failed" >&2
-    exit 1
-  fi
-else
-  if ! make -C "$repo/host-wayland" trich-host; then
-    echo "trich-merge-build: host-wayland build failed" >&2
-    exit 1
-  fi
-fi
+  echo "trich-merge-build: HEAD moved during build ($before -> $after); forcing clean rebuild" >&2
+  force=1
+done
 
 if command -v node >/dev/null 2>&1 && [ -x "$repo/bin/trich-build" ]; then
   if ! TRICH_BUILD_ROOT="$repo" "$repo/bin/trich-build" --check --quiet; then
