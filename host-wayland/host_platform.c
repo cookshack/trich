@@ -2595,6 +2595,42 @@ int host_send_apply_json(Host *h, const char *event_json) {
 }
 
 
+/* UI/navigation requests under live Code stream churn must not fail or spin
+ * through retries just because unrelated adapter audit events advanced the
+ * global service seq. view-scroll and Code prompt/control ops are targeted by
+ * stable ids and safe to apply against the newest state, so omit base_seq;
+ * other session/view ops keep the optimistic attempt first and immediately
+ * fall back to a window-origin unconditional retry on conflict. File, Dir and
+ * buffer-mutation ops keep the bounded retry loop plus a final fallback. */
+int host_window_op_omit_base_seq(const char *op) {
+  if (!op)
+    return 0;
+  return strcmp(op, "view-scroll") == 0 ||
+         strcmp(op, "builtin") == 0 ||
+         strcmp(op, "code-prompt") == 0 ||
+         strcmp(op, "code-steer") == 0 ||
+         strcmp(op, "code-config") == 0 ||
+         strcmp(op, "code-session") == 0 ||
+         strcmp(op, "code-permission") == 0 ||
+         strcmp(op, "code-question") == 0 ||
+         strcmp(op, "code-interrupt") == 0;
+}
+
+
+static int host_window_op_rebaseable(const char *op) {
+  if (host_window_op_omit_base_seq(op))
+    return 1;
+  return op && (strcmp(op, "code-row") == 0 ||
+                strcmp(op, "focus") == 0 ||
+                strcmp(op, "attention") == 0 ||
+                strcmp(op, "bury") == 0 ||
+                strcmp(op, "pane") == 0 ||
+                strcmp(op, "history") == 0 ||
+                strcmp(op, "open-file") == 0 ||
+                strcmp(op, "open-dir") == 0);
+}
+
+
 int host_send_window_request(Host *h, const char *op,
                                     const char *fields_json) {
   const ServiceView *v;
@@ -2608,6 +2644,9 @@ int host_send_window_request(Host *h, const char *op,
   int old_special_kind;
   char old_special_pane[HOST_SPECIAL_PANE_CAP];
   int attempt;
+  int fallback = 0;
+  int omit_base;
+  int rebaseable;
   int id;
   int i;
   int n;
@@ -2628,7 +2667,12 @@ int host_send_window_request(Host *h, const char *op,
   }
   if (json_escape_string(op, opesc, sizeof(opesc)) != 0)
     return 0;
-  for (attempt = 0; attempt < 8; attempt++) {
+  omit_base = host_window_op_omit_base_seq(op);
+  rebaseable = host_window_op_rebaseable(op);
+  for (attempt = 0; attempt < 9; attempt++) {
+    int unconditional = omit_base || fallback;
+    int sent_base;
+
     v = service_client_view(h->svc);
     pre_n_panes = 0;
     pre_active_pane[0] = '\0';
@@ -2654,18 +2698,33 @@ int host_send_window_request(Host *h, const char *op,
           pre_active_special = host_special_has_pane(h, ap->id);
       }
     }
+    sent_base = unconditional ? -1 : (v ? v->seq : 0);
     id = service_client_next_id(h->svc);
-    if (fields_json && fields_json[0] != '\0') {
+    if (unconditional) {
+      if (fields_json && fields_json[0] != '\0') {
+        n = snprintf(line, sizeof(line),
+                     "{\"v\":1,\"id\":\"w%d\",\"op\":\"%s\",%s,"
+                     "\"source\":\"window\",\"actor\":\"window\"}",
+                     id, opesc, fields_json);
+      }
+      else {
+        n = snprintf(line, sizeof(line),
+                     "{\"v\":1,\"id\":\"w%d\",\"op\":\"%s\","
+                     "\"source\":\"window\",\"actor\":\"window\"}",
+                     id, opesc);
+      }
+    }
+    else if (fields_json && fields_json[0] != '\0') {
       n = snprintf(line, sizeof(line),
                    "{\"v\":1,\"id\":\"w%d\",\"op\":\"%s\",%s,\"base_seq\":%d,"
                    "\"source\":\"window\",\"actor\":\"window\"}",
-                   id, opesc, fields_json, v->seq);
+                   id, opesc, fields_json, sent_base);
     }
     else {
       n = snprintf(line, sizeof(line),
                    "{\"v\":1,\"id\":\"w%d\",\"op\":\"%s\",\"base_seq\":%d,"
                    "\"source\":\"window\",\"actor\":\"window\"}",
-                   id, opesc, v->seq);
+                   id, opesc, sent_base);
     }
     if (n < 0 || (size_t)n >= sizeof(line)) {
       fprintf(stderr, "host: service request too large\n");
@@ -2685,10 +2744,10 @@ int host_send_window_request(Host *h, const char *op,
          strstr(fields_json, "git commit --allow-empty-message") != NULL) ||
         strcmp(op, "shell-input") == 0)
       printf("info window_request id=w%d op=%s base_seq=%d fields=<redacted>\n",
-             id, op, v->seq);
+             id, op, sent_base);
     else
       printf("info window_request id=w%d op=%s base_seq=%d fields=%.220s\n",
-             id, op, v->seq, fields_json ? fields_json : "");
+             id, op, sent_base, fields_json ? fields_json : "");
     fflush(stdout);
     if (host_pump_service(h, HOST_SERVICE_WAIT_MS, 1) != 0)
       return 0;
@@ -2743,6 +2802,29 @@ int host_send_window_request(Host *h, const char *op,
         host_yell_service_error(h, "service", op, code, err);
       }
       return 1;
+    }
+    if (unconditional)
+      return 1;
+    if (rebaseable) {
+      if (!fallback) {
+        fallback = 1;
+        printf("info host_window_conflict_fallback id=w%d op=%s attempt=%d "
+               "new_seq=%d reason=rebaseable\n",
+               id, op, attempt + 1, v ? v->seq : 0);
+        fflush(stdout);
+        continue;
+      }
+      return 1;
+    }
+    if (attempt < 7)
+      continue;
+    if (!fallback) {
+      fallback = 1;
+      printf("info host_window_conflict_fallback id=w%d op=%s attempt=%d "
+             "new_seq=%d reason=retry_exhausted\n",
+             id, op, attempt + 1, v ? v->seq : 0);
+      fflush(stdout);
+      continue;
     }
   }
   return 1;

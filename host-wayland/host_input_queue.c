@@ -282,6 +282,8 @@ static int host_input_format_window(const ServiceView *v, int id,
 
   if (json_escape_string(op, opesc, sizeof(opesc)) != 0)
     return -1;
+  if (host_window_op_omit_base_seq(op))
+    unconditional = 1;
   if (fields_json && fields_json[0] != '\0') {
     if (unconditional)
       n = snprintf(line, cap,
@@ -388,14 +390,17 @@ static int host_input_dispatch(Host *h) {
     fflush(stdout);
   }
   else {
+    int sent_base = o->fallback || host_window_op_omit_base_seq(o->op)
+                        ? -1
+                        : seq;
+
     if (strcmp(o->op, "shell-run") == 0 && o->payload &&
         strstr(o->payload, "git commit --allow-empty-message") != NULL)
       printf("info window_request id=w%d op=%s base_seq=%d fields=<redacted>\n",
-             id, o->op, o->fallback ? -1 : seq);
+             id, o->op, sent_base);
     else
       printf("info window_request id=w%d op=%s base_seq=%d fields=%.220s\n",
-             id, o->op, o->fallback ? -1 : seq,
-             o->payload ? o->payload : "");
+             id, o->op, sent_base, o->payload ? o->payload : "");
     fflush(stdout);
   }
   free(line_dyn);

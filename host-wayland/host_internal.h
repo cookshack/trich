@@ -4007,6 +4007,7 @@ void host_pointer_axis_event_script(Host *h, double vtime,
                                            uint32_t time_raw, uint32_t axis,
                                            wl_fixed_t value);
 int host_scroll_async_active(const Host *h);
+int host_scroll_async_enqueue(Host *h, const char *pane_id, int dy, int dx);
 int host_scroll_async_pump(Host *h);
 int host_scroll_async_wake_needed(const Host *h);
 int host_scroll_async_complete(Host *h);
@@ -4153,6 +4154,7 @@ int host_ensure_xkb_keymap(Host *h);
 extern const struct wl_keyboard_listener keyboard_listener;
 int json_escape_string(const char *src, char *dst, size_t cap);
 int host_send_apply_json(Host *h, const char *event_json);
+int host_window_op_omit_base_seq(const char *op);
 int host_send_window_request(Host *h, const char *op,
                                     const char *fields_json);
 int host_send_window_request_readonly(Host *h, const char *op,

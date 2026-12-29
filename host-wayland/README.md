@@ -1272,9 +1272,11 @@ structured `view` and trigger a redraw. Layout changes send `apply ["resize",
 cols, rows]`; keyboard/pointer paths call the same client event helpers as
 `--send-*` (`apply ["key",...]`, `["type",...]`, `["command","set-point",off]`,
 `["command",...]`), each with `source:"window"`, `actor:"window"` and current
-`base_seq`; a structured conflict response updates the view/redraws without
-retrying or mutating. The host never spawns or stops the logic service: attach
-is a lean local socket+JSON exchange (no cold logic spawn in the window path),
+`base_seq`. Structured conflict responses update the view/redraws without
+mutating; user-facing window requests retry against the refreshed view and
+never silently drop under live Code stream churn (see the input/scroll retry
+policy below and `host_window_conflict_fallback`). The host never spawns or
+stops the logic service: attach is a lean local socket+JSON exchange (no cold logic spawn in the window path),
 and detaching/closing the window leaves the service and context alive.
 
 Headless timing (private headless Weston, `test-headless.sh`, container run):
@@ -4563,7 +4565,8 @@ Interactive event-loop scrolls now use a nonblocking frame-paced pipeline:
 - Responses are completed out-of-line in `host_pump_service`
   (`host_scroll_async_complete`, matched by request id/outstanding sync count)
   with no wait; a `conflict` response requeues the delta for the next dispatch
-  using the refreshed view/`base_seq`. A completed scroll reply that needs no
+  using the refreshed view (normal host `view-scroll` requests omit `base_seq`
+  because unrelated live Code audit events bump the global service seq). A completed scroll reply that needs no
   visual redraw (for example a boundary-clamped `view-scroll` whose visible
   hash is unchanged, or a reply that never updated the view) releases the
   per-frame `scroll_async_frame_sent` gate via
@@ -4578,6 +4581,13 @@ Interactive event-loop scrolls now use a nonblocking frame-paced pipeline:
   (`host_scroll_async_drain`) so base_seq serialization and controller behavior
   stay deterministic. Describe/Buffers/samples/options overlay scroll remains
   local and never enters the service pipeline.
+- Interactive key paging (`Space`/`Backspace`, `C-v`/`A-v`, `Page_Down`/
+  `Page_Up`, `j`/`k`) on non-editable service panes (Code, VC log, listing,
+  output without the footer offset) queues through the same
+  `host_scroll_async_enqueue` frame-paced pipeline in the event loop, so key
+  repeats coalesce and never block input on one service round trip; editable
+  point-follow paging keeps the synchronous `view-scroll` + `set-point` path,
+  and `--script` runs stay deterministic unless `--async-scroll` is set.
 - Interactive fling integration ticks at 8 ms
   (`AXIS_FLING_INTERACTIVE_TICK_MS`, coalesced to visual frames), while script
   fling `scroll-tick`/event-time math keeps the deterministic 16 ms
@@ -4600,6 +4610,20 @@ completed=... wait_ms=... max_wait_ms=... pending=... inflight=...
 conflicts=... frames=...`. `wait_ms` measures dispatch-to-response processing
 per request; `coalesced = batches - requests`; no buffer text or capability
 token enters any log.
+
+Window requests use the same rebase policy under live stream churn:
+`view-scroll`, `builtin`, Code prompt/steer, and Code
+session/permission/question/control ops omit `base_seq` because they target
+stable ids and must not spin on
+unrelated audit events; other session/view ops retry once with a
+window-origin unconditional request on conflict (`info
+host_window_conflict_fallback id=wN op=... attempt=N new_seq=N
+reason=rebaseable`); file/Dir/buffer mutations keep the bounded retry loop plus
+a final unconditional fallback (`reason=retry_exhausted`) so user actions are
+not silently dropped. Unconditional requests log `base_seq=-1` (matching the
+input-pipeline apply fallback). `tests/241-window-churn.sh` covers Space/
+Backspace paging and Code prompt submit during continuous file-watcher seq
+churn with zero view-scroll/code-prompt conflicts.
 
 `test-headless.sh` keeps the M7-T1/M8-T17 sections passing and adds M8-T17S:
 `--async-scroll` queues seven touchpad axis events across three

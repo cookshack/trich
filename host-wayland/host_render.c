@@ -11756,7 +11756,7 @@ int host_scroll_service_pane(Host *h, const ServicePane *p, int delta) {
 }
 
 
-int host_scroll_by(Host *h, int delta) {
+static int host_scroll_by_impl(Host *h, int delta, int allow_async) {
   int lines;
   int max_scroll;
   int before;
@@ -11808,8 +11808,20 @@ int host_scroll_by(Host *h, int delta) {
     if (!v)
       return 0;
     p = service_active_pane(v);
-    if (v->n_panes > 0)
+    if (v->n_panes > 0) {
+      const ServiceViewEntry *sae = p && p->view
+          ? service_view_find_entry(v, p->view) : NULL;
+
+      if (!p || !p->id || !p->id[0])
+        return 0;
+      if (allow_async && host_scroll_async_active(h) &&
+          !(sae && host_entry_is_output(sae) &&
+            host_pane_output_footer_rows(h, p) > 0)) {
+        if (host_scroll_async_enqueue(h, p->id, delta, 0))
+          return 1;
+      }
       return host_scroll_service_pane(h, p, delta);
+    }
     if (h->windowed_on) {
       const ServiceViewEntry *ae = service_active_entry(v);
 
@@ -11848,6 +11860,11 @@ int host_scroll_by(Host *h, int delta) {
     h->scroll_top = max_scroll;
   h->redraw_needed = 1;
   return h->scroll_top != before;
+}
+
+
+int host_scroll_by(Host *h, int delta) {
+  return host_scroll_by_impl(h, delta, 1);
 }
 
 
@@ -12124,7 +12141,7 @@ int host_scroll_page_dir(Host *h, int dir, const char *source,
     page = 1;
   h->axis_pending_dy = 0;
   h->axis_accum_y = 0.0;
-  moved = host_scroll_by(h, dir > 0 ? page : -page);
+  moved = host_scroll_by_impl(h, dir > 0 ? page : -page, !pt.editable);
   log_escape_text(seq ? seq : "", kbuf, sizeof(kbuf));
   printf("info host_scroll action=%s source=%s seq=%s page=%d\n",
          dir > 0 ? "down" : "up", source ? source : "key",

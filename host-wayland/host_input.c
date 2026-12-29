@@ -729,6 +729,16 @@ static void host_scroll_async_queue(Host *h, const char *pane_id, int dy,
 }
 
 
+int host_scroll_async_enqueue(Host *h, const char *pane_id, int dy, int dx) {
+  if (!host_scroll_async_active(h))
+    return 0;
+  if (dy == 0 && dx == 0)
+    return 0;
+  host_scroll_async_queue(h, pane_id, dy, dx);
+  return 1;
+}
+
+
 static int host_scroll_async_dispatch(Host *h) {
   const ServiceView *v;
   const ServicePane *p;
@@ -780,8 +790,8 @@ static int host_scroll_async_dispatch(Host *h) {
   id = service_client_next_id(h->svc);
   n = snprintf(line, sizeof(line),
                "{\"v\":1,\"id\":\"w%d\",\"op\":\"view-scroll\",%s,"
-               "\"base_seq\":%d,\"source\":\"window\",\"actor\":\"window\"}",
-               id, fields, v->seq);
+               "\"source\":\"window\",\"actor\":\"window\"}",
+               id, fields);
   if (n < 0 || (size_t)n >= sizeof(line)) {
     host_scroll_async_queue(h, p->id, dy, dx);
     return -1;
@@ -791,8 +801,8 @@ static int host_scroll_async_dispatch(Host *h) {
     host_scroll_async_queue(h, p->id, dy, dx);
     return -1;
   }
-  printf("info window_request id=w%d op=view-scroll base_seq=%d fields=%.220s\n",
-         id, v->seq, fields);
+  printf("info window_request id=w%d op=view-scroll base_seq=-1 fields=%.220s\n",
+         id, fields);
   batches = h->scroll_async_batches - h->scroll_async_batches_sent;
   if (batches < 1)
     batches = 1;
