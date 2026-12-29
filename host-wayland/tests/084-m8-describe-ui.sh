@@ -286,7 +286,7 @@ if (step(19).focus !== aID || step(19).title !== 'a.txt') fail('focus A for desc
 expectSeqSame(19, 20, 'describe open')
 none(step(20).reqs, /./, 'describe open request')
 one(step(20).prompts, /^info host_prompt active=1 kind=describe-key .*event=open$/, 'describe open log')
-one(step(20).statuses, /Host prompt \[describe-key\]: Describe key: press a key sequence\.\.\./, 'describe open status')
+one(step(20).statuses, /Host prompt \[describe-key\]: press a key sequence\.\.\./, 'describe open status')
 none(step(20).descs, /^info describe_key /, 'describe open no report')
 expectSeqSame(20, 21, 'describe C-x C-b report')
 none(step(21).reqs, /./, 'describe C-x C-b request')

@@ -2019,6 +2019,24 @@ static void test_buffers_filter_key_status(void) {
   CHECK_STR(out, "Buffers", "unfiltered Buffers status");
 }
 
+static void test_describe_key_prompt_status(void) {
+  Host h;
+  char out[256];
+
+  memset(&h, 0, sizeof(h));
+  h.host_prompt_active = 1;
+  snprintf(h.host_prompt_kind, sizeof(h.host_prompt_kind), "%s",
+           "describe-key");
+  host_build_status(&h, out, sizeof(out));
+  CHECK_STR(out, "Describe key: press a key sequence...",
+            "describe-key prompt visible status single label");
+  snprintf(h.host_prompt_text, sizeof(h.host_prompt_text), "%s", "C-x");
+  h.host_prompt_cursor = strlen(h.host_prompt_text);
+  host_build_status(&h, out, sizeof(out));
+  CHECK_STR(out, "Describe key: press a key sequence... C-x",
+            "describe-key prompt captures prefix text");
+}
+
 static void test_message_echo_clear(void) {
   Host h;
   char old[8];
@@ -3731,6 +3749,7 @@ int main(void) {
   test_prompt_panel_geom();
   test_quit_prompt_state_isolation();
   test_buffers_filter_key_status();
+  test_describe_key_prompt_status();
   test_message_echo_clear();
   test_docker_helpers();
   test_apt_helpers();

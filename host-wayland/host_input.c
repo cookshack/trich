@@ -1755,13 +1755,11 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
       strcmp(h->host_prompt_kind, "describe-key") == 0) {
     if (h->host_prompt_text[0])
       snprintf(out, cap,
-               "Host prompt [describe-key]: Describe key: press a key "
-               "sequence... %s",
+               "Host prompt [describe-key]: press a key sequence... %s",
                h->host_prompt_text);
     else
       snprintf(out, cap,
-               "Host prompt [describe-key]: Describe key: press a key "
-               "sequence...");
+               "Host prompt [describe-key]: press a key sequence...");
     return;
   }
   if (h->svc) {
