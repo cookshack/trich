@@ -1,0 +1,42 @@
+# Bred → Trich gap ledger
+
+Audited against Electron Bred (`~/sessions/wt/bred`, non-ext core) and native
+Trich at `4d82303`.
+
+Explicitly **out of scope** for this ledger:
+
+- `ext/*` (including extension manager and individual Bred extensions);
+- VC/Git (`js/vc*.mjs`, Bred VC commands, and Trich VC/Git surfaces).
+
+Status meanings: **missing** = no native equivalent found; **partial** = some
+native support exists but a Bred capability is absent; **decision** = known
+behavior/keymap divergence that needs owner direction rather than an obvious
+port.
+
+| ID | Area | Gap | Bred reference | Trich state | Status |
+| --- | --- | --- | --- | --- | --- |
+| GAP-01 | Browser surface | Web/browser views and commands (`web`, page/link navigation, URL-at-point, reload, browse test). | `js/browse.mjs`, `js/main-browse.mjs`, `js/main-net.mjs` | No browser/webview surface or browser command family in `host_commands.c`; native host is editor/cockpit only. | missing |
+| GAP-02 | Buffer comparison | Side-by-side/diff compare of two buffers (`compare buffers`, goto compare). | `js/compare.mjs` | No `compare buffers` command or Compare mode; search (`match buffers`) and VC diff are separate features. | missing |
+| GAP-03 | Shell/JS interaction | Persistent interactive Shell buffer and JS expression evaluation (`shell`, `shell run`, `js`). | `js/shell.mjs`, `js/exec.mjs` | Native has `shell command in buffer`, run-line/region/code, compile, rerun, editable output, and shell errors, but no persistent interactive shell/REPL and no `js` eval command. | partial |
+| GAP-04 | LSP | LSP completion, signature help, and call hierarchy; LSP diagnostics are ignored by the native client. | `js/lsp.mjs`, `js/main-lsp.mjs` | Native has goto definition/references/workspace symbols and opt-in LSP provider, but no LSP completion/signature/call-hierarchy and diagnostics notifications are ignored (`logic-go/lsp_client.go`). | partial |
+| GAP-05 | Diagnostics UI | Lint panel and first-diagnostic jump/marker. | `js/ed.mjs` (`open lint panel`, `first diagnostic`) | Native has compile/shell-error navigation (`next error`/`previous error`, error row activation) but no lint panel or diagnostic gutter/marker UI. | missing |
+| GAP-06 | Editor commands | Line sorting commands (`sort lines`, `sort buffer lines`). | `js/ed.mjs` | Not present in the native command registry. | missing |
+| GAP-07 | Editor modes | Overwrite mode (`toggle overwrite`) and select-all command. | `js/ed.mjs` | No native `toggle overwrite`/`select all` command found; selection/mark primitives exist. | missing |
+| GAP-08 | Help/lookup | Word lookup (`describe word`) and language listing/help (`lang`, `langs`). | `js/about.mjs`, `js/ed.mjs` | Native has about, describe key/buffer/command, source, syntax status, messages; no dictionary/browser word lookup or `lang`/`langs` views. | missing |
+| GAP-09 | Cut list | Visible cuts/kill list buffer and insert-cut UI. | `js/cut.mjs` (`cuts`, `insert cut`, refresh) | Native has kill ring, yank roll, cut/copy/paste, but no cuts-list buffer. | partial |
+| GAP-10 | Dir actions | Dir shell command on file, open in external/web browser, show in folder, bury/close Dir. | `js/dir-ops.mjs`, `js/dir.mjs` | Native documents these as unbound/local no-op service gaps (`host-wayland/README.md` M7-T5 note); core Dir ops, marks, sort/filter, edit/open/split are present. | partial |
+| GAP-11 | Welcome/startup | Welcome buffer with recent commands/dirs/files/links and theme buttons. | `js/welcome.mjs` | Native has theme commands/options and startup presentation, but no Welcome buffer. | missing |
+| GAP-12 | Windows | Multiple OS windows (`new window`, per-window lifecycle). | `js/main-window-state.mjs`, `js/init-new-window.mjs` | Native host is single-window; launcher/restore/window state exist, no new-window command. | missing |
+| GAP-13 | Collaboration | Peer/collaborative buffer sharing. | `js/main-peer.mjs`, `js/wode-peer.mjs` | No peer/collab protocol or shared-buffer support found in native host/service. | missing |
+| GAP-14 | Keymap divergence | `C-x [` / `C-x ]` map to page backward/forward in Bred but history back/forward in native; `C-x h` maps to select-all in Bred but attention-prev in native. | `js/bred.mjs`, `js/ed.mjs`; `todo/README.md` parking lot | Native tests depend on current history/attention bindings. Needs owner decision on which binding wins or where to move the other action. | decision |
+| GAP-15 | JS evaluation | `evaluate line` evaluates a JS expression via Node in Bred; native has unrelated `run this line`. | `js/bred.mjs`; `todo/README.md` parking lot | Parking-lot item: skip unless explicitly requested; no native evaluator. | decision |
+
+## Notes
+
+- `apt` browser/commands are **not** listed as a gap: native Apt support landed in
+  `M7-T29` (`8fcac70`).
+- `outline` is not listed as a gap: native Outline mode landed at `2f33c51`.
+- GAP-14 is a divergence, not necessarily missing functionality; both behaviors
+  may already exist under other bindings.
+- GAP-06/GAP-07/GAP-08 are small command-parity gaps compared with the larger
+  surface gaps (browser, multi-window, collaboration, LSP diagnostics).
