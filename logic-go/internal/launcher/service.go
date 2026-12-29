@@ -2508,6 +2508,12 @@ func buildHostArgs(cfg *launcherConfig, saved *savedWindow, savedZoom *float64, 
 	if !cfg.legacyView && !hasHostArg(cfg.hostArgs, "--windowed-view") {
 		args = append(args, "--windowed-view")
 	}
+	/* The launcher's normal path uses the compact quiet hot log; verbose
+	 * per-update/per-frame diagnostics are opt-in (--verbose-log or env). */
+	if !cfg.verboseLog && !hasHostArg(cfg.hostArgs, "--quiet-log") &&
+		!hasHostArg(cfg.hostArgs, "--verbose-log") {
+		args = append(args, "--quiet-log")
+	}
 	if !explicit.maximized && saved != nil && saved.maximized {
 		args = append(args, "--maximized")
 	}
@@ -2553,7 +2559,7 @@ func openHostLog(cfg *launcherConfig, stderr io.Writer) *os.File {
 type lockedTee struct {
 	mu  *sync.Mutex
 	out io.Writer
-	log *os.File
+	log io.Writer
 }
 
 func (t *lockedTee) Write(p []byte) (int, error) {
@@ -2566,16 +2572,107 @@ func (t *lockedTee) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func runHost(cfg *launcherConfig, hostArgs []string, stdin io.Reader, stdout, stderr io.Writer, state *launcherState) (int, error) {
-	logFd := openHostLog(cfg, stderr)
-	var logMu sync.Mutex
-	writeLog := func(text string) {
-		if logFd == nil {
+/* hostLogSink bounds a long-running host.log: once it reaches max bytes the
+ * active file rotates to host.log.1 (owned regular 0600 only) and a fresh
+ * host.log continues, so verbose debugging cannot grow without limit. */
+type hostLogSink struct {
+	mu   sync.Mutex
+	path string
+	max  int64
+	f    *os.File
+	size int64
+}
+
+func newHostLogSink(path string, f *os.File, max int64) *hostLogSink {
+	if f == nil {
+		return nil
+	}
+	fi, err := f.Stat()
+	var size int64
+	if err == nil {
+		size = fi.Size()
+	}
+	return &hostLogSink{path: path, max: max, f: f, size: size}
+}
+
+func (s *hostLogSink) Write(p []byte) (int, error) {
+	if s == nil {
+		return len(p), nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.f == nil {
+		return len(p), nil
+	}
+	if s.max > 0 && s.size >= s.max {
+		s.rotateLocked()
+	}
+	if s.f == nil {
+		return len(p), nil
+	}
+	n, _ := s.f.Write(p)
+	s.size += int64(n)
+	return len(p), nil
+}
+
+func (s *hostLogSink) WriteString(text string) {
+	if s == nil {
+		return
+	}
+	_, _ = s.Write([]byte(text))
+}
+
+func (s *hostLogSink) rotateLocked() {
+	old := s.f
+	s.f = nil
+	if old != nil {
+		_ = old.Close()
+	}
+	backup := s.path + ".1"
+	if fi, err := lstatOrNil(backup); err != nil {
+		return
+	} else if fi != nil {
+		if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() || !sameUID(fi) {
 			return
 		}
-		logMu.Lock()
-		_, _ = logFd.WriteString(text)
-		logMu.Unlock()
+		if err := os.Remove(backup); err != nil {
+			return
+		}
+	}
+	if err := os.Rename(s.path, backup); err != nil {
+		return
+	}
+	fd, err := syscall.Open(s.path, syscall.O_WRONLY|syscall.O_CREAT|syscall.O_EXCL|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0o600)
+	if err != nil {
+		return
+	}
+	f := os.NewFile(uintptr(fd), s.path)
+	_ = f.Chmod(0o600)
+	marker := "=== host log rotated at " + time.Now().UTC().Format("2006-01-02T15:04:05.000Z") + " (previous: host.log.1) ===\n"
+	n, _ := f.WriteString(marker)
+	s.f = f
+	s.size = int64(n)
+}
+
+func (s *hostLogSink) Close() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.f != nil {
+		_ = s.f.Close()
+		s.f = nil
+	}
+}
+
+func runHost(cfg *launcherConfig, hostArgs []string, stdin io.Reader, stdout, stderr io.Writer, state *launcherState) (int, error) {
+	logFd := openHostLog(cfg, stderr)
+	logSink := newHostLogSink(cfg.hostLog, logFd, HostLogMaxBytes)
+	writeLog := func(text string) {
+		if logSink != nil {
+			logSink.WriteString(text)
+		}
 	}
 	quoted := []string{}
 	for _, a := range redactArgv(append([]string{cfg.hostBin}, hostArgs...)) {
@@ -2590,13 +2687,11 @@ func runHost(cfg *launcherConfig, hostArgs []string, stdin io.Reader, stdout, st
 	cmd.Env = envSlice(cfg.env)
 	cmd.Stdin = stdin
 	mu := &sync.Mutex{}
-	cmd.Stdout = &lockedTee{mu: mu, out: stdout, log: logFd}
-	cmd.Stderr = &lockedTee{mu: mu, out: stderr, log: logFd}
+	cmd.Stdout = &lockedTee{mu: mu, out: stdout, log: logSink}
+	cmd.Stderr = &lockedTee{mu: mu, out: stderr, log: logSink}
 	if err := cmd.Start(); err != nil {
 		writeLog("host spawn error: " + err.Error() + "\n")
-		if logFd != nil {
-			logFd.Close()
-		}
+		logSink.Close()
 		return 1, cliErr("cannot run host: "+err.Error(), 1)
 	}
 	sigCh := make(chan os.Signal, 4)
@@ -2619,7 +2714,7 @@ func runHost(cfg *launcherConfig, hostArgs []string, stdin io.Reader, stdout, st
 	}()
 	err := cmd.Wait()
 	close(done)
-	if logFd != nil {
+	if logSink != nil {
 		codeText := "-"
 		sigText := "-"
 		if err != nil {
@@ -2637,7 +2732,7 @@ func runHost(cfg *launcherConfig, hostArgs []string, stdin io.Reader, stdout, st
 			codeText = "0"
 		}
 		writeLog("=== host exit code=" + codeText + " signal=" + sigText + " ===\n")
-		logFd.Close()
+		logSink.Close()
 	}
 	if err != nil {
 		var ee *exec.ExitError

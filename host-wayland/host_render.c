@@ -11276,7 +11276,6 @@ void host_log_gutter(const Host *h, const char *surface,
          view ? view : "", lines, number_width, gutter_cols, x0,
          gutter_right, text_x0, top, first_line, scroll_x, active_line,
          focused, bg, fg, border, abg, afg);
-  fflush(stdout);
 }
 
 
@@ -16612,7 +16611,6 @@ static void draw_prompt_panel(Host *h, ShmBuffer *b) {
                h->host_prompt_mounts_cursor, g.under_top,
                h->host_prompt_mounts_focus ? "mounts" : "title",
                h->host_prompt_mounts_truncated);
-        fflush(stdout);
       }
     }
   }
@@ -16659,7 +16657,6 @@ static void draw_prompt_panel(Host *h, ShmBuffer *b) {
            (g.bottom_anchor == 1 ? "pane" : "top"), g.anchor_rows,
            g.icon_name[0] ? g.icon_name : "-",
            title_esc);
-    fflush(stdout);
   }
 }
 
@@ -16718,7 +16715,6 @@ static void draw_goto_line_band(Host *h, ShmBuffer *b) {
            "x=%d y=%d w=%d h=%d content_shift=%d source=render\n",
            g.pane[0] ? g.pane : "-", g.x0, g.y0, g.x1 - g.x0, g.y1 - g.y0,
            h->line_h > 0 ? h->line_h : 1);
-    fflush(stdout);
   }
 }
 
@@ -16824,7 +16820,6 @@ static void draw_confirm_dialog_overlay(Host *h, ShmBuffer *b) {
            g.btn_cancel_x0, g.btn_cancel_y0,
            g.btn_cancel_x1 - g.btn_cancel_x0,
            g.btn_cancel_y1 - g.btn_cancel_y0, g.btn_font_px);
-    fflush(stdout);
     if (host_quit_kind(h->host_prompt_kind))
       printf("info host_prompt_dialog_list active=1 kind=%s items=%d shown=%d "
              "list_lines=%d truncated=%d selected=%s selection=%d\n",
@@ -16832,7 +16827,6 @@ static void draw_confirm_dialog_overlay(Host *h, ShmBuffer *b) {
              h->host_quit_list_shown, g.list_count,
              h->host_quit_list_total > h->host_quit_list_shown ? 1 : 0,
              selname, sel);
-    fflush(stdout);
   }
 }
 
@@ -16852,7 +16846,6 @@ void host_ui_text_log(Host *h, const char *kind, const char *text) {
   snprintf(h->host_ui_text_log_key, sizeof(h->host_ui_text_log_key), "%s",
            key);
   printf("info host_ui_text kind=%s text=\"%s\" source=render\n", kbuf, esc);
-  fflush(stdout);
 }
 
 
@@ -18069,7 +18062,6 @@ static void host_log_modeline_line(const char *surface,
            "close_h=0 close_visible=0 modeline_rows=0 content_rows=0 body_rows=0 "
            "clear_icon=0 focused=%d source=modeline\n",
            surface ? surface : "", pane && pane[0] ? pane : "-", focused);
-    fflush(stdout);
     return;
   }
   printf("info host_modeline surface=%s pane=%s view=\"%s\" mode_key=%s "
@@ -18096,7 +18088,6 @@ static void host_log_modeline_line(const char *surface,
          g ? g->close_y : 0, g ? g->close_w : 0, g ? g->close_h : 0,
          close_visible,
          modeline_rows, content_rows, body_rows, clear_icon, focused);
-  fflush(stdout);
 }
 
 
@@ -18389,7 +18380,6 @@ static void host_log_column_indicators(Host *h) {
         host_log_column_indicator_line(h, "service", p->id ? p->id : "",
                                        view, &g);
       }
-      fflush(stdout);
       return;
     }
     if (v && v->n_panes == 0 && v->has_buffer) {
@@ -18399,11 +18389,9 @@ static void host_log_column_indicators(Host *h) {
       (void)host_column_indicator_local_geom(h, W, &g);
       host_log_column_indicator_line(h, "service", "",
                                      v->buffer_name ? v->buffer_name : "", &g);
-      fflush(stdout);
       return;
     }
     host_log_column_indicator_line(h, "service", "", "", NULL);
-    fflush(stdout);
     return;
   }
   if (h->core && slice_current_index(h->core) >= 0) {
@@ -18414,7 +18402,6 @@ static void host_log_column_indicators(Host *h) {
     (void)host_column_indicator_local_geom(h, W, &g);
     host_log_column_indicator_line(h, "core", "", name ? name : "", &g);
   }
-  fflush(stdout);
 }
 
 
@@ -18531,7 +18518,6 @@ static void host_log_output_footers(Host *h) {
            have_ml ? ml.busy_w : 0,
            have_ml ? ml.busy_h : 0,
            have_ml ? ml.busy_cols : 0);
-    fflush(stdout);
   }
 }
 
@@ -19182,7 +19168,6 @@ static void host_disk_popup_log_event(const Host *h, const char *event,
   if (reason)
     printf(" reason=%s", reason);
   printf(" source=render\n");
-  fflush(stdout);
 }
 
 void host_disk_popup_log_sync(Host *h) {
@@ -19486,7 +19471,6 @@ void host_context_menu_draw(Host *h, ShmBuffer *b) {
            pal->overlay_border.g, pal->overlay_border.b,
            pal->overlay_selected_bg.r, pal->overlay_selected_bg.g,
            pal->overlay_selected_bg.b);
-    fflush(stdout);
   }
 }
 
@@ -19576,7 +19560,6 @@ static void host_log_modified_indicators(Host *h) {
            "status_icon=0 focused=1\n",
            namebuf, have, modified, modified ? "save" : "blank");
   }
-  fflush(stdout);
 }
 
 
@@ -20616,7 +20599,6 @@ static void host_log_code_tokens(Host *h) {
            e->id ? e->id : "", e->session_id ? e->session_id : "",
            (long long)e->last_tokens, (long long)e->context_limit, text);
   }
-  fflush(stdout);
 }
 
 static void host_log_hover_tooltip(Host *h, int width, int height) {
@@ -20639,7 +20621,6 @@ static void host_log_hover_tooltip(Host *h, int width, int height) {
              g.font_px, h->scale > 0 ? h->scale : 1);
       snprintf(h->host_tooltip_log_text, sizeof(h->host_tooltip_log_text),
                "%s", g.text);
-      fflush(stdout);
     }
   }
   else if (h->host_tooltip_log_text[0]) {
@@ -20648,7 +20629,6 @@ static void host_log_hover_tooltip(Host *h, int width, int height) {
            "border=0 pad=0 font_px=0 scale=%d source=hover\n",
            h->scale > 0 ? h->scale : 1);
     h->host_tooltip_log_text[0] = '\0';
-    fflush(stdout);
   }
 }
 
@@ -21031,7 +21011,6 @@ void render_buffer(Host *h, ShmBuffer *b) {
     printf("info service_render missing=%d payload=%zu ms=%.3f\n",
            h->window_missing_rows, h->window_render_payload,
            now_ms() - render_t0);
-    fflush(stdout);
   }
   host_syntax_pass_end(h);
   if (cb == &h->canvas) {

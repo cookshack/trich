@@ -130,6 +130,46 @@ func TestParseArgsModesAndValidation(t *testing.T) {
 	if o, err := parseArgs([]string{"--windowed-view"}, map[string]string{"TRICH_LEGACY_VIEW": "1"}); err != nil || o.legacyView {
 		t.Fatalf("windowed explicit overrides env: %v %+v", err, o)
 	}
+	if o, err := parseArgs([]string{"--verbose-log"}, env); err != nil || !o.verboseLog || hasHostArg(o.hostArgs, "--verbose-log") {
+		t.Fatalf("verbose-log flag: %v %+v", err, o)
+	}
+	if o, err := parseArgs(nil, map[string]string{"TRICH_HOST_VERBOSE_LOG": "1"}); err != nil || !o.verboseLog {
+		t.Fatalf("verbose-log env: %v %+v", err, o)
+	}
+}
+
+func TestHostLogSinkRotation(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "host.log")
+	fd, err := syscall.Open(path, syscall.O_WRONLY|syscall.O_CREAT|syscall.O_EXCL|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := os.NewFile(uintptr(fd), path)
+	sink := newHostLogSink(path, f, 32)
+	if sink == nil {
+		t.Fatal("nil sink")
+	}
+	sink.WriteString("0123456789abcdef\n")
+	sink.WriteString("second-line-1234567890\n")
+	sink.WriteString("third\n")
+	sink.Close()
+	active, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup, err := os.ReadFile(path + ".1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(backup), "second-line-1234567890") ||
+		!strings.Contains(string(active), "third") {
+		t.Fatalf("rotation contents: active=%q backup=%q", active, backup)
+	}
+	fi, err := os.Lstat(path)
+	if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("rotated active log mode: %v %v", fi, err)
+	}
 }
 
 func TestURLValidationAndRedaction(t *testing.T) {
@@ -691,6 +731,15 @@ func TestServiceArgsHostArgsAndStaleness(t *testing.T) {
 			t.Fatalf("host args missing %q: %v", needle, ha)
 		}
 	}
+	if !hasHostArg(ha, "--quiet-log") {
+		t.Fatalf("default host args missing quiet log: %v", ha)
+	}
+	cfg.verboseLog = true
+	ha = buildHostArgs(cfg, saved, &zoom, &bridge)
+	if hasHostArg(ha, "--quiet-log") {
+		t.Fatalf("verbose-log host args still quiet: %v", ha)
+	}
+	cfg.verboseLog = false
 	cfg.hostArgs = []string{"--width", "640", "--size", "14", "--fullscreen", "--windowed-view"}
 	cfg.legacyView = false
 	ha = buildHostArgs(cfg, saved, &zoom, nil)

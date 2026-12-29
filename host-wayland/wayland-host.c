@@ -769,7 +769,8 @@ static void host_log_service_view(Host *h) {
       }
     }
   }
-  fflush(stdout);
+  /* Flushed once per event-loop iteration (or by explicit startup/script/
+   * error paths); avoid a flush syscall for every verbose view snapshot. */
 }
 
 
@@ -5460,6 +5461,8 @@ static int event_loop(Host *h) {
       return -1;
     if (redraw_if_needed(h) != 0)
       return -1;
+    if (!h->opt.quiet_log)
+      fflush(stdout);
     if (h->svc) {
       const ServiceView *v = service_client_view(h->svc);
 
@@ -6005,7 +6008,12 @@ static int init_core(Host *h) {
 int main(int argc, char **argv) {
   Host *h;
   int exit_code = 0;
+  static char logbuf[1 << 20];
 
+  /* Hot verbose logging formats many small lines per render/update. Keep
+   * stdout block-buffered in a large buffer and flush once per event-loop
+   * iteration instead of flushing every log line. */
+  setvbuf(stdout, logbuf, _IOFBF, sizeof(logbuf));
   signal(SIGPIPE, SIG_IGN);
   {
     struct sigaction sa;

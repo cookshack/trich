@@ -56,6 +56,7 @@ const (
 	ClipboardTextMaxBytes   = 256 * 1024
 	GlobalWarningCode       = "global_store_invalid"
 	GlobalInitWarningCode   = "global_init_invalid"
+	HostLogMaxBytes         = 32 * 1024 * 1024
 )
 
 var profileConfigOptionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
@@ -138,6 +139,7 @@ type parsedArgs struct {
 	service       parsedService
 	hostArgs      []string
 	legacyView    bool
+	verboseLog    bool
 	help          bool
 	version       bool
 }
@@ -188,6 +190,7 @@ type launcherConfig struct {
 	service         launcherServiceOpts
 	serviceExpl     launcherServiceExplicit
 	legacyView      bool
+	verboseLog      bool
 	hostArgs        []string
 	globalLayer     *launchGlobalLayer
 	globalInitLayer *globalInitEvaluation
@@ -344,6 +347,10 @@ host options forwarded to trich-host (socket/token/role are set by launcher):
                            to legacy v1 if the service does not negotiate it)
   --legacy-view            use legacy v1 full views instead (debugging/tests;
                            also TRICH_LEGACY_VIEW=1)
+  --verbose-log            keep the host's full per-update/per-frame verbose
+                           host.log diagnostics (default is the compact quiet
+                           hot path; host.log rotates at 32 MiB; also
+                           TRICH_HOST_VERBOSE_LOG=1)
   --text STRING --font FAMILY --primary-text TEXT
   --ppm PATH --ppm-final --ppm-step-dir DIR
   --exit-after-seq N --exit-after-ms N --exit-on-external-update
@@ -1068,6 +1075,10 @@ func parseArgs(argv []string, env map[string]string) (*parsedArgs, error) {
 			opts.legacyView = true
 			continue
 		}
+		if arg == "--verbose-log" {
+			opts.verboseLog = true
+			continue
+		}
 		if arg == "--theme" {
 			if i+1 >= len(argv) {
 				return nil, cliErr("missing value for --theme (want dark|light or a named palette)", 2)
@@ -1155,6 +1166,9 @@ func parseArgs(argv []string, env map[string]string) (*parsedArgs, error) {
 	if !opts.legacyView && !hasWindowed && (env["TRICH_LEGACY_VIEW"] == "1" || env["TRICH_LEGACY_VIEW"] == "true") {
 		opts.legacyView = true
 	}
+	if env["TRICH_HOST_VERBOSE_LOG"] == "1" || env["TRICH_HOST_VERBOSE_LOG"] == "true" {
+		opts.verboseLog = true
+	}
 	return opts, nil
 }
 
@@ -1222,6 +1236,7 @@ func resolveLauncherConfig(opts *parsedArgs, env map[string]string, exe string) 
 		follow:         opts.follow,
 		json:           opts.json,
 		legacyView:     opts.legacyView,
+		verboseLog:     opts.verboseLog,
 		hostArgs:       append([]string{}, opts.hostArgs...),
 		env:            env,
 		repoRoot:       repoRoot,
