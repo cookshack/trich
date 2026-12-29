@@ -1637,6 +1637,19 @@ async function main() {
           storeAttached.external.buffer_id === 'buf-old',
           'store-backed reopen ensure/mounts mismatch: ' +
           JSON.stringify(storeEnsureAfter.slice(-1)).slice(0, 500))
+        const dirList = await histSvc.request('code-session', {
+          action: 'list', dir: Fs.realpathSync(sub),
+        })
+        check(dirList.ok === true && dirList.dir === Fs.realpathSync(sub) &&
+          dirList.sessions.length >= 1 &&
+          dirList.sessions.every(x => x.work === Fs.realpathSync(sub)) &&
+          dirList.sessions.some(x => x.id === 'ses_store_old'),
+          'per-dir session list filter mismatch: ' + JSON.stringify(dirList).slice(0, 500))
+        const errDir = await histSvc.request('code-session', {
+          action: 'list', dir: '',
+        })
+        check(errDir.ok === false && errDir.code === 'invalid_request',
+          'invalid list dir accepted')
         console.log('per-buffer-container-check: PASS closed session history list/browser-domain/reopen/close/delete + sqlite backfill/reopen')
       }
       finally {

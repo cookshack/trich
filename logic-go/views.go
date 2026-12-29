@@ -85,6 +85,8 @@ type builtinSurfaceSpec struct {
 	// Multi allows more than one live instance (unique view ID per draft)
 	// instead of the singleton per-surface reuse map.
 	Multi bool
+	// ByDir keys instances by normalized current directory (Code Sessions).
+	ByDir bool
 }
 
 var builtinSurfaceOrder = []string{
@@ -118,7 +120,7 @@ var builtinSurfaceSpecs = map[string]builtinSurfaceSpec{
 	builtinSurfaceVC:               {Surface: builtinSurfaceVC, Title: "VC", RestorePolicy: builtinRestoreCleared},
 	builtinSurfaceSearch:           {Surface: builtinSurfaceSearch, Title: "Search", RestorePolicy: builtinRestoreCleared},
 	builtinSurfaceTestBuf:          {Surface: builtinSurfaceTestBuf, Title: "Test Buf", RestorePolicy: builtinRestoreIdentity},
-	builtinSurfaceCodeSessions:     {Surface: builtinSurfaceCodeSessions, Title: "Code Sessions", RestorePolicy: builtinRestoreIdentity},
+	builtinSurfaceCodeSessions:     {Surface: builtinSurfaceCodeSessions, Title: "Code Sessions", RestorePolicy: builtinRestoreIdentity, ByDir: true},
 	builtinSurfaceCodeNew:          {Surface: builtinSurfaceCodeNew, Title: "New Code Session", RestorePolicy: builtinRestoreIdentity, Multi: true},
 	builtinSurfaceAttention:        {Surface: builtinSurfaceAttention, Title: "Attention", RestorePolicy: builtinRestoreIdentity},
 }
@@ -147,6 +149,8 @@ type builtinViewState struct {
 	Cursor        int    `json:"cursor"`
 	Selected      string `json:"selected,omitempty"`
 	LineCount     int    `json:"line_count,omitempty"`
+	// ByDir builtin surface instance key (Code Sessions current directory).
+	Dir string `json:"dir,omitempty"`
 	// Additive New Code Session draft state (surface code-new only). Safe
 	// bounded title/initial-prompt draft, selected mount paths (revalidated
 	// against live code-mounts on restore), title/mount focus + cursor/scroll
@@ -636,6 +640,7 @@ type domainSession struct {
 	View         string `json:"view"`
 	AdapterID    string `json:"adapter_id,omitempty"`
 	BufferID     string `json:"buffer_id,omitempty"`
+	Work         string `json:"work,omitempty"`
 	Closed       bool   `json:"closed,omitempty"`
 	CreatedAt    int64  `json:"created_at,omitempty"`
 	UpdatedAt    int64  `json:"updated_at,omitempty"`
@@ -764,6 +769,7 @@ type viewManager struct {
 	byMarkdownPath   map[string]*serviceViewRec
 	byBuiltin        map[string]*serviceViewRec
 	byCodeNew        map[string]*serviceViewRec
+	byCodeSessions   map[string]*serviceViewRec
 	// root/activePane/focus are the single live area layout. tabs always holds
 	// exactly one implicit layout record at index 0 for canonical restore/wire
 	// compatibility; there is no user-visible multi-tab behavior.
@@ -801,6 +807,7 @@ func newViewManager() *viewManager {
 		byMarkdownPath:   make(map[string]*serviceViewRec),
 		byBuiltin:        make(map[string]*serviceViewRec),
 		byCodeNew:        make(map[string]*serviceViewRec),
+		byCodeSessions:   make(map[string]*serviceViewRec),
 		root:             root,
 		activePane:       p.ID,
 		activeTab:        0,
@@ -1233,6 +1240,9 @@ func (vm *viewManager) builtinView(surface string) *serviceViewRec {
 	if vm.byBuiltin == nil {
 		vm.byBuiltin = make(map[string]*serviceViewRec)
 	}
+	if spec.ByDir {
+		return nil
+	}
 	if spec.Multi {
 		if vm.byCodeNew == nil {
 			vm.byCodeNew = make(map[string]*serviceViewRec)
@@ -1245,6 +1255,40 @@ func (vm *viewManager) builtinView(surface string) *serviceViewRec {
 	rec := vm.newView(viewKindBuiltin, spec.Surface, spec.Title)
 	rec.Builtin = newBuiltinViewState(spec.Surface)
 	vm.byBuiltin[spec.Surface] = rec
+	return rec
+}
+
+// codeSessionsViewByDir returns the live Code Sessions view for dir, if any.
+func (vm *viewManager) codeSessionsViewByDir(dir string) *serviceViewRec {
+	if vm == nil || dir == "" {
+		return nil
+	}
+	rec := vm.byCodeSessions[dir]
+	if rec != nil && vm.byID[rec.ID] == rec && rec.Kind == viewKindBuiltin &&
+		rec.Builtin != nil && rec.Builtin.Dir == dir {
+		return rec
+	}
+	return nil
+}
+
+// builtinViewByDir creates a fresh keyed builtin view for dir (Code Sessions).
+func (vm *viewManager) builtinViewByDir(surface, dir, title string) *serviceViewRec {
+	if vm == nil || dir == "" {
+		return nil
+	}
+	spec, ok := normalizeBuiltinSurface(surface)
+	if !ok || !spec.ByDir {
+		return nil
+	}
+	if vm.byCodeSessions == nil {
+		vm.byCodeSessions = make(map[string]*serviceViewRec)
+	}
+	vm.ensureRing()
+	rec := vm.newView(viewKindBuiltin, spec.Surface, title)
+	rec.Builtin = newBuiltinViewState(spec.Surface)
+	rec.Builtin.Dir = dir
+	rec.currentDir = dir
+	vm.byCodeSessions[dir] = rec
 	return rec
 }
 
@@ -1286,6 +1330,11 @@ func (vm *viewManager) removeBuiltinRecord(rec *serviceViewRec) {
 	for id, r := range vm.byCodeNew {
 		if r == nil || r.ID == rec.ID || id == rec.ID {
 			delete(vm.byCodeNew, id)
+		}
+	}
+	for dir, r := range vm.byCodeSessions {
+		if r == nil || r.ID == rec.ID {
+			delete(vm.byCodeSessions, dir)
 		}
 	}
 	vm.ringRemove(rec.ID)
@@ -3020,6 +3069,29 @@ func (vm *viewManager) trimExternalCaches(keepID string, maxRows int) {
 	}
 }
 
+func liveWorkDir(s *contextService, rec *serviceViewRec, ext *externalViewState) string {
+	if ext != nil && strings.TrimSpace(ext.bufferWork) != "" {
+		if abs, ok := absCwdForAttempt(s.legacyBaseCwd(), ext.bufferWork); ok {
+			return abs
+		}
+		return ext.bufferWork
+	}
+	if rec != nil {
+		if raw := s.viewCurrentDirAttempt(rec); raw != "" {
+			if abs, ok := absCwdForAttempt(s.legacyBaseCwd(), raw); ok {
+				return abs
+			}
+			return raw
+		}
+	}
+	if base := s.legacyBaseCwd(); base != "" {
+		if abs, ok := absCwdForAttempt("", base); ok {
+			return abs
+		}
+	}
+	return ""
+}
+
 func (s *contextService) buildDomain() ServiceDomain {
 	ws := s.workspaceID
 	if ws == "" {
@@ -3044,7 +3116,7 @@ func (s *contextService) buildDomain() ServiceDomain {
 	if s.vm == nil {
 		return dom
 	}
-	previews := s.vm.byBuiltin != nil && s.vm.byBuiltin[builtinSurfaceCodeSessions] != nil
+	previews := len(s.vm.byCodeSessions) > 0
 	seenEdit := make(map[int]bool)
 	for _, rec := range s.vm.views {
 		switch rec.Kind {
@@ -3083,6 +3155,7 @@ func (s *contextService) buildDomain() ServiceDomain {
 					Status:       ext.Status,
 					PromptActive: ext.Prompt.Active, View: rec.ID,
 					AdapterID: adapterID, BufferID: ext.BufferID,
+					Work: liveWorkDir(s, rec, ext),
 				})
 			}
 		}
@@ -3116,6 +3189,7 @@ func (s *contextService) buildDomain() ServiceDomain {
 				Title: ce.Title, FirstMessage: ce.FirstMessage,
 				LastMessage: ce.LastMessage, Status: status,
 				View: "", AdapterID: ce.AdapterID, BufferID: ce.BufferID,
+				Work:   ce.Work,
 				Closed: true, CreatedAt: ce.CreatedAt, UpdatedAt: ce.UpdatedAt,
 			})
 		}

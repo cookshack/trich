@@ -8343,7 +8343,8 @@ const ServiceViewEntry *host_special_builtin_entry(const Host *h, int kind) {
   v = service_client_view(h->svc);
   if (!v)
     return NULL;
-  if (kind == HOST_SPECIAL_VIEW_CODE_NEW) {
+  if (kind == HOST_SPECIAL_VIEW_CODE_NEW ||
+      kind == HOST_SPECIAL_VIEW_CODE_SESSIONS) {
     const ServiceViewEntry *ae = service_active_entry(v);
 
     if (ae && host_builtin_entry_kind(ae) == kind)
@@ -12295,6 +12296,28 @@ static int host_code_sessions_depth(const ServiceView *v,
   return depth > 4 ? 4 : depth;
 }
 
+static int host_code_sessions_dir_match(Host *h, const ServiceSession *s) {
+  const ServiceViewEntry *ce;
+  char dir[4096];
+  char wraw[4096];
+  char dabs[4096];
+  char wabs[4096];
+
+  if (!h || !h->svc || !s || !s->work || !s->work[0])
+    return 0;
+  ce = host_special_builtin_entry(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
+  if (!ce)
+    return 1;
+  dir[0] = '\0';
+  if (!host_entry_current_dir(h, ce, dir, sizeof(dir)) || !dir[0])
+    return 1;
+  snprintf(wraw, sizeof(wraw), "%s", s->work);
+  if (host_current_dir_abs(h, dir, dabs, sizeof(dabs)) == 0 &&
+      host_current_dir_abs(h, wraw, wabs, sizeof(wabs)) == 0)
+    return strcmp(dabs, wabs) == 0;
+  return strcmp(dir, wraw) == 0;
+}
+
 static int host_code_sessions_collect_one(Host *h, const ServiceView *v,
                                           const ServiceSession *s,
                                           const char *active_sid,
@@ -12309,6 +12332,8 @@ static int host_code_sessions_collect_one(Host *h, const ServiceView *v,
   if (!h->code_sessions.show_closed && s->closed)
     return 0;
   if (!h->code_sessions.show_subagents && !is_root)
+    return 0;
+  if (!host_code_sessions_dir_match(h, s))
     return 0;
   memset(&row, 0, sizeof(row));
   host_buffers_copy_safe(row.id, sizeof(row.id), s->id);
@@ -12475,6 +12500,42 @@ void host_code_sessions_log_status(Host *h, const char *source) {
   fflush(stdout);
 }
 
+static int host_code_sessions_existing_for_current_dir(Host *h) {
+  const ServiceView *v;
+  const ServiceViewEntry *ae;
+  char raw[4096];
+  char abs[4096];
+  int i;
+
+  if (!h || !h->svc)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v)
+    return 0;
+  ae = service_active_entry(v);
+  raw[0] = abs[0] = '\0';
+  if (!ae || !host_entry_current_dir(h, ae, raw, sizeof(raw)) || !raw[0])
+    return 0;
+  if (host_current_dir_abs(h, raw, abs, sizeof(abs)) != 0 || !abs[0])
+    return 0;
+  for (i = 0; i < v->n_entries; i++) {
+    const ServiceViewEntry *e = &v->entries[i];
+    char edir[4096];
+    char eabs[4096];
+
+    if (!e || !e->has_builtin || !e->builtin_surface ||
+        strcmp(e->builtin_surface, "code-sessions") != 0)
+      continue;
+    edir[0] = '\0';
+    if (!host_entry_current_dir(h, e, edir, sizeof(edir)) || !edir[0])
+      continue;
+    if (host_current_dir_abs(h, edir, eabs, sizeof(eabs)) == 0 &&
+        strcmp(abs, eabs) == 0)
+      return 1;
+  }
+  return 0;
+}
+
 int host_code_sessions_open(Host *h, const char *source) {
   const ServiceView *v;
   const ServicePane *p;
@@ -12492,7 +12553,7 @@ int host_code_sessions_open(Host *h, const char *source) {
   p = service_active_pane(v);
   if (!p || !p->id || !p->id[0])
     return 0;
-  was = host_special_builtin_live(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
+  was = host_code_sessions_existing_for_current_dir(h);
   if (!host_builtin_open_ui(h, HOST_SPECIAL_VIEW_CODE_SESSIONS, source,
                             "open", 0)) {
     printf("info code_sessions_open ok=0 reason=service_error source=%s\n",
@@ -12500,32 +12561,51 @@ int host_code_sessions_open(Host *h, const char *source) {
     fflush(stdout);
     return 0;
   }
-  if (!was) {
-    h->code_sessions.selection = 0;
-    h->code_sessions.scroll = 0;
-    h->code_sessions.filter[0] = '\0';
-    h->code_sessions.filter_before[0] = '\0';
-    h->code_sessions.show_subagents = 0;
-    h->code_sessions.show_closed = 1;
-    h->code_sessions.closed_initialized = 1;
-    h->code_sessions.selected_id[0] = '\0';
-    h->code_sessions.suppress_close = 0;
-  } else if (!h->code_sessions.closed_initialized) {
-    /* A restored/reused Code Sessions builtin starts on All (live + closed). */
-    h->code_sessions.show_closed = 1;
-    h->code_sessions.closed_initialized = 1;
+  {
+    const char *vid = host_special_builtin_view_id(
+        h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
+    int view_changed = !h->code_sessions.view_id[0] ||
+      strcmp(h->code_sessions.view_id, vid ? vid : "") != 0;
+
+    if (view_changed) {
+      h->code_sessions.selection = 0;
+      h->code_sessions.scroll = 0;
+      h->code_sessions.filter[0] = '\0';
+      h->code_sessions.filter_before[0] = '\0';
+      h->code_sessions.show_subagents = 0;
+      h->code_sessions.show_closed = 1;
+      h->code_sessions.closed_initialized = 1;
+      h->code_sessions.selected_id[0] = '\0';
+      h->code_sessions.suppress_close = 0;
+      snprintf(h->code_sessions.view_id, sizeof(h->code_sessions.view_id),
+               "%s", vid ? vid : "");
+    } else if (!h->code_sessions.closed_initialized) {
+      /* A restored/reused Code Sessions builtin starts on All (live + closed). */
+      h->code_sessions.show_closed = 1;
+      h->code_sessions.closed_initialized = 1;
+    }
   }
   host_special_sync_ui(h);
   count = host_code_sessions_ensure(h, rows, &count, &total, &truncated);
   if (h->svc)
     host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
-  printf("info code_sessions_open ok=1 active=1 pane=%s total=%d count=%d "
-         "selection=%d scroll=%d filter_len=%zu show_subagents=%d "
-         "truncated=%d reused=%d source=%s\n",
-         h->special.pane, total, count, h->code_sessions.selection,
-         h->code_sessions.scroll, strlen(h->code_sessions.filter),
-         h->code_sessions.show_subagents, truncated, was ? 1 : 0,
-         source ? source : "");
+  {
+    const ServiceViewEntry *cse = host_special_builtin_entry(
+        h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
+    char cdir[4096];
+    cdir[0] = '\0';
+    if (cse)
+      (void)host_entry_current_dir(h, cse, cdir, sizeof(cdir));
+    printf("info code_sessions_open ok=1 active=1 pane=%s dir=\"%s\" "
+           "view=\"%s\" total=%d count=%d "
+           "selection=%d scroll=%d filter_len=%zu show_subagents=%d "
+           "truncated=%d reused=%d source=%s\n",
+           h->special.pane, cdir, h->code_sessions.view_id,
+           total, count, h->code_sessions.selection,
+           h->code_sessions.scroll, strlen(h->code_sessions.filter),
+           h->code_sessions.show_subagents, truncated, was ? 1 : 0,
+           source ? source : "");
+  }
   fflush(stdout);
   (void)rows;
   h->redraw_needed = 1;
@@ -13256,6 +13336,17 @@ int host_code_sessions_script(Host *h, char *rest) {
     if (!host_code_sessions_active(h))
       (void)host_code_sessions_open(h, "script");
     host_code_sessions_move(h, strcmp(action, "next") == 0 ? 1 : -1, action,
+                            "script");
+  }
+  else if (strcmp(action, "page-down") == 0 ||
+           strcmp(action, "page-up") == 0) {
+    int dir = strcmp(action, "page-down") == 0 ? 1 : -1;
+    int body;
+
+    if (!host_code_sessions_active(h))
+      (void)host_code_sessions_open(h, "script");
+    body = host_code_sessions_body_rows(h);
+    host_code_sessions_move(h, dir * (body > 1 ? body - 1 : 1), action,
                             "script");
   }
   else if (strcmp(action, "top") == 0 || strcmp(action, "home") == 0) {

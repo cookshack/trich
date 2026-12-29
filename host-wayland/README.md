@@ -7473,9 +7473,12 @@ persisted or logged. Coverage: `tests/243-code-new-buffer.sh` plus updated
 
 ## Code Sessions browser (builtin `code-sessions`)
 
-`code sessions` (A-x command, service contexts) opens the singleton builtin
-`code-sessions` buffer titled `Code Sessions`. The host renders the current
-context's live `domain.sessions` rows plus closed-session history rows
+`code sessions` (A-x command, service contexts) opens/reuses the builtin
+`code-sessions` buffer **for the current buffer directory** (one view per
+directory; title and modeline label include that directory; running it again in
+the same directory focuses the existing view, running it in another directory
+creates a new Code Sessions buffer). The host renders only that directory's
+live `domain.sessions` rows plus closed-session history rows
 (`closed:true`, from the service's non-secret catalog while the browser is
 open); all rows are shown by default (`c` or `toggle-closed` hides/shows closed
 history, `t` toggles subagents/subsessions), with a fixed header row and aligned
@@ -7488,8 +7491,8 @@ refresh, `Enter`/click open/focus (live rows switch focus; closed rows send
 `code-session action:"attach"` and show pending/reattached state while the
 container restarts), `d`/`x` delete with y/n confirmation (service
 `code-session action:"delete"`; closed history rows follow ensure→delete→stop),
-and `q` bury. `code-sessions` script hooks (`open/status/refresh/toggle/
-toggle-closed/filter/select/next/prev/activate/prompt-search/prompt-delete/
+and `q` bury plus `Space`/`Backspace`/Page/C-v/A-v page scrolling. `code-sessions` script hooks (`open/status/refresh/toggle/
+toggle-closed/filter/select/next/prev/page-down/page-up/activate/prompt-search/prompt-delete/
 delete/close/bury`) provide deterministic headless coverage in
 `tests/225-code-sessions.sh` and `tests/245-code-sessions-history.sh`; rows are
 window-local and never stored in restore/canonical state.

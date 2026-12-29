@@ -19,6 +19,7 @@ S_BIN="$S_DIR/bin"
 
 mkdir -p "$S_RUNTIME" "$S_WORK" "$S_BIN"
 chmod 700 "$S_RUNTIME"
+mkdir -p "$S_WORK/sub"
 printf 'hello\n' >"$S_WORK/notes.txt"
 cat >"$S_FIXTURE" <<'JSONL'
 {"type":"session.created","data":{"sessionID":"ses_live","title":"Live one","agent":"build"}}
@@ -96,6 +97,15 @@ key c
 code-sessions status
 key t
 code-sessions status
+key Space
+code-sessions select 0
+open-dir sub
+code-sessions open
+code-sessions status
+open-dir ..
+code-sessions open
+code-sessions status
+key q
 SCRIPT
 
 set +e
@@ -147,7 +157,19 @@ if (!afterHide.includes('1') || !afterHide.includes('2'))
   fail('hide/show closed totals missing: ' + JSON.stringify(states))
 if (!lines.some(l => /surface=code-sessions/.test(l)))
   fail('builtin code-sessions view missing')
-console.log('  Code Sessions closed history rows/toggle/filter/open-route PASS')
+const csOpen = lines.filter(l => l.startsWith('info code_sessions_open ')).map(fields)
+if (csOpen.length < 3 ||
+    csOpen[0].view === csOpen[1].view ||
+    !String(csOpen[0].dir).endsWith('/code-sessions-history/work') ||
+    !String(csOpen[1].dir).endsWith('/code-sessions-history/work/sub') ||
+    csOpen[1].reused !== '0' ||
+    csOpen[2].view !== csOpen[0].view || csOpen[2].reused !== '1')
+  fail('per-dir sessions open/dir/reuse mismatch: ' + JSON.stringify(csOpen))
+if (!lines.some(l => /^info code_sessions_select .* action=page-down source=key$/.test(l)))
+  fail('Space page-down missing: ' + JSON.stringify(lines.filter(l => /code_sessions_select/.test(l))))
+if (!lines.some(l => /^info host_bury action=bury source=key ok=1 result=ok/.test(l)))
+  fail('q bury missing: ' + JSON.stringify(lines.filter(l => /host_bury/.test(l))))
+console.log('  Code Sessions closed history rows/toggle/filter/open-route/per-dir/q-space PASS')
 NODE
 
 if ! [ -s "$S_DIR/probe.ppm" ]; then

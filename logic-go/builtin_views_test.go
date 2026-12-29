@@ -152,9 +152,15 @@ func TestBuiltinSurfacesMetadataRingReuseAndPerPaneState(t *testing.T) {
 		spec := builtinSurfaceSpecs[surface]
 		r := builtinReq(t, svc, ioc,
 			fmt.Sprintf(`{"v":1,"id":"open-%s","op":"builtin","surface":"%s"}`, surface, surface))
+		wantTitle := spec.Title
+		if spec.ByDir {
+			if d, _ := r["dir"].(string); d != "" {
+				wantTitle = spec.Title + ": " + d
+			}
+		}
 		if r["ok"] != true || r["created"] != true || r["reused"] != false ||
 			r["kind"] != viewKindBuiltin || r["surface"] != surface ||
-			r["title"] != spec.Title || r["mode"] != builtinModeReadOnly ||
+			r["title"] != wantTitle || r["mode"] != builtinModeReadOnly ||
 			r["restore_policy"] != spec.RestorePolicy {
 			t.Fatalf("builtin open %s response = %v", surface, r)
 		}
@@ -171,8 +177,14 @@ func TestBuiltinSurfacesMetadataRingReuseAndPerPaneState(t *testing.T) {
 		view := r["view"].(map[string]any)
 		sv := builtinViewSurface(t, view, id)
 		if sv["kind"] != viewKindBuiltin || sv["surface"] != surface ||
-			sv["title"] != spec.Title || sv["editable"] != false {
+			sv["title"] != wantTitle || sv["editable"] != false {
 			t.Fatalf("surface %s metadata mismatch: %v", surface, sv)
+		}
+		if spec.ByDir {
+			if bt["dir"] != r["dir"] || sv["current_dir"] != r["dir"] {
+				t.Fatalf("surface %s per-dir metadata mismatch: %v %v",
+					surface, sv, bt)
+			}
 		}
 		sbt, _ := sv["builtin"].(map[string]any)
 		if sbt == nil || sbt["surface"] != surface || sbt["mode"] != "read-only" ||
@@ -614,7 +626,14 @@ func TestBuiltinRestorePolicyRoundTripAndValidation(t *testing.T) {
 	for _, surface := range builtinSurfaceOrder {
 		id := ids[surface]
 		sv := builtinViewSurface(t, v, id)
-		if sv["surface"] != surface || sv["title"] != builtinSurfaceSpecs[surface].Title {
+		spec := builtinSurfaceSpecs[surface]
+		wantTitle := spec.Title
+		if bt0, ok := sv["builtin"].(map[string]any); ok && spec.ByDir {
+			if d, _ := bt0["dir"].(string); d != "" {
+				wantTitle = spec.Title + ": " + d
+			}
+		}
+		if sv["surface"] != surface || sv["title"] != wantTitle {
 			t.Fatalf("restored builtin %s metadata mismatch: %v", surface, sv)
 		}
 		bt := sv["builtin"].(map[string]any)

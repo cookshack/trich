@@ -602,6 +602,7 @@ typedef struct {
   char *view;
   char *adapter_id;
   char *buffer_id;
+  char *work;
   int closed;
   long long updated_at;
 } ServiceSession;

@@ -911,3 +911,9 @@ Short transcripts still float the prompt directly under the content.
 - Trich adopts a small cgo wrapper around system `libsqlite3` (`logic-go/sqlite_store.go`, make/test wrappers use `CGO_ENABLED=1`) instead of Node/`node:sqlite`, pure-Go SQLite modules, or HTTP-only listing: no new Go modules/network, in-process read-only store access, no container/server start to list sessions. `CGO_ENABLED=0` builds still compile via a no-op stub but have no store-backed history.
 - Opening Code Sessions (or `code-session list`) scans per-buffer `opencode.db` stores and running static adapters read-only, schema-detects `session_v2`/`session` and message previews, and backfills non-secret catalog entries for uncatalogued closed sessions. Reopening a backfilled per-buffer session reuses its buffer id/data dir and resolves default mount candidates when the old spec was lost.
 - Closing a stopped container writes a consistent SQLite online-backup snapshot to `<runtime>/opencode/buffers/<buffer-id>/backups/` (keep newest 3, `0600`) so an opencode upgrade/migration can be rolled back; data dirs remain host bind mounts reused across image upgrades.
+
+## Per-directory Code Sessions views (2026-12-29)
+
+- `code-sessions` is a ByDir builtin keyed by the normalized current directory of the buffer the command is run in (`dir` override accepted by service; title/modeline `Code Sessions: <dir>`, `builtin.dir` + `current_dir`). Same directory focuses/reuses the existing view; another directory creates a new Code Sessions buffer; close/restore preserve per-dir identity.
+- The browser (and `code-session list dir:`) shows only sessions whose `domain.sessions.work` matches that directory; rows now carry bounded `work` paths (live external buffer work or catalog/store session directory).
+- Code Sessions has the usual view keys `q` bury and `Space` page-down (plus script `page-down`/`page-up`).

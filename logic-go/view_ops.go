@@ -954,6 +954,11 @@ func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMet
 			delete(s.vm.byCodeNew, id)
 		}
 	}
+	for dir, rec := range s.vm.byCodeSessions {
+		if rec == nil || closedSet[rec.ID] {
+			delete(s.vm.byCodeSessions, dir)
+		}
+	}
 	if target.Kind == viewKindListing {
 		if target.Dir != nil {
 			target.Dir.watchGen++
@@ -1405,6 +1410,36 @@ func validBuiltinSelected(v string) bool {
 	return true
 }
 
+// builtinDirForRequest resolves the directory key for a ByDir builtin
+// (Code Sessions): an explicit dir field when supplied, otherwise the current
+// directory of the active pane's view (the buffer it was invoked from).
+func (s *contextService) builtinDirForRequest(req *JsonVal) (string, string) {
+	raw := ""
+	if v := jsonGet(req, "dir"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString {
+			return "", "dir must be a string"
+		}
+		raw = strings.TrimSpace(v.Str)
+		if raw == "" || len(raw) > 4096 || servicePathHasControl(raw) ||
+			!pathAttemptOK(raw) || isEphemeralAliasPath(raw) {
+			return "", "dir must be a non-empty valid directory path"
+		}
+	} else {
+		if rec := s.activeViewRec(); rec != nil {
+			raw = s.viewCurrentDirAttempt(rec)
+		}
+		if raw == "" {
+			raw = "."
+		}
+	}
+	base := s.legacyBaseCwd()
+	abs, ok := absCwdForAttempt(base, raw)
+	if !ok || abs == "" || !strings.HasPrefix(abs, "/") {
+		return "", "cannot resolve current directory"
+	}
+	return abs, ""
+}
+
 // handleBuiltin implements additive todo 098 persistent built-in surface lifecycle:
 // action "open"/"focus" (reuse/focus the singleton surface record, preserving
 // per-view selection and per-pane scroll; optional open_in:"split" duplicates the
@@ -1513,6 +1548,16 @@ func (s *contextService) handleBuiltin(req *JsonVal, id any, audit *auditMeta) {
 	}
 	if !s.precondition(req, id, audit) {
 		return
+	}
+	byDirDir := ""
+	if spec.ByDir && (action == "open" || action == "focus") {
+		dir, derr := s.builtinDirForRequest(req)
+		if derr != "" {
+			s.respondError(id, "invalid_request", derr, audit,
+				map[string]any{"op": "builtin", "action": action, "no_mutation": true})
+			return
+		}
+		byDirDir = dir
 	}
 	if action == "update" {
 		s.handleBuiltinCodeNewUpdate(req, id, audit, spec, surfacePresent)
@@ -1640,7 +1685,19 @@ func (s *contextService) handleBuiltin(req *JsonVal, id any, audit *auditMeta) {
 	}
 	// open/focus
 	var rec *serviceViewRec
-	if spec.Multi {
+	created := false
+	if spec.ByDir {
+		rec = s.vm.codeSessionsViewByDir(byDirDir)
+		created = rec == nil
+		if created {
+			rec = s.vm.builtinViewByDir(spec.Surface, byDirDir,
+				spec.Title+": "+byDirDir)
+			if rec == nil {
+				s.respondError(id, "event_failed", "cannot create built-in view", audit, nil)
+				return
+			}
+		}
+	} else if spec.Multi {
 		// Multi-instance surface: open always creates a fresh draft view;
 		// focus reuses the focused/first live draft when present.
 		if action == "focus" {
@@ -1655,18 +1712,26 @@ func (s *contextService) handleBuiltin(req *JsonVal, id any, audit *auditMeta) {
 				}
 			}
 		}
+		created = rec == nil
+		if created {
+			rec = s.vm.builtinView(spec.Surface)
+			if rec == nil {
+				s.respondError(id, "event_failed", "cannot create built-in view", audit, nil)
+				return
+			}
+		}
 	} else {
 		rec = s.vm.byBuiltin[spec.Surface]
 		if rec != nil && s.vm.byID[rec.ID] != rec {
 			rec = nil
 		}
-	}
-	created := rec == nil
-	if created {
-		rec = s.vm.builtinView(spec.Surface)
-		if rec == nil {
-			s.respondError(id, "event_failed", "cannot create built-in view", audit, nil)
-			return
+		created = rec == nil
+		if created {
+			rec = s.vm.builtinView(spec.Surface)
+			if rec == nil {
+				s.respondError(id, "event_failed", "cannot create built-in view", audit, nil)
+				return
+			}
 		}
 	}
 	if rec.Builtin == nil {
@@ -1674,7 +1739,13 @@ func (s *contextService) handleBuiltin(req *JsonVal, id any, audit *auditMeta) {
 	}
 	rec.Kind = viewKindBuiltin
 	rec.Surface = spec.Surface
-	rec.Title = spec.Title
+	if spec.ByDir {
+		rec.Title = spec.Title + ": " + byDirDir
+		rec.currentDir = byDirDir
+		rec.Builtin.Dir = byDirDir
+	} else {
+		rec.Title = spec.Title
+	}
 	rec.Builtin.Surface = spec.Surface
 	rec.Builtin.Mode = builtinModeReadOnly
 	rec.Builtin.RestorePolicy = spec.RestorePolicy
@@ -1733,7 +1804,7 @@ func (s *contextService) handleBuiltin(req *JsonVal, id any, audit *auditMeta) {
 		"action":         action,
 		"surface":        spec.Surface,
 		"kind":           viewKindBuiltin,
-		"title":          spec.Title,
+		"title":          rec.Title,
 		"mode":           builtinModeReadOnly,
 		"restore_policy": spec.RestorePolicy,
 		"view_id":        rec.ID,
@@ -1743,6 +1814,9 @@ func (s *contextService) handleBuiltin(req *JsonVal, id any, audit *auditMeta) {
 		"pane":           paneID,
 		"builtin":        rec.Builtin.clone(),
 		"view":           s.snapView(&snap),
+	}
+	if spec.ByDir {
+		fields["dir"] = byDirDir
 	}
 	s.respond(id, fields, audit)
 	s.publish(snap)
@@ -1999,6 +2073,19 @@ func equalStringSlice(a, b []string) bool {
 // view ID when handled by caller); it returns nil when not resolvable here.
 func (s *contextService) resolveBuiltinSelectTarget(req *JsonVal, spec builtinSurfaceSpec, surfacePresent bool) *serviceViewRec {
 	if surfacePresent {
+		if spec.ByDir {
+			if dir, errMsg := s.builtinDirForRequest(req); errMsg == "" {
+				if r := s.vm.codeSessionsViewByDir(dir); r != nil {
+					return r
+				}
+			}
+			if s.vm.focus != "" {
+				if r := s.vm.byID[s.vm.focus]; r != nil && r.Kind == viewKindBuiltin && r.Surface == spec.Surface {
+					return r
+				}
+			}
+			return nil
+		}
 		if spec.Multi {
 			if s.vm.focus != "" {
 				if r := s.vm.byID[s.vm.focus]; r != nil && r.Kind == viewKindBuiltin && r.Surface == spec.Surface {

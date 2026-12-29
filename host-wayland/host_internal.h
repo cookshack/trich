@@ -1482,6 +1482,7 @@ typedef struct {
   char filter[HOST_CODE_SESSIONS_FILTER_CAP];
   char filter_before[HOST_CODE_SESSIONS_FILTER_CAP];
   char selected_id[HOST_CODE_SESSIONS_ID_CAP];
+  char view_id[128];
   int suppress_close;
 } HostCodeSessions;
 

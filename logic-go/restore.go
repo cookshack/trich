@@ -279,6 +279,7 @@ type restoreBuiltin struct {
 	Provider      string   `json:"provider,omitempty"`
 	Model         string   `json:"model,omitempty"`
 	Variant       string   `json:"variant,omitempty"`
+	Dir           string   `json:"dir,omitempty"`
 }
 
 type restoreView struct {
@@ -952,6 +953,10 @@ func (s *contextService) buildRestoreFile() restoreFile {
 					Surface:       spec.Surface,
 					Mode:          builtinModeReadOnly,
 					RestorePolicy: spec.RestorePolicy,
+				}
+				if spec.ByDir && rec.Builtin != nil &&
+					restorePathAttemptOK(rec.Builtin.Dir) {
+					rb.Dir = rec.Builtin.Dir
 				}
 				if spec.Surface == builtinSurfaceCodeNew && rec.Builtin != nil {
 					if validCodeNewDraft(rec.Builtin.Draft) && rec.Builtin.Draft != "" {
@@ -2739,6 +2744,7 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 	s.vm.byMarkdownPath = make(map[string]*serviceViewRec)
 	s.vm.byBuiltin = make(map[string]*serviceViewRec)
 	s.vm.byCodeNew = make(map[string]*serviceViewRec)
+	s.vm.byCodeSessions = make(map[string]*serviceViewRec)
 	s.vm.nextView = 0
 	s.vm.nextPane = 0
 	s.vm.nextTab = 0
@@ -3502,7 +3508,7 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 				skipView("invalid_builtin_surface")
 				continue
 			}
-			if !spec.Multi {
+			if !spec.Multi && !spec.ByDir {
 				if seenBuiltins[spec.Surface] {
 					skipView("duplicate_builtin_view")
 					continue
@@ -3514,14 +3520,42 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 			if b.RestorePolicy != "" && b.RestorePolicy != spec.RestorePolicy {
 				repairViewField("builtin_restore_policy_default")
 			}
-			if rec.Title != spec.Title {
+			restoredDir := ""
+			if spec.ByDir {
+				restoredDir = b.Dir
+				if restoredDir == "" {
+					restoredDir = rv.CurrentDir
+				}
+				if restoredDir == "" {
+					restoredDir = "."
+				}
+				if !restorePathAttemptOK(restoredDir) {
+					skipView("invalid_code_sessions_dir")
+					continue
+				}
+				if abs, ok := absCwdForAttempt(s.legacyBaseCwd(), restoredDir); ok &&
+					strings.HasPrefix(abs, "/") {
+					restoredDir = abs
+				}
+				if s.vm.byCodeSessions[restoredDir] != nil {
+					skipView("duplicate_builtin_view")
+					continue
+				}
+			}
+			if spec.ByDir {
+				rec.Title = spec.Title + ": " + restoredDir
+				rec.currentDir = restoredDir
+			} else if rec.Title != spec.Title {
 				rec.Title = spec.Title
 				repairViewField("builtin_title_default")
 			}
 			rec.Kind = viewKindBuiltin
 			rec.Surface = spec.Surface
 			rec.Builtin = newBuiltinViewState(spec.Surface)
-			if spec.Surface == builtinSurfaceCodeNew {
+			if spec.ByDir {
+				rec.Builtin.Dir = restoredDir
+				s.vm.byCodeSessions[restoredDir] = rec
+			} else if spec.Surface == builtinSurfaceCodeNew {
 				if b.Draft != "" && !validCodeNewDraft(b.Draft) {
 					skipView("invalid_code_new_draft")
 					continue

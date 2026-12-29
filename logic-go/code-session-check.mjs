@@ -996,11 +996,116 @@ async function testMockHttp(tempRoot) {
   await mock.close()
 }
 
+async function testPerDirCodeSessions(tempRoot) {
+  const work = Path.join(tempRoot, 'perdir-work')
+  const sub = Path.join(work, 'sub')
+  const fixture = Path.join(tempRoot, 'perdir.events.jsonl')
+  const restoreFile = Path.join(tempRoot, 'perdir-restore.json')
+
+  Fs.mkdirSync(sub, { recursive: true })
+  Fs.writeFileSync(Path.join(work, 'a.txt'), 'a\n', 'utf8')
+  Fs.writeFileSync(Path.join(sub, 'b.txt'), 'b\n', 'utf8')
+  writeFixture(fixture, [ { type: 'server.connected', data: {} } ])
+  const realWork = Fs.realpathSync(work)
+  const realSub = Fs.realpathSync(sub)
+  let svc = await openService(work, [ '--opencode-fixture', fixture ], {
+    role: 'command', contextId: 'ctx-perdir', restoreFile,
+  })
+
+  try {
+    const opened = await svc.request('open-file', {
+      path: 'a.txt', line: 1, col: 1, base: 'workspace',
+    })
+
+    check(opened.ok === true, 'perdir open file failed')
+    const b1 = await svc.request('builtin', { surface: 'code-sessions', action: 'open' })
+
+    check(b1.ok === true && b1.created === true && b1.reused === false &&
+      b1.dir === realWork && b1.title === 'Code Sessions: ' + realWork &&
+      b1.view_id, 'perdir first open mismatch: ' + JSON.stringify(b1).slice(0, 500))
+    const entry1 = b1.view.views.find(v => v.id === b1.view_id)
+
+    check(entry1 && entry1.current_dir === realWork && entry1.builtin &&
+      entry1.builtin.dir === realWork &&
+      entry1.title === 'Code Sessions: ' + realWork,
+      'perdir first view entry mismatch: ' + JSON.stringify(entry1).slice(0, 500))
+    const b1again = await svc.request('builtin', {
+      surface: 'code-sessions', action: 'open', base_seq: b1.seq,
+    })
+
+    check(b1again.ok === true && b1again.created === false &&
+      b1again.reused === true && b1again.view_id === b1.view_id &&
+      b1again.dir === realWork && b1again.seq === b1.seq + 1,
+      'perdir same-dir reuse mismatch: ' + JSON.stringify(b1again).slice(0, 500))
+    const openedSub = await svc.request('open-file', {
+      path: 'sub/b.txt', line: 1, col: 1, base: 'workspace',
+    })
+
+    check(openedSub.ok === true, 'perdir open sub file failed')
+    const b2 = await svc.request('builtin', { surface: 'code-sessions' })
+
+    check(b2.ok === true && b2.created === true && b2.reused === false &&
+      b2.dir === realSub && b2.view_id !== b1.view_id &&
+      b2.title === 'Code Sessions: ' + realSub &&
+      b2.view.views.some(v => v.id === b1.view_id) &&
+      b2.view.views.some(v => v.id === b2.view_id),
+      'perdir second-dir open mismatch: ' + JSON.stringify(b2).slice(0, 600))
+    const b1fromSub = await svc.request('builtin', {
+      surface: 'code-sessions', action: 'open', dir: realWork, base_seq: b2.seq,
+    })
+
+    check(b1fromSub.ok === true && b1fromSub.created === false &&
+      b1fromSub.reused === true && b1fromSub.view_id === b1.view_id &&
+      b1fromSub.dir === realWork,
+      'perdir explicit-dir reuse mismatch: ' + JSON.stringify(b1fromSub).slice(0, 500))
+    const saved = await svc.request('restore-save')
+
+    check(saved.ok === true && Fs.existsSync(restoreFile), 'perdir restore-save failed')
+    const restoreJson = JSON.parse(Fs.readFileSync(restoreFile, 'utf8'))
+    const restoredBuiltins = restoreJson.views.filter(v =>
+      v.builtin && v.builtin.surface === 'code-sessions')
+
+    check(restoredBuiltins.length === 2 &&
+      restoredBuiltins.some(v => v.builtin.dir === realWork) &&
+      restoredBuiltins.some(v => v.builtin.dir === realSub),
+      'perdir restore dirs missing: ' + JSON.stringify(restoredBuiltins).slice(0, 600))
+    await closeService(svc)
+    svc = null
+    svc = await openService(work, [ '--opencode-fixture', fixture ], {
+      role: 'command', contextId: 'ctx-perdir', restoreFile,
+    })
+    const after = await svc.request('view')
+
+    check(after.ok === true &&
+      after.view.views.filter(v => v.builtin &&
+        v.builtin.surface === 'code-sessions').length === 2 &&
+      after.view.views.some(v => v.id === b1.view_id &&
+        v.current_dir === realWork && v.builtin.dir === realWork) &&
+      after.view.views.some(v => v.id === b2.view_id &&
+        v.current_dir === realSub && v.builtin.dir === realSub),
+      'perdir restored views mismatch: ' +
+      JSON.stringify(after.view.views.filter(v => v.builtin)).slice(0, 600))
+    const reopened = await svc.request('builtin', {
+      surface: 'code-sessions', action: 'open', dir: realWork,
+    })
+
+    check(reopened.ok === true && reopened.created === false &&
+      reopened.reused === true && reopened.view_id === b1.view_id,
+      'perdir restored reuse mismatch: ' + JSON.stringify(reopened).slice(0, 500))
+    await closeService(svc)
+    console.log('code-session-check: PASS per-dir Code Sessions open/reuse/second-dir/restore')
+  }
+  finally {
+    await closeService(svc)
+  }
+}
+
 async function main() {
   const tempRoot = Fs.mkdtempSync(Path.join(Os.tmpdir(), 'trich-code-session-'))
 
   try {
     await testFixtureCreate(tempRoot)
+    await testPerDirCodeSessions(tempRoot)
     await testFixtureAdoptExisting(tempRoot)
     await testFixtureDelete(tempRoot)
     await testValidationAndErrors(tempRoot)

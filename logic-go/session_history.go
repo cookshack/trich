@@ -33,7 +33,11 @@ type codeSessionListRow struct {
 	UpdatedAt    int64  `json:"updated_at,omitempty"`
 }
 
-func (s *contextService) codeSessionListRows(includeSubagents bool, limit int) ([]codeSessionListRow, int, bool) {
+func (s *contextService) codeSessionListRows(includeSubagents bool, limit int, dirFilter ...string) ([]codeSessionListRow, int, bool) {
+	filterDir := ""
+	if len(dirFilter) > 0 {
+		filterDir = strings.TrimSpace(dirFilter[0])
+	}
 	if limit <= 0 || limit > MaxCodeSessionList {
 		limit = MaxCodeSessionList
 	}
@@ -205,6 +209,18 @@ func (s *contextService) codeSessionListRows(includeSubagents bool, limit int) (
 			rows = append(rows, row)
 		}
 	}
+	if filterDir != "" {
+		filtered := make([]codeSessionListRow, 0, len(rows))
+		for _, r := range rows {
+			if r.Work == "" {
+				continue
+			}
+			if abs, ok := absCwdForAttempt(s.legacyBaseCwd(), r.Work); ok && abs == filterDir {
+				filtered = append(filtered, r)
+			}
+		}
+		rows = filtered
+	}
 	total := len(rows)
 	if total > limit {
 		rows = rows[:limit]
@@ -234,6 +250,27 @@ func (s *contextService) handleCodeSessionList(req *JsonVal, id any, audit *audi
 		includeSubagents = v
 	}
 	limit := MaxCodeSessionList
+	dirFilter := ""
+	if v := jsonGet(req, "dir"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString || strings.TrimSpace(v.Str) == "" ||
+			len(v.Str) > 4096 || servicePathHasControl(v.Str) ||
+			!pathAttemptOK(v.Str) || isEphemeralAliasPath(v.Str) {
+			s.respondError(id, "invalid_request",
+				"dir must be a non-empty valid directory path", audit,
+				map[string]any{"op": "code-session", "action": "list"})
+			return
+		}
+		raw := strings.TrimSpace(v.Str)
+		if abs, ok := absCwdForAttempt(s.legacyBaseCwd(), raw); ok &&
+			strings.HasPrefix(abs, "/") {
+			dirFilter = abs
+		} else {
+			s.respondError(id, "invalid_request",
+				"cannot resolve dir", audit,
+				map[string]any{"op": "code-session", "action": "list"})
+			return
+		}
+	}
 	if n, errMsg := optIntField(req, "limit"); errMsg != "" {
 		s.respondError(id, "invalid_request", errMsg, audit,
 			map[string]any{"op": "code-session", "action": "list"})
@@ -248,11 +285,14 @@ func (s *contextService) handleCodeSessionList(req *JsonVal, id any, audit *audi
 		limit = *n
 	}
 	s.refreshSessionHistory()
-	rows, total, dropped := s.codeSessionListRows(includeSubagents, limit)
+	rows, total, dropped := s.codeSessionListRows(includeSubagents, limit, dirFilter)
 	fields := map[string]any{
 		"ok": true, "action": "list", "sessions": rows,
 		"total": total, "dropped": dropped,
 		"show_subagents": includeSubagents,
+	}
+	if dirFilter != "" {
+		fields["dir"] = dirFilter
 	}
 	if s.vm != nil {
 		fields["focus"] = s.vm.focus

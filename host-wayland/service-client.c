@@ -1084,6 +1084,7 @@ static void view_clear(ServiceView *v) {
     free(s->view);
     free(s->adapter_id);
     free(s->buffer_id);
+    free(s->work);
   }
   free(v->sessions);
   for (i = 0; i < v->n_history_sessions; i++) {
@@ -2582,6 +2583,7 @@ static void parse_service_session(const JVal *o, ServiceSession *s) {
   s->view = dup_json_str(o, "view");
   s->adapter_id = dup_json_str(o, "adapter_id");
   s->buffer_id = dup_json_str(o, "buffer_id");
+  s->work = dup_json_str(o, "work");
   s->closed = jbool(o, "closed", 0);
   s->updated_at = jint(o, "updated_at", 0);
 }
