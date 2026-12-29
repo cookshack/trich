@@ -695,6 +695,20 @@ disturbing one-shot `shell-run`/compile/runline/scib output views:
   `evaluateGlobalInit` and JS `trich-init.mjs` stay in parity; coverage is in
   `global_init_test.go` and `bin/trich-profile-config-check.sh`.
 
+## Profile mounts refresh without service restart (2026-12-29)
+
+- `code.mounts.extra` supplies per-profile candidate/default mounts for new
+  Code buffers; each Code container still has its own explicit selected mount
+  list. The launcher refreshes the stable managed file
+  `RUNTIME/opencode-mounts-extra.json` (including an empty `[]` file when no
+  mounts are configured) before host attach on every launch, including live
+  service reuse.
+- The service passes that file path to the mount helper on each
+  candidates/ensure call instead of pinning content at startup, so mount edits
+  apply to new Code buffers without a restart; existing buffers keep their
+  already-selected mounts. The previous `--opencode-mounts-extra` reuse
+  mismatch/restart block is removed. Coverage: `bin/trich-profile-mounts-check.sh`.
+
 ## Open questions
 
 - Q2: **resolved by D16** — Go logic layer, C slice kept as baseline/reference.

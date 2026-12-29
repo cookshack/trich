@@ -284,7 +284,11 @@ Lifecycle:
   host instead of failing (`socket already in use` is avoided); the existing
   pid/context/launch-cwd are kept. The launch cwd and explicit
   service options must match the live service, otherwise reuse fails with exit
-  `2`. A connected but unresponsive service is reported wedged and refused
+  `2`. Profile `code.mounts.extra` edits do not require a restart on reuse: the
+  launcher refreshes `RUNTIME/opencode-mounts-extra.json` before host attach
+  and the service reads it per mount-candidates/ensure call, so new Code
+  buffers see the updated candidates/defaults while existing buffers keep their
+  already-selected mounts. A connected but unresponsive service is reported wedged and refused
   (stop/restart), never silently attached or unlinked. Reuse skips the Go
   preflight, so it still works when the local service binary is stale or Go is
   unavailable.

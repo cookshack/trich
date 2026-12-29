@@ -1053,50 +1053,11 @@ func checkLiveReuseCompatibility(cfg *launcherConfig, pid int) error {
 				" (running service uses "+check.flag+"="+showLive+")"+hint, 2)
 		}
 	}
-	runningMounts, hasRunningMounts := findArgValue(argv, "--opencode-mounts-extra")
-	mountsHint := "; restart the service: trich restart --runtime " + rt
-	if cfg.mountsManaged {
-		requested := absClean(derefStr(cfg.service.opencodeMountsExtra))
-		if !hasRunningMounts || absClean(runningMounts) != requested {
-			showLive := "(no --opencode-mounts-extra)"
-			if hasRunningMounts {
-				showLive = absClean(runningMounts)
-			}
-			return cliErr("service option mismatch for --opencode-mounts-extra: refusing to reuse"+
-				" live service with requested --opencode-mounts-extra="+requested+
-				" (running service uses "+showLive+
-				"); profile "+MountsExtraOption+" config changed"+mountsHint, 2)
-		}
-		text, why := readManagedMountsText(requested)
-		if why != "" {
-			return cliErr("service option mismatch for --opencode-mounts-extra: refusing to reuse"+
-				" live service because the managed profile mounts config file is "+
-				why+" ("+requested+"); profile "+MountsExtraOption+
-				" must match the running service"+mountsHint, 2)
-		}
-		if cfg.mountsText == nil || text != *cfg.mountsText {
-			return cliErr("service option mismatch for --opencode-mounts-extra: refusing to reuse"+
-				" live service because profile "+MountsExtraOption+
-				" config differs from the running service config ("+requested+"); profile "+MountsExtraOption+
-				" must match the running service"+mountsHint, 2)
-		}
-	} else if cfg.serviceExpl.opencodeMountsExtra {
-		if hasRunningMounts {
-			requested := absClean(derefStr(cfg.service.opencodeMountsExtra))
-			liveVal := absClean(runningMounts)
-			if requested != liveVal {
-				return cliErr("service option mismatch for --opencode-mounts-extra: refusing to"+
-					" reuse live service with requested --opencode-mounts-extra="+
-					requested+" (running service uses --opencode-mounts-extra="+
-					liveVal+")"+hint, 2)
-			}
-		}
-	} else if hasRunningMounts && absClean(runningMounts) == absClean(cfg.mountsExtra) {
-		return cliErr("service option mismatch for --opencode-mounts-extra: refusing to reuse"+
-			" live service because it uses profile "+MountsExtraOption+
-			" config at "+absClean(cfg.mountsExtra)+
-			" but this launch has no profile mounts config; match the profile"+mountsHint, 2)
-	}
+	// Profile mount candidates are refreshed on disk before every launch and
+	// read by the service per candidates/ensure request, so a mount edit does
+	// not block live-service reuse. Existing containers keep their selected
+	// mounts; new Code buffers see the updated candidates/defaults.
+	_ = argv
 	return nil
 }
 

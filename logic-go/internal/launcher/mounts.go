@@ -278,8 +278,9 @@ func readManagedMountsText(path string) (string, string) {
 func configureMountsExtra(cfg *launcherConfig, mounts *mountsConfig) error {
 	cfg.mountsManaged = false
 	cfg.mountsText = nil
-	if mounts == nil || len(mounts.entries) == 0 {
-		return nil
+	profileEntries := []mountEntry{}
+	if mounts != nil {
+		profileEntries = mounts.entries
 	}
 	explicit := []mountEntry{}
 	if cfg.service.opencodeMountsExtra != nil {
@@ -291,7 +292,7 @@ func configureMountsExtra(cfg *launcherConfig, mounts *mountsConfig) error {
 	}
 	merged := []mountEntry{}
 	seen := map[string]bool{}
-	for _, list := range [][]mountEntry{explicit, mounts.entries} {
+	for _, list := range [][]mountEntry{explicit, profileEntries} {
 		for _, item := range list {
 			if seen[item.key] {
 				continue
@@ -308,6 +309,36 @@ func configureMountsExtra(cfg *launcherConfig, mounts *mountsConfig) error {
 	cfg.mountsText = &text
 	cfg.service.opencodeMountsExtra = &cfg.mountsExtra
 	return nil
+}
+
+// writeLaunchMountsConfig refreshes RUNTIME/opencode-mounts-extra.json before
+// every launch, including when reusing a live service. The service passes this
+// path to the mount helper on each candidates/ensure call rather than caching
+// its contents, so profile mount edits affect new Code buffers without a
+// service restart. Existing containers keep their already-selected mounts.
+func writeLaunchMountsConfig(cfg *launcherConfig) error {
+	if cfg.mountsManaged {
+		if cfg.mountsText == nil {
+			return nil
+		}
+		return writeOwnedFile(cfg.mountsExtra, *cfg.mountsText)
+	}
+	fi, err := lstatOrNil(cfg.mountsExtra)
+	if err != nil {
+		return cliErr("cannot inspect managed mounts config: "+errText(err), 1)
+	}
+	if fi == nil {
+		return nil
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+		return cliErr("refusing non-regular managed mounts config path: "+cfg.mountsExtra, 1)
+	}
+	if !sameUID(fi) {
+		return cliErr("managed mounts config is not owned by current user: "+cfg.mountsExtra, 1)
+	}
+	// Keep an existing service pointing at this stable path from reading stale
+	// candidates after the profile removes all mounts.
+	return writeOwnedFile(cfg.mountsExtra, "[]\n")
 }
 
 func removeManagedMountsFile(cfg *launcherConfig, stderr io.Writer) {

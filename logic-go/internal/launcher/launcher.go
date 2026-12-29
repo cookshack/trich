@@ -400,9 +400,12 @@ come first and win if both name the same resolved path, so explicit entries are
 never silently dropped. The effective array is written to
 RUNTIME/opencode-mounts-extra.json (0600) and that path is passed to the service;
 entry values are never put on argv, in status/logs, or in errors. Invalid
-entries exit 2 before runtime/service changes. Changing code.mounts.extra while
-a service is live is a reuse mismatch (exit 2) until restart; stop/restart and
-failed starts clean up the managed file.
+entries exit 2 before runtime/service changes. The managed file is refreshed
+before every launch, including live-service reuse, and the service reads it per
+mount-candidates/ensure request: changing code.mounts.extra does not require a
+service restart and applies to new Code buffers, while existing buffers keep
+their already-selected mounts. Stop/restart and failed starts clean up the
+managed file.
 
 Profile config: at launch the profile's declarative init.json (schema
 trich-init-input/v1, parsed as JSON without JS evaluation) merged with
@@ -457,9 +460,9 @@ files are reported safely without following symlinks.
 Runtime state (0700 dir): context.sock and token are service-owned (0600),
 service.pid is written by the service, service.log, service.argv and host.log
 (host stdout/stderr + exit status/signal) are written by the launcher,
-restore.json is the default restore file, opencode-mounts-extra.json holds merged
-profile mounts when used, and profile-config.json is the transient profile
-config while a launch is active. --runtime selects a separate session. The
+restore.json is the default restore file, opencode-mounts-extra.json holds the
+refreshed merged profile mount candidates when used, and profile-config.json is
+the transient profile config while a launch is active. --runtime selects a separate session. The
 Wayland host requires WAYLAND_DISPLAY plus a live socket
 in XDG_RUNTIME_DIR; status/logs/doctor/stop work without a display.
 `

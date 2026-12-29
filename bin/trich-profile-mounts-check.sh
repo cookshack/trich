@@ -2,7 +2,8 @@
 # Deterministic launcher check for profile-backed container mounts:
 # code.mounts.extra read from the SQLite profile store, validation/secret
 # non-leak, explicit merge precedence, service argv forwarding, reuse match/
-# mismatch, restart/failed-start/stop cleanup, and real mounts resolver parity.
+# live-refresh/reuse, restart/failed-start/stop cleanup, and real mounts
+# resolver parity.
 set -euo pipefail
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -220,7 +221,7 @@ grep -q '0600' "$TMP/help.out" || fail "--help missing private file mode note"
 pass "help documents profile mounts merge/precedence/private file"
 
 # 2. Profile extras only: string/object/value:0/ro, private file, argv/log
-#    non-leak, real resolver semantics, reuse match, mismatch, restart, stop.
+#    non-leak, real resolver semantics, reuse match, live refresh, restart, stop.
 PDIR1="$TMP/profile-one"
 PROF1="[
   \"~/src/extra-str\",
@@ -320,28 +321,29 @@ grep -q "^trich: reusing service pid=$PID1 " "$TMP/r1-reuse.err" \
 [ "$(cat "$MANAGED1")" = "$BEFORE1" ] || fail "profile mounts reuse changed managed file"
 [ "$(stat -c %a "$MANAGED1")" = 600 ] || fail "profile mounts reuse changed file mode"
 
-# Profile config change while service is live -> mismatch exit 2, untouched.
+# Profile config change while service is live -> reuse and refresh managed file
+# for the service's per-request candidate reads (no restart/mismatch).
 profile_set Prof "$PDIR1" "[ {\"path\": \"~/src/profile-only\"} ]"
-launch "$TMP/r1-mismatch.out" "$TMP/r1-mismatch.err" \
-  --runtime "$R1" --cwd "$WORK" --profile Prof --profile-dir "$PDIR1" || rc=$?
-if [ "${rc:-0}" -ne 2 ]; then
-  cat "$TMP/r1-mismatch.out" "$TMP/r1-mismatch.err" >&2 || true
-  fail "profile mounts mismatch exit ${rc:-0} != 2"
-fi
-unset rc
-grep -q -- '--opencode-mounts-extra' "$TMP/r1-mismatch.err" \
-  || fail "profile mounts mismatch error missing flag"
-grep -q 'code.mounts.extra' "$TMP/r1-mismatch.err" \
-  || fail "profile mounts mismatch error missing option name"
-grep -q 'restart' "$TMP/r1-mismatch.err" || fail "profile mounts mismatch error missing restart hint"
-no_secret "mismatch error" "$TMP/r1-mismatch.out" "$TMP/r1-mismatch.err"
-[ ! -e "$SVC_LOG" ] || fail "profile mounts mismatch spawned service"
-[ "$(cat "$R1/service.pid")" = "$PID1" ] || fail "profile mounts mismatch changed pid"
-[ "$(cat "$R1/token")" = "$TOKEN1" ] || fail "profile mounts mismatch changed token"
-[ "$(cat "$R1/service.argv")" = "$ARGV1" ] || fail "profile mounts mismatch changed argv"
-[ "$(cat "$MANAGED1")" = "$BEFORE1" ] || fail "profile mounts mismatch rewrote managed file"
+launch "$TMP/r1-refresh.out" "$TMP/r1-refresh.err" \
+  --runtime "$R1" --cwd "$WORK" --profile Prof --profile-dir "$PDIR1" || {
+  cat "$TMP/r1-refresh.out" "$TMP/r1-refresh.err" >&2 || true
+  fail "profile mounts live refresh launch failed"
+}
+grep -q "^trich: reusing service pid=$PID1 " "$TMP/r1-refresh.err" \
+  || fail "profile mounts live refresh did not reuse live service"
+no_secret "live refresh output" "$TMP/r1-refresh.out" "$TMP/r1-refresh.err"
+[ ! -e "$SVC_LOG" ] || fail "profile mounts live refresh restarted service"
+[ "$(cat "$R1/service.pid")" = "$PID1" ] || fail "profile mounts live refresh changed pid"
+[ "$(cat "$R1/token")" = "$TOKEN1" ] || fail "profile mounts live refresh changed token"
+[ "$(cat "$R1/service.argv")" = "$ARGV1" ] || fail "profile mounts live refresh changed argv"
+node - "$MANAGED1" <<'EOF' || { cat "$MANAGED1" >&2; fail "live refresh managed file content invalid"; }
+const fs = require("fs")
+const a = JSON.parse(fs.readFileSync(process.argv[2], "utf8"))
+if (!Array.isArray(a) || a.length !== 1 || !a[0] || a[0].path !== "~/src/profile-only")
+  process.exit(1)
+EOF
 after_files=$(cd "$R1" && ls -1A | sort | tr '\n' ' ')
-[ "$after_files" = "$before_files" ] || fail "profile mounts mismatch changed runtime files"
+[ "$after_files" = "$before_files" ] || fail "profile mounts live refresh changed runtime files"
 
 # Restart with changed profile config replaces service and updates managed file.
 launch "$TMP/r1-restart.out" "$TMP/r1-restart.err" \
@@ -371,7 +373,7 @@ grep -q "^stopped pid=$PID2 " "$TMP/r1-stop.out" || fail "profile mounts stop no
 [ ! -e "$MANAGED1" ] || fail "stop left managed mounts file"
 [ -f "$R1/service.log" ] || fail "stop removed service log"
 no_secret "stop output" "$TMP/r1-stop.out" "$TMP/r1-stop.err"
-pass "profile extras validation/file/argv/resolver/reuse mismatch/restart/stop cleanup"
+pass "profile extras validation/file/argv/resolver/reuse live-refresh/restart/stop cleanup"
 
 # 3. Explicit --opencode-mounts-extra merges with profile extras; explicit
 #    wins on duplicate resolved path and explicit-only entries survive.
@@ -435,23 +437,37 @@ launch "$TMP/r2-reuse.out" "$TMP/r2-reuse.err" \
 grep -q "^trich: reusing service pid=$PID_R2 " "$TMP/r2-reuse.err" \
   || fail "merged mounts reuse match did not reuse"
 [ ! -e "$SVC_LOG" ] || fail "merged mounts reuse match restarted service"
-# Explicit file content change with same path is also a reuse mismatch.
+# Explicit file content change with the same path is picked up on reuse and
+# refreshes the managed merge file.
 printf '[\n  "~/src/explicit-only"\n]\n' >"$EXPLICIT"
 chmod 600 "$EXPLICIT"
-launch "$TMP/r2-mismatch.out" "$TMP/r2-mismatch.err" \
+launch "$TMP/r2-refresh.out" "$TMP/r2-refresh.err" \
   --runtime "$R2" --cwd "$WORK" --profile Second --profile-dir "$PDIR2" \
-  --opencode-mounts-extra "$EXPLICIT" || rc=$?
-if [ "${rc:-0}" -ne 2 ]; then
-  cat "$TMP/r2-mismatch.out" "$TMP/r2-mismatch.err" >&2 || true
-  fail "merged explicit content mismatch exit ${rc:-0} != 2"
-fi
-unset rc
-[ "$(cat "$R2/service.pid")" = "$PID_R2" ] || fail "merged mismatch changed pid"
-[ ! -e "$SVC_LOG" ] || fail "merged mismatch spawned service"
+  --opencode-mounts-extra "$EXPLICIT" || {
+  cat "$TMP/r2-refresh.out" "$TMP/r2-refresh.err" >&2 || true
+  fail "merged explicit live refresh failed"
+}
+grep -q "^trich: reusing service pid=$PID_R2 " "$TMP/r2-refresh.err" \
+  || fail "merged explicit live refresh did not reuse"
+[ "$(cat "$R2/service.pid")" = "$PID_R2" ] || fail "merged explicit live refresh changed pid"
+[ ! -e "$SVC_LOG" ] || fail "merged explicit live refresh restarted service"
+node - "$MANAGED2" "$H/src/shared" "$H/src/explicit-only" "$H/src/profile-only" <<'EOF' \
+  || { cat "$MANAGED2" >&2; fail "merged explicit live refresh content invalid"; }
+const fs = require("fs")
+const a = JSON.parse(fs.readFileSync(process.argv[2], "utf8"))
+if (!Array.isArray(a) || a.length !== 4) process.exit(1)
+const paths = a.map(x => typeof x === "string" ? x : x.path)
+const shared = a.filter(x => typeof x === "object" && x.path === "~/src/shared")
+if (shared.length !== 1) process.exit(1)
+if (shared[0].ro !== 1 || shared[0].value !== 1) process.exit(1)
+if (!a.some(x => x === "~/src/explicit-only")) process.exit(1)
+if (!paths.includes("~/src/profile-only") || !paths.includes("~/src/extra-ro")) process.exit(1)
+EOF
 env -u WAYLAND_DISPLAY -u XDG_RUNTIME_DIR timeout 15 "$SB_LAUNCHER" stop \
   --no-restore-save --runtime "$R2" >/dev/null 2>&1 || true
 
-# Explicit-only launch remains pass-through and creates no managed mounts file.
+# Explicit-only launch writes the merged empty managed file (stable service
+# path) instead of passing the CLI file path through.
 EXPLICIT_ONLY="$TMP/explicit-only.json"
 printf '[]\n' >"$EXPLICIT_ONLY"
 chmod 600 "$EXPLICIT_ONLY"
@@ -462,12 +478,14 @@ launch "$TMP/r3.out" "$TMP/r3.err" \
   cat "$TMP/r3.out" "$TMP/r3.err" >&2 || true
   fail "explicit-only mounts launch failed"
 }
-[ "$(argv_flag_value "$R3/service.argv" json --opencode-mounts-extra)" = "$EXPLICIT_ONLY" ] \
-  || fail "explicit-only launch did not pass explicit path through"
-[ ! -e "$R3/opencode-mounts-extra.json" ] || fail "explicit-only launch created managed mounts file"
+[ "$(argv_flag_value "$R3/service.argv" json --opencode-mounts-extra)" = "$R3/opencode-mounts-extra.json" ] \
+  || fail "explicit-only launch did not pass managed path"
+[ -f "$R3/opencode-mounts-extra.json" ] || fail "explicit-only launch missing empty managed file"
+[ "$(stat -c %a "$R3/opencode-mounts-extra.json")" = 600 ] \
+  || fail "explicit-only managed file mode != 600"
 env -u WAYLAND_DISPLAY -u XDG_RUNTIME_DIR timeout 15 "$SB_LAUNCHER" stop \
   --no-restore-save --runtime "$R3" >/dev/null 2>&1 || true
-pass "explicit/profile merge precedence, resolver semantics, mismatch, pass-through"
+pass "explicit/profile merge precedence, resolver semantics, live refresh, pass-through"
 
 # 4. Invalid profile/global option entries are rejected by schema validation;
 #    explicit file invalid/symlink still fails exit 2 before runtime creation,
@@ -542,10 +560,20 @@ launch "$TMP/seed-bad.out" "$TMP/seed-bad.err" \
 }
 grep -q 'option_value_invalid' "$TMP/seed-bad.out" "$TMP/seed-bad.err" \
   || { cat "$TMP/seed-bad.out" "$TMP/seed-bad.err" >&2 || true; fail "seeded invalid profile mounts warning missing"; }
-[ ! -e "$RT_SEED/opencode-mounts-extra.json" ] \
-  || fail "seeded invalid profile mounts still produced managed mounts file"
-if grep -q -- '--opencode-mounts-extra' "$SVC_LOG" "$HOST_LOG" 2>/dev/null; then
-  fail "seeded invalid profile mounts still forwarded"
+[ -f "$RT_SEED/opencode-mounts-extra.json" ] \
+  || fail "seeded invalid profile mounts launch missing empty managed file"
+[ "$(stat -c %a "$RT_SEED/opencode-mounts-extra.json")" = 600 ] \
+  || fail "seeded invalid profile mounts managed file mode != 600"
+node - "$RT_SEED/opencode-mounts-extra.json" <<'EOF' \
+  || fail "seeded invalid profile mounts managed file is not empty array"
+const fs = require("fs")
+const a = JSON.parse(fs.readFileSync(process.argv[2], "utf8"))
+if (!Array.isArray(a) || a.length !== 0) process.exit(1)
+EOF
+[ "$(argv_flag_value "$SVC_LOG" lines --opencode-mounts-extra)" = "$RT_SEED/opencode-mounts-extra.json" ] \
+  || fail "seeded invalid profile mounts service argv missing managed empty file"
+if grep -q -- '--opencode-mounts-extra' "$HOST_LOG" 2>/dev/null; then
+  fail "seeded invalid profile mounts leaked mounts flag to host argv"
 fi
 no_secret "seeded invalid profile mounts" \
   "$TMP/seed-bad.out" "$TMP/seed-bad.err" "$SVC_LOG" "$HOST_LOG" \

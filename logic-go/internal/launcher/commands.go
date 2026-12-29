@@ -637,6 +637,10 @@ func launchLoop(cfg *launcherConfig, state *launcherState, launchProfile *launch
 			}
 			stderrLine(stderr)("reusing service pid=" + pidText + " socket=" + cfg.socket)
 		}
+		if err := writeLaunchMountsConfig(cfg); err != nil {
+			return 1, err
+		}
+		state.timingLog("mounts_config", "")
 		if cfg.open == "top" {
 			if err := openTopOnService(cfg); err != nil {
 				return 1, err
