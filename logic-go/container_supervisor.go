@@ -435,6 +435,11 @@ func (c *supervisorClient) invoke(parent context.Context, action string, req con
 	if req.Mounts == nil {
 		req.Mounts = []containerMount{}
 	}
+	if (action == "ensure" || action == "resume") && c.isDefaultRepoSupervisor() {
+		if resp, handled := nativeEnsureReuse(req, action); handled {
+			return resp, nil
+		}
+	}
 	payload, err := json.Marshal(req)
 	if err != nil {
 		return nil, newSupervisorError("supervisor_error", "cannot encode container supervisor request")

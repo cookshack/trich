@@ -1,0 +1,606 @@
+package logic
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// Native happy-path reuse for already-running per-buffer opencode containers.
+// The full supervisor CLI remains Node; this fast path handles the common
+// service ensure/resume case (existing healthy owned container) in-process and
+// returns handled=false so the caller falls back to the Node supervisor for
+// creation, cleanup, errors, and all other actions.
+
+var nativeBufIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+var nativeContainerNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+
+func (c *supervisorClient) isDefaultRepoSupervisor() bool {
+	if c == nil || c.path == "" {
+		return false
+	}
+	if p, _ := resolveExecutableCandidates("trich-opencode"); p != "" && filepath.Clean(p) == filepath.Clean(c.path) {
+		return true
+	}
+	return false
+}
+
+func nativeOwnerToken(runtime, context string) string {
+	sum := sha256.Sum256([]byte("trich-opencode-name:" + runtime + "\x00" + context))
+	digest := hex.EncodeToString(sum[:])
+	n, err := strconv.ParseInt(digest[:8], 16, 64)
+	if err != nil {
+		return "0000000"
+	}
+	return fmt.Sprintf("%07d", n%10000000)
+}
+
+func nativeBufferNameToken(bufferID string) string {
+	if m := regexp.MustCompile(`^buf-([0-9]{1,16})$`).FindStringSubmatch(bufferID); m != nil {
+		return m[1]
+	}
+	clean := []byte{}
+	for _, r := range bufferID {
+		if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' || r == '.' || r == '-' {
+			clean = append(clean, byte(r))
+		} else {
+			clean = append(clean, '-')
+		}
+	}
+	for len(clean) > 0 && !((clean[0] >= 'A' && clean[0] <= 'Z') || (clean[0] >= 'a' && clean[0] <= 'z') || (clean[0] >= '0' && clean[0] <= '9')) {
+		clean = clean[1:]
+	}
+	if len(clean) == 0 {
+		return "buf"
+	}
+	safe := string(clean)
+	if len(safe) <= 12 {
+		allDigits := true
+		for _, ch := range safe {
+			if ch < '0' || ch > '9' {
+				allDigits = false
+				break
+			}
+		}
+		if allDigits {
+			return "id-" + safe
+		}
+		return safe
+	}
+	sum := sha256.Sum256([]byte("trich-opencode-name-buffer:" + bufferID))
+	return safe[:7] + "-" + hex.EncodeToString(sum[:])[:4]
+}
+
+func nativeExpectedBufferNames(runtime, context, bufferID string) []string {
+	prefix := "trich-code-" + nativeOwnerToken(runtime, context) + "-"
+	mainName := prefix + nativeBufferNameToken(bufferID)
+	ctx := context
+	if len(ctx) > 20 {
+		ctx = ctx[:20]
+	}
+	var b strings.Builder
+	for _, r := range ctx {
+		if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' || r == '.' || r == '-' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('-')
+		}
+	}
+	ctxClean := strings.TrimLeft(b.String(), "-_.")
+	if ctxClean == "" {
+		ctxClean = "ctx"
+	}
+	if len(ctxClean) > 20 {
+		ctxClean = ctxClean[:20]
+	}
+	sum := sha256.Sum256([]byte("trich-opencode-name:" + runtime + "\x00" + context + "\x00buffer\x00" + bufferID))
+	legacy := "trich-opencode-" + ctxClean + "-" + bufferID + "-" + hex.EncodeToString(sum[:])[:12]
+	return []string{mainName, legacy}
+}
+
+func nativeRuntimeHash(runtime string) string {
+	sum := sha256.Sum256([]byte("trich-opencode-runtime:" + runtime))
+	return hex.EncodeToString(sum[:])[:16]
+}
+
+func nativeReadPrivate(path string, max int64) ([]byte, bool) {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return nil, false
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o077 != 0 {
+		return nil, false
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
+		return nil, false
+	}
+	if fi.Size() < 0 || fi.Size() > max {
+		return nil, false
+	}
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, false
+	}
+	f := os.NewFile(uintptr(fd), path)
+	defer f.Close()
+	data := make([]byte, fi.Size())
+	if _, err := io.ReadFull(f, data); err != nil {
+		return nil, false
+	}
+	return data, true
+}
+
+func nativeWritePrivate(path string, data []byte) error {
+	if fi, err := os.Lstat(path); err == nil {
+		if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o077 != 0 {
+			return fmt.Errorf("unsafe private path")
+		}
+		if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
+			return fmt.Errorf("not owned")
+		}
+		_ = os.Remove(path)
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	fd, err := syscall.Open(path, syscall.O_WRONLY|syscall.O_CREAT|syscall.O_EXCL|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0o600)
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(fd), path)
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	_ = f.Chmod(0o600)
+	return f.Close()
+}
+
+func nativeRun(runtimePath string, args []string, timeout time.Duration) (int, string, string, error) {
+	cmd := exec.Command(runtimePath, args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	done := make(chan error, 1)
+	if err := cmd.Start(); err != nil {
+		return -1, "", "", err
+	}
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		code := 0
+		if err != nil {
+			var ee *exec.ExitError
+			if ok := asExitError(err, &ee); ok {
+				code = ee.ExitCode()
+			} else {
+				return -1, stdout.String(), stderr.String(), err
+			}
+		}
+		return code, stdout.String(), stderr.String(), nil
+	case <-time.After(timeout):
+		_ = cmd.Process.Kill()
+		return -1, stdout.String(), stderr.String(), fmt.Errorf("timed out")
+	}
+}
+
+func asExitError(err error, out **exec.ExitError) bool {
+	if ee, ok := err.(*exec.ExitError); ok {
+		*out = ee
+		return true
+	}
+	return false
+}
+
+func nativeFindRuntime(kind string) string {
+	try := func(name string) string {
+		if p, err := exec.LookPath(name); err == nil {
+			return p
+		}
+		return ""
+	}
+	if kind == "docker" || kind == "podman" {
+		return try(kind)
+	}
+	if p := try("docker"); p != "" {
+		return p
+	}
+	return try("podman")
+}
+
+func nativeInspectReuse(rtPath, name string) (running bool, labels map[string]string, pid int, ok bool) {
+	code, out, _, err := nativeRun(rtPath, []string{"inspect", "--format={{.State.Status}}", name}, 5*time.Second)
+	if err != nil || code != 0 || strings.TrimSpace(out) != "running" {
+		return false, nil, 0, false
+	}
+	code, out, _, err = nativeRun(rtPath, []string{"inspect", "--format={{json .Config.Labels}}", name}, 5*time.Second)
+	if err != nil || code != 0 {
+		return true, nil, 0, false
+	}
+	raw := strings.TrimSpace(out)
+	if raw == "" {
+		labels = map[string]string{}
+	} else {
+		var parsed map[string]any
+		if json.Unmarshal([]byte(raw), &parsed) != nil || parsed == nil {
+			return true, nil, 0, false
+		}
+		labels = map[string]string{}
+		for k, v := range parsed {
+			if v == nil {
+				labels[k] = ""
+			} else {
+				labels[k] = fmt.Sprint(v)
+			}
+		}
+	}
+	code, out, _, err = nativeRun(rtPath, []string{"inspect", "--format={{.State.Pid}}", name}, 5*time.Second)
+	if err == nil && code == 0 {
+		if n, perr := strconv.Atoi(strings.TrimSpace(out)); perr == nil && n > 0 {
+			pid = n
+		}
+	}
+	return true, labels, pid, true
+}
+
+func nativeLabelsOwnedBuffer(labels map[string]string, rhash, context, work, bufferID, workspaceID string) bool {
+	return labels != nil &&
+		labels["trich.opencode"] == "1" &&
+		labels["trich.runtime"] == rhash &&
+		labels["trich.context"] == context &&
+		labels["trich.work"] == work &&
+		labels["trich.buffer"] == bufferID &&
+		labels["trich.workspace"] == workspaceID
+}
+
+func nativeDiscoverPort(rtPath, name string) (int, bool) {
+	code, out, _, err := nativeRun(rtPath, []string{"port", name, "4096"}, 5*time.Second)
+	if err != nil || code != 0 {
+		return 0, false
+	}
+	lines := strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n")
+	found := 0
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if !strings.HasPrefix(line, "127.0.0.1:") {
+			return 0, false
+		}
+		port, perr := strconv.Atoi(strings.TrimPrefix(line, "127.0.0.1:"))
+		if perr != nil || port < 1 || port > 65535 {
+			return 0, false
+		}
+		if found != 0 && found != port {
+			return 0, false
+		}
+		found = port
+	}
+	return found, found != 0
+}
+
+func nativeBasicAuth(password string) string {
+	return "Basic " + base64.StdEncoding.EncodeToString([]byte("opencode:"+password))
+}
+
+func nativeHealth(url, password string) (string, bool) {
+	deadline := time.Now().Add(8 * time.Second)
+	client := &http.Client{Timeout: 2 * time.Second}
+	for time.Now().Before(deadline) {
+		req, err := http.NewRequest("GET", url+"/api/info", nil)
+		if err != nil {
+			return "", false
+		}
+		req.Header.Set("authorization", nativeBasicAuth(password))
+		resp, err := client.Do(req)
+		if err == nil {
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+			resp.Body.Close()
+			if resp.StatusCode == 200 {
+				var info map[string]any
+				_ = json.Unmarshal(body, &info)
+				rawVersion, _ := info["version"].(string)
+				if rawVersion == "" {
+					rawVersion, _ = info["opencode_version"].(string)
+				}
+				if !regexp.MustCompile(`^[A-Za-z0-9._+-]{0,64}$`).MatchString(rawVersion) {
+					rawVersion = ""
+				}
+				return rawVersion, true
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return "", false
+}
+
+type nativeAuthKey struct {
+	IntegrationID string
+	Key           string
+}
+
+func nativeReadHostAuthKeys(path string) []nativeAuthKey {
+	data, ok := nativeReadPrivateLoose(path)
+	if !ok {
+		return nil
+	}
+	var root map[string]any
+	if json.Unmarshal(data, &root) != nil || root == nil {
+		return nil
+	}
+	out := []nativeAuthKey{}
+	for id, v := range root {
+		obj, ok := v.(map[string]any)
+		if !ok || obj["type"] != "api" {
+			continue
+		}
+		key, _ := obj["key"].(string)
+		if key != "" {
+			out = append(out, nativeAuthKey{IntegrationID: id, Key: key})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].IntegrationID < out[j].IntegrationID })
+	return out
+}
+
+func nativeReadPrivateLoose(path string) ([]byte, bool) {
+	fi, err := os.Lstat(path)
+	if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() || fi.Size() > 1024*1024 {
+		return nil, false
+	}
+	data, err := os.ReadFile(path)
+	return data, err == nil
+}
+
+func nativeSeedCredentials(url, password, logPath, authPath string) {
+	keys := nativeReadHostAuthKeys(authPath)
+	if len(keys) == 0 {
+		return
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	auth := nativeBasicAuth(password)
+	for _, k := range keys {
+		id := "cred_legacy_" + regexp.MustCompile(`[^a-zA-Z0-9._-]`).ReplaceAllString(k.IntegrationID, "_")
+		body, _ := json.Marshal(map[string]any{
+			"id": id, "integrationID": k.IntegrationID, "label": "API key",
+			"value": map[string]any{"type": "key", "key": k.Key},
+		})
+		post := func() int {
+			req, _ := http.NewRequest("POST", url+"/api/credential", bytes.NewReader(body))
+			req.Header.Set("content-type", "application/json")
+			req.Header.Set("authorization", auth)
+			resp, err := client.Do(req)
+			if err != nil {
+				return -1
+			}
+			_, _ = io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+			return resp.StatusCode
+		}
+		status := post()
+		if status == http.StatusConflict {
+			req, _ := http.NewRequest("DELETE", url+"/api/credential/"+id, nil)
+			req.Header.Set("authorization", auth)
+			if resp, err := client.Do(req); err == nil {
+				_, _ = io.Copy(io.Discard, resp.Body)
+				resp.Body.Close()
+			}
+			status = post()
+		}
+		msg := "credential seeded for " + k.IntegrationID
+		if status < 200 || status > 299 {
+			msg = "credential seed failed for " + k.IntegrationID
+		}
+		if logPath != "" {
+			if data, ok := nativeReadPrivate(logPath, 16<<20); ok {
+				line := "[trich-opencode] " + msg + "\n"
+				_ = nativeWritePrivate(logPath, append(data, []byte(line)...))
+			}
+		}
+	}
+}
+
+func nativeEnsureReuse(req containerSupervisorRequest, action string) (*containerSupervisorResponse, bool) {
+	if req.Runtime == "" || req.BufferID == "" || req.WorkspaceID == "" || req.ContextID == "" || req.Work == "" {
+		return nil, false
+	}
+	if !nativeBufIDRe.MatchString(req.BufferID) || !nativeBufIDRe.MatchString(req.WorkspaceID) {
+		return nil, false
+	}
+	// Metadata and runtime path safety.
+	metadataDir := filepath.Join(req.Runtime, "opencode", "buffers", req.BufferID)
+	metaPath := filepath.Join(metadataDir, "server.json")
+	metaData, ok := nativeReadPrivate(metaPath, 1024*1024)
+	if !ok {
+		return nil, false
+	}
+	var meta map[string]any
+	if json.Unmarshal(metaData, &meta) != nil || meta == nil {
+		return nil, false
+	}
+	strField := func(k string) string {
+		v, _ := meta[k].(string)
+		return v
+	}
+	container := strField("container")
+	runtimeKind := strField("runtime")
+	if !nativeContainerNameRe.MatchString(container) || (runtimeKind != "docker" && runtimeKind != "podman") {
+		return nil, false
+	}
+	if req.RuntimeKind != "" && req.RuntimeKind != "auto" && req.RuntimeKind != runtimeKind {
+		return nil, false
+	}
+	if req.ContextID != strField("context") && req.ContextID != strField("context_id") {
+		return nil, false
+	}
+	if req.Work != strField("work") {
+		return nil, false
+	}
+	metaBufferID := strField("buffer_id")
+	if metaBufferID == "" {
+		metaBufferID = strField("buffer")
+	}
+	if metaBufferID != req.BufferID {
+		return nil, false
+	}
+	metaWorkspaceID := strField("workspace_id")
+	if metaWorkspaceID == "" {
+		metaWorkspaceID = strField("workspace")
+	}
+	if metaWorkspaceID != req.WorkspaceID {
+		return nil, false
+	}
+	if req.Image != "" && meta["image"] != nil {
+		if metaImage := strField("image"); metaImage != "" && metaImage != req.Image {
+			return nil, false
+		}
+	}
+	expected := false
+	for _, n := range nativeExpectedBufferNames(req.Runtime, req.ContextID, req.BufferID) {
+		if n == container {
+			expected = true
+			break
+		}
+	}
+	if !expected {
+		return nil, false
+	}
+	rtPath := nativeFindRuntime(runtimeKind)
+	if rtPath == "" {
+		return nil, false
+	}
+	running, labels, pid, ok := nativeInspectReuse(rtPath, container)
+	if !ok || !running {
+		return nil, false
+	}
+	if !nativeLabelsOwnedBuffer(labels, nativeRuntimeHash(req.Runtime), req.ContextID, req.Work, req.BufferID, req.WorkspaceID) {
+		return nil, false
+	}
+	port, ok := nativeDiscoverPort(rtPath, container)
+	if !ok {
+		return nil, false
+	}
+	passwordData, ok := nativeReadPrivate(filepath.Join(metadataDir, "password"), 4096)
+	if !ok {
+		return nil, false
+	}
+	password := strings.TrimSpace(string(passwordData))
+	if password == "" || strings.ContainsAny(password, "\r\n\x00") {
+		return nil, false
+	}
+	url := "http://127.0.0.1:" + strconv.Itoa(port)
+	version, ok := nativeHealth(url, password)
+	if !ok {
+		return nil, false
+	}
+	// Verify the requested mount selection matches the saved metadata.
+	metaMounts := []containerMount{}
+	if rawMounts, ok := meta["mounts"].([]any); ok {
+		for _, item := range rawMounts {
+			obj, ok := item.(map[string]any)
+			if !ok {
+				return nil, false
+			}
+			p, _ := obj["path"].(string)
+			if p == "" || !filepath.IsAbs(p) {
+				return nil, false
+			}
+			ro := 0
+			if v, ok := obj["ro"].(float64); ok && v != 0 {
+				ro = 1
+			}
+			metaMounts = append(metaMounts, containerMount{Path: filepath.Clean(p), Ro: ro})
+		}
+	}
+	if canonicalMountsJSON(metaMounts) != canonicalMountsJSON(req.Mounts) {
+		return nil, false
+	}
+	// Update metadata (url/port/version/pid) preserving the schema fields.
+	meta["url"] = url
+	meta["port"] = port
+	if version != "" {
+		meta["version"] = version
+	}
+	if pid > 0 {
+		meta["pid"] = pid
+	}
+	if err := nativeWritePrivate(metaPath, append(mustPrettyJSON(meta), '\n')); err != nil {
+		return nil, false
+	}
+	logPath := filepath.Join(metadataDir, "opencode.log")
+	if _, ok := nativeReadPrivate(logPath, 16<<20); ok {
+		_ = nativeWritePrivate(logPath, append(mustReadPrivate(logPath), []byte(fmt.Sprintf(
+			"[trich-opencode] reusing container=%s buffer=%s workspace=%s runtime=%s url=%s version=%s\n",
+			container, req.BufferID, req.WorkspaceID, runtimeKind, url, version))...))
+	}
+	authPath := strField("auth_path")
+	if authPath == "" {
+		home := os.Getenv("HOME")
+		if home != "" {
+			authPath = filepath.Join(home, ".local", "share", "opencode", "auth.json")
+		}
+	}
+	nativeSeedCredentials(url, password, logPath, authPath)
+	trueVal := true
+	mounts := append([]containerMount(nil), req.Mounts...)
+	for i := range mounts {
+		mounts[i].Path = filepath.Clean(mounts[i].Path)
+	}
+	mountsHash := ""
+	if h, ok := meta["mounts_hash"].(string); ok {
+		mountsHash = h
+	}
+	selected := make([]string, 0, len(mounts))
+	for _, m := range mounts {
+		selected = append(selected, m.Path)
+	}
+	sort.Strings(selected)
+	return &containerSupervisorResponse{
+		Schema:        "trich-opencode-ensure/v1",
+		Action:        "reused",
+		OK:            &trueVal,
+		URL:           url,
+		PasswordFile:  filepath.Join(metadataDir, "password"),
+		MetadataDir:   metadataDir,
+		Container:     container,
+		ContainerName: container,
+		ContainerID:   strField("container_id"),
+		BufferID:      req.BufferID,
+		WorkspaceID:   req.WorkspaceID,
+		Context:       req.ContextID,
+		Work:          req.Work,
+		Mounts:        mounts,
+		SelectedMounts: selected,
+		MountsHash:    mountsHash,
+		Runtime:       runtimeKind,
+		Image:         strField("image"),
+		Version:       version,
+		State:         "running",
+		Running:       &trueVal,
+		Healthy:       &trueVal,
+	}, true
+}
+
+func mustReadPrivate(path string) []byte {
+	data, _ := nativeReadPrivate(path, 16<<20)
+	return data
+}
+
+func mustPrettyJSON(v any) []byte {
+	b, _ := json.MarshalIndent(v, "", "  ")
+	return b
+}
