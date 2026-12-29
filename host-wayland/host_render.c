@@ -6550,7 +6550,7 @@ void host_draw_modeline_row_accent(Host *h, ShmBuffer *b,
                                    const HostModeInfo *mi,
                                    const HostModelineGeom *g, int focused,
                                    const char *label, int accent_at,
-                                   const char *dir,
+                                   int input_fill, const char *dir,
                                    const ServiceViewEntry *code_entry) {
   const HostPalette *pal;
   int s;
@@ -6563,10 +6563,11 @@ void host_draw_modeline_row_accent(Host *h, ShmBuffer *b,
     return;
   pal = host_palette(h);
   s = h->scale > 0 ? h->scale : 1;
-  bg = pal->status_bg;
+  bg = input_fill ? host_prompt_panel_input_fill(pal) : pal->status_bg;
   /* Bred parity (todo 165): the modeline row is a uniform fill across the
    * pane width/height with no 1px bottom border strip; focus is conveyed by
-   * the emphasis text/icon colour. */
+   * the emphasis text/icon colour.  Inline Buffers filter editing swaps the
+   * fill to the shared prompt input fill so it matches other inputs. */
   buf_fill_color(b, g->pane_x0, g->row_y0, g->pane_x1, g->row_y1, bg);
   fg = focused ? pal->text_emph : pal->text_primary;
   icon_color = focused ? pal->text_emph : pal->text_primary;
@@ -6743,7 +6744,7 @@ void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
                             const HostModelineGeom *g, int focused,
                             const char *label, const char *dir,
                             const ServiceViewEntry *code_entry) {
-  host_draw_modeline_row_accent(h, b, mi, g, focused, label, -1, dir,
+  host_draw_modeline_row_accent(h, b, mi, g, focused, label, -1, 0, dir,
                                 code_entry);
 }
 
@@ -15963,6 +15964,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
           (void)host_modeline_dir_text(h, ae, ml_dir, sizeof(ml_dir));
         host_draw_modeline_row_accent(h, b, &ml_mi, &ml_g, focused,
                                       ml_label, ml_accent_at,
+                                      ml_buffers_edit ? 1 : 0,
                                       ml_dir[0] ? ml_dir : NULL,
                                       (exec_override || util_vis) ? NULL : ae);
         if (ml_buffers_edit && focused && !exec_override && !util_vis)
@@ -21984,6 +21986,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
           (void)host_modeline_core_dir_text(h, ml_dir, sizeof(ml_dir));
         host_draw_modeline_row_accent(h, cb, &ml_mi, &ml_g, 1, ml_label,
                                       ml_accent_at,
+                                      ml_buffers_edit ? 1 : 0,
                                       ml_dir[0] ? ml_dir : NULL, NULL);
         if (ml_buffers_edit)
           host_draw_modeline_filter_cursor(h, cb, &ml_g, ml_label);

@@ -3811,12 +3811,13 @@ void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
                             const char *label, const char *dir,
                             const ServiceViewEntry *code_entry);
 /* Same modeline row, with label bytes from accent_at onward drawn in the
- * palette accent (prompt_border); accent_at < 0 draws the whole label fg. */
+ * palette accent (prompt_border); accent_at < 0 draws the whole label fg.
+ * input_fill uses the shared prompt input fill for an inline modeline input. */
 void host_draw_modeline_row_accent(Host *h, ShmBuffer *b,
                                    const HostModeInfo *mi,
                                    const HostModelineGeom *g, int focused,
                                    const char *label, int accent_at,
-                                   const char *dir,
+                                   int input_fill, const char *dir,
                                    const ServiceViewEntry *code_entry);
 /* Todo 167/169 column indicator overlay helpers (host_render.c); display_col
  * is 0-based (flush-left display column 0 shows C0). */

@@ -946,15 +946,28 @@ for (let y = modelineY0; y < modelineY1; y++) {
 if (modelineDiff <= 0)
   fail('inline Buffers filter edit did not change modeline PPM')
 let modelineCursor = 0
+let simInputFill = 0
+let simStatusBg = 0
+let openInputFill = 0
 for (let y = modelineY0; y < modelineY1; y++) {
   for (let x = 0; x < sim.w; x++) {
     const i = (y * sim.w + x) * 3
     if (sim.d[i] === 220 && sim.d[i + 1] === 50 && sim.d[i + 2] === 47)
       modelineCursor++
+    if (sim.d[i] === 8 && sim.d[i + 1] === 64 && sim.d[i + 2] === 72)
+      simInputFill++
+    if (sim.d[i] === 21 && sim.d[i + 1] === 65 && sim.d[i + 2] === 75)
+      simStatusBg++
+    if (oim.d[i] === 8 && oim.d[i + 1] === 64 && oim.d[i + 2] === 72)
+      openInputFill++
   }
 }
 if (modelineCursor <= 0)
   fail('inline Buffers filter cursor missing from modeline PPM')
+if (simInputFill <= 0 || simInputFill <= simStatusBg || openInputFill !== 0)
+  fail('inline Buffers filter input background does not use prompt input fill: ' +
+       'edit=' + simInputFill + ' statusBg=' + simStatusBg +
+       ' open=' + openInputFill)
 const vp = lines.find(l => /^info viewport cols=\d+ rows=\d+/.test(l))
 const vpm = vp && vp.match(/ status_top=(\d+)/)
 const contentBottom = vpm ? +vpm[1] : sim.h
