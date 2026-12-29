@@ -102,6 +102,71 @@ func (vm *viewManager) setAttentionCursor(index int, item domainAttention) {
 	vm.attentionID = attentionItemKey(item)
 }
 
+// revealAttentionCodeRow selects an attention item's target Code row and
+// scrolls the target pane so that row is visible instead of leaving the pane
+// pinned to the transcript end.
+func (s *contextService) revealAttentionCodeRow(p *paneState, rec *serviceViewRec,
+	rowID string) {
+	if s == nil || s.vm == nil || p == nil || rec == nil ||
+		rec.Kind != viewKindExternal || rec.External == nil || rowID == "" {
+		return
+	}
+	ext := rec.External
+	s.syncExternalWrapWidthsForRec(rec)
+	rows, _ := buildExternalRows(ext)
+	row, ok := findRowByID(rows, rowID)
+	if !ok && strings.HasPrefix(rowID, "part:") &&
+		strings.HasSuffix(rowID, ":tool-error") {
+		// A collapsed tool hides its error detail row. Open details for the
+		// targeted error part so the attention jump lands on the error itself.
+		base := strings.TrimSuffix(rowID, ":tool-error")
+		partID := strings.TrimPrefix(base, "part:")
+		if ext.toggleDetails(partID) {
+			s.syncContentRevisions()
+			rows, _ = buildExternalRows(ext)
+			row, ok = findRowByID(rows, rowID)
+		}
+		if !ok {
+			row, ok = findRowByID(rows, base)
+		}
+	}
+	if !ok {
+		return
+	}
+	ext.setRowSelection(rows, row.Row)
+	_, viewports, _ := s.vm.buildLayout(s.core)
+	vp := viewports[p.ID]
+	paneRows := 1
+	if vp != nil && vp.Rows > 0 {
+		paneRows = vp.Rows
+	} else if s.core != nil && s.core.Rows > 0 {
+		paneRows = s.core.Rows
+	}
+	visible := paneTableRowsFor(rec, paneRows)
+	if visible < 1 {
+		visible = 1
+	}
+	maxScroll := len(rows) - visible
+	if maxScroll < 0 {
+		maxScroll = 0
+	}
+	y := p.ScrollY
+	if row.Row < y {
+		y = row.Row
+	} else if row.Row >= y+visible {
+		y = row.Row - visible + 1
+	}
+	if y < 0 {
+		y = 0
+	}
+	if y > maxScroll {
+		y = maxScroll
+	}
+	p.ScrollY = y
+	p.codeFollowInit = true
+	p.codeFollowBottom = y >= maxScroll
+}
+
 func (s *contextService) handleAttentionOp(req *JsonVal, id any, audit *auditMeta) {
 	if !s.precondition(req, id, audit) {
 		return
@@ -283,6 +348,7 @@ func (s *contextService) handleAttentionOp(req *JsonVal, id any, audit *auditMet
 	}
 	s.vm.setAttentionCursor(selected, item)
 	s.vm.activateView(s.core, p, rec.ID, true)
+	s.revealAttentionCodeRow(p, rec, item.RowID)
 	s.seq++
 	snap := s.makeSnapshot(audit)
 	s.respond(id, map[string]any{

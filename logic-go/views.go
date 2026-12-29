@@ -3072,7 +3072,7 @@ func (s *contextService) buildAttention() []domainAttention {
 					Kind: "tool-error", ID: "tool:" + p.ID, Session: ext.SessionID,
 					View: rec.ID, Action: toolErrorAction(p),
 					Message: toolErrorMessage(p), Title: toolErrorTitle(p),
-					RowID: "part:" + p.ID, AdapterID: adapterID,
+					RowID: "part:" + p.ID + ":tool-error", AdapterID: adapterID,
 				})
 			}
 		}
