@@ -17378,8 +17378,13 @@ static void draw_prompt_panel_for_pane(Host *h, ShmBuffer *b,
    * bottom for top-anchored panels, top for bottom-anchored Code prompt/steer
    * panels (Bred `.code-prompt-w` border-top). */
   buf_fill_color(b, g.x0, g.y0, g.x1, g.y1, pal->background);
-  if (g.title[0])
-    host_ui_text_log(h, "prompt-panel", g.title);
+  if (g.title[0]) {
+    const char *log_title = g.title;
+
+    if (strcmp(h->host_prompt_kind, "process-signal") == 0)
+      log_title = "Send signal to <redacted>?";
+    host_ui_text_log(h, "prompt-panel", log_title);
+  }
   if (g.header_rows > 0) {
     buf_fill_color(b, g.x0, g.header_y0, g.x1, g.header_y1,
                    pal->status_bg);
@@ -17782,8 +17787,13 @@ static void draw_prompt_panel_for_pane(Host *h, ShmBuffer *b,
   if (strcmp(key, h->host_prompt_panel_log_key) != 0) {
     snprintf(h->host_prompt_panel_log_key,
              sizeof(h->host_prompt_panel_log_key), "%s", key);
+    const char *log_title =
+        strcmp(h->host_prompt_kind, "process-signal") == 0
+            ? "Send signal to <redacted>?"
+            : g.title;
+
     log_escape_text_limit(g.pane, pane_esc, sizeof(pane_esc), 120);
-    log_escape_text_limit(g.title, title_esc, sizeof(title_esc), 240);
+    log_escape_text_limit(log_title, title_esc, sizeof(title_esc), 240);
     printf("info host_prompt_panel active=1 kind=%s theme=%s scale=%d "
            "pane=%s x=%d y=%d w=%d h=%d header_row=%d input_row=%d "
            "header_rows=%d input_rows=%d under_rows=%d header_y=%d "

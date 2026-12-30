@@ -2130,7 +2130,9 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
       }
       else if (strcmp(h->host_prompt_kind, "process-signal") == 0) {
         const char *target = h->host_prompt_target;
-        const char *ptext = h->host_prompt_text;
+        const char *ptext = h->host_prompt_text[0]
+                                ? h->host_prompt_text
+                                : h->host_prompt_placeholder;
 
         if (log_safe)
           target = h->host_prompt_target[0] ? "<redacted>" : "";

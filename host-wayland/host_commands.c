@@ -677,6 +677,7 @@ int host_prompt_panel_kind(const Host *h) {
          strcmp(k, "code-steer") == 0 ||
          strcmp(k, "code-new") == 0 ||
          strcmp(k, "top-filter") == 0 ||
+         strcmp(k, "process-signal") == 0 ||
          strcmp(k, "code-sessions-search") == 0 ||
          strcmp(k, "man-query") == 0 ||
          strcmp(k, "apt-search") == 0 ||
@@ -1111,8 +1112,14 @@ static void host_prompt_panel_title_build(const Host *h, char *out,
     snprintf(out, cap, "New Code Session");
   else if (strcmp(k, "top-filter") == 0)
     snprintf(out, cap, "Filter processes");
-  else if (strcmp(k, "process-signal") == 0)
-    snprintf(out, cap, "Send signal");
+  else if (strcmp(k, "process-signal") == 0) {
+    char target[256];
+
+    host_prompt_panel_clean(h->host_prompt_target[0]
+                                ? h->host_prompt_target : "selected process",
+                            target, sizeof(target));
+    snprintf(out, cap, "Send signal to %s?", target);
+  }
   else if (strcmp(k, "code-sessions-search") == 0)
     snprintf(out, cap, "Search sessions");
   else if (strcmp(k, "man-query") == 0)

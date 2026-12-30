@@ -8147,10 +8147,11 @@ not persisted (default off); key `S` / processes-scoped `top toggle pause`
 host appends bold faux-emphasis `STOPPED` to the summary title, while `paused` is per-view/not
 persisted (default off) and explicit `g`/`Space` refresh still performs one
 one-shot scan; key `k` / processes-scoped `top signal` (script
-`top-signal [signal]`) opens the `process-signal` prompt with `15` as the dim
-empty-input placeholder (empty Enter submits the placeholder; integer `1..64`;
-invalid stays in prompt without a
-request; Escape cancels) and on Enter sends `processes action:"signal"` for
+`top-signal [signal]`) opens the prominent multi-line `process-signal` prompt
+panel (header question `Send signal to PID N (comm)?` + standard prompt input
+field) with `15` as the dim empty-input placeholder (empty Enter submits the
+placeholder; integer `1..64`; invalid stays in prompt without a request;
+Escape cancels) and on Enter sends `processes action:"signal"` for
 the selected row; if the selected row is missing from the current row window
 before opening the prompt, `k` first selects and reveals the very first row
 (row 0) and targets it (host revalidates `pid+starttime`, service requires
@@ -8253,9 +8254,11 @@ view-only/read-only/agent connections never receive it):
   PageUp/PageDown scroll, Escape/q closes). Tail is bounded (32 KiB, <=128 lines
   of 240 bytes), common credential markers are redacted, and log text is never
   logged/persisted (including PPM/state/frame/trace/restore/bench).
-- `top signal` / key `k` (script `top-signal [signal]`): opens the editable
-  `process-signal` prompt with `15` shown as the dim empty-input placeholder
-  (`host_prompt_placeholder ... len=2`); Enter submits the entered signal
+- `top signal` / key `k` (script `top-signal [signal]`): opens the prominent
+  multi-line editable `process-signal` prompt panel (header question compact
+  `Send signal to PID N (comm)?` + standard prompt input field) with `15`
+  shown as the dim empty-input placeholder (`host_prompt_placeholder ... len=2`);
+  logs redact the target/title (`Send signal to <redacted>?`); Enter submits the entered signal
   (`1..64`, empty = the placeholder default `15`) to the selected row, invalid input logs
   `host_prompt_error`/`host_processes_action result=invalid` and leaves the
   prompt open with no service request, Escape logs a safe no-op. If no selected

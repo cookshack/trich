@@ -128,6 +128,15 @@ check(/host_prompt_placeholder active=1 kind=process-signal present=1 len=2/.tes
   'signal prompt 15 placeholder missing after fallback')
 check(/host_prompt active=1 kind=process-signal target=<redacted> session= text="" event=open/.test(kLogs),
   'signal prompt should open empty with placeholder after fallback')
+check(lines.some(l => /^info host_prompt_panel active=1 kind=process-signal .* header_rows=1 input_rows=1 .* title="Send signal to <redacted>\?" source=render$/.test(l)),
+  'fallback multi-line signal prompt panel geometry missing')
+check(lines.some(l => /^info host_ui_text kind=prompt-panel text="Send signal to <redacted>\?" source=render$/.test(l)),
+  'fallback compact signal prompt question missing')
+for (const l of lines) {
+  if (l.startsWith('info host_prompt_panel ') && l.includes('kind=process-signal '))
+    check(!/comm|kind other|profile|context|proc-10|pid \d/.test(l),
+      'fallback signal prompt panel question not compact/redacted: ' + l)
+}
 check(/service_reveal kind=processes .* target=0 /.test(kLogs) &&
   /window_request id=w\d+ op=view-scroll .*"y":0/.test(kLogs),
   'fallback did not reveal/scroll to first row: ' + kLogs.slice(-1600))

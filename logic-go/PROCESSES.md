@@ -555,9 +555,10 @@ Notes:
   read-only refresh preserving selection/filter/sort/scroll; `Page_Down`/`C-v`
   still page down), `top toggle attribution`, `top toggle
   command`, `top toggle cpu lines`, `top toggle mem lines`, `top signal`
-  (key `k`; prompt `process-signal` with dim placeholder `15`, Enter signals
-  the selected row, empty = placeholder/`15`, invalid `1..64` stays in prompt
-  with no request, Escape
+  (key `k`; prominent multi-line `process-signal` prompt panel with compact
+  `Send signal to PID N (comm)?` header question + standard prompt input field
+  showing dim placeholder `15`, Enter signals the selected row, empty =
+  placeholder/`15`, invalid `1..64` stays in prompt with no request, Escape
   cancels no-op; if the selected row is absent from the current row window,
   row 0 is selected and revealed first), and `top close`.
   They are available only while a `processes` view is focused; `top` itself is
@@ -649,8 +650,10 @@ Owner-approved actions (single selected row only):
 4. **`processes action:"signal"`** — owner-requested key `k` / command
    `top signal` / script `top-signal [signal]`: if the selected row is missing
    from the current row window, selects and reveals the very first row (row 0)
-   first, then opens the editable host prompt kind `process-signal` with the
-   selected target captured and `15` shown as the empty-input placeholder;
+   first, then opens the prominent multi-line editable host prompt panel kind
+   `process-signal` (compact `Send signal to PID N (comm)?` header question +
+   standard prompt input field) with the selected target captured and `15`
+   shown as the dim empty-input placeholder;
    Enter submits the entered integer `1..64` (empty input means `15`), invalid
    input stays in the prompt with no service request, Escape cancels as a
    logged no-op. The host revalidates the captured `pid+starttime` and scope
@@ -660,8 +663,8 @@ Owner-approved actions (single selected row only):
    `kill(2)` for that PID only. Success/failure responses are `no_mutation:true`
    with no `seq` bump (`signal`/`delivered:true` or structured
    `stale_row`/`permission_denied`/`signal_failed`/`invalid_request`/
-   `unsupported`); prompt/action/audit logs redact target info (never
-   PID/comm).
+   `unsupported`); prompt/action/audit/UI-title logs redact target info
+   (`Send signal to <redacted>?`; never PID/comm).
 
 All non-copy y/n service actions (`focus-session`, `open-log`) are confirmed
 by the existing host y/n/Cancel prompt showing bounded ephemeral target info

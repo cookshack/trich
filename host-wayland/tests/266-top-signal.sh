@@ -199,6 +199,16 @@ check(/host_prompt active=1 kind=process-signal target=<redacted> session= text=
   'signal prompt open log missing/not redacted/not empty: ' + stepLogs(firstK))
 check(/host_prompt_placeholder active=1 kind=process-signal present=1 len=2/.test(stepLogs(firstK)),
   'signal prompt 15 placeholder missing')
+check(lines.some(l => /^info host_ui_text kind=prompt-panel text="Send signal to <redacted>\?" source=render$/.test(l)),
+  'compact signal prompt panel question missing/leaked')
+check(lines.some(l => /^info host_prompt_panel active=1 kind=process-signal .* header_rows=1 input_rows=1 .* title="Send signal to <redacted>\?" source=render$/.test(l)),
+  'multi-line signal prompt panel geometry missing')
+for (const l of lines) {
+  if (l.startsWith('info host_prompt_panel ') && l.includes('kind=process-signal ')) {
+    check(!/comm|kind other|profile|context|sighelp[12]|pid \d/.test(l),
+      'signal prompt panel question not compact/redacted: ' + l)
+  }
+}
 check(/host_processes_action action=signal result=noop .* reason=cancel source=key/.test(stepLogs(cancelIdx)),
   'signal prompt cancel noop missing: ' + stepLogs(cancelIdx))
 check(!/host_processes_signal action=signal/.test(stepLogs(cancelIdx)),
