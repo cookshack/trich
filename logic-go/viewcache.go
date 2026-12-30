@@ -62,6 +62,7 @@ type externalRenderCache struct {
 type externalMultilineStyle struct {
 	kind        string
 	prefix      string
+	indent      bool
 	baseID      string
 	incremental bool
 }
@@ -77,7 +78,7 @@ func externalMultilineStyleFor(p *externalPart) (externalMultilineStyle, bool) {
 	case "text":
 		return externalMultilineStyle{kind: "text", baseID: base, incremental: true}, true
 	case "reasoning":
-		return externalMultilineStyle{kind: "reasoning", baseID: base, incremental: true}, true
+		return externalMultilineStyle{kind: "reasoning", indent: true, baseID: base, incremental: true}, true
 	case "error":
 		return externalMultilineStyle{kind: "error", prefix: "Error: ", baseID: base, incremental: true}, true
 	case "synthetic":
@@ -820,7 +821,7 @@ func externalToolOutputCount(ext *externalViewState, p *externalPart) int {
 }
 
 func externalMultilineDisplayLines(ext *externalViewState, p *externalPart,
-	prefix, text string) []string {
+	prefix string, indent bool, text string) []string {
 	if externalMarkdownMessageActive(ext, p, text) {
 		rows := externalMarkdownDisplayRows(
 			externalMarkdownMessageRendered(ext, p, text), prefix)
@@ -834,7 +835,7 @@ func externalMultilineDisplayLines(ext *externalViewState, p *externalPart,
 	out := make([]string, 0, len(rawLines))
 	wrap := externalPartWrapsMessage(ext, p)
 	for i, raw := range rawLines {
-		display := externalMultilineLine(prefix, i, raw)
+		display := externalMultilineLine(prefix, indent, i, raw)
 		if wrap {
 			out = append(out, wrapExternalMessageLine(display, ext.wrapCols)...)
 		} else {
@@ -847,7 +848,7 @@ func externalMultilineDisplayLines(ext *externalViewState, p *externalPart,
 // externalMultilineDisplayCount returns exactly the row count produced by
 // externalMultilineDisplayLines without allocating the rendered strings.
 func externalMultilineDisplayCount(ext *externalViewState, p *externalPart,
-	prefix, text string) int {
+	prefix string, indent bool, text string) int {
 	if externalMarkdownMessageActive(ext, p, text) {
 		return len(externalMarkdownMessageRendered(ext, p, text).Lines)
 	}
@@ -855,7 +856,7 @@ func externalMultilineDisplayCount(ext *externalViewState, p *externalPart,
 	wrap := externalPartWrapsMessage(ext, p)
 	n := 0
 	for i, raw := range rawLines {
-		display := externalMultilineLine(prefix, i, raw)
+		display := externalMultilineLine(prefix, indent, i, raw)
 		if wrap {
 			n += wrapExternalMessageLineCount(display, ext.wrapCols)
 		} else {
@@ -868,14 +869,14 @@ func externalMultilineDisplayCount(ext *externalViewState, p *externalPart,
 	return n
 }
 
-func externalMultilineLine(prefix string, idx int, raw string) string {
+func externalMultilineLine(prefix string, indent bool, idx int, raw string) string {
 	if idx == 0 {
 		if prefix != "" {
 			return prefix + raw
 		}
 		return raw
 	}
-	if prefix != "" {
+	if prefix != "" || indent {
 		return "  " + raw
 	}
 	return raw
@@ -943,7 +944,7 @@ func externalPartRowCount(ext *externalViewState, p *externalPart) int {
 		return n
 	}
 	if style, ok := externalMultilineStyleFor(p); ok {
-		n := externalMultilineDisplayCount(ext, p, style.prefix,
+		n := externalMultilineDisplayCount(ext, p, style.prefix, style.indent,
 			externalMultilineDisplayText(p))
 		if externalPartHasMeta(ext, p) {
 			n++
@@ -994,7 +995,7 @@ func externalPartRowIDAt(ext *externalViewState, p *externalPart, local int) str
 		return ids[local]
 	}
 	if style, ok := externalMultilineStyleFor(p); ok {
-		n := externalMultilineDisplayCount(ext, p, style.prefix,
+		n := externalMultilineDisplayCount(ext, p, style.prefix, style.indent,
 			externalMultilineDisplayText(p))
 		if local < 0 || local >= n {
 			return ""
@@ -1070,7 +1071,7 @@ func externalPartRowLocalIndex(ext *externalViewState, p *externalPart, id strin
 		return 0, false
 	}
 	if style, ok := externalMultilineStyleFor(p); ok {
-		n := externalMultilineDisplayCount(ext, p, style.prefix,
+		n := externalMultilineDisplayCount(ext, p, style.prefix, style.indent,
 			externalMultilineDisplayText(p))
 		return multilineIDIndex(style.baseID, n, id)
 	}
@@ -1232,7 +1233,7 @@ func appendMultilineBlockRows(b *externalRowBlock, p *externalPart, style extern
 	}
 	newLastRaw := b.lastRaw + parts[0]
 	lastIdx := oldCount - 1
-	display := externalMultilineLine(style.prefix, lastIdx, newLastRaw)
+	display := externalMultilineLine(style.prefix, style.indent, lastIdx, newLastRaw)
 	r := &b.rows[lastIdx]
 	r.Text = display
 	r.Cells = []viewCell{{Text: display, Kind: style.kind, Cols: len(display)}}
@@ -1240,7 +1241,7 @@ func appendMultilineBlockRows(b *externalRowBlock, p *externalPart, style extern
 	for j := 1; j < len(parts); j++ {
 		idx := oldCount + j - 1
 		raw := parts[j]
-		disp := externalMultilineLine(style.prefix, idx, raw)
+		disp := externalMultilineLine(style.prefix, style.indent, idx, raw)
 		rid := style.baseID
 		if newCount > 1 {
 			rid = style.baseID + ":" + strconv.Itoa(idx)
@@ -1320,8 +1321,8 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 		}
 		rows = append(rows, r)
 	}
-	addMultiline := func(id, kind, prefix, text string, actions []map[string]any) {
-		lines := externalMultilineDisplayLines(ext, p, prefix, text)
+	addMultiline := func(id, kind, prefix string, indent bool, text string, actions []map[string]any) {
+		lines := externalMultilineDisplayLines(ext, p, prefix, indent, text)
 		for i, display := range lines {
 			rid := id
 			if len(lines) > 1 {
@@ -1443,7 +1444,7 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 				rows[len(rows)-1].CodeLabel = mdRow.CodeLabel
 			}
 		} else {
-			addMultiline("part:"+p.ID, style.kind, style.prefix, text, nil)
+			addMultiline("part:"+p.ID, style.kind, style.prefix, style.indent, text, nil)
 		}
 		if externalPartHasMeta(ext, p) {
 			addLine("part:"+p.ID+":meta", externalMetaKind(p.Type), "", nil)
@@ -1590,12 +1591,12 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 					rows[len(rows)-1].CodeLabel = mdRow.CodeLabel
 				}
 			} else {
-				addMultiline("part:"+p.ID+":out", "tool-output", "  ",
+				addMultiline("part:"+p.ID+":out", "tool-output", "  ", false,
 					p.Output, nil)
 			}
 		}
 		if p.Error != "" {
-			addMultiline("part:"+p.ID+":err", "error", "  error: ", p.Error, nil)
+			addMultiline("part:"+p.ID+":err", "error", "  error: ", false, p.Error, nil)
 		}
 		if isToolErrorPart(p) {
 			msg := toolErrorMessage(p)
@@ -1670,7 +1671,7 @@ func renderExternalTailRows(ext *externalViewState, partsHaveRows bool) []viewRo
 		// Bred draws a pending steer as a normal right-aligned user message
 		// with an hourglass on its date/meta line until the inbox delivers it.
 		wp := &externalPart{Type: "user"}
-		lines := externalMultilineDisplayLines(ext, wp, "", q.Text)
+		lines := externalMultilineDisplayLines(ext, wp, "", false, q.Text)
 		base := "queued:" + q.InboxID
 		for i, display := range lines {
 			rid := base
@@ -1693,7 +1694,7 @@ func renderExternalTailRows(ext *externalViewState, partsHaveRows bool) []viewRo
 		ext.Prompt.Active && ext.Prompt.Last != "" &&
 		strings.HasPrefix(ext.SessionID, "pending-") {
 		wp := &externalPart{Type: "user"}
-		lines := externalMultilineDisplayLines(ext, wp, "", ext.Prompt.Last)
+		lines := externalMultilineDisplayLines(ext, wp, "", false, ext.Prompt.Last)
 		base := "pending-prompt"
 		for i, display := range lines {
 			rid := base

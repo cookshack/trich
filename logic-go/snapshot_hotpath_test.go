@@ -185,13 +185,14 @@ func TestExternalMultilineDisplayCountMatchesLines(t *testing.T) {
 		name   string
 		typ    string
 		prefix string
+		indent bool
 		text   string
 	}{
 		{name: "plain-wrap", typ: "user", text: "one two three four five six seven eight nine ten eleven twelve"},
 		{name: "wide-and-combining", typ: "text", text: "é e\u0301 漢字漢字 plain\twords"},
 		{name: "long-token", typ: "text", text: "prefix " + strings.Repeat("x", 70) + " tail"},
-		{name: "reasoning-no-prefix", typ: "reasoning", text: "alpha beta gamma " + strings.Repeat("delta ", 12)},
-		{name: "prefixed-wrap", typ: "reasoning", prefix: "Label: ", text: "alpha beta gamma " + strings.Repeat("delta ", 12)},
+		{name: "reasoning-no-prefix", typ: "reasoning", indent: true, text: "alpha beta gamma " + strings.Repeat("delta ", 12)},
+		{name: "prefixed-wrap", typ: "reasoning", prefix: "Label: ", indent: true, text: "alpha beta gamma " + strings.Repeat("delta ", 12)},
 		{name: "markdown", typ: "text", text: "# Heading\n\nParagraph **bold** and `code` with " +
 			strings.Repeat("many words ", 12) + "\n\n- item one\n- item two\n\n```go\nfunc f() int { return 1 }\n```\n"},
 	}
@@ -199,8 +200,8 @@ func TestExternalMultilineDisplayCountMatchesLines(t *testing.T) {
 		p := &externalPart{ID: "p-" + tc.name, Type: tc.typ, Text: tc.text}
 		for _, cols := range []int{0, 12, 24, 60} {
 			ext.wrapCols = cols
-			lines := externalMultilineDisplayLines(ext, p, tc.prefix, tc.text)
-			count := externalMultilineDisplayCount(ext, p, tc.prefix, tc.text)
+			lines := externalMultilineDisplayLines(ext, p, tc.prefix, tc.indent, tc.text)
+			count := externalMultilineDisplayCount(ext, p, tc.prefix, tc.indent, tc.text)
 			if count != len(lines) {
 				t.Fatalf("%s wrapCols=%d count=%d want %d", tc.name, cols, count, len(lines))
 			}

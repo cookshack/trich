@@ -74,6 +74,23 @@ func TestCodeThinkingModeFiltersRowsAndSyntheticNotes(t *testing.T) {
 	}
 }
 
+func TestCodeReasoningRowsKeepHangingIndentWithoutPrefix(t *testing.T) {
+	ext := newExternalViewState("view-0", "ses_main", "", "main", "main", "Main", "build")
+	ext.Parts = []*externalPart{
+		{ID: "r", Type: "reasoning", Text: "first line\nsecond line"},
+	}
+	rows, _ := buildExternalRows(ext)
+	if len(rows) < 2 || rows[0].Kind != "reasoning" || rows[1].Kind != "reasoning" {
+		t.Fatalf("reasoning rows = %+v", rows)
+	}
+	if rows[0].Text != "first line" {
+		t.Fatalf("first reasoning row = %q, want %q", rows[0].Text, "first line")
+	}
+	if rows[1].Text != "  second line" {
+		t.Fatalf("continuation reasoning row = %q, want %q", rows[1].Text, "  second line")
+	}
+}
+
 func TestExternalToolStatusMarks(t *testing.T) {
 	cases := []struct {
 		status string
