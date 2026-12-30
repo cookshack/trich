@@ -81,6 +81,16 @@ protocol, restore-schema, or canonical contract changes. Coverage:
 `host-wayland/tests/261-code-prompt-switch.sh`, existing
 `243-prompt-buffer-owned.sh`, prompt/panel tests; details in `DECISIONS.md`.
 
+## Built-in key tables deduplicate legacy M- rows (2026-12-30)
+
+Removed duplicate legacy `M-` rows from host command/prompt/question/global
+key tables; `M-<x>` lookups canonicalize to `A-<x>` so script/API compatibility
+and existing `M-x`/`M-/` tokens still work. Distinct `M-/` (redo) and `M-@`
+(mark set) remain as legacy aliases and stay hidden from `C-h B`. Coverage:
+`host-wayland/tests/218-describe-bindings.sh`, `109-dabbrev-complete.sh`,
+`233-code-question-record.sh`, `118-input-pipeline.sh`; details in
+`DECISIONS.md`.
+
 ## Describe Bindings canonical A- keys (2026-12-30)
 
 `C-h B` no longer lists legacy built-in `M-` alias rows (`M-x`, `M-f`, `M-b`,

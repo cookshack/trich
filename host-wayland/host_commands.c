@@ -2554,24 +2554,21 @@ static const HostCommand *host_describe_find_command(const Host *h,
       alias = "delete next char";
     else if (strcmp(key, "BS") == 0)
       alias = "delete previous char";
-    else if (strcmp(key, "A-d") == 0 || strcmp(key, "M-d") == 0 ||
-             strcmp(key, "A-Delete") == 0 || strcmp(key, "M-Delete") == 0)
+    else if (strcmp(key, "A-d") == 0 || strcmp(key, "A-Delete") == 0)
       alias = "delete next word";
-    else if (strcmp(key, "A-Backspace") == 0 ||
-             strcmp(key, "M-Backspace") == 0 || strcmp(key, "A-BS") == 0 ||
-             strcmp(key, "M-BS") == 0)
+    else if (strcmp(key, "A-Backspace") == 0 || strcmp(key, "A-BS") == 0)
       alias = "delete previous word";
-    else if (strcmp(key, "M-c") == 0)
+    else if (strcmp(key, "A-c") == 0)
       alias = "capitalize word";
-    else if (strcmp(key, "M-l") == 0)
+    else if (strcmp(key, "A-l") == 0)
       alias = "lowercase word";
-    else if (strcmp(key, "M-u") == 0)
+    else if (strcmp(key, "A-u") == 0)
       alias = "uppercase word";
-    else if (strcmp(key, "M-t") == 0)
+    else if (strcmp(key, "A-t") == 0)
       alias = "transpose words";
-    else if (strcmp(key, "M-=") == 0)
+    else if (strcmp(key, "A-=") == 0)
       alias = "count region";
-    else if (strcmp(key, "A-j") == 0 || strcmp(key, "M-j") == 0)
+    else if (strcmp(key, "A-j") == 0)
       alias = "new line";
     else if (strcmp(surface, "code") == 0 &&
              (strcmp(key, "Enter") == 0 || strcmp(key, "Return") == 0 ||
@@ -2599,19 +2596,19 @@ static const HostCommand *host_describe_find_command(const Host *h,
       alias = "open directory";
     else if (strcmp(key, "M-/") == 0)
       alias = "redo";
-    else if (strcmp(key, "M-w") == 0)
+    else if (strcmp(key, "A-w") == 0)
       alias = "copy";
-    else if (strcmp(key, "M-y") == 0)
+    else if (strcmp(key, "A-y") == 0)
       alias = "paste roll";
-    else if (strcmp(key, "M-%") == 0)
+    else if (strcmp(key, "A-%") == 0)
       alias = "query replace";
-    else if (strcmp(key, "M-<") == 0)
+    else if (strcmp(key, "A-<") == 0)
       alias = "buffer start";
-    else if (strcmp(key, "M->") == 0)
+    else if (strcmp(key, "A->") == 0)
       alias = "buffer end";
-    else if (strcmp(key, "M-f") == 0)
+    else if (strcmp(key, "A-f") == 0)
       alias = "word forward";
-    else if (strcmp(key, "M-b") == 0)
+    else if (strcmp(key, "A-b") == 0)
       alias = "word backward";
     else if (strcmp(key, "C-i") == 0)
       alias = "indent region";
@@ -2855,9 +2852,10 @@ static int host_binding_command_active(const Host *h, const char *surface,
   return host_command_surface_match(cmd, bits);
 }
 
-/* Live keyboard/script tokens use A- (Alt/Meta canonical); M- entries in the
- * built-in tables are legacy Emacs/Bred aliases kept for dispatch parity and
- * are not listed as C-h B key rows. Profile bindings still display verbatim. */
+/* Live keyboard/script tokens use A- (Alt/Meta canonical). Duplicate legacy
+ * M- rows are removed from built-in tables; only distinct legacy keys with no
+ * A- equivalent (M-/ redo vs A-/ complete, M-@ mark set) remain and are still
+ * omitted from C-h B rows. Profile bindings still display verbatim. */
 static int host_binding_key_legacy_m(const char *key) {
   return key && key[0] == 'M' && key[1] == '-';
 }
@@ -2894,9 +2892,7 @@ static const HostBindingSpec host_editable_bindings[] = {
   { "C-a", "line start", "Move point to start of line" },
   { "C-e", "line end", "Move point to end of line" },
   { "A-f", "word forward", "Move point forward one word" },
-  { "M-f", "word forward", "Move point forward one word" },
   { "A-b", "word backward", "Move point backward one word" },
-  { "M-b", "word backward", "Move point backward one word" },
   { "C-d", "delete next char", "Delete character after point" },
   { "Delete", "delete next char", "Delete character after point" },
   { "Insert", "toggle overwrite", "Toggle overwrite editing mode" },
@@ -2908,7 +2904,6 @@ static const HostBindingSpec host_editable_bindings[] = {
   { "C-m", "new line and indent", "Insert newline and indent" },
   { "C-j", "new line", "Insert a plain newline" },
   { "A-j", "new line", "Insert a plain newline" },
-  { "M-j", "new line", "Insert a plain newline" },
   { "Tab", "indent region", "Indent current line or selected lines" },
   { "C-i", "indent region", "Indent current line or selected lines" },
   { "C-space", "mark set", "Toggle region mark at point" },
@@ -2924,15 +2919,11 @@ static const HostBindingSpec host_editable_bindings[] = {
   { "C-x t", "transpose chars", "Transpose characters around point" },
   { "C-c ;", "comment region", "Comment selected lines" },
   { "A-<", "buffer start", "Move to start of buffer" },
-  { "M-<", "buffer start", "Move to start of buffer" },
   { "Home", "buffer start", "Move to start of buffer" },
   { "A->", "buffer end", "Move to end of buffer" },
-  { "M->", "buffer end", "Move to end of buffer" },
   { "End", "buffer end", "Move to end of buffer" },
   { "A-,", "top of pane", "Move to first visible line of focused pane" },
-  { "M-,", "top of pane", "Move to first visible line of focused pane" },
   { "A-.", "bottom of pane", "Move to last visible line of focused pane" },
-  { "M-.", "bottom of pane", "Move to last visible line of focused pane" },
   { "C-l", "recenter", "Center point line in viewport" },
   { "C-v", "scroll down", "Scroll view down by one page" },
   { "Page_Down", "scroll down", "Scroll view down by one page" },
@@ -2943,19 +2934,12 @@ static const HostBindingSpec host_editable_bindings[] = {
   { "C-s", "search forward", "Start forward search" },
   { "C-r", "search backward", "Start backward search" },
   { "A-%", "query replace", "Query replace in editable buffer" },
-  { "M-%", "query replace", "Query replace in editable buffer" },
   { "A-c", "capitalize word", "Capitalize next word or group" },
-  { "M-c", "capitalize word", "Capitalize next word or group" },
   { "A-l", "lowercase word", "Lowercase next word or group" },
-  { "M-l", "lowercase word", "Lowercase next word or group" },
   { "A-u", "uppercase word", "Uppercase next word or group" },
-  { "M-u", "uppercase word", "Uppercase next word or group" },
   { "A-t", "transpose words", "Transpose words around point" },
-  { "M-t", "transpose words", "Transpose words around point" },
   { "A-=", "count region", "Count lines, words, and characters in region" },
-  { "M-=", "count region", "Count lines, words, and characters in region" },
   { "A-z", "trim", "Delete whitespace around point on line" },
-  { "M-z", "trim", "Delete whitespace around point on line" },
   { "A-/", "complete", "Complete word before point from buffer text" },
   { "C-A-a", "top level start", "Move to start of top-level block" },
   { "C-A-e", "top level end", "Move to end of top-level block" },
@@ -2963,26 +2947,21 @@ static const HostBindingSpec host_editable_bindings[] = {
   { "/", "insert /", "Insert slash or close a JsDoc comment line" },
   { "}", "self insert and indent", "Insert character and reindent current line" },
   { "A-w", "copy", "Copy region to kill ring and clipboard" },
-  { "M-w", "copy", "Copy region to kill ring and clipboard" },
   { "C-w", "cut", "Cut region to kill ring and clipboard" },
   { "C-y", "paste", "Paste kill-ring/clipboard text at point" },
   { "A-y", "yank roll", "Rotate kill ring and replace last yank" },
-  { "M-y", "paste roll", "Rotate kill ring and replace last yank" },
   { "C-k", "cut line", "Kill from point to end of line into kill ring" },
   { "A-d", "delete next word", "Delete next word into kill ring" },
-  { "M-d", "delete next word", "Delete next word into kill ring" },
   { "A-Delete", "delete next word", "Delete next word into kill ring" },
-  { "M-Delete", "delete next word", "Delete next word into kill ring" },
   { "A-Backspace", "delete previous word", "Delete previous word into kill ring" },
-  { "M-Backspace", "delete previous word", "Delete previous word into kill ring" },
   { "A-BS", "delete previous word", "Delete previous word into kill ring" },
-  { "M-BS", "delete previous word", "Delete previous word into kill ring" },
   { "C-g", "keyboard quit", "Cancel current action / clear mark" },
   { "Escape", "keyboard quit", "Cancel current action / clear mark" },
   { "Esc", "keyboard quit", "Cancel current action / clear mark" }
   };
 
 static const HostBindingSpec *host_editable_binding_find(const char *key) {
+  char alt[128];
   size_t i;
 
   if (!key || !key[0])
@@ -2991,6 +2970,13 @@ static const HostBindingSpec *host_editable_binding_find(const char *key) {
                       sizeof(host_editable_bindings[0]); i++)
     if (strcmp(host_editable_bindings[i].key, key) == 0)
       return &host_editable_bindings[i];
+  if (key[0] == 'M' && key[1] == '-' && key[2]) {
+    snprintf(alt, sizeof(alt), "A-%s", key + 2);
+    for (i = 0; i < sizeof(host_editable_bindings) /
+                        sizeof(host_editable_bindings[0]); i++)
+      if (strcmp(host_editable_bindings[i].key, alt) == 0)
+        return &host_editable_bindings[i];
+  }
   return NULL;
 }
 
@@ -3047,10 +3033,8 @@ static void host_bindings_add_display_nav(HostKeyBindingRow *rows, int max,
     { "A-v", "scroll up", "Scroll view up by one page" },
     { "Home", "top of pane", "Move to first visible line of focused pane" },
     { "A-<", "top of pane", "Move to first visible line of focused pane" },
-    { "M-<", "top of pane", "Move to first visible line of focused pane" },
     { "End", "bottom of pane", "Move to last visible line of focused pane" },
     { "A->", "bottom of pane", "Move to last visible line of focused pane" },
-    { "M->", "bottom of pane", "Move to last visible line of focused pane" },
     { "q", "bury", "Bury current buffer and switch to next" },
     { "Escape", "close", "Close or cancel current view" },
     { "C-g", "close", "Close or cancel current view" }
@@ -3073,9 +3057,7 @@ static void host_bindings_add_local(Host *h, const char *surface,
                                     HostKeyBindingRow *rows, int max,
                                     int *count, int *total) {
   static const char *alias_keys[] = {
-    "M-x", "C-h C-a", "C-x C-d", "M-d", "M-c", "M-l", "M-u", "M-t",
-    "M-=", "M-j", "M-/", "M-w", "M-y", "M-%", "M-<", "M->", "M-f",
-    "M-b", "A-Delete", "M-Delete", "M-Backspace", "A-BS", "M-BS",
+    "C-h C-a", "C-x C-d", "A-Delete", "A-BS",
     "Page_Up", "PageUp", "Page_Down", "PageDown", "Space", "Backspace",
     "Enter", "Return", "RET", "C-m", "q", "M", "P", "C-i", "Tab", "C-x C-d"
   };
@@ -3186,10 +3168,8 @@ static void host_bindings_add_local(Host *h, const char *surface,
       { "A-v", "scroll up", "Scroll focused Code view up one page" },
       { "Home", "top of pane", "Move to first visible line of Code view" },
       { "A-<", "top of pane", "Move to first visible line of Code view" },
-      { "M-<", "top of pane", "Move to first visible line of Code view" },
       { "End", "bottom of pane", "Move to last visible line of Code view" },
       { "A->", "bottom of pane", "Move to last visible line of Code view" },
-      { "M->", "bottom of pane", "Move to last visible line of Code view" },
       { "q", "bury", "Bury current buffer and switch to next" },
       { "a", "answer question", "Answer pending Code question or allow permission always" },
       { "Escape", "close", "Cancel pending Code question" },
@@ -3216,10 +3196,8 @@ static void host_bindings_add_local(Host *h, const char *surface,
       { "A-v", "dir scroll up", "Scroll Dir view up one page" },
       { "Home", "top of pane", "Move to first visible line of Dir view" },
       { "A-<", "top of pane", "Move to first visible line of Dir view" },
-      { "M-<", "top of pane", "Move to first visible line of Dir view" },
       { "End", "bottom of pane", "Move to last visible line of Dir view" },
       { "A->", "bottom of pane", "Move to last visible line of Dir view" },
-      { "M->", "bottom of pane", "Move to last visible line of Dir view" },
       { "q", "bury", "Bury current buffer and switch to next" }
     };
 
@@ -3279,10 +3257,8 @@ static void host_bindings_add_local(Host *h, const char *surface,
       { "A-v", "scroll up", "Scroll rendered Markdown up one page" },
       { "Home", "top of pane", "Move to top of rendered Markdown" },
       { "A-<", "top of pane", "Move to top of rendered Markdown" },
-      { "M-<", "top of pane", "Move to top of rendered Markdown" },
       { "End", "bottom of pane", "Move to bottom of rendered Markdown" },
       { "A->", "bottom of pane", "Move to bottom of rendered Markdown" },
-      { "M->", "bottom of pane", "Move to bottom of rendered Markdown" },
       { "o", "markdown link open", "Open selected Markdown link" },
       { "]", "markdown link next", "Select next Markdown link" },
       { "C-i", "markdown link next", "Select next Markdown link" },
@@ -7083,16 +7059,17 @@ int host_question_ui_key_edit(Host *h, const ServiceViewEntry *e,
                               const char *tok, const char *source) {
   static const char *editor_keys[] = {
     "Left", "ArrowLeft", "Right", "ArrowRight", "Home", "End",
-    "C-a", "C-e", "C-b", "C-f", "C-n", "C-p", "A-b", "M-b", "A-f", "M-f",
-    "C-space", "C-@", "M-@", "A-w", "M-w", "C-w", "C-k", "C-y", "A-y",
-    "M-y", "A-d", "M-d", "A-Delete", "M-Delete",
-    "A-Backspace", "M-Backspace", "A-BS", "M-BS",
-    "A-c", "M-c", "A-l", "M-l", "A-u", "M-u", "A-t", "M-t",
+    "C-a", "C-e", "C-b", "C-f", "C-n", "C-p", "A-b", "A-f",
+    "C-space", "C-@", "M-@", "A-w", "C-w", "C-k", "C-y", "A-y",
+    "A-d", "A-Delete", "A-Backspace", "A-BS",
+    "A-c", "A-l", "A-u", "A-t",
     "C-x t", "C-x C-x", "C-x u", "C-x C-r", "C-x r", "C-z", "C-/",
-    "M-/", "Backspace", "BS", "Delete", "C-d", "A-<", "M-<", "A->", "M->"
+    "M-/", "Backspace", "BS", "Delete", "C-d", "A-<", "A->"
   };
   int fi;
   const char *key = tok;
+  char lookup_buf[128];
+  const char *lookup = key;
   int i;
   int use_key = 0;
   size_t before;
@@ -7139,8 +7116,13 @@ int host_question_ui_key_edit(Host *h, const ServiceViewEntry *e,
   {
     if (strcmp(tok, "C-h") == 0)
       key = "Backspace";
+    if (key[0] == 'M' && key[1] == '-' && key[2] &&
+        strcmp(key, "M-/") != 0 && strcmp(key, "M-@") != 0) {
+      snprintf(lookup_buf, sizeof(lookup_buf), "A-%s", key + 2);
+      lookup = lookup_buf;
+    }
     for (i = 0; i < (int)(sizeof(editor_keys) / sizeof(editor_keys[0])); i++) {
-      if (strcmp(key, editor_keys[i]) == 0) {
+      if (strcmp(lookup, editor_keys[i]) == 0) {
         use_key = 1;
         break;
       }
@@ -7148,7 +7130,7 @@ int host_question_ui_key_edit(Host *h, const ServiceViewEntry *e,
     if (!use_key)
       return 0;
     slice_result_init(&res);
-    (void)slice_key(h->question_editor, key, &res);
+    (void)slice_key(h->question_editor, lookup, &res);
     slice_result_free(&res);
     host_question_editor_pull(h);
   }

@@ -1801,3 +1801,24 @@ Short transcripts still float the prompt directly under the content.
   assistant/user rows, activation focuses `code-msg-1.json` /
   `code-msg-user_1.json`, additive logs, token non-leak); `266` updated for
   leading View JSON index/count and `268` ordering remains.
+
+## Deduplicate legacy M- rows from built-in key tables (2026-12-30)
+
+- Owner follow-up: why do built-in tables still contain `M-` rows now that
+  `C-h B` hides them? Reason: live xkb Alt/Meta chords emit canonical `A-`
+  tokens, while `M-` tokens remain accepted legacy script/prompt/Bred parity
+  aliases; two legacy keys are genuinely distinct with no `A-` equivalent
+  (`M-/` redo vs live `A-/` complete; `M-@` mark set). Tests deliberately
+  exercise `M-x`, `M-/`, `M-w`, `M-f`/`M-b` script/prompt paths.
+- Cleanup: removed duplicate `M-` rows from `host_commands.c`
+  `host_editable_bindings`, `alias_keys`, local Code/Dir/Markdown/display
+  specs, and the Code-question editor-key table; `host_editable_binding_find`
+  canonicalizes `M-<x>` to `A-<x>` for lookup (preserving exact `M-/`/`M-@`),
+  and question/prompt editor tables canonicalize duplicate `M-` tokens to their
+  `A-` rows while keeping legacy dispatch. Removed the duplicate `M-x` entry
+  from `host_global_keys` and map `M-x` to `A-x` in lookup. Kept distinct
+  `M-/`/`M-@` entries and other subsystem legacy alias routing unchanged.
+- Coverage: `host-wayland/tests/218-describe-bindings.sh`,
+  `109-dabbrev-complete.sh`, `233-code-question-record.sh`, `118-input-pipeline.sh`,
+  and prompt/global legacy-token behaviors in `139/111/073` (existing
+  view-inset/overlay geometry baseline issues confirmed unchanged on main).

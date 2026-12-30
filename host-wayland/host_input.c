@@ -3828,7 +3828,6 @@ static const HostGlobalKeyBinding host_global_keys[] = {
   { "C-h s", "messages", HOST_GKEY_SPECIAL },
   { "C-h u", "man", HOST_GKEY_SPECIAL },
   { "A-x", "execute command", HOST_GKEY_SPECIAL },
-  { "M-x", "execute command", HOST_GKEY_SPECIAL },
   { "A-$", "spell check word at point", HOST_GKEY_LATE },
   { "A-g e", "goto trich", HOST_GKEY_LATE },
   { "A-g h", "goto home", HOST_GKEY_LATE },
@@ -3843,6 +3842,8 @@ static const HostGlobalKeyBinding *host_global_key_binding(const char *seq) {
 
   if (!seq || !seq[0])
     return NULL;
+  if (strcmp(seq, "M-x") == 0)
+    seq = "A-x";
   for (i = 0; i < sizeof(host_global_keys) / sizeof(host_global_keys[0]);
        i++)
     if (strcmp(host_global_keys[i].key, seq) == 0)

@@ -8970,15 +8970,15 @@ static void host_prompt_page_key(Host *h, int dir, const char *seq,
 static int host_prompt_editor_key(Host *h, const char *seq) {
   static const char *editor_keys[] = {
     "Left", "ArrowLeft", "Right", "ArrowRight", "Home", "End",
-    "C-a", "C-e", "C-b", "C-f", "C-n", "C-p", "A-b", "M-b", "A-f", "M-f",
-    "C-space", "C-@", "M-@", "A-w", "M-w", "C-w", "C-k", "A-y", "M-y",
-    "A-d", "M-d", "A-Delete", "M-Delete",
-    "A-Backspace", "M-Backspace", "A-BS", "M-BS",
-    "A-c", "M-c", "A-l", "M-l", "A-u", "M-u", "A-t", "M-t",
+    "C-a", "C-e", "C-b", "C-f", "C-n", "C-p", "A-b", "A-f",
+    "C-space", "C-@", "M-@", "A-w", "C-w", "C-k", "A-y",
+    "A-d", "A-Delete", "A-Backspace", "A-BS",
+    "A-c", "A-l", "A-u", "A-t",
     "C-x t", "C-x C-x", "C-x u", "C-x C-r", "C-x r", "C-z", "C-/",
-    "M-/", "Backspace", "BS", "Delete", "C-d", "A-<", "M-<", "A->", "M->"
+    "M-/", "Backspace", "BS", "Delete", "C-d", "A-<", "A->"
   };
   const char *key = seq;
+  char canon[128];
   const char *clip_action = NULL;
   int log_empty = 0;
   int i;
@@ -9021,6 +9021,11 @@ static int host_prompt_editor_key(Host *h, const char *seq) {
            strcmp(seq, " ") == 0) {
     host_prompt_editor_insert_repeat(h, " ", arg_u > 1 ? arg_u : 1);
     return 1;
+  }
+  if (key[0] == 'M' && key[1] == '-' && key[2] &&
+      strcmp(key, "M-/") != 0 && strcmp(key, "M-@") != 0) {
+    snprintf(canon, sizeof(canon), "A-%s", key + 2);
+    key = canon;
   }
   if (seq[0] && !seq[1] && (unsigned char)seq[0] >= 32 &&
       (unsigned char)seq[0] < 127) {
