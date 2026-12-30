@@ -130,7 +130,7 @@ open-file b.txt 1 1
 command run code
 text Keep One
 key Enter
-key n
+key N
 text Close Two
 key Enter
 key C-x k
