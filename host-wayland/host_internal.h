@@ -3167,6 +3167,9 @@ typedef struct {
   int code_think_x, code_think_y, code_think_w, code_think_h;
   int code_up_x, code_up_y, code_up_w, code_up_h;
   int code_down_x, code_down_y, code_down_w, code_down_h;
+  /* Code/Code-new modeline directory label rendered as clickable dir path
+   * tokens (left label area reuses dir_* spans; no right-side dir). */
+  int label_path;
 } HostModelineGeom;
 
 /* Bred-style bottom hover tooltip (`[data-hover]` overlay). Anchored to the

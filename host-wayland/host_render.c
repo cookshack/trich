@@ -4793,9 +4793,8 @@ int host_modeline_dir_text(const Host *h, const ServiceViewEntry *e,
   if (!out || cap == 0)
     return 0;
   out[0] = '\0';
-  if (e && host_entry_is_code(e))
-    return 0;
-  if (!e || !host_entry_is_text_editable(e))
+  if (!e || (!host_entry_is_text_editable(e) && !host_entry_is_code(e) &&
+             !host_entry_is_code_new(e)))
     return 0;
   raw[0] = '\0';
   (void)host_entry_current_dir(h, e, raw, sizeof(raw));
@@ -5161,7 +5160,8 @@ static int host_modeline_dir_abs_for(const Host *h,
     }
   }
   else {
-    if (!host_entry_is_text_editable(e))
+    if (!host_entry_is_text_editable(e) && !host_entry_is_code(e) &&
+        !host_entry_is_code_new(e))
       return 0;
     (void)host_entry_current_dir(h, e, raw, sizeof(raw));
     if (!raw[0])
@@ -5871,12 +5871,37 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
       }
       else if (ae && (host_entry_is_code(ae) || host_entry_is_code_new(ae))) {
         is_code = 1;
+        (void)host_modeline_dir_text(h, ae, dir, sizeof(dir));
       }
     }
     host_modeline_layout_right(h, g, editable, dir[0] ? dir : NULL,
                                busy[0] ? busy : NULL);
     if (!execute_overlay && !util_vis && is_code)
       host_modeline_layout_code(h, g, ae);
+    if (!execute_overlay && !util_vis && is_code && dir[0] &&
+        h->cell_w > 0.0 && g->text_x1 > g->text_x) {
+      int max_cols = (int)floor((double)(g->text_x1 - g->text_x) /
+                                h->cell_w);
+      char fit[1024];
+      int cols;
+
+      if (ae && ae->modified_on_disk)
+        max_cols -= 7;
+      if (max_cols > 0) {
+        cols = host_modeline_fit_tail(dir, max_cols, fit, sizeof(fit));
+        if (cols > max_cols)
+          cols = max_cols;
+        if (cols > 0 && fit[0]) {
+          g->label_path = 1;
+          g->dir_x = g->text_x;
+          g->dir_y = g->row_y0;
+          g->dir_w = (int)llround((double)cols * h->cell_w);
+          g->dir_h = g->row_y1 - g->row_y0;
+          g->dir_cols = cols;
+          host_modeline_dir_spans(dir, cols, g, NULL);
+        }
+      }
+    }
   }
   g->dir_seg_hover = host_modeline_dir_hover_seg(h, g);
   g->clickable = p->id && p->id[0] ? 1 : 0;
@@ -6067,7 +6092,8 @@ int host_modeline_dir_segment_path(const Host *h, int pane_index, int seg,
         return 0;
       p = &v->panes[pane_index];
       e = p->view ? service_view_find_entry(v, p->view) : NULL;
-      if (!e || !host_entry_is_text_editable(e))
+      if (!e || (!host_entry_is_text_editable(e) && !host_entry_is_code(e) &&
+                 !host_entry_is_code_new(e)))
         return 0;
       (void)host_modeline_dir_text(h, e, disp, sizeof(disp));
       if (!disp[0] ||
@@ -6163,7 +6189,8 @@ int host_modeline_dir_click_request(Host *h, int pane_index, int seg,
       }
       p = &v->panes[pane_index];
       e = p->view ? service_view_find_entry(v, p->view) : NULL;
-      if (!e || !host_entry_is_text_editable(e)) {
+      if (!e || (!host_entry_is_text_editable(e) && !host_entry_is_code(e) &&
+                 !host_entry_is_code_new(e))) {
         reason = "no_target";
         goto fail;
       }
@@ -6761,12 +6788,28 @@ void host_draw_modeline_row_accent(Host *h, ShmBuffer *b,
   HostColor icon_color;
   HostColor bg;
   int shadow;
+  char label_path_buf[1024];
+  const char *label_path_suffix = NULL;
 
   if (!h || !b || !g || g->row_y1 <= g->row_y0 || g->pane_x1 <= g->pane_x0)
     return;
   pal = host_palette(h);
   s = h->scale > 0 ? h->scale : 1;
   bg = pal->status_bg;
+  if (g->label_path && label) {
+    size_t n = strlen(label);
+
+    if (n > 7 && strcmp(label + n - 7, " [disk]") == 0) {
+      label_path_suffix = label + n - 7;
+      n -= 7;
+    }
+    if (n >= sizeof(label_path_buf))
+      n = sizeof(label_path_buf) - 1;
+    memcpy(label_path_buf, label, n);
+    label_path_buf[n] = '\0';
+    label = NULL;
+    dir = label_path_buf;
+  }
   /* Bred parity (todo 165): the modeline row is a uniform fill across the
    * pane width/height with no 1px bottom border strip; focus is conveyed by
    * the emphasis text/icon colour.  Inline Buffers filter editing paints only
@@ -6928,6 +6971,15 @@ void host_draw_modeline_row_accent(Host *h, ShmBuffer *b,
         }
       }
     }
+  }
+  if (label_path_suffix && g->dir_w > 0 && g->dir_x + g->dir_w < g->text_x1) {
+    double baseline = host_modeline_baseline(h, g);
+
+    draw_text_run_modeline(h, b, label_path_suffix,
+                           strlen(label_path_suffix),
+                           (double)(g->dir_x + g->dir_w), baseline,
+                           g->dir_x + g->dir_w, g->row_y0, g->text_x1,
+                           g->row_y1, fg);
   }
   if (mi && mi->output && mi->output_modeline[0] && g->busy_w > 0 &&
       g->busy_cols > 0) {
@@ -16295,12 +16347,13 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         else if (ae && (host_entry_is_code(ae) ||
                         (ae->has_builtin && ae->builtin_surface &&
                          strcmp(ae->builtin_surface, "code-new") == 0))) {
-          char cdir[1024], cshort[1024];
-          cdir[0] = cshort[0] = '\0';
-          (void)host_entry_current_dir(h, ae, cdir, sizeof(cdir));
-          if (cdir[0]) (void)host_dir_short_home(cdir, cshort, sizeof(cshort));
-          if (cshort[0]) snprintf(ml_label, sizeof(ml_label), "%s", cshort);
-          else host_modeline_label(&ml_mi, nm, ml_label, sizeof(ml_label));
+          char cdir[1024];
+
+          cdir[0] = '\0';
+          if (host_modeline_dir_text(h, ae, cdir, sizeof(cdir)) && cdir[0])
+            snprintf(ml_label, sizeof(ml_label), "%s", cdir);
+          else
+            host_modeline_label(&ml_mi, nm, ml_label, sizeof(ml_label));
         }
         else
           host_modeline_label(&ml_mi, nm, ml_label, sizeof(ml_label));

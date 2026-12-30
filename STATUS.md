@@ -28,6 +28,15 @@ the prompt before dispatch. Prompt-local prefixed editor keys remain local.
 Coverage: `host-wayland/tests/194-global-keys-everywhere.sh`; details in
 `host-wayland/README.md`.
 
+## Code modeline directory path is clickable (2026-12-30)
+
+Code and New Code modeline directory labels now render as clickable path
+tokens like other modeline dirs: hovering shows the redacted `open link`
+command overlay and hand cursor, clicking a token sends `open-dir` for that
+exact path and switches the pane to Dir, with no focus-pane fallback. Window
+UI only; no service/protocol/restore changes. Coverage:
+`host-wayland/tests/262-code-modeline-dir.sh`; details in `DECISIONS.md`.
+
 ## Modeline mode icon always opens describe buffer (2026-12-30)
 
 Clicking the mode icon at the left of any modeline now always opens the

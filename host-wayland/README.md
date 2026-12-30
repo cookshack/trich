@@ -212,6 +212,12 @@ no new dependencies.
   hand cursor, tail truncation mapping, split focus, four palettes, scale=2,
   core/no-service no-op boundary, PPM/log/pointer evidence and token/home-path
   non-leak.
+- `tests/262-code-modeline-dir.sh` — Code (and New Code) modeline directory
+  labels share the clickable per-segment modeline dir links: each rendered
+  path token opens its absolute directory through the existing `open-dir`
+  request (switching the pane to Dir), path tokens carry hover highlight/hand
+  cursor and the `open link` command overlay, non-token/separator areas stay
+  non-link, and no focus-pane fallback/path or token leak occurs.
 - `tests/162-profile-go-cwd.sh` — todo 106 profile `go`/place target
   resolution follows the active buffer current directory (not the host
   `--work` root): custom profile `go`/place commands (home `:tmp/` place vs

@@ -1302,6 +1302,27 @@ Short transcripts still float the prompt directly under the content.
   `TestServiceArgsHostArgsAndStaleness` host-arg forwarding, and
   `bin/trich-check.sh` interactive restart argv assertions.
 
+## Code modeline directory path is clickable like other modeline dirs (2026-12-30)
+
+- Owner feedback: the Code modeline directory label was treated as a plain
+  pane-focus click (`focus pane` hover/click) instead of clickable path links
+  opening directories like editable/other modeline dirs.
+- Fix: Code and code-new modeline directory labels now reuse the modeline
+  dir-link path geometry/spans (`g->label_path` + `dir_x/dir_y/dir_w/dir_h/
+  dir_seg_*` over the left label area, tail-fitted with per-token hover
+  highlight), and `host_modeline_dir_text`/`_abs_for`/`_segment_path`/
+  `_click_request` accept Code/code-new entries. Hovering a path token shows
+  the redacted `open link` command overlay and hand cursor; clicking sends the
+  existing `open-dir` request for that exact token target (focusing an
+  unfocused pane first), switching to Dir without a `host_modeline_pointer`
+  focus-pane fallback. The existing log-safe modeline label fallback for
+  session-title Code views without a current dir is preserved.
+- Window UI only; no service/protocol/restore changes. Coverage: new
+  `host-wayland/tests/262-code-modeline-dir.sh` (Code + second-session dir
+  token hover/cursor/navigate/open-dir to exact workspace path, no
+  focus-pane fallback, path/token non-leak); existing `161`, `095`, `203`,
+  `243`, `247`, `259`, `261` still pass.
+
 ## Modeline mode icon always opens describe buffer (2026-12-30)
 
 - Owner direction: clicking the mode icon at the left of the modelines must
