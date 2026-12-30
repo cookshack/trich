@@ -217,7 +217,7 @@ func TestProfileConfigParityWithJSReference(t *testing.T) {
 				"key": "A-g " + string(letters[i]), "name": "go cmd " + nn, "path": "~/src/repo" + nn,
 			})
 		}
-		bindings := []any{map[string]any{"key": "C-x a", "command": "go cmd extra 0"}}
+		bindings := []any{map[string]any{"key": "C-x p", "command": "go cmd extra 0"}}
 		for i := 1; i < 9; i++ {
 			bindings = append(bindings, map[string]any{"key": "C-x " + string(letters[i]), "command": "native command " + itoa(i)})
 		}

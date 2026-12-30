@@ -10600,7 +10600,7 @@ int host_service_shortcut_handles(const char *seq) {
     "C-x A-b", "C-h k", "C-h a", "C-h C-a", "C-h c", "C-h b", "C-h B",
     "C-h s", "C-h u", "C-x d", "C-x C-d", "C-x C-j",
     "C-x 0", "C-x 1", "C-x 2", "C-x 3", "C-x b", "C-x j", "C-x k",
-    "C-x l", "C-x a", "C-x v =", "C-x v v", "C-x v L", "C-x v l",
+    "C-x l", "C-x v =", "C-x v v", "C-x v L", "C-x v l",
     "C-x v S", "C-x v s", "C-x v a", "C-x v b", "C-x v c", "C-x v d",
     "C-x v e", "C-x v g", "C-x v h", "C-x v H", "C-x v R", "C-x v i",
     "C-x v m", "C-x v o", "C-x v r", "C-x v u", "C-x v w", "C-x v n",
@@ -10638,7 +10638,7 @@ int host_service_shortcut(Host *h, const char *seq) {
         (strcmp(seq, "C-x b") == 0 || strcmp(seq, "C-x A-b") == 0 ||
          strcmp(seq, "C-x C-f") == 0 || strcmp(seq, "C-x d") == 0 ||
          strcmp(seq, "C-x C-d") == 0 || strcmp(seq, "C-x C-w") == 0 ||
-         strcmp(seq, "C-x l") == 0 || strcmp(seq, "C-x a") == 0 ||
+         strcmp(seq, "C-x l") == 0 ||
          strcmp(seq, "C-x C-j") == 0 || strcmp(seq, "C-x j") == 0 ||
          strcmp(seq, "C-x 0") == 0 || strcmp(seq, "C-x 1") == 0 ||
          strcmp(seq, "C-x 2") == 0 || strcmp(seq, "C-x 3") == 0 ||
@@ -10741,8 +10741,6 @@ int host_service_shortcut(Host *h, const char *seq) {
   }
   if (strcmp(seq, "C-x l") == 0)
     return host_open_session_picker(h);
-  if (strcmp(seq, "C-x a") == 0)
-    return host_attention_open(h, "key");
   if (strcmp(seq, "C-x v =") == 0) {
     (void)host_execute_named(h, "vc equal", "key", "run");
     return 1;
@@ -18079,7 +18077,7 @@ static const HostCommand host_commands[] = {
   { "attention prev", "Focus previous pending attention", "",
     HOST_CTX_SERVICE, host_cmd_attention_cycle, "prev", HOST_SURF_ALL },
   { "attention show", "Show the Code Overview buffer (legacy alias)",
-    "C-x a", HOST_CTX_SERVICE, host_cmd_attention_show, NULL,
+    "", HOST_CTX_SERVICE, host_cmd_attention_show, NULL,
     HOST_SURF_ALL },
   { "code overview", "Show the Code Overview buffer", "A-g o",
     HOST_CTX_SERVICE, host_cmd_attention_show, NULL, HOST_SURF_ALL },

@@ -134,6 +134,14 @@ protocol, restore-schema, or canonical contract changes. Coverage:
 `host-wayland/tests/261-code-prompt-switch.sh`, existing
 `243-prompt-buffer-owned.sh`, prompt/panel tests; details in `DECISIONS.md`.
 
+## Legacy C-x a attention shortcut removed (2026-12-30)
+
+Removed `C-x a` from host shortcut routing and the `attention show` command
+key; Code Overview remains on `A-g o` (`attention show` stays as an unbound
+legacy command). `C-x F` remains the service history-forward key paired with
+`C-x B` history-back. Coverage: attention/overview `062`/`092`/`102`/`156`/
+`245`/`264` and global-key matrix `194` PASS; details in `DECISIONS.md`.
+
 ## All legacy M- key tokens removed (2026-12-30)
 
 Removed every accepted Emacs-style `M-` key alias from host/slice/Go key

@@ -990,9 +990,6 @@ must "$H_OUT" '^info host_save_as_action action=open source=key ok=0 reason=not_
 cp_shortcut b "C-x b" C-x b
 must "$H_OUT" '^info buffers_filter event=prompt active=1 .*source=key$' "Code prompt C-x b switch prompt"
 
-cp_shortcut a "C-x a" C-x a
-must "$H_OUT" '^info attention_buffer_open ok=1 active=1 .* source=key$' "Code prompt C-x a attention buffer"
-
 cp_shortcut n "A-g n" A-g n
 must "$H_OUT" '^info window_request .* op=attention .*"action":"next"' "Code prompt A-g n attention next"
 

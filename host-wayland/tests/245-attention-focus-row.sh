@@ -55,7 +55,7 @@ done
 A245_TOKEN_VALUE=$(cat "$A245_TOKEN")
 
 cat >"$A245_DIR/script.txt" <<'EOF'
-key C-x a
+key A-g o
 attention-buffer select tool-error
 key Enter
 EOF

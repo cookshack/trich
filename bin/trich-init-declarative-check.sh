@@ -290,7 +290,7 @@ for (let i = 0; i < 22; i++) {
   const nn = String(i).padStart(2, '0')
   goEntries.push({ key: 'A-g ' + letters[i], name: 'go cmd ' + nn, path: '~/src/repo' + nn })
 }
-const bindings = [ { key: 'C-x a', command: 'go cmd extra 0' } ]
+const bindings = [ { key: 'C-x p', command: 'go cmd extra 0' } ]
 for (let i = 1; i < 9; i++)
   bindings.push({ key: 'C-x ' + letters[i], command: 'native command ' + i })
 const places = []

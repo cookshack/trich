@@ -502,7 +502,7 @@ SVC_PID=""
 echo "test: PASS M6-T20 host Code session switcher cycle/picker/select/cancel/stale/no-session/status/overlay/PPM under Weston"
 
 # 12. Attention overview buffer: service-client attention entry parsing and
-#     additive service_attention_entry logs unchanged; C-x a opens/creates the
+#     additive service_attention_entry logs unchanged; A-g o opens/creates the
 #     regular pane-local builtin buffer (surface attention, title Attention,
 #     modeline/modeline metadata, ring/Buffers membership, persistent record),
 #     reuses/focuses the existing buffer, lists live attention entries with
@@ -553,30 +553,30 @@ M6T21_TOKEN_VALUE=$(cat "$M6T21_TOKEN")
 cat >"$M6T21_DIR/script-a.txt" <<'EOF'
 attention list
 attention focus perm_sub
-key C-x a
+key A-g o
 attention-buffer select perm_2
 attention-buffer submit
-key C-x a
+key A-g o
 attention-buffer select question
 attention-buffer submit
-key C-x a
+key A-g o
 key Down
 key Up
 key End
 key Home
 key Enter
-key C-x a
+key A-g o
 key A-g n
 key C-x >
-key C-x a
+key A-g o
 attention-buffer status
 attention-buffer select 99
 attention-buffer submit
-key C-x a
+key A-g o
 key q
-key C-x a
+key A-g o
 key Escape
-key C-x a
+key A-g o
 click-control attention
 EOF
 set +e
@@ -695,7 +695,7 @@ function status(n, re) { one(step(n).statuses, re, 'step ' + n + ' host_status')
 if (!lines.some(l => /^info host_ui_text kind=attention text="Code Overview" source=render$/.test(l)))
   fail('clean attention buffer header log missing')
 for (const l of lines) {
-  if (/Enter open|Enter focus|Enter select|Esc cancel|Esc\/C-g cancel|Up\/Down select|Esc\/C-g cancel|C-x a show/.test(l))
+  if (/Enter open|Enter focus|Enter select|Esc cancel|Esc\/C-g cancel|Up\/Down select|Esc\/C-g cancel/.test(l))
     fail('removed attention key legend leaked: ' + l)
   if (/Host prompt \[attention-overlay\]|attention_overlay|kind=attention-overlay/.test(l))
     fail('attention overlay trace leaked: ' + l)
@@ -717,9 +717,9 @@ one(step(1).responses, /^info service_response .*ok=1 /, 'step 1 list response')
 req(2, /op=attention base_seq=\d+ fields="action":"focus","attention_id":"perm_sub"$/)
 if (!/focus=view-2 .*active_title="Task: scan tests/.test(step(2).line))
   fail('step 2 focus perm_sub did not focus subagent: ' + step(2).line)
-// Step 3: C-x a opens/creates the builtin attention buffer (not an overlay).
+// Step 3: A-g o opens/creates the builtin attention buffer (not an overlay).
 req(3, /op=builtin base_seq=-?\d+ fields="action":"open","surface":"attention"$/)
-buf(3, /^info attention_buffer_open ok=1 active=1 pane=\S+ total=5 selection=0 scroll=0 reused=0 source=key$/)
+buf(3, /^info attention_buffer_open ok=1 active=1 pane=\S+ total=5 selection=0 scroll=0 reused=0 source=command$/)
 none(step(3).prompts, /./, 'step 3 attention buffer is not a prompt')
 none(step(3).reqs, /op=attention /, 'step 3 builtin open only')
 // Step 4: script select by id highlights index 1 without a request.
@@ -731,9 +731,9 @@ focusLine(5, /^info attention_focus action=submit target=perm_2 selection=1 fiel
 buf(5, /^info attention_buffer_activate index=1 kind=permission id=perm_2 title_len=\d+ view=view-1 ok=1 code= source=script$/)
 if (!/focus=view-1 .*active_title="Code: Fix parser"/.test(step(5).line))
   fail('step 5 activate did not focus main view: ' + step(5).line)
-// Step 6: C-x a re-focuses/reuses the existing attention buffer record.
+// Step 6: A-g o re-focuses/reuses the existing attention buffer record.
 req(6, /op=builtin base_seq=-?\d+ fields="action":"open","surface":"attention"$/)
-buf(6, /^info attention_buffer_open ok=1 active=1 .* selection=1 scroll=0 reused=1 source=key$/)
+buf(6, /^info attention_buffer_open ok=1 active=1 .* selection=1 scroll=0 reused=1 source=command$/)
 // Step 7-8: script select by kind question -> index 2; submit focuses it.
 noReq(7)
 buf(7, /^info attention_buffer_select index=2 id=form_1 kind=question count=5 action=select source=script$/)
@@ -741,7 +741,7 @@ req(8, /op=attention base_seq=\d+ fields="action":"focus","attention_id":"view-[
 focusLine(8, /^info attention_focus action=submit target=form_1 selection=2 field=attention_id value=view-[0-9]+\|question:form_1 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/)
 // Steps 9-14: reopen preserved selection, keyboard navigation + Enter focus.
 req(9, /op=builtin .*"surface":"attention"$/)
-buf(9, /^info attention_buffer_open ok=1 active=1 .* selection=2 .* reused=1 source=key$/)
+buf(9, /^info attention_buffer_open ok=1 active=1 .* selection=2 .* reused=1 source=command$/)
 buf(10, /^info attention_buffer_select index=3 .* action=next source=key$/)
 buf(11, /^info attention_buffer_select index=2 .* action=prev source=key$/)
 buf(12, /^info attention_buffer_select index=5 id=ses_main kind=session count=5 action=end source=key$/)
@@ -758,7 +758,7 @@ noReq(17)
 none(step(17).reqs, /./, 'step 17 C-x > unbound no request')
 // Steps 18-21: reopen, status/list, unmatched select no-op, submit current.
 req(18, /op=builtin .*"surface":"attention"$/)
-buf(18, /^info attention_buffer_open ok=1 active=1 .* reused=1 source=key$/)
+buf(18, /^info attention_buffer_open ok=1 active=1 .* reused=1 source=command$/)
 buf(19, /^info attention_buffer_status active=1 pane=\S+ total=5 selection=0 scroll=0 rows=\d+ selected_id=perm_1 selected_kind=permission source=script$/)
 one(step(19).buffer, /^info attention_buffer_item index=0 kind=permission id=perm_1 view=view-1 title_len=\d+ selected=1$/, 'step 19 list item 0')
 buf(20, /^info attention_buffer_select index=-1 id= kind= count=0 action=no_match source=script$/)
@@ -766,17 +766,17 @@ noReq(20)
 req(21, /op=attention base_seq=\d+ fields="action":"focus","attention_id":"view-[0-9]+\|permission:perm_1"$/)
 focusLine(21, /^info attention_focus action=submit target=perm_1 selection=0 field=attention_id value=view-[0-9]+\|permission:perm_1 ok=1 .* focus=view-1 /)
 // Steps 22-26: reopen, q bury keeps record (reused reopen), Escape closes the
-// buffer record, C-x a creates a fresh one (reused=0).
+// buffer record, A-g o creates a fresh one (reused=0).
 req(22, /op=builtin .*"surface":"attention"$/)
-buf(22, /^info attention_buffer_open ok=1 active=1 .* reused=1 source=key$/)
+buf(22, /^info attention_buffer_open ok=1 active=1 .* reused=1 source=command$/)
 buf(23, /^info attention_buffer_close action=bury .* source=key$/)
 none(step(23).reqs, /op=close-buffer/, 'step 23 q bury keeps record')
 req(24, /op=builtin .*"surface":"attention"$/)
-buf(24, /^info attention_buffer_open ok=1 active=1 .* reused=1 source=key$/)
+buf(24, /^info attention_buffer_open ok=1 active=1 .* reused=1 source=command$/)
 buf(25, /^info attention_buffer_close action=close .* source=key$/)
 one(step(25).reqs, /op=close-buffer /, 'step 25 Escape close-buffer request')
 req(26, /op=builtin .*"surface":"attention"$/)
-buf(26, /^info attention_buffer_open ok=1 active=1 .* reused=0 source=key$/)
+buf(26, /^info attention_buffer_open ok=1 active=1 .* reused=0 source=command$/)
 NODE
 check_ppm_ink "$M6T21_STEPS_A/step-03.ppm" 800 400 100
 check_ppm_ink "$M6T21_STEPS_A/step-05.ppm" 800 400 50
@@ -811,7 +811,7 @@ attention-buffer page-up
 key Home
 key End
 key q
-key C-x a
+key A-g o
 attention-buffer status
 EOF
 set +e
@@ -870,7 +870,7 @@ one(10, /^info attention_buffer_select index=[0-5] .* action=page-up source=scri
 one(11, /^info attention_buffer_select index=0 .* action=home source=key$/, 'Home')
 one(12, /^info attention_buffer_select index=5 id=ses_main .* action=end source=key$/, 'End')
 one(13, /^info attention_buffer_close action=bury .* source=key$/, 'q bury')
-one(14, /^info attention_buffer_open ok=1 active=1 .* selection=5 .* reused=1 source=key$/, 'reopen keeps selection')
+one(14, /^info attention_buffer_open ok=1 active=1 .* selection=5 .* reused=1 source=command$/, 'reopen keeps selection')
 one(15, /^info attention_buffer_status active=1 .*selection=5 scroll=[0-5] .*source=script$/, 'reopen status keeps selection/scroll')
 NODE
 check_ppm_ink "$M6T21_STEPS_SCROLL/step-01.ppm" 500 130 20
@@ -1063,7 +1063,7 @@ SVC_PID=""
   exit 1
 }
 
-# Empty attention domain: C-x a still opens/creates the attention buffer with
+# Empty attention domain: A-g o still opens/creates the attention buffer with
 # blank content (no empty-state text), Enter/q send no attention request, close
 # removes the record and reopen creates it.
 M6T21_EMPTY="$M6T21_DIR/empty.events.jsonl"
@@ -1101,11 +1101,11 @@ done
 M6T21E_TOKEN_VALUE=$(cat "$M6T21E_TOKEN")
 cat >"$M6T21E_DIR/script.txt" <<'EOF'
 open-file empty.txt 1 1
-key C-x a
+key A-g o
 key Enter
 attention-buffer status
 key q
-key C-x a
+key A-g o
 key Escape
 EOF
 set +e
@@ -1140,7 +1140,7 @@ if grep -q '^info host_prompt_error ' "$M6T21E_DIR/e.out"; then
   grep '^info host_prompt_error ' "$M6T21E_DIR/e.out" >&2 || true
   exit 1
 fi
-grep -q '^info attention_buffer_open ok=1 active=1 .* total=0 selection=0 scroll=0 reused=0 source=key$' "$M6T21E_DIR/e.out" || {
+grep -q '^info attention_buffer_open ok=1 active=1 .* total=0 selection=0 scroll=0 reused=0 source=command$' "$M6T21E_DIR/e.out" || {
   echo "test: M6T21E empty attention buffer open log mismatch" >&2
   grep '^info attention_buffer_open ' "$M6T21E_DIR/e.out" >&2 || true
   exit 1

@@ -400,7 +400,7 @@ key C-h k
 key C-g
 key C-x l
 key C-g
-key C-x a
+key A-g o
 key C-g
 command run open recent
 key C-g
@@ -493,7 +493,7 @@ if (!steps[16].results.some(l => l.includes('kind=revert-buffer action=cancel pa
   fail('revert-buffer C-g missing host_prompt_result cancel: ' + JSON.stringify(steps[16].results))
 if (!steps[27].results.some(l => l.includes('kind=execute action=cancel command="" ok=1 source=prompt context=service result=cancel')))
   fail('execute C-g missing host_prompt_result cancel: ' + JSON.stringify(steps[27].results))
-// C-x a now opens the attention overview buffer; C-g closes it without an
+// A-g o now opens the attention overview buffer; C-g closes it without an
 // attention focus request or a prompt status.
 if (!lines.some(l => /^info attention_buffer_open ok=1 /.test(l)))
   fail('attention buffer open log missing')

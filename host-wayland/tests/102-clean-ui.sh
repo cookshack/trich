@@ -39,7 +39,7 @@ key Escape
 key C-x l
 text 2
 key Escape
-key C-x a
+key A-g o
 key Escape
 key A-g o
 key Escape
@@ -91,7 +91,7 @@ for (const l of statuses) {
 }
 for (const l of lines) {
   if (!/^info (host_ui_text|host_status|host_prompt_dialog|host_assist) /.test(l)) continue
-  if (/Enter open|Esc\/C-g cancel|Esc cancel|Up\/Down select|Enter select|n\/p hunk|Tab: |Space: toggle|Enter: create|Esc: cancel|C-x n next|C-x a show|C-x v steer|y allow|q answer|Keys: n next|Up\/Down\/Page scroll|\(A-x options\)/.test(l))
+  if (/Enter open|Esc\/C-g cancel|Esc cancel|Up\/Down select|Enter select|n\/p hunk|Tab: |Space: toggle|Enter: create|Esc: cancel|C-x n next|C-x v steer|y allow|q answer|Keys: n next|Up\/Down\/Page scroll|\(A-x options\)/.test(l))
     fail('removed visible key legend in render/log: ' + l)
 }
 const ui = lines.filter(l => l.startsWith('info host_ui_text '))

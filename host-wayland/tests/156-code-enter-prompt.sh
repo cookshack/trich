@@ -101,7 +101,7 @@ focus ses_main
 open-file parser.go 1 1
 text DIRTY
 focus ses_main
-key C-x a
+key A-g o
 text 0
 key Enter
 focus ses_main

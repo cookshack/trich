@@ -128,7 +128,7 @@ HLIVE_PID=$HPID
 exec 3<>"$O_DIR/script.fifo"
 printf 'code-sessions open\n' >&3
 wait_step 1
-printf 'key C-x a\n' >&3
+printf 'key A-g o\n' >&3
 wait_step 2
 printf 'attention-buffer status\n' >&3
 wait_step 3
@@ -145,7 +145,7 @@ grep -q '"ok":true' "$O_DIR/live-bump.out" || {
 }
 printf 'attention-buffer submit\n' >&3
 wait_step 5
-printf 'key C-x a\n' >&3
+printf 'key A-g o\n' >&3
 wait_step 6
 printf 'key n\n' >&3
 wait_step 7
@@ -240,7 +240,7 @@ one(step(5).responses, /^info service_response .*ok=1 /, 'session activate respo
 one(step(5).focus, /^info service_focus action=code-overview session=ses_idle_b .* ok=1 /, 'session activate focus action')
 none(step(5).focus, /action=code-overview .*ok=0/, 'session activate after seq bump did not conflict')
 one(step(5).buffer, /^info attention_buffer_activate index=1 kind=session id=ses_idle_b title_len=\d+ view=\S+ ok=1 code= source=script$/, 'session activate buffer log')
-one(step(6).buffer, /^info attention_buffer_open ok=1 active=1 .* reused=1 source=key$/, 'C-x a reuses Code Overview')
+one(step(6).buffer, /^info attention_buffer_open ok=1 active=1 .* reused=1 source=command$/, 'A-g o reuses Code Overview')
 one(step(7).buffer, /^info attention_buffer_select index=2 .* action=next source=key$/, 'lowercase n still moves next in Code Overview')
 one(step(8).reqs, /op=builtin .*fields="action":"open","surface":"code-new"$/, 'N in Code Overview opens code-new draft')
 if (!lines.some(l => /^info attention_code_new ok=1 source=key$/.test(l)))

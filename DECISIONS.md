@@ -1967,3 +1967,13 @@ Short transcripts still float the prompt directly under the content.
 - Covers: host 218/109/118/233/139/073/111/194/100 suites (including existing
   baseline notes), Go `go test .`, and node editor-keymap/editkeys/query-replace
   checks.
+
+## Remove legacy C-x a attention shortcut (2026-12-30)
+
+- Owner request: remove `C-x a`. The Code Overview buffer remains on `A-g o`
+  and the unbound legacy command `attention show`; `C-x a` is no longer a
+  shortcut, pending-prompt passthrough, or profile default. Tests using
+  `key C-x a` migrated to `key A-g o`/`attention-buffer open`; profile-binding
+  fixtures use a neutral free key (`C-x p`).
+- Coverage: attention/overview tests `062`, `092`, `102`, `156`, `245`, `264`,
+  and global-key matrix `194` PASS.
