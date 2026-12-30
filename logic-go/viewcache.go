@@ -2073,9 +2073,10 @@ func (e *externalViewState) setWrapCols(cols int) bool {
 	}
 	w := 0
 	if cols > 0 {
-		// Host Code text starts 13px inside the pane (~2 columns) and the
-		// assistant/user box keeps inner padding on the right; reserve 3.
-		w = cols - 3
+		// Host Code text starts 13px inside the pane and keeps the pane
+		// right pad + scrollbar + role border/inner pad on the right;
+		// reserve 5 columns.
+		w = cols - 5
 		if w < 4 {
 			w = 4
 		}

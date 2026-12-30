@@ -1918,7 +1918,9 @@ M5 host cockpit (M5-T3, pure service client):
   history parity, command row activation, PPM/log/token non-leak).
 
 Code transcript layout uses Bred-like spacing: message boxes start 2px inside
-the pane, the left/right role accent border is 3px (was 2px), and all Code
+the pane, the pane-edge pad is preserved before the vertical scrollbar so
+right-aligned user role borders do not run flush against it, the left/right
+role accent border is 3px (was 2px), and all Code
 text starts at the shared 13px logical inset (box inset 2 + border 3 + inner
 pad 8) so left-aligned agent/tool/meta text has clear padding; user messages
 and user-meta rows align their text right edge to the same 8px inner pad
@@ -1927,7 +1929,7 @@ and reasoning message background highlights wrap their content width like
 Bred message boxes (multiline blocks use the widest line; a short message gets
 a compact fill instead of a full-pane bar, making adjacent messages easier to
 tell apart). Regular user/assistant/reasoning message text wraps inside that
-box at the pane width (service-side wrap width = pane cols - 3; wrapped
+box at the pane width (service-side wrap width = pane cols - 5; wrapped
 continuation rows keep the same colour, box width and scroll/selection row
 model), so long agent responses no longer clip at the pane edge. Wrapped
 message/meta/status rows stay anchored to the pane when a horizontal scroll is

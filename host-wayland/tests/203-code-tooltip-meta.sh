@@ -106,7 +106,7 @@ run_c203_host() {
 # Probe active pane/viewport geometry, then generate pointer/select script.
 # Rows: 0 user, 1 user-meta (⚡build + date), 2 text, 3 text-meta (date +
 # model `claude-sonnet-4:high`), then the second 100-column assistant text
-# wraps into N rows (pane cols - 3), its text-meta footer, status last; fixed
+# wraps into N rows (pane cols - 5), its text-meta footer, status last; fixed
 # created 1700000000000.
 cat >"$C203_DIR/probe.txt" <<'EOS'
 focus ses_main
@@ -171,7 +171,7 @@ const userTextRightS = Math.round(textX1 - scale - (3 + 8) * scale)
 const userTextStartS = userTextRightS - 18 * cell
 const userDragX0 = physX(userTextStartS + 0.2 * cell)
 const userDragX1 = physX(userTextRightS - 0.2 * cell)
-const statusRowIndexS = 5 + Math.ceil(100 / Math.max(4, pcols - 3))
+const statusRowIndexS = 5 + Math.ceil(100 / Math.max(4, pcols - 5))
 const statusModelX0S = Math.round(x0PxS + (textX1 - x0PxS) / 2 - 10 * cell)
 const statusModelX1S = Math.round(statusModelX0S + 20 * cell)
 const statusModelDragX0 = physX(statusModelX0S + 0.2 * cell)
@@ -225,8 +225,8 @@ const userTextRight = Math.round(userBorderX1 - (3 + 8) * scale)
 // Content-sized boxes: user prompt is 18 cols, assistant reply is 15 cols.
 const userBgLeft = Math.round(userBorderX1 - 19 * scale - 18 * cell)
 const assistantBgRight = Math.round(textX0 + 15 * cell + 8 * scale)
-// Long assistant response wraps at wrap width = pane cols - 3 (100 x cells).
-const wrapW = Math.max(4, pcols - 3)
+// Long assistant response wraps at wrap width = pane cols - 5 (100 x cells).
+const wrapW = Math.max(4, pcols - 5)
 const longRows = Math.ceil(100 / wrapW)
 const statusRowIndex = 5 + longRows
 const longBgRight = Math.min(Math.round(textX0 + wrapW * cell + 8 * scale),

@@ -14,14 +14,14 @@ func TestExternalMessageWrapsAtWidth(t *testing.T) {
 		{ID: "msg_1:text:0", Type: "text", Text: "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda", Time: 1700000000000},
 	}
 	ext.refreshDerived()
-	if !ext.setWrapCols(20) || ext.wrapCols != 17 {
-		t.Fatalf("wrap width = %d, want 17 (cols 20 minus host overhead 3)", ext.wrapCols)
+	if !ext.setWrapCols(20) || ext.wrapCols != 15 {
+		t.Fatalf("wrap width = %d, want 15 (cols 20 minus host overhead 5)", ext.wrapCols)
 	}
 	rows, lines := ext.allRowsLines()
-	// Width 17 (cols 20 minus 3): "alpha beta gamma" = 16 cells,
-	// "delta epsilon" = 13, "zeta eta theta" = 14, "iota kappa lambda" = 17,
-	// then the text-meta row.
-	want := []string{"alpha beta gamma", "delta epsilon", "zeta eta theta", "iota kappa lambda"}
+	// Width 15 (cols 20 minus 5): "alpha beta" = 10 cells,
+	// "gamma delta" = 11, "epsilon zeta" = 12, "eta theta iota" = 14,
+	// "kappa lambda" = 12, then the text-meta row.
+	want := []string{"alpha beta", "gamma delta", "epsilon zeta", "eta theta iota", "kappa lambda"}
 	// Plus the text-meta footer and the trailing status row.
 	if len(rows) != len(want)+2 || len(lines) != len(rows) {
 		t.Fatalf("wrapped row count=%d lines=%d want=%d: %#v", len(rows), len(lines), len(want)+2, lines)
@@ -50,9 +50,10 @@ func TestExternalMessageWrapsAtWidth(t *testing.T) {
 	ext2 := newExternalViewState("view-wrap2", "ses_wrap2", "", "main", "", "Wrap", "build")
 	ext2.Parts = []*externalPart{{ID: "msg_hard:text:0", Type: "text", Text: "abcdefghijklmnopqrstuvwxyz"}}
 	ext2.refreshDerived()
-	ext2.setWrapCols(12) // wrap width 9
+	ext2.setWrapCols(12) // wrap width 7
 	rows2, _ := ext2.allRowsLines()
-	if len(rows2) != 3+2 || rows2[0].Text != "abcdefghi" || rows2[1].Text != "jklmnopqr" || rows2[2].Text != "stuvwxyz" {
+	if len(rows2) != 4+2 || rows2[0].Text != "abcdefg" || rows2[1].Text != "hijklmn" ||
+		rows2[2].Text != "opqrstu" || rows2[3].Text != "vwxyz" {
 		t.Fatalf("hard wrap rows mismatch: %#v", rows2)
 	}
 	// Short messages keep their single row and legacy single-row id.
@@ -66,15 +67,16 @@ func TestExternalMessageWrapsAtWidth(t *testing.T) {
 	}
 	// Changing width rebuilds row count (narrower wraps more).
 	before := ext3.cachedRowCount()
-	ext3.setWrapCols(8) // wrap width 5: "short" still fits (5)
+	ext3.setWrapCols(10) // wrap width 5: "short" still fits (5)
 	if ext3.cachedRowCount() != before {
 		t.Fatalf("short row count changed at width 5: %d -> %d", before, ext3.cachedRowCount())
 	}
 	ext3.Parts[0].Text = "short message needs wrap"
 	ext3.setWrapCols(40)
-	ext3.setWrapCols(12) // wrap width 9
+	ext3.setWrapCols(12) // wrap width 7
 	rows3, _ = ext3.allRowsLines()
-	if len(rows3) != 4+2 || rows3[0].Text != "short" || rows3[1].Text != "message" || rows3[2].Text != "needs" || rows3[3].Text != "wrap" {
+	if len(rows3) != 4+2 || rows3[0].Text != "short" || rows3[1].Text != "message" ||
+		rows3[2].Text != " needs" || rows3[3].Text != "wrap" {
 		t.Fatalf("width change did not rewrap: %#v", rows3)
 	}
 }
@@ -120,7 +122,7 @@ func TestServiceWrapsCodeMessageToPaneCols(t *testing.T) {
 	if sv == nil {
 		t.Fatal("missing surface view")
 	}
-	wrap := sv.Viewport.Cols - 3
+	wrap := sv.Viewport.Cols - 5
 	if wrap < 4 {
 		wrap = 4
 	}
@@ -167,8 +169,8 @@ func TestServiceWrapsCodeMessageToPaneCols(t *testing.T) {
 		for _, row := range view2.Views[i].Rows {
 			if row.Kind == "text" {
 				n++
-				if mdStringWidth(row.Text) > 37 {
-					t.Fatalf("narrow wrapped row width %d > 37: %q", mdStringWidth(row.Text), row.Text)
+				if mdStringWidth(row.Text) > 35 {
+					t.Fatalf("narrow wrapped row width %d > 35: %q", mdStringWidth(row.Text), row.Text)
 				}
 			}
 		}
