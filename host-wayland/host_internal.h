@@ -171,6 +171,10 @@ typedef struct {
 
 #define WINDOW_CTRL_TOP_LOGICAL 3
 
+/* Default host font px used as the baseline for scaling titlebar controls
+ * with the current host font size. */
+#define WINDOW_CTRL_BASE_FONT_PX 16.0
+
 /* Trich's custom scrollbars (js/scrollbar.mjs, css/bred.css). */
 #define SCROLLBAR_W_LOGICAL 14
 
@@ -3842,10 +3846,10 @@ void host_draw_save_icon(ShmBuffer *b, int x, int y, int size,
                                 int scale, HostColor color, int clip_x0,
                                 int clip_y0, int clip_x1, int clip_y1);
 void host_draw_calendar_icon(ShmBuffer *b, int x, int y, int w, int h,
-                             int scale, HostColor color, int clip_x0,
+                             double scale, HostColor color, int clip_x0,
                              int clip_y0, int clip_x1, int clip_y1);
 void host_draw_attention_icon(ShmBuffer *b, int x, int y, int w, int h,
-                              int scale, HostColor color, int clip_x0,
+                              double scale, HostColor color, int clip_x0,
                               int clip_y0, int clip_x1, int clip_y1);
 int host_modified_slot_px(const Host *h);
 void line_bounds(const char *text, size_t len, int line_index,
@@ -3947,6 +3951,7 @@ int host_local_content_rows(const Host *h);
 int host_local_content_y0(const Host *h);
 int host_modeline_row_height(const Host *h);
 int host_pane_focus_top_height(const Host *h);
+double host_font_zoom_scale(const Host *h);
 int host_pane_modeline_geom(const Host *h, const ServiceView *v,
                             const ServicePane *p, int pane_x0, int pane_y0,
                             int pane_x1, int pane_y1,
@@ -3982,7 +3987,7 @@ void host_draw_column_indicator(Host *h, ShmBuffer *b,
                                 const HostColumnIndicatorGeom *g);
 uint64_t host_column_indicator_scene_hash(uint64_t ph,
                                           const HostColumnIndicatorGeom *g);
-void host_draw_close_x_glyph(ShmBuffer *b, int cx, int cy, int scale,
+void host_draw_close_x_glyph(ShmBuffer *b, int cx, int cy, double scale,
                              HostColor color, int clip_x0, int clip_y0,
                              int clip_x1, int clip_y1);
 void host_draw_modeline_close_icon(ShmBuffer *b, int x, int y, int w, int h,

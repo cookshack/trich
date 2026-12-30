@@ -5,6 +5,27 @@
 /* File-local forward declarations. */
 static int create_window(Host *h);
 
+/* Host font zoom scale: current font px relative to the 16px default.
+ * Modeline icons size from line_h/cell_w; fixed-logical top-bar controls and
+ * the shared close-x glyph scale slots, gaps, margins and strokes by this
+ * ratio so they grow with zoom. Falls back to the legacy 1.5x row metric when
+ * size_px is unset (unit fixtures), and to 1.0 with no metrics at all so
+ * default geometry stays unchanged. */
+double host_font_zoom_scale(const Host *h) {
+  int s = h && h->scale > 0 ? h->scale : 1;
+  double font_px;
+
+  if (h && h->opt.size_px > 0)
+    font_px = (double)h->opt.size_px;
+  else if (h && h->line_h > 0)
+    font_px = ((double)h->line_h / (double)s) / 1.5;
+  else
+    return 1.0;
+  if (font_px < (double)HOST_FONT_MIN_PX)
+    font_px = (double)HOST_FONT_MIN_PX;
+  return font_px / WINDOW_CTRL_BASE_FONT_PX;
+}
+
 
 /* Trich's right-side toolbar aligns the icons left of the drag spacer with the
  * main pane's right edge when the Assist sidebar is open, while minimize /
@@ -18,10 +39,11 @@ static int create_window(Host *h);
  * dot remains right next to the controls. */
 static void host_toolbar_icon_x0(const Host *h, double *assist_x0,
                                  double *restart_x0) {
+  double k = host_font_zoom_scale(h);
   double W = h ? (double)h->width : 0.0;
-  double margin = (double)WINDOW_CTRL_MARGIN_LOGICAL;
-  double slot = (double)WINDOW_CTRL_W_LOGICAL;
-  double gap = (double)WINDOW_CTRL_GAP_LOGICAL;
+  double margin = (double)WINDOW_CTRL_MARGIN_LOGICAL * k;
+  double slot = (double)WINDOW_CTRL_W_LOGICAL * k;
+  double gap = (double)WINDOW_CTRL_GAP_LOGICAL * k;
   double total = WINDOW_CTRL_COUNT * slot +
                  (WINDOW_CTRL_COUNT - 1) * gap;
   double base = W - margin - total;
@@ -56,27 +78,29 @@ static void host_toolbar_icon_x0(const Host *h, double *assist_x0,
 
 
 int host_assist_control_at(const Host *h, double lx, double ly) {
+  double k = host_font_zoom_scale(h);
   double ax0, rx0;
-  double top = (double)WINDOW_CTRL_TOP_LOGICAL;
+  double top = (double)WINDOW_CTRL_TOP_LOGICAL * k;
 
   if (!h)
     return 0;
   host_toolbar_icon_x0(h, &ax0, &rx0);
-  if (ly < top || ly >= top + (double)WINDOW_CTRL_H_LOGICAL)
+  if (ly < top || ly >= top + (double)WINDOW_CTRL_H_LOGICAL * k)
     return 0;
-  return lx >= ax0 && lx < ax0 + (double)WINDOW_CTRL_W_LOGICAL;
+  return lx >= ax0 && lx < ax0 + (double)WINDOW_CTRL_W_LOGICAL * k;
 }
 
 
 void host_assist_control_center(const Host *h, double *lx, double *ly) {
+  double k = host_font_zoom_scale(h);
   double ax0, rx0;
 
   host_toolbar_icon_x0(h, &ax0, &rx0);
   if (lx)
-    *lx = ax0 + (double)WINDOW_CTRL_W_LOGICAL / 2.0;
+    *lx = ax0 + (double)WINDOW_CTRL_W_LOGICAL * k / 2.0;
   if (ly)
-    *ly = (double)WINDOW_CTRL_TOP_LOGICAL +
-          (double)WINDOW_CTRL_H_LOGICAL / 2.0;
+    *ly = (double)WINDOW_CTRL_TOP_LOGICAL * k +
+          (double)WINDOW_CTRL_H_LOGICAL * k / 2.0;
 }
 
 
@@ -98,10 +122,11 @@ int host_assist_control_action(Host *h, const char *source) {
 int host_calendar_control_geom(const Host *h, double *x0_out,
                                double *y0_out, double *w_out,
                                double *h_out) {
+  double k = host_font_zoom_scale(h);
   double ax0, rx0;
-  double slot = (double)WINDOW_CTRL_W_LOGICAL;
-  double gap = (double)WINDOW_CTRL_GAP_LOGICAL;
-  double margin = (double)WINDOW_CTRL_MARGIN_LOGICAL;
+  double slot = (double)WINDOW_CTRL_W_LOGICAL * k;
+  double gap = (double)WINDOW_CTRL_GAP_LOGICAL * k;
+  double margin = (double)WINDOW_CTRL_MARGIN_LOGICAL * k;
   double total = WINDOW_CTRL_COUNT * slot +
                  (WINDOW_CTRL_COUNT - 1) * gap;
   double cx;
@@ -111,7 +136,7 @@ int host_calendar_control_geom(const Host *h, double *x0_out,
   if ((double)h->width < total + 2.0 * margin)
     return 0;
   if ((double)h->height <
-      (double)(WINDOW_CTRL_TOP_LOGICAL + WINDOW_CTRL_H_LOGICAL))
+      (double)(WINDOW_CTRL_TOP_LOGICAL + WINDOW_CTRL_H_LOGICAL) * k)
     return 0;
   host_toolbar_icon_x0(h, &ax0, &rx0);
   (void)rx0;
@@ -123,11 +148,11 @@ int host_calendar_control_geom(const Host *h, double *x0_out,
   if (x0_out)
     *x0_out = cx;
   if (y0_out)
-    *y0_out = (double)WINDOW_CTRL_TOP_LOGICAL;
+    *y0_out = (double)WINDOW_CTRL_TOP_LOGICAL * k;
   if (w_out)
     *w_out = slot;
   if (h_out)
-    *h_out = (double)WINDOW_CTRL_H_LOGICAL;
+    *h_out = (double)WINDOW_CTRL_H_LOGICAL * k;
   return 1;
 }
 
@@ -186,10 +211,11 @@ static int host_attention_control_visible(const Host *h) {
 int host_attention_control_geom(const Host *h, double *x0_out,
                                 double *y0_out, double *w_out,
                                 double *h_out) {
+  double k = host_font_zoom_scale(h);
   double cx = 0.0, cy = 0.0, cw = 0.0, ch = 0.0;
-  double slot = (double)WINDOW_CTRL_W_LOGICAL;
-  double gap = (double)WINDOW_CTRL_GAP_LOGICAL;
-  double margin = (double)WINDOW_CTRL_MARGIN_LOGICAL;
+  double slot = (double)WINDOW_CTRL_W_LOGICAL * k;
+  double gap = (double)WINDOW_CTRL_GAP_LOGICAL * k;
+  double margin = (double)WINDOW_CTRL_MARGIN_LOGICAL * k;
   double x;
 
   if (!host_attention_control_visible(h))
@@ -420,10 +446,11 @@ int host_generation_control_visible(const Host *h) {
 int host_generation_control_geom(const Host *h, double *x0_out,
                                  double *y0_out, double *w_out,
                                  double *h_out) {
+  double k = host_font_zoom_scale(h);
   double W = h ? (double)h->width : 0.0;
-  double margin = (double)WINDOW_CTRL_MARGIN_LOGICAL;
-  double slot = (double)WINDOW_CTRL_W_LOGICAL;
-  double gap = (double)WINDOW_CTRL_GAP_LOGICAL;
+  double margin = (double)WINDOW_CTRL_MARGIN_LOGICAL * k;
+  double slot = (double)WINDOW_CTRL_W_LOGICAL * k;
+  double gap = (double)WINDOW_CTRL_GAP_LOGICAL * k;
   double total = WINDOW_CTRL_COUNT * slot +
                  (WINDOW_CTRL_COUNT - 1) * gap;
   double base = W - margin - total;
@@ -447,11 +474,11 @@ int host_generation_control_geom(const Host *h, double *x0_out,
   if (x0_out)
     *x0_out = x;
   if (y0_out)
-    *y0_out = (double)WINDOW_CTRL_TOP_LOGICAL;
+    *y0_out = (double)WINDOW_CTRL_TOP_LOGICAL * k;
   if (w_out)
     *w_out = slot;
   if (h_out)
-    *h_out = (double)WINDOW_CTRL_H_LOGICAL;
+    *h_out = (double)WINDOW_CTRL_H_LOGICAL * k;
   return 1;
 }
 
@@ -510,32 +537,57 @@ void host_restart_request(Host *h, const char *source) {
 }
 
 
+/* Logical rect of one right-side window control, sharing the same scaled
+ * slot/gap/margin/restart-placement math as hit testing and drawing. */
+static void host_window_control_slot_rect(const Host *h, int which,
+                                          double *x_out, double *y_out,
+                                          double *w_out, double *h_out) {
+  double k = host_font_zoom_scale(h);
+  double W = h ? (double)h->width : 0.0;
+  double margin = (double)WINDOW_CTRL_MARGIN_LOGICAL * k;
+  double slot = (double)WINDOW_CTRL_W_LOGICAL * k;
+  double gap = (double)WINDOW_CTRL_GAP_LOGICAL * k;
+  double total = WINDOW_CTRL_COUNT * slot +
+                 (WINDOW_CTRL_COUNT - 1) * gap;
+  double base = W - margin - total;
+  double ax0 = 0.0, rx0 = 0.0;
+  double x;
+
+  host_toolbar_icon_x0(h, &ax0, &rx0);
+  (void)ax0;
+  x = which == 0 ? rx0 : base + (double)which * (slot + gap);
+  if (x_out)
+    *x_out = x;
+  if (y_out)
+    *y_out = (double)WINDOW_CTRL_TOP_LOGICAL * k;
+  if (w_out)
+    *w_out = slot;
+  if (h_out)
+    *h_out = (double)WINDOW_CTRL_H_LOGICAL * k;
+}
+
+
 int host_window_control_at(const Host *h, double lx, double ly) {
-  int total_w;
-  double x0;
+  double k = host_font_zoom_scale(h);
   double ax0, rx0;
   double top;
   int i;
 
   if (!h)
     return -1;
-  total_w = WINDOW_CTRL_COUNT * WINDOW_CTRL_W_LOGICAL +
-            (WINDOW_CTRL_COUNT - 1) * WINDOW_CTRL_GAP_LOGICAL;
-  x0 = (double)h->width - (double)WINDOW_CTRL_MARGIN_LOGICAL -
-       (double)total_w;
   host_toolbar_icon_x0(h, &ax0, &rx0);
   (void)ax0;
-  top = (double)WINDOW_CTRL_TOP_LOGICAL;
-  if (ly < top || ly >= top + (double)WINDOW_CTRL_H_LOGICAL)
+  (void)rx0;
+  top = (double)WINDOW_CTRL_TOP_LOGICAL * k;
+  if (ly < top || ly >= top + (double)WINDOW_CTRL_H_LOGICAL * k)
     return -1;
   for (i = 0; i < WINDOW_CTRL_COUNT; i++) {
-    double bx = i == 0
-                    ? rx0
-                    : x0 + (double)i *
-                               (double)(WINDOW_CTRL_W_LOGICAL +
-                                        WINDOW_CTRL_GAP_LOGICAL);
+    double bx, by, bw, bh;
 
-    if (lx >= bx && lx < bx + (double)WINDOW_CTRL_W_LOGICAL)
+    host_window_control_slot_rect(h, i, &bx, &by, &bw, &bh);
+    (void)by;
+    (void)bh;
+    if (lx >= bx && lx < bx + bw)
       return i;
   }
   return -1;
@@ -544,25 +596,15 @@ int host_window_control_at(const Host *h, double lx, double ly) {
 
 void host_window_control_center(const Host *h, int which,
                                        double *lx, double *ly) {
-  int total_w = WINDOW_CTRL_COUNT * WINDOW_CTRL_W_LOGICAL +
-                (WINDOW_CTRL_COUNT - 1) * WINDOW_CTRL_GAP_LOGICAL;
-  double x0 = (double)h->width - (double)WINDOW_CTRL_MARGIN_LOGICAL -
-              (double)total_w;
-  double ax0, rx0;
-  double bx;
+  double bx, by, bw, bh;
 
-  host_toolbar_icon_x0(h, &ax0, &rx0);
-  (void)ax0;
-  bx = which == 0
-           ? rx0
-           : x0 + (double)which *
-                      (double)(WINDOW_CTRL_W_LOGICAL +
-                               WINDOW_CTRL_GAP_LOGICAL);
+  if (which < 0 || which >= WINDOW_CTRL_COUNT)
+    return;
+  host_window_control_slot_rect(h, which, &bx, &by, &bw, &bh);
   if (lx)
-    *lx = bx + (double)WINDOW_CTRL_W_LOGICAL / 2.0;
+    *lx = bx + bw / 2.0;
   if (ly)
-    *ly = (double)WINDOW_CTRL_TOP_LOGICAL +
-          (double)WINDOW_CTRL_H_LOGICAL / 2.0;
+    *ly = by + bh / 2.0;
 }
 
 
@@ -611,23 +653,27 @@ int host_window_control_action(Host *h, int which, const char *source) {
 void draw_window_controls(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
   int s = h->scale > 0 ? h->scale : 1;
-  int bw = WINDOW_CTRL_W_LOGICAL * s;
-  int bh = WINDOW_CTRL_H_LOGICAL * s;
-  int gap = WINDOW_CTRL_GAP_LOGICAL * s;
-  int margin = WINDOW_CTRL_MARGIN_LOGICAL * s;
-  int top = WINDOW_CTRL_TOP_LOGICAL * s;
-  int total = WINDOW_CTRL_COUNT * bw + (WINDOW_CTRL_COUNT - 1) * gap;
-  int win_x0 = b->w - margin - total;
+  double k = host_font_zoom_scale(h);
+  double sc = (double)s * k;
+  int bw = (int)llround((double)WINDOW_CTRL_W_LOGICAL * sc);
+  int bh = (int)llround((double)WINDOW_CTRL_H_LOGICAL * sc);
+  double top_d = (double)WINDOW_CTRL_TOP_LOGICAL * sc;
+  double total_d =
+      ((double)WINDOW_CTRL_COUNT * (double)WINDOW_CTRL_W_LOGICAL +
+       (double)(WINDOW_CTRL_COUNT - 1) * (double)WINDOW_CTRL_GAP_LOGICAL) *
+      sc;
+  double margin_d = (double)WINDOW_CTRL_MARGIN_LOGICAL * sc;
+  int top = (int)llround(top_d);
   double ax0, rx0;
   int assist_x;
-  int restart_x;
   int i;
 
-  if (b->w < total + 2 * margin || b->h < top + bh + margin)
+  if ((double)b->w < total_d + 2.0 * margin_d ||
+      (double)b->h < top_d + (double)WINDOW_CTRL_H_LOGICAL * sc + margin_d)
     return;
   host_toolbar_icon_x0(h, &ax0, &rx0);
   assist_x = (int)llround(ax0 * (double)s);
-  restart_x = (int)llround(rx0 * (double)s);
+  (void)rx0;
   {
     double gxl, gyl, gwl, ghl;
 
@@ -643,7 +689,7 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
       HostColor cfg = hovered ? pal->text_emph : pal->prompt_border;
       int cx2 = bx + bw2 / 2;
       int cy2 = by + bh2 / 2;
-      int r = 3 * s;
+      int r = (int)llround(3.0 * sc);
       int px, py;
 
       if (r < 2)
@@ -677,7 +723,7 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
       HostColor cfg = pal->text_primary;
 
       buf_fill_color(b, bx, by, bx + bw2, by + bh2, cbg);
-      host_draw_calendar_icon(b, bx, by, bw2, bh2, s, cfg, 0, 0, b->w,
+      host_draw_calendar_icon(b, bx, by, bw2, bh2, sc, cfg, 0, 0, b->w,
                               b->h);
     }
   }
@@ -696,7 +742,7 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
       HostColor cfg = pal->syntax[SYN_ERROR];
 
       buf_fill_color(b, bx, by, bx + bw2, by + bh2, cbg);
-      host_draw_attention_icon(b, bx, by, bw2, bh2, s, cfg, 0, 0, b->w,
+      host_draw_attention_icon(b, bx, by, bw2, bh2, sc, cfg, 0, 0, b->w,
                                b->h);
     }
   }
@@ -713,13 +759,20 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
     int tri_base_x = bx + (bw * 9) / 24;
     int tri_tip_x = bx + (bw * 16) / 24;
     int tri_half = (bh * 4) / 24;
-    int dash_on = 3 * s > 0 ? 3 * s : 1;
-    int dash_off = 2 * s > 0 ? 2 * s : 1;
+    int dash_on = (int)llround(3.0 * sc);
+    int dash_off = (int)llround(2.0 * sc);
+    int pad_y = (int)llround(2.0 * sc);
 
+    if (dash_on < 1)
+      dash_on = 1;
+    if (dash_off < 1)
+      dash_off = 1;
+    if (pad_y < 1)
+      pad_y = 1;
     cx = bx + bw / 2;
     (void)cx;
     buf_fill_color(b, bx, top, bx + bw, top + bh, pal->status_bg);
-    for (y = top + 2 * s; y < top + bh - 2 * s; y++) {
+    for (y = top + pad_y; y < top + bh - pad_y; y++) {
       int off = (y - top) % (dash_on + dash_off);
 
       if (off < dash_on)
@@ -738,11 +791,13 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
     }
   }
   for (i = 0; i < WINDOW_CTRL_COUNT; i++) {
-    int bx = i == 0 ? restart_x : win_x0 + i * (bw + gap);
-    int cx = bx + bw / 2;
-    int cy = top + bh / 2;
-    int r = (bw < bh ? bw : bh) / 5;
-    int th = s > 1 ? s : 1;
+    double sxl, syl, swl, shl;
+    int bx, by, bw2, bh2;
+    int cx;
+    int cy;
+    int r;
+    int rmin;
+    int th;
     int t;
     int d;
     /* Todo 172: the window titlebar close x uses the same regular control
@@ -750,31 +805,44 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
      * --clr-text close icon equivalent), not SYN_ERROR/red. */
     HostColor fg = pal->text_dim;
 
-    if (r < 3 * s)
-      r = 3 * s;
-    buf_fill_color(b, bx, top, bx + bw, top + bh, pal->status_bg);
+    host_window_control_slot_rect(h, i, &sxl, &syl, &swl, &shl);
+    bx = (int)llround(sxl * (double)s);
+    by = (int)llround(syl * (double)s);
+    bw2 = (int)llround(swl * (double)s);
+    bh2 = (int)llround(shl * (double)s);
+    cx = bx + bw2 / 2;
+    cy = by + bh2 / 2;
+    r = (bw2 < bh2 ? bw2 : bh2) / 5;
+    rmin = (int)llround(3.0 * sc);
+    if (rmin < 1)
+      rmin = 1;
+    th = (int)llround(sc);
+    if (th < 1)
+      th = 1;
+    if (r < rmin)
+      r = rmin;
+    buf_fill_color(b, bx, by, bx + bw2, by + bh2, pal->status_bg);
     if (i == 0) {
       /* Trich restart glyph (img/restart.svg): broken-ring power symbol open
        * at the top, vertical stroke from above the ring to the center. */
-      double rr = (double)(bh / 3);
+      double rr = (double)(bh2 / 3);
       int x;
       int y;
 
-      if (rr < 4.0 * (double)s)
-        rr = 4.0 * (double)s;
-      for (y = top; y < top + bh; y++) {
-        for (x = bx; x < bx + bw; x++) {
+      if (rr < 4.0 * sc)
+        rr = 4.0 * sc;
+      for (y = by; y < by + bh2; y++) {
+        for (x = bx; x < bx + bw2; x++) {
           double dx = (double)(x - cx);
           double dy = (double)(y - cy);
           double dist = sqrt(dx * dx + dy * dy);
           double ang = atan2(dx, -dy);
           int draw = 0;
 
-          if (dist >= rr - 0.7 * (double)s &&
-              dist <= rr + 0.7 * (double)s &&
+          if (dist >= rr - 0.7 * sc && dist <= rr + 0.7 * sc &&
               (dy >= 0.0 || fabs(ang) >= M_PI / 6.0))
             draw = 1;
-          if (fabs(dx) <= 0.75 * (double)s &&
+          if (fabs(dx) <= 0.75 * sc &&
               (double)y >= (double)cy - rr * 1.15 &&
               (double)y <= (double)cy && dy <= 0.0)
             draw = 1;
@@ -800,7 +868,7 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
     else {
       /* Shared close-x glyph geometry/stroke/color source (todo 168): same
        * renderer as the per-pane modeline and Dir header close slots. */
-      host_draw_close_x_glyph(b, cx, cy, s, fg, 0, 0, b->w, b->h);
+      host_draw_close_x_glyph(b, cx, cy, sc, fg, 0, 0, b->w, b->h);
     }
   }
 }

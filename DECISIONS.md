@@ -19,6 +19,29 @@ changes need an entry here before implementation lands.
   plan-directory carve-out, `question` allowed, general subagent denied, and
   `execute.before` refusal for `edit`/`write`/`patch`.
 
+## Top-bar controls scale with host font zoom (2026-12-30)
+
+- Owner feedback: top-bar icons stayed fixed while modeline icons grew with
+  font zoom. `draw_window_controls` and its geometry helpers should track the
+  host font size like modeline icons do.
+- Top-bar slot dimensions, gaps, margins, top offset, hit rectangles and
+  glyph strokes are scaled by `host_font_zoom_scale(h) = size_px / 16` (minimum
+  host font px; fallback to the legacy 1.5x row metric when `size_px` is unset
+  so unit fixtures still work). Rationale: scaling from `size_px` preserves the
+  exact default 16px geometry even under the legacy `line-height=1.0` test
+  baseline (`TRICH_LINE_HEIGHT`), while zoom steps grow controls proportionally;
+  the top bar row itself already grows via `line_h`.
+- Covers calendar, attention, assist, generation dot, restart/minimize/
+  maximize/close controls and their pointer hit tests; the shared close-x
+  glyph takes a double scale so top-bar and modeline/Dir close `x` both grow
+  with font zoom while default/scale2 masks stay identical.
+- Coverage: `host_unit_tests.c` (zoomed geometry/hit/ink for calendar,
+  generation dot, assist/window controls, close-x) and
+  `host-wayland/tests/223-calendar.sh` (C-= zoom click geometry, hit-test ok,
+  calendar icon PPM ink growth, return to default geometry after zoom out);
+  related top-bar/modeline/close-x suites `005`, `071`, `084`, `116`, `189`,
+  `193`, `195`, `197`, `223`, `270` PASS.
+
 ## VC commit untracked confirm, Bred raw status, and push helper (2026-12-30)
 
 - Owner direction: `vc commit` should not refuse with "Untracked files must be

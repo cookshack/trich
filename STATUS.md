@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-20 (M7 cockpit follow-through: M7-T1..T17/T19..T21/T23..T25 done; 37/37 logic-go stages PASS; owner approved D21 windowed v2, D22 tree-sitter vendoring/build budget/palette, D23 large-file policy; M7-T22 host windowed v2 consumption done (opt-in legacy fallback; 1MiB 7.6MiB/148ms vs legacy 28MiB/1586ms); M7-T26 production syntax library done (`syntax/`); M7-T27 host bridge done; M7-T18 tree-sitter host integration + M7-T28 hardening done (merged `57f40d43e`/`fbd55db97`, host check x2 + test-syntax-host PASS); ledger/status bookkeeping repaired; M6 follow-through + owner-live PASS retained; M5-T5 Docker/provider + M1 manual seat checks remain owner/host blockers)
+Updated: 2026-12-31 (Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; unit + calendar/zoom tests PASS; prior M7 cockpit follow-through and 37/37 logic-go stages retained)
 ## Code Planner reminders via agent instructions (2026-12-31)
 
 `docker/opencode/plugin/planner.ts` now uses `agent.instructions = { selected, unselected }`
@@ -12,6 +12,23 @@ Planner remains read-only with no plan-directory write carve-out (edit denied on
 `*`, general subagent denied, `execute.before` write-tool refusal kept). Requires
 `bin/oc-ensure` image rebuild and a new `trich-code` container to pick up the
 baked plugin.
+
+## Top-bar controls and icons scale with host font zoom (2026-12-30)
+
+Owner feedback: top-bar icons stayed the same pixel size while modeline icons
+grew with font zoom. Root cause: `draw_window_controls` and the
+calendar/attention/generation/assist/window-control geometry helpers used fixed
+logical slots scaled only by display scale, while modeline icons size from
+`line_h`/`cell_w`. Added `host_font_zoom_scale` (`size_px / 16`, with legacy
+row fallback for unit fixtures) and applied it to every top-bar slot, gap,
+margin, top offset, hit rectangle and glyph stroke (calendar, attention, assist,
+generation dot, restart/minimize/maximize/close); the shared close-x glyph and
+modeline/Dir close slots also pass the font scale so all close affordances stay
+consistent. Default 16px geometry (including legacy `line-height=1.0` test
+baseline) is unchanged. Coverage: `host_unit_tests.c` zoomed geometry/hit/ink
+checks (calendar, generation dot, assist/window controls, close-x) and
+`tests/223-calendar.sh` font-zoom click geometry + PPM ink-growth probe; `005`,
+`071`, `084`, `116`, `189`, `193`, `195`, `197`, `223`, `270` PASS.
 
 ## Fresh-checkout host build bootstrap (2026-12-30)
 

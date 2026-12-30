@@ -1732,9 +1732,9 @@ static void host_icon_fill(ShmBuffer *b, int x0, int y0, int x1, int y1,
 /* Bred img/calendar.svg mini-panel icon (todo 220): outlined top bar plus a
  * 3x3 day-cell grid, drawn in the active palette text token. */
 void host_draw_calendar_icon(ShmBuffer *b, int x, int y, int w, int h,
-                             int scale, HostColor color, int clip_x0,
+                             double scale, HostColor color, int clip_x0,
                              int clip_y0, int clip_x1, int clip_y1) {
-  int s = scale > 0 ? scale : 1;
+  double sc = scale > 0.0 ? scale : 1.0;
   int size;
   int ix;
   int iy;
@@ -1753,7 +1753,7 @@ void host_draw_calendar_icon(ShmBuffer *b, int x, int y, int w, int h,
   size = w < h ? w : h;
   ix = x + (w - size) / 2;
   iy = y + (h - size) / 2;
-  t = size >= 28 ? 2 * s : s;
+  t = (int)llround(size >= 28 ? 2.0 * sc : sc);
   if (t > size / 8)
     t = size / 8;
   if (t < 1)
@@ -1790,23 +1790,23 @@ void host_draw_calendar_icon(ShmBuffer *b, int x, int y, int w, int h,
 /* Attention titlebar icon: ring with a centered exclamation mark, drawn in the
  * attention/error colour while service attention is pending. */
 void host_draw_attention_icon(ShmBuffer *b, int x, int y, int w, int h,
-                              int scale, HostColor color, int clip_x0,
+                              double scale, HostColor color, int clip_x0,
                               int clip_y0, int clip_x1, int clip_y1) {
-  int s = scale > 0 ? scale : 1;
+  double sc = scale > 0.0 ? scale : 1.0;
   int size = w < h ? w : h;
   int ix = x + (w - size) / 2;
   int iy = y + (h - size) / 2;
   double cx = (double)ix + (double)size / 2.0;
   double cy = (double)iy + (double)size / 2.0;
   double r = (double)size * 0.34;
-  double stroke = (double)(size >= 28 ? 2 * s : s);
+  double stroke = size >= 28 ? 2.0 * sc : sc;
   int px;
   int py;
 
   if (!b || w <= 2 || h <= 2)
     return;
-  if (r < 3.0 * (double)s)
-    r = 3.0 * (double)s;
+  if (r < 3.0 * sc)
+    r = 3.0 * sc;
   if (stroke < 1.0)
     stroke = 1.0;
   for (py = iy; py < iy + size; py++) {
@@ -6512,22 +6512,27 @@ int host_code_modeline_hit_at(const Host *h, double lx, double ly,
  * every close affordance has the same shape, stroke and optical size. The
  * caller owns the regular text/icon colour token (todo 172: never the red
  * SYN_ERROR error token), slot/pane clipping and visibility rules. */
-void host_draw_close_x_glyph(ShmBuffer *b, int cx, int cy, int scale,
+void host_draw_close_x_glyph(ShmBuffer *b, int cx, int cy, double scale,
                              HostColor color, int clip_x0, int clip_y0,
                              int clip_x1, int clip_y1) {
-  int s = scale > 0 ? scale : 1;
+  double sc = scale > 0.0 ? scale : 1.0;
   int logical_min = WINDOW_CTRL_W_LOGICAL < WINDOW_CTRL_H_LOGICAL
                         ? WINDOW_CTRL_W_LOGICAL
                         : WINDOW_CTRL_H_LOGICAL;
-  int r = (logical_min * s) / 5;
-  int th = s > 1 ? s : 1;
+  int r = (int)((double)logical_min * sc / 5.0);
+  int rmin = (int)(3.0 * sc);
+  int th = (int)(sc + 0.5);
   int t;
   int d;
 
   if (!b)
     return;
-  if (r < 3 * s)
-    r = 3 * s;
+  if (rmin < 1)
+    rmin = 1;
+  if (th < 1)
+    th = 1;
+  if (r < rmin)
+    r = rmin;
   for (t = -r; t <= r; t++)
     for (d = 0; d < th; d++) {
       int x = cx + t + d;
@@ -7092,7 +7097,8 @@ void host_draw_modeline_row_accent(Host *h, ShmBuffer *b,
      * text_emph, unfocused text_primary), never the red SYN_ERROR token. */
     if (clip_x1 > clip_x0)
       host_draw_modeline_close_icon(b, g->close_x, g->close_y, g->close_w,
-                                    g->close_h, s, icon_color, clip_x0,
+                                    g->close_h, (double)s * host_font_zoom_scale(h),
+                                    icon_color, clip_x0,
                                     g->row_y0, clip_x1, g->row_y1);
   }
 }
@@ -13817,7 +13823,8 @@ static void host_draw_dir_header(Host *h, ShmBuffer *b,
     if (csz > cw - 2 * s)
       csz = cw - 2 * s;
     if (csz >= 4 && clip_x1 > clip_x0)
-      host_draw_modeline_close_icon(b, x0, y0, cw, row_h, s,
+      host_draw_modeline_close_icon(b, x0, y0, cw, row_h,
+                                    (double)s * host_font_zoom_scale(h),
                                     close_color, clip_x0, y0, clip_x1,
                                     y0 + row_h);
   }

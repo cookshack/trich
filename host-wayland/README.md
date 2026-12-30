@@ -4125,8 +4125,9 @@ narrow/tiny/modern/scale2 PPMs and partial/full redraw parity.
 The per-pane modeline and Dir header close `x` share the window titlebar close
 control's procedural close-x glyph renderer/geometry (`host_draw_close_x_glyph`:
 same diagonal shape, stroke thickness and optical size from the logical
-`WINDOW_CTRL_*` slot dimensions at scale 1/2), but use regular text/icon colour
-tokens like Bred (todo 172; Bred `.bred-close` uses regular
+`WINDOW_CTRL_*` slot dimensions at scale 1/2, multiplied by
+`host_font_zoom_scale` so glyphs grow with host font zoom), but use regular
+text/icon colour tokens like Bred (todo 172; Bred `.bred-close` uses regular
 `filter-clr-text`/`--clr-text`): the window titlebar close control matches the
 other window controls' `pal->text_dim`, and the per-pane modeline / Dir header
 close `x` uses focused `pal->text_emph` / unfocused `pal->text_primary` (the
@@ -8762,9 +8763,13 @@ cursor, with the same logical hit rectangle/visibility clamp as existing
 window-control icons. Clicking it runs `calendar`; script
 `click-control calendar` centers the pointer and clicks it, and clicks log
 `calendar_control action=open source=... ok=... x=... y=... w=... h=...`
-alongside the normal `host_command`/`calendar_open` logs. Focused coverage is
-`tests/223-calendar.sh` plus `host_unit_tests.c` calendar helper/month/date/
-icon-geometry checks.
+alongside the normal `host_command`/`calendar_open` logs. Top-bar controls and
+their glyph strokes scale with host font zoom via `host_font_zoom_scale`
+(`size_px / 16`), including slots/gaps/margins/top offset and hit rectangles;
+default 16px geometry stays unchanged while zoomed clicks/PPM icon ink grow.
+Focused coverage is `tests/223-calendar.sh` (including C-= zoomed top-bar
+geometry and ink-growth probes) plus `host_unit_tests.c` calendar
+helper/month/date/icon-geometry and zoomed drawing checks.
 
 ## Native right-click context menu (todo 160)
 

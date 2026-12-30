@@ -733,4 +733,86 @@ check_ppm_dims "$D/scale2/final.ppm" 1600 800
 check_ppm_ink "$D/scale2/final.ppm" 1600 800 100
 check_no_token_ppm "$D/scale2/final.ppm"
 
-echo "test: PASS todo 220 native Calendar view (three/year, dates, today, scroll, top-bar icon, themes, narrow/tiny/scale2, redraw, safe logs)"
+# =========================================================================
+# F. Font zoom scales top-bar icons/controls geometry and hit testing.
+# =========================================================================
+cat >"$S/zoom.txt" <<'SCRIPT'
+click-control calendar
+key Escape
+key C-=
+key C-=
+click-control calendar
+key Escape
+key C--
+key C--
+click-control calendar
+key Escape
+SCRIPT
+run_core zoom 2026-01-15 "$S/zoom.txt" 800 400 dark
+ZO="$D/zoom/host.out"
+check_safe_logs "$ZO"
+has_re "$ZO" '^info host_zoom size_px=17 ' "zoom topbar C-= 17"
+has_re "$ZO" '^info host_zoom size_px=18 ' "zoom topbar C-= 18"
+has_re "$ZO" '^info calendar_control action=open source=pointer ok=1 x=647\.00 y=3\.00 w=22\.00 h=18\.00$' "topbar default click geometry"
+[ "$(grep -c '^info calendar_control action=open source=pointer ok=1 x=647\.00 y=3\.00 w=22\.00 h=18\.00$' "$ZO")" -ge 2 ] || {
+  fail "topbar geometry did not return after zoom out"
+}
+has_re "$ZO" '^info calendar_control action=open source=pointer ok=1 x=627\.8[0-9] y=3\.3[0-9] w=24\.75 h=20\.25$' "topbar zoomed click geometry"
+not_re "$ZO" '^info calendar_control .* ok=0 ' "topbar zoomed hit test all ok"
+z16=$(step_idx '^key Escape$' 1 "$S/zoom.txt")
+z18=$(step_idx '^key Escape$' 2 "$S/zoom.txt")
+zppm16=$(ppm_for_step "${z16:-0}" "$ZO")
+zppm18=$(ppm_for_step "${z18:-0}" "$ZO")
+for p in "$zppm16" "$zppm18"; do
+  [ -f "$p" ] || fail "missing zoom topbar PPM $p"
+  check_ppm_dims "$p" 800 400
+  check_ppm_ink "$p" 800 400 100
+  check_no_token_ppm "$p"
+done
+node - "$zppm16" "$zppm18" <<'NODE'
+const Fs = require('fs')
+function readPPM(file) {
+  const buf = Fs.readFileSync(file)
+  let pos = 0
+  function tok() {
+    while (pos < buf.length && buf[pos] <= 32) pos++
+    const s = pos
+    while (pos < buf.length && buf[pos] > 32) pos++
+    return buf.toString('ascii', s, pos)
+  }
+  if (tok() !== 'P6') throw new Error('bad PPM ' + file)
+  const w = Number(tok()), h = Number(tok()), max = Number(tok())
+  if (max !== 255) throw new Error('bad PPM max')
+  if (buf[pos] === 13 && buf[pos + 1] === 10) pos += 2; else pos++
+  return { w, h, data: buf.subarray(pos) }
+}
+function countColor(im, c, x0, y0, x1, y1) {
+  let n = 0
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const i = (y * im.w + x) * 3
+    if (im.data[i] === c[0] && im.data[i + 1] === c[1] &&
+        im.data[i + 2] === c[2]) n++
+  }
+  return n
+}
+const base = readPPM(process.argv[2])
+const zoom = readPPM(process.argv[3])
+const col = [0x93, 0xa1, 0xa1]
+const baseInk = countColor(base, col, 647, 3, 669, 21)
+const zoomInk = countColor(zoom, col, 627, 3, 654, 25)
+if (baseInk < 8) {
+  console.error('test: 220 default topbar calendar ink missing: ' + baseInk)
+  process.exit(1)
+}
+if (zoomInk <= baseInk) {
+  console.error('test: 220 zoomed topbar calendar icon did not grow: ' +
+                baseInk + ' -> ' + zoomInk)
+  process.exit(1)
+}
+console.log('  topbar calendar icon ink grew with font zoom ' + baseInk +
+            ' -> ' + zoomInk + ' PASS')
+NODE
+check_ppm_ink "$D/zoom/final.ppm" 800 400 100
+check_no_token_ppm "$D/zoom/final.ppm"
+
+echo "test: PASS todo 220 native Calendar view (three/year, dates, today, scroll, top-bar icon, themes, narrow/tiny/scale2, redraw, font-zoom top-bar scale, safe logs)"

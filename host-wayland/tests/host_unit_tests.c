@@ -2953,7 +2953,7 @@ static void test_calendar_helpers(void) {
   int n;
   int i;
   Host h;
-  unsigned char px[800 * 40 * 4];
+  unsigned char px[800 * 64 * 4];
   ShmBuffer wb;
   double gx0 = 0.0, gy0 = 0.0, gw = 0.0, gh = 0.0;
   const HostPalette *pal;
@@ -3079,6 +3079,35 @@ static void test_calendar_helpers(void) {
             "calendar control miss left");
   CHECK_INT(host_calendar_control_at(&h, 658.0, 22.0), 0,
             "calendar control miss below");
+  /* Font-zoom scaling: line_h=36 (24 logical * 1.5) grows slots/gaps/
+     margins/strokes proportionally while staying centered in the top row. */
+  h.line_h = 36;
+  CHECK_INT(host_calendar_control_geom(&h, &gx0, &gy0, &gw, &gh), 1,
+            "zoom calendar control visible");
+  CHECK(fabs(gx0 - 570.5) < 0.01, "zoom calendar control x");
+  CHECK(fabs(gy0 - 4.5) < 0.01, "zoom calendar control y");
+  CHECK(fabs(gw - 33.0) < 0.01, "zoom calendar control w");
+  CHECK(fabs(gh - 27.0) < 0.01, "zoom calendar control h");
+  CHECK_INT(host_calendar_control_at(&h, 587.0, 18.0), 1,
+            "zoom calendar control hit center");
+  CHECK_INT(host_calendar_control_at(&h, 570.0, 18.0), 0,
+            "zoom calendar control miss left");
+  CHECK_INT(host_calendar_control_at(&h, 587.0, 4.0), 0,
+            "zoom calendar control miss above");
+  CHECK_INT(host_assist_control_at(&h, 624.5, 18.0), 1,
+            "zoom assist control hit center");
+  CHECK_INT(host_window_control_at(&h, 774.5, 18.0), 3,
+            "zoom close control hit center");
+  CHECK_INT(host_window_control_at(&h, 774.5, 4.0), -1,
+            "zoom close control miss above");
+  {
+    double cx = 0.0, cy = 0.0;
+
+    host_window_control_center(&h, 3, &cx, &cy);
+    CHECK(fabs(cx - 774.5) < 0.01, "zoom close control center x");
+    CHECK(fabs(cy - 18.0) < 0.01, "zoom close control center y");
+  }
+  h.line_h = 0;
   h.width = 120;
   CHECK_INT(host_calendar_control_geom(&h, &gx0, &gy0, &gw, &gh), 0,
             "calendar control hidden narrow");
@@ -3087,7 +3116,7 @@ static void test_calendar_helpers(void) {
 
   memset(&h, 0, sizeof(h));
   h.width = 800;
-  h.height = 40;
+  h.height = 400;
   h.scale = 1;
   h.palette_id = 0;
   memset(px, 0, sizeof(px));
@@ -3112,6 +3141,37 @@ static void test_calendar_helpers(void) {
   draw_window_controls(&h, &wb);
   CHECK(px_is_color(&wb, 648, 4, pal->background),
         "calendar titlebar hover fills palette background");
+  /* Zoomed render: icon geometry/stroke grow with the font-scaled slot. */
+  memset(&h, 0, sizeof(h));
+  h.width = 800;
+  h.height = 400;
+  h.scale = 1;
+  h.palette_id = 0;
+  h.line_h = 36;
+  memset(px, 0, sizeof(px));
+  memset(&wb, 0, sizeof(wb));
+  wb.data = px;
+  wb.w = 800;
+  wb.h = 64;
+  wb.stride = 800 * 4;
+  pal = host_palette(&h);
+  draw_window_controls(&h, &wb);
+  ink = 0;
+  for (yp = 5; yp < 32; yp++) {
+    for (x = 571; x < 604; x++) {
+      if (px_is_color(&wb, x, yp, pal->text_primary))
+        ink++;
+    }
+  }
+  CHECK(ink > 16, "zoom calendar titlebar icon draws scaled ink");
+  ink = 0;
+  for (yp = 6; yp < 32; yp++) {
+    for (x = 758; x < 791; x++) {
+      if (px_is_color(&wb, x, yp, pal->text_dim))
+        ink++;
+    }
+  }
+  CHECK(ink > 8, "zoom close control draws scaled ink");
 }
 
 static void test_build_generation_indicator(void) {
@@ -3186,6 +3246,18 @@ static void test_build_generation_indicator(void) {
             "generation dot hit center");
   CHECK_INT(host_generation_control_at(&h, 671.0, 12.0), 0,
             "generation dot miss left");
+  h.height = 400;
+  h.line_h = 36;
+  CHECK_INT(host_generation_control_geom(&h, &gx0, &gy0, &gw, &gh), 1,
+            "zoom generation dot geom visible");
+  CHECK(fabs(gx0 - 608.0) < 0.01, "zoom generation dot x");
+  CHECK(fabs(gy0 - 4.5) < 0.01, "zoom generation dot y");
+  CHECK(fabs(gw - 33.0) < 0.01, "zoom generation dot w");
+  CHECK(fabs(gh - 27.0) < 0.01, "zoom generation dot h");
+  CHECK_INT(host_generation_control_at(&h, 624.5, 18.0), 1,
+            "zoom generation dot hit center");
+  h.line_h = 0;
+  h.height = 40;
   /* Sidebar open with spacer above it: dot sits right of the spacer, left of
    * Minimize at x=697 (base slot), not next to the moved Restart/Assist. */
   h.assist.visible = 1;
