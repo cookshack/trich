@@ -2790,7 +2790,10 @@ Commands:
 - Focused processes/top: `top filter` (`/` opens an empty filter prompt; Enter with empty input clears the filter), `top clear filter`, `top next`,
   `top previous`, `top refresh` (`g` and `Space` on the main table; both
   read-only and state-preserving), `top close`, `top toggle pause` (`S`;
-  pauses/resumes sampling, appends bold `STOPPED`), `n`/`p` select
+  pauses/resumes sampling, appends bold `STOPPED`), `top signal` (`k`; opens
+  prompt `process-signal` prefilled `15`, Enter sends that signal to the
+  selected live `/proc` row, invalid input stays in prompt, Escape cancels),
+  `n`/`p` select
   next/previous process row (`top next`/`top previous`), `top sort cpu` (`s p`), `top
   sort mem` (`s m`), `top toggle attribution` (`T`), `top toggle cpu lines`
   (`1`), `top toggle mem lines` (`m`), `top toggle tree` (`t`), `top toggle
@@ -8133,7 +8136,15 @@ not persisted (default off); key `S` / processes-scoped `top toggle pause`
 (script `top-toggle-pause [on|off]`) pauses/resumes automatic sampling and the
 host appends bold faux-emphasis `STOPPED` to the summary title, while `paused` is per-view/not
 persisted (default off) and explicit `g`/`Space` refresh still performs one
-one-shot scan; focused `n`/`p` select the next/previous row (`top next`/`top
+one-shot scan; key `k` / processes-scoped `top signal` (script
+`top-signal [signal]`) opens the `process-signal` prompt prefilled `15`
+(empty submits `15`; integer `1..64`; invalid stays in prompt without a
+request; Escape cancels) and on Enter sends `processes action:"signal"` for
+the selected row (host revalidates `pid+starttime`, service requires live
+`/proc` collection and revalidates against local `/proc/<pid>/stat` before
+signalling; success/failure logs redact target, no `seq` bump; fixture/custom
+proc roots safely refuse with `unsupported`/`policy:"live_proc_required"`);
+focused `n`/`p` select the next/previous row (`top next`/`top
 previous`; cursor/selection move with pane reveal, no viewport-only line scroll); `toggle thinking` is restricted to Code so the
 shared `t` key resolves correctly by surface in describe-key/command dispatch;
 header-row count/click/scroll/viewport and the vertical scrollbar
@@ -8164,7 +8175,7 @@ main table and describe-key reports it as `top refresh`; both send the
 read-only refresh preserving selection/filter/sort/scroll and never page
 down—use `Page_Down`/`C-v` for page down), `top toggle attribution` (key `T`), `top
 toggle command` (key `c`), `top toggle cpu lines` (key `1`), `top toggle mem
-lines` (key `m`), `top toggle pause` (key `S`; also `top-toggle-pause [on|off]` script), `top toggle tree` (key `t`), `top close`
+lines` (key `m`), `top toggle pause` (key `S`; also `top-toggle-pause [on|off]` script), `top signal` (key `k`; script `top-signal [signal]`, prompt default `15`), `top toggle tree` (key `t`), `top close`
 are surface-scoped registry commands available only on the `processes`
 surface, while global `top` is
 available in every profile/surface through `A-x top` and the script hook
@@ -8228,23 +8239,40 @@ view-only/read-only/agent connections never receive it):
   PageUp/PageDown scroll, Escape/q closes). Tail is bounded (32 KiB, <=128 lines
   of 240 bytes), common credential markers are redacted, and log text is never
   logged/persisted (including PPM/state/frame/trace/restore/bench).
+- `top signal` / key `k` (script `top-signal [signal]`): opens the editable
+  `process-signal` prompt prefilled `15`; Enter submits the entered signal
+  (`1..64`, empty = `15`) to the selected row, invalid input logs
+  `host_prompt_error`/`host_processes_action result=invalid` and leaves the
+  prompt open with no service request, Escape logs a safe no-op. On submit the
+  host revalidates the captured selected `pid+starttime`/scope, clears the
+  prompt, sends `processes action:"signal"` (`row_id`/`pid`/`starttime`/
+  `signal`), and logs additive `host_processes_signal` with the signal number
+  only. The service requires a live `/proc` proc root (fixture/custom roots
+  refuse `unsupported`/`policy:"live_proc_required"`/`reason:"non_live_proc_root"`),
+  revalidates the row and re-reads local `/proc/<pid>/stat` starttime before
+  `kill(2)`; success/failure is `no_mutation:true` with no `seq` bump and no
+  PID/comm in prompt/action/audit logs.
 
 Confirmation prompt logs redact target info (`target=<redacted>`), No/Cancel
 logs a safe no-op with `no_mutation=1`, and the host rechecks that the captured
 selected row (`pid+starttime`) is still selected before sending the action;
 stale/vanished/selection-changed targets are structured no-ops. Rows attributed
 to another context are disabled/denied (`action_out_of_scope`, no prompt, no
-service mutation). Destructive/deferred actions (stop/restart/signal/kill/
-renice/attach/other instances/arbitrary reads) have no commands, keys or code
-paths and are refused server-side with structured `unsupported`/
-`capability_denied` `no_mutation:true` errors. Additive safe logs
-`host_processes_action`/`host_processes_overlay`/`process_action` contain only
+service mutation). Deferred destructive actions (stop/restart/kill/renice/
+attach/send-signal/other instances/arbitrary reads) have no commands, keys or
+code paths and are refused server-side with structured `unsupported`/
+`capability_denied` `no_mutation:true` errors; the sole enabled process-control
+action is the explicit owner-requested `signal` described above. Additive safe logs
+`host_processes_action`/`host_processes_signal`/`host_processes_overlay`/`process_action` contain only
 action/result/source/actor/target kind/profile/context/decision/reason (never
 PID, comm, cmdline, env, raw paths, log contents, tokens or secrets). Headless
 coverage: `tests/143-process-detail-actions.sh` (PPMs for detail open/close/
 scroll, log open/scroll/close, live refresh/vanished row, copy/focus/log happy
 paths, y/n/Cancel, stale selection, out-of-scope denial, no destructive
-commands and secret/token/log-content non-leak).
+commands and secret/token/log-content non-leak), `tests/266-top-signal.sh`
+(real `/proc` helper signal delivery via key `k` default 15, Cancel, invalid
+input, explicit script signal 9, discoverability, redacted logs and PPM
+prompt evidence).
 
 
 ## Native Docker Containers/Details host UI (todo 136)

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func newProcActionService(t *testing.T, work, procRoot, attribRoot, contextID string,
@@ -322,13 +323,14 @@ func TestProcessActionsDenialAndDestructiveUnsupported(t *testing.T) {
 			t.Fatalf("%s missing-cap denial mutated seq", action)
 		}
 	}
-	// Action capability granted for host stdio: destructive/deferred actions
-	// are explicitly unsupported with no mutation and no process signal.
+	// Action capability granted for host stdio: deferred destructive actions
+	// are explicitly unsupported with no mutation and no process signal;
+	// `signal` is now the owner-approved explicit signal action.
 	svc, ioc := newProcActionService(t, work, procFixturePath(t, "basic"), "", "ctx-act", "edit", []string{"process-actions"}, true)
 	defer svc.closeAsync()
 	procCall(t, svc, ioc, `{"v":1,"id":"top","op":"top"}`)
 	seq = svc.seq
-	deferred := []string{"stop", "restart", "signal", "send-signal", "kill", "terminate",
+	deferred := []string{"stop", "restart", "send-signal", "kill", "terminate",
 		"renice", "nice", "setpriority", "attach", "detach", "control",
 		"process-control", "pause", "resume", "stop-context", "restart-context",
 		"stop-container", "restart-container", "stop-session", "restart-session"}
@@ -370,7 +372,8 @@ func TestProcessActionsNoSignalToRealProcess(t *testing.T) {
 	}()
 	root := filepath.Join(t.TempDir(), "root")
 	copyProcTree(t, procFixturePath(t, "basic"), root)
-	// Add a row for the real helper PID using the same field layout as basic.
+	// Add a row for the real helper PID with a deliberately wrong starttime:
+	// signal revalidation must refuse the reused/mismatched identity.
 	dir := filepath.Join(root, strconv.Itoa(realPID))
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
@@ -392,18 +395,27 @@ func TestProcessActionsNoSignalToRealProcess(t *testing.T) {
 		t.Fatalf("select helper row failed: %v", r)
 	}
 	seq := svc.seq
-	for _, action := range []string{"kill", "signal", "stop", "restart", "renice", "attach"} {
+	for _, action := range []string{"kill", "stop", "restart", "renice", "attach"} {
 		r := procCall(t, svc, ioc,
 			fmt.Sprintf(`{"v":1,"id":"x-%s","op":"processes","action":"%s","row_id":"%s","pid":%d,"starttime":777}`, action, action, rowID, realPID))
 		if r["ok"] != false || r["code"] != "unsupported" || r["no_mutation"] != true {
 			t.Fatalf("%s response mismatch: %v", action, r)
 		}
 	}
+	// Signal against a non-live /proc root is refused even when the fixture
+	// row names a real local PID: fixture/custom proc roots never signal real
+	// host processes.
+	sig := procCall(t, svc, ioc,
+		fmt.Sprintf(`{"v":1,"id":"x-signal","op":"processes","action":"signal","signal":15,"row_id":"%s","pid":%d,"starttime":777}`, rowID, realPID))
+	if sig["ok"] != false || sig["code"] != "unsupported" || sig["no_mutation"] != true ||
+		sig["policy"] != "live_proc_required" || sig["reason"] != "non_live_proc_root" {
+		t.Fatalf("non-live proc-root signal response mismatch: %v", sig)
+	}
 	if svc.seq != seq {
-		t.Fatalf("deferred destructive actions mutated seq")
+		t.Fatalf("deferred/stale actions mutated seq")
 	}
 	if err := syscall.Kill(realPID, 0); err != nil {
-		t.Fatalf("deferred action signaled/killed helper pid: %v", err)
+		t.Fatalf("mismatched signal signaled/killed helper pid: %v", err)
 	}
 	// Action error responses never leak PID/comm.
 	for _, action := range []string{"kill", "signal", "stop", "restart", "renice", "attach"} {
@@ -416,6 +428,119 @@ func TestProcessActionsNoSignalToRealProcess(t *testing.T) {
 	}
 }
 
+func TestProcessSignalDeliversToVerifiedProcess(t *testing.T) {
+	startHelper := func(t *testing.T) (*exec.Cmd, int, int64) {
+		t.Helper()
+		cmd := exec.Command("sleep", "30")
+		if err := cmd.Start(); err != nil {
+			t.Skipf("cannot start sleep helper: %v", err)
+		}
+		pid := cmd.Process.Pid
+		data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+		if err != nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			t.Skipf("cannot read helper stat: %v", err)
+		}
+		parsed, ok := parseProcStatLine(string(data))
+		if !ok {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			t.Fatalf("cannot parse helper stat")
+		}
+		return cmd, pid, parsed.Starttime
+	}
+	selectRow := func(t *testing.T, svc *contextService, ioc *saveAsCaptureIO, pid int, start int64) string {
+		t.Helper()
+		procCall(t, svc, ioc, `{"v":1,"id":"top","op":"top"}`)
+		rowID := fmt.Sprintf("%d:%d", pid, start)
+		r := procCall(t, svc, ioc, fmt.Sprintf(`{"v":1,"id":"sel","op":"processes","action":"select","row_id":"%s"}`, rowID))
+		if r["ok"] != true {
+			t.Fatalf("select helper row %s failed: %v", rowID, r)
+		}
+		return rowID
+	}
+	t.Run("default SIGTERM and stale revalidation", func(t *testing.T) {
+		cmd, pid, start := startHelper(t)
+		defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+		work := t.TempDir()
+		svc, ioc := newProcActionService(t, work, "", "", "ctx-sig", "edit", []string{"process-actions"}, true)
+		defer svc.closeAsync()
+		rowID := selectRow(t, svc, ioc, pid, start)
+		seq := svc.seq
+		for _, body := range []string{
+			fmt.Sprintf(`{"v":1,"id":"b0","op":"processes","action":"signal","signal":0,"row_id":"%s"}`, rowID),
+			fmt.Sprintf(`{"v":1,"id":"b65","op":"processes","action":"signal","signal":65,"row_id":"%s"}`, rowID),
+			fmt.Sprintf(`{"v":1,"id":"bstr","op":"processes","action":"signal","signal":"TERM","row_id":"%s"}`, rowID),
+		} {
+			bad := procCall(t, svc, ioc, body)
+			if bad["ok"] != false || bad["code"] != "invalid_request" || bad["no_mutation"] != true {
+				t.Fatalf("invalid signal accepted: %v", bad)
+			}
+		}
+		if err := syscall.Kill(pid, 0); err != nil {
+			t.Fatalf("invalid signals touched helper: %v", err)
+		}
+		noselect := procCall(t, svc, ioc, fmt.Sprintf(`{"v":1,"id":"sig0","op":"processes","action":"signal","signal":15,"row_id":"%d:%d"}`, pid, start+1))
+		if noselect["ok"] != false || noselect["code"] != "stale_row" || noselect["no_mutation"] != true ||
+			noselect["reason"] != "reused" {
+			t.Fatalf("mismatched starttime signal response mismatch: %v", noselect)
+		}
+		if err := syscall.Kill(pid, 0); err != nil {
+			t.Fatalf("mismatched starttime signal touched helper: %v", err)
+		}
+		ok := procCall(t, svc, ioc,
+			fmt.Sprintf(`{"v":1,"id":"sig","op":"processes","action":"signal","row_id":"%s","pid":%d,"starttime":%d}`, rowID, pid, start))
+		if ok["ok"] != true || ok["action"] != "signal" || ok["delivered"] != true ||
+			int(ok["signal"].(float64)) != int(syscall.SIGTERM) || ok["no_mutation"] != true {
+			t.Fatalf("signal response mismatch: %v", ok)
+		}
+		if svc.seq != seq {
+			t.Fatalf("signal mutated context seq")
+		}
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Fatalf("helper exited without signal")
+			}
+			if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok &&
+				ws.Signaled() && ws.Signal() != syscall.SIGTERM {
+				t.Fatalf("helper got signal %v, want SIGTERM", ws.Signal())
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatalf("helper did not terminate after SIGTERM")
+		}
+		// After the helper exits its stale row no longer has a live /proc
+		// identity; signalling again is a structured stale no-op.
+		stale := procCall(t, svc, ioc,
+			fmt.Sprintf(`{"v":1,"id":"sig-stale","op":"processes","action":"signal","signal":15,"row_id":"%s","pid":%d,"starttime":%d}`, rowID, pid, start))
+		if stale["ok"] != false || stale["code"] != "stale_row" || stale["no_mutation"] != true {
+			t.Fatalf("vanished signal target response mismatch: %v", stale)
+		}
+	})
+	t.Run("explicit signal", func(t *testing.T) {
+		cmd, pid, start := startHelper(t)
+		defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+		work := t.TempDir()
+		svc, ioc := newProcActionService(t, work, "", "", "ctx-sig2", "edit", []string{"process-actions"}, true)
+		defer svc.closeAsync()
+		rowID := selectRow(t, svc, ioc, pid, start)
+		res := procCall(t, svc, ioc,
+			fmt.Sprintf(`{"v":1,"id":"sig","op":"processes","action":"signal","signal":9,"row_id":"%s"}`, rowID))
+		if res["ok"] != true || res["delivered"] != true || int(res["signal"].(float64)) != 9 {
+			t.Fatalf("explicit signal response mismatch: %v", res)
+		}
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			t.Fatalf("helper did not terminate after SIGKILL")
+		}
+	})
+}
 func TestProcessFocusSessionOwnScopeAndOpenLog(t *testing.T) {
 	attrRoot := copyAttrFixtureOwnerOnly(t)
 	work := t.TempDir()
@@ -492,8 +617,12 @@ func TestProcessFocusSessionOwnScopeAndOpenLog(t *testing.T) {
 	}
 	procCall(t, svc, ioc, fmt.Sprintf(`{"v":1,"id":"sel5","op":"processes","action":"select","row_id":"%s"}`, selID2006))
 	seq = svc.seq
-	for _, action := range []string{"focus-session", "open-log"} {
-		r = procCall(t, svc, ioc, fmt.Sprintf(`{"v":1,"id":"oos-%s","op":"processes","action":"%s","row_id":"%s"}`, action, action, selID2006))
+	for _, action := range []string{"focus-session", "open-log", "signal"} {
+		body := fmt.Sprintf(`{"v":1,"id":"oos-%s","op":"processes","action":"%s","row_id":"%s"}`, action, action, selID2006)
+		if action == "signal" {
+			body = fmt.Sprintf(`{"v":1,"id":"oos-signal","op":"processes","action":"signal","signal":15,"row_id":"%s"}`, selID2006)
+		}
+		r = procCall(t, svc, ioc, body)
 		if r["ok"] != false || r["code"] != "action_out_of_scope" || r["no_mutation"] != true ||
 			r["target_context"] != "ctx-work" || r["policy"] != "own_instance_only" {
 			t.Fatalf("%s out-of-scope denial mismatch: %v", action, r)

@@ -1,25 +1,27 @@
 package logic
 
-// Owner-approved safe process actions and host-window-only action capability
-// (todo 063). Only three safe actions are approved:
-//   1. copy PID / detail text (host-local, no service mutation),
-//   2. focus an existing Code session/view belonging to this instance,
-//   3. open this instance's bounded read-only logs (host-local view).
-// Destructive/deferred requests (stop/restart/signal/kill/renice/attach/etc.)
-// are explicitly refused with structured no-mutation errors. No process
-// control/syscall code path exists here.
+// Owner-approved process actions and host-window-only action capability
+// (todo 063). Copy PID/detail is host-local; focus-session/open-log are
+// read-only; signal is the explicit owner-requested process-control action
+// (key k / top signal). All other destructive/deferred requests
+// (stop/restart/kill/renice/attach/etc.) remain explicitly refused with
+// structured no-mutation errors.
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 const (
 	processActionsCapability = "process-actions"
 	processActionFocus       = "focus-session"
 	processActionOpenLog     = "open-log"
+	processActionSignal      = "signal"
 )
 
 func helloRequestsProcessActions(req *JsonVal) bool {
@@ -54,7 +56,8 @@ func (s *contextService) processActionsGrantFor(role, transport string, requeste
 }
 
 func isProcessActionName(action string) bool {
-	if action == processActionFocus || action == processActionOpenLog {
+	if action == processActionFocus || action == processActionOpenLog ||
+		action == processActionSignal {
 		return true
 	}
 	return isDeferredProcessAction(action)
@@ -65,7 +68,7 @@ func isProcessActionName(action string) bool {
 // structured refusal; no implementation path or syscall exists for them.
 func isDeferredProcessAction(action string) bool {
 	switch action {
-	case "stop", "restart", "signal", "send-signal", "kill", "terminate",
+	case "stop", "restart", "send-signal", "kill", "terminate",
 		"renice", "nice", "setpriority", "attach", "detach", "control",
 		"process-control", "pause", "resume", "stop-context",
 		"restart-context", "stop-container", "restart-container",
@@ -420,6 +423,59 @@ func (s *contextService) findOwnSessionViewForRow(row processesRow) (*serviceVie
 	return matches[0], "", ""
 }
 
+func parseProcessSignalValue(req *JsonVal) (int, string) {
+	if v := jsonGet(req, "signal"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONNumber && v.Kind != JSONString {
+			return 0, "signal must be an integer 1..64"
+		}
+		var n int
+		if v.Kind == JSONNumber {
+			nv, ok := jsonIntStrict(v)
+			if !ok {
+				return 0, "signal must be an integer 1..64"
+			}
+			n = nv
+		} else {
+			nv, err := strconv.Atoi(strings.TrimSpace(v.Str))
+			if err != nil {
+				return 0, "signal must be an integer 1..64"
+			}
+			n = nv
+		}
+		if n < 1 || n > 64 {
+			return 0, "signal must be an integer 1..64"
+		}
+		return n, ""
+	}
+	return int(syscall.SIGTERM), ""
+}
+
+// verifySignalTarget re-reads the real local /proc entry for pid immediately
+// before signalling and requires the sampled starttime to match. This keeps
+// fixture/custom proc-root rows from ever signalling an unrelated local PID
+// and refuses vanished/reused targets. Only the configured service process
+// namespace's real /proc is consulted, never the fixture root.
+func verifySignalTarget(pid int, starttime int64) (code, reason string) {
+	if pid <= 0 {
+		return "stale_row", "invalid_pid"
+	}
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+			return "stale_row", "vanished"
+		}
+		return "stale_row", "properties_unavailable"
+	}
+	parsed, ok := parseProcStatLine(string(data))
+	if !ok || parsed.PID != pid {
+		return "stale_row", "vanished"
+	}
+	if parsed.Starttime != starttime {
+		return "stale_row", "reused"
+	}
+	return "", ""
+}
+
 func (s *contextService) handleApprovedProcessAction(req *JsonVal, id any, audit *auditMeta,
 	rec *serviceViewRec, action string,
 	finishMut func(map[string]any), finishNoSeq func(map[string]any),
@@ -459,6 +515,85 @@ func (s *contextService) handleApprovedProcessAction(req *JsonVal, id any, audit
 			"read_only":      true,
 			"no_mutation":    true,
 			"policy":         "allowed",
+			"target_kind":    kind,
+			"target_profile": profile,
+			"target_context": context,
+			"view_id":        rec.ID,
+		})
+		return
+	case processActionSignal:
+		if filepath.Clean(s.procRootPath()) != "/proc" {
+			s.logProcessAction(action, "denied", false, audit, kind, profile, context, "non_live_proc_root", true)
+			errorNoMutation("unsupported", "signalling requires a live /proc process namespace", map[string]any{
+				"action":         action,
+				"policy":         "live_proc_required",
+				"reason":         "non_live_proc_root",
+				"capability":     processActionsCapability,
+				"target_kind":    kind,
+				"target_profile": profile,
+				"target_context": context,
+			})
+			return
+		}
+		sigVal, sigMsg := parseProcessSignalValue(req)
+		if sigMsg != "" {
+			s.logProcessAction(action, "denied", false, audit, kind, profile, context, "invalid_signal", true)
+			errorNoMutation("invalid_request", sigMsg, map[string]any{
+				"action":         action,
+				"policy":         "allowed",
+				"capability":     processActionsCapability,
+				"target_kind":    kind,
+				"target_profile": profile,
+				"target_context": context,
+			})
+			return
+		}
+		if code, reason := verifySignalTarget(row.PID, row.Starttime); code != "" {
+			s.logProcessAction(action, "stale", false, audit, kind, profile, context, reason, true)
+			s.respondProcessActionStale(id, audit, action, reason, row)
+			return
+		}
+		err := syscall.Kill(row.PID, syscall.Signal(sigVal))
+		if err != nil {
+			if errors.Is(err, syscall.ESRCH) {
+				s.logProcessAction(action, "stale", false, audit, kind, profile, context, "vanished", true)
+				s.respondProcessActionStale(id, audit, action, "vanished", row)
+				return
+			}
+			if errors.Is(err, syscall.EPERM) {
+				s.logProcessAction(action, "denied", false, audit, kind, profile, context, "permission_denied", true)
+				errorNoMutation("permission_denied", "not permitted to signal selected process", map[string]any{
+					"action":         action,
+					"signal":         sigVal,
+					"policy":         "allowed",
+					"capability":     processActionsCapability,
+					"target_kind":    kind,
+					"target_profile": profile,
+					"target_context": context,
+				})
+				return
+			}
+			s.logProcessAction(action, "failed", false, audit, kind, profile, context, "signal_failed", true)
+			errorNoMutation("signal_failed", "failed to signal selected process", map[string]any{
+				"action":         action,
+				"signal":         sigVal,
+				"policy":         "allowed",
+				"capability":     processActionsCapability,
+				"target_kind":    kind,
+				"target_profile": profile,
+				"target_context": context,
+			})
+			return
+		}
+		s.logProcessAction(action, "allowed", true, audit, kind, profile, context, "signal_sent", true)
+		finishNoSeq(map[string]any{
+			"action":         action,
+			"signal":         sigVal,
+			"delivered":      true,
+			"changed":        false,
+			"no_mutation":    true,
+			"policy":         "allowed",
+			"capability":     processActionsCapability,
 			"target_kind":    kind,
 			"target_profile": profile,
 			"target_context": context,

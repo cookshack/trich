@@ -2014,7 +2014,8 @@ void host_prompt_log(Host *h, const char *event) {
       strcmp(h->host_prompt_kind, "vc-commit") == 0 ||
       strcmp(h->host_prompt_kind, "spell-check") == 0;
 
-  if (host_processes_confirm_kind(h->host_prompt_kind))
+  if (host_processes_confirm_kind(h->host_prompt_kind) ||
+      strcmp(h->host_prompt_kind, "process-signal") == 0)
     snprintf(target, sizeof(target), "%s",
              h->host_prompt_target[0] ? "<redacted>" : "");
   else
@@ -2066,9 +2067,16 @@ void host_prompt_log(Host *h, const char *event) {
 
 
 void host_prompt_error_log(Host *h, const char *reason) {
+  char target[256];
+
+  if (host_processes_confirm_kind(h->host_prompt_kind) ||
+      strcmp(h->host_prompt_kind, "process-signal") == 0)
+    snprintf(target, sizeof(target), "%s",
+             h->host_prompt_target[0] ? "<redacted>" : "");
+  else
+    log_escape_text(h->host_prompt_target, target, sizeof(target));
   printf("info host_prompt_error kind=%s target=%s reason=%s\n",
-         h->host_prompt_kind, h->host_prompt_target,
-         reason ? reason : "");
+         h->host_prompt_kind, target, reason ? reason : "");
   fflush(stdout);
 }
 
@@ -6318,6 +6326,12 @@ void host_prompt_clear(Host *h, const char *event) {
   was_spell = strcmp(h->host_prompt_kind, "spell-check") == 0;
   if (host_processes_confirm_kind(h->host_prompt_kind))
     host_processes_action_reset(h);
+  else if (strcmp(h->host_prompt_kind, "process-signal") == 0) {
+    if (event && strcmp(event, "cancel") == 0)
+      host_processes_confirm_cancel(h, h->host_prompt_kind, 2, "key");
+    else
+      host_processes_action_reset(h);
+  }
   if (host_code_prompt_draft_kind(h->host_prompt_kind) && event) {
     if (strcmp(event, "cancel") == 0)
       host_code_prompt_draft_store(h, h->host_prompt_kind,
@@ -9378,6 +9392,13 @@ int host_prompt_submit(Host *h) {
       strcmp(kind, "code-new") == 0)
     return host_code_new_do_submit(h);
 
+  if (strcmp(kind, "process-signal") == 0) {
+    char text[sizeof(h->host_prompt_text)];
+
+    snprintf(text, sizeof(text), "%s", h->host_prompt_text);
+    (void)host_processes_signal_submit(h, text, "prompt");
+    return 1;
+  }
   if (host_processes_confirm_kind(kind)) {
     (void)host_processes_confirm_submit(h, kind, "prompt");
     return 1;

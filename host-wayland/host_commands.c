@@ -1111,6 +1111,8 @@ static void host_prompt_panel_title_build(const Host *h, char *out,
     snprintf(out, cap, "New Code Session");
   else if (strcmp(k, "top-filter") == 0)
     snprintf(out, cap, "Filter processes");
+  else if (strcmp(k, "process-signal") == 0)
+    snprintf(out, cap, "Send signal");
   else if (strcmp(k, "code-sessions-search") == 0)
     snprintf(out, cap, "Search sessions");
   else if (strcmp(k, "man-query") == 0)
@@ -2346,7 +2348,8 @@ static int host_cmd_name_is_top_surface(const char *name) {
       strcmp(name, "top copy detail") == 0 ||
       strcmp(name, "top focus session") == 0 ||
       strcmp(name, "top open log") == 0 ||
-      strcmp(name, "top close log") == 0)
+      strcmp(name, "top close log") == 0 ||
+      strcmp(name, "top signal") == 0)
     return 1;
   if (strncmp(name, "top sort ", 9) == 0 ||
       strncmp(name, "top detail ", 11) == 0)
@@ -2590,6 +2593,8 @@ static const HostCommand *host_describe_find_command(const Host *h,
       alias = "top next";
     else if (strcmp(surface, "processes") == 0 && strcmp(key, "p") == 0)
       alias = "top previous";
+    else if (strcmp(surface, "processes") == 0 && strcmp(key, "k") == 0)
+      alias = "top signal";
     else if (strcmp(key, "C-x C-d") == 0)
       alias = "open directory";
     else if (strcmp(key, "M-/") == 0)
@@ -3207,11 +3212,11 @@ static void host_bindings_add_local(Host *h, const char *surface,
       { "n", "top next", "Move process table cursor down" },
       { "Up", "top previous", "Move process table cursor up" },
       { "C-p", "top previous", "Move process table cursor up" },
-      { "k", "top previous", "Move process table cursor up" },
       { "p", "top previous", "Move process table cursor up" },
       { "g", "top refresh", "Refresh the process table now" },
       { "Space", "top refresh", "Refresh the process table now" },
       { "S", "top toggle pause", "Pause or resume process table sampling" },
+      { "k", "top signal", "Send signal to selected process" },
       { "Page_Down", "scroll down", "Scroll process table down one page" },
       { "PageDown", "scroll down", "Scroll process table down one page" },
       { "C-v", "scroll down", "Scroll process table down one page" },
@@ -14945,6 +14950,16 @@ static HostCmdResult host_cmd_top_close_log(Host *h, const char *arg) {
   return host_processes_log_close(h, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
 }
 
+static HostCmdResult host_cmd_top_signal(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!host_top_focused_entry(h))
+    return HOST_CMD_CONTEXT;
+  return host_processes_request_signal(h, NULL, src) ? HOST_CMD_OK
+                                                    : HOST_CMD_FAILED;
+}
+
 
 /* Todo 039 VC/Git command handlers: dispatch to the bounded host VC viewer
  * which sends read-only service vc requests; only the scoped single-hunk
@@ -18480,6 +18495,8 @@ static const HostCommand host_commands[] = {
     host_cmd_top_move, "previous", HOST_SURF_PROCESSES },
   { "top refresh", "Refresh the process table now", "g", HOST_CTX_SERVICE,
     host_cmd_top_refresh, NULL, HOST_SURF_PROCESSES },
+  { "top signal", "Send signal to selected process", "k", HOST_CTX_SERVICE,
+    host_cmd_top_signal, NULL, HOST_SURF_PROCESSES },
   { "top sort comm", "Sort process table by command", "", HOST_CTX_SERVICE,
     host_cmd_top_sort, "comm", HOST_SURF_PROCESSES },
   { "top sort context", "Sort process table by trich context", "",

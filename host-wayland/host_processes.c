@@ -1988,6 +1988,10 @@ int host_processes_key(Host *h, const ServiceViewEntry *e, const char *tok,
     (void)host_processes_toggle_pause(h, 0, 0, src);
     return 1;
   }
+  if (strcmp(tok, "k") == 0) {
+    (void)host_processes_request_signal(h, NULL, src);
+    return 1;
+  }
   if (strcmp(tok, "q") == 0) {
     /* Display/view buffer loose standard: q buries top safely (single-view
      * no-op, never closes/destroys process state). */
@@ -2014,8 +2018,7 @@ int host_processes_key(Host *h, const ServiceViewEntry *e, const char *tok,
     (void)host_processes_main_scroll(h, e, 1, 1, "line-down", tok, src);
     return 1;
   }
-  if (strcmp(tok, "Up") == 0 || strcmp(tok, "C-p") == 0 ||
-      strcmp(tok, "k") == 0) {
+  if (strcmp(tok, "Up") == 0 || strcmp(tok, "C-p") == 0) {
     (void)host_processes_main_scroll(h, e, -1, 1, "line-up", tok, src);
     return 1;
   }
@@ -2565,6 +2568,8 @@ static const char *proc_action_name_for_kind(const char *kind) {
     return "focus-session";
   if (strcmp(kind, "process-open-log") == 0)
     return "open-log";
+  if (strcmp(kind, "process-signal") == 0)
+    return "signal";
   return "";
 }
 
@@ -2805,6 +2810,188 @@ int host_processes_request_focus_session(Host *h, const char *source) {
 
 int host_processes_request_open_log(Host *h, const char *source) {
   return proc_request_confirm(h, "process-open-log", "open-log", source);
+}
+
+static int proc_parse_signal_input(const char *raw, int *out) {
+  const char *p = raw ? raw : "";
+  char digits[8];
+  size_t n = 0;
+  long v = 0;
+
+  while (*p == ' ' || *p == '\t')
+    p++;
+  if (!*p) {
+    *out = 15;
+    return 1;
+  }
+  while (*p && *p != ' ' && *p != '\t') {
+    if (*p < '0' || *p > '9' || n + 1 >= sizeof(digits))
+      return 0;
+    digits[n++] = *p++;
+  }
+  while (*p == ' ' || *p == '\t')
+    p++;
+  if (*p)
+    return 0;
+  digits[n] = '\0';
+  v = strtol(digits, NULL, 10);
+  if (v < 1 || v > 64)
+    return 0;
+  *out = (int)v;
+  return 1;
+}
+
+int host_processes_request_signal(Host *h, const char *initial_signal,
+                                  const char *source) {
+  const ServiceView *v;
+  const ServiceViewEntry *ae;
+  const ServiceProcessRow *row;
+  char kind[32], profile[72], context[72];
+  char target[512];
+  char initial[32];
+
+  if (!h || !h->svc)
+    return 0;
+  if (!proc_action_requires_cap(h, "signal", source))
+    return 0;
+  v = service_client_view(h->svc);
+  ae = service_active_entry(v);
+  if (!ae || !host_entry_is_processes(ae)) {
+    proc_action_log_fields(h, "signal", "failed", 0, 0, "processes_required",
+                           "denied", "not_processes_view", source, "", "", "",
+                           1);
+    return 0;
+  }
+  row = proc_selected_row(ae, NULL);
+  if (!row) {
+    proc_action_log_fields(h, "signal", "stale", 0, 0, "stale_row", "noop",
+                           "no_selection", source, "", "", "", 1);
+    host_yell(h, "top actions", "No selected process row");
+    return 0;
+  }
+  if (proc_row_out_of_scope(h, row))
+    return proc_action_denied_scope(h, "signal", row, source);
+  proc_row_attr(row, kind, sizeof(kind), profile, sizeof(profile), context,
+                sizeof(context));
+  snprintf(target, sizeof(target), "pid %d comm %.63s kind %s profile %s "
+                                   "context %s", row->pid,
+           row->comm ? row->comm : "", kind, profile, context);
+  snprintf(initial, sizeof(initial), "%s",
+           initial_signal && initial_signal[0] ? initial_signal : "15");
+  host_processes_action_reset(h);
+  h->proc_action_kind = 3;
+  snprintf(h->proc_action_row_id, sizeof(h->proc_action_row_id), "%s",
+           row->id ? row->id : "");
+  h->proc_action_pid = row->pid;
+  h->proc_action_starttime = row->starttime;
+  snprintf(h->proc_action_target_kind, sizeof(h->proc_action_target_kind), "%s",
+           kind);
+  snprintf(h->proc_action_target_profile,
+           sizeof(h->proc_action_target_profile), "%s", profile);
+  snprintf(h->proc_action_target_context,
+           sizeof(h->proc_action_target_context), "%s", context);
+  proc_action_log_fields(h, "signal", "confirm", 1, 1, "", "confirm", "review",
+                         source, kind, profile, context, 1);
+  host_prompt_open(h, "process-signal", target, ae->id ? ae->id : "", "",
+                   initial);
+  return 1;
+}
+
+int host_processes_signal_submit(Host *h, const char *text,
+                                 const char *source) {
+  const ServiceView *v;
+  const ServiceViewEntry *ae;
+  const ServiceProcessRow *row;
+  char target_kind[32], target_profile[72], target_context[72];
+  char row_id[128];
+  char esc[384];
+  char fields[1024];
+  int pid;
+  long long starttime;
+  int sig = 0;
+  int ok;
+  int response_ok;
+  const char *code;
+
+  if (!h || !h->svc)
+    return 0;
+  if (!proc_parse_signal_input(text, &sig)) {
+    proc_action_log_fields(h, "signal", "invalid", 0, 0, "invalid_request",
+                           "denied", "invalid_signal", source,
+                           h->proc_action_target_kind,
+                           h->proc_action_target_profile,
+                           h->proc_action_target_context, 1);
+    host_prompt_error_log(h, "invalid_signal");
+    host_yell(h, "top actions", "Signal must be an integer 1-64");
+    h->redraw_needed = 1;
+    return 0;
+  }
+  snprintf(target_kind, sizeof(target_kind), "%s", h->proc_action_target_kind);
+  snprintf(target_profile, sizeof(target_profile), "%s",
+           h->proc_action_target_profile);
+  snprintf(target_context, sizeof(target_context), "%s",
+           h->proc_action_target_context);
+  snprintf(row_id, sizeof(row_id), "%s", h->proc_action_row_id);
+  pid = h->proc_action_pid;
+  starttime = h->proc_action_starttime;
+  host_prompt_clear(h, "submit");
+  host_processes_action_reset(h);
+  if (!host_processes_actions_granted(h)) {
+    proc_action_log_fields(h, "signal", "denied", 0, 0, "capability_denied",
+                           "denied", "missing_action_capability", source,
+                           target_kind, target_profile, target_context, 1);
+    host_yell(h, "top actions",
+              "Process actions are unavailable for this window");
+    return 0;
+  }
+  v = service_client_view(h->svc);
+  ae = service_active_entry(v);
+  if (!ae || !host_entry_is_processes(ae)) {
+    proc_action_log_fields(h, "signal", "failed", 0, 0, "processes_required",
+                           "denied", "not_processes_view", source, target_kind,
+                           target_profile, target_context, 1);
+    return 0;
+  }
+  row = proc_selected_row(ae, NULL);
+  if (!row || !row_id[0] || (row->id && strcmp(row->id, row_id) != 0) ||
+      row->pid != pid || row->starttime != starttime) {
+    proc_action_log_fields(h, "signal", "stale", 0, 0, "stale_row", "noop",
+                           "selection_changed", source, target_kind,
+                           target_profile, target_context, 1);
+    host_yell(h, "top actions",
+              "Selected process row changed; no signal sent");
+    h->redraw_needed = 1;
+    return 0;
+  }
+  if (proc_row_out_of_scope(h, row))
+    return proc_action_denied_scope(h, "signal", row, source);
+  if (json_escape_string(row_id, esc, sizeof(esc)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields),
+           "\"action\":\"signal\",\"row_id\":\"%s\",\"pid\":%d,"
+           "\"starttime\":%lld,\"signal\":%d",
+           esc, pid, starttime, sig);
+  ok = host_send_window_request(h, "processes", fields);
+  response_ok = ok && service_client_last_ok(h->svc);
+  code = ok ? service_client_last_code(h->svc) : "send_failed";
+  proc_action_log_fields(h, "signal", response_ok ? "allowed" : "failed",
+                         response_ok, response_ok, code,
+                         response_ok ? "allowed" : "denied",
+                         response_ok ? "applied" : "service_error", source,
+                         target_kind, target_profile, target_context, 1);
+  printf("info host_processes_signal action=signal source=%s signal=%d ok=%d "
+         "response_ok=%d code=%s no_mutation=1\n",
+         source && source[0] ? source : "window", sig, ok ? 1 : 0,
+         response_ok ? 1 : 0, code ? code : "");
+  fflush(stdout);
+  if (response_ok) {
+    char msg[64];
+
+    snprintf(msg, sizeof(msg), "Sent signal %d", sig);
+    host_yell(h, "top actions", msg);
+    h->redraw_needed = 1;
+  }
+  return response_ok;
 }
 
 void host_processes_confirm_cancel(Host *h, const char *kind, int choice,

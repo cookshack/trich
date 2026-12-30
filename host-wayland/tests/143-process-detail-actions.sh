@@ -287,10 +287,11 @@ function stepLogs(i) { return [ms[i].step, ...ms[i].extra].join('\n') }
 // 1. Command list includes only approved safe top actions, never destructive.
 check(main.some(l => /host_command_list .*name="top detail" .*modes=processes/.test(l)),
   'top detail command missing')
-for (const cmd of ['top copy pid', 'top copy detail', 'top focus session', 'top open log'])
+for (const cmd of ['top copy pid', 'top copy detail', 'top focus session', 'top open log',
+                   'top signal'])
   check(main.some(l => l.includes('host_command_list ') && l.includes('name="' + cmd + '"') &&
     l.includes('modes=processes')), 'missing command ' + cmd)
-for (const bad of ['top stop', 'top restart', 'top kill', 'top signal', 'top renice', 'top attach'])
+for (const bad of ['top stop', 'top restart', 'top kill', 'top renice', 'top attach'])
   check(!main.some(l => l.includes('host_command_list ') && l.includes('name="' + bad + '"')),
     'destructive command reachable: ' + bad)
 
@@ -546,12 +547,17 @@ function socketReq(sockPath, reqs) {
   const byId = Object.fromEntries(out.filter(x => x.type === 'response').map(x => [x.id, x]))
   check(byId.h && byId.h.ok === true && byId.h.process_actions_access &&
         byId.h.process_actions_access.granted === true, 'socket host action grant')
-  for (const action of ['kill', 'stop', 'restart', 'signal', 'renice', 'attach']) {
+  for (const action of ['kill', 'stop', 'restart', 'renice', 'attach']) {
     const r = byId[action]
     check(r && r.ok === false && r.code === 'unsupported' && r.no_mutation === true &&
           r.policy === 'deferred' && r.action === action,
           'destructive ' + action + ' not refused: ' + JSON.stringify(r))
   }
+  const fsig = byId['signal']
+  check(fsig && fsig.ok === false && fsig.code === 'unsupported' &&
+        fsig.no_mutation === true && fsig.policy === 'live_proc_required' &&
+        fsig.reason === 'non_live_proc_root' && fsig.action === 'signal',
+        'fixture-root signal not refused safely: ' + JSON.stringify(fsig))
   check(byId['q-seq'].seq === byId['q-seq2'].seq, 'destructive action mutated seq')
   const r2 = await socketReq(sock, [
     { v: 1, id: 'h2', op: 'hello', protocol: 'trich-context', protocol_version: 1,

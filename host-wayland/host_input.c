@@ -2128,6 +2128,16 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
                  h->host_prompt_target[0] ? " -> " : "",
                  h->host_prompt_target[0] ? h->host_prompt_target : "");
       }
+      else if (strcmp(h->host_prompt_kind, "process-signal") == 0) {
+        const char *target = h->host_prompt_target;
+        const char *ptext = h->host_prompt_text;
+
+        if (log_safe)
+          target = h->host_prompt_target[0] ? "<redacted>" : "";
+        snprintf(out, cap, "Host prompt [process-signal]: Send signal to %s%s%s",
+                 target[0] ? target : "selected process",
+                 ptext[0] ? ": " : "", ptext);
+      }
       else {
         const char *ptext = h->host_prompt_text;
 

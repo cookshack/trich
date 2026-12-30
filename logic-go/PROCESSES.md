@@ -10,15 +10,17 @@ for the `processes` surface and `top`/`processes` operations until Stage 1
 merges the additive protocol section.
 
 `top` is a normal trich command in **every** profile/context. It opens (or
-focuses) a structured, live, read-only process table as a normal tab (and
-optionally a split). There is no special "monitor trich" mode and no separate
+focuses) a structured, live process table as a normal tab (and
+optionally a split); observation is read-only and the only process-control
+action is the explicit host-window `signal` action (key `k`). There is no special "monitor trich" mode and no separate
 monitor daemon: a durable monitor is simply a normal profile whose context
 service has `top` open on its own workspace. The context service owns the
 background sampler; the window is only a client (D17). Restarting or closing
 other trichs never affects a monitor trich.
 
-Read-only in v1: no process signals/actions exist until todo 063 and an
-explicit owner decision. Host `/proc` only (trich attribution is todo 062).
+Observation is read-only except for the explicit owner-approved host-window
+`signal` action (key `k` / `top signal`; §2.2). Host `/proc` only (trich
+attribution is todo 062).
 
 ---
 
@@ -521,6 +523,7 @@ both source and new panes.
 | `scroll` | yes | `y` (non-negative int), or `dy`/`delta` (int applied to current pane `scroll.y`) | Pane-scroll convenience equivalent to `view-scroll` bytes `y`/`dy` on the pane showing the processes view (clamped to `max(0, row_count - tableRows)` with header-aware `tableRows`); requires granted `processes` capability; updates bounded row window, `seq++`/publish, response includes `scroll`/`pane`/`view`. |
 | `refresh` | no (`seq` unchanged) | — | Request an immediate re-scan. Live mode schedules the sampler's out-of-band scan (no interval clock change; when paused this performs one one-shot scan while staying paused); manual mode performs one synchronous scan at the current virtual `sampled_at` (no clock advance). A successful scan applies a normal sampled update (updates the sample index and `sampled_at`, same value in manual refresh) and follows the §3 revision/event rule: `revision++` and runtime `processes-update` only if the observable payload changed (excluding the volatile `sample`/`sampled_at` fields); response `{ok,action:"refresh",paused,view,...}` with current `seq`. Coalesced/ignored if a manual-mode scan is already in flight (live sampler coalesces to latest). |
 | `tick` | no (`seq` unchanged) | — | **Test-only** deterministic step: valid only when the service was started with `--proc-manual-tick` (or in Go unit tests with the manual clock); otherwise `invalid_request` no-op. In manual mode, advance the virtual clock by exactly `interval_ms`, perform one scan synchronously, and apply it: on success advance `sample` and set `sampled_at` to the new virtual clock, increment per-view `revision` and publish `processes-update` only if the observable payload changed per §3 (ignoring the volatile `sample`/`sampled_at`), and return the updated `view` in the response. No `seq` bump. While `paused:true`, `tick` is a no-op (`action:"tick",changed:false,no_mutation:true,paused:true`, no clock/sample/revision change). |
+| `signal` | no (`seq` unchanged) | selected-row target (optional `row_id` or `pid`+`starttime`; omitted means current selection), optional `signal` integer `1..64` (default `15`/SIGTERM). | Owner-requested process signal action (key `k`, command `top signal`, script `top-signal [signal]`; host-window `process-actions` capability required). Revalidates selected row `pid+starttime` and own-instance attribution, requires the service's configured proc root to be live `/proc` (fixture/custom roots return structured `unsupported`/`policy:"live_proc_required"`/`reason:"non_live_proc_root"` with `no_mutation:true` and never signal), re-reads local `/proc/<pid>/stat` immediately before `kill(2)` and requires matching `starttime` (vanished/reused -> `stale_row`, no-op). Signals `1..64` only; invalid value -> `invalid_request` no-op. Success returns `ok:true, action:"signal", signal:<n>, delivered:true, changed:false, no_mutation:true, policy:"allowed"` plus safe target attribution with no `seq`/state/snapshot mutation; `EPERM` -> `permission_denied`, other kill failure -> `signal_failed`; no PID/comm/target identity in audit logs. |
 | `close` | yes | — | Destroy the singleton processes view (remove from `views`/indexes/ring and all pane tabs/history/active tabs, repair empty pane with existing deterministic fallback like `close-buffer`), stop sampler if no processes view remains, `seq++`, publish normal snapshot. Returns `{ok,action:"close",closed_view_id,focus,fallback_view,view}`. |
 
 Notes:
@@ -559,7 +562,8 @@ Notes:
   toggle command` to `c`, `top toggle cpu lines` to `1`,
   `top refresh` to `g` (with processes-scoped `Space` refresh key and
   describe-key alias; both read-only, state-preserving),
-  `top toggle pause` to `S` (paused sampling; not persisted), focused `n`/`p`
+  `top toggle pause` to `S` (paused sampling; not persisted), `top signal` to
+  `k` (signal prompt default `15`), focused `n`/`p`
   select the next/previous process row (`top next`/`top previous` cursor/
   selection move with pane reveal, never viewport-only line scroll),
   `top toggle mem lines` to `m`, and uppercase `M`/`P` direct sort keys map to
@@ -576,7 +580,8 @@ Notes:
   `open_in:"split"`), `top-sort <key> [asc|desc]`,
   `top-filter <text>`, `top-clear-filter`, `top-move <delta>`,
   `top-select <row|id:<row_id>>`, `top-refresh`, `top-tick` (only with manual
-  fixture mode), `top-toggle-attribution [show|hide]`,
+  fixture mode), `top-signal [signal]` (opens the signal prompt prefilled with
+  the given signal or `15`; `key Enter` submits), `top-toggle-attribution [show|hide]`,
   `top-toggle-command [full|comm]`, `top-toggle-tree [on|off]`,
   `top-toggle-pause [on|off]`, `top-close`. Script commands send the same service ops with
   `source:"script"`/`actor:"script"` audit and deterministic `base_seq`.
@@ -636,22 +641,41 @@ Owner-approved actions (single selected row only):
    redacted); log contents are never written to host/service logs, restore,
    traces, bench artifacts or canonical state/frame.
 
-All non-copy service actions are confirmed by the existing host y/n/Cancel
-prompt showing bounded ephemeral target info (`pid`/`comm`/kind/profile/
-context); No/Cancel is a no-op (no service request/mutation) and prompt/action
-logs redact the target (never PID/comm). The host revalidates the selected row
-locally and the service revalidates `pid+starttime` server-side.
+4. **`processes action:"signal"`** — owner-requested key `k` / command
+   `top signal` / script `top-signal [signal]`: opens the editable host prompt
+   kind `process-signal` with the selected target captured and `15` prefilled;
+   Enter submits the entered integer `1..64` (empty input means `15`), invalid
+   input stays in the prompt with no service request, Escape cancels as a
+   logged no-op. The host revalidates the captured `pid+starttime` and scope
+   before sending `row_id`/`pid`/`starttime`/`signal`; the service allows only
+   live `/proc` proc roots, revalidates server-side, re-reads local
+   `/proc/<pid>/stat` starttime immediately before signalling, and calls
+   `kill(2)` for that PID only. Success/failure responses are `no_mutation:true`
+   with no `seq` bump (`signal`/`delivered:true` or structured
+   `stale_row`/`permission_denied`/`signal_failed`/`invalid_request`/
+   `unsupported`); prompt/action/audit logs redact target info (never
+   PID/comm).
 
-**Explicitly deferred/destructive names** (`stop`, `restart`, `signal`,
-`send-signal`, `kill`, `terminate`, `renice`, `nice`, `setpriority`, `attach`,
-`detach`, `control`, `process-control`, `pause`, `resume`, `stop-context`,
+All non-copy y/n service actions (`focus-session`, `open-log`) are confirmed
+by the existing host y/n/Cancel prompt showing bounded ephemeral target info
+(`pid`/`comm`/kind/profile/context); No/Cancel is a no-op (no service
+request/mutation) and prompt/action logs redact the target (never PID/comm).
+The signal prompt itself is the confirmation step (prefilled `15`, Escape
+cancels). The host revalidates the selected row locally and the service
+revalidates `pid+starttime` server-side.
+
+**Explicitly deferred/destructive names** (`stop`, `restart`, `send-signal`,
+`kill`, `terminate`, `renice`, `nice`, `setpriority`, `attach`, `detach`,
+`control`, `process-control`, `pause`, `resume`, `stop-context`,
 `restart-context`, `stop-container`, `restart-container`, `stop-session`,
-`restart-session`) are never implemented/enabled. An authorized action-capable
-caller receives structured `unsupported` (`policy:"deferred"`,
+`restart-session`) remain never implemented/enabled. An authorized
+action-capable caller receives structured `unsupported` (`policy:"deferred"`,
 `reason:"destructive_action_deferred"`, `no_mutation:true`, no `seq` bump);
-an unauthorized caller receives `capability_denied`. No process control/signal/
-kill/renice/attach syscall or code path exists; adding any requires a future
-explicit owner decision.
+an unauthorized caller receives `capability_denied`. The owner-requested
+`signal` action above is the sole enabled process-control syscall path (live
+`/proc` identity-verified selected PID only); there is still no kill/renice/
+attach/adapter/container/session control path, and adding any requires a
+future explicit owner decision.
 
 ### 2.3 Top option defaults, host polish, and scope (todo 064)
 
@@ -1011,9 +1035,11 @@ granted by ordinary role negotiation alone:
   - `command` with granted capability: same as `edit` plus existing
     `restore-save`/`lifecycle`/`quit`; without grant: same denial as edit
     (command role alone never grants process data).
-- No process/action capability beyond read-only observation in v1: no signals,
-  kills, renice, attach, or filesystem/env reads from clients. Todo 063
-  actions are deferred and owner-gated.
+- Observation is read-only except the explicit host-window `signal` action
+  (`processes action:"signal"`, key `k`) gated by `process-actions` and
+  identity-verified against live `/proc` (selected PID only, signals `1..64`);
+  there is no kill/renice/attach or filesystem/env read from clients, and all
+  other destructive names remain deferred and owner-gated.
 
 ### 6.2 Procfs content and redaction
 
@@ -1288,10 +1314,12 @@ JSON key, which is always `"processes"`):
    bounded detail fields/children cap/redaction/no extra procfs opens, action
    capability grant/hello denial matrix (socket view-only vs host token vs
    read-only), own-scope focus-session/open-log happy and out-of-scope/stale/
-   vanished/reused/selection-changed no-op paths, destructive names returning
-   structured `unsupported` with no mutation/signal to a real helper PID, and
-   safe audit logs with no PID/comm/secret sentinels. Host
-   `tests/143-process-detail-actions.sh` covers the read-only detail overlay
+   vanished/reused/selection-changed no-op paths, non-live proc-root signal
+   refusal with no mutation/signal to a real helper PID, verified real-`/proc`
+   signal delivery/default SIGTERM/invalid inputs/stale revalidation, and safe
+   audit logs with no PID/comm/secret sentinels. Host `tests/266-top-signal.sh`
+   covers key `k` prompt default 15/invalid/cancel/script `top-signal`/real
+   helper delivery/redaction/PPM; `tests/143-process-detail-actions.sh` covers the read-only detail overlay
    open/close/scroll/selection/refresh/vanished PPMs, copy PID/detail via the
    host clipboard, y/n/Cancel confirmation (No/Cancel no-op), own Code session
    focus, own bounded redacted log view open/scroll/close/cancel, out-of-scope

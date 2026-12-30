@@ -3685,7 +3685,7 @@ func (s *contextService) handleProcessesOp(req *JsonVal, id any, audit *auditMet
 		}
 		s.respond(id, fields, audit)
 		s.publish(snap)
-	case processActionFocus, processActionOpenLog:
+	case processActionFocus, processActionOpenLog, processActionSignal:
 		s.handleApprovedProcessAction(req, id, audit, rec, action,
 			finishMut, finishNoSeq, errorNoMutation)
 	default:

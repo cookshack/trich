@@ -87,6 +87,7 @@ int host_processes_toggle_attribution(struct Host *h, int visible,
  * %Cpu lines (aggregate fallback); `m` toggles the two MiB Mem/MiB Swap lines;
  * `t` toggles process tree hierarchy ordering/indentation;
  * `S` pauses or resumes automatic process-table sampling;
+ * `k` opens the signal prompt (default 15) for the selected row;
  * `n`/`p` select the next/previous process row (cursor/selection move);
  * `g` and `Space` refresh the process table now (same as `top refresh`);
  * `PageDown`/`C-v` page down and `Backspace`/`PageUp`/`A-v` page up (detail/log
@@ -123,6 +124,13 @@ int host_processes_detail_close(struct Host *h, const char *source);
 int host_processes_detail_scroll(struct Host *h, int delta, const char *source);
 int host_processes_request_focus_session(struct Host *h, const char *source);
 int host_processes_request_open_log(struct Host *h, const char *source);
+/* Owner-requested `k` / top signal prompt: asks for signal 1..64 with
+ * default 15 prefilled; Enter signals the selected row (pid+starttime
+ * revalidated locally and again in the service against real /proc). */
+int host_processes_request_signal(struct Host *h, const char *initial_signal,
+                                  const char *source);
+int host_processes_signal_submit(struct Host *h, const char *text,
+                                 const char *source);
 int host_processes_log_close(struct Host *h, const char *source);
 int host_processes_log_scroll(struct Host *h, int delta, const char *source);
 int host_processes_confirm_kind(const char *kind);
