@@ -44,7 +44,7 @@ L1="LONG1-$(printf 'A%.0s' $(seq 1 780))"
 L2="LONG2-$(printf 'B%.0s' $(seq 1 120))"
 cat >"$P264_DIR/steps.txt" <<EOF
 focus ses_main
-key n
+key N
 text $L1
 key A-j
 text $L2

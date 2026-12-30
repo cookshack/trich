@@ -145,6 +145,12 @@ grep -q '"ok":true' "$O_DIR/live-bump.out" || {
 }
 printf 'attention-buffer submit\n' >&3
 wait_step 5
+printf 'key C-x a\n' >&3
+wait_step 6
+printf 'key n\n' >&3
+wait_step 7
+printf 'key N\n' >&3
+wait_step 8
 exec 3>&-
 set +e
 wait "$HPID"
@@ -194,7 +200,7 @@ function none(list, re, desc) {
   if (list.some(l => re.test(l)))
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
-for (let n = 1; n <= 5; n++) {
+for (let n = 1; n <= 8; n++) {
   if (!/response_ok=1 /.test(step(n).line))
     fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
 }
@@ -234,7 +240,14 @@ one(step(5).responses, /^info service_response .*ok=1 /, 'session activate respo
 one(step(5).focus, /^info service_focus action=code-overview session=ses_idle_b .* ok=1 /, 'session activate focus action')
 none(step(5).focus, /action=code-overview .*ok=0/, 'session activate after seq bump did not conflict')
 one(step(5).buffer, /^info attention_buffer_activate index=1 kind=session id=ses_idle_b title_len=\d+ view=\S+ ok=1 code= source=script$/, 'session activate buffer log')
-console.log('  Code Overview sessions list/sort/idle-first/closed-skip/activate/seq-bump PASS')
+one(step(6).buffer, /^info attention_buffer_open ok=1 active=1 .* reused=1 source=key$/, 'C-x a reuses Code Overview')
+one(step(7).buffer, /^info attention_buffer_select index=2 .* action=next source=key$/, 'lowercase n still moves next in Code Overview')
+one(step(8).reqs, /op=builtin .*fields="action":"open","surface":"code-new"$/, 'N in Code Overview opens code-new draft')
+if (!lines.some(l => /^info attention_code_new ok=1 source=key$/.test(l)))
+  fail('N in Code Overview attention_code_new log missing')
+if (!lines.some(l => /^info code_new action=open source=key /.test(l)))
+  fail('N in Code Overview code-new open missing')
+console.log('  Code Overview sessions list/sort/idle-first/closed-skip/activate/seq-bump/N-new PASS')
 NODE
 check_ppm_ink "$O_DIR/steps/step-03.ppm" 800 400 1000
 check_ppm_ink "$O_DIR/steps/step-05.ppm" 800 400 50

@@ -7505,7 +7505,7 @@ static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
     (void)host_service_bury_action(h, "key");
     return 1;
   }
-  if (strcmp(tok, "n") == 0) {
+  if (strcmp(tok, "N") == 0) {
     (void)host_open_code_new_prompt(h, "key", "");
     return 1;
   }
@@ -11543,7 +11543,7 @@ static HostCmdResult host_cmd_session_picker(Host *h, const char *arg) {
  * per-buffer containers, open the same code-new prompt as Bred's fresh Code
  * buffer so the mount checklist is shown before creating the session; on
  * static/non-container services create directly with default title/agent.
- * `new code session` (n in an existing Code buffer) always opens the prompt
+ * `new code session` (N in an existing Code buffer) always opens the prompt
  * for an additional session. Failures surface as Yell (via
  * host_send_window_request) and leave the existing pane/view untouched. */
 static HostCmdResult host_cmd_code(Host *h, const char *arg) {
@@ -18201,7 +18201,7 @@ static const HostCommand host_commands[] = {
   { "code", "Open this directory's Code buffer or start one (mount checklist when container-backed)", "", HOST_CTX_SERVICE,
     host_cmd_code, NULL, HOST_SURF_ALL },
   { "new code session", "Start an additional Code session in this directory",
-    "n", HOST_CTX_SERVICE, host_cmd_code_new, NULL, HOST_SURF_CODE },
+    "N", HOST_CTX_SERVICE, host_cmd_code_new, NULL, HOST_SURF_CODE },
   { "new line", "Insert a plain newline without indentation or comment continuation",
     "C-j", HOST_CTX_SERVICE, host_cmd_edit, "new line", HOST_SURF_EDITABLE },
   { "new line and indent", "Insert a newline and indent the new line",

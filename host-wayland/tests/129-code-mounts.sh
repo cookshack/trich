@@ -208,7 +208,7 @@ key Enter
 code-mounts open Hook Title
 code-mounts toggle 1
 code-mounts confirm
-key n
+key N
 text discard-me
 key Escape
 key C-x k
@@ -352,7 +352,7 @@ echo "test: 129 main checklist PPM/partial redraw PASS"
 M_LIGHT="$M_DIR/script-light.txt"
 cat >"$M_LIGHT" <<'SCRIPT'
 command run code
-key n
+key N
 key Tab
 key End
 key Space
@@ -427,7 +427,7 @@ echo "test: 129 scale=2 checklist PPM PASS"
 M_AJ="$M_DIR/script-aj.txt"
 cat >"$M_AJ" <<'SCRIPT'
 command run code
-key n
+key N
 key A-j
 text second line
 key A-j
@@ -462,7 +462,7 @@ echo "test: 129 code-new mounts title A-j multiline input PASS"
 M_BG="$M_DIR/script-bg.txt"
 cat >"$M_BG" <<'SCRIPT'
 command run code
-key n
+key N
 text first line
 key A-j
 text second line
@@ -525,7 +525,7 @@ M_PASTE_CLIP=$(cat "$M_DIR/paste-clip.txt")
 M_PASTE="$M_DIR/script-paste.txt"
 cat >"$M_PASTE" <<'SCRIPT'
 command run code
-key n
+key N
 key C-y
 key Escape
 key C-x k
@@ -567,7 +567,7 @@ echo "test: 129 code-new mounts title multiline paste PASS"
 M_PASTE_PRI="$M_DIR/script-paste-primary.txt"
 cat >"$M_PASTE_PRI" <<'SCRIPT'
 command run code
-key n
+key N
 clipboard primary-set text/plain;charset=utf-8 MOUNTPRIMARY
 middle-click-at 120 68.5
 key Tab
@@ -626,7 +626,7 @@ chmod 600 "$M_DIR/code-initial-history.txt"
 M_HIST="$M_DIR/script-history.txt"
 cat >"$M_HIST" <<'SCRIPT'
 command run code
-key n
+key N
 key A-p
 key A-n
 key Up
@@ -792,7 +792,7 @@ start_m_svc "$M4_RT" "$WORK" ctx-mounts4 "$M_DIR/svc4.out" "$M_DIR/svc4.err" \
 M4_SCRIPT="$M_DIR/script4.txt"
 cat >"$M4_SCRIPT" <<'SCRIPT'
 focus ses_static_existing
-key n
+key N
 text Static Title
 key Enter
 SCRIPT

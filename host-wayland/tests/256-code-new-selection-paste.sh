@@ -3,7 +3,7 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# 256. Owner feedback: selecting text in a Code transcript, typing printable `n`
+# 256. Owner feedback: selecting text in a Code transcript, typing printable `N`
 # through the text-input path to open the New Code session prompt must clear the
 # old visual selection before the new frame (no stale coordinate highlight over
 # the prompt placeholder), while keeping the copied text published as PRIMARY;
@@ -95,7 +95,7 @@ Fs.writeFileSync(process.argv[3], [
   'focus ses_main',
   'clipboard primary-focus 100',
   'drag-at ' + selX1 + ' ' + selY + ' ' + selX2 + ' ' + selY,
-  'text n',
+  'text N',
   'middle-click-at ' + titleX + ' ' + titleY,
 ].join('\n') + '\n')
 NODE
@@ -141,7 +141,7 @@ one(/^info visual_selection action=clear reason=text_input$/, 'printable text in
 if (count(/^info visual_selection action=clear reason=/) < 1)
   fail('missing visual_selection clear log')
 one(new RegExp('^info primary action=publish source=selection .*bytes=' + selBytes + ' .*no_wire=1$'), 'selected text published as PRIMARY')
-one(/^info code_new action=open source=key view=view-[0-9]+ .*prompt=code-new /, 'text n opened New Code session prompt')
+one(/^info code_new action=open source=key view=view-[0-9]+ .*prompt=code-new /, 'text N opened New Code session prompt')
 one(new RegExp('^info host_prompt_paste kind=code-new source=script origin=(own|primary) action=paste ok=1 bytes=' + selBytes + ' inserted=' + selBytes + ' truncated=0 cursor=' + selBytes + '$'), 'code-new title PRIMARY paste')
 one(new RegExp('^info pointer_middle action=paste target=prompt source=script view="view-[0-9]+" pane="pane-[0-9]+" .* ok=1 bytes=0 origin=primary reason= no_mutation=0'), 'code-new prompt middle-click paste')
 one(/^info host_prompt active=1 kind=code-new .*event=edit$/, 'code-new title text edited by paste')

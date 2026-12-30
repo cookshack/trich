@@ -620,7 +620,7 @@ void host_code_action_chip_text(const ServiceRow *r, int index, char *out,
     if (cap < 3)
       return;
     /* Bred-style compact key chip for the bound y/a decisions; reject has no
-     * single-key binding after n became new code session, so it falls through
+     * single-key binding after N became new code session, so it falls through
      * to the generic [Reject] label chip. */
     snprintf(out, cap, "%s",
              strcmp(a->decision, "once") == 0 ? "[y]es" : "[a]lways");

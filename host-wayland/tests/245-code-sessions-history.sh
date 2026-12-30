@@ -105,11 +105,11 @@ code-sessions select 0
 open-dir sub
 code-sessions open
 code-sessions status
-key n
+key N
 key Escape
 key C-x k
 code-sessions status
-key n
+key N
 text Sub New Session
 key Enter
 code-sessions open
@@ -183,13 +183,13 @@ const news = lines.filter(l => l.startsWith('info code_sessions_new ')).map(fiel
 if (news.length < 2 ||
     !news.every(n => n.ok === '1' && n.source === 'key' &&
         /\/code-sessions-history\/work\/sub$/.test(n.dir)))
-  fail('key n new-session log missing/wrong sub dir: ' + JSON.stringify(news))
+  fail('key N new-session log missing/wrong sub dir: ' + JSON.stringify(news))
 if (!lines.some(l => /^info code_new action=open source=key /.test(l)))
-  fail('key n did not open code-new draft')
+  fail('key N did not open code-new draft')
 if (!lines.some(l => /^info code_new action=cancel_noop .*focus=title/.test(l)))
   fail('Escape on code-new draft was not cancel_noop')
 if (!lines.some(l => /"action":"create","title":"Sub New Session","agent":"planner"/.test(l)))
-  fail('key n submit did not create titled session')
+  fail('key N submit did not create titled session')
 if (!states.some(s => s.active === '1' && s.total === '1' && s.count === '1' &&
     /^ses_created_/.test(s.selected)))
   fail('new session not listed in sub Code Sessions view: ' + JSON.stringify(states))

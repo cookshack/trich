@@ -4,7 +4,7 @@ set -eu
 . "$(dirname "$0")/lib.sh"
 
 # 8. M6-T2 host new Code session UX: window-owned `code-new` transient prompt
-#    via Code-buffer `n` (and remapped `C-x n` attention next), script `code-new [title...]`, empty-title
+#    via Code-buffer `N` (and remapped `C-x n` attention next), script `code-new [title...]`, empty-title
 #    service default, cancel no-request, service `code-session` create with
 #    window audit/base_seq, focused/rendered new Code view + title + domain
 #    session, optional code-prompt on the new session, unchanged workspace and
@@ -68,18 +68,18 @@ cp "$M6N_RESTORE" "$M6N_DIR/restore.before"
 cat >"$M6N_DIR/script.txt" <<'EOF'
 key N
 focus ses_main
-key n
+key N
 text Key Session
 key Backspace
 text n
 key Enter
-key n
+key N
 text discard-me
 key Escape
 key C-x k
 code-new Script Session Title
 code-new
-key n
+key N
 key Enter
 key Enter
 text prompt new session
@@ -358,7 +358,7 @@ grep -q '"adapter":"fake-opencode"' "$M6N_DIR/quit.out" || {
   cat "$M6N_DIR/quit.out" >&2 || true
   exit 1
 }
-echo "test: PASS M6 code-new host prompt/key-n/script/default/cancel/focus/domain/code-prompt/remapped-C-x-n-attention/PPM under Weston"
+echo "test: PASS M6 code-new host prompt/key-N/script/default/cancel/focus/domain/code-prompt/remapped-C-x-n-attention/PPM under Weston"
 
 
 # 9. M6-T14 host question answer prompt, full question field parsing, and

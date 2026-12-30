@@ -12552,6 +12552,13 @@ int host_attention_key(Host *h, const char *seq) {
     (void)host_service_bury_action(h, "key");
     return 1;
   }
+  if (strcmp(seq, "N") == 0) {
+    int ok = host_open_code_new_prompt(h, "key", "");
+
+    printf("info attention_code_new ok=%d source=key\n", ok);
+    fflush(stdout);
+    return 1;
+  }
   if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
       strcmp(seq, "j") == 0 || strcmp(seq, "n") == 0) {
     host_attention_move(h, 1, "next", "key");
@@ -14055,7 +14062,7 @@ int host_code_sessions_key(Host *h, const char *seq) {
     host_code_sessions_delete_prompt(h, "key");
     return 1;
   }
-  if (strcmp(seq, "n") == 0) {
+  if (strcmp(seq, "N") == 0) {
     char dir[1024];
     const ServiceViewEntry *ce =
         host_special_builtin_entry(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);

@@ -378,7 +378,7 @@ NODE
 # ---------- 4. Code-new buffer title prompt paging -------------------------
 {
   echo 'focus ses_main'
-  echo 'key n'
+  echo 'key N'
   i=1
   while [ "$i" -le 10 ]; do
     if [ "$i" -gt 1 ]; then echo 'key A-j'; fi

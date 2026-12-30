@@ -576,17 +576,21 @@ navigation contract, using the owner-approved hybrid D with pragmatic staging:
 
 ## New Code session keybinding (2026-12-29)
 
-- `new code session` is a Code-buffer-only command bound to lowercase `n`;
-  it opens the `code-new` prompt for an additional session in the focused
-  Code buffer's directory.
-- The old global `C-x n` chord and uppercase `N` are removed entirely
-  (unbound; lowercase `n` outside Code and `command run new code session` are
-  no-ops/context mismatches outside Code buffers). The old `no` Code command
-  and its `n` key branch are removed so `n` is free for new code session;
-  permission reject remains available via `permission reject` / permission
-  row action. Fresh `code` remains the global path to create/focus the first
-  Code buffer and show its mount checklist; script hook `code-new [title...]`
-  remains available for automation.
+- Superseded in part on 2026-12-30: the new-session key is now uppercase
+  `N` in Code, Code Sessions, and Code Overview; lowercase `n` no longer opens
+  `code-new` in Code or Code Sessions (it remains row-down navigation in Code
+  Overview). See "New Code session key N" below.
+- `new code session` is a Code-buffer-only command (and Code Sessions/Code
+  Overview key) that opens the `code-new` prompt for an additional session in
+  the focused Code buffer's directory.
+- The 2026-12-29 removal notes were superseded on 2026-12-30: uppercase `N`
+  now starts a new Code session (Code, Code Sessions, Code Overview), `C-x n`
+  is attention next, and lowercase `n` no longer starts a new session in Code
+  or Code Sessions. `command run new code session` remains a context mismatch
+  outside Code buffers; permission reject remains available via
+  `permission reject` / permission row action. Fresh `code` remains the global
+  path to create/focus the first Code buffer and show its mount checklist;
+  script hook `code-new [title...]` remains available for automation.
 
 ## Persistent multi-instance New Code Session buffers (2026-12-29)
 
@@ -598,7 +602,7 @@ Search/Dir:
 - Each draft is a live service view in the shared ring/layout/restore and
   Buffers list (`kind=builtin mode=New Code`), bound to its target
   directory/current_dir; multiple drafts coexist (for example one per dir).
-  Every `code`/`n`/command/script New Code Session invocation creates a fresh
+  Every `code`/`N`/command/script New Code Session invocation creates a fresh
   separate draft buffer (never reuses/overwrites another draft, including in
   the same directory). Inactive panes render their own draft state from the
   service entry; focusing/switching panes reloads that draft without losing
@@ -1080,7 +1084,7 @@ Short transcripts still float the prompt directly under the content.
 
 - `code-sessions` is a ByDir builtin keyed by the normalized current directory of the buffer the command is run in (`dir` override accepted by service; title/modeline `Code Sessions: <dir>`, `builtin.dir` + `current_dir`). Same directory focuses/reuses the existing view; another directory creates a new Code Sessions buffer; close/restore preserve per-dir identity.
 - The browser (and `code-session list dir:`) shows only sessions whose `domain.sessions.work` matches that directory; rows now carry bounded `work` paths (live external buffer work or catalog/store session directory).
-- Code Sessions has the usual view keys `q` bury and `Space` page-down (plus script `page-down`/`page-up`/`next`/`prev`). `n` opens the `code-new` draft inherited at the browser's directory (starting a new Code session there on submit); next is `j`/`Down`/`C-n`, previous `k`/`p`/`Up`/`C-p`.
+- Code Sessions has the usual view keys `q` bury and `Space` page-down (plus script `page-down`/`page-up`/`next`/`prev`). `N` opens the `code-new` draft inherited at the browser's directory (starting a new Code session there on submit); next is `j`/`Down`/`C-n`, previous `k`/`p`/`Up`/`C-p`.
 
 ## Closed history rows inside a live Code buffer (2026-12-29)
 
@@ -1682,3 +1686,21 @@ Short transcripts still float the prompt directly under the content.
   `host-wayland/tests/268-context-menu-mode-order.sh`; `266` asserts the Code
   menu order and existing `184` item expectations/indexes are updated for the
   new leading run block. No service/protocol/state semantics changed.
+
+## New Code session key N across Code, Code Sessions, Code Overview (2026-12-30)
+
+- Owner direction: uppercase `N` starts a new Code session from Code, Code
+  Sessions, and Code Overview. Lowercase `n` no longer opens `code-new` in
+  Code or Code Sessions; in Code Overview lowercase `n` remains row-down
+  navigation alongside `j`/`C-n`/`Down`.
+- Host code key dispatch and the `new code session` command registry key now
+  use `N` on the Code surface; Code Sessions `host_code_sessions_key` and
+  Code Overview `host_attention_key` handle `N` directly through
+  `host_open_code_new_prompt(..., "key", "")`. Code Overview logs additive
+  `attention_code_new ok=... source=key`; Code Sessions keeps
+  `code_sessions_new ok=... dir=... source=key`.
+- Coverage updated in `061`, `103`, `111`, `129`, `218`, `225`,
+  `243`, `245`, `256`, `263`, `264-code-new-wrap`, and
+  `264-code-overview-sessions` (N opens drafts, lowercase n is a no-op in Code
+  and Code Sessions, lowercase n still moves next in Code Overview, Code
+  `describe bindings` lists uppercase `N` only).

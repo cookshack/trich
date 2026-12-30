@@ -24,6 +24,20 @@ the top of the same leading block. Coverage:
 `266-code-context-run.sh` (Code/prompt order), updated `184` expectations;
 details in `DECISIONS.md`.
 
+## New Code session key N (2026-12-30)
+
+Uppercase `N` now starts a new Code session draft from Code, Code Sessions,
+and Code Overview. Lowercase `n` no longer opens `code-new` in Code or Code
+Sessions (Code Overview keeps lowercase `n` as row-down navigation). The host
+command registry and Code key dispatch bind `N`; Code Sessions/Code Overview
+handle `N` directly and log `attention_code_new ok=... source=key` /
+`code_sessions_new ... source=key`. No service/protocol/restore changes.
+Coverage updated across affected host scripts; `225`, `264-code-overview-sessions`,
+`103`, `213`, `218`, `243`, `245`, `256`, `263`, `264-code-new-wrap`, `129`
+pass plus `061` M6N section. Pre-existing unrelated baseline failures remain
+in `061` M6R-A status row probe and `111` enter-click cursor probe.
+
+
 ## Code prompt stays open per buffer across switches (2026-12-30)
 
 Switching away from a Code buffer that had its Code prompt/steer open (to

@@ -48,17 +48,17 @@ CN_TOKEN_VALUE=$(cat "$CN_TOKEN")
 cat >"$CN_DIR/script1.txt" <<EOF
 open-dir $CN_ALPHA
 code-new Alpha Code
-key n
+key N
 text alpha draft
 key C-g
 open-dir $CN_BETA
 code-new Beta Code
-key n
+key N
 text beta draft
 key Escape
 open-dir $CN_ALPHA
 command run code
-key n
+key N
 click-at 757 29
 click-at 700 29
 key Home
@@ -273,7 +273,7 @@ buffers select $CN_CID
 buffers activate
 key Enter
 key C-x 1
-key n
+key N
 text enter click
 cursor-probe 780 50
 pointer-enter 780 50

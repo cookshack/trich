@@ -8,7 +8,7 @@ set -eu
 # command, Main y first switches to build then submits literal "yes", subagent
 # lane sends without agent switch, and Bred promptBlocked guards (open Code
 # prompt, pending question, missing model) block with no mutation. The old
-# `no` command/key was removed so `n` opens new code session (covered by 061).
+# `no` command/key was removed so `N` opens new code session (covered by 061).
 # Covers keys and commands, logs and token non-leak.
 C213_DIR="$TMP/codeyesno213"
 C213_RT="$C213_DIR/runtime"

@@ -459,7 +459,7 @@ NODE
 
 cat >"$CC_DIR/model-new.txt" <<'EOF'
 focus ses_main
-key n
+key N
 text new model draft
 cursor-probe 672 50
 pointer-enter 300 50
