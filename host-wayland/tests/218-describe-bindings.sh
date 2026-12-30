@@ -144,11 +144,11 @@ function hasLine(st, re, desc) { one(st.lines, re, desc) }
 function noLine(st, re, desc) { none(st.lines, re, desc) }
 function hasKey(st, key, command, desc) {
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  hasLine(st, new RegExp('text="  ' + esc(key) + ' +' + esc(command) + ' '), desc || ('binding ' + key + ' -> ' + command))
+  hasLine(st, new RegExp('text="' + esc(key) + ' +' + esc(command) + ' '), desc || ('binding ' + key + ' -> ' + command))
 }
 function noKey(st, key, desc) {
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  noLine(st, new RegExp('text="  ' + esc(key) + ' +'), desc || ('no binding ' + key))
+  noLine(st, new RegExp('text="' + esc(key) + ' +'), desc || ('no binding ' + key))
 }
 function lineIndex(st, re, desc) {
   const l = st.lines.find(m => re.test(m))
@@ -158,7 +158,7 @@ function lineIndex(st, re, desc) {
 }
 function rowIndex(st, key, command, desc) {
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return lineIndex(st, new RegExp('text="  ' + esc(key) + ' +' + esc(command) + ' '),
+  return lineIndex(st, new RegExp('text="' + esc(key) + ' +' + esc(command) + ' '),
                    desc || ('binding ' + key + ' -> ' + command))
 }
 
@@ -180,12 +180,14 @@ noKey(step(3), 'q', 'editable q self-inserts, not bury')
 noKey(step(3), 'm', 'Code key absent on editable')
 noKey(step(3), 'n', 'new code session absent on editable')
 noKey(step(3), 's n', 'Dir key absent on editable')
-hasLine(step(3), /text="  KEY +COMMAND +DESCRIPTION"/, 'column header')
+hasLine(step(3), /text="KEY +COMMAND +DESCRIPTION"/, 'column header')
+if (step(3).lines.some(l => /text=" /.test(l)))
+  fail('legacy two-space row/header indent still present')
 hasLine(step(3), /text="Mode"/, 'Mode section')
 hasLine(step(3), /text="Profile"/, 'Profile section')
 hasLine(step(3), /text="Global"/, 'Global section')
 {
-  const hdr = lineIndex(step(3), /text="  KEY +COMMAND +DESCRIPTION"/, 'column header index')
+  const hdr = lineIndex(step(3), /text="KEY +COMMAND +DESCRIPTION"/, 'column header index')
   const mode = lineIndex(step(3), /text="Mode"/, 'Mode section index')
   const profile = lineIndex(step(3), /text="Profile"/, 'Profile section index')
   const global = lineIndex(step(3), /text="Global"/, 'Global section index')
@@ -201,7 +203,7 @@ hasLine(step(3), /text="Global"/, 'Global section')
   if (!(global < globalRow))
     fail('global row outside Global section: ' + [global, globalRow])
   const profileRows = step(3).lines.filter(l =>
-    /text="  C-c t +describe bindings /.test(l))
+    /text="C-c t +describe bindings /.test(l))
   if (profileRows.length !== 1)
     fail('profile binding duplicated across groups: ' + profileRows.length)
 }
@@ -220,7 +222,7 @@ hasKey(step(12), 's n', 'dir sort name', 'Dir sort key')
 hasKey(step(12), 'q', 'bury', 'Dir bury alias')
 noKey(step(12), 'C-w', 'editable cut absent on Dir')
 hasKey(step(12), 'm', 'dir mark', 'Dir mark key overrides same letter as Code')
-noLine(step(12), /text="  n .*new code session /, 'new code session absent on Dir')
+noLine(step(12), /text="n .*new code session /, 'new code session absent on Dir')
 one(step(14).closes, /^info describe_bindings_close action=close pane=.* surface=dir .*source=key/, 'Escape closes Dir bindings')
 one(step(14).reqs, /op=close-buffer /, 'Escape close-buffer request')
 
@@ -317,26 +319,27 @@ const lineH = +vpm[1]
 const modeline = lines.find(l => /^info host_modeline surface=describe-bindin /.test(l))
 const mm = modeline && modeline.match(/ row_y=(\d+) row_h=(\d+) /)
 if (!mm) fail('describe-bindings modeline geometry missing')
-const contentY0 = +mm[1] + +mm[2]
-const pinnedBottom = contentY0 + 7 * lineH
+const contentY0 = +mm[1] + lineH
+const pinnedBottom = contentY0 + 6 * lineH
 const a = readPPM(Path.join(process.env.DB_STEPS, 'step-03.ppm'))
 const b = readPPM(Path.join(process.env.DB_STEPS, 'step-05.ppm'))
 if (a.w !== b.w || a.h !== b.h) fail('step PPM size mismatch')
 let topDiff = 0
 let bodyDiff = 0
+let minTopY = a.h
 for (let y = 0; y < a.h; y++) {
   for (let x = 0; x < a.w; x++) {
     const i = (y * a.w + x) * 3
     if (a.d[i] !== b.d[i] || a.d[i + 1] !== b.d[i + 1] ||
         a.d[i + 2] !== b.d[i + 2]) {
-      if (y < pinnedBottom) topDiff++
+      if (y < pinnedBottom) { topDiff++; if (y < minTopY) minTopY = y }
       else bodyDiff++
     }
   }
 }
 if (topDiff !== 0)
   fail('page-down changed pinned metadata/header pixels: ' + topDiff +
-       ' (pinnedBottom=' + pinnedBottom + ')')
+       ' (pinnedBottom=' + pinnedBottom + ' minY=' + minTopY + ')')
 if (bodyDiff <= 0)
   fail('page-down did not scroll bindings body pixels')
 NODE
@@ -372,13 +375,13 @@ grep -q '^info describe_bindings_status active=1 pane= surface=core ' "$DB_DIR/c
 grep -q 'info describe_bindings_line .*text="Context: core"' "$DB_DIR/core.out" || {
   echo "test: 218 core context missing" >&2; cat "$DB_DIR/core.out" >&2; exit 1
 }
-grep -q 'info describe_bindings_line .*text="  C-x C-f  *open file  *Open file with path prompt"' "$DB_DIR/core.out" || {
+grep -q 'info describe_bindings_line .*text="C-x C-f  *open file  *Open file with path prompt"' "$DB_DIR/core.out" || {
   echo "test: 218 core open-file binding missing" >&2; cat "$DB_DIR/core.out" >&2; exit 1
 }
-grep -q 'info describe_bindings_line .*text="  C-f  *forward  *Move point forward one character"' "$DB_DIR/core.out" || {
+grep -q 'info describe_bindings_line .*text="C-f  *forward  *Move point forward one character"' "$DB_DIR/core.out" || {
   echo "test: 218 core movement binding missing" >&2; cat "$DB_DIR/core.out" >&2; exit 1
 }
-grep -q 'info describe_bindings_line .*text="  KEY  *COMMAND  *DESCRIPTION"' "$DB_DIR/core.out" || {
+grep -q 'info describe_bindings_line .*text="KEY  *COMMAND  *DESCRIPTION"' "$DB_DIR/core.out" || {
   echo "test: 218 core column header missing" >&2; cat "$DB_DIR/core.out" >&2; exit 1
 }
 grep -q 'info describe_bindings_line .*text="Mode"' "$DB_DIR/core.out" || {

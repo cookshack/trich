@@ -21,6 +21,15 @@ protocol, restore-schema, or canonical contract changes. Coverage:
 `host-wayland/tests/261-code-prompt-switch.sh`, existing
 `243-prompt-buffer-owned.sh`, prompt/panel tests; details in `DECISIONS.md`.
 
+## Describe Bindings compact table layout (2026-12-30)
+
+`C-h B` rows/header now have no left indent, use single-space column separators
+and capped compact key/command widths so descriptions have more room, and drop
+the blank spacer rows. `Mode`/`Profile`/`Global` headings are now full-width
+`status_bg` section lines; the pinned block is 6 rows (metadata + column
+header). Coverage: `host-wayland/tests/218-describe-bindings.sh`; details in
+`DECISIONS.md`.
+
 ## Describe Bindings buffer emphasis and duplicate-title cleanup (2026-12-30)
 
 `C-h B` now emphasizes only the buffer name on its `Buffer:` metadata line and

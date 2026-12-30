@@ -1597,3 +1597,21 @@ Short transcripts still float the prompt directly under the content.
   `247-code-compaction-fold.sh` pass; pre-existing baseline issues
   (`184-context-menu.sh` click_col metric and `host-unit-tests` stack/outdated
   assertions) were confirmed on unmodified main.
+
+## Describe Bindings compact table layout (2026-12-30)
+
+- Owner feedback on `C-h B`: too much wasted space and some descriptions off
+  screen; drop the Mode/Profile/Global row indent and use a section line with a
+  background instead.
+- Table header/rows no longer carry the two-space left indent and use single
+  space separators; key column width is content-derived (cap 16) and command
+  column width is capped at 24 with bounded formatting so descriptions get
+  materially more horizontal room. The blank row after metadata and the blank
+  spacers between groups are gone. `Mode`/`Profile`/`Global` section headings
+  are rendered as full-width `status_bg` band rows (emphasized text), leaving
+  6 pinned rows through the column header (Buffer/Surface/Context/Profile/
+  Bindings + column header).
+- Window UI/log text layout only; no service, protocol, restore, routing, or
+  grouping semantics changes. Coverage: `host-wayland/tests/218-describe-bindings.sh`
+  updated for no-indent rows/header, compact header regexes, and 6-row pinned
+  header sticky PPM assertion; 231 still passes.

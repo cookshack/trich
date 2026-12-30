@@ -17312,10 +17312,10 @@ enum {
 };
 
 /* Fixed rows through the column header: Buffer, Surface, Context, Profile,
- * Bindings, blank, KEY/COMMAND/DESCRIPTION. The pane modeline already carries
- * the built-in title (Key Bindings), so no duplicate content heading is drawn.
+ * Bindings, KEY/COMMAND/DESCRIPTION. The pane modeline already carries the
+ * built-in title (Key Bindings), so no duplicate content heading is drawn.
  * These rows stay pinned while the bindings body below scrolls. */
-#define HOST_DB_PINNED_ROWS 7
+#define HOST_DB_PINNED_ROWS 6
 
 static int host_describe_bindings_max_scroll(int n, int rows) {
   int body_lines = n > HOST_DB_PINNED_ROWS ? n - HOST_DB_PINNED_ROWS : 0;
@@ -17359,8 +17359,8 @@ static int host_describe_bindings_build_lines_ex(
   int count;
   int n = 0;
   int i;
-  int key_w = 14;
-  int cmd_w = 22;
+  int key_w = 8;
+  int cmd_w = 16;
   int last_group = -1;
 
   if (!h || !lines || max <= 0)
@@ -17374,15 +17374,15 @@ static int host_describe_bindings_build_lines_ex(
     int kl = (int)strlen(rows[i].key);
     int cl = (int)strlen(rows[i].command);
 
-    if (kl + 2 > key_w)
-      key_w = kl + 2;
-    if (cl + 2 > cmd_w)
-      cmd_w = cl + 2;
+    if (kl > key_w)
+      key_w = kl;
+    if (cl > cmd_w)
+      cmd_w = cl;
   }
-  if (key_w > 26)
-    key_w = 26;
-  if (cmd_w > 34)
-    cmd_w = 34;
+  if (key_w > 16)
+    key_w = 16;
+  if (cmd_w > 24)
+    cmd_w = 24;
   host_describe_bindings_add_line(
       lines, kinds, max, &n, HOST_DB_LINE_BUFFER, "Buffer: %s",
       h->dbind.buffer_name[0] ? h->dbind.buffer_name : "-");
@@ -17403,10 +17403,8 @@ static int host_describe_bindings_build_lines_ex(
       lines, kinds, max, &n, HOST_DB_LINE_TEXT, "Bindings: %d%s", total,
       count < total ? " (truncated)" : "");
   host_describe_bindings_add_line(
-      lines, kinds, max, &n, HOST_DB_LINE_TEXT, "%s", "");
-  host_describe_bindings_add_line(
-      lines, kinds, max, &n, HOST_DB_LINE_HEADER, "  %-*s  %-*s  %s",
-      key_w, "KEY", cmd_w, "COMMAND", "DESCRIPTION");
+      lines, kinds, max, &n, HOST_DB_LINE_HEADER, "%-*.*s %-*.*s %s", key_w,
+      key_w, "KEY", cmd_w, cmd_w, "COMMAND", "DESCRIPTION");
   for (i = 0; i < count; i++) {
     int group = rows[i].group;
     const char *label = group == HOST_BINDING_GROUP_MODE ? "Mode"
@@ -17414,16 +17412,14 @@ static int host_describe_bindings_build_lines_ex(
                                                               : "Global";
 
     if (group != last_group) {
-      if (last_group != -1)
-        host_describe_bindings_add_line(
-            lines, kinds, max, &n, HOST_DB_LINE_TEXT, "%s", "");
       host_describe_bindings_add_line(
           lines, kinds, max, &n, HOST_DB_LINE_SECTION, "%s", label);
       last_group = group;
     }
     host_describe_bindings_add_line(
-        lines, kinds, max, &n, HOST_DB_LINE_ROW, "  %-*s  %-*s  %s", key_w,
-        rows[i].key, cmd_w, rows[i].command, rows[i].description);
+        lines, kinds, max, &n, HOST_DB_LINE_ROW, "%-*.*s %-*.*s %s", key_w,
+        key_w, rows[i].key, cmd_w, cmd_w, rows[i].command,
+        rows[i].description);
   }
   return n;
 }
@@ -17944,7 +17940,8 @@ static void host_describe_bindings_draw_lines(
     if (!lines[idx][0])
       continue;
     kind = kinds ? kinds[idx] : HOST_DB_LINE_TEXT;
-    if (kind == HOST_DB_LINE_HEADER && x1 - 2 * s > x0 + 2 * s)
+    if ((kind == HOST_DB_LINE_HEADER || kind == HOST_DB_LINE_SECTION) &&
+        x1 - 2 * s > x0 + 2 * s)
       buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, clip_bottom,
                      pal->status_bg);
     if (kind == HOST_DB_LINE_BUFFER &&

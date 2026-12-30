@@ -6529,10 +6529,13 @@ aligned uppercase `KEY`/`COMMAND`/`DESCRIPTION` table under a filled
 (bounded/truncated safely; status reports the exact binding count). No
 duplicate `Key Bindings` content heading is drawn because the pane modeline
 already carries the title; the `Buffer:` metadata line emphasizes just the
-buffer name. The metadata lines and `KEY`/`COMMAND`/`DESCRIPTION` column-header
-band stay pinned; scrolling moves only the bindings body below the header
-(including `Mode`/`Profile`/`Global` section headings and rows), and the
-scrollbar spans the same body region. `j`/`k`, `n`/`p`, arrows, `C-n`/`C-p`, page keys
+buffer name. Table rows and the header have no leading indent and use compact
+single-space column separators with bounded key/command widths so descriptions
+stay visible. `Mode`/`Profile`/`Global` section headings are full-width
+`status_bg` band rows (no blank spacer rows). The metadata lines and
+`KEY`/`COMMAND`/`DESCRIPTION` column-header band stay pinned; scrolling moves
+only the bindings body below the header (including section bands and rows),
+and the scrollbar spans the same body region. `j`/`k`, `n`/`p`, arrows, `C-n`/`C-p`, page keys
 (`Page_Down`/`C-v`/`Space`, `Page_Up`/`A-v`/`Backspace`), `Home`/`End`,
 `A-<`/`A->` and wheel scroll clamp the body; `g` refreshes, `q`/`C-x C-b`
 bury, `Escape`/`C-g`/`C-x k` close. Open/refresh/scroll/close are read-only
@@ -6547,8 +6550,9 @@ surface-specific filtering (Code `m`/`s`/`t`/`y`/`n`/`Enter`, Dir `n`/`Enter`/
 binding override/listing, styled column header/section grouping order and
 placement (`Mode` rows, then `Profile`, then `Global`, no duplicate profile
 keys, empty `Profile` section omitted in core), no duplicate `Key Bindings`
-content heading + Buffer metadata line, sticky header/body-only page-down
-scroll PPM proof, refresh/scroll/status/close/bury/script hooks,
+content heading + Buffer metadata line, no-indent compact columns + bg section
+bands, sticky header/body-only page-down scroll PPM proof, refresh/scroll/
+status/close/bury/script hooks,
 read-only lifecycle-only requests, PPM change/token non-leak, and command
 registry/A-x visibility.
 `tests/153-about-global-init.sh` focuses on `Global Init` launcher/JS
