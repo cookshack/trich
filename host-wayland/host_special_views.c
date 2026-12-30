@@ -8311,6 +8311,37 @@ static int host_buffers_contains_ci(const char *hay, const char *needle) {
 }
 
 
+static int host_buffers_equals_ci(const char *a, const char *b) {
+  size_t i = 0;
+
+  if (!a || !b)
+    return 0;
+  while (a[i] && b[i]) {
+    if (host_buffers_char_lower((unsigned char)a[i]) !=
+        host_buffers_char_lower((unsigned char)b[i]))
+      return 0;
+    i++;
+  }
+  return a[i] == '\0' && b[i] == '\0';
+}
+
+
+static int host_buffers_starts_with_ci(const char *hay, const char *needle) {
+  size_t i = 0;
+
+  if (!hay || !needle)
+    return 0;
+  while (needle[i]) {
+    if (!hay[i] ||
+        host_buffers_char_lower((unsigned char)hay[i]) !=
+            host_buffers_char_lower((unsigned char)needle[i]))
+      return 0;
+    i++;
+  }
+  return 1;
+}
+
+
 static void host_buffers_fill_row(const Host *h,
                                   const ServiceViewEntry *e,
                                   const char *id, HostBuffersRow *r,
@@ -8450,6 +8481,48 @@ static int host_buffers_row_matches(const HostBuffersRow *r,
 }
 
 
+/* Match quality for a filtered row: exact name/id/path first, then name
+ * prefix, name substring, and only-other-field matches. Ties keep ring order. */
+static int host_buffers_match_rank(const HostBuffersRow *r,
+                                   const char *filter) {
+  if (!r || !filter || !filter[0])
+    return 0;
+  if (host_buffers_equals_ci(r->name, filter) ||
+      host_buffers_equals_ci(r->view, filter) ||
+      host_buffers_equals_ci(r->path, filter))
+    return 0;
+  if (host_buffers_starts_with_ci(r->name, filter))
+    return 1;
+  if (host_buffers_contains_ci(r->name, filter))
+    return 2;
+  return 3;
+}
+
+
+static void host_buffers_sort_matches(HostBuffersRow *rows, int count,
+                                      const char *filter) {
+  int i;
+
+  if (count <= 1 || !filter || !filter[0])
+    return;
+  for (i = 1; i < count; i++) {
+    HostBuffersRow key = rows[i];
+    int key_rank = host_buffers_match_rank(&key, filter);
+    int j = i - 1;
+
+    while (j >= 0) {
+      int rank = host_buffers_match_rank(&rows[j], filter);
+
+      if (rank <= key_rank)
+        break;
+      rows[j + 1] = rows[j];
+      j--;
+    }
+    rows[j + 1] = key;
+  }
+}
+
+
 static int host_buffers_collect(Host *h, HostBuffersRow *rows, int max,
                                 int *total_out, int *truncated_out) {
   const ServiceView *v;
@@ -8542,6 +8615,7 @@ static int host_buffers_collect(Host *h, HostBuffersRow *rows, int max,
     }
     rows[count++] = row;
   }
+  host_buffers_sort_matches(rows, count, h->buflist.filter);
   if (have_focus) {
     if (count >= max)
       truncated = 1;

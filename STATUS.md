@@ -10,6 +10,16 @@ its 5-second double-press confirmation. Stale container note updated. Coverage:
 `logic-go/code_retry_net_test.go`; details in `DECISIONS.md`.
 
 
+## Buffer switch filter ranks exact matches first (2026-12-30)
+
+Typing a filter in `C-x b` Switch to Buffer (and the Buffers list `f`/`/`
+filter) now ranks case-insensitive exact full name/view/path matches first,
+then name prefix, then name substring, then matches only in other fields,
+preserving MRU order within a tier and keeping the focused/current buffer last.
+Typing `md` now lands on a buffer named `md` instead of earlier `.md`/`md*`
+matches. Coverage: `host-wayland/tests/095-buffers-modehelp.sh`; details in
+`DECISIONS.md`.
+
 ## Code Overview idle session glyph tick (2026-12-30)
 
 Code Overview session rows now use `✔` for the default/idle glyph instead of

@@ -20,6 +20,9 @@ while [ "$i" -le 10 ]; do
 done
 printf 'sub file\n' >"$BUF_WORK/sub/x.txt"
 printf 'unicode filter row\n' >"$BUF_WORK/café笔记.txt"
+printf 'exact md\n' >"$BUF_WORK/md"
+printf 'prefix md\n' >"$BUF_WORK/md-notes.md"
+printf 'substring md\n' >"$BUF_WORK/readme.md"
 cat >"$BUF_DIR/profile.json" <<'EOF'
 {"schema":"trich-init/v1","profile":"BufProfile","options":{},"commands":[],"bindings":[{"key":"C-c b","command":"buffers"},{"key":"C-c s","command":"switch to buffer"}],"places":[],"roots":[],"warnings":[]}
 EOF
@@ -387,6 +390,21 @@ key b
 buffers status
 key Escape
 options status
+open-file md 1 1
+open-file md-notes.md 1 1
+open-file readme.md 1 1
+key C-x
+key b
+text md
+key Enter
+buffers status
+open-file readme.md 1 1
+key C-x
+key b
+text md
+key Down
+key Enter
+buffers status
 SCRIPT
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 40 "$BIN" \
@@ -479,6 +497,16 @@ for (const l of lines) {
 }
 if (!lines.some(l => /^info host_status text="Switch to Buffer/.test(l)))
   fail('clean Switch to Buffer status missing')
+// Filter ranking: exact name match beats prefix/substring matches, and a name
+// prefix beats a name substring. Focus-last still keeps the current buffer off
+// the top row.
+{
+  const enters = steps.filter(l => /command=key Enter /.test(l))
+  if (!enters.some(l => / active_title="md" /.test(l)))
+    fail('filter md Enter did not select exact buffer md')
+  if (!enters.some(l => / active_title="md-notes\.md" /.test(l)))
+    fail('filter md Down Enter did not select prefix buffer md-notes.md')
+}
 console.log('  switch to buffer assertions PASS')
 NODE
 if cmp -s "$BUF_DIR/switch-steps/step-08.ppm" "$BUF_DIR/switch-steps/step-09.ppm"; then

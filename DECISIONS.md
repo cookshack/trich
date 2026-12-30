@@ -3,6 +3,23 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Buffer switch filter ranks name matches first (2026-12-30)
+
+- Owner feedback: typing `md` in `C-x b` offered many other buffers before a
+  buffer actually named `md`; a full name match should come high in the list,
+  ideally first.
+- Fix: `host_buffers_collect` stably sorts filtered rows by match tier:
+  case-insensitive exact `name`/`view`/`path` first, then
+  name prefix, then name substring, then matches only in other fields
+  (`path`/`kind`/`mode`/`view`). Ties keep the existing service MRU ring order,
+  and prompt mode still appends the focused/current buffer last so Enter never
+  returns to it. Applies to both the `C-x b` Switch to Buffer prompt and the
+  Buffers list `f`/`/` filter since they share collection.
+- Host-only window behavior; no service, protocol, restore, or canonical
+  changes. Coverage: expanded `host-wayland/tests/095-buffers-modehelp.sh`
+  (buffers `md`, `md-notes.md`, `readme.md`; filter `md` + Enter selects exact
+  `md`, filter `md` + Down + Enter selects prefix `md-notes.md`) PASS.
+
 ## Remove C-x i interrupt shortcut (2026-12-30)
 
 - Owner direction: remove the default `C-x i` shortcut for immediate Code

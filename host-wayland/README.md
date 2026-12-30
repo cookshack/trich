@@ -6087,7 +6087,9 @@ in the modeline after `Buffers: ` with the cursor immediately after the text
 (`Buffers: ` when empty) and the list body keeps every content row. Rows stay in
 service MRU order with the focused/current buffer moved last so the first
 selected row is another buffer; typing filters immediately by
-name/path/mode/kind, `Backspace` (and `BS`) deletes the previous UTF-8
+name/path/mode/kind and ranks exact full name/view/path matches first, then
+name prefix, then name substring, then other-field matches (MRU order within a
+tier; focused/current row still last), `Backspace` (and `BS`) deletes the previous UTF-8
 codepoint from the live filter (repeated Backspace clears the query and
 restores unfiltered rows; Backspace on an empty filter is a safe handled
 no-op, and filter editing never pages or moves the list selection), `C-u`
@@ -6198,7 +6200,8 @@ editing and committed-filter list-mode Backspace page-up,
 Up/Down/`n`/`p`/`C-n`/`C-p`/page movement, Enter switch, Escape/`C-g`
 cancel, refresh, related commands, `C-h k` describe-key, profile binding,
 script commands, removed-tab-command/key absence, MRU focus-last ordering,
-redaction and token non-leak.
+filter match ranking (exact `md` before prefix `md-notes.md` before substring
+`readme.md`), redaction and token non-leak.
 
 ## Persistent built-in pane buffers (todo 118)
 
