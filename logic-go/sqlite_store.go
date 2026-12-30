@@ -188,6 +188,103 @@ func (s *sqliteStore) queryRowsBind(sqlText string, bind ...string) ([]map[strin
 	return out, nil
 }
 
+// sqliteCell is one typed result value from a read-only opencode query.
+// NULL is distinct from empty text so status/watch can preserve JSON nulls.
+type sqliteCellKind int
+
+const (
+	sqliteCellNull sqliteCellKind = iota
+	sqliteCellInt
+	sqliteCellFloat
+	sqliteCellText
+)
+
+type sqliteCell struct {
+	Kind  sqliteCellKind
+	Int   int64
+	Float float64
+	Text  string
+}
+
+// validateSQL prepares a statement (without executing or binding) so callers
+// can surface table/column errors before iterating rows, matching Node's
+// upfront db.prepare(...) behavior.
+func (s *sqliteStore) validateSQL(sqlText string) error {
+	csql := C.CString(sqlText)
+	defer C.free(unsafe.Pointer(csql))
+	var stmt *C.sqlite3_stmt
+	if rc := C.sqlite3_prepare_v2(s.db, csql, -1, &stmt, nil); rc != C.SQLITE_OK {
+		msg := strings.TrimSpace(C.GoString(C.sqlite3_errmsg(s.db)))
+		if msg == "" {
+			msg = "prepare failed"
+		}
+		return fmt.Errorf("%s", msg)
+	}
+	C.sqlite3_finalize(stmt)
+	return nil
+}
+
+func (s *sqliteStore) queryTypedRowsBind(sqlText string, bind ...string) ([]map[string]sqliteCell, error) {
+	csql := C.CString(sqlText)
+	defer C.free(unsafe.Pointer(csql))
+	var stmt *C.sqlite3_stmt
+	if rc := C.sqlite3_prepare_v2(s.db, csql, -1, &stmt, nil); rc != C.SQLITE_OK {
+		msg := strings.TrimSpace(C.GoString(C.sqlite3_errmsg(s.db)))
+		if msg == "" {
+			msg = "prepare failed"
+		}
+		return nil, fmt.Errorf("%s", msg)
+	}
+	defer C.sqlite3_finalize(stmt)
+	for i, arg := range bind {
+		ca := C.CString(arg)
+		rc := C.trich_bind_text(stmt, C.int(i+1), ca)
+		C.free(unsafe.Pointer(ca))
+		if rc != C.SQLITE_OK {
+			return nil, fmt.Errorf("bind failed")
+		}
+	}
+	ncols := int(C.sqlite3_column_count(stmt))
+	names := make([]string, ncols)
+	for i := 0; i < ncols; i++ {
+		names[i] = strings.ToLower(strings.TrimSpace(C.GoString(C.sqlite3_column_name(stmt, C.int(i)))))
+	}
+	out := []map[string]sqliteCell{}
+	for {
+		rc := C.sqlite3_step(stmt)
+		if rc == C.SQLITE_DONE {
+			break
+		}
+		if rc != C.SQLITE_ROW {
+			msg := strings.TrimSpace(C.GoString(C.sqlite3_errmsg(s.db)))
+			if msg == "" {
+				msg = "step failed"
+			}
+			return nil, fmt.Errorf("%s", msg)
+		}
+		row := make(map[string]sqliteCell, ncols)
+		for i := 0; i < ncols; i++ {
+			switch C.sqlite3_column_type(stmt, C.int(i)) {
+			case C.SQLITE_NULL:
+				row[names[i]] = sqliteCell{Kind: sqliteCellNull}
+			case C.SQLITE_INTEGER:
+				row[names[i]] = sqliteCell{Kind: sqliteCellInt, Int: int64(C.sqlite3_column_int64(stmt, C.int(i)))}
+			case C.SQLITE_FLOAT:
+				row[names[i]] = sqliteCell{Kind: sqliteCellFloat, Float: float64(C.sqlite3_column_double(stmt, C.int(i)))}
+			default:
+				ptr := C.sqlite3_column_text(stmt, C.int(i))
+				text := ""
+				if ptr != nil {
+					text = C.GoString((*C.char)(unsafe.Pointer(ptr)))
+				}
+				row[names[i]] = sqliteCell{Kind: sqliteCellText, Text: text}
+			}
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
 func (s *sqliteStore) execSQL(sqlText string, bind ...string) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("store closed")

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Deterministic check for trich-dev watch: stale/active classification, JSON
-# schema v1, stale flags/counts/options, human output, old filters, read-only
-# DB behavior, secret non-leak, and status/history regression.
+# Deterministic check for Go trich-dev watch/status: stale/active
+# classification, JSON schema v1, stale flags/counts/options, human output,
+# old filters, read-only DB behavior, secret non-leak, and status/history
+# regression.
 set -euo pipefail
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -30,14 +31,13 @@ pass() {
 [ -x "$CLI" ] || fail "missing executable $CLI"
 [ -f "$MJS" ] || fail "missing $MJS"
 
-if ! node -e "import('node:sqlite').then(() => process.exit(0)).catch(() => process.exit(1))" 2>/dev/null; then
-  echo "check: SKIP node:sqlite unavailable (Node 22.5+ required for trich-dev watch)"
-  exit 0
-fi
-
 node --check "$MJS"
 bash -n "$0"
+if grep -Eq 'exec[[:space:]]+node|node[[:space:]].*trich-dev\.mjs' "$CLI"; then
+  fail "trich-dev wrapper still invokes node"
+fi
 "$CLI" --help > "$TMP/help.txt" || fail "--help exited nonzero"
+[ -x "$HERE/../logic-go/.build/trich-dev" ] || fail "trich-dev wrapper did not build/exec Go binary"
 grep -qF -- '--stale-after SEC' "$TMP/help.txt" || fail "--help missing --stale-after"
 grep -qF -- '--hide-stale' "$TMP/help.txt" || fail "--help missing --hide-stale"
 grep -qF -- '--json' "$TMP/help.txt" || fail "--help missing --json"
@@ -54,11 +54,14 @@ export TRICH_DEV_CHECK_DIR="$FIXDIR"
 export TRICH_DEV_CHECK_OTHER_DIR="$OTHERDIR"
 export TRICH_DEV_CHECK_SECRET="$SECRET"
 
-cat > "$TMP/fixture.mjs" <<'EOF'
-import { DatabaseSync } from 'node:sqlite'
+cat > "$TMP/fixture.py" <<'EOF'
+import json
+import os
+import sqlite3
+import time
 
-const db = new DatabaseSync(process.env.TRICH_DEV_CHECK_DB)
-db.exec(`
+db = sqlite3.connect(os.environ["TRICH_DEV_CHECK_DB"])
+db.executescript("""
 CREATE TABLE session_v2 (
   id text PRIMARY KEY,
   parent_id text,
@@ -85,107 +88,104 @@ CREATE TABLE session_part (
   data text NOT NULL,
   PRIMARY KEY (message_id, ordinal)
 );
-`)
+""")
 
-const now = Date.now()
-const dir = process.env.TRICH_DEV_CHECK_DIR
-const otherDir = process.env.TRICH_DEV_CHECK_OTHER_DIR
-const secret = process.env.TRICH_DEV_CHECK_SECRET
-const model = JSON.stringify({ id: 'test/model', variant: 'high' })
-const metadata = JSON.stringify({ token: secret, api_key: secret })
-const insertSession = db.prepare(`insert into session_v2
-  (id, parent_id, title, directory, agent, model, time_created, time_updated,
-   time_idle, time_busy, idle_outcome, metadata, tokens_input, tokens_output)
-  values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-const insertPart = db.prepare(`insert into session_part
-  (message_id, session_id, ordinal, type, time_created, time_updated, data)
-  values (?, ?, ?, ?, ?, ?, ?)`)
-let partId = 0
+now = int(time.time() * 1000)
+dir = os.environ["TRICH_DEV_CHECK_DIR"]
+otherDir = os.environ["TRICH_DEV_CHECK_OTHER_DIR"]
+secret = os.environ["TRICH_DEV_CHECK_SECRET"]
+model = json.dumps({"id": "test/model", "variant": "high"})
+metadata = json.dumps({"token": secret, "api_key": secret})
+partId = 0
 
-function addSession(row) {
-  insertSession.run(row.id, row.parent_id || null, row.title, row.directory || dir,
-    'general', model, row.created, row.updated, row.idle || null, row.busy,
-    row.outcome || null, metadata, 987654321, 123456789)
-}
+def addSession(row):
+    db.execute("""insert into session_v2
+      (id, parent_id, title, directory, agent, model, time_created, time_updated,
+       time_idle, time_busy, idle_outcome, metadata, tokens_input, tokens_output)
+      values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+      (row["id"], row.get("parent_id"), row["title"], row.get("directory", dir),
+       "general", model, row["created"], row["updated"], row.get("idle"),
+       row.get("busy"), row.get("outcome"), metadata, 987654321, 123456789))
 
-function addPart(sessionId, type, at, updated, data) {
-  partId++
-  insertPart.run('msg_' + partId, sessionId, 0, type, at, updated, JSON.stringify(data))
-}
+def addPart(sessionId, typ, at, updated, data):
+    global partId
+    partId += 1
+    db.execute("""insert into session_part
+      (message_id, session_id, ordinal, type, time_created, time_updated, data)
+      values (?, ?, ?, ?, ?, ?, ?)""",
+      ("msg_" + str(partId), sessionId, 0, typ, at, updated, json.dumps(data)))
 
-function tool(status, command) {
-  return { name: 'shell', state: { status, input: { command } } }
-}
+def tool(status, command):
+    return {"name": "shell", "state": {"status": status, "input": {"command": command}}}
 
-addSession({ id: 'ses_active_recent', title: 'M0-T1 active recent',
-  created: now - 60000, updated: now - 5000, busy: now - 5000 })
-addPart('ses_active_recent', 'reasoning', now - 6000, now - 6000,
-  { text: 'active recent thought ' + 'x'.repeat(120) })
-addPart('ses_active_recent', 'tool', now - 5000, now - 5000,
-  tool('completed', 'echo safe'))
+addSession({"id": "ses_active_recent", "title": "M0-T1 active recent",
+            "created": now - 60000, "updated": now - 5000, "busy": now - 5000})
+addPart("ses_active_recent", "reasoning", now - 6000, now - 6000,
+        {"text": "active recent thought " + "x" * 120})
+addPart("ses_active_recent", "tool", now - 5000, now - 5000,
+        tool("completed", "echo safe"))
 
-addSession({ id: 'ses_active_running_tool', parent_id: 'ses_parent_test',
-  title: 'M0-T2 long running tool', created: now - 7200000,
-  updated: now - 3600000, busy: now - 3600000 })
-addPart('ses_active_running_tool', 'reasoning', now - 3600000, now - 3600000,
-  { text: 'started a long command' })
-addPart('ses_active_running_tool', 'tool', now - 2000, now - 2000,
-  tool('running', 'sleep 999'))
+addSession({"id": "ses_active_running_tool", "parent_id": "ses_parent_test",
+            "title": "M0-T2 long running tool", "created": now - 7200000,
+            "updated": now - 3600000, "busy": now - 3600000})
+addPart("ses_active_running_tool", "reasoning", now - 3600000, now - 3600000,
+        {"text": "started a long command"})
+addPart("ses_active_running_tool", "tool", now - 2000, now - 2000,
+        tool("running", "sleep 999"))
 
-addSession({ id: 'ses_busy_mid_300s', title: 'M0-T3 busy mid',
-  created: now - 600000, updated: now - 300000, busy: now - 300000 })
-addPart('ses_busy_mid_300s', 'tool', now - 300000, now - 300000,
-  tool('completed', 'echo mid'))
+addSession({"id": "ses_busy_mid_300s", "title": "M0-T3 busy mid",
+            "created": now - 600000, "updated": now - 300000, "busy": now - 300000})
+addPart("ses_busy_mid_300s", "tool", now - 300000, now - 300000,
+        tool("completed", "echo mid"))
 
-addSession({ id: 'ses_stale_completed', title: 'M0-T4 stale completed',
-  created: now - 7200000, updated: now - 3601000, busy: now - 3601000 })
-addPart('ses_stale_completed', 'reasoning', now - 3602000, now - 3602000,
-  { text: 'old orphaned thought' })
-addPart('ses_stale_completed', 'tool', now - 3601000, now - 3601000,
-  tool('completed', 'echo old'))
+addSession({"id": "ses_stale_completed", "title": "M0-T4 stale completed",
+            "created": now - 7200000, "updated": now - 3601000, "busy": now - 3601000})
+addPart("ses_stale_completed", "reasoning", now - 3602000, now - 3602000,
+        {"text": "old orphaned thought"})
+addPart("ses_stale_completed", "tool", now - 3601000, now - 3601000,
+        tool("completed", "echo old"))
 
-addSession({ id: 'ses_stale_old_running_tool',
-  title: 'M0-T4 stale old running tool', created: now - 7200000,
-  updated: now - 7200000, busy: now - 7200000 })
-addPart('ses_stale_old_running_tool', 'tool', now - 7200000, now - 7200000,
-  tool('running', 'old orphaned command'))
+addSession({"id": "ses_stale_old_running_tool",
+            "title": "M0-T4 stale old running tool", "created": now - 7200000,
+            "updated": now - 7200000, "busy": now - 7200000})
+addPart("ses_stale_old_running_tool", "tool", now - 7200000, now - 7200000,
+        tool("running", "old orphaned command"))
 
-addSession({ id: 'ses_idle_done', title: 'M0-T5 idle done',
-  created: now - 600000, updated: now - 120000, busy: now - 500000,
-  idle: now - 120000, outcome: 'succeeded' })
-addPart('ses_idle_done', 'tool', now - 120000, now - 120000,
-  tool('completed', 'echo done'))
+addSession({"id": "ses_idle_done", "title": "M0-T5 idle done",
+            "created": now - 600000, "updated": now - 120000, "busy": now - 500000,
+            "idle": now - 120000, "outcome": "succeeded"})
+addPart("ses_idle_done", "tool", now - 120000, now - 120000,
+        tool("completed", "echo done"))
 
-addSession({ id: 'ses_other_dir', title: 'M0-T6 other dir',
-  directory: otherDir, created: now - 60000, updated: now - 4000,
-  busy: now - 4000 })
-addPart('ses_other_dir', 'tool', now - 4000, now - 4000,
-  tool('completed', 'echo other'))
+addSession({"id": "ses_other_dir", "title": "M0-T6 other dir",
+            "directory": otherDir, "created": now - 60000, "updated": now - 4000,
+            "busy": now - 4000})
+addPart("ses_other_dir", "tool", now - 4000, now - 4000,
+        tool("completed", "echo other"))
 
+db.commit()
 db.close()
 EOF
 
-node "$TMP/fixture.mjs"
+python3 "$TMP/fixture.py"
 
 db_state() {
-  node - "$DB" <<'EOF'
-import Crypto from 'node:crypto'
-import Fs from 'node:fs'
+  python3 - "$DB" <<'EOF'
+import hashlib
+import os
+import sys
 
-const db = process.argv[2]
+db = sys.argv[1]
 
-for (const suffix of [ '', '-wal', '-shm', '-journal' ]) {
-  const file = db + suffix
-
-  if (!Fs.existsSync(file)) {
-    console.log(file + ' absent')
+for suffix in [ "", "-wal", "-shm", "-journal" ]:
+  file = db + suffix
+  if not os.path.exists(file):
+    print(file + " absent")
     continue
-  }
-  const st = Fs.statSync(file)
-  const hash = Crypto.createHash('sha256').update(Fs.readFileSync(file)).digest('hex')
-
-  console.log(file + ' sha256=' + hash + ' size=' + st.size + ' mtimeMs=' + st.mtimeMs)
-}
+  st = os.stat(file)
+  with open(file, "rb") as f:
+    digest = hashlib.sha256(f.read()).hexdigest()
+  print(file + " sha256=" + digest + " size=" + str(st.st_size) + " mtimeNs=" + str(st.st_mtime_ns))
 EOF
 }
 

@@ -1075,8 +1075,12 @@ Reads `LEDGER.md`, `STATUS.md`, `bench/` JSON results, and scenario results,
 then prints a concise owner digest. Read-only: the command never writes
 files.
 
-Requirements: `bash` and `node` (no npm packages; `trich-dev` invokes
-`trich-dev.mjs`).
+Requirements: POSIX `sh` for the `bin/trich-dev` wrapper and the Go CLI
+(`logic-go/cmd/trich-dev`, built to the ignored `logic-go/.build/trich-dev` by
+`make -C logic-go build` or rebuilt by the wrapper when stale, with the same
+system `libsqlite3` cgo dependency as the other Go binaries). No Node process
+is invoked at runtime; `bin/trich-dev.mjs` remains as the reference
+implementation for parity tests.
 
 ```sh
 bin/trich-dev status
@@ -1147,9 +1151,12 @@ the current `OPENCODE_SESSION_ID` excluded, filtered to the project directory
 (the repo root). It reads `session_v2` plus each session's
 latest `reasoning` and `tool` parts; nothing is written to the DB or repo.
 
-Requirements: Node 22.5+ (`node:sqlite`) and an existing opencode DB (default
-`${XDG_DATA_HOME:-~/.local/share}/opencode/opencode.db`, or `TRICH_OPENCODE_DB`
-/ `--db PATH`).
+Requirements: the Go `bin/trich-dev` CLI (`logic-go/.build/trich-dev`, built
+with `CGO_ENABLED=1` and system `libsqlite3`) and an existing opencode DB
+(default `${XDG_DATA_HOME:-~/.local/share}/opencode/opencode.db`, or
+`TRICH_OPENCODE_DB` / `--db PATH`). No Node or `node:sqlite` runtime is needed;
+`CGO_ENABLED=0` builds keep status/check working and report watch as
+unavailable. `bin/trich-dev.mjs` is retained only as the parity reference.
 
 ```sh
 bin/trich-dev watch

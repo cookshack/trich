@@ -81,6 +81,14 @@ canonical relative-path fixtures stay unchanged.
 - `cmd/trich-service/main.go` — thin `package main` CLI entry point. It parses
   flags, installs the HTTP/SSE adapter constructors, and calls the service
   package. The binary still builds to `.build/trich-service`.
+- `cmd/trich-dev/main.go` + `trich_dev*.go` — Go port of the former Node
+  `bin/trich-dev.mjs` `status`/`watch` CLI (digest, `--check`, manifest/bench/
+  scenario parsing, read-only opencode SQLite session watch/stale
+  classification, JSON/text output, and typed read-only store queries), built
+  to `.build/trich-dev` and exec'd by the POSIX `../bin/trich-dev` freshness
+  wrapper with no Node runtime. `../bin/trich-dev.mjs` remains as the parity
+  reference; `CGO_ENABLED=0` builds keep status/check and report watch
+  unavailable.
 - `internal/ocmodel/` — shared opencode adapter model types, errors, constants,
   and small parsing/redaction/URL helpers used by both the service package and
   the HTTP adapter.
