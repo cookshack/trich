@@ -731,6 +731,10 @@ async function testLiveSelection(tempRoot) {
 
   try {
     await waitUntil(() => mock.sseConnected, 'mock SSE connected', 3000, 10)
+    mock.broadcast({
+      type: 'session.created',
+      data: { sessionID: 'ses_live', title: 'Live Main', agent: 'build' },
+    })
     await waitUntil(async () => {
       const r = await svc.request('view')
 

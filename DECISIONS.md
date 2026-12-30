@@ -1050,3 +1050,29 @@ Short transcripts still float the prompt directly under the content.
   only moving point by page-1 rows within the old page. When the whole list fits
   one screen, page keys leave the point unchanged. Coverage:
   `host-wayland/tests/255-list-page-scroll.sh` plus updated existing list tests.
+
+## Code/editor scroll responsiveness under live Code streams (2026-12-30)
+
+- Owner symptom: scrolling a Code transcript or editable buffer stalled
+  (host scroll requests around 217–345 ms, median 289 ms) while other agents
+  streamed, yet switching views stayed fast. A goroutine dump showed the
+  serialized service loop in
+  `selectionIndexLight -> findRowIndexByID -> externalPartRowLocalIndex ->
+  externalMultilineDisplayCount -> externalMultilineDisplayLines ->
+  wrapExternalMessageLine -> mdRuneWidth`: every windowed snapshot publish
+  re-wrapped (or re-rendered Markdown for) every light transcript part while
+  resolving row IDs/selection.
+- Fix: `mdRuneWidth`/`mdStringWidth` take a printable-ASCII fast path;
+  `externalMultilineDisplayCount` counts display rows without building strings
+  (Markdown counts rendered lines directly); row-ID/selection lookups use the
+  cache block's exact `rowCount`, reject unrelated light blocks by their
+  `part:<id>` prefix, and return the found selected ID without a second scan;
+  materialized blocks render once instead of counting and re-rendering.
+  Windowed wire/legacy view shapes and row IDs are unchanged.
+- Evidence: `snapshot-hotpath-check.mjs` adds a 180-message rich transcript
+  (Markdown + wrapped plain rows) with a deep selected row while another
+  session streams; `heavy_stream_cpu_ms` drops from ~1.4–1.7 s to ~0.22–0.25 s
+  per ~1 s stream and heavy scroll p50/max from ~52–81/67–172 ms to ~3/5 ms.
+  Go tests (472) plus stages 2/21/36/51/53/59 pass; stage 37 `v2-big` scroll
+  timeout reproduces on the unmodified baseline. Live HTTP checks now broadcast
+  `session.created` after the auto-import removal.

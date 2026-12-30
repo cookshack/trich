@@ -2,6 +2,18 @@
 
 Updated: 2026-12-20 (M7 cockpit follow-through: M7-T1..T17/T19..T21/T23..T25 done; 37/37 logic-go stages PASS; owner approved D21 windowed v2, D22 tree-sitter vendoring/build budget/palette, D23 large-file policy; M7-T22 host windowed v2 consumption done (opt-in legacy fallback; 1MiB 7.6MiB/148ms vs legacy 28MiB/1586ms); M7-T26 production syntax library done (`syntax/`); M7-T27 host bridge done; M7-T18 tree-sitter host integration + M7-T28 hardening done (merged `57f40d43e`/`fbd55db97`, host check x2 + test-syntax-host PASS); ledger/status bookkeeping repaired; M6 follow-through + owner-live PASS retained; M5-T5 Docker/provider + M1 manual seat checks remain owner/host blockers)
 
+## Scroll responsiveness under live Code streams (2026-12-30)
+
+Scrolling Code/editable views while agents streamed stalled at ~217–345 ms
+per scroll because every windowed publish re-wrapped/re-rendered all light
+transcript parts during row-ID/selection lookup. Fixed with ASCII width fast
+paths, count-only display layout, cached block row-count/prefix lookup, and
+single-render materialized updates. `snapshot-hotpath-check` rich-transcript
+probe: heavy stream CPU ~1.4–1.7 s -> ~0.22–0.25 s per ~1 s, scroll p50 ~52–81
+ms -> ~3 ms (max ~5 ms). Go 472 tests + stages 2/21/36/51/53/59 pass; stage 37
+`v2-big` scroll timeout reproduces on unmodified baseline. Details in
+`DECISIONS.md`.
+
 ## Trich-style Code containers (M8, recorded 2026-12-22)
 
 Owner direction D25: Code buffers use per-buffer opencode containers with only

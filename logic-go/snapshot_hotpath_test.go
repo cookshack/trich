@@ -179,6 +179,104 @@ func TestExternalRenderCacheIncrementalMatchesFresh(t *testing.T) {
 	}
 }
 
+func TestExternalMultilineDisplayCountMatchesLines(t *testing.T) {
+	ext := &externalViewState{wrapCols: 24}
+	cases := []struct {
+		name   string
+		typ    string
+		prefix string
+		text   string
+	}{
+		{name: "plain-wrap", typ: "user", text: "one two three four five six seven eight nine ten eleven twelve"},
+		{name: "wide-and-combining", typ: "text", text: "é e\u0301 漢字漢字 plain\twords"},
+		{name: "long-token", typ: "text", text: "prefix " + strings.Repeat("x", 70) + " tail"},
+		{name: "reasoning-prefix", typ: "reasoning", prefix: "Thinking: ", text: "alpha beta gamma " + strings.Repeat("delta ", 12)},
+		{name: "markdown", typ: "text", text: "# Heading\n\nParagraph **bold** and `code` with " +
+			strings.Repeat("many words ", 12) + "\n\n- item one\n- item two\n\n```go\nfunc f() int { return 1 }\n```\n"},
+	}
+	for _, tc := range cases {
+		p := &externalPart{ID: "p-" + tc.name, Type: tc.typ, Text: tc.text}
+		for _, cols := range []int{0, 12, 24, 60} {
+			ext.wrapCols = cols
+			lines := externalMultilineDisplayLines(ext, p, tc.prefix, tc.text)
+			count := externalMultilineDisplayCount(ext, p, tc.prefix, tc.text)
+			if count != len(lines) {
+				t.Fatalf("%s wrapCols=%d count=%d want %d", tc.name, cols, count, len(lines))
+			}
+		}
+	}
+	for _, line := range []string{
+		"", "short", "one two three four five six seven", strings.Repeat("x", 40),
+		"wide 漢字 and combining e\u0301 tail", "  indented\twords  with   spaces",
+	} {
+		for _, width := range []int{1, 4, 10, 24} {
+			got := wrapExternalMessageLineCount(line, width)
+			want := len(wrapExternalMessageLine(line, width))
+			if got != want {
+				t.Fatalf("wrap count width=%d line=%q got %d want %d", width, line, got, want)
+			}
+		}
+	}
+}
+
+func TestLightRowSelectionLookupMatchesMaterializedIDs(t *testing.T) {
+	work := t.TempDir()
+	svc, _ := newRevealTestService(t, work)
+	events := []OpenCodeEvent{
+		{Type: "session.created", Data: map[string]any{
+			"sessionID": "ses_light", "title": "Light", "agent": "build",
+		}},
+		{Type: "session.text.ended", Data: map[string]any{
+			"sessionID": "ses_light", "assistantMessageID": "m1", "ordinal": 0,
+			"text": "plain " + strings.Repeat("word ", 30) + "\nsecond line\n",
+		}},
+		{Type: "session.text.ended", Data: map[string]any{
+			"sessionID": "ses_light", "assistantMessageID": "m2", "ordinal": 0,
+			"text": "# Head\n\n**bold** and `code` text\n\n- one\n- two\n",
+		}},
+	}
+	for _, ev := range events {
+		svc.applyOpenCodeEventQuiet(ev)
+	}
+	rec := svc.vm.findExternal(legacyPrimaryAdapterID, "ses_light")
+	if rec == nil || rec.External == nil {
+		t.Fatal("missing light external view")
+	}
+	ext := rec.External
+	ext.setWrapCols(24)
+	ext.ensureRender(false)
+	for i := range ext.renderCache.blocks {
+		if ext.renderCache.blocks[i].materialized {
+			t.Fatalf("block %d unexpectedly materialized", i)
+		}
+	}
+	selected := "part:m2:text:0:1"
+	ext.rowSelectedID = selected
+	idx, id, ok := ext.selectionIndexLight()
+	if !ok || id != selected {
+		t.Fatalf("light selection lookup failed: idx=%d id=%q ok=%v", idx, id, ok)
+	}
+	if got := ext.rowIDAt(idx); got != selected {
+		t.Fatalf("light rowIDAt(%d)=%q want %q", idx, got, selected)
+	}
+	if _, found := ext.findRowIndexByID("part:missing:text:0:0"); found {
+		t.Fatal("missing row ID unexpectedly found")
+	}
+	// Materializing must keep every row ID/index identical to the light path.
+	rows, _ := ext.allRowsLines()
+	if idx < 0 || idx >= len(rows) || rows[idx].ID != selected {
+		t.Fatalf("materialized row %d=%q want %q", idx, rows[idx].ID, selected)
+	}
+	for i := range rows {
+		if got := ext.rowIDAt(i); got != rows[i].ID {
+			t.Fatalf("rowIDAt(%d)=%q want %q", i, got, rows[i].ID)
+		}
+		if found, ok := ext.findRowIndexByID(rows[i].ID); !ok || found != i {
+			t.Fatalf("findRowIndexByID(%q)=%d,%v want %d,true", rows[i].ID, found, ok, i)
+		}
+	}
+}
+
 func minInt(a, b int) int {
 	if a < b {
 		return a

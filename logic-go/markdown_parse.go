@@ -1878,6 +1878,11 @@ func mdParseDocument(input string) *mdDocument {
 /* Rendering / layout                                                         */
 
 func mdRuneWidth(r rune) int {
+	// Printable ASCII is by far the common case in transcripts, markdown and
+	// wrapping; skip the Unicode table lookups below.
+	if r >= 0x20 && r <= 0x7e {
+		return 1
+	}
 	if r == 0 {
 		return 0
 	}
@@ -1899,8 +1904,19 @@ func mdRuneWidth(r rune) int {
 
 func mdStringWidth(s string) int {
 	w := 0
-	for _, r := range s {
+	for i := 0; i < len(s); {
+		b := s[i]
+		if b >= 0x20 && b <= 0x7e {
+			w++
+			i++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if size <= 0 {
+			size = 1
+		}
 		w += mdRuneWidth(r)
+		i += size
 	}
 	return w
 }

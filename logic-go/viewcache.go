@@ -330,11 +330,17 @@ func externalPartWrapsMessage(ext *externalViewState, p *externalPart) bool {
 	return false
 }
 
-func wrapExternalMessageLine(line string, width int) []string {
+// wrapExternalMessageSegments walks the exact greedy word-wrap used by
+// wrapExternalMessageLine. When emit is non-nil it receives [start,end) byte
+// slices; the return value is the number of display rows.
+func wrapExternalMessageSegments(line string, width int, emit func(start, end int)) int {
 	if width < 1 || mdStringWidth(line) <= width {
-		return []string{line}
+		if emit != nil {
+			emit(0, len(line))
+		}
+		return 1
 	}
-	out := make([]string, 0, 2)
+	count := 0
 	start := 0
 	for start < len(line) {
 		w := 0
@@ -358,7 +364,10 @@ func wrapExternalMessageLine(line string, width int) []string {
 			pos += size
 		}
 		if pos >= len(line) {
-			out = append(out, line[start:])
+			if emit != nil {
+				emit(start, len(line))
+			}
+			count++
 			break
 		}
 		cut := pos
@@ -375,13 +384,31 @@ func wrapExternalMessageLine(line string, width int) []string {
 			cut = start + size
 			next = cut
 		}
-		out = append(out, line[start:cut])
+		if emit != nil {
+			emit(start, cut)
+		}
+		count++
 		start = next
 	}
-	if len(out) == 0 {
-		return []string{line}
+	if count == 0 {
+		if emit != nil {
+			emit(0, len(line))
+		}
+		return 1
 	}
+	return count
+}
+
+func wrapExternalMessageLine(line string, width int) []string {
+	out := make([]string, 0, 2)
+	wrapExternalMessageSegments(line, width, func(start, end int) {
+		out = append(out, line[start:end])
+	})
 	return out
+}
+
+func wrapExternalMessageLineCount(line string, width int) int {
+	return wrapExternalMessageSegments(line, width, nil)
 }
 
 func wrapExternalMessagePrefixed(text string, width int, firstPrefix,
@@ -787,8 +814,7 @@ func externalToolOutputCount(ext *externalViewState, p *externalPart) int {
 		return 0
 	}
 	if externalToolOutputMarkdownActive(ext, p, p.Output) {
-		return len(externalMarkdownDisplayRows(
-			externalToolOutputRendered(ext, p, p.Output), "  "))
+		return len(externalToolOutputRendered(ext, p, p.Output).Lines)
 	}
 	return externalMultilineCount(p.Output)
 }
@@ -809,7 +835,7 @@ func externalMultilineDisplayLines(ext *externalViewState, p *externalPart,
 	wrap := externalPartWrapsMessage(ext, p)
 	for i, raw := range rawLines {
 		display := externalMultilineLine(prefix, i, raw)
-		if wrap && mdStringWidth(display) > ext.wrapCols {
+		if wrap {
 			out = append(out, wrapExternalMessageLine(display, ext.wrapCols)...)
 		} else {
 			out = append(out, display)
@@ -818,9 +844,28 @@ func externalMultilineDisplayLines(ext *externalViewState, p *externalPart,
 	return out
 }
 
+// externalMultilineDisplayCount returns exactly the row count produced by
+// externalMultilineDisplayLines without allocating the rendered strings.
 func externalMultilineDisplayCount(ext *externalViewState, p *externalPart,
 	prefix, text string) int {
-	return len(externalMultilineDisplayLines(ext, p, prefix, text))
+	if externalMarkdownMessageActive(ext, p, text) {
+		return len(externalMarkdownMessageRendered(ext, p, text).Lines)
+	}
+	rawLines := splitNormalizedLines(text)
+	wrap := externalPartWrapsMessage(ext, p)
+	n := 0
+	for i, raw := range rawLines {
+		display := externalMultilineLine(prefix, i, raw)
+		if wrap {
+			n += wrapExternalMessageLineCount(display, ext.wrapCols)
+		} else {
+			n++
+		}
+	}
+	if n < 1 {
+		return 1
+	}
+	return n
 }
 
 func externalMultilineLine(prefix string, idx int, raw string) string {
@@ -1066,6 +1111,67 @@ func externalPartRowLocalIndex(ext *externalViewState, p *externalPart, id strin
 		return offset, true
 	}
 	return 0, false
+}
+
+// externalPartIDsUsePartPrefix reports whether every row ID rendered for the
+// part starts with "part:<ID>" (optionally followed by ":suffix"). Multiline,
+// tool, instructions/compaction and synthetic parts follow this form, which
+// lets ID lookups reject unrelated light blocks before any layout work.
+func externalPartIDsUsePartPrefix(p *externalPart) bool {
+	if p == nil {
+		return false
+	}
+	if _, ok := externalMultilineStyleFor(p); ok {
+		return true
+	}
+	switch p.Type {
+	case "tool", "instructions", "compaction", "synthetic":
+		return true
+	}
+	return false
+}
+
+func multilineDisplayCountFromRowCount(ext *externalViewState, p *externalPart, rowCount int) int {
+	n := rowCount
+	if n < 0 {
+		n = 0
+	}
+	if externalPartHasMeta(ext, p) {
+		n--
+		if n < 0 {
+			n = 0
+		}
+	}
+	return n
+}
+
+// externalPartRowIDAtWithCount resolves the row ID using the block's cached
+// row count instead of re-wrapping the whole part.
+func externalPartRowIDAtWithCount(ext *externalViewState, p *externalPart, local, rowCount int) string {
+	if style, ok := externalMultilineStyleFor(p); ok {
+		n := multilineDisplayCountFromRowCount(ext, p, rowCount)
+		if local < 0 || local >= n {
+			return ""
+		}
+		if n > 1 {
+			return style.baseID + ":" + strconv.Itoa(local)
+		}
+		return style.baseID
+	}
+	return externalPartRowIDAt(ext, p, local)
+}
+
+// externalPartRowLocalIndexWithCount resolves a row ID within a block using the
+// block's cached row count instead of re-wrapping the whole part.
+func externalPartRowLocalIndexWithCount(ext *externalViewState, p *externalPart, id string, rowCount int) (int, bool) {
+	if style, ok := externalMultilineStyleFor(p); ok {
+		n := multilineDisplayCountFromRowCount(ext, p, rowCount)
+		if n <= 0 {
+			return 0, false
+		}
+		return multilineIDIndex(style.baseID, n, id)
+	}
+	return externalPartRowLocalIndex(ext, p, id)
 }
 
 func buildRowIDMap(rows []viewRowItem) map[string]int {
@@ -1830,13 +1936,13 @@ func (c *externalRenderCache) updateBlock(e *externalViewState, p *externalPart,
 		b.text = p.Text
 		return true
 	}
-	count := externalPartRowCount(e, p)
-	b.rowCount = count
 	if b.materialized {
 		b.rows = renderExternalPartRows(e, p)
+		b.rowCount = len(b.rows)
 		b.idMap = buildRowIDMap(b.rows)
 		b.lastRaw = lastRawText(p.Text)
 	} else {
+		b.rowCount = externalPartRowCount(e, p)
 		b.rows = nil
 		b.idMap = nil
 	}
@@ -2179,7 +2285,13 @@ func (e *externalViewState) findRowIndexByID(id string) (int, bool) {
 				return c.offsets[bi] + li, true
 			}
 		}
-		if li, ok := externalPartRowLocalIndex(e, b.part, id); ok && li < b.rowCount {
+		if externalPartIDsUsePartPrefix(b.part) && b.part.ID != "" {
+			base := "part:" + b.part.ID
+			if id != base && !strings.HasPrefix(id, base+":") {
+				continue
+			}
+		}
+		if li, ok := externalPartRowLocalIndexWithCount(e, b.part, id, b.rowCount); ok && li < b.rowCount {
 			return c.offsets[bi] + li, true
 		}
 	}
@@ -2216,7 +2328,7 @@ func (e *externalViewState) rowIDAt(idx int) string {
 			return b.rows[li].ID
 		}
 		if b.part != nil {
-			return externalPartRowIDAt(e, b.part, li)
+			return externalPartRowIDAtWithCount(e, b.part, li, b.rowCount)
 		}
 		return ""
 	}
@@ -2242,9 +2354,11 @@ func (e *externalViewState) selectionIndexLight() (int, string, bool) {
 		return 0, "", false
 	}
 	idx := 0
+	foundID := ""
 	if e.rowSelectedID != "" {
 		if i, ok := e.findRowIndexByID(e.rowSelectedID); ok {
 			idx = i
+			foundID = e.rowSelectedID
 		} else {
 			idx = e.rowCursor
 		}
@@ -2256,6 +2370,10 @@ func (e *externalViewState) selectionIndexLight() (int, string, bool) {
 	}
 	if idx >= n {
 		idx = n - 1
+		foundID = ""
+	}
+	if foundID != "" {
+		return idx, foundID, true
 	}
 	return idx, e.rowIDAt(idx), true
 }

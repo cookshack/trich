@@ -524,6 +524,9 @@ async function main() {
 
     check(r.ok === true, 'hello failed: ' + JSON.stringify(r).slice(0, 200))
     await waitUntil(() => mock.connected, 'mock SSE connected', 4000, 5)
+    mock.broadcast({ type: 'session.created', data: {
+      sessionID: 'ses_load', title: 'Load Stream', agent: 'build',
+    } })
     await waitUntil(async () => {
       const view = await c.request('view')
 

@@ -360,6 +360,9 @@ async function main() {
 
     check(hello.ok === true && hello.view_schema === 2, 'windowed hello failed')
     await waitUntil(() => mock.connected, 'mock SSE connected', 4000, 5)
+    mock.broadcast({ type: 'session.created', data: {
+      sessionID: 'ses_long', title: 'Long Main', agent: 'build',
+    } })
     await waitUntil(async () => {
       const r = await c.rq('view')
 
@@ -614,6 +617,99 @@ async function main() {
       check(activePublishes > 0 && activePublishes < 100,
         'active burst publishes not coalesced: ' + activePublishes)
 
+    // Heavy rich Code transcript with an explicit deep row selection while a
+    // second session streams: publishes and scroll responses must not re-wrap
+    // or re-render every transcript message part on each update.
+    const HEAVY_MESSAGES = 180
+    mock.broadcast({ type: 'session.created', data: {
+      sessionID: 'ses_heavy', title: 'Heavy Rich', agent: 'build',
+    } })
+    for (let i = 0; i < HEAVY_MESSAGES; i++) {
+      const body = i % 2 === 0
+        ? '# Heading ' + i + '\n\nParagraph **bold** and `code ' + i + '` ' +
+          'with a ' + 'long '.repeat(30) + 'tail.\n\n- item one\n- item two\n\n' +
+          '```go\nfunc f' + i + '() int { return ' + i + ' }\n```\n'
+        : 'Plain message ' + i + ' ' + 'word '.repeat(48) + '\n' +
+          'continuation '.repeat(12) + '\n'
+      mock.broadcast({ type: 'session.text.ended', data: {
+        sessionID: 'ses_heavy', assistantMessageID: 'hm' + i, ordinal: 0, text: body,
+      } })
+    }
+    await waitUntil(async () => {
+      const r = await c.rq('view')
+      const e = findExt(r.view, 'ses_heavy')
+      return e && e.line_count > HEAVY_MESSAGES * 4 ? r : null
+    }, 'heavy rich transcript built', 15000, 5)
+    const heavyFocus = await c.rq('focus', { session: 'ses_heavy' })
+
+    check(heavyFocus.ok === true, 'focus heavy Code failed: ' +
+      JSON.stringify(heavyFocus).slice(0, 200))
+    const heavyExt = findExt(heavyFocus.view, 'ses_heavy')
+
+    check(heavyExt != null, 'missing focused heavy Code view')
+    const heavySel = await c.rq('code-row', {
+      session: 'ses_heavy', action: 'select', row_id: 'part:hm178:text:0:0',
+    })
+
+    check(heavySel.ok === true, 'heavy code-row select failed: ' +
+      JSON.stringify(heavySel).slice(0, 200))
+    mock.broadcast({ type: 'session.created', data: {
+      sessionID: 'ses_bg', title: 'Background', agent: 'build',
+    } })
+    mock.broadcast({ type: 'session.text.started', data: {
+      sessionID: 'ses_bg', assistantMessageID: 'bgm', ordinal: 0,
+    } })
+    await waitUntil(async () => {
+      const r = await c.rq('view')
+      return findExt(r.view, 'ses_bg') ? r : null
+    }, 'background session ready', 5000, 5)
+    const heavyScrollLat = []
+    const heavyStart = nowMs()
+    const heavyCpuStart = procCpuMs(c.child.pid)
+    const streamer = (async () => {
+      for (let i = 0; i < 120; i++) {
+        mock.broadcast({ type: 'session.text.delta', data: {
+          sessionID: 'ses_bg', assistantMessageID: 'bgm', ordinal: 0,
+          delta: 'bg row ' + i + ' ' + 'payload '.repeat(16) + '\n',
+        } })
+        await sleep(8)
+      }
+    })()
+    const scroller = (async () => {
+      for (let i = 0; i < 12; i++) {
+        const t0 = nowMs()
+        const r = await c.rq('view-scroll', { view: heavyExt.id, y: 20 + (i % 6) * 15 })
+
+        check(r.ok === true, 'heavy view-scroll failed: ' +
+          JSON.stringify(r).slice(0, 200))
+        heavyScrollLat.push(nowMs() - t0)
+        await sleep(20)
+      }
+    })()
+    await Promise.all([ streamer, scroller ])
+    let bgLineCount = 0
+    await waitUntil(async () => {
+      const r = await c.rq('view')
+      const b = findExt(r.view, 'ses_bg')
+
+      bgLineCount = b ? b.line_count : 0
+      return bgLineCount >= 120 ? r : null
+    }, 'background stream completed', 15000, 5)
+    const heavyMs = nowMs() - heavyStart
+    const heavyCpuMs = procCpuMs(c.child.pid) - heavyCpuStart
+    const heavySorted = [ ...heavyScrollLat ].sort((a, b) => a - b)
+    const heavyScrollP50 = heavySorted[Math.floor(heavySorted.length / 2)] || 0
+    const heavyScrollMax = heavySorted[heavySorted.length - 1] || 0
+
+    if (!bench) {
+      check(heavyScrollLat.length === 12, 'heavy scroll probe count mismatch: ' +
+        heavyScrollLat.length)
+      check(heavyScrollP50 < 40, 'heavy rich Code scroll median stalled: ' +
+        heavyScrollP50.toFixed(1) + 'ms')
+      check(heavyScrollMax < 150, 'heavy rich Code scroll max stalled: ' +
+        heavyScrollMax.toFixed(1) + 'ms')
+    }
+
     const eventTotal = c.eventTotal
     const burstEventBytes = c.eventSeqs.slice(eventStart).reduce((a, e) => a + e.bytes, 0)
     const outAll = c.stderr + ''
@@ -637,6 +733,12 @@ async function main() {
       max_request_ms: Math.round(Math.max(...lat.map(x => x.ms)) * 100) / 100,
       avg_request_ms: Math.round((lat.reduce((a, x) => a + x.ms, 0) / lat.length) * 100) / 100,
       requests: lat,
+      heavy_stream_ms: Math.round(heavyMs * 100) / 100,
+      heavy_stream_cpu_ms: Math.round(heavyCpuMs * 100) / 100,
+      heavy_scroll_p50_ms: Math.round(heavyScrollP50 * 100) / 100,
+      heavy_scroll_max_ms: Math.round(heavyScrollMax * 100) / 100,
+      heavy_scroll_requests: heavyScrollLat.length,
+      bg_line_count: bgLineCount,
       ext_revision: extRev2,
       listing_revision: listRev2,
     }
