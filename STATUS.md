@@ -90,7 +90,8 @@ renamed Code Overview (A-g o / `code overview`; legacy C-x a/`attention show`;
 internal surface `attention`, alias `code-overview`; kind column uses compact
 icons in fixed 2-cell slot (?, ! padded; ⚑ permission, ? question, ✘ tool-error,
 ! error, ✔ ready; one-space kind/title gap and `Code: ` trimmed from displayed
-titles). Coverage:
+titles; additive restore awaiting state preserves ready/stopped-tool-error items
+across restart until focused/acted on). Coverage:
 `logic-go/attention_waiting_test.go`, `logic-go/code-ux-check.mjs`,
 `host-wayland/tests/062-m6-session-attention.sh`,
 `host-wayland/tests/245-attention-focus-row.sh`, `m5/workflow-host.sh`.

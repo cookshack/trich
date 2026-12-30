@@ -1554,7 +1554,11 @@ with 50/50 geometry, and new saves roundtrip resized ratios and rects.
 
 M6 additions to restore (additive, schema v1 compatible): attention cursor
 `attention_index`/`attention_id` optional fields restore saved position if the
-item still exists else deterministic clamp; restored pane scroll `y` is clamped
+item still exists else deterministic clamp; external turn-end waiting state
+`awaiting` (`ready`/`tool-error`) with bounded safe `awaiting_row_id`/
+`awaiting_part_id` preserves Code Overview ready/stopped-tool-error items
+across restart until focused/acted on (historical reattach replay does not
+clear them); restored pane scroll `y` is clamped
 to current content; listing filter/marks/history/worktree are validated/
 normalized; empty question/queued slices persist as `[]`; safe non-secret
 permission metadata roundtrips through a bounded sanitizer (credential-like
@@ -1746,10 +1750,15 @@ Restore file rules:
   `lane_kind`, `agent`, additive `model`/`provider`/`variant`, `title`,
   `status`; absent model fields remain backwards-compatible on restore),
   layout placement, reconstructible
-  prompt/permission/question UI state, and explicit row cursor/selection
-  (`row`, `row_id`, `items`; absent means default row-0 non-persistent) are
-  restored. Selection reconciles by saved `row_id` when present else clamps the
-  saved index once replay settles. Streamed `parts`/tool output/transcript are
+  prompt/permission/question UI state, explicit row cursor/selection
+  (`row`, `row_id`, `items`; absent means default row-0 non-persistent), and
+  additive turn-end waiting attention state (`awaiting` `ready`/`tool-error`,
+  `awaiting_row_id`, `awaiting_part_id`; validated as safe row IDs, rejected
+  without echoing values when malformed) are restored. Selection reconciles by
+  saved `row_id` when present else clamps the saved index once replay settles.
+  Reattach history replay does not clear restored waiting attention; attach
+  settle keeps it (unless the session proves busy), and focusing a restored
+  `ready` item still acknowledges it. Streamed `parts`/tool output/transcript are
   intentionally not persisted or duplicated; they repopulate on live reattach.
   `container_ref`, `buffer_id`, `buffer_work`, and `mount_refs` are bounded
   relative/identifier refs only; container passphrases, host mount paths, and

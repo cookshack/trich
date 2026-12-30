@@ -951,6 +951,7 @@ type externalViewState struct {
 	awaitingKind      string
 	awaitingPartID    string
 	awaitingRowID     string
+	awaitingRestored  bool
 
 	// External-stream row cursor/selection (view JSON only, never canonical
 	// .state/.frame). Selection is tracked by row_id so live stream updates can
@@ -1231,7 +1232,11 @@ func (e *externalViewState) upsertPart(id, typ string, created int64) *externalP
 		e.clearActiveError()
 		// New work also ends any previous turn-end waiting state; a later
 		// idle/completion transition re-derives it from the new transcript.
-		e.clearAwaitingUser()
+		// Reattach history replay is historical, not new work: preserve a
+		// restored ready/tool-error item until attach settles.
+		if !(e.Reattach == "pending" && e.awaitingRestored) {
+			e.clearAwaitingUser()
+		}
 	}
 	if idx, ok := e.partIdx[id]; ok && idx >= 0 && idx < len(e.Parts) {
 		return e.Parts[idx]
@@ -1311,6 +1316,7 @@ func (e *externalViewState) clearAwaitingUser() bool {
 	e.awaitingKind = ""
 	e.awaitingPartID = ""
 	e.awaitingRowID = ""
+	e.awaitingRestored = false
 	return true
 }
 
@@ -1353,6 +1359,7 @@ func (e *externalViewState) setTurnEndedAwaiting() bool {
 	e.awaitingKind = kind
 	e.awaitingPartID = partID
 	e.awaitingRowID = rowID
+	e.awaitingRestored = false
 	return changed
 }
 
@@ -3086,8 +3093,10 @@ func extSetBusy(e *externalViewState) bool {
 	if e.clearActiveError() {
 		changed = true
 	}
-	if e.clearAwaitingUser() {
-		changed = true
+	if !(e.Reattach == "pending" && e.awaitingRestored) {
+		if e.clearAwaitingUser() {
+			changed = true
+		}
 	}
 	if e.Status != status {
 		e.Status = status

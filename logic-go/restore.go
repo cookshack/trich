@@ -115,6 +115,12 @@ type restoreExternal struct {
 	Row   *int     `json:"row,omitempty"`
 	RowID string   `json:"row_id,omitempty"`
 	Items []string `json:"items,omitempty"`
+	// Additive external attention turn-end waiting state (schema v1):
+	// awaiting is "ready" or "tool-error"; absent preserves old-restore
+	// behavior. Row/part IDs are validated safe row identifiers, never text.
+	Awaiting      string `json:"awaiting,omitempty"`
+	AwaitingRowID string `json:"awaiting_row_id,omitempty"`
+	AwaitingPart  string `json:"awaiting_part_id,omitempty"`
 }
 
 type restoreListing struct {
@@ -790,6 +796,18 @@ func (s *contextService) buildRestoreFile() restoreFile {
 					Active: pr.Active, Last: pr.Last, LastID: pr.LastID,
 					Queued:  copyRestoreQueuedPrompts(pr.Queued),
 					Blocked: pr.Blocked,
+				}
+				if ext.awaitingUser &&
+					(ext.awaitingKind == "ready" || ext.awaitingKind == "tool-error") &&
+					ext.awaitingRowID != "" &&
+					validRestoreRowID(ext.awaitingRowID) &&
+					(ext.awaitingPartID == "" ||
+						validRestoreRowID(ext.awaitingPartID)) &&
+					(ext.awaitingKind != "tool-error" ||
+						ext.awaitingPartID != "") {
+					re.Awaiting = ext.awaitingKind
+					re.AwaitingRowID = ext.awaitingRowID
+					re.AwaitingPart = ext.awaitingPartID
 				}
 				if ext.rowExplicit {
 					s.syncExternalWrapWidthsForRec(rec)
@@ -3321,6 +3339,27 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 				ext.rowCursor = savedRow
 				ext.rowSelectedID = re.RowID
 			}
+			if re.Awaiting != "" {
+				if re.Awaiting != "ready" && re.Awaiting != "tool-error" {
+					return fmt.Errorf("invalid restore external awaiting on view %s", rv.ID)
+				}
+				if re.AwaitingRowID == "" || !validRestoreRowID(re.AwaitingRowID) {
+					return fmt.Errorf("invalid restore external awaiting row on view %s", rv.ID)
+				}
+				if re.AwaitingPart != "" && !validRestoreRowID(re.AwaitingPart) {
+					return fmt.Errorf("invalid restore external awaiting part on view %s", rv.ID)
+				}
+				if re.Awaiting == "tool-error" && re.AwaitingPart == "" {
+					return fmt.Errorf("invalid restore external awaiting part on view %s", rv.ID)
+				}
+				ext.awaitingUser = true
+				ext.awaitingKind = re.Awaiting
+				ext.awaitingRowID = re.AwaitingRowID
+				ext.awaitingPartID = re.AwaitingPart
+				// Reattach replay parts are historical; keep this saved
+				// waiting state until attach settles unless the user acts.
+				ext.awaitingRestored = true
+			}
 			ext.refreshDerived()
 			seenSessions[sessionKey] = true
 			rec.External = ext
@@ -4905,6 +4944,15 @@ func (s *contextService) markReattachAttached(rec *serviceViewRec) bool {
 	if ext.Reattach != "attached" {
 		ext.Reattach = "attached"
 		changed = true
+	}
+	if ext.awaitingRestored {
+		ext.awaitingRestored = false
+		if ext.awaitingUser &&
+			(ext.Status == "busy" || ext.Status == "running" ||
+				ext.Prompt.Active) &&
+			ext.clearAwaitingUser() {
+			changed = true
+		}
 	}
 	if ext.Error != "" || ext.activeErrorPart != "" || ext.Status == "error" {
 		if ext.clearActiveError() {
