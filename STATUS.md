@@ -2,6 +2,16 @@
 
 Updated: 2026-12-20 (M7 cockpit follow-through: M7-T1..T17/T19..T21/T23..T25 done; 37/37 logic-go stages PASS; owner approved D21 windowed v2, D22 tree-sitter vendoring/build budget/palette, D23 large-file policy; M7-T22 host windowed v2 consumption done (opt-in legacy fallback; 1MiB 7.6MiB/148ms vs legacy 28MiB/1586ms); M7-T26 production syntax library done (`syntax/`); M7-T27 host bridge done; M7-T18 tree-sitter host integration + M7-T28 hardening done (merged `57f40d43e`/`fbd55db97`, host check x2 + test-syntax-host PASS); ledger/status bookkeeping repaired; M6 follow-through + owner-live PASS retained; M5-T5 Docker/provider + M1 manual seat checks remain owner/host blockers)
 
+## Code Sessions per-directory isolation (2026-12-30)
+
+Fixed host Code Sessions row filtering to use the displayed pane's own ByDir
+view instead of the active/first Code Sessions entry, so multiple Code
+Sessions buffers (one per directory) keep their directory/rows when focus
+moves to another pane or Code buffer (including `A-g a`). Existing per-dir
+`code sessions` reuse is preserved. Coverage:
+`host-wayland/tests/257-code-sessions-per-dir.sh` and
+`tests/245-code-sessions-history.sh`; details in `DECISIONS.md`.
+
 ## Symbol index SQLite cache tuning (2026-12-30)
 
 The per-context symbol cache (rebuildable ephemeral cache only) now stores

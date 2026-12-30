@@ -1176,3 +1176,29 @@ Short transcripts still float the prompt directly under the content.
   visual-selection run geometry are reused; no service/protocol/table-layout
   changes are needed. Large line-height settings now keep table/quote borders
   connected while preserving normal text spacing.
+
+## Code Sessions per-directory buffer isolation (2026-12-30)
+
+- Owner symptom: with a Code Sessions buffer in one pane, switching focus back
+  to a Code buffer (for example with `A-g a` / `most recent agent`) changed the
+  Code Sessions buffer's rows. A Code Sessions buffer belongs to the directory
+  it was created for and must keep that directory regardless of focus changes
+  or buffers shown elsewhere.
+- Root cause: the host identified Code Sessions globally with
+  `host_special_builtin_entry(kind)`, which preferred the active entry when
+  the focused pane happened to be Code Sessions but otherwise returned the
+  first Code Sessions entry in service view order. With multiple ByDir Code
+  Sessions views (one per directory), moving focus off the Code Sessions pane
+  made row filtering use another directory's view (`host_code_sessions_dir_match`).
+- Fix: resolve Code Sessions for rendering/actions from the pane's own view
+  (`host_code_sessions_entry_for_pane` / `host_special_builtin_entry` prefers
+  `h->special.pane`, then active, then layout panes; the row collector takes
+  the explicit view entry and filters by its directory). The closing/first
+  entry scan is only a last-resort fallback for detached liveness checks, never
+  for a displayed pane's rows. Running `code sessions` continues to resolve the
+  focused buffer's current directory and focus/reuse the existing view for
+  that directory.
+- Coverage: `host-wayland/tests/257-code-sessions-per-dir.sh` (two dirs in
+  split panes, focus Code buffer via `most recent agent`, per-pane rows stay
+  their own dir, existing-dir `code sessions` reuses the same view id),
+  `tests/245-code-sessions-history.sh`; canonical binaries rebuilt.

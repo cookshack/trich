@@ -8646,6 +8646,22 @@ int host_builtin_open_kind_from_view(const ServiceView *v,
   return host_builtin_entry_kind(e);
 }
 
+static const ServiceViewEntry *host_code_sessions_entry_for_pane(
+    const Host *h, const ServicePane *p) {
+  const ServiceView *v;
+  const ServiceViewEntry *e;
+
+  if (!h || !h->svc || !p || !p->view || !p->view[0])
+    return NULL;
+  v = service_client_view(h->svc);
+  if (!v)
+    return NULL;
+  e = service_view_find_entry(v, p->view);
+  if (!e || host_builtin_entry_kind(e) != HOST_SPECIAL_VIEW_CODE_SESSIONS)
+    return NULL;
+  return e;
+}
+
 const ServiceViewEntry *host_special_builtin_entry(const Host *h, int kind) {
   const ServiceView *v;
   const char *surface;
@@ -8659,8 +8675,45 @@ const ServiceViewEntry *host_special_builtin_entry(const Host *h, int kind) {
   v = service_client_view(h->svc);
   if (!v)
     return NULL;
-  if (kind == HOST_SPECIAL_VIEW_CODE_NEW ||
-      kind == HOST_SPECIAL_VIEW_CODE_SESSIONS) {
+  if (kind == HOST_SPECIAL_VIEW_CODE_SESSIONS) {
+    const ServiceViewEntry *e;
+    const ServicePane *ap;
+
+    /* Code Sessions is a ByDir builtin: each dir has its own buffer. Resolve
+     * the buffer actually shown by the host special pane (or, when another
+     * pane is focused, the sibling pane presenting it) before falling back to
+     * panes and detached entries. Never pick the first entry by view order. */
+    if (h->special.active && h->special.kind == kind &&
+        h->special.pane[0]) {
+      for (i = 0; i < v->n_panes; i++) {
+        if (v->panes[i].id &&
+            strcmp(v->panes[i].id, h->special.pane) == 0) {
+          e = host_code_sessions_entry_for_pane(h, &v->panes[i]);
+          if (e)
+            return e;
+          break;
+        }
+      }
+    }
+    ap = service_active_pane(v);
+    if (ap) {
+      e = host_code_sessions_entry_for_pane(h, ap);
+      if (e)
+        return e;
+    }
+    for (i = 0; i < v->n_panes; i++) {
+      e = host_code_sessions_entry_for_pane(h, &v->panes[i]);
+      if (e)
+        return e;
+    }
+    for (i = 0; i < v->n_entries; i++) {
+      e = &v->entries[i];
+      if (host_builtin_entry_kind(e) == kind)
+        return e;
+    }
+    return NULL;
+  }
+  if (kind == HOST_SPECIAL_VIEW_CODE_NEW) {
     const ServiceViewEntry *ae = service_active_entry(v);
 
     if (ae && host_builtin_entry_kind(ae) == kind)
@@ -12727,18 +12780,15 @@ static int host_code_sessions_depth(const ServiceView *v,
   return depth > 4 ? 4 : depth;
 }
 
-static int host_code_sessions_dir_match(Host *h, const ServiceSession *s) {
-  const ServiceViewEntry *ce;
+static int host_code_sessions_dir_match(Host *h, const ServiceViewEntry *ce,
+                                        const ServiceSession *s) {
   char dir[4096];
   char wraw[4096];
   char dabs[4096];
   char wabs[4096];
 
-  if (!h || !h->svc || !s || !s->work || !s->work[0])
+  if (!h || !h->svc || !ce || !s || !s->work || !s->work[0])
     return 0;
-  ce = host_special_builtin_entry(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
-  if (!ce)
-    return 1;
   dir[0] = '\0';
   if (!host_entry_current_dir(h, ce, dir, sizeof(dir)) || !dir[0])
     return 1;
@@ -12750,6 +12800,7 @@ static int host_code_sessions_dir_match(Host *h, const ServiceSession *s) {
 }
 
 static int host_code_sessions_collect_one(Host *h, const ServiceView *v,
+                                          const ServiceViewEntry *ce,
                                           const ServiceSession *s,
                                           const char *active_sid,
                                           HostCodeSessionRow *rows, int max,
@@ -12764,7 +12815,7 @@ static int host_code_sessions_collect_one(Host *h, const ServiceView *v,
     return 0;
   if (!h->code_sessions.show_subagents && !is_root)
     return 0;
-  if (!host_code_sessions_dir_match(h, s))
+  if (!host_code_sessions_dir_match(h, ce, s))
     return 0;
   memset(&row, 0, sizeof(row));
   host_buffers_copy_safe(row.id, sizeof(row.id), s->id);
@@ -12803,9 +12854,9 @@ static int host_code_sessions_collect_one(Host *h, const ServiceView *v,
   return 1;
 }
 
-static int host_code_sessions_collect(Host *h, HostCodeSessionRow *rows,
-                                      int max, int *total_out,
-                                      int *truncated_out) {
+static int host_code_sessions_collect(Host *h, const ServiceViewEntry *ce,
+                                      HostCodeSessionRow *rows, int max,
+                                      int *total_out, int *truncated_out) {
   const ServiceView *v;
   const ServiceViewEntry *ae;
   const char *active_sid = "";
@@ -12818,7 +12869,7 @@ static int host_code_sessions_collect(Host *h, HostCodeSessionRow *rows,
     *total_out = 0;
   if (truncated_out)
     *truncated_out = 0;
-  if (!h || !h->svc || !rows || max <= 0)
+  if (!h || !h->svc || !ce || !rows || max <= 0)
     return 0;
   v = service_client_view(h->svc);
   if (!v)
@@ -12827,11 +12878,12 @@ static int host_code_sessions_collect(Host *h, HostCodeSessionRow *rows,
   if (ae && ae->session_id && ae->session_id[0])
     active_sid = ae->session_id;
   for (i = 0; i < v->n_sessions; i++)
-    host_code_sessions_collect_one(h, v, &v->sessions[i], active_sid, rows,
-                                   max, &count, &total, &truncated);
-  for (i = 0; i < v->n_history_sessions; i++)
-    host_code_sessions_collect_one(h, v, &v->history_sessions[i], active_sid,
+    host_code_sessions_collect_one(h, v, ce, &v->sessions[i], active_sid,
                                    rows, max, &count, &total, &truncated);
+  for (i = 0; i < v->n_history_sessions; i++)
+    host_code_sessions_collect_one(h, v, ce, &v->history_sessions[i],
+                                   active_sid, rows, max, &count, &total,
+                                   &truncated);
   if (total_out)
     *total_out = total;
   if (truncated_out)
@@ -12839,7 +12891,8 @@ static int host_code_sessions_collect(Host *h, HostCodeSessionRow *rows,
   return count;
 }
 
-static int host_code_sessions_ensure(Host *h, HostCodeSessionRow *rows,
+static int host_code_sessions_ensure(Host *h, const ServiceViewEntry *ce,
+                                     HostCodeSessionRow *rows,
                                      int *count_out, int *total_out,
                                      int *truncated_out) {
   int count;
@@ -12850,7 +12903,7 @@ static int host_code_sessions_ensure(Host *h, HostCodeSessionRow *rows,
   int found = -1;
   int i;
 
-  count = host_code_sessions_collect(h, rows, HOST_CODE_SESSIONS_MAX_ROWS,
+  count = host_code_sessions_collect(h, ce, rows, HOST_CODE_SESSIONS_MAX_ROWS,
                                      &total, &truncated);
   if (count <= 0) {
     h->code_sessions.selection = 0;
@@ -12901,6 +12954,7 @@ static int host_code_sessions_ensure(Host *h, HostCodeSessionRow *rows,
 
 void host_code_sessions_log_status(Host *h, const char *source) {
   HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+  const ServiceViewEntry *ce;
   const HostCodeSessionRow *sel = NULL;
   int count;
   int total = 0;
@@ -12913,7 +12967,8 @@ void host_code_sessions_log_status(Host *h, const char *source) {
     fflush(stdout);
     return;
   }
-  count = host_code_sessions_ensure(h, rows, &count, &total, &truncated);
+  ce = host_special_builtin_entry(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
+  count = host_code_sessions_ensure(h, ce, rows, &count, &total, &truncated);
   if (count > 0 && h->code_sessions.selection >= 0 &&
       h->code_sessions.selection < count)
     sel = &rows[h->code_sessions.selection];
@@ -12976,6 +13031,7 @@ int host_code_sessions_open(Host *h, const char *source) {
   int total = 0;
   int truncated = 0;
   HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+  const ServiceViewEntry *ce;
 
   if (!h || !h->svc)
     return 0;
@@ -13018,16 +13074,15 @@ int host_code_sessions_open(Host *h, const char *source) {
     }
   }
   host_special_sync_ui(h);
-  count = host_code_sessions_ensure(h, rows, &count, &total, &truncated);
+  ce = host_special_builtin_entry(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
+  count = host_code_sessions_ensure(h, ce, rows, &count, &total, &truncated);
   if (h->svc)
     host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
   {
-    const ServiceViewEntry *cse = host_special_builtin_entry(
-        h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
     char cdir[4096];
     cdir[0] = '\0';
-    if (cse)
-      (void)host_entry_current_dir(h, cse, cdir, sizeof(cdir));
+    if (ce)
+      (void)host_entry_current_dir(h, ce, cdir, sizeof(cdir));
     printf("info code_sessions_open ok=1 active=1 pane=%s dir=\"%s\" "
            "view=\"%s\" total=%d count=%d "
            "selection=%d scroll=%d filter_len=%zu show_subagents=%d "
@@ -13047,13 +13102,15 @@ int host_code_sessions_open(Host *h, const char *source) {
 
 int host_code_sessions_refresh(Host *h, const char *source) {
   HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+  const ServiceViewEntry *ce;
   int count;
   int total = 0;
   int truncated = 0;
 
   if (!host_code_sessions_active(h))
     return 0;
-  count = host_code_sessions_ensure(h, rows, &count, &total, &truncated);
+  ce = host_special_builtin_entry(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
+  count = host_code_sessions_ensure(h, ce, rows, &count, &total, &truncated);
   if (h->svc)
     host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
   printf("info code_sessions_refresh ok=1 total=%d count=%d selection=%d "
@@ -13086,6 +13143,7 @@ static int host_code_sessions_select_index(Host *h, int index,
                                            const char *action,
                                            const char *source) {
   HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+  const ServiceViewEntry *ce;
   const HostCodeSessionRow *row = NULL;
   int count;
   int total = 0;
@@ -13093,7 +13151,8 @@ static int host_code_sessions_select_index(Host *h, int index,
 
   if (!host_code_sessions_active(h))
     return 0;
-  count = host_code_sessions_collect(h, rows, HOST_CODE_SESSIONS_MAX_ROWS,
+  ce = host_special_builtin_entry(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
+  count = host_code_sessions_collect(h, ce, rows, HOST_CODE_SESSIONS_MAX_ROWS,
                                      &total, &truncated);
   if (count > 0) {
     if (index < 0)
@@ -13108,7 +13167,7 @@ static int host_code_sessions_select_index(Host *h, int index,
     h->code_sessions.selection = 0;
     h->code_sessions.selected_id[0] = '\0';
   }
-  host_code_sessions_ensure(h, rows, &count, &total, &truncated);
+  host_code_sessions_ensure(h, ce, rows, &count, &total, &truncated);
   if (count > 0 && h->code_sessions.selection >= 0 &&
       h->code_sessions.selection < count)
     row = &rows[h->code_sessions.selection];
@@ -13121,13 +13180,15 @@ static int host_code_sessions_select_index(Host *h, int index,
 static void host_code_sessions_move(Host *h, int delta, const char *action,
                                     const char *source) {
   HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+  const ServiceViewEntry *ce;
   int count;
   int total = 0;
   int truncated = 0;
 
   if (!host_code_sessions_active(h))
     return;
-  count = host_code_sessions_collect(h, rows, HOST_CODE_SESSIONS_MAX_ROWS,
+  ce = host_special_builtin_entry(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
+  count = host_code_sessions_collect(h, ce, rows, HOST_CODE_SESSIONS_MAX_ROWS,
                                      &total, &truncated);
   if (count <= 0) {
     host_code_sessions_select_index(h, 0, action, source);
@@ -13192,6 +13253,7 @@ void host_code_sessions_search_prompt(Host *h) {
 
 static int host_code_sessions_selected(Host *h, HostCodeSessionRow *out) {
   HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+  const ServiceViewEntry *ce;
   int count;
   int total = 0;
   int truncated = 0;
@@ -13199,7 +13261,8 @@ static int host_code_sessions_selected(Host *h, HostCodeSessionRow *out) {
 
   if (!h || !out || !host_code_sessions_active(h))
     return 0;
-  count = host_code_sessions_ensure(h, rows, &count, &total, &truncated);
+  ce = host_special_builtin_entry(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
+  count = host_code_sessions_ensure(h, ce, rows, &count, &total, &truncated);
   sel = h->code_sessions.selection;
   if (count <= 0 || sel < 0 || sel >= count)
     return 0;
@@ -13329,6 +13392,7 @@ int host_code_sessions_hit_at(Host *h, double lx, double ly,
   const ServiceView *v;
   const ServicePane *p;
   HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+  const ServiceViewEntry *ce;
   int s;
   int bx, by;
   int x0, x1, y0, y1;
@@ -13377,7 +13441,10 @@ int host_code_sessions_hit_at(Host *h, double lx, double ly,
   row = (by - content_y0) / h->line_h;
   if (row < 0 || row >= content_rows)
     return 0;
-  count = host_code_sessions_collect(h, rows, HOST_CODE_SESSIONS_MAX_ROWS,
+  ce = host_code_sessions_entry_for_pane(h, p);
+  if (!ce)
+    return 0;
+  count = host_code_sessions_collect(h, ce, rows, HOST_CODE_SESSIONS_MAX_ROWS,
                                      &total, &truncated);
   index = h->code_sessions.scroll + row;
   if (out_index && index >= 0 && index < count)
@@ -13401,6 +13468,7 @@ int host_code_sessions_pointer_click(Host *h, double lx, double ly) {
 
 int host_code_sessions_scroll_by(Host *h, int delta, const char *source) {
   HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+  const ServiceViewEntry *ce;
   int count;
   int total = 0;
   int truncated = 0;
@@ -13410,7 +13478,8 @@ int host_code_sessions_scroll_by(Host *h, int delta, const char *source) {
 
   if (!host_code_sessions_active(h) || delta == 0)
     return 0;
-  count = host_code_sessions_collect(h, rows, HOST_CODE_SESSIONS_MAX_ROWS,
+  ce = host_special_builtin_entry(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
+  count = host_code_sessions_collect(h, ce, rows, HOST_CODE_SESSIONS_MAX_ROWS,
                                      &total, &truncated);
   if (count <= 0)
     return 0;
@@ -13452,6 +13521,7 @@ int host_code_sessions_scroll_by(Host *h, int delta, const char *source) {
 static void host_code_sessions_page(Host *h, int dir,
                                      const char *source) {
   HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+  const ServiceViewEntry *ce;
   int count;
   int total = 0;
   int truncated = 0;
@@ -13461,7 +13531,8 @@ static void host_code_sessions_page(Host *h, int dir,
 
   if (!host_code_sessions_active(h) || dir == 0)
     return;
-  count = host_code_sessions_collect(h, rows, HOST_CODE_SESSIONS_MAX_ROWS,
+  ce = host_special_builtin_entry(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
+  count = host_code_sessions_collect(h, ce, rows, HOST_CODE_SESSIONS_MAX_ROWS,
                                      &total, &truncated);
   if (count <= 0) {
     (void)host_code_sessions_select_index(
@@ -13614,6 +13685,7 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
                                   int content_rows, int has_tabs,
                                   int focused) {
   const HostPalette *pal = host_palette(h);
+  const ServiceViewEntry *ce;
   HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
   int s = h && h->scale > 0 ? h->scale : 1;
   int count;
@@ -13632,12 +13704,15 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
   double right_x;
   int row;
 
-  if (!host_code_sessions_active(h) || !p || !b)
+  if (!h || !p || !b)
+    return;
+  ce = host_code_sessions_entry_for_pane(h, p);
+  if (!ce)
     return;
   (void)y0;
   (void)has_tabs;
   (void)focused;
-  count = host_code_sessions_ensure(h, rows, &count, &total, &truncated);
+  count = host_code_sessions_ensure(h, ce, rows, &count, &total, &truncated);
   content_bottom = content_y0 + content_rows * h->line_h;
   if (content_bottom > y1)
     content_bottom = y1;
@@ -13822,6 +13897,7 @@ int host_code_sessions_script(Host *h, char *rest) {
   }
   else if (strcmp(action, "select") == 0) {
     char *target = trim_script_rest(c);
+    const ServiceViewEntry *ce;
     HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
     int count;
     int total = 0;
@@ -13831,7 +13907,8 @@ int host_code_sessions_script(Host *h, char *rest) {
 
     if (!host_code_sessions_active(h))
       (void)host_code_sessions_open(h, "script");
-    count = host_code_sessions_collect(h, rows, HOST_CODE_SESSIONS_MAX_ROWS,
+    ce = host_special_builtin_entry(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
+    count = host_code_sessions_collect(h, ce, rows, HOST_CODE_SESSIONS_MAX_ROWS,
                                        &total, &truncated);
     if (target[0]) {
       char *end = NULL;
@@ -17672,7 +17749,7 @@ void host_builtin_selection_sync_ui(Host *h, int kind) {
     int count;
     int sel;
 
-    count = host_code_sessions_collect(h, rows, HOST_CODE_SESSIONS_MAX_ROWS,
+    count = host_code_sessions_collect(h, e, rows, HOST_CODE_SESSIONS_MAX_ROWS,
                                        &total, &truncated);
     sel = h->code_sessions.selection;
     cursor = sel;
@@ -19349,10 +19426,13 @@ int host_builtin_scrollbar_geom(Host *h, int kind, const ServicePane *p,
   case HOST_SPECIAL_VIEW_CODE_NEW:
     return 0;
   case HOST_SPECIAL_VIEW_CODE_SESSIONS: {
+    const ServiceViewEntry *ce = p
+        ? host_code_sessions_entry_for_pane(h, p)
+        : host_special_builtin_entry(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
     HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
     int truncated = 0;
 
-    total = host_code_sessions_collect(h, rows, HOST_CODE_SESSIONS_MAX_ROWS,
+    total = host_code_sessions_collect(h, ce, rows, HOST_CODE_SESSIONS_MAX_ROWS,
                                        &total, &truncated);
     scroll = h->svc && p ? p->first_line : h->code_sessions.scroll;
     if (content_rows > 1)

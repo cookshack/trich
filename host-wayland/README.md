@@ -7552,7 +7552,13 @@ and `q` bury plus `Space`/`Backspace`/Page/C-v/A-v page scrolling. `code-session
 toggle-closed/filter/select/next/prev/page-down/page-up/activate/prompt-search/prompt-delete/
 delete/close/bury`) provide deterministic headless coverage in
 `tests/225-code-sessions.sh` and `tests/245-code-sessions-history.sh`; rows are
-window-local and never stored in restore/canonical state.
+window-local and never stored in restore/canonical state. Each per-directory
+buffer keeps its creation directory for its whole life: focusing another pane,
+a Code buffer in a different directory, or running `A-g a` never changes the
+directory used to filter an existing Code Sessions buffer, and two Code
+Sessions buffers shown in split panes render their own rows independently.
+`tests/257-code-sessions-per-dir.sh` covers per-dir isolation and existing-view
+reuse across split panes.
 
 ## Assist sidebar mode extras and clickable navigation (todo 027)
 
