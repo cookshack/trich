@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
@@ -16,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -39,6 +41,92 @@ const (
 
 var nativeCreateVersionRe = regexp.MustCompile(`^[A-Za-z0-9._+-]{0,64}$`)
 var nativeCreatePasswordRe = regexp.MustCompile(`(OPENCODE_PASSWORD=)[^\s'"]+`)
+var nativeCreateContainerIDRe = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
+var nativeCreateDigitsRe = regexp.MustCompile(`^[0-9]+$`)
+
+// nativeCreateTiming records opt-in stage timings for fresh native creates.
+// It is only logged to opencode.log when TRICH_OPENCODE_NATIVE_TIMING is set;
+// the log line contains stage names, milliseconds, and the image preflight
+// path only - never passwords, tokens, paths, or other secrets.
+type nativeCreateTiming struct {
+	start       time.Time
+	total       time.Duration
+	stages      []nativeCreateTimingStage
+	imagePath   string
+	imageDirect bool
+}
+
+type nativeCreateTimingStage struct {
+	name string
+	dur  time.Duration
+}
+
+func nativeCreateTimingEnabled() bool {
+	v := strings.TrimSpace(os.Getenv("TRICH_OPENCODE_NATIVE_TIMING"))
+	return v != "" && v != "0" && !strings.EqualFold(v, "false")
+}
+
+func (t *nativeCreateTiming) reset() {
+	if t == nil {
+		return
+	}
+	t.start = time.Now()
+	t.total = 0
+	t.stages = t.stages[:0]
+	t.imagePath = ""
+	t.imageDirect = false
+}
+
+func (t *nativeCreateTiming) mark(name string, start time.Time) {
+	if t == nil {
+		return
+	}
+	t.stages = append(t.stages, nativeCreateTimingStage{name: name, dur: time.Since(start)})
+}
+
+func (t *nativeCreateTiming) step(name string, stage *time.Time) {
+	if t == nil {
+		return
+	}
+	now := time.Now()
+	t.stages = append(t.stages, nativeCreateTimingStage{name: name, dur: now.Sub(*stage)})
+	*stage = now
+}
+
+func (t *nativeCreateTiming) setImagePath(path string, direct bool) {
+	if t == nil {
+		return
+	}
+	t.imagePath = path
+	t.imageDirect = direct
+}
+
+func (t *nativeCreateTiming) finish() {
+	if t == nil {
+		return
+	}
+	t.total = time.Since(t.start)
+}
+
+func (t *nativeCreateTiming) logLine() string {
+	if t == nil {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("native timing total_ms=")
+	b.WriteString(strconv.FormatFloat(float64(t.total)/float64(time.Millisecond), 'f', 3, 64))
+	for _, st := range t.stages {
+		b.WriteByte(' ')
+		b.WriteString(st.name)
+		b.WriteString("_ms=")
+		b.WriteString(strconv.FormatFloat(float64(st.dur)/float64(time.Millisecond), 'f', 3, 64))
+	}
+	if t.imagePath != "" {
+		b.WriteString(" image_path=")
+		b.WriteString(t.imagePath)
+	}
+	return b.String()
+}
 
 type nativeCreateOptions struct {
 	mountsExtra string
@@ -432,36 +520,18 @@ func nativeCreateCollectAuthSecrets(red *nativeCreateRedactor, authPath string) 
 	if !ok {
 		return
 	}
-	var root map[string]any
-	if json.Unmarshal(data, &root) != nil || root == nil {
-		return
+	_ = nativeParseHostAuthJSON(data, red)
+}
+
+func nativeCreateHostAuthKeys(red *nativeCreateRedactor, authPath string) []nativeAuthKey {
+	if authPath == "" {
+		return nil
 	}
-	skip := map[string]bool{
-		"type": true, "id": true, "integrationID": true, "label": true, "providerID": true,
+	data, ok := nativeReadPrivateLoose(authPath)
+	if !ok {
+		return nil
 	}
-	var walk func(any)
-	walk = func(v any) {
-		switch x := v.(type) {
-		case string:
-			if x != "" {
-				red.add(x)
-			}
-		case []any:
-			for _, item := range x {
-				walk(item)
-			}
-		case map[string]any:
-			for k, item := range x {
-				if skip[k] {
-					continue
-				}
-				walk(item)
-			}
-		}
-	}
-	for _, v := range root {
-		walk(v)
-	}
+	return nativeParseHostAuthJSON(data, red)
 }
 
 func nativeCreateDetectRuntime(kind string) (string, string, bool) {
@@ -471,22 +541,15 @@ func nativeCreateDetectRuntime(kind string) (string, string, bool) {
 	if kind != "auto" && kind != "docker" && kind != "podman" {
 		return "", "", false
 	}
-	try := func(name string) string {
-		p, err := exec.LookPath(name)
-		if err != nil || p == "" {
-			return ""
-		}
-		return p
-	}
 	if kind == "auto" {
 		for _, name := range []string{"docker", "podman"} {
-			if p := try(name); p != "" {
+			if p := nativeLookPathRuntime(name); p != "" {
 				return name, p, true
 			}
 		}
 		return "", "", false
 	}
-	if p := try(kind); p != "" {
+	if p := nativeLookPathRuntime(kind); p != "" {
 		return kind, p, true
 	}
 	return "", "", false
@@ -966,34 +1029,97 @@ func nativeCreateRunEnv(runtimePath string, args []string, env []string, timeout
 	}
 }
 
-func nativeCreateEnsureImage(opts nativeCreateOptions, kind, rtPath, image string) ([]string, bool) {
-	if image != nativeCreateDefaultImage {
-		return nil, true
+// nativeCreateImageStampFresh mirrors bin/oc-ensure's idempotence check in
+// Go: the stamp must exist and every image input (recursively for directories)
+// must be no newer than the stamp. Any error or missing input returns false so
+// the caller falls back to the exact oc-ensure shell path.
+func nativeCreateImageStampFresh(repoRoot string) bool {
+	stamp := filepath.Join(repoRoot, ".oc-stamp")
+	sfi, err := os.Stat(stamp)
+	if err != nil || !sfi.Mode().IsRegular() {
+		return false
 	}
-	if kind != "docker" || opts.repoRoot == "" {
-		return nil, false
+	stampTime := sfi.ModTime()
+	inputs := []string{
+		filepath.Join(repoRoot, "docker", "opencode"),
+		filepath.Join(repoRoot, "bin", "trich-subsession.mjs"),
+		filepath.Join(repoRoot, "bin", "trich-subsession-lib.mjs"),
+		filepath.Join(repoRoot, ".dockerignore"),
 	}
-	ensureScript := filepath.Join(opts.repoRoot, "bin", "oc-ensure")
+	for _, input := range inputs {
+		if _, err := os.Stat(input); err != nil {
+			return false
+		}
+		if err := filepath.WalkDir(input, func(p string, d fs.DirEntry, werr error) error {
+			if werr != nil {
+				return werr
+			}
+			if d.Type()&os.ModeSymlink != 0 {
+				return errNativeCreateImageStale
+			}
+			info, ierr := d.Info()
+			if ierr != nil {
+				return ierr
+			}
+			if info.ModTime().After(stampTime) {
+				return errNativeCreateImageStale
+			}
+			return nil
+		}); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+var errNativeCreateImageStale = fmt.Errorf("image input newer than stamp")
+
+func nativeCreateEnsureScript(repoRoot string) (string, bool) {
+	if repoRoot == "" {
+		return "", false
+	}
+	ensureScript := filepath.Join(repoRoot, "bin", "oc-ensure")
 	fi, err := os.Lstat(ensureScript)
 	if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 == 0 {
-		return nil, false
+		return "", false
 	}
-	timeout := opts.timeout
+	return ensureScript, true
+}
+
+func nativeCreateImageFastPathEligible(opts nativeCreateOptions, kind, image string) bool {
+	if image != nativeCreateDefaultImage || kind != "docker" || opts.repoRoot == "" {
+		return false
+	}
+	if _, ok := nativeCreateEnsureScript(opts.repoRoot); !ok {
+		return false
+	}
+	return nativeCreateImageStampFresh(opts.repoRoot)
+}
+
+func nativeCreateDirectImageInspect(rtPath, image string, timeout time.Duration) bool {
+	if timeout <= 0 || timeout > 30*time.Second {
+		timeout = 30 * time.Second
+	}
+	code, _, _, err := nativeRun(rtPath, []string{"image", "inspect", image}, timeout)
+	return err == nil && code == 0
+}
+
+func nativeCreateRunEnsureScript(script, repoRoot string, timeout time.Duration) ([]string, bool) {
 	if timeout <= 0 {
 		timeout = 2 * time.Minute
 	}
-	cmd := exec.Command(ensureScript)
-	cmd.Dir = opts.repoRoot
+	cmd := exec.Command(script)
+	cmd.Dir = repoRoot
 	env := append([]string(nil), os.Environ()...)
 	replacedRoot := false
 	for i := range env {
 		if strings.HasPrefix(env[i], "TRICH_ROOT=") {
-			env[i] = "TRICH_ROOT=" + opts.repoRoot
+			env[i] = "TRICH_ROOT=" + repoRoot
 			replacedRoot = true
 		}
 	}
 	if !replacedRoot {
-		env = append(env, "TRICH_ROOT="+opts.repoRoot)
+		env = append(env, "TRICH_ROOT="+repoRoot)
 	}
 	cmd.Env = env
 	stdout := &limitedBuffer{limit: 16 << 20}
@@ -1025,6 +1151,50 @@ func nativeCreateEnsureImage(opts nativeCreateOptions, kind, rtPath, image strin
 	return out, true
 }
 
+func nativeCreateEnsureImage(opts nativeCreateOptions, kind, rtPath, image string) ([]string, bool) {
+	return nativeCreateEnsureImageWithFastPath(opts, kind, rtPath, image, nil, nil)
+}
+
+// nativeCreateEnsureImageWithFastPath keeps the image preflight semantics of
+// bin/oc-ensure but avoids spawning bash + find + docker on the common fresh
+// stamp case by doing the same stamp check and single `image inspect` in Go.
+// A failed direct inspect (or any stale/missing stamp input) falls through to
+// the unchanged shell script so build output and errors stay identical.
+func nativeCreateEnsureImageWithFastPath(opts nativeCreateOptions, kind, rtPath, image string, timing *nativeCreateTiming, directOK *bool) ([]string, bool) {
+	if image != nativeCreateDefaultImage {
+		return nil, true
+	}
+	if kind != "docker" || opts.repoRoot == "" {
+		return nil, false
+	}
+	ensureScript, ok := nativeCreateEnsureScript(opts.repoRoot)
+	if !ok {
+		return nil, false
+	}
+	timeout := opts.timeout
+	if timeout <= 0 {
+		timeout = 2 * time.Minute
+	}
+	if directOK != nil {
+		if *directOK {
+			timing.setImagePath("direct", true)
+			return []string{}, true
+		}
+		if timing != nil {
+			timing.setImagePath("oc-ensure", false)
+		}
+		return nativeCreateRunEnsureScript(ensureScript, opts.repoRoot, timeout)
+	}
+	if nativeCreateImageStampFresh(opts.repoRoot) {
+		if nativeCreateDirectImageInspect(rtPath, image, timeout) {
+			timing.setImagePath("direct", true)
+			return []string{}, true
+		}
+	}
+	timing.setImagePath("oc-ensure", false)
+	return nativeCreateRunEnsureScript(ensureScript, opts.repoRoot, timeout)
+}
+
 func nativeCreateSanitizeContainerID(output string) string {
 	raw := strings.TrimSpace(output)
 	if idx := strings.IndexAny(raw, "\r\n"); idx >= 0 {
@@ -1033,7 +1203,7 @@ func nativeCreateSanitizeContainerID(output string) string {
 	if raw == "" {
 		return ""
 	}
-	if regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`).MatchString(raw) {
+	if nativeCreateContainerIDRe.MatchString(raw) {
 		return raw
 	}
 	return ""
@@ -1106,7 +1276,7 @@ func nativeCreateDiscoverPort(rtPath, name string) (int, string, bool) {
 }
 
 func nativeCreateHealthTimeout(defaultMs int, envName string) time.Duration {
-	if raw := os.Getenv(envName); raw != "" && regexp.MustCompile(`^[0-9]+$`).MatchString(raw) {
+	if raw := os.Getenv(envName); raw != "" && nativeCreateDigitsRe.MatchString(raw) {
 		if n, err := strconv.ParseInt(raw, 10, 64); err == nil && n > 0 && n <= (1<<53) {
 			return time.Duration(n) * time.Millisecond
 		}
@@ -1174,22 +1344,28 @@ func nativeCreateCheckHealth(url, password string, timeout time.Duration, rtPath
 	return "", why, false
 }
 
-func nativeCreateFetchLogs(rtPath, name, logPath string, red *nativeCreateRedactor) {
+func nativeCreateFetchLogsText(rtPath, name string, red *nativeCreateRedactor) (string, bool) {
 	code, out, stderr, err := nativeRun(rtPath, []string{"logs", "--tail", "200", name}, 5*time.Second)
 	if err != nil || code != 0 {
-		return
+		return "", false
 	}
 	text := out + stderr
 	if red != nil {
 		text = red.redact(text)
 	}
 	if text == "" {
-		return
+		return "", false
 	}
 	if !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
-	nativeCreateAppendLog(logPath, text)
+	return text, true
+}
+
+func nativeCreateFetchLogs(rtPath, name, logPath string, red *nativeCreateRedactor) {
+	if text, ok := nativeCreateFetchLogsText(rtPath, name, red); ok {
+		nativeCreateAppendLog(logPath, text)
+	}
 }
 
 func nativeCreateCleanupOwnedContainer(rtPath, name string, rhash, context, work, bufferID, workspaceID string, stop bool) {
@@ -1245,10 +1421,62 @@ type nativeBufferMetaDoc struct {
 	MountsHash      string           `json:"mounts_hash"`
 }
 
+// nativeCreateInspectAny inspects candidate container names concurrently
+// (read-only). Any runtime error or existing container falls back to Node,
+// matching the sequential loop's handled=false result.
+func nativeCreateInspectAny(rtPath string, names []string) (bool, error) {
+	if len(names) == 0 {
+		return false, nil
+	}
+	if len(names) == 1 {
+		info, err := nativeCreateInspect(rtPath, names[0])
+		if err != nil {
+			return false, err
+		}
+		return info.exists, nil
+	}
+	type result struct {
+		info nativeInspectResult
+		err  error
+	}
+	results := make([]result, len(names))
+	var wg sync.WaitGroup
+	for i, name := range names {
+		wg.Add(1)
+		go func(i int, name string) {
+			defer wg.Done()
+			info, err := nativeCreateInspect(rtPath, name)
+			results[i] = result{info: info, err: err}
+		}(i, name)
+	}
+	wg.Wait()
+	for _, r := range results {
+		if r.err != nil {
+			return false, r.err
+		}
+		if r.info.exists {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func nativeEnsureCreate(req containerSupervisorRequest, action string, options ...nativeCreateOptions) (*containerSupervisorResponse, bool) {
+	return nativeEnsureCreateWithTiming(req, action, nil, options...)
+}
+
+func nativeEnsureCreateWithTiming(req containerSupervisorRequest, action string, timing *nativeCreateTiming, options ...nativeCreateOptions) (*containerSupervisorResponse, bool) {
 	if action != "ensure" && action != "resume" {
 		return nil, false
 	}
+	if timing == nil && nativeCreateTimingEnabled() {
+		timing = &nativeCreateTiming{}
+	}
+	logTiming := nativeCreateTimingEnabled() && timing != nil
+	if timing != nil {
+		timing.reset()
+	}
+	stage := time.Now()
 	opts := nativeCreateOptions{}
 	if len(options) > 0 {
 		opts = options[0]
@@ -1280,6 +1508,7 @@ func nativeEnsureCreate(req containerSupervisorRequest, action string, options .
 	if strings.TrimSpace(image) == "" || nativeCreateHasControl(image) {
 		return nil, false
 	}
+	timing.step("validate", &stage)
 
 	homeRaw := os.Getenv("HOME")
 	if homeRaw == "" {
@@ -1344,6 +1573,7 @@ func nativeEnsureCreate(req containerSupervisorRequest, action string, options .
 		authPath = p
 		authPlaceholder = true
 	}
+	timing.step("paths", &stage)
 
 	selection, ok := nativeCreateSelectionForMounts(req.Mounts, home, work, opts.mountsExtra)
 	if !ok {
@@ -1419,27 +1649,49 @@ func nativeEnsureCreate(req containerSupervisorRequest, action string, options .
 	if !nativeCreateValidateMountEntries(entries) {
 		return nil, false
 	}
+	timing.step("mounts", &stage)
 
 	rtKind, rtPath, ok := nativeCreateDetectRuntime(runtimeKind)
 	if !ok {
 		return nil, false
 	}
-	for _, candidate := range nativeExpectedBufferNames(runtime, req.ContextID, req.BufferID) {
-		info, ierr := nativeCreateInspect(rtPath, candidate)
-		if ierr != nil {
-			return nil, false
-		}
-		if info.exists {
-			// Existing containers (even stale/owned ones) are cleaned or
-			// rejected by the Node supervisor; only handle clean fresh create.
-			return nil, false
-		}
-	}
+	timing.step("runtime_detect", &stage)
 
-	ensureOutput, ok := nativeCreateEnsureImage(opts, rtKind, rtPath, image)
+	names := nativeExpectedBufferNames(runtime, req.ContextID, req.BufferID)
+	var imagePrecheckCh chan bool
+	directPrechecked := false
+	if nativeCreateImageFastPathEligible(opts, rtKind, image) {
+		// The stamp-fresh direct image inspect is read-only; overlap it with
+		// the candidate-container inspects. A stale stamp or failed inspect
+		// still runs the unchanged oc-ensure path after candidate checks.
+		directPrechecked = true
+		imagePrecheckCh = make(chan bool, 1)
+		go func() {
+			imagePrecheckCh <- nativeCreateDirectImageInspect(rtPath, image, opts.timeout)
+		}()
+	}
+	exists, ierr := nativeCreateInspectAny(rtPath, names)
+	if ierr != nil || exists {
+		if imagePrecheckCh != nil {
+			<-imagePrecheckCh
+		}
+		// Existing containers (even stale/owned ones) are cleaned or
+		// rejected by the Node supervisor; only handle clean fresh create.
+		return nil, false
+	}
+	timing.step("inspect_candidates", &stage)
+
+	var ensureOutput []string
+	if directPrechecked {
+		directResult := <-imagePrecheckCh
+		ensureOutput, ok = nativeCreateEnsureImageWithFastPath(opts, rtKind, rtPath, image, timing, &directResult)
+	} else {
+		ensureOutput, ok = nativeCreateEnsureImageWithFastPath(opts, rtKind, rtPath, image, timing, nil)
+	}
 	if !ok {
 		return nil, false
 	}
+	timing.step("image_ensure", &stage)
 
 	// From here on we perform side effects. Any failure cleans up the created
 	// container and stale metadata, then falls back to Node to reproduce its
@@ -1466,9 +1718,10 @@ func nativeEnsureCreate(req containerSupervisorRequest, action string, options .
 	if !nativeCreateEnsureLogFile(logPath) {
 		return nil, false
 	}
+	timing.step("dirs", &stage)
 
 	red := &nativeCreateRedactor{}
-	nativeCreateCollectAuthSecrets(red, authPath)
+	authKeys := nativeCreateHostAuthKeys(red, authPath)
 	red.add(os.Getenv("EXA_API_KEY"))
 	for _, part := range ensureOutput {
 		clean := red.redact(part)
@@ -1496,10 +1749,11 @@ func nativeEnsureCreate(req containerSupervisorRequest, action string, options .
 	if err := nativeWritePrivate(filepath.Join(metadataDir, "password"), []byte(password)); err != nil {
 		return nil, false
 	}
+	timing.step("secrets", &stage)
 
 	config := nativeBuildBufferConfig(home, work, worktreeDir, selection.ordered)
 	rhash := nativeRuntimeHash(runtime)
-	name := nativeExpectedBufferNames(runtime, req.ContextID, req.BufferID)[0]
+	name := names[0]
 	args := nativeCreateBuildRunArgs(struct {
 		name         string
 		image        string
@@ -1537,6 +1791,7 @@ func nativeEnsureCreate(req containerSupervisorRequest, action string, options .
 	if !replaced {
 		runEnv = append(runEnv, "OPENCODE_PASSWORD="+password)
 	}
+	timing.step("config_args", &stage)
 	code, stdout, stderr, runErr := nativeCreateRunEnv(rtPath, args, runEnv, 30*time.Second)
 	if strings.TrimSpace(stdout) != "" {
 		nativeCreateLogLine(logPath, red, "docker run output: "+strings.TrimSpace(stdout))
@@ -1558,30 +1813,66 @@ func nativeEnsureCreate(req containerSupervisorRequest, action string, options .
 		return nil, false
 	}
 	containerID := nativeCreateSanitizeContainerID(stdout)
+	timing.step("run", &stage)
 
+	// Resolve the container pid in parallel with port discovery and health
+	// polling; it is only consumed after health succeeds.
+	pidCh := make(chan nativeInspectResult, 1)
+	go func() {
+		info, ierr := nativeCreateInspect(rtPath, name)
+		if ierr != nil || info.pid <= 0 {
+			info.pid = 0
+		}
+		pidCh <- info
+	}()
 	port, portWhy, portOK := nativeCreateDiscoverPort(rtPath, name)
 	if !portOK {
+		<-pidCh
 		nativeCreateLogLine(logPath, red, "port discovery failed: "+portWhy)
 		nativeCreateCleanupOwnedContainer(rtPath, name, rhash, req.ContextID, work, req.BufferID, req.WorkspaceID, false)
 		_ = nativeCreateCleanStaleMetadataFiles(metadataDir)
 		nativeCreateFetchLogs(rtPath, name, logPath, red)
 		return nil, false
 	}
+	timing.step("port", &stage)
 	url := "http://127.0.0.1:" + strconv.Itoa(port)
 	healthTimeout := nativeCreateHealthTimeout(15000, "TRICH_OPENCODE_HEALTH_TIMEOUT_MS")
 	nativeCreateLogLine(logPath, red, "waiting for "+url+"/api/info")
 	version, healthWhy, healthOK := nativeCreateCheckHealth(url, password, healthTimeout, rtPath, name)
 	if !healthOK {
+		<-pidCh
 		nativeCreateLogLine(logPath, red, "health check failed: "+healthWhy)
 		nativeCreateFetchLogs(rtPath, name, logPath, red)
 		nativeCreateCleanupOwnedContainer(rtPath, name, rhash, req.ContextID, work, req.BufferID, req.WorkspaceID, true)
 		_ = nativeCreateCleanStaleMetadataFiles(metadataDir)
 		return nil, false
 	}
+	timing.step("health", &stage)
+
+	// Fetch final container logs concurrently with metadata writes and
+	// credential seeding, but append them at the same point in the log as the
+	// sequential path (ready -> credential -> container logs).
+	type logsResult struct {
+		text string
+		ok   bool
+	}
+	logsCh := make(chan logsResult, 1)
+	go func() {
+		text, ok := nativeCreateFetchLogsText(rtPath, name, red)
+		logsCh <- logsResult{text: text, ok: ok}
+	}()
+	appendLogs := func() {
+		if res := <-logsCh; res.ok {
+			nativeCreateAppendLog(logPath, res.text)
+		}
+		logsCh = nil
+	}
+
 	pid := os.Getpid()
-	if info, ierr := nativeCreateInspect(rtPath, name); ierr == nil && info.pid > 0 {
+	if info := <-pidCh; info.pid > 0 {
 		pid = info.pid
 	}
+	timing.step("inspect_pid", &stage)
 
 	selectedPaths := make([]string, 0, len(selection.selected))
 	for _, m := range selection.selected {
@@ -1620,13 +1911,17 @@ func nativeEnsureCreate(req containerSupervisorRequest, action string, options .
 	}
 	metaData, err := nativeCreatePrettyJSON(metaDoc)
 	if err != nil {
-		nativeCreateFetchLogs(rtPath, name, logPath, red)
+		if logsCh != nil {
+			appendLogs()
+		}
 		nativeCreateCleanupOwnedContainer(rtPath, name, rhash, req.ContextID, work, req.BufferID, req.WorkspaceID, true)
 		_ = nativeCreateCleanStaleMetadataFiles(metadataDir)
 		return nil, false
 	}
 	if err := nativeWritePrivate(filepath.Join(metadataDir, "server.json"), metaData); err != nil {
-		nativeCreateFetchLogs(rtPath, name, logPath, red)
+		if logsCh != nil {
+			appendLogs()
+		}
 		nativeCreateCleanupOwnedContainer(rtPath, name, rhash, req.ContextID, work, req.BufferID, req.WorkspaceID, true)
 		_ = nativeCreateCleanStaleMetadataFiles(metadataDir)
 		return nil, false
@@ -1634,8 +1929,17 @@ func nativeEnsureCreate(req containerSupervisorRequest, action string, options .
 	nativeCreateLogLine(logPath, red, fmt.Sprintf(
 		"container ready container=%s buffer=%s runtime=%s url=%s version=%s",
 		name, req.BufferID, rtKind, url, version))
-	nativeSeedCredentials(url, password, logPath, authPath)
-	nativeCreateFetchLogs(rtPath, name, logPath, red)
+	timing.step("metadata", &stage)
+	nativeSeedCredentialsWithKeys(url, password, logPath, authKeys)
+	timing.step("credentials", &stage)
+	if logsCh != nil {
+		appendLogs()
+	}
+	timing.step("logs", &stage)
+	timing.finish()
+	if logTiming && timing != nil {
+		nativeCreateLogLine(logPath, red, timing.logLine())
+	}
 
 	trueVal := true
 	respMounts := append([]containerMount(nil), selection.selected...)

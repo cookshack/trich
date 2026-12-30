@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-func writeNativeCreateFakeDocker(t *testing.T, port int, labelsJSON string) (fakeBin, stateDir, argsPath, passwordPath string) {
+func writeNativeCreateFakeDocker(t testing.TB, port int, labelsJSON string) (fakeBin, stateDir, argsPath, passwordPath string) {
 	t.Helper()
 	base := t.TempDir()
 	fakeBin = filepath.Join(base, "bin")
@@ -33,6 +33,7 @@ func writeNativeCreateFakeDocker(t *testing.T, port int, labelsJSON string) (fak
 	passwordPath = filepath.Join(base, "password.env")
 	script := `#!/bin/sh
 set -eu
+if [ -n "${FAKE_DOCKER_DELAY-}" ]; then sleep "$FAKE_DOCKER_DELAY"; fi
 state="$FAKE_DOCKER_DIR"
 if [ -n "${FAKE_DOCKER_CALL_LOG-}" ]; then
   printf '%s\n' "$*" >> "$FAKE_DOCKER_CALL_LOG"
@@ -75,6 +76,13 @@ case "$1" in
   logs)
     printf '%s\n' "${FAKE_DOCKER_LOGS:-fake container log line}"
     ;;
+  image)
+    if [ "${2-}" != "inspect" ]; then
+      echo "unexpected image subcommand: $*" >&2
+      exit 1
+    fi
+    exit "${FAKE_DOCKER_IMAGE_INSPECT_STATUS:-0}"
+    ;;
   stop)
     printf '%s\n' "${FAKE_DOCKER_STOP_OUTPUT:-stopped}"
     ;;
@@ -102,7 +110,7 @@ esac
 	return fakeBin, stateDir, argsPath, passwordPath
 }
 
-func nativeCreateTestPaths(t *testing.T) string {
+func nativeCreateTestPaths(t testing.TB) string {
 	t.Helper()
 	raw := t.TempDir()
 	real, err := filepath.EvalSymlinks(raw)
@@ -674,5 +682,408 @@ func TestNativeEnsureCreateFallbackExistingContainer(t *testing.T) {
 	}
 	if _, err := os.Lstat(runtimeDir); !os.IsNotExist(err) {
 		t.Fatalf("fallback created runtime dir: %v", err)
+	}
+}
+
+func writeNativeCreateTestRepo(t testing.TB, fresh bool) (repoRoot, ensureMarker string) {
+	t.Helper()
+	repo := filepath.Join(nativeCreateTestPaths(t), "repo")
+	for _, dir := range []string{
+		filepath.Join(repo, "bin"),
+		filepath.Join(repo, "docker", "opencode"),
+	} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := map[string]string{
+		filepath.Join("docker", "opencode", "Dockerfile"): "FROM scratch\n",
+		filepath.Join("bin", "trich-subsession.mjs"):      "// subsession\n",
+		filepath.Join("bin", "trich-subsession-lib.mjs"):  "// subsession lib\n",
+		".dockerignore": "docker/opencode\n",
+	}
+	old := time.Now().Add(-time.Hour)
+	for rel, body := range files {
+		p := filepath.Join(repo, rel)
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []string{
+		filepath.Join(repo, "docker", "opencode"),
+		filepath.Join(repo, "docker"),
+	} {
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stamp := filepath.Join(repo, ".oc-stamp")
+	if err := os.WriteFile(stamp, []byte("stamp\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !fresh {
+		older := old.Add(-time.Hour)
+		if err := os.Chtimes(stamp, older, older); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ensureMarker = filepath.Join(repo, "oc-ensure-called")
+	script := `#!/bin/sh
+set -eu
+if [ -n "${FAKE_OC_ENSURE_DELAY-}" ]; then sleep "$FAKE_OC_ENSURE_DELAY"; fi
+printf 'called\n' >> "` + ensureMarker + `"
+exit "${FAKE_OC_ENSURE_STATUS:-0}"
+`
+	if err := os.WriteFile(filepath.Join(repo, "bin", "oc-ensure"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return repo, ensureMarker
+}
+
+type nativeCreateFastFixture struct {
+	home        string
+	work        string
+	runtimeDir  string
+	repoRoot    string
+	metadataDir string
+	logPath     string
+	markerPath  string
+	callsPath   string
+	stateDir    string
+	req         containerSupervisorRequest
+	opts        nativeCreateOptions
+}
+
+func newNativeCreateFastFixture(t testing.TB, freshStamp bool) *nativeCreateFastFixture {
+	t.Helper()
+	home := nativeCreateTestPaths(t)
+	t.Setenv("HOME", home)
+	t.Setenv("TZ", "UTC")
+	t.Setenv("TRICH_CODE_MEMORY", "")
+	t.Setenv("TRICH_CODE_SWAP", "")
+	t.Setenv("TRICH_CODE_PIDS", "")
+	t.Setenv("OPENCODE_WEBSEARCH_PROVIDER", "")
+	t.Setenv("OPENCODE_ENABLE_EXA", "")
+	t.Setenv("OPENCODE_LOG_LEVEL", "")
+	t.Setenv("EXA_API_KEY", "")
+	t.Setenv("TRICH_OPENCODE_HEALTH_TIMEOUT_MS", "5000")
+
+	reviewDir := filepath.Join(home, "src", "review")
+	sessionsDir := filepath.Join(home, "sessions")
+	for _, dir := range []string{reviewDir, sessionsDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	work := nativeCreateTestPaths(t)
+	authPath := filepath.Join(home, ".local", "share", "opencode", "auth.json")
+	if err := os.MkdirAll(filepath.Dir(authPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(authPath, []byte(`{"providerA":{"type":"api","key":"sk-fastpath-secret"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "GET" && r.URL.Path == "/api/info":
+			if !strings.HasPrefix(r.Header.Get("authorization"), "Basic ") {
+				http.Error(w, "no", http.StatusUnauthorized)
+				return
+			}
+			w.Header().Set("content-type", "application/json")
+			_, _ = w.Write([]byte(`{"version":"9.9.9"}`))
+		case r.Method == "POST" && r.URL.Path == "/api/credential":
+			w.WriteHeader(http.StatusCreated)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	parsed, err := url.Parse(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(parsed.Port())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	runtimeDir := filepath.Join(nativeCreateTestPaths(t), "rt")
+	context := "ctx-fast"
+	bufferID := "buf-1"
+	workspaceID := "ws-1"
+	rhash := nativeRuntimeHash(runtimeDir)
+	labels := map[string]string{
+		"trich.code":      "1",
+		"trich.opencode":  "1",
+		"trich.component": "opencode",
+		"trich.runtime":   rhash,
+		"trich.context":   context,
+		"trich.work":      work,
+		"trich.buffer":    bufferID,
+		"trich.workspace": workspaceID,
+	}
+	labelsJSONBytes, _ := json.Marshal(labels)
+	_, stateDir, _, _ := writeNativeCreateFakeDocker(t, port, string(labelsJSONBytes))
+	repoRoot, markerPath := writeNativeCreateTestRepo(t, freshStamp)
+	mounts := []containerMount{
+		{Path: sessionsDir, Ro: 0},
+		{Path: reviewDir, Ro: 0},
+	}
+	metadataDir := filepath.Join(runtimeDir, "opencode", "buffers", bufferID)
+	return &nativeCreateFastFixture{
+		home:        home,
+		work:        work,
+		runtimeDir:  runtimeDir,
+		repoRoot:    repoRoot,
+		metadataDir: metadataDir,
+		logPath:     filepath.Join(metadataDir, "opencode.log"),
+		markerPath:  markerPath,
+		callsPath:   filepath.Join(filepath.Dir(stateDir), "calls.txt"),
+		stateDir:    stateDir,
+		req: containerSupervisorRequest{
+			Schema:      "trich-opencode-buffer-request/v1",
+			Action:      "ensure",
+			Runtime:     runtimeDir,
+			RuntimeKind: "docker",
+			ContextID:   context,
+			BufferID:    bufferID,
+			WorkspaceID: workspaceID,
+			Work:        work,
+			Mounts:      mounts,
+			MountsHash:  mountsHash(mounts),
+			Image:       "trich-code",
+		},
+		opts: nativeCreateOptions{repoRoot: repoRoot, timeout: 5 * time.Second},
+	}
+}
+
+func (fx *nativeCreateFastFixture) readCalls(t testing.TB) []string {
+	t.Helper()
+	data, err := os.ReadFile(fx.callsPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		t.Fatal(err)
+	}
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" {
+		return nil
+	}
+	return strings.Split(trimmed, "\n")
+}
+
+func countNativeCallPrefix(calls []string, prefix string) int {
+	n := 0
+	for _, c := range calls {
+		if strings.HasPrefix(c, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestNativeEnsureCreateImageFastPathAndTiming(t *testing.T) {
+	fx := newNativeCreateFastFixture(t, true)
+	t.Setenv("TRICH_OPENCODE_NATIVE_TIMING", "1")
+	t.Setenv("FAKE_DOCKER_DELAY", "0.005")
+	timing := &nativeCreateTiming{}
+	resp, handled := nativeEnsureCreateWithTiming(fx.req, "ensure", timing, fx.opts)
+	if !handled || resp == nil || resp.Action != "started" || resp.Version != "9.9.9" {
+		t.Fatalf("fast path create not handled: resp=%#v", resp)
+	}
+	if _, err := os.Lstat(fx.markerPath); !os.IsNotExist(err) {
+		t.Fatalf("fresh-stamp fast path invoked oc-ensure: %v", err)
+	}
+	calls := fx.readCalls(t)
+	if got := countNativeCallPrefix(calls, "image inspect trich-code"); got != 1 {
+		t.Fatalf("direct image inspect calls = %d, want 1; calls=%q", got, calls)
+	}
+	if got := countNativeCallPrefix(calls, "inspect --format={{json .}} "); got != 3 {
+		t.Fatalf("inspect calls = %d, want 3 (two candidate + pid); calls=%q", got, calls)
+	}
+	if got := countNativeCallPrefix(calls, "run -d --rm "); got != 1 {
+		t.Fatalf("run calls = %d, want 1; calls=%q", got, calls)
+	}
+	if timing.imagePath != "direct" {
+		t.Fatalf("timing image_path = %q, want direct", timing.imagePath)
+	}
+	if timing.total <= 0 || len(timing.stages) == 0 {
+		t.Fatalf("timing not recorded: %#v", timing)
+	}
+	seenStage := map[string]bool{}
+	for _, st := range timing.stages {
+		seenStage[st.name] = true
+	}
+	for _, want := range []string{"paths", "mounts", "runtime_detect", "inspect_candidates",
+		"image_ensure", "dirs", "secrets", "config_args", "run", "port", "health",
+		"metadata", "credentials", "logs"} {
+		if !seenStage[want] {
+			t.Fatalf("timing missing stage %q: %#v", want, timing.stages)
+		}
+	}
+	logBytes, err := os.ReadFile(fx.logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logText := string(logBytes)
+	if !strings.Contains(logText, "[trich-opencode] native timing total_ms=") ||
+		!strings.Contains(logText, "image_path=direct") {
+		t.Fatalf("timing log line missing: %s", logText)
+	}
+	pw, _ := os.ReadFile(filepath.Join(fx.metadataDir, "password"))
+	if strings.Contains(logText, string(pw)) || strings.Contains(logText, "sk-fastpath-secret") {
+		t.Fatalf("timing/startup log leaked secret: %s", logText)
+	}
+}
+
+func TestNativeEnsureCreateImageStaleStampUsesEnsureScript(t *testing.T) {
+	fx := newNativeCreateFastFixture(t, false)
+	t.Setenv("TRICH_OPENCODE_NATIVE_TIMING", "1")
+	timing := &nativeCreateTiming{}
+	resp, handled := nativeEnsureCreateWithTiming(fx.req, "ensure", timing, fx.opts)
+	if !handled || resp == nil || resp.Action != "started" {
+		t.Fatalf("stale-stamp create not handled: resp=%#v", resp)
+	}
+	if _, err := os.Lstat(fx.markerPath); err != nil {
+		t.Fatalf("stale stamp did not run oc-ensure script: %v", err)
+	}
+	if timing.imagePath != "oc-ensure" {
+		t.Fatalf("timing image_path = %q, want oc-ensure", timing.imagePath)
+	}
+	logBytes, err := os.ReadFile(fx.logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(logBytes), "image_path=oc-ensure") {
+		t.Fatalf("timing log missing oc-ensure path: %s", logBytes)
+	}
+}
+
+func TestNativeEnsureCreateImageDirectInspectFailureFallsBackToEnsureScript(t *testing.T) {
+	fx := newNativeCreateFastFixture(t, true)
+	t.Setenv("FAKE_DOCKER_IMAGE_INSPECT_STATUS", "1")
+	timing := &nativeCreateTiming{}
+	resp, handled := nativeEnsureCreateWithTiming(fx.req, "ensure", timing, fx.opts)
+	if !handled || resp == nil || resp.Action != "started" {
+		t.Fatalf("fixed image inspect failure fallback not handled: resp=%#v", resp)
+	}
+	if _, err := os.Lstat(fx.markerPath); err != nil {
+		t.Fatalf("failed direct inspect did not fall back to oc-ensure: %v", err)
+	}
+	if timing.imagePath != "oc-ensure" {
+		t.Fatalf("timing image_path = %q, want oc-ensure", timing.imagePath)
+	}
+
+	// If the fallback oc-ensure build also fails, native create must fall back
+	// before any side effects.
+	fx2 := newNativeCreateFastFixture(t, true)
+	t.Setenv("FAKE_DOCKER_IMAGE_INSPECT_STATUS", "1")
+	t.Setenv("FAKE_OC_ENSURE_STATUS", "1")
+	if _, handled := nativeEnsureCreate(fx2.req, "ensure", fx2.opts); handled {
+		t.Fatal("native create handled failing image ensure")
+	}
+	if _, err := os.Lstat(fx2.runtimeDir); !os.IsNotExist(err) {
+		t.Fatalf("failing image ensure created runtime dir: %v", err)
+	}
+}
+
+func TestNativeEnsureCreateFastPathExistingContainerFallsBackWithoutEnsureScript(t *testing.T) {
+	fx := newNativeCreateFastFixture(t, true)
+	if err := os.WriteFile(filepath.Join(fx.stateDir, "running"), []byte("1"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, handled := nativeEnsureCreate(fx.req, "ensure", fx.opts); handled {
+		t.Fatal("native create accepted pre-existing container")
+	}
+	if _, err := os.Lstat(fx.markerPath); !os.IsNotExist(err) {
+		t.Fatalf("existing-container fallback ran oc-ensure: %v", err)
+	}
+	if _, err := os.Lstat(fx.runtimeDir); !os.IsNotExist(err) {
+		t.Fatalf("existing-container fallback created runtime dir: %v", err)
+	}
+}
+
+func TestNativeCreateImageStampFreshEdges(t *testing.T) {
+	repo, _ := writeNativeCreateTestRepo(t, true)
+	if !nativeCreateImageStampFresh(repo) {
+		t.Fatal("fresh stamp reported stale")
+	}
+	// Any nested input newer than the stamp invalidates the fast path.
+	nested := filepath.Join(repo, "docker", "opencode", "nested.txt")
+	if err := os.WriteFile(nested, []byte("new\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(time.Minute)
+	if err := os.Chtimes(nested, future, future); err != nil {
+		t.Fatal(err)
+	}
+	if nativeCreateImageStampFresh(repo) {
+		t.Fatal("newer nested input reported fresh")
+	}
+	// Missing stamp or missing required input must fall back to oc-ensure.
+	repo2, _ := writeNativeCreateTestRepo(t, true)
+	if err := os.Remove(filepath.Join(repo2, ".oc-stamp")); err != nil {
+		t.Fatal(err)
+	}
+	if nativeCreateImageStampFresh(repo2) {
+		t.Fatal("missing stamp reported fresh")
+	}
+	repo3, _ := writeNativeCreateTestRepo(t, true)
+	if err := os.Remove(filepath.Join(repo3, ".dockerignore")); err != nil {
+		t.Fatal(err)
+	}
+	if nativeCreateImageStampFresh(repo3) {
+		t.Fatal("missing input reported fresh")
+	}
+	repo4, _ := writeNativeCreateTestRepo(t, true)
+	if err := os.Symlink(filepath.Join(repo4, "docker", "opencode", "Dockerfile"),
+		filepath.Join(repo4, "docker", "opencode", "link")); err != nil {
+		t.Fatal(err)
+	}
+	if nativeCreateImageStampFresh(repo4) {
+		t.Fatal("symlink input reported fresh")
+	}
+}
+
+func BenchmarkNativeEnsureCreateFakeRuntime(b *testing.B) {
+	fx := newNativeCreateFastFixture(b, true)
+	b.Setenv("FAKE_DOCKER_DELAY", "0.002")
+	stageTotals := map[string]time.Duration{}
+	var total time.Duration
+	for i := 0; i < b.N; i++ {
+		b.StopTimer()
+		if err := os.RemoveAll(fx.runtimeDir); err != nil {
+			b.Fatal(err)
+		}
+		_ = os.Remove(filepath.Join(fx.stateDir, "running"))
+		_ = os.Remove(fx.callsPath)
+		timing := &nativeCreateTiming{}
+		b.StartTimer()
+		resp, handled := nativeEnsureCreateWithTiming(fx.req, "ensure", timing, fx.opts)
+		b.StopTimer()
+		if !handled || resp == nil || resp.Action != "started" {
+			b.Fatalf("iter %d not handled: %#v", i, resp)
+		}
+		if timing.imagePath != "direct" {
+			b.Fatalf("iter %d image_path=%q", i, timing.imagePath)
+		}
+		total += timing.total
+		for _, st := range timing.stages {
+			stageTotals[st.name] += st.dur
+		}
+	}
+	b.StartTimer()
+	n := float64(b.N)
+	b.ReportMetric(float64(total.Nanoseconds())/n/1e6, "native_total_ms")
+	for _, name := range []string{"paths", "mounts", "runtime_detect", "inspect_candidates",
+		"image_ensure", "dirs", "secrets", "config_args", "run", "port", "health",
+		"inspect_pid", "metadata", "credentials", "logs"} {
+		b.ReportMetric(float64(stageTotals[name].Nanoseconds())/n/1e6, name+"_ms")
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -28,6 +29,8 @@ import (
 
 var nativeBufIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 var nativeContainerNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+var nativeBufferTokenRe = regexp.MustCompile(`^buf-([0-9]{1,16})$`)
+var nativeCredentialIDRe = regexp.MustCompile(`[^a-zA-Z0-9._-]`)
 
 func (c *supervisorClient) isDefaultRepoSupervisor() bool {
 	if c == nil || c.path == "" {
@@ -50,7 +53,7 @@ func nativeOwnerToken(runtime, context string) string {
 }
 
 func nativeBufferNameToken(bufferID string) string {
-	if m := regexp.MustCompile(`^buf-([0-9]{1,16})$`).FindStringSubmatch(bufferID); m != nil {
+	if m := nativeBufferTokenRe.FindStringSubmatch(bufferID); m != nil {
 		return m[1]
 	}
 	clean := []byte{}
@@ -205,20 +208,46 @@ func asExitError(err error, out **exec.ExitError) bool {
 	return false
 }
 
-func nativeFindRuntime(kind string) string {
-	try := func(name string) string {
-		if p, err := exec.LookPath(name); err == nil {
-			return p
+var (
+	nativeRuntimeLookupMu    sync.Mutex
+	nativeRuntimeLookupCache = map[string]string{}
+)
+
+// nativeLookPathRuntime caches successful PATH lookups keyed by the runtime
+// name and current PATH so repeated ensure/status/reuse calls do not re-walk
+// PATH. Entries are revalidated on every hit and re-resolved on PATH changes,
+// so tests or installed tool changes cannot leave a stale binary cached.
+func nativeLookPathRuntime(name string) string {
+	key := name + "\x00" + os.Getenv("PATH")
+	nativeRuntimeLookupMu.Lock()
+	cached := nativeRuntimeLookupCache[key]
+	nativeRuntimeLookupMu.Unlock()
+	if cached != "" {
+		if fi, err := os.Stat(cached); err == nil && !fi.IsDir() && fi.Mode().Perm()&0o111 != 0 {
+			return cached
 		}
+	}
+	p, err := exec.LookPath(name)
+	if err != nil {
 		return ""
 	}
-	if kind == "docker" || kind == "podman" {
-		return try(kind)
+	nativeRuntimeLookupMu.Lock()
+	if len(nativeRuntimeLookupCache) >= 64 {
+		nativeRuntimeLookupCache = map[string]string{}
 	}
-	if p := try("docker"); p != "" {
+	nativeRuntimeLookupCache[key] = p
+	nativeRuntimeLookupMu.Unlock()
+	return p
+}
+
+func nativeFindRuntime(kind string) string {
+	if kind == "docker" || kind == "podman" {
+		return nativeLookPathRuntime(kind)
+	}
+	if p := nativeLookPathRuntime("docker"); p != "" {
 		return p
 	}
-	return try("podman")
+	return nativeLookPathRuntime("podman")
 }
 
 type nativeInspectResult struct {
@@ -440,14 +469,41 @@ type nativeAuthKey struct {
 	Key           string
 }
 
-func nativeReadHostAuthKeys(path string) []nativeAuthKey {
-	data, ok := nativeReadPrivateLoose(path)
-	if !ok {
-		return nil
-	}
+// nativeParseHostAuthJSON parses host auth.json once for both secret
+// collection (redactor) and API-key credential seeding. Callers no longer read
+// and decode the same file twice on the fresh-create path.
+func nativeParseHostAuthJSON(data []byte, red *nativeCreateRedactor) []nativeAuthKey {
 	var root map[string]any
 	if json.Unmarshal(data, &root) != nil || root == nil {
 		return nil
+	}
+	if red != nil {
+		skip := map[string]bool{
+			"type": true, "id": true, "integrationID": true, "label": true, "providerID": true,
+		}
+		var walk func(any)
+		walk = func(v any) {
+			switch x := v.(type) {
+			case string:
+				if x != "" {
+					red.add(x)
+				}
+			case []any:
+				for _, item := range x {
+					walk(item)
+				}
+			case map[string]any:
+				for k, item := range x {
+					if skip[k] {
+						continue
+					}
+					walk(item)
+				}
+			}
+		}
+		for _, v := range root {
+			walk(v)
+		}
 	}
 	out := []nativeAuthKey{}
 	for id, v := range root {
@@ -464,6 +520,14 @@ func nativeReadHostAuthKeys(path string) []nativeAuthKey {
 	return out
 }
 
+func nativeReadHostAuthKeys(path string) []nativeAuthKey {
+	data, ok := nativeReadPrivateLoose(path)
+	if !ok {
+		return nil
+	}
+	return nativeParseHostAuthJSON(data, nil)
+}
+
 func nativeReadPrivateLoose(path string) ([]byte, bool) {
 	fi, err := os.Lstat(path)
 	if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() || fi.Size() > 1024*1024 {
@@ -475,13 +539,17 @@ func nativeReadPrivateLoose(path string) ([]byte, bool) {
 
 func nativeSeedCredentials(url, password, logPath, authPath string) {
 	keys := nativeReadHostAuthKeys(authPath)
+	nativeSeedCredentialsWithKeys(url, password, logPath, keys)
+}
+
+func nativeSeedCredentialsWithKeys(url, password, logPath string, keys []nativeAuthKey) {
 	if len(keys) == 0 {
 		return
 	}
 	client := &http.Client{Timeout: 5 * time.Second}
 	auth := nativeBasicAuth(password)
 	for _, k := range keys {
-		id := "cred_legacy_" + regexp.MustCompile(`[^a-zA-Z0-9._-]`).ReplaceAllString(k.IntegrationID, "_")
+		id := "cred_legacy_" + nativeCredentialIDRe.ReplaceAllString(k.IntegrationID, "_")
 		body, _ := json.Marshal(map[string]any{
 			"id": id, "integrationID": k.IntegrationID, "label": "API key",
 			"value": map[string]any{"type": "key", "key": k.Key},
@@ -513,9 +581,11 @@ func nativeSeedCredentials(url, password, logPath, authPath string) {
 			msg = "credential seed failed for " + k.IntegrationID
 		}
 		if logPath != "" {
-			if data, ok := nativeReadPrivate(logPath, 16<<20); ok {
-				line := "[trich-opencode] " + msg + "\n"
-				_ = nativeWritePrivate(logPath, append(data, []byte(line)...))
+			// Append the same log line without reading and rewriting the
+			// whole log file (and changing its inode) for every API key.
+			if fi, err := os.Lstat(logPath); err == nil &&
+				nativeCreatePrivateFileOK(fi, true) && fi.Size() <= 16<<20 {
+				nativeCreateAppendLog(logPath, "[trich-opencode] "+msg+"\n")
 			}
 		}
 	}
