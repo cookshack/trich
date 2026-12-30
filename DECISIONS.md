@@ -19,6 +19,21 @@ changes need an entry here before implementation lands.
   plan-directory carve-out, `question` allowed, general subagent denied, and
   `execute.before` refusal for `edit`/`write`/`patch`.
 
+## Shell/compile output follows the tail when at the end (2026-12-31)
+
+- Owner: make the point follow scib output when it is at the end. Non-
+  interactive shell/compile output panes now use the same sticky-bottom follow
+  state as Code transcripts and interactive Shell: while at the end, streamed
+  output moves the pane viewport to the new tail; scrolling up unpins; returning
+  to the end re-pins; command completion keeps the tail visible (footer-aware
+  max scroll via `effectiveTableRowsForPane`). Read-only output has no editable
+  point; follow is pane scroll state, service-side layout updates, no host or
+  protocol changes.
+- Coverage: `logic-go/shell_follow_test.go`
+  (`TestShellOutputFollowsBottomWhenAtEnd`) and extended
+  `host-wayland/tests/192-output-editable.sh` (`first_line > 19000` after full
+  seq output); `TestInteractiveShellFollowsOutputBottom`, `187`,
+  `test-shell-compile.sh`, `211` PASS.
 ## Full shell/compile output spool, PTY stdin and ANSI rendering (2026-12-31)
 
 - Owner: scib/shell output truncation at 64 KiB hid real command output, and

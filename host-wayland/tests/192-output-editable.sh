@@ -117,6 +117,12 @@ if (!has(/^info host_output_footer .* kind=shell state=exit /))
   fail('missing shell footer: ' + JSON.stringify(lines.filter(l => l.includes('host_output_footer')).slice(-4)))
 if (!has(/^info host_modeline surface=output .* mode_key=shell/))
   fail('missing shell output modeline')
+// Sticky tail follow: after full output ends the pane viewport is at the tail.
+const panes = lines.filter(l => l.startsWith('info service_pane '))
+const lastPane = panes[panes.length - 1] || ''
+const firstLine = Number((lastPane.match(/ first_line=(\d+)/) || [])[1] || -1)
+if (!(firstLine > 19000))
+  fail('shell output did not follow tail: last_pane=' + lastPane)
 console.log('  output full spool/PTY stdin/C-q/read-only/ANSI/footer assertions PASS')
 NODE
 [ -s "$OF/out.ppm" ] || { echo "test: 192 missing PPM" >&2; exit 1; }

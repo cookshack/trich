@@ -3413,11 +3413,23 @@ func (s *contextService) syncExternalWrapWidthsForRec(rec *serviceViewRec) {
 	rec.External.setWrapCols(cols)
 }
 
-// syncCodeFollowBottom keeps Code external-stream panes that are pinned to the
-// transcript end at the new bottom as rows arrive or pane geometry changes.
-// Unpinned panes keep their place; a restored or newly shown pane seeds its pin
-// from its actual current scroll position so a reader who was scrolled up stays
-// there. Returns true when any pane scroll changed and layout should rebuild.
+// outputFollowsBottom reports whether an output pane participates in sticky
+// tail following (interactive Shell, and non-interactive shell/compile scib
+// output views when at the end).
+func outputFollowsBottom(rec *serviceViewRec) bool {
+	if rec == nil || rec.Kind != viewKindOutput || rec.Output == nil {
+		return false
+	}
+	return rec.Output.Interactive || isShellRunSurface(rec.Surface) ||
+		isShellRunSurface(rec.Output.Kind)
+}
+
+// syncCodeFollowBottom keeps Code external-stream panes and shell/compile
+// output panes that are pinned to the tail at the new bottom as rows arrive or
+// pane geometry changes. Unpinned panes keep their place; a restored or newly
+// shown pane seeds its pin from its actual current scroll position so a reader
+// who was scrolled up stays there. Returns true when any pane scroll changed
+// and layout should rebuild.
 func (vm *viewManager) syncCodeFollowBottom(core *SliceCore, viewports map[string]*viewPaneViewport) bool {
 	if vm == nil {
 		return false
@@ -3432,8 +3444,7 @@ func (vm *viewManager) syncCodeFollowBottom(core *SliceCore, viewports map[strin
 			continue
 		}
 		follow := (rec.Kind == viewKindExternal && rec.External != nil) ||
-			(rec.Kind == viewKindOutput && rec.Output != nil &&
-				rec.Output.Interactive)
+			outputFollowsBottom(rec)
 		if !follow {
 			continue
 		}

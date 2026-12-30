@@ -324,11 +324,12 @@ if (countNotColor(busyIm, BUSY_DARK, cwdX * scale, fY * scale,
                   (cwdX + cwdW) * scale, (fY + fH) * scale) <= 0)
   fail('busy footer cwd has no visible ink')
 
-// step 6: long output at top hides the content-end footer (not pinned);
-// exit 7 + modeline exit 7, no stale busy bg.
+// step 6: sticky tail follow keeps long streamed output at the content end,
+// where the trailing footer is visible; exit 7 + modeline exit 7, no stale
+// busy bg.
 const fExit7 = footerFor(6, l => / state=exit /.test(l))
-if (!/ running=0 exit_code=7 status=exited error="" footer_visible=0 /.test(fExit7))
-  fail('exit7 top metadata wrong: ' + fExit7)
+if (!/ running=0 exit_code=7 status=exited error="" footer_visible=1 /.test(fExit7))
+  fail('exit7 follow-end metadata wrong: ' + fExit7)
 if (!/ footer_bg=0 footer_icon=cross footer_text="7" /.test(fExit7))
   fail('exit7 footer content wrong: ' + fExit7)
 if (!/ modeline_busy="exit 7" /.test(fExit7))
@@ -348,7 +349,7 @@ if (!/op=shell-run .*"action":"rerun".*"view":"/.test(st(7).reqs.join('\n')))
   fail('rerun request missing')
 const fRerunExit = footerFor(8, l => / state=exit /.test(l) && / exit_code=7 /.test(l))
 if (!/ modeline_busy="exit 7" /.test(fRerunExit) ||
-    !/ footer_visible=0 /.test(fRerunExit))
+    !/ footer_visible=1 /.test(fRerunExit))
   fail('rerun exit7 transition wrong: ' + fRerunExit)
 
 // step 9/10: scrolling to the content end shows the footer after the last

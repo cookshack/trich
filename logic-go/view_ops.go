@@ -2714,8 +2714,7 @@ func (s *contextService) handleViewScroll(req *JsonVal, id any, audit *auditMeta
 	p.ScrollY = y
 	if rec := s.vm.byID[p.View]; rec != nil &&
 		((rec.Kind == viewKindExternal && rec.External != nil) ||
-			(rec.Kind == viewKindOutput && rec.Output != nil &&
-				rec.Output.Interactive)) {
+			outputFollowsBottom(rec)) {
 		p.codeFollowInit = true
 		p.codeFollowBottom = y >= maxScroll
 	}

@@ -13,6 +13,17 @@ Planner remains read-only with no plan-directory write carve-out (edit denied on
 `bin/oc-ensure` image rebuild and a new `trich-code` container to pick up the
 baked plugin.
 
+## Shell/compile output follows the tail when at the end (2026-12-31)
+
+Added sticky tail follow to non-interactive shell/compile output panes (same
+state as Code/interactive Shell): while the pane is at the end, streaming
+output keeps the viewport at the new end; scrolling up unpins and later output
+does not yank it; returning to the end re-pins; completion preserves the tail
+(footer-aware max scroll). Service-only scroll/layout change, no host/protocol
+change. Coverage: `go test . -run TestShellOutputFollowsBottomWhenAtEnd` PASS,
+extended `192-output-editable.sh` tail assertion PASS, `187` and
+`test-shell-compile.sh` PASS.
+
 ## Full shell/compile output spool, PTY stdin and ANSI rendering (2026-12-31)
 
 Owner reported scib output truncating at 64 KiB and asked for full command
