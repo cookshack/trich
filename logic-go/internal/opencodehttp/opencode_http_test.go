@@ -695,3 +695,53 @@ func TestHTTPAdapterModelLimitsBeyondPickerCap(t *testing.T) {
 		}
 	}
 }
+
+func TestHTTPAdapterHistoryPartOrdinalsMatchLiveTypes(t *testing.T) {
+	const token = "ordinal-secret"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if r.Method != "GET" || r.URL.Path != "/api/session/ses_ord/message" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"a_ord","type":"assistant","sessionID":"ses_ord","time":{"created":2},"content":[
+			{"type":"reasoning","text":"thinking zero"},
+			{"type":"text","text":"reply zero"},
+			{"type":"reasoning","text":"thinking one"},
+			{"type":"text","text":"reply one"}
+		]}]}`))
+	}))
+	defer server.Close()
+
+	a, err := newHTTPOpenCodeAdapterWithRawToken(
+		server.URL, "http-ord", token, t.TempDir(), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	events, err := a.collectHistoryEvents("ses_ord")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var textOrdinals, reasonOrdinals []int
+	for _, ev := range events {
+		switch ev.Type {
+		case "session.text.ended":
+			textOrdinals = append(textOrdinals, ocmodel.GetInt(ev.Data, "ordinal"))
+			if ocmodel.GetStr(ev.Data, "assistantMessageID") != "a_ord" {
+				t.Fatalf("text event assistantMessageID = %q", ocmodel.GetStr(ev.Data, "assistantMessageID"))
+			}
+		case "session.reasoning.ended":
+			reasonOrdinals = append(reasonOrdinals, ocmodel.GetInt(ev.Data, "ordinal"))
+		}
+	}
+	if len(textOrdinals) != 2 || textOrdinals[0] != 0 || textOrdinals[1] != 1 {
+		t.Fatalf("history text ordinals = %v want [0 1] (per-type, matching live stream part ids)", textOrdinals)
+	}
+	if len(reasonOrdinals) != 2 || reasonOrdinals[0] != 0 || reasonOrdinals[1] != 1 {
+		t.Fatalf("history reasoning ordinals = %v want [0 1]", reasonOrdinals)
+	}
+}

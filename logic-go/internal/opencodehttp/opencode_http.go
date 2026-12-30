@@ -1021,7 +1021,14 @@ func (a *httpOpenCodeAdapter) collectHistoryEvents(sid string) ([]ocmodel.OpenCo
 			}
 		case "assistant":
 			content, _ := m["content"].([]any)
-			for i, cv := range content {
+			// Live session.text.* / session.reasoning.* events carry an ordinal
+			// per content type (each starts at 0), while content[] interleaves
+			// reasoning, text and tool parts. Count each type separately so
+			// replayed parts use the same ids as live stream parts and a
+			// reattach during an active turn does not duplicate its response.
+			textOrdinal := 0
+			reasoningOrdinal := 0
+			for _, cv := range content {
 				cm, ok := cv.(map[string]any)
 				if !ok {
 					continue
@@ -1030,12 +1037,14 @@ func (a *httpOpenCodeAdapter) collectHistoryEvents(sid string) ([]ocmodel.OpenCo
 				switch ctype {
 				case "text":
 					events = append(events, ocmodel.OpenCodeEvent{Type: "session.text.ended", Created: created, Data: map[string]any{
-						"sessionID": msid, "assistantMessageID": mid, "ordinal": i, "text": ocmodel.GetStr(cm, "text"),
+						"sessionID": msid, "assistantMessageID": mid, "ordinal": textOrdinal, "text": ocmodel.GetStr(cm, "text"),
 					}})
+					textOrdinal++
 				case "reasoning":
 					events = append(events, ocmodel.OpenCodeEvent{Type: "session.reasoning.ended", Created: created, Data: map[string]any{
-						"sessionID": msid, "assistantMessageID": mid, "ordinal": i, "text": ocmodel.GetStr(cm, "text"),
+						"sessionID": msid, "assistantMessageID": mid, "ordinal": reasoningOrdinal, "text": ocmodel.GetStr(cm, "text"),
 					}})
+					reasoningOrdinal++
 				case "tool":
 					tid := ocmodel.GetStr(cm, "id")
 					name := ocmodel.GetStr(cm, "name")

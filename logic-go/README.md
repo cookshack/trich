@@ -1495,7 +1495,12 @@ and compares:
   rows and bottom-follow pin across vertical/horizontal duplicated panes, and a
   restored pending Code view keeps its saved pane scroll until reattach settles;
   `internal/opencodehttp` `TestHTTPAdapterHistoryPagination` covers
-  cursor-paged `/message` history with limit=200, dedupe and terminal page.
+  cursor-paged `/message` history with limit=200, dedupe and terminal page;
+  `TestHTTPAdapterHistoryPartOrdinalsMatchLiveTypes` pins per-type
+  text/reasoning ordinals in replayed history so replaying an active/attached
+  session reuses live `msg:text:0`/`msg:reason:0` part ids instead of
+  appending a duplicate assistant response (`code_history_ordinal_test.go`
+  covers the live+replay merge).
 - Go unit tests `add_tab_test.go`/`area_tabs_test.go`/`tab_close_test.go`:
   removed area-tab op structured unsupported no-ops/malformed/stale/read-only
   no-mutation, single implicit layout record and always no-bar `y:0` geometry,
