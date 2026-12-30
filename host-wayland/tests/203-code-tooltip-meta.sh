@@ -145,7 +145,7 @@ const contentTopY = top + (py + hasChrome) * lineH + mlExtra
 const margin = 0 * scale
 // Code transcript text inset: box inset 2 + role border 3 + inner pad 8.
 const textX0 = margin + px * cell + 21 * scale
-const textX1 = margin + (px + pcols) * cell - 22 * scale
+const textX1 = margin + (px + pcols) * cell
 const metaScale = 0.9
 const dateW = 8 * cell * metaScale
 const rowY = (row) => (contentTopY + (row + 0.5) * lineH) / scale
@@ -169,8 +169,8 @@ const hoverLine = 'pointer-move ' + f(assistantDate) + ' ' + f(rowY(3))
 const x0PxS = Math.round(margin + px * cell)
 const userTextRightS = Math.round(textX1 - scale - (3 + 8) * scale)
 const userTextStartS = userTextRightS - 18 * cell
-const userDragX0 = physX(userTextStartS + 0.2 * cell)
-const userDragX1 = physX(userTextRightS - 0.2 * cell)
+const userDragX0 = physX(userTextStartS + 0.5 * cell)
+const userDragX1 = physX(userTextRightS - 0.5 * cell)
 const statusRowIndexS = 5 + Math.ceil(100 / Math.max(4, pcols - 5))
 const statusModelX0S = Math.round(x0PxS + (textX1 - x0PxS) / 2 - 10 * cell)
 const statusModelX1S = Math.round(statusModelX0S + 20 * cell)
@@ -612,7 +612,7 @@ if (assistantBorderW !== 3 * geom.scale)
        ' want ' + (3 * geom.scale))
 const row0Mid = Math.floor((geom.userRowY0 + geom.userRowY1) / 2)
 let userBorderW = 0
-for (let x = geom.userBorderX0; x < geom.userBorderX1; x++) {
+for (let x = geom.userBorderX0 - 2; x <= geom.userBorderX1 + 2; x++) {
   if (same(at(baseline, x, row0Mid), userAccent)) userBorderW++
 }
 if (userBorderW !== 3 * geom.scale)
