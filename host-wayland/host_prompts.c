@@ -6149,6 +6149,8 @@ static void host_prompt_drafts_fetch(Host *h) {
 
   if (!h || !h->svc)
     return;
+  if (h->opt.role && strcmp(h->opt.role, "read-only") == 0)
+    return;
   id = service_client_next_id(h->svc);
   snprintf(want, sizeof(want), "w%d", id);
   snprintf(line, sizeof(line),

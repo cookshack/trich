@@ -256,6 +256,66 @@ one(step(10).prompts, /kind=code-prompt .*text="beta2" event=edit$/, 'sub prompt
 console.log('  two-buffer independent prompt assertions PASS')
 NODE
 
+# ---- 3b. Cancelling a buffer switch with C-g restores the Code prompt ------
+cat >"$D/cancel-switch.txt" <<'EOS'
+focus ses_main
+key Enter
+text keep-across-switch
+key C-x
+key b
+key C-g
+text !
+buffers open
+key C-g
+text ?
+EOS
+run_host cancel-switch "$D/cancel-switch.txt"
+node - "$D/cancel-switch.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = {}
+let pending = { prompts: [], parks: [], restores: [], panels: [], filters: [] }
+for (const line of lines) {
+  if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_prompt_park ')) pending.parks.push(line)
+  else if (line.startsWith('info host_prompt_restore ')) pending.restores.push(line)
+  else if (line.startsWith('info host_prompt_panel ')) pending.panels.push(line)
+  else if (line.startsWith('info buffers_filter ')) pending.filters.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line, ...pending }
+      pending = { prompts: [], parks: [], restores: [], panels: [], filters: [] }
+    }
+  }
+}
+function fail(m) { console.error('test: 261 cancel-switch ' + m); process.exit(1) }
+function step(n) { if (!steps[n]) fail('missing step ' + n); return steps[n] }
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-6)))
+}
+function none(list, re, desc) {
+  if (list.some(l => re.test(l)))
+    fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
+}
+one(step(3).prompts, /kind=code-prompt .*text="keep-across-switch" event=edit$/, 'prompt edit before switch')
+// C-x b opens Buffers switch prompt and parks Code prompt without cancel.
+one(step(5).filters, /^info buffers_filter event=prompt active=1 .*source=key$/, 'C-x b switch prompt')
+one(step(5).parks, /kind=code-prompt owner=view-1 session=ses_main cursor=18 len=18 reason=switch/, 'C-x b parks prompt')
+none(step(5).prompts, /event=cancel/, 'C-x b did not cancel Code prompt')
+// C-g cancels the switch and returns to Code with the same prompt restored.
+one(step(6).restores, /kind=code-prompt owner=view-1 session=ses_main cursor=18 len=18 reason=focus source=parked/, 'C-g cancel restores Code prompt')
+none(step(6).prompts, /event=cancel/, 'C-g cancel did not cancel Code prompt')
+one(step(7).prompts, /kind=code-prompt .*text="keep-across-switch!" event=edit$/, 'typing resumes after C-x b C-g')
+// Buffers buffer open C-g also restores the parked Code prompt.
+one(step(8).parks, /kind=code-prompt owner=view-1 .*cursor=19 len=19 reason=switch/, 'buffers open parks prompt')
+none(step(8).prompts, /event=cancel/, 'buffers open did not cancel Code prompt')
+one(step(9).restores, /kind=code-prompt owner=view-1 session=ses_main cursor=19 len=19 reason=focus source=parked/, 'buffers C-g restores Code prompt')
+one(step(10).prompts, /kind=code-prompt .*text="keep-across-switch!\?" event=edit$/, 'typing resumes after buffers C-g')
+console.log('  cancelled switch C-g restore assertions PASS')
+NODE
+
 # ---- 4. Explicit cancel does not resurrect parked/new prompt ----------------
 cat >"$D/cancel.txt" <<'EOS'
 focus ses_main

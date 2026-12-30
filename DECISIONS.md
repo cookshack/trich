@@ -1475,6 +1475,10 @@ Short transcripts still float the prompt directly under the content.
   parks the active Code prompt whenever focus moves to a different owner view
   (so keys/global shortcuts in the focused buffer cannot cancel the background
   prompt), and silently restores the focused view's parked prompt on return.
+  Buffer switching (`C-x b` switch-to-buffer and `C-x A-b` / `buffers open`)
+  skips the shortcut pre-cancel for Code prompts, parks through the Buffers
+  builtin open path, and restores on `C-g`/`Escape` cancellation or normal
+  return; other root service shortcuts keep their cancel/replace semantics.
   `host_prompt_open` parks a differing active owner's Code prompt before
   opening the new prompt; same-buffer prompt replacement/pickers keep existing
   clearing/return semantics. Explicit Escape/submit/owner-close remove the
@@ -1489,9 +1493,10 @@ Short transcripts still float the prompt directly under the content.
   chords retain their existing explicit cancel/replace semantics from test 194.
 - `host_prompt_drafts_restore` now falls back to an explicit
   `window-prompt action:list` request when an attach response does not carry
-  `window_prompts` (e.g. startup resize/read-only apply response), fixing the
-  existing restore-draft path in `243-prompt-buffer-owned.sh` without service
-  or contract changes.
+  `window_prompts` (e.g. startup resize/read-only apply response), skipping
+  that request for read-only host roles so the service never sees a denied
+  capability probe, fixing the existing restore-draft path in
+  `243-prompt-buffer-owned.sh` without service or contract changes.
 - Coverage: new `host-wayland/tests/261-code-prompt-switch.sh` (park across
   Buffers/Code Sessions/Code Overview and restore with cursor/text/panel; no
   cancel; open-file/history return keeps attached prompt; two Code buffers keep

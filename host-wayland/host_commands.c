@@ -10639,10 +10639,21 @@ int host_service_shortcut(Host *h, const char *seq) {
   /* Root service shortcuts are global bindings: cancel any active
    * non-describe-key prompt before executing (profiles and the global table
    * already do the same). The matcher above ensures unhandled prefixed keys
-   * (prompt-local C-x u/C-c C-c/...) never cancel or consume universal state. */
-  if (h->host_prompt_active &&
-      strcmp(h->host_prompt_kind, "describe-key") != 0)
-    host_prompt_clear(h, "cancel");
+   * (prompt-local C-x u/C-c C-c/...) never cancel or consume universal state.
+   * Buffer switching (C-x b / C-x A-b) keeps a Code prompt open: the Buffers
+   * switch path parks it by owner view, so cancelling the switch with C-g (or
+   * switching back later) restores it instead of losing it. */
+  {
+    int keep_code_prompt =
+        h->host_prompt_active &&
+        (strcmp(h->host_prompt_kind, "code-prompt") == 0 ||
+         strcmp(h->host_prompt_kind, "code-steer") == 0) &&
+        (strcmp(seq, "C-x b") == 0 || strcmp(seq, "C-x A-b") == 0);
+
+    if (!keep_code_prompt && h->host_prompt_active &&
+        strcmp(h->host_prompt_kind, "describe-key") != 0)
+      host_prompt_clear(h, "cancel");
+  }
   universal_arg = host_universal_take(h, seq);
   if (strcmp(seq, "C-x C-c") == 0 || strcmp(seq, "C-x C-z") == 0) {
     if (h->host_prompt_active &&

@@ -1515,9 +1515,11 @@ M5 host cockpit (M5-T3, pure service client):
   (`host_prompt_restore source=parked`), with independent prompts per Code
   buffer and explicit Escape/submit/owner-close clearing parked/draft state;
   pane/history/overview keys (`C-o`, `C-x B`/`C-x F`, `A-g o`) preserve a
-  focused Code prompt across the switch instead of cancelling it, while other
-  global commands (including `C-h` help chords) keep their existing focused
-  prompt cancel/replace behavior; ordinary prompts render in the
+  focused Code prompt across the switch instead of cancelling it, and
+  `C-x b`/`C-x A-b` Buffers switching parks it so cancelling the switch with
+  `C-g` (or `Escape`) restores the same open Code prompt, while other global
+  commands (including `C-h` help chords) keep their existing focused prompt
+  cancel/replace behavior; ordinary prompts render in the
   top status line with clean visible labels such as `Open directory: ...` —
   no visible `Host prompt [kind]` debug prefix; log-safe `host_status` keeps
   the kind. Inline/nested prompts such as `goto-line` and y/n confirmations

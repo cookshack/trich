@@ -11,8 +11,9 @@ parks that prompt by owner view instead of cancelling it; keys and global
 shortcuts in the focused buffer do not clear it, and returning to the Code
 buffer restores the same prompt panel with text, cursor, kind, session, and
 placeholder, with no Enter needed. `C-o`/history/`A-g o` preserve a focused
-Code prompt across the switch; focused global help chords keep their existing
-cancel/replace behavior. Two Code buffers keep independent prompts, explicit
+Code prompt across the switch; `C-x b`/`C-x A-b` Buffers switching parks it so
+cancelling the switch with `C-g` restores the same open Code prompt; focused
+global help chords keep their existing cancel/replace behavior. Two Code buffers keep independent prompts, explicit
 Escape/submit/owner-close still clears, and active drafts restore after restart via
 the service `window-prompt` draft bridge (attach falls back to listing drafts
 when the initial view response omits them). Window UI only; no service,
