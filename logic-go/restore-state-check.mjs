@@ -4,7 +4,7 @@
 // Covers additive attention cursor persistence/fallback, restored pane scroll
 // clamping, listing filter/marks/worktree validation and pruning, empty
 // question fields [] roundtrip, sanitized permission metadata roundtrip,
-// deterministic external default row selection across restore/reattach,
+// explicit attention-focused row selection persistence across restore/reattach,
 // malformed/escape rejection, no secret/token leaks, and unchanged canonical
 // .state/.frame. Stdlib Node only; accepts the service binary path.
 
@@ -692,14 +692,16 @@ async function main() {
         listing.listing.marks.join(',') === 'alpha.go,beta.txt,notes.txt',
         name + ' restored listing filter/marks mismatch: ' +
         JSON.stringify(listing.listing))
-      // M6-T4 default external row selection stays deterministic.
-      check(ext.rows.length > 0 && ext.cursor.kind === 'row' &&
-        ext.cursor.row === 0 && ext.cursor.row_id === ext.rows[ 0 ].id &&
-        ext.selection.kind === 'row' && ext.selection.row === 0 &&
-        ext.selection.row_id === ext.rows[ 0 ].id,
-        name + ' restored external default row selection mismatch: ' +
+      // Attention focus explicitly selects permission:perm_3 (row 2), so
+      // restore preserves that explicit row selection.
+      check(ext.rows.length > 2 && ext.rows[ 2 ].id === 'permission:perm_3' &&
+        ext.cursor.kind === 'row' && ext.cursor.row === 2 &&
+        ext.cursor.row_id === 'permission:perm_3' &&
+        ext.selection.kind === 'row' && ext.selection.row === 2 &&
+        ext.selection.row_id === 'permission:perm_3',
+        name + ' restored external focused row selection mismatch: ' +
         JSON.stringify({ cursor: ext.cursor, selection: ext.selection,
-          row0: ext.rows[ 0 ] && ext.rows[ 0 ].id }))
+          row2: ext.rows[ 2 ] && ext.rows[ 2 ].id }))
       return { ext, alpha, listing }
     }
 
@@ -1007,22 +1009,24 @@ async function main() {
     }
 
     // -----------------------------------------------------------------------
-    // 7. Restored external default row selection remains deterministic across
-    // async reattach; canonical state/frame unchanged.
+    // 7. Restored explicit attention-focused row selection remains
+    // deterministic across async reattach; canonical state/frame unchanged.
     {
       await withRestore('reattach', restorePath, {
         reattachDelayMs: 30, reattachTimeoutMs: 1000,
       }, async ctx => {
         const { handle, view } = ctx
         const ext0 = findSessionView(view, 'ses_main')
-        const firstRowID = ext0.rows[ 0 ] && ext0.rows[ 0 ].id
+        const focusedRowID = 'permission:perm_3'
 
         check(ext0.external.reattach === 'pending' &&
-          ext0.cursor.row === 0 && ext0.cursor.row_id === firstRowID &&
-          ext0.selection.row_id === firstRowID,
-          'restored pending default row mismatch: ' + JSON.stringify({
+          ext0.rows.length > 2 && ext0.rows[ 2 ].id === focusedRowID &&
+          ext0.cursor.row === 2 && ext0.cursor.row_id === focusedRowID &&
+          ext0.selection.row_id === focusedRowID,
+          'restored pending focused row mismatch: ' + JSON.stringify({
             reattach: ext0.external.reattach, cursor: ext0.cursor,
-            selection: ext0.selection, firstRowID,
+            selection: ext0.selection, focusedRowID,
+            row2: ext0.rows[ 2 ] && ext0.rows[ 2 ].id,
           }))
         const attached = await waitUntil(async () => {
           const rv = await handle.rq('view')
@@ -1037,13 +1041,14 @@ async function main() {
         }, 'reattach attached', 3000, 10)
         const extA = findSessionView(attached.view, 'ses_main')
 
-        check(extA.rows.length > 0 && extA.cursor.kind === 'row' &&
-          extA.cursor.row === 0 && extA.cursor.row_id === firstRowID &&
-          extA.selection.kind === 'row' && extA.selection.row === 0 &&
-          extA.selection.row_id === firstRowID,
-          'restored reattach default row selection changed: ' + JSON.stringify({
-            cursor: extA.cursor, selection: extA.selection, firstRowID,
-            row0: extA.rows[ 0 ] && extA.rows[ 0 ].id,
+        check(extA.rows.length > 2 && extA.rows[ 2 ].id === focusedRowID &&
+          extA.cursor.kind === 'row' && extA.cursor.row === 2 &&
+          extA.cursor.row_id === focusedRowID &&
+          extA.selection.kind === 'row' && extA.selection.row === 2 &&
+          extA.selection.row_id === focusedRowID,
+          'restored reattach focused row selection changed: ' + JSON.stringify({
+            cursor: extA.cursor, selection: extA.selection, focusedRowID,
+            row2: extA.rows[ 2 ] && extA.rows[ 2 ].id,
           }))
         const st = await handle.rq('state')
 
@@ -1057,7 +1062,7 @@ async function main() {
           'reattach lost restored attention cursor: ' + JSON.stringify(next).slice(0, 300))
         assertNoSecrets(JSON.stringify(attached.view) + st.state + st.frame,
           secrets, 'reattach restored view/state')
-        console.log('restore-state-check: PASS restored external default row deterministic across reattach')
+        console.log('restore-state-check: PASS restored external focused row deterministic across reattach')
       })
     }
 
