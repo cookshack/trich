@@ -127,6 +127,15 @@ expect_ok "trich-init help" "$INIT_BIN" --help
 for needle in 'trich-init-input/v1' 'init.json' 'commands:' 'roots:' 'warnings codes: init_missing'; do
   assert_contains "trich-init help documents [$needle]" "$LAST_OUT" "$needle"
 done
+if grep -Eq 'exec[[:space:]]+node|node[[:space:]].*trich-init\.mjs' "$INIT_BIN"; then
+  fail "trich-init wrapper still invokes node"
+fi
+[ -x "$HERE/../logic-go/.build/trich-init" ] || fail "trich-init wrapper did not build/exec Go binary"
+NO_NODE_PATH="$TMP/no-node-path"
+mkdir -p "$NO_NODE_PATH"
+expect_ok "trich-init Go CLI runs without node on PATH" env PATH="$NO_NODE_PATH" "$INIT_BIN" --help
+assert_contains "no-node help usage" "$LAST_OUT" 'usage: trich-init'
+pass "Go CLI wrapper no-node"
 expect_ok "trich-profile-config help" "$CONFIG_BIN" --help
 for needle in 'init.json' 'trich-init-input/v1' 'batched transaction'; do
   assert_contains "profile-config help documents [$needle]" "$LAST_OUT" "$needle"
@@ -342,6 +351,24 @@ if (d.options["core.fontSize"] !== 17 || d.option_meta["core.fontSize"].source !
 if (d.commands.length !== 34 || d.bindings.length !== 41 || d.places.length !== 10) process.exit(2)
 ' || fail "profile-config declarative owner-shape contract"
 pass "owner-shape declarative init.json"
+
+# ---------------------------------------------------------------------------
+# Go CLI matches the Node mjs oracle (JSON + human output, exact bytes)
+# ---------------------------------------------------------------------------
+PARITY_XDG_SHARED="$TMP/parity-oracle-xdg"
+expect_ok "Go CLI owner-shape json" env -u TRICH_NATIVE_PROFILE_DIR HOME="$expr_home" \
+  XDG_CONFIG_HOME="$PARITY_XDG_SHARED" "$INIT_BIN" --profile-dir "$decl_dir" --json
+cp "$LAST_OUT" "$TMP/go-init-owner.json"
+expect_ok "Node oracle owner-shape json" env -u TRICH_NATIVE_PROFILE_DIR HOME="$expr_home" \
+  XDG_CONFIG_HOME="$PARITY_XDG_SHARED" node "$INIT_MOD" --profile-dir "$decl_dir" --json
+cmp -s "$TMP/go-init-owner.json" "$LAST_OUT" || fail "Go trich-init JSON differs from Node oracle"
+expect_ok "Go CLI owner-shape human" env -u TRICH_NATIVE_PROFILE_DIR HOME="$expr_home" \
+  XDG_CONFIG_HOME="$PARITY_XDG_SHARED" "$INIT_BIN" --profile-dir "$decl_dir"
+cp "$LAST_OUT" "$TMP/go-init-owner.txt"
+expect_ok "Node oracle owner-shape human" env -u TRICH_NATIVE_PROFILE_DIR HOME="$expr_home" \
+  XDG_CONFIG_HOME="$PARITY_XDG_SHARED" node "$INIT_MOD" --profile-dir "$decl_dir"
+cmp -s "$TMP/go-init-owner.txt" "$LAST_OUT" || fail "Go trich-init human output differs from Node oracle"
+pass "Go CLI matches Node mjs oracle"
 
 # ---------------------------------------------------------------------------
 # validation, security, bounds failures (safe errors, no secret leaks)

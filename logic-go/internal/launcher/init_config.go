@@ -1,14 +1,19 @@
 package launcher
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"os"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
+	"unicode"
 )
 
 const (
@@ -69,9 +74,7 @@ func configHomeDir(env map[string]string) string {
 	}
 	home := env["HOME"]
 	if home == "" {
-		if h, err := os.UserHomeDir(); err == nil {
-			home = h
-		}
+		home = fallbackHomeDir()
 	}
 	return filepath.Join(home, ".config")
 }
@@ -120,14 +123,24 @@ func globalInitPath(env map[string]string) string {
 	return filepath.Join(configHomeDir(env), "trich", DeclarativeInitFile)
 }
 
+func fallbackHomeDir() string {
+	if h := os.Getenv("HOME"); h != "" {
+		return h
+	}
+	if h, err := os.UserHomeDir(); err == nil && h != "" {
+		return h
+	}
+	if u, err := user.Current(); err == nil && u.HomeDir != "" {
+		return u.HomeDir
+	}
+	return "/home/matt"
+}
+
 func userHome(env map[string]string) string {
 	if h := env["HOME"]; h != "" {
 		return h
 	}
-	if h, err := os.UserHomeDir(); err == nil {
-		return h
-	}
-	return "/home/matt"
+	return fallbackHomeDir()
 }
 
 func lstatOrNil(path string) (os.FileInfo, error) {
@@ -220,7 +233,7 @@ func expandInitPath(raw any, home, kind string) (*expandedInitPath, error) {
 		code = "invalid_root"
 	}
 	s, ok := raw.(string)
-	if !ok || len(s) == 0 || len(s) > maxInitPathLen || hasControl(s) {
+	if !ok || len(s) == 0 || jsStringLength(s) > maxInitPathLen || hasControl(s) {
 		return nil, newInitError(code, "invalid path", 2)
 	}
 	dirIntent := strings.HasSuffix(s, "/") || s == "~" || s == ":" || s == "home:"
@@ -280,12 +293,7 @@ func resolveInitTarget(raw any, home, kind string) (*resolvedInitTarget, error) 
 		if errors.Is(rerr, os.ErrNotExist) || errors.Is(rerr, syscall.ENOTDIR) || errors.Is(rerr, syscall.ENOENT) {
 			missing = true
 		} else {
-			// Missing intermediate components can surface as ENOENT wrapped;
-			// treat only explicit permission/loop errors as unsafe.
-			if errors.Is(rerr, syscall.EACCES) || errors.Is(rerr, syscall.ELOOP) {
-				return nil, newInitError(code, "cannot inspect path", 2)
-			}
-			missing = true
+			return nil, newInitError(code, "cannot inspect path", 2)
 		}
 	} else {
 		resolved = real
@@ -325,7 +333,7 @@ func deriveInitRoot(target *resolvedInitTarget, kind string) (string, error) {
 
 func validateInitCommandName(name any) (string, error) {
 	s, ok := name_val(name)
-	if !ok || len(s) == 0 || len(s) > maxInitNameLen || strings.TrimSpace(s) != s || hasControl(s) {
+	if !ok || len(s) == 0 || jsStringLength(s) > maxInitNameLen || jsTrimSpace(s) != s || hasControl(s) {
 		return "", newInitError("invalid_command", "invalid command name", 2)
 	}
 	return s, nil
@@ -333,7 +341,7 @@ func validateInitCommandName(name any) (string, error) {
 
 func validateInitPlaceName(name any) (string, error) {
 	s, ok := name_val(name)
-	if !ok || len(s) == 0 || len(s) > maxInitNameLen || strings.TrimSpace(s) != s || hasControl(s) {
+	if !ok || len(s) == 0 || jsStringLength(s) > maxInitNameLen || jsTrimSpace(s) != s || hasControl(s) {
 		return "", newInitError("invalid_place", "invalid place name", 2)
 	}
 	return s, nil
@@ -344,8 +352,32 @@ func name_val(v any) (string, bool) {
 	return s, ok
 }
 
+func jsStringLength(s string) int {
+	n := 0
+	for i := 0; i < len(s); {
+		r, size := decodeWTF8Unit(s, i)
+		if r > 0xffff {
+			n += 2
+		} else {
+			n++
+		}
+		i += size
+	}
+	return n
+}
+
+func jsTrimSpace(s string) string {
+	return strings.TrimFunc(s, func(r rune) bool {
+		switch r {
+		case '\t', '\n', '\v', '\f', '\r', '\u00a0', '\u2028', '\u2029', '\ufeff':
+			return true
+		}
+		return unicode.Is(unicode.Zs, r)
+	})
+}
+
 func validateInitOptionName(name string) error {
-	if len(name) == 0 || len(name) > maxInitNameLen || !optionNamePattern.MatchString(name) {
+	if len(name) == 0 || jsStringLength(name) > maxInitNameLen || !optionNamePattern.MatchString(name) {
 		return newInitError("invalid_option_name", "invalid option name", 2)
 	}
 	return nil
@@ -399,7 +431,7 @@ func validateInitBindingSurfaces(value any) ([]string, error) {
 	if len(out) == 0 {
 		return nil, newInitError("invalid_surfaces", "invalid binding surfaces", 2)
 	}
-	sort.Strings(out)
+	sortJSStrings(out)
 	return out, nil
 }
 
@@ -431,13 +463,64 @@ func validateInitKey(key any) (string, error) {
 }
 
 func cloneInitOption(value any) (any, error) {
-	cloned, ok := jsonClone(value, 0, maxInitOptionDepth)
-	if !ok {
+	return cloneInitOptionValue(value, 0)
+}
+
+func cloneInitOptionValue(value any, depth int) (any, error) {
+	switch v := value.(type) {
+	case nil, string, bool:
+		return v, nil
+	case json.Number:
+		f, err := strconv.ParseFloat(string(v), 64)
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return nil, newInitError("invalid_option_value", "option value must be a finite number", 2)
+		}
+		if f == 0 {
+			return json.Number("0"), nil
+		}
+		return v, nil
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return nil, newInitError("invalid_option_value", "option value must be a finite number", 2)
+		}
+		return v, nil
+	case float32:
+		f := float64(v)
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return nil, newInitError("invalid_option_value", "option value must be a finite number", 2)
+		}
+		return v, nil
+	case int, int64, int32, uint64:
+		return v, nil
+	case []any:
+		if maxInitOptionDepth > 0 && depth > maxInitOptionDepth {
+			return nil, newInitError("invalid_option_value", "option value exceeds nesting limit", 2)
+		}
+		out := make([]any, 0, len(v))
+		for _, item := range v {
+			cloned, err := cloneInitOptionValue(item, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, cloned)
+		}
+		return out, nil
+	case map[string]any:
+		if maxInitOptionDepth > 0 && depth > maxInitOptionDepth {
+			return nil, newInitError("invalid_option_value", "option value exceeds nesting limit", 2)
+		}
+		out := make(map[string]any, len(v))
+		for k, val := range v {
+			cloned, err := cloneInitOptionValue(val, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out[k] = cloned
+		}
+		return out, nil
+	default:
 		return nil, newInitError("invalid_option_value", "option value is not JSON-serializable", 2)
 	}
-	// Depth check: jsonClone uses depth > maxDepth; for []/map at depth 0
-	// nested 64 levels are allowed, matching cloneJsonValue(value, ..., maxDepth).
-	return cloned, nil
 }
 
 type initCommand struct {
@@ -647,7 +730,7 @@ func (c *initCollector) finalize(profile, initFile string) *initConfig {
 	for k := range c.options {
 		optKeys = append(optKeys, k)
 	}
-	sort.Strings(optKeys)
+	sortJSStrings(optKeys)
 	for _, k := range optKeys {
 		opts[k] = c.options[k]
 	}
@@ -656,7 +739,7 @@ func (c *initCollector) finalize(profile, initFile string) *initConfig {
 	for k := range c.commands {
 		cmdNames = append(cmdNames, k)
 	}
-	sort.Strings(cmdNames)
+	sortJSStrings(cmdNames)
 	commands := make([]any, 0, len(cmdNames))
 	for _, name := range cmdNames {
 		cmd := c.commands[name]
@@ -679,7 +762,7 @@ func (c *initCollector) finalize(profile, initFile string) *initConfig {
 	for k := range c.bindings {
 		bindingKeys = append(bindingKeys, k)
 	}
-	sort.Strings(bindingKeys)
+	sortJSStrings(bindingKeys)
 	bindings := make([]any, 0, len(bindingKeys))
 	for _, k := range bindingKeys {
 		binding := c.bindings[k]
@@ -698,7 +781,7 @@ func (c *initCollector) finalize(profile, initFile string) *initConfig {
 	for k := range c.places {
 		placeNames = append(placeNames, k)
 	}
-	sort.Strings(placeNames)
+	sortJSStrings(placeNames)
 	places := make([]any, 0, len(placeNames))
 	for _, name := range placeNames {
 		p := c.places[name]
@@ -737,7 +820,7 @@ func (c *initCollector) finalize(profile, initFile string) *initConfig {
 	for r := range rootSet {
 		roots = append(roots, r)
 	}
-	sort.Strings(roots)
+	sortJSStrings(roots)
 
 	warnSet := map[string]bool{}
 	for code := range c.warnings {
@@ -750,7 +833,7 @@ func (c *initCollector) finalize(profile, initFile string) *initConfig {
 	for code := range warnSet {
 		warnings = append(warnings, code)
 	}
-	sort.Strings(warnings)
+	sortJSStrings(warnings)
 
 	explicitRoots := append([]string(nil), c.explicitRootList...)
 	return &initConfig{
@@ -805,7 +888,7 @@ func readDeclarativeSource(file string) (any, error) {
 	if len(data) > maxInitInputBytes {
 		return nil, newInitError("init_file_too_large", "init file exceeds size limit", 2)
 	}
-	parsed, perr := parseJSONUseNumber(data)
+	parsed, perr := parseInitJSON(data)
 	if perr != nil {
 		return nil, newInitError("invalid_init_json", "init file is not valid JSON", 2)
 	}
@@ -882,7 +965,7 @@ func evaluateDeclarative(raw any, profile, initFile, home string) (*initConfig, 
 	for k := range rawOptions {
 		optionKeys = append(optionKeys, k)
 	}
-	sort.Strings(optionKeys)
+	sortJSStrings(optionKeys)
 	if len(optionKeys) > maxInitSectionCount {
 		return nil, newInitError("init_config_too_large", "init config has too many entries", 2)
 	}
@@ -969,7 +1052,7 @@ func loadDeclarativeConfig(profile, initFile, home string) (*initConfig, error) 
 }
 
 func emptyInitResult(profile, initFile string, codes ...string) *initConfig {
-	sort.Strings(codes)
+	sortJSStrings(codes)
 	return &initConfig{
 		Schema: InitSchema, Profile: profile, InitFile: initFile,
 		Options: map[string]any{}, Commands: []any{}, Bindings: []any{},
@@ -1147,7 +1230,7 @@ func mergeInitNamedEntries(base, overlay []any, keyField string) []any {
 	for key := range merged {
 		keys = append(keys, key)
 	}
-	sort.Strings(keys)
+	sortJSStrings(keys)
 	out := make([]any, 0, len(keys))
 	for _, key := range keys {
 		out = append(out, merged[key])
@@ -1170,7 +1253,7 @@ func mergeInitRoots(base, overlay []any) []any {
 	}
 	add(base)
 	add(overlay)
-	sort.Slice(out, func(i, j int) bool { return out[i].(string) < out[j].(string) })
+	sort.SliceStable(out, func(i, j int) bool { return compareJSStrings(out[i].(string), out[j].(string)) < 0 })
 	return out
 }
 
@@ -1245,7 +1328,7 @@ func mergeInitConfigs(globalCfg, profileCfg *initConfig, profile string, initFil
 				roots = append(roots, r)
 			}
 		}
-		sort.Strings(roots)
+		sortJSStrings(roots)
 		out.Roots = roots
 		out.Warnings = append(out.Warnings, profileCfg.Warnings...)
 		out.ExplicitRoots = append(out.ExplicitRoots, profileCfg.ExplicitRoots...)

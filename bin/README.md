@@ -784,10 +784,13 @@ never store tokens or secrets in either opt store.
 ### Declarative profile init config (`init.json`)
 
 `<profile-dir>/init.json` is the canonical profile init format. It is parsed
-as JSON and validated by the Go launcher's declarative loader (mirroring
-`trich-init.mjs` with byte-identical effective config parity tests); **no
-JavaScript is evaluated** and no Node process is spawned in the declarative
-config path. The input schema is
+as JSON and validated by the Go declarative init loader (mirroring
+`trich-init.mjs` with byte-identical config parity tests); **no JavaScript is
+evaluated** and no Node process is spawned in the declarative config path. The
+`bin/trich-init` CLI is a thin POSIX freshness wrapper around the Go command
+built from `logic-go/cmd/trich-init` (`logic-go/.build/trich-init`), sharing
+the launcher's declarative loader; `bin/trich-init.mjs` remains the reference
+oracle for parity tests (it is not invoked by the wrapper). The input schema is
 `trich-init-input/v1`:
 
 ```json
@@ -864,7 +867,10 @@ tests; fixtures/tests use synthetic temp paths. Go launcher tests
 (`internal/launcher`) include JS reference parity for absent, owner-shape (22
 go / 9 bindings / 10 keyed places), and large (200-option) fixtures, plus
 wrapper no-Node/freshness/signal checks and regression coverage that `init.mjs`
-is ignored without Node evaluation. `doctor`, `status`, and `status --json`
+is ignored without Node evaluation. `trich-init` CLI parity/argument/wrapper
+tests live in `internal/launcher/init_cli_test.go`, and
+`bin/trich-init-declarative-check.sh` verifies the wrapper runs without Node
+and matches the Node mjs oracle output. `doctor`, `status`, and `status --json`
 report the effective source and option/state counts and validate
 `code.mounts.extra` from merged global/profile layers even when the profile
 store is absent.

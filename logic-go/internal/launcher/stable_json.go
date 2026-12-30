@@ -9,22 +9,117 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
+
+// compareJSStrings mirrors JavaScript string ordering (`a < b`), which
+// compares UTF-16 code units rather than UTF-8 bytes.
+func jsUTF16Units(s string) []uint16 {
+	units := make([]uint16, 0, len(s))
+	for i := 0; i < len(s); {
+		r, size := decodeWTF8Unit(s, i)
+		i += size
+		if r <= 0xffff {
+			units = append(units, uint16(r))
+		} else {
+			c := uint32(r - 0x10000)
+			units = append(units, uint16(0xd800+(c>>10)), uint16(0xdc00+(c&0x3ff)))
+		}
+	}
+	return units
+}
+
+func compareJSStrings(a, b string) int {
+	ua := jsUTF16Units(a)
+	ub := jsUTF16Units(b)
+	n := len(ua)
+	if len(ub) < n {
+		n = len(ub)
+	}
+	for i := 0; i < n; i++ {
+		if ua[i] < ub[i] {
+			return -1
+		}
+		if ua[i] > ub[i] {
+			return 1
+		}
+	}
+	if len(ua) < len(ub) {
+		return -1
+	}
+	if len(ua) > len(ub) {
+		return 1
+	}
+	return 0
+}
+
+func sortJSStrings(items []string) {
+	sort.SliceStable(items, func(i, j int) bool {
+		return compareJSStrings(items[i], items[j]) < 0
+	})
+}
 
 // jsonString quotes a Go string as JSON without HTML escaping, matching
 // JavaScript JSON.stringify for ordinary values.
 func jsonString(s string) string {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(s); err != nil {
-		return `""`
+	var b strings.Builder
+	b.WriteByte('"')
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c < 0x80 {
+			i++
+			switch c {
+			case '"':
+				b.WriteString(`\"`)
+			case '\\':
+				b.WriteString(`\\`)
+			case '\b':
+				b.WriteString(`\b`)
+			case '\f':
+				b.WriteString(`\f`)
+			case '\n':
+				b.WriteString(`\n`)
+			case '\r':
+				b.WriteString(`\r`)
+			case '\t':
+				b.WriteString(`\t`)
+			default:
+				if c < 0x20 {
+					fmt.Fprintf(&b, `\u%04x`, c)
+				} else {
+					b.WriteByte(c)
+				}
+			}
+			continue
+		}
+		r, size := decodeWTF8Unit(s, i)
+		if r == utf8.RuneError && size == 1 {
+			b.WriteRune(utf8.RuneError)
+			i++
+			continue
+		}
+		if r >= 0xd800 && r <= 0xdfff {
+			fmt.Fprintf(&b, `\u%04x`, r)
+			i += size
+			continue
+		}
+		b.WriteString(s[i : i+size])
+		i += size
 	}
-	b := buf.Bytes()
-	if len(b) > 0 && b[len(b)-1] == '\n' {
-		b = b[:len(b)-1]
+	b.WriteByte('"')
+	return b.String()
+}
+
+// decodeWTF8Unit decodes one UTF-8/WTF-8 unit. WTF-8 encodes an unpaired
+// surrogate code point as its 3-byte UTF-8 form (ED A0..BF 80..BF) so JSON
+// strings with lone \uD800-style escapes preserve the JS string value.
+func decodeWTF8Unit(s string, i int) (rune, int) {
+	if i+2 < len(s) && s[i] == 0xed && s[i+1] >= 0xa0 && s[i+1] <= 0xbf &&
+		s[i+2] >= 0x80 && s[i+2] <= 0xbf {
+		code := 0xd000 | int(s[i]&0x0f)<<12 | int(s[i+1]&0x3f)<<6 | int(s[i+2]&0x3f)
+		return rune(code), 3
 	}
-	return string(b)
+	return utf8.DecodeRuneInString(s[i:])
 }
 
 func jsNumberString(v any) (string, bool) {
@@ -133,7 +228,7 @@ func writeStable(b *strings.Builder, v any) {
 		for k := range x {
 			keys = append(keys, k)
 		}
-		sort.Strings(keys)
+		sortJSStrings(keys)
 		b.WriteByte('{')
 		for i, k := range keys {
 			if i > 0 {

@@ -6,6 +6,7 @@ BIN := .build/trich-service
 NATIVE_BIN := .build/trich
 PROFILE_BIN := .build/trich-profile
 PROFILE_CONFIG_BIN := .build/trich-profile-config
+INIT_BIN := .build/trich-init
 DEV_BIN := .build/trich-dev
 MOUNTS_BIN := .build/trich-mounts
 SESSION_BIN := .build/trich-session
@@ -18,7 +19,7 @@ LDFLAGS := -X trich.BuildKey=v1-$(BUILD_KEY)
 
 all: build
 
-build: $(BIN) $(NATIVE_BIN) $(PROFILE_BIN) $(PROFILE_CONFIG_BIN) $(DEV_BIN) $(MOUNTS_BIN) $(SESSION_BIN)
+build: $(BIN) $(NATIVE_BIN) $(PROFILE_BIN) $(PROFILE_CONFIG_BIN) $(INIT_BIN) $(DEV_BIN) $(MOUNTS_BIN) $(SESSION_BIN)
 
 $(BIN): go.mod Makefile $(NON_TEST_SRC)
 	@mkdir -p .build
@@ -35,6 +36,10 @@ $(PROFILE_BIN): go.mod Makefile $(NON_TEST_SRC)
 $(PROFILE_CONFIG_BIN): go.mod Makefile $(NON_TEST_SRC)
 	@mkdir -p .build
 	cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 $(GO) build -ldflags "$(LDFLAGS)" -o $(PROFILE_CONFIG_BIN) ./cmd/trich-profile-config
+
+$(INIT_BIN): go.mod Makefile $(NON_TEST_SRC)
+	@mkdir -p .build
+	cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 $(GO) build -ldflags "$(LDFLAGS)" -o $(INIT_BIN) ./cmd/trich-init
 
 $(DEV_BIN): go.mod Makefile $(NON_TEST_SRC)
 	@mkdir -p .build

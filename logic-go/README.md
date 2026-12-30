@@ -107,6 +107,14 @@ canonical relative-path fixtures stay unchanged.
   as the parity reference; `session_cli_test.go` covers protocol/output/
   timeout/token-refusal regressions and `bin/trich-session-check.sh` covers the
   live service end-to-end path.
+- `cmd/trich-init/main.go` + `internal/launcher/init_cli.go`/`init_json.go` —
+  Go port of the Node `bin/trich-init.mjs` declarative `init.json` CLI
+  (options, profile/profile-dir/init resolution, input validation/path
+  expansion/roots/warnings/stable JSON/human output/errors/exit codes),
+  built to `.build/trich-init` and exec'd by the POSIX `../bin/trich-init`
+  freshness wrapper with no Node runtime. `../bin/trich-init.mjs` remains the
+  parity oracle; the loader shares the launcher's init/profile-config config
+  implementation.
 - `internal/ocmodel/` — shared opencode adapter model types, errors, constants,
   and small parsing/redaction/URL helpers used by both the service package and
   the HTTP adapter.
