@@ -6,7 +6,7 @@ set -eu
 
 # 236. GAP-14 Bred keymap parity: C-x [ / C-x ] navigate form-feed pages
 # (not view history), C-x h selects the whole buffer; native history moves to
-# C-x B / C-x F, attention next is C-x n (attention prev unbound; hscroll step
+# C-x B / C-x F, attention next is A-g n (attention prev unbound; hscroll step
 # moved to C-x , / C-x .).
 K_DIR="$TMP/keymap14"
 K_WORK="$K_DIR/work"
@@ -80,6 +80,7 @@ key C-x ]
 key C-x h
 key C-x B
 key C-x n
+key A-g n
 key C-x >
 EOF
 set +e
@@ -111,8 +112,13 @@ grep -q 'op=history .*"action":"back"' "$K_DIR/svc-host.out" || {
   exit 1
 }
 grep -q 'op=attention .*"action":"next"' "$K_DIR/svc-host.out" || {
-  echo "test: keymap14 service C-x n did not send attention next" >&2
+  echo "test: keymap14 service A-g n did not send attention next" >&2
   grep 'op=attention' "$K_DIR/svc-host.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_key_empty seq="C-x n" source=key context=service .*reason=no_command$' "$K_DIR/svc-host.out" || {
+  echo "test: keymap14 service C-x n was not unbound" >&2
+  grep -E 'host_key_empty seq="C-x n"|host_shrug seq="C-x n"' "$K_DIR/svc-host.out" >&2 || true
   exit 1
 }
 if grep -q 'op=attention .*"action":"prev"' "$K_DIR/svc-host.out"; then
@@ -124,4 +130,4 @@ fi
 kill -TERM "$SVC_PID" 2>/dev/null || true
 wait "$SVC_PID" 2>/dev/null || true
 SVC_PID=""
-echo "test: PASS 236 keymap14 (Bred C-x [ ] page + C-x h select-all, C-x n attention next, C-x > unbound, native C-x B/F history)"
+echo "test: PASS 236 keymap14 (Bred C-x [ ] page + C-x h select-all, A-g n attention next, C-x n/C-x > unbound, native C-x B/F history)"

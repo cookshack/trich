@@ -1544,7 +1544,8 @@ objects live in `layout` and `domain`:
   adds additive parsing/logs (`service_domain`, `service_attention`,
   `service_session`, listing revision/invalidation/marks, external pending
   question), a window-owned transient prompt (`info host_prompt`), native
-  service-mode keys (`C-x n/d/2/3/o/b/[/]/p/v/i/C-f`, Dir/Code keys),
+  service-mode keys (`A-g n` attention next; `C-x n` unbound;
+  `C-x d/2/3/o/b/[/]/p/v/i/C-f`, Dir/Code keys),
   `attention`/Dir-op/`open-file-new`/`code-answer`/`code-cancel-question`
   script commands, and Dir row pointer selection; `m5/` contains
   the M5 fixture/perf/gate/workflow and blockers.

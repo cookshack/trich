@@ -3,6 +3,25 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Attention next moves to A-g n (2026-12-30)
+
+- Owner direction: move the Attention Next keybinding from `C-x n` to
+  `A-g n`, leaving `C-x n` unbound. This is an explicit owner-requested
+  exception to the 2026-12-24 "no new default `A-g` bindings" rule; existing
+  core `A-g d`/`A-g e`/`A-g h`/`A-g l` and the earlier `A-g o` exception stay.
+- Window-host keymap/registry and documentation only: `host_global_keys` now
+  classifies `A-g n` as a late global table binding for `attention next`;
+  `host_service_shortcut_handles()`/`host_service_shortcut()` no longer claim
+  `C-x n`; the registry entry's primary key is `A-g n`. Global routing keeps
+  Code prompts open, cancels non-Code prompts before dispatch, works from
+  special views/Code Overview, and profile bindings for `A-g n` still win.
+  No service/protocol/state changes.
+- Coverage updated in `host-wayland/tests/050-m5.sh`,
+  `061-m6-code.sh`, `062-m6-session-attention.sh`,
+  `194-global-keys-everywhere.sh`, `218-describe-bindings.sh`, and
+  `236-keymap14.sh` (A-g n sends next; C-x n/C-x > send no attention request;
+  describe bindings lists A-g n and no C-x n).
+
 ## Code under-bar status model label is clickable (2026-12-30)
 
 - Owner direction: the bottom model name in Code buffers (the under-bar status

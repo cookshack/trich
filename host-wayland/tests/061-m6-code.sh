@@ -4,7 +4,7 @@ set -eu
 . "$(dirname "$0")/lib.sh"
 
 # 8. M6-T2 host new Code session UX: window-owned `code-new` transient prompt
-#    via Code-buffer `N` (and remapped `C-x n` attention next), script `code-new [title...]`, empty-title
+#    via Code-buffer `N` (and remapped `A-g n` attention next), script `code-new [title...]`, empty-title
 #    service default, cancel no-request, service `code-session` create with
 #    window audit/base_seq, focused/rendered new Code view + title + domain
 #    session, optional code-prompt on the new session, unchanged workspace and
@@ -84,7 +84,7 @@ key Enter
 key Enter
 text prompt new session
 key Enter
-key C-x n
+key A-g n
 open-dir .
 command run new code session
 EOF
@@ -280,9 +280,9 @@ req(18, /op=code-prompt .*"session":"ses_created_5","text":"prompt new session"/
 stepLine(18, /response_ok=1 .*active_kind=external-stream active_title="Code: Key Session"/)
 req(19, /op=attention .*fields="action":"next"/)
 if (step(19).prompts.some(p => /kind=code-new /.test(p)))
-  fail('C-x n attention next still opened code-new')
+  fail('A-g n attention next still opened code-new')
 if (step(19).reqs.some(r => /op=code-session /.test(r)))
-  fail('C-x n attention next sent code-session request')
+  fail('A-g n attention next sent code-session request')
 if (step(21).prompts.some(p => /kind=code-new /.test(p)))
   fail('new code session command opened prompt outside Code buffer')
 if (step(21).reqs.some(r => /op=code-session /.test(r)))
@@ -358,7 +358,7 @@ grep -q '"adapter":"fake-opencode"' "$M6N_DIR/quit.out" || {
   cat "$M6N_DIR/quit.out" >&2 || true
   exit 1
 }
-echo "test: PASS M6 code-new host prompt/key-N/script/default/cancel/focus/domain/code-prompt/remapped-C-x-n-attention/PPM under Weston"
+echo "test: PASS M6 code-new host prompt/key-N/script/default/cancel/focus/domain/code-prompt/remapped-A-g-n-attention/PPM under Weston"
 
 
 # 9. M6-T14 host question answer prompt, full question field parsing, and

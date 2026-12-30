@@ -76,10 +76,10 @@ cat >"$M5_DIR/script-a.txt" <<'EOF'
 attention list
 attention focus perm_sub
 attention focus perm_1
-key C-x n
-key C-x n
-key C-x n
-key C-x n
+key A-g n
+key A-g n
+key A-g n
+key A-g n
 attention prev
 attention focus question
 focus ses_main
@@ -131,9 +131,9 @@ grep -q 'script_step .*command=attention focus perm_sub .*active_title="Task: sc
   grep 'script_step ' "$M5_DIR/m5a.out" >&2 || true
   exit 1
 }
-grep -q 'script_step .*command=key C-x n .*active_title="Task: scan tests (explore agent)"' "$M5_DIR/m5a.out" || {
-  echo "test: M5 C-x n attention next did not focus subagent view" >&2
-  grep 'script_step .*command=key C-x n ' "$M5_DIR/m5a.out" >&2 || true
+grep -q 'script_step .*command=key A-g n .*active_title="Task: scan tests (explore agent)"' "$M5_DIR/m5a.out" || {
+  echo "test: M5 A-g n attention next did not focus subagent view" >&2
+  grep 'script_step .*command=key A-g n ' "$M5_DIR/m5a.out" >&2 || true
   exit 1
 }
 grep -q 'script_step .*command=attention prev .*active_title="Code: Fix parser"' "$M5_DIR/m5a.out" || {

@@ -965,7 +965,7 @@ must "$H_OUT" '^info host_prompt active=1 kind=code-prompt .*event=cancel$' "Cod
 must_not "$H_OUT" 'host_key_empty seq="C-h t"' "Code prompt profile C-h t not key_empty"
 count_is "$H_OUT" '^info host_exit reason=key seq="C-x C-c"$' 1 "Code prompt profile C-h t exit"
 
-# C-x root service shortcuts routed globally from an active Code prompt.
+# A-g table bindings routed globally from an active Code prompt.
 cp_shortcut() {
   name=$1
   label=$2
@@ -993,8 +993,8 @@ must "$H_OUT" '^info buffers_filter event=prompt active=1 .*source=key$' "Code p
 cp_shortcut a "C-x a" C-x a
 must "$H_OUT" '^info attention_buffer_open ok=1 active=1 .* source=key$' "Code prompt C-x a attention buffer"
 
-cp_shortcut n "C-x n" C-x n
-must "$H_OUT" '^info window_request .* op=attention .*"action":"next"' "Code prompt C-x n attention next"
+cp_shortcut n "A-g n" A-g n
+must "$H_OUT" '^info window_request .* op=attention .*"action":"next"' "Code prompt A-g n attention next"
 
 cp_shortcut vc-status "C-x v v" C-x v v
 must "$H_OUT" '^info host_command kind=execute command="vc status" source=key context=service ' "Code prompt C-x v v VC status"
