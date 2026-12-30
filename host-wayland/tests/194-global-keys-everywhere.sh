@@ -8,7 +8,7 @@ set -eu
 #   - C-x C-c / C-x C-z normal safe quit handling from About/special/core and
 #     clean/dirty/busy prompts via host_quit_request_event source/keyseq;
 #   - global key matrix (C-x C-s, C-x C-f, C-x k, C-x C-b, C-x A-b, C-x C-j,
-#     C-o, C-h k/a/C-a/c/b/s/u, A-x/M-x, A-$, profile bindings, pending
+#     C-o, C-h k/a/C-a/c/b/s/u, A-x/A-x, A-$, profile bindings, pending
 #     prefix display/cancel and unbound C-x z key_empty/shrug) across host
 #     special/utility/overlay/prompt/context-menu/core surfaces;
 #   - preserved local keys (About q/n/p/scroll, Options edit, prompt text,
@@ -458,7 +458,7 @@ key C-x C-s
 key A-$
 key A-x
 key Escape
-key M-x
+key A-x
 key Escape
 key C-x C-f
 key Escape
@@ -497,8 +497,8 @@ for surf in about options buffers man vc messages describe describe_cmd \
   esac
   must "$H_OUT" '^info host_command kind=execute command="save" source=key context=service ' "matrix $surf C-x C-s handled"
   must "$H_OUT" '^info host_command kind=execute command="spell check word at point" source=key ' "matrix $surf A-\$ handled"
-  count_is "$H_OUT" '^info host_prompt active=1 kind=execute .* event=open$' 2 "matrix $surf A-x/M-x execute prompts"
-  count_is "$H_OUT" '^info host_prompt active=1 kind=execute .* event=cancel$' 2 "matrix $surf A-x/M-x cancels"
+  count_is "$H_OUT" '^info host_prompt active=1 kind=execute .* event=open$' 2 "matrix $surf A-x/A-x execute prompts"
+  count_is "$H_OUT" '^info host_prompt active=1 kind=execute .* event=cancel$' 2 "matrix $surf A-x/A-x cancels"
   must "$H_OUT" '^info host_prompt active=1 kind=open-file .* event=open$' "matrix $surf C-x C-f prompt"
   must "$H_OUT" '^info host_prompt active=1 kind=open-file .* event=cancel$' "matrix $surf C-x C-f cancel"
   must "$H_OUT" '^info host_prompt active=1 kind=describe-key .* event=open$' "matrix $surf C-h k prompt"
@@ -699,7 +699,7 @@ key C-x C-s
 key A-$
 key A-x
 key Escape
-key M-x
+key A-x
 key Escape
 key C-h k
 key Escape
@@ -715,7 +715,7 @@ run_core core-about-matrix "$GK_ROOT/core-about-matrix.txt" "core matrix"
 must "$H_OUT" '^info about_status active=1 ' "core About matrix active"
 must "$H_OUT" '^info host_command kind=execute command="save" source=key context=core ' "core About C-x C-s structured"
 must "$H_OUT" '^info host_command kind=execute command="spell check word at point" source=key context=core ' "core About A-\$ structured"
-count_is "$H_OUT" '^info host_prompt active=1 kind=execute .* event=open$' 2 "core About A-x/M-x prompts"
+count_is "$H_OUT" '^info host_prompt active=1 kind=execute .* event=open$' 2 "core About A-x/A-x prompts"
 must "$H_OUT" '^info host_prompt active=1 kind=describe-key .*event=open$' "core About C-h k prompt"
 must "$H_OUT" '^info host_prompt active=1 kind=describe-command .*event=open$' "core About C-h c prompt"
 must "$H_OUT" '^info host_key_empty seq="C-x z" source=key context=core ' "core About C-x z key_empty"
@@ -730,7 +730,7 @@ key C-x C-s
 key A-$
 key A-x
 key Escape
-key M-x
+key A-x
 key Escape
 key C-h k
 key Escape

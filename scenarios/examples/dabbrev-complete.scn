@@ -1,6 +1,6 @@
 (scenario "dabbrev-complete"
   (version 0)
-  (description "A-/ complete: nearest-before candidate, cycling/skip duplicates, exhaustion no mutation, word empty, other buffer, undo/mark/dirty, M-/ redo")
+  (description "A-/ complete: nearest-before candidate, cycling/skip duplicates, exhaustion no mutation, word empty, other buffer, undo/mark/dirty, C-x C-r redo")
   (fixture file "a.txt" "foobar foo foobaz\nfoo\n")
   (fixture file "b.txt" "prefOne pref\n")
   (fixture file "c.txt" "pref\n")
@@ -31,7 +31,7 @@
     (open "edit.txt")
     (type "x")
     (key "C-x u")
-    (key "M-/")
+    (key "C-x C-r")
     (save "edit.txt")
   )
   (expect

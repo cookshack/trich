@@ -20,7 +20,7 @@ line-delimited JSON stdio protocol over the same core/event/state path.
   per-code-point overwrite, EOL/CRLF insert fallback, selection/newline/paste
   parity matching Go), and local dabbrev
   completion (`A-/`, bounded/scoped/cycling with
-  `word empty`/`That's all` echo; `M-/` remains redo) plus resolved command,
+  `word empty`/`That's all` echo; `C-x C-r` remains redo) plus resolved command,
   effect, and diff records for traces; todo 134 clears stale prior echo after
   key/type/command/save events unless the handler explicitly sets/reasserts a
   new echo (one `echo` diff), matching Go `logic-go/core.go` transient input
@@ -177,12 +177,12 @@ are written before events; expectations are `buffer contains/equals` and
 `file exists/contains/equals` against the real workspace files.
 
 Keys include `C-f`/`C-b`/Left/Right character motion and
-`A-b`/`M-b`/`A-f`/`M-f` word motion, `A-<`/`A->`/`M-<`/`M->`/`Home`/`End`,
+`A-b`/`A-b`/`A-f`/`A-f` word motion, `A-<`/`A->`/`A-<`/`A->`/`Home`/`End`,
 `Backspace`/`BS`, `Delete`/`C-d`, `Enter`, `Tab`, `C-x C-s` save,
 `C-x C-f` prompt open, `C-s` incremental search, `C-x u`/`C-/`/`C-z` undo,
-`C-x C-r`/`C-x r`/`M-/` redo, `C-g` cancel, `C-space`/`C-@`/`M-@` toggle
-mark, `A-w`/`M-w` copy, `C-w` cut region, `C-k` cut line with kill-ring
-coalescing, `C-y` yank, `A-y`/`M-y` yank roll, `C-x C-x` mark exchange,
+`C-x C-r`/`C-x r` redo, `C-g` cancel, `C-space`/`C-@` toggle
+mark, `A-w`/`A-w` copy, `C-w` cut region, `C-k` cut line with kill-ring
+coalescing, `C-y` yank, `A-y`/`A-y` yank roll, `C-x C-x` mark exchange,
 `A-d`/`A-Delete` delete next word, `A-Backspace`/`A-BS` delete previous word,
 `A-c`/`A-l`/`A-u` case word, `A-t` transpose words, `C-x t` transpose chars,
 and literal single-character insertion. The `set-point` command takes

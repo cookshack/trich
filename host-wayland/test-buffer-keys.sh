@@ -1,5 +1,5 @@
 #!/bin/sh
-# Host buffer start/end keys (A-< / A-> plus M-< / M-> / Home / End) and
+# Host buffer start/end keys (A-< / A-> plus A-< / A-> / Home / End) and
 # commands across editable, Dir, Code (windowed + legacy) and bare core mode.
 set -eu
 
@@ -262,8 +262,8 @@ key A->
 key A-<
 key End
 key Home
-key M->
-key M-<
+key A->
+key A-<
 command run buffer end
 command run buffer start
 EOF
@@ -356,13 +356,13 @@ checkEnd(2, /event=\["key","A->"\]/, 'key A->')
 checkStart(3, /event=\["key","A-<"\]/, 'key A-<')
 checkEnd(4, /event=\["key","End"\]/, 'key End')
 checkStart(5, /event=\["key","Home"\]/, 'key Home')
-checkEnd(6, /event=\["key","M->"\]/, 'key M->')
-checkStart(7, /event=\["key","M-<"\]/, 'key M-<')
+checkEnd(6, /event=\["key","A->"\]/, 'key A->')
+checkStart(7, /event=\["key","A-<"\]/, 'key A-<')
 checkEnd(8, /event=\["command","buffer end"\]/, 'command buffer end')
 any(step(8).commands, /command="buffer end" source=direct context=service ok=1/, 'buffer end command log')
 checkStart(9, /event=\["command","buffer start"\]/, 'command buffer start')
 any(step(9).commands, /command="buffer start" source=direct context=service ok=1/, 'buffer start command log')
-console.log('  bufkeys editable A->/A-</End/Home/M->/M-< + commands PASS')
+console.log('  bufkeys editable A->/A-</End/Home/A->/A-< + commands PASS')
 NODE
 
 # ---- Dir (windowed): large move op, service cursor/scroll at edges, overlay cmds
@@ -589,8 +589,8 @@ key A->
 key A-<
 key End
 key Home
-key M->
-key M-<
+key A->
+key A-<
 command open buffer end
 command submit
 command open buffer start
@@ -662,8 +662,8 @@ checkEdge(1, true, 'key A->')
 checkEdge(2, false, 'key A-<')
 checkEdge(3, true, 'key End')
 checkEdge(4, false, 'key Home')
-checkEdge(5, true, 'key M->')
-checkEdge(6, false, 'key M-<')
+checkEdge(5, true, 'key A->')
+checkEdge(6, false, 'key A-<')
 any(step(7).overlays, /execute_overlay active=1 kind=execute needle="buffer end" count=1 selection=0 command="buffer end" results="buffer end"/, 'buffer end overlay')
 any(step(8).commands, /command="buffer end" source=prompt context=service ok=1/, 'buffer end overlay command')
 checkEdge(8, true, 'overlay buffer end')
@@ -760,7 +760,7 @@ XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-bufkeys \
   --send-key A-x --send-key b --send-key u --send-key f --send-key f \
   --send-key e --send-key r --send-key Space --send-key s --send-key t \
   --send-key a --send-key r --send-key t --send-key Enter \
-  --send-key End --send-key 'M-<' --send-key 'M->' --send-key Home \
+  --send-key End --send-key 'A-<' --send-key 'A->' --send-key Home \
   >"$TMP/core.out" 2>"$TMP/core.err"
 rc=$?
 set -e

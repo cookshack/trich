@@ -82,7 +82,7 @@ func outputEventUndoRedo(ev SliceEvent) bool {
 		return false
 	}
 	switch ev.S1 {
-	case "C-/", "C-z", "M-/", "C-x u", "C-x C-r", "C-x r":
+	case "C-/", "C-z", "C-x u", "C-x C-r", "C-x r":
 		return true
 	}
 	return false

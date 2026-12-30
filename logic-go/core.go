@@ -1892,7 +1892,7 @@ func coalesceResultDiffs(res *SliceResult) {
 }
 
 /* ------------------------------------------------------------------------- */
-/* Query-replace (A-% / M-%) */
+/* Query-replace (A-%) */
 
 func queryReplacePromptSet(core *SliceCore, kind, text string, cursor int, res *SliceResult) {
 	wasActive := core.PromptActive
@@ -2564,25 +2564,25 @@ func normalKeyBound(seq string, toks []string) bool {
 		return false
 	}
 	switch toks[0] {
-	case "A->", "M->", "End", "A-<", "M-<", "Home",
-		"A-,", "M-,", "A-.", "M-.",
+	case "A->", "End", "A-<", "Home",
+		"A-,", "A-.",
 		"C-f", "C-b", "Right", "ArrowRight", "Left", "ArrowLeft",
-		"A-f", "M-f", "A-b", "M-b",
-		"A-d", "M-d", "A-Delete", "M-Delete",
-		"A-Backspace", "M-Backspace", "A-BS", "M-BS",
-		"A-c", "M-c", "A-l", "M-l", "A-u", "M-u", "A-t", "M-t",
-		"A-=", "M-=", "A-z", "M-z",
+		"A-f", "A-b",
+		"A-d", "A-Delete",
+		"A-Backspace", "A-BS",
+		"A-c", "A-l", "A-u", "A-t",
+		"A-=", "A-z",
 		"C-A-a", "C-A-e",
 		"C-n", "C-p", "C-a", "C-e", "C-k",
 		"Down", "ArrowDown", "Up", "ArrowUp",
-		"A-w", "M-w", "C-w", "C-y", "A-y", "M-y",
+		"A-w", "C-w", "C-y", "A-y",
 		"C-d", "Delete", "Backspace", "BS",
 		"Enter", "RET", "Return", "C-m",
-		"Tab", "C-i", "A-%", "M-%",
+		"Tab", "C-i", "A-%",
 		"C-s", "C-r",
-		"C-space", "C-@", "M-@", "C-/", "C-z", "A-/", "M-/",
+		"C-space", "C-@", "C-/", "C-z", "A-/",
 		"C-g", "Escape", "Esc",
-		"C-j", "A-j", "M-j":
+		"C-j", "A-j":
 		return true
 	}
 	return isPrintableKey(toks[0])
@@ -2751,7 +2751,7 @@ func handleKey(core *SliceCore, seq string, u int, res *SliceResult) bool {
 func handleKeyNormal(core *SliceCore, seq string, toks []string, u int, res *SliceResult) bool {
 	count := normalizeUniversalArg(u)
 	preserveKillLine := len(toks) == 1 && toks[0] == "C-k"
-	preserveYank := len(toks) == 1 && (toks[0] == "A-y" || toks[0] == "M-y")
+	preserveYank := len(toks) == 1 && toks[0] == "A-y"
 	preserveComplete := len(toks) == 1 && toks[0] == "A-/"
 	core.resetEditChainPreserve(preserveKillLine, preserveYank)
 	if !preserveComplete {
@@ -2825,7 +2825,7 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, u int, res *Sli
 	}
 	if len(toks) == 1 {
 		t := toks[0]
-		if t == "A->" || t == "M->" || t == "End" {
+		if t == "A->" || t == "End" {
 			if !requireBuffer(core, res) {
 				return false
 			}
@@ -2833,7 +2833,7 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, u int, res *Sli
 			moveTo(core, len(curBuf(core).Text), res)
 			return true
 		}
-		if t == "A-<" || t == "M-<" || t == "Home" {
+		if t == "A-<" || t == "Home" {
 			if !requireBuffer(core, res) {
 				return false
 			}
@@ -2841,7 +2841,7 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, u int, res *Sli
 			moveTo(core, 0, res)
 			return true
 		}
-		if t == "A-," || t == "M-," {
+		if t == "A-," {
 			if !requireBuffer(core, res) {
 				return false
 			}
@@ -2851,7 +2851,7 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, u int, res *Sli
 			// command a safe no-op here for direct socket/scenario clients.
 			return true
 		}
-		if t == "A-." || t == "M-." {
+		if t == "A-." {
 			if !requireBuffer(core, res) {
 				return false
 			}
@@ -2884,7 +2884,7 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, u int, res *Sli
 			moveTo(core, pos, res)
 			return true
 		}
-		if t == "A-f" || t == "M-f" {
+		if t == "A-f" {
 			if !requireBuffer(core, res) {
 				return false
 			}
@@ -2901,7 +2901,7 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, u int, res *Sli
 			moveTo(core, pos, res)
 			return true
 		}
-		if t == "A-b" || t == "M-b" {
+		if t == "A-b" {
 			if !requireBuffer(core, res) {
 				return false
 			}
@@ -2918,49 +2918,49 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, u int, res *Sli
 			moveTo(core, pos, res)
 			return true
 		}
-		if t == "A-d" || t == "M-d" || t == "A-Delete" || t == "M-Delete" {
+		if t == "A-d" || t == "A-Delete" {
 			if !requireBuffer(core, res) {
 				return false
 			}
 			setCommand(res, "delete next word")
 			return deleteWordCore(core, true, count, res)
 		}
-		if t == "A-Backspace" || t == "M-Backspace" || t == "A-BS" || t == "M-BS" {
+		if t == "A-Backspace" || t == "A-BS" {
 			if !requireBuffer(core, res) {
 				return false
 			}
 			setCommand(res, "delete previous word")
 			return deleteWordCore(core, false, count, res)
 		}
-		if t == "A-c" || t == "M-c" {
+		if t == "A-c" {
 			if !requireBuffer(core, res) {
 				return false
 			}
 			setCommand(res, "capitalize word")
 			return caseWordCore(core, editCaseCapitalize, res)
 		}
-		if t == "A-l" || t == "M-l" {
+		if t == "A-l" {
 			if !requireBuffer(core, res) {
 				return false
 			}
 			setCommand(res, "lowercase word")
 			return caseWordCore(core, editCaseLower, res)
 		}
-		if t == "A-u" || t == "M-u" {
+		if t == "A-u" {
 			if !requireBuffer(core, res) {
 				return false
 			}
 			setCommand(res, "uppercase word")
 			return caseWordCore(core, editCaseUpper, res)
 		}
-		if t == "A-t" || t == "M-t" {
+		if t == "A-t" {
 			if !requireBuffer(core, res) {
 				return false
 			}
 			setCommand(res, "transpose words")
 			return transposeWordsCore(core, res)
 		}
-		if t == "A-=" || t == "M-=" {
+		if t == "A-=" {
 			if !requireBuffer(core, res) {
 				return false
 			}
@@ -3019,7 +3019,7 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, u int, res *Sli
 			}
 			return killLineCore(core, res)
 		}
-		if t == "A-w" || t == "M-w" {
+		if t == "A-w" {
 			if !requireBuffer(core, res) {
 				return false
 			}
@@ -3039,7 +3039,7 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, u int, res *Sli
 			}
 			return yankCore(core, res)
 		}
-		if t == "A-y" || t == "M-y" {
+		if t == "A-y" {
 			if !requireBuffer(core, res) {
 				return false
 			}
@@ -3075,7 +3075,7 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, u int, res *Sli
 			setCommand(res, "indent region")
 			return editIndentCore(core, res, "indent region", nil)
 		}
-		if t == "A-%" || t == "M-%" {
+		if t == "A-%" {
 			if !requireBuffer(core, res) {
 				return false
 			}
@@ -3103,7 +3103,7 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, u int, res *Sli
 			toggleOverwriteCore(core, res)
 			return true
 		}
-		if t == "C-space" || t == "C-@" || t == "M-@" {
+		if t == "C-space" || t == "C-@" {
 			if !requireBuffer(core, res) {
 				return false
 			}
@@ -3128,14 +3128,6 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, u int, res *Sli
 				return false
 			}
 			return completeCore(core, res)
-		}
-		if t == "M-/" {
-			if !requireBuffer(core, res) {
-				return false
-			}
-			setCommand(res, "redo")
-			undoOrRedo(core, true, res)
-			return true
 		}
 		if t == "C-g" || t == "Escape" || t == "Esc" {
 			setCommand(res, "keyboard-quit")

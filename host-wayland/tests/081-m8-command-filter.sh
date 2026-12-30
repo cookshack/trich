@@ -3,7 +3,7 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# M8-T18 focused-surface/mode command filtering for A-x/M-x execute overlay.
+# M8-T18 focused-surface/mode command filtering for A-x/A-x execute overlay.
 # Editable/Dir/Code/global/core command lists, counts/results/selection and
 # execution context checks, with M7-T14 matching/history/rank behavior intact.
 M8T18_DIR="$TMP/m8t18"
@@ -584,5 +584,5 @@ for (const name of [ 'dir refresh', 'dir sort name', 'dir filter', 'code prompt'
 console.log('  m8t18 core mode overlay assertions PASS')
 NODE
 check_ppm_ink "$M8T18C_DIR/core-overlay.ppm" 800 400 100
-echo "test: PASS M8-T18 focused-surface A-x/M-x command filtering editable/Dir/Code/global/core"
+echo "test: PASS M8-T18 focused-surface A-x/A-x command filtering editable/Dir/Code/global/core"
 

@@ -194,12 +194,12 @@ int host_shell_key(Host *h, const ServiceViewEntry *e, const char *tok) {
     return 1;
   }
   if (strcmp(tok, "Up") == 0 || strcmp(tok, "ArrowUp") == 0 ||
-      strcmp(tok, "A-p") == 0 || strcmp(tok, "M-p") == 0) {
+      strcmp(tok, "A-p") == 0) {
     (void)host_shell_input(h, "history", "previous", NULL, source);
     return 1;
   }
   if (strcmp(tok, "Down") == 0 || strcmp(tok, "ArrowDown") == 0 ||
-      strcmp(tok, "A-n") == 0 || strcmp(tok, "M-n") == 0) {
+      strcmp(tok, "A-n") == 0) {
     (void)host_shell_input(h, "history", "next", NULL, source);
     return 1;
   }

@@ -3,8 +3,8 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# 233. Code question custom input shared-editor bindings (word motion M-f/
-# M-b, C-a/C-e, C-k/C-y etc.) and cancelled-question transcript record:
+# 233. Code question custom input shared-editor bindings (word motion A-f/
+# A-b, C-a/C-e, C-k/C-y etc.) and cancelled-question transcript record:
 # Esc unfocuses custom, second Esc cancels pending question; service cancel
 # leaves a disabled record block "▣ Questions (cancelled)" with fields and
 # no further requests; PPM/log/token evidence.
@@ -83,7 +83,7 @@ focus ses_q
 click active 3 1
 text hello world
 key C-a
-key M-f
+key A-f
 key C-e
 text  end
 key C-a
@@ -127,9 +127,9 @@ function none(list, re, desc) {
 for (let n = 1; n <= 14; n++)
   if (!/response_ok=1 /.test(step(n).line))
     fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
-// Custom input uses shared editor: M-f moves point past "hello", then C-e end.
-one(step(5).questions, /action=edit .* field=0 key=M-f .* cursor=5 source=key ok=1$/, 'M-f word forward')
-one(step(5).questions, /action=edit .* field=0 key=M-f .* len=11 /, 'M-f preserved text')
+// Custom input uses shared editor: A-f moves point past "hello", then C-e end.
+one(step(5).questions, /action=edit .* field=0 key=A-f .* cursor=5 source=key ok=1$/, 'A-f word forward')
+one(step(5).questions, /action=edit .* field=0 key=A-f .* len=11 /, 'A-f preserved text')
 one(step(6).questions, /action=edit .* field=0 key=C-e .* cursor=11 source=key ok=1$/, 'C-e line end')
 // C-a + C-k kills line into editor kill ring; C-y yanks it back.
 one(step(9).questions, /action=edit .* field=0 key=C-k .* len=0 cursor=0 source=key ok=1$/, 'C-k kill line')

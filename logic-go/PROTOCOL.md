@@ -506,7 +506,7 @@ Notes:
   denied to `read-only` with `capability_denied` and no `seq` bump.
   `hello.denied_capabilities` lists `["shell","lsp","clipboard"]` for all roles;
   none of these capabilities is grantable in M3-T6.
-- M7 editor query-replace (`A-%`/`M-%` or command `query-replace`,
+- M7 editor query-replace (`A-%`/`A-%` or command `query-replace`,
   additive in core/service): prompts `query-replace-from` then
   `query-replace-to`, then active `query-replace` match confirmation
   (`y`/`Space` replace+advance, `n`/`Delete`/`Enter` skip, `a`/`!` replace all,
@@ -528,19 +528,19 @@ Notes:
   Canonical v0 scenario state/frame/trace/workspace outputs remain
   byte-identical.
 - Electron-Bred edit keys/commands (additive in core/v1 service):
-  `A-d`/`M-d`/`A-Delete`/`M-Delete` (`delete next word`) and
-  `A-Backspace`/`M-Backspace`/`A-BS`/`M-BS` (`delete previous word`) remove
+  `A-d`/`A-d`/`A-Delete`/`A-Delete` (`delete next word`) and
+  `A-Backspace`/`A-Backspace`/`A-BS`/`A-BS` (`delete previous word`) remove
   the next/previous token span (including intervening separators) into the
   bounded kill ring and report `"clipboard":{"action":"delete-word","text":...,
   "bytes":N}`; both are no-ops at BOF/EOF and reject entries over 256 KiB
-  without mutation. `A-c`/`M-c`, `A-l`/`M-l`, `A-u`/`M-u` (`capitalize word`,
+  without mutation. `A-c`/`A-c`, `A-l`/`A-l`, `A-u`/`A-u` (`capitalize word`,
   `lowercase word`, `uppercase word`) case the next CodeMirror-style
   Word/Space/Other group (with `$` grouped as Other, not Trich token word), move
   point to group end, and skip undo/dirty changes when text is unchanged.
-  `A-t`/`M-t` (`transpose words`) swaps adjacent token matches around point;
+  `A-t`/`A-t` (`transpose words`) swaps adjacent token matches around point;
   `C-x t` (`transpose chars`) swaps Unicode runes with CodeMirror line-start/
   line-end newline behavior and is a no-op at BOF/EOF or with a non-empty mark
-  (an empty mark tracks the new point). `A-=`/`M-=` (`count region`) is
+  (an empty mark tracks the new point). `A-=`/`A-=` (`count region`) is
   non-mutating and echoes
   `Region has <lines> lines, <words> words, <characters> characters` (characters
   are Unicode runes, words are token runs, no-mark region reports 0/0/0).
@@ -1133,13 +1133,13 @@ Editable buffer `apply` keys/commands include `C-space` (mark toggle),
 `C-x o` (`open line`; command alias `open-line`: insert one `\n` at point or
 replace the active selection with one `\n`, leaving point at the insertion or
 selection start before the break, matching CodeMirror `splitLine`),
-`A-w`/`M-w` (copy: with an active selection copies mark..point, clears visual
+`A-w`/`A-w` (copy: with an active selection copies mark..point, clears visual
 selection/`mark_active` while keeping the persistent mark, never edits text or
 moves point; with an inactive mark still copies point..last mark; with no mark
 echoes `Set a mark first` and mutates nothing), `C-w` (cut: removes the region
 and clears mark/selection), `C-k` (cut line with kill-ring coalescing),
 `C-y` (yank/paste: inserts and stores an inactive mark at insertion start),
-`A-y`/`M-y` (yank roll), `C-x C-x` (mark exchange),
+`A-y`/`A-y` (yank roll), `C-x C-x` (mark exchange),
 `A-d`/`A-Delete`/`A-Backspace`/`A-BS` (delete next/previous word),
 `A-c`/`A-l`/`A-u` (case word), `A-t` (transpose words), `C-x t` (transpose
 chars), `A-=` (count region), `C-A-a`/`C-A-e` (top level start/end), and
@@ -2286,7 +2286,7 @@ footer/exit/busy/diagnostics/rerun metadata unchanged:
   `activate-mark`, `C-space`), kill/yank/clipboard (`copy`, `cut`, `cut-line`,
   `yank`, `yank-roll`, `yank-text`, `A-w`/`C-w`/`C-y`), text edits
   (`type`, insert/delete/backspace/Enter/C-j/C-x o, indent/comment/whitespace
-  commands), and buffer-local `undo`/`redo` (`C-/`/`C-z`/`C-x u`/`M-/`/
+  commands), and buffer-local `undo`/`redo` (`C-/`/`C-z`/`C-x u`/`C-x C-r`/
   `C-x C-r`/`C-x r`; core 256-entry/16 MiB undo budget). `base_seq` conflicts
   return `conflict` with no mutation; failed or over-cap edits roll back
   atomically (`event_failed`, `no_mutation:true`, no `seq`/event/line change).
@@ -2366,8 +2366,8 @@ the `editing.go` mark/point region and single-step undo snapshots:
 | `self insert and indent` | optional single char (default `}`) | insert char then reindent/dedent current line with the same indent helper (e.g. `}` on a whitespace-only line aligns with its opener) |
 
 Keys handled by the same core: `Tab` = `indent region`, `C-x Tab` = `indent
-rigidly`, `C-c ;` = `comment region`, `A-z`/`M-z` = `trim`, `Enter`/`RET`/
-`Return`/`C-m` = `new line and indent`, `C-j`/`A-j`/`M-j` = `new line`,
+rigidly`, `C-c ;` = `comment region`, `A-z`/`A-z` = `trim`, `Enter`/`RET`/
+`Return`/`C-m` = `new line and indent`, `C-j`/`A-j`/`A-j` = `new line`,
 `C-x o` = `open line`, `/`
 and `}` (in the brace languages below) = `insert /` / `self insert and
 indent` when typed or dispatched as a key. Every successful operation is one
@@ -2448,8 +2448,8 @@ no service/protocol change (it is a normal apply key/command):
   modified/text diffs/effects, and preserving read-only role/Code/Dir rejection
   (`capability_denied`/`read_only_view`, no `seq` bump). No-buffer and
   >16 MiB failures use the same edit error messages as other edit commands.
-- `A-/` is completion; existing `M-/` redo (and `C-x C-r`/`C-x r`) is unchanged.
-  The host's real xkb Alt+/ token now formats as `A-/`; script/service `M-/`
+- `A-/` is completion; redo is `C-x C-r`/`C-x r` (legacy M- tokens removed).
+  The host's real xkb Alt+/ token now formats as `A-/`; script/service `C-x C-r`
   remains the redo alias. C and Go baseline parity is covered by
   `scenarios/examples/dabbrev-complete.scn`; Go unit/service coverage lives in
   `dabbrev_test.go`.

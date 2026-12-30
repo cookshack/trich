@@ -1556,7 +1556,7 @@ on accept/keep-point exit and skips a forward match at the origin; any other
 bound key/prefix/command ends search at the match point and executes
 normally in one response, while unbound keys such as `C-u` are safe consumed
 no-ops that leave search active and do not edit the prompt), `C-/`/`C-z`
-undo, `M-/` redo, `A-/` local dabbrev completion
+undo, `C-x C-r` redo, `A-/` local dabbrev completion
 (`complete`), printable literal insertion, and `set-mark`. Completion searches visible
 lines around point (approximated from core rows), remaining current buffer,
 then other open buffers in stable order; bounded by 16 MiB edit/4 MiB scan

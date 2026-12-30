@@ -67,7 +67,7 @@ func TestRegionMarkCopyCutYankUndoRedo(t *testing.T) {
 	if curBuf(core).Text != "alpha\nbeta\n" {
 		t.Fatalf("undo cut mismatch: %q", curBuf(core).Text)
 	}
-	editKey(core, "M-/")
+	editKey(core, "C-x C-r")
 	if curBuf(core).Text != "\nbeta\n" {
 		t.Fatalf("redo cut mismatch: %q", curBuf(core).Text)
 	}

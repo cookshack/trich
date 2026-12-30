@@ -1911,3 +1911,19 @@ Short transcripts still float the prompt directly under the content.
   in `host-wayland/tests/host_unit_tests.c` (geometry/draw ink/hover/poll
   transitions/click), launcher `TestHostEnvExposesGenerationIndicatorContext`,
   plus existing generation fallback tests.
+
+## Remove all legacy M- key tokens (2026-12-30)
+
+- Owner: Trich is new and has no external legacy users, so all Emacs-style
+  `M-` key aliases are removed rather than retained for compatibility. Live xkb
+  input already emits canonical `A-` tokens; redo remains `C-x C-r`/`C-x r` and
+  mark set remains `C-space`/`C-@`.
+- Removed `M-` token acceptance from host key tables/routing (`host_commands`,
+  `host_prompts`, `host_clipboard`, `host_input`, `host_shell`, `host_compare`,
+  `host_markdown`), slice editor key routing, Go editable core/editops/output
+  routing, and updated all tests/scenarios/docs/scripts to canonical `A-`
+  (or `C-x C-r`/`C-@`) keys. Invalid `M-F8`-style rejection tests remain as
+  proof that M- tokens are no longer accepted.
+- Covers: host 218/109/118/233/139/073/111/194/100 suites (including existing
+  baseline notes), Go `go test .`, and node editor-keymap/editkeys/query-replace
+  checks.

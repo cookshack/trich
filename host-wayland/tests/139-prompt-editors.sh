@@ -6,7 +6,7 @@ set -eu
 # 139. todo 087 prompts-as-real-editors under headless Weston:
 # window-owned transient prompt editor backed by the slice core keymap:
 # mark/active region, copy/cut/yank, kill-ring coalescing, yank-roll,
-# undo/redo (C-x u/C-x C-r/C-z/M-/), word delete/motion, word case, word/char
+# undo/redo (C-x u/C-x C-r/C-z/C-x C-r), word delete/motion, word case, word/char
 # transpose, quoted insert, UTF-8 self insert, C-a C-k clear, shell/compile
 # prompts (including shell command in buffer submission), open-file/open-dir/
 # save-as/dir-filter/goto-line/code-prompt editor bindings and history,
@@ -100,7 +100,7 @@ key C-y
 key C-x u
 key C-x C-r
 key C-z
-key M-/
+key C-x C-r
 keys C-a C-k
 key Escape
 command run compile
@@ -110,7 +110,7 @@ key Home
 key C-w
 key C-y
 key C-z
-key M-/
+key C-x C-r
 key Escape
 command run shell command in buffer
 text first second
@@ -163,7 +163,7 @@ key Right
 key Right
 key C-x t
 key C-z
-key M-/
+key C-x C-r
 keys C-a C-k
 key C-q
 key Space
@@ -241,7 +241,7 @@ one(step(7).prompts, /kind=shell .*text="hello world" event=edit$/, 'C-y yank te
 one(step(8).prompts, /kind=shell .*text="" event=edit$/, 'C-x u undo')
 one(step(9).prompts, /kind=shell .*text="hello world" event=edit$/, 'C-x C-r redo')
 one(step(10).prompts, /kind=shell .*text="" event=edit$/, 'C-z undo')
-one(step(11).prompts, /kind=shell .*text="hello world" event=edit$/, 'M-/ redo')
+one(step(11).prompts, /kind=shell .*text="hello world" event=edit$/, 'C-x C-r redo')
 one(step(12).prompts, /kind=shell .*text="" event=edit$/, 'clear')
 one(step(13).prompts, /kind=shell .*text="" event=cancel$/, 'Escape cancel')
 // 14-22: compile prompt uses same editor bindings.
@@ -250,7 +250,7 @@ one(step(18).prompts, /kind=compile .*text="" event=edit$/, 'compile C-w cut')
 one(step(18).clip, /^info clipboard action=cut source=key ok=1 bytes=13$/, 'compile cut clipboard')
 one(step(19).pastes, /^info host_prompt_paste kind=compile .*origin=internal .*bytes=13 inserted=13/, 'compile C-y paste')
 one(step(20).prompts, /kind=compile .*text="" event=edit$/, 'compile C-z undo')
-one(step(21).prompts, /kind=compile .*text="compile draft" event=edit$/, 'compile M-/ redo')
+one(step(21).prompts, /kind=compile .*text="compile draft" event=edit$/, 'compile C-x C-r redo')
 one(step(22).prompts, /kind=compile .*text="compile draft" event=cancel$/, 'compile cancel')
 // 23-36: kill-ring yank-roll across prompt cuts.
 one(step(31).clip, /^info clipboard action=cut source=key ok=1 bytes=5$/, 'second cut clipboard')
@@ -278,7 +278,7 @@ one(step(66).prompts, /kind=shell .*text="bar foo baz" event=edit$/, 'A-t transp
 // 67-74: C-x t transpose chars + undo/redo.
 one(step(72).prompts, /kind=shell .*text="acbd" event=edit$/, 'C-x t transpose chars')
 one(step(73).prompts, /kind=shell .*text="abcd" event=edit$/, 'C-z undo transpose')
-one(step(74).prompts, /kind=shell .*text="acbd" event=edit$/, 'M-/ redo transpose')
+one(step(74).prompts, /kind=shell .*text="acbd" event=edit$/, 'C-x C-r redo transpose')
 // 75-83: quoted insert + UTF-8 self insert at cursor.
 one(step(77).prompts, /kind=shell .*text=" " event=edit$/, 'C-q Space quoted insert')
 one(step(79).prompts, /kind=shell .*text=" !" event=edit$/, 'C-q ! quoted insert')
@@ -358,7 +358,7 @@ key C-x C-w
 keys C-a C-k
 text draft.txt
 key C-z
-key M-/
+key C-x C-r
 key Escape
 open-dir .
 key F
@@ -375,7 +375,7 @@ text 12
 key C-a
 text 9
 key C-z
-key M-/
+key C-x C-r
 key C-z
 key End
 key Enter
@@ -477,7 +477,7 @@ one(step(9).results, /kind=open-file action=submit path="a\.txt" ok=1 response_o
 one(step(10).prompts, /^info host_prompt active=1 kind=save-as .*text="a\.txt" event=open$/, 'save-as prefilled')
 one(step(11).prompts, /kind=save-as .*text="" event=edit$/, 'save-as clear')
 one(step(13).prompts, /kind=save-as .*text="" event=edit$/, 'save-as C-z undo')
-one(step(14).prompts, /kind=save-as .*text="draft\.txt" event=edit$/, 'save-as M-/ redo')
+one(step(14).prompts, /kind=save-as .*text="draft\.txt" event=edit$/, 'save-as C-x C-r redo')
 one(step(15).prompts, /kind=save-as .*text="draft\.txt" event=cancel$/, 'save-as cancel')
 none(step(15).reqs, /op=save-as/, 'save-as cancel no request')
 // dir-filter prompt: mark/cut, clear no-op on empty, cancel no dir request.
@@ -492,7 +492,7 @@ none(step(24).reqs, /op=dir /, 'dir-filter cancel no request')
 one(step(26).prompts, /kind=goto-line .*text="" event=open$/, 'goto-line open')
 one(step(29).prompts, /kind=goto-line .*text="912" event=edit$/, 'goto-line text')
 one(step(30).prompts, /kind=goto-line .*text="12" event=edit$/, 'goto-line C-z undo')
-one(step(31).prompts, /kind=goto-line .*text="912" event=edit$/, 'goto-line M-/ redo')
+one(step(31).prompts, /kind=goto-line .*text="912" event=edit$/, 'goto-line C-x C-r redo')
 one(step(32).prompts, /kind=goto-line .*text="12" event=edit$/, 'goto-line C-z undo again')
 one(step(34).prompts, /kind=goto-line .*text="12" event=submit$/, 'goto-line submit')
 one(step(34).goto, /^info host_goto_line action=jump line=12 col=1 offset=88 ok=1 response_ok=1 context=service source=prompt$/, 'goto-line jump 12')
@@ -567,7 +567,7 @@ key Enter
 text gamma delta
 key C-space
 key Home
-key M-w
+key A-w
 keys C-a C-k
 key C-y
 key Escape
@@ -636,9 +636,9 @@ one(step(14).prompts, /kind=code-prompt .*text="alpha beta" event=edit$/, 'C-g c
 none(step(14).prompts, /event=cancel/, 'C-g active mark does not cancel')
 one(step(15).prompts, /kind=code-prompt .*text="alpha beta" event=cancel$/, 'second C-g cancels prompt')
 one(step(16).prompts, /kind=code-prompt .*text="alpha beta" event=open$/, 'Enter after C-g restores draft')
-one(step(24).clip, /^info clipboard action=copy source=key ok=1 bytes=11$/, 'M-w copy clipboard')
-one(step(24).cursors, /kind=code-prompt cursor=0 len=11 text="gamma delta" event=edit$/, 'M-w copy keeps point')
-one(step(26).pastes, /^info host_prompt_paste kind=code-prompt source=key origin=internal action=paste ok=1 bytes=11 inserted=11 truncated=0 cursor=11$/, 'M-w copy then C-y paste')
+one(step(24).clip, /^info clipboard action=copy source=key ok=1 bytes=11$/, 'A-w copy clipboard')
+one(step(24).cursors, /kind=code-prompt cursor=0 len=11 text="gamma delta" event=edit$/, 'A-w copy keeps point')
+one(step(26).pastes, /^info host_prompt_paste kind=code-prompt source=key origin=internal action=paste ok=1 bytes=11 inserted=11 truncated=0 cursor=11$/, 'A-w copy then C-y paste')
 one(step(27).prompts, /kind=code-prompt .*text="gamma delta" event=cancel$/, 'Escape after yank cancels')
 one(step(28).prompts, /kind=code-prompt .*text="gamma delta" event=open$/, 'Enter after Escape restores draft')
 one(step(35).clip, /^info clipboard action=delete-word source=key ok=1 bytes=5$/, 'A-Delete word clipboard')

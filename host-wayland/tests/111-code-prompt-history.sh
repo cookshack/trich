@@ -13,7 +13,7 @@ set -eu
 #     prompt editing (C-y clipboard paste with Wayland/internal precedence and
 #     no service events, CRLF/CR-to-LF multiline preservation in Code prompts
 #     with panel growth, TAB/other controls single-line normalization, UTF-8
-#     cursor stepping and cap-safe truncation, A-b/M-b/A-f/M-f word movement,
+#     cursor stepping and cap-safe truncation, A-b/A-b/A-f/A-f word movement,
 #     C-k kill-to-end with slice kill-ring/editor semantics, save-as/open-file prompt
 #     coverage), shell/compile history isolation, PPM/log/token/workspace
 #     non-leak.
@@ -374,8 +374,8 @@ key C-k
 key C-k
 key Home
 key A-f
-key M-b
-key M-f
+key A-b
+key A-f
 key End
 key A-b
 key Escape

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 // M7-T4 native query-replace acceptance check (stdio v1 service + canonical v0
-// scenario parity). Covers the A-%/M-% two-step prompt flow, y/Space replace,
+// scenario parity). Covers the A-%/A-% two-step prompt flow, y/Space replace,
 // n/Delete/Enter skip, a/! replace-all, c/C-g/Escape cancel, empty search and
 // no-match closing, zero-length deletion, replacement containing the search
 // string, UTF-8 offsets/bytes, save/modified/point, stale base_seq, read-only
@@ -401,15 +401,15 @@ async function testKeyVariants(tempDir) {
     check(r.view.buffer.text === 'k z z\n' && r.view.point.offset === 3,
       'C-g cancel lost prior edit or moved point')
 
-    // Cancel during the from/to prompt phases; M-% alias starts the flow.
-    r = await svc.apply([ 'key', 'M-%' ])
-    assertPrompt(r.view, true, 'query-replace-from', '', 'M-% start')
+    // Cancel during the from/to prompt phases; A-% alias starts the flow.
+    r = await svc.apply([ 'key', 'A-%' ])
+    assertPrompt(r.view, true, 'query-replace-from', '', 'A-% start')
     r = await svc.apply([ 'key', 'C-g' ])
     assertPrompt(r.view, false, 'minibuffer', '', 'C-g from cancel')
-    r = await svc.apply([ 'key', 'M-%' ])
+    r = await svc.apply([ 'key', 'A-%' ])
     await svc.apply([ 'type', 'z' ])
     r = await svc.apply([ 'key', 'Enter' ])
-    assertPrompt(r.view, true, 'query-replace-to', '', 'M-% to phase')
+    assertPrompt(r.view, true, 'query-replace-to', '', 'A-% to phase')
     r = await svc.apply([ 'key', 'Escape' ])
     assertPrompt(r.view, false, 'minibuffer', '', 'Escape to cancel')
     check(r.view.buffer.text === 'k z z\n', 'cancel phases edited buffer')
@@ -423,7 +423,7 @@ async function testKeyVariants(tempDir) {
     const st = await svc.state()
 
     contractCheck(tempDir, 'keys', st)
-    console.log('query-replace-check: PASS Space/Delete/Enter/c/C-g/Escape/M-%/command')
+    console.log('query-replace-check: PASS Space/Delete/Enter/c/C-g/Escape/A-%/command')
   }
   finally {
     await closeService(svc)

@@ -115,6 +115,17 @@ protocol, restore-schema, or canonical contract changes. Coverage:
 `host-wayland/tests/261-code-prompt-switch.sh`, existing
 `243-prompt-buffer-owned.sh`, prompt/panel tests; details in `DECISIONS.md`.
 
+## All legacy M- key tokens removed (2026-12-30)
+
+Removed every accepted Emacs-style `M-` key alias from host/slice/Go key
+tables and routing; live/script keys use canonical `A-` notation, with redo on
+`C-x C-r`/`C-x r` and mark set on `C-space`/`C-@`. Tests, scenarios, scripts,
+and docs migrated accordingly; invalid `M-F8` rejection remains covered.
+Coverage: `host-wayland/tests/218-describe-bindings.sh`,
+`109-dabbrev-complete.sh`, `118-input-pipeline.sh`,
+`233-code-question-record.sh`, Go package tests, and editor checks; details in
+`DECISIONS.md`.
+
 ## Built-in key tables deduplicate legacy M- rows (2026-12-30)
 
 Removed duplicate legacy `M-` rows from host command/prompt/question/global

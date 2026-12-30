@@ -94,7 +94,7 @@ func TestCompleteCyclingDuplicatesExhaustionNoMutation(t *testing.T) {
 		t.Fatalf("undo completions mismatch: text=%q mod=%v",
 			curBuf(core).Text, curBuf(core).Modified)
 	}
-	// Redo fragment, then M-/ still redoes (existing alias).
+	// Redo fragment, then C-x C-r still redoes (existing alias).
 	editCommand(core, "redo")
 	if curBuf(core).Text != "foo foobar foobaz\nfoobaz" {
 		t.Fatalf("redo completion mismatch: %q", curBuf(core).Text)
@@ -105,9 +105,9 @@ func TestCompleteCyclingDuplicatesExhaustionNoMutation(t *testing.T) {
 	if curBuf(core2).Text != "abc\n" {
 		t.Fatalf("undo setup mismatch: %q", curBuf(core2).Text)
 	}
-	editKey(core2, "M-/")
+	editKey(core2, "C-x C-r")
 	if curBuf(core2).Text != "\n" || !curBuf(core2).Modified {
-		t.Fatalf("M-/ redo regression: text=%q mod=%v",
+		t.Fatalf("C-x C-r redo regression: text=%q mod=%v",
 			curBuf(core2).Text, curBuf(core2).Modified)
 	}
 }

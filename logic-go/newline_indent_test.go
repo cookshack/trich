@@ -120,7 +120,7 @@ func TestNewLineKeysCommandsUndoRedoEffects(t *testing.T) {
 	if len(res.Effects) == 0 || res.Effects[0].Name != "replace" {
 		t.Fatalf("C-j effects=%+v", res.Effects)
 	}
-	// A-j and M-j aliases; plain newline never indents/continues comments.
+	// A-j and A-j aliases; plain newline never indents/continues comments.
 	core = editNamedCore("keys.js", "/**\n * hi")
 	editPoint(core, len("/**\n * hi"))
 	res = editKey(core, "A-j")
@@ -129,9 +129,9 @@ func TestNewLineKeysCommandsUndoRedoEffects(t *testing.T) {
 	}
 	core = editNamedCore("keys.js", "if (x) {")
 	editPoint(core, len("if (x) {"))
-	editKey(core, "M-j")
+	editKey(core, "A-j")
 	if curBuf(core).Text != "if (x) {\n" {
-		t.Fatalf("M-j text=%q", curBuf(core).Text)
+		t.Fatalf("A-j text=%q", curBuf(core).Text)
 	}
 	// Commands and legacy newline alias share plain-newline semantics.
 	for _, cmd := range []string{"new line", "new-line", "newline"} {

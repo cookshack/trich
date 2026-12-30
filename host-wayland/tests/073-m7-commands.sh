@@ -8,7 +8,7 @@ set -eu
 # ranking, recent history promotion within rank, selection clamp via
 # keys/script, Backspace/Delete/cursor edit, Enter/submit/direct run, save,
 # split (horizontal) + frame split (vertical) + pane close/max, parent,
-# open dir, query replace, zoom, open-file prompt, A-x/M-x tokens, cancel with
+# open dir, query replace, zoom, open-file prompt, A-x/A-x tokens, cancel with
 # no mutation, Dir/Code context mismatch no request/seq bump, service and core
 # modes, PPM overlay/selection ink, token non-leak.
 M7T14_DIR="$TMP/m7t14"
@@ -106,7 +106,7 @@ key Enter
 key Escape
 key A-x
 key Escape
-key M-x
+key A-x
 key Escape
 focus view-0
 command run dir refresh
@@ -354,12 +354,12 @@ none(step(57).reqs, /./, 'open file prompt no request')
 one(step(58).prompts, /host_prompt active=1 kind=open-file .*event=cancel/, 'open file prompt cancel')
 none(step(58).reqs, /./, 'open file prompt cancel no request')
 
-// A-x opens execute; M-x alias opens execute; Escape cancels.
+// A-x opens execute; A-x alias opens execute; Escape cancels.
 one(step(59).prompts, /host_prompt active=1 kind=execute .*event=open/, 'A-x opens execute')
 one(step(59).overlays, /execute_overlay active=1 kind=execute needle="" count=/, 'A-x overlay list')
 one(step(60).results, /host_prompt_result kind=execute action=cancel/, 'A-x Escape cancel')
-one(step(61).prompts, /host_prompt active=1 kind=execute .*event=open/, 'M-x alias opens execute')
-one(step(62).results, /host_prompt_result kind=execute action=cancel/, 'M-x Escape cancel')
+one(step(61).prompts, /host_prompt active=1 kind=execute .*event=open/, 'A-x alias opens execute')
+one(step(62).results, /host_prompt_result kind=execute action=cancel/, 'A-x Escape cancel')
 
 // Focused Dir commands work; wrong-context Code command no request/seq bump.
 one(step(64).reqs, /op=dir .*"action":"refresh"/, 'dir refresh command')
@@ -637,7 +637,7 @@ console.log('  m7t14 pane-local split PPM probes PASS')
 console.log('  m7t14 focused pane top focus bar single/split/overlay PPM probes PASS')
 NODE
 
-# Core-mode execute overlay (window UI only) via --send-key A-x/M-x.
+# Core-mode execute overlay (window UI only) via --send-key A-x/A-x.
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
   timeout 20 "$BIN" --exit-after-ready --width 800 --height 400 \
@@ -682,7 +682,7 @@ grep -q '^info host_prompt_result kind=execute action=cancel command="" ok=1 sou
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
   timeout 20 "$BIN" --exit-after-ready --width 800 --height 400 \
-  --send-key M-x --send-key z --send-key o --send-key o --send-key m \
+  --send-key A-x --send-key z --send-key o --send-key o --send-key m \
   --send-key Space --send-key i --send-key n --send-key Enter \
   --ppm "$M7T14_DIR/core-zoom.ppm" \
   >"$M7T14_DIR/core-zoom.out" 2>"$M7T14_DIR/core-zoom.err"
@@ -699,7 +699,7 @@ grep -q '^info host_zoom size_px=17 offset=in' "$M7T14_DIR/core-zoom.out" || {
   exit 1
 }
 grep -q '^info host_command kind=execute command="zoom in" source=prompt context=core ok=1 result=ok' "$M7T14_DIR/core-zoom.out" || {
-  echo "test: M7-T14 core M-x zoom command log missing" >&2
+  echo "test: M7-T14 core A-x zoom command log missing" >&2
   grep 'host_command' "$M7T14_DIR/core-zoom.out" >&2 || true
   exit 1
 }

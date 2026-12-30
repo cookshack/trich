@@ -138,7 +138,7 @@ state/frame/restore or response audit metadata.
     `TestQueryReplaceKeyVariantsAndCancels`,
     `TestQueryReplaceAllDeletionContainsUTF8`,
     `TestQueryReplaceEmptyNoMatchAndStale`,
-    `TestQueryReplaceReadOnlyAndNoSecrets`). Covers the two-step A-%/M-% flow,
+    `TestQueryReplaceReadOnlyAndNoSecrets`). Covers the two-step A-% flow,
     Space/Delete/Enter/y/n/a/!/c/C-g/Escape/command cancels, replace-all,
     zero-length deletion, replacement-containing-search, UTF-8 byte offsets and
     exact saved bytes, empty/no-match, stale `base_seq` conflict/no mutation,

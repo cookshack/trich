@@ -602,12 +602,12 @@ async function testWordMotionAndSave(tempDir) {
     r = await svc.apply([ 'key', 'A-b' ])
     check(r.view.point.offset === 0, 'A-b at start of buffer moved: ' + JSON.stringify(r.view.point))
 
-    // M- aliases, mid-word, and punctuation-only positions.
+    // A- aliases, mid-word, and punctuation-only positions.
     await svc.setPoint(5)
-    r = await svc.apply([ 'key', 'M-f' ])
-    check(r.view.point.offset === endFirst, 'M-f mid-word mismatch: ' + JSON.stringify(r.view.point))
-    r = await svc.apply([ 'key', 'M-b' ])
-    check(r.view.point.offset === 0, 'M-b mid-word mismatch: ' + JSON.stringify(r.view.point))
+    r = await svc.apply([ 'key', 'A-f' ])
+    check(r.view.point.offset === endFirst, 'A-f mid-word mismatch: ' + JSON.stringify(r.view.point))
+    r = await svc.apply([ 'key', 'A-b' ])
+    check(r.view.point.offset === 0, 'A-b mid-word mismatch: ' + JSON.stringify(r.view.point))
     await svc.setPoint(15)
     r = await svc.apply([ 'key', 'A-f' ])
     check(r.view.point.offset === endBaz, 'A-f from punctuation mismatch: ' + JSON.stringify(r.view.point))

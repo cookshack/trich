@@ -656,7 +656,7 @@ async function runLargeSequence(opts) {
     check(r.view.modified === false, label + ': undo modified mismatch')
 
     t0 = nowMs()
-    r = await s.request('apply', { event: [ 'key', 'M-/' ], base_seq: seq }, 120000)
+    r = await s.request('apply', { event: [ 'key', 'C-x C-r' ], base_seq: seq }, 120000)
     metrics.redo_ms = msSince(t0)
     check(r.ok === true, label + ': redo failed')
     seq = r.seq
@@ -987,7 +987,7 @@ async function runRepeatedEdits(opts) {
     // Redo after the final effective undo must restore the last edited state.
     const beforeRedo = r.view.buffer.text
 
-    r = await s.request('apply', { event: [ 'key', 'M-/' ], base_seq: seq }, 120000)
+    r = await s.request('apply', { event: [ 'key', 'C-x C-r' ], base_seq: seq }, 120000)
     check(r.ok === true, label + ': redo after undo failed')
     seq = r.seq
     check(r.view.buffer.text !== beforeRedo,
@@ -1045,7 +1045,7 @@ async function runSmallUndoRedo(root) {
     }
     check(r.view.modified === false, 'small undo modified mismatch')
     for (let i = 1; i < states.length; i++) {
-      r = await s.request('apply', { event: [ 'key', 'M-/' ], base_seq: seq })
+      r = await s.request('apply', { event: [ 'key', 'C-x C-r' ], base_seq: seq })
       check(r.ok === true && r.view.buffer.text === states[ i ],
         'small redo state mismatch at ' + i)
       seq = r.seq

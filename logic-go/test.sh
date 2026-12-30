@@ -706,7 +706,7 @@ cat > "$tmp/proto/requests.jsonl" <<'EOF'
 {"op":"apply","event":["inject","shell","s1","build ok\n"]}
 {"op":"apply","event":["inject","lsp","l1","m","{}"]}
 {"op":"apply","event":["key","C-/"]}
-{"op":"apply","event":["key","M-/"]}
+{"op":"apply","event":["key","C-x C-r"]}
 {"op":"apply","event":["key","C-x C-f"]}
 {"op":"apply","event":["type","sub/a.txt"]}
 {"op":"apply","event":["key","Enter"]}

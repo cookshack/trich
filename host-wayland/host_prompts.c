@@ -8971,14 +8971,13 @@ static int host_prompt_editor_key(Host *h, const char *seq) {
   static const char *editor_keys[] = {
     "Left", "ArrowLeft", "Right", "ArrowRight", "Home", "End",
     "C-a", "C-e", "C-b", "C-f", "C-n", "C-p", "A-b", "A-f",
-    "C-space", "C-@", "M-@", "A-w", "C-w", "C-k", "A-y",
+    "C-space", "C-@", "A-w", "C-w", "C-k", "A-y",
     "A-d", "A-Delete", "A-Backspace", "A-BS",
     "A-c", "A-l", "A-u", "A-t",
     "C-x t", "C-x C-x", "C-x u", "C-x C-r", "C-x r", "C-z", "C-/",
-    "M-/", "Backspace", "BS", "Delete", "C-d", "A-<", "A->"
+    "Backspace", "BS", "Delete", "C-d", "A-<", "A->"
   };
   const char *key = seq;
-  char canon[128];
   const char *clip_action = NULL;
   int log_empty = 0;
   int i;
@@ -9022,20 +9021,14 @@ static int host_prompt_editor_key(Host *h, const char *seq) {
     host_prompt_editor_insert_repeat(h, " ", arg_u > 1 ? arg_u : 1);
     return 1;
   }
-  if (key[0] == 'M' && key[1] == '-' && key[2] &&
-      strcmp(key, "M-/") != 0 && strcmp(key, "M-@") != 0) {
-    snprintf(canon, sizeof(canon), "A-%s", key + 2);
-    key = canon;
-  }
   if (seq[0] && !seq[1] && (unsigned char)seq[0] >= 32 &&
       (unsigned char)seq[0] < 127) {
     host_prompt_editor_insert_repeat(h, seq, arg_u > 1 ? arg_u : 1);
     return 1;
   }
-  /* Bred prompts are editable buffers: A-j/M-j/C-j insert a plain newline in
+  /* Bred prompts are editable buffers: A-j/C-j insert a plain newline in
    * every editor-backed prompt (including multi-line Code prompts). */
-  if (strcmp(seq, "C-j") == 0 || strcmp(seq, "A-j") == 0 ||
-      strcmp(seq, "M-j") == 0) {
+  if (strcmp(seq, "C-j") == 0 || strcmp(seq, "A-j") == 0) {
     slice_result_init(&res);
     (void)slice_command(h->prompt_editor, "new line", NULL, 0, &res);
     slice_result_free(&res);
@@ -9053,7 +9046,7 @@ static int host_prompt_editor_key(Host *h, const char *seq) {
     host_prompt_submit(h);
     return 1;
   }
-  if (strcmp(seq, "A-w") == 0 || strcmp(seq, "M-w") == 0) {
+  if (strcmp(seq, "A-w") == 0) {
     clip_action = "copy";
     log_empty = 1;
   }
@@ -9065,15 +9058,12 @@ static int host_prompt_editor_key(Host *h, const char *seq) {
     clip_action = "cut-line";
     log_empty = 1;
   }
-  else if (strcmp(seq, "A-d") == 0 || strcmp(seq, "M-d") == 0 ||
-           strcmp(seq, "A-Delete") == 0 || strcmp(seq, "M-Delete") == 0 ||
-           strcmp(seq, "A-Backspace") == 0 ||
-           strcmp(seq, "M-Backspace") == 0 || strcmp(seq, "A-BS") == 0 ||
-           strcmp(seq, "M-BS") == 0) {
+  else if (strcmp(seq, "A-d") == 0 || strcmp(seq, "A-Delete") == 0 ||
+           strcmp(seq, "A-Backspace") == 0 || strcmp(seq, "A-BS") == 0) {
     clip_action = "delete-word";
     log_empty = 1;
   }
-  else if (strcmp(seq, "A-y") == 0 || strcmp(seq, "M-y") == 0) {
+  else if (strcmp(seq, "A-y") == 0) {
     clip_action = "paste-roll";
   }
   for (i = 0; i < (int)(sizeof(editor_keys) / sizeof(editor_keys[0])); i++) {

@@ -317,9 +317,9 @@ async function testDeleteKeys(tempDir) {
       JSON.stringify(r.clipboard))
     await svc.openFile('alias2.txt')
     await svc.apply([ 'command', 'set-point', 4 ])
-    r = await svc.apply([ 'key', 'M-Backspace' ])
+    r = await svc.apply([ 'key', 'A-Backspace' ])
     check(r.view.buffer.text === 'two' && r.view.buffer.point === 0 &&
-      r.clipboard.text === 'one ', 'M-Backspace separator mismatch: ' +
+      r.clipboard.text === 'one ', 'A-Backspace separator mismatch: ' +
       JSON.stringify(r.view.buffer) + ' clipboard=' + JSON.stringify(r.clipboard))
 
     // UTF-8 byte offsets and no split multi-byte runes.

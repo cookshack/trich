@@ -5,7 +5,7 @@ set -eu
 
 # Local dabbrev completion A-/ / complete: command registry/A-x/describe-key,
 # profile binding, script hooks, same-line/before/after/other-buffer search,
-# cycling/duplicate-skip/exhaustion/word-empty echo, undo/mark/dirty, M-/ redo
+# cycling/duplicate-skip/exhaustion/word-empty echo, undo/mark/dirty, C-x C-r redo
 # regression, non-editable Dir/Code/prompt safety, windowed view, PPM evidence,
 # and token/env-secret non-leak.
 DC_DIR="$TMP/dabbrev"
@@ -62,7 +62,7 @@ open-file words.txt 1 1
 describe-key open
 describe-key key A-/
 describe-key open
-describe-key key M-/
+describe-key key C-x C-r
 describe-key close
 point 21
 key A-/
@@ -93,7 +93,7 @@ key C-x C-s
 open-file redo.txt 1 1
 text x
 key C-x u
-key M-/
+key C-x C-r
 key C-x C-s
 open-file prof.txt 1 1
 point 14
@@ -178,7 +178,7 @@ run_dc_host main "$DC_DIR/script.txt"
   exit 1
 }
 [ "$(cat "$DC_WORK/redo.txt")" = "$(printf 'xabc\n')" ] || {
-  echo "test: dabbrev redo.txt M-/ redo mismatch" >&2
+  echo "test: dabbrev redo.txt C-x C-r redo mismatch" >&2
   cat "$DC_WORK/redo.txt" >&2 || true
   exit 1
 }
@@ -243,7 +243,7 @@ function one(list, re, desc) {
 }
 one(lines, /^info host_command_list index=\d+ name="complete" key="A-\/" contexts=service description="[^"]+" modes=editable$/, 'command list complete')
 one(lines, /^info describe_key key="A-\/" command="complete" .*mode=editable found=1$/, 'describe A-\/')
-one(lines, /^info describe_key key="M-\/" command="redo" .*mode=editable found=1$/, 'describe M-\/ redo')
+one(lines, /^info describe_key key="C-x C-r" command="redo" .*mode=editable found=1$/, 'describe C-x C-r redo')
 one(lines, /^info edit_command command="complete" source=key key=A-\/ ok=1 response_ok=1/, 'A-\/ edit command')
 one(lines, /^info window_event .*event=\["key","A-\/"\]/, 'A-\/ service key event')
 one(lines, /^info edit_command command="complete" source=script .*ok=1 response_ok=1/, 'script hook complete')
@@ -252,7 +252,7 @@ one(lines, /^info host_command kind=execute command="complete" source=key contex
 one(lines, /^info host_command kind=execute command="complete" source=prompt context=service ok=1 result=ok/, 'A-x complete')
 one(lines, /^info host_status text="That's all/, 'exhaustion echo status')
 one(lines, /^info host_status text="word empty/, 'word empty echo status')
-one(lines, /^info window_event .*event=\["key","M-\/"\]/, 'M-\/ redo service key')
+one(lines, /^info window_event .*event=\["key","C-x C-r"\]/, 'C-x C-r redo service key')
 const guards = lines.filter(l => /^info edit_command command="complete" source=key key=A-\/ ok=0 reason=not_editable no_mutation=1$/.test(l))
 if (guards.length < 2)
   fail('Dir/Code not_editable guards missing: ' + guards.length)

@@ -1918,29 +1918,24 @@ int host_service_clipboard_key(Host *h, const char *seq) {
 
   if (!h || !h->svc || !seq || !seq[0])
     return 0;
-  if (host_visual_active(h) &&
-      (strcmp(seq, "A-w") == 0 || strcmp(seq, "M-w") == 0)) {
+  if (host_visual_active(h) && strcmp(seq, "A-w") == 0) {
     (void)host_visual_copy_clipboard(h, "key", seq);
     return 1;
   }
-  if (strcmp(seq, "C-space") == 0 || strcmp(seq, "C-@") == 0 ||
-      strcmp(seq, "M-@") == 0)
+  if (strcmp(seq, "C-space") == 0 || strcmp(seq, "C-@") == 0)
     action = "mark-toggle";
-  else if (strcmp(seq, "A-w") == 0 || strcmp(seq, "M-w") == 0)
+  else if (strcmp(seq, "A-w") == 0)
     action = "copy";
   else if (strcmp(seq, "C-w") == 0)
     action = "cut";
   else if (strcmp(seq, "C-y") == 0)
     action = "paste";
-  else if (strcmp(seq, "A-y") == 0 || strcmp(seq, "M-y") == 0)
+  else if (strcmp(seq, "A-y") == 0)
     action = "paste-roll";
   else if (strcmp(seq, "C-k") == 0)
     action = "cut-line";
-  else if (strcmp(seq, "A-d") == 0 || strcmp(seq, "M-d") == 0 ||
-           strcmp(seq, "A-Delete") == 0 || strcmp(seq, "M-Delete") == 0 ||
-           strcmp(seq, "A-Backspace") == 0 ||
-           strcmp(seq, "M-Backspace") == 0 || strcmp(seq, "A-BS") == 0 ||
-           strcmp(seq, "M-BS") == 0) {
+  else if (strcmp(seq, "A-d") == 0 || strcmp(seq, "A-Delete") == 0 ||
+           strcmp(seq, "A-Backspace") == 0 || strcmp(seq, "A-BS") == 0) {
     action = "delete-word";
     delete_key = 1;
   }
@@ -2015,8 +2010,7 @@ int host_service_edit_key(Host *h, const char *seq) {
       (void)host_edit_key_send(h, seq, "new line and indent", "key");
       return 1;
     }
-    if (strcmp(seq, "C-j") == 0 || strcmp(seq, "A-j") == 0 ||
-        strcmp(seq, "M-j") == 0) {
+    if (strcmp(seq, "C-j") == 0 || strcmp(seq, "A-j") == 0) {
       (void)host_edit_key_send(h, seq, "new line", "key");
       return 1;
     }
@@ -2053,25 +2047,25 @@ int host_service_edit_key(Host *h, const char *seq) {
     if (key_u == 4)
       edit_arg = "uncomment";
   }
-  else if (strcmp(seq, "A-z") == 0 || strcmp(seq, "M-z") == 0)
+  else if (strcmp(seq, "A-z") == 0)
     cmd = "trim";
   if (cmd) {
     (void)host_edit_send(h, cmd, edit_arg, "key", seq);
     return 1;
   }
-  if (strcmp(seq, "A-c") == 0 || strcmp(seq, "M-c") == 0)
+  if (strcmp(seq, "A-c") == 0)
     key_command = "capitalize word";
-  else if (strcmp(seq, "A-l") == 0 || strcmp(seq, "M-l") == 0)
+  else if (strcmp(seq, "A-l") == 0)
     key_command = "lowercase word";
-  else if (strcmp(seq, "A-u") == 0 || strcmp(seq, "M-u") == 0)
+  else if (strcmp(seq, "A-u") == 0)
     key_command = "uppercase word";
-  else if (strcmp(seq, "A-t") == 0 || strcmp(seq, "M-t") == 0)
+  else if (strcmp(seq, "A-t") == 0)
     key_command = "transpose words";
   else if (strcmp(seq, "C-x t") == 0)
     key_command = "transpose chars";
   else if (strcmp(seq, "C-x o") == 0)
     key_command = "open line";
-  else if (strcmp(seq, "A-=") == 0 || strcmp(seq, "M-=") == 0)
+  else if (strcmp(seq, "A-=") == 0)
     key_command = "count region";
   else if (strcmp(seq, "C-A-a") == 0)
     key_command = "top level start";

@@ -220,13 +220,11 @@ int host_compare_key(Host *h, const ServiceViewEntry *e, const char *tok,
     host_compare_move_cursor(h, e, h->compare.cursor_line - 1, "prev", src);
     return 1;
   }
-  if (strcmp(tok, "Home") == 0 || strcmp(tok, "A-<") == 0 ||
-      strcmp(tok, "M-<") == 0) {
+  if (strcmp(tok, "Home") == 0 || strcmp(tok, "A-<") == 0) {
     host_compare_move_cursor(h, e, 0, "top", src);
     return 1;
   }
-  if (strcmp(tok, "End") == 0 || strcmp(tok, "A->") == 0 ||
-      strcmp(tok, "M->") == 0) {
+  if (strcmp(tok, "End") == 0 || strcmp(tok, "A->") == 0) {
     host_compare_move_cursor(h, e, total - 1, "bottom", src);
     return 1;
   }

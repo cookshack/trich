@@ -137,7 +137,7 @@ cat >"$IP_SVC_DIR/burst-check.jsonl" <<'CHECK'
 {"op":"raw","request":{"op":"view","id":"v0"}}
 {"op":"raw","request":{"op":"apply","id":"u1","event":["key","C-/"]}}
 {"op":"raw","request":{"op":"view","id":"v1"}}
-{"op":"raw","request":{"op":"apply","id":"u2","event":["key","M-/"]}}
+{"op":"raw","request":{"op":"apply","id":"u2","event":["key","C-x C-r"]}}
 {"op":"raw","request":{"op":"view","id":"v2"}}
 CHECK
 ip_agent edit "$IP_SVC_DIR/burst-check.jsonl" burst-check.out

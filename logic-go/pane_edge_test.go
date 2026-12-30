@@ -17,9 +17,7 @@ func TestPaneEdgeKeysAndCommandsSafeNoopCore(t *testing.T) {
 		cmd string
 	}{
 		{"A-,", "top of pane"},
-		{"M-,", "top of pane"},
 		{"A-.", "bottom of pane"},
-		{"M-.", "bottom of pane"},
 	} {
 		res := editKey(core, tc.key)
 		if !res.OK || res.Command != tc.cmd {

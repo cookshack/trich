@@ -733,7 +733,7 @@ static int host_prompt_panel_under_desired(const Host *h) {
 
 
 /* Multi-line editable prompts (Code Prompt/Steer and code-new mounts title
- * A-j/C-j/M-j newlines) grow the panel input area up to a bounded number of
+ * A-j/C-j newlines) grow the panel input area up to a bounded number of
  * rows; long logical lines soft-wrap at the input display width so prompt
  * text behaves like buffer text (display-only wrapping; stored text stays
  * unchanged). Single-row prompts still use the same layout for overlong text. */
@@ -2601,8 +2601,6 @@ static const HostCommand *host_describe_find_command(const Host *h,
       alias = "top signal";
     else if (strcmp(key, "C-x C-d") == 0)
       alias = "open directory";
-    else if (strcmp(key, "M-/") == 0)
-      alias = "redo";
     else if (strcmp(key, "A-w") == 0)
       alias = "copy";
     else if (strcmp(key, "A-y") == 0)
@@ -2676,14 +2674,6 @@ static const HostCommand *host_describe_find_command(const Host *h,
 
     if (bury)
       return bury;
-  }
-  /* M-x is the existing alias of A-x execute. */
-  if (strcmp(key, "M-x") == 0) {
-    const HostCommand *exec = host_command_find_any((Host *)h,
-                                                    "execute command");
-
-    if (exec && host_command_matches_surface(exec, h, surface))
-      return exec;
   }
   /* C-h C-a is the alternate Electron binding of about (registry stores the
    * primary C-h a key). */
@@ -2859,14 +2849,6 @@ static int host_binding_command_active(const Host *h, const char *surface,
   return host_command_surface_match(cmd, bits);
 }
 
-/* Live keyboard/script tokens use A- (Alt/Meta canonical). Duplicate legacy
- * M- rows are removed from built-in tables; only distinct legacy keys with no
- * A- equivalent (M-/ redo vs A-/ complete, M-@ mark set) remain and are still
- * omitted from C-h B rows. Profile bindings still display verbatim. */
-static int host_binding_key_legacy_m(const char *key) {
-  return key && key[0] == 'M' && key[1] == '-';
-}
-
 static void host_bindings_add_specs(HostKeyBindingRow *rows, int max,
                                     int *count, int *total,
                                     const HostBindingSpec *specs, int n) {
@@ -2874,13 +2856,10 @@ static void host_bindings_add_specs(HostKeyBindingRow *rows, int max,
 
   if (!specs)
     return;
-  for (i = 0; i < n; i++) {
-    if (host_binding_key_legacy_m(specs[i].key))
-      continue;
+  for (i = 0; i < n; i++)
     host_binding_row_add(rows, max, count, total, specs[i].key,
                          specs[i].command, specs[i].description,
                          HOST_BINDING_GROUP_MODE);
-  }
 }
 
 static const HostBindingSpec host_editable_bindings[] = {
@@ -2915,13 +2894,11 @@ static const HostBindingSpec host_editable_bindings[] = {
   { "C-i", "indent region", "Indent current line or selected lines" },
   { "C-space", "mark set", "Toggle region mark at point" },
   { "C-@", "mark set", "Toggle region mark at point" },
-  { "M-@", "mark set", "Toggle region mark at point" },
   { "C-x u", "undo", "Undo edit" },
   { "C-/", "undo", "Undo edit" },
   { "C-z", "undo", "Undo edit" },
   { "C-x C-r", "redo", "Redo edit" },
   { "C-x r", "redo", "Redo edit" },
-  { "M-/", "redo", "Redo edit" },
   { "C-x o", "open line", "Open a new line at point" },
   { "C-x t", "transpose chars", "Transpose characters around point" },
   { "C-c ;", "comment region", "Comment selected lines" },
@@ -2968,7 +2945,6 @@ static const HostBindingSpec host_editable_bindings[] = {
   };
 
 static const HostBindingSpec *host_editable_binding_find(const char *key) {
-  char alt[128];
   size_t i;
 
   if (!key || !key[0])
@@ -2977,13 +2953,6 @@ static const HostBindingSpec *host_editable_binding_find(const char *key) {
                       sizeof(host_editable_bindings[0]); i++)
     if (strcmp(host_editable_bindings[i].key, key) == 0)
       return &host_editable_bindings[i];
-  if (key[0] == 'M' && key[1] == '-' && key[2]) {
-    snprintf(alt, sizeof(alt), "A-%s", key + 2);
-    for (i = 0; i < sizeof(host_editable_bindings) /
-                        sizeof(host_editable_bindings[0]); i++)
-      if (strcmp(host_editable_bindings[i].key, alt) == 0)
-        return &host_editable_bindings[i];
-  }
   return NULL;
 }
 
@@ -3075,8 +3044,6 @@ static void host_bindings_add_local(Host *h, const char *surface,
     const HostCommand *cmd;
     int group;
 
-    if (host_binding_key_legacy_m(alias_keys[i]))
-      continue;
     cmd = host_describe_find_command(h, surface, alias_keys[i]);
     group = (strcmp(alias_keys[i], "C-h C-a") == 0 ||
              strcmp(alias_keys[i], "C-x C-d") == 0)
@@ -3533,8 +3500,6 @@ int host_key_bindings_collect(Host *h, const char *surface,
     int group;
 
     if (!cmd || !cmd->key || !cmd->key[0])
-      continue;
-    if (host_binding_key_legacy_m(cmd->key))
       continue;
     if (!host_binding_command_active(h, surface, cmd))
       continue;
@@ -4416,11 +4381,9 @@ static void host_dir_toggle_marks(Host *h, const ServiceViewEntry *e,
 static int host_buffer_edge_token(const char *tok) {
   if (!tok)
     return -1;
-  if (strcmp(tok, "A->") == 0 || strcmp(tok, "M->") == 0 ||
-      strcmp(tok, "End") == 0)
+  if (strcmp(tok, "A->") == 0 || strcmp(tok, "End") == 0)
     return 1;
-  if (strcmp(tok, "A-<") == 0 || strcmp(tok, "M-<") == 0 ||
-      strcmp(tok, "Home") == 0)
+  if (strcmp(tok, "A-<") == 0 || strcmp(tok, "Home") == 0)
     return 0;
   return -1;
 }
@@ -7067,16 +7030,14 @@ int host_question_ui_key_edit(Host *h, const ServiceViewEntry *e,
   static const char *editor_keys[] = {
     "Left", "ArrowLeft", "Right", "ArrowRight", "Home", "End",
     "C-a", "C-e", "C-b", "C-f", "C-n", "C-p", "A-b", "A-f",
-    "C-space", "C-@", "M-@", "A-w", "C-w", "C-k", "C-y", "A-y",
+    "C-space", "C-@", "A-w", "C-w", "C-k", "C-y", "A-y",
     "A-d", "A-Delete", "A-Backspace", "A-BS",
     "A-c", "A-l", "A-u", "A-t",
     "C-x t", "C-x C-x", "C-x u", "C-x C-r", "C-x r", "C-z", "C-/",
-    "M-/", "Backspace", "BS", "Delete", "C-d", "A-<", "A->"
+    "Backspace", "BS", "Delete", "C-d", "A-<", "A->"
   };
   int fi;
   const char *key = tok;
-  char lookup_buf[128];
-  const char *lookup = key;
   int i;
   int use_key = 0;
   size_t before;
@@ -7111,8 +7072,7 @@ int host_question_ui_key_edit(Host *h, const ServiceViewEntry *e,
     (void)host_question_ui_submit(h, e, source ? source : "key");
     return 1;
   }
-  if (strcmp(tok, "C-j") == 0 || strcmp(tok, "A-j") == 0 ||
-      strcmp(tok, "M-j") == 0)
+  if (strcmp(tok, "C-j") == 0 || strcmp(tok, "A-j") == 0)
     return 1;
   if (strcmp(tok, "Space") == 0 || strcmp(tok, "SPC") == 0 ||
       strcmp(tok, " ") == 0)
@@ -7123,13 +7083,8 @@ int host_question_ui_key_edit(Host *h, const ServiceViewEntry *e,
   {
     if (strcmp(tok, "C-h") == 0)
       key = "Backspace";
-    if (key[0] == 'M' && key[1] == '-' && key[2] &&
-        strcmp(key, "M-/") != 0 && strcmp(key, "M-@") != 0) {
-      snprintf(lookup_buf, sizeof(lookup_buf), "A-%s", key + 2);
-      lookup = lookup_buf;
-    }
     for (i = 0; i < (int)(sizeof(editor_keys) / sizeof(editor_keys[0])); i++) {
-      if (strcmp(lookup, editor_keys[i]) == 0) {
+      if (strcmp(key, editor_keys[i]) == 0) {
         use_key = 1;
         break;
       }
@@ -7137,7 +7092,7 @@ int host_question_ui_key_edit(Host *h, const ServiceViewEntry *e,
     if (!use_key)
       return 0;
     slice_result_init(&res);
-    (void)slice_key(h->question_editor, lookup, &res);
+    (void)slice_key(h->question_editor, key, &res);
     slice_result_free(&res);
     host_question_editor_pull(h);
   }

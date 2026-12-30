@@ -2127,13 +2127,13 @@ func handleEditOpsKey(core *SliceCore, seq string, toks []string, u int, res *Sl
 	}
 	if len(toks) == 1 {
 		switch toks[0] {
-		case "A-z", "M-z":
+		case "A-z":
 			setCommand(res, "trim")
 			if !requireBuffer(core, res) {
 				return true, false
 			}
 			return true, editTrimCore(core, res)
-		case "C-j", "A-j", "M-j":
+		case "C-j", "A-j":
 			setCommand(res, "new line")
 			if !requireBuffer(core, res) {
 				return true, false

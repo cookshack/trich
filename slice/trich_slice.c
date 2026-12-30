@@ -4816,9 +4816,7 @@ static int handle_key(SliceCore *core, const char *seq, int u,
   {
     int preserve_kill_line =
         ntok == 1 && strcmp(toks[0], "C-k") == 0;
-    int preserve_yank =
-        ntok == 1 && (strcmp(toks[0], "A-y") == 0 ||
-                      strcmp(toks[0], "M-y") == 0);
+    int preserve_yank = ntok == 1 && strcmp(toks[0], "A-y") == 0;
 
     if (!preserve_kill_line)
       core->last_kill_line = 0;
@@ -4884,16 +4882,14 @@ static int handle_key(SliceCore *core, const char *seq, int u,
     const char *t = toks[0];
     Buffer *b;
 
-    if (strcmp(t, "A->") == 0 || strcmp(t, "M->") == 0 ||
-        strcmp(t, "End") == 0) {
+    if (strcmp(t, "A->") == 0 || strcmp(t, "End") == 0) {
       if (!require_buffer(core, res))
         return 0;
       set_command(res, "buffer end");
       move_to(core, cur_buf(core)->len, res);
       return 1;
     }
-    if (strcmp(t, "A-<") == 0 || strcmp(t, "M-<") == 0 ||
-        strcmp(t, "Home") == 0) {
+    if (strcmp(t, "A-<") == 0 || strcmp(t, "Home") == 0) {
       if (!require_buffer(core, res))
         return 0;
       set_command(res, "buffer start");
@@ -4930,7 +4926,7 @@ static int handle_key(SliceCore *core, const char *seq, int u,
       move_to(core, pos, res);
       return 1;
     }
-    if (strcmp(t, "A-f") == 0 || strcmp(t, "M-f") == 0) {
+    if (strcmp(t, "A-f") == 0) {
       size_t pos;
       int i;
 
@@ -4949,7 +4945,7 @@ static int handle_key(SliceCore *core, const char *seq, int u,
       move_to(core, pos, res);
       return 1;
     }
-    if (strcmp(t, "A-b") == 0 || strcmp(t, "M-b") == 0) {
+    if (strcmp(t, "A-b") == 0) {
       size_t pos;
       int i;
 
@@ -4968,39 +4964,37 @@ static int handle_key(SliceCore *core, const char *seq, int u,
       move_to(core, pos, res);
       return 1;
     }
-    if (strcmp(t, "A-d") == 0 || strcmp(t, "M-d") == 0 ||
-        strcmp(t, "A-Delete") == 0 || strcmp(t, "M-Delete") == 0) {
+    if (strcmp(t, "A-d") == 0 || strcmp(t, "A-Delete") == 0) {
       if (!require_buffer(core, res))
         return 0;
       set_command(res, "delete next word");
       return edit_delete_word_core(core, 1, count, res);
     }
-    if (strcmp(t, "A-Backspace") == 0 || strcmp(t, "M-Backspace") == 0 ||
-        strcmp(t, "A-BS") == 0 || strcmp(t, "M-BS") == 0) {
+    if (strcmp(t, "A-Backspace") == 0 || strcmp(t, "A-BS") == 0) {
       if (!require_buffer(core, res))
         return 0;
       set_command(res, "delete previous word");
       return edit_delete_word_core(core, 0, count, res);
     }
-    if (strcmp(t, "A-c") == 0 || strcmp(t, "M-c") == 0) {
+    if (strcmp(t, "A-c") == 0) {
       if (!require_buffer(core, res))
         return 0;
       set_command(res, "capitalize word");
       return edit_case_word_core(core, 0, res);
     }
-    if (strcmp(t, "A-l") == 0 || strcmp(t, "M-l") == 0) {
+    if (strcmp(t, "A-l") == 0) {
       if (!require_buffer(core, res))
         return 0;
       set_command(res, "lowercase word");
       return edit_case_word_core(core, 1, res);
     }
-    if (strcmp(t, "A-u") == 0 || strcmp(t, "M-u") == 0) {
+    if (strcmp(t, "A-u") == 0) {
       if (!require_buffer(core, res))
         return 0;
       set_command(res, "uppercase word");
       return edit_case_word_core(core, 2, res);
     }
-    if (strcmp(t, "A-t") == 0 || strcmp(t, "M-t") == 0) {
+    if (strcmp(t, "A-t") == 0) {
       if (!require_buffer(core, res))
         return 0;
       set_command(res, "transpose words");
@@ -5067,8 +5061,7 @@ static int handle_key(SliceCore *core, const char *seq, int u,
       set_command(res, "new line and indent");
       return edit_newline_and_indent_core(core, res, NULL, 0);
     }
-    if (strcmp(t, "C-j") == 0 || strcmp(t, "A-j") == 0 ||
-        strcmp(t, "M-j") == 0) {
+    if (strcmp(t, "C-j") == 0 || strcmp(t, "A-j") == 0) {
       if (!require_buffer(core, res))
         return 0;
       set_command(res, "new line");
@@ -5094,8 +5087,7 @@ static int handle_key(SliceCore *core, const char *seq, int u,
       toggle_overwrite_core(core, res);
       return 1;
     }
-    if (strcmp(t, "C-space") == 0 || strcmp(t, "C-@") == 0 ||
-        strcmp(t, "M-@") == 0) {
+    if (strcmp(t, "C-space") == 0 || strcmp(t, "C-@") == 0) {
       if (!require_buffer(core, res))
         return 0;
       if (count == 4) {
@@ -5130,7 +5122,7 @@ static int handle_key(SliceCore *core, const char *seq, int u,
       set_command(res, "cut-line");
       return edit_kill_line_core(core, res);
     }
-    if (strcmp(t, "A-w") == 0 || strcmp(t, "M-w") == 0) {
+    if (strcmp(t, "A-w") == 0) {
       if (!require_buffer(core, res))
         return 0;
       set_command(res, "copy");
@@ -5147,7 +5139,7 @@ static int handle_key(SliceCore *core, const char *seq, int u,
         return 0;
       return yank_core(core, res);
     }
-    if (strcmp(t, "A-y") == 0 || strcmp(t, "M-y") == 0) {
+    if (strcmp(t, "A-y") == 0) {
       if (!require_buffer(core, res))
         return 0;
       return yank_roll_core(core, res);
@@ -5164,13 +5156,6 @@ static int handle_key(SliceCore *core, const char *seq, int u,
       if (!require_buffer(core, res))
         return 0;
       return complete_core(core, res);
-    }
-    if (strcmp(t, "M-/") == 0) {
-      if (!require_buffer(core, res))
-        return 0;
-      set_command(res, "redo");
-      undo_or_redo(core, 1, res);
-      return 1;
     }
     if (strcmp(t, "C-g") == 0 || strcmp(t, "Escape") == 0 ||
         strcmp(t, "Esc") == 0) {

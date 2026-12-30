@@ -741,11 +741,11 @@ point 6
 key C-x Tab
 key C-c ;
 key C-/
-key M-/
+key C-x C-r
 key C-/
 key C-/
 key C-/
-key M-/
+key C-x C-r
 key C-x C-s
 open-file trim.txt 1 1
 point 2
@@ -830,7 +830,7 @@ EOF
 
   cat >"$DIR/phase4c.txt" <<'EOF'
 focus trailing.txt
-key M-/
+key C-x C-r
 key C-x C-s
 open-file region.txt 1 1
 point 4
@@ -1075,7 +1075,7 @@ point 3
 key A-BS
 key C-x u
 point 4
-key M-BS
+key A-BS
 key C-x C-s
 open-file case.txt 1 1
 key A-c
@@ -1118,7 +1118,7 @@ EOF
     'event=\["key","A-Delete"\]' \
     'event=\["key","A-Backspace"\]' \
     'event=\["key","A-BS"\]' \
-    'event=\["key","M-BS"\]' \
+    'event=\["key","A-BS"\]' \
     'event=\["key","A-c"\]' \
     'event=\["key","A-l"\]' \
     'event=\["key","A-u"\]' \
@@ -1153,7 +1153,7 @@ point 0
 key C-space
 point 7
 key A-=
-key M-=
+key A-=
 command run count region
 EOF
   run_host phase6d
@@ -1165,8 +1165,8 @@ EOF
     exit 1; }
   grep -q '^info edit_command command="count region" source=key key=A-= ok=1 response_ok=1' "$DIR/phase6d.out" || {
     echo "test: editops $mode phase6d A-= log missing" >&2; exit 1; }
-  grep -q '^info edit_command command="count region" source=key key=M-= ok=1 response_ok=1' "$DIR/phase6d.out" || {
-    echo "test: editops $mode phase6d M-= alias log missing" >&2; exit 1; }
+  grep -q '^info edit_command command="count region" source=key key=A-= ok=1 response_ok=1' "$DIR/phase6d.out" || {
+    echo "test: editops $mode phase6d A-= alias log missing" >&2; exit 1; }
   grep -q '^info host_command kind=execute command="count region" source=direct context=service ok=1 result=ok' "$DIR/phase6d.out" || {
     echo "test: editops $mode phase6d count command missing" >&2; exit 1; }
   grep -q '^info service_view .*buffer=count.txt modified=0 point=7 ' "$DIR/phase6d.out" || {
@@ -2122,8 +2122,8 @@ key A-t
 key A-=
 key C-x
 key t
-key M-d
-key M-=
+key A-d
+key A-=
 key C-x >
 key C-x <
 scroll-x 5

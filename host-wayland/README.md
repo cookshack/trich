@@ -356,7 +356,7 @@ no new dependencies.
   prompt+steer recall shared across sessions and persistent across host
   restarts, draft save/restore, duplicate suppression, empty/cancel/
   service-error behavior, shell/compile isolation,
-  save-as/open-file A-b/M-b/A-f/M-f/C-k, and host prompt C-y paste covering
+  save-as/open-file A-b/A-f/C-k, and host prompt C-y paste covering
   internal/kill-ring precedence, single-line normalization vs multiline
   Code-prompt line-break preservation and panel growth, UTF-8 cursor
   movement/cap-safe truncation, no-service-event paste and secret-safe logs).
@@ -1104,8 +1104,8 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   keys `XKB_KEY_F1`..`XKB_KEY_F24` map to canonical tokens `F1`..`F24`
   (keypad `XKB_KEY_KP_F1`..`KP_F4` alias `F1`..`F4`) without text/plain_text,
   and modifier chords emit `C-F1`..`C-F24`, `A-F1`..`A-F24` and
-  `C-A-F1`..`C-A-F24` (no `M-` alias: init grammar and host profile validation
-  accept uppercase `F1`..`F24` with optional `C-`/`A-` prefixes only, rejecting
+  `C-A-F1`..`C-A-F24` (init grammar and host profile validation accept
+  uppercase `F1`..`F24` with optional `C-`/`A-` prefixes only, rejecting
   lowercase `f8`, `C-f8`, `M-F8`, `F0`, `F08`, `F25`, `C--F8` instead of
   silently aliasing them). The same canonical token drives profile-binding
   dispatch (`profile_binding key="F8" command="shell command in buffer"
@@ -1114,7 +1114,7 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   script `key F8`; key logs show `keysym_name=F8 token=F8`. Ctrl chords map
   to `C-a/e/f/b/n/p/d/g/s/x/u/z//`, Meta `>`/`<` to `A->`/`A-<`, Meta `,`/`.`
   to `A-,`/`A-.` (top/bottom of pane), and Meta `/` to `A-/` (completion;
-  script/service `M-/` remains redo); `C-l` recenters
+  redo uses `C-x C-r`/`C-x r`); `C-l` recenters
   the point line (no-op in non-editor views); `C-x`
   is a host prefix (`C-x C-s` save, `C-x C-f` open prompt,
   `C-x u` undo, `C-x C-r` redo, `C-x C-c`/`C-x C-z` quit). In editable
@@ -1525,7 +1525,7 @@ M5 host cockpit (M5-T3, pure service client):
   focused Code prompt across the switch instead of cancelling it, and
   `C-x b`/`C-x A-b` Buffers switching parks it so cancelling the switch with
   `C-g` (or `Escape`) restores the same open Code prompt. Opening any nested
-  temporary prompt/overlay from a focused Code prompt — `A-x`/`M-x` Execute,
+  temporary prompt/overlay from a focused Code prompt — `A-x`/`A-x` Execute,
   open-file/open-dir/save-as, session picker, describe-key/command,
   man-query, workspace-symbol/references, open-recent, shell/compile, VC/Apt
   prompts, spell/goto pickers — parks the Code prompt underneath and
@@ -1563,12 +1563,12 @@ M5 host cockpit (M5-T3, pure service client):
   (`slice_key` plus additive edit commands mirrored in Go logic-go
   `editkeys.go`/`editops.go`), not a prompt-specific keymap, so prompts share
   ordinary editable-buffer convenience bindings: UTF-8 self-insert at cursor;
-  Left/Right/`C-b`/`C-f`/Home/End/`C-a`/`C-e` and `A-b`/`M-b`/`A-f`/`M-f`
+  Left/Right/`C-b`/`C-f`/Home/End/`C-a`/`C-e` and `A-b`/`A-b`/`A-f`/`A-f`
   motions; Backspace/`C-h`/Delete/`C-d`; `A-Backspace`/`A-Delete`/`A-BS` word
-  deletion into a bounded in-memory kill ring; `C-space`/`C-@`/`M-@` toggle
-  mark/active region; `A-w`/`M-w` copy; region `C-w` cut; `C-k` cut-line with
-  kill-ring coalescing; `C-y` yank/paste and `A-y`/`M-y` yank-roll;
-  `C-x C-x` mark exchange; `C-x u`/`C-x C-r`/`C-x r`/`C-z`/`C-/`/`M-/`
+  deletion into a bounded in-memory kill ring; `C-space`/`C-@`/`C-@` toggle
+  mark/active region; `A-w`/`A-w` copy; region `C-w` cut; `C-k` cut-line with
+  kill-ring coalescing; `C-y` yank/paste and `A-y`/`A-y` yank-roll;
+  `C-x C-x` mark exchange; `C-x u`/`C-x C-r`/`C-x r`/`C-z`/`C-/`
   undo/redo; `C-q` quoted literal insert (next printable key or space;
   Escape/`C-g` cancels quoting without closing the prompt); `C-x t` transpose
   chars; `A-t` transpose words; `A-c`/`A-l`/`A-u` word case.
@@ -1582,7 +1582,7 @@ M5 host cockpit (M5-T3, pure service client):
   self-insert plus `C-q` quoted insert repeat the inserted text `u` times;
   commands Ed ignores `u` stay single-step. Clear a prompt Bred-style with
   `C-a` then `C-k` (the shared line-start/cut-line bindings). Editing commands with no single-line prompt meaning
-  (`C-j`/`A-j`/`M-j` newline, `Tab` indent outside file/search completion,
+  (`C-j`/`A-j` newline, `Tab` indent outside file/search completion,
   `C-x Tab`, `C-c ;`, `C-c C-r`) are structured no-ops (no text insertion, no
   backing-buffer mutation, no shortcut/service leak); `C-c C-c` submits an
   editable prompt. Active mark/region cancel precedence: `C-g`/Escape first
@@ -1918,9 +1918,9 @@ M5 host cockpit (M5-T3, pure service client):
   field header/question, `○`/`●` single- or multi-select option rows, a
   focused custom input row `> ...`, and `[a]nswer  [s]kip` actions); clicking
   an option toggles selection (single-select clears siblings), clicking the
-  custom row focuses a shared editor-backed field (typing, `M-f`/`M-b` and
+  custom row focuses a shared editor-backed field (typing, `A-f`/`A-b` and
   `A-f`/`A-b` word motion, `C-a`/`C-e`/`C-b`/`C-f`, `C-k`/`C-w`/`C-y`,
-  `M-d`/`M-Backspace`, etc. match other editing fields), key `a` or the Answer
+  `A-d`/`A-Backspace`, etc. match other editing fields), key `a` or the Answer
   action/Enter submits the selected option
   values plus custom text through `code-question`
   (`answer:{...}`), and `s`/Escape/`C-g` skip/cancel. Permission pending `a`
@@ -2590,7 +2590,7 @@ M6 host addition: focused Dir `F` filter prompt + `s n`/`s s`/`s t` sort chords 
 
 M6-T2 host: `N` in an existing Code buffer opens the code-new prompt (`A-g n` is attention next, `C-x n`/old `C-x N` unbound); script `code-new [title...]`; sends `code-session` create with default `agent:"planner"` (Bred `code.agent` default) and no model fields until an option is configured. Per-buffer Code agent/model/thinking changes never leak into new buffers: switching agent/model or cycling thinking in an existing Code buffer updates only that focused session (and its per-buffer entry), while every new Code session/draft seeds from options `code.provider.agent`, `code.model.agent`, `code.variant.agent`, `code.agent` (default `planner`), and `code.thinking` (default `mid`). Hosts without configured code options still send exactly `agent:"planner"` and no model fields. Global default options can be changed easily from the model/agent picker commands `set global code model` / `set global code agent`, `toggle global code thinking`, or from the Options overlay (`A-x options global`), where Enter on `code.model.agent`/`code.provider.agent`/`code.variant.agent`/`code.agent` opens the matching default picker for the current target scope and Enter on `code.thinking` cycles its enum; changes persist through the scoped Options bridge `option_changes`.
 
-Todo 048 host Code-new mount checklist: when the service advertises `code-containers` and `code-mounts` reports `create_mode:"container"`/`container:true`, fresh `code` (when no Code view exists for the active dir), `N`/`new code session` in an existing Code buffer/script `code-mounts open [title]` fetches read-only `code-mounts` and renders a bounded compact checklist inside a persistent multi-instance `code-new` builtin buffer pane (New Code Session, in ring/layout/restore/Buffers list) with a concise `Mounts (selected/count)  title|mounts` header (no key legend), clean label `New Code session` and status suffix `[mounts selected/count focus=title|mounts]`. Each row shows `[x]`/`[ ]`, a bounded `~/...`/candidate label, and `[ro]` for read-only mounts; lists cap at 16 rows with scroll/truncated marker. Default focus is the title input (so existing `code-new` title typing/Enter still works, and A-j/C-j/M-j newlines grow the title input panel like every editable prompt); `Tab` switches focus between title and mount list; in list focus `Up`/`Down`/`j`/`k`, `Home`/`End`, `PageUp`/`PageDown`/`Space`/pointer row click navigate/toggle, `Enter` confirms, and `Escape`/`C-g` only cancels transient sub-state (mount-list focus/active region) and never discards the draft or closes the buffer; explicit `C-x k`/close-buffer discards it. Successful create consumes only that draft buffer. Confirm sends `code-session` create with `work:"."`, explicit selected `mounts:[paths]` (including `[]` for an empty/all-off selection; defaults come from server `defaults`/`value != 0` excluding workspace), a bounded single-line `shortTitle` derived from the input, and normal agent/model defaults; for fresh `code` and interactive/command `N`/`new code session` in an existing Code buffer the entered text is also submitted as the initial `code-prompt` after create (no extra empty prompt opens; script `code-new <title>` remains a title-only automation hook); clicking a mount row toggles it. A `code-mounts` failure emits a sanitized structured Yell (`code_mounts action=open_fail ... no_mutation=1`) and leaves no prompt/request/state mutation; static adapters or services without `code-containers` keep the plain `code-new` prompt and never fetch `code-mounts`. Logs are bounded/count-only (`info code_mounts ...`, `info service_code_mounts ...`, `info code_mounts_render ...`) and never include candidate paths/labels, tokens, or secrets. Headless coverage: `tests/129-code-mounts.sh` (checklist navigation/toggle/confirm/cancel, value 0/1 defaults, ro marker, explicit mounts in ensure requests, empty candidates, failure Yell/no-mutation, static fallback, script hooks, light/dark/scale PPM, partial redraw, non-leak).
+Todo 048 host Code-new mount checklist: when the service advertises `code-containers` and `code-mounts` reports `create_mode:"container"`/`container:true`, fresh `code` (when no Code view exists for the active dir), `N`/`new code session` in an existing Code buffer/script `code-mounts open [title]` fetches read-only `code-mounts` and renders a bounded compact checklist inside a persistent multi-instance `code-new` builtin buffer pane (New Code Session, in ring/layout/restore/Buffers list) with a concise `Mounts (selected/count)  title|mounts` header (no key legend), clean label `New Code session` and status suffix `[mounts selected/count focus=title|mounts]`. Each row shows `[x]`/`[ ]`, a bounded `~/...`/candidate label, and `[ro]` for read-only mounts; lists cap at 16 rows with scroll/truncated marker. Default focus is the title input (so existing `code-new` title typing/Enter still works, and A-j/C-j newlines grow the title input panel like every editable prompt); `Tab` switches focus between title and mount list; in list focus `Up`/`Down`/`j`/`k`, `Home`/`End`, `PageUp`/`PageDown`/`Space`/pointer row click navigate/toggle, `Enter` confirms, and `Escape`/`C-g` only cancels transient sub-state (mount-list focus/active region) and never discards the draft or closes the buffer; explicit `C-x k`/close-buffer discards it. Successful create consumes only that draft buffer. Confirm sends `code-session` create with `work:"."`, explicit selected `mounts:[paths]` (including `[]` for an empty/all-off selection; defaults come from server `defaults`/`value != 0` excluding workspace), a bounded single-line `shortTitle` derived from the input, and normal agent/model defaults; for fresh `code` and interactive/command `N`/`new code session` in an existing Code buffer the entered text is also submitted as the initial `code-prompt` after create (no extra empty prompt opens; script `code-new <title>` remains a title-only automation hook); clicking a mount row toggles it. A `code-mounts` failure emits a sanitized structured Yell (`code_mounts action=open_fail ... no_mutation=1`) and leaves no prompt/request/state mutation; static adapters or services without `code-containers` keep the plain `code-new` prompt and never fetch `code-mounts`. Logs are bounded/count-only (`info code_mounts ...`, `info service_code_mounts ...`, `info code_mounts_render ...`) and never include candidate paths/labels, tokens, or secrets. Headless coverage: `tests/129-code-mounts.sh` (checklist navigation/toggle/confirm/cancel, value 0/1 defaults, ro marker, explicit mounts in ensure requests, empty candidates, failure Yell/no-mutation, static fallback, script hooks, light/dark/scale PPM, partial redraw, non-leak).
 M8-T23 host: focused Code `b`/`p` keys and commands `set agent build`, `set agent planner`, `toggle code agent`, chooser `set agent`, and `set code model` (provider -> lazy-loaded model -> variant); script `code-config list [agents|providers|models|all] [provider <id>]`, `status`, `agent <id>`, `model <provider> <id> [variant] [session <id>|view <id>]` targeting the focused/explicit Code session; model picker fetches the provider catalog on open and one provider's models on provider selection (so every provider appears regardless of global model-list bounds), bounded agent/provider/model picker overlay with Up/Down/j/k/C-n/C-p/n/p/Page/Home/End, Enter select, Escape/`C-g` cancel, current/selected markers, concise visible header `<label>  (N items)` without key legends, and PPM evidence; additive `host_code_config`/`code_picker`/`service_code_config` logs and Code status `agent=... model=provider/model variant=...` plus conditional `service_external`/`service_session`/`service_switcher_item` fields. Errors (`agent_not_found`, `model_not_found`, `variant_unsupported`, `model_unavailable`, `adapter_error`, `subagent_lane`, no-session/no-adapter) are structured with no mutation; token/path non-leak covered by `tests/103-code-config.sh` and live key-path coverage in `test-keys.sh`.
 M6-T14 host: focused Code question handling includes the Bred-style inline block (fields/options/custom input/Answer/Skip; `tests/232-code-question-ui.sh`) and `command run answer question` keeps the typed question-answer prompt (single-field plain text/`key=value`, multi-field `key=value;...`, `multiple` comma-list, option token resolves value then label, custom pass-through; malformed leaves prompt open), Escape/`C-g` prompt-cancel plus explicit cancel, script `code-question-answer <session> <form_id> key=value ...` and `code-question-cancel <session> [form_id]`, shared editor-backed prompt editing (todo 087), M6Q headless Weston section.
 M6-T15/T126 host: focused Code `[`/`]` row move, `Space` row select, `Enter`/`Return`/`C-m` open a fresh Code prompt entry (`code-prompt`, `host_prompt_open`, same flow/history as `code prompt` (auto-steers while busy); structured `host_code_prompt` log, no Code session -> bounded Yell/no mutation, prompt/overlay/question/y-n precedence), while explicit `code row activate` command/script/action-index activates selected row action (diff exact-line open, permission/question focus fallback), script `code-row move <delta>|move index <n>`, `select <index>|<row_id>`, `activate [<index>|<row_id>]`; selected-row `service_row` logs + M6R headless Weston section/PPM/token checks. Additive Code pointer rows/action chips: `code_pointer action=select|activate|noop source=pointer view=... pane=... row=... row_id="..." click=... action_index=... op="..." reason=... no_mutation=...`; inline selected-row action chips hit-tested with render width, row selection by `row_id`/index, double-click single activation, `code-row activate action_index` for non-primary open-file/focus actions, permission/question chips routed through existing `code-permission`/`code-question` paths, and `tests/112-code-click-rows.sh` headless Weston coverage.
@@ -2867,12 +2867,12 @@ Top profile `q` -> `quit` on `processes` only), leaving prompts/overlays and
 other surfaces to their local keys while `quit` keeps the context service alive
 for reattach; `tests/231-profile-scoped-bindings.sh` covers this behavior.
 
-`A-x` (and `M-x` as an alias token) opens the execute overlay when no host
+`A-x` (and `A-x` as an alias token) opens the execute overlay when no host
 prompt is active. `format_alt_token` emits `A-<letter>` for real Alt+letter
 (so real Alt+x opens the overlay) and `A-/` for real Alt+/ (completion),
-while preserving `A-<`/`A->`, `A-%` (query replace) and `M-/` (redo). Script
-`--send-key` / `key` accepts `A-x`, `M-x`, `A-%`, `M-%`, `A-/` and `M-/`;
-`M-/` remains the redo alias in core/scripts, while live Alt+/ tokenizes
+while preserving `A-<`/`A->`, `A-%` (query replace) and `C-x C-r` (redo). Script
+`--send-key` / `key` accepts `A-x`, `A-x`, `A-%`, `A-%`, `A-/` and `C-x C-r`;
+`C-x C-r` remains the redo alias in core/scripts, while live Alt+/ tokenizes
 `A-/` and runs `complete`.
 
 Execute overlay behaviour and matching (Electron `js/exec.mjs` oracle):
@@ -3908,7 +3908,7 @@ kill ring in the Go core, bridged to the host's Wayland CLIPBOARD selection:
 
 - Keys (editable surface only; both Go service views and the C core slice):
   `C-space` toggles the region mark at point and makes it the active visual
-  selection; `A-w`/`M-w` (`copy`) copies the active selection (or, with an
+  selection; `A-w`/`A-w` (`copy`) copies the active selection (or, with an
   inactive persistent mark, still copies point..last mark) into the kill ring
   and clipboard without editing text or moving point, then clears the visual
   selection (`mark_active:false`) while keeping the mark available for later
@@ -3918,10 +3918,10 @@ kill ring in the Go core, bridged to the host's Wayland CLIPBOARD selection:
   point..line-end (or the newline at EOL) and coalesces consecutive kills in
   the kill ring; `C-y` (`paste`/`yank`) inserts the kill-ring head or external
   clipboard text at point and stores an inactive mark at the insertion start;
-  `A-y`/`M-y` (`yank roll`/`paste roll`) rotates the ring and replaces the
+  `A-y`/`A-y` (`yank roll`/`paste roll`) rotates the ring and replaces the
   just-yanked region; `C-x C-x` exchanges point/mark (preserving active or
   inactive selection state); `C-g`/Escape clears an active mark. `C-x u`/
-  `C-x C-r`/`C-z`/`M-/` undo/redo preserve existing byte-exact save behavior.
+  `C-x C-r`/`C-x r`/`C-z` undo/redo preserve existing byte-exact save behavior.
   Text-entry host prompts are backed by a host-owned slice editor buffer
   attached to the owner buffer/view and sharing these semantics/keymap
   (todo 087; including `A-c`/`A-l`/
@@ -4272,7 +4272,7 @@ contract for host companion 155 (documented in full in
   word motion), mark/selection (`set-mark`/`set-selection`/`C-space`/
   `mark-exchange`), copy/cut/cut-line/yank/yank-roll/yank-text, insert/delete/
   backspace/Enter/C-j/C-x o/indent/comment/whitespace edit commands, and
-  buffer-local undo/redo (`C-/`/`C-z`/`C-x u`/`M-/`/`C-x C-r`/`C-x r`), with
+  buffer-local undo/redo (`C-/`/`C-z`/`C-x u`/`C-x C-r`/`C-x r`), with
   normal `base_seq` conflict/no-mutation/atomic rollback rules. Host 155 should
   route output focus keys, pointer `view-point`, mouse selection and
   cursor/gutter/selection rendering like an editable buffer instead of
@@ -4464,14 +4464,14 @@ kill-ring/clipboard edits:
   one space by default), `C-c ;` (`comment region`, or `uncomment`/`toggle`
   via command/script action), `A-z` (`trim` whitespace around point on the
   current line), `Enter`/`RET`/`Return`/`C-m` (`new line and indent`),
-  `C-j`/`A-j`/`M-j` (`new line`, also inserting a plain newline in
+  `C-j`/`A-j` (`new line`, also inserting a plain newline in
   editor-backed host prompts like Bred's editable prompt buffers), `C-x o` (`open line`, one newline at
   point or replacing the active selection with point/mark left before the
   break), `/` (`insert /`), and `}` (`self insert and
   indent`, brace-language files reindent while other files plain-insert).
   Non-editable Code/Dir surfaces keep their existing Enter/C-j/Dir/Code
   routing (C-j/A-j stay unbound) and never send these editor commands;
-  editor-backed host prompts use Enter to submit and C-j/A-j/M-j to insert a
+  editor-backed host prompts use Enter to submit and C-j/A-j to insert a
   local newline into the prompt text (no service `edit_command`). Multi-line
   prompt text grows the shared prompt panel input area up to 8 rows with
   vertical line scrolling, whole-input-buffer horizontal scrolling (one
@@ -4494,7 +4494,7 @@ kill-ring/clipboard edits:
   `open directory` (key `C-x d`, alias `C-x C-d`, prompt), `insert /` (key
   `/`), and `self insert and indent` (key `}`). The four line-filter commands open a
   prompt for the string/regex; `/^...$/` style regexes use Go's bounded RE2
-  engine and invalid expressions fail closed. `A-j`/`M-j` describe-key aliases
+  engine and invalid expressions fail closed. `A-j`/`A-j` describe-key aliases
   resolve to `new line`, and `C-m` to `new line and indent`.
 - Defaults: one indent level is two spaces (Trich `core.tab.width` default);
   rigid indentation defaults to one space; unindent removes one leading tab or
@@ -4623,9 +4623,9 @@ completion (`js/wode-complete.mjs`, no popup) through `complete` / `A-/`:
   on editable surfaces and is listed in the command registry (`complete`, key
   display `A-/`, editable mode) for A-x execute, `C-h k` describe-key, profile
   bindings (e.g. `C-c c -> complete`) and script hooks (`complete`,
-  `command run complete`). `M-/` remains `redo` (existing script/service/API
-  alias and `C-x C-r`/`C-x r` bindings unchanged); `C-h k M-/` describes
-  `redo`, and live Alt+/ no longer produces `M-/`.
+  `command run complete`). `C-x C-r` remains `redo` (existing script/service/API
+  alias and `C-x C-r`/`C-x r` bindings unchanged); `C-h k C-x C-r` describes
+  `redo`, and live Alt+/ no longer produces `C-x C-r`.
 - Semantics: extracts the whitespace-delimited word before point on the
   current line (UTF-8 safe); gives `word empty` with no mutation at line start/
   before a word/only whitespace. Candidates are token starts (line start or
@@ -4656,10 +4656,10 @@ completion (`js/wode-complete.mjs`, no popup) through `complete` / `A-/`:
   editable output views route through the same service edit path; open host
   prompts shrug `A-/`; read-only role and Dir/
   Code focus reject through service `capability_denied`/`read_only_view` with
-  no `seq` bump. `M-/` redo regression stays green.
+  no `seq` bump. `C-x C-r` redo regression stays green.
 - Coverage: `tests/109-dabbrev-complete.sh` covers registry/A-x/describe-key/
   profile/script hooks, same-line/before/after/other-buffer/duplicate-skip/
-  cycling/exhaustion/word-empty echo, undo/mark/dirty, M-/ redo, Dir/Code/
+  cycling/exhaustion/word-empty echo, undo/mark/dirty, C-x C-r redo, Dir/Code/
   prompt safety, windowed view, PPM change/ink, and token/env-secret non-leak;
   `test-keys.sh` drives live xkb rawkey Alt+/ tokenization/cycling; Go/C
   parity is `scenarios/examples/dabbrev-complete.scn` and Go unit/service
@@ -4670,11 +4670,11 @@ completion (`js/wode-complete.mjs`, no popup) through `complete` / `A-/`:
 Service-mode editable views route the merged Go core edit keys/commands through
 the host with their canonical key tokens:
 
-- Keys (editable surfaces only): `A-d`/`M-d`/`A-Delete`/`M-Delete` delete next
-  word, `A-Backspace`/`M-Backspace`/`A-BS`/`M-BS` delete previous word,
-  `A-c`/`A-l`/`A-u` (and `M-` aliases) capitalize/lowercase/uppercase the next
-  word group, `A-t`/`M-t` transpose words, `C-x t` (pending `C-x` prefix)
-  transposes chars, `A-=`/`M-=` counts the marked region without mutation, and
+- Keys (editable surfaces only): `A-d`/`A-Delete` delete next word,
+  `A-Backspace`/`A-BS` delete previous word, `A-c`/`A-l`/`A-u`
+  capitalize/lowercase/uppercase the next word group, `A-t` transpose words,
+  `C-x t` (pending `C-x` prefix) transposes chars, `A-=` counts the marked
+  region without mutation, and
   `C-A-a`/`C-A-e` move to top-level start/end. The xkb path formats Alt+Delete,
   Alt+Backspace, Alt+=, and Ctrl+Alt+a/e; delete-word replies carry a bounded
   `clipboard:{action:"delete-word",text,bytes}` payload which the host
@@ -5659,7 +5659,7 @@ modelines/top bar, prompt panels/inputs, pickers, menus and overlays.
   picker rows, links and buttons keep working. Editable core/service text
   keeps its byte-selection path untouched.
 - Releasing a drag logs the bounded selected text summary and publishes the
-  selection as PRIMARY while keyboard focused. `A-w`/`M-w` (and `command run
+  selection as PRIMARY while keyboard focused. `A-w`/`A-w` (and `command run
   copy`/`A-x copy`) copy the visual selection to CLIPBOARD with the existing
   `host_clipboard_prompt_set` path; `C-g`/`Escape` or any other key clears the
   visual selection first, and wheel/axis scroll, right/middle click, pointer
@@ -5957,7 +5957,7 @@ token non-leak, in addition to service/core page scroll and recenter checks.
 ## Options buffer (`options`) and bridge persistence
 
 Command `options` ("Show options") is registered for both contexts and all
-surfaces with no default key, so `A-x options`, `M-x options`, `command run
+surfaces with no default key, so `A-x options`, `A-x options`, `command run
 options`, profile bindings, and the script hooks above switch the current pane
 to the persistent service `kind:"builtin"` Options record
 (`surface:"options"`, canonical title `Options`, restore policy `identity`,
@@ -6548,12 +6548,11 @@ already carries the title; the `Buffer:` metadata line emphasizes just the
 buffer name. Table rows and the header have no leading indent and use compact
 single-space column separators with bounded key/command widths so descriptions
 stay visible. `Mode`/`Profile`/`Global` section headings are full-width
-`status_bg` band rows (no blank spacer rows). Duplicate built-in legacy `M-`
-alias rows (`M-x`, `M-f`, `M-b`, etc., kept for script/API dispatch parity via
-canonical lookup) are removed from the built-in tables and omitted from
-displayed bindings so rows use canonical `A-` key notation; distinct legacy
-keys with no `A-` equivalent (`M-/` redo, `M-@` mark set) remain accepted for
-dispatch compatibility but are not listed. VC mode-key commands registered
+`status_bg` band rows (no blank spacer rows). All legacy Emacs-style `M-` key
+tokens were removed from host/slice/Go key tables and routing; live and script
+keys use canonical `A-` notation (`A-x`, `A-f`, `A-b`, `A-<`, `A->`, etc.),
+with redo on `C-x C-r`/`C-x r` and mark set on `C-space`/`C-@`, so `C-h B`
+lists only canonical `A-` keys. VC mode-key commands registered
 with `HOST_SURF_ALL` for A-x/command dispatch (`vc apply hunk` `a`,
 `vc next commit` `>`, `vc previous commit` `<`) are classified as `Mode` rows
 only on the VC surface and omitted from other surfaces instead of leaking into
@@ -6699,7 +6698,7 @@ special-buffer split/dismiss semantics:
   `C-x C-s` (save), `C-x C-f` (open-file),
   `C-x k` (close buffer), `C-x C-b` (bury), `C-x A-b` (buffers), `C-x C-j`
   (parent), `C-o` (pane next/split), `C-h k`/`C-h a`/`C-h C-a`/`C-h c`/
-  `C-h b`/`C-h B`/`C-h s`/`C-h u`, `A-x`/`M-x` (execute), `A-$` (spell), the `A-g`
+  `C-h b`/`C-h B`/`C-h s`/`C-h u`, `A-x`/`A-x` (execute), `A-$` (spell), the `A-g`
   prefix and profile bindings route globally on those surfaces; non-editable
   save/spell targets produce structured `host_command` no-op/context results
   instead of `key_empty`/`read_only_view` fallthrough. Core/no-service keeps
@@ -6920,7 +6919,7 @@ as before, and bound keys (e.g. Dir `n`/`p`, y/n confirmations, clipboard/edit
 commands) never shrug.
 
 `shrug` is a `HostCommand` (`name="shrug"`, empty default key, contexts
-`service,core`, all surfaces/global) so `A-x shrug`, `M-x shrug`, profile
+`service,core`, all surfaces/global) so `A-x shrug`, `A-x shrug`, profile
 bindings (`bindings` key -> `shrug`), `command run shrug`, `command list`,
 `host_command` logs and `C-h k` describe-key all dispatch through the same
 registry entry. Running it shows the shrug as a yell (`host_yell`, including
@@ -6933,7 +6932,7 @@ reason=no_command` plus `info host_shrug source=... seq="..." ... status="..."`
 existing `info host_status text="..." theme=...`. `test-headless.sh` covers Dir
 `v`, Dir `s x`/`C-x z`/`A-g z` prefixes, Buffers list and Code missing keys,
 bound Dir `n` not shrugging, editable `text v`/`key v` and prompt/execute `v`
-typing, `A-x`/`M-x`/profile/`command run shrug`, describe-key, status
+typing, `A-x`/`A-x`/profile/`command run shrug`, describe-key, status
 PPM/evidence, and capability-token non-leak.
 
 ## Host messages (`say`/`yell`/`messages`) and direct `code`
@@ -6941,7 +6940,7 @@ PPM/evidence, and capability-token non-leak.
 The host owns a Trich-like message system independent of service context/restore
 state: a bounded in-memory log (`HOST_MESSAGES_MAX=256`, text cap 512, source
 cap 64) plus a transient status-line echo. `say` and `yell` are both commands
-(`A-x`/`M-x`, `command run`, profile bindings, command list/describe-key) and
+(`A-x`/`A-x`, `command run`, profile bindings, command list/describe-key) and
 script hooks; `yell`'s test command text is `Test of Mess.yell` and `say`'s is
 `Test of Mess.say` (script forms accept optional explicit text). Message text
 is sanitized (control chars stripped, whitespace collapsed, bounded) and common
@@ -7436,8 +7435,8 @@ bindings and `command run` find them; `A-<`/`A->` remain buffer start/end and
 existing buffer edge keys are unchanged.
 
 - **Key path**: `format_alt_token` maps XKB `comma`/`KP_Separator` to `A-,`
-  and `period`/`KP_Decimal` to `A-.`; `host_apply_key_seq` routes `A-,`/`M-,`
-  and `A-.`/`M-.` through the command table by name (`source=key`). Scripts
+  and `period`/`KP_Decimal` to `A-.`; `host_apply_key_seq` routes `A-,`/`A-,`
+  and `A-.`/`A-.` through the command table by name (`source=key`). Scripts
   accept `key A-,`/`key A-.`, `--send-key 'A-,'`/`'A-.'`, and the
   `top-of-pane`/`bottom-of-pane` script hooks; raw XKB key events (Linux evdev
   keycodes 51/52 with Alt/Held Mod1, including separate modifier press/release
@@ -7481,7 +7480,7 @@ existing buffer edge keys are unchanged.
   afterward so the viewport does not scroll. With no core buffer it is a
   `not_editable` no-op.
 - **Go canonical slice core (`logic-go`)**: the canonical core has no
-  viewport/scroll state, so `A-,`/`M-,`/`A-.`/`M-.` and the `top of pane` /
+  viewport/scroll state, so `A-,`/`A-,`/`A-.`/`A-.` and the `top of pane` /
   `bottom of pane` commands are safe no-ops that still set the command name
   and never move point or mutate the buffer/trace. In host+core use the host
   resolves the visible edge from pane scroll state and sends `set-point`.
@@ -8066,7 +8065,7 @@ fast with `bench/test-tiers.json`/`bench/TEST-TIERS.md`, no assertion removed).
 - **In-process/direct C harness:** `tests/host_unit_tests.c` links the
   production host modules directly (`build/host-unit-tests`, with
   `wayland-host.c`'s `main` renamed) and runs pure logic/parser/metrics/escape/
-  PPM-writer checks without Weston (`tests/005-host-inprocess.sh`; 78 checks,
+  PPA-writer checks without Weston (`tests/005-host-inprocess.sh`; 78 checks,
   ~8 ms). `build/ppm-check` replaces the per-call embedded node PPM ink/halves
   helpers (396 helper calls) with exact success/failure behavior and dynamic
   header sizing; `tests/005` self-checks both helpers. `make`/`make check`

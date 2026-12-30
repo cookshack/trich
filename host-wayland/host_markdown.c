@@ -1252,13 +1252,11 @@ int host_markdown_key(Host *h, const ServiceViewEntry *e, const char *tok,
       return 1;
     }
   }
-  if (strcmp(tok, "Home") == 0 || strcmp(tok, "A-<") == 0 ||
-      strcmp(tok, "M-<") == 0) {
+  if (strcmp(tok, "Home") == 0 || strcmp(tok, "A-<") == 0) {
     host_scroll_by(h, -1000000);
     return 1;
   }
-  if (strcmp(tok, "End") == 0 || strcmp(tok, "A->") == 0 ||
-      strcmp(tok, "M->") == 0) {
+  if (strcmp(tok, "End") == 0 || strcmp(tok, "A->") == 0) {
     host_scroll_by(h, 1000000);
     return 1;
   }

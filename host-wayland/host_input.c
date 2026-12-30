@@ -3844,8 +3844,6 @@ static const HostGlobalKeyBinding *host_global_key_binding(const char *seq) {
 
   if (!seq || !seq[0])
     return NULL;
-  if (strcmp(seq, "M-x") == 0)
-    seq = "A-x";
   for (i = 0; i < sizeof(host_global_keys) / sizeof(host_global_keys[0]);
        i++)
     if (strcmp(host_global_keys[i].key, seq) == 0)
@@ -3999,7 +3997,7 @@ static int host_global_key_apply(Host *h, const char *seq) {
         host_key_empty(h, seq, "key");
         return 1;
       }
-      if (strcmp(cu_rest, "A-x") == 0 || strcmp(cu_rest, "M-x") == 0) {
+      if (strcmp(cu_rest, "A-x") == 0) {
         /* Bred A-x execute receives the universal arg and passes it to the
          * selected command (open file at-point); cancellation resets it. */
         (void)host_execute_open(h, "");
@@ -4089,7 +4087,7 @@ static int host_global_key_apply(Host *h, const char *seq) {
     }
     return 0;
   }
-  if (strcmp(seq, "A-x") == 0 || strcmp(seq, "M-x") == 0) {
+  if (strcmp(seq, "A-x") == 0) {
     if (h->host_key_universal_arg > 1) {
       h->host_universal_arg = h->host_key_universal_arg;
       h->host_universal_chain = 1;
@@ -4482,7 +4480,7 @@ static int host_apply_key_seq_impl_raw(Host *h, const char *seq) {
   if (h->visual_sel.press_pending)
     host_visual_cancel_pending(h, "key");
   if (host_visual_active(h)) {
-    if (strcmp(key, "A-w") == 0 || strcmp(key, "M-w") == 0) {
+    if (strcmp(key, "A-w") == 0) {
       (void)host_visual_copy_clipboard(h, "key", key);
       return 1;
     }
@@ -4764,9 +4762,9 @@ static int host_apply_key_seq_impl_raw(Host *h, const char *seq) {
   if ((h->svc || h->core) && !host_special_on_active_pane(h)) {
     const char *edge = NULL;
 
-    if (strcmp(key, "A-,") == 0 || strcmp(key, "M-,") == 0)
+    if (strcmp(key, "A-,") == 0)
       edge = "top of pane";
-    else if (strcmp(key, "A-.") == 0 || strcmp(key, "M-.") == 0)
+    else if (strcmp(key, "A-.") == 0)
       edge = "bottom of pane";
     if (edge) {
       if (host_search_prompt_active(h))
@@ -5567,7 +5565,7 @@ static int host_xkb_mod_active(struct xkb_state *st, const char *name) {
 static int host_xkb_alt_active(struct xkb_state *st) {
   /* XKB_MOD_NAME_ALT is Mod1 on standard keymaps; Meta/Super often live on
    * Mod4 (XKB_MOD_NAME_LOGO) or a layout-specific Meta/Alt modifier. Accept
-   * either as the host's A-/M- modifier so live Alt/Meta chords agree. */
+   * either as the host's A- modifier so live Alt/Meta chords agree. */
   return host_xkb_mod_active(st, XKB_MOD_NAME_ALT) ||
          host_xkb_mod_active(st, XKB_MOD_NAME_LOGO) ||
          host_xkb_mod_active(st, "Meta") ||

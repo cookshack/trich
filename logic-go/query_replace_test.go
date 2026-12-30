@@ -390,14 +390,14 @@ func TestQueryReplaceKeyVariantsAndCancels(t *testing.T) {
 	if qrBuffer(r)["text"] != "k z z\n" || qrPointOffset(r) != 3 {
 		t.Fatalf("C-g cancel lost prior edit or moved point")
 	}
-	r = s.applyOK([]any{"key", "M-%"})
-	qrAssertPrompt(t, r, true, "query-replace-from", "", "M-% start")
+	r = s.applyOK([]any{"key", "A-%"})
+	qrAssertPrompt(t, r, true, "query-replace-from", "", "A-% start")
 	r = s.applyOK([]any{"key", "C-g"})
 	qrAssertPrompt(t, r, false, "minibuffer", "", "C-g from cancel")
-	r = s.applyOK([]any{"key", "M-%"})
+	r = s.applyOK([]any{"key", "A-%"})
 	s.applyOK([]any{"type", "z"})
 	r = s.applyOK([]any{"key", "Enter"})
-	qrAssertPrompt(t, r, true, "query-replace-to", "", "M-% to phase")
+	qrAssertPrompt(t, r, true, "query-replace-to", "", "A-% to phase")
 	r = s.applyOK([]any{"key", "Escape"})
 	qrAssertPrompt(t, r, false, "minibuffer", "", "Escape to cancel")
 	if qrBuffer(r)["text"] != "k z z\n" {

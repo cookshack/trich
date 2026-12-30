@@ -260,7 +260,7 @@ key C-w
 key C-y
 key C-/
 key C-/
-key M-/
+key C-x C-r
 key C-x
 key C-s
 SCRIPT

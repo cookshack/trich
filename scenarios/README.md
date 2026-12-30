@@ -195,7 +195,7 @@ error.
 - Fixtures seed the stub disk and are copied into buffers on `open`; `open` on a
   path with no fixture and no disk file fails with `REPLAY_OPEN_MISSING`.
 - Point starts at 0. Supported keys: `C-e` → `line end`, `C-a` → `line start`,
-  `A->`/`M->`/`End` → `buffer end`, `C-x C-s` → `save`. Unbound keys resolve
+  `A->`/`A->`/`End` → `buffer end`, `C-x C-s` → `save`. Unbound keys resolve
   to command `none` and effect `unbound-key`.
 - Supported commands: `line end`, `line start`, `buffer end`, `buffer start`,
   and `save` (optional path). Unknown commands fail with

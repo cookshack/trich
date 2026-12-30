@@ -6,7 +6,7 @@ set -eu
 # ---------------- native missing-command shrug parity ----------------
 # Electron Bred shows U.shrug in the minibuffer/status when a complete key
 # sequence has no command, and has a shrug command. Native host: shrug
-# HostCommand (A-x/M-x/profile/command/describe-key/list), Dir/Code/list/
+# HostCommand (A-x/A-x/profile/command/describe-key/list), Dir/Code/list/
 # overlay missing-key shrug, bound keys/typing unaffected, prompt/execute
 # typing, pending C-x/C-c/A-g/s prefixes, status PPM/evidence, token non-leak.
 SH_DIR="$TMP/shrug"
@@ -78,7 +78,7 @@ key Escape
 key A-x
 text shrug
 key Enter
-key M-x
+key A-x
 text shrug
 key Enter
 command run shrug
@@ -245,7 +245,7 @@ noShrug(26, 'execute overlay text v')
 one(step(26).statuses, /Execute: v/, 'execute overlay status v')
 one(step(27).results, /host_prompt_result kind=execute action=cancel/, 'execute overlay cancel')
 
-// A-x shrug / M-x shrug / command run shrug set shrug status + logs.
+// A-x shrug / A-x shrug / command run shrug set shrug status + logs.
 for (const [ n, src ] of [ [ 30, 'prompt' ], [ 33, 'prompt' ] ]) {
   one(step(n).overlays, /execute_overlay .*needle="shrug" count=1 selection=0 command="shrug"/, 'shrug overlay ' + n)
   one(step(n).commands, new RegExp('host_command kind=execute command="shrug" source=' + src + ' context=service ok=1 result=ok'), 'shrug command ' + n)
@@ -490,5 +490,5 @@ SVC_PID=""
   cat "$SH_DIR/svc.err" >&2 || true
   exit 1
 }
-echo "test: PASS native missing-command shrug parity (Dir/Code/list/prefixes/command/A-x/M-x/profile/describe-key/prompt typing/status PPM/evidence/token)"
+echo "test: PASS native missing-command shrug parity (Dir/Code/list/prefixes/command/A-x/A-x/profile/describe-key/prompt typing/status PPM/evidence/token)"
 

@@ -1082,11 +1082,6 @@ grep -q '^key source=wayland keycode=53 .* alt=1 .* token=A-/ .*' "$DIR/dabbrev-
   grep '^key source=' "$DIR/dabbrev-live.out" >&2 || true
   exit 1
 }
-if grep -q '^key source=wayland keycode=53 .* token=M-/' "$DIR/dabbrev-live.out"; then
-  echo "test: keys live Alt+/ still tokenized legacy M-/" >&2
-  grep '^key source=' "$DIR/dabbrev-live.out" >&2 || true
-  exit 1
-fi
 grep -q '^info window_event .*event=\["key","A-/"]' "$DIR/dabbrev-live.out" || {
   echo "test: keys live Alt+/ did not route A-/ to service" >&2
   grep -E 'window_event|edit_command' "$DIR/dabbrev-live.out" >&2 || true

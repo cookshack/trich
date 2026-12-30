@@ -55,7 +55,7 @@ func TestDeleteNextPreviousWordKeysKillRingUndoRedo(t *testing.T) {
 		t.Fatalf("redo A-d mismatch text=%q point=%d mod=%v", b.Text, b.Point, b.Modified)
 	}
 
-	// A-Delete alias, M-d alias, punctuation/space skip and mid-word suffix.
+	// A-Delete alias, A-d alias, punctuation/space skip and mid-word suffix.
 	core = newEditCore("foo---bar baz\n")
 	editPoint(core, 3)
 	res = editKey(core, "A-Delete")
@@ -64,10 +64,10 @@ func TestDeleteNextPreviousWordKeysKillRingUndoRedo(t *testing.T) {
 	}
 	core = newEditCore("hello world")
 	editPoint(core, 2)
-	res = editKey(core, "M-d")
+	res = editKey(core, "A-d")
 	if !res.OK || curBuf(core).Text != "he world" || curBuf(core).Point != 2 ||
 		core.killRingHead() != "llo" {
-		t.Fatalf("M-d mid-word mismatch text=%q point=%d ring=%q",
+		t.Fatalf("A-d mid-word mismatch text=%q point=%d ring=%q",
 			curBuf(core).Text, curBuf(core).Point, core.killRingHead())
 	}
 
@@ -90,7 +90,7 @@ func TestDeleteNextPreviousWordKeysKillRingUndoRedo(t *testing.T) {
 		t.Fatalf("A-d EOF mutated: res=%+v buf=%+v", res, curBuf(core))
 	}
 
-	// A-Backspace/M-Backspace: previous word plus intervening separators.
+	// A-Backspace/A-Backspace: previous word plus intervening separators.
 	core = newEditCore("one two three")
 	editPoint(core, 7)
 	res = editKey(core, "A-Backspace")
@@ -103,10 +103,10 @@ func TestDeleteNextPreviousWordKeysKillRingUndoRedo(t *testing.T) {
 	}
 	core = newEditCore("  one two")
 	editPoint(core, len("  one two"))
-	res = editKey(core, "M-Backspace")
+	res = editKey(core, "A-Backspace")
 	if !res.OK || curBuf(core).Text != "  one " || curBuf(core).Point != 6 ||
 		core.killRingHead() != "two" {
-		t.Fatalf("M-Backspace separator mismatch text=%q point=%d ring=%q",
+		t.Fatalf("A-Backspace separator mismatch text=%q point=%d ring=%q",
 			curBuf(core).Text, curBuf(core).Point, core.killRingHead())
 	}
 	core = newEditCore("one two")
@@ -274,14 +274,14 @@ func TestCaseWordKeysGroupsUnicodeUndoRedo(t *testing.T) {
 		t.Fatalf("A-u mismatch text=%q point=%d", curBuf(core).Text, curBuf(core).Point)
 	}
 	core = newEditCore("hello world")
-	res = editKey(core, "M-u")
+	res = editKey(core, "A-u")
 	if !res.OK || curBuf(core).Text != "HELLO world" {
-		t.Fatalf("M-u alias mismatch text=%q", curBuf(core).Text)
+		t.Fatalf("A-u alias mismatch text=%q", curBuf(core).Text)
 	}
 	core = newEditCore("HELLO world")
-	res = editKey(core, "M-l")
+	res = editKey(core, "A-l")
 	if !res.OK || curBuf(core).Text != "hello world" {
-		t.Fatalf("M-l alias mismatch text=%q", curBuf(core).Text)
+		t.Fatalf("A-l alias mismatch text=%q", curBuf(core).Text)
 	}
 
 	// No-op case change still moves point to the group end without undo/dirty.
@@ -372,9 +372,9 @@ func TestTransposeWordsPunctuationLinesUnicodeUndoRedo(t *testing.T) {
 	// truncates the backward match at point and starts the forward at point).
 	core = newEditCore("hello")
 	editPoint(core, 2)
-	res = editKey(core, "M-t")
+	res = editKey(core, "A-t")
 	if !res.OK || curBuf(core).Text != "llohe" || curBuf(core).Point != 5 {
-		t.Fatalf("M-t mid-word mismatch text=%q point=%d", curBuf(core).Text, curBuf(core).Point)
+		t.Fatalf("A-t mid-word mismatch text=%q point=%d", curBuf(core).Text, curBuf(core).Point)
 	}
 
 	core = newEditCore("one,two")
