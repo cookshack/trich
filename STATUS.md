@@ -21,6 +21,17 @@ message and its grouped parts, using the HTTP message object when available or
 local message metadata otherwise. Scratch JSON buffers are excluded from
 restore files and reject file save. Coverage: `code_message_json_test.go` and
 `host-wayland/tests/269-code-view-json.sh`; details in `DECISIONS.md`.
+## Titlebar new-build generation dot (2026-12-30)
+
+The host now receives the launcher's generation id/root and polls the active
+build-generation pointer; when a newer complete trio is published, a small
+accent dot appears in the titlebar left of the toolbar/window-control group.
+Hovering shows `restart for new build`, clicking runs the normal Restart flow,
+and the dot disappears when active is the running generation or an incomplete
+candidate. Coverage: `host-wayland/tests/270-build-generation-indicator.sh`,
+C `test_build_generation_indicator`, and launcher
+`TestHostEnvExposesGenerationIndicatorContext`; details in `DECISIONS.md`.
+
 ## Restart-safe build generations (2026-12-30)
 
 `bin/trich-merge-build` now stages/validates launcher+service+host and publishes

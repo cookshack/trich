@@ -2634,6 +2634,22 @@ func (s *hostLogSink) Close() {
 	}
 }
 
+func hostEnv(cfg *launcherConfig) []string {
+	env := envSlice(cfg.env)
+	if cfg.generationID == "" || cfg.repoRoot == "" {
+		return env
+	}
+	// The host uses these only to notice when a newer complete generation is
+	// published and show the titlebar readiness indicator. The service does
+	// not receive the current-id context; restart still picks the active
+	// generation through the launcher.
+	env = append(env,
+		"TRICH_BUILD_GENERATION_ID="+cfg.generationID,
+		"TRICH_BUILD_GENERATION_ROOT="+filepath.Join(cfg.repoRoot, generationRootRel),
+	)
+	return env
+}
+
 func runHost(cfg *launcherConfig, hostArgs []string, stdin io.Reader, stdout, stderr io.Writer, state *launcherState) (int, error) {
 	logFd := openHostLog(cfg, stderr)
 	logSink := newHostLogSink(cfg.hostLog, logFd, HostLogMaxBytes)
@@ -2652,7 +2668,7 @@ func runHost(cfg *launcherConfig, hostArgs []string, stdin io.Reader, stdout, st
 	if cwd, err := os.Getwd(); err == nil {
 		cmd.Dir = cwd
 	}
-	cmd.Env = envSlice(cfg.env)
+	cmd.Env = hostEnv(cfg)
 	cmd.Stdin = stdin
 	mu := &sync.Mutex{}
 	cmd.Stdout = &lockedTee{mu: mu, out: stdout, log: logSink}

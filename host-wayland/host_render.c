@@ -21239,6 +21239,13 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     sh = host_visual_hash_i64(sh, host_prompt_focused(h));
     sh = host_visual_hash_i64(
         sh, host_prompt_focused(h) && !host_prompt_is_execute_picker(h));
+    sh = host_visual_hash_i64(sh, host_generation_control_visible(h));
+    if (host_generation_control_visible(h)) {
+      sh = host_visual_hash_str(sh, h->build_generation->ready_id);
+      sh = host_visual_hash_i64(
+          sh, h->pointer_in &&
+              host_generation_control_at(h, h->pointer_x, h->pointer_y));
+    }
     if (n > 0)
       out[0] = sh;
   }

@@ -60,6 +60,9 @@ canonical relative-path fixtures stay unchanged.
   previous complete pair during merges or in-progress builds instead of failing
   on source-mtime staleness; `internal/launcher/generation.go` resolves and
   validates them, and `../bin/trich-merge-build` stages via Make `OUT_DIR`/`BIN`.
+  The host receives `TRICH_BUILD_GENERATION_ID`/`TRICH_BUILD_GENERATION_ROOT`
+  from the launcher (`hostEnv`) so it can poll `active` and show the titlebar
+  "new build ready" dot left of the controls; clicking it requests Restart.
  It loads only declarative `init.json`
   (legacy `init.mjs` is ignored as nonexistent), and `--version`
   prints `trich build_key=... protocol=1`. Launcher tests

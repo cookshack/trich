@@ -182,6 +182,10 @@ typedef struct {
 
 #define HOST_RESTART_EXIT_CODE 7
 
+#define HOST_BUILD_GENERATION_POLL_MS 250
+#define HOST_BUILD_GENERATION_ID_CAP 128
+#define HOST_BUILD_GENERATION_ROOT_CAP 1024
+
 #define HOST_CLIPBOARD_MAX_BYTES (256u * 1024u)
 
 /* Global persistent Code prompt/steer history: bounded newest-first list shared
@@ -2274,6 +2278,13 @@ typedef struct {
 #define HOST_QROW_CUSTOM 4
 #define HOST_QROW_ACTIONS 5
 
+typedef struct HostBuildGeneration {
+  char root[HOST_BUILD_GENERATION_ROOT_CAP];
+  char current[HOST_BUILD_GENERATION_ID_CAP];
+  char ready_id[HOST_BUILD_GENERATION_ID_CAP];
+  double next_ms;
+} HostBuildGeneration;
+
 struct Host {
   Options opt;
   char launch_cwd[4096];
@@ -2381,6 +2392,11 @@ struct Host {
   int closed;
   int running;
   int restart_requested;
+  /* Published build generations (launcher-set env): heap-allocated so the
+   * large Host struct (tests allocate several on stack) does not grow. When
+   * active points at a newer complete trio, the titlebar shows a readiness
+   * dot left of the toolbar controls; clicking it invokes Restart. */
+  struct HostBuildGeneration *build_generation;
   int mapped;
   int max_state;
   int fullscreen_state;
@@ -4290,6 +4306,15 @@ int host_attention_control_geom(const Host *h, double *x0, double *y0,
 int host_attention_control_at(const Host *h, double lx, double ly);
 void host_attention_control_center(const Host *h, double *lx, double *ly);
 int host_attention_control_action(Host *h, const char *source);
+void host_build_generation_init(Host *h);
+int host_build_generation_poll(Host *h, int force, const char *source);
+void host_build_generation_tick(Host *h, double now_ms);
+int host_generation_control_visible(const Host *h);
+int host_generation_control_geom(const Host *h, double *x0, double *y0,
+                                 double *w, double *h_out);
+int host_generation_control_at(const Host *h, double lx, double ly);
+void host_generation_control_center(const Host *h, double *lx, double *ly);
+int host_generation_control_action(Host *h, const char *source);
 void draw_window_controls(Host *h, ShmBuffer *b);
 int host_modeline_icon_hit(Host *h, double lx, double ly);
 int host_modeline_pane_at(const Host *h, double lx, double ly,

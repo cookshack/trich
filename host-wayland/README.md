@@ -460,6 +460,13 @@ no new dependencies.
   closed Code Sessions history filtering, session row select/Enter focus with
   `code-overview` action under a concurrent service seq bump (no base_seq
   conflict), and PPM/token checks.
+- `tests/270-build-generation-indicator.sh` — launcher-set published build
+  generation context shows a titlebar readiness dot left of Calendar/toolbar
+  controls when `active` points at a newer complete generation
+  (`gen-new` vs `gen-old`), clicking it invokes Restart (exit 7), and the dot
+  stays absent/no-op when active is the running generation or an incomplete
+  candidate; C unit coverage checks geometry (`x=622,y=3,w=22,h=18` at
+  800x400), pixel ink/hover background, poll transitions and click restart.
 - `tests/223-calendar.sh` — todo 220 native Calendar utility view and top-bar
   Calendar icon: `calendar` open/reuse/focus, three-month vs full-year `y`/`3`
   and `year`/`three` commands, Monday-first weekdays/leading blanks/day

@@ -8129,7 +8129,8 @@ static void host_pointer_enter_state(Host *h, uint32_t serial, double lx,
   h->pointer_y = ly;
   if (host_modeline_dir_pointer_redraw(h, lx, ly))
     h->redraw_needed = 1;
-  if (host_calendar_control_at(h, lx, ly) ||
+  if (host_generation_control_at(h, lx, ly) ||
+      host_calendar_control_at(h, lx, ly) ||
       host_attention_control_at(h, lx, ly))
     h->redraw_needed = 1;
   host_confirm_update_hover(h, "enter");
@@ -8144,7 +8145,8 @@ static void host_pointer_leave_state(Host *h, uint32_t serial) {
   int was_dir = h && h->pointer_in
       ? host_modeline_dir_pointer_redraw(h, h->pointer_x, h->pointer_y) : 0;
   int was_cal = h && h->pointer_in &&
-                (host_calendar_control_at(h, h->pointer_x, h->pointer_y) ||
+                (host_generation_control_at(h, h->pointer_x, h->pointer_y) ||
+                 host_calendar_control_at(h, h->pointer_x, h->pointer_y) ||
                  host_attention_control_at(h, h->pointer_x, h->pointer_y));
   HostHoverSnapshot old_hover;
 
@@ -8238,14 +8240,16 @@ static void host_pointer_motion_event(Host *h, uint32_t time, double lx,
   was_dir = h->pointer_in
       ? host_modeline_dir_pointer_redraw(h, h->pointer_x, h->pointer_y) : 0;
   was_cal = h->pointer_in &&
-            (host_calendar_control_at(h, h->pointer_x, h->pointer_y) ||
+            (host_generation_control_at(h, h->pointer_x, h->pointer_y) ||
+             host_calendar_control_at(h, h->pointer_x, h->pointer_y) ||
              host_attention_control_at(h, h->pointer_x, h->pointer_y));
   h->pointer_x = lx;
   h->pointer_y = ly;
   if (h->adrag_active)
     host_assist_drag_motion(h, lx, ly, "pointer");
   is_dir = host_modeline_dir_pointer_redraw(h, lx, ly);
-  is_cal = host_calendar_control_at(h, lx, ly) ||
+  is_cal = host_generation_control_at(h, lx, ly) ||
+           host_calendar_control_at(h, lx, ly) ||
            host_attention_control_at(h, lx, ly);
   if (was_dir || is_dir || was_cal || is_cal)
     h->redraw_needed = 1;
@@ -8437,6 +8441,7 @@ void host_pointer_middle_press(Host *h, uint32_t serial, uint32_t time,
   /* Chrome/controls/dialogs never trigger their left-click actions. */
   if (host_window_control_at(h, h->pointer_x, h->pointer_y) >= 0 ||
       host_assist_control_at(h, h->pointer_x, h->pointer_y) ||
+      host_generation_control_at(h, h->pointer_x, h->pointer_y) ||
       host_calendar_control_at(h, h->pointer_x, h->pointer_y) ||
       host_attention_control_at(h, h->pointer_x, h->pointer_y)) {
     host_middle_result_log(h, "noop", "none", "", "", 0, 0, 0, 0, 0, "none",
@@ -9679,6 +9684,10 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
   {
     int ctl = host_window_control_at(h, h->pointer_x, h->pointer_y);
 
+    if (host_generation_control_at(h, h->pointer_x, h->pointer_y)) {
+      host_generation_control_action(h, "pointer");
+      return;
+    }
     if (host_attention_control_at(h, h->pointer_x, h->pointer_y)) {
       host_attention_control_action(h, "pointer");
       return;
@@ -10446,6 +10455,7 @@ static int host_cursor_desired_kind(Host *h) {
   }
   if (host_window_control_at(h, h->pointer_x, h->pointer_y) >= 0 ||
       host_assist_control_at(h, h->pointer_x, h->pointer_y) ||
+      host_generation_control_at(h, h->pointer_x, h->pointer_y) ||
       host_calendar_control_at(h, h->pointer_x, h->pointer_y) ||
       host_attention_control_at(h, h->pointer_x, h->pointer_y))
     return HOST_CURSOR_KIND_POINTER;
@@ -11093,6 +11103,9 @@ int host_hover_command_text(const Host *h, char *text, size_t text_cap,
   {
     int ctl = host_window_control_at(h, x, y);
 
+    if (host_generation_control_at(h, x, y))
+      return host_hover_set(text, text_cap, log_text, log_cap,
+                            "restart for new build", NULL);
     if (host_attention_control_at(h, x, y))
       return host_hover_set(text, text_cap, log_text, log_cap,
                             "code overview", NULL);

@@ -2322,7 +2322,12 @@ static int run_script_command(Host *h, const char *cmd, char *rest) {
       which = 2;
     else if (strcmp(tok, "close") == 0)
       which = 3;
-    if (strcmp(tok, "calendar") == 0) {
+    if (strcmp(tok, "generation") == 0) {
+      h->pointer_in = 1;
+      host_generation_control_center(h, &h->pointer_x, &h->pointer_y);
+      pointer_click(h, 0);
+    }
+    else if (strcmp(tok, "calendar") == 0) {
       h->pointer_in = 1;
       host_calendar_control_center(h, &h->pointer_x, &h->pointer_y);
       pointer_click(h, 0);
@@ -3846,6 +3851,9 @@ man_script_done:
     if (!h->svc)
       return -1;
     (void)host_processes_tick(h, "script");
+  }
+  else if (strcmp(cmd, "generation-poll") == 0) {
+    (void)host_build_generation_poll(h, 1, "script");
   }
   else if (strcmp(cmd, "top-close") == 0) {
     if (!h->svc)
@@ -5609,6 +5617,7 @@ static int event_loop(Host *h) {
     double now;
 
     now = now_ms();
+    host_build_generation_tick(h, now);
     if (h->repeat_key && h->repeat_rate > 0) {
       double rem = h->repeat_next_ms - now;
 
@@ -5668,6 +5677,9 @@ static int event_loop(Host *h) {
     }
     if (host_ts_is_pending(h) && (timeout < 0 || timeout > 4))
       timeout = 4;
+    if (h->build_generation &&
+        (timeout < 0 || timeout > HOST_BUILD_GENERATION_POLL_MS))
+      timeout = HOST_BUILD_GENERATION_POLL_MS;
     {
       int lat_timeout;
       int bench_ran = host_latency_bench_tick(h, now_ms());
@@ -5922,6 +5934,8 @@ static void cleanup(Host *h) {
   }
   host_latency_finish(h);
   host_latency_free(h);
+  free(h->build_generation);
+  h->build_generation = NULL;
 }
 
 
@@ -6371,6 +6385,7 @@ int main(int argc, char **argv) {
   h->scale = 1;
   h->repeat_delay = 600;
   h->repeat_rate = 25;
+  host_build_generation_init(h);
   if (h->opt.async_scroll) {
     h->scroll_async_mode = 1;
     printf("info host_scroll_async_mode mode=async source=flag\n");

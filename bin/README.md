@@ -51,8 +51,16 @@ a Go-less host: launch/restart keeps using the previous complete generation
 until the new pair is published. An incomplete/corrupt active generation falls
 back to `previous` with a stderr notice; a present pointer with no complete
 generation left fails closed (exit `1`) with a `bin/trich-merge-build` hint.
-Legacy working-tree behavior below applies only when no `active` pointer exists
-(first install/old checkout).
+When a running host was launched from a published generation, the launcher
+passes that generation id/root to the host; the host polls the `active` pointer
+and shows a small accent dot in the titlebar immediately left of the
+toolbar/window-control group once a newer complete generation is published
+(polling at most every 250 ms). Hovering the dot shows `restart for new build`
+and clicking it invokes the normal Restart path (save/restart guard included),
+so the active generation is picked up without closing the window manually. The
+dot is hidden while active is the running generation or an incomplete
+candidate. Legacy working-tree behavior below applies only when no `active`
+pointer exists (first install/old checkout).
 
 If the launcher binary is stale/missing and no Go toolchain is available, the
 legacy wrapper exits `2` before touching runtime state with an actionable

@@ -1885,3 +1885,29 @@ Short transcripts still float the prompt directly under the content.
   visible and bottom-aligned; long block fills pane from first message row),
   existing attention/focus Go tests, and host `245-attention-focus-row.sh` /
   `062-m6-session-attention.sh` PASS.
+## Titlebar dot shows a new build generation is ready (2026-12-30)
+
+- Owner follow-up: automatic fallback is desired, plus a small titlebar
+  indicator left of the window controls showing a new generation is ready.
+- Fix: launcher now exposes `TRICH_BUILD_GENERATION_ID` and
+  `TRICH_BUILD_GENERATION_ROOT` to the host (`hostEnv`, never to the service).
+  A heap-allocated `HostBuildGeneration` on the host polls `<root>/active` (at
+  most every 250 ms, plus event-loop wake timeout) and only treats an active id
+  different from the running generation as ready when its `trich`,
+  `trich-service`, and `trich-host` files are all executable regular files.
+  The titlebar draws a small accent (`prompt_border`, hover `background` +
+  `text_emph`) dot in a toolbar slot immediately left of Attention/Calendar
+  (existing window-control/Calendar/Assist geometry unchanged). Hover shows
+  `restart for new build`; click invokes the normal Restart guard/path
+  (`host_quit_request(h,1,src)`), so the newly active generation is picked up
+  by the launcher's existing generation-aware re-exec. Active equal to running
+  or an incomplete candidate hides the dot. Row-0 visual hash includes ready
+  id/hover state so partial redraw updates the dot without forcing full frames.
+  Host struct growth is one pointer (heap state) to avoid enlarging the already
+  large stack-allocated Host in unit tests.
+- Coverage: `host-wayland/tests/270-build-generation-indicator.sh` (newer
+  complete active dot ready log/click geometry/Restart exit 7, current active
+  and incomplete candidate hidden/no-op), C `test_build_generation_indicator`
+  in `host-wayland/tests/host_unit_tests.c` (geometry/draw ink/hover/poll
+  transitions/click), launcher `TestHostEnvExposesGenerationIndicatorContext`,
+  plus existing generation fallback tests.

@@ -152,3 +152,29 @@ func TestGenerationRestartTargetAndFallbackConfig(t *testing.T) {
 		t.Fatalf("broken generation config should carry error: %q", cfg.generationError)
 	}
 }
+
+func TestHostEnvExposesGenerationIndicatorContext(t *testing.T) {
+	root := t.TempDir()
+	genDir := writeTestGeneration(t, root, "gen-a", true)
+	writeTestPointer(t, root, "active", "gen-a")
+	cfg := resolveLauncherConfig(&parsedArgs{cmd: "launch"}, map[string]string{"GO": "/nonexistent/go"}, filepath.Join(genDir, "trich"))
+	env := hostEnv(cfg)
+	foundID, foundRoot := false, false
+	for _, kv := range env {
+		if kv == "TRICH_BUILD_GENERATION_ID=gen-a" {
+			foundID = true
+		}
+		if kv == "TRICH_BUILD_GENERATION_ROOT="+filepath.Join(root, ".build", "trich-generations") {
+			foundRoot = true
+		}
+	}
+	if !foundID || !foundRoot {
+		t.Fatalf("host env missing generation indicator context: id=%t root=%t env=%v", foundID, foundRoot, env)
+	}
+	legacy := resolveLauncherConfig(&parsedArgs{cmd: "launch"}, map[string]string{"GO": "/nonexistent/go"}, filepath.Join(root, "logic-go", ".build", "trich"))
+	for _, kv := range legacy.env {
+		if strings.HasPrefix(kv, "TRICH_BUILD_GENERATION_") {
+			t.Fatalf("legacy env unexpectedly has generation context: %q", kv)
+		}
+	}
+}

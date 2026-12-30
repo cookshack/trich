@@ -238,6 +238,251 @@ int host_attention_control_action(Host *h, const char *source) {
 }
 
 
+/* ---------- published build generation readiness indicator ---------- */
+
+static int host_build_generation_id_valid(const char *id) {
+  size_t i;
+  size_t n;
+
+  if (!id || !id[0])
+    return 0;
+  n = strlen(id);
+  if (n >= HOST_BUILD_GENERATION_ID_CAP || strcmp(id, ".") == 0 ||
+      strcmp(id, "..") == 0)
+    return 0;
+  for (i = 0; i < n; i++) {
+    unsigned char c = (unsigned char)id[i];
+
+    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+          (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'))
+      return 0;
+  }
+  return 1;
+}
+
+static int host_build_generation_exec_ok(const char *root, const char *id,
+                                         const char *name) {
+  char path[HOST_BUILD_GENERATION_ROOT_CAP + HOST_BUILD_GENERATION_ID_CAP + 64];
+  struct stat st;
+
+  if (!root || !root[0] || !host_build_generation_id_valid(id) || !name ||
+      !name[0])
+    return 0;
+  if (snprintf(path, sizeof(path), "%s/%s/%s", root, id, name) >=
+      (int)sizeof(path))
+    return 0;
+  if (stat(path, &st) != 0 || !S_ISREG(st.st_mode))
+    return 0;
+  return access(path, X_OK) == 0;
+}
+
+static int host_build_generation_candidate_complete(const char *root,
+                                                    const char *id) {
+  return host_build_generation_exec_ok(root, id, "trich") &&
+         host_build_generation_exec_ok(root, id, "trich-service") &&
+         host_build_generation_exec_ok(root, id, "trich-host");
+}
+
+static int host_build_generation_read_pointer(const char *root, char *out,
+                                              size_t cap) {
+  char path[HOST_BUILD_GENERATION_ROOT_CAP + 32];
+  char buf[HOST_BUILD_GENERATION_ID_CAP + 16];
+  FILE *f;
+  size_t n;
+  size_t start;
+  size_t end;
+
+  if (!root || !root[0] || !out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  if (snprintf(path, sizeof(path), "%s/active", root) >= (int)sizeof(path))
+    return 0;
+  f = fopen(path, "rb");
+  if (!f)
+    return 0;
+  n = fread(buf, 1, sizeof(buf) - 1, f);
+  fclose(f);
+  buf[n] = '\0';
+  start = 0;
+  end = n;
+  while (start < end &&
+         (buf[start] == ' ' || buf[start] == '\t' ||
+          buf[start] == '\r' || buf[start] == '\n'))
+    start++;
+  while (end > start &&
+         (buf[end - 1] == ' ' || buf[end - 1] == '\t' ||
+          buf[end - 1] == '\r' || buf[end - 1] == '\n'))
+    end--;
+  if (end <= start || end - start >= cap)
+    return 0;
+  memcpy(out, buf + start, end - start);
+  out[end - start] = '\0';
+  if (!host_build_generation_id_valid(out)) {
+    out[0] = '\0';
+    return 0;
+  }
+  return 1;
+}
+
+void host_build_generation_init(Host *h) {
+  const char *root;
+  const char *id;
+  HostBuildGeneration *bg;
+  size_t rl;
+  size_t il;
+
+  if (!h)
+    return;
+  free(h->build_generation);
+  h->build_generation = NULL;
+  root = getenv("TRICH_BUILD_GENERATION_ROOT");
+  id = getenv("TRICH_BUILD_GENERATION_ID");
+  if (!root || !root[0] || !id || !id[0])
+    return;
+  rl = strlen(root);
+  il = strlen(id);
+  if (rl >= HOST_BUILD_GENERATION_ROOT_CAP ||
+      il >= HOST_BUILD_GENERATION_ID_CAP ||
+      !host_build_generation_id_valid(id))
+    return;
+  bg = calloc(1, sizeof(*bg));
+  if (!bg)
+    return;
+  memcpy(bg->root, root, rl + 1);
+  memcpy(bg->current, id, il + 1);
+  h->build_generation = bg;
+  (void)host_build_generation_poll(h, 1, "init");
+}
+
+int host_build_generation_poll(Host *h, int force, const char *source) {
+  HostBuildGeneration *bg;
+  char active[HOST_BUILD_GENERATION_ID_CAP];
+  char next[HOST_BUILD_GENERATION_ID_CAP];
+  int was_ready;
+  int now_ready;
+
+  if (!h || !h->build_generation)
+    return 0;
+  bg = h->build_generation;
+  if (!force && bg->next_ms > 0.0 && now_ms() < bg->next_ms)
+    return 0;
+  bg->next_ms = now_ms() + (double)HOST_BUILD_GENERATION_POLL_MS;
+  was_ready = bg->ready_id[0] != '\0';
+  next[0] = '\0';
+  if (host_build_generation_read_pointer(bg->root, active, sizeof(active)) &&
+      strcmp(active, bg->current) != 0 &&
+      host_build_generation_candidate_complete(bg->root, active)) {
+    snprintf(next, sizeof(next), "%s", active);
+  }
+  if (strcmp(next, bg->ready_id) == 0)
+    return 0;
+  snprintf(bg->ready_id, sizeof(bg->ready_id), "%s", next);
+  now_ready = bg->ready_id[0] != '\0';
+  printf("info build_generation ready=%d ready_id=%s current=%s source=%s\n",
+         now_ready, now_ready ? bg->ready_id : "-",
+         bg->current[0] ? bg->current : "-",
+         source && source[0] ? source : "poll");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return was_ready != now_ready ? 1 : 0;
+}
+
+void host_build_generation_tick(Host *h, double now_ms_value) {
+  HostBuildGeneration *bg;
+
+  if (!h || !h->build_generation)
+    return;
+  bg = h->build_generation;
+  if (bg->next_ms > 0.0 && now_ms_value < bg->next_ms)
+    return;
+  (void)host_build_generation_poll(h, 1, "tick");
+}
+
+int host_generation_control_visible(const Host *h) {
+  return h && h->build_generation && h->build_generation->ready_id[0] != '\0';
+}
+
+int host_generation_control_geom(const Host *h, double *x0_out,
+                                 double *y0_out, double *w_out,
+                                 double *h_out) {
+  double ax = 0.0, ay = 0.0, aw = 0.0, ah = 0.0;
+  double cx = 0.0, cy = 0.0, cw = 0.0, ch = 0.0;
+  double slot = (double)WINDOW_CTRL_W_LOGICAL;
+  double gap = (double)WINDOW_CTRL_GAP_LOGICAL;
+  double margin = (double)WINDOW_CTRL_MARGIN_LOGICAL;
+  double anchor_x = 0.0;
+  double anchor_y = (double)WINDOW_CTRL_TOP_LOGICAL;
+  double x;
+
+  if (!host_generation_control_visible(h))
+    return 0;
+  if (host_attention_control_geom(h, &ax, &ay, &aw, &ah)) {
+    anchor_x = ax;
+    anchor_y = ay;
+  }
+  else if (host_calendar_control_geom(h, &cx, &cy, &cw, &ch)) {
+    anchor_x = cx;
+    anchor_y = cy;
+  }
+  else
+    return 0;
+  x = anchor_x - (slot + gap);
+  if (x < margin)
+    return 0;
+  if (x0_out)
+    *x0_out = x;
+  if (y0_out)
+    *y0_out = anchor_y;
+  if (w_out)
+    *w_out = slot;
+  if (h_out)
+    *h_out = (double)WINDOW_CTRL_H_LOGICAL;
+  return 1;
+}
+
+int host_generation_control_at(const Host *h, double lx, double ly) {
+  double x0 = 0.0, y0 = 0.0, w = 0.0, hh = 0.0;
+
+  if (!h || !host_generation_control_geom(h, &x0, &y0, &w, &hh))
+    return 0;
+  return lx >= x0 && lx < x0 + w && ly >= y0 && ly < y0 + hh;
+}
+
+void host_generation_control_center(const Host *h, double *lx, double *ly) {
+  double x0 = 0.0, y0 = 0.0, w = 0.0, hh = 0.0;
+
+  if (!host_generation_control_geom(h, &x0, &y0, &w, &hh)) {
+    if (lx)
+      *lx = 0.0;
+    if (ly)
+      *ly = 0.0;
+    return;
+  }
+  if (lx)
+    *lx = x0 + w / 2.0;
+  if (ly)
+    *ly = y0 + hh / 2.0;
+}
+
+int host_generation_control_action(Host *h, const char *source) {
+  const char *src = source && source[0] ? source : "pointer";
+  double x0 = 0.0, y0 = 0.0, w = 0.0, hh = 0.0;
+
+  if (!host_generation_control_visible(h)) {
+    printf("info build_generation_control action=restart source=%s ok=0 "
+           "ready_id=- x=0.00 y=0.00 w=0.00 h=0.00\n", src);
+    fflush(stdout);
+    return 0;
+  }
+  (void)host_generation_control_geom(h, &x0, &y0, &w, &hh);
+  printf("info build_generation_control action=restart source=%s ok=1 "
+         "ready_id=%s x=%.2f y=%.2f w=%.2f h=%.2f\n",
+         src, h->build_generation->ready_id, x0, y0, w, hh);
+  fflush(stdout);
+  (void)host_quit_request(h, 1, src);
+  return 1;
+}
+
 void host_restart_request(Host *h, const char *source) {
   if (!h)
     return;
@@ -368,6 +613,40 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
   host_toolbar_icon_x0(h, &ax0, &rx0);
   assist_x = (int)llround(ax0 * (double)s);
   restart_x = (int)llround(rx0 * (double)s);
+  {
+    double gxl, gyl, gwl, ghl;
+
+    if (host_generation_control_geom(h, &gxl, &gyl, &gwl, &ghl)) {
+      int bx = (int)llround(gxl * (double)s);
+      int by = (int)llround(gyl * (double)s);
+      int bw2 = (int)llround(gwl * (double)s);
+      int bh2 = (int)llround(ghl * (double)s);
+      int hovered = h && h->pointer_in &&
+                    h->pointer_x >= gxl && h->pointer_x < gxl + gwl &&
+                    h->pointer_y >= gyl && h->pointer_y < gyl + ghl;
+      HostColor cbg = hovered ? pal->background : pal->status_bg;
+      HostColor cfg = hovered ? pal->text_emph : pal->prompt_border;
+      int cx2 = bx + bw2 / 2;
+      int cy2 = by + bh2 / 2;
+      int r = 3 * s;
+      int px, py;
+
+      if (r < 2)
+        r = 2;
+      if (cfg.r == 0 && cfg.g == 0 && cfg.b == 0)
+        cfg = pal->text_emph;
+      buf_fill_color(b, bx, by, bx + bw2, by + bh2, cbg);
+      for (py = cy2 - r; py <= cy2 + r; py++) {
+        for (px = cx2 - r; px <= cx2 + r; px++) {
+          int dx = px - cx2;
+          int dy = py - cy2;
+
+          if (dx * dx + dy * dy <= r * r)
+            buf_set_color(b, px, py, cfg);
+        }
+      }
+    }
+  }
   {
     double cxl, cyl, cwl, chl;
 

@@ -3041,6 +3041,194 @@ static void test_calendar_helpers(void) {
         "calendar titlebar hover fills palette background");
 }
 
+static void test_build_generation_indicator(void) {
+  Host h;
+  ShmBuffer wb;
+  HostPalette *pal;
+  uint32_t *px;
+  char tmpl[] = "/tmp/opencode/trich-gen-unit-XXXXXX";
+  char *tmp;
+  char root[512];
+  char dir[600];
+  char path[700];
+  char *dirname_res;
+  const char *names[] = { "trich", "trich-service", "trich-host" };
+  size_t i;
+  int x, y, ink = 0;
+  int prc;
+  double gx0 = 0.0, gy0 = 0.0, gw = 0.0, gh = 0.0;
+
+  memset(&h, 0, sizeof(h));
+  dirname_res = mkdtemp(tmpl);
+  CHECK(dirname_res != NULL, "generation unit tempdir");
+  if (!dirname_res)
+    return;
+  tmp = dirname_res;
+  snprintf(root, sizeof(root), "%s/generations", tmp);
+  CHECK_INT(mkdir(root, 0700), 0, "generation unit root mkdir");
+  for (i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+    if (i == 0) {
+      snprintf(dir, sizeof(dir), "%s/gen-new", root);
+      CHECK_INT(mkdir(dir, 0700), 0, "generation unit new dir");
+    }
+    snprintf(path, sizeof(path), "%s/%s", dir, names[i]);
+    {
+      FILE *f = fopen(path, "wb");
+
+      CHECK(f != NULL, "generation unit binary create");
+      if (f) {
+        fputs("#!/bin/sh\nexit 0\n", f);
+        fclose(f);
+      }
+    }
+    CHECK_INT(chmod(path, 0755), 0, "generation unit binary chmod");
+  }
+  snprintf(path, sizeof(path), "%s/active", root);
+  {
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL, "generation unit active create");
+    if (f) {
+      fputs("gen-new\n", f);
+      fclose(f);
+    }
+  }
+  setenv("TRICH_BUILD_GENERATION_ROOT", root, 1);
+  setenv("TRICH_BUILD_GENERATION_ID", "gen-old", 1);
+  host_build_generation_init(&h);
+  CHECK_INT(host_generation_control_visible(&h), 1,
+            "generation indicator visible for new complete active");
+  CHECK_STR(h.build_generation->ready_id, "gen-new",
+            "generation indicator remembers ready id");
+  h.width = 800;
+  h.height = 40;
+  h.scale = 1;
+  h.palette_id = 0;
+  CHECK_INT(host_generation_control_geom(&h, &gx0, &gy0, &gw, &gh), 1,
+            "generation dot geom visible");
+  CHECK_INT((int)gx0, 622, "generation dot left of calendar");
+  CHECK_INT((int)gy0, 3, "generation dot y");
+  CHECK_INT((int)gw, 22, "generation dot w");
+  CHECK_INT((int)gh, 18, "generation dot h");
+  CHECK_INT(host_generation_control_at(&h, 633.0, 12.0), 1,
+            "generation dot hit center");
+  CHECK_INT(host_generation_control_at(&h, 621.0, 12.0), 0,
+            "generation dot miss left");
+  h.width = 120;
+  CHECK_INT(host_generation_control_geom(&h, &gx0, &gy0, &gw, &gh), 0,
+            "generation dot hidden narrow");
+
+  free(h.build_generation);
+  snprintf(path, sizeof(path), "%s/active", root);
+  {
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL, "generation unit active current create");
+    if (f) {
+      fputs("gen-old\n", f);
+      fclose(f);
+    }
+  }
+  memset(&h, 0, sizeof(h));
+  h.width = 800;
+  h.height = 40;
+  h.scale = 1;
+  h.palette_id = 0;
+  host_build_generation_init(&h);
+  CHECK_INT(host_generation_control_visible(&h), 0,
+            "generation dot hidden when active equals current initially");
+  {
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL, "generation unit active new create");
+    if (f) {
+      fputs("gen-new\n", f);
+      fclose(f);
+    }
+  }
+  prc = host_build_generation_poll(&h, 1, "unit");
+  CHECK_INT(prc, 1, "generation dot poll sees new active");
+  CHECK_INT(host_generation_control_visible(&h), 1,
+            "generation dot visible after poll");
+  px = calloc((size_t)(800 * 40 * 4), sizeof(uint32_t));
+  CHECK(px != NULL, "generation unit pixel buffer");
+  if (px) {
+    memset(&wb, 0, sizeof(wb));
+    wb.data = px;
+    wb.w = 800;
+    wb.h = 40;
+    wb.stride = 800 * 4;
+    pal = host_palette(&h);
+    draw_window_controls(&h, &wb);
+    for (y = 3; y < 21; y++)
+      for (x = 622; x < 644; x++)
+        if (px_is_color(&wb, x, y, pal->prompt_border))
+          ink++;
+    CHECK(ink >= 16, "generation titlebar dot draws accent ink");
+    h.pointer_in = 1;
+    h.pointer_x = 633.0;
+    h.pointer_y = 12.0;
+    memset(px, 0, (size_t)(800 * 40 * 4) * sizeof(uint32_t));
+    draw_window_controls(&h, &wb);
+    CHECK(px_is_color(&wb, 623, 4, pal->background),
+          "generation dot hover fills palette background");
+    h.pointer_in = 0;
+    free(px);
+  }
+  /* Active pointer returning to the running generation clears the dot. */
+  snprintf(path, sizeof(path), "%s/active", root);
+  {
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL, "generation unit active clear create");
+    if (f) {
+      fputs("gen-old\n", f);
+      fclose(f);
+    }
+  }
+  prc = host_build_generation_poll(&h, 1, "unit");
+  CHECK_INT(prc, 1, "generation dot poll clear current");
+  CHECK_INT(host_generation_control_visible(&h), 0,
+            "generation dot hidden when active equals current");
+  /* Incomplete candidate never shows the dot. */
+  {
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL, "generation unit active broken create");
+    if (f) {
+      fputs("gen-broken\n", f);
+      fclose(f);
+    }
+  }
+  prc = host_build_generation_poll(&h, 1, "unit");
+  CHECK_INT(prc, 0, "generation dot ignores incomplete candidate");
+  CHECK_INT(host_generation_control_visible(&h), 0,
+            "generation dot hidden for incomplete candidate");
+  /* New active again, then click requests Restart. */
+  {
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL, "generation unit active ready again create");
+    if (f) {
+      fputs("gen-new\n", f);
+      fclose(f);
+    }
+  }
+  prc = host_build_generation_poll(&h, 1, "unit");
+  CHECK_INT(prc, 1, "generation dot poll ready again");
+  CHECK_INT(host_generation_control_action(&h, "unit"), 1,
+            "generation dot click handled");
+  CHECK_INT(h.restart_requested, 1,
+            "generation dot click requests restart");
+  free(h.build_generation);
+  unsetenv("TRICH_BUILD_GENERATION_ROOT");
+  unsetenv("TRICH_BUILD_GENERATION_ID");
+  for (i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+    snprintf(path, sizeof(path), "%s/gen-new/%s", root, names[i]);
+    unlink(path);
+  }
+  snprintf(path, sizeof(path), "%s/gen-new", root);
+  rmdir(path);
+  snprintf(path, sizeof(path), "%s/active", root);
+  unlink(path);
+  rmdir(root);
+  rmdir(tmp);
+}
+
 static void write_spell_fixture(const char *path, const char *text) {
   FILE *f = fopen(path, "wb");
 
@@ -4093,6 +4281,7 @@ int main(void) {
   test_startup_presentation_state();
   test_utility_ascii_helpers();
   test_calendar_helpers();
+  test_build_generation_indicator();
   test_cuts_helpers();
   test_spell_helpers();
   test_test_buf_helpers();
