@@ -5089,6 +5089,10 @@ int host_buffers_page_key(Host *h, const char *seq,
                                  const char *source);
 int host_buffers_key(Host *h, const char *seq);
 int host_buffers_text(Host *h, const char *text);
+int host_buffers_fit_text(const char *src, int cols, char *out, size_t cap);
+void host_buffers_layout_columns(int avail_cols, int mode_max, int name_max,
+                                 int path_max, int *gap_out, int *mode_out,
+                                 int *name_out, int *path_out);
 int host_buffers_hit_at(Host *h, double lx, double ly,
                                int *out_index);
 int host_buffers_pointer_click(Host *h, double lx, double ly);

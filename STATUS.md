@@ -34,6 +34,17 @@ activates the session. Window UI only; no service/protocol/restore changes.
 Coverage: `host-wayland/tests/271-code-overview-session-dirs.sh`; details in
 `DECISIONS.md`.
 
+## Buffers rows use the full pane width (2026-12-30)
+
+Buffers list rows now size their mode and name columns from the visible row
+content instead of fixed 8/22-column formats: long modes/names render fully in a
+wide pane, the path column takes the remaining width to the pane's right
+padding, and overflow clips with a UTF-8-safe ellipsis at the column edge.
+Narrow/split panes shrink the name and path columns while still filling the pane
+width; selection fill and click geometry stay full-width. Coverage:
+`host-wayland/tests/270-buffers-full-width.sh` + `host_unit_tests.c`
+`test_buffers_row_layout`; details in `host-wayland/README.md`.
+
 ## Code Overview idle session glyph tick (2026-12-30)
 
 Code Overview session rows now use `✔` for the default/idle glyph instead of

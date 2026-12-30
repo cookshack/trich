@@ -11605,6 +11605,134 @@ int host_buffers_scroll_by(Host *h, int delta, const char *source) {
 }
 
 
+int host_buffers_fit_text(const char *src, int cols, char *out, size_t cap) {
+  size_t len;
+  size_t pos = 0;
+  size_t used = 0;
+  int width = 0;
+  int budget;
+
+  if (!out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  if (!src)
+    return 0;
+  len = strlen(src);
+  if (cols <= 0)
+    return 0;
+  width = display_width_segment(src, len, NULL);
+  if (width <= cols) {
+    snprintf(out, cap, "%s", src);
+    return width;
+  }
+  width = 0;
+  budget = cols - 1;
+  if (budget < 0)
+    budget = 0;
+  while (pos < len) {
+    uint32_t cp = 0;
+    int valid = 0;
+    size_t step = host_utf8_decode(src, len, pos, &cp, &valid);
+    int cw;
+
+    if (step == 0)
+      break;
+    if ((unsigned char)src[pos] == '\t')
+      cw = TAB_WIDTH - (width % TAB_WIDTH);
+    else
+      cw = host_cp_display_width(cp, valid);
+    if (width + cw > budget)
+      break;
+    if (used + step + 3 + 1 > cap)
+      break;
+    memcpy(out + used, src + pos, step);
+    used += step;
+    width += cw;
+    pos += step;
+  }
+  memcpy(out + used, "\xe2\x80\xa6", 3);
+  used += 3;
+  out[used] = '\0';
+  return width + 1;
+}
+
+
+void host_buffers_layout_columns(int avail_cols, int mode_max, int name_max,
+                                 int path_max, int *gap_out, int *mode_out,
+                                 int *name_out, int *path_out) {
+  int gap;
+  int mode_w;
+  int name_w = 0;
+  int path_w = 0;
+  int rem;
+  int cap;
+
+  if (gap_out)
+    *gap_out = 0;
+  if (mode_out)
+    *mode_out = 0;
+  if (name_out)
+    *name_out = 0;
+  if (path_out)
+    *path_out = 0;
+  if (avail_cols <= 0)
+    return;
+  gap = avail_cols >= 20 ? 2 : (avail_cols >= 6 ? 1 : 0);
+  if (mode_max < 1)
+    mode_max = 1;
+  if (name_max < 0)
+    name_max = 0;
+  if (path_max < 0)
+    path_max = 0;
+  cap = avail_cols / 3;
+  if (cap < 1)
+    cap = 1;
+  mode_w = mode_max < cap ? mode_max : cap;
+  rem = avail_cols - mode_w - 2 * gap;
+  while (rem < 0 && gap > 0) {
+    gap--;
+    rem = avail_cols - mode_w - 2 * gap;
+  }
+  if (rem < 0)
+    rem = 0;
+  if (gap_out)
+    *gap_out = gap;
+  if (rem == 0) {
+    if (mode_out)
+      *mode_out = mode_w;
+    return;
+  }
+  if (name_max + path_max <= rem) {
+    name_w = name_max;
+    path_w = rem - name_w;
+  }
+  else {
+    int half = rem / 2;
+
+    if (half < 1)
+      half = 1;
+    name_w = name_max < half ? name_max : half;
+    if (name_w > rem)
+      name_w = rem;
+    path_w = rem - name_w;
+    if (path_max < path_w && name_w < name_max) {
+      int give = path_w - path_max;
+
+      if (give > name_max - name_w)
+        give = name_max - name_w;
+      name_w += give;
+      path_w -= give;
+    }
+  }
+  if (mode_out)
+    *mode_out = mode_w;
+  if (name_out)
+    *name_out = name_w;
+  if (path_out)
+    *path_out = path_w;
+}
+
+
 void host_buffers_draw_pane(Host *h, ShmBuffer *b,
                                    const ServicePane *p, int x0, int y0,
                                    int x1, int y1, int content_y0,
@@ -11623,6 +11751,17 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
   int list_bottom;
   int row;
   int i;
+  int pad_x = 8 * s;
+  int marker_cols = 2;
+  int icon_cols = HOST_ML_ICON_COLS;
+  int gap_cols = 1;
+  int row_pad_y = 2 * s;
+  int mode_cols = 0;
+  int name_cols = 0;
+  int path_cols = 0;
+  int col_gap = 0;
+  double cw = h && h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
+  double suffix_x = 0.0;
 
   if (!host_buffers_active(h) || !p || !b)
     return;
@@ -11705,22 +11844,45 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
                     x1, list_bottom, pal->text_dim, 0);
     return;
   }
+  {
+    int max_mode = 0;
+    int max_name = 0;
+    int max_path = 0;
+    int avail_cols;
+
+    for (i = 0; i < count; i++) {
+      int mw = display_width_segment(rows[i].mode, strlen(rows[i].mode),
+                                     NULL);
+      int nw = display_width_segment(rows[i].name, strlen(rows[i].name),
+                                     NULL);
+      int pw = display_width_segment(rows[i].path, strlen(rows[i].path),
+                                     NULL);
+
+      if (mw > max_mode)
+        max_mode = mw;
+      if (nw > max_name)
+        max_name = nw;
+      if (pw > max_path)
+        max_path = pw;
+    }
+    suffix_x = (double)(x0 + pad_x) +
+               (double)(marker_cols + gap_cols + icon_cols +
+                        gap_cols) * cw;
+    avail_cols = (int)floor(((double)(x1 - pad_x) - suffix_x) / cw + 1e-6);
+    if (avail_cols < 0)
+      avail_cols = 0;
+    host_buffers_layout_columns(avail_cols, max_mode, max_name, max_path,
+                                &col_gap, &mode_cols, &name_cols, &path_cols);
+  }
   for (row = 0; row < list_rows; row++) {
     int idx = h->buflist.scroll + row;
     int row_y = list_y0 + row * h->line_h;
-    char suffix[HOST_BUFFERS_MODE_CAP + HOST_BUFFERS_NAME_CAP +
-                HOST_BUFFERS_PATH_CAP + 40];
     double baseline;
     HostColor fg;
     int icon_size = h->line_h - 4 * s;
     int icon_x;
     int text_x;
     int text_x1;
-    int pad_x = 8 * s;
-    int row_pad_y = 2 * s;
-    int marker_cols = 2;
-    int icon_cols = HOST_ML_ICON_COLS;
-    int gap_cols = 1;
 
     if (idx < 0 || idx >= count)
       break;
@@ -11771,14 +11933,51 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
                           icon_size, s, fg, text_x, list_y0, text_x1,
                           list_bottom);
     }
-    snprintf(suffix, sizeof(suffix), "%-8.8s  %-22.22s  %s",
-             rows[i].mode, rows[i].name, rows[i].path);
-    draw_text_run(h, b, suffix, strlen(suffix),
-                  (double)text_x +
-                      (double)(marker_cols + gap_cols + icon_cols +
-                               gap_cols) * h->cell_w,
-                  baseline, text_x, list_y0, text_x1, list_bottom, fg,
-                  0);
+    {
+      char fit[HOST_BUFFERS_PATH_CAP + 8];
+      double cur_x = suffix_x;
+      int cx0;
+      int cx1;
+
+      if (mode_cols > 0) {
+        cx0 = (int)llround(cur_x);
+        cx1 = (int)llround(cur_x + (double)mode_cols * cw);
+        if (cx0 < text_x)
+          cx0 = text_x;
+        if (cx1 > text_x1)
+          cx1 = text_x1;
+        host_buffers_fit_text(rows[i].mode, mode_cols, fit, sizeof(fit));
+        if (cx1 > cx0 && fit[0])
+          draw_text_run(h, b, fit, strlen(fit), cur_x, baseline, cx0,
+                        list_y0, cx1, list_bottom, fg, 0);
+      }
+      cur_x += (double)(mode_cols + col_gap) * cw;
+      if (name_cols > 0) {
+        cx0 = (int)llround(cur_x);
+        cx1 = (int)llround(cur_x + (double)name_cols * cw);
+        if (cx0 < text_x)
+          cx0 = text_x;
+        if (cx1 > text_x1)
+          cx1 = text_x1;
+        host_buffers_fit_text(rows[i].name, name_cols, fit, sizeof(fit));
+        if (cx1 > cx0 && fit[0])
+          draw_text_run(h, b, fit, strlen(fit), cur_x, baseline, cx0,
+                        list_y0, cx1, list_bottom, fg, 0);
+      }
+      cur_x += (double)(name_cols + col_gap) * cw;
+      if (path_cols > 0) {
+        cx0 = (int)llround(cur_x);
+        cx1 = (int)llround(cur_x + (double)path_cols * cw);
+        if (cx0 < text_x)
+          cx0 = text_x;
+        if (cx1 > text_x1)
+          cx1 = text_x1;
+        host_buffers_fit_text(rows[i].path, path_cols, fit, sizeof(fit));
+        if (cx1 > cx0 && fit[0])
+          draw_text_run(h, b, fit, strlen(fit), cur_x, baseline, cx0,
+                        list_y0, cx1, list_bottom, fg, 0);
+      }
+    }
     (void)icon_x;
   }
 }

@@ -2014,6 +2014,76 @@ static void test_prompt_panel_geom(void) {
   CHECK_INT(host_prompt_panel_kind(&h), 0, "execute overlay not a panel kind");
 }
 
+static void test_buffers_row_layout(void) {
+  char out[64];
+  int gap = -1;
+  int mode = -1;
+  int name = -1;
+  int path = -1;
+
+  memset(out, 0, sizeof(out));
+  CHECK_INT(host_buffers_fit_text("short", 10, out, sizeof(out)), 5,
+            "Buffers fit keeps short text");
+  CHECK_STR(out, "short", "Buffers fit short text unchanged");
+  CHECK_INT(host_buffers_fit_text("short", 5, out, sizeof(out)), 5,
+            "Buffers fit exact width");
+  CHECK_INT(host_buffers_fit_text("short", 4, out, sizeof(out)), 4,
+            "Buffers fit truncates with ellipsis");
+  CHECK_STR(out, "sho\xe2\x80\xa6", "Buffers fit ellipsis text");
+  CHECK_INT(host_buffers_fit_text("caf\xc3\xa9\xe7\xac\x94\xe8\xae\xb0.txt", 6,
+                                  out, sizeof(out)),
+            5, "Buffers fit UTF-8 ellipsis width");
+  CHECK_STR(out, "caf\xc3\xa9\xe2\x80\xa6",
+            "Buffers fit UTF-8 ellipsis text");
+  CHECK_INT(host_buffers_fit_text("", 4, out, sizeof(out)), 0,
+            "Buffers fit empty text");
+  CHECK_STR(out, "", "Buffers fit empty text unchanged");
+  CHECK_INT(host_buffers_fit_text("short", 0, out, sizeof(out)), 0,
+            "Buffers fit zero columns");
+
+  host_buffers_layout_columns(80, 8, 40, 60, &gap, &mode, &name, &path);
+  CHECK_INT(gap, 2, "Buffers layout wide pane gap");
+  CHECK_INT(mode, 8, "Buffers layout mode uses content width");
+  CHECK_INT(name, 34, "Buffers layout long name shrinks half");
+  CHECK_INT(path, 34, "Buffers layout long path gets remainder");
+  CHECK_INT(mode + name + path + 2 * gap, 80,
+            "Buffers layout fills pane width");
+
+  host_buffers_layout_columns(80, 8, 40, 10, &gap, &mode, &name, &path);
+  CHECK_INT(mode, 8, "Buffers layout fit mode width");
+  CHECK_INT(name, 40, "Buffers layout name expands past old 22 columns");
+  CHECK_INT(path, 28, "Buffers layout path takes full remainder");
+  CHECK_INT(mode + name + path + 2 * gap, 80,
+            "Buffers layout content-sized columns fill width");
+
+  host_buffers_layout_columns(40, 4, 5, 3, &gap, &mode, &name, &path);
+  CHECK_INT(gap, 2, "Buffers layout medium gap");
+  CHECK_INT(mode, 4, "Buffers layout medium mode width");
+  CHECK_INT(name, 5, "Buffers layout medium name width");
+  CHECK_INT(path, 27, "Buffers layout medium path fills remainder");
+  CHECK_INT(mode + name + path + 2 * gap, 40,
+            "Buffers layout medium fills width");
+
+  host_buffers_layout_columns(12, 8, 5, 10, &gap, &mode, &name, &path);
+  CHECK_INT(gap, 1, "Buffers layout narrow gap");
+  CHECK_INT(mode, 4, "Buffers layout narrow caps mode");
+  CHECK_INT(name, 3, "Buffers layout narrow splits name");
+  CHECK_INT(path, 3, "Buffers layout narrow splits path");
+  CHECK_INT(mode + name + path + 2 * gap, 12,
+            "Buffers layout narrow fills width");
+
+  host_buffers_layout_columns(6, 3, 4, 4, &gap, &mode, &name, &path);
+  CHECK_INT(gap, 1, "Buffers layout tiny gap");
+  CHECK_INT(mode + name + path + 2 * gap, 6,
+            "Buffers layout tiny fills width");
+
+  host_buffers_layout_columns(0, 4, 4, 4, &gap, &mode, &name, &path);
+  CHECK_INT(gap, 0, "Buffers layout zero width gap");
+  CHECK_INT(mode, 0, "Buffers layout zero width mode");
+  CHECK_INT(name, 0, "Buffers layout zero width name");
+  CHECK_INT(path, 0, "Buffers layout zero width path");
+}
+
 static void test_buffers_filter_key_status(void) {
   Host h;
   ServiceViewEntry e;
@@ -4278,6 +4348,7 @@ int main(void) {
   test_prompt_panel_geom();
   test_process_signal_prompt_title();
   test_quit_prompt_state_isolation();
+  test_buffers_row_layout();
   test_buffers_filter_key_status();
   test_describe_key_prompt_status();
   test_message_echo_clear();

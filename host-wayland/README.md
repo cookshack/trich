@@ -6154,7 +6154,12 @@ never reaches logs. Rows mirror Electron `js/Buf.mjs`'s
 Buffers mode layout in bounded cells: Bred marker emoji (🌊 for shell/output,
 🤖 for Code, blank otherwise), mode icon, mode name (`File`, `Dir`, `Code`,
 `Shell`, `Compile`), buffer name, and path/cwd/session derived only from the
-existing service view snapshot. Rows use outer horizontal padding (`8px`
+existing service view snapshot. Rows fill the pane width: the mode and name
+columns are sized from the visible row content (so long modes and names expand
+past the old fixed 8/22 columns), the path column takes the remaining width to
+the pane's right padding, and content past a column's width is clipped with an
+ellipsis at the pane edge (narrow/split panes shrink name then path and keep the
+row filling the pane). Rows use outer horizontal padding (`8px`
 logical), one-cell gaps between marker/mode-icon/text columns, two-space
 column separators in the text suffix, and vertically inset selection fills so
 rows never look flush against each other or the pane edges. Running shell/compile output rows show the
