@@ -150,6 +150,17 @@ function noKey(st, key, desc) {
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   noLine(st, new RegExp('text="  ' + esc(key) + ' +'), desc || ('no binding ' + key))
 }
+function lineIndex(st, re, desc) {
+  const l = st.lines.find(m => re.test(m))
+  if (!l) fail(desc + ' missing ' + re)
+  const m = l.match(/index=(\d+) /)
+  return m ? Number(m[1]) : -1
+}
+function rowIndex(st, key, command, desc) {
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return lineIndex(st, new RegExp('text="  ' + esc(key) + ' +' + esc(command) + ' '),
+                   desc || ('binding ' + key + ' -> ' + command))
+}
 
 // 1-9: C-h B on editable a.txt shows editable + global bindings, read-only.
 one(step(3).opens, /^info describe_bindings_open ok=1 active=1 pane=pane-[0-9]+ surface=editable buffer="a\.txt" lines=[0-9]+ scroll=0 rows=[0-9]+ refreshed=0 source=key$/, 'editable open')
@@ -168,6 +179,31 @@ noKey(step(3), 'q', 'editable q self-inserts, not bury')
 noKey(step(3), 'm', 'Code key absent on editable')
 noKey(step(3), 'n', 'new code session absent on editable')
 noKey(step(3), 's n', 'Dir key absent on editable')
+hasLine(step(3), /text="  KEY +COMMAND +DESCRIPTION"/, 'column header')
+hasLine(step(3), /text="Mode"/, 'Mode section')
+hasLine(step(3), /text="Profile"/, 'Profile section')
+hasLine(step(3), /text="Global"/, 'Global section')
+{
+  const hdr = lineIndex(step(3), /text="  KEY +COMMAND +DESCRIPTION"/, 'column header index')
+  const mode = lineIndex(step(3), /text="Mode"/, 'Mode section index')
+  const profile = lineIndex(step(3), /text="Profile"/, 'Profile section index')
+  const global = lineIndex(step(3), /text="Global"/, 'Global section index')
+  if (!(hdr < mode && mode < profile && profile < global))
+    fail('section order wrong header/mode/profile/global: ' + [hdr, mode, profile, global])
+  const modeRow = rowIndex(step(3), 'C-f', 'forward', 'mode row index')
+  const profileRow = rowIndex(step(3), 'C-c t', 'describe bindings', 'profile row index')
+  const globalRow = rowIndex(step(3), 'C-x C-f', 'open file', 'global row index')
+  if (!(mode < modeRow && modeRow < profile))
+    fail('mode row outside Mode section: ' + [mode, modeRow, profile])
+  if (!(profile < profileRow && profileRow < global))
+    fail('profile row outside Profile section: ' + [profile, profileRow, global])
+  if (!(global < globalRow))
+    fail('global row outside Global section: ' + [global, globalRow])
+  const profileRows = step(3).lines.filter(l =>
+    /text="  C-c t +describe bindings /.test(l))
+  if (profileRows.length !== 1)
+    fail('profile binding duplicated across groups: ' + profileRows.length)
+}
 one(step(5).scrolls, /^info describe_bindings_scroll action=scroll delta=[0-9]+ lines=[0-9]+ scroll=[1-9][0-9]* old_scroll=0 .*moved=1 source=script$/, 'page-down scroll')
 one(step(6).scrolls, /scroll=0 .*source=script$/, 'top resets scroll')
 one(step(7).refs, /^info describe_bindings_refresh ok=1 pane=.* surface=editable buffer="a\.txt" lines=[0-9]+ scroll=0 rows=[0-9]+ source=script$/, 'refresh editable')
@@ -287,6 +323,18 @@ grep -q 'info describe_bindings_line .*text="  C-x C-f  *open file  *Open file w
 grep -q 'info describe_bindings_line .*text="  C-f  *forward  *Move point forward one character"' "$DB_DIR/core.out" || {
   echo "test: 218 core movement binding missing" >&2; cat "$DB_DIR/core.out" >&2; exit 1
 }
+grep -q 'info describe_bindings_line .*text="  KEY  *COMMAND  *DESCRIPTION"' "$DB_DIR/core.out" || {
+  echo "test: 218 core column header missing" >&2; cat "$DB_DIR/core.out" >&2; exit 1
+}
+grep -q 'info describe_bindings_line .*text="Mode"' "$DB_DIR/core.out" || {
+  echo "test: 218 core Mode section missing" >&2; cat "$DB_DIR/core.out" >&2; exit 1
+}
+grep -q 'info describe_bindings_line .*text="Global"' "$DB_DIR/core.out" || {
+  echo "test: 218 core Global section missing" >&2; cat "$DB_DIR/core.out" >&2; exit 1
+}
+if grep -q 'info describe_bindings_line .*text="Profile"' "$DB_DIR/core.out"; then
+  echo "test: 218 core unexpected empty Profile section" >&2; cat "$DB_DIR/core.out" >&2; exit 1
+fi
 grep -q '^info describe_bindings_close action=close pane= surface=core .*source=script$' "$DB_DIR/core.out" || {
   echo "test: 218 core close missing" >&2; cat "$DB_DIR/core.out" >&2; exit 1
 }

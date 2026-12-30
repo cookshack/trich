@@ -17,6 +17,18 @@ protocol, restore-schema, or canonical contract changes. Coverage:
 `host-wayland/tests/261-code-prompt-switch.sh`, existing
 `243-prompt-buffer-owned.sh`, prompt/panel tests; details in `DECISIONS.md`.
 
+## Describe Bindings grouped table and header (2026-12-30)
+
+`C-h B` / `describe bindings` now groups active bindings into `Mode`, `Profile`,
+then `Global` sections (empty groups omitted), with rows sorted by key inside
+each group and profile bindings retaining same-key override precedence. The
+table header is an uppercase `KEY`/`COMMAND`/`DESCRIPTION` label row on a
+filled `status_bg` band with emphasized text and content-derived column widths;
+the ASCII `---` separator is gone, and status reports the exact binding count.
+Coverage: `host-wayland/tests/218-describe-bindings.sh`,
+`host-wayland/tests/231-profile-scoped-bindings.sh`; details in
+`DECISIONS.md`.
+
 ## Reattach timeout resets on replay progress (2026-12-30)
 
 Fixed transient false `reattach timed out; container unreachable` errors in

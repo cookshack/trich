@@ -6501,9 +6501,13 @@ line/page/edge scrolling), mode-specific aliases (`Enter`/`m`/`s`/`t`/`y`/`n` on
 Code, Dir `s n`/`s s`/`s t`, processes `M`/`P`/`/`, Markdown links, Docker
 details back, help-view refresh/source/verbose), and configured profile
 `bindings[]` (profile bindings win over same-key built-in rows). Rows are
-sorted by key and rendered as an aligned `Key`/`Command`/`Description` table
-with `Buffer:`, `Surface:`, `Context:`, `Profile:` and `Bindings:` headers
-(bounded/truncated safely). `j`/`k`, `n`/`p`, arrows, `C-n`/`C-p`, page keys
+grouped by binding type in the order `Mode`, `Profile`, then `Global` (empty
+groups are omitted), sorted by key within each group, and rendered as an
+aligned uppercase `KEY`/`COMMAND`/`DESCRIPTION` table under a filled
+`status_bg` header band with emphasized column labels and section headings
+(no ASCII underline), using content-derived key/command widths, alongside
+`Buffer:`, `Surface:`, `Context:`, `Profile:` and `Bindings:` metadata
+(bounded/truncated safely; status reports the exact binding count). `j`/`k`, `n`/`p`, arrows, `C-n`/`C-p`, page keys
 (`Page_Down`/`C-v`/`Space`, `Page_Up`/`A-v`/`Backspace`), `Home`/`End`,
 `A-<`/`A->` and wheel scroll clamp the body; `g` refreshes, `q`/`C-x C-b`
 bury, `Escape`/`C-g`/`C-x k` close. Open/refresh/scroll/close are read-only
@@ -6515,9 +6519,11 @@ Additive logs: `describe_bindings_open`, `describe_bindings_status`,
 `tests/218-describe-bindings.sh` covers `C-h B` on editable/Dir/Code/core,
 surface-specific filtering (Code `m`/`s`/`t`/`y`/`n`/`Enter`, Dir `n`/`Enter`/
 `s n`, editable movement/clipboard/undo, no cross-surface leakage), profile
-binding override/listing, refresh/scroll/status/close/bury/script hooks,
-read-only lifecycle-only requests, PPM change/token non-leak, and command
-registry/A-x visibility.
+binding override/listing, styled column header/section grouping order and
+placement (`Mode` rows, then `Profile`, then `Global`, no duplicate profile
+keys, empty `Profile` section omitted in core), refresh/scroll/status/close/
+bury/script hooks, read-only lifecycle-only requests, PPM change/token
+non-leak, and command registry/A-x visibility.
 `tests/153-about-global-init.sh` focuses on `Global Init` launcher/JS
 config-home resolution (XDG set/trailing slash/lexical normalization, HOME
 fallback, relative/empty XDG fallback, unavailable when HOME/XDG are invalid),

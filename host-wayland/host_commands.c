@@ -2715,7 +2715,7 @@ static int host_binding_row_seen(const HostKeyBindingRow *rows, int count,
 static void host_binding_row_add(HostKeyBindingRow *rows, int max,
                                  int *count, int *total, const char *key,
                                  const char *command,
-                                 const char *description) {
+                                 const char *description, int group) {
   char disp[128];
 
   if (!rows || !count || !total || !key || !key[0])
@@ -2732,14 +2732,18 @@ static void host_binding_row_add(HostKeyBindingRow *rows, int max,
            command ? command : "");
   snprintf(rows[*count].description, sizeof(rows[*count].description), "%s",
            description ? description : "");
+  rows[*count].group = group;
   (*count)++;
 }
 
 static int host_key_bindings_compare(const void *a, const void *b) {
   const HostKeyBindingRow *ra = a;
   const HostKeyBindingRow *rb = b;
-  int c = strcmp(ra->key, rb->key);
+  int c = ra->group - rb->group;
 
+  if (c != 0)
+    return c;
+  c = strcmp(ra->key, rb->key);
   if (c != 0)
     return c;
   return strcmp(ra->command, rb->command);
@@ -2838,7 +2842,8 @@ static void host_bindings_add_specs(HostKeyBindingRow *rows, int max,
     return;
   for (i = 0; i < n; i++)
     host_binding_row_add(rows, max, count, total, specs[i].key,
-                         specs[i].command, specs[i].description);
+                         specs[i].command, specs[i].description,
+                         HOST_BINDING_GROUP_MODE);
 }
 
 static const HostBindingSpec host_editable_bindings[] = {
@@ -3048,10 +3053,15 @@ static void host_bindings_add_local(Host *h, const char *surface,
   for (i = 0; i < sizeof(alias_keys) / sizeof(alias_keys[0]); i++) {
     const HostCommand *cmd = host_describe_find_command(h, surface,
                                                         alias_keys[i]);
+    int group = (strcmp(alias_keys[i], "M-x") == 0 ||
+                 strcmp(alias_keys[i], "C-h C-a") == 0 ||
+                 strcmp(alias_keys[i], "C-x C-d") == 0)
+                    ? HOST_BINDING_GROUP_GLOBAL
+                    : HOST_BINDING_GROUP_MODE;
 
     if (cmd && host_binding_command_active(h, surface, cmd))
       host_binding_row_add(rows, max, count, total, alias_keys[i],
-                           cmd->name, cmd->description);
+                           cmd->name, cmd->description, group);
   }
 
   if (strcmp(surface, "apt-search") == 0) {
@@ -3497,7 +3507,7 @@ int host_key_bindings_collect(Host *h, const char *surface,
 
       if (cmd && host_profile_binding_matches_surface(pb, surface))
         host_binding_row_add(out, max, &count, &total, pb->key, cmd->name,
-                             cmd->description);
+                             cmd->description, HOST_BINDING_GROUP_PROFILE);
     }
   }
   total_cmds = host_command_total(h);
@@ -3509,7 +3519,10 @@ int host_key_bindings_collect(Host *h, const char *surface,
     if (!host_binding_command_active(h, surface, cmd))
       continue;
     host_binding_row_add(out, max, &count, &total, cmd->key, cmd->name,
-                         cmd->description);
+                         cmd->description,
+                         cmd->surfaces == HOST_SURF_ALL
+                             ? HOST_BINDING_GROUP_GLOBAL
+                             : HOST_BINDING_GROUP_MODE);
   }
   host_bindings_add_local(h, surface, out, max, &count, &total);
   if (count > 1)

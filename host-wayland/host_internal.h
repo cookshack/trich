@@ -1737,12 +1737,20 @@ typedef struct {
 } HostDescribeCommand;
 
 
+/* Describe Bindings groups: mode-specific rows, then profile-configured
+ * bindings, then global bindings. The numeric order is display order. */
+#define HOST_BINDING_GROUP_MODE 0
+#define HOST_BINDING_GROUP_PROFILE 1
+#define HOST_BINDING_GROUP_GLOBAL 2
+
 /* One active key binding row for Describe Bindings (C-h B): key sequence,
- * resolved command name and description. Bounded plain text only. */
+ * resolved command name, description and binding kind. Bounded plain text
+ * only. */
 typedef struct {
   char key[128];
   char command[128];
   char description[256];
+  int group;
 } HostKeyBindingRow;
 
 
@@ -1754,6 +1762,7 @@ typedef struct {
   int scroll;
   int suppress_close;
   int last_lines;
+  int last_bindings;
   char target_view[HOST_BUFFERS_VIEW_CAP];
   char surface[32];
   char context[16];

@@ -17303,14 +17303,40 @@ int host_describe_bindings_active(const Host *h) {
          h->special.kind == HOST_SPECIAL_VIEW_DESCRIBE_BINDINGS;
 }
 
-static int host_describe_bindings_build_lines(
-    Host *h, char lines[][HOST_DESCRIBE_LINE_CAP], int max) {
+enum {
+  HOST_DB_LINE_TEXT = 0,
+  HOST_DB_LINE_HEADER = 1,
+  HOST_DB_LINE_SECTION = 2,
+  HOST_DB_LINE_ROW = 3
+};
+
+static void host_describe_bindings_add_line(
+    char lines[][HOST_DESCRIBE_LINE_CAP], unsigned char *kinds, int max,
+    int *count, int kind, const char *fmt, ...) {
+  va_list ap;
+
+  if (!lines || !count || max <= 0 || *count >= max || !fmt)
+    return;
+  va_start(ap, fmt);
+  vsnprintf(lines[*count], HOST_DESCRIBE_LINE_CAP, fmt, ap);
+  va_end(ap);
+  if (kinds)
+    kinds[*count] = (unsigned char)kind;
+  (*count)++;
+}
+
+static int host_describe_bindings_build_lines_ex(
+    Host *h, char lines[][HOST_DESCRIBE_LINE_CAP], unsigned char *kinds,
+    int max) {
   HostKeyBindingRow rows[HOST_DESCRIBE_MAX_LINES];
   int total = 0;
   int rowcap;
   int count;
   int n = 0;
   int i;
+  int key_w = 14;
+  int cmd_w = 22;
+  int last_group = -1;
 
   if (!h || !lines || max <= 0)
     return 0;
@@ -17318,29 +17344,72 @@ static int host_describe_bindings_build_lines(
   count = host_key_bindings_collect(
       h, h->dbind.surface[0] ? h->dbind.surface : "service", rows, rowcap,
       &total);
-  host_describe_add_line(lines, max, &n, "%s", "Key Bindings");
-  host_describe_add_line(lines, max, &n, "%s", "");
-  host_describe_add_line(lines, max, &n, "Buffer: %s",
-                         h->dbind.buffer_name[0] ? h->dbind.buffer_name : "-");
-  host_describe_add_line(lines, max, &n, "Surface: %s",
-                         h->dbind.surface[0] ? h->dbind.surface : "-");
-  host_describe_add_line(lines, max, &n, "Context: %s",
-                         h->dbind.context[0] ? h->dbind.context : "-");
+  h->dbind.last_bindings = total;
+  for (i = 0; i < count; i++) {
+    int kl = (int)strlen(rows[i].key);
+    int cl = (int)strlen(rows[i].command);
+
+    if (kl + 2 > key_w)
+      key_w = kl + 2;
+    if (cl + 2 > cmd_w)
+      cmd_w = cl + 2;
+  }
+  if (key_w > 26)
+    key_w = 26;
+  if (cmd_w > 34)
+    cmd_w = 34;
+  host_describe_bindings_add_line(
+      lines, kinds, max, &n, HOST_DB_LINE_TEXT, "%s", "Key Bindings");
+  host_describe_bindings_add_line(
+      lines, kinds, max, &n, HOST_DB_LINE_TEXT, "%s", "");
+  host_describe_bindings_add_line(
+      lines, kinds, max, &n, HOST_DB_LINE_TEXT, "Buffer: %s",
+      h->dbind.buffer_name[0] ? h->dbind.buffer_name : "-");
+  host_describe_bindings_add_line(
+      lines, kinds, max, &n, HOST_DB_LINE_TEXT, "Surface: %s",
+      h->dbind.surface[0] ? h->dbind.surface : "-");
+  host_describe_bindings_add_line(
+      lines, kinds, max, &n, HOST_DB_LINE_TEXT, "Context: %s",
+      h->dbind.context[0] ? h->dbind.context : "-");
   if (h->profile.loaded && h->profile.profile[0])
-    host_describe_add_line(lines, max, &n, "Profile: %s", h->profile.profile);
+    host_describe_bindings_add_line(
+        lines, kinds, max, &n, HOST_DB_LINE_TEXT, "Profile: %s",
+        h->profile.profile);
   else
-    host_describe_add_line(lines, max, &n, "%s", "Profile: (none)");
-  host_describe_add_line(lines, max, &n, "Bindings: %d%s", total,
-                         count < total ? " (truncated)" : "");
-  host_describe_add_line(lines, max, &n, "%s", "");
-  host_describe_add_line(lines, max, &n, "  %-18s %-28s %s", "Key",
-                         "Command", "Description");
-  host_describe_add_line(lines, max, &n, "  %-18s %-28s %s", "---",
-                         "-------", "-----------");
-  for (i = 0; i < count; i++)
-    host_describe_add_line(lines, max, &n, "  %-18s %-28s %s", rows[i].key,
-                           rows[i].command, rows[i].description);
+    host_describe_bindings_add_line(
+        lines, kinds, max, &n, HOST_DB_LINE_TEXT, "%s", "Profile: (none)");
+  host_describe_bindings_add_line(
+      lines, kinds, max, &n, HOST_DB_LINE_TEXT, "Bindings: %d%s", total,
+      count < total ? " (truncated)" : "");
+  host_describe_bindings_add_line(
+      lines, kinds, max, &n, HOST_DB_LINE_TEXT, "%s", "");
+  host_describe_bindings_add_line(
+      lines, kinds, max, &n, HOST_DB_LINE_HEADER, "  %-*s  %-*s  %s",
+      key_w, "KEY", cmd_w, "COMMAND", "DESCRIPTION");
+  for (i = 0; i < count; i++) {
+    int group = rows[i].group;
+    const char *label = group == HOST_BINDING_GROUP_MODE ? "Mode"
+                        : group == HOST_BINDING_GROUP_PROFILE ? "Profile"
+                                                              : "Global";
+
+    if (group != last_group) {
+      if (last_group != -1)
+        host_describe_bindings_add_line(
+            lines, kinds, max, &n, HOST_DB_LINE_TEXT, "%s", "");
+      host_describe_bindings_add_line(
+          lines, kinds, max, &n, HOST_DB_LINE_SECTION, "%s", label);
+      last_group = group;
+    }
+    host_describe_bindings_add_line(
+        lines, kinds, max, &n, HOST_DB_LINE_ROW, "  %-*s  %-*s  %s", key_w,
+        rows[i].key, cmd_w, rows[i].command, rows[i].description);
+  }
   return n;
+}
+
+static int host_describe_bindings_build_lines(
+    Host *h, char lines[][HOST_DESCRIBE_LINE_CAP], int max) {
+  return host_describe_bindings_build_lines_ex(h, lines, NULL, max);
 }
 
 static int host_describe_bindings_clamp(Host *h, int *lines_out,
@@ -17407,7 +17476,7 @@ static void host_describe_bindings_log_status(Host *h,
   printf("info describe_bindings_status active=1 pane=%s surface=%s "
          "buffer=\"%s\" bindings=%d lines=%d scroll=%d rows=%d source=%s\n",
          h->special.pane, h->dbind.surface, h->dbind.buffer_name,
-         n > 10 ? n - 10 : 0, n, scroll, rows, source ? source : "");
+         h->dbind.last_bindings, n, scroll, rows, source ? source : "");
   fflush(stdout);
 }
 
@@ -17430,6 +17499,7 @@ static void host_describe_bindings_close_ui(Host *h, const char *source,
   if (!(h->svc && !h->builtin_hard_close)) {
     h->dbind.scroll = 0;
     h->dbind.last_lines = 0;
+    h->dbind.last_bindings = 0;
     h->dbind.target_view[0] = '\0';
     h->dbind.surface[0] = '\0';
     h->dbind.context[0] = '\0';
@@ -17819,12 +17889,65 @@ int host_describe_bindings_script(Host *h, char *rest) {
   return 0;
 }
 
+static void host_describe_bindings_draw_lines(
+    Host *h, ShmBuffer *b, char lines[][HOST_DESCRIBE_LINE_CAP],
+    const unsigned char *kinds, int n, int scroll, int x0, int y0,
+    int x1, int y1, int content_y0, int content_rows) {
+  const HostPalette *pal = host_palette(h);
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int content_bottom = content_y0 + content_rows * h->line_h;
+  int row;
+
+  (void)y0;
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (content_bottom <= content_y0 || x1 <= x0)
+    return;
+  if (n <= 0) {
+    const char *msg = "(no binding details)";
+
+    draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 4 * s),
+                  (double)content_y0 + (double)h->ascent_px, x0,
+                  content_y0, x1, content_bottom, pal->text_dim, 0);
+    return;
+  }
+  if (scroll < 0)
+    scroll = 0;
+  for (row = 0; row < content_rows; row++) {
+    int idx = scroll + row;
+    int row_y = content_y0 + row * h->line_h;
+    int clip_bottom = row_y + h->line_h;
+    int kind;
+    double baseline = (double)row_y + (double)h->ascent_px;
+    HostColor color;
+
+    if (idx < 0 || idx >= n)
+      break;
+    if (clip_bottom > content_bottom)
+      clip_bottom = content_bottom;
+    if (clip_bottom <= row_y)
+      break;
+    if (!lines[idx][0])
+      continue;
+    kind = kinds ? kinds[idx] : HOST_DB_LINE_TEXT;
+    if (kind == HOST_DB_LINE_HEADER && x1 - 2 * s > x0 + 2 * s)
+      buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, clip_bottom,
+                     pal->status_bg);
+    color = (kind == HOST_DB_LINE_HEADER || kind == HOST_DB_LINE_SECTION)
+                ? pal->text_emph
+                : pal->text_primary;
+    draw_text_run(h, b, lines[idx], strlen(lines[idx]), (double)(x0 + 4 * s),
+                  baseline, x0, row_y, x1, clip_bottom, color, 0);
+  }
+}
+
 void host_describe_bindings_draw_pane(Host *h, ShmBuffer *b,
                                       const ServicePane *p,
                                       int x0, int y0, int x1, int y1,
                                       int content_y0, int content_rows,
                                       int has_tabs, int focused) {
   char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  unsigned char kinds[HOST_DESCRIBE_MAX_LINES];
   int n;
   int scroll;
 
@@ -17832,16 +17955,17 @@ void host_describe_bindings_draw_pane(Host *h, ShmBuffer *b,
     return;
   (void)has_tabs;
   (void)focused;
-  n = host_describe_bindings_build_lines(h, lines,
-                                         HOST_DESCRIBE_MAX_LINES);
+  n = host_describe_bindings_build_lines_ex(h, lines, kinds,
+                                            HOST_DESCRIBE_MAX_LINES);
   host_describe_bindings_clamp(h, &n, &scroll, NULL);
-  host_help_draw_lines(h, b, lines, n, scroll, x0, y0, x1, y1,
-                       content_y0, content_rows, 1);
+  host_describe_bindings_draw_lines(h, b, lines, kinds, n, scroll, x0, y0,
+                                    x1, y1, content_y0, content_rows);
 }
 
 void host_describe_bindings_draw_core(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
   char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  unsigned char kinds[HOST_DESCRIBE_MAX_LINES];
   int n;
   int scroll;
   int rows;
@@ -17865,8 +17989,8 @@ void host_describe_bindings_draw_core(Host *h, ShmBuffer *b) {
   if (x1 <= x0 || y1 <= y0)
     return;
   buf_fill_color(b, x0, y0, x1, y1, pal->background);
-  n = host_describe_bindings_build_lines(h, lines,
-                                         HOST_DESCRIBE_MAX_LINES);
+  n = host_describe_bindings_build_lines_ex(h, lines, kinds,
+                                            HOST_DESCRIBE_MAX_LINES);
   scroll = h->dbind.scroll;
   rows = h->line_h > 0 ? (y1 - y0) / h->line_h : 1;
   if (rows < 1)
@@ -17880,8 +18004,8 @@ void host_describe_bindings_draw_core(Host *h, ShmBuffer *b) {
   if (scroll < 0)
     scroll = 0;
   h->dbind.scroll = scroll;
-  host_help_draw_lines(h, b, lines, n, scroll, x0, y0, x1, y1, y0, rows,
-                       1);
+  host_describe_bindings_draw_lines(h, b, lines, kinds, n, scroll, x0, y0,
+                                    x1, y1, y0, rows);
 }
 
 void host_describe_bindings_status_text(Host *h, char *out, size_t cap,

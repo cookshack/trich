@@ -150,6 +150,20 @@ check(/^info describe_bindings_status active=1 pane=\S+ surface=processes buffer
 check(actionsLines.some(l => /^info describe_bindings_line /.test(l) &&
   /text="\s*q\s+quit\s+Quit editor/.test(l)),
   'describe bindings did not list scoped q -> quit')
+{
+  const profileIdx = actionsLines.findIndex(l => /^info describe_bindings_line /.test(l) &&
+    /text="Profile"/.test(l))
+  const qIdx = actionsLines.findIndex(l => /^info describe_bindings_line /.test(l) &&
+    /text="\s*q\s+quit\s+Quit editor/.test(l))
+  const globalIdx = actionsLines.findIndex(l => /^info describe_bindings_line /.test(l) &&
+    /text="Global"/.test(l))
+  check(profileIdx >= 0, 'describe bindings Profile section missing')
+  check(qIdx > profileIdx, 'scoped profile q -> quit outside Profile section')
+  check(globalIdx < 0 || qIdx < globalIdx, 'scoped profile q -> quit after Global section')
+  check(!actionsLines.some(l => /^info describe_bindings_line /.test(l) &&
+    /text="  q +bury /.test(l)),
+    'mode q -> bury not overridden by scoped profile binding')
+}
 check(actionsLines.some(l => /^info profile_binding key="q" command="quit" source=key$/.test(l)),
   'actions q profile binding quit missing')
 check(actionsLines.some(l => /^info host_command kind=execute command="quit" source=key context=service ok=1 result=ok /.test(l)),

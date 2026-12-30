@@ -1460,3 +1460,28 @@ Short transcripts still float the prompt directly under the content.
   baseline failures confirmed on unmodified main: `139-prompt-editors.sh`
   `view-inset` expectation and `host-unit-tests` default-stack/outdated
   horizontal-scroll assertions.
+
+## Describe Bindings grouped table with styled column header (2026-12-30)
+
+- Owner feedback on `C-h B`: make the column header look like the other
+  table-style views and group bindings by type (`Mode`, then `Profile`, then
+  `Global`).
+- `HostKeyBindingRow` now records a binding group. Profile-configured rows
+  are `Profile`, registry commands whose surface mask is `HOST_SURF_ALL` and
+  the generic alternate aliases (`M-x`, `C-h C-a`, `C-x C-d`) are `Global`,
+  and surface-specific commands plus editing/display/mode-local rows are
+  `Mode`. Collection precedence/deduplication is unchanged (profile wins
+  same-key built-ins), and sorting is by group then key within each group.
+- `describe bindings` emits non-empty `Mode`/`Profile`/`Global` section
+  headings and renders an uppercase `KEY`/`COMMAND`/`DESCRIPTION` header on a
+  filled `status_bg` band with `text_emph` labels (no ASCII `---` separator),
+  using content-derived key/command column widths while keeping the logged
+  two-space-indented row shape. Status reports the exact binding count via
+  `HostDescribeBindings.last_bindings` rather than `lines - 10`.
+- Window UI plus local `describe_bindings_line` logs only; no service,
+  protocol, restore, or key-routing changes.
+- Coverage: `host-wayland/tests/218-describe-bindings.sh` (header/section
+  assertions, Mode/Profile/Global order and row placement, profile override
+  single-row check, core empty Profile omission) and
+  `host-wayland/tests/231-profile-scoped-bindings.sh` (scoped `q -> quit`
+  listed under Profile and overriding mode `q -> bury`).
