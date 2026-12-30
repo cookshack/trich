@@ -1,4 +1,59 @@
-#!/usr/bin/env bash
+#!/bin/sh
+# Daily trich profile CLI entry point: thin POSIX exec wrapper for the Go
+# command built from logic-go/cmd/trich-profile by `make -C logic-go build`
+# (output: logic-go/.build/trich-profile, an ignored build artifact). If the
+# binary is missing or older than non-test logic-go Go sources/Makefile/go.mod
+# (and optional go.sum), this wrapper builds it with GO (env override), baked
+# toolchain path, or `go` on PATH; otherwise it execs the prebuilt binary
+# directly. The only Node use is the explicit legacy SQLite migration fallback
+# (handled by the Go binary for `migrate`).
 set -eu
-HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-exec node "$HERE/trich-profile.mjs" "$@"
+
+case "$0" in
+  */*) script_dir=${0%/*} ;;
+  *) script_dir=. ;;
+esac
+bin_dir=$(CDPATH= cd -- "$script_dir" && pwd)
+dir=$(CDPATH= cd -- "$bin_dir/../logic-go" && pwd)
+bin="$dir/.build/trich-profile"
+
+rebuild=0
+if [ ! -x "$bin" ]; then
+  rebuild=1
+elif command -v find >/dev/null 2>&1; then
+  newer=$(find "$dir" -type f \( \( -name '*.go' ! -name '*_test.go' \) -o -name 'go.mod' -o -name 'Makefile' -o -name 'go.sum' \) -newer "$bin" -print -quit 2>/dev/null || true)
+  if [ -n "$newer" ]; then
+    rebuild=1
+  fi
+fi
+
+if [ "$rebuild" = 1 ]; then
+  if [ -n "${GO:-}" ]; then
+    go_bin=$GO
+  elif [ -x /home/matt/tools/m2/go/bin/go ]; then
+    go_bin=/home/matt/tools/m2/go/bin/go
+  else
+    go_bin=$(command -v go || true)
+  fi
+  if [ -z "$go_bin" ] || [ ! -x "$go_bin" ]; then
+    if [ -n "${GO:-}" ]; then
+      echo "trich-profile: Go profile CLI binary is stale/missing ($bin); GO=$GO is not an executable Go toolchain (run 'make -C logic-go build' in the dev container or set GO=/path/to/go)" >&2
+    else
+      echo "trich-profile: Go profile CLI binary is stale/missing ($bin) and no Go toolchain is available (set GO=/path/to/go or run 'make -C logic-go build' in the dev container)" >&2
+    fi
+    echo "trich-profile: binary is stale/missing ($bin); no Go toolchain on this host. Build it in the dev container: make -C logic-go build (or set GO=/path/to/go)." >&2
+    exit 2
+  fi
+  mkdir -p "$dir/.build"
+  tmp="$bin.tmp.$$"
+  if ! (cd "$dir" && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 \
+      "$go_bin" build -o "$tmp" ./cmd/trich-profile); then
+    rm -f "$tmp"
+    echo "trich-profile: failed to build Go profile CLI ($bin); run: make -C logic-go build" >&2
+    exit 1
+  fi
+  mv -f "$tmp" "$bin"
+fi
+
+export TRICH_PROFILE_NODE_CLI="$bin_dir/trich-profile.mjs"
+exec "$bin" "$@"

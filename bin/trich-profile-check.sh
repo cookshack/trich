@@ -92,6 +92,10 @@ expect_exit 0 "help ignores invalid profile" "$BIN" --profile bad --help
 expect_exit 2 "no command exits 2" "$BIN"
 expect_exit 2 "unknown command exits 2" "$BIN" no-such-command
 expect_exit 2 "unknown option exits 2" "$BIN" --no-such-option path
+NO_NODE_PATH="$TMP/no-node-path"
+mkdir -p "$NO_NODE_PATH"
+expect_ok "Go profile CLI runs without node on PATH" env PATH="$NO_NODE_PATH" "$BIN" --help
+assert_contains "no-node help usage text" "$LAST_OUT" 'usage: trich-profile'
 pass "help and exit codes"
 
 export HOME_DIR="$TMP/home"

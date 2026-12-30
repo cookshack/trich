@@ -140,6 +140,10 @@ SECRET_CLI='SECRET_CLI_SENTINEL'
 expect_exit 2 "secret profile rejected" "$BIN" --profile "$SECRET_CLI"
 assert_not_contains "secret profile stdout" "$LAST_OUT" "$SECRET_CLI"
 assert_not_contains "secret profile stderr" "$LAST_ERR" "$SECRET_CLI"
+NO_NODE_PATH="$TMP/no-node-path"
+mkdir -p "$NO_NODE_PATH"
+expect_ok "Go profile-config CLI runs without node on PATH" env PATH="$NO_NODE_PATH" "$BIN" --help
+assert_contains "no-node help usage" "$LAST_OUT" 'usage: trich-profile-config'
 pass "help and CLI argument errors"
 
 # ---------------------------------------------------------------------------
