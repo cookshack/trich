@@ -439,6 +439,13 @@ func (c *supervisorClient) invoke(parent context.Context, action string, req con
 		if resp, handled := nativeEnsureReuse(req, action); handled {
 			return resp, nil
 		}
+		if resp, handled := nativeEnsureCreate(req, action, nativeCreateOptions{
+			mountsExtra: c.cfg.mountsExtra,
+			repoRoot:    c.nativeRepoRoot(),
+			timeout:     c.cfg.timeout,
+		}); handled {
+			return resp, nil
+		}
 	}
 	payload, err := json.Marshal(req)
 	if err != nil {
