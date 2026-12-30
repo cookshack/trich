@@ -1710,3 +1710,22 @@ Short transcripts still float the prompt directly under the content.
   `264-code-overview-sessions` (N opens drafts, lowercase n is a no-op in Code
   and Code Sessions, lowercase n still moves next in Code Overview, Code
   `describe bindings` lists uppercase `N` only).
+
+## VC mode-only keys are Mode rows in Describe Bindings (2026-12-30)
+
+- Owner question: why are `vc next commit` / `vc previous commit` shown as
+  global in `C-h B`? Because VC commands are registered `HOST_SURF_ALL` so
+  A-x/command/profile/command-list dispatch works from any service surface
+  (Bred `Cmd.add`), while their keys (`a`, `<`, `>`) are VC-mode key bindings
+  handled only by `host_vc.c` key routing. Describe Bindings treated every
+  `HOST_SURF_ALL` key as Global, so `<`/`>` leaked into Global on all surfaces
+  and `vc apply hunk` `a` could shadow mode-local `a` rows (e.g. Code answer).
+- Fix: `host_binding_vc_mode_key_command()` marks `vc apply hunk`,
+  `vc next commit`, and `vc previous commit` as VC-mode keys; on the `vc`
+  surface they are emitted as `Mode`, and on other surfaces they are skipped
+  from describe-bindings rows. Command registry masks/modes metadata and
+  A-x/profile dispatch remain unchanged.
+- Coverage: `host-wayland/tests/218-describe-bindings.sh` (no `<`/`>`/`a` VC
+  rows on editable, Code `a` = answer question, no `<`/`>` on Code) and
+  `host-wayland/tests/144-vc-equal.sh` (`C-h B` in VC shows `<`/`>`/`a` under
+  Mode before Global, no Global duplicates).

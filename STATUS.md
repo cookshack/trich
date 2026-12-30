@@ -63,6 +63,16 @@ protocol, restore-schema, or canonical contract changes. Coverage:
 `host-wayland/tests/261-code-prompt-switch.sh`, existing
 `243-prompt-buffer-owned.sh`, prompt/panel tests; details in `DECISIONS.md`.
 
+## VC mode keys under Mode in Describe Bindings (2026-12-30)
+
+Fixed `C-h B` classification for VC mode-key commands registered for all-surface
+A-x dispatch: `vc apply hunk` (`a`), `vc next commit` (`>`), and
+`vc previous commit` (`<`) now show under `Mode` on the VC surface and are not
+listed as global bindings on other surfaces (restoring Code `a` = answer
+question). Command registry metadata/dispatch unchanged. Coverage:
+`host-wayland/tests/218-describe-bindings.sh`,
+`host-wayland/tests/144-vc-equal.sh`; details in `DECISIONS.md`.
+
 ## Describe Bindings compact table layout (2026-12-30)
 
 `C-h B` rows/header now have no left indent, use single-space column separators

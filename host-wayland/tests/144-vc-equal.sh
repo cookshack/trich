@@ -213,6 +213,10 @@ vc status
 key y
 vc wait 5000
 vc status
+key C-h
+key B
+describe-bindings status
+describe-bindings close
 key o
 vc wait 5000
 vc status
@@ -329,6 +333,33 @@ has(/^info vc_apply id=v\d+ ok=1 action=apply status=ok applied=1 reverse=1 sour
 has(/^info host_yell source=prompt .* text="Reversed hunk"/, 'reversed hunk yell')
 has(/^info vc_refresh action=diff has_path=1 mode=head limit=0 scope=worktree has_commit=0 source=apply$/, 'apply refresh equal')
 has(/^info window_request id=w\d+ op=open-file .*"open_in":"split"/, 'o opens source in other pane')
+// C-h B in VC: VC mode keys (<, >, a) are Mode rows, not Global rows.
+{
+  const dbLines = lines.filter(l => l.startsWith('info describe_bindings_line '))
+  const idx = re => {
+    const l = dbLines.find(x => re.test(x))
+    const m = l && l.match(/index=(\d+) /)
+    return m ? Number(m[1]) : -1
+  }
+  const mode = idx(/text="Mode"/)
+  const glob = idx(/text="Global"/)
+  const prev = idx(/text="< +vc previous commit /)
+  const next = idx(/text="> +vc next commit /)
+  const apply = idx(/text="a +vc apply hunk /)
+  if (mode < 0 || glob < 0) fail('C-h B VC Mode/Global sections missing')
+  if (!(mode < prev && prev < glob) || !(mode < next && next < glob) ||
+      !(mode < apply && apply < glob))
+    fail('VC mode keys not under Mode: mode=' + mode + ' prev=' + prev +
+         ' next=' + next + ' apply=' + apply + ' global=' + glob)
+  for (const l of dbLines) {
+    if (/text="[<>] +vc (next|previous) commit /.test(l)) {
+      const m = l.match(/index=(\d+) /)
+      const k = m ? Number(m[1]) : -1
+      if (!(mode < k && k < glob))
+        fail('VC commit key outside Mode section: ' + k)
+    }
+  }
+}
 // Read-only VC service requests never mutate seq; persistent builtin open/close
 // lifecycle may bump seq outside the vc request itself.
 {

@@ -6541,7 +6541,11 @@ already carries the title; the `Buffer:` metadata line emphasizes just the
 buffer name. Table rows and the header have no leading indent and use compact
 single-space column separators with bounded key/command widths so descriptions
 stay visible. `Mode`/`Profile`/`Global` section headings are full-width
-`status_bg` band rows (no blank spacer rows). The metadata lines and
+`status_bg` band rows (no blank spacer rows). VC mode-key commands registered
+with `HOST_SURF_ALL` for A-x/command dispatch (`vc apply hunk` `a`,
+`vc next commit` `>`, `vc previous commit` `<`) are classified as `Mode` rows
+only on the VC surface and omitted from other surfaces instead of leaking into
+`Global`. The metadata lines and
 `KEY`/`COMMAND`/`DESCRIPTION` column-header band stay pinned; scrolling moves
 only the bindings body below the header (including section bands and rows),
 and the scrollbar spans the same body region. `j`/`k`, `n`/`p`, arrows, `C-n`/`C-p`, page keys

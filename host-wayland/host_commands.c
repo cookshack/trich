@@ -2829,6 +2829,18 @@ static int host_binding_surface_bits(const char *surface) {
   return 0;
 }
 
+/* VC commands are registered HOST_SURF_ALL so A-x/command/profile/command
+ * list can dispatch them from any service surface, but these registry keys are
+ * VC-mode key bindings (handled only by the VC view key path): they must not
+ * appear as global keys in describe bindings or on other surfaces. */
+static int host_binding_vc_mode_key_command(const HostCommand *cmd) {
+  if (!cmd || !cmd->name)
+    return 0;
+  return strcmp(cmd->name, "vc apply hunk") == 0 ||
+         strcmp(cmd->name, "vc next commit") == 0 ||
+         strcmp(cmd->name, "vc previous commit") == 0;
+}
+
 static int host_binding_command_active(const Host *h, const char *surface,
                                        const HostCommand *cmd) {
   int ctx;
@@ -3523,16 +3535,21 @@ int host_key_bindings_collect(Host *h, const char *surface,
   total_cmds = host_command_total(h);
   for (i = 0; i < total_cmds; i++) {
     const HostCommand *cmd = host_command_at(h, i);
+    int group;
 
     if (!cmd || !cmd->key || !cmd->key[0])
       continue;
     if (!host_binding_command_active(h, surface, cmd))
       continue;
+    group = cmd->surfaces == HOST_SURF_ALL ? HOST_BINDING_GROUP_GLOBAL
+                                           : HOST_BINDING_GROUP_MODE;
+    if (host_binding_vc_mode_key_command(cmd)) {
+      if (strcmp(surface, "vc") != 0)
+        continue;
+      group = HOST_BINDING_GROUP_MODE;
+    }
     host_binding_row_add(out, max, &count, &total, cmd->key, cmd->name,
-                         cmd->description,
-                         cmd->surfaces == HOST_SURF_ALL
-                             ? HOST_BINDING_GROUP_GLOBAL
-                             : HOST_BINDING_GROUP_MODE);
+                         cmd->description, group);
   }
   host_bindings_add_local(h, surface, out, max, &count, &total);
   if (count > 1)
