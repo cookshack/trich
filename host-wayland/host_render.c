@@ -18270,65 +18270,65 @@ static void draw_execute_overlay(Host *h, ShmBuffer *b) {
   if (x1 <= x0 || y1 <= y0)
     return;
   buf_fill_color(b, x0, y0, x1, y1, pal->overlay_bg);
-  {
-    /* The typed needle row is a prompt-style input field: same fill as the
-     * prompt panel/code-new input fields and a prompt_border divider under
-     * it, so it reads as a prompt rather than the first result row. */
-    int input_y1 = y0 + row_h;
-    HostColor input_fill = host_prompt_panel_input_fill(pal);
-
-    if (input_y1 > y1)
-      input_y1 = y1;
-    if (input_y1 > y0)
-      buf_fill_color(b, x0, y0, x1, input_y1, input_fill);
-    if (input_y1 <= y1 - s && input_y1 - s >= y0 && x1 - s > x0 + s)
-      buf_fill_color(b, x0 + s, input_y1 - s, x1 - s, input_y1,
-                     pal->prompt_border);
-  }
   buf_fill_color(b, x0, y0, x1, y0 + s, pal->overlay_border);
   buf_fill_color(b, x0, y0, x0 + s, y1, pal->overlay_border);
   buf_fill_color(b, x1 - s, y0, x1, y1, pal->overlay_border);
   buf_fill_color(b, x0, y1 - s, x1, y1, pal->overlay_border);
-  max_rows = (y1 - y0) / row_h - 1;
+  max_rows = (y1 - y0) / row_h;
   if (max_rows < 1)
     max_rows = 1;
   if (sel >= max_rows)
     top = sel - max_rows + 1;
   if (top < 0)
     top = 0;
-  {
-    char needle[1200];
-    char overlay[1200];
-    double baseline = (double)y0 + (double)h->ascent_px;
+  /* Electron Bred execute buffer parity: there is no separate input field.
+   * Results start at row 0; the typed needle words are drawn over the first
+   * visible result's command words in the theme's nb0 blue (same overlay text
+   * as Bred js/exec.mjs overlay()). When nothing matches, row 0 shows the
+   * typed needle in that accent colour. */
+  if (n == 0) {
+    const char *msg = h->host_prompt_text[0]
+                          ? h->host_prompt_text
+                          : (is_dcmd ? "Command to Describe" : "");
 
-    overlay[0] = '\0';
-    if (h->host_prompt_text[0] && n > 0 && list[0] && list[0]->name)
-      host_command_overlay_text(list[0]->name, h->host_prompt_text, overlay,
-                                sizeof(overlay));
-    if (h->host_prompt_text[0])
-      snprintf(needle, sizeof(needle), "%.1199s",
-               overlay[0] ? overlay : h->host_prompt_text);
-    else
-      snprintf(needle, sizeof(needle), "%s",
-               is_dcmd ? "Command to Describe" : "");
-    draw_text_run(h, b, needle, strlen(needle), (double)(x0 + 6 * s),
-                  baseline, x0, y0, x1, y1, pal->text_emph, 0);
-    row++;
+    if (msg[0])
+      draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 6 * s),
+                    (double)y0 + (double)h->ascent_px, x0, y0, x1, y1,
+                    h->host_prompt_text[0] ? pal->syntax[SYN_TYPE]
+                                           : pal->text_emph,
+                    0);
   }
-  for (i = top; i < n; i++) {
-    int row_y = y0 + row * row_h;
-    double baseline;
+  else {
+    for (i = top; i < n; i++) {
+      int row_y = y0 + row * row_h;
+      double baseline;
 
-    if (row_y + row_h > y1)
-      break;
-    if (i == sel)
-      buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + row_h,
-                     pal->overlay_selected_bg);
-    baseline = (double)row_y + (double)h->ascent_px;
-    draw_text_run(h, b, list[i]->name, strlen(list[i]->name),
-                  (double)(x0 + 6 * s), baseline, x0, y0, x1, y1,
-                  pal->text_emph, 0);
-    row++;
+      if (row_y + row_h > y1)
+        break;
+      if (i == sel)
+        buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + row_h,
+                       pal->overlay_selected_bg);
+      baseline = (double)row_y + (double)h->ascent_px;
+      draw_text_run(h, b, list[i]->name, strlen(list[i]->name),
+                    (double)(x0 + 6 * s), baseline, x0, y0, x1, y1,
+                    pal->text_primary, 0);
+      if (i == top && h->host_prompt_text[0]) {
+        char overlay[1200];
+
+        overlay[0] = '\0';
+        host_command_overlay_text(list[i]->name, h->host_prompt_text, overlay,
+                                  sizeof(overlay));
+        if (overlay[0])
+          draw_text_run(h, b, overlay, strlen(overlay),
+                        (double)(x0 + 6 * s), baseline, x0, y0, x1, y1,
+                        pal->syntax[SYN_TYPE], 0);
+        else
+          draw_text_run(h, b, h->host_prompt_text,
+                        strlen(h->host_prompt_text), (double)(x0 + 6 * s),
+                        baseline, x0, y0, x1, y1, pal->syntax[SYN_TYPE], 0);
+      }
+      row++;
+    }
   }
 }
 

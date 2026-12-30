@@ -2797,14 +2797,13 @@ Execute overlay behaviour and matching (Electron `js/exec.mjs` oracle):
   header/list/selection scrolling to that
   pane's rows and columns. With no service pane (core mode / legacy local) it
   uses the window content area. The pane-local area mimics Electron Bred's
-  execute buffer: the needle line (typed needle words overlaid on the first
-  result, or the plain needle when nothing matches) is drawn as a prompt-style
-  input field using the same prompt input fill as prompt panels/code-new
-  (`host_prompt_panel_input_fill`) with a `prompt_border` divider under it,
-  followed by the filtered command names in list order on the overlay fill,
-  with the current row marked by selection fill
-  only (no ordinal, key bracket, or description clutter) in both service and
-  core modes; the focused pane modeline shows the overlay identity
+  execute buffer: the list starts at row 0; the typed needle words are drawn
+  over the first visible result's command words in the theme's nb0 blue
+  (`pal->syntax[SYN_TYPE]`) using the Bred `overlay()` alignment text, with no
+  separate input field or prompt fill (when nothing matches, row 0 shows the
+  typed needle in that accent colour), and the current row is marked by
+  selection fill only (no ordinal, key bracket, or description clutter) in
+  both service and core modes; the focused pane modeline shows the overlay identity
   (`Execute`, or `Describe Command` for describe-command) with no underlying
   dir/busy/Code controls, and the top echo bar is not used for the title.
   The log-safe `host_status` diagnostic retains `Execute: <needle>` (or

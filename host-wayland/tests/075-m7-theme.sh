@@ -647,8 +647,26 @@ if (count(promptShot, oldDarkPrompt, 0, 0, promptShot.w, promptShot.h) !== 0)
 const overlayShot = step(5)
 if (count(overlayShot, lightFill, 10, 21, 790, overlayShot.h) < 50000)
   fail('light execute overlay fill missing')
-if (count(overlayShot, promptBg, 0, 0, overlayShot.w, overlayShot.h) < 1000)
-  fail('light execute overlay input row prompt background missing')
+if (count(overlayShot, promptBg, 0, 0, overlayShot.w, overlayShot.h) !== 0)
+  fail('light execute overlay has prompt-field background leftovers')
+const typedOverlayShot = readPPM(path.join(dir, 'steps1', 'step-02.ppm'))
+const typedOverlayLog = fileLines('script1.out')
+  .find(l => l.startsWith('info execute_overlay ') && l.includes('needle="light" '))
+if (!typedOverlayLog) fail('dark typed execute overlay log missing')
+const typedOverlayGeom = typedOverlayLog.match(/ x=(\d+) y=(\d+) w=(\d+) h=(\d+)/)
+if (!typedOverlayGeom) fail('dark typed execute overlay geometry missing')
+const darkVp = parseViewport('script1.out', 'dark typed overlay')
+const tox = Number(typedOverlayGeom[1]), toy = Number(typedOverlayGeom[2])
+const tow = Number(typedOverlayGeom[3])
+const darkText = [ 147, 161, 161 ]
+if (count(typedOverlayShot, blue, tox + 2 * darkVp.scale,
+          toy + 2 * darkVp.scale, tox + tow - 2 * darkVp.scale,
+          toy + darkVp.line_h) < 10)
+  fail('dark execute overlay inline matched text accent missing')
+if (count(typedOverlayShot, darkText, tox + 2 * darkVp.scale,
+          toy + 2 * darkVp.scale, tox + tow - 2 * darkVp.scale,
+          toy + darkVp.line_h) < 10)
+  fail('dark execute overlay normal command text missing')
 if (count(overlayShot, blue, 0, 0, overlayShot.w, overlayShot.h) < 300)
   fail('light execute overlay blue border missing')
 if (count(overlayShot, selectBg, 10, 21, 790, overlayShot.h) < 1000)

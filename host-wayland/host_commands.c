@@ -1399,7 +1399,8 @@ int host_execute_scroll_by(Host *h, int delta, const char *source) {
 
 /* Hit-test the pane-local execute overlay. Returns 1 when the point is inside
  * its clipped content rectangle and sets *out_index to the clicked result row,
- * or -1 for the header/blank area. Returns 0 outside the rectangle. */
+ * or -1 for the blank area. Results start at row 0 (no reserved needle row).
+ * Returns 0 outside the rectangle. */
 int host_execute_hit_at(Host *h, double lx, double ly,
                                int *out_index) {
   HostExecuteGeom g;
@@ -1428,19 +1429,17 @@ int host_execute_hit_at(Host *h, double lx, double ly,
     return 0;
   row_h = h->line_h > 0 ? h->line_h : 1;
   line = (by - g.y0) / row_h;
-  if (line < 1)
-    return 1;
   n = host_picker_filter(h, h->host_prompt_text, list, HOST_COMMAND_PICKER_MAX);
   sel = host_execute_selection_clamp(h, n);
-  max_rows = (g.y1 - g.y0) / row_h - 1;
+  max_rows = (g.y1 - g.y0) / row_h;
   if (max_rows < 1)
     max_rows = 1;
   top = sel >= max_rows ? sel - max_rows + 1 : 0;
   if (top < 0)
     top = 0;
-  if (line - 1 >= max_rows)
+  if (line < 0 || line >= max_rows)
     return 1;
-  index = top + line - 1;
+  index = top + line;
   if (out_index && index >= 0 && index < n)
     *out_index = index;
   return 1;
