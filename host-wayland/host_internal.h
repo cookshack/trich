@@ -1468,6 +1468,8 @@ typedef struct {
   char last_message[HOST_CODE_SESSIONS_TITLE_CAP];
   char agent[64];
   char status[64];
+  /** Derived display state (permission/question/error/tool-error/running/done/stopped/idle). */
+  char state[24];
   int depth;
   int current;
   int closed;

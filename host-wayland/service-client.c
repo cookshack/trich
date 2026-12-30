@@ -1093,6 +1093,7 @@ static void view_clear(ServiceView *v) {
     free(s->first_message);
     free(s->last_message);
     free(s->status);
+    free(s->last_turn);
     free(s->view);
     free(s->adapter_id);
     free(s->buffer_id);
@@ -1114,6 +1115,7 @@ static void view_clear(ServiceView *v) {
     free(s->first_message);
     free(s->last_message);
     free(s->status);
+    free(s->last_turn);
     free(s->view);
     free(s->adapter_id);
     free(s->buffer_id);
@@ -2592,6 +2594,7 @@ static void parse_service_session(const JVal *o, ServiceSession *s) {
   s->first_message = dup_json_str(o, "first_message");
   s->last_message = dup_json_str(o, "last_message");
   s->status = dup_json_str(o, "status");
+  s->last_turn = dup_json_str(o, "last_turn");
   s->prompt_active = jbool(o, "prompt_active", 0);
   s->view = dup_json_str(o, "view");
   s->adapter_id = dup_json_str(o, "adapter_id");

@@ -597,6 +597,13 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   confirmation through service `code-session delete`, status/refresh logs,
   PPM, token non-leak.
 
+- `tests/258-code-sessions-status.sh` — Code Sessions first-column state glyphs
+  (`?` question, `⚑` permission, `!` error, `x` tool error, `◌` running, `✔`
+  persisted finished turn, `▪` stopped, blank idle) in `code_sessions_status`/
+  `code_sessions_select` logs, state-name filtering, PPM and token non-leak;
+  Go `code_last_turn_test.go` covers persistence after focus/restore and
+  clear/stopped/tool-error transitions.
+
 - `tests/224-code-retry-status.sh` — Code provider retry status:
   `session.retry.scheduled` attempts 2/3 render one replaced
   `🔁 retry 3: <reason>` status line (no `retry attempt` transcript rows,

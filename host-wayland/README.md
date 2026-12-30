@@ -7592,12 +7592,22 @@ live `domain.sessions` rows plus closed-session history rows
 (`closed:true`, from the service's non-secret catalog while the browser is
 open); all rows are shown by default (`c` or `toggle-closed` hides/shows closed
 history, `t` toggles subagents/subsessions), with a fixed header row and aligned
-**ID / FIRST MESSAGE / LATEST MESSAGE** columns (the session title column is omitted because it duplicates the first message; rows without a first message fall back to the title) (no pipe/arrow
-separators, duplicate first/latest collapsed, row markers: `*` current active session, `+` another
-open session, `-` dim closed idle history row, `~` closed session currently
-running in its live buffer container, selected-row background, syntax
-accent for agent/match highlight), plus selection/scroll,
-`s`/`/` search prompt filtering title/id/agent/status/first/last message, `g`
+**ID / FIRST MESSAGE / LATEST MESSAGE** columns (the session title column is
+omitted because it duplicates the first message; rows without a first message
+fall back to the title) (no pipe/arrow separators, duplicate first/latest
+collapsed, syntax accent for agent/match highlight). The first column adds a
+single-cell state glyph before the ID: `?` waiting on a question, `⚑` pending
+permission, `!` error, `x` stopped tool error, `◌` running, `✔` finished turn
+(persists after the session is read/opened until the next turn starts or fails),
+`▪` stopped/interrupted, and blank for idle/closed history; pending requests
+outrank error/running. Row markers stay `+` (another open session), `-` (dim
+closed idle history) and `~` (closed session running in its live buffer
+container); the current active session has no `*` marker and is shown with bold
+accent text instead, with selected-row background unchanged. Status/select logs
+include `state=<state>`, and search also matches the state name (so `running`,
+`done`, `question`, `permission`, `error`, `tool-error`, `stopped` filter the
+list). `s`/`/` search prompt filters
+title/id/agent/status/state/first/last message, `g`
 refresh, `Enter`/click open/focus (live rows switch focus; closed rows send
 `code-session action:"attach"` and show pending/reattached state while the
 container restarts), `d`/`x` delete with y/n confirmation (service
@@ -7605,12 +7615,13 @@ container restarts), `d`/`x` delete with y/n confirmation (service
 and `q` bury plus `Space`/`Backspace`/Page/C-v/A-v page scrolling. `code-sessions` script hooks (`open/status/refresh/toggle/
 toggle-closed/filter/select/next/prev/page-down/page-up/activate/prompt-search/prompt-delete/
 delete/close/bury`) provide deterministic headless coverage in
-`tests/225-code-sessions.sh` and `tests/245-code-sessions-history.sh`; rows are
-window-local and never stored in restore/canonical state. Each per-directory
-buffer keeps its creation directory for its whole life: focusing another pane,
-a Code buffer in a different directory, or running `A-g a` never changes the
-directory used to filter an existing Code Sessions buffer, and two Code
-Sessions buffers shown in split panes render their own rows independently.
+`tests/225-code-sessions.sh`, `tests/245-code-sessions-history.sh`,
+`tests/258-code-sessions-status.sh` and `tests/257-code-sessions-per-dir.sh`;
+rows are window-local and never stored in restore/canonical state. Each
+per-directory buffer keeps its creation directory for its whole life: focusing
+another pane, a Code buffer in a different directory, or running `A-g a` never
+changes the directory used to filter an existing Code Sessions buffer, and two
+Code Sessions buffers shown in split panes render their own rows independently.
 `tests/257-code-sessions-per-dir.sh` covers per-dir isolation and existing-view
 reuse across split panes.
 

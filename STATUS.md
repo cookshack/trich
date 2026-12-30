@@ -42,6 +42,21 @@ delay), partial-redraw scene-hash aware, no service/restore/contract changes.
 `tests/259-hover-command.sh` added; `203` and `247` updated; host unit tests
 pass. Details in `DECISIONS.md`.
 
+## Code Sessions first-column state glyphs (2026-12-30)
+
+The Code Sessions browser first column now carries a single-cell state glyph
+before the ID: `?` question, `⚑` permission, `!` error, `x` tool error, `◌`
+running, `✔` finished turn (persists after read/restore until the next turn
+starts, fails or stops), `▪` stopped, blank for idle/closed history. The old
+`*` current-session marker is replaced by bold accent styling (`+`/`-`/`~`
+remain). Service adds additive `domain.sessions.last_turn` (`ok`/`stopped`,
+set on successful turn completion, cleared on next start/failure); host logs
+add `state=` and search matches state names. Coverage:
+`logic-go/code_last_turn_test.go` and
+`host-wayland/tests/259-code-sessions-status.sh`. The open path also fixes a
+stale `ServiceViewEntry` use-after-free after selection sync (ASAN-clean
+history/per-dir runs). Details in `DECISIONS.md`.
+
 ## Symbol index SQLite cache tuning (2026-12-30)
 
 The per-context symbol cache (rebuildable ephemeral cache only) now stores

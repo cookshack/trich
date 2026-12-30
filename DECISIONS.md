@@ -1204,6 +1204,27 @@ Short transcripts still float the prompt directly under the content.
   schema/version/corruption/prune tests), `symbol-index-check.mjs`, and
   `CGO_ENABLED=0` builds all pass.
 
+## Code Sessions first-column state glyphs (2026-12-30)
+
+- The Code Sessions browser shows one state glyph in the first column before
+  the ID: `?` question, `⚑` permission, `!` error, `x` tool error, `◌`
+  running, `✔` finished turn, `▪` stopped, blank for idle/closed history;
+  permission/question outrank error/tool-error/running. The current active
+  session's old `*` row marker is replaced by bold accent styling (`+`, `-`,
+  `~` markers remain), selected-row background unchanged.
+- `externalViewState.LastTurn` persists the last completed turn outcome
+  (`ok`/`stopped`) through restore and after focus/read (the transient `ready`
+  attention still clears on focus as before). It is set on successful
+  main/subagent turn completion, cleared on the next start or execution
+  failure, and marks stopped on interruption; a turn ending on an unrecovered
+  tool error clears the tick and keeps tool-error attention. The service
+  exposes additive `domain.sessions.last_turn` (omitted when empty) and host
+  logs add `state=` to `code_sessions_status`/`code_sessions_select`; search
+  matches state names.
+- Coverage: `logic-go/code_last_turn_test.go`,
+  `host-wayland/tests/258-code-sessions-status.sh` + updated existing
+  Code Sessions tests.
+
 ## Crisp synthetic box-drawing strokes (2026-12-30)
 
 - Rendered Markdown tables and quotes use the box-drawing set (`─ │ ┌ ┬ ┐ ├ ┼ ┤

@@ -599,6 +599,7 @@ typedef struct {
   char *first_message;
   char *last_message;
   char *status;
+  char *last_turn;
   int prompt_active;
   char *view;
   char *adapter_id;

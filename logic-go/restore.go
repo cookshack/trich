@@ -106,6 +106,7 @@ type restoreExternal struct {
 	Variant         string              `json:"variant,omitempty"`
 	Thinking        string              `json:"thinking,omitempty"`
 	Status          string              `json:"status"`
+	LastTurn        string              `json:"last_turn,omitempty"`
 	ContainerRef    string              `json:"container_ref,omitempty"`
 	Permissions     []restorePermission `json:"permissions,omitempty"`
 	Questions       []restoreQuestion   `json:"questions,omitempty"`
@@ -749,6 +750,7 @@ func (s *contextService) buildRestoreFile() restoreFile {
 					Variant:         ext.Variant,
 					Thinking:        ext.Thinking,
 					Status:          ext.Status,
+					LastTurn:        ext.LastTurn,
 					ContainerRef:    containerRef,
 					Permissions:     []restorePermission{},
 					Questions:       []restoreQuestion{},
@@ -3183,7 +3185,9 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 			if !validRestoreText(re.Title, 1024) || !validRestoreText(re.Agent, 256) ||
 				!validRestoreText(re.Model, 128) || !validRestoreText(re.Provider, 128) ||
 				!validRestoreText(re.Variant, 64) ||
-				!validRestoreText(re.Status, 64) || !validRestoreText(re.Adapter, 128) ||
+				!validRestoreText(re.Status, 64) ||
+				!validRestoreText(re.LastTurn, 64) ||
+				!validRestoreText(re.Adapter, 128) ||
 				!validRestoreText(re.AdapterID, 128) {
 				skipView("invalid_external_fields")
 				continue
@@ -3261,6 +3265,7 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 			if re.Status != "" {
 				ext.Status = re.Status
 			}
+			ext.LastTurn = re.LastTurn
 			ext.Reattach = "pending"
 			permBad := false
 			for _, rp := range re.Permissions {

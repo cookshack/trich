@@ -12763,7 +12763,8 @@ static int host_code_sessions_title_match(const HostCodeSessionRow *r,
          host_code_sessions_ci_contains(r->last_message, filter) ||
          host_code_sessions_ci_contains(r->id, filter) ||
          host_code_sessions_ci_contains(r->agent, filter) ||
-         host_code_sessions_ci_contains(r->status, filter);
+         host_code_sessions_ci_contains(r->status, filter) ||
+         host_code_sessions_ci_contains(r->state, filter);
 }
 
 static const ServiceSession *host_code_sessions_find_session(
@@ -12821,6 +12822,58 @@ static int host_code_sessions_dir_match(Host *h, const ServiceViewEntry *ce,
   return strcmp(dir, wraw) == 0;
 }
 
+static int host_code_sessions_has_attention(const ServiceView *v,
+                                           const char *session_id,
+                                           const char *kind) {
+  int i;
+
+  if (!v || !session_id || !session_id[0] || !kind)
+    return 0;
+  for (i = 0; i < v->n_attention; i++) {
+    const ServiceAttention *a = &v->attention[i];
+
+    if (a->kind && strcmp(a->kind, kind) == 0 && a->session &&
+        strcmp(a->session, session_id) == 0)
+      return 1;
+  }
+  return 0;
+}
+
+/**
+ * The one glyph state shown in the first column. Pending requests outrank a
+ * running turn (the run is blocked on the answer); errors outrank running,
+ * and a successful turn's tick persists after the session is read/opened.
+ */
+static const char *host_code_sessions_display_state(const ServiceView *v,
+                                                    const ServiceSession *s) {
+  const char *status;
+  const char *last;
+
+  if (!s || !s->id || !s->id[0])
+    return "idle";
+  status = s->status ? s->status : "";
+  last = s->last_turn ? s->last_turn : "";
+  if (host_code_sessions_has_attention(v, s->id, "permission"))
+    return "permission";
+  if (host_code_sessions_has_attention(v, s->id, "question"))
+    return "question";
+  if (host_code_sessions_has_attention(v, s->id, "error") ||
+      strcmp(status, "error") == 0 || strcmp(status, "failed") == 0)
+    return "error";
+  if (host_code_sessions_has_attention(v, s->id, "tool-error"))
+    return "tool-error";
+  if (s->running || s->prompt_active ||
+      strcmp(status, "busy") == 0 || strcmp(status, "running") == 0)
+    return "running";
+  if (strcmp(last, "ok") == 0 || strcmp(status, "done") == 0 ||
+      strcmp(status, "completed") == 0 ||
+      (last[0] == '\0' && host_code_sessions_has_attention(v, s->id, "ready")))
+    return "done";
+  if (strcmp(status, "stopped") == 0 || strcmp(last, "stopped") == 0)
+    return "stopped";
+  return "idle";
+}
+
 static int host_code_sessions_collect_one(Host *h, const ServiceView *v,
                                           const ServiceViewEntry *ce,
                                           const ServiceSession *s,
@@ -12860,6 +12913,8 @@ static int host_code_sessions_collect_one(Host *h, const ServiceView *v,
                          s->agent && s->agent[0] ? s->agent : "agent");
   host_buffers_copy_safe(row.status, sizeof(row.status),
                          s->status && s->status[0] ? s->status : "idle");
+  host_buffers_copy_safe(row.state, sizeof(row.state),
+                         host_code_sessions_display_state(v, s));
   row.depth = host_code_sessions_depth(v, s);
   row.current = !s->closed && active_sid[0] &&
                 strcmp(active_sid, s->id) == 0;
@@ -12997,12 +13052,13 @@ void host_code_sessions_log_status(Host *h, const char *source) {
   printf("info code_sessions_status active=1 pane=%s total=%d count=%d "
          "selection=%d scroll=%d filter_len=%zu show_subagents=%d "
          "truncated=%d selected=\"%s\" current=%s closed=%s running=%s "
-         "first_len=%zu last_len=%zu source=%s\n",
+         "state=%s first_len=%zu last_len=%zu source=%s\n",
          h->special.pane, total, count, h->code_sessions.selection,
          h->code_sessions.scroll, strlen(h->code_sessions.filter),
          h->code_sessions.show_subagents, truncated,
          sel ? sel->id : "", sel && sel->current ? "1" : "0",
          sel && sel->closed ? "1" : "0", sel && sel->running ? "1" : "0",
+         sel && sel->state[0] ? sel->state : "idle",
          sel ? strlen(sel->first_message) : (size_t)0,
          sel ? strlen(sel->last_message) : (size_t)0,
          source ? source : "");
@@ -13151,10 +13207,11 @@ static void host_code_sessions_log_select(Host *h,
                                           const char *action,
                                           const char *source) {
   printf("info code_sessions_select index=%d id=\"%s\" title_len=%zu "
-         "current=%d closed=%d running=%d count=%d action=%s source=%s\n",
+         "current=%d closed=%d running=%d state=%s count=%d action=%s source=%s\n",
          index, row ? row->id : "", row ? strlen(row->title) : 0,
          row && row->current ? 1 : 0, row && row->closed ? 1 : 0,
-         row && row->running ? 1 : 0, count,
+         row && row->running ? 1 : 0,
+         row && row->state[0] ? row->state : "idle", count,
          action ? action : "select", source ? source : "");
   fflush(stdout);
   if (h && h->svc)
@@ -13673,20 +13730,74 @@ static int host_code_sessions_ci_find(const char *haystack,
   return -1;
 }
 
+static const char *host_code_sessions_state_glyph(const char *state) {
+  if (!state)
+    return "";
+  if (strcmp(state, "permission") == 0)
+    return "\xE2\x9A\x91"; /* ⚑ */
+  if (strcmp(state, "question") == 0)
+    return "?";
+  if (strcmp(state, "error") == 0)
+    return "!";
+  if (strcmp(state, "tool-error") == 0)
+    return "x";
+  if (strcmp(state, "running") == 0)
+    return "\xE2\x97\x8C"; /* ◌ */
+  if (strcmp(state, "done") == 0)
+    return "\xE2\x9C\x94"; /* ✔ */
+  if (strcmp(state, "stopped") == 0)
+    return "\xE2\x96\xAA"; /* ▪ */
+  return "";
+}
+
+static HostColor host_code_sessions_state_color(const HostPalette *pal,
+                                                const char *state) {
+  if (!pal)
+    return (HostColor){0, 0, 0};
+  if (!state)
+    return pal->text_dim;
+  if (strcmp(state, "error") == 0 || strcmp(state, "tool-error") == 0)
+    return pal->syntax[SYN_ERROR];
+  if (strcmp(state, "permission") == 0 || strcmp(state, "question") == 0)
+    return pal->syntax[SYN_NUMBER];
+  if (strcmp(state, "running") == 0)
+    return pal->syntax[SYN_KEYWORD];
+  if (strcmp(state, "done") == 0)
+    return pal->syntax[SYN_STRING];
+  return pal->text_dim;
+}
+
+static void host_code_sessions_draw_text(Host *h, ShmBuffer *b,
+                                         const char *text, size_t len,
+                                         double x, double baseline,
+                                         double clip_x0, double clip_y0,
+                                         double clip_x1, double clip_y1,
+                                         HostColor color, int bold) {
+  if (!text || len == 0)
+    return;
+  if (bold)
+    draw_text_run_scaled(h, b, text, len, x, baseline, 1.0, 1,
+                         (int)clip_x0, (int)clip_y0, (int)clip_x1,
+                         (int)clip_y1, color);
+  else
+    draw_text_run(h, b, text, len, x, baseline, (int)clip_x0, (int)clip_y0,
+                  (int)clip_x1, (int)clip_y1, color, 0);
+}
+
 static void host_code_sessions_draw_cell(Host *h, ShmBuffer *b,
                                          const char *text, double x,
                                          double col_w, double baseline,
                                          double y0, double y1,
                                          HostColor base, HostColor hl,
-                                         const char *filter) {
+                                         const char *filter, int bold) {
   int idx;
   size_t flen;
   double mx;
 
   if (!text || !text[0] || col_w <= 0.0)
     return;
-  draw_text_run(h, b, text, strlen(text), x, baseline, (int)x, (int)y0,
-                (int)(x + col_w), (int)y1, base, 0);
+  host_code_sessions_draw_text(h, b, text, strlen(text), x, baseline, x, y0,
+                               x + col_w, y1, base, bold);
   if (!filter || !filter[0] || h->cell_w <= 0.0)
     return;
   idx = host_code_sessions_ci_find(text, filter);
@@ -13697,8 +13808,8 @@ static void host_code_sessions_draw_cell(Host *h, ShmBuffer *b,
   if (mx >= x + col_w)
     return;
   flen = strlen(filter);
-  draw_text_run(h, b, text + idx, flen, mx, baseline, (int)mx, (int)y0,
-                (int)(x + col_w), (int)y1, hl, 0);
+  host_code_sessions_draw_text(h, b, text + idx, flen, mx, baseline, mx, y0,
+                               x + col_w, y1, hl, bold);
 }
 
 void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
@@ -13725,6 +13836,7 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
   double last_x;
   double right_x;
   int row;
+  double glyph_x;
 
   if (!h || !p || !b)
     return;
@@ -13753,6 +13865,7 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
   if (msg_w > 64)
     msg_w = 64;
   id_x = pad_x + 2.0 * cell_w;
+  glyph_x = pad_x + cell_w;
   first_x = id_x + (double)(id_w + 2) * cell_w;
   last_x = first_x + (double)(msg_w + 2) * cell_w;
   body_rows = content_rows > 1 ? content_rows - 1 : 0;
@@ -13791,14 +13904,20 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
     const char *sid;
     const char *first;
     const char *last;
+    const char *glyph;
     double baseline;
     HostColor msg_fg;
+    HostColor id_base;
     int selected;
+    int current;
+    int row_bold;
     int row_pad_y = 2 * s;
 
     if (idx < 0 || idx >= count)
       break;
     selected = idx == h->code_sessions.selection;
+    current = rows[idx].current ? 1 : 0;
+    row_bold = current;
     if (selected)
       buf_fill_color(b, x0 + 2 * s, row_y + row_pad_y, x1 - 2 * s,
                      row_y + h->line_h - row_pad_y,
@@ -13807,30 +13926,38 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
     sid = rows[idx].id;
     if (strncmp(sid, "ses_", 4) == 0)
       sid += 4;
-    msg_fg = selected ? pal->text_emph
+    msg_fg = selected || current ? pal->text_emph
              : (rows[idx].closed && !rows[idx].running ? pal->text_dim
-                                                       : pal->text_primary);
-    if (rows[idx].current)
-      draw_text_run(h, b, "*", 1, pad_x, baseline, (int)pad_x,
-                    content_y0 + h->line_h, (int)id_x, content_bottom,
-                    pal->syntax[SYN_KEYWORD], 0);
-    else if (rows[idx].closed && rows[idx].running)
-      draw_text_run(h, b, "~", 1, pad_x, baseline, (int)pad_x,
-                    content_y0 + h->line_h, (int)id_x, content_bottom,
-                    pal->syntax[SYN_KEYWORD], 0);
+                                                        : pal->text_primary);
+    id_base = selected ? pal->text_emph
+              : (current ? pal->syntax[SYN_KEYWORD] : pal->text_dim);
+    /* The current session is bold/accent instead of the old `*` marker. */
+    if (rows[idx].closed && rows[idx].running)
+      host_code_sessions_draw_text(h, b, "~", 1, pad_x, baseline, pad_x,
+                                   content_y0 + h->line_h, id_x,
+                                   content_bottom, pal->syntax[SYN_KEYWORD],
+                                   0);
     else if (rows[idx].closed)
-      draw_text_run(h, b, "-", 1, pad_x, baseline, (int)pad_x,
-                    content_y0 + h->line_h, (int)id_x, content_bottom,
-                    pal->text_dim, 0);
-    else
-      draw_text_run(h, b, "+", 1, pad_x, baseline, (int)pad_x,
-                    content_y0 + h->line_h, (int)id_x, content_bottom,
-                    pal->syntax[SYN_STRING], 0);
+      host_code_sessions_draw_text(h, b, "-", 1, pad_x, baseline, pad_x,
+                                   content_y0 + h->line_h, id_x,
+                                   content_bottom, pal->text_dim, 0);
+    else if (!current)
+      host_code_sessions_draw_text(h, b, "+", 1, pad_x, baseline, pad_x,
+                                   content_y0 + h->line_h, id_x,
+                                   content_bottom, pal->syntax[SYN_STRING],
+                                   0);
+    glyph = host_code_sessions_state_glyph(rows[idx].state);
+    if (glyph[0])
+      host_code_sessions_draw_text(h, b, glyph, strlen(glyph), glyph_x,
+                                   baseline, glyph_x, row_y, id_x,
+                                   row_y + h->line_h,
+                                   host_code_sessions_state_color(
+                                       pal, rows[idx].state),
+                                   row_bold);
     host_code_sessions_draw_cell(h, b, sid, id_x, (double)id_w * cell_w,
-                                 baseline, row_y, row_y + h->line_h,
-                                 selected ? pal->text_emph : pal->text_dim,
+                                 baseline, row_y, row_y + h->line_h, id_base,
                                  pal->syntax[SYN_KEYWORD],
-                                 h->code_sessions.filter);
+                                 h->code_sessions.filter, row_bold);
     first = rows[idx].first_message[0] ? rows[idx].first_message
                                        : rows[idx].title;
     last = rows[idx].last_message;
@@ -13838,13 +13965,13 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
                                  (double)msg_w * cell_w, baseline, row_y,
                                  row_y + h->line_h, msg_fg,
                                  pal->syntax[SYN_KEYWORD],
-                                 h->code_sessions.filter);
+                                 h->code_sessions.filter, row_bold);
     host_code_sessions_draw_cell(h, b, last, last_x,
                                  (double)msg_w * cell_w, baseline, row_y,
                                  row_y + h->line_h,
                                  pal->syntax[SYN_STRING],
                                  pal->syntax[SYN_KEYWORD],
-                                 h->code_sessions.filter);
+                                 h->code_sessions.filter, row_bold);
   }
 }
 

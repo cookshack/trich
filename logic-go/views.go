@@ -638,6 +638,7 @@ type domainSession struct {
 	FirstMessage string `json:"first_message,omitempty"`
 	LastMessage  string `json:"last_message,omitempty"`
 	Status       string `json:"status"`
+	LastTurn     string `json:"last_turn,omitempty"`
 	PromptActive bool   `json:"prompt_active,omitempty"`
 	View         string `json:"view"`
 	AdapterID    string `json:"adapter_id,omitempty"`
@@ -3159,6 +3160,7 @@ func (s *contextService) buildDomain() ServiceDomain {
 					Model: ext.Model, Provider: ext.Provider, Variant: ext.Variant,
 					Title: ext.Title, FirstMessage: firstMsg, LastMessage: lastMsg,
 					Status:       ext.Status,
+					LastTurn:     ext.LastTurn,
 					PromptActive: ext.Prompt.Active, View: rec.ID,
 					AdapterID: adapterID, BufferID: ext.BufferID,
 					Work:    liveWorkDir(s, rec, ext),

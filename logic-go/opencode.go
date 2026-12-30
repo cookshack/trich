@@ -884,21 +884,25 @@ type externalPromptPayload struct {
 }
 
 type externalViewState struct {
-	Adapter           string                `json:"adapter"`
-	AdapterID         string                `json:"adapter_id,omitempty"`
-	BufferID          string                `json:"buffer_id,omitempty"`
-	ContainerRef      string                `json:"container_ref,omitempty"`
-	SessionID         string                `json:"session_id"`
-	ParentSessionID   string                `json:"parent_session_id"`
-	Lane              string                `json:"lane"`
-	LaneKind          string                `json:"lane_kind"`
-	Title             string                `json:"title"`
-	Agent             string                `json:"agent,omitempty"`
-	Model             string                `json:"model,omitempty"`
-	Provider          string                `json:"provider,omitempty"`
-	Variant           string                `json:"variant,omitempty"`
-	Thinking          string                `json:"thinking,omitempty"`
-	Status            string                `json:"status"`
+	Adapter         string `json:"adapter"`
+	AdapterID       string `json:"adapter_id,omitempty"`
+	BufferID        string `json:"buffer_id,omitempty"`
+	ContainerRef    string `json:"container_ref,omitempty"`
+	SessionID       string `json:"session_id"`
+	ParentSessionID string `json:"parent_session_id"`
+	Lane            string `json:"lane"`
+	LaneKind        string `json:"lane_kind"`
+	Title           string `json:"title"`
+	Agent           string `json:"agent,omitempty"`
+	Model           string `json:"model,omitempty"`
+	Provider        string `json:"provider,omitempty"`
+	Variant         string `json:"variant,omitempty"`
+	Thinking        string `json:"thinking,omitempty"`
+	Status          string `json:"status"`
+	// LastTurn records the outcome of the last completed turn ("ok",
+	// "stopped"), so the sessions list can keep a done tick after the user
+	// has read a session. Cleared when the next turn starts or fails.
+	LastTurn          string                `json:"last_turn,omitempty"`
 	Error             string                `json:"error,omitempty"`
 	Reattach          string                `json:"reattach,omitempty"`
 	Parts             []*externalPart       `json:"parts"`
@@ -947,11 +951,11 @@ type externalViewState struct {
 	// failed tool call (tool-error). Cleared when the session becomes busy,
 	// the user acts, or an error/reattach state takes over. Never persisted;
 	// derived from live/replay transitions.
-	awaitingUser      bool
-	awaitingKind      string
-	awaitingPartID    string
-	awaitingRowID     string
-	awaitingRestored  bool
+	awaitingUser     bool
+	awaitingKind     string
+	awaitingPartID   string
+	awaitingRowID    string
+	awaitingRestored bool
 
 	// External-stream row cursor/selection (view JSON only, never canonical
 	// .state/.frame). Selection is tracked by row_id so live stream updates can
@@ -2072,6 +2076,10 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		if ext.clearAwaitingUser() {
 			changed = true
 		}
+		if ext.LastTurn != "" {
+			ext.LastTurn = ""
+			changed = true
+		}
 		if msg := ErrorText(data["error"]); msg != "" {
 			ext.setActiveError("error:"+ext.SessionID, msg, ev.Created)
 			ext.Status = "error"
@@ -3054,6 +3062,7 @@ func (s *contextService) finishChildLane(adapterID string, part *externalPart, s
 		}
 	} else {
 		ext.Status = "error"
+		ext.LastTurn = ""
 		if errMsg != "" {
 			ext.setActiveError("error:"+childID, errMsg, 0)
 		}
@@ -3098,6 +3107,10 @@ func extSetBusy(e *externalViewState) bool {
 			changed = true
 		}
 	}
+	if e.LastTurn != "" {
+		e.LastTurn = ""
+		changed = true
+	}
 	if e.Status != status {
 		e.Status = status
 		changed = true
@@ -3141,7 +3154,9 @@ func extSetIdle(e *externalViewState, interrupted bool) bool {
 		e.Prompt.Active = false
 		changed = true
 	}
+	lastTurn := e.LastTurn
 	if interrupted {
+		lastTurn = "stopped"
 		if e.clearAwaitingUser() {
 			changed = true
 		}
@@ -3149,6 +3164,15 @@ func extSetIdle(e *externalViewState, interrupted bool) bool {
 		if e.setTurnEndedAwaiting() {
 			changed = true
 		}
+		if e.awaitingKind == "tool-error" {
+			lastTurn = ""
+		} else {
+			lastTurn = "ok"
+		}
+	}
+	if e.LastTurn != lastTurn {
+		e.LastTurn = lastTurn
+		changed = true
 	}
 	return changed
 }
