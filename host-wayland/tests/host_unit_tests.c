@@ -1239,7 +1239,7 @@ static void test_icon_mode(ShmBuffer *b) {
 }
 
 static void test_icon_font(void) {
-  Host h;
+  static Host h;
   ShmBuffer b;
   unsigned char pixels[32 * 32 * 4];
   unsigned char pixels2[32 * 32 * 4];
@@ -1263,7 +1263,7 @@ static void test_icon_font(void) {
   test_icon_mode(&b);
 
   {
-    Host hf;
+    static Host hf;
 
     memset(&hf, 0, sizeof(hf));
     CHECK(FT_Init_FreeType(&hf.ft) == 0, "unit fallback freetype init");
@@ -1913,9 +1913,12 @@ static void test_prompt_panel_geom(void) {
   h.host_prompt_cursor = strlen(longtext);
   CHECK_INT(host_prompt_panel_geom(&h, 800, 400, &g), 1,
             "long input panel geom valid");
-  CHECK(g.cursor_col > g.input_cols, "long input cursor beyond visible cols");
-  CHECK_INT(g.scroll_col, g.cursor_col - g.input_cols + 1,
-            "long input horizontal scroll keeps cursor visible");
+  CHECK_INT(g.input_wrap_rows, 2, "long input soft-wraps to two rows");
+  CHECK_INT(g.input_line, 1, "long input cursor wraps to second row");
+  CHECK(g.cursor_col <= g.input_cols, "long input cursor stays within wrapped cols");
+  CHECK_INT(g.cursor_col, (int)strlen(longtext) - g.input_cols,
+            "long input cursor col on wrapped row");
+  CHECK_INT(g.scroll_col, 0, "soft-wrapped input does not horizontally scroll");
   CHECK(g.cursor_x + 2 <= g.input_x1, "long input cursor remains inside field");
 
   /* Tiny pane clamps the panel to one row (input row, header skipped) while
