@@ -48,12 +48,14 @@ key Escape
 options select custom.label
 key Enter
 key C-u
+keys C-a C-k
 text edited
 key Enter
 options select custom.global
 options scope global
 key Enter
 key C-u
+keys C-a C-k
 text gval
 key Enter
 options select auth.secret
@@ -103,13 +105,15 @@ const steps = {}
 let pending = blank()
 function blank() {
   return { prompts: [], promptResults: [], options: [], edits: [], sets: [],
-           statuses: [] }
+           statuses: [], universal: [], shows: [] }
 }
 for (const line of lines) {
   if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
   else if (line.startsWith('info host_prompt_result ')) pending.promptResults.push(line)
   else if (line.startsWith('info options_edit ')) pending.edits.push(line)
   else if (line.startsWith('info options_set ')) pending.sets.push(line)
+  else if (line.startsWith('info host_universal ')) pending.universal.push(line)
+  else if (line.startsWith('info pending_sequence ')) pending.shows.push(line)
   else if (line.startsWith('info options_') || line.startsWith('info host_status '))
     pending.options.push(line)
   else if (line.startsWith('info script_step ')) {
@@ -128,7 +132,7 @@ function none(list, re, desc) {
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
 const count = Object.keys(steps).length
-if (count !== 23) fail('expected 23 script steps, got ' + count)
+if (count !== 25) fail('expected 25 script steps, got ' + count)
 
 // 4-5: Enter on a plain string row opens prefilled edit prompt; Escape cancels.
 one(step(4).edits, /options_edit action=open ok=1 name="custom.label" scope=profile value_len=4 source=key/, 'open edit log')
@@ -136,27 +140,39 @@ one(step(4).prompts, /host_prompt active=1 kind=option-edit target=custom.label 
 one(step(5).prompts, /host_prompt active=1 kind=option-edit .*event=cancel$/, 'edit prompt cancel')
 none(step(5).sets, /custom\.label/, 'cancel mutated option')
 
-// 6-10: clear prefilled value, type new value and submit into profile layer.
+// 6-11: C-u uses the Bred universal-argument prefix (never clears prompt
+// text); C-a C-k clears Bred-style, then typed value submits into profile.
 one(step(7).prompts, /host_prompt active=1 kind=option-edit target=custom.label .*text="seed" event=open/, 'reopen prefilled')
-one(step(10).edits, /options_edit action=submit name="custom.label" scope=profile ok=1/, 'submit edit')
-one(step(10).sets, /options_set ok=1 action=set name="custom.label" type=str scope=profile pending=1 effective_scope=profile .*source=options/, 'profile option set')
-one(step(10).prompts, /host_prompt active=1 kind=option-edit .*event=submit/, 'prompt submit close')
+one(step(8).universal, /^info host_universal action=press arg=4 chain=1 source=key command="universal argument"$/, 'prompt C-u universal')
+one(step(8).shows, /^info pending_sequence action=show seq="C-u" context=service reason=prefix$/, 'prompt C-u pending')
+none(step(8).prompts, /event=(edit|cancel)/, 'prompt C-u did not clear/cancel')
+one(step(9).prompts, /host_prompt active=1 kind=option-edit target=custom.label .*text="" event=edit$/, 'C-a C-k clears prefill')
+one(step(10).prompts, /host_prompt active=1 kind=option-edit target=custom.label .*text="edited" event=edit$/, 'typed edited')
+one(step(11).edits, /options_edit action=submit name="custom.label" scope=profile ok=1/, 'submit edit')
+one(step(11).sets, /options_set ok=1 action=set name="custom.label" type=str scope=profile pending=1 effective_scope=profile .*source=options/, 'profile option set')
+one(step(11).prompts, /host_prompt active=1 kind=option-edit .*event=submit/, 'prompt submit close')
 
-// 11-16: target layer global and edit another string option.
-one(step(12).options, /options_scope ok=1 scope=global previous=profile active=1 source=script/, 'global scope')
-one(step(13).edits, /options_edit action=open ok=1 name="custom.global" scope=global value_len=5 source=key/, 'global edit open')
-one(step(16).edits, /options_edit action=submit name="custom.global" scope=global ok=1/, 'global edit submit')
-one(step(16).sets, /options_set ok=1 action=set name="custom.global" type=str scope=global pending=2 .*source=options/, 'global option set')
+// 12-18: target layer global and edit another string option; same C-u/clear.
+one(step(13).options, /options_scope ok=1 scope=global previous=profile active=1 source=script/, 'global scope')
+one(step(14).edits, /options_edit action=open ok=1 name="custom.global" scope=global value_len=5 source=key/, 'global edit open')
+one(step(14).prompts, /host_prompt active=1 kind=option-edit target=custom.global .*text="seedg" event=open/, 'global prefilled')
+one(step(15).universal, /^info host_universal action=press arg=4 chain=1 source=key command="universal argument"$/, 'global prompt C-u universal')
+none(step(15).prompts, /event=(edit|cancel)/, 'global prompt C-u did not clear/cancel')
+one(step(16).prompts, /host_prompt active=1 kind=option-edit target=custom.global .*text="" event=edit$/, 'global clear typed')
+one(step(17).prompts, /host_prompt active=1 kind=option-edit target=custom.global .*text="gval" event=edit$/, 'global typed gval')
+one(step(18).edits, /options_edit action=submit name="custom.global" scope=global ok=1/, 'global edit submit')
+one(step(18).sets, /options_set ok=1 action=set name="custom.global" type=str scope=global pending=2 .*source=options/, 'global option set')
 
-// 17-19: sensitive string option refuses activation/e edit without opening prompt.
-none(step(18).prompts, /kind=option-edit/, 'sensitive option opened prompt')
-one(step(18).edits, /options_edit action=open ok=0 name="auth.secret" type=str reason=sensitive no_mutation=1 source=key/, 'sensitive Enter refused')
-one(step(19).edits, /options_edit action=open ok=0 name="auth.secret" type=str reason=sensitive no_mutation=1 source=key/, 'sensitive e refused')
+// 19-21: sensitive string option refuses activation/e edit without opening prompt.
+none(step(20).prompts, /kind=option-edit/, 'sensitive option opened prompt')
+one(step(20).edits, /options_edit action=open ok=0 name="auth.secret" type=str reason=sensitive no_mutation=1 source=key/, 'sensitive Enter refused')
+one(step(21).edits, /options_edit action=open ok=0 name="auth.secret" type=str reason=sensitive no_mutation=1 source=key/, 'sensitive e refused')
 
-// 20-22: e edits selected string row; Escape cancels without mutation.
-one(step(21).edits, /options_edit action=open ok=1 name="custom.label" scope=global value_len=6 source=key/, 'e edit open')
-one(step(21).prompts, /host_prompt active=1 kind=option-edit target=custom.label .*text="edited" event=open/, 'e edit prefilled')
-one(step(22).prompts, /host_prompt active=1 kind=option-edit .*event=cancel$/, 'e edit cancel')
+// 22-25: e edits selected string row; Escape cancels without mutation; close.
+one(step(23).edits, /options_edit action=open ok=1 name="custom.label" scope=global value_len=6 source=key/, 'e edit open')
+one(step(23).prompts, /host_prompt active=1 kind=option-edit target=custom.label .*text="edited" event=open/, 'e edit prefilled')
+one(step(24).prompts, /host_prompt active=1 kind=option-edit .*event=cancel$/, 'e edit cancel')
+one(step(25).options, /options_close action=close/, 'options closed after picker cancel')
 console.log('  option string edit prompt/sensitive assertions PASS')
 NODE
 

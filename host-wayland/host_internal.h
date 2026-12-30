@@ -1659,6 +1659,7 @@ typedef struct {
   int scroll;
   char filter[HOST_BUFFERS_FILTER_CAP];
   char filter_before[HOST_BUFFERS_FILTER_CAP];
+  size_t filter_cursor;
   int filter_edit;
   int prompt_mode;
   int compare_mode;

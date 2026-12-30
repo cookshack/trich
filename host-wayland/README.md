@@ -1517,8 +1517,13 @@ M5 host cockpit (M5-T3, pure service client):
   `C-x C-x` mark exchange; `C-x u`/`C-x C-r`/`C-x r`/`C-z`/`C-/`/`M-/`
   undo/redo; `C-q` quoted literal insert (next printable key or space;
   Escape/`C-g` cancels quoting without closing the prompt); `C-x t` transpose
-  chars; `A-t` transpose words; `A-c`/`A-l`/`A-u` word case; and `C-u`
-  compatibility clear. Editing commands with no single-line prompt meaning
+  chars; `A-t` transpose words; `A-c`/`A-l`/`A-u` word case.
+  `C-u` is the Bred Prompt2/Ed universal-argument prefix inside prompts too:
+  it arms `u = 4` (repeated `C-u` multiplies), logs `host_universal`/pending
+  sequence, never clears text, and the next prompt key consumes/resets it
+  (`delete previous/next word` and multi-line `previous/next line` repeat `u`
+  times; other keys ignore it). Clear a prompt Bred-style with `C-a` then
+  `C-k` (the shared line-start/cut-line bindings). Editing commands with no single-line prompt meaning
   (`C-j`/`A-j`/`M-j` newline, `Tab` indent outside file/search completion,
   `C-x Tab`, `C-c ;`, `C-c C-r`) are structured no-ops (no text insertion, no
   backing-buffer mutation, no shortcut/service leak); `C-c C-c` submits an
@@ -2541,8 +2546,8 @@ sorted and bounded (64 candidates, 256 scanned) and include symlink entries
 listings. `~`, `~/...`, `:`, `home:`, `./...` and `sub/...` prefixes are
 preserved on completion (Trich's home schemes map to the workspace default base
 here) and normalized for submission; absolute paths and leading `..` are
-preserved and submitted as path attempts to the service. Editing/`C-u`
-clears the active completion cycle and refreshes the listing/recents cursor.
+preserved and submitted as path attempts to the service. Editing/`C-a`
+`C-k` clears the active completion cycle and refreshes the listing/recents cursor.
 `C-r` (also `A-n`/`A-p`) cycles recent successful opens in the prompt; each kind
 keeps a bounded 16-entry in-memory list updated on successful prompt/script/
 Code-row opens. `C-x d`/`C-x C-d` and `open recent` (recent picker overlay with
@@ -2584,8 +2589,9 @@ descent/listing suggestions keep working, and Escape/`C-g` cancel with no
 request or mutation. `C-u C-x C-f`, `C-u` + `command run open file`, `C-u C-x
 C-f` via `A-x` execute selecting `open file` (the execute picker carries the
 armed arg to the selected command; cancel resets it), profile bindings, and
-live rawkey all reach the same prompt; prompt-local `C-u` still only clears
-text and never arms the universal argument, and normal `C-x C-f`/`open file`
+live rawkey all reach the same prompt; prompt-local `C-u` now follows Bred
+and arms the universal argument (the next prompt key consumes/resets it)
+without clearing typed text (`C-a` `C-k` clears Bred-style), and normal `C-x C-f`/`open file`
 without `C-u` remains blank. Additive safe logs: `info host_prompt_open
 event=open kind=open-file source=key|command arg=N at_point=0|1 found=...
 protocol=file|http|... placeholder=0|1 placeholder_len=N no_mutation=1` and
@@ -2779,7 +2785,8 @@ Execute overlay behaviour and matching (Electron `js/exec.mjs` oracle):
   newest-first, capped at 64, and is never service context state.
 - Selection: Up/Down and `C-n`/`C-p` move the highlighted row clamped within
   the current results (no wrap past first/last); printable text, shared prompt
-  cursor editing (Left/Right/Home/End/Backspace/Delete/`C-u`/`C-w`) and
+  cursor editing (Left/Right/Home/End/Backspace/Delete/`C-w`; `C-u` is the
+  universal-argument prefix) and
   `Space` edit the needle and reset selection to the first result. Enter runs
   the selected command; Escape or `C-g` cancels without any request/mutation.
 - Rendering: the execute UI is pane-local like Electron Bred's execute buffer
@@ -3876,7 +3883,8 @@ Service-mode editable views support `save-as` (`C-x C-w` / `A-x save as`) and
   workspace path (cursor at end; `host_save_as_action` logs the default path
   and directory). Shared editor-backed prompt editing (the todo 087 transient
   editor bindings such as `Left`/`Right`/`Home`/`End`/`Delete`/`Backspace`/
-  `C-u`/`C-w`/undo/redo/mark/cut/yank/UTF-8 insert), Enter submits,
+  `C-w`/undo/redo/mark/cut/yank/UTF-8 insert; `C-u` universal argument and
+  `C-a` `C-k` clear), Enter submits,
   Escape/`C-g` cancels. Submit
   sends `save-as` with `overwrite:false`; an existing target returns
   `file_exists` and opens confirm prompt kind `save-as-overwrite` (Enter/`y`
@@ -5939,7 +5947,8 @@ name/path/mode/kind, `Backspace` (and `BS`) deletes the previous UTF-8
 codepoint from the live filter (repeated Backspace clears the query and
 restores unfiltered rows; Backspace on an empty filter is a safe handled
 no-op, and filter editing never pages or moves the list selection), `C-u`
-clears the live filter, Up/Down/`j`/`k`/`n`/`p`/`C-n`/`C-p`/Home/End and page
+is the universal-argument prefix (Bred parity), `C-a` `C-k` clears the live
+filter (line start + cut line, with a minimum inline filter cursor), Up/Down/`j`/`k`/`n`/`p`/`C-n`/`C-p`/Home/End and page
 keys move the selection, Enter switches the active pane to the selected
 service view (including builtin rows, focused by view ID; the legacy Options
 pseudo row is core/no-service only) and cancels the prompt without changing the
@@ -6009,7 +6018,7 @@ also scrolls it.
 via a service `tab` `action:"select"` request with the explicit pane (or
 `focus` when no pane is available), then closes the special list. `g`
 refreshes from the current ring, `f`/`/` edits a live case-insensitive filter
-(`Enter` commit, `Escape` cancel/restore, `C-u` clear, `Backspace` deletes the
+(`Enter` commit, `Escape` cancel/restore, `C-a` `C-k` clear, `Backspace` deletes the
 previous UTF-8 filter character and is a safe no-op at empty; filter text is
 never logged), `Escape`/`C-g` closes the active pane's list view, and `q`/`C-x C-b` bury the
 focused view through the shared service ring; successful non-Buffers service
@@ -6039,8 +6048,8 @@ refresh, `C-h k` describe-key, `C-x C-j` global parent service close, profile
 binding, filter/text redaction, PPM changes, and token non-leak.
 `C-x b` Switch to Buffer is covered from Dir and editable views, filter typing
 and selection (name/path/mode), Backspace filter editing (ASCII, UTF-8
-codepoints, repeated clear, empty no-op, rawkey evdev Backspace, `C-u` clear,
-redacted status/PPM and no page-up jump), Buffers `f`/`/` filter Backspace
+codepoints, repeated clear, empty no-op, rawkey evdev Backspace, `C-a` `C-k`
+clear, redacted status/PPM and no page-up jump), Buffers `f`/`/` filter Backspace
 editing and committed-filter list-mode Backspace page-up,
 Up/Down/`n`/`p`/`C-n`/`C-p`/page movement, Enter switch, Escape/`C-g`
 cancel, refresh, related commands, `C-h k` describe-key, profile binding,
@@ -6332,8 +6341,8 @@ opens the execute-style overlay as prompt kind `describe-command` with status
 profile commands) using the A-x execute word-prefix matching/rank and recent-
 history order, but without focused-surface filtering so any registered command
 can be typed/selected (e.g. `dir refresh` from an editable buffer). Up/Down/
-`C-n`/`C-p`, cursor/text editing (`C-u`, `C-w`, Backspace, Delete, Home/End,
-arrows), Enter submit, and Escape/`C-g` cancel match execute; cancel logs
+`C-n`/`C-p`, cursor/text editing (`C-a` `C-k` clear, `C-w`, Backspace, Delete,
+Home/End, arrows; `C-u` universal argument), Enter submit, and Escape/`C-g` cancel match execute; cancel logs
 `host_prompt_result kind=describe-command action=cancel ... no_mutation=1` and
 sends no request or `seq` bump. Enter opens the persistent service `describe-command`
 builtin record rendered host-side (`HostDescribeCommand`; reuse preserves
@@ -6484,8 +6493,8 @@ special-buffer split/dismiss semantics:
   bounded window is cached it uses the entry line/point offset or service
   `view-point` fallback; core mode uses slice text directly. Escape or `C-g`
   cancels without moving. The prompt uses the shared editor-backed prompt
-  bindings (todo 087: text/cursor/mark/cut/yank/undo/word/case/transpose/C-u
-  editing) and renders an inline pane-top band (`goto line: <text>` with the
+  bindings (todo 087: text/cursor/mark/cut/yank/undo/word/case/transpose,
+  `C-a` `C-k` clear, and `C-u` universal argument) and renders an inline pane-top band (`goto line: <text>` with the
   cursor, adding
   a `host_prompt_band ... inline=1 ... content_shift=N` log) that shifts the
   active buffer content down one row with no key-hint legend; the top status

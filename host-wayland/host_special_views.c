@@ -10631,6 +10631,7 @@ static int host_buffers_open_impl(Host *h, const char *source, int mode) {
     h->buflist.scroll = 0;
     h->buflist.filter[0] = '\0';
     h->buflist.filter_before[0] = '\0';
+    h->buflist.filter_cursor = 0;
     h->buflist.filter_edit = prompt_mode ? 1 : 0;
     h->buflist.prompt_mode = prompt_mode ? 1 : 0;
     h->buflist.compare_mode = compare_mode ? 1 : 0;
@@ -10835,32 +10836,60 @@ static int host_buffers_filter_append(Host *h, const char *text,
                                       const char *source) {
   size_t used = strlen(h->buflist.filter);
   size_t add = text ? strlen(text) : 0;
+  size_t cur;
+  size_t ins = 0;
   size_t i;
 
   if (!host_buffers_active(h) || !h->buflist.filter_edit)
     return 0;
-  for (i = 0; i < add && used + 1 < sizeof(h->buflist.filter); i++) {
+  cur = h->buflist.filter_cursor;
+  if (cur > used)
+    cur = used;
+  for (i = 0; i < add && used + ins + 1 < sizeof(h->buflist.filter); i++) {
     unsigned char c = (unsigned char)text[i];
 
     if (c < 0x20 || c == 0x7f)
       continue;
-    h->buflist.filter[used++] = (char)c;
+    ins++;
   }
-  h->buflist.filter[used] = '\0';
+  if (used + ins >= sizeof(h->buflist.filter))
+    ins = sizeof(h->buflist.filter) - 1 - used;
+  memmove(h->buflist.filter + cur + ins, h->buflist.filter + cur,
+          used - cur + 1);
+  {
+    size_t out = cur;
+
+    for (i = 0; i < add && out < cur + ins; i++) {
+      unsigned char c = (unsigned char)text[i];
+
+      if (c < 0x20 || c == 0x7f)
+        continue;
+      h->buflist.filter[out++] = (char)c;
+    }
+    h->buflist.filter_cursor = out;
+  }
   host_buffers_filter_changed(h, "edit", source ? source : "key");
   return 1;
 }
 
 
 static void host_buffers_filter_backspace(Host *h, const char *source) {
-  size_t n = strlen(h->buflist.filter);
+  size_t len = strlen(h->buflist.filter);
+  size_t cur = h->buflist.filter_cursor;
+  size_t start;
 
-  if (n == 0)
+  if (cur > len)
+    cur = len;
+  if (cur == 0)
     return;
-  n--;
-  while (n > 0 && ((unsigned char)h->buflist.filter[n] & 0xc0) == 0x80)
-    n--;
-  h->buflist.filter[n] = '\0';
+  start = cur;
+  while (start > 0 && ((unsigned char)h->buflist.filter[start - 1] & 0xc0) == 0x80)
+    start--;
+  if (start > 0)
+    start--;
+  memmove(h->buflist.filter + start, h->buflist.filter + cur,
+          len - cur + 1);
+  h->buflist.filter_cursor = start;
   host_buffers_filter_changed(h, "edit", source ? source : "key");
 }
 
@@ -11095,6 +11124,7 @@ int host_buffers_key(Host *h, const char *seq) {
       }
       snprintf(h->buflist.filter, sizeof(h->buflist.filter), "%s",
                h->buflist.filter_before);
+      h->buflist.filter_cursor = strlen(h->buflist.filter);
       h->buflist.filter_edit = 0;
       host_buffers_filter_changed(h, "cancel", "key");
       return 1;
@@ -11117,6 +11147,34 @@ int host_buffers_key(Host *h, const char *seq) {
     }
     if (strcmp(seq, "Backspace") == 0 || strcmp(seq, "BS") == 0) {
       host_buffers_filter_backspace(h, "key");
+      return 1;
+    }
+    if (strcmp(seq, "C-a") == 0) {
+      h->buflist.filter_cursor = 0;
+      h->redraw_needed = 1;
+      return 1;
+    }
+    if (strcmp(seq, "C-e") == 0) {
+      h->buflist.filter_cursor = strlen(h->buflist.filter);
+      h->redraw_needed = 1;
+      return 1;
+    }
+    if (strcmp(seq, "C-k") == 0) {
+      size_t len = strlen(h->buflist.filter);
+      size_t cur = h->buflist.filter_cursor;
+
+      if (cur > len)
+        cur = len;
+      if (cur == 0) {
+        h->buflist.filter[0] = '\0';
+        h->buflist.filter_cursor = 0;
+        host_buffers_filter_changed(h, "clear", "key");
+        return 1;
+      }
+      if (cur < len) {
+        h->buflist.filter[cur] = '\0';
+        host_buffers_filter_changed(h, "edit", "key");
+      }
       return 1;
     }
     if (h->buflist.prompt_mode) {
@@ -11220,6 +11278,7 @@ int host_buffers_key(Host *h, const char *seq) {
   if (strcmp(seq, "f") == 0 || strcmp(seq, "/") == 0) {
     snprintf(h->buflist.filter_before,
              sizeof(h->buflist.filter_before), "%s", h->buflist.filter);
+    h->buflist.filter_cursor = strlen(h->buflist.filter);
     h->buflist.filter_edit = 1;
     host_buffers_filter_changed(h, "open", "key");
     return 1;
@@ -11657,6 +11716,7 @@ int host_buffers_script(Host *h, char *rest) {
       n = sizeof(h->buflist.filter) - 1;
     memcpy(h->buflist.filter, target, n);
     h->buflist.filter[n] = '\0';
+    h->buflist.filter_cursor = n;
     h->buflist.filter_edit = h->buflist.prompt_mode ? 1 : 0;
     host_buffers_filter_changed(h, "script", "script");
   }

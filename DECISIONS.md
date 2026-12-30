@@ -924,6 +924,24 @@ Short transcripts still float the prompt directly under the content.
   attention icon and attention buffer; Code Assist keeps only Main/Subagents/
   Subsessions.
 
+## Prompt C-u is the universal argument prefix (2026-12-30)
+
+- Removed the prompt-local `C-u` clear binding from the host prompt editor,
+  Buffers filter editing, and Code question custom input. `C-u` is Bred's
+  universal-argument prefix everywhere: in editable prompts it presses
+  `universal argument` (`u = 4`, repeated `C-u` multiplies), logs
+  `host_universal`/pending sequence, never clears typed text, and the next
+  prompt key consumes/resets it. Prompt word deletion and multi-line
+  previous/next line repeat the armed multiplier; other prompt keys ignore it.
+- Bred-style prompt clearing is `C-a` then `C-k` (line start + cut line),
+  which already works through the shared prompt editor; inline Buffers filter
+  editing now carries a minimal cursor for `C-a`/`C-e`/`C-k` clear plus
+  in-place insert/backspace. Script hook `keys <key>...` dispatches tokens
+  sequentially for prompt tests.
+- Coverage: `183-cu-open-file-at-point.sh` (prompt C-u universal/no-clear,
+  C-a C-k clear), `139-prompt-editors.sh`, `095-buffers-modehelp.sh`, and
+  `250-option-string-edit.sh` (option-edit prompt C-u universal/no-clear).
+
 ## Open questions
 
 - Q2: **resolved by D16** — Go logic layer, C slice kept as baseline/reference.
