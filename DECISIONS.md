@@ -933,7 +933,8 @@ Short transcripts still float the prompt directly under the content.
   icons in a fixed 2-cell slot (narrow `?`/`!` padded so titles align; `⚑`
   permission, `?` question, `✘` tool-error, `!` error, `✔` ready; unknown
   kinds keep text), one space before the title, and `Code: ` trimmed from
-  displayed titles. Turn-end waiting state persists additively in restore
+  displayed titles; no trailing `(id)` column is drawn (stable ids remain
+  focus/log metadata). Turn-end waiting state persists additively in restore
   (`awaiting`/`awaiting_row_id`/`awaiting_part_id`, safe row IDs only) so saved
   `ready` and stopped `tool-error` items survive restart and history replay;
   restored `ready` still clears on focus, blockers stay until acted on.

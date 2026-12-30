@@ -12458,7 +12458,6 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
     const ServiceAttention *a;
     const char *kind;
     const char *title;
-    const char *id;
     const char *message;
     double baseline;
     int selected;
@@ -12474,7 +12473,6 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
     title = a->title ? a->title : "";
     if (strncmp(title, "Code: ", 6) == 0)
       title += 6;
-    id = a->id ? a->id : "";
     message = a->message ? a->message : "";
     line[0] = '\0';
     used = 0;
@@ -12507,9 +12505,6 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
           break;
         used += (size_t)wrote;
       }
-      if (id[0] && used < sizeof(line))
-        snprintf(line + used, sizeof(line) - used, "%s(%s)",
-                 used ? "  " : "", id);
     }
     baseline = (double)row_y + (double)h->ascent_px;
     draw_text_run(h, b, line, strlen(line), (double)(x0 + 4 * s), baseline,
