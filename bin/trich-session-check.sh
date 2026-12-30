@@ -24,6 +24,20 @@ trap cleanup EXIT INT TERM
 
 [ -x "$CLI" ] || { echo "check: FAIL missing executable $CLI" >&2; exit 1; }
 [ -f "$MJS" ] || { echo "check: FAIL missing $MJS" >&2; exit 1; }
+sh -n "$CLI" || { echo "check: FAIL wrapper shell syntax" >&2; exit 1; }
+node --check "$MJS" || { echo "check: FAIL reference mjs syntax" >&2; exit 1; }
+if grep -Eq 'exec[[:space:]]+node|node[[:space:]].*trich-session\.mjs' "$CLI"; then
+  echo "check: FAIL trich-session wrapper still invokes node" >&2
+  exit 1
+fi
+"$CLI" --help >/dev/null || {
+  echo "check: FAIL trich-session --help failed (Go binary build)" >&2
+  exit 1
+}
+[ -x "$HERE/../logic-go/.build/trich-session" ] || {
+  echo "check: FAIL trich-session wrapper did not build/exec Go binary" >&2
+  exit 1
+}
 [ -f "$AGENT_CLI" ] || { echo "check: FAIL missing $AGENT_CLI" >&2; exit 1; }
 [ -x "$WRAPPER" ] || { echo "check: FAIL missing $WRAPPER" >&2; exit 1; }
 "$WRAPPER" --version >/dev/null || {
@@ -369,6 +383,29 @@ async function main() {
   r = runCli([ '--socket', Path.join(tmp, 'x'), '--json', 'status' ])
   expectStatus(r, 2, 'missing token source')
   pass('help and usage/exit-2 validation')
+
+  // Wrapper must exec the Go binary, never spawn Node or the reference mjs.
+  const fakeNodeDir = Path.join(tmp, 'fake-node-bin')
+  const nodeMarker = Path.join(tmp, 'node-was-spawned')
+
+  Fs.mkdirSync(fakeNodeDir, { recursive: true })
+  const fakeNode = Path.join(fakeNodeDir, 'node')
+
+  Fs.writeFileSync(fakeNode,
+                   '#!/bin/sh\nprintf \'spawned\\n\' > "$NODE_MARKER"\nexit 99\n',
+                   { mode: 0o755 })
+  Fs.chmodSync(fakeNode, 0o755)
+  r = runCli([ '--help' ], {
+    env: {
+      PATH: fakeNodeDir + Path.delimiter + (Process.env.PATH || ''),
+      NODE_MARKER: nodeMarker,
+    },
+  })
+  expectStatus(r, 0, '--help without node')
+  check(r.stderr === '', '--help without node wrote stderr')
+  check(Fs.existsSync(nodeMarker) === false,
+        'trich-session wrapper spawned Node instead of Go CLI')
+  pass('Go CLI wrapper execs .build/trich-session without Node')
 
   const work = Path.join(tmp, 'work')
 

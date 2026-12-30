@@ -97,6 +97,16 @@ canonical relative-path fixtures stay unchanged.
   `.build/trich-mounts` and exec'd by the POSIX `../bin/trich-mounts`
   freshness wrapper with no Node runtime. `../bin/trich-mounts.mjs` remains
   the parity reference/oracle.
+- `cmd/trich-session/main.go` + `internal/launcher/session_cli.go` — Go port of
+  the former Node `bin/trich-session.mjs` command-role session control CLI
+  (`status|save|save-restore|quit`, protocol v1 over the per-context Unix
+  socket, runtime/socket/token-file/token-env safety validation, redaction,
+  timeout/cleanup semantics, JSON/human output and exit codes 0/2/3/5), built
+  to `.build/trich-session` and exec'd by the POSIX `../bin/trich-session`
+  freshness wrapper with no Node runtime. `../bin/trich-session.mjs` remains
+  as the parity reference; `session_cli_test.go` covers protocol/output/
+  timeout/token-refusal regressions and `bin/trich-session-check.sh` covers the
+  live service end-to-end path.
 - `internal/ocmodel/` — shared opencode adapter model types, errors, constants,
   and small parsing/redaction/URL helpers used by both the service package and
   the HTTP adapter.

@@ -1194,3 +1194,41 @@ and the latest tool name/status/input summary. Sessions are a lead steering aid
 for spotting loops, scope drift, and blockers; summarize them into
 `STATUS.md`/`LEDGER.md`, don't copy raw reasoning into permanent docs or
 fixtures.
+
+## `trich-session` (command-role session control)
+
+Controls a live trich context over its per-context Unix socket using the
+`command` role of protocol v1 (`PROTOCOL.md`). The daily CLI is a compiled
+Go binary (`logic-go/cmd/trich-session` + `internal/launcher/session_cli.go`,
+built to the ignored `logic-go/.build/trich-session` by `make -C logic-go
+build` or rebuilt on demand by the thin POSIX freshness wrapper
+`bin/trich-session`). No Node process is invoked; `bin/trich-session.mjs`
+remains as the parity/oracle reference and `bin/trich-session-check.sh` is the
+end-to-end check (including a fake-`node` assertion that the wrapper never
+spawns Node).
+
+```sh
+bin/trich-session status                 # human fields (context/role/restore)
+bin/trich-session --runtime DIR --json status
+bin/trich-session save                   # alias: save-restore (restore-save op)
+bin/trich-session --socket PATH --token-env VAR --json status
+bin/trich-session --runtime DIR --json quit
+```
+
+Commands: `status` (lifecycle status), `save`/`save-restore` (write the
+session restore file via command-role `restore-save`), and `quit` (clean
+shutdown, waiting for socket and runtime token cleanup). Options: `--runtime
+DIR` (default `<checkout>/out/session`, layout `DIR/context.sock` + `DIR/token`),
+`--socket PATH` with `--token-file PATH` or `--token-env VAR`,
+`--json`, `--timeout MS` (overall operation timeout, default 5000), `--help`.
+`--runtime` cannot be combined with `--socket`/`--token-file`/`--token-env`,
+and `--token-file`/`--token-env` are mutually exclusive.
+
+Safety: token files must be regular, owned by the current user, non-symlink,
+and mode `0600` (no group/other access); runtime dirs and sockets are
+lstat-checked for ownership/non-symlink/socket type before connecting. Tokens
+are read only in memory, never printed, logged, or placed on argv, and are
+redacted from every response/error. Exit codes: `0` ok, `2` usage/auth/startup
+validation, `3` service rejection, `5` transport/timeout. `--json` emits one
+stable JSON object; errors also print `trich-session: <code>: <message>` to
+stderr.
