@@ -457,7 +457,8 @@ context when needed. `.dockerignore` is an allowlist so `.git`, `out/`, runtime
 state/restores, credentials, logs, caches and untracked files never enter the
 Docker build context. `docker/opencode/opencode-version.json` is the
 Trich-owned OpenCode CLI/client version source used by the Dockerfile and
-`bin/trich-mounts.mjs` default data-dir resolution.
+`bin/trich-mounts` default data-dir resolution (`bin/trich-mounts.mjs` remains
+the Node parity reference).
 
 `@opencode/client` is installed into the image from the pinned
 `docker/opencode/package.json`/`package-lock.json` manifest
@@ -987,7 +988,16 @@ toggle) change only the focused Code buffer and never overwrite these options.
 The owner/lead runs this migration; agent work does not edit personal init files
 or live `~/.config/trich/profile/*` stores.
 
-## `trich-mounts-check.sh`
+## `trich-mounts` / `trich-mounts-check.sh`
+
+`bin/trich-mounts` is a POSIX `sh` exec/build-freshness wrapper for the Go
+command `logic-go/cmd/trich-mounts` (built to the ignored
+`logic-go/.build/trich-mounts` by `make -C logic-go build` or rebuilt by the
+wrapper when stale). No Node process is invoked at runtime; the CLI mirrors
+the `trich-mounts/v1` candidates/references/mounts/args schema, human
+renderers, `--extra-*`/`--selected*` inputs, `TRICH_MOUNTS_EXTRA`, path/auth
+safety, file validation, and default data-dir/version resolution.
+`bin/trich-mounts.mjs` remains as the pure-function parity reference/oracle.
 
 `bin/trich-mounts-check.sh` validates `trich-mounts` candidate,
 selection, reference, mount ordering, CLI error/path-safety, and secret

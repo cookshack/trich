@@ -89,6 +89,14 @@ canonical relative-path fixtures stay unchanged.
   wrapper with no Node runtime. `../bin/trich-dev.mjs` remains as the parity
   reference; `CGO_ENABLED=0` builds keep status/check and report watch
   unavailable.
+- `cmd/trich-mounts/main.go` + `internal/mountscli/` — Go port of
+  `bin/trich-mounts.mjs` (candidates/references/mounts/args, JSON schema
+  `trich-mounts/v1`, human renderers, extras/selection inputs and env,
+  path/auth safety, strict regular/owned/non-symlink/non-hardlinked file
+  validation, default data-dir/version resolution), built to
+  `.build/trich-mounts` and exec'd by the POSIX `../bin/trich-mounts`
+  freshness wrapper with no Node runtime. `../bin/trich-mounts.mjs` remains
+  the parity reference/oracle.
 - `internal/ocmodel/` — shared opencode adapter model types, errors, constants,
   and small parsing/redaction/URL helpers used by both the service package and
   the HTTP adapter.

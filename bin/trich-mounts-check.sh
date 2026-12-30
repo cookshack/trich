@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Deterministic check for trich-mounts: frozen oracle parity, CLI wiring,
+# Deterministic check for Go trich-mounts: frozen oracle parity, CLI wiring,
 # extras sources, path safety, error exits, and
 # secret non-leak/read-only behavior. The legacy js/main-code-mounts.mjs module
 # is only read with --legacy-oracle (compare) or --update-oracle (re-record).
+# bin/trich-mounts.mjs remains the pure-function parity reference.
 set -euo pipefail
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -72,12 +73,16 @@ if [ "$ORACLE_MODE" != frozen ]; then
   [ -f "$ORACLE" ] || fail "missing legacy oracle $ORACLE"
 fi
 
-bash -n "$CLI" || fail "bash -n $CLI failed"
+sh -n "$CLI" || fail "sh -n $CLI failed"
 node --check "$MJS" || fail "node --check $MJS failed"
-pass "syntax (bash -n wrapper, node --check module)"
+if grep -Eq 'exec[[:space:]]+node|node[[:space:]].*trich-mounts\.mjs' "$CLI"; then
+  fail "trich-mounts wrapper still invokes node"
+fi
+pass "syntax (sh -n wrapper, node --check module)"
 
 "$CLI" --help > "$OUT/help.txt" 2> "$OUT/help.err"
 [ ! -s "$OUT/help.err" ] || fail "--help wrote stderr"
+[ -x "$HERE/../logic-go/.build/trich-mounts" ] || fail "trich-mounts wrapper did not build/exec Go binary"
 grep -q 'usage: trich-mounts' "$OUT/help.txt" || fail "--help missing usage"
 grep -q 'candidates' "$OUT/help.txt" || fail "--help missing candidates"
 grep -q -- '--selected' "$OUT/help.txt" || fail "--help missing --selected"
