@@ -52,12 +52,12 @@ run_gutter_core scroll "$GUTTER_DIR/core.txt" --theme dark --send-key C-v
 run_gutter_core many "$GUTTER_DIR/many.txt" --theme dark
 run_gutter_core short "$GUTTER_DIR/short.txt" --theme dark
 
-grep -q '^info gutter surface=core pane=- view=core.txt lines=40 number_width=2 gutter_cols=3 x0=8 gutter_right=37 text_x0=39 top=38 first_line=0 scroll_x=0 active_line=0 focused=1 blank_lines=empty bg=#15414b fg=#839496 border=#244d56 active_bg=#002b36 active_fg=#dc322f$' "$GUTTER_DIR/core-dark.out" || {
+grep -q '^info gutter surface=core pane=- view=core.txt lines=40 number_width=2 gutter_cols=3 x0=0 gutter_right=29 text_x0=31 top=38 first_line=0 scroll_x=0 active_line=0 focused=1 blank_lines=empty bg=#15414b fg=#839496 border=#244d56 active_bg=#002b36 active_fg=#dc322f$' "$GUTTER_DIR/core-dark.out" || {
   echo "test: gutter core dark log mismatch" >&2
   grep '^info gutter' "$GUTTER_DIR/core-dark.out" >&2 || true
   exit 1
 }
-grep -q '^info gutter surface=core pane=- view=core.txt lines=40 number_width=2 gutter_cols=3 x0=8 gutter_right=37 text_x0=39 top=38 first_line=0 scroll_x=0 active_line=0 focused=1 blank_lines=empty bg=#eee8d5 fg=#657b83 border=#efe9d8 active_bg=#fdf6e3 active_fg=#dc322f$' "$GUTTER_DIR/core-light.out" || {
+grep -q '^info gutter surface=core pane=- view=core.txt lines=40 number_width=2 gutter_cols=3 x0=0 gutter_right=29 text_x0=31 top=38 first_line=0 scroll_x=0 active_line=0 focused=1 blank_lines=empty bg=#eee8d5 fg=#657b83 border=#efe9d8 active_bg=#fdf6e3 active_fg=#dc322f$' "$GUTTER_DIR/core-light.out" || {
   echo "test: gutter core light log mismatch" >&2
   grep '^info gutter' "$GUTTER_DIR/core-light.out" >&2 || true
   exit 1
@@ -67,12 +67,12 @@ grep -q '^info gutter surface=core pane=- view=core.txt lines=40 number_width=2 
   grep '^info gutter' "$GUTTER_DIR/core-scroll.out" >&2 || true
   exit 1
 }
-grep -q '^info gutter surface=core pane=- view=many.txt lines=100 number_width=3 gutter_cols=4 x0=8 gutter_right=47 text_x0=49 ' "$GUTTER_DIR/core-many.out" || {
+grep -q '^info gutter surface=core pane=- view=many.txt lines=100 number_width=3 gutter_cols=4 x0=0 gutter_right=39 text_x0=41 ' "$GUTTER_DIR/core-many.out" || {
   echo "test: gutter core 100-line digit width mismatch" >&2
   grep '^info gutter' "$GUTTER_DIR/core-many.out" >&2 || true
   exit 1
 }
-grep -q '^info gutter surface=core pane=- view=short.txt lines=3 number_width=2 gutter_cols=3 x0=8 gutter_right=37 text_x0=39 ' "$GUTTER_DIR/core-short.out" || {
+grep -q '^info gutter surface=core pane=- view=short.txt lines=3 number_width=2 gutter_cols=3 x0=0 gutter_right=29 text_x0=31 ' "$GUTTER_DIR/core-short.out" || {
   echo "test: gutter core short log mismatch" >&2
   grep '^info gutter' "$GUTTER_DIR/core-short.out" >&2 || true
   exit 1

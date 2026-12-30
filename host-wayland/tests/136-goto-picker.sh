@@ -111,7 +111,7 @@ const scale = Number(vp[3])
 const cell = Number(vp[4])
 const lineH = Number(vp[5])
 const top = Number(vp[6])
-const margin = 8 * scale
+const margin = 0 * scale
 const x = (margin + 24 * cell) / scale
 const rowY = r => (top + (r + 0.5) * lineH) / scale
 const at = (r) => x.toFixed(3) + ' ' + rowY(r).toFixed(3)

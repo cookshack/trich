@@ -142,10 +142,10 @@ const hasChrome = prows > 1 && vprows < prows ? 1 : 0
 const mlm = text.match(/^info host_modeline .* row_h=(\d+)/m)
 const mlExtra = mlm ? Math.max(0, Number(mlm[1]) - lineH) : 0
 const contentTopY = top + (py + hasChrome) * lineH + mlExtra
-const margin = 8 * scale
+const margin = 0 * scale
 // Code transcript text inset: box inset 2 + role border 3 + inner pad 8.
-const textX0 = margin + px * cell + 13 * scale
-const textX1 = margin + (px + pcols) * cell
+const textX0 = margin + px * cell + 21 * scale
+const textX1 = margin + (px + pcols) * cell - 22 * scale
 const metaScale = 0.9
 const dateW = 8 * cell * metaScale
 const rowY = (row) => (contentTopY + (row + 0.5) * lineH) / scale
@@ -603,7 +603,7 @@ const assistantAccent = [ 0xcb, 0x4b, 0x16 ]
 const userAccent = [ 0x85, 0x99, 0x00 ]
 const row2Mid = Math.floor((geom.assistantRowY0 + geom.assistantRowY1) / 2)
 let assistantBorderW = 0
-for (let x = geom.x0Px + 2 * geom.scale; x < geom.x0Px + 12 * geom.scale; x++) {
+for (let x = geom.x0Px + 10 * geom.scale; x < geom.x0Px + 20 * geom.scale; x++) {
   if (!same(at(baseline, x, row2Mid), assistantAccent)) break
   assistantBorderW++
 }
@@ -647,7 +647,7 @@ if (Math.abs(asstBgMaxX - (geom.assistantBgRight - 1)) > 2 * geom.scale ||
        asstBgMaxX + ' expected ' + (geom.assistantBgRight - 1) +
        ' pane=' + geom.textX1)
 // Visible fill starts after the 3px role border (2px box inset + 3px).
-if (Math.abs(asstBgMinX - (geom.x0Px + 5 * geom.scale)) > geom.scale)
+if (Math.abs(asstBgMinX - (geom.x0Px + 13 * geom.scale)) > geom.scale)
   fail('assistant message highlight left edge mismatch: ' + asstBgMinX)
 const beyondPx = at(baseline, Math.floor(geom.textX1 - 4 * cell),
                     Math.floor((geom.assistantRowY0 + geom.assistantRowY1) / 2))

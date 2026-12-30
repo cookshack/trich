@@ -86,7 +86,7 @@ function left(name, outFile) {
   if (!m) throw new Error('missing viewport in ' + outFile)
   const scale = +m[1], cell = +m[2], top = +m[4]
   const im = readPPM(dir + '/modind-core-' + name + '.ppm')
-  const margin = 8 * scale, width = Math.round(2 * cell)
+  const margin = 0 * scale, width = Math.round(2 * cell)
   const rows = []
   for (let y = 0; y < top - 1; y++)
     rows.push(Buffer.from(im.d.subarray((y * im.w + margin) * 3,

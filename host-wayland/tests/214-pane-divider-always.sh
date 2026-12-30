@@ -198,7 +198,7 @@ function paneRects(step, vp, name, label) {
     if (!m) fail(name + ' ' + label + ' bad pane log: ' + l)
     const p = { id: m[1], x: Number(m[2]), y: Number(m[3]),
                 cols: Number(m[4]), rows: Number(m[5]), active: m[6] === '1' }
-    const margin = 8 * vp.scale
+    const margin = 0 * vp.scale
     p.x0 = margin + Math.round(p.x * vp.cell)
     p.x1 = margin + Math.round((p.x + p.cols) * vp.cell)
     p.y0 = vp.top + p.y * vp.lineH

@@ -150,7 +150,7 @@ if (!vp || !split) {
   console.error('test: pane-resize missing viewport/split geometry')
   process.exit(1)
 }
-const margin = 8 * vp.scale
+const margin = 0 * vp.scale
 const divPx = split.orient === 'vertical'
   ? margin + Math.round(split.divider * vp.cell)
   : vp.top + split.divider * vp.lineH
@@ -209,7 +209,7 @@ for (const l of lines) {
   }
 }
 if (!vp || !split) process.exit(1)
-const margin = 8 * vp.scale
+const margin = 0 * vp.scale
 const divPx = margin + Math.round(split.divider * vp.cell)
 const divX = divPx / vp.scale
 const midY = (vp.top + (split.y + split.rows / 2) * vp.lineH) / vp.scale
@@ -411,7 +411,7 @@ if (!vp || !split || split.orient !== 'horizontal') {
   console.error('probe-h missing horizontal split: ' + JSON.stringify({ vp, split }))
   process.exit(1)
 }
-const margin = 8 * vp.scale
+const margin = 0 * vp.scale
 const divPy = vp.top + split.divider * vp.lineH
 const hx = (margin + (split.x + split.cols / 2) * vp.cell) / vp.scale
 const hy = (divPy - vp.scale) / vp.scale

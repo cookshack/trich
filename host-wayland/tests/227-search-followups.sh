@@ -92,7 +92,7 @@ const active = panes.filter(p => p[5] === '1').pop() || panes.pop()
 if (!active) throw new Error('missing active pane geometry')
 const px = Number(active[1])
 const py = Number(active[2])
-const margin = 8 * scale
+const margin = 0 * scale
 const x0 = margin + Math.round(px * cell)
 // "Search files: NEEDLE227  in ~/proj": prefix width 14+9+5=28,
 // path display "~/proj" token "proj" starts at column 2 -> header col 30.

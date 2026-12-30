@@ -171,7 +171,7 @@ const cell = Number(vp[4])
 const lineH = Number(vp[5])
 const top = Number(vp[6])
 const statusTop = Number(vp[7])
-const margin = 8 * scale
+const margin = 0 * scale
 const rowY = (r) => (top + (r + 0.5) * lineH) / scale
 const colX = (c) => (margin + (c + 0.5) * cell) / scale
 const xMid = colX(45)

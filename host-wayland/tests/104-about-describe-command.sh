@@ -531,7 +531,7 @@ const py = Number(p[2])
 const prows = Number(p[4])
 const vprows = Number(p[6])
 const hasTabs = prows > 1 && vprows < prows ? 1 : 0
-const margin = 8 * scale
+const margin = 0 * scale
 const x0 = margin + px * cell
 const textX0 = x0 + 4 * scale
 const xAtCol = col => (textX0 + (col + 0.5) * cell) / scale

@@ -90,8 +90,8 @@ const hasChrome = prows > 1 && vprows < prows ? 1 : 0
 const mlm = text.match(/^info host_modeline .* row_h=(\d+)/m)
 const mlExtra = mlm ? Math.max(0, Number(mlm[1]) - lineH) : 0
 const contentTopY = top + (py + hasChrome) * lineH + mlExtra
-const margin = 8 * scale
-const textX0 = margin + px * cell + 13 * scale
+const margin = 0 * scale
+const textX0 = margin + px * cell + 21 * scale
 const textX1 = margin + (px + pcols) * cell
 const metaScale = 0.9
 const dateW = 8 * cell * metaScale

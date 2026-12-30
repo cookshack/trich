@@ -1327,7 +1327,7 @@ void layout_sync(Host *h) {
 
   if (!h->face || h->cell_w <= 0.0 || h->line_h <= 0)
     return;
-  h->margin_px = 8 * s;
+  h->margin_px = 0;
   /* Trich puts the minibuffer/echo line at the top; pane content starts below
    * it and runs to the bottom of the window. */
   h->content_top = h->line_h;

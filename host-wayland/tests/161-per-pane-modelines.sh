@@ -136,7 +136,7 @@ for (const l of steps[3].logs) {
 const dirId = Object.keys(panes).find(id => id !== alphaId && id !== codeId && id !== procId)
 if (!dirId || !panes[alphaId] || !panes[codeId] || !panes[procId])
   throw new Error('161 setup pane geometry missing: ' + JSON.stringify({alphaId,dirId,codeId,procId,panes}))
-const margin = 8 * scale
+const margin = 0 * scale
 function modelineAt(p) {
   const x = (margin + (p.x + Math.min(p.cols, 6) * 0.5) * cell) / scale
   const y = (top + (p.y + 0.5) * lineH) / scale

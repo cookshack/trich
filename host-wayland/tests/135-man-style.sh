@@ -142,7 +142,7 @@ const cell = Number(vp[4])
 const lineH = Number(vp[5])
 const top = Number(vp[6])
 const statusTop = Number(vp[7])
-const margin = 8 * scale
+const margin = 0 * scale
 const panes = [ ...text.matchAll(/^info service_pane .* x=(-?\d+) y=(-?\d+) cols=(\d+) rows=(\d+) viewport_cols=(\d+) viewport_row_span=(\d+) active=(\d+)/gm) ]
 const activePanes = panes.filter(x => x[8] === '1')
 const p = activePanes[activePanes.length - 1] || panes[panes.length - 1]
@@ -252,7 +252,7 @@ function geometry(outFile) {
   if (!vp) throw new Error('missing viewport geometry')
   const scale = Number(vp[3]), cell = Number(vp[4]), lineH = Number(vp[5])
   const top = Number(vp[6]), statusTop = Number(vp[7])
-  const margin = 8 * scale
+  const margin = 0 * scale
   const panes = [ ...text.matchAll(/^info service_pane .* x=(-?\d+) y=(-?\d+) cols=(\d+) rows=(\d+) viewport_cols=(\d+) viewport_row_span=(\d+) active=(\d+)/gm) ]
   const active = panes.filter(x => x[8] === '1')
   const p = active[active.length - 1] || panes[panes.length - 1]

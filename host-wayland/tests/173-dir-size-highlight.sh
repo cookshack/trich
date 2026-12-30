@@ -284,7 +284,7 @@ function geomOf(outFile) {
   const contentTop = Number(vm[6])
   const cols = Number(vm[1])
   const paneX = Number(pm[2]), paneY = Number(pm[3])
-  const margin = 8 * scale
+  const margin = 0 * scale
   return {
     scale, cell, lineH, contentTop, cols, paneX, paneY, margin,
     textX0: margin + paneX * cell + 4 * scale,

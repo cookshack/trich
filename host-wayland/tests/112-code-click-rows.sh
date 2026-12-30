@@ -117,10 +117,10 @@ const vprows = Number(p[6])
 const hasTabs = prows > 1 && vprows < prows ? 1 : 0
 // Non-interactive question-text row (transcript question detail) behaves like blank.
 const blankRow = vrow(13)
-const margin = 8 * scale
+const margin = 0 * scale
 const x0 = margin + px * cell
 // Code transcript text inset: box inset 2 + role border 3 + inner pad 8.
-const textX0 = x0 + 13 * scale
+const textX0 = x0 + 21 * scale
 const xAt = (col) => (textX0 + (col + 0.5) * cell) / scale
 const yAt = (row) => (top + (py + hasTabs + row + 0.5) * lineH) / scale
 const headerX = (x0 + (pcols - 6) * cell) / scale

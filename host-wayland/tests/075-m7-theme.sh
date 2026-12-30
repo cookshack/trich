@@ -494,7 +494,7 @@ function parseViewport(name, label) {
   return vp
 }
 function paneRect(vp, p) {
-  const margin = 8 * vp.scale
+  const margin = 0 * vp.scale
   return {
     x0: margin + Math.round(p.x * vp.cell),
     x1: margin + Math.round((p.x + p.cols) * vp.cell),
@@ -548,7 +548,7 @@ function countTopBand(im, rect, vp, color) {
   return count(im, color, rect.x0, rect.y0, rect.x1, rect.y0 + focusTopHeight(vp))
 }
 function assertCoreTopBar(im, vp, label) {
-  const margin = 8 * vp.scale
+  const margin = 0 * vp.scale
   assertFocusedTopBand(im, { x0: margin, x1: im.w - margin, y0: vp.content_top },
                        vp, label)
 }

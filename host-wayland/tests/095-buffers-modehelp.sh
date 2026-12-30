@@ -1447,7 +1447,7 @@ function check(name, outFile, ppmFile, bg) {
   if (!m) fail('missing viewport in ' + outFile)
   const scale = +m[1], cell = +m[2], top = +m[4]
   const im = readPPM(ppmFile)
-  const margin = 8 * scale
+  const margin = 0 * scale
   const slot = Math.round(2 * cell)
   const bar_bottom = top - scale
   let firstInk = -1

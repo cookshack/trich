@@ -68,8 +68,8 @@ const p = panes.find(x => x[8] === '1') || panes[panes.length - 1]
 if (!p) throw new Error('206 probe missing active pane')
 const px = Number(p[1]), py = Number(p[2]), prows = Number(p[4]), vprows = Number(p[6])
 const hasChrome = prows > 1 && vprows < prows ? 1 : 0
-const margin = 8 * scale
-const textX0 = margin + px * cell + 13 * scale
+const margin = 0 * scale
+const textX0 = margin + px * cell + 21 * scale
 const rowY = r => (top + (py + hasChrome + r + 0.5) * lineH) / scale
 const fx = n => (n / scale).toFixed(3)
 const fy = n => (n / scale).toFixed(3)

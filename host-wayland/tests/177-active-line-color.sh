@@ -349,7 +349,7 @@ function checkServiceRun(name) {
   const vm = vp.match(/^info viewport cols=(\d+) rows=(\d+) scale=(\d+) cell=([0-9.]+) line_h=(\d+) content_top=(\d+) status_top=(\d+)/)
   if (!vm) fail(name + ' missing viewport log')
   const scale = Number(vm[3]), cell = Number(vm[4]), lineH = Number(vm[5])
-  const margin = 8 * scale
+  const margin = 0 * scale
   const stepPalette = {
     3: 'dark', 4: 'light', 5: 'modern-dark', 6: 'modern-light',
     7: 'modern-light', 8: 'dark', 9: 'dark',

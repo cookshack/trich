@@ -101,7 +101,7 @@ for (const c of cases) {
   if (!p) fail(c.name + ' missing active pane')
   const px = Number(p[1]), py = Number(p[2]), prows = Number(p[4]), vprows = Number(p[6])
   const hasChrome = prows > 1 && vprows < prows ? 1 : 0
-  const margin = 8 * scale
+  const margin = 0 * scale
   const textX0 = margin + px * cell + 4 * scale
   // Busy fixture rows: 0 text, 1 text-meta, 2 status (🌊 emoji at left).
   const statusRow = 2

@@ -3105,7 +3105,8 @@ typedef struct {
  * at pane inset, their accent border is 3px, and text sits 8px inside the
  * border so left-aligned agent text has comfortable padding. User text/meta
  * aligns to the same right padding inside the role border. */
-#define HOST_CODE_BOX_INSET_PX 2
+#define HOST_CODE_PANE_PAD_PX 8
+#define HOST_CODE_BOX_INSET_PX (HOST_CODE_PANE_PAD_PX + 2)
 #define HOST_CODE_ROLE_BORDER_PX 3
 #define HOST_CODE_INNER_PAD_PX 8
 #define HOST_CODE_TEXT_OFFSET_PX \

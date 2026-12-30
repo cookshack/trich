@@ -242,7 +242,7 @@ const vp = text.match(/^info viewport cols=(\d+) rows=(\d+) scale=(\d+) cell=([0
 if (!vp) throw new Error('188 missing viewport geometry')
 const scale = Number(vp[3]), cell = Number(vp[4]), lineH = Number(vp[5])
 const top = Number(vp[6]), statusTop = Number(vp[7])
-const margin = 8 * scale
+const margin = 0 * scale
 // First active pane geometry (before assist resized the layout).
 const paneMatches = [ ...text.matchAll(/^info service_pane .* x=(-?\d+) y=(-?\d+) cols=(\d+) rows=(\d+) viewport_cols=(\d+) viewport_row_span=(\d+) active=(\d+)/gm) ]
 const firstActive = paneMatches.find(m => m[7] === '1')
