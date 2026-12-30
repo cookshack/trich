@@ -2004,3 +2004,24 @@ Short transcripts still float the prompt directly under the content.
   fixtures use a neutral free key (`C-x p`).
 - Coverage: attention/overview tests `062`, `092`, `102`, `156`, `245`, `264`,
   and global-key matrix `194` PASS.
+
+## Prevent duplicate buffer names across open/restore (2026-12-30)
+
+- Restart auto-save wrote a restore file containing two modified editable
+  buffers both named `md` (opened from different directories with the same
+  short display name); restore load rejected the duplicate whole-file and
+  trich failed closed. The duplicate-load check is existing policy, so the fix
+  prevents the saver from ever creating such a file.
+- Buffer names are now unique by construction on open: a colliding display
+  name keeps the core path name, then the absolute path, then a deterministic
+  suffix; restore `restoreBuffer.path` additively preserves the canonical
+  workspace-relative file path when a short display name resolves elsewhere
+  under the launch root (relative only, no raw absolute path persisted), so
+  reopening a restored short name matches its real file. `restore-save`
+  validates buffer names before encoding and returns `restore_write_failed`
+  without replacing the existing file on duplicates/empty names.
+- Coverage: `logic-go/buffer_name_collision_test.go`
+  (`TestOpenFileDisplayNameCollisionKeepsUniqueBufferNames`,
+  `TestRestoreSaveRejectsDuplicateBufferNames`,
+  `TestRestoreRejectsInvalidBufferAbsPath`) and full `logic-go` package tests
+  PASS.

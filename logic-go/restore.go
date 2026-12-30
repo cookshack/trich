@@ -51,7 +51,12 @@ type restoreSize struct {
 }
 
 type restoreBuffer struct {
-	Name     string  `json:"name"`
+	Name string `json:"name"`
+	// Path is the canonical workspace-relative path attempt when it differs
+	// from what Name resolves to under the launch root (for example a buffer
+	// display name "md" opened from another directory). It preserves file
+	// identity across restore without persisting raw absolute paths.
+	Path     string  `json:"path,omitempty"`
 	Point    int     `json:"point"`
 	Mark     *int    `json:"mark"`
 	Modified bool    `json:"modified"`
@@ -616,6 +621,49 @@ func (s *contextService) logRestoreSalvage(out io.Writer) {
 /* ------------------------------------------------------------------------- */
 /* Save                                                                       */
 
+// restoreBufferCanonicalPath returns the workspace-relative path that resolves
+// to b.AbsPath when that differs from how b.Name resolves under WorkRoot.
+// Keeping this additive restore field lets a short display name survive a
+// restore round trip without losing the buffer's real file identity, while
+// still persisting only relative paths. It returns "" when b.Name already
+// resolves to b.AbsPath (the common case) or when no safe relative path exists.
+func restoreBufferCanonicalPath(core *SliceCore, b *Buffer) string {
+	if core == nil || b == nil || b.AbsPath == "" || core.WorkRoot == "" {
+		return ""
+	}
+	abs := filepath.Clean(filepath.FromSlash(b.AbsPath))
+	if !filepath.IsAbs(abs) {
+		return ""
+	}
+	rootAbs, err := filepath.Abs(filepath.FromSlash(core.WorkRoot))
+	if err != nil {
+		return ""
+	}
+	rel, err := filepath.Rel(rootAbs, abs)
+	if err != nil {
+		return ""
+	}
+	rel = filepath.ToSlash(filepath.Clean(rel))
+	if rel == "" || rel == "." || !pathAttemptOK(rel) ||
+		isEphemeralAliasPath(rel) || len(rel) > 4096 {
+		return ""
+	}
+	name := b.Name
+	if name == "" || !pathAttemptOK(name) || isEphemeralAliasPath(name) {
+		return rel
+	}
+	resolved := ""
+	if filepath.IsAbs(filepath.FromSlash(name)) {
+		resolved = filepath.ToSlash(filepath.Clean(filepath.FromSlash(name)))
+	} else {
+		resolved = filepath.ToSlash(filepath.Clean(filepath.FromSlash(resolveWorkPath(core.WorkRoot, name))))
+	}
+	if resolved == filepath.ToSlash(abs) {
+		return ""
+	}
+	return rel
+}
+
 func (s *contextService) buildRestoreFile() restoreFile {
 	rf := restoreFile{
 		Schema:    restoreSchemaName,
@@ -646,6 +694,7 @@ func (s *contextService) buildRestoreFile() restoreFile {
 		text := b.Text
 		rb := restoreBuffer{
 			Name:     b.Name,
+			Path:     restoreBufferCanonicalPath(s.core, b),
 			Point:    b.Point,
 			Modified: b.Modified,
 			Text:     &text,
@@ -1199,7 +1248,24 @@ func restoreNodeFromLayout(n *layoutNodeView) *restoreLayoutNode {
 	return rn
 }
 
+func validateRestoreBufferNames(rf restoreFile) error {
+	seen := make(map[string]bool, len(rf.Buffers))
+	for _, rb := range rf.Buffers {
+		if rb.Name == "" {
+			return fmt.Errorf("restore buffer name is empty")
+		}
+		if seen[rb.Name] {
+			return fmt.Errorf("duplicate restore buffer: %s", TruncBytes(rb.Name, 120))
+		}
+		seen[rb.Name] = true
+	}
+	return nil
+}
+
 func encodeRestoreFile(rf restoreFile) ([]byte, error) {
+	if err := validateRestoreBufferNames(rf); err != nil {
+		return nil, err
+	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
@@ -2952,7 +3018,16 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 		var text string
 		modified := rb.Modified
 		var fullPath string
-		if filepath.IsAbs(filepath.FromSlash(name)) {
+		if rb.Path != "" {
+			if !s.restoreBufferPathValid(rb.Path, 4096) {
+				return fmt.Errorf("invalid restore buffer path")
+			}
+			if filepath.IsAbs(filepath.FromSlash(rb.Path)) {
+				fullPath = filepath.Clean(filepath.FromSlash(rb.Path))
+			} else if s.core.WorkRoot != "" {
+				fullPath = resolveWorkPath(s.core.WorkRoot, rb.Path)
+			}
+		} else if filepath.IsAbs(filepath.FromSlash(name)) {
 			fullPath = filepath.Clean(filepath.FromSlash(name))
 		} else if s.core.WorkRoot != "" {
 			fullPath = resolveWorkPath(s.core.WorkRoot, name)

@@ -500,6 +500,38 @@ func findBuffer(core *SliceCore, name string) int {
 	return -1
 }
 
+// bufferNameUsed reports whether another buffer already uses name. Buffer
+// names are the canonical identity in restore files and view/domain refs, so
+// callers that open or rename buffers must keep them unique.
+func bufferNameUsed(core *SliceCore, name string, excludeID int) bool {
+	if core == nil || name == "" {
+		return false
+	}
+	for _, b := range core.Buffers {
+		if b == nil || b.ID == excludeID {
+			continue
+		}
+		if b.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// uniqueBufferName returns desired when unused by another buffer, otherwise a
+// deterministic suffixed display name ("desired-2", "desired-3", ...).
+func uniqueBufferName(core *SliceCore, desired string, excludeID int) string {
+	if !bufferNameUsed(core, desired, excludeID) {
+		return desired
+	}
+	for n := 2; ; n++ {
+		candidate := fmt.Sprintf("%s-%d", desired, n)
+		if !bufferNameUsed(core, candidate, excludeID) {
+			return candidate
+		}
+	}
+}
+
 func pushSnapshot(stack *[]UndoEntry, entry UndoEntry) {
 	if len(*stack) >= SLICE_UNDO_MAX {
 		copy((*stack)[:], (*stack)[1:])

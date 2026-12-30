@@ -216,7 +216,26 @@ func (s *contextService) openFileInternal(path, display string, line1, col1 int,
 		b.AbsPath = filepath.ToSlash(filepath.Clean(absPath))
 		b.Cwd = pathParentAttempt(path)
 		if display != "" && display != path && pathAttemptOK(display) && !isEphemeralAliasPath(display) {
-			b.Name = display
+			desired := display
+			if bufferNameUsed(s.core, desired, b.ID) {
+				// Display names are the persisted buffer identity (restore/view
+				// refs), so never create or rename onto an existing name: keep
+				// the core path name, then the absolute path, then a suffixed
+				// deterministic name.
+				desired = b.Name
+				if bufferNameUsed(s.core, desired, b.ID) {
+					if pathAttemptOK(path) && !isEphemeralAliasPath(path) &&
+						!bufferNameUsed(s.core, path, b.ID) {
+						desired = path
+					} else if b.AbsPath != "" && pathAttemptOK(b.AbsPath) &&
+						!isEphemeralAliasPath(b.AbsPath) && !bufferNameUsed(s.core, b.AbsPath, b.ID) {
+						desired = b.AbsPath
+					} else {
+						desired = uniqueBufferName(s.core, desired, b.ID)
+					}
+				}
+			}
+			b.Name = desired
 		}
 	}
 	s.ensureFileBaseline(b)
