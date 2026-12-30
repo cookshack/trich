@@ -1658,3 +1658,178 @@ func TestRestoreCodeThinkingPerBufferRoundtrip(t *testing.T) {
 		t.Fatalf("invalid thinking was not repaired: %+v", dst.restoreSalvage.summaryLine())
 	}
 }
+
+func TestRestoreListingPrefetchSharedPathsAndMissingEntries(t *testing.T) {
+	work := t.TempDir()
+	for _, d := range []string{"alpha", "beta"} {
+		if err := os.MkdirAll(filepath.Join(work, d), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"alpha/alpha.txt", "alpha/beta.txt", "alpha/.hidden", "beta/one.txt"} {
+		if err := os.WriteFile(filepath.Join(work, filepath.FromSlash(name)), []byte("x"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const contextID = "ctx-restore-listing-prefetch"
+	views := []restoreView{
+		{ID: "view-0", Kind: "listing", Surface: "dir", Title: "stale",
+			Listing: &restoreListing{Path: "alpha", Cursor: 1, Sort: "name-asc", Revision: 2, WorktreeID: "workspace-0"}},
+		{ID: "view-1", Kind: "listing", Surface: "dir", Title: "stale",
+			Listing: &restoreListing{Path: "alpha", Cursor: 0, Sort: "time-desc", Filter: "beta", ShowHidden: true, Revision: 3, WorktreeID: "workspace-0"}},
+		{ID: "view-2", Kind: "listing", Surface: "dir", Title: "stale",
+			Listing: &restoreListing{Path: "beta", Cursor: 0, Sort: "name-asc", Revision: 1, WorktreeID: "workspace-0"}},
+		{ID: "view-3", Kind: "listing", Surface: "dir", Title: "stale",
+			Listing: &restoreListing{Path: "missing", Cursor: 9, Sort: "name-asc", Revision: 1, WorktreeID: "workspace-0"}},
+		{ID: "view-4", Kind: "listing", Surface: "dir", Title: "stale",
+			Listing: &restoreListing{Path: "alpha", Cursor: 99, Sort: "name-desc", Revision: 4, WorktreeID: "workspace-0"}},
+		{ID: "view-5", Kind: "listing", Surface: "dir", Title: "stale",
+			Listing: &restoreListing{Path: "../escape", Cursor: 0, Sort: "name-asc", Revision: 1, WorktreeID: "workspace-0"}},
+	}
+	rf := restoreFile{
+		Schema: restoreSchemaName, Version: restoreSchemaVersion,
+		ContextID: contextID, Seq: 1, Size: restoreSize{Cols: 100, Rows: 30},
+		Workspace: restoreWorkspace{ID: "workspace-0", Kind: "workspace", Root: "."},
+		Worktree:  restoreWorkspace{ID: "workspace-0", Kind: "worktree", Root: "."},
+		Buffers:   []restoreBuffer{}, Views: views,
+		Layout: restoreLayout{
+			ActivePane: "pane-0", Focus: "view-0",
+			Root: &restoreLayoutNode{Kind: "pane", ID: "pane-0", View: "view-0", History: []string{"view-0"}, HistoryIndex: 0},
+		},
+		Ring: []string{"view-0"},
+		Domain: restoreDomain{
+			Context:   domainContext{ID: contextID, Workspace: "workspace-0", Worktree: "workspace-0"},
+			Workspace: domainWorkspace{ID: "workspace-0", Kind: "workspace", Root: "."},
+			Worktree:  domainWorkspace{ID: "workspace-0", Kind: "worktree", Root: "."},
+		},
+	}
+	data, err := json.Marshal(rf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, _ := newRestoreAuditService(t, work, "command", contextID, "", nil)
+	if err := svc.loadRestoreBytes(data); err != nil {
+		t.Fatalf("listing prefetch restore failed: %v", err)
+	}
+	rec0 := svc.vm.byID["view-0"]
+	rec1 := svc.vm.byID["view-1"]
+	rec2 := svc.vm.byID["view-2"]
+	rec3 := svc.vm.byID["view-3"]
+	rec4 := svc.vm.byID["view-4"]
+	if rec0 == nil || rec0.Dir == nil || len(rec0.Dir.Entries) != 3 ||
+		rec0.Title != "Dir alpha" || rec0.Dir.Cursor != 1 || rec0.Dir.Sort != "name-asc" {
+		t.Fatalf("view-0 restored listing mismatch: %+v", rec0)
+	}
+	if rec1 == nil || rec1.Dir == nil || len(rec1.Dir.Entries) != 3 ||
+		!rec1.Dir.ShowHidden || rec1.Dir.Filter != "beta" || rec1.Title != "Dir alpha" {
+		t.Fatalf("view-1 restored listing mismatch: %+v", rec1)
+	}
+	_, listing1 := buildDirSurface(rec1.Dir)
+	if len(listing1.Entries) != 1 || listing1.Entries[0].Name != "beta.txt" {
+		t.Fatalf("view-1 filtered rows mismatch: %+v", listing1.Entries)
+	}
+	if rec2 == nil || rec2.Dir == nil || len(rec2.Dir.Entries) != 1 ||
+		rec2.Dir.Entries[0].Name != "one.txt" || rec2.Title != "Dir beta" {
+		t.Fatalf("view-2 restored listing mismatch: %+v", rec2)
+	}
+	if rec3 == nil || rec3.Dir == nil || rec3.Dir.Entries == nil ||
+		len(rec3.Dir.Entries) != 0 || rec3.Dir.Cursor != 0 || rec3.Title != "Dir missing" {
+		t.Fatalf("view-3 missing-dir listing mismatch: %+v", rec3)
+	}
+	if rec4 == nil || rec4.Dir == nil || len(rec4.Dir.Entries) != 3 ||
+		rec4.Dir.Cursor != 1 || rec4.Dir.Sort != "name-desc" {
+		t.Fatalf("view-4 duplicate-path listing mismatch: %+v", rec4)
+	}
+	if &rec0.Dir.Entries[0] == &rec1.Dir.Entries[0] || &rec0.Dir.Entries[0] == &rec4.Dir.Entries[0] {
+		t.Fatal("restored duplicate-path listings share mutable entries backing array")
+	}
+	wantHeader := svc.dirHeaderAbsPath("alpha")
+	if wantHeader == "" || rec0.Dir.headerAbs != wantHeader ||
+		rec1.Dir.headerAbs != wantHeader || rec4.Dir.headerAbs != wantHeader {
+		t.Fatalf("shared headerAbs mismatch: want=%q got=%q/%q/%q",
+			wantHeader, rec0.Dir.headerAbs, rec1.Dir.headerAbs, rec4.Dir.headerAbs)
+	}
+	if svc.vm.byID["view-5"] != nil || svc.restoreSalvage.ViewsSkipped != 1 {
+		t.Fatalf("invalid listing path not skipped deterministically: salvage=%+v", svc.restoreSalvage)
+	}
+}
+
+func TestRestoreListingPrefetchProfileRootsRelativePaths(t *testing.T) {
+	base := t.TempDir()
+	work := filepath.Join(base, "work")
+	sibling := filepath.Join(base, "sibling")
+	if err := os.MkdirAll(work, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(sibling, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "base.txt"), []byte("b"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sibling, "note.txt"), []byte("n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	const contextID = "ctx-restore-listing-profile-prefetch"
+	views := []restoreView{
+		{ID: "view-0", Kind: "listing", Surface: "dir", Title: "stale",
+			Listing: &restoreListing{Path: "..", Cursor: 0, Sort: "name-asc", Revision: 1, WorktreeID: "workspace-0"}},
+		{ID: "view-1", Kind: "listing", Surface: "dir", Title: "stale",
+			Listing: &restoreListing{Path: "..", Cursor: 0, Sort: "time-desc", Revision: 2, WorktreeID: "workspace-0"}},
+		{ID: "view-2", Kind: "listing", Surface: "dir", Title: "stale",
+			Listing: &restoreListing{Path: "../sibling", Cursor: 0, Sort: "name-asc", Revision: 1, WorktreeID: "workspace-0"}},
+	}
+	rf := restoreFile{
+		Schema: restoreSchemaName, Version: restoreSchemaVersion,
+		ContextID: contextID, Seq: 1, Size: restoreSize{Cols: 100, Rows: 30},
+		Workspace: restoreWorkspace{ID: "workspace-0", Kind: "workspace", Root: "."},
+		Worktree:  restoreWorkspace{ID: "workspace-0", Kind: "worktree", Root: "."},
+		Buffers:   []restoreBuffer{}, Views: views,
+		Layout: restoreLayout{
+			ActivePane: "pane-0", Focus: "view-0",
+			Root: &restoreLayoutNode{Kind: "pane", ID: "pane-0", View: "view-0", History: []string{"view-0"}, HistoryIndex: 0},
+		},
+		Ring: []string{"view-0"},
+		Domain: restoreDomain{
+			Context:   domainContext{ID: contextID, Workspace: "workspace-0", Worktree: "workspace-0"},
+			Workspace: domainWorkspace{ID: "workspace-0", Kind: "workspace", Root: "."},
+			Worktree:  domainWorkspace{ID: "workspace-0", Kind: "worktree", Root: "."},
+		},
+	}
+	data, err := json.Marshal(rf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &ProfileConfig{Roots: []string{base}}
+	svc, _ := newRestoreAuditService(t, work, "command", contextID, "", cfg)
+	if err := svc.loadRestoreBytes(data); err != nil {
+		t.Fatalf("profile listing prefetch restore failed: %v", err)
+	}
+	rec0 := svc.vm.byID["view-0"]
+	rec1 := svc.vm.byID["view-1"]
+	rec2 := svc.vm.byID["view-2"]
+	if rec0 == nil || rec0.Dir == nil || rec0.Dir.Path != ".." ||
+		rec0.Title != "Dir .." || len(rec0.Dir.Entries) != 3 {
+		t.Fatalf("profile view-0 restored listing mismatch: %+v", rec0)
+	}
+	names := map[string]bool{}
+	for _, e := range rec0.Dir.Entries {
+		names[e.Name] = true
+	}
+	for _, want := range []string{"work", "sibling", "base.txt"} {
+		if !names[want] {
+			t.Fatalf("profile listing missing entry %q: %+v", want, rec0.Dir.Entries)
+		}
+	}
+	if rec1 == nil || rec1.Dir == nil || len(rec1.Dir.Entries) != 3 ||
+		&rec0.Dir.Entries[0] == &rec1.Dir.Entries[0] {
+		t.Fatalf("profile duplicate-path listing mismatch: %+v", rec1)
+	}
+	if rec2 == nil || rec2.Dir == nil || rec2.Dir.Path != "../sibling" ||
+		len(rec2.Dir.Entries) != 1 || rec2.Dir.Entries[0].Name != "note.txt" {
+		t.Fatalf("profile relative sibling listing mismatch: %+v", rec2)
+	}
+	if svc.restoreSalvage.ViewsSkipped != 0 {
+		t.Fatalf("profile listing unexpectedly skipped: %+v", svc.restoreSalvage)
+	}
+}

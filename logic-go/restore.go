@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -1908,6 +1909,116 @@ func restoreViewValid(valid map[string]*serviceViewRec, id string) bool {
 	return id != "" && valid[id] != nil
 }
 
+const restoreListingReadMaxWorkers = 8
+
+type restoreListingReadResult struct {
+	entries []dirEntry
+	err     error
+	// shared is true when more than one restored view consumes this path, so
+	// each view receives its own entries slice copy to preserve per-view
+	// ownership semantics while sharing the filesystem read.
+	shared bool
+}
+
+// restoreListingPrefetchPath mirrors the per-view validation performed before
+// the listing case reads directory entries, returning the normalized path only
+// for views that can reach that read. Views rejected earlier are skipped here
+// so speculative prefetch never performs extra filesystem work for them.
+func (s *contextService) restoreListingPrefetchPath(rv restoreView) (string, bool) {
+	if rv.Kind != viewKindListing || rv.Listing == nil {
+		return "", false
+	}
+	if !validRestoreText(rv.Title, 1024) || !validRestoreText(rv.Surface, 128) {
+		return "", false
+	}
+	if rv.processesPresent || rv.Markdown != nil || rv.Compare != nil ||
+		rv.builtinPresent || rv.Interactive {
+		return "", false
+	}
+	if len(rv.Listing.History) > restoreMaxListEntries ||
+		len(rv.Listing.Marks) > restoreMaxListEntries {
+		return "", false
+	}
+	norm, _, _, ok := s.normalizeRestoreListingPathSalvage(rv.Listing.Path)
+	if !ok {
+		return "", false
+	}
+	return norm, true
+}
+
+func (s *contextService) readRestoreListingEntries(norm string) ([]dirEntry, error) {
+	if s.profileRootsActive() {
+		return s.dirReadEntries(norm)
+	}
+	return readDirEntries(s.core.WorkRoot, norm)
+}
+
+// prefetchRestoreListingEntries reads each unique restored Dir path once in
+// parallel before the deterministic per-view apply loop consumes the results.
+// Results are keyed by normalized path and collected under a mutex so apply
+// order, skip/repair semantics and read-error fallback remain identical to
+// per-view serial reads; only the independent filesystem reads overlap.
+func (s *contextService) prefetchRestoreListingEntries(views []restoreView) map[string]restoreListingReadResult {
+	paths := make([]string, 0, 8)
+	seenIDs := make(map[string]bool, len(views))
+	seenPaths := make(map[string]bool)
+	useCount := make(map[string]int)
+	for _, rv := range views {
+		if _, ok := parseViewIDNum(rv.ID); !ok || seenIDs[rv.ID] {
+			continue
+		}
+		seenIDs[rv.ID] = true
+		norm, ok := s.restoreListingPrefetchPath(rv)
+		if !ok {
+			continue
+		}
+		useCount[norm]++
+		if seenPaths[norm] {
+			continue
+		}
+		seenPaths[norm] = true
+		paths = append(paths, norm)
+	}
+	results := make(map[string]restoreListingReadResult, len(paths))
+	if len(paths) == 0 {
+		return results
+	}
+	if len(paths) == 1 {
+		entries, err := s.readRestoreListingEntries(paths[0])
+		results[paths[0]] = restoreListingReadResult{
+			entries: entries, err: err, shared: useCount[paths[0]] > 1,
+		}
+		return results
+	}
+	workers := len(paths)
+	if workers > restoreListingReadMaxWorkers {
+		workers = restoreListingReadMaxWorkers
+	}
+	jobs := make(chan string)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for i := 0; i < workers; i++ {
+		go func() {
+			defer wg.Done()
+			for norm := range jobs {
+				entries, err := s.readRestoreListingEntries(norm)
+				mu.Lock()
+				results[norm] = restoreListingReadResult{
+					entries: entries, err: err, shared: useCount[norm] > 1,
+				}
+				mu.Unlock()
+			}
+		}()
+	}
+	for _, norm := range paths {
+		jobs <- norm
+	}
+	close(jobs)
+	wg.Wait()
+	return results
+}
+
 func restoreFirstValidViewID(vm *viewManager, valid map[string]*serviceViewRec) string {
 	if vm != nil {
 		for _, rec := range vm.views {
@@ -2870,6 +2981,8 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 	seenSessions := make(map[string]bool)
 	seenProcesses := false
 	seenBuiltins := make(map[string]bool)
+	listingReads := s.prefetchRestoreListingEntries(rf.Views)
+	listingHeaderAbs := make(map[string]string, len(listingReads))
 	for _, rv := range rf.Views {
 		n, ok := parseViewIDNum(rv.ID)
 		if !ok {
@@ -3302,14 +3415,21 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 				repairViewField("listing_filter_default")
 			}
 			var entries []dirEntry
-			var derr error
-			if s.profileRootsActive() {
-				entries, derr = s.dirReadEntries(norm)
+			if res, ok := listingReads[norm]; ok {
+				if res.err != nil {
+					entries = []dirEntry{}
+				} else if res.shared {
+					entries = make([]dirEntry, len(res.entries))
+					copy(entries, res.entries)
+				} else {
+					entries = res.entries
+				}
 			} else {
-				entries, derr = readDirEntries(s.core.WorkRoot, norm)
-			}
-			if derr != nil {
-				entries = []dirEntry{}
+				var derr error
+				entries, derr = s.readRestoreListingEntries(norm)
+				if derr != nil {
+					entries = []dirEntry{}
+				}
 			}
 			rev := rl.Revision
 			if rev < 1 {
@@ -3331,8 +3451,13 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 			// Listing titles are canonical derived titles; a stale title may
 			// carry an old absolute path and must never be persisted again.
 			rec.Title = dirViewTitle(norm)
+			headerAbs, headerCached := listingHeaderAbs[norm]
+			if !headerCached {
+				headerAbs = s.dirHeaderAbsPath(norm)
+				listingHeaderAbs[norm] = headerAbs
+			}
 			d := &dirViewState{
-				Path: norm, headerAbs: s.dirHeaderAbsPath(norm),
+				Path: norm, headerAbs: headerAbs,
 				Entries: entries, Sort: sortMode, Filter: filter,
 				ShowHidden: rl.ShowHidden, ShowBackups: rl.ShowBackups,
 				Marks: marks, History: history,
