@@ -92,6 +92,18 @@ trap cleanup EXIT
   echo 'code-sessions status'
   echo 'key Space'
   echo 'code-sessions status'
+  echo 'key End'
+  echo 'code-sessions status'
+  echo 'key Up'
+  echo 'code-sessions status'
+  echo 'key Space'
+  echo 'code-sessions status'
+  echo 'key Home'
+  echo 'code-sessions status'
+  echo 'key Down'
+  echo 'code-sessions status'
+  echo 'key Backspace'
+  echo 'code-sessions status'
   echo 'code-sessions close'
   i=1
   while [ "$i" -le 14 ]; do
@@ -101,6 +113,18 @@ trap cleanup EXIT
   echo 'buffers open'
   echo 'buffers status'
   echo 'key Space'
+  echo 'buffers status'
+  echo 'key End'
+  echo 'buffers status'
+  echo 'key Up'
+  echo 'buffers status'
+  echo 'key Space'
+  echo 'buffers status'
+  echo 'key Home'
+  echo 'buffers status'
+  echo 'key Down'
+  echo 'buffers status'
+  echo 'key Backspace'
   echo 'buffers status'
 } >"$S_DIR/probe.txt"
 
@@ -127,8 +151,8 @@ const fields = l => Object.fromEntries(
   [...l.matchAll(/ (\w+)=("[^"]*"|[^ ]+)/g)].map(m => [m[1], m[2].replace(/^"|"$/g, '')]))
 
 const csStatus = lines.filter(l => l.startsWith('info code_sessions_status ')).map(fields)
-if (csStatus.length < 2)
-  fail('code_sessions status missing: ' + JSON.stringify(csStatus))
+if (csStatus.length !== 8)
+  fail('code_sessions status count unexpected: ' + JSON.stringify(csStatus))
 const csBefore = csStatus[0], csAfter = csStatus[1]
 if (csBefore.selection !== '0' || csBefore.scroll !== '0' ||
     Number(csBefore.total) < 24)
@@ -137,14 +161,35 @@ if (!(Number(csAfter.scroll) > 0) ||
     Number(csAfter.selection) !== Number(csAfter.scroll))
   fail('code_sessions Space did not page viewport/keep point visible: ' +
        JSON.stringify(csAfter))
+{
+  const last = Number(csBefore.total) - 1
+  const end = csStatus[2], up = csStatus[3], edgeDown = csStatus[4]
+  const home = csStatus[5], down = csStatus[6], edgeUp = csStatus[7]
+  if (Number(end.selection) !== last || !(Number(end.scroll) > 0))
+    fail('code_sessions End not on last page: ' + JSON.stringify(end))
+  if (Number(up.selection) !== last - 1 ||
+      Number(up.scroll) !== Number(end.scroll))
+    fail('code_sessions Up left last page unexpectedly: ' + JSON.stringify(up))
+  if (Number(edgeDown.selection) !== last ||
+      Number(edgeDown.scroll) !== Number(up.scroll))
+    fail('code_sessions Space on last page did not select last row: ' +
+         JSON.stringify(edgeDown))
+  if (home.selection !== '0' || home.scroll !== '0')
+    fail('code_sessions Home not first page: ' + JSON.stringify(home))
+  if (down.selection !== '1' || down.scroll !== '0')
+    fail('code_sessions Down on first page moved unexpectedly: ' + JSON.stringify(down))
+  if (edgeUp.selection !== '0' || edgeUp.scroll !== '0')
+    fail('code_sessions Backspace on first page did not select first row: ' +
+         JSON.stringify(edgeUp))
+}
 if (!lines.some(l => /^info code_sessions_select .* action=page-down source=key$/.test(l)))
   fail('code_sessions page-down selection log missing')
 if (!lines.some(l => /^info code_sessions_scroll .*moved=1 source=key$/.test(l)))
   fail('code_sessions page scroll moved log missing')
 
 const bufStatus = lines.filter(l => l.startsWith('info buffers_status ')).map(fields)
-if (bufStatus.length < 2)
-  fail('buffers status missing: ' + JSON.stringify(bufStatus))
+if (bufStatus.length !== 8)
+  fail('buffers status count unexpected: ' + JSON.stringify(bufStatus))
 const bufBefore = bufStatus[0], bufAfter = bufStatus[1]
 if (bufBefore.selection !== '0' || bufBefore.scroll !== '0' ||
     Number(bufBefore.total) <= Number(bufBefore.rows))
@@ -153,11 +198,32 @@ if (!(Number(bufAfter.scroll) > 0) ||
     Number(bufAfter.selection) !== Number(bufAfter.scroll))
   fail('buffers Space did not page viewport/keep point visible: ' +
        JSON.stringify(bufAfter))
+{
+  const last = Number(bufBefore.total) - 1
+  const end = bufStatus[2], up = bufStatus[3], edgeDown = bufStatus[4]
+  const home = bufStatus[5], down = bufStatus[6], edgeUp = bufStatus[7]
+  if (Number(end.selection) !== last || !(Number(end.scroll) > 0))
+    fail('buffers End not on last page: ' + JSON.stringify(end))
+  if (Number(up.selection) !== last - 1 ||
+      Number(up.scroll) !== Number(end.scroll))
+    fail('buffers Up left last page unexpectedly: ' + JSON.stringify(up))
+  if (Number(edgeDown.selection) !== last ||
+      Number(edgeDown.scroll) !== Number(up.scroll))
+    fail('buffers Space on last page did not select last row: ' +
+         JSON.stringify(edgeDown))
+  if (home.selection !== '0' || home.scroll !== '0')
+    fail('buffers Home not first page: ' + JSON.stringify(home))
+  if (down.selection !== '1' || down.scroll !== '0')
+    fail('buffers Down on first page moved unexpectedly: ' + JSON.stringify(down))
+  if (edgeUp.selection !== '0' || edgeUp.scroll !== '0')
+    fail('buffers Backspace on first page did not select first row: ' +
+         JSON.stringify(edgeUp))
+}
 if (!lines.some(l => /^info buffers_select .* action=page-down source=key$/.test(l)))
   fail('buffers page-down selection log missing')
 if (!lines.some(l => /^info buffers_scroll .*moved=1 source=key$/.test(l)))
   fail('buffers page scroll moved log missing')
-console.log('  Code Sessions/Buffers Space page scroll PASS')
+console.log('  Code Sessions/Buffers Space page scroll + edge rows PASS')
 NODE
 
 if ! [ -s "$S_DIR/probe.ppm" ]; then

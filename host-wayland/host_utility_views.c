@@ -2583,8 +2583,31 @@ int host_cuts_view_scroll_by(Host *h, int delta, const char *source) {
   return scroll != before;
 }
 
-int host_cuts_view_page_key(Host *h, const char *seq, const char *source) {
+static void cuts_view_page(Host *h, int dir, const char *source) {
+  HostCutsView *c;
+  int count = 0;
+  int sel = -1;
+  int scroll = 0;
+  int rows = 1;
   int body;
+  int before;
+
+  if (!h || !h->cuts_view.active || dir == 0)
+    return;
+  c = &h->cuts_view;
+  cuts_clamp(h, &count, &sel, &scroll, &rows);
+  body = cuts_body_rows(h);
+  if (body < 1)
+    body = 1;
+  before = c->scroll;
+  host_cuts_view_scroll_by(h, dir > 0 ? body : -body,
+                           source ? source : "key");
+  if (c->scroll == before && count > 0)
+    (void)host_cuts_view_select(h, dir > 0 ? count - 1 : 0,
+                                source ? source : "key");
+}
+
+int host_cuts_view_page_key(Host *h, const char *seq, const char *source) {
   int dir;
 
   if (!h || !h->cuts_view.active || !seq || !seq[0])
@@ -2594,11 +2617,7 @@ int host_cuts_view_page_key(Host *h, const char *seq, const char *source) {
   dir = host_display_page_key_dir(seq);
   if (dir == 0)
     return 0;
-  body = cuts_body_rows(h);
-  if (body < 1)
-    body = 1;
-  host_cuts_view_scroll_by(h, dir > 0 ? body : -body,
-                           source ? source : "key");
+  cuts_view_page(h, dir, source ? source : "key");
   return 1;
 }
 
@@ -2951,13 +2970,7 @@ int host_cuts_view_script(Host *h, char *rest) {
     (void)cuts_move_selection(h, -1, "script");
   else if (strcmp(action, "page-down") == 0 ||
            strcmp(action, "page-up") == 0) {
-    int body = cuts_body_rows(h);
-
-    if (body < 1)
-      body = 1;
-    host_cuts_view_scroll_by(h, strcmp(action, "page-down") == 0 ? body
-                                                                 : -body,
-                             "script");
+    cuts_view_page(h, strcmp(action, "page-down") == 0 ? 1 : -1, "script");
   }
   else if (strcmp(action, "top") == 0 || strcmp(action, "home") == 0) {
     h->cuts_view.scroll = 0;

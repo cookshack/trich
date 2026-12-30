@@ -1044,12 +1044,14 @@ Short transcripts still float the prompt directly under the content.
 
 - Selection-list page keys (Space/Page_Down/C-v and Backspace/Page_Up/A-v) in
   Buffers, Code Sessions, Attention, Options, Search results, Compare, Docker
-  containers, Code model/agent pickers, and workspace-symbol/references
+  containers, Cuts, Code model/agent pickers, and workspace-symbol/references
   overlays now page the visible window by a page (one-line overlap for fixed
   row lists) and clamp the point/selection into the new viewport, instead of
-  only moving point by page-1 rows within the old page. When the whole list fits
-  one screen, page keys leave the point unchanged. Coverage:
-  `host-wayland/tests/255-list-page-scroll.sh` plus updated existing list tests.
+  only moving point by page-1 rows within the old page. When already on the
+  last page, page-down selects the last row; when already on the first page,
+  page-up selects the first row (so a one-screen list jumps to its boundary).
+  Coverage: `host-wayland/tests/255-list-page-scroll.sh` plus updated existing
+  list tests.
 
 ## Code/editor scroll responsiveness under live Code streams (2026-12-30)
 

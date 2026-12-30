@@ -1809,15 +1809,20 @@ static void host_search_page_by(Host *h, int dir, const char *source) {
       want = max_scroll;
     h->search.scroll_top = (int)want;
   }
-  sel = h->search.selection;
-  if (sel < h->search.scroll_top)
-    sel = h->search.scroll_top;
-  if (sel >= h->search.scroll_top + body)
-    sel = h->search.scroll_top + body - 1;
-  if (sel < 0)
-    sel = 0;
-  if (sel >= count)
-    sel = count - 1;
+  if (h->search.scroll_top == before) {
+    sel = dir > 0 ? count - 1 : 0;
+  }
+  else {
+    sel = h->search.selection;
+    if (sel < h->search.scroll_top)
+      sel = h->search.scroll_top;
+    if (sel >= h->search.scroll_top + body)
+      sel = h->search.scroll_top + body - 1;
+    if (sel < 0)
+      sel = 0;
+    if (sel >= count)
+      sel = count - 1;
+  }
   h->search.selection = sel;
   host_search_ensure_visible(h);
   if (h->svc && host_search_active(h) && h->search.scroll_top != before)
@@ -2254,21 +2259,29 @@ void host_workspace_symbol_move(Host *h, int delta, int page,
     int rows = host_symbol_overlay_rows(h, 2);
     int step = rows > 1 ? rows - 1 : 1;
     int max_scroll = count > rows ? count - rows : 0;
-    int scroll = h->wsym.scroll_top;
+    int before = h->wsym.scroll_top;
+    int scroll = before;
 
     if (scroll < 0)
       scroll = 0;
     if (scroll > max_scroll)
       scroll = max_scroll;
+    if (scroll != before)
+      before = scroll;
     scroll += page == 2 ? step : -step;
     if (scroll < 0)
       scroll = 0;
     if (scroll > max_scroll)
       scroll = max_scroll;
-    if (sel < scroll)
-      sel = scroll;
-    if (sel >= scroll + rows)
-      sel = scroll + rows - 1;
+    if (scroll == before) {
+      sel = page == 2 ? count - 1 : 0;
+    }
+    else {
+      if (sel < scroll)
+        sel = scroll;
+      if (sel >= scroll + rows)
+        sel = scroll + rows - 1;
+    }
     h->wsym.scroll_top = scroll;
   }
   else
@@ -2628,21 +2641,29 @@ void host_references_move(Host *h, int delta, int page, const char *source) {
     int rows = host_symbol_overlay_rows(h, 1);
     int step = rows > 1 ? rows - 1 : 1;
     int max_scroll = count > rows ? count - rows : 0;
-    int scroll = h->refs.scroll_top;
+    int before = h->refs.scroll_top;
+    int scroll = before;
 
     if (scroll < 0)
       scroll = 0;
     if (scroll > max_scroll)
       scroll = max_scroll;
+    if (scroll != before)
+      before = scroll;
     scroll += page == 2 ? step : -step;
     if (scroll < 0)
       scroll = 0;
     if (scroll > max_scroll)
       scroll = max_scroll;
-    if (sel < scroll)
-      sel = scroll;
-    if (sel >= scroll + rows)
-      sel = scroll + rows - 1;
+    if (scroll == before) {
+      sel = page == 2 ? count - 1 : 0;
+    }
+    else {
+      if (sel < scroll)
+        sel = scroll;
+      if (sel >= scroll + rows)
+        sel = scroll + rows - 1;
+    }
     h->refs.scroll_top = scroll;
   }
   else
@@ -7048,15 +7069,20 @@ static void host_options_page(Host *h, int dir, const char *source) {
       want = max_scroll;
     h->options.scroll = (int)want;
   }
-  sel = h->options.selection;
-  if (sel < h->options.scroll)
-    sel = h->options.scroll;
-  if (sel >= h->options.scroll + body)
-    sel = h->options.scroll + body - 1;
-  if (sel < 0)
-    sel = 0;
-  if (sel >= count)
-    sel = count - 1;
+  if (h->options.scroll == before) {
+    sel = dir > 0 ? count - 1 : 0;
+  }
+  else {
+    sel = h->options.selection;
+    if (sel < h->options.scroll)
+      sel = h->options.scroll;
+    if (sel >= h->options.scroll + body)
+      sel = h->options.scroll + body - 1;
+    if (sel < 0)
+      sel = 0;
+    if (sel >= count)
+      sel = count - 1;
+  }
   host_options_select_index(h, sel, dir > 0 ? "page-down" : "page-up",
                             source ? source : "key");
   if (h->svc && h->options.scroll != before)
@@ -10990,17 +11016,32 @@ int host_buffers_activate_index(Host *h, int index,
 
 
 static void host_buffers_page(Host *h, int dir, const char *source) {
+  HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+  int count;
+  int total = 0;
+  int truncated = 0;
   int body;
   int step;
+  int before;
 
   if (!host_buffers_active(h) || dir == 0)
     return;
+  count = host_buffers_collect(h, rows, HOST_BUFFERS_MAX_ROWS, &total,
+                               &truncated);
+  if (count <= 0) {
+    host_buffers_select_index(h, 0, dir > 0 ? "page-down" : "page-up",
+                              source ? source : "key");
+    return;
+  }
   body = host_buffers_body_rows(h);
   if (body < 1)
     body = 1;
   step = body > 1 ? body - 1 : 1;
+  before = h->buflist.scroll;
   (void)host_buffers_scroll_by(h, dir > 0 ? step : -step,
                                source ? source : "key");
+  if (h->buflist.scroll == before)
+    h->buflist.selection = dir > 0 ? count - 1 : 0;
   host_buffers_select_index(h, h->buflist.selection,
                             dir > 0 ? "page-down" : "page-up",
                             source ? source : "key");
@@ -12059,8 +12100,11 @@ int host_attention_scroll_by(Host *h, int delta, const char *source) {
 }
 
 static void host_attention_page(Host *h, int dir, const char *source) {
+  const ServiceView *v;
+  int count = 0;
   int body;
   int step;
+  int before;
 
   if (!host_attention_active(h) || dir == 0)
     return;
@@ -12068,8 +12112,15 @@ static void host_attention_page(Host *h, int dir, const char *source) {
   if (body < 1)
     body = 1;
   step = body > 1 ? body - 1 : 1;
+  before = h->attention.scroll;
   (void)host_attention_scroll_by(h, dir > 0 ? step : -step,
                                  source ? source : "key");
+  if (h->attention.scroll == before) {
+    v = h->svc ? service_client_view(h->svc) : NULL;
+    count = v ? v->n_attention : 0;
+    if (count > 0)
+      h->attention.selection = dir > 0 ? count - 1 : 0;
+  }
   host_attention_select_index(h, h->attention.selection,
                               dir > 0 ? "page-down" : "page-up",
                               source ? source : "key");
@@ -13317,17 +13368,32 @@ int host_code_sessions_scroll_by(Host *h, int delta, const char *source) {
 
 static void host_code_sessions_page(Host *h, int dir,
                                      const char *source) {
+  HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+  int count;
+  int total = 0;
+  int truncated = 0;
   int body;
   int step;
+  int before;
 
   if (!host_code_sessions_active(h) || dir == 0)
     return;
+  count = host_code_sessions_collect(h, rows, HOST_CODE_SESSIONS_MAX_ROWS,
+                                     &total, &truncated);
+  if (count <= 0) {
+    (void)host_code_sessions_select_index(
+        h, 0, dir > 0 ? "page-down" : "page-up", source ? source : "key");
+    return;
+  }
   body = host_code_sessions_body_rows(h);
   if (body < 1)
     body = 1;
   step = body > 1 ? body - 1 : 1;
+  before = h->code_sessions.scroll;
   (void)host_code_sessions_scroll_by(h, dir > 0 ? step : -step,
                                      source ? source : "key");
+  if (h->code_sessions.scroll == before)
+    h->code_sessions.selection = dir > 0 ? count - 1 : 0;
   (void)host_code_sessions_select_index(
       h, h->code_sessions.selection, dir > 0 ? "page-down" : "page-up",
       source ? source : "key");

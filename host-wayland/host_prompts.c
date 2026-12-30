@@ -10062,7 +10062,8 @@ static void host_code_picker_page(Host *h, int dir) {
   int rows = host_code_picker_rows(h);
   int step;
   int max_scroll;
-  int before_scroll = h->code_picker_scroll;
+  int old_scroll = h->code_picker_scroll;
+  int before_scroll = old_scroll;
   int before_sel = h->code_picker_selection;
   int scroll;
   int sel;
@@ -10073,30 +10074,34 @@ static void host_code_picker_page(Host *h, int dir) {
     rows = 1;
   step = rows > 1 ? rows - 1 : 1;
   max_scroll = count > rows ? count - rows : 0;
-  scroll = before_scroll;
-  if (scroll < 0)
-    scroll = 0;
-  if (scroll > max_scroll)
-    scroll = max_scroll;
-  scroll += dir * step;
+  if (before_scroll < 0)
+    before_scroll = 0;
+  if (before_scroll > max_scroll)
+    before_scroll = max_scroll;
+  scroll = before_scroll + dir * step;
   if (scroll < 0)
     scroll = 0;
   if (scroll > max_scroll)
     scroll = max_scroll;
   h->code_picker_scroll = scroll;
-  sel = before_sel;
-  if (sel < scroll)
-    sel = scroll;
-  if (sel >= scroll + rows)
-    sel = scroll + rows - 1;
-  if (sel < 0)
-    sel = 0;
-  if (sel >= count)
-    sel = count - 1;
+  if (scroll == before_scroll) {
+    sel = dir > 0 ? count - 1 : 0;
+  }
+  else {
+    sel = before_sel;
+    if (sel < scroll)
+      sel = scroll;
+    if (sel >= scroll + rows)
+      sel = scroll + rows - 1;
+    if (sel < 0)
+      sel = 0;
+    if (sel >= count)
+      sel = count - 1;
+  }
   h->code_picker_selection = sel;
   host_code_picker_ensure_visible(h);
   if (h->code_picker_selection != before_sel ||
-      h->code_picker_scroll != before_scroll)
+      h->code_picker_scroll != old_scroll)
     host_prompt_log(h, "edit");
   h->redraw_needed = 1;
 }

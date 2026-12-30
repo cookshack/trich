@@ -2077,29 +2077,34 @@ static void docker_page_containers(Host *h, int dir, const char *source) {
   int rows;
   int data_rows;
   int sel;
+  int before;
   const char *src = source ? source : "key";
 
   if (dir == 0)
     return;
-  if (h->docker.n_rows <= 0) {
-    (void)host_docker_scroll_by(h, dir * docker_page_rows(h), src);
-    return;
-  }
+  before = h->docker.scroll;
   (void)host_docker_scroll_by(h, dir * docker_page_rows(h), src);
-  rows = host_pane_content_rows(
-      h, h->svc ? service_active_pane(service_client_view(h->svc)) : NULL);
-  if (rows < 1)
-    rows = h->vis_rows > 1 ? h->vis_rows - 1 : 1;
-  data_rows = rows > 1 ? rows - 1 : 1;
-  sel = h->docker.selection;
-  if (sel < h->docker.scroll)
-    sel = h->docker.scroll;
-  if (sel >= h->docker.scroll + data_rows)
-    sel = h->docker.scroll + data_rows - 1;
-  if (sel < 0)
-    sel = 0;
-  if (sel >= h->docker.n_rows)
-    sel = h->docker.n_rows - 1;
+  if (h->docker.n_rows <= 0)
+    return;
+  if (h->docker.scroll == before) {
+    sel = dir > 0 ? h->docker.n_rows - 1 : 0;
+  }
+  else {
+    rows = host_pane_content_rows(
+        h, h->svc ? service_active_pane(service_client_view(h->svc)) : NULL);
+    if (rows < 1)
+      rows = h->vis_rows > 1 ? h->vis_rows - 1 : 1;
+    data_rows = rows > 1 ? rows - 1 : 1;
+    sel = h->docker.selection;
+    if (sel < h->docker.scroll)
+      sel = h->docker.scroll;
+    if (sel >= h->docker.scroll + data_rows)
+      sel = h->docker.scroll + data_rows - 1;
+    if (sel < 0)
+      sel = 0;
+    if (sel >= h->docker.n_rows)
+      sel = h->docker.n_rows - 1;
+  }
   docker_update_selection(h, sel, src);
 }
 

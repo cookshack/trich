@@ -144,15 +144,20 @@ static void host_compare_page(Host *h, const ServiceViewEntry *e, int dir,
     target = 0;
   if (target > max_top)
     target = max_top;
-  cursor = h->compare.cursor_line;
-  if (cursor < target)
-    cursor = target;
-  if (cursor >= target + rows)
-    cursor = target + rows - 1;
-  if (cursor < 0)
-    cursor = 0;
-  if (cursor >= total)
-    cursor = total - 1;
+  if (target == top) {
+    cursor = dir > 0 ? total - 1 : 0;
+  }
+  else {
+    cursor = h->compare.cursor_line;
+    if (cursor < target)
+      cursor = target;
+    if (cursor >= target + rows)
+      cursor = target + rows - 1;
+    if (cursor < 0)
+      cursor = 0;
+    if (cursor >= total)
+      cursor = total - 1;
+  }
   h->compare.cursor_line = cursor;
   host_compare_log_cursor(h, e, dir > 0 ? "page-down" : "page-up",
                           source ? source : "key");
