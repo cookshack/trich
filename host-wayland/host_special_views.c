@@ -17307,13 +17307,15 @@ enum {
   HOST_DB_LINE_TEXT = 0,
   HOST_DB_LINE_HEADER = 1,
   HOST_DB_LINE_SECTION = 2,
-  HOST_DB_LINE_ROW = 3
+  HOST_DB_LINE_ROW = 3,
+  HOST_DB_LINE_BUFFER = 4
 };
 
-/* Fixed rows through the column header: Key Bindings, blank, Buffer,
- * Surface, Context, Profile, Bindings, blank, KEY/COMMAND/DESCRIPTION.
- * These stay pinned while the bindings body below scrolls. */
-#define HOST_DB_PINNED_ROWS 9
+/* Fixed rows through the column header: Buffer, Surface, Context, Profile,
+ * Bindings, blank, KEY/COMMAND/DESCRIPTION. The pane modeline already carries
+ * the built-in title (Key Bindings), so no duplicate content heading is drawn.
+ * These rows stay pinned while the bindings body below scrolls. */
+#define HOST_DB_PINNED_ROWS 7
 
 static int host_describe_bindings_max_scroll(int n, int rows) {
   int body_lines = n > HOST_DB_PINNED_ROWS ? n - HOST_DB_PINNED_ROWS : 0;
@@ -17382,11 +17384,7 @@ static int host_describe_bindings_build_lines_ex(
   if (cmd_w > 34)
     cmd_w = 34;
   host_describe_bindings_add_line(
-      lines, kinds, max, &n, HOST_DB_LINE_TEXT, "%s", "Key Bindings");
-  host_describe_bindings_add_line(
-      lines, kinds, max, &n, HOST_DB_LINE_TEXT, "%s", "");
-  host_describe_bindings_add_line(
-      lines, kinds, max, &n, HOST_DB_LINE_TEXT, "Buffer: %s",
+      lines, kinds, max, &n, HOST_DB_LINE_BUFFER, "Buffer: %s",
       h->dbind.buffer_name[0] ? h->dbind.buffer_name : "-");
   host_describe_bindings_add_line(
       lines, kinds, max, &n, HOST_DB_LINE_TEXT, "Surface: %s",
@@ -17949,6 +17947,19 @@ static void host_describe_bindings_draw_lines(
     if (kind == HOST_DB_LINE_HEADER && x1 - 2 * s > x0 + 2 * s)
       buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, clip_bottom,
                      pal->status_bg);
+    if (kind == HOST_DB_LINE_BUFFER &&
+        strncmp(lines[idx], "Buffer: ", 8) == 0) {
+      const char *name = lines[idx] + 8;
+      double name_x = (double)(x0 + 4 * s) +
+                      (double)display_width_segment("Buffer: ", 8, NULL) *
+                          (h->cell_w > 0.0 ? h->cell_w : 8.0 * (double)s);
+
+      draw_text_run(h, b, "Buffer: ", 8, (double)(x0 + 4 * s), baseline, x0,
+                    row_y, x1, clip_bottom, pal->text_primary, 0);
+      draw_text_run(h, b, name, strlen(name), name_x, baseline, x0, row_y, x1,
+                    clip_bottom, pal->text_emph, 0);
+      continue;
+    }
     color = (kind == HOST_DB_LINE_HEADER || kind == HOST_DB_LINE_SECTION)
                 ? pal->text_emph
                 : pal->text_primary;

@@ -21,6 +21,17 @@ protocol, restore-schema, or canonical contract changes. Coverage:
 `host-wayland/tests/261-code-prompt-switch.sh`, existing
 `243-prompt-buffer-owned.sh`, prompt/panel tests; details in `DECISIONS.md`.
 
+## Describe Bindings buffer emphasis and duplicate-title cleanup (2026-12-30)
+
+`C-h B` now emphasizes only the buffer name on its `Buffer:` metadata line and
+no longer draws the duplicate `Key Bindings` content heading already shown in
+the pane modeline. The pinned header block shrinks accordingly from 9 to 7
+rows (Buffer/Surface/Context/Profile/Bindings, blank, column header). Added an
+explicit root `AGENTS.md` rule not to repeat built-in titles/headings in
+content, and updated the existing `DECISIONS.md` title/modeline rule after the
+owner flagged the repeat. Coverage:
+`host-wayland/tests/218-describe-bindings.sh`; details in `DECISIONS.md`.
+
 ## Describe Bindings sticky header, body-only scroll (2026-12-30)
 
 `C-h B` now pins the `Key Bindings` title, metadata lines, and styled

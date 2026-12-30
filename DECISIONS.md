@@ -736,11 +736,16 @@ disturbing one-shot `shell-run`/compile/runline/scib output views:
 - Coverage: `logic-go/interactive_shell_test.go`, `logic-go/shell-check.mjs`
   interactive section, `host-wayland/tests/239-shell-interactive.sh`.
 
-## Built-in pane title/modeline rule (owner feedback 2026-12-29)
+## Built-in pane title/modeline rule (owner feedback 2026-12-29, repeated 2026-12-30)
 
 - A built-in/special/buffer view has a single visible title/status source: the
   pane modeline label. Never draw a duplicate title/header row as content row 0
   when the pane modeline is already visible.
+- Owner flagged this again on `C-h B` (2026-12-30): its duplicate `Key Bindings`
+  content heading was removed; only body metadata (with the buffer name
+  emphasized on the `Buffer:` line) and the column header remain above the
+  scrolling rows. This rule is also recorded in root `AGENTS.md` so new built-in
+  work checks it up front.
 - Move whatever info the content title added into the modeline label, and start
   content at row 0 (footer-only chrome remains at the bottom). This applies to
   all VC view actions/modes: `equal` (worktree/branch), `diff`, `show`,

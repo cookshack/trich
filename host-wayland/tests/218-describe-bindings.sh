@@ -165,7 +165,8 @@ function rowIndex(st, key, command, desc) {
 // 1-9: C-h B on editable a.txt shows editable + global bindings, read-only.
 one(step(3).opens, /^info describe_bindings_open ok=1 active=1 pane=pane-[0-9]+ surface=editable buffer="a\.txt" lines=[0-9]+ scroll=0 rows=[0-9]+ refreshed=0 source=key$/, 'editable open')
 one(step(4).statuses, /^info describe_bindings_status active=1 pane=pane-[0-9]+ surface=editable buffer="a\.txt" bindings=[0-9]+ lines=[0-9]+ scroll=0 rows=[0-9]+ source=script$/, 'editable status')
-hasLine(step(3), /text="Key Bindings"/, 'heading')
+noLine(step(3), /text="Key Bindings"/, 'duplicate content heading')
+hasLine(step(3), /text="Buffer: a\.txt"/, 'buffer field')
 hasLine(step(3), /text="Surface: editable"/, 'surface field')
 hasLine(step(3), /text="Context: service"/, 'context field')
 hasLine(step(3), /text="Profile: NativeProfile"/, 'profile field')
@@ -317,7 +318,7 @@ const modeline = lines.find(l => /^info host_modeline surface=describe-bindin /.
 const mm = modeline && modeline.match(/ row_y=(\d+) row_h=(\d+) /)
 if (!mm) fail('describe-bindings modeline geometry missing')
 const contentY0 = +mm[1] + +mm[2]
-const pinnedBottom = contentY0 + 9 * lineH
+const pinnedBottom = contentY0 + 7 * lineH
 const a = readPPM(Path.join(process.env.DB_STEPS, 'step-03.ppm'))
 const b = readPPM(Path.join(process.env.DB_STEPS, 'step-05.ppm'))
 if (a.w !== b.w || a.h !== b.h) fail('step PPM size mismatch')

@@ -15,6 +15,11 @@ For agents working in the Trich repository.
   tooling for this project belongs in this repository.
 - Keep changes tied to the accepted scenario/ledger row. No broad scaffolds or
   speculative modules without an accepted scenario and ledger row.
+- **Never draw a duplicate built-in title/heading.** A built-in/special view's
+  title already lives in the pane modeline; do not repeat it as content row 0
+  or a content heading. Put extra info in the modeline label or body metadata.
+  Owner has flagged this repeatedly (see `DECISIONS.md` "Built-in pane
+  title/modeline rule"); check every new/reworked built-in view for it.
 - **Owner direction (2026-12-24, `A-g` key namespace):** the owner uses `A-g`
   extensively in their own init; do not add new default `A-g` bindings. Existing
   core `A-g d`/`A-g e`/`A-g h`/`A-g l` stay; new commands should be unbound by
