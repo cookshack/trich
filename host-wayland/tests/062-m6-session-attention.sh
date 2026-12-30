@@ -1183,7 +1183,10 @@ if [ -z "$empty_ink" ]; then
   echo "test: M6T21E empty attention buffer step ink missing" >&2
   exit 1
 fi
-if [ "$empty_ink" -ge 1000 ]; then
+# Empty attention content stays blank; the pane modeline still carries the
+# Code Overview label/close/dir link (the right dir adds limited ink, far less
+# than any content row).
+if [ "$empty_ink" -ge 4000 ]; then
   echo "test: M6T21E empty attention buffer is not blank (ink=$empty_ink)" >&2
   exit 1
 fi

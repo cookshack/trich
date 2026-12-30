@@ -1746,6 +1746,11 @@ int host_entry_is_code_new(const ServiceViewEntry *e) {
          strcmp(e->builtin_surface, "code-new") == 0;
 }
 
+int host_entry_is_code_overview(const ServiceViewEntry *e) {
+  return e && e->has_builtin && e->builtin_surface &&
+         strcmp(e->builtin_surface, "attention") == 0;
+}
+
 int host_code_thinking_mode_from_name_public(const char *name) {
   if (name && strcmp(name, "full") == 0)
     return 1;

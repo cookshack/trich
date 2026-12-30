@@ -4782,7 +4782,8 @@ void host_modeline_label(const HostModeInfo *mi, const char *name, char *out,
     host_modeline_append_text(out, cap, &used, p, 200);
 }
 
-/* Bounded, control-free, home-shortened editable buffer directory text. */
+/* Bounded, control-free, home-shortened modeline directory text for
+ * editable buffers, Code/Code-new views, and the Code Overview built-in. */
 int host_modeline_dir_text(const Host *h, const ServiceViewEntry *e,
                            char *out, size_t cap) {
   char raw[4096];
@@ -4794,7 +4795,7 @@ int host_modeline_dir_text(const Host *h, const ServiceViewEntry *e,
     return 0;
   out[0] = '\0';
   if (!e || (!host_entry_is_text_editable(e) && !host_entry_is_code(e) &&
-             !host_entry_is_code_new(e)))
+             !host_entry_is_code_new(e) && !host_entry_is_code_overview(e)))
     return 0;
   raw[0] = '\0';
   (void)host_entry_current_dir(h, e, raw, sizeof(raw));
@@ -5161,7 +5162,7 @@ static int host_modeline_dir_abs_for(const Host *h,
   }
   else {
     if (!host_entry_is_text_editable(e) && !host_entry_is_code(e) &&
-        !host_entry_is_code_new(e))
+        !host_entry_is_code_new(e) && !host_entry_is_code_overview(e))
       return 0;
     (void)host_entry_current_dir(h, e, raw, sizeof(raw));
     if (!raw[0])
@@ -5851,6 +5852,7 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
   {
     char busy[64];
     int execute_overlay;
+    int is_overview = 0;
 
     busy[0] = '\0';
     execute_overlay = v && p->id && v->active_pane &&
@@ -5873,8 +5875,13 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
         is_code = 1;
         (void)host_modeline_dir_text(h, ae, dir, sizeof(dir));
       }
+      else if (ae && host_entry_is_code_overview(ae)) {
+        is_overview = 1;
+        (void)host_modeline_dir_text(h, ae, dir, sizeof(dir));
+      }
     }
-    host_modeline_layout_right(h, g, editable, dir[0] ? dir : NULL,
+    host_modeline_layout_right(h, g, editable || is_overview,
+                               dir[0] ? dir : NULL,
                                busy[0] ? busy : NULL);
     if (!execute_overlay && !util_vis && is_code)
       host_modeline_layout_code(h, g, ae);
@@ -6093,7 +6100,7 @@ int host_modeline_dir_segment_path(const Host *h, int pane_index, int seg,
       p = &v->panes[pane_index];
       e = p->view ? service_view_find_entry(v, p->view) : NULL;
       if (!e || (!host_entry_is_text_editable(e) && !host_entry_is_code(e) &&
-                 !host_entry_is_code_new(e)))
+                 !host_entry_is_code_new(e) && !host_entry_is_code_overview(e)))
         return 0;
       (void)host_modeline_dir_text(h, e, disp, sizeof(disp));
       if (!disp[0] ||
@@ -6190,7 +6197,7 @@ int host_modeline_dir_click_request(Host *h, int pane_index, int seg,
       p = &v->panes[pane_index];
       e = p->view ? service_view_find_entry(v, p->view) : NULL;
       if (!e || (!host_entry_is_text_editable(e) && !host_entry_is_code(e) &&
-                 !host_entry_is_code_new(e))) {
+                 !host_entry_is_code_new(e) && !host_entry_is_code_overview(e))) {
         reason = "no_target";
         goto fail;
       }
@@ -19312,7 +19319,8 @@ static void host_log_modeline(Host *h) {
           focused = q->id && v->active_pane &&
                     strcmp(q->id, v->active_pane) == 0;
         }
-        if (ok && !is_dir && !util_vis && qe && qe->editable &&
+        if (ok && !is_dir && !util_vis && qe &&
+            (qe->editable || host_entry_is_code_overview(qe)) &&
             !host_execute_modeline_override(h, focused, NULL, NULL, 0))
           (void)host_modeline_dir_text(h, qe, dirtext, sizeof(dirtext));
         if (ok && !is_dir && mi.valid) {
@@ -21433,7 +21441,8 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
                                             &pml_g);
 
       dirtext[0] = '\0';
-      if (ae && host_entry_is_text_editable(ae))
+      if (ae && (host_entry_is_text_editable(ae) ||
+                 host_entry_is_code_overview(ae)))
         (void)host_modeline_dir_text(h, ae, dirtext, sizeof(dirtext));
 
       pbase = host_visual_hash_i64(pbase, pml_ok);

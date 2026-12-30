@@ -1615,3 +1615,30 @@ Short transcripts still float the prompt directly under the content.
   grouping semantics changes. Coverage: `host-wayland/tests/218-describe-bindings.sh`
   updated for no-indent rows/header, compact header regexes, and 6-row pinned
   header sticky PPM assertion; 231 still passes.
+## Code Overview modeline right directory links (2026-12-30)
+
+- Owner direction: the Code Overview (`attention` builtin) buffer should show
+  its directory on the right side of the pane modeline like other buffers, with
+  the usual home-shortened `~/...` display and each path component clickable.
+- Fix: new `host_entry_is_code_overview` recognizes the `attention` builtin
+  entry. `host_modeline_dir_text` and `host_modeline_dir_abs_for` now accept it
+  (using the view entry's service `current_dir`, bounded/control-free and
+  home-shortened via the existing `host_dir_short_home`), and
+  `host_pane_modeline_geom` right-aligns the dir via the shared
+  `host_modeline_layout_right` tail-fit/segment-span path. The existing
+  per-segment hover "open link"/hand cursor and click -> `open-dir` navigate
+  behavior is enabled by the same target checks in
+  `host_modeline_dir_segment_path` / `host_modeline_dir_click_request`; the
+  special-builtin hover/cursor pre-checks in `host_input.c` now give modeline
+  dir segments priority over the generic "focus pane" hit. `~` and separators
+  remain non-link text.
+- Window-only change: no service, protocol, restore-schema, logic-go, or
+  canonical state changes. The directory shown is the Code Overview view's own
+  `current_dir` from the service snapshot (set from the active view when the
+  builtin is created/restored).
+- Coverage: new `host-wayland/tests/267-code-overview-modeline-dir.sh`
+  (right-side `~/ws/proj` geometry, hover open link + hand cursor, `~`/separator
+  no-op, per-component `open-dir` navigation to Dir, workspace/token checks);
+  `062` empty-attention PPM ink bound updated for the always-present modeline
+  dir link; `102`, `245`, `262`, `264`, `265`, `199-modeline-dir-link` baseline
+  failure confirmed unchanged on main.

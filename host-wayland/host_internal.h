@@ -4750,6 +4750,7 @@ int host_entry_is_dir(const ServiceViewEntry *e);
 int host_entry_is_code(const ServiceViewEntry *e);
 int host_code_entry_model_switchable(const ServiceViewEntry *e);
 int host_entry_is_code_new(const ServiceViewEntry *e);
+int host_entry_is_code_overview(const ServiceViewEntry *e);
 void host_code_new_entry_agent(const Host *h, const ServiceViewEntry *e,
                                char *out, size_t cap);
 int host_code_new_thinking_mode_for_entry(const Host *h,

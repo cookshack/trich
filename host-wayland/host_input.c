@@ -10534,6 +10534,17 @@ static int host_cursor_desired_kind(Host *h) {
   }
   if (h->svc && h->special.active &&
       host_special_pane_at(h, h->pointer_x, h->pointer_y, NULL) != NULL) {
+    {
+      int in_dir = 0;
+      int dir_seg = -1;
+
+      (void)host_modeline_dir_hit_at(h, h->pointer_x, h->pointer_y, NULL,
+                                     &dir_seg, &in_dir);
+      if (dir_seg >= 0)
+        return HOST_CURSOR_KIND_POINTER;
+      if (in_dir)
+        return HOST_CURSOR_KIND_DEFAULT;
+    }
     if (host_modeline_pane_at(h, h->pointer_x, h->pointer_y, NULL))
       return HOST_CURSOR_KIND_POINTER;
     if (host_man_active(h))
@@ -11266,6 +11277,26 @@ int host_hover_command_text(const Host *h, char *text, size_t text_cap,
   }
   if (h->svc && h->special.active &&
       host_special_pane_at((Host *)h, x, y, NULL) != NULL) {
+    {
+      int in_dir = 0;
+      int dir_pane = -1;
+      int dir_seg = -1;
+
+      (void)host_modeline_dir_hit_at((Host *)h, x, y, &dir_pane, &dir_seg,
+                                     &in_dir);
+      if (dir_seg >= 0) {
+        char pathbuf[1024];
+
+        if (host_modeline_dir_segment_path(h, dir_pane, dir_seg, pathbuf,
+                                           sizeof(pathbuf)))
+          return host_hover_set(text, text_cap, log_text, log_cap,
+                                "open link", pathbuf);
+        return host_hover_set(text, text_cap, log_text, log_cap,
+                              "open link", NULL);
+      }
+      if (in_dir)
+        return 0;
+    }
     if (host_modeline_pane_at(h, x, y, NULL))
       return host_hover_set(text, text_cap, log_text, log_cap, "focus pane",
                             NULL);
