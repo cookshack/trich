@@ -1472,8 +1472,9 @@ Short transcripts still float the prompt directly under the content.
   kinds instead of cancelling from built-in open paths (Buffers, Code Sessions,
   Code Overview/Attention, Options, Messages, Describe/About/Test Buf, Man);
   `host_prompt_owner_sync` prunes parked entries whose owner view disappeared,
-  parks the active Code prompt on built-in/focus switches when another owner is
-  targeted, and silently restores the focused view's parked prompt on return.
+  parks the active Code prompt whenever focus moves to a different owner view
+  (so keys/global shortcuts in the focused buffer cannot cancel the background
+  prompt), and silently restores the focused view's parked prompt on return.
   `host_prompt_open` parks a differing active owner's Code prompt before
   opening the new prompt; same-buffer prompt replacement/pickers keep existing
   clearing/return semantics. Explicit Escape/submit/owner-close remove the
@@ -1481,7 +1482,11 @@ Short transcripts still float the prompt directly under the content.
   `window-prompt` bridge. Parked restore skips the fresh `host_prompt open`
   event/log and emits additive `host_prompt_park` (kind/owner/session/cursor/
   len/reason, no text) and `host_prompt_restore` (reason/source=parked, no raw
-  text); text is later visible through normal edit logs.
+  text); text is later visible through normal edit logs. Global table
+  navigation keys `C-o` (pane next/split), `C-x B`/`C-x F` (history), and
+  `A-g o` (Code Overview) keep a focused Code prompt open and let owner sync
+  park/restore across the switch; root service shortcuts and focused `C-h` help
+  chords retain their existing explicit cancel/replace semantics from test 194.
 - `host_prompt_drafts_restore` now falls back to an explicit
   `window-prompt action:list` request when an attach response does not carry
   `window_prompts` (e.g. startup resize/read-only apply response), fixing the

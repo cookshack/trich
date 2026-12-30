@@ -6,11 +6,14 @@ Updated: 2026-12-20 (M7 cockpit follow-through: M7-T1..T17/T19..T21/T23..T25 don
 
 Switching away from a Code buffer that had its Code prompt/steer open (to
 Buffers, Code Sessions, Code Overview/Attention, Options/Describe/About/Test
-Buf, a new Code buffer, or an editable file buffer) now parks that prompt by
-owner view instead of cancelling it; returning to the Code buffer restores the
-same prompt panel with text, cursor, kind, session, and placeholder, with no
-Enter needed. Two Code buffers keep independent prompts, explicit Escape/
-submit/owner-close still clears, and active drafts restore after restart via
+Buf, another Code buffer, or an editable file buffer via focus/open-file) now
+parks that prompt by owner view instead of cancelling it; keys and global
+shortcuts in the focused buffer do not clear it, and returning to the Code
+buffer restores the same prompt panel with text, cursor, kind, session, and
+placeholder, with no Enter needed. `C-o`/history/`A-g o` preserve a focused
+Code prompt across the switch; focused global help chords keep their existing
+cancel/replace behavior. Two Code buffers keep independent prompts, explicit
+Escape/submit/owner-close still clears, and active drafts restore after restart via
 the service `window-prompt` draft bridge (attach falls back to listing drafts
 when the initial view response omits them). Window UI only; no service,
 protocol, restore-schema, or canonical contract changes. Coverage:

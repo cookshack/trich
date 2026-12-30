@@ -1505,16 +1505,19 @@ M5 host cockpit (M5-T3, pure service client):
   buffer/view ID rather than a pane or the whole window: every pane showing that
   buffer renders the same prompt, edits are shared across panes, splitting the
   same Code buffer opens/shows the prompt in both panes, burying/switching back
-  keeps it attached, focusing another pane/buffer leaves it open while that
-  buffer's keys/globals/scroll work normally, and `C-x k` closes the owner
-  buffer together with its prompt; switching away to built-in buffers
+  keeps it attached, and `C-x k` closes the owner buffer together with its
+  prompt; switching focus away to another pane/buffer, built-in buffer
   (Buffers, Code Sessions, Code Overview/Attention, Options, Messages,
-  Describe/About/Test Buf, Man) or opening another buffer's/Code buffer's
-  prompt parks the active Code prompt/steer by owner view (additive
-  `host_prompt_park`, no cancel) and returning silently restores the same
-  kind/text/cursor/session/panel (`host_prompt_restore source=parked`), with
-  independent prompts per Code buffer and explicit Escape/submit/owner-close
-  clearing parked/draft state; ordinary prompts render in the
+  Describe/About/Test Buf, Man) or another Code buffer's prompt parks the
+  active Code prompt/steer by owner view (additive `host_prompt_park`, no
+  cancel; keys/globals/scroll in the focused buffer do not clear it), and
+  returning silently restores the same kind/text/cursor/session/panel
+  (`host_prompt_restore source=parked`), with independent prompts per Code
+  buffer and explicit Escape/submit/owner-close clearing parked/draft state;
+  pane/history/overview keys (`C-o`, `C-x B`/`C-x F`, `A-g o`) preserve a
+  focused Code prompt across the switch instead of cancelling it, while other
+  global commands (including `C-h` help chords) keep their existing focused
+  prompt cancel/replace behavior; ordinary prompts render in the
   top status line with clean visible labels such as `Open directory: ...` —
   no visible `Host prompt [kind]` debug prefix; log-safe `host_status` keeps
   the kind. Inline/nested prompts such as `goto-line` and y/n confirmations

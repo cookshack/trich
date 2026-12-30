@@ -3851,6 +3851,20 @@ static int host_global_key_is_direct(const Host *h, const char *seq) {
   return 0;
 }
 
+static int host_global_table_keeps_code_prompt(const Host *h,
+                                               const char *seq) {
+  if (!h || !h->host_prompt_active || !seq)
+    return 0;
+  if (strcmp(h->host_prompt_kind, "code-prompt") != 0 &&
+      strcmp(h->host_prompt_kind, "code-steer") != 0)
+    return 0;
+  /* Buffer-owned Code prompts survive pane/history/overview navigation; the
+   * owner sync parks them while away and restores them on return. */
+  return strcmp(seq, "C-o") == 0 || strcmp(seq, "C-x B") == 0 ||
+         strcmp(seq, "C-x F") == 0 || strcmp(seq, "A-g o") == 0;
+}
+
+
 static int host_global_key_table_apply(Host *h, const char *seq,
                                        int late) {
   const HostGlobalKeyBinding *b = host_global_key_binding(seq);
@@ -3860,8 +3874,11 @@ static int host_global_key_table_apply(Host *h, const char *seq,
     return 0;
   /* Global table bindings act from prompts too: cancel a non-describe-key
    * prompt before dispatching the command (describe-key capture is handled
-   * before this route). */
-  if (b->flags & HOST_GKEY_CANCEL_PROMPT || h->host_prompt_active)
+   * before this route). Buffer-owned Code prompts keep their open state for
+   * pane/history/overview navigation instead. */
+  if (b->flags & HOST_GKEY_CANCEL_PROMPT ||
+      (h->host_prompt_active &&
+       !host_global_table_keeps_code_prompt(h, seq)))
     host_global_prompt_cancel(h);
   (void)host_execute_named(h, b->command, "key", "run");
   return 1;
@@ -4071,22 +4088,27 @@ static int host_global_key_apply(Host *h, const char *seq) {
     return host_execute_open(h, "");
   }
   if (strcmp(seq, "C-h a") == 0 || strcmp(seq, "C-h C-a") == 0) {
+    host_global_prompt_cancel(h);
     (void)host_about_open(h, "key");
     return 1;
   }
   if (strcmp(seq, "C-h c") == 0) {
+    host_global_prompt_cancel(h);
     (void)host_describe_command_prompt_open(h, "key");
     return 1;
   }
   if (strcmp(seq, "C-h b") == 0) {
+    host_global_prompt_cancel(h);
     (void)host_describe_buffer_open(h, "key");
     return 1;
   }
   if (strcmp(seq, "C-h B") == 0) {
+    host_global_prompt_cancel(h);
     (void)host_describe_bindings_open(h, "key");
     return 1;
   }
   if (strcmp(seq, "C-h s") == 0) {
+    host_global_prompt_cancel(h);
     (void)host_messages_open(h, "key");
     return 1;
   }
@@ -4095,6 +4117,7 @@ static int host_global_key_apply(Host *h, const char *seq) {
       host_key_noop_log(h, seq, "man", "no_service", "key");
       return 1;
     }
+    host_global_prompt_cancel(h);
     (void)host_man_show_or_prompt(h, "key");
     return 1;
   }

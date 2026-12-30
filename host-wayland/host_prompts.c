@@ -6045,9 +6045,8 @@ void host_prompt_owner_sync(Host *h) {
     int has_target = host_prompt_parked_find_index(h, focused) >= 0;
 
     if (host_prompt_is_code_input_kind(h->host_prompt_kind)) {
-      if (focused_builtin || has_target)
-        (void)host_prompt_park(h, focused_builtin ? "builtin_switch"
-                                                  : "focus_switch");
+      (void)host_prompt_park(h, focused_builtin ? "builtin_switch"
+                                                : "focus_switch");
     }
     else if (has_target) {
       host_prompt_clear(h, "cancel");
