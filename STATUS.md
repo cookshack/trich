@@ -53,7 +53,7 @@ remain). Service adds additive `domain.sessions.last_turn` (`ok`/`stopped`,
 set on successful turn completion, cleared on next start/failure); host logs
 add `state=` and search matches state names. Coverage:
 `logic-go/code_last_turn_test.go` and
-`host-wayland/tests/259-code-sessions-status.sh`. The open path also fixes a
+`host-wayland/tests/260-code-sessions-status.sh`. The open path also fixes a
 stale `ServiceViewEntry` use-after-free after selection sync (ASAN-clean
 history/per-dir runs). Details in `DECISIONS.md`.
 

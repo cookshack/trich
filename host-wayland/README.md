@@ -7616,7 +7616,7 @@ and `q` bury plus `Space`/`Backspace`/Page/C-v/A-v page scrolling. `code-session
 toggle-closed/filter/select/next/prev/page-down/page-up/activate/prompt-search/prompt-delete/
 delete/close/bury`) provide deterministic headless coverage in
 `tests/225-code-sessions.sh`, `tests/245-code-sessions-history.sh`,
-`tests/259-code-sessions-status.sh` and `tests/257-code-sessions-per-dir.sh`;
+`tests/260-code-sessions-status.sh` and `tests/257-code-sessions-per-dir.sh`;
 rows are window-local and never stored in restore/canonical state. Each
 per-directory buffer keeps its creation directory for its whole life: focusing
 another pane, a Code buffer in a different directory, or running `A-g a` never

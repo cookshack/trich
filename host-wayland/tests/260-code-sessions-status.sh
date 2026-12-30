@@ -4,7 +4,7 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# 259. Code Sessions browser first-column state glyphs and persisted last-turn
+# 260. Code Sessions browser first-column state glyphs and persisted last-turn
 # state: running, finished turn, question, permission, error, tool error,
 # stopped, and idle states appear in status/select logs and are filterable.
 
@@ -57,7 +57,7 @@ SVC_PID=$!
 i=0
 while [ ! -S "$S_SOCK" ] && [ "$i" -lt 600 ]; do
   if ! kill -0 "$SVC_PID" 2>/dev/null; then
-    echo "test: 259 service exited early" >&2
+    echo "test: 260 service exited early" >&2
     cat "$S_DIR/svc.err" >&2 || true
     exit 1
   fi
@@ -65,7 +65,7 @@ while [ ! -S "$S_SOCK" ] && [ "$i" -lt 600 ]; do
   i=$((i + 1))
 done
 [ -S "$S_SOCK" ] || {
-  echo "test: 259 context socket did not appear" >&2
+  echo "test: 260 context socket did not appear" >&2
   cat "$S_DIR/svc.err" >&2 || true
   exit 1
 }
@@ -117,17 +117,17 @@ TRICH_SECRET_TOKEN="$S_TOKEN_VALUE" XDG_RUNTIME_DIR="$RUNTIME" \
 rc=$?
 set -e
 if [ "$rc" -ne 0 ]; then
-  echo "test: 259 host exited $rc" >&2
+  echo "test: 260 host exited $rc" >&2
   cat "$S_DIR/probe.out" "$S_DIR/probe.err" >&2 || true
   exit 1
 fi
 grep -q '^stage ready ' "$S_DIR/probe.err" || {
-  echo "test: 259 host missing ready stage" >&2
+  echo "test: 260 host missing ready stage" >&2
   cat "$S_DIR/probe.err" >&2 || true
   exit 1
 }
 if grep -q 'script_step .*response_ok=0' "$S_DIR/probe.out"; then
-  echo "test: 259 rejected script action" >&2
+  echo "test: 260 rejected script action" >&2
   grep 'script_step .*response_ok=0' "$S_DIR/probe.out" >&2 || true
   exit 1
 fi
@@ -135,7 +135,7 @@ fi
 node - "$S_DIR/probe.out" <<'NODE'
 const fs = require('fs')
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
-function fail(m) { console.error('test: 259 ' + m); process.exit(1) }
+function fail(m) { console.error('test: 260 ' + m); process.exit(1) }
 const fields = l => Object.fromEntries([...l.matchAll(/ (\w+)=("[^"]*"|[^ ]+)/g)].map(m => [m[1], m[2].replace(/^"|"$/g, '')]))
 const states = lines.filter(l => l.startsWith('info code_sessions_status ')).map(fields)
 const bySelected = new Map(states.map(s => [s.selected, s]))
@@ -167,13 +167,13 @@ console.log('  Code Sessions first-column state glyphs/state filter PASS')
 NODE
 
 if ! [ -s "$S_DIR/probe.ppm" ]; then
-  echo "test: 259 missing PPM" >&2
+  echo "test: 260 missing PPM" >&2
   exit 1
 fi
 for f in "$S_DIR"/*.out "$S_DIR"/*.err; do
   [ -f "$f" ] || continue
   if grep -Fq "$S_TOKEN_VALUE" "$f"; then
-    echo "test: 259 token leaked into $f" >&2
+    echo "test: 260 token leaked into $f" >&2
     exit 1
   fi
 done
