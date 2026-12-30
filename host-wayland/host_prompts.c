@@ -1528,15 +1528,18 @@ static int host_send_session_focus(Host *h, const char *action,
   if (json_escape_string(session_id, esc, sizeof(esc)) != 0)
     return 0;
   id = service_client_next_id(h->svc);
-  /* Most-recent-agent and code-main-tab focus are idempotent switches
-   * computed from the current snapshot; a busy Code session (including a
-   * streaming subagent lane that `m` toggles away from) can publish stream
-   * events that bump service seq before this request lands, and a stale
-   * base_seq would turn A-g a / m into a conflict no-op that leaves the same
-   * buffer focused. Omit base_seq for these actions (all other focus paths
-   * keep conflict checks). */
+  /* Most-recent-agent, code-main-tab, Assist session-row and Code Sessions
+   * browser focus are idempotent switches computed from the current snapshot;
+   * a busy Code session (including a streaming subagent lane that `m` toggles
+   * away from or an Assist click selects) can publish stream events that bump
+   * service seq before this request lands, and a stale base_seq would turn
+   * those switches into a conflict no-op that leaves the same buffer focused.
+   * Omit base_seq for these actions (all other focus paths keep conflict
+   * checks). */
   if (action && (strcmp(action, "most-recent-agent") == 0 ||
-                 strcmp(action, "code-main-tab") == 0))
+                 strcmp(action, "code-main-tab") == 0 ||
+                 strcmp(action, "assist") == 0 ||
+                 strcmp(action, "code-sessions") == 0))
     n = snprintf(line, sizeof(line),
                  "{\"v\":1,\"id\":\"w%d\",\"op\":\"focus\",\"session\":\"%s\","
                  "\"source\":\"window\",\"actor\":\"window\"}",

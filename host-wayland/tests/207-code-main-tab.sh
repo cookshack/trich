@@ -284,3 +284,136 @@ fi
 echo "test: 207 Code m lane -> main survives live seq bump PASS"
 
 echo "test: PASS 207 Code m toggles main/lane with running/recent/fallback precedence"
+
+# Live stale-seq regression for Assist session-row clicks: while the host is
+# blocked on the script fifo, a live agent focus update bumps service seq.
+# Clicking a Subagents row in the Code Assist sidebar must still switch to that
+# lane (not fail with a stale base_seq conflict no-op like `m` before its
+# unsequenced focus exemption).
+C207_AR="$C207_DIR/assist-race"
+mkdir -p "$C207_AR"
+cat >"$C207_AR/bump.jsonl" <<'JSON'
+{"op":"hello"}
+{"op":"raw","request":{"op":"focus","session":"ses_main"}}
+JSON
+mkfifo "$C207_AR/live.fifo"
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$BIN" \
+  --socket "$C207_SOCK" --token-file "$C207_TOKEN" --role edit \
+  --exit-after-ready --script "$C207_AR/live.fifo" \
+  --ppm "$C207_AR/should-not-be-used.ppm" --ppm-step-dir "$C207_AR/steps" \
+  --width 800 --height 400 --no-syntax \
+  >"$C207_AR/out" 2>"$C207_AR/err" &
+C207_APID=$!
+HLIVE_PID=$C207_APID
+exec 3<>"$C207_AR/live.fifo"
+wait_c207_assist_step() {
+  want=$1
+  tries=0
+  while ! grep -q "^info script_step index=$want " "$C207_AR/out" 2>/dev/null; do
+    if ! kill -0 "$C207_APID" 2>/dev/null; then
+      echo "test: 207 assist race host exited before step $want" >&2
+      cat "$C207_AR/out" "$C207_AR/err" >&2 || true
+      exit 1
+    fi
+    tries=$((tries + 1))
+    if [ "$tries" -ge 300 ]; then
+      echo "test: 207 assist race host timed out waiting for step $want" >&2
+      cat "$C207_AR/out" "$C207_AR/err" >&2 || true
+      exit 1
+    fi
+    sleep 0.05
+  done
+}
+printf 'assist on\nfocus ses_main\nassist sections\nassist geometry\n' >&3
+wait_c207_assist_step 1
+wait_c207_assist_step 2
+wait_c207_assist_step 3
+wait_c207_assist_step 4
+node - "$C207_AR/out" "$C207_AR/click.txt" <<'NODE'
+const fs = require('fs')
+const [ out, clickFile ] = process.argv.slice(2)
+const lines = fs.readFileSync(out, 'utf8').split('\n')
+function fail(m) { console.error('test: 207 assist race setup ' + m); process.exit(1) }
+const fields = l => Object.fromEntries([...l.matchAll(/ (\w+)=("[^"]*"|[^ ]+)/g)].map(m => [m[1], m[2].replace(/^"|"$/g, '')]))
+const geom = lines.filter(l => l.startsWith('info host_assist ')).map(fields)
+  .filter(g => g.visible === '1').pop()
+if (!geom) fail('missing visible host_assist geometry')
+const secs = lines.filter(l => l.startsWith('info host_assist_section ')).map(fields)
+const sub = secs.filter(s => s.key === 'subagents').pop()
+if (!sub || Number(sub.first_row_line) < 0)
+  fail('missing subagents first_row_line: ' + JSON.stringify(sub))
+const summary = fields(lines.filter(l => l.startsWith('info host_assist_geometry_summary ')).pop() || '')
+const rows = lines.filter(l => l.startsWith('info host_assist_geometry ')).map(fields)
+const line = Number(sub.first_row_line)
+const row = rows.find(r => Number(r.line) === line)
+if (!row) fail('missing subagents row geometry for line ' + line)
+const scale = Number(geom.scale) || 1
+const y0 = Number(geom.y0)
+const x0 = Number(geom.x0)
+const x1 = Number(geom.x1)
+const scrollTop = Number(summary.scroll_top) || 0
+const originRow = scrollTop > 0 ? rows.find(r => Number(r.line) === scrollTop) : null
+const originY = y0 - (originRow ? Number(originRow.y) : 0)
+const cx = ((x0 + x1) / 2) / scale
+const cy = (originY + Number(row.y) + Number(row.h) / 2) / scale
+if (!(x1 > x0 && Number(row.h) > 0)) fail('bad assist click geometry')
+fs.writeFileSync(clickFile, `click-at ${cx.toFixed(3)} ${cy.toFixed(3)}\n`)
+console.log('  assist race click target line=' + line + ' cx=' + cx.toFixed(3) + ' cy=' + cy.toFixed(3))
+NODE
+node "$AGENT_CLI" --socket "$C207_SOCK" --token-file "$C207_TOKEN" --role edit \
+  --source agent --actor code207-assist-race --session ses_code207_assist_race \
+  <"$C207_AR/bump.jsonl" >"$C207_AR/bump.out" 2>"$C207_AR/bump.err"
+grep -q '"ok":true' "$C207_AR/bump.out" || {
+  echo "test: 207 assist race seq-bump agent focus update failed" >&2
+  cat "$C207_AR/bump.out" "$C207_AR/bump.err" >&2 || true
+  exit 1
+}
+cat "$C207_AR/click.txt" >&3
+printf 'assist sections\n' >&3
+wait_c207_assist_step 5
+wait_c207_assist_step 6
+exec 3>&-
+set +e
+wait "$C207_APID"
+rc=$?
+set -e
+C207_APID=""
+HLIVE_PID=""
+if [ "$rc" -ne 0 ]; then
+  echo "test: 207 assist race host exited $rc" >&2
+  cat "$C207_AR/out" "$C207_AR/err" >&2 || true
+  exit 1
+fi
+grep -q '^info host_assist_action action=activate source=pointer kind=session section=subagents row=0 .*target="ses_call_r" result=switched ok=1 no_mutation=0$' \
+  "$C207_AR/out" || {
+  echo "test: 207 assist sub row click did not switch after seq bump" >&2
+  grep -E 'host_assist|service_focus|op=focus|conflict' "$C207_AR/out" >&2 || true
+  exit 1
+}
+grep -q '^info service_focus action=assist session=ses_call_r .*ok=1 .*no_mutation=0 source=window actor=window$' \
+  "$C207_AR/out" || {
+  echo "test: 207 assist sub row focus failed after seq bump" >&2
+  grep -E 'host_assist|service_focus|op=focus|conflict' "$C207_AR/out" >&2 || true
+  exit 1
+}
+grep -q '^info service_layout .*focus=view-2 .*active_title="Task: running task' "$C207_AR/out" || {
+  echo "test: 207 assist sub row click did not show the running lane" >&2
+  grep -E 'service_layout|host_assist' "$C207_AR/out" >&2 || true
+  exit 1
+}
+node - "$C207_AR/out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const fields = l => Object.fromEntries([...l.matchAll(/ (\w+)=("[^"]*"|[^ ]+)/g)].map(m => [m[1], m[2].replace(/^"|"$/g, '')]))
+const sub = lines.filter(l => l.startsWith('info host_assist_section ')).map(fields)
+  .filter(s => s.key === 'subagents').pop()
+if (!sub || sub.current !== '0') {
+  console.error('test: 207 assist sub row current marker missing: ' + JSON.stringify(sub))
+  process.exit(1)
+}
+if (lines.some(l => /code=conflict|"code":"conflict"/.test(l))) {
+  console.error('test: 207 assist sub row click hit stale-seq conflict')
+  process.exit(1)
+}
+NODE
+echo "test: 207 Assist sub row click survives live seq bump PASS"

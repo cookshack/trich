@@ -1833,7 +1833,9 @@ M5 host cockpit (M5-T3, pure service client):
   focuses a child lane (preferring a running lane, then the last opened lane,
   then the last child; no-lane is a structured no-op; its focus request omits
   `base_seq`, so live subagent stream events bumping service seq cannot turn
-  the toggle into a stale conflict no-op), `most recent agent`
+  the toggle into a stale conflict no-op), Assist session-row and Code Sessions
+  browser clicks also omit `base_seq` for the same live-stream reason (their
+  targets are revalidated against the current snapshot locally), `most recent agent`
   (unbound default command; profile key `A-g a`) mirrors Bred
   `mostRecentAgents`: the host records main Code buffers in the order they
   were actually looked at (active view changes; subagent lane views map back
