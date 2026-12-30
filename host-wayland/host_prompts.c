@@ -4335,6 +4335,9 @@ void host_prompt_cleanup(Host *h) {
   }
   h->host_prompt_quote_pending = 0;
   h->host_prompt_quote_universal_arg = 0;
+  h->host_prompt_scroll_line = 0;
+  h->host_prompt_page_goal_col = 0;
+  h->host_prompt_page_goal_valid = 0;
 }
 
 static void host_prompt_reset(Host *h) {
@@ -4353,6 +4356,9 @@ static void host_prompt_reset(Host *h) {
   h->host_prompt_text[0] = '\0';
   h->host_prompt_placeholder[0] = '\0';
   h->host_prompt_cursor = 0;
+  h->host_prompt_scroll_line = 0;
+  h->host_prompt_page_goal_col = 0;
+  h->host_prompt_page_goal_valid = 0;
   h->host_prompt_universal_arg = 0;
   h->host_prompt_history_index = -1;
   h->proc_filter_history_index = -1;
@@ -7806,6 +7812,8 @@ void host_prompt_set_text(Host *h, const char *text, size_t cursor) {
   if (cursor > len)
     cursor = len;
   h->host_prompt_cursor = cursor;
+  h->host_prompt_page_goal_col = 0;
+  h->host_prompt_page_goal_valid = 0;
   host_prompt_note_partial(h);
   if (!host_prompt_is_editable_kind(h))
     return;
@@ -7927,6 +7935,8 @@ static void host_prompt_editor_after(Host *h, const HostPromptEditorSnap *old) {
                  (has_mark && old->mark != mark);
   if (text_changed) {
     h->host_prompt_history_index = -1;
+    h->host_prompt_page_goal_col = 0;
+    h->host_prompt_page_goal_valid = 0;
     host_execute_selection_reset(h);
   }
   if (text_changed || cursor_changed || mark_changed) {
@@ -7955,6 +7965,8 @@ static void host_prompt_editor_insert_text(Host *h, const char *text) {
 
   if (!h || !text || !text[0])
     return;
+  h->host_prompt_page_goal_col = 0;
+  h->host_prompt_page_goal_valid = 0;
   if (!host_prompt_editor_ensure(h))
     return;
   host_prompt_editor_snapshot(h, &snap);
@@ -8384,6 +8396,239 @@ int host_prompt_paste_primary(Host *h, const char *source) {
   return ok;
 }
 
+static int host_code_new_input_rows(const Host *h, int max_rows);
+static int host_code_new_cursor_line_col(const char *text, size_t cursor,
+                                         int *line_out, int *col_out);
+
+typedef struct {
+  int rows;
+  int cols;
+  int scroll;
+  int total_rows;
+  int cursor_row;
+  int cursor_col;
+  int max_scroll;
+  int code_new;
+} HostPromptPageMetrics;
+
+static int host_prompt_page_dir(const char *seq) {
+  if (!seq)
+    return 0;
+  if (strcmp(seq, "Page_Down") == 0 || strcmp(seq, "PageDown") == 0 ||
+      strcmp(seq, "C-v") == 0)
+    return 1;
+  if (strcmp(seq, "Page_Up") == 0 || strcmp(seq, "PageUp") == 0 ||
+      strcmp(seq, "A-v") == 0)
+    return -1;
+  return 0;
+}
+
+static int host_prompt_page_metrics(Host *h, HostPromptPageMetrics *m) {
+  const char *text;
+  size_t len;
+  size_t cursor;
+  size_t tlen;
+
+  if (!h || !m)
+    return 0;
+  memset(m, 0, sizeof(*m));
+  text = h->host_prompt_text;
+  len = strlen(text);
+  cursor = h->host_prompt_cursor <= len ? h->host_prompt_cursor : len;
+  if (h->code_new_editing && !h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "code-new") == 0) {
+    const ServiceView *v = h->svc ? service_client_view(h->svc) : NULL;
+    const ServicePane *pane = v ? service_active_pane(v) : NULL;
+    int content_rows = pane ? host_pane_content_rows(h, pane)
+                            : host_local_content_rows(h);
+    int base_row = content_rows > 1 ? 1 : 0;
+    int rows_left = content_rows - base_row;
+    int total_lines = 1;
+
+    if (rows_left < 1)
+      rows_left = 1;
+    for (tlen = 0; tlen < len; tlen++)
+      if (text[tlen] == '\n')
+        total_lines++;
+    m->rows = host_code_new_input_rows(h, rows_left);
+    if (m->rows > total_lines)
+      m->rows = total_lines;
+    if (m->rows < 1)
+      m->rows = 1;
+    m->cols = 0;
+    m->total_rows = total_lines;
+    host_code_new_cursor_line_col(text, cursor, &m->cursor_row,
+                                  &m->cursor_col);
+    m->scroll = h->host_prompt_scroll_line;
+    m->max_scroll = total_lines - m->rows;
+    m->code_new = 1;
+  }
+  else if (host_prompt_panel_kind(h)) {
+    HostPromptPanelGeom g;
+    int s = h->scale > 0 ? h->scale : 1;
+    int win_w = h->width > 0 ? h->width * s : 0;
+    int win_h = h->height > 0 ? h->height * s : 0;
+
+    memset(&g, 0, sizeof(g));
+    if (!host_prompt_panel_geom(h, win_w, win_h, &g) ||
+        g.input_rows < 1 || g.input_cols < 1)
+      return 0;
+    m->rows = g.input_rows;
+    m->cols = g.input_cols;
+    m->total_rows = host_prompt_visual_row_count(text, len, m->cols);
+    host_prompt_visual_cursor(text, len, m->cols, cursor, &m->cursor_row,
+                              &m->cursor_col);
+    m->scroll = g.input_scroll_line;
+    m->max_scroll = m->total_rows - m->rows;
+  }
+  else
+    return 0;
+  if (m->max_scroll < 0)
+    m->max_scroll = 0;
+  if (m->scroll < 0)
+    m->scroll = 0;
+  if (m->scroll > m->max_scroll)
+    m->scroll = m->max_scroll;
+  if (m->cursor_row < m->scroll)
+    m->scroll = m->cursor_row;
+  if (m->cursor_row >= m->scroll + m->rows)
+    m->scroll = m->cursor_row - m->rows + 1;
+  if (m->scroll < 0)
+    m->scroll = 0;
+  if (m->scroll > m->max_scroll)
+    m->scroll = m->max_scroll;
+  return 1;
+}
+
+static size_t host_prompt_page_logical_offset(const char *text, size_t len,
+                                              int line, int col) {
+  size_t pos = 0;
+  size_t start = 0;
+  size_t end;
+  int cur = 0;
+
+  if (!text)
+    return 0;
+  while (cur < line && pos < len) {
+    if (text[pos] == '\n') {
+      cur++;
+      start = pos + 1;
+    }
+    pos++;
+  }
+  pos = start;
+  while (pos < len && text[pos] != '\n')
+    pos++;
+  end = pos;
+  if (col < 0)
+    col = 0;
+  pos = start + (size_t)col;
+  if (pos > end)
+    pos = end;
+  return pos;
+}
+
+static void host_prompt_page_key(Host *h, int dir, const char *seq,
+                                 HostPromptEditorSnap *snap, int reps) {
+  HostPromptPageMetrics m;
+  const char *text;
+  size_t len;
+  size_t off;
+  int page;
+  int goal;
+  int target_row;
+  int old_scroll;
+  int new_scroll;
+  int moved;
+  SliceResult res;
+  const char *args[1];
+  char pbuf[32];
+
+  if (!h || !snap || !h->prompt_editor)
+    return;
+  if (!host_prompt_page_metrics(h, &m)) {
+    host_key_empty(h, seq ? seq : "", "key");
+    return;
+  }
+  page = m.rows > 1 ? m.rows - 1 : 1;
+  if (reps < 1)
+    reps = 1;
+  if (reps > 4096)
+    reps = 4096;
+  if (page > 4096 / reps)
+    page = 4096;
+  else
+    page *= reps;
+  goal = h->host_prompt_page_goal_valid ? h->host_prompt_page_goal_col
+                                        : m.cursor_col;
+  if (goal < 0)
+    goal = 0;
+  old_scroll = m.scroll;
+  if (dir > 0) {
+    target_row = m.cursor_row + page;
+    if (target_row >= m.total_rows)
+      target_row = m.total_rows - 1;
+    new_scroll = m.scroll + page;
+    if (new_scroll > m.max_scroll)
+      new_scroll = m.max_scroll;
+  }
+  else {
+    target_row = m.cursor_row - page;
+    if (target_row < 0)
+      target_row = 0;
+    new_scroll = m.scroll - page;
+    if (new_scroll < 0)
+      new_scroll = 0;
+  }
+  if (target_row < 0)
+    target_row = 0;
+  if (target_row >= m.total_rows)
+    target_row = m.total_rows - 1;
+  if (target_row < new_scroll)
+    new_scroll = target_row;
+  if (target_row >= new_scroll + m.rows)
+    new_scroll = target_row - m.rows + 1;
+  if (new_scroll < 0)
+    new_scroll = 0;
+  if (new_scroll > m.max_scroll)
+    new_scroll = m.max_scroll;
+
+  text = h->host_prompt_text;
+  len = strlen(text);
+  if (m.code_new)
+    off = host_prompt_page_logical_offset(text, len, target_row, goal);
+  else {
+    size_t start = 0;
+    size_t end = 0;
+
+    host_prompt_visual_row_bounds(text, len, m.cols, target_row, &start,
+                                  &end);
+    off = host_prompt_panel_click_offset(text, len, start, end, goal);
+  }
+  if (off > len)
+    off = len;
+  moved = off != snap->cursor || new_scroll != old_scroll;
+  snprintf(pbuf, sizeof(pbuf), "%zu", off);
+  args[0] = pbuf;
+  slice_result_init(&res);
+  (void)slice_command(h->prompt_editor, "set-point", args, 1, &res);
+  slice_result_free(&res);
+  h->host_prompt_scroll_line = new_scroll;
+  h->host_prompt_page_goal_col = goal;
+  h->host_prompt_page_goal_valid = 1;
+  host_prompt_editor_after(h, snap);
+  if (moved)
+    h->redraw_needed = 1;
+  printf("info host_prompt_page kind=%s action=%s source=key seq=%s "
+         "from_line=%d to_line=%d cursor_col=%d goal_col=%d scroll=%d "
+         "old_scroll=%d rows=%d page=%d wrap_rows=%d moved=%d "
+         "no_mutation=1\n",
+         h->host_prompt_kind, dir > 0 ? "page-down" : "page-up",
+         seq ? seq : "", m.cursor_row, target_row, m.cursor_col, goal,
+         new_scroll, old_scroll, m.rows, page, m.total_rows, moved);
+  fflush(stdout);
+}
+
 static int host_prompt_editor_key(Host *h, const char *seq) {
   static const char *editor_keys[] = {
     "Left", "ArrowLeft", "Right", "ArrowRight", "Home", "End",
@@ -8400,6 +8645,7 @@ static int host_prompt_editor_key(Host *h, const char *seq) {
   int log_empty = 0;
   int i;
   int use_key = 0;
+  int page_dir;
   int arg_u = h ? h->host_prompt_universal_arg : 0;
   HostPromptEditorSnap snap;
   char ring_old[HOST_PROMPT_TEXT_CAP];
@@ -8414,6 +8660,14 @@ static int host_prompt_editor_key(Host *h, const char *seq) {
     return 1;
   }
   host_prompt_editor_snapshot(h, &snap);
+  page_dir = host_prompt_page_dir(seq);
+  if (page_dir != 0) {
+    host_prompt_page_key(h, page_dir, seq, &snap,
+                         arg_u > 1 ? arg_u : 1);
+    return 1;
+  }
+  h->host_prompt_page_goal_col = 0;
+  h->host_prompt_page_goal_valid = 0;
   if (strcmp(seq, "C-q") == 0) {
     h->host_prompt_quote_pending = 1;
     h->host_prompt_quote_universal_arg = arg_u > 1 ? arg_u : 0;
@@ -12208,6 +12462,7 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
   int input_clip_rows;
   int cursor_line = 0;
   int cursor_col = 0;
+  int first_line = 0;
   int i;
   int row = 0;
   int line_count = 0;
@@ -12257,7 +12512,7 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
     int total_lines = 0;
     int max_input = input_rows;
     int visible_lines;
-    int first_line = 0;
+    int max_first;
     int field_rows = input_rows < input_clip_rows ? input_rows
                                                   : input_clip_rows;
     HostColor field_fill = host_prompt_panel_input_fill(pal);
@@ -12272,8 +12527,23 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
     }
     total_lines++;
     visible_lines = total_lines > max_input ? max_input : total_lines;
-    if (!h->host_prompt_mounts_focus && cursor_line >= visible_lines)
-      first_line = cursor_line - visible_lines + 1;
+    max_first = total_lines > visible_lines ? total_lines - visible_lines : 0;
+    first_line = h->host_prompt_scroll_line;
+    if (first_line < 0)
+      first_line = 0;
+    if (first_line > max_first)
+      first_line = max_first;
+    if (!h->host_prompt_mounts_focus) {
+      if (cursor_line < first_line)
+        first_line = cursor_line;
+      if (cursor_line >= first_line + visible_lines)
+        first_line = cursor_line - visible_lines + 1;
+      if (first_line < 0)
+        first_line = 0;
+      if (first_line > max_first)
+        first_line = max_first;
+    }
+    h->host_prompt_scroll_line = first_line;
     p_txt = h->host_prompt_text;
     line_start = p_txt;
     row = base_row;
@@ -12328,19 +12598,19 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
     char panel_key[512];
 
     snprintf(panel_key, sizeof(panel_key),
-             "code-new|%.240s|%zu|%d|%d|%d", h->host_prompt_text,
+             "code-new|%.240s|%zu|%d|%d|%d|%d", h->host_prompt_text,
              h->host_prompt_cursor, input_rows, content_rows,
-             h->host_prompt_mounts_active);
+             h->host_prompt_mounts_active, first_line);
     if (strcmp(panel_key, h->code_new_render_key) != 0) {
       snprintf(h->code_new_render_key, sizeof(h->code_new_render_key), "%s",
                panel_key);
       printf("info host_prompt_panel active=1 kind=code-new input_rows=%d "
-             "under_rows=%d cursor=%zu input_line=%d input_scroll=0 "
+             "under_rows=%d cursor=%zu input_line=%d input_scroll=%d "
              "source=render\n",
              input_rows, host_prompt_code_mounts_active(h)
                              ? h->host_prompt_mounts_count
                              : 0,
-             h->host_prompt_cursor, cursor_line);
+             h->host_prompt_cursor, cursor_line, first_line);
       fflush(stdout);
     }
   }

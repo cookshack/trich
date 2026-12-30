@@ -1461,17 +1461,29 @@ int host_prompt_panel_geom_for_pane(Host *h, const ServicePane *p,
     int cursor_row = 0;
     int cursor_col = 0;
     int total_rows = host_prompt_visual_row_count(text, tlen, wrap_cols);
-    int input_scroll_line = 0;
+    int max_scroll = total_rows - input_rows;
+    int input_scroll_line = h->host_prompt_scroll_line;
     int cx;
 
     host_prompt_visual_cursor(text, tlen, wrap_cols, cursor, &cursor_row,
                               &cursor_col);
-    if (input_rows > 0 && cursor_row >= input_rows)
-      input_scroll_line = cursor_row - input_rows + 1;
-    if (input_scroll_line > total_rows - input_rows)
-      input_scroll_line = total_rows - input_rows;
+    if (max_scroll < 0)
+      max_scroll = 0;
     if (input_scroll_line < 0)
       input_scroll_line = 0;
+    if (input_scroll_line > max_scroll)
+      input_scroll_line = max_scroll;
+    if (input_rows > 0) {
+      if (cursor_row < input_scroll_line)
+        input_scroll_line = cursor_row;
+      if (cursor_row >= input_scroll_line + input_rows)
+        input_scroll_line = cursor_row - input_rows + 1;
+    }
+    if (input_scroll_line < 0)
+      input_scroll_line = 0;
+    if (input_scroll_line > max_scroll)
+      input_scroll_line = max_scroll;
+    h->host_prompt_scroll_line = input_scroll_line;
     g->input_cols = wrap_cols;
     g->cursor_col = cursor_col;
     g->scroll_col = 0;

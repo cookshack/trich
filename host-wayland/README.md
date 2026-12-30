@@ -5726,7 +5726,20 @@ scroll or prompt/overlay precedence:
 The six page-scroll keys `A-v`, `C-v`, `Page_Up`, `PageUp`, `Page_Down`, and
 `PageDown` are handled in one shared host path for both service and core mode
 before C-x/pending prefixes and before service key forwarding. Prompts and the
-man viewer consume keys first. In editable service panes
+man viewer consume keys first. Focused editable prompts (Code
+prompt/steer, `code-new` title, shell/compile and other panel prompts) page
+their own prompt editor with `Page_Up`/`PageUp`/`Page_Down`/`PageDown` and
+the `A-v`/`C-v` aliases: the page is the visible input row span minus one
+(soft-wrapped visual rows in panel prompts, logical lines in `code-new`), the
+prompt panel viewport shifts with the cursor while keeping the display-column
+goal across wrapped rows, and moves clamp at the first/last row while keeping
+text, mark/selection, undo and history untouched; `C-u` repeats the page count.
+Additive `info host_prompt_page kind=... action=page-up|page-down seq=...
+from_line=... to_line=... scroll=... old_scroll=... rows=... page=...
+wrap_rows=... moved=... no_mutation=1` logs record each handled page key.
+Picker-only prompts (`workspace-symbol`, references, goto picker, code
+model/agent pickers, code-new mounts list) keep their existing page keys. In
+editable service panes
 and the core slice buffer the page is the active visible row span minus one
 (service pane content rows or `vis_rows`), and the point line moves with the
 viewport by that page, clamped to 0..lines-1. The display-column goal is

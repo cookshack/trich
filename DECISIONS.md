@@ -1370,3 +1370,42 @@ Short transcripts still float the prompt directly under the content.
   no error part/attention; existing timeout/partial-discovery/degraded cases
   pass. Also corrected the pre-existing fidelity check expectation for
   paged-history `limit=200` (matching `historyMessagePageLimit`).
+
+## Prompt PageUp/PageDown paging in editable panels (2026-12-30)
+
+- Owner symptom: PageUp/PageDown did nothing in prompts, especially the Code
+  buffer prompt panel (`code-prompt`/`code-steer`, also `code-new` title).
+  Root cause: focused prompts routed keys to `host_prompt_editor_key`, whose
+  editor key list did not include page keys, so they fell through to
+  `host_key_empty`.
+- Fix: shared prompt editor page handling in `host_prompts.c` handles
+  `Page_Down`/`PageDown`/`Page_Up`/`PageUp` and `C-v`/`A-v` aliases. Page
+  size is the visible prompt input row count minus one, computed as
+  soft-wrapped visual rows for panel prompts (`host_prompt_panel_geom` +
+  `host_prompt_wrap_next`/visual row helpers) and logical lines for the
+  `code-new` buffer; page moves update the prompt editor point via
+  `set-point` so text, mark/selection, undo and history index stay unchanged,
+  clamp at the first/last row, preserve the display-column goal across wrapped
+  rows, and repeat under `C-u` like editable page commands. A transient
+  `host_prompt_scroll_line` tracks the prompt panel/code-new viewport so page
+  moves shift viewport and cursor together while non-page edits keep the cursor
+  visible; it is reset on prompt open/clear/restore. Additive
+  `host_prompt_page` logs record kind/action/seq/from_line/to_line/scroll/
+  rows/page/wrap_rows/moved with `no_mutation=1` and no prompt text.
+- Picker-only prompts (workspace-symbol, references, goto picker, code
+  model/agent pickers, code-new mounts list) keep their existing page keys.
+  Window-only change: no service, protocol, restore-schema, logic-go, or
+  canonical state changes.
+- Coverage: new `host-wayland/tests/263-prompt-page-scroll.sh` (20-line Code
+  prompt PageDown/PageDown/PageDown/clamp/PageUp/PageUp/PageUp, C-v/A-v, panel
+  and PPM assertions; code-steer 10-line PageDown/PageUp; 1000-char wrapped
+  prompt visual-row page with display-column goal preserved; `code-new` title
+  10-line Home/PageDown/PageUp, no create request, PPM diff; token/log non-leak).
+  Existing `103-newline-indent`, `129-code-mounts`, `167-prompt-panel`,
+  `221-prompt-cp-cn`, `243-code-new-buffer`, `244-prompt-multiline-wrap`,
+  `246-code-prompt-inset`, `251-cu-editor-universal`, `255-list-page-scroll`
+  pass. Notes on pre-existing baseline issues confirmed on unmodified main:
+  `139-prompt-editors.sh` fails for its `view-inset` expectation during prompt
+  editing, and `host-unit-tests` needs a larger stack in this container and
+  still has two outdated horizontal-scroll panel assertions from before the
+  soft-wrap change.

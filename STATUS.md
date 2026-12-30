@@ -37,6 +37,18 @@ exact path and switches the pane to Dir, with no focus-pane fallback. Window
 UI only; no service/protocol/restore changes. Coverage:
 `host-wayland/tests/262-code-modeline-dir.sh`; details in `DECISIONS.md`.
 
+## Prompt PageUp/PageDown paging (2026-12-30)
+
+Focused editable prompts (Code prompt/steer, `code-new` title, shell/compile and
+other panel prompts) now handle PageUp/PageDown (plus C-v/A-v aliases) by paging
+the prompt editor: the page is the visible input row span minus one over
+soft-wrapped visual rows for panel prompts and logical lines for `code-new`,
+with a persistent prompt panel viewport scroll, display-column goal memory
+across wrapped rows, end clamping, C-u repeat, unchanged prompt text/mark/
+history, and additive `host_prompt_page` logs; picker-only prompts keep their
+existing page keys. Coverage: `host-wayland/tests/263-prompt-page-scroll.sh`
+plus focused prompt/panel tests; details in `DECISIONS.md`.
+
 ## Modeline mode icon always opens describe buffer (2026-12-30)
 
 Clicking the mode icon at the left of any modeline now always opens the

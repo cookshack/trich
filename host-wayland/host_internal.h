@@ -2557,6 +2557,12 @@ struct Host {
    * never persisted/logged raw, cleared with the prompt. */
   char host_prompt_placeholder[2048];
   size_t host_prompt_cursor;
+  /* Transient prompt-panel viewport scroll (visual row for panel prompts,
+   * logical line for the code-new buffer) plus display-column goal retained
+   * across consecutive PageUp/PageDown moves. Window-only, never persisted. */
+  int host_prompt_scroll_line;
+  int host_prompt_page_goal_col;
+  int host_prompt_page_goal_valid;
   /* Window-owned transient prompt editor buffer (separate from the focused
    * service/core buffer): a single-line/transient core editor whose keys go
    * through the shared slice editor keymap. Never persisted, listed, or
