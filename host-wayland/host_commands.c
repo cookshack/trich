@@ -2301,6 +2301,7 @@ static int host_cmd_name_is_top_surface(const char *name) {
       strcmp(name, "top toggle attribution") == 0 ||
       strcmp(name, "top toggle cpu lines") == 0 ||
       strcmp(name, "top toggle mem lines") == 0 ||
+      strcmp(name, "top toggle pause") == 0 ||
       strcmp(name, "top toggle tree") == 0 ||
       strcmp(name, "top detail") == 0 ||
       strcmp(name, "top detail close") == 0 ||
@@ -3159,6 +3160,7 @@ static void host_bindings_add_local(Host *h, const char *surface,
       { "p", "top previous", "Move process table cursor up" },
       { "g", "top refresh", "Refresh the process table now" },
       { "Space", "top refresh", "Refresh the process table now" },
+      { "S", "top toggle pause", "Pause or resume process table sampling" },
       { "Page_Down", "scroll down", "Scroll process table down one page" },
       { "PageDown", "scroll down", "Scroll process table down one page" },
       { "C-v", "scroll down", "Scroll process table down one page" },
@@ -14689,6 +14691,31 @@ static HostCmdResult host_cmd_top_toggle_mem_lines(Host *h, const char *arg) {
              ? HOST_CMD_OK : HOST_CMD_FAILED;
 }
 
+static HostCmdResult host_cmd_top_toggle_pause(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  int paused = 0;
+  int has_paused = 0;
+
+  if (!host_top_focused_entry(h))
+    return HOST_CMD_CONTEXT;
+  if (arg && arg[0]) {
+    if (strcmp(arg, "on") == 0 || strcmp(arg, "pause") == 0 ||
+        strcmp(arg, "paused") == 0) {
+      paused = 1;
+      has_paused = 1;
+    }
+    else if (strcmp(arg, "off") == 0 || strcmp(arg, "resume") == 0 ||
+             strcmp(arg, "unpaused") == 0) {
+      paused = 0;
+      has_paused = 1;
+    }
+    else
+      return HOST_CMD_FAILED;
+  }
+  return host_processes_toggle_pause(h, paused, has_paused, src)
+             ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
 static HostCmdResult host_cmd_top_toggle_tree(Host *h, const char *arg) {
   const char *src = host_action_source(h, "command");
   int visible = 0;
@@ -17638,6 +17665,8 @@ static const HostCommand host_commands[] = {
   { "top toggle mem lines", "Toggle the two MiB Mem and MiB Swap lines", "m",
     HOST_CTX_SERVICE, host_cmd_top_toggle_mem_lines, NULL,
     HOST_SURF_PROCESSES },
+  { "top toggle pause", "Pause or resume process table sampling", "S",
+    HOST_CTX_SERVICE, host_cmd_top_toggle_pause, NULL, HOST_SURF_PROCESSES },
   { "top toggle tree", "Toggle process tree hierarchy", "t",
     HOST_CTX_SERVICE, host_cmd_top_toggle_tree, NULL, HOST_SURF_PROCESSES },
   { "top of pane", "Move to first visible line of focused pane", "A-,",

@@ -1954,6 +1954,138 @@ async function testRestoreScrollLiveAndStale(work) {
   }
 }
 
+async function testPauseToggle(work) {
+  const manualRoot = copyFixture('basic', work)
+  const s = new StdioSession(stdioArgs(work, manualRoot), 'pause-manual')
+
+  try {
+    await helloEdit(s)
+    let r = await s.request('top')
+    let { proc } = payloadOfResponse(r)
+
+    check(proc.paused === false, 'pause should default false')
+    const seq0 = r.seq
+    const rev0 = proc.revision
+    const sample0 = proc.summary.sample
+    const at0 = proc.summary.sampled_at
+
+    r = await s.request('processes', { action: 'toggle-pause' })
+    check(r.ok === true && r.action === 'toggle-pause' && r.changed === true &&
+          r.paused === true && r.seq === seq0 + 1 && r.revision === rev0 + 1,
+          'manual toggle-pause on mismatch: ' + JSON.stringify(r).slice(0, 220))
+    proc = payloadOfResponse(r).proc
+    check(proc.paused === true && proc.row_count === 3, 'paused payload mismatch')
+    const seqP = r.seq
+
+    r = await s.request('processes', { action: 'toggle-pause', paused: true })
+    check(r.ok === true && r.changed === false && r.no_mutation === true &&
+          r.paused === true && r.seq === seqP, 'same paused should no-op')
+    r = await s.request('processes', { action: 'toggle-pause', toggle: false })
+    check(r.ok === true && r.changed === false && r.no_mutation === true &&
+          r.paused === true && r.seq === seqP, 'toggle:false pause should no-op')
+    r = await s.request('processes', { action: 'toggle-pause', paused: 'yes' })
+    check(r.ok === false && r.code === 'invalid_request' && r.no_mutation === true &&
+          r.seq === seqP, 'invalid paused type should reject no-op')
+
+    r = await s.request('processes', { action: 'tick' })
+    check(r.ok === true && r.action === 'tick' && r.changed === false &&
+          r.no_mutation === true && r.paused === true && r.sample === sample0 &&
+          r.sampled_at === at0 && r.seq === seqP, 'paused tick should freeze: ' + JSON.stringify(r))
+    r = await s.request('processes', { action: 'refresh' })
+    check(r.ok === true && r.action === 'refresh' && r.paused === true &&
+          r.sample === sample0 + 1 && r.sampled_at === at0 && r.seq === seqP,
+          'paused explicit refresh mismatch: ' + JSON.stringify(r))
+    check(payloadOfResponse(r).proc.paused === true, 'refresh while paused lost paused flag')
+
+    r = await s.request('processes', { action: 'toggle-pause', paused: false })
+    check(r.ok === true && r.changed === true && r.paused === false &&
+          r.seq === seqP + 1, 'toggle-pause resume mismatch')
+    r = await s.request('processes', { action: 'tick' })
+    check(r.ok === true && r.paused === false && r.sample === sample0 + 2 &&
+          r.sampled_at === at0 + 1000, 'resumed tick mismatch')
+    await s.request('quit')
+  }
+  finally {
+    await s.close()
+  }
+
+  const liveRoot = copyFixture('basic', Path.join(work, 'live'))
+  const live = new StdioSession([
+    '--protocol', 'stdio', '--protocol-version', '1', '--work', work,
+    '--proc-root', liveRoot, '--proc-tick-ms', '60', '--role', 'command',
+  ], 'pause-live')
+
+  try {
+    await helloEdit(live, 'command')
+    let r = await live.request('top')
+    const viewId = r.view_id
+
+    check(r.ok === true, 'live pause top open')
+    for (let i = 0; i < 100; i++) {
+      const v = await live.request('view')
+      const sv = v.view.views.find(x => x.id === viewId)
+
+      if (sv && sv.processes && sv.processes.summary.sample >= 0 &&
+          sv.processes.summary.state === 'ok')
+        break
+      await sleep(20)
+    }
+    r = await live.request('processes', { action: 'toggle-pause' })
+    check(r.ok === true && r.changed === true && r.paused === true,
+          'live toggle-pause on mismatch: ' + JSON.stringify(r))
+    let st = await live.request('lifecycle', { action: 'status' })
+
+    check(st.processes.paused === true && st.processes.running === true,
+          'live lifecycle paused mismatch: ' + JSON.stringify(st.processes))
+    await sleep(100)
+    let v = await live.request('view')
+    let proc = v.view.views.find(x => x.id === viewId).processes
+    const frozenSample = proc.summary.sample
+    const frozenAt = proc.summary.sampled_at
+
+    check(proc.paused === true, 'live paused payload flag missing')
+    await sleep(260)
+    v = await live.request('view')
+    proc = v.view.views.find(x => x.id === viewId).processes
+    check(proc.paused === true && proc.summary.sample === frozenSample &&
+          proc.summary.sampled_at === frozenAt,
+          'live paused view kept sampling: sample ' + proc.summary.sample + ' vs ' + frozenSample)
+    r = await live.request('processes', { action: 'refresh' })
+    check(r.ok === true && r.paused === true && r.scheduled === true,
+          'live refresh while paused mismatch: ' + JSON.stringify(r))
+    let refreshed = false
+
+    for (let i = 0; i < 60; i++) {
+      v = await live.request('view')
+      proc = v.view.views.find(x => x.id === viewId).processes
+      if (proc.summary.sample > frozenSample) { refreshed = true; break }
+      await sleep(20)
+    }
+    check(refreshed && proc.paused === true, 'live paused refresh did not apply one shot')
+    const refreshedSample = proc.summary.sample
+
+    r = await live.request('processes', { action: 'toggle-pause', paused: false })
+    check(r.ok === true && r.changed === true && r.paused === false,
+          'live resume mismatch: ' + JSON.stringify(r))
+    let resumed = false
+
+    for (let i = 0; i < 100; i++) {
+      v = await live.request('view')
+      proc = v.view.views.find(x => x.id === viewId).processes
+      if (proc.summary.sample > refreshedSample) { resumed = true; break }
+      await sleep(20)
+    }
+    check(resumed && proc.paused === false, 'live resumed sampler did not sample')
+    st = await live.request('lifecycle', { action: 'status' })
+    check(st.processes.paused === false && st.processes.running === true,
+          'live lifecycle resume mismatch')
+    await live.request('quit')
+  }
+  finally {
+    await live.close()
+  }
+}
+
 async function testLiveLifecycle(work) {
   const s = new StdioSession([
     '--protocol', 'stdio', '--protocol-version', '1', '--work', work,
@@ -2620,6 +2752,7 @@ async function main() {
   await testOffModeAndRestore(Path.join(work, 'restore-work'))
   await testRestoreScrollLiveAndStale(Path.join(work, 'restore-scroll-work'))
   await testLiveLifecycle(Path.join(work, 'live-work'))
+  await testPauseToggle(Path.join(work, 'pause-work'))
   await testAttributionOverlay(Path.join(work, 'attribution-work'))
   await testAttributionStraceNoSecrets(Path.join(work, 'attribution-strace-work'))
   await testStraceNoEnviron(Path.join(work, 'strace-work'))

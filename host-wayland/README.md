@@ -2717,7 +2717,8 @@ Commands:
   `toggle global code thinking`.
 - Focused processes/top: `top filter` (`/` opens an empty filter prompt; Enter with empty input clears the filter), `top clear filter`, `top next`,
   `top previous`, `top refresh` (`g` and `Space` on the main table; both
-  read-only and state-preserving), `top close`, `top sort cpu` (`s p`), `top
+  read-only and state-preserving), `top close`, `top toggle pause` (`S`;
+  pauses/resumes sampling, shows `[paused]`), `top sort cpu` (`s p`), `top
   sort mem` (`s m`), `top toggle attribution` (`T`), `top toggle cpu lines`
   (`1`), `top toggle mem lines` (`m`), `top toggle tree` (`t`), `top toggle
   command` (`c`), and `top sort
@@ -7987,7 +7988,11 @@ siblings/roots sort by the active key/direction, filtering keeps matched rows
 plus ancestors, orphans are roots and PPID cycles are broken deterministically;
 the host indents `COMMAND` two spaces per depth (capped at 32 levels), toggling
 tree resets panes showing Top to the table head, and `show_tree` is per-view/
-not persisted (default off); `toggle thinking` is restricted to Code so the
+not persisted (default off); key `S` / processes-scoped `top toggle pause`
+(script `top-toggle-pause [on|off]`) pauses/resumes automatic sampling and the
+host appends `[paused]` to the summary title, while `paused` is per-view/not
+persisted (default off) and explicit `g`/`Space` refresh still performs one
+one-shot scan; `toggle thinking` is restricted to Code so the
 shared `t` key resolves correctly by surface in describe-key/command dispatch;
 header-row count/click/scroll/viewport and the vertical scrollbar
 track/thumb/arrows/hover/drag/redraw/partial hash align to the scrollable
@@ -8017,7 +8022,7 @@ main table and describe-key reports it as `top refresh`; both send the
 read-only refresh preserving selection/filter/sort/scroll and never page
 down—use `Page_Down`/`C-v` for page down), `top toggle attribution` (key `T`), `top
 toggle command` (key `c`), `top toggle cpu lines` (key `1`), `top toggle mem
-lines` (key `m`), `top toggle tree` (key `t`), `top close`
+lines` (key `m`), `top toggle pause` (key `S`; also `top-toggle-pause [on|off]` script), `top toggle tree` (key `t`), `top close`
 are surface-scoped registry commands available only on the `processes`
 surface, while global `top` is
 available in every profile/surface through `A-x top` and the script hook

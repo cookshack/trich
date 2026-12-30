@@ -268,6 +268,7 @@ optional "id" echoed by the service):
     scroll {y?|dy?|delta?}             mutating; y >= 0
     refresh                            no base_seq; seq unchanged
     tick                               no base_seq; test-only manual tick
+    toggle-pause {paused?|toggle?}     mutating; freeze/resume sampling
     close                              mutating; destroys singleton view
   subscribe {since_seq?}               op subscribe (response only; events
                                        are not emitted by this CLI)
@@ -693,6 +694,7 @@ const PROCESSES_ACTIONS = {
   },
   refresh: { mutating: false, fields: {} },
   tick: { mutating: false, fields: {} },
+  'toggle-pause': { mutating: true, fields: { paused: 'bool', toggle: 'bool' } },
   close: { mutating: true, fields: {} },
 }
 
@@ -2196,7 +2198,7 @@ async function main() {
         if (Object.prototype.hasOwnProperty.call(PROCESSES_ACTIONS, action) == false)
           return cliFail(cmd.id, 'cli_invalid_command',
                          'processes.action must be sort, filter, clear-filter, ' +
-                         'move, select, scroll, refresh, tick, or close')
+                         'move, select, scroll, refresh, tick, toggle-pause, or close')
         const spec = PROCESSES_ACTIONS[ action ]
         const allowed = [ 'action', 'view' ].concat(Object.keys(spec.fields))
         const bad = unknownField(cmd, allowed)

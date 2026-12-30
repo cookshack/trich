@@ -382,6 +382,83 @@ func treeRowDepths(p map[string]any) []int {
 	return out
 }
 
+func TestProcessesPauseToggleAndManualTick(t *testing.T) {
+	work := t.TempDir()
+	svc, ioc := newProcTestService(t, work, procFixturePath(t, "basic"), "edit", "host", true)
+	defer svc.closeAsync()
+	r := procCall(t, svc, ioc, `{"v":1,"id":"top","op":"top"}`)
+	p := r["processes"].(map[string]any)
+	if p["paused"] != false {
+		t.Fatalf("pause should default off: %v", p["paused"])
+	}
+	seq0 := r["seq"].(float64)
+	rev0 := p["revision"].(float64)
+	sample0 := p["summary"].(map[string]any)["sample"].(float64)
+	sampled0 := p["summary"].(map[string]any)["sampled_at"].(float64)
+
+	// S/toggle-pause: freezes sampling state without touching rows/config.
+	pause := procCall(t, svc, ioc, `{"v":1,"id":"p","op":"processes","action":"toggle-pause"}`)
+	if pause["ok"] != true || pause["changed"] != true || pause["paused"] != true ||
+		pause["seq"].(float64) != seq0+1 || pause["revision"].(float64) != rev0+1 {
+		t.Fatalf("toggle-pause on mismatch: %v", pause)
+	}
+	pp := procPayloadFromResp(t, pause)
+	if pp["paused"] != true || strings.Join(treeRowIDs(pp), ",") != "1:100,1001:500,1002:600" {
+		t.Fatalf("paused payload mismatch: %v", pp)
+	}
+	seqPause := pause["seq"].(float64)
+	revPause := pp["revision"].(float64)
+
+	noop := procCall(t, svc, ioc, `{"v":1,"id":"n","op":"processes","action":"toggle-pause","paused":true}`)
+	if noop["ok"] != true || noop["changed"] != false || noop["no_mutation"] != true ||
+		noop["paused"] != true || noop["seq"].(float64) != seqPause ||
+		noop["revision"].(float64) != revPause {
+		t.Fatalf("same paused state should no-op: %v", noop)
+	}
+	noToggle := procCall(t, svc, ioc, `{"v":1,"id":"nt","op":"processes","action":"toggle-pause","toggle":false}`)
+	if noToggle["ok"] != true || noToggle["changed"] != false ||
+		noToggle["no_mutation"] != true || noToggle["seq"].(float64) != seqPause {
+		t.Fatalf("toggle:false pause should no-op: %v", noToggle)
+	}
+	bad := procCall(t, svc, ioc, `{"v":1,"id":"bad","op":"processes","action":"toggle-pause","paused":"yes"}`)
+	if bad["ok"] != false || bad["code"] != "invalid_request" || bad["no_mutation"] != true ||
+		bad["seq"].(float64) != seqPause {
+		t.Fatalf("bad paused type should reject no-op: %v", bad)
+	}
+
+	// Manual timer ticks are frozen while paused (no clock/sample/revision).
+	tick := procCall(t, svc, ioc, `{"v":1,"id":"tk","op":"processes","action":"tick"}`)
+	if tick["ok"] != true || tick["action"] != "tick" || tick["changed"] != false ||
+		tick["no_mutation"] != true || tick["paused"] != true ||
+		tick["sample"].(float64) != sample0 || tick["sampled_at"].(float64) != sampled0 ||
+		tick["revision"].(float64) != revPause || tick["seq"].(float64) != seqPause {
+		t.Fatalf("paused tick should no-op: %v", tick)
+	}
+	// Explicit refresh still performs one one-shot scan while paused.
+	ref := procCall(t, svc, ioc, `{"v":1,"id":"rf","op":"processes","action":"refresh"}`)
+	if ref["ok"] != true || ref["action"] != "refresh" || ref["paused"] != true ||
+		ref["sample"].(float64) != sample0+1 || ref["sampled_at"].(float64) != sampled0 ||
+		ref["seq"].(float64) != seqPause {
+		t.Fatalf("paused explicit refresh mismatch: %v", ref)
+	}
+	if procPayloadFromResp(t, ref)["paused"] != true {
+		t.Fatal("refresh while paused lost paused flag")
+	}
+
+	// Resume restores manual ticking and keeps rows/config.
+	resume := procCall(t, svc, ioc, `{"v":1,"id":"res","op":"processes","action":"toggle-pause","paused":false}`)
+	if resume["ok"] != true || resume["changed"] != true || resume["paused"] != false ||
+		resume["seq"].(float64) != seqPause+1 {
+		t.Fatalf("toggle-pause off mismatch: %v", resume)
+	}
+	tick2 := procCall(t, svc, ioc, `{"v":1,"id":"tk2","op":"processes","action":"tick"}`)
+	if tick2["ok"] != true || tick2["paused"] != false ||
+		tick2["sample"].(float64) != sample0+2 ||
+		tick2["sampled_at"].(float64) != sampled0+1000 {
+		t.Fatalf("resumed tick mismatch: %v", tick2)
+	}
+}
+
 func TestProcessesTreeOrderFilterAndToggle(t *testing.T) {
 	work := t.TempDir()
 	svc, ioc := newProcTestService(t, work, procFixturePath(t, "basic"), "command", "host", true)
@@ -1272,6 +1349,7 @@ func TestProcessesFollowupTogglesHeaderScrollAndRestore(t *testing.T) {
 	procCall(t, svc, ioc, `{"v":1,"id":"h1","op":"processes","action":"toggle-cpu-lines","visible":false}`)
 	procCall(t, svc, ioc, `{"v":1,"id":"h2","op":"processes","action":"toggle-mem-lines","visible":false}`)
 	procCall(t, svc, ioc, `{"v":1,"id":"h3","op":"processes","action":"toggle-tree","visible":true}`)
+	procCall(t, svc, ioc, `{"v":1,"id":"h4","op":"processes","action":"toggle-pause","paused":true}`)
 	save := procCall(t, svc, ioc, `{"v":1,"id":"rs","op":"restore-save"}`)
 	if save["ok"] != true {
 		t.Fatalf("restore-save failed: %v", save)
@@ -1282,8 +1360,9 @@ func TestProcessesFollowupTogglesHeaderScrollAndRestore(t *testing.T) {
 	}
 	if strings.Contains(string(raw), "show_per_cpu") ||
 		strings.Contains(string(raw), "show_mem_lines") ||
-		strings.Contains(string(raw), "show_tree") {
-		t.Fatalf("restore persisted visibility toggles: %s", raw)
+		strings.Contains(string(raw), "show_tree") ||
+		strings.Contains(string(raw), "paused") {
+		t.Fatalf("restore persisted visibility/pause toggles: %s", raw)
 	}
 	svc2, ioc2 := newProcTestService(t, work, root, "command", "host", true)
 	defer svc2.closeAsync()
@@ -1294,7 +1373,7 @@ func TestProcessesFollowupTogglesHeaderScrollAndRestore(t *testing.T) {
 	restored := procCall(t, svc2, ioc2, `{"v":1,"id":"v","op":"view"}`)
 	rp := procPayloadFromResp(t, restored)
 	if rp["show_per_cpu"] != true || rp["show_mem_lines"] != true ||
-		rp["show_tree"] != false {
-		t.Fatalf("restored visibility/tree should default: %v", rp)
+		rp["show_tree"] != false || rp["paused"] != false {
+		t.Fatalf("restored visibility/tree/pause should default: %v", rp)
 	}
 }

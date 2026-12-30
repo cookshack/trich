@@ -70,6 +70,10 @@ int host_processes_toggle_mem_lines(struct Host *h, int visible,
                                     int has_visible, const char *source);
 int host_processes_toggle_tree(struct Host *h, int visible,
                                int has_visible, const char *source);
+/* Toggle process-table sampling pause/resume: paused 0/1 with has_paused=0
+ * flips the current state; S key and `top toggle pause` command. */
+int host_processes_toggle_pause(struct Host *h, int paused, int has_paused,
+                                const char *source);
 /* Window-only toggle for the four attribution columns (default hidden).
  * visible: 0=hide, 1=show; has_visible=0 flips current state. */
 int host_processes_toggle_attribution(struct Host *h, int visible,
@@ -82,6 +86,7 @@ int host_processes_toggle_attribution(struct Host *h, int visible,
  * toggles per-CPU
  * %Cpu lines (aggregate fallback); `m` toggles the two MiB Mem/MiB Swap lines;
  * `t` toggles process tree hierarchy ordering/indentation;
+ * `S` pauses or resumes automatic process-table sampling;
  * `g` and `Space` refresh the process table now (same as `top refresh`);
  * `PageDown`/`C-v` page down and `Backspace`/`PageUp`/`A-v` page up (detail/log
  * overlays keep their local Space/Backspace scrolling);

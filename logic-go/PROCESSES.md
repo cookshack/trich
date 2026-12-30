@@ -88,7 +88,9 @@ level in `COMMAND`, capped at `processesMaxTreeIndentDepth`), filters keep
 matching rows plus their ancestor chain, and roots/siblings follow the active
 sort key/direction with deterministic id tie-breaks; orphan/missing-parent rows
 are roots and PPID cycles are broken deterministically so every filtered row
-appears once. Those header rows
+appears once; pause mode (`paused:true`; key `S` / processes-scoped
+`top toggle pause`) appends `[paused]` to the summary title and keeps the last
+sample/rows/config until resumed. Those header rows
 are excluded from selectable process rows and count as viewport overhead: table
 rows per pane = `max(1, paneRows - processesHeaderRows)`; scroll clamps to
 `max(0, N - tableRows)`; row-window ideal limit is `tableRows + 2*overscan`;
@@ -200,6 +202,7 @@ Minimum payload for an authorized `SurfaceView` of kind `processes`:
     "show_per_cpu": true,
     "show_mem_lines": true,
     "show_tree": false,
+    "paused": false,
     "rows": [
       {
         "id": "1001:500", "pid": 1001, "ppid": 1, "user": "root", "uid": 0,
@@ -512,11 +515,12 @@ both source and new panes.
 | `toggle-cpu-lines` | yes | optional `visible` bool (explicit set), optional `toggle` bool (default true; ignored when `visible` present) | Todo 120 follow-up `1` toggle: set per-view `show_per_cpu` (default true). When false the host renders one aggregate `%Cpu(s):` line instead of the per-CPU `%CpuN` lines; process `%CPU` column/rows unchanged. Explicit same value or `toggle:false` returns `changed:false,no_mutation:true`/no seq bump; invalid visible/toggle returns `invalid_request` no-op. Success bumps `seq`/`revision`, clamps pane scroll to the new header-aware table viewport, publishes snapshot, and returns `action:"toggle-cpu-lines"`, `show_per_cpu`, `view_id`, `revision`; per-view state survives refresh/tick/filter/sort/cursor/scroll and is not persisted (restored default true). |
 | `toggle-mem-lines` | yes | optional `visible` bool, optional `toggle` bool (default true) | Todo 120 follow-up `m` toggle: toggle both `MiB Mem` and `MiB Swap` summary lines together via per-view `show_mem_lines` (default true); same validation/no-op/seq/revision/scroll-clamp semantics and response `action:"toggle-mem-lines"`, `show_mem_lines`, `view_id`, `revision` as `toggle-cpu-lines`; per-view state preserved and not persisted (restored default true). |
 | `toggle-tree` | yes | optional `visible` bool (explicit set), optional `toggle` bool (default true; ignored when `visible` present) | Process tree mode toggle: set per-view `show_tree` (default false); rows flatten parent-before-child with `depth`, filtered matches keep ancestor chains, roots/siblings sort by active key/direction, orphans are roots and PPID cycles are broken deterministically. Explicit same value or `toggle:false` returns `changed:false,no_mutation:true`/no seq bump; invalid visible/toggle returns `invalid_request` no-op. Success resets every pane showing the view to `scroll.y=0`, bumps `seq`/`revision`, reconciles cursor by `row_id`, publishes snapshot, and returns `action:"toggle-tree"`, `show_tree`, `view_id`, `revision`; per-view state survives tick/refresh/sort/filter/cursor/scroll and is not persisted (restored default false). |
+| `toggle-pause` | yes | optional `paused` bool (explicit set), optional `toggle` bool (default true; ignored when `paused` present) | Pause/resume automatic process-table sampling (owner request key `S`): set per-view `paused` (default false, returned in payload). When paused, the live sampler loop blocks before automatic scans (freezes rows/summary/sample/sampled_at; an in-flight automatic handoff is discarded), manual `tick` is a no-op with no virtual-clock advance/seq bump, and an explicit `refresh` still performs one one-shot scan while staying paused. Explicit same value or `toggle:false` returns `changed:false,no_mutation:true`/no seq bump; invalid paused/toggle returns `invalid_request` no-op. Success bumps `seq`/`revision`, publishes snapshot, and returns `action:"toggle-pause"`, `paused`, `view_id`, `revision`; state preserves sort/filter/cursor/scroll/tree/command mode and is not persisted (restored default false). |
 | `move` | yes | one of `delta` (int, clamped), `index`/`row` (non-negative int, clamped), `row_id`/`id` (string; if absent falls back to delta/index behavior), optional `to:"top"\|"bottom"` | Move cursor to deterministic clamped row; selection follows cursor. Out-of-range index clamps; unknown explicit `row_id` returns `row_not_found` no-op. `revision` unchanged (only cursor/selection), `seq++`/publish. |
 | `select` | yes | `row`/`index` or `row_id`/`id` | Explicitly select that row (same clamping/`row_not_found` rules); selection follows cursor. |
 | `scroll` | yes | `y` (non-negative int), or `dy`/`delta` (int applied to current pane `scroll.y`) | Pane-scroll convenience equivalent to `view-scroll` bytes `y`/`dy` on the pane showing the processes view (clamped to `max(0, row_count - tableRows)` with header-aware `tableRows`); requires granted `processes` capability; updates bounded row window, `seq++`/publish, response includes `scroll`/`pane`/`view`. |
-| `refresh` | no (`seq` unchanged) | — | Request an immediate re-scan. Live mode schedules the sampler's out-of-band scan (no interval clock change); manual mode performs one synchronous scan at the current virtual `sampled_at` (no clock advance). A successful scan applies a normal sampled update (updates the sample index and `sampled_at`, same value in manual refresh) and follows the §3 revision/event rule: `revision++` and runtime `processes-update` only if the observable payload changed (excluding the volatile `sample`/`sampled_at` fields); response `{ok,action:"refresh",view,...}` with current `seq`. Coalesced/ignored if a manual-mode scan is already in flight (live sampler coalesces to latest). |
-| `tick` | no (`seq` unchanged) | — | **Test-only** deterministic step: valid only when the service was started with `--proc-manual-tick` (or in Go unit tests with the manual clock); otherwise `invalid_request` no-op. In manual mode, advance the virtual clock by exactly `interval_ms`, perform one scan synchronously, and apply it: on success advance `sample` and set `sampled_at` to the new virtual clock, increment per-view `revision` and publish `processes-update` only if the observable payload changed per §3 (ignoring the volatile `sample`/`sampled_at`), and return the updated `view` in the response. No `seq` bump. |
+| `refresh` | no (`seq` unchanged) | — | Request an immediate re-scan. Live mode schedules the sampler's out-of-band scan (no interval clock change; when paused this performs one one-shot scan while staying paused); manual mode performs one synchronous scan at the current virtual `sampled_at` (no clock advance). A successful scan applies a normal sampled update (updates the sample index and `sampled_at`, same value in manual refresh) and follows the §3 revision/event rule: `revision++` and runtime `processes-update` only if the observable payload changed (excluding the volatile `sample`/`sampled_at` fields); response `{ok,action:"refresh",paused,view,...}` with current `seq`. Coalesced/ignored if a manual-mode scan is already in flight (live sampler coalesces to latest). |
+| `tick` | no (`seq` unchanged) | — | **Test-only** deterministic step: valid only when the service was started with `--proc-manual-tick` (or in Go unit tests with the manual clock); otherwise `invalid_request` no-op. In manual mode, advance the virtual clock by exactly `interval_ms`, perform one scan synchronously, and apply it: on success advance `sample` and set `sampled_at` to the new virtual clock, increment per-view `revision` and publish `processes-update` only if the observable payload changed per §3 (ignoring the volatile `sample`/`sampled_at`), and return the updated `view` in the response. No `seq` bump. While `paused:true`, `tick` is a no-op (`action:"tick",changed:false,no_mutation:true,paused:true`, no clock/sample/revision change). |
 | `close` | yes | — | Destroy the singleton processes view (remove from `views`/indexes/ring and all pane tabs/history/active tabs, repair empty pane with existing deterministic fallback like `close-buffer`), stop sampler if no processes view remains, `seq++`, publish normal snapshot. Returns `{ok,action:"close",closed_view_id,focus,fallback_view,view}`. |
 
 Notes:
@@ -555,7 +559,7 @@ Notes:
   toggle command` to `c`, `top toggle cpu lines` to `1`,
   `top refresh` to `g` (with processes-scoped `Space` refresh key and
   describe-key alias; both read-only, state-preserving),
-  `top toggle mem lines` to `m`, and uppercase `M`/`P` direct sort keys map to
+  `top toggle pause` to `S` (paused sampling; not persisted), `top toggle mem lines` to `m`, and uppercase `M`/`P` direct sort keys map to
   `top sort mem`/`top sort cpu` (describe-key aliases, always descending)
   on the processes surface only (ordinary Dir/editor keys and Dir `m`/`M`
   unaffected), shown by command-list/A-x/describe-key; `s m`/`s p` chords and
@@ -570,7 +574,8 @@ Notes:
   `top-filter <text>`, `top-clear-filter`, `top-move <delta>`,
   `top-select <row|id:<row_id>>`, `top-refresh`, `top-tick` (only with manual
   fixture mode), `top-toggle-attribution [show|hide]`,
-  `top-toggle-command [full|comm]`, `top-close`. Script commands send the same service ops with
+  `top-toggle-command [full|comm]`, `top-toggle-tree [on|off]`,
+  `top-toggle-pause [on|off]`, `top-close`. Script commands send the same service ops with
   `source:"script"`/`actor:"script"` audit and deterministic `base_seq`.
 - `processes`/`top` require the `edit` role (command also satisfies it);
   `read-only` receives `capability_denied` (`role`, `op`) before capability
@@ -815,7 +820,7 @@ Host polish (processes-scoped only; no new global keymap defaults):
   (exponential-free bounded backoff, cap `5*interval_ms`); normal scans reset
   the backoff to `interval_ms`. Manual mode ignores wall-clock timing (`tick`
   is explicit). `lifecycle` may expose additive counts
-  (`processes:{running,interval_ms,samples,skipped_backoff,samples_coalesced,
+  (`processes:{running,paused,interval_ms,samples,skipped_backoff,samples_coalesced,
   last_duration_ms}`) with no process/row data.
 - **Error state:** a failed system-file scan (missing/unreadable `/proc/stat`,
   `/proc/meminfo`, `/proc/loadavg`, `/proc/uptime`, or malformed required
@@ -1141,7 +1146,7 @@ JSON key, which is always `"processes"`):
   `columns` (recomputed deterministic), `detail`/children, `pid`/`ppid`/`user`/
   `uid`/`pr`/`ni`/`comm`/`state`/`cmdline`/`cmdline_truncated`/CPU/RSS/VIRT/
   SHR/TIME+/memory/task/scan counters, command lines, `command_mode`,
-  `show_per_cpu`, `show_mem_lines`, `show_tree`, environment,
+  `show_per_cpu`, `show_mem_lines`, `show_tree`, `paused`, environment,
   action target identity, log overlay contents, errors, `host_token` or any
   token, sampled rows/events. Restored processes views resume the configured
   default display configuration (`top.commandMode` default `"full"`,

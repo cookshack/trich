@@ -483,10 +483,15 @@ static void proc_summary_title(const ServiceProcesses *p, char *out,
   proc_summary_clock(p, clock, sizeof(clock));
   proc_fmt_uptime(p->uptime_seconds, up, sizeof(up));
   users = p->users;
-  snprintf(out, cap,
-           "top - %s up %s, %d %s, load average: %.2f, %.2f, %.2f", clock, up,
-           users, users == 1 ? "user" : "users", p->loadavg[0],
-           p->loadavg[1], p->loadavg[2]);
+  {
+    int n = snprintf(out, cap,
+                     "top - %s up %s, %d %s, load average: %.2f, %.2f, %.2f",
+                     clock, up, users, users == 1 ? "user" : "users",
+                     p->loadavg[0], p->loadavg[1], p->loadavg[2]);
+
+    if (p->paused && n > 0 && (size_t)n < cap)
+      snprintf(out + n, cap - (size_t)n, " [paused]");
+  }
 }
 
 static void proc_summary_line_at(const ServiceProcesses *p, int line,
@@ -1658,10 +1663,12 @@ static void proc_log_layout_state(Host *h, const char *action, int ok,
                                   ? &e->processes : NULL;
 
   printf("info host_processes_layout action=%s source=%s ok=%d "
-         "show_per_cpu=%d show_mem_lines=%d header_rows=%d show_tree=%d\n",
+         "show_per_cpu=%d show_mem_lines=%d header_rows=%d show_tree=%d "
+         "paused=%d\n",
          action ? action : "", source && source[0] ? source : "key", ok,
          p ? p->show_per_cpu : -1, p ? p->show_mem_lines : -1,
-         p ? host_processes_header_rows(p) : -1, p ? p->show_tree : -1);
+         p ? host_processes_header_rows(p) : -1, p ? p->show_tree : -1,
+         p ? p->paused : -1);
   fflush(stdout);
 }
 
@@ -1698,6 +1705,24 @@ int host_processes_toggle_mem_lines(Host *h, int visible, int has_visible,
   else
     ok = proc_send_fields(h, "toggle-mem-lines", NULL, NULL, source);
   proc_log_layout_state(h, "toggle-mem-lines", ok, source);
+  return ok;
+}
+
+int host_processes_toggle_pause(Host *h, int paused, int has_paused,
+                                const char *source) {
+  char extra[64];
+  int ok;
+
+  if (!h || !h->svc)
+    return 0;
+  if (has_paused) {
+    snprintf(extra, sizeof(extra), "\"paused\":%s",
+             paused ? "true" : "false");
+    ok = proc_send_fields(h, "toggle-pause", extra, NULL, source);
+  }
+  else
+    ok = proc_send_fields(h, "toggle-pause", NULL, NULL, source);
+  proc_log_layout_state(h, "toggle-pause", ok, source);
   return ok;
 }
 
@@ -1912,6 +1937,10 @@ int host_processes_key(Host *h, const ServiceViewEntry *e, const char *tok,
   }
   if (strcmp(tok, "t") == 0) {
     (void)host_processes_toggle_tree(h, 0, 0, src);
+    return 1;
+  }
+  if (strcmp(tok, "S") == 0) {
+    (void)host_processes_toggle_pause(h, 0, 0, src);
     return 1;
   }
   if (strcmp(tok, "q") == 0) {
@@ -2353,6 +2382,7 @@ uint64_t host_processes_visual_sig(const ServiceViewEntry *e) {
   h = proc_hash_i64(h, p->show_per_cpu);
   h = proc_hash_i64(h, p->show_mem_lines);
   h = proc_hash_i64(h, p->show_tree);
+  h = proc_hash_i64(h, p->paused);
   h = proc_hash_i64(h, p->row_start);
   h = proc_hash_i64(h, p->row_count);
   h = proc_hash_i64(h, p->filtered_count);

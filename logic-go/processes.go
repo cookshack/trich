@@ -226,6 +226,7 @@ type processesPayload struct {
 	ShowPerCPU    bool                `json:"show_per_cpu,omitempty"`
 	ShowMemLines  bool                `json:"show_mem_lines,omitempty"`
 	ShowTree      bool                `json:"show_tree,omitempty"`
+	Paused        bool                `json:"paused,omitempty"`
 }
 
 // MarshalJSON emits the full payload for available views (all normative keys
@@ -262,6 +263,7 @@ func (p *processesPayload) MarshalJSON() ([]byte, error) {
 		ShowPerCPU    bool                `json:"show_per_cpu"`
 		ShowMemLines  bool                `json:"show_mem_lines"`
 		ShowTree      bool                `json:"show_tree"`
+		Paused        bool                `json:"paused"`
 	}
 	rows := p.Rows
 	if rows == nil {
@@ -285,6 +287,7 @@ func (p *processesPayload) MarshalJSON() ([]byte, error) {
 		ShowPerCPU:   p.ShowPerCPU,
 		ShowMemLines: p.ShowMemLines,
 		ShowTree:     p.ShowTree,
+		Paused:       p.Paused,
 	})
 }
 
@@ -407,6 +410,7 @@ type processesState struct {
 	ShowPerCPU   bool
 	ShowMemLines bool
 	ShowTree     bool
+	Paused       bool
 	Cursor       int
 	SelectedID   string
 	Revision     int
@@ -429,6 +433,7 @@ func newProcessesState(intervalMs int) *processesState {
 		ShowPerCPU:   true,
 		ShowMemLines: true,
 		ShowTree:     false,
+		Paused:       false,
 		Cursor:       0,
 		Revision:     0,
 		Sample:       -1,
@@ -762,8 +767,10 @@ func observableProcessesSignature(st *processesState) []byte {
 		ShowPerCPU   bool             `json:"show_per_cpu"`
 		ShowMemLines bool             `json:"show_mem_lines"`
 		ShowTree     bool             `json:"show_tree"`
+		Paused       bool             `json:"paused"`
 	}{State: st.State, Summary: sum, Rows: rows, CommandMode: processesCommandMode(st),
-		ShowPerCPU: st.ShowPerCPU, ShowMemLines: st.ShowMemLines, ShowTree: st.ShowTree})
+		ShowPerCPU: st.ShowPerCPU, ShowMemLines: st.ShowMemLines, ShowTree: st.ShowTree,
+		Paused: st.Paused})
 	return b
 }
 
@@ -1996,8 +2003,38 @@ type procSampler struct {
 	attribRoot string
 	stopCh     chan struct{}
 	refreshCh  chan struct{}
+	wakeCh     chan struct{}
 	done       chan struct{}
 	start      time.Time
+	pauseMu    sync.Mutex
+	paused     bool
+}
+
+func (ps *procSampler) setPaused(p bool) {
+	if ps == nil {
+		return
+	}
+	ps.pauseMu.Lock()
+	changed := ps.paused != p
+	ps.paused = p
+	ps.pauseMu.Unlock()
+	if !changed {
+		return
+	}
+	select {
+	case ps.wakeCh <- struct{}{}:
+	default:
+	}
+}
+
+func (ps *procSampler) isPaused() bool {
+	if ps == nil {
+		return false
+	}
+	ps.pauseMu.Lock()
+	p := ps.paused
+	ps.pauseMu.Unlock()
+	return p
 }
 
 func (s *contextService) procIntervalMs() int {
@@ -2039,6 +2076,7 @@ func (s *contextService) startProcessesLiveSampler() {
 		attribRoot: s.procAttribRootPath(),
 		stopCh:     make(chan struct{}),
 		refreshCh:  make(chan struct{}, 1),
+		wakeCh:     make(chan struct{}, 1),
 		done:       make(chan struct{}),
 		start:      time.Now(),
 	}
@@ -2071,23 +2109,29 @@ func (s *contextService) stopProcessesSampler() {
 func (ps *procSampler) run() {
 	defer close(ps.done)
 	sc := newProcScanner(ps.root, ps.attribRoot, ps.intervalMs)
-	waitNext := func(d time.Duration) bool {
-		timer := time.NewTimer(d)
-		defer timer.Stop()
-		select {
-		case <-ps.stopCh:
-			return false
-		case <-ps.refreshCh:
-			return true
-		case <-timer.C:
-			return true
-		}
-	}
 	for {
-		// Consume any queued refresh trigger together with this scan.
-		select {
-		case <-ps.refreshCh:
-		default:
+		forceRefresh := false
+		if ps.isPaused() {
+			// Paused: block automatic sampling until resume, explicit refresh,
+			// or stop. A refresh performs one one-shot scan while staying paused.
+			select {
+			case <-ps.stopCh:
+				return
+			case <-ps.wakeCh:
+				continue
+			case <-ps.refreshCh:
+				forceRefresh = true
+			}
+		} else {
+			// Consume any queued refresh trigger together with this scan.
+			select {
+			case <-ps.refreshCh:
+				forceRefresh = true
+			default:
+			}
+		}
+		if ps.isPaused() && !forceRefresh {
+			continue
 		}
 		select {
 		case <-ps.stopCh:
@@ -2117,8 +2161,11 @@ func (ps *procSampler) run() {
 				ps.svc.procAddSkipped(skipped)
 			}
 		}
-		if !ps.svc.procHandoff(out, sampleTime) {
+		if !ps.svc.procHandoff(out, sampleTime, forceRefresh) {
 			return
+		}
+		if ps.isPaused() {
+			continue
 		}
 		wait := time.Duration(ps.intervalMs) * time.Millisecond
 		if durMs >= int64(ps.intervalMs) {
@@ -2131,8 +2178,17 @@ func (ps *procSampler) run() {
 			}
 			wait = time.Duration(backoffMs) * time.Millisecond
 		}
-		if !waitNext(wait) {
+		timer := time.NewTimer(wait)
+		select {
+		case <-ps.stopCh:
+			timer.Stop()
 			return
+		case <-ps.wakeCh:
+			timer.Stop()
+		case <-ps.refreshCh:
+			timer.Stop()
+		case <-timer.C:
+			timer.Stop()
 		}
 	}
 }
@@ -2143,9 +2199,10 @@ func (ps *procSampler) run() {
 type procPendingSample struct {
 	outcome    procScanOutcome
 	sampleTime int64
+	refresh    bool
 }
 
-func (s *contextService) procHandoff(out procScanOutcome, sampleTime int64) bool {
+func (s *contextService) procHandoff(out procScanOutcome, sampleTime int64, refresh bool) bool {
 	select {
 	case <-s.stopCh:
 		return false
@@ -2155,7 +2212,7 @@ func (s *contextService) procHandoff(out procScanOutcome, sampleTime int64) bool
 	if s.procPending != nil {
 		s.procCoalesced++
 	}
-	s.procPending = &procPendingSample{outcome: out, sampleTime: sampleTime}
+	s.procPending = &procPendingSample{outcome: out, sampleTime: sampleTime, refresh: refresh}
 	s.procMu.Unlock()
 	select {
 	case s.procNotify <- struct{}{}:
@@ -2181,6 +2238,9 @@ func (s *contextService) handleProcessesPending() {
 	}
 	rec := s.processesSingleton()
 	if rec == nil || rec.Processes == nil {
+		return
+	}
+	if rec.Processes.Paused && !p.refresh {
 		return
 	}
 	s.applyProcessesOutcome(rec, p.outcome, p.sampleTime, true)
@@ -2665,6 +2725,7 @@ func (s *contextService) buildProcessesSurfaceWithPane(rec *serviceViewRec, gran
 		ShowPerCPU:   st.ShowPerCPU,
 		ShowMemLines: st.ShowMemLines,
 		ShowTree:     st.ShowTree,
+		Paused:       st.Paused,
 	}
 	displayRows := make([]viewRowItem, 0, len(included))
 	for i, row := range included {
@@ -2859,8 +2920,10 @@ func (s *contextService) processesLifecycleStatus() map[string]any {
 	rec := s.processesSingleton()
 	running := rec != nil && rec.Processes != nil && s.procAccessMode != "off" &&
 		(s.procSampler != nil || s.procManualTick)
+	paused := rec != nil && rec.Processes != nil && rec.Processes.Paused
 	return map[string]any{
 		"running":           running,
+		"paused":            paused,
 		"interval_ms":       s.procIntervalMs(),
 		"mode":              s.procAccessMode,
 		"manual_tick":       s.procManualTick,
@@ -3020,6 +3083,23 @@ func processesParseVisibleToggle(req *JsonVal) (hasVisible, visible, toggle bool
 	if v := jsonGet(req, "visible"); v != nil && v.Kind != JSONNull {
 		if v.Kind != JSONBool {
 			return false, false, false, "visible must be a boolean"
+		}
+		return true, v.Boolean, toggle, ""
+	}
+	return false, false, toggle, ""
+}
+
+func processesParsePausedToggle(req *JsonVal) (hasPaused, paused, toggle bool, errMsg string) {
+	toggle = true
+	if v := jsonGet(req, "toggle"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONBool {
+			return false, false, false, "toggle must be a boolean"
+		}
+		toggle = v.Boolean
+	}
+	if v := jsonGet(req, "paused"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONBool {
+			return false, false, false, "paused must be a boolean"
 		}
 		return true, v.Boolean, toggle, ""
 	}
@@ -3312,6 +3392,47 @@ func (s *contextService) handleProcessesOp(req *JsonVal, id any, audit *auditMet
 			"action": action, "changed": true, field: next,
 			"view_id": rec.ID, "revision": st.Revision,
 		})
+	case "toggle-pause":
+		hasPaused, paused, toggle, msg := processesParsePausedToggle(req)
+		if msg != "" {
+			errorNoMutation("invalid_request", msg, nil)
+			return
+		}
+		next := st.Paused
+		if hasPaused {
+			next = paused
+		} else if toggle {
+			next = !st.Paused
+		}
+		if next == st.Paused {
+			finishNoSeq(map[string]any{
+				"action": "toggle-pause", "changed": false, "no_mutation": true,
+				"paused": st.Paused, "view_id": rec.ID, "revision": st.Revision,
+			})
+			return
+		}
+		if next {
+			// Discard any pending automatic handoff so a pause freezes the view
+			// immediately; the current sample/rows stay untouched.
+			s.procMu.Lock()
+			s.procPending = nil
+			s.procMu.Unlock()
+			select {
+			case <-s.procNotify:
+			default:
+			}
+		}
+		st.Paused = next
+		st.bumpRevision()
+		if s.procSampler != nil {
+			s.procSampler.setPaused(next)
+		} else if !next && !s.procManualTick && s.procAccessMode != "off" {
+			s.startProcessesLiveSampler()
+		}
+		finishMut(map[string]any{
+			"action": "toggle-pause", "changed": true, "paused": next,
+			"view_id": rec.ID, "revision": st.Revision,
+		})
 	case "move", "select":
 		rows := processesFilteredSorted(st)
 		N := len(rows)
@@ -3509,7 +3630,7 @@ func (s *contextService) handleProcessesOp(req *JsonVal, id any, audit *auditMet
 			out := s.manualProcessesScan(st.VirtualMs)
 			changed := s.applyProcessesOutcome(rec, out, st.VirtualMs, true)
 			finishNoSeq(map[string]any{
-				"action": "refresh", "changed": changed,
+				"action": "refresh", "changed": changed, "paused": st.Paused,
 				"revision": st.Revision, "sample": st.Sample,
 				"sampled_at": st.SampledAt, "view_id": rec.ID,
 			})
@@ -3522,8 +3643,9 @@ func (s *contextService) handleProcessesOp(req *JsonVal, id any, audit *auditMet
 			}
 		}
 		finishNoSeq(map[string]any{
-			"action": "refresh", "changed": false, "scheduled": s.procSampler != nil,
-			"revision": st.Revision, "sample": st.Sample,
+			"action": "refresh", "changed": false, "paused": st.Paused,
+			"scheduled": s.procSampler != nil,
+			"revision":  st.Revision, "sample": st.Sample,
 			"sampled_at": st.SampledAt, "view_id": rec.ID,
 		})
 	case "tick":
@@ -3531,11 +3653,19 @@ func (s *contextService) handleProcessesOp(req *JsonVal, id any, audit *auditMet
 			errorNoMutation("invalid_request", "tick is only valid with --proc-manual-tick", nil)
 			return
 		}
+		if st.Paused {
+			finishNoSeq(map[string]any{
+				"action": "tick", "changed": false, "no_mutation": true,
+				"paused": true, "revision": st.Revision, "sample": st.Sample,
+				"sampled_at": st.SampledAt, "view_id": rec.ID,
+			})
+			return
+		}
 		st.VirtualMs += int64(s.procIntervalMs())
 		out := s.manualProcessesScan(st.VirtualMs)
 		changed := s.applyProcessesOutcome(rec, out, st.VirtualMs, true)
 		finishNoSeq(map[string]any{
-			"action": "tick", "changed": changed,
+			"action": "tick", "changed": changed, "paused": false,
 			"revision": st.Revision, "sample": st.Sample,
 			"sampled_at": st.SampledAt, "view_id": rec.ID,
 		})

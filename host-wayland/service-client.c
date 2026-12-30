@@ -1751,6 +1751,7 @@ static void parse_processes_obj(ServiceProcesses *p, const JVal *po) {
   p->show_per_cpu = jbool(po, "show_per_cpu", 1);
   p->show_mem_lines = jbool(po, "show_mem_lines", 1);
   p->show_tree = jbool(po, "show_tree", 0);
+  p->paused = jbool(po, "paused", 0);
   cursor = jget(po, "cursor");
   if (cursor && cursor->kind == J_OBJ) {
     p->cursor_row = (int)jint(cursor, "row", 0);

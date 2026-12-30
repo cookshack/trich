@@ -267,6 +267,7 @@ typedef struct {
   int show_per_cpu;
   int show_mem_lines;
   int show_tree;
+  int paused;
   ServiceProcessDetail detail;
 } ServiceProcesses;
 
