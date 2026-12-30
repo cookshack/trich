@@ -11889,11 +11889,11 @@ void host_attention_status_text(Host *h, char *out, size_t cap, int log_safe) {
   if (v)
     n = v->n_attention;
   if (n <= 0)
-    snprintf(out, cap, "%s", "Attention");
+    snprintf(out, cap, "%s", "Code Overview");
   else if (n == 1)
-    snprintf(out, cap, "%s", "Attention: 1 pending");
+    snprintf(out, cap, "%s", "Code Overview: 1 pending");
   else
-    snprintf(out, cap, "Attention: %d pending", n);
+    snprintf(out, cap, "Code Overview: %d pending", n);
 }
 
 static void host_attention_log_list(Host *h, const char *source) {
@@ -12350,7 +12350,7 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
   if (content_bottom <= content_y0 || x1 <= x0)
     return;
   count = host_attention_clamp(h, &body);
-  host_ui_text_log(h, "attention", "Attention");
+  host_ui_text_log(h, "attention", "Code Overview");
   if (count <= 0) {
     const char *msg = "(no pending attention)";
 

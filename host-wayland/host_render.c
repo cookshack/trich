@@ -4350,7 +4350,7 @@ void host_mode_info_for_entry_ctx(const Host *h,
                     "robot", HOST_MODE_ICON_ROBOT, "");
       return;
     case HOST_SPECIAL_VIEW_ATTENTION:
-      host_mode_set(mi, "attention", "attention", "Attention", "", "text",
+      host_mode_set(mi, "attention", "attention", "Code Overview", "", "text",
                     HOST_MODE_ICON_BADGE, "A");
       return;      return;
     default:

@@ -59,7 +59,9 @@ item; pending permission/question, stopped tool-error, and error items stay
 until acted on or recovered. Host clicks send stable `view|row_id` attention_id
 and yell on stale/missing/empty items. The duplicate Assist Code `Pending`
 section is removed (top-bar icon + attention buffer are the only attention
-surface; Assist keeps Main/Subagents/Subsessions). Coverage:
+surface; Assist keeps Main/Subagents/Subsessions). Attention overview buffer is
+renamed Code Overview (A-g o / `code overview`; legacy C-x a/`attention show`;
+internal surface `attention`, alias `code-overview`). Coverage:
 `logic-go/attention_waiting_test.go`, `logic-go/code-ux-check.mjs`,
 `host-wayland/tests/062-m6-session-attention.sh`,
 `host-wayland/tests/245-attention-focus-row.sh`, `m5/workflow-host.sh`.

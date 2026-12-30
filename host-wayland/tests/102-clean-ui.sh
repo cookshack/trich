@@ -41,6 +41,8 @@ text 2
 key Escape
 key C-x a
 key Escape
+key A-g o
+key Escape
 command run open recent
 key Escape
 command run search files
@@ -95,8 +97,8 @@ for (const l of lines) {
 const ui = lines.filter(l => l.startsWith('info host_ui_text '))
 if (!ui.some(l => /^info host_ui_text kind=session-picker text="Sessions" source=render$/.test(l)))
   fail('clean session picker header missing')
-if (!ui.some(l => /^info host_ui_text kind=attention text="Attention" source=render$/.test(l)))
-  fail('clean attention header missing')
+if (!ui.some(l => /^info host_ui_text kind=attention text="Code Overview" source=render$/.test(l)))
+  fail('clean Code Overview header missing')
 function has(re, desc) {
   if (!statuses.some(l => re.test(l)))
     fail(desc + ' missing in ' + JSON.stringify(statuses.slice(-12)))
@@ -114,7 +116,11 @@ if (!modelines.some(l => / surface=options .* mode_key=options mode_name=Options
 if (modelines.some(l => / surface=(buffers|options) .* mode_key=view mode_name=View /.test(l)))
   fail('builtin list/options still uses generic View modeline')
 has(/^info host_status text="Host prompt \[session-picker\]: 2" theme=dark$/, 'clean session picker status')
-has(/^info host_status text="Attention: 5 pending" theme=dark$/, 'clean attention buffer status')
+has(/^info host_status text="Code Overview: 5 pending" theme=dark$/, 'clean Code Overview buffer status')
+if (!lines.some(l => /^info host_command .*command="code overview" source=key context=service ok=1 /))
+  fail('A-g o code overview command log missing')
+if (lines.filter(l => /^info attention_buffer_open ok=1 /.test(l)).length < 2)
+  fail('A-g o did not open Code Overview')
 has(/^info host_status text="Host prompt \[open-recent\]/, 'clean open recent status')
 has(/^info host_status text="Host prompt \[search-results\]: <redacted>  in \./, 'clean search results status')
 console.log('  clean A-x/list visible status assertions PASS')

@@ -122,7 +122,7 @@ var builtinSurfaceSpecs = map[string]builtinSurfaceSpec{
 	builtinSurfaceTestBuf:          {Surface: builtinSurfaceTestBuf, Title: "Test Buf", RestorePolicy: builtinRestoreIdentity},
 	builtinSurfaceCodeSessions:     {Surface: builtinSurfaceCodeSessions, Title: "Code Sessions", RestorePolicy: builtinRestoreIdentity, ByDir: true},
 	builtinSurfaceCodeNew:          {Surface: builtinSurfaceCodeNew, Title: "New Code Session", RestorePolicy: builtinRestoreIdentity, Multi: true},
-	builtinSurfaceAttention:        {Surface: builtinSurfaceAttention, Title: "Attention", RestorePolicy: builtinRestoreIdentity},
+	builtinSurfaceAttention:        {Surface: builtinSurfaceAttention, Title: "Code Overview", RestorePolicy: builtinRestoreIdentity},
 }
 
 // normalizeBuiltinSurface accepts the canonical built-in surface tokens plus
@@ -134,6 +134,8 @@ func normalizeBuiltinSurface(raw string) (builtinSurfaceSpec, bool) {
 		surface = builtinSurfaceDescribe
 	case "describe-cmd":
 		surface = builtinSurfaceDescribeCommand
+	case "code-overview":
+		surface = builtinSurfaceAttention
 	}
 	spec, ok := builtinSurfaceSpecs[surface]
 	return spec, ok

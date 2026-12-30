@@ -3815,7 +3815,8 @@ static const HostGlobalKeyBinding host_global_keys[] = {
   { "A-g e", "goto trich", HOST_GKEY_LATE },
   { "A-g h", "goto home", HOST_GKEY_LATE },
   { "A-g d", "goto definition", HOST_GKEY_LATE },
-  { "A-g l", "goto line", HOST_GKEY_SPECIAL }
+  { "A-g l", "goto line", HOST_GKEY_SPECIAL },
+  { "A-g o", "code overview", HOST_GKEY_LATE }
 };
 
 static const HostGlobalKeyBinding *host_global_key_binding(const char *seq) {

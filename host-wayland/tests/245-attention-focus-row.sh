@@ -3,7 +3,7 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# 245. Attention buffer Enter on a tool-error item focuses the owning Code view
+# 245. Code Overview Enter on a stopped tool-error item focuses the owning Code view
 # and reveals/selects the actual tool-error row instead of leaving the pane at
 # the transcript end; row id targets the detail row and collapsed details open.
 A245_DIR="$TMP/attention245"

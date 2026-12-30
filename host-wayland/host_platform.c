@@ -230,7 +230,7 @@ int host_attention_control_action(Host *h, const char *source) {
     return 0;
   host_attention_control_geom(h, &x0, &y0, &w, &hh);
   ok = count > 0 &&
-       host_execute_named(h, "attention show", src, "run") == HOST_CMD_OK;
+       host_execute_named(h, "code overview", src, "run") == HOST_CMD_OK;
   printf("info attention_control action=open source=%s ok=%d count=%d "
          "x=%.2f y=%.2f w=%.2f h=%.2f\n", src, ok, count, x0, y0, w, hh);
   fflush(stdout);

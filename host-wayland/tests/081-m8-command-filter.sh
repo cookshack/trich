@@ -258,7 +258,7 @@ hasNone(editableFull, [
 one(step(7).overlays, /needle="save" count=4 selection=0 command="save" results="save\|save and exit\|save and relaunch\|save as" .*mode=editable$/, 'editable save filter')
 one(step(9).overlays, /needle="query replace" count=1 selection=0 command="query replace" results="query replace" .*mode=editable$/, 'editable query replace filter')
 one(step(11).overlays, /needle="dir" count=3 selection=0 command="dir open other pane" results="dir open other pane\|open dir\|open directory" .*mode=editable$/, 'editable dir filter excludes dir commands')
-one(step(13).overlays, /needle="code" count=4 selection=0 command="code" results="code\|code sessions\|run this code in other pane\|run this code in shell" .*mode=editable$/, 'editable code filter finds code/code sessions/run-snippets (not new code session)')
+one(step(13).overlays, /needle="code" count=8 selection=0 command="code" results="code\|code overview\|code sessions\|run this code in other pane\|run this code in shell\|set global code agent\|set global code model\|toggle global code thinking" .*mode=editable$/, 'editable code filter finds code/code overview/code sessions/run-snippets (not new code session)')
 one(step(17).commands, /host_command kind=execute command="save" source=prompt context=service ok=1 result=ok .*mode=editable$/, 'editable Enter executes save')
 one(step(17).reqs, /op=save /, 'editable save request')
 const seqEditable = seqOf(step(17))
@@ -295,7 +295,7 @@ hasNone(dirFull, [
 one(step(25).overlays, /needle="save" count=2 selection=0 command="save and exit" results="save and exit\|save and relaunch" .*mode=dir$/, 'Dir save filter empty')
 one(step(27).overlays, /needle="undo" count=0 selection=-1 command="" results="" .*mode=dir$/, 'Dir undo filter empty')
 one(step(29).overlays, /needle="query replace" count=0 selection=-1 command="" results="" .*mode=dir$/, 'Dir query replace filter empty')
-one(step(31).overlays, /needle="code" count=2 selection=0 command="code" results="code\|code sessions" .*mode=dir$/, 'Dir code filter finds code/code sessions only')
+one(step(31).overlays, /needle="code" count=6 selection=0 command="code" results="code\|code overview\|code sessions\|set global code agent\|set global code model\|toggle global code thinking" .*mode=dir$/, 'Dir code filter finds code/code overview/code sessions/global code only')
 one(step(33).overlays, /needle="dir refresh" count=1 selection=0 command="dir refresh" results="dir refresh" .*mode=dir$/, 'Dir refresh overlay')
 one(step(35).overlays, /needle="dir sort" count=3 selection=0 command="dir sort name" results="dir sort name\|dir sort size\|dir sort time" .*mode=dir$/, 'Dir sort overlay')
 one(step(37).overlays, /needle="open dir" count=2 selection=0 command="open dir" results="open dir\|open directory" .*mode=dir$/, 'Dir open dir overlay')
@@ -323,7 +323,7 @@ hasAll(codeFull, [
   'code steer', 'code scroll down', 'code scroll up', 'code interrupt',
   'permission always', 'permission once', 'permission reject',
   'session next', 'session picker', 'session previous', 'new code session',
-  'attention next', 'attention prev', 'attention show', 'pane max', 'pane close',
+  'attention next', 'attention prev', 'attention show', 'code overview', 'pane max', 'pane close',
   'pane next', 'toggle theme', 'dark mode', 'open dir', 'open directory',
   'parent', 'quit'
 ], 'Code full overlay')
@@ -502,7 +502,7 @@ const dirNames = names(7, 'hidden startup Dir dir filter')
 for (const name of [ 'dir refresh', 'dir sort name', 'dir filter', 'dir open other pane', 'open dir', 'open directory' ])
   if (dirNames.indexOf(name) < 0)
     fail('hidden startup Dir dir filter missing ' + name)
-one(step(9).overlays, /needle="code" count=2 selection=0 command="code" results="code\|code sessions" .*mode=dir$/, 'hidden startup Dir code filter finds code/code sessions only')
+one(step(9).overlays, /needle="code" count=6 selection=0 command="code" results="code\|code overview\|code sessions\|set global code agent\|set global code model\|toggle global code thinking" .*mode=dir$/, 'hidden startup Dir code filter finds code/code overview/code sessions/global code only')
 one(step(11).overlays, new RegExp('execute_overlay active=1 kind=execute needle="" count=' + full.length + ' selection=0 .*mode=dir$'), 'hidden startup Dir A-x overlay safe')
 one(step(11).prompts, /host_prompt active=1 kind=execute .*event=open/, 'hidden startup Dir A-x opens execute')
 one(step(12).prompts, /host_prompt active=1 kind=execute .*event=cancel/, 'hidden startup Dir A-x Escape cancels')

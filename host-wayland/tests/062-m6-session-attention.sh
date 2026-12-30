@@ -691,7 +691,7 @@ function buf(n, re) { one(step(n).buffer, re, 'step ' + n + ' attention buffer')
 function focusLine(n, re) { one(step(n).focus, re, 'step ' + n + ' attention_focus') }
 function status(n, re) { one(step(n).statuses, re, 'step ' + n + ' host_status') }
 // Clean header log and no removed key legends / overlay prompt traces.
-if (!lines.some(l => /^info host_ui_text kind=attention text="Attention" source=render$/.test(l)))
+if (!lines.some(l => /^info host_ui_text kind=attention text="Code Overview" source=render$/.test(l)))
   fail('clean attention buffer header log missing')
 for (const l of lines) {
   if (/Enter open|Enter focus|Enter select|Esc cancel|Esc\/C-g cancel|Up\/Down select|Esc\/C-g cancel|C-x a show/.test(l))

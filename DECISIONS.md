@@ -923,6 +923,13 @@ Short transcripts still float the prompt directly under the content.
   permission/question/attention/error lines already surfaced by the top-bar
   attention icon and attention buffer; Code Assist keeps only Main/Subagents/
   Subsessions.
+- Renamed the attention overview buffer to **Code Overview** (visible title/
+  modeline/header/status; internal builtin surface `attention` unchanged for
+  restore/protocol compatibility, alias surface `code-overview`). Canonical
+  command `code overview` with default binding `A-g o` (owner-requested
+  exception to the no-new-A-g-defaults rule); legacy command `attention show`
+  and key `C-x a` remain aliases. Top-bar attention icon executes `code
+  overview`.
 
 ## Prompt C-u is the universal argument prefix (2026-12-30)
 
@@ -988,7 +995,8 @@ Short transcripts still float the prompt directly under the content.
 - **`A-g` key namespace (2026-12-24):** do not add new default `A-g` bindings.
   Existing core `A-g d`/`A-g e`/`A-g h`/`A-g l` stay; new commands should be
   unbound by default (A-x/command run/profile/script) or use a non-`A-g`
-  default if a key is required.
+  default if a key is required. Owner-requested exception: `A-g o` =
+  `code overview` (Code Overview buffer).
 
 ## Todo/task-card queue retired (owner decision, 2026-12-29)
 

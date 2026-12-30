@@ -220,7 +220,7 @@ const required = [
   'save', 'open file', 'parent', 'split', 'pane close', 'pane max',
   'pane next', 'close buffer',
   'history back', 'history forward',
-  'attention next', 'attention prev', 'attention show', 'session next',
+  'attention next', 'attention prev', 'attention show', 'code overview', 'session next',
   'session previous', 'session picker', 'new code session', 'code prompt',
   'code steer', 'code interrupt', 'open dir', 'zoom in', 'zoom out',
   'query replace', 'search forward', 'search backward', 'undo', 'redo', 'quit',
@@ -329,7 +329,7 @@ none(step(41).reqs, /./, 'Escape cancel no request')
 none(step(41).events, /./, 'Escape cancel no event')
 
 // Word-prefix in-order match and rank ordering with history.
-one(step(42).overlays, /needle="f s" count=1 selection=0 command="frame split" results="frame split"/, 'in-order word match f s')
+one(step(42).overlays, /needle="f s" count=2 selection=0 command="frame split" results="frame split\|page forward or self insert"/, 'in-order word match f s')
 one(step(44).overlays, /execute_overlay .*needle="split" count=4 selection=0 command="split" results="split\|split frame\|frame split\|pane next or split"/, 'rank 0 before rank 1 history')
 
 // Select by name/index, script submit/next/prev, history latest.
