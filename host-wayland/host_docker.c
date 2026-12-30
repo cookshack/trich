@@ -2073,6 +2073,36 @@ static int docker_page_rows(const Host *h) {
   return rows > 2 ? rows - 1 : 1;
 }
 
+static void docker_page_containers(Host *h, int dir, const char *source) {
+  int rows;
+  int data_rows;
+  int sel;
+  const char *src = source ? source : "key";
+
+  if (dir == 0)
+    return;
+  if (h->docker.n_rows <= 0) {
+    (void)host_docker_scroll_by(h, dir * docker_page_rows(h), src);
+    return;
+  }
+  (void)host_docker_scroll_by(h, dir * docker_page_rows(h), src);
+  rows = host_pane_content_rows(
+      h, h->svc ? service_active_pane(service_client_view(h->svc)) : NULL);
+  if (rows < 1)
+    rows = h->vis_rows > 1 ? h->vis_rows - 1 : 1;
+  data_rows = rows > 1 ? rows - 1 : 1;
+  sel = h->docker.selection;
+  if (sel < h->docker.scroll)
+    sel = h->docker.scroll;
+  if (sel >= h->docker.scroll + data_rows)
+    sel = h->docker.scroll + data_rows - 1;
+  if (sel < 0)
+    sel = 0;
+  if (sel >= h->docker.n_rows)
+    sel = h->docker.n_rows - 1;
+  docker_update_selection(h, sel, src);
+}
+
 int host_docker_page_key(Host *h, const char *seq, const char *source) {
   int dir;
 
@@ -2087,24 +2117,8 @@ int host_docker_page_key(Host *h, const char *seq, const char *source) {
     host_docker_scroll_by(h, dir > 0 ? docker_page_rows(h)
                                      : -docker_page_rows(h),
                           source ? source : "key");
-  else if (strcmp(seq, "Space") == 0 || strcmp(seq, " ") == 0 ||
-           strcmp(seq, "Backspace") == 0 ||
-           strcmp(seq, "Page_Down") == 0 || strcmp(seq, "PageDown") == 0 ||
-           strcmp(seq, "C-v") == 0 ||
-           strcmp(seq, "Page_Up") == 0 || strcmp(seq, "PageUp") == 0 ||
-           strcmp(seq, "A-v") == 0) {
-    int delta = dir > 0 ? docker_page_rows(h) : -docker_page_rows(h);
-
-    if (h->docker.n_rows > 0) {
-      HostDockerRow row;
-
-      if (docker_selected_row(h, NULL, &row))
-        docker_update_selection(h, h->docker.selection + delta,
-                                source ? source : "key");
-    }
-    else
-      host_docker_scroll_by(h, delta, source ? source : "key");
-  }
+  else
+    docker_page_containers(h, dir, source ? source : "key");
   return 1;
 }
 
@@ -2538,16 +2552,14 @@ int host_docker_script(Host *h, char *rest) {
   }
   else if (strcmp(action, "page-down") == 0 ||
            strcmp(action, "page-up") == 0) {
-    int delta = docker_page_rows(h);
+    int dir = strcmp(action, "page-down") == 0 ? 1 : -1;
 
     if (!host_docker_active(h) && !host_docker_open(h, "script"))
       return -1;
-    if (strcmp(action, "page-up") == 0)
-      delta = -delta;
-    if (host_docker_containers_active(h) && h->docker.n_rows > 0)
-      docker_update_selection(h, h->docker.selection + delta, "script");
+    if (host_docker_containers_active(h))
+      docker_page_containers(h, dir, "script");
     else
-      host_docker_scroll_by(h, delta, "script");
+      host_docker_scroll_by(h, dir * docker_page_rows(h), "script");
   }
   else if (strcmp(action, "top") == 0 || strcmp(action, "home") == 0) {
     if (!host_docker_active(h) && !host_docker_open(h, "script"))

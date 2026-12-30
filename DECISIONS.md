@@ -1039,3 +1039,14 @@ Short transcripts still float the prompt directly under the content.
   formatting matches message Markdown. Coverage: `logic-go/markdown_test.go`
   table box/wrap/alignment/ragged/overflow/Code-row tests and updated
   `host-wayland/tests/142-markdown-viewer.sh` wide-table fixture/scroll check.
+
+## List page keys scroll viewport and keep point visible (2026-12-30)
+
+- Selection-list page keys (Space/Page_Down/C-v and Backspace/Page_Up/A-v) in
+  Buffers, Code Sessions, Attention, Options, Search results, Compare, Docker
+  containers, Code model/agent pickers, and workspace-symbol/references
+  overlays now page the visible window by a page (one-line overlap for fixed
+  row lists) and clamp the point/selection into the new viewport, instead of
+  only moving point by page-1 rows within the old page. When the whole list fits
+  one screen, page keys leave the point unchanged. Coverage:
+  `host-wayland/tests/255-list-page-scroll.sh` plus updated existing list tests.

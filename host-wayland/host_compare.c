@@ -114,6 +114,61 @@ static void host_compare_reveal_cursor(Host *h, const ServiceViewEntry *e) {
   }
 }
 
+static void host_compare_page(Host *h, const ServiceViewEntry *e, int dir,
+                                    const char *source) {
+  const ServiceView *v;
+  const ServicePane *p;
+  int total;
+  int rows;
+  int step;
+  int top;
+  int max_top;
+  int target;
+  int cursor;
+
+  if (!h || !e || !host_entry_is_compare(e) || dir == 0)
+    return;
+  total = host_compare_ensure_view(h, e);
+  v = service_client_view(h->svc);
+  p = v ? service_active_pane(v) : NULL;
+  rows = p ? host_pane_content_rows(h, p) : 1;
+  if (rows < 1)
+    rows = 1;
+  step = rows > 1 ? rows - 1 : 1;
+  top = p && p->first_line > 0 ? p->first_line : 0;
+  max_top = total > rows ? total - rows : 0;
+  if (top > max_top)
+    top = max_top;
+  target = top + dir * step;
+  if (target < 0)
+    target = 0;
+  if (target > max_top)
+    target = max_top;
+  cursor = h->compare.cursor_line;
+  if (cursor < target)
+    cursor = target;
+  if (cursor >= target + rows)
+    cursor = target + rows - 1;
+  if (cursor < 0)
+    cursor = 0;
+  if (cursor >= total)
+    cursor = total - 1;
+  h->compare.cursor_line = cursor;
+  host_compare_log_cursor(h, e, dir > 0 ? "page-down" : "page-up",
+                          source ? source : "key");
+  if (target != top && p && p->id && p->id[0]) {
+    char pane_esc[160];
+    char fields[256];
+
+    if (json_escape_string(p->id, pane_esc, sizeof(pane_esc)) == 0) {
+      snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"y\":%d",
+               pane_esc, target);
+      (void)host_send_window_request(h, "view-scroll", fields);
+    }
+  }
+  h->redraw_needed = 1;
+}
+
 static void host_compare_move_cursor(Host *h, const ServiceViewEntry *e,
                                      int line, const char *action,
                                      const char *source) {
@@ -136,9 +191,6 @@ int host_compare_key(Host *h, const ServiceViewEntry *e, const char *tok,
                      const char *source) {
   const char *src = source ? source : "key";
   int total;
-  int page;
-  const ServiceView *v;
-  const ServicePane *p;
 
   if (!h || !e || !tok || !host_entry_is_compare(e))
     return 0;
@@ -176,29 +228,13 @@ int host_compare_key(Host *h, const ServiceViewEntry *e, const char *tok,
   if (strcmp(tok, "Page_Down") == 0 || strcmp(tok, "PageDown") == 0 ||
       strcmp(tok, "C-v") == 0 || strcmp(tok, "Space") == 0 ||
       strcmp(tok, " ") == 0) {
-    v = service_client_view(h->svc);
-    p = v ? service_active_pane(v) : NULL;
-    page = p ? host_pane_content_rows(h, p) : 1;
-    if (page > 1)
-      page--;
-    if (page < 1)
-      page = 1;
-    host_compare_move_cursor(h, e, h->compare.cursor_line + page,
-                             "page-down", src);
+    host_compare_page(h, e, 1, src);
     return 1;
   }
   if (strcmp(tok, "Page_Up") == 0 || strcmp(tok, "PageUp") == 0 ||
       strcmp(tok, "A-v") == 0 || strcmp(tok, "Backspace") == 0 ||
       strcmp(tok, "BS") == 0) {
-    v = service_client_view(h->svc);
-    p = v ? service_active_pane(v) : NULL;
-    page = p ? host_pane_content_rows(h, p) : 1;
-    if (page > 1)
-      page--;
-    if (page < 1)
-      page = 1;
-    host_compare_move_cursor(h, e, h->compare.cursor_line - page,
-                             "page-up", src);
+    host_compare_page(h, e, -1, src);
     return 1;
   }
   if (strcmp(tok, "q") == 0) {
