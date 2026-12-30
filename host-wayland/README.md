@@ -1530,7 +1530,7 @@ M5 host cockpit (M5-T3, pure service client):
   returning silently restores the same kind/text/cursor/session/panel
   (`host_prompt_restore source=parked`), with independent prompts per Code
   buffer and explicit Escape/submit/owner-close clearing parked/draft state;
-  pane/history/overview keys (`C-o`, `C-x B`/`C-x F`, `A-g o`) preserve a
+  pane/history/overview behavior (`C-o`, unbound `history back`/`history forward` commands, `A-g o`) preserve a
   focused Code prompt across the switch instead of cancelling it, and
   `C-x b`/`C-x A-b` Buffers switching parks it so cancelling the switch with
   `C-g` (or `Escape`) restores the same open Code prompt. Opening any nested
@@ -1833,7 +1833,7 @@ M5 host cockpit (M5-T3, pure service client):
   mutation, while editable output views route it through the same editops
   path; `pane next` remains an unbound A-x/script command), `C-x b`
   Switch to Buffer, Bred `C-x [`/`]` form-feed page backward/forward,
-  `C-x h` select-all (`C-x B`/`F` history back/forward), `C-x v` VC prefix
+  `C-x h` select-all (`history back`/`history forward` are unbound commands; use the buffer ring `C-x b`/`C-x A-b` for view switching), `C-x v` VC prefix
   (e.g. `C-x v =`/`v`/`L`), `C-x C-f` host open-file prompt when focused view is not
   editable, `C-x j` next Code session, `C-x k` close buffer (Trich parity),
   `C-x l` session picker
@@ -6569,7 +6569,9 @@ already carries the title; the `Buffer:` metadata line emphasizes just the
 buffer name. Table rows and the header have no leading indent and use compact
 single-space column separators with bounded key/command widths so descriptions
 stay visible. `Mode`/`Global` section headings are full-width
-`status_bg` band rows (no blank spacer rows). All legacy Emacs-style `M-` key
+`status_bg` band rows (no blank spacer rows). Row key columns are syntax-colored
+by group (`Mode` keyword color, `Global` string color) so mode-specific and
+global bindings remain distinguishable while scrolling. All legacy Emacs-style `M-` key
 tokens were removed from host/slice/Go key tables and routing; live and script
 keys use canonical `A-` notation (`A-x`, `A-f`, `A-b`, `A-<`, `A->`, etc.),
 with redo on `C-x C-r`/`C-x r` and mark set on `C-space`/`C-@`, so `C-h B`

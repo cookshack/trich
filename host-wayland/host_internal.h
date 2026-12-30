@@ -1766,6 +1766,7 @@ typedef struct {
   int suppress_close;
   int last_lines;
   int last_bindings;
+  int key_cols;
   char target_view[HOST_BUFFERS_VIEW_CAP];
   char surface[32];
   char context[16];

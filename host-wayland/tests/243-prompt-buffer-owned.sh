@@ -97,7 +97,7 @@ key C-o
 text W
 key C-x C-b
 text Q
-key C-x B
+command run history back
 text !
 key Escape
 EOS
@@ -156,10 +156,10 @@ one(step(11).prompts, /kind=code-prompt .*text="helloXYW" event=edit$/, 'prompt 
 none(step(11).panels, /pane=pane-0/, 'replaced pane no longer shows Code prompt')
 one(step(11).panels, /kind=code-prompt .* pane=pane-1 /, 'Code pane still shows prompt')
 // Step 12 bury hides the prompt; step 13 typing on the fallback view must not
-// edit it; step 14 C-x B returns to the Code view with the prompt still open.
+// edit it; step 14 history back returns to the Code view with the prompt still open.
 one(step(12).buries, /action=bury source=key ok=1/, 'bury Code view')
 none(step(13).prompts, /helloXYWQ/, 'typing after bury did not edit prompt')
-if (!/active_title="Code: Row actions"/.test(step(14).line)) fail('C-x B returned to Code: ' + step(14).line)
+if (!/active_title="Code: Row actions"/.test(step(14).line)) fail('history back returned to Code: ' + step(14).line)
 one(step(15).prompts, /kind=code-prompt .*text="helloXYW!" event=edit$/, 'prompt survived bury/history')
 one(step(15).panels, /kind=code-prompt /, 'prompt panel restored after bury')
 one(step(16).prompts, /kind=code-prompt .*event=cancel$/, 'Escape cancels prompt')

@@ -158,7 +158,7 @@ command run code prompt
 text keep-file-switch
 open-file a.txt 1 1
 text Z
-key C-x B
+command run history back
 text !
 EOS
 run_host file "$D/file.txt"

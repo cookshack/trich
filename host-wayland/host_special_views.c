@@ -18115,8 +18115,9 @@ enum {
   HOST_DB_LINE_TEXT = 0,
   HOST_DB_LINE_HEADER = 1,
   HOST_DB_LINE_SECTION = 2,
-  HOST_DB_LINE_ROW = 3,
-  HOST_DB_LINE_BUFFER = 4
+  HOST_DB_LINE_ROW_MODE = 3,
+  HOST_DB_LINE_ROW_GLOBAL = 4,
+  HOST_DB_LINE_BUFFER = 5
 };
 
 /* Fixed rows through the column header: Buffer, Surface, Context, Profile,
@@ -18191,6 +18192,7 @@ static int host_describe_bindings_build_lines_ex(
     key_w = 16;
   if (cmd_w > 24)
     cmd_w = 24;
+  h->dbind.key_cols = key_w;
   host_describe_bindings_add_line(
       lines, kinds, max, &n, HOST_DB_LINE_BUFFER, "Buffer: %s",
       h->dbind.buffer_name[0] ? h->dbind.buffer_name : "-");
@@ -18224,9 +18226,11 @@ static int host_describe_bindings_build_lines_ex(
       last_group = group;
     }
     host_describe_bindings_add_line(
-        lines, kinds, max, &n, HOST_DB_LINE_ROW, "%-*.*s %-*.*s %s", key_w,
-        key_w, rows[i].key, cmd_w, cmd_w, rows[i].command,
-        rows[i].description);
+        lines, kinds, max, &n,
+        group == HOST_BINDING_GROUP_MODE ? HOST_DB_LINE_ROW_MODE
+                                         : HOST_DB_LINE_ROW_GLOBAL,
+        "%-*.*s %-*.*s %s", key_w, key_w, rows[i].key, cmd_w, cmd_w,
+        rows[i].command, rows[i].description);
   }
   return n;
 }
@@ -18762,6 +18766,28 @@ static void host_describe_bindings_draw_lines(
                     row_y, x1, clip_bottom, pal->text_primary, 0);
       draw_text_run(h, b, name, strlen(name), name_x, baseline, x0, row_y, x1,
                     clip_bottom, pal->text_emph, 0);
+      continue;
+    }
+    if (kind == HOST_DB_LINE_ROW_MODE || kind == HOST_DB_LINE_ROW_GLOBAL) {
+      int klen = h->dbind.key_cols > 0 ? h->dbind.key_cols : 0;
+      int llen = (int)strlen(lines[idx]);
+      HostColor key_color = kind == HOST_DB_LINE_ROW_MODE
+                                ? pal->syntax[SYN_KEYWORD]
+                                : pal->syntax[SYN_STRING];
+
+      if (klen > llen)
+        klen = llen;
+      if (klen > 0)
+        draw_text_run(h, b, lines[idx], (size_t)klen,
+                      (double)(x0 + 4 * s), baseline, x0, row_y, x1,
+                      clip_bottom, key_color, 0);
+      if (llen > klen)
+        draw_text_run(h, b, lines[idx] + klen, (size_t)(llen - klen),
+                      (double)(x0 + 4 * s) +
+                          (double)klen *
+                              (h->cell_w > 0.0 ? h->cell_w : 8.0 * (double)s),
+                      baseline, x0, row_y, x1, clip_bottom,
+                      pal->text_primary, 0);
       continue;
     }
     color = (kind == HOST_DB_LINE_HEADER || kind == HOST_DB_LINE_SECTION)

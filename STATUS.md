@@ -183,6 +183,14 @@ protocol, restore-schema, or canonical contract changes. Coverage:
 `host-wayland/tests/261-code-prompt-switch.sh`, existing
 `243-prompt-buffer-owned.sh`, prompt/panel tests; details in `DECISIONS.md`.
 
+## C-x B/F unbound and C-h B key colors (2026-12-30)
+
+Removed default `C-x B`/`C-x F` history keys (services `history back/forward`
+remain unbound commands; buffer ring handles switching), and syntax-colored
+Describe Bindings key columns by group (`Mode` keyword color, `Global` string
+color). Coverage: `236-keymap14.sh`, `050-m5.sh`, `243/261` migrated history
+tests, `218`/`231`; details in `DECISIONS.md`.
+
 ## Describe Bindings Profile group removed (2026-12-30)
 
 `C-h B` now groups rows only by effective scope: `Mode`, then `Global`.

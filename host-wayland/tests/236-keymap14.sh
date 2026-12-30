@@ -5,8 +5,8 @@ set -eu
 . "$(dirname "$0")/lib.sh"
 
 # 236. GAP-14 Bred keymap parity: C-x [ / C-x ] navigate form-feed pages
-# (not view history), C-x h selects the whole buffer; native history moves to
-# C-x B / C-x F, attention next is A-g n (attention prev unbound; hscroll step
+# (not view history), C-x h selects the whole buffer; C-x B / C-x F are
+# unbound, attention next is A-g n (attention prev unbound; hscroll step
 # moved to C-x , / C-x .).
 K_DIR="$TMP/keymap14"
 K_WORK="$K_DIR/work"
@@ -53,7 +53,7 @@ grep -q '^info core input=command command="select all" ok=1 point=25 ' "$K_DIR/c
 }
 
 # Service mode: same key bindings route through the Go service; native
-# history now uses C-x B / C-x F.
+# C-x B / C-x F are unbound; history commands remain unbound commands.
 "$GO_WRAPPER" --service socket --runtime-dir "$K_RUNTIME" --work "$K_WORK" \
   --context-id ctx-host-i236 --role command --subscribe-queue 8 \
   --response-queue 64 --dir-watch-interval 0 \
@@ -79,6 +79,7 @@ open-file pages.txt 1 1
 key C-x ]
 key C-x h
 key C-x B
+key C-x F
 key C-x n
 key A-g n
 key C-x >
@@ -106,11 +107,21 @@ grep -q 'event=\["command","select all"\]' "$K_DIR/svc-host.out" || {
   grep 'event=' "$K_DIR/svc-host.out" >&2 || true
   exit 1
 }
-grep -q 'op=history .*"action":"back"' "$K_DIR/svc-host.out" || {
-  echo "test: keymap14 service C-x B did not send history back" >&2
-  grep 'op=history' "$K_DIR/svc-host.out" >&2 || true
+grep -q '^info host_key_empty seq="C-x B" source=key context=service .*reason=no_command$' "$K_DIR/svc-host.out" || {
+  echo "test: keymap14 service C-x B was not unbound" >&2
+  grep -E 'host_key_empty seq="C-x B"|op=history' "$K_DIR/svc-host.out" >&2 || true
   exit 1
 }
+grep -q '^info host_key_empty seq="C-x F" source=key context=service .*reason=no_command$' "$K_DIR/svc-host.out" || {
+  echo "test: keymap14 service C-x F was not unbound" >&2
+  grep -E 'host_key_empty seq="C-x F"|op=history' "$K_DIR/svc-host.out" >&2 || true
+  exit 1
+}
+if grep -q 'op=history ' "$K_DIR/svc-host.out"; then
+  echo "test: keymap14 removed C-x B/F still sent history request" >&2
+  grep 'op=history' "$K_DIR/svc-host.out" >&2 || true
+  exit 1
+fi
 grep -q 'op=attention .*"action":"next"' "$K_DIR/svc-host.out" || {
   echo "test: keymap14 service A-g n did not send attention next" >&2
   grep 'op=attention' "$K_DIR/svc-host.out" >&2 || true
@@ -130,4 +141,4 @@ fi
 kill -TERM "$SVC_PID" 2>/dev/null || true
 wait "$SVC_PID" 2>/dev/null || true
 SVC_PID=""
-echo "test: PASS 236 keymap14 (Bred C-x [ ] page + C-x h select-all, A-g n attention next, C-x n/C-x > unbound, native C-x B/F history)"
+echo "test: PASS 236 keymap14 (Bred C-x [ ] page + C-x h select-all, A-g n attention next, C-x n/C-x > unbound, C-x B/C-x F unbound)"

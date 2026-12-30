@@ -2051,3 +2051,17 @@ Short transcripts still float the prompt directly under the content.
   no Profile section, unscoped C-c t global profile binding listed in Global,
   duplicate check) and `231-profile-scoped-bindings.sh` (scoped q -> quit in
   Mode, no Profile section, mode q bury overridden).
+
+## Remove C-x B/F history shortcuts; color C-h B keys by scope (2026-12-30)
+
+- Owner: buffer ring (`C-x b`/`C-x A-b`) handles view switching; remove the
+  default `C-x B`/`C-x F` history shortcuts. `history back`/`history forward`
+  commands and service `history` op remain available unbound for scripts/A-x.
+- Owner: color Describe Bindings key columns by effective scope so Mode vs
+  Global is visible while scrolling: Mode keys use `syntax[SYN_KEYWORD]` and
+  Global keys use `syntax[SYN_STRING]`, while command/description columns stay
+  primary text.
+- Coverage: `host-wayland/tests/236-keymap14.sh` (C-x B/F now unbound with no
+  history request), `050-m5.sh`/`243`/`261` migrated to unbound history
+  commands where history behavior is tested, and `218`/`231` for colored
+  grouping/Profile-section removal.
