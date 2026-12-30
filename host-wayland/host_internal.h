@@ -5326,6 +5326,8 @@ int host_clipboard_prompt_read(Host *h, char **out, size_t *outlen,
                                       const char **origin);
 int host_clipboard_prompt_set(Host *h, const char *text, size_t len,
                                      const char *action, const char *source);
+void host_clipboard_prompt_publish_primary(Host *h, const char *text,
+                                           size_t len, const char *source);
 void host_clipboard_prompt_empty(const char *action, const char *source);
 int host_service_clipboard_key(Host *h, const char *seq);
 int host_service_edit_key(Host *h, const char *seq);

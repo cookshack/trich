@@ -1834,6 +1834,19 @@ int host_clipboard_prompt_set(Host *h, const char *text, size_t len,
   return 1;
 }
 
+/* Publish the copied text as the PRIMARY selection too so a following
+ * middle-click paste (in this process or another client) sees it. Keeps the
+ * bounded own-selection cache even when the compositor has no PRIMARY
+ * support, so in-process middle paste still works. */
+void host_clipboard_prompt_publish_primary(Host *h, const char *text,
+                                           size_t len, const char *source) {
+  if (!h || !text || len == 0)
+    return;
+  (void)host_primary_publish_text(h, text, len,
+                                  source ? source : "copy-message");
+  fflush(stdout);
+}
+
 void host_clipboard_prompt_empty(const char *action, const char *source) {
   printf("info clipboard action=%s source=%s ok=0 reason=empty\n",
          action ? action : "", source ? source : "");

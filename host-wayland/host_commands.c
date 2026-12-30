@@ -12062,9 +12062,12 @@ static HostCmdResult host_cmd_copy_message(Host *h, const char *arg) {
   code = service_client_last_code(h->svc);
   response_clipboard =
       service_client_last_clipboard(h->svc, &text, &len, &clip_action);
-  if (ok && response_ok && response_clipboard && len > 0)
+  if (ok && response_ok && response_clipboard && len > 0) {
     copy_ok = host_clipboard_prompt_set(h, text, len, "copy-message", source)
                   ? 1 : 0;
+    if (copy_ok)
+      host_clipboard_prompt_publish_primary(h, text, len, "copy-message");
+  }
   printf("info host_code_message_copy action=copy-markdown view=%s row=%d "
          "ok=%d response_ok=%d copy_ok=%d bytes=%zu code=%s source=%s\n",
          esc_view, h->context_menu.click_line, ok && copy_ok ? 1 : 0,

@@ -1871,16 +1871,23 @@ Short transcripts still float the prompt directly under the content.
   non-message rows return `no_message`, all without mutation. Host `copy
   message` publishes the text through the internal clipboard mirror/publish
   path (`copy-message`) so later paste/yank works without service core state
-  mutation and without logging content. No default key; commands are
-  registered on the Code surface like Bred's mode commands.
+  mutation and without logging content. The same copied text is also published
+  as the PRIMARY selection (`host_clipboard_prompt_publish_primary`, source
+  `copy-message`) and stored in the bounded own-selection cache, so a
+  middle-click paste right after Copy As Markdown inserts the copied Markdown
+  (including when the compositor lacks the PRIMARY protocol; in-process paste
+  reads the own cache). No default key; commands are registered on the Code
+  surface like Bred's mode commands.
 - Coverage: `logic-go/code_message_json_test.go` (raw Markdown marks/trimming,
   tool fallback, no seq/buffer/view mutation for copy, assistant JSON grouping
   text+tool, user role, non-message `no_message` no mutation, restore omission,
   save rejection) and `host-wayland/tests/269-code-view-json.sh` (leading
   Copy As Markdown/View JSON items on assistant/user rows, copy clipboard
-  bytes/no-switch, View JSON activation focuses `code-msg-1.json` /
-  `code-msg-user_1.json`, additive logs, token/content non-leak); `266` updated
-  for leading item indices/counts and `268` ordering remains.
+  bytes/no-switch, PRIMARY publish logs, middle-click paste of the copied
+  Markdown into the Code prompt via `origin=own`, View JSON activation focuses
+  `code-msg-1.json` / `code-msg-user_1.json`, additive logs, token/content
+  non-leak); `266` updated for leading item indices/counts and `268` ordering
+  remains.
 
 ## Deduplicate legacy M- rows from built-in key tables (2026-12-30)
 

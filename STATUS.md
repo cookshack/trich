@@ -13,6 +13,16 @@ The affected `out/session/restore.json` duplicate was renamed `md-2` in place
 to preserve both buffers; coverage in `buffer_name_collision_test.go` and
 `go test .` PASS; details in `DECISIONS.md` and `PROTOCOL.md`.
 
+## Code Copy As Markdown also sets PRIMARY for middle-click paste (2026-12-30)
+
+`Copy As Markdown` in a Code message context menu now publishes the copied raw
+Markdown to the PRIMARY selection as well as the CLIPBOARD mirror, and keeps it
+in the bounded own-selection cache when the compositor lacks the PRIMARY
+protocol, so a following middle-click paste inserts the copied Markdown into
+the Code prompt (or another client). Coverage: `269-code-view-json.sh`
+(assistant/user PRIMARY publish logs + middle-click paste into `code-prompt`
+with `origin=own`); `266`, `268`, `147`, `129` PASS. Details in `DECISIONS.md`.
+
 ## Remove C-x i interrupt shortcut (2026-12-30)
 
 `C-x i` is no longer a default binding; use context-menu `Interrupt` / `A-x

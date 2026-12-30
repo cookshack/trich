@@ -77,6 +77,10 @@ context-menu activate 0
 right-click-at 100 44
 context-menu select 1
 context-menu activate 1
+focus ses_main
+command run code prompt
+middle-click-at 400 386
+key Escape
 SCRIPT
 
 set +e
@@ -182,6 +186,17 @@ const sclips = parsed('info service_clipboard ')
 if (sclips.length !== 2 || sclips.some(c => c.action !== 'copy-message') ||
     sclips[0].bytes !== '23' || sclips[1].bytes !== '14')
   fail('copy markdown service clipboard logs mismatch: ' + JSON.stringify(sclips))
+const prim = parsed('info primary action=publish ').filter(p => p.source === 'copy-message')
+if (prim.length !== 2 || prim[0].bytes !== '23' || prim[1].bytes !== '14' ||
+    prim.some(p => p.ok !== '1' && !(p.fallback === 'internal' && p.no_wire === '1')))
+  fail('copy markdown PRIMARY publish logs mismatch: ' +
+       JSON.stringify(lines.filter(l => l.startsWith('info primary action='))))
+const mpaste = parsed('info host_prompt_paste ').filter(p => p.source === 'script')
+if (mpaste.length !== 1 || mpaste[0].kind !== 'code-prompt' ||
+    mpaste[0].origin !== 'own' || mpaste[0].ok !== '1' ||
+    mpaste[0].bytes !== '14' || mpaste[0].inserted !== '14')
+  fail('middle-click paste after Copy As Markdown mismatch: ' +
+       JSON.stringify(lines.filter(l => l.startsWith('info host_prompt_paste ') || l.startsWith('info pointer_middle '))))
 
 const jsons = parsed('info host_code_message_json ')
 if (jsons.length !== 2) fail('message json host logs: ' + JSON.stringify(jsons))
