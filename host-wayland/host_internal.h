@@ -3274,6 +3274,7 @@ typedef struct {
   int scroll_col;
   int input_line;
   int input_scroll_line;
+  int input_wrap_rows;
   int cursor_visible;
   int font_px;
   int header_font_px;
@@ -3688,6 +3689,15 @@ int host_prompt_panel_shift_rows(const Host *h, const ServicePane *p);
 void host_prompt_sync_service_inset(Host *h);
 int host_prompt_panel_geom(Host *h, int win_w, int win_h,
                            HostPromptPanelGeom *g);
+int host_prompt_wrap_next(const char *text, size_t len, size_t pos, int cols,
+                          size_t *out_start, size_t *out_end, size_t *out_next,
+                          int *out_newline);
+int host_prompt_visual_row_count(const char *text, size_t len, int cols);
+void host_prompt_visual_cursor(const char *text, size_t len, int cols,
+                               size_t cursor, int *out_row, int *out_col);
+void host_prompt_visual_row_bounds(const char *text, size_t len, int cols,
+                                   int target_row, size_t *out_start,
+                                   size_t *out_end);
 int host_prompt_panel_geom_for_pane(Host *h, const ServicePane *p,
                                     int win_w, int win_h,
                                     HostPromptPanelGeom *g);

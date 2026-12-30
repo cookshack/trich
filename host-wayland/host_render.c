@@ -17064,7 +17064,13 @@ static void draw_prompt_panel_for_pane(Host *h, ShmBuffer *b,
     double cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
     const char *text = h->host_prompt_text;
     size_t len = strlen(text);
-    int multi_line = strchr(text, '\n') != NULL || g.input_rows > 1;
+    int cols = g.input_cols > 0 ? g.input_cols : 1;
+    int last_vis = g.input_scroll_line + g.input_rows;
+    int vis_row = 0;
+    int have_mark = 0;
+    size_t sel_lo = 0;
+    size_t sel_hi = 0;
+    size_t pos = 0;
 
     if (clip_y1 <= clip_y0) {
       clip_y0 = g.input_y0;
@@ -17075,222 +17081,144 @@ static void draw_prompt_panel_for_pane(Host *h, ShmBuffer *b,
       clip_x1 = g.input_x1;
     }
     buf_fill_color(b, g.input_x0, clip_y0, g.input_x1, clip_y1, fill);
-    if (!multi_line && h->prompt_editor && slice_has_mark(h->prompt_editor) &&
+    if (h->prompt_editor && slice_has_mark(h->prompt_editor) &&
         slice_mark_active(h->prompt_editor)) {
       size_t mark = slice_mark(h->prompt_editor);
-      int c0, c1, x0, x1;
 
       if (mark > len)
         mark = len;
-      c0 = display_width_segment(text, mark, NULL);
-      if (c0 > g.cursor_col) {
-        c1 = c0;
-        c0 = g.cursor_col;
-      }
-      else
-        c1 = g.cursor_col;
-      if (c1 > g.scroll_col) {
-        x0 = g.input_text_x0 + (int)llround(
-            (double)(c0 < g.scroll_col ? 0 : c0 - g.scroll_col) * cw);
-        x1 = g.input_text_x0 + (int)llround(
-            (double)(c1 - g.scroll_col) * cw);
-        if (x0 < clip_x0)
-          x0 = clip_x0;
-        if (x1 > clip_x1)
-          x1 = clip_x1;
-        if (x1 > x0 && clip_y1 > clip_y0)
-          buf_fill_color(b, x0, clip_y0, x1, clip_y1,
-                         pal->selection_bg);
+      if (mark != cursor) {
+        have_mark = 1;
+        if (mark < cursor) {
+          sel_lo = mark;
+          sel_hi = cursor;
+        }
+        else {
+          sel_lo = cursor;
+          sel_hi = mark;
+        }
       }
     }
-    if (!multi_line) {
-      size_t pos = 0;
-      size_t start = 0;
-      size_t dn = 0;
-      int col = 0;
-      int start_col = 0;
+    for (;;) {
+      size_t row_start = 0;
+      size_t row_end = 0;
+      size_t row_next = 0;
+      int row_nl = 0;
+      int more;
 
-      while (pos < len) {
-        uint32_t cp = 0;
-        int valid = 0;
-        size_t step = host_utf8_decode(text, len, pos, &cp, &valid);
-        int w;
+      more = host_prompt_wrap_next(text, len, pos, cols, &row_start, &row_end,
+                                   &row_next, &row_nl);
+      if (vis_row >= g.input_scroll_line && vis_row < last_vis) {
+        int out_row = vis_row - g.input_scroll_line;
+        int row_y = g.input_y0 + out_row * line_h;
 
-        if (step < 1)
-          step = 1;
-        w = host_cp_display_width(cp, valid);
-        if (w < 0)
-          w = 0;
-        if (col + w <= g.scroll_col) {
-          col += w;
-          pos += step;
-          continue;
-        }
-        break;
-      }
-      start = pos;
-      start_col = col;
-      while (pos < len && dn + 1 < sizeof(pbuf)) {
-        uint32_t cp = 0;
-        int valid = 0;
-        size_t step = host_utf8_decode(text, len, pos, &cp, &valid);
-        int w;
-        size_t k;
+        if (have_mark) {
+          size_t is = row_start > sel_lo ? row_start : sel_lo;
+          size_t ie = row_end < sel_hi ? row_end : sel_hi;
+          int has_sel = 0;
+          int c0 = 0;
+          int c1 = 0;
 
-        if (step < 1)
-          step = 1;
-        w = host_cp_display_width(cp, valid);
-        if (w < 0)
-          w = 0;
-        if (col > g.scroll_col + g.input_cols + 1)
-          break;
-        for (k = 0; k < step && dn + 1 < sizeof(pbuf); k++) {
-          unsigned char c = (unsigned char)text[pos + k];
-
-          if (c < 0x20 || c == 0x7f)
-            c = ' ';
-          pbuf[dn++] = (char)c;
-        }
-        col += w;
-        pos += step;
-      }
-      pbuf[dn] = '\0';
-      if (dn > 0) {
-        double pen_x = (double)g.input_text_x0 +
-                       (double)(start_col - g.scroll_col) * cw;
-        double baseline = (double)g.input_y0 + (double)h->ascent_px;
-
-        if (baseline > (double)g.input_y1)
-          baseline = (double)g.input_y1;
-        draw_text_run(h, b, pbuf, dn, pen_x, baseline, clip_x0, clip_y0,
-                      clip_x1, clip_y1, pal->text_emph, 0);
-      }
-      else if (h->host_prompt_placeholder[0]) {
-        /* Ghost at-point path hint when the prompt text is empty (todo 159):
-         * drawn dim from the input left edge, sanitized/clipped to input cols;
-         * never part of prompt text/logs. */
-        const char *ph = h->host_prompt_placeholder;
-        size_t phlen = strlen(ph);
-        size_t ppos = 0;
-        size_t gdn = 0;
-        int gcol = 0;
-        double baseline = (double)g.input_y0 + (double)h->ascent_px;
-
-        if (baseline > (double)g.input_y1)
-          baseline = (double)g.input_y1;
-        while (ppos < phlen && gdn + 1 < sizeof(pbuf) &&
-               gcol < g.input_cols) {
-          uint32_t cp2 = 0;
-          int v2 = 0;
-          size_t st2 = host_utf8_decode(ph, phlen, ppos, &cp2, &v2);
-          int w2;
-          size_t kk;
-
-          if (st2 < 1)
-            st2 = 1;
-          w2 = host_cp_display_width(cp2, v2);
-          if (w2 < 0)
-            w2 = 0;
-          for (kk = 0; kk < st2 && gdn + 1 < sizeof(pbuf); kk++) {
-            unsigned char c2 = (unsigned char)ph[ppos + kk];
-
-            if (c2 < 0x20 || c2 == 0x7f)
-              c2 = ' ';
-            pbuf[gdn++] = (char)c2;
+          if (is < ie) {
+            has_sel = 1;
+            c0 = display_width_segment(text + row_start, is - row_start, NULL);
+            c1 = display_width_segment(text + row_start, ie - row_start, NULL);
           }
-          gcol += w2;
-          ppos += st2;
-        }
-        pbuf[gdn] = '\0';
-        if (gdn > 0)
-          draw_text_run(h, b, pbuf, gdn, (double)g.input_text_x0, baseline,
-                        clip_x0, clip_y0, clip_x1, clip_y1, pal->text_dim, 0);
-      }
-      (void)start;
-    }
-    else {
-      size_t pos = 0;
-      int line_idx = 0;
-      int row = 0;
-
-      while (line_idx < g.input_scroll_line && pos < len) {
-        while (pos < len && text[pos] != '\n')
-          pos++;
-        if (pos < len)
-          pos++;
-        line_idx++;
-      }
-      while (pos <= len && row < g.input_rows) {
-        size_t line_end = pos;
-        int line_scroll = g.scroll_col;
-        int col = 0;
-        int start_col = 0;
-        size_t dn = 0;
-        size_t ppos = pos;
-        int row_y = g.input_y0 + row * line_h;
-
-        while (line_end < len && text[line_end] != '\n')
-          line_end++;
-        while (ppos < line_end) {
-          uint32_t cp = 0;
-          int valid = 0;
-          size_t step = host_utf8_decode(text, line_end, ppos, &cp, &valid);
-          int w;
-
-          if (step < 1)
-            step = 1;
-          w = host_cp_display_width(cp, valid);
-          if (w < 0)
-            w = 0;
-          if (col + w <= line_scroll) {
-            col += w;
-            ppos += step;
-            continue;
+          else if (row_start == row_end && sel_lo <= row_start &&
+                   sel_hi > row_start) {
+            has_sel = 1;
+            c0 = 0;
+            c1 = 0;
           }
-          break;
+          if (has_sel) {
+            int x0 = g.input_text_x0 + (int)llround((double)c0 * cw);
+            int x1 = g.input_text_x0 + (int)llround((double)c1 * cw);
+            int y0 = row_y;
+            int y1 = row_y + line_h;
+
+            if (row_nl && sel_hi > row_end)
+              x1 += (int)llround(cw);
+            if (x1 <= x0)
+              x1 = x0 + (int)llround(cw);
+            if (x0 < clip_x0)
+              x0 = clip_x0;
+            if (x1 > clip_x1)
+              x1 = clip_x1;
+            if (y0 < clip_y0)
+              y0 = clip_y0;
+            if (y1 > clip_y1)
+              y1 = clip_y1;
+            if (x1 > x0 && y1 > y0)
+              buf_fill_color(b, x0, y0, x1, y1, pal->selection_bg);
+          }
         }
-        start_col = col;
-        while (ppos < line_end && dn + 1 < sizeof(pbuf)) {
-          uint32_t cp = 0;
-          int valid = 0;
-          size_t step = host_utf8_decode(text, line_end, ppos, &cp, &valid);
-          int w;
+        if (row_end > row_start) {
+          size_t dn = 0;
           size_t k;
+          double baseline = (double)row_y + (double)h->ascent_px;
 
-          if (step < 1)
-            step = 1;
-          w = host_cp_display_width(cp, valid);
-          if (w < 0)
-            w = 0;
-          if (col > line_scroll + g.input_cols + 1)
-            break;
-          for (k = 0; k < step && dn + 1 < sizeof(pbuf); k++) {
-            unsigned char c = (unsigned char)text[ppos + k];
+          for (k = row_start; k < row_end && dn + 1 < sizeof(pbuf); k++) {
+            unsigned char c = (unsigned char)text[k];
 
             if (c < 0x20 || c == 0x7f)
               c = ' ';
             pbuf[dn++] = (char)c;
           }
-          col += w;
-          ppos += step;
-        }
-        pbuf[dn] = '\0';
-        if (dn > 0) {
-          double pen_x = (double)g.input_text_x0 +
-                         (double)(start_col - line_scroll) * cw;
-          double baseline = (double)row_y + (double)h->ascent_px;
-
+          pbuf[dn] = '\0';
           if (baseline > (double)row_y + (double)line_h)
             baseline = (double)row_y + (double)line_h;
-          draw_text_run(h, b, pbuf, dn, pen_x, baseline, clip_x0, row_y,
-                        clip_x1, row_y + line_h, pal->text_emph, 0);
+          if (dn > 0)
+            draw_text_run(h, b, pbuf, dn, (double)g.input_text_x0, baseline,
+                          clip_x0, row_y, clip_x1, row_y + line_h,
+                          pal->text_emph, 0);
         }
-        if (line_end >= len)
-          break;
-        pos = line_end + 1;
-        line_idx++;
-        row++;
       }
+      if (!more)
+        break;
+      pos = row_next;
+      vis_row++;
+      if (vis_row >= last_vis)
+        break;
+    }
+    if (len == 0 && h->host_prompt_placeholder[0]) {
+      /* Ghost at-point path hint when the prompt text is empty (todo 159):
+       * drawn dim from the input left edge, sanitized/clipped to input cols;
+       * never part of prompt text/logs. */
+      const char *ph = h->host_prompt_placeholder;
+      size_t phlen = strlen(ph);
+      size_t ppos = 0;
+      size_t gdn = 0;
+      int gcol = 0;
+      double baseline = (double)g.input_y0 + (double)h->ascent_px;
+
+      if (baseline > (double)g.input_y1)
+        baseline = (double)g.input_y1;
+      while (ppos < phlen && gdn + 1 < sizeof(pbuf) && gcol < cols) {
+        uint32_t cp2 = 0;
+        int v2 = 0;
+        size_t st2 = host_utf8_decode(ph, phlen, ppos, &cp2, &v2);
+        int w2;
+        size_t kk;
+
+        if (st2 < 1)
+          st2 = 1;
+        w2 = host_cp_display_width(cp2, v2);
+        if (w2 < 0)
+          w2 = 0;
+        for (kk = 0; kk < st2 && gdn + 1 < sizeof(pbuf); kk++) {
+          unsigned char c2 = (unsigned char)ph[ppos + kk];
+
+          if (c2 < 0x20 || c2 == 0x7f)
+            c2 = ' ';
+          pbuf[gdn++] = (char)c2;
+        }
+        gcol += w2;
+        ppos += st2;
+      }
+      pbuf[gdn] = '\0';
+      if (gdn > 0)
+        draw_text_run(h, b, pbuf, gdn, (double)g.input_text_x0, baseline,
+                      clip_x0, clip_y0, clip_x1, clip_y1, pal->text_dim, 0);
     }
     if (g.cursor_visible) {
       int bw = 2 * s;
@@ -17466,11 +17394,11 @@ static void draw_prompt_panel_for_pane(Host *h, ShmBuffer *b,
     buf_fill_color(b, g.x0, g.y1 - s, g.x1, g.y1, pal->prompt_border);
   snprintf(key, sizeof(key),
            "%s|%s|%s|%d,%d,%d,%d|h=%d|i=%d|u=%d|shift=%d|inset=%d|cur=%zu|col=%d|"
-           "scroll=%d|line=%d|iscroll=%d|uc=%d,%d,%d,%d,%d|%s|%s",
+           "scroll=%d|line=%d|iscroll=%d|wrap=%d|uc=%d,%d,%d,%d,%d|%s|%s",
            g.kind, host_theme_name(h), g.pane, g.x0, g.y0, g.x1 - g.x0,
            g.y1 - g.y0, g.header_rows, g.input_rows, g.under_rows,
            g.content_shift, g.inset_rows, cursor, g.cursor_col, g.scroll_col,
-           g.input_line, g.input_scroll_line,
+           g.input_line, g.input_scroll_line, g.input_wrap_rows,
            g.under_kind, g.under_count, g.under_top, g.under_selected,
            g.under_visible, g.title, g.icon_name);
   if (strcmp(key, h->host_prompt_panel_log_key) != 0) {
@@ -17483,8 +17411,8 @@ static void draw_prompt_panel_for_pane(Host *h, ShmBuffer *b,
            "header_rows=%d input_rows=%d under_rows=%d header_y=%d "
            "input_y=%d under_y=%d content_y=%d content_shift=%d "
            "inset=%d content_rows=%d font_px=%d cursor=%zu cursor_col=%d "
-           "scroll_col=%d input_line=%d input_scroll=%d input_cols=%d "
-           "cursor_x=%d input_x=%d input_w=%d "
+           "scroll_col=%d input_line=%d input_scroll=%d wrap_rows=%d "
+           "input_cols=%d cursor_x=%d input_x=%d input_w=%d "
            "under_kind=%d under_count=%d under_visible=%d "
            "under_selected=%d under_top=%d anchor=%s anchor_rows=%d "
            "icon=%s title=\"%s\" source=render\n",
@@ -17495,7 +17423,7 @@ static void draw_prompt_panel_for_pane(Host *h, ShmBuffer *b,
            g.content_y0, g.content_shift, g.inset_rows, g.content_rows,
            g.font_px, cursor,
            g.cursor_col, g.scroll_col, g.input_line, g.input_scroll_line,
-           g.input_cols, g.cursor_x, g.input_x0,
+           g.input_wrap_rows, g.input_cols, g.cursor_x, g.input_x0,
            g.input_x1 - g.input_x0, g.under_kind, g.under_count,
            g.under_visible, g.under_selected, g.under_top,
            g.bottom_anchor == 2 ? "content" :
@@ -19815,6 +19743,7 @@ static uint64_t host_prompt_scene_hash(const Host *h) {
       ph = host_visual_hash_i64(ph, g.scroll_col);
       ph = host_visual_hash_i64(ph, g.input_line);
       ph = host_visual_hash_i64(ph, g.input_scroll_line);
+      ph = host_visual_hash_i64(ph, g.input_wrap_rows);
       ph = host_visual_hash_i64(ph, g.cursor_visible);
       ph = host_visual_hash_str(ph, g.icon_name);
       ph = host_visual_hash_i64(ph, g.icon_kind);

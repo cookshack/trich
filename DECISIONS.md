@@ -1100,3 +1100,16 @@ Short transcripts still float the prompt directly under the content.
   Go tests (472) plus stages 2/21/36/51/53/59 pass; stage 37 `v2-big` scroll
   timeout reproduces on the unmodified baseline. Live HTTP checks now broadcast
   `session.created` after the auto-import removal.
+
+## Prompt input long lines soft-wrap at field width (2026-12-30)
+
+- Editable prompt panels (Code Prompt/Steer, New Code title, shell/scib and
+  other panel prompts) now soft-wrap long logical lines at the input display
+  width instead of clipping/horizontally scrolling. Stored prompt text and
+  newline structure are unchanged; wrapping is display-only.
+- Panel input geometry, view-inset rows, cursor placement, vertical windowing
+  past the bounded max rows, and pointer row/column hit-testing share one
+  visual-row layout. `scroll_col` is always 0 for prompt panels; the wrapped
+  row count is exposed as `wrap_rows` in panel logs.
+- Coverage: `host-wayland/tests/244-prompt-multiline-wrap.sh` and updated
+  `host-wayland/tests/167-prompt-panel.sh` long-input wrap checks.

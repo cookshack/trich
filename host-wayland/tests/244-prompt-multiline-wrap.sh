@@ -3,12 +3,12 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# 244. Multiline prompt panels (Code Prompt and shell/scib prompts) scroll
-# horizontally as one input buffer: when the cursor line overflows the field,
-# every visible input line shifts by the same scroll_col instead of pinning
-# earlier lines at column 0. Home restores all lines, pointer clicks map to
-# the clicked logical line with the shared horizontal offset, and the panel
-# keeps the cursor visible.
+# 244. Multiline prompt panels (Code Prompt and shell/scib prompts) soft-wrap
+# long input lines at the input display width instead of scrolling
+# horizontally: each logical line occupies as many visual rows as needed,
+# earlier lines stay put, the panel grows by wrapped rows, Home moves to the
+# buffer start without changing wrap layout, and pointer clicks map visual
+# rows/columns back to logical text offsets. No horizontal offset remains.
 P244_DIR="$TMP/prompt244"
 P244_RT="$P244_DIR/runtime"
 P244_WORK="$P244_DIR/work"
@@ -124,22 +124,31 @@ function panelOf(n, kind) {
   if (!p) fail('missing ' + kind + ' panel at step ' + n)
   return p
 }
+const p3 = panelOf(3, 'code-prompt')
 const p5 = panelOf(5, 'code-prompt'), p6 = panelOf(6, 'code-prompt')
 const p7 = panelOf(7, 'code-prompt')
 const cols = field(p6, 'input_cols')
-const scroll6 = field(p6, 'scroll_col')
-if (!(field(p5, 'input_rows') === 2 && field(p5, 'scroll_col') === 0))
-  fail('line2 short state should have no scroll: ' + p5)
-if (!(field(p6, 'input_rows') === 2 && field(p6, 'input_line') === 1))
-  fail('multiline panel geometry mismatch: ' + p6)
-if (!(scroll6 > 20 && scroll6 < L1.length &&
-      scroll6 === L2.length - cols + 1))
-  fail('expected whole-buffer horizontal offset, got scroll_col=' + scroll6 +
-       ' cols=' + cols + ' L1=' + L1.length + ' L2=' + L2.length)
-if (!/ cursor_col=120 /.test(p6))
-  fail('long line2 cursor col not 120: ' + p6)
-if (!(field(p7, 'scroll_col') === 0 && field(p7, 'cursor_col') === 0))
-  fail('Home did not reset whole-buffer scroll: ' + p7)
+const L1rows = Math.ceil(L1.length / cols)
+const L2partRows = Math.ceil(L2_PART.length / cols)
+const L2rows = Math.ceil(L2.length / cols)
+const wrap6 = field(p6, 'wrap_rows')
+if (!(field(p3, 'input_rows') === 1 && field(p3, 'wrap_rows') === 1 &&
+      field(p3, 'scroll_col') === 0))
+  fail('short first line should be a single unwrapped row: ' + p3)
+if (!(field(p5, 'input_rows') === L1rows + L2partRows &&
+      field(p5, 'wrap_rows') === L1rows + L2partRows &&
+      field(p5, 'scroll_col') === 0))
+  fail('short line2 state should have no horizontal scroll: ' + p5)
+if (!(wrap6 === L1rows + L2rows && field(p6, 'input_rows') === wrap6 &&
+      field(p6, 'scroll_col') === 0))
+  fail('long line2 did not wrap to expected rows: ' + p6)
+if (!(field(p6, 'input_line') === wrap6 - 1 &&
+      field(p6, 'cursor_col') === L2.length - (L2rows - 1) * cols))
+  fail('wrapped cursor row/col mismatch: ' + p6)
+if (!(field(p7, 'scroll_col') === 0 && field(p7, 'cursor_col') === 0 &&
+      field(p7, 'input_line') === 0 && field(p7, 'input_rows') === wrap6 &&
+      field(p7, 'wrap_rows') === wrap6))
+  fail('Home did not move to wrapped buffer start: ' + p7)
 
 function readPPM(file) {
   const d = fs.readFileSync(file)
@@ -159,36 +168,68 @@ function readPPM(file) {
 const s5 = readPPM(Path.join(stepsDir, 'step-05.ppm'))
 const s6 = readPPM(Path.join(stepsDir, 'step-06.ppm'))
 const s7 = readPPM(Path.join(stepsDir, 'step-07.ppm'))
-function rowDiff(a, b, x0, x1, y0, y1) {
+function rowDiffAt(a, ay, b, by, x0, x1, y0, y1) {
   let diff = 0
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
-    const i = (y * a.w + x) * 3
-    if (a.data[i] !== b.data[i] || a.data[i + 1] !== b.data[i + 1] ||
-        a.data[i + 2] !== b.data[i + 2]) diff++
+    const ia = ((ay + y) * a.w + x) * 3
+    const ib = ((by + y) * b.w + x) * 3
+    if (a.data[ia] !== b.data[ib] || a.data[ia + 1] !== b.data[ib + 1] ||
+        a.data[ia + 2] !== b.data[ib + 2]) diff++
   }
   return diff
 }
+function nonFillPixels(img, x0, x1, y0, y1, fillX, fillY) {
+  const fi = (fillY * img.w + fillX) * 3
+  const fr = img.data[fi], fg = img.data[fi + 1], fb = img.data[fi + 2]
+  let n = 0
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const i = (y * img.w + x) * 3
+    if (Math.abs(img.data[i] - fr) + Math.abs(img.data[i + 1] - fg) +
+        Math.abs(img.data[i + 2] - fb) > 30) n++
+  }
+  return n
+}
 const inputX = field(p6, 'input_x')
 const inputW = field(p6, 'input_w')
-const inputY = field(p6, 'input_y')
-// Row 0 is the short first line. Under the old cursor-line-only scroll it
-// stayed pixel-identical when row 1 overflowed; whole-buffer scroll shifts it.
-if (rowDiff(s5, s6, inputX, inputX + inputW, inputY, inputY + lineH) === 0)
-  fail('first prompt line stayed pinned when second line overflowed')
-// Home moves to buffer start (row 0 cursor bar) and restores the same
-// first-line pixels as the unscrolled state outside that cursor cell.
-if (rowDiff(s5, s7, inputX + 12, inputX + inputW, inputY,
-            inputY + lineH) !== 0)
-  fail('Home did not restore first line pixels')
-
-// Generate a pointer script from the rendered panel geometry; clicking row 0
-// at screen col 5 must land at line 1 col scroll+5, and row 1 at screen col 10
-// must land at line 2 col scroll+10 (not line 1 / column 0 from the start).
+const inputY5 = field(p5, 'input_y')
+const inputY6 = field(p6, 'input_y')
+const inputY7 = field(p7, 'input_y')
 const textX0 = inputX + 6 * scale
+// Row 0 is the first (short) logical line; wrapping row 2 must leave it
+// pixel-identical instead of shifting it horizontally.
+if (rowDiffAt(s5, inputY5, s6, inputY6, inputX, inputX + inputW, 0,
+             lineH) !== 0)
+  fail('first prompt line shifted when second line wrapped')
+// Row 1 shows the first wrapped chunk of L2, and row 2 has the continuation.
+if (rowDiffAt(s5, inputY5, s6, inputY6, inputX, inputX + inputW, lineH,
+              lineH * 2) === 0)
+  fail('wrapped line2 first chunk did not change at full width')
+if (nonFillPixels(s6, textX0, textX0 + cols * cell, inputY6 + lineH * 2,
+                  inputY6 + lineH * 3, inputX + 2, inputY6 + lineH * 2 + 1) < 20)
+  fail('wrapped line2 continuation row has no text ink')
+// Home moves the cursor bar to row 0 without changing wrapped text/rows.
+if (rowDiffAt(s6, inputY6, s7, inputY7, textX0 + 4, inputX + inputW, 0,
+              lineH) !== 0)
+  fail('Home changed first-line pixels outside the cursor cell')
+if (rowDiffAt(s6, inputY6, s7, inputY7, inputX, inputX + inputW, lineH,
+              lineH * 2) !== 0)
+  fail('Home changed wrapped row 1')
+{
+  const curX = Math.round(textX0 + field(p6, 'cursor_col') * cell)
+  if (rowDiffAt(s6, inputY6, s7, inputY7, inputX, Math.max(inputX, curX - 4),
+                lineH * 2, lineH * 3) !== 0 ||
+      rowDiffAt(s6, inputY6, s7, inputY7, Math.min(inputX + inputW, curX + 8),
+                inputX + inputW, lineH * 2, lineH * 3) !== 0)
+    fail('Home changed wrapped row 2 outside the moved cursor cell')
+}
+
+// Generate a pointer script from the rendered panel geometry; clicking the
+// wrapped continuation row 2 at screen col 10 must land at L2 offset cols+10,
+// and row 0 at screen col 5 must land at line 1 col 5 (no horizontal offset).
 const x1 = Math.round(textX0 + (5 + 0.5) * cell)
 const x2 = Math.round(textX0 + (10 + 0.5) * cell)
-const yRow0 = Math.round(inputY + lineH / 2)
-const yRow1 = Math.round(inputY + lineH + lineH / 2)
+const yRow0 = Math.round(inputY6 + lineH / 2)
+const yRow2 = Math.round(inputY6 + lineH * 2 + lineH / 2)
 fs.writeFileSync(Path.join(workDir, 'code-ptr.txt'), [
   'focus ses_main',
   'key Enter',
@@ -196,14 +237,14 @@ fs.writeFileSync(Path.join(workDir, 'code-ptr.txt'), [
   'key A-j',
   'text ' + L2_PART,
   'text ' + L2_REST,
-  'click-at ' + x2 + ' ' + yRow1,
+  'click-at ' + x2 + ' ' + yRow2,
   'key End',
   'click-at ' + x1 + ' ' + yRow0,
   'key Escape',
 ].join('\n') + '\n')
-const expect = { scroll: scroll6, L1: L1.length, L2: L2.length }
+const expect = { cols, L1: L1.length, L2: L2.length }
 fs.writeFileSync(Path.join(workDir, 'code-expect.json'), JSON.stringify(expect))
-console.log('  code-prompt whole-buffer hscroll/PPM/Home PASS')
+console.log('  code-prompt wrap geometry/PPM/Home PASS')
 NODE
 
 run_p244_host code-ptr "$P244_DIR/code-ptr.txt"
@@ -225,17 +266,17 @@ for (let i = 0; i < lines.length; i++) {
 }
 if (ptrs.length < 2 || cursors.length < 2)
   fail('missing pointer click logs: ' + JSON.stringify(ptrs))
-if (!new RegExp('action=cursor .* scroll_col=' + expect.scroll + '$').test(ptrs[0]))
-  fail('line2 click scroll mismatch: ' + ptrs[0])
-if (!new RegExp('action=cursor .* scroll_col=' + expect.scroll + '$').test(ptrs[1]))
-  fail('line1 click scroll mismatch: ' + ptrs[1])
-if (!new RegExp(' cursor=' + (expect.L1 + 1 + expect.scroll + 10) +
+if (!/action=cursor .* col=10 scroll_col=0$/.test(ptrs[0]))
+  fail('wrapped row2 click col mismatch: ' + ptrs[0])
+if (!/action=cursor .* col=5 scroll_col=0$/.test(ptrs[1]))
+  fail('row0 click col mismatch: ' + ptrs[1])
+if (!new RegExp(' cursor=' + (expect.L1 + 1 + expect.cols + 10) +
                 ' len=' + (expect.L1 + 1 + expect.L2) + ' ').test(cursors[0]))
-  fail('line2 click cursor index mismatch: ' + cursors[0])
-if (!new RegExp(' cursor=' + (expect.scroll + 5) +
-                ' len=' + (expect.L1 + 1 + expect.L2) + ' ').test(cursors[1]))
+  fail('wrapped row2 click cursor index mismatch: ' + cursors[0])
+if (!new RegExp(' cursor=5 ' +
+                'len=' + (expect.L1 + 1 + expect.L2) + ' ').test(cursors[1]))
   fail('line1 click cursor index mismatch: ' + cursors[1])
-console.log('  code-prompt scrolled multiline pointer mapping PASS')
+console.log('  code-prompt wrapped multiline pointer mapping PASS')
 NODE
 
 # ---------- 2. Shell (scib) Prompt multiline whole-buffer scroll -------------
@@ -286,17 +327,24 @@ function panelOf(n) {
 }
 const p4 = panelOf(4), p5 = panelOf(5), p6 = panelOf(6)
 const cols = field(p5, 'input_cols')
-const scroll5 = field(p5, 'scroll_col')
-if (!(field(p4, 'input_rows') === 2 && field(p4, 'scroll_col') === 0))
-  fail('shell line2 short state should have no scroll: ' + p4)
-if (!(field(p5, 'input_rows') === 2 && field(p5, 'input_line') === 1))
-  fail('shell multiline panel geometry mismatch: ' + p5)
-if (!(scroll5 > 20 && scroll5 < L1.length &&
-      scroll5 === L2.length - cols + 1))
-  fail('expected shell whole-buffer horizontal offset, got scroll_col=' +
-       scroll5 + ' cols=' + cols)
-if (!(field(p6, 'scroll_col') === 0 && field(p6, 'cursor_col') === 0))
-  fail('shell Home did not reset whole-buffer scroll: ' + p6)
+const L1rows = Math.ceil(L1.length / cols)
+const L2partRows = Math.ceil(L2_PART.length / cols)
+const L2rows = Math.ceil(L2.length / cols)
+const wrap5 = field(p5, 'wrap_rows')
+if (!(field(p4, 'input_rows') === L1rows + L2partRows &&
+      field(p4, 'wrap_rows') === L1rows + L2partRows &&
+      field(p4, 'scroll_col') === 0))
+  fail('shell short line2 state should have no horizontal scroll: ' + p4)
+if (!(wrap5 === L1rows + L2rows && field(p5, 'input_rows') === wrap5 &&
+      field(p5, 'scroll_col') === 0))
+  fail('shell long line2 did not wrap to expected rows: ' + p5)
+if (!(field(p5, 'input_line') === wrap5 - 1 &&
+      field(p5, 'cursor_col') === L2.length - (L2rows - 1) * cols))
+  fail('shell wrapped cursor row/col mismatch: ' + p5)
+if (!(field(p6, 'scroll_col') === 0 && field(p6, 'cursor_col') === 0 &&
+      field(p6, 'input_line') === 0 && field(p6, 'input_rows') === wrap5 &&
+      field(p6, 'wrap_rows') === wrap5))
+  fail('shell Home did not move to wrapped buffer start: ' + p6)
 
 function readPPM(file) {
   const d = fs.readFileSync(file)
@@ -316,43 +364,75 @@ function readPPM(file) {
 const s4 = readPPM(Path.join(stepsDir, 'step-04.ppm'))
 const s5 = readPPM(Path.join(stepsDir, 'step-05.ppm'))
 const s6 = readPPM(Path.join(stepsDir, 'step-06.ppm'))
-function rowDiff(a, b, x0, x1, y0, y1) {
+function rowDiffAt(a, ay, b, by, x0, x1, y0, y1) {
   let diff = 0
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
-    const i = (y * a.w + x) * 3
-    if (a.data[i] !== b.data[i] || a.data[i + 1] !== b.data[i + 1] ||
-        a.data[i + 2] !== b.data[i + 2]) diff++
+    const ia = ((ay + y) * a.w + x) * 3
+    const ib = ((by + y) * b.w + x) * 3
+    if (a.data[ia] !== b.data[ib] || a.data[ia + 1] !== b.data[ib + 1] ||
+        a.data[ia + 2] !== b.data[ib + 2]) diff++
   }
   return diff
 }
+function nonFillPixels(img, x0, x1, y0, y1, fillX, fillY) {
+  const fi = (fillY * img.w + fillX) * 3
+  const fr = img.data[fi], fg = img.data[fi + 1], fb = img.data[fi + 2]
+  let n = 0
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const i = (y * img.w + x) * 3
+    if (Math.abs(img.data[i] - fr) + Math.abs(img.data[i + 1] - fg) +
+        Math.abs(img.data[i + 2] - fb) > 30) n++
+  }
+  return n
+}
 const inputX = field(p5, 'input_x')
 const inputW = field(p5, 'input_w')
-const inputY = field(p5, 'input_y')
-if (rowDiff(s4, s5, inputX, inputX + inputW, inputY, inputY + lineH) === 0)
-  fail('shell first line stayed pinned when second line overflowed')
-if (rowDiff(s4, s6, inputX + 12, inputX + inputW, inputY,
-            inputY + lineH) !== 0)
-  fail('shell Home did not restore first line pixels')
-
+const inputY4 = field(p4, 'input_y')
+const inputY5 = field(p5, 'input_y')
+const inputY6 = field(p6, 'input_y')
 const textX0 = inputX + 6 * scale
+if (rowDiffAt(s4, inputY4, s5, inputY5, inputX, inputX + inputW, 0,
+             lineH) !== 0)
+  fail('shell first line shifted when second line wrapped')
+if (rowDiffAt(s4, inputY4, s5, inputY5, inputX, inputX + inputW, lineH,
+              lineH * 2) === 0)
+  fail('shell wrapped line2 first chunk did not change at full width')
+if (nonFillPixels(s5, textX0, textX0 + cols * cell, inputY5 + lineH * 2,
+                  inputY5 + lineH * 3, inputX + 2, inputY5 + lineH * 2 + 1) < 20)
+  fail('shell wrapped line2 continuation row has no text ink')
+if (rowDiffAt(s5, inputY5, s6, inputY6, textX0 + 4, inputX + inputW, 0,
+              lineH) !== 0)
+  fail('shell Home changed first-line pixels outside the cursor cell')
+if (rowDiffAt(s5, inputY5, s6, inputY6, inputX, inputX + inputW, lineH,
+              lineH * 2) !== 0)
+  fail('shell Home changed wrapped row 1')
+{
+  const curX = Math.round(textX0 + field(p5, 'cursor_col') * cell)
+  if (rowDiffAt(s5, inputY5, s6, inputY6, inputX, Math.max(inputX, curX - 4),
+                lineH * 2, lineH * 3) !== 0 ||
+      rowDiffAt(s5, inputY5, s6, inputY6, Math.min(inputX + inputW, curX + 8),
+                inputX + inputW, lineH * 2, lineH * 3) !== 0)
+    fail('shell Home changed wrapped row 2 outside the moved cursor cell')
+}
+
 const x1 = Math.round(textX0 + (5 + 0.5) * cell)
 const x2 = Math.round(textX0 + (10 + 0.5) * cell)
-const yRow0 = Math.round(inputY + lineH / 2)
-const yRow1 = Math.round(inputY + lineH + lineH / 2)
+const yRow0 = Math.round(inputY5 + lineH / 2)
+const yRow2 = Math.round(inputY5 + lineH * 2 + lineH / 2)
 fs.writeFileSync(Path.join(workDir, 'shell-ptr.txt'), [
   'command run shell command in buffer',
   'text ' + L1,
   'key A-j',
   'text ' + L2_PART,
   'text ' + L2_REST,
-  'click-at ' + x2 + ' ' + yRow1,
+  'click-at ' + x2 + ' ' + yRow2,
   'key End',
   'click-at ' + x1 + ' ' + yRow0,
   'key Escape',
 ].join('\n') + '\n')
 fs.writeFileSync(Path.join(workDir, 'shell-expect.json'),
-                 JSON.stringify({ scroll: scroll5, L1: L1.length, L2: L2.length }))
-console.log('  shell-prompt whole-buffer hscroll/PPM/Home PASS')
+                 JSON.stringify({ cols, L1: L1.length, L2: L2.length }))
+console.log('  shell-prompt wrap geometry/PPM/Home PASS')
 NODE
 
 run_p244_host shell-ptr "$P244_DIR/shell-ptr.txt"
@@ -374,17 +454,67 @@ for (let i = 0; i < lines.length; i++) {
 }
 if (ptrs.length < 2 || cursors.length < 2)
   fail('missing pointer click logs: ' + JSON.stringify(ptrs))
-if (!new RegExp('action=cursor .* scroll_col=' + expect.scroll + '$').test(ptrs[0]))
-  fail('shell line2 click scroll mismatch: ' + ptrs[0])
-if (!new RegExp('action=cursor .* scroll_col=' + expect.scroll + '$').test(ptrs[1]))
-  fail('shell line1 click scroll mismatch: ' + ptrs[1])
-if (!new RegExp(' cursor=' + (expect.L1 + 1 + expect.scroll + 10) +
+if (!/action=cursor .* col=10 scroll_col=0$/.test(ptrs[0]))
+  fail('shell wrapped row2 click col mismatch: ' + ptrs[0])
+if (!/action=cursor .* col=5 scroll_col=0$/.test(ptrs[1]))
+  fail('shell row0 click col mismatch: ' + ptrs[1])
+if (!new RegExp(' cursor=' + (expect.L1 + 1 + expect.cols + 10) +
                 ' len=' + (expect.L1 + 1 + expect.L2) + ' ').test(cursors[0]))
-  fail('shell line2 click cursor index mismatch: ' + cursors[0])
-if (!new RegExp(' cursor=' + (expect.scroll + 5) +
-                ' len=' + (expect.L1 + 1 + expect.L2) + ' ').test(cursors[1]))
+  fail('shell wrapped row2 cursor index mismatch: ' + cursors[0])
+if (!new RegExp(' cursor=5 ' +
+                'len=' + (expect.L1 + 1 + expect.L2) + ' ').test(cursors[1]))
   fail('shell line1 click cursor index mismatch: ' + cursors[1])
-console.log('  shell-prompt scrolled multiline pointer mapping PASS')
+console.log('  shell-prompt wrapped multiline pointer mapping PASS')
+NODE
+
+# ---------- 3. Long wrapped prompt windows vertically inside 8 rows --------
+LONG=$(printf 'W%.0s' $(seq 1 1000))
+cat >"$P244_DIR/code-long.txt" <<EOF
+focus ses_main
+key Enter
+text $LONG
+key Home
+key Escape
+EOF
+run_p244_host code-long "$P244_DIR/code-long.txt"
+
+node - "$P244_DIR/code-long.out" "$LONG" <<'NODE'
+const fs = require('fs')
+const [ outFile, LONG ] = process.argv.slice(2)
+const lines = fs.readFileSync(outFile, 'utf8').split('\n')
+function fail(m) { console.error('test: 244 long ' + m); process.exit(1) }
+function field(line, name) {
+  const m = line.match(new RegExp('(?:^| )' + name + '=(-?[0-9]+)(?: |$)'))
+  return m ? Number(m[1]) : NaN
+}
+const steps = {}
+let pending = { panels: [] }
+for (const line of lines) {
+  if (line.startsWith('info host_prompt_panel ')) pending.panels.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) { steps[Number(m[1])] = { panels: pending.panels }; pending = { panels: [] } }
+  }
+}
+function panelOf(n) {
+  const p = (steps[n] ? steps[n].panels : []).filter(l => l.includes('kind=code-prompt ')).pop()
+  if (!p) fail('missing code-prompt panel at step ' + n)
+  return p
+}
+const p3 = panelOf(3), p4 = panelOf(4)
+const cols = field(p3, 'input_cols')
+const wrapRows = Math.ceil(LONG.length / cols)
+if (!(wrapRows > 8 && field(p3, 'wrap_rows') === wrapRows &&
+      field(p3, 'input_rows') === 8 && field(p3, 'scroll_col') === 0))
+  fail('long wrapped input did not clamp to 8 visible rows: ' + p3)
+if (!(field(p3, 'input_line') === wrapRows - 1 &&
+      field(p3, 'input_scroll') === wrapRows - 8))
+  fail('cursor-follow vertical wrap window mismatch: ' + p3)
+if (!(field(p4, 'cursor_col') === 0 && field(p4, 'input_line') === 0 &&
+      field(p4, 'input_scroll') === 0 && field(p4, 'input_rows') === 8 &&
+      field(p4, 'wrap_rows') === wrapRows))
+  fail('Home did not reveal the first 8 wrapped rows: ' + p4)
+console.log('  code-prompt long wrap vertical window PASS')
 NODE
 
 if grep -Fq "$P244_TOKEN_VALUE" "$P244_DIR"/*.out "$P244_DIR"/*.err \
@@ -410,4 +540,4 @@ SVC_PID=""
   echo "test: 244 service cleanup incomplete" >&2
   exit 1
 }
-echo "test: PASS 244 multiline prompt panels scroll the whole input buffer"
+echo "test: PASS 244 multiline prompt panels wrap long input lines"

@@ -707,26 +707,250 @@ static int host_prompt_panel_under_desired(const Host *h) {
 
 /* Multi-line editable prompts (Code Prompt/Steer and code-new mounts title
  * A-j/C-j/M-j newlines) grow the panel input area up to a bounded number of
- * rows; single-line prompts keep the existing one-row geometry. */
+ * rows; long logical lines soft-wrap at the input display width so prompt
+ * text behaves like buffer text (display-only wrapping; stored text stays
+ * unchanged). Single-row prompts still use the same layout for overlong text. */
 #define HOST_PROMPT_INPUT_MAX_LINES 8
 
-static int host_prompt_input_line_count(const Host *h) {
-  const char *p;
-  int n = 1;
+/* Return the next visual row of prompt text starting at byte pos. A visual
+ * row ends at a newline or when the next glyph would exceed cols display
+ * cells. *out_newline is 1 when the row ended at a newline (out_next points
+ * past it); otherwise out_next is the start of the next wrapped row. Returns
+ * 1 when another visual row follows, 0 when this was the last row. */
+int host_prompt_wrap_next(const char *text, size_t len, size_t pos, int cols,
+                          size_t *out_start, size_t *out_end, size_t *out_next,
+                          int *out_newline) {
+  size_t p;
+  int col = 0;
+  int nl = 0;
 
-  if (!h || !h->host_prompt_active)
-    return 1;
-  for (p = h->host_prompt_text; p && *p; p++)
-    if (*p == '\n')
-      n++;
-  if (n < 1)
-    n = 1;
-  return n;
+  if (!text)
+    text = "";
+  if (pos > len)
+    pos = len;
+  if (cols < 1)
+    cols = 1;
+  p = pos;
+  while (p < len && text[p] != '\n') {
+    uint32_t cp = 0;
+    int valid = 0;
+    size_t step = host_utf8_decode(text, len, p, &cp, &valid);
+    int w;
+
+    if (step < 1)
+      step = 1;
+    w = host_cp_display_width(cp, valid);
+    if (w < 0)
+      w = 0;
+    if (col > 0 && col + w > cols)
+      break;
+    if (col == 0 && w > cols) {
+      p += step;
+      break;
+    }
+    col += w;
+    p += step;
+  }
+  if (out_start)
+    *out_start = pos;
+  if (out_end)
+    *out_end = p;
+  if (p < len && text[p] == '\n') {
+    nl = 1;
+    if (out_next)
+      *out_next = p + 1;
+  }
+  else {
+    if (out_next)
+      *out_next = p;
+  }
+  if (out_newline)
+    *out_newline = nl;
+  return (nl || p < len) ? 1 : 0;
 }
 
-static int host_prompt_input_desired_rows(const Host *h) {
-  int n = host_prompt_input_line_count(h);
+int host_prompt_visual_row_count(const char *text, size_t len, int cols) {
+  size_t pos = 0;
+  int rows = 0;
 
+  if (!text)
+    text = "";
+  for (;;) {
+    size_t start = 0;
+    size_t end = 0;
+    size_t next = 0;
+    int nl = 0;
+    int more;
+
+    more = host_prompt_wrap_next(text, len, pos, cols, &start, &end, &next,
+                                 &nl);
+    rows++;
+    if (!more)
+      break;
+    pos = next;
+    if (rows > 100000)
+      break;
+  }
+  if (rows < 1)
+    rows = 1;
+  return rows;
+}
+
+void host_prompt_visual_cursor(const char *text, size_t len, int cols,
+                               size_t cursor, int *out_row, int *out_col) {
+  size_t pos = 0;
+  int row = 0;
+
+  if (!text)
+    text = "";
+  if (cursor > len)
+    cursor = len;
+  if (cols < 1)
+    cols = 1;
+  for (;;) {
+    size_t start = 0;
+    size_t end = 0;
+    size_t next = 0;
+    int nl = 0;
+    int more;
+
+    more = host_prompt_wrap_next(text, len, pos, cols, &start, &end, &next,
+                                 &nl);
+    if (cursor < end || (cursor == end && (!more || nl))) {
+      if (out_row)
+        *out_row = row;
+      if (out_col)
+        *out_col = display_width_segment(text + start, cursor - start, NULL);
+      return;
+    }
+    if (!more) {
+      if (out_row)
+        *out_row = row;
+      if (out_col)
+        *out_col = display_width_segment(text + start, end - start, NULL);
+      return;
+    }
+    pos = next;
+    row++;
+  }
+}
+
+void host_prompt_visual_row_bounds(const char *text, size_t len, int cols,
+                                   int target_row, size_t *out_start,
+                                   size_t *out_end) {
+  size_t pos = 0;
+  int row = 0;
+
+  if (!text)
+    text = "";
+  if (target_row < 0)
+    target_row = 0;
+  for (;;) {
+    size_t start = 0;
+    size_t end = 0;
+    size_t next = 0;
+    int nl = 0;
+    int more;
+
+    more = host_prompt_wrap_next(text, len, pos, cols, &start, &end, &next,
+                                 &nl);
+    if (row == target_row) {
+      if (out_start)
+        *out_start = start;
+      if (out_end)
+        *out_end = end;
+      return;
+    }
+    if (!more) {
+      if (out_start)
+        *out_start = len;
+      if (out_end)
+        *out_end = len;
+      return;
+    }
+    pos = next;
+    row++;
+  }
+}
+
+/* Compute the display columns available to the prompt text field for pane p
+ * (or the local pane when p is NULL), matching the input geometry below. */
+static int host_prompt_panel_cols_for(const Host *h, const ServicePane *p,
+                                      int win_w) {
+  int s;
+  int margin;
+  int pane_x0, pane_x1;
+  int x0, x1;
+  int input_x0, input_x1;
+  int text_x0, text_x1;
+  double cw;
+  int cols;
+
+  if (!h)
+    return 1;
+  s = h->scale > 0 ? h->scale : 1;
+  margin = h->margin_px > 0 ? h->margin_px : 8 * s;
+  if (win_w <= 0)
+    win_w = h->width * s;
+  if (win_w <= 0)
+    return 1;
+  if (p) {
+    if (p->cols <= 0 || p->rows <= 0 || h->cell_w <= 0.0)
+      return 1;
+    pane_x0 = margin + (int)llround((double)p->x * h->cell_w);
+    pane_x1 = margin +
+              (int)llround((double)(p->x + p->cols) * h->cell_w);
+    if (pane_x0 < 0)
+      pane_x0 = 0;
+    if (pane_x1 > win_w)
+      pane_x1 = win_w;
+    x0 = pane_x0 + s;
+    x1 = pane_x1;
+    if (x1 <= x0)
+      x0 = pane_x0;
+  }
+  else {
+    pane_x0 = margin;
+    if (pane_x0 < 0)
+      pane_x0 = 0;
+    pane_x1 = win_w - margin;
+    if (pane_x1 <= pane_x0) {
+      pane_x0 = 0;
+      pane_x1 = win_w;
+    }
+    if (pane_x1 > win_w)
+      pane_x1 = win_w;
+    x0 = pane_x0;
+    x1 = pane_x1;
+  }
+  if (x1 <= x0)
+    return 1;
+  input_x0 = x0 + 8 * s;
+  input_x1 = x1 - 8 * s;
+  if (input_x1 - input_x0 < 12 * s) {
+    input_x0 = x0;
+    input_x1 = x1;
+  }
+  text_x0 = input_x0 + 6 * s;
+  text_x1 = input_x1 - 6 * s;
+  if (text_x1 <= text_x0) {
+    text_x0 = input_x0;
+    text_x1 = input_x1;
+  }
+  cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
+  cols = (int)floor((double)(text_x1 - text_x0) / cw);
+  if (cols < 1)
+    cols = 1;
+  return cols;
+}
+
+static int host_prompt_input_desired_rows(const Host *h, int cols) {
+  int n;
+
+  if (!h || !h->host_prompt_active || !h->host_prompt_text)
+    return 1;
+  n = host_prompt_visual_row_count(h->host_prompt_text,
+                                   strlen(h->host_prompt_text), cols);
   if (n > HOST_PROMPT_INPUT_MAX_LINES)
     n = HOST_PROMPT_INPUT_MAX_LINES;
   if (n < 1)
@@ -748,9 +972,13 @@ int host_prompt_panel_shift_rows(const Host *h, const ServicePane *p) {
   int input_lines;
   int under;
   int rows;
+  int s;
+  int cols;
+  int win_w;
 
   if (!host_prompt_panel_kind(h))
     return 0;
+  s = h->scale > 0 ? h->scale : 1;
   if (h->svc) {
     v = service_client_view(h->svc);
     if (v && v->n_panes > 0) {
@@ -769,7 +997,9 @@ int host_prompt_panel_shift_rows(const Host *h, const ServicePane *p) {
   if (avail < 1)
     avail = 1;
   max_panel = avail > 1 ? avail - 1 : 1;
-  input_lines = host_prompt_input_desired_rows(h);
+  win_w = h->width > 0 ? h->width * s : 0;
+  cols = host_prompt_panel_cols_for(h, p, win_w);
+  input_lines = host_prompt_input_desired_rows(h, cols);
   max_input = max_panel > 1 ? max_panel - 1 : 1;
   if (input_lines > max_input)
     input_lines = max_input;
@@ -933,6 +1163,7 @@ int host_prompt_panel_geom_for_pane(Host *h, const ServicePane *p,
   int shift_rows;
   int avail;
   int i;
+  int wrap_cols = 0;
 
   if (!h || !g || !host_prompt_panel_kind(h))
     return 0;
@@ -1106,7 +1337,8 @@ int host_prompt_panel_geom_for_pane(Host *h, const ServicePane *p,
       g->content_y0 = y_limit;
   }
   header_rows = rows >= 2 ? 1 : 0;
-  input_rows = host_prompt_input_desired_rows(h);
+  wrap_cols = host_prompt_panel_cols_for(h, p, win_w);
+  input_rows = host_prompt_input_desired_rows(h, wrap_cols);
   if (header_rows + input_rows > rows)
     input_rows = rows - header_rows;
   if (input_rows < 0)
@@ -1200,41 +1432,27 @@ int host_prompt_panel_geom_for_pane(Host *h, const ServicePane *p,
     size_t tlen = strlen(text);
     size_t cursor = h->host_prompt_cursor <= tlen ? h->host_prompt_cursor
                                                   : tlen;
-    size_t line_start = 0;
-    size_t i;
-    int cursor_line = 0;
-    int line_count = host_prompt_input_line_count(h);
+    int cursor_row = 0;
+    int cursor_col = 0;
+    int total_rows = host_prompt_visual_row_count(text, tlen, wrap_cols);
     int input_scroll_line = 0;
-    int cur_col;
-    int cols = (int)floor((double)(g->input_text_x1 - g->input_text_x0) / cw);
-    int scroll_col = 0;
     int cx;
 
-    for (i = 0; i < cursor; i++) {
-      if (text[i] == '\n') {
-        cursor_line++;
-        line_start = i + 1;
-      }
-    }
-    cur_col = display_width_segment(text + line_start, cursor - line_start,
-                                    NULL);
-    if (cols < 1)
-      cols = 1;
-    if (cur_col >= cols)
-      scroll_col = cur_col - cols + 1;
-    if (input_rows > 0 && cursor_line >= input_rows)
-      input_scroll_line = cursor_line - input_rows + 1;
-    if (input_scroll_line > line_count - input_rows)
-      input_scroll_line = line_count - input_rows;
+    host_prompt_visual_cursor(text, tlen, wrap_cols, cursor, &cursor_row,
+                              &cursor_col);
+    if (input_rows > 0 && cursor_row >= input_rows)
+      input_scroll_line = cursor_row - input_rows + 1;
+    if (input_scroll_line > total_rows - input_rows)
+      input_scroll_line = total_rows - input_rows;
     if (input_scroll_line < 0)
       input_scroll_line = 0;
-    g->input_cols = cols;
-    g->cursor_col = cur_col;
-    g->scroll_col = scroll_col;
-    g->input_line = cursor_line;
+    g->input_cols = wrap_cols;
+    g->cursor_col = cursor_col;
+    g->scroll_col = 0;
+    g->input_line = cursor_row;
     g->input_scroll_line = input_scroll_line;
-    cx = g->input_text_x0 +
-         (int)llround((double)(cur_col - scroll_col) * cw);
+    g->input_wrap_rows = total_rows;
+    cx = g->input_text_x0 + (int)llround((double)cursor_col * cw);
     if (cx < g->input_text_x0)
       cx = g->input_text_x0;
     if (cx + 2 * s > g->input_x1 - 2 * s)
@@ -1244,8 +1462,8 @@ int host_prompt_panel_geom_for_pane(Host *h, const ServicePane *p,
     if (cx > g->input_x1 - 2 * s)
       cx = g->input_x1 > 2 * s ? g->input_x1 - 2 * s : g->input_x0;
     g->cursor_x = cx;
-    g->cursor_visible = (cur_col >= scroll_col &&
-                         cur_col < scroll_col + cols) ? 1 : 0;
+    g->cursor_visible = (cursor_row >= input_scroll_line &&
+                         cursor_row < input_scroll_line + input_rows) ? 1 : 0;
   }
   if (under_rows > 0) {
     if (strcmp(h->host_prompt_kind, "open-file") == 0 ||

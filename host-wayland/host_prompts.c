@@ -3747,31 +3747,6 @@ static void host_file_prompt_pointer_activate(Host *h, int idx, int row,
 }
 
 
-static void host_prompt_panel_line_bounds(const char *text, size_t len,
-                                          int target_line,
-                                          size_t *out_start,
-                                          size_t *out_end) {
-  size_t pos = 0;
-  int line = 0;
-
-  while (line < target_line) {
-    while (pos < len && text[pos] != '\n')
-      pos++;
-    if (pos >= len) {
-      *out_start = len;
-      *out_end = len;
-      return;
-    }
-    pos++;
-    line++;
-  }
-  *out_start = pos;
-  while (pos < len && text[pos] != '\n')
-    pos++;
-  *out_end = pos;
-}
-
-
 static size_t host_prompt_panel_click_offset(const char *text, size_t len,
                                              size_t start, size_t end,
                                              int target_col) {
@@ -4000,8 +3975,7 @@ int host_prompt_panel_pointer_click(Host *h, double lx, double ly) {
     double cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
     int row = (by - g.input_y0) / line_h;
     int target_line = g.input_scroll_line + row;
-    int raw = (int)floor(((double)bx - (double)g.input_text_x0) / cw) +
-              g.scroll_col;
+    int raw = (int)floor(((double)bx - (double)g.input_text_x0) / cw);
     size_t len;
     size_t line_start;
     size_t line_end;
@@ -4009,14 +3983,12 @@ int host_prompt_panel_pointer_click(Host *h, double lx, double ly) {
 
     snprintf(copy, sizeof(copy), "%s", h->host_prompt_text);
     len = strlen(copy);
-    if (raw < g.scroll_col)
-      raw = g.scroll_col;
     if (raw < 0)
       raw = 0;
     if (target_line < 0)
       target_line = 0;
-    host_prompt_panel_line_bounds(copy, len, target_line, &line_start,
-                                  &line_end);
+    host_prompt_visual_row_bounds(copy, len, g.input_cols, target_line,
+                                  &line_start, &line_end);
     off = host_prompt_panel_click_offset(copy, len, line_start, line_end, raw);
     host_prompt_set_text(h, copy, off);
     host_prompt_log(h, "edit");

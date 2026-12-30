@@ -447,7 +447,7 @@ if (pastes.some(l => l.includes('CLIP_SECRET_VALUE')))
 console.log('  submit/history/C-g/paste assertions PASS')
 NODE
 
-# ---------- 3. Horizontal overflow scroll + completion/suggestions click ----
+# ---------- 3. Long-input wrap + completion/suggestions click ----------
 cat >"$PP_DIR/scroll.txt" <<EOF
 open-file $PP_WORK/a.txt 1 1
 command run compile
@@ -470,27 +470,46 @@ function field(line, name) {
   return m ? Number(m[1]) : NaN
 }
 const endPanel = panels.find(l =>
-  / title="Compile Command in /.test(l) && field(l, 'cursor_col') >= 100)
+  / title="Compile Command in /.test(l) &&
+  field(l, 'cursor') >= 100 && field(l, 'wrap_rows') > 1)
 if (!endPanel) fail('missing long input panel log: ' + JSON.stringify(panels.slice(-4)))
 const cols = field(endPanel, 'input_cols')
+const cursor = field(endPanel, 'cursor')
 const cursorCol = field(endPanel, 'cursor_col')
 const scrollCol = field(endPanel, 'scroll_col')
+const wrapRows = field(endPanel, 'wrap_rows')
+const inputRows = field(endPanel, 'input_rows')
+const inputLine = field(endPanel, 'input_line')
 const inputX = field(endPanel, 'input_x')
-const inputW = field(endPanel, 'input_w')
 const cursorX = field(endPanel, 'cursor_x')
-if (!(cols > 10 && scrollCol > 0 && scrollCol === cursorCol - cols + 1))
-  fail('horizontal scroll columns mismatch: ' + [cols, cursorCol, scrollCol].join(','))
-if (!(cursorX > inputX + inputW - 40 && cursorX < inputX + inputW))
-  fail('overflow cursor not pinned visible near input right edge: ' +
-       [cursorX, inputX, inputW].join(','))
+const vp = lines.find(l => /^info viewport cols=\d+ rows=\d+ scale=\d+ cell=/.test(l)) || ''
+const vm = vp.match(/scale=(\d+) cell=([0-9.]+) line_h=/)
+if (!vm) fail('missing viewport geometry')
+const scale = Number(vm[1]), cell = Number(vm[2])
+const expectRows = Math.ceil(cursor / cols)
+const expectCol = cursor - (expectRows - 1) * cols
+if (!(cols > 10 && wrapRows === expectRows && expectRows > 1 &&
+      inputRows === wrapRows))
+  fail('long input did not soft-wrap by rows: ' +
+       [cols, cursor, wrapRows, inputRows].join(','))
+if (scrollCol !== 0)
+  fail('long input kept horizontal scroll offset: ' + scrollCol)
+if (!(inputLine === wrapRows - 1 && cursorCol === expectCol))
+  fail('wrapped cursor row/col mismatch: ' +
+       [inputLine, cursorCol, wrapRows, expectCol].join(','))
+const expectedX = Math.round(inputX + 6 * scale + cursorCol * cell)
+if (Math.abs(cursorX - expectedX) > 1)
+  fail('wrapped cursor x mismatch: ' + [cursorX, expectedX].join(','))
 const homePanel = panels.find(l => / title="Compile Command in /.test(l) &&
-  field(l, 'cursor_col') === 0 && field(l, 'scroll_col') === 0)
-if (!homePanel) fail('Home did not reset horizontal scroll/cursor')
+  field(l, 'cursor_col') === 0 && field(l, 'scroll_col') === 0 &&
+  field(l, 'input_line') === 0 && field(l, 'input_rows') === inputRows &&
+  field(l, 'wrap_rows') === wrapRows)
+if (!homePanel) fail('Home did not move to wrapped input start')
 // After Escape cancel the last panel state is gone (no draw log for cancel).
 const lastPrompt = lines.filter(l => l.startsWith('info host_prompt ')).pop() || ''
 if (!/kind=compile .*event=cancel$/.test(lastPrompt))
   fail('long input Escape cancel missing')
-console.log('  horizontal overflow scroll/Home/cancel assertions PASS')
+console.log('  long input wrap/Home/cancel assertions PASS')
 NODE
 
 cat >"$PP_DIR/suggest.txt" <<EOF

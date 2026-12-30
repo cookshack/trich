@@ -429,12 +429,13 @@ no new dependencies.
   `o` other-pane split, search-files default non-recursive vs recursive
   commands, `C-u` toggle, `core.search.files.recurse` option, and token/log
   non-leak.
-- `tests/244-prompt-multiline-hscroll.sh` — multiline prompt panels (Code
-  Prompt and shell/scib prompt) scroll the whole input buffer horizontally:
-  when the cursor line overflows, earlier lines shift/clip by the shared
-  `scroll_col` instead of staying pinned, Home restores the unscrolled pixels,
-  and pointer clicks map to the clicked logical line with the shared offset;
-  PPM and token non-leak checks.
+- `tests/244-prompt-multiline-wrap.sh` — multiline prompt panels (Code
+  Prompt and shell/scib prompt) soft-wrap long input lines at the input display
+  width: each logical line occupies as many visual rows as needed, earlier
+  lines stay put, the panel grows by wrapped rows, Home moves to the buffer
+  start without changing wrap layout, and pointer clicks map visual rows/columns
+  back to logical text offsets with no `scroll_col`; PPM and token non-leak
+  checks.
 - `tests/245-attention-focus-row.sh` — Attention buffer Enter on a stopped
   tool-error item (turn ended on an unrecovered failed tool) focuses the owning
   Code view and selects/reveals the actual `part:<id>:tool-error` row;
