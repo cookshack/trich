@@ -763,6 +763,15 @@ func TestServiceArgsHostArgsAndStaleness(t *testing.T) {
 			t.Fatalf("host args missing %q: %v", needle, ha)
 		}
 	}
+	if hasHostArg(ha, "--no-restore-save") {
+		t.Fatalf("default host args unexpectedly include --no-restore-save: %v", ha)
+	}
+	cfg.noRestoreSave = true
+	ha = buildHostArgs(cfg, saved, &zoom, &bridge)
+	if !hasHostArg(ha, "--no-restore-save") {
+		t.Fatalf("--no-restore-save not forwarded to host args: %v", ha)
+	}
+	cfg.noRestoreSave = false
 	if !hasHostArg(ha, "--dev-log") || hasHostArg(ha, "--quiet-log") {
 		t.Fatalf("default host args missing dev log: %v", ha)
 	}

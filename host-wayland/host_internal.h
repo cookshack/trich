@@ -1017,6 +1017,7 @@ typedef struct {
   char profile_palette_name[32];
   int profile_palette_set;
   int no_syntax;
+  int no_restore_save;
   int lexical_syntax;
   int syntax_timeout_ms;
   int windowed_view;

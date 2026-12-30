@@ -8,8 +8,9 @@ set -eu
 # buffer C-x C-c prompt (n/Esc/y), save-all including ring/background dirty
 # buffers, bounded list truncation, save failure staying running with partial
 # save + conflict intact, busy Code agents do not prompt/block (straight to
-# dirty files; cancel/fresh retry), restart wording/source for
-# command and titlebar control, window-control/toplevel close second-request
+# dirty files; cancel/fresh retry), restart without prompt in restore-save mode
+# (command/titlebar control direct exit 7; --no-restore-save keeps restarting
+# wording/source guard), window-control/toplevel close second-request
 # ignore, raw C-q/Escape guard + prompt semantics, optional save-and-exit/
 # relaunch commands, PPM/dialog/log evidence and token non-leak.
 
@@ -390,7 +391,8 @@ if cmp -s "$QG_STEPS/step-04.ppm" "$QG_STEPS/step-05.ppm"; then
 fi
 qg_stop
 
-# ---- 9. Restart command on dirty buffer: restarting wording, n discards, exits 7.
+# ---- 9. Restart command on dirty buffer: restore auto-save preserves the
+#         edited buffer, so no dirty prompt/save-all and exit 7 directly.
 mkdir -p "$QG_ROOT/restart-cmd/work"
 printf 'alpha\n' >"$QG_ROOT/restart-cmd/work/a.txt"
 qg_start restart-cmd "$EMPTY_FIXTURE"
@@ -398,17 +400,39 @@ cat >"$QG_DIR/restart-cmd.txt" <<'EOF'
 open-file a.txt 1 1
 text RCMD-
 command run restart
-key n
 EOF
 qg_host restart-cmd "$QG_DIR/restart-cmd.txt" 7
-qg_fixed "$QG_OUT" 'info host_quit action=open kind=quit-unsaved choice= restart=1 source=command state=prompting items=1 shown=1 truncated=0 message="Save these files before restarting?" list="a.txt"' "restart command prompt wording"
-qg_grep "$QG_OUT" '^info host_quit action=discard kind=quit-unsaved choice=no restart=1 source=command state=discarding' "restart command discard"
+qg_no "$QG_OUT" '^info host_quit action=open' "restart command must not prompt"
+qg_no "$QG_OUT" '^info host_prompt active=1 kind=quit-' "restart command must not open quit prompt"
+qg_no "$QG_OUT" '^info host_prompt_dialog' "restart command must not render quit dialog"
+qg_no "$QG_OUT" 'window_request .*op=save-all' "restart command must not save-all"
 qg_grep "$QG_OUT" '^info host_restart source=command ok=1$' "restart command host_restart log"
 qg_no "$QG_OUT" '^info host_exit ' "restart must not log host_exit"
-[ "$(cat "$QG_WORK/a.txt")" = "alpha" ] || fail "restart command discard changed bytes"
+[ "$(cat "$QG_WORK/a.txt")" = "alpha" ] || fail "restart command changed bytes"
 qg_stop
 
-# ---- 10. Titlebar restart control on dirty buffer: restarting wording, y saves all, exits 7.
+# ---- 9b. Titlebar restart control on dirty buffer: same direct exit 7 with
+#          no dirty prompt/save-all.
+mkdir -p "$QG_ROOT/restart-direct/work"
+printf 'beta\n' >"$QG_ROOT/restart-direct/work/b.txt"
+qg_start restart-direct "$EMPTY_FIXTURE"
+cat >"$QG_DIR/restart-direct.txt" <<'EOF'
+open-file b.txt 1 1
+text RDIR-
+click-control restart
+EOF
+qg_host restart-direct "$QG_DIR/restart-direct.txt" 7
+qg_grep "$QG_OUT" '^info window_control action=restart source=pointer which=0 ok=1$' "restart direct window_control log"
+qg_no "$QG_OUT" '^info host_quit action=open' "restart control must not prompt"
+qg_no "$QG_OUT" 'window_request .*op=save-all' "restart control must not save-all"
+qg_grep "$QG_OUT" '^info host_restart source=pointer ok=1$' "restart direct host_restart source"
+qg_no "$QG_OUT" '^info host_exit ' "restart direct must not log host_exit"
+[ "$(cat "$QG_WORK/b.txt")" = "beta" ] || fail "restart direct changed bytes"
+qg_stop
+
+# ---- 10. Titlebar restart control on dirty buffer with --no-restore-save:
+#          restart has no restore auto-save, so it keeps the restarting wording
+#          guard and y saves all before exiting 7.
 mkdir -p "$QG_ROOT/restart-ctl/work"
 printf 'beta\n' >"$QG_ROOT/restart-ctl/work/b.txt"
 qg_start restart-ctl "$EMPTY_FIXTURE"
@@ -418,7 +442,7 @@ text RCTL-
 click-control restart
 key y
 EOF
-qg_host restart-ctl "$QG_DIR/restart-ctl.txt" 7
+qg_host restart-ctl "$QG_DIR/restart-ctl.txt" 7 --no-restore-save
 qg_grep "$QG_OUT" '^info window_control action=restart source=pointer which=0 ok=1$' "restart control window_control log"
 qg_fixed "$QG_OUT" 'info host_quit action=open kind=quit-unsaved choice= restart=1 source=pointer state=prompting items=1 shown=1 truncated=0 message="Save these files before restarting?" list="b.txt"' "restart control prompt wording"
 qg_grep "$QG_OUT" '^info service_save_all_response ok=1 total=1 saved=1 failed=0' "restart control save-all"

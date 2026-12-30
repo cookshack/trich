@@ -12,8 +12,8 @@ set -eu
 # the single-buffer close-buffer prompt ("Save buffer before closing?"), never
 # the multi-buffer quit prompt/list. Covers multi-dirty isolation, only-active
 # dirty, clean direct close, y save-success-only, n discard-only, save failure
-# staying open dirty, pointer cancel/no/yes, restart/quit-busy origin
-# sequences, PPM frames and capability-token non-leak.
+# staying open dirty, pointer cancel/no/yes, `--no-restore-save` restart and
+# quit-busy origin sequences, PPM frames and capability-token non-leak.
 
 QH_ROOT="$TMP/cq"
 mkdir -p "$QH_ROOT"
@@ -343,8 +343,9 @@ qh_grep "$QH_OUT" '^info service_surface .*buffer=b.txt .*modified=1 ' "D non-ta
 qh_close_isolated "$QH_OUT" "D"
 qh_stop
 
-# ---- E. Restart guard (command) cancelled on two dirty buffers: restart flag/
-#         message/source cannot leak into close-buffer prompt; no restart occurs.
+# ---- E. Restart guard under --no-restore-save (command) cancelled on two
+#         dirty buffers: restart flag/message/source cannot leak into
+#         close-buffer prompt; no restart occurs.
 mkdir -p "$QH_ROOT/restart-cancel/work"
 printf 'alpha\n' >"$QH_ROOT/restart-cancel/work/a.txt"
 printf 'beta\n' >"$QH_ROOT/restart-cancel/work/b.txt"
@@ -361,7 +362,7 @@ key C-x
 key k
 key Escape
 EOF
-qh_host restart-cancel "$QH_DIR/restart-cancel.txt"
+qh_host restart-cancel "$QH_DIR/restart-cancel.txt" --no-restore-save
 qh_fixed "$QH_OUT" 'info host_quit action=open kind=quit-unsaved choice= restart=1 source=command state=prompting items=2 shown=2 truncated=0 message="Save these files before restarting?" list="a.txt | b.txt"' "E restart quit prompt"
 qh_grep "$QH_OUT" '^info host_quit action=cancel kind=quit-unsaved choice=no restart=1 source=command state=cancelled .*no_mutation=1$' "E restart cancel"
 qh_grep "$QH_OUT" '^info host_prompt active=1 kind=close-buffer target=a.txt session= text="" event=open' "E close prompt target a"
@@ -442,9 +443,9 @@ qh_no "$QH_OUT" '^info host_exit ' "G no exit"
 qh_close_isolated "$QH_OUT" "G"
 qh_stop
 
-# ---- H. Restart with busy agents + dirty buffer: straight to dirty restart
-#         prompt -> cancel -> C-x k single close prompt; restart flag/message
-#         cannot leak and no restart happens.
+# ---- H. Restart with busy agents + dirty buffer under --no-restore-save:
+#         straight to dirty restart prompt -> cancel -> C-x k single close
+#         prompt; restart flag/message cannot leak and no restart happens.
 mkdir -p "$QH_ROOT/busy-restart/work"
 printf 'alpha\n' >"$QH_ROOT/busy-restart/work/a.txt"
 qh_start busy-restart "$BUSY_FIXTURE"
@@ -457,7 +458,7 @@ key C-x
 key k
 key Escape
 EOF
-qh_host busy-restart "$QH_DIR/busy-restart.txt"
+qh_host busy-restart "$QH_DIR/busy-restart.txt" --no-restore-save
 qh_no "$QH_OUT" 'kind=quit-busy' "H busy agents must not open busy restart prompt"
 qh_fixed "$QH_OUT" 'info host_quit action=open kind=quit-unsaved choice= restart=1 source=command state=prompting items=1 shown=1 truncated=0 message="Save these files before restarting?" list="a.txt"' "H dirty restart prompt"
 qh_grep "$QH_OUT" '^info host_quit action=cancel kind=quit-unsaved choice=no restart=1 source=command state=cancelled .*no_mutation=1$' "H dirty restart cancel"

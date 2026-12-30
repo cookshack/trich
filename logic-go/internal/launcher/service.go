@@ -2467,6 +2467,9 @@ func buildHostArgs(cfg *launcherConfig, saved *savedWindow, savedZoom *float64, 
 	if explicit.size == nil && savedZoom != nil {
 		args = append(args, "--size", formatJSNumberAny(*savedZoom))
 	}
+	if cfg.noRestoreSave {
+		args = append(args, "--no-restore-save")
+	}
 	args = append(args, cfg.hostArgs...)
 	if !cfg.legacyView && !hasHostArg(cfg.hostArgs, "--windowed-view") {
 		args = append(args, "--windowed-view")

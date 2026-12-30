@@ -1206,6 +1206,9 @@ static void usage(const char *argv0) {
           "                       tokyo|kanagawa|everforest; named variants like\n"
           "                       catppuccin-mocha|catppuccin-latte|tokyo-night|tokyo-day)\n"
           "  --no-syntax          disable all syntax coloring (plain render)\n"
+          "  --no-restore-save    launcher skipped restore auto-save: keep the\n"
+          "                       dirty-file guard on Restart instead of assuming\n"
+          "                       the restart restore-save will preserve edits\n"
           "  --lexical-syntax     force M7-T13 lexical fallback (no tree-sitter)\n"
           "  --syntax-timeout-ms N tree-sitter parse/query timeout ms (0=off, default 100)\n"
           "  Languages: tree-sitter go/c/js/ts/python/json/sql/html/xml/make/cmake/css;\n"
@@ -1336,6 +1339,8 @@ static int parse_args(int argc, char **argv, Options *o) {
       o->theme = argv[++i];
     else if (strcmp(argv[i], "--no-syntax") == 0)
       o->no_syntax = 1;
+    else if (strcmp(argv[i], "--no-restore-save") == 0)
+      o->no_restore_save = 1;
     else if (strcmp(argv[i], "--lexical-syntax") == 0)
       o->lexical_syntax = 1;
     else if (strncmp(argv[i], "--lexical-syntax=", 17) == 0) {

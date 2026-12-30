@@ -1217,3 +1217,28 @@ Short transcripts still float the prompt directly under the content.
   split panes, focus Code buffer via `most recent agent`, per-pane rows stay
   their own dir, existing-dir `code sessions` reuses the same view id),
   `tests/245-code-sessions-history.sh`; canonical binaries rebuilt.
+
+## Restart skips the dirty-buffer prompt (2026-12-30)
+
+- Owner observed: Restart showed “Save these files before restarting?”, but
+  answering `n` still returned the buffer with the same unsaved state. In
+  service mode, host exit 7 makes the launcher auto-save the restore file
+  (including modified buffer text/point/modified flags/layout) before stopping
+  the old service and starting the new one; the fresh service reloads it, so
+  `n` discarded nothing and the prompt was misleading. The Bred prompt existed
+  because Electron exit destroyed state.
+- Fix: normal Restart (registered `restart`, titlebar control, script restart)
+  skips the `quit-unsaved` guard and goes straight to `host_restart_request`
+  / exit 7. Quit, window-control close, and compositor `toplevel_close` keep
+  the existing dirty prompt (they detach from the live service but do not
+  persist a restore auto-save, so edits can still be lost if the service dies
+  uncleanly, stop auto-save fails, or `--no-restore-save` is used). The
+  launcher forwards `--no-restore-save` to the host, and only when that flag is
+  active does Restart keep the existing “Save these files before restarting?”
+  guard (y save-all / n discard / cancel).
+- Coverage: `host-wayland/tests/119-safe-quit.sh` (direct dirty restart
+  command/titlebar control exit 7 with no prompt/save-all; `--no-restore-save`
+  restart keeps prompt + save-all), `host-wayland/tests/174-cancelled-quit-close-buffer.sh`
+  (`--no-restore-save` restart cancel/state isolation), launcher
+  `TestServiceArgsHostArgsAndStaleness` host-arg forwarding, and
+  `bin/trich-check.sh` interactive restart argv assertions.

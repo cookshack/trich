@@ -308,7 +308,10 @@ Lifecycle:
   the same host options (and any newer launcher log defaults). An unsafe or
   invalid init config now makes Restart fail with the same exit-2 warning as a
   fresh launch before stopping the old service. `--no-restore-save` skips the
-  restore save; notices stay concise and never include the token or profile
+  restore save (the launcher forwards it to the host so Restart keeps its dirty
+  unsaved-buffer confirmation in that mode; with restore auto-save enabled,
+  normal Restart skips the prompt because the save preserves modified buffer
+  text); notices stay concise and never include the token or profile
   option values. Unless `--exit-after-ready` is used, the host's bridge file
   is synced into the profile (window state/zoom/theme plus any changed
   `"options"` map entries).

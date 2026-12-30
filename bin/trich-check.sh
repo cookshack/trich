@@ -6129,6 +6129,8 @@ if (val(a2, '--width') !== '455' || val(a2, '--height') !== '225')
 for (const a of [ a1, a2 ]) {
   if (a.indexOf('--profile-config') < 0) fail('host missing profile config')
   if (a.indexOf('--token-file') < 0) fail('host missing token file path')
+  if (a.indexOf('--no-restore-save') >= 0)
+    fail('normal interactive restart host unexpectedly got --no-restore-save')
   for (const t of tokens)
     if (t && a.some(x => x.includes(t))) fail('host argv leaked token')
 }
@@ -6213,6 +6215,10 @@ env -u TRICH_NATIVE_PROFILE_DIR XDG_CONFIG_HOME="$XDG_CONFIG_HOME" HOME="$IR_HOM
 }
 [ "$(cat "$TMP/ir2-count")" = "2" ] \
   || fail "interactive --no-restore-save host not invoked exactly twice"
+for n in 1 2; do
+  grep -Fxq -- '--no-restore-save' "$TMP/ir2-argv.$n" \
+    || fail "interactive --no-restore-save host $n missing forwarded flag"
+done
 IR2_PID2=$(cat "$IR2_SESS/service.pid")
 [ "$IR2_PID2" != "$IR2_PID1" ] || fail "interactive --no-restore-save kept pid"
 wait_process_dead "$IR2_PID1" || fail "interactive --no-restore-save old pid alive"

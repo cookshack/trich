@@ -310,8 +310,9 @@ no new dependencies.
   windowed event-loop modes, token non-leak),
   plus safe quit/restart/close guard coverage (`tests/119-safe-quit.sh`: clean
   exit, dirty prompt, busy Code agents with no busy prompt, save-all
-  success/failure, restart/close/raw-key paths,
-  PPM/dialog logs and token non-leak), a C-g prompt/overlay cancel consistency section (generic/open-file,
+  success/failure, restart direct in restore-save mode and guarded restart
+  with `--no-restore-save`, close/raw-key paths, PPM/dialog logs and token
+  non-leak), a C-g prompt/overlay cancel consistency section (generic/open-file,
   open-dir, save-as, dirty-revert confirm, describe-key, question-answer,
   session picker, open-recent, execute; cancel logs, no
   request sent, status/PPM changes and token non-leak), and a y/n confirmation
@@ -737,14 +738,18 @@ Options:
   `apply` events with `source:"window"`/`actor:"window"` and `base_seq`.
   Closing the window / exiting (Escape, Ctrl+q, close control, `--exit-after-*`)
   closes only the host connection; the context service stays alive and a new
-  host can reattach to the current view. User-initiated quit/restart/close
-  first passes the dirty-file guard below when file-backed buffers are
-  modified (`quit-unsaved`); busy Code agents do not prompt because service
+  host can reattach to the current view. User-initiated quit/close passes the
+  dirty-file guard below when file-backed buffers are modified
+  (`quit-unsaved`); busy Code agents do not prompt because service
   quit/close detaches and restart saves a restore file then resumes the
-  running containers. A clean host, `n` on the dirty prompt (explicit discard),
+  running containers. Restart skips that dirty prompt in the normal mode
+  because the launcher auto-saves the restore file (including modified buffer
+  text) before replacing the service; only with `--no-restore-save` (no restore
+  auto-save) does Restart keep the `Save these files before restarting?` guard.
+  A clean host, `n` on the dirty prompt (explicit discard),
   or successful save-all exits/restarts as before. Selecting restart (restart titlebar control, registered `restart`
   command, script `restart`/`click-control restart`/`command run restart`, or
-  dirty-prompt confirmation) exits the host with code `7`
+  `--no-restore-save` dirty-prompt confirmation) exits the host with code `7`
   (`HOST_RESTART_EXIT_CODE`) after logging `info host_restart source=... ok=1`
   (and the existing `window_control` log for the titlebar control) so the
   launcher can auto-save restore, replace the service, and relaunch the host.
@@ -2387,13 +2392,20 @@ immediate. Busy Code agents do not open a prompt: service quit/close detaches
 the host while the service and opencode containers keep running, and restart
 auto-saves a restore file before replacing the service, whose restore
 resumes/reattaches running containers. The former `quit-busy` prompt is
-removed (no busy session scan/prompt state). Dirty detection reads
+removed (no busy session scan/prompt state). Restart in normal restore-save
+mode also skips the dirty-file prompt: the launcher's automatic restore-save
+persists modified buffer text/point/modified state and layout before stopping
+the old service, so unsaved buffers return intact and `n` would not discard
+them. Only `--no-restore-save` (which skips that automatic restore-save,
+forwarded to the host by the launcher) keeps the dirty-restart prompt and its
+`Save these files before restarting?` wording. Dirty detection reads
 `domain.files` for modified, editable, non-`*scratch*` paths, deduplicating
 multiple views of a buffer (hidden/buried views and tab-closed buffers remain
 listed).
 
 The remaining **dirty file buffers** prompt is kind `quit-unsaved`, message
-`Save these files before quitting?` (restart: `...before restarting?`), with a
+`Save these files before quitting?` (restart under `--no-restore-save`:
+`...before restarting?`), with a
 bounded list of safe paths (up to 4 names + `+N more`).
 `n`/`N`/Enter-on-No/pointer-No explicitly discards and proceeds to
 exit/restart without saving; `Escape`/`C-g`/pointer cancel aborts the whole
@@ -2416,9 +2428,10 @@ rather than failing. While a quit prompt is active,
 prompt key), and `C-x k` cancels the active quit prompt only (normal prompt
 cancel logs/no mutation) without closing a buffer, saving, discarding or
 quitting. If the service is unavailable/disconnected when quit is requested
-the host exits without hanging. Restart confirmation preserves the origin
-source/key sequence and calls `host_restart_request` (code 7, `host_restart
-source=... ok=1`). Inline rendering extends the y/n band with the bounded list
+the host exits without hanging. Restart with no restore-save guard skips the
+dirty prompt and calls `host_restart_request` directly (code 7, `host_restart
+source=... ok=1`); `--no-restore-save` confirmation preserves the origin
+source/key sequence. Inline rendering extends the y/n band with the bounded list
 area (`host_prompt_dialog_list` logs item/shown/list-line/truncation counts).
 
 Quit-guard state isolation (todo 146): quit prompt metadata
@@ -2440,9 +2453,9 @@ request), `n` discards only that active target, and Escape/`C-g`/`c`/pointer
 Cancel send no request or mutation. `host_close_buffer_prompt_open`
 centralises this isolation for the dirty close guard. Evidence is covered by
 `tests/174-cancelled-quit-close-buffer.sh` (multi-dirty, clean direct,
-restart/busy/quit-command/window-close origins, prompt-active `C-x k`,
-replacement via `C-h k`, pointer cancel/no/yes, save failure, PPM frames and
-token non-leak) plus host-unit state-isolation checks.
+`--no-restore-save` restart/busy/quit-command/window-close origins,
+prompt-active `C-x k`, replacement via `C-h k`, pointer cancel/no/yes, save
+failure, PPM frames and token non-leak) plus host-unit state-isolation checks.
 
 Additive safe logs (never buffer text/tokens): `host_quit_prompt active=1
 kind=... restart=... source=... items=... shown=... truncated=... message=...
@@ -2455,7 +2468,8 @@ and `window_request ... op=save-all` evidence. `tests/119-safe-quit.sh`
 covers clean immediate exit, dirty `C-x C-c` `n`/Esc/`y`, hidden tab-closed
 save-all, bounded truncation, partial conflict failure staying running and
 retaining dirty state, busy Code agents going straight to the dirty prompt
-with no busy prompt, restart command/control wording/source, window-control/
+with no busy prompt, restart command/control without prompt in restore-save
+mode and restart wording/source guard with `--no-restore-save`, window-control/
 toplevel close with second request ignored, raw `C-q`/Escape, optional
 `save and exit`/`save and relaunch`, PPM/dialog logs and token non-leak;
 `tests/080-m8-feedback-close.sh` covers busy Code C-x C-c immediate exit, and
@@ -6563,8 +6577,8 @@ special-buffer split/dismiss semantics:
   sequence from every surface: editable/Dir/Code/Markdown/output,
   Options/Buffers/Man/VC/Messages/Docker/Samples/Describe/Describe Cmd/About,
   Describe Key/ASCII utility views, prompts/overlays and core/no-service. Clean
-  hosts exit immediately, dirty buffers open `quit-unsaved`, busy Code agents
-  add no prompt; `C-x C-c`/`C-x C-z` cancel any active prompt before running
+  hosts exit immediately, dirty buffers open `quit-unsaved` on quit/close,
+  busy Code agents add no prompt; `C-x C-c`/`C-x C-z` cancel any active prompt before running
   the safe quit sequence (describe-key keeps verbatim capture; pointer/toplevel
   duplicate close while a quit prompt is active still logs `reason=prompt_active`).
   `C-x C-s` (save), `C-x C-f` (open-file),

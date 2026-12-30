@@ -6913,6 +6913,14 @@ int host_quit_request_event(Host *h, int restart, const char *source,
       return 1;
     }
   }
+  /* Restart re-execs the launcher, which auto-saves the restore file
+   * (including modified buffer text) before replacing the service, so
+   * unsaved files are not lost and no dirty confirmation is needed.  Only
+   * --no-restore-save skips that save, so keep the guard in that case. */
+  if (restart && !h->opt.no_restore_save) {
+    host_quit_complete_no_prompt(h, restart, src, keyseq);
+    return 1;
+  }
   if (host_quit_open_dirty_prompt(h, restart, src, keyseq))
     return 1;
   host_quit_complete_no_prompt(h, restart, src, keyseq);
