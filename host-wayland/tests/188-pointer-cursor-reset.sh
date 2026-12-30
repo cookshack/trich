@@ -306,7 +306,8 @@ const meta = {
   px0, py0, textX0, contentY0, wrapLine,
   xLink: f(xCol(7)), xNoop: f(xCol(0)), yLink: f(yRow(2)),
   overlayX: f(xCol(7)), overlayY: f(yRow(10)),
-  xText: f(xCol(10)), xGutter: f((px0 + 1.5 * scale) / scale),
+  // Probe inside the editable gutter but outside the 6px edge-resize grip.
+  xText: f(xCol(10)), xGutter: f((px0 + 6.5 * scale) / scale),
   xModeline: f(xCol(2)), yModeline: f((top + (py + 0.5) * lineH) / scale),
   yContent: f(yRow(0)),
   xScrollbar: f((800 - 15)), yScrollbar: f(200),

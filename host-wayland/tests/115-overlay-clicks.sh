@@ -179,7 +179,8 @@ const xHeader = colX(5)
 const yHeader = rowY(0)
 const xRow = (r) => xMid
 const yRow = (r) => rowY(r)
-const xOutside = 2
+const xOutside = 7
+const xEdge = 2  // inside the frameless window 6px edge-resize grip
 const yOutside = (top + 8 * lineH) / scale
 const yOverlayOutside = (top - lineH / 2) / scale
 const f = (n) => n.toFixed(3)
@@ -244,7 +245,7 @@ write('search.txt', [
   'cursor-probe ' + at(xHeader, searchY(0)),
   'click-at ' + at(xHeader, searchY(0)),
   'click-at ' + at(xRow(4), searchY(4)),
-  'click-at ' + at(xOutside, yOutside),
+  'click-at ' + at(xEdge, yOutside),
   'click-at ' + at(xRow(2), searchY(2)),
   'search open literal',
   'search query zzznomatchzzz',

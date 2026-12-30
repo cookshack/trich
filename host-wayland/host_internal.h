@@ -175,6 +175,13 @@ typedef struct {
  * with the current host font size. */
 #define WINDOW_CTRL_BASE_FONT_PX 16.0
 
+/* Invisible frameless-window resize grip band (logical pixels from each edge).
+ * Keep this independent of the topbar click-to-execute region: window edges
+ * have resize precedence over topbar/scrollbar/content handlers. Six logical
+ * px leaves the 14px window-edge scrollbar center clickable while the outer
+ * strip still resizes the window. */
+#define HOST_WINDOW_RESIZE_EDGE_LOGICAL 6
+
 /* Trich's custom scrollbars (js/scrollbar.mjs, css/bred.css). */
 #define SCROLLBAR_W_LOGICAL 14
 
@@ -628,6 +635,8 @@ typedef enum {
   HOST_CURSOR_KIND_HELP,
   HOST_CURSOR_KIND_RESIZE_H,
   HOST_CURSOR_KIND_RESIZE_V,
+  HOST_CURSOR_KIND_RESIZE_NWSE,
+  HOST_CURSOR_KIND_RESIZE_NESW,
   HOST_CURSOR_KIND_COUNT
 } HostCursorKind;
 
@@ -4334,6 +4343,7 @@ void draw_file_prompt_overlay(Host *h, ShmBuffer *b);
 void host_restart_request(Host *h, const char *source);
 void host_toplevel_close_request(Host *h);
 int host_window_control_at(const Host *h, double lx, double ly);
+uint32_t host_window_resize_edges_at(const Host *h, double lx, double ly);
 void host_window_control_center(const Host *h, int which,
                                        double *lx, double *ly);
 int host_window_control_action(Host *h, int which, const char *source);

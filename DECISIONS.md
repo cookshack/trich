@@ -19,6 +19,35 @@ changes need an entry here before implementation lands.
   plan-directory carve-out, `question` allowed, general subagent denied, and
   `execute.before` refusal for `edit`/`write`/`patch`.
 
+## Frameless window edge/corner resize grips + cursor cues (2026-12-30)
+
+- Owner reported the native window starts but has no grab edges to resize it
+  (default 800x200 made it feel too small on Ubuntu 26.04 GNOME Wayland).
+- Root cause: the host implemented resize only on a 6px band late in pointer
+  press handling, after topbar click-to-execute and scrollbar/prompt handlers;
+  clicking the top band opened the execute palette instead of resizing, the
+  right/bottom bands were easily stolen, and the cursor never changed at
+  window edges.
+- Fix: shared `host_window_resize_edges_at()` (6 logical px invisible band,
+  doubles, corners combine edges, suppressed while maximized/fullscreen);
+  `host_pointer_press_impl` checks it after window controls but before
+  topbar/scrollbar/prompt/content handlers, so all four edges/corners resize
+  while titlebar controls retain precedence; `host_cursor_desired_kind` maps
+  edges to `resize-h`/`resize-v` and corners to `resize-nwse`/`resize-nesw`
+  (new cursor kinds with Xcursor diag names and horizontal-resize fallback);
+  updated README/TEST-COVERAGE.
+- Host-window only: no service, protocol, restore, or canonical changes.
+  Coverage: `host-unit-tests` `test_window_resize_edges` (4262 checks/0
+  failures), `host-wayland/tests/121-pane-resize.sh` (new window-edge
+  cursor/corner/precedence section plus existing pane-resize sections PASS),
+  `115-overlay-clicks.sh` (edge-grip click does not reach overlay; outside
+  probes moved off the grip), `188-pointer-cursor-reset.sh` (gutter probe moved
+  inward off the grip), `202-test-buf.sh` (right-edge scrollbar center remains
+  clickable), and fast host suite 211/211 PASS excluding two
+  environment-limited scripts (082 needs `/usr/bin/time`; 087 slow-search
+  exceeds 5s in this container). Real-display resize acceptance on the Ubuntu
+  26.04 host remains owner-manual.
+
 ## Top-bar controls scale with host font zoom (2026-12-30)
 
 - Owner feedback: top-bar icons stayed fixed while modeline icons grew with

@@ -9674,7 +9674,6 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
   int H = h->height;
   int lx = (int)h->pointer_x;
   int ly = (int)h->pointer_y;
-  uint32_t edges = 0;
 
   host_pending_clear(h, "pointer");
   host_axis_abort_motion(h, "click");
@@ -9704,6 +9703,24 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
     }
     if (ctl >= 0) {
       host_window_control_action(h, ctl, "pointer");
+      return;
+    }
+  }
+  {
+    uint32_t edges = host_window_resize_edges_at(h, h->pointer_x,
+                                                 h->pointer_y);
+
+    if (edges) {
+      if (h->xdg_toplevel && h->seat) {
+        printf("info resize edges=%u serial=%u\n", edges, serial);
+        fflush(stdout);
+        xdg_toplevel_resize(h->xdg_toplevel, h->seat, serial, edges);
+      }
+      else {
+        printf("info resize edges=%u serial=%u ok=0 reason=no_seat\n", edges,
+               serial);
+        fflush(stdout);
+      }
       return;
     }
   }
@@ -9813,27 +9830,6 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
            ly);
     fflush(stdout);
     (void)host_execute_open(h, "");
-    return;
-  }
-  if (lx <= 6)
-    edges |= XDG_TOPLEVEL_RESIZE_EDGE_LEFT;
-  else if (lx >= W - 6)
-    edges |= XDG_TOPLEVEL_RESIZE_EDGE_RIGHT;
-  if (ly <= 6)
-    edges |= XDG_TOPLEVEL_RESIZE_EDGE_TOP;
-  else if (ly >= H - 6)
-    edges |= XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM;
-  if (edges) {
-    if (h->xdg_toplevel && h->seat) {
-      printf("info resize edges=%u serial=%u\n", edges, serial);
-      fflush(stdout);
-      xdg_toplevel_resize(h->xdg_toplevel, h->seat, serial, edges);
-    }
-    else {
-      printf("info resize edges=%u serial=%u ok=0 reason=no_seat\n", edges,
-             serial);
-      fflush(stdout);
-    }
     return;
   }
   if ((h->svc || h->core)) {
@@ -10461,6 +10457,29 @@ static int host_cursor_desired_kind(Host *h) {
       host_calendar_control_at(h, h->pointer_x, h->pointer_y) ||
       host_attention_control_at(h, h->pointer_x, h->pointer_y))
     return HOST_CURSOR_KIND_POINTER;
+  {
+    uint32_t edges = host_window_resize_edges_at(h, h->pointer_x,
+                                                 h->pointer_y);
+    int horiz = (edges & (XDG_TOPLEVEL_RESIZE_EDGE_LEFT |
+                          XDG_TOPLEVEL_RESIZE_EDGE_RIGHT)) != 0;
+    int vert = (edges & (XDG_TOPLEVEL_RESIZE_EDGE_TOP |
+                         XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM)) != 0;
+
+    if (horiz && vert) {
+      int nwse =
+          (edges & XDG_TOPLEVEL_RESIZE_EDGE_LEFT &&
+           edges & XDG_TOPLEVEL_RESIZE_EDGE_TOP) ||
+          (edges & XDG_TOPLEVEL_RESIZE_EDGE_RIGHT &&
+           edges & XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM);
+
+      return nwse ? HOST_CURSOR_KIND_RESIZE_NWSE
+                  : HOST_CURSOR_KIND_RESIZE_NESW;
+    }
+    if (horiz)
+      return HOST_CURSOR_KIND_RESIZE_H;
+    if (vert)
+      return HOST_CURSOR_KIND_RESIZE_V;
+  }
   if (host_disk_popup_pointer_hover(h, h->pointer_x, h->pointer_y))
     return HOST_CURSOR_KIND_POINTER;
   if (host_prompt_focused(h) && host_prompt_is_yesno(h->host_prompt_kind))

@@ -1207,7 +1207,12 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   "Middle-click PRIMARY paste and selection publication" below) without
   running left-click actions; wheel scrolls the viewport; top-bar
   controls (restart/minimize/maximize/close left-to-right) and edge resize
-  use xdg_toplevel requests / host restart; touch events are still logged
+  use xdg_toplevel requests / host restart; the frameless window has an
+  6-logical-px invisible edge/corner resize band (`host_window_resize_edges_at`)
+  that takes precedence over topbar-click, scrollbar, prompt, and content
+  handlers while the titlebar window controls still win; corners combine
+  `TOP`/`BOTTOM`/`LEFT`/`RIGHT` edges and maximized/fullscreen windows expose
+  no resize edges; touch events are still logged
   (real touch verification pending on g). The pointer cursor is loaded lazily
   from the `wayland-cursor` theme at the current output buffer scale once
   seat/compositor/shm are available, creates its own cursor `wl_surface`, and
@@ -1224,7 +1229,12 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   `split_h`, falling back to `pointer`) over vertical split dividers and
   `resize-v` (`row-resize`/`sb_v_double_arrow`/`ns-resize`/`split_v`,
   falling back to `pointer`) over horizontal split dividers, tracked while a
-  divider drag is active even outside the divider band; `left_ptr`/default
+  divider drag is active even outside the divider band; `resize-nwse`
+  (`nwse-resize`/`size_fdiag`/`se-resize`/`nw-resize`, falling back through
+  horizontal resize names then default) and `resize-nesw`
+  (`nesw-resize`/`size_bdiag`/`ne-resize`/`sw-resize`) over the corresponding
+  frameless window corners, with `resize-h`/`resize-v` over window
+  left/right and top/bottom edges; `left_ptr`/default
   elsewhere including the plain top status bar
   (clicking the top bar outside window controls opens A-x execute through the
   normal pointer path, logged as `info topbar_click action=execute ...`).
@@ -2343,9 +2353,11 @@ exercises output scale ->
 
 - Frameless `xdg_toplevel`: no server decorations; custom top bar (logical 28 px)
   drawn with restart/minimize/maximize/close controls (left-to-right: restart,
-  minimize, maximize, close) and a drag region. Pointer button-press serial is
-  passed to `xdg_toplevel.move` (bar drag), edges pass to
-  `xdg_toplevel.resize`, minimize/maximize/close call the matching requests;
+  minimize, maximize, close). Clicking the top bar outside the window controls
+  opens the A-x execute palette. An invisible 6-logical-px edge/corner band
+  takes resize precedence over topbar/scrollbar/prompt/content handlers (window
+  controls still win) and passes the pointer button-press serial to
+  `xdg_toplevel.resize`; minimize/maximize/close call the matching requests;
   restart exits the host with code 7; `xdg_toplevel.close` exits. `0x0`
   configure uses the preferred/current size;
   nonzero configure resizes and reallocates shm buffers.
@@ -4448,7 +4460,7 @@ long compile/shell output buffers).
 
 Output modelines add a right-aligned busy/exit segment before the close slot
 (`busy`, `exit 0`, `exit <code>`, `exit err`, `exit ?`), with Bred's 0.5rem
-(8 logical px) pad between the editable directory segment and the busy/exit
+(6 logical px) pad between the editable directory segment and the busy/exit
 code, clipped with trailing ellipsis on narrow panes and shown in
 `HostModelineGeom.busy_*`/additive `host_output_footer` logs
 (`modeline_busy`, `busy_x/y/w/h/cols`) plus unchanged `host_modeline` fields. Since todo 155 they also show the normal editable
@@ -7342,7 +7354,7 @@ pane only (split siblings keep their own content position):
   provider/model/variant. Command `set code model` works in New Code Session
   drafts as well as Code sessions.
 - **Padded input row**: the text field is inset inside the pane-width panel
-  with Bred-style outer padding (8 logical px horizontal each side, 2 logical
+  with Bred-style outer padding (6 logical px horizontal each side, 2 logical
   px vertical inside the input row; narrow panes collapse horizontal padding
   rather than crush the field), so panel background remains visible around
   the own palette fill (`prompt_bg`, distinct from the `background`

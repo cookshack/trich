@@ -13,6 +13,24 @@ Planner remains read-only with no plan-directory write carve-out (edit denied on
 `bin/oc-ensure` image rebuild and a new `trich-code` container to pick up the
 baked plugin.
 
+## Frameless window edge/corner resize grips + cursor cues (2026-12-30)
+
+Owner reported the window had no visible grab edges to resize it after the
+fresh-checkout bootstrap build on Ubuntu 26.04 GNOME Wayland. Added an
+6-logical-px frameless window edge/corner resize band (`host_window_resize_edges_at`)
+with precedence after titlebar window controls but before topbar-click,
+scrollbar, prompt, and content handlers; disabled while maximized/fullscreen.
+Window edges now show `resize-h`/`resize-v` and corners `resize-nwse`/
+`resize-nesw` cursor kinds, and all four edges/corners pass combined
+`xdg_toplevel.resize` edges with the pointer press serial. Host-window only;
+no service/protocol/restore changes. Coverage: `host-unit-tests
+test_window_resize_edges` (4262/0), `host-wayland/tests/121-pane-resize.sh`
+(window-edge cursor/corner/precedence + pane-resize PASS), updated
+`115`/`188`/`202` pointer probes PASS, and fast host suite 211/211 PASS
+excluding environment-limited `082` (missing `/usr/bin/time`) and `087` (5s
+slow-search timeout here). Real-display acceptance on the Ubuntu 26.04 host
+remains owner-manual.
+
 ## Top-bar controls and icons scale with host font zoom (2026-12-30)
 
 Owner feedback: top-bar icons stayed the same pixel size while modeline icons

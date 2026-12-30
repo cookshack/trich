@@ -567,6 +567,32 @@ static void host_window_control_slot_rect(const Host *h, int which,
 }
 
 
+uint32_t host_window_resize_edges_at(const Host *h, double lx, double ly) {
+  uint32_t edges = 0;
+  double band = (double)HOST_WINDOW_RESIZE_EDGE_LOGICAL;
+  double W;
+  double H;
+
+  if (!h || h->width <= 0 || h->height <= 0)
+    return 0;
+  if (h->max_state || h->fullscreen_state)
+    return 0;
+  W = (double)h->width;
+  H = (double)h->height;
+  if (!(lx >= 0.0 && ly >= 0.0 && lx < W && ly < H))
+    return 0;
+  if (lx < band)
+    edges |= XDG_TOPLEVEL_RESIZE_EDGE_LEFT;
+  else if (lx >= W - band)
+    edges |= XDG_TOPLEVEL_RESIZE_EDGE_RIGHT;
+  if (ly < band)
+    edges |= XDG_TOPLEVEL_RESIZE_EDGE_TOP;
+  else if (ly >= H - band)
+    edges |= XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM;
+  return edges;
+}
+
+
 int host_window_control_at(const Host *h, double lx, double ly) {
   double k = host_font_zoom_scale(h);
   double ax0, rx0;
@@ -886,6 +912,10 @@ const char *host_cursor_kind_name(int kind) {
     return "resize-h";
   case HOST_CURSOR_KIND_RESIZE_V:
     return "resize-v";
+  case HOST_CURSOR_KIND_RESIZE_NWSE:
+    return "resize-nwse";
+  case HOST_CURSOR_KIND_RESIZE_NESW:
+    return "resize-nesw";
   default:
     return "default";
   }
@@ -1750,6 +1780,14 @@ static struct wl_cursor *host_cursor_lookup(struct wl_cursor_theme *theme,
   static const char *const resize_v[] = {
     "row-resize", "sb_v_double_arrow", "ns-resize", "split_v",
   };
+  static const char *const resize_nwse[] = {
+    "nwse-resize", "size_fdiag", "se-resize", "nw-resize",
+    "col-resize", "sb_h_double_arrow", "ew-resize", "split_h",
+  };
+  static const char *const resize_nesw[] = {
+    "nesw-resize", "size_bdiag", "ne-resize", "sw-resize",
+    "col-resize", "sb_h_double_arrow", "ew-resize", "split_h",
+  };
   struct wl_cursor *cursor = NULL;
 
   if (!theme)
@@ -1772,6 +1810,14 @@ static struct wl_cursor *host_cursor_lookup(struct wl_cursor_theme *theme,
   else if (kind == HOST_CURSOR_KIND_RESIZE_V)
     cursor = host_cursor_lookup_names(theme, resize_v,
                                       sizeof(resize_v) / sizeof(resize_v[0]));
+  else if (kind == HOST_CURSOR_KIND_RESIZE_NWSE)
+    cursor = host_cursor_lookup_names(theme, resize_nwse,
+                                      sizeof(resize_nwse) /
+                                          sizeof(resize_nwse[0]));
+  else if (kind == HOST_CURSOR_KIND_RESIZE_NESW)
+    cursor = host_cursor_lookup_names(theme, resize_nesw,
+                                      sizeof(resize_nesw) /
+                                          sizeof(resize_nesw[0]));
   /* Missing action cursors fall back to the default arrow, never to the
    * hand pointer (a missing text/resize cursor must not become a stuck hand). */
   if (!cursor)

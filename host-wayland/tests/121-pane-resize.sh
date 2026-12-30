@@ -350,6 +350,63 @@ none(5, /^info selection action=/, 'window-edge click not selection')
 console.log('  pane-resize V click-consume/editable/window-edge-precedence PASS')
 NODE
 
+# ---- Frameless window edge/corner resize precedence + cursor cues ----
+cat >"$PR_DIR/window-edge.txt" <<EOF
+cursor-probe 400 4
+cursor-probe 2 200
+cursor-probe 798 200
+cursor-probe 400 396
+cursor-probe 2 2
+cursor-probe 798 2
+cursor-probe 2 398
+cursor-probe 798 398
+cursor-probe 400 12
+click-at 400 2
+click-at 2 200
+click-at 798 200
+click-at 400 398
+click-at 2 2
+click-at 798 2
+click-at 2 398
+click-at 798 398
+EOF
+run_pr_host window-edge "$PR_DIR/window-edge.txt" "$PR_DIR/window-edge-steps"
+node - "$PR_DIR/window-edge.out" <<'NODE'
+const Fs = require('fs')
+const lines = Fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = []
+let pending = []
+function fail(m) { console.error('test: pane-resize windowEdge ' + m); process.exit(1) }
+for (const l of lines) {
+  if (l.startsWith('info script_step ')) {
+    const m = l.match(/index=(\d+)/); if (m) { steps[+m[1]] = { line: l, logs: pending }; pending = [] }
+  }
+  else if (l.startsWith('info ') || l.startsWith('pointer ')) pending.push(l)
+}
+function step(n) { if (!steps[n]) fail('missing step ' + n); return steps[n] }
+function has(n, re, d) { const h = step(n).logs.find(l => re.test(l)); if (!h) fail(d + ' missing ' + re + ' in ' + JSON.stringify(step(n).logs.slice(-16))); return h }
+function none(n, re, d) { if (step(n).logs.some(l => re.test(l))) fail(d + ' unexpected ' + re) }
+const wantKinds = [
+  'resize-v', 'resize-h', 'resize-h', 'resize-v',
+  'resize-nwse', 'resize-nesw', 'resize-nesw', 'resize-nwse',
+  'default'
+]
+for (let i = 0; i < wantKinds.length; i++) {
+  has(i + 1, new RegExp('^info host_cursor kind=' + wantKinds[i] + ' '),
+      'edge cursor ' + (i + 1))
+}
+const wantEdges = [ 1, 4, 8, 2, 5, 9, 6, 10 ]
+for (let i = 0; i < wantEdges.length; i++) {
+  const n = i + 10
+  has(n, new RegExp('^info resize edges=' + wantEdges[i] + ' '),
+      'edge resize ' + (i + 1))
+  none(n, /^info topbar_click /, 'edge resize topbar precedence ' + (i + 1))
+  none(n, /^info selection action=/, 'edge resize no selection ' + (i + 1))
+  none(n, /^info pane_resize /, 'edge resize no pane drag ' + (i + 1))
+}
+console.log('  pane-resize window-edge cursor/corner/precedence PASS')
+NODE
+
 cat >"$PR_DIR/scroll-v.txt" <<EOF
 pane focus pane-0
 open-file long.txt 1 1

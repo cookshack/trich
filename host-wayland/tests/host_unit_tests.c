@@ -4391,6 +4391,73 @@ static void test_apt_helpers(void) {
   CHECK_STR(host_apt_surface(&e), "apt-info", "apt output_kind fallback surface");
 }
 
+static void test_window_resize_edges(void) {
+  Host h;
+  uint32_t left = XDG_TOPLEVEL_RESIZE_EDGE_LEFT;
+  uint32_t right = XDG_TOPLEVEL_RESIZE_EDGE_RIGHT;
+  uint32_t top = XDG_TOPLEVEL_RESIZE_EDGE_TOP;
+  uint32_t bottom = XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM;
+
+  memset(&h, 0, sizeof(h));
+  h.width = 800;
+  h.height = 400;
+  CHECK_STR(host_cursor_kind_name(HOST_CURSOR_KIND_RESIZE_NWSE),
+            "resize-nwse", "nwse cursor kind name");
+  CHECK_STR(host_cursor_kind_name(HOST_CURSOR_KIND_RESIZE_NESW),
+            "resize-nesw", "nesw cursor kind name");
+  CHECK_INT((int)host_window_resize_edges_at(&h, 0.0, 200.0), (int)left,
+            "left edge band");
+  CHECK_INT((int)host_window_resize_edges_at(&h, 5.99, 200.0), (int)left,
+            "left edge inner boundary");
+  CHECK_INT((int)host_window_resize_edges_at(&h, 6.0, 200.0), 0,
+            "left edge band ends at 6 logical px");
+  CHECK_INT((int)host_window_resize_edges_at(&h, 400.0, 200.0), 0,
+            "window center has no resize edge");
+  CHECK_INT((int)host_window_resize_edges_at(&h, 794.0, 200.0), (int)right,
+            "right edge band");
+  CHECK_INT((int)host_window_resize_edges_at(&h, 799.0, 200.0), (int)right,
+            "right edge outer boundary");
+  CHECK_INT((int)host_window_resize_edges_at(&h, 400.0, 0.0), (int)top,
+            "top edge band");
+  CHECK_INT((int)host_window_resize_edges_at(&h, 400.0, 5.5), (int)top,
+            "top edge inner boundary");
+  CHECK_INT((int)host_window_resize_edges_at(&h, 400.0, 6.0), 0,
+            "top edge band does not steal topbar beyond 6 px");
+  CHECK_INT((int)host_window_resize_edges_at(&h, 400.0, 394.0), (int)bottom,
+            "bottom edge band");
+  CHECK_INT((int)host_window_resize_edges_at(&h, 400.0, 399.0), (int)bottom,
+            "bottom edge outer boundary");
+  CHECK_INT((int)host_window_resize_edges_at(&h, 0.0, 0.0),
+            (int)(left | top), "top-left corner edges");
+  CHECK_INT((int)host_window_resize_edges_at(&h, 799.0, 0.0),
+            (int)(right | top), "top-right corner edges");
+  CHECK_INT((int)host_window_resize_edges_at(&h, 0.0, 399.0),
+            (int)(left | bottom), "bottom-left corner edges");
+  CHECK_INT((int)host_window_resize_edges_at(&h, 799.0, 399.0),
+            (int)(right | bottom), "bottom-right corner edges");
+  CHECK_INT((int)host_window_resize_edges_at(&h, -1.0, 200.0), 0,
+            "outside negative x has no edge");
+  CHECK_INT((int)host_window_resize_edges_at(&h, 800.0, 200.0), 0,
+            "outside width has no edge");
+  CHECK_INT((int)host_window_resize_edges_at(&h, 400.0, -0.5), 0,
+            "outside negative y has no edge");
+  CHECK_INT((int)host_window_resize_edges_at(&h, 400.0, 400.0), 0,
+            "outside height has no edge");
+  h.max_state = 1;
+  CHECK_INT((int)host_window_resize_edges_at(&h, 0.0, 0.0), 0,
+            "maximized window has no resize edges");
+  h.max_state = 0;
+  h.fullscreen_state = 1;
+  CHECK_INT((int)host_window_resize_edges_at(&h, 0.0, 0.0), 0,
+            "fullscreen window has no resize edges");
+  h.fullscreen_state = 0;
+  h.width = 0;
+  CHECK_INT((int)host_window_resize_edges_at(&h, 0.0, 0.0), 0,
+            "zero-size window has no resize edges");
+  CHECK_INT((int)host_window_resize_edges_at(NULL, 0.0, 0.0), 0,
+            "null host has no resize edges");
+}
+
 int main(void) {
   test_command_canon();
   test_function_key_names();
@@ -4411,6 +4478,7 @@ int main(void) {
   test_modeline_dir_segment_hover();
   test_path_short_home();
   test_seat_caps_transition();
+  test_window_resize_edges();
   test_hover_tooltip_layout_and_meta_font();
   test_code_meta_model_span();
   test_dir_header_geom();
