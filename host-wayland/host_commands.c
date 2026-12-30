@@ -15030,8 +15030,9 @@ static HostCmdResult host_cmd_top_signal(Host *h, const char *arg) {
 
 /* Todo 039 VC/Git command handlers: dispatch to the bounded host VC viewer
  * which sends read-only service vc requests; only the scoped single-hunk
- * apply action mutates the worktree. vc push matches Bred parity by running
- * the fixed `git push` command through the normal shell-run output view. */
+ * apply action mutates the worktree. vc status matches Bred by running
+ * `git status` in the normal shell-run output view; vc push matches Bred by
+ * running the `push` shell command through the normal shell-run output view. */
 static HostCmdResult host_cmd_vc_diff(Host *h, const char *arg) {
   const char *src = host_action_source(h, "command");
   char path[HOST_VC_PATH_CAP];
@@ -15117,8 +15118,7 @@ static HostCmdResult host_cmd_vc_status(Host *h, const char *arg) {
   (void)arg;
   if (!h->svc)
     return HOST_CMD_CONTEXT;
-  return host_vc_request_action(h, "status", src) ? HOST_CMD_OK
-                                                  : HOST_CMD_FAILED;
+  return host_vc_status_shell(h, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
 }
 
 static HostCmdResult host_cmd_vc_log(Host *h, const char *arg) {
@@ -15225,7 +15225,7 @@ static HostCmdResult host_cmd_vc_push(Host *h, const char *arg) {
     return HOST_CMD_CONTEXT;
   snprintf(fields, sizeof(fields),
            "\"surface\":\"shell\",\"action\":\"run\","
-           "\"command\":\"git push origin HEAD\"");
+           "\"command\":\"push\"");
   ok = host_send_window_request(h, "shell-run", fields);
   response_ok = service_client_last_ok(h->svc);
   code = service_client_last_code(h->svc);

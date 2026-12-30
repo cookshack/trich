@@ -12,7 +12,8 @@ set -eu
 #     that parent and save-as resolves/saves relative target there;
 #   - split panes with different current dirs resolve independently;
 #   - switching/burying preserves each buffer's current dir;
-#   - Dir buffers in two git repos: C-x v v status, C-x v = equal, vc log and
+#   - Dir buffers in two git repos: vc status/C-x v v git status, C-x v =
+#     equal, vc log and
 #     vc info target the active Dir repository, not startup --work;
 #   - Assist Dir footer and additive current_dir logs/script hook agree;
 #   - PPM evidence and token/path non-leak.
@@ -120,7 +121,7 @@ key Enter
 current-dir
 open-dir .
 current-dir
-key C-x v v
+vc run status
 vc wait 5000
 vc status
 key C-x v q
@@ -130,10 +131,15 @@ vc run info
 vc wait 5000
 vc status
 key C-x v q
-key C-x v v
+vc run status
 vc wait 5000
 vc status
 key C-x v q
+open-dir ../repoB
+current-dir
+key C-x v v
+shell-wait 5000
+key q
 key C-x v =
 vc wait 5000
 vc status
@@ -255,6 +261,11 @@ if (!logs.some(l => / commit_count=2 /.test(l)))
   fail('active Dir repoB vc log should see 2 commits: ' + JSON.stringify(logs))
 if (count(/^info script_step .* active_kind=builtin .*active_title="VC"/) < 3)
   fail('persistent VC builtin view not active for active Dir repoB queries')
+has(/^info vc_shell action=vc_status ok=1 response_ok=1 code= source=key$/, 'C-x v v git status shell')
+if (!lines.some(l => /^info service_output .*surface=shell command="git status" cwd=/.test(l) &&
+    l.includes('cwd=' + repoB + ' ') && l.includes('status=exited exit=0')))
+  fail('C-x v v git status did not run in active Dir repoB: ' +
+       JSON.stringify(lines.filter(l => /git status|vc_shell action=vc_status/.test(l)).slice(-10)))
 
 // No secret/token leakage in host/service logs or output.
 const tok = process.env.WD_TOKEN_VALUE || ''

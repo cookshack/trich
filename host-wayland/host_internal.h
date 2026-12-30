@@ -580,9 +580,9 @@ typedef struct {
 
 /* Quit/restart guard prompt list: up to 4 readable items plus a "+N more"
  * marker, each sanitized/bounded; never buffer contents or secrets. */
-#define HOST_QUIT_LIST_MAX 5
+#define HOST_QUIT_LIST_MAX 9
 #define HOST_QUIT_MAX_ITEMS 4
-#define HOST_QUIT_ITEM_CAP 128
+#define HOST_QUIT_ITEM_CAP 256
 
 
 /* ---------- pointer cursor theme (wayland-cursor) ---------- */
@@ -2698,6 +2698,15 @@ struct Host {
    * persisted as hist.json "commit"; message text is redacted in logs). */
   char host_vc_commit_history[32][2048];
   int host_vc_commit_history_count;
+  /* Pending VC commit message/source across the untracked-add preflight and
+   * confirm prompt (window-only; copied from the prompt, never logged raw). */
+  int host_vc_commit_check_pending;
+  int host_vc_commit_check_id;
+  char host_vc_commit_check_id_str[32];
+  char host_vc_commit_check_source[32];
+  char host_vc_commit_pending_message[9000];
+  char host_vc_commit_pending_source[32];
+  int host_vc_commit_pending_files;
   /* Todo 064 top filter prompt history (bounded; persisted per profile as
    * hist.json "top"; filter text is redacted in prompt logs and history-store
    * logs carry counts only). */
@@ -4633,7 +4642,10 @@ int host_vc_stash_open_selected(Host *h, const char *source);
 int host_vc_stash_apply_selected(Host *h, const char *source);
 int host_vc_stash_drop_selected(Host *h, const char *source);
 void host_vc_open_commit_prompt(Host *h, const char *source);
+int host_vc_status_shell(Host *h, const char *source);
 int host_vc_submit_commit(Host *h, const char *message, const char *source);
+void host_vc_commit_add_confirm(Host *h, const char *source);
+int host_vc_commit_add_cancel(Host *h, const char *source);
 void host_vc_open_reset_prompt(Host *h, const char *source);
 int host_vc_reset_confirm(Host *h, const char *source);
 int host_vc_show_head(Host *h, const char *source);

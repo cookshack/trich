@@ -3,6 +3,42 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## VC commit untracked confirm, Bred raw status, and push helper (2026-12-30)
+
+- Owner direction: `vc commit` should not refuse with "Untracked files must be
+  added first"; it should offer to auto-add untracked files behind a y/n
+  confirmation that lists them. `C-x v v` (`vc status`) should show raw
+  `git status` like Bred, and `vc push` should behave like Bred.
+- `vc commit` (`C-x v c`) keeps the `vc-commit` message prompt/history, then
+  sends a bounded read-only `vc` `status` preflight (targeting the active
+  buffer/Dir repo) using the existing service request, intercepted in
+  `host_vc_poll` by request id; no new protocol action or service change.
+  With no non-ignored untracked files it commits immediately through the
+  existing shell command. With untracked files it opens a
+  `vc-commit-add-confirm` y/n/c prompt (`Add N untracked file(s) and commit?`)
+  with a bounded list (up to 8 paths plus `+N more`; ignored files excluded).
+  `y` runs `git ls-files --exclude-standard --others --full-name -z |
+  xargs -0 git add --` and then the existing
+  `git commit --allow-empty-message -v -a --file=-`; `n`/`c`/Escape cancels
+  with no index/HEAD mutation and clears pending state. Logs carry counts only
+  (never path lists or the pending message). This is a deliberate divergence
+  from Bred's untracked refusal (owner approved).
+- `C-x v v` now sends a fixed `git status` shell-run into the normal shell
+  output view (honor active buffer/Dir cwd), matching Bred's
+  `Shell.shell1('git status')`; the structured `vc` `status` action/view still
+  serves `vc open status`, Assist, and protocol callers.
+- `vc push` (`C-x v p`) runs the `push` shell command in the output view like
+  Bred's `git('push')`, so the user's PATH `push` wrapper/mirror-aware helper
+  is used and untracked files are left untouched; `host_vc_push` logs keep the
+  existing fields.
+- Host-only change (window UI/prompt/list storage/shell command text); no
+  logic-go service, protocol, restore, or canonical changes. Coverage:
+  `234-vc-bred.sh` (confirm list, y/n/Escape cancel + no mutation, ignored
+  exclusion, spaces in paths, no-untracked direct commit, reset/pull after),
+  `138-vc.sh` (raw status shell request/output, push with untracked present via
+  stub `push`), `154-buffer-cwd.sh` (active Dir repoB target); existing
+  `140`/`144`/`146`/`148`/`194`/`235` and host unit checks PASS.
+
 ## Buffer switch filter ranks name matches first (2026-12-30)
 
 - Owner feedback: typing `md` in `C-x b` offered many other buffers before a

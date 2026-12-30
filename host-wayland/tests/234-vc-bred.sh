@@ -5,7 +5,7 @@ set -eu
 . "$(dirname "$0")/lib.sh"
 
 # 232. Bred VC parity: annotate, branch, show, stash, commit (incl. untracked
-# refusal), reset confirm, pull, log universal range.
+# add y/n confirmation), reset confirm, pull, log universal range.
 
 D="$TMP/vc-bred"
 RT="$D/runtime"
@@ -207,7 +207,7 @@ NODE
 [ "$(git -C "$WORK" stash list | wc -l)" -eq 0 ] || {
   echo "test: 234 stash not empty" >&2; git -C "$WORK" stash list >&2; exit 1; }
 
-# ---- commit success -------------------------------------------------------
+# ---- commit success (no untracked files; no confirm prompt) ---------------
 cat >"$D/commit.txt" <<'SCRIPT'
 open-file c.txt 1 1
 key End
@@ -228,6 +228,12 @@ const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
 function fail(m) { console.error('test: 234 commit ' + m); process.exit(1) }
 if (!lines.some(l => /^info vc_commit_prompt active=1 source=key/.test(l)))
   fail('commit prompt missing')
+if (!lines.some(l => /^info vc_commit_check_request .* ok=1 action=status /.test(l)))
+  fail('commit preflight request missing')
+if (!lines.some(l => /^info vc_commit_check ok=1 action=status untracked=0 shown=0 /.test(l)))
+  fail('commit preflight no-untracked result missing')
+if (lines.some(l => /vc-commit-add-confirm/.test(l)))
+  fail('commit with no untracked files opened confirm prompt')
 if (!lines.some(l => /^info vc_shell action=vc_commit .* response_ok=1/.test(l)))
   fail('commit shell missing')
 if (!lines.some(l => /^info host_prompt active=1 kind=vc-commit .* event=submit/.test(l)))
@@ -236,28 +242,90 @@ NODE
 [ "$(git -C "$WORK" log --format=%s -1)" = "brewed commit" ] || {
   echo "test: 234 commit subject missing" >&2; git -C "$WORK" log --oneline -3 >&2; exit 1; }
 
-# ---- commit refusal when untracked files exist ----------------------------
+# ---- commit untracked confirmation: n/Escape cancel with no mutation ------
 printf 'untracked\n' >"$WORK/untracked.txt"
+printf 'ignored\n' >"$WORK/ignored.log"
+printf 'ignored.log\n' >>"$WORK/.git/info/exclude"
 printf 'disk change\n' >>"$WORK/c.txt"
 BEFORE=$(git -C "$WORK" rev-parse HEAD)
-cat >"$D/refuse.txt" <<'SCRIPT'
+cat >"$D/confirm-cancel.txt" <<'SCRIPT'
 open-file c.txt 1 1
 key C-x
 key v
 key c
-text should refuse
+text should cancel
 key Enter
-shell-wait 5000
+vc wait 5000
+key n
+key C-x
+key v
+key c
+text should cancel too
+key Enter
+vc wait 5000
+key Escape
 SCRIPT
-run_host refuse "$D/refuse.txt"
+run_host confirm-cancel "$D/confirm-cancel.txt"
+node - "$D/confirm-cancel.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+function fail(m) { console.error('test: 234 cancel ' + m); process.exit(1) }
+function count(re) { return lines.filter(l => re.test(l)).length }
+if (count(/^info vc_commit_check ok=1 action=status untracked=1 shown=1 /) !== 2)
+  fail('two untracked preflight results missing')
+if (count(/^info host_prompt active=1 kind=vc-commit-add-confirm .*event=open$/) !== 2)
+  fail('two confirm prompts missing')
+if (count(/^info host_prompt_dialog_list active=1 kind=vc-commit-add-confirm items=1 shown=1 list_lines=1/) !== 2)
+  fail('confirm list rows missing')
+if (count(/^info vc_commit_add action=cancel choice=no files=1 .*no_mutation=1/) !== 2)
+  fail('two cancel actions missing')
+if (lines.some(l => /^info vc_shell action=vc_commit/.test(l)))
+  fail('cancel ran commit shell')
+NODE
 AFTER=$(git -C "$WORK" rev-parse HEAD)
 [ "$BEFORE" = "$AFTER" ] || {
-  echo "test: 234 commit with untracked file mutated HEAD" >&2; exit 1; }
-grep -q '^info vc_shell action=vc_commit ok=1 response_ok=1' "$D/refuse.out" || {
-  echo "test: 234 refusal commit request missing" >&2; exit 1; }
-grep -q '^info service_output .*surface=shell command="ROOT=.*status=exited exit=1 ' "$D/refuse.out" || {
-  echo "test: 234 refusal commit output missing" >&2; grep 'service_output' "$D/refuse.out" >&2 || true; exit 1; }
-rm -f "$WORK/untracked.txt"
+  echo "test: 234 cancel mutated HEAD" >&2; exit 1; }
+[ -z "$(git -C "$WORK" diff --cached --name-only)" ] || {
+  echo "test: 234 cancel staged files" >&2; git -C "$WORK" diff --cached --name-only >&2; exit 1; }
+[ -f "$WORK/untracked.txt" ] || { echo "test: 234 cancel removed untracked file" >&2; exit 1; }
+
+# ---- commit untracked confirmation: y adds listed files and commits ------
+printf 'with space\n' >"$WORK/with space.txt"
+cat >"$D/confirm-yes.txt" <<'SCRIPT'
+open-file c.txt 1 1
+key C-x
+key v
+key c
+text with untracked
+key Enter
+vc wait 5000
+key y
+shell-wait 5000
+SCRIPT
+run_host confirm-yes "$D/confirm-yes.txt"
+node - "$D/confirm-yes.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+function fail(m) { console.error('test: 234 confirm-yes ' + m); process.exit(1) }
+function has(re, desc) { if (!lines.some(l => re.test(l))) fail(desc) }
+has(/^info vc_commit_check ok=1 action=status untracked=2 shown=2 truncated=0 /, 'untracked preflight 2 files')
+has(/^info host_prompt_dialog_list active=1 kind=vc-commit-add-confirm items=2 shown=2 list_lines=2/, 'confirm list two rows')
+has(/^info vc_commit_add action=submit choice=yes files=2 source=prompt$/, 'confirm yes log')
+has(/^info vc_shell action=vc_commit .* response_ok=1/, 'commit shell after confirm')
+has(/^info service_output .*surface=shell command="ROOT=.*xargs -0 git add --.*status=exited exit=0 /, 'commit output ok')
+NODE
+[ "$(git -C "$WORK" log --format=%s -1)" = "with untracked" ] || {
+  echo "test: 234 confirm-yes commit subject missing" >&2; git -C "$WORK" log --oneline -3 >&2; exit 1; }
+COMMITTED=$(git -C "$WORK" show --name-only --format= HEAD | sort)
+printf 'c.txt\nuntracked.txt\nwith space.txt\n' | sort >"$D/expected-files.txt"
+[ "$COMMITTED" = "$(cat "$D/expected-files.txt")" ] || {
+  echo "test: 234 confirm-yes committed wrong files: $COMMITTED" >&2; exit 1; }
+if git -C "$WORK" ls-files --error-unmatch ignored.log >/dev/null 2>&1; then
+  echo "test: 234 confirm-yes added ignored file" >&2; exit 1; fi
+[ -f "$WORK/ignored.log" ] || { echo "test: 234 confirm-yes removed ignored file" >&2; exit 1; }
+[ -z "$(git -C "$WORK" status --porcelain)" ] || {
+  echo "test: 234 confirm-yes left working tree dirty" >&2; git -C "$WORK" status --porcelain >&2; exit 1; }
+rm -f "$WORK/with space.txt" "$WORK/ignored.log"
 
 # ---- reset confirm --------------------------------------------------------
 cat >"$D/reset.txt" <<'SCRIPT'
@@ -278,8 +346,8 @@ if (!lines.some(l => /^info vc_reset_prompt active=1 source=key/.test(l)))
 if (!lines.some(l => /^info vc_shell action=vc_reset .* response_ok=1/.test(l)))
   fail('reset shell missing')
 NODE
-[ "$(git -C "$WORK" log --format=%s -1)" = "second commit" ] || {
-  echo "test: 234 reset did not return to second commit" >&2; git -C "$WORK" log --oneline -3 >&2; exit 1; }
+[ "$(git -C "$WORK" log --format=%s -1)" = "brewed commit" ] || {
+  echo "test: 234 reset did not return to brewed commit" >&2; git -C "$WORK" log --oneline -3 >&2; exit 1; }
 git -C "$WORK" checkout -q -- . 2>/dev/null || true
 
 # ---- pull from local origin ----------------------------------------------

@@ -209,7 +209,7 @@ vc status
 key C-x
 key v
 key v
-vc wait 5000
+shell-wait 5000
 vc status
 key C-x
 key v
@@ -327,6 +327,7 @@ describe-key key C-x v H
 describe-key open
 describe-key key C-x v R
 describe-key open
+key Escape
 open-file a.txt 1 1
 vc open diff $VC_NOGIT_FILE
 vc wait 5000
@@ -416,7 +417,9 @@ has(/^info core pending=C-x$/, 'pending C-x')
 has(/^info core pending=C-x v$/, 'pending C-x v')
 // Requests and results for all actions.
 has(/^info vc_request id=v\d+ op=vc ok=1 action=diff has_path=1 mode=head scope=worktree has_commit=0 untracked=1 limit=0 timeout_ms=5000 source=key$/, 'C-x v = equal request')
-has(/^info vc_request id=v\d+ op=vc ok=1 action=status .* source=key$/, 'C-x v v status request')
+has(/^info vc_shell action=vc_status ok=1 response_ok=1 code= source=key$/, 'C-x v v status shell')
+has(/^info window_request .* op=shell-run .*"command":"git status"/, 'C-x v v git status request')
+has(/^info service_output .*surface=shell command="git status" .*status=exited exit=0 running=0 /, 'C-x v v git status output')
 has(/^info vc_request id=v\d+ op=vc ok=1 action=log .* limit=0 format=one-line has_search=0 has_range=0 timeout_ms=5000 source=key$/, 'C-x v l one-line log request')
 has(/^info vc_result id=v\d+ ok=1 action=log status=ok .* format=one-line search=0 log_lines=1 limit=0 .* source=poll$/, 'one-line log result')
 has(/^info vc_request id=v\d+ op=vc ok=1 action=log .* limit=0 format=full has_search=0 has_range=0 timeout_ms=5000 source=key$/, 'C-x v L full log request')
@@ -532,7 +535,7 @@ const openIdx = lines.findIndex(l => l.startsWith('info vc_open_source '))
 const beforeOpen = lines.slice(0, openIdx)
 for (const l of beforeOpen) {
   if (l.startsWith('info window_request ') &&
-      !/ op=(open-file|builtin|view-scroll|close-buffer|bury) /.test(l))
+      !/ op=(open-file|builtin|view-scroll|close-buffer|bury|shell-run) /.test(l))
     fail('vc unexpected request before open source: ' + l)
   if (l.startsWith('info window_event ') && !/ type=resize /.test(l))
     fail('vc read operation emitted apply event: ' + l)
@@ -778,7 +781,7 @@ if cmp -s "$VC_DIR/steps-partial/step-10.ppm" "$VC_DIR/steps-partial/step-11.ppm
 fi
 echo "test: PASS vc partial/full redraw parity and light/dark/scale"
 
-# ---- vc push (Bred C-x v p) runs fixed git push in shell output view ------
+# ---- vc push (Bred C-x v p) runs push helper in shell output view -------
 PUSH_DIR="$VC_DIR/push"
 PUSH_WORK="$PUSH_DIR/work"
 PUSH_RT="$PUSH_DIR/runtime"
@@ -796,8 +799,15 @@ git -C "$PUSH_WORK" remote add origin "$PUSH_DIR/remote.git"
 git -C "$PUSH_WORK" push -q -u origin main
 printf 'two\n' >"$PUSH_WORK/f.txt"
 git -C "$PUSH_WORK" commit -q -am "second"
+printf 'untracked\n' >"$PUSH_WORK/untracked.txt"
 PUSH_HEAD=$(git -C "$PUSH_WORK" rev-parse main)
-"$GO_WRAPPER" --service socket --runtime-dir "$PUSH_RT" \
+mkdir -p "$PUSH_DIR/bin"
+cat >"$PUSH_DIR/bin/push" <<'SH'
+#!/bin/sh
+exec git push "$@"
+SH
+chmod +x "$PUSH_DIR/bin/push"
+PATH="$PUSH_DIR/bin:$PATH" "$GO_WRAPPER" --service socket --runtime-dir "$PUSH_RT" \
   --work "$PUSH_WORK" --context-id ctx-host-vc-push --role command \
   --subscribe-queue 8 --response-queue 64 --dir-watch-interval 0 \
   >"$PUSH_DIR/svc.out" 2>"$PUSH_DIR/svc.err" &
@@ -836,7 +846,7 @@ grep -q '^info host_command kind=execute command="vc push" source=key .* ok=1 .*
   grep 'vc push\|host_command' "$PUSH_DIR/push.out" >&2 || true
   exit 1
 }
-grep -q '^info window_request .* op=shell-run .*"surface":"shell","action":"run","command":"git push origin HEAD"' "$PUSH_DIR/push.out" || {
+grep -q '^info window_request .* op=shell-run .*"surface":"shell","action":"run","command":"push"' "$PUSH_DIR/push.out" || {
   echo "test: 138 vc push shell-run request missing" >&2
   grep 'shell-run\|vc_push' "$PUSH_DIR/push.out" >&2 || true
   exit 1
@@ -846,7 +856,7 @@ grep -q '^info vc_push ok=1 response_ok=1 code= source=key$' "$PUSH_DIR/push.out
   grep 'vc_push' "$PUSH_DIR/push.out" >&2 || true
   exit 1
 }
-grep -q '^info service_output .*surface=shell command="git push origin HEAD" .*status=exited exit=0 running=0 ' "$PUSH_DIR/push.out" || {
+grep -q '^info service_output .*surface=shell command="push" .*status=exited exit=0 running=0 ' "$PUSH_DIR/push.out" || {
   echo "test: 138 vc push shell output did not exit 0" >&2
   grep 'service_output' "$PUSH_DIR/push.out" >&2 || true
   exit 1
@@ -855,6 +865,19 @@ PUSH_REMOTE=$(git -C "$PUSH_DIR/remote.git" rev-parse main)
 if [ "$PUSH_REMOTE" != "$PUSH_HEAD" ]; then
   echo "test: 138 vc push did not update local remote ($PUSH_REMOTE != $PUSH_HEAD)" >&2
   exit 1
+fi
+[ -f "$PUSH_WORK/untracked.txt" ] || {
+  echo "test: 138 vc push removed untracked file" >&2; exit 1; }
+if git -C "$PUSH_WORK" ls-files --error-unmatch untracked.txt >/dev/null 2>&1; then
+  echo "test: 138 vc push staged or altered untracked file" >&2
+  git -C "$PUSH_WORK" status --porcelain >&2; exit 1
+fi
+case "$(git -C "$PUSH_WORK" status --porcelain)" in
+  *"?? untracked.txt"*) ;;
+  *) echo "test: 138 vc push hid untracked file from status" >&2; exit 1 ;;
+esac
+if grep -q 'Untracked files must be added first' "$PUSH_DIR/push.out"; then
+  echo "test: 138 vc push emitted untracked refusal" >&2; exit 1
 fi
 echo "test: PASS vc push local remote shell output"
 

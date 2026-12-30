@@ -25,7 +25,7 @@ Evidence: `tests/234-vc-bred.sh` (local), `tests/235-vc-github.sh`
 | `C-x v =` `vc equal` / `C-u C-x v =` branch | `vc equal` / `C-u C-x v =` / `vc equal branch` (`equal` full worktree, `branch` merge-base) |
 | `C-x v a` `vc stash apply` | done (top stash apply + reset index) |
 | `C-x v b` `vc branch` | `VC: branch` list; `+` add, `s`/Enter switch, `*`/`m` select, `u` update, `g` refresh |
-| `C-x v c` `vc commit` | `vc-commit` prompt/history, fixed shell commit, untracked refusal, commit-result output keys |
+| `C-x v c` `vc commit` | `vc-commit` prompt/history, `vc` status preflight, y/n confirm listing untracked files then auto-add+commit, commit-result output keys |
 | `C-x v d` `vc stash drop` | done (top stash drop) |
 | `C-x v e` `vc stash enumerate` | `VC: stash` list; `Enter`/`e`/`=` open, `a`/`d` apply/drop selected |
 | `C-x v g` `vc annotate` | `VC: annotate` blame rows, line cursor, source open, `=`/hash click show commit |
@@ -36,12 +36,12 @@ Evidence: `tests/234-vc-bred.sh` (local), `tests/235-vc-github.sh`
 | `C-x v l` `vc log one-line` | compact log; `C-u C-x v l` range; `L`/`l` convert |
 | `C-x v m` `vc main` | switches main, else master |
 | `C-x v o` `vc stash pop` | done (`git stash pop`); native `vc open` remains a command bound to Enter/e in patch views |
-| `C-x v p` `vc push` | fixed `git push origin HEAD` in shell output view |
+| `C-x v p` `vc push` | `push` shell command in output view (Bred parity; PATH wrapper/mirror-aware like `~/bin/push`, untracked files untouched) |
 | `C-x v r` `vc reset` | y/n confirm then `git reset HEAD~1`; native `vc refresh` remains a command and `g` in VC views |
 | `C-x v R` `vc review` | branch/origin parse, cached PR or PR-number prompt, PR branch check, fetch/default update, prefilled Code review prompt |
 | `C-x v s`/`C-x v S` log search | full/one-line `-S` pickaxe prompts/history/redaction |
 | `C-x v u` `vc pull` | upstream remotename/branch pull in shell output view |
-| `C-x v v` `vc status` | structured read-only status view (branch/changed/staged/unstaged/untracked/conflicted) |
+| `C-x v v` `vc status` | raw `git status` in shell output view (Bred parity); structured read-only `status` remains for `vc open status`/Assist/protocol |
 | `C-x v w` `vc stash` | `git stash --include-untracked` |
 | Equal keys `a`/`e`/`Enter`/`o`/`n`/`p`/`<`/`>` | apply hunk (+ reverse prompt), open source current/other pane, hunk/commit navigation |
 | Log keys `n`/`p`/`Tab`/`Shift-Tab`/`C-Tab`/`Enter`/`=`/`e`/`o`/`click` | commit selection/navigation/patch open, full/one-line conversion, refresh |
@@ -64,8 +64,12 @@ Evidence: `tests/234-vc-bred.sh` (local), `tests/235-vc-github.sh`
 - Bred runs local mutations via shell commands/scripts; Trich uses the same
   shell-output UX with fixed/validated commands (`commit` message quoted and
   redacted from logs).
-- Bred `vc status` shows raw `git status` in a shell buffer; Trich keeps its
-  structured status view (same branch/changed file information).
+- Bred `vc commit` refuses untracked files with a `git add` hint; owner
+  direction for Trich is to ask `Add N untracked file(s) and commit?` with a
+  bounded list and, on yes, stage those non-ignored files and commit; no/Escape
+  cancels with no mutation. Pointed structured `vc status` remains available
+  through `vc open status`/Assist/protocol, while `C-x v v` shows raw
+  `git status` like Bred.
 - Annotate renders commit-colored rows in Bred; Trich colors the hash token
   and keeps the per-line blame columns/source actions.
 - GitHub options read from profile config (`core.vc.github.token`,

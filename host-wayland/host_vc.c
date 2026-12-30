@@ -11,6 +11,13 @@
 #define HOST_VC_EQUAL_BRANCH 4
 
 static void host_vc_reload_target_buffer(Host *h, const char *path);
+static int host_vc_shell_request(Host *h, const char *command,
+                                 const char *action, const char *source);
+static void host_vc_commit_preflight_result(Host *h,
+                                            const ServiceVcResult *res,
+                                            const char *source);
+static int host_vc_commit_run_shell(Host *h, const char *message,
+                                    int add_untracked, const char *source);
 static int host_vc_start_gh_impl(Host *h, const char *action,
                                  const char *path, const char *owner_repo,
                                  int number, const char *branch,
@@ -740,6 +747,13 @@ void host_vc_poll(Host *h) {
   if (!h || !h->svc)
     return;
   while (service_client_take_vc(h->svc, &res)) {
+    if (h->host_vc_commit_check_pending &&
+        res.request_id && res.request_id[0] &&
+        strcmp(res.request_id, h->host_vc_commit_check_id_str) == 0) {
+      host_vc_commit_preflight_result(h, &res, "poll");
+      service_vc_result_free(&res);
+      continue;
+    }
     host_vc_apply_result(h, &res, "poll");
     service_vc_result_free(&res);
   }
@@ -2367,6 +2381,176 @@ static int host_vc_shell_request(Host *h, const char *command,
   return ok && response_ok;
 }
 
+int host_vc_status_shell(Host *h, const char *source) {
+  if (!h || !h->svc)
+    return 0;
+  return host_vc_shell_request(h, "git status", "vc_status",
+                               source ? source : "command");
+}
+
+static void host_vc_commit_clear_pending(Host *h) {
+  if (!h)
+    return;
+  h->host_vc_commit_check_pending = 0;
+  h->host_vc_commit_check_id = 0;
+  h->host_vc_commit_check_id_str[0] = '\0';
+  h->host_vc_commit_check_source[0] = '\0';
+  h->host_vc_commit_pending_message[0] = '\0';
+  h->host_vc_commit_pending_source[0] = '\0';
+  h->host_vc_commit_pending_files = 0;
+}
+
+static int host_vc_commit_run_shell(Host *h, const char *message,
+                                    int add_untracked, const char *source) {
+  char quoted[9000];
+  char cmd[12000];
+  const char *msg = message ? message : "";
+
+  if (!h || !h->svc)
+    return 0;
+  host_vc_shell_quote(msg, quoted, sizeof(quoted));
+  if (add_untracked) {
+    snprintf(cmd, sizeof(cmd),
+             "ROOT=$(git rev-parse --show-toplevel) || exit 1; "
+             "cd \"$ROOT\" || exit 1; "
+             "(git ls-files --exclude-standard --others --full-name -z | "
+             "xargs -0 git add --) || exit 1; "
+             "printf '%%s' %s | git commit --allow-empty-message -v -a "
+             "--file=-",
+             quoted);
+  }
+  else {
+    snprintf(cmd, sizeof(cmd),
+             "ROOT=$(git rev-parse --show-toplevel) || exit 1; "
+             "cd \"$ROOT\" || exit 1; "
+             "printf '%%s' %s | git commit --allow-empty-message -v -a "
+             "--file=-",
+             quoted);
+  }
+  return host_vc_shell_request(h, cmd, "vc_commit",
+                               source && source[0] ? source : "prompt");
+}
+
+static void host_vc_commit_store_list(Host *h, const ServiceVcResult *res) {
+  int total;
+  int shown = 0;
+  int i;
+  int max_rows;
+
+  if (!h || !res)
+    return;
+  host_quit_state_reset(h);
+  total = res->untracked_count > 0 ? res->untracked_count : 0;
+  max_rows = HOST_QUIT_LIST_MAX - 1;
+  for (i = 0; i < res->n_files && shown < max_rows; i++) {
+    const ServiceVcFile *f = &res->files[i];
+
+    if (!f->untracked)
+      continue;
+    snprintf(h->host_quit_list[shown], sizeof(h->host_quit_list[shown]),
+             "%s", f->path ? f->path : "");
+    shown++;
+  }
+  if (total < shown)
+    total = shown;
+  h->host_quit_list_total = total;
+  h->host_quit_list_shown = shown;
+  h->host_quit_list_count = shown;
+  if (total > shown && h->host_quit_list_count < HOST_QUIT_LIST_MAX) {
+    snprintf(h->host_quit_list[h->host_quit_list_count],
+             sizeof(h->host_quit_list[0]), "+%d more", total - shown);
+    h->host_quit_list_count++;
+  }
+}
+
+void host_vc_commit_add_confirm(Host *h, const char *source) {
+  char msg[sizeof(h->host_vc_commit_pending_message)];
+  char src[sizeof(h->host_vc_commit_pending_source)];
+  int total;
+
+  if (!h)
+    return;
+  snprintf(msg, sizeof(msg), "%s", h->host_vc_commit_pending_message);
+  snprintf(src, sizeof(src), "%s", h->host_vc_commit_pending_source);
+  total = h->host_vc_commit_pending_files;
+  host_vc_commit_clear_pending(h);
+  printf("info vc_commit_add action=submit choice=yes files=%d source=%s\n",
+         total, source ? source : "prompt");
+  fflush(stdout);
+  (void)host_vc_commit_run_shell(h, msg, 1,
+                                 src[0] ? src : (source ? source : "prompt"));
+}
+
+int host_vc_commit_add_cancel(Host *h, const char *source) {
+  int total;
+
+  if (!h)
+    return 0;
+  total = h->host_vc_commit_pending_files;
+  host_vc_commit_clear_pending(h);
+  printf("info vc_commit_add action=cancel choice=no files=%d source=%s "
+         "no_mutation=1\n", total, source ? source : "prompt");
+  fflush(stdout);
+  return 1;
+}
+
+static void host_vc_commit_preflight_result(Host *h,
+                                            const ServiceVcResult *res,
+                                            const char *source) {
+  char msg[sizeof(h->host_vc_commit_pending_message)];
+  char src[sizeof(h->host_vc_commit_pending_source)];
+  int untracked = 0;
+  int i;
+
+  if (!h || !res)
+    return;
+  snprintf(msg, sizeof(msg), "%s", h->host_vc_commit_pending_message);
+  snprintf(src, sizeof(src), "%s", h->host_vc_commit_pending_source);
+  if (!res->ok) {
+    printf("info vc_commit_check ok=0 action=status code=%s source=%s\n",
+           res->code[0] ? res->code : "error", source ? source : "poll");
+    fflush(stdout);
+    host_vc_commit_clear_pending(h);
+    host_yell(h, src[0] ? src : "prompt", "VC: commit check failed");
+    return;
+  }
+  for (i = 0; i < res->n_files; i++)
+    if (res->files[i].untracked)
+      untracked++;
+  if (untracked <= 0) {
+    printf("info vc_commit_check ok=1 action=status untracked=0 shown=0 "
+           "truncated=%d source=%s\n", res->truncated ? 1 : 0,
+           source ? source : "poll");
+    fflush(stdout);
+    host_vc_commit_clear_pending(h);
+    (void)host_vc_commit_run_shell(h, msg, 0,
+                                   src[0] ? src : "prompt");
+    return;
+  }
+  /* Keep the pending message across the confirm prompt; list rows are stored
+   * in the shared bounded confirm-list storage. */
+  h->host_vc_commit_check_pending = 0;
+  h->host_vc_commit_check_id = 0;
+  h->host_vc_commit_check_id_str[0] = '\0';
+  snprintf(h->host_vc_commit_pending_source,
+           sizeof(h->host_vc_commit_pending_source), "%s",
+           src[0] ? src : "prompt");
+  h->host_vc_commit_pending_files = res->untracked_count > untracked
+                                        ? res->untracked_count : untracked;
+  host_prompt_open(h, "vc-commit-add-confirm", "", "", "", "");
+  host_vc_commit_store_list(h, res);
+  if (h->host_quit_list_total > h->host_vc_commit_pending_files)
+    h->host_vc_commit_pending_files = h->host_quit_list_total;
+  printf("info vc_commit_check ok=1 action=status untracked=%d shown=%d "
+         "truncated=%d source=%s\n", h->host_vc_commit_pending_files,
+         h->host_quit_list_shown,
+         (h->host_vc_commit_pending_files > h->host_quit_list_shown ||
+          res->truncated) ? 1 : 0,
+         source ? source : "poll");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
 static int host_vc_list_move(Host *h, int delta, const char *source) {
   const ServiceVcResult *r = h ? &h->vc.result : NULL;
   int line;
@@ -2766,26 +2950,47 @@ void host_vc_open_commit_prompt(Host *h, const char *source) {
 }
 
 int host_vc_submit_commit(Host *h, const char *message, const char *source) {
-  char quoted[9000];
-  char cmd[12000];
-  const char *msg = message ? message : "";
+  char path[HOST_VC_PATH_CAP];
+  char err[256];
+  int has_path;
+  int id = 0;
+  int timeout_ms;
+  const char *src = source && source[0] ? source : "prompt";
 
   if (!h || !h->svc)
     return 0;
-  host_vc_shell_quote(msg, quoted, sizeof(quoted));
-  snprintf(cmd, sizeof(cmd),
-           "ROOT=$(git rev-parse --show-toplevel) || exit 1; "
-           "cd \"$ROOT\" || exit 1; "
-           "u=\"$(git ls-files --exclude-standard --others --full-name)\"; "
-           "if [ -n \"$u\" ]; then echo 'Untracked files must be added first:'; "
-           "echo \"$u\"; printf 'cd %%s && git add' \"$ROOT\"; "
-           "printf '%%s\\n' \"$u\" | while IFS= read -r f; do "
-           "printf ' \"%%s\"' \"$f\"; done; echo; exit 1; fi; "
-           "printf '%%s' %s | git commit --allow-empty-message -v -a "
-           "--file=-",
-           quoted);
-  return host_vc_shell_request(h, cmd, "vc_commit",
-                               source ? source : "prompt");
+  snprintf(h->host_vc_commit_pending_message,
+           sizeof(h->host_vc_commit_pending_message), "%s",
+           message ? message : "");
+  snprintf(h->host_vc_commit_pending_source,
+           sizeof(h->host_vc_commit_pending_source), "%s", src);
+  has_path = host_vc_active_target_path(h, path, sizeof(path));
+  timeout_ms = h->vc.timeout_ms >= 1 ? h->vc.timeout_ms
+                                     : HOST_VC_DEFAULT_TIMEOUT_MS;
+  if (timeout_ms > HOST_VC_MAX_TIMEOUT_MS)
+    timeout_ms = HOST_VC_MAX_TIMEOUT_MS;
+  err[0] = '\0';
+  if (service_client_vc_ext2(h->svc, &id, "status",
+                             has_path ? path : "", "", NULL, NULL, -1, 0,
+                             timeout_ms, NULL, NULL, NULL, err,
+                             sizeof(err)) != 0) {
+    printf("info vc_commit_check_request id=- op=vc ok=0 action=status "
+           "reason=send_failed source=%s\n", src);
+    fflush(stdout);
+    host_vc_commit_clear_pending(h);
+    return 0;
+  }
+  h->host_vc_commit_check_pending = 1;
+  h->host_vc_commit_check_id = id;
+  snprintf(h->host_vc_commit_check_id_str,
+           sizeof(h->host_vc_commit_check_id_str), "v%d", id);
+  snprintf(h->host_vc_commit_check_source,
+           sizeof(h->host_vc_commit_check_source), "%s", src);
+  printf("info vc_commit_check_request id=%s op=vc ok=1 action=status "
+         "has_path=%d source=%s\n",
+         h->host_vc_commit_check_id_str, has_path, src);
+  fflush(stdout);
+  return 1;
 }
 
 void host_vc_open_reset_prompt(Host *h, const char *source) {

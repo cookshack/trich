@@ -18061,7 +18061,8 @@ static void draw_confirm_dialog_overlay(Host *h, ShmBuffer *b) {
            g.btn_cancel_x0, g.btn_cancel_y0,
            g.btn_cancel_x1 - g.btn_cancel_x0,
            g.btn_cancel_y1 - g.btn_cancel_y0, g.btn_font_px);
-    if (host_quit_kind(h->host_prompt_kind))
+    if (host_quit_kind(h->host_prompt_kind) ||
+        strcmp(h->host_prompt_kind, "vc-commit-add-confirm") == 0)
       printf("info host_prompt_dialog_list active=1 kind=%s items=%d shown=%d "
              "list_lines=%d truncated=%d selected=%s selection=%d\n",
              h->host_prompt_kind, h->host_quit_list_total,

@@ -699,6 +699,12 @@ const ServicePane *host_confirm_pane(const Host *h) {
 }
 
 
+static int host_confirm_has_list_kind(const char *kind) {
+  return host_quit_kind(kind) ||
+         (kind && strcmp(kind, "vc-commit-add-confirm") == 0);
+}
+
+
 int host_confirm_shift_rows(const Host *h, const ServicePane *p) {
   int avail;
   int rows;
@@ -708,7 +714,8 @@ int host_confirm_shift_rows(const Host *h, const ServicePane *p) {
   else
     avail = h ? host_local_content_rows(h) : 1;
   rows = HOST_CONFIRM_INLINE_ROWS;
-  if (h && h->host_prompt_active && host_quit_kind(h->host_prompt_kind) &&
+  if (h && h->host_prompt_active &&
+      host_confirm_has_list_kind(h->host_prompt_kind) &&
       h->host_quit_list_count > 0)
     rows = 6 + h->host_quit_list_count;
   if (avail <= rows)
@@ -764,6 +771,14 @@ static void host_confirm_dialog_message(const Host *h, char *out, size_t cap) {
     snprintf(out, cap, "Stop %s?", target);
   else if (strcmp(h->host_prompt_kind, "vc-apply-reverse") == 0)
     snprintf(out, cap, "Looks like hunk is already applied. Reverse it?");
+  else if (strcmp(h->host_prompt_kind, "vc-commit-add-confirm") == 0) {
+    int n = h->host_vc_commit_pending_files;
+
+    if (n < 1)
+      n = h->host_quit_list_total;
+    snprintf(out, cap, "Add %d untracked file%s and commit?", n,
+             n == 1 ? "" : "s");
+  }
   else if (strcmp(h->host_prompt_kind, "vc-reset-confirm") == 0)
     snprintf(out, cap, "Reset Git dir?");
   else if (strcmp(h->host_prompt_kind, "vc-hub-done-confirm") == 0)
@@ -1162,7 +1177,8 @@ int host_confirm_dialog_geom(const Host *h, int W, int H,
   g->msg_y = py0 + (band_h - g->msg_h) / 2;
   if (g->msg_y < py0)
     g->msg_y = py0;
-  if (host_quit_kind(h->host_prompt_kind) && h->host_quit_list_count > 0) {
+  if (host_confirm_has_list_kind(h->host_prompt_kind) &&
+      h->host_quit_list_count > 0) {
     int gap_y = 4 * s;
     int row_top = py0 + pad_y;
     int row_h = btn_h > g->msg_h ? btn_h : g->msg_h;
@@ -7470,6 +7486,7 @@ static int host_prompt_is_confirm(const char *kind) {
           strcmp(kind, "revert-buffer") == 0 ||
           strcmp(kind, "close-buffer") == 0 ||
           strcmp(kind, "vc-apply-reverse") == 0 ||
+          strcmp(kind, "vc-commit-add-confirm") == 0 ||
           strcmp(kind, "vc-reset-confirm") == 0 ||
           strcmp(kind, "vc-hub-done-confirm") == 0 ||
           host_processes_confirm_kind(kind) ||
@@ -9466,6 +9483,11 @@ int host_prompt_submit(Host *h) {
     (void)host_vc_apply_hunk(h, 1, "prompt");
     return 1;
   }
+  if (strcmp(kind, "vc-commit-add-confirm") == 0) {
+    host_prompt_clear(h, "submit");
+    host_vc_commit_add_confirm(h, "prompt");
+    return 1;
+  }
   if (strcmp(kind, "vc-reset-confirm") == 0) {
     host_prompt_clear(h, "submit");
     (void)host_vc_reset_confirm(h, "prompt");
@@ -10244,6 +10266,8 @@ static int host_prompt_confirm_cancel(Host *h, const char *source) {
     host_processes_confirm_cancel(h, h->host_prompt_kind, 2, source);
   if (host_docker_confirm_kind(h->host_prompt_kind))
     host_docker_confirm_cancel(h, h->host_prompt_kind, 2, source);
+  if (strcmp(h->host_prompt_kind, "vc-commit-add-confirm") == 0)
+    (void)host_vc_commit_add_cancel(h, source ? source : "key");
   host_prompt_clear(h, "cancel");
   return 1;
 }
@@ -10270,6 +10294,12 @@ static int host_prompt_confirm_no(Host *h, const char *source) {
   if (strcmp(h->host_prompt_kind, "quit-unsaved") == 0) {
     host_prompt_confirm_action_log(h, "submit", 1, source);
     host_quit_dirty_no(h, source);
+    return 1;
+  }
+  if (strcmp(h->host_prompt_kind, "vc-commit-add-confirm") == 0) {
+    host_prompt_confirm_action_log(h, "cancel", 1, source);
+    (void)host_vc_commit_add_cancel(h, source ? source : "key");
+    host_prompt_clear(h, "cancel");
     return 1;
   }
   host_prompt_confirm_action_log(h, "cancel", 1, source);

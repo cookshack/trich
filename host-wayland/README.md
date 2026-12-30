@@ -2761,14 +2761,14 @@ Commands:
   one-line pickaxe prompt), `vc refresh` (unbound; `g` in VC views),
   `vc next hunk` (`C-x v n`),
   `vc prev hunk` (unbound; `p`/Shift-Tab in patch views), `vc push` (`C-x v p`;
-  fixed `git push origin HEAD` in a normal shell output view, Bred parity),
+  Bred's `push` shell command in a normal shell output view),
   `vc next commit` (`>` in Equal patches),
   `vc previous commit` (`<` in Equal patches), `vc open` (unbound; `Enter`/`e`
   in patch views), `vc close` (`C-x v q`; all service surfaces including Code
   use `C-x v` as a pending VC prefix; no new default `A-g` bindings),
   `vc annotate` (`C-x v g`), `vc branch` (`C-x v b`), `branch add`/`branch
   switch`/`branch main`/`branch *`/`branch update` (Bred branch mode),
-  `vc commit` (`C-x v c`), `vc reset` (`C-x v r`, y/n confirm),
+  `vc commit` (`C-x v c`, untracked auto-add y/n confirm), `vc reset` (`C-x v r`, y/n confirm),
   `vc stash` (`C-x v w`), `vc stash apply` (`C-x v a`), `vc stash drop`
   (`C-x v d`), `vc stash enumerate` (`C-x v e`), `vc stash pop` (`C-x v o`),
   `stash open`/`stash apply`/`stash drop` (Bred stash mode),
@@ -5291,7 +5291,7 @@ compact hash+subject log), `vc log search` (`C-x v S`, full `-S` pickaxe
 prompt), `vc log search one-line` (`C-x v s`, compact `-S` pickaxe prompt),
 `vc annotate` (`C-x v g`, blame view), `vc branch` (`C-x v b`, branch view),
 `branch add`/`branch switch`/`branch main`/`branch *`/`branch update`,
-`vc commit` (`C-x v c`, commit-message prompt + commit-result shell view),
+`vc commit` (`C-x v c`, commit-message prompt + untracked y/n confirm + commit-result shell view),
 `vc reset` (`C-x v r`, y/n confirm), `vc stash` (`C-x v w`), `vc stash apply`
 (`C-x v a`), `vc stash drop` (`C-x v d`), `vc stash enumerate` (`C-x v e`),
 `vc stash pop` (`C-x v o`), `stash open`/`stash apply`/`stash drop`, `vc show`
@@ -5299,7 +5299,7 @@ prompt), `vc log search one-line` (`C-x v s`, compact `-S` pickaxe prompt),
 `vc prs` (`C-x v H`), `vc review` (`C-x v R`), `vc refresh` (unbound; `g` in
 VC views), `vc next hunk` (`C-x v n`),
 `vc prev hunk` (unbound; `p`/Shift-Tab in patch views), `vc push` (`C-x v p`;
-runs fixed `git push origin HEAD` in a shell output view, Bred parity),
+runs Bred's `push` shell command in a shell output view, leaving untracked files untouched),
 `vc apply hunk` (`a` in patch views, scoped
 single-hunk apply/reverse), `vc next commit` (`>`), `vc previous commit`
 (`<`), `vc open` (unbound; `Enter`/`e` in patch views), and `vc close`
@@ -5355,7 +5355,9 @@ base). `vc diff` keeps the explicit single-file/subtree `path`/`mode`
 script `vc open diff <path> <mode>` path, with the existing binary/large/
 256 KiB/4000-line/512-byte/512-hunk caps. `vc status` shows
 branch/detached/no-HEAD + changed files with staged/unstaged/staged+unstaged/
-untracked/conflicted state; `vc log` / `vc log one-line` request
+untracked/conflicted state on the structured `vc status` service result
+(`vc open status`/Assist/protocol); `C-x v v` itself runs raw `git status` in
+the normal shell output view like Bred; `vc log` / `vc log one-line` request
 `action:"log"` with additive `format:"full"`/`"one-line"` and show **all**
 commits by default (no implicit 20 limit; bounded by the service's 500-commit,
 256 KiB, 4000-row safety caps with visible `(truncated)` title/footer and
@@ -5459,16 +5461,22 @@ counts/status only.
   Top-level `C-x v w` stashes (`--include-untracked`), `C-x v a`/`d` apply/drop
   top stash, and `C-x v o` pops.
 - **Commit (`C-x v c`)** opens the `vc-commit` prompt (Commit Message; bounded
-  `commit` history, message redacted in logs) and runs the Bred-style fixed
-  shell commit in a `shell` output view: refuses when untracked files exist
-  (prints the `git add` hint and exits 1), otherwise pipes the message to
-  `git commit --allow-empty-message -v -a --file=-`. Commit-result output keys
+  `commit` history, message redacted in logs), sends a bounded read-only `vc`
+  status preflight, then runs the Bred-style shell commit in a `shell` output
+  view. When non-ignored untracked files exist it opens a `y/n` confirm
+  (`vc-commit-add-confirm`, `Add N untracked file(s) and commit?`) listing up
+  to 8 paths plus `+N more` (ignored files excluded); `y` adds the current
+  untracked files with `git ls-files -z | xargs -0 git add --` then pipes the
+  message to `git commit --allow-empty-message -v -a --file=-`; `n`/Escape
+  cancels with no index/HEAD mutation and clears pending state; with no
+  untracked files it commits immediately. Commit-result output keys
   `e`/`Enter`/`n`/`p` route to output error navigation; `g` is disabled to avoid
   accidental re-commit. `C-x v r` prompts `Reset Git dir?` and runs
   `git reset HEAD~1` on yes. `C-x v i` shows `HEAD` via bounded `show` with
   `HEAD~n` stepping; `C-x v m` switches main or master; `C-x v u` pulls the
   current branch from its upstream remotename (Bred `git-pull-with-name`
-  behavior); `C-x v p` pushes `origin HEAD`.
+  behavior); `C-x v p` runs the `push` shell command like Bred (your PATH
+  `push` wrapper/mirror-aware helper), leaving untracked files untouched.
 - **Log universal range**: `C-u C-x v L` / `C-u C-x v l` (and `vc log`/
   `vc log one-line` executed with universal arg) pass `range:"main..HEAD"`.
 - **GitHub hub/PRs/review** use bounded Go HTTP with 5s timeout, 4 MiB body /
