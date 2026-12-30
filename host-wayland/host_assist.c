@@ -2198,50 +2198,6 @@ static void assist_build_code(Host *h, HostAssist *a, const ServiceView *v,
     }
     assist_sec_end(&sec);
   }
-  if ((e->pending_permission && e->pending_permission[0]) ||
-      (e->pending_question && e->pending_question[0]) ||
-      (v && v->n_attention > 0) || (e->error && e->error[0])) {
-    char summary[512];
-    size_t used = 0;
-
-    summary[0] = '\0';
-    assist_add_section(a, "Pending");
-    if (e->pending_permission && e->pending_permission[0]) {
-      assist_add_line(a, HOST_ASSIST_LINE_TEXT,
-                      "Permission: pending");
-      if (used + 24 < sizeof(summary))
-        used += (size_t)snprintf(summary + used, sizeof(summary) - used,
-                                 "%sPermission: pending", used ? " | " : "");
-    }
-    if (e->pending_question && e->pending_question[0]) {
-      if (e->pending_question_title && e->pending_question_title[0]) {
-        assist_clean_copy(e->pending_question_title, buf, sizeof(buf));
-        assist_addf(a, HOST_ASSIST_LINE_TEXT, "Question: %s", buf);
-      }
-      else
-        assist_add_line(a, HOST_ASSIST_LINE_TEXT,
-                        "Question: pending");
-      if (used + 24 < sizeof(summary))
-        used += (size_t)snprintf(summary + used, sizeof(summary) - used,
-                                 "%sQuestion: pending", used ? " | " : "");
-    }
-    if (v && v->n_attention > 0) {
-      assist_addf(a, HOST_ASSIST_LINE_TEXT,
-                  "Attention: %d pending", v->n_attention);
-      if (used + 48 < sizeof(summary))
-        used += (size_t)snprintf(summary + used, sizeof(summary) - used,
-                                 "%sAttention: %d pending",
-                                 used ? " | " : "", v->n_attention);
-    }
-    if (summary[0])
-      host_ui_text_log(h, "assist-status", summary);
-    if (e->error && e->error[0]) {
-      assist_clean_copy(e->error, buf, sizeof(buf));
-      if (strlen(buf) > 100)
-        snprintf(buf + 97, sizeof(buf) - 97, "...");
-      assist_addf(a, HOST_ASSIST_LINE_TEXT, "Error: %s", buf);
-    }
-  }
   {
     char wdir[1024];
 
@@ -3084,8 +3040,8 @@ static int assist_is_code_lane_section(const HostAssist *a,
 /* Build the shared per-content-line geometry: outer top padding, 0.5rem gap
  * before each section heading, 0.25rem padded header bands with --clr-fill,
  * 0.25rem padded body groups with 1px fill border-bottom (suppressed between
- * Code Main/Subagents/Subsessions, which are one list), a separator rule
- * before Pending, and a 2rem end spacer after the last content group. */
+ * Code Main/Subagents/Subsessions, which are one list), and a 2rem end spacer
+ * after the last content group. */
 static void assist_build_line_geometry(Host *h) {
   HostAssist *a;
   int line_h;
@@ -3134,10 +3090,6 @@ static void assist_build_line_geometry(Host *h) {
       band_h = line_h + 2 * a->box_pad_y_px;
       text_dy = a->box_pad_y_px;
       fill = 1;
-      if (i > 0 && strcmp(ln->text, "Pending") == 0) {
-        g->top_border_y = cursor + (gap > 2 ? gap / 2 : 0);
-        g->top_border_h = a->border_px;
-      }
     }
     else {
       int same_prev = assist_body_same_group(prev, ln);

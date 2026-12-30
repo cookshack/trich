@@ -155,7 +155,7 @@ expectSnap(7, 2, 2, 0, -1, -1, 'command restores all')
 expectSnap(8, 1, 1, 0, -1, -1, 'glyph click on again')
 
 // Code Main/Subagents/Subsessions are one list: no 1px body borders between
-// them; Pending gets a top separator rule.
+// them, and there is no duplicate Pending section/separator rule.
 const geom = lines.filter(l => l.startsWith('info host_assist_geometry ')).map(fields)
 if (!geom.length) fail('missing Code Assist geometry')
 const snap0 = snapshots[0]
@@ -166,8 +166,11 @@ for (const line of [ mainRow, subFirst, subFirst + 1, subsFirst, subsFirst + 1 ]
   const g = geom.find(r => Number(r.line) === line)
   if (!g || g.border_y !== '-1') fail('code lane row missing/no-border at line ' + line + ': ' + JSON.stringify(g))
 }
-if (!geom.some(g => g.kind === 'section' && g.top_border_y !== '-1' && Number(g.top_border_h) > 0))
-  fail('missing separator rule before Pending: ' + JSON.stringify(geom))
+if (geom.some(g => g.kind === 'section' && g.top_border_y !== '-1' && Number(g.top_border_h) > 0))
+  fail('unexpected top separator rule in Code Assist without Pending: ' +
+    JSON.stringify(geom.filter(g => g.kind === 'section')))
+if (lines.some(l => /Assist Code: .*Pending/.test(l)))
+  fail('removed Pending section still in Code Assist summary')
 
 const cells = lines.filter(l => l.startsWith('info host_assist_footer event=cell ')).map(fields)
   .filter(c => c.action === 'code-subagents-filter')

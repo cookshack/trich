@@ -252,8 +252,8 @@ if (!statuses.some(s => s.mode === 'text' && s.text === 'Assist Text: File'))
 if (!statuses.some(s => s.mode === 'dir' && s.sections === '4' &&
     s.text === 'Assist Dir: Directory, Listing, Marks, Code Sessions'))
   fail('Dir summary changed')
-if (!statuses.some(s => s.mode === 'code' && s.sections === '3' &&
-    s.text === 'Assist Code: Subagents, Subsessions, Pending'))
+if (!statuses.some(s => s.mode === 'code' && s.sections === '2' &&
+    s.text === 'Assist Code: Subagents, Subsessions'))
   fail('Code summary changed')
 if (!statuses.some(s => s.mode === 'man' && s.sections === '2' &&
     s.text === 'Assist Man: Page, Sections'))

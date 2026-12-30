@@ -919,6 +919,10 @@ Short transcripts still float the prompt directly under the content.
   focus the wrong item; stale/vanished/empty clicks yell
   (`Attention changed; no action taken` / `No pending attention`) instead of
   silently doing nothing.
+- The Assist Code `Pending` section is removed rather than duplicating
+  permission/question/attention/error lines already surfaced by the top-bar
+  attention icon and attention buffer; Code Assist keeps only Main/Subagents/
+  Subsessions.
 
 ## Open questions
 

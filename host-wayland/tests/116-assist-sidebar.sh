@@ -185,7 +185,7 @@ must(/^info host_command_list index=\d+ name="assist" key="" contexts=service,co
 must(/^info host_assist source=script event=on .* visible=1 enabled=1 /, 'assist on')
 must(/^info host_assist source=state .* surface=document .* mode=go .* text="Assist Go: File"/, 'editable summary')
 must(/^info host_assist .* surface=dir .* mode=dir .* sections=4 .* text="Assist Dir: Directory, Listing, Marks, Code Sessions"/, 'Dir summary')
-must(/^info host_assist .* surface=code-session .* mode=code .* sections=3 .* text="Assist Code: Subagents, Subsessions, Pending"/, 'Code summary')
+must(/^info host_assist .* surface=code-session .* mode=code .* sections=2 .* text="Assist Code: Subagents, Subsessions"/, 'Code summary')
 must(/^info host_assist .* surface=shell .* mode=shell .* sections=2 .* text="Assist Shell: Command, Status"/, 'output summary')
 must(/^info host_assist .* surface=man .* mode=man .* text="Assist Man: Page, Sections"/, 'Man summary')
 must(/^info host_assist .* surface=man .* text="Assist Man: Page, Sections"/, 'Man sidebar')
@@ -194,7 +194,8 @@ must(/^info host_assist .* visible=1 enabled=1 .* theme=dark /, 'dark theme side
 // Todo 104: Assist rows keep concise state labels only; no parenthetical key
 // legends or Keys cheat-sheet lines, logged as clean render-time evidence.
 none(/^info host_ui_text kind=assist-prompt /, 'removed Assist Prompt row')
-must(/^info host_ui_text kind=assist-status text="[^"]*Permission: pending[^"]*Question: pending[^"]*" source=render$/, 'clean Assist pending lines')
+none(/^info host_ui_text kind=assist-status /, 'removed Assist Pending summary log')
+none(/^info host_assist .* text="Assist Code: [^"]*Pending"/, 'removed Assist Pending section')
 for (const l of lines) {
   if (/C-x v steer|y allow|q answer|C-x < next|C-x a show|Keys: n next, p prev|Up\/Down\/Page scroll/.test(l))
     fail('removed Assist key hint leaked in log: ' + l)
