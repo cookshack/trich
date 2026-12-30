@@ -2271,7 +2271,11 @@ int host_entry_is_output(const ServiceViewEntry *e) {
 
 
 int host_entry_is_text_editable(const ServiceViewEntry *e) {
-  return host_entry_is_editable(e) || host_entry_is_output(e);
+  if (!e)
+    return 0;
+  if (host_entry_is_editable(e))
+    return 1;
+  return host_entry_is_output(e) && e->editable;
 }
 
 
@@ -7646,20 +7650,296 @@ HostCmdResult host_output_error_request(Host *h, const ServiceViewEntry *e,
 }
 
 
-/* Output views are editable transient Ed buffers. Only the documented
- * Shell/Compile mode overrides remain output-specific; every other key falls
- * through to the normal editable key/editops/clipboard path:
+/* JSON-escape arbitrary bytes (including C0 controls) into a string body. */
+static int host_output_json_escape_bytes(const unsigned char *src, size_t len,
+                                         char *dst, size_t cap) {
+  static const char hex[] = "0123456789abcdef";
+  size_t i, n = 0;
+
+  if (!dst || cap < 8)
+    return -1;
+  for (i = 0; i < len; i++) {
+    unsigned char c = src[i];
+    if (c == '"' || c == '\\') {
+      if (n + 3 >= cap)
+        return -1;
+      dst[n++] = '\\';
+      dst[n++] = (char)c;
+    }
+    else if (c == '\n' || c == '\r' || c == '\t') {
+      if (n + 3 >= cap)
+        return -1;
+      dst[n++] = '\\';
+      dst[n++] = c == '\n' ? 'n' : (c == '\r' ? 'r' : 't');
+    }
+    else if (c < 0x20 || c == 0x7f) {
+      if (n + 7 >= cap)
+        return -1;
+      dst[n++] = '\\';
+      dst[n++] = 'u';
+      dst[n++] = '0';
+      dst[n++] = '0';
+      dst[n++] = hex[(c >> 4) & 0xf];
+      dst[n++] = hex[c & 0xf];
+    }
+    else {
+      if (n + 2 >= cap)
+        return -1;
+      dst[n++] = (char)c;
+    }
+  }
+  dst[n] = '\0';
+  return 0;
+}
+
+/* Map a host key token to bytes for the focused running output's PTY. In
+ * quoted phase (Emacs C-q), control keys become their literal bytes; ordinary
+ * phase forwards printable text, Enter, Tab, Backspace, and readline arrows
+ * while leaving Trich prefixes/chords (C-c, C-x, A-x, etc.) alone. */
+static size_t host_output_token_bytes(const char *tok, int quoted,
+                                      unsigned char *out, size_t cap) {
+  size_t len;
+
+  if (!tok || !tok[0])
+    return 0;
+  len = strlen(tok);
+  if (strcmp(tok, "Left") == 0 || strcmp(tok, "ArrowLeft") == 0) {
+    if (cap >= 3) {
+      out[0] = 0x1b; out[1] = '['; out[2] = 'D';
+      return 3;
+    }
+    return 0;
+  }
+  if (strcmp(tok, "Right") == 0 || strcmp(tok, "ArrowRight") == 0) {
+    if (cap >= 3) {
+      out[0] = 0x1b; out[1] = '['; out[2] = 'C';
+      return 3;
+    }
+    return 0;
+  }
+  if (strcmp(tok, "Up") == 0 || strcmp(tok, "ArrowUp") == 0) {
+    if (cap >= 3) {
+      out[0] = 0x1b; out[1] = '['; out[2] = 'A';
+      return 3;
+    }
+    return 0;
+  }
+  if (strcmp(tok, "Down") == 0 || strcmp(tok, "ArrowDown") == 0) {
+    if (cap >= 3) {
+      out[0] = 0x1b; out[1] = '['; out[2] = 'B';
+      return 3;
+    }
+    return 0;
+  }
+  if (strcmp(tok, "Home") == 0) {
+    if (cap >= 3) {
+      out[0] = 0x1b; out[1] = '['; out[2] = 'H';
+      return 3;
+    }
+    return 0;
+  }
+  if (strcmp(tok, "End") == 0) {
+    if (cap >= 3) {
+      out[0] = 0x1b; out[1] = '['; out[2] = 'F';
+      return 3;
+    }
+    return 0;
+  }
+  if (strcmp(tok, "Delete") == 0) {
+    if (cap >= 4) {
+      out[0] = 0x1b; out[1] = '['; out[2] = '3'; out[3] = '~';
+      return 4;
+    }
+    return 0;
+  }
+  if (strcmp(tok, "Space") == 0 || strcmp(tok, "SPC") == 0 ||
+      strcmp(tok, " ") == 0) {
+    if (cap >= 1) { out[0] = ' '; return 1; }
+    return 0;
+  }
+  if (strcmp(tok, "Enter") == 0 || strcmp(tok, "RET") == 0 ||
+      strcmp(tok, "Return") == 0 || strcmp(tok, "C-m") == 0) {
+    if (cap >= 1) { out[0] = '\r'; return 1; }
+    return 0;
+  }
+  if (strcmp(tok, "Tab") == 0) {
+    if (cap >= 1) { out[0] = '\t'; return 1; }
+    return 0;
+  }
+  if (strcmp(tok, "C-h") == 0) {
+    if (cap >= 1) { out[0] = quoted ? 0x08 : 0x7f; return 1; }
+    return 0;
+  }
+  if (strcmp(tok, "Backspace") == 0 || strcmp(tok, "BS") == 0 ||
+      strcmp(tok, "Delete") == 0) {
+    if (cap >= 1) { out[0] = 0x7f; return 1; }
+    return 0;
+  }
+  if (strcmp(tok, "Escape") == 0 || strcmp(tok, "Esc") == 0) {
+    if (!quoted)
+      return 0;
+    if (cap >= 1) { out[0] = 0x1b; return 1; }
+    return 0;
+  }
+  if (len >= 3 && tok[0] == 'C' && tok[1] == '-') {
+    char k = tok[2];
+    if (tok[3] != '\0') {
+      if (strcmp(tok, "C-space") == 0) {
+        if (quoted && cap >= 1) { out[0] = 0x00; return 1; }
+        return 0;
+      }
+      return 0;
+    }
+    if (!quoted) {
+      /* Leave Trich's Ctrl bindings (C-c prefix, C-d delete-char, etc.) to
+       * the normal host/service routing; C-q itself is handled separately. */
+      return 0;
+    }
+    if (cap < 1)
+      return 0;
+    if (k >= 'a' && k <= 'z') { out[0] = (unsigned char)(k - 'a' + 1); return 1; }
+    if (k >= 'A' && k <= 'Z') { out[0] = (unsigned char)(k - 'A' + 1); return 1; }
+    if (k == '@' || k == ' ') { out[0] = 0x00; return 1; }
+    if (k == '[') { out[0] = 0x1b; return 1; }
+    if (k == '\\') { out[0] = 0x1c; return 1; }
+    if (k == ']') { out[0] = 0x1d; return 1; }
+    if (k == '^') { out[0] = 0x1e; return 1; }
+    if (k == '_') { out[0] = 0x1f; return 1; }
+    if (k == '?') { out[0] = 0x7f; return 1; }
+    return 0;
+  }
+  if (quoted) {
+    if (len == 1 && cap >= 1) {
+      out[0] = (unsigned char)tok[0];
+      return 1;
+    }
+    return 0;
+  }
+  if (len == 1 && (unsigned char)tok[0] >= 32 &&
+      (unsigned char)tok[0] != 127) {
+    if (cap >= 1) { out[0] = (unsigned char)tok[0]; return 1; }
+    return 0;
+  }
+  if ((unsigned char)tok[0] >= 0x80 && len <= 8) {
+    size_t i;
+    for (i = 0; i < len; i++) {
+      if ((unsigned char)tok[i] < 0x20 || (unsigned char)tok[i] == 0x7f)
+        return 0;
+    }
+    if (len <= cap) {
+      memcpy(out, tok, len);
+      return len;
+    }
+  }
+  return 0;
+}
+
+static int host_output_stdin_send(Host *h, const ServiceViewEntry *e,
+                                  const unsigned char *bytes, size_t len,
+                                  const char *source) {
+  char view_esc[160];
+  char view_id[160];
+  char data_esc[32768];
+  char fields[33152];
+  int ok;
+
+  if (!h || !h->svc || !e || !e->id || !e->id[0] || !len || len > 4096)
+    return 0;
+  snprintf(view_id, sizeof(view_id), "%s", e->id);
+  if (json_escape_string(view_id, view_esc, sizeof(view_esc)) != 0)
+    return 0;
+  if (host_output_json_escape_bytes(bytes, len, data_esc, sizeof(data_esc)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields),
+           "\"view\":\"%s\",\"data\":\"%s\"", view_esc, data_esc);
+  ok = host_send_window_request(h, "shell-stdin", fields);
+  printf("info host_output_stdin action=input view=%s source=%s bytes=%zu ok=%d\n",
+         view_id, source ? source : "key", len, ok);
+  fflush(stdout);
+  return ok;
+}
+
+int host_output_stdin_text(Host *h, const char *text, size_t len) {
+  const ServiceViewEntry *e;
+  const char *surface;
+
+  if (!h || !h->svc || !text || !len)
+    return 0;
+  e = host_focused_entry(h);
+  if (!e || !host_entry_is_output(e) || !e->output_running ||
+      e->output_interactive || host_apt_surface(e))
+    return 0;
+  surface = e->surface && e->surface[0] ? e->surface : e->output_kind;
+  if (surface && strcmp(surface, "compile") == 0)
+    return 0;
+  return host_output_stdin_send(h, e, (const unsigned char *)text, len, "text");
+}
+
+int host_output_running_key(Host *h, const char *seq) {
+  const ServiceViewEntry *e;
+  const char *surface;
+  unsigned char bytes[16];
+  size_t n;
+  int quoted;
+
+  if (!h || !h->svc || !seq || !seq[0])
+    return 0;
+  e = host_focused_entry(h);
+  if (!e || !host_entry_is_output(e) || !e->output_running ||
+      e->output_interactive || host_apt_surface(e))
+    return 0;
+  surface = e->surface && e->surface[0] ? e->surface : e->output_kind;
+  if (surface && strcmp(surface, "compile") == 0)
+    return 0;
+  quoted = h->host_output_quote_pending &&
+           h->host_output_quote_view[0] &&
+           e->id && strcmp(h->host_output_quote_view, e->id) == 0;
+  if (h->host_output_quote_pending && !quoted)
+    h->host_output_quote_pending = 0;
+  if (quoted) {
+    h->host_output_quote_pending = 0;
+    h->host_output_quote_view[0] = '\0';
+    n = host_output_token_bytes(seq, 1, bytes, sizeof(bytes));
+    if (n) {
+      (void)host_output_stdin_send(h, e, bytes, n, "key");
+    }
+    else {
+      printf("info host_output_stdin action=quote_drop view=%s source=key\n",
+             e->id ? e->id : "");
+      fflush(stdout);
+    }
+    return 1;
+  }
+  if (strcmp(seq, "C-q") == 0) {
+    h->host_output_quote_pending = 1;
+    snprintf(h->host_output_quote_view, sizeof(h->host_output_quote_view), "%s",
+             e->id ? e->id : "");
+    printf("info host_output_stdin action=quote view=%s source=key\n",
+           e->id ? e->id : "");
+    fflush(stdout);
+    return 1;
+  }
+  n = host_output_token_bytes(seq, 0, bytes, sizeof(bytes));
+  if (!n)
+    return 0;
+  (void)host_output_stdin_send(h, e, bytes, n, "key");
+  return 1;
+}
+
+/* Output views are read-only transient logs (interactive Shell/Apt retain their
+ * editable prompts). Shell/Compile mode overrides:
  *  - q buries (both surfaces; existing Trich output override)
  *  - Compile: n/p diagnostic nav, e/Enter edit selected diagnostic (line),
  *    o edit in other pane (vertical split), Space/Backspace viewport scroll
- *  - Shell: g reruns the finished command when exited/restored-no-command is
- *    not rerunnable; while the child is still running g self-inserts. Enter
- *    and arrows are normal Ed editing/motion because the one-shot runner has
- *    no live stdin contract (todo 154). */
+ *  - Shell while running: plain text/Enter/Tab/Backspace/arrows and C-q
+ *    quoted control bytes go to the PTY stdin (host_output_running_key)
+ *  - Shell exited: g reruns the finished command
+ *  - Shell/Compile otherwise: read-only line navigation/copy/diagnostics. */
 static int host_output_key(Host *h, const ServiceViewEntry *e, const char *tok) {
   int compile;
   int commit_result;
   int page;
+  int edge;
 
   if (!tok || !tok[0] || !e)
     return 0;
@@ -7668,6 +7948,13 @@ static int host_output_key(Host *h, const ServiceViewEntry *e, const char *tok) 
   commit_result = e->output_command &&
                   strstr(e->output_command,
                          "git commit --allow-empty-message") != NULL;
+  if (!e->output_interactive && !host_apt_surface(e)) {
+    edge = host_buffer_edge_token(tok);
+    if (edge >= 0) {
+      (void)host_scroll_to_edge(h, edge);
+      return 1;
+    }
+  }
   if (strcmp(tok, "q") == 0) {
     (void)host_service_bury_action(h, "key");
     return 1;
@@ -13233,6 +13520,8 @@ static HostCmdResult host_cmd_buffer_edge(Host *h, const char *arg) {
     e = host_focused_entry(h);
     if (host_entry_is_dir(e))
       return host_dir_key(h, e, tok) ? HOST_CMD_OK : HOST_CMD_FAILED;
+    if (host_entry_is_output(e))
+      return host_scroll_to_edge(h, end) ? HOST_CMD_OK : HOST_CMD_FAILED;
     if (host_entry_is_code(e))
       return host_code_key(h, e, tok) ? HOST_CMD_OK : HOST_CMD_FAILED;
     if (host_entry_is_text_editable(e))

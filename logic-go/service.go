@@ -37,7 +37,7 @@ var serviceCapabilities = []string{
 	"region-edit", "kill-ring", "shell-error", "workspace-search", "search-open",
 	"man", "processes", "process-actions", "vc", "vc-cancel", "markdown", "markdown-link",
 	"symbol-navigation", "builtin-buffers", "docker", "apt", "outline", "compare",
-	"shell-open", "shell-input", "shell-interactive", "view-inset",
+	"shell-open", "shell-input", "shell-interactive", "shell-stdin", "view-inset",
 }
 
 const (
@@ -84,7 +84,7 @@ func opAllowsRole(role, op string) bool {
 		"view-scroll", "open-dir", "dir", "top", "processes", "cuts", "insert-cut", "code-prompt", "code-steer",
 		"code-interrupt", "code-permission", "code-question", "code-session",
 		"code-row", "code-config", "attention", "bury", "shell-run", "shell-interrupt",
-		"shell-open", "shell-input",
+		"shell-open", "shell-input", "shell-stdin",
 		"shell-error", "workspace-search", "workspace-search-cancel", "search-open", "samples-open",
 		"goto-home", "goto-definition", "symbol-at-point", "definition",
 		"references", "workspace-symbol", "symbol-cancel",
@@ -1828,7 +1828,7 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		"restore-save", "open-file", "focus", "tab", "pane", "history", "view-scroll",
 		"open-dir", "dir", "code-prompt", "code-steer", "code-interrupt",
 		"code-permission", "code-question", "code-session", "code-row", "code-config", "attention", "code-mounts", "bury",
-		"shell-run", "shell-interrupt", "shell-error", "shell-open", "shell-input",
+		"shell-run", "shell-interrupt", "shell-error", "shell-open", "shell-input", "shell-stdin",
 		"workspace-search", "workspace-search-cancel", "search-open",
 		"man", "man-cancel", "vc", "vc-cancel", "samples-open", "goto-home", "goto-definition",
 		"symbol-at-point", "definition", "references", "workspace-symbol", "symbol-cancel",
@@ -1945,12 +1945,17 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 			if rec := s.vm.byID[v.Str]; rec != nil &&
 				rec.Kind == viewKindOutput && rec.Output != nil &&
 				!windowGlobalEvent(ev) {
-				s.handleOutputApply(req, id, audit, ev, rec)
+				if outputEditableSurface(rec) {
+					s.handleOutputApply(req, id, audit, ev, rec)
+				} else {
+					s.respondReadOnlyView(id, audit, rec, "apply")
+				}
 				return
 			}
 		}
 		if rec := s.focusedNonEditable(); rec != nil && !windowGlobalEvent(ev) {
-			if rec.Kind == viewKindOutput && rec.Output != nil {
+			if rec.Kind == viewKindOutput && rec.Output != nil &&
+				outputEditableSurface(rec) {
 				s.handleOutputApply(req, id, audit, ev, rec)
 				return
 			}
@@ -1979,7 +1984,11 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		}
 		if rec := s.focusedNonEditable(); rec != nil {
 			if rec.Kind == viewKindOutput && rec.Output != nil {
-				s.respondNotFileBuffer(id, audit, rec, "save")
+				if outputEditableSurface(rec) {
+					s.respondNotFileBuffer(id, audit, rec, "save")
+				} else {
+					s.respondReadOnlyView(id, audit, rec, "save")
+				}
 				return
 			}
 			s.respondReadOnlyView(id, audit, rec, "save")
@@ -2095,6 +2104,8 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		s.handleShellOpen(req, id, audit)
 	case "shell-input":
 		s.handleShellInput(req, id, audit)
+	case "shell-stdin":
+		s.handleShellStdin(req, id, audit)
 	case "workspace-search":
 		s.handleWorkspaceSearch(req, id, audit)
 	case "workspace-search-cancel":

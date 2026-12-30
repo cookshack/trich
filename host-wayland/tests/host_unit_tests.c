@@ -3683,7 +3683,7 @@ static void test_output_editable_helpers(void) {
   memset(&dir, 0, sizeof(dir));
   out.kind = "output";
   out.surface = "shell";
-  out.editable = 1;
+  out.editable = 0;
   out.line_count = 12;
   out.buffer_name = "Shell: echo hi";
   out.text = "one two\nthree\n";
@@ -3702,20 +3702,19 @@ static void test_output_editable_helpers(void) {
   dir.surface = "dir";
   dir.line_count = 5;
 
-  CHECK_INT(host_entry_is_text_editable(&out), 1, "output text-editable");
+  CHECK_INT(host_entry_is_text_editable(&out), 0,
+            "read-only output not text-editable");
   CHECK_INT(host_entry_is_text_editable(&ed), 1, "editable text-editable");
   CHECK_INT(host_entry_is_text_editable(&dir), 0, "dir not text-editable");
-  CHECK_INT(host_entry_gutter_cols(NULL, &out) > 0, 1,
-            "output participates in editable gutter");
+  CHECK_INT(host_entry_gutter_cols(NULL, &out), 0,
+            "read-only output has no editable gutter");
   CHECK_INT(host_entry_gutter_cols(NULL, &dir), 0, "dir has no gutter");
   CHECK_INT(host_entry_is_file_backed(&out), 0, "output is not file-backed");
   CHECK_INT(host_entry_is_file_backed(&ed), 0, "unnamed editable not file-backed");
   CHECK_STR(out.kind, "output", "output keeps output kind");
   CHECK_INT(host_service_selection_line(NULL, &out, NULL, 0, "one two", 7,
-                                        &c0, &c1), 1,
-            "output selection line uses service mark/point");
-  CHECK_INT(c0, 0, "output selection col0");
-  CHECK_INT(c1, 3, "output selection col1");
+                                        &c0, &c1), 0,
+            "read-only output does not use service editable selection");
   dirbuf[0] = '\0';
   CHECK_INT(host_modeline_dir_text(NULL, &out, dirbuf, sizeof(dirbuf)), 1,
             "output modeline dir from output_cwd");

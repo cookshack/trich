@@ -428,8 +428,8 @@ func TestRestoreShellCompileOutputRunningCompletedAndSecrets(t *testing.T) {
 		"command": `printf 'main.go:2:3: error: DIAG-SECRET-XYZ\n'; printf 'OUT-SECRET-XYZ\n'`,
 	})
 	compileOut := waitShellDone(t, svc, compileID)
-	if len(compileOut.Diagnostics) != 1 || !strings.Contains(strings.Join(compileOut.lines, "\n"), "OUT-SECRET-XYZ") {
-		t.Fatalf("compile setup mismatch: diag=%+v lines=%#v", compileOut.Diagnostics, compileOut.lines)
+	if len(compileOut.Diagnostics) != 1 || !strings.Contains(strings.Join(compileOut.linesCopy(), "\n"), "OUT-SECRET-XYZ") {
+		t.Fatalf("compile setup mismatch: diag=%+v lines=%#v", compileOut.Diagnostics, compileOut.linesCopy())
 	}
 	runningID, _ := shellRun(t, svc, ioc, map[string]any{
 		"op": "shell-run", "surface": "shell",
@@ -489,7 +489,7 @@ func TestRestoreShellCompileOutputRunningCompletedAndSecrets(t *testing.T) {
 			rec.Output.Truncated || rec.Output.Error != "" ||
 			len(rec.Output.Diagnostics) != 0 || rec.Output.DiagnosticCount != 0 ||
 			rec.Output.DiagnosticIndex != -1 ||
-			strings.Join(rec.Output.lines, "\n") != "" {
+			strings.Join(rec.Output.linesCopy(), "\n") != "" {
 			t.Fatalf("restored output state mismatch for %s: %+v", id, rec.Output)
 		}
 		rerun := restoreAuditReq(t, restored, rio, map[string]any{

@@ -150,6 +150,13 @@ func compareViewText(rec *serviceViewRec, core *SliceCore) (text, name, dir stri
 		if rec.Output == nil {
 			return "", "", "", false
 		}
+		if !outputEditableSurface(rec) {
+			text := rec.Output.linesText()
+			if text == "" && rec.Output.lineCount() > 1 {
+				text = strings.Repeat("\n", rec.Output.lineCount()-1)
+			}
+			return text, rec.Title, rec.Output.Cwd, true
+		}
 		b := rec.Output.syncBufFromLines()
 		if b == nil {
 			return "", "", "", false
@@ -857,7 +864,7 @@ func compareSetViewPointLine(rec *serviceViewRec, line int) (int, bool) {
 		// Caller passes core via closure in compareSetTargetPointLine.
 		return 0, false
 	case viewKindOutput:
-		if rec.Output == nil {
+		if rec.Output == nil || !rec.Output.Interactive {
 			return 0, false
 		}
 		b := rec.Output.syncBufFromLines()

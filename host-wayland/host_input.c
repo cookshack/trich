@@ -4584,6 +4584,8 @@ static int host_apply_key_seq_impl_raw(Host *h, const char *seq) {
     h->host_prompt_universal_arg = prev_pu;
     return r;
   }
+  if (h->svc && host_output_running_key(h, key))
+    return 1;
   if (h->svc && host_search_prompt_active(h) &&
       host_search_service_shortcut_exit(key))
     host_search_exit_keep(h);
@@ -5099,6 +5101,10 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
         return 1;
       }
     }
+    /* Running shell/compile PTY input accepts pasted/multi-character text. */
+    if (!host_search_prompt_active(h) && text && text[0] &&
+        host_output_stdin_text(h, text, strlen(text)))
+      return 1;
     /* Bred-style inline Code question custom input owns typed text while its
      * field is focused. */
     if (!host_search_prompt_active(h) && text && text[0]) {

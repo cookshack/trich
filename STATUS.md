@@ -13,6 +13,24 @@ Planner remains read-only with no plan-directory write carve-out (edit denied on
 `bin/oc-ensure` image rebuild and a new `trich-code` container to pick up the
 baked plugin.
 
+## Full shell/compile output spool, PTY stdin and ANSI rendering (2026-12-31)
+
+Owner reported scib output truncating at 64 KiB and asked for full command
+output, removing output editing (mostly incidental), and typing into running
+commands (e.g. a REPL) with Emacs-style `C-q` quoted control bytes instead of
+rebinding `C-c`/`C-d`. Non-interactive shell/compile output is now a read-only
+0600 transient spool file (64 MiB disk-budget guard) rendered through a basic
+incremental ANSI control handler; `/bin/sh -c` runs on a private 80x24 PTY
+with edit-role `shell-stdin` for typed/pasted input and quoted control bytes.
+Snapshots/ranges/view-point/search/diagnostics read spool lines via the line
+index; spools are removed on close/rerun/shutdown and never restored/logged.
+Interactive Shell and Apt keep editable 64 KiB buffers. Coverage:
+`go test` (`TestShellFullOutputSpool`, `TestShellRunPTYStdinAndControlBytes`),
+`shell-check.mjs`, `host-unit-tests` 4254/0, rewritten `192-output-editable.sh`,
+`test-shell-compile.sh`, `test-shell-errors.sh`, `test-runline.sh`, `187`, `185`,
+`211`, `239`, `171`, `116`, `198`, `184`, `193`, `194`, `232` PASS (known
+environment-limited `087` search timeout remains).
+
 ## Interactive window resize grab stays alive (2026-12-31)
 
 Owner reported grabbing the new frameless window edge started a resize but the

@@ -98,15 +98,15 @@ func TestShellRunThisLineFromBuffer(t *testing.T) {
 	if out.Status != shellStatusExited || out.ExitCode == nil || *out.ExitCode != 0 {
 		t.Fatalf("line status=%s exit=%v", out.Status, out.ExitCode)
 	}
-	if !strings.Contains(strings.Join(out.lines, "\n"), "line-one") {
-		t.Fatalf("line output missing: %#v", out.lines)
+	if !strings.Contains(strings.Join(out.linesCopy(), "\n"), "line-one") {
+		t.Fatalf("line output missing: %#v", out.linesCopy())
 	}
 	rec := shellOutputView(t, svc, viewID)
 	if rec.Title != "Shell: printf 'line-one\\n'" {
 		t.Fatalf("line title=%q", rec.Title)
 	}
-	if len(out.lines) == 0 || out.lines[0] != "$ printf 'line-one\\n'" {
-		t.Fatalf("line echo mismatch: %#v", out.lines)
+	if len(out.linesCopy()) == 0 || out.linesCopy()[0] != "$ printf 'line-one\\n'" {
+		t.Fatalf("line echo mismatch: %#v", out.linesCopy())
 	}
 
 	// Comment line is a valid shell command (no output, exit 0).
@@ -143,8 +143,8 @@ func TestShellRunThisLineFromBuffer(t *testing.T) {
 		out.Status != shellStatusExited || out.ExitCode == nil || *out.ExitCode != 7 {
 		t.Fatalf("error line command=%q status=%s exit=%v", out.Command, out.Status, out.ExitCode)
 	}
-	if !strings.Contains(strings.Join(out.lines, "\n"), "line-four") {
-		t.Fatalf("error line output missing: %#v", out.lines)
+	if !strings.Contains(strings.Join(out.linesCopy(), "\n"), "line-four") {
+		t.Fatalf("error line output missing: %#v", out.linesCopy())
 	}
 	rr := shellReq(t, svc, ioc, map[string]any{
 		"id": "rerun-line", "op": "shell-run", "action": "rerun", "view": errViewID,
@@ -165,8 +165,8 @@ func TestShellRunThisLineFromBuffer(t *testing.T) {
 	})
 	if out.Command != "printf 'line-five\\n'" || out.Status != shellStatusExited ||
 		out.ExitCode == nil || *out.ExitCode != 0 ||
-		!strings.Contains(strings.Join(out.lines, "\n"), "line-five") {
-		t.Fatalf("explicit line run mismatch: %q %s %v %#v", out.Command, out.Status, out.ExitCode, out.lines)
+		!strings.Contains(strings.Join(out.linesCopy(), "\n"), "line-five") {
+		t.Fatalf("explicit line run mismatch: %q %s %v %#v", out.Command, out.Status, out.ExitCode, out.linesCopy())
 	}
 	runlineOpen(t, svc, ioc, "sub/lines.sh", 1, 1)
 	_, out = runlineOutput(t, svc, ioc, map[string]any{
@@ -230,7 +230,7 @@ func TestShellRunRegionAndCode(t *testing.T) {
 	if out.Status != shellStatusExited || out.ExitCode == nil || *out.ExitCode != 0 {
 		t.Fatalf("fenced code status=%s exit=%v", out.Status, out.ExitCode)
 	}
-	text := strings.Join(out.lines, "\n")
+	text := strings.Join(out.linesCopy(), "\n")
 	if !strings.Contains(text, "one") || !strings.Contains(text, "two") {
 		t.Fatalf("fenced code output missing: %q", text)
 	}
@@ -242,8 +242,8 @@ func TestShellRunRegionAndCode(t *testing.T) {
 	})
 	if out.Command != "printf 'inline-ok\\n'" ||
 		out.Status != shellStatusExited || out.ExitCode == nil || *out.ExitCode != 0 ||
-		!strings.Contains(strings.Join(out.lines, "\n"), "inline-ok") {
-		t.Fatalf("inline code run mismatch: %q %s %v %#v", out.Command, out.Status, out.ExitCode, out.lines)
+		!strings.Contains(strings.Join(out.linesCopy(), "\n"), "inline-ok") {
+		t.Fatalf("inline code run mismatch: %q %s %v %#v", out.Command, out.Status, out.ExitCode, out.linesCopy())
 	}
 
 	// Explicit line with no column finds fenced or first inline code.
@@ -312,8 +312,8 @@ func TestShellRunRegionAndCode(t *testing.T) {
 	})
 	if out.Command != "printf 'sel-ok\\n'" ||
 		out.Status != shellStatusExited || out.ExitCode == nil || *out.ExitCode != 0 ||
-		!strings.Contains(strings.Join(out.lines, "\n"), "sel-ok") {
-		t.Fatalf("mark region run mismatch: %q %s %v %#v", out.Command, out.Status, out.ExitCode, out.lines)
+		!strings.Contains(strings.Join(out.linesCopy(), "\n"), "sel-ok") {
+		t.Fatalf("mark region run mismatch: %q %s %v %#v", out.Command, out.Status, out.ExitCode, out.linesCopy())
 	}
 
 	// No mark selection is rejected; whitespace selection is empty.
@@ -403,8 +403,8 @@ func TestShellRunSourceRoleAndSafety(t *testing.T) {
 		t.Fatalf("explicit target run did not mutate: %d -> %d", seqBefore, svc.seq)
 	}
 	out := waitShellDone(t, svc, viewID)
-	if !strings.Contains(strings.Join(out.lines, "\n"), "alpha") {
-		t.Fatalf("targeted run output missing: %#v", out.lines)
+	if !strings.Contains(strings.Join(out.linesCopy(), "\n"), "alpha") {
+		t.Fatalf("targeted run output missing: %#v", out.linesCopy())
 	}
 	// After the run focus is the output view; source resolution still rejects
 	// output focus with read_only_view (source must be an editable buffer).
@@ -432,7 +432,7 @@ func TestShellRunLineRestoreNoSecrets(t *testing.T) {
 	viewID, out := runlineOutput(t, svc, ioc, map[string]any{
 		"op": "shell-run", "command_source": "line",
 	})
-	text := strings.Join(out.lines, "\n")
+	text := strings.Join(out.linesCopy(), "\n")
 	if !strings.Contains(text, "out-xyz") {
 		t.Fatalf("line output missing: %q", text)
 	}
@@ -478,12 +478,12 @@ func TestShellRunLineRestoreNoSecrets(t *testing.T) {
 	if !rec.Output.Restored || rec.Output.Status != shellStatusRestored || rec.Output.Running {
 		t.Fatalf("restored output state mismatch: %+v", rec.Output)
 	}
-	if rec.Output.Command != "" || strings.Contains(strings.Join(rec.Output.lines, "\n"), "out-xyz") {
+	if rec.Output.Command != "" || strings.Contains(strings.Join(rec.Output.linesCopy(), "\n"), "out-xyz") {
 		t.Fatalf("restored output kept command/output: %+v", rec.Output)
 	}
 }
 
-func TestShellRunLineOutputEditableBuffer(t *testing.T) {
+func TestShellRunLineReadOnlyOutputBuffer(t *testing.T) {
 	t.Parallel()
 	work := t.TempDir()
 	content := "printf 'first\\n'\nprintf 'second\\n'\n"
@@ -495,41 +495,29 @@ func TestShellRunLineOutputEditableBuffer(t *testing.T) {
 	viewID, out := runlineOutput(t, svc, ioc, map[string]any{
 		"op": "shell-run", "surface": "shell", "command_source": "line",
 	})
-	if out.Edited || out.buf == nil || out.buf.Point != 0 {
-		t.Fatalf("fresh runline output editable state mismatch: edited=%v buf=%+v", out.Edited, out.buf)
+	if out.Edited || out.buf != nil {
+		t.Fatalf("fresh runline output should be read-only: edited=%v buf=%+v", out.Edited, out.buf)
 	}
 	sv := outputSurface(t, svc, viewID, false)
-	if sv.Kind != viewKindOutput || !sv.Editable || sv.Buffer == nil ||
-		sv.Point == nil || sv.Point.Offset != 0 || sv.Output == nil ||
+	if sv.Kind != viewKindOutput || sv.Editable || sv.Buffer != nil ||
+		sv.Point != nil || sv.Output == nil ||
 		sv.Output.Command != "printf 'first\\n'" {
 		t.Fatalf("runline output view fields mismatch: %+v", sv)
 	}
-	// Edit/mark/undo/redo the runline output like a normal editable buffer.
-	for _, ev := range [][]any{
-		{"command", "set-point", 0},
-		{"type", "EDIT"},
-	} {
-		r := outputApply(t, svc, ioc, ev)
-		if r["ok"] != true {
-			t.Fatalf("runline output edit %v failed: %v", ev, r)
-		}
+	if !strings.Contains(strings.Join(out.linesCopy(), "\n"), "first") {
+		t.Fatalf("runline output missing command output: %#v", out.linesCopy())
 	}
-	if !out.Edited || !strings.HasPrefix(strings.Join(out.lines, "\n"), "EDIT") {
-		t.Fatalf("runline output edit not reflected: edited=%v lines=%#v", out.Edited, out.lines)
+	// Editing a read-only runline output is rejected without mutation.
+	seqBefore := svc.seq
+	r := outputApply(t, svc, ioc, []any{"type", "EDIT"})
+	if r["ok"] != false || r["code"] != "read_only_view" || svc.seq != seqBefore {
+		t.Fatalf("runline output edit not rejected: %v", r)
 	}
-	r := shellReq(t, svc, ioc, map[string]any{
+	r = shellReq(t, svc, ioc, map[string]any{
 		"op": "view-range", "view": viewID, "start_line": 0, "count": 2,
 	})
-	if r["ok"] != true || !strings.Contains(strings.Join(anyStrings(r["lines"]), "\n"), "EDIT") {
-		t.Fatalf("runline edited output view-range mismatch: %v", r)
-	}
-	r = shellReq(t, svc, ioc, map[string]any{"op": "apply", "event": []any{"command", "undo"}})
-	if r["ok"] != true || strings.HasPrefix(strings.Join(out.lines, "\n"), "EDIT") {
-		t.Fatalf("runline output undo failed: %v lines=%#v", r, out.lines)
-	}
-	r = shellReq(t, svc, ioc, map[string]any{"op": "apply", "event": []any{"command", "redo"}})
-	if r["ok"] != true || !strings.HasPrefix(strings.Join(out.lines, "\n"), "EDIT") {
-		t.Fatalf("runline output redo failed: %v lines=%#v", r, out.lines)
+	if r["ok"] != true || !strings.Contains(strings.Join(anyStrings(r["lines"]), "\n"), "printf 'first") {
+		t.Fatalf("runline output view-range mismatch: %v", r)
 	}
 	// Source editable focus is untouched by an explicit output-view target.
 	runlineOpen(t, svc, ioc, "lines.sh", 1, 1)
@@ -538,16 +526,10 @@ func TestShellRunLineOutputEditableBuffer(t *testing.T) {
 	r = shellReq(t, svc, ioc, map[string]any{
 		"op": "apply", "view": viewID, "event": []any{"command", "set-point", 0},
 	})
-	if r["ok"] != true {
-		t.Fatalf("explicit runline output set-point failed: %v", r)
-	}
-	r = shellReq(t, svc, ioc, map[string]any{
-		"op": "apply", "view": viewID, "event": []any{"type", "Q"},
-	})
-	if r["ok"] != true || curBuf(svc.core) != src || src.Text != srcText {
+	if r["ok"] != false || r["code"] != "read_only_view" || curBuf(svc.core) != src || src.Text != srcText {
 		t.Fatalf("explicit runline output edit touched source: %v", r)
 	}
-	// Rerun clears transient edits and repeats the resolved command.
+	// Rerun repeats the resolved command into the same read-only spool.
 	r = shellReq(t, svc, ioc, map[string]any{
 		"op": "shell-run", "action": "rerun", "view": viewID,
 	})
@@ -555,11 +537,11 @@ func TestShellRunLineOutputEditableBuffer(t *testing.T) {
 		t.Fatalf("runline output rerun failed: %v", r)
 	}
 	out = waitShellDone(t, svc, viewID)
-	text := strings.Join(out.lines, "\n")
-	if out.Edited || strings.HasPrefix(text, "EDIT") || strings.HasPrefix(text, "Q") ||
+	text := strings.Join(out.linesCopy(), "\n")
+	if out.Edited || out.buf != nil ||
 		!strings.HasPrefix(text, "$ printf 'first\\n'") ||
 		!strings.Contains(text, "first") {
-		t.Fatalf("runline rerun did not clear edits/repeat command: edited=%v text=%q",
+		t.Fatalf("runline rerun did not repeat command: edited=%v text=%q",
 			out.Edited, text)
 	}
 }
@@ -609,8 +591,8 @@ func TestShellRunLineWindowedAndLegacy(t *testing.T) {
 			})
 			if out.Command != "echo "+name+"-ok" || out.Status != shellStatusExited ||
 				out.ExitCode == nil || *out.ExitCode != 0 ||
-				!strings.Contains(strings.Join(out.lines, "\n"), name+"-ok") {
-				t.Fatalf("%s line run mismatch: %q %s %v %#v", name, out.Command, out.Status, out.ExitCode, out.lines)
+				!strings.Contains(strings.Join(out.linesCopy(), "\n"), name+"-ok") {
+				t.Fatalf("%s line run mismatch: %q %s %v %#v", name, out.Command, out.Status, out.ExitCode, out.linesCopy())
 			}
 			if len(svc.vm.tabs) != 1 || svc.vm.focus != viewID ||
 				svc.vm.activePaneState() == nil || svc.vm.activePaneState().View != viewID {
@@ -630,8 +612,8 @@ func TestShellRunLineWindowedAndLegacy(t *testing.T) {
 			})
 			if out.Command != "printf 'region-"+name+"\\n'" ||
 				out.Status != shellStatusExited || out.ExitCode == nil || *out.ExitCode != 0 ||
-				!strings.Contains(strings.Join(out.lines, "\n"), "region-"+name) {
-				t.Fatalf("%s region run mismatch: %q %s %v %#v", name, out.Command, out.Status, out.ExitCode, out.lines)
+				!strings.Contains(strings.Join(out.linesCopy(), "\n"), "region-"+name) {
+				t.Fatalf("%s region run mismatch: %q %s %v %#v", name, out.Command, out.Status, out.ExitCode, out.linesCopy())
 			}
 		})
 	}
@@ -685,7 +667,7 @@ func TestRunlineReplacesPaneAndReusesOutput(t *testing.T) {
 			})
 			if out.Command != "cat data.txt" || out.Cwd != "." ||
 				out.Status != shellStatusExited || out.ExitCode == nil || *out.ExitCode != 0 ||
-				!strings.Contains(strings.Join(out.lines, "\n"), "one") {
+				!strings.Contains(strings.Join(out.linesCopy(), "\n"), "one") {
 				t.Fatalf("%s line output mismatch: %+v", name, out)
 			}
 			if len(svc.vm.tabs) != 1 || svc.vm.tabs[0].ID != tabID ||
@@ -731,7 +713,7 @@ func TestRunlineReplacesPaneAndReusesOutput(t *testing.T) {
 			if twoID != oneID {
 				t.Fatalf("%s line reuse id=%q want %q", name, twoID, oneID)
 			}
-			text := strings.Join(out2.lines, "\n")
+			text := strings.Join(out2.linesCopy(), "\n")
 			if strings.Contains(text, "\none\n") || !strings.Contains(text, "two") ||
 				len(svc.vm.views) != viewsAfterFirst || len(svc.vm.tabs) != 1 ||
 				svc.vm.tabs[0].ID != tabID || svc.vm.focus != oneID {
@@ -753,7 +735,7 @@ func TestRunlineReplacesPaneAndReusesOutput(t *testing.T) {
 				"op": "shell-run", "command_source": "line",
 			})
 			if threeID == oneID || out3.Command != "printf 'second\\n'" ||
-				!strings.Contains(strings.Join(out3.lines, "\n"), "second") ||
+				!strings.Contains(strings.Join(out3.linesCopy(), "\n"), "second") ||
 				len(svc.vm.views) != viewsBeforeSecond+1 ||
 				len(svc.vm.tabs) != 1 || svc.vm.tabs[0].ID != tabID ||
 				svc.vm.focus != threeID || svc.vm.activePaneState().View != threeID ||
@@ -830,8 +812,8 @@ func TestShellRunPaneReuseSplitHiddenAndZeroTab(t *testing.T) {
 		viewID, out := runlineOutput(t, svc, ioc, map[string]any{
 			"op": "shell-run", "command_source": "line",
 		})
-		if !strings.Contains(strings.Join(out.lines, "\n"), "split-ok") {
-			t.Fatalf("split line output mismatch: %#v", out.lines)
+		if !strings.Contains(strings.Join(out.linesCopy(), "\n"), "split-ok") {
+			t.Fatalf("split line output mismatch: %#v", out.linesCopy())
 		}
 		other := svc.vm.findPane(otherID)
 		active := svc.vm.findPane(activeID)
@@ -874,8 +856,8 @@ func TestShellRunPaneReuseSplitHiddenAndZeroTab(t *testing.T) {
 		viewID, out := runlineOutput(t, svc, ioc, map[string]any{
 			"op": "shell-run", "command_source": "line",
 		})
-		if !strings.Contains(strings.Join(out.lines, "\n"), "hidden-ok") {
-			t.Fatalf("hidden line output mismatch: %#v", out.lines)
+		if !strings.Contains(strings.Join(out.linesCopy(), "\n"), "hidden-ok") {
+			t.Fatalf("hidden line output mismatch: %#v", out.linesCopy())
 		}
 		lay, _, _ := svc.vm.buildLayout(svc.core)
 		if len(svc.vm.tabs) != 1 || !svc.vm.isTabBarHidden() || !lay.TabBarHidden ||
@@ -992,8 +974,8 @@ func TestShellRunThisLineAndCodeFromCodeView(t *testing.T) {
 	if out.Status != shellStatusExited || out.ExitCode == nil || *out.ExitCode != 0 {
 		t.Fatalf("code view line status=%s exit=%v", out.Status, out.ExitCode)
 	}
-	if !strings.Contains(strings.Join(out.lines, "\n"), "cv-line-ok") {
-		t.Fatalf("code view line output missing: %#v", out.lines)
+	if !strings.Contains(strings.Join(out.linesCopy(), "\n"), "cv-line-ok") {
+		t.Fatalf("code view line output missing: %#v", out.linesCopy())
 	}
 
 	_, out = runlineOutput(t, svc, ioc, map[string]any{
@@ -1004,8 +986,8 @@ func TestShellRunThisLineAndCodeFromCodeView(t *testing.T) {
 	if out.Command != wantBlock {
 		t.Fatalf("code view fence command=%q want %q", out.Command, wantBlock)
 	}
-	if !strings.Contains(strings.Join(out.lines, "\n"), "cv-code-ok") {
-		t.Fatalf("code view fence output missing: %#v", out.lines)
+	if !strings.Contains(strings.Join(out.linesCopy(), "\n"), "cv-code-ok") {
+		t.Fatalf("code view fence output missing: %#v", out.linesCopy())
 	}
 
 	inlineRow, irow := runlineFindCodeViewRow(t, rec, func(r viewRowItem) bool {
@@ -1028,8 +1010,8 @@ func TestShellRunThisLineAndCodeFromCodeView(t *testing.T) {
 	if out.Command != "printf 'cv-inline-ok\\n'" {
 		t.Fatalf("code view inline command=%q", out.Command)
 	}
-	if !strings.Contains(strings.Join(out.lines, "\n"), "cv-inline-ok") {
-		t.Fatalf("code view inline output missing: %#v", out.lines)
+	if !strings.Contains(strings.Join(out.linesCopy(), "\n"), "cv-inline-ok") {
+		t.Fatalf("code view inline output missing: %#v", out.linesCopy())
 	}
 
 	plainRow, _ := runlineFindCodeViewRow(t, rec, func(r viewRowItem) bool {
@@ -1073,8 +1055,8 @@ func TestShellRunThisCodeFromRawCodeViewFence(t *testing.T) {
 	if out.Command != "echo ok-raw" {
 		t.Fatalf("raw fence command=%q", out.Command)
 	}
-	if !strings.Contains(strings.Join(out.lines, "\n"), "ok-raw") {
-		t.Fatalf("raw fence output missing: %#v", out.lines)
+	if !strings.Contains(strings.Join(out.linesCopy(), "\n"), "ok-raw") {
+		t.Fatalf("raw fence output missing: %#v", out.linesCopy())
 	}
 }
 

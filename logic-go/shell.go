@@ -76,6 +76,13 @@ type shellViewState struct {
 	// this output view (todo 154). It is never a member of SliceCore.Buffers,
 	// so canonical .state/.frame and restore files never include output text.
 	buf *Buffer
+	// spool holds the full rendered output file for non-interactive
+	// shell/compile views (0600 transient temp file, never persisted). apt and
+	// interactive shell output retain the bounded in-memory lines/buf path.
+	spool *shellSpool
+	// pty is the live PTY master for a running shell/compile output view.
+	ptyMu sync.Mutex
+	pty   *os.File
 	// streamSuffix accumulates output appended since the last user text edit
 	// so undo/redo can preserve streamed output appended after the edit.
 	streamSuffix string
@@ -102,21 +109,39 @@ type shellViewState struct {
 }
 
 func (o *shellViewState) lineCount() int {
-	if o == nil || len(o.lines) == 0 {
+	if o == nil {
+		return 1
+	}
+	if o.spool != nil {
+		return o.spool.lineCount()
+	}
+	if len(o.lines) == 0 {
 		return 1
 	}
 	return len(o.lines)
 }
 
 func (o *shellViewState) lineAt(i int) string {
-	if o == nil || i < 0 || i >= len(o.lines) {
+	if o == nil || i < 0 {
+		return ""
+	}
+	if o.spool != nil {
+		return o.spool.lineAt(i)
+	}
+	if i >= len(o.lines) {
 		return ""
 	}
 	return o.lines[i]
 }
 
 func (o *shellViewState) linesCopy() []string {
-	if o == nil || len(o.lines) == 0 {
+	if o == nil {
+		return []string{""}
+	}
+	if o.spool != nil {
+		return o.spool.linesCopy()
+	}
+	if len(o.lines) == 0 {
 		return []string{""}
 	}
 	out := make([]string, len(o.lines))
@@ -166,7 +191,13 @@ func (o *shellViewState) bufferName() string {
 
 // linesText returns the current output text (lines joined with newlines).
 func (o *shellViewState) linesText() string {
-	if o == nil || len(o.lines) == 0 {
+	if o == nil {
+		return ""
+	}
+	if o.spool != nil {
+		return o.spool.text()
+	}
+	if len(o.lines) == 0 {
 		return ""
 	}
 	return strings.Join(o.lines, "\n")
@@ -334,6 +365,11 @@ func (o *shellViewState) appendOutput(chunk string) {
 	if o == nil || chunk == "" {
 		return
 	}
+	if o.spool != nil {
+		o.spool.write([]byte(chunk))
+		o.touch()
+		return
+	}
 	if o.buf != nil {
 		avail := shellMaxBufferBytes - len(o.buf.Text)
 		if avail <= 0 {
@@ -369,6 +405,11 @@ func (o *shellViewState) appendOutput(chunk string) {
 
 func (o *shellViewState) appendLine(line string) {
 	if o == nil {
+		return
+	}
+	if o.spool != nil {
+		o.spool.appendRenderedLine(line)
+		o.touch()
 		return
 	}
 	if len(o.lines) == 0 {
@@ -658,11 +699,57 @@ func killShellProcessGroup(cmd *exec.Cmd) {
 	_ = cmd.Process.Kill()
 }
 
+func (o *shellViewState) closeSpool() {
+	if o == nil {
+		return
+	}
+	if o.spool != nil {
+		o.spool.close()
+		o.spool = nil
+	}
+}
+
+func (o *shellViewState) setPTY(f *os.File) {
+	if o == nil {
+		return
+	}
+	o.ptyMu.Lock()
+	o.pty = f
+	o.ptyMu.Unlock()
+}
+
+func (o *shellViewState) writePTY(data []byte) error {
+	if o == nil {
+		return fmt.Errorf("no output view")
+	}
+	o.ptyMu.Lock()
+	defer o.ptyMu.Unlock()
+	if o.pty == nil {
+		return fmt.Errorf("command stdin is closed")
+	}
+	_, err := o.pty.Write(data)
+	return err
+}
+
+func (o *shellViewState) closePTYFile(f *os.File) {
+	if f == nil {
+		return
+	}
+	o.ptyMu.Lock()
+	if o.pty == f {
+		o.pty = nil
+	}
+	o.ptyMu.Unlock()
+	_ = f.Close()
+}
+
 func (s *contextService) prepareShellView(rec *serviceViewRec, command, cwd string, timeoutMs int) chan struct{} {
 	cancel := make(chan struct{})
 	s.nextShellRun++
 	runID := s.nextShellRun
 	out := rec.Output
+	out.closeSpool()
+	out.setPTY(nil)
 	out.Kind = rec.Surface
 	out.Command = command
 	out.Interactive = false
@@ -675,18 +762,41 @@ func (s *contextService) prepareShellView(rec *serviceViewRec, command, cwd stri
 	out.Running = true
 	out.Truncated = false
 	out.OutputBytes = 0
-	out.OutputLimit = shellMaxOutputBytes
+	out.OutputLimit = int(shellSpoolMaxBytes)
 	out.TimeoutMs = timeoutMs
 	out.Error = ""
 	out.Restored = false
-	out.lines = []string{"$ " + command, ""}
-	out.resetEditable()
+	out.Edited = false
+	out.lines = nil
+	out.buf = nil
+	out.streamSuffix = ""
+	out.textReady = false
+	out.copyLines = nil
 	out.resetDiagnostics()
 	out.runID = runID
 	out.cancel = cancel
 	out.cancelSent = false
 	out.touch()
 	rec.Title = shellTitleFor(rec.Surface, command)
+
+	spool, spoolErr := newShellSpool(shellSpoolMaxBytes, "$ "+command+"\n")
+	if spoolErr != nil {
+		out.Running = false
+		out.Status = shellStatusError
+		out.Error = redactShellError("shell output spool unavailable", s.authToken)
+		viewID := rec.ID
+		s.shellWG.Add(1)
+		go func() {
+			defer s.shellWG.Done()
+			s.sendShellEvent(shellEvent{
+				runID: runID, viewID: viewID, kind: "done",
+				status: shellStatusError,
+				errMsg: redactShellError("shell output spool unavailable", s.authToken),
+			})
+		}()
+		return cancel
+	}
+	out.spool = spool
 
 	root := s.shellRoot()
 	dir := cwd
@@ -696,20 +806,38 @@ func (s *contextService) prepareShellView(rec *serviceViewRec, command, cwd stri
 	if !filepath.IsAbs(filepath.FromSlash(dir)) {
 		dir = resolveWorkPath(root, dir)
 	}
-	writer := &shellOutputWriter{
-		svc: s, runID: runID, viewID: rec.ID, remaining: shellMaxOutputBytes,
+	master, slave, ptyErr := openShellPTY(shellPTYRows, shellPTYCols)
+	if ptyErr != nil {
+		out.Running = false
+		out.Status = shellStatusError
+		out.Error = redactShellError(ptyErr.Error(), s.authToken)
+		viewID := rec.ID
+		s.shellWG.Add(1)
+		go func() {
+			defer s.shellWG.Done()
+			s.sendShellEvent(shellEvent{
+				runID: runID, viewID: viewID, kind: "done",
+				status: shellStatusError,
+				errMsg: redactShellError(ptyErr.Error(), s.authToken),
+			})
+		}()
+		return cancel
 	}
+	out.setPTY(master)
 	viewID := rec.ID
 	s.shellWG.Add(1)
 	go func() {
 		defer s.shellWG.Done()
 		cmd := exec.Command("/bin/sh", "-c", command)
 		cmd.Dir = dir
-		cmd.Env = shellEnv()
-		cmd.Stdout = writer
-		cmd.Stderr = writer
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.Env = shellEnvPTY()
+		cmd.Stdin = slave
+		cmd.Stdout = slave
+		cmd.Stderr = slave
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
 		if err := cmd.Start(); err != nil {
+			_ = slave.Close()
+			out.closePTYFile(master)
 			s.sendShellEvent(shellEvent{
 				runID: runID, viewID: viewID, kind: "done",
 				status: shellStatusError,
@@ -717,6 +845,24 @@ func (s *contextService) prepareShellView(rec *serviceViewRec, command, cwd stri
 			})
 			return
 		}
+		_ = slave.Close()
+		readDone := make(chan struct{})
+		go func() {
+			defer close(readDone)
+			buf := make([]byte, 32*1024)
+			for {
+				n, err := master.Read(buf)
+				if n > 0 {
+					chunk := string(append([]byte(nil), buf[:n]...))
+					s.sendShellEvent(shellEvent{
+						runID: runID, viewID: viewID, kind: "output", data: chunk,
+					})
+				}
+				if err != nil {
+					return
+				}
+			}
+		}()
 		waitCh := make(chan error, 1)
 		go func() { waitCh <- cmd.Wait() }()
 		// timeoutMs <= 0 means no timeout (Bred scib buffers run until exit
@@ -748,6 +894,16 @@ func (s *contextService) prepareShellView(rec *serviceViewRec, command, cwd stri
 			killShellProcessGroup(cmd)
 			waitErr = <-waitCh
 		}
+		// Drain pending PTY output. A background descendant can keep the
+		// slave open after the shell exits; bound the drain then drop the
+		// master so shell completion is never blocked by a stray child.
+		select {
+		case <-readDone:
+		case <-time.After(100 * time.Millisecond):
+			_ = master.Close()
+			<-readDone
+		}
+		out.closePTYFile(master)
 		status := shellStatusExited
 		if timedOut {
 			status = shellStatusTimedOut
@@ -973,13 +1129,13 @@ func (s *contextService) handleShellRun(req *JsonVal, id any, audit *auditMeta) 
 	if rec == nil {
 		rec = s.vm.newView(viewKindOutput, surface, shellTitleFor(surface, command))
 		rec.Output = &shellViewState{
-			Kind: surface, OutputLimit: shellMaxOutputBytes, TimeoutMs: timeoutMs,
+			Kind: surface, OutputLimit: int(shellSpoolMaxBytes), TimeoutMs: timeoutMs,
 		}
 	}
 	rec.currentDir = cwd
 	if rec.Output == nil {
 		rec.Output = &shellViewState{
-			Kind: surface, OutputLimit: shellMaxOutputBytes, TimeoutMs: timeoutMs,
+			Kind: surface, OutputLimit: int(shellSpoolMaxBytes), TimeoutMs: timeoutMs,
 		}
 	}
 	rec.Output.Kind = surface
@@ -993,6 +1149,67 @@ func (s *contextService) handleShellRun(req *JsonVal, id any, audit *auditMeta) 
 	}
 	s.respond(id, fields, audit)
 	s.publish(snap)
+}
+
+func (s *contextService) handleShellStdin(req *JsonVal, id any, audit *auditMeta) {
+	if !s.precondition(req, id, audit) {
+		return
+	}
+	var rec *serviceViewRec
+	if v := jsonGet(req, "view"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString {
+			s.respondError(id, "invalid_request", "view must be a string", audit, nil)
+			return
+		}
+		rec = s.vm.byID[v.Str]
+		if rec == nil {
+			s.respondError(id, "view_not_found", "unknown view: "+v.Str, audit, nil)
+			return
+		}
+	} else if s.vm.focus != "" {
+		rec = s.vm.byID[s.vm.focus]
+	}
+	if rec == nil || rec.Kind != viewKindOutput || rec.Output == nil {
+		s.respondError(id, "invalid_request", "no focused shell/compile output view", audit, nil)
+		return
+	}
+	out := rec.Output
+	if out.Interactive {
+		s.respondError(id, "invalid_request", "shell-stdin targets one-shot shell/compile output", audit,
+			map[string]any{"view_id": rec.ID, "no_mutation": true})
+		return
+	}
+	if !out.Running {
+		s.respondError(id, "event_failed", "command is not running", audit,
+			map[string]any{"view_id": rec.ID, "status": out.Status, "no_mutation": true})
+		return
+	}
+	dataVal := jsonGet(req, "data")
+	if dataVal == nil || dataVal.Kind != JSONString {
+		s.respondError(id, "invalid_request", "shell-stdin needs a string data", audit,
+			map[string]any{"view_id": rec.ID, "no_mutation": true})
+		return
+	}
+	data := dataVal.Str
+	if len(data) == 0 {
+		s.respondError(id, "invalid_request", "shell-stdin data must not be empty", audit,
+			map[string]any{"view_id": rec.ID, "no_mutation": true})
+		return
+	}
+	if len(data) > shellMaxStdinBytes {
+		s.respondError(id, "invalid_request",
+			fmt.Sprintf("shell-stdin data is too long (max %d bytes)", shellMaxStdinBytes),
+			audit, map[string]any{"view_id": rec.ID, "no_mutation": true})
+		return
+	}
+	if err := out.writePTY([]byte(data)); err != nil {
+		s.respondError(id, "event_failed", "command stdin is closed", audit,
+			map[string]any{"view_id": rec.ID, "no_mutation": true})
+		return
+	}
+	s.respond(id, map[string]any{
+		"ok": true, "view_id": rec.ID, "bytes": len(data),
+	}, audit)
 }
 
 func (s *contextService) handleShellInterrupt(req *JsonVal, id any, audit *auditMeta) {
@@ -1091,8 +1308,16 @@ func (s *contextService) handleShellEvent(ev shellEvent) {
 		out.DiagnosticCount = 0
 		out.DiagnosticIndex = -1
 		if ev.data != "" {
-			out.appendOutput(ev.data)
-			out.OutputBytes += len(ev.data)
+			if out.spool != nil {
+				out.spool.write([]byte(ev.data))
+				out.OutputBytes = int(out.spool.byteCount())
+				if out.spool.isTruncated() {
+					out.Truncated = true
+				}
+			} else {
+				out.appendOutput(ev.data)
+				out.OutputBytes += len(ev.data)
+			}
 			if out.OutputBytes > out.OutputLimit && out.OutputLimit > 0 {
 				out.OutputBytes = out.OutputLimit
 				out.Truncated = true
@@ -1134,6 +1359,13 @@ func (s *contextService) handleShellEvent(ev shellEvent) {
 	}
 }
 
+func outputEditableSurface(rec *serviceViewRec) bool {
+	if rec == nil || rec.Kind != viewKindOutput || rec.Output == nil {
+		return false
+	}
+	return rec.Output.Interactive || isAptSurface(rec.Surface) || isAptSurface(rec.Output.Kind)
+}
+
 func restoredShellTitle(surface string) string {
 	if surface == shellSurfaceCompile {
 		return "Compile"
@@ -1152,6 +1384,8 @@ func restoredShellState(surface string) *shellViewState {
 		historyIndex: -1,
 		lines:        []string{""}, gen: 1,
 	}
-	o.resetEditable()
+	if isAptSurface(surface) {
+		o.resetEditable()
+	}
 	return o
 }

@@ -1054,10 +1054,11 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   Samples (the host-rendered persistent `builtin` record and the samples Dir
   view), Buffers, Describe Buffer, Describe Command, About, Messages, Docker
   Containers/Details, Describe Key/ASCII utility views, and Test Buf (plus any
-  future persistent/display builtin). Shell/compile output views are editable
-  transient buffers (see "Editable shell/compile output buffers" below): they
-  keep the `q` bury override but route all other editable keys/selection/
-  pointer through the editor surface.
+  future persistent/display builtin). Shell/compile output views are read-only
+  full-output spools (see "Host read-only output views + PTY stdin/C-q" below):
+  they keep `q` bury/output/scroll/diagnostic keys, route PTY stdin while
+  running, and reject editing; interactive Shell and Apt keep editable
+  transient buffers.
   **Category rule:** every display/view buffer must provide `q` safe bury and
   the usual scroll keys. Across these surfaces `q` buries the current buffer
   via existing safe bury semantics (`host_service_bury_action` / service MRU
@@ -1077,7 +1078,7 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   cursor/filter/sort/selection/scroll/tree/attribution) while
   `Page_Down`/`PageDown`/`C-v` page down and `Backspace`/`Page_Up`/`PageUp`/
   `A-v` page up; top detail/log overlays keep local `Space` scroll and `q`
-  close; shell/compile output views remain editable transient buffers.
+  close; shell/compile output views are read-only spools (interactive Shell/Apt keep editable buffers).
   The shared `host_display_page_key_dir()` helper recognizes display page keys
   only after editable/prompt/overlay dispatch, so editable buffers and prompts
   keep Space/Backspace as text-edit keys, y/n confirmations and overlays keep
@@ -4273,60 +4274,35 @@ repeated-command reuse, running conflict, no tab requests/logs, and
 token/env-secret non-leak; `tests/193-no-tab-host.sh` is the focused no-tab
 host suite.
 
-### Editable shell/compile output buffers (todo 154 service contract; host 155)
+### Read-only full-output shell/compile spools (service contract)
 
-The logic service now treats shell and compile (`scib`-equivalent) output
-views as regular editable transient buffers while preserving the output
+The logic service treats non-interactive shell and compile (`scib`-equivalent)
+output views as read-only transient file-backed logs while preserving output
 identity (`kind:"output"`, `surface:"shell"|"compile"`), title, exit/busy
-footer data, diagnostics, rerun and placement/reuse semantics. Service
-contract for host companion 155 (documented in full in
-`../logic-go/PROTOCOL.md`):
+footer data, diagnostics, rerun and placement/reuse semantics (documented in
+full in `../logic-go/PROTOCOL.md`):
 
-- Each output `views[]` entry reports `editable:true`, standard `buffer`
-  fields (`name`, `mode:"text"`, `point`, `mark`, `mark_active`,
-  `modified:false`; legacy full `text`; windowed omits full text and exposes
-  bounded `first_line`), `point` (`offset`/`line`/`col`), `cursor` with
-  `kind:"point"` and x/y/line/col/offset, `selection` with `kind:"none"`
-  (region selection is `buffer.mark` + `buffer.mark_active` as in editable
-  buffers), and the existing `output` metadata with optional live-only
-  `edited:true` (cleared by rerun/restore; never a file-dirty flag).
-- Focused or explicitly targeted (`apply` optional `view`) output views accept
-  `key`/`type`/`command` editing events for `edit`/`command` roles through the
-  normal editor core: motion (`set-point`, arrows/C-f/C-b/C-p/C-n/C-a/C-e,
-  word motion), mark/selection (`set-mark`/`set-selection`/`C-space`/
-  `mark-exchange`), copy/cut/cut-line/yank/yank-roll/yank-text, insert/delete/
-  backspace/Enter/C-j/C-x o/indent/comment/whitespace edit commands, and
-  buffer-local undo/redo (`C-/`/`C-z`/`C-x u`/`C-x C-r`/`C-x r`), with
-  normal `base_seq` conflict/no-mutation/atomic rollback rules. Host 155 should
-  route output focus keys, pointer `view-point`, mouse selection and
-  cursor/gutter/selection rendering like an editable buffer instead of
-  swallowing them as output-only navigation.
-- Output buffers are transient and never file-backed: `save`, `save-as`,
-  `revert-buffer` and apply save/open events on an output return structured
-  `not_file_buffer` (`editable:true`, `file:false`, `transient:true`,
-  `no_mutation:true`, no disk/seq/diagnostics change); `save-all` skips output;
-  output edits keep `modified:false` and must not trigger file dirty/save/quit
-  prompts in host 155. `view-point` works on output text (including
-  read-only clients) and `view-range`/windows reflect edited lines.
-  `close-buffer` on output cancels the process and discards transient edits;
-  bury/hidden/split output views stay live and share one buffer text/point/mark
-  (per-pane scroll independent).
-- Streaming output always appends at the end and preserves user point, mark,
-  selection, edits and undo/redo state; stream output remains bounded by the
-  64 KiB `output_bytes`/truncation marker and user text edits by the 256 KiB
-  transient buffer cap (over-cap edits fail closed atomically). Undo/redo
-  preserve streamed output appended after an edit exactly once. Rerun clears
-  text/undo/point/mark/`edited`/diagnostics and replays into the same view;
-  interrupt preserves current text/edits; diagnostics navigation parses
-  current edited lines and edits reset/reparse diagnostics; restored output
-  views are empty editable transient placeholders (generic title, no command/
-  cwd/output/diagnostics, no rerun, edits ephemeral/non-persisted).
-- This slice adds no host production changes. The shell runner remains the
-  bounded one-shot `/bin/sh -c` contract (no persistent interactive stdin/scib
-  prompt process in the service): editing/selecting output text never executes
-  it. Preserve todo 150 pane reuse/placement, todo 152 busy/exit
-  footer/modeline overlay, diagnostics continuing to parse edited lines, 106
-  cwd and 075/redaction/path policy.
+- **View state:** non-interactive shell/compile `output` entries report
+  `editable:false`, no `buffer`/`point`, `cursor.kind:"none"` and
+  `selection.kind:"none"`, plus existing `output` metadata; `output_limit` is
+  the 64 MiB spool budget. Legacy views include full lines (bounded by that
+  budget); windowed views expose only the bounded viewport window. Interactive
+  Shell (`interactive:true`) and the Apt browser keep editable transient
+  buffers.
+- **Full output spool + ANSI:** `/bin/sh -c` runs on a private 80x24 PTY
+  (`TERM=xterm-256color`); stdout/stderr passes through an incremental basic
+  ANSI control renderer (CR/BS/TAB, CSI cursor/erase/insert/delete, save/
+  restore cursor; SGR colors plain-text) into a 0600 transient temp file with
+  a line index. Snapshots/ranges/view-point/search/diagnostics read lines via
+  that index; only the 64 MiB disk-budget guard truncates with the existing
+  marker. Spool files are removed on close-buffer/rerun/service shutdown and
+  never persisted/logged/exposed; restore keeps only generic identity.
+- **PTY stdin:** new edit-role `shell-stdin` op writes raw bytes (<=4096) to a
+  running shell/compile command's PTY; output echoes/streams back through the
+  ANSI renderer. Read-only output apply/save/save-as/revert reject with
+  `read_only_view` (`no_mutation:true`, no `seq`/disk change); interactive/Apt
+  keep `not_file_buffer`. Rerun clears/replaces the spool; interrupt/timeout/
+  close kill the process group; diagnostics parse spool lines.
 
 ### Editable gutter extent
 
@@ -4337,65 +4313,41 @@ its gutter at its final line, matching Bred's Ed buffer, while line numbers,
 active-line gutter background and scroll/theme behavior are unchanged. Covered
 by `tests/093-gutter.sh` and `host_gutter_content_rows` unit checks.
 
-### Host editable output views (todo 155)
+### Host read-only output views + PTY stdin/C-q
 
-The host now treats shell and compile (`scib`) output views as regular
-editable Ed buffers while preserving output identity/diagnostics/footer:
+The host treats shell and compile (`scib`) output views as read-only output
+logs while preserving output identity/diagnostics/footer:
 
-- **Render/geometry**: output panes draw the normal editable line-number
-  gutter, active line underline/cursor cell, mark/region selection span
-  (using the same display-cell/wide/tab mapping as editable buffers), and
-  output modeline plus editable directory segment and busy/exit segment. The
-  busy/exit footer geometry, content rows, scrollbar bounds, and
-  `host_output_footer`/`host_modeline`/`host_cursor` logs remain aligned with
-  the trailing footer content row. Output text stays plain readable (no lexical/tree-sitter
-  syntax coloring in this slice). Gutter/footer/modeline cells use the
-  default cursor; content uses the I-beam text cursor; output selection drag
-  uses the same pointer/primary publication path as editable buffers.
-- **Input/editable routing**: focused output keys go through the same
-  service `apply` key/type/command path and editops/clipboard helpers as
-  editable buffers (arrows/C-a/e/f/b/n/p word motions, Home/End buffer
-  edges, C-a/C-e line edges, typing/self-insert, Backspace/Delete/C-d,
-  Enter/C-j newline, indent/comment/whitespace/case/transpose edit commands,
-  C-space/mark/selection, A-w/C-w/C-y/A-y/C-k/A-d/A-Backspace, undo/redo,
-  save no-op). Host command filtering/target dispatch also exposes inherited
-  editable commands on the output surface (`save`/`save as`/`revert buffer`
-  reject locally as structured `not_file_buffer` no-mutation yells; `save
-  all`/quit never see output buffers; close/bury/split/pane/tab/modeline
-  behavior follows normal transient buffer rules).
-- **Documented key precedence** (Bred Shell/Compile overrides, tested):
-  - Both surfaces: `q` buries (existing Trich output override).
-  - Compile: `n`/`p` next/previous diagnostic, `e`/`Enter`/`C-m` edit
-    selected diagnostic line (missing/clean lines stay safe no-ops), `o` edit
-    in a vertical split, `Space`/`Backspace` viewport scroll. `g` is normal
-    editable self-insert on Compile.
-  - Shell: `g` reruns the finished command when exited (and no-ops/inserts on
-    restored placeholders with no command); while the child is still running
-    `g` self-inserts (Bred Shell `selfInsert` parity). `Enter` inserts a
-    newline and arrows are normal motions because the service runner is the
-    bounded one-shot `/bin/sh -c` contract with no live stdin/scib prompt;
-    `n`/`p` are normal self-insert (use `next error`/`previous error`
-    commands via A-x/command run/script for diagnostics on any output).
+- **Render/geometry:** output panes draw from legacy lines or the windowed
+  `window.lines` slice, with the modeline cwd/busy-exit segments and the
+  trailing busy/done footer row; output text remains plain text. Read-only
+  output notifies via key_empty/shrug on edits; no gutter/cursor/selection edit
+  state is exposed. `buffer start/end` and pane scroll commands scroll the
+  spool to the content ends (including footer-aware bounds).
+- **Input routing:** while a non-interactive shell/compile output is focused and
+  running, printable text/pasted text, Enter (`\r`), Tab, Backspace and
+  readline arrows go to the PTY via `shell-stdin`, with Emacs-style `C-q`
+  quoted insert (`host_output_stdin action=quote/input/quote_drop`):
+  `C-q C-c` sends 0x03, `C-q C-d` sends 0x04, etc., while plain `C-c`/`C-d`/
+  `C-x`/`A-*` Trich bindings keep their normal routing. Ctrl-D/Ctrl-C-like
+  control bytes are never bound globally to stdin. Input bytes are never
+  logged.
+- **Documented key precedence** (Bred Shell/Compile overrides):
+  - Both surfaces: `q` buries (running output forwards `q` to the child).
+  - Compile: `n`/`p` diagnostic nav, `e`/`Enter`/`C-m` edit selected
+    diagnostic line, `o` edit in other pane, `Space`/`Backspace` scroll;
+    compile output does not route stdin.
+  - Shell exited: `g` reruns the finished command; restored placeholders with
+    no command stay no-op.
   - `shell interrupt`, `next error`, `previous error`, `output scroll
-    down/up`, `rerun command` remain in the command registry (primary keys
-    `g`/`n`/`p`/`Space`/`Backspace` map to the mode overrides above).
-  - Read-only roles: host still sends selection/edit attempts to the service;
-    service returns `capability_denied` with no mutation/seq bump, and host
-    keeps rendering the last snapshot (`view-point`/navigation/selection read
-    access unchanged). Read-only output edits never mutate text/point/seq.
-  - Streaming/rerun: append preserves user point/mark/selection/edits/undo;
-    rerun clears and rebuilds the output buffer; `shell interrupt` preserves
-    current text/edits; edits never set `modified`/file-dirty indicators or
-    open save/revert/close prompts.
-- Headless coverage: `tests/192-output-editable.sh` (motion/edit/delete/
-  newline/mark/selection/clipboard/yank/kill/undo/redo/commands, save/save-as/
-  revert no-op/no-disk/no-prompt, Compile diagnostics/Space/Backspace/e/o/n/p
-  and g precedence, Shell running/exited g precedence, stream append
-  preservation, rerun clear, close/interrupt, pointer drag/selection/cursor/
-  footer/middle-paste PPM, legacy/windowed, light/modern/narrow/split/hidden/
-  scale2 PPM, read-only denial/no-mutation, secret/token non-leak), plus
-  updated `test-shell-compile.sh`, `tests/187-output-footer-modeline.sh`,
-  existing shell/runline/error/mouse-selection/pointer suites.
+    down/up`, `rerun command` remain in the command registry.
+  - Read-only roles: get `read_only_view`/`capability_denied` with no
+    mutation/seq bump.
+- Headless coverage: rewritten `tests/192-output-editable.sh` (full >64 KiB
+  non-truncated spool, PTY stdin typing + C-q C-d, ANSI rendering, read-only
+  text rejection/no apply, footer/modeline/PPM/token non-leak) plus updated
+  `test-shell-compile.sh`, `test-shell-errors.sh`, `187`, `211`, `239`, `185`,
+  `test-runline.sh`, `logic-go/shell-check.mjs` and Go tests.
 
 ## Native shell/compile diagnostic navigation
 
@@ -4419,8 +4371,7 @@ Trich's `That's all`) rather than wrapping; no-errors, clean-line and
 non-openable cases return `ok:true` with a non-fatal `status` and no mutation.
 Host commands `next error` and `previous error` are available via
 `A-x`/execute and script (`command run ...` or `output-error next|prev|line N
-[view]`); Compile mode keeps Bred keys `n`/`p`, while Shell output treats
-`n`/`p` as normal editable self-insert (use the commands/A-x on Shell). A
+[view]`); Compile mode keeps Bred keys `n`/`p` (use commands/A-x on Shell). A
 selected diagnostic is opened with the host's existing interactive `open-file`
 `replace:true` request at line/col (no prompt), so point, read-only, Code/Dir
 surface gating and windowed cursor reveal behavior are unchanged. Compile
@@ -4431,8 +4382,8 @@ lazily reparse diagnostics from the current edited lines; host 155 keeps
 Enter/diagnostic navigation and renders the same footer/modeline overlay.
 Headless coverage: `test-shell-compile.sh` (existing behavior), `test-shell-errors.sh`
 (Go/gcc multi-error formats, stop/skip, A-x/script/keys, Enter, missing/escape,
-legacy + windowed reveal, token non-leak), `shell-check.mjs` and
-`output_buffers_test.go`/`runline_test.go` for the editable output contract.
+legacy + windowed reveal, token non-leak), `shell-check.mjs` and `output_buffers_test.go`/`runline_test.go` for the
+read-only spool/PTY/ANSI output contract.
 
 ## Shell/compile output busy/done footer and modeline indicator
 
@@ -4455,17 +4406,17 @@ footer row; wheel/scrollbar/body clicks stay on output rows, and footer-line
 clicks are display-only no-ops (`info host_output_footer_pointer action=noop
 ...`) with no point/diagnostic change. Service scroll/reveal clamp reserves
 that same trailing row for output panes, so host scroll/reveal preserves the
-final editable output line together with the footer (including `buffer end` on
-long compile/shell output buffers).
+final output line together with the footer (including `buffer end` on
+long compile/shell output spools).
 
 Output modelines add a right-aligned busy/exit segment before the close slot
 (`busy`, `exit 0`, `exit <code>`, `exit err`, `exit ?`), with Bred's 0.5rem
 (6 logical px) pad between the editable directory segment and the busy/exit
 code, clipped with trailing ellipsis on narrow panes and shown in
 `HostModelineGeom.busy_*`/additive `host_output_footer` logs
-(`modeline_busy`, `busy_x/y/w/h/cols`) plus unchanged `host_modeline` fields. Since todo 155 they also show the normal editable
-directory segment from `output_cwd`; output body rows render editable
-gutter/cursor/selection while footer clicks stay display-only no-ops. Footer/modeline state and geometry are included in the
+(`modeline_busy`, `busy_x/y/w/h/cols`) plus unchanged `host_modeline` fields. Output modelines show the cwd directory segment from `output_cwd` (read-only
+outputs have no editable gutter/cursor/selection; interactive Shell/Apt keep
+editable body rows) while footer clicks stay display-only no-ops. Footer/modeline state and geometry are included in the
 visual/row hashes so partial/full redraw and theme switches update both; service
 snapshots already carry running/exit/error/cwd, so no Go protocol or logic
 change is required. Headless coverage: `tests/187-output-footer-modeline.sh`
@@ -4505,8 +4456,9 @@ kill-ring/clipboard edits:
   line breaks instead of collapsed spaces (Code Prompt/Steer and the
   container `code-new` mounts title input A-j stays visibly multi-line). Focused
   Code/Dir key handling consumes/shrugs without `edit_command` or a service
-  apply event. Editable shell/compile output views use the same editops/keys
-  (with the mode overrides above).
+  apply event. Interactive Shell/Apt output views use the same editops/keys; non-interactive
+  shell/compile output views are read-only spools and route running input to
+  PTY via shell-stdin/C-q quoted insert (with the mode overrides above).
 - Commands (A-x registry, describe-key, editable mode only): `indent line`,
   `indent region`, `indent buffer`, `unindent line`, `unindent region`,
   `unindent buffer`, `indent rigidly`, `untabify`, `comment region`,

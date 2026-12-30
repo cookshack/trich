@@ -2822,50 +2822,70 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 				out := rec.Output
 				sv.Output = out
 				sv.Title = rec.Title
-				// Shell/compile outputs are regular editable transient buffers
-				// (todo 154): expose editable:true plus the same buffer/point/
-				// cursor/selection shape as document buffers while preserving
-				// kind:"output" and output metadata for footer/rerun/n/p.
-				sv.Editable = true
+				// Non-interactive shell/compile output views are read-only
+				// file-backed logs (PTY output spooled to disk); interactive
+				// Shell and the Apt browser retain their editable transient
+				// buffer behavior.
+				editableOut := outputEditableSurface(rec)
+				sv.Editable = editableOut
 				sv.Modified = false
 				sv.ModifiedOnDisk = false
-				var b *Buffer
-				if windowed {
-					n := out.lineCount()
-					sv.LineCount = n
-					if isActive {
+				if editableOut {
+					var b *Buffer
+					if windowed {
+						n := out.lineCount()
+						sv.LineCount = n
+						if isActive {
+							b = out.ensureBuf()
+							if b != nil {
+								line, col := b.pointLineCol(b.Point)
+								cx, cy := cursorPositionForBuffer(b, cols, contentViewRows)
+								sv.Buffer = out.viewBuffer(true, rec.Title)
+								sv.Point = &viewPoint{Offset: b.Point, Line: line, Col: col}
+								sv.Cursor = viewCursorState{Kind: "point", Row: line, Col: col, Line: line, Offset: b.Point, X: cx, Y: cy}
+								sv.Selection = viewSelectionState{Kind: "none"}
+							}
+							first := sv.Viewport.FirstLine
+							start := first - viewWindowOverscan
+							end := first + contentViewRows + viewWindowOverscan
+							w, _ := extractViewWindow(n, start, end, viewWindowOverscan, sv.ContentRevision, nil, &budget, func(i int) string {
+								return out.lineAt(i)
+							})
+							sv.Window = &w
+						}
+					} else {
 						b = out.ensureBuf()
 						if b != nil {
 							line, col := b.pointLineCol(b.Point)
 							cx, cy := cursorPositionForBuffer(b, cols, contentViewRows)
-							sv.Buffer = out.viewBuffer(true, rec.Title)
+							sv.Buffer = out.viewBuffer(false, rec.Title)
 							sv.Point = &viewPoint{Offset: b.Point, Line: line, Col: col}
 							sv.Cursor = viewCursorState{Kind: "point", Row: line, Col: col, Line: line, Offset: b.Point, X: cx, Y: cy}
 							sv.Selection = viewSelectionState{Kind: "none"}
 						}
-						first := sv.Viewport.FirstLine
-						start := first - viewWindowOverscan
-						end := first + contentViewRows + viewWindowOverscan
-						w, _ := extractViewWindow(n, start, end, viewWindowOverscan, sv.ContentRevision, nil, &budget, func(i int) string {
-							return out.lineAt(i)
-						})
-						sv.Window = &w
+						lines := out.linesSnapshot()
+						sv.Lines = lines
+						sv.LineCount = len(lines)
 					}
+					sv.Overwrite = b != nil && b.Overwrite
 				} else {
-					b = out.ensureBuf()
-					if b != nil {
-						line, col := b.pointLineCol(b.Point)
-						cx, cy := cursorPositionForBuffer(b, cols, contentViewRows)
-						sv.Buffer = out.viewBuffer(false, rec.Title)
-						sv.Point = &viewPoint{Offset: b.Point, Line: line, Col: col}
-						sv.Cursor = viewCursorState{Kind: "point", Row: line, Col: col, Line: line, Offset: b.Point, X: cx, Y: cy}
-						sv.Selection = viewSelectionState{Kind: "none"}
+					sv.LineCount = out.lineCount()
+					if windowed {
+						if isActive {
+							first := sv.Viewport.FirstLine
+							start := first - viewWindowOverscan
+							end := first + contentViewRows + viewWindowOverscan
+							w, _ := extractViewWindow(sv.LineCount, start, end, viewWindowOverscan, sv.ContentRevision, nil, &budget, func(i int) string {
+								return out.lineAt(i)
+							})
+							sv.Window = &w
+						}
+					} else {
+						lines := out.linesSnapshot()
+						sv.Lines = lines
+						sv.LineCount = len(lines)
 					}
-					lines := out.linesSnapshot()
-					sv.Lines = lines
-					sv.LineCount = len(lines)
 				}
-				sv.Overwrite = b != nil && b.Overwrite
 			}
 		case viewKindListing:
 			if rec.Dir != nil {
@@ -3806,6 +3826,92 @@ func (s *contextService) handleViewPoint(req *JsonVal, id any, audit *auditMeta)
 			return
 		}
 		col = n
+	}
+	if rec.Kind == viewKindOutput && rec.Output != nil && !outputEditableSurface(rec) {
+		out := rec.Output
+		s.syncContentRevisions()
+		lineCount := out.lineCount()
+		if lineCount < 1 {
+			lineCount = 1
+		}
+		var text string
+		var starts []int
+		if out.spool != nil {
+			text = "" // offsets come from the spool line index; no full read
+		} else {
+			text = out.linesText()
+			starts = buildLineStarts(text)
+			if len(starts) < 1 {
+				starts = []int{0}
+			}
+			if len(starts) > lineCount {
+				lineCount = len(starts)
+			} else {
+				for len(starts) < lineCount {
+					starts = append(starts, len(text))
+				}
+			}
+		}
+		textLen := len(text)
+		if out.spool != nil {
+			textLen = int(out.spool.byteCount())
+		}
+		resolvedLine := line
+		var offset, lineStart, lineEnd, effCol int
+		if resolvedLine >= lineCount {
+			resolvedLine = lineCount - 1
+			if out.spool != nil {
+				ls, le, _ := out.spool.lineRange(resolvedLine)
+				lineStart, lineEnd = ls, le
+			} else {
+				lineStart = starts[resolvedLine]
+				if lineStart > textLen {
+					lineStart = textLen
+				}
+				lineEnd = textLen
+			}
+			offset = textLen
+			effCol = viewPointLineWidth(out.lineAt(resolvedLine))
+		} else {
+			if out.spool != nil {
+				ls, le, ok := out.spool.lineRange(resolvedLine)
+				if !ok {
+					ls, le = 0, 0
+				}
+				lineStart, lineEnd = ls, le
+			} else {
+				lineStart = starts[resolvedLine]
+				if resolvedLine+1 < lineCount {
+					lineEnd = starts[resolvedLine+1] - 1
+				} else {
+					lineEnd = textLen
+				}
+				if lineStart > textLen {
+					lineStart = textLen
+				}
+				if lineEnd < lineStart {
+					lineEnd = lineStart
+				}
+			}
+			rel, ec := viewPointLineColumns(out.lineAt(resolvedLine), col)
+			offset = lineStart + rel
+			if offset > lineEnd {
+				offset = lineEnd
+			}
+			effCol = ec
+		}
+		s.respond(id, map[string]any{
+			"ok":               true,
+			"view_id":          rec.ID,
+			"line":             resolvedLine,
+			"col":              effCol,
+			"offset":           offset,
+			"line_start":       lineStart,
+			"line_end":         lineEnd,
+			"line_count":       lineCount,
+			"content_revision": viewContentRev(rec),
+		}, audit)
+		return
 	}
 	var b *Buffer
 	if rec.Kind == viewKindOutput && rec.Output != nil {

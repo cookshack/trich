@@ -299,13 +299,23 @@ func resolveShellDiagPath(root, cwd, raw string) (string, bool) {
 }
 
 func parseShellDiagnostics(lines []string, root, cwd, secret string) ([]shellDiagnostic, bool) {
+	return parseShellDiagnosticsSource(len(lines), func(i int) string {
+		if i < 0 || i >= len(lines) {
+			return ""
+		}
+		return lines[i]
+	}, root, cwd, secret)
+}
+
+func parseShellDiagnosticsSource(lineCount int, getLine func(int) string, root, cwd, secret string) ([]shellDiagnostic, bool) {
 	out := make([]shellDiagnostic, 0)
 	truncated := false
-	for idx, raw := range lines {
+	for idx := 0; idx < lineCount; idx++ {
 		if len(out) >= shellDiagMaxCount {
 			truncated = true
 			break
 		}
+		raw := getLine(idx)
 		line := raw
 		if len(line) > shellDiagMaxLineBytes {
 			line = line[:shellDiagMaxLineBytes]
@@ -335,7 +345,13 @@ func (o *shellViewState) ensureDiagnostics(root, secret string) {
 		return
 	}
 	o.diagParsed = true
-	o.Diagnostics, o.DiagnosticsTruncated = parseShellDiagnostics(o.lines, root, o.Cwd, secret)
+	if o.spool != nil {
+		o.Diagnostics, o.DiagnosticsTruncated = parseShellDiagnosticsSource(
+			o.spool.lineCount(), func(i int) string { return o.spool.lineAt(i) },
+			root, o.Cwd, secret)
+	} else {
+		o.Diagnostics, o.DiagnosticsTruncated = parseShellDiagnostics(o.lines, root, o.Cwd, secret)
+	}
 	o.DiagnosticCount = len(o.Diagnostics)
 	o.DiagnosticLimit = shellDiagMaxCount
 	if o.DiagnosticIndex < 0 || o.DiagnosticIndex >= o.DiagnosticCount {

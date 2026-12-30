@@ -1831,6 +1831,23 @@ output/command. Covered by `apt_test.go` (capability/role matrix, validation,
 exact argv + env fixtures, reuse/split, timeout/cancel/concurrency,
 sanitization, rerun rejection, restore and token/non-leak checks).
 
+## Full non-interactive shell/compile output (PTY + ANSI spool)
+
+Non-interactive shell/compile (`scib`-equivalent) output views are read-only
+transient file-backed logs (`editable:false`) rendered from a 0600 temp spool
+file indexed by line, so full output beyond the old 64 KiB transcript cap is
+available through windowed reads/`view-range`/`view-point` with a 64 MiB
+disk-budget guard (`output_limit`). `/bin/sh -c` runs on a private 80x24 PTY;
+output passes through a basic incremental ANSI control renderer (CR/BS/TAB,
+CSI cursor/erase/insert/delete; SGR plain), and edit-role `shell-stdin` writes
+raw bytes (<=4096) to running command stdin. Host typing/Enter/Tab/Backspace/
+arrows route to the PTY while focused/running with Emacs-style `C-q` quoted
+insert (`C-q C-c`/`C-q C-d` send 0x03/0x04; plain `C-c`/`C-d` bindings stay).
+Spool files are removed on close/rerun/shutdown and never persisted/logged;
+interactive Shell and Apt retain their editable 64 KiB buffers. Coverage:
+`shell-check.mjs`, `shell_test.go` (`TestShellFullOutputSpool`,
+`TestShellRunPTYStdinAndControlBytes`), `host-wayland/tests/192-output-editable.sh`.
+
 ## Test runtime phase-2 results (todo 088 / 093)
 
 Phase-2 runtime results (todo 088; full evidence, commands and load context in

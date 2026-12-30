@@ -147,7 +147,11 @@ func (s *contextService) handleSaveAs(req *JsonVal, id any, audit *auditMeta) {
 	rec, b, code, msg := s.resolveEditableTargetBuffer(req, "save-as")
 	if code == "read_only_view" && rec != nil {
 		if rec.Kind == viewKindOutput && rec.Output != nil {
-			s.respondNotFileBuffer(id, audit, rec, "save-as")
+			if outputEditableSurface(rec) {
+				s.respondNotFileBuffer(id, audit, rec, "save-as")
+			} else {
+				s.respondReadOnlyView(id, audit, rec, "save-as")
+			}
 			return
 		}
 		s.respondReadOnlyView(id, audit, rec, "save-as")
@@ -349,7 +353,11 @@ func (s *contextService) handleRevertBuffer(req *JsonVal, id any, audit *auditMe
 	rec, b, code, msg := s.resolveEditableTargetBuffer(req, "revert-buffer")
 	if code == "read_only_view" && rec != nil {
 		if rec.Kind == viewKindOutput && rec.Output != nil {
-			s.respondNotFileBuffer(id, audit, rec, "revert-buffer")
+			if outputEditableSurface(rec) {
+				s.respondNotFileBuffer(id, audit, rec, "revert-buffer")
+			} else {
+				s.respondReadOnlyView(id, audit, rec, "revert-buffer")
+			}
 			return
 		}
 		s.respondReadOnlyView(id, audit, rec, "revert-buffer")

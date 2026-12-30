@@ -39,10 +39,11 @@ func (s *contextService) respondReadOnlyView(id any, audit *auditMeta, rec *serv
 	s.respondError(id, "read_only_view",
 		fmt.Sprintf("view %s (%s) is not editable; %s is rejected", rec.ID, rec.Kind, op),
 		audit, map[string]any{
-			"view_id":  rec.ID,
-			"kind":     rec.Kind,
-			"op":       op,
-			"editable": false,
+			"view_id":     rec.ID,
+			"kind":        rec.Kind,
+			"op":          op,
+			"editable":    false,
+			"no_mutation": true,
 		})
 }
 
@@ -1362,6 +1363,7 @@ func cancelShellOutputForClose(out *shellViewState) bool {
 	}
 	out.cancel = nil
 	out.Running = false
+	out.closeSpool()
 	return wasRunning
 }
 

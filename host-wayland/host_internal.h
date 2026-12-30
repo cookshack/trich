@@ -2757,6 +2757,9 @@ struct Host {
   /* Window-only last clicked output line (Enter on a diagnostic line). */
   int host_output_line;
   char host_output_line_view[128];
+  /* Window-only running shell/compile stdin: Emacs-style C-q quoted insert. */
+  int host_output_quote_pending;
+  char host_output_quote_view[128];
   int host_prompt_history_index;
   char host_prompt_draft[HOST_PROMPT_TEXT_CAP];
   /* Dir chmod prompt acts on listed marks rather than one selected entry. */
@@ -4944,6 +4947,8 @@ int host_other_pane_prepare(Host *h, const char *source);
 HostCmdResult host_output_error_request(Host *h, const ServiceViewEntry *e,
                                                const char *action, int line,
                                                const char *source);
+int host_output_running_key(Host *h, const char *seq);
+int host_output_stdin_text(Host *h, const char *text, size_t len);
 int host_service_focused_key(Host *h, const char *tok);
 int host_service_editable_key_bound(const Host *h, const char *seq);
 int host_service_parent_action(Host *h);

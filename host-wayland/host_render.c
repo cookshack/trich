@@ -4794,8 +4794,9 @@ int host_modeline_dir_text(const Host *h, const ServiceViewEntry *e,
   if (!out || cap == 0)
     return 0;
   out[0] = '\0';
-  if (!e || (!host_entry_is_text_editable(e) && !host_entry_is_code(e) &&
-             !host_entry_is_code_new(e) && !host_entry_is_code_overview(e)))
+  if (!e || (!host_entry_is_text_editable(e) && !host_entry_is_output(e) &&
+             !host_entry_is_code(e) && !host_entry_is_code_new(e) &&
+             !host_entry_is_code_overview(e)))
     return 0;
   raw[0] = '\0';
   (void)host_entry_current_dir(h, e, raw, sizeof(raw));
@@ -5933,8 +5934,10 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
                       host_prompt_is_execute_picker(h);
     if (!execute_overlay && !util_vis && v && p->view) {
       ae = service_view_find_entry(v, p->view);
-      if (ae && host_entry_is_text_editable(ae)) {
-        editable = 1;
+      if (ae && (host_entry_is_text_editable(ae) ||
+                 host_entry_is_output(ae))) {
+        if (host_entry_is_text_editable(ae))
+          editable = 1;
         (void)host_modeline_dir_text(h, ae, dir, sizeof(dir));
         if (host_entry_is_output(ae)) {
           HostModeInfo omi;

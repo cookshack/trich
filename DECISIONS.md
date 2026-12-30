@@ -19,6 +19,34 @@ changes need an entry here before implementation lands.
   plan-directory carve-out, `question` allowed, general subagent denied, and
   `execute.before` refusal for `edit`/`write`/`patch`.
 
+## Full shell/compile output spool, PTY stdin and ANSI rendering (2026-12-31)
+
+- Owner: scib/shell output truncation at 64 KiB hid real command output, and
+  editing output was mostly coincidental. Non-interactive shell/compile output
+  views are now read-only 0600 disk-backed spools (`editable:false`) with a
+  64 MiB disk-budget guard (`output_limit`) instead of an in-memory 64 KiB
+  transcript cap; diagnostics/windows/ranges/view-point/search read lines
+  through the spool line index. Interactive Shell and Apt retain editable
+  64 KiB buffers.
+- `/bin/sh -c` runs on a private 80x24 PTY (`TERM=xterm-256color`); PTY bytes
+  pass through a basic incremental ANSI control renderer (CR/BS/TAB, CSI
+  cursor/erase/insert/delete, save/restore; SGR colors plain text) into the
+  spool. New edit-role `shell-stdin` (<=4096 raw bytes) writes to running
+  command stdin; host typing/paste/Enter/Tab/Backspace/readline arrows route
+  while a non-interactive shell/compile output is focused/running via Emacs
+  `C-q` quoted insert (`C-q C-c`/`C-q C-d` send 0x03/0x04; plain `C-c`/`C-d`
+  bindings untouched). Compile output does not route stdin; full-screen
+  terminal emulation is out of scope.
+- Read-only output apply/save/save-as/revert return `read_only_view`
+  (`no_mutation:true`); spool files are removed on close/rerun/shutdown and
+  never restored/logged. Output modeline cwd/footer and buffer start/end
+  spool scrolling are preserved.
+- Coverage: `logic-go/shell_test.go` (`TestShellFullOutputSpool`,
+  `TestShellRunPTYStdinAndControlBytes`), `shell-check.mjs`, rewritten
+  `host-wayland/tests/192-output-editable.sh`, updated `test-shell-compile.sh`,
+  `test-shell-errors.sh`, `187`, `211`, `239`, `185`, `test-runline.sh`,
+  `host-unit-tests` (4254/0), and focused fast-related suites `171`/`116`/`198`/`184`/`193`/`194`/`232` PASS.
+
 ## Interactive window resize grab stays alive (2026-12-31)
 
 Owner reported the new frameless-window grab edges started a resize, but the

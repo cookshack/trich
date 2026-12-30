@@ -5268,9 +5268,12 @@ func (s *contextService) closeAsync() {
 		s.stopProcessesSampler()
 		if s.vm != nil {
 			for _, rec := range s.vm.views {
-				if rec != nil && rec.Kind == viewKindOutput && rec.Output != nil &&
-					rec.Output.Interactive {
-					rec.Output.terminateInteractive()
+				if rec != nil && rec.Kind == viewKindOutput && rec.Output != nil {
+					if rec.Output.Interactive {
+						rec.Output.terminateInteractive()
+					}
+					rec.Output.closeSpool()
+					rec.Output.setPTY(nil)
 				}
 			}
 		}

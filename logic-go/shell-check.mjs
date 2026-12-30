@@ -222,7 +222,7 @@ try {
     check(r.ok === true && r.view_id && r.shell && r.shell.running === true,
           'shell-run response mismatch: ' + JSON.stringify(r).slice(0, 300))
     check(r.shell.cwd === 'sub', 'selected cwd = ' + r.shell.cwd + ', want sub')
-    check(r.shell.output_limit === 65536 && r.shell.timeout_ms === 0,
+    check(r.shell.output_limit === 67108864 && r.shell.timeout_ms === 0,
           'shell limits mismatch: ' + JSON.stringify(r.shell))
     const done = await waitDone(edit, r.view_id)
     const out = done.entry.output
@@ -233,17 +233,16 @@ try {
           'stdout/stderr missing: ' + text)
     check(text.includes('/sub'), 'pwd not in selected dir: ' + text)
     check(done.entry.kind === 'output' && done.entry.surface === 'shell' &&
-          done.entry.editable === true && done.entry.title.startsWith('Shell: ') &&
-          done.entry.buffer && done.entry.buffer.modified === false &&
-          done.entry.buffer.point === 0 && done.entry.point &&
-          done.entry.point.offset === 0 && done.entry.output.edited !== true,
-          'output view editable metadata mismatch: ' +
+          done.entry.editable === false && done.entry.title.startsWith('Shell: ') &&
+          !done.entry.buffer && !done.entry.point &&
+          done.entry.output.edited !== true,
+          'read-only output view metadata mismatch: ' +
           JSON.stringify(done.entry).slice(0, 400))
     check(sawAsyncUpdate != null, 'no async shell event observed')
     off()
 
-    // Focus is the editable transient output buffer: point/mark/edit/undo and
-    // view-point work, file save/save-as/revert reject as non-file, and the
+    // Non-interactive output is a read-only file-backed log: view-point and
+    // view-range work, edits and file ops reject without mutation, and the
     // read-only role remains denied.
     const vp = await edit.request({
       op: 'view-point', view: r.view_id, line: 0, col: 0,
@@ -252,36 +251,25 @@ try {
           vp.line_count === done.entry.line_count,
           'output view-point mismatch: ' + JSON.stringify(vp).slice(0, 250))
     let rr = await edit.request({ op: 'apply', event: [ 'command', 'set-point', 0 ] })
-    check(rr.ok === true, 'output set-point failed: ' + JSON.stringify(rr).slice(0, 250))
+    check(rr.ok === false && rr.code === 'read_only_view',
+          'output set-point not rejected read-only: ' + JSON.stringify(rr).slice(0, 250))
     rr = await edit.request({ op: 'apply', event: [ 'type', 'Z' ] })
-    check(rr.ok === true, 'output type edit failed: ' + JSON.stringify(rr).slice(0, 250))
-    rr = await edit.request({ op: 'apply', event: [ 'key', 'C-space' ] })
-    check(rr.ok === true, 'output key mark failed: ' + JSON.stringify(rr).slice(0, 250))
+    check(rr.ok === false && rr.code === 'read_only_view',
+          'output type edit not rejected read-only: ' + JSON.stringify(rr).slice(0, 250))
     let ov = await edit.request({ op: 'view' })
     let oe = viewEntry(ov.view, r.view_id)
-    check(oe && oe.editable === true && oe.output && oe.output.edited === true &&
-          oe.buffer && oe.buffer.text.startsWith('Z') &&
-          oe.buffer.point === 1 && oe.buffer.mark === 1 &&
-          oe.buffer.mark_active === true && oe.point && oe.point.offset === 1,
-          'output edit/mark state mismatch: ' +
+    check(oe && oe.editable === false && !oe.buffer && !oe.point,
+          'output mutated after rejected edit: ' +
           JSON.stringify(oe && { b: oe.buffer, p: oe.point, o: oe.output }).slice(0, 400))
-    rr = await edit.request({ op: 'apply', event: [ 'command', 'undo' ] })
-    check(rr.ok === true, 'output undo failed: ' + JSON.stringify(rr).slice(0, 250))
-    ov = await edit.request({ op: 'view' })
-    oe = viewEntry(ov.view, r.view_id)
-    check(oe && oe.buffer && oe.buffer.text.startsWith('$') &&
-          !oe.buffer.text.startsWith('Z'),
-          'output undo did not restore text: ' +
-          JSON.stringify(oe && oe.buffer).slice(0, 300))
     for (const req of [
       { op: 'save' },
       { op: 'save-as', path: 'out.txt' },
       { op: 'revert-buffer', view: r.view_id },
     ]) {
       const fr = await edit.request(req)
-      check(fr.ok === false && fr.code === 'not_file_buffer' &&
-            fr.editable === true && fr.file === false && fr.no_mutation === true,
-            'output file op not rejected as non-file for ' + req.op + ': ' +
+      check(fr.ok === false && fr.code === 'read_only_view' &&
+            fr.no_mutation === true,
+            'output file op not rejected read-only for ' + req.op + ': ' +
             JSON.stringify(fr).slice(0, 250))
     }
     const roEdit = await ro.request({
@@ -339,7 +327,8 @@ try {
           'timeout status mismatch: ' + JSON.stringify(done.entry.output))
   }
 
-  // Output cap + truncation marker + bounded lines/range.
+  // Full output spool: beyond the old 64 KiB cap stays complete/untruncated
+  // and view-range stays bounded.
   {
     const r = await edit.request({
       op: 'shell-run', surface: 'shell', command: 'seq 1 30000',
@@ -347,21 +336,41 @@ try {
     check(r.ok === true, 'large shell-run failed')
     const done = await waitDone(edit, r.view_id)
     const out = done.entry.output
-    check(out.truncated === true && out.output_bytes === 65536 &&
-          out.output_limit === 65536,
-          'cap mismatch: ' + JSON.stringify(out))
-    check(done.entry.lines.join('\n').includes('output truncated at 65536 bytes'),
-          'missing truncation marker')
+    check(out.truncated !== true && out.output_bytes > 65536 &&
+          out.output_limit === 67108864,
+          'full output mismatch: ' + JSON.stringify(out))
+    check(!done.entry.lines.join('\n').includes('output truncated at'),
+          'unexpected truncation marker')
+    check(done.entry.lines.length >= 30001 ||
+          done.entry.line_count >= 30001,
+          'full output line count mismatch: ' +
+          JSON.stringify({ lines: done.entry.lines.length, lc: done.entry.line_count }))
     const range = await edit.request({
-      op: 'view-range', view: r.view_id, start_line: 0, count: 8,
+      op: 'view-range', view: r.view_id, start_line: 29998, count: 4,
     })
     check(range.ok === true && Array.isArray(range.lines) &&
-          range.lines.length <= 8 && range.lines.length > 0 &&
-          range.line_count > 8,
+          range.lines.length <= 4 && range.lines.length > 0 &&
+          range.line_count >= 30001 &&
+          range.lines[0] === '29998' && range.lines[1] === '29999',
           'view-range on output mismatch: ' + JSON.stringify(range).slice(0, 250))
     const scroll = await edit.request({ op: 'view-scroll', y: 5 })
     check(scroll.ok === true && scroll.scroll && scroll.scroll.y === 5,
           'view-scroll on output mismatch: ' + JSON.stringify(scroll).slice(0, 250))
+    // PTY stdin bytes reach a running command.
+    const rr = await edit.request({
+      op: 'shell-run', surface: 'shell',
+      command: 'read line; printf "got:%s\\n" "$line"',
+    })
+    check(rr.ok === true, 'PTY stdin shell-run failed')
+    await wait(60)
+    const inp = await edit.request({
+      op: 'shell-stdin', view: rr.view_id, data: 'pty-line\r',
+    })
+    check(inp.ok === true && inp.bytes === 9,
+          'shell-stdin request mismatch: ' + JSON.stringify(inp).slice(0, 250))
+    const ptyDone = await waitDone(edit, rr.view_id)
+    check(ptyDone.entry.lines.join('\n').includes('got:pty-line'),
+          'PTY stdin output missing: ' + ptyDone.entry.lines.join('\n'))
   }
 
   // Compile surface: title/footer/exit code.
@@ -549,14 +558,12 @@ try {
     const r = await edit.request({ op: 'shell-run', surface: 'shell', command: 'cat run.txt' })
     const first = await waitDone(edit, r.view_id)
     check(first.entry.lines.join('\n').includes('one'), 'rerun initial output missing')
+    // Read-only output rejects edits; rerun replaces the transcript.
     const editOut = await edit.request({
       op: 'apply', view: r.view_id, event: [ 'command', 'set-point', 0 ],
     })
-    check(editOut.ok === true, 'rerun output set-point failed')
-    const typeOut = await edit.request({
-      op: 'apply', view: r.view_id, event: [ 'type', 'EDIT' ],
-    })
-    check(typeOut.ok === true, 'rerun output edit failed')
+    check(editOut.ok === false && editOut.code === 'read_only_view',
+          'rerun output set-point not rejected: ' + JSON.stringify(editOut).slice(0, 250))
     Fs.writeFileSync(Path.join(work, 'run.txt'), 'two\n')
     const rr = await edit.request({ op: 'shell-run', action: 'rerun', view: r.view_id })
     check(rr.ok === true && rr.view_id === r.view_id, 'rerun failed: ' + JSON.stringify(rr).slice(0, 250))
@@ -564,10 +571,8 @@ try {
     const stext = second.entry.lines.join('\n')
     check(stext.includes('two') && !stext.includes('one') &&
           !stext.includes('EDIT') && second.entry.output.edited !== true &&
-          second.entry.buffer && second.entry.buffer.point === 0 &&
-          second.entry.buffer.mark == null &&
-          second.entry.buffer.mark_active !== true,
-          'rerun did not replace/clear edited output: ' + stext)
+          second.entry.editable === false && !second.entry.buffer,
+          'rerun did not replace read-only output: ' + stext)
     const long = await edit.request({
       op: 'shell-run', surface: 'shell', command: 'sleep 5', timeout_ms: 5000,
     })
@@ -668,8 +673,8 @@ try {
           done.entry.output.status === 'exited' &&
           done.entry.output.exit_code === 0 &&
           text.includes('runline-one') &&
-          done.entry.kind === 'output' && done.entry.editable === true &&
-          done.entry.buffer && done.entry.point,
+          done.entry.kind === 'output' && done.entry.editable === false &&
+          !done.entry.buffer && !done.entry.point,
           'runline line output mismatch: ' + JSON.stringify(done.entry).slice(0, 300))
 
     // Comment line runs (exit 0), whitespace is rejected no-op, error exit 7.
@@ -827,10 +832,8 @@ try {
     check(wdone.entry.output.status === 'exited' &&
           wdone.entry.output.exit_code === 0 &&
           wlines.join('\n').includes('runline-one') &&
-          wdone.entry.editable === true && wdone.entry.buffer &&
-          wdone.entry.buffer.text === undefined &&
-          typeof wdone.entry.buffer.first_line === 'string' &&
-          wdone.entry.point && wdone.entry.point.offset === 0,
+          wdone.entry.editable === false && !wdone.entry.buffer &&
+          !wdone.entry.point && wdone.entry.window,
           'runline windowed output mismatch: ' + JSON.stringify(wdone.entry).slice(0, 400))
     win.close()
   }

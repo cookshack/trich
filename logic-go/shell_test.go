@@ -104,12 +104,12 @@ func TestShellRunOutputsAndExitStatuses(t *testing.T) {
 	if out.Status != shellStatusExited || out.ExitCode == nil || *out.ExitCode != 0 {
 		t.Fatalf("echo status=%s exit=%v", out.Status, out.ExitCode)
 	}
-	text := strings.Join(out.lines, "\n")
+	text := strings.Join(out.linesCopy(), "\n")
 	if !strings.Contains(text, "hello") || !strings.Contains(text, "oops") {
 		t.Fatalf("combined stdout/stderr missing: %q", text)
 	}
-	if len(out.lines) < 2 || out.lines[0] != "$ printf 'hello\\n'; printf 'oops\\n' >&2" {
-		t.Fatalf("echoed command line mismatch: %#v", out.lines)
+	if len(out.linesCopy()) < 2 || out.linesCopy()[0] != "$ printf 'hello\\n'; printf 'oops\\n' >&2" {
+		t.Fatalf("echoed command line mismatch: %#v", out.linesCopy())
 	}
 
 	out = run(`exit 7`)
@@ -122,7 +122,8 @@ func TestShellRunOutputsAndExitStatuses(t *testing.T) {
 		t.Fatalf("false status=%s exit=%v", out.Status, out.ExitCode)
 	}
 
-	// Stored views expose output metadata and editable buffer fields on the wire.
+	// Stored views expose read-only full output metadata on the wire; shell
+	// and compile output is not an editable buffer.
 	viewID, _ := shellRun(t, svc, ioc, map[string]any{
 		"op": "shell-run", "surface": "compile",
 		"command": `printf 'compile-ok'`,
@@ -135,8 +136,8 @@ func TestShellRunOutputsAndExitStatuses(t *testing.T) {
 	for _, s := range view.Views {
 		if s.ID == viewID {
 			found = true
-			if s.Kind != viewKindOutput || s.Surface != shellSurfaceCompile || !s.Editable ||
-				s.Buffer == nil || s.Point == nil || s.Modified {
+			if s.Kind != viewKindOutput || s.Surface != shellSurfaceCompile || s.Editable ||
+				s.Buffer != nil || s.Point != nil || s.Modified {
 				t.Fatalf("output surface mismatch: %+v", s)
 			}
 			if s.Output == nil || s.Output.Kind != shellSurfaceCompile || s.Output.Status != shellStatusExited ||
@@ -187,7 +188,7 @@ func TestShellRunAsyncLivenessAndViewAccess(t *testing.T) {
 	}
 
 	pumpShellEvents(t, svc, func() bool { return !rec.Output.Running })
-	text := strings.Join(rec.Output.lines, "\n")
+	text := strings.Join(rec.Output.linesCopy(), "\n")
 	if !strings.Contains(text, "start") || !strings.Contains(text, "end") {
 		t.Fatalf("streamed output missing: %q", text)
 	}
@@ -230,8 +231,8 @@ func TestShellRunNoTimeoutByDefault(t *testing.T) {
 	out := waitShellDone(t, svc, viewID)
 	if out.TimeoutMs != 0 || out.Status != shellStatusExited ||
 		out.ExitCode == nil || *out.ExitCode != 0 ||
-		!strings.Contains(strings.Join(out.lines, "\n"), "done") {
-		t.Fatalf("default no-timeout run mismatch: %+v lines=%#v", out, out.lines)
+		!strings.Contains(strings.Join(out.linesCopy(), "\n"), "done") {
+		t.Fatalf("default no-timeout run mismatch: %+v lines=%#v", out, out.linesCopy())
 	}
 
 	// Explicit timeout above the old 60s max is accepted, not rejected.
@@ -241,8 +242,8 @@ func TestShellRunNoTimeoutByDefault(t *testing.T) {
 	})
 	bigOut := waitShellDone(t, svc, bigID)
 	if bigOut.TimeoutMs != 1111000 || bigOut.Status != shellStatusExited ||
-		!strings.Contains(strings.Join(bigOut.lines, "\n"), "big") {
-		t.Fatalf("large explicit timeout mismatch: %+v lines=%#v", bigOut, bigOut.lines)
+		!strings.Contains(strings.Join(bigOut.linesCopy(), "\n"), "big") {
+		t.Fatalf("large explicit timeout mismatch: %+v lines=%#v", bigOut, bigOut.linesCopy())
 	}
 
 	// Rerun without timeout_ms preserves unbounded (0).
@@ -269,45 +270,107 @@ func TestShellRunNoTimeoutByDefault(t *testing.T) {
 	}
 }
 
-func TestShellRunOutputCap(t *testing.T) {
+func TestShellFullOutputSpool(t *testing.T) {
 	t.Parallel()
 	work := t.TempDir()
 	svc, ioc := newShellTestService(t, work, "edit")
+	// ~190 KiB, well past the old 64 KiB transcript cap: full output stays
+	// available through lines/window/range without truncation.
 	viewID, _ := shellRun(t, svc, ioc, map[string]any{
 		"op": "shell-run", "surface": "shell",
 		"command": `seq 1 30000`,
 	})
 	out := waitShellDone(t, svc, viewID)
-	if !out.Truncated {
-		t.Fatal("large output was not marked truncated")
+	if out.Truncated {
+		t.Fatal("large output was marked truncated under spool budget")
 	}
-	if out.OutputBytes != shellMaxOutputBytes {
-		t.Fatalf("output_bytes=%d want %d", out.OutputBytes, shellMaxOutputBytes)
+	if out.OutputBytes <= shellMaxOutputBytes || out.OutputBytes > int(shellSpoolMaxBytes) {
+		t.Fatalf("output_bytes=%d want > old cap and <= spool budget", out.OutputBytes)
 	}
-	if out.OutputLimit != shellMaxOutputBytes {
-		t.Fatalf("output_limit=%d want %d", out.OutputLimit, shellMaxOutputBytes)
+	if out.OutputLimit != int(shellSpoolMaxBytes) {
+		t.Fatalf("output_limit=%d want %d", out.OutputLimit, shellSpoolMaxBytes)
 	}
-	total := 0
-	for _, line := range out.lines[1:] {
-		total += len(line) + 1
+	if out.lineCount() < 30001 {
+		t.Fatalf("line count=%d want >= 30001", out.lineCount())
 	}
-	if total > shellMaxOutputBytes+200 {
-		t.Fatalf("stored output too large: %d", total)
+	if out.lineAt(out.lineCount()-2) != "30000" ||
+		!strings.Contains(out.linesText(), "29999\n30000") {
+		t.Fatalf("tail output missing: last=%q", out.lineAt(out.lineCount()-2))
 	}
-	last := out.lines[len(out.lines)-1]
-	if !strings.Contains(last, "output truncated at") {
-		t.Fatalf("missing truncation marker: %q", last)
-	}
-	// Read-only view-range on output returns bounded lines.
+	// Read-only view-range on output returns bounded lines from the spool.
 	vresp := shellReq(t, svc, ioc, map[string]any{
 		"id": "range", "op": "view-range", "view": viewID,
-		"start_line": 0, "count": 5,
+		"start_line": 29998, "count": 4,
 	})
 	if vresp["ok"] != true {
 		t.Fatalf("view-range failed: %v", vresp)
 	}
-	if lines, ok := vresp["lines"].([]any); !ok || len(lines) == 0 {
-		t.Fatalf("view-range missing lines: %v", vresp)
+	lines := anyStrings(vresp["lines"])
+	if len(lines) < 3 || lines[0] != "29998" || lines[1] != "29999" || lines[2] != "30000" {
+		t.Fatalf("tail view-range mismatch: %v", vresp)
+	}
+	// ANSI control sequences render in the active line instead of leaking raw
+	// escapes: CR overwrites from column 0, CSI K clears to end, colors strip.
+	ansiID, _ := shellRun(t, svc, ioc, map[string]any{
+		"op": "shell-run", "surface": "shell",
+		"command": `printf 'abcdef\rxy\033[K\n\033[31mred\033[0m\n'`,
+	})
+	ansiOut := waitShellDone(t, svc, ansiID)
+	ansiText := strings.Join(ansiOut.linesCopy(), "\n")
+	if strings.Contains(ansiText, "\x1b") || !strings.Contains(ansiText, "xy\n") ||
+		!strings.Contains(ansiText, "red") {
+		t.Fatalf("ANSI output not rendered: %q", ansiText)
+	}
+}
+
+func TestShellRunPTYStdinAndControlBytes(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	svc, ioc := newShellTestService(t, work, "edit")
+	viewID, _ := shellRun(t, svc, ioc, map[string]any{
+		"op": "shell-run", "surface": "shell",
+		"command": `read line; printf 'got:%s\n' "$line"`,
+	})
+	rec := shellOutputView(t, svc, viewID)
+	waitOutputContains(t, svc, viewID, "$ read line")
+	r := shellReq(t, svc, ioc, map[string]any{
+		"op": "shell-stdin", "view": viewID, "data": "hello\r",
+	})
+	if r["ok"] != true || r["bytes"] != float64(6) {
+		t.Fatalf("shell-stdin failed: %v", r)
+	}
+	out := waitShellDone(t, svc, viewID)
+	if strings.Contains(out.linesText(), "hello") == false ||
+		!strings.Contains(out.linesText(), "got:hello") || out.Status != shellStatusExited {
+		t.Fatalf("PTY stdin output missing: %+v text=%q", out, out.linesText())
+	}
+	// Ctrl-D (0x04) via raw quoted-insert byte reaches the PTY line discipline
+	// and closes cat's stdin; the command completes normally.
+	catID, _ := shellRun(t, svc, ioc, map[string]any{
+		"op": "shell-run", "surface": "shell",
+		"command": `cat; printf 'after-eof\n'`,
+	})
+	_ = rec
+	pumpShellEvents(t, svc, func() bool {
+		return strings.Contains(shellOutputView(t, svc, catID).Output.linesText(), "$ cat")
+	})
+	r = shellReq(t, svc, ioc, map[string]any{
+		"op": "shell-stdin", "view": catID, "data": "\x04",
+	})
+	if r["ok"] != true {
+		t.Fatalf("shell-stdin Ctrl-D failed: %v", r)
+	}
+	catOut := waitShellDone(t, svc, catID)
+	if catOut.Status != shellStatusExited || !strings.Contains(catOut.linesText(), "after-eof") {
+		t.Fatalf("Ctrl-D EOF output mismatch: %+v text=%q", catOut, catOut.linesText())
+	}
+	// Stdin to a finished command rejects without mutation.
+	before := svc.seq
+	r = shellReq(t, svc, ioc, map[string]any{
+		"op": "shell-stdin", "view": catID, "data": "x",
+	})
+	if r["ok"] != false || r["no_mutation"] != true || svc.seq != before {
+		t.Fatalf("finished stdin not rejected: %v", r)
 	}
 }
 
@@ -348,8 +411,8 @@ func TestShellRunCwdAndRoleGating(t *testing.T) {
 	if out.Cwd != "sub" {
 		t.Fatalf("selected cwd=%q want sub", out.Cwd)
 	}
-	if !strings.Contains(strings.Join(out.lines, "\n"), "\nsub\n") {
-		t.Fatalf("command did not run in selected dir: %q", strings.Join(out.lines, "\n"))
+	if !strings.Contains(strings.Join(out.linesCopy(), "\n"), "\nsub\n") {
+		t.Fatalf("command did not run in selected dir: %q", strings.Join(out.linesCopy(), "\n"))
 	}
 	// Commands always run in the owning buffer cwd; request cwd overrides are
 	// refused with no mutation (internal command cd is the command's business).
@@ -396,43 +459,31 @@ func TestShellRunReadOnlyViewScrollAndRerun(t *testing.T) {
 		"op": "shell-run", "surface": "shell", "command": `cat run.txt; seq 1 30`,
 	})
 	out := waitShellDone(t, svc, viewID)
-	if !strings.Contains(strings.Join(out.lines, "\n"), "one") {
-		t.Fatalf("first run output missing: %#v", out.lines)
+	if !strings.Contains(strings.Join(out.linesCopy(), "\n"), "one") {
+		t.Fatalf("first run output missing: %#v", out.linesCopy())
 	}
-	// Output view is an editable transient buffer: edits/point work, file
-	// saves are rejected without touching disk, and rerun clears edits.
+	// Output view is a read-only file-backed log: apply edits are rejected,
+	// file saves are rejected, view-point works read-only, and rerun replaces
+	// the transcript.
 	edit := shellReq(t, svc, ioc, map[string]any{
 		"id": "edit", "op": "apply", "event": []any{"type", "Z"},
 	})
-	if edit["ok"] != true {
-		t.Fatalf("edit on output view failed: %v", edit)
+	if edit["ok"] != false || edit["code"] != "read_only_view" {
+		t.Fatalf("edit on read-only output view not rejected: %v", edit)
 	}
-	if !strings.HasPrefix(strings.Join(out.lines, "\n"), "Z$ cat") || !out.Edited {
-		t.Fatalf("output edit not reflected: edited=%v lines=%#v", out.Edited, out.lines)
+	if !strings.HasPrefix(strings.Join(out.linesCopy(), "\n"), "$ cat") || out.Edited {
+		t.Fatalf("read-only output changed: edited=%v lines=%#v", out.Edited, out.linesCopy())
 	}
 	save := shellReq(t, svc, ioc, map[string]any{"id": "save", "op": "save"})
-	if save["ok"] != false || save["code"] != "not_file_buffer" ||
-		save["editable"] != true || save["file"] != false || save["no_mutation"] != true {
-		t.Fatalf("save on output view not rejected as non-file: %v", save)
+	if save["ok"] != false || save["code"] != "read_only_view" || save["no_mutation"] != true {
+		t.Fatalf("save on output view not rejected: %v", save)
 	}
 	point := shellReq(t, svc, ioc, map[string]any{
 		"id": "point", "op": "view-point", "view": viewID, "line": 0, "col": 0,
 	})
 	if point["ok"] != true || point["offset"] != float64(0) || point["line"] != float64(0) ||
-		point["line_count"] != float64(len(out.lines)) {
+		point["line_count"] != float64(len(out.linesCopy())) {
 		t.Fatalf("view-point on output view failed: %v", point)
-	}
-	mark := shellReq(t, svc, ioc, map[string]any{
-		"id": "mark", "op": "apply", "event": []any{"command", "set-point", 0},
-	})
-	if mark["ok"] != true {
-		t.Fatalf("set-point on output failed: %v", mark)
-	}
-	mark = shellReq(t, svc, ioc, map[string]any{
-		"id": "mark2", "op": "apply", "event": []any{"command", "set-mark"},
-	})
-	if mark["ok"] != true || !out.buf.HasMark || out.buf.Mark != 0 || out.buf.Point != 0 {
-		t.Fatalf("set-mark on output failed: %v buf=%+v", mark, out.buf)
 	}
 	scroll := shellReq(t, svc, ioc, map[string]any{
 		"id": "scroll", "op": "view-scroll", "y": 1,
@@ -457,12 +508,12 @@ func TestShellRunReadOnlyViewScrollAndRerun(t *testing.T) {
 		t.Fatalf("rerun view_id=%q want %q", got, viewID)
 	}
 	out = waitShellDone(t, svc, viewID)
-	text := strings.Join(out.lines, "\n")
-	if strings.Contains(text, "one") || strings.Contains(text, "Z$") || !strings.Contains(text, "two") {
+	text := strings.Join(out.linesCopy(), "\n")
+	if strings.Contains(text, "one") || !strings.Contains(text, "two") {
 		t.Fatalf("rerun output not replaced: %q", text)
 	}
-	if out.Edited || out.buf == nil || out.buf.Point != 0 || out.buf.HasMark || len(out.buf.Undo) != 0 {
-		t.Fatalf("rerun did not reset editable output state: edited=%v buf=%+v", out.Edited, out.buf)
+	if out.Edited || out.buf != nil {
+		t.Fatalf("rerun did not keep read-only output state: edited=%v buf=%+v", out.Edited, out.buf)
 	}
 
 	// Interrupt a long-running command.
@@ -494,8 +545,8 @@ func TestShellRunRestoreNoSecrets(t *testing.T) {
 		"command": `printf 'secret-output-xyz\n'`,
 	})
 	out := waitShellDone(t, svc, viewID)
-	if !strings.Contains(strings.Join(out.lines, "\n"), "secret-output-xyz") {
-		t.Fatalf("command output missing: %#v", out.lines)
+	if !strings.Contains(strings.Join(out.linesCopy(), "\n"), "secret-output-xyz") {
+		t.Fatalf("command output missing: %#v", out.linesCopy())
 	}
 	rs := shellReq(t, svc, ioc, map[string]any{"id": "rs", "op": "restore-save"})
 	if rs["ok"] != true {
@@ -538,8 +589,8 @@ func TestShellRunRestoreNoSecrets(t *testing.T) {
 	if rec.Output.Command != "" {
 		t.Fatalf("restored output kept command: %q", rec.Output.Command)
 	}
-	if strings.Contains(strings.Join(rec.Output.lines, "\n"), "secret-output-xyz") {
-		t.Fatalf("restored output kept output: %#v", rec.Output.lines)
+	if strings.Contains(strings.Join(rec.Output.linesCopy(), "\n"), "secret-output-xyz") {
+		t.Fatalf("restored output kept output: %#v", rec.Output.linesCopy())
 	}
 	rerun := shellReq(t, restored, rio, map[string]any{
 		"id": "rerun", "op": "shell-run", "action": "rerun", "view": viewID,
@@ -693,8 +744,8 @@ func TestShellRunPanePlacementReuseConflictAndDiagnostics(t *testing.T) {
 		"command": `cat data.txt`,
 	})
 	out := waitShellDone(t, svc, oneID)
-	if out.Cwd != "." || !strings.Contains(strings.Join(out.lines, "\n"), "one") {
-		t.Fatalf("first run output mismatch: %+v lines=%#v", out, out.lines)
+	if out.Cwd != "." || !strings.Contains(strings.Join(out.linesCopy(), "\n"), "one") {
+		t.Fatalf("first run output mismatch: %+v lines=%#v", out, out.linesCopy())
 	}
 	if len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 || !svc.vm.isTabBarHidden() ||
 		svc.vm.focus != oneID || len(svc.vm.views) != viewsBefore+1 {
@@ -743,11 +794,11 @@ func TestShellRunPanePlacementReuseConflictAndDiagnostics(t *testing.T) {
 		t.Fatalf("same command reuse id=%q want %q", reuseID, oneID)
 	}
 	out = waitShellDone(t, svc, reuseID)
-	text := strings.Join(out.lines, "\n")
+	text := strings.Join(out.linesCopy(), "\n")
 	if strings.Contains(text, "\none\n") || !strings.Contains(text, "updated") ||
-		out.TimeoutMs != 4321 || out.OutputLimit != shellMaxOutputBytes ||
+		out.TimeoutMs != 4321 || out.OutputLimit != shellSpoolMaxBytes ||
 		len(out.Diagnostics) != 0 || out.DiagnosticCount != 0 || out.DiagnosticIndex != -1 {
-		t.Fatalf("reuse did not clear/update output: %+v lines=%#v", out, out.lines)
+		t.Fatalf("reuse did not clear/update output: %+v lines=%#v", out, out.linesCopy())
 	}
 	if len(svc.vm.tabs) != 1 || len(svc.vm.views) != viewsBefore+2 ||
 		svc.vm.focus != oneID || svc.vm.byID[twoID] == nil {
@@ -790,11 +841,11 @@ func TestShellRunPanePlacementReuseConflictAndDiagnostics(t *testing.T) {
 		t.Fatalf("compile reuse id=%q want %q", diagID2, diagID)
 	}
 	diagOut = waitShellDone(t, svc, diagID2)
-	diagText := strings.Join(diagOut.lines, "\n")
+	diagText := strings.Join(diagOut.linesCopy(), "\n")
 	if diagOut.DiagnosticCount != 0 || len(diagOut.Diagnostics) != 0 ||
 		diagOut.DiagnosticIndex != -1 || diagOut.DiagnosticsTruncated ||
 		strings.Contains(diagText, "mystery") || !strings.Contains(diagText, "clean") {
-		t.Fatalf("compile reuse kept stale diagnostics: %+v lines=%#v", diagOut, diagOut.lines)
+		t.Fatalf("compile reuse kept stale diagnostics: %+v lines=%#v", diagOut, diagOut.linesCopy())
 	}
 
 	// Existing matching command still running: structured no-mutation
@@ -812,7 +863,7 @@ func TestShellRunPanePlacementReuseConflictAndDiagnostics(t *testing.T) {
 	viewsBeforeConflict := len(svc.vm.views)
 	tabsBeforeConflict := len(svc.vm.tabs)
 	runIDBefore := longRec.Output.runID
-	linesBefore := strings.Join(longRec.Output.lines, "\n")
+	linesBefore := strings.Join(longRec.Output.linesCopy(), "\n")
 	conflict := shellReq(t, svc, ioc, map[string]any{
 		"id": "run-long-again", "op": "shell-run", "surface": "shell",
 		"command": `sleep 5`, "timeout_ms": 5000,
@@ -826,7 +877,7 @@ func TestShellRunPanePlacementReuseConflictAndDiagnostics(t *testing.T) {
 	if svc.seq != seqBefore || len(svc.vm.views) != viewsBeforeConflict ||
 		len(svc.vm.tabs) != tabsBeforeConflict ||
 		longRec.Output.runID != runIDBefore || !longRec.Output.Running ||
-		strings.Join(longRec.Output.lines, "\n") != linesBefore {
+		strings.Join(longRec.Output.linesCopy(), "\n") != linesBefore {
 		t.Fatalf("running conflict mutated state seq=%d/%d views=%d/%d tabs=%d/%d run=%d/%d",
 			seqBefore, svc.seq, viewsBeforeConflict, len(svc.vm.views),
 			tabsBeforeConflict, len(svc.vm.tabs), runIDBefore, longRec.Output.runID)

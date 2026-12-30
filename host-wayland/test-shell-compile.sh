@@ -261,7 +261,7 @@ one([ step(9).line ], /active_kind=output active_title="Shell: pwd; seq 1 60/, '
 if (step(9).kind !== 'output') fail('shell view kind ' + step(9).kind)
 one(step(9).outputs, / service_output .*command="pwd; seq 1 60/, 'shell command metadata')
 // 10: shell-wait completes the command and leaves output focused.
-one([ ...step(9).outputs, ...step(10).outputs ], / service_output .*kind=output surface=shell .*cwd=[^ ]*sub status=exited exit=3 running=0 .*truncated=0 bytes=\d+ limit=65536 timeout_ms=0 restored=0 lines=6[0-9] /, 'shell output metadata')
+one([ ...step(9).outputs, ...step(10).outputs ], / service_output .*kind=output surface=shell .*cwd=[^ ]*sub status=exited exit=3 running=0 .*truncated=0 bytes=\d+ limit=67108864 timeout_ms=0 restored=0 lines=6[0-9] /, 'shell output metadata')
 one([ step(10).line ], /active_kind=output active_title="Shell: pwd; seq 1 60/, 'shell output stays active')
 // 11-12: output scroll commands update the service pane first_line.
 one(step(11).reqs, /op=view-scroll .*"dy":/, 'output scroll down request')
@@ -284,25 +284,25 @@ one(step(20).prompts, /kind=compile .*event=edit/, 'compile prompt edit')
 one(step(21).reqs, /op=shell-run .*"surface":"compile".*"command":"printf compile-ok/, 'compile-run request')
 one([ step(21).line ], /active_kind=output active_title="Compile: printf compile-ok/, 'compile output focus')
 one(step(21).outputs, / service_output .*surface=compile .*command="printf compile-ok/, 'compile command metadata')
-one([ ...step(21).outputs, ...step(22).outputs ], / service_output .*surface=compile .*cwd=[^ ]*\/sub status=exited exit=0 running=0 .*limit=65536 timeout_ms=0 restored=0 lines=3 /, 'compile output metadata')
+one([ ...step(21).outputs, ...step(22).outputs ], / service_output .*surface=compile .*cwd=[^ ]*\/sub status=exited exit=0 running=0 .*limit=67108864 timeout_ms=0 restored=0 lines=3 /, 'compile output metadata')
 one([ step(22).line ], /active_kind=output active_title="Compile: printf compile-ok/, 'compile output stays active')
 // Prompt result logs for shell and compile.
 one(step(9).results, /^info host_prompt_result kind=shell action=submit command="/, 'shell prompt result')
 one(step(21).results, /^info host_prompt_result kind=compile action=submit command="printf compile-ok/, 'compile prompt result')
 
-// 23: typing into a compile output view edits the transient editable output
-// buffer (todo 154/155): normal service apply type, seq bumps, output stays
-// active, no host shrug, and the workspace file is untouched.
-one([ step(23).line ], /response_ok=1 response_code= active_kind=output active_title="Compile: printf compile-ok; exit 0"/, 'output type accepted')
-if (seqOf(step(23)) <= seqOf(step(22)))
-  fail('output type did not bump service seq: ' + seqOf(22) + ' -> ' + seqOf(23))
+// 23: typing into a shell/compile output view is rejected read-only: no
+// service apply, no seq bump, output stays active, host empty-key log, and
+// the workspace file is untouched.
+one([ step(23).line ], /response_ok=1 response_code= active_kind=output active_title="Compile: printf compile-ok; exit 0"/, 'read-only output keeps focus')
+if (seqOf(step(23)) !== seqOf(step(22)))
+  fail('read-only output type changed service seq: ' + seqOf(step(22)) + ' -> ' + seqOf(step(23)))
 if (focusOf(step(23)) !== focusOf(step(22)))
-  fail('output type changed focus: ' + focusOf(step(22)) + ' -> ' + focusOf(step(23)))
-none(step(23).keyEmpty, /seq="Z" source=text/, 'output type no key_empty')
-none(step(23).shrugs, /seq="Z"/, 'output type no shrug')
-one(step(23).responses, /^info service_response .* ok=1 /, 'output type service response ok')
+  fail('read-only output type changed focus: ' + focusOf(step(22)) + ' -> ' + focusOf(step(23)))
+one(step(23).keyEmpty, /seq="Z" source=text .*none|no_command/, 'read-only output type key_empty')
+one(step(23).shrugs, /source=text seq="Z"/, 'read-only output type shrug')
+none(step(23).responses, /^info service_response .* ok=1 /, 'read-only output type has no service mutation')
 if (Fs.readFileSync(process.env.TMP + '/work/sub/a.txt', 'utf8') !== 'alpha\n')
-  fail('output type changed workspace file')
+  fail('read-only output type changed workspace file')
 // 24-25: q buries compile output (revealing shell), second q returns to sub/a.txt.
 one([ step(24).line ], /active_kind=output active_title="Shell: /, 'q reveals previous shell output')
 if (step(25).kind !== 'editable' || step(25).title !== 'sub/a.txt')
