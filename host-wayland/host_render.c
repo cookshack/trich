@@ -18787,47 +18787,93 @@ int host_modeline_icon_hit(Host *h, double lx, double ly) {
   int W;
   int i;
 
-  if (!h || !h->svc || h->line_h <= 0 || h->cell_w <= 0.0)
-    return 0;
-  v = service_client_view(h->svc);
-  if (!v || v->n_panes <= 0)
+  if (!h || h->line_h <= 0 || h->cell_w <= 0.0)
     return 0;
   s = h->scale > 0 ? h->scale : 1;
   bx = (int)(lx * (double)s);
   by = (int)(ly * (double)s);
   W = h->width * s;
-  for (i = 0; i < v->n_panes; i++) {
-    const ServicePane *p = &v->panes[i];
-    HostModelineGeom g;
-    int x0, y0, x1, y1;
+  if (h->svc) {
+    v = service_client_view(h->svc);
+    if (!v)
+      return 0;
+    if (v->n_panes > 0) {
+      for (i = 0; i < v->n_panes; i++) {
+        const ServicePane *p = &v->panes[i];
+        HostModelineGeom g;
+        int x0, y0, x1, y1;
+        int util_vis = host_utility_view_visible_on_pane(h, p);
 
-    if (!p->id || !p->id[0] || p->cols <= 0 || p->rows <= 0)
-      continue;
-    x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
-    x1 = h->margin_px +
-         (int)llround((double)(p->x + p->cols) * h->cell_w);
-    y0 = h->content_top + p->y * h->line_h;
-    y1 = h->content_top + (p->y + p->rows) * h->line_h;
-    if (x0 < 0)
-      x0 = 0;
-    if (x1 > W)
-      x1 = W;
-    if (y0 < h->content_top)
-      y0 = h->content_top;
-    if (y1 > h->status_top)
-      y1 = h->status_top;
-    if (!host_pane_modeline_geom(h, v, p, x0, y0, x1, y1, &g))
-      continue;
-    if (by < g.row_y0 || by >= g.row_y1)
-      continue;
-    if (g.icon_w > 0 && bx >= g.icon_x &&
-        bx < g.icon_x + g.icon_w)
-      return 1;
-    if (g.save_w > 0 && bx >= g.save_x &&
-        bx < g.save_x + g.save_w)
-      return 1;
+        if (!p->id || !p->id[0] || p->cols <= 0 || p->rows <= 0)
+          continue;
+        x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+        x1 = h->margin_px +
+             (int)llround((double)(p->x + p->cols) * h->cell_w);
+        y0 = h->content_top + p->y * h->line_h;
+        y1 = h->content_top + (p->y + p->rows) * h->line_h;
+        if (x0 < 0)
+          x0 = 0;
+        if (x1 > W)
+          x1 = W;
+        if (y0 < h->content_top)
+          y0 = h->content_top;
+        if (y1 > h->status_top)
+          y1 = h->status_top;
+        if (!host_pane_modeline_geom(h, v, p, x0, y0, x1, y1, &g))
+          continue;
+        if (by < g.row_y0 || by >= g.row_y1)
+          continue;
+        if (host_pane_is_dir(h, p) && !util_vis) {
+          int focused = p->id && v->active_pane &&
+                        strcmp(p->id, v->active_pane) == 0;
+          int row_h = host_modeline_row_height(h);
+          int focus_top = focused ? host_pane_focus_top_height(h) : 0;
+          int content_y0;
+          int content_h;
+          int icon_size = h->line_h - 6 * s;
+          int icon_x;
+          int icon_y;
+
+          if (row_h < 1)
+            row_h = h->line_h > 0 ? h->line_h : 1;
+          if (focus_top > row_h)
+            focus_top = row_h;
+          content_y0 = y0 + focus_top;
+          content_h = row_h - focus_top;
+          if (icon_size < 6)
+            icon_size = 6 > row_h ? row_h : 6;
+          icon_x = x0 + 4 * s +
+                   (int)llround(((double)HOST_ML_ICON_COLS * h->cell_w -
+                                 (double)icon_size) / 2.0);
+          icon_y = content_y0 +
+                   (content_h > icon_size ? (content_h - icon_size) / 2 : 0);
+          if (bx >= icon_x && bx < icon_x + icon_size &&
+              by >= icon_y && by < icon_y + icon_size)
+            return 1;
+          continue;
+        }
+        if (g.icon_w > 0 && g.icon_h > 0 && bx >= g.icon_x &&
+            bx < g.icon_x + g.icon_w && by >= g.icon_y &&
+            by < g.icon_y + g.icon_h)
+          return 1;
+      }
+      return 0;
+    }
+    if (!v->has_buffer)
+      return 0;
   }
-  return 0;
+  else if (!h->core || slice_current_index(h->core) < 0) {
+    return 0;
+  }
+  {
+    HostModelineGeom g;
+
+    if (!host_core_modeline_geom(h, &g))
+      return 0;
+    return g.icon_w > 0 && g.icon_h > 0 && bx >= g.icon_x &&
+           bx < g.icon_x + g.icon_w && by >= g.icon_y &&
+           by < g.icon_y + g.icon_h;
+  }
 }
 
 

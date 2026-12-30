@@ -9792,6 +9792,9 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
       host_modeline_close_request(h, close_idx, "pointer");
       return;
     }
+    if (host_modeline_icon_hit(h, h->pointer_x, h->pointer_y) &&
+        host_modeline_icon_click(h, "pointer"))
+      return;
   }
   if (host_assist_separator_at(h, h->pointer_x, h->pointer_y) &&
       host_assist_drag_start(h)) {
@@ -10461,6 +10464,9 @@ static int host_cursor_desired_kind(Host *h) {
   }
   if (!host_prompt_focused(h) && (h->svc || h->core) &&
       host_modeline_close_pane_at(h, h->pointer_x, h->pointer_y, NULL))
+    return HOST_CURSOR_KIND_POINTER;
+  if (!host_prompt_focused(h) && (h->svc || h->core) &&
+      host_modeline_icon_hit(h, h->pointer_x, h->pointer_y))
     return HOST_CURSOR_KIND_POINTER;
   if (!host_prompt_focused(h) &&
       host_code_modeline_hit_at(h, h->pointer_x, h->pointer_y, NULL, NULL))
@@ -11132,6 +11138,10 @@ int host_hover_command_text(const Host *h, char *text, size_t text_cap,
       host_modeline_close_pane_at(h, x, y, NULL))
     return host_hover_set(text, text_cap, log_text, log_cap, "close buffer",
                           NULL);
+  if (!host_prompt_focused(h) && (h->svc || h->core) &&
+      host_modeline_icon_hit((Host *)h, x, y))
+    return host_hover_set(text, text_cap, log_text, log_cap,
+                          "describe buffer", NULL);
   if (!host_prompt_focused(h)) {
     int control = HOST_CODE_ML_NONE;
     const char *cmd;

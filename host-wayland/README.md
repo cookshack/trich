@@ -6329,7 +6329,12 @@ Additive logs: `describe_buffer_open`, `describe_buffer_status`,
 covers mode-icon click/key/command/profile opens, described contents/fields,
 redacted options, scrolling/refresh/PPM, global keys (`C-h k`, `C-x C-j`,
 `C-h b` refresh), bury/close paths, service and core surfaces, script
-redaction, and token/secret non-leak.
+redaction, and token/secret non-leak. Clicking the mode icon at the left of
+any modeline (editable, Dir, Code, builtin/special panes, unfocused split
+panes, and core/no-service modelines) always opens this Help: Buffer view for
+the clicked pane's buffer; an unfocused pane is focused first, the hover
+overlay shows `describe buffer` with the hand cursor, and the modified/save
+indicator slot is not part of the mode-icon target.
 
 
 ## Native About buffer and Describe Cmd (`about`, `C-h a`/`C-h C-a`; `describe command`, `C-h c`)

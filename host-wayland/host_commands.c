@@ -19565,40 +19565,87 @@ int host_disk_popup_script(Host *h, char *rest) {
 
 int host_modeline_icon_click(Host *h, const char *source) {
   const ServiceView *v;
-  const ServicePane *p;
+  const ServicePane *p = NULL;
   HostModeInfo mi;
+  char pane_buf[96] = "-";
   char viewbuf[160] = "-";
+  char iconbuf[64] = "-";
+  char modebuf[64] = "-";
   int index = -1;
   int focused = 0;
   int ok;
+  int opened;
+  const char *src = source && source[0] ? source : "pointer";
 
   if (!h || !host_modeline_icon_hit(h, h->pointer_x, h->pointer_y))
     return 0;
-  if (!host_modeline_pane_at(h, h->pointer_x, h->pointer_y, &index))
-    return 0;
-  v = service_client_view(h->svc);
-  if (!v || index < 0 || index >= v->n_panes)
-    return 0;
-  p = &v->panes[index];
-  ok = host_mode_info_for_service_pane_with_host(h, v, p, &mi, &focused);
-  if (p->view) {
-    const ServiceViewEntry *e = service_view_find_entry(v, p->view);
+  memset(&mi, 0, sizeof(mi));
+  if (h->svc) {
+    v = service_client_view(h->svc);
+    if (!v)
+      return 0;
+    if (v->n_panes > 0) {
+      if (!host_modeline_pane_at(h, h->pointer_x, h->pointer_y, &index))
+        return 0;
+      if (index < 0 || index >= v->n_panes)
+        return 0;
+      p = &v->panes[index];
+      ok = host_mode_info_for_service_pane_with_host(h, v, p, &mi,
+                                                     &focused);
+      if (p->id && p->id[0])
+        snprintf(pane_buf, sizeof(pane_buf), "%s", p->id);
+      if (p->view) {
+        const ServiceViewEntry *e = service_view_find_entry(v, p->view);
 
-    log_escape_text(e && e->id ? e->id : p->view, viewbuf,
-                    sizeof(viewbuf));
-  }
-  if (!focused && p->id && p->id[0]) {
-    char fields[256];
+        log_escape_text(e && e->id ? e->id : p->view, viewbuf,
+                        sizeof(viewbuf));
+      }
+      if (ok && mi.icon_name[0])
+        snprintf(iconbuf, sizeof(iconbuf), "%s", mi.icon_name);
+      if (ok && mi.mode_key[0])
+        snprintf(modebuf, sizeof(modebuf), "%s", mi.mode_key);
+      if (!focused && p->id && p->id[0]) {
+        char fields[256];
 
-    snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", p->id);
-    (void)host_send_window_request(h, "focus", fields);
+        snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", pane_buf);
+        (void)host_send_window_request(h, "focus", fields);
+      }
+    }
+    else if (v->has_buffer) {
+      focused = 1;
+      (void)host_mode_info_current(h, &mi, NULL, NULL);
+      if (v->buffer_name)
+        log_escape_text(v->buffer_name, viewbuf, sizeof(viewbuf));
+      if (mi.icon_name[0])
+        snprintf(iconbuf, sizeof(iconbuf), "%s", mi.icon_name);
+      if (mi.mode_key[0])
+        snprintf(modebuf, sizeof(modebuf), "%s", mi.mode_key);
+    }
+    else {
+      return 0;
+    }
   }
-  printf("info host_modeline_click ok=1 action=%s pane=%s view=\"%s\" "
-         "icon=%s mode_key=%s source=%s\n",
-         focused ? "noop" : "focus", p->id ? p->id : "-", viewbuf,
-         ok && mi.icon_name[0] ? mi.icon_name : "-",
-         ok && mi.mode_key[0] ? mi.mode_key : "-",
-         source ? source : "pointer");
+  else if (h->core && slice_current_index(h->core) >= 0) {
+    const char *nm = slice_current_name(h->core);
+
+    focused = 1;
+    (void)host_mode_info_current(h, &mi, NULL, NULL);
+    if (nm)
+      log_escape_text(nm, viewbuf, sizeof(viewbuf));
+    if (mi.icon_name[0])
+      snprintf(iconbuf, sizeof(iconbuf), "%s", mi.icon_name);
+    if (mi.mode_key[0])
+      snprintf(modebuf, sizeof(modebuf), "%s", mi.mode_key);
+  }
+  else {
+    return 0;
+  }
+  opened = host_describe_buffer_open(h, src);
+  printf("info host_modeline_click ok=%d action=%s pane=%s view=\"%s\" "
+         "icon=%s mode_key=%s source=%s focused=%d\n",
+         opened ? 1 : 0, opened ? "describe" : "noop",
+         pane_buf[0] ? pane_buf : "-", viewbuf, iconbuf, modebuf, src,
+         focused);
   fflush(stdout);
   h->redraw_needed = 1;
   return 1;

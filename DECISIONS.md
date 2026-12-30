@@ -1301,3 +1301,26 @@ Short transcripts still float the prompt directly under the content.
   (`--no-restore-save` restart cancel/state isolation), launcher
   `TestServiceArgsHostArgsAndStaleness` host-arg forwarding, and
   `bin/trich-check.sh` interactive restart argv assertions.
+
+## Modeline mode icon always opens describe buffer (2026-12-30)
+
+- Owner direction: clicking the mode icon at the left of the modelines must
+  always bring up `describe buffer` (matching Bred's `edMl-type` clickable
+  `data-run: describe buffer`). The native host already had a
+  `host_modeline_icon_click` helper but it was never wired into pointer press;
+  it only logged focus/noop and excluded core/local/no-service modelines and
+  Dir's custom-drawn header icon geometry.
+- Fix: pointer press checks `host_modeline_icon_hit` after modeline close and
+  invokes `host_modeline_icon_click`, which focuses the clicked service pane
+  when needed and calls `host_describe_buffer_open(h, "pointer")`.
+  `host_modeline_icon_hit` now covers service pane mode icons (including the
+  exact Dir header draw geometry and special/utility panes), unfocused split
+  panes, and core/no-service and service-local modelines; the modified/save
+  indicator slot is not part of the mode-icon hit target. Cursor desired kind
+  and the hover command overlay also treat the mode icon as a `pointer` /
+  `describe buffer` target.
+- Window UI only: no service/protocol/restore/canonical state changes.
+  Coverage: new `host-wayland/tests/261-mode-icon-describe.sh` (service
+  editable/Dir/Code icon clicks, hover overlay/cursor, unfocused split pane
+  focus+target view, core/no-service icon click, token/secret non-leak);
+  existing modehelp/modeline/describe suites still pass.
