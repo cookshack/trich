@@ -2855,6 +2855,13 @@ static int host_binding_command_active(const Host *h, const char *surface,
   return host_command_surface_match(cmd, bits);
 }
 
+/* Live keyboard/script tokens use A- (Alt/Meta canonical); M- entries in the
+ * built-in tables are legacy Emacs/Bred aliases kept for dispatch parity and
+ * are not listed as C-h B key rows. Profile bindings still display verbatim. */
+static int host_binding_key_legacy_m(const char *key) {
+  return key && key[0] == 'M' && key[1] == '-';
+}
+
 static void host_bindings_add_specs(HostKeyBindingRow *rows, int max,
                                     int *count, int *total,
                                     const HostBindingSpec *specs, int n) {
@@ -2862,10 +2869,13 @@ static void host_bindings_add_specs(HostKeyBindingRow *rows, int max,
 
   if (!specs)
     return;
-  for (i = 0; i < n; i++)
+  for (i = 0; i < n; i++) {
+    if (host_binding_key_legacy_m(specs[i].key))
+      continue;
     host_binding_row_add(rows, max, count, total, specs[i].key,
                          specs[i].command, specs[i].description,
                          HOST_BINDING_GROUP_MODE);
+  }
 }
 
 static const HostBindingSpec host_editable_bindings[] = {
@@ -3073,14 +3083,16 @@ static void host_bindings_add_local(Host *h, const char *surface,
 
   (void)h;
   for (i = 0; i < sizeof(alias_keys) / sizeof(alias_keys[0]); i++) {
-    const HostCommand *cmd = host_describe_find_command(h, surface,
-                                                        alias_keys[i]);
-    int group = (strcmp(alias_keys[i], "M-x") == 0 ||
-                 strcmp(alias_keys[i], "C-h C-a") == 0 ||
-                 strcmp(alias_keys[i], "C-x C-d") == 0)
-                    ? HOST_BINDING_GROUP_GLOBAL
-                    : HOST_BINDING_GROUP_MODE;
+    const HostCommand *cmd;
+    int group;
 
+    if (host_binding_key_legacy_m(alias_keys[i]))
+      continue;
+    cmd = host_describe_find_command(h, surface, alias_keys[i]);
+    group = (strcmp(alias_keys[i], "C-h C-a") == 0 ||
+             strcmp(alias_keys[i], "C-x C-d") == 0)
+                ? HOST_BINDING_GROUP_GLOBAL
+                : HOST_BINDING_GROUP_MODE;
     if (cmd && host_binding_command_active(h, surface, cmd))
       host_binding_row_add(rows, max, count, total, alias_keys[i],
                            cmd->name, cmd->description, group);
@@ -3538,6 +3550,8 @@ int host_key_bindings_collect(Host *h, const char *surface,
     int group;
 
     if (!cmd || !cmd->key || !cmd->key[0])
+      continue;
+    if (host_binding_key_legacy_m(cmd->key))
       continue;
     if (!host_binding_command_active(h, surface, cmd))
       continue;

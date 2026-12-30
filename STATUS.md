@@ -63,6 +63,14 @@ protocol, restore-schema, or canonical contract changes. Coverage:
 `host-wayland/tests/261-code-prompt-switch.sh`, existing
 `243-prompt-buffer-owned.sh`, prompt/panel tests; details in `DECISIONS.md`.
 
+## Describe Bindings canonical A- keys (2026-12-30)
+
+`C-h B` no longer lists legacy built-in `M-` alias rows (`M-x`, `M-f`, `M-b`,
+etc.) that duplicated canonical `A-` keys; live Alt/Meta keys use `A-`
+notation. Script/API alias dispatch and explicit profile bindings are
+unchanged. Coverage: `host-wayland/tests/218-describe-bindings.sh`; details in
+`DECISIONS.md`.
+
 ## VC mode keys under Mode in Describe Bindings (2026-12-30)
 
 Fixed `C-h B` classification for VC mode-key commands registered for all-surface

@@ -6541,7 +6541,9 @@ already carries the title; the `Buffer:` metadata line emphasizes just the
 buffer name. Table rows and the header have no leading indent and use compact
 single-space column separators with bounded key/command widths so descriptions
 stay visible. `Mode`/`Profile`/`Global` section headings are full-width
-`status_bg` band rows (no blank spacer rows). VC mode-key commands registered
+`status_bg` band rows (no blank spacer rows). Built-in legacy `M-` alias rows
+(`M-x`, `M-f`, `M-b`, etc., kept for script/API dispatch parity) are omitted
+from the displayed bindings so rows use canonical `A-` key notation. VC mode-key commands registered
 with `HOST_SURF_ALL` for A-x/command dispatch (`vc apply hunk` `a`,
 `vc next commit` `>`, `vc previous commit` `<`) are classified as `Mode` rows
 only on the VC surface and omitted from other surfaces instead of leaking into

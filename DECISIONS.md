@@ -1729,3 +1729,19 @@ Short transcripts still float the prompt directly under the content.
   rows on editable, Code `a` = answer question, no `<`/`>` on Code) and
   `host-wayland/tests/144-vc-equal.sh` (`C-h B` in VC shows `<`/`>`/`a` under
   Mode before Global, no Global duplicates).
+
+## Describe Bindings shows canonical A- keys, omits legacy M- aliases (2026-12-30)
+
+- Owner question: why does `C-h B` show `M-x` instead of `A-x` (and a few
+  other `M-` rows)? Live xkb Alt/Meta chords tokenize canonical `A-` keys; the
+  built-in `host_editable_bindings`/`alias_keys` tables also carry legacy
+  Emacs/Bred `M-` alias rows for script/API dispatch parity (including
+  script-only `M-/` redo and `M-@` mark set). Both sets were listed, giving
+  duplicate/confusing rows.
+- Fix: `host_binding_key_legacy_m()` skips built-in `M-` rows in
+  `host_bindings_add_specs`, the local alias loop, and registry collection
+  while leaving functional lookup/dispatch and explicit profile bindings
+  unchanged. `C-h B` now lists canonical `A-x`/`A-f`/etc. only (and the
+  existing `C-space`/`C-@`, `C-x C-r`/`C-x r` rows for mark set/redo).
+- Coverage: `host-wayland/tests/218-describe-bindings.sh` asserts `A-x`/`A-f`
+  rows present, `M-x` absent, and no `M-` rows on editable/Code.
