@@ -107,6 +107,14 @@ func (s *contextService) shellSourceTarget(req *JsonVal, source string) (*Buffer
 	if rec == nil {
 		return nil, nil, "invalid_request", "no focused editable view for shell-run source " + source
 	}
+	if rec.Kind == viewKindExternal && rec.External != nil &&
+		(source == shellSourceLine || source == shellSourceCode) {
+		// Code buffers are live external-stream transcript views. Their
+		// context menu can run the clicked rendered line or Markdown code
+		// block/span; resolve it from the transcript model without treating
+		// the view as editable text.
+		return nil, rec, "", ""
+	}
 	if rec.Kind != viewKindEditable {
 		return nil, rec, "read_only_view",
 			fmt.Sprintf("view %s (%s) is not editable; shell-run source %s is rejected", rec.ID, rec.Kind, source)
@@ -158,6 +166,13 @@ func (s *contextService) resolveShellRunSource(req *JsonVal, source string) (com
 	if hasStart && hasLine {
 		return "", "", rec, "invalid_request",
 			"line cannot be combined with start_line/end_line"
+	}
+	if b == nil && rec != nil && rec.Kind == viewKindExternal && rec.External != nil {
+		if hasStart || hasEnd {
+			return "", "", rec, "invalid_request",
+				"source code range is not supported for Code view"
+		}
+		return s.resolveCodeViewShellRunSource(rec, source, line, hasLine, col, hasCol)
 	}
 	lineCount := b.lineCount()
 	if lineCount < 1 {
@@ -311,6 +326,264 @@ func (s *contextService) resolveShellRunSource(req *JsonVal, source string) (com
 		}
 	}
 	return command, shellCwdForBuffer(s.shellRoot(), b), rec, "", ""
+}
+
+// displayColToByte maps a 0-based display column in a rendered transcript
+// row to a byte offset. It is used only to hit inline code spans (byte ranges)
+// in external Code views.
+func displayColToByte(s string, col int) int {
+	if col <= 0 {
+		return 0
+	}
+	w := 0
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if size <= 0 {
+			size = 1
+		}
+		rw := mdRuneWidth(r)
+		if w+rw > col {
+			return i
+		}
+		w += rw
+		i += size
+	}
+	return len(s)
+}
+
+func stripDisplayCols(s string, cols int) string {
+	if cols <= 0 {
+		return s
+	}
+	w := 0
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if size <= 0 {
+			size = 1
+		}
+		rw := mdRuneWidth(r)
+		if w+rw > cols {
+			break
+		}
+		w += rw
+		i += size
+		if w >= cols {
+			return s[i:]
+		}
+	}
+	return ""
+}
+
+func (e *externalViewState) rowItemAt(idx int) (viewRowItem, bool) {
+	if e == nil || idx < 0 {
+		return viewRowItem{}, false
+	}
+	e.ensureRender(false)
+	rows := e.rowsRange(idx, 1)
+	if len(rows) == 0 {
+		return viewRowItem{}, false
+	}
+	return rows[0], true
+}
+
+// codeViewCodeBlock extracts the contiguous rendered Markdown code block that
+// contains row. Fence lines are already removed by the Markdown renderer; each
+// row carries the display padding of the code box, which is stripped so the
+// shell receives the code itself.
+func codeViewCodeBlock(ext *externalViewState, line int, row viewRowItem) (string, bool) {
+	if ext == nil || !row.CodeBlock {
+		return "", false
+	}
+	const maxBlockRows = 2048
+	lo := line
+	hi := line
+	for lo > 0 && line-lo < maxBlockRows {
+		r, ok := ext.rowItemAt(lo - 1)
+		if !ok || !r.CodeBlock || r.Kind != row.Kind ||
+			r.CodePadCols != row.CodePadCols {
+			break
+		}
+		lo--
+	}
+	for hi+1 < line+maxBlockRows {
+		r, ok := ext.rowItemAt(hi + 1)
+		if !ok || !r.CodeBlock || r.Kind != row.Kind ||
+			r.CodePadCols != row.CodePadCols {
+			break
+		}
+		hi++
+	}
+	lines := make([]string, 0, hi-lo+1)
+	for i := lo; i <= hi; i++ {
+		r, ok := ext.rowItemAt(i)
+		if !ok {
+			break
+		}
+		lines = append(lines, stripDisplayCols(r.Text, r.CodePadCols))
+	}
+	if len(lines) == 0 {
+		return "", false
+	}
+	return strings.Join(lines, "\n"), true
+}
+
+// codeViewRawFenceBlock handles raw Markdown transcript rows when the view is
+// not rendered as Markdown (for example a narrow pane). It mirrors the
+// editable fence scan but operates on transcript rows.
+func codeViewRawFenceBlock(ext *externalViewState, line int) (string, bool) {
+	const maxScanRows = 2048
+	if ext == nil || line < 0 {
+		return "", false
+	}
+	row, ok := ext.rowItemAt(line)
+	if !ok {
+		return "", false
+	}
+	total := ext.cachedRowCount()
+	start := line - maxScanRows
+	if start < 0 {
+		start = 0
+	}
+	limit := line + maxScanRows
+	if limit > total {
+		limit = total
+	}
+	i := start
+	for i < limit {
+		r, ok := ext.rowItemAt(i)
+		if !ok {
+			break
+		}
+		ch, run, isOpen := markdownFenceOpen(r.Text)
+		if !isOpen {
+			i++
+			continue
+		}
+		open := i
+		closeLine := -1
+		j := i + 1
+		for j < limit {
+			cr, cok := ext.rowItemAt(j)
+			if !cok {
+				break
+			}
+			if markdownFenceClose(cr.Text, ch, run) {
+				closeLine = j
+				break
+			}
+			j++
+		}
+		contentEnd := limit
+		blockEnd := limit - 1
+		if closeLine >= 0 {
+			contentEnd = closeLine
+			blockEnd = closeLine
+		}
+		if line >= open && line <= blockEnd {
+			lines := make([]string, 0, contentEnd-open-1)
+			for k := open + 1; k < contentEnd; k++ {
+				kr, kok := ext.rowItemAt(k)
+				if !kok {
+					break
+				}
+				lines = append(lines, kr.Text)
+			}
+			return strings.Join(lines, "\n"), true
+		}
+		if closeLine >= 0 {
+			i = closeLine + 1
+		} else {
+			break
+		}
+	}
+	_ = row
+	return "", false
+}
+
+func codeViewInlineCodeAt(row viewRowItem, col int, hasCol bool) (string, bool) {
+	for _, sp := range row.Spans {
+		if !mdStyleHas(sp.Style, "code") || sp.Start < 0 || sp.End <= sp.Start ||
+			sp.End > len(row.Text) {
+			continue
+		}
+		if !hasCol {
+			return row.Text[sp.Start:sp.End], true
+		}
+		b := displayColToByte(row.Text, col)
+		if b >= sp.Start && b < sp.End {
+			return row.Text[sp.Start:sp.End], true
+		}
+	}
+	if !hasCol {
+		return markdownInlineAt(row.Text, 0, false)
+	}
+	return markdownInlineAt(row.Text, col, true)
+}
+
+func (s *contextService) resolveCodeViewShellRunSource(rec *serviceViewRec,
+	source string, line int, hasLine bool, col int, hasCol bool) (string, string, *serviceViewRec, string, string) {
+	ext := rec.External
+	total := ext.cachedRowCount()
+	if total < 1 {
+		total = 1
+	}
+	if !hasLine {
+		if idx, _, ok := ext.selectionIndexLight(); ok {
+			line = idx
+		} else {
+			line = 0
+		}
+	}
+	if msg := shellSourceLineInRange(line, total); msg != "" {
+		return "", "", rec, "invalid_request", msg
+	}
+	row, ok := ext.rowItemAt(line)
+	if !ok {
+		return "", "", rec, "invalid_request", "line out of range: " + fmt.Sprintf("%d", line)
+	}
+	var command string
+	switch source {
+	case shellSourceLine:
+		if hasCol {
+			return "", "", rec, "invalid_request", "source line does not take col"
+		}
+		command = row.Text
+		if row.CodeBlock {
+			command = stripDisplayCols(row.Text, row.CodePadCols)
+		}
+		command = strings.TrimSuffix(command, "\r")
+		if strings.TrimSpace(command) == "" {
+			return "", "", rec, "invalid_request", "line is empty"
+		}
+	case shellSourceCode:
+		found := false
+		if row.CodeBlock {
+			command, found = codeViewCodeBlock(ext, line, row)
+		}
+		if !found {
+			command, found = codeViewInlineCodeAt(row, col, hasCol)
+		}
+		if !found {
+			command, found = codeViewRawFenceBlock(ext, line)
+		}
+		if !found {
+			return "", "", rec, "invalid_request", "no code at point"
+		}
+		command = strings.ReplaceAll(command, "\r", "")
+		if strings.TrimSpace(command) == "" {
+			return "", "", rec, "invalid_request", "code is empty"
+		}
+	default:
+		return "", "", rec, "read_only_view", "unsupported source for Code view"
+	}
+	cwd := s.viewCurrentDirAttempt(rec)
+	if cwd == "" {
+		cwd = s.selectedShellCwd()
+	}
+	if c, err := normalizeShellCwd(s.shellRoot(), cwd); err == nil {
+		cwd = c
+	}
+	return command, cwd, rec, "", ""
 }
 
 /* ------------------------------------------------------------------------- */

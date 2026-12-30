@@ -938,3 +938,171 @@ func TestShellRunPaneReuseSplitHiddenAndZeroTab(t *testing.T) {
 		}
 	})
 }
+
+func runlineCodeView(t *testing.T, svc *contextService, work, text string, wrapCols int) *serviceViewRec {
+	t.Helper()
+	rec := svc.vm.newView(viewKindExternal, "code-session", "Code: runline test")
+	rec.External = newExternalViewState(rec.ID, "ses_runline", "", "", "main", "Runline test", "build")
+	rec.External.bufferWork = "sub"
+	rec.External.wrapCols = wrapCols
+	rec.External.Parts = []*externalPart{{ID: "p1", Type: "text", Text: text}}
+	return rec
+}
+
+func runlineFindCodeViewRow(t *testing.T, rec *serviceViewRec, pred func(viewRowItem) bool) (int, viewRowItem) {
+	t.Helper()
+	total := rec.External.cachedRowCount()
+	for i := 0; i < total; i++ {
+		rows := rec.External.rowsRange(i, 1)
+		if len(rows) == 1 && pred(rows[0]) {
+			return i, rows[0]
+		}
+	}
+	t.Fatalf("no matching Code view row in %d rows", total)
+	return 0, viewRowItem{}
+}
+
+func TestShellRunThisLineAndCodeFromCodeView(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(work, "sub"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	text := "Intro line\n\n```sh\nprintf 'cv-line-ok\\n'\nprintf 'cv-code-ok\\n'\n```\n\n" +
+		"Inline `printf 'cv-inline-ok\\n'` tail\n\nPlain row\n"
+	svc, ioc := newRunlineTestService(t, work, "edit", false)
+	rec := runlineCodeView(t, svc, work, text, 80)
+
+	codeRow, row := runlineFindCodeViewRow(t, rec, func(r viewRowItem) bool {
+		return r.CodeBlock && strings.Contains(r.Text, "cv-line-ok")
+	})
+	if row.CodePadCols <= 0 {
+		t.Fatalf("code row missing pad cols: %+v", row)
+	}
+	_, out := runlineOutput(t, svc, ioc, map[string]any{
+		"op": "shell-run", "command_source": "line", "view": rec.ID,
+		"line": codeRow,
+	})
+	if out.Command != "printf 'cv-line-ok\\n'" {
+		t.Fatalf("code view line command=%q", out.Command)
+	}
+	if out.Cwd != "sub" {
+		t.Fatalf("code view line cwd=%q want sub", out.Cwd)
+	}
+	if out.Status != shellStatusExited || out.ExitCode == nil || *out.ExitCode != 0 {
+		t.Fatalf("code view line status=%s exit=%v", out.Status, out.ExitCode)
+	}
+	if !strings.Contains(strings.Join(out.lines, "\n"), "cv-line-ok") {
+		t.Fatalf("code view line output missing: %#v", out.lines)
+	}
+
+	_, out = runlineOutput(t, svc, ioc, map[string]any{
+		"op": "shell-run", "command_source": "code", "view": rec.ID,
+		"line": codeRow, "col": 0,
+	})
+	wantBlock := "printf 'cv-line-ok\\n'\nprintf 'cv-code-ok\\n'"
+	if out.Command != wantBlock {
+		t.Fatalf("code view fence command=%q want %q", out.Command, wantBlock)
+	}
+	if !strings.Contains(strings.Join(out.lines, "\n"), "cv-code-ok") {
+		t.Fatalf("code view fence output missing: %#v", out.lines)
+	}
+
+	inlineRow, irow := runlineFindCodeViewRow(t, rec, func(r viewRowItem) bool {
+		return strings.Contains(r.Text, "cv-inline-ok")
+	})
+	inlineCol := 0
+	for _, sp := range irow.Spans {
+		if mdStyleHas(sp.Style, "code") && sp.Start < len(irow.Text) {
+			inlineCol = mdStringWidth(irow.Text[:sp.Start])
+			break
+		}
+	}
+	if inlineCol == 0 {
+		t.Fatalf("inline code span missing: %+v", irow)
+	}
+	_, out = runlineOutput(t, svc, ioc, map[string]any{
+		"op": "shell-run", "command_source": "code", "view": rec.ID,
+		"line": inlineRow, "col": inlineCol,
+	})
+	if out.Command != "printf 'cv-inline-ok\\n'" {
+		t.Fatalf("code view inline command=%q", out.Command)
+	}
+	if !strings.Contains(strings.Join(out.lines, "\n"), "cv-inline-ok") {
+		t.Fatalf("code view inline output missing: %#v", out.lines)
+	}
+
+	plainRow, _ := runlineFindCodeViewRow(t, rec, func(r viewRowItem) bool {
+		return r.Text == "Plain row"
+	})
+	_, out = runlineOutput(t, svc, ioc, map[string]any{
+		"op": "shell-run", "command_source": "line", "view": rec.ID,
+		"line": plainRow,
+	})
+	if out.Command != "Plain row" {
+		t.Fatalf("plain code view line command=%q", out.Command)
+	}
+
+	// Non-code rows reject source code with no mutation.
+	beforeSeq := svc.seq
+	r := shellReq(t, svc, ioc, map[string]any{
+		"id": "code-view-no-code", "op": "shell-run",
+		"command_source": "code", "view": rec.ID, "line": plainRow, "col": 0,
+	})
+	if r["ok"] == true || r["code"] != "invalid_request" {
+		t.Fatalf("plain row code source should reject: %v", r)
+	}
+	if svc.seq != beforeSeq {
+		t.Fatalf("rejected code source mutated seq: %d -> %d", beforeSeq, svc.seq)
+	}
+}
+
+func TestShellRunThisCodeFromRawCodeViewFence(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	svc, ioc := newRunlineTestService(t, work, "edit", false)
+	text := "before\n\n```sh\necho ok-raw\n```\n\nafter\n"
+	rec := runlineCodeView(t, svc, work, text, 19)
+	row, _ := runlineFindCodeViewRow(t, rec, func(r viewRowItem) bool {
+		return strings.Contains(r.Text, "echo ok-raw")
+	})
+	_, out := runlineOutput(t, svc, ioc, map[string]any{
+		"op": "shell-run", "command_source": "code", "view": rec.ID,
+		"line": row, "col": 0,
+	})
+	if out.Command != "echo ok-raw" {
+		t.Fatalf("raw fence command=%q", out.Command)
+	}
+	if !strings.Contains(strings.Join(out.lines, "\n"), "ok-raw") {
+		t.Fatalf("raw fence output missing: %#v", out.lines)
+	}
+}
+
+func TestShellRunCodeViewRejectsNonLineCodeSources(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	svc, ioc := newRunlineTestService(t, work, "edit", false)
+	rec := runlineCodeView(t, svc, work, "echo nope\n", 10)
+	before := svc.seq
+	r := shellReq(t, svc, ioc, map[string]any{
+		"id": "code-view-region", "op": "shell-run",
+		"command_source": "region", "view": rec.ID, "line": 0,
+	})
+	if r["ok"] == true || r["code"] != "read_only_view" {
+		t.Fatalf("Code view region should reject read_only_view: %v", r)
+	}
+	if svc.seq != before {
+		t.Fatalf("rejected region mutated seq: %d -> %d", before, svc.seq)
+	}
+	r = shellReq(t, svc, ioc, map[string]any{
+		"id": "code-view-command", "op": "shell-run",
+		"command_source": "line", "view": rec.ID, "line": 0,
+		"command": "echo injected",
+	})
+	if r["ok"] == true || r["code"] != "invalid_request" {
+		t.Fatalf("Code view line+command should reject: %v", r)
+	}
+	if svc.seq != before {
+		t.Fatalf("rejected command mutated seq: %d -> %d", before, svc.seq)
+	}
+}

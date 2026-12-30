@@ -65,6 +65,20 @@ visual text selection. Window UI only; no service/protocol/restore changes.
 Coverage: `host-wayland/tests/265-code-status-model-click.sh`; details in
 `DECISIONS.md`.
 
+## Code-buffer context-menu run line/code (2026-12-30)
+
+Right-clicking a Code buffer transcript row or the Code prompt input now offers
+the Bred run actions: `Run This Line In Shell` / `Run This Line In Other Pane`
+on any transcript/prompt target, plus `Run This Code In Shell` / `Run This Code
+In Other Pane` on rendered fenced blocks, inline code spans, and prompt
+Markdown code. Code-view `line`/`code` sources resolve in the Go service from
+the transcript model with the Code view's cwd; plain transcript rows stay
+line-only and direct key run-line dispatch on Code still reports a context
+mismatch. Coverage: `logic-go/runline_test.go` new Code-view cases and
+`host-wayland/tests/266-code-context-run.sh` (transcript fenced/inline/plain,
+prompt line/inline, other-pane split/refocus, redaction); details in
+`DECISIONS.md`.
+
 ## Reattach timeout resets on replay progress (2026-12-30)
 
 Fixed transient false `reattach timed out; container unreachable` errors in

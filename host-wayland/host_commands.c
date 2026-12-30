@@ -15512,6 +15512,38 @@ static int host_context_item_from_cmd(Host *h, HostContextMenu *m,
   return it->enabled;
 }
 
+static int host_context_cmd_is_run(const char *cmd) {
+  return cmd &&
+         (strcmp(cmd, "run this line") == 0 ||
+          strcmp(cmd, "run this line in other pane") == 0 ||
+          strcmp(cmd, "run this code in shell") == 0 ||
+          strcmp(cmd, "run this code in other pane") == 0);
+}
+
+/* Code-buffer context menu exposes the editable run commands on the clicked
+ * transcript/prompt target even though direct key dispatch keeps rejecting
+ * non-editable Code views. */
+static int host_context_run_item_from_cmd(Host *h, HostContextMenu *m,
+                                          const char *surface, const char *name,
+                                          const char *cmd, int state_ok,
+                                          int code_surface_ok) {
+  HostContextMenuItem *it;
+  const char *key = "";
+  int ctx_ok = 0;
+  int found;
+
+  it = host_context_add_item(m, HOST_CONTEXT_ITEM_ITEM, name, cmd);
+  if (!it)
+    return 0;
+  found = host_context_cmd_available(h, surface, cmd, &key, &ctx_ok);
+  if (found && code_surface_ok && host_context_cmd_is_run(cmd))
+    ctx_ok = 1;
+  if (key && key[0])
+    snprintf(it->key, sizeof(it->key), "%s", key);
+  it->enabled = found && ctx_ok && state_ok;
+  return it->enabled;
+}
+
 static int host_context_entry_has_selection(Host *h,
                                             const ServiceViewEntry *e) {
   if (h && h->svc) {
@@ -15587,9 +15619,490 @@ static int host_context_fence_close(const char *line, char ch, int run) {
   return 1;
 }
 
+static int host_context_style_has_code(const char *style) {
+  const char *p;
+  size_t n = 5;
+
+  if (!style || !style[0])
+    return 0;
+  p = style;
+  while (*p) {
+    while (*p == ' ' || *p == '\t')
+      p++;
+    if (!*p)
+      break;
+    if (strncmp(p, "code", 4) == 0 && (p[4] == '\0' || p[4] == ' ' ||
+                                       p[4] == '\t'))
+      return 1;
+    while (*p && *p != ' ' && *p != '\t')
+      p++;
+  }
+  (void)n;
+  return 0;
+}
+
+/* Code prompt input hit -> logical line, display column and byte offset.
+ * Bred exposes the prompt as an editable Markdown CodeMirror editor, so its
+ * context menu runs the clicked prompt line or Markdown code. */
+static size_t host_context_prompt_click_off(const char *text, size_t len,
+                                            size_t start, size_t end,
+                                            int target_col) {
+  size_t pos;
+  int col = 0;
+
+  if (start > len)
+    start = len;
+  if (end > len)
+    end = len;
+  if (end < start)
+    end = start;
+  if (target_col <= 0)
+    return start;
+  pos = start;
+  while (pos < end) {
+    uint32_t cp = 0;
+    int valid = 0;
+    size_t step = host_utf8_decode(text, end, pos, &cp, &valid);
+    int w;
+
+    if (step < 1)
+      step = 1;
+    w = host_cp_display_width(cp, valid);
+    if (w < 0)
+      w = 0;
+    if (col + w > target_col)
+      break;
+    col += w;
+    pos += step;
+  }
+  return pos > end ? end : pos;
+}
+
+static void host_context_prompt_line_at(const char *text, size_t len,
+                                        int want_line, size_t *out_start,
+                                        size_t *out_end, int *out_found) {
+  size_t pos = 0;
+  int line = 0;
+  size_t start = 0;
+
+  if (out_found)
+    *out_found = 0;
+  if (out_start)
+    *out_start = 0;
+  if (out_end)
+    *out_end = 0;
+  if (!text)
+    text = "";
+  if (want_line < 0)
+    want_line = 0;
+  while (line <= want_line) {
+    start = pos;
+    while (pos < len && text[pos] != '\n')
+      pos++;
+    if (line == want_line) {
+      if (out_start)
+        *out_start = start;
+      if (out_end)
+        *out_end = pos;
+      if (out_found)
+        *out_found = 1;
+      return;
+    }
+    if (pos >= len)
+      break;
+    pos++;
+    line++;
+  }
+  if (out_start)
+    *out_start = len;
+  if (out_end)
+    *out_end = len;
+}
+
+static int host_context_inline_code_at_text(const char *line, size_t len,
+                                            int col, int require_col,
+                                            char *out, size_t cap) {
+  size_t i = 0;
+  int disp = 0;
+
+  if (!line)
+    line = "";
+  while (i < len) {
+    uint32_t cp = 0;
+    int valid = 0;
+    size_t step;
+    int w;
+
+    if (line[i] != '`') {
+      step = host_utf8_decode(line, len, i, &cp, &valid);
+      if (step < 1)
+        step = 1;
+      w = host_cp_display_width(cp, valid);
+      if (w < 0)
+        w = 0;
+      disp += w;
+      i += step;
+      continue;
+    }
+    {
+      size_t start = i;
+      int start_disp = disp;
+      int run = 0;
+      size_t content_start;
+      size_t j;
+      size_t close_start = 0;
+      size_t close_end = 0;
+      int close_disp = 0;
+      int found = 0;
+
+      while (i < len && line[i] == '`') {
+        run++;
+        i++;
+        disp++;
+      }
+      content_start = i;
+      j = i;
+      close_disp = disp;
+      while (j < len) {
+        if (line[j] == '`') {
+          int cr = 0;
+          size_t cs = j;
+
+          while (j < len && line[j] == '`') {
+            cr++;
+            j++;
+            close_disp++;
+          }
+          if (cr == run) {
+            close_start = cs;
+            close_end = j;
+            found = 1;
+            break;
+          }
+        }
+        else {
+          step = host_utf8_decode(line, len, j, &cp, &valid);
+          if (step < 1)
+            step = 1;
+          w = host_cp_display_width(cp, valid);
+          if (w < 0)
+            w = 0;
+          close_disp += w;
+          j += step;
+        }
+      }
+      (void)start_disp;
+      if (found) {
+        if (!require_col || (col >= start_disp && col < close_disp)) {
+          size_t n = close_start > content_start
+                         ? close_start - content_start
+                         : 0;
+          if (n >= cap)
+            return 0;
+          memcpy(out, line + content_start, n);
+          out[n] = '\0';
+          return 1;
+        }
+        i = close_end;
+        disp = close_disp;
+      }
+      else {
+        (void)start;
+        break;
+      }
+    }
+  }
+  return 0;
+}
+
+/* Count logical lines in prompt/transcript text (at least one). */
+static int host_context_text_line_count(const char *text, size_t len) {
+  int n = 1;
+  size_t i;
+
+  if (!text)
+    return 1;
+  for (i = 0; i < len; i++)
+    if (text[i] == '\n')
+      n++;
+  return n;
+}
+
+static int host_context_copy_trimmed_line(const char *text, size_t len,
+                                          int want_line, char *out,
+                                          size_t cap) {
+  size_t ls = 0, le = 0;
+  int found = 0;
+
+  if (out && cap > 0)
+    out[0] = '\0';
+  host_context_prompt_line_at(text, len, want_line, &ls, &le, &found);
+  if (!found)
+    return 0;
+  if (le > ls && text[le - 1] == '\r')
+    le--;
+  if (le - ls >= cap)
+    return 0;
+  memcpy(out, text + ls, le - ls);
+  out[le - ls] = '\0';
+  return 1;
+}
+
+static int host_context_fence_code_text(const char *text, size_t len, int line,
+                                        char *out, size_t cap) {
+  int total = host_context_text_line_count(text, len);
+  int li = 0;
+  char linebuf[4097];
+
+  if (out && cap > 0)
+    out[0] = '\0';
+  while (li < total) {
+    char ch = 0;
+    int run = 0;
+    int open, close_li = -1, block_end;
+    int j;
+    size_t used = 0;
+
+    if (!host_context_copy_trimmed_line(text, len, li, linebuf,
+                                        sizeof(linebuf)))
+      return 0;
+    if (!host_context_fence_open(linebuf, &ch, &run)) {
+      li++;
+      continue;
+    }
+    open = li;
+    j = li + 1;
+    while (j < total && j - open <= 2048) {
+      if (!host_context_copy_trimmed_line(text, len, j, linebuf,
+                                          sizeof(linebuf)))
+        break;
+      if (host_context_fence_close(linebuf, ch, run)) {
+        close_li = j;
+        break;
+      }
+      j++;
+    }
+    block_end = close_li >= 0 ? close_li : total - 1;
+    if (line >= open && line <= block_end) {
+      int content_end = close_li >= 0 ? close_li : total;
+      int k;
+
+      for (k = open + 1; k < content_end; k++) {
+        size_t ls = 0, le = 0;
+        int found = 0;
+        size_t n;
+
+        host_context_prompt_line_at(text, len, k, &ls, &le, &found);
+        if (!found)
+          break;
+        if (le > ls && text[le - 1] == '\r')
+          le--;
+        n = le - ls;
+        if (used + n + (used ? 1 : 0) >= cap)
+          return 0;
+        if (used)
+          out[used++] = '\n';
+        memcpy(out + used, text + ls, n);
+        used += n;
+      }
+      out[used] = '\0';
+      return 1;
+    }
+    if (close_li < 0)
+      return 0;
+    li = close_li + 1;
+  }
+  return 0;
+}
+
+/* Extract fenced or inline code from prompt/Markdown text at logical
+ * line/display column. Bounded by cap; returns 1 on code found. */
+static int host_context_markdown_code_text(const char *text, size_t len,
+                                           int line, int col,
+                                           char *out, size_t cap) {
+  char lcopy[4097];
+  size_t ls = 0, le = 0;
+  int found = 0;
+
+  if (out && cap > 0)
+    out[0] = '\0';
+  if (!text)
+    text = "";
+  if (host_context_fence_code_text(text, len, line, out, cap))
+    return 1;
+  host_context_prompt_line_at(text, len, line, &ls, &le, &found);
+  if (!found)
+    return 0;
+  if (le > ls && text[le - 1] == '\r')
+    le--;
+  if (le - ls >= sizeof(lcopy))
+    return 0;
+  memcpy(lcopy, text + ls, le - ls);
+  lcopy[le - ls] = '\0';
+  return host_context_inline_code_at_text(lcopy, strlen(lcopy), col, 1, out,
+                                          cap);
+}
+
+static int host_context_prompt_click_target(Host *h, const ServicePane *p,
+                                            int bx, int by, int *out_line,
+                                            int *out_col, int *out_offset) {
+  HostPromptPanelGeom g;
+  int s;
+  int win_w, win_h;
+  int row;
+  int visual_row;
+  int raw;
+  double cw;
+  size_t len, start = 0, end = 0, off;
+  size_t line_start;
+  char copy[sizeof(h->host_prompt_text)];
+  int k;
+
+  if (!h || !p || !host_prompt_panel_kind(h) ||
+      !host_prompt_on_pane(h, p))
+    return 0;
+  if (strcmp(h->host_prompt_kind, "code-prompt") != 0 &&
+      strcmp(h->host_prompt_kind, "code-steer") != 0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  win_w = h->width * s;
+  win_h = h->height * s;
+  memset(&g, 0, sizeof(g));
+  if (!host_prompt_panel_geom_for_pane(h, p, win_w, win_h, &g))
+    return 0;
+  if (g.input_rows <= 0 || by < g.input_y0 || by >= g.input_y1 ||
+      bx < g.input_x0 || bx >= g.input_x1)
+    return 0;
+  row = (by - g.input_y0) / (g.line_h > 0 ? g.line_h : 1);
+  visual_row = g.input_scroll_line + row;
+  cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
+  raw = (int)floor(((double)bx - (double)g.input_text_x0) / cw);
+  if (raw < 0)
+    raw = 0;
+  snprintf(copy, sizeof(copy), "%s", h->host_prompt_text);
+  len = strlen(copy);
+  host_prompt_visual_row_bounds(copy, len, g.input_cols, visual_row, &start,
+                                &end);
+  off = host_context_prompt_click_off(copy, len, start, end, raw);
+  line_start = off;
+  while (line_start > 0 && copy[line_start - 1] != '\n')
+    line_start--;
+  k = 0;
+  {
+    size_t q;
+    for (q = 0; q < line_start; q++)
+      if (copy[q] == '\n')
+        k++;
+  }
+  *out_line = k;
+  *out_col = display_width_segment(copy + line_start, off - line_start, NULL);
+  *out_offset = (int)off;
+  return 1;
+}
+
+static int host_context_code_view_click_target(Host *h, const ServiceView *v,
+                                               const ServicePane *p,
+                                               const ServiceViewEntry *ae,
+                                               int bx, int by, int *out_line,
+                                               int *out_col, int *out_has) {
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int cell_row;
+  int content_start;
+  int line;
+  int x0, x1, text_x0, text_x1, left;
+  int scroll_x = 0;
+  const ServiceRow *sr;
+  int line_h;
+
+  *out_line = 0;
+  *out_col = 0;
+  *out_has = 0;
+  if (!h || !v || !p || !ae || !host_entry_is_code(ae))
+    return 0;
+  if (h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  line_h = h->line_h;
+  cell_row = (by - h->content_top) / line_h;
+  content_start = p->y + host_pane_modeline_rows(h, p);
+  if (host_prompt_panel_kind(h) && host_prompt_on_pane(h, p) &&
+      !host_prompt_panel_bottom_kind(h))
+    content_start += host_prompt_panel_shift_rows(h, p);
+  if (cell_row < content_start)
+    return 0;
+  line = p->first_line + (cell_row - content_start);
+  if (line < 0)
+    line = 0;
+  if (service_entry_line_count(ae) > 0 &&
+      line >= service_entry_line_count(ae))
+    line = service_entry_line_count(ae) - 1;
+  x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+  x1 = h->margin_px +
+       (int)llround((double)(p->x + p->cols) * h->cell_w);
+  text_x0 = x0 + 4 * s;
+  text_x1 = x1 - 8 * s;
+  if (text_x1 < text_x0)
+    text_x1 = text_x0;
+  left = text_x0;
+  sr = service_entry_row_at(ae, line);
+  if (sr && sr->kind && strcmp(sr->kind, "user") == 0) {
+    int fold_lo = line;
+    int fold_hi = line;
+    int max_cols = 0;
+    int i;
+
+    while (fold_lo > 0 && line - fold_lo < 512) {
+      const ServiceRow *r = service_entry_row_at(ae, fold_lo - 1);
+
+      if (!r || !r->kind || strcmp(r->kind, sr->kind) != 0)
+        break;
+      fold_lo--;
+    }
+    while (fold_hi + 1 < service_entry_line_count(ae) &&
+           fold_hi - line < 512) {
+      const ServiceRow *r = service_entry_row_at(ae, fold_hi + 1);
+
+      if (!r || !r->kind || strcmp(r->kind, sr->kind) != 0)
+        break;
+      fold_hi++;
+    }
+    for (i = fold_lo; i <= fold_hi; i++) {
+      const char *lt = host_entry_line_for_render((Host *)h, ae, i);
+      int w = lt ? display_width_segment(lt, strlen(lt), NULL) : 0;
+
+      if (w > max_cols)
+        max_cols = w;
+    }
+    {
+      int right = text_x1 - s;
+      int border = HOST_CODE_ROLE_BORDER_PX * s;
+      int pad = HOST_CODE_INNER_PAD_PX * s;
+      int text_right = right - border - pad;
+      int block_left = text_right -
+                       (int)llround((double)max_cols * h->cell_w);
+
+      if (block_left < text_x0)
+        block_left = text_x0;
+      left = block_left;
+    }
+  }
+  if (sr && sr->kind && strcmp(sr->kind, "tool-output") == 0)
+    scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
+  {
+    int raw = (int)floor(((double)bx - (double)left) / h->cell_w) + scroll_x;
+
+    if (raw < 0)
+      raw = 0;
+    *out_line = line;
+    *out_col = raw;
+    *out_has = 1;
+  }
+  return 1;
+}
+
 /* Bred WodeAt.codeAtCoords / service markdownCodeAt equivalent for the clicked
- * editable line: fenced code block (open..close inclusive) or inline backtick
- * span at the click column. Bounded scan; no mutation/requests. */
+ * editable line or Code transcript row: fenced code block (open..close
+ * inclusive) or inline backtick span at the click column. Bounded scan; no
+ * mutation/requests. */
 int host_context_code_at_click(const Host *h, const ServiceViewEntry *ae,
                                int line, int col) {
   const char *lt;
@@ -15598,8 +16111,35 @@ int host_context_code_at_click(const Host *h, const ServiceViewEntry *ae,
   int i;
   int idx = 0;
 
-  if (!ae || !host_entry_is_editable(ae) || line < 0)
+  if (!ae || (!host_entry_is_editable(ae) && !host_entry_is_code(ae)) ||
+      line < 0)
     return 0;
+  if (host_entry_is_code(ae)) {
+    const ServiceRow *sr = service_entry_row_at(ae, line);
+
+    if (sr && sr->code_block)
+      return 1;
+    if (sr && sr->n_spans > 0 && sr->text) {
+      const char *txt = sr->text;
+
+      total = (int)strlen(txt);
+      for (i = 0; i < sr->n_spans; i++) {
+        const ServiceRowSpan *sp = &sr->spans[i];
+        int sc, ec;
+        int end = sp->end;
+
+        if (!host_context_style_has_code(sp->style) || sp->start < 0 ||
+            sp->start >= sp->end || sp->start >= total)
+          continue;
+        if (end > total)
+          end = total;
+        sc = display_width_segment(txt, (size_t)sp->start, NULL);
+        ec = display_width_segment(txt, (size_t)end, NULL);
+        if (col >= sc && col < ec)
+          return 1;
+      }
+    }
+  }
   total = service_entry_line_count(ae);
   if (total < 1)
     return 0;
@@ -15921,7 +16461,7 @@ static void host_context_menu_log_open(Host *h, const HostContextMenu *m,
          "border=%d row_h=%d content_h=%d view_h=%d scroll=%d max_scroll=%d "
          "rows=%d selected=%d items=%d click_line=%d click_col=%d has_click=%d "
          "code_at_click=%d selection=%d clipboard=%d readonly_role=%d "
-         "ring=%d theme=%s\n",
+         "ring=%d theme=%s target=%s\n",
          source ? source : "pointer", pane[0] ? pane : "-", view[0] ? view : "-",
          surface[0] ? surface : "-", m->editable, m->focused, m->pane_known,
          m->view_known, fallback, s, m->click_px, m->click_py, m->x0, m->y0,
@@ -15930,7 +16470,11 @@ static void host_context_menu_log_open(Host *h, const HostContextMenu *m,
          m->n_items, m->click_line, m->click_col,
          m->has_click, m->code_at_click, m->has_selection,
          m->clipboard_available, m->role_readonly, m->ring_count,
-         host_theme_name(h));
+         host_theme_name(h),
+         m->prompt_target ? "code-prompt"
+                          : (m->code_target ? "code"
+                                            : (m->editable ? "editable"
+                                                           : "surface")));
   fflush(stdout);
   host_context_menu_log_items(h, "open", m);
 }
@@ -16205,8 +16749,11 @@ int host_context_menu_open(Host *h, double lx, double ly, const char *source) {
   int ring = 0;
   int click_line = 0;
   int click_col = 0;
+  int click_offset = 0;
   int has_click = 0;
   int code_at_click = 0;
+  int code_target = 0;
+  int prompt_target = 0;
   int mode_added = 0;
   const char *src = source ? source : "pointer";
   HostContextMenuItem *it;
@@ -16283,10 +16830,37 @@ int host_context_menu_open(Host *h, double lx, double ly, const char *source) {
     if (h->svc)
       code_at_click = host_context_code_at_click(h, ae, click_line, click_col);
   }
+  else if (ae && h->svc && host_entry_is_code(ae)) {
+    int prompt_offset = 0;
+
+    if (p && host_context_prompt_click_target(h, p, m->click_px, m->click_py,
+                                              &click_line, &click_col,
+                                              &prompt_offset)) {
+      char probe[4097];
+      char copy[sizeof(h->host_prompt_text)];
+
+      prompt_target = 1;
+      click_offset = prompt_offset;
+      has_click = 1;
+      snprintf(copy, sizeof(copy), "%s", h->host_prompt_text);
+      code_at_click = host_context_markdown_code_text(
+          copy, strlen(copy), click_line, click_col, probe, sizeof(probe));
+    }
+    else if (p && host_context_code_view_click_target(
+                         h, v, p, ae, m->click_px, m->click_py, &click_line,
+                         &click_col, &has_click)) {
+      code_target = 1;
+      code_at_click =
+          host_context_code_at_click(h, ae, click_line, click_col);
+    }
+  }
   m->click_line = click_line;
   m->click_col = click_col;
+  m->click_offset = click_offset;
   m->has_click = has_click;
   m->code_at_click = code_at_click;
+  m->code_target = code_target;
+  m->prompt_target = prompt_target;
 
   /* Mode/surface context items (Bred mode.context equivalents). */
   if (h->svc) {
@@ -16331,18 +16905,22 @@ int host_context_menu_open(Host *h, double lx, double ly, const char *source) {
     }
     host_context_add_separator(m);
   }
-  /* Run This Line/Code In Shell / Other Pane for editable targets. */
-  if (h->svc && editable) {
-    host_context_item_from_cmd(h, m, surface, "Run This Line In Shell",
-                               "run this line", 1);
-    host_context_item_from_cmd(h, m, surface, "Run This Line In Other Pane",
-                               "run this line in other pane", 1);
+  /* Run This Line/Code In Shell / Other Pane for editable targets and Code
+   * transcript/prompt targets (Bred .cm-editor context). */
+  if (h->svc && (editable || code_target || prompt_target)) {
+    int code_ok = code_target || prompt_target;
+
+    host_context_run_item_from_cmd(h, m, surface, "Run This Line In Shell",
+                                   "run this line", 1, code_ok);
+    host_context_run_item_from_cmd(h, m, surface,
+                                   "Run This Line In Other Pane",
+                                   "run this line in other pane", 1, code_ok);
     if (code_at_click) {
-      host_context_item_from_cmd(h, m, surface, "Run This Code In Shell",
-                                 "run this code in shell", 1);
-      host_context_item_from_cmd(h, m, surface,
-                                 "Run This Code In Other Pane",
-                                 "run this code in other pane", 1);
+      host_context_run_item_from_cmd(h, m, surface, "Run This Code In Shell",
+                                     "run this code in shell", 1, code_ok);
+      host_context_run_item_from_cmd(h, m, surface,
+                                     "Run This Code In Other Pane",
+                                     "run this code in other pane", 1, code_ok);
     }
     host_context_add_separator(m);
   }
@@ -16571,6 +17149,91 @@ static int host_context_focus_target_pane(Host *h, const char *pane,
   return host_send_window_request(h, "focus", fields) ? 1 : -1;
 }
 
+/* Run the clicked Code prompt line or Markdown code span/block. The prompt is
+ * host-owned editable text, not a service buffer; send the extracted command
+ * through the existing explicit shell-run path with the Code view target so
+ * the service still resolves cwd and owns execution/redaction. */
+static int host_context_run_prompt_source(Host *h, const char *kind,
+                                          const char *view,
+                                          const char *pane, int other_pane,
+                                          int line, int col,
+                                          const char *action_source) {
+  char command[4097];
+  char copy[sizeof(h->host_prompt_text)];
+  int has = 0;
+  char fields[16384];
+  char esc_view[256];
+  char esc_pane[256];
+  char esc_cmd[8192];
+  size_t used;
+  int ok = 0;
+  int response_ok = 0;
+  const char *code = "";
+  int focus_rc = 0;
+  int split_ok = 1;
+  const char *src = action_source ? action_source : "context";
+
+  if (!h || !h->svc || !kind || !kind[0] || !view || !view[0])
+    return 0;
+  if (!host_prompt_panel_kind(h) ||
+      (strcmp(h->host_prompt_kind, "code-prompt") != 0 &&
+       strcmp(h->host_prompt_kind, "code-steer") != 0))
+    return 0;
+  snprintf(copy, sizeof(copy), "%s", h->host_prompt_text);
+  if (strcmp(kind, "line") == 0) {
+    has = host_context_copy_trimmed_line(copy, strlen(copy), line, command,
+                                         sizeof(command));
+  }
+  else if (strcmp(kind, "code") == 0) {
+    has = host_context_markdown_code_text(copy, strlen(copy), line, col,
+                                          command, sizeof(command));
+  }
+  if (!has || command[0] == '\0') {
+    printf("info host_context_prompt_run command_source=prompt-%s line=%d "
+           "col=%d ok=0 result=%s target_view=\"%s\" source=%s "
+           "no_mutation=1\n",
+           kind, line, col, has ? "empty" : "no_code", view, src);
+    fflush(stdout);
+    return 0;
+  }
+  if (other_pane && pane && pane[0]) {
+    focus_rc = host_context_focus_target_pane(h, pane, src);
+    if (focus_rc < 0)
+      return 0;
+    split_ok = host_pane_next_or_split_action(h, src) == HOST_CMD_OK;
+  }
+  if (json_escape_string(view, esc_view, sizeof(esc_view)) != 0 ||
+      json_escape_string(command, esc_cmd, sizeof(esc_cmd)) != 0)
+    return 0;
+  used = (size_t)snprintf(fields, sizeof(fields),
+                          "\"surface\":\"shell\",\"action\":\"run\","
+                          "\"view\":\"%s\",\"command\":\"%s\"",
+                          esc_view, esc_cmd);
+  if (used >= sizeof(fields))
+    return 0;
+  if (split_ok) {
+    ok = host_send_window_request(h, "shell-run", fields);
+    response_ok = service_client_last_ok(h->svc);
+    code = service_client_last_code(h->svc);
+  }
+  printf("info host_runline command_source=prompt-%s line=%d col=%d "
+         "start_line=-1 end_line=-1 ok=%d response_ok=%d code=%s focus=%s "
+         "target_view=\"%s\" other_pane=%d split_ok=%d source=%s\n",
+         kind, line, strcmp(kind, "code") == 0 ? col : -1, ok, response_ok,
+         code ? code : "",
+         (service_client_view(h->svc) && service_client_view(h->svc)->focus)
+             ? service_client_view(h->svc)->focus : "",
+         esc_view, other_pane, split_ok, src);
+  fflush(stdout);
+  if (other_pane && pane && pane[0]) {
+    if (json_escape_string(pane, esc_pane, sizeof(esc_pane)) == 0) {
+      snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", esc_pane);
+      (void)host_send_window_request(h, "focus", fields);
+    }
+  }
+  return split_ok && ok && response_ok;
+}
+
 static int host_context_run_source(Host *h, const char *source,
                                    const char *kind, const char *view,
                                    const char *pane, int other_pane,
@@ -16597,7 +17260,8 @@ static int host_context_run_source(Host *h, const char *source,
     return 0;
   v = service_client_view(h->svc);
   ae = v ? service_view_find_entry(v, view) : NULL;
-  if (!ae || !ae->editable || !host_entry_is_editable(ae))
+  if (!ae ||
+      (!host_entry_is_editable(ae) && !host_entry_is_code(ae)))
     return 0;
   if (other_pane && pane && pane[0]) {
     focus_rc = host_context_focus_target_pane(h, pane, src);
@@ -16663,6 +17327,8 @@ static int host_context_activate_item(Host *h, int idx, const char *source) {
   int click_col;
   int code_at_click;
   int editable;
+  int code_target;
+  int prompt_target;
   int focus_rc = 0;
   int focus_changed = 0;
   int ok = 0;
@@ -16695,6 +17361,8 @@ static int host_context_activate_item(Host *h, int idx, const char *source) {
   click_col = m->click_col;
   editable = m->editable;
   code_at_click = m->code_at_click;
+  code_target = m->code_target;
+  prompt_target = m->prompt_target;
   /* Close before dispatch: the action may open a prompt/view or replace the
    * service snapshot. Mark render key empty; logs below carry the action. */
   host_context_menu_close_clear(h);
@@ -16706,7 +17374,18 @@ static int host_context_activate_item(Host *h, int idx, const char *source) {
     const char *kind = strstr(item.cmd, "code") ? "code" : "line";
     int other = strstr(item.cmd, "other pane") != NULL;
 
-    if (!h->svc || !editable) {
+    if (prompt_target) {
+      if (!h->svc) {
+        ok = 0;
+        result = "no_context";
+      }
+      else {
+        ok = host_context_run_prompt_source(h, kind, view, pane, other,
+                                            click_line, click_col, src);
+        result = ok ? "ok" : "failed";
+      }
+    }
+    else if (!h->svc || (!editable && !code_target)) {
       ok = 0;
       result = "no_context";
     }

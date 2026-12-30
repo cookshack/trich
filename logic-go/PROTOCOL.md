@@ -2196,6 +2196,18 @@ without requiring `command` (or with an explicit editable `view` target):
 | `region` | optional 0-based inclusive `start_line`/`end_line`, or `line`, or buffer mark/point selection | runs the selected raw text (range lines joined with `\n`, or exact mark..point text); no selection/whitespace -> `invalid_request` |
 | `code` | optional 0-based `line` + `col`, or `start_line`/`end_line`, or mark/point selection | Markdown-ish code at point: fenced block content containing the line (fences excluded) else inline backtick span at the column; a line without `col` selects fenced or first inline span on that line; a range extracts the intersecting fenced block or single-line inline span |
 
+For an explicit `view` targeting (or focused) external-stream Code view, `line`
+and `code` are also accepted and resolve from the rendered transcript instead
+of an editable buffer: `line` picks the clicked transcript row (stripping the
+render-only code-block padding), while `code` extracts the rendered fenced
+block content containing the row (fences excluded) or the inline backtick span
+at the clicked display column; raw unrendered narrow-pane Markdown fences are
+also recognized. `cwd` comes from that Code view's workspace/current directory.
+Code-view `region` and explicit `command` combinations remain rejected
+(`read_only_view` / `invalid_request`) with no mutation, and `line`/`code`
+still require a valid in-range row and non-empty result. This source path is
+additive and does not make the Code view editable.
+
 For compatibility a top-level `"source":"line"|"region"|"code"|"command"` is
 also accepted when `command_source` is absent; other `source` values are the
 envelope audit source and keep default command mode. Non-editable focus

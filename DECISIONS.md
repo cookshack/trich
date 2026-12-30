@@ -1565,3 +1565,35 @@ Short transcripts still float the prompt directly under the content.
   data changes. Coverage: `host-wayland/tests/218-describe-bindings.sh` adds a
   PPM assertion that page-down leaves every pixel through the pinned header
   band unchanged while changing body pixels.
+## Code-buffer context-menu run line/code actions (2026-12-30)
+
+- Owner symptom: right-clicking inside a Code buffer lacked Bred's `Run This
+  Line`/`Run This Code` context-menu items. Bred exposes them on `.cm-editor`
+  targets inside Code buffers (rendered message/tool Markdown and the prompt
+  editor); native only added them for editable views.
+- Decision: keep the existing direct key/A-x behavior (`run this line` on a
+  Code view is still a context mismatch), but add the run items to the Code
+  context menu for two targets: a clicked rendered transcript row and the Code
+  prompt input. The line pair is always present on those targets; the code pair
+  appears only when the click lands on a rendered fenced block/inline code span
+  (or prompt Markdown fence/backtick).
+- Service contract: `shell-run` source `line`/`code` now accepts an explicit or
+  focused external-stream Code view and resolves from the rendered transcript
+  model (rendered `code_block`/`code` span metadata plus bounded raw-fence
+  fallback), taking cwd from the Code view's workspace/current directory.
+  `region`, explicit `command`, Dir/builtin views, and out-of-range/empty
+  results remain rejected with no mutation; output is still an editable
+  transient output view and transmission/log redaction rules are unchanged.
+- Prompt target: the host prompt panel is host-owned text (not a service
+  buffer); clicked prompt line or Markdown code is extracted host-side and sent
+  through the existing explicit shell-run path with the Code view target so the
+  service still owns cwd/execution/output and context-menu/runline logs carry
+  no command text. Broader Bred Code-mode menu items (message actions and
+  prompt clipboard operations) remain separate.
+- Coverage: `logic-go/runline_test.go` Code-view line/fence/inline/raw-fence,
+  cwd, rejection/no-mutation tests; new `host-wayland/tests/266-code-context-run.sh` transcript/prompt targets,
+  fenced/inline/plain row item gating, run outputs/cwd, other-pane split and
+  refocus, log/token redaction. `246-code-prompt-inset.sh` and
+  `247-code-compaction-fold.sh` pass; pre-existing baseline issues
+  (`184-context-menu.sh` click_col metric and `host-unit-tests` stack/outdated
+  assertions) were confirmed on unmodified main.

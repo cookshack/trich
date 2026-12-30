@@ -8687,7 +8687,8 @@ The host implements a native Bred-compatible right-click context menu
   modern-dark/modern-light), item rows with name + key hint
   (`host_context_menu_item ... name=... cmd=... key=...`), disabled styling,
   separators, hover/active highlight, parent/bury icons, and partial/full
-  redraw parity with scene hashing.
+  redraw parity with scene hashing. Additive `target=editable|code|code-prompt|surface`
+  on open logs names which click target resolved.
 - **Items and actions.** Mode/surface items for Dir (`Edit`, `Open in Other
   Pane`, `Refresh`), Markdown (`Edit Source`, `Reload`, plus `Open Link` when a
   link is selected), Output (`Rerun Command` when idle), Processes (`Details`,
@@ -8700,7 +8701,16 @@ The host implements a native Bred-compatible right-click context menu
   the click (fenced block or inline backticks), `Run This Code In Shell` /
   `Run This Code In Other Pane` routed through the existing shell-run service
   requests (no host shell/git subprocess, other-pane placement uses pane
-  next/split and refocuses the clicked pane). Disabled items log
+  next/split and refocuses the clicked pane). Code buffers get the same run
+  items on a clicked rendered transcript row (code detected from rendered code
+  block/inline span metadata, with bounded raw-fence fallback; service resolves
+  `line`/`code` from the Code view and takes cwd from its workspace/current
+  directory) and inside the Code prompt input (host extracts the clicked prompt
+  line or Markdown code and sends an explicit shell-run with the Code view
+  target, keeping the command out of context-menu/runline logs). Plain
+  transcript rows offer line actions only; clicks outside transcript/prompt
+  content keep the prior mode-only menu. Direct key/A-x `run this line` on a
+  Code view remains a context mismatch. Disabled items log
   `event=disabled ... no_mutation=1` and never execute; enabled actions close
   the menu, focus the clicked pane if needed, and perform exactly one
   command/request (`event=action ... ok=... result=...`).
@@ -8726,6 +8736,10 @@ The host implements a native Bred-compatible right-click context menu
   hover/click uses its exclusive hit rectangle and pointer cursor only switches
   to pointer over enabled items. Logs are bounded/redacted and carry no
   secrets, tokens, raw file contents or raw paths.
+- **Code-buffer run coverage.** `tests/266-code-context-run.sh` covers Code
+  transcript fenced/inline/plain row targeting, line+code item gating, service
+  `shell-run` Code-view resolution/cwd, other-pane split/refocus, Code prompt
+  line and inline-code targets, disabled/empty paths, and log/token redaction.
 - **Coverage.** `tests/184-context-menu.sh` covers open/cancel/key/outside/
   disabled no-mutation and point/selection preservation, item set/key hints/
   enable matrix, Cut/Copy/Paste action + enable transitions, Spell/Run Line/

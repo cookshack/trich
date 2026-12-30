@@ -2209,6 +2209,11 @@ typedef struct {
   int hover;    /* item index, -1 when none */
   int click_line;
   int click_col;
+  /* Code-buffer context-menu targets (Bred .cm-editor semantics): the click
+   * may resolve to a transcript row or to the Code prompt input text. */
+  int code_target;
+  int prompt_target;
+  int click_offset;
   /* Set only while a menu action invokes the 151 spell-at-click command so
    * the command checks the clicked word without moving point/selection. */
   int click_dispatch;
