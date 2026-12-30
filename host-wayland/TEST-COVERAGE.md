@@ -597,7 +597,7 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   confirmation through service `code-session delete`, status/refresh logs,
   PPM, token non-leak.
 
-- `tests/258-code-sessions-status.sh` — Code Sessions first-column state glyphs
+- `tests/259-code-sessions-status.sh` — Code Sessions first-column state glyphs
   (`?` question, `⚑` permission, `!` error, `x` tool error, `◌` running, `✔`
   persisted finished turn, `▪` stopped, blank idle) in `code_sessions_status`/
   `code_sessions_select` logs, state-name filtering, PPM and token non-leak;

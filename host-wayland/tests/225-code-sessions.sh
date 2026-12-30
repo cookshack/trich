@@ -120,7 +120,7 @@ if (!states.some(s => s.show_subagents === '1' && Number(s.total) > 1))
   fail('subagents not listed after toggle: ' + JSON.stringify(states))
 if (!lines.some(l => /^info code_sessions_filter filter_len=6 source=script$/.test(l)))
   fail('filter command missing')
-if (!states.some(s => s.filter_len === '6' && s.total === '1'))
+if (!states.some(s => s.filter_len === '6' && s.selected === 'ses_main' && s.total === '8'))
   fail('filtered status missing: ' + JSON.stringify(states))
 if (!lines.some(l => /^info code_sessions_filter filter_len=5 source=script$/.test(l)) ||
     !states.some(s => s.filter_len === '5' && s.total === '1'))

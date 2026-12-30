@@ -1222,7 +1222,7 @@ Short transcripts still float the prompt directly under the content.
   logs add `state=` to `code_sessions_status`/`code_sessions_select`; search
   matches state names.
 - Coverage: `logic-go/code_last_turn_test.go`,
-  `host-wayland/tests/258-code-sessions-status.sh` + updated existing
+  `host-wayland/tests/259-code-sessions-status.sh` + updated existing
   Code Sessions tests.
 
 ## Crisp synthetic box-drawing strokes (2026-12-30)
