@@ -1776,31 +1776,49 @@ Short transcripts still float the prompt directly under the content.
   `host-wayland/tests/264-code-overview-sessions.sh` renders live idle sessions
   with the updated glyph (PPM/ink and selection/activation assertions pass).
 
-## Code message context-menu View JSON (2026-12-30)
+## Code message context-menu Copy As Markdown + View JSON (2026-12-30)
 
-- Bred Code buffers expose a message context-menu `View JSON` action
-  (`view message json`) that calls `session.message.get` and opens a pretty
-  JSON buffer `code-msg-<id>.json`. Native lacked both the item and view.
+- Bred Code buffers expose message context-menu `Copy As Markdown`
+  (`copy message`) and `View JSON` (`view message json`) actions on transcript
+  messages; `View JSON` calls `session.message.get` and opens a pretty JSON
+  buffer `code-msg-<id>.json`, while `Copy As Markdown` puts the raw Markdown
+  behind the rendered message on the clipboard/kill ring (marks hidden by the
+  renderer preserved) without switching buffers. Native originally lacked both
+  items and the JSON view.
 - Native now tracks the owning message id on external parts (assistant
   message id for text/reasoning/tool parts; inbox/message id for user parts),
-  shows `View JSON` as the first mode-specific Code item on message-part rows
-  (before Prompt/Interrupt/run actions; absent on non-message/status rows and
-  prompt targets), and maps `code-row` action `view-json` to the clicked row's
-  message. The service prefers the HTTP adapter's optional `MessageJSON`
-  (`GET /api/session/<id>/message/<mid>` data envelope) and falls back to a
+  shows `Copy As Markdown` then `View JSON` as the leading mode-specific Code
+  items on message-part rows (Bred contextItems order, before Prompt/Interrupt/
+  run actions; absent on non-message/status rows and prompt targets), and maps
+  `code-row` action `view-json` to the clicked row's message. The service
+  prefers the HTTP adapter's optional `MessageJSON` (`GET
+  /api/session/<id>/message/<mid>` data envelope) and falls back to a
   deterministic local object (`id`, `sessionID`, `role`, grouped `parts` plus
   agent/model/provider/variant when present). The JSON opens in a transient
   editable scratch buffer/view named `code-msg-<id>.json` (mode `json`, Code
   cwd, `modified=0`) reusing an existing same-name buffer if present. Scratch
   buffers/views are excluded from restore files (raw transcript content must
-  not persist) and save is rejected as `not_file_buffer`. No default key; the
-  command is registered on the Code surface like Bred's mode command.
-- Coverage: `logic-go/code_message_json_test.go` (assistant grouping text+tool,
-  user role, non-message `no_message` no mutation, restore omission, save
-  rejection) and `host-wayland/tests/269-code-view-json.sh` (leading item on
-  assistant/user rows, activation focuses `code-msg-1.json` /
-  `code-msg-user_1.json`, additive logs, token non-leak); `266` updated for
-  leading View JSON index/count and `268` ordering remains.
+  not persist) and save is rejected as `not_file_buffer`.
+- `code-row` action `copy-markdown` resolves the clicked row's part/message and
+  returns additive `clipboard:{action:"copy-message",text,bytes}` plus
+  `message_id`/`markdown_bytes` with no state/seq/view mutation. Message
+  text/user/reasoning parts use trimmed raw `externalPart.Text` (so `**`,
+  headings and code fences survive); other part rows fall back to the rendered
+  part head/label, matching Bred's `messageMarkdown` innerText fallback. Empty
+  text returns `nothing_to_copy`, >256KiB returns `invalid_request`, and
+  non-message rows return `no_message`, all without mutation. Host `copy
+  message` publishes the text through the internal clipboard mirror/publish
+  path (`copy-message`) so later paste/yank works without service core state
+  mutation and without logging content. No default key; commands are
+  registered on the Code surface like Bred's mode commands.
+- Coverage: `logic-go/code_message_json_test.go` (raw Markdown marks/trimming,
+  tool fallback, no seq/buffer/view mutation for copy, assistant JSON grouping
+  text+tool, user role, non-message `no_message` no mutation, restore omission,
+  save rejection) and `host-wayland/tests/269-code-view-json.sh` (leading
+  Copy As Markdown/View JSON items on assistant/user rows, copy clipboard
+  bytes/no-switch, View JSON activation focuses `code-msg-1.json` /
+  `code-msg-user_1.json`, additive logs, token/content non-leak); `266` updated
+  for leading item indices/counts and `268` ordering remains.
 
 ## Deduplicate legacy M- rows from built-in key tables (2026-12-30)
 

@@ -3257,10 +3257,10 @@ func (s *contextService) handleCodeRowOp(req *JsonVal, id any, audit *auditMeta)
 		action = *v
 	}
 	switch action {
-	case "move", "select", "activate", "toggle-details", "view-json":
+	case "move", "select", "activate", "toggle-details", "view-json", "copy-markdown":
 	default:
 		s.respondError(id, "invalid_request",
-			fmt.Sprintf("unknown code-row action: %s (supported: move, select, activate, toggle-details, view-json)", TruncBytes(action, 40)),
+			fmt.Sprintf("unknown code-row action: %s (supported: move, select, activate, toggle-details, view-json, copy-markdown)", TruncBytes(action, 40)),
 			audit, nil)
 		return
 	}
@@ -3399,9 +3399,9 @@ func (s *contextService) handleCodeRowOp(req *JsonVal, id any, audit *auditMeta)
 			map[string]any{"details": newRow.ToolDetails})
 		return
 	}
-	if action == "view-json" {
+	if action == "view-json" || action == "copy-markdown" {
 		if delta != nil {
-			s.respondError(id, "invalid_request", "delta is not valid with view-json", audit, nil)
+			s.respondError(id, "invalid_request", "delta is not valid with "+action, audit, nil)
 			return
 		}
 		if rowID != nil {
@@ -3434,6 +3434,41 @@ func (s *contextService) handleCodeRowOp(req *JsonVal, id any, audit *auditMeta)
 				"row "+TruncBytes(row.ID, 120)+" is not a message row", audit,
 				map[string]any{"view_id": rec.ID, "session": ext.SessionID,
 					"row": row.Row, "row_id": row.ID, "row_kind": row.Kind, "no_mutation": true})
+			return
+		}
+		if action == "copy-markdown" {
+			markdown := codeMessageMarkdownText(rows, row, part)
+			if markdown == "" {
+				s.respondError(id, "nothing_to_copy",
+					"message has no Markdown to copy", audit,
+					map[string]any{"view_id": rec.ID, "session": ext.SessionID,
+						"row": row.Row, "row_id": row.ID, "row_kind": row.Kind,
+						"message_id": msgID, "no_mutation": true})
+				return
+			}
+			if len(markdown) > codeMessageMarkdownMaxBytes {
+				s.respondError(id, "invalid_request",
+					fmt.Sprintf("message Markdown is too large (max %d bytes)", codeMessageMarkdownMaxBytes),
+					audit, map[string]any{"view_id": rec.ID, "session": ext.SessionID,
+						"row": row.Row, "row_id": row.ID, "message_id": msgID,
+						"no_mutation": true})
+				return
+			}
+			fields := map[string]any{
+				"ok": true, "view_id": rec.ID, "session": ext.SessionID,
+				"row": row.Row, "row_id": row.ID, "row_kind": row.Kind,
+				"action": "copy-markdown", "message_id": msgID,
+				"markdown_bytes": len(markdown), "focus": s.vm.focus,
+				"clipboard": map[string]any{
+					"action": "copy-message",
+					"text":   markdown,
+					"bytes":  len(markdown),
+				},
+			}
+			if ext.AdapterID != "" {
+				fields["adapter_id"] = s.adapterRefForExt(ext)
+			}
+			s.respond(id, fields, audit)
 			return
 		}
 		payload := s.codeMessageJSONObject(ext, msgID, part)

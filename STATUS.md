@@ -9,15 +9,17 @@ Code Overview session rows now use `✔` for the default/idle glyph instead of
 only; `host-wayland/tests/264-code-overview-sessions.sh` passes with the
 updated glyph.
 
-## Code message context-menu View JSON (2026-12-30)
+## Code message context-menu Copy As Markdown + View JSON (2026-12-30)
 
-Right-clicking a Code message row now shows `View JSON` at the top of the
-mode-specific menu block (before Prompt/Interrupt/run actions); activation
-opens a transient editable `code-msg-<id>.json` scratch buffer containing the
-pretty JSON for the clicked user/assistant message and its grouped parts,
-using the HTTP message object when available or local message metadata
-otherwise. Scratch JSON buffers are excluded from restore files and reject
-file save. Coverage: `code_message_json_test.go` and
+Right-clicking a Code message row now shows `Copy As Markdown` then `View JSON`
+at the top of the mode-specific menu block (before Prompt/Interrupt/run
+actions). Copy stores the raw message Markdown/text (hidden marks preserved;
+tool/note rows use the rendered label) on the clipboard mirror without
+switching buffers; View JSON opens a transient editable `code-msg-<id>.json`
+scratch buffer containing the pretty JSON for the clicked user/assistant
+message and its grouped parts, using the HTTP message object when available or
+local message metadata otherwise. Scratch JSON buffers are excluded from
+restore files and reject file save. Coverage: `code_message_json_test.go` and
 `host-wayland/tests/269-code-view-json.sh`; details in `DECISIONS.md`.
 ## Restart-safe build generations (2026-12-30)
 

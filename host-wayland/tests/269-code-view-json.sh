@@ -3,11 +3,13 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# 269. Bred-style Code message context menu "View JSON": right-clicking a
-# Code transcript message row offers View JSON at the top of the mode block,
-# activation opens a transient editable `code-msg-<id>.json` buffer containing
-# the pretty JSON message (user or assistant + all message parts), and the
-# scratch buffer/view is never persisted to restore or saved as a file.
+# 269. Bred-style Code message context menu Copy As Markdown / View JSON:
+# right-clicking a Code transcript message row offers Copy As Markdown then
+# View JSON at the top of the mode block. Copy puts the raw Markdown (hidden
+# marks preserved) on the clipboard without switching buffers; View JSON opens
+# a transient editable `code-msg-<id>.json` buffer containing the pretty JSON
+# message (user or assistant + all message parts), and the scratch buffer/view
+# is never persisted to restore or saved as a file.
 
 D269="$TMP/code-view-json"
 D269_WORK="$D269/work"
@@ -25,7 +27,7 @@ cat >"$D269_FIX" <<'FIX'
 {"type":"session.execution.started","data":{"sessionID":"ses_main"}}
 {"type":"session.inbox.enqueued","data":{"sessionID":"ses_main","inboxID":"msg_user_1","item":{"type":"user","payload":{"text":"user asks JSON"}}},"created":1700000000000}
 {"type":"session.inbox.delivered","data":{"sessionID":"ses_main","inboxID":"msg_user_1"},"created":1700000000000}
-{"type":"session.text.ended","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0,"text":"assistant text body"},"created":1700000000001}
+{"type":"session.text.ended","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0,"text":"**assistant text body**"},"created":1700000000001}
 {"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_1","name":"read","input":{"filePath":"parser.go"}},"created":1700000000002}
 {"type":"session.tool.success","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_1","name":"read","content":[{"type":"text","text":"tool output body"}],"metadata":{"filePath":"parser.go"}},"created":1700000000002}
 {"type":"session.execution.succeeded","data":{"sessionID":"ses_main"}}
@@ -62,6 +64,9 @@ context-menu cancel
 right-click-at 100 82
 context-menu select 0
 context-menu activate 0
+right-click-at 100 82
+context-menu select 1
+context-menu activate 1
 focus ses_main
 right-click-at 100 44
 context-menu status
@@ -69,6 +74,9 @@ context-menu cancel
 right-click-at 100 44
 context-menu select 0
 context-menu activate 0
+right-click-at 100 44
+context-menu select 1
+context-menu activate 1
 SCRIPT
 
 set +e
@@ -135,21 +143,46 @@ function firstOpenItems() {
   return items
 }
 const opens = parsed('info host_context_menu event=open ')
-if (opens.length !== 4) fail('open count ' + opens.length)
-if (opens[0].surface !== 'code' || opens[0].message !== '1' || opens[0].target !== 'code')
-  fail('message target metadata mismatch: ' + JSON.stringify(opens[0]))
-if (opens[2].message !== '1') fail('user message target metadata mismatch: ' + JSON.stringify(opens[2]))
+if (opens.length !== 6) fail('open count ' + opens.length)
+if (opens.some(o => o.surface !== 'code' || o.target !== 'code' || o.message !== '1'))
+  fail('message target metadata mismatch: ' + JSON.stringify(opens))
 const items = firstOpenItems()
-if (!items[0] || items[0].name !== 'View JSON' || items[0].cmd !== 'view message json' ||
+if (!items[0] || items[0].name !== 'Copy As Markdown' || items[0].cmd !== 'copy message' ||
     items[0].enabled !== '1')
-  fail('View JSON should lead Code message menu: ' + JSON.stringify(items[0]))
-if (!items[1] || items[1].name !== 'Prompt' || items[2].name !== 'Interrupt')
-  fail('View JSON should precede Prompt/Interrupt: ' + JSON.stringify(items.slice(0, 3)))
+  fail('Copy As Markdown should lead Code message menu: ' + JSON.stringify(items[0]))
+if (!items[1] || items[1].name !== 'View JSON' || items[1].cmd !== 'view message json' ||
+    items[1].enabled !== '1')
+  fail('View JSON should follow Copy As Markdown: ' + JSON.stringify(items[1]))
+if (!items[2] || items[2].name !== 'Prompt' || !items[3] || items[3].name !== 'Interrupt')
+  fail('message items should precede Prompt/Interrupt: ' + JSON.stringify(items.slice(0, 4)))
 
 const acts = parsed('info host_context_menu event=action ')
-if (acts.length !== 2 || acts[0].name !== 'View JSON' || acts[0].cmd !== 'view message json' ||
-    acts[0].ok !== '1' || acts[1].ok !== '1')
-  fail('View JSON actions missing: ' + JSON.stringify(acts))
+if (acts.length !== 4 ||
+    acts[0].name !== 'Copy As Markdown' || acts[0].cmd !== 'copy message' || acts[0].ok !== '1' ||
+    acts[1].name !== 'View JSON' || acts[1].cmd !== 'view message json' || acts[1].ok !== '1' ||
+    acts[2].name !== 'Copy As Markdown' || acts[2].cmd !== 'copy message' || acts[2].ok !== '1' ||
+    acts[3].name !== 'View JSON' || acts[3].cmd !== 'view message json' || acts[3].ok !== '1')
+  fail('message menu actions missing/out of order: ' + JSON.stringify(acts))
+
+const copies = parsed('info host_code_message_copy ')
+if (copies.length !== 2) fail('message copy host logs: ' + JSON.stringify(copies))
+if (copies[0].action !== 'copy-markdown' || copies[0].row !== '2' ||
+    copies[0].ok !== '1' || copies[0].response_ok !== '1' ||
+    copies[0].copy_ok !== '1' || copies[0].bytes !== '23')
+  fail('assistant copy markdown log mismatch: ' + JSON.stringify(copies[0]))
+if (copies[1].action !== 'copy-markdown' || copies[1].row !== '0' ||
+    copies[1].ok !== '1' || copies[1].response_ok !== '1' ||
+    copies[1].copy_ok !== '1' || copies[1].bytes !== '14')
+  fail('user copy markdown log mismatch: ' + JSON.stringify(copies[1]))
+const clips = parsed('info clipboard action=copy-message ')
+if (clips.length !== 2 || clips[0].bytes !== '23' || clips[1].bytes !== '14' ||
+    clips.some(c => c.ok !== '1'))
+  fail('copy markdown clipboard logs mismatch: ' + JSON.stringify(clips))
+const sclips = parsed('info service_clipboard ')
+if (sclips.length !== 2 || sclips.some(c => c.action !== 'copy-message') ||
+    sclips[0].bytes !== '23' || sclips[1].bytes !== '14')
+  fail('copy markdown service clipboard logs mismatch: ' + JSON.stringify(sclips))
+
 const jsons = parsed('info host_code_message_json ')
 if (jsons.length !== 2) fail('message json host logs: ' + JSON.stringify(jsons))
 if (jsons[0].action !== 'view-json' || jsons[0].row !== '2' ||
@@ -158,26 +191,40 @@ if (jsons[0].action !== 'view-json' || jsons[0].row !== '2' ||
 if (jsons[1].row !== '0' || jsons[1].ok !== '1' || jsons[1].response_ok !== '1')
   fail('user view json log mismatch: ' + JSON.stringify(jsons[1]))
 
-// Activation focused a new editable JSON buffer titled after the message id.
+// Activation focused a new editable JSON buffer titled after the message id;
+// Copy As Markdown left the Code transcript active.
 const allSteps = lines.filter(l => l.startsWith('info script_step ')).map(l => {
   const o = {}
   for (const m of l.matchAll(/([A-Za-z_][A-Za-z0-9_]*)=("([^"]*)"|[^ ]*)/g))
     o[m[1]] = m[2].startsWith('"') ? m[3] : m[2]
   return o
 })
-if (!allSteps[6] || allSteps[6].active_title !== 'code-msg-1.json' ||
-    allSteps[6].active_kind !== 'editable')
-  fail('assistant JSON buffer not focused: ' + JSON.stringify(allSteps[6]))
-if (!allSteps[13] ||
-    allSteps[13].active_title !== 'code-msg-user_1.json' ||
-    allSteps[13].active_kind !== 'editable')
-  fail('user JSON buffer not focused: ' + JSON.stringify(allSteps[13]))
+if (!allSteps[6] || allSteps[6].active_title !== 'Code: JSON view' ||
+    allSteps[6].active_kind !== 'external-stream')
+  fail('assistant copy markdown switched buffers: ' + JSON.stringify(allSteps[6]))
+if (!allSteps[9] || allSteps[9].active_title !== 'code-msg-1.json' ||
+    allSteps[9].active_kind !== 'editable')
+  fail('assistant JSON buffer not focused: ' + JSON.stringify(allSteps[9]))
+if (!allSteps[16] || allSteps[16].active_title !== 'Code: JSON view' ||
+    allSteps[16].active_kind !== 'external-stream')
+  fail('user copy markdown switched buffers: ' + JSON.stringify(allSteps[16]))
+if (!allSteps[19] ||
+    allSteps[19].active_title !== 'code-msg-user_1.json' ||
+    allSteps[19].active_kind !== 'editable')
+  fail('user JSON buffer not focused: ' + JSON.stringify(allSteps[19]))
 
 const all = lines.join('\n')
 const secret = process.env.D269_SECRET || ''
 if (secret && all.includes(secret)) fail('token leaked into host logs')
-if (!lines.some(l => l.startsWith('info service_text=') && l.includes('"id": "msg_1"')))
-  ; // buffer text is exercised in the Go unit test; host logs may omit full text
+const newAudit = lines.filter(l =>
+  l.startsWith('info host_code_message_copy ') ||
+  l.startsWith('info clipboard action=copy-message ') ||
+  l.startsWith('info service_clipboard ') ||
+  l.startsWith('info host_context_menu ') ||
+  l.startsWith('info host_context_menu_item '))
+if (newAudit.some(l => l.includes('assistant text body') || l.includes('user asks JSON')))
+  fail('copied Markdown leaked into new context-menu/copy logs: ' +
+       JSON.stringify(newAudit.filter(l => l.includes('assistant text body') || l.includes('user asks JSON')).slice(0, 5)))
 NODE
 
-echo "test: PASS 269 Code message context-menu View JSON (assistant/user rows, leading item, scratch JSON buffer)"
+echo "test: PASS 269 Code message context-menu Copy As Markdown/View JSON (assistant/user rows, leading items, clipboard mirror, scratch JSON buffer)"

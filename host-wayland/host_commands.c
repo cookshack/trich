@@ -12075,6 +12075,60 @@ static HostCmdResult host_cmd_view_message_json(Host *h, const char *arg) {
   return ok && response_ok ? HOST_CMD_OK : HOST_CMD_FAILED;
 }
 
+static HostCmdResult host_cmd_copy_message(Host *h, const char *arg) {
+  char fields[512];
+  char esc_view[256];
+  const char *text = "";
+  const char *clip_action = "";
+  size_t len = 0;
+  int ok = 0;
+  int response_ok = 0;
+  int response_clipboard = 0;
+  int copy_ok = 0;
+  const char *code = "";
+  const char *source = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!h->context_menu.click_dispatch ||
+      !h->context_menu.code_target || !h->context_menu.click_message ||
+      !h->context_menu.view[0]) {
+    printf("info host_code_message_copy action=copy-markdown view=- row=- "
+           "ok=0 response_ok=0 copy_ok=0 bytes=0 code=no_context "
+           "result=no_context source=%s context_mismatch=1\n",
+           source);
+    fflush(stdout);
+    return HOST_CMD_NOOP;
+  }
+  if (json_escape_string(h->context_menu.view, esc_view, sizeof(esc_view)) != 0)
+    return HOST_CMD_FAILED;
+  snprintf(fields, sizeof(fields),
+           "\"action\":\"copy-markdown\",\"view\":\"%s\",\"row\":%d",
+           esc_view, h->context_menu.click_line);
+  ok = host_send_window_request(h, "code-row", fields);
+  response_ok = service_client_last_ok(h->svc);
+  code = service_client_last_code(h->svc);
+  response_clipboard =
+      service_client_last_clipboard(h->svc, &text, &len, &clip_action);
+  if (ok && response_ok && response_clipboard && len > 0)
+    copy_ok = host_clipboard_prompt_set(h, text, len, "copy-message", source)
+                  ? 1 : 0;
+  printf("info host_code_message_copy action=copy-markdown view=%s row=%d "
+         "ok=%d response_ok=%d copy_ok=%d bytes=%zu code=%s source=%s\n",
+         esc_view, h->context_menu.click_line, ok && copy_ok ? 1 : 0,
+         response_ok, copy_ok, len, code && code[0] ? code : "-", source);
+  fflush(stdout);
+  if (ok && response_ok && copy_ok) {
+    host_yell(h, source, "Copied as markdown");
+    h->redraw_needed = 1;
+    return HOST_CMD_OK;
+  }
+  if (ok && response_ok && code && strcmp(code, "nothing_to_copy") == 0)
+    host_yell(h, source, "Nothing to copy");
+  return HOST_CMD_FAILED;
+}
+
 static HostCmdResult host_cmd_code_interrupt(Host *h, const char *arg) {
   (void)arg;
   if (!h->svc)
@@ -16965,13 +17019,16 @@ int host_context_menu_open(Host *h, double lx, double ly, const char *source) {
   if (h->svc) {
     int run_added = 0;
 
-    /* Message-specific Code action leads the mode block before Prompt/
-     * Interrupt and the run actions; only rows backed by a message part get
-     * it (status/permission/question rows do not). */
+    /* Message-specific Code actions lead the mode block before Prompt/
+     * Interrupt and the run actions, in Bred contextItems order (Copy As
+     * Markdown, View JSON); only rows backed by a message part get them
+     * (status/permission/question rows do not). */
     if (code_target && click_message) {
+      host_context_item_from_cmd(h, m, surface, "Copy As Markdown",
+                                 "copy message", 1);
       host_context_item_from_cmd(h, m, surface, "View JSON",
                                  "view message json", 1);
-      mode_added++;
+      mode_added += 2;
     }
     mode_added += host_context_mode_items(h, m, ae, surface);
     if (editable || code_target || prompt_target) {
@@ -17516,7 +17573,8 @@ static int host_context_activate_item(Host *h, int idx, const char *source) {
     }
     if (!(focus_rc < 0)) {
       if (strcmp(item.cmd, "spell check word at click") == 0 ||
-          strcmp(item.cmd, "view message json") == 0)
+          strcmp(item.cmd, "view message json") == 0 ||
+          strcmp(item.cmd, "copy message") == 0)
         h->context_menu.click_dispatch = 1;
       rc = host_execute_named(h, item.cmd, "context", "run");
       h->context_menu.click_dispatch = 0;
@@ -18358,6 +18416,8 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_rich, NULL, HOST_SURF_EDITABLE },
   { "view", "Render current Markdown buffer in read-only view", "",
     HOST_CTX_SERVICE, host_cmd_rich, NULL, HOST_SURF_EDITABLE },
+  { "copy message", "Copy clicked Code message as Markdown", "",
+    HOST_CTX_SERVICE, host_cmd_copy_message, NULL, HOST_SURF_CODE },
   { "view message json", "View clicked Code message as JSON", "",
     HOST_CTX_SERVICE, host_cmd_view_message_json, NULL, HOST_SURF_CODE },
   { "markdown edit", "Edit Markdown source buffer", "e", HOST_CTX_SERVICE,

@@ -51,6 +51,33 @@ func externalPartForRow(ext *externalViewState, rowID string) *externalPart {
 	return best
 }
 
+const codeMessageMarkdownMaxBytes = 256 * 1024
+
+// codeMessageMarkdownText returns the raw Markdown/text behind a clicked Code
+// message row (Bred context-menu Copy As Markdown). Assistant/user/thinking
+// message parts keep the server's raw text in externalPart.Text, preserving
+// Markdown marks that the rendered transcript hides. Other message-part rows
+// (tool labels, notes) fall back to the rendered part head/label text, like
+// Bred's messageMarkdown innerText fallback.
+func codeMessageMarkdownText(rows []viewRowItem, row viewRowItem, part *externalPart) string {
+	if part == nil {
+		return ""
+	}
+	switch part.Type {
+	case "user", "text", "reasoning":
+		return strings.TrimSpace(part.Text)
+	}
+	if part.ID != "" {
+		base := "part:" + part.ID
+		if head, ok := findRowByID(rows, base); ok && row.ID != base {
+			if text := strings.TrimSpace(head.Text); text != "" {
+				return text
+			}
+		}
+	}
+	return strings.TrimSpace(row.Text)
+}
+
 func externalPartJSONMap(p *externalPart) map[string]any {
 	if p == nil {
 		return nil
