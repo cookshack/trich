@@ -9,6 +9,17 @@ Code Overview session rows now use `✔` for the default/idle glyph instead of
 only; `host-wayland/tests/264-code-overview-sessions.sh` passes with the
 updated glyph.
 
+## Code message context-menu View JSON (2026-12-30)
+
+Right-clicking a Code message row now shows `View JSON` at the top of the
+mode-specific menu block (before Prompt/Interrupt/run actions); activation
+opens a transient editable `code-msg-<id>.json` scratch buffer containing the
+pretty JSON for the clicked user/assistant message and its grouped parts,
+using the HTTP message object when available or local message metadata
+otherwise. Scratch JSON buffers are excluded from restore files and reject
+file save. Coverage: `code_message_json_test.go` and
+`host-wayland/tests/269-code-view-json.sh`; details in `DECISIONS.md`.
+
 ## Code Overview modeline right directory links (2026-12-30)
 
 Code Overview now shows its view directory on the right of the pane modeline,

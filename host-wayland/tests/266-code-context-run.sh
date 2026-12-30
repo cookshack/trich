@@ -95,24 +95,24 @@ right-click-at 100 120
 context-menu status
 context-menu cancel
 right-click-at 100 120
-context-menu select 4
-context-menu activate 4
+context-menu select 5
+context-menu activate 5
 shell-wait 5000
 focus ses_main
 right-click-at 100 177
 context-menu status
 context-menu cancel
 right-click-at 100 177
-context-menu select 4
-context-menu activate 4
+context-menu select 5
+context-menu activate 5
 shell-wait 5000
 focus ses_main
 right-click-at 100 215
 context-menu status
 context-menu cancel
 right-click-at 100 215
-context-menu select 2
-context-menu activate 2
+context-menu select 3
+context-menu activate 3
 shell-wait 5000
 SCRIPT
 run266_host transcript "$D266/transcript.script"
@@ -147,8 +147,8 @@ run266_host promptcode "$D266/promptcode.script"
 cat >"$D266/otherpane.script" <<'SCRIPT'
 focus ses_main
 right-click-at 100 120
-context-menu select 5
-context-menu activate 5
+context-menu select 6
+context-menu activate 6
 SCRIPT
 run266_host otherpane "$D266/otherpane.script"
 
@@ -209,29 +209,30 @@ if (opens.length !== 6) fail('transcript open count ' + opens.length)
 if (opens.some(o => o.surface !== 'code' || o.target !== 'code')) fail('transcript open not Code target')
 const codeOpen = opens[0]
 if (codeOpen.click_line !== '4' || codeOpen.code_at_click !== '1') fail('fenced row click mapping ' + JSON.stringify(codeOpen))
-if (codeOpen.items !== '15') fail('fenced row should have line+code items, got ' + codeOpen.items)
+if (codeOpen.items !== '16') fail('fenced row should have line+code items, got ' + codeOpen.items)
 const inlineOpen = opens[2]
 if (inlineOpen.click_line !== '7' || inlineOpen.code_at_click !== '1') fail('inline row click mapping ' + JSON.stringify(inlineOpen))
 const plainOpen = opens[4]
 if (plainOpen.click_line !== '9' || plainOpen.code_at_click !== '0') fail('plain row click mapping ' + JSON.stringify(plainOpen))
-if (plainOpen.items !== '13') fail('plain row should have line-only items, got ' + plainOpen.items)
+if (plainOpen.items !== '14') fail('plain row should have line-only items, got ' + plainOpen.items)
 
 // Mode-specific items lead the Code menu: Prompt/Interrupt then the run
 // actions before generic icons/clipboard/spell.
 const firstItems = firstOpenItems(tx)
 const wantFirst = [
-  [ 0, 'Prompt', 'code prompt' ],
-  [ 1, 'Interrupt', 'code interrupt' ],
-  [ 2, 'Run This Line In Shell', 'run this line' ],
-  [ 3, 'Run This Line In Other Pane', 'run this line in other pane' ],
-  [ 4, 'Run This Code In Shell', 'run this code in shell' ],
-  [ 5, 'Run This Code In Other Pane', 'run this code in other pane' ],
-  [ 7, '⋀', 'parent' ],
-  [ 8, '⟱', 'bury' ],
-  [ 10, 'Cut', 'cut' ],
-  [ 11, 'Copy', 'copy' ],
-  [ 12, 'Paste', 'paste' ],
-  [ 14, 'Spell Check Word', 'spell check word at click' ]
+  [ 0, 'View JSON', 'view message json' ],
+  [ 1, 'Prompt', 'code prompt' ],
+  [ 2, 'Interrupt', 'code interrupt' ],
+  [ 3, 'Run This Line In Shell', 'run this line' ],
+  [ 4, 'Run This Line In Other Pane', 'run this line in other pane' ],
+  [ 5, 'Run This Code In Shell', 'run this code in shell' ],
+  [ 6, 'Run This Code In Other Pane', 'run this code in other pane' ],
+  [ 8, '⋀', 'parent' ],
+  [ 9, '⟱', 'bury' ],
+  [ 11, 'Cut', 'cut' ],
+  [ 12, 'Copy', 'copy' ],
+  [ 13, 'Paste', 'paste' ],
+  [ 15, 'Spell Check Word', 'spell check word at click' ]
 ]
 for (const [ idx, name, cmd ] of wantFirst) {
   if (!firstItems[idx] || firstItems[idx].name !== name || firstItems[idx].cmd !== cmd)

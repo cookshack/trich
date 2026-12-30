@@ -633,6 +633,11 @@ func (s *contextService) buildRestoreFile() restoreFile {
 		rf.CurrentBuffer = b.Name
 	}
 	for _, b := range s.core.Buffers {
+		if b.Transient {
+			// Transient scratch views (for example Code message JSON inspection)
+			// are never persisted; their text may contain raw transcript data.
+			continue
+		}
 		if isEphemeralAliasPath(b.Name) {
 			// The bounded @samples/@home aliases are ephemeral host-opened
 			// state; never persist alias buffers/content or paths in restore.
@@ -683,6 +688,10 @@ func (s *contextService) buildRestoreFile() restoreFile {
 						modified = b.Modified
 						break
 					}
+				}
+				if ebuf != nil && ebuf.Transient {
+					skippedAliasViews[rec.ID] = true
+					continue
 				}
 				if ebuf != nil && (ebuf.Name == "" || strings.HasPrefix(ebuf.Name, "*")) {
 					attempt := s.viewCurrentDirAttempt(rec)

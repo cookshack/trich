@@ -3257,10 +3257,10 @@ func (s *contextService) handleCodeRowOp(req *JsonVal, id any, audit *auditMeta)
 		action = *v
 	}
 	switch action {
-	case "move", "select", "activate", "toggle-details":
+	case "move", "select", "activate", "toggle-details", "view-json":
 	default:
 		s.respondError(id, "invalid_request",
-			fmt.Sprintf("unknown code-row action: %s (supported: move, select, activate, toggle-details)", TruncBytes(action, 40)),
+			fmt.Sprintf("unknown code-row action: %s (supported: move, select, activate, toggle-details, view-json)", TruncBytes(action, 40)),
 			audit, nil)
 		return
 	}
@@ -3397,6 +3397,71 @@ func (s *contextService) handleCodeRowOp(req *JsonVal, id any, audit *auditMeta)
 		snap := s.makeSnapshot(audit)
 		s.respondCodeRow(id, audit, snap, rec, ext, action, newRow,
 			map[string]any{"details": newRow.ToolDetails})
+		return
+	}
+	if action == "view-json" {
+		if delta != nil {
+			s.respondError(id, "invalid_request", "delta is not valid with view-json", audit, nil)
+			return
+		}
+		if rowID != nil {
+			row, ok := findRowByID(rows, *rowID)
+			if !ok {
+				s.respondError(id, "row_not_found",
+					"no row with id "+TruncBytes(*rowID, 120), audit,
+					map[string]any{"view_id": rec.ID, "session": ext.SessionID, "row_id": *rowID})
+				return
+			}
+			targetIdx = row.Row
+		} else if index != nil {
+			if *index >= len(rows) {
+				s.respondError(id, "row_not_found",
+					fmt.Sprintf("row index %d out of range (%d rows)", *index, len(rows)), audit,
+					map[string]any{"view_id": rec.ID, "session": ext.SessionID})
+				return
+			}
+			targetIdx = *index
+		} else if !hasTarget {
+			s.respondError(id, "no_rows", "Code view has no rows", audit,
+				map[string]any{"view_id": rec.ID, "session": ext.SessionID})
+			return
+		}
+		row := rows[targetIdx]
+		part := externalPartForRow(ext, row.ID)
+		msgID := externalPartMessageID(part)
+		if part == nil || msgID == "" {
+			s.respondError(id, "no_message",
+				"row "+TruncBytes(row.ID, 120)+" is not a message row", audit,
+				map[string]any{"view_id": rec.ID, "session": ext.SessionID,
+					"row": row.Row, "row_id": row.ID, "row_kind": row.Kind, "no_mutation": true})
+			return
+		}
+		payload := s.codeMessageJSONObject(ext, msgID, part)
+		pretty, jerr := json.MarshalIndent(payload, "", "  ")
+		if jerr != nil || len(pretty) == 0 {
+			s.respondError(id, "event_failed", "cannot encode message JSON", audit, nil)
+			return
+		}
+		outRec, jcode, jmsg := s.openCodeMessageJSONView(rec, msgID, string(pretty))
+		if outRec == nil {
+			s.respondError(id, jcode, jmsg, audit, nil)
+			return
+		}
+		s.seq++
+		snap := s.makeSnapshot(audit)
+		fields := map[string]any{
+			"ok": true, "view": s.snapView(&snap),
+			"view_id": rec.ID, "session": ext.SessionID, "row": row.Row,
+			"row_id": row.ID, "row_kind": row.Kind, "action": "view-json",
+			"message_id": msgID, "json_view_id": outRec.ID,
+			"json_title": outRec.Title, "json_bytes": len(pretty),
+			"focus": s.vm.focus,
+		}
+		if ext.AdapterID != "" {
+			fields["adapter_id"] = s.adapterRefForExt(ext)
+		}
+		s.respond(id, fields, audit)
+		s.publish(snap)
 		return
 	}
 	switch action {

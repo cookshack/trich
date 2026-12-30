@@ -8753,7 +8753,13 @@ The host implements a native Bred-compatible right-click context menu
 - **Items and actions.** Mode/surface items for Dir (`Edit`, `Open in Other
   Pane`, `Refresh`), Markdown (`Edit Source`, `Reload`, plus `Open Link` when a
   link is selected), Output (`Rerun Command` when idle), Processes (`Details`,
-  `Refresh`), and Code (`Prompt`, `Interrupt`); parent (`⋀`) and bury (`⟱`)
+  `Refresh`), and Code (`Prompt`, `Interrupt`) plus `View JSON` on
+  message-part rows (before Prompt/Interrupt and the run actions), which opens/
+  focuses a transient editable `code-msg-<id>.json` scratch buffer containing
+  the pretty JSON for the clicked message (preferring the adapter HTTP message
+  object when available, otherwise local message/parts metadata; never
+  persisted to restore and save rejected as a non-file buffer); parent (`⋀`)
+  and bury (`⟱`)
   icon actions for service panes; Cut/Copy/Paste enabled by editable/selection/
   clipboard state (read-only role never cuts/pastes) through the existing
   clipboard/PRIMARY/editops commands; `Spell Check Word` routed to the 151
@@ -8797,6 +8803,11 @@ The host implements a native Bred-compatible right-click context menu
   hover/click uses its exclusive hit rectangle and pointer cursor only switches
   to pointer over enabled items. Logs are bounded/redacted and carry no
   secrets, tokens, raw file contents or raw paths.
+- **Code message JSON coverage.** `tests/269-code-view-json.sh` covers
+  assistant/user message rows, the leading `View JSON` item, activation
+  opening/focusing `code-msg-<id>.json`, and log/token checks;
+  `logic-go/code_message_json_test.go` covers grouped parts, role, non-message
+  rows, restore omission, and scratch save rejection.
 - **Code-buffer run coverage.** `tests/266-code-context-run.sh` covers Code
   transcript fenced/inline/plain row targeting, line+code item gating, service
   `shell-run` Code-view resolution/cwd, other-pane split/refocus, Code prompt

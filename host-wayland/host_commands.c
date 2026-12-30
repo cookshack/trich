@@ -12046,6 +12046,46 @@ int host_code_modeline_click(Host *h, double lx, double ly,
   return 1;
 }
 
+static HostCmdResult host_cmd_view_message_json(Host *h, const char *arg) {
+  char fields[512];
+  char esc_view[256];
+  int ok = 0;
+  int response_ok = 0;
+  const char *code = "";
+  const char *source = host_action_source(h, "command");
+  const ServiceView *v;
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!h->context_menu.click_dispatch ||
+      !h->context_menu.code_target || !h->context_menu.click_message ||
+      !h->context_menu.view[0]) {
+    printf("info host_code_message_json action=view-json view=- row=- ok=0 "
+           "response_ok=0 code=no_context result=no_context source=%s "
+           "context_mismatch=1\n",
+           source);
+    fflush(stdout);
+    return HOST_CMD_NOOP;
+  }
+  if (json_escape_string(h->context_menu.view, esc_view, sizeof(esc_view)) != 0)
+    return HOST_CMD_FAILED;
+  snprintf(fields, sizeof(fields),
+           "\"action\":\"view-json\",\"view\":\"%s\",\"row\":%d",
+           esc_view, h->context_menu.click_line);
+  ok = host_send_window_request(h, "code-row", fields);
+  response_ok = service_client_last_ok(h->svc);
+  code = service_client_last_code(h->svc);
+  v = service_client_view(h->svc);
+  printf("info host_code_message_json action=view-json view=%s row=%d ok=%d "
+         "response_ok=%d code=%s focus=%s source=%s\n",
+         esc_view, h->context_menu.click_line, ok, response_ok,
+         code && code[0] ? code : "-", v && v->focus ? v->focus : "-",
+         source);
+  fflush(stdout);
+  return ok && response_ok ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
 static HostCmdResult host_cmd_code_interrupt(Host *h, const char *arg) {
   (void)arg;
   if (!h->svc)
@@ -16518,7 +16558,7 @@ static void host_context_menu_log_open(Host *h, const HostContextMenu *m,
          "border=%d row_h=%d content_h=%d view_h=%d scroll=%d max_scroll=%d "
          "rows=%d selected=%d items=%d click_line=%d click_col=%d has_click=%d "
          "code_at_click=%d selection=%d clipboard=%d readonly_role=%d "
-         "ring=%d theme=%s target=%s\n",
+         "ring=%d theme=%s target=%s message=%d\n",
          source ? source : "pointer", pane[0] ? pane : "-", view[0] ? view : "-",
          surface[0] ? surface : "-", m->editable, m->focused, m->pane_known,
          m->view_known, fallback, s, m->click_px, m->click_py, m->x0, m->y0,
@@ -16531,7 +16571,8 @@ static void host_context_menu_log_open(Host *h, const HostContextMenu *m,
          m->prompt_target ? "code-prompt"
                           : (m->code_target ? "code"
                                             : (m->editable ? "editable"
-                                                           : "surface")));
+                                                           : "surface")),
+         m->click_message);
   fflush(stdout);
   host_context_menu_log_items(h, "open", m);
 }
@@ -16811,6 +16852,7 @@ int host_context_menu_open(Host *h, double lx, double ly, const char *source) {
   int code_at_click = 0;
   int code_target = 0;
   int prompt_target = 0;
+  int click_message = 0;
   int mode_added = 0;
   const char *src = source ? source : "pointer";
   HostContextMenuItem *it;
@@ -16909,6 +16951,12 @@ int host_context_menu_open(Host *h, double lx, double ly, const char *source) {
       code_target = 1;
       code_at_click =
           host_context_code_at_click(h, ae, click_line, click_col);
+      {
+        const ServiceRow *sr = service_entry_row_at(ae, click_line);
+
+        if (sr && sr->id && strncmp(sr->id, "part:", 5) == 0)
+          click_message = 1;
+      }
     }
   }
   m->click_line = click_line;
@@ -16918,6 +16966,7 @@ int host_context_menu_open(Host *h, double lx, double ly, const char *source) {
   m->code_at_click = code_at_click;
   m->code_target = code_target;
   m->prompt_target = prompt_target;
+  m->click_message = click_message;
 
   /* Mode-specific items lead the menu: Bred mode.context equivalents first,
    * followed by the editable/Code buffer run actions, which are mode-scoped
@@ -16927,7 +16976,15 @@ int host_context_menu_open(Host *h, double lx, double ly, const char *source) {
   if (h->svc) {
     int run_added = 0;
 
-    mode_added = host_context_mode_items(h, m, ae, surface);
+    /* Message-specific Code action leads the mode block before Prompt/
+     * Interrupt and the run actions; only rows backed by a message part get
+     * it (status/permission/question rows do not). */
+    if (code_target && click_message) {
+      host_context_item_from_cmd(h, m, surface, "View JSON",
+                                 "view message json", 1);
+      mode_added++;
+    }
+    mode_added += host_context_mode_items(h, m, ae, surface);
     if (editable || code_target || prompt_target) {
       int code_ok = code_target || prompt_target;
 
@@ -17469,7 +17526,8 @@ static int host_context_activate_item(Host *h, int idx, const char *source) {
       focus_changed = focus_rc > 0 ? 1 : 0;
     }
     if (!(focus_rc < 0)) {
-      if (strcmp(item.cmd, "spell check word at click") == 0)
+      if (strcmp(item.cmd, "spell check word at click") == 0 ||
+          strcmp(item.cmd, "view message json") == 0)
         h->context_menu.click_dispatch = 1;
       rc = host_execute_named(h, item.cmd, "context", "run");
       h->context_menu.click_dispatch = 0;
@@ -18311,6 +18369,8 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_rich, NULL, HOST_SURF_EDITABLE },
   { "view", "Render current Markdown buffer in read-only view", "",
     HOST_CTX_SERVICE, host_cmd_rich, NULL, HOST_SURF_EDITABLE },
+  { "view message json", "View clicked Code message as JSON", "",
+    HOST_CTX_SERVICE, host_cmd_view_message_json, NULL, HOST_SURF_CODE },
   { "markdown edit", "Edit Markdown source buffer", "e", HOST_CTX_SERVICE,
     host_cmd_markdown_edit, NULL, HOST_SURF_MARKDOWN },
   { "markdown reload", "Reload rendered Markdown from disk", "r",

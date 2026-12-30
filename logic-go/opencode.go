@@ -836,6 +836,11 @@ type externalPart struct {
 	// display-only history row data, never serialized to restore.
 	question       *externalQuestion
 	questionStatus string
+
+	// messageID associates assistant parts (text/reasoning/tool/etc.) with the
+	// server message that owns them; user parts use their inbox/message id.
+	// Used by the Code context-menu View JSON action; runtime-only.
+	messageID string
 }
 
 type externalPermission struct {
@@ -1221,6 +1226,15 @@ func (e *externalViewState) setRowSelection(rows []viewRowItem, idx int) bool {
 	e.rowExplicit = true
 	e.markSelectionChanged()
 	return true
+}
+
+func externalPartSetMessageID(part *externalPart, data map[string]any) {
+	if part == nil || data == nil {
+		return
+	}
+	if mid := GetStr(data, "assistantMessageID"); mid != "" {
+		part.messageID = mid
+	}
 }
 
 func (e *externalViewState) upsertPart(id, typ string, created int64) *externalPart {
@@ -2206,6 +2220,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		if part.Text == "" {
 			part.Text = ""
 		}
+		externalPartSetMessageID(part, data)
 		rec.External.touchPart(part)
 		changed = true
 	case "session.text.delta":
@@ -2216,6 +2231,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		part := rec.External.upsertPart(id, "text", ev.Created)
 		part.Type = "text"
 		rec.External.appendPartText(part, GetStr(data, "delta"))
+		externalPartSetMessageID(part, data)
 		changed = true
 	case "session.text.ended":
 		rec = s.existingOrMain(adapterID, sessionID)
@@ -2225,6 +2241,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		part := rec.External.upsertPart(id, "text", ev.Created)
 		part.Type = "text"
 		part.Text = GetStr(data, "text")
+		externalPartSetMessageID(part, data)
 		rec.External.touchPart(part)
 		changed = true
 	case "session.reasoning.started":
@@ -2234,6 +2251,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		id := fmt.Sprintf("%s:reason:%d", mid, ord)
 		part := rec.External.upsertPart(id, "reasoning", ev.Created)
 		part.Type = "reasoning"
+		externalPartSetMessageID(part, data)
 		rec.External.touchPart(part)
 		changed = true
 	case "session.reasoning.delta":
@@ -2243,6 +2261,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		id := fmt.Sprintf("%s:reason:%d", mid, ord)
 		part := rec.External.upsertPart(id, "reasoning", ev.Created)
 		part.Type = "reasoning"
+		externalPartSetMessageID(part, data)
 		rec.External.appendPartText(part, GetStr(data, "delta"))
 		changed = true
 	case "session.reasoning.ended":
@@ -2252,6 +2271,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		id := fmt.Sprintf("%s:reason:%d", mid, ord)
 		part := rec.External.upsertPart(id, "reasoning", ev.Created)
 		part.Type = "reasoning"
+		externalPartSetMessageID(part, data)
 		part.Text = GetStr(data, "text")
 		rec.External.touchPart(part)
 		changed = true
@@ -2261,6 +2281,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		id := GetStr(data, "id")
 		name := GetStr(data, "name")
 		part := ext.upsertPart(id, "tool", ev.Created)
+		externalPartSetMessageID(part, data)
 		part.Type = "tool"
 		part.Tool = name
 		part.Status = "pending"
@@ -2276,6 +2297,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		if ext.toolStreaming[id] {
 			ext.toolFragments[id] += GetStr(data, "delta")
 			part := ext.upsertPart(id, "tool", ev.Created)
+			externalPartSetMessageID(part, data)
 			part.Tool = ext.toolNames[id]
 			part.Status = "pending"
 			part.Input = ext.toolFragments[id]
@@ -2294,6 +2316,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		}
 		ext.toolInputs[id] = parsed
 		part := ext.upsertPart(id, "tool", ev.Created)
+		externalPartSetMessageID(part, data)
 		part.Tool = ext.toolNames[id]
 		part.Status = "pending"
 		part.Input = parsed
@@ -2311,6 +2334,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 			ext.toolNames[id] = name
 		}
 		part := ext.upsertPart(id, "tool", ev.Created)
+		externalPartSetMessageID(part, data)
 		part.Type = "tool"
 		if name != "" {
 			part.Tool = name
@@ -2382,6 +2406,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		ext := rec.External
 		id := GetStr(data, "id")
 		part := ext.upsertPart(id, "tool", ev.Created)
+		externalPartSetMessageID(part, data)
 		if n := ext.toolNames[id]; n != "" {
 			part.Tool = n
 		} else if n := GetStr(data, "name"); n != "" {
@@ -2398,6 +2423,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		ext := rec.External
 		id := GetStr(data, "id")
 		part := ext.upsertPart(id, "tool", ev.Created)
+		externalPartSetMessageID(part, data)
 		if n := ext.toolNames[id]; n != "" {
 			part.Tool = n
 		} else if n := GetStr(data, "name"); n != "" {
@@ -2419,6 +2445,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		ext := rec.External
 		id := GetStr(data, "id")
 		part := ext.upsertPart(id, "tool", ev.Created)
+		externalPartSetMessageID(part, data)
 		if n := ext.toolNames[id]; n != "" {
 			part.Tool = n
 		} else if n := GetStr(data, "name"); n != "" {
@@ -2469,6 +2496,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 				part := rec.External.upsertPart(inboxID, "user", created)
 				part.Type = "user"
 				part.Text = text
+				part.messageID = inboxID
 				rec.External.touchPart(part)
 				rec.External.Prompt.Last = text
 				rec.External.Prompt.LastID = inboxID

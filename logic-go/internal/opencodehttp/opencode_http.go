@@ -952,6 +952,19 @@ func (a *httpOpenCodeAdapter) fetchHistoryMessages(sid string) ([]map[string]any
 	return messages, nil
 }
 
+// MessageJSON fetches one raw session message object for the Code context-menu
+// View JSON action (GET /api/session/<id>/message/<messageID>, unwrapping the
+// API response data envelope).
+func (a *httpOpenCodeAdapter) MessageJSON(sessionID, messageID string) (map[string]any, error) {
+	path := "/session/" + url.PathEscape(sessionID) + "/message/" +
+		url.PathEscape(messageID)
+	res, err := a.getJSON(path)
+	if err != nil {
+		return nil, err
+	}
+	return unwrapData(res), nil
+}
+
 func (a *httpOpenCodeAdapter) collectHistoryEvents(sid string) ([]ocmodel.OpenCodeEvent, error) {
 	messages, err := a.fetchHistoryMessages(sid)
 	if err != nil {
