@@ -198,6 +198,13 @@ if (mpaste.length !== 1 || mpaste[0].kind !== 'code-prompt' ||
   fail('middle-click paste after Copy As Markdown mismatch: ' +
        JSON.stringify(lines.filter(l => l.startsWith('info host_prompt_paste ') || l.startsWith('info pointer_middle '))))
 
+const says = parsed('info host_say ')
+if (says.filter(s => s.text === 'Copied as markdown').length !== 2)
+  fail('copy markdown should use an ordinary host_say message: ' +
+       JSON.stringify(lines.filter(l => l.includes('Copied as markdown'))))
+if (lines.some(l => l.startsWith('info host_yell ') && l.includes('Copied as markdown')))
+  fail('copy markdown must not yell: ' +
+       JSON.stringify(lines.filter(l => l.includes('Copied as markdown'))))
 const jsons = parsed('info host_code_message_json ')
 if (jsons.length !== 2) fail('message json host logs: ' + JSON.stringify(jsons))
 if (jsons[0].action !== 'view-json' || jsons[0].row !== '2' ||

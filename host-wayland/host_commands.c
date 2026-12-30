@@ -12076,7 +12076,7 @@ static HostCmdResult host_cmd_copy_message(Host *h, const char *arg) {
          response_ok, copy_ok, len, code && code[0] ? code : "-", source);
   fflush(stdout);
   if (ok && response_ok && copy_ok) {
-    host_yell(h, source, "Copied as markdown");
+    host_say(h, source, "Copied as markdown");
     h->redraw_needed = 1;
     return HOST_CMD_OK;
   }

@@ -19,9 +19,11 @@ to preserve both buffers; coverage in `buffer_name_collision_test.go` and
 Markdown to the PRIMARY selection as well as the CLIPBOARD mirror, and keeps it
 in the bounded own-selection cache when the compositor lacks the PRIMARY
 protocol, so a following middle-click paste inserts the copied Markdown into
-the Code prompt (or another client). Coverage: `269-code-view-json.sh`
-(assistant/user PRIMARY publish logs + middle-click paste into `code-prompt`
-with `origin=own`); `266`, `268`, `147`, `129` PASS. Details in `DECISIONS.md`.
+the Code prompt (or another client). Copy feedback is an ordinary `host_say`
+message (`Copied as markdown`), not a hot `host_yell`. Coverage:
+`269-code-view-json.sh` (assistant/user PRIMARY publish logs + middle-click
+paste into `code-prompt` with `origin=own` + no `host_yell`); `266`, `268`,
+`147`, `129` PASS. Details in `DECISIONS.md`.
 
 ## Remove C-x i interrupt shortcut (2026-12-30)
 
