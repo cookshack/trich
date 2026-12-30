@@ -19,6 +19,28 @@ changes need an entry here before implementation lands.
   plan-directory carve-out, `question` allowed, general subagent denied, and
   `execute.before` refusal for `edit`/`write`/`patch`.
 
+## Interactive window resize grab stays alive (2026-12-31)
+
+Owner reported the new frameless-window grab edges started a resize, but the
+window jumped once and the resize ended while the mouse button was still held.
+Root cause: `host_apply_pending_resize` issued a NULL `wl_surface` commit to
+release busy shm buffers before reallocating them. A NULL commit unmaps the
+toplevel, and Mutter cancels the active `xdg_toplevel.resize` grab when the
+client surface unmaps. `host_apply_pending_resize` now keeps the displayed
+buffers attached and rebuilds only the canvas/ink/scene state; each idle shm
+buffer is reallocated lazily for the new configured size when `pick_buffer`
+selects it in `present_frame_impl`, so the old front buffer stays mapped until
+the new-size commit replaces it and is released normally. Frame callbacks are
+no longer cancelled during resize, and profile window-state writes are
+deferred until the interactive resizing state ends. Host-window only; no
+service/protocol/restore changes. Coverage: `host-unit-tests` 4262/0,
+`113-render-hotpath.sh` (resize/zoom transitions parity), `122-frame-pacing.sh`,
+`184-context-menu.sh` (resize invalidation), `121-pane-resize.sh`,
+`188-pointer-cursor-reset.sh`, `200-initial-window-presentation.sh`,
+`115-overlay-clicks.sh`, `202-test-buf.sh`, `071-m7-openfile-zoom.sh`, and
+`094-cursor.sh` PASS. Real-display resize drag acceptance on the Ubuntu 26.04
+host remains owner-manual.
+
 ## Frameless window edge/corner resize grips + cursor cues (2026-12-30)
 
 - Owner reported the native window starts but has no grab edges to resize it

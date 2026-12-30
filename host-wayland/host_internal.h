@@ -2429,6 +2429,7 @@ struct Host {
   int buffers_allocated;
   int current_buffer;
   int pending_resize;
+  int toplevel_resizing;
   int redraw_needed;
   int redraw_partial_ok;
   int canvas_valid;

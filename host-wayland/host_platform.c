@@ -2398,18 +2398,18 @@ static const struct wl_buffer_listener buffer_listener = {
 };
 
 
-void buffers_destroy(Host *h) {
-  int i;
+static void shm_buffer_dispose(ShmBuffer *b) {
+  if (!b)
+    return;
+  if (b->buffer)
+    wl_buffer_destroy(b->buffer);
+  if (b->data && b->data != MAP_FAILED)
+    munmap(b->data, b->size);
+  memset(b, 0, sizeof(*b));
+}
 
-  for (i = 0; i < 2; i++) {
-    ShmBuffer *b = &h->buffers[i];
 
-    if (b->buffer)
-      wl_buffer_destroy(b->buffer);
-    if (b->data && b->data != MAP_FAILED)
-      munmap(b->data, b->size);
-    memset(b, 0, sizeof(*b));
-  }
+static void surface_state_dispose(Host *h) {
   if (h->canvas.data)
     free(h->canvas.data);
   memset(&h->canvas, 0, sizeof(h->canvas));
@@ -2426,68 +2426,22 @@ void buffers_destroy(Host *h) {
   h->canvas_valid = 0;
   h->frame_full = 1;
   h->frame_dirty_n = 0;
-  h->buffers_allocated = 0;
 }
 
 
-int buffer_alloc_all(Host *h) {
+static int surface_state_alloc(Host *h) {
   int w = h->width * h->scale;
   int hh = h->height * h->scale;
   int stride = w * 4;
   size_t size = (size_t)stride * (size_t)hh;
-  int i;
 
   if (w <= 0 || hh <= 0)
     return -1;
-  buffers_destroy(h);
-  for (i = 0; i < 2; i++) {
-    ShmBuffer *b = &h->buffers[i];
-    int fd;
-    struct wl_shm_pool *pool;
-
-    fd = memfd_create("trich-shm", MFD_CLOEXEC);
-    if (fd < 0) {
-      fprintf(stderr, "host: memfd_create failed: %s\n", strerror(errno));
-      buffers_destroy(h);
-      return -1;
-    }
-    if (ftruncate(fd, (off_t)size) != 0) {
-      fprintf(stderr, "host: ftruncate failed: %s\n", strerror(errno));
-      close(fd);
-      buffers_destroy(h);
-      return -1;
-    }
-    b->data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    if (b->data == MAP_FAILED) {
-      fprintf(stderr, "host: shm mmap failed: %s\n", strerror(errno));
-      b->data = NULL;
-      close(fd);
-      buffers_destroy(h);
-      return -1;
-    }
-    b->size = size;
-    b->host = h;
-    b->w = w;
-    b->h = hh;
-    b->stride = stride;
-    b->busy = 0;
-    pool = wl_shm_create_pool(h->shm, fd, (int32_t)size);
-    b->buffer = wl_shm_pool_create_buffer(pool, 0, w, hh, stride,
-                                          h->shm_format);
-    wl_shm_pool_destroy(pool);
-    close(fd);
-    if (!b->buffer) {
-      fprintf(stderr, "host: wl_shm_pool_create_buffer failed\n");
-      buffers_destroy(h);
-      return -1;
-    }
-    wl_buffer_add_listener(b->buffer, &buffer_listener, b);
-  }
+  surface_state_dispose(h);
   h->canvas.host = h;
   h->canvas.data = malloc(size);
   if (!h->canvas.data) {
     fprintf(stderr, "host: canvas allocation failed\n");
-    buffers_destroy(h);
     return -1;
   }
   h->canvas.size = size;
@@ -2495,16 +2449,124 @@ int buffer_alloc_all(Host *h) {
   h->canvas.h = hh;
   h->canvas.stride = stride;
   h->canvas.clip_active = 0;
-  h->canvas_valid = 0;
   h->ink_rows = calloc((size_t)hh, sizeof(*h->ink_rows));
   if (!h->ink_rows) {
     fprintf(stderr, "host: ink row allocation failed\n");
-    buffers_destroy(h);
+    surface_state_dispose(h);
     return -1;
   }
   h->ink_rows_n = hh;
   h->frame_full = 1;
   h->frame_dirty_n = 0;
+  h->scene_valid = 0;
+  h->canvas_valid = 0;
+  h->redraw_partial_ok = 0;
+  return 0;
+}
+
+
+static int shm_buffer_alloc_one(Host *h, ShmBuffer *b, int w, int hh) {
+  int stride = w * 4;
+  size_t size = (size_t)stride * (size_t)hh;
+  int fd;
+  struct wl_shm_pool *pool;
+
+  memset(b, 0, sizeof(*b));
+  fd = memfd_create("trich-shm", MFD_CLOEXEC);
+  if (fd < 0) {
+    fprintf(stderr, "host: memfd_create failed: %s\n", strerror(errno));
+    return -1;
+  }
+  if (ftruncate(fd, (off_t)size) != 0) {
+    fprintf(stderr, "host: ftruncate failed: %s\n", strerror(errno));
+    close(fd);
+    return -1;
+  }
+  b->data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+  if (b->data == MAP_FAILED) {
+    fprintf(stderr, "host: shm mmap failed: %s\n", strerror(errno));
+    b->data = NULL;
+    close(fd);
+    return -1;
+  }
+  b->size = size;
+  b->host = h;
+  b->w = w;
+  b->h = hh;
+  b->stride = stride;
+  b->busy = 0;
+  pool = wl_shm_create_pool(h->shm, fd, (int32_t)size);
+  if (!pool) {
+    fprintf(stderr, "host: wl_shm_create_pool failed\n");
+    close(fd);
+    shm_buffer_dispose(b);
+    return -1;
+  }
+  b->buffer = wl_shm_pool_create_buffer(pool, 0, w, hh, stride,
+                                        h->shm_format);
+  wl_shm_pool_destroy(pool);
+  close(fd);
+  if (!b->buffer) {
+    fprintf(stderr, "host: wl_shm_pool_create_buffer failed\n");
+    shm_buffer_dispose(b);
+    return -1;
+  }
+  wl_buffer_add_listener(b->buffer, &buffer_listener, b);
+  return 0;
+}
+
+
+static int shm_buffer_resize_target(Host *h, ShmBuffer *b) {
+  int w = h->width * h->scale;
+  int hh = h->height * h->scale;
+
+  if (!h || !b || w <= 0 || hh <= 0)
+    return -1;
+  if (b->buffer && !b->busy && b->w == w && b->h == hh)
+    return 0;
+  if (b->busy) {
+    fprintf(stderr, "host: cannot resize a busy shm buffer\n");
+    return -1;
+  }
+  shm_buffer_dispose(b);
+  if (shm_buffer_alloc_one(h, b, w, hh) != 0)
+    return -1;
+  /* A freshly resized buffer has no pixels from the old frame: force the
+   * next render/canvas sync to fill every row even if scene diffing is only
+   * partially dirty. */
+  b->pending_full = 1;
+  return 0;
+}
+
+
+void buffers_destroy(Host *h) {
+  int i;
+
+  for (i = 0; i < 2; i++)
+    shm_buffer_dispose(&h->buffers[i]);
+  surface_state_dispose(h);
+  h->buffers_allocated = 0;
+}
+
+
+int buffer_alloc_all(Host *h) {
+  int w = h->width * h->scale;
+  int hh = h->height * h->scale;
+  int i;
+
+  if (w <= 0 || hh <= 0)
+    return -1;
+  buffers_destroy(h);
+  for (i = 0; i < 2; i++) {
+    if (shm_buffer_alloc_one(h, &h->buffers[i], w, hh) != 0) {
+      buffers_destroy(h);
+      return -1;
+    }
+  }
+  if (surface_state_alloc(h) != 0) {
+    buffers_destroy(h);
+    return -1;
+  }
   h->buffers_allocated = 1;
   h->current_buffer = 0;
   return 0;
@@ -2682,23 +2744,6 @@ int host_dispatch(Host *h, int timeout_ms) {
 }
 
 
-static int wait_buffers_idle(Host *h, int timeout_ms) {
-  double deadline = now_ms() + (double)timeout_ms;
-
-  while (h->buffers[0].busy || h->buffers[1].busy) {
-    double rem = deadline - now_ms();
-    int r;
-
-    if (rem <= 0.0)
-      return -1;
-    r = host_dispatch(h, (int)rem);
-    if (r < 0)
-      return -1;
-  }
-  return 0;
-}
-
-
 /* Wait until either shm buffer is released.  The currently displayed buffer
  * stays busy until the compositor retires it, which can be after the next
  * commit; requiring both idle would deadlock pick_buffer in scenario mode. */
@@ -2758,9 +2803,12 @@ void host_toplevel_configure_state(Host *h, int32_t width, int32_t height,
                                    int resizing) {
   int changed;
   int size_changed = 0;
+  int was_resizing;
 
   if (!h)
     return;
+  was_resizing = h->toplevel_resizing;
+  h->toplevel_resizing = resizing ? 1 : 0;
   changed = (h->max_state != maximized) ||
             (h->fullscreen_state != fullscreen);
   h->max_state = maximized;
@@ -2782,7 +2830,10 @@ void host_toplevel_configure_state(Host *h, int32_t width, int32_t height,
   if (h->mapped) {
     if (size_changed)
       h->pending_resize = 1;
-    if (changed)
+    /* Persist the live width/height once an interactive xdg_toplevel.resize
+     * grab settles instead of rewriting the profile bridge on every pointer
+     * motion configure during the drag. */
+    if ((changed && !resizing) || (was_resizing && !resizing))
       host_write_window_state(h);
     /* A post-map configure (including a same-size GNOME workspace re-expose
      * or maximize-state update) must schedule a deterministic full-damage
@@ -4268,35 +4319,20 @@ static ShmBuffer *pick_buffer(Host *h) {
 
 
 int host_apply_pending_resize(Host *h) {
+  if (!h)
+    return -1;
   if (h->pending_resize && h->mapped) {
     host_context_menu_cancel(h, "resize", "resize");
-    if (h->buffers_allocated) {
-      /* These callbacks belong to frames committed at the retired size. A
-       * NULL commit tears down the surface content and the compositor does not
-       * have to deliver pending frame callbacks for it; cancel them so
-       * frame_pending cannot stay at the pipeline cap and stall the new-size
-       * redraw. Notify the latency recorder so their committed inputs still
-       * receive a frame-done attribution at teardown. */
-      host_latency_note_frame_cancel(h, h->frame_pending);
-      host_frame_cbs_cancel(h, 1);
-      if (h->buffers[0].busy || h->buffers[1].busy) {
-        /* Drop the surface content so the compositor releases the front
-         * buffer before its shm mapping is retired for the new size. */
-        if (h->surface) {
-          wl_surface_attach(h->surface, NULL, 0, 0);
-          wl_surface_commit(h->surface);
-          wl_display_flush(h->display);
-        }
-      }
-      if (wait_buffers_idle(h, 500) != 0) {
-        fprintf(stderr, "host: buffers stayed busy during resize\n");
-        return -1;
-      }
-      buffers_destroy(h);
-    }
-    h->pending_resize = 0;
-    if (buffer_alloc_all(h) != 0)
+    /* Keep the currently displayed buffers attached: committing a NULL buffer
+     * to release them unmaps the toplevel and makes Mutter cancel an active
+     * xdg_toplevel.resize grab (the resize ended after the first configure).
+     * Rebuild only the render/surface state here; each idle shm buffer is
+     * reallocated at the new size lazily when pick_buffer selects it, so the
+     * old front buffer stays mapped until the first new-size commit replaces
+     * it and is released normally afterwards. */
+    if (h->buffers_allocated && surface_state_alloc(h) != 0)
       return -1;
+    h->pending_resize = 0;
     h->redraw_needed = 1;
     h->present_force_damage = 1;
     h->first_expose_pending = 0;
@@ -4374,6 +4410,19 @@ static int present_frame_impl(Host *h, int first, int dump_ppm, int commit) {
     fprintf(stderr, "host: no free shm buffer\n");
     return -1;
   }
+  /* pick_buffer can dispatch while waiting for an idle buffer, which may
+   * deliver another interactive-resize configure. Re-apply state and size the
+   * picked idle buffer for the latest configured dimensions before rendering. */
+  if (host_apply_pending_resize(h) != 0)
+    return -1;
+  if (shm_buffer_resize_target(h, b) != 0) {
+    fprintf(stderr, "host: failed to resize shm buffer\n");
+    return -1;
+  }
+  force_damage = h->present_force_damage;
+  layout_sync(h);
+  host_prompt_sync_service_inset(h);
+  host_cursor_refresh(h, "redraw");
   host_latency_note_buffer(h, b);
   host_latency_render_begin(h);
   render_buffer(h, b);

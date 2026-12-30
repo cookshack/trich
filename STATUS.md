@@ -13,6 +13,23 @@ Planner remains read-only with no plan-directory write carve-out (edit denied on
 `bin/oc-ensure` image rebuild and a new `trich-code` container to pick up the
 baked plugin.
 
+## Interactive window resize grab stays alive (2026-12-31)
+
+Owner reported grabbing the new frameless window edge started a resize but the
+window jumped slightly and the resize ended while the mouse button was still
+held. Root cause: `host_apply_pending_resize` NULL-committed the surface to
+free busy shm buffers, unmapping the toplevel and making Mutter cancel the
+active `xdg_toplevel.resize` grab. Resize now keeps buffers attached and
+rebuilds only canvas/ink/scene state; idle shm buffers are reallocated lazily
+at the new size when selected for present, frame callbacks stay pending, and
+window-state bridge writes defer until the interactive resizing state ends.
+Host-window only; no service/protocol/restore changes. Coverage:
+`host-unit-tests` (4262/0), `113-render-hotpath.sh`, `122-frame-pacing.sh`,
+`184-context-menu.sh`, `121-pane-resize.sh`, `188-pointer-cursor-reset.sh`,
+`200-initial-window-presentation.sh`, `115-overlay-clicks.sh`,
+`202-test-buf.sh`, `071-m7-openfile-zoom.sh`, and `094-cursor.sh` PASS.
+Real-display drag acceptance on the Ubuntu 26.04 host remains owner-manual.
+
 ## Frameless window edge/corner resize grips + cursor cues (2026-12-30)
 
 Owner reported the window had no visible grab edges to resize it after the

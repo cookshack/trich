@@ -407,12 +407,10 @@ if (meta.dispatch_zero_polls > 4 * (inputs.length + frames.length + 16))
 if (stress) {
   if (frames.length < 5) fail('stress too few frames=' + frames.length)
   // Maximize and unmaximize configure the window while frame callbacks are
-  // pending; at least one resize must tear down pending callbacks (and still
-  // recover without stalling the pipeline or losing frame attribution).
-  if (meta.resize_cancels < 1)
-    fail('stress resize count=' + meta.resize_cancels + ' expected>=1')
-  if (meta.resize_cancel_max < 1 || meta.resize_cancel_callbacks < 1)
-    fail('stress never resized with a pending frame callback cancels=' +
+  // pending; lazy shm-buffer resize must leave pending frame callbacks intact
+  // (no resize cancellation) and still recover without stalling the pipeline.
+  if (meta.resize_cancels !== 0)
+    fail('stress resize unexpectedly cancelled frame callbacks count=' +
          meta.resize_cancels + ' max=' + meta.resize_cancel_max +
          ' callbacks=' + meta.resize_cancel_callbacks)
   if (!fullRedraw) {
