@@ -512,7 +512,7 @@ echo "test: PASS M6-T20 host Code session switcher cycle/picker/select/cancel/st
 #     refresh|select <index|id|row_id|kind>|next|prev|activate|page-up|page-down|
 #     top|bottom`; empty attention domain renders blank content (no
 #     empty-state text) with no attention request; live stale conflict one-shot
-#     no-op; C-x < / C-x > attention next/prev; PPM/status/token checks under
+#     no-op; C-x n attention next and C-x > unbound; PPM/status/token checks under
 #     headless Weston.
 M6T21_DIR="$TMP/m6t21"
 M6T21_RUNTIME="$M6T21_DIR/runtime"
@@ -566,7 +566,7 @@ key End
 key Home
 key Enter
 key C-x a
-key C-x <
+key C-x n
 key C-x >
 key C-x a
 attention-buffer status
@@ -750,12 +750,12 @@ req(14, /op=attention base_seq=\d+ fields="action":"focus","attention_id":"view-
 focusLine(14, /^info attention_focus action=submit target=perm_1 selection=0 field=attention_id value=view-[0-9]+\|permission:perm_1 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/)
 if (!/focus=view-1 .*active_title="Code: Fix parser"/.test(step(14).line))
   fail('step 14 Enter focus did not focus main: ' + step(14).line)
-// Steps 15-17: reopen then C-x < / C-x > attention next/prev.
+// Steps 15-17: reopen then C-x n attention next; C-x > is unbound.
 req(15, /op=builtin .*"surface":"attention"$/)
 req(16, /op=attention base_seq=\d+ fields="action":"next"$/)
 one(step(16).responses, /^info service_response .*ok=1 /, 'step 16 next response')
-req(17, /op=attention base_seq=\d+ fields="action":"prev"$/)
-one(step(17).responses, /^info service_response .*ok=1 /, 'step 17 prev response')
+noReq(17)
+none(step(17).reqs, /./, 'step 17 C-x > unbound no request')
 // Steps 18-21: reopen, status/list, unmatched select no-op, submit current.
 req(18, /op=builtin .*"surface":"attention"$/)
 buf(18, /^info attention_buffer_open ok=1 active=1 .* reused=1 source=key$/)

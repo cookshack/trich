@@ -64,7 +64,7 @@ Prompt) through the shared key table instead of prompt-specific allowlists:
 the prompt; all built-in `C-h` chords and unscoped profile `C-h` bindings now
 dispatch globally, and an unbound `C-h` still backspaces. Root `C-x`/`C-c`
 service shortcuts (`C-x d`, `C-x C-w`, pane `C-x 0/1/2/3`, `C-x b`,
-`C-x <`/`>`/`a`, `C-x v *`, `C-x j/l/i`, `C-c A-r`) now work from prompts and
+`C-x n`/`C-x a`, `C-x v *`, `C-x j/l/i`, `C-c A-r`) now work from prompts and
 cancel a non-describe prompt before acting; global table bindings also cancel
 the prompt before dispatch. Prompt-local prefixed editor keys remain local.
 Coverage: `host-wayland/tests/194-global-keys-everywhere.sh`; details in

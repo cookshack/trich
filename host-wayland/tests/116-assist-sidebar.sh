@@ -197,7 +197,7 @@ none(/^info host_ui_text kind=assist-prompt /, 'removed Assist Prompt row')
 none(/^info host_ui_text kind=assist-status /, 'removed Assist Pending summary log')
 none(/^info host_assist .* text="Assist Code: [^"]*Pending"/, 'removed Assist Pending section')
 for (const l of lines) {
-  if (/C-x v steer|y allow|q answer|C-x < next|C-x a show|Keys: n next, p prev|Up\/Down\/Page scroll/.test(l))
+  if (/C-x v steer|y allow|q answer|C-x n next|C-x a show|Keys: n next, p prev|Up\/Down\/Page scroll/.test(l))
     fail('removed Assist key hint leaked in log: ' + l)
 }
 must(/^info host_assist action=click in_sidebar=1 consumed=1 source=pointer /, 'sidebar click consumed')

@@ -10611,7 +10611,7 @@ int host_service_shortcut_handles(const char *seq) {
   static const char *keys[] = {
     "C-x C-c", "C-x C-z", "C-x C-w", "C-x C-s", "C-c A-r", "C-x C-b",
     "C-x A-b", "C-h k", "C-h a", "C-h C-a", "C-h c", "C-h b", "C-h B",
-    "C-h s", "C-h u", "C-x <", "C-x >", "C-x d", "C-x C-d", "C-x C-j",
+    "C-h s", "C-h u", "C-x n", "C-x d", "C-x C-d", "C-x C-j",
     "C-x 0", "C-x 1", "C-x 2", "C-x 3", "C-x b", "C-x j", "C-x k",
     "C-x l", "C-x a", "C-x v =", "C-x v v", "C-x v L", "C-x v l",
     "C-x v S", "C-x v s", "C-x v a", "C-x v b", "C-x v c", "C-x v d",
@@ -10700,11 +10700,8 @@ int host_service_shortcut(Host *h, const char *seq) {
   }
   if (strcmp(seq, "C-h u") == 0)
     return host_man_show_or_prompt(h, "key");
-  if (strcmp(seq, "C-x <") == 0) {
+  if (strcmp(seq, "C-x n") == 0) {
     return host_send_window_request(h, "attention", "\"action\":\"next\"");
-  }
-  if (strcmp(seq, "C-x >") == 0) {
-    return host_send_window_request(h, "attention", "\"action\":\"prev\"");
   }
   if (strcmp(seq, "C-x d") == 0 || strcmp(seq, "C-x C-d") == 0) {
     host_prompt_open(h, "open-dir", "", "", "", "");
@@ -17266,9 +17263,9 @@ static const HostCommand host_commands[] = {
     host_cmd_apt_open, NULL, HOST_SURF_APT_CONTENTS },
   { "open in other pane", "Open the selected package file in another pane", "o",
     HOST_CTX_SERVICE, host_cmd_apt_open, "other", HOST_SURF_APT_CONTENTS },
-  { "attention next", "Focus next pending attention", "C-x <",
+  { "attention next", "Focus next pending attention", "C-x n",
     HOST_CTX_SERVICE, host_cmd_attention_cycle, "next", HOST_SURF_ALL },
-  { "attention prev", "Focus previous pending attention", "C-x >",
+  { "attention prev", "Focus previous pending attention", "",
     HOST_CTX_SERVICE, host_cmd_attention_cycle, "prev", HOST_SURF_ALL },
   { "attention show", "Show the Code Overview buffer (legacy alias)",
     "C-x a", HOST_CTX_SERVICE, host_cmd_attention_show, NULL,

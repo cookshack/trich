@@ -3808,7 +3808,6 @@ static const HostGlobalKeyBinding host_global_keys[] = {
   { "C-x ]", "page forward", HOST_GKEY_NONE },
   { "C-x B", "history back", HOST_GKEY_NONE },
   { "C-x F", "history forward", HOST_GKEY_NONE },
-  { "C-x G", "attention prev", HOST_GKEY_SPECIAL },
   { "C-o", "pane next or split", HOST_GKEY_LATE },
   { "C-h k", "describe key", HOST_GKEY_SPECIAL },
   { "C-h a", "about", HOST_GKEY_SPECIAL },

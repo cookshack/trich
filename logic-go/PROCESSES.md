@@ -104,7 +104,7 @@ summary/header rows cannot target the scrollbar. The **host display** renders
 the `comm` (`COMMAND`) column last (after `profile`/`context`/`kind`/`ref`) at
 its natural width—the widest visible command/title, bounded by the cmdline
 cap—and exposes table overflow through the existing pane horizontal scroll
-(`C-x <`/`C-x >`/`C-x {`/`C-x }`, shift/axis and horizontal scrollbar); the
+(`C-x ,`/`C-x .`/`C-x {`/`C-x }`, shift/axis and horizontal scrollbar); the
 wire `columns`/cell order stays procps columns then additive columns.
 
 ### 1.3 Payload shape

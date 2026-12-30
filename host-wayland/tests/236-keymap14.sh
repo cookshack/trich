@@ -5,8 +5,9 @@ set -eu
 . "$(dirname "$0")/lib.sh"
 
 # 236. GAP-14 Bred keymap parity: C-x [ / C-x ] navigate form-feed pages
-# (not view history), C-x h selects the whole buffer (not attention prev);
-# native history moves to C-x B / C-x F and attention prev to C-x > (and next to C-x <; hscroll step moved to C-x , / C-x .).
+# (not view history), C-x h selects the whole buffer; native history moves to
+# C-x B / C-x F, attention next is C-x n (attention prev unbound; hscroll step
+# moved to C-x , / C-x .).
 K_DIR="$TMP/keymap14"
 K_WORK="$K_DIR/work"
 K_RUNTIME="$K_DIR/runtime"
@@ -78,6 +79,8 @@ open-file pages.txt 1 1
 key C-x ]
 key C-x h
 key C-x B
+key C-x n
+key C-x >
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$BIN" \
@@ -107,8 +110,18 @@ grep -q 'op=history .*"action":"back"' "$K_DIR/svc-host.out" || {
   grep 'op=history' "$K_DIR/svc-host.out" >&2 || true
   exit 1
 }
+grep -q 'op=attention .*"action":"next"' "$K_DIR/svc-host.out" || {
+  echo "test: keymap14 service C-x n did not send attention next" >&2
+  grep 'op=attention' "$K_DIR/svc-host.out" >&2 || true
+  exit 1
+}
+if grep -q 'op=attention .*"action":"prev"' "$K_DIR/svc-host.out"; then
+  echo "test: keymap14 service C-x > still sent attention prev" >&2
+  grep 'op=attention' "$K_DIR/svc-host.out" >&2 || true
+  exit 1
+fi
 
 kill -TERM "$SVC_PID" 2>/dev/null || true
 wait "$SVC_PID" 2>/dev/null || true
 SVC_PID=""
-echo "test: PASS 236 keymap14 (Bred C-x [ ] page + C-x h select-all, native C-x B/F history)"
+echo "test: PASS 236 keymap14 (Bred C-x [ ] page + C-x h select-all, C-x n attention next, C-x > unbound, native C-x B/F history)"

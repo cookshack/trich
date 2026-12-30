@@ -991,8 +991,8 @@ must "$H_OUT" '^info buffers_filter event=prompt active=1 .*source=key$' "Code p
 cp_shortcut a "C-x a" C-x a
 must "$H_OUT" '^info attention_buffer_open ok=1 active=1 .* source=key$' "Code prompt C-x a attention buffer"
 
-cp_shortcut lt "C-x <" C-x '<'
-must "$H_OUT" '^info window_request .* op=attention .*"action":"next"' "Code prompt C-x < attention next"
+cp_shortcut n "C-x n" C-x n
+must "$H_OUT" '^info window_request .* op=attention .*"action":"next"' "Code prompt C-x n attention next"
 
 cp_shortcut vc-status "C-x v v" C-x v v
 must "$H_OUT" '^info host_command kind=execute command="vc status" source=key context=service ' "Code prompt C-x v v VC status"

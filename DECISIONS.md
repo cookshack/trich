@@ -1527,3 +1527,15 @@ Short transcripts still float the prompt directly under the content.
   single-row check, core empty Profile omission) and
   `host-wayland/tests/231-profile-scoped-bindings.sh` (scoped `q -> quit`
   listed under Profile and overriding mode `q -> bury`).
+
+## Attention next / prev keybindings (2026-12-30)
+
+- Owner direction: Attention Next moves from `C-x <` to `C-x n`; the
+  Attention Prev binding (`C-x >`, plus the stale `C-x G` classification) is
+  removed. `attention prev` remains a registered command callable via `A-x`,
+  `command run`, script, and the service `attention prev` op. Window-host
+  keymap/registry and documentation only: no service/protocol/state changes.
+- Coverage updated in `host-wayland/tests/050-m5.sh`,
+  `062-m6-session-attention.sh`, `061-m6-code.sh`, `218-describe-bindings.sh`,
+  and `236-keymap14.sh` (C-x n sends next, C-x > sends no request, prev
+  command still works via script).
