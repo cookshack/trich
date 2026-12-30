@@ -2113,13 +2113,17 @@ func handleEditOpsCommand(core *SliceCore, cmd string, args []string, res *Slice
 	return false, false
 }
 
-func handleEditOpsKey(core *SliceCore, seq string, toks []string, res *SliceResult) (bool, bool) {
+func handleEditOpsKey(core *SliceCore, seq string, toks []string, u int, res *SliceResult) (bool, bool) {
 	if len(toks) == 2 && toks[0] == "C-c" && toks[1] == ";" {
 		setCommand(res, "comment region")
 		if !requireBuffer(core, res) {
 			return true, false
 		}
-		return true, editCommentCore(core, res, "comment region", nil)
+		mode := "comment region"
+		if u == 4 {
+			mode = "uncomment region"
+		}
+		return true, editCommentCore(core, res, mode, nil)
 	}
 	if len(toks) == 1 {
 		switch toks[0] {

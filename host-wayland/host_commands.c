@@ -5456,14 +5456,24 @@ int host_dir_key(Host *h, const ServiceViewEntry *e, const char *tok) {
   }
   if (strcmp(tok, "n") == 0 || strcmp(tok, "Down") == 0 ||
       strcmp(tok, "C-n") == 0) {
+    int step = h->host_key_universal_arg > 1
+                   ? h->host_key_universal_arg
+                   : (h->host_active_universal_arg > 1
+                          ? h->host_active_universal_arg : 1);
+
     snprintf(fields, sizeof(fields),
-             "\"action\":\"move\",\"delta\":1,\"view\":\"%s\"", view);
+             "\"action\":\"move\",\"delta\":%d,\"view\":\"%s\"", step, view);
     return host_send_window_request(h, "dir", fields);
   }
   if (strcmp(tok, "p") == 0 || strcmp(tok, "Up") == 0 ||
       strcmp(tok, "C-p") == 0) {
+    int step = h->host_key_universal_arg > 1
+                   ? h->host_key_universal_arg
+                   : (h->host_active_universal_arg > 1
+                          ? h->host_active_universal_arg : 1);
+
     snprintf(fields, sizeof(fields),
-             "\"action\":\"move\",\"delta\":-1,\"view\":\"%s\"", view);
+             "\"action\":\"move\",\"delta\":%d,\"view\":\"%s\"", -step, view);
     return host_send_window_request(h, "dir", fields);
   }
   if (strcmp(tok, "Enter") == 0 || strcmp(tok, "Return") == 0) {
@@ -7736,6 +7746,9 @@ int host_service_editable_key_bound(const Host *h, const char *seq) {
         return 1;
     return 0;
   }
+  if (strcmp(seq, "Space") == 0 || strcmp(seq, "SPC") == 0 ||
+      strcmp(seq, " ") == 0)
+    return 1;
   return host_editable_binding_find(seq) != NULL;
 }
 
@@ -10826,7 +10839,7 @@ static HostCmdResult host_cmd_universal_argument(Host *h, const char *arg) {
   return HOST_CMD_OK;
 }
 
-int host_send_service_key(Host *h, const char *seq) {
+int host_send_service_key_arg(Host *h, const char *seq, int u) {
   char esc[512];
   char ev[1200];
 
@@ -10834,8 +10847,17 @@ int host_send_service_key(Host *h, const char *seq) {
     return 0;
   if (json_escape_string(seq, esc, sizeof(esc)) != 0)
     return 0;
-  snprintf(ev, sizeof(ev), "[\"key\",\"%s\"]", esc);
+  if (u > 1)
+    snprintf(ev, sizeof(ev), "[\"key\",\"%s\",%d]", esc, u);
+  else
+    snprintf(ev, sizeof(ev), "[\"key\",\"%s\"]", esc);
   return host_send_apply_json(h, ev);
+}
+
+int host_send_service_key(Host *h, const char *seq) {
+  int u = h && h->host_key_universal_arg > 1 ? h->host_key_universal_arg : 1;
+
+  return host_send_service_key_arg(h, seq, u);
 }
 
 
@@ -12132,13 +12154,59 @@ int host_edit_send(Host *h, const char *command, const char *arg,
 
 
 static HostCmdResult host_cmd_edit(Host *h, const char *arg) {
+  int u = h ? h->host_active_universal_arg : 1;
+  const char *apply_arg = NULL;
+  char ubuf[32];
+
   if (!h->svc)
     return HOST_CMD_CONTEXT;
   if (!host_command_service_editable(h))
     return HOST_CMD_CONTEXT;
   if (!arg || !arg[0])
     return HOST_CMD_CONTEXT;
-  if (!host_apply_command(h, arg, NULL))
+  if (u > 1) {
+    if (strcmp(arg, "comment region") == 0 && u == 4) {
+      apply_arg = "uncomment";
+    }
+    else if (strcmp(arg, "indent rigidly") == 0) {
+      int rem = u;
+
+      while (rem > 0) {
+        int step = rem > 16 ? 16 : rem;
+        int ok;
+
+        snprintf(ubuf, sizeof(ubuf), "%d", step);
+        ok = host_apply_command(h, arg, ubuf);
+        if (!ok)
+          return HOST_CMD_FAILED;
+        if (h->svc && !service_client_last_ok(h->svc))
+          return HOST_CMD_FAILED;
+        rem -= step;
+      }
+      return HOST_CMD_OK;
+    }
+    else if (strcmp(arg, "insert /") == 0 && u <= 16) {
+      snprintf(ubuf, sizeof(ubuf), "%d", u);
+      apply_arg = ubuf;
+    }
+    else if (strcmp(arg, "insert /") == 0) {
+      char *slashes = malloc((size_t)u + 1);
+      int i;
+      int ok;
+
+      if (!slashes)
+        return HOST_CMD_FAILED;
+      for (i = 0; i < u; i++)
+        slashes[i] = '/';
+      slashes[u] = '\0';
+      ok = host_apply_command(h, "insert", slashes);
+      free(slashes);
+      if (!ok)
+        return HOST_CMD_FAILED;
+      return service_client_last_ok(h->svc) ? HOST_CMD_OK : HOST_CMD_FAILED;
+    }
+  }
+  if (!host_apply_command(h, arg, apply_arg))
     return HOST_CMD_FAILED;
   return service_client_last_ok(h->svc) ? HOST_CMD_OK : HOST_CMD_FAILED;
 }
@@ -12154,14 +12222,26 @@ static int host_command_editable_context(Host *h) {
 
 
 static HostCmdResult host_cmd_edit_both(Host *h, const char *arg) {
+  int u = h ? h->host_active_universal_arg : 1;
+  int reps = 1;
+  int i;
+
   if (!arg || !arg[0])
     return HOST_CMD_CONTEXT;
   if (!host_command_editable_context(h))
     return HOST_CMD_CONTEXT;
-  if (!host_apply_command(h, arg, NULL))
-    return HOST_CMD_FAILED;
-  if (h->svc && !service_client_last_ok(h->svc))
-    return HOST_CMD_FAILED;
+  if (u > 1 &&
+      (strcmp(arg, "forward char") == 0 ||
+       strcmp(arg, "backward char") == 0 ||
+       strcmp(arg, "word forward") == 0 ||
+       strcmp(arg, "word backward") == 0))
+    reps = u;
+  for (i = 0; i < reps; i++) {
+    if (!host_apply_command(h, arg, NULL))
+      return HOST_CMD_FAILED;
+    if (h->svc && !service_client_last_ok(h->svc))
+      return HOST_CMD_FAILED;
+  }
   return HOST_CMD_OK;
 }
 
@@ -12169,22 +12249,32 @@ static HostCmdResult host_cmd_edit_both(Host *h, const char *arg) {
 static HostCmdResult host_cmd_line_move(Host *h, const char *arg) {
   const ServiceViewEntry *e;
   int delta = arg && strcmp(arg, "prev") == 0 ? -1 : 1;
+  int u = h ? h->host_active_universal_arg : 1;
+  int reps = u > 1 ? u : 1;
   const char *cmd = delta > 0 ? "next line" : "previous line";
   const char *src = h ? host_action_source(h, "command") : "command";
+  int i;
 
   if (!h)
     return HOST_CMD_CONTEXT;
   if (h->svc) {
     e = host_focused_entry(h);
-    if (e && host_apt_surface(e))
-      return host_apt_move(h, delta, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+    if (e && host_apt_surface(e)) {
+      for (i = 0; i < reps; i++) {
+        if (!host_apt_move(h, delta, src))
+          return HOST_CMD_NOOP;
+      }
+      return HOST_CMD_OK;
+    }
   }
   if (!host_command_editable_context(h))
     return HOST_CMD_CONTEXT;
-  if (!host_apply_command(h, cmd, NULL))
-    return HOST_CMD_FAILED;
-  if (h->svc && !service_client_last_ok(h->svc))
-    return HOST_CMD_FAILED;
+  for (i = 0; i < reps; i++) {
+    if (!host_apply_command(h, cmd, NULL))
+      return HOST_CMD_FAILED;
+    if (h->svc && !service_client_last_ok(h->svc))
+      return HOST_CMD_FAILED;
+  }
   return HOST_CMD_OK;
 }
 
@@ -12198,12 +12288,35 @@ static int host_command_key_single_char(const Host *h) {
 
 
 static HostCmdResult host_cmd_self_insert(Host *h, const char *arg) {
+  int u = h ? h->host_active_universal_arg : 1;
+  const char *key = h ? h->host_command_key_seq : "";
+  char *text;
+  int i;
+  int ok;
+
   (void)arg;
   if (!host_command_editable_context(h))
     return HOST_CMD_CONTEXT;
   if (!host_command_key_single_char(h))
     return HOST_CMD_NOOP;
-  if (!host_apply_command(h, "insert", h->host_command_key_seq))
+  if (u <= 1) {
+    if (!host_apply_command(h, "insert", key))
+      return HOST_CMD_FAILED;
+    if (h->svc && !service_client_last_ok(h->svc))
+      return HOST_CMD_FAILED;
+    return HOST_CMD_OK;
+  }
+  if (u > 4096)
+    u = 4096;
+  text = malloc((size_t)u + 1);
+  if (!text)
+    return HOST_CMD_FAILED;
+  for (i = 0; i < u; i++)
+    text[i] = key[0];
+  text[u] = '\0';
+  ok = host_apply_command(h, "insert", text);
+  free(text);
+  if (!ok)
     return HOST_CMD_FAILED;
   if (h->svc && !service_client_last_ok(h->svc))
     return HOST_CMD_FAILED;
@@ -12214,7 +12327,10 @@ static HostCmdResult host_cmd_self_insert(Host *h, const char *arg) {
 static HostCmdResult host_cmd_page_or_self_insert(Host *h, const char *arg) {
   int backward = arg && strcmp(arg, "backward") == 0;
   const char *last = h ? h->host_last_command : "";
+  int u = h ? h->host_active_universal_arg : 1;
+  int reps = u > 1 ? u : 1;
   int last_page;
+  int i;
 
   if (!host_command_editable_context(h))
     return HOST_CMD_CONTEXT;
@@ -12224,15 +12340,39 @@ static HostCmdResult host_cmd_page_or_self_insert(Host *h, const char *arg) {
                 strcmp(last, "page backward or self insert") == 0) &&
                h->host_last_page_or_self_paged);
   if (!last_page && host_command_key_single_char(h)) {
+    const char *key = h->host_command_key_seq;
+    char *text;
+    int ok;
+
     h->host_last_page_or_self_paged = 0;
-    if (!host_apply_command(h, "insert", h->host_command_key_seq))
-      return HOST_CMD_FAILED;
+    if (reps <= 1) {
+      if (!host_apply_command(h, "insert", key))
+        return HOST_CMD_FAILED;
+    }
+    else {
+      if (reps > 4096)
+        reps = 4096;
+      text = malloc((size_t)reps + 1);
+      if (!text)
+        return HOST_CMD_FAILED;
+      for (i = 0; i < reps; i++)
+        text[i] = key[0];
+      text[reps] = '\0';
+      ok = host_apply_command(h, "insert", text);
+      free(text);
+      if (!ok)
+        return HOST_CMD_FAILED;
+    }
   }
   else {
     h->host_last_page_or_self_paged = 1;
-    if (!host_apply_command(h, backward ? "page backward" : "page forward",
-                            NULL))
-      return HOST_CMD_FAILED;
+    for (i = 0; i < reps; i++) {
+      if (!host_apply_command(h, backward ? "page backward" : "page forward",
+                              NULL))
+        return HOST_CMD_FAILED;
+      if (h->svc && !service_client_last_ok(h->svc))
+        return HOST_CMD_FAILED;
+    }
   }
   if (h->svc && !service_client_last_ok(h->svc))
     return HOST_CMD_FAILED;
@@ -12933,17 +13073,26 @@ static HostCmdResult host_cmd_page(Host *h, const char *arg) {
   const char *name = arg && strcmp(arg, "backward") == 0
                          ? "page backward"
                          : "page forward";
+  int u = h ? h->host_active_universal_arg : 1;
+  int reps = u > 1 ? u : 1;
   const ServiceViewEntry *e;
+  int i;
 
   if (h->svc) {
     e = host_focused_entry(h);
     if (!host_entry_is_text_editable(e))
       return HOST_CMD_CONTEXT;
-    return host_apply_command(h, name, NULL) ? HOST_CMD_OK : HOST_CMD_FAILED;
   }
-  if (!h->core)
+  else if (!h->core) {
     return HOST_CMD_CONTEXT;
-  return host_apply_command(h, name, NULL) ? HOST_CMD_OK : HOST_CMD_FAILED;
+  }
+  for (i = 0; i < reps; i++) {
+    if (!host_apply_command(h, name, NULL))
+      return HOST_CMD_FAILED;
+    if (h->svc && !service_client_last_ok(h->svc))
+      return HOST_CMD_FAILED;
+  }
+  return HOST_CMD_OK;
 }
 
 
@@ -14671,11 +14820,13 @@ static HostCmdResult host_cmd_vc_diff(Host *h, const char *arg) {
 
 static HostCmdResult host_cmd_vc_equal(Host *h, const char *arg) {
   const char *src = host_action_source(h, "command");
+  int branch = h && h->host_active_universal_arg != 1;
 
   (void)arg;
   if (!h->svc)
     return HOST_CMD_CONTEXT;
-  return host_vc_request_equal(h, 0, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+  return host_vc_request_equal(h, branch ? 1 : 0, src) ? HOST_CMD_OK
+                                                       : HOST_CMD_FAILED;
 }
 
 static HostCmdResult host_cmd_vc_equal_branch(Host *h, const char *arg) {
@@ -19496,11 +19647,15 @@ static int host_execute_named_impl(Host *h, const char *input,
   else {
     char prev_source[16];
     int prev_u = h->host_active_universal_arg;
+    int key_u = h->host_key_universal_arg;
 
+    if (key_u > 1)
+      h->host_key_universal_arg = 0;
     snprintf(prev_source, sizeof(prev_source), "%s", h->host_active_source);
     snprintf(h->host_active_source, sizeof(h->host_active_source), "%s",
              source ? source : "command");
-    h->host_active_universal_arg = host_universal_take(h, cmd->name);
+    h->host_active_universal_arg =
+        key_u > 1 ? key_u : host_universal_take(h, cmd->name);
     r = cmd->handler(h, cmd->arg);
     h->host_active_universal_arg = prev_u;
     snprintf(h->host_active_source, sizeof(h->host_active_source), "%s",

@@ -190,18 +190,40 @@ func replaceRangeMappedCore(core *SliceCore, b *Buffer, start, end int, repl str
 	return true
 }
 
-func deleteWordCore(core *SliceCore, forward bool, res *SliceResult) bool {
+func deleteWordCore(core *SliceCore, forward bool, count int, res *SliceResult) bool {
 	b := curBuf(core)
 	if b == nil {
 		failResult(res, "event needs an open buffer")
 		return false
 	}
+	if count < 1 {
+		count = 1
+	}
+	if count > 4096 {
+		count = 4096
+	}
 	point := editClampPos(b.Text, b.Point)
 	start, end := point, point
 	if forward {
-		end = wordForwardPos(b.Text, point)
+		pos := point
+		for i := 0; i < count; i++ {
+			next := wordForwardPos(b.Text, pos)
+			if next == pos {
+				break
+			}
+			pos = next
+		}
+		end = pos
 	} else {
-		start = wordBackwardPos(b.Text, point)
+		pos := point
+		for i := 0; i < count; i++ {
+			prev := wordBackwardPos(b.Text, pos)
+			if prev == pos {
+				break
+			}
+			pos = prev
+		}
+		start = pos
 	}
 	if end <= start {
 		return true

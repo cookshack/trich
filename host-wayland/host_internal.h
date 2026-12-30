@@ -2458,6 +2458,10 @@ struct Host {
   int host_universal_arg;
   int host_universal_chain;
   int host_active_universal_arg;
+  /* One-shot multiplier for the key event currently being dispatched (set by
+   * C-u prefix resolution or the direct armed state at dispatch boundary;
+   * restored by the dispatcher after the key). */
+  int host_key_universal_arg;
   /* Focus/prompt/overlay snapshot captured when pending_prefix was set; a
    * change clears the displayed pending sequence so it never sticks across
    * focus/tab/overlay transitions. Window-only, never service state. */
@@ -2553,6 +2557,7 @@ struct Host {
    * restored; freed on prompt close/host cleanup. */
   SliceCore *prompt_editor;
   int host_prompt_quote_pending;
+  int host_prompt_quote_universal_arg;
   /* Pending save-as target held across the overwrite confirm prompt. */
   char host_save_as_path[2048];
   ServiceQuestion host_prompt_question;
@@ -4783,6 +4788,7 @@ int host_goto_line_submit(Host *h, const char *source);
 HostCmdResult host_service_bury_action(Host *h, const char *source);
 int host_service_shortcut(Host *h, const char *seq);
 int host_send_service_key(Host *h, const char *seq);
+int host_send_service_key_arg(Host *h, const char *seq, int u);
 int host_run_source_send(Host *h, const char *source, int line,
                                 int has_line, int col, int has_col,
                                 int start_line, int has_start,

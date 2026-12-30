@@ -4250,6 +4250,7 @@ void host_prompt_cleanup(Host *h) {
     h->prompt_editor = NULL;
   }
   h->host_prompt_quote_pending = 0;
+  h->host_prompt_quote_universal_arg = 0;
 }
 
 static void host_prompt_reset(Host *h) {
@@ -7652,6 +7653,7 @@ static int host_prompt_editor_init(Host *h, const char *text,
     h->prompt_editor = NULL;
   }
   h->host_prompt_quote_pending = 0;
+  h->host_prompt_quote_universal_arg = 0;
   h->prompt_editor = slice_new(NULL);
   if (!h->prompt_editor)
     return 0;
@@ -7886,6 +7888,39 @@ static void host_prompt_editor_insert_text(Host *h, const char *text) {
   host_prompt_editor_after(h, &snap);
 }
 
+/* Bred self-insert / quoted-insert with a universal argument repeats the
+ * inserted key sequence: C-u x inserts xxxx in a single edit. */
+static void host_prompt_editor_insert_repeat(Host *h, const char *text,
+                                             int reps) {
+  size_t len;
+  size_t total;
+  char *buf;
+  size_t i;
+
+  if (!h || !text || !text[0])
+    return;
+  if (reps < 1)
+    reps = 1;
+  if (reps > 4096)
+    reps = 4096;
+  len = strlen(text);
+  if (len == 0)
+    return;
+  if ((size_t)reps > (sizeof(h->host_prompt_text) - 1) / len)
+    reps = (int)((sizeof(h->host_prompt_text) - 1) / len);
+  if (reps < 1)
+    return;
+  total = len * (size_t)reps;
+  buf = malloc(total + 1);
+  if (!buf)
+    return;
+  for (i = 0; i < (size_t)reps; i++)
+    memcpy(buf + i * len, text, len);
+  buf[total] = '\0';
+  host_prompt_editor_insert_text(h, buf);
+  free(buf);
+}
+
 
 static void host_prompt_ring_snapshot(Host *h, char *head, size_t cap,
                                       size_t *len, int *count) {
@@ -7955,19 +7990,22 @@ static int host_prompt_clear_active_region(Host *h) {
 
 
 static int host_prompt_quote_key(Host *h, const char *seq) {
+  int reps = h->host_prompt_quote_universal_arg;
+
   h->host_prompt_quote_pending = 0;
+  h->host_prompt_quote_universal_arg = 0;
   if (!seq || !seq[0])
     return 1;
   if (strcmp(seq, "Escape") == 0 || strcmp(seq, "C-g") == 0)
     return 1;
   if (strcmp(seq, "Space") == 0 || strcmp(seq, "SPC") == 0 ||
       strcmp(seq, " ") == 0) {
-    host_prompt_editor_insert_text(h, " ");
+    host_prompt_editor_insert_repeat(h, " ", reps);
     return 1;
   }
   if (seq[0] && !seq[1] && (unsigned char)seq[0] >= 32 &&
       (unsigned char)seq[0] < 127) {
-    host_prompt_editor_insert_text(h, seq);
+    host_prompt_editor_insert_repeat(h, seq, reps);
     return 1;
   }
   return 1;
@@ -8267,8 +8305,7 @@ static int host_prompt_editor_key(Host *h, const char *seq) {
   int log_empty = 0;
   int i;
   int use_key = 0;
-  int reps = 1;
-  int r;
+  int arg_u = h ? h->host_prompt_universal_arg : 0;
   HostPromptEditorSnap snap;
   char ring_old[2048];
   size_t ring_old_len = 0;
@@ -8284,6 +8321,7 @@ static int host_prompt_editor_key(Host *h, const char *seq) {
   host_prompt_editor_snapshot(h, &snap);
   if (strcmp(seq, "C-q") == 0) {
     h->host_prompt_quote_pending = 1;
+    h->host_prompt_quote_universal_arg = arg_u > 1 ? arg_u : 0;
     return 1;
   }
   if (strcmp(seq, "C-y") == 0) {
@@ -8294,12 +8332,12 @@ static int host_prompt_editor_key(Host *h, const char *seq) {
     key = "Backspace";
   else if (strcmp(seq, "SPC") == 0 || strcmp(seq, "Space") == 0 ||
            strcmp(seq, " ") == 0) {
-    host_prompt_editor_insert_text(h, " ");
+    host_prompt_editor_insert_repeat(h, " ", arg_u > 1 ? arg_u : 1);
     return 1;
   }
   if (seq[0] && !seq[1] && (unsigned char)seq[0] >= 32 &&
       (unsigned char)seq[0] < 127) {
-    host_prompt_editor_insert_text(h, seq);
+    host_prompt_editor_insert_repeat(h, seq, arg_u > 1 ? arg_u : 1);
     return 1;
   }
   /* Bred prompts are editable buffers: A-j/M-j/C-j insert a plain newline in
@@ -8365,22 +8403,15 @@ static int host_prompt_editor_key(Host *h, const char *seq) {
     ring_old_len = 0;
     ring_old_count = 0;
   }
-  if (h->host_prompt_universal_arg > 1) {
-    reps = h->host_prompt_universal_arg;
-    if (reps > 64)
-      reps = 64;
-  }
-  /* Bred Prompt2/Ed universal argument: delete previous/next word and
-   * previous/next line consume the multiplier; other prompt editor keys
-   * ignore it. The argument is one-shot (host_input clears it after key). */
-  if (!((clip_action && strcmp(clip_action, "delete-word") == 0) ||
-        strcmp(key, "C-n") == 0 || strcmp(key, "C-p") == 0))
-    reps = 1;
-  for (r = 0; r < reps; r++) {
-    slice_result_init(&res);
-    (void)slice_key(h->prompt_editor, key, &res);
-    slice_result_free(&res);
-  }
+  /* Bred Prompt2/Ed universal argument (C-u): pass the armed multiplier to
+   * the shared slice keymap so motions, word deletion, line moves, mark pop,
+   * and quoted/self insert repeat exactly as Ed commands do. Commands that
+   * ignore u in Ed ignore it in slice_key_arg too. One-shot: host_input
+   * restores host_prompt_universal_arg after this key. */
+  slice_result_init(&res);
+  (void)slice_key_arg(h->prompt_editor, key,
+                      arg_u > 1 ? arg_u : 0, &res);
+  slice_result_free(&res);
   host_prompt_editor_after(h, &snap);
   if (clip_action)
     host_prompt_editor_sync_clipboard(h, clip_action, log_empty, ring_old,
@@ -10818,9 +10849,12 @@ static int host_prompt_text_impl(Host *h, const char *text) {
     return 1;
   }
   if (h->host_prompt_quote_pending) {
+    int reps = h->host_prompt_quote_universal_arg;
+
     h->host_prompt_quote_pending = 0;
+    h->host_prompt_quote_universal_arg = 0;
     if (text && text[0])
-      host_prompt_editor_insert_text(h, text);
+      host_prompt_editor_insert_repeat(h, text, reps);
     return 1;
   }
   host_prompt_editor_insert_text(h, text ? text : "");
@@ -11542,9 +11576,12 @@ int host_code_new_text(Host *h, const char *text) {
     return 1;
   }
   if (h->host_prompt_quote_pending) {
+    int reps = h->host_prompt_quote_universal_arg;
+
     h->host_prompt_quote_pending = 0;
+    h->host_prompt_quote_universal_arg = 0;
     if (text && text[0])
-      host_prompt_editor_insert_text(h, text);
+      host_prompt_editor_insert_repeat(h, text, reps);
     return 1;
   }
   host_prompt_editor_insert_text(h, text ? text : "");

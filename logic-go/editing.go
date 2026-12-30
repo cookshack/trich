@@ -193,6 +193,33 @@ func toggleMarkCore(core *SliceCore, res *SliceResult) {
 	setMarkCore(core, res)
 }
 
+// popMarkCore mirrors Bred C-u C-space `mark set` pop: with one mark slot it
+// returns point to the saved mark and clears it. Without a mark it reports the
+// same safe message and leaves the buffer untouched.
+func popMarkCore(core *SliceCore, res *SliceResult) {
+	b := curBuf(core)
+	if b == nil {
+		return
+	}
+	if !b.HasMark {
+		setCommand(res, "set-mark")
+		echoSet(core, "Set a mark first", res)
+		return
+	}
+	target := b.Mark
+	if target < 0 {
+		target = 0
+	}
+	if target > len(b.Text) {
+		target = len(b.Text)
+	}
+	setCommand(res, "unset-mark")
+	oldPoint := b.Point
+	clearMarkCore(core, res)
+	b.Point = target
+	addMoveEffect(res, b, oldPoint, target)
+}
+
 func markExchangeCore(core *SliceCore, res *SliceResult) {
 	b := curBuf(core)
 	if b == nil {

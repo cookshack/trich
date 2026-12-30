@@ -66,11 +66,12 @@ changes apply live to new buffers and persist via `option_changes`
 option-schema parity and profile/profile-config checks PASS). Options overlay
 plain string rows are now editable via Enter/e prefilled `option-edit` prompt
 with target-layer submit/cancel, sensitive refusal, and bridge persistence
-(`host-wayland/tests/250-option-string-edit.sh`). Prompt `C-u` is Bred's
-universal-argument prefix everywhere (no prompt-local clear); Bred-style
-`C-a` `C-k` clears prompts/Buffers filter, with prompt-universal coverage in
-`183-cu-open-file-at-point.sh`/`250-option-string-edit.sh` and
-`095-buffers-modehelp.sh` PASS.
+(`host-wayland/tests/250-option-string-edit.sh`). Bred `C-u` universal argument
+is matched across editable buffers and prompts (motion/word/line/delete/
+self-insert/comment/indent/page/mark/quoted/command/A-x/Dir plus prompt
+C-a C-k clear; `host-wayland/tests/251-cu-editor-universal.sh`,
+`183-cu-open-file-at-point.sh`, `250-option-string-edit.sh`,
+`095-buffers-modehelp.sh` PASS).
 
 ## Attention waiting-on-user semantics (2026-12-29)
 

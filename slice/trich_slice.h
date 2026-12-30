@@ -34,6 +34,7 @@ typedef struct {
   const char *s4; /* inject lsp json */
   int i1;         /* resize cols */
   int i2;         /* resize rows */
+  int u;          /* optional Bred universal argument for key events */
   int argc;
   const char *args[SLICE_MAX_ARGS];
 } SliceEvent;
@@ -105,6 +106,7 @@ int slice_open_text(SliceCore *core, const char *name, const char *text,
                     SliceResult *res);
 int slice_save(SliceCore *core, const char *path, SliceResult *res);
 int slice_key(SliceCore *core, const char *seq, SliceResult *res);
+int slice_key_arg(SliceCore *core, const char *seq, int u, SliceResult *res);
 int slice_insert(SliceCore *core, const char *text, SliceResult *res);
 int slice_command(SliceCore *core, const char *name, const char **args,
                   int argc, SliceResult *res);

@@ -48,7 +48,10 @@ type SliceEvent struct {
 	S4    string
 	I1    int
 	I2    int
-	Args  []string
+	// U is the optional Bred-style universal argument carried by key events
+	// (C-u C-f => 4). Zero/one means the normal single use.
+	U    int
+	Args []string
 }
 
 type ValueKind int
@@ -2651,10 +2654,6 @@ func handlePromptKey(core *SliceCore, seq string, toks []string, res *SliceResul
 			promptMoveCursor(core, len(core.PromptText), "prompt-line-end", res)
 			return true
 		}
-		if t == "C-u" {
-			promptClear(core, res)
-			return true
-		}
 		if t == "C-w" {
 			promptKillWord(core, res)
 			return true
@@ -2676,7 +2675,58 @@ func handlePromptKey(core *SliceCore, seq string, toks []string, res *SliceResul
 	return true
 }
 
-func handleKey(core *SliceCore, seq string, res *SliceResult) bool {
+func normalizeUniversalArg(u int) int {
+	if u <= 1 {
+		return 1
+	}
+	if u > 4096 {
+		return 4096
+	}
+	return u
+}
+
+func nextLinePosN(b *Buffer, pos, count int) int {
+	goal := pos - lineStartPos(b, pos)
+	cur := pos
+	for i := 0; i < count; i++ {
+		start := lineStartPos(b, cur)
+		end := lineEndPos(b, cur)
+		if end >= len(b.Text) {
+			return len(b.Text)
+		}
+		nextStart := end + 1
+		nextEnd := lineEndPos(b, nextStart)
+		_ = start
+		if nextStart+goal > nextEnd {
+			cur = nextEnd
+		} else {
+			cur = nextStart + goal
+		}
+	}
+	return cur
+}
+
+func prevLinePosN(b *Buffer, pos, count int) int {
+	goal := pos - lineStartPos(b, pos)
+	cur := pos
+	for i := 0; i < count; i++ {
+		start := lineStartPos(b, cur)
+		if start == 0 {
+			return 0
+		}
+		prevEnd := start - 1
+		prevStart := lineStartPos(b, prevEnd)
+		target := prevStart + goal
+		if target > prevEnd {
+			target = prevEnd
+		}
+		cur = target
+	}
+	return cur
+}
+
+func handleKey(core *SliceCore, seq string, u int, res *SliceResult) bool {
+	count := normalizeUniversalArg(u)
 	toks := splitTokens(seq)
 	if core.PromptActive {
 		core.resetEditChain()
@@ -2689,16 +2739,17 @@ func handleKey(core *SliceCore, seq string, res *SliceResult) bool {
 				return true
 			}
 			searchExitKeepPoint(core, res)
-			ok := handleKeyNormal(core, seq, toks, res)
+			ok := handleKeyNormal(core, seq, toks, count, res)
 			coalesceResultDiffs(res)
 			return ok
 		}
 		return handlePromptKey(core, seq, toks, res)
 	}
-	return handleKeyNormal(core, seq, toks, res)
+	return handleKeyNormal(core, seq, toks, count, res)
 }
 
-func handleKeyNormal(core *SliceCore, seq string, toks []string, res *SliceResult) bool {
+func handleKeyNormal(core *SliceCore, seq string, toks []string, u int, res *SliceResult) bool {
+	count := normalizeUniversalArg(u)
 	preserveKillLine := len(toks) == 1 && toks[0] == "C-k"
 	preserveYank := len(toks) == 1 && (toks[0] == "A-y" || toks[0] == "M-y")
 	preserveComplete := len(toks) == 1 && toks[0] == "A-/"
@@ -2751,7 +2802,11 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, res *SliceResul
 			if !requireBuffer(core, res) {
 				return false
 			}
-			return editIndentCore(core, res, "indent rigidly", nil)
+			var args []string
+			if count > 1 {
+				args = []string{fmt.Sprintf("%d", count)}
+			}
+			return editIndentCore(core, res, "indent rigidly", args)
 		case "C-c":
 			setCommand(res, "quit")
 			e := addEffect(res, "quit")
@@ -2765,7 +2820,7 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, res *SliceResul
 			return true
 		}
 	}
-	if handled, ok := handleEditOpsKey(core, seq, toks, res); handled {
+	if handled, ok := handleEditOpsKey(core, seq, toks, count, res); handled {
 		return ok
 	}
 	if len(toks) == 1 {
@@ -2809,7 +2864,11 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, res *SliceResul
 			}
 			b := curBuf(core)
 			setCommand(res, "forward char")
-			moveTo(core, utf8NextPos(b.Text, len(b.Text), b.Point), res)
+			pos := b.Point
+			for i := 0; i < count; i++ {
+				pos = utf8NextPos(b.Text, len(b.Text), pos)
+			}
+			moveTo(core, pos, res)
 			return true
 		}
 		if t == "C-b" || t == "Left" || t == "ArrowLeft" {
@@ -2818,7 +2877,11 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, res *SliceResul
 			}
 			b := curBuf(core)
 			setCommand(res, "backward char")
-			moveTo(core, utf8PrevPos(b.Text, b.Point), res)
+			pos := b.Point
+			for i := 0; i < count; i++ {
+				pos = utf8PrevPos(b.Text, pos)
+			}
+			moveTo(core, pos, res)
 			return true
 		}
 		if t == "A-f" || t == "M-f" {
@@ -2827,7 +2890,15 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, res *SliceResul
 			}
 			b := curBuf(core)
 			setCommand(res, "word forward")
-			moveTo(core, wordForwardPos(b.Text, b.Point), res)
+			pos := b.Point
+			for i := 0; i < count; i++ {
+				next := wordForwardPos(b.Text, pos)
+				if next == pos {
+					break
+				}
+				pos = next
+			}
+			moveTo(core, pos, res)
 			return true
 		}
 		if t == "A-b" || t == "M-b" {
@@ -2836,7 +2907,15 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, res *SliceResul
 			}
 			b := curBuf(core)
 			setCommand(res, "word backward")
-			moveTo(core, wordBackwardPos(b.Text, b.Point), res)
+			pos := b.Point
+			for i := 0; i < count; i++ {
+				prev := wordBackwardPos(b.Text, pos)
+				if prev == pos {
+					break
+				}
+				pos = prev
+			}
+			moveTo(core, pos, res)
 			return true
 		}
 		if t == "A-d" || t == "M-d" || t == "A-Delete" || t == "M-Delete" {
@@ -2844,14 +2923,14 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, res *SliceResul
 				return false
 			}
 			setCommand(res, "delete next word")
-			return deleteWordCore(core, true, res)
+			return deleteWordCore(core, true, count, res)
 		}
 		if t == "A-Backspace" || t == "M-Backspace" || t == "A-BS" || t == "M-BS" {
 			if !requireBuffer(core, res) {
 				return false
 			}
 			setCommand(res, "delete previous word")
-			return deleteWordCore(core, false, res)
+			return deleteWordCore(core, false, count, res)
 		}
 		if t == "A-c" || t == "M-c" {
 			if !requireBuffer(core, res) {
@@ -2907,7 +2986,7 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, res *SliceResul
 				return false
 			}
 			setCommand(res, "next line")
-			moveTo(core, nextLinePos(curBuf(core), curBuf(core).Point), res)
+			moveTo(core, nextLinePosN(curBuf(core), curBuf(core).Point, count), res)
 			return true
 		}
 		if t == "C-p" || t == "Up" || t == "ArrowUp" {
@@ -2915,7 +2994,7 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, res *SliceResul
 				return false
 			}
 			setCommand(res, "previous line")
-			moveTo(core, prevLinePos(curBuf(core), curBuf(core).Point), res)
+			moveTo(core, prevLinePosN(curBuf(core), curBuf(core).Point, count), res)
 			return true
 		}
 		if t == "C-a" {
@@ -3028,7 +3107,11 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, res *SliceResul
 			if !requireBuffer(core, res) {
 				return false
 			}
-			toggleMarkCore(core, res)
+			if count == 4 {
+				popMarkCore(core, res)
+			} else {
+				toggleMarkCore(core, res)
+			}
 			return true
 		}
 		if t == "C-/" || t == "C-z" {
@@ -3066,20 +3149,37 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, res *SliceResul
 			}
 			return true
 		}
+		if t == "Space" || t == "SPC" || t == " " {
+			if !requireBuffer(core, res) {
+				return false
+			}
+			setCommand(res, "insert")
+			return insertTextCore(core, strings.Repeat(" ", count), res)
+		}
 		if isPrintableKey(t) {
 			if !requireBuffer(core, res) {
 				return false
 			}
 			if t == "/" {
 				setCommand(res, "insert /")
+				if count > 1 && count <= 16 {
+					return editInsertSlashCore(core, res, []string{fmt.Sprintf("%d", count)})
+				}
+				if count > 16 {
+					return insertTextCore(core, strings.Repeat("/", count), res)
+				}
 				return editInsertSlashCore(core, res, nil)
 			}
 			if t == "}" && editAllowsSelfIndent(curBuf(core)) {
 				setCommand(res, "self insert and indent")
+				if count > 1 {
+					return editSelfInsertAndIndentCore(core, res,
+						[]string{strings.Repeat("}", count)})
+				}
 				return editSelfInsertAndIndentCore(core, res, nil)
 			}
 			setCommand(res, "insert")
-			return insertTextCore(core, t, res)
+			return insertTextCore(core, strings.Repeat(t, count), res)
 		}
 	}
 	unboundKey(res, seq)
@@ -3386,12 +3486,12 @@ func handleCommandInner(core *SliceCore, ev SliceEvent, res *SliceResult) bool {
 		if !requireBuffer(core, res) {
 			return false
 		}
-		return deleteWordCore(core, true, res)
+		return deleteWordCore(core, true, 1, res)
 	case "delete previous word":
 		if !requireBuffer(core, res) {
 			return false
 		}
-		return deleteWordCore(core, false, res)
+		return deleteWordCore(core, false, 1, res)
 	case "capitalize word":
 		if !requireBuffer(core, res) {
 			return false
@@ -3575,12 +3675,20 @@ func eventFromNode(node *SxNode) (SliceEvent, string) {
 	}
 	switch head {
 	case "key":
-		if len(node.Items) != 2 || !sxIsString(node.Items[1]) {
+		if (len(node.Items) != 2 && len(node.Items) != 3) ||
+			!sxIsString(node.Items[1]) {
 			return ev, "key form is (key \"<seq>\")"
 		}
 		ev.Type = SLICE_EVENT_KEY
 		ev.HasS1 = true
 		ev.S1 = node.Items[1].Value
+		if len(node.Items) == 3 {
+			u, okU := parseStrtolNode(node.Items[2])
+			if !okU || u < 1 {
+				return ev, "key universal argument must be a positive integer"
+			}
+			ev.U = u
+		}
 		return ev, ""
 	case "type":
 		if len(node.Items) != 2 || !sxIsString(node.Items[1]) {
@@ -3708,7 +3816,7 @@ func sliceApply(core *SliceCore, ev SliceEvent, res *SliceResult) bool {
 		if ev.HasS1 {
 			seq = ev.S1
 		}
-		ok = handleKey(core, seq, res)
+		ok = handleKey(core, seq, ev.U, res)
 	case SLICE_EVENT_TYPE:
 		core.resetEditChain()
 		text := ""

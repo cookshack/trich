@@ -1679,7 +1679,7 @@ static int host_clipboard_editor_command(Host *h, const char *cmd,
 
 static int host_clipboard_key_event(Host *h, const char *seq,
                                     const char *action,
-                                    const char *source) {
+                                    const char *source, int u) {
   char esc[512];
   char ev[1200];
   int sent;
@@ -1692,7 +1692,10 @@ static int host_clipboard_key_event(Host *h, const char *seq,
     fflush(stdout);
     return -1;
   }
-  snprintf(ev, sizeof(ev), "[\"key\",\"%s\"]", esc);
+  if (u > 1)
+    snprintf(ev, sizeof(ev), "[\"key\",\"%s\",%d]", esc, u);
+  else
+    snprintf(ev, sizeof(ev), "[\"key\",\"%s\"]", esc);
   sent = host_send_apply_json(h, ev);
   return host_clipboard_consume_response(h, action, source, sent);
 }
@@ -1849,12 +1852,25 @@ int host_clipboard_action(Host *h, const char *action,
     return host_clipboard_editor_command(h, "cut", "cut", source);
   if (strcmp(action, "cut-line") == 0)
     return host_clipboard_editor_command(h, "cut-line", "cut-line", source);
-  if (strcmp(action, "delete-next-word") == 0)
+  if (strcmp(action, "delete-next-word") == 0) {
+    int u = h->host_active_universal_arg > 1 ? h->host_active_universal_arg
+                                             : h->host_key_universal_arg;
+
+    if (u > 1)
+      return host_clipboard_key_event(h, "A-d", "delete-word", source, u);
     return host_clipboard_editor_command(h, "delete next word", "delete-word",
                                          source);
-  if (strcmp(action, "delete-previous-word") == 0)
+  }
+  if (strcmp(action, "delete-previous-word") == 0) {
+    int u = h->host_active_universal_arg > 1 ? h->host_active_universal_arg
+                                             : h->host_key_universal_arg;
+
+    if (u > 1)
+      return host_clipboard_key_event(h, "A-Backspace", "delete-word", source,
+                                      u);
     return host_clipboard_editor_command(h, "delete previous word",
                                          "delete-word", source);
+  }
   if (strcmp(action, "paste") == 0)
     return host_clipboard_paste(h, source);
   if (strcmp(action, "paste-roll") == 0) {
@@ -1875,8 +1891,14 @@ int host_clipboard_action(Host *h, const char *action,
     fflush(stdout);
     return ok ? 1 : -1;
   }
-  if (strcmp(action, "mark-set") == 0)
+  if (strcmp(action, "mark-set") == 0) {
+    int u = h->host_active_universal_arg > 1 ? h->host_active_universal_arg
+                                             : h->host_key_universal_arg;
+
+    if (u == 4)
+      return host_clipboard_key_event(h, "C-space", "mark", source, u);
     return host_clipboard_key_command(h, "set-mark", "mark", source);
+  }
   if (strcmp(action, "mark-unset") == 0)
     return host_clipboard_key_command(h, "unset-mark", "mark", source);
   if (strcmp(action, "mark-exchange") == 0)
@@ -1933,7 +1955,9 @@ int host_service_clipboard_key(Host *h, const char *seq) {
     return 1;
   }
   if (delete_key)
-    r = host_clipboard_key_event(h, seq, action, "key");
+    r = host_clipboard_key_event(h, seq, action, "key",
+                                 h->host_key_universal_arg > 1
+                                     ? h->host_key_universal_arg : 1);
   else
     r = host_clipboard_action(h, action, "key", seq);
   (void)r;
@@ -1975,6 +1999,9 @@ static int host_edit_key_send(Host *h, const char *seq, const char *command,
 int host_service_edit_key(Host *h, const char *seq) {
   const char *cmd = NULL;
   const char *key_command = NULL;
+  const char *edit_arg = NULL;
+  char ubuf[16];
+  int key_u = h ? h->host_key_universal_arg : 1;
 
   if (!h || !h->svc || !seq || !seq[0])
     return 0;
@@ -2002,16 +2029,34 @@ int host_service_edit_key(Host *h, const char *seq) {
       return 1;
     }
   }
+  if (strcmp(seq, "C-x Tab") == 0) {
+    int rem = key_u > 1 ? key_u : 1;
+
+    while (rem > 0) {
+      int step = rem > 16 ? 16 : rem;
+
+      if (key_u > 1) {
+        snprintf(ubuf, sizeof(ubuf), "%d", step);
+        (void)host_edit_send(h, "indent rigidly", ubuf, "key", seq);
+      }
+      else {
+        (void)host_edit_send(h, "indent rigidly", NULL, "key", seq);
+      }
+      rem -= step;
+    }
+    return 1;
+  }
   if (strcmp(seq, "Tab") == 0)
     cmd = "indent region";
-  else if (strcmp(seq, "C-x Tab") == 0)
-    cmd = "indent rigidly";
-  else if (strcmp(seq, "C-c ;") == 0)
+  else if (strcmp(seq, "C-c ;") == 0) {
     cmd = "comment region";
+    if (key_u == 4)
+      edit_arg = "uncomment";
+  }
   else if (strcmp(seq, "A-z") == 0 || strcmp(seq, "M-z") == 0)
     cmd = "trim";
   if (cmd) {
-    (void)host_edit_send(h, cmd, NULL, "key", seq);
+    (void)host_edit_send(h, cmd, edit_arg, "key", seq);
     return 1;
   }
   if (strcmp(seq, "A-c") == 0 || strcmp(seq, "M-c") == 0)

@@ -3937,11 +3937,14 @@ static int host_global_key_apply(Host *h, const char *seq) {
       }
       if (strcmp(cu_rest, "C-x v L") == 0 ||
           strcmp(cu_rest, "C-x v l") == 0) {
+        int u = host_universal_current(h);
+
         if (h->svc) {
           const char *fmt = strcmp(cu_rest, "C-x v l") == 0 ? "one-line"
                                                             : "full";
+          const char *range = u == 4 ? "main..HEAD" : "";
 
-          (void)host_vc_request_log(h, fmt, "", "main..HEAD", 0, "key");
+          (void)host_vc_request_log(h, fmt, "", range, 0, "key");
           host_universal_reset(h);
           return 1;
         }
@@ -3949,7 +3952,9 @@ static int host_global_key_apply(Host *h, const char *seq) {
         host_key_empty(h, seq, "key");
         return 1;
       }
-      if (strcmp(cu_rest, "C-x") == 0 || strcmp(cu_rest, "C-x v") == 0) {
+      if (host_key_global_prefix_token(h, cu_rest) ||
+          (host_profile_binding_prefix(h, cu_rest) &&
+           host_profile_binding_command(h, cu_rest) == NULL)) {
         host_pending_set(h, seq, "prefix");
         return 1;
       }
@@ -3975,26 +3980,22 @@ static int host_global_key_apply(Host *h, const char *seq) {
         host_pending_set(h, seq, "prefix");
         return 1;
       }
-      /* Bred Prompt2/Ed inherits the global Em C-u universal argument: the
-       * next prompt editor key receives the armed multiplier (word deletion
-       * and line movement consume it; other prompt keys ignore it) and the
-       * argument is consumed/reset, never clearing prompt text. */
-      if (host_prompt_focused(h)) {
+      /* Every Bred Ed/mode command receives the armed universal argument:
+       * pass it as the one-shot key multiplier to the remainder dispatch
+       * (service/core editable key events, prompt editor, page/comment/
+       * indent/mark commands). Ignored by commands that do not take u. */
+      {
+        int prev_key_u = h->host_key_universal_arg;
         int u = host_universal_current(h);
         int r;
 
         host_universal_reset(h);
         host_pending_clear(h, "resolved");
-        h->host_prompt_universal_arg = u;
+        h->host_key_universal_arg = u;
         r = host_apply_key_seq(h, cu_rest);
-        h->host_prompt_universal_arg = 0;
+        h->host_key_universal_arg = prev_key_u;
         return r;
       }
-      /* Other Bred commands receive/ignore the universal arg too: consume it
-       * and dispatch the remainder normally (e.g. C-u C-x d open-dir stays a
-       * normal prompt without at-point, C-u C-x C-s saves). */
-      host_universal_reset(h);
-      return host_apply_key_seq(h, cu_rest);
     }
   }
   if (strcmp(seq, "C-h k") == 0) {
@@ -4035,7 +4036,12 @@ static int host_global_key_apply(Host *h, const char *seq) {
       int u;
 
       host_global_prompt_cancel(h);
-      u = host_universal_take(h, "open file");
+      if (h->host_key_universal_arg > 1) {
+        u = h->host_key_universal_arg;
+        h->host_key_universal_arg = 0;
+      }
+      else
+        u = host_universal_take(h, "open file");
       (void)host_prompt_open_file(h, u, "key");
       return 1;
     }
@@ -4051,6 +4057,11 @@ static int host_global_key_apply(Host *h, const char *seq) {
     return 0;
   }
   if (strcmp(seq, "A-x") == 0 || strcmp(seq, "M-x") == 0) {
+    if (h->host_key_universal_arg > 1) {
+      h->host_universal_arg = h->host_key_universal_arg;
+      h->host_universal_chain = 1;
+      h->host_key_universal_arg = 0;
+    }
     if (host_search_prompt_active(h))
       host_search_exit_keep(h);
     host_global_prompt_cancel(h);
@@ -4240,12 +4251,16 @@ static int host_search_service_shortcut_exit(const char *seq) {
 static int host_resend_key_json(Host *h, const char *key) {
   char esc[512];
   char ev[1200];
+  int u = h && h->host_key_universal_arg > 1 ? h->host_key_universal_arg : 1;
 
   if (!h || !h->svc)
     return 0;
   if (json_escape_string(key, esc, sizeof(esc)) != 0)
     return 0;
-  snprintf(ev, sizeof(ev), "[\"key\",\"%s\"]", esc);
+  if (u > 1)
+    snprintf(ev, sizeof(ev), "[\"key\",\"%s\",%d]", esc, u);
+  else
+    snprintf(ev, sizeof(ev), "[\"key\",\"%s\"]", esc);
   return host_send_apply_json(h, ev);
 }
 
@@ -4364,7 +4379,30 @@ int host_apply_key_seq(Host *h, const char *seq) {
   return ok;
 }
 
+static int host_apply_key_seq_impl_raw(Host *h, const char *seq);
 static int host_apply_key_seq_impl(Host *h, const char *seq) {
+  int prev_u;
+  int own_u = 0;
+  int ok;
+
+  if (!h)
+    return 0;
+  prev_u = h->host_key_universal_arg;
+  if (prev_u <= 1 && seq && !host_seq_has_cu_prefix(seq) &&
+      !host_key_global_prefix_token(h, seq) &&
+      !(h->pending_prefix[0] &&
+        host_seq_has_cu_prefix(h->pending_prefix)) &&
+      h->host_universal_arg > 1) {
+    own_u = host_universal_take(h, "key");
+    h->host_key_universal_arg = own_u;
+  }
+  ok = host_apply_key_seq_impl_raw(h, seq);
+  if (own_u)
+    h->host_key_universal_arg = prev_u;
+  return ok;
+}
+
+static int host_apply_key_seq_impl_raw(Host *h, const char *seq) {
   SliceResult res;
   int ok;
   int overlay_active;
@@ -4490,12 +4528,19 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
   if (host_question_ui_custom_key(h, key))
     return 1;
   if (host_prompt_focused(h)) {
+    int prev_pu = h->host_prompt_universal_arg;
+    int r;
+
     if (host_key_seq_prefixed(h, key) &&
         !host_prompt_accepts_prefixed_key(h, key)) {
       host_key_empty(h, key, "key");
       return 1;
     }
-    return host_prompt_key(h, key);
+    if (h->host_key_universal_arg > 1)
+      h->host_prompt_universal_arg = h->host_key_universal_arg;
+    r = host_prompt_key(h, key);
+    h->host_prompt_universal_arg = prev_pu;
+    return r;
   }
   if (h->svc && host_search_prompt_active(h) &&
       host_search_service_shortcut_exit(key))
@@ -4749,7 +4794,11 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
     }
     if (json_escape_string(key, esc, sizeof(esc)) != 0)
       return 0;
-    snprintf(ev, sizeof(ev), "[\"key\",\"%s\"]", esc);
+    if (h->host_key_universal_arg > 1)
+      snprintf(ev, sizeof(ev), "[\"key\",\"%s\",%d]", esc,
+               h->host_key_universal_arg);
+    else
+      snprintf(ev, sizeof(ev), "[\"key\",\"%s\"]", esc);
     return host_send_apply_json(h, ev);
   }
   if (host_hscroll_key(h, key)) {
@@ -4767,7 +4816,10 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
     return 0;
   slice_result_init(&res);
   host_input_echo_generation_bump(h);
-  ok = slice_key(h->core, key, &res);
+  ok = slice_key_arg(h->core, key,
+                     h->host_key_universal_arg > 1
+                         ? h->host_key_universal_arg : 0,
+                     &res);
   host_core_log_apply(h, "key", &res);
   if (ok && host_slice_has_unbound_key(&res))
     host_key_empty(h, key, "key");

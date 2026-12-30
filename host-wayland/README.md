@@ -1528,10 +1528,14 @@ M5 host cockpit (M5-T3, pure service client):
   chars; `A-t` transpose words; `A-c`/`A-l`/`A-u` word case.
   `C-u` is the Bred Prompt2/Ed universal-argument prefix inside prompts too:
   it arms `u = 4` (repeated `C-u` multiplies), logs `host_universal`/pending
-  sequence, never clears text, and the next prompt key consumes/resets it
-  (`delete previous/next word` and multi-line `previous/next line` repeat `u`
-  times; other keys ignore it). Clear a prompt Bred-style with `C-a` then
-  `C-k` (the shared line-start/cut-line bindings). Editing commands with no single-line prompt meaning
+  sequence, never clears text, and the next prompt key consumes/resets it.
+  Prompt editor keys that accept Bred `u` react to it: `C-f`/`C-b` and arrows
+  move `u` characters, `A-f`/`A-b` move `u` words, `C-n`/`C-p` move `u`
+  lines, `A-d`/`A-Backspace` delete `u` words as one combined range,
+  `C-space` with `u == 4` pops the saved mark, and printable/Space/slash
+  self-insert plus `C-q` quoted insert repeat the inserted text `u` times;
+  commands Ed ignores `u` stay single-step. Clear a prompt Bred-style with
+  `C-a` then `C-k` (the shared line-start/cut-line bindings). Editing commands with no single-line prompt meaning
   (`C-j`/`A-j`/`M-j` newline, `Tab` indent outside file/search completion,
   `C-x Tab`, `C-c ;`, `C-c C-r`) are structured no-ops (no text insertion, no
   backing-buffer mutation, no shortcut/service leak); `C-c C-c` submits an
@@ -3843,6 +3847,24 @@ kill ring in the Go core, bridged to the host's Wayland CLIPBOARD selection:
   describe-key and help): `mark set`, `mark unset`, `mark exchange`, `copy`,
   `cut`, `cut line`, `kill line`, `paste`, `yank`, `yank roll`, `paste roll`.
   Code/Dir/read-only surfaces refuse these without sending a service event.
+- Bred `C-u` universal argument (editable keys/commands and prompts): one
+  `C-u` arms `u = 4`, repeated `C-u` multiplies (`16`, `64`, ...), and the
+  next non-universal key or command consumes/resets it; logs
+  `host_universal`/pending sequence and never clears text. In editable
+  Go/C buffers, `C-f`/`C-b`/arrows move `u` characters, `A-f`/`A-b` move `u`
+  words, `C-n`/`C-p` move `u` lines while preserving the goal column,
+  `A-d`/`A-Backspace` delete `u` words as one combined kill-ring range,
+  self-insert (`x`, `Space`, `/`, `}`) repeats `u` times, `C-x Tab` indents
+  rigidly by `u` spaces, `C-c ;` uncomments only when `u == 4` (larger
+  multiples comment), `C-space` with `u == 4` pops the saved mark, and
+  page-forward/backward repeats `u` pages. A-x/profile/command forms carry
+  the same `u` to moves, word deletion, page-or-self-insert, mark pop,
+  `vc equal` (`u != 1` selects branch mode), `vc log` (`u == 4` range only),
+  search-files recurse toggle (`u == 4`), and open-file at-point (`u == 4`);
+  Dir `n`/`p`/Up/Down/C-n/C-p move `u` rows. Bred-only Ed commands not
+  implemented in Trich (group/syntax/boundary motions, editable `C-q`
+  quoted insert) keep their prior behavior; prompt `C-q` quoted insert is
+  supported and repeats `u` times.
 - `C-c C-r` (`cuts`) opens/reuses a read-only host-local `Cuts` overlay listing
   the shared kill ring newest-first (bounded previews; full entries remain in
   the service ring). `g`/`refresh` re-fetches the list, Up/Down or click

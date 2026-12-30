@@ -2797,7 +2797,7 @@ static size_t edit_replace_map_fn(size_t off, const void *ctx)
   return edit_map_offset(off, m->start, m->end, m->repl_len);
 }
 
-static int edit_delete_word_core(SliceCore *core, int forward,
+static int edit_delete_word_core(SliceCore *core, int forward, int count,
                                  SliceResult *res)
 {
   Buffer *b = cur_buf(core);
@@ -2807,16 +2807,36 @@ static int edit_delete_word_core(SliceCore *core, int forward,
   size_t removed_len;
   const char *removed;
   EditReplaceMap map;
+  int i;
 
   if (b == NULL)
     return 0;
+  if (count < 1)
+    count = 1;
+  if (count > 4096)
+    count = 4096;
   point = b->point > b->len ? b->len : b->point;
   start = point;
   end = point;
-  if (forward)
-    end = edit_word_forward_pos(b->text, b->len, point);
-  else
-    start = edit_word_backward_pos(b->text, b->len, point);
+  if (forward) {
+    size_t pos = point;
+    for (i = 0; i < count; i++) {
+      size_t next = edit_word_forward_pos(b->text, b->len, pos);
+      if (next == pos)
+        break;
+      pos = next;
+    }
+    end = pos;
+  } else {
+    size_t pos = point;
+    for (i = 0; i < count; i++) {
+      size_t prev = edit_word_backward_pos(b->text, b->len, pos);
+      if (prev == pos)
+        break;
+      pos = prev;
+    }
+    start = pos;
+  }
   if (end <= start)
     return 1;
   removed_len = end - start;
@@ -4777,10 +4797,15 @@ static int handle_prompt_key(SliceCore *core, const char *seq,
   return 1;
 }
 
-static int handle_key(SliceCore *core, const char *seq, SliceResult *res)
+static int handle_key(SliceCore *core, const char *seq, int u,
+                      SliceResult *res)
 {
   char toks[8][64];
   int ntok = split_tokens(seq, toks);
+  int count = u > 1 ? u : 1;
+
+  if (count > 4096)
+    count = 4096;
 
   if (core->prompt_active) {
     complete_reset(core);
@@ -4877,36 +4902,70 @@ static int handle_key(SliceCore *core, const char *seq, SliceResult *res)
     }
     if (strcmp(t, "C-f") == 0 || strcmp(t, "Right") == 0 ||
         strcmp(t, "ArrowRight") == 0) {
+      size_t pos;
+      int i;
+
       if (!require_buffer(core, res))
         return 0;
       b = cur_buf(core);
       set_command(res, "forward char");
-      move_to(core, utf8_next_pos(b->text, b->len, b->point), res);
+      pos = b->point;
+      for (i = 0; i < count; i++)
+        pos = utf8_next_pos(b->text, b->len, pos);
+      move_to(core, pos, res);
       return 1;
     }
     if (strcmp(t, "C-b") == 0 || strcmp(t, "Left") == 0 ||
         strcmp(t, "ArrowLeft") == 0) {
+      size_t pos;
+      int i;
+
       if (!require_buffer(core, res))
         return 0;
       b = cur_buf(core);
       set_command(res, "backward char");
-      move_to(core, utf8_prev_pos(b->text, b->point), res);
+      pos = b->point;
+      for (i = 0; i < count; i++)
+        pos = utf8_prev_pos(b->text, pos);
+      move_to(core, pos, res);
       return 1;
     }
     if (strcmp(t, "A-f") == 0 || strcmp(t, "M-f") == 0) {
+      size_t pos;
+      int i;
+
       if (!require_buffer(core, res))
         return 0;
       b = cur_buf(core);
       set_command(res, "word forward");
-      move_to(core, edit_word_forward_pos(b->text, b->len, b->point), res);
+      pos = b->point;
+      for (i = 0; i < count; i++) {
+        size_t next = edit_word_forward_pos(b->text, b->len, pos);
+
+        if (next == pos)
+          break;
+        pos = next;
+      }
+      move_to(core, pos, res);
       return 1;
     }
     if (strcmp(t, "A-b") == 0 || strcmp(t, "M-b") == 0) {
+      size_t pos;
+      int i;
+
       if (!require_buffer(core, res))
         return 0;
       b = cur_buf(core);
       set_command(res, "word backward");
-      move_to(core, edit_word_backward_pos(b->text, b->len, b->point), res);
+      pos = b->point;
+      for (i = 0; i < count; i++) {
+        size_t prev = edit_word_backward_pos(b->text, b->len, pos);
+
+        if (prev == pos)
+          break;
+        pos = prev;
+      }
+      move_to(core, pos, res);
       return 1;
     }
     if (strcmp(t, "A-d") == 0 || strcmp(t, "M-d") == 0 ||
@@ -4914,14 +4973,14 @@ static int handle_key(SliceCore *core, const char *seq, SliceResult *res)
       if (!require_buffer(core, res))
         return 0;
       set_command(res, "delete next word");
-      return edit_delete_word_core(core, 1, res);
+      return edit_delete_word_core(core, 1, count, res);
     }
     if (strcmp(t, "A-Backspace") == 0 || strcmp(t, "M-Backspace") == 0 ||
         strcmp(t, "A-BS") == 0 || strcmp(t, "M-BS") == 0) {
       if (!require_buffer(core, res))
         return 0;
       set_command(res, "delete previous word");
-      return edit_delete_word_core(core, 0, res);
+      return edit_delete_word_core(core, 0, count, res);
     }
     if (strcmp(t, "A-c") == 0 || strcmp(t, "M-c") == 0) {
       if (!require_buffer(core, res))
@@ -4948,17 +5007,29 @@ static int handle_key(SliceCore *core, const char *seq, SliceResult *res)
       return edit_transpose_words_core(core, res);
     }
     if (strcmp(t, "C-n") == 0) {
+      size_t pos;
+      int i;
+
       if (!require_buffer(core, res))
         return 0;
       set_command(res, "next line");
-      move_to(core, next_line_pos(cur_buf(core), cur_buf(core)->point), res);
+      pos = cur_buf(core)->point;
+      for (i = 0; i < count; i++)
+        pos = next_line_pos(cur_buf(core), pos);
+      move_to(core, pos, res);
       return 1;
     }
     if (strcmp(t, "C-p") == 0) {
+      size_t pos;
+      int i;
+
       if (!require_buffer(core, res))
         return 0;
       set_command(res, "previous line");
-      move_to(core, prev_line_pos(cur_buf(core), cur_buf(core)->point), res);
+      pos = cur_buf(core)->point;
+      for (i = 0; i < count; i++)
+        pos = prev_line_pos(cur_buf(core), pos);
+      move_to(core, pos, res);
       return 1;
     }
     if (strcmp(t, "C-a") == 0) {
@@ -5027,7 +5098,23 @@ static int handle_key(SliceCore *core, const char *seq, SliceResult *res)
         strcmp(t, "M-@") == 0) {
       if (!require_buffer(core, res))
         return 0;
-      if (cur_buf(core)->has_mark) {
+      if (count == 4) {
+        Buffer *b = cur_buf(core);
+        size_t target;
+        size_t oldp = b->point;
+
+        if (!b->has_mark) {
+          set_command(res, "set-mark");
+          echo_set(core, "Set a mark first", res);
+          return 1;
+        }
+        target = b->mark > b->len ? b->len : b->mark;
+        set_command(res, "unset-mark");
+        clear_mark_core(core, res);
+        move_to(core, target, res);
+        (void)oldp;
+      }
+      else if (cur_buf(core)->has_mark) {
         set_command(res, "unset-mark");
         clear_mark_core(core, res);
       }
@@ -5098,19 +5185,74 @@ static int handle_key(SliceCore *core, const char *seq, SliceResult *res)
         echo_set(core, "", res);
       return 1;
     }
+    if (strcmp(t, "Space") == 0 || strcmp(t, "SPC") == 0 ||
+        strcmp(t, " ") == 0) {
+      char *spaces;
+      int i;
+      int ok;
+
+      if (!require_buffer(core, res))
+        return 0;
+      spaces = xmalloc((size_t)count + 1);
+      for (i = 0; i < count; i++)
+        spaces[i] = ' ';
+      spaces[count] = '\0';
+      set_command(res, "insert");
+      ok = insert_text_core(core, spaces, res);
+      free(spaces);
+      return ok;
+    }
     if (is_printable_key(t)) {
+      char *text;
+      int i;
+      int ok;
+
       if (!require_buffer(core, res))
         return 0;
       if (strcmp(t, "/") == 0) {
         set_command(res, "insert /");
-        return edit_insert_slash_core(core, res, NULL, 0);
+        if (count > 1 && count <= 16) {
+          char nbuf[16];
+          const char *args[1];
+
+          snprintf(nbuf, sizeof(nbuf), "%d", count);
+          args[0] = nbuf;
+          return edit_insert_slash_core(core, res, args, 1);
+        }
+        text = xmalloc((size_t)count + 1);
+        for (i = 0; i < count; i++)
+          text[i] = '/';
+        text[count] = '\0';
+        ok = insert_text_core(core, text, res);
+        free(text);
+        return ok;
       }
       if (strcmp(t, "}") == 0 && edit_allows_self_indent(cur_buf(core))) {
+        char *brace;
+        const char *args[1];
+
         set_command(res, "self insert and indent");
-        return edit_self_insert_and_indent_core(core, res, NULL, 0);
+        if (count <= 1)
+          return edit_self_insert_and_indent_core(core, res, NULL, 0);
+        if (count > 64)
+          count = 64;
+        brace = xmalloc((size_t)count + 1);
+        for (i = 0; i < count; i++)
+          brace[i] = '}';
+        brace[count] = '\0';
+        args[0] = brace;
+        ok = edit_self_insert_and_indent_core(core, res, args, 1);
+        free(brace);
+        return ok;
       }
+      text = xmalloc((size_t)count + 1);
+      for (i = 0; i < count; i++)
+        text[i] = t[0];
+      text[count] = '\0';
       set_command(res, "insert");
-      return insert_text_core(core, t, res);
+      ok = insert_text_core(core, text, res);
+      free(text);
+      return ok;
     }
   }
   unbound_key(res, seq);
@@ -5661,13 +5803,13 @@ static int handle_command(SliceCore *core, const SliceEvent *ev,
     if (!require_buffer(core, res))
       return 0;
     set_command(res, "delete next word");
-    return edit_delete_word_core(core, 1, res);
+    return edit_delete_word_core(core, 1, 1, res);
   }
   if (strcmp(cmd, "delete previous word") == 0) {
     if (!require_buffer(core, res))
       return 0;
     set_command(res, "delete previous word");
-    return edit_delete_word_core(core, 0, res);
+    return edit_delete_word_core(core, 0, 1, res);
   }
   if (strcmp(cmd, "capitalize word") == 0) {
     if (!require_buffer(core, res))
@@ -5813,7 +5955,7 @@ int slice_apply(SliceCore *core, const SliceEvent *event, SliceResult *res)
     ok = open_into(core, event->s1 ? event->s1 : "", res);
     break;
   case SLICE_EVENT_KEY:
-    ok = handle_key(core, event->s1 ? event->s1 : "", res);
+    ok = handle_key(core, event->s1 ? event->s1 : "", event->u, res);
     break;
   case SLICE_EVENT_TYPE:
     core->last_kill_line = 0;
@@ -6011,8 +6153,14 @@ int slice_save(SliceCore *core, const char *path, SliceResult *res)
 
 int slice_key(SliceCore *core, const char *seq, SliceResult *res)
 {
+  return slice_key_arg(core, seq, 0, res);
+}
+
+int slice_key_arg(SliceCore *core, const char *seq, int u, SliceResult *res)
+{
   SliceEvent ev = slice_event_key(seq);
 
+  ev.u = u;
   return slice_apply(core, &ev, res);
 }
 

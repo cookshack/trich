@@ -937,19 +937,28 @@ Short transcripts still float the prompt directly under the content.
 
 ## Prompt C-u is the universal argument prefix (2026-12-30)
 
-- Removed the prompt-local `C-u` clear binding from the host prompt editor,
-  Buffers filter editing, and Code question custom input. `C-u` is Bred's
-  universal-argument prefix everywhere: in editable prompts it presses
-  `universal argument` (`u = 4`, repeated `C-u` multiplies), logs
-  `host_universal`/pending sequence, never clears typed text, and the next
-  prompt key consumes/resets it. Prompt word deletion and multi-line
-  previous/next line repeat the armed multiplier; other prompt keys ignore it.
+- Removed prompt-local `C-u` clear everywhere and matched Bred's universal
+  argument for all `u`-sensitive Trich editor commands: `C-f`/`C-b`/arrows
+  move `u` chars, `A-f`/`A-b` move `u` words, `C-n`/`C-p` move `u` lines
+  (preserving goal column), `A-d`/`A-Backspace` delete `u` words as one
+  combined kill, self-insert (`x`, `Space`, `/`, `}`) repeats `u`, `C-x Tab`
+  indents rigidly by `u` spaces, `C-c ;` uncomments only for `u == 4`,
+  `C-space` with `u == 4` pops the saved mark, page-forward/backward repeats
+  `u` pages, and prompt `C-q` quoted insert repeats `u`. A-x/profile/command
+  forms carry the same argument (moves, delete word, page-or-self-insert,
+  mark pop, `vc equal` branch for `u != 1`, `vc log` range only for
+  `u == 4`, search-files recurse toggle, open-file at-point only for
+  `u == 4`); Dir `n`/`p`/arrows/C-n/C-p move `u` rows. Bred-only Ed commands
+  not present in Trich (group/syntax/boundary motions, editable `C-q` quoted
+  insert) keep prior behavior.
 - Bred-style prompt clearing is `C-a` then `C-k` (line start + cut line),
   which already works through the shared prompt editor; inline Buffers filter
   editing now carries a minimal cursor for `C-a`/`C-e`/`C-k` clear plus
   in-place insert/backspace. Script hook `keys <key>...` dispatches tokens
   sequentially for prompt tests.
-- Coverage: `183-cu-open-file-at-point.sh` (prompt C-u universal/no-clear,
+- Coverage: `251-cu-editor-universal.sh` (editable/prompt universal matrix
+  including C-u C-f, word/line/delete/self-insert/comment/indent/page/mark/
+  quoted/A-x/Dir), `183-cu-open-file-at-point.sh` (prompt C-u universal/no-clear,
   C-a C-k clear), `139-prompt-editors.sh`, `095-buffers-modehelp.sh`, and
   `250-option-string-edit.sh` (option-edit prompt C-u universal/no-clear).
 

@@ -156,6 +156,7 @@ Statuses: `proposed`, `ready`, `active`, `blocked`, `done`, `cut`.
 `250-option-string-edit.sh` (generic Options overlay string option edit prompt,
 target-layer submit, cancel/sensitive refusal, bridge persistence);
 option-schema parity + `trich-profile`/`trich-profile-config` checks PASS |
+| M8-T12 | done | agent | Bred C-u universal argument parity in editable buffers and prompts | Host passes armed `u` to Go/C editable key events and prompt slice keys; Bred `u`-sensitive operations implemented for char/word/line motion, combined word kill, self-insert/slash/quoted repeat, rigid indent, comment/uncomment `u==4`, mark pop `u==4`, page repeat, command/A-x/profile/Dir movement, VC equal/log and search/open-file predicates. `251-cu-editor-universal.sh`, `183`, `250`, `095`, `090`, `240`, `084`, `178`, `234`, `144` PASS; merged to `main` |
 
 ## Retired todo queue
 
