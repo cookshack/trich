@@ -317,7 +317,7 @@ static int host_input_dispatch(Host *h) {
   struct HostInputQueue *q = h ? h->input_q : NULL;
   HostInputOp *o;
   const ServiceView *v;
-  char linebuf[16384];
+  char linebuf[HOST_PROMPT_TEXT_CAP * 4];
   char *line_dyn = NULL;
   const char *line;
   int id;

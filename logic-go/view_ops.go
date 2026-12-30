@@ -1872,7 +1872,8 @@ func (s *contextService) handleBuiltinCodeNewUpdate(req *JsonVal, id any, audit 
 	if v := jsonGet(req, "draft_cursor"); v != nil && v.Kind != JSONNull {
 		n, ok := jsonIntStrict(v)
 		if !ok || n < 0 || n > codeNewDraftMaxBytes {
-			s.respondError(id, "invalid_request", "draft_cursor must be between 0 and 2048", audit,
+			s.respondError(id, "invalid_request",
+				fmt.Sprintf("draft_cursor must be between 0 and %d", codeNewDraftMaxBytes), audit,
 				map[string]any{"op": "builtin", "action": "update", "no_mutation": true})
 			return
 		}

@@ -2743,7 +2743,7 @@ func validRestorePromptDraft(d restorePromptDraft) bool {
 	if !validRestoreIdentifier(d.View) || !restorePromptDraftKindOK(d.Kind) {
 		return false
 	}
-	if len(d.Text) > 8192 || !utf8.ValidString(d.Text) {
+	if len(d.Text) > codeNewDraftMaxBytes || !utf8.ValidString(d.Text) {
 		return false
 	}
 	for _, r := range d.Text {

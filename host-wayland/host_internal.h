@@ -187,9 +187,11 @@ typedef struct {
 /* Global persistent Code prompt/steer history: bounded newest-first list shared
  * across Code sessions/buffers and persisted to a host state file (never
  * logged verbatim or written into restore/profile/service snapshots). */
+#define HOST_PROMPT_TEXT_CAP 65536
 #define HOST_CODE_HISTORY_MAX 32
 #define HOST_CODE_HISTORY_TEXT_CAP 2048
 #define HOST_CODE_PROMPT_DRAFT_MAX 16
+#define HOST_CODE_PROMPT_DRAFT_TEXT_CAP HOST_PROMPT_TEXT_CAP
 #define HOST_CODE_PROMPT_DRAFT_KEY_CAP (HOST_PROMPT_SESSION_CAP + 32)
 #define HOST_CODE_INITIAL_PENDING_MAX 32
 #define HOST_PROMPT_SESSION_CAP 160
@@ -2550,7 +2552,7 @@ struct Host {
   /* Current directory snapshot for file prompts (active/target view
    * current_dir path attempt; window-only, never persisted). */
   char host_prompt_dir[1024];
-  char host_prompt_text[2048];
+  char host_prompt_text[HOST_PROMPT_TEXT_CAP];
   /* Window-only ghost placeholder for prompts such as C-u open-file at point;
    * never persisted/logged raw, cleared with the prompt. */
   char host_prompt_placeholder[2048];
@@ -2663,7 +2665,7 @@ struct Host {
   char host_code_prompt_draft_sessions[HOST_CODE_PROMPT_DRAFT_MAX]
                                       [HOST_CODE_PROMPT_DRAFT_KEY_CAP];
   char host_code_prompt_drafts[HOST_CODE_PROMPT_DRAFT_MAX]
-                              [HOST_CODE_HISTORY_TEXT_CAP];
+                              [HOST_CODE_PROMPT_DRAFT_TEXT_CAP];
   int host_code_prompt_draft_count;
   /* Newly created Code sessions waiting for their first main prompt; until
    * that prompt is submitted, code-prompt uses the initial history like Bred
@@ -2676,7 +2678,7 @@ struct Host {
   int host_output_line;
   char host_output_line_view[128];
   int host_prompt_history_index;
-  char host_prompt_draft[2048];
+  char host_prompt_draft[HOST_PROMPT_TEXT_CAP];
   /* Dir chmod prompt acts on listed marks rather than one selected entry. */
   int host_prompt_dir_marks;
   /* Host y/n inline confirm prompt: 0=yes, 1=no, 2=cancel; hover -1 none
@@ -2762,7 +2764,7 @@ struct Host {
   char code_picker_return_target[512];
   char code_picker_return_view[96];
   char code_picker_return_session[160];
-  char code_picker_return_text[2048];
+  char code_picker_return_text[HOST_PROMPT_TEXT_CAP];
   size_t code_picker_return_cursor;
   char code_default_agent[HOST_CODE_ID_CAP];
   int code_default_thinking_mode;

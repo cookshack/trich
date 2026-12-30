@@ -5881,8 +5881,8 @@ static int host_prompt_draft_send(Host *h, const char *action,
                                   const char *text, size_t cursor) {
   char ev_view[256];
   char ev_kind[128];
-  char ev_text[12288];
-  char fields[13000];
+  char ev_text[HOST_PROMPT_TEXT_CAP * 2];
+  char fields[HOST_PROMPT_TEXT_CAP * 3];
 
   if (!h || !h->svc || !action || !view || !view[0])
     return 0;
@@ -5904,7 +5904,7 @@ static int host_prompt_draft_send(Host *h, const char *action,
              ev_view, ev_kind, ev_text, cursor);
   }
   if (strcmp(action, "set") == 0 || strcmp(action, "clear") == 0) {
-    char line[16384];
+    char line[HOST_PROMPT_TEXT_CAP * 4];
     int id = service_client_next_id(h->svc);
     int n = snprintf(line, sizeof(line),
                      "{\"v\":1,\"id\":\"w%d\",\"op\":\"window-prompt\",%s,"
@@ -7831,8 +7831,8 @@ static int host_prompt_editor_ensure(Host *h) {
 }
 
 
-/* Prompt text stays bounded at the existing 2047-byte window-owned prompt cap
- * without splitting a UTF-8 sequence. */
+/* Prompt text stays bounded at HOST_PROMPT_TEXT_CAP without splitting a UTF-8
+ * sequence; Code Prompt/Steer paste/submit share the service's 64 KiB bound. */
 static void host_prompt_editor_cap(Host *h) {
   SliceCore *ed;
   const char *t;
@@ -7889,7 +7889,7 @@ static void host_prompt_editor_pull(Host *h) {
 
 
 typedef struct {
-  char text[2048];
+  char text[HOST_PROMPT_TEXT_CAP];
   size_t cursor;
   int has_mark;
   int mark_active;
@@ -8236,7 +8236,7 @@ static int host_prompt_paste_impl(Host *h, int primary, const char *source) {
   const char *origin = "none";
   const char *mime = "";
   const char *srcname = source ? source : (primary ? "pointer" : "key");
-  char norm[2048];
+  char norm[HOST_PROMPT_TEXT_CAP];
   size_t normlen = 0;
   size_t len;
   size_t avail;
@@ -8299,7 +8299,10 @@ static int host_prompt_paste_impl(Host *h, int primary, const char *source) {
     return 0;
   }
   len = strlen(slice_current_text(h->prompt_editor));
-  avail = (sizeof(h->host_prompt_text) - 1) - (len < 2047 ? len : 2047);
+  {
+    size_t max = sizeof(h->host_prompt_text) - 1;
+    avail = len < max ? max - len : 0;
+  }
   host_prompt_normalize_paste(src, srclen, norm, avail, &normlen,
                               &truncated,
                               host_prompt_is_multiline_kind(h));
@@ -8399,7 +8402,7 @@ static int host_prompt_editor_key(Host *h, const char *seq) {
   int use_key = 0;
   int arg_u = h ? h->host_prompt_universal_arg : 0;
   HostPromptEditorSnap snap;
-  char ring_old[2048];
+  char ring_old[HOST_PROMPT_TEXT_CAP];
   size_t ring_old_len = 0;
   int ring_old_count = 0;
   SliceResult res;
@@ -8789,9 +8792,9 @@ static void host_prompt_dir_name_result_log(Host *h, const char *kind,
 
 
 int host_prompt_submit(Host *h) {
-  char fields[32768];
+  char fields[HOST_PROMPT_TEXT_CAP * 3];
   char esc1[2048];
-  char esc2[16384];
+  char esc2[HOST_PROMPT_TEXT_CAP * 2];
   char esc3[512];
   char esc4[2048];
   char kindbuf[32];
@@ -9374,7 +9377,7 @@ int host_prompt_submit(Host *h) {
     return host_code_new_do_submit(h);
   if (strcmp(kind, "code-prompt") == 0 ||
       strcmp(kind, "code-steer") == 0) {
-    char command[2048];
+    char command[HOST_PROMPT_TEXT_CAP];
     char initial_session[sizeof(h->host_prompt_session)];
     const char *s0 = h->host_prompt_text;
     size_t n;
@@ -9799,7 +9802,7 @@ static int host_prompt_open_model_picker(Host *h, const char *source,
   char target_buf[512] = "";
   char view_buf[96] = "";
   char session_buf[160] = "";
-  char text_buf[2048] = "";
+  char text_buf[HOST_PROMPT_TEXT_CAP] = "";
   size_t cursor = 0;
   int saved = 0;
 
@@ -9851,7 +9854,7 @@ static void host_code_picker_done(Host *h, const char *event) {
   char target[512] = "";
   char view[96] = "";
   char session[160] = "";
-  char text[2048] = "";
+  char text[HOST_PROMPT_TEXT_CAP] = "";
   size_t cursor = 0;
 
   if (!h)
@@ -11223,8 +11226,8 @@ static int host_code_new_thinking_from_name(const char *name) {
 }
 
 static void host_code_new_push_state(Host *h, const char *action) {
-  char esc_draft[4600];
-  char fields[32768];
+  char esc_draft[HOST_PROMPT_TEXT_CAP * 2];
+  char fields[HOST_PROMPT_TEXT_CAP * 3];
   char esc_view[256];
   char esc_agent[256];
   char esc_provider[256];
@@ -11269,8 +11272,9 @@ static void host_code_new_push_state(Host *h, const char *action) {
                            "\"provider\":\"%s\",\"model\":\"%s\","
                            "\"variant\":\"%s\",\"mounts\":[",
                            esc_view, esc_draft,
-                           h->host_prompt_cursor > 2047
-                               ? (size_t)2047 : h->host_prompt_cursor,
+                           h->host_prompt_cursor > HOST_PROMPT_TEXT_CAP - 1
+                               ? (size_t)HOST_PROMPT_TEXT_CAP - 1
+                               : h->host_prompt_cursor,
                            h->host_prompt_mounts_focus ? "mounts" : "title",
                            h->host_prompt_mounts_cursor,
                            h->host_prompt_mounts_scroll,
@@ -11317,7 +11321,7 @@ static void host_code_new_push_state(Host *h, const char *action) {
 static void host_code_new_load_view(Host *h, const ServiceViewEntry *e,
                                     int fetch_mounts) {
   char view_id[96];
-  char draft[2048];
+  char draft[HOST_PROMPT_TEXT_CAP];
   char current_dir[1024];
   char agent[64];
   char provider[HOST_CODE_ID_CAP];

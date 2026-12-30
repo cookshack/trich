@@ -627,9 +627,9 @@ function fail(msg) { console.error('test: 111 paste-long ' + msg); process.exit(
 function one(re, desc) {
   if (!lines.some(l => re.test(l))) fail(desc + ' missing ' + re)
 }
-one(/^info host_prompt_paste kind=code-prompt source=key origin=internal action=paste ok=1 bytes=3000 inserted=2047 truncated=1 cursor=2047$/, 'bounded paste log')
-one(/^info host_prompt_cursor active=1 kind=code-prompt cursor=2047 len=2047 /, 'bounded paste prompt len')
-console.log('  prompt paste prompt-cap truncation assertions PASS')
+one(/^info host_prompt_paste kind=code-prompt source=key origin=internal action=paste ok=1 bytes=3000 inserted=3000 truncated=0 cursor=3000$/, 'large paste log')
+one(/^info host_prompt_cursor active=1 kind=code-prompt cursor=3000 len=3000 /, 'large paste prompt len')
+console.log('  prompt large paste accepted assertions PASS')
 NODE
 CPH_UTF8_LONG=$(node -e 'process.stdout.write("a".repeat(2046)+"é"+"b".repeat(100))')
 run_cph_host paste-long-utf8 edit "$CPH_DIR/paste-long.txt" \
@@ -641,9 +641,9 @@ function fail(msg) { console.error('test: 111 paste-long-utf8 ' + msg); process.
 function one(re, desc) {
   if (!lines.some(l => re.test(l))) fail(desc + ' missing ' + re)
 }
-one(/^info host_prompt_paste kind=code-prompt source=key origin=internal action=paste ok=1 bytes=2148 inserted=2046 truncated=1 cursor=2046$/, 'utf8 cap-safe paste log')
-one(/^info host_prompt_cursor active=1 kind=code-prompt cursor=2046 len=2046 /, 'utf8 cap-safe prompt len')
-console.log('  prompt paste UTF-8 cap-boundary assertions PASS')
+one(/^info host_prompt_paste kind=code-prompt source=key origin=internal action=paste ok=1 bytes=2148 inserted=2148 truncated=0 cursor=2148$/, 'utf8 large paste log')
+one(/^info host_prompt_cursor active=1 kind=code-prompt cursor=2148 len=2148 /, 'utf8 large paste prompt len')
+console.log('  prompt paste UTF-8 large-paste assertions PASS')
 NODE
 
 # ---- 6. History bound (32 newest entries, oldest dropped) --------------

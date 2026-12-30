@@ -73,7 +73,7 @@ const (
 	// builtin surface). Draft text is user input bounded like the host prompt;
 	// mount selections are bounded safe paths revalidated against live
 	// code-mounts candidates on restore.
-	codeNewDraftMaxBytes = 2048
+	codeNewDraftMaxBytes = 65536
 	codeNewMountMax      = 64
 	codeNewMountPathMax  = 1024
 )

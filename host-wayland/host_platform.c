@@ -2634,7 +2634,7 @@ static int host_window_op_rebaseable(const char *op) {
 int host_send_window_request(Host *h, const char *op,
                                     const char *fields_json) {
   const ServiceView *v;
-  char line[16384];
+  char line[HOST_PROMPT_TEXT_CAP * 4];
   char opesc[128];
   char pre_panes[HOST_SPECIAL_MAX_PANES][HOST_SPECIAL_PANE_CAP];
   char pre_active_pane[HOST_SPECIAL_PANE_CAP];
