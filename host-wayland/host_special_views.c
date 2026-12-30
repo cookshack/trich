@@ -12404,12 +12404,21 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
     line[0] = '\0';
     used = 0;
     {
+      char iconbuf[32];
       const char *parts[4];
       size_t nparts = 0;
       size_t pi;
 
-      if (kind[0])
-        parts[nparts++] = host_attention_kind_icon(kind);
+      if (kind[0]) {
+        const char *icon = host_attention_kind_icon(kind);
+        int icon_w = (int)display_width_segment(icon, strlen(icon), NULL);
+
+        /* Fixed 2-cell icon column so narrow glyphs (? / !) align their
+         * title column with the 2-cell glyphs (⚑ / ✘ / ✔). */
+        snprintf(iconbuf, sizeof(iconbuf), "%s%s", icon,
+                 icon_w == 1 ? " " : "");
+        parts[nparts++] = iconbuf;
+      }
       if (title[0])
         parts[nparts++] = title;
       if (message[0] && strcmp(message, a->title ? a->title : "") != 0)
