@@ -1866,3 +1866,22 @@ Short transcripts still float the prompt directly under the content.
   generation publish/manifest/wrapper start, failed host build preserves active
   and leaves no staging directory, corrupt active fallback). Docs: `bin/README.md`,
   `logic-go/README.md`; canonical binaries rebuilt after merge.
+
+## Code Overview attention jump reveals whole message blocks (2026-12-30)
+
+- Owner feedback: Enter on a Code Overview attention row scrolled the owning
+  Code buffer to the first line of the message at the bottom edge, showing only
+  that line. Reveal should show as much of the message as possible while still
+  preferring context above the message over context below it.
+- Fix: `revealAttentionCodeRow` resolves the target row plus its contiguous
+  part sub-row block (multiline/markdown body rows and text meta footer). When
+  the block fits in the pane it is bottom-aligned (`last - visible + 1`) so the
+  whole message is visible and spare rows stay above it; when the block is
+  taller than the pane it starts at the block's first row so the pane is filled
+  with message rows. Single-row targets (including stopped tool-error) keep
+  the existing reveal/tail/follow-bottom behavior.
+- Service scroll logic only; no host, protocol, restore, or canonical changes.
+  Coverage: new `logic-go/attention_message_reveal_test.go` (short block fully
+  visible and bottom-aligned; long block fills pane from first message row),
+  existing attention/focus Go tests, and host `245-attention-focus-row.sh` /
+  `062-m6-session-attention.sh` PASS.

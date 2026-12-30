@@ -114,8 +114,8 @@ func (s *contextService) revealAttentionCodeRow(p *paneState, rec *serviceViewRe
 	ext := rec.External
 	s.syncExternalWrapWidthsForRec(rec)
 	rows, _ := buildExternalRows(ext)
-	row, ok := findRowByID(rows, rowID)
-	if !ok && strings.HasPrefix(rowID, "part:") &&
+	rowIdx := rowIndexByID(rows, rowID)
+	if rowIdx < 0 && strings.HasPrefix(rowID, "part:") &&
 		strings.HasSuffix(rowID, ":tool-error") {
 		// A collapsed tool hides its error detail row. Open details for the
 		// targeted error part so the attention jump lands on the error itself.
@@ -124,26 +124,39 @@ func (s *contextService) revealAttentionCodeRow(p *paneState, rec *serviceViewRe
 		if ext.toggleDetails(partID) {
 			s.syncContentRevisions()
 			rows, _ = buildExternalRows(ext)
-			row, ok = findRowByID(rows, rowID)
+			rowIdx = rowIndexByID(rows, rowID)
 		}
-		if !ok {
-			row, ok = findRowByID(rows, base)
+		if rowIdx < 0 {
+			rowIdx = rowIndexByID(rows, base)
 		}
 	}
-	if !ok && strings.HasPrefix(rowID, "part:") {
+	if rowIdx < 0 && strings.HasPrefix(rowID, "part:") {
 		// Multiline/markdown/tool detail rows split a part base ID into
-		// sub-rows (for example part:<id>:0); reveal the first matching row.
+		// sub-rows (for example part:<id>:0); reveal the first matching row
+		// and treat the consecutive sub-rows as one target block.
 		for i := range rows {
 			if strings.HasPrefix(rows[i].ID, rowID+":") {
-				row, ok = rows[i], true
+				rowIdx = i
 				break
 			}
 		}
 	}
-	if !ok {
+	if rowIdx < 0 {
 		return
 	}
-	ext.setRowSelection(rows, row.Row)
+	ext.setRowSelection(rows, rowIdx)
+	first, last := rowIdx, rowIdx
+	if strings.HasPrefix(rowID, "part:") {
+		matches := func(id string) bool {
+			return id == rowID || strings.HasPrefix(id, rowID+":")
+		}
+		for first > 0 && matches(rows[first-1].ID) {
+			first--
+		}
+		for last+1 < len(rows) && matches(rows[last+1].ID) {
+			last++
+		}
+	}
 	_, viewports, _ := s.vm.buildLayout(s.core)
 	vp := viewports[p.ID]
 	paneRows := 1
@@ -160,11 +173,24 @@ func (s *contextService) revealAttentionCodeRow(p *paneState, rec *serviceViewRe
 	if maxScroll < 0 {
 		maxScroll = 0
 	}
-	y := p.ScrollY
-	if row.Row < y {
-		y = row.Row
-	} else if row.Row >= y+visible {
-		y = row.Row - visible + 1
+	blockLen := last - first + 1
+	var y int
+	if blockLen <= 1 {
+		// Single-row targets keep the existing reveal behavior (notably
+		// tool-error lands at the transcript tail with follow-bottom).
+		y = p.ScrollY
+		if first < y {
+			y = first
+		} else if first >= y+visible {
+			y = first - visible + 1
+		}
+	} else {
+		y = first
+		if blockLen < visible {
+			// Short enough to show whole: bottom-align the block so spare space
+			// favors context above the target over context below it.
+			y = last - visible + 1
+		}
 	}
 	if y < 0 {
 		y = 0
@@ -175,6 +201,15 @@ func (s *contextService) revealAttentionCodeRow(p *paneState, rec *serviceViewRe
 	p.ScrollY = y
 	p.codeFollowInit = true
 	p.codeFollowBottom = y >= maxScroll
+}
+
+func rowIndexByID(rows []viewRowItem, rowID string) int {
+	for i := range rows {
+		if rows[i].ID == rowID {
+			return i
+		}
+	}
+	return -1
 }
 
 func (s *contextService) handleAttentionOp(req *JsonVal, id any, audit *auditMeta) {

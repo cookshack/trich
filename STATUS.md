@@ -32,6 +32,17 @@ complete build instead of failing on a Go-less host. Coverage:
 `logic-go/internal/launcher/generation_test.go`, `wrapper_test.go`, and
 `bin/trich-build-check.sh`. Details in `DECISIONS.md`.
 
+## Code Overview attention jump reveals whole message blocks (2026-12-30)
+
+Enter on a Code Overview attention row now reveals the target message's whole
+multi-row block in the Code buffer instead of bottom-aligning only its first
+line. Blocks that fit are bottom-aligned so spare pane rows favor context above
+the message over below; blocks longer than the pane start at their first row to
+show as much message as possible. Single-row targets (including stopped
+tool-error tail/follow-bottom) keep prior behavior. Service logic only; new
+`logic-go/attention_message_reveal_test.go` and host
+`245-attention-focus-row.sh` / `062-m6-session-attention.sh` pass.
+
 ## Code Overview modeline right directory links (2026-12-30)
 
 Code Overview now shows its view directory on the right of the pane modeline,
