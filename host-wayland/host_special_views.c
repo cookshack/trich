@@ -12715,7 +12715,7 @@ static const char *host_attention_session_icon(const ServiceSession *s) {
     return "\xE2\x96\xAA"; /* ▪ */
   if (strcmp(st, "error") == 0 || strcmp(st, "failed") == 0)
     return "\xE2\x9C\x98"; /* ✘ */
-  return "\xE2\x97\x8B"; /* ○ */
+  return "\xE2\x9C\x94"; /* ✔ */
 }
 
 void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,

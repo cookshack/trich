@@ -1745,3 +1745,14 @@ Short transcripts still float the prompt directly under the content.
   existing `C-space`/`C-@`, `C-x C-r`/`C-x r` rows for mark set/redo).
 - Coverage: `host-wayland/tests/218-describe-bindings.sh` asserts `A-x`/`A-f`
   rows present, `M-x` absent, and no `M-` rows on editable/Code.
+
+## Code Overview idle session glyph uses a tick (2026-12-30)
+
+- Owner feedback: the idle/default session glyph in Code Overview (`○` white
+  circle) was too close to the running glyph (`◌` dotted circle) at normal
+  pane sizes. Replace the default/idle session glyph with the tick `✔`; running
+  keeps `◌`, stopped remains `▪`, and error remains `✘`.
+- Window rendering only: host `host_attention_session_icon` default glyph
+  changed; no service/protocol/restore/state changes. Coverage: existing
+  `host-wayland/tests/264-code-overview-sessions.sh` renders live idle sessions
+  with the updated glyph (PPM/ink and selection/activation assertions pass).
