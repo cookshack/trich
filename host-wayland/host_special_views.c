@@ -2101,7 +2101,7 @@ int host_workspace_symbol_open(Host *h, const char *source) {
       strcmp(h->host_prompt_kind, "workspace-symbol") == 0)
     host_workspace_symbol_cancel(h, source ? source : "reopen");
   else if (h->host_prompt_active)
-    host_prompt_clear(h, "cancel");
+    host_prompt_suspend_for_switch(h, "switch");
   if (h->wsym.in_flight)
     host_symbol_send_cancel(h, &h->wsym.in_flight, &h->wsym.request_id,
                             h->wsym.request_id_str, "workspace-symbol",
@@ -2571,7 +2571,7 @@ int host_find_references(Host *h, const char *symbol, const char *path,
       strcmp(h->host_prompt_kind, "references-list") == 0)
     host_references_cancel(h, source ? source : "reopen");
   else if (h->host_prompt_active)
-    host_prompt_clear(h, "cancel");
+    host_prompt_suspend_for_switch(h, "switch");
   if (h->refs.in_flight)
     host_symbol_send_cancel(h, &h->refs.in_flight, &h->refs.request_id,
                             h->refs.request_id_str, "references", source);
@@ -4545,7 +4545,7 @@ int host_open_recent_prompt(Host *h) {
   if (!h || !h->svc)
     return 0;
   if (h->host_prompt_active)
-    host_prompt_clear(h, "cancel");
+    host_prompt_suspend_for_switch(h, "switch");
   host_prompt_open(h, "open-recent", "", "", "", "");
   paths[0] = '\0';
   for (i = 0; i < h->host_recent_file_count && i < HOST_RECENT_CAP; i++) {

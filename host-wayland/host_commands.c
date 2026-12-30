@@ -3687,7 +3687,9 @@ int host_open_describe_key(Host *h) {
   if (h->host_prompt_active) {
     if (strcmp(h->host_prompt_kind, "describe-key") == 0)
       return 0;
-    host_prompt_clear(h, "cancel");
+    if (strcmp(h->host_prompt_kind, "code-prompt") != 0 &&
+        strcmp(h->host_prompt_kind, "code-steer") != 0)
+      host_prompt_clear(h, "cancel");
   }
   h->host_describe_capture[0] = '\0';
   host_prompt_open(h, "describe-key", "", "", "", "");
@@ -10653,7 +10655,14 @@ int host_service_shortcut(Host *h, const char *seq) {
         h->host_prompt_active &&
         (strcmp(h->host_prompt_kind, "code-prompt") == 0 ||
          strcmp(h->host_prompt_kind, "code-steer") == 0) &&
-        (strcmp(seq, "C-x b") == 0 || strcmp(seq, "C-x A-b") == 0);
+        (strcmp(seq, "C-x b") == 0 || strcmp(seq, "C-x A-b") == 0 ||
+         strcmp(seq, "C-x C-f") == 0 || strcmp(seq, "C-x d") == 0 ||
+         strcmp(seq, "C-x C-d") == 0 || strcmp(seq, "C-x C-w") == 0 ||
+         strcmp(seq, "C-x l") == 0 || strcmp(seq, "C-x a") == 0 ||
+         strcmp(seq, "C-x C-j") == 0 || strcmp(seq, "C-x j") == 0 ||
+         strcmp(seq, "C-x 0") == 0 || strcmp(seq, "C-x 1") == 0 ||
+         strcmp(seq, "C-x 2") == 0 || strcmp(seq, "C-x 3") == 0 ||
+         strcmp(seq, "C-x C-b") == 0 || strcmp(seq, "C-x n") == 0);
 
     if (!keep_code_prompt && h->host_prompt_active &&
         strcmp(h->host_prompt_kind, "describe-key") != 0)
@@ -20481,7 +20490,9 @@ static void host_execute_history_add(Host *h, const char *name) {
 
 
 int host_execute_open(Host *h, const char *needle) {
-  if (h->host_prompt_active)
+  if (h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "code-prompt") != 0 &&
+      strcmp(h->host_prompt_kind, "code-steer") != 0)
     host_prompt_clear(h, "cancel");
   host_prompt_open(h, "execute", "", "", "", needle ? needle : "");
   return 1;
@@ -20494,7 +20505,9 @@ int host_describe_command_prompt_open(Host *h, const char *source) {
   if (h->host_prompt_active) {
     if (strcmp(h->host_prompt_kind, "describe-command") == 0)
       return 0;
-    host_prompt_clear(h, "cancel");
+    if (strcmp(h->host_prompt_kind, "code-prompt") != 0 &&
+        strcmp(h->host_prompt_kind, "code-steer") != 0)
+      host_prompt_clear(h, "cancel");
   }
   host_prompt_open(h, "describe-command", "", "", "", "");
   printf("info describe_command_prompt active=1 mode=%s context=%s "
@@ -20634,6 +20647,8 @@ static int host_execute_run_index(Host *h, int index, const char *source,
   host_prompt_clear(h, "submit");
   (void)host_execute_named(h, name, source ? source : "prompt",
                            action ? action : "submit");
+  if (h->svc && !h->host_prompt_active)
+    host_prompt_owner_sync(h);
   return 1;
 }
 

@@ -1502,16 +1502,39 @@ Short transcripts still float the prompt directly under the content.
   that request for read-only host roles so the service never sees a denied
   capability probe, fixing the existing restore-draft path in
   `243-prompt-buffer-owned.sh` without service or contract changes.
+- Nested temporary prompts/overlays opened from a focused Code prompt now
+  park it in `host_prompt_open` (`reason=open_prompt`) except same-buffer
+  code-prompt/steer replacement and the self-returning code model/agent pickers
+  and code-new. Cancelling the nested prompt through `host_prompt_clear`
+  (`event=cancel`) restores the parked Code prompt for the focused owner
+  (`reason=cancel source=parked`): Execute (`A-x`/`M-x`), open-file, open-dir,
+  save-as, session picker, describe-key/command, man-query, workspace
+  symbol/references, open-recent, shell/compile, VC/Apt prompts, spell/goto
+  pickers/line, etc. `host_execute_open`, `host_open_describe_key`,
+  `host_describe_command_prompt_open`, the C-x/C-h shortcuts and prompt/view
+  openers no longer pre-cancel a focused Code prompt; service shortcuts that
+  open prompts/switch views (`C-x C-f`, `C-x d`, `C-x C-w`, `C-x l`, `C-x a`,
+  `C-x C-j`, `C-x j`, pane ops, bury, attention next) let the parks/owner sync
+  handle it, while non-prompt commands and `C-x C-c`/`C-x k` keep explicit
+  cancel/close. Executing a non-view-changing `A-x` command calls owner sync
+  after dispatch so the Code prompt returns immediately; opening a file/view
+  keeps it parked until the Code buffer is focused again. Profile global
+  bindings keep their documented cancel behavior.
 - Coverage: new `host-wayland/tests/261-code-prompt-switch.sh` (park across
   Buffers/Code Sessions/Code Overview and restore with cursor/text/panel; no
-  cancel; open-file/history return keeps attached prompt; two Code buffers keep
-  independent prompts across open/park/restore; explicit cancel does not
-  resurrect; no leaks); existing `243-prompt-buffer-owned.sh`, `244`, `246`,
-  `255`, `256`, `257`, `260`, `095`, `103`, `148`, `156`, `194`, `210`, `226`,
-  `232`, `243-code-new-buffer`, `245`, `248` pass on the merged host. Pre-existing
-  baseline failures confirmed on unmodified main: `139-prompt-editors.sh`
-  `view-inset` expectation and `host-unit-tests` default-stack/outdated
-  horizontal-scroll assertions.
+  cancel; open-file/history return; two Code buffers independent prompts;
+  C-x b + C-g cancelled switch; Buffers buffer C-g; Execute cancel, open-file/
+  open-dir/session-picker/describe-command/describe-key/man-query cancels,
+  C-x 2 split, C-h b/s/a view return; explicit cancel no-resurrect; no leaks).
+  Updated `194-global-keys-everywhere.sh` Code prompt C-h s case to assert
+  park/restore/continue instead of cancel/reopen. Existing
+  `243-prompt-buffer-owned.sh`, `244`, `246`, `255`, `256`, `257`, `260`, `095`,
+  `103`, `148`, `156`, `210`, `226`, `232`, `243-code-new-buffer`, `245`, `248`
+  pass on the merged host. Pre-existing baseline failures confirmed on
+  unmodified main: `139-prompt-editors.sh` `view-inset` expectation,
+  `099-globalkeys.sh` status spacing, `111-code-prompt-history.sh` enter-icon
+  probe, `061-m6-code.sh` M6R-A status, and `host-unit-tests` default-stack/
+  outdated horizontal-scroll assertions.
 
 ## Describe Bindings grouped table with styled column header (2026-12-30)
 

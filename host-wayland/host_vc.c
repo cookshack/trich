@@ -1145,7 +1145,7 @@ int host_vc_open_log_search_prompt(Host *h, const char *format,
   if (!h || !h->svc)
     return 0;
   if (h->host_prompt_active)
-    host_prompt_clear(h, "cancel");
+    host_prompt_suspend_for_switch(h, "switch");
   host_prompt_open(h, "vc-log-search", fmt, "", "", "");
   printf("info vc_search_prompt active=1 format=%s event=open source=%s\n",
          fmt, source ? source : "");

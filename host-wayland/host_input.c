@@ -3852,15 +3852,13 @@ static int host_global_key_is_direct(const Host *h, const char *seq) {
 
 static int host_global_table_keeps_code_prompt(const Host *h,
                                                const char *seq) {
+  (void)seq;
   if (!h || !h->host_prompt_active || !seq)
     return 0;
-  if (strcmp(h->host_prompt_kind, "code-prompt") != 0 &&
-      strcmp(h->host_prompt_kind, "code-steer") != 0)
-    return 0;
-  /* Buffer-owned Code prompts survive pane/history/overview navigation; the
-   * owner sync parks them while away and restores them on return. */
-  return strcmp(seq, "C-o") == 0 || strcmp(seq, "C-x B") == 0 ||
-         strcmp(seq, "C-x F") == 0 || strcmp(seq, "A-g o") == 0;
+  /* Buffer-owned Code prompts survive global table commands; prompt/view
+   * switches park them in host_prompt_open/owner sync and restore on return. */
+  return strcmp(h->host_prompt_kind, "code-prompt") == 0 ||
+         strcmp(h->host_prompt_kind, "code-steer") == 0;
 }
 
 
@@ -4054,7 +4052,9 @@ static int host_global_key_apply(Host *h, const char *seq) {
     if (h->svc) {
       int u;
 
-      host_global_prompt_cancel(h);
+      if (strcmp(h->host_prompt_kind, "code-prompt") != 0 &&
+          strcmp(h->host_prompt_kind, "code-steer") != 0)
+        host_global_prompt_cancel(h);
       if (h->host_key_universal_arg > 1) {
         u = h->host_key_universal_arg;
         h->host_key_universal_arg = 0;
@@ -4083,31 +4083,28 @@ static int host_global_key_apply(Host *h, const char *seq) {
     }
     if (host_search_prompt_active(h))
       host_search_exit_keep(h);
-    host_global_prompt_cancel(h);
+    if (strcmp(h->host_prompt_kind, "code-prompt") != 0 &&
+        strcmp(h->host_prompt_kind, "code-steer") != 0)
+      host_global_prompt_cancel(h);
     return host_execute_open(h, "");
   }
   if (strcmp(seq, "C-h a") == 0 || strcmp(seq, "C-h C-a") == 0) {
-    host_global_prompt_cancel(h);
     (void)host_about_open(h, "key");
     return 1;
   }
   if (strcmp(seq, "C-h c") == 0) {
-    host_global_prompt_cancel(h);
     (void)host_describe_command_prompt_open(h, "key");
     return 1;
   }
   if (strcmp(seq, "C-h b") == 0) {
-    host_global_prompt_cancel(h);
     (void)host_describe_buffer_open(h, "key");
     return 1;
   }
   if (strcmp(seq, "C-h B") == 0) {
-    host_global_prompt_cancel(h);
     (void)host_describe_bindings_open(h, "key");
     return 1;
   }
   if (strcmp(seq, "C-h s") == 0) {
-    host_global_prompt_cancel(h);
     (void)host_messages_open(h, "key");
     return 1;
   }
@@ -4116,7 +4113,6 @@ static int host_global_key_apply(Host *h, const char *seq) {
       host_key_noop_log(h, seq, "man", "no_service", "key");
       return 1;
     }
-    host_global_prompt_cancel(h);
     (void)host_man_show_or_prompt(h, "key");
     return 1;
   }
@@ -4139,7 +4135,9 @@ static int host_global_key_apply(Host *h, const char *seq) {
     return 1;
   if (strcmp(seq, "A-g l") == 0) {
     if (h->host_prompt_active &&
-        strcmp(h->host_prompt_kind, "describe-key") != 0)
+        strcmp(h->host_prompt_kind, "describe-key") != 0 &&
+        strcmp(h->host_prompt_kind, "code-prompt") != 0 &&
+        strcmp(h->host_prompt_kind, "code-steer") != 0)
       host_prompt_clear(h, "cancel");
     if (host_special_on_active_pane(h) &&
         (host_options_active(h) || host_buffers_active(h) ||

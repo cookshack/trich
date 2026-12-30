@@ -262,7 +262,7 @@ int host_apt_search_prompt(struct Host *h, const char *source) {
   if (!h || !h->svc)
     return 0;
   if (h->host_prompt_active)
-    host_prompt_clear(h, "cancel");
+    host_prompt_suspend_for_switch(h, "switch");
   host_prompt_open(h, "apt-search", "", "", "", "");
   printf("info apt_open action=prompt source=%s\n",
          source && source[0] ? source : "command");

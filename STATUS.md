@@ -24,8 +24,13 @@ shortcuts in the focused buffer do not clear it, and returning to the Code
 buffer restores the same prompt panel with text, cursor, kind, session, and
 placeholder, with no Enter needed. `C-o`/history/`A-g o` preserve a focused
 Code prompt across the switch; `C-x b`/`C-x A-b` Buffers switching parks it so
-cancelling the switch with `C-g` restores the same open Code prompt; focused
-global help chords keep their existing cancel/replace behavior. Two Code buffers keep independent prompts, explicit
+cancelling the switch with `C-g` restores the same open Code prompt. Nested
+temporary prompts/overlays opened from the Code prompt (Execute, open-file/
+open-dir/save-as, session picker, describe-key/command, man-query, workspace
+symbols/references, open-recent, shell/compile, VC/Apt prompts, spell/goto
+pickers) now park it and restore it on cancel; Execute submit restores when
+the command stays on the same view, while file/view switches keep it parked
+for return. Non-prompt global commands keep their focused cancel behavior. Two Code buffers keep independent prompts, explicit
 Escape/submit/owner-close still clears, and active drafts restore after restart via
 the service `window-prompt` draft bridge (attach falls back to listing drafts
 when the initial view response omits them). Window UI only; no service,

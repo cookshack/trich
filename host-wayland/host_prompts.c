@@ -4437,6 +4437,20 @@ static int host_prompt_is_code_input_kind(const char *kind) {
                   strcmp(kind, "code-steer") == 0);
 }
 
+
+static int host_prompt_new_kind_parks_code(const char *kind) {
+  if (!kind || !kind[0] || host_prompt_is_code_input_kind(kind))
+    return 0;
+  /* Pickers/new-session/code-session prompts manage their own return/draft
+   * behavior; every other transient prompt or view overlay parks a Code
+   * prompt underneath it and restores it when cancelled. */
+  if (strcmp(kind, "code-new") == 0 ||
+      strcmp(kind, "code-model-picker") == 0 ||
+      strcmp(kind, "code-agent-picker") == 0)
+    return 0;
+  return 1;
+}
+
 static int host_code_prompt_draft_kind(const char *kind) {
   return kind && (strcmp(kind, "code-prompt") == 0 ||
                   strcmp(kind, "code-steer") == 0);
@@ -5991,6 +6005,24 @@ static int host_prompt_restore_parked_for(Host *h, const char *owner,
 }
 
 
+static int host_prompt_restore_parked_if_owner_focused(Host *h,
+                                                       const char *owner,
+                                                       const char *reason) {
+  const ServiceView *v;
+  const ServicePane *p;
+
+  if (!h || !h->svc || !owner || !owner[0] || h->host_prompt_active)
+    return 0;
+  if (host_prompt_parked_find_index(h, owner) < 0)
+    return 0;
+  v = service_client_view(h->svc);
+  p = v ? service_active_pane(v) : NULL;
+  if (!p || !p->view || strcmp(p->view, owner) != 0)
+    return 0;
+  return host_prompt_restore_parked_for(h, owner, reason);
+}
+
+
 void host_prompt_suspend_for_switch(Host *h, const char *reason) {
   if (!h || !h->host_prompt_active)
     return;
@@ -6266,9 +6298,15 @@ void host_prompt_clear(Host *h, const char *event) {
   int was_describe_command;
   int was_quit;
   int was_spell;
+  int cleared_code_input;
+  char cleared_owner[sizeof(h->host_prompt_owner)];
 
   if (!h->host_prompt_active)
     return;
+  snprintf(cleared_owner, sizeof(cleared_owner), "%s",
+           h->host_prompt_owner);
+  cleared_code_input =
+      host_prompt_is_code_input_kind(h->host_prompt_kind);
   if (event && strcmp(event, "cancel") == 0)
     host_universal_reset(h);
   host_pending_clear(h, "prompt_clear");
@@ -6378,6 +6416,9 @@ void host_prompt_clear(Host *h, const char *event) {
     host_prompt_parked_remove_owner(h, h->host_prompt_owner);
   host_prompt_reset(h);
   host_code_new_sync_ui(h);
+  if (event && strcmp(event, "cancel") == 0 && !cleared_code_input)
+    (void)host_prompt_restore_parked_if_owner_focused(h, cleared_owner,
+                                                      "cancel");
   h->redraw_needed = 1;
 }
 
@@ -6397,6 +6438,7 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
     const ServiceView *osv = service_client_view(h->svc);
     const ServiceViewEntry *noe = NULL;
     char new_owner[96] = "";
+    int nests = host_prompt_new_kind_parks_code(kind);
 
     if (osv && view && view[0] && service_view_find_entry(osv, view))
       noe = service_view_find_entry(osv, view);
@@ -6404,9 +6446,9 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
       noe = service_active_entry(osv);
     if (noe && noe->id && noe->id[0])
       snprintf(new_owner, sizeof(new_owner), "%s", noe->id);
-    if (new_owner[0] &&
-        strcmp(h->host_prompt_owner, new_owner) != 0) {
-      (void)host_prompt_park(h, "open_other");
+    if ((new_owner[0] &&
+         strcmp(h->host_prompt_owner, new_owner) != 0) || nests) {
+      (void)host_prompt_park(h, nests ? "open_prompt" : "open_other");
     }
   }
   if (h->host_prompt_active && h->host_prompt_owner[0] &&

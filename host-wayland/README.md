@@ -1517,9 +1517,15 @@ M5 host cockpit (M5-T3, pure service client):
   pane/history/overview keys (`C-o`, `C-x B`/`C-x F`, `A-g o`) preserve a
   focused Code prompt across the switch instead of cancelling it, and
   `C-x b`/`C-x A-b` Buffers switching parks it so cancelling the switch with
-  `C-g` (or `Escape`) restores the same open Code prompt, while other global
-  commands (including `C-h` help chords) keep their existing focused prompt
-  cancel/replace behavior; ordinary prompts render in the
+  `C-g` (or `Escape`) restores the same open Code prompt. Opening any nested
+  temporary prompt/overlay from a focused Code prompt — `A-x`/`M-x` Execute,
+  open-file/open-dir/save-as, session picker, describe-key/command,
+  man-query, workspace-symbol/references, open-recent, shell/compile, VC/Apt
+  prompts, spell/goto pickers — parks the Code prompt underneath and
+  cancelling that prompt restores it (Execute submit restores too when the
+  command stays on the same view; view/file switches keep it parked for
+  return); non-prompt global commands keep their focused-prompt cancel
+  behavior; ordinary prompts render in the
   top status line with clean visible labels such as `Open directory: ...` —
   no visible `Host prompt [kind]` debug prefix; log-safe `host_status` keeps
   the kind. Inline/nested prompts such as `goto-line` and y/n confirmations

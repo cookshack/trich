@@ -905,7 +905,7 @@ key s
 messages status
 key q
 focus ses_main
-key Enter
+text x
 key Escape
 key C-x
 key C-c
@@ -913,8 +913,10 @@ EOF
 run_host cp-ch-s "$GK_ROOT/cp-ch-s.txt"
 must "$H_OUT" '^info host_prompt active=1 kind=code-prompt .*event=open$' "Code prompt C-h s open"
 must "$H_OUT" '^info messages_open ok=1 active=1 .*source=key$' "Code prompt C-h s opens Messages"
-must "$H_OUT" '^info host_prompt active=1 kind=code-prompt .*text="abc" event=cancel$' "Code prompt C-h s cancels prompt with draft intact"
-must "$H_OUT" '^info host_prompt active=1 kind=code-prompt .*text="abc" event=open$' "Code prompt draft restored after C-h s"
+must "$H_OUT" '^info host_prompt_park active=0 kind=code-prompt owner=view-1 session=ses_main cursor=3 len=3 reason=switch ' "Code prompt C-h s parks prompt"
+must "$H_OUT" '^info host_prompt_restore active=1 kind=code-prompt owner=view-1 session=ses_main cursor=3 len=3 reason=focus source=parked$' "Code prompt restored after Messages closes"
+must "$H_OUT" '^info host_prompt active=1 kind=code-prompt .*text="abcx" event=edit$' "typing resumes in restored Code prompt after C-h s"
+must "$H_OUT" '^info host_prompt active=1 kind=code-prompt .*text="abcx" event=cancel$' "restored Code prompt Escape cancels"
 must_not "$H_OUT" 'text="abs"' "Code prompt C-h s did not backspace+s"
 must_not "$H_OUT" 'host_key_empty seq="C-h s"' "Code prompt C-h s not key_empty"
 count_is "$H_OUT" '^info host_exit reason=key seq="C-x C-c"$' 1 "Code prompt C-h s exit"
