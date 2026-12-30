@@ -6059,9 +6059,19 @@ static int init_service_client(Host *h) {
   int rc;
   int fallback = 0;
   int fallback_schema = 0;
+  int initial_resized = 0;
+  int initial_cols;
+  int initial_rows;
   char fallback_reason[128];
 
   fallback_reason[0] = '\0';
+  /* Compute the host viewport (cols/rows from the configured window, scale
+   * and shaped glyph metrics) before attaching so the initial service view
+   * can be requested at the final size in one roundtrip instead of default
+   * size + post-attach resize + second view serialization. */
+  layout_sync_pre_service(h);
+  initial_cols = h->vis_cols > 0 ? h->vis_cols : 0;
+  initial_rows = h->vis_rows > 0 ? h->vis_rows + 1 : 0;
   host_file_root_init(h);
   if (read_host_token(&h->opt, &token, err, sizeof(err)) != 0) {
     fprintf(stderr, "host: %s\n", err);
@@ -6091,23 +6101,31 @@ static int init_service_client(Host *h) {
     return -1;
   }
   if (h->opt.windowed_view) {
-    rc = service_client_attach_ext(h->svc, h->opt.socket_path, token,
-                                   h->opt.role, 1, 1, request_processes,
-                                   request_processes, host_token, err, sizeof(err));
+    rc = service_client_attach_ext_sized(h->svc, h->opt.socket_path, token,
+                                         h->opt.role, 1, 1, request_processes,
+                                         request_processes, host_token,
+                                         initial_cols, initial_rows,
+                                         &initial_resized, err, sizeof(err));
     if (rc == 1) {
       fallback = 1;
       fallback_schema = service_client_server_view_schema(h->svc);
       snprintf(fallback_reason, sizeof(fallback_reason), "%.120s", err);
       service_client_close(h->svc);
-      rc = service_client_attach_ext(h->svc, h->opt.socket_path, token,
-                                     h->opt.role, 0, 0, request_processes,
-                                     request_processes, host_token, err, sizeof(err));
+      rc = service_client_attach_ext_sized(h->svc, h->opt.socket_path,
+                                           token, h->opt.role, 0, 0,
+                                           request_processes,
+                                           request_processes, host_token,
+                                           initial_cols, initial_rows,
+                                           &initial_resized, err,
+                                           sizeof(err));
     }
   }
   else {
-    rc = service_client_attach_ext(h->svc, h->opt.socket_path, token,
-                                   h->opt.role, 0, 0, request_processes,
-                                   request_processes, host_token, err, sizeof(err));
+    rc = service_client_attach_ext_sized(h->svc, h->opt.socket_path, token,
+                                         h->opt.role, 0, 0, request_processes,
+                                         request_processes, host_token,
+                                         initial_cols, initial_rows,
+                                         &initial_resized, err, sizeof(err));
   }
   if (token) {
     memset(token, 0, strlen(token));
@@ -6126,6 +6144,12 @@ static int init_service_client(Host *h) {
   printf("info service_attach socket=%s role=%s seq=%d auth=token\n",
          h->opt.socket_path, h->opt.role,
          service_client_view(h->svc)->seq);
+  if (initial_resized) {
+    h->svc_req_cols = initial_cols;
+    h->svc_req_rows = initial_rows;
+    printf("info window_event type=resize cols=%d rows=%d seq=-1\n",
+           initial_cols, initial_rows);
+  }
   if (request_processes) {
     const char *pm = service_client_processes_access_mode(h->svc);
 

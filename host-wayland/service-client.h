@@ -1252,6 +1252,20 @@ int service_client_attach_ext(ServiceClient *c, const char *socket_path,
                               int request_process_actions,
                               const char *host_token,
                               char *errbuf, size_t errcap);
+/* Same as attach_ext but when initial_cols/initial_rows are positive, combine
+ * the initial resize event with the first view request (one view snapshot at
+ * the final window size); *initial_resize_applied reports whether the
+ * combined resize succeeded (0 means the plain view path was used). */
+int service_client_attach_ext_sized(ServiceClient *c,
+                                    const char *socket_path,
+                                    const char *token, const char *role,
+                                    int view_window, int view_only_events,
+                                    int request_processes,
+                                    int request_process_actions,
+                                    const char *host_token,
+                                    int initial_cols, int initial_rows,
+                                    int *initial_resize_applied,
+                                    char *errbuf, size_t errcap);
 /* Hello negotiation metadata accessors. */
 int service_client_server_view_schema(const ServiceClient *c);
 int service_client_negotiated_schema(const ServiceClient *c);

@@ -4172,6 +4172,7 @@ int host_input_sync_apply(Host *h, const char *event_json);
 void host_axis_fling_tick(Host *h, double dt_ms);
 void host_axis_fling_advance_script(Host *h, double ms);
 void layout_sync(Host *h);
+void layout_sync_pre_service(Host *h);
 void host_man_status_clean(const Host *h, char *out, size_t cap,
                                   int include_page);
 void draw_buffer_rows(Host *h, ShmBuffer *b);

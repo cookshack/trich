@@ -22040,7 +22040,8 @@ void render_buffer(Host *h, ShmBuffer *b) {
   double log_ms = 0.0;
   double sync_ms = 0.0;
   double sub_t0 = 0.0;
-  ShmBuffer *cb = &h->canvas;
+  int direct = !h->opt.verify_frame_parity;
+  ShmBuffer *cb = direct ? b : &h->canvas;
   int row_h = h->line_h > 0 ? h->line_h : 1;
   int grid_rows = 0;
   int partial = 0;
@@ -22081,79 +22082,210 @@ void render_buffer(Host *h, ShmBuffer *b) {
     if (grid_rows < 1)
       grid_rows = 1;
     scene_t0 = now_ms();
-    head = host_scene_head_hash(h, cb->w, cb->h);
-    if (host_scene_rows_alloc(h, grid_rows)) {
-      host_scene_build_rows(h, cb->w, cb->h, h->scene_tmp, grid_rows);
-      if (h->canvas_valid && h->redraw_partial_ok && head != 0 &&
-          !h->opt.full_redraw && h->scene_valid && h->scene_head == head &&
-          h->scene_rows_n == grid_rows) {
-        int rows_dirty = 0;
+    if (direct) {
+      int scene_partial = 0;
+      int dirty_n = 0;
+      int dirty_y0[HOST_CLIP_BANDS_MAX];
+      int dirty_y1[HOST_CLIP_BANDS_MAX];
+      int rp;
 
-        partial = 1;
-        for (r = 0; r < grid_rows; r++) {
-          if (h->scene_tmp[r] != h->scene_rows[r]) {
-            int y0 = r * row_h;
-            int y1 = y0 + row_h;
+      /* Direct double-buffer rendering: each shm buffer accumulates the rows
+       * changed since it was last rendered (its pending bands) and dirty rows
+       * are rendered straight into the picked buffer, so no full-frame canvas
+       * fill/copy is needed. The optional --verify-frame-parity test path
+       * keeps the canonical canvas below. */
+      head = host_scene_head_hash(h, cb->w, cb->h);
+      if (head != 0 && host_scene_rows_alloc(h, grid_rows)) {
+        int can_partial = h->canvas_valid && h->redraw_partial_ok &&
+                          !h->opt.full_redraw && h->scene_valid &&
+                          h->scene_head == head &&
+                          h->scene_rows_n == grid_rows;
 
-            if (y1 > cb->h)
-              y1 = cb->h;
-            rows_dirty++;
-            if (nbands > 0 && y0 <= band_y1[nbands - 1]) {
-              if (y1 > band_y1[nbands - 1])
-                band_y1[nbands - 1] = y1;
-            }
-            else if (nbands < HOST_CLIP_BANDS_MAX) {
-              band_y0[nbands] = y0;
-              band_y1[nbands] = y1;
-              nbands++;
-            }
-            else if (y1 > band_y1[nbands - 1]) {
-              band_y1[nbands - 1] = y1;
+        host_scene_build_rows(h, cb->w, cb->h, h->scene_tmp, grid_rows);
+        if (can_partial) {
+          scene_partial = 1;
+          for (rp = 0; rp < grid_rows; rp++) {
+            if (h->scene_tmp[rp] != h->scene_rows[rp]) {
+              int y0 = rp * row_h;
+              int y1 = y0 + row_h;
+
+              if (y1 > cb->h)
+                y1 = cb->h;
+              if (dirty_n > 0 && y0 <= dirty_y1[dirty_n - 1]) {
+                if (y1 > dirty_y1[dirty_n - 1])
+                  dirty_y1[dirty_n - 1] = y1;
+              }
+              else if (dirty_n < HOST_CLIP_BANDS_MAX) {
+                dirty_y0[dirty_n] = y0;
+                dirty_y1[dirty_n] = y1;
+                dirty_n++;
+              }
+              else if (y1 > dirty_y1[dirty_n - 1]) {
+                dirty_y1[dirty_n - 1] = y1;
+              }
             }
           }
         }
-        if (rows_dirty == 0) {
-          memcpy(h->scene_rows, h->scene_tmp,
-                 (size_t)grid_rows * sizeof(*h->scene_rows));
-          h->redraw_partial_ok = 0;
-          h->frame_full = 0;
-          h->frame_dirty_n = 0;
-          return;
+      }
+      else {
+        head = 0;
+      }
+      if (scene_partial && dirty_n > 0) {
+        int bi;
+        int di;
+
+        for (bi = 0; bi < 2; bi++) {
+          ShmBuffer *dst = &h->buffers[bi];
+
+          if (!dst->data || !dst->buffer || dst->w != cb->w ||
+              dst->h != cb->h)
+            continue;
+          for (di = 0; di < dirty_n; di++)
+            host_buf_pending_add(dst, dirty_y0[di], dirty_y1[di]);
+          if (dst->busy)
+            for (di = 0; di < dirty_n; di++)
+              host_buf_missed_add(dst, dirty_y0[di], dirty_y1[di]);
         }
       }
-      else
+      if (!scene_partial) {
+        int bi;
+
+        for (bi = 0; bi < 2; bi++) {
+          ShmBuffer *dst = &h->buffers[bi];
+
+          if (!dst->data || !dst->buffer || dst->w != cb->w ||
+              dst->h != cb->h)
+            continue;
+          host_buf_pending_add(dst, 0, cb->h);
+          if (dst->busy)
+            host_buf_missed_add(dst, 0, cb->h);
+        }
         partial = 0;
-    }
-    else {
-      head = 0;
-      partial = 0;
-    }
-    if (!partial) {
-      h->frame_full = 1;
-      nbands = 1;
-      band_y0[0] = 0;
-      band_y1[0] = cb->h;
-      cb->clip_active = 0;
-      cb->n_clip = 0;
-      h->frame_dirty_n = 1;
-      h->frame_band_y0[0] = 0;
-      h->frame_band_y1[0] = cb->h;
-    }
-    else {
-      h->frame_full = 0;
-      cb->clip_active = 1;
-      cb->n_clip = nbands;
-      for (i = 0; i < nbands; i++) {
-        cb->clip_y0[i] = band_y0[i];
-        cb->clip_y1[i] = band_y1[i];
-        h->frame_band_y0[i] = band_y0[i];
-        h->frame_band_y1[i] = band_y1[i];
+        h->frame_full = 1;
+        nbands = 1;
+        band_y0[0] = 0;
+        band_y1[0] = cb->h;
+        cb->clip_active = 0;
+        cb->n_clip = 0;
+        h->frame_dirty_n = 1;
+        h->frame_band_y0[0] = 0;
+        h->frame_band_y1[0] = cb->h;
       }
-      h->frame_dirty_n = nbands;
+      else if (!b->pending_full && b->pending_n == 0 && dirty_n == 0) {
+        h->redraw_partial_ok = 0;
+        h->frame_full = 0;
+        h->frame_dirty_n = 0;
+        scene_ms = now_ms() - scene_t0;
+        return;
+      }
+      else if (b->pending_full) {
+        partial = 0;
+        h->frame_full = 1;
+        nbands = 1;
+        band_y0[0] = 0;
+        band_y1[0] = cb->h;
+        cb->clip_active = 0;
+        cb->n_clip = 0;
+        h->frame_dirty_n = 1;
+        h->frame_band_y0[0] = 0;
+        h->frame_band_y1[0] = cb->h;
+      }
+      else {
+        int bi;
+
+        partial = 1;
+        nbands = b->pending_n;
+        for (bi = 0; bi < nbands; bi++) {
+          band_y0[bi] = b->pending_y0[bi];
+          band_y1[bi] = b->pending_y1[bi];
+          h->frame_band_y0[bi] = band_y0[bi];
+          h->frame_band_y1[bi] = band_y1[bi];
+        }
+        h->frame_full = 0;
+        h->frame_dirty_n = nbands;
+        cb->clip_active = 1;
+        cb->n_clip = nbands;
+        for (bi = 0; bi < nbands; bi++) {
+          cb->clip_y0[bi] = band_y0[bi];
+          cb->clip_y1[bi] = band_y1[bi];
+        }
+      }
+    }
+    else {
+      head = host_scene_head_hash(h, cb->w, cb->h);
+      if (host_scene_rows_alloc(h, grid_rows)) {
+        host_scene_build_rows(h, cb->w, cb->h, h->scene_tmp, grid_rows);
+        if (h->canvas_valid && h->redraw_partial_ok && head != 0 &&
+            !h->opt.full_redraw && h->scene_valid && h->scene_head == head &&
+            h->scene_rows_n == grid_rows) {
+          int rows_dirty = 0;
+
+          partial = 1;
+          for (r = 0; r < grid_rows; r++) {
+            if (h->scene_tmp[r] != h->scene_rows[r]) {
+              int y0 = r * row_h;
+              int y1 = y0 + row_h;
+
+              if (y1 > cb->h)
+                y1 = cb->h;
+              rows_dirty++;
+              if (nbands > 0 && y0 <= band_y1[nbands - 1]) {
+                if (y1 > band_y1[nbands - 1])
+                  band_y1[nbands - 1] = y1;
+              }
+              else if (nbands < HOST_CLIP_BANDS_MAX) {
+                band_y0[nbands] = y0;
+                band_y1[nbands] = y1;
+                nbands++;
+              }
+              else if (y1 > band_y1[nbands - 1]) {
+                band_y1[nbands - 1] = y1;
+              }
+            }
+          }
+          if (rows_dirty == 0) {
+            memcpy(h->scene_rows, h->scene_tmp,
+                   (size_t)grid_rows * sizeof(*h->scene_rows));
+            h->redraw_partial_ok = 0;
+            h->frame_full = 0;
+            h->frame_dirty_n = 0;
+            return;
+          }
+        }
+        else
+          partial = 0;
+      }
+      else {
+        head = 0;
+        partial = 0;
+      }
+      if (!partial) {
+        h->frame_full = 1;
+        nbands = 1;
+        band_y0[0] = 0;
+        band_y1[0] = cb->h;
+        cb->clip_active = 0;
+        cb->n_clip = 0;
+        h->frame_dirty_n = 1;
+        h->frame_band_y0[0] = 0;
+        h->frame_band_y1[0] = cb->h;
+      }
+      else {
+        h->frame_full = 0;
+        cb->clip_active = 1;
+        cb->n_clip = nbands;
+        for (i = 0; i < nbands; i++) {
+          cb->clip_y0[i] = band_y0[i];
+          cb->clip_y1[i] = band_y1[i];
+          h->frame_band_y0[i] = band_y0[i];
+          h->frame_band_y1[i] = band_y1[i];
+        }
+        h->frame_dirty_n = nbands;
+      }
     }
     scene_ms = now_ms() - scene_t0;
   }
-  if (cb == &h->canvas)
+  if (direct || cb == &h->canvas)
     host_ink_prepare_rows(h, cb->w, cb->h, partial == 0, nbands, band_y0,
                           band_y1);
   reset_ink_stats(h, cb);
@@ -22438,7 +22570,28 @@ void render_buffer(Host *h, ShmBuffer *b) {
   log_ms = now_ms() - log_t0;
   sub_t0 = now_ms();
   host_syntax_pass_end(h);
-  if (cb == &h->canvas) {
+  if (direct) {
+    host_ink_recompute(h, cb);
+    /* Capture the chosen buffer's busy-catch-up diagnostics before clearing
+     * the accumulated bands the direct render just painted. */
+    h->frame_catchup_full = b->missed_full;
+    h->frame_catchup_bands = b->missed_n;
+    h->frame_catchup_rows = host_buf_missed_rows(b);
+    b->pending_full = 0;
+    b->pending_n = 0;
+    b->missed_full = 0;
+    b->missed_n = 0;
+    b->clip_active = 0;
+    b->n_clip = 0;
+    h->canvas_valid = 1;
+    h->scene_head = head;
+    h->scene_rows_n = grid_rows;
+    if (head != 0 && h->scene_rows && h->scene_tmp)
+      memcpy(h->scene_rows, h->scene_tmp,
+             (size_t)grid_rows * sizeof(*h->scene_rows));
+    h->scene_valid = head != 0 && h->scene_tmp != NULL;
+  }
+  else if (cb == &h->canvas) {
     host_ink_recompute(h, cb);
     /* Capture the chosen buffer's busy-catch-up diagnostics before the idle
      * sync below consumes and clears the missed counters. */

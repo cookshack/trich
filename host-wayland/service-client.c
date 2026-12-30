@@ -64,6 +64,7 @@ typedef struct JVal {
   char **keys;
   struct JVal **items;
   int len;
+  int cap;
 } JVal;
 
 typedef struct {
@@ -238,26 +239,34 @@ static JVal *jnew(int kind) {
 }
 
 static int arr_push(JVal *v, JVal *item) {
-  JVal **next = realloc(v->items, sizeof(JVal *) * (size_t)(v->len + 1));
+  if (v->len >= v->cap) {
+    int cap = v->cap > 0 ? v->cap * 2 : 8;
+    JVal **next = realloc(v->items, sizeof(JVal *) * (size_t)cap);
 
-  if (!next)
-    return -1;
-  v->items = next;
+    if (!next)
+      return -1;
+    v->items = next;
+    v->cap = cap;
+  }
   v->items[v->len++] = item;
   return 0;
 }
 
 static int obj_push(JVal *v, char *key, JVal *item) {
-  JVal **next_i = realloc(v->items, sizeof(JVal *) * (size_t)(v->len + 1));
-  char **next_k;
+  if (v->len >= v->cap) {
+    int cap = v->cap > 0 ? v->cap * 2 : 8;
+    char **next_k = realloc(v->keys, sizeof(char *) * (size_t)cap);
+    JVal **next_i;
 
-  if (!next_i)
-    return -1;
-  v->items = next_i;
-  next_k = realloc(v->keys, sizeof(char *) * (size_t)(v->len + 1));
-  if (!next_k)
-    return -1;
-  v->keys = next_k;
+    if (!next_k)
+      return -1;
+    v->keys = next_k;
+    next_i = realloc(v->items, sizeof(JVal *) * (size_t)cap);
+    if (!next_i)
+      return -1;
+    v->items = next_i;
+    v->cap = cap;
+  }
   v->keys[v->len] = key;
   v->items[v->len] = item;
   v->len++;
@@ -388,17 +397,20 @@ static JVal *parse_value(JParser *p) {
     char *end = NULL;
     char tmp[128];
     size_t n = 0;
+    int is_float = 0;
 
     if (p->s[p->pos] == '-')
       p->pos++;
     while (p->pos < p->len && isdigit((unsigned char)p->s[p->pos]))
       p->pos++;
     if (p->pos < p->len && p->s[p->pos] == '.') {
+      is_float = 1;
       p->pos++;
       while (p->pos < p->len && isdigit((unsigned char)p->s[p->pos]))
         p->pos++;
     }
     if (p->pos < p->len && (p->s[p->pos] == 'e' || p->s[p->pos] == 'E')) {
+      is_float = 1;
       p->pos++;
       if (p->pos < p->len && (p->s[p->pos] == '+' || p->s[p->pos] == '-'))
         p->pos++;
@@ -413,8 +425,8 @@ static JVal *parse_value(JParser *p) {
     v = jnew(J_NUM);
     if (!v)
       return NULL;
-    v->dnum = strtod(tmp, &end);
-    v->inum = strtoll(tmp, NULL, 10);
+    v->inum = strtoll(tmp, &end, 10);
+    v->dnum = is_float ? strtod(tmp, &end) : (double)v->inum;
   }
   else {
     return NULL;
@@ -2953,6 +2965,7 @@ struct ServiceClient {
   ServiceView view;
 
   int last_response_ok;
+  int last_response_has_view;
   char *last_response_id;
   char *last_code;
   char *last_error;
@@ -3233,6 +3246,7 @@ static void service_client_reset(ServiceClient *c) {
     c->rbuf[0] = '\0';
   view_clear(&c->view);
   c->last_response_ok = 0;
+  c->last_response_has_view = 0;
   free(c->last_response_id);
   c->last_response_id = NULL;
   free(c->last_code);
@@ -5113,6 +5127,7 @@ static void sc_process_line(ServiceClient *c, const char *line) {
       }
     }
     c->last_response_ok = ok;
+    c->last_response_has_view = 0;
     memset(&c->last_error_nav, 0, sizeof(c->last_error_nav));
     set_str(&c->last_response_id, idstr);
     set_str(&c->last_code, code ? code : "");
@@ -5388,6 +5403,7 @@ static void sc_process_line(ServiceClient *c, const char *line) {
     if (vo && vo->kind == J_OBJ) {
       view_from_jval(&c->view, vo);
       c->view_changed = 1;
+      c->last_response_has_view = 1;
     }
     if (jbool(root, "error_nav", 0)) {
       const char *status = jstr(root, "status");
@@ -5536,15 +5552,12 @@ static int sc_drain_lines(ServiceClient *c) {
     if (chunk_len > 0 && scan[chunk_len - 1] == '\r')
       chunk_len--;
     if (chunk_len <= SERVICE_CLIENT_MAX_RESPONSE_LINE) {
-      char *line = malloc(chunk_len + 1);
+      char saved = scan[chunk_len];
 
-      if (line) {
-        memcpy(line, scan, chunk_len);
-        line[chunk_len] = '\0';
-        if (line[0] != '\0')
-          sc_process_line(c, line);
-        free(line);
-      }
+      scan[chunk_len] = '\0';
+      if (chunk_len > 0 && scan[0] != '\0')
+        sc_process_line(c, scan);
+      scan[chunk_len] = saved;
     }
     processed++;
     consumed_any = 1;
@@ -6809,17 +6822,22 @@ static int send_attach_request(ServiceClient *c, const char *line) {
   return send_line_fd(c->fd, line);
 }
 
-int service_client_attach_ext(ServiceClient *c, const char *socket_path,
-                              const char *token, const char *role,
-                              int view_window, int view_only_events,
-                              int request_processes,
-                              int request_process_actions,
-                              const char *host_token,
-                              char *errbuf, size_t errcap) {
+int service_client_attach_ext_sized(ServiceClient *c, const char *socket_path,
+                                    const char *token, const char *role,
+                                    int view_window, int view_only_events,
+                                    int request_processes,
+                                    int request_process_actions,
+                                    const char *host_token,
+                                    int initial_cols, int initial_rows,
+                                    int *initial_resize_applied,
+                                    char *errbuf, size_t errcap) {
   struct sockaddr_un addr;
   StrBuf b;
   const ServiceView *v;
+  int resized = 0;
 
+  if (initial_resize_applied)
+    *initial_resize_applied = 0;
   service_client_reset(c);
   memset(&addr, 0, sizeof(addr));
   addr.sun_family = AF_UNIX;
@@ -6962,19 +6980,59 @@ int service_client_attach_ext(ServiceClient *c, const char *socket_path,
     }
   }
 
-  if (send_attach_request(c,
-        "{\"v\":1,\"id\":\"view\",\"op\":\"view\","
-        "\"source\":\"window\",\"actor\":\"window\"}") != 0) {
-    snprintf(errbuf, errcap, "cannot send view");
-    return -1;
+  /* First view: when a window geometry is already known, combine the initial
+   * resize with the first view request so the service serializes/builds the
+   * view once at the final size instead of returning a default-size snapshot
+   * followed by a second full snapshot after a separate resize roundtrip.
+   * Read-only roles cannot apply the resize event and keep the plain view
+   * path; a service that rejects or does not return a view on the apply
+   * response falls back to the regular view request. */
+  if (initial_cols > 0 && initial_rows > 0 && role &&
+      strcmp(role, "read-only") != 0) {
+    char req[256];
+
+    snprintf(req, sizeof(req),
+             "{\"v\":1,\"id\":\"view\",\"op\":\"apply\","
+             "\"event\":[\"resize\",%d,%d],\"source\":\"window\","
+             "\"actor\":\"window\"}", initial_cols, initial_rows);
+    if (send_attach_request(c, req) != 0) {
+      snprintf(errbuf, errcap, "cannot send view resize");
+      return -1;
+    }
+    if (wait_response_id(c, "view", SERVICE_CLIENT_WAIT_MS, errbuf,
+                         errcap) != 0)
+      return -1;
+    if (c->last_response_ok && c->last_response_has_view)
+      resized = 1;
   }
-  if (wait_response_id(c, "view", SERVICE_CLIENT_WAIT_MS, errbuf, errcap) != 0)
-    return -1;
-  if (!c->last_response_ok) {
-    snprintf(errbuf, errcap, "view failed: %s",
-             c->last_code && c->last_code[0] ? c->last_code : "error");
-    return -1;
+  if (!resized) {
+    /* Clear the previous (apply) response id before sending the fallback view
+     * request; wait_response_id matches the last response id immediately. */
+    free(c->last_response_id);
+    c->last_response_id = NULL;
+    c->last_response_ok = 0;
+    c->last_response_has_view = 0;
+    if (send_attach_request(c,
+          "{\"v\":1,\"id\":\"view\",\"op\":\"view\","
+          "\"source\":\"window\",\"actor\":\"window\"}") != 0) {
+      snprintf(errbuf, errcap, "cannot send view");
+      return -1;
+    }
+    if (wait_response_id(c, "view", SERVICE_CLIENT_WAIT_MS, errbuf,
+                         errcap) != 0)
+      return -1;
+    if (!c->last_response_ok) {
+      snprintf(errbuf, errcap, "view failed: %s",
+               c->last_code && c->last_code[0] ? c->last_code : "error");
+      return -1;
+    }
+    if (!c->last_response_has_view) {
+      snprintf(errbuf, errcap, "view response missing view");
+      return -1;
+    }
   }
+  if (initial_resize_applied)
+    *initial_resize_applied = resized;
   v = &c->view;
   {
     char sub[256];
@@ -6997,6 +7055,20 @@ int service_client_attach_ext(ServiceClient *c, const char *socket_path,
   /* Keep view_changed set so the host logs/renders the initial view. */
   c->view_changed = 1;
   return 0;
+}
+
+int service_client_attach_ext(ServiceClient *c, const char *socket_path,
+                              const char *token, const char *role,
+                              int view_window, int view_only_events,
+                              int request_processes,
+                              int request_process_actions,
+                              const char *host_token,
+                              char *errbuf, size_t errcap) {
+  return service_client_attach_ext_sized(c, socket_path, token, role,
+                                         view_window, view_only_events,
+                                         request_processes,
+                                         request_process_actions, host_token,
+                                         0, 0, NULL, errbuf, errcap);
 }
 
 int service_client_attach_windowed(ServiceClient *c, const char *socket_path,

@@ -1315,7 +1315,7 @@ void host_axis_fling_advance_script(Host *h, double ms) {
 }
 
 
-void layout_sync(Host *h) {
+static void layout_sync_impl(Host *h, int service_pre) {
   int s = h->scale > 0 ? h->scale : 1;
   int W = h->width * s;
   int H = h->height * s;
@@ -1324,6 +1324,7 @@ void layout_sync(Host *h) {
   int cols;
   int frame_cols;
   int changed = 0;
+  int service_mode = h->svc != NULL || service_pre;
 
   if (!h->face || h->cell_w <= 0.0 || h->line_h <= 0)
     return;
@@ -1339,7 +1340,7 @@ void layout_sync(Host *h) {
   /* Core/legacy single pane reserves its top row for the per-buffer
    * modeline; service pane layouts carry per-pane modeline rows inside each
    * pane rect and keep the full content-area row span. */
-  if (!h->svc && rows > HOST_PANE_MODELINE_ROWS)
+  if (!service_mode && rows > HOST_PANE_MODELINE_ROWS)
     rows -= HOST_PANE_MODELINE_ROWS;
   if (rows < 1)
     rows = 1;
@@ -1446,6 +1447,14 @@ void layout_sync(Host *h) {
   }
   if (changed)
     update_scroll(h);
+}
+
+void layout_sync(Host *h) {
+  layout_sync_impl(h, 0);
+}
+
+void layout_sync_pre_service(Host *h) {
+  layout_sync_impl(h, 1);
 }
 
 
