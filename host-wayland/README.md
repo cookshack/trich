@@ -1922,10 +1922,10 @@ M5 host cockpit (M5-T3, pure service client):
   prompt entry, precedence, offscreen/no-row/no-session/subagent/read-only,
   history parity, command row activation, PPM/log/token non-leak).
 
-Code transcript layout uses Bred-like spacing: message boxes start 2px inside
-the pane, the pane-edge pad is preserved before the vertical scrollbar so
-right-aligned user role borders do not run flush against it, the left/right
-role accent border is 3px (was 2px), and all Code
+All service panes preserve the pane-edge pad before the vertical scrollbar so
+text and right-aligned role borders do not run flush against it. Code
+transcript layout uses Bred-like spacing: message boxes start 2px inside
+the pane, the left/right role accent border is 3px (was 2px), and all Code
 text starts at the shared 13px logical inset (box inset 2 + border 3 + inner
 pad 8) so left-aligned agent/tool/meta text has clear padding; user messages
 and user-meta rows align their text right edge to the same 8px inner pad

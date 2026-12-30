@@ -14592,11 +14592,10 @@ int host_column_indicator_geom(int clip_x0, int clip_y0, int clip_x1,
 }
 
 
-/* Code transcript keeps the pane-edge pad before the vertical scrollbar so
- * message role borders do not run flush against it. */
-static int host_code_right_padded_text_x1(const Host *h,
-                                          const ServiceViewEntry *ae,
-                                          int text_x0, int x1, int has_v) {
+/* Keep the pane-edge pad before the vertical scrollbar in every pane so
+ * content never runs flush against the scrollbar on the right. */
+static int host_pane_right_padded_text_x1(const Host *h, int text_x0,
+                                          int x1, int has_v) {
   int s = h && h->scale > 0 ? h->scale : 1;
   int text_x1 = x1;
 
@@ -14605,8 +14604,7 @@ static int host_code_right_padded_text_x1(const Host *h,
   text_x1 = x1 - SCROLLBAR_W_LOGICAL * s;
   if (text_x1 < text_x0 + s)
     return x1;
-  if (text_x1 > text_x0 + s && ae && ae->kind &&
-      strcmp(ae->kind, "external-stream") == 0) {
+  if (text_x1 > text_x0 + s) {
     int right_pad = h ? h->margin_px : 8 * s;
 
     if (text_x1 - right_pad > text_x0 + s)
@@ -14708,7 +14706,7 @@ int host_column_indicator_service_pane_geom(const Host *h,
   if (pane_total > 0 && content_y0 < y1)
     has_v = host_sb_v_geom(s, x0, content_y0, x1, y1, pane_total,
                            content_rows, p->first_line, 0, 0, &gv);
-  text_x1 = host_code_right_padded_text_x1(h, ae, text_x0, x1, has_v);
+  text_x1 = host_pane_right_padded_text_x1(h, text_x0, x1, has_v);
   col0 = host_service_cursor_display_col((Host *)h, v, ae, NULL, NULL, NULL);
   if (col0 < 0)
     col0 = 0;
@@ -14796,12 +14794,7 @@ int host_column_indicator_local_geom(const Host *h, int width_px,
   if (total > 0 && content_y0 < h->status_top)
     has_v = host_sb_v_geom(s, x0, content_y0, x1, h->status_top, total,
                            local_rows, h->scroll_top, 0, 0, &gv);
-  text_x1 = x1;
-  if (has_v) {
-    text_x1 = x1 - SCROLLBAR_W_LOGICAL * s;
-    if (text_x1 < (h->svc ? text_x0 + s : x0 + s))
-      text_x1 = x1;
-  }
+  text_x1 = host_pane_right_padded_text_x1(h, text_x0, x1, has_v);
   host_column_indicator_geom(text_x0, content_y0, text_x1, content_bottom,
                              h->cell_w, h->line_h, s, col0, g);
   g->focused = 1;
@@ -15203,7 +15196,7 @@ static int host_code_meta_hover_hit(const Host *h, int *out_li,
     if (pane_total > 0 && cy0 < y1)
       has_v = host_sb_v_geom(s, x0, cy0, x1, y1, pane_total, content_rows,
                              p->first_line, 0, 0, &gv);
-    text_x1 = host_code_right_padded_text_x1(h, e, text_x0, x1, has_v);
+    text_x1 = host_pane_right_padded_text_x1(h, text_x0, x1, has_v);
     host_code_meta_layout(h, e, row, row->kind, text_x0, text_x1, x0, x1,
                           s, &ml);
     px = h->pointer_x * (double)s;
@@ -16203,7 +16196,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         has_v = host_sb_v_geom(s, x0, sb_y0, x1, sb_y1, pane_total,
                                sb_visible, p->first_line, 0, 0, &gv);
     }
-    text_x1 = host_code_right_padded_text_x1(h, ae, text_x0, x1, has_v);
+    text_x1 = host_pane_right_padded_text_x1(h, text_x0, x1, has_v);
     if (ae) {
       p_max_x = host_pane_max_scroll_x(h, v, p, ae);
       if (p_max_x > 0 && body_y0 < content_bottom)
@@ -21077,7 +21070,7 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
         has_v = host_sb_v_geom(s, x0, sb_y0, x1, y1, pane_total, sb_visible,
                                p->first_line, 0, 0, &gv);
     }
-    text_x1 = host_code_right_padded_text_x1(h, ae, text_x0, x1, has_v);
+    text_x1 = host_pane_right_padded_text_x1(h, text_x0, x1, has_v);
     if (ae) {
       p_max_x = host_pane_max_scroll_x(h, v, p, ae);
       if (p_max_x > 0 && body_y0 < y1)
