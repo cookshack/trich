@@ -931,7 +931,8 @@ Short transcripts still float the prompt directly under the content.
   and key `C-x a` remain aliases. Top-bar attention icon executes `code
   overview`. Code Overview rows render the kind column as compact single-cell
   icons (`⚑` permission, `?` question, `✘` tool-error, `!` error, `✔` ready;
-  unknown kinds keep text).
+  unknown kinds keep text), one space before the title, and `Code: ` trimmed
+  from displayed titles.
 
 ## Prompt C-u is the universal argument prefix (2026-12-30)
 

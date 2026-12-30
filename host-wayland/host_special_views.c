@@ -12397,6 +12397,8 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                      row_y + h->line_h - 2 * s, pal->overlay_selected_bg);
     kind = a->kind ? a->kind : "";
     title = a->title ? a->title : "";
+    if (strncmp(title, "Code: ", 6) == 0)
+      title += 6;
     id = a->id ? a->id : "";
     message = a->message ? a->message : "";
     line[0] = '\0';
@@ -12410,11 +12412,12 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
         parts[nparts++] = host_attention_kind_icon(kind);
       if (title[0])
         parts[nparts++] = title;
-      if (message[0] && strcmp(message, title) != 0)
+      if (message[0] && strcmp(message, a->title ? a->title : "") != 0)
         parts[nparts++] = message;
       for (pi = 0; pi < nparts; pi++) {
         int wrote = snprintf(line + used, sizeof(line) - used, "%s%s",
-                             used ? "  " : "", parts[pi]);
+                             pi == 0 ? "" : (pi == 1 ? " " : "  "),
+                             parts[pi]);
 
         if (wrote < 0 || (size_t)wrote >= sizeof(line) - used)
           break;
