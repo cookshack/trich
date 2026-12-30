@@ -1157,3 +1157,21 @@ Short transcripts still float the prompt directly under the content.
   `symbol_index_test.go` (including payload codec bounds/round-trip and v2
   schema/version/corruption/prune tests), `symbol-index-check.mjs`, and
   `CGO_ENABLED=0` builds all pass.
+
+## Crisp synthetic box-drawing strokes (2026-12-30)
+
+- Rendered Markdown tables and quotes use the box-drawing set (`─ │ ┌ ┬ ┐ ├ ┼ ┤
+  └ ┴ ┘`) as continuous cell-aligned `table-rule`/span-styled glyphs. Font
+  glyphs alone left faint horizontal seams between adjacent cells (fractional
+  cell advance + antialiased glyph edges at rounded integer origins) and
+  vertical gaps between stacked rows when line-height padding exceeded the
+  glyph ink height (notably default 1.5 at scale 1/2).
+- The host renderer now special-cases those characters in `draw_text_run_ex`
+  and draws crisp pixel rectangles instead of FreeType bitmaps: horizontal arms
+  span exact rounded cell boundaries, vertical arms span the full row band
+  (`baseline - ascent_px` to `+ line_h`), corners/T/cross arms share centered
+  stroke coordinates, and stroke thickness scales with font pixel size
+  (`(px+8)/16`, min 1). Existing color spans, clipping, ink accounting, and
+  visual-selection run geometry are reused; no service/protocol/table-layout
+  changes are needed. Large line-height settings now keep table/quote borders
+  connected while preserving normal text spacing.

@@ -3911,6 +3911,48 @@ static void test_path_short_home(void) {
     unsetenv("HOME");
 }
 
+static void test_box_drawing_arms(void) {
+  unsigned int a = 0;
+
+  CHECK_INT(host_box_drawing_arms(0x2500, &a), 1, "box arms horizontal");
+  CHECK_INT(a, HOST_BOX_ARM_LEFT | HOST_BOX_ARM_RIGHT,
+            "box arms horizontal value");
+  CHECK_INT(host_box_drawing_arms(0x2502, &a), 1, "box arms vertical");
+  CHECK_INT(a, HOST_BOX_ARM_UP | HOST_BOX_ARM_DOWN,
+            "box arms vertical value");
+  CHECK_INT(host_box_drawing_arms(0x250c, &a), 1, "box arms top-left");
+  CHECK_INT(a, HOST_BOX_ARM_RIGHT | HOST_BOX_ARM_DOWN,
+            "box arms top-left value");
+  CHECK_INT(host_box_drawing_arms(0x2510, &a), 1, "box arms top-right");
+  CHECK_INT(a, HOST_BOX_ARM_LEFT | HOST_BOX_ARM_DOWN,
+            "box arms top-right value");
+  CHECK_INT(host_box_drawing_arms(0x2514, &a), 1, "box arms bottom-left");
+  CHECK_INT(a, HOST_BOX_ARM_RIGHT | HOST_BOX_ARM_UP,
+            "box arms bottom-left value");
+  CHECK_INT(host_box_drawing_arms(0x2518, &a), 1, "box arms bottom-right");
+  CHECK_INT(a, HOST_BOX_ARM_LEFT | HOST_BOX_ARM_UP,
+            "box arms bottom-right value");
+  CHECK_INT(host_box_drawing_arms(0x251c, &a), 1, "box arms tee right");
+  CHECK_INT(a, HOST_BOX_ARM_RIGHT | HOST_BOX_ARM_UP | HOST_BOX_ARM_DOWN,
+            "box arms tee right value");
+  CHECK_INT(host_box_drawing_arms(0x2524, &a), 1, "box arms tee left");
+  CHECK_INT(a, HOST_BOX_ARM_LEFT | HOST_BOX_ARM_UP | HOST_BOX_ARM_DOWN,
+            "box arms tee left value");
+  CHECK_INT(host_box_drawing_arms(0x252c, &a), 1, "box arms tee down");
+  CHECK_INT(a, HOST_BOX_ARM_LEFT | HOST_BOX_ARM_RIGHT | HOST_BOX_ARM_DOWN,
+            "box arms tee down value");
+  CHECK_INT(host_box_drawing_arms(0x2534, &a), 1, "box arms tee up");
+  CHECK_INT(a, HOST_BOX_ARM_LEFT | HOST_BOX_ARM_RIGHT | HOST_BOX_ARM_UP,
+            "box arms tee up value");
+  CHECK_INT(host_box_drawing_arms(0x253c, &a), 1, "box arms cross");
+  CHECK_INT(a, HOST_BOX_ARM_LEFT | HOST_BOX_ARM_RIGHT | HOST_BOX_ARM_UP |
+                   HOST_BOX_ARM_DOWN,
+            "box arms cross value");
+  CHECK_INT(host_box_drawing_arms('A', &a), 0, "box arms non-box char");
+  CHECK_INT(host_box_drawing_arms(0x2588, &a), 0,
+            "box arms block char not mapped");
+}
+
 static void test_apt_helpers(void) {
   ServiceViewEntry e;
   char out[256];
@@ -3991,6 +4033,7 @@ int main(void) {
   test_message_echo_clear();
   test_docker_helpers();
   test_apt_helpers();
+  test_box_drawing_arms();
   test_first_line_mode_detection();
   test_outline_helpers();
   test_ruler_geometry();

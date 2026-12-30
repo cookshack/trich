@@ -3733,6 +3733,13 @@ int host_cp_display_width(uint32_t cp, int valid);
 size_t host_utf8_decode(const char *s, size_t len, size_t pos,
                                uint32_t *cp_out, int *valid_out);
 int display_width_segment(const char *s, size_t len, int *out_adjust);
+/* Box-drawing arm bits for synthetic crisp cell-aligned table/quote lines. */
+#define HOST_BOX_ARM_LEFT 1u
+#define HOST_BOX_ARM_RIGHT 2u
+#define HOST_BOX_ARM_UP 4u
+#define HOST_BOX_ARM_DOWN 8u
+int host_box_drawing_arms(uint32_t cp, unsigned int *arms);
+
 void draw_text_run(Host *h, ShmBuffer *b, const char *text, size_t len,
                           double pen_x, double baseline, int clip_x0,
                           int clip_y0, int clip_x1, int clip_y1,

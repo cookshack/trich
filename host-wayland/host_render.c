@@ -1106,6 +1106,40 @@ int display_width_segment(const char *s, size_t len, int *out_adjust) {
 
 /* Blend one antialiased fallback-glyph pixel with the same clipping and ink
  * accounting as normal FreeType glyphs. */
+int host_box_drawing_arms(uint32_t cp, unsigned int *arms) {
+  unsigned int a;
+
+  switch (cp) {
+    case 0x2500: a = HOST_BOX_ARM_LEFT | HOST_BOX_ARM_RIGHT; break;
+    case 0x2502: a = HOST_BOX_ARM_UP | HOST_BOX_ARM_DOWN; break;
+    case 0x250c: a = HOST_BOX_ARM_RIGHT | HOST_BOX_ARM_DOWN; break;
+    case 0x2510: a = HOST_BOX_ARM_LEFT | HOST_BOX_ARM_DOWN; break;
+    case 0x2514: a = HOST_BOX_ARM_RIGHT | HOST_BOX_ARM_UP; break;
+    case 0x2518: a = HOST_BOX_ARM_LEFT | HOST_BOX_ARM_UP; break;
+    case 0x251c:
+      a = HOST_BOX_ARM_RIGHT | HOST_BOX_ARM_UP | HOST_BOX_ARM_DOWN;
+      break;
+    case 0x2524:
+      a = HOST_BOX_ARM_LEFT | HOST_BOX_ARM_UP | HOST_BOX_ARM_DOWN;
+      break;
+    case 0x252c:
+      a = HOST_BOX_ARM_LEFT | HOST_BOX_ARM_RIGHT | HOST_BOX_ARM_DOWN;
+      break;
+    case 0x2534:
+      a = HOST_BOX_ARM_LEFT | HOST_BOX_ARM_RIGHT | HOST_BOX_ARM_UP;
+      break;
+    case 0x253c:
+      a = HOST_BOX_ARM_LEFT | HOST_BOX_ARM_RIGHT | HOST_BOX_ARM_UP |
+          HOST_BOX_ARM_DOWN;
+      break;
+    default:
+      return 0;
+  }
+  if (arms)
+    *arms = a;
+  return 1;
+}
+
 static void host_blend_glyph_pixel(Host *h, ShmBuffer *b, int px, int py,
                                    unsigned char cover, HostColor color,
                                    int clip_x0, int clip_y0, int clip_x1,
@@ -1115,6 +1149,82 @@ static void host_blend_glyph_pixel(Host *h, ShmBuffer *b, int px, int py,
     return;
   buf_blend(b, px, py, cover, color.b, color.g, color.r);
   host_note_ink(h, b, px, py, is_buffer);
+}
+
+/* Draw a table/quote box-drawing character as crisp cell-aligned rectangles.
+ * Font glyphs for box drawing have antialiased edge columns and a shorter ink
+ * height than padded line-height rows, so adjacent glyphs leave faint seams
+ * between cells and gaps between stacked rows. Synthetic strokes share exact
+ * rounded cell boundaries and span the full row band (baseline-ascent to
+ * +line_h), staying continuous at every scale/line height. */
+static void host_draw_box_char(Host *h, ShmBuffer *b, uint32_t cp,
+                               unsigned int arms, double pen_start,
+                               double pen_end, double baseline, HostColor color,
+                               int clip_x0, int clip_y0, int clip_x1,
+                               int clip_y1, int is_buffer) {
+  int x0 = (int)llround(pen_start);
+  int x1 = (int)llround(pen_end);
+  int row_top;
+  int row_bot;
+  int px;
+  int thick;
+  int cx;
+  int cy;
+  int hx0, hx1, vy0, vy1;
+  int x, y;
+
+  (void)cp;
+  if (x1 <= x0)
+    x1 = x0 + (int)llround(h->cell_w);
+  if (x1 <= x0)
+    x1 = x0 + 1;
+  row_top = (int)floor(baseline) - (int)llround(h->ascent_px);
+  row_bot = row_top + (int)llround(h->line_h);
+  if (row_bot <= row_top)
+    row_bot = row_top + 1;
+  px = h->opt.size_px * (h->scale > 0 ? h->scale : 1);
+  thick = (px + 8) / 16;
+  if (thick < 1)
+    thick = 1;
+  if (thick > x1 - x0)
+    thick = x1 - x0;
+  if (thick > row_bot - row_top)
+    thick = row_bot - row_top;
+  cx = x0 + ((x1 - x0) - thick) / 2;
+  cy = row_top + ((row_bot - row_top) - thick) / 2;
+
+  hx0 = x0;
+  hx1 = x1;
+  if ((arms & (HOST_BOX_ARM_LEFT | HOST_BOX_ARM_RIGHT)) ==
+      HOST_BOX_ARM_LEFT)
+    hx1 = cx + thick;
+  else if ((arms & (HOST_BOX_ARM_LEFT | HOST_BOX_ARM_RIGHT)) ==
+           HOST_BOX_ARM_RIGHT)
+    hx0 = cx;
+
+  vy0 = row_top;
+  vy1 = row_bot;
+  if ((arms & (HOST_BOX_ARM_UP | HOST_BOX_ARM_DOWN)) ==
+      HOST_BOX_ARM_UP)
+    vy1 = cy + thick;
+  else if ((arms & (HOST_BOX_ARM_UP | HOST_BOX_ARM_DOWN)) ==
+           HOST_BOX_ARM_DOWN)
+    vy0 = cy;
+
+  if (arms & (HOST_BOX_ARM_LEFT | HOST_BOX_ARM_RIGHT)) {
+    for (y = cy; y < cy + thick; y++)
+      for (x = hx0; x < hx1; x++)
+        if (x >= 0 && y >= 0 && x < b->w && y < b->h)
+          host_blend_glyph_pixel(h, b, x, y, 255, color, clip_x0, clip_y0,
+                                 clip_x1, clip_y1, is_buffer);
+  }
+  if (arms & (HOST_BOX_ARM_UP | HOST_BOX_ARM_DOWN)) {
+    for (y = vy0; y < vy1; y++)
+      for (x = cx; x < cx + thick; x++)
+        if (x >= 0 && y >= 0 && x < b->w && y < b->h)
+          host_blend_glyph_pixel(h, b, x, y, 255, color, clip_x0, clip_y0,
+                                 clip_x1, clip_y1, is_buffer);
+  }
 }
 
 
@@ -1432,6 +1542,16 @@ static void draw_text_run_ex(Host *h, ShmBuffer *b, const char *text,
               break;
             }
           }
+        }
+      }
+      if (cp_valid) {
+        unsigned int arms;
+
+        if (host_box_drawing_arms(cp, &arms)) {
+          host_draw_box_char(h, b, cp, arms, glyph_start_x, pen_x, baseline,
+                             glyph_color, clip_x0, clip_y0, clip_x1, clip_y1,
+                             is_buffer);
+          continue;
         }
       }
       if (missing && cp_valid && cp == 0x30c4u) {
