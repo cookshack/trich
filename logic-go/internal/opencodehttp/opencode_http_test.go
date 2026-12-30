@@ -745,3 +745,83 @@ func TestHTTPAdapterHistoryPartOrdinalsMatchLiveTypes(t *testing.T) {
 		t.Fatalf("history reasoning ordinals = %v want [0 1]", reasonOrdinals)
 	}
 }
+
+func TestHTTPActiveSnapshotOnSSEConnectAndReconnect(t *testing.T) {
+	var mu sync.Mutex
+	activeCalls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "GET" && r.URL.Path == "/api/event":
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+			return
+		case r.Method == "GET" && r.URL.Path == "/api/session/active":
+			mu.Lock()
+			activeCalls++
+			n := activeCalls
+			mu.Unlock()
+			if n == 1 {
+				_, _ = w.Write([]byte(`{"data":{"ses_live":{"type":"busy"},"ses_sleep":{"type":"idle"}}}`))
+			} else {
+				_, _ = w.Write([]byte(`{"data":{}}`))
+			}
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	a, err := newHTTPOpenCodeAdapterWithRawToken(
+		server.URL, "http-active", "", t.TempDir(), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := make(chan ocmodel.OpenCodeEvent, 8)
+	a.Start(func(ev ocmodel.OpenCodeEvent) {
+		if ev.Type == "__adapter.active" {
+			select {
+			case events <- ev:
+			default:
+			}
+		}
+	})
+	defer a.Close()
+
+	read := func() ocmodel.OpenCodeEvent {
+		t.Helper()
+		deadline := time.After(5 * time.Second)
+		for {
+			select {
+			case ev := <-events:
+				return ev
+			case <-deadline:
+				t.Fatal("timed out waiting for __adapter.active snapshot")
+			}
+		}
+	}
+	first := read()
+	if !ocmodel.GetBool(first.Data, "complete") {
+		t.Fatalf("first snapshot complete = false: %+v", first.Data)
+	}
+	ids, _ := first.Data["active"].([]string)
+	if len(ids) != 1 || ids[0] != "ses_live" {
+		t.Fatalf("first snapshot active = %#v want [ses_live]", first.Data["active"])
+	}
+	second := read()
+	if !ocmodel.GetBool(second.Data, "complete") {
+		t.Fatalf("second snapshot complete = false: %+v", second.Data)
+	}
+	ids, _ = second.Data["active"].([]string)
+	if len(ids) != 0 {
+		t.Fatalf("second snapshot active = %#v want []", second.Data["active"])
+	}
+	mu.Lock()
+	calls := activeCalls
+	mu.Unlock()
+	if calls < 2 {
+		t.Fatalf("active snapshot calls = %d want >=2", calls)
+	}
+}

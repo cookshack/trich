@@ -2065,3 +2065,35 @@ Short transcripts still float the prompt directly under the content.
   history request), `050-m5.sh`/`243`/`261` migrated to unbound history
   commands where history behavior is tested, and `218`/`231` for colored
   grouping/Profile-section removal.
+
+## Code Overview stale running glyph + blank-row click (2026-12-30)
+
+- Owner feedback: Code Overview session rows sometimes showed the running
+  dotted circle after the agent had finished its turn, and clicking blank space
+  below the rows produced an error.
+- Root causes: (1) live Code `Status`/`Prompt.Active` stayed `busy` when the
+  completion event was missed across an SSE reconnect or when a restore saved a
+  mid-turn busy view whose agent later finished while Trich was closed; the
+  adapters' authoritative read-only `ActiveSessions()` / `GET /session/active`
+  was only used for Code Sessions history rows. (2) `host_attention_hit_at`
+  returned a hit with `index = -1` for display rows past the last session row
+  (and for an empty overview), so `host_attention_pointer_click` yelled
+  `Attention changed; no action taken`.
+- Fix: HTTP/SSE adapter emits a complete `__adapter.active` snapshot (sorted
+  active session ids) on every SSE connect/reconnect before consuming stream
+  events (short 3s timeout, errors ignored). Service reconciles live Code views
+  against that complete snapshot: stale busy/running/prompt-active clears to
+  idle via `extSetIdle` (recording `last_turn:"ok"`/ready attention) and an
+  idle view is promoted to busy when the server still reports active; explicit
+  error/stopped states, pending placeholders, queued prompts, permissions and
+  questions are preserved. Malformed/incomplete snapshots are ignored.
+  `host_attention_hit_at` now returns `0` unless the display row maps to a real
+  selectable row, so blank clicks fall through normally with no yell.
+- Coverage: `logic-go/code_overview_stale_status_test.go`
+  (`TestAdapterActiveSnapshotClearsStaleBusyAndPromotesActive`,
+  `TestAdapterActiveSnapshotRestoresFinishedTurnAsIdle`),
+  `logic-go/internal/opencodehttp/opencode_http_test.go`
+  (`TestHTTPActiveSnapshotOnSSEConnectAndReconnect`), extended
+  `host-wayland/tests/264-code-overview-sessions.sh` (blank click below rows
+  activates nothing and does not yell); full `go test . ./internal/opencodehttp`,
+  `restore-check.mjs`, `062`, `264`, and `271` PASS.

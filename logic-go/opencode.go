@@ -1839,6 +1839,17 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 	if data == nil {
 		data = map[string]any{}
 	}
+	if ev.Type == "__adapter.active" {
+		active, ok := activeSnapshotFromData(data)
+		if !ok {
+			return false
+		}
+		changed := s.reconcileLiveCodeActive(adapterID, active)
+		if changed && bumpSeq {
+			s.seq++
+		}
+		return changed
+	}
 	sessionID := GetStr(data, "sessionID")
 	if sessionID == "" {
 		sessionID = GetStr(data, "sessionId")
@@ -3201,6 +3212,112 @@ func extSetIdle(e *externalViewState, interrupted bool) bool {
 	if e.LastTurn != lastTurn {
 		e.LastTurn = lastTurn
 		changed = true
+	}
+	return changed
+}
+
+// activeSnapshotFromData parses an adapter.__active snapshot control event
+// carrying the adapter's authoritative live-session set. Only complete
+// snapshots are applied so a malformed/truncated event cannot clear fleet
+// state.
+func activeSnapshotFromData(data map[string]any) (map[string]bool, bool) {
+	if data == nil || !GetBool(data, "complete") {
+		return nil, false
+	}
+	out := map[string]bool{}
+	add := func(sid string) {
+		sid = strings.TrimSpace(SanitizeCatalogText(sid, 256))
+		if sid != "" && len(out) < 4096 {
+			out[sid] = true
+		}
+	}
+	switch v := data["active"].(type) {
+	case []string:
+		for _, sid := range v {
+			add(sid)
+		}
+	case []any:
+		for _, it := range v {
+			if sid, ok := it.(string); ok {
+				add(sid)
+			}
+		}
+	default:
+		return nil, false
+	}
+	return out, true
+}
+
+// reconcileLiveCodeActive applies an adapter's authoritative active-session
+// set to live Code views. It clears stale busy/prompt-active state left by a
+// missed SSE completion event or a restore saved mid-turn, and promotes an
+// idle view when the server still reports the session active. Pending
+// placeholders and error/stopped views keep their explicit terminal state.
+func (s *contextService) reconcileLiveCodeActive(adapterID string, active map[string]bool) bool {
+	if s == nil || s.vm == nil {
+		return false
+	}
+	changed := false
+	for _, rec := range s.vm.views {
+		if rec == nil || rec.Kind != viewKindExternal || rec.External == nil {
+			continue
+		}
+		ext := rec.External
+		if adapterID != "" && s.adapterRefForExt(ext) != adapterID {
+			continue
+		}
+		sid := ext.SessionID
+		if sid == "" || strings.HasPrefix(sid, "pending-") {
+			continue
+		}
+		wantActive := active[sid]
+		localActive := ext.Prompt.Active || ext.Status == "busy" ||
+			ext.Status == "running"
+		if wantActive == localActive {
+			continue
+		}
+		if !wantActive {
+			if ext.Status == "error" || ext.Status == "failed" ||
+				ext.Status == "stopped" || ext.Reattach == "error" {
+				ch := ext.clearRetry()
+				if ext.Prompt.Active {
+					ext.Prompt.Active = false
+					ch = true
+				}
+				if ch {
+					ext.refreshDerived()
+					if ext.Lane == "subagent" &&
+						s.syncChildLaneStatus(adapterID, ext) {
+						changed = true
+					}
+					changed = true
+				}
+				continue
+			}
+			if extSetIdle(ext, false) {
+				ext.refreshDerived()
+				if ext.Lane == "subagent" {
+					_ = s.syncChildLaneStatus(adapterID, ext)
+				}
+				changed = true
+			}
+			continue
+		}
+		if ext.Reattach == "pending" {
+			continue
+		}
+		switch ext.Status {
+		case "", "idle", "done", "completed":
+		default:
+			continue
+		}
+		if extSetBusy(ext) {
+			ext.refreshDerived()
+			if ext.Lane == "subagent" {
+				_ = s.syncChildLaneStatus(adapterID, ext)
+			}
+			changed = true
+		}
 	}
 	return changed
 }

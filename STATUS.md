@@ -1,6 +1,19 @@
 # Status
 
 Updated: 2026-12-20 (M7 cockpit follow-through: M7-T1..T17/T19..T21/T23..T25 done; 37/37 logic-go stages PASS; owner approved D21 windowed v2, D22 tree-sitter vendoring/build budget/palette, D23 large-file policy; M7-T22 host windowed v2 consumption done (opt-in legacy fallback; 1MiB 7.6MiB/148ms vs legacy 28MiB/1586ms); M7-T26 production syntax library done (`syntax/`); M7-T27 host bridge done; M7-T18 tree-sitter host integration + M7-T28 hardening done (merged `57f40d43e`/`fbd55db97`, host check x2 + test-syntax-host PASS); ledger/status bookkeeping repaired; M6 follow-through + owner-live PASS retained; M5-T5 Docker/provider + M1 manual seat checks remain owner/host blockers)
+## Code Overview stale running glyph + blank-row click (2026-12-30)
+
+Code Overview no longer keeps a running dotted circle after a finished turn
+when an SSE completion was missed or a restore saved a mid-turn busy view:
+the HTTP adapter reconciles live Code status against `GET /session/active` on
+each SSE connect/reconnect and the service clears stale busy/prompt-active
+state (or promotes a still-active idle view), preserving explicit
+error/stopped/queued/permission/question state. Clicking blank space below
+Code Overview rows (or in an empty overview) no longer yields the stale
+attention error yell. Coverage: new Go reconcile/HTTP tests, updated
+`264-code-overview-sessions.sh`; `go test . ./internal/opencodehttp`,
+`restore-check.mjs`, `062`, `264`, `271` PASS; details in `DECISIONS.md`.
+
 ## Duplicate buffer names prevented on open and restore-save (2026-12-30)
 
 Opening a file whose short display name (`md`) already belongs to another

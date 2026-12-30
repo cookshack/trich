@@ -151,6 +151,10 @@ printf 'key n\n' >&3
 wait_step 7
 printf 'key N\n' >&3
 wait_step 8
+printf 'key A-g o\n' >&3
+wait_step 9
+printf 'click active 8 5\n' >&3
+wait_step 10
 exec 3>&-
 set +e
 wait "$HPID"
@@ -173,17 +177,18 @@ node - "$O_DIR/host.out" <<'NODE'
 const fs = require('fs')
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
 const steps = {}
-let pending = { buffer: [], reqs: [], responses: [], focus: [] }
+let pending = { buffer: [], reqs: [], responses: [], focus: [], yells: [] }
 for (const line of lines) {
   if (line.startsWith('info attention_buffer_')) pending.buffer.push(line)
   else if (line.startsWith('info window_request ')) pending.reqs.push(line)
   else if (line.startsWith('info service_response ')) pending.responses.push(line)
   else if (line.startsWith('info service_focus ')) pending.focus.push(line)
+  else if (line.startsWith('info host_yell ')) pending.yells.push(line)
   if (line.startsWith('info script_step ')) {
     const m = line.match(/index=(\d+)/)
     if (m) {
       steps[Number(m[1])] = { line, ...pending }
-      pending = { buffer: [], reqs: [], responses: [], focus: [] }
+      pending = { buffer: [], reqs: [], responses: [], focus: [], yells: [] }
     }
   }
 }
@@ -200,7 +205,7 @@ function none(list, re, desc) {
   if (list.some(l => re.test(l)))
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
-for (let n = 1; n <= 8; n++) {
+for (let n = 1; n <= 10; n++) {
   if (!/response_ok=1 /.test(step(n).line))
     fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
 }
@@ -243,6 +248,9 @@ one(step(5).buffer, /^info attention_buffer_activate index=1 kind=session id=ses
 one(step(6).buffer, /^info attention_buffer_open ok=1 active=1 .* reused=1 source=command$/, 'A-g o reuses Code Overview')
 one(step(7).buffer, /^info attention_buffer_select index=2 .* action=next source=key$/, 'lowercase n still moves next in Code Overview')
 one(step(8).reqs, /op=builtin .*fields="action":"open","surface":"code-new"$/, 'N in Code Overview opens code-new draft')
+one(step(9).buffer, /^info attention_buffer_open ok=1 active=1 .* source=command$/, 'A-g o reopens Code Overview after N')
+none(step(10).buffer, /^info attention_buffer_activate /, 'blank click below rows activates nothing')
+none(step(10).yells, /Attention changed/, 'blank click below rows does not yell stale attention')
 if (!lines.some(l => /^info attention_code_new ok=1 source=key$/.test(l)))
   fail('N in Code Overview attention_code_new log missing')
 if (!lines.some(l => /^info code_new action=open source=key /.test(l)))

@@ -13238,6 +13238,7 @@ int host_attention_hit_at(Host *h, double lx, double ly, int *out_index) {
   int n_sess;
   int body = 1;
   int display_index;
+  int display_rows;
   int index;
 
   if (out_index)
@@ -13279,11 +13280,16 @@ int host_attention_hit_at(Host *h, double lx, double ly, int *out_index) {
   count = host_attention_clamp(h, &body);
   n_att = v->n_attention;
   n_sess = count - n_att;
+  display_rows = host_attention_display_rows(n_att, n_sess);
   display_index = h->attention.scroll + row;
-  index = host_attention_display_row_selection(n_att, n_sess, display_index);
+  if (display_index < 0 || display_index >= display_rows)
+    return 0;
   if (display_index == n_att && n_sess > 0)
     return 0; /* Sessions heading is not a clickable row. */
-  if (out_index && index >= 0 && index < count)
+  index = host_attention_display_row_selection(n_att, n_sess, display_index);
+  if (index < 0 || index >= count)
+    return 0;
+  if (out_index)
     *out_index = index;
   return 1;
 }

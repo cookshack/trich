@@ -742,6 +742,7 @@ func (a *httpOpenCodeAdapter) streamEvents() {
 		}
 		backoff = 500 * time.Millisecond
 		a.noteSSEConnected()
+		a.emitActiveSnapshot()
 		gotLine := false
 		reader := bufio.NewReaderSize(resp.Body, 64*1024)
 		var dataLines []string
@@ -1348,12 +1349,44 @@ func (a *httpOpenCodeAdapter) AttachSession(sid string) (ocmodel.AdapterResult, 
 
 // ActiveSessions returns the server's live active-session set from the
 // read-only GET /session/active endpoint (sessions missing from the set are
-// idle). Used by Code Sessions history rows to mark running sessions.
+// idle). Used by Code Sessions history rows and live Code status reconcile.
 func (a *httpOpenCodeAdapter) ActiveSessions() (map[string]bool, error) {
 	a.countCall()
-	res, err := a.getJSON("/session/active")
+	return a.fetchActiveSessions(a.ctx)
+}
+
+func (a *httpOpenCodeAdapter) fetchActiveSessions(ctx context.Context) (map[string]bool, error) {
+	req, err := a.newRequest("GET", "/session/active", nil)
 	if err != nil {
 		return nil, err
+	}
+	req = req.WithContext(ctx)
+	resp, err := a.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("opencode request failed: %s",
+			ocmodel.TruncBytes(a.sanitizeErrorText(err.Error()), 160))
+	}
+	defer resp.Body.Close()
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		msg := strings.TrimSpace(a.sanitizeErrorText(string(raw)))
+		if len(msg) > 200 {
+			msg = msg[:200]
+		}
+		if msg != "" {
+			return nil, fmt.Errorf("opencode HTTP %d: %s", resp.StatusCode, msg)
+		}
+		return nil, fmt.Errorf("opencode HTTP %d", resp.StatusCode)
+	}
+	if readErr != nil {
+		return nil, fmt.Errorf("opencode response read failed: %s",
+			ocmodel.TruncBytes(a.sanitizeErrorText(readErr.Error()), 160))
+	}
+	res := map[string]any{}
+	if len(bytes.TrimSpace(raw)) > 0 {
+		if err := json.Unmarshal(raw, &res); err != nil || res == nil {
+			return nil, fmt.Errorf("opencode invalid JSON response")
+		}
 	}
 	out := map[string]bool{}
 	data, _ := res["data"].(map[string]any)
@@ -1371,6 +1404,29 @@ func (a *httpOpenCodeAdapter) ActiveSessions() (map[string]bool, error) {
 		out[sid] = true
 	}
 	return out, nil
+}
+
+// emitActiveSnapshot reconciles live Code views against the server's
+// authoritative active set on every SSE connect/reconnect. It runs before the
+// stream read loop starts so later buffered events are ordered after the
+// snapshot, and bounds the probe with a short timeout so a missing/slow active
+// endpoint cannot delay SSE event consumption.
+func (a *httpOpenCodeAdapter) emitActiveSnapshot() {
+	ctx, cancel := context.WithTimeout(a.ctx, 3*time.Second)
+	defer cancel()
+	active, err := a.fetchActiveSessions(ctx)
+	if err != nil {
+		return
+	}
+	ids := make([]string, 0, len(active))
+	for sid := range active {
+		ids = append(ids, sid)
+	}
+	sort.Strings(ids)
+	a.sendEvent(ocmodel.OpenCodeEvent{
+		Type: "__adapter.active",
+		Data: map[string]any{"complete": true, "active": ids},
+	})
 }
 
 // ListSessions returns bounded metadata for stored sessions in this adapter's
