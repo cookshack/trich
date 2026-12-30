@@ -593,7 +593,8 @@ display/seat behavior remains the host's.
 Native options live in two versioned JSON stores (`trich-profile-store/v1`,
 see `PROFILE-STORE.md`) with the same flat `opt(key, value)` maps (JSON
 values, key names like `core.fontSize`, `code.mounts.extra`); legacy SQLite
-`profile.db`/`global.db` are migrated explicitly with `trich-profile migrate`:
+`profile.db`/`global.db` are migrated explicitly with the native Go
+`trich-profile migrate` path (cgo `libsqlite3`; no Node invocation):
 
 
 - **Global store** (user-level, shared by all profiles):
@@ -768,7 +769,8 @@ trich-profile --profile Work opt delete core.fontSize
 # Effective merged config (reads only; --no-write never writes/creates stores)
 trich-profile-config --profile Work --no-write --json
 
-# One-time lossless migration from legacy SQLite stores (backup kept as *.db.bak)
+# One-time lossless migration from legacy SQLite stores (backup kept as *.db.bak;
+# native Go cgo libsqlite3 conversion, no Node process)
 trich-profile migrate                 # all profiles + global
 trich-profile migrate --profile Work  # one profile
 trich-profile --global migrate        # global only

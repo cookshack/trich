@@ -6,7 +6,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -17,8 +16,9 @@ import (
 )
 
 // Go implementation of bin/trich-profile.mjs. The wrapper bin/trich-profile
-// execs the Go binary built from cmd/trich-profile; only the rare explicit
-// SQLite migration path falls back to the existing Node migrator.
+// execs the Go binary built from cmd/trich-profile; legacy SQLite migration is
+// native Go (cgo libsqlite3 via the logic migration package), with no Node
+// invocation.
 
 type profileCLIError struct {
 	message string
@@ -1779,10 +1779,65 @@ func executeGlobalProfileCommandCLI(plan *profilePlan, env map[string]string, st
 	return 0, profileErr("unsupported command", 2)
 }
 
+func executeMigratePlanCLI(plan *profilePlan, env map[string]string, stdout io.Writer) (int, error) {
+	var results []logic.MigrationResult
+	switch plan.kind {
+	case "migrate-global":
+		res, err := logic.MigrateGlobalStore(globalPathCLI(env))
+		if err != nil {
+			return 0, wrapProfileCLIError(err)
+		}
+		results = []logic.MigrationResult{res}
+	case "migrate-profile":
+		dir, err := resolveStoreProfileDirCLI(plan.name, nil, env)
+		if err != nil {
+			return 0, err
+		}
+		res, err := logic.MigrateProfileStore(dir, plan.name)
+		if err != nil {
+			return 0, wrapProfileCLIError(err)
+		}
+		results = []logic.MigrationResult{res}
+	case "migrate-profile-dir":
+		dir, err := resolveStoreProfileDirCLI(plan.name, &plan.migrateD, env)
+		if err != nil {
+			return 0, err
+		}
+		res, err := logic.MigrateProfileDir(dir, plan.name)
+		if err != nil {
+			return 0, wrapProfileCLIError(err)
+		}
+		results = []logic.MigrationResult{res}
+	case "migrate-all":
+		res, err := logic.MigrateAllStores(profileRootCLI(env), globalPathCLI(env))
+		if err != nil {
+			return 0, wrapProfileCLIError(err)
+		}
+		results = res
+	default:
+		return 0, profileErr("unsupported command", 2)
+	}
+	if plan.opts.json {
+		items := make([]any, 0, len(results))
+		for _, result := range results {
+			items = append(items, result.Map())
+		}
+		profileEmitCLI(stdout, stableStringify(map[string]any{"ok": true, "results": items}))
+	} else {
+		for _, result := range results {
+			profileEmitCLI(stdout, logic.MigrationLine(result))
+		}
+	}
+	return 0, nil
+}
+
 func executeProfilePlanCLI(plan *profilePlan, env map[string]string, stdout, stderr io.Writer) (int, error) {
 	opts := plan.opts
 	if plan.kind == "help" {
 		return 0, nil
+	}
+	if strings.HasPrefix(plan.kind, "migrate-") {
+		return executeMigratePlanCLI(plan, env, stdout)
 	}
 	if plan.kind == "path-root" {
 		root := profileRootCLI(env)
@@ -2022,40 +2077,6 @@ func bool01CLI(v bool) string {
 	return "0"
 }
 
-func runProfileNodeFallbackCLI(originalArgs []string, envList []string, stdout, stderr io.Writer) int {
-	script := os.Getenv("TRICH_PROFILE_NODE_CLI")
-	if script == "" {
-		if exe, err := os.Executable(); err == nil {
-			script = filepath.Join(filepath.Dir(exe), "..", "..", "bin", "trich-profile.mjs")
-			if abs, aerr := filepath.Abs(script); aerr == nil {
-				script = abs
-			}
-		}
-	}
-	if script == "" {
-		fmt.Fprintln(stderr, "trich-profile: runtime error")
-		return 1
-	}
-	cmd := exec.Command("node", append([]string{script}, originalArgs...)...)
-	if len(envList) > 0 {
-		cmd.Env = envList
-	} else {
-		cmd.Env = os.Environ()
-	}
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-	err := cmd.Run()
-	if err == nil {
-		return 0
-	}
-	if exitErr, ok := err.(*exec.ExitError); ok {
-		return exitErr.ExitCode()
-	}
-	fmt.Fprintln(stderr, "trich-profile: runtime error")
-	return 1
-}
-
 func profileCLIFail(stderr io.Writer, err error) int {
 	code := 1
 	message := "runtime error"
@@ -2086,9 +2107,6 @@ func ProfileMain(argv []string, envList []string, stdout, stderr io.Writer) int 
 	plan, err := planProfileCommandCLI(parsed)
 	if err != nil {
 		return profileCLIFail(stderr, err)
-	}
-	if strings.HasPrefix(plan.kind, "migrate-") {
-		return runProfileNodeFallbackCLI(argv, envList, stdout, stderr)
 	}
 	code, err := executeProfilePlanCLI(plan, env, stdout, stderr)
 	if err != nil {

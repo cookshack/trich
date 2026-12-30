@@ -28,6 +28,11 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$TMP"
+NO_NODE_PATH="$TMP/no-node-path"
+mkdir -p "$NO_NODE_PATH"
+no_node_env() {
+  env -u TRICH_NATIVE_PROFILE_DIR PATH="$NO_NODE_PATH" TRICH_PROFILE_NODE_CLI="$TMP/no-node-cli" "$@"
+}
 
 fail() {
   echo "check: FAIL $*" >&2
@@ -384,7 +389,9 @@ pass "concurrent process writers (24 writes, no lost updates)"
 
 # ---------------------------------------------------------------------------
 # legacy SQLite fixture -> lossless migration (options/state/window/meta/
-# mounts/global/extra tables+columns), idempotent, backup, CLI integration
+# mounts/global/extra tables+columns), idempotent, backup, CLI integration.
+# All migrate assertions run with Node absent from PATH and a bogus
+# TRICH_PROFILE_NODE_CLI to prove the native Go/cgo migration path.
 # ---------------------------------------------------------------------------
 MIG_H="$TMP/mig-home"
 MIG_X="$TMP/mig-xdg"
@@ -489,7 +496,7 @@ Fs.writeFileSync(process.argv[5], JSON.stringify({
 }))
 NODE
 MAIN_HASH=$(sha "$MIG_PROF/profile.db")
-expect_exit 0 "migrate one profile" env -u TRICH_NATIVE_PROFILE_DIR HOME="$MIG_H" XDG_CONFIG_HOME="$MIG_X" "$BIN" --profile Main --profile-dir "$MIG_PROF" migrate --json
+expect_exit 0 "migrate one profile" no_node_env HOME="$MIG_H" XDG_CONFIG_HOME="$MIG_X" "$BIN" --profile Main --profile-dir "$MIG_PROF" migrate --json
 cp "$LAST_OUT" "$TMP/mig-main.json"
 assert_not_contains "migration output no opt secret" "$TMP/mig-main.json" "$MIG_SECRET"
 [ -f "$MIG_PROF/profile.json" ] || fail "migrated profile.json missing"
@@ -535,7 +542,7 @@ Assert.ok(doc.legacy.core_extra.opt.rows.some(r => r.extra === 'extra-col-Main')
 NODE
 # CLI sees migrated values/window/state/options and merge config.
 mcli() {
-  env -u TRICH_NATIVE_PROFILE_DIR HOME="$MIG_H" XDG_CONFIG_HOME="$MIG_X" "$BIN" "$@"
+  no_node_env HOME="$MIG_H" XDG_CONFIG_HOME="$MIG_X" "$BIN" "$@"
 }
 expect_ok "migrated profile opt get" mcli --profile Main opt get core.fontSize
 assert_eq "migrated fontSize" "$(cat "$LAST_OUT")" "18"
@@ -552,13 +559,13 @@ NODE
 MIG_HASH=$(sha "$MIG_PROF/profile.json")
 MIG_MTIME=$(stat -c '%Y' "$MIG_PROF/profile.json")
 sleep 1
-expect_exit 0 "migrate rerun idempotent" env -u TRICH_NATIVE_PROFILE_DIR HOME="$MIG_H" XDG_CONFIG_HOME="$MIG_X" "$BIN" --profile Main --profile-dir "$MIG_PROF" migrate --json
+expect_exit 0 "migrate rerun idempotent" no_node_env HOME="$MIG_H" XDG_CONFIG_HOME="$MIG_X" "$BIN" --profile Main --profile-dir "$MIG_PROF" migrate --json
 assert_contains "rerun reports already_migrated" "$LAST_OUT" '"status":"already_migrated"'
 assert_eq "rerun did not rewrite profile.json" "$(sha "$MIG_PROF/profile.json")" "$MIG_HASH"
 assert_eq "rerun did not touch profile.json mtime" "$(stat -c '%Y' "$MIG_PROF/profile.json")" "$MIG_MTIME"
 [ -f "$MIG_PROF/profile.db.bak" ] || fail "rerun removed backup"
 # Migrate global and all remaining (Work)
-expect_exit 0 "migrate global" env -u TRICH_NATIVE_PROFILE_DIR HOME="$MIG_H" XDG_CONFIG_HOME="$MIG_X" "$BIN" --global migrate --json
+expect_exit 0 "migrate global" no_node_env HOME="$MIG_H" XDG_CONFIG_HOME="$MIG_X" "$BIN" --global migrate --json
 assert_contains "global migration status" "$LAST_OUT" '"status":"migrated"'
 [ -f "$MIG_GNATIVE/global.json" ] || fail "global.json missing"
 [ -f "$MIG_GNATIVE/global.db.bak" ] || fail "global.db.bak missing"
@@ -575,10 +582,10 @@ Assert.deepEqual(doc.opt, snap.opt)
 Assert.deepEqual(doc.legacy.tables.hidden_global.rows, snap.hidden)
 NODE
 G_HASH=$(sha "$MIG_GNATIVE/global.json")
-expect_exit 0 "global migrate rerun" env -u TRICH_NATIVE_PROFILE_DIR HOME="$MIG_H" XDG_CONFIG_HOME="$MIG_X" "$BIN" migrate --global --json
+expect_exit 0 "global migrate rerun" no_node_env HOME="$MIG_H" XDG_CONFIG_HOME="$MIG_X" "$BIN" migrate --global --json
 assert_contains "global rerun already migrated" "$LAST_OUT" '"status":"already_migrated"'
 assert_eq "global rerun untouched" "$(sha "$MIG_GNATIVE/global.json")" "$G_HASH"
-expect_exit 0 "migrate all" env -u TRICH_NATIVE_PROFILE_DIR HOME="$MIG_H" XDG_CONFIG_HOME="$MIG_X" "$BIN" migrate --json
+expect_exit 0 "migrate all" no_node_env HOME="$MIG_H" XDG_CONFIG_HOME="$MIG_X" "$BIN" migrate --json
 assert_contains "migrate all work migrated" "$LAST_OUT" '"profile":"Work"'
 assert_contains "migrate all main already" "$LAST_OUT" '"status":"already_migrated"'
 [ -f "$MIG_WORK/profile.json" ] || fail "Work profile not migrated"
@@ -639,7 +646,7 @@ chmod 700 "$BAD"
 printf 'corrupt legacy db without sqlite header SECRET_BAD_1' >"$BAD/profile.db"
 chmod 600 "$BAD/profile.db"
 BAD_HASH=$(sha "$BAD/profile.db")
-expect_exit 1 "corrupt legacy refused" env -u TRICH_NATIVE_PROFILE_DIR HOME="$H" XDG_CONFIG_HOME="$X" "$BIN" --profile-dir "$BAD" migrate
+expect_exit 1 "corrupt legacy refused" no_node_env HOME="$H" XDG_CONFIG_HOME="$X" "$BIN" --profile-dir "$BAD" migrate
 assert_not_contains "corrupt legacy no content leak" "$LAST_ERR" 'SECRET_BAD_1'
 [ ! -e "$BAD/profile.json" ] || fail "corrupt legacy created json"
 assert_eq "corrupt legacy db unchanged" "$(sha "$BAD/profile.db")" "$BAD_HASH"
@@ -647,7 +654,7 @@ assert_eq "corrupt legacy db unchanged" "$(sha "$BAD/profile.db")" "$BAD_HASH"
 for kind in version name json; do
   d="$TMP/bad-$kind"
   seed_bad_profile "$d" "$kind"
-  expect_exit 1 "legacy $kind refused" env -u TRICH_NATIVE_PROFILE_DIR HOME="$H" XDG_CONFIG_HOME="$X" "$BIN" --profile-dir "$d" migrate
+  expect_exit 1 "legacy $kind refused" no_node_env HOME="$H" XDG_CONFIG_HOME="$X" "$BIN" --profile-dir "$d" migrate
   [ ! -e "$d/profile.json" ] || fail "legacy $kind refusal created json"
   [ -f "$d/profile.db" ] || fail "legacy $kind refusal removed db"
 done
@@ -656,7 +663,7 @@ BUSY="$TMP/bad-busy"
 seed_bad_profile "$BUSY"
 : >"$BUSY/profile.db-wal"
 chmod 600 "$BUSY/profile.db-wal"
-expect_exit 1 "legacy busy sidecar refused" env -u TRICH_NATIVE_PROFILE_DIR HOME="$H" XDG_CONFIG_HOME="$X" "$BIN" --profile-dir "$BUSY" migrate
+expect_exit 1 "legacy busy sidecar refused" no_node_env HOME="$H" XDG_CONFIG_HOME="$X" "$BIN" --profile-dir "$BUSY" migrate
 [ ! -e "$BUSY/profile.json" ] || fail "busy legacy created json"
 [ -f "$BUSY/profile.db" ] || fail "busy legacy removed db"
 
@@ -669,7 +676,7 @@ mv "$TMP/bad-sym-src/profile.db" "$REAL"
 chmod 600 "$REAL"
 ln -s "$REAL" "$SYM/profile.db"
 REAL_BEFORE=$(cat "$REAL" | sha256sum | cut -d' ' -f1)
-expect_exit 1 "legacy symlink db refused" env -u TRICH_NATIVE_PROFILE_DIR HOME="$H" XDG_CONFIG_HOME="$X" "$BIN" --profile-dir "$SYM" migrate
+expect_exit 1 "legacy symlink db refused" no_node_env HOME="$H" XDG_CONFIG_HOME="$X" "$BIN" --profile-dir "$SYM" migrate
 assert_contains "legacy symlink error" "$LAST_ERR" 'symlink'
 [ ! -e "$SYM/profile.json" ] || fail "symlink legacy created json"
 [ -L "$SYM/profile.db" ] || fail "symlink legacy removed link"
@@ -677,14 +684,14 @@ assert_contains "legacy symlink error" "$LAST_ERR" 'symlink'
 MODE="$TMP/bad-mode"
 seed_bad_profile "$MODE"
 chmod 666 "$MODE/profile.db"
-expect_exit 1 "legacy writable db refused" env -u TRICH_NATIVE_PROFILE_DIR HOME="$H" XDG_CONFIG_HOME="$X" "$BIN" --profile-dir "$MODE" migrate
+expect_exit 1 "legacy writable db refused" no_node_env HOME="$H" XDG_CONFIG_HOME="$X" "$BIN" --profile-dir "$MODE" migrate
 assert_contains "legacy mode error" "$LAST_ERR" 'writable'
 [ ! -e "$MODE/profile.json" ] || fail "writable legacy created json"
 
 UNSAFE="$TMP/bad-dir"
 seed_bad_profile "$UNSAFE"
 chmod 777 "$UNSAFE"
-expect_exit 1 "legacy unsafe dir refused" env -u TRICH_NATIVE_PROFILE_DIR HOME="$H" XDG_CONFIG_HOME="$X" "$BIN" --profile-dir "$UNSAFE" migrate
+expect_exit 1 "legacy unsafe dir refused" no_node_env HOME="$H" XDG_CONFIG_HOME="$X" "$BIN" --profile-dir "$UNSAFE" migrate
 [ ! -e "$UNSAFE/profile.json" ] || fail "unsafe dir legacy created json"
 chmod 700 "$UNSAFE"
 
@@ -692,7 +699,7 @@ BACKUP="$TMP/bad-backup"
 seed_bad_profile "$BACKUP"
 printf 'existing backup' >"$BACKUP/profile.db.bak"
 chmod 600 "$BACKUP/profile.db.bak"
-expect_exit 1 "existing backup refused" env -u TRICH_NATIVE_PROFILE_DIR HOME="$H" XDG_CONFIG_HOME="$X" "$BIN" --profile-dir "$BACKUP" migrate
+expect_exit 1 "existing backup refused" no_node_env HOME="$H" XDG_CONFIG_HOME="$X" "$BIN" --profile-dir "$BACKUP" migrate
 [ ! -e "$BACKUP/profile.json" ] || fail "backup conflict created json"
 assert_eq "existing backup preserved" "$(cat "$BACKUP/profile.db.bak")" 'existing backup'
 
@@ -700,7 +707,7 @@ EXIST="$TMP/bad-existing"
 seed_bad_profile "$EXIST"
 printf '{bad existing json' >"$EXIST/profile.json"
 chmod 600 "$EXIST/profile.json"
-expect_exit 1 "existing corrupt json blocks migration" env -u TRICH_NATIVE_PROFILE_DIR HOME="$H" XDG_CONFIG_HOME="$X" "$BIN" --profile-dir "$EXIST" migrate
+expect_exit 1 "existing corrupt json blocks migration" no_node_env HOME="$H" XDG_CONFIG_HOME="$X" "$BIN" --profile-dir "$EXIST" migrate
 assert_eq "existing corrupt json preserved" "$(cat "$EXIST/profile.json")" '{bad existing json'
 [ -f "$EXIST/profile.db" ] || fail "corrupt json migration removed legacy db"
 pass "migration safe failures (corrupt/schema/name/json/busy/symlink/mode/dir/backup/existing)"

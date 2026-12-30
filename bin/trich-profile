@@ -5,8 +5,8 @@
 # binary is missing or older than non-test logic-go Go sources/Makefile/go.mod
 # (and optional go.sum), this wrapper builds it with GO (env override), baked
 # toolchain path, or `go` on PATH; otherwise it execs the prebuilt binary
-# directly. The only Node use is the explicit legacy SQLite migration fallback
-# (handled by the Go binary for `migrate`).
+# directly. Legacy SQLite migration is native Go (cgo libsqlite3); this wrapper
+# never invokes Node.
 set -eu
 
 case "$0" in
@@ -55,5 +55,4 @@ if [ "$rebuild" = 1 ]; then
   mv -f "$tmp" "$bin"
 fi
 
-export TRICH_PROFILE_NODE_CLI="$bin_dir/trich-profile.mjs"
 exec "$bin" "$@"

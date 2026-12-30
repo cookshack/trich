@@ -11,7 +11,7 @@ package logic
 // lock file (O_CREAT|O_EXCL with stale pid breaking, compatible with the Node
 // implementation), atomic temp+fsync+rename+dir fsync, bounded keys/depth/
 // nodes/strings. Legacy profile.db/global.db must be migrated explicitly with
-// the Node tool (trich-profile migrate); opening refuses to shadow them.
+// native Go migration (trich-profile migrate); opening refuses to shadow them.
 
 import (
 	"bytes"

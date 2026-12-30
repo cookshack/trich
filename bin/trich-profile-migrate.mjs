@@ -3,8 +3,10 @@
 // Lossless, idempotent migration from legacy SQLite profile.db/global.db to
 // the dependency-free versioned JSON store (profile.json/global.json).
 //
-// This Node tool is the explicit conversion path while node:sqlite is still
-// available (run before the Node launcher is retired). It:
+// Native Go `trich-profile migrate` is the production conversion path (via
+// the existing cgo libsqlite3 wrapper); this Node tool remains the parity
+// oracle / standalone fallback and requires node:sqlite when invoked directly.
+// It:
 //   - validates legacy dir/file ownership, non-symlink type, modes and refuses
 //     SQLite sidecars (busy/incomplete store) or corrupt/invalid schemas;
 //   - preserves every opt/state key/value, all meta keys, window geometry,

@@ -75,11 +75,14 @@ files, or locks.
 
 ## Migration from legacy SQLite (`profile.db`/`global.db`)
 
-The conversion helper `bin/trich-profile-migrate.mjs` uses
-`node:sqlite` while Node is still available; run it before retiring the Node
-launcher (085). Normal opens refuse to shadow an un-migrated legacy database
-(profile or global), and global reads warn `global_store_invalid` without using
-or modifying legacy data.
+`trich-profile migrate` performs the conversion natively in Go
+(`logic-go/profile_migrate.go` / `profile_migrate_sqlite.go`) using the
+existing cgo `libsqlite3` wrapper (`logic-go/sqlite_store.go`); no Node process
+or `node:sqlite` runtime is invoked. `bin/trich-profile-migrate.mjs` remains the
+Node parity oracle / standalone fallback and synthetic measurement helper.
+Normal opens refuse to shadow an un-migrated legacy database (profile or
+global), and global reads warn `global_store_invalid` without using or
+modifying legacy data.
 
 Commands:
 
@@ -133,7 +136,11 @@ Behavior:
 
 ## Go handoff (085) and parity
 
-`logic-go/profile_store.go` (stdlib only) provides:
+`logic-go/profile_migrate.go` (cgo SQLite reader in
+`profile_migrate_sqlite.go`; refusing stub in `profile_migrate_nocgo.go`)
+provides the native `MigrateProfileStore`, `MigrateProfileDir`,
+`MigrateGlobalStore`, and `MigrateAllStores` entry points behind
+`trich-profile migrate`. `logic-go/profile_store.go` (stdlib only) provides:
 `EnsureProfileStore`, `EnsureGlobalStore`, `ReadProfileStore`,
 `ReadGlobalStore`, `SaveProfileStoreDoc`, `SaveGlobalStoreDoc`, plus handle
 methods (`GetOpt`/`SetOpt`/`DeleteOpt`/`ListOpt`, state, `GetWindow`/
@@ -168,9 +175,11 @@ bash bin/trich-profile-mounts-check.sh
 
 ## Residual risks / follow-ups
 
-- 085 should switch its launch/save paths from Node `trich-profile.mjs` to the
-  Go store/option-schema library and stop spawning Node for profile state;
-  until then Node tools remain the transitional CLI/bridge path.
+- `trich-profile migrate` no longer spawns Node; it requires the cgo
+  `libsqlite3` build used by the other Go targets. `CGO_ENABLED=0` builds still
+  compile and provide the JSON store, but migration refuses with a clear
+  unavailable message rather than invoking Node. The Node migrator remains a
+  parity oracle for tests/measurements.
 - 086/092/093/090: measurements here are provisional synthetic fixture numbers;
   coordinate final startup/latency budgets and logic-go harness stages later.
 - A single lock file protocol uses pid liveness stale cleanup; pid reuse or a

@@ -38,6 +38,7 @@ import "C"
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -93,6 +94,156 @@ func openSQLiteStoreReadOnly(path string) (*sqliteStore, error) {
 	}
 	C.sqlite3_busy_timeout(db, 250)
 	return &sqliteStore{db: db}, nil
+}
+
+type sqliteOperationError struct {
+	Code    int
+	Message string
+}
+
+func (e *sqliteOperationError) Error() string { return e.Message }
+
+func sqliteOperationCode(err error) (int, bool) {
+	var op *sqliteOperationError
+	if errors.As(err, &op) {
+		return op.Code, true
+	}
+	return 0, false
+}
+
+func (s *sqliteStore) legacyError(rc C.int, fallback string) error {
+	code := int(rc)
+	msg := ""
+	if s != nil && s.db != nil {
+		if ec := int(C.sqlite3_errcode(s.db)); ec != 0 {
+			code = ec
+		}
+		msg = strings.TrimSpace(C.GoString(C.sqlite3_errmsg(s.db)))
+	}
+	if code == 0 {
+		code = int(C.SQLITE_ERROR)
+	}
+	if msg == "" {
+		msg = fallback
+	}
+	return &sqliteOperationError{Code: code, Message: msg}
+}
+
+// openLegacySQLiteReadOnly opens a migration source database read-only without
+// creating sidecars or modifying the file. Callers validate ownership/type/
+// sidecars before calling.
+func openLegacySQLiteReadOnly(path string) (*sqliteStore, error) {
+	cpath := C.CString(path)
+	defer C.free(unsafe.Pointer(cpath))
+	var db *C.sqlite3
+	flags := C.int(C.SQLITE_OPEN_READONLY | C.SQLITE_OPEN_FULLMUTEX)
+	rc := C.sqlite3_open_v2(cpath, &db, flags, nil)
+	if rc != C.SQLITE_OK {
+		op := &sqliteOperationError{Code: int(rc), Message: "cannot open database"}
+		if db != nil {
+			if ec := int(C.sqlite3_errcode(db)); ec != 0 {
+				op.Code = ec
+			}
+			if msg := strings.TrimSpace(C.GoString(C.sqlite3_errmsg(db))); msg != "" {
+				op.Message = msg
+			}
+			C.sqlite3_close(db)
+		}
+		return nil, op
+	}
+	return &sqliteStore{db: db}, nil
+}
+
+func (s *sqliteStore) legacyExec(sqlText string) error {
+	if s == nil || s.db == nil {
+		return &sqliteOperationError{Code: int(C.SQLITE_MISUSE), Message: "store closed"}
+	}
+	csql := C.CString(sqlText)
+	defer C.free(unsafe.Pointer(csql))
+	var stmt *C.sqlite3_stmt
+	if rc := C.sqlite3_prepare_v2(s.db, csql, -1, &stmt, nil); rc != C.SQLITE_OK {
+		return s.legacyError(rc, "prepare failed")
+	}
+	defer C.sqlite3_finalize(stmt)
+	for {
+		rc := C.sqlite3_step(stmt)
+		if rc == C.SQLITE_ROW {
+			continue
+		}
+		if rc == C.SQLITE_DONE {
+			return nil
+		}
+		return s.legacyError(rc, "step failed")
+	}
+}
+
+// legacyQuery returns rows with exact column names (no case folding) and
+// typed SQLite cells so migration can preserve lossless values, including
+// blobs and big integers.
+func (s *sqliteStore) legacyQuery(sqlText string) ([]map[string]legacySQLiteCell, []string, error) {
+	if s == nil || s.db == nil {
+		return nil, nil, &sqliteOperationError{Code: int(C.SQLITE_MISUSE), Message: "store closed"}
+	}
+	csql := C.CString(sqlText)
+	defer C.free(unsafe.Pointer(csql))
+	var stmt *C.sqlite3_stmt
+	if rc := C.sqlite3_prepare_v2(s.db, csql, -1, &stmt, nil); rc != C.SQLITE_OK {
+		return nil, nil, s.legacyError(rc, "prepare failed")
+	}
+	defer C.sqlite3_finalize(stmt)
+	ncols := int(C.sqlite3_column_count(stmt))
+	names := make([]string, ncols)
+	for i := 0; i < ncols; i++ {
+		if name := C.sqlite3_column_name(stmt, C.int(i)); name != nil {
+			names[i] = C.GoString((*C.char)(unsafe.Pointer(name)))
+		}
+	}
+	out := []map[string]legacySQLiteCell{}
+	for {
+		rc := C.sqlite3_step(stmt)
+		if rc == C.SQLITE_DONE {
+			break
+		}
+		if rc != C.SQLITE_ROW {
+			return nil, nil, s.legacyError(rc, "step failed")
+		}
+		row := make(map[string]legacySQLiteCell, ncols)
+		for i := 0; i < ncols; i++ {
+			col := C.int(i)
+			var cell legacySQLiteCell
+			switch C.sqlite3_column_type(stmt, col) {
+			case C.SQLITE_NULL:
+				cell.Kind = legacyCellNull
+			case C.SQLITE_INTEGER:
+				cell.Kind = legacyCellInt
+				cell.Int = int64(C.sqlite3_column_int64(stmt, col))
+			case C.SQLITE_FLOAT:
+				cell.Kind = legacyCellFloat
+				cell.Float = float64(C.sqlite3_column_double(stmt, col))
+			case C.SQLITE_BLOB:
+				cell.Kind = legacyCellBlob
+				n := int(C.sqlite3_column_bytes(stmt, col))
+				if n > 0 {
+					if ptr := C.sqlite3_column_blob(stmt, col); ptr != nil {
+						cell.Blob = C.GoBytes(ptr, C.int(n))
+					}
+				}
+				if cell.Blob == nil {
+					cell.Blob = []byte{}
+				}
+			default:
+				cell.Kind = legacyCellText
+				ptr := C.sqlite3_column_text(stmt, col)
+				n := int(C.sqlite3_column_bytes(stmt, col))
+				if ptr != nil && n > 0 {
+					cell.Text = C.GoStringN((*C.char)(unsafe.Pointer(ptr)), C.int(n))
+				}
+			}
+			row[names[i]] = cell
+		}
+		out = append(out, row)
+	}
+	return out, names, nil
 }
 
 func (s *sqliteStore) close() {
