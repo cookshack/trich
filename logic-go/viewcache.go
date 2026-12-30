@@ -77,7 +77,7 @@ func externalMultilineStyleFor(p *externalPart) (externalMultilineStyle, bool) {
 	case "text":
 		return externalMultilineStyle{kind: "text", baseID: base, incremental: true}, true
 	case "reasoning":
-		return externalMultilineStyle{kind: "reasoning", prefix: "Thinking: ", baseID: base, incremental: true}, true
+		return externalMultilineStyle{kind: "reasoning", baseID: base, incremental: true}, true
 	case "error":
 		return externalMultilineStyle{kind: "error", prefix: "Error: ", baseID: base, incremental: true}, true
 	case "synthetic":

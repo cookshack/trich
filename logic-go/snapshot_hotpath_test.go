@@ -190,7 +190,8 @@ func TestExternalMultilineDisplayCountMatchesLines(t *testing.T) {
 		{name: "plain-wrap", typ: "user", text: "one two three four five six seven eight nine ten eleven twelve"},
 		{name: "wide-and-combining", typ: "text", text: "é e\u0301 漢字漢字 plain\twords"},
 		{name: "long-token", typ: "text", text: "prefix " + strings.Repeat("x", 70) + " tail"},
-		{name: "reasoning-prefix", typ: "reasoning", prefix: "Thinking: ", text: "alpha beta gamma " + strings.Repeat("delta ", 12)},
+		{name: "reasoning-no-prefix", typ: "reasoning", text: "alpha beta gamma " + strings.Repeat("delta ", 12)},
+		{name: "prefixed-wrap", typ: "reasoning", prefix: "Label: ", text: "alpha beta gamma " + strings.Repeat("delta ", 12)},
 		{name: "markdown", typ: "text", text: "# Heading\n\nParagraph **bold** and `code` with " +
 			strings.Repeat("many words ", 12) + "\n\n- item one\n- item two\n\n```go\nfunc f() int { return 1 }\n```\n"},
 	}

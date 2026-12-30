@@ -35,6 +35,11 @@ func TestCodeThinkingModeFiltersRowsAndSyntheticNotes(t *testing.T) {
 		!hasKind(rows, "tool-output", "tool output") {
 		t.Fatalf("full mode missing rows: %+v", rows)
 	}
+	for _, r := range rows {
+		if r.Kind == "reasoning" && r.Text != "thinking hard" {
+			t.Fatalf("reasoning row should not carry a label prefix: %+v", r)
+		}
+	}
 	if !hasKind(rows, "note", "note with spaces") || hasKind(rows, "note", "Note:") {
 		t.Fatalf("synthetic note not clipped to description: %+v", rows)
 	}

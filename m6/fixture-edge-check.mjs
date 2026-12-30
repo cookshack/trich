@@ -198,7 +198,7 @@ const ALPHA_ROWS_INITIAL = [
   '',
   'Alpha streamed',
   '',
-  'Thinking: reason alpha',
+  'reason alpha',
   '',
   'read filePath=alpha.go ✔',
   '  alpha line 7 content',
