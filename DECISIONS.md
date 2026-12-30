@@ -1141,6 +1141,36 @@ Short transcripts still float the prompt directly under the content.
 - Coverage: `host-wayland/tests/244-prompt-multiline-wrap.sh` and updated
   `host-wayland/tests/167-prompt-panel.sh` long-input wrap checks.
 
+## Bred-style hover command overlay (2026-12-30)
+
+- Bred's hover overlay names the canonical command a clickable item runs
+  (`data-hover`, else `Cmd.canon(data-run)` with `open link: <path>`/`open
+  externally: <url>` arguments; `js/bred.mjs`, `js/main.mjs`, `css/bred.css`).
+  Trich already had the exact bottom-left fill/1px text-border/0.5rem-padding
+  overlay, scene-row hashing, partial-redraw bands, and change-only
+  `host_tooltip` log for Code message dates; it is now generalized to any
+  host-hittable clickable command target with `kind=command`.
+- A host-only resolver mirrors pointer hit-test precedence and maps canonical
+  Bred/host command names (`open link`, `close buffer`, `reload`, `mark`,
+  `chmod`, `clear marks`, `toggle option`, `set code model`, `code prompt`,
+  `toggle thinking`, `top sort ...`, `insert cut`, ...). Links/paths/URLs are
+  included in the drawn overlay (`open link: /abs/path`, `open externally:
+  url`), while the additive `host_tooltip` log prints only the safe base
+  command name; hide logs preserve the last kind. Prompt/menu/overlay
+  precedence follows pointer hit-testing; drag handles, splitters, scrollbars,
+  and non-clickable text show nothing.
+- Window UI only: no service/protocol/state/frame/restore/contract changes.
+  The overlay is immediate (no Bred 360 ms settle delay), window-only state is
+  re-evaluated from existing hit-test geometry, and pointer enter/motion/leave
+  marks redraw only when the tooltip kind/text actually changes.
+- Coverage: new `host-wayland/tests/259-hover-command.sh` (modeline dir path
+  command with redacted log, modeline close, window control, hide/frame
+  restore, partial/full parity, path/token non-leak), updated
+  `203-code-tooltip-meta.sh` (clickable Code model label shows `set code
+  model`; non-clickable text hides), and updated
+  `247-code-compaction-fold.sh` (clickable disclosure handle command tooltip
+  leaves on pointer move). Host unit tests pass.
+
 ## Symbol index SQLite cache warm-load and dirty-flush tuning (2026-12-30)
 
 - The per-context symbol cache database (rebuildable ephemeral cache, not the

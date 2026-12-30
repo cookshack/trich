@@ -15,8 +15,9 @@ set -eu
 # - hovering a Code message date shows a Bred-style bottom-left overlay
 #   tooltip (fill + text-colour border + padding) with the full local date,
 #   rather than expanding/changing the date inline, and switches the pointer
-#   to the help-arrow cursor; leaving hides it and restores the exact frame;
-#   partial redraw matches --full-redraw;
+#   to the help-arrow cursor; hovering the clickable model label shows its
+#   canonical command ("set code model") instead; leaving hides it and
+#   restores the exact frame; partial redraw matches --full-redraw;
 # - the Code modeline ⚡ agent control keeps its bolt closer to the agent label
 #   than to the docker link at Bred-like 1.5 line-height / 22px font.
 C203_DIR="$TMP/code203"
@@ -406,15 +407,16 @@ if (Number(tm[5]) !== 9 || Number(tm[6]) !== tipY + 9 || Number(tm[7]) <= 0 ||
     Number(tm[8]) !== 19 || Number(tm[9]) !== 1 || Number(tm[10]) !== 8 ||
     Number(tm[11]) !== 16)
   fail('step 3 tooltip padding/border/font mismatch: ' + tipLine)
-// Step 4 hovers the model name on the same meta row: no tooltip, hide logged
-// because the date tooltip was visible in step 3.
+// Step 4 hovers the clickable model name on the same meta row: the Bred-style
+// command hover replaces the date with the command the click will run.
 one(step(4).tooltips,
-  /^info host_tooltip visible=0 kind=date text="" x=0 y=0 w=0 h=0 text_x=0 text_y=0 text_w=0 text_h=0 border=0 pad=0 font_px=0 scale=1 source=hover$/,
-  'step 4 model hover hides tooltip')
-// Step 5 assistant text row, step 6 user-meta agent text: neither date spans,
-// so no tooltip events appear.
-if (step(5).tooltips.length)
-  fail('step 5 non-date text row hover showed tooltip: ' + JSON.stringify(step(5).tooltips))
+  /^info host_tooltip visible=1 kind=command text="set code model" /,
+  'step 4 model hover shows command tooltip')
+// Step 5 assistant text row is not clickable: hides the command tooltip.
+one(step(5).tooltips,
+  /^info host_tooltip visible=0 kind=command text="" x=0 y=0 w=0 h=0 text_x=0 text_y=0 text_w=0 text_h=0 border=0 pad=0 font_px=0 scale=1 source=hover$/,
+  'step 5 non-clickable text hides command tooltip')
+// Step 6 user-meta agent text is not clickable, so no tooltip events appear.
 if (step(6).tooltips.length)
   fail('step 6 user-meta agent text hover showed tooltip: ' + JSON.stringify(step(6).tooltips))
 // Step 7 hovers the user-meta date span: tooltip shows again.
@@ -497,9 +499,10 @@ if (Buffer.compare(baseline.data, leaves.data) !== 0)
   fail('pointer-leave did not restore baseline frame')
 if (Buffer.compare(baseline.data, selected.data) !== 0)
   fail('selecting an action-less Code meta row changed the frame (highlighted-line bg not removed)')
-if (Buffer.compare(baseline.data, modelHover.data) !== 0 ||
-    Buffer.compare(baseline.data, agentHover.data) !== 0)
-  fail('non-date meta hover changed frame (tooltip should be date-only)')
+if (Buffer.compare(baseline.data, modelHover.data) === 0)
+  fail('clickable model hover did not show command tooltip frame')
+if (Buffer.compare(baseline.data, agentHover.data) !== 0)
+  fail('non-clickable agent text hover changed frame')
 if (Buffer.compare(hover.data, hoverAgain.data) !== 0)
   fail('re-hovering assistant date after selection did not restore same frame')
 if (Buffer.compare(baseline.data, userDateHover.data) === 0)

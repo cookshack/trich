@@ -4060,6 +4060,81 @@ int host_prompt_panel_pointer_click(Host *h, double lx, double ly) {
 }
 
 
+int host_prompt_panel_hover_command(const Host *h, double lx, double ly,
+                                    char *out, size_t cap) {
+  HostPromptPanelGeom g;
+  HostPromptMetaGeom mg;
+  int urow = -1;
+  int ph;
+
+  if (out && cap > 0)
+    out[0] = '\0';
+  if (!h || !out || cap == 0 || !host_prompt_panel_kind(h))
+    return -1;
+  ph = host_prompt_panel_cursor_hit((Host *)h, lx, ly);
+  if (ph < 0)
+    return -1;
+  if (ph != 1)
+    return 0;
+  if (!host_prompt_panel_hit_pane((Host *)h, lx, ly, &g, &urow, NULL))
+    return -1;
+  if (host_code_prompt_enter_geom(h, &g, &mg)) {
+    if (host_prompt_meta_enter_hit(&mg, h, lx, ly)) {
+      snprintf(out, cap, "%s", "ok");
+      return 1;
+    }
+    if (host_prompt_meta_model_hit(&mg, h, lx, ly)) {
+      snprintf(out, cap, "%s", "set code model");
+      return 1;
+    }
+  }
+  if (urow >= 0 && g.under_rows > 0) {
+    if (g.under_kind == 2 && urow > 0 && g.under_visible > 0 &&
+        urow - 1 < g.under_visible) {
+      int idx = g.under_top + (urow - 1);
+
+      if (idx >= 0 && idx < g.under_count) {
+        snprintf(out, cap, "%s", "toggle mount");
+        return 1;
+      }
+    }
+    else if (g.under_kind == 1 && urow < g.under_visible) {
+      int idx = g.under_top + urow;
+
+      if (idx >= 0 && idx < g.under_count) {
+        snprintf(out, cap, "%s", "select");
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
+int host_prompt_overlay_hover_command(const Host *h, double lx, double ly,
+                                      char *out, size_t cap) {
+  HostPromptOverlayHit hit;
+  const char *kind;
+
+  if (out && cap > 0)
+    out[0] = '\0';
+  if (!h || !out || cap == 0)
+    return -1;
+  if (!host_prompt_overlay_hit_at((Host *)h, lx, ly, &hit))
+    return -1;
+  if (!hit.clickable)
+    return 0;
+  kind = hit.kind ? hit.kind : "";
+  if (strcmp(kind, "code-agent-picker") == 0)
+    snprintf(out, cap, "%s", "set code agent");
+  else if (strcmp(kind, "code-model-picker") == 0)
+    snprintf(out, cap, "%s", "set code model");
+  else if (strcmp(kind, "code-new") == 0)
+    snprintf(out, cap, "%s", "toggle mount");
+  else
+    snprintf(out, cap, "%s", "select");
+  return out[0] ? 1 : 0;
+}
+
 int host_prompt_overlay_pointer_click(Host *h, double lx, double ly) {
   HostPromptOverlayHit hit;
   const char *kind;

@@ -2084,17 +2084,32 @@ container placeholder marks the placeholder
 `status:"busy"`/`prompt_active:true`/`prompt_last` immediately, so the Code
 under-bar shows the wave instead of idle `OK` until the session attaches.
 Additive
-change-only logs: `info host_tooltip visible=1|0 kind=date text="..." x=...
+change-only logs: `info host_tooltip visible=1|0 kind=date|command text="..." x=...
 y=... w=... h=... text_x=... text_y=... text_w=... text_h=... border=...
 pad=... font_px=... scale=... source=hover`; tooltip visibility/text/geometry
-is included in scene row hashes. `tests/203-code-tooltip-meta.sh` covers the
-bottom overlay pixels/log/geometry, date-only hover (model/agent/text no-op),
-help cursor on date spans with default cursor on model/text rows, nb3 modeline
-agent/status/meta model colours, compact content-sized user/assistant
-highlights, long-response wrapping into multiple boxed rows, token/context
-strip values, inline-date frame preservation, hover off restoration,
-action-less selection PPM equality, visual selection survival across service
-view updates, 0.9x meta glyph width, partial/full parity and token non-leak.
+is included in scene row hashes. The same bottom-left overlay is also the
+Bred-style hover command hint over any host-hittable clickable command target
+(`kind=command`): canonical names (`open link`, `close buffer`, `open externally`,
+`mark`, `chmod`, `toggle option`, `set code model`, ...) with display arguments
+for links/paths in the drawn overlay while the additive log keeps only the safe
+base command name (no path/URL/token); hover precedence mirrors pointer
+hit-testing across window/top-bar controls, modeline close/dir/Code controls,
+Dir header/rows, Code links/model/action chips/question rows, Markdown links,
+processes/apt rows, Assist/VC/Man/About/Test Buf controls, Options/Buffers/
+Code Sessions/Attention/Search/execute/context-menu entries and prompts, while
+drag handles, splitters, scrollbars and non-clickable text show no tooltip.
+`tests/203-code-tooltip-meta.sh` covers the
+
+bottom overlay pixels/log/geometry, date hover, clickable model command hover,
+non-clickable text hide, help cursor on date spans with default cursor on
+model/text rows, nb3 modeline agent/status/meta model colours, compact
+content-sized user/assistant highlights, long-response wrapping into multiple
+boxed rows, token/context strip values, inline-date frame preservation, hover
+off restoration, action-less selection PPM equality, visual selection survival
+across service view updates, 0.9x meta glyph width, partial/full parity and
+token non-leak. `tests/259-hover-command.sh` covers the generalized command
+overlay (modeline dir `open link: <path>` with redacted log, `close buffer`,
+`close window`, hide/frame restore, partial/full parity, path/token non-leak).
 `tests/204-code-busy-wave.sh` covers the 🌊 busy status emoji in dark and
 modern-dark palettes, accepting color emoji when a color fallback font is
 loaded and the theme-blue accent path in minimal font environments.

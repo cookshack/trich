@@ -6039,6 +6039,89 @@ int host_modeline_dir_hit_at(const Host *h, double lx, double ly,
   return 0;
 }
 
+int host_modeline_dir_segment_path(const Host *h, int pane_index, int seg,
+                                   char *out, size_t cap) {
+  const ServiceView *v = NULL;
+  const ServicePane *p = NULL;
+  const ServiceViewEntry *e = NULL;
+  HostModelineGeom g;
+  char disp[1024];
+  char abs[4096];
+  int tok;
+  int core = 0;
+
+  if (out && cap > 0)
+    out[0] = '\0';
+  if (!h || !out || cap == 0)
+    return 0;
+  memset(&g, 0, sizeof(g));
+  memset(disp, 0, sizeof(disp));
+  memset(abs, 0, sizeof(abs));
+  if (h->svc) {
+    v = service_client_view(h->svc);
+    if (v && v->n_panes > 0) {
+      int s = h->scale > 0 ? h->scale : 1;
+      int x0, x1, y0, y1, W;
+
+      if (pane_index < 0 || pane_index >= v->n_panes)
+        return 0;
+      p = &v->panes[pane_index];
+      e = p->view ? service_view_find_entry(v, p->view) : NULL;
+      if (!e || !host_entry_is_text_editable(e))
+        return 0;
+      (void)host_modeline_dir_text(h, e, disp, sizeof(disp));
+      if (!disp[0] ||
+          !host_modeline_dir_abs_for(h, e, 0, abs, sizeof(abs)))
+        return 0;
+      x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+      x1 = h->margin_px +
+           (int)llround((double)(p->x + p->cols) * h->cell_w);
+      y0 = h->content_top + p->y * h->line_h;
+      y1 = h->content_top + (p->y + p->rows) * h->line_h;
+      W = h->width * s;
+      if (x0 < 0)
+        x0 = 0;
+      if (x1 > W)
+        x1 = W;
+      if (y0 < h->content_top)
+        y0 = h->content_top;
+      if (y1 > h->status_top)
+        y1 = h->status_top;
+      if (!host_pane_modeline_geom(h, v, p, x0, y0, x1, y1, &g))
+        return 0;
+    }
+    else if (v && v->n_panes == 0 && v->has_buffer && pane_index < 0) {
+      core = 1;
+      (void)host_modeline_core_dir_text(h, disp, sizeof(disp));
+      if (!disp[0] ||
+          !host_modeline_dir_abs_for(h, NULL, 1, abs, sizeof(abs)))
+        return 0;
+      if (!host_core_modeline_geom(h, &g))
+        return 0;
+    }
+    else {
+      return 0;
+    }
+  }
+  else if (h->core && pane_index < 0) {
+    core = 1;
+    (void)host_modeline_core_dir_text(h, disp, sizeof(disp));
+    if (!disp[0] ||
+        !host_modeline_dir_abs_for(h, NULL, 1, abs, sizeof(abs)))
+      return 0;
+    if (!host_core_modeline_geom(h, &g))
+      return 0;
+  }
+  else {
+    return 0;
+  }
+  (void)core;
+  if (seg < 0 || seg >= g.dir_seg_count)
+    return 0;
+  tok = g.dir_seg_tok[seg];
+  return host_modeline_dir_token_path(disp, abs, tok, out, cap);
+}
+
 int host_modeline_dir_click_request(Host *h, int pane_index, int seg,
                                     const char *source) {
   const ServiceView *v = NULL;
@@ -15420,6 +15503,7 @@ int host_hover_tooltip_layout(const char *kind, const char *text,
   snprintf(g->kind_name, sizeof(g->kind_name), "%s",
            kind && kind[0] ? kind : "tooltip");
   snprintf(g->text, sizeof(g->text), "%s", text);
+  snprintf(g->log_text, sizeof(g->log_text), "%s", text);
   g->x0 = 0;
   g->y0 = height - box_h;
   g->x1 = box_w;
@@ -15443,26 +15527,42 @@ int host_hover_tooltip_geom(const Host *h, int width, int height,
   int s, li;
   int64_t time_ms;
   char text[48];
+  char cmd[384];
+  char log_text[96];
+  int overlay_blocked;
 
   if (g)
     memset(g, 0, sizeof(*g));
-  if (!h || !g || !h->pointer_in || !h->svc || width < 1 || height < 1)
+  if (!h || !g || !h->pointer_in || width < 1 || height < 1)
     return 0;
-  if (h->host_prompt_active || host_context_menu_active(h) ||
-      host_special_on_active_pane(h) || host_utility_on_active_pane(h) ||
-      h->man.active || h->options.active || host_test_buf_active(h) ||
-      h->pdrag_active || h->sel_drag_active)
-    return 0;
-  if (!host_code_time_hover_info(h, &li, &time_ms))
+  if (h->adrag_active || h->pdrag_active || h->sel_drag_active ||
+      h->testbuf.drag_active)
     return 0;
   s = h->scale > 0 ? h->scale : 1;
-  host_code_format_ts(time_ms, 1, text, sizeof(text));
-  if (!host_hover_tooltip_layout("date", text,
-                                 h->opt.size_px > 0 ? h->opt.size_px * s : 16 * s,
-                                 h->line_h, h->cell_w, s, width, height, g))
-    return 0;
-  (void)li;
-  return 1;
+  overlay_blocked = h->host_prompt_active || host_context_menu_active(h) ||
+                    host_special_on_active_pane(h) ||
+                    host_utility_on_active_pane(h) || h->man.active ||
+                    h->options.active || host_test_buf_active(h);
+  if (!overlay_blocked && h->svc &&
+      host_code_time_hover_info(h, &li, &time_ms)) {
+    host_code_format_ts(time_ms, 1, text, sizeof(text));
+    if (host_hover_tooltip_layout(
+            "date", text, h->opt.size_px > 0 ? h->opt.size_px * s : 16 * s,
+            h->line_h, h->cell_w, s, width, height, g)) {
+      (void)li;
+      return 1;
+    }
+  }
+  if (host_hover_command_text(h, cmd, sizeof(cmd), log_text,
+                              sizeof(log_text)) &&
+      host_hover_tooltip_layout(
+          "command", cmd,
+          h->opt.size_px > 0 ? h->opt.size_px * s : 16 * s, h->line_h,
+          h->cell_w, s, width, height, g)) {
+    snprintf(g->log_text, sizeof(g->log_text), "%s", log_text);
+    return 1;
+  }
+  return 0;
 }
 
 void host_draw_hover_tooltip(Host *h, ShmBuffer *b) {
@@ -22002,8 +22102,10 @@ static void host_log_hover_tooltip(Host *h, int width, int height) {
   memset(&g, 0, sizeof(g));
   visible = host_hover_tooltip_geom(h, width, height, &g);
   if (visible) {
-    if (strcmp(h->host_tooltip_log_text, g.text) != 0) {
-      log_escape_text_limit(g.text, esc, sizeof(esc), 160);
+    if (strcmp(h->host_tooltip_log_text, g.text) != 0 ||
+        strcmp(h->host_tooltip_log_kind, g.kind_name) != 0) {
+      log_escape_text_limit(g.log_text[0] ? g.log_text : g.text, esc,
+                            sizeof(esc), 160);
       printf("info host_tooltip visible=1 kind=%s text=\"%s\" "
              "x=%d y=%d w=%d h=%d text_x=%d text_y=%d text_w=%d text_h=%d "
              "border=%d pad=%d font_px=%d scale=%d source=hover\n",
@@ -22012,14 +22114,18 @@ static void host_log_hover_tooltip(Host *h, int width, int height) {
              g.font_px, h->scale > 0 ? h->scale : 1);
       snprintf(h->host_tooltip_log_text, sizeof(h->host_tooltip_log_text),
                "%s", g.text);
+      snprintf(h->host_tooltip_log_kind, sizeof(h->host_tooltip_log_kind),
+               "%s", g.kind_name);
     }
   }
   else if (h->host_tooltip_log_text[0]) {
-    printf("info host_tooltip visible=0 kind=date text=\"\" "
+    printf("info host_tooltip visible=0 kind=%s text=\"\" "
            "x=0 y=0 w=0 h=0 text_x=0 text_y=0 text_w=0 text_h=0 "
            "border=0 pad=0 font_px=0 scale=%d source=hover\n",
+           h->host_tooltip_log_kind[0] ? h->host_tooltip_log_kind : "date",
            h->scale > 0 ? h->scale : 1);
     h->host_tooltip_log_text[0] = '\0';
+    h->host_tooltip_log_kind[0] = '\0';
   }
 }
 

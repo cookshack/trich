@@ -2487,8 +2487,9 @@ struct Host {
   char host_echo_text[HOST_MESSAGE_TEXT_CAP];
   double host_echo_hot_until_ms;
   /* Last logged bottom hover-tooltip text (empty when hidden); window UI
-   * only, safe date text, for additive host_tooltip change logging. */
-  char host_tooltip_log_text[128];
+   * only, safe date/command text, for additive host_tooltip change logging. */
+  char host_tooltip_log_text[384];
+  char host_tooltip_log_kind[16];
   /* Todo 134 user-input echo clearing: nested key/text/command/execute
    * dispatch guard + generation counter bumped when input forwards an apply
    * or a command produces fresh echo feedback. Host-handled input that left
@@ -3173,7 +3174,8 @@ typedef struct {
   int visible;
   int kind;
   char kind_name[16];
-  char text[96];
+  char text[384];
+  char log_text[96];
   int x0, y0, x1, y1;
   int text_x, text_y, text_w, text_h;
   int border, pad;
@@ -3916,6 +3918,8 @@ int host_modeline_dir_hit_at(const Host *h, double lx, double ly,
                              int *out_in_dir);
 int host_modeline_dir_click_request(Host *h, int pane_index, int seg,
                                     const char *source);
+int host_modeline_dir_segment_path(const Host *h, int pane_index, int seg,
+                                   char *out, size_t cap);
 int host_modeline_dir_pointer_redraw(const Host *h, double lx, double ly);
 double host_code_meta_font_scale(void);
 int host_code_meta_font_px(const Host *h);
@@ -3925,6 +3929,24 @@ int host_hover_tooltip_layout(const char *kind, const char *text,
                               HostHoverTooltipGeom *g);
 int host_hover_tooltip_geom(const Host *h, int width, int height,
                             HostHoverTooltipGeom *g);
+int host_hover_command_text(const Host *h, char *text, size_t text_cap,
+                            char *log_text, size_t log_cap);
+int host_context_menu_hover_command(const Host *h, double lx, double ly,
+                                    char *out, size_t cap);
+int host_execute_hover_command(Host *h, double lx, double ly, char *out,
+                               size_t cap);
+int host_prompt_panel_hover_command(const Host *h, double lx, double ly,
+                                    char *out, size_t cap);
+int host_prompt_overlay_hover_command(const Host *h, double lx, double ly,
+                                      char *out, size_t cap);
+int host_assist_hover_command(const Host *h, double lx, double ly, char *out,
+                              size_t cap);
+int host_processes_hover_command(const Host *h,
+                                 const ServiceViewEntry *ae,
+                                 const ServicePane *p, int cell_row,
+                                 int logical_col, char *out, size_t cap);
+int host_vc_hover_command(const Host *h, double lx, double ly, char *out,
+                          size_t cap);
 int host_code_time_hover_at(const Host *h);
 int host_code_model_hover_at(const Host *h);
 int host_code_model_span(const Host *h, const ServiceViewEntry *ae,

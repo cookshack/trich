@@ -2199,6 +2199,50 @@ int host_processes_cursor_hit_at(Host *h, const ServiceViewEntry *ae,
 }
 
 
+int host_processes_hover_command(const Host *h,
+                                 const ServiceViewEntry *ae,
+                                 const ServicePane *p, int cell_row,
+                                 int logical_col, char *out, size_t cap) {
+  int content_start;
+  int table_row;
+  const ServiceProcesses *pr;
+  int summary_rows;
+  int header_rows;
+  const char *key;
+
+  if (out && cap > 0)
+    out[0] = '\0';
+  if (!h || !out || cap == 0 || !ae || !ae->has_processes || !p)
+    return 0;
+  if (!host_processes_cursor_hit_at((Host *)h, ae, p, cell_row, logical_col))
+    return 0;
+  pr = &ae->processes;
+  content_start = p->y + host_pane_modeline_rows(h, p);
+  if (host_prompt_panel_kind(h) && h->svc) {
+    const ServiceView *pv = service_client_view(h->svc);
+
+    if (pv && host_prompt_on_pane(h, p) &&
+        !host_prompt_panel_bottom_kind(h))
+      content_start += host_prompt_panel_shift_rows(h, p);
+  }
+  table_row = cell_row - content_start;
+  summary_rows = proc_summary_rows(pr);
+  header_rows = summary_rows + 1;
+  if (table_row == summary_rows) {
+    key = proc_column_at((Host *)h, ae, logical_col);
+    if (key && key[0])
+      snprintf(out, cap, "top sort %s", key);
+    else
+      snprintf(out, cap, "%s", "top sort");
+    return 1;
+  }
+  if (table_row >= header_rows) {
+    snprintf(out, cap, "%s", "top detail");
+    return 1;
+  }
+  return 0;
+}
+
 int host_processes_click(Host *h, const ServiceViewEntry *ae,
                          const ServicePane *p, int cell_row, int logical_col,
                          int click_type, const char *source) {

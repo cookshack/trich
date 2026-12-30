@@ -26,6 +26,22 @@ moves to another pane or Code buffer (including `A-g a`). Existing per-dir
 `host-wayland/tests/257-code-sessions-per-dir.sh` and
 `tests/245-code-sessions-history.sh`; details in `DECISIONS.md`.
 
+## Bred-style hover command overlay (2026-12-30)
+
+Hovering any host-hittable clickable command target now shows its canonical
+command in the existing bottom-left overlay (`kind=command`). The drawn text
+includes target arguments for links/paths/URLs (`open link: <path>`, `open
+externally: <url>`), while the additive `host_tooltip` log stays redacted to
+the safe base command name (no path/URL/secret). Coverage spans window/top-bar
+controls, modeline close/dir/Code controls, Dir header/rows, Code
+links/model/action chips/question rows, Markdown links, processes/apt rows,
+Assist/VC/Man/About/Test Buf, Options/Buffers/Code Sessions/Attention/Search/
+execute/context-menu entries and prompts; drag handles, splitters, scrollbars
+and non-clickable text show nothing. Window-only, immediate (no Bred settle
+delay), partial-redraw scene-hash aware, no service/restore/contract changes.
+`tests/259-hover-command.sh` added; `203` and `247` updated; host unit tests
+pass. Details in `DECISIONS.md`.
+
 ## Symbol index SQLite cache tuning (2026-12-30)
 
 The per-context symbol cache (rebuildable ephemeral cache only) now stores

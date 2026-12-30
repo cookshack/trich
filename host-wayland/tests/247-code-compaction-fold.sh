@@ -89,6 +89,7 @@ fs.writeFileSync(scriptFile, [
   'click-at ' + arrowX + ' ' + noteY,
   'click-at ' + handleX + ' ' + noteY,
   'click-at ' + handleX + ' ' + noteY,
+  'pointer-move 10 10',
 ].join('\n') + '\n')
 fs.writeFileSync(geomFile, JSON.stringify({
   scale, cell, lineH, textX0, pcols,
@@ -182,13 +183,16 @@ const openScroll = readPPM(Path.join(stepsDir, 'step-08.ppm'))
 const closed1 = readPPM(Path.join(stepsDir, 'step-09.ppm'))
 const open2 = readPPM(Path.join(stepsDir, 'step-10.ppm'))
 const closed2 = readPPM(Path.join(stepsDir, 'step-11.ppm'))
+const closedAway = readPPM(Path.join(stepsDir, 'step-12.ppm'))
 if (Buffer.compare(open1.data, open2.data) !== 0)
   fail('arrow and handle open frames differ')
 if (Buffer.compare(open1.data, openScroll.data) !== 0)
   fail('horizontal scroll changed the wrapped compaction frame')
-if (Buffer.compare(baseline.data, closed1.data) !== 0 ||
-    Buffer.compare(baseline.data, closed2.data) !== 0)
-  fail('closing compaction details did not restore baseline frame')
+if (Buffer.compare(baseline.data, closedAway.data) !== 0)
+  fail('closing compaction details and leaving the clickable handle did not restore baseline frame')
+if (Buffer.compare(baseline.data, closed1.data) === 0 ||
+    Buffer.compare(baseline.data, closed2.data) === 0)
+  fail('hovering the clickable compaction handle should show the command overlay')
 if (Buffer.compare(baseline.data, open1.data) === 0)
   fail('expanding compaction details did not change frame')
 const emph = [ 0xfd, 0xf6, 0xe3 ]

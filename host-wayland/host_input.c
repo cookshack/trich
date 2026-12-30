@@ -8024,6 +8024,54 @@ static void host_pane_drag_release(Host *h) {
 }
 
 
+typedef struct {
+  int visible;
+  char kind[16];
+  char text[384];
+} HostHoverSnapshot;
+
+static void host_hover_snapshot(Host *h, HostHoverSnapshot *snap) {
+  HostHoverTooltipGeom g;
+  int s;
+  int w;
+  int hgt;
+
+  if (snap) {
+    snap->visible = 0;
+    snap->kind[0] = '\0';
+    snap->text[0] = '\0';
+  }
+  if (!h || !snap)
+    return;
+  s = h->scale > 0 ? h->scale : 1;
+  w = h->width * s;
+  hgt = h->height * s;
+  memset(&g, 0, sizeof(g));
+  if (host_hover_tooltip_geom(h, w, hgt, &g) && g.visible) {
+    snap->visible = 1;
+    snprintf(snap->kind, sizeof(snap->kind), "%s", g.kind_name);
+    snprintf(snap->text, sizeof(snap->text), "%s", g.text);
+  }
+}
+
+static void host_hover_redraw_compare(Host *h, const HostHoverSnapshot *old) {
+  HostHoverSnapshot cur;
+  int changed;
+
+  if (!h)
+    return;
+  host_hover_snapshot(h, &cur);
+  if (!old)
+    changed = cur.visible;
+  else
+    changed = old->visible != cur.visible ||
+              (cur.visible &&
+               (strcmp(old->kind, cur.kind) != 0 ||
+                strcmp(old->text, cur.text) != 0));
+  if (changed)
+    h->redraw_needed = 1;
+}
+
 static void host_pointer_enter_state(Host *h, uint32_t serial, double lx,
                                      double ly) {
   h->pointer_in = 1;
@@ -8042,6 +8090,7 @@ static void host_pointer_enter_state(Host *h, uint32_t serial, double lx,
   (void)host_test_buf_pointer_hover(h, lx, ly, "enter");
   host_sb_update_hover(h);
   host_cursor_refresh(h, "enter");
+  host_hover_redraw_compare(h, NULL);
 }
 
 
@@ -8051,11 +8100,13 @@ static void host_pointer_leave_state(Host *h, uint32_t serial) {
   int was_cal = h && h->pointer_in &&
                 (host_calendar_control_at(h, h->pointer_x, h->pointer_y) ||
                  host_attention_control_at(h, h->pointer_x, h->pointer_y));
+  HostHoverSnapshot old_hover;
 
+  host_hover_snapshot(h, &old_hover);
   host_cursor_leave(h, serial);
   h->pointer_in = 0;
   h->pointer_enter_serial = 0;
-  if (was_dir || was_cal)
+  if (was_dir || was_cal || old_hover.visible)
     h->redraw_needed = 1;
   if (host_context_menu_active(h) && h->context_menu.hover >= 0) {
     h->context_menu.hover = -1;
@@ -8134,8 +8185,10 @@ static void host_pointer_motion_event(Host *h, uint32_t time, double lx,
   int is_dir;
   int was_cal;
   int is_cal;
+  HostHoverSnapshot old_hover;
 
   (void)time;
+  host_hover_snapshot(h, &old_hover);
   was_dir = h->pointer_in
       ? host_modeline_dir_pointer_redraw(h, h->pointer_x, h->pointer_y) : 0;
   was_cal = h->pointer_in &&
@@ -8155,12 +8208,14 @@ static void host_pointer_motion_event(Host *h, uint32_t time, double lx,
     printf("pointer motion x=%.2f y=%.2f\n", h->pointer_x, h->pointer_y);
     fflush(stdout);
     (void)host_context_menu_pointer_hover(h, lx, ly, "pointer");
+    host_hover_redraw_compare(h, &old_hover);
     return;
   }
   printf("pointer motion x=%.2f y=%.2f\n", h->pointer_x, h->pointer_y);
   fflush(stdout);
   if (host_visual_pointer_motion(h, lx, ly)) {
     host_cursor_refresh(h, "motion");
+    host_hover_redraw_compare(h, &old_hover);
     return;
   }
   host_confirm_update_hover(h, "motion");
@@ -8177,6 +8232,7 @@ static void host_pointer_motion_event(Host *h, uint32_t time, double lx,
     host_pointer_selection_motion(h);
   host_sb_update_hover(h);
   host_cursor_refresh(h, "motion");
+  host_hover_redraw_compare(h, &old_hover);
 }
 
 
@@ -10863,6 +10919,865 @@ static int host_cursor_desired_kind(Host *h) {
     return HOST_CURSOR_KIND_TEXT;
   }
   return HOST_CURSOR_KIND_DEFAULT;
+}
+
+static int host_hover_set(char *text, size_t text_cap, char *log_text,
+                          size_t log_cap, const char *cmd, const char *arg) {
+  char clean[300];
+  size_t j = 0;
+  size_t i;
+
+  if (!text || text_cap == 0 || !log_text || log_cap == 0 || !cmd ||
+      !cmd[0])
+    return 0;
+  snprintf(log_text, log_cap, "%s", cmd);
+  if (arg && arg[0]) {
+    for (i = 0; arg[i] && j + 1 < sizeof(clean); i++) {
+      unsigned char c = (unsigned char)arg[i];
+
+      if (c == '\n' || c == '\r' || c == '\t')
+        c = ' ';
+      if (c < 0x20 || c == 0x7f)
+        continue;
+      clean[j++] = (char)c;
+    }
+    clean[j] = '\0';
+    while (j > 0 && clean[j - 1] == ' ')
+      clean[--j] = '\0';
+    if (clean[0]) {
+      snprintf(text, text_cap, "%s: %s", cmd, clean);
+      return 1;
+    }
+  }
+  snprintf(text, text_cap, "%s", cmd);
+  return 1;
+}
+
+static const char *host_hover_code_ml_command(int control) {
+  switch (control) {
+  case HOST_CODE_ML_DOCKER:
+    return "docker";
+  case HOST_CODE_ML_AGENT:
+    return "set code agent";
+  case HOST_CODE_ML_PLUS:
+    return "code prompt";
+  case HOST_CODE_ML_THINKING:
+    return "toggle thinking";
+  case HOST_CODE_ML_UP:
+    return "previous message";
+  case HOST_CODE_ML_DOWN:
+    return "next message";
+  default:
+    return NULL;
+  }
+}
+
+static const char *host_hover_action_command(const ServiceRowAction *a,
+                                             char *buf, size_t cap) {
+  const char *op;
+
+  if (!a || !buf || cap == 0)
+    return NULL;
+  op = a->op ? a->op : "";
+  if (strcmp(op, "open-file") == 0)
+    return "open link";
+  if (strcmp(op, "focus") == 0)
+    return "focus";
+  if (strcmp(op, "code-question") == 0)
+    return a->cancel ? "skip question" : "answer question";
+  if (strcmp(op, "code-permission") == 0) {
+    if (a->decision && strcmp(a->decision, "once") == 0)
+      return "allow once";
+    if (a->decision && strcmp(a->decision, "always") == 0)
+      return "allow always";
+    if (a->decision && strcmp(a->decision, "reject") == 0)
+      return "reject";
+    return "code-permission";
+  }
+  if (a->label && a->label[0])
+    return a->label;
+  if (op[0]) {
+    snprintf(buf, cap, "%s", op);
+    return buf;
+  }
+  return NULL;
+}
+
+int host_hover_command_text(const Host *h, char *text, size_t text_cap,
+                            char *log_text, size_t log_cap) {
+  int s;
+  int bx;
+  int by;
+  int has_panes;
+  double x;
+  double y;
+  char buf[160];
+
+  if (text && text_cap > 0)
+    text[0] = '\0';
+  if (log_text && log_cap > 0)
+    log_text[0] = '\0';
+  if (!h || !text || text_cap == 0 || !log_text || log_cap == 0 ||
+      !h->pointer_in)
+    return 0;
+  if (h->adrag_active || h->pdrag_active || h->sel_drag_active ||
+      h->testbuf.drag_active)
+    return 0;
+  x = h->pointer_x;
+  y = h->pointer_y;
+  if (host_context_menu_active(h)) {
+    if (host_context_menu_hover_command(h, x, y, text, text_cap)) {
+      snprintf(log_text, log_cap, "%s", text);
+      return 1;
+    }
+    return 0;
+  }
+  {
+    int ctl = host_window_control_at(h, x, y);
+
+    if (host_attention_control_at(h, x, y))
+      return host_hover_set(text, text_cap, log_text, log_cap,
+                            "code overview", NULL);
+    if (host_calendar_control_at(h, x, y))
+      return host_hover_set(text, text_cap, log_text, log_cap, "calendar",
+                            NULL);
+    if (host_assist_control_at(h, x, y))
+      return host_hover_set(text, text_cap, log_text, log_cap, "assist", NULL);
+    if (ctl >= 0) {
+      const char *cmd = "close window";
+
+      if (ctl == 0)
+        cmd = "restart";
+      else if (ctl == 1)
+        cmd = "minimize";
+      else if (ctl == 2)
+        cmd = h->max_state ? "unmaximize" : "maximize";
+      return host_hover_set(text, text_cap, log_text, log_cap, cmd, NULL);
+    }
+  }
+  {
+    HostDiskPopupGeom dg;
+    int region = 0;
+
+    if (host_disk_popup_hit_at(h, x, y, &dg, &region)) {
+      if (region >= 2 && region <= 3) {
+        int btn = region - 2;
+        const char *cmd;
+
+        if (dg.kind == 1)
+          cmd = btn == 0 ? "revert buffer" : "markdown reload";
+        else
+          cmd = btn == 0 ? "revert buffer" : "save";
+        return host_hover_set(text, text_cap, log_text, log_cap, cmd, NULL);
+      }
+      return 0;
+    }
+  }
+  if (host_prompt_focused(h) && host_prompt_is_yesno(h->host_prompt_kind)) {
+    int hit = host_confirm_dialog_hit(h, x, y);
+
+    if (hit < 0)
+      return 0;
+    if (hit == 0)
+      return host_hover_set(text, text_cap, log_text, log_cap, "yes", NULL);
+    if (hit == 1)
+      return host_hover_set(text, text_cap, log_text, log_cap, "no", NULL);
+    return host_hover_set(text, text_cap, log_text, log_cap, "close demand",
+                          NULL);
+  }
+  if (host_prompt_panel_kind(h)) {
+    int ph = host_prompt_panel_hover_command(h, x, y, text, text_cap);
+
+    if (ph >= 0) {
+      if (ph > 0) {
+        snprintf(log_text, log_cap, "%s", text);
+        return 1;
+      }
+      return 0;
+    }
+  }
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(x * (double)s);
+  by = (int)(y * (double)s);
+  {
+    int ph = host_prompt_overlay_hover_command(h, x, y, text, text_cap);
+
+    if (ph >= 0) {
+      if (ph > 0) {
+        snprintf(log_text, log_cap, "%s", text);
+        return 1;
+      }
+      return 0;
+    }
+  }
+  if (host_assist_separator_at(h, x, y))
+    return 0;
+  if (h->line_h > 0 && h->cell_w > 0.0 &&
+      host_scrollbar_hit_at((Host *)h, bx, by))
+    return 0;
+  if (h->svc && !host_prompt_focused(h)) {
+    int split_idx = -1;
+
+    if (host_pane_split_hit((Host *)h, x, y, &split_idx))
+      return 0;
+  }
+  if (host_assist_contains(h, x, y)) {
+    if (host_assist_hover_command(h, x, y, text, text_cap)) {
+      snprintf(log_text, log_cap, "%s", text);
+      return 1;
+    }
+    return 0;
+  }
+  if (!host_prompt_focused(h) && (h->svc || h->core) &&
+      host_modeline_close_pane_at(h, x, y, NULL))
+    return host_hover_set(text, text_cap, log_text, log_cap, "close buffer",
+                          NULL);
+  if (!host_prompt_focused(h)) {
+    int control = HOST_CODE_ML_NONE;
+    const char *cmd;
+
+    if (host_code_modeline_hit_at(h, x, y, NULL, &control)) {
+      cmd = host_hover_code_ml_command(control);
+      if (cmd)
+        return host_hover_set(text, text_cap, log_text, log_cap, cmd, NULL);
+      return 0;
+    }
+  }
+  has_panes = host_cursor_has_service_panes(h);
+  if (!has_panes && host_utility_on_active_pane(h) && !host_prompt_focused(h))
+    return 0;
+  if (host_man_active(h)) {
+    if (host_man_link_hit_at((Host *)h, x, y) >= 0)
+      return host_hover_set(text, text_cap, log_text, log_cap,
+                            "man open link", NULL);
+    if (!has_panes)
+      return 0;
+  }
+  if (host_vc_active(h)) {
+    if (host_vc_hover_command(h, x, y, text, text_cap)) {
+      snprintf(log_text, log_cap, "%s", text);
+      return 1;
+    }
+    if (!has_panes)
+      return 0;
+  }
+  if (host_about_active(h) && !host_prompt_focused(h)) {
+    if (host_about_link_hit_at((Host *)h, x, y) >= 0)
+      return host_hover_set(text, text_cap, log_text, log_cap, "open link",
+                            NULL);
+    if (!has_panes)
+      return 0;
+  }
+  if (host_test_buf_active(h) && !host_prompt_focused(h)) {
+    if (host_test_buf_pointer_cursor_at((Host *)h, x, y)) {
+      const char *cmd = NULL;
+
+      switch (h->testbuf.hover_kind) {
+      case HOST_TEST_BUF_TARGET_INTRO_SPLIT:
+      case HOST_TEST_BUF_TARGET_SPLIT_CONTROL_LIGHT:
+      case HOST_TEST_BUF_TARGET_SPLIT_CONTROL_DARK:
+        cmd = "split";
+        break;
+      case HOST_TEST_BUF_TARGET_INTRO_TEST_BUF:
+        cmd = "test buf";
+        break;
+      case HOST_TEST_BUF_TARGET_INTRO_BUFFERS:
+        cmd = "buffers";
+        break;
+      case HOST_TEST_BUF_TARGET_MOVE_BOX:
+        cmd = "move";
+        break;
+      case HOST_TEST_BUF_TARGET_YELL_WORDS_LIGHT:
+      case HOST_TEST_BUF_TARGET_YELL_WORDS_DARK:
+      case HOST_TEST_BUF_TARGET_YELL_BUTTON_LIGHT:
+      case HOST_TEST_BUF_TARGET_YELL_BUTTON_DARK:
+        cmd = "yell";
+        break;
+      case HOST_TEST_BUF_TARGET_DIR_ICON_LIGHT:
+      case HOST_TEST_BUF_TARGET_DIR_ICON_DARK:
+      case HOST_TEST_BUF_TARGET_DIR_NAV_ROOT_LIGHT:
+      case HOST_TEST_BUF_TARGET_DIR_NAV_ROOT_DARK:
+        cmd = "open dir";
+        break;
+      case HOST_TEST_BUF_TARGET_DIR_NAV_LIGHT:
+      case HOST_TEST_BUF_TARGET_DIR_NAV_DARK:
+        cmd = "goto home";
+        break;
+      case HOST_TEST_BUF_TARGET_CIRCLE:
+        cmd = "test buf circle";
+        break;
+      case HOST_TEST_BUF_TARGET_EMBEDDED_PANEL:
+        cmd = "embedded panel";
+        break;
+      case HOST_TEST_BUF_TARGET_EMBEDDED_CODE:
+        cmd = "embedded code";
+        break;
+      case HOST_TEST_BUF_TARGET_RESIZE_HANDLE:
+        cmd = "resize";
+        break;
+      default:
+        break;
+      }
+      if (cmd)
+        return host_hover_set(text, text_cap, log_text, log_cap, cmd, NULL);
+      return 0;
+    }
+    if (!has_panes)
+      return 0;
+  }
+  if (h->svc && h->special.active &&
+      host_special_pane_at((Host *)h, x, y, NULL) != NULL) {
+    if (host_modeline_pane_at(h, x, y, NULL))
+      return host_hover_set(text, text_cap, log_text, log_cap, "focus pane",
+                            NULL);
+    if (host_man_active(h) || host_vc_active(h) || host_about_active(h) ||
+        host_test_buf_active(h) || host_docker_active(h) ||
+        host_describe_active(h) || host_describe_command_active(h) ||
+        host_describe_bindings_active(h) || host_messages_active(h))
+      return 0;
+    if (host_attention_active(h) && !host_prompt_focused(h)) {
+      int idx = -1;
+
+      if (host_attention_hit_at((Host *)h, x, y, &idx) && idx >= 0)
+        return host_hover_set(text, text_cap, log_text, log_cap,
+                              "attention focus", NULL);
+      return 0;
+    }
+    if (host_buffers_active(h) && !host_prompt_focused(h)) {
+      int idx = -1;
+
+      if (host_buffers_hit_at((Host *)h, x, y, &idx) && idx >= 0)
+        return host_hover_set(text, text_cap, log_text, log_cap,
+                              "open buffer", NULL);
+      return 0;
+    }
+    if (host_code_sessions_active(h) && !host_prompt_focused(h)) {
+      int idx = -1;
+
+      if (host_code_sessions_hit_at((Host *)h, x, y, &idx) && idx >= 0)
+        return host_hover_set(text, text_cap, log_text, log_cap,
+                              "switch-to-buf", NULL);
+      return 0;
+    }
+    if (host_search_active(h) && !host_prompt_focused(h)) {
+      int idx = -1;
+
+      if (host_search_path_hit_at((Host *)h, x, y, NULL, 0))
+        return host_hover_set(text, text_cap, log_text, log_cap, "open link",
+                              NULL);
+      if (host_search_hit_at((Host *)h, x, y, &idx) && idx >= 0)
+        return host_hover_set(text, text_cap, log_text, log_cap, "open link",
+                              NULL);
+      return 0;
+    }
+    if (host_options_active(h) && !host_prompt_focused(h)) {
+      int idx = -1;
+      int detail = 0;
+
+      if (host_options_hit_at((Host *)h, x, y, &idx, &detail) && idx >= 0)
+        return host_hover_set(text, text_cap, log_text, log_cap,
+                              detail ? "toggle option detail" : "toggle option",
+                              NULL);
+      return 0;
+    }
+  }
+  else if (!h->svc) {
+    if (host_man_active(h) || host_vc_active(h))
+      return 0;
+    if (host_describe_active(h) && !host_prompt_focused(h))
+      return 0;
+    if (host_about_active(h) && !host_prompt_focused(h))
+      return 0;
+    if (host_test_buf_active(h) && !host_prompt_focused(h)) {
+      if (host_test_buf_pointer_cursor_at((Host *)h, x, y)) {
+        const char *cmd = NULL;
+
+        switch (h->testbuf.hover_kind) {
+        case HOST_TEST_BUF_TARGET_INTRO_SPLIT:
+        case HOST_TEST_BUF_TARGET_SPLIT_CONTROL_LIGHT:
+        case HOST_TEST_BUF_TARGET_SPLIT_CONTROL_DARK:
+          cmd = "split";
+          break;
+        case HOST_TEST_BUF_TARGET_INTRO_TEST_BUF:
+          cmd = "test buf";
+          break;
+        case HOST_TEST_BUF_TARGET_INTRO_BUFFERS:
+          cmd = "buffers";
+          break;
+        case HOST_TEST_BUF_TARGET_MOVE_BOX:
+          cmd = "move";
+          break;
+        case HOST_TEST_BUF_TARGET_YELL_WORDS_LIGHT:
+        case HOST_TEST_BUF_TARGET_YELL_WORDS_DARK:
+        case HOST_TEST_BUF_TARGET_YELL_BUTTON_LIGHT:
+        case HOST_TEST_BUF_TARGET_YELL_BUTTON_DARK:
+          cmd = "yell";
+          break;
+        case HOST_TEST_BUF_TARGET_DIR_ICON_LIGHT:
+        case HOST_TEST_BUF_TARGET_DIR_ICON_DARK:
+        case HOST_TEST_BUF_TARGET_DIR_NAV_ROOT_LIGHT:
+        case HOST_TEST_BUF_TARGET_DIR_NAV_ROOT_DARK:
+          cmd = "open dir";
+          break;
+        case HOST_TEST_BUF_TARGET_DIR_NAV_LIGHT:
+        case HOST_TEST_BUF_TARGET_DIR_NAV_DARK:
+          cmd = "goto home";
+          break;
+        default:
+          break;
+        }
+        if (cmd)
+          return host_hover_set(text, text_cap, log_text, log_cap, cmd, NULL);
+        return 0;
+      }
+      return 0;
+    }
+    if (host_describe_command_active(h) && !host_prompt_focused(h))
+      return 0;
+    if (host_describe_bindings_active(h) && !host_prompt_focused(h))
+      return 0;
+    if (host_messages_active(h) && !host_prompt_focused(h))
+      return 0;
+    if (host_attention_active(h) && !host_prompt_focused(h)) {
+      int idx = -1;
+
+      if (host_attention_hit_at((Host *)h, x, y, &idx) && idx >= 0)
+        return host_hover_set(text, text_cap, log_text, log_cap,
+                              "attention focus", NULL);
+      return 0;
+    }
+    if (host_buffers_active(h) && !host_prompt_focused(h)) {
+      int idx = -1;
+
+      if (host_buffers_hit_at((Host *)h, x, y, &idx) && idx >= 0)
+        return host_hover_set(text, text_cap, log_text, log_cap,
+                              "open buffer", NULL);
+      return 0;
+    }
+    if (host_code_sessions_active(h) && !host_prompt_focused(h)) {
+      int idx = -1;
+
+      if (host_code_sessions_hit_at((Host *)h, x, y, &idx) && idx >= 0)
+        return host_hover_set(text, text_cap, log_text, log_cap,
+                              "switch-to-buf", NULL);
+      return 0;
+    }
+    if (host_search_active(h) && !host_prompt_focused(h)) {
+      int idx = -1;
+
+      if (host_search_path_hit_at((Host *)h, x, y, NULL, 0))
+        return host_hover_set(text, text_cap, log_text, log_cap, "open link",
+                              NULL);
+      if (host_search_hit_at((Host *)h, x, y, &idx) && idx >= 0)
+        return host_hover_set(text, text_cap, log_text, log_cap, "open link",
+                              NULL);
+      return 0;
+    }
+    if (host_options_active(h) && !host_prompt_focused(h)) {
+      int idx = -1;
+      int detail = 0;
+
+      if (host_options_hit_at((Host *)h, x, y, &idx, &detail) && idx >= 0)
+        return host_hover_set(text, text_cap, log_text, log_cap,
+                              detail ? "toggle option detail" : "toggle option",
+                              NULL);
+      return 0;
+    }
+  }
+  if (host_prompt_focused(h)) {
+    const char *pk = h->host_prompt_kind;
+
+    if (strcmp(pk, "execute") == 0 ||
+        strcmp(pk, "describe-command") == 0) {
+      if (host_execute_hover_command((Host *)h, x, y, text, text_cap)) {
+        snprintf(log_text, log_cap, "%s", text);
+        return 1;
+      }
+      return 0;
+    }
+    if (strcmp(pk, "search-results") == 0 ||
+        strcmp(pk, "session-picker") == 0 || host_prompt_is_file_kind(h))
+      return 0;
+  }
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    if (v && v->n_panes > 0) {
+      int cell_col;
+      int cell_row;
+      const ServicePane *p = NULL;
+      int i;
+
+      if (h->line_h <= 0 || h->cell_w <= 0.0)
+        return 0;
+      cell_col = (int)floor(((double)bx - (double)h->margin_px) / h->cell_w);
+      cell_row = (by - h->content_top) / h->line_h;
+      for (i = 0; i < v->n_panes; i++) {
+        const ServicePane *q = &v->panes[i];
+
+        if (cell_col >= q->x && cell_col < q->x + q->cols &&
+            cell_row >= q->y && cell_row < q->y + q->rows) {
+          p = q;
+          break;
+        }
+      }
+      if (!p || by < h->content_top || by >= h->status_top)
+        return 0;
+      if (cell_row < p->y + host_pane_modeline_rows(h, p)) {
+        int in_dir = 0;
+        int dir_pane = -1;
+        int dir_seg = -1;
+
+        if (host_modeline_dir_hit_at(h, x, y, &dir_pane, &dir_seg,
+                                     &in_dir) &&
+            dir_seg >= 0) {
+          char pathbuf[1024];
+
+          if (host_modeline_dir_segment_path(h, dir_pane, dir_seg, pathbuf,
+                                             sizeof(pathbuf)))
+            return host_hover_set(text, text_cap, log_text, log_cap,
+                                  "open link", pathbuf);
+          return host_hover_set(text, text_cap, log_text, log_cap,
+                                "open link", NULL);
+        }
+        if (in_dir)
+          return 0;
+        if (p->id && p->id[0])
+          return host_hover_set(text, text_cap, log_text, log_cap,
+                                "focus pane", NULL);
+        return 0;
+      }
+      if (host_utility_view_visible_on_pane(h, p)) {
+        int idx = -1;
+
+        if (host_cuts_view_active(h) &&
+            host_cuts_hit_at(h, x, y, &idx) && idx >= 0)
+          return host_hover_set(text, text_cap, log_text, log_cap,
+                                "insert cut", NULL);
+        return 0;
+      }
+      {
+        const ServiceViewEntry *ae = p->view
+            ? service_view_find_entry(v, p->view) : NULL;
+
+        if (ae && ae->surface && strcmp(ae->surface, "dir") == 0) {
+          int content_start = p->y + host_pane_modeline_rows(h, p);
+          int row_offset = cell_row - content_start;
+          int x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+          int text_x0 = x0 + 4 * s;
+          int scroll_x =
+              host_pane_scroll_x_clamped((Host *)h, v, p, ae);
+
+          if (row_offset == 0) {
+            int header_col =
+                (int)floor(((double)bx - (double)text_x0) / h->cell_w);
+            int seg = -1;
+            int hit = host_dir_header_hit(
+                ae, host_pane_content_cols_for(h, p, ae), scroll_x,
+                header_col, &seg);
+
+            if (hit == 3)
+              return host_hover_set(text, text_cap, log_text, log_cap,
+                                    "close buffer", NULL);
+            if (hit == 2)
+              return host_hover_set(text, text_cap, log_text, log_cap,
+                                    "clear marks", NULL);
+            if (hit == 1 && seg >= 0) {
+              const char *path = host_dir_header_segment_path(ae, seg);
+
+              return host_hover_set(text, text_cap, log_text, log_cap,
+                                    "open link", path);
+            }
+            return 0;
+          }
+          if (row_offset > 0) {
+            int line = p->first_line + (row_offset - 1);
+            int logical_col =
+                (int)floor(((double)bx - (double)text_x0) / h->cell_w) +
+                scroll_x;
+            int target = host_dir_click_target(ae, line, logical_col, NULL,
+                                               NULL);
+
+            if (target == HOST_DIR_CLICK_MARK)
+              return host_hover_set(text, text_cap, log_text, log_cap,
+                                    "mark", NULL);
+            if (target == HOST_DIR_CLICK_CHMOD)
+              return host_hover_set(text, text_cap, log_text, log_cap,
+                                    "chmod", NULL);
+            if (target == HOST_DIR_CLICK_OPEN)
+              return host_hover_set(text, text_cap, log_text, log_cap,
+                                    "open link", NULL);
+          }
+          return 0;
+        }
+        if (ae && host_entry_is_code(ae)) {
+          HostCodePaneGeom g;
+
+          if (host_code_model_hover_at(h))
+            return host_hover_set(text, text_cap, log_text, log_cap,
+                                  "set code model", NULL);
+          if (!host_code_pane_geom((Host *)h, v, p, ae, &g))
+            return 0;
+          if (by >= g.content_y0 && by < g.content_bottom) {
+            int r = (by - g.content_y0) / h->line_h;
+            int li = p->first_line + r;
+            const ServiceRow *row = r >= 0 && r < g.content_rows
+                ? service_entry_row_at(ae, li) : NULL;
+            const char *line_text =
+                host_entry_line_for_render((Host *)h, ae, li);
+            const char *code_kind = ae->kind &&
+                                    strcmp(ae->kind, "external-stream") == 0
+                                        ? host_code_line_kind(ae, li) : NULL;
+            int anchored;
+            int tool_row;
+            int instructions_row;
+            int compaction_row;
+            int col;
+            int row_scroll_x;
+            int line_width;
+
+            if (!line_text)
+              line_text = row && row->text ? row->text : "";
+            if (!row)
+              return 0;
+            if (ae && ae->kind &&
+                strcmp(ae->kind, "external-stream") == 0)
+              code_kind = host_code_line_kind(ae, li);
+            anchored = row->kind &&
+                (strcmp(row->kind, "user") == 0 ||
+                 strcmp(row->kind, "text") == 0 ||
+                 strcmp(row->kind, "reasoning") == 0 ||
+                 strcmp(row->kind, "note") == 0 ||
+                 strcmp(row->kind, "tool") == 0 ||
+                 strcmp(row->kind, "instructions") == 0 ||
+                 strcmp(row->kind, "compaction") == 0);
+            col = (int)floor(((double)bx - (double)g.text_x0) /
+                             (h->cell_w > 0.0 ? h->cell_w : 1.0)) +
+                  (anchored ? 0 : g.scroll_x);
+            if (row->n_links > 0) {
+              int lk = host_markdown_row_link_at(row, line_text, col);
+
+              if (lk >= 0 && lk < row->n_links) {
+                const char *href = row->links[lk].href;
+                const char *kind = row->links[lk].kind;
+                int external = kind && strcmp(kind, "external") == 0;
+
+                if (!external && href &&
+                    (strncmp(href, "http://", 7) == 0 ||
+                     strncmp(href, "https://", 8) == 0 ||
+                     strncmp(href, "mailto:", 7) == 0))
+                  external = 1;
+                return host_hover_set(text, text_cap, log_text, log_cap,
+                                      external ? "open externally" : "open link",
+                                      href);
+              }
+            }
+            if (row->kind && strncmp(row->kind, "question", 8) == 0) {
+              char qform[160];
+
+              if (host_q_row_record(row))
+                return 0;
+              qform[0] = '\0';
+              (void)host_q_row_form(row, qform, sizeof(qform));
+              if (h->host_question_ui_active &&
+                  strcmp(qform, h->host_question_ui_form) == 0) {
+                if (strcmp(row->kind, "question-option") == 0)
+                  return host_hover_set(text, text_cap, log_text, log_cap,
+                                        "toggle option", NULL);
+                if (strcmp(row->kind, "question-custom") == 0)
+                  return host_hover_set(text, text_cap, log_text, log_cap,
+                                        "edit answer", NULL);
+                if (strcmp(row->kind, "question-actions") == 0) {
+                  int qcol = (int)floor(
+                      ((double)bx - (double)g.text_x0) / h->cell_w);
+
+                  return host_hover_set(
+                      text, text_cap, log_text, log_cap,
+                      qcol < 10 ? "answer question" : "skip question", NULL);
+                }
+              }
+              if (strcmp(row->kind, "question") != 0)
+                return 0;
+            }
+            tool_row = code_kind && strcmp(code_kind, "tool") == 0;
+            instructions_row =
+                code_kind && strcmp(code_kind, "instructions") == 0;
+            compaction_row =
+                code_kind && strcmp(code_kind, "compaction") == 0;
+            row_scroll_x = (anchored || tool_row || instructions_row ||
+                            compaction_row) ? 0 : g.scroll_x;
+            col = (int)floor(((double)bx - (double)g.text_x0) / h->cell_w) +
+                  row_scroll_x;
+            line_width = display_width_segment(line_text, strlen(line_text),
+                                               NULL) +
+                         ((tool_row || instructions_row || compaction_row)
+                              ? HOST_CODE_TOOL_PREFIX_COLS : 0);
+            if ((tool_row || instructions_row || compaction_row) &&
+                row->tool_details && row->tool_details[0]) {
+              size_t llen = strlen(line_text);
+              int wlen = host_code_row_handle_bytes(code_kind, line_text,
+                                                    llen);
+              int wcols = (wlen > 0 && (size_t)wlen <= llen)
+                              ? display_width_segment(line_text, (size_t)wlen,
+                                                      NULL)
+                              : 0;
+
+              if (col >= 0 && col < HOST_CODE_TOOL_PREFIX_COLS + wcols)
+                return host_hover_set(text, text_cap, log_text, log_cap,
+                                      "toggle details", NULL);
+            }
+            if (row->n_actions > 0) {
+              int sel = host_code_row_selected_index(ae);
+              const char *selid = host_code_selected_row_id(ae);
+              int row_selected = sel == li ||
+                  (selid && selid[0] && row->id && row->id[0] &&
+                   strcmp(selid, row->id) == 0);
+              int chip = -1;
+              const ServiceRowAction *act = NULL;
+              const char *cmd;
+
+              if (row_selected)
+                chip = host_code_action_chip_at(row, line_width, col);
+              if (row_selected && chip >= 0 && chip < row->n_actions)
+                act = &row->actions[chip];
+              else if (row_selected && row->n_actions > 0)
+                act = &row->actions[0];
+              if (!act)
+                return host_hover_set(text, text_cap, log_text, log_cap,
+                                      "select", NULL);
+              cmd = host_hover_action_command(act, buf, sizeof(buf));
+              if (cmd)
+                return host_hover_set(text, text_cap, log_text, log_cap, cmd,
+                                      NULL);
+              return 0;
+            }
+          }
+          return 0;
+        }
+        if (ae && host_entry_is_markdown(ae)) {
+          int lk = host_markdown_link_hit_at_pane((Host *)h, p, ae, x, y);
+
+          if (lk >= 0 && lk < ae->markdown.n_links) {
+            const ServiceMarkdownLink *ln = &ae->markdown.links[lk];
+            const char *href = ln->href ? ln->href : "";
+            int external = strcmp(ln->kind, "external") == 0 ||
+                           strncmp(href, "http://", 7) == 0 ||
+                           strncmp(href, "https://", 8) == 0 ||
+                           strncmp(href, "mailto:", 7) == 0;
+
+            return host_hover_set(text, text_cap, log_text, log_cap,
+                                  external ? "open externally" : "open link",
+                                  href);
+          }
+          return 0;
+        }
+        if (ae && host_entry_is_processes(ae)) {
+          int x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+          int text_x0 = x0 + 4 * s;
+          int scroll_x =
+              host_pane_scroll_x_clamped((Host *)h, v, p, ae);
+          int logical_col =
+              (int)floor(((double)bx - (double)text_x0) / h->cell_w) +
+              scroll_x;
+
+          if (host_processes_cursor_hit_at((Host *)h, ae, p, cell_row,
+                                           logical_col) &&
+              host_processes_hover_command(h, ae, p, cell_row, logical_col,
+                                           text, text_cap)) {
+            snprintf(log_text, log_cap, "%s", text);
+            return 1;
+          }
+          return 0;
+        }
+        if (ae && host_apt_surface(ae)) {
+          int content_start = p->y + host_pane_modeline_rows(h, p);
+          int line = p->first_line + (cell_row - content_start);
+          int line_count = service_entry_line_count(ae);
+          int x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+          int base_x0 = x0 + 4 * s;
+          int gutter_cols = host_entry_gutter_cols(h, ae);
+          int gutter_right = gutter_cols > 0
+              ? base_x0 + (int)llround((double)gutter_cols * h->cell_w)
+              : base_x0;
+          int text_x0 = host_gutter_text_x0(h, base_x0, gutter_cols);
+          int scroll_x =
+              host_pane_scroll_x_clamped((Host *)h, v, p, ae);
+          int logical_col =
+              (int)floor(((double)bx - (double)text_x0) / h->cell_w) +
+              scroll_x;
+
+          if (cell_row >= content_start && line >= 0 &&
+              line < line_count && !(gutter_cols > 0 && bx < gutter_right) &&
+              host_apt_clickable_at(ae, line, logical_col)) {
+            const char *surface = host_apt_surface(ae);
+
+            return host_hover_set(
+                text, text_cap, log_text, log_cap,
+                surface && strcmp(surface, "apt-search") == 0 ? "info"
+                                                               : "open",
+                NULL);
+          }
+          return 0;
+        }
+        if (ae && host_entry_is_code_new(ae)) {
+          HostPromptMetaGeom mg;
+          const ServiceView *cv;
+
+          if (host_code_new_prompt_enter_geom(h, p, &mg) &&
+              (host_prompt_meta_enter_hit(&mg, h, x, y) ||
+               host_prompt_meta_model_hit(&mg, h, x, y))) {
+            if (host_prompt_meta_model_hit(&mg, h, x, y))
+              return host_hover_set(text, text_cap, log_text, log_cap,
+                                    "set code model", NULL);
+            (void)cv;
+            return host_hover_set(text, text_cap, log_text, log_cap,
+                                  "new code session", NULL);
+          }
+          return 0;
+        }
+      }
+      return 0;
+    }
+    if (by >= h->content_top && by < h->status_top) {
+      if (by < host_local_content_y0(h)) {
+        int dir_pane = -1;
+        int dir_seg = -1;
+
+        if (host_modeline_dir_hit_at(h, x, y, &dir_pane, &dir_seg, NULL) &&
+            dir_seg >= 0) {
+          char pathbuf[1024];
+
+          if (host_modeline_dir_segment_path(h, dir_pane, dir_seg, pathbuf,
+                                             sizeof(pathbuf)))
+            return host_hover_set(text, text_cap, log_text, log_cap,
+                                  "open link", pathbuf);
+          return host_hover_set(text, text_cap, log_text, log_cap,
+                                "open link", NULL);
+        }
+      }
+    }
+    return 0;
+  }
+  if (h->core && slice_current_index(h->core) >= 0 &&
+      by >= h->content_top && by < h->status_top) {
+    if (by < host_local_content_y0(h)) {
+      int dir_pane = -1;
+      int dir_seg = -1;
+
+      if (host_modeline_dir_hit_at(h, x, y, &dir_pane, &dir_seg, NULL) &&
+          dir_seg >= 0) {
+        char pathbuf[1024];
+
+        if (host_modeline_dir_segment_path(h, dir_pane, dir_seg, pathbuf,
+                                           sizeof(pathbuf)))
+          return host_hover_set(text, text_cap, log_text, log_cap, "open link",
+                                pathbuf);
+        return host_hover_set(text, text_cap, log_text, log_cap, "open link",
+                              NULL);
+      }
+    }
+  }
+  return 0;
 }
 
 void host_cursor_update(Host *h) {

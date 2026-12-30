@@ -4650,6 +4650,88 @@ int host_assist_hit_action(const Host *h, double lx, double ly) {
   return assist_footer_cell_at(h, a, idx, bx) >= 0;
 }
 
+int host_assist_hover_command(const Host *h, double lx, double ly, char *out,
+                              size_t cap) {
+  const HostAssist *a;
+  int s;
+  int bx;
+  int by;
+  int idx;
+  int fr;
+  int cell = -1;
+  int kind = HOST_ASSIST_ACTION_NONE;
+
+  if (out && cap > 0)
+    out[0] = '\0';
+  if (!h || !out || cap == 0 || !host_assist_contains(h, lx, ly))
+    return 0;
+  if (h->line_h <= 0)
+    return 0;
+  a = &h->assist;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(lx * (double)s);
+  by = (int)(ly * (double)s);
+  if (a->footer_rows > 0 && by >= a->footer_y + s) {
+    fr = (by - a->footer_y) / h->line_h;
+    if (fr < 0 || fr >= a->footer_rows || fr >= a->footer_display_n)
+      return 0;
+    idx = a->footer_display[fr];
+    if (idx < 0 || idx >= a->n_lines)
+      return 0;
+    cell = assist_footer_cell_at(h, a, idx, bx);
+    if (cell >= 0)
+      kind = a->cells[cell].action_kind;
+    else
+      return 0;
+  }
+  else if (a->footer_rows > 0 && by >= a->footer_y) {
+    return 0;
+  }
+  else {
+    idx = assist_line_at_y(h, a, by);
+    if (idx < 0 || idx >= a->content_lines || idx >= a->n_lines)
+      return 0;
+    cell = assist_footer_cell_at(h, a, idx, bx);
+    if (cell >= 0)
+      kind = a->cells[cell].action_kind;
+    else if (idx >= a->content_lines && a->lines[idx].primary_cell >= 0)
+      kind = a->cells[a->lines[idx].primary_cell].action_kind;
+    else
+      kind = a->lines[idx].action_kind;
+  }
+  if (kind == HOST_ASSIST_ACTION_NONE)
+    return 0;
+  switch (kind) {
+  case HOST_ASSIST_ACTION_SESSION:
+    snprintf(out, cap, "%s", "switch-to-buf");
+    break;
+  case HOST_ASSIST_ACTION_MAN_SECTION:
+    snprintf(out, cap, "%s", "man goto section");
+    break;
+  case HOST_ASSIST_ACTION_PAGE:
+    snprintf(out, cap, "%s", "select");
+    break;
+  case HOST_ASSIST_ACTION_VC_STATUS:
+    snprintf(out, cap, "%s", "vc status");
+    break;
+  case HOST_ASSIST_ACTION_VC_LOG:
+    snprintf(out, cap, "%s", "vc log");
+    break;
+  case HOST_ASSIST_ACTION_VC_BRANCH:
+    snprintf(out, cap, "%s", "vc info");
+    break;
+  case HOST_ASSIST_ACTION_OPEN_DIR:
+    snprintf(out, cap, "%s", "open link");
+    break;
+  case HOST_ASSIST_ACTION_CODE_SUBAGENTS_FILTER:
+    snprintf(out, cap, "%s", "code subagents filter");
+    break;
+  default:
+    return 0;
+  }
+  return out[0] ? 1 : 0;
+}
+
 void host_assist_pointer_click(Host *h, double lx, double ly) {
   HostAssist *a;
   int s;

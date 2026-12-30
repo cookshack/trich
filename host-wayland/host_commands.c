@@ -1690,6 +1690,26 @@ int host_execute_hit_at(Host *h, double lx, double ly,
 }
 
 
+int host_execute_hover_command(Host *h, double lx, double ly, char *out,
+                               size_t cap) {
+  const HostCommand *list[HOST_COMMAND_PICKER_MAX];
+  int idx = -1;
+  int n;
+
+  if (out && cap > 0)
+    out[0] = '\0';
+  if (!h || !out || cap == 0 || !host_prompt_is_execute_picker(h))
+    return 0;
+  if (!host_execute_hit_at(h, lx, ly, &idx) || idx < 0)
+    return 0;
+  n = host_picker_filter(h, h->host_prompt_text, list,
+                         HOST_COMMAND_PICKER_MAX);
+  if (idx < 0 || idx >= n || !list[idx] || !list[idx]->name)
+    return 0;
+  snprintf(out, cap, "%s", list[idx]->name);
+  return out[0] ? 1 : 0;
+}
+
 int host_entry_is_dir(const ServiceViewEntry *e) {
   return e && e->surface && strcmp(e->surface, "dir") == 0;
 }
@@ -16318,6 +16338,33 @@ int host_context_menu_cursor_hit(const Host *h, double lx, double ly) {
   if (idx < 0)
     return 0;
   return h->context_menu.items[idx].enabled ? 1 : 0;
+}
+
+int host_context_menu_hover_command(const Host *h, double lx, double ly,
+                                    char *out, size_t cap) {
+  const HostContextMenu *m;
+  const HostContextMenuItem *it;
+  int s;
+  int bx;
+  int by;
+  int idx;
+
+  if (out && cap > 0)
+    out[0] = '\0';
+  if (!h || !h->context_menu.active || !out || cap == 0)
+    return 0;
+  m = &h->context_menu;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)floor(lx * (double)s);
+  by = (int)floor(ly * (double)s);
+  idx = host_context_item_hit(m, bx, by);
+  if (idx < 0 || idx >= m->n_items)
+    return 0;
+  it = &m->items[idx];
+  if (!it->enabled)
+    return 0;
+  snprintf(out, cap, "%s", it->cmd[0] ? it->cmd : it->name);
+  return out[0] ? 1 : 0;
 }
 
 static uint64_t host_context_hash_i64(uint64_t ph, long long v) {

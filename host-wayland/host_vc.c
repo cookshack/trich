@@ -4070,6 +4070,72 @@ int host_vc_list_hit_at(Host *h, double lx, double ly) {
   return -1;
 }
 
+int host_vc_hover_command(const Host *h, double lx, double ly, char *out,
+                          size_t cap) {
+  HostVcGeom g;
+  const ServiceVcResult *r;
+  int row;
+  int line;
+  double col;
+
+  if (out && cap > 0)
+    out[0] = '\0';
+  if (!h || !out || cap == 0 || !host_vc_active((Host *)h))
+    return 0;
+  if (!host_vc_pane_geom((Host *)h, lx, ly, &g))
+    return 0;
+  if (g.by < g.content_y0 || g.by >= g.content_bottom)
+    return 0;
+  if (g.total_rows >= 3 && g.page_rows > 0 &&
+      g.by >= g.content_y0 + (g.total_rows - 1) * g.row_h)
+    return 0;
+  row = (g.by - g.content_y0) / g.row_h;
+  if (row < 0 || row >= g.page_rows)
+    return 0;
+  line = h->vc.scroll_top + row;
+  r = &h->vc.result;
+  if (h->vc.have_result && r->ok && host_vc_is_lines_result(r)) {
+    if (line < 0 || line >= r->n_lines)
+      return 0;
+    col = h->cell_w > 0.0
+              ? ((double)g.bx - (double)g.text_x0) / h->cell_w
+              : 999.0;
+    if (strcmp(r->action, "annotate") == 0 && col >= 0.0 && col < 8.0) {
+      snprintf(out, cap, "%s", "show");
+      return 1;
+    }
+    snprintf(out, cap, "%s", "select");
+    return 1;
+  }
+  if (h->vc.have_result && r->ok && strcmp(r->action, "log") == 0) {
+    int commit = -1;
+    int clickable = 0;
+
+    if (r->n_log_lines > 0) {
+      if (line >= 0 && line < r->n_log_lines &&
+          r->log_lines[line].commit >= 0 &&
+          r->log_lines[line].commit < r->n_commits) {
+        commit = r->log_lines[line].commit;
+        clickable = strcmp(r->log_lines[line].kind, "commit-hash") == 0 ||
+                    strcmp(r->log_lines[line].kind, "oneline") == 0;
+      }
+    }
+    else if (line >= 0 && line < r->n_commits) {
+      commit = line;
+      clickable = 1;
+    }
+    if (commit < 0)
+      return 0;
+    snprintf(out, cap, "%s", clickable ? "show" : "select");
+    return 1;
+  }
+  if (host_vc_hunk_at_line((Host *)h, line) >= 0) {
+    snprintf(out, cap, "%s", "select");
+    return 1;
+  }
+  return 0;
+}
+
 int host_vc_pointer_click(Host *h, double lx, double ly,
                                  const char *source) {
   HostVcGeom g;
