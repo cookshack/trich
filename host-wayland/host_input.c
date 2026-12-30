@@ -4181,8 +4181,8 @@ static int host_global_key_apply(Host *h, const char *seq) {
     return 1;
   }
   /* Root service shortcuts (open directory, save-as, pane ops, attention,
-   * buffer/session switching, VC, code interrupt, revert) are global keys on
-   * every surface too. host_service_shortcut cancels an active prompt after
+   * buffer/session switching, VC, revert) are global keys on every surface
+   * too; code interrupt is an unbound command/context-menu action (and `s s`). host_service_shortcut cancels an active prompt after
    * confirming the sequence is one it handles, so prompt-local prefixed keys
    * (C-x u/C-c C-c/...) still fall through to the prompt editor. */
   if (h->svc && host_service_shortcut_handles(seq)) {

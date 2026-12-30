@@ -1825,7 +1825,7 @@ M5 host cockpit (M5-T3, pure service client):
   path; `pane next` remains an unbound A-x/script command), `C-x b`
   Switch to Buffer, Bred `C-x [`/`]` form-feed page backward/forward,
   `C-x h` select-all (`C-x B`/`F` history back/forward), `C-x v` VC prefix
-  (e.g. `C-x v =`/`v`/`L`), `C-x i` interrupt, `C-x C-f` host open-file prompt when focused view is not
+  (e.g. `C-x v =`/`v`/`L`), `C-x C-f` host open-file prompt when focused view is not
   editable, `C-x j` next Code session, `C-x k` close buffer (Trich parity),
   `C-x l` session picker
   overlay (1-based index, exact id/title; Enter select, Escape cancel), `A-g o`/
@@ -2060,7 +2060,9 @@ per-buffer cache from the service view rather than resetting Code buffers to
 `🔁 retry N: <reason>` (cleared by real transcript work/idle) instead of
 permanent `retry attempt N` transcript rows; after a host network change the
 service marks container-backed views stale and shows a hint until the next
-prompt or `C-x i` restarts the container with the current resolver. Tool rows anchor their arrow/handle like
+prompt or `code interrupt` restarts the container with the current resolver
+(`C-x i` is unbound; use context-menu `Interrupt`, `A-x code interrupt`, or
+double-`s` stop). Tool rows anchor their arrow/handle like
 message rows while output rows still scroll horizontally. Agent names show
 Bred's Unicode `⚡` (`Util.iconAgent()`, U+26A1, 1 monospace advance) beside
 the Code modeline agent control, user-message agent/date footer and
@@ -6722,7 +6724,7 @@ special-buffer split/dismiss semantics:
   `C-h` Backspace followed by the next key. Root service shortcuts
   (`C-x d`/`C-x C-d` open directory, `C-x C-w` save-as, `C-x 0`/`C-x 1`/
   `C-x 2`/`C-x 3` pane ops, `C-x b`, `C-x a` (`C-x >` unbound), `C-x j`/
-  `C-x l`/`C-x i`, all `C-x v` VC keys, `C-c A-r` revert) also route
+  `C-x l`, all `C-x v` VC keys, `C-c A-r` revert) also route
   globally from prompts and cancel a non-describe prompt before acting;
   `host_service_shortcut_handles()` keeps unhandled prefixed keys and
   prompt-local editor keys (`C-x u`, `C-x C-r`, `C-x r`, `C-x C-x`, `C-x t`,

@@ -10604,7 +10604,7 @@ int host_service_shortcut_handles(const char *seq) {
     "C-x v S", "C-x v s", "C-x v a", "C-x v b", "C-x v c", "C-x v d",
     "C-x v e", "C-x v g", "C-x v h", "C-x v H", "C-x v R", "C-x v i",
     "C-x v m", "C-x v o", "C-x v r", "C-x v u", "C-x v w", "C-x v n",
-    "C-x v p", "C-x v q", "C-x i", "C-x C-f"
+    "C-x v p", "C-x v q", "C-x C-f"
   };
   size_t i;
 
@@ -10839,8 +10839,6 @@ int host_service_shortcut(Host *h, const char *seq) {
     (void)host_execute_named(h, "vc close", "key", "run");
     return 1;
   }
-  if (strcmp(seq, "C-x i") == 0)
-    return host_service_code_interrupt_action(h);
   if (strcmp(seq, "C-x C-f") == 0) {
     /* Service mode owns file opening in the host transient prompt for every
        focused surface (editable/Code/Dir); never fall through to the core
@@ -18140,7 +18138,7 @@ static const HostCommand host_commands[] = {
     host_cmd_cuts, NULL, HOST_SURF_ALL },
   { "count region", "Count lines, words, and characters in region", "A-=",
     HOST_CTX_SERVICE, host_cmd_edit, "count region", HOST_SURF_EDITABLE },
-  { "code interrupt", "Interrupt focused Code session", "C-x i",
+  { "code interrupt", "Interrupt focused Code session", "",
     HOST_CTX_SERVICE, host_cmd_code_interrupt, NULL, HOST_SURF_CODE },
   { "code main tab", "Switch between a Code lane and its main session", "m",
     HOST_CTX_SERVICE, host_cmd_code_key, "m", HOST_SURF_CODE },

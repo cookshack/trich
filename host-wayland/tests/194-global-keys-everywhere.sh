@@ -999,8 +999,19 @@ must "$H_OUT" '^info window_request .* op=attention .*"action":"next"' "Code pro
 cp_shortcut vc-status "C-x v v" C-x v v
 must "$H_OUT" '^info host_command kind=execute command="vc status" source=key context=service ' "Code prompt C-x v v VC status"
 
-cp_shortcut interrupt "C-x i" C-x i
-must "$H_OUT" '^info window_request .* op=code-interrupt .*"session":"ses_main"' "Code prompt C-x i code interrupt"
+cat >"$GK_ROOT/cp-svc-cxi.txt" <<'EOF'
+focus ses_main
+key Enter
+text abc
+key C-x i
+key Escape
+key C-x
+key C-c
+EOF
+run_host "cp-svc-cxi" "$GK_ROOT/cp-svc-cxi.txt"
+must "$H_OUT" '^info host_prompt active=1 kind=code-prompt .*event=cancel$' "Code prompt removed C-x i cancels prompt"
+must_not "$H_OUT" 'op=code-interrupt' "Code prompt removed C-x i must not interrupt"
+count_is "$H_OUT" '^info host_exit reason=key seq="C-x C-c"$' 1 "Code prompt removed C-x i exit"
 
 cp_shortcut revert "C-c A-r" C-c A-r
 must "$H_OUT" '^info host_revert_action action=open source=key ok=0 reason=not_editable$' "Code prompt C-c A-r revert from Code"

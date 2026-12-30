@@ -3,6 +3,24 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Remove C-x i interrupt shortcut (2026-12-30)
+
+- Owner direction: remove the default `C-x i` shortcut for immediate Code
+  interrupt after comparing it with Bred's `s s` double-press stop. `C-x i` is
+  now unbound; `code interrupt` remains an unbound command (context-menu
+  `Interrupt`, `A-x`/command palette/profile binding) and `s`/`s s` keeps
+  skip-question-or-stop with the 5s confirmation.
+- Window-host/documentation only: removed `C-x i` from
+  `host_service_shortcut_handles()`/`host_service_shortcut()` and the
+  `code interrupt` registry key (`""`); stale-container hint now says
+  `(interrupt to restart now)` instead of naming the removed key. No service,
+  protocol, restore, or canonical state changes.
+- Coverage updated: `050-m5.sh` exercises `code interrupt` via `command run`,
+  `194-global-keys-everywhere.sh` asserts prompt `C-x i` sends no
+  `code-interrupt` request, `218-describe-bindings.sh` asserts Code bindings
+  omit `C-x i`, and `code_retry_net_test.go` asserts the updated net-stale
+  hint has no `C-x i`.
+
 ## Attention next moves to A-g n (2026-12-30)
 
 - Owner direction: move the Attention Next keybinding from `C-x n` to

@@ -142,8 +142,10 @@ func TestNetworkChangeMarksContainersStaleAndPersistsFingerprint(t *testing.T) {
 	}
 	_, lines := buildExternalRows(ext)
 	joined := strings.Join(lines, "\n")
-	if !strings.Contains(joined, "Network changed") || !strings.Contains(joined, "C-x i") {
-		t.Fatalf("net-stale hint missing: %q", joined)
+	if !strings.Contains(joined, "Network changed") ||
+		!strings.Contains(joined, "interrupt to restart now") ||
+		strings.Contains(joined, "C-x i") {
+		t.Fatalf("net-stale hint mismatch: %q", joined)
 	}
 	if got, ok := svc.loadNetworkFingerprint(); !ok || !fingerprintsEqual(got, []string{"wlan0:192.168.1.20"}) {
 		t.Fatalf("persisted fingerprint = %v ok=%v", got, ok)

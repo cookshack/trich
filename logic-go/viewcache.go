@@ -1718,7 +1718,7 @@ func renderExternalTailRows(ext *externalViewState, partsHaveRows bool) []viewRo
 	}
 	if ext.NetStale {
 		addLine("net-stale", "note",
-			"Network changed — restarting this Code container on the next prompt (C-x i to interrupt)", nil)
+			"Network changed — restarting this Code container on the next prompt (interrupt to restart now)", nil)
 	}
 	statusText := "Status: " + ext.Status
 	if ext.RetryAttempt > 0 || ext.RetryMessage != "" {

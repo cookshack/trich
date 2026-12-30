@@ -107,7 +107,7 @@ key Enter
 command run code steer
 text tighten
 key Enter
-key C-x i
+command run code interrupt
 key C-x 2
 key C-x 3
 key C-o
@@ -241,7 +241,7 @@ grep -q 'window_request .*op=code-steer .*"session":"ses_main","text":"tighten"'
   exit 1
 }
 grep -q 'window_request .*op=code-interrupt .*"session":"ses_main"' "$M5_DIR/m5a.out" || {
-  echo "test: M5 C-x i code-interrupt request missing" >&2
+  echo "test: M5 code interrupt request missing" >&2
   exit 1
 }
 grep -q 'window_request .*op=pane .*"action":"split","orientation":"horizontal"' "$M5_DIR/m5a.out" || {

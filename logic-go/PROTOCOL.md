@@ -1288,7 +1288,7 @@ objects live in `layout` and `domain`:
 - Host network identity is watched by the service (2s poll, non-container
   interfaces, persisted under the runtime dir). A changed fingerprint marks
   container-backed Code views `external.net_stale:true` and renders a
-  `Network changed ... (C-x i to interrupt)` note. A stale container's next
+  `Network changed ... (interrupt to restart now)` note. A stale container's next
   `code-prompt`/`code-steer` (or `code-interrupt`) stops/removes it and starts a
   fresh container from the saved supervisor spec (data/session store preserved),
   queues the prompt, reattaches, and clears `net_stale`.
