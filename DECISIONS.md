@@ -1207,12 +1207,13 @@ Short transcripts still float the prompt directly under the content.
 
 ## Code Sessions first-column state glyphs (2026-12-30)
 
-- The Code Sessions browser shows one state glyph in the first column before
-  the ID: `?` question, `⚑` permission, `!` error, `x` tool error, `◌`
-  running, `✔` finished turn, `▪` stopped, blank for idle/closed history;
-  permission/question outrank error/tool-error/running. The current active
-  session's old `*` row marker is replaced by bold accent styling (`+`, `-`,
-  `~` markers remain), selected-row background unchanged.
+- The Code Sessions browser shows one leading glyph per row before the ID:
+  `?` question, `⚑` permission, `!` error, `x` tool error, `◌` running, `✔`
+  finished turn, `▪` stopped; permission/question outrank
+  error/tool-error/running. Live state glyphs replace the old `+` marker (`+`
+  remains only for another open idle session); closed history keeps `-`/`~`
+  (`~` itself is running). The current active session's old `*` row marker is
+  replaced by bold accent styling, selected-row background unchanged.
 - `externalViewState.LastTurn` persists the last completed turn outcome
   (`ok`/`stopped`) through restore and after focus/read (the transient `ready`
   attention still clears on focus as before). It is set on successful

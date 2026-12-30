@@ -7596,15 +7596,17 @@ history, `t` toggles subagents/subsessions), with a fixed header row and aligned
 **ID / FIRST MESSAGE / LATEST MESSAGE** columns (the session title column is
 omitted because it duplicates the first message; rows without a first message
 fall back to the title) (no pipe/arrow separators, duplicate first/latest
-collapsed, syntax accent for agent/match highlight). The first column adds a
-single-cell state glyph before the ID: `?` waiting on a question, `⚑` pending
-permission, `!` error, `x` stopped tool error, `◌` running, `✔` finished turn
-(persists after the session is read/opened until the next turn starts or fails),
-`▪` stopped/interrupted, and blank for idle/closed history; pending requests
-outrank error/running. Row markers stay `+` (another open session), `-` (dim
-closed idle history) and `~` (closed session running in its live buffer
-container); the current active session has no `*` marker and is shown with bold
-accent text instead, with selected-row background unchanged. Status/select logs
+collapsed, syntax accent for agent/match highlight). The first column shows one
+leading glyph per row before the ID. On live rows a state glyph replaces `+`:
+`?` waiting on a question, `⚑` pending permission, `!` error, `x` stopped tool
+error, `◌` running, `✔` finished turn (persists after the session is
+read/opened until the next turn starts or fails), `▪` stopped/interrupted;
+`+` remains only for another open idle session, blank/idle shows no state
+glyph. Closed history keeps `-` (dim closed idle) and `~` (closed session
+running in its live buffer container, which is itself the running mark).
+Pending requests outrank error/running. The current active session has no `*`
+or `+` marker and is shown with bold accent text instead, with its state glyph
+if any; selected-row background is unchanged. Status/select logs
 include `state=<state>`, and search also matches the state name (so `running`,
 `done`, `question`, `permission`, `error`, `tool-error`, `stopped` filter the
 list). `s`/`/` search prompt filters

@@ -13836,7 +13836,6 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
   double last_x;
   double right_x;
   int row;
-  double glyph_x;
 
   if (!h || !p || !b)
     return;
@@ -13865,7 +13864,6 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
   if (msg_w > 64)
     msg_w = 64;
   id_x = pad_x + 2.0 * cell_w;
-  glyph_x = pad_x + cell_w;
   first_x = id_x + (double)(id_w + 2) * cell_w;
   last_x = first_x + (double)(msg_w + 2) * cell_w;
   body_rows = content_rows > 1 ? content_rows - 1 : 0;
@@ -13931,8 +13929,18 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
                                                         : pal->text_primary);
     id_base = selected ? pal->text_emph
               : (current ? pal->syntax[SYN_KEYWORD] : pal->text_dim);
-    /* The current session is bold/accent instead of the old `*` marker. */
-    if (rows[idx].closed && rows[idx].running)
+    /* One leading glyph per row: a live session's state replaces `+` (which
+     * remains only for an idle open session); closed history keeps `-`/`~`,
+     * with `~` itself meaning running. Current stays bold/accent, no marker. */
+    glyph = rows[idx].closed ? "" : host_code_sessions_state_glyph(rows[idx].state);
+    if (glyph[0])
+      host_code_sessions_draw_text(h, b, glyph, strlen(glyph), pad_x,
+                                   baseline, pad_x, row_y, id_x,
+                                   row_y + h->line_h,
+                                   host_code_sessions_state_color(
+                                       pal, rows[idx].state),
+                                   row_bold);
+    else if (rows[idx].closed && rows[idx].running)
       host_code_sessions_draw_text(h, b, "~", 1, pad_x, baseline, pad_x,
                                    content_y0 + h->line_h, id_x,
                                    content_bottom, pal->syntax[SYN_KEYWORD],
@@ -13946,14 +13954,6 @@ void host_code_sessions_draw_pane(Host *h, ShmBuffer *b,
                                    content_y0 + h->line_h, id_x,
                                    content_bottom, pal->syntax[SYN_STRING],
                                    0);
-    glyph = host_code_sessions_state_glyph(rows[idx].state);
-    if (glyph[0])
-      host_code_sessions_draw_text(h, b, glyph, strlen(glyph), glyph_x,
-                                   baseline, glyph_x, row_y, id_x,
-                                   row_y + h->line_h,
-                                   host_code_sessions_state_color(
-                                       pal, rows[idx].state),
-                                   row_bold);
     host_code_sessions_draw_cell(h, b, sid, id_x, (double)id_w * cell_w,
                                  baseline, row_y, row_y + h->line_h, id_base,
                                  pal->syntax[SYN_KEYWORD],
