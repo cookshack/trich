@@ -154,8 +154,18 @@ code-sessions status
 key d
 key Escape
 code-sessions status
+key n
+key Escape
+key C-x k
+code-sessions status
 key Enter
 assist status
+code-sessions open
+key n
+text New From Browser
+key Enter
+code-sessions open
+code-sessions status
 SCRIPT
 set +e
 TRICH_SECRET_TOKEN="$S_TOKEN_VALUE" XDG_RUNTIME_DIR="$RUNTIME" \
@@ -196,6 +206,23 @@ if (!lines.some(l => /host_prompt_dialog_action .*kind=code-sessions-delete .*ac
   fail('delete prompt Escape cancel missing')
 if (!lines.some(l => /^info code_sessions_action action=open id="ses_main" result=switched ok=1 no_mutation=0 source=key$/.test(l)))
   fail('key Enter open missing')
+const news = lines.filter(l => l.startsWith('info code_sessions_new ')).map(fields)
+if (news.length < 2 ||
+    !news.every(n => n.ok === '1' && /\/code-sessions\/work$/.test(n.dir) && n.source === 'key'))
+  fail('key n new-session log missing/wrong dir: ' + JSON.stringify(news))
+if (!lines.some(l => /^info code_new action=open source=key /.test(l)))
+  fail('key n did not open code-new draft')
+if (!lines.some(l => /^info code_new action=cancel_noop .*focus=title/.test(l)))
+  fail('Escape on code-new draft was not cancel_noop')
+if (!lines.some(l => /op=close-buffer .*"view":"view-[0-9]+"/.test(l)))
+  fail('C-x k did not close code-new draft')
+if (!lines.some(l => /"action":"create","title":"New From Browser","agent":"planner"/.test(l)))
+  fail('key n submit did not create titled session: ' + JSON.stringify(lines.filter(l => /code-session /.test(l))))
+if (!lines.some(l => /host_prompt_result kind=code-new action=submit .*response_ok=1/.test(l)))
+  fail('key n submit result missing')
+if (states[states.length - 1].active !== '1' ||
+    Number(states[states.length - 1].total) !== Number(states[0].total) + 1)
+  fail('new session not in Code Sessions dir list: ' + JSON.stringify(states))
 console.log('  Code Sessions browser real key/prompt flow PASS')
 NODE
 

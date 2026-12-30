@@ -13657,7 +13657,7 @@ int host_code_sessions_key(Host *h, const char *seq) {
     return 1;
   }
   if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
-      strcmp(seq, "j") == 0 || strcmp(seq, "n") == 0) {
+      strcmp(seq, "j") == 0) {
     host_code_sessions_move(h, 1, "next", "key");
     return 1;
   }
@@ -13698,6 +13698,20 @@ int host_code_sessions_key(Host *h, const char *seq) {
   }
   if (strcmp(seq, "d") == 0 || strcmp(seq, "x") == 0) {
     host_code_sessions_delete_prompt(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "n") == 0) {
+    char dir[1024];
+    const ServiceViewEntry *ce =
+        host_special_builtin_entry(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
+    int ok;
+
+    dir[0] = '\0';
+    if (ce && host_entry_current_dir(h, ce, dir, sizeof(dir)) == 0)
+      dir[0] = '\0';
+    ok = host_open_code_new_prompt(h, "key", "");
+    printf("info code_sessions_new ok=%d dir=\"%s\" source=key\n", ok, dir);
+    fflush(stdout);
     return 1;
   }
   host_key_empty(h, seq, "key");

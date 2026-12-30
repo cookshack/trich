@@ -7635,7 +7635,10 @@ refresh, `Enter`/click open/focus (live rows switch focus; closed rows send
 `code-session action:"attach"` and show pending/reattached state while the
 container restarts), `d`/`x` delete with y/n confirmation (service
 `code-session action:"delete"`; closed history rows follow ensure→delete→stop),
-and `q` bury plus `Space`/`Backspace`/Page/C-v/A-v page scrolling. `code-sessions` script hooks (`open/status/refresh/toggle/
+`n` starts a new Code Session draft for the browser's directory (the same
+`code-new` prompt as Code-buffer `n`; `j`/`Down`/`C-n` select next and
+`k`/`p`/`Up`/`C-p` select previous), and `q` bury plus
+`Space`/`Backspace`/Page/C-v/A-v page scrolling. `code-sessions` script hooks (`open/status/refresh/toggle/
 toggle-closed/filter/select/next/prev/page-down/page-up/activate/prompt-search/prompt-delete/
 delete/close/bury`) provide deterministic headless coverage in
 `tests/225-code-sessions.sh`, `tests/245-code-sessions-history.sh`,

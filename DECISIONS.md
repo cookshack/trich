@@ -1038,7 +1038,7 @@ Short transcripts still float the prompt directly under the content.
 
 - `code-sessions` is a ByDir builtin keyed by the normalized current directory of the buffer the command is run in (`dir` override accepted by service; title/modeline `Code Sessions: <dir>`, `builtin.dir` + `current_dir`). Same directory focuses/reuses the existing view; another directory creates a new Code Sessions buffer; close/restore preserve per-dir identity.
 - The browser (and `code-session list dir:`) shows only sessions whose `domain.sessions.work` matches that directory; rows now carry bounded `work` paths (live external buffer work or catalog/store session directory).
-- Code Sessions has the usual view keys `q` bury and `Space` page-down (plus script `page-down`/`page-up`).
+- Code Sessions has the usual view keys `q` bury and `Space` page-down (plus script `page-down`/`page-up`/`next`/`prev`). `n` opens the `code-new` draft inherited at the browser's directory (starting a new Code session there on submit); next is `j`/`Down`/`C-n`, previous `k`/`p`/`Up`/`C-p`.
 
 ## Closed history rows inside a live Code buffer (2026-12-29)
 

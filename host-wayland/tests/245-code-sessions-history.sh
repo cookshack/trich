@@ -105,6 +105,15 @@ code-sessions select 0
 open-dir sub
 code-sessions open
 code-sessions status
+key n
+key Escape
+key C-x k
+code-sessions status
+key n
+text Sub New Session
+key Enter
+code-sessions open
+code-sessions status
 open-dir ..
 code-sessions open
 code-sessions status
@@ -162,13 +171,30 @@ if (!afterHide.includes('1') || !afterHide.includes('2'))
 if (!lines.some(l => /surface=code-sessions/.test(l)))
   fail('builtin code-sessions view missing')
 const csOpen = lines.filter(l => l.startsWith('info code_sessions_open ')).map(fields)
-if (csOpen.length < 3 ||
+if (csOpen.length < 4 ||
     csOpen[0].view === csOpen[1].view ||
     !String(csOpen[0].dir).endsWith('/code-sessions-history/work') ||
     !String(csOpen[1].dir).endsWith('/code-sessions-history/work/sub') ||
     csOpen[1].reused !== '0' ||
-    csOpen[2].view !== csOpen[0].view || csOpen[2].reused !== '1')
+    csOpen[2].view !== csOpen[1].view || csOpen[2].reused !== '1' ||
+    csOpen[3].view !== csOpen[0].view || csOpen[3].reused !== '1')
   fail('per-dir sessions open/dir/reuse mismatch: ' + JSON.stringify(csOpen))
+const news = lines.filter(l => l.startsWith('info code_sessions_new ')).map(fields)
+if (news.length < 2 ||
+    !news.every(n => n.ok === '1' && n.source === 'key' &&
+        /\/code-sessions-history\/work\/sub$/.test(n.dir)))
+  fail('key n new-session log missing/wrong sub dir: ' + JSON.stringify(news))
+if (!lines.some(l => /^info code_new action=open source=key /.test(l)))
+  fail('key n did not open code-new draft')
+if (!lines.some(l => /^info code_new action=cancel_noop .*focus=title/.test(l)))
+  fail('Escape on code-new draft was not cancel_noop')
+if (!lines.some(l => /"action":"create","title":"Sub New Session","agent":"planner"/.test(l)))
+  fail('key n submit did not create titled session')
+if (!states.some(s => s.active === '1' && s.total === '1' && s.count === '1' &&
+    /^ses_created_/.test(s.selected)))
+  fail('new session not listed in sub Code Sessions view: ' + JSON.stringify(states))
+if (states[states.length - 1].active !== '1' || states[states.length - 1].total !== '2')
+  fail('sub session leaked into root Code Sessions view: ' + JSON.stringify(states.slice(-3)))
 const pageDowns = lines.filter(l => /^info code_sessions_select .* action=page-down source=key$/.test(l))
 if (pageDowns.length < 2)
   fail('script/physical Space page-down missing: ' + JSON.stringify(lines.filter(l => /code_sessions_select/.test(l))))

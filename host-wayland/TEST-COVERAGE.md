@@ -594,8 +594,10 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   aligned ID/TITLE/FIRST MESSAGE/LATEST MESSAGE columns with header,
   selected/current/agent/match highlighting, duplicate preview collapse,
   message-text filter, open/focus selected session, delete with y/n
-  confirmation through service `code-session delete`, status/refresh logs,
-  PPM, token non-leak.
+  confirmation through service `code-session delete`, key `n` starting a
+  `code-new` draft in the browser directory (submit creates there; Escape
+  cancel-noop and C-x k closes the draft) while `j`/`Down`/`C-n` keep next,
+  status/refresh logs, PPM, token non-leak.
 
 - `tests/260-code-sessions-status.sh` — Code Sessions first-column state glyphs
   (`?` question, `⚑` permission, `!` error, `x` tool error, `◌` running, `✔`
