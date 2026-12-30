@@ -12324,6 +12324,22 @@ int host_attention_pointer_click(Host *h, double lx, double ly) {
   return 1;
 }
 
+static const char *host_attention_kind_icon(const char *kind) {
+  if (!kind || !kind[0])
+    return "";
+  if (strcmp(kind, "permission") == 0)
+    return "\xE2\x97\x86"; /* ◆ */
+  if (strcmp(kind, "question") == 0)
+    return "?";
+  if (strcmp(kind, "tool-error") == 0)
+    return "\xE2\x9C\x98"; /* ✘ */
+  if (strcmp(kind, "error") == 0)
+    return "!";
+  if (strcmp(kind, "ready") == 0)
+    return "\xE2\x97\x8F"; /* ● */
+  return kind;
+}
+
 void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                               int x0, int y0, int x1, int y1,
                               int content_y0, int content_rows,
@@ -12391,7 +12407,7 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
       size_t pi;
 
       if (kind[0])
-        parts[nparts++] = kind;
+        parts[nparts++] = host_attention_kind_icon(kind);
       if (title[0])
         parts[nparts++] = title;
       if (message[0] && strcmp(message, title) != 0)
