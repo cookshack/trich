@@ -544,13 +544,17 @@ Notes:
   `top sort comm`, `top filter` (opens the existing host prompt empty; on
   accept it sends `processes action:"filter", value:<text>`; empty submit
   clears the filter, cancel is a no-op),
-  `top clear filter`, `top refresh`, `top toggle attribution`, `top toggle
+  `top clear filter`, `top refresh` (processes-scoped keys `g` and `Space`,
+  read-only refresh preserving selection/filter/sort/scroll; `Page_Down`/`C-v`
+  still page down), `top toggle attribution`, `top toggle
   command`, `top toggle cpu lines`, `top toggle mem lines`, and `top close`.
   They are available only while a `processes` view is focused; `top` itself is
   global in every profile. No new default global binding is added: `top toggle
   attribution` is processes-scoped and bound to `T` (window-only PROFILE/CTX/
   KIND/REF visibility default hidden; never persisted/service state), `top
   toggle command` to `c`, `top toggle cpu lines` to `1`,
+  `top refresh` to `g` (with processes-scoped `Space` refresh key and
+  describe-key alias; both read-only, state-preserving),
   `top toggle mem lines` to `m`, and uppercase `M`/`P` direct sort keys map to
   `top sort mem`/`top sort cpu` (describe-key aliases, always descending)
   on the processes surface only (ordinary Dir/editor keys and Dir `m`/`M`

@@ -377,7 +377,9 @@ no new dependencies.
 - `tests/160-display-buffer-keys.sh` — focused todo 125 uniform display/view
   ("div") buffer loose standard: `q` bury and the usual line/page/Home/End
   scroll keys across top (main table below procps header, bounded top/bottom,
-  cursor/filter/sort preserved, safe `host_processes_scroll` logs), Dir,
+  cursor/filter/sort preserved, safe `host_processes_scroll` logs; top maps
+  `Space` and `g` to `top refresh` and pages with `PageDown`, describe-key
+  updated), Dir,
   Code (`Space`/`Backspace` page scroll, `describe-key` mapping), Markdown,
   VC, Man, shell output, Samples, Options, Buffers, Describe Buffer, About,
   Describe Command, Messages and Test Buf; top single-buffer `q` no-op,
@@ -1033,8 +1035,12 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   Dir retains its intentional half-page viewport-only `Space`/`Backspace`
   (`host_dir_page ... mode=half`, no Dir cursor move) while `C-v`/`A-v`/Page
   keys keep the Dir point/page behavior; list views (Options, Buffers, Docker
-  Containers) move selection by line/page; top detail/log overlays keep local
-  `q` close; shell/compile output views remain editable transient buffers.
+  Containers) move selection by line/page; top main table maps `Space` and `g`
+  to `top refresh` (`processes action:"refresh"`, read-only preserving
+  cursor/filter/sort/selection/scroll/tree/attribution) while
+  `Page_Down`/`PageDown`/`C-v` page down and `Backspace`/`Page_Up`/`PageUp`/
+  `A-v` page up; top detail/log overlays keep local `Space` scroll and `q`
+  close; shell/compile output views remain editable transient buffers.
   The shared `host_display_page_key_dir()` helper recognizes display page keys
   only after editable/prompt/overlay dispatch, so editable buffers and prompts
   keep Space/Backspace as text-edit keys, y/n confirmations and overlays keep
@@ -1055,9 +1061,10 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   VC/Man/Options/Buffers/Describe/About/Describe Command/Messages/Docker/
   Describe Key/ASCII keep their existing page-size conventions and structured
   `*_scroll`/`*_select` logs. Public `describe-key` resolves `q` -> `bury`,
-  `Space` -> `scroll down` and `Backspace` -> `scroll up` on display surfaces
-  (Dir/output keep their surface-specific scroll commands), and the global
-  page-scroll/describe-key docs list these aliases. Display views are never
+  `Backspace` -> `scroll up` on display surfaces, `Space` -> `scroll down`
+  elsewhere (`Space` -> `top refresh` on the top main table), and keeps
+  Dir/output surface-specific scroll commands; the global page-scroll/
+  describe-key docs list these aliases. Display views are never
   made editable and route no display key/typing into the Go editable core;
   when adding a new display/view surface, implement this `q`/scroll contract,
   extend `tests/160-display-buffer-keys.sh` (or its focused surface test), and
@@ -2703,7 +2710,8 @@ Commands:
   `set global code model` (global default pickers), and
   `toggle global code thinking`.
 - Focused processes/top: `top filter` (`/` opens an empty filter prompt; Enter with empty input clears the filter), `top clear filter`, `top next`,
-  `top previous`, `top refresh`, `top close`, `top sort cpu` (`s p`), `top
+  `top previous`, `top refresh` (`g` and `Space` on the main table; both
+  read-only and state-preserving), `top close`, `top sort cpu` (`s p`), `top
   sort mem` (`s m`), `top toggle attribution` (`T`), `top toggle cpu lines`
   (`1`), `top toggle mem lines` (`m`), `top toggle tree` (`t`), `top toggle
   command` (`c`), and `top sort
@@ -7974,7 +7982,10 @@ registry/describe-key) opens the existing prompt infrastructure (kind
 `top-filter`, empty rather than prefilled with the current filter, Enter
 submits `processes action:"filter"` (empty clears the filter), Escape/C-g
 cancels; prompt text is redacted in logs) and `top clear filter`, `top next/previous`, `top sort
-cpu|mem|pid|comm`, `top refresh`, `top toggle attribution` (key `T`), `top
+cpu|mem|pid|comm`, `top refresh` (key `g`; `Space` also refreshes on the focused
+main table and describe-key reports it as `top refresh`; both send the
+read-only refresh preserving selection/filter/sort/scroll and never page
+down—use `Page_Down`/`C-v` for page down), `top toggle attribution` (key `T`), `top
 toggle command` (key `c`), `top toggle cpu lines` (key `1`), `top toggle mem
 lines` (key `m`), `top toggle tree` (key `t`), `top close`
 are surface-scoped registry commands available only on the `processes`

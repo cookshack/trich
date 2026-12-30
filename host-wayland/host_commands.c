@@ -2546,6 +2546,8 @@ static const HostCommand *host_describe_find_command(const Host *h,
       alias = "top sort mem";
     else if (strcmp(surface, "processes") == 0 && strcmp(key, "P") == 0)
       alias = "top sort cpu";
+    else if (strcmp(surface, "processes") == 0 && strcmp(key, "Space") == 0)
+      alias = "top refresh";
     else if (strcmp(key, "C-x C-d") == 0)
       alias = "open directory";
     else if (strcmp(key, "M-/") == 0)
@@ -2572,7 +2574,6 @@ static const HostCommand *host_describe_find_command(const Host *h,
       alias = "scroll down";
     else if (strcmp(key, "Space") == 0 &&
              (strcmp(surface, "code") == 0 ||
-              strcmp(surface, "processes") == 0 ||
               strcmp(surface, "markdown") == 0 ||
               strcmp(surface, "compare") == 0 ||
               strcmp(surface, "docker") == 0 ||
@@ -3156,7 +3157,8 @@ static void host_bindings_add_local(Host *h, const char *surface,
       { "C-p", "top previous", "Move process table cursor up" },
       { "k", "top previous", "Move process table cursor up" },
       { "p", "top previous", "Move process table cursor up" },
-      { "Space", "scroll down", "Scroll process table down one page" },
+      { "g", "top refresh", "Refresh the process table now" },
+      { "Space", "top refresh", "Refresh the process table now" },
       { "Page_Down", "scroll down", "Scroll process table down one page" },
       { "PageDown", "scroll down", "Scroll process table down one page" },
       { "C-v", "scroll down", "Scroll process table down one page" },
@@ -17436,7 +17438,7 @@ static const HostCommand host_commands[] = {
     host_cmd_top_move, "next", HOST_SURF_PROCESSES },
   { "top previous", "Move process table cursor up", "", HOST_CTX_SERVICE,
     host_cmd_top_move, "previous", HOST_SURF_PROCESSES },
-  { "top refresh", "Refresh the process table now", "", HOST_CTX_SERVICE,
+  { "top refresh", "Refresh the process table now", "g", HOST_CTX_SERVICE,
     host_cmd_top_refresh, NULL, HOST_SURF_PROCESSES },
   { "top sort comm", "Sort process table by command", "", HOST_CTX_SERVICE,
     host_cmd_top_sort, "comm", HOST_SURF_PROCESSES },

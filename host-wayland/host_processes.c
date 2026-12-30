@@ -1920,6 +1920,13 @@ int host_processes_key(Host *h, const ServiceViewEntry *e, const char *tok,
     (void)host_service_bury_action(h, src);
     return 1;
   }
+  if (strcmp(tok, "g") == 0 || strcmp(tok, "Space") == 0 ||
+      strcmp(tok, " ") == 0) {
+    /* Top table refresh keys: both g and Space trigger the same read-only
+     * processes refresh as `top refresh`; PageDown/C-v still page down. */
+    (void)host_processes_refresh(h, src);
+    return 1;
+  }
   {
     int dir = host_display_page_key_dir(tok);
 

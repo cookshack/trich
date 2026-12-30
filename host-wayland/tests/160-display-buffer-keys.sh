@@ -5,7 +5,7 @@ set -eu
 . "$(dirname "$0")/lib.sh"
 
 # 160. Todo 125 uniform display/view-buffer loose standard: q bury, Space page
-# down, Backspace page up across top (main table, header geometry, boundaries,
+# down (except top main table where g/Space refresh), Backspace page up across top (main table, header geometry, boundaries,
 # cursor/filter/sort preserved), Dir, Markdown, VC, Man, output, Samples,
 # Options, Buffers, Describe Buffer, About, Describe Command, Messages; plus
 # editable/prompt/y-n/overlay non-interference, PPM dark/light, and safe logs.
@@ -196,12 +196,14 @@ key End
 key Home
 key Down
 key Up
+key g
 key Space
+key PageDown
 key Backspace
 SCRIPT
 i=1
 while [ "$i" -le 14 ]; do
-  printf 'key Space\n' >>"$D_DIR/main.txt"
+  printf 'key PageDown\n' >>"$D_DIR/main.txt"
   i=$((i + 1))
 done
 i=1
@@ -210,7 +212,7 @@ while [ "$i" -le 14 ]; do
   i=$((i + 1))
 done
 cat >>"$D_DIR/main.txt" <<'SCRIPT'
-key Space
+key PageDown
 key Backspace
 top-detail
 key q
@@ -354,6 +356,8 @@ describe-key open
 describe-key key q
 describe-key open
 describe-key key Space
+describe-key open
+describe-key key g
 describe-key open
 describe-key key Backspace
 describe-key close
@@ -534,7 +538,8 @@ function none(lines, re, desc) {
     fail(desc + ' unexpected ' + re)
 }
 
-// Every display surface has q bury, Space page down, Backspace page up.
+// Every display surface has q bury and Backspace page up; Space pages down
+// except on the top main table where g/Space refresh and PageDown pages.
 has(mainLines, /^info host_bury action=bury source=key ok=1 result=ok /, 'q bury host_bury')
 has(mainLines, /^info host_dir_page action=down source=key seq=Space page=\d+ mode=half$/, 'Dir Space page down')
 has(mainLines, /^info host_dir_page action=up source=key seq=Backspace page=\d+ mode=half$/, 'Dir Backspace page up')
@@ -568,7 +573,8 @@ has(codeLines, /^info host_scroll action=up source=key seq=Backspace page=\d+$/,
 has(codeLines, /^info describe_key key="Space" command="scroll down" .* mode=code found=1$/, 'describe-key Code Space page down')
 has(codeLines, /^info describe_key key="Backspace" command="scroll up" .* mode=code found=1$/, 'describe-key Code Backspace page up')
 has(smallLines, /^info describe_key key="q" command="bury" .* mode=processes found=1$/, 'describe-key top q bury')
-has(smallLines, /^info describe_key key="Space" command="scroll down" .* mode=processes found=1$/, 'describe-key top Space page down')
+has(smallLines, /^info describe_key key="Space" command="top refresh" desc="Refresh the process table now" context="service" mode=processes found=1$/, 'describe-key top Space refresh')
+has(smallLines, /^info describe_key key="g" command="top refresh" desc="Refresh the process table now" context="service" mode=processes found=1$/, 'describe-key top g refresh')
 has(smallLines, /^info describe_key key="Backspace" command="scroll up" .* mode=processes found=1$/, 'describe-key top Backspace page up')
 has(smallLines, /^info describe_command_scroll action=scroll delta=\d+ .* moved=1 source=key$/, 'Describe Command Space page down')
 has(smallLines, /^info describe_command_scroll action=scroll delta=-\d+ .* moved=1 source=key$/, 'Describe Command Backspace page up')
@@ -584,17 +590,21 @@ check(procScrolls.some(l => /^info host_processes_scroll action=line-down source
   'top Down line scroll missing')
 check(procScrolls.some(l => /^info host_processes_scroll action=line-up source=key seq=Up kind=processes .*moved=1 /.test(l)),
   'top Up line scroll missing')
-check(procScrolls.some(l => /^info host_processes_scroll action=down source=key seq=Space kind=processes .*moved=1 /.test(l)),
-  'top Space move down missing')
+check(procScrolls.some(l => /^info host_processes_scroll action=down source=key seq=PageDown kind=processes .*moved=1 /.test(l)),
+  'top PageDown move down missing')
 check(procScrolls.some(l => /^info host_processes_scroll action=up source=key seq=Backspace kind=processes .*moved=1 /.test(l)),
   'top Backspace move up missing')
+check(!mainLines.some(l => /^info host_processes_scroll .* seq=Space /.test(l)),
+  'top Space must refresh, not page scroll')
+check(mainLines.some(l => /^info host_processes action=refresh source=key ok=1 response_ok=1 /.test(l)),
+  'top key refresh action missing')
 // No tab bar (todo 157) and no top pane modeline: full pane height gives
 // host table_rows (14); bottom paging clamps at wire row_start max 66 and
 // reports clamped=1.
 check(procScrolls.some(l => /^info host_processes_scroll action=down .* new_start=66 moved=1 clamped=1 /.test(l)),
-  'top Space bottom clamp missing')
+  'top PageDown bottom clamp missing')
 check(!procScrolls.some(l => /^info host_processes_scroll action=down .* new_start=(?:67|[7-9][0-9]+) /.test(l)),
-  'top Space moved past bottom max')
+  'top PageDown moved past bottom max')
 check(procScrolls.some(l => /^info host_processes_scroll action=up .* moved=0 clamped=1 no_mutation=1 /.test(l)),
   'top Backspace top clamp missing')
 check(mainLines.some(l => /^info service_processes .* row_start=[1-9]\d* /.test(l)),
@@ -659,15 +669,15 @@ function bytes(p) { return Fs.readFileSync(p) }
 function stepFile(name, n) {
   return Path.join(stepsDir, name, 'step-' + String(n).padStart(2, '0') + '.ppm')
 }
-let topSpace = -1, topCmd = -1
+let topPage = -1, topCmd = -1
 for (const st of main.list) {
   if (/^command run top$/.test(st.command)) topCmd = st.n
-  if (topCmd >= 0 && topSpace < 0 && st.n > topCmd && /^key Space$/.test(st.command))
-    topSpace = st.n
+  if (topCmd >= 0 && topPage < 0 && st.n > topCmd && /^key PageDown$/.test(st.command))
+    topPage = st.n
 }
-check(topSpace > 1, 'top Space PPM step missing')
-check(!bytes(stepFile('main', topSpace)).equals(bytes(stepFile('main', topSpace - 1))),
-  'top Space page down did not change rendered frame')
+check(topPage > 1, 'top PageDown PPM step missing')
+check(!bytes(stepFile('main', topPage)).equals(bytes(stepFile('main', topPage - 1))),
+  'top PageDown page down did not change rendered frame')
 for (const [name, file] of [['main', 'main.ppm'], ['small', 'small.ppm']]) {
   const ppm = bytes(Path.join(dir, file))
   check(ppm.length > 10000, name + ' PPM too small')

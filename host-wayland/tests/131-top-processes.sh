@@ -83,6 +83,15 @@ theme light
 theme dark
 command run zoom in
 command run zoom out
+key g
+key Space
+describe-key open
+describe-key key g
+describe-key open
+describe-key key Space
+describe-key open
+describe-key key Backspace
+describe-key close
 EOF
 
 run_tp_host() {
@@ -177,6 +186,10 @@ rawkey 53 down
 rawkey 53 up
 rawkey 1 down
 rawkey 1 up
+rawkey 34 down
+rawkey 34 up
+rawkey 57 down
+rawkey 57 up
 EOF
 run_tp_host rawkey "$TP_DIR/rawkey.txt"
 
@@ -248,6 +261,10 @@ check(!main.some(l => /host_command_list .*name="top sort mem" .*modes=global/.t
   'processes command leaked global')
 check(main.some(l => /host_command_list .*name="top sort cpu" key="s p" .*modes=processes/.test(l)),
   'top sort cpu key s p missing')
+check(main.some(l => /host_command_list .*name="top refresh" key="g" .*modes=processes/.test(l)),
+  'top refresh key g missing')
+check(!main.some(l => /host_command_list .*name="top refresh" .*modes=global/.test(l)),
+  'top refresh leaked global')
 check(main.some(l => /host_command_list .*name="top sort mem" key="s m" .*modes=processes/.test(l)),
   'top sort mem key s m missing')
 check(main.some(l => /host_command_list .*name="dir sort name" key="s n" .*modes=dir/.test(l)),
@@ -278,6 +295,26 @@ check(main.some(l => /host_prompt_result kind=top-filter action=submit ok=1 resp
   'top-filter prompt result missing')
 check(main.some(l => /host_processes action=move source=(command|direct)/.test(l)), 'move action missing')
 check(main.some(l => /host_processes action=refresh source=(command|direct)/.test(l)), 'refresh action missing')
+const keyRefresh = main.filter(l => /^info host_processes action=refresh source=key ok=1 response_ok=1 /.test(l))
+check(keyRefresh.length >= 2, 'top g/Space key refresh actions missing: ' + keyRefresh.length)
+check(!main.some(l => /^info host_processes_scroll .* seq=Space /.test(l)),
+  'top Space still page-scrolls instead of refreshing')
+const gIdx = ms.findIndex(s => /command=key g(?: |$)/.test(s.step))
+const spaceIdx = ms.findIndex(s => /command=key Space(?: |$)/.test(s.step))
+check(gIdx >= 0 && spaceIdx > gIdx, 'top g/Space key steps missing')
+function stepSeq(step) {
+  const m = step.step.match(/ seq=(\d+)/)
+  return m ? Number(m[1]) : -1
+}
+check(stepSeq(ms[gIdx]) === stepSeq(ms[gIdx - 1]) &&
+      stepSeq(ms[spaceIdx]) === stepSeq(ms[gIdx]),
+  'top g/Space refresh mutated seq')
+check(main.some(l => /^info describe_key key="g" command="top refresh" desc="Refresh the process table now" context="service" mode=processes found=1$/.test(l)),
+  'describe-key g top refresh missing')
+check(main.some(l => /^info describe_key key="Space" command="top refresh" desc="Refresh the process table now" context="service" mode=processes found=1$/.test(l)),
+  'describe-key Space top refresh missing')
+check(main.some(l => /^info describe_key key="Backspace" command="scroll up" .* mode=processes found=1$/.test(l)),
+  'describe-key Backspace top scroll up missing')
 check(main.some(l => /host_processes action=tick source=script/.test(l)), 'tick action missing')
 check(main.some(l => /host_processes_click kind=header column=pid hit=1/.test(l)), 'header click missing')
 check(main.some(l => /host_processes_click kind=row row=\d+ hit=1/.test(l)), 'row click missing')
@@ -794,6 +831,12 @@ has(step(22).logs, /^key source=wayland keycode=53 .*token=\//, 'live slash toke
 has(step(22).logs, /^info host_prompt active=1 kind=top-filter .*event=open$/, 'live slash opens top-filter')
 none(step(22).logs, /host_key_empty seq="\/"|host_shrug.*seq="\/"/, 'live slash no shrug')
 has(step(24).logs, /^info host_prompt active=1 kind=top-filter .*event=cancel$/, 'live slash filter Escape cancel')
+has(step(26).logs, /^key source=wayland .*token=g /, 'live g key token')
+has(step(26).logs, /^info host_processes action=refresh source=key ok=1 response_ok=1 /, 'live g refresh action')
+has(step(28).logs, /^key source=wayland keycode=57 keysym_name=space .* state=pressed /, 'live Space key token')
+has(step(28).logs, /^info host_processes action=refresh source=key ok=1 response_ok=1 /, 'live Space refresh action')
+none(step(28).logs, /host_processes_scroll .*seq=(?:Space| ) |host_key_empty seq="(?:Space| )"/, 'live Space paged or shrugged')
+check(seq(26) === seq(24) && seq(28) === seq(24), 'live g/Space refresh mutated seq')
 has(shows, /^info pending_sequence action=show seq="s" context=service reason=top_sort$/, 'live pending show reason top_sort')
 has(clears, /^info pending_sequence action=clear seq="s" context=service reason=resolved$/, 'live pending resolved log')
 // PPM evidence for live pending/display/toggle/cancel.

@@ -82,6 +82,9 @@ int host_processes_toggle_attribution(struct Host *h, int visible,
  * toggles per-CPU
  * %Cpu lines (aggregate fallback); `m` toggles the two MiB Mem/MiB Swap lines;
  * `t` toggles process tree hierarchy ordering/indentation;
+ * `g` and `Space` refresh the process table now (same as `top refresh`);
+ * `PageDown`/`C-v` page down and `Backspace`/`PageUp`/`A-v` page up (detail/log
+ * overlays keep their local Space/Backspace scrolling);
  * Dir-style `s` pending prefix with `s m` (mem_pct) and `s p` (cpu_pct) sort
  * chords. Same-field repeats pass toggle:true so the service flips asc/desc;
  * switching fields uses the service default direction. Unbound `s <x>`
