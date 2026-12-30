@@ -33,7 +33,8 @@ restore files and reject file save. Coverage: `code_message_json_test.go` and
 
 The host now receives the launcher's generation id/root and polls the active
 build-generation pointer; when a newer complete trio is published, a small
-accent dot appears in the titlebar left of the toolbar/window-control group.
+accent dot appears right next to the window controls (left of Restart normally;
+with Assist open, right of the spacer above Assist and left of Minimize).
 Hovering shows `restart for new build`, clicking runs the normal Restart flow,
 and the dot disappears when active is the running generation or an incomplete
 candidate. Coverage: `host-wayland/tests/270-build-generation-indicator.sh`,

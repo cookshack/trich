@@ -16,7 +16,7 @@ FIX="$D/empty.events.jsonl"
 SCRIPT="$D/script.txt"
 OUTF="$D/host.out"
 ERRF="$D/host.err"
-mkdir -p "$GEN/gen-old" "$GEN/gen-new" "$RT" "$WORK"
+mkdir -p "$GEN/gen-old" "$GEN/gen-new" "$RT" "$WORK" "$D/home" "$D/config" "$D/state"
 chmod 700 "$RT"
 printf 'generation indicator\n' >"$WORK/a.txt"
 printf '{"type":"server.connected","data":{}}\n' >"$FIX"
@@ -33,6 +33,7 @@ fail() { echo "test: 270 generation indicator $1" >&2; exit 1; }
 has_re() { grep -Eq -- "$2" "$1" || fail "$3 (missing: $2)"; }
 not_re() { if grep -Eq -- "$2" "$1"; then fail "$3 (unexpected: $2)"; fi; }
 
+HOME="$D/home" XDG_CONFIG_HOME="$D/config" XDG_STATE_HOME="$D/state" \
 "$GO_WRAPPER" --service socket --runtime-dir "$RT" \
   --work "$WORK" --context-id ctx-host-generation270 --role command \
   --subscribe-queue 8 --response-queue 64 --dir-watch-interval 0 \
@@ -50,14 +51,16 @@ done
 [ -S "$RT/context.sock" ] || fail "service socket missing"
 
 cat >"$SCRIPT" <<'SCRIPT'
-pointer-move 633 12
+assist off
+pointer-move 683 12
 pointer-move 10 10
-pointer-move 633 12
+pointer-move 683 12
 click-control generation
 SCRIPT
 
 set +e
-XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
+HOME="$D/home" XDG_CONFIG_HOME="$D/config" XDG_STATE_HOME="$D/state" \
+  XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
   TRICH_BUILD_GENERATION_ROOT="$GEN" TRICH_BUILD_GENERATION_ID=gen-old \
   timeout 45 "$BIN" --socket "$RT/context.sock" --token-file "$RT/token" \
   --role edit --exit-after-ready --script "$SCRIPT" \
@@ -70,19 +73,46 @@ set -e
   fail "indicator click exit $rc != 7"
 }
 has_re "$OUTF" '^info build_generation ready=1 ready_id=gen-new current=gen-old source=init$' "indicator init ready log"
-has_re "$OUTF" '^info build_generation_control action=restart source=pointer ok=1 ready_id=gen-new x=622\.00 y=3\.00 w=22\.00 h=18\.00$' "indicator click geometry/action log"
+has_re "$OUTF" '^info build_generation_control action=restart source=pointer ok=1 ready_id=gen-new x=672\.00 y=3\.00 w=22\.00 h=18\.00$' "indicator click geometry/action log"
 has_re "$OUTF" '^info host_restart source=pointer ok=1$' "indicator click requests restart"
-has_re "$OUTF" '^info script_step index=4 command=click-control generation .*response_ok=1' "indicator click script step"
+has_re "$OUTF" '^info script_step index=5 command=click-control generation .*response_ok=1' "indicator click script step"
+
+# With the Assist sidebar open, Restart/Assist move left to the main-pane edge
+# and the dot sits in the base slot right of the spacer, immediately left of
+# Minimize (x=697 at 800x400).
+cat >"$SCRIPT" <<'SCRIPT'
+open-file a.txt 1 1
+assist on
+generation-poll
+click-control generation
+SCRIPT
+set +e
+HOME="$D/home" XDG_CONFIG_HOME="$D/config" XDG_STATE_HOME="$D/state" \
+  XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
+  TRICH_BUILD_GENERATION_ROOT="$GEN" TRICH_BUILD_GENERATION_ID=gen-old \
+  timeout 45 "$BIN" --socket "$RT/context.sock" --token-file "$RT/token" \
+  --role edit --exit-after-ready --script "$SCRIPT" \
+  --width 800 --height 400 --theme dark --no-syntax \
+  >"$D/spacer.out" 2>"$D/spacer.err"
+rc=$?
+set -e
+[ "$rc" -eq 7 ] || {
+  cat "$D/spacer.out" "$D/spacer.err" >&2 || true
+  fail "sidebar spacer indicator click exit $rc != 7"
+}
+has_re "$D/spacer.out" '^info build_generation_control action=restart source=pointer ok=1 ready_id=gen-new x=697\.00 y=3\.00 w=22\.00 h=18\.00$' "indicator right of sidebar spacer geometry"
 
 # Running generation matches active: no readiness indicator, and a direct
 # generation control action is a no-op (host script completes normally).
 printf 'gen-old\n' >"$GEN/active"
 cat >"$SCRIPT" <<'SCRIPT'
-pointer-move 633 12
+assist off
+pointer-move 683 12
 generation-poll
 SCRIPT
 set +e
-XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
+HOME="$D/home" XDG_CONFIG_HOME="$D/config" XDG_STATE_HOME="$D/state" \
+  XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
   TRICH_BUILD_GENERATION_ROOT="$GEN" TRICH_BUILD_GENERATION_ID=gen-old \
   timeout 45 "$BIN" --socket "$RT/context.sock" --token-file "$RT/token" \
   --role edit --exit-after-ready --script "$SCRIPT" \
@@ -100,7 +130,8 @@ mkdir -p "$GEN/gen-broken"
 printf '#!/bin/sh\nexit 0\n' >"$GEN/gen-broken/trich"
 chmod 755 "$GEN/gen-broken/trich"
 set +e
-XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
+HOME="$D/home" XDG_CONFIG_HOME="$D/config" XDG_STATE_HOME="$D/state" \
+  XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
   TRICH_BUILD_GENERATION_ROOT="$GEN" TRICH_BUILD_GENERATION_ID=gen-old \
   timeout 45 "$BIN" --socket "$RT/context.sock" --token-file "$RT/token" \
   --role edit --exit-after-ready --script "$SCRIPT" \

@@ -3105,14 +3105,24 @@ static void test_build_generation_indicator(void) {
   h.palette_id = 0;
   CHECK_INT(host_generation_control_geom(&h, &gx0, &gy0, &gw, &gh), 1,
             "generation dot geom visible");
-  CHECK_INT((int)gx0, 622, "generation dot left of calendar");
+  CHECK_INT((int)gx0, 672, "generation dot immediately left of restart");
   CHECK_INT((int)gy0, 3, "generation dot y");
   CHECK_INT((int)gw, 22, "generation dot w");
   CHECK_INT((int)gh, 18, "generation dot h");
-  CHECK_INT(host_generation_control_at(&h, 633.0, 12.0), 1,
+  CHECK_INT(host_generation_control_at(&h, 683.0, 12.0), 1,
             "generation dot hit center");
-  CHECK_INT(host_generation_control_at(&h, 621.0, 12.0), 0,
+  CHECK_INT(host_generation_control_at(&h, 671.0, 12.0), 0,
             "generation dot miss left");
+  /* Sidebar open with spacer above it: dot sits right of the spacer, left of
+   * Minimize at x=697 (base slot), not next to the moved Restart/Assist. */
+  h.assist.visible = 1;
+  h.assist.sep_x0 = 600;
+  CHECK_INT(host_generation_control_geom(&h, &gx0, &gy0, &gw, &gh), 1,
+            "generation dot geom visible with sidebar spacer");
+  CHECK_INT((int)gx0, 697, "generation dot right of sidebar spacer");
+  CHECK_INT((int)gy0, 3, "generation dot sidebar y");
+  h.assist.visible = 0;
+  h.assist.sep_x0 = 0;
   h.width = 120;
   CHECK_INT(host_generation_control_geom(&h, &gx0, &gy0, &gw, &gh), 0,
             "generation dot hidden narrow");
@@ -3158,16 +3168,16 @@ static void test_build_generation_indicator(void) {
     pal = host_palette(&h);
     draw_window_controls(&h, &wb);
     for (y = 3; y < 21; y++)
-      for (x = 622; x < 644; x++)
+      for (x = 672; x < 694; x++)
         if (px_is_color(&wb, x, y, pal->prompt_border))
           ink++;
     CHECK(ink >= 16, "generation titlebar dot draws accent ink");
     h.pointer_in = 1;
-    h.pointer_x = 633.0;
+    h.pointer_x = 683.0;
     h.pointer_y = 12.0;
     memset(px, 0, (size_t)(800 * 40 * 4) * sizeof(uint32_t));
     draw_window_controls(&h, &wb);
-    CHECK(px_is_color(&wb, 623, 4, pal->background),
+    CHECK(px_is_color(&wb, 673, 4, pal->background),
           "generation dot hover fills palette background");
     h.pointer_in = 0;
     free(px);

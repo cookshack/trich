@@ -1914,8 +1914,12 @@ Short transcripts still float the prompt directly under the content.
   different from the running generation as ready when its `trich`,
   `trich-service`, and `trich-host` files are all executable regular files.
   The titlebar draws a small accent (`prompt_border`, hover `background` +
-  `text_emph`) dot in a toolbar slot immediately left of Attention/Calendar
-  (existing window-control/Calendar/Assist geometry unchanged). Hover shows
+  `text_emph`) dot right next to the window controls: immediately left of
+  Restart normally (Assist/Calendar/Attention shift one slot left), and with
+  the Assist sidebar open/toolbar moved to the main-pane edge, in the base slot
+  right of the spacer above Assist and immediately left of Minimize (existing
+  window-control/Calendar/Assist geometry unchanged when the dot is hidden).
+  Hover shows
   `restart for new build`; click invokes the normal Restart guard/path
   (`host_quit_request(h,1,src)`), so the newly active generation is picked up
   by the launcher's existing generation-aware re-exec. Active equal to running
@@ -1924,8 +1928,9 @@ Short transcripts still float the prompt directly under the content.
   Host struct growth is one pointer (heap state) to avoid enlarging the already
   large stack-allocated Host in unit tests.
 - Coverage: `host-wayland/tests/270-build-generation-indicator.sh` (newer
-  complete active dot ready log/click geometry/Restart exit 7, current active
-  and incomplete candidate hidden/no-op), C `test_build_generation_indicator`
+  complete active dot ready log/click geometry left of Restart and right of the
+  sidebar spacer left of Minimize/Restart exit 7, current active and incomplete
+  candidate hidden/no-op), C `test_build_generation_indicator`
   in `host-wayland/tests/host_unit_tests.c` (geometry/draw ink/hover/poll
   transitions/click), launcher `TestHostEnvExposesGenerationIndicatorContext`,
   plus existing generation fallback tests.

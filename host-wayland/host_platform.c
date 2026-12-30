@@ -8,7 +8,14 @@ static int create_window(Host *h);
 
 /* Trich's right-side toolbar aligns the icons left of the drag spacer with the
  * main pane's right edge when the Assist sidebar is open, while minimize /
- * maximize / close stay at the window edge. */
+ * maximize / close stay at the window edge.
+ *
+ * The new-build readiness dot sits immediately left of the window-control
+ * group: when the sidebar has moved Restart/Assist left and left a spacer
+ * above the sidebar, the dot occupies the empty slot between that spacer and
+ * Minimize (right of the spacer); otherwise it sits immediately left of
+ * Restart and the Assist/Calendar/Attention chain shifts one slot left so the
+ * dot remains right next to the controls. */
 static void host_toolbar_icon_x0(const Host *h, double *assist_x0,
                                  double *restart_x0) {
   double W = h ? (double)h->width : 0.0;
@@ -17,11 +24,14 @@ static void host_toolbar_icon_x0(const Host *h, double *assist_x0,
   double gap = (double)WINDOW_CTRL_GAP_LOGICAL;
   double total = WINDOW_CTRL_COUNT * slot +
                  (WINDOW_CTRL_COUNT - 1) * gap;
-  double restart = W - margin - total;
+  double base = W - margin - total;
+  double restart = base;
   double min_left = W - margin - (3.0 * slot + 2.0 * gap);
   double assist;
+  int sidebar_open = h && h->assist.visible && h->assist.sep_x0 > 0;
+  int moved_left = 0;
 
-  if (h && h->assist.visible && h->assist.sep_x0 > 0) {
+  if (sidebar_open) {
     int s = h->scale > 0 ? h->scale : 1;
     double main_edge = (double)h->assist.sep_x0 / (double)s;
     double wanted = main_edge - slot;
@@ -31,8 +41,13 @@ static void host_toolbar_icon_x0(const Host *h, double *assist_x0,
     if (wanted < margin + slot + gap)
       wanted = margin + slot + gap;
     restart = wanted;
+    if (restart < base - 0.001)
+      moved_left = 1;
   }
-  assist = restart - (slot + gap);
+  if (host_generation_control_visible(h) && !moved_left)
+    assist = restart - 2.0 * (slot + gap);
+  else
+    assist = restart - (slot + gap);
   if (assist_x0)
     *assist_x0 = assist;
   if (restart_x0)
@@ -405,34 +420,34 @@ int host_generation_control_visible(const Host *h) {
 int host_generation_control_geom(const Host *h, double *x0_out,
                                  double *y0_out, double *w_out,
                                  double *h_out) {
-  double ax = 0.0, ay = 0.0, aw = 0.0, ah = 0.0;
-  double cx = 0.0, cy = 0.0, cw = 0.0, ch = 0.0;
+  double W = h ? (double)h->width : 0.0;
+  double margin = (double)WINDOW_CTRL_MARGIN_LOGICAL;
   double slot = (double)WINDOW_CTRL_W_LOGICAL;
   double gap = (double)WINDOW_CTRL_GAP_LOGICAL;
-  double margin = (double)WINDOW_CTRL_MARGIN_LOGICAL;
-  double anchor_x = 0.0;
-  double anchor_y = (double)WINDOW_CTRL_TOP_LOGICAL;
+  double total = WINDOW_CTRL_COUNT * slot +
+                 (WINDOW_CTRL_COUNT - 1) * gap;
+  double base = W - margin - total;
+  double ax0 = 0.0, rx0 = 0.0;
   double x;
 
   if (!host_generation_control_visible(h))
     return 0;
-  if (host_attention_control_geom(h, &ax, &ay, &aw, &ah)) {
-    anchor_x = ax;
-    anchor_y = ay;
-  }
-  else if (host_calendar_control_geom(h, &cx, &cy, &cw, &ch)) {
-    anchor_x = cx;
-    anchor_y = cy;
-  }
+  host_toolbar_icon_x0(h, &ax0, &rx0);
+  (void)ax0;
+  /* When the sidebar moved Restart left to the main-pane edge, the base slot
+   * (just left of Minimize) is the spacer's right edge. Otherwise place the
+   * dot immediately left of Restart, with the toolbar chain already shifted
+   * one slot left by host_toolbar_icon_x0. */
+  if (rx0 < base - 0.001)
+    x = base;
   else
-    return 0;
-  x = anchor_x - (slot + gap);
-  if (x < margin)
+    x = rx0 - (slot + gap);
+  if (x < margin || x + slot > W - margin)
     return 0;
   if (x0_out)
     *x0_out = x;
   if (y0_out)
-    *y0_out = anchor_y;
+    *y0_out = (double)WINDOW_CTRL_TOP_LOGICAL;
   if (w_out)
     *w_out = slot;
   if (h_out)

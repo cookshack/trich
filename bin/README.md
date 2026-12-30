@@ -53,14 +53,17 @@ back to `previous` with a stderr notice; a present pointer with no complete
 generation left fails closed (exit `1`) with a `bin/trich-merge-build` hint.
 When a running host was launched from a published generation, the launcher
 passes that generation id/root to the host; the host polls the `active` pointer
-and shows a small accent dot in the titlebar immediately left of the
-toolbar/window-control group once a newer complete generation is published
-(polling at most every 250 ms). Hovering the dot shows `restart for new build`
-and clicking it invokes the normal Restart path (save/restart guard included),
-so the active generation is picked up without closing the window manually. The
-dot is hidden while active is the running generation or an incomplete
-candidate. Legacy working-tree behavior below applies only when no `active`
-pointer exists (first install/old checkout).
+and shows a small accent dot right next to the window controls once a newer
+complete generation is published (polling at most every 250 ms). Normally it
+sits immediately left of Restart and the Assist/Calendar/Attention chain shifts
+one slot left; with the Assist sidebar open and the toolbar moved to the
+main-pane edge, the dot sits in the base slot to the right of the spacer above
+the Assist sidebar, immediately left of Minimize. Hovering the dot shows
+`restart for new build` and clicking it invokes the normal Restart path
+(save/restart guard included), so the active generation is picked up without
+closing the window manually. The dot is hidden while active is the running
+generation or an incomplete candidate. Legacy working-tree behavior below
+applies only when no `active` pointer exists (first install/old checkout).
 
 If the launcher binary is stale/missing and no Go toolchain is available, the
 legacy wrapper exits `2` before touching runtime state with an actionable
