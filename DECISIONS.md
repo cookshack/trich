@@ -1539,3 +1539,19 @@ Short transcripts still float the prompt directly under the content.
   `062-m6-session-attention.sh`, `061-m6-code.sh`, `218-describe-bindings.sh`,
   and `236-keymap14.sh` (C-x n sends next, C-x > sends no request, prev
   command still works via script).
+
+## Describe Bindings scrolls body under pinned header (2026-12-30)
+
+- Owner feedback: `C-h B` scrolling should scroll the bindings list under the
+  column header, not the whole buffer.
+- The `Key Bindings` title, `Buffer`/`Surface`/`Context`/`Profile`/`Bindings`
+  metadata, blank separator, and styled `KEY`/`COMMAND`/`DESCRIPTION` header
+  band (9 rows) now stay pinned in both service pane and core drawing. Scroll
+  index/clamp and page sizes apply only to the body lines below the header
+  (group headings + binding rows); `host_builtin_scrollbar_geom` for
+  `describe-bindings` uses the same body line count, visible body rows, and
+  scrollbar start below the pinned rows.
+- Window UI/scroll behavior only; no service, protocol, restore, or binding
+  data changes. Coverage: `host-wayland/tests/218-describe-bindings.sh` adds a
+  PPM assertion that page-down leaves every pixel through the pinned header
+  band unchanged while changing body pixels.

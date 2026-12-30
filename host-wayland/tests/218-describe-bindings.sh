@@ -287,6 +287,59 @@ cmp -s "$DB_STEPS/step-05.ppm" "$DB_STEPS/step-06.ppm" && {
   echo "test: 218 page-down/top PPM unchanged" >&2; exit 1
 }
 
+# Sticky header: page-down scrolls only the bindings body under the fixed
+# metadata + column-header rows; pixels through the header band stay identical.
+DB_DIR="$DB_DIR" DB_STEPS="$DB_STEPS" node - <<'NODE'
+const Fs = require('fs')
+const Path = require('path')
+function fail(m) { console.error('test: 218 ' + m); process.exit(1) }
+function readPPM(file) {
+  const b = Fs.readFileSync(file)
+  let p = 0
+  function tok() {
+    while (b[p] <= 32) p++
+    const s = p
+    while (b[p] > 32) p++
+    return b.toString('ascii', s, p)
+  }
+  if (tok() !== 'P6') throw new Error('bad PPM ' + file)
+  const w = +tok(), h = +tok()
+  tok()
+  p++
+  return { w, h, d: b.subarray(p) }
+}
+const lines = Fs.readFileSync(Path.join(process.env.DB_DIR, 'run.out'), 'utf8').split('\n')
+const vp = lines.find(l => /^info viewport cols=\d+ rows=\d+/.test(l))
+const vpm = vp && vp.match(/ line_h=(\d+) content_top=(\d+) status_top=(\d+)/)
+if (!vpm) fail('viewport line_h/content_top missing')
+const lineH = +vpm[1]
+const modeline = lines.find(l => /^info host_modeline surface=describe-bindin /.test(l))
+const mm = modeline && modeline.match(/ row_y=(\d+) row_h=(\d+) /)
+if (!mm) fail('describe-bindings modeline geometry missing')
+const contentY0 = +mm[1] + +mm[2]
+const pinnedBottom = contentY0 + 9 * lineH
+const a = readPPM(Path.join(process.env.DB_STEPS, 'step-03.ppm'))
+const b = readPPM(Path.join(process.env.DB_STEPS, 'step-05.ppm'))
+if (a.w !== b.w || a.h !== b.h) fail('step PPM size mismatch')
+let topDiff = 0
+let bodyDiff = 0
+for (let y = 0; y < a.h; y++) {
+  for (let x = 0; x < a.w; x++) {
+    const i = (y * a.w + x) * 3
+    if (a.d[i] !== b.d[i] || a.d[i + 1] !== b.d[i + 1] ||
+        a.d[i + 2] !== b.d[i + 2]) {
+      if (y < pinnedBottom) topDiff++
+      else bodyDiff++
+    }
+  }
+}
+if (topDiff !== 0)
+  fail('page-down changed pinned metadata/header pixels: ' + topDiff +
+       ' (pinnedBottom=' + pinnedBottom + ')')
+if (bodyDiff <= 0)
+  fail('page-down did not scroll bindings body pixels')
+NODE
+
 # Core/no-service: C-h B opens host-local bindings, lists core/editing keys,
 # sends no service request, and closes with Escape/C-x k.
 cat >"$DB_DIR/core-script.txt" <<'SCRIPT'

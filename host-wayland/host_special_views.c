@@ -17310,6 +17310,29 @@ enum {
   HOST_DB_LINE_ROW = 3
 };
 
+/* Fixed rows through the column header: Key Bindings, blank, Buffer,
+ * Surface, Context, Profile, Bindings, blank, KEY/COMMAND/DESCRIPTION.
+ * These stay pinned while the bindings body below scrolls. */
+#define HOST_DB_PINNED_ROWS 9
+
+static int host_describe_bindings_max_scroll(int n, int rows) {
+  int body_lines = n > HOST_DB_PINNED_ROWS ? n - HOST_DB_PINNED_ROWS : 0;
+  int body_rows = rows > HOST_DB_PINNED_ROWS ? rows - HOST_DB_PINNED_ROWS : 1;
+
+  return body_lines > body_rows ? body_lines - body_rows : 0;
+}
+
+static int host_describe_bindings_page_rows(Host *h) {
+  int rows = host_help_body_rows(h, host_special_target_pane(h));
+  int body = rows - HOST_DB_PINNED_ROWS;
+
+  if (body < 1)
+    body = 1;
+  if (body > 1)
+    body--;
+  return body;
+}
+
 static void host_describe_bindings_add_line(
     char lines[][HOST_DESCRIBE_LINE_CAP], unsigned char *kinds, int max,
     int *count, int kind, const char *fmt, ...) {
@@ -17423,7 +17446,7 @@ static int host_describe_bindings_clamp(Host *h, int *lines_out,
                     h, lines, HOST_DESCRIBE_MAX_LINES)
               : 0;
   int rows = host_help_body_rows(h, p);
-  int max_scroll = n > rows ? n - rows : 0;
+  int max_scroll = host_describe_bindings_max_scroll(n, rows);
 
   if (h) {
     if (h->dbind.scroll < 0)
@@ -17707,7 +17730,7 @@ int host_describe_bindings_scroll_by(Host *h, int delta,
   if (!host_describe_bindings_active(h) || delta == 0)
     return 0;
   host_describe_bindings_clamp(h, &n, NULL, &rows);
-  max_scroll = n > rows ? n - rows : 0;
+  max_scroll = host_describe_bindings_max_scroll(n, rows);
   before = h->dbind.scroll;
   {
     long long want = (long long)before + (long long)delta;
@@ -17744,11 +17767,7 @@ int host_describe_bindings_page_key(Host *h, const char *seq,
   dir = host_display_page_key_dir(seq);
   if (dir == 0)
     return 0;
-  body = host_help_body_rows(h, host_special_target_pane(h));
-  if (body > 1)
-    body--;
-  if (body < 1)
-    body = 1;
+  body = host_describe_bindings_page_rows(h);
   host_describe_bindings_scroll_by(h, dir > 0 ? body : -body,
                                    source ? source : "key");
   return 1;
@@ -17786,11 +17805,7 @@ int host_describe_bindings_key(Host *h, const char *seq) {
   }
   if (host_describe_bindings_page_key(h, seq, "key"))
     return 1;
-  body = host_help_body_rows(h, host_special_target_pane(h));
-  if (body > 1)
-    body--;
-  if (body < 1)
-    body = 1;
+  body = host_describe_bindings_page_rows(h);
   if (strcmp(seq, "Space") == 0 || strcmp(seq, " ") == 0) {
     host_describe_bindings_scroll_by(h, body, "key");
     return 1;
@@ -17867,9 +17882,7 @@ int host_describe_bindings_script(Host *h, char *rest) {
 
     if (!host_describe_bindings_active(h))
       return -1;
-    body = host_help_body_rows(h, host_special_target_pane(h));
-    if (body > 1)
-      body--;
+    body = host_describe_bindings_page_rows(h);
     host_describe_bindings_scroll_by(
         h, strcmp(action, "page-down") == 0 ? body : -body, "script");
   }
@@ -17914,7 +17927,10 @@ static void host_describe_bindings_draw_lines(
   if (scroll < 0)
     scroll = 0;
   for (row = 0; row < content_rows; row++) {
-    int idx = scroll + row;
+    int idx = row < HOST_DB_PINNED_ROWS
+                  ? row
+                  : HOST_DB_PINNED_ROWS + scroll +
+                        (row - HOST_DB_PINNED_ROWS);
     int row_y = content_y0 + row * h->line_h;
     int clip_bottom = row_y + h->line_h;
     int kind;
@@ -17995,12 +18011,12 @@ void host_describe_bindings_draw_core(Host *h, ShmBuffer *b) {
   rows = h->line_h > 0 ? (y1 - y0) / h->line_h : 1;
   if (rows < 1)
     rows = 1;
-  if (n > rows) {
-    if (scroll > n - rows)
-      scroll = n - rows;
+  {
+    int max_scroll = host_describe_bindings_max_scroll(n, rows);
+
+    if (scroll > max_scroll)
+      scroll = max_scroll;
   }
-  else
-    scroll = 0;
   if (scroll < 0)
     scroll = 0;
   h->dbind.scroll = scroll;
@@ -20015,7 +20031,14 @@ int host_builtin_scrollbar_geom(Host *h, int kind, const ServicePane *p,
 
     total = host_describe_bindings_build_lines(h, lines,
                                                HOST_DESCRIBE_MAX_LINES);
+    total = total > HOST_DB_PINNED_ROWS ? total - HOST_DB_PINNED_ROWS : 0;
     scroll = h->svc && p ? p->first_line : h->dbind.scroll;
+    if (content_rows > HOST_DB_PINNED_ROWS) {
+      sb_y0 = content_y0 + HOST_DB_PINNED_ROWS * h->line_h;
+      visible = content_rows - HOST_DB_PINNED_ROWS;
+    }
+    else
+      visible = 1;
     break;
   }
   case HOST_SPECIAL_VIEW_BUFFERS: {

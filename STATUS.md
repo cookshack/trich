@@ -20,6 +20,15 @@ protocol, restore-schema, or canonical contract changes. Coverage:
 `host-wayland/tests/261-code-prompt-switch.sh`, existing
 `243-prompt-buffer-owned.sh`, prompt/panel tests; details in `DECISIONS.md`.
 
+## Describe Bindings sticky header, body-only scroll (2026-12-30)
+
+`C-h B` now pins the `Key Bindings` title, metadata lines, and styled
+`KEY`/`COMMAND`/`DESCRIPTION` column header; scroll/page/scrollbar movement
+applies only to the bindings body below the header (Mode/Profile/Global
+headings and rows) in service panes and core. Coverage:
+`host-wayland/tests/218-describe-bindings.sh` PPM sticky-header scroll check
+and existing 218/231 suites; details in `DECISIONS.md`.
+
 ## Describe Bindings grouped table and header (2026-12-30)
 
 `C-h B` / `describe bindings` now groups active bindings into `Mode`, `Profile`,
