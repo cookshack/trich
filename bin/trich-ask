@@ -33,7 +33,7 @@ if [ -S "${1:-}" ]; then
 fi
 
 [ -n "$SOCK" ] || {
-  here=$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)
+  here=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
   SOCK=$here/out/run/sock
 }
 
