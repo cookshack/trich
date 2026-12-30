@@ -4156,8 +4156,8 @@ static int host_global_key_apply(Host *h, const char *seq) {
   if (h->svc && host_service_shortcut_handles(seq)) {
     if (host_search_prompt_active(h))
       host_search_exit_keep(h);
-    if (host_service_shortcut(h, seq))
-      return 1;
+    (void)host_service_shortcut(h, seq);
+    return 1;
   }
   return 0;
 }
