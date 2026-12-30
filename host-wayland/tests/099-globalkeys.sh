@@ -379,7 +379,7 @@ has(20, /^info host_prompt active=1 kind=open-file .* event=open$/, 'prompt befo
 none(22, /^info host_prompt .* event=cancel$/, 'prompt C-x C-j preserves buffer-owned prompt')
 has(22, new RegExp('^info window_request .* op=open-dir .* fields="path":"' + escWork + '","replace":true,"reveal":"' + escWork + '/lines\\.txt"$'), 'prompt C-x C-j parent reveal')
 has(24, /^info host_prompt active=1 kind=execute .* event=open$/, 'execute prompt open')
-none(25, /^info host_prompt .* event=cancel$/, 'prompt C-o preserves buffer-owned prompt')
+has(25, /^info host_prompt active=1 kind=execute .* event=cancel$/, 'prompt C-o cancel')
 has(25, /^info host_command kind=execute command="pane next or split" source=key context=service ok=1 result=ok /, 'prompt C-o registry')
 has(25, /^info host_pane_next_or_split command="pane next or split" branch=(split|next) .* ok=1 response_ok=1 result=ok .* source=key$/, 'prompt C-o action')
 has(27, /^info host_prompt active=1 kind=execute .* event=open$/, 'execute prompt reopen')
