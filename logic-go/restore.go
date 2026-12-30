@@ -5148,6 +5148,7 @@ func (s *contextService) markReattachError(rec *serviceViewRec, msg string) bool
 	if len(ext.Prompt.Queued) > 0 {
 		ext.Prompt.Queued = []externalQueuedPrompt{}
 		ext.heldPrompts = make(map[string]string)
+		ext.heldPromptAt = make(map[string]int64)
 		changed = true
 	}
 	ext.refreshDerived()

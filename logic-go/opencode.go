@@ -939,6 +939,7 @@ type externalViewState struct {
 	toolStreaming   map[string]bool
 	toolFragments   map[string]string
 	heldPrompts     map[string]string
+	heldPromptAt    map[string]int64
 	toolDetailState map[string]int8
 	noteDetailState map[string]int8
 	// activeCompaction links started/ended/failed events of one compaction
@@ -1000,6 +1001,7 @@ func newExternalViewState(viewID, sessionID, parentID, lane, laneKind, title, ag
 		toolStreaming:   make(map[string]bool),
 		toolFragments:   make(map[string]string),
 		heldPrompts:     make(map[string]string),
+		heldPromptAt:    make(map[string]int64),
 	}
 }
 
@@ -1511,8 +1513,19 @@ func (e *externalViewState) findPart(id string) *externalPart {
 }
 
 func (e *externalViewState) setQueued(inboxID, text string, at int64) {
+	e.holdQueued(inboxID, text, at, true)
+}
+
+// holdQueued remembers an admitted prompt until session.inbox.delivered. Only
+// steers draw the pending hourglass row up front: Bred holds ordinary/queued
+// prompts silently until delivery turns them into messages, so an idle prompt
+// is never shown as a pending steer.
+func (e *externalViewState) holdQueued(inboxID, text string, at int64, pending bool) {
 	if e.heldPrompts == nil {
 		e.heldPrompts = make(map[string]string)
+	}
+	if e.heldPromptAt == nil {
+		e.heldPromptAt = make(map[string]int64)
 	}
 	if inboxID == "" {
 		return
@@ -1521,17 +1534,25 @@ func (e *externalViewState) setQueued(inboxID, text string, at int64) {
 		at = time.Now().UnixMilli()
 	}
 	if _, exists := e.heldPrompts[inboxID]; !exists {
-		e.Prompt.Queued = append(e.Prompt.Queued, externalQueuedPrompt{
-			InboxID: inboxID, Text: text, Time: at,
-		})
+		if pending {
+			e.Prompt.Queued = append(e.Prompt.Queued, externalQueuedPrompt{
+				InboxID: inboxID, Text: text, Time: at,
+			})
+		}
+		e.heldPromptAt[inboxID] = at
 	} else {
-		for i := range e.Prompt.Queued {
-			if e.Prompt.Queued[i].InboxID == inboxID {
-				e.Prompt.Queued[i].Text = text
-				if e.Prompt.Queued[i].Time == 0 {
-					e.Prompt.Queued[i].Time = at
+		if pending {
+			for i := range e.Prompt.Queued {
+				if e.Prompt.Queued[i].InboxID == inboxID {
+					e.Prompt.Queued[i].Text = text
+					if e.Prompt.Queued[i].Time == 0 {
+						e.Prompt.Queued[i].Time = at
+					}
 				}
 			}
+		}
+		if e.heldPromptAt[inboxID] == 0 {
+			e.heldPromptAt[inboxID] = at
 		}
 	}
 	e.heldPrompts[inboxID] = text
@@ -1545,14 +1566,17 @@ func (e *externalViewState) takeQueued(inboxID string) (string, int64, bool) {
 	if !ok {
 		return "", 0, false
 	}
-	var at int64
-	for _, q := range e.Prompt.Queued {
-		if q.InboxID == inboxID {
-			at = q.Time
-			break
+	at := e.heldPromptAt[inboxID]
+	if at == 0 {
+		for _, q := range e.Prompt.Queued {
+			if q.InboxID == inboxID {
+				at = q.Time
+				break
+			}
 		}
 	}
 	delete(e.heldPrompts, inboxID)
+	delete(e.heldPromptAt, inboxID)
 	keep := e.Prompt.Queued[:0]
 	for _, q := range e.Prompt.Queued {
 		if q.InboxID != inboxID {
@@ -2483,8 +2507,13 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 			if inboxID == "" {
 				inboxID = GetStr(data, "inboxId")
 			}
+			delivery := GetStr(item, "delivery")
+			if delivery == "" {
+				delivery = "steer"
+			}
 			if inboxID != "" && text != "" && rec.External.heldPrompts[inboxID] == "" {
-				rec.External.setQueued(inboxID, text, ev.Created)
+				rec.External.holdQueued(inboxID, text, ev.Created,
+					delivery == "steer")
 				changed = true
 			}
 		}
