@@ -778,6 +778,19 @@ func (s *contextService) prepareShellView(rec *serviceViewRec, command, cwd stri
 	out.cancelSent = false
 	out.touch()
 	rec.Title = shellTitleFor(rec.Surface, command)
+	// Each new/rerun run starts at the top of its output. Shell follows the
+	// tail immediately; compile stays at the top so the first output is
+	// visible and only follows after an explicit scroll to the end.
+	if s.vm != nil && isShellRunSurface(rec.Surface) {
+		for _, p := range s.vm.allPanes() {
+			if p != nil && p.View == rec.ID {
+				p.ScrollX = 0
+				p.ScrollY = 0
+				p.codeFollowInit = true
+				p.codeFollowBottom = rec.Surface != shellSurfaceCompile
+			}
+		}
+	}
 
 	spool, spoolErr := newShellSpool(shellSpoolMaxBytes, "$ "+command+"\n")
 	if spoolErr != nil {

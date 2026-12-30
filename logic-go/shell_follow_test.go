@@ -79,3 +79,59 @@ func TestShellOutputFollowsBottomWhenAtEnd(t *testing.T) {
 			p.ScrollY, doneMax, p.codeFollowBottom)
 	}
 }
+
+func TestCompileOutputStaysAtTopUntilScrolledToEnd(t *testing.T) {
+	t.Parallel()
+	svc, ioc := newShellTestService(t, t.TempDir(), "edit")
+	viewID, _ := shellRun(t, svc, ioc, map[string]any{
+		"op": "shell-run", "surface": "compile",
+		"command": `i=0; while [ $i -lt 35 ]; do i=$((i+1)); echo c-$i; sleep 0.01; done`,
+	})
+	rec := shellOutputView(t, svc, viewID)
+	p := svc.vm.paneForView(viewID)
+	if p == nil {
+		t.Fatal("compile output pane missing")
+	}
+	// Compile output intentionally starts at the top so the first lines stay
+	// visible while more output streams in.
+	pumpShellEvents(t, svc, func() bool { return rec.Output.lineCount() >= 30 })
+	_ = shellReq(t, svc, ioc, map[string]any{"id": "view-1", "op": "view"})
+	max := shellFollowMaxScroll(svc, rec, p)
+	if p.ScrollY != 0 || p.codeFollowBottom || max < 1 {
+		t.Fatalf("compile output did not stay at top: y=%d max=%d pin=%v lines=%d",
+			p.ScrollY, max, p.codeFollowBottom, rec.Output.lineCount())
+	}
+	// Scrolling to the end explicitly pins and follows subsequent output.
+	r := shellReq(t, svc, ioc, map[string]any{
+		"id": "scroll-end", "op": "view-scroll", "pane": p.ID, "dy": 100000,
+	})
+	_ = shellReq(t, svc, ioc, map[string]any{"id": "view-2", "op": "view"})
+	max = shellFollowMaxScroll(svc, rec, p)
+	if r["ok"] != true || p.ScrollY != max || !p.codeFollowBottom {
+		t.Fatalf("compile scroll end did not pin: %v y=%d max=%d pin=%v",
+			r, p.ScrollY, max, p.codeFollowBottom)
+	}
+	linesAtPin := rec.Output.lineCount()
+	pumpShellEvents(t, svc, func() bool { return rec.Output.lineCount() >= linesAtPin+5 })
+	_ = shellReq(t, svc, ioc, map[string]any{"id": "view-3", "op": "view"})
+	newMax := shellFollowMaxScroll(svc, rec, p)
+	if newMax <= max || p.ScrollY != newMax || !p.codeFollowBottom {
+		t.Fatalf("pinned compile output did not follow: y=%d max=%d old=%d pin=%v",
+			p.ScrollY, newMax, max, p.codeFollowBottom)
+	}
+	// Rerun resets to the top/unpinned state so the new run's first lines show.
+	pumpShellEvents(t, svc, func() bool { return !rec.Output.Running })
+	r = shellReq(t, svc, ioc, map[string]any{
+		"id": "rerun", "op": "shell-run", "action": "rerun", "view": viewID,
+	})
+	if r["ok"] != true || p.ScrollY != 0 || p.codeFollowBottom {
+		t.Fatalf("compile rerun did not reset top: %v y=%d pin=%v",
+			r, p.ScrollY, p.codeFollowBottom)
+	}
+	pumpShellEvents(t, svc, func() bool { return rec.Output.lineCount() >= 30 })
+	_ = shellReq(t, svc, ioc, map[string]any{"id": "view-4", "op": "view"})
+	if p.ScrollY != 0 || p.codeFollowBottom {
+		t.Fatalf("rerun compile output moved off top: y=%d pin=%v lines=%d",
+			p.ScrollY, p.codeFollowBottom, rec.Output.lineCount())
+	}
+}

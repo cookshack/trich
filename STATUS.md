@@ -13,6 +13,16 @@ Planner remains read-only with no plan-directory write carve-out (edit denied on
 `bin/oc-ensure` image rebuild and a new `trich-code` container to pick up the
 baked plugin.
 
+## Compile output starts at top; shell output follows tail (2026-12-31)
+
+Compile output now starts each run/rerun at the top (unpinned) so the first
+lines/diagnostics are visible; it follows only after an explicit scroll to the
+end. Shell (scib) output still follows the tail from the start when at the end.
+`prepareShellView` resets pane scroll per new/rerun run; interactive Shell/Code
+unchanged. Coverage:
+`TestCompileOutputStaysAtTopUntilScrolledToEnd`,
+`TestShellOutputFollowsBottomWhenAtEnd`, `187`, `test-shell-compile.sh`, `192`
+PASS.
 ## Shell/compile output follows the tail when at the end (2026-12-31)
 
 Added sticky tail follow to non-interactive shell/compile output panes (same

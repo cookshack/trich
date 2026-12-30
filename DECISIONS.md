@@ -19,6 +19,19 @@ changes need an entry here before implementation lands.
   plan-directory carve-out, `question` allowed, general subagent denied, and
   `execute.before` refusal for `edit`/`write`/`patch`.
 
+## Compile output starts at top; shell output follows tail (2026-12-31)
+
+- Owner follow-up: scib (shell) may follow output at the end, but compile must
+  initially stay at the top so the first output/diagnostics are visible.
+  `outputIsCompile` panes seed `codeFollowBottom=false` and skip automatic
+  end-repin in `syncCodeFollowBottom`; they only pin after an explicit
+  `view-scroll` reaches the end, and `prepareShellView` resets every new/rerun
+  run to `ScrollY=0` (shell pinned true, compile unpinned false). Interactive
+  Shell and Code are unchanged.
+- Coverage: `logic-go/shell_follow_test.go`
+  (`TestCompileOutputStaysAtTopUntilScrolledToEnd`,
+  `TestShellOutputFollowsBottomWhenAtEnd`) PASS; `187`,
+  `test-shell-compile.sh`, `192` PASS.
 ## Shell/compile output follows the tail when at the end (2026-12-31)
 
 - Owner: make the point follow scib output when it is at the end. Non-

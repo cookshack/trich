@@ -3413,9 +3413,18 @@ func (s *contextService) syncExternalWrapWidthsForRec(rec *serviceViewRec) {
 	rec.External.setWrapCols(cols)
 }
 
+// outputIsCompile reports whether an output view is the compile surface.
+func outputIsCompile(rec *serviceViewRec) bool {
+	if rec == nil || rec.Kind != viewKindOutput || rec.Output == nil {
+		return false
+	}
+	return rec.Surface == shellSurfaceCompile ||
+		rec.Output.Kind == shellSurfaceCompile
+}
+
 // outputFollowsBottom reports whether an output pane participates in sticky
 // tail following (interactive Shell, and non-interactive shell/compile scib
-// output views when at the end).
+// output views once explicitly at the end or initially for shell).
 func outputFollowsBottom(rec *serviceViewRec) bool {
 	if rec == nil || rec.Kind != viewKindOutput || rec.Output == nil {
 		return false
@@ -3467,7 +3476,14 @@ func (vm *viewManager) syncCodeFollowBottom(core *SliceCore, viewports map[strin
 		}
 		if !p.codeFollowInit {
 			p.codeFollowInit = true
-			p.codeFollowBottom = p.ScrollY >= maxScroll
+			if outputIsCompile(rec) {
+				// Compile output starts at the top so the first diagnostics are
+				// visible; it only follows after the user explicitly scrolls to
+				// the end.
+				p.codeFollowBottom = false
+			} else {
+				p.codeFollowBottom = p.ScrollY >= maxScroll
+			}
 		}
 		if p.ScrollY < 0 {
 			p.ScrollY = 0
@@ -3478,7 +3494,7 @@ func (vm *viewManager) syncCodeFollowBottom(core *SliceCore, viewports map[strin
 				p.ScrollY = maxScroll
 				changed = true
 			}
-		} else if p.ScrollY >= maxScroll {
+		} else if !outputIsCompile(rec) && p.ScrollY >= maxScroll {
 			if p.ScrollY > maxScroll {
 				p.ScrollY = maxScroll
 				changed = true

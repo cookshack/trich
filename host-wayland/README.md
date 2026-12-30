@@ -4341,9 +4341,10 @@ logs while preserving output identity/diagnostics/footer:
     no command stay no-op.
   - `shell interrupt`, `next error`, `previous error`, `output scroll
     down/up`, `rerun command` remain in the command registry.
-  - Sticky tail follow: a shell/compile output pane at the bottom follows new
-    output as it streams; scrolling up unpins, scrolling back to the end
-    re-pins, and completion keeps the end visible.
+  - Sticky tail follow: shell output follows new output from the start when at
+    the end; compile output starts at the top (first lines/diagnostics visible)
+    and follows only after scrolling to the end; scrolling up unpins, returning
+    to the end re-pins, completion keeps the tail, rerun resets to the top.
   - Read-only roles: get `read_only_view`/`capability_denied` with no
     mutation/seq bump.
 - Headless coverage: rewritten `tests/192-output-editable.sh` (full >64 KiB
