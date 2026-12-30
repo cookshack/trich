@@ -6621,6 +6621,21 @@ special-buffer split/dismiss semantics:
   bindings, yes/no `y/n/c` answers, About/Options/Buffers/Man/VC/Messages/
   Docker/Samples/Describe/Describe Cmd navigation/edit/scroll, Describe
   Key/ASCII scroll/source/refresh, and core/slice editing shortcuts.
+  Prompt `C-h` resolves the combined chord through the shared global/profile
+  lookup instead of a separate allowlist: every built-in `C-h` binding
+  (`C-h k/a/C-a/c/b/B/s/u`, including `C-h s` messages) and unscoped profile
+  bindings with a `C-h` prefix dispatch globally from prompts and cancel a
+  non-describe prompt; only an unbound `C-h` chord falls back to prompt
+  `C-h` Backspace followed by the next key. Root service shortcuts
+  (`C-x d`/`C-x C-d` open directory, `C-x C-w` save-as, `C-x 0`/`C-x 1`/
+  `C-x 2`/`C-x 3` pane ops, `C-x b`, `C-x <`/`C-x >`/`C-x a`, `C-x j`/
+  `C-x l`/`C-x i`, all `C-x v` VC keys, `C-c A-r` revert) also route
+  globally from prompts and cancel a non-describe prompt before acting;
+  `host_service_shortcut_handles()` keeps unhandled prefixed keys and
+  prompt-local editor keys (`C-x u`, `C-x C-r`, `C-x r`, `C-x C-x`, `C-x t`,
+  `C-x Tab`, `C-c ;`, `C-c C-c`, `C-c C-r`) out of the global route. Global
+  table bindings (`C-o`, `A-g e/h/d/o`, `A-$` etc.) likewise cancel the
+  active non-describe prompt before executing.
   Unscoped profile bindings are root/global bindings on every surface,
   including editable prompts such as the Code Prompt (for example owner
   `C-c m` -> `go commands` navigates to the configured profile directory from

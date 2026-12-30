@@ -10582,11 +10582,42 @@ HostCmdResult host_service_bury_action(Host *h, const char *source) {
 }
 
 
+int host_service_shortcut_handles(const char *seq) {
+  static const char *keys[] = {
+    "C-x C-c", "C-x C-z", "C-x C-w", "C-x C-s", "C-c A-r", "C-x C-b",
+    "C-x A-b", "C-h k", "C-h a", "C-h C-a", "C-h c", "C-h b", "C-h B",
+    "C-h s", "C-h u", "C-x <", "C-x >", "C-x d", "C-x C-d", "C-x C-j",
+    "C-x 0", "C-x 1", "C-x 2", "C-x 3", "C-x b", "C-x j", "C-x k",
+    "C-x l", "C-x a", "C-x v =", "C-x v v", "C-x v L", "C-x v l",
+    "C-x v S", "C-x v s", "C-x v a", "C-x v b", "C-x v c", "C-x v d",
+    "C-x v e", "C-x v g", "C-x v h", "C-x v H", "C-x v R", "C-x v i",
+    "C-x v m", "C-x v o", "C-x v r", "C-x v u", "C-x v w", "C-x v n",
+    "C-x v p", "C-x v q", "C-x i", "C-x C-f"
+  };
+  size_t i;
+
+  if (!seq || seq[0] != 'C' || seq[1] != '-')
+    return 0;
+  for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+    if (strcmp(seq, keys[i]) == 0)
+      return 1;
+  return 0;
+}
+
 int host_service_shortcut(Host *h, const char *seq) {
   int universal_arg;
 
   if (!h->svc || !seq || !seq[0])
     return 0;
+  if (!host_service_shortcut_handles(seq))
+    return 0;
+  /* Root service shortcuts are global bindings: cancel any active
+   * non-describe-key prompt before executing (profiles and the global table
+   * already do the same). The matcher above ensures unhandled prefixed keys
+   * (prompt-local C-x u/C-c C-c/...) never cancel or consume universal state. */
+  if (h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "describe-key") != 0)
+    host_prompt_clear(h, "cancel");
   universal_arg = host_universal_take(h, seq);
   if (strcmp(seq, "C-x C-c") == 0 || strcmp(seq, "C-x C-z") == 0) {
     if (h->host_prompt_active &&

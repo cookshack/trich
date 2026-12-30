@@ -41,7 +41,7 @@ EOF
 chmod +x "$GK_BIN/man"
 
 cat >"$GK_ROOT/profile.json" <<'JSON'
-{"schema":"trich-init/v1","profile":"GlobalKeys162","options":{},"commands":[],"bindings":[{"key":"C-c t","command":"toggle theme"}],"places":[],"roots":[],"warnings":[]}
+{"schema":"trich-init/v1","profile":"GlobalKeys162","options":{},"commands":[],"bindings":[{"key":"C-c t","command":"toggle theme"},{"key":"C-h t","command":"toggle theme"}],"places":[],"roots":[],"warnings":[]}
 JSON
 chmod 600 "$GK_ROOT/profile.json"
 
@@ -887,6 +887,128 @@ must "$H_OUT" '^info host_prompt_result kind=close-buffer action=submit choice=n
 must "$H_OUT" '^info describe_key key="C-x C-c" ' "describe-key captures C-x C-c verbatim"
 count_is "$H_OUT" '^info host_exit reason=key seq="C-x C-c"$' 1 "describe-key capture consumed quit then later exit"
 must_not "$H_OUT" 'host_key_empty' "y/n capture no key_empty"
+stop_svc
+
+# =====================================================================
+# 7b. Code prompt global routing: every C-h chord (including C-h s),
+#     profile C-h binding and C-x root service shortcuts work from an
+#     active Code prompt, cancel/replace it and never backspace+type.
+# =====================================================================
+start_svc codeprompt "$SCRIPT_DIR/m5-cockpit.events.jsonl" "$GS_WORK"
+
+cat >"$GK_ROOT/cp-ch-s.txt" <<'EOF'
+focus ses_main
+key Enter
+text abc
+key C-h
+key s
+messages status
+key q
+focus ses_main
+key Enter
+key Escape
+key C-x
+key C-c
+EOF
+run_host cp-ch-s "$GK_ROOT/cp-ch-s.txt"
+must "$H_OUT" '^info host_prompt active=1 kind=code-prompt .*event=open$' "Code prompt C-h s open"
+must "$H_OUT" '^info messages_open ok=1 active=1 .*source=key$' "Code prompt C-h s opens Messages"
+must "$H_OUT" '^info host_prompt active=1 kind=code-prompt .*text="abc" event=cancel$' "Code prompt C-h s cancels prompt with draft intact"
+must "$H_OUT" '^info host_prompt active=1 kind=code-prompt .*text="abc" event=open$' "Code prompt draft restored after C-h s"
+must_not "$H_OUT" 'text="abs"' "Code prompt C-h s did not backspace+s"
+must_not "$H_OUT" 'host_key_empty seq="C-h s"' "Code prompt C-h s not key_empty"
+count_is "$H_OUT" '^info host_exit reason=key seq="C-x C-c"$' 1 "Code prompt C-h s exit"
+
+for spec in \
+  "k|host_prompt active=1 kind=describe-key .* event=open" \
+  "a|about_open ok=1 active=1 .*source=key" \
+  "C-a|about_open ok=1 active=1 .*source=key" \
+  "c|host_prompt active=1 kind=describe-command .* event=open" \
+  "b|describe_buffer_open ok=1 active=1 .* source=key" \
+  "B|describe_bindings_open ok=1 active=1 .*source=key" \
+  "u|host_prompt active=1 kind=man-query .*event=open"; do
+  chord=${spec%%|*}
+  cp_expect=${spec#*|}
+  f="$GK_ROOT/cp-ch-$chord.txt"
+  cat >"$f" <<EOF
+focus ses_main
+key Enter
+text abc
+key C-h
+key $chord
+key Escape
+key C-x
+key C-c
+EOF
+  run_host "cp-ch-$chord" "$f"
+  must "$H_OUT" '^info host_prompt active=1 kind=code-prompt .*event=cancel$' "Code prompt C-h $chord cancels prompt"
+  must "$H_OUT" "^info $cp_expect" "Code prompt C-h $chord dispatch"
+  must_not "$H_OUT" "host_key_empty seq=\"C-h $chord\"" "Code prompt C-h $chord not key_empty"
+  count_is "$H_OUT" '^info host_exit reason=key seq="C-x C-c"$' 1 "Code prompt C-h $chord exit"
+done
+
+cat >"$GK_ROOT/cp-profile.txt" <<'EOF'
+focus ses_main
+key Enter
+text abc
+key C-h
+key t
+key C-x
+key C-c
+EOF
+run_host cp-profile "$GK_ROOT/cp-profile.txt" --profile-config "$GK_ROOT/profile.json"
+must "$H_OUT" '^info profile_binding key="C-h t" command="toggle theme" source=key$' "Code prompt profile C-h t binding"
+must "$H_OUT" '^info host_command kind=execute command="toggle theme" source=key context=service ok=1 result=ok ' "Code prompt profile C-h t dispatch"
+must "$H_OUT" '^info host_prompt active=1 kind=code-prompt .*event=cancel$' "Code prompt profile C-h t cancels prompt"
+must_not "$H_OUT" 'host_key_empty seq="C-h t"' "Code prompt profile C-h t not key_empty"
+count_is "$H_OUT" '^info host_exit reason=key seq="C-x C-c"$' 1 "Code prompt profile C-h t exit"
+
+# C-x root service shortcuts routed globally from an active Code prompt.
+cp_shortcut() {
+  name=$1
+  label=$2
+  shift 2
+  f="$GK_ROOT/cp-svc-$name.txt"
+  {
+    printf 'focus ses_main\nkey Enter\ntext abc\n'
+    for k in "$@"; do printf 'key %s\n' "$k"; done
+    printf 'key Escape\nkey C-x\nkey C-c\n'
+  } >"$f"
+  run_host "cp-svc-$name" "$f"
+  must "$H_OUT" '^info host_prompt active=1 kind=code-prompt .*event=cancel$' "Code prompt $label cancels prompt"
+  must_not "$H_OUT" "host_key_empty seq=\"$label\"" "Code prompt $label not key_empty"
+  count_is "$H_OUT" '^info host_exit reason=key seq="C-x C-c"$' 1 "Code prompt $label exit"
+}
+cp_shortcut d "C-x d" C-x d
+must "$H_OUT" '^info host_prompt active=1 kind=open-dir .* event=open$' "Code prompt C-x d opens directory prompt"
+
+cp_shortcut C-w "C-x C-w" C-x C-w
+must "$H_OUT" '^info host_save_as_action action=open source=key ok=0 reason=not_editable$' "Code prompt C-x C-w save-as from Code"
+
+cp_shortcut b "C-x b" C-x b
+must "$H_OUT" '^info buffers_filter event=prompt active=1 .*source=key$' "Code prompt C-x b switch prompt"
+
+cp_shortcut a "C-x a" C-x a
+must "$H_OUT" '^info attention_buffer_open ok=1 active=1 .* source=key$' "Code prompt C-x a attention buffer"
+
+cp_shortcut lt "C-x <" C-x '<'
+must "$H_OUT" '^info window_request .* op=attention .*"action":"next"' "Code prompt C-x < attention next"
+
+cp_shortcut vc-status "C-x v v" C-x v v
+must "$H_OUT" '^info host_command kind=execute command="vc status" source=key context=service ' "Code prompt C-x v v VC status"
+
+cp_shortcut interrupt "C-x i" C-x i
+must "$H_OUT" '^info window_request .* op=code-interrupt .*"session":"ses_main"' "Code prompt C-x i code interrupt"
+
+cp_shortcut revert "C-c A-r" C-c A-r
+must "$H_OUT" '^info host_revert_action action=open source=key ok=0 reason=not_editable$' "Code prompt C-c A-r revert from Code"
+
+cp_shortcut picker "C-x l" C-x l
+must "$H_OUT" '^info host_prompt active=1 kind=session-picker .*event=open$' "Code prompt C-x l session picker"
+
+cp_shortcut split "C-x 2" C-x 2
+must "$H_OUT" '^info window_request .* op=pane .*"action":"split","orientation":"horizontal"' "Code prompt C-x 2 pane split"
+
 stop_svc
 
 # =====================================================================

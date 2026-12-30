@@ -4814,6 +4814,7 @@ int host_service_parent_action(Host *h);
 int host_goto_line_submit(Host *h, const char *source);
 HostCmdResult host_service_bury_action(Host *h, const char *source);
 int host_service_shortcut(Host *h, const char *seq);
+int host_service_shortcut_handles(const char *seq);
 int host_send_service_key(Host *h, const char *seq);
 int host_send_service_key_arg(Host *h, const char *seq, int u);
 int host_run_source_send(Host *h, const char *source, int line,

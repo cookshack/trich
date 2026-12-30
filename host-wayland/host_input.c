@@ -3858,7 +3858,10 @@ static int host_global_key_table_apply(Host *h, const char *seq,
   if (!b || (b->flags & HOST_GKEY_SPECIAL) != 0 ||
       ((b->flags & HOST_GKEY_LATE) != 0) != (late != 0))
     return 0;
-  if (b->flags & HOST_GKEY_CANCEL_PROMPT)
+  /* Global table bindings act from prompts too: cancel a non-describe-key
+   * prompt before dispatching the command (describe-key capture is handled
+   * before this route). */
+  if (b->flags & HOST_GKEY_CANCEL_PROMPT || h->host_prompt_active)
     host_global_prompt_cancel(h);
   (void)host_execute_named(h, b->command, "key", "run");
   return 1;
@@ -4145,6 +4148,17 @@ static int host_global_key_apply(Host *h, const char *seq) {
     host_pending_set(h, seq, "prefix");
     return 1;
   }
+  /* Root service shortcuts (open directory, save-as, pane ops, attention,
+   * buffer/session switching, VC, code interrupt, revert) are global keys on
+   * every surface too. host_service_shortcut cancels an active prompt after
+   * confirming the sequence is one it handles, so prompt-local prefixed keys
+   * (C-x u/C-c C-c/...) still fall through to the prompt editor. */
+  if (h->svc && host_service_shortcut_handles(seq)) {
+    if (host_search_prompt_active(h))
+      host_search_exit_keep(h);
+    if (host_service_shortcut(h, seq))
+      return 1;
+  }
   return 0;
 }
 
@@ -4221,6 +4235,8 @@ static int host_key_global_candidate(Host *h, const char *seq) {
   if (host_key_global_prefix_token(h, seq))
     return 1;
   if (host_profile_binding_command(h, seq) != NULL)
+    return 1;
+  if (h->svc && host_service_shortcut_handles(seq))
     return 1;
   return 0;
 }
@@ -4461,18 +4477,14 @@ static int host_apply_key_seq_impl_raw(Host *h, const char *seq) {
 
     host_combine_pending_seq(h->pending_prefix, key, combined,
                              sizeof(combined));
-    if (strcmp(combined, "C-h k") == 0 ||
-        strcmp(combined, "C-h b") == 0 ||
-        strcmp(combined, "C-h B") == 0 ||
-        strcmp(combined, "C-h u") == 0 ||
-        strcmp(combined, "C-h a") == 0 ||
-        strcmp(combined, "C-h C-a") == 0 ||
-        strcmp(combined, "C-h c") == 0) {
+    /* In editable prompts C-h remains backspace unless the combined chord
+     * resolves to a global/profile binding (including C-h s messages and any
+     * profile C-h binding). Resolve through the shared global-key table
+     * instead of keeping a second hand-maintained chord list. */
+    if (host_key_global_candidate(h, combined)) {
       host_pending_clear(h, "resolved");
       return host_apply_key_seq(h, combined);
     }
-    /* In editable prompts C-h remains backspace unless it completes one of
-     * the global C-h global-routing bindings above. */
     host_pending_clear(h, "prompt_backspace");
     (void)host_prompt_key(h, "C-h");
     if (!key[0])
