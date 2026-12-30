@@ -445,6 +445,10 @@ no new dependencies.
   start without changing wrap layout, and pointer clicks map visual rows/columns
   back to logical text offsets with no `scroll_col`; PPM and token non-leak
   checks.
+- `tests/264-code-new-wrap.sh` — New Code Session builtin draft/title input
+  soft-wraps long lines at the pane input width: wrapped rows grow the input to
+  the 8-row cap, visual cursor/scroll/PageDown/PageUp follow wrapped rows,
+  stored draft text/newlines stay unchanged, and logs/token non-leak.
 - `tests/245-attention-focus-row.sh` — Code Overview Enter on a stopped
   tool-error item (turn ended on an unrecovered failed tool) focuses the owning
   Code view and selects/reveals the actual `part:<id>:tool-error` row;
@@ -5739,14 +5743,15 @@ scroll or prompt/overlay precedence:
 The six page-scroll keys `A-v`, `C-v`, `Page_Up`, `PageUp`, `Page_Down`, and
 `PageDown` are handled in one shared host path for both service and core mode
 before C-x/pending prefixes and before service key forwarding. Prompts and the
-man viewer consume keys first. Focused editable prompts (Code
-prompt/steer, `code-new` title, shell/compile and other panel prompts) page
-their own prompt editor with `Page_Up`/`PageUp`/`Page_Down`/`PageDown` and
-the `A-v`/`C-v` aliases: the page is the visible input row span minus one
-(soft-wrapped visual rows in panel prompts, logical lines in `code-new`), the
-prompt panel viewport shifts with the cursor while keeping the display-column
-goal across wrapped rows, and moves clamp at the first/last row while keeping
-text, mark/selection, undo and history untouched; `C-u` repeats the page count.
+man viewer consume keys first. Focused editable prompts (Code prompt/steer, `code-new` title, shell/compile
+and other panel prompts) page their own prompt editor with `Page_Up`/`PageUp`/
+`Page_Down`/`PageDown` and the `A-v`/`C-v` aliases: the page is the visible
+input row span minus one (soft-wrapped visual rows for panel prompts and the
+`code-new` builtin draft, which wraps long draft/title lines at the field
+width), the prompt panel viewport shifts with the cursor while keeping the
+display-column goal across wrapped rows, and moves clamp at the first/last row
+while keeping text, mark/selection, undo and history untouched; `C-u` repeats
+the page count.
 Additive `info host_prompt_page kind=... action=page-up|page-down seq=...
 from_line=... to_line=... scroll=... old_scroll=... rows=... page=...
 wrap_rows=... moved=... no_mutation=1` logs record each handled page key.

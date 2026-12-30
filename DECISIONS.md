@@ -1153,7 +1153,16 @@ Short transcripts still float the prompt directly under the content.
   past the bounded max rows, and pointer row/column hit-testing share one
   visual-row layout. `scroll_col` is always 0 for prompt panels; the wrapped
   row count is exposed as `wrap_rows` in panel logs.
-- Coverage: `host-wayland/tests/244-prompt-multiline-wrap.sh` and updated
+- The New Code Session builtin body (`surface=code-new`, rendered by the host
+  rather than a modal panel) reuses the same wrap helpers and geometry: the
+  focused draft/title input grows to as many as 8 wrapped visual rows, cursor
+  placement and the transient viewport scroll follow visual rows, the peer
+  pane preview wraps too, and logs add `wrap_rows`/`input_cols` alongside
+  visual `input_line`/`input_scroll`. PageUp/PageDown and pointer/edit
+  behavior for `code-new` page by visual rows after wrapping, like panel
+  prompts.
+- Coverage: `host-wayland/tests/244-prompt-multiline-wrap.sh`,
+  `host-wayland/tests/264-code-new-wrap.sh`, and updated
   `host-wayland/tests/167-prompt-panel.sh` long-input wrap checks.
 
 ## Bred-style hover command overlay (2026-12-30)
@@ -1392,12 +1401,12 @@ Short transcripts still float the prompt directly under the content.
 - Fix: shared prompt editor page handling in `host_prompts.c` handles
   `Page_Down`/`PageDown`/`Page_Up`/`PageUp` and `C-v`/`A-v` aliases. Page
   size is the visible prompt input row count minus one, computed as
-  soft-wrapped visual rows for panel prompts (`host_prompt_panel_geom` +
-  `host_prompt_wrap_next`/visual row helpers) and logical lines for the
-  `code-new` buffer; page moves update the prompt editor point via
-  `set-point` so text, mark/selection, undo and history index stay unchanged,
-  clamp at the first/last row, preserve the display-column goal across wrapped
-  rows, and repeat under `C-u` like editable page commands. A transient
+  soft-wrapped visual rows for panel prompts and the `code-new` builtin draft
+  (`host_prompt_panel_geom` + `host_prompt_wrap_next`/visual row helpers);
+  page moves update the prompt editor point via `set-point` so text, mark/
+  selection, undo and history index stay unchanged, clamp at the first/last
+  row, preserve the display-column goal across wrapped rows, and repeat under
+  `C-u` like editable page commands. A transient
   `host_prompt_scroll_line` tracks the prompt panel/code-new viewport so page
   moves shift viewport and cursor together while non-page edits keep the cursor
   visible; it is reset on prompt open/clear/restore. Additive
@@ -1411,7 +1420,9 @@ Short transcripts still float the prompt directly under the content.
   prompt PageDown/PageDown/PageDown/clamp/PageUp/PageUp/PageUp, C-v/A-v, panel
   and PPM assertions; code-steer 10-line PageDown/PageUp; 1000-char wrapped
   prompt visual-row page with display-column goal preserved; `code-new` title
-  10-line Home/PageDown/PageUp, no create request, PPM diff; token/log non-leak).
+  10-line Home/PageDown/PageUp, no create request, PPM diff; token/log non-leak)
+  and `host-wayland/tests/264-code-new-wrap.sh` (wrapped code-new draft rows,
+  visual cursor/scroll/page, stored draft unchanged).
   Existing `103-newline-indent`, `129-code-mounts`, `167-prompt-panel`,
   `221-prompt-cp-cn`, `243-code-new-buffer`, `244-prompt-multiline-wrap`,
   `246-code-prompt-inset`, `251-cu-editor-universal`, `255-list-page-scroll`

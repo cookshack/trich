@@ -8647,9 +8647,67 @@ int host_prompt_paste_primary(Host *h, const char *source) {
   return ok;
 }
 
-static int host_code_new_input_rows(const Host *h, int max_rows);
-static int host_code_new_cursor_line_col(const char *text, size_t cursor,
-                                         int *line_out, int *col_out);
+/* New Code Session draft/title input geometry: the text field sits 4*s inside
+ * the pane edges (matching the prompt fill inset) and soft-wraps at the
+ * resulting display width. */
+static void host_code_new_text_x_bounds(const Host *h, int x0, int x1,
+                                        int *out_x0, int *out_x1) {
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int tx0 = x0 + 4 * s;
+  int tx1 = x1 - 4 * s;
+
+  if (tx1 <= tx0) {
+    tx0 = x0;
+    tx1 = x1;
+  }
+  if (out_x0)
+    *out_x0 = tx0;
+  if (out_x1)
+    *out_x1 = tx1;
+}
+
+static int host_code_new_input_cols(const Host *h, int x0, int x1) {
+  int s = h && h->scale > 0 ? h->scale : 1;
+  double cw = h && h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
+  int tx0 = 0;
+  int tx1 = 0;
+  int cols;
+
+  host_code_new_text_x_bounds(h, x0, x1, &tx0, &tx1);
+  cols = (int)floor((double)(tx1 - tx0) / cw);
+  if (cols < 1)
+    cols = 1;
+  return cols;
+}
+
+static int host_code_new_cols_for_pane(const Host *h,
+                                       const ServicePane *p) {
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int win_w = h && h->width > 0 ? h->width * s : 0;
+  int x0;
+  int x1;
+
+  if (!h)
+    return 1;
+  if (p) {
+    x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+    x1 = h->margin_px +
+         (int)llround((double)(p->x + p->cols) * h->cell_w);
+  }
+  else {
+    x0 = h->margin_px;
+    x1 = win_w > 0 ? win_w - h->margin_px : x0 + 1;
+  }
+  if (x0 < 0)
+    x0 = 0;
+  if (win_w > 0 && x1 > win_w)
+    x1 = win_w;
+  if (x1 <= x0)
+    x1 = x0 + 1;
+  return host_code_new_input_cols(h, x0, x1);
+}
+
+static int host_code_new_input_rows(const Host *h, int cols, int max_rows);
 
 typedef struct {
   int rows;
@@ -8659,7 +8717,6 @@ typedef struct {
   int cursor_row;
   int cursor_col;
   int max_scroll;
-  int code_new;
 } HostPromptPageMetrics;
 
 static int host_prompt_page_dir(const char *seq) {
@@ -8678,7 +8735,6 @@ static int host_prompt_page_metrics(Host *h, HostPromptPageMetrics *m) {
   const char *text;
   size_t len;
   size_t cursor;
-  size_t tlen;
 
   if (!h || !m)
     return 0;
@@ -8694,25 +8750,22 @@ static int host_prompt_page_metrics(Host *h, HostPromptPageMetrics *m) {
                             : host_local_content_rows(h);
     int base_row = content_rows > 1 ? 1 : 0;
     int rows_left = content_rows - base_row;
-    int total_lines = 1;
+    int cols;
 
     if (rows_left < 1)
       rows_left = 1;
-    for (tlen = 0; tlen < len; tlen++)
-      if (text[tlen] == '\n')
-        total_lines++;
-    m->rows = host_code_new_input_rows(h, rows_left);
-    if (m->rows > total_lines)
-      m->rows = total_lines;
+    cols = host_code_new_cols_for_pane(h, pane);
+    m->cols = cols;
+    m->rows = host_code_new_input_rows(h, cols, rows_left);
+    m->total_rows = host_prompt_visual_row_count(text, len, cols);
+    if (m->rows > m->total_rows)
+      m->rows = m->total_rows;
     if (m->rows < 1)
       m->rows = 1;
-    m->cols = 0;
-    m->total_rows = total_lines;
-    host_code_new_cursor_line_col(text, cursor, &m->cursor_row,
-                                  &m->cursor_col);
+    host_prompt_visual_cursor(text, len, cols, cursor, &m->cursor_row,
+                              &m->cursor_col);
     m->scroll = h->host_prompt_scroll_line;
-    m->max_scroll = total_lines - m->rows;
-    m->code_new = 1;
+    m->max_scroll = m->total_rows - m->rows;
   }
   else if (host_prompt_panel_kind(h)) {
     HostPromptPanelGeom g;
@@ -8749,34 +8802,6 @@ static int host_prompt_page_metrics(Host *h, HostPromptPageMetrics *m) {
   if (m->scroll > m->max_scroll)
     m->scroll = m->max_scroll;
   return 1;
-}
-
-static size_t host_prompt_page_logical_offset(const char *text, size_t len,
-                                              int line, int col) {
-  size_t pos = 0;
-  size_t start = 0;
-  size_t end;
-  int cur = 0;
-
-  if (!text)
-    return 0;
-  while (cur < line && pos < len) {
-    if (text[pos] == '\n') {
-      cur++;
-      start = pos + 1;
-    }
-    pos++;
-  }
-  pos = start;
-  while (pos < len && text[pos] != '\n')
-    pos++;
-  end = pos;
-  if (col < 0)
-    col = 0;
-  pos = start + (size_t)col;
-  if (pos > end)
-    pos = end;
-  return pos;
 }
 
 static void host_prompt_page_key(Host *h, int dir, const char *seq,
@@ -8846,9 +8871,7 @@ static void host_prompt_page_key(Host *h, int dir, const char *seq,
 
   text = h->host_prompt_text;
   len = strlen(text);
-  if (m.code_new)
-    off = host_prompt_page_logical_offset(text, len, target_row, goal);
-  else {
+  {
     size_t start = 0;
     size_t end = 0;
 
@@ -12541,48 +12564,18 @@ int host_code_new_submit(Host *h) {
   return host_code_new_do_submit(h);
 }
 
-static int host_code_new_input_rows(const Host *h, int max_rows) {
-  const char *p = h ? h->host_prompt_text : "";
-  int rows = 1;
+static int host_code_new_input_rows(const Host *h, int cols, int max_rows) {
+  const char *text = h ? h->host_prompt_text : "";
+  int rows = host_prompt_visual_row_count(text, strlen(text), cols);
   int max = max_rows < 1 ? 1 : max_rows;
 
   if (max > 8)
     max = 8;
-  while (*p) {
-    if (*p == '\n')
-      rows++;
-    p++;
-  }
   if (rows > max)
     rows = max;
   if (rows < 1)
     rows = 1;
   return rows;
-}
-
-static int host_code_new_cursor_line_col(const char *text, size_t cursor,
-                                         int *line_out, int *col_out) {
-  size_t i = 0;
-  int line = 0;
-  int col = 0;
-
-  if (!text)
-    text = "";
-  while (text[i] && i < cursor) {
-    if (text[i] == '\n') {
-      line++;
-      col = 0;
-      i++;
-      continue;
-    }
-    col++;
-    i++;
-  }
-  if (line_out)
-    *line_out = line;
-  if (col_out)
-    *col_out = col;
-  return line;
 }
 
 static void host_code_new_draw_prompt_meta(Host *h,
@@ -12618,11 +12611,13 @@ static void host_code_new_draw_peer(Host *h, ShmBuffer *b,
   const ServiceViewEntry *e;
   const HostPalette *pal;
   const char *draft;
-  const char *line_start;
-  const char *p_txt;
   int s;
+  int tx0 = 0;
+  int tx1 = 0;
+  int cols;
   int row = 0;
-  int total;
+  size_t len;
+  size_t pos = 0;
   double bottom;
 
   if (!h || !b || !h->svc || !p || !p->view || h->line_h <= 0)
@@ -12636,43 +12631,42 @@ static void host_code_new_draw_peer(Host *h, ShmBuffer *b,
   s = h->scale > 0 ? h->scale : 1;
   bottom = (double)content_y0 + (double)content_rows * (double)h->line_h;
   draft = e->builtin_draft ? e->builtin_draft : "";
-  p_txt = draft;
-  line_start = p_txt;
-  total = 1;
-  while (*p_txt) {
-    if (*p_txt == '\n')
-      total++;
-    p_txt++;
-  }
-  p_txt = draft;
-  line_start = p_txt;
+  len = strlen(draft);
+  host_code_new_text_x_bounds(h, x0, x1, &tx0, &tx1);
+  cols = host_code_new_input_cols(h, x0, x1);
   if (content_rows > 1) {
     host_code_new_draw_prompt_meta(h, e, b, x0, x1, content_y0, pal);
     row = 1;
   }
   while (row < content_rows) {
-    const char *le = line_start;
+    size_t start = 0;
+    size_t end = 0;
+    size_t next = 0;
+    int nl = 0;
+    int more;
     char linebuf[2048];
-    size_t n;
+    size_t dn = 0;
+    size_t k;
 
-    if (row >= total)
-      break;
-    while (*le && *le != '\n')
-      le++;
-    n = (size_t)(le - line_start);
-    if (n >= sizeof(linebuf))
-      n = sizeof(linebuf) - 1;
-    memcpy(linebuf, line_start, n);
-    linebuf[n] = '\0';
-    draw_text_run(h, b, linebuf, strlen(linebuf),
-                  (double)(x0 + 4 * s),
-                  (double)(content_y0 + row * h->line_h) +
-                      (double)h->ascent_px,
-                  x0, content_y0, x1, (int)bottom, pal->text_primary, 0);
+    more = host_prompt_wrap_next(draft, len, pos, cols, &start, &end,
+                                 &next, &nl);
+    for (k = start; k < end && dn + 1 < sizeof(linebuf); k++) {
+      unsigned char c = (unsigned char)draft[k];
+
+      if (c < 0x20 || c == 0x7f)
+        c = ' ';
+      linebuf[dn++] = (char)c;
+    }
+    linebuf[dn] = '\0';
+    if (dn > 0)
+      draw_text_run(h, b, linebuf, dn, (double)tx0,
+                    (double)(content_y0 + row * h->line_h) +
+                        (double)h->ascent_px,
+                    tx0, content_y0, tx1, (int)bottom, pal->text_primary, 0);
     row++;
-    if (!*le)
+    if (!more)
       break;
-    line_start = le + 1;
+    pos = next;
   }
   if (e->builtin_mounts_set && row < content_rows) {
     char header[96];
@@ -12714,12 +12708,14 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
   int cursor_line = 0;
   int cursor_col = 0;
   int first_line = 0;
-  int i;
   int row = 0;
-  int line_count = 0;
   int max_mount_rows;
   int scroll;
   int count;
+  int tx0 = 0;
+  int tx1 = 0;
+  int input_cols = 1;
+  int wrap_rows = 1;
   char header[256];
   char key[512];
 
@@ -12749,36 +12745,39 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
   }
   input_y0 = content_y0 + base_row * h->line_h;
   input_clip_rows = content_rows - base_row;
-  rows_left = input_clip_rows;
-  input_rows = host_code_new_input_rows(h, rows_left);
-  (void)host_code_new_cursor_line_col(h->host_prompt_text,
-                                      h->host_prompt_cursor, &cursor_line,
-                                      &cursor_col);
+  rows_left = input_clip_rows < 1 ? 1 : input_clip_rows;
+  host_code_new_text_x_bounds(h, x0, x1, &tx0, &tx1);
+  input_cols = host_code_new_input_cols(h, x0, x1);
+  input_rows = host_code_new_input_rows(h, input_cols, rows_left);
   /* Draw multiline title/initial-prompt input inside the pane. The whole
    * input block uses the prompt input fill (same as other prompt panels and
-   * the previous code-new prompt overlay), not just the cursor line. */
+   * the previous code-new prompt overlay), not just the cursor line. Long
+   * logical lines soft-wrap at the field display width; stored draft text
+   * and newline structure are unchanged. */
   {
-    const char *p_txt = h->host_prompt_text;
-    const char *line_start = p_txt;
-    int total_lines = 0;
-    int max_input = input_rows;
+    const char *text = h->host_prompt_text;
+    size_t len = strlen(text);
+    size_t cursor = h->host_prompt_cursor <= len ? h->host_prompt_cursor
+                                                 : len;
     int visible_lines;
     int max_first;
     int field_rows = input_rows < input_clip_rows ? input_rows
                                                   : input_clip_rows;
     HostColor field_fill = host_prompt_panel_input_fill(pal);
+    double cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
+    size_t pos = 0;
+    int vrow = 0;
 
+    wrap_rows = host_prompt_visual_row_count(text, len, input_cols);
+    if (wrap_rows < 1)
+      wrap_rows = 1;
+    host_prompt_visual_cursor(text, len, input_cols, cursor, &cursor_line,
+                              &cursor_col);
     if (field_rows > 0)
       buf_fill_color(b, x0 + 2 * s, input_y0, x1 - 2 * s,
                      input_y0 + field_rows * h->line_h, field_fill);
-    while (*p_txt) {
-      if (*p_txt == '\n')
-        total_lines++;
-      p_txt++;
-    }
-    total_lines++;
-    visible_lines = total_lines > max_input ? max_input : total_lines;
-    max_first = total_lines > visible_lines ? total_lines - visible_lines : 0;
+    visible_lines = wrap_rows > input_rows ? input_rows : wrap_rows;
+    max_first = wrap_rows > visible_lines ? wrap_rows - visible_lines : 0;
     first_line = h->host_prompt_scroll_line;
     if (first_line < 0)
       first_line = 0;
@@ -12795,73 +12794,88 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
         first_line = max_first;
     }
     h->host_prompt_scroll_line = first_line;
-    p_txt = h->host_prompt_text;
-    line_start = p_txt;
-    row = base_row;
-    for (i = 0; i < total_lines && i < first_line + visible_lines; i++) {
-      const char *le = line_start;
+    for (;;) {
+      size_t start = 0;
+      size_t end = 0;
+      size_t next = 0;
+      int nl = 0;
+      int more;
 
-      while (*le && *le != '\n')
-        le++;
-      if (i >= first_line) {
-        int ridx = row - base_row;
+      more = host_prompt_wrap_next(text, len, pos, input_cols, &start, &end,
+                                   &next, &nl);
+      if (vrow >= first_line) {
+        int ridx = vrow - first_line;
         int ry = input_y0 + ridx * h->line_h;
         double baseline = (double)ry + (double)h->ascent_px;
-        char linebuf[2048];
-        size_t n = (size_t)(le - line_start);
 
-        row++;
         if (ry + h->line_h > input_y0 + input_clip_rows * h->line_h)
           break;
-        if (n >= sizeof(linebuf))
-          n = sizeof(linebuf) - 1;
-        memcpy(linebuf, line_start, n);
-        linebuf[n] = '\0';
-        if (linebuf[0] || h->host_prompt_text[0]) {
-          draw_text_run(h, b, linebuf, strlen(linebuf),
-                        (double)(x0 + 4 * s), baseline, x0, input_y0, x1,
-                        input_y0 + input_clip_rows * h->line_h,
-                        h->host_prompt_mounts_focus ? pal->text_primary
-                                                    : pal->text_emph, 0);
+        if (end > start) {
+          char linebuf[2048];
+          size_t dn = 0;
+          size_t k;
+
+          for (k = start; k < end && dn + 1 < sizeof(linebuf); k++) {
+            unsigned char c = (unsigned char)text[k];
+
+            if (c < 0x20 || c == 0x7f)
+              c = ' ';
+            linebuf[dn++] = (char)c;
+          }
+          linebuf[dn] = '\0';
+          if (dn > 0)
+            draw_text_run(h, b, linebuf, dn, (double)tx0, baseline, tx0,
+                          input_y0, tx1,
+                          input_y0 + input_clip_rows * h->line_h,
+                          h->host_prompt_mounts_focus ? pal->text_primary
+                                                      : pal->text_emph, 0);
         }
-        else if (i == 0 && h->host_prompt_placeholder[0]) {
+        else if (vrow == 0 && len == 0 && h->host_prompt_placeholder[0]) {
           draw_text_run(h, b, h->host_prompt_placeholder,
-                        strlen(h->host_prompt_placeholder),
-                        (double)(x0 + 4 * s), baseline, x0, input_y0, x1,
+                        strlen(h->host_prompt_placeholder), (double)tx0,
+                        baseline, tx0, input_y0, tx1,
                         input_y0 + input_clip_rows * h->line_h,
                         pal->text_dim, 0);
         }
-        if (!h->host_prompt_mounts_focus && i == cursor_line) {
-          int cx = x0 + 4 * s + (int)llround((double)cursor_col * h->cell_w);
+        if (!h->host_prompt_mounts_focus && vrow == cursor_line) {
+          int cx = tx0 + (int)llround((double)cursor_col * cw);
 
-          if (cx > x1 - 2 * s)
-            cx = x1 - 2 * s;
-          if (cx < x0)
-            cx = x0;
+          if (cx > tx1)
+            cx = tx1;
+          if (cx < tx0)
+            cx = tx0;
           buf_fill_color(b, cx, ry + s, cx + 2 * s, ry + h->line_h - s,
                          pal->cursor);
         }
       }
-      line_start = *le ? le + 1 : le;
+      if (!more)
+        break;
+      vrow++;
+      if (vrow >= first_line + visible_lines)
+        break;
+      pos = next;
     }
   }
   {
     char panel_key[512];
 
     snprintf(panel_key, sizeof(panel_key),
-             "code-new|%.240s|%zu|%d|%d|%d|%d", h->host_prompt_text,
-             h->host_prompt_cursor, input_rows, content_rows,
-             h->host_prompt_mounts_active, first_line);
+             "code-new|%.240s|%zu|%d|%d|%d|%d|%d|%d|%d|%d",
+             h->host_prompt_text, h->host_prompt_cursor, input_rows,
+             content_rows, h->host_prompt_mounts_active, first_line,
+             input_cols, wrap_rows, cursor_line,
+             h->host_prompt_mounts_focus);
     if (strcmp(panel_key, h->code_new_render_key) != 0) {
       snprintf(h->code_new_render_key, sizeof(h->code_new_render_key), "%s",
                panel_key);
       printf("info host_prompt_panel active=1 kind=code-new input_rows=%d "
              "under_rows=%d cursor=%zu input_line=%d input_scroll=%d "
-             "source=render\n",
+             "wrap_rows=%d input_cols=%d source=render\n",
              input_rows, host_prompt_code_mounts_active(h)
                              ? h->host_prompt_mounts_count
                              : 0,
-             h->host_prompt_cursor, cursor_line, first_line);
+             h->host_prompt_cursor, cursor_line, first_line, wrap_rows,
+             input_cols);
       fflush(stdout);
     }
   }
@@ -12971,7 +12985,6 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
       fflush(stdout);
     }
   }
-  (void)line_count;
 }
 
 /* ---------- Code prompt bottom inset sync (service viewport geometry) ---------- */
