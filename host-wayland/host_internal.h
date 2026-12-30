@@ -3664,6 +3664,7 @@ int host_code_action_chip_at(const ServiceRow *r, int line_width, int col);
 int service_attention_count(const ServiceView *v, const char *kind);
 #define HOST_COMMAND_PICKER_MAX 512
 void host_command_canon(const char *in, char *out, size_t cap);
+void host_command_display_name(const char *name, char *out, size_t cap);
 void host_command_overlay_text(const char *name, const char *needle,
                                       char *out, size_t cap);
 const char *host_command_surface_name(Host *h);

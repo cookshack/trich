@@ -54,6 +54,32 @@ void host_command_canon(const char *in, char *out, size_t cap) {
 }
 
 
+/* Bred cmd.mjs canon() display form: each space-separated word is capitalized
+ * (first letter upper, rest lower). Matching and logs keep the lowercase
+ * canonical command name; only the Execute overlay list displays this. */
+void host_command_display_name(const char *name, char *out, size_t cap) {
+  const unsigned char *p = (const unsigned char *)(name ? name : "");
+  size_t n = 0;
+  int word_start = 1;
+
+  if (!out || cap == 0)
+    return;
+  while (*p && n + 1 < cap) {
+    unsigned char c = *p++;
+
+    if (c == ' ' || c == '\t') {
+      out[n++] = (char)c;
+      word_start = 1;
+    }
+    else {
+      out[n++] = (char)(word_start ? toupper(c) : tolower(c));
+      word_start = 0;
+    }
+  }
+  out[n] = '\0';
+}
+
+
 /* Split a lowercase name/needle into words (space-separated, empties dropped). */
 static int host_command_words(const char *s, char words[][64], int max_words) {
   int n = 0;

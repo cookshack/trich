@@ -18237,9 +18237,14 @@ static void draw_execute_overlay(Host *h, ShmBuffer *b) {
         buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + row_h,
                        pal->overlay_selected_bg);
       baseline = (double)row_y + (double)h->ascent_px;
-      draw_text_run(h, b, list[i]->name, strlen(list[i]->name),
-                    (double)(x0 + 6 * s), baseline, x0, y0, x1, y1,
-                    pal->text_primary, 0);
+      {
+        char display[256];
+
+        host_command_display_name(list[i]->name, display, sizeof(display));
+        draw_text_run(h, b, display, strlen(display),
+                      (double)(x0 + 6 * s), baseline, x0, y0, x1, y1,
+                      pal->text_primary, 0);
+      }
       if (i == top && h->host_prompt_text[0]) {
         char overlay[1200];
 
