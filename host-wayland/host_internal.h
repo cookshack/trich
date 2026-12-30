@@ -4834,6 +4834,8 @@ void host_options_draw_pane(Host *h, ShmBuffer *b,
 int host_options_script(Host *h, char *rest);
 int host_options_toggle_bool_named(Host *h, const char *name, int default_val,
                                    const char *source);
+int host_options_set_bool_named(Host *h, const char *name, int default_val,
+                                int value, const char *source);
 int host_options_set_string_by_name(Host *h, const char *name,
                                     const char *value, const char *scope,
                                     const char *source);

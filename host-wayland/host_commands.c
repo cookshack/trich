@@ -13988,18 +13988,37 @@ static int host_ruler_toggle_buffer_override(Host *h, const char *key,
   return enabled;
 }
 
+static int host_ruler_set_buffer_override(Host *h, const char *key,
+                                          int want, const char *source) {
+  HostRulerOptions eff;
+
+  if (!h || !key || !key[0])
+    return -1;
+  host_ruler_options_resolve(h, key, &eff);
+  if (eff.enabled == (want ? 1 : 0))
+    return eff.enabled;
+  return host_ruler_toggle_buffer_override(h, key, source);
+}
+
 static HostCmdResult host_cmd_enable_ruler(Host *h, const char *arg) {
   const char *src = host_action_source(h, "command");
   HostRulerOptions ro;
+  int u = h ? h->host_active_universal_arg : 1;
+  int fixed = u > 1;
   int ok;
 
   (void)arg;
   if (!h)
     return HOST_CMD_CONTEXT;
-  ok = host_options_toggle_bool_named(h, "ruler.enabled", 1, src);
+  if (fixed)
+    ok = host_options_set_bool_named(h, "ruler.enabled", 1, u == 4 ? 0 : 1,
+                                     src);
+  else
+    ok = host_options_toggle_bool_named(h, "ruler.enabled", 1, src);
   host_ruler_options_resolve(h, NULL, &ro);
-  printf("info ruler_command action=toggle scope=profile name=\"ruler.enabled\" "
-         "enabled=%d ok=%d source=%s\n", ro.enabled, ok, src);
+  printf("info ruler_command action=%s scope=profile name=\"ruler.enabled\" "
+         "enabled=%d ok=%d source=%s\n", fixed ? "set" : "toggle", ro.enabled,
+         ok, src);
   fflush(stdout);
   h->redraw_needed = 1;
   return ok ? HOST_CMD_OK : HOST_CMD_FAILED;
@@ -14008,24 +14027,30 @@ static HostCmdResult host_cmd_enable_ruler(Host *h, const char *arg) {
 static HostCmdResult host_cmd_buffer_enable_ruler(Host *h, const char *arg) {
   const char *src = host_action_source(h, "command");
   char key[HOST_RULER_KEY_CAP];
+  int u = h ? h->host_active_universal_arg : 1;
+  int fixed = u > 1;
   int enabled;
 
   (void)arg;
   if (!h)
     return HOST_CMD_CONTEXT;
   if (!host_editable_buffer_key(h, key, sizeof(key))) {
-    printf("info ruler_command action=buffer-toggle scope=buffer "
+    printf("info ruler_command action=%s scope=buffer "
            "name=\"ruler.enabled\" enabled=0 ok=0 reason=not_editable "
-           "no_mutation=1 source=%s\n", src);
+           "no_mutation=1 source=%s\n",
+           fixed ? "buffer-set" : "buffer-toggle", src);
     fflush(stdout);
     return HOST_CMD_CONTEXT;
   }
-  enabled = host_ruler_toggle_buffer_override(h, key, src);
+  if (fixed)
+    enabled = host_ruler_set_buffer_override(h, key, u == 4 ? 0 : 1, src);
+  else
+    enabled = host_ruler_toggle_buffer_override(h, key, src);
   if (enabled < 0)
     return HOST_CMD_FAILED;
-  printf("info ruler_command action=buffer-toggle scope=buffer "
+  printf("info ruler_command action=%s scope=buffer "
          "name=\"ruler.enabled\" enabled=%d ok=1 source=%s\n",
-         enabled, src);
+         fixed ? "buffer-set" : "buffer-toggle", enabled, src);
   fflush(stdout);
   h->redraw_needed = 1;
   return HOST_CMD_OK;
@@ -14089,21 +14114,38 @@ static int host_occurrence_toggle_buffer_override(Host *h, const char *key,
   return enabled;
 }
 
+static int host_occurrence_set_buffer_override(Host *h, const char *key,
+                                               int want, const char *source) {
+  HostOccurrenceOptions eff;
+
+  if (!h || !key || !key[0])
+    return -1;
+  host_occurrence_options_resolve(h, key, &eff);
+  if (eff.enabled == (want ? 1 : 0))
+    return eff.enabled;
+  return host_occurrence_toggle_buffer_override(h, key, source);
+}
+
 static HostCmdResult host_cmd_highlight_occurrences(Host *h, const char *arg) {
   const char *src = host_action_source(h, "command");
   HostOccurrenceOptions oo;
+  int u = h ? h->host_active_universal_arg : 1;
+  int fixed = u > 1;
   int ok;
 
   (void)arg;
   if (!h)
     return HOST_CMD_CONTEXT;
-  ok = host_options_toggle_bool_named(h,
-                                      "core.highlight.occurrences.enabled",
-                                      1, src);
+  if (fixed)
+    ok = host_options_set_bool_named(
+        h, "core.highlight.occurrences.enabled", 1, u == 4 ? 0 : 1, src);
+  else
+    ok = host_options_toggle_bool_named(
+        h, "core.highlight.occurrences.enabled", 1, src);
   host_occurrence_options_resolve(h, NULL, &oo);
-  printf("info occurrence_command action=toggle scope=profile "
+  printf("info occurrence_command action=%s scope=profile "
          "name=\"core.highlight.occurrences.enabled\" enabled=%d ok=%d "
-         "source=%s\n", oo.enabled, ok, src);
+         "source=%s\n", fixed ? "set" : "toggle", oo.enabled, ok, src);
   fflush(stdout);
   h->redraw_needed = 1;
   return ok ? HOST_CMD_OK : HOST_CMD_FAILED;
@@ -14113,24 +14155,30 @@ static HostCmdResult host_cmd_buffer_highlight_occurrences(Host *h,
                                                            const char *arg) {
   const char *src = host_action_source(h, "command");
   char key[HOST_RULER_KEY_CAP];
+  int u = h ? h->host_active_universal_arg : 1;
+  int fixed = u > 1;
   int enabled;
 
   (void)arg;
   if (!h)
     return HOST_CMD_CONTEXT;
   if (!host_editable_buffer_key(h, key, sizeof(key))) {
-    printf("info occurrence_command action=buffer-toggle scope=buffer "
+    printf("info occurrence_command action=%s scope=buffer "
            "name=\"core.highlight.occurrences.enabled\" enabled=0 ok=0 "
-           "reason=not_editable no_mutation=1 source=%s\n", src);
+           "reason=not_editable no_mutation=1 source=%s\n",
+           fixed ? "buffer-set" : "buffer-toggle", src);
     fflush(stdout);
     return HOST_CMD_CONTEXT;
   }
-  enabled = host_occurrence_toggle_buffer_override(h, key, src);
+  if (fixed)
+    enabled = host_occurrence_set_buffer_override(h, key, u == 4 ? 0 : 1, src);
+  else
+    enabled = host_occurrence_toggle_buffer_override(h, key, src);
   if (enabled < 0)
     return HOST_CMD_FAILED;
-  printf("info occurrence_command action=buffer-toggle scope=buffer "
+  printf("info occurrence_command action=%s scope=buffer "
          "name=\"core.highlight.occurrences.enabled\" enabled=%d ok=1 "
-         "source=%s\n", enabled, src);
+         "source=%s\n", fixed ? "buffer-set" : "buffer-toggle", enabled, src);
   fflush(stdout);
   h->redraw_needed = 1;
   return HOST_CMD_OK;

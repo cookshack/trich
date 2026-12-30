@@ -357,6 +357,45 @@ NODE
 }
 check_ppm_ink "$CU_DIR/editor.ppm" 800 400 100
 
+cat >"$CU_DIR/options.txt" <<'EOF'
+open-file fwd.txt 1 1
+options set ruler.enabled true
+options set core.highlight.occurrences.enabled true
+options close
+key C-u
+command run enable ruler
+key C-u
+command run buffer enable ruler
+key C-u
+command run highlight occurrences
+key C-u
+command run buffer highlight occurrences
+key C-u
+key C-u
+command run enable ruler
+key C-u
+key C-u
+command run highlight occurrences
+EOF
+run_cu_host options "$CU_DIR/options.txt" --width 800 --height 400
+node - "$CU_DIR/options.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+function fail(msg) { console.error('test: 251 options ' + msg); process.exit(1) }
+function one(re, desc) {
+  if (!lines.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' +
+         JSON.stringify(lines.filter(l => /ruler_command|occurrence_command|options_/.test(l)).slice(-16)))
+}
+one(/^info ruler_command action=set scope=profile name="ruler\.enabled" enabled=0 ok=1 /, 'C-u enable ruler disables')
+one(/^info ruler_command action=buffer-set scope=buffer name="ruler\.enabled" enabled=0 ok=1 /, 'C-u buffer enable ruler disables')
+one(/^info occurrence_command action=set scope=profile name="core\.highlight\.occurrences\.enabled" enabled=0 ok=1 /, 'C-u highlight occurrences disables')
+one(/^info occurrence_command action=buffer-set scope=buffer name="core\.highlight\.occurrences\.enabled" enabled=0 ok=1 /, 'C-u buffer highlight occurrences disables')
+one(/^info ruler_command action=set scope=profile name="ruler\.enabled" enabled=1 ok=1 /, 'C-u C-u enable ruler enables')
+one(/^info occurrence_command action=set scope=profile name="core\.highlight\.occurrences\.enabled" enabled=1 ok=1 /, 'C-u C-u highlight occurrences enables')
+console.log('  option enable C-u disable/enable assertions PASS')
+NODE
+
 kill -0 "$SVC_PID" 2>/dev/null || {
   echo "test: 251 service died early" >&2
   exit 1

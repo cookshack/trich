@@ -6342,6 +6342,28 @@ int host_options_toggle_bool_named(Host *h, const char *name, int default_val,
   return 1;
 }
 
+/* Set a named profile bool exactly (Bred Ed.enable/Opt.set with a universal
+ * argument: u == 4 disables, other u enables). Existing no-u command behavior
+ * remains the local toggle. */
+int host_options_set_bool_named(Host *h, const char *name, int default_val,
+                                int value, const char *source) {
+  int idx = h && name ? host_options_find(h, name) : -1;
+  int cur = default_val ? 1 : 0;
+
+  if (!h || !name || !name[0])
+    return 0;
+  if (idx >= 0) {
+    HostOption *o = &h->options.items[idx];
+    if (strcmp(o->type, "bool") != 0)
+      return 0;
+    if (o->value && o->value->kind == PJ_BOOL)
+      cur = o->value->boolean ? 1 : 0;
+  }
+  if ((cur ? 1 : 0) == (value ? 1 : 0))
+    return 1;
+  return host_options_toggle_bool_named(h, name, default_val, source);
+}
+
 
 static void host_options_toggle_theme(Host *h, int idx, const char *source) {
   HostOption *o;

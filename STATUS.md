@@ -69,7 +69,9 @@ with target-layer submit/cancel, sensitive refusal, and bridge persistence
 (`host-wayland/tests/250-option-string-edit.sh`). Bred `C-u` universal argument
 is matched across editable buffers and prompts (motion/word/line/delete/
 self-insert/comment/indent/page/mark/quoted/command/A-x/Dir plus prompt
-C-a C-k clear; `host-wayland/tests/251-cu-editor-universal.sh`,
+C-a C-k clear and Bred enable-option C-u disable/enable semantics for
+`enable ruler`/`buffer enable ruler`/`highlight occurrences`/`buffer
+highlight occurrences`; `host-wayland/tests/251-cu-editor-universal.sh`,
 `183-cu-open-file-at-point.sh`, `250-option-string-edit.sh`,
 `095-buffers-modehelp.sh` PASS).
 

@@ -8253,16 +8253,21 @@ set/profile/global/script edits apply live).
 
 Commands (no default key binding is added):
 
-- `enable ruler` (`HOST_CTX_BOTH`, all surfaces): toggles `ruler.enabled` in
-  the profile layer through the same pending-bridge/options-change path as
-  the Options overlay, and logs additive
+- `enable ruler` (`HOST_CTX_BOTH`, all surfaces): without `C-u` toggles
+  `ruler.enabled` in the profile layer through the same pending-bridge/
+  options-change path as the Options overlay, and logs additive
   `info ruler_command action=toggle scope=profile name="ruler.enabled"
   enabled=<0|1> ok=<0|1> source=<source>` (no option values/secret paths).
-- `buffer enable ruler` (editable/core surfaces): toggles a bounded
-  window-only per-view override (keyed by the focused view id internally; never
-  persisted, restored, or logged), so a buffer can show the ruler while the
-  profile/global option is disabled and vice versa; toggling back to the
-  profile value removes the override. Logs
+  With a universal argument it follows Bred `Ed.enable`: single `C-u`
+  (`u == 4`) sets `ruler.enabled` disabled (0), larger repeats (`u == 16`,
+  ...) set it enabled (1), logging `action=set` (same `enabled/ok/source`).
+- `buffer enable ruler` (editable/core surfaces): without `C-u` toggles a
+  bounded window-only per-view override (keyed by the focused view id
+  internally; never persisted, restored, or logged), so a buffer can show the
+  ruler while the profile/global option is disabled and vice versa; toggling
+  back to the profile value removes the override. With a universal argument it
+  sets the per-buffer override to the Bred value (`u == 4` disables, larger
+  repeats enable) and logs `action=buffer-set`. Without `C-u` logs
   `info ruler_command action=buffer-toggle scope=buffer
   name="ruler.enabled" enabled=<0|1> ok=<1> source=<source>`.
 
@@ -8271,9 +8276,7 @@ not implemented in this slice. The visual ruler, options, commands and
 per-buffer toggle are primary; there is no existing deterministic service/core
 wrap operation, and this card forbids logic-go service/restore/PROTOCOL
 behavior changes beyond option-schema parity, so no default `A-q` binding or
-unbacked service edit is added. Bred's universal-prefix "disable" variant of
-`enable ruler`/`buffer enable ruler` is not modeled; the host commands toggle
-the effective option/override. Headless coverage: `tests/180-ruler-guide.sh`
+unbacked service edit is added. Headless coverage: `tests/180-ruler-guide.sh`
 (default col 100 / custom profile/global/Options col, disabled/col0/offscreen
 hidden equality, all four palette colors, horizontal scroll/scroll-past-hide,
 zoom and scale=2 width/geometry, Dir non-editable no-ruler equality,
@@ -8303,12 +8306,16 @@ palettes use their existing auxiliary diff-add fill. Occurrence spans are
 included in the per-row visual hash so partial redraws dirty exactly the rows
 whose matches change and stay byte-identical to full redraws.
 
-Commands match Bred: `highlight occurrences` toggles
+Commands match Bred: `highlight occurrences` without `C-u` toggles
 `core.highlight.occurrences.enabled` in the profile layer (logs
-`info occurrence_command action=toggle scope=profile name="core.highlight.occurrences.enabled" enabled=<0|1> ok=<0|1> source=<source>`), and
-`buffer highlight occurrences` (editable/core surfaces) toggles a bounded
-window-only per-view override (never persisted/logged; logs
-`info occurrence_command action=buffer-toggle scope=buffer ...`). Focused
+`info occurrence_command action=toggle scope=profile name="core.highlight.occurrences.enabled" enabled=<0|1> ok=<0|1> source=<source>`);
+with a universal argument it follows `Ed.enable` (`C-u` / `u == 4` disables,
+larger repeats enable, logging `action=set`). `buffer highlight occurrences`
+(editable/core surfaces) without `C-u` toggles a bounded window-only per-view
+override (never persisted/logged; logs `info occurrence_command
+action=buffer-toggle scope=buffer ...`); with `C-u` it sets that override to
+the Bred value (`u == 4` disables, larger repeats enable, logging
+`action=buffer-set`). Focused
 coverage: `tests/225-code-occurrences.sh` (default word, wholeWords reduction,
 wordAroundCursor false, enabled false, selection match skip, command list and
 live profile/buffer toggles, Solarized palette pixel counts) plus option

@@ -947,7 +947,10 @@ Short transcripts still float the prompt directly under the content.
   combined kill, self-insert (`x`, `Space`, `/`, `}`) repeats `u`, `C-x Tab`
   indents rigidly by `u` spaces, `C-c ;` uncomments only for `u == 4`,
   `C-space` with `u == 4` pops the saved mark, page-forward/backward repeats
-  `u` pages, and prompt `C-q` quoted insert repeats `u`. A-x/profile/command
+  `u` pages, Bred enable-option commands set disabled for `u == 4` and enabled
+  for larger repeats (`enable ruler`, `buffer enable ruler`, `highlight
+  occurrences`, `buffer highlight occurrences`; no-u keeps the existing
+  toggle), and prompt `C-q` quoted insert repeats `u`. A-x/profile/command
   forms carry the same argument (moves, delete word, page-or-self-insert,
   mark pop, `vc equal` branch for `u != 1`, `vc log` range only for
   `u == 4`, search-files recurse toggle, open-file at-point only for
