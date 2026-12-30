@@ -916,9 +916,12 @@ Short transcripts still float the prompt directly under the content.
   or recovered.
 - Host attention-buffer activation sends the stable `view|row_id` (or
   `view|id`) `attention_id` instead of a list index, so a shifting queue cannot
-  focus the wrong item; stale/vanished/empty clicks yell
-  (`Attention changed; no action taken` / `No pending attention`) instead of
-  silently doing nothing.
+  focus the wrong item; it omits `base_seq` so live Code stream/background seq
+  bumps cannot turn valid row activation into conflict no-ops—a still-valid
+  item focuses against the newest state, and a vanished item returns
+  `attention_not_found` while the live buffer refreshes. Stale/vanished/empty
+  clicks yell (`Attention changed; no action taken` / `No pending attention`)
+  instead of silently doing nothing.
 - The Assist Code `Pending` section is removed rather than duplicating
   permission/question/attention/error lines already surfaced by the top-bar
   attention icon and attention buffer; Code Assist keeps only Main/Subagents/

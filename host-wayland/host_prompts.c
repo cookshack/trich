@@ -1679,10 +1679,13 @@ static void host_attention_focus_log(Host *h, const char *action,
 }
 
 
-/* One-shot attention focus: sends `attention` `focus` with current base_seq and
- * window audit. A stale base_seq conflict is a structured no-op (no retry and
- * no local retry loop), leaving state unchanged while the response refreshes
- * the view. */
+/* One-shot attention focus: sends `attention` `focus` with window audit,
+ * targeting a stable attention_id but omitting base_seq. Live Code stream and
+ * background updates bump service seq constantly; an optimistic base_seq made
+ * valid row selection a conflict no-op. With no base_seq, a still-valid item
+ * focuses against the newest state while a vanished item returns
+ * attention_not_found and the live Code Overview refreshes from the current
+ * view. */
 static int host_send_attention_focus(Host *h, const char *target,
                                      int selection, const char *field,
                                      const char *value,
@@ -1702,8 +1705,8 @@ static int host_send_attention_focus(Host *h, const char *target,
   id = service_client_next_id(h->svc);
   n = snprintf(line, sizeof(line),
                "{\"v\":1,\"id\":\"w%d\",\"op\":\"attention\",%s,"
-               "\"base_seq\":%d,\"source\":\"window\",\"actor\":\"window\"}",
-               id, fields_json, sent_base);
+               "\"source\":\"window\",\"actor\":\"window\"}",
+               id, fields_json);
   if (n < 0 || (size_t)n >= sizeof(line)) {
     fprintf(stderr, "host: service request too large\n");
     host_attention_focus_log(h, "submit", target, selection, field, value, 0,
@@ -1727,7 +1730,10 @@ static int host_send_attention_focus(Host *h, const char *target,
                            ok ? "" : code, ok ? "" : "service_error",
                            sent_base, ok ? 0 : 1);
   if (!ok) {
-    if (code && strcmp(code, "conflict") == 0)
+    if (code &&
+        (strcmp(code, "conflict") == 0 ||
+         strcmp(code, "attention_not_found") == 0 ||
+         strcmp(code, "no_attention") == 0))
       host_yell(h, "service", "Attention changed; no action taken");
     else
       host_yell_service_error(h, "service", "attention", code,

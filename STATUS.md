@@ -131,7 +131,9 @@ historical failed tool rows stay transcript rows only; subagent `done` does not
 emit ready. Focusing/selecting a session clears only a plain `ready` turn-end
 item; pending permission/question, stopped tool-error, and error items stay
 until acted on or recovered. Host clicks send stable `view|row_id` attention_id
-and yell on stale/missing/empty items. The duplicate Assist Code `Pending`
+without base_seq (live seq churn no longer conflict-noops valid rows; vanished
+items return attention_not_found and the live buffer refreshes) and yell on
+stale/missing/empty items. The duplicate Assist Code `Pending`
 section is removed (top-bar icon + attention buffer are the only attention
 surface; Assist keeps Main/Subagents/Subsessions). Attention overview buffer is
 renamed Code Overview (A-g o / `code overview`; legacy C-x a/`attention show`;

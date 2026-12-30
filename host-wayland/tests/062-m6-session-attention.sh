@@ -879,10 +879,10 @@ if cmp -s "$M6T21_STEPS_SCROLL/step-03.ppm" "$M6T21_STEPS_SCROLL/step-02.ppm"; t
   exit 1
 fi
 
-# Live stale base_seq conflict: host blocks on the script fifo after selecting,
-# an agent builtin select update bumps service seq without moving focus, then
-# submit is a one-shot conflict no-op (no retry/no mutation); a fresh submit
-# succeeds.
+# Live seq bump: host blocks on the script fifo after selecting, an agent
+# builtin select update bumps service seq without moving focus, then submit
+# still focuses the valid item (attention focus omits base_seq; no conflict
+# no-op/no retry); a second submit also succeeds. The rows stay live-updated.
 cat >"$M6T21_DIR/live-bump.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"builtin","action":"select","surface":"attention","cursor":2,"selected":"agent","line_count":5}}
@@ -994,37 +994,33 @@ one(step(1).buffer, /^info attention_buffer_open ok=1 active=1 .* total=5 select
 one(step(2).buffer, /^info attention_buffer_select index=1 id=perm_2 kind=permission count=5 action=select source=script$/, 'step 2 select')
 none(step(1).reqs, /op=attention/, 'step 1 no attention request')
 none(step(2).reqs, /op=attention/, 'step 2 no attention request')
-if (!/response_ok=0 response_code=conflict /.test(step(3).line))
-  fail('step 3 stale conflict script_step mismatch: ' + step(3).line)
+if (!/response_ok=1 /.test(step(3).line))
+  fail('step 3 live seq-bump submit should succeed: ' + step(3).line)
 const req3 = step(3).reqs.filter(l => /op=attention/.test(l))
 if (req3.length !== 1)
-  fail('step 3 stale conflict retried/extra request: ' + JSON.stringify(req3))
+  fail('step 3 live seq-bump retried/extra request: ' + JSON.stringify(req3))
 if (!/op=attention base_seq=\d+ fields="action":"focus","attention_id":"view-[0-9]+\|permission:perm_2"$/.test(req3[0]))
-  fail('step 3 stale conflict focus request mismatch: ' + req3[0])
-one(step(3).responses, /^info service_response .*ok=0 .*code=conflict /, 'step 3 conflict response')
+  fail('step 3 live seq-bump focus request mismatch: ' + req3[0])
+one(step(3).responses, /^info service_response .*ok=1 /, 'step 3 live focus response')
 const focus3 = step(3).focus.filter(l => /^info attention_focus /.test(l))
 if (focus3.length !== 1)
-  fail('step 3 stale conflict focus log count mismatch: ' + JSON.stringify(focus3))
-if (!/^info attention_focus action=submit target=perm_2 selection=1 field=attention_id value=view-[0-9]+\|permission:perm_2 ok=0 code=conflict reason=service_error base_seq=\d+ seq=\d+ focus=\S+ no_mutation=1 source=window actor=window$/.test(focus3[0]))
-  fail('step 3 stale conflict focus log mismatch: ' + focus3[0])
-none(step(3).focus, / ok=1 /, 'step 3 stale conflict success')
-one(step(3).buffer, /^info attention_buffer_activate index=1 kind=permission id=perm_2 title_len=\d+ view=view-1 ok=0 code=conflict source=script$/, 'step 3 activate conflict log')
-one(step(3).yells, /^info host_yell .* text="Attention changed; no action taken"$/, 'step 3 stale/missing attention yell')
+  fail('step 3 live focus log count mismatch: ' + JSON.stringify(focus3))
+if (!/^info attention_focus action=submit target=perm_2 selection=1 field=attention_id value=view-[0-9]+\|permission:perm_2 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/.test(focus3[0]))
+  fail('step 3 live focus log mismatch: ' + focus3[0])
+one(step(3).buffer, /^info attention_buffer_activate index=1 kind=permission id=perm_2 title_len=\d+ view=view-1 ok=1 code= source=script$/, 'step 3 activate log')
+none(step(3).yells, /Attention changed/, 'step 3 live focus did not yell stale')
+none(step(3).yells, /attention_not_found/, 'step 3 live focus did not report missing')
 if (!/response_ok=1 /.test(step(4).line))
-  fail('step 4 recovery response_ok mismatch: ' + step(4).line)
+  fail('step 4 follow-up submit response_ok mismatch: ' + step(4).line)
 const req4 = step(4).reqs.filter(l => /op=attention/.test(l))
 if (req4.length !== 1)
-  fail('step 4 recovery request count mismatch: ' + JSON.stringify(req4))
-if (!/op=attention base_seq=(\d+) fields="action":"focus","attention_id":"view-[0-9]+\|permission:perm_2"$/.test(req4[0]))
-  fail('step 4 recovery focus request mismatch: ' + req4[0])
-const base3 = Number(req3[0].match(/base_seq=(\d+)/)[1])
-const base4 = Number(req4[0].match(/base_seq=(\d+)/)[1])
-if (!(base4 > base3))
-  fail('step 4 recovery did not use fresh base_seq: ' + base3 + ' -> ' + base4)
-one(step(4).responses, /^info service_response .*ok=1 /, 'step 4 recovery response')
-one(step(4).focus, /^info attention_focus action=submit target=perm_2 selection=1 field=attention_id value=view-[0-9]+\|permission:perm_2 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/, 'step 4 recovery focus')
+  fail('step 4 follow-up request count mismatch: ' + JSON.stringify(req4))
+if (!/op=attention base_seq=\d+ fields="action":"focus","attention_id":"view-[0-9]+\|permission:perm_2"$/.test(req4[0]))
+  fail('step 4 follow-up focus request mismatch: ' + req4[0])
+one(step(4).responses, /^info service_response .*ok=1 /, 'step 4 follow-up response')
+one(step(4).focus, /^info attention_focus action=submit target=perm_2 selection=1 field=attention_id value=view-[0-9]+\|permission:perm_2 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/, 'step 4 follow-up focus')
 if (!/focus=view-1 .*active_title="Code: Fix parser"/.test(step(4).line))
-  fail('step 4 recovery did not focus perm_2 view: ' + step(4).line)
+  fail('step 4 follow-up did not focus perm_2 view: ' + step(4).line)
 NODE
 check_ppm_ink "$M6T21_STEPS_LIVE/step-01.ppm" 800 400 100
 check_ppm_ink "$M6T21_STEPS_LIVE/step-03.ppm" 800 400 50
