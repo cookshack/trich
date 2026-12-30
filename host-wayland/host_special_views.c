@@ -11855,26 +11855,162 @@ static void host_attention_item_key(const ServiceAttention *a, char *out,
                                      : (a->id ? a->id : ""));
 }
 
+#define HOST_ATTENTION_MAX_SESSIONS 128
+
+static void host_attention_session_key(const ServiceSession *s, char *out,
+                                       size_t cap) {
+  if (!out || cap == 0)
+    return;
+  snprintf(out, cap, "s|%s", s && s->id ? s->id : "");
+}
+
+/* Live main Code sessions in this context (never closed Code Sessions
+ * history), across all work dirs; live service sessions only. */
+static int host_attention_session_eligible(const ServiceSession *s) {
+  if (!s || !s->id || !s->id[0] || !s->view || !s->view[0])
+    return 0;
+  if (s->closed)
+    return 0;
+  if (s->parent_id && s->parent_id[0])
+    return 0;
+  if (s->lane_kind && s->lane_kind[0] && strcmp(s->lane_kind, "main") != 0)
+    return 0;
+  if (s->lane && s->lane[0] && strcmp(s->lane, "main") != 0)
+    return 0;
+  return 1;
+}
+
+/* Availability order: idle first, then completed/stopped/error, busy/running
+ * last; deterministic title/id tie-break. */
+static int host_attention_session_rank(const ServiceSession *s) {
+  const char *st = s && s->status ? s->status : "";
+
+  if (s && (s->running || s->prompt_active))
+    return 4;
+  if (strcmp(st, "idle") == 0 || !st[0])
+    return 0;
+  if (strcmp(st, "done") == 0 || strcmp(st, "completed") == 0)
+    return 1;
+  if (strcmp(st, "stopped") == 0)
+    return 2;
+  if (strcmp(st, "error") == 0 || strcmp(st, "failed") == 0)
+    return 3;
+  if (strcmp(st, "busy") == 0 || strcmp(st, "running") == 0)
+    return 4;
+  return 5;
+}
+
+static int host_attention_session_cmp(const ServiceSession *a,
+                                      const ServiceSession *b) {
+  int ra = host_attention_session_rank(a);
+  int rb = host_attention_session_rank(b);
+  const char *ta;
+  const char *tb;
+  int c;
+
+  if (ra != rb)
+    return ra < rb ? -1 : 1;
+  ta = a && a->title ? a->title : (a && a->id ? a->id : "");
+  tb = b && b->title ? b->title : (b && b->id ? b->id : "");
+  c = strcasecmp(ta, tb);
+  if (c != 0)
+    return c;
+  return strcmp(a && a->id ? a->id : "", b && b->id ? b->id : "");
+}
+
+static int host_attention_sessions_collect(const ServiceView *v,
+                                           const ServiceSession **out,
+                                           int cap) {
+  int n = 0;
+  int i;
+
+  if (!v || !out || cap <= 0)
+    return 0;
+  for (i = 0; i < v->n_sessions && n < cap; i++) {
+    const ServiceSession *s = &v->sessions[i];
+
+    if (!host_attention_session_eligible(s))
+      continue;
+    {
+      int j = n;
+
+      while (j > 0 && host_attention_session_cmp(out[j - 1], s) > 0) {
+        out[j] = out[j - 1];
+        j--;
+      }
+      out[j] = s;
+    }
+    n++;
+  }
+  return n;
+}
+
+static int host_attention_display_rows(int n_att, int n_sess) {
+  return n_att + n_sess + (n_sess > 0 ? 1 : 0);
+}
+
+static int host_attention_selection_display_row(int n_att, int selection) {
+  return selection < n_att ? selection : selection + 1;
+}
+
+static int host_attention_display_row_selection(int n_att, int n_sess,
+                                                int row) {
+  int sel;
+
+  if (row < 0)
+    return -1;
+  if (row < n_att)
+    return row;
+  if (n_sess <= 0 || row == n_att)
+    return -1;
+  sel = n_att + (row - n_att - 1);
+  return sel < n_att + n_sess ? sel : -1;
+}
+
 static void host_attention_sync_key(Host *h, const ServiceView *v) {
   const ServiceAttention *a;
+  const ServiceSession *sess[HOST_ATTENTION_MAX_SESSIONS];
+  int n_att;
 
-  if (!h || !v || v->n_attention <= 0 || h->attention.selection < 0 ||
-      h->attention.selection >= v->n_attention) {
+  if (!h || !v) {
     if (h)
       h->attention.selected_key[0] = '\0';
     return;
   }
-  a = &v->attention[h->attention.selection];
-  host_attention_item_key(a, h->attention.selected_key,
-                          sizeof(h->attention.selected_key));
+  n_att = v->n_attention;
+  if (h->attention.selection < 0) {
+    h->attention.selected_key[0] = '\0';
+    return;
+  }
+  if (h->attention.selection < n_att) {
+    a = &v->attention[h->attention.selection];
+    host_attention_item_key(a, h->attention.selected_key,
+                            sizeof(h->attention.selected_key));
+    return;
+  }
+  {
+    int n_sess = host_attention_sessions_collect(v, sess,
+                                                HOST_ATTENTION_MAX_SESSIONS);
+    int si = h->attention.selection - n_att;
+
+    if (si >= 0 && si < n_sess)
+      host_attention_session_key(sess[si], h->attention.selected_key,
+                                 sizeof(h->attention.selected_key));
+    else
+      h->attention.selected_key[0] = '\0';
+  }
 }
 
-/* Clamp scroll/selection against the live attention list and the focused
- * pane's content rows; reconcile the selection by stable item key across
- * live updates. Returns the entry count. */
+/* Clamp scroll/selection against the live attention list + live main-session
+ * section and the focused pane's content rows; reconcile the selection by
+ * stable item key across live updates. Returns total selectable rows. */
 static int host_attention_clamp(Host *h, int *body_out) {
   const ServiceView *v;
+  const ServiceSession *sess[HOST_ATTENTION_MAX_SESSIONS];
+  int n_att;
+  int n_sess;
   int count;
+  int display_rows;
   int body;
   int max_scroll;
   int found = -1;
@@ -11884,7 +12020,11 @@ static int host_attention_clamp(Host *h, int *body_out) {
   if (!h)
     return 0;
   v = h->svc ? service_client_view(h->svc) : NULL;
-  count = v ? v->n_attention : 0;
+  n_att = v ? v->n_attention : 0;
+  n_sess = host_attention_sessions_collect(v, sess,
+                                           HOST_ATTENTION_MAX_SESSIONS);
+  count = n_att + n_sess;
+  display_rows = host_attention_display_rows(n_att, n_sess);
   body = host_attention_body_rows(h);
   if (body < 1)
     body = 1;
@@ -11897,11 +12037,20 @@ static int host_attention_clamp(Host *h, int *body_out) {
     return 0;
   }
   if (h->attention.selected_key[0]) {
-    for (i = 0; i < count; i++) {
+    for (i = 0; i < n_att; i++) {
       host_attention_item_key(&v->attention[i], key, sizeof(key));
       if (strcmp(key, h->attention.selected_key) == 0) {
         found = i;
         break;
+      }
+    }
+    if (found < 0) {
+      for (i = 0; i < n_sess; i++) {
+        host_attention_session_key(sess[i], key, sizeof(key));
+        if (strcmp(key, h->attention.selected_key) == 0) {
+          found = n_att + i;
+          break;
+        }
       }
     }
   }
@@ -11911,7 +12060,7 @@ static int host_attention_clamp(Host *h, int *body_out) {
     h->attention.selection = 0;
   else if (h->attention.selection >= count)
     h->attention.selection = count - 1;
-  max_scroll = count > body ? count - body : 0;
+  max_scroll = display_rows > body ? display_rows - body : 0;
   if (h->attention.scroll < 0)
     h->attention.scroll = 0;
   if (h->attention.scroll > max_scroll)
@@ -11929,8 +12078,12 @@ static int host_attention_clamp(Host *h, int *body_out) {
 static void host_attention_reveal(Host *h, int body) {
   const ServiceView *v;
   int count;
+  int n_att;
+  int n_sess;
+  int display_rows;
   int max_scroll;
   int before;
+  int sel_row;
 
   if (!h || !h->svc)
     return;
@@ -11938,12 +12091,17 @@ static void host_attention_reveal(Host *h, int body) {
   count = host_attention_clamp(h, &body);
   if (count <= 0)
     return;
-  max_scroll = count > body ? count - body : 0;
+  n_att = v ? v->n_attention : 0;
+  n_sess = count - n_att;
+  display_rows = host_attention_display_rows(n_att, n_sess);
+  max_scroll = display_rows > body ? display_rows - body : 0;
+  sel_row = host_attention_selection_display_row(n_att,
+                                                 h->attention.selection);
   before = h->attention.scroll;
-  if (h->attention.selection < h->attention.scroll)
-    h->attention.scroll = h->attention.selection;
-  if (h->attention.selection >= h->attention.scroll + body)
-    h->attention.scroll = h->attention.selection - body + 1;
+  if (sel_row < h->attention.scroll)
+    h->attention.scroll = sel_row;
+  if (sel_row >= h->attention.scroll + body)
+    h->attention.scroll = sel_row - body + 1;
   if (h->attention.scroll < 0)
     h->attention.scroll = 0;
   if (h->attention.scroll > max_scroll)
@@ -11973,13 +12131,17 @@ void host_attention_status_text(Host *h, char *out, size_t cap, int log_safe) {
 
 static void host_attention_log_list(Host *h, const char *source) {
   const ServiceView *v;
+  const ServiceSession *sess[HOST_ATTENTION_MAX_SESSIONS];
+  int n_att;
+  int n_sess;
 
   if (!h || !h->svc)
     return;
   v = service_client_view(h->svc);
   if (!v)
     return;
-  for (int i = 0; i < v->n_attention; i++) {
+  n_att = v->n_attention;
+  for (int i = 0; i < n_att; i++) {
     const ServiceAttention *a = &v->attention[i];
     printf("info attention_buffer_item index=%d kind=%s id=%s view=%s "
            "title_len=%zu selected=%d\n",
@@ -11988,6 +12150,18 @@ static void host_attention_log_list(Host *h, const char *source) {
            a->title ? strlen(a->title) : (size_t)0,
            i == h->attention.selection ? 1 : 0);
   }
+  n_sess = host_attention_sessions_collect(v, sess,
+                                           HOST_ATTENTION_MAX_SESSIONS);
+  for (int i = 0; i < n_sess; i++) {
+    const ServiceSession *s = sess[i];
+    printf("info attention_buffer_session order=%d index=%d id=%s status=%s "
+           "work=%s title_len=%zu rank=%d selected=%d\n",
+           i, n_att + i, s->id ? s->id : "",
+           s->status ? s->status : "", s->work ? s->work : "",
+           s->title ? strlen(s->title) : (size_t)0,
+           host_attention_session_rank(s),
+           n_att + i == h->attention.selection ? 1 : 0);
+  }
   fflush(stdout);
   (void)source;
 }
@@ -11995,22 +12169,37 @@ static void host_attention_log_list(Host *h, const char *source) {
 void host_attention_log_status(Host *h, const char *source) {
   const ServiceView *v;
   const ServiceAttention *a = NULL;
+  const ServiceSession *sess[HOST_ATTENTION_MAX_SESSIONS];
+  const ServiceSession *s = NULL;
   int body = 1;
   int count;
+  int n_att;
 
   if (!h || !h->svc)
     return;
   v = service_client_view(h->svc);
   count = host_attention_clamp(h, &body);
+  n_att = v ? v->n_attention : 0;
   if (v && count > 0 && h->attention.selection >= 0 &&
-      h->attention.selection < count)
-    a = &v->attention[h->attention.selection];
+      h->attention.selection < count) {
+    if (h->attention.selection < n_att) {
+      a = &v->attention[h->attention.selection];
+    }
+    else {
+      int n_sess = host_attention_sessions_collect(v, sess,
+                                                   HOST_ATTENTION_MAX_SESSIONS);
+
+      if (h->attention.selection - n_att < n_sess)
+        s = sess[h->attention.selection - n_att];
+    }
+  }
   printf("info attention_buffer_status active=%d pane=%s total=%d selection=%d "
          "scroll=%d rows=%d selected_id=%s selected_kind=%s source=%s\n",
          host_attention_active(h) ? 1 : 0,
          host_attention_active(h) && h->special.pane[0] ? h->special.pane : "-",
-         count, h->attention.selection, h->attention.scroll, body,
-         a && a->id ? a->id : "", a && a->kind ? a->kind : "",
+         n_att, h->attention.selection, h->attention.scroll, body,
+         a && a->id ? a->id : (s && s->id ? s->id : ""),
+         a && a->kind ? a->kind : (s ? "session" : ""),
          source ? source : "");
   fflush(stdout);
 }
@@ -12049,18 +12238,21 @@ int host_attention_open(Host *h, const char *source) {
   }
   host_special_sync_ui(h);
   count = host_attention_clamp(h, &body);
+  (void)count;
   host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_ATTENTION);
+  v = service_client_view(h->svc);
   printf("info attention_buffer_open ok=1 active=1 pane=%s total=%d "
          "selection=%d scroll=%d reused=%d source=%s\n",
-         h->special.pane[0] ? h->special.pane : "-", count,
-         h->attention.selection, h->attention.scroll, was ? 1 : 0,
-         source ? source : "");
+         h->special.pane[0] ? h->special.pane : "-",
+         v ? v->n_attention : 0, h->attention.selection, h->attention.scroll,
+         was ? 1 : 0, source ? source : "");
   fflush(stdout);
   h->redraw_needed = 1;
   return 1;
 }
 
 int host_attention_refresh(Host *h, const char *source) {
+  const ServiceView *v;
   int body = 1;
   int count;
 
@@ -12069,12 +12261,14 @@ int host_attention_refresh(Host *h, const char *source) {
   count = host_attention_clamp(h, &body);
   host_attention_reveal(h, body);
   count = host_attention_clamp(h, &body);
+  (void)count;
   if (h->svc)
     host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_ATTENTION);
+  v = h->svc ? service_client_view(h->svc) : NULL;
   printf("info attention_buffer_refresh ok=1 total=%d selection=%d scroll=%d "
          "rows=%d source=%s\n",
-         count, h->attention.selection, h->attention.scroll, body,
-         source ? source : "");
+         v ? v->n_attention : 0, h->attention.selection, h->attention.scroll,
+         body, source ? source : "");
   fflush(stdout);
   h->redraw_needed = 1;
   return 1;
@@ -12085,14 +12279,21 @@ static void host_attention_select_index(Host *h, int index,
                                         const char *source) {
   const ServiceView *v;
   const ServiceAttention *a = NULL;
+  const ServiceSession *sess[HOST_ATTENTION_MAX_SESSIONS];
+  const ServiceSession *s = NULL;
   int body = 1;
   int count;
+  int n_att;
+  int n_sess;
   int sel;
 
   if (!host_attention_active(h) || !h->svc)
     return;
   v = service_client_view(h->svc);
-  count = v ? v->n_attention : 0;
+  n_att = v ? v->n_attention : 0;
+  n_sess = host_attention_sessions_collect(v, sess,
+                                           HOST_ATTENTION_MAX_SESSIONS);
+  count = n_att + n_sess;
   if (count > 0) {
     if (index < 0)
       index = 0;
@@ -12108,11 +12309,24 @@ static void host_attention_select_index(Host *h, int index,
   host_attention_clamp(h, &body);
   host_attention_reveal(h, body);
   sel = h->attention.selection;
-  if (v && count > 0 && sel >= 0 && sel < count)
-    a = &v->attention[sel];
+  /* reveal may have sent a builtin selection/scroll request and refreshed
+   * the service view; re-read the current view before reading item/session
+   * pointers for the log. */
+  v = service_client_view(h->svc);
+  n_att = v ? v->n_attention : 0;
+  n_sess = host_attention_sessions_collect(v, sess,
+                                           HOST_ATTENTION_MAX_SESSIONS);
+  count = n_att + n_sess;
+  if (v && count > 0 && sel >= 0 && sel < count) {
+    if (sel < n_att)
+      a = &v->attention[sel];
+    else if (sel - n_att < n_sess)
+      s = sess[sel - n_att];
+  }
   printf("info attention_buffer_select index=%d id=%s kind=%s count=%d "
          "action=%s source=%s\n",
-         sel, a && a->id ? a->id : "", a && a->kind ? a->kind : "", count,
+         sel, a && a->id ? a->id : (s && s->id ? s->id : ""),
+         a && a->kind ? a->kind : (s ? "session" : ""), n_att,
          action ? action : "select", source ? source : "");
   fflush(stdout);
   if (h->svc)
@@ -12139,8 +12353,12 @@ static void host_attention_move(Host *h, int delta, const char *action,
 static int host_attention_activate_selected(Host *h, const char *source) {
   const ServiceView *v;
   const ServiceAttention *a = NULL;
+  const ServiceSession *sess[HOST_ATTENTION_MAX_SESSIONS];
+  const ServiceSession *s = NULL;
   int body = 1;
   int count;
+  int n_att;
+  int n_sess;
   int index;
   int ok;
   const char *code = "";
@@ -12153,19 +12371,43 @@ static int host_attention_activate_selected(Host *h, const char *source) {
     return 0;
   v = service_client_view(h->svc);
   count = host_attention_clamp(h, &body);
+  n_att = v ? v->n_attention : 0;
+  n_sess = host_attention_sessions_collect(v, sess,
+                                           HOST_ATTENTION_MAX_SESSIONS);
   index = h->attention.selection;
-  if (v && count > 0 && index >= 0 && index < count)
-    a = &v->attention[index];
+  if (v && count > 0 && index >= 0 && index < count) {
+    if (index < n_att)
+      a = &v->attention[index];
+    else if (index - n_att < n_sess)
+      s = sess[index - n_att];
+  }
   if (a) {
     snprintf(kind, sizeof(kind), "%s", a->kind ? a->kind : "");
     snprintf(id, sizeof(id), "%s", a->id ? a->id : "");
     snprintf(view, sizeof(view), "%s", a->view ? a->view : "");
     title_len = a->title ? strlen(a->title) : (size_t)0;
+    ok = host_attention_focus_index(h, index, source);
   }
-  ok = host_attention_focus_index(h, index, source);
+  else if (s) {
+    snprintf(kind, sizeof(kind), "%s", "session");
+    snprintf(id, sizeof(id), "%s", s->id ? s->id : "");
+    snprintf(view, sizeof(view), "%s", s->view ? s->view : "");
+    title_len = s->title ? strlen(s->title) : (size_t)0;
+    ok = host_session_select(h, s->id, "code-overview");
+    if (!ok)
+      host_yell(h, "service", "Session changed; no action taken");
+  }
+  else if (count <= 0) {
+    ok = host_attention_focus_index(h, index, source);
+  }
+  else {
+    ok = 0;
+  }
   if (!ok) {
     if (count <= 0)
       code = "no_attention";
+    else if (s)
+      code = "session_not_found";
     else {
       const char *sc = service_client_last_code(h->svc);
 
@@ -12183,17 +12425,27 @@ static int host_attention_activate_selected(Host *h, const char *source) {
 }
 
 int host_attention_scroll_by(Host *h, int delta, const char *source) {
+  const ServiceView *v;
   int body = 1;
   int count;
+  int n_att;
+  int n_sess;
+  int display_rows;
   int max_scroll;
   int before;
+  int sel;
+  int sel_row;
 
   if (!host_attention_active(h) || delta == 0)
     return 0;
   count = host_attention_clamp(h, &body);
   if (count <= 0)
     return 0;
-  max_scroll = count > body ? count - body : 0;
+  v = h->svc ? service_client_view(h->svc) : NULL;
+  n_att = v ? v->n_attention : 0;
+  n_sess = count - n_att;
+  display_rows = host_attention_display_rows(n_att, n_sess);
+  max_scroll = display_rows > body ? display_rows - body : 0;
   before = h->attention.scroll;
   {
     long long want = (long long)before + (long long)delta;
@@ -12204,21 +12456,42 @@ int host_attention_scroll_by(Host *h, int delta, const char *source) {
       want = max_scroll;
     h->attention.scroll = (int)want;
   }
-  if (h->attention.selection < h->attention.scroll)
-    h->attention.selection = h->attention.scroll;
-  if (h->attention.selection >= h->attention.scroll + body)
-    h->attention.selection = h->attention.scroll + body - 1;
-  if (h->attention.selection < 0)
-    h->attention.selection = 0;
-  if (h->attention.selection >= count)
-    h->attention.selection = count - 1;
+  sel = h->attention.selection;
+  sel_row = host_attention_selection_display_row(n_att, sel);
+  if (sel_row < h->attention.scroll) {
+    int i;
+
+    for (i = 0; i < count; i++) {
+      int r = host_attention_selection_display_row(n_att, i);
+
+      if (r >= h->attention.scroll) {
+        sel = i;
+        break;
+      }
+    }
+  }
+  else if (sel_row >= h->attention.scroll + body) {
+    int i;
+
+    for (i = 0; i < count; i++) {
+      int r = host_attention_selection_display_row(n_att, i);
+
+      if (r >= h->attention.scroll && r < h->attention.scroll + body)
+        sel = i;
+    }
+  }
+  if (sel < 0)
+    sel = 0;
+  if (sel >= count)
+    sel = count - 1;
+  h->attention.selection = sel;
   if (h->svc)
     host_attention_sync_key(h, service_client_view(h->svc));
   if (h->svc && h->attention.scroll != before)
     host_builtin_scroll_sync_ui(h, h->attention.scroll, source);
   printf("info attention_buffer_scroll delta=%d total=%d scroll=%d "
          "old_scroll=%d selection=%d rows=%d moved=%d source=%s\n",
-         delta, count, h->attention.scroll, before, h->attention.selection,
+         delta, n_att, h->attention.scroll, before, h->attention.selection,
          body, h->attention.scroll != before ? 1 : 0,
          source ? source : "");
   fflush(stdout);
@@ -12230,7 +12503,6 @@ int host_attention_scroll_by(Host *h, int delta, const char *source) {
 }
 
 static void host_attention_page(Host *h, int dir, const char *source) {
-  const ServiceView *v;
   int count = 0;
   int body;
   int step;
@@ -12246,8 +12518,7 @@ static void host_attention_page(Host *h, int dir, const char *source) {
   (void)host_attention_scroll_by(h, dir > 0 ? step : -step,
                                  source ? source : "key");
   if (h->attention.scroll == before) {
-    v = h->svc ? service_client_view(h->svc) : NULL;
-    count = v ? v->n_attention : 0;
+    count = host_attention_clamp(h, NULL);
     if (count > 0)
       h->attention.selection = dir > 0 ? count - 1 : 0;
   }
@@ -12336,7 +12607,10 @@ int host_attention_hit_at(Host *h, double lx, double ly, int *out_index) {
   int content_bottom;
   int row;
   int count;
+  int n_att;
+  int n_sess;
   int body = 1;
+  int display_index;
   int index;
 
   if (out_index)
@@ -12376,7 +12650,12 @@ int host_attention_hit_at(Host *h, double lx, double ly, int *out_index) {
   if (row < 0 || row >= content_rows)
     return 0;
   count = host_attention_clamp(h, &body);
-  index = h->attention.scroll + row;
+  n_att = v->n_attention;
+  n_sess = count - n_att;
+  display_index = h->attention.scroll + row;
+  index = host_attention_display_row_selection(n_att, n_sess, display_index);
+  if (display_index == n_att && n_sess > 0)
+    return 0; /* Sessions heading is not a clickable row. */
   if (out_index && index >= 0 && index < count)
     *out_index = index;
   return 1;
@@ -12415,16 +12694,37 @@ static const char *host_attention_kind_icon(const char *kind) {
   return kind;
 }
 
+static const char *host_attention_session_icon(const ServiceSession *s) {
+  const char *st = s && s->status ? s->status : "";
+
+  if (!s)
+    return "";
+  if (s->running || s->prompt_active || strcmp(st, "busy") == 0 ||
+      strcmp(st, "running") == 0)
+    return "\xE2\x97\x8C"; /* ◌ */
+  if (strcmp(st, "done") == 0 || strcmp(st, "completed") == 0)
+    return "\xE2\x9C\x94"; /* ✔ */
+  if (strcmp(st, "stopped") == 0)
+    return "\xE2\x96\xAA"; /* ▪ */
+  if (strcmp(st, "error") == 0 || strcmp(st, "failed") == 0)
+    return "\xE2\x9C\x98"; /* ✘ */
+  return "\xE2\x97\x8B"; /* ○ */
+}
+
 void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                               int x0, int y0, int x1, int y1,
                               int content_y0, int content_rows,
                               int has_tabs, int focused) {
   const HostPalette *pal = host_palette(h);
   const ServiceView *v;
+  const ServiceSession *sess[HOST_ATTENTION_MAX_SESSIONS];
   int s = h && h->scale > 0 ? h->scale : 1;
   int content_bottom;
   int body = 1;
   int count;
+  int n_att;
+  int n_sess;
+  int display_rows;
   int row;
 
   if (!host_attention_active(h) || !p || !b || !h->svc)
@@ -12441,75 +12741,104 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
   if (content_bottom <= content_y0 || x1 <= x0)
     return;
   count = host_attention_clamp(h, &body);
+  n_att = v->n_attention;
+  n_sess = host_attention_sessions_collect(v, sess,
+                                           HOST_ATTENTION_MAX_SESSIONS);
+  display_rows = host_attention_display_rows(n_att, n_sess);
+  (void)count;
   host_ui_text_log(h, "attention", "Code Overview");
-  if (count <= 0) {
-    const char *msg = "(no pending attention)";
-
-    draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 4 * s),
-                  (double)content_y0 + (double)h->ascent_px, x0,
-                  content_y0, x1, content_bottom, pal->text_dim, 0);
-    return;
-  }
+  if (display_rows <= 0)
+    return; /* Empty attention + no sessions: leave the pane blank. */
   for (row = 0; row < content_rows; row++) {
-    int idx = h->attention.scroll + row;
+    int disp = h->attention.scroll + row;
     int row_y = content_y0 + row * h->line_h;
     char line[2000];
     size_t used = 0;
-    const ServiceAttention *a;
-    const char *kind;
-    const char *title;
-    const char *message;
     double baseline;
     int selected;
 
-    if (idx < 0 || idx >= count)
+    if (disp < 0 || disp >= display_rows)
       break;
-    a = &v->attention[idx];
-    selected = idx == h->attention.selection;
-    if (selected)
-      buf_fill_color(b, x0 + 2 * s, row_y + 2 * s, x1 - 2 * s,
-                     row_y + h->line_h - 2 * s, pal->overlay_selected_bg);
-    kind = a->kind ? a->kind : "";
-    title = a->title ? a->title : "";
-    if (strncmp(title, "Code: ", 6) == 0)
-      title += 6;
-    message = a->message ? a->message : "";
-    line[0] = '\0';
-    used = 0;
-    {
-      char iconbuf[32];
-      const char *parts[4];
-      size_t nparts = 0;
-      size_t pi;
-
-      if (kind[0]) {
-        const char *icon = host_attention_kind_icon(kind);
-        int icon_w = (int)display_width_segment(icon, strlen(icon), NULL);
-
-        /* Fixed 2-cell icon column so narrow glyphs (? / !) align their
-         * title column with the 2-cell glyphs (⚑ / ✘ / ✔). */
-        snprintf(iconbuf, sizeof(iconbuf), "%s%s", icon,
-                 icon_w == 1 ? " " : "");
-        parts[nparts++] = iconbuf;
-      }
-      if (title[0])
-        parts[nparts++] = title;
-      if (message[0] && strcmp(message, a->title ? a->title : "") != 0)
-        parts[nparts++] = message;
-      for (pi = 0; pi < nparts; pi++) {
-        int wrote = snprintf(line + used, sizeof(line) - used, "%s%s",
-                             pi == 0 ? "" : (pi == 1 ? " " : "  "),
-                             parts[pi]);
-
-        if (wrote < 0 || (size_t)wrote >= sizeof(line) - used)
-          break;
-        used += (size_t)wrote;
-      }
-    }
     baseline = (double)row_y + (double)h->ascent_px;
-    draw_text_run(h, b, line, strlen(line), (double)(x0 + 4 * s), baseline,
-                  x0, row_y, x1, content_bottom,
-                  selected ? pal->text_emph : pal->text_primary, 0);
+    if (disp < n_att) {
+      const ServiceAttention *a = &v->attention[disp];
+      const char *kind = a->kind ? a->kind : "";
+      const char *title = a->title ? a->title : "";
+      const char *message = a->message ? a->message : "";
+
+      selected = disp == h->attention.selection;
+      if (selected)
+        buf_fill_color(b, x0 + 2 * s, row_y + 2 * s, x1 - 2 * s,
+                       row_y + h->line_h - 2 * s, pal->overlay_selected_bg);
+      if (strncmp(title, "Code: ", 6) == 0)
+        title += 6;
+      {
+        char iconbuf[32];
+        const char *parts[4];
+        size_t nparts = 0;
+        size_t pi;
+
+        if (kind[0]) {
+          const char *icon = host_attention_kind_icon(kind);
+          int icon_w = (int)display_width_segment(icon, strlen(icon), NULL);
+
+          /* Fixed 2-cell icon column so narrow glyphs (? / !) align their
+           * title column with the 2-cell glyphs (⚑ / ✘ / ✔). */
+          snprintf(iconbuf, sizeof(iconbuf), "%s%s", icon,
+                   icon_w == 1 ? " " : "");
+          parts[nparts++] = iconbuf;
+        }
+        if (title[0])
+          parts[nparts++] = title;
+        if (message[0] && strcmp(message, a->title ? a->title : "") != 0)
+          parts[nparts++] = message;
+        for (pi = 0; pi < nparts; pi++) {
+          int wrote = snprintf(line + used, sizeof(line) - used, "%s%s",
+                               pi == 0 ? "" : (pi == 1 ? " " : "  "),
+                               parts[pi]);
+
+          if (wrote < 0 || (size_t)wrote >= sizeof(line) - used)
+            break;
+          used += (size_t)wrote;
+        }
+      }
+      draw_text_run(h, b, line, strlen(line), (double)(x0 + 4 * s), baseline,
+                    x0, row_y, x1, content_bottom,
+                    selected ? pal->text_emph : pal->text_primary, 0);
+      continue;
+    }
+    if (disp == n_att) {
+      const char *heading = "Sessions";
+
+      draw_text_run(h, b, heading, strlen(heading), (double)(x0 + 4 * s),
+                    baseline, x0, row_y, x1, content_bottom, pal->text_dim,
+                    0);
+      continue;
+    }
+    {
+      const ServiceSession *ss = sess[disp - n_att - 1];
+      const char *icon = host_attention_session_icon(ss);
+      int icon_w = (int)display_width_segment(icon, strlen(icon), NULL);
+      char iconbuf[32];
+      const char *title = ss && ss->title && ss->title[0] ? ss->title
+                         : (ss && ss->id ? ss->id : "");
+      const char *work = ss && ss->work ? ss->work : "";
+
+      selected = disp == host_attention_selection_display_row(
+                            n_att, h->attention.selection);
+      if (selected)
+        buf_fill_color(b, x0 + 2 * s, row_y + 2 * s, x1 - 2 * s,
+                       row_y + h->line_h - 2 * s, pal->overlay_selected_bg);
+      if (strncmp(title, "Code: ", 6) == 0)
+        title += 6;
+      snprintf(iconbuf, sizeof(iconbuf), "%s%s", icon,
+               icon_w == 1 ? " " : "");
+      snprintf(line, sizeof(line), "%s%s%s%s", iconbuf, title,
+               work[0] ? "  " : "", work);
+      draw_text_run(h, b, line, strlen(line), (double)(x0 + 4 * s), baseline,
+                    x0, row_y, x1, content_bottom,
+                    selected ? pal->text_emph : pal->text_primary, 0);
+    }
   }
 }
 
@@ -12545,6 +12874,10 @@ static void host_attention_close_ui(Host *h, const char *source,
 
 static int host_attention_resolve_target(const ServiceView *v,
                                          const char *target) {
+  const ServiceSession *sess[HOST_ATTENTION_MAX_SESSIONS];
+  int n_att;
+  int n_sess;
+  int count;
   char buf[512];
   char *s;
   size_t n;
@@ -12552,7 +12885,13 @@ static int host_attention_resolve_target(const ServiceView *v,
   char *end;
   int i;
 
-  if (!v || !target || v->n_attention <= 0)
+  if (!v)
+    return -1;
+  n_att = v->n_attention;
+  n_sess = host_attention_sessions_collect(v, sess,
+                                           HOST_ATTENTION_MAX_SESSIONS);
+  count = n_att + n_sess;
+  if (count <= 0 || !target)
     return -1;
   snprintf(buf, sizeof(buf), "%s", target);
   s = buf;
@@ -12572,35 +12911,51 @@ static int host_attention_resolve_target(const ServiceView *v,
   if (all_digits) {
     long idx = strtol(s, NULL, 10);
 
-    if (idx >= 0 && idx < v->n_attention)
+    if (idx >= 0 && idx < count)
       return (int)idx;
     return -1;
   }
-  for (i = 0; i < v->n_attention; i++) {
+  for (i = 0; i < n_att; i++) {
     const ServiceAttention *a = &v->attention[i];
 
     if ((a->id && strcmp(a->id, s) == 0) ||
         (a->row_id && strcmp(a->row_id, s) == 0))
       return i;
   }
-  for (i = 0; i < v->n_attention; i++) {
+  for (i = 0; i < n_sess; i++) {
+    const ServiceSession *ss = sess[i];
+
+    if ((ss->id && strcmp(ss->id, s) == 0) ||
+        (ss->view && strcmp(ss->view, s) == 0) ||
+        (ss->title && strcasecmp(ss->title, s) == 0))
+      return n_att + i;
+  }
+  for (i = 0; i < n_att; i++) {
     const ServiceAttention *a = &v->attention[i];
 
     if (a->kind && strcmp(a->kind, s) == 0)
       return i;
   }
-  for (i = 0; i < v->n_attention; i++) {
+  for (i = 0; i < n_att; i++) {
     const ServiceAttention *a = &v->attention[i];
 
     if ((a->id && strcasecmp(a->id, s) == 0) ||
         (a->row_id && strcasecmp(a->row_id, s) == 0))
       return i;
   }
-  for (i = 0; i < v->n_attention; i++) {
+  for (i = 0; i < n_att; i++) {
     const ServiceAttention *a = &v->attention[i];
 
     if (a->kind && strcasecmp(a->kind, s) == 0)
       return i;
+  }
+  for (i = 0; i < n_sess; i++) {
+    const ServiceSession *ss = sess[i];
+
+    if ((ss->id && strcasecmp(ss->id, s) == 0) ||
+        (ss->view && strcasecmp(ss->view, s) == 0) ||
+        (ss->title && strcasecmp(ss->title, s) == 0))
+      return n_att + i;
   }
   return -1;
 }
@@ -17923,14 +18278,25 @@ void host_builtin_selection_sync_ui(Host *h, int kind) {
   }
   case HOST_SPECIAL_VIEW_ATTENTION: {
     const ServiceView *av = service_client_view(h->svc);
+    const ServiceSession *sess[HOST_ATTENTION_MAX_SESSIONS];
     int count = host_attention_clamp(h, NULL);
+    int n_att = av ? av->n_attention : 0;
     int sel = h->attention.selection;
 
     cursor = sel;
     line_count = count;
-    if (av && count > 0 && sel >= 0 && sel < av->n_attention &&
-        av->attention[sel].id)
-      snprintf(selected, sizeof(selected), "%s", av->attention[sel].id);
+    if (av && count > 0 && sel >= 0 && sel < count) {
+      if (sel < n_att && av->attention[sel].id)
+        snprintf(selected, sizeof(selected), "%s", av->attention[sel].id);
+      else if (sel >= n_att) {
+        int n_sess = host_attention_sessions_collect(
+            av, sess, HOST_ATTENTION_MAX_SESSIONS);
+
+        if (sel - n_att < n_sess && sess[sel - n_att]->id)
+          snprintf(selected, sizeof(selected), "%s",
+                   sess[sel - n_att]->id);
+      }
+    }
     break;
   }
   default:

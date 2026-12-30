@@ -941,6 +941,17 @@ Short transcripts still float the prompt directly under the content.
   (`awaiting`/`awaiting_row_id`/`awaiting_part_id`, safe row IDs only) so saved
   `ready` and stopped `tool-error` items survive restart and history replay;
   restored `ready` still clears on focus, blockers stay until acted on.
+- Code Overview adds a below-attention `Sessions` section listing all live
+  main sessions in the current context across work dirs (never subagents or
+  closed Code Sessions history/catalog rows), sorted most-available first
+  (idle, then done/stopped/error, busy/running last; deterministic title/id
+  tie-break) with a compact state glyph, trimmed title, and work dir. Selection,
+  scrolling, wording and pointer hit-testing walk attention and session rows
+  together (skipping the non-selectable heading); Enter/click on a session
+  focuses that session with the `code-overview` action (omits `base_seq` too)
+  and sends no attention request. An empty attention list now renders blank
+  instead of `(no pending attention)`; Enter/click with nothing selectable still
+  yells `No pending attention` with no request/ mutation.
 
 ## Prompt C-u is the universal argument prefix (2026-12-30)
 

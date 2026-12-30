@@ -510,9 +510,10 @@ echo "test: PASS M6-T20 host Code session switcher cycle/picker/select/cancel/st
 #     Enter activates the selected entry via one-shot attention focus with
 #     base_seq + window audit; script `attention-buffer open|close|bury|status|
 #     refresh|select <index|id|row_id|kind>|next|prev|activate|page-up|page-down|
-#     top|bottom`; empty attention domain deterministic message/no attention
-#     request; live stale conflict one-shot no-op; C-x < / C-x > attention
-#     next/prev; PPM/status/token checks under headless Weston.
+#     top|bottom`; empty attention domain renders blank content (no
+#     empty-state text) with no attention request; live stale conflict one-shot
+#     no-op; C-x < / C-x > attention next/prev; PPM/status/token checks under
+#     headless Weston.
 M6T21_DIR="$TMP/m6t21"
 M6T21_RUNTIME="$M6T21_DIR/runtime"
 M6T21_WORK="$M6T21_DIR/work"
@@ -743,7 +744,7 @@ req(9, /op=builtin .*"surface":"attention"$/)
 buf(9, /^info attention_buffer_open ok=1 active=1 .* selection=2 .* reused=1 source=key$/)
 buf(10, /^info attention_buffer_select index=3 .* action=next source=key$/)
 buf(11, /^info attention_buffer_select index=2 .* action=prev source=key$/)
-buf(12, /^info attention_buffer_select index=4 id=perm_sub .* action=end source=key$/)
+buf(12, /^info attention_buffer_select index=5 id=ses_main kind=session count=5 action=end source=key$/)
 buf(13, /^info attention_buffer_select index=0 id=perm_1 .* action=home source=key$/)
 req(14, /op=attention base_seq=\d+ fields="action":"focus","attention_id":"view-[0-9]+\|permission:perm_1"$/)
 focusLine(14, /^info attention_focus action=submit target=perm_1 selection=0 field=attention_id value=view-[0-9]+\|permission:perm_1 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/)
@@ -858,19 +859,19 @@ for (let n = 1; n <= 15; n++)
   if (!/response_ok=1 /.test(steps[n].line))
     fail('step ' + n + ' response_ok mismatch: ' + steps[n].line)
 one(2, /^info attention_buffer_status active=1 .* total=5 selection=0 scroll=0 rows=[1-4] /, 'open rows')
-one(3, /^info attention_buffer_scroll delta=\d+ total=5 scroll=[1-4] old_scroll=0 selection=[0-4] rows=[1-4] moved=1 source=axis$/, 'axis scroll down')
+one(3, /^info attention_buffer_scroll delta=\d+ total=5 scroll=[1-4] old_scroll=0 selection=[0-5] rows=[1-4] moved=1 source=axis$/, 'axis scroll down')
 one(4, /^info attention_buffer_select index=[0-4] .* action=page-down source=key$/, 'Page_Down')
 one(5, /^info attention_buffer_select index=[0-4] .* action=next source=key$/, 'Down')
 one(6, /^info attention_buffer_select index=[0-4] .* action=prev source=key$/, 'Up')
-one(7, /^info attention_buffer_select index=[0-4] .* action=page-down source=key$/, 'Space page down')
-one(8, /^info attention_buffer_select index=[0-4] .* action=page-up source=key$/, 'Backspace page up')
-one(9, /^info attention_buffer_select index=[0-4] .* action=page-down source=script$/, 'script page-down')
-one(10, /^info attention_buffer_select index=[0-4] .* action=page-up source=script$/, 'script page-up')
+one(7, /^info attention_buffer_select index=[0-5] .* action=page-down source=key$/, 'Space page down')
+one(8, /^info attention_buffer_select index=[0-5] .* action=page-up source=key$/, 'Backspace page up')
+one(9, /^info attention_buffer_select index=[0-5] .* action=page-down source=script$/, 'script page-down')
+one(10, /^info attention_buffer_select index=[0-5] .* action=page-up source=script$/, 'script page-up')
 one(11, /^info attention_buffer_select index=0 .* action=home source=key$/, 'Home')
-one(12, /^info attention_buffer_select index=4 id=perm_sub .* action=end source=key$/, 'End')
+one(12, /^info attention_buffer_select index=5 id=ses_main .* action=end source=key$/, 'End')
 one(13, /^info attention_buffer_close action=bury .* source=key$/, 'q bury')
-one(14, /^info attention_buffer_open ok=1 active=1 .* selection=4 .* reused=1 source=key$/, 'reopen keeps selection')
-one(15, /^info attention_buffer_status active=1 .*selection=4 scroll=[1-4] .*source=script$/, 'reopen status keeps selection/scroll')
+one(14, /^info attention_buffer_open ok=1 active=1 .* selection=5 .* reused=1 source=key$/, 'reopen keeps selection')
+one(15, /^info attention_buffer_status active=1 .*selection=5 scroll=[0-5] .*source=script$/, 'reopen status keeps selection/scroll')
 NODE
 check_ppm_ink "$M6T21_STEPS_SCROLL/step-01.ppm" 500 130 20
 check_ppm_ink "$M6T21_DIR/m6t21-scroll.ppm" 500 130 20
@@ -1063,7 +1064,7 @@ SVC_PID=""
 }
 
 # Empty attention domain: C-x a still opens/creates the attention buffer with
-# deterministic no-pending message, Enter/q send no attention request, close
+# blank content (no empty-state text), Enter/q send no attention request, close
 # removes the record and reopen creates it.
 M6T21_EMPTY="$M6T21_DIR/empty.events.jsonl"
 printf '{"type":"server.connected","data":{}}\n' >"$M6T21_EMPTY"
@@ -1176,6 +1177,16 @@ fi
 check_ppm_ink "$M6T21E_STEPS/step-02.ppm" 800 400 50
 check_ppm_ink "$M6T21E_STEPS/step-03.ppm" 800 400 50
 check_ppm_ink "$M6T21E_DIR/m6t21e.ppm" 800 400 50
+empty_ink=$(sed -n 's/^info script_step index=2 .* ink_pixels=\([0-9][0-9]*\) .*/\1/p' \
+  "$M6T21E_DIR/e.out" | head -n 1)
+if [ -z "$empty_ink" ]; then
+  echo "test: M6T21E empty attention buffer step ink missing" >&2
+  exit 1
+fi
+if [ "$empty_ink" -ge 1000 ]; then
+  echo "test: M6T21E empty attention buffer is not blank (ink=$empty_ink)" >&2
+  exit 1
+fi
 if cmp -s "$M6T21E_STEPS/step-01.ppm" "$M6T21E_STEPS/step-02.ppm"; then
   echo "test: M6T21E empty attention buffer open PPM unchanged" >&2
   exit 1

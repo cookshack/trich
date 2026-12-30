@@ -200,9 +200,16 @@ internal surface `attention`, alias `code-overview`; kind column uses compact
 icons in fixed 2-cell slot (?, ! padded; ⚑ permission, ? question, ✘ tool-error,
 ! error, ✔ ready; one-space kind/title gap and `Code: ` trimmed from displayed
 titles; additive restore awaiting state preserves ready/stopped-tool-error items
-across restart until focused/acted on). Coverage:
+across restart until focused/acted on; empty attention list renders blank while
+empty Enter/click still yells `No pending attention`; below attention, a
+Sessions section lists live main sessions in the current context across work
+dirs only (subagents and closed Code Sessions history skipped) sorted idle
+first then stopped/error/busy with deterministic title/id tie-break, selectable
+with the same navigation/click/Enter and activating session focus action
+`code-overview` without base_seq). Coverage:
 `logic-go/attention_waiting_test.go`, `logic-go/code-ux-check.mjs`,
 `host-wayland/tests/062-m6-session-attention.sh`,
+`host-wayland/tests/264-code-overview-sessions.sh`,
 `host-wayland/tests/245-attention-focus-row.sh`, `m5/workflow-host.sh`.
 
 ## Todo queue retired (2026-12-29)

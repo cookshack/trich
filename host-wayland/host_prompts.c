@@ -1539,7 +1539,8 @@ static int host_send_session_focus(Host *h, const char *action,
   if (action && (strcmp(action, "most-recent-agent") == 0 ||
                  strcmp(action, "code-main-tab") == 0 ||
                  strcmp(action, "assist") == 0 ||
-                 strcmp(action, "code-sessions") == 0))
+                 strcmp(action, "code-sessions") == 0 ||
+                 strcmp(action, "code-overview") == 0))
     n = snprintf(line, sizeof(line),
                  "{\"v\":1,\"id\":\"w%d\",\"op\":\"focus\",\"session\":\"%s\","
                  "\"source\":\"window\",\"actor\":\"window\"}",
