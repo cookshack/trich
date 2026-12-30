@@ -1223,7 +1223,10 @@ Short transcripts still float the prompt directly under the content.
   matches state names.
 - Coverage: `logic-go/code_last_turn_test.go`,
   `host-wayland/tests/259-code-sessions-status.sh` + updated existing
-  Code Sessions tests.
+  Code Sessions tests. The open path also re-fetches its builtin entry after
+  selection sync pumps/replaces the parsed service view, fixing a stale
+  `ServiceViewEntry` use-after-free that made per-dir/history Code Sessions
+  runs flaky under ASAN.
 
 ## Crisp synthetic box-drawing strokes (2026-12-30)
 

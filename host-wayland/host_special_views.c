@@ -13157,10 +13157,15 @@ int host_code_sessions_open(Host *h, const char *source) {
   if (h->svc)
     host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
   {
+    /* Selection sync pumps the service and replaces the parsed view, so the
+     * pre-sync entry pointer is stale here; re-fetch it for the log. */
+    const ServiceViewEntry *current =
+        host_special_builtin_entry(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
     char cdir[4096];
+
     cdir[0] = '\0';
-    if (ce)
-      (void)host_entry_current_dir(h, ce, cdir, sizeof(cdir));
+    if (current)
+      (void)host_entry_current_dir(h, current, cdir, sizeof(cdir));
     printf("info code_sessions_open ok=1 active=1 pane=%s dir=\"%s\" "
            "view=\"%s\" total=%d count=%d "
            "selection=%d scroll=%d filter_len=%zu show_subagents=%d "
