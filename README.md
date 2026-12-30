@@ -29,11 +29,15 @@ Start here:
 - `m6/` — M6 edge fixture expansion and translation check (`m6/README.md`)
 - `bin/` — host-side steering tools: `trich-profile` (per-profile and global
   `opt` stores), `trich-profile-config`, `trich`, `trich-dev status`/`watch`,
-  `trich-fetch-icons` (ignored MIT icon-font asset), and the host-display runner
+  `trich-fetch-icons` (ignored MIT icon-font asset), `trich-bootstrap`
+  (fresh-checkout host build wrapper), and the host-display runner
   `trich-serve`/`trich-ask` (`bin/README.md`)
 
 Run `bin/trich-fetch-icons` once after checkout to fetch the ignored mode-icon
-font into `host-wayland/assets/` (see `bin/README.md`).
+font into `host-wayland/assets/` (see `bin/README.md`). On a fresh machine with
+Docker, `bin/trich-bootstrap` ensures the `trich-code` dev image, builds and
+publishes the binary generation inside it, runs `trich doctor`, and prints the
+launch command (see `bin/README.md`).
 
 For opt-in legacy Electron oracle work and benchmark baselines, the external
 Electron Bred checkout defaults to `~/src/bred` (override with

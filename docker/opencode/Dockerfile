@@ -15,9 +15,10 @@ RUN mkdir -p /usr/local/libexec \
  && /usr/local/libexec/shellcheck --version
 
 # Native prototype + host toolchain: Rust, Wayland/X11/xkbcommon +
-# fontconfig/freetype/harfbuzz dev libraries, wayland-protocols and headless
-# weston for direct-Wayland host tests, and mold for fast incremental links.
-RUN apt-get update && apt-get install -y --no-install-recommends mold lld libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcursor-dev libxrandr-dev libxi-dev libfontconfig1-dev libfreetype-dev libharfbuzz-dev wayland-protocols weston pkg-config && rm -rf /var/lib/apt/lists/*
+# fontconfig/freetype/harfbuzz dev libraries, sqlite3 (logic-go cgo store),
+# wayland-protocols and headless weston for direct-Wayland host tests, and
+# mold for fast incremental links.
+RUN apt-get update && apt-get install -y --no-install-recommends mold lld libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcursor-dev libxrandr-dev libxi-dev libfontconfig1-dev libfreetype-dev libharfbuzz-dev libsqlite3-dev wayland-protocols weston pkg-config && rm -rf /var/lib/apt/lists/*
 
 # sccache shares compiled Rust dependency artifacts across the native worktrees'
 # separate target directories (native/.cargo/rustc-wrapper.sh uses it when

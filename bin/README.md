@@ -17,6 +17,24 @@ bin/trich-fetch-icons
 # or: make -C host-wayland icons
 ```
 
+## `trich-bootstrap` (fresh-checkout host build)
+
+Host-side one-command bootstrap for a fresh checkout on a Docker host:
+ensures the `trich-code` dev image via `bin/oc-ensure`, runs
+`bin/trich-merge-build` and `bin/trich-build --check` inside that image with
+the checkout bind-mounted at the same absolute path, then runs the host
+`bin/trich doctor` and prints the launch command. It requires Docker on the
+host (not Go or the C build dependencies) and must be run on the host, not
+inside a container; the build container runs as the current uid/gid with a
+temporary Go cache and checks the sqlite3/Wayland/font pkg-config packages
+before building. It does not touch Electron Bred. `--help` prints usage.
+
+```sh
+cd ~/src/trich
+bin/trich-bootstrap
+./bin/trich
+```
+
 ## `trich` (single-command service + host launcher)
 
 M7-T8 owner launcher: one command starts or reuses a persistent Go context

@@ -1,6 +1,21 @@
 # Status
 
 Updated: 2026-12-20 (M7 cockpit follow-through: M7-T1..T17/T19..T21/T23..T25 done; 37/37 logic-go stages PASS; owner approved D21 windowed v2, D22 tree-sitter vendoring/build budget/palette, D23 large-file policy; M7-T22 host windowed v2 consumption done (opt-in legacy fallback; 1MiB 7.6MiB/148ms vs legacy 28MiB/1586ms); M7-T26 production syntax library done (`syntax/`); M7-T27 host bridge done; M7-T18 tree-sitter host integration + M7-T28 hardening done (merged `57f40d43e`/`fbd55db97`, host check x2 + test-syntax-host PASS); ledger/status bookkeeping repaired; M6 follow-through + owner-live PASS retained; M5-T5 Docker/provider + M1 manual seat checks remain owner/host blockers)
+## Fresh-checkout host build bootstrap (2026-12-30)
+
+Added `bin/trich-bootstrap`: a host-side one-command bootstrap that ensures
+the `trich-code` dev image (`bin/oc-ensure`), checks the sqlite3/Wayland/font
+pkg-config packages, runs `bin/trich-merge-build` and `bin/trich-build --check`
+inside that image with the checkout bind-mounted at the same absolute path,
+then runs host `trich doctor` and prints the launch command (`cd <checkout> &&
+./bin/trich`). It requires Docker on the host and no Go/C toolchain on the
+host, and does not touch Electron Bred. Added `libsqlite3-dev` to
+`docker/opencode/Dockerfile` so a fresh dev image can compile the cgo
+`logic-go` store. Verified `bash -n`/`shellcheck`, `--help`/bad-arg/missing-
+docker paths, fake-docker host flow (image ensure -> container build/check ->
+host doctor -> launch message), and the inner build/check commands in the
+current dev image; real Docker image rebuild remains host/laptop validation.
+
 ## VC commit untracked y/n confirm, Bred raw vc status, vc push helper (2026-12-30)
 
 `C-x v c` now preflights non-ignored untracked files via bounded read-only

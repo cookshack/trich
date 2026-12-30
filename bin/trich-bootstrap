@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Fresh-checkout host bootstrap for Trich: ensure the trich-code dev image,
+# build and publish a complete binary generation inside that image, verify
+# freshness, run host doctor, then print the launch command.
+#
+# Run on the host (not inside a container), with Docker reachable. This does
+# not require Go or the C build dependencies on the host and does not touch
+# Electron Bred.
+set -euo pipefail
+
+script_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+root=$(CDPATH='' cd -- "$script_dir/.." && pwd)
+image=trich-code
+
+usage() {
+  cat <<'EOF'
+usage: trich-bootstrap [-h|--help]
+
+Build Trich from a fresh checkout on a host with Docker:
+  1. ensure the trich-code dev image (bin/oc-ensure)
+  2. build/publish binaries inside that image (bin/trich-merge-build)
+  3. verify freshness (bin/trich-build --check)
+  4. run host readiness diagnostics (trich doctor)
+  5. print the command to launch Trich
+
+Run this on the host from a Wayland session. Build artifacts are written to
+the checkout through a bind mount at the same absolute path.
+EOF
+}
+
+die() {
+  local code=${2:-1}
+  echo "trich-bootstrap: $1" >&2
+  exit "$code"
+}
+
+if [ "$#" -gt 1 ]; then
+  usage >&2
+  exit 2
+fi
+if [ "$#" -eq 1 ]; then
+  case "$1" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "trich-bootstrap: unknown argument: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+fi
+
+cd -- "$root"
+
+if ! command -v docker >/dev/null 2>&1; then
+  die "docker not found on PATH; run this on the host with Docker, or inside an already-running dev container run: bin/trich-merge-build && bin/trich-build --check" 2
+fi
+if ! docker info >/dev/null 2>&1; then
+  die "docker daemon is not reachable; start Docker and retry" 2
+fi
+
+echo "trich-bootstrap: ensuring dev image ($image) ..."
+"$root/bin/oc-ensure"
+
+echo "trich-bootstrap: building in $image ..."
+docker run --rm --init \
+  --entrypoint bash \
+  --user "$(id -u):$(id -g)" \
+  -e HOME=/tmp/trich-bootstrap-home \
+  -e GOCACHE=/tmp/trich-bootstrap-gocache \
+  -v "$root:$root" \
+  -w "$root" \
+  "$image" \
+  -c '
+    set -euo pipefail
+    mkdir -p "$HOME" "$GOCACHE"
+    for pkg in sqlite3 wayland-client wayland-cursor xkbcommon fontconfig freetype2 harfbuzz; do
+      if ! pkg-config --exists "$pkg"; then
+        echo "trich-bootstrap: missing pkg-config package $pkg in the dev image; rebuild with bin/oc-ensure" >&2
+        exit 1
+      fi
+    done
+    bin/trich-merge-build
+    bin/trich-build --check
+  '
+
+echo "trich-bootstrap: checking host readiness ..."
+"$root/bin/trich" doctor
+
+echo "trich-bootstrap: build complete; readiness doctor passed."
+printf 'trich-bootstrap: run: cd %q && ./bin/trich\n' "$root"
