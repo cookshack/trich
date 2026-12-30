@@ -930,7 +930,7 @@ Short transcripts still float the prompt directly under the content.
   exception to the no-new-A-g-defaults rule); legacy command `attention show`
   and key `C-x a` remain aliases. Top-bar attention icon executes `code
   overview`. Code Overview rows render the kind column as compact single-cell
-  icons (`◆` permission, `?` question, `✘` tool-error, `!` error, `●` ready;
+  icons (`⚑` permission, `?` question, `✘` tool-error, `!` error, `✔` ready;
   unknown kinds keep text).
 
 ## Prompt C-u is the universal argument prefix (2026-12-30)

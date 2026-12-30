@@ -12328,7 +12328,7 @@ static const char *host_attention_kind_icon(const char *kind) {
   if (!kind || !kind[0])
     return "";
   if (strcmp(kind, "permission") == 0)
-    return "\xE2\x97\x86"; /* ◆ */
+    return "\xE2\x9A\x91"; /* ⚑ */
   if (strcmp(kind, "question") == 0)
     return "?";
   if (strcmp(kind, "tool-error") == 0)
@@ -12336,7 +12336,7 @@ static const char *host_attention_kind_icon(const char *kind) {
   if (strcmp(kind, "error") == 0)
     return "!";
   if (strcmp(kind, "ready") == 0)
-    return "\xE2\x97\x8F"; /* ● */
+    return "\xE2\x9C\x94"; /* ✔ */
   return kind;
 }
 
