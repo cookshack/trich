@@ -2,6 +2,18 @@
 
 Updated: 2026-12-20 (M7 cockpit follow-through: M7-T1..T17/T19..T21/T23..T25 done; 37/37 logic-go stages PASS; owner approved D21 windowed v2, D22 tree-sitter vendoring/build budget/palette, D23 large-file policy; M7-T22 host windowed v2 consumption done (opt-in legacy fallback; 1MiB 7.6MiB/148ms vs legacy 28MiB/1586ms); M7-T26 production syntax library done (`syntax/`); M7-T27 host bridge done; M7-T18 tree-sitter host integration + M7-T28 hardening done (merged `57f40d43e`/`fbd55db97`, host check x2 + test-syntax-host PASS); ledger/status bookkeeping repaired; M6 follow-through + owner-live PASS retained; M5-T5 Docker/provider + M1 manual seat checks remain owner/host blockers)
 
+## Reattach timeout resets on replay progress (2026-12-30)
+
+Fixed transient false `reattach timed out; container unreachable` errors in
+restored Code buffers/subagents after Restart. The reattach timeout is now an
+inactivity watchdog: HTTP restored-session discovery/history/permission/form/
+question progress resets it, so slow-but-active replay stays `reattach:pending`
+until `__reattach.done`, while genuinely silent/unreachable containers still
+settle to `reattach:error` after the timeout. Control-event contract, recovery,
+and canonical state/frame are unchanged. Coverage: `reattach_watchdog_test.go`
+and `opencode-event-fidelity-check.mjs` slow-replay mock; details in
+`DECISIONS.md`.
+
 ## Prompt global keys and C-h s (2026-12-30)
 
 Global commands now route from active host prompts (including the Code

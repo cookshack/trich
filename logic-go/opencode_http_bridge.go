@@ -44,7 +44,7 @@ func newHTTPOpenCodeAdapterWithRawToken(baseURL, name, rawToken, workRoot string
 // replays restored sessions before live SSE and reports completion through the
 // settle callback.
 type restoringOpenCodeAdapter interface {
-	StartRestored(sessions []string, emit func(OpenCodeEvent), settle func(OpenCodeEvent))
+	StartRestored(sessions []string, emit func(OpenCodeEvent), settle func(OpenCodeEvent), progress func())
 }
 
 // redactingOpenCodeAdapter receives container URL/password terms to redact

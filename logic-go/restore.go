@@ -4853,6 +4853,8 @@ func (s *contextService) startRestoredHTTPAdapter(h restoringOpenCodeAdapter, ad
 	h.StartRestored(restored, emit, func(ev OpenCodeEvent) {
 		ev.AdapterID = adapterID
 		s.queueExternalEvent(ev)
+	}, func() {
+		s.touchAdapterReattachTimeout(adapterID)
 	})
 }
 
@@ -4901,17 +4903,67 @@ func (s *contextService) scheduleFixtureReattach(adapterID string, a OpenCodeAda
 	}()
 }
 
+// touchAdapterReattachTimeout extends the reattach deadline for one adapter
+// after restore replay progress. The timeout is an inactivity watchdog: a
+// reachable container replaying many restored sessions never trips it while
+// it keeps answering HTTP requests, but a silent/unreachable server still
+// settles pending views to reattach error after s.reattachTimeout.
+func (s *contextService) touchAdapterReattachTimeout(adapterID string) {
+	s.reattachMu.Lock()
+	ch := s.reattachWatchdogs[adapterID]
+	s.reattachMu.Unlock()
+	if ch == nil {
+		return
+	}
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
+}
+
 func (s *contextService) scheduleAdapterReattachTimeout(adapterID string) {
 	if s.reattachTimeout <= 0 {
 		return
 	}
+	reset := make(chan struct{}, 1)
+	s.reattachMu.Lock()
+	if s.reattachWatchdogs == nil {
+		s.reattachWatchdogs = make(map[string]chan struct{})
+	}
+	s.reattachWatchdogs[adapterID] = reset
+	s.reattachMu.Unlock()
 	go func() {
 		timer := time.NewTimer(s.reattachTimeout)
-		select {
-		case <-timer.C:
-			s.queueExternalEvent(OpenCodeEvent{Type: "__reattach.timeout", AdapterID: adapterID})
-		case <-s.stopCh:
-			timer.Stop()
+		defer timer.Stop()
+		for {
+			select {
+			case <-timer.C:
+				s.reattachMu.Lock()
+				current := s.reattachWatchdogs[adapterID] == reset
+				if current {
+					delete(s.reattachWatchdogs, adapterID)
+				}
+				s.reattachMu.Unlock()
+				if current {
+					s.queueExternalEvent(OpenCodeEvent{Type: "__reattach.timeout", AdapterID: adapterID})
+				}
+				return
+			case <-reset:
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
+				timer.Reset(s.reattachTimeout)
+			case <-s.stopCh:
+				s.reattachMu.Lock()
+				if s.reattachWatchdogs[adapterID] == reset {
+					delete(s.reattachWatchdogs, adapterID)
+				}
+				s.reattachMu.Unlock()
+				return
+			}
 		}
 	}()
 }

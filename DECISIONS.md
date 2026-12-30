@@ -1324,3 +1324,28 @@ Short transcripts still float the prompt directly under the content.
   editable/Dir/Code icon clicks, hover overlay/cursor, unfocused split pane
   focus+target view, core/no-service icon click, token/secret non-leak);
   existing modehelp/modeline/describe suites still pass.
+
+## Reattach timeout is an inactivity watchdog (2026-12-30)
+
+- Root cause of transient false `reattach timed out; container unreachable`
+  attention errors on other Code buffers after Restart: the service armed a
+  absolute 2000ms one-shot timer when restored external views began attaching,
+  while HTTP reattach replay is serial per restored session (metadata, paged
+  history, permissions, forms, questions). A slow-but-successful replay could
+  exceed 2s, flip every pending view to error, then flip them back to attached
+  when `__reattach.done` arrived. The timeout also cleared transient prompt,
+  queued-prompt, permission, and question state while the false error was up.
+- Fix: `scheduleAdapterReattachTimeout` now runs a per-adapter inactivity
+  watchdog; the HTTP adapter reports progress after each restored-session/
+  history/permission/form/question response and resets the deadline, while
+  silence for `reattachTimeout` still emits `__reattach.timeout` and settles
+  unreachable/missing sessions exactly as before. Control-event contract,
+  pending→attached/error transitions, recovery semantics, and canonical
+  `.state`/`.frame` are unchanged.
+- Coverage: `reattach_watchdog_test.go` (progress resets total elapsed timeout,
+  silence still fires, reschedule ignores stale watchdog) and
+  `opencode-event-fidelity-check.mjs` mock HTTP slow multi-session replay
+  (total > timeout, each response < timeout) stays pending then attaches with
+  no error part/attention; existing timeout/partial-discovery/degraded cases
+  pass. Also corrected the pre-existing fidelity check expectation for
+  paged-history `limit=200` (matching `historyMessagePageLimit`).

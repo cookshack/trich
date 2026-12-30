@@ -709,6 +709,13 @@ function startFidelityMock(opts = {}) {
         query: u.search, auth: req.headers.authorization || '', body,
       }
 
+      if (opts.responseDelayMs && u.pathname !== '/api/event') {
+        const delay = typeof opts.responseDelayMs === 'function'
+          ? opts.responseDelayMs(u.pathname)
+          : opts.responseDelayMs
+        if (delay > 0)
+          await new Promise(resolve => setTimeout(resolve, delay))
+      }
       records.push(rec)
       if (expectedAuth && rec.auth !== expectedAuth) {
         res.writeHead(401, { 'content-type': 'application/json' })
@@ -986,7 +993,7 @@ async function testMockHTTPReattach(root, work, restoreFile, baseline, secrets, 
         r.path === '/api/session/' + sid + '/message')
 
       check(hist.length === 1 &&
-        hist[ 0 ].query.includes('limit=100') &&
+        hist[ 0 ].query.includes('limit=200') &&
         hist[ 0 ].query.includes('order=asc'),
         'mock HTTP history request order/limit mismatch: ' +
         JSON.stringify(hist.map(r => r.query)))
@@ -1037,6 +1044,91 @@ async function testMockHTTPReattach(root, work, restoreFile, baseline, secrets, 
     svc = null
     await quitService(h, 'mock-http-reattach', secrets)
     console.log('opencode-event-fidelity-check: PASS mock HTTP delayed discovery + ordered history replay settle')
+  }
+  finally {
+    await killService(svc)
+    await mock.close()
+  }
+}
+
+async function testMockHTTPProgressResetsTimeout(root, work, restoreFile, baseline, secrets, savedBytes) {
+  const caseRoot = Path.join(root, 'mock-http-progress-timeout')
+  const runtime = Path.join(caseRoot, 'runtime')
+  const password = 'FID_MOCK_PROGRESS_PASS_5521'
+  const auth = mockAuthSecrets(password)
+  const mock = startFidelityMock({
+    auth: auth.authHeader,
+    sessions: {
+      ses_main: { id: 'ses_main', title: 'Main Top', agent: 'build' },
+      ses_other: { id: 'ses_other', title: 'Other Top', agent: 'plan' },
+    },
+    histories: { ses_main: MOCK_HISTORY_MAIN, ses_other: MOCK_HISTORY_OTHER },
+    responseDelayMs: 55,
+  })
+  const port = await mock.ready
+
+  Fs.mkdirSync(runtime, { recursive: true, mode: 0o700 })
+  Fs.chmodSync(runtime, 0o700)
+  let svc
+
+  try {
+    // Each request finishes well under the 220ms timeout, but replaying both
+    // sessions serially takes well over it. Progress resets the inactivity
+    // watchdog so restored views stay pending and never show a false
+    // "container unreachable" timeout error.
+    svc = await startService({
+      work, runtimeDir: runtime, role: 'command',
+      opencodeUrl: 'http://127.0.0.1:' + port,
+      opencodeTokenEnv: 'FID_MOCK_AUTH',
+      env: { FID_MOCK_AUTH: auth.rawPair },
+      restoreFile, reattachDelayMs: 0, reattachTimeoutMs: 220,
+    })
+    secrets.push(svc.token, ...auth.secrets)
+    const first = await svc.rq('view')
+
+    check(findView(first.view, 'ses_main').external.reattach === 'pending' &&
+      findView(first.view, 'ses_other').external.reattach === 'pending',
+      'progress-timeout first frame should be pending')
+    let sawError = false
+    const attached = await waitUntil(async () => {
+      const rv = await svc.rq('view')
+      const m = findView(rv.view, 'ses_main')
+      const o = findView(rv.view, 'ses_other')
+
+      if (m.external.reattach === 'error' || o.external.reattach === 'error')
+        sawError = true
+      if (m.external.reattach === 'attached' && o.external.reattach === 'attached')
+        return rv.view
+      return null
+    }, 'mock HTTP progress-reset attach', 4000, 10)
+    const attachedMain = findView(attached, 'ses_main')
+    const attachedOther = findView(attached, 'ses_other')
+
+    check(!sawError, 'progress-timeout showed false reattach error during replay')
+    check(attachedMain.external.error === undefined ||
+      attachedMain.external.error === '',
+      'progress-timeout main error after attach')
+    check(attachedOther.external.error === undefined ||
+      attachedOther.external.error === '',
+      'progress-timeout other error after attach')
+    check(attachedMain.external.parts.some(p => p.text === 'mock first') &&
+      attachedOther.external.parts.some(p => p.text === 'mock other'),
+      'progress-timeout replay missing settled history parts')
+    const state = await svc.rq('state')
+
+    expectEqual(state.state, baseline.state,
+      'progress-timeout changed canonical .state')
+    expectEqual(state.frame, baseline.frame,
+      'progress-timeout changed canonical .frame')
+    check(Buffer.compare(savedBytes, Fs.readFileSync(restoreFile)) === 0,
+      'progress-timeout mutated restore file')
+    assertNoSecrets(JSON.stringify(attached) + state.state + state.frame,
+      secrets, 'progress-timeout view/state/frame')
+    const h = svc
+
+    svc = null
+    await quitService(h, 'mock-http-progress-timeout', secrets)
+    console.log('opencode-event-fidelity-check: PASS reattach timeout resets on replay progress')
   }
   finally {
     await killService(svc)
@@ -1862,6 +1954,7 @@ async function main() {
     // timeout/partial-discovery error (never attached), secret redaction,
     // canonical state/frame and restore-file stability.
     await testMockHTTPReattach(root, work, restoreFile, baseline, secrets, savedBytes)
+    await testMockHTTPProgressResetsTimeout(root, work, restoreFile, baseline, secrets, savedBytes)
     await testMockHTTPDegraded(root, work, restoreFile, baseline, secrets, savedBytes)
     await testMockHTTPTimeoutError(root, work, restoreFile, baseline, secrets, savedBytes)
     console.log('opencode-event-fidelity-check: PASS canonical .state/.frame stability + no mutation')

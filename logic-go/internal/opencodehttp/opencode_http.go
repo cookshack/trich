@@ -46,34 +46,35 @@ var (
 // m4/real-smoke.mjs; mock-server coverage lives in
 // logic-go/restore-check.mjs and m4/check.mjs.
 type httpOpenCodeAdapter struct {
-	name            string
-	baseURL         string
-	authHeader      string
-	workRoot        string
-	restoreSessions []string
-	reattachDelay   time.Duration
-	diagMu          sync.Mutex
-	diag            openCodeAdapterDiagnostics
-	client          *http.Client
-	streamClient    *http.Client
-	ctx             context.Context
-	cancel          context.CancelFunc
-	callsMu         sync.Mutex
-	calls           int
-	stopCh          chan struct{}
-	stopOnce        sync.Once
-	emitMu          sync.Mutex
-	emit            func(ocmodel.OpenCodeEvent)
-	reattachMu      sync.Mutex
-	reattachSettle  func(ocmodel.OpenCodeEvent)
-	degradedPending map[string]bool
-	kindMu          sync.Mutex
-	questionIDs     map[string]bool
-	questionKeys    map[string][]string
-	redactTerms     []string
-	modelLimitsMu   sync.Mutex
-	modelLimitsDone bool
-	modelLimitsBusy bool
+	name             string
+	baseURL          string
+	authHeader       string
+	workRoot         string
+	restoreSessions  []string
+	reattachDelay    time.Duration
+	diagMu           sync.Mutex
+	diag             openCodeAdapterDiagnostics
+	client           *http.Client
+	streamClient     *http.Client
+	ctx              context.Context
+	cancel           context.CancelFunc
+	callsMu          sync.Mutex
+	calls            int
+	stopCh           chan struct{}
+	stopOnce         sync.Once
+	emitMu           sync.Mutex
+	emit             func(ocmodel.OpenCodeEvent)
+	reattachMu       sync.Mutex
+	reattachSettle   func(ocmodel.OpenCodeEvent)
+	reattachProgress func()
+	degradedPending  map[string]bool
+	kindMu           sync.Mutex
+	questionIDs      map[string]bool
+	questionKeys     map[string][]string
+	redactTerms      []string
+	modelLimitsMu    sync.Mutex
+	modelLimitsDone  bool
+	modelLimitsBusy  bool
 }
 
 type openCodeAdapterDiagnostics struct {
@@ -461,7 +462,7 @@ func (a *httpOpenCodeAdapter) Start(emit func(ocmodel.OpenCodeEvent)) {
 //   - if nothing ever settles, restore.go's timeout control sets the error
 //     state; a later live event for that session can still emit
 //     __reattach.live and recover the errored view.
-func (a *httpOpenCodeAdapter) StartRestored(sessions []string, emit func(ocmodel.OpenCodeEvent), settle func(ocmodel.OpenCodeEvent)) {
+func (a *httpOpenCodeAdapter) StartRestored(sessions []string, emit func(ocmodel.OpenCodeEvent), settle func(ocmodel.OpenCodeEvent), progress func()) {
 	if len(sessions) == 0 {
 		sessions = append([]string(nil), a.restoreSessions...)
 	}
@@ -471,6 +472,7 @@ func (a *httpOpenCodeAdapter) StartRestored(sessions []string, emit func(ocmodel
 	a.emitMu.Unlock()
 	a.reattachMu.Lock()
 	a.reattachSettle = settle
+	a.reattachProgress = progress
 	a.reattachMu.Unlock()
 	a.setDiagnostic(func(d *openCodeAdapterDiagnostics) {
 		d.State = "restoring"
@@ -478,6 +480,15 @@ func (a *httpOpenCodeAdapter) StartRestored(sessions []string, emit func(ocmodel
 	})
 	a.maybeLoadModelLimits()
 	go a.runRestored(sessions)
+}
+
+func (a *httpOpenCodeAdapter) noteRestoreProgress() {
+	a.reattachMu.Lock()
+	fn := a.reattachProgress
+	a.reattachMu.Unlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 func (a *httpOpenCodeAdapter) emitSettle(ev ocmodel.OpenCodeEvent) {
@@ -839,7 +850,9 @@ func (a *httpOpenCodeAdapter) discoverRestored(sessions []string) []string {
 			return nil
 		default:
 		}
+		a.noteRestoreProgress()
 		info, err := a.getJSON("/session/" + url.PathEscape(sid))
+		a.noteRestoreProgress()
 		if err != nil {
 			continue
 		}
@@ -855,9 +868,13 @@ func (a *httpOpenCodeAdapter) discoverRestored(sessions []string) []string {
 		}
 		a.sendEvent(a.sessionEvent(session))
 		a.loadHistory(sid)
+		a.noteRestoreProgress()
 		a.loadPermissions(sid)
+		a.noteRestoreProgress()
 		a.loadForms(sid)
+		a.noteRestoreProgress()
 		a.loadQuestions(sid)
+		a.noteRestoreProgress()
 		known[sid] = true
 	}
 	out := make([]string, 0, len(known))
@@ -903,6 +920,7 @@ func (a *httpOpenCodeAdapter) fetchHistoryMessages(sid string) ([]map[string]any
 			path += "&cursor=" + url.QueryEscape(cursor)
 		}
 		res, err := a.getJSON(path)
+		a.noteRestoreProgress()
 		if err != nil {
 			return nil, err
 		}

@@ -202,9 +202,13 @@ trich-service --protocol stdio --protocol-version 0
   stored sessions and `code-session action:"attach"` to open one; restored
   session IDs still reattach on startup.
 - `--opencode-reattach-delay MS` (default `0`) delays fixture reattach replay
-  or HTTP restored-session discovery after startup; `--opencode-reattach-timeout MS` (default `2000`) marks
-  restored sessions still pending as structured `reattach:"error"` attention
-  (for example an unreachable HTTP container). These options require
+  or HTTP restored-session discovery after startup; `--opencode-reattach-timeout MS` (default `2000`) is an
+  inactivity watchdog for restored sessions and marks still-pending sessions as
+  structured `reattach:"error"` attention after that much silence (for example
+  an unreachable HTTP container). HTTP replay progress (each restored-session
+  discovery/history page/permissions/forms/questions response) resets the
+  deadline so a slow but active replay stays pending until `__reattach.done`.
+  These options require
   `--restore-file` and are v1-only. On a fresh (non-restore) fixture service
   initial fixture events are applied synchronously before serving, preserving
   M3-T6 behavior; on restore they replay asynchronously and only for restored
@@ -1605,8 +1609,8 @@ processes, sockets, tokens, or workspaces.
    pending views; only a live event naming a specific pending restored session
    settles that view, and remaining pending views stay pending until their own
    event or the reattach timeout.
-7. A restored session absent from the fixture or an HTTP container that fails
-   to produce events before `--opencode-reattach-timeout MS` transitions to
+7. A restored session absent from the fixture or an HTTP container that stays
+   silent without replay progress for `--opencode-reattach-timeout MS` transitions to
    `external.reattach:"error"` / `status:"error"` with `external.error`, a
    chronological transcript error part row in the external view, and a domain
    attention entry `{kind:"error", id:"reattach:<session>", session, view,

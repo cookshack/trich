@@ -526,6 +526,8 @@ type contextService struct {
 	windowPrompts          map[string]restorePromptDraft
 	reattachDelay          time.Duration
 	reattachTimeout        time.Duration
+	reattachMu             sync.Mutex
+	reattachWatchdogs      map[string]chan struct{}
 	dirAsyncReady          bool
 	dirAsyncWorker         *dirAsyncWorker
 	dirPending             *dirPendingRead
