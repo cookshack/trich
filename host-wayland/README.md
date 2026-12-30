@@ -5587,8 +5587,13 @@ scroll or prompt/overlay precedence:
   spaces for single-line prompts; multi-line Code Prompt/Steer and New Code
   Session title prompts preserve LF/CRLF/CR line breaks and grow the panel
   like A-j/C-j; prompt text cap, invalid UTF-8 bytes fall back to `?`; no
-  prompt kill-ring fallback). Yes/no confirmations and non-editable pickers
-  are no-ops so middle click never activates y/n buttons.
+  prompt kill-ring fallback). Persistent `code-new` title prompts accept
+  middle-click PRIMARY paste while title focus is active, including with the
+  mount checklist visible; checklist focus is a no-op. Printable text input
+  clears any active host visual text selection before dispatch (matching key
+  input), so opening a new prompt never carries a stale coordinate highlight
+  into the new frame. Yes/no confirmations and non-editable pickers are
+  no-ops so middle click never activates y/n buttons.
 - While keyboard focused, active editable buffer selections (core, service
   legacy, and best-effort windowed when both endpoints lie inside an
   untruncated active window) are published as PRIMARY and stay available after
@@ -7504,7 +7509,9 @@ create keeps the draft/mount state intact. Restore preserves all drafts,
 draft text, mount selections (revalidated against live `code-mounts`), focus/
 cursor/scroll and initial-prompt flag; no candidate list/tokens/secrets are
 persisted or logged. Coverage: `tests/243-code-new-buffer.sh` plus updated
-`061`/`101`/`111`/`129`.
+`061`/`101`/`111`/`129`; `tests/256-code-new-selection-paste.sh` covers
+stale visual selection clearing on printable text `n`, PRIMARY retention, and
+middle-click paste into the focused `code-new` title.
 
 ## Code Sessions browser (builtin `code-sessions`)
 

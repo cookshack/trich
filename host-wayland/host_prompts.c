@@ -8253,11 +8253,24 @@ int host_prompt_paste_primary(Host *h, const char *source) {
   unsigned long gen = 0;
   int outer;
   int ok;
+  int code_new;
 
-  if (!h || !h->host_prompt_active || !host_prompt_is_editable_kind(h))
+  if (!h)
     return 0;
-  if (host_prompt_code_mounts_active(h))
+  code_new = !h->host_prompt_active && host_code_new_focused(h);
+  if (!h->host_prompt_active && !code_new)
     return 0;
+  if (!host_prompt_is_editable_kind(h))
+    return 0;
+  if (code_new) {
+    /* The mount checklist keeps the title editor available while title focus
+     * is active; middle-click on the focused checklist itself is a no-op. */
+    if (h->host_prompt_mounts_focus && host_prompt_code_mounts_active(h))
+      return 0;
+  }
+  else if (host_prompt_code_mounts_active(h)) {
+    return 0;
+  }
   host_shrug_clear(h);
   host_message_echo_clear(h);
   outer = host_input_echo_guard_enter(h, old_echo, sizeof(old_echo), &gen);
@@ -11232,6 +11245,7 @@ static void host_code_new_load_view(Host *h, const ServiceViewEntry *e,
 
   if (!h || !e || !e->id)
     return;
+  host_visual_clear(h, "code_new_open");
   snprintf(view_id, sizeof(view_id), "%s", e->id);
   snprintf(draft, sizeof(draft), "%s",
            e->builtin_draft ? e->builtin_draft : "");
@@ -11428,6 +11442,9 @@ static void host_code_new_set_open_state(Host *h, const char *view_id,
   int count = 0;
   size_t len;
 
+  if (!h)
+    return;
+  host_visual_clear(h, "code_new_open");
   snprintf(h->code_new_view, sizeof(h->code_new_view), "%s",
            view_id ? view_id : "");
   h->code_new_editing = 1;

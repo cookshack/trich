@@ -4794,6 +4794,10 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
   host_axis_abort_motion(h, "text");
   if (h && host_context_menu_active(h))
     return host_context_menu_key(h, text ? text : "", "text");
+  if (h && h->visual_sel.press_pending)
+    host_visual_cancel_pending(h, "text_input");
+  if (h && host_visual_active(h))
+    host_visual_clear(h, "text_input");
   if (h && h->pending_prefix[0] != '\0' && text && text[0] && !text[1]) {
     if (text[0] == ' ')
       return host_apply_key_seq(h, "Space");
@@ -8243,6 +8247,28 @@ void host_pointer_middle_press(Host *h, uint32_t serial, uint32_t time,
     host_middle_result_log(h, "noop", "none", "", "", 0, 0, 0, 0, 0, "none",
                            "pointer_outside", 1, src);
     return;
+  }
+  if (!host_prompt_focused(h) && host_code_new_focused(h)) {
+    const ServicePane *mp;
+    int found = 0;
+
+    mp = host_middle_pane_at(h, h->pointer_x, h->pointer_y, &found);
+    if (mp && found && mp->view && strcmp(mp->view, h->code_new_view) == 0) {
+      char pane_id[96];
+
+      snprintf(pane_id, sizeof(pane_id), "%s", mp->id ? mp->id : "");
+      if (host_prompt_paste_primary(h, src)) {
+        host_middle_result_log(h, "paste", "prompt", h->code_new_view,
+                               pane_id, 0, 0, 0, 1, 0, "primary", "", 0, src);
+        h->redraw_needed = 1;
+      }
+      else {
+        host_middle_result_log(h, "noop", "prompt", h->code_new_view,
+                               pane_id, 0, 0, 0, 0, 0, "none", "prompt_noop",
+                               1, src);
+      }
+      return;
+    }
   }
   /* Chrome/controls/dialogs never trigger their left-click actions. */
   if (host_window_control_at(h, h->pointer_x, h->pointer_y) >= 0 ||

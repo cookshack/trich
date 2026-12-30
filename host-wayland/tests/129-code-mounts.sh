@@ -562,6 +562,62 @@ if grep -q '^info window_request .*op=code-session ' "$M_DIR/host-paste.out"; th
 fi
 echo "test: 129 code-new mounts title multiline paste PASS"
 
+# Middle-click PRIMARY paste into the code-new title works while the mount
+# checklist keeps title focus, and no-ops once focus is on the checklist.
+M_PASTE_PRI="$M_DIR/script-paste-primary.txt"
+cat >"$M_PASTE_PRI" <<'SCRIPT'
+command run code
+key n
+clipboard primary-set text/plain;charset=utf-8 MOUNTPRIMARY
+middle-click-at 120 68.5
+key Tab
+clipboard primary-set text/plain;charset=utf-8 CHECKLISTNOOP
+middle-click-at 120 68.5
+SCRIPT
+run_m_host "$M1_RT" "$WORK" "$M_PASTE_PRI" "$M_DIR/host-paste-primary.out" \
+  "$M_DIR/host-paste-primary.err" "$M_DIR/steps-paste-primary" \
+  "$M_DIR/host-paste-primary.ppm"
+grep -q '^info host_prompt_paste kind=code-new source=script origin=.* action=paste ok=1 bytes=12 inserted=12 truncated=0 cursor=12$' \
+  "$M_DIR/host-paste-primary.out" || {
+  echo "test: 129 code-new title middle PRIMARY paste missing" >&2
+  grep 'host_prompt_paste\|pointer_middle' "$M_DIR/host-paste-primary.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_prompt active=1 kind=code-new target= session= text="MOUNTPRIMARY" event=edit$' \
+  "$M_DIR/host-paste-primary.out" || {
+  echo "test: 129 code-new title middle PRIMARY text missing" >&2
+  grep 'host_prompt active=1 kind=code-new' "$M_DIR/host-paste-primary.out" >&2 || true
+  exit 1
+}
+grep -q '^info pointer_middle action=noop target=prompt source=script .*reason=prompt_noop no_mutation=1' \
+  "$M_DIR/host-paste-primary.out" || {
+  echo "test: 129 code-new mounts-focused middle click no-op missing" >&2
+  grep 'pointer_middle\|host_prompt_paste' "$M_DIR/host-paste-primary.out" >&2 || true
+  exit 1
+}
+[ "$(grep -c '^info host_prompt_paste kind=code-new ' "$M_DIR/host-paste-primary.out" || true)" -eq 1 ] || {
+  echo "test: 129 mounts-focused middle click pasted again" >&2
+  grep 'host_prompt_paste' "$M_DIR/host-paste-primary.out" >&2 || true
+  exit 1
+}
+[ "$(grep -c '^info pointer_middle action=noop target=prompt ' "$M_DIR/host-paste-primary.out" || true)" -eq 1 ] || {
+  echo "test: 129 mounts-focused middle click no-op count mismatch" >&2
+  grep 'pointer_middle' "$M_DIR/host-paste-primary.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_prompt active=1 kind=code-new .* text="MOUNTPRIMARY" event=edit$' \
+  "$M_DIR/host-paste-primary.out" || {
+  echo "test: 129 code-new title middle paste edit missing" >&2
+  grep 'host_prompt active=1 kind=code-new' "$M_DIR/host-paste-primary.out" >&2 || true
+  exit 1
+}
+if grep -q '^info host_prompt active=1 kind=code-new .* text="MOUNTPRIMARYCHECKLISTNOOP"' \
+    "$M_DIR/host-paste-primary.out"; then
+  echo "test: 129 mounts-focused middle click mutated title" >&2
+  exit 1
+fi
+echo "test: 129 code-new title middle PRIMARY paste + mounts focus no-op PASS"
+
 # A-p/Up/C-p recall the shared initial Code prompt history in the code-new
 # title input while the mount checklist stays visible; A-n/Down restore the
 # draft and Escape cancels without a create request.
