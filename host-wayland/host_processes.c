@@ -490,7 +490,7 @@ static void proc_summary_title(const ServiceProcesses *p, char *out,
                      p->loadavg[0], p->loadavg[1], p->loadavg[2]);
 
     if (p->paused && n > 0 && (size_t)n < cap)
-      snprintf(out + n, cap - (size_t)n, " PAUSED");
+      snprintf(out + n, cap - (size_t)n, " STOPPED");
   }
 }
 
@@ -668,11 +668,11 @@ static int proc_summary_spans(const ServiceProcesses *p, int line,
     n++;
   }
   if (line == 0 && p && p->paused) {
-    const char *mark = strstr(sline, "PAUSED");
+    const char *mark = strstr(sline, "STOPPED");
 
     if (mark) {
       int start = (int)(mark - sline);
-      int end = start + 6;
+      int end = start + 7;
 
       if (end > start && end <= (int)strlen(sline) &&
           (n == 0 || start >= spans[n - 1].end)) {
@@ -712,7 +712,7 @@ static void proc_draw_summary_line(Host *h, ShmBuffer *b, const HostPalette *pal
       x += (double)display_width_segment(sline + pos, (size_t)s - pos, NULL) *
            h->cell_w;
     }
-    /* Emphasise key figures and the PAUSED indicator with faux-bold theme
+    /* Emphasise key figures and the STOPPED indicator with faux-bold theme
      * emphasis text, not the syntax keyword accent (which is warning-red in
      * modern/gruvbox/etc). */
     draw_text_run_scaled(h, b, sline + s, (size_t)(e - s), x, baseline, 1.0, 1,

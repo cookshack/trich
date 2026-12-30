@@ -89,7 +89,7 @@ matching rows plus their ancestor chain, and roots/siblings follow the active
 sort key/direction with deterministic id tie-breaks; orphan/missing-parent rows
 are roots and PPID cycles are broken deterministically so every filtered row
 appears once; pause mode (`paused:true`; key `S` / processes-scoped
-`top toggle pause`) appends bold faux-emphasis `PAUSED` to the summary title and keeps the last
+`top toggle pause`) appends bold faux-emphasis `STOPPED` to the summary title and keeps the last
 sample/rows/config until resumed. Those header rows
 are excluded from selectable process rows and count as viewport overhead: table
 rows per pane = `max(1, paneRows - processesHeaderRows)`; scroll clamps to
