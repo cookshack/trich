@@ -34,6 +34,9 @@ func writeNativeCreateFakeDocker(t *testing.T, port int, labelsJSON string) (fak
 	script := `#!/bin/sh
 set -eu
 state="$FAKE_DOCKER_DIR"
+if [ -n "${FAKE_DOCKER_CALL_LOG-}" ]; then
+  printf '%s\n' "$*" >> "$FAKE_DOCKER_CALL_LOG"
+fi
 case "$1" in
   run)
     : > "$FAKE_DOCKER_ARGS"
@@ -57,22 +60,23 @@ case "$1" in
       echo "Error: No such object: $name" >&2
       exit 1
     fi
-    case "$fmt" in
-      *State.Status*) echo running ;;
-      *Labels*) printf '%s\n' "$FAKE_DOCKER_LABELS" ;;
-      *State.Pid*) echo 4321 ;;
-      *) echo "unsupported inspect format" >&2; exit 1 ;;
-    esac
+    if [ "$fmt" != "--format={{json .}}" ]; then
+      echo "unsupported inspect format: $fmt" >&2
+      exit 1
+    fi
+    pid="${FAKE_DOCKER_PID_JSON:-${FAKE_DOCKER_PID:-4321}}"
+    printf '{"State":{"Status":"%s","Pid":%s},"Config":{"Labels":%s}}\n' \
+      "${FAKE_DOCKER_STATUS:-running}" "$pid" "$FAKE_DOCKER_LABELS"
     ;;
   port)
     if [ ! -f "$state/running" ]; then exit 1; fi
     echo "127.0.0.1:$FAKE_DOCKER_PORT"
     ;;
   logs)
-    echo "fake container log line"
+    printf '%s\n' "${FAKE_DOCKER_LOGS:-fake container log line}"
     ;;
   stop)
-    echo stopped
+    printf '%s\n' "${FAKE_DOCKER_STOP_OUTPUT:-stopped}"
     ;;
   rm)
     rm -f "$state/running"
@@ -94,6 +98,7 @@ esac
 	t.Setenv("FAKE_DOCKER_ARGS", argsPath)
 	t.Setenv("FAKE_DOCKER_PASSWORD_FILE", passwordPath)
 	t.Setenv("FAKE_DOCKER_LABELS", labelsJSON)
+	t.Setenv("FAKE_DOCKER_CALL_LOG", filepath.Join(base, "calls.txt"))
 	return fakeBin, stateDir, argsPath, passwordPath
 }
 

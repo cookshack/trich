@@ -221,39 +221,142 @@ func nativeFindRuntime(kind string) string {
 	return try("podman")
 }
 
-func nativeInspectReuse(rtPath, name string) (running bool, labels map[string]string, pid int, ok bool) {
-	code, out, _, err := nativeRun(rtPath, []string{"inspect", "--format={{.State.Status}}", name}, 5*time.Second)
-	if err != nil || code != 0 || strings.TrimSpace(out) != "running" {
-		return false, nil, 0, false
-	}
-	code, out, _, err = nativeRun(rtPath, []string{"inspect", "--format={{json .Config.Labels}}", name}, 5*time.Second)
-	if err != nil || code != 0 {
-		return true, nil, 0, false
-	}
-	raw := strings.TrimSpace(out)
-	if raw == "" {
-		labels = map[string]string{}
-	} else {
-		var parsed map[string]any
-		if json.Unmarshal([]byte(raw), &parsed) != nil || parsed == nil {
-			return true, nil, 0, false
+type nativeInspectResult struct {
+	exists      bool
+	running     bool
+	status      string
+	labelsKnown bool
+	labels      map[string]string
+	pid         int
+}
+
+func nativeInspectPid(raw any) int {
+	text := ""
+	switch v := raw.(type) {
+	case json.Number:
+		text = v.String()
+		if strings.ContainsAny(text, ".eE") {
+			if f, err := v.Float64(); err == nil && f > 0 && f == float64(int64(f)) && f <= 9007199254740991 {
+				return int(f)
+			}
+			return 0
 		}
-		labels = map[string]string{}
-		for k, v := range parsed {
+	case float64:
+		// Only accept integral JSON numbers as pids.
+		if v <= 0 || v != float64(int64(v)) {
+			return 0
+		}
+		text = strconv.FormatInt(int64(v), 10)
+	case string:
+		text = strings.TrimSpace(v)
+	default:
+		return 0
+	}
+	if text == "" {
+		return 0
+	}
+	for _, ch := range text {
+		if ch < '0' || ch > '9' {
+			return 0
+		}
+	}
+	n, err := strconv.ParseInt(text, 10, 64)
+	if err != nil || n <= 0 || n > 9007199254740991 {
+		return 0
+	}
+	return int(n)
+}
+
+func nativeParseInspectOutput(out string) nativeInspectResult {
+	res := nativeInspectResult{exists: true, labels: map[string]string{}}
+	trimmed := strings.TrimSpace(out)
+	if trimmed == "" {
+		return res
+	}
+	dec := json.NewDecoder(strings.NewReader(trimmed))
+	dec.UseNumber()
+	var root any
+	if err := dec.Decode(&root); err != nil {
+		return res
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		return res
+	}
+	if arr, ok := root.([]any); ok {
+		if len(arr) != 1 {
+			return res
+		}
+		root = arr[0]
+	}
+	obj, ok := root.(map[string]any)
+	if !ok {
+		return res
+	}
+	var state map[string]any
+	if v, ok := obj["State"].(map[string]any); ok {
+		state = v
+	}
+	var config map[string]any
+	if v, ok := obj["Config"].(map[string]any); ok {
+		config = v
+	}
+	if state != nil {
+		if s, ok := state["Status"].(string); ok {
+			res.status = strings.TrimSpace(s)
+		}
+		res.running = res.status == "running"
+		res.pid = nativeInspectPid(state["Pid"])
+	}
+	var rawLabels any
+	hasLabels := false
+	if config != nil {
+		rawLabels, hasLabels = config["Labels"]
+	}
+	if !hasLabels || rawLabels == nil {
+		res.labels = map[string]string{}
+		res.labelsKnown = true
+	} else if lm, ok := rawLabels.(map[string]any); ok {
+		res.labels = map[string]string{}
+		for k, v := range lm {
 			if v == nil {
-				labels[k] = ""
+				res.labels[k] = ""
 			} else {
-				labels[k] = fmt.Sprint(v)
+				res.labels[k] = fmt.Sprint(v)
 			}
 		}
+		res.labelsKnown = true
+	} else {
+		res.labels = map[string]string{}
+		res.labelsKnown = false
 	}
-	code, out, _, err = nativeRun(rtPath, []string{"inspect", "--format={{.State.Pid}}", name}, 5*time.Second)
-	if err == nil && code == 0 {
-		if n, perr := strconv.Atoi(strings.TrimSpace(out)); perr == nil && n > 0 {
-			pid = n
-		}
+	return res
+}
+
+func nativeInspect(rtPath, name string) (nativeInspectResult, error) {
+	res := nativeInspectResult{labels: map[string]string{}}
+	code, out, _, err := nativeRun(rtPath, []string{"inspect", "--format={{json .}}", name}, 5*time.Second)
+	if err != nil {
+		return res, err
 	}
-	return true, labels, pid, true
+	if code != 0 {
+		return res, nil
+	}
+	return nativeParseInspectOutput(out), nil
+}
+
+func nativeInspectReuse(rtPath, name string) (running bool, labels map[string]string, pid int, ok bool) {
+	res, err := nativeInspect(rtPath, name)
+	if err != nil || !res.exists || !res.running {
+		return false, nil, 0, false
+	}
+	if !res.labelsKnown {
+		return true, nil, 0, false
+	}
+	if res.labels == nil {
+		res.labels = map[string]string{}
+	}
+	return true, res.labels, res.pid, true
 }
 
 func nativeLabelsOwnedBuffer(labels map[string]string, rhash, context, work, bufferID, workspaceID string) bool {
@@ -298,7 +401,11 @@ func nativeBasicAuth(password string) string {
 }
 
 func nativeHealth(url, password string) (string, bool) {
-	deadline := time.Now().Add(8 * time.Second)
+	return nativeHealthTimeout(url, password, 8*time.Second)
+}
+
+func nativeHealthTimeout(url, password string, timeout time.Duration) (string, bool) {
+	deadline := time.Now().Add(timeout)
 	client := &http.Client{Timeout: 2 * time.Second}
 	for time.Now().Before(deadline) {
 		req, err := http.NewRequest("GET", url+"/api/info", nil)
@@ -570,28 +677,28 @@ func nativeEnsureReuse(req containerSupervisorRequest, action string) (*containe
 	}
 	sort.Strings(selected)
 	return &containerSupervisorResponse{
-		Schema:        "trich-opencode-ensure/v1",
-		Action:        "reused",
-		OK:            &trueVal,
-		URL:           url,
-		PasswordFile:  filepath.Join(metadataDir, "password"),
-		MetadataDir:   metadataDir,
-		Container:     container,
-		ContainerName: container,
-		ContainerID:   strField("container_id"),
-		BufferID:      req.BufferID,
-		WorkspaceID:   req.WorkspaceID,
-		Context:       req.ContextID,
-		Work:          req.Work,
-		Mounts:        mounts,
+		Schema:         "trich-opencode-ensure/v1",
+		Action:         "reused",
+		OK:             &trueVal,
+		URL:            url,
+		PasswordFile:   filepath.Join(metadataDir, "password"),
+		MetadataDir:    metadataDir,
+		Container:      container,
+		ContainerName:  container,
+		ContainerID:    strField("container_id"),
+		BufferID:       req.BufferID,
+		WorkspaceID:    req.WorkspaceID,
+		Context:        req.ContextID,
+		Work:           req.Work,
+		Mounts:         mounts,
 		SelectedMounts: selected,
-		MountsHash:    mountsHash,
-		Runtime:       runtimeKind,
-		Image:         strField("image"),
-		Version:       version,
-		State:         "running",
-		Running:       &trueVal,
-		Healthy:       &trueVal,
+		MountsHash:     mountsHash,
+		Runtime:        runtimeKind,
+		Image:          strField("image"),
+		Version:        version,
+		State:          "running",
+		Running:        &trueVal,
+		Healthy:        &trueVal,
 	}, true
 }
 

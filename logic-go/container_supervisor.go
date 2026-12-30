@@ -86,6 +86,20 @@ type containerSupervisorResponse struct {
 	Message        string            `json:"message"`
 	Logs           string            `json:"logs"`
 	Candidates     []json.RawMessage `json:"candidates"`
+	RuntimeDir     string            `json:"runtime_dir"`
+	Log            string            `json:"log"`
+	Port           int               `json:"port"`
+	Pid            int               `json:"pid"`
+	Worktree       string            `json:"worktree"`
+	DataDir        string            `json:"data_dir"`
+	Cleaned        []string          `json:"cleaned"`
+	AuthPath       string            `json:"auth_path"`
+	Home           string            `json:"home"`
+	RuntimeKind    string            `json:"runtime_kind"`
+	OpencodeBin    string            `json:"opencode_bin"`
+	ExplicitPort   *int              `json:"explicit_port"`
+	Metadata       string            `json:"metadata"`
+	LogPath        string            `json:"log_path"`
 }
 
 type supervisorError struct {
@@ -435,16 +449,38 @@ func (c *supervisorClient) invoke(parent context.Context, action string, req con
 	if req.Mounts == nil {
 		req.Mounts = []containerMount{}
 	}
-	if (action == "ensure" || action == "resume") && c.isDefaultRepoSupervisor() {
-		if resp, handled := nativeEnsureReuse(req, action); handled {
-			return resp, nil
-		}
-		if resp, handled := nativeEnsureCreate(req, action, nativeCreateOptions{
-			mountsExtra: c.cfg.mountsExtra,
-			repoRoot:    c.nativeRepoRoot(),
-			timeout:     c.cfg.timeout,
-		}); handled {
-			return resp, nil
+	if c.isDefaultRepoSupervisor() {
+		switch action {
+		case "ensure", "resume":
+			if resp, handled := nativeEnsureReuse(req, action); handled {
+				return resp, nil
+			}
+			if resp, handled := nativeEnsureCreate(req, action, nativeCreateOptions{
+				mountsExtra: c.cfg.mountsExtra,
+				repoRoot:    c.nativeRepoRoot(),
+				timeout:     c.cfg.timeout,
+			}); handled {
+				return resp, nil
+			}
+		case "stop":
+			if resp, handled := nativeStopBuffer(req); handled {
+				return resp, nil
+			}
+		case "status":
+			if resp, handled := nativeStatusBuffer(req); handled {
+				return resp, nil
+			}
+		case "logs":
+			if resp, handled := nativeLogsBuffer(req); handled {
+				return resp, nil
+			}
+		case "restart":
+			if resp, handled := nativeRestartBuffer(req, nativeCreateOptions{
+				repoRoot: c.nativeRepoRoot(),
+				timeout:  c.cfg.timeout,
+			}); handled {
+				return resp, nil
+			}
 		}
 	}
 	payload, err := json.Marshal(req)
@@ -476,6 +512,10 @@ func (c *supervisorClient) invoke(parent context.Context, action string, req con
 			msg = "container supervisor failed: " + runErr.Error()
 		}
 		return nil, newSupervisorError("supervisor_error", msg)
+	}
+	if action == "logs" {
+		// `trich-opencode logs` writes redacted plain text (no --json).
+		return &containerSupervisorResponse{Logs: stdout.String()}, nil
 	}
 	raw := bytes.TrimSpace(stdout.Bytes())
 	if len(raw) == 0 {

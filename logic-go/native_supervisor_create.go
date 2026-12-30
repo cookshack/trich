@@ -492,60 +492,10 @@ func nativeCreateDetectRuntime(kind string) (string, string, bool) {
 	return "", "", false
 }
 
-type nativeCreateInspectResult struct {
-	exists      bool
-	running     bool
-	status      string
-	labelsKnown bool
-	labels      map[string]string
-	pid         int
-}
+type nativeCreateInspectResult = nativeInspectResult
 
 func nativeCreateInspect(rtPath, name string) (nativeCreateInspectResult, error) {
-	res := nativeCreateInspectResult{labels: map[string]string{}}
-	code, out, _, err := nativeRun(rtPath, []string{"inspect", "--format={{.State.Status}}", name}, 5*time.Second)
-	if err != nil {
-		return res, err
-	}
-	if code != 0 {
-		return res, nil
-	}
-	res.exists = true
-	res.status = strings.TrimSpace(out)
-	res.running = res.status == "running"
-
-	code, labelsOut, _, lerr := nativeRun(rtPath, []string{"inspect", "--format={{json .Config.Labels}}", name}, 5*time.Second)
-	if lerr == nil && code == 0 {
-		raw := strings.TrimSpace(labelsOut)
-		if raw == "" {
-			res.labelsKnown = true
-		} else {
-			var anyVal any
-			if json.Unmarshal([]byte(raw), &anyVal) == nil {
-				switch v := anyVal.(type) {
-				case nil:
-					res.labelsKnown = true
-				case map[string]any:
-					res.labelsKnown = true
-					for k, lv := range v {
-						if lv == nil {
-							res.labels[k] = ""
-						} else {
-							res.labels[k] = fmt.Sprint(lv)
-						}
-					}
-				}
-			}
-		}
-	}
-
-	code, pidOut, _, perr := nativeRun(rtPath, []string{"inspect", "--format={{.State.Pid}}", name}, 5*time.Second)
-	if perr == nil && code == 0 {
-		if n, nerr := strconv.Atoi(strings.TrimSpace(pidOut)); nerr == nil && n > 0 {
-			res.pid = n
-		}
-	}
-	return res, nil
+	return nativeInspect(rtPath, name)
 }
 
 func nativeCreateSelectionForMounts(reqMounts []containerMount, home, work, extraFile string) (nativeCreateSelection, bool) {
@@ -915,20 +865,21 @@ func nativeCreateEnvOr(name, fallback string) string {
 }
 
 func nativeCreateBuildRunArgs(in struct {
-	name        string
-	image       string
-	rhash       string
-	context     string
-	work        string
-	worktreeDir string
-	dataDir     string
-	authPath    string
-	bufferID    string
-	workspaceID string
-	mounts      []nativeCreateMountEntry
-	config      []byte
-	tz          string
-	opencodeBin string
+	name         string
+	image        string
+	rhash        string
+	context      string
+	work         string
+	worktreeDir  string
+	dataDir      string
+	authPath     string
+	explicitPort int
+	bufferID     string
+	workspaceID  string
+	mounts       []nativeCreateMountEntry
+	config       []byte
+	tz           string
+	opencodeBin  string
 }) []string {
 	memory := nativeCreateEnvOr("TRICH_CODE_MEMORY", "8g")
 	swap := os.Getenv("TRICH_CODE_SWAP")
@@ -936,9 +887,13 @@ func nativeCreateBuildRunArgs(in struct {
 		swap = memory
 	}
 	pids := nativeCreateEnvOr("TRICH_CODE_PIDS", "4096")
+	portBinding := "127.0.0.1::" + strconv.Itoa(nativeCreatePort)
+	if in.explicitPort > 0 {
+		portBinding = "127.0.0.1:" + strconv.Itoa(in.explicitPort) + ":" + strconv.Itoa(nativeCreatePort)
+	}
 	args := []string{
 		"run", "-d", "--rm", "--name", in.name,
-		"-p", "127.0.0.1::" + strconv.Itoa(nativeCreatePort),
+		"-p", portBinding,
 		"--label", "trich.code=1",
 		"--label", "trich.pid=" + strconv.Itoa(os.Getpid()),
 		"--label", "trich.opencode=1",
@@ -1546,24 +1501,25 @@ func nativeEnsureCreate(req containerSupervisorRequest, action string, options .
 	rhash := nativeRuntimeHash(runtime)
 	name := nativeExpectedBufferNames(runtime, req.ContextID, req.BufferID)[0]
 	args := nativeCreateBuildRunArgs(struct {
-		name        string
-		image       string
-		rhash       string
-		context     string
-		work        string
-		worktreeDir string
-		dataDir     string
-		authPath    string
-		bufferID    string
-		workspaceID string
-		mounts      []nativeCreateMountEntry
-		config      []byte
-		tz          string
-		opencodeBin string
+		name         string
+		image        string
+		rhash        string
+		context      string
+		work         string
+		worktreeDir  string
+		dataDir      string
+		authPath     string
+		explicitPort int
+		bufferID     string
+		workspaceID  string
+		mounts       []nativeCreateMountEntry
+		config       []byte
+		tz           string
+		opencodeBin  string
 	}{
 		name: name, image: image, rhash: rhash, context: req.ContextID,
 		work: work, worktreeDir: worktreeDir, dataDir: dataDir, authPath: authPath,
-		bufferID: req.BufferID, workspaceID: req.WorkspaceID,
+		explicitPort: 0, bufferID: req.BufferID, workspaceID: req.WorkspaceID,
 		mounts: entries, config: config, tz: nativeCreateResolveTz(),
 	})
 

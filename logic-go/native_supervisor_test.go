@@ -49,7 +49,7 @@ func TestNativeEnsureReuseHappyPath(t *testing.T) {
 		"buffer_id": "buf-1", "buffer": "buf-1",
 		"workspace_id": "ws-1", "workspace": "ws-1",
 		"image": "opencode-bred", "version": "", "auth_path": filepath.Join(metadataDir, "auth-placeholder.json"),
-		"mounts": []map[string]any{{"path": work, "ro": 0}},
+		"mounts":      []map[string]any{{"path": work, "ro": 0}},
 		"mounts_hash": hash,
 	}
 	raw, _ := json.Marshal(meta)
@@ -63,14 +63,24 @@ func TestNativeEnsureReuseHappyPath(t *testing.T) {
 	if err := os.MkdirAll(fakeBin, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	inspectJSON, _ := json.Marshal(map[string]any{
+		"State": map[string]any{"Status": "running", "Pid": 4321},
+		"Config": map[string]any{"Labels": map[string]string{
+			"trich.opencode": "1", "trich.runtime": rhash, "trich.context": context,
+			"trich.work": work, "trich.buffer": "buf-1", "trich.workspace": "ws-1",
+		}},
+	})
+	callsPath := filepath.Join(t.TempDir(), "calls.txt")
 	script := `#!/bin/sh
+printf '%s\n' "$*" >> "` + callsPath + `"
 case "$1" in
   inspect)
-    case "$2" in
-      *State.Status*) echo running ;;
-      *Labels*) echo '{"trich.opencode":"1","trich.runtime":"` + rhash + `","trich.context":"` + context + `","trich.work":"` + work + `","trich.buffer":"buf-1","trich.workspace":"ws-1"}' ;;
-      *State.Pid*) echo 4321 ;;
-    esac ;;
+    if [ "$2" = "--format={{json .}}" ]; then
+      printf '%s\n' '` + string(inspectJSON) + `'
+    else
+      echo "unsupported inspect format: $2" >&2
+      exit 1
+    fi ;;
   port) echo "127.0.0.1:` + port + `" ;;
 esac
 `
@@ -102,5 +112,14 @@ esac
 	req.Work = work
 	if _, handled := nativeEnsureReuse(req, "resume"); handled {
 		t.Fatal("native reuse accepted mismatched context")
+	}
+	callBytes, err := os.ReadFile(callsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(callBytes)), "\n")
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "inspect --format={{json .}} ") ||
+		!strings.HasPrefix(lines[1], "port ") {
+		t.Fatalf("expected one inspect and one port call, got: %q", callBytes)
 	}
 }
