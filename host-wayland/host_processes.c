@@ -490,7 +490,7 @@ static void proc_summary_title(const ServiceProcesses *p, char *out,
                      p->loadavg[0], p->loadavg[1], p->loadavg[2]);
 
     if (p->paused && n > 0 && (size_t)n < cap)
-      snprintf(out + n, cap - (size_t)n, " [paused]");
+      snprintf(out + n, cap - (size_t)n, " PAUSED");
   }
 }
 
@@ -648,38 +648,83 @@ static int proc_summary_highlight_range(const ServiceProcesses *p, int line,
   return 1;
 }
 
+typedef struct {
+  int start;
+  int end;
+} ProcSummarySpan;
+
+static int proc_summary_spans(const ServiceProcesses *p, int line,
+                              const char *sline, ProcSummarySpan *spans,
+                              int max_spans) {
+  int hs = -1, he = -1;
+  int n = 0;
+
+  if (max_spans <= 0)
+    return 0;
+  if (proc_summary_highlight_range(p, line, sline, &hs, &he) &&
+      he > hs && n < max_spans) {
+    spans[n].start = hs;
+    spans[n].end = he;
+    n++;
+  }
+  if (line == 0 && p && p->paused) {
+    const char *mark = strstr(sline, "PAUSED");
+
+    if (mark) {
+      int start = (int)(mark - sline);
+      int end = start + 6;
+
+      if (end > start && end <= (int)strlen(sline) &&
+          (n == 0 || start >= spans[n - 1].end)) {
+        if (n < max_spans) {
+          spans[n].start = start;
+          spans[n].end = end;
+          n++;
+        }
+      }
+    }
+  }
+  return n;
+}
+
 static void proc_draw_summary_line(Host *h, ShmBuffer *b, const HostPalette *pal,
                                    const ServiceProcesses *p, int line,
                                    const char *sline, int text_x0,
                                    int text_x1, int row_top,
                                    int clip_bottom, HostColor base) {
-  int hs = -1, he = -1;
+  ProcSummarySpan spans[3];
+  int nspans = proc_summary_spans(p, line, sline, spans, 3);
   double baseline = (double)row_top + (double)h->ascent_px;
   size_t len = strlen(sline);
+  size_t pos = 0;
   double x = (double)text_x0;
+  int i;
 
-  if (!proc_summary_highlight_range(p, line, sline, &hs, &he)) {
-    draw_text_run(h, b, sline, len, x, baseline, text_x0, row_top, text_x1,
-                  clip_bottom, base, 0);
-    return;
-  }
-  if (hs > 0) {
-    draw_text_run(h, b, sline, (size_t)hs, x, baseline, text_x0, row_top,
-                  text_x1, clip_bottom, base, 0);
-    x += (double)display_width_segment(sline, (size_t)hs, NULL) * h->cell_w;
-  }
-  if (he > hs) {
-    /* Emphasise key figures with faux-bold theme emphasis text, not the
-     * syntax keyword accent (which is warning-red in modern/gruvbox/etc). */
-    draw_text_run_scaled(h, b, sline + hs, (size_t)(he - hs), x, baseline,
-                         1.0, 1, text_x0, row_top, text_x1, clip_bottom,
+  for (i = 0; i < nspans; i++) {
+    int s = spans[i].start;
+    int e = spans[i].end;
+
+    if (s < (int)pos || e > (int)len)
+      continue;
+    if (s > (int)pos) {
+      draw_text_run(h, b, sline + pos, (size_t)s - pos, x, baseline, text_x0,
+                    row_top, text_x1, clip_bottom, base, 0);
+      x += (double)display_width_segment(sline + pos, (size_t)s - pos, NULL) *
+           h->cell_w;
+    }
+    /* Emphasise key figures and the PAUSED indicator with faux-bold theme
+     * emphasis text, not the syntax keyword accent (which is warning-red in
+     * modern/gruvbox/etc). */
+    draw_text_run_scaled(h, b, sline + s, (size_t)(e - s), x, baseline, 1.0, 1,
+                         text_x0, row_top, text_x1, clip_bottom,
                          pal->text_emph);
-    x += (double)display_width_segment(sline + hs, (size_t)(he - hs), NULL) *
+    x += (double)display_width_segment(sline + s, (size_t)(e - s), NULL) *
          h->cell_w;
+    pos = (size_t)e;
   }
-  if ((size_t)he < len)
-    draw_text_run(h, b, sline + he, len - (size_t)he, x, baseline, text_x0,
-                  row_top, text_x1, clip_bottom, base, 0);
+  if (pos < len)
+    draw_text_run(h, b, sline + pos, len - pos, x, baseline, text_x0, row_top,
+                  text_x1, clip_bottom, base, 0);
 }
 
 static void proc_fmt_time_ticks(long long ticks, int user_hz, char *out,
@@ -1965,13 +2010,21 @@ int host_processes_key(Host *h, const ServiceViewEntry *e, const char *tok,
     }
   }
   if (strcmp(tok, "Down") == 0 || strcmp(tok, "C-n") == 0 ||
-      strcmp(tok, "j") == 0 || strcmp(tok, "n") == 0) {
+      strcmp(tok, "j") == 0) {
     (void)host_processes_main_scroll(h, e, 1, 1, "line-down", tok, src);
     return 1;
   }
   if (strcmp(tok, "Up") == 0 || strcmp(tok, "C-p") == 0 ||
-      strcmp(tok, "k") == 0 || strcmp(tok, "p") == 0) {
+      strcmp(tok, "k") == 0) {
     (void)host_processes_main_scroll(h, e, -1, 1, "line-up", tok, src);
+    return 1;
+  }
+  if (strcmp(tok, "n") == 0) {
+    (void)host_processes_move(h, 1, src);
+    return 1;
+  }
+  if (strcmp(tok, "p") == 0) {
+    (void)host_processes_move(h, -1, src);
     return 1;
   }
   if (strcmp(tok, "Home") == 0 || strcmp(tok, "A-<") == 0) {

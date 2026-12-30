@@ -87,6 +87,7 @@ int host_processes_toggle_attribution(struct Host *h, int visible,
  * %Cpu lines (aggregate fallback); `m` toggles the two MiB Mem/MiB Swap lines;
  * `t` toggles process tree hierarchy ordering/indentation;
  * `S` pauses or resumes automatic process-table sampling;
+ * `n`/`p` select the next/previous process row (cursor/selection move);
  * `g` and `Space` refresh the process table now (same as `top refresh`);
  * `PageDown`/`C-v` page down and `Backspace`/`PageUp`/`A-v` page up (detail/log
  * overlays keep their local Space/Backspace scrolling);

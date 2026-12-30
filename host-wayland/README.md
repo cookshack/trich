@@ -2747,7 +2747,8 @@ Commands:
 - Focused processes/top: `top filter` (`/` opens an empty filter prompt; Enter with empty input clears the filter), `top clear filter`, `top next`,
   `top previous`, `top refresh` (`g` and `Space` on the main table; both
   read-only and state-preserving), `top close`, `top toggle pause` (`S`;
-  pauses/resumes sampling, shows `[paused]`), `top sort cpu` (`s p`), `top
+  pauses/resumes sampling, appends bold `PAUSED`), `n`/`p` select
+  next/previous process row (`top next`/`top previous`), `top sort cpu` (`s p`), `top
   sort mem` (`s m`), `top toggle attribution` (`T`), `top toggle cpu lines`
   (`1`), `top toggle mem lines` (`m`), `top toggle tree` (`t`), `top toggle
   command` (`c`), and `top sort
@@ -8030,9 +8031,10 @@ the host indents `COMMAND` two spaces per depth (capped at 32 levels), toggling
 tree resets panes showing Top to the table head, and `show_tree` is per-view/
 not persisted (default off); key `S` / processes-scoped `top toggle pause`
 (script `top-toggle-pause [on|off]`) pauses/resumes automatic sampling and the
-host appends `[paused]` to the summary title, while `paused` is per-view/not
+host appends bold faux-emphasis `PAUSED` to the summary title, while `paused` is per-view/not
 persisted (default off) and explicit `g`/`Space` refresh still performs one
-one-shot scan; `toggle thinking` is restricted to Code so the
+one-shot scan; focused `n`/`p` select the next/previous row (`top next`/`top
+previous`; cursor/selection move with pane reveal, no viewport-only line scroll); `toggle thinking` is restricted to Code so the
 shared `t` key resolves correctly by surface in describe-key/command dispatch;
 header-row count/click/scroll/viewport and the vertical scrollbar
 track/thumb/arrows/hover/drag/redraw/partial hash align to the scrollable

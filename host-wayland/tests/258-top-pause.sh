@@ -4,7 +4,7 @@ set -eu
 . "$(dirname "$0")/lib.sh"
 
 # Top sampling pause (owner request): `S` / processes-scoped `top toggle pause`
-# toggles paused/resumed sampling, shows [paused] in the summary title, freezes
+# toggles paused/resumed sampling, shows bold `PAUSED` in the summary title, freezes
 # manual ticks while an explicit refresh stays one-shot, and discovers through
 # command-list/describe-key/A-x. Covers script/key/rawkey paths, PPM frame
 # changes, non-processes scoping, and no secret/token leaks.
@@ -231,7 +231,7 @@ const axText = stepEnv(main, 'command=text top toggle pause', ax.idx + 1, 'A-x t
 check(main.lines.some(l => l.startsWith('info execute_overlay ') &&
   l.includes('top toggle pause')), 'A-x overlay missing top toggle pause')
 
-// PPM evidence: pausing adds the [paused] summary marker, resuming removes it.
+// PPM evidence: pausing adds the bold PAUSED summary marker, resuming removes it.
 function differ(a, b) { return !Fs.readFileSync(a).equals(Fs.readFileSync(b)) }
 function mainFile(i) {
   return Path.join(dir, 'steps', 'main', 'step-' + String(i + 1).padStart(2, '0') + '.ppm')

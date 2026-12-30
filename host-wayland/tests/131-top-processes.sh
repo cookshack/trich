@@ -92,6 +92,13 @@ describe-key key Space
 describe-key open
 describe-key key Backspace
 describe-key close
+key n
+key p
+describe-key open
+describe-key key n
+describe-key open
+describe-key key p
+describe-key close
 EOF
 
 run_tp_host() {
@@ -190,6 +197,10 @@ rawkey 34 down
 rawkey 34 up
 rawkey 57 down
 rawkey 57 up
+rawkey 49 down
+rawkey 49 up
+rawkey 25 down
+rawkey 25 up
 EOF
 run_tp_host rawkey "$TP_DIR/rawkey.txt"
 
@@ -315,6 +326,14 @@ check(main.some(l => /^info describe_key key="Space" command="top refresh" desc=
   'describe-key Space top refresh missing')
 check(main.some(l => /^info describe_key key="Backspace" command="scroll up" .* mode=processes found=1$/.test(l)),
   'describe-key Backspace top scroll up missing')
+const moveKeys = main.filter(l => /^info host_processes action=move source=key ok=1 response_ok=1 /.test(l))
+check(moveKeys.length >= 2, 'top n/p select move actions missing: ' + moveKeys.length)
+check(!main.some(l => /^info host_processes_scroll .* seq=(?:n|p) /.test(l)),
+  'top n/p scrolled instead of selecting')
+check(main.some(l => /^info describe_key key="n" command="top next" desc="Move process table cursor down" context="service" mode=processes found=1$/.test(l)),
+  'describe-key n top next missing')
+check(main.some(l => /^info describe_key key="p" command="top previous" desc="Move process table cursor up" context="service" mode=processes found=1$/.test(l)),
+  'describe-key p top previous missing')
 check(main.some(l => /host_processes action=tick source=script/.test(l)), 'tick action missing')
 check(main.some(l => /host_processes_click kind=header column=pid hit=1/.test(l)), 'header click missing')
 check(main.some(l => /host_processes_click kind=row row=\d+ hit=1/.test(l)), 'row click missing')
@@ -837,6 +856,12 @@ has(step(28).logs, /^key source=wayland keycode=57 keysym_name=space .* state=pr
 has(step(28).logs, /^info host_processes action=refresh source=key ok=1 response_ok=1 /, 'live Space refresh action')
 none(step(28).logs, /host_processes_scroll .*seq=(?:Space| ) |host_key_empty seq="(?:Space| )"/, 'live Space paged or shrugged')
 check(seq(26) === seq(24) && seq(28) === seq(24), 'live g/Space refresh mutated seq')
+has(step(30).logs, /^key source=wayland .*token=n /, 'live n key token')
+has(step(30).logs, /^info host_processes action=move source=key ok=1 response_ok=1 /, 'live n select next action')
+has(step(32).logs, /^key source=wayland .*token=p /, 'live p key token')
+has(step(32).logs, /^info host_processes action=move source=key ok=1 response_ok=1 /, 'live p select previous action')
+none(step(30).logs, /host_processes_scroll .*seq=n |host_processes action=scroll /, 'live n scrolled instead of selecting')
+none(step(32).logs, /host_processes_scroll .*seq=p |host_processes action=scroll /, 'live p scrolled instead of selecting')
 has(shows, /^info pending_sequence action=show seq="s" context=service reason=top_sort$/, 'live pending show reason top_sort')
 has(clears, /^info pending_sequence action=clear seq="s" context=service reason=resolved$/, 'live pending resolved log')
 // PPM evidence for live pending/display/toggle/cancel.

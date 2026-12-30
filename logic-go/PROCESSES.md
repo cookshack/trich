@@ -89,7 +89,7 @@ matching rows plus their ancestor chain, and roots/siblings follow the active
 sort key/direction with deterministic id tie-breaks; orphan/missing-parent rows
 are roots and PPID cycles are broken deterministically so every filtered row
 appears once; pause mode (`paused:true`; key `S` / processes-scoped
-`top toggle pause`) appends `[paused]` to the summary title and keeps the last
+`top toggle pause`) appends bold faux-emphasis `PAUSED` to the summary title and keeps the last
 sample/rows/config until resumed. Those header rows
 are excluded from selectable process rows and count as viewport overhead: table
 rows per pane = `max(1, paneRows - processesHeaderRows)`; scroll clamps to
@@ -559,7 +559,10 @@ Notes:
   toggle command` to `c`, `top toggle cpu lines` to `1`,
   `top refresh` to `g` (with processes-scoped `Space` refresh key and
   describe-key alias; both read-only, state-preserving),
-  `top toggle pause` to `S` (paused sampling; not persisted), `top toggle mem lines` to `m`, and uppercase `M`/`P` direct sort keys map to
+  `top toggle pause` to `S` (paused sampling; not persisted), focused `n`/`p`
+  select the next/previous process row (`top next`/`top previous` cursor/
+  selection move with pane reveal, never viewport-only line scroll),
+  `top toggle mem lines` to `m`, and uppercase `M`/`P` direct sort keys map to
   `top sort mem`/`top sort cpu` (describe-key aliases, always descending)
   on the processes surface only (ordinary Dir/editor keys and Dir `m`/`M`
   unaffected), shown by command-list/A-x/describe-key; `s m`/`s p` chords and

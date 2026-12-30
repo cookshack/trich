@@ -2569,6 +2569,10 @@ static const HostCommand *host_describe_find_command(const Host *h,
       alias = "top sort cpu";
     else if (strcmp(surface, "processes") == 0 && strcmp(key, "Space") == 0)
       alias = "top refresh";
+    else if (strcmp(surface, "processes") == 0 && strcmp(key, "n") == 0)
+      alias = "top next";
+    else if (strcmp(surface, "processes") == 0 && strcmp(key, "p") == 0)
+      alias = "top previous";
     else if (strcmp(key, "C-x C-d") == 0)
       alias = "open directory";
     else if (strcmp(key, "M-/") == 0)
@@ -17707,9 +17711,9 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_top_open_log, NULL, HOST_SURF_PROCESSES },
   { "top filter", "Filter the process table", "/", HOST_CTX_SERVICE,
     host_cmd_top_filter, NULL, HOST_SURF_PROCESSES },
-  { "top next", "Move process table cursor down", "", HOST_CTX_SERVICE,
+  { "top next", "Move process table cursor down", "n", HOST_CTX_SERVICE,
     host_cmd_top_move, "next", HOST_SURF_PROCESSES },
-  { "top previous", "Move process table cursor up", "", HOST_CTX_SERVICE,
+  { "top previous", "Move process table cursor up", "p", HOST_CTX_SERVICE,
     host_cmd_top_move, "previous", HOST_SURF_PROCESSES },
   { "top refresh", "Refresh the process table now", "g", HOST_CTX_SERVICE,
     host_cmd_top_refresh, NULL, HOST_SURF_PROCESSES },
