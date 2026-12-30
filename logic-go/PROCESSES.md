@@ -554,7 +554,11 @@ Notes:
   `top clear filter`, `top refresh` (processes-scoped keys `g` and `Space`,
   read-only refresh preserving selection/filter/sort/scroll; `Page_Down`/`C-v`
   still page down), `top toggle attribution`, `top toggle
-  command`, `top toggle cpu lines`, `top toggle mem lines`, and `top close`.
+  command`, `top toggle cpu lines`, `top toggle mem lines`, `top signal`
+  (key `k`; prompt `process-signal` prefilled `15`, Enter signals the selected
+  row, empty = `15`, invalid `1..64` stays in prompt with no request, Escape
+  cancels no-op; if the selected row is absent from the current row window,
+  row 0 is selected and revealed first), and `top close`.
   They are available only while a `processes` view is focused; `top` itself is
   global in every profile. No new default global binding is added: `top toggle
   attribution` is processes-scoped and bound to `T` (window-only PROFILE/CTX/
@@ -642,8 +646,10 @@ Owner-approved actions (single selected row only):
    traces, bench artifacts or canonical state/frame.
 
 4. **`processes action:"signal"`** — owner-requested key `k` / command
-   `top signal` / script `top-signal [signal]`: opens the editable host prompt
-   kind `process-signal` with the selected target captured and `15` prefilled;
+   `top signal` / script `top-signal [signal]`: if the selected row is missing
+   from the current row window, selects and reveals the very first row (row 0)
+   first, then opens the editable host prompt kind `process-signal` with the
+   selected target captured and `15` prefilled;
    Enter submits the entered integer `1..64` (empty input means `15`), invalid
    input stays in the prompt with no service request, Escape cancels as a
    logged no-op. The host revalidates the captured `pid+starttime` and scope
@@ -1319,7 +1325,9 @@ JSON key, which is always `"processes"`):
    signal delivery/default SIGTERM/invalid inputs/stale revalidation, and safe
    audit logs with no PID/comm/secret sentinels. Host `tests/266-top-signal.sh`
    covers key `k` prompt default 15/invalid/cancel/script `top-signal`/real
-   helper delivery/redaction/PPM; `tests/143-process-detail-actions.sh` covers the read-only detail overlay
+   helper delivery/redaction/PPM; `tests/267-top-signal-select-first.sh`
+   covers scrolled-away selection selecting/revealing row 0 before the signal
+   prompt; `tests/143-process-detail-actions.sh` covers the read-only detail overlay
    open/close/scroll/selection/refresh/vanished PPMs, copy PID/detail via the
    host clipboard, y/n/Cancel confirmation (No/Cancel no-op), own Code session
    focus, own bounded redacted log view open/scroll/close/cancel, out-of-scope

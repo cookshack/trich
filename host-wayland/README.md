@@ -8145,10 +8145,13 @@ one-shot scan; key `k` / processes-scoped `top signal` (script
 `top-signal [signal]`) opens the `process-signal` prompt prefilled `15`
 (empty submits `15`; integer `1..64`; invalid stays in prompt without a
 request; Escape cancels) and on Enter sends `processes action:"signal"` for
-the selected row (host revalidates `pid+starttime`, service requires live
-`/proc` collection and revalidates against local `/proc/<pid>/stat` before
-signalling; success/failure logs redact target, no `seq` bump; fixture/custom
-proc roots safely refuse with `unsupported`/`policy:"live_proc_required"`);
+the selected row; if the selected row is missing from the current row window
+before opening the prompt, `k` first selects and reveals the very first row
+(row 0) and targets it (host revalidates `pid+starttime`, service requires
+live `/proc` collection and revalidates against local `/proc/<pid>/stat`
+before signalling; success/failure logs redact target, no `seq` bump;
+fixture/custom proc roots safely refuse with
+`unsupported`/`policy:"live_proc_required"`);
 focused `n`/`p` select the next/previous row (`top next`/`top
 previous`; cursor/selection move with pane reveal, no viewport-only line scroll); `toggle thinking` is restricted to Code so the
 shared `t` key resolves correctly by surface in describe-key/command dispatch;
@@ -8248,7 +8251,10 @@ view-only/read-only/agent connections never receive it):
   `process-signal` prompt prefilled `15`; Enter submits the entered signal
   (`1..64`, empty = `15`) to the selected row, invalid input logs
   `host_prompt_error`/`host_processes_action result=invalid` and leaves the
-  prompt open with no service request, Escape logs a safe no-op. On submit the
+  prompt open with no service request, Escape logs a safe no-op. If no selected
+  row is present in the current row window (e.g. scrolled away), the host first
+  selects and reveals row 0 (`top-select` row 0 + reveal) before opening the
+  prompt. On submit the
   host revalidates the captured selected `pid+starttime`/scope, clears the
   prompt, sends `processes action:"signal"` (`row_id`/`pid`/`starttime`/
   `signal`), and logs additive `host_processes_signal` with the signal number
@@ -8277,7 +8283,8 @@ paths, y/n/Cancel, stale selection, out-of-scope denial, no destructive
 commands and secret/token/log-content non-leak), `tests/266-top-signal.sh`
 (real `/proc` helper signal delivery via key `k` default 15, Cancel, invalid
 input, explicit script signal 9, discoverability, redacted logs and PPM
-prompt evidence).
+prompt evidence), `tests/267-top-signal-select-first.sh` (scrolled-away
+selection triggers select+reveal of row 0 before the signal prompt).
 
 
 ## Native Docker Containers/Details host UI (todo 136)

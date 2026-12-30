@@ -2864,10 +2864,28 @@ int host_processes_request_signal(Host *h, const char *initial_signal,
   }
   row = proc_selected_row(ae, NULL);
   if (!row) {
-    proc_action_log_fields(h, "signal", "stale", 0, 0, "stale_row", "noop",
-                           "no_selection", source, "", "", "", 1);
-    host_yell(h, "top actions", "No selected process row");
-    return 0;
+    /* If the selected row is not present in the current row window (for
+     * example after scrolling away from it), select and reveal the very
+     * first row before asking for the signal. */
+    if (ae->processes.filtered_count <= 0 && ae->processes.n_rows <= 0) {
+      proc_action_log_fields(h, "signal", "stale", 0, 0, "stale_row", "noop",
+                             "no_selection", source, "", "", "", 1);
+      host_yell(h, "top actions", "No selected process row");
+      return 0;
+    }
+    if (host_processes_select(h, 0, 1, NULL, 0, source)) {
+      host_reveal_selection(h);
+      v = service_client_view(h->svc);
+      ae = service_active_entry(v);
+      if (ae && host_entry_is_processes(ae))
+        row = proc_selected_row(ae, NULL);
+    }
+    if (!row) {
+      proc_action_log_fields(h, "signal", "stale", 0, 0, "stale_row", "noop",
+                             "no_selection", source, "", "", "", 1);
+      host_yell(h, "top actions", "No selected process row");
+      return 0;
+    }
   }
   if (proc_row_out_of_scope(h, row))
     return proc_action_denied_scope(h, "signal", row, source);
