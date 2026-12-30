@@ -2782,10 +2782,9 @@ static int proc_request_confirm(Host *h, const char *prompt_kind,
     return proc_action_denied_scope(h, action, row, source);
   proc_row_attr(row, kind, sizeof(kind), profile, sizeof(profile), context,
                 sizeof(context));
-  if (row->comm && row->comm[0])
-    snprintf(target, sizeof(target), "PID %d (%.63s)", row->pid, row->comm);
-  else
-    snprintf(target, sizeof(target), "PID %d", row->pid);
+  snprintf(target, sizeof(target), "pid %d comm %.63s kind %s profile %s "
+                                   "context %s", row->pid,
+           row->comm ? row->comm : "", kind, profile, context);
   host_processes_action_reset(h);
   h->proc_action_kind = strcmp(prompt_kind, "process-focus-session") == 0 ? 1 : 2;
   snprintf(h->proc_action_row_id, sizeof(h->proc_action_row_id), "%s",
@@ -2892,9 +2891,10 @@ int host_processes_request_signal(Host *h, const char *initial_signal,
     return proc_action_denied_scope(h, "signal", row, source);
   proc_row_attr(row, kind, sizeof(kind), profile, sizeof(profile), context,
                 sizeof(context));
-  snprintf(target, sizeof(target), "pid %d comm %.63s kind %s profile %s "
-                                   "context %s", row->pid,
-           row->comm ? row->comm : "", kind, profile, context);
+  if (row->comm && row->comm[0])
+    snprintf(target, sizeof(target), "PID %d (%.63s)", row->pid, row->comm);
+  else
+    snprintf(target, sizeof(target), "PID %d", row->pid);
   snprintf(initial, sizeof(initial), "%s",
            initial_signal && initial_signal[0] ? initial_signal : "15");
   /* host_prompt_open for process-signal treats `initial` as the dim

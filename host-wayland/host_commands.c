@@ -1069,8 +1069,8 @@ static void host_prompt_panel_clean(const char *src, char *out, size_t cap) {
 }
 
 
-static void host_prompt_panel_title_build(const Host *h, char *out,
-                                          size_t cap) {
+void host_prompt_panel_title_build(const Host *h, char *out,
+                                   size_t cap) {
   char dir[240];
   const char *k;
 

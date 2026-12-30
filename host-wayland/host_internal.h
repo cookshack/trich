@@ -3742,6 +3742,7 @@ int host_prompt_band_geom(Host *h, int win_w, HostPromptBandGeom *g);
 HostColor host_prompt_panel_input_fill(const HostPalette *pal);
 int host_prompt_panel_kind(const Host *h);
 int host_prompt_panel_bottom_kind(const Host *h);
+void host_prompt_panel_title_build(const Host *h, char *out, size_t cap);
 int host_prompt_is_execute_picker(const Host *h);
 int host_prompt_panel_shift_rows(const Host *h, const ServicePane *p);
 void host_prompt_sync_service_inset(Host *h);

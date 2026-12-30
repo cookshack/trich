@@ -150,6 +150,31 @@ static void check_quit_state_clean(const Host *h, const char *msg) {
     CHECK_STR(h->host_quit_list[i], "", msg);
 }
 
+static void test_process_signal_prompt_title(void) {
+  Host h;
+  char out[256];
+
+  memset(&h, 0, sizeof(h));
+  strcpy(h.host_prompt_kind, "process-signal");
+  strcpy(h.host_prompt_target, "PID 1234 (sleep)");
+  host_prompt_panel_title_build(&h, out, sizeof(out));
+  CHECK_STR(out, "Send signal to PID 1234 (sleep)?",
+            "signal prompt compact question with pid/comm only");
+  CHECK(strstr(out, " comm ") == NULL && strstr(out, " kind ") == NULL &&
+        strstr(out, " profile ") == NULL && strstr(out, " context ") == NULL,
+        "signal prompt has no raw attribution words");
+  CHECK(strstr(out, " ?") == NULL && strstr(out, "  ") == NULL,
+        "signal prompt has no extra spaces before question mark");
+  h.host_prompt_target[0] = '\0';
+  host_prompt_panel_title_build(&h, out, sizeof(out));
+  CHECK_STR(out, "Send signal to selected process?",
+            "signal prompt compact fallback question");
+  strcpy(h.host_prompt_target, "PID 99 (bad\x01name)");
+  host_prompt_panel_title_build(&h, out, sizeof(out));
+  CHECK_STR(out, "Send signal to PID 99 (bad name)?",
+            "signal prompt title sanitizes control chars");
+}
+
 static void test_quit_prompt_state_isolation(void) {
   Host h;
 
@@ -4053,6 +4078,7 @@ int main(void) {
   test_context_menu_code_at_click();
   test_primary_helpers();
   test_prompt_panel_geom();
+  test_process_signal_prompt_title();
   test_quit_prompt_state_isolation();
   test_buffers_filter_key_status();
   test_describe_key_prompt_status();
