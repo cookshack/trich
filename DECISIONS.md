@@ -1657,18 +1657,24 @@ Short transcripts still float the prompt directly under the content.
   behavior is enabled by the same target checks in
   `host_modeline_dir_segment_path` / `host_modeline_dir_click_request`; the
   special-builtin hover/cursor pre-checks in `host_input.c` now give modeline
-  dir segments priority over the generic "focus pane" hit. `~` and separators
-  remain non-link text.
+  dir segments priority over the generic "focus pane" hit.
+- Owner follow-up: the leading `~` segment is a link too. `host_modeline_dir_spans`
+  emits it as a segment and `host_modeline_dir_token_path` resolves it to the
+  HOME prefix derived from the normalized absolute dir; hover shows `open link`,
+  click sends `open-dir` for HOME and logs `label="~"`. Path separators and the
+  tail-fit ellipsis remain non-link text. This applies to every modeline dir
+  surface sharing the helpers (editable/Code/Code Overview).
 - Window-only change: no service, protocol, restore-schema, logic-go, or
   canonical state changes. The directory shown is the Code Overview view's own
   `current_dir` from the service snapshot (set from the active view when the
   builtin is created/restored).
 - Coverage: new `host-wayland/tests/267-code-overview-modeline-dir.sh`
   (right-side `~/ws/proj` geometry, hover open link + hand cursor, `~`/separator
-  no-op, per-component `open-dir` navigation to Dir, workspace/token checks);
-  `062` empty-attention PPM ink bound updated for the always-present modeline
-  dir link; `102`, `245`, `262`, `264`, `265`, `199-modeline-dir-link` baseline
-  failure confirmed unchanged on main.
+  behavior, per-component `open-dir` navigation to Dir/home, workspace/token
+  checks); `062` empty-attention PPM ink bound updated for the always-present
+  modeline dir link; `199-modeline-dir-link.sh` updated for the `~` HOME link
+  (pre-existing narrow-fit assertion failure unchanged on main); `102`, `245`,
+  `262`, `264`, `265` pass.
 
 ## Context-menu ordering: mode-specific items lead (2026-12-30)
 

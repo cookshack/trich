@@ -5,11 +5,12 @@ set -eu
 . "$(dirname "$0")/lib.sh"
 
 # 199. Todo 170 editable/core modeline right-dir per-segment links: home
-# shortened display preserved, each rendered path component clickable with
-# absolute open-dir target, separators/`~`/ellipsis non-link, hover highlight
-# and hand cursor, tail truncation mapping, split pane focus, four palettes,
-# scale=2, core/no-service safe boundary, PPM/log/pointer evidence, bounded
-# safe logs/hash and no file mutation outside open-dir.
+# shortened display preserved, each rendered path component including the
+# leading `~` (opens HOME) clickable with absolute open-dir target,
+# separators/ellipsis non-link, hover highlight and hand cursor, tail
+# truncation mapping, split pane focus, four palettes, scale=2, core/no-service
+# safe boundary, PPM/log/pointer evidence, bounded safe logs/hash and no file
+# mutation outside open-dir.
 
 M199_DIR="$TMP/modeline-dir"
 M199_HOME="$M199_DIR/home"
@@ -565,11 +566,18 @@ const m = meta.mainMap
 hasCursor(step(main.steps, m.probeDir, 'main probeDir'), 'pointer', 'dir segment')
 hasCursor(step(main.steps, m.probeSep, 'main probeSep'), 'default', 'separator')
 hasCursor(step(main.steps, m.probeSub, 'main probeSub'), 'pointer', 'sub segment')
-hasCursor(step(main.steps, m.probeTilde, 'main probeTilde'), 'default', 'tilde')
-for (const [key, label] of [['clickTilde', 'tilde'], ['clickSep', 'separator']]) {
-  const st = step(main.steps, m[key], 'main ' + key)
-  hasClick(st, /action=none .*reason=no_segment/, label + ' click')
-  noOpenDir(st, label + ' click')
+hasCursor(step(main.steps, m.probeTilde, 'main probeTilde'), 'pointer', 'tilde segment')
+{
+  const st = step(main.steps, m.clickTilde, 'main clickTilde')
+  hasOpenDir(st, home, 'tilde')
+  hasClick(st, /action=navigate .* segment=\d+ label="~" .* ok=1 response_ok=1 /, 'tilde click')
+  if (fnum(st.line, 'response_ok') !== 1)
+    fail('tilde script step response_ok not 1')
+}
+{
+  const st = step(main.steps, m.clickSep, 'main clickSep')
+  hasClick(st, /action=none .*reason=no_segment/, 'separator click')
+  noOpenDir(st, 'separator click')
 }
 for (const [key, target, label] of [
   ['clickProj', work, 'proj'],
@@ -597,7 +605,7 @@ const pxBase = pixel(imBase, hx, hy)
 if (samePx(pxHover, pxBase)) fail('hover segment background did not highlight: ' + pxHover + ' vs ' + pxBase)
 if (nonBgPixels(imHover, md.x, md.y + 1, md.x + md.w, md.y + md.h - 1, pxBase) <= 0)
   fail('dir region has no link ink')
-console.log('  service per-segment home/nested clicks, separators/~ no-op, hover PPM PASS')
+console.log('  service per-segment ~/nested clicks, separators no-op, hover PPM PASS')
 
 // ---- Narrow tail truncation ------------------------------------------------
 const narrow = parseSteps('narrow.out')

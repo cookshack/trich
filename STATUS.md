@@ -7,8 +7,9 @@ Updated: 2026-12-20 (M7 cockpit follow-through: M7-T1..T17/T19..T21/T23..T25 don
 Code Overview now shows its view directory on the right of the pane modeline,
 home-shortened (`~/...` instead of `/home/...`), with each path component a
 clickable link: hover shows the `open link` command overlay and hand cursor,
-clicking navigates that segment via `open-dir` and switches the pane to Dir,
-while `~` and path separators stay non-link text. The displayed directory is
+clicking navigates that segment via `open-dir` and switches the pane to Dir;
+the leading `~` is also a link opening HOME, while path separators stay
+non-link text. The displayed directory is
 the Code Overview view's service `current_dir` (from the active view when the
 builtin is created/restored). Window UI only; no service/protocol/restore or
 canonical changes. Coverage: `host-wayland/tests/267-code-overview-modeline-dir.sh`; details in `DECISIONS.md`.

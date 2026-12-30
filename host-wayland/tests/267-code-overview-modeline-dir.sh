@@ -7,9 +7,9 @@ set -eu
 # 267. Code Overview built-in modeline right directory:
 # - the Code Overview view's own current_dir is displayed on the right of the
 #   pane modeline, home-shortened (~/ws/proj instead of /home/...);
-# - each path item is a clickable link (hover shows "open link" + hand cursor,
-#   click navigates to that absolute directory via open-dir and switches the
-#   pane to Dir); `~` and separators remain non-link text;
+# - each path item including the leading `~` is a clickable link (hover shows
+#   "open link" + hand cursor, click navigates to that absolute directory via
+#   open-dir and switches the pane to Dir); separators remain non-link text;
 # - no workspace mutation and no capability-token leak.
 
 D267="$TMP/overview-mline"
@@ -158,6 +158,8 @@ fs.writeFileSync(sepScript, [
 fs.writeFileSync(tildeScript, [
   'open-dir .',
   'command run code overview',
+  'pointer-move ' + tilde.x + ' ' + tilde.y,
+  'cursor-probe ' + tilde.x + ' ' + tilde.y,
   'click-at ' + tilde.x + ' ' + tilde.y,
 ].join('\n') + '\n')
 NODE
@@ -211,12 +213,15 @@ function no(lines, re, what) {
 }
 {
   const lines = read(tildeFile)
-  has(lines, /^info host_modeline_dir_click action=none source=pointer pane=\S+ view="view-[0-9]+" segment=-1 reason=no_segment$/,
-      'tilde no-segment click')
-  const clickReqs = lines.filter(l => /^info window_request .* op=open-dir /.test(l) &&
-    !/ fields="path":"\."/.test(l))
-  if (clickReqs.length)
-    fail('tilde click opened a directory: ' + clickReqs[0])
+  has(lines, /^info host_tooltip visible=1 kind=command text="open link" /,
+      'tilde token hover open link command')
+  has(lines, /^info host_cursor kind=pointer .* source=probe /, 'hand cursor')
+  has(lines, /^info host_modeline_dir_click action=navigate source=pointer pane=\S+ view="view-[0-9]+" segment=[0-9]+ label="~" target_hash=[0-9a-f]+ path_len=[0-9]+ ok=1 response_ok=1 code= reason=$/,
+      'tilde segment navigate log')
+  has(lines, new RegExp('^info window_request .* op=open-dir .* fields="path":"' + esc(home) + '","replace":true$'),
+      'open-dir request for clicked tilde segment')
+  has(lines, /^info script_step index=5 command=click-at .* active_kind=listing active_title="Dir /,
+      'clicked tilde path switched pane to Dir')
 }
 for (const file of [ mainFile, sepFile, tildeFile ]) {
   const text = fs.readFileSync(file, 'utf8')

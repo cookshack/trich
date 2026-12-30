@@ -4919,10 +4919,10 @@ static int host_modeline_fit_tail(const char *raw, int max_cols, char *out,
 }
 
 /* Todo 170: editable/core modeline right-dir per-segment link helpers. The
- * display text keeps the existing home-shortened form; each non-empty path
- * component other than the leading "~" is a clickable span whose absolute
- * target is derived from the normalized absolute directory. Separators, the
- * leading "~" and the tail-fit ellipsis stay non-link text. */
+ * display text keeps the existing home-shortened form; every non-empty path
+ * component including the leading "~" (link to HOME) is a clickable span whose
+ * absolute target is derived from the normalized absolute directory.
+ * Separators and the tail-fit ellipsis stay non-link text. */
 typedef struct {
   int start;
   int width;
@@ -5071,7 +5071,7 @@ static void host_modeline_dir_spans(const char *disp, int max_cols,
     int rs;
     int re;
 
-    if (toks[i].is_home || toks[i].width <= 0)
+    if (toks[i].width <= 0)
       continue;
     ts = toks[i].start > vis_start ? toks[i].start : vis_start;
     te = toks[i].start + toks[i].width;
@@ -5194,7 +5194,7 @@ static int host_modeline_dir_token_path(const char *disp, const char *abs,
   if (host_file_path_has_control(abs) ||
       !host_ml_dir_tokens(disp, toks, HOST_MODELINE_DIR_MAX_SEGS, &ntoks))
     return 0;
-  if (tok_index < 0 || tok_index >= ntoks || toks[tok_index].is_home)
+  if (tok_index < 0 || tok_index >= ntoks)
     return 0;
   home_marker = ntoks > 0 && toks[0].is_home ? 1 : 0;
   k = ntoks - home_marker;
@@ -5210,7 +5210,20 @@ static int host_modeline_dir_token_path(const char *disp, const char *abs,
   offset = nraw - k;
   if (offset < 0)
     return 0;
-  ri = offset + (tok_index - home_marker);
+  if (toks[tok_index].is_home) {
+    if (!home_marker || tok_index != 0)
+      return 0;
+    if (nraw == 0) {
+      if (abs[0] == '/' && abs[1] == '\0') {
+        snprintf(out, cap, "/");
+        return host_dir_header_target_reason(out) == NULL;
+      }
+      return 0;
+    }
+    ri = offset - 1;
+  }
+  else
+    ri = offset + (tok_index - home_marker);
   if (ri < 0 || ri >= nraw)
     return 0;
   out[used++] = '/';
@@ -6287,9 +6300,14 @@ int host_modeline_dir_click_request(Host *h, int pane_index, int seg,
     reason = "invalid_target";
     goto fail;
   }
-  base = strrchr(path, '/');
-  base = base && base[1] ? base + 1 : path;
-  log_escape_text_limit(base, label_buf, sizeof(label_buf), 80);
+  if (g.dir_seg_tok[seg] == 0 && disp[0] == '~' &&
+      (disp[1] == '/' || disp[1] == '\0'))
+    snprintf(label_buf, sizeof(label_buf), "~");
+  else {
+    base = strrchr(path, '/');
+    base = base && base[1] ? base + 1 : path;
+    log_escape_text_limit(base, label_buf, sizeof(label_buf), 80);
+  }
   fp = host_modeline_dir_fingerprint(path);
   if (!h->svc) {
     printf("info host_modeline_dir_click action=none source=%s pane=%s "
