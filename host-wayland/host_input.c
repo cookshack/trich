@@ -9171,18 +9171,13 @@ static int host_code_pointer_model_hit(const Host *h, const ServicePane *p,
        (int)llround((double)(p->x + p->cols) * h->cell_w);
   if (x1 > W)
     x1 = W;
-  text_x1 = x1;
   pane_total = service_entry_line_count(ae);
   memset(&gv, 0, sizeof(gv));
   if (pane_total > 0 && g->content_y0 < g->pane_bottom)
     has_v = host_sb_v_geom(s, g->x0, g->content_y0, x1, g->pane_bottom,
                            pane_total, g->content_rows, p->first_line, 0, 0,
                            &gv);
-  if (has_v) {
-    text_x1 = x1 - SCROLLBAR_W_LOGICAL * s;
-    if (text_x1 < g->text_x0 + s)
-      text_x1 = x1;
-  }
+  text_x1 = host_code_right_padded_text_x1(h, ae, g->text_x0, x1, has_v);
   if (!host_code_model_span(h, ae, row, row->kind, g->text_x0, text_x1,
                             g->x0, x1, s, &mx0, &mx1))
     return 0;
@@ -10777,8 +10772,8 @@ static int host_cursor_desired_kind(Host *h) {
 
             /* Hand cursor on rows with clickable actions/chips and on a
              * tool/instructions/compaction row's disclosure arrow/leading
-             * handle; normal transcript text, metadata and status keep
-             * default. */
+             * handle; normal transcript text and metadata/status labels
+             * stay default except clickable model labels. */
             if (row && row->kind && strncmp(row->kind, "question", 8) == 0) {
               char qform[160];
 

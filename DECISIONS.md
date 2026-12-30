@@ -3,6 +3,32 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Code under-bar status model label is clickable (2026-12-30)
+
+- Owner direction: the bottom model name in Code buffers (the under-bar status
+  row shown with `OK`/busy glyph, centered model+variant, tokens/version) should
+  also be clickable, like the assistant metadata model label.
+- Fix: a shared `HostCodeStatusModelLayout` mirrors the centered status-row
+  model geometry for drawing and hit-testing, clipped to the Code text area
+  and suppressed on retry rows (where retry text replaces the model).
+  `host_code_model_span` and the Code hover hit-test now recognize `status`
+  rows; pointer click reuses `host_code_pointer_model_hit` /
+  `host_code_picker_open_model`, hover/cursor use the existing `set code
+  model` command overlay and hand pointer, and `host_code_pointer_model_hit`
+  shares `host_code_right_padded_text_x1` so right-edge clipping matches draw.
+  The status model stays interactive while busy; subagent lanes/views stay
+  blocked; visual text selection drag still wins via existing visual pointer
+  precedence.
+- Window-only change: no service, protocol, restore-schema, logic-go, or
+  canonical state changes. `203-code-tooltip-meta.sh` now pointer-leaves after
+  the status-row selection drag before C-g so the cleared frame matches the
+  baseline without the hovered-label command overlay.
+- Coverage: new `host-wayland/tests/265-code-status-model-click.sh` (status
+  model hover command/cursor, click opens picker without row select,
+  cancel/submit, workspace/token checks), host unit checks for centered/clipped/
+  retry/empty status model spans, and existing `203`, `248`, `259`, `261`,
+  `103`, `204`, `224` pass.
+
 ## Accepted
 
 ### D1 — Drop human readability/debuggability as a requirement

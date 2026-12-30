@@ -196,6 +196,7 @@ fs.writeFileSync(process.argv[3], [
   'drag-at ' + f(userDragX0) + ' ' + f(rowY(0)) + ' ' + f(userDragX1) + ' ' + f(rowY(0)),
   'key A-w',
   'drag-at ' + f(statusModelDragX0) + ' ' + f(statusDragY) + ' ' + f(statusModelDragX1) + ' ' + f(statusDragY),
+  'pointer-leave',
   'key C-g',
 ].join('\n') + '\n')
 fs.writeFileSync(process.argv[4], [
@@ -381,7 +382,7 @@ function one(list, re, desc) {
   if (!list.some(l => re.test(l)))
     fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-4)))
 }
-for (let n = 1; n <= 18; n++) {
+for (let n = 1; n <= 19; n++) {
   if (!/response_ok=1 /.test(step(n).line))
     fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
 }
@@ -464,8 +465,8 @@ one(step(16).visuals,
 one(step(17).visuals,
   /^info visual_selection action=select source=pointer reason=drag bytes=20 lines=1 truncated=0 text="claude-sonnet-4:high"$/,
   'step 17 Code status model visual selection')
-one(step(18).visuals, /^info visual_selection action=clear reason=key$/,
-  'step 18 C-g clears visual selection')
+one(step(19).visuals, /^info visual_selection action=clear reason=key$/,
+  'step 19 C-g clears visual selection')
 
 function readPPM(file) {
   const d = fs.readFileSync(file)
@@ -494,7 +495,7 @@ const selected = readPPM(Path.join(stepsDir, 'step-09.ppm'))
 const hoverAgain = readPPM(Path.join(stepsDir, 'step-10.ppm'))
 const userVisual = readPPM(Path.join(stepsDir, 'step-15.ppm'))
 const statusVisual = readPPM(Path.join(stepsDir, 'step-17.ppm'))
-const visualCleared = readPPM(Path.join(stepsDir, 'step-18.ppm'))
+const visualCleared = readPPM(Path.join(stepsDir, 'step-19.ppm'))
 if (Buffer.compare(baseline.data, leaves.data) !== 0)
   fail('pointer-leave did not restore baseline frame')
 if (Buffer.compare(baseline.data, selected.data) !== 0)

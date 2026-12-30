@@ -3790,6 +3790,32 @@ static void test_code_meta_model_span(void) {
   CHECK_INT(host_code_model_span(&h, &e, &r, "text", 80, 500,
                                  80, 500, 1, &x0, &x1),
             0, "ordinary transcript row has no model span");
+  /* Under-bar status row: centered model span, interactive while busy,
+   * clipped to the Code text area, and absent on retry rows. */
+  r.kind = "status";
+  e.status = "busy";
+  CHECK_INT(host_code_model_span(&h, &e, &r, r.kind, 80, 500, 80, 500, 1,
+                                 &x0, &x1),
+            1, "Code status model span exists");
+  CHECK(x0 > 199.0 && x0 < 201.0 && x1 > 379.0 && x1 < 381.0,
+        "Code status model span is centered in the pane");
+  CHECK_INT(host_code_model_span(&h, &e, &r, r.kind, 80, 250, 80, 500, 1,
+                                 &clipped_x0, &clipped_x1),
+            1, "clipped Code status model span remains hit-testable");
+  CHECK(clipped_x0 == x0 && clipped_x1 == 250.0,
+        "clipped Code status model span stops at text clip edge");
+  e.retry_attempt = 1;
+  CHECK_INT(host_code_model_span(&h, &e, &r, r.kind, 80, 500, 80, 500, 1,
+                                 &x0, &x1),
+            0, "retry status row has no model span");
+  e.retry_attempt = 0;
+  e.model = "";
+  CHECK_INT(host_code_model_span(&h, &e, &r, r.kind, 80, 500, 80, 500, 1,
+                                 &x0, &x1),
+            0, "empty-model status row has no model span");
+  e.model = "claude-sonnet-4";
+  e.status = NULL;
+  r.kind = "text-meta";
   CHECK_INT(host_code_entry_model_switchable(&e), 1,
             "main Code view model label is switchable");
   e.lane = "subagent";

@@ -26,7 +26,19 @@ table header is an uppercase `KEY`/`COMMAND`/`DESCRIPTION` label row on a
 filled `status_bg` band with emphasized text and content-derived column widths;
 the ASCII `---` separator is gone, and status reports the exact binding count.
 Coverage: `host-wayland/tests/218-describe-bindings.sh`,
-`host-wayland/tests/231-profile-scoped-bindings.sh`; details in
+`host-wayland/tests/231-profile-scoped-bindings.sh`; details in `DECISIONS.md`.
+
+## Code under-bar status model label is clickable (2026-12-30)
+
+The centered model+variant label on the Code under-bar status row is now
+clickable like the transcript metadata model label: hover shows the `set code
+model` command overlay and hand cursor, clicking opens the existing
+provider->model->variant picker for the clicked session without selecting the
+status row, and cancel/submit behave as before. Retry rows (which render retry
+text instead of the model) expose no target; subagent lanes remain blocked,
+busy status rows stay interactive, and dragging on the label still performs
+visual text selection. Window UI only; no service/protocol/restore changes.
+Coverage: `host-wayland/tests/265-code-status-model-click.sh`; details in
 `DECISIONS.md`.
 
 ## Reattach timeout resets on replay progress (2026-12-30)

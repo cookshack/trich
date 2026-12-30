@@ -3991,6 +3991,9 @@ int host_vc_hover_command(const Host *h, double lx, double ly, char *out,
                           size_t cap);
 int host_code_time_hover_at(const Host *h);
 int host_code_model_hover_at(const Host *h);
+int host_code_right_padded_text_x1(const Host *h,
+                                   const ServiceViewEntry *ae,
+                                   int text_x0, int x1, int has_v);
 int host_code_model_span(const Host *h, const ServiceViewEntry *ae,
                          const ServiceRow *row, const char *kind,
                          int text_x0, int text_x1, int x0, int x1, int s,

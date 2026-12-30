@@ -1940,13 +1940,17 @@ M5 host cockpit (M5-T3, pure service client):
   ops log `action=noop reason=unknown_action no_mutation=1` without sending a
   request. Header/area-tab-bar blank, blank space, and no-row/offscreen clicks are
   consumed with no mutation; the pointer cursor is the hand only over Code
-  rows that have clickable actions/chips (and rendered action chips) and the
-  clickable assistant metadata model label, the help arrow only over the
-  hoverable date timestamp span (tooltip), and default over ordinary
-  transcript text, user-meta agent text, status, header and blank areas.
-  Clicking the assistant metadata model+variant label opens the session's
+  rows that have clickable actions/chips (and rendered action chips), the
+  clickable assistant metadata model label, and the clickable centered
+  under-bar status model label, the help arrow only over the hoverable date
+  timestamp span (tooltip), and default over ordinary transcript text, user-meta
+  agent text, non-model status text, header and blank areas.
+  Clicking either the assistant metadata model+variant label or the centered
+  under-bar status-row model+variant label opens the session's
   provider->model->variant picker (targeting the clicked view/session) before
-  row selection/actions; subagent-lane labels remain non-clickable. Keyboard
+  row selection/actions; subagent-lane labels remain non-clickable, and status
+  retry rows (which render retry text instead of the model) expose no model
+  target. Keyboard
   Code row navigation/
   select/version/question/permission keys are unchanged; plain `Enter` opens
   the fresh Code prompt entry instead of activating the selected row. Coverage: `tests/112-code-click-rows.sh` (legacy + `--windowed-view`, PPM,
@@ -2088,14 +2092,18 @@ text span itself is hoverable (`user-meta` date after `⚡<agent>`, or `text-met
 `reasoning-meta` date before the model name), not the whole metadata row,
 agent text, or the model name for the date tooltip; while over that date span
 the pointer becomes the help arrow cursor (Bred `cursor: help`). Separately,
-the assistant metadata model+variant label is clickable like Bred
-`data-run="set code model"`: hover uses the hand pointer and a click opens the
+the assistant metadata model+variant label and the centered under-bar status
+model label are clickable like Bred `data-run="set code model"`: hover uses the
+hand pointer and a `set code model` command overlay, and a click opens the
 existing provider->model->variant picker for the clicked Code session before
 row selection, without changing prompt state; submit switches that session
-and cancel leaves it untouched. Only metadata rows are hit-tested for the
-label, so ordinary transcript/tool rows never open the picker. User-meta and
-reasoning-meta rows and subagent-lane labels stay non-clickable. Coverage:
-`tests/248-code-msg-model-click.sh`.
+and cancel leaves it untouched. Only metadata rows and the status model span
+are hit-tested for the label, so ordinary transcript/tool/status text never
+opens the picker. User-meta and reasoning-meta rows, retry status rows, and
+subagent-lane labels stay non-clickable. The status model stays interactive
+while the Code session is busy (the glyph at the left changes, not the
+centered model label). Coverage: `tests/248-code-msg-model-click.sh` and
+`tests/265-code-status-model-click.sh`.
 The Code busy status strip now draws
 the real 🌊 emoji (U+1F30A, 2 cells) at the left instead of the old procedural
 two-line wave symbol: color emoji fonts render it in color through the

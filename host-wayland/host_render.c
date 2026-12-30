@@ -14849,9 +14849,9 @@ int host_column_indicator_geom(int clip_x0, int clip_y0, int clip_x1,
 
 /* Code buffers keep their own horizontal pad inside the full-width pane,
  * including before the vertical scrollbar; other panes stay flush. */
-static int host_code_right_padded_text_x1(const Host *h,
-                                          const ServiceViewEntry *ae,
-                                          int text_x0, int x1, int has_v) {
+int host_code_right_padded_text_x1(const Host *h,
+                                   const ServiceViewEntry *ae,
+                                   int text_x0, int x1, int has_v) {
   int s = h && h->scale > 0 ? h->scale : 1;
   int text_x1 = x1;
 
@@ -15361,12 +15361,79 @@ static int host_code_meta_model_span(const Host *h,
   return 1;
 }
 
+/* Centered model label on the Code under-bar status row. Shared by drawing
+ * and hover/click hit-testing; retry rows render retry text instead of the
+ * model, so they expose no model span. */
+typedef struct {
+  int has_model;
+  char model[256];
+  int cols;
+  double x0;
+  double width;
+} HostCodeStatusModelLayout;
+
+static void host_code_status_model_layout(const Host *h,
+                                          const ServiceViewEntry *ae,
+                                          int x0, int x1, int text_x0,
+                                          HostCodeStatusModelLayout *l) {
+  memset(l, 0, sizeof(*l));
+  if (!h || !ae || h->cell_w <= 0.0)
+    return;
+  if (ae->retry_attempt > 0)
+    return;
+  host_code_model_text(ae, l->model, sizeof(l->model));
+  if (!l->model[0])
+    return;
+  l->cols = display_width_segment(l->model, strlen(l->model), NULL);
+  if (l->cols <= 0)
+    return;
+  l->x0 = (double)x0 + (double)(x1 - x0) * 0.5 -
+          (double)l->cols * h->cell_w * 0.5;
+  if (l->x0 < (double)text_x0)
+    l->x0 = (double)text_x0;
+  l->width = (double)l->cols * h->cell_w;
+  l->has_model = 1;
+}
+
+static int host_code_status_model_span(const Host *h,
+                                       const ServiceViewEntry *ae,
+                                       int text_x0, int text_x1, int x0,
+                                       int x1, double *out_x0,
+                                       double *out_x1) {
+  HostCodeStatusModelLayout l;
+  double sx0, sx1;
+
+  if (out_x0)
+    *out_x0 = 0.0;
+  if (out_x1)
+    *out_x1 = 0.0;
+  host_code_status_model_layout(h, ae, x0, x1, text_x0, &l);
+  if (!l.has_model)
+    return 0;
+  sx0 = l.x0;
+  sx1 = l.x0 + l.width;
+  if (sx0 < (double)text_x0)
+    sx0 = (double)text_x0;
+  if (sx1 > (double)text_x1)
+    sx1 = (double)text_x1;
+  if (sx1 <= sx0)
+    return 0;
+  if (out_x0)
+    *out_x0 = sx0;
+  if (out_x1)
+    *out_x1 = sx1;
+  return 1;
+}
+
 int host_code_model_span(const Host *h, const ServiceViewEntry *ae,
                          const ServiceRow *row, const char *kind,
                          int text_x0, int text_x1, int x0, int x1, int s,
                          double *out_x0, double *out_x1) {
   HostCodeMetaLayout l;
 
+  if (kind && strcmp(kind, "status") == 0)
+    return host_code_status_model_span(h, ae, text_x0, text_x1, x0, x1,
+                                       out_x0, out_x1);
   if (!host_code_kind_is_meta(kind)) {
     if (out_x0)
       *out_x0 = 0.0;
@@ -15385,9 +15452,11 @@ enum {
   HOST_CODE_META_HOVER_MODEL = 2
 };
 
-/* Resolve a Code metadata hover to the timestamp or model span. The two
- * spans are disjoint; date wins only on its own text, and the model label is
- * interactive only for main Code views (subagent lanes stay blocked). */
+/* Resolve a Code transcript hover to the timestamp or model span. Metadata
+ * rows expose date + model spans; under-bar status rows expose only the
+ * centered model span. The date/model spans are disjoint, date wins only on
+ * its own text, and the model label is interactive only for main Code views
+ * (subagent lanes stay blocked). */
 static int host_code_meta_hover_hit(const Host *h, int *out_li,
                                     int64_t *out_time) {
   const ServiceView *v;
@@ -15413,6 +15482,7 @@ static int host_code_meta_hover_hit(const Host *h, int *out_li,
         ? service_view_find_entry(v, p->view) : NULL;
     int x0, x1, y0, y1, cy0, r, li, text_x0, text_x1, content_rows;
     int pane_total, has_v = 0;
+    int is_meta, is_status;
     HostScrollbarGeom gv;
     const ServiceRow *row;
     HostCodeMetaLayout ml;
@@ -15444,7 +15514,11 @@ static int host_code_meta_hover_hit(const Host *h, int *out_li,
       return HOST_CODE_META_HOVER_NONE;
     li = p->first_line + r;
     row = service_entry_row_at(e, li);
-    if (!row || !row->kind || !host_code_kind_is_meta(row->kind))
+    if (!row || !row->kind)
+      return HOST_CODE_META_HOVER_NONE;
+    is_meta = host_code_kind_is_meta(row->kind);
+    is_status = strcmp(row->kind, "status") == 0;
+    if (!is_meta && !is_status)
       return HOST_CODE_META_HOVER_NONE;
     text_x0 = x0 + HOST_CODE_TEXT_OFFSET_PX * s;
     text_x1 = x1;
@@ -15454,9 +15528,17 @@ static int host_code_meta_hover_hit(const Host *h, int *out_li,
       has_v = host_sb_v_geom(s, x0, cy0, x1, y1, pane_total, content_rows,
                              p->first_line, 0, 0, &gv);
     text_x1 = host_code_right_padded_text_x1(h, e, text_x0, x1, has_v);
+    px = h->pointer_x * (double)s;
+    if (is_status) {
+      if (host_code_entry_model_switchable(e) &&
+          host_code_status_model_span(h, e, text_x0, text_x1, x0, x1, &mx0,
+                                      &mx1) &&
+          px >= mx0 && px < mx1)
+        return HOST_CODE_META_HOVER_MODEL;
+      return HOST_CODE_META_HOVER_NONE;
+    }
     host_code_meta_layout(h, e, row, row->kind, text_x0, text_x1, x0, x1,
                           s, &ml);
-    px = h->pointer_x * (double)s;
     if (px >= ml.date_x0 && px < ml.date_x1) {
       if (out_li)
         *out_li = li;
@@ -15803,7 +15885,7 @@ static void host_code_draw_status_row(Host *h, ShmBuffer *b,
                      (strcmp(ae->status, "busy") == 0 ||
                       strcmp(ae->status, "running") == 0)) ||
                     ae->prompt_active);
-  char model[256];
+  HostCodeStatusModelLayout ml;
 
   if (ae && ae->retry_attempt > 0) {
     char retry[1024];
@@ -15832,26 +15914,22 @@ static void host_code_draw_status_row(Host *h, ShmBuffer *b,
     draw_text_run(h, b, "OK", 2, (double)text_x0, baseline, text_x0, row_y,
                   text_x1, row_y + h->line_h, pal->syntax[SYN_KEYWORD], 0);
   }
-  host_code_model_text(ae, model, sizeof(model));
+  host_code_status_model_layout(h, ae, x0, x1, text_x0, &ml);
   {
-    int mw = model[0] ? display_width_segment(model, strlen(model), NULL) : 0;
-    double mx = (double)x0 + (double)(x1 - x0) * 0.5 -
-                (double)mw * h->cell_w * 0.5;
     char tokens[80];
 
-    if (mx < (double)text_x0)
-      mx = (double)text_x0;
-    if (model[0])
-      draw_text_run(h, b, model, strlen(model), mx, baseline, text_x0, row_y,
-                    text_x1, row_y + h->line_h, host_code_nb3_color(pal), 0);
+    if (ml.has_model)
+      draw_text_run(h, b, ml.model, strlen(ml.model), ml.x0, baseline,
+                    text_x0, row_y, text_x1, row_y + h->line_h,
+                    host_code_nb3_color(pal), 0);
     host_code_tokens_text(ae, tokens, sizeof(tokens));
     {
       double min_x = (double)text_x0;
       double right = (double)text_x1 - (double)s;
       int tokens_drawn = 0;
 
-      if (model[0]) {
-        double me = mx + (double)mw * h->cell_w + 2.0 * h->cell_w;
+      if (ml.has_model) {
+        double me = ml.x0 + ml.width + 2.0 * h->cell_w;
 
         if (me > min_x)
           min_x = me;
