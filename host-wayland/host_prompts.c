@@ -4341,6 +4341,15 @@ void host_prompt_cleanup(Host *h) {
   h->host_prompt_page_goal_valid = 0;
 }
 
+
+void host_prompt_parked_free(Host *h) {
+  if (!h)
+    return;
+  free(h->host_prompt_parked);
+  h->host_prompt_parked = NULL;
+  h->host_prompt_parked_count = 0;
+}
+
 static void host_prompt_reset(Host *h) {
   host_prompt_cleanup(h);
   h->host_prompt_active = 0;
@@ -4420,6 +4429,12 @@ static int host_prompt_is_code_kind(const Host *h) {
   return h && (strcmp(h->host_prompt_kind, "code-prompt") == 0 ||
                strcmp(h->host_prompt_kind, "code-steer") == 0 ||
                strcmp(h->host_prompt_kind, "code-new") == 0);
+}
+
+
+static int host_prompt_is_code_input_kind(const char *kind) {
+  return kind && (strcmp(kind, "code-prompt") == 0 ||
+                  strcmp(kind, "code-steer") == 0);
 }
 
 static int host_code_prompt_draft_kind(const char *kind) {
@@ -5845,21 +5860,202 @@ int host_prompt_owned_by_view(const Host *h, const char *view) {
   }
 }
 
+static int host_prompt_parked_find_index(const Host *h, const char *owner) {
+  int i;
+
+  if (!h || !owner || !owner[0])
+    return -1;
+  for (i = 0; i < h->host_prompt_parked_count; i++) {
+    if (strcmp(h->host_prompt_parked[i].owner, owner) == 0)
+      return i;
+  }
+  return -1;
+}
+
+
+static void host_prompt_parked_remove_at(Host *h, int idx) {
+  int i;
+
+  if (!h || idx < 0 || idx >= h->host_prompt_parked_count)
+    return;
+  if (!h->host_prompt_parked)
+    return;
+  for (i = idx; i + 1 < h->host_prompt_parked_count; i++)
+    h->host_prompt_parked[i] = h->host_prompt_parked[i + 1];
+  h->host_prompt_parked_count--;
+  memset(&h->host_prompt_parked[h->host_prompt_parked_count], 0,
+         sizeof(h->host_prompt_parked[h->host_prompt_parked_count]));
+}
+
+
+static void host_prompt_parked_remove_owner(Host *h, const char *owner) {
+  int idx = host_prompt_parked_find_index(h, owner);
+
+  if (idx >= 0)
+    host_prompt_parked_remove_at(h, idx);
+}
+
+
+static int host_prompt_park(Host *h, const char *reason) {
+  HostParkedPrompt *p;
+  int idx;
+  size_t len;
+
+  if (!h || !h->host_prompt_active || h->host_prompt_restoring)
+    return 0;
+  if (!host_prompt_is_code_input_kind(h->host_prompt_kind) ||
+      h->host_prompt_owner_core || !h->host_prompt_owner[0])
+    return 0;
+  (void)host_prompt_draft_sync(h, 0);
+  if (!h->host_prompt_parked) {
+    h->host_prompt_parked = calloc(HOST_PROMPT_PARK_MAX,
+                                   sizeof(h->host_prompt_parked[0]));
+    if (!h->host_prompt_parked)
+      return 0;
+    h->host_prompt_parked_count = 0;
+  }
+  idx = host_prompt_parked_find_index(h, h->host_prompt_owner);
+  if (idx < 0) {
+    if (h->host_prompt_parked_count >= HOST_PROMPT_PARK_MAX) {
+      host_prompt_parked_remove_at(h, 0);
+    }
+    idx = h->host_prompt_parked_count++;
+  }
+  p = &h->host_prompt_parked[idx];
+  memset(p, 0, sizeof(*p));
+  snprintf(p->owner, sizeof(p->owner), "%s", h->host_prompt_owner);
+  snprintf(p->kind, sizeof(p->kind), "%s", h->host_prompt_kind);
+  snprintf(p->target, sizeof(p->target), "%s", h->host_prompt_target);
+  snprintf(p->view, sizeof(p->view), "%s", h->host_prompt_view);
+  snprintf(p->pane, sizeof(p->pane), "%s", h->host_prompt_pane);
+  snprintf(p->session, sizeof(p->session), "%s", h->host_prompt_session);
+  snprintf(p->placeholder, sizeof(p->placeholder), "%s",
+           h->host_prompt_placeholder);
+  snprintf(p->text, sizeof(p->text), "%s", h->host_prompt_text);
+  p->cursor = h->host_prompt_cursor < strlen(p->text)
+                  ? h->host_prompt_cursor : strlen(p->text);
+  p->code_initial = h->host_prompt_code_initial;
+  len = strlen(p->text);
+  printf("info host_prompt_park active=0 kind=%s owner=%s session=%s "
+         "cursor=%zu len=%zu reason=%s parked=%d no_mutation=1\n",
+         p->kind, p->owner, p->session, p->cursor, len,
+         reason ? reason : "switch", h->host_prompt_parked_count);
+  fflush(stdout);
+  host_prompt_reset(h);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+static int host_prompt_restore_parked_for(Host *h, const char *owner,
+                                          const char *reason) {
+  HostParkedPrompt saved;
+  int idx;
+  int prev_restoring;
+  size_t len;
+
+  if (!h || !h->svc || !owner || !owner[0] || h->host_prompt_active)
+    return 0;
+  idx = host_prompt_parked_find_index(h, owner);
+  if (idx < 0)
+    return 0;
+  saved = h->host_prompt_parked[idx];
+  host_prompt_parked_remove_at(h, idx);
+  prev_restoring = h->host_prompt_restoring;
+  h->host_prompt_restoring = 2;
+  host_prompt_open(h, saved.kind, saved.target, saved.view, saved.session,
+                   saved.text);
+  if (!h->host_prompt_active) {
+    h->host_prompt_restoring = prev_restoring;
+    return 0;
+  }
+  snprintf(h->host_prompt_owner, sizeof(h->host_prompt_owner), "%s",
+           saved.owner);
+  snprintf(h->host_prompt_pane, sizeof(h->host_prompt_pane), "%s",
+           saved.pane);
+  snprintf(h->host_prompt_placeholder, sizeof(h->host_prompt_placeholder),
+           "%s", saved.placeholder);
+  h->host_prompt_code_initial = saved.code_initial;
+  len = strlen(saved.text);
+  host_prompt_set_text(h, saved.text,
+                       saved.cursor > len ? len : saved.cursor);
+  h->host_prompt_restoring = prev_restoring;
+  (void)host_prompt_draft_sync(h, 0);
+  printf("info host_prompt_restore active=1 kind=%s owner=%s session=%s "
+         "cursor=%zu len=%zu reason=%s source=parked\n",
+         h->host_prompt_kind, h->host_prompt_owner, h->host_prompt_session,
+         h->host_prompt_cursor, len, reason ? reason : "focus");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+void host_prompt_suspend_for_switch(Host *h, const char *reason) {
+  if (!h || !h->host_prompt_active)
+    return;
+  if (host_prompt_park(h, reason))
+    return;
+  host_prompt_clear(h, "cancel");
+}
+
+
 void host_prompt_owner_sync(Host *h) {
   const ServiceView *v;
+  const ServicePane *ap;
+  const ServiceViewEntry *fe;
+  const char *focused = "";
+  int focused_builtin = 0;
+  int i;
 
-  if (!h || !h->host_prompt_active || !h->svc || h->host_prompt_owner_core)
-    return;
-  if (!h->host_prompt_owner[0])
+  if (!h || !h->svc)
     return;
   v = service_client_view(h->svc);
   if (!v)
     return;
-  if (!service_view_find_entry(v, h->host_prompt_owner)) {
+  for (i = h->host_prompt_parked_count - 1; i >= 0; i--) {
+    const HostParkedPrompt *p = &h->host_prompt_parked[i];
+
+    if (!p->owner[0] || !service_view_find_entry(v, p->owner)) {
+      printf("info host_prompt_park_drop kind=%s owner=%s reason=owner_closed "
+             "no_mutation=1\n", p->kind, p->owner);
+      fflush(stdout);
+      host_prompt_parked_remove_at(h, i);
+    }
+  }
+  if (h->host_prompt_active && !h->host_prompt_owner_core &&
+      h->host_prompt_owner[0] &&
+      !service_view_find_entry(v, h->host_prompt_owner)) {
     printf("info host_prompt action=owner_closed kind=%s owner_present=0 "
            "no_mutation=1\n", h->host_prompt_kind);
     fflush(stdout);
     host_prompt_clear(h, "owner_closed");
+  }
+  ap = service_active_pane(v);
+  if (ap && ap->view)
+    focused = ap->view;
+  if (!focused[0])
+    return;
+  fe = service_view_find_entry(v, focused);
+  if (fe && fe->has_builtin && fe->builtin_surface &&
+      fe->builtin_surface[0])
+    focused_builtin = 1;
+  if (h->host_prompt_active && h->host_prompt_owner[0] &&
+      strcmp(h->host_prompt_owner, focused) != 0) {
+    int has_target = host_prompt_parked_find_index(h, focused) >= 0;
+
+    if (host_prompt_is_code_input_kind(h->host_prompt_kind)) {
+      if (focused_builtin || has_target)
+        (void)host_prompt_park(h, focused_builtin ? "builtin_switch"
+                                                  : "focus_switch");
+    }
+    else if (has_target) {
+      host_prompt_clear(h, "cancel");
+    }
+  }
+  if (!h->host_prompt_active &&
+      host_prompt_parked_find_index(h, focused) >= 0) {
+    (void)host_prompt_restore_parked_for(h, focused, "focus");
   }
 }
 
@@ -5946,6 +6142,35 @@ static void host_prompt_draft_clear_owner(Host *h, const char *view) {
   (void)host_prompt_draft_send(h, "clear", view, NULL, NULL, 0);
 }
 
+static void host_prompt_drafts_fetch(Host *h) {
+  char line[256];
+  char want[32];
+  int id;
+  double deadline;
+
+  if (!h || !h->svc)
+    return;
+  id = service_client_next_id(h->svc);
+  snprintf(want, sizeof(want), "w%d", id);
+  snprintf(line, sizeof(line),
+           "{\"v\":1,\"id\":\"w%d\",\"op\":\"window-prompt\","
+           "\"action\":\"list\",\"source\":\"window\",\"actor\":\"window\"}",
+           id);
+  if (service_client_send_request(h->svc, line) != 0)
+    return;
+  deadline = now_ms() + 1000.0;
+  while (now_ms() < deadline) {
+    const char *rid;
+
+    if (host_pump_service(h, 10, 0) != 0)
+      break;
+    rid = service_client_last_response_id(h->svc);
+    if (rid && strcmp(rid, want) == 0)
+      break;
+  }
+}
+
+
 void host_prompt_drafts_restore(Host *h) {
   const ServiceView *v;
   int n;
@@ -5955,6 +6180,8 @@ void host_prompt_drafts_restore(Host *h) {
 
   if (!h || !h->svc || h->host_prompt_active)
     return;
+  if (service_client_last_window_prompt_count(h->svc) <= 0)
+    host_prompt_drafts_fetch(h);
   v = service_client_view(h->svc);
   n = service_client_last_window_prompt_count(h->svc);
   if (n <= 0 || !v)
@@ -6145,6 +6372,9 @@ void host_prompt_clear(Host *h, const char *event) {
   if (h->host_prompt_active && !h->host_prompt_restoring &&
       h->host_prompt_owner[0] && host_prompt_draft_kind_ok(h->host_prompt_kind))
     host_prompt_draft_clear_owner(h, h->host_prompt_owner);
+  if (h->host_prompt_owner[0] && !h->host_prompt_owner_core &&
+      host_prompt_is_code_input_kind(h->host_prompt_kind))
+    host_prompt_parked_remove_owner(h, h->host_prompt_owner);
   host_prompt_reset(h);
   host_code_new_sync_ui(h);
   h->redraw_needed = 1;
@@ -6160,6 +6390,24 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
    * stale quit metadata so close-buffer and other prompts can never inherit a
    * quit message/list or restart/source/keyseq. Quit prompt openers populate
    * host_quit_* before calling here, so preserve those fields for quit kinds. */
+  if (h->host_prompt_active && !h->host_prompt_restoring &&
+      host_prompt_is_code_input_kind(h->host_prompt_kind) &&
+      !h->host_prompt_owner_core && h->host_prompt_owner[0] && h->svc) {
+    const ServiceView *osv = service_client_view(h->svc);
+    const ServiceViewEntry *noe = NULL;
+    char new_owner[96] = "";
+
+    if (osv && view && view[0] && service_view_find_entry(osv, view))
+      noe = service_view_find_entry(osv, view);
+    else if (osv)
+      noe = service_active_entry(osv);
+    if (noe && noe->id && noe->id[0])
+      snprintf(new_owner, sizeof(new_owner), "%s", noe->id);
+    if (new_owner[0] &&
+        strcmp(h->host_prompt_owner, new_owner) != 0) {
+      (void)host_prompt_park(h, "open_other");
+    }
+  }
   if (h->host_prompt_active && h->host_prompt_owner[0] &&
       !h->host_prompt_restoring && host_prompt_draft_kind_ok(kind))
     host_prompt_draft_clear_owner(h, h->host_prompt_owner);
@@ -6309,10 +6557,12 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
   h->host_describe_status[0] = '\0';
   host_execute_selection_reset(h);
   host_pending_clear(h, "prompt_open");
-  host_prompt_log(h, "open");
-  if (host_prompt_is_code_kind(h) ||
-      strcmp(h->host_prompt_kind, "dir-link") == 0 ||
-      strcmp(h->host_prompt_kind, "apt-search") == 0) {
+  if (h->host_prompt_restoring != 2)
+    host_prompt_log(h, "open");
+  if (h->host_prompt_restoring != 2 &&
+      (host_prompt_is_code_kind(h) ||
+       strcmp(h->host_prompt_kind, "dir-link") == 0 ||
+       strcmp(h->host_prompt_kind, "apt-search") == 0)) {
     printf("info host_prompt_placeholder active=1 kind=%s present=%d len=%zu\n",
            h->host_prompt_kind,
            h->host_prompt_placeholder[0] ? 1 : 0,

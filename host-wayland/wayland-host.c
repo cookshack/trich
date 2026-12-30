@@ -5893,6 +5893,7 @@ static void cleanup(Host *h) {
   if (h->core)
     slice_free(h->core);
   host_prompt_cleanup(h);
+  host_prompt_parked_free(h);
   if (h->owned_work) {
     remove_tree_host(h->owned_work);
     free(h->owned_work);

@@ -561,7 +561,7 @@ void host_search_open_prompt_kind(Host *h, int kind, int regex, int recurse,
   if (!h || !h->svc)
     return;
   if (h->host_prompt_active)
-    host_prompt_clear(h, "cancel");
+    host_prompt_suspend_for_switch(h, "switch");
   if (host_search_active(h) && h->search.in_flight)
     (void)host_search_cancel_inflight(h, source ? source : "open");
   h->search.kind = kind;
@@ -3742,7 +3742,7 @@ int host_man_open_prompt(Host *h, const char *source) {
   if (h->man.in_flight)
     (void)host_man_cancel_inflight(h, source ? source : "open");
   if (h->host_prompt_active)
-    host_prompt_clear(h, "cancel");
+    host_prompt_suspend_for_switch(h, "switch");
   host_man_close_other_specials(h, source ? source : "man");
   host_man_reset_view(h);
   host_prompt_open(h, "man-query", "", "", "", "");
@@ -3758,7 +3758,7 @@ static int host_man_restore(Host *h, const char *source) {
   if (!h || !h->svc || !h->man.have_view)
     return 0;
   if (h->host_prompt_active)
-    host_prompt_clear(h, "cancel");
+    host_prompt_suspend_for_switch(h, "switch");
   host_man_close_other_specials(h, source ? source : "man");
   host_man_attach_active_pane(h);
   h->man.have_view = 1;
@@ -6041,7 +6041,7 @@ int host_options_open(Host *h, const char *source) {
     snprintf(h->options.target_scope, sizeof(h->options.target_scope), "%s",
              "profile");
   if (h->host_prompt_active)
-    host_prompt_clear(h, "cancel");
+    host_prompt_suspend_for_switch(h, "switch");
   if (host_man_active(h))
     host_man_cancel_ui(h, source ? source : "options");
   if (host_buffers_active(h))
@@ -7818,7 +7818,7 @@ int host_messages_open(Host *h, const char *source) {
   if (!h)
     return 0;
   if (h->host_prompt_active)
-    host_prompt_clear(h, "cancel");
+    host_prompt_suspend_for_switch(h, "switch");
   if (h->options.active || host_options_active(h))
     host_options_close_ui(h, source ? source : "messages", "close");
   if (host_man_active(h) || h->man.active)
@@ -10652,7 +10652,7 @@ static int host_buffers_open_impl(Host *h, const char *source, int mode) {
                  : (fe->title ? fe->title : fe->id));
   }
   if (h->host_prompt_active)
-    host_prompt_clear(h, "cancel");
+    host_prompt_suspend_for_switch(h, "switch");
   if (h->options.active || host_options_active(h))
     host_options_close_ui(h, source ? source : "buffers", "close");
   if (host_man_active(h) || h->man.active)
@@ -12214,7 +12214,7 @@ int host_attention_open(Host *h, const char *source) {
   if (!h || !h->svc)
     return 0;
   if (h->host_prompt_active)
-    host_prompt_clear(h, "cancel");
+    host_prompt_suspend_for_switch(h, "switch");
   v = service_client_view(h->svc);
   p = v ? service_active_pane(v) : NULL;
   if (!p || !p->id || !p->id[0]) {
@@ -13464,7 +13464,7 @@ int host_code_sessions_open(Host *h, const char *source) {
   if (!h || !h->svc)
     return 0;
   if (h->host_prompt_active)
-    host_prompt_clear(h, "cancel");
+    host_prompt_suspend_for_switch(h, "switch");
   v = service_client_view(h->svc);
   p = service_active_pane(v);
   if (!p || !p->id || !p->id[0])
@@ -14908,7 +14908,7 @@ int host_describe_buffer_open(Host *h, const char *source) {
   if (!h || (!h->svc && !h->core))
     return 0;
   if (h->host_prompt_active)
-    host_prompt_clear(h, "cancel");
+    host_prompt_suspend_for_switch(h, "switch");
   if (h->options.active || host_options_active(h))
     host_options_close_ui(h, source ? source : "describe", "close");
   if (host_man_active(h) || h->man.active)
@@ -15845,7 +15845,7 @@ int host_about_open(Host *h, const char *source) {
   if (!h || (!h->svc && !h->core))
     return 0;
   if (h->host_prompt_active)
-    host_prompt_clear(h, "cancel");
+    host_prompt_suspend_for_switch(h, "switch");
   if (h->options.active || host_options_active(h))
     host_options_close_ui(h, source ? source : "about", "close");
   if (host_man_active(h) || h->man.active)
@@ -16841,7 +16841,7 @@ int host_describe_command_open(Host *h, const char *name,
   if (!h || !name || !name[0])
     return 0;
   if (h->host_prompt_active)
-    host_prompt_clear(h, "cancel");
+    host_prompt_suspend_for_switch(h, "switch");
   host_command_canon(name, canon, sizeof(canon));
   cmd = host_command_find_name(h, canon);
   if (!cmd) {
@@ -17487,7 +17487,7 @@ int host_describe_bindings_open(Host *h, const char *source) {
   if (!h || (!h->svc && !h->core))
     return 0;
   if (h->host_prompt_active)
-    host_prompt_clear(h, "cancel");
+    host_prompt_suspend_for_switch(h, "switch");
   if (h->options.active || host_options_active(h))
     host_options_close_ui(h, source ? source : "describe-bindings", "close");
   if (host_man_active(h) || h->man.active)
@@ -18927,7 +18927,7 @@ int host_test_buf_open(Host *h, const char *source) {
   if (!h || (!h->svc && !h->core))
     return 0;
   if (h->host_prompt_active)
-    host_prompt_clear(h, "cancel");
+    host_prompt_suspend_for_switch(h, "switch");
   if (h->options.active || host_options_active(h))
     host_options_close_ui(h, source ? source : "testbuf", "close");
   if (host_man_active(h) || h->man.active)

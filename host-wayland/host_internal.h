@@ -1634,6 +1634,24 @@ typedef struct {
 typedef int (*HostPseudoBufferHook)(Host *h, HostPseudoBuffer *out, int max);
 
 
+/* Parked buffer-owned Code prompt snapshots: when the single live host prompt
+ * slot belongs to another owner (or focus switches to a built-in view), a
+ * Code prompt/steer is stored by owner view ID and restored on return. */
+#define HOST_PROMPT_PARK_MAX 8
+typedef struct HostParkedPrompt {
+  char owner[96];
+  char kind[32];
+  char target[512];
+  char view[96];
+  char pane[96];
+  char session[160];
+  char placeholder[2048];
+  char text[HOST_PROMPT_TEXT_CAP];
+  size_t cursor;
+  int code_initial;
+} HostParkedPrompt;
+
+
 typedef struct HostBuffersRow {
   char view[HOST_BUFFERS_VIEW_CAP];
   char kind[HOST_BUFFERS_KIND_CAP];
@@ -2548,6 +2566,8 @@ struct Host {
   char host_prompt_owner[96];
   int host_prompt_owner_core;
   int host_prompt_restoring;
+  HostParkedPrompt *host_prompt_parked;
+  int host_prompt_parked_count;
   char host_prompt_session[160];
   /* Current directory snapshot for file prompts (active/target view
    * current_dir path attempt; window-only, never persisted). */
@@ -4367,6 +4387,9 @@ int host_current_dir_script(Host *h, char *rest);
 int host_recent_add_path(Host *h, int is_dir, const char *raw,
                                 const char *source);
 void host_prompt_clear(Host *h, const char *event);
+/* Park a buffer-owned Code prompt when switching views/buffers; other prompt
+ * kinds keep the existing cancel behavior. */
+void host_prompt_suspend_for_switch(Host *h, const char *reason);
 void host_prompt_open(Host *h, const char *kind, const char *target,
                              const char *view, const char *session,
                              const char *text);
@@ -4379,6 +4402,7 @@ int host_universal_current(const Host *h);
 void host_universal_press(Host *h, const char *source);
 void host_prompt_set_text(Host *h, const char *text, size_t cursor);
 void host_prompt_cleanup(Host *h);
+void host_prompt_parked_free(Host *h);
 void host_search_poll(Host *h);
 void host_search_log_status(Host *h, const char *source);
 /* Todo 068 workspace-symbol and references query overlays. */

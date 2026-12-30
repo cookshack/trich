@@ -1,0 +1,301 @@
+#!/bin/sh
+# weight: 1700
+set -eu
+
+. "$(dirname "$0")/lib.sh"
+
+# 261. Buffer-owned Code prompts stay open per buffer when switching away:
+# switching to built-in buffers (Buffers, Code Sessions, Code Overview) or
+# another editable buffer parks the active prompt and returning to its Code
+# buffer restores it with the same kind/text/cursor without pressing Enter.
+# Two Code buffers keep independent prompts; explicit Escape cancels and does
+# not resurrect a parked prompt.
+D="$TMP/code-prompt-switch"
+RUNTIME_SW="$D/runtime"
+WORK="$D/work"
+SOCK="$RUNTIME_SW/context.sock"
+TOKEN="$RUNTIME_SW/token"
+mkdir -p "$RUNTIME_SW" "$WORK"
+chmod 700 "$RUNTIME_SW"
+printf 'one\ntwo\nthree\n' >"$WORK/a.txt"
+
+"$GO_WRAPPER" --service socket --runtime-dir "$RUNTIME_SW" \
+  --work "$WORK" --context-id ctx-host-code-prompt-switch --role command \
+  --subscribe-queue 8 --response-queue 64 --dir-watch-interval 0 \
+  --opencode-fixture "$SCRIPT_DIR/m6-row.events.jsonl" \
+  >"$D/svc.out" 2>"$D/svc.err" &
+SVC_PID=$!
+i=0
+while [ ! -S "$SOCK" ] && [ "$i" -lt 400 ]; do
+  if ! kill -0 "$SVC_PID" 2>/dev/null; then
+    echo "test: 261 service exited early" >&2
+    cat "$D/svc.err" >&2 || true
+    exit 1
+  fi
+  sleep 0.02
+  i=$((i + 1))
+done
+[ -S "$SOCK" ] || {
+  echo "test: 261 service socket did not appear" >&2
+  cat "$D/svc.err" >&2 || true
+  exit 1
+}
+
+run_host() {
+  name=$1
+  script=$2
+  set +e
+  XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$BIN" \
+    --socket "$SOCK" --token-file "$TOKEN" --role edit --work "$WORK" \
+    --no-syntax --exit-after-ready --script "$script" \
+    --width 800 --height 400 >"$D/$name.out" 2>"$D/$name.err"
+  rc=$?
+  set -e
+  if [ "$rc" -ne 0 ]; then
+    echo "test: 261 host $name exited $rc" >&2
+    cat "$D/$name.out" "$D/$name.err" >&2 || true
+    exit 1
+  fi
+  grep -q '^stage ready ' "$D/$name.err" || {
+    echo "test: 261 host $name missing ready stage" >&2
+    cat "$D/$name.err" >&2 || true
+    exit 1
+  }
+  if grep -q 'script_step .*response_ok=0' "$D/$name.out"; then
+    echo "test: 261 host $name rejected a script action" >&2
+    grep -E 'script_step .*response_ok=0|service_response' "$D/$name.out" | tail -30 >&2 || true
+    exit 1
+  fi
+  if grep -q '^info service_response .*ok=0' "$D/$name.out"; then
+    echo "test: 261 host $name saw a failed service response" >&2
+    grep '^info service_response .*ok=0' "$D/$name.out" | tail -20 >&2 || true
+    exit 1
+  fi
+}
+
+# ---- 1. Built-in switches park and restore the Code prompt ----------------
+cat >"$D/switch.txt" <<'EOS'
+focus ses_main
+key Enter
+text draft-A
+key Left
+key Left
+key Left
+buffers open
+focus ses_main
+text !
+code-sessions open
+focus ses_main
+text ?
+command run code overview
+focus ses_main
+key Right
+text 1
+key Escape
+EOS
+run_host switch "$D/switch.txt"
+node - "$D/switch.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = {}
+let pending = { prompts: [], parks: [], restores: [], panels: [], reqs: [] }
+for (const line of lines) {
+  if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_prompt_park ')) pending.parks.push(line)
+  else if (line.startsWith('info host_prompt_restore ')) pending.restores.push(line)
+  else if (line.startsWith('info host_prompt_panel ')) pending.panels.push(line)
+  else if (line.startsWith('info window_request ')) pending.reqs.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line, ...pending }
+      pending = { prompts: [], parks: [], restores: [], panels: [], reqs: [] }
+    }
+  }
+}
+function fail(m) { console.error('test: 261 switch ' + m); process.exit(1) }
+function step(n) { if (!steps[n]) fail('missing step ' + n); return steps[n] }
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-6)))
+}
+function none(list, re, desc) {
+  if (list.some(l => re.test(l)))
+    fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
+}
+// Step 2 Enter opens prompt; step 3 text edit; steps 4-6 Left cursor 4.
+one(step(2).prompts, /kind=code-prompt .*event=open$/, 'initial code prompt open')
+one(step(3).prompts, /kind=code-prompt .*text="draft-A" event=edit$/, 'initial prompt edit')
+one(step(6).prompts, /kind=code-prompt .*text="draft-A" event=edit$/, 'cursor moved to 4')
+// Step 7 buffers open parks prompt silently.
+one(step(7).parks, /kind=code-prompt owner=view-1 .*cursor=4 len=7 reason=switch parked=1/, 'buffers open parks prompt')
+none(step(7).prompts, /event=cancel/, 'buffers open did not cancel prompt')
+// Step 8 returns to Code buffer; prompt is already open/restored.
+one(step(8).restores, /kind=code-prompt owner=view-1 session=ses_main cursor=4 len=7 reason=focus source=parked/, 'buffers return restores prompt')
+one(step(8).panels, /kind=code-prompt .*cursor=4 /, 'restored panel cursor 4')
+none(step(8).prompts, /event=open$/, 'restore did not emit a fresh open event')
+one(step(9).prompts, /kind=code-prompt .*text="draf!t-A" .*event=edit$/, 'typing continues in restored prompt')
+// Step 10 Code Sessions parks; step 11 restores; step 12 edits.
+one(step(10).parks, /kind=code-prompt owner=view-1 .*cursor=5 len=8 reason=switch parked=1/, 'code-sessions parks prompt')
+none(step(10).prompts, /event=cancel/, 'code-sessions did not cancel prompt')
+one(step(11).restores, /kind=code-prompt owner=view-1 session=ses_main cursor=5 len=8 reason=focus source=parked/, 'code-sessions return restores prompt')
+one(step(12).prompts, /kind=code-prompt .*text="draf!\?t-A" .*event=edit$/, 'typing after code-sessions return')
+// Step 13 Code Overview parks; step 14 restores; step 15 Right; step 16 1.
+one(step(13).parks, /kind=code-prompt owner=view-1 .*cursor=6 len=9 reason=switch parked=1/, 'code overview parks prompt')
+none(step(13).prompts, /event=cancel/, 'code overview did not cancel prompt')
+one(step(14).restores, /kind=code-prompt owner=view-1 session=ses_main cursor=6 len=9 reason=focus source=parked/, 'code overview return restores prompt')
+one(step(16).prompts, /kind=code-prompt .*text="draf!\?t1-A" .*event=edit$/, 'cursor preserved after overview return')
+// Step 17 explicit Escape cancels and clears the active prompt/panel.
+one(step(17).prompts, /kind=code-prompt .*text="draf!\?t1-A" event=cancel$/, 'explicit Escape cancels')
+none(step(17).panels, /kind=code-prompt /, 'panel gone after Escape')
+console.log('  switch-away park/restore assertions PASS')
+NODE
+
+# ---- 2. Open-file switch keeps the attached prompt --------------------------
+cat >"$D/file.txt" <<'EOS'
+focus ses_main
+command run code prompt
+text keep-file-switch
+open-file a.txt 1 1
+text Z
+key C-x B
+text !
+EOS
+run_host file "$D/file.txt"
+node - "$D/file.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = {}
+let pending = { prompts: [], parks: [], restores: [], panels: [] }
+for (const line of lines) {
+  if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_prompt_park ')) pending.parks.push(line)
+  else if (line.startsWith('info host_prompt_restore ')) pending.restores.push(line)
+  else if (line.startsWith('info host_prompt_panel ')) pending.panels.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line, ...pending }
+      pending = { prompts: [], parks: [], restores: [], panels: [] }
+    }
+  }
+}
+function fail(m) { console.error('test: 261 file ' + m); process.exit(1) }
+function step(n) { if (!steps[n]) fail('missing step ' + n); return steps[n] }
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-6)))
+}
+function none(list, re, desc) {
+  if (list.some(l => re.test(l)))
+    fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
+}
+one(step(3).prompts, /kind=code-prompt .*text="keep-file-switch" event=edit$/, 'file switch prompt edit')
+if (!/active_kind=editable active_title="a\.txt"/.test(step(4).line)) fail('open-file switched to a.txt')
+if (!/active_title="Code: Row actions"/.test(step(6).line)) fail('history back returned to Code')
+none(step(6).prompts, /event=cancel/, 'open-file switch did not cancel prompt')
+one(step(7).panels, /kind=code-prompt .*cursor=17 /, 'open-file return still shows prompt panel')
+one(step(7).prompts, /kind=code-prompt .*text="keep-file-switch!" event=edit$/, 'typing continued after file return')
+console.log('  open-file return assertions PASS')
+NODE
+
+# ---- 3. Two Code buffers keep independent prompts ---------------------------
+cat >"$D/two.txt" <<'EOS'
+focus ses_main
+command run code prompt
+text alpha
+focus ses_sub
+command run code prompt
+text beta
+focus ses_main
+text 1
+focus ses_sub
+text 2
+key Escape
+focus ses_main
+key Escape
+EOS
+run_host two "$D/two.txt"
+node - "$D/two.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = {}
+let pending = { prompts: [], parks: [], restores: [] }
+for (const line of lines) {
+  if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_prompt_park ')) pending.parks.push(line)
+  else if (line.startsWith('info host_prompt_restore ')) pending.restores.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line, ...pending }
+      pending = { prompts: [], parks: [], restores: [] }
+    }
+  }
+}
+function fail(m) { console.error('test: 261 two ' + m); process.exit(1) }
+function step(n) { if (!steps[n]) fail('missing step ' + n); return steps[n] }
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-6)))
+}
+one(step(2).prompts, /kind=code-prompt target=ses_main .*event=open$/, 'main prompt open')
+one(step(3).prompts, /kind=code-prompt .*text="alpha" event=edit$/, 'main prompt edit')
+one(step(5).prompts, /kind=code-prompt target=ses_sub .*event=open$/, 'sub prompt open')
+one(step(5).parks, /kind=code-prompt owner=view-1 .*reason=open_other/, 'opening sub prompt parked main prompt')
+one(step(6).prompts, /kind=code-prompt .*text="beta" event=edit$/, 'sub prompt edit')
+one(step(7).parks, /kind=code-prompt owner=view-2 .*reason=focus_switch/, 'focusing main parked sub prompt')
+one(step(7).restores, /kind=code-prompt owner=view-1 session=ses_main cursor=5 len=5 reason=focus source=parked/, 'main prompt restored')
+one(step(8).prompts, /kind=code-prompt .*text="alpha1" event=edit$/, 'main prompt edit preserved')
+one(step(9).restores, /kind=code-prompt owner=view-2 session=ses_sub cursor=4 len=4 reason=focus source=parked/, 'sub prompt restored')
+one(step(10).prompts, /kind=code-prompt .*text="beta2" event=edit$/, 'sub prompt edit preserved')
+console.log('  two-buffer independent prompt assertions PASS')
+NODE
+
+# ---- 4. Explicit cancel does not resurrect parked/new prompt ----------------
+cat >"$D/cancel.txt" <<'EOS'
+focus ses_main
+command run code prompt
+text cancel-me
+key Escape
+focus ses_sub
+focus ses_main
+EOS
+run_host cancel "$D/cancel.txt"
+node - "$D/cancel.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = {}
+let pending = { prompts: [], restores: [], panels: [] }
+for (const line of lines) {
+  if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_prompt_restore ')) pending.restores.push(line)
+  else if (line.startsWith('info host_prompt_panel ')) pending.panels.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line, ...pending }
+      pending = { prompts: [], restores: [], panels: [] }
+    }
+  }
+}
+function fail(m) { console.error('test: 261 cancel ' + m); process.exit(1) }
+function step(n) { if (!steps[n]) fail('missing step ' + n); return steps[n] }
+function none(list, re, desc) {
+  if (list.some(l => re.test(l)))
+    fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
+}
+if (!step(4).prompts.some(l => /kind=code-prompt .*text="cancel-me" event=cancel$/.test(l)))
+  fail('explicit Escape did not cancel prompt')
+ // After cancel, focusing another Code buffer and returning must not restore.
+none(step(5).restores, /kind=code-prompt /, 'focus away after cancel')
+none(step(5).prompts, /event=(open|cancel)/, 'focus away after cancel prompts')
+none(step(6).restores, /source=parked/, 'return after cancel restored prompt')
+none(step(6).prompts, /event=(open|cancel)/, 'return after cancel prompt activity')
+none(step(6).panels, /kind=code-prompt /, 'return after cancel panel')
+console.log('  explicit cancel no-resurrect assertions PASS')
+NODE
+echo "test: PASS 261 Code prompt per-buffer switch park/restore/independent/cancel"
+
+kill -TERM "$SVC_PID" 2>/dev/null || true
+wait "$SVC_PID" 2>/dev/null || true
