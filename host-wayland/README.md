@@ -8699,6 +8699,13 @@ The host implements a native Bred-compatible right-click context menu
   separators, hover/active highlight, parent/bury icons, and partial/full
   redraw parity with scene hashing. Additive `target=editable|code|code-prompt|surface`
   on open logs names which click target resolved.
+- **Ordering.** Items specific to the mode/surface of the clicked buffer
+  always lead the menu, followed by a separator and then generic pane/link
+  icons, clipboard and spell actions. For Dir/Markdown/Output/Processes/Code
+  these are the mode/surface actions above (and for editable/Code buffers the
+  Run This Line/Code actions count as mode-scoped items); generic entries never
+  appear above them. `tests/268-context-menu-mode-order.sh` guards this
+  invariant; keep it when adding new surface-specific items.
 - **Items and actions.** Mode/surface items for Dir (`Edit`, `Open in Other
   Pane`, `Refresh`), Markdown (`Edit Source`, `Reload`, plus `Open Link` when a
   link is selected), Output (`Rerun Command` when idle), Processes (`Details`,

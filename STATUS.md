@@ -11,7 +11,17 @@ clicking navigates that segment via `open-dir` and switches the pane to Dir,
 while `~` and path separators stay non-link text. The displayed directory is
 the Code Overview view's service `current_dir` (from the active view when the
 builtin is created/restored). Window UI only; no service/protocol/restore or
-canonical changes. Coverage: `host-wayland/tests/267-code-overview-modeline-dir.sh`;
+canonical changes. Coverage: `host-wayland/tests/267-code-overview-modeline-dir.sh`; details in `DECISIONS.md`.
+
+## Context-menu mode-specific items lead (2026-12-30)
+
+Context menus now always put items specific to the clicked buffer's
+mode/surface at the top, before generic parent/bury icons, Cut/Copy/Paste and
+Spell Check Word. Editable/Code buffers lead with their Run This Line/Code
+actions; Dir/Markdown/Output/Processes/Code keep their existing mode items at
+the top of the same leading block. Coverage:
+`host-wayland/tests/268-context-menu-mode-order.sh` (editable/Dir ordering),
+`266-code-context-run.sh` (Code/prompt order), updated `184` expectations;
 details in `DECISIONS.md`.
 
 ## Code prompt stays open per buffer across switches (2026-12-30)

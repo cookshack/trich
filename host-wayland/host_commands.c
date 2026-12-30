@@ -16876,10 +16876,35 @@ int host_context_menu_open(Host *h, double lx, double ly, const char *source) {
   m->code_target = code_target;
   m->prompt_target = prompt_target;
 
-  /* Mode/surface context items (Bred mode.context equivalents). */
+  /* Mode-specific items lead the menu: Bred mode.context equivalents first,
+   * followed by the editable/Code buffer run actions, which are mode-scoped
+   * commands for the clicked buffer. Generic pane/link icons, clipboard and
+   * spell entries follow below. Keep this ordering invariant when adding
+   * surface-specific context items. */
   if (h->svc) {
+    int run_added = 0;
+
     mode_added = host_context_mode_items(h, m, ae, surface);
-    if (mode_added > 0)
+    if (editable || code_target || prompt_target) {
+      int code_ok = code_target || prompt_target;
+
+      host_context_run_item_from_cmd(h, m, surface, "Run This Line In Shell",
+                                     "run this line", 1, code_ok);
+      host_context_run_item_from_cmd(h, m, surface,
+                                     "Run This Line In Other Pane",
+                                     "run this line in other pane", 1, code_ok);
+      run_added += 2;
+      if (code_at_click) {
+        host_context_run_item_from_cmd(h, m, surface,
+                                       "Run This Code In Shell",
+                                       "run this code in shell", 1, code_ok);
+        host_context_run_item_from_cmd(h, m, surface,
+                                       "Run This Code In Other Pane",
+                                       "run this code in other pane", 1, code_ok);
+        run_added += 2;
+      }
+    }
+    if (mode_added > 0 || run_added > 0)
       host_context_add_separator(m);
   }
   /* Parent/bury icon row (only for a service pane target). */
@@ -16916,25 +16941,6 @@ int host_context_menu_open(Host *h, double lx, double ly, const char *source) {
       if (key && key[0])
         snprintf(it->key, sizeof(it->key), "%s", key);
       it->enabled = found && ctx_ok && editable;
-    }
-    host_context_add_separator(m);
-  }
-  /* Run This Line/Code In Shell / Other Pane for editable targets and Code
-   * transcript/prompt targets (Bred .cm-editor context). */
-  if (h->svc && (editable || code_target || prompt_target)) {
-    int code_ok = code_target || prompt_target;
-
-    host_context_run_item_from_cmd(h, m, surface, "Run This Line In Shell",
-                                   "run this line", 1, code_ok);
-    host_context_run_item_from_cmd(h, m, surface,
-                                   "Run This Line In Other Pane",
-                                   "run this line in other pane", 1, code_ok);
-    if (code_at_click) {
-      host_context_run_item_from_cmd(h, m, surface, "Run This Code In Shell",
-                                     "run this code in shell", 1, code_ok);
-      host_context_run_item_from_cmd(h, m, surface,
-                                     "Run This Code In Other Pane",
-                                     "run this code in other pane", 1, code_ok);
     }
     host_context_add_separator(m);
   }

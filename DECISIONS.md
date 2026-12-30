@@ -1665,3 +1665,20 @@ Short transcripts still float the prompt directly under the content.
   `062` empty-attention PPM ink bound updated for the always-present modeline
   dir link; `102`, `245`, `262`, `264`, `265`, `199-modeline-dir-link` baseline
   failure confirmed unchanged on main.
+
+## Context-menu ordering: mode-specific items lead (2026-12-30)
+
+- Owner rule: for context menus, items specific to the mode/surface of the
+  clicked buffer must come at the top of the menu.
+- `host_context_menu_open` now builds one leading mode-specific block from
+  `host_context_mode_items` (Dir `Edit`/`Open in Other Pane`/`Refresh`,
+  Markdown `Edit Source`/`Reload`/`Open Link`, Output `Rerun Command`,
+  Processes `Details`/`Refresh`, Code `Prompt`/`Interrupt`) plus the editable/
+  Code buffer `Run This Line`/`Run This Code` actions (treated as mode-scoped
+  commands for the clicked buffer). Only after that separator do generic
+  pane/link icons (`parent`/`bury`), `Cut`/`Copy`/`Paste` and `Spell Check
+  Word` appear. The invariant is documented in the code comment, README
+  context-menu section, and guarded by new
+  `host-wayland/tests/268-context-menu-mode-order.sh`; `266` asserts the Code
+  menu order and existing `184` item expectations/indexes are updated for the
+  new leading run block. No service/protocol/state semantics changed.

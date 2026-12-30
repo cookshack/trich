@@ -119,7 +119,7 @@ right-click-at 60 60
 context-menu click 5 5
 context-menu status
 right-click-at 60 60
-context-menu click 200 145
+context-menu click 200 200
 context-menu status
 context-menu cancel
 right-click-at 60 60
@@ -135,8 +135,8 @@ context-menu key End
 context-menu status
 context-menu cancel
 right-click-at 60 60
-context-menu hover 200 104
-context-menu click 200 126
+context-menu hover 200 155
+context-menu click 200 177
 context-menu status
 right-click-at 60 60
 axis vertical 1
@@ -184,8 +184,8 @@ point 0
 key C-space
 point 5
 right-click-at 60 60
-context-menu select 4
-context-menu activate 4
+context-menu select 7
+context-menu activate 7
 context-menu status
 right-click-at 60 60
 context-menu status
@@ -200,13 +200,13 @@ key C-space
 point 5
 right-click-at 60 60
 context-menu status
-context-menu select 3
-context-menu activate 3
+context-menu select 6
+context-menu activate 6
 context-menu status
 right-click-at 60 60
 context-menu status
-context-menu select 5
-context-menu activate 5
+context-menu select 8
+context-menu activate 8
 context-menu status
 SCRIPT
 
@@ -215,8 +215,8 @@ cm_case run --width 800 --height 400 --theme dark <<'SCRIPT'
 open-file a.txt 1 1
 right-click-at 60 41
 context-menu status
-context-menu select 9
-context-menu activate 9
+context-menu select 0
+context-menu activate 0
 shell-wait 5000
 context-menu status
 right-click-at 100 81
@@ -225,15 +225,15 @@ context-menu cancel
 open-file a.txt 1 1
 right-click-at 100 85
 context-menu status
-context-menu select 11
-context-menu activate 11
+context-menu select 2
+context-menu activate 2
 shell-wait 5000
 context-menu status
 open-file a.txt 1 1
 right-click-at 100 124
 context-menu status
-context-menu select 11
-context-menu activate 11
+context-menu select 2
+context-menu activate 2
 shell-wait 5000
 context-menu status
 SCRIPT
@@ -242,20 +242,20 @@ SCRIPT
 cm_case otherpane --width 800 --height 400 --theme dark <<'SCRIPT'
 open-file a.txt 1 1
 right-click-at 60 41
-context-menu select 10
-context-menu activate 10
+context-menu select 1
+context-menu activate 1
 context-menu status
 right-click-at 60 41
-context-menu select 10
-context-menu activate 10
+context-menu select 1
+context-menu activate 1
 context-menu status
 SCRIPT
 
 cm_case otherpane-code --width 800 --height 400 --theme dark <<'SCRIPT'
 open-file a.txt 1 1
 right-click-at 100 85
-context-menu select 12
-context-menu activate 12
+context-menu select 3
+context-menu activate 3
 context-menu status
 SCRIPT
 
@@ -265,13 +265,13 @@ open-file c.txt 1 1
 point 0
 right-click-at 60 41
 context-menu status
-context-menu select 7
-context-menu activate 7
+context-menu select 10
+context-menu activate 10
 context-menu status
 right-click-at 60 61
 context-menu status
-context-menu select 7
-context-menu activate 7
+context-menu select 10
+context-menu activate 10
 context-menu status
 SCRIPT
 
@@ -281,8 +281,8 @@ open-file b.txt 1 1 split vertical
 point 0
 right-click-at 60 41
 context-menu status
-context-menu select 7
-context-menu activate 7
+context-menu select 10
+context-menu activate 10
 context-menu status
 SCRIPT
 
@@ -295,8 +295,8 @@ point 5
 open-file b.txt 1 1 split vertical
 right-click-at 60 60
 context-menu status
-context-menu select 4
-context-menu activate 4
+context-menu select 7
+context-menu activate 7
 context-menu status
 SCRIPT
 
@@ -304,6 +304,8 @@ cm_case parent --width 800 --height 400 --theme dark <<'SCRIPT'
 open-file a.txt 1 1
 open-file b.txt 1 1 split vertical
 right-click-at 60 60
+key Down
+key Down
 key Down
 context-menu status
 key Enter
@@ -313,8 +315,8 @@ cm_case bury --width 800 --height 400 --theme dark <<'SCRIPT'
 open-file a.txt 1 1
 open-file b.txt 1 1 split vertical
 right-click-at 60 60
-context-menu select 1
-context-menu activate 1
+context-menu select 4
+context-menu activate 4
 SCRIPT
 
 # G. Surface mode items: Dir and Output (Output checked in `run`).
@@ -350,7 +352,7 @@ context-menu key Home
 context-menu status
 context-menu key Escape
 right-click-at 60 60
-context-menu click 200 80
+context-menu click 200 125
 context-menu status
 context-menu cancel
 right-click-at 60 60
@@ -370,8 +372,8 @@ SCRIPT
 cm_case cursor --width 800 --height 400 --theme dark <<'SCRIPT'
 open-file a.txt 1 1
 right-click-at 60 60
-cursor-probe 200 204
-cursor-probe 200 126
+cursor-probe 200 74
+cursor-probe 200 177
 cursor-probe 5 5
 context-menu cancel
 SCRIPT
@@ -410,9 +412,9 @@ key C-space
 point 5
 right-click-at 60 60
 context-menu status
-cursor-probe 200 126
-context-menu hover 200 126
-context-menu click 200 126
+cursor-probe 200 175
+context-menu hover 200 175
+context-menu click 200 175
 context-menu status
 SCRIPT
 CM_WD="wayland-test"
@@ -434,7 +436,7 @@ point 0
 key C-space
 point 5
 right-click-at 100 104
-context-menu select 4
+context-menu select 9
 SCRIPT
 done
 
@@ -445,7 +447,7 @@ point 0
 key C-space
 point 5
 right-click-at 100 104
-context-menu select 4
+context-menu select 9
 context-menu hover 200 295
 context-menu next
 context-menu cancel
@@ -460,7 +462,7 @@ point 0
 key C-space
 point 5
 right-click-at 100 104
-context-menu select 4
+context-menu select 9
 context-menu hover 200 295
 context-menu next
 context-menu cancel
@@ -770,18 +772,18 @@ function noControls(lines, desc) {
   eqField(o.kv, 'readonly_role', 0, 'basic open readonly_role')
   eqField(o.kv, 'theme', 'dark', 'basic open theme')
   const expectItems = [
-    [ 0, 'icon-parent', '⋀', 'parent', '', 1 ],
-    [ 1, 'icon-bury', '⟱', 'bury', '', 1 ],
+    [ 0, 'item', 'Run This Line In Shell', 'run this line', '', 1 ],
+    [ 1, 'item', 'Run This Line In Other Pane',
+      'run this line in other pane', '', 1 ],
     [ 2, 'separator', '', '', '', 0 ],
-    [ 3, 'item', 'Cut', 'cut', 'C-w', 1 ],
-    [ 4, 'item', 'Copy', 'copy', 'A-w', 1 ],
-    [ 5, 'item', 'Paste', 'paste', 'C-y', 0 ],
-    [ 6, 'separator', '', '', '', 0 ],
-    [ 7, 'item', 'Spell Check Word', 'spell check word at click', '', 1 ],
-    [ 8, 'separator', '', '', '', 0 ],
-    [ 9, 'item', 'Run This Line In Shell', 'run this line', '', 1 ],
-    [ 10, 'item', 'Run This Line In Other Pane',
-      'run this line in other pane', '', 1 ]
+    [ 3, 'icon-parent', '⋀', 'parent', '', 1 ],
+    [ 4, 'icon-bury', '⟱', 'bury', '', 1 ],
+    [ 5, 'separator', '', '', '', 0 ],
+    [ 6, 'item', 'Cut', 'cut', 'C-w', 1 ],
+    [ 7, 'item', 'Copy', 'copy', 'A-w', 1 ],
+    [ 8, 'item', 'Paste', 'paste', 'C-y', 0 ],
+    [ 9, 'separator', '', '', '', 0 ],
+    [ 10, 'item', 'Spell Check Word', 'spell check word at click', '', 1 ]
   ]
   if (o.items.length !== expectItems.length)
     fail('basic open item count ' + o.items.length)
@@ -811,9 +813,9 @@ function noControls(lines, desc) {
   eqField(statuses[0], 'y', 60, 'basic status y')
   eqField(statuses[0], 'w', 286, 'basic status w')
   eqField(statuses[0], 'h', 181, 'basic status h')
-  if (!statuses.some(s => s.active === '1' && s.hover === '5' &&
+  if (!statuses.some(s => s.active === '1' && s.hover === '8' &&
                            s.selected === '-1'))
-    fail('basic disabled click status hover=5 selected=-1 missing')
+    fail('basic disabled click status hover=8 selected=-1 missing')
   if (!statuses.some(s => s.active === '1' && s.selected === '10'))
     fail('basic keyboard navigation selected=10 missing')
   if (statuses[statuses.length - 1].active !== '0')
@@ -839,11 +841,11 @@ function noControls(lines, desc) {
       fail('basic keyboard select missing item ' + want + ': ' + selItems)
   if (selItems.includes(5))
     fail('basic keyboard selected disabled item: ' + selItems)
-  const hov = one(lines, /^info host_context_menu event=hover item=3 name="Cut" cmd="cut" key="C-w" enabled=1 source=script$/,
+  const hov = one(lines, /^info host_context_menu event=hover item=6 name="Cut" cmd="cut" key="C-w" enabled=1 source=script$/,
                   'basic hover Cut')
-  const dis = one(lines, /^info host_context_menu event=disabled pane=pane-0 view=view-1 surface=editable item=5 name="Paste" cmd="paste" enabled=0 ok=0 result=disabled no_mutation=1 source=script$/,
+  const dis = one(lines, /^info host_context_menu event=disabled pane=pane-0 view=view-1 surface=editable item=8 name="Paste" cmd="paste" enabled=0 ok=0 result=disabled no_mutation=1 source=script$/,
                   'basic disabled Paste')
-  const act = one(lines, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=4 name="Copy" cmd="copy" enabled=1 ok=1 result=ok focus_changed=0 source=script no_mutation=0$/,
+  const act = one(lines, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=7 name="Copy" cmd="copy" enabled=1 ok=1 result=ok focus_changed=0 source=script no_mutation=0$/,
                   'basic pointer Copy action')
   one(lines, /^info clipboard action=copy source=command ok=1 bytes=5$/, 'basic copy clipboard')
   one(lines, /^info service_clipboard id=\S+ action=copy bytes=5$/, 'basic copy service clipboard')
@@ -895,8 +897,8 @@ function noControls(lines, desc) {
   one(lines, /^info pointer_right phase=release button=273 source=script /,
       'rawkey right release')
   one(lines, /^key source=wayland .*token=C-n /, 'rawkey Down event')
-  one(lines, /^info host_context_menu event=select item=0 name="⋀" cmd="parent" key="" enabled=1 source=key$/,
-      'rawkey Down selects parent')
+  one(lines, /^info host_context_menu event=select item=0 name="Run This Line In Shell" cmd="run this line" key="" enabled=1 source=key$/,
+      'rawkey Down selects first mode item')
   one(lines, /^key source=wayland .*token=Escape /, 'rawkey Escape event')
   one(lines, /^info host_context_menu event=cancel reason=escape source=key /,
       'rawkey Escape cancels')
@@ -942,10 +944,10 @@ function noControls(lines, desc) {
   eqField(opens[0].kv, 'clipboard', 0, 'matrix open clipboard')
   const byIdx = {}
   for (const it of opens[0].items) byIdx[it.index] = it
-  for (const idx of [ 3, 4, 5 ])
+  for (const idx of [ 6, 7, 8 ])
     eqField(byIdx[String(idx)], 'enabled', 0, 'matrix item ' + idx + ' disabled')
-  eqField(byIdx['7'], 'enabled', 1, 'matrix Spell Check Word enabled')
-  for (const idx of [ 9, 10 ])
+  eqField(byIdx['10'], 'enabled', 1, 'matrix Spell Check Word enabled')
+  for (const idx of [ 0, 1 ])
     eqField(byIdx[String(idx)], 'enabled', 1, 'matrix item ' + idx + ' enabled')
   one(lines, /^info host_context_menu event=cancel reason=script source=script .* no_mutation=1$/,
       'matrix cancel')
@@ -964,12 +966,12 @@ function noControls(lines, desc) {
   const lines = readLines('copy')
   const opens = openBlocks(lines)
   eqField(opens[0].kv, 'selection', 1, 'copy initial selection')
-  one(lines, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=4 name="Copy" cmd="copy" enabled=1 ok=1 result=ok focus_changed=0 source=script no_mutation=0$/,
+  one(lines, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=7 name="Copy" cmd="copy" enabled=1 ok=1 result=ok focus_changed=0 source=script no_mutation=0$/,
       'copy action')
   one(lines, /^info clipboard action=copy source=command ok=1 bytes=5$/, 'copy clipboard')
   one(lines, /^info service_clipboard id=\S+ action=copy bytes=5$/, 'copy service clipboard')
   const steps = parseSteps(lines)
-  const actStep = stepValues(steps).find(s => s.command === 'context-menu activate 4')
+  const actStep = stepValues(steps).find(s => s.command === 'context-menu activate 7')
   if (!actStep || actStep.point_offset !== 5 || actStep.seq !== 6)
     fail('copy point not preserved')
   for (const s of stepValues(steps)) {
@@ -980,9 +982,9 @@ function noControls(lines, desc) {
   eqField(opens[1].kv, 'clipboard', 1, 'copy post clipboard available')
   const byIdx = {}
   for (const it of opens[1].items) byIdx[it.index] = it
-  eqField(byIdx['3'], 'enabled', 0, 'copy post Cut disabled')
-  eqField(byIdx['4'], 'enabled', 0, 'copy post Copy disabled')
-  eqField(byIdx['5'], 'enabled', 1, 'copy post Paste enabled')
+  eqField(byIdx['6'], 'enabled', 0, 'copy post Cut disabled')
+  eqField(byIdx['7'], 'enabled', 0, 'copy post Copy disabled')
+  eqField(byIdx['8'], 'enabled', 1, 'copy post Paste enabled')
 }
 
 // ---------- cutpaste ----------
@@ -993,10 +995,10 @@ function noControls(lines, desc) {
   eqField(opens[0].kv, 'clipboard', 0, 'cutpaste open clipboard')
   const by0 = {}
   for (const it of opens[0].items) by0[it.index] = it
-  eqField(by0['3'], 'enabled', 1, 'cutpaste Cut enabled')
-  eqField(by0['4'], 'enabled', 1, 'cutpaste Copy enabled')
-  eqField(by0['5'], 'enabled', 0, 'cutpaste Paste disabled')
-  one(lines, /^info host_context_menu event=action .* item=3 name="Cut" cmd="cut" enabled=1 ok=1 result=ok /,
+  eqField(by0['6'], 'enabled', 1, 'cutpaste Cut enabled')
+  eqField(by0['7'], 'enabled', 1, 'cutpaste Copy enabled')
+  eqField(by0['8'], 'enabled', 0, 'cutpaste Paste disabled')
+  one(lines, /^info host_context_menu event=action .* item=6 name="Cut" cmd="cut" enabled=1 ok=1 result=ok /,
       'cutpaste cut action')
   one(lines, /^info clipboard action=cut source=command ok=1 bytes=5$/,
       'cutpaste cut clipboard')
@@ -1005,7 +1007,7 @@ function noControls(lines, desc) {
   const texts = lines.filter(l => l.startsWith('info service_text='))
   if (!texts.some(l => l.includes('service_text="f LINE_OK')))
     fail('cutpaste cut did not remove selected prefix')
-  one(lines, /^info host_context_menu event=action .* item=5 name="Paste" cmd="paste" enabled=1 ok=1 result=ok /,
+  one(lines, /^info host_context_menu event=action .* item=8 name="Paste" cmd="paste" enabled=1 ok=1 result=ok /,
       'cutpaste paste action')
   one(lines, /^info clipboard action=paste source=command\/kill-ring ok=1$/,
       'cutpaste paste clipboard')
@@ -1015,14 +1017,14 @@ function noControls(lines, desc) {
   eqField(opens[1].kv, 'clipboard', 1, 'cutpaste post clipboard')
   const by1 = {}
   for (const it of opens[1].items) by1[it.index] = it
-  eqField(by1['3'], 'enabled', 0, 'cutpaste post Cut disabled')
-  eqField(by1['4'], 'enabled', 0, 'cutpaste post Copy disabled')
-  eqField(by1['5'], 'enabled', 1, 'cutpaste post Paste enabled')
+  eqField(by1['6'], 'enabled', 0, 'cutpaste post Cut disabled')
+  eqField(by1['7'], 'enabled', 0, 'cutpaste post Copy disabled')
+  eqField(by1['8'], 'enabled', 1, 'cutpaste post Paste enabled')
   const steps = parseSteps(lines)
-  const cutStep = stepValues(steps).find(s => s.command === 'context-menu activate 3')
+  const cutStep = stepValues(steps).find(s => s.command === 'context-menu activate 6')
   if (!cutStep || cutStep.point_offset !== 0)
     fail('cutpaste post-cut point should be 0')
-  const pasteStep = stepValues(steps).find(s => s.command === 'context-menu activate 5')
+  const pasteStep = stepValues(steps).find(s => s.command === 'context-menu activate 8')
   if (!pasteStep || pasteStep.point_offset !== 5)
     fail('cutpaste post-paste point should be 5')
   const disk = fs.readFileSync(path.join(dir, 'cutpaste', 'work', 'a.txt'), 'utf8')
@@ -1037,7 +1039,7 @@ function noControls(lines, desc) {
   // Plain line menu.
   eqField(opens[0].kv, 'code_at_click', 0, 'run plain code_at_click')
   eqField(opens[0].kv, 'items', 11, 'run plain items')
-  one(lines, /^info host_context_menu event=action .* item=9 name="Run This Line In Shell" cmd="run this line" enabled=1 ok=1 result=ok /,
+  one(lines, /^info host_context_menu event=action .* item=0 name="Run This Line In Shell" cmd="run this line" enabled=1 ok=1 result=ok /,
       'run line action')
   one(lines, /^info window_request .* op=shell-run .*"surface":"shell","action":"run","command_source":"line","view":"view-1","line":0/,
       'run line request')
@@ -1068,13 +1070,13 @@ function noControls(lines, desc) {
   eqField(inlineOpen.kv, 'items', 13, 'run inline items')
   const inBy = {}
   for (const it of inlineOpen.items) inBy[it.index] = it
-  eqField(inBy['11'], 'name', 'Run This Code In Shell', 'run inline item11 name')
-  eqField(inBy['11'], 'cmd', 'run this code in shell', 'run inline item11 cmd')
-  eqField(inBy['11'], 'enabled', 1, 'run inline item11 enabled')
-  eqField(inBy['12'], 'name', 'Run This Code In Other Pane', 'run inline item12 name')
-  eqField(inBy['12'], 'cmd', 'run this code in other pane', 'run inline item12 cmd')
-  eqField(inBy['12'], 'enabled', 1, 'run inline item12 enabled')
-  one(lines, /^info host_context_menu event=action .* item=11 name="Run This Code In Shell" cmd="run this code in shell" enabled=1 ok=1 result=ok /,
+  eqField(inBy['2'], 'name', 'Run This Code In Shell', 'run inline item2 name')
+  eqField(inBy['2'], 'cmd', 'run this code in shell', 'run inline item2 cmd')
+  eqField(inBy['2'], 'enabled', 1, 'run inline item2 enabled')
+  eqField(inBy['3'], 'name', 'Run This Code In Other Pane', 'run inline item3 name')
+  eqField(inBy['3'], 'cmd', 'run this code in other pane', 'run inline item3 cmd')
+  eqField(inBy['3'], 'enabled', 1, 'run inline item3 enabled')
+  one(lines, /^info host_context_menu event=action .* item=2 name="Run This Code In Shell" cmd="run this code in shell" enabled=1 ok=1 result=ok /,
       'run inline code action')
   one(lines, /^info window_request .* op=shell-run .*"command_source":"code","view":"view-1","line":2,"col":5/,
       'run inline code request')
@@ -1126,7 +1128,7 @@ function noControls(lines, desc) {
   const acts = parsed(lines, 'info host_context_menu event=action ')
   if (acts.length !== 2) fail('otherpane action count ' + acts.length)
   for (const a of acts) {
-    eqField(a, 'item', 10, 'otherpane action item')
+    eqField(a, 'item', 1, 'otherpane action item')
     eqField(a, 'cmd', 'run this line in other pane', 'otherpane action cmd')
     eqField(a, 'ok', 1, 'otherpane action ok')
     eqField(a, 'focus_changed', 0, 'otherpane action focus_changed')
@@ -1157,7 +1159,7 @@ function noControls(lines, desc) {
   const runReqIdx = reqs.findIndex(l => l.includes('op=shell-run '))
   if (splitReqIdx < 0 || runReqIdx < 0 || splitReqIdx > runReqIdx)
     fail('otherpane split did not precede shell-run')
-  if (steps[8].command !== 'context-menu activate 10' ||
+  if (steps[8].command !== 'context-menu activate 1' ||
       steps[8].active_kind !== 'editable' ||
       steps[8].active_title !== 'a.txt' || steps[8].active_pane !== 'pane-0' ||
       steps[8].panes !== 2)
@@ -1173,7 +1175,7 @@ function noControls(lines, desc) {
   const cOpen = openBlocks(cLines)
   eqField(cOpen[0].kv, 'code_at_click', 1, 'otherpane-code code_at_click')
   eqField(cOpen[0].kv, 'items', 13, 'otherpane-code items')
-  one(cLines, /^info host_context_menu event=action .* item=12 name="Run This Code In Other Pane" cmd="run this code in other pane" enabled=1 ok=1 result=ok /,
+  one(cLines, /^info host_context_menu event=action .* item=3 name="Run This Code In Other Pane" cmd="run this code in other pane" enabled=1 ok=1 result=ok /,
       'otherpane-code action')
   one(cLines, /^info window_request .* op=pane .*"action":"split","orientation":"horizontal"/,
       'otherpane-code split request')
@@ -1211,7 +1213,7 @@ function noControls(lines, desc) {
   const sacts = parsed(sl, 'info host_context_menu event=action ')
   if (sacts.length !== 2) fail('spell action count ' + sacts.length)
   for (const a of sacts) {
-    eqField(a, 'item', 7, 'spell action item')
+    eqField(a, 'item', 10, 'spell action item')
     eqField(a, 'cmd', 'spell check word at click', 'spell action cmd')
     eqField(a, 'ok', 1, 'spell action ok')
   }
@@ -1236,7 +1238,7 @@ function noControls(lines, desc) {
       'spell-split focus clicked pane')
   one(ssl, /^info spell_check mode=click surface=editable context=service result=ok status=ok word_len=5 suggestions=0 alternatives=0 truncated=0 reason=- line=0 col=1 no_raw_word=1 source=context$/,
       'spell-split clicked-pane word')
-  one(ssl, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=7 name="Spell Check Word" cmd="spell check word at click" enabled=1 ok=1 result=ok focus_changed=1 source=script no_mutation=0$/,
+  one(ssl, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=10 name="Spell Check Word" cmd="spell check word at click" enabled=1 ok=1 result=ok focus_changed=1 source=script no_mutation=0$/,
       'spell-split action')
   const sss = parseSteps(ssl)
   const sLast = sss[sss.length - 1]
@@ -1262,13 +1264,13 @@ function noControls(lines, desc) {
       'split-copy clipboard from clicked pane')
   one(sl, /^info clipboard action=copy source=command ok=1 bytes=5$/,
       'split-copy clipboard action')
-  one(sl, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=4 name="Copy" cmd="copy" enabled=1 ok=1 result=ok focus_changed=1 source=script no_mutation=0$/,
+  one(sl, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=7 name="Copy" cmd="copy" enabled=1 ok=1 result=ok focus_changed=1 source=script no_mutation=0$/,
       'split-copy action')
   const ss = parseSteps(sl)
   const sStatus = stepValues(ss).find(s => s.command === 'context-menu status')
   if (!sStatus || sStatus.focus !== 'view-2' || sStatus.active_pane !== 'pane-1')
     fail('split-copy status should still show focused pane-1')
-  const sAct = stepValues(ss).find(s => s.command === 'context-menu activate 4')
+  const sAct = stepValues(ss).find(s => s.command === 'context-menu activate 7')
   if (!sAct || sAct.focus !== 'view-1' || sAct.active_pane !== 'pane-0' ||
       sAct.active_title !== 'a.txt' || sAct.point_offset !== 5)
     fail('split-copy activate did not target clicked pane')
@@ -1277,11 +1279,11 @@ function noControls(lines, desc) {
   const po = openBlocks(pl)[0]
   eqField(po.kv, 'pane', 'pane-0', 'parent pane')
   eqField(po.kv, 'focused', 0, 'parent focused')
-  one(pl, /^info host_context_menu event=select item=0 name="⋀" cmd="parent" key="" enabled=1 source=key$/,
+  one(pl, /^info host_context_menu event=select item=3 name="⋀" cmd="parent" key="" enabled=1 source=key$/,
       'parent keyboard select')
   one(pl, /^info host_context_menu event=focus pane=pane-0 source=key$/,
       'parent focus target source key')
-  one(pl, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=0 name="⋀" cmd="parent" enabled=1 ok=1 result=ok focus_changed=1 source=key no_mutation=0$/,
+  one(pl, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=3 name="⋀" cmd="parent" enabled=1 ok=1 result=ok focus_changed=1 source=key no_mutation=0$/,
       'parent action')
   one(pl, /^info window_request .* op=open-dir .*"path":".*\/work".*"replace":true,"reveal":".*\/work\/a.txt"/,
       'parent open-dir request')
@@ -1300,7 +1302,7 @@ function noControls(lines, desc) {
   one(bl, /^info window_request .* op=bury /, 'bury request')
   one(bl, /^info host_bury action=bury source=command ok=1 result=ok reason= buried=view-1 focus=view-2 /,
       'bury host log')
-  one(bl, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=1 name="⟱" cmd="bury" enabled=1 ok=1 result=ok focus_changed=1 source=script no_mutation=0$/,
+  one(bl, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=4 name="⟱" cmd="bury" enabled=1 ok=1 result=ok focus_changed=1 source=script no_mutation=0$/,
       'bury action')
   const bs = parseSteps(bl)
   const bLast = bs[bs.length - 1]
@@ -1395,8 +1397,8 @@ function noControls(lines, desc) {
   const narrowBy = {}
   for (const it of no[0].items) narrowBy[it.index] = it
   eqField(narrowBy['10'], 'visible', 0, 'narrow bottom item initially clipped')
-  eqField(narrowBy['9'], 'visible', 1, 'narrow run line visible')
-  one(nl, /^info host_context_menu event=select item=10 name="Run This Line In Other Pane" cmd="run this line in other pane" key="" enabled=1 source=script$/,
+  eqField(narrowBy['7'], 'visible', 1, 'narrow Copy visible')
+  one(nl, /^info host_context_menu event=select item=10 name="Spell Check Word" cmd="spell check word at click" key="" enabled=1 source=script$/,
       'narrow bottom auto-scroll select')
   const ns = parsed(nl, 'info host_context_menu_status ')
   if (!ns.some(s => s.active === '1' && s.selected === '10' && s.scroll === '41' &&
@@ -1406,9 +1408,9 @@ function noControls(lines, desc) {
     fail('narrow Home scroll reset status missing')
   one(nl, /^info host_context_menu event=cancel reason=escape source=script .* no_mutation=1$/,
       'narrow Escape cancel')
-  one(nl, /^info host_context_menu event=disabled pane=pane-0 view=view-1 surface=editable item=4 name="Copy" cmd="copy" enabled=0 ok=0 result=disabled no_mutation=1 source=script$/,
+  one(nl, /^info host_context_menu event=disabled pane=pane-0 view=view-1 surface=editable item=7 name="Copy" cmd="copy" enabled=0 ok=0 result=disabled no_mutation=1 source=script$/,
       'narrow disabled pointer click')
-  one(nl, /^info host_context_menu_status active=1 pane=pane-0 view=view-1 surface=editable selected=-1 hover=4 items=11 scroll=0 max_scroll=41 /,
+  one(nl, /^info host_context_menu_status active=1 pane=pane-0 view=view-1 surface=editable selected=-1 hover=7 items=11 scroll=0 max_scroll=41 /,
       'narrow disabled keeps menu open')
   one(nl, /^info host_context_menu event=scroll pane=pane-0 view=view-1 scroll=2 max_scroll=41 source=pointer$/,
       'narrow wheel axis scroll')
@@ -1440,7 +1442,7 @@ function noControls(lines, desc) {
   if (curs.length < 3) fail('cursor probes missing')
   eqField(curs[0], 'kind', 'pointer', 'cursor enabled item kind')
   eqField(curs[0], 'x', '200.00', 'cursor enabled x')
-  eqField(curs[0], 'y', '204.00', 'cursor enabled y')
+  eqField(curs[0], 'y', '74.00', 'cursor enabled y')
   eqField(curs[1], 'kind', 'default', 'cursor disabled item kind')
   eqField(curs[2], 'kind', 'default', 'cursor outside kind')
   one(cr, /^info host_context_menu event=cancel reason=script source=script .* no_mutation=1$/,
@@ -1469,17 +1471,17 @@ function noControls(lines, desc) {
     fail('scale2 menu width/height not scaled: ' + o.w + 'x' + o.h)
   if (int(o, 'x') + int(o, 'w') > 1600 || int(o, 'y') + int(o, 'h') > 800)
     fail('scale2 menu outside physical window')
-  one(lines, /^info host_cursor kind=pointer .* source=probe x=200\.00 y=126\.00$/,
+  one(lines, /^info host_cursor kind=pointer .* source=probe x=200\.00 y=175\.00$/,
       'scale2 cursor probe pointer')
-  one(lines, /^info host_context_menu event=hover item=4 name="Copy" cmd="copy" key="A-w" enabled=1 source=script$/,
+  one(lines, /^info host_context_menu event=hover item=7 name="Copy" cmd="copy" key="A-w" enabled=1 source=script$/,
       'scale2 hover Copy')
-  one(lines, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=4 name="Copy" cmd="copy" enabled=1 ok=1 result=ok focus_changed=0 source=script no_mutation=0$/,
+  one(lines, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=7 name="Copy" cmd="copy" enabled=1 ok=1 result=ok focus_changed=0 source=script no_mutation=0$/,
       'scale2 pointer action')
   one(lines, /^info clipboard action=copy source=command ok=1 bytes=5$/,
       'scale2 copy clipboard')
   const renders = parsed(lines, 'info host_context_menu event=render ')
   if (!renders.some(r => r.scale === '2' && r.theme === 'dark' &&
-                           r.hover === '4' && r.bg_rgb === '21,65,75' &&
+                           r.hover === '7' && r.bg_rgb === '21,65,75' &&
                            r.border_rgb === '38,139,210' &&
                            r.selected_rgb === '8,62,85'))
     fail('scale2 render palette/geometry log missing')
@@ -1526,7 +1528,7 @@ function noControls(lines, desc) {
     eqField(r, 'h', 227, name + ' render h')
     eqField(r, 'rows', 13, name + ' render rows')
     eqField(r, 'items', 13, name + ' render items')
-    eqField(r, 'selected', 4, name + ' render selected')
+    eqField(r, 'selected', 9, name + ' render selected')
     eqField(r, 'bg_rgb', palettes[theme][0], name + ' render bg')
     eqField(r, 'border_rgb', palettes[theme][1], name + ' render border')
     eqField(r, 'selected_rgb', palettes[theme][2], name + ' render selected rgb')
@@ -1546,12 +1548,12 @@ function noControls(lines, desc) {
     if (bgCount < 1000) fail(name + ' PPM bg pixels=' + bgCount)
     if (borderCount < 500) fail(name + ' PPM border pixels=' + borderCount)
     if (selCount < 500) fail(name + ' PPM selected pixels=' + selCount)
-    // Selected row is item index 4 from its open item rect.
-    const item4 = o.items.find(it => Number(it.index) === 4)
-    if (!item4) fail(name + ' item4 missing')
-    const itemSel = countColor(im, sel, int(item4, 'x'), int(item4, 'y'),
-                               int(item4, 'x') + int(item4, 'w'),
-                               int(item4, 'y') + int(item4, 'h'))
+    // Selected row is item index 9 (Copy) from its open item rect.
+    const itemSelRow = o.items.find(it => Number(it.index) === 9)
+    if (!itemSelRow) fail(name + ' item9 missing')
+    const itemSel = countColor(im, sel, int(itemSelRow, 'x'), int(itemSelRow, 'y'),
+                               int(itemSelRow, 'x') + int(itemSelRow, 'w'),
+                               int(itemSelRow, 'y') + int(itemSelRow, 'h'))
     if (itemSel < 500) fail(name + ' Copy row selected fill pixels=' + itemSel)
     ppmHashes[theme] = im.data.toString('base64').slice(0, 64) + ':' + im.data.length
   }
@@ -1575,12 +1577,12 @@ function noControls(lines, desc) {
       if (!renders.some(r => r.clip === 'full'))
         fail('parity-full had no full menu render')
     }
-    if (!renders.some(r => r.selected === '4' && r.bg_rgb === '21,65,75'))
+    if (!renders.some(r => r.selected === '9' && r.bg_rgb === '21,65,75'))
       fail(name + ' selected render missing')
-    if (!renders.some(r => r.hover === '11'))
+    if (!renders.some(r => r.hover === '10'))
       fail(name + ' hover render missing')
-    if (!renders.some(r => r.selected === '7'))
-      fail(name + ' next keyboard selected=7 render missing')
+    if (!renders.some(r => r.selected === '12'))
+      fail(name + ' next keyboard selected=12 render missing')
     const cancels = parsed(lines, 'info host_context_menu event=cancel ')
     if (!cancels.some(c => c.reason === 'script' && c.source === 'script'))
       fail(name + ' script cancel missing')
