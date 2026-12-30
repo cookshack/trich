@@ -18277,6 +18277,21 @@ static void draw_execute_overlay(Host *h, ShmBuffer *b) {
   if (x1 <= x0 || y1 <= y0)
     return;
   buf_fill_color(b, x0, y0, x1, y1, pal->overlay_bg);
+  {
+    /* The typed needle row is a prompt-style input field: same fill as the
+     * prompt panel/code-new input fields and a prompt_border divider under
+     * it, so it reads as a prompt rather than the first result row. */
+    int input_y1 = y0 + row_h;
+    HostColor input_fill = host_prompt_panel_input_fill(pal);
+
+    if (input_y1 > y1)
+      input_y1 = y1;
+    if (input_y1 > y0)
+      buf_fill_color(b, x0, y0, x1, input_y1, input_fill);
+    if (input_y1 <= y1 - s && input_y1 - s >= y0 && x1 - s > x0 + s)
+      buf_fill_color(b, x0 + s, input_y1 - s, x1 - s, input_y1,
+                     pal->prompt_border);
+  }
   buf_fill_color(b, x0, y0, x1, y0 + s, pal->overlay_border);
   buf_fill_color(b, x0, y0, x0 + s, y1, pal->overlay_border);
   buf_fill_color(b, x1 - s, y0, x1, y1, pal->overlay_border);

@@ -2791,8 +2791,11 @@ Execute overlay behaviour and matching (Electron `js/exec.mjs` oracle):
   pane's rows and columns. With no service pane (core mode / legacy local) it
   uses the window content area. The pane-local area mimics Electron Bred's
   execute buffer: the needle line (typed needle words overlaid on the first
-  result, or the plain needle when nothing matches) followed by the filtered
-  command names in list order, with the current row marked by selection fill
+  result, or the plain needle when nothing matches) is drawn as a prompt-style
+  input field using the same prompt input fill as prompt panels/code-new
+  (`host_prompt_panel_input_fill`) with a `prompt_border` divider under it,
+  followed by the filtered command names in list order on the overlay fill,
+  with the current row marked by selection fill
   only (no ordinal, key bracket, or description clutter) in both service and
   core modes; the focused pane modeline shows the overlay identity
   (`Execute`, or `Describe Command` for describe-command) with no underlying

@@ -710,7 +710,7 @@ for (const theme of [ 'dark', 'light' ]) {
     [ p.selected, 100 ], [ p.blue, 100 ], [ p.divider, 50 ],
   ], 'Dir selected row/split focus/divider')
   checkModern('s-dirpane-' + theme, theme, [
-    [ p.overlay, 5000 ], [ p.blue, 100 ],
+    [ p.overlay, 5000 ], [ p.prompt, 500 ], [ p.blue, 100 ],
   ], 'execute overlay')
   checkModern('s-dirpane-' + theme, theme, [
     [ p.prompt, 1000 ], [ p.blue, 100 ],
