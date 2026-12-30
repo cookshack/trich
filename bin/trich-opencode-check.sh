@@ -478,7 +478,12 @@ async function main() {
 
     if (!rec)
       fail('Error: No such object: ' + name)
-    if (format.includes('.State.Status'))
+    if (format == '{{json .}}')
+      process.stdout.write(JSON.stringify({
+        State: { Status: rec.status, Pid: rec.pid },
+        Config: { Labels: rec.labels || {} },
+      }) + '\n')
+    else if (format.includes('.State.Status'))
       process.stdout.write(rec.status + '\n')
     else if (format.includes('.State.Pid'))
       process.stdout.write(String(rec.pid) + '\n')

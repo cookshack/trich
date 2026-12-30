@@ -1418,46 +1418,51 @@ function runtimeTail(r, limit = 500) {
 }
 
 function inspectContainer(rt, name) {
-  const statusRes = runRuntime(rt.path,
-    [ 'inspect', '--format={{.State.Status}}', name ], { timeoutMs: 5000 })
+  const res = runRuntime(rt.path,
+    [ 'inspect', '--format={{json .}}', name ], { timeoutMs: 5000 })
 
-  if (statusRes.error != null)
-    throw new CliError('container inspect failed: ' + redact(statusRes.error), 1)
-  if (statusRes.status != 0)
+  if (res.error != null)
+    throw new CliError('container inspect failed: ' + redact(res.error), 1)
+  if (res.status != 0)
     return { exists: false, running: false, status: '', labelsKnown: false, labels: {}, pid: null }
-  const status = statusRes.stdout.trim()
-  const labelsRes = runRuntime(rt.path,
-    [ 'inspect', '--format={{json .Config.Labels}}', name ], { timeoutMs: 5000 })
+  let parsed = null
+
+  try {
+    const obj = JSON.parse(res.stdout.trim())
+
+    parsed = Array.isArray(obj) ? (obj.length === 1 ? obj[ 0 ] : null) : obj
+  }
+  catch {
+    parsed = null
+  }
+  if (parsed == null || typeof parsed != 'object' || Array.isArray(parsed))
+    return { exists: true, running: false, status: '', labelsKnown: false, labels: {}, pid: null }
+  const state = parsed.State != null && typeof parsed.State == 'object' ? parsed.State : null
+  const config = parsed.Config != null && typeof parsed.Config == 'object' ? parsed.Config : null
+  const status = state != null && typeof state.Status == 'string' ? state.Status.trim() : ''
+  const rawLabels = config != null ? config.Labels : undefined
   let labels = {}
   let labelsKnown = false
 
-  if (labelsRes.status == 0) {
-    const raw = labelsRes.stdout.trim()
-
-    try {
-      const parsed = raw.length ? JSON.parse(raw) : {}
-
-      if (parsed == null) {
-        labels = {}
-        labelsKnown = true
-      }
-      else if (typeof parsed == 'object' && Array.isArray(parsed) == false) {
-        labels = {}
-        for (const k of Object.keys(parsed))
-          labels[ k ] = parsed[ k ] == null ? '' : String(parsed[ k ])
-        labelsKnown = true
-      }
-    }
-    catch {
-      labelsKnown = false
-    }
+  if (rawLabels === null || rawLabels === undefined) {
+    labels = {}
+    labelsKnown = true
+  }
+  else if (typeof rawLabels == 'object' && Array.isArray(rawLabels) == false) {
+    for (const k of Object.keys(rawLabels))
+      labels[ k ] = rawLabels[ k ] == null ? '' : String(rawLabels[ k ])
+    labelsKnown = true
   }
   let pid = null
-  const pidRes = runRuntime(rt.path,
-    [ 'inspect', '--format={{.State.Pid}}', name ], { timeoutMs: 5000 })
+  const rawPid = state != null ? state.Pid : null
+  let pidText = null
 
-  if (pidRes.status == 0 && /^[0-9]+$/.test(pidRes.stdout.trim())) {
-    const n = Number(pidRes.stdout.trim())
+  if (typeof rawPid == 'number')
+    pidText = String(rawPid)
+  else if (typeof rawPid == 'string')
+    pidText = rawPid.trim()
+  if (pidText != null && /^[0-9]+$/.test(pidText)) {
+    const n = Number(pidText)
 
     if (Number.isSafeInteger(n) && n > 0)
       pid = n
