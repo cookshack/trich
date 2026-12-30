@@ -21,7 +21,7 @@ import (
 const (
 	symbolIndexProviderVersion   = "trich-index-1"
 	symbolIndexSchema            = "trich-symbol-cache"
-	symbolIndexCacheVersion      = 1
+	symbolIndexCacheVersion      = 2
 	symbolIndexMaxFiles          = 10000
 	symbolIndexMaxSymbols        = 250000
 	symbolIndexMaxScanBytes      = 64 << 20
@@ -827,6 +827,7 @@ func (idx *symbolIndex) syncDiskLocked(ctx *symbolQueryCtx) error {
 	var bytesScanned int64
 	truncated := false
 	skipped := map[string]int64{}
+	persistDirty := map[string]bool{}
 	stopWalk := false
 	processedSupported := map[string]bool{}
 	for _, root := range roots {
@@ -916,6 +917,7 @@ func (idx *symbolIndex) syncDiskLocked(ctx *symbolQueryCtx) error {
 			size, mtime := info.Size(), info.ModTime().UnixNano()
 			var ent *indexFile
 			needRead := true
+			keyNeedsPersist := false
 			pv := indexParserVersionForLanguage(lang)
 			if ex != nil && ex.Language == lang && ex.ParserVersion == pv && ex.Size == size && ex.MtimeNs == mtime {
 				ent = ex
@@ -947,12 +949,14 @@ func (idx *symbolIndex) syncDiskLocked(ctx *symbolQueryCtx) error {
 				if ex != nil && ex.Language == lang && ex.ParserVersion == pv && ex.ContentHash == hash {
 					ent = cloneIndexFileMeta(ex, size, mtime)
 					changed = true
+					keyNeedsPersist = true
 				} else if ce, ok := cacheEntries[key]; ok && ce != nil && ce.Language == lang && ce.ParserVersion == pv && ce.ContentHash == hash {
 					ent = cloneCacheEntry(ce, root, lang, relSlash)
 					ent.Size = size
 					ent.MtimeNs = mtime
 					changed = true
 					cacheUsed = true
+					keyNeedsPersist = true
 				} else {
 					res := parseSourceIndex(lang, string(data))
 					ent = &indexFile{
@@ -970,6 +974,7 @@ func (idx *symbolIndex) syncDiskLocked(ctx *symbolQueryCtx) error {
 					}
 					ent.canonAbs = filepath.Join(base, filepath.FromSlash(relSlash))
 					changed = true
+					keyNeedsPersist = true
 				}
 			}
 			if ent == nil {
@@ -987,6 +992,9 @@ func (idx *symbolIndex) syncDiskLocked(ctx *symbolQueryCtx) error {
 			if ex != ent {
 				changed = true
 			}
+			if keyNeedsPersist {
+				persistDirty[key] = true
+			}
 			newFiles[key] = ent
 			return nil
 		})
@@ -999,24 +1007,26 @@ func (idx *symbolIndex) syncDiskLocked(ctx *symbolQueryCtx) error {
 			skipped["walk_error"]++
 		}
 	}
-	// Prune deleted/missing disk entries.
-	if len(existing) > 0 {
-		for key := range existing {
+	// Only files whose cached data actually changed (or disappeared) need a
+	// cache write; materializing unchanged files from the warm cache must not
+	// rewrite the whole database.
+	for key := range existing {
+		if _, ok := newFiles[key]; !ok {
+			changed = true
+			persistDirty[key] = true
+		}
+	}
+	if !cacheLoaded {
+		for key := range cacheEntries {
 			if _, ok := newFiles[key]; !ok {
-				changed = true
-				break
+				persistDirty[key] = true
 			}
 		}
 	}
-	dirtyKeys := map[string]bool{}
-	for key, ent := range newFiles {
-		if existing[key] != ent {
-			dirtyKeys[key] = true
-		}
-	}
-	for key := range existing {
-		if _, ok := newFiles[key]; !ok {
-			dirtyKeys[key] = true
+	if rootsChanged {
+		persistDirty = map[string]bool{}
+		for key := range newFiles {
+			persistDirty[key] = true
 		}
 	}
 	idx.mu.Lock()
@@ -1024,21 +1034,18 @@ func (idx *symbolIndex) syncDiskLocked(ctx *symbolQueryCtx) error {
 	if changed || initial || rootsChanged {
 		if rootsChanged {
 			idx.cacheDirtyKeys = map[string]bool{}
-			for key := range newFiles {
-				dirtyKeys[key] = true
-			}
 		}
 		if idx.cacheDirtyKeys == nil {
 			idx.cacheDirtyKeys = map[string]bool{}
 		}
-		for key := range dirtyKeys {
+		for key := range persistDirty {
 			idx.cacheDirtyKeys[key] = true
 		}
 		idx.files = newFiles
 		idx.revision++
 		idx.built = true
 		idx.active = true
-		idx.cacheDirty = true
+		idx.cacheDirty = len(idx.cacheDirtyKeys) > 0
 	}
 	if idx.active {
 		idx.roots = append([]symbolRoot(nil), roots...)
@@ -1053,7 +1060,9 @@ func (idx *symbolIndex) syncDiskLocked(ctx *symbolQueryCtx) error {
 		idx.cacheWarm = true
 	}
 	needCache := (initial || rootsChanged) && !cacheUsed
-	writeCache := needCache || (changed && time.Since(idx.lastCacheAt) > 5*time.Second)
+	writeCache := needCache ||
+		(initial && len(persistDirty) > 0) ||
+		(len(persistDirty) > 0 && time.Since(idx.lastCacheAt) > 5*time.Second)
 	if writeCache {
 		idx.cacheDirty = true
 	}

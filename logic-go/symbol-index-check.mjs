@@ -652,17 +652,18 @@ async function main() {
       const { DatabaseSync } = await import('node:sqlite')
       const cacheDb = new DatabaseSync(cacheFile, { readOnly: true })
       const cacheMeta = Object.fromEntries(cacheDb.prepare('SELECT key, value FROM meta').all().map(r => [ r.key, r.value ]))
-      const cacheEntriesRows = cacheDb.prepare('SELECT entry FROM files').all().map(r => JSON.parse(r.entry))
+      const cacheEntriesRows = cacheDb.prepare('SELECT root_key, rel_path, path, content_sha256, payload FROM files').all()
       cacheDb.close()
 
-      check(cacheMeta.schema === 'trich-symbol-cache' && cacheMeta.version === '1' &&
+      check(cacheMeta.schema === 'trich-symbol-cache' && cacheMeta.version === '2' &&
             cacheMeta.provider_version && cacheEntriesRows.length > 0,
             'cache schema/version malformed')
       check(!cacheRaw.includes(root) && !cacheRaw.includes('SYMBOL_SECRET'), 'cache leaked absolute path/secret')
       for (const ent of cacheEntriesRows) {
         check(/^[0-9a-f]{16}$/.test(ent.root_key) && !ent.path.startsWith('/') &&
-              typeof ent.content_sha256 === 'string' && ent.content_sha256.length === 64,
-              'cache entry unsafe: ' + JSON.stringify(ent).slice(0, 120))
+              typeof ent.content_sha256 === 'string' && ent.content_sha256.length === 64 &&
+              ent.payload && ent.payload.byteLength > 0,
+              'cache entry unsafe: ' + JSON.stringify({ ...ent, payload: undefined }).slice(0, 120))
       }
       // Warm restart from cache: first query still fast/correct.
       const p2 = startService(root, perfWork, null, 'command', 'ctx-index-perf', [], { XDG_CACHE_HOME: perfCacheDir })
@@ -698,7 +699,7 @@ async function main() {
         const rebuiltMeta = Object.fromEntries(rebuiltDb.prepare('SELECT key, value FROM meta').all().map(r => [ r.key, r.value ]))
         const rebuiltCount = rebuiltDb.prepare('SELECT COUNT(*) AS n FROM files').get().n
         rebuiltDb.close()
-        check(rebuiltMeta.schema === 'trich-symbol-cache' && rebuiltMeta.version === '1' && rebuiltCount > 0,
+        check(rebuiltMeta.schema === 'trich-symbol-cache' && rebuiltMeta.version === '2' && rebuiltCount > 0,
               'corrupt cache rebuild schema malformed')
       }
       finally {

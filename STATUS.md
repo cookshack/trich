@@ -2,6 +2,21 @@
 
 Updated: 2026-12-20 (M7 cockpit follow-through: M7-T1..T17/T19..T21/T23..T25 done; 37/37 logic-go stages PASS; owner approved D21 windowed v2, D22 tree-sitter vendoring/build budget/palette, D23 large-file policy; M7-T22 host windowed v2 consumption done (opt-in legacy fallback; 1MiB 7.6MiB/148ms vs legacy 28MiB/1586ms); M7-T26 production syntax library done (`syntax/`); M7-T27 host bridge done; M7-T18 tree-sitter host integration + M7-T28 hardening done (merged `57f40d43e`/`fbd55db97`, host check x2 + test-syntax-host PASS); ledger/status bookkeeping repaired; M6 follow-through + owner-live PASS retained; M5-T5 Docker/provider + M1 manual seat checks remain owner/host blockers)
 
+## Symbol index SQLite cache tuning (2026-12-30)
+
+The per-context symbol cache (rebuildable ephemeral cache only) now stores
+columnar hot metadata plus a compact binary payload in schema/version 2, loads
+rows through one packed SQLite projection (no per-row map/JSON decode), uses
+`PRAGMA synchronous=OFF` with sidecar-free rollback journaling on writes, and
+avoids rewriting the whole database on an unchanged warm-cache materialization
+(only changed/deleted keys persist; corrupt removal also safely drops a sibling
+journal). Direct 500-file fixture timings: cache load ~13–15 ms -> ~4–5 ms,
+full cache write ~24–27 ms -> ~7–9 ms, dirty single-key flush ~2.8 ms -> ~1.0–
+1.5 ms; `symbol-index-check.mjs` 500-file `warm_load_ms` ~69–75 ms -> ~16–19 ms
+and cold build ~72–76 ms -> ~36–64 ms. Cache file shrank ~450 KiB -> ~196 KiB.
+Go `TestSymbol*`, `symbol-index-check`, CGO_ENABLED=0 builds, and schema/version/
+corruption/prune checks pass; details in `DECISIONS.md`.
+
 ## Scroll responsiveness under live Code streams (2026-12-30)
 
 Scrolling Code/editable views while agents streamed stalled at ~217–345 ms

@@ -525,7 +525,7 @@ func TestSymbolIndexCacheWarmAndCorruption(t *testing.T) {
 	if rerr != nil {
 		t.Fatalf("cache sqlite invalid: %v", rerr)
 	}
-	if schema != "trich-symbol-cache" || version != "1" || provider != symbolIndexProviderVersion || len(entries) == 0 {
+	if schema != "trich-symbol-cache" || version != "2" || provider != symbolIndexProviderVersion || len(entries) == 0 {
 		t.Fatalf("cache schema/entries = schema=%q version=%q provider=%q n=%d", schema, version, provider, len(entries))
 	}
 	for _, ent := range entries {
@@ -573,9 +573,40 @@ func TestSymbolIndexCacheWarmAndCorruption(t *testing.T) {
 		t.Fatalf("version mismatch rebuild = %v", r)
 	}
 	schema, version, provider, entries, rerr = symbolCacheTestRead(cpath)
-	if rerr != nil || version != "1" || schema != "trich-symbol-cache" ||
+	if rerr != nil || version != "2" || schema != "trich-symbol-cache" ||
 		provider != symbolIndexProviderVersion || len(entries) == 0 {
 		t.Fatalf("version mismatch did not discard/replace cache: %v schema=%q version=%q n=%d", rerr, schema, version, len(entries))
+	}
+}
+
+func TestSymbolCachePayloadCodecRoundTripAndBounds(t *testing.T) {
+	src := &indexFile{
+		RootKey: "0123456789abcdef", RootPath: "../gvm-libs", Path: "../gvm-libs/src/a.c",
+		RootRelPath: "src/a.c", Language: "c", Size: 42, MtimeNs: 123456789,
+		ContentHash: strings.Repeat("a", 64), ParserVersion: "trich-index-1:c", Truncated: true,
+		Symbols: []indexSymbol{{Name: "foo", Kind: "function", Role: "definition", Scope: "gvmd", ScopeKind: "namespace", Line: 2, Col: 5, EndLine: 6, EndCol: 1}},
+		Refs:    []indexRef{{Name: "bar", Line: 7, Col: 3, EndLine: 7, EndCol: 8, Scope: "main"}},
+		Imports: []indexImport{{Path: "common.h", Kind: "include", Angled: true}},
+		Scopes:  []indexScope{{Name: "main", Kind: "function", StartLine: 1, EndLine: 9}},
+	}
+	payload := encodeSymbolCachePayload(src)
+	var dst indexFile
+	if !decodeSymbolCachePayload(payload, &dst) {
+		t.Fatal("valid payload did not decode")
+	}
+	if dst.Symbols[0] != src.Symbols[0] || dst.Refs[0] != src.Refs[0] ||
+		dst.Imports[0] != src.Imports[0] || dst.Scopes[0] != src.Scopes[0] {
+		t.Fatalf("codec round trip mismatch: %+v", dst)
+	}
+	if decodeSymbolCachePayload([]byte{symbolCachePayloadVersion}, &dst) {
+		t.Fatal("truncated payload decoded")
+	}
+	if decodeSymbolCachePayload(nil, &dst) || decodeSymbolCachePayload([]byte{99, 0}, &dst) {
+		t.Fatal("empty/version-mismatched payload decoded")
+	}
+	badCount := []byte{symbolCachePayloadVersion, 0xff, 0xff, 0xff, 0xff, 0x0f}
+	if decodeSymbolCachePayload(badCount, &dst) {
+		t.Fatal("oversized count payload decoded")
 	}
 }
 

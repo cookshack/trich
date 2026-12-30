@@ -1121,3 +1121,36 @@ Short transcripts still float the prompt directly under the content.
   row count is exposed as `wrap_rows` in panel logs.
 - Coverage: `host-wayland/tests/244-prompt-multiline-wrap.sh` and updated
   `host-wayland/tests/167-prompt-panel.sh` long-input wrap checks.
+
+## Symbol index SQLite cache warm-load and dirty-flush tuning (2026-12-30)
+
+- The per-context symbol cache database (rebuildable ephemeral cache, not the
+  durable Code session catalog) moves to schema version 2: `files` keeps
+  columnar hot metadata (`root_key`, `rel_path`, `language`, `parser_version`,
+  `content_sha256`, `root_path`, `path`, `size`, `mtime_ns`, `truncated`) plus a
+  compact versioned binary payload for symbols/refs/imports/scopes. Old v1
+  JSON-row caches are version-mismatched and discarded/rebuilt cold as before.
+- Warm load uses one cgo SQLite projection (`trich_sym_read_files`) that packs
+  all rows into a contiguous buffer and decodes the binary payload without
+  JSON/unmarshal overhead or per-row Go maps; metadata is read in one query.
+  Writes prepare the upsert/delete statements once per transaction and encode
+  only dirty keys. The cache writer opens through the same owned 0600/
+  no-symlink/current-user checks as before, then overrides only its own
+  connection to `PRAGMA synchronous=OFF` with the existing sidecar-free
+  DELETE journal; crash-partial/corrupt caches are rebuilt cold, and
+  `removeSymbolCacheFile` safely removes a sibling `-journal` alongside a
+  discarded database.
+- Cache dirty tracking now distinguishes in-memory materialization from
+  persisted changes: an unchanged warm load (cache hit with matching
+  size/mtime/hash) no longer marks all keys dirty or rewrites the database on
+  first query; changed/new entries and deleted cached rows still flush incrementally.
+  This removes a full 500-row rewrite that previously happened during warm
+  startup.
+- Measured on the 500-file fixture: `symbol-index-check.mjs` `warm_load_ms`
+  ~69–75 ms -> ~16–19 ms; cold build ~72–76 ms -> ~36–64 ms; cache file
+  ~450560 B -> ~200704 B. Direct Go timing: cache load ~13–15 ms -> ~4–5 ms,
+  full write ~24–27 ms -> ~7–9 ms, single-key dirty flush ~2.8 ms -> ~1.0–1.5 ms,
+  warm sync query ~50 ms -> ~18–22 ms. Verification:
+  `symbol_index_test.go` (including payload codec bounds/round-trip and v2
+  schema/version/corruption/prune tests), `symbol-index-check.mjs`, and
+  `CGO_ENABLED=0` builds all pass.

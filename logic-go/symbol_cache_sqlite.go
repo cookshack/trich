@@ -2,10 +2,161 @@
 
 package logic
 
+/*
+#include <sqlite3.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int trich_sym_bind_text(sqlite3_stmt *stmt, int idx, const char *s, int n) {
+	return sqlite3_bind_text(stmt, idx, s, n, SQLITE_TRANSIENT);
+}
+
+static int trich_sym_bind_blob(sqlite3_stmt *stmt, int idx, const void *p, int n) {
+	return sqlite3_bind_blob(stmt, idx, p, n, SQLITE_TRANSIENT);
+}
+
+static void trich_sym_free(void *p) {
+	free(p);
+}
+
+typedef struct {
+	unsigned char *data;
+	size_t len;
+	size_t cap;
+	size_t max;
+} trich_sym_buf;
+
+static void trich_sym_buf_free(trich_sym_buf *b) {
+	if (b->data) free(b->data);
+	b->data = NULL;
+	b->len = 0;
+	b->cap = 0;
+}
+
+static int trich_sym_reserve(trich_sym_buf *b, size_t extra) {
+	if (extra > b->max || b->len > b->max - extra) return SQLITE_TOOBIG;
+	size_t need = b->len + extra;
+	if (need <= b->cap) return SQLITE_OK;
+	size_t ncap = b->cap ? b->cap : 65536;
+	while (ncap < need) {
+		if (ncap > b->max / 2) {
+			ncap = b->max;
+			break;
+		}
+		ncap *= 2;
+	}
+	if (ncap < need) return SQLITE_TOOBIG;
+	unsigned char *p = (unsigned char *)realloc(b->data, ncap);
+	if (!p) return SQLITE_NOMEM;
+	b->data = p;
+	b->cap = ncap;
+	return SQLITE_OK;
+}
+
+static int trich_sym_put_u8(trich_sym_buf *b, unsigned int v) {
+	int rc = trich_sym_reserve(b, 1);
+	if (rc != SQLITE_OK) return rc;
+	b->data[b->len++] = (unsigned char)v;
+	return SQLITE_OK;
+}
+
+static int trich_sym_put_u32(trich_sym_buf *b, unsigned int v) {
+	int rc = trich_sym_reserve(b, 4);
+	if (rc != SQLITE_OK) return rc;
+	for (int i = 0; i < 4; i++) {
+		b->data[b->len++] = (unsigned char)((v >> (8 * i)) & 0xff);
+	}
+	return SQLITE_OK;
+}
+
+static int trich_sym_put_u64(trich_sym_buf *b, unsigned long long v) {
+	int rc = trich_sym_reserve(b, 8);
+	if (rc != SQLITE_OK) return rc;
+	for (int i = 0; i < 8; i++) {
+		b->data[b->len++] = (unsigned char)((v >> (8 * i)) & 0xff);
+	}
+	return SQLITE_OK;
+}
+
+static int trich_sym_put_field(trich_sym_buf *b, const void *p, size_t n) {
+	if (n > 0xffffffffu) return SQLITE_TOOBIG;
+	int rc = trich_sym_put_u32(b, (unsigned int)n);
+	if (rc != SQLITE_OK) return rc;
+	rc = trich_sym_reserve(b, n);
+	if (rc != SQLITE_OK) return rc;
+	if (n > 0 && p) memcpy(b->data + b->len, p, n);
+	b->len += n;
+	return SQLITE_OK;
+}
+
+static int trich_sym_put_text_column(trich_sym_buf *b, sqlite3_stmt *stmt, int col) {
+	const unsigned char *p = sqlite3_column_text(stmt, col);
+	int n = sqlite3_column_bytes(stmt, col);
+	if (n < 0) return SQLITE_ERROR;
+	if (!p && n > 0) return SQLITE_ERROR;
+	return trich_sym_put_field(b, p, (size_t)n);
+}
+
+static int trich_sym_put_blob_column(trich_sym_buf *b, sqlite3_stmt *stmt, int col) {
+	const void *p = sqlite3_column_blob(stmt, col);
+	int n = sqlite3_column_bytes(stmt, col);
+	if (n < 0) return SQLITE_ERROR;
+	if (!p && n > 0) return SQLITE_ERROR;
+	return trich_sym_put_field(b, p, (size_t)n);
+}
+
+// Reads all rows from the fixed symbol-cache files projection into one packed
+// buffer (7 length-prefixed text fields, 2 u64 numerics, 1 bool, 1 blob) so the
+// warm load needs one cgo transition instead of per-cell map/string copies.
+static int trich_sym_read_files(sqlite3 *db, const char *sql, int max_bytes,
+	unsigned char **out, int *out_len) {
+	*out = NULL;
+	*out_len = 0;
+	if (max_bytes <= 0) return SQLITE_MISUSE;
+	sqlite3_stmt *stmt = NULL;
+	int rc = sqlite3_prepare_v2(db, sql, -1, &stmt, NULL);
+	if (rc != SQLITE_OK) return rc;
+	trich_sym_buf b;
+	b.data = NULL;
+	b.len = 0;
+	b.cap = 0;
+	b.max = (size_t)max_bytes;
+	for (;;) {
+		rc = sqlite3_step(stmt);
+		if (rc == SQLITE_DONE) {
+			rc = SQLITE_OK;
+			break;
+		}
+		if (rc != SQLITE_ROW) break;
+		if ((rc = trich_sym_put_text_column(&b, stmt, 0)) != SQLITE_OK) break;
+		if ((rc = trich_sym_put_text_column(&b, stmt, 1)) != SQLITE_OK) break;
+		if ((rc = trich_sym_put_text_column(&b, stmt, 2)) != SQLITE_OK) break;
+		if ((rc = trich_sym_put_text_column(&b, stmt, 3)) != SQLITE_OK) break;
+		if ((rc = trich_sym_put_text_column(&b, stmt, 4)) != SQLITE_OK) break;
+		if ((rc = trich_sym_put_text_column(&b, stmt, 5)) != SQLITE_OK) break;
+		if ((rc = trich_sym_put_text_column(&b, stmt, 6)) != SQLITE_OK) break;
+		if ((rc = trich_sym_put_u64(&b, (unsigned long long)sqlite3_column_int64(stmt, 7))) != SQLITE_OK) break;
+		if ((rc = trich_sym_put_u64(&b, (unsigned long long)sqlite3_column_int64(stmt, 8))) != SQLITE_OK) break;
+		if ((rc = trich_sym_put_u8(&b, sqlite3_column_int64(stmt, 9) != 0 ? 1u : 0u)) != SQLITE_OK) break;
+		if ((rc = trich_sym_put_blob_column(&b, stmt, 10)) != SQLITE_OK) break;
+	}
+	sqlite3_finalize(stmt);
+	if (rc != SQLITE_OK) {
+		trich_sym_buf_free(&b);
+		return rc;
+	}
+	*out = b.data;
+	*out_len = (int)b.len;
+	return SQLITE_OK;
+}
+*/
+import "C"
+
 import (
-	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
+	"unsafe"
 )
 
 const symbolCacheTablesSQL = `
@@ -13,9 +164,27 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS files (
   root_key TEXT NOT NULL,
   rel_path TEXT NOT NULL,
-  entry TEXT NOT NULL,
+  language TEXT NOT NULL,
+  parser_version TEXT NOT NULL,
+  content_sha256 TEXT NOT NULL,
+  root_path TEXT NOT NULL,
+  path TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  mtime_ns INTEGER NOT NULL,
+  truncated INTEGER NOT NULL,
+  payload BLOB NOT NULL,
   PRIMARY KEY (root_key, rel_path)
 );`
+
+const symbolCacheSelectSQL = `SELECT root_key, rel_path, language, parser_version, content_sha256, root_path, path, size, mtime_ns, truncated, payload FROM files`
+
+const symbolCacheUpsertSQL = `INSERT OR REPLACE INTO files(root_key, rel_path, language, parser_version, content_sha256, root_path, path, size, mtime_ns, truncated, payload) VALUES(?,?,?,?,?,?,?,?,?,?,?)`
+
+const symbolCacheDeleteSQL = `DELETE FROM files WHERE root_key=? AND rel_path=?`
+
+func symbolCacheVersionText() string {
+	return strconvItoa(int64(symbolIndexCacheVersion))
+}
 
 func removeSymbolCacheFile(path string) int {
 	fi, err := os.Lstat(path)
@@ -23,9 +192,169 @@ func removeSymbolCacheFile(path string) int {
 		return 0
 	}
 	if os.Remove(path) == nil {
+		// A crash with synchronous=OFF may leave a rollback journal sidecar;
+		// remove it safely alongside a discarded cache database so it cannot
+		// be replayed into the rebuilt database.
+		if jfi, jerr := os.Lstat(path + "-journal"); jerr == nil &&
+			jfi.Mode()&os.ModeSymlink == 0 && jfi.Mode().IsRegular() {
+			_ = os.Remove(path + "-journal")
+		}
 		return 1
 	}
 	return 0
+}
+
+func symbolCacheReadMeta(db *sqliteStore) (string, string, string, bool, error) {
+	rows, err := db.queryRowsBind("SELECT key, value FROM meta WHERE key IN ('schema','version','provider_version')")
+	if err != nil {
+		return "", "", "", false, err
+	}
+	vals := make(map[string]string, len(rows))
+	for _, row := range rows {
+		vals[row["key"]] = row["value"]
+	}
+	schema, ok1 := vals["schema"]
+	version, ok2 := vals["version"]
+	provider, ok3 := vals["provider_version"]
+	if !ok1 || !ok2 || !ok3 {
+		return "", "", "", false, nil
+	}
+	return schema, version, provider, true, nil
+}
+
+func symbolCacheReadRowsC(db *sqliteStore, sqlText string) ([]byte, error) {
+	csql := C.CString(sqlText)
+	defer C.free(unsafe.Pointer(csql))
+	var out *C.uchar
+	var outLen C.int
+	maxBytes := C.int(symbolIndexCacheMaxFileBytes * 2)
+	rc := C.trich_sym_read_files(db.db, csql, maxBytes, &out, &outLen)
+	if rc != C.SQLITE_OK {
+		return nil, fmt.Errorf("symbol cache read failed")
+	}
+	if out == nil || outLen <= 0 {
+		if out != nil {
+			C.trich_sym_free(unsafe.Pointer(out))
+		}
+		return []byte{}, nil
+	}
+	data := C.GoBytes(unsafe.Pointer(out), outLen)
+	C.trich_sym_free(unsafe.Pointer(out))
+	return data, nil
+}
+
+type symCacheByteReader struct {
+	b   []byte
+	pos int
+}
+
+func (r *symCacheByteReader) u8() (uint8, bool) {
+	if r.pos >= len(r.b) {
+		return 0, false
+	}
+	v := r.b[r.pos]
+	r.pos++
+	return v, true
+}
+
+func (r *symCacheByteReader) u32() (uint32, bool) {
+	if r.pos > len(r.b)-4 {
+		return 0, false
+	}
+	b := r.b[r.pos : r.pos+4]
+	r.pos += 4
+	return uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16 | uint32(b[3])<<24, true
+}
+
+func (r *symCacheByteReader) u64() (uint64, bool) {
+	if r.pos > len(r.b)-8 {
+		return 0, false
+	}
+	b := r.b[r.pos : r.pos+8]
+	r.pos += 8
+	var v uint64
+	for i := 7; i >= 0; i-- {
+		v = v<<8 | uint64(b[i])
+	}
+	return v, true
+}
+
+func (r *symCacheByteReader) field() ([]byte, bool) {
+	n, ok := r.u32()
+	if !ok || uint64(n) > uint64(len(r.b)-r.pos) {
+		return nil, false
+	}
+	v := r.b[r.pos : r.pos+int(n)]
+	r.pos += int(n)
+	return v, true
+}
+
+func (r *symCacheByteReader) str() (string, bool) {
+	v, ok := r.field()
+	if !ok {
+		return "", false
+	}
+	return string(v), true
+}
+
+// forEachSymbolCacheRow walks the packed rows produced by trich_sym_read_files.
+// It returns false when the row framing itself is truncated/malformed.
+func forEachSymbolCacheRow(data []byte, fn func(*indexFile, []byte)) bool {
+	r := &symCacheByteReader{b: data}
+	for r.pos < len(data) {
+		rootKey, ok := r.str()
+		if !ok {
+			return false
+		}
+		relPath, ok := r.str()
+		if !ok {
+			return false
+		}
+		language, ok := r.str()
+		if !ok {
+			return false
+		}
+		parserVersion, ok := r.str()
+		if !ok {
+			return false
+		}
+		contentSHA, ok := r.str()
+		if !ok {
+			return false
+		}
+		rootPath, ok := r.str()
+		if !ok {
+			return false
+		}
+		pathOut, ok := r.str()
+		if !ok {
+			return false
+		}
+		size, ok := r.u64()
+		if !ok {
+			return false
+		}
+		mtime, ok := r.u64()
+		if !ok {
+			return false
+		}
+		truncated, ok := r.u8()
+		if !ok || truncated > 1 {
+			return false
+		}
+		payload, ok := r.field()
+		if !ok {
+			return false
+		}
+		ent := &indexFile{
+			RootKey: rootKey, RootRelPath: relPath, Language: language,
+			ParserVersion: parserVersion, ContentHash: contentSHA,
+			RootPath: rootPath, Path: pathOut,
+			Size: int64(size), MtimeNs: int64(mtime), Truncated: truncated == 1,
+		}
+		fn(ent, payload)
+	}
+	return true
 }
 
 // sqliteSymbolCacheLoad reads the per-context symbol cache database. Corrupt,
@@ -47,36 +376,82 @@ func sqliteSymbolCacheLoad(path string, roots []symbolRoot) (map[string]*indexFi
 		return out, false, removeSymbolCacheFile(path)
 	}
 	defer db.close()
-	schema, ok1, err1 := db.queryScalarText("SELECT value FROM meta WHERE key='schema'")
-	version, ok2, err2 := db.queryScalarText("SELECT value FROM meta WHERE key='version'")
-	provider, ok3, err3 := db.queryScalarText("SELECT value FROM meta WHERE key='provider_version'")
-	if err1 != nil || err2 != nil || err3 != nil || !ok1 || !ok2 || !ok3 ||
-		schema != symbolIndexSchema || version != "1" || provider != symbolIndexProviderVersion {
+	schema, version, provider, metaOK, metaErr := symbolCacheReadMeta(db)
+	if metaErr != nil || !metaOK ||
+		schema != symbolIndexSchema || version != symbolCacheVersionText() || provider != symbolIndexProviderVersion {
 		return out, false, removeSymbolCacheFile(path)
 	}
-	rows, err := db.queryRows("SELECT root_key, rel_path, entry FROM files")
-	if err != nil {
+	rowData, rowErr := symbolCacheReadRowsC(db, symbolCacheSelectSQL)
+	if rowErr != nil {
 		return out, false, removeSymbolCacheFile(path)
 	}
 	rootsByKey := make(map[string]symbolRoot, len(roots))
 	for _, r := range roots {
 		rootsByKey[symbolIndexRootKey(rootKeyCanon(r))] = r
 	}
-	for _, row := range rows {
-		var ent indexFile
-		if err := json.Unmarshal([]byte(row["entry"]), &ent); err != nil {
-			continue
+	framingOK := forEachSymbolCacheRow(rowData, func(ent *indexFile, payload []byte) {
+		if !decodeSymbolCachePayload(payload, ent) {
+			return
 		}
-		valid := validateCachedFileEntry(&ent, rootsByKey)
+		valid := validateCachedFileEntry(ent, rootsByKey)
 		if valid == nil {
-			continue
+			return
 		}
-		if valid.RootKey != row["root_key"] || valid.RootRelPath != row["rel_path"] {
-			continue
+		if valid.RootKey != ent.RootKey || valid.RootRelPath != ent.RootRelPath {
+			return
 		}
 		out[valid.RootKey+"\x00"+valid.RootRelPath] = valid
+	})
+	if !framingOK {
+		return out, false, removeSymbolCacheFile(path)
 	}
 	return out, true, 0
+}
+
+func symbolCachePrepare(db *sqliteStore, sqlText string) (*C.sqlite3_stmt, error) {
+	csql := C.CString(sqlText)
+	defer C.free(unsafe.Pointer(csql))
+	var stmt *C.sqlite3_stmt
+	if rc := C.sqlite3_prepare_v2(db.db, csql, -1, &stmt, nil); rc != C.SQLITE_OK {
+		return nil, fmt.Errorf("prepare failed")
+	}
+	return stmt, nil
+}
+
+func symbolCacheBindText(stmt *C.sqlite3_stmt, idx int, s string) bool {
+	cs := C.CString(s)
+	defer C.free(unsafe.Pointer(cs))
+	return C.trich_sym_bind_text(stmt, C.int(idx), cs, C.int(len(s))) == C.SQLITE_OK
+}
+
+func symbolCacheBindBlob(stmt *C.sqlite3_stmt, idx int, data []byte) bool {
+	if len(data) == 0 {
+		empty := C.CBytes([]byte{})
+		defer C.free(empty)
+		return C.trich_sym_bind_blob(stmt, C.int(idx), empty, 0) == C.SQLITE_OK
+	}
+	p := C.CBytes(data)
+	defer C.free(p)
+	return C.trich_sym_bind_blob(stmt, C.int(idx), p, C.int(len(data))) == C.SQLITE_OK
+}
+
+func symbolCacheResetStmt(stmt *C.sqlite3_stmt) {
+	C.sqlite3_reset(stmt)
+	C.sqlite3_clear_bindings(stmt)
+}
+
+func symbolCacheBindRow(stmt *C.sqlite3_stmt, rootKey, rel string, f *indexFile, payload []byte) bool {
+	return symbolCacheBindText(stmt, 1, rootKey) &&
+		symbolCacheBindText(stmt, 2, rel) &&
+		symbolCacheBindText(stmt, 3, f.Language) &&
+		symbolCacheBindText(stmt, 4, f.ParserVersion) &&
+		symbolCacheBindText(stmt, 5, f.ContentHash) &&
+		symbolCacheBindText(stmt, 6, f.RootPath) &&
+		symbolCacheBindText(stmt, 7, f.Path) &&
+		C.sqlite3_bind_int64(stmt, 8, C.sqlite3_int64(f.Size)) == C.SQLITE_OK &&
+		C.sqlite3_bind_int64(stmt, 9, C.sqlite3_int64(f.MtimeNs)) == C.SQLITE_OK &&
+		C.sqlite3_bind_int64(stmt, 10, C.sqlite3_int64(boolInt(f.Truncated))) == C.SQLITE_OK &&
+		symbolCacheBindBlob(stmt, 11, payload)
 }
 
 func sqliteSymbolCacheWrite(path string, dirty map[string]bool, files map[string]*indexFile) error {
@@ -85,6 +460,10 @@ func sqliteSymbolCacheWrite(path string, dirty map[string]bool, files map[string
 		return err
 	}
 	defer db.close()
+	// Symbol cache entries are rebuildable, so avoid durable-catalog fsync
+	// costs while keeping the sidecar-free rollback journal for atomic
+	// statement batches. Corrupt/partial caches are discarded on load.
+	_ = db.execSQL("PRAGMA synchronous=OFF")
 	return withSQLiteTx(db, func(tx *sqliteStore) error {
 		for _, stmt := range strings.Split(symbolCacheTablesSQL, ";") {
 			if strings.TrimSpace(stmt) == "" {
@@ -94,14 +473,24 @@ func sqliteSymbolCacheWrite(path string, dirty map[string]bool, files map[string
 				return err
 			}
 		}
-		for key, val := range map[string]string{
-			"schema": symbolIndexSchema, "version": "1",
-			"provider_version": symbolIndexProviderVersion,
-		} {
-			if err := tx.execSQL("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", key, val); err != nil {
-				return err
-			}
+		if err := tx.execSQL(
+			"INSERT OR REPLACE INTO meta(key,value) VALUES('schema',?),('version',?),('provider_version',?)",
+			symbolIndexSchema, symbolCacheVersionText(), symbolIndexProviderVersion); err != nil {
+			return err
 		}
+		if len(dirty) == 0 {
+			return nil
+		}
+		upsert, err := symbolCachePrepare(tx, symbolCacheUpsertSQL)
+		if err != nil {
+			return err
+		}
+		defer C.sqlite3_finalize(upsert)
+		del, err := symbolCachePrepare(tx, symbolCacheDeleteSQL)
+		if err != nil {
+			return err
+		}
+		defer C.sqlite3_finalize(del)
 		for key := range dirty {
 			rootKey, rel, ok := strings.Cut(key, "\x00")
 			if !ok {
@@ -109,18 +498,29 @@ func sqliteSymbolCacheWrite(path string, dirty map[string]bool, files map[string
 			}
 			f := files[key]
 			if f == nil {
-				if err := tx.execSQL("DELETE FROM files WHERE root_key=? AND rel_path=?", rootKey, rel); err != nil {
-					return err
+				if !symbolCacheBindText(del, 1, rootKey) || !symbolCacheBindText(del, 2, rel) {
+					symbolCacheResetStmt(del)
+					return fmt.Errorf("bind failed")
+				}
+				rc := C.sqlite3_step(del)
+				symbolCacheResetStmt(del)
+				if rc != C.SQLITE_DONE {
+					return fmt.Errorf("step failed")
 				}
 				continue
 			}
-			data, err := json.Marshal(f)
-			if err != nil || len(data) > symbolIndexCacheMaxFileBytes {
-				return errOrTooLarge(err)
+			payload := encodeSymbolCachePayload(f)
+			if len(payload) > symbolIndexCacheMaxFileBytes {
+				return errSymbolCacheTooLarge
 			}
-			if err := tx.execSQL("INSERT OR REPLACE INTO files(root_key,rel_path,entry) VALUES(?,?,?)",
-				rootKey, rel, string(data)); err != nil {
-				return err
+			if !symbolCacheBindRow(upsert, rootKey, rel, f, payload) {
+				symbolCacheResetStmt(upsert)
+				return fmt.Errorf("bind failed")
+			}
+			rc := C.sqlite3_step(upsert)
+			symbolCacheResetStmt(upsert)
+			if rc != C.SQLITE_DONE {
+				return fmt.Errorf("step failed")
 			}
 		}
 		return nil
@@ -135,20 +535,25 @@ func symbolCacheTestRead(path string) (string, string, string, []*indexFile, err
 		return "", "", "", nil, err
 	}
 	defer db.close()
-	schema, _, _ := db.queryScalarText("SELECT value FROM meta WHERE key='schema'")
-	version, _, _ := db.queryScalarText("SELECT value FROM meta WHERE key='version'")
-	provider, _, _ := db.queryScalarText("SELECT value FROM meta WHERE key='provider_version'")
-	rows, err := db.queryRows("SELECT entry FROM files ORDER BY root_key, rel_path")
+	schema, version, provider, ok, err := symbolCacheReadMeta(db)
+	if err != nil || !ok {
+		return schema, version, provider, nil, err
+	}
+	rowData, err := symbolCacheReadRowsC(db, symbolCacheSelectSQL+" ORDER BY root_key, rel_path")
 	if err != nil {
 		return schema, version, provider, nil, err
 	}
-	entries := make([]*indexFile, 0, len(rows))
-	for _, row := range rows {
-		var ent indexFile
-		if err := json.Unmarshal([]byte(row["entry"]), &ent); err != nil {
-			return schema, version, provider, nil, err
+	entries := []*indexFile{}
+	decodeFailed := false
+	framingOK := forEachSymbolCacheRow(rowData, func(ent *indexFile, payload []byte) {
+		if !decodeSymbolCachePayload(payload, ent) {
+			decodeFailed = true
+			return
 		}
-		entries = append(entries, &ent)
+		entries = append(entries, ent)
+	})
+	if !framingOK || decodeFailed {
+		return schema, version, provider, nil, fmt.Errorf("symbol cache entry malformed")
 	}
 	return schema, version, provider, entries, nil
 }
@@ -159,11 +564,13 @@ func symbolCacheTestSetVersion(path, version string) error {
 		return err
 	}
 	defer db.close()
-	if err := db.execSQL("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"); err != nil {
-		return err
-	}
-	if err := db.execSQL("CREATE TABLE IF NOT EXISTS files (root_key TEXT NOT NULL, rel_path TEXT NOT NULL, entry TEXT NOT NULL, PRIMARY KEY(root_key, rel_path))"); err != nil {
-		return err
+	for _, stmt := range strings.Split(symbolCacheTablesSQL, ";") {
+		if strings.TrimSpace(stmt) == "" {
+			continue
+		}
+		if err := db.execSQL(stmt); err != nil {
+			return err
+		}
 	}
 	rows := [][2]string{
 		{"schema", symbolIndexSchema}, {"version", version},

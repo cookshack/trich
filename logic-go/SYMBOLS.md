@@ -1253,14 +1253,26 @@ note gives the root metadata differences for that variant):
 - Location: per-user owner-only cache directory outside workspace, restore,
   and service state snapshots:
   `$XDG_CACHE_HOME/trich/symbols/` (fallback `$HOME/.cache/trich/symbols/`).
-  Directory mode `0700`, files `0600`, no symlink following; atomic
-  temp+fsync+rename writes; file names are hashes
-  (`<context-key>.json`) where context key = first 32 hex chars of SHA-256
-  over `"trich-symbol-cache-context-v1\0" + canonical work root path + sorted
+  Directory mode `0700`, files `0600`, no symlink following; the cache is one
+  SQLite database per context with sidecar-free rollback journaling and
+  owned-path checks, written transactionally in place. File names are hashes
+  (`<context-key>.db`) where context key = first 32 hex chars of SHA-256 over
+  `"trich-symbol-cache-context-v1\0" + canonical work root path + sorted
   hashed root keys + context id` (no raw absolute path in filename/content).
-- Format: versioned JSON (or equally deterministic stdlib format) with
-  top-level `{"schema":"trich-symbol-cache","version":1,"provider_version":
-  "...","entries":[...]}`. Each entry includes `root_key` (16-hex SHA-256 of
+  The symbol cache is an ephemeral rebuildable cache, so its SQLite open uses
+  `synchronous=OFF` (not the durable session catalog's `synchronous=FULL`);
+  crash-partial/corrupt cache files (plus safe sibling journals) are discarded
+  and rebuilt cold without affecting navigation.
+- Format: versioned SQLite (`meta(key,value)` rows `schema` =
+  `"trich-symbol-cache"`, `version` = `2`, `provider_version` `"..."`; one
+  `files` row per source path keyed by `(root_key, rel_path)` with compact
+  columnar hot metadata `language`, `parser_version`, `content_sha256`,
+  `root_path`, `path`, `size`, `mtime_ns`, `truncated` and a compact
+  deterministic binary `payload` blob for symbols/references/imports/scopes).
+  Warm load reads rows via a bulk SQLite prepared projection and decodes the
+  compact payload without JSON overhead; unchanged warm-cache materialization
+  does not rewrite the database, and dirty flushes upsert/delete only changed
+  keys. Each entry includes `root_key` (16-hex SHA-256 of
   `"trich-symbol-root-v1\0"+canonical root abs path`, never raw path),
   `root_path`, safe `path`, `root_rel_path`, language, `size`, `mtime_ns`,
   `content_sha256` (hex), provider/parser version, and the symbol/reference/
@@ -1271,7 +1283,7 @@ note gives the root metadata differences for that variant):
   total cache directory; entries beyond bounds are dropped deterministically
   (least-recently-used by mtime then lexical key) or the cache write is
   skipped with safe status. Cache key/version includes the top-level `schema`
-  (`"trich-symbol-cache"`) and `version` (`1`) plus `provider_version` and
+  (`"trich-symbol-cache"`) and `version` (`2`) plus `provider_version` and
   per-language parser version.
   Any version/schema mismatch or corrupted/unparseable file discards the
   cache and rebuilds cold (never fails a query). Entries are validated
