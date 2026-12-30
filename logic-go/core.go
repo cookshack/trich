@@ -2435,6 +2435,26 @@ func promptClear(core *SliceCore, res *SliceResult) {
 	resultDiff(res, "prompt.text", valString(oldtext), valString(""))
 }
 
+// promptKillLine deletes from the prompt cursor to the end of the line
+// (Bred C-k); combined with C-a/Home it clears the prompt without consuming
+// the universal argument.
+func promptKillLine(core *SliceCore, res *SliceResult) {
+	cursor := promptCursorClamp(core)
+	if cursor >= len(core.PromptText) {
+		return
+	}
+	oldtext := TruncBytes(core.PromptText, 1023)
+	removed := core.PromptText[cursor:]
+	core.PromptText = core.PromptText[:cursor]
+	core.PromptCursor = cursor
+	setCommand(res, "prompt-kill-line")
+	e := addEffect(res, "prompt-kill-line")
+	if e != nil {
+		effectArg(e, valString(removed))
+	}
+	resultDiff(res, "prompt.text", valString(oldtext), valString(core.PromptText))
+}
+
 func promptKillWord(core *SliceCore, res *SliceResult) {
 	cursor := promptCursorClamp(core)
 	start := wordBackwardPos(core.PromptText, cursor)
@@ -2688,6 +2708,10 @@ func handlePromptKey(core *SliceCore, seq string, toks []string, res *SliceResul
 		}
 		if t == "C-w" {
 			promptKillWord(core, res)
+			return true
+		}
+		if t == "C-k" {
+			promptKillLine(core, res)
 			return true
 		}
 		if core.PromptKind == "search" && t == "C-s" {

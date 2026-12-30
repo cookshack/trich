@@ -1172,8 +1172,13 @@ func historyToolContent(state map[string]any) []any {
 }
 
 func (a *httpOpenCodeAdapter) collectPermissionEvents(sid string) ([]ocmodel.OpenCodeEvent, error) {
-	res, err := a.getJSON("/session/" + url.PathEscape(sid) + "/permission")
+	res, status, err := a.doJSON("GET", "/session/"+url.PathEscape(sid)+"/permission", nil)
 	if err != nil {
+		// Optional resource endpoints may be absent on older/live opencode
+		// servers; a missing resource means an empty list, not attach failure.
+		if status == http.StatusNotFound {
+			return []ocmodel.OpenCodeEvent{}, nil
+		}
 		return nil, err
 	}
 	events := []ocmodel.OpenCodeEvent{}
@@ -1211,8 +1216,13 @@ func (a *httpOpenCodeAdapter) loadPermissions(sid string) {
 }
 
 func (a *httpOpenCodeAdapter) collectFormEvents(sid string) ([]ocmodel.OpenCodeEvent, error) {
-	res, err := a.getJSON("/session/" + url.PathEscape(sid) + "/form")
+	res, status, err := a.doJSON("GET", "/session/"+url.PathEscape(sid)+"/form", nil)
 	if err != nil {
+		// Optional resource endpoints may be absent on older/live opencode
+		// servers; a missing resource means an empty list, not attach failure.
+		if status == http.StatusNotFound {
+			return []ocmodel.OpenCodeEvent{}, nil
+		}
 		return nil, err
 	}
 	events := []ocmodel.OpenCodeEvent{}
@@ -1238,8 +1248,13 @@ func (a *httpOpenCodeAdapter) loadForms(sid string) {
 }
 
 func (a *httpOpenCodeAdapter) collectQuestionEvents(sid string) ([]ocmodel.OpenCodeEvent, error) {
-	res, err := a.getJSON("/session/" + url.PathEscape(sid) + "/question")
+	res, status, err := a.doJSON("GET", "/session/"+url.PathEscape(sid)+"/question", nil)
 	if err != nil {
+		// Optional resource endpoints may be absent on older/live opencode
+		// servers; a missing resource means an empty list, not attach failure.
+		if status == http.StatusNotFound {
+			return []ocmodel.OpenCodeEvent{}, nil
+		}
 		return nil, err
 	}
 	events := []ocmodel.OpenCodeEvent{}
@@ -1295,11 +1310,9 @@ func (a *httpOpenCodeAdapter) AttachSession(sid string) (ocmodel.AdapterResult, 
 		}
 	}
 	events := []ocmodel.OpenCodeEvent{a.sessionEvent(session)}
-	history, err := a.collectHistoryEvents(sid)
-	if err != nil {
-		return ocmodel.AdapterResult{}, nil, err
+	if history, herr := a.collectHistoryEvents(sid); herr == nil {
+		events = append(events, history...)
 	}
-	events = append(events, history...)
 	perms, err := a.collectPermissionEvents(sid)
 	if err != nil {
 		return ocmodel.AdapterResult{}, nil, err
@@ -1326,6 +1339,9 @@ func (a *httpOpenCodeAdapter) AttachSession(sid string) (ocmodel.AdapterResult, 
 		res.Model = modelRef.ID
 		res.Provider = modelRef.ProviderID
 		res.Variant = modelRef.Variant
+	}
+	for _, ev := range events {
+		a.noteEventKind(ev)
 	}
 	return res, events, nil
 }

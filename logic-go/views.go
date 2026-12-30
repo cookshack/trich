@@ -2207,6 +2207,17 @@ func (vm *viewManager) buildLayoutTree(core *SliceCore, rootNode *treeNode, rect
 					if firstLine > builtinMaxScroll {
 						firstLine = builtinMaxScroll
 					}
+				} else if rec.Kind == viewKindExternal && rec.External != nil &&
+					rec.External.Reattach == "pending" {
+					// A restored transcript is waiting for async history replay;
+					// its placeholder rows must not clamp the saved first line.
+					firstLine = p.ScrollY
+					if firstLine < 0 {
+						firstLine = 0
+					}
+					if firstLine > builtinMaxScroll {
+						firstLine = builtinMaxScroll
+					}
 				} else {
 					lines := vm.viewLineCountForCols(core, rec, rect.Cols)
 					tableRows := vm.effectiveTableRowsForPane(p.ID, rec, paneRows)

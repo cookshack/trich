@@ -101,7 +101,7 @@ pointer-move 100 100
 axis vertical 15
 pointer-move 600 100
 axis vertical 15
-pointer-move 0 100
+pointer-move 100 5
 axis vertical 15
 pointer-move 100 100
 scroll 3
@@ -165,7 +165,7 @@ if (!reqs(sP1b).some(l => /fields="pane":"pane-1","dy":2$/.test(l)) ||
     field(pane(sP1b, 'pane-1'), 'first_line') !== 5)
   fail('pointer pane-1 scroll mismatch: ' + JSON.stringify(sP1b.filter(l => /service_pane|view-scroll/.test(l))))
 const sChrome = step('axis vertical 15', 5)
-checkNoReq('axis vertical 15', 5, 'pointer over left margin/chrome')
+checkNoReq('axis vertical 15', 5, 'pointer over top chrome')
 if (sChrome.some(l => l.startsWith('info service_pane ')))
   fail('chrome pointer scroll produced pane state change: ' + JSON.stringify(sChrome.filter(l => /service_pane/.test(l))))
 const sScript = step('scroll 3', 0)

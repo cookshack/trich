@@ -690,14 +690,14 @@ SCRIPT
 run_core narrow 2026-01-15 "$S/narrow.txt" 360 240 dark
 NA="$D/narrow/host.out"
 check_safe_logs "$NA"
-has_re "$NA" '^info calendar_layout view=three .* content_x=8 content_y=[0-9]+ content_w=344 .* month_cols=1 ' "narrow one column bounded"
+has_re "$NA" '^info calendar_layout view=three .* content_x=0 content_y=[0-9]+ content_w=360 .* month_cols=1 ' "narrow one column bounded"
 check_ppm_dims "$D/narrow/final.ppm" 360 240
 check_ppm_ink "$D/narrow/final.ppm" 360 240 100
 check_no_token_ppm "$D/narrow/final.ppm"
 run_core tiny 2026-01-15 "$S/narrow.txt" 120 120 dark
 TI="$D/tiny/host.out"
 check_safe_logs "$TI"
-has_re "$TI" '^info calendar_layout view=three .* content_x=8 content_y=[0-9]+ content_w=104 .* month_cols=1 ' "tiny one column bounded"
+has_re "$TI" '^info calendar_layout view=three .* content_x=0 content_y=[0-9]+ content_w=120 .* month_cols=1 ' "tiny one column bounded"
 check_ppm_dims "$D/tiny/final.ppm" 120 120
 check_ppm_ink "$D/tiny/final.ppm" 120 120 20
 check_no_token_ppm "$D/tiny/final.ppm"
@@ -728,7 +728,7 @@ WL_DISPLAY=wayland-test-s2 run_core scale2 2026-01-15 "$S/narrow.txt" 800 400 da
 SC="$D/scale2/host.out"
 check_safe_logs "$SC"
 has_re "$SC" '^info viewport .* scale=2 ' "scale2 viewport"
-has_re "$SC" '^info calendar_layout view=three .* content_w=1568 .* cell=[0-9]+x[0-9]+ .* scale=2 ' "scale2 calendar geometry"
+has_re "$SC" '^info calendar_layout view=three .* content_w=1600 .* cell=[0-9]+x[0-9]+ .* scale=2 ' "scale2 calendar geometry"
 check_ppm_dims "$D/scale2/final.ppm" 1600 800
 check_ppm_ink "$D/scale2/final.ppm" 1600 800 100
 check_no_token_ppm "$D/scale2/final.ppm"

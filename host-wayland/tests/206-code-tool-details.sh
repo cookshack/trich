@@ -81,8 +81,10 @@ fs.writeFileSync(scriptFile, [
   'pointer-move 10 10',
   'click-at ' + arrowX + ' ' + toolY,
   'click-at ' + arrowX + ' ' + toolY,
+  'pointer-move 10 10',
   'click-at ' + wordX + ' ' + toolY,
   'click-at ' + wordX + ' ' + toolY,
+  'pointer-move 10 10',
   'cursor-probe ' + arrowX + ' ' + toolY,
   'cursor-probe ' + wordX + ' ' + toolY,
   'cursor-probe ' + fx(textX0 + 9.5 * cell) + ' ' + toolY,
@@ -158,9 +160,9 @@ function at(im, x, y) {
 const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2]
 const baseline = readPPM(Path.join(stepsDir, 'step-02.ppm'))
 const closed1 = readPPM(Path.join(stepsDir, 'step-03.ppm'))
-const reopened1 = readPPM(Path.join(stepsDir, 'step-04.ppm'))
-const closed2 = readPPM(Path.join(stepsDir, 'step-05.ppm'))
-const reopened2 = readPPM(Path.join(stepsDir, 'step-06.ppm'))
+const reopened1 = readPPM(Path.join(stepsDir, 'step-05.ppm'))
+const closed2 = readPPM(Path.join(stepsDir, 'step-06.ppm'))
+const reopened2 = readPPM(Path.join(stepsDir, 'step-08.ppm'))
 if (Buffer.compare(baseline.data, reopened1.data) !== 0 ||
     Buffer.compare(baseline.data, reopened2.data) !== 0)
   fail('reopening tool details did not restore baseline frame')

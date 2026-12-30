@@ -81,12 +81,12 @@ LA_COL_ROOT=$(la_header_col "$LA_DEEP_ABS" "/")
 LA_COL_FIRST=$(la_header_col "$LA_DEEP_ABS" "$LA_FIRST_ABS")
 LA_COL_SUB=$(la_header_col "$LA_DEEP_ABS" "$LA_SUB_ABS")
 LA_COL_WORK=$(la_header_col "$LA_SUB_ABS" "$LA_WORK_ABS")
-# At width 800 the host content viewport is 81 cols; the close-x slot occupies
+# At width 800 the host content viewport is 82 cols; the close-x slot occupies
 # the trailing 2 cells with a gap cell so the pinned path area ends at logical
 # col 78 when no marks/clear icon are present. After scroll-to-x max the
 # deepest segment ends exactly at that path limit, so the second-last clipped
 # segment is clickable at path_limit - last - sep - offset.
-LA_PATH_LIMIT=78
+LA_PATH_LIMIT=79
 LA_LAST_LABEL=$(basename "$LA_LONG_ABS")
 LA_MID_LABEL=$(basename "$LA_MID_ABS")
 LA_MID_START=$((LA_PATH_LIMIT - ${#LA_LAST_LABEL} - 1 - ${#LA_MID_LABEL}))
@@ -278,7 +278,7 @@ check(step(10).line.includes('active_title="Dir ' + deepAbs + '"'),
   check(maxX > 20, 'step 12 header scroll max_x too small: ' + hs)
   check(Number(field(step(12).line, 'scroll_x')) === maxX,
         'step 12 scroll_x not at header max: ' + step(12).line)
-  check(field(step(12).line, 'viewport_cols') === '81',
+  check(field(step(12).line, 'viewport_cols') === '82',
         'step 12 viewport cols mismatch: ' + step(12).line)
   one(step(13).clicks, new RegExp('^info dir_header_click action=navigate source=pointer .*scroll=' +
       maxX + ' segment=\\d+ label="' + esc(midLabel) + '" path="' + esc(midAbs) + '"$'),

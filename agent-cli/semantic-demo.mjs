@@ -918,12 +918,13 @@ async function scenarioCodeRow(tempRoot) {
   let seq = r.seq
   const mainView = findSessionView(r.view, 'ses_main')
 
-  check(mainView && mainView.rows.length === 12, 'code-row main rows missing')
+  check(mainView && mainView.rows.length === 17, 'code-row main rows missing')
   check(mainView.rows.map(row => row.id).join(',') ===
         'part:inbox_1,part:inbox_1:meta,part:msg_1:text:0,' +
         'part:msg_1:text:0:meta,part:msg_1:reason:0,part:msg_1:reason:0:meta,' +
         'part:call_1,part:call_1:out,part:call_2,permission:perm_1,' +
-        'question:form_1,status',
+        'question:form_1,question:form_1:h:0,question:form_1:t:0,' +
+        'question:form_1:o:0:0,question:form_1:o:0:1,question:form_1:a,status',
         'code-row row ids mismatch: ' + JSON.stringify(mainView.rows.map(row => row.id)))
   check(mainView.selection && mainView.selection.row_id === 'part:inbox_1',
         'code-row initial selection mismatch')
@@ -978,7 +979,7 @@ async function scenarioCodeRow(tempRoot) {
 
   r = await step({ op: 'code-row', action: 'select', index: 999 },
                  'code-row select clamp high')
-  check(r.ok === true && r.row === 11 && r.row_id === 'status',
+  check(r.ok === true && r.row === 16 && r.row_id === 'status',
         'code-row select clamp mismatch: ' + JSON.stringify(r).slice(0, 300))
   seq = r.seq
 
@@ -1035,7 +1036,7 @@ async function scenarioCodeRow(tempRoot) {
   // Row with no action: no_row_action, no seq/view mutation.
   r = await step({ op: 'code-row', action: 'select', session: 'ses_main',
                    row_id: 'status' }, 'select status row')
-  check(r.ok === true && r.row === 11 && r.row_id === 'status',
+  check(r.ok === true && r.row === 16 && r.row_id === 'status',
         'code-row select status mismatch')
   seq = r.seq
 
@@ -1046,8 +1047,8 @@ async function scenarioCodeRow(tempRoot) {
         'code-row state before move mismatch')
   r = await step({ op: 'code-row', action: 'move', delta: -1, session: 'ses_main' },
                  'code-row move after state')
-  check(r.ok === true && r.seq === seq + 1 && r.row === 10 &&
-        r.row_id === 'question:form_1',
+  check(r.ok === true && r.seq === seq + 1 && r.row === 15 &&
+        r.row_id === 'question:form_1:a',
         'code-row move after state mismatch')
   seq = r.seq
   const stateAfterMove = await step({ op: 'state' }, 'state after row select move')
@@ -1058,7 +1059,7 @@ async function scenarioCodeRow(tempRoot) {
         'code-row selection changed canonical state/frame')
   r = await step({ op: 'code-row', action: 'select', session: 'ses_main',
                    row_id: 'status' }, 'reselect status row')
-  check(r.ok === true && r.row === 11 && r.row_id === 'status',
+  check(r.ok === true && r.row === 16 && r.row_id === 'status',
         'code-row reselect status mismatch')
   seq = r.seq
   r = await step({ op: 'code-row', action: 'activate', session: 'ses_main' },
@@ -1149,8 +1150,8 @@ async function scenarioCodeRow(tempRoot) {
         'code-row conflict re-read mismatch: ' + JSON.stringify(r).slice(0, 300))
   r = await step({ op: 'code-row', action: 'move', delta: -1, session: 'ses_main' },
                  'retry code-row move')
-  check(r.ok === true && r.seq === newSeq + 1 && r.row === 10 &&
-        r.row_id === 'question:form_1',
+  check(r.ok === true && r.seq === newSeq + 1 && r.row === 15 &&
+        r.row_id === 'question:form_1:a',
         'retry code-row move mismatch: ' + JSON.stringify(r).slice(0, 300))
   check(readFile(work, 'parser.go') === parserText,
         'code-row scenario wrote parser.go unexpectedly')
@@ -1750,7 +1751,8 @@ async function scenarioCodeMounts(tempRoot) {
 
   // Without a fixture and with an unavailable supervisor in an isolated
   // binary location (so sibling helper discovery cannot mask it), read-only
-  // still reaches the service and returns structured supervisor_unavailable.
+  // still reaches the service and gets in-process mount candidates with
+  // create_mode=unavailable (no supervisor needed for candidate listing).
   const unavailSteps = []
   const unavailCli = new InteractiveCli(isolatedArgs(
     tempRoot, work, 'ses_todo072_mounts_unavail', 'ctx-todo072-mounts-unavail',
@@ -1773,17 +1775,19 @@ async function scenarioCodeMounts(tempRoot) {
   const unavailFrame = r.frame
 
   r = await unavailStep({ op: 'code-mounts' }, 'code-mounts supervisor unavailable')
-  check(r.ok === false && r.type === 'response' &&
-        r.code === 'supervisor_unavailable' && r.seq === 0 &&
-        r.view === undefined &&
+  check(r.ok === true && r.type === 'response' && r.seq === 0 &&
+        r.view === undefined && Array.isArray(r.candidates) &&
+        Array.isArray(r.defaults) && r.create_mode === 'unavailable' &&
+        r.container === false &&
         JSON.stringify(r).includes(missingSupervisor) === false &&
         String(r.error || '').includes(tempRoot) === false,
-        'code-mounts supervisor_unavailable mismatch: ' +
+        'code-mounts unavailable create_mode mismatch: ' +
         JSON.stringify(r).slice(0, 300))
   r = await unavailStep({ op: 'code-mounts', work: 'sub' },
                         'code-mounts unavailable with work')
-  check(r.ok === false && r.type === 'response' &&
-        r.code === 'supervisor_unavailable' && r.seq === 0,
+  check(r.ok === true && r.type === 'response' && r.seq === 0 &&
+        Array.isArray(r.candidates) && Array.isArray(r.defaults) &&
+        r.create_mode === 'unavailable' && r.container === false,
         'code-mounts unavailable work mismatch')
   r = await unavailStep({ op: 'state' }, 'unavail state after')
   check(r.ok === true && r.seq === 0 && r.state === unavailState &&
@@ -1791,7 +1795,7 @@ async function scenarioCodeMounts(tempRoot) {
         'code-mounts unavailable mutated state')
   roExit = await unavailCli.endInput()
 
-  check(roExit.code === 3, 'unavail mounts exit want 3 got ' + roExit.code +
+  check(roExit.code === 0, 'unavail mounts exit want 0 got ' + roExit.code +
         ' stderr=' + roExit.stderr)
   check(roExit.stderr === '', 'unexpected unavail CLI stderr: ' + roExit.stderr)
   check(unavailCli.lines.length === unavailSteps.length,
@@ -1800,10 +1804,10 @@ async function scenarioCodeMounts(tempRoot) {
         readFile(work, 'sub/inner.txt') === 'inner\n',
         'code-mounts changed workspace files')
 
-  showTranscript('code-mounts fixture/errors, read-only allowed, supervisor_unavailable',
+  showTranscript('code-mounts fixture/errors, read-only allowed, create_mode unavailable',
                  steps)
   showTranscript('code-mounts read-only fixture', roSteps)
-  showTranscript('code-mounts supervisor unavailable (read-only)', unavailSteps)
+  showTranscript('code-mounts in-process candidates with unavailable supervisor (read-only)', unavailSteps)
   return nowMs() - started
 }
 

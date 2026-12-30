@@ -277,7 +277,7 @@ mkdir -p "$CI_CORE_DIR" "$CI_CORE_STEPS"
 cat >"$CI_CORE_DIR/script.txt" <<'EOF'
 yell Core host yell
 text q
-key Space
+key End
 key A-/
 key C-x
 key Escape

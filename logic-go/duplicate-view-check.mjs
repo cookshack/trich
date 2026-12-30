@@ -507,9 +507,15 @@ async function testHistoryScrollCloseMaxAndRestore(root) {
       'view-scroll explicit pane mismatch: ' + JSON.stringify(r.view.layout))
 
     // Set pane-0 back to alpha via explicit pane focus for pre-restore shape.
+    // Switching the pane to a different view resets pane scroll, so scroll
+    // alpha explicitly for the restored pre-save shape.
     r = await op(svc, 'focus', { pane: 'pane-0', view: aID })
     check(r.focus === aID && findPane(r.view, 'pane-0').view === aID,
       'pre-restore focus pane-0 alpha failed')
+    r = await op(svc, 'view-scroll', { pane: 'pane-0', y: 3 })
+    check(r.ok === true && r.pane === 'pane-0' &&
+      findPane(r.view, 'pane-0').scroll.y === 3,
+      'pre-restore alpha scroll mismatch: ' + JSON.stringify(r.view.layout))
     const expectedP0 = {
       view: aID, scroll: { x: 0, y: 3 },
       history: [ aID, bID, aID ], history_index: 2,

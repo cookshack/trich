@@ -700,7 +700,7 @@ cat >"$TMP/phase5-saveas.txt" <<'EOS'
 open-file sa-src.txt 1 1
 text EDITED-
 key C-x C-w
-key C-u
+keys C-a C-k
 text sa-new.txt
 key Enter
 EOS

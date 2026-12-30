@@ -139,7 +139,7 @@ const clickOf = l => {
   const cw = fnum(l, 'close_w'), ch = fnum(l, 'close_h')
   return ((cx + cw / 2) / scale).toFixed(3) + ' ' + ((cy + ch / 2) / scale).toFixed(3)
 }
-const dirFocus = ((fnum(dirP, 'pane_x') + 2 * cell) / scale).toFixed(3) +
+const dirFocus = ((fnum(dirP, 'pane_x') + fnum(dirP, 'pane_w') / 2) / scale).toFixed(3) +
   ' ' + ((fnum(dirP, 'row_y') + fnum(dirP, 'row_h') / 2) / scale).toFixed(3)
 const meta = {
   scale,

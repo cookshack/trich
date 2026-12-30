@@ -86,8 +86,10 @@ fs.writeFileSync(scriptFile, [
   'click-at ' + arrowX + ' ' + noteY,
   'scroll-x 2',
   'click-at ' + arrowX + ' ' + noteY,
+  'pointer-move 10 10',
   'click-at ' + handleX + ' ' + noteY,
   'click-at ' + handleX + ' ' + noteY,
+  'pointer-move 10 10',
 ].join('\n') + '\n')
 fs.writeFileSync(geomFile, JSON.stringify({
   scale, cell, lineH, textX0, pcols,
@@ -178,9 +180,9 @@ const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2]
 const baseline = readPPM(Path.join(stepsDir, 'step-02.ppm'))
 const open1 = readPPM(Path.join(stepsDir, 'step-07.ppm'))
 const openScroll = readPPM(Path.join(stepsDir, 'step-08.ppm'))
-const closed1 = readPPM(Path.join(stepsDir, 'step-09.ppm'))
-const open2 = readPPM(Path.join(stepsDir, 'step-10.ppm'))
-const closed2 = readPPM(Path.join(stepsDir, 'step-11.ppm'))
+const closed1 = readPPM(Path.join(stepsDir, 'step-10.ppm'))
+const open2 = readPPM(Path.join(stepsDir, 'step-11.ppm'))
+const closed2 = readPPM(Path.join(stepsDir, 'step-13.ppm'))
 if (Buffer.compare(open1.data, open2.data) !== 0)
   fail('arrow and handle open frames differ')
 if (Buffer.compare(open1.data, openScroll.data) !== 0)

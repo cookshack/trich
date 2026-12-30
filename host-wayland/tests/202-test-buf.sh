@@ -1406,7 +1406,7 @@ stop_svc
 # =====================================================================
 cat >"$TB_DIR/script-about-sb-core.txt" <<'EOF'
 key C-h a
-click-at 785 379
+click-at 793 379
 key Down
 EOF
 run_core about-sb-core "$TB_DIR/script-about-sb-core.txt" 800 400 dark

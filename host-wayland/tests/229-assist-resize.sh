@@ -210,6 +210,10 @@ write('parity.txt', [
   'assist status',
   'assist off',
   'assist status',
+  // Two non-structural cursor steps after the drag exercise the row-partial
+  // redraw path in the direct double-buffer renderer as well.
+  'key Right',
+  'key Left',
 ].join('\n'))
 write('theme.txt', [
   ...head,

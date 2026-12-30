@@ -808,13 +808,13 @@ async function testBuildAndSave(tempRoot) {
   await req('apply', { event: [ 'command', 'set-mark' ] })
   await req('apply', { event: [ 'command', 'set-point', 4 ] })
   await req('apply', { event: [ 'resize', 80, 12 ] })
-  await req('view-scroll', { view: notesID, y: 3 })
   // Single implicit area: split main into pane-1, build independent pane-0
   // history notes->main->notes while keeping pane-1 main active. Fixture sub
   // stays live detached in views/ring (no tabs created).
   await req('pane', { action: 'split', orientation: 'vertical', session: 'ses_main' })
   await req('focus', { pane: 'pane-0', view: mainID })
   await req('focus', { pane: 'pane-0', view: notesID })
+  await req('view-scroll', { view: notesID, y: 3 })
   await req('pane', { action: 'focus', pane: 'pane-1' })
 
   const beforeSaveRes = await c.request({ v: 1, id: 'vpre', op: 'view' })

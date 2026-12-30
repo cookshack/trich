@@ -143,11 +143,11 @@ function hasClear(n, seq, reason, desc) {
 }
 
 // 2: C-x alone shows pending token and logs show/status.
-status(2, /^info host_status text="status: edit\.txt .*  C-x" theme=dark$/, 'C-x pending status')
+status(2, /^info host_status text="status: edit\.txt.*  C-x" theme=dark$/, 'C-x pending status')
 has(step(2).pendings, /^info core pending=C-x$/, 'C-x pending core log')
 has(shows, /^info pending_sequence action=show seq="C-x" context=service reason=prefix$/, 'C-x pending_sequence show log')
 // 3: C-g cancels and clears the display; no stale token in status.
-status(3, /^info host_status text="status: edit\.txt /, 'C-g restores clean status')
+status(3, /^info host_status text="status: edit\.txt" theme=dark$/, 'C-g restores clean status')
 noStatus(3, /  C-x/, 'C-g clears pending status')
 hasClear(3, 'C-x', 'cancel', 'C-g pending clear log')
 // 4-5: bound C-x o resolves and clears before the open-line edit result.
@@ -161,7 +161,7 @@ noStatus(7, /  C-h/, 'C-h k clears pending')
 hasClear(7, 'C-h', 'resolved', 'C-h k pending clear log')
 // 9-10: A-g prefix then A-g l opens goto-line prompt and clears.
 status(9, /  A-g/, 'A-g pending status')
-has(step(10).statuses, /^info host_status text="status: edit\.txt /, 'A-g l goto-line status')
+has(step(10).statuses, /^info host_status text="status: edit\.txt" theme=dark$/, 'A-g l goto-line status')
 noStatus(10, /  A-g/, 'A-g l clears pending')
 hasClear(10, 'A-g', 'resolved', 'A-g l pending clear log')
 // 12-13: unbound C-x z clears pending and shows the normal shrug instead.
@@ -188,7 +188,7 @@ has(step(21).statuses, /^info host_status text="Buffers" theme=dark$/, 'Buffers 
 status(22, /^info host_status text="Buffers" theme=dark$/, 'overlay owns bar while C-x pending')
 noStatus(22, /  C-x/, 'pending C-x hidden under overlay precedence')
 hasClear(23, 'C-x', 'cancel', 'Escape clears pending under overlay')
-has(step(24).statuses, /^info host_status text="status: edit\.txt .*" theme=dark$/, 'second Escape closes Buffers')
+has(step(24).statuses, /^info host_status text="status: edit\.txt" theme=dark$/, 'second Escape closes Buffers')
 // 26-27: Dir s prefix shows s, then s t resolves sort and clears.
 status(26, /^info host_status text="status: Dir .*  s" theme=dark$/, 'Dir s pending status')
 has(step(26).pendings, /^info core pending=s$/, 'Dir s pending core log')
@@ -287,7 +287,7 @@ function none(list, re, desc) {
 }
 has(step(2).keys, /^key source=wayland keycode=29 .*token=\(none\) modifier=1 pending=\(none\)$/, 'bare Ctrl press no token/pending')
 has(step(3).keys, /^key source=wayland keycode=45 .*token=C-x .*pending=\(none\)$/, 'live C-x token')
-has(step(3).statuses, /^info host_status text="status: edit\.txt .*  C-x" theme=dark$/, 'live C-x pending visible')
+has(step(3).statuses, /^info host_status text="status: edit\.txt.*  C-x" theme=dark$/, 'live C-x pending visible')
 for (const n of [4, 5, 6, 7, 8]) {
   has(step(n).statuses, /  C-x/, 'pending preserved at step ' + n)
 }

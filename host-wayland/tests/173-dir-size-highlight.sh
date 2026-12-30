@@ -153,7 +153,7 @@ run_ds_host live "$DS_DIR/live.txt" --width 800 --height 500
 run_ds_host live-full "$DS_DIR/live.txt" --width 800 --height 500 --full-redraw
 
 # Narrow pane: right-edge clipping + horizontal scroll left clipping.
-run_ds_host narrow "$DS_DIR/narrow.txt" --width 390 --height 400
+run_ds_host narrow "$DS_DIR/narrow.txt" --width 370 --height 400
 
 # Scale=2 under a private headless Weston (modern-light).
 if command -v setsid >/dev/null 2>&1; then

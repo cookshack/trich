@@ -371,7 +371,7 @@ function check(dir, palette) {
   const rowY = r => g.y0 + r * g.line_h
   const lastY = rowY(5) - 1
   // Selected multi-line block: 1 padding row + 4 text rows.
-  for (const x of [ 120, 300, 600 ]) {
+  for (const x of [ 300, 600, 750 ]) {
     if (!eq(px(im, x, lastY), palette.sep))
       fail('multi-line separator not status_bg at ' + x + ',' + lastY + ': ' + px(im, x, lastY))
   }

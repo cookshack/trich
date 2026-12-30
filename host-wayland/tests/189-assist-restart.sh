@@ -36,7 +36,8 @@ run_ar_launch() {
   env -u TRICH_NATIVE_PROFILE_DIR HOME="$AR_HOME" XDG_CONFIG_HOME="$AR_XDG" \
     XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 60 \
     "$AR_LAUNCHER" --profile "$profile" --profile-dir "$profdir" \
-    --runtime "$AR_SESS" --work "$AR_WORK" --no-build --width 800 --height 400 \
+    --runtime "$AR_SESS" --work "$AR_WORK" --no-build --verbose-log \
+    --width 800 --height 400 \
     "$@" >"$AR_DIR/$name.out" 2>"$AR_DIR/$name.err"
   rc=$?
   set -e
@@ -135,7 +136,7 @@ const f = Object.fromEntries([...line.matchAll(/ (\w+)=("[^"]*"|[^ ]+)/g)]
   .map(m => [m[1], m[2].replace(/^"|"$/g, '')]))
 if (Number(f.sidebar_cols) !== 26 || Number(f.main_cols) <= 0 ||
     Number(f.x0) <= 0 || Number(f.x1) <= Number(f.x0) ||
-    Number(f.x1) >= 800 * Number(f.scale || 1)) {
+    Number(f.x1) > 800 * Number(f.scale || 1)) {
   console.error('test: 163 restored sidebar geometry invalid: ' + line)
   process.exit(1)
 }

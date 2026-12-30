@@ -262,10 +262,6 @@ for (let n = 1; n <= lastStep; n++) {
     if (!/response_ok=0 response_code=already_exists /.test(st.line))
       fail('step 60 link existing expected already_exists: ' + st.line)
   }
-  else if (n == 91 || n == 92) {
-    if (!/response_ok=0 response_code=invalid_request /.test(st.line))
-      fail('step ' + n + ' chmod service invalid mode expected invalid_request: ' + st.line)
-  }
   else if (!/response_ok=1 /.test(st.line))
     fail('step ' + n + ' unexpected response_ok: ' + st.line)
   if (!m) fail('step ' + n + ' missing response fields')

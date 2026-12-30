@@ -938,13 +938,13 @@ async function testLargeFileWindows(tempRoot) {
         firstRev + ' to ' + act.window.content_revision)
   check(!Object.hasOwn(act.window, 'dirty_from_line'), 'scroll set dirty_from_line')
 
-  // View-only subscriber event omits state/frame and stays bounded.
-  const scrollEv = await v2.waitEvent(e => e.event === 'update' && e.subscriber === subId && e.seq === r.seq,
-                                      'scroll view-only event')
+  // Same-connection windowed scroll requests carry the authoritative view in
+  // the response and must not emit a duplicate update event to that connection.
+  const scrollDup = v2.lines.find(l => l.value && l.value.type === 'event' &&
+    l.value.event === 'update' && l.value.seq === r.seq)
 
-  check(!Object.hasOwn(scrollEv.value, 'state') && !Object.hasOwn(scrollEv.value, 'frame'),
-        'view-only event still carries state/frame')
-  check(scrollEv.raw.length < EVENT_RAW_LIMIT, 'view-only event too large: ' + scrollEv.raw.length)
+  check(!scrollDup, scrollDup ? 'duplicate same-connection scroll event: ' +
+        JSON.stringify(scrollDup.value).slice(0, 200) : '')
 
   // Edit at line 5000 and save byte-exact.
   const offset = openFileForLine(lines, 5000)

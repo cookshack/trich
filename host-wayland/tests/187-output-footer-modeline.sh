@@ -130,7 +130,7 @@ cat >"$M187/main.txt" <<'SCRIPT'
 command list
 open-file sub/a.txt 1 1
 command run shell command in buffer
-text printf 'start\n'; seq 1 60; printf 'main.go:1:1: error: boom\n'; sleep 1; exit 7
+text sleep 0.2; printf 'start\n'; seq 1 60; printf 'main.go:1:1: error: boom\n'; sleep 1; exit 7
 key Enter
 shell-wait 5000
 key g
@@ -423,10 +423,14 @@ const lastPane = kvt(fLastExit, 'pane')
 const lastView = kvt(fLastExit, 'view')
 const lastMl = modelineFor(32, lastPane)
 const lastIm = readPPM(dir + '/steps/main/step-32.ppm')
-const lx = (kv(lastMl, 'pane_x') + Math.floor(kv(lastMl, 'pane_w') / 2))
+const lx = kv(fLastExit, 'text_x') + kv(fLastExit, 'text_w') + 8
 const ly = kv(fLastExit, 'footer_y') + Math.floor(kv(fLastExit, 'footer_h') / 2)
-if (!eq(px(lastIm, lx * scale, ly * scale), BG_DARK))
-  fail('final exit0 footer background wrong')
+const lastPx = px(lastIm, lx * scale, ly * scale)
+if (!eq(lastPx, BG_DARK))
+  fail('final exit0 footer background wrong got=' + JSON.stringify(lastPx) +
+       ' at=' + lx + ',' + ly + ' footer_y=' + kv(fLastExit, 'footer_y') +
+       ' footer_h=' + kv(fLastExit, 'footer_h') + ' footer=' + fLastExit +
+       ' modeline=' + lastMl)
 const outMeta = st(5).outputs.concat(st(6).outputs).join('\n')
 if (!/ service_output .*kind=output surface=shell .*diagnostic_count=1 /.test(outMeta))
   fail('output diagnostic metadata changed')

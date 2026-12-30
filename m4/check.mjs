@@ -285,6 +285,17 @@ function startMockOpenCode(expectedAuth, work, sessions) {
         res.end(JSON.stringify({ data: [] }))
         return
       }
+      if (req.method === 'GET' && p.startsWith('/api/session/') &&
+          !p.slice('/api/session/'.length).includes('/')) {
+        const sid = decodeURIComponent(p.slice('/api/session/'.length))
+        const s = sessions.find(x => x.id === sid)
+
+        if (s) {
+          res.writeHead(200, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ data: s }))
+          return
+        }
+      }
       if (req.method === 'POST' && p === '/api/session/ses_main/prompt') {
         promptId++
         res.writeHead(200, { 'content-type': 'application/json' })
@@ -380,10 +391,26 @@ async function runMockHttpCheck(tempRoot) {
       opencodeTokenEnv: 'M4_MOCK_AUTH',
       env: { M4_MOCK_AUTH: 'opencode:' + password },
     })
+    let start = await readView(svc.c)
+
+    check(start.ok === true, 'mock initial view failed')
+    let attached = await svc.c.request({
+      v: 1, id: 'attach-main', op: 'code-session', action: 'attach',
+      session: 'ses_main', base_seq: start.seq,
+    })
+
+    check(attached.ok === true && attached.attached === true,
+      'mock explicit attach main failed: ' + JSON.stringify(attached).slice(0, 400))
+    attached = await svc.c.request({
+      v: 1, id: 'attach-sub', op: 'code-session', action: 'attach',
+      session: 'ses_sub', base_seq: attached.seq,
+    })
+    check(attached.ok === true && attached.attached === true,
+      'mock explicit attach child failed: ' + JSON.stringify(attached).slice(0, 400))
     let view = await waitUntil(async () => {
       const r = await readView(svc.c)
       return findSessionView(r.view, 'ses_main') && findSessionView(r.view, 'ses_sub') ? r.view : null
-    }, 'mock discovery main+child views')
+    }, 'mock explicit attach main+child views')
     await waitUntil(() => mock.sseConnected, 'mock SSE connected', 3000, 10)
 
     const mainView = findSessionView(view, 'ses_main')

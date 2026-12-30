@@ -826,6 +826,7 @@ key k
 key C-h s
 key C-x
 key k
+open-file alpha.txt 1 1
 EOF
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
   timeout 25 "$BIN" --socket "$CB_SOCK" --token-file "$CB_TOKEN" \
@@ -1035,14 +1036,16 @@ function seqOf(st) {
   one(step(steps, 21, 'clean').overlays, /execute_overlay active=1 kind=execute .* event=open/, 'A-x reopen before C-x k')
   one(step(steps, 23, 'clean').prompts, /^info host_prompt active=1 kind=execute .* event=cancel$/, 'C-x k closes A-x execute prompt')
   one(step(steps, 23, 'clean').results, /host_prompt_result kind=execute action=cancel/, 'C-x k A-x cancel result')
-  one(step(steps, 23, 'clean').closeLogs, /phase=close source=key action=close choice=none view=prompt path="execute" ok=1 response_ok=1 code=closed_prompt /, 'C-x k prompt close log')
-  none(step(steps, 23, 'clean').reqs, /op=close-buffer /, 'C-x k on A-x sent close-buffer')
+  one(step(steps, 23, 'clean').closeLogs, new RegExp('phase=close source=key action=close choice=none view=' + alphaView + ' path="alpha\\.txt" ok=1 response_ok=1 '), 'C-x k prompt closes owner buffer log')
+  one(step(steps, 23, 'clean').reqs, new RegExp('op=close-buffer .*fields="view":"' + alphaView + '"$'), 'C-x k on A-x closes owner buffer request')
+  if (!/active_kind=builtin active_title="Buffers"/.test(step(steps, 23, 'clean').line))
+    fail('C-x k owner close did not fall back to Buffers history: ' + step(steps, 23, 'clean').line)
   one(step(steps, 26, 'clean').closeLogs, /phase=close source=key action=close choice=none view=special path="buffers" ok=1 response_ok=1 code=closed_special /, 'C-x k closes Buffers special buffer')
   one(step(steps, 26, 'clean').reqs, /op=close-buffer .*fields="view":"view-[0-9]+"$/, 'C-x k on Buffers normal close-buffer')
   one(step(steps, 29, 'clean').closeLogs, /phase=close source=key action=close choice=none view=special path="messages" ok=1 response_ok=1 code=closed_special /, 'C-x k closes Messages special buffer')
   one(step(steps, 29, 'clean').reqs, /op=close-buffer .*fields="view":"view-[0-9]+"$/, 'C-x k on Messages normal close-buffer')
-  if (!/active_kind=editable active_title="alpha\.txt"/.test(step(steps, 29, 'clean').line))
-    fail('C-x k on special buffers changed active alpha buffer: ' + step(steps, 29, 'clean').line)
+  if (!/active_kind=listing active_title="Dir /.test(step(steps, 29, 'clean').line))
+    fail('C-x k on special buffers did not fall back to startup Dir: ' + step(steps, 29, 'clean').line)
   if (lines.some(l => /^info host_tab_bar |^info host_tab_action |^info window_request .* op=tab /.test(l)))
     fail('clean close-buffer run emitted tab chrome/request')
   console.log('  close-buffer clean/buffers/ring/key-meta/describe/A-x/prompt-special assertions PASS')

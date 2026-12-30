@@ -1198,17 +1198,17 @@ cat >"$CPH_DIR/enter-click.txt" <<'EOF'
 focus ses_main
 key Enter
 text prompt enter click
-cursor-probe 778 370
+cursor-probe 787 370
 pointer-enter 300 370
 cursor-probe 300 370
-pointer-enter 778 370
-cursor-probe 778 370
-pointer-enter 778 370
-click-at 778 370
+pointer-enter 787 370
+cursor-probe 787 370
+pointer-enter 787 370
+click-at 787 370
 command run code steer
 text steer enter click
-pointer-enter 778 370
-click-at 778 370
+pointer-enter 787 370
+click-at 787 370
 EOF
 run_cph_host enter-click edit "$CPH_DIR/enter-click.txt" --width 800 --height 400
 node - "$CPH_DIR/enter-click.out" <<'NODE'

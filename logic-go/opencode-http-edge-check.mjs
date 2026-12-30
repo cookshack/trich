@@ -315,8 +315,8 @@ async function testAuthFailureAndBackoff(tempRoot) {
       'SSE first retry backoff too short: ' + (times[ 1 ] - times[ 0 ]) + 'ms')
     check(times[ 2 ] - times[ 1 ] >= 600,
       'SSE second retry backoff too short: ' + (times[ 2 ] - times[ 1 ]) + 'ms')
-    check(mock.requests.some(r => r.method === 'GET' && r.path === '/api/session' &&
-      r.auth === authHeader), 'discovery did not send expected auth header')
+    check(mock.requests.some(r => r.method === 'GET' && r.path === '/api/event' &&
+      r.auth === authHeader), 'SSE did not send expected auth header')
 
     const state = await svc.request('state')
 
@@ -753,8 +753,18 @@ async function testEdgeAdapter(tempRoot) {
   let closed = false
 
   try {
-    // Discovery + history ordering + history error tolerance + per-session
+    // Explicit attach: history ordering + history error tolerance + per-session
     // permission/form/question loads continuing after history failures.
+    let attachState = await svc.request('state')
+    for (const sid of [ 'ses_edge', 'ses_hist_err', 'ses_hist_bad' ]) {
+      const att = await svc.request('code-session', {
+        action: 'attach', session: sid, base_seq: attachState.seq,
+      })
+
+      check(att.ok === true && att.attached === true && att.session_id === sid,
+        'explicit attach ' + sid + ' failed: ' + JSON.stringify(att).slice(0, 400))
+      attachState = await svc.request('state')
+    }
     let view = await waitUntil(async () => {
       const r = await svc.request('view')
       const edge = findView(r.view, 'ses_edge')
@@ -774,7 +784,7 @@ async function testEdgeAdapter(tempRoot) {
           histErr.external.pending_permission.id !== 'perm_after_err')
         return null
       return r.view
-    }, 'fresh discovery + history ordering/errors', 6000, 20)
+    }, 'explicit attach + history ordering/errors', 6000, 20)
 
     check(view.views.filter(v => v.kind === 'external-stream').length === 3 &&
       view.domain.sessions.length === 3 &&
@@ -1241,7 +1251,7 @@ async function testEdgeAdapter(tempRoot) {
       'secret leaked into restore file')
     await svc.s.close()
     closed = true
-    console.log('opencode-http-edge-check: PASS 500/malformed JSON/form+question 404/multi-field answers/adapter_error no-mutation/secret non-leak')
+    console.log('opencode-http-edge-check: PASS 500/malformed JSON/optional GET 404/multi-field answers/adapter_error no-mutation/secret non-leak')
   }
   finally {
     if (!closed)

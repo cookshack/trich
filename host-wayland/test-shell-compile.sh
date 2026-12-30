@@ -261,7 +261,7 @@ one([ step(9).line ], /active_kind=output active_title="Shell: pwd; seq 1 60/, '
 if (step(9).kind !== 'output') fail('shell view kind ' + step(9).kind)
 one(step(9).outputs, / service_output .*command="pwd; seq 1 60/, 'shell command metadata')
 // 10: shell-wait completes the command and leaves output focused.
-one([ ...step(9).outputs, ...step(10).outputs ], / service_output .*kind=output surface=shell .*cwd=[^ ]*sub status=exited exit=3 running=0 .*truncated=0 bytes=\d+ limit=65536 timeout_ms=30000 restored=0 lines=6[0-9] /, 'shell output metadata')
+one([ ...step(9).outputs, ...step(10).outputs ], / service_output .*kind=output surface=shell .*cwd=[^ ]*sub status=exited exit=3 running=0 .*truncated=0 bytes=\d+ limit=65536 timeout_ms=0 restored=0 lines=6[0-9] /, 'shell output metadata')
 one([ step(10).line ], /active_kind=output active_title="Shell: pwd; seq 1 60/, 'shell output stays active')
 // 11-12: output scroll commands update the service pane first_line.
 one(step(11).reqs, /op=view-scroll .*"dy":/, 'output scroll down request')
@@ -284,7 +284,7 @@ one(step(20).prompts, /kind=compile .*event=edit/, 'compile prompt edit')
 one(step(21).reqs, /op=shell-run .*"surface":"compile".*"command":"printf compile-ok/, 'compile-run request')
 one([ step(21).line ], /active_kind=output active_title="Compile: printf compile-ok/, 'compile output focus')
 one(step(21).outputs, / service_output .*surface=compile .*command="printf compile-ok/, 'compile command metadata')
-one([ ...step(21).outputs, ...step(22).outputs ], / service_output .*surface=compile .*cwd=[^ ]*\/sub status=exited exit=0 running=0 .*limit=65536 timeout_ms=30000 restored=0 lines=3 /, 'compile output metadata')
+one([ ...step(21).outputs, ...step(22).outputs ], / service_output .*surface=compile .*cwd=[^ ]*\/sub status=exited exit=0 running=0 .*limit=65536 timeout_ms=0 restored=0 lines=3 /, 'compile output metadata')
 one([ step(22).line ], /active_kind=output active_title="Compile: printf compile-ok/, 'compile output stays active')
 // Prompt result logs for shell and compile.
 one(step(9).results, /^info host_prompt_result kind=shell action=submit command="/, 'shell prompt result')

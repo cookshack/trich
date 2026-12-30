@@ -211,28 +211,31 @@ async function scenarioHeadlessEdit(tempRoot) {
         r.view.buffer.modified === true, 'type mismatch')
   check(readWorkspaceFile(work, 'a.txt') === 'alpha\n', 'unsaved type changed workspace')
 
+  r = await step({ op: 'key', keys: 'A-<' }, 'key A-<')
+  check(r.ok === true && r.seq === 4 && r.view.point.offset === 0, 'key A-< mismatch')
+
   r = await step({ op: 'search', text: 'beta' }, 'search beta')
-  check(r.ok === true && r.seq === 5 && r.view.prompt.active === true &&
+  check(r.ok === true && r.seq === 6 && r.view.prompt.active === true &&
         r.view.prompt.kind === 'search' && r.view.prompt.text === 'beta' &&
         r.view.point.offset === 10, 'search mismatch: ' + JSON.stringify(r.view.prompt) +
         ' point=' + r.view.point.offset)
   check(r.audit && r.audit.actor === 'agent:ses_m3t2_demo', 'audit missing on search')
 
   r = await step({ op: 'key', keys: 'Enter' }, 'accept search')
-  check(r.ok === true && r.seq === 6 && r.view.prompt.active === false &&
+  check(r.ok === true && r.seq === 7 && r.view.prompt.active === false &&
         r.view.point.offset === 10, 'search accept mismatch')
 
   r = await step({ op: 'save' }, 'save')
-  check(r.ok === true && r.seq === 7 && r.view.buffer.modified === false &&
+  check(r.ok === true && r.seq === 8 && r.view.buffer.modified === false &&
         r.view.echo === 'Saved', 'save mismatch')
   check(readWorkspaceFile(work, 'a.txt') === 'alpha\nbeta\n', 'saved workspace bytes mismatch')
 
   r = await step({ op: 'view' }, 'view')
-  check(r.ok === true && r.seq === 7 && r.view.seq === 7 &&
+  check(r.ok === true && r.seq === 8 && r.view.seq === 8 &&
         r.view.buffer.text === 'alpha\nbeta\n', 'view mismatch')
 
   r = await step({ op: 'state' }, 'state')
-  check(r.ok === true && r.seq === 7 && r.view.seq === 7 &&
+  check(r.ok === true && r.seq === 8 && r.view.seq === 8 &&
         typeof r.state === 'string' && typeof r.frame === 'string', 'state mismatch')
   const stateText = r.state
   const frameText = r.frame

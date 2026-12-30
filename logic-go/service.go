@@ -1736,6 +1736,14 @@ func (s *contextService) applyMutation(req *JsonVal, id any, audit *auditMeta, e
 	s.seq++
 	snap := s.makeSnapshot(audit)
 	fields := map[string]any{"ok": true, "view": s.snapView(&snap)}
+	if ev.Type == SLICE_EVENT_RESIZE && audit != nil &&
+		audit.Source == "window" && audit.Actor == "window" &&
+		len(s.windowPrompts) > 0 {
+		/* The host combines its initial window resize with the first view
+		 * request; keep the window-only restore drafts attached to that
+		 * combined view response just like a plain `view` op. */
+		fields["window_prompts"] = s.windowPromptsSlice()
+	}
 	if res.ClipboardAction != "" {
 		fields["clipboard"] = map[string]any{
 			"action": res.ClipboardAction,

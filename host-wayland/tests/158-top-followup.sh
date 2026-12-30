@@ -413,7 +413,7 @@ const contentTop = 19, rowH = 19, modelineRows = 0, baseHeader = 8
 const modelineExtra = 3
 function scrollGutterTop(img) {
   const start = contentTop + modelineRows * rowH + modelineExtra
-  const pageBg = ppmPx(img, img.w - 5, 300)
+  const pageBg = ppmPx(img, 0, 300)
   let right = -1
   for (let x = img.w - 1; x >= 0; x--) {
     if (!samePx(ppmPx(img, x, 300), pageBg)) { right = x; break }

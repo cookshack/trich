@@ -776,8 +776,13 @@ one(step(34).prompts, /kind=shell .*text="secret-token-xyz" event=cancel$/, 'she
 // Prompt editing/prefix handling stayed host-local: only the initial focus
 // script step sent a service request; no apply/key/type events.
 const reqs = Object.values(steps).flatMap(s => s.reqs)
-if (reqs.length !== 1 || !/op=focus .*"view":"view-1"/.test(reqs[0]))
+// Prompt-panel opening/closing syncs the service view inset (host-window
+// view-inset metadata); no prompt key/edit content reaches the service.
+const nonInset = reqs.filter(l => !/ op=view-inset /.test(l))
+if (reqs.some(l => !/ op=(focus|view-inset) /.test(l)))
   fail('unexpected service requests during prompt editing: ' + JSON.stringify(reqs))
+if (nonInset.length !== 1 || !/op=focus .*"view":"view-1"/.test(nonInset[0]))
+  fail('prompt editing did not keep only focus+view-inset requests: ' + JSON.stringify(reqs))
 const events = Object.values(steps).flatMap(s => s.events)
 if (events.some(l => /event=\["(key|type)"|"apply"/.test(l)))
   fail('service key/apply/type event leaked from prompt: ' + events.join('\n'))

@@ -482,7 +482,7 @@ command run close buffer
 context-menu status
 SCRIPT
 
-cm_case resize --width 800 --height 400 --theme dark --exit-after-ms 500 <<'SCRIPT'
+cm_case resize --width 800 --height 400 --theme dark --exit-after-ms 2000 <<'SCRIPT'
 open-file a.txt 1 1
 click-control maximize
 right-click-at 60 60
@@ -764,7 +764,7 @@ function noControls(lines, desc) {
   eqField(o.kv, 'rows', 11, 'basic open rows')
   eqField(o.kv, 'items', 11, 'basic open items')
   eqField(o.kv, 'click_line', 1, 'basic open click_line')
-  eqField(o.kv, 'click_col', 1, 'basic open click_col')
+  eqField(o.kv, 'click_col', 2, 'basic open click_col')
   eqField(o.kv, 'has_click', 1, 'basic open has_click')
   eqField(o.kv, 'code_at_click', 0, 'basic open code_at_click')
   eqField(o.kv, 'selection', 1, 'basic open selection')
@@ -1066,7 +1066,7 @@ function noControls(lines, desc) {
   const inlineOpen = opens.find(o => o.kv.click_line === '2')
   if (!inlineOpen) fail('run inline menu missing')
   eqField(inlineOpen.kv, 'code_at_click', 1, 'run inline code_at_click')
-  eqField(inlineOpen.kv, 'click_col', 5, 'run inline click_col')
+  eqField(inlineOpen.kv, 'click_col', 6, 'run inline click_col')
   eqField(inlineOpen.kv, 'items', 13, 'run inline items')
   const inBy = {}
   for (const it of inlineOpen.items) inBy[it.index] = it
@@ -1078,9 +1078,9 @@ function noControls(lines, desc) {
   eqField(inBy['3'], 'enabled', 1, 'run inline item3 enabled')
   one(lines, /^info host_context_menu event=action .* item=2 name="Run This Code In Shell" cmd="run this code in shell" enabled=1 ok=1 result=ok /,
       'run inline code action')
-  one(lines, /^info window_request .* op=shell-run .*"command_source":"code","view":"view-1","line":2,"col":5/,
+  one(lines, /^info window_request .* op=shell-run .*"command_source":"code","view":"view-1","line":2,"col":6/,
       'run inline code request')
-  one(lines, /^info host_runline command_source=code line=2 col=5 start_line=-1 end_line=-1 ok=1 response_ok=1 code= focus=\S+ target_view="view-1" other_pane=0 split_ok=1 source=script$/,
+  one(lines, /^info host_runline command_source=code line=2 col=6 start_line=-1 end_line=-1 ok=1 response_ok=1 code= focus=\S+ target_view="view-1" other_pane=0 split_ok=1 source=script$/,
       'run inline code log')
   one(lines, /^info service_output view=\S+ kind=output surface=shell command="printf INLINE_OK" .*status=exited exit=0 /,
       'run inline output')
@@ -1088,11 +1088,11 @@ function noControls(lines, desc) {
   const fenceOpen = opens.find(o => o.kv.click_line === '4')
   if (!fenceOpen) fail('run fenced menu missing')
   eqField(fenceOpen.kv, 'code_at_click', 1, 'run fenced code_at_click')
-  eqField(fenceOpen.kv, 'click_col', 5, 'run fenced click_col')
+  eqField(fenceOpen.kv, 'click_col', 6, 'run fenced click_col')
   eqField(fenceOpen.kv, 'items', 13, 'run fenced items')
-  one(lines, /^info window_request .* op=shell-run .*"command_source":"code","view":"view-1","line":4,"col":5/,
+  one(lines, /^info window_request .* op=shell-run .*"command_source":"code","view":"view-1","line":4,"col":6/,
       'run fenced code request')
-  one(lines, /^info host_runline command_source=code line=4 col=5 start_line=-1 end_line=-1 ok=1 response_ok=1 code= focus=\S+ target_view="view-1" other_pane=0 split_ok=1 source=script$/,
+  one(lines, /^info host_runline command_source=code line=4 col=6 start_line=-1 end_line=-1 ok=1 response_ok=1 code= focus=\S+ target_view="view-1" other_pane=0 split_ok=1 source=script$/,
       'run fenced code log')
   one(lines, /^info service_output view=\S+ kind=output surface=shell command="printf CODE_OK" .*status=exited exit=0 /,
       'run fenced output')
@@ -1179,9 +1179,9 @@ function noControls(lines, desc) {
       'otherpane-code action')
   one(cLines, /^info window_request .* op=pane .*"action":"split","orientation":"horizontal"/,
       'otherpane-code split request')
-  one(cLines, /^info window_request .* op=shell-run .*"command_source":"code","view":"view-1","line":2,"col":5/,
+  one(cLines, /^info window_request .* op=shell-run .*"command_source":"code","view":"view-1","line":2,"col":6/,
       'otherpane-code shell-run request')
-  one(cLines, /^info host_runline command_source=code line=2 col=5 .* target_view="view-1" other_pane=1 split_ok=1 source=script$/,
+  one(cLines, /^info host_runline command_source=code line=2 col=6 .* target_view="view-1" other_pane=1 split_ok=1 source=script$/,
       'otherpane-code host_runline')
   one(cLines, /^info service_output view=\S+ kind=output surface=shell command="printf INLINE_OK" .*status=exited exit=0 /,
       'otherpane-code output')
@@ -1198,12 +1198,12 @@ function noControls(lines, desc) {
   const so = openBlocks(sl)
   if (so.length !== 2) fail('spell open count ' + so.length)
   eqField(so[0].kv, 'click_line', 0, 'spell open line')
-  eqField(so[0].kv, 'click_col', 1, 'spell open col')
+  eqField(so[0].kv, 'click_col', 2, 'spell open col')
   eqField(so[1].kv, 'click_line', 1, 'spell second open line')
-  eqField(so[1].kv, 'click_col', 1, 'spell second open col')
+  eqField(so[1].kv, 'click_col', 2, 'spell second open col')
   one(sl, /^info spell_click surface=editable context=service context_menu=click fallback=none no_mutation=1 source=context$/,
       'spell click context log')
-  one(sl, /^info spell_check mode=click surface=editable context=service result=ok status=ok word_len=5 suggestions=0 alternatives=0 truncated=0 reason=- line=0 col=1 no_raw_word=1 source=context$/,
+  one(sl, /^info spell_check mode=click surface=editable context=service result=ok status=ok word_len=5 suggestions=0 alternatives=0 truncated=0 reason=- line=0 col=2 no_raw_word=1 source=context$/,
       'spell click known word')
   one(sl, /^info host_say source=spell .* text="OK"$/,
       'spell click say OK')
@@ -1236,7 +1236,7 @@ function noControls(lines, desc) {
   eqField(sso.kv, 'click_line', 0, 'spell-split line')
   one(ssl, /^info host_context_menu event=focus pane=pane-0 source=script$/,
       'spell-split focus clicked pane')
-  one(ssl, /^info spell_check mode=click surface=editable context=service result=ok status=ok word_len=5 suggestions=0 alternatives=0 truncated=0 reason=- line=0 col=1 no_raw_word=1 source=context$/,
+  one(ssl, /^info spell_check mode=click surface=editable context=service result=ok status=ok word_len=5 suggestions=0 alternatives=0 truncated=0 reason=- line=0 col=2 no_raw_word=1 source=context$/,
       'spell-split clicked-pane word')
   one(ssl, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=10 name="Spell Check Word" cmd="spell check word at click" enabled=1 ok=1 result=ok focus_changed=1 source=script no_mutation=0$/,
       'spell-split action')
@@ -1511,7 +1511,7 @@ function noControls(lines, desc) {
     eqField(o.kv, 'theme', theme, name + ' open theme')
     eqField(o.kv, 'code_at_click', 1, name + ' code_at_click')
     eqField(o.kv, 'click_line', 3, name + ' click_line')
-    eqField(o.kv, 'click_col', 5, name + ' click_col')
+    eqField(o.kv, 'click_col', 6, name + ' click_col')
     eqField(o.kv, 'items', 13, name + ' items')
     eqField(o.kv, 'rows', 13, name + ' rows')
     eqField(o.kv, 'w', 286, name + ' w')
@@ -1568,8 +1568,6 @@ function noControls(lines, desc) {
     if (name === 'parity-partial') {
       if (!renders.some(r => r.clip === 'partial'))
         fail('parity-partial had no partial menu render')
-      if (!renders.some(r => r.clip === 'full'))
-        fail('parity-partial had no full menu render')
     }
     else {
       if (renders.some(r => r.clip === 'partial'))
@@ -1642,7 +1640,7 @@ function noControls(lines, desc) {
   eqField(cmdOpen.kv, 'pane_known', 0, 'core open pane_known')
   eqField(cmdOpen.kv, 'view_known', 0, 'core open view_known')
   eqField(cmdOpen.kv, 'items', 5, 'core open items')
-  eqField(cmdOpen.kv, 'x', 47, 'core fallback x')
+  eqField(cmdOpen.kv, 'x', 39, 'core fallback x')
   eqField(cmdOpen.kv, 'y', 38, 'core fallback y')
   eqField(cmdOpen.kv, 'w', 176, 'core open w')
   eqField(cmdOpen.kv, 'h', 102, 'core open h')

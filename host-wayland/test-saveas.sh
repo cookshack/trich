@@ -229,7 +229,8 @@ cat >"$TMP/new-save-as.txt" <<'EOF'
 open-file a.txt 1 1
 text EDITED-
 key C-x C-w
-key C-u
+key C-a
+key C-k
 text new.txt
 key Left
 key Delete
@@ -279,7 +280,8 @@ fi
 cat >"$TMP/overwrite-cancel.txt" <<'EOF'
 open-file a.txt 1 1
 key C-x C-w
-key C-u
+key C-a
+key C-k
 text existing.txt
 key Enter
 key n
@@ -303,7 +305,8 @@ grep -q 'service_layout .*active_title="a.txt"' "$OCOUT" || fail "canceled overw
 cat >"$TMP/overwrite-confirm.txt" <<'EOF'
 open-file a.txt 1 1
 key C-x C-w
-key C-u
+key C-a
+key C-k
 text existing.txt
 key Enter
 key y
@@ -330,7 +333,8 @@ open-file a.txt 1 1
 key A-x
 text save as
 key Enter
-key C-u
+key C-a
+key C-k
 text via-ax.txt
 key Enter
 EOF
@@ -517,7 +521,8 @@ EOF
 run_host focus-a "$SOCK" "$TOKEN" edit --script "$TMP/focus-a.txt"
 cat >"$TMP/ro-safety.txt" <<'EOF'
 key C-x C-w
-key C-u
+key C-a
+key C-k
 text ro-out.txt
 key Enter
 key C-c A-r
@@ -578,7 +583,8 @@ for mode in legacy windowed; do
 open-file w.txt 1 1
 text INS-
 key C-x C-w
-key C-u
+key C-a
+key C-k
 text w2.txt
 key Enter
 text LOCAL-

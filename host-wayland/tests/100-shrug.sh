@@ -361,7 +361,7 @@ if (hotBar < 200 || hotBar >= 10000 || hotText < 20 || normalInk < 1000) {
   process.exit(1)
 }
 function ink(x, y) { return diff(rgb(x, y), yellRed) > 20 }
-const tx = 8 * scale
+const tx = 0 * scale
 function cellRange(col, width) {
   return [ Math.floor(tx + col * cell), Math.ceil(tx + (col + width) * cell) ]
 }

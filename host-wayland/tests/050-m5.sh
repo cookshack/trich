@@ -344,6 +344,7 @@ echo "test: PASS M5 script attention/dir file ops/marks/reveal/open-file-new und
 
 M5_STEPS_C="$M5_DIR/steps-c"
 cat >"$M5_DIR/script-c.txt" <<'EOF'
+dir sort name
 dir select 4
 key n
 key p
@@ -416,10 +417,10 @@ done
 [ ! -e "$M5_WORK/keycreated.txt" ] || { echo "test: M5 Dir key rename left old file" >&2; exit 1; }
 [ ! -e "$M5_WORK/keycopied.txt" ] || { echo "test: M5 Dir key delete-confirm did not delete" >&2; exit 1; }
 [ -d "$M5_WORK/keydir" ] || { echo "test: M5 Dir key mkdir missing" >&2; exit 1; }
-check_ppm_ink "$M5_STEPS_C/step-10.ppm" 800 400 100
-check_ppm_ink "$M5_STEPS_C/step-19.ppm" 800 400 100
+check_ppm_ink "$M5_STEPS_C/step-11.ppm" 800 400 100
+check_ppm_ink "$M5_STEPS_C/step-20.ppm" 800 400 100
 check_ppm_ink "$M5_DIR/m5c.ppm" 800 400 100
-if cmp -s "$M5_STEPS_C/step-18.ppm" "$M5_STEPS_C/step-19.ppm"; then
+if cmp -s "$M5_STEPS_C/step-19.ppm" "$M5_STEPS_C/step-20.ppm"; then
   echo "test: M5 Dir delete-confirm prompt PPM did not change" >&2
   exit 1
 fi

@@ -410,8 +410,8 @@ key q
 samples open
 dir select 5
 key Enter
-key C-x >
-key C-x <
+key C-x .
+key C-x ,
 key Right
 key Left
 theme light
@@ -514,8 +514,11 @@ for (const l of pageLogs) {
     fail('host_page log mismatch: ' + l)
 }
 // No tab bar (todo 157): full pane height yields one more content row per page.
-one(/^info host_page action=down source=key seq=C-v page=17 surface=editable from_line=0 to_line=17 /, 'editable key page log')
-one(/^info host_page action=down source=command seq=C-v page=17 surface=editable from_line=17 to_line=34 /, 'editable command page log')
+one(new RegExp('^info host_page action=down source=key seq=C-v page=' + page +
+  ' surface=editable from_line=0 to_line=' + page + ' '), 'editable key page log')
+one(new RegExp('^info host_page action=down source=command seq=C-v page=' + page +
+  ' surface=editable from_line=' + page + ' to_line=' + (page * 2) + ' '),
+  'editable command page log')
 none(/^info window_event type=apply .*"Page_Down"/, 'pending page key forwarded')
 none(/^info window_event type=apply .*"C-x"/, 'pending C-x forwarded')
 
@@ -1030,8 +1033,8 @@ for (const [ name, key ] of [
     '" key="' + key + '" contexts=service description="[^"]+" modes=editable$'),
     'command list ' + name)
 }
-one(lines, /execute_overlay .*needle="delete next" count=1 selection=0 command="delete next word" results="delete next word"/, 'delete next overlay')
-one(lines, /execute_overlay .*needle="delete previous" count=1 selection=0 command="delete previous word" results="delete previous word"/, 'delete previous overlay')
+one(lines, /execute_overlay .*needle="delete next" count=2 selection=0 command="delete next char" results="delete next char\|delete next word"/, 'delete next overlay')
+one(lines, /execute_overlay .*needle="delete previous" count=2 selection=0 command="delete previous char" results="delete previous char\|delete previous word"/, 'delete previous overlay')
 one(lines, /execute_overlay .*needle="transpose" count=2 selection=0 command="transpose chars" results="transpose chars\|transpose words"/, 'transpose overlay')
 one(lines, /execute_overlay .*needle="count region" count=1 selection=0 command="count region" results="count region"/, 'count region overlay')
 one(lines, /execute_overlay .*needle="top level" count=2 selection=0 command="top level end" results="top level end\|top level start"/, 'top level overlay')
@@ -1180,8 +1183,8 @@ EOF
   cat >"$DIR/phase6e.txt" <<'EOF'
 open-file long.txt 1 1
 scroll-x 20
-key C-x >
-key C-x <
+key C-x .
+key C-x ,
 key C-x }
 key C-x {
 scroll-x -1000
@@ -1234,8 +1237,8 @@ if (!(cols1 > 0)) fail('viewport_cols missing/invalid: ' + step(1).line)
 const maxWant = 300 - cols1 + 1
 if (scrollX(1) !== 0) fail('open-file should start at scroll_x=0')
 if (scrollX(2) !== 20) fail('scroll-x 20 scroll_x=' + scrollX(2))
-if (scrollX(3) !== 28) fail('C-x > scroll_x=' + scrollX(3))
-if (scrollX(4) !== 20) fail('C-x < scroll_x=' + scrollX(4))
+if (scrollX(3) !== 28) fail('C-x . scroll_x=' + scrollX(3))
+if (scrollX(4) !== 20) fail('C-x , scroll_x=' + scrollX(4))
 if (scrollX(5) !== 20 + cols1 - 1)
   fail('C-x } page scroll_x=' + scrollX(5) + ' want ' + (20 + cols1 - 1))
 if (scrollX(6) !== 20) fail('C-x { page scroll_x=' + scrollX(6))
@@ -1387,17 +1390,17 @@ function checkStep(n, col, lineNo, scroll, wantHscrollRe) {
     fail('step ' + n + ' missing hscroll ' + wantHscrollRe + ': ' + JSON.stringify(st.hs))
 }
 // long.txt has 3 lines -> 2-digit number width + 1 gutter column = 3;
-// viewport_cols (81 - 3 = 78) is the text content width used for reveal.
-checkStep(8, 81, 0, 4, /service_hscroll kind=cursor .* target_col=81 old_x=3 x=4 /)
-checkStep(9, 82, 0, 5, /service_hscroll kind=cursor .* target_col=82 old_x=4 x=5 /)
+// the full-width pane exposes 79 editable viewport columns for reveal.
+checkStep(8, 81, 0, 3, /service_hscroll kind=cursor .* target_col=81 old_x=2 x=3 /)
+checkStep(9, 82, 0, 4, /service_hscroll kind=cursor .* target_col=82 old_x=3 x=4 /)
 checkStep(10, 82, 0, 0, null)
-checkStep(11, 83, 0, 6, /service_hscroll kind=cursor .* target_col=83 old_x=0 x=6 /)
+checkStep(11, 83, 0, 5, /service_hscroll kind=cursor .* target_col=83 old_x=0 x=5 /)
 checkStep(13, 5, 0, 5, /service_hscroll kind=cursor .* target_col=5 old_x=20 x=5 /)
 checkStep(14, 5, 0, 20, null)
 checkStep(15, 25, 0, 20, null)
 checkStep(16, 90, 0, 20, null)
 checkStep(17, 5, 1, 5, null)
-checkStep(18, 149, 0, 72, /service_hscroll kind=cursor .* target_col=149 old_x=5 x=72 /)
+checkStep(18, 149, 0, 71, /service_hscroll kind=cursor .* target_col=149 old_x=5 x=71 /)
 function expectSetPoint(n, off) {
   const re = new RegExp('"set-point","' + off + '"')
   if (!step(n).applies.some(l => re.test(l)))
@@ -1818,7 +1821,7 @@ key('scroll-to-x 1', 2, 0, 16)
 key('scroll-to-x 2', 2, 0, 16)
 key('scroll-to-x 1000', 2, 0, 16, { hscrollMaxLine: 120, hscrollMaxX: true })
 key('scroll-to-x 0', 2, 0, 16)
-key('key C-x >', 2, 0, 16)
+key('key C-x .', 2, 0, 16)
 key('key C-e', 2, 120, 196, { revealTarget: 120 })
 key('key C-a', 2, 0, 16)
 key('open-file wide.go 2 1', 1, 0, 10)
@@ -2124,8 +2127,8 @@ key C-x
 key t
 key A-d
 key A-=
-key C-x >
-key C-x <
+key C-x .
+key C-x ,
 scroll-x 5
 click active 1 5
 command run scroll right
@@ -2176,8 +2179,8 @@ key A-t
 key A-=
 key C-x
 key t
-key C-x >
-key C-x <
+key C-x .
+key C-x ,
 scroll-x 5
 command run scroll right
 command run scroll left

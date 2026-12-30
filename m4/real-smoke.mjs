@@ -260,13 +260,27 @@ async function main() {
 
     await c1.request({ v: 1, op: 'subscribe', since_seq: first.seq })
 
-    // Fresh discovery adopts existing workspace sessions from GET /api/session.
+    // Explicitly attach the pre-existing workspace sessions; startup never
+    // auto-imports stored sessions.
+    const attachStart = await readView(c1)
+    const attachMain = await op(c1, 'code-session', {
+      action: 'attach', session: mainID, base_seq: attachStart.seq,
+    })
+
+    check(attachMain.attached === true && attachMain.session_id === mainID,
+      'real explicit attach main failed: ' + JSON.stringify(attachMain).slice(0, 300))
+    const attachChild = await op(c1, 'code-session', {
+      action: 'attach', session: childID, base_seq: attachMain.seq,
+    })
+
+    check(attachChild.attached === true && attachChild.session_id === childID,
+      'real explicit attach child failed: ' + JSON.stringify(attachChild).slice(0, 300))
     let view = await waitUntil(async () => {
       const r = await readView(c1)
       const m = findSessionView(r.view, mainID)
       const ch = findSessionView(r.view, childID)
       return m && ch ? r.view : null
-    }, 'real fresh discovery main+child views')
+    }, 'real explicit attach main+child views')
     const mainView = findSessionView(view, mainID)
     const childView = findSessionView(view, childID)
 
@@ -278,7 +292,7 @@ async function main() {
           childView.external.parent_session_id === mainID &&
           childView.external.title === 'M4 Real Child',
           'real child lane/parent/title mismatch: ' + JSON.stringify(childView.external).slice(0, 300))
-    report.exercised.fresh_session_discovery = true
+    report.exercised.explicit_session_attach = true
     report.exercised.subagent_lane = true
 
     // Live SSE discovery: create a second child after service start; it must

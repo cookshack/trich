@@ -1032,6 +1032,25 @@ async function testHTTPMultiAdapter(tempRoot) {
   })
 
   try {
+    const beforeAttach = await svc.request('state')
+
+    check(beforeAttach.ok === true, 'HTTP initial state failed')
+    const attachA = await svc.request('code-session', {
+      action: 'attach', session: 'ses_http_shared', adapter_id: 'http_a',
+      base_seq: beforeAttach.seq,
+    })
+
+    check(attachA.ok === true && attachA.attached === true &&
+      attachA.adapter_id === 'http_a',
+      'HTTP A explicit attach failed: ' + JSON.stringify(attachA).slice(0, 400))
+    const attachB = await svc.request('code-session', {
+      action: 'attach', session: 'ses_http_shared', adapter_id: 'http_b',
+      base_seq: attachA.seq,
+    })
+
+    check(attachB.ok === true && attachB.attached === true &&
+      attachB.adapter_id === 'http_b',
+      'HTTP B explicit attach failed: ' + JSON.stringify(attachB).slice(0, 400))
     const initial = await waitUntil(async () => {
       const rv = await svc.request('view')
 
@@ -1045,7 +1064,7 @@ async function testHTTPMultiAdapter(tempRoot) {
         b.external.pending_question)
         return rv
       return null
-    }, 'two HTTP adapters discovered sessions', 4000, 15)
+    }, 'two HTTP adapters attached sessions', 4000, 15)
     const view = initial.view
     const viewA = findView(view, 'ses_http_shared', 'http_a')
     const viewB = findView(view, 'ses_http_shared', 'http_b')

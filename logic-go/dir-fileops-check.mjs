@@ -329,7 +329,7 @@ async function testStdioOps(root) {
     await expectErr('touch-ctrl', { action: 'touch', path: 'bad\u0000' + secretToken }, 'invalid_path')
     await expectErr('touch-root', { action: 'touch', path: '.' }, 'invalid_path')
     await expectErr('link-exists', { action: 'link', target: 'a.txt', to: 'b.txt' }, 'already_exists')
-    await expectErr('link-self', { action: 'link', target: 'a.txt', to: 'a.txt' }, 'invalid_path')
+    await expectErr('link-self', { action: 'link', target: 'a.txt', to: 'a.txt' }, 'already_exists')
     await expectErr('link-exists-dangling', { action: 'link', target: 'a.txt', to: 'dangling.txt' }, 'already_exists')
     await expectErr('link-dest-dangle', { action: 'link', target: 'a.txt', to: 'dangle' }, 'already_exists')
     await expectErr('link-dest-ctrl', { action: 'link', target: 'a.txt', to: 'bad\n' + secretToken }, 'invalid_path')
@@ -371,20 +371,23 @@ async function testStdioOps(root) {
       await expectOk(id, { action: 'touch', path })
     check(Fs.statSync(Path.join(outside, 'secret.txt')).mtimeMs > Date.now() - 60000,
           'touch outside target mtime not updated')
-    for (const [ id, target, to ] of [
-      [ 'link-target-escape', 'escape-file', 'x1.txt' ],
-      [ 'link-target-escape-dir', 'escape-dir/secret.txt', 'x2.txt' ],
-      [ 'link-target-dangle', 'dangle', 'x3.txt' ],
-      [ 'link-target-loop', 'loop', 'x4.txt' ],
-      [ 'link-target-traversal', '../outside/secret.txt', 'x5.txt' ],
-      [ 'link-target-absolute', Path.join(outside, 'secret.txt'), 'x6.txt' ],
+    for (const [ id, target, to, expectedDest ] of [
+      [ 'link-target-escape', 'escape-file', 'x1.txt', Path.join(work, 'x1.txt') ],
+      [ 'link-target-escape-dir', 'escape-dir/secret.txt', 'x2.txt',
+        Path.join(outside, 'x2.txt') ],
+      [ 'link-target-dangle', 'dangle', 'x3.txt', Path.join(work, 'x3.txt') ],
+      [ 'link-target-loop', 'loop', 'x4.txt', Path.join(work, 'x4.txt') ],
+      [ 'link-target-traversal', '../outside/secret.txt', 'x5.txt',
+        Path.join(outside, 'x5.txt') ],
+      [ 'link-target-absolute', Path.join(outside, 'secret.txt'), 'x6.txt',
+        Path.join(outside, 'x6.txt') ],
     ]) {
       r = await expectOk(id, { action: 'link', target, to })
-      check(r.target === to && Fs.lstatSync(Path.join(work, to)).isSymbolicLink(),
+      check(Fs.lstatSync(expectedDest).isSymbolicLink(),
             id + ' symlink missing: ' + JSON.stringify(r))
     }
-    check(Fs.readFileSync(Path.join(work, 'x5.txt'), 'utf8') === 'OUTSIDE_SECRET_FILEOPS\n' &&
-          Fs.readFileSync(Path.join(work, 'x6.txt'), 'utf8') === 'OUTSIDE_SECRET_FILEOPS\n',
+    check(Fs.readFileSync(Path.join(outside, 'x5.txt'), 'utf8') === 'OUTSIDE_SECRET_FILEOPS\n' &&
+          Fs.readFileSync(Path.join(outside, 'x6.txt'), 'utf8') === 'OUTSIDE_SECRET_FILEOPS\n',
           'outside-target symlink content mismatch')
     for (const [ id, to ] of [
       [ 'link-dest-escape', 'escape-dir/x7.txt' ],
@@ -396,9 +399,15 @@ async function testStdioOps(root) {
         ? Path.join(outside, Path.basename(to))
         : (to.startsWith('escape-dir/') ? Path.join(outside, Path.basename(to)) : Path.join(work, to))
 
-      check(Fs.lstatSync(dest).isSymbolicLink() &&
-            Fs.readFileSync(dest, 'utf8') === 'alpha\n',
-            id + ' outside destination link mismatch')
+      check(Fs.lstatSync(dest).isSymbolicLink(),
+            id + ' outside destination symlink missing')
+      if (id === 'link-dest-escape')
+        check(Fs.readlinkSync(dest) === '../a.txt',
+              id + ' lexical relative destination target mismatch: ' +
+              JSON.stringify(Fs.readlinkSync(dest)))
+      else
+        check(Fs.readFileSync(dest, 'utf8') === 'alpha\n',
+              id + ' outside destination link mismatch')
     }
 
     const beforeStaleSeq = seq

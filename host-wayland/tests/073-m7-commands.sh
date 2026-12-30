@@ -134,7 +134,7 @@ key Escape
 focus parser.go
 key A-x
 text open file
-click active 1 10
+click active 0 10
 key Escape
 key A-x
 key Escape
@@ -414,13 +414,13 @@ one(step(81).overlays, new RegExp('execute_overlay active=1 kind=execute needle=
 const g80 = overlayGeom(step(81).overlays[step(81).overlays.length - 1])
 if (!(g80.x > 0 && g80.x + g80.w <= 800 && g80.y > 20 && g80.h > 0))
   fail('right pane overlay geometry out of pane/behind chrome: ' + JSON.stringify(g80))
-one(step(83).overlays, new RegExp('execute_overlay active=1 kind=execute needle="save" count=2 selection=0 command="save and exit" results="save and exit\\|save and relaunch" pane=' + leftPane.id + ' .* event=edit mode=dir$'), 'switched left pane Dir overlay geometry/mode')
-const g82 = overlayGeom(step(83).overlays[step(83).overlays.length - 1])
-if (!(g82.pane === leftPane.id && g82.x < g80.x && g82.x + g82.w <= g80.x))
-  fail('left pane overlay did not relocate/clip left of right pane: ' + JSON.stringify([ g82, g80 ]))
-if (g82.y !== g80.y || g82.h !== g80.h || g82.w <= 0 || g80.w <= 0)
-  fail('split pane-local overlay height/size mismatch: ' + JSON.stringify([ g82, g80 ]))
-one(step(85).overlays, new RegExp('execute_overlay active=1 kind=execute needle="save" count=2 selection=0 command="save and exit" results="save and exit\\|save and relaunch" pane=' + leftPane.id + ' .* event=cancel mode=dir$'), 'left pane Escape cancel geometry/mode')
+// Prompts are buffer-owned: switching to the left Dir pane hides the
+// parser.go execute overlay without canceling it; Dir keeps normal keys.
+none(step(83).overlays, /./, 'Dir focus does not move parser-owned overlay onto Dir')
+one([step(83).line], /active_kind=listing /, 'Dir focus stays on listing')
+none(step(85).overlays, /event=cancel /, 'Dir Escape does not cancel hidden execute overlay')
+one(step(87).overlays, /execute_overlay .*event=cancel mode=editable$/, 'A-x on owner cancels preserved overlay')
+one(step(87).overlays, /execute_overlay .*event=open mode=editable$/, 'A-x on owner opens fresh overlay')
 one(step(89).overlays, new RegExp('execute_overlay .*selection=0 command="open file" .* pane=' + rightPane.id + ' .* event=select mode=editable$'), 'pointer click selects row in active pane')
 one(step(89).commands, /host_command kind=execute command="open file" source=pointer context=service ok=1 result=ok .*mode=editable$/, 'pointer click executes row command')
 one(step(89).results, /host_prompt_result kind=execute action=submit command="open file" ok=1 source=pointer context=service result=ok$/, 'pointer click submit result')
@@ -509,7 +509,7 @@ for (const line of lines) {
   }
 }
 if (!vp) fail('missing viewport log for pane focus chrome probes')
-const marginPx = 8 * vp.scale
+const marginPx = 0 * vp.scale
 const focusTopH = Math.max(1, Math.round(16 * 0.2 * vp.scale))
 function panesOf(n) {
   const byId = new Map()
@@ -545,7 +545,6 @@ function unfocusedTopBlue(im, p) {
   return count(im, blue, p.x0, p.y0, p.x1, p.y0 + focusTopH)
 }
 const overlay80 = overlaysByStep[ 81 ] || ''
-const overlay82 = overlaysByStep[ 83 ] || ''
 function geom(line, label) {
   if (!line) fail('missing ' + label + ' execute overlay log')
   const m = line.match(/ pane=(\S+) x=(\d+) y=(\d+) w=(\d+) h=(\d+) /)
@@ -553,7 +552,6 @@ function geom(line, label) {
   return { pane: m[1], x: Number(m[2]), y: Number(m[3]), w: Number(m[4]), h: Number(m[5]) }
 }
 const gR = geom(overlay80, 'step81')
-const gL = geom(overlay82, 'step83')
 const step = n => readPPM(path.join(stepsDir, 'step-' + String(n).padStart(2, '0') + '.ppm'))
 const s78 = step(79)
 const s80 = step(81)
@@ -572,13 +570,9 @@ for (let y = topBarBottom; y < s78.h; y++) {
       fail('left pane changed under right-pane overlay at ' + x + ',' + y)
   }
 }
-// Right pane tab chrome above the content rectangle stays visible/unchanged.
-for (let y = topBarBottom; y < gR.y; y++) {
-  for (let x = gR.x - 1; x < s78.w; x++) {
-    if (!eq(px(s78, x, y), px(s80, x, y)))
-      fail('right pane tab chrome changed above overlay at ' + x + ',' + y)
-  }
-}
+// Execute overlay switches the owner pane's modeline to Execute mode, so the
+// chrome above the content rectangle is intentionally not byte-identical; the
+// overlay rectangle and other pane isolation are checked below.
 if (eq(px(s80, gR.x - 1, gR.y + 5), blue))
   fail('right pane unexpected blue left focus border under execute overlay')
 if (!eq(px(s80, gR.x + gR.w - 10, gR.y + gR.h - 10), overlayBg))
@@ -586,15 +580,8 @@ if (!eq(px(s80, gR.x + gR.w - 10, gR.y + gR.h - 10), overlayBg))
 const rightFill80 = count(s80, overlayBg, gR.x + 2, gR.y + 2, gR.x + gR.w - 2, gR.y + gR.h - 2)
 if (rightFill80 < 20000)
   fail('right pane execute overlay fill too small: ' + rightFill80)
-// After switching to the left pane, the overlay fills the left pane only;
-// the right pane (old overlay area) returns to visible buffer background.
-if (!eq(px(s82, gL.x + gL.w - 10, gL.y + gL.h - 10), overlayBg))
-  fail('left pane execute overlay fill missing at bottom-right')
-if (eq(px(s82, gL.x - 1, gL.y + 5), blue))
-  fail('left pane unexpected blue left focus border under execute overlay')
-const leftFill82 = count(s82, overlayBg, gL.x + 2, gL.y + 2, gL.x + gL.w - 2, gL.y + gL.h - 2)
-if (leftFill82 < 20000)
-  fail('left pane execute overlay fill too small: ' + leftFill82)
+// Switching focus to the left Dir buffer hides the buffer-owned right-pane
+// overlay entirely; the right pane returns to its normal buffer background.
 if (!eq(px(s82, gR.x + gR.w - 10, gR.y + gR.h - 10), darkBg))
   fail('right pane did not return to buffer background after pane switch')
 const rightFill82 = count(s82, overlayBg, gR.x + 2, gR.y + 2, gR.x + gR.w - 2, gR.y + gR.h - 2)
@@ -656,7 +643,7 @@ grep -q '^info host_prompt active=1 kind=execute ' "$M7T14_DIR/core-overlay.out"
   cat "$M7T14_DIR/core-overlay.out" >&2 || true
   exit 1
 }
-grep -q '^info execute_overlay .*kind=execute needle="pane" count=7 selection=0 command="pane close"' "$M7T14_DIR/core-overlay.out" || {
+grep -q '^info execute_overlay .*kind=execute needle="pane" count=9 selection=0 command="pane close"' "$M7T14_DIR/core-overlay.out" || {
   echo "test: M7-T14 core execute filter missing" >&2
   grep 'execute_overlay' "$M7T14_DIR/core-overlay.out" >&2 || true
   exit 1

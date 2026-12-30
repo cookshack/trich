@@ -286,7 +286,7 @@ key Space
 key Backspace
 key q
 open-file edit.txt 1 1
-key End
+key C-e
 key Space
 text Z
 key Backspace

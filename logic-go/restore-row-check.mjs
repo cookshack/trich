@@ -1036,11 +1036,19 @@ async function main() {
         })
         secrets.push(liveSvc.token)
         await waitUntil(() => liveMock.sseConnected, 'mock live SSE connected', 3000, 10)
+        const attachState = await liveSvc.rq('state')
+        const attach = await liveSvc.rq('code-session', {
+          action: 'attach', session: 'ses_http', base_seq: attachState.seq,
+        })
+
+        check(attach.ok === true && attach.attached === true &&
+          attach.session_id === 'ses_http',
+          'mock live explicit attach failed: ' + JSON.stringify(attach).slice(0, 400))
         await waitUntil(async () => {
           const rv = await liveSvc.rq('view')
 
           return findSessionView(rv.view, 'ses_http') ? rv : null
-        }, 'mock live session discovered', 3000, 10)
+        }, 'mock live session attached view', 3000, 10)
 
         liveMock.broadcast({
           type: 'session.inbox.enqueued',

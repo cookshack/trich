@@ -181,6 +181,7 @@ const xRow = (r) => xMid
 const yRow = (r) => rowY(r)
 const xOutside = 2
 const yOutside = (top + 8 * lineH) / scale
+const yOverlayOutside = (top - lineH / 2) / scale
 const f = (n) => n.toFixed(3)
 const at = (x, y) => f(x) + ' ' + f(y)
 const write = (name, lines) => fs.writeFileSync(Path.join(dir, name), lines.join('\n') + '\n')
@@ -261,7 +262,7 @@ write('files.txt', [
   'cursor-probe ' + at(xRow(2), yRow(2)),
   'cursor-probe ' + at(xHeader, yHeader),
   'click-at ' + at(xHeader, yHeader),
-  'click-at ' + at(xOutside, yOutside),
+  'click-at ' + at(xOutside, yOverlayOutside),
   'click-at ' + at(xRow(2), yRow(2)),
   'open-file parser.go 1 1',
   'key C-x C-f',
@@ -326,7 +327,7 @@ write('session.txt', [
   'cursor-probe ' + at(xRow(2), yRow(2)),
   'cursor-probe ' + at(xHeader, yHeader),
   'click-at ' + at(xHeader, yHeader),
-  'click-at ' + at(xOutside, yOutside),
+  'click-at ' + at(xOutside, yOverlayOutside),
   'click-at ' + at(xRow(2), yRow(2)),
 ])
 

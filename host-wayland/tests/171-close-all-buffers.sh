@@ -285,10 +285,12 @@ one(step(31).reqs, /op=close-buffer /, 'C-x k top close request')
 if (/active_kind=processes /.test(steps[31].line))
   fail('top/processes view remained focused after close: ' + steps[31].line)
 
-// Steps 32-34: A-x prompt then command run close buffer closes only the prompt.
+// Steps 32-34: A-x prompt then command run close buffer cancels the
+// buffer-owned prompt and closes its owner editable buffer (b.txt).
 one(step(34).results, /host_prompt_result kind=execute action=cancel/, 'command close buffer cancels A-x prompt')
-one(step(34).closeLogs, /phase=close .*source=direct action=direct choice=none view=prompt path="execute" ok=1 response_ok=1 code=closed_prompt /, 'command close buffer prompt log')
-none(step(34).reqs, /op=close-buffer /, 'closing prompt sent close-buffer')
+one(step(34).closeLogs, /phase=close .*source=direct action=direct choice=none view=view-[0-9]+ path="b\.txt" ok=1 response_ok=1 code= /, 'command close buffer owner buffer log')
+one(step(34).reqs, /op=close-buffer .*fields="view":"view-[0-9]+"$/, 'closing prompt sent owner close-buffer')
+one([step(34).line], /active_kind=editable active_title="a\.txt"/, 'C-x k owner close falls back to a.txt')
 
 // Steps 35-36: command run close buffer on About builtin closes special via close-buffer.
 one(step(36).closeLogs, /phase=close .*source=direct action=direct choice=none view=special path="about" ok=1 response_ok=1 code=closed_special /, 'command close buffer About special log')

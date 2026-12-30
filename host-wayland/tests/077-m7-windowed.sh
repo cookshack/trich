@@ -1023,12 +1023,12 @@ cat >"$M7T22_DIR/prep-code-b.jsonl" <<'EOF'
 EOF
 m7t22_agent code-b <"$M7T22_DIR/prep-code-b.jsonl"
 cat >"$M7T22_DIR/code-b-script.txt" <<'EOF'
-key Space
+command run code row select
 EOF
 run_m7t22_host code-b 800 300 --windowed-view \
   --script "$M7T22_DIR/code-b-script.txt"
 if grep -q 'response_ok=0' "$M7T22_DIR/code-b.out"; then
-  echo "test: M7-T22 Code offscreen Space script rejected an action" >&2
+  echo "test: M7-T22 Code offscreen row-select script rejected an action" >&2
   grep 'script_step .*response_ok=0' "$M7T22_DIR/code-b.out" >&2 || true
   exit 1
 fi
@@ -1041,7 +1041,7 @@ const out = Fs.readFileSync(Path.join(dir, 'code-b.out'), 'utf8')
 const lines = out.split('\n')
 if (!lines.some(l => l.startsWith('info window_request ') &&
     /op=code-row .*fields="action":"select","row_id":"part:call_edge:diff:2"$/.test(l)))
-  fail('Code offscreen Space did not select by global row_id')
+  fail('Code offscreen code row select command did not select by global row_id')
 if (!lines.some(l => l.startsWith('info service_response_row ') &&
     /action=select row=94 row_id=part:call_edge:diff:2 row_kind=diff-add/.test(l)))
   fail('Code offscreen Space response row evidence missing')
@@ -1053,7 +1053,7 @@ const codeY = (codeReveal.match(/ y=(\d+)$/) || [])[ 1 ]
 if (!codeY || !lines.some(l => l.startsWith('info window_request ') &&
     new RegExp('op=view-scroll .*\"pane\":\"pane-\\d+\",\"y\":' + codeY + '$').test(l)))
   fail('Code offscreen selection reveal y=' + codeY + ' request missing')
-console.log('  m7t22 Code offscreen Space/select/reveal assertions PASS')
+console.log('  m7t22 Code offscreen row select/reveal assertions PASS')
 NODE
 
 # ---- multi-pane/tab/focus independent windows + inactive metadata + shared

@@ -488,12 +488,13 @@ async function testPromptCursor(tempDir) {
     r = await svc.apply([ 'key', 'C-w' ])
     t = await promptText()
     check(t === '>!', 'prompt C-w kill previous word mismatch: ' + JSON.stringify(t))
-    r = await svc.apply([ 'key', 'C-u' ])
+    r = await svc.apply([ 'key', 'C-a' ])
+    r = await svc.apply([ 'key', 'C-k' ])
     t = await promptText()
-    check(t === '', 'prompt C-u clear mismatch: ' + JSON.stringify(t))
+    check(t === '', 'prompt C-a C-k clear mismatch: ' + JSON.stringify(t))
     r = await svc.apply([ 'type', 'open.txt' ])
     t = await promptText()
-    check(t === 'open.txt', 'prompt retype after C-u mismatch: ' + JSON.stringify(t))
+    check(t === 'open.txt', 'prompt retype after clear mismatch: ' + JSON.stringify(t))
     r = await svc.apply([ 'key', 'Enter' ])
     check(r.view.prompt.active === false && r.view.buffer.name === 'open.txt' &&
       r.view.buffer.text === 'opened\n' && r.view.buffer.modified === false,

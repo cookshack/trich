@@ -230,7 +230,7 @@ grep -q '^info pending_sequence action=show seq="C-x" context=service reason=pre
   grep -E 'pending_sequence|host_status' "$DIR/livepending.out" >&2 || true
   exit 1
 }
-grep -q '^info host_status text="status: b\.txt .*  C-x" theme=dark$' \
+grep -q '^info host_status text="status: b\.txt.*  C-x" theme=dark$' \
   "$DIR/livepending.out" || {
   echo "test: keys live pending C-x top-bar status missing" >&2
   grep -E 'pending_sequence|host_status' "$DIR/livepending.out" >&2 || true
@@ -906,7 +906,7 @@ if grep -q 'window_request .*op=open-dir ' "$DIR/cxd-live.out"; then
 fi
 echo "test: PASS keys live C-x d/C-x C-d open-dir prompt"
 
-# ---- Live global C-x C-j cancels an open prompt and opens parent.
+# ---- Live global C-x C-j opens parent while preserving a buffer-owned prompt.
 cat >"$DIR/prompt-parent.txt" <<'EOF'
 focus view-0
 open-file a.txt 1 1
@@ -922,11 +922,16 @@ rawkey 36 up
 rawkey 29 up
 EOF
 run_host prompt-parent --exit-after-ready --script "$DIR/prompt-parent.txt"
-grep -q '^info host_prompt active=1 kind=execute .*event=cancel$' "$DIR/prompt-parent.out" || {
-  echo "test: keys live prompt C-x C-j did not cancel prompt" >&2
+grep -q '^info host_prompt active=1 kind=execute .*event=open$' "$DIR/prompt-parent.out" || {
+  echo "test: keys live prompt C-x C-j missing buffer-owned prompt open" >&2
   grep -E 'host_prompt|host_goto|window_request|host_key' "$DIR/prompt-parent.out" >&2 || true
   exit 1
 }
+if grep -q '^info host_prompt .*event=cancel$' "$DIR/prompt-parent.out"; then
+  echo "test: keys live prompt C-x C-j unexpectedly canceled buffer-owned prompt" >&2
+  grep -E 'host_prompt|host_goto|window_request|host_key' "$DIR/prompt-parent.out" >&2 || true
+  exit 1
+fi
 grep -q "op=open-dir .*fields=\"path\":\"$WORK\",\"replace\":true,\"reveal\":\"$WORK/a.txt\"" "$DIR/prompt-parent.out" || {
   echo "test: keys live prompt C-x C-j did not open parent" >&2
   grep -E 'host_prompt|window_request|host_key' "$DIR/prompt-parent.out" >&2 || true
@@ -1680,6 +1685,7 @@ rawkey 29 down
 rawkey 33 down
 rawkey 33 up
 rawkey 29 up
+key Escape
 EOF
 run_host search-cx --exit-after-ready --script "$DIR/search-cx.txt"
 grep -q '^info window_event type=apply .*event=\["command","search-exit"\]' \

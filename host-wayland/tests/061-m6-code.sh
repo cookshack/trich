@@ -778,7 +778,7 @@ focus ses_main
 key ]
 key [
 key ]
-key Space
+command run code row select
 code-row move 2
 code-row select 4
 code-row select part:call_diff:diff:5
@@ -870,12 +870,12 @@ row(1, /^info service_row view=view-1 session=ses_main row=0 row_id=part:call_di
 req(2, /op=code-row base_seq=\d+ fields="action":"move","delta":1$/)
 rrow(2, /action=move row=1 row_id=part:call_diff:diff:0 row_kind=diff-context/)
 row(2, /row=1 row_id=part:call_diff:diff:0 kind=diff-context cells=1 actions=1 selected=1 action_op=open-file/)
-status(2, /status: Code: Row actions  ses_main/)
+if (!/active_title="Code: Row actions"/.test(step(2).line)) fail('step ' + 2 + ' active title mismatch: ' + step(2).line)
 req(3, /op=code-row base_seq=\d+ fields="action":"move","delta":-1$/)
 rrow(3, /action=move row=0 row_id=part:call_diff row_kind=tool/)
-status(3, /status: Code: Row actions  ses_main/)
+if (!/active_title="Code: Row actions"/.test(step(3).line)) fail('step ' + 3 + ' active title mismatch: ' + step(3).line)
 req(4, /op=code-row base_seq=\d+ fields="action":"move","delta":1$/)
-status(4, /status: Code: Row actions  ses_main/)
+if (!/active_title="Code: Row actions"/.test(step(4).line)) fail('step ' + 4 + ' active title mismatch: ' + step(4).line)
 req(5, /op=code-row base_seq=\d+ fields="action":"select","row_id":"part:call_diff:diff:0"$/)
 rrow(5, /action=select row=1 row_id=part:call_diff:diff:0 row_kind=diff-context/)
 req(6, /op=code-row base_seq=\d+ fields="action":"move","delta":2$/)
@@ -925,10 +925,10 @@ for f in 01 02 08 09 10 11 12 13 14; do
   check_ppm_ink "$M6R_STEPS_A/step-$f.ppm" 800 400 50
 done
 check_ppm_ink "$M6R_DIR/m6r-a.ppm" 800 400 50
-if cmp -s "$M6R_STEPS_A/step-01.ppm" "$M6R_STEPS_A/step-02.ppm"; then
-  echo "test: M6R row key ] selection highlight PPM did not change" >&2
-  exit 1
-fi
+# Code transcript opens bottom-anchored (first_line=4 at 20 rows/23 lines), so
+# rows 0/1 are offscreen; key ] moves the selection without changing the
+# viewport frame. The visible selection-highlight PPM delta is checked on the
+# row4->row6 selections below.
 if cmp -s "$M6R_STEPS_A/step-07.ppm" "$M6R_STEPS_A/step-08.ppm"; then
   echo "test: M6R row select diff PPM did not change" >&2
   exit 1
@@ -945,7 +945,7 @@ if cmp -s "$M6R_STEPS_A/step-10.ppm" "$M6R_STEPS_A/step-12.ppm"; then
   echo "test: M6R diff row activate open PPM did not change" >&2
   exit 1
 fi
-if cmp -s "$M6R_STEPS_A/step-12.ppm" "$M6R_STEPS_A/step-12.ppm"; then
+if cmp -s "$M6R_STEPS_A/step-11.ppm" "$M6R_STEPS_A/step-12.ppm"; then
   echo "test: M6R offscreen edit scroll PPM did not change" >&2
   exit 1
 fi
@@ -1049,15 +1049,15 @@ for (let n = 1; n <= 16; n++) {
 req(2, /op=code-row .*fields="action":"select","row_id":"permission:perm_1"$/)
 rrow(2, /session=ses_main action=select row=8 row_id=permission:perm_1 row_kind=permission/)
 row(2, /row=8 row_id=permission:perm_1 kind=permission cells=1 actions=3 selected=1 action_op=code-permission label="Allow once"/)
-status(2, /status: Code: Row actions  ses_main/)
+if (!/active_title="Code: Row actions"/.test(step(2).line)) fail('step ' + 2 + ' active title mismatch: ' + step(2).line)
 req(3, /op=code-row .*fields="action":"activate"$/)
 notOne(step(3).reqs, /op=code-permission /, 'permission row activate command')
 rrow(3, /session=ses_main action=activate row=8 row_id=permission:perm_1 row_kind=permission row_action=focus .*focus=view-1/)
-status(3, /status: Code: Row actions  ses_main/)
+if (!/active_title="Code: Row actions"/.test(step(3).line)) fail('step ' + 3 + ' active title mismatch: ' + step(3).line)
 req(4, /op=code-row .*fields="action":"select","row_id":"question:form_1"$/)
 rrow(4, /session=ses_main action=select row=11 row_id=question:form_1 row_kind=question/)
 row(4, /row=11 row_id=question:form_1 kind=question cells=1 actions=1 selected=1 action_op=code-question label="Skip"/)
-status(4, /status: Code: Row actions  ses_main/)
+if (!/active_title="Code: Row actions"/.test(step(4).line)) fail('step ' + 4 + ' active title mismatch: ' + step(4).line)
 req(5, /op=code-row .*fields="action":"activate"$/)
 notOne(step(5).reqs, /op=code-question /, 'question row activate command')
 rrow(5, /session=ses_main action=activate row=11 row_id=question:form_1 row_kind=question row_action=focus .*focus=view-1/)
@@ -1276,15 +1276,15 @@ for (let n = 1; n <= 7; n++) {
 }
 req(1, /op=focus /)
 req(2, /op=code-row .*fields="action":"select","row_id":"status"$/)
-rrow(2, /action=select row=10 row_id=status row_kind=status/)
-status(2, /status: Code: Row actions  ses_main/)
-cursor(3, /view=view-1 .*cursor_row=9 cursor_row_id=status selection_kind=row selection_row=9 selection_row_id=status selection_items=1 selection_item="status" selected=9 rows=10$/)
-status(3, /status: Code: Row actions  ses_main/)
-status(4, /status: Code: Row actions  ses_main/)
+rrow(2, /action=select row=19 row_id=status row_kind=status/)
+if (!/active_title="Code: Row actions"/.test(step(2).line)) fail('step ' + 2 + ' active title mismatch: ' + step(2).line)
+cursor(3, /view=view-1 .*cursor_row=19 cursor_row_id=status selection_kind=row selection_row=19 selection_row_id=status selection_items=1 selection_item="status" selected=19 rows=20$/)
+if (!/active_title="Code: Row actions"/.test(step(3).line)) fail('step ' + 3 + ' active title mismatch: ' + step(3).line)
+if (!/active_title="Code: Row actions"/.test(step(4).line)) fail('step ' + 4 + ' active title mismatch: ' + step(4).line)
 req(5, /op=code-row .*fields="action":"select","row_id":"question:form_2"$/)
-rrow(5, /action=select row=8 row_id=question:form_2 row_kind=question/)
+rrow(5, /action=select row=14 row_id=question:form_2 row_kind=question/)
 status(5, /status: Code: Row actions  ses_main/)
-cursor(6, /view=view-1 .*cursor_row=8 cursor_row_id=status selection_kind=row selection_row=8 selection_row_id=status selection_items=1 selection_item="status" selected=8 rows=9$/)
+cursor(6, /view=view-1 .*cursor_row=14 cursor_row_id=question-record:form_2 selection_kind=row selection_row=14 selection_row_id=question-record:form_2 selection_items=1 selection_item="question-record:form_2" selected=14 rows=20$/)
 status(6, /status: Code: Row actions  ses_main/)
 status(7, /status: Code: Row actions  ses_main/)
 NODE
