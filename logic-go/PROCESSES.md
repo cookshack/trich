@@ -555,8 +555,9 @@ Notes:
   read-only refresh preserving selection/filter/sort/scroll; `Page_Down`/`C-v`
   still page down), `top toggle attribution`, `top toggle
   command`, `top toggle cpu lines`, `top toggle mem lines`, `top signal`
-  (key `k`; prompt `process-signal` prefilled `15`, Enter signals the selected
-  row, empty = `15`, invalid `1..64` stays in prompt with no request, Escape
+  (key `k`; prompt `process-signal` with dim placeholder `15`, Enter signals
+  the selected row, empty = placeholder/`15`, invalid `1..64` stays in prompt
+  with no request, Escape
   cancels no-op; if the selected row is absent from the current row window,
   row 0 is selected and revealed first), and `top close`.
   They are available only while a `processes` view is focused; `top` itself is
@@ -567,7 +568,7 @@ Notes:
   `top refresh` to `g` (with processes-scoped `Space` refresh key and
   describe-key alias; both read-only, state-preserving),
   `top toggle pause` to `S` (paused sampling; not persisted), `top signal` to
-  `k` (signal prompt default `15`), focused `n`/`p`
+  `k` (signal prompt placeholder `15`), focused `n`/`p`
   select the next/previous process row (`top next`/`top previous` cursor/
   selection move with pane reveal, never viewport-only line scroll),
   `top toggle mem lines` to `m`, and uppercase `M`/`P` direct sort keys map to
@@ -584,8 +585,8 @@ Notes:
   `open_in:"split"`), `top-sort <key> [asc|desc]`,
   `top-filter <text>`, `top-clear-filter`, `top-move <delta>`,
   `top-select <row|id:<row_id>>`, `top-refresh`, `top-tick` (only with manual
-  fixture mode), `top-signal [signal]` (opens the signal prompt prefilled with
-  the given signal or `15`; `key Enter` submits), `top-toggle-attribution [show|hide]`,
+  fixture mode), `top-signal [signal]` (opens the signal prompt with the given
+  signal or `15` as the placeholder; `key Enter` submits), `top-toggle-attribution [show|hide]`,
   `top-toggle-command [full|comm]`, `top-toggle-tree [on|off]`,
   `top-toggle-pause [on|off]`, `top-close`. Script commands send the same service ops with
   `source:"script"`/`actor:"script"` audit and deterministic `base_seq`.
@@ -649,7 +650,7 @@ Owner-approved actions (single selected row only):
    `top signal` / script `top-signal [signal]`: if the selected row is missing
    from the current row window, selects and reveals the very first row (row 0)
    first, then opens the editable host prompt kind `process-signal` with the
-   selected target captured and `15` prefilled;
+   selected target captured and `15` shown as the empty-input placeholder;
    Enter submits the entered integer `1..64` (empty input means `15`), invalid
    input stays in the prompt with no service request, Escape cancels as a
    logged no-op. The host revalidates the captured `pid+starttime` and scope
@@ -666,7 +667,7 @@ All non-copy y/n service actions (`focus-session`, `open-log`) are confirmed
 by the existing host y/n/Cancel prompt showing bounded ephemeral target info
 (`pid`/`comm`/kind/profile/context); No/Cancel is a no-op (no service
 request/mutation) and prompt/action logs redact the target (never PID/comm).
-The signal prompt itself is the confirmation step (prefilled `15`, Escape
+The signal prompt itself is the confirmation step (placeholder `15`, Escape
 cancels). The host revalidates the selected row locally and the service
 revalidates `pid+starttime` server-side.
 
@@ -1324,7 +1325,7 @@ JSON key, which is always `"processes"`):
    refusal with no mutation/signal to a real helper PID, verified real-`/proc`
    signal delivery/default SIGTERM/invalid inputs/stale revalidation, and safe
    audit logs with no PID/comm/secret sentinels. Host `tests/266-top-signal.sh`
-   covers key `k` prompt default 15/invalid/cancel/script `top-signal`/real
+   covers key `k` prompt placeholder 15/invalid/cancel/script `top-signal`/real
    helper delivery/redaction/PPM; `tests/267-top-signal-select-first.sh`
    covers scrolled-away selection selecting/revealing row 0 before the signal
    prompt; `tests/143-process-detail-actions.sh` covers the read-only detail overlay

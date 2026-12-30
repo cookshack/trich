@@ -124,7 +124,10 @@ check(/service_response_row id=w\d+ .* action=select row=0 row_id=/.test(kLogs),
   'fallback did not select row 0: ' + kLogs.slice(-1200))
 check(confirmPos > selectPos, 'fallback did not select first row before confirm')
 check(promptPos > confirmPos, 'signal prompt did not open after fallback select')
-check(/text="15"/.test(kLogs), 'signal prompt default 15 missing after fallback')
+check(/host_prompt_placeholder active=1 kind=process-signal present=1 len=2/.test(kLogs),
+  'signal prompt 15 placeholder missing after fallback')
+check(/host_prompt active=1 kind=process-signal target=<redacted> session= text="" event=open/.test(kLogs),
+  'signal prompt should open empty with placeholder after fallback')
 check(/service_reveal kind=processes .* target=0 /.test(kLogs) &&
   /window_request id=w\d+ op=view-scroll .*"y":0/.test(kLogs),
   'fallback did not reveal/scroll to first row: ' + kLogs.slice(-1600))

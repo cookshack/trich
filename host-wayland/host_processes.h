@@ -125,8 +125,8 @@ int host_processes_detail_scroll(struct Host *h, int delta, const char *source);
 int host_processes_request_focus_session(struct Host *h, const char *source);
 int host_processes_request_open_log(struct Host *h, const char *source);
 /* Owner-requested `k` / top signal prompt: asks for signal 1..64 with
- * default 15 prefilled; Enter signals the selected row (pid+starttime
- * revalidated locally and again in the service against real /proc). */
+ * placeholder 15 (empty Enter uses the placeholder); signals the selected row
+ * (pid+starttime revalidated locally and again in the service against real /proc). */
 int host_processes_request_signal(struct Host *h, const char *initial_signal,
                                   const char *source);
 int host_processes_signal_submit(struct Host *h, const char *text,

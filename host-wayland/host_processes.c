@@ -2896,6 +2896,8 @@ int host_processes_request_signal(Host *h, const char *initial_signal,
            row->comm ? row->comm : "", kind, profile, context);
   snprintf(initial, sizeof(initial), "%s",
            initial_signal && initial_signal[0] ? initial_signal : "15");
+  /* host_prompt_open for process-signal treats `initial` as the dim
+   * placeholder (default "15"), leaving the editable text empty. */
   host_processes_action_reset(h);
   h->proc_action_kind = 3;
   snprintf(h->proc_action_row_id, sizeof(h->proc_action_row_id), "%s",

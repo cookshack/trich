@@ -2791,7 +2791,7 @@ Commands:
   `top previous`, `top refresh` (`g` and `Space` on the main table; both
   read-only and state-preserving), `top close`, `top toggle pause` (`S`;
   pauses/resumes sampling, appends bold `STOPPED`), `top signal` (`k`; opens
-  prompt `process-signal` prefilled `15`, Enter sends that signal to the
+  prompt `process-signal` with `15` as placeholder, Enter sends that signal to the
   selected live `/proc` row, invalid input stays in prompt, Escape cancels),
   `n`/`p` select
   next/previous process row (`top next`/`top previous`), `top sort cpu` (`s p`), `top
@@ -8144,8 +8144,9 @@ not persisted (default off); key `S` / processes-scoped `top toggle pause`
 host appends bold faux-emphasis `STOPPED` to the summary title, while `paused` is per-view/not
 persisted (default off) and explicit `g`/`Space` refresh still performs one
 one-shot scan; key `k` / processes-scoped `top signal` (script
-`top-signal [signal]`) opens the `process-signal` prompt prefilled `15`
-(empty submits `15`; integer `1..64`; invalid stays in prompt without a
+`top-signal [signal]`) opens the `process-signal` prompt with `15` as the dim
+empty-input placeholder (empty Enter submits the placeholder; integer `1..64`;
+invalid stays in prompt without a
 request; Escape cancels) and on Enter sends `processes action:"signal"` for
 the selected row; if the selected row is missing from the current row window
 before opening the prompt, `k` first selects and reveals the very first row
@@ -8185,7 +8186,7 @@ main table and describe-key reports it as `top refresh`; both send the
 read-only refresh preserving selection/filter/sort/scroll and never page
 down—use `Page_Down`/`C-v` for page down), `top toggle attribution` (key `T`), `top
 toggle command` (key `c`), `top toggle cpu lines` (key `1`), `top toggle mem
-lines` (key `m`), `top toggle pause` (key `S`; also `top-toggle-pause [on|off]` script), `top signal` (key `k`; script `top-signal [signal]`, prompt default `15`), `top toggle tree` (key `t`), `top close`
+lines` (key `m`), `top toggle pause` (key `S`; also `top-toggle-pause [on|off]` script), `top signal` (key `k`; script `top-signal [signal]`, placeholder `15`), `top toggle tree` (key `t`), `top close`
 are surface-scoped registry commands available only on the `processes`
 surface, while global `top` is
 available in every profile/surface through `A-x top` and the script hook
@@ -8250,8 +8251,9 @@ view-only/read-only/agent connections never receive it):
   of 240 bytes), common credential markers are redacted, and log text is never
   logged/persisted (including PPM/state/frame/trace/restore/bench).
 - `top signal` / key `k` (script `top-signal [signal]`): opens the editable
-  `process-signal` prompt prefilled `15`; Enter submits the entered signal
-  (`1..64`, empty = `15`) to the selected row, invalid input logs
+  `process-signal` prompt with `15` shown as the dim empty-input placeholder
+  (`host_prompt_placeholder ... len=2`); Enter submits the entered signal
+  (`1..64`, empty = the placeholder default `15`) to the selected row, invalid input logs
   `host_prompt_error`/`host_processes_action result=invalid` and leaves the
   prompt open with no service request, Escape logs a safe no-op. If no selected
   row is present in the current row window (e.g. scrolled away), the host first
@@ -8283,7 +8285,7 @@ coverage: `tests/143-process-detail-actions.sh` (PPMs for detail open/close/
 scroll, log open/scroll/close, live refresh/vanished row, copy/focus/log happy
 paths, y/n/Cancel, stale selection, out-of-scope denial, no destructive
 commands and secret/token/log-content non-leak), `tests/266-top-signal.sh`
-(real `/proc` helper signal delivery via key `k` default 15, Cancel, invalid
+(real `/proc` helper signal delivery via key `k` placeholder 15, Cancel, invalid
 input, explicit script signal 9, discoverability, redacted logs and PPM
 prompt evidence), `tests/267-top-signal-select-first.sh` (scrolled-away
 selection triggers select+reveal of row 0 before the signal prompt).

@@ -6546,6 +6546,10 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
     snprintf(h->host_prompt_placeholder, sizeof(h->host_prompt_placeholder),
              "%s", h->host_apt_history[0]);
   }
+  else if (strcmp(h->host_prompt_kind, "process-signal") == 0) {
+    snprintf(h->host_prompt_placeholder, sizeof(h->host_prompt_placeholder),
+             "%s", text && text[0] ? text : "15");
+  }
   if (h->svc && h->host_prompt_kind[0] &&
       (strcmp(h->host_prompt_kind, "compile") == 0 ||
        strcmp(h->host_prompt_kind, "shell") == 0)) {
@@ -6590,6 +6594,8 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
     const char *initial = text ? text : "";
     char restored[sizeof(h->host_prompt_text)];
 
+    if (strcmp(h->host_prompt_kind, "process-signal") == 0)
+      initial = "";
     restored[0] = '\0';
     if (host_code_prompt_draft_kind(h->host_prompt_kind) && !initial[0]) {
       const char *draft = host_code_prompt_draft_get(
@@ -6619,7 +6625,8 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
   if (h->host_prompt_restoring != 2 &&
       (host_prompt_is_code_kind(h) ||
        strcmp(h->host_prompt_kind, "dir-link") == 0 ||
-       strcmp(h->host_prompt_kind, "apt-search") == 0)) {
+       strcmp(h->host_prompt_kind, "apt-search") == 0 ||
+       strcmp(h->host_prompt_kind, "process-signal") == 0)) {
     printf("info host_prompt_placeholder active=1 kind=%s present=%d len=%zu\n",
            h->host_prompt_kind,
            h->host_prompt_placeholder[0] ? 1 : 0,
@@ -9394,8 +9401,11 @@ int host_prompt_submit(Host *h) {
 
   if (strcmp(kind, "process-signal") == 0) {
     char text[sizeof(h->host_prompt_text)];
+    const char *value = h->host_prompt_text[0]
+                            ? h->host_prompt_text
+                            : h->host_prompt_placeholder;
 
-    snprintf(text, sizeof(text), "%s", h->host_prompt_text);
+    snprintf(text, sizeof(text), "%s", value);
     (void)host_processes_signal_submit(h, text, "prompt");
     return 1;
   }

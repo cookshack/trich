@@ -3,8 +3,8 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# Top signal action (owner request): `k` asks for a signal with default 15
-# prefilled; Enter sends it to the selected process. Covers prompt open/cancel/
+# Top signal action (owner request): `k` asks for a signal with 15 as dim
+# placeholder; Enter sends it to the selected process. Covers prompt open/cancel/
 # invalid/default, explicit script `top-signal 9`, command/describe-key
 # discoverability, real live-/proc delivery to helper processes, redacted
 # prompt/action logs, and PPM prompt evidence.
@@ -195,9 +195,10 @@ const cancelIdx = findStep('command=key Escape', firstK + 1)
 check(firstK >= 0 && cancelIdx === firstK + 1, 'first k/Escape steps missing')
 check(/host_processes_action action=signal result=confirm .* decision=confirm reason=review source=key/.test(stepLogs(firstK)),
   'signal prompt request log missing: ' + stepLogs(firstK).slice(-600))
-check(/host_prompt active=1 kind=process-signal target=<redacted> /.test(stepLogs(firstK)),
-  'signal prompt open log missing/not redacted: ' + stepLogs(firstK))
-check(/text="15"/.test(stepLogs(firstK)), 'signal prompt default 15 missing')
+check(/host_prompt active=1 kind=process-signal target=<redacted> session= text="" event=open/.test(stepLogs(firstK)),
+  'signal prompt open log missing/not redacted/not empty: ' + stepLogs(firstK))
+check(/host_prompt_placeholder active=1 kind=process-signal present=1 len=2/.test(stepLogs(firstK)),
+  'signal prompt 15 placeholder missing')
 check(/host_processes_action action=signal result=noop .* reason=cancel source=key/.test(stepLogs(cancelIdx)),
   'signal prompt cancel noop missing: ' + stepLogs(cancelIdx))
 check(!/host_processes_signal action=signal/.test(stepLogs(cancelIdx)),
