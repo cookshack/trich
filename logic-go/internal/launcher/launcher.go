@@ -199,6 +199,10 @@ type launcherConfig struct {
 	env             map[string]string
 	repoRoot        string
 	root            string
+	generationID    string
+	generationDir   string
+	generationNote  string
+	generationError string
 	hostDir         string
 	hostBin         string
 	serviceDir      string
@@ -1192,8 +1196,11 @@ func hasHostArg(args []string, name string) bool {
 }
 
 func resolveLauncherConfig(opts *parsedArgs, env map[string]string, exe string) *launcherConfig {
-	repoRoot := ""
-	if exe != "" {
+	ownGenID, ownGenDir, repoRoot := "", "", ""
+	if id, dir, root, ok := generationFromExe(exe); ok {
+		ownGenID, ownGenDir, repoRoot = id, dir, root
+	}
+	if repoRoot == "" && exe != "" {
 		exeAbs := absClean(exe)
 		if resolved, err := filepath.EvalSymlinks(exeAbs); err == nil {
 			exeAbs = resolved
@@ -1201,14 +1208,25 @@ func resolveLauncherConfig(opts *parsedArgs, env map[string]string, exe string) 
 		// <root>/logic-go/.build/trich
 		buildDir := filepath.Dir(exeAbs)
 		logicDir := filepath.Dir(buildDir)
-		if filepath.Base(logicDir) == "logic-go" {
-			repoRoot = filepath.Dir(logicDir)
-		} else {
+		if filepath.Base(logicDir) == "logic-go" ||
+			filepath.Base(buildDir) == ".build" {
 			repoRoot = filepath.Dir(logicDir)
 		}
 	}
 	if env["TRICH_ROOT"] != "" && env["TRICH_TEST_ROOT"] == "1" {
 		repoRoot = absClean(env["TRICH_ROOT"])
+		ownGenID, ownGenDir = "", ""
+	}
+	genID, genDir, genNote, genErr := "", "", "", ""
+	if ownGenID != "" {
+		genRoot := filepath.Join(repoRoot, generationRootRel)
+		if validGenerationDir(genRoot, ownGenID) {
+			genID, genDir = ownGenID, ownGenDir
+		} else {
+			genID, genDir, genNote, genErr = resolvePublishedGeneration(repoRoot)
+		}
+	} else {
+		genID, genDir, genNote, genErr = resolvePublishedGeneration(repoRoot)
 	}
 	root := repoRoot
 	hostDir := filepath.Join(repoRoot, "host-wayland")
@@ -1227,37 +1245,46 @@ func resolveLauncherConfig(opts *parsedArgs, env map[string]string, exe string) 
 	}
 	cfg := &launcherConfig{
 		cmd: opts.cmd, runtime: runtimePath,
-		socket:         filepath.Join(runtimePath, "context.sock"),
-		tokenFile:      filepath.Join(runtimePath, "token"),
-		hostTokenFile:  filepath.Join(runtimePath, "host-token"),
-		pidFile:        filepath.Join(runtimePath, "service.pid"),
-		logFile:        filepath.Join(runtimePath, "service.log"),
-		argvFile:       filepath.Join(runtimePath, "service.argv"),
-		hostLog:        filepath.Join(runtimePath, "host.log"),
-		mountsExtra:    filepath.Join(runtimePath, MountsExtraFile),
-		profileConfig:  filepath.Join(runtimePath, ProfileConfigFile),
-		launchDir:      launchPath,
-		profile:        opts.profile,
-		open:           opts.open,
-		noBuild:        opts.noBuild,
-		noRestore:      opts.noRestore,
-		noRestoreSave:  opts.noRestoreSave,
-		lines:          80,
-		follow:         opts.follow,
-		json:           opts.json,
-		legacyView:     opts.legacyView,
-		verboseLog:     opts.verboseLog,
-		hostArgs:       append([]string{}, opts.hostArgs...),
-		env:            env,
-		repoRoot:       repoRoot,
-		root:           root,
-		hostDir:        hostDir,
-		hostBin:        filepath.Join(hostDir, "trich-host"),
-		serviceDir:     serviceDir,
-		serviceWrapper: filepath.Join(serviceDir, "trich-service"),
-		serviceBin:     filepath.Join(serviceDir, ".build", "trich-service"),
-		sessionBin:     filepath.Join(repoRoot, "bin", "trich-session"),
-		defaultRuntime: defaultRuntime,
+		socket:          filepath.Join(runtimePath, "context.sock"),
+		tokenFile:       filepath.Join(runtimePath, "token"),
+		hostTokenFile:   filepath.Join(runtimePath, "host-token"),
+		pidFile:         filepath.Join(runtimePath, "service.pid"),
+		logFile:         filepath.Join(runtimePath, "service.log"),
+		argvFile:        filepath.Join(runtimePath, "service.argv"),
+		hostLog:         filepath.Join(runtimePath, "host.log"),
+		mountsExtra:     filepath.Join(runtimePath, MountsExtraFile),
+		profileConfig:   filepath.Join(runtimePath, ProfileConfigFile),
+		launchDir:       launchPath,
+		profile:         opts.profile,
+		open:            opts.open,
+		noBuild:         opts.noBuild,
+		noRestore:       opts.noRestore,
+		noRestoreSave:   opts.noRestoreSave,
+		lines:           80,
+		follow:          opts.follow,
+		json:            opts.json,
+		legacyView:      opts.legacyView,
+		verboseLog:      opts.verboseLog,
+		hostArgs:        append([]string{}, opts.hostArgs...),
+		env:             env,
+		repoRoot:        repoRoot,
+		root:            root,
+		generationID:    genID,
+		generationDir:   genDir,
+		generationNote:  genNote,
+		generationError: genErr,
+		hostDir:         hostDir,
+		hostBin:         filepath.Join(hostDir, "trich-host"),
+		serviceDir:      serviceDir,
+		serviceWrapper:  filepath.Join(serviceDir, "trich-service"),
+		serviceBin:      filepath.Join(serviceDir, ".build", "trich-service"),
+		sessionBin:      filepath.Join(repoRoot, "bin", "trich-session"),
+		defaultRuntime:  defaultRuntime,
+	}
+	if genDir != "" {
+		cfg.hostBin = filepath.Join(genDir, "trich-host")
+		cfg.serviceBin = filepath.Join(genDir, "trich-service")
+		cfg.serviceWrapper = cfg.serviceBin
 	}
 	if opts.lines != nil {
 		cfg.lines = *opts.lines

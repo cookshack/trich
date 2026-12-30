@@ -484,6 +484,12 @@ func runLauncher(cfg *launcherConfig, state *launcherState, stdin io.Reader, std
 	case "stop":
 		return stopCmd(cfg, func(line string) { fmt.Fprintln(stdout, line) }, "warn", stderr, state)
 	}
+	if cfg.generationError != "" {
+		return 1, cliErr(cfg.generationError, 1)
+	}
+	if cfg.generationNote != "" {
+		stderrLine(stderr)(cfg.generationNote)
+	}
 	if err := requireLaunchGlobalInit(cfg); err != nil {
 		return 2, err
 	}
@@ -579,8 +585,42 @@ func launcherSelfPath() string {
 	return ""
 }
 
+func launcherRestartPath() string {
+	return launcherRestartPathFor(launcherSelfPath())
+}
+
+func launcherRestartPathFor(self string) string {
+	if self == "" {
+		return ""
+	}
+	root := ""
+	if _, _, r, ok := generationFromExe(self); ok {
+		root = r
+	} else {
+		abs := absClean(self)
+		if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+			abs = resolved
+		}
+		buildDir := filepath.Dir(abs)
+		logicDir := filepath.Dir(buildDir)
+		if filepath.Base(logicDir) == "logic-go" {
+			root = filepath.Dir(logicDir)
+		}
+	}
+	// Restart re-execs the active published generation when present, so a
+	// completed merge-build is picked up without a fresh external invocation.
+	// While a newer build is still staging, active remains the previous
+	// complete pair and Restart keeps working against it.
+	if root != "" {
+		if active := activeGenerationLauncher(root); active != "" {
+			return active
+		}
+	}
+	return self
+}
+
 func reexecLauncher() error {
-	exe := launcherSelfPath()
+	exe := launcherRestartPath()
 	if exe == "" {
 		return cliErr("cannot locate launcher binary for Restart", 1)
 	}

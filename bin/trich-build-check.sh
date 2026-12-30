@@ -669,20 +669,22 @@ seed_host_tree "$MERGE"
 seed_service_tree "$MERGE"
 mkdir -p "$MERGE/bin"
 cp "$HERE/trich-merge-build" "$MERGE/bin/trich-merge-build"
+cp "$HERE/trich" "$MERGE/bin/trich"
 cp "$BIN" "$MERGE/bin/trich-build"
 cp "$MOD" "$MERGE/bin/trich-build.mjs"
-chmod +x "$MERGE/bin/trich-merge-build" "$MERGE/bin/trich-build"
+chmod +x "$MERGE/bin/trich-merge-build" "$MERGE/bin/trich" "$MERGE/bin/trich-build"
 cat >"$MERGE/logic-go/Makefile" <<'EOF'
+OUT_DIR ?= .build
 NON_TEST_SRC := $(shell find . -type f -name '*.go' ! -name '*_test.go' | LC_ALL=C sort)
 all: build
-build: .build/trich-service .build/trich
-.build/trich-service: go.mod Makefile $(NON_TEST_SRC)
-	@mkdir -p .build
+build: $(OUT_DIR)/trich-service $(OUT_DIR)/trich
+$(OUT_DIR)/trich-service: go.mod Makefile $(NON_TEST_SRC)
+	@mkdir -p $(OUT_DIR)
 	@printf '#!/bin/sh\necho "trich-service build_key=v1-merge-fixture protocol=1 warm_pool_protocol=1"\n' > $@
 	@chmod +x $@
-.build/trich: go.mod Makefile $(NON_TEST_SRC)
-	@mkdir -p .build
-	@printf '#!/bin/sh\nexit 0\n' > $@
+$(OUT_DIR)/trich: go.mod Makefile $(NON_TEST_SRC)
+	@mkdir -p $(OUT_DIR)
+	@printf '#!/bin/sh\necho "trich build_key=v1-merge-fixture protocol=1"\n' > $@
 	@chmod +x $@
 EOF
 cat >>"$MERGE/host-wayland/Makefile" <<'EOF'
@@ -748,6 +750,62 @@ MERGE_HOST_AFTER=$(stat -c '%Y' "$MERGE/host-wayland/trich-host")
 expect_ok "merge fixture fresh check after rebuild" cli_merge_check --check
 assert_contains "merge fixture service fresh after rebuild" "$LAST_OUT" 'service: fresh'
 assert_contains "merge fixture host fresh after rebuild" "$LAST_OUT" 'host: fresh'
-pass "merge-build forces Makefile-only rebuilds and leaves binaries fresh"
+
+# Published generation: complete trio + manifest + active pointer, and the
+# wrapper starts it even with no Go toolchain / newer sources.
+GEN_ROOT="$MERGE/.build/trich-generations"
+[ -f "$GEN_ROOT/active" ] || fail "merge fixture did not publish active generation"
+ACTIVE_ID=$(tr -d '\r\n' <"$GEN_ROOT/active")
+for f in trich trich-service trich-host manifest.json; do
+  [ -e "$GEN_ROOT/$ACTIVE_ID/$f" ] || fail "active generation missing $f"
+done
+for f in trich trich-service trich-host; do
+  [ -x "$GEN_ROOT/$ACTIVE_ID/$f" ] || fail "active generation $f not executable"
+done
+assert_contains "generation manifest schema" "$GEN_ROOT/$ACTIVE_ID/manifest.json" '"schema":"trich-generation/v1"'
+assert_contains "generation manifest service build key" "$GEN_ROOT/$ACTIVE_ID/manifest.json" '"service_build_key":"v1-merge-fixture"'
+expect_ok "merge fixture wrapper starts active generation without Go" \
+  env GO=/nonexistent/go "$MERGE/bin/trich"
+
+# A failed staged build must not replace the active complete generation or
+# leave a partial staging directory behind.
+ACTIVE_SHA_BEFORE=$(sha256sum "$GEN_ROOT/$ACTIVE_ID/trich-service" "$GEN_ROOT/$ACTIVE_ID/trich-host")
+cp -p "$MERGE/host-wayland/Makefile" "$TMP/host-makefile.ok"
+cat >"$MERGE/host-wayland/Makefile" <<'EOF'
+BIN ?= trich-host
+$(BIN):
+	@echo "staged host build failure" >&2
+	@exit 1
+EOF
+touch "$MERGE/host-wayland/wayland-host.c"
+expect_exit 1 "merge fixture failed host build exits 1" \
+  env GO="$REAL_GO" WAYLAND_PROTOCOLS_DIR="$MERGE/protocols" \
+    "$MERGE/bin/trich-merge-build"
+assert_contains "merge fixture failed build reports host failure" "$LAST_ERR" \
+  "trich-merge-build: host-wayland build failed"
+cp -p "$TMP/host-makefile.ok" "$MERGE/host-wayland/Makefile"
+assert_eq "merge fixture failed build leaves active pointer unchanged" \
+  "$(tr -d '\r\n' <"$GEN_ROOT/active")" "$ACTIVE_ID"
+assert_eq "merge fixture failed build leaves active binaries unchanged" \
+  "$(sha256sum "$GEN_ROOT/$ACTIVE_ID/trich-service" "$GEN_ROOT/$ACTIVE_ID/trich-host")" \
+  "$ACTIVE_SHA_BEFORE"
+for d in "$GEN_ROOT"/.staging-*; do [ -e "$d" ] && fail "merge fixture left staging directory after failure"; done
+expect_ok "merge fixture wrapper still starts active generation after failed build" \
+  env GO=/nonexistent/go "$MERGE/bin/trich"
+
+# A corrupt/incomplete active generation falls back to the previous complete
+# generation (and the wrapper reports which one it started).
+cp -a "$GEN_ROOT/$ACTIVE_ID" "$MERGE/.build/trich-generations/gen-prev-fixture"
+printf '%s\n' "$ACTIVE_ID" >"$GEN_ROOT/previous"
+mkdir -p "$GEN_ROOT/gen-broken-fixture"
+printf '#!/bin/sh\nexit 0\n' >"$GEN_ROOT/gen-broken-fixture/trich"
+printf '#!/bin/sh\nexit 0\n' >"$GEN_ROOT/gen-broken-fixture/trich-service"
+chmod +x "$GEN_ROOT/gen-broken-fixture/trich" "$GEN_ROOT/gen-broken-fixture/trich-service"
+printf '%s\n' "gen-broken-fixture" >"$GEN_ROOT/active"
+expect_ok "merge fixture wrapper falls back to previous generation" \
+  env GO=/nonexistent/go "$MERGE/bin/trich"
+assert_contains "merge fixture wrapper fallback warning" "$LAST_ERR" \
+  "starting previous complete generation"
+pass "merge-build forces Makefile-only rebuilds, publishes generations, and preserves active on failure"
 
 echo "check: PASS all trich-build tests"

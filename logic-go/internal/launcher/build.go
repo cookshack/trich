@@ -516,6 +516,13 @@ func hostBuildRequired(cfg *launcherConfig) buildDecision {
 }
 
 func buildHost(cfg *launcherConfig, state *launcherState) (buildDecision, error) {
+	if cfg.generationDir != "" {
+		if !executableFile(cfg.hostBin) {
+			return buildDecision{}, cliErr("published build generation is missing executable host binary: "+cfg.hostBin+
+				"; run bin/trich-merge-build in the dev container", 1)
+		}
+		return buildDecision{rebuilt: false, why: "published build generation " + cfg.generationID + " (host " + cfg.hostBin + ")"}, nil
+	}
 	if cfg.noBuild {
 		if !executableFile(cfg.hostBin) {
 			return buildDecision{}, cliErr("host binary missing or not executable (build with: "+HostBuildCmd+"): "+cfg.hostBin, 1)
@@ -619,6 +626,13 @@ func serviceBinaryRebuild(cfg *launcherConfig) buildDecision {
 }
 
 func servicePreflight(cfg *launcherConfig) error {
+	if cfg.generationDir != "" {
+		if !executableFile(cfg.serviceBin) {
+			return cliErr("published build generation is missing executable service binary: "+cfg.serviceBin+
+				"; run bin/trich-merge-build in the dev container", 1)
+		}
+		return nil
+	}
 	build := serviceBinaryRebuild(cfg)
 	if !build.rebuild {
 		return nil

@@ -1822,3 +1822,29 @@ Short transcripts still float the prompt directly under the content.
   `109-dabbrev-complete.sh`, `233-code-question-record.sh`, `118-input-pipeline.sh`,
   and prompt/global legacy-token behaviors in `139/111/073` (existing
   view-inset/overlay geometry baseline issues confirmed unchanged on main).
+## Restart during builds uses published complete generations (2026-12-30)
+
+- Owner observed: Restart during an agent build/merge failed because source
+  mtimes were newer than the canonical binaries on a Go-less host. The wrapper
+  and launcher freshness gates refused the old complete build, and
+  `trich-merge-build` overwrote live service/host paths, so a failed or
+  interrupted build could leave no usable pair.
+- Fix: `bin/trich-merge-build` now builds service/launcher/host into a staging
+  directory (`OUT_DIR`/`BIN` overrides), validates the trio (including matching
+  service/launcher build keys), writes a manifest and atomically publishes an
+  immutable generation under `.build/trich-generations/<id>/`, then atomically
+  updates `active`/`previous` and mirrors legacy `.build` paths. Failed builds
+  leave active, previous, and legacy binaries untouched. `bin/trich` and the Go
+  launcher prefer the active complete generation (matching host+service paths,
+  no mtime preflight/toolchain requirement); an incomplete active generation
+  falls back to `previous` with a warning, no complete generation fails closed,
+  and in-app Restart re-execs the active/previous generation launcher so a
+  completed publish is picked up later. `--no-build`/legacy freshness behavior
+  remains when no generation pointer exists.
+- Coverage: `logic-go/internal/launcher/generation_test.go` (resolution,
+  fallback/fail-closed, paired config, no-toolchain preflight, doctor, restart
+  target), `wrapper_test.go` (active exec during stale rebuild, previous
+  fallback, fail-closed), `bin/trich-build-check.sh` (real staged Make builds,
+  generation publish/manifest/wrapper start, failed host build preserves active
+  and leaves no staging directory, corrupt active fallback). Docs: `bin/README.md`,
+  `logic-go/README.md`; canonical binaries rebuilt after merge.

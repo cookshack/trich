@@ -54,7 +54,13 @@ canonical relative-path fixtures stay unchanged.
   and `TRICH_NATIVE_TIMING=1` stages. `cmd/trich` is a tiny entrypoint;
   `launcher_export.go` exports the shared option-meta sanitizer bridge. The
   daily `../bin/trich` is a thin POSIX `exec`/freshness wrapper around
-  `.build/trich` and never invokes Node. It loads only declarative `init.json`
+  `.build/trich` and never invokes Node. Published immutable build generations
+  under `.build/trich-generations/<id>/` (atomic `active`/`previous` pointers,
+  written only after launcher+service+host validate) let launch/restart use the
+  previous complete pair during merges or in-progress builds instead of failing
+  on source-mtime staleness; `internal/launcher/generation.go` resolves and
+  validates them, and `../bin/trich-merge-build` stages via Make `OUT_DIR`/`BIN`.
+ It loads only declarative `init.json`
   (legacy `init.mjs` is ignored as nonexistent), and `--version`
   prints `trich build_key=... protocol=1`. Launcher tests
   (`internal/launcher/*_test.go`) cover args/validation/redaction, init/store/

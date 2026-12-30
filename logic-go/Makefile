@@ -2,14 +2,15 @@
 # session-store reader links the system libsqlite3 (CGO_ENABLED=1).
 # Override GO to use a different Go toolchain.
 GO ?= /home/matt/tools/m2/go/bin/go
-BIN := .build/trich-service
-NATIVE_BIN := .build/trich
-PROFILE_BIN := .build/trich-profile
-PROFILE_CONFIG_BIN := .build/trich-profile-config
-INIT_BIN := .build/trich-init
-DEV_BIN := .build/trich-dev
-MOUNTS_BIN := .build/trich-mounts
-SESSION_BIN := .build/trich-session
+OUT_DIR ?= .build
+BIN := $(OUT_DIR)/trich-service
+NATIVE_BIN := $(OUT_DIR)/trich
+PROFILE_BIN := $(OUT_DIR)/trich-profile
+PROFILE_CONFIG_BIN := $(OUT_DIR)/trich-profile-config
+INIT_BIN := $(OUT_DIR)/trich-init
+DEV_BIN := $(OUT_DIR)/trich-dev
+MOUNTS_BIN := $(OUT_DIR)/trich-mounts
+SESSION_BIN := $(OUT_DIR)/trich-session
 NON_TEST_SRC := $(shell find . -type f -name '*.go' ! -name '*_test.go' | LC_ALL=C sort)
 # Version key for the warm standby pool: hash of the build inputs (toolchain,
 # go.mod, all non-test Go sources recursively). Matches the wrapper's key
@@ -22,35 +23,35 @@ all: build
 build: $(BIN) $(NATIVE_BIN) $(PROFILE_BIN) $(PROFILE_CONFIG_BIN) $(INIT_BIN) $(DEV_BIN) $(MOUNTS_BIN) $(SESSION_BIN)
 
 $(BIN): go.mod Makefile $(NON_TEST_SRC)
-	@mkdir -p .build
+	@mkdir -p $(OUT_DIR)
 	cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 $(GO) build -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/trich-service
 
 $(NATIVE_BIN): go.mod Makefile $(NON_TEST_SRC)
-	@mkdir -p .build
+	@mkdir -p $(OUT_DIR)
 	cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 $(GO) build -ldflags "$(LDFLAGS)" -o $(NATIVE_BIN) ./cmd/trich
 
 $(PROFILE_BIN): go.mod Makefile $(NON_TEST_SRC)
-	@mkdir -p .build
+	@mkdir -p $(OUT_DIR)
 	cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 $(GO) build -ldflags "$(LDFLAGS)" -o $(PROFILE_BIN) ./cmd/trich-profile
 
 $(PROFILE_CONFIG_BIN): go.mod Makefile $(NON_TEST_SRC)
-	@mkdir -p .build
+	@mkdir -p $(OUT_DIR)
 	cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 $(GO) build -ldflags "$(LDFLAGS)" -o $(PROFILE_CONFIG_BIN) ./cmd/trich-profile-config
 
 $(INIT_BIN): go.mod Makefile $(NON_TEST_SRC)
-	@mkdir -p .build
+	@mkdir -p $(OUT_DIR)
 	cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 $(GO) build -ldflags "$(LDFLAGS)" -o $(INIT_BIN) ./cmd/trich-init
 
 $(DEV_BIN): go.mod Makefile $(NON_TEST_SRC)
-	@mkdir -p .build
+	@mkdir -p $(OUT_DIR)
 	cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 $(GO) build -ldflags "$(LDFLAGS)" -o $(DEV_BIN) ./cmd/trich-dev
 
 $(MOUNTS_BIN): go.mod Makefile $(NON_TEST_SRC)
-	@mkdir -p .build
+	@mkdir -p $(OUT_DIR)
 	cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 $(GO) build -ldflags "$(LDFLAGS)" -o $(MOUNTS_BIN) ./cmd/trich-mounts
 
 $(SESSION_BIN): go.mod Makefile $(NON_TEST_SRC)
-	@mkdir -p .build
+	@mkdir -p $(OUT_DIR)
 	cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 $(GO) build -ldflags "$(LDFLAGS)" -o $(SESSION_BIN) ./cmd/trich-session
 
 test: build

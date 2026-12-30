@@ -278,3 +278,113 @@ func TestWrapperForwardsSignals(t *testing.T) {
 		t.Fatal("wrapper signal handoff spawned fake node")
 	}
 }
+
+func writeWrapperGeneration(t *testing.T, root, id string, complete bool) string {
+	t.Helper()
+	dir := filepath.Join(root, ".build", "trich-generations", id)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"trich", "trich-service", "trich-host"} {
+		if name == "trich-host" && !complete {
+			continue
+		}
+		body := "#!/bin/sh\nprintf '" + name + " " + id + " args=%s\\n' \"$*\"\n"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func writeWrapperPointer(t *testing.T, root, name, value string) {
+	t.Helper()
+	genRoot := filepath.Join(root, ".build", "trich-generations")
+	if err := os.MkdirAll(genRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(genRoot, name), []byte(value+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWrapperUsesActivePublishedGenerationDuringRebuild(t *testing.T) {
+	root, wrapper, fakeBin, nodeMarker := setupWrapperSandbox(t)
+	genDir := writeWrapperGeneration(t, root, "gen-a", true)
+	writeWrapperPointer(t, root, "active", "gen-a")
+	// Make sources newer than the generation and leave the legacy binary
+	// absent: the wrapper must exec the complete generation directly, with no
+	// rebuild check or Go toolchain.
+	src := filepath.Join(root, "logic-go", "cmd", "trich", "main.go")
+	future := time.Now().Add(time.Hour)
+	if err := os.Chtimes(src, future, future); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(wrapper, "alpha", "two words")
+	cmd.Env = wrapperEnv(fakeBin, nodeMarker) // GO=/nonexistent/go
+	var out, errBuf bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &errBuf
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("wrapper gen active failed: %v (stderr=%q)", err, errBuf.String())
+	}
+	if out.String() != "trich gen-a args=alpha two words\n" {
+		t.Fatalf("wrapper gen active stdout = %q", out.String())
+	}
+	if errBuf.Len() != 0 {
+		t.Fatalf("unexpected stderr: %q", errBuf.String())
+	}
+	if filepath.Base(genDir) != "gen-a" {
+		t.Fatal("unreachable")
+	}
+	if _, err := os.Stat(nodeMarker); err == nil {
+		t.Fatal("generation wrapper spawned fake node")
+	}
+}
+
+func TestWrapperFallsBackToPreviousCompleteGeneration(t *testing.T) {
+	root, wrapper, fakeBin, nodeMarker := setupWrapperSandbox(t)
+	writeWrapperGeneration(t, root, "gen-broken", false)
+	writeWrapperGeneration(t, root, "gen-prev", true)
+	writeWrapperPointer(t, root, "active", "gen-broken")
+	writeWrapperPointer(t, root, "previous", "gen-prev")
+	cmd := exec.Command(wrapper, "beta")
+	cmd.Env = wrapperEnv(fakeBin, nodeMarker)
+	var out, errBuf bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &errBuf
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("wrapper fallback failed: %v (stderr=%q)", err, errBuf.String())
+	}
+	if out.String() != "trich gen-prev args=beta\n" {
+		t.Fatalf("wrapper fallback stdout = %q", out.String())
+	}
+	if !strings.Contains(errBuf.String(), "previous complete generation gen-prev") {
+		t.Fatalf("fallback warning missing: %q", errBuf.String())
+	}
+	if _, err := os.Stat(nodeMarker); err == nil {
+		t.Fatal("fallback wrapper spawned fake node")
+	}
+}
+
+func TestWrapperFailsClosedWithNoCompleteGeneration(t *testing.T) {
+	root, wrapper, fakeBin, nodeMarker := setupWrapperSandbox(t)
+	writeWrapperPointer(t, root, "active", "missing-gen")
+	writeWrapperPointer(t, root, "previous", "../unsafe")
+	cmd := exec.Command(wrapper, "gamma")
+	cmd.Env = wrapperEnv(fakeBin, nodeMarker)
+	var errBuf bytes.Buffer
+	cmd.Stderr = &errBuf
+	err := cmd.Run()
+	ee, ok := err.(*exec.ExitError)
+	if !ok || ee.ExitCode() != 1 {
+		t.Fatalf("no complete generation exit = %v, want 1 (stderr=%q)", err, errBuf.String())
+	}
+	if !strings.Contains(errBuf.String(), "no complete build generation is available") ||
+		!strings.Contains(errBuf.String(), "bin/trich-merge-build") {
+		t.Fatalf("no complete generation error = %q", errBuf.String())
+	}
+	if _, err := os.Stat(nodeMarker); err == nil {
+		t.Fatal("failed-closed wrapper spawned fake node")
+	}
+}

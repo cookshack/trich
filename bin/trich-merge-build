@@ -6,6 +6,13 @@
 # older than the merged sources. Run this from the dev container after every
 # merge landing Go/host/syntax changes; the installed .git/hooks/post-merge
 # hook invokes it automatically with --post-merge.
+#
+# Builds are staged off to the side, validated as a complete host+service pair,
+# and then published twice: as an immutable generation under
+# .build/trich-generations/<id>/ with an atomic active pointer (used by the
+# daily launcher/restart path) and as atomically replaced legacy .build paths
+# for existing tools that still address them. An interrupted or failed build
+# therefore never replaces the active complete pair.
 set -eu
 
 mode=${1:-}
@@ -81,13 +88,13 @@ if [ -z "$go_bin" ]; then
   exit 2
 fi
 
-echo "trich-merge-build: rebuilding canonical binaries in $repo"
-
 if ! command -v make >/dev/null 2>&1; then
   echo "trich-merge-build: make not found; skipped host rebuild" >&2
   [ "$mode" = "--post-merge" ] && exit 0
   exit 1
 fi
+
+echo "trich-merge-build: rebuilding canonical binaries in $repo"
 
 # Serialize concurrent post-merge rebuilds. Two agents merging close together
 # can otherwise run overlapping make invocations against a changing source
@@ -100,58 +107,178 @@ if command -v flock >/dev/null 2>&1; then
     /*) ;;
     *) git_dir="$repo/$git_dir" ;;
   esac
+  if [ ! -d "$git_dir" ]; then
+    git_dir="$repo/.build"
+  fi
+  mkdir -p "$git_dir"
   exec 9>"$git_dir/trich-merge-build.lock"
   flock 9
 fi
 
-# A Makefile-only timestamp change still makes the binaries stale to
-# bin/trich-build --check, but host-wayland's link target does not list its
-# Makefile as a prerequisite, so plain make reports "up to date". Force the
-# target rebuild whenever the Makefile is newer than the existing binary.
-makefile_newer_than_bin() {
-  [ -f "$2" ] && [ "$1" -nt "$2" ]
+gen_root="$repo/.build/trich-generations"
+mkdir -p "$gen_root"
+
+stage=""
+cleanup_stage() {
+  if [ -n "$stage" ] && [ -d "$stage" ]; then
+    rm -rf "$stage"
+  fi
+}
+trap cleanup_stage EXIT HUP INT TERM
+
+write_atomic() {
+  target=$1
+  content=$2
+  tmp="${target}.tmp.$$"
+  printf '%s\n' "$content" >"$tmp"
+  mv -f "$tmp" "$target"
+}
+
+replace_file_atomic() {
+  src=$1
+  dst=$2
+  dir=$(dirname -- "$dst")
+  mkdir -p "$dir"
+  tmp="${dst}.tmp.$$"
+  cp "$src" "$tmp"
+  chmod 755 "$tmp"
+  mv -f "$tmp" "$dst"
 }
 
 attempt=0
-force=0
 while :; do
   attempt=$((attempt + 1))
   before=$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)
-  if [ "$force" = 1 ] ||
-      makefile_newer_than_bin "$repo/logic-go/Makefile" "$repo/logic-go/.build/trich-service"; then
-    if ! GO="$go_bin" make -C "$repo/logic-go" -B build; then
-      echo "trich-merge-build: logic-go build failed" >&2
-      exit 1
-    fi
-  else
-    if ! GO="$go_bin" make -C "$repo/logic-go" build; then
-      echo "trich-merge-build: logic-go build failed" >&2
-      exit 1
-    fi
-  fi
-  if [ "$force" = 1 ] ||
-      makefile_newer_than_bin "$repo/host-wayland/Makefile" "$repo/host-wayland/trich-host"; then
-    if ! make -C "$repo/host-wayland" -B trich-host; then
-      echo "trich-merge-build: host-wayland build failed" >&2
-      exit 1
-    fi
-  else
-    if ! make -C "$repo/host-wayland" trich-host; then
-      echo "trich-merge-build: host-wayland build failed" >&2
-      exit 1
-    fi
-  fi
-  after=$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)
-  if [ -z "$before" ] || [ -z "$after" ] || [ "$before" = "$after" ]; then
-    break
-  fi
-  if [ "$attempt" -ge 4 ]; then
-    echo "trich-merge-build: repository kept moving during build; retry later" >&2
+  commit=$(git -C "$repo" rev-parse --short=12 HEAD 2>/dev/null || echo nogit)
+  commit=$(printf '%s' "$commit" | tr -cd '0-9A-Za-z')
+  [ -n "$commit" ] || commit=nogit
+  stamp=$(date -u +%Y%m%dT%H%M%SZ 2>/dev/null || date +%Y%m%dT%H%M%S)
+  gen_id="${stamp}-${commit}-$$-${attempt}"
+  stage="$gen_root/.staging-$$-${attempt}"
+  rm -rf "$stage"
+  mkdir -p "$stage"
+
+  # Build every logic-go binary into the staging directory. Passing OUT_DIR
+  # keeps the currently active binaries untouched even if compilation fails.
+  if ! GO="$go_bin" make -C "$repo/logic-go" OUT_DIR="$stage" build; then
+    echo "trich-merge-build: logic-go build failed" >&2
     exit 1
   fi
-  echo "trich-merge-build: HEAD moved during build ($before -> $after); forcing clean rebuild" >&2
-  force=1
+  # Build the host against the staging output path, leaving the active host
+  # binary in place until the complete pair validates.
+  if ! make -C "$repo/host-wayland" BIN="$stage/trich-host" "$stage/trich-host"; then
+    echo "trich-merge-build: host-wayland build failed" >&2
+    exit 1
+  fi
+
+  for required in "$stage/trich" "$stage/trich-service" "$stage/trich-host"; do
+    if [ ! -x "$required" ]; then
+      echo "trich-merge-build: build succeeded but required binary is missing/not executable: $required" >&2
+      exit 1
+    fi
+  done
+
+  # Validate that the launcher and service agree on a build key when they
+  # report one. They must be a coherent pair before either becomes active.
+  launcher_version=$("$stage/trich" --version 2>/dev/null || true)
+  service_version=$("$stage/trich-service" --version 2>/dev/null || true)
+  lkey=$(printf '%s\n' "$launcher_version" | sed -n 's/.*build_key=\([^ ]*\).*/\1/p' | head -n 1)
+  skey=$(printf '%s\n' "$service_version" | sed -n 's/.*build_key=\([^ ]*\).*/\1/p' | head -n 1)
+  if [ -n "$lkey" ] && [ -n "$skey" ] && [ "$lkey" != "$skey" ]; then
+    echo "trich-merge-build: staged launcher/service build keys disagree ($lkey vs $skey)" >&2
+    exit 1
+  fi
+
+  after=$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)
+  if [ -n "$before" ] && [ -n "$after" ] && [ "$before" != "$after" ]; then
+    rm -rf "$stage"
+    stage=""
+    if [ "$attempt" -ge 4 ]; then
+      echo "trich-merge-build: repository kept moving during build; retry later" >&2
+      exit 1
+    fi
+    echo "trich-merge-build: HEAD moved during build ($before -> $after); forcing clean rebuild" >&2
+    continue
+  fi
+  break
 done
+
+# Final generation directory must not collide with an existing build.
+if [ -e "$gen_root/$gen_id" ]; then
+  gen_id="${gen_id}-$(od -An -N2 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n' || echo x)"
+fi
+
+sha_or_empty() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  else
+    echo ""
+  fi
+}
+
+created=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date)
+svc_sha=$(sha_or_empty "$stage/trich-service")
+host_sha=$(sha_or_empty "$stage/trich-host")
+launcher_sha=$(sha_or_empty "$stage/trich")
+if command -v node >/dev/null 2>&1 && [ -x "$repo/bin/trich-build" ]; then
+  # Keep the manifest useful to humans and diagnostics without requiring jq.
+  :
+fi
+cat >"$stage/manifest.json" <<MANIFEST
+{"schema":"trich-generation/v1","id":"$gen_id","created":"$created","commit":"$commit","service_build_key":"$skey","launcher_sha256":"$launcher_sha","service_sha256":"$svc_sha","host_sha256":"$host_sha"}
+MANIFEST
+
+# Atomically publish the immutable generation directory (the directory name
+# appears complete or not at all), then update the legacy mirrors atomically
+# for tools that still use .build paths.
+mv "$stage" "$gen_root/$gen_id"
+stage=""
+
+for name in trich trich-service trich-profile trich-profile-config \
+    trich-init trich-dev trich-mounts trich-session; do
+  if [ -x "$gen_root/$gen_id/$name" ]; then
+    replace_file_atomic "$gen_root/$gen_id/$name" "$repo/logic-go/.build/$name"
+  fi
+done
+replace_file_atomic "$gen_root/$gen_id/trich-host" "$repo/host-wayland/trich-host"
+
+old_active=""
+if [ -f "$gen_root/active" ]; then
+  old_active=$(tr -d '\r\n' <"$gen_root/active" 2>/dev/null || true)
+fi
+write_atomic "$gen_root/active" "$gen_id"
+if [ -n "$old_active" ] && [ "$old_active" != "$gen_id" ] &&
+    [ -d "$gen_root/$old_active" ]; then
+  write_atomic "$gen_root/previous" "$old_active"
+fi
+
+# Retain the active and previous generations plus a couple of older ones for
+# diagnosis/rollback, and drop stale staging directories. Running processes
+# keep their executable mappings; very old generation paths may no longer be
+# present after enough merges, which only affects best-effort warm-pool spawns.
+if [ -d "$gen_root" ]; then
+  keep_previous=""
+  if [ -f "$gen_root/previous" ]; then
+    keep_previous=$(tr -d '\r\n' <"$gen_root/previous" 2>/dev/null || true)
+  fi
+  # Remove staging leftovers from interrupted builds (lock is held).
+  for stale in "$gen_root"/.staging-*; do
+    [ -e "$stale" ] || continue
+    rm -rf "$stale"
+  done
+  count=0
+  for dir in $(ls -1dt "$gen_root"/*/ 2>/dev/null || true); do
+    name=$(basename -- "$dir")
+    count=$((count + 1))
+    if [ "$count" -le 4 ]; then
+      continue
+    fi
+    if [ "$name" = "$gen_id" ] || [ "$name" = "$keep_previous" ]; then
+      continue
+    fi
+    rm -rf "$dir"
+  done
+fi
 
 if command -v node >/dev/null 2>&1 && [ -x "$repo/bin/trich-build" ]; then
   if ! TRICH_BUILD_ROOT="$repo" "$repo/bin/trich-build" --check --quiet; then
@@ -160,3 +287,4 @@ if command -v node >/dev/null 2>&1 && [ -x "$repo/bin/trich-build" ]; then
   fi
 fi
 echo "trich-merge-build: canonical binaries fresh ($repo)"
+echo "trich-merge-build: active build generation $gen_id"

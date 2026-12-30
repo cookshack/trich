@@ -19,6 +19,16 @@ using the HTTP message object when available or local message metadata
 otherwise. Scratch JSON buffers are excluded from restore files and reject
 file save. Coverage: `code_message_json_test.go` and
 `host-wayland/tests/269-code-view-json.sh`; details in `DECISIONS.md`.
+## Restart-safe build generations (2026-12-30)
+
+`bin/trich-merge-build` now stages/validates launcher+service+host and publishes
+an immutable generation (`.build/trich-generations/<id>/`) with atomic
+`active`/`previous` pointers and mirrored legacy binaries; `bin/trich` and the
+Go launcher use the active complete trio without mtime/toolchain preflight, so
+Restart during a merge/in-progress/failed build falls back to the previous
+complete build instead of failing on a Go-less host. Coverage:
+`logic-go/internal/launcher/generation_test.go`, `wrapper_test.go`, and
+`bin/trich-build-check.sh`. Details in `DECISIONS.md`.
 
 ## Code Overview modeline right directory links (2026-12-30)
 

@@ -44,9 +44,30 @@ func doctorCmd(cfg *launcherConfig, stdout, stderr io.Writer) (int, error) {
 		}
 		nextSteps = append(nextSteps, text)
 	}
+	if cfg.generationError != "" {
+		blockers = append(blockers, cfg.generationError)
+		add("fail", "build generations: "+cfg.generationError)
+		addNext("run bin/trich-merge-build in the dev container")
+	} else if cfg.generationDir != "" {
+		add("ok", "build generation: active "+cfg.generationID+" ("+cfg.generationDir+")")
+		if cfg.generationNote != "" {
+			warnings = append(warnings, cfg.generationNote)
+			add("warn", cfg.generationNote)
+		}
+	}
 	svcBuild := serviceBinaryRebuild(cfg)
 	goBin, goWhy := findGoToolchain(cfg.env)
-	if !svcBuild.rebuild {
+	if cfg.generationDir != "" {
+		// Published generations are complete pairs selected independently of
+		// source mtimes; source drift is reported by trich-build --check.
+		add("ok", "service binary: generation ("+cfg.serviceBin+")")
+		add("ok", "host binary: generation ("+cfg.hostBin+")")
+		if goBin == "" {
+			add("ok", "Go toolchain: not needed with a published build generation")
+		} else {
+			add("ok", "Go toolchain: ok ("+goBin+")")
+		}
+	} else if !svcBuild.rebuild {
 		add("ok", "service binary: fresh ("+cfg.serviceBin+")")
 	} else if goBin != "" {
 		warnings = append(warnings, "service binary "+svcBuild.why)
@@ -57,27 +78,29 @@ func doctorCmd(cfg *launcherConfig, stdout, stderr io.Writer) (int, error) {
 		add("fail", "service binary is stale/missing ("+svcBuild.why+"); "+goWhy+"; build with: "+ServiceBuildCmd)
 		addNext("build the service where Go is available: " + ServiceBuildCmd + " (or set GO=/path/to/go)")
 	}
-	if goBin != "" {
-		add("ok", "Go toolchain: ok ("+goBin+")")
-	} else if svcBuild.rebuild {
-		add("fail", "Go toolchain: unavailable ("+goWhy+")")
-	} else {
-		warnings = append(warnings, "Go toolchain unavailable: "+goWhy)
-		add("warn", "Go toolchain: unavailable ("+goWhy+"); not needed while the service binary is fresh")
-	}
-	hostBuild := hostBuildRequired(cfg)
-	if !hostBuild.rebuild {
-		add("ok", "host binary: fresh ("+cfg.hostBin+")")
-	} else {
-		tooling := hostBuildTooling(cfg)
-		if tooling.ok {
-			warnings = append(warnings, "host binary "+hostBuild.why)
-			add("warn", "host binary is stale/missing ("+hostBuild.why+"); build needed: "+HostBuildCmd)
-			addNext("build the host: " + HostBuildCmd)
+	if cfg.generationDir == "" {
+		if goBin != "" {
+			add("ok", "Go toolchain: ok ("+goBin+")")
+		} else if svcBuild.rebuild {
+			add("fail", "Go toolchain: unavailable ("+goWhy+")")
 		} else {
-			blockers = append(blockers, "host binary "+hostBuild.why+"; "+tooling.why)
-			add("fail", "host binary is stale/missing ("+hostBuild.why+"); cannot run "+HostBuildCmd+" ("+tooling.why+")")
-			addNext("build the host in the dev container: " + HostBuildCmd)
+			warnings = append(warnings, "Go toolchain unavailable: "+goWhy)
+			add("warn", "Go toolchain: unavailable ("+goWhy+"); not needed while the service binary is fresh")
+		}
+		hostBuild := hostBuildRequired(cfg)
+		if !hostBuild.rebuild {
+			add("ok", "host binary: fresh ("+cfg.hostBin+")")
+		} else {
+			tooling := hostBuildTooling(cfg)
+			if tooling.ok {
+				warnings = append(warnings, "host binary "+hostBuild.why)
+				add("warn", "host binary is stale/missing ("+hostBuild.why+"); build needed: "+HostBuildCmd)
+				addNext("build the host: " + HostBuildCmd)
+			} else {
+				blockers = append(blockers, "host binary "+hostBuild.why+"; "+tooling.why)
+				add("fail", "host binary is stale/missing ("+hostBuild.why+"); cannot run "+HostBuildCmd+" ("+tooling.why+")")
+				addNext("build the host in the dev container: " + HostBuildCmd)
+			}
 		}
 	}
 	requestedRuntimeKind := "auto"

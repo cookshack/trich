@@ -14,8 +14,45 @@ case "$0" in
   */*) script_dir=${0%/*} ;;
   *) script_dir=. ;;
 esac
-dir=$(CDPATH= cd -- "$script_dir/../logic-go" && pwd)
+root=$(CDPATH='' cd -- "$script_dir/.." && pwd)
+dir="$root/logic-go"
 bin="$dir/.build/trich"
+gen_root="$root/.build/trich-generations"
+
+# Published generations are the restart-safe path: an immutable, complete
+# launcher/service/host trio selected by an atomically replaced pointer. The
+# wrapper never compares source mtimes in this mode, so a merge or an
+# in-progress rebuild cannot make Restart fail on a Go-less host. A corrupt or
+# incomplete active generation falls back to the previous complete one; with a
+# pointer present but no complete generation left, fail closed.
+read_pointer() {
+  file=$1
+  [ -f "$file" ] || return 0
+  tr -d '\r\n' <"$file" 2>/dev/null || true
+}
+
+valid_generation() {
+  case "$1" in
+    ""|*[!0-9A-Za-z._-]*) return 1 ;;
+  esac
+  [ -x "$gen_root/$1/trich" ] &&
+    [ -x "$gen_root/$1/trich-service" ] &&
+    [ -x "$gen_root/$1/trich-host" ]
+}
+
+if [ -f "$gen_root/active" ]; then
+  active=$(read_pointer "$gen_root/active")
+  if valid_generation "$active"; then
+    exec "$gen_root/$active/trich" "$@"
+  fi
+  previous=$(read_pointer "$gen_root/previous")
+  if valid_generation "$previous"; then
+    echo "trich: active build generation is missing/incomplete; starting previous complete generation $previous" >&2
+    exec "$gen_root/$previous/trich" "$@"
+  fi
+  echo "trich: no complete build generation is available under $gen_root; run bin/trich-merge-build in the dev container" >&2
+  exit 1
+fi
 
 rebuild=0
 if [ ! -x "$bin" ]; then

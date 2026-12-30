@@ -40,9 +40,23 @@ PATH=/home/matt/tools/m2/go/bin:$PATH make -C logic-go build
 # trich build_key=<key> protocol=1
 ```
 
+**Published build generations:** `bin/trich-merge-build` publishes each
+successful rebuild as an immutable, complete launcher/service/host trio under
+`.build/trich-generations/<id>/` (with a `manifest.json`) and atomically updates
+the `active` pointer only after both builds validate; `previous` retains the
+prior complete trio. When `active` exists, `bin/trich` execs its launcher
+directly and never compares source mtimes or rebuilds in the wrapper, so a
+merge or an in-progress/failed `trich-merge-build` cannot make Restart fail on
+a Go-less host: launch/restart keeps using the previous complete generation
+until the new pair is published. An incomplete/corrupt active generation falls
+back to `previous` with a stderr notice; a present pointer with no complete
+generation left fails closed (exit `1`) with a `bin/trich-merge-build` hint.
+Legacy working-tree behavior below applies only when no `active` pointer exists
+(first install/old checkout).
+
 If the launcher binary is stale/missing and no Go toolchain is available, the
-wrapper exits `2` before touching runtime state with an actionable message
-naming the missing binary, `GO` if invalid, and
+legacy wrapper exits `2` before touching runtime state with an actionable
+message naming the missing binary, `GO` if invalid, and
 `make -C logic-go build`. A prebuilt fresh binary works on hosts
 without Go (`GO=/nonexistent/go`).
 
@@ -63,14 +77,22 @@ never require Go or a fresh binary.
 **Canonical post-merge rebuild:** agents build in git worktrees, whose
 gitignored `.build` artifacts are separate from the canonical checkout. After
 merging into canonical `main` in the dev container, run
-`bin/trich-merge-build` to rebuild canonical `.build/trich`,
-`.build/trich-service` and `host-wayland/trich-host` (then check with
-`bin/trich-build --check`). Install the automatic `.git/hooks/post-merge`
-wrapper once per clone with `bin/trich-merge-build --install-hook`. That keeps
-fail-closed freshness checks satisfied on a Go-less host where agents do all
-coding; test-only (`*_test.go`) edits are excluded from rebuild inputs.
+`bin/trich-merge-build` to stage, validate and publish the active generation
+plus atomically mirrored canonical `.build/trich`, `.build/trich-service` and
+`host-wayland/trich-host` (then check with `bin/trich-build --check`). Staged
+builds pass `OUT_DIR`/`BIN` to Make, leaving the active binaries untouched
+until both service and host validate; failed/interrupted builds leave `active`
+and legacy mirrors on the prior complete build. Install the automatic
+`.git/hooks/post-merge` wrapper once per clone with
+`bin/trich-merge-build --install-hook`. That keeps fail-closed freshness checks
+satisfied on a Go-less host where agents do all coding; test-only
+`*_test.go` edits are excluded from rebuild inputs.
 
-Host binary: unless `--no-build` is given the launcher first checks the host
+Host binary: when a published build generation is active, the launcher runs
+the matching host and service binaries from that generation directory and
+skips source-mtime freshness/build checks (startup and Restart pick up a newly
+published active generation without needing Go/make on the host; source drift
+remains a `bin/trich-build --check` question). Otherwise, unless `--no-build` is given the launcher first checks the host
 binary freshness directly, deriving its inputs from the host `Makefile`
 (`HOST_SOURCES`, `HOST_HEADERS`, `CLIENT_SOURCE`, `CORE_OBJS`, `CORE_HEADERS`,
 `SYNTAX_HEADERS`, `SYNTAX_DEPS`, `SYNTAX_LIB`, protocol XMLs, and the Makefile
@@ -267,8 +289,12 @@ Runtime layout (directory mode `0700`, created safely; non-symlink owned dir):
 
 Lifecycle:
 
-- **Service binary preflight**: before starting a new service (first launch,
-  stale recovery, or `restart`), the launcher checks whether
+- **Service binary preflight**: with an active published generation the
+  launcher verifies the complete generation trio is executable and skips the
+  working-tree freshness/toolchain gate; source-tree merges or a staging build
+  cannot break restart (fallback to the previous complete generation happens
+  in the wrapper/launcher). Without a generation, before starting a new service
+  (first launch, stale recovery, or `restart`), the launcher checks whether
   `logic-go/trich-service` would rebuild its `.build/trich-service` binary and
   whether a usable Go toolchain exists (`GO` if non-empty, baked
   `/home/matt/tools/m2/go/bin/go`, or `go` on `PATH`). A missing/stale binary
@@ -299,8 +325,9 @@ Lifecycle:
 - **Host exit** (close window, `--exit-after-ready`, Escape/Ctrl+q, failure)
   detaches/ends only the host; the service and context stay alive for the next
   attach. The launcher returns the host's exit code. Host exit code `7`
-  (the host restart titlebar control/command) re-execs the on-disk launcher
-  binary with the same argv/env/cwd after syncing/saving the window-state
+  (the host restart titlebar control/command) re-execs the active published
+  generation's launcher (or the on-disk launcher in legacy mode) with the same
+  argv/env/cwd after syncing/saving the window-state
   bridge. Restart therefore runs the full fresh-launch path again: global/
   profile `init.json` safety checks, host/service build+preflight, profile and
   mounts reload, auto-save restore, verified stop of the old service, fresh
