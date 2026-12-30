@@ -5079,7 +5079,7 @@ set -e
   cat "$TMP/la-gi-bad.out" "$TMP/la-gi-bad.err" >&2 || true
   fail "invalid global init launch exit $la_gi_rc != 2"
 }
-grep -Fq "trich: warning: global init config invalid (global_init_invalid; invalid_init_json: global init config is invalid; $LA_GI_DIR/init.json)" \
+grep -Fq "trich: warning: global init config invalid (global_init_invalid; invalid_init_json: global init config is invalid; reason: init file is not valid JSON; $LA_GI_DIR/init.json)" \
   "$TMP/la-gi-bad.err" || {
   cat "$TMP/la-gi-bad.err" >&2 || true
   fail "invalid global init warning missing"
@@ -5105,7 +5105,7 @@ set -e
   cat "$TMP/la-gi-unsafe.out" "$TMP/la-gi-unsafe.err" >&2 || true
   fail "unsafe global init dir launch exit $la_gi_rc != 2"
 }
-grep -Fq "trich: warning: global init config unsafe (global_init_invalid; global init directory is unsafe; $LA_GI_DIR/init.json)" \
+grep -Fq "trich: warning: global init config unsafe (global_init_invalid; global init directory is unsafe; reason: directory $LA_GI_DIR mode 755 is accessible to group/other (expected 700); $LA_GI_DIR/init.json)" \
   "$TMP/la-gi-unsafe.err" || {
   cat "$TMP/la-gi-unsafe.err" >&2 || true
   fail "unsafe global init dir warning missing"
@@ -6993,7 +6993,7 @@ set -e
   cat "$TMP/gl-udir.out" "$TMP/gl-udir.err" >&2 || true
   fail "unsafe absent-db global launch exit $udir_launch_rc != 2"
 }
-grep -Fq "trich: warning: global init config unsafe (global_init_invalid; global init directory is unsafe; $GL_UDIR_DIR/init.json)" \
+grep -Fq "trich: warning: global init config unsafe (global_init_invalid; global init directory is unsafe; reason: directory $GL_UDIR_DIR mode 770 is accessible to group/other (expected 700); $GL_UDIR_DIR/init.json)" \
   "$TMP/gl-udir.err" || {
   cat "$TMP/gl-udir.err" >&2 || true
   fail "unsafe absent-db global init warning missing"

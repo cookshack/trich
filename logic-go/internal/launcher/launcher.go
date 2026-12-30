@@ -391,8 +391,9 @@ deleting a profile key falls back to global; deleting a global key falls back to
 the layer below. Invalid/unsafe/corrupt global store warns generically
 (global_store_invalid, no values) and acts as no global layer. Invalid/unsafe
 global init.json exits launch/restart with a warning (global_init_invalid,
-specific safe code, no values) before service/host/runtime side effects;
-doctor/status report it read-only. Explicit CLI flags (--size, --theme, mounts,
+specific safe code and secret-free reason, no values) before
+service/host/runtime side effects; doctor/status report it read-only, including
+the same reason. Explicit CLI flags (--size, --theme, mounts,
 etc.) still win downstream. Never store secrets in opt stores.
 
 Container mounts for a profile: at launch the effective code.mounts.extra

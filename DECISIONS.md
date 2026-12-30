@@ -2097,3 +2097,18 @@ Short transcripts still float the prompt directly under the content.
   `host-wayland/tests/264-code-overview-sessions.sh` (blank click below rows
   activates nothing and does not yell); full `go test . ./internal/opencodehttp`,
   `restore-check.mjs`, `062`, `264`, and `271` PASS.
+
+## Global init unsafe warnings include the specific reason (2026-12-30)
+
+- Rejected global init config (`${XDG_CONFIG_HOME:-$HOME/.config}/trich/init.json`)
+  launch/restart warnings and doctor diagnostics now include a secret-free
+  `reason` explaining which check failed: directory/file mode (`755`/`666`),
+  owner uid vs current uid, wrong file type, missing/dangling/looping symlink
+  target, or declarative parse/schema message. The generic issue text and
+  `global_init_invalid` warning/exit behavior stay unchanged; doctor JSON adds
+  `globalInit.reason` and shorthand/doctor text includes `reason: ...`.
+- Go `evaluateGlobalInit` (`logic-go/internal/launcher/init_config.go`) and JS
+  `bin/trich-init.mjs` implement the same reason strings/checks; coverage is in
+  `logic-go/internal/launcher/global_init_test.go`,
+  `bin/trich-profile-config-check.sh`, and updated `bin/trich-check.sh` launch
+  warning greps.

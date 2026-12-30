@@ -278,6 +278,9 @@ func requireLaunchGlobalInit(cfg *launcherConfig) error {
 	if res.Code != "" {
 		detail = res.Code + ": " + detail
 	}
+	if res.Reason != "" {
+		detail += "; reason: " + res.Reason
+	}
 	return cliErr("warning: global init config "+res.State+" ("+res.Warning+"; "+detail+"; "+res.Path+"); fix or remove the global init config", 2)
 }
 

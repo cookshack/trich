@@ -786,15 +786,54 @@ export function evaluateGlobalInit
     mode: null,
     code: null,
     issue: null,
+    reason: null,
     warning: null,
     config: null
   }
-  const fail = (state, issue) => {
+  const fail = (state, issue, reason) => {
     out.state = state
     out.safe = state == 'absent'
     out.issue = issue
+    out.reason = reason == null || reason == '' ? null : reason
     out.warning = GLOBAL_INIT_WARNING_CODE
     return out
+  }
+  const dirUnsafeReason = (stat) => {
+    if (stat.isSymbolicLink())
+      return 'directory ' + dir + ' is a symlink (expected a real directory)'
+    if (stat.isDirectory() == false)
+      return 'directory ' + dir + ' is not a directory'
+    if (currentUid != null && stat.uid != currentUid)
+      return 'directory ' + dir + ' is not owned by current user (uid ' + stat.uid + ', expected ' + currentUid + ')'
+    return 'directory ' + dir + ' mode ' + initModeText(stat) + ' is accessible to group/other (expected 700)'
+  }
+  const fileUnsafeReason = (label, stat) => {
+    if (stat.isSymbolicLink())
+      return label + ' is a symlink'
+    if (stat.isFile() == false)
+      return stat.isDirectory()
+             ? label + ' is a directory (expected a regular file)'
+             : label + ' is not a regular file'
+    if (currentUid != null && stat.uid != currentUid)
+      return label + ' is not owned by current user (uid ' + stat.uid + ', expected ' + currentUid + ')'
+    return label + ' mode ' + initModeText(stat) + ' is group/other writable (expected no group/other write)'
+  }
+  const symlinkUnsafeReason = (err) => {
+    let target = '<unreadable>'
+
+    try {
+      target = Fs.readlinkSync(path)
+    }
+    catch (_) {}
+    const code = err == null ? '' : err.code
+
+    if (code == 'ELOOP')
+      return 'global init config symlink is a loop (link -> ' + target + ')'
+    if (code == 'ENOTDIR')
+      return 'global init config symlink target path is not a directory (link -> ' + target + ')'
+    if (code == 'ENOENT')
+      return 'global init config symlink target is missing (link -> ' + target + ')'
+    return 'global init config symlink cannot be resolved (link -> ' + target + ')'
   }
   const lstat = (target) => {
     try {
@@ -814,7 +853,8 @@ export function evaluateGlobalInit
       if (fileRes.err == null) {
         out.present = true
         out.mode = initModeText(fileRes.stat)
-        return fail('unsafe', 'global init directory is unsafe')
+        return fail('unsafe', 'global init directory is unsafe',
+                    'directory ' + dir + ' is missing (init.json exists at ' + path + ')')
       }
       if (fileRes.err.code == 'ENOENT')
         return out
@@ -834,7 +874,7 @@ export function evaluateGlobalInit
     out.mode = initModeText(fileRes.stat)
   }
   if (validDir == false)
-    return fail('unsafe', 'global init directory is unsafe')
+    return fail('unsafe', 'global init directory is unsafe', dirUnsafeReason(dirStat))
   if (fileRes.err != null) {
     if (fileRes.err.code == 'ENOENT')
       return out
@@ -849,7 +889,7 @@ export function evaluateGlobalInit
     }
     catch (err) {
       if (err && [ 'ENOENT', 'ENOTDIR', 'ELOOP' ].includes(err.code))
-        return fail('unsafe', 'global init config is unsafe')
+        return fail('unsafe', 'global init config is unsafe', symlinkUnsafeReason(err))
       return fail('unavailable', 'cannot inspect global init config')
     }
     try {
@@ -857,7 +897,8 @@ export function evaluateGlobalInit
     }
     catch (err) {
       if (err && (err.code == 'ENOENT' || err.code == 'ENOTDIR'))
-        return fail('unsafe', 'global init config is unsafe')
+        return fail('unsafe', 'global init config is unsafe',
+                    'global init config symlink target ' + sourcePath + ' is missing')
       return fail('unavailable', 'cannot inspect global init config')
     }
     out.mode = initModeText(fileStat)
@@ -867,8 +908,13 @@ export function evaluateGlobalInit
                     && (fileStat.mode & 0o022) == 0
                     && (currentUid == null || fileStat.uid == currentUid)
 
-  if (validFile == false)
-    return fail('unsafe', 'global init config is unsafe')
+  if (validFile == false) {
+    const label = sourcePath == path
+                  ? 'global init config'
+                  : 'global init config symlink target ' + sourcePath
+
+    return fail('unsafe', 'global init config is unsafe', fileUnsafeReason(label, fileStat))
+  }
   try {
     const config = loadDeclarativeConfig(profile, sourcePath, home)
 
@@ -877,9 +923,13 @@ export function evaluateGlobalInit
   }
   catch (err) {
     out.present = true
-    if (err instanceof InitError)
+    let reason = null
+
+    if (err instanceof InitError) {
       out.code = err.code
-    return fail('invalid', 'global init config is invalid')
+      reason = err.message
+    }
+    return fail('invalid', 'global init config is invalid', reason)
   }
   out.state = 'ok'
   out.safe = true

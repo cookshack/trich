@@ -1020,7 +1020,7 @@ if grep -aq "$SECRET" "$WORK_DIR/profile.json"; then
   fail "environment secret persisted"
 fi
 
-export MOD_URL="$MOD" API_TMP="$TMP"
+export MOD_URL="$MOD" INIT_MOD_URL="$INIT_MOD" API_TMP="$TMP"
 node --input-type=module -e '
 import Fs from "node:fs"
 import Path from "node:path"
@@ -1028,8 +1028,33 @@ import assert from "node:assert/strict"
 import { pathToFileURL } from "node:url"
 
 const mod = await import(pathToFileURL(process.env.MOD_URL).href)
+const initMod = await import(pathToFileURL(process.env.INIT_MOD_URL).href)
 assert.equal(mod.CONFIG_STATE_KEY, "trich-profile-config/v1")
 const tmp = process.env.API_TMP
+const xdg = Path.join(tmp, "api-gi-xdg")
+const giDir = Path.join(xdg, "trich")
+const giPath = Path.join(giDir, "init.json")
+Fs.mkdirSync(giDir, { recursive: true, mode: 0o700 })
+Fs.chmodSync(xdg, 0o700)
+Fs.chmodSync(giDir, 0o700)
+const giOptions = { profile: "Api", env: {}, home: tmp, xdgConfigHome: xdg }
+let g = initMod.evaluateGlobalInit(giOptions)
+assert.equal(g.state, "absent")
+Fs.writeFileSync(giPath, "{bad\n", { mode: 0o600 })
+g = initMod.evaluateGlobalInit(giOptions)
+assert.equal(g.state, "invalid")
+assert.equal(g.reason, "init file is not valid JSON")
+Fs.chmodSync(giPath, 0o666)
+g = initMod.evaluateGlobalInit(giOptions)
+assert.equal(g.state, "unsafe")
+assert.equal(g.reason, "global init config mode 666 is group/other writable (expected no group/other write)")
+Fs.unlinkSync(giPath)
+const danglingTarget = Path.join(tmp, "api-gi-missing.json")
+Fs.symlinkSync(danglingTarget, giPath)
+g = initMod.evaluateGlobalInit(giOptions)
+assert.equal(g.state, "unsafe")
+assert.equal(g.reason, "global init config symlink target is missing (link -> " + danglingTarget + ")")
+Fs.unlinkSync(giPath)
 const dir = Path.join(tmp, "api-profile")
 Fs.mkdirSync(dir, { mode: 0o700 })
 const initPath = Path.join(dir, "init.json")

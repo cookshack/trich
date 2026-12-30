@@ -3,6 +3,7 @@ package launcher
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"os"
@@ -1108,18 +1109,81 @@ type globalInitEvaluation struct {
 	Mode    *string
 	Code    string
 	Issue   string
+	// Reason is a specific, secret-free explanation for a non-ok state
+	// (e.g. which permission/owner/symlink check failed). Empty when ok/absent.
+	Reason  string
 	Warning string
 	Config  *initConfig
+}
+
+func fileOwnerUID(fi os.FileInfo) int {
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		return int(st.Uid)
+	}
+	return -1
+}
+
+func globalInitDirUnsafeReason(dir string, fi os.FileInfo) string {
+	switch {
+	case fi.Mode()&os.ModeSymlink != 0:
+		return "directory " + dir + " is a symlink (expected a real directory)"
+	case !fi.IsDir():
+		return "directory " + dir + " is not a directory"
+	case !sameUID(fi):
+		return fmt.Sprintf("directory %s is not owned by current user (uid %d, expected %d)",
+			dir, fileOwnerUID(fi), os.Getuid())
+	default:
+		return fmt.Sprintf("directory %s mode %s is accessible to group/other (expected 700)",
+			dir, modeText3(fi))
+	}
+}
+
+func globalInitFileUnsafeReason(label string, fi os.FileInfo) string {
+	switch {
+	case fi.Mode()&os.ModeSymlink != 0:
+		return label + " is a symlink"
+	case !fi.Mode().IsRegular():
+		if fi.IsDir() {
+			return label + " is a directory (expected a regular file)"
+		}
+		return label + " is not a regular file"
+	case !sameUID(fi):
+		return fmt.Sprintf("%s is not owned by current user (uid %d, expected %d)",
+			label, fileOwnerUID(fi), os.Getuid())
+	default:
+		return fmt.Sprintf("%s mode %s is group/other writable (expected no group/other write)",
+			label, modeText3(fi))
+	}
+}
+
+func globalInitSymlinkUnsafeReason(path string, err error) string {
+	target, _ := os.Readlink(path)
+	if target == "" {
+		target = "<unreadable>"
+	}
+	switch {
+	case errors.Is(err, syscall.ELOOP) || (err != nil && strings.Contains(err.Error(), "too many links")):
+		return "global init config symlink is a loop (link -> " + target + ")"
+	case errors.Is(err, syscall.ENOTDIR):
+		return "global init config symlink target path is not a directory (link -> " + target + ")"
+	case os.IsNotExist(err):
+		return "global init config symlink target is missing (link -> " + target + ")"
+	default:
+		return "global init config symlink cannot be resolved (link -> " + target + ")"
+	}
 }
 
 func evaluateGlobalInit(profile string, env map[string]string) *globalInitEvaluation {
 	path := globalInitPath(env)
 	dir := filepath.Dir(path)
 	out := &globalInitEvaluation{Path: path, State: "absent", Safe: true}
-	fail := func(state, issue string) *globalInitEvaluation {
+	fail := func(state, issue string, reason ...string) *globalInitEvaluation {
 		out.State = state
 		out.Safe = state == "absent"
 		out.Issue = issue
+		if len(reason) > 0 {
+			out.Reason = reason[0]
+		}
 		out.Warning = GlobalInitWarningCode
 		return out
 	}
@@ -1131,7 +1195,8 @@ func evaluateGlobalInit(profile string, env map[string]string) *globalInitEvalua
 				out.Present = true
 				mode := modeText3(fileFi)
 				out.Mode = &mode
-				return fail("unsafe", "global init directory is unsafe")
+				return fail("unsafe", "global init directory is unsafe",
+					"directory "+dir+" is missing (init.json exists at "+path+")")
 			}
 			if os.IsNotExist(ferr) {
 				return out
@@ -1149,7 +1214,7 @@ func evaluateGlobalInit(profile string, env map[string]string) *globalInitEvalua
 		out.Mode = &mode
 	}
 	if !validDir {
-		return fail("unsafe", "global init directory is unsafe")
+		return fail("unsafe", "global init directory is unsafe", globalInitDirUnsafeReason(dir, dirFi))
 	}
 	if fileErr != nil {
 		if os.IsNotExist(fileErr) {
@@ -1169,13 +1234,15 @@ func evaluateGlobalInit(profile string, env map[string]string) *globalInitEvalua
 			if errors.Is(rerr, os.ErrPermission) {
 				return fail("unavailable", "cannot inspect global init config")
 			}
-			return fail("unsafe", "global init config is unsafe")
+			return fail("unsafe", "global init config is unsafe",
+				globalInitSymlinkUnsafeReason(path, rerr))
 		}
 		sourcePath = resolved
 		targetFi, serr := os.Lstat(resolved)
 		if serr != nil {
 			if os.IsNotExist(serr) || errors.Is(serr, syscall.ENOTDIR) {
-				return fail("unsafe", "global init config is unsafe")
+				return fail("unsafe", "global init config is unsafe",
+					"global init config symlink target "+resolved+" is missing")
 			}
 			return fail("unavailable", "cannot inspect global init config")
 		}
@@ -1186,15 +1253,23 @@ func evaluateGlobalInit(profile string, env map[string]string) *globalInitEvalua
 	validFile := fileInfo.Mode()&os.ModeSymlink == 0 && fileInfo.Mode().IsRegular() &&
 		fileInfo.Mode().Perm()&0o022 == 0 && sameUID(fileInfo)
 	if !validFile {
-		return fail("unsafe", "global init config is unsafe")
+		label := "global init config"
+		if sourcePath != path {
+			label = "global init config symlink target " + sourcePath
+		}
+		return fail("unsafe", "global init config is unsafe", globalInitFileUnsafeReason(label, fileInfo))
 	}
 	cfg, err := loadDeclarativeConfig(profile, sourcePath, userHome(env))
 	if err != nil {
 		out.Present = true
-		if ie, ok := err.(*initError); ok && ie.Code != "" {
-			out.Code = ie.Code
+		reason := ""
+		if ie, ok := err.(*initError); ok {
+			if ie.Code != "" {
+				out.Code = ie.Code
+			}
+			reason = ie.Message
 		}
-		return fail("invalid", "global init config is invalid")
+		return fail("invalid", "global init config is invalid", reason)
 	}
 	cfg.InitFile = path
 	out.State = "ok"

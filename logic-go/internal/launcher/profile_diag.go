@@ -96,6 +96,7 @@ type profileGlobalInitDiag struct {
 	Error    any               `json:"error"`
 	Warning  any               `json:"warning"`
 	Issue    any               `json:"issue"`
+	Reason   any               `json:"reason"`
 	Warnings []string          `json:"warnings"`
 	Counts   profileInitCounts `json:"counts"`
 }
@@ -672,6 +673,7 @@ func buildProfileDiagnostics(cfg *launcherConfig, stderr io.Writer) *profileDiag
 		Safe: globalInit.Safe, Mode: ptrAsAny(globalInit.Mode),
 		Code: ptrAsAny(nilOrString(globalInit.Code)), Error: ptrAsAny(nilOrString(globalInit.Issue)),
 		Warning: ptrAsAny(nilOrString(globalInit.Warning)), Issue: ptrAsAny(nilOrString(globalInit.Issue)),
+		Reason:   ptrAsAny(nilOrString(globalInit.Reason)),
 		Warnings: append([]string{}, globalInitWarnings...),
 	}
 	if globalInitCfg != nil {
@@ -703,6 +705,9 @@ func buildProfileDiagnostics(cfg *launcherConfig, stderr io.Writer) *profileDiag
 		issue := globalInit.Issue
 		if issue == "" {
 			issue = "global init config is invalid"
+		}
+		if globalInit.Reason != "" {
+			issue += "; reason: " + globalInit.Reason
 		}
 		addWarning("global init: " + globalInit.State + " (" + code + ": " + issue + "; " + globalInit.Path + ")")
 		addNext("fix or remove the global init config: " + globalInit.Path)

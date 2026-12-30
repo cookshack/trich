@@ -647,6 +647,7 @@ func TestGlobalInitInvalidUnsafeAndAbsent(t *testing.T) {
 		wantPresent bool
 		wantSafe    bool
 		wantIssue   string
+		wantReason  string
 	}{
 		{
 			name: "invalid-json",
@@ -655,6 +656,7 @@ func TestGlobalInitInvalidUnsafeAndAbsent(t *testing.T) {
 			},
 			wantState: "invalid", wantCode: "invalid_init_json", wantPresent: true,
 			wantSafe: false, wantIssue: "global init config is invalid",
+			wantReason: "init file is not valid JSON",
 		},
 		{
 			name: "invalid-schema",
@@ -663,6 +665,7 @@ func TestGlobalInitInvalidUnsafeAndAbsent(t *testing.T) {
 			},
 			wantState: "invalid", wantCode: "invalid_init_schema", wantPresent: true,
 			wantSafe: false, wantIssue: "global init config is invalid",
+			wantReason: "init config schema must be trich-init-input/v1",
 		},
 		{
 			name: "unsafe-file-mode",
@@ -671,6 +674,7 @@ func TestGlobalInitInvalidUnsafeAndAbsent(t *testing.T) {
 			},
 			wantState: "unsafe", wantCode: "", wantPresent: true,
 			wantSafe: false, wantIssue: "global init config is unsafe",
+			wantReason: "global init config mode 666 is group/other writable (expected no group/other write)",
 		},
 		{
 			name: "unsafe-file-directory",
@@ -681,6 +685,7 @@ func TestGlobalInitInvalidUnsafeAndAbsent(t *testing.T) {
 			},
 			wantState: "unsafe", wantCode: "", wantPresent: true,
 			wantSafe: false, wantIssue: "global init config is unsafe",
+			wantReason: "global init config is a directory (expected a regular file)",
 		},
 		{
 			name: "unsafe-dir-mode",
@@ -692,6 +697,7 @@ func TestGlobalInitInvalidUnsafeAndAbsent(t *testing.T) {
 			},
 			wantState: "unsafe", wantCode: "", wantPresent: true,
 			wantSafe: false, wantIssue: "global init directory is unsafe",
+			wantReason: "directory " + dir + " mode 755 is accessible to group/other (expected 700)",
 		},
 	}
 	for _, tc := range cases {
@@ -705,9 +711,9 @@ func TestGlobalInitInvalidUnsafeAndAbsent(t *testing.T) {
 			got := evaluateGlobalInit("Work", e.env)
 			if got.State != tc.wantState || got.Safe != tc.wantSafe ||
 				got.Present != tc.wantPresent || got.Warning != GlobalInitWarningCode ||
-				got.Code != tc.wantCode || got.Issue != tc.wantIssue {
-				t.Fatalf("global init eval mismatch: got=%+v want state=%s code=%q present=%v safe=%v issue=%q warning=%s",
-					got, tc.wantState, tc.wantCode, tc.wantPresent, tc.wantSafe, tc.wantIssue, GlobalInitWarningCode)
+				got.Code != tc.wantCode || got.Issue != tc.wantIssue || got.Reason != tc.wantReason {
+				t.Fatalf("global init eval mismatch: got=%+v want state=%s code=%q present=%v safe=%v issue=%q reason=%q warning=%s",
+					got, tc.wantState, tc.wantCode, tc.wantPresent, tc.wantSafe, tc.wantIssue, tc.wantReason, GlobalInitWarningCode)
 			}
 		})
 	}
@@ -744,9 +750,10 @@ func TestGlobalInitSymlinkValidation(t *testing.T) {
 		name      string
 		setup     func(t *testing.T, target string)
 		wantState string
-		wantSafe  bool
-		wantIssue string
-		wantMode  string
+		wantSafe    bool
+		wantIssue   string
+		wantMode    string
+		wantReason  func(target string) string
 	}{
 		{
 			name: "safe-target",
@@ -781,6 +788,9 @@ func TestGlobalInitSymlinkValidation(t *testing.T) {
 				}
 			},
 			wantState: "unsafe", wantSafe: false, wantIssue: "global init config is unsafe",
+			wantReason: func(target string) string {
+				return "global init config symlink target " + target + " mode 666 is group/other writable (expected no group/other write)"
+			},
 		},
 		{
 			name: "target-directory",
@@ -796,6 +806,9 @@ func TestGlobalInitSymlinkValidation(t *testing.T) {
 				}
 			},
 			wantState: "unsafe", wantSafe: false, wantIssue: "global init config is unsafe",
+			wantReason: func(target string) string {
+				return "global init config symlink target " + target + " is a directory (expected a regular file)"
+			},
 		},
 		{
 			name: "dangling-symlink",
@@ -805,6 +818,9 @@ func TestGlobalInitSymlinkValidation(t *testing.T) {
 				}
 			},
 			wantState: "unsafe", wantSafe: false, wantIssue: "global init config is unsafe",
+			wantReason: func(target string) string {
+				return "global init config symlink target is missing (link -> " + target + ")"
+			},
 		},
 		{
 			name: "symlink-loop",
@@ -818,6 +834,9 @@ func TestGlobalInitSymlinkValidation(t *testing.T) {
 				}
 			},
 			wantState: "unsafe", wantSafe: false, wantIssue: "global init config is unsafe",
+			wantReason: func(target string) string {
+				return "global init config symlink is a loop (link -> " + target + ".loop)"
+			},
 		},
 	}
 	for _, tc := range cases {
@@ -833,10 +852,15 @@ func TestGlobalInitSymlinkValidation(t *testing.T) {
 			if tc.wantState != "ok" {
 				wantWarning = GlobalInitWarningCode
 			}
+			wantReason := ""
+			if tc.wantReason != nil {
+				wantReason = tc.wantReason(target)
+			}
 			if got.State != tc.wantState || got.Safe != tc.wantSafe ||
-				!got.Present || got.Warning != wantWarning || got.Issue != tc.wantIssue {
-				t.Fatalf("global init symlink mismatch: got=%+v want state=%s safe=%v warning=%q issue=%q",
-					got, tc.wantState, tc.wantSafe, wantWarning, tc.wantIssue)
+				!got.Present || got.Warning != wantWarning || got.Issue != tc.wantIssue ||
+				got.Reason != wantReason {
+				t.Fatalf("global init symlink mismatch: got=%+v want state=%s safe=%v warning=%q issue=%q reason=%q",
+					got, tc.wantState, tc.wantSafe, wantWarning, tc.wantIssue, wantReason)
 			}
 			if tc.wantMode != "" && (got.Mode == nil || *got.Mode != tc.wantMode) {
 				t.Fatalf("global init symlink mode = %v, want %s", got.Mode, tc.wantMode)
@@ -881,6 +905,7 @@ func TestGlobalInitInvalidAndUnsafeLaunchExitWithWarning(t *testing.T) {
 		"trich: warning: global init config invalid",
 		"global_init_invalid",
 		"invalid_init_json",
+		"reason: init file is not valid JSON",
 		path,
 	} {
 		if !strings.Contains(stderr, needle) {
@@ -907,6 +932,7 @@ func TestGlobalInitInvalidAndUnsafeLaunchExitWithWarning(t *testing.T) {
 		"trich: warning: global init config unsafe",
 		"global_init_invalid",
 		"global init directory is unsafe",
+		"reason: directory " + dir + " mode 755 is accessible to group/other (expected 700)",
 		path,
 	} {
 		if !strings.Contains(stderr, needle) {
@@ -1124,6 +1150,7 @@ func TestGlobalInitMountsZoomDiagnosticsAndRedaction(t *testing.T) {
 	if diagBad.Summary.GlobalInit.State != "invalid" || !diagBad.Summary.GlobalInit.Present ||
 		diagBad.Summary.GlobalInit.Safe || diagBad.Summary.GlobalInit.Code != "invalid_init_json" ||
 		diagBad.Summary.GlobalInit.Warning != GlobalInitWarningCode ||
+		diagBad.Summary.GlobalInit.Reason != "init file is not valid JSON" ||
 		len(diagBad.Summary.GlobalInit.Warnings) != 1 ||
 		diagBad.Summary.GlobalInit.Warnings[0] != GlobalInitWarningCode {
 		t.Fatalf("invalid global init diagnostics mismatch: %+v", diagBad.Summary.GlobalInit)
