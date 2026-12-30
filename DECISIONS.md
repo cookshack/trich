@@ -1420,3 +1420,43 @@ Short transcripts still float the prompt directly under the content.
   editing, and `host-unit-tests` needs a larger stack in this container and
   still has two outdated horizontal-scroll panel assertions from before the
   soft-wrap change.
+
+## Code prompts park/restore per owner view across buffer switches (2026-12-30)
+
+- Owner symptom: switching away from a Code buffer with its prompt open and
+  returning to that buffer lost the open prompt (it had been cancelled and only
+  an Enter-reopened draft remained). Root cause: the host had one live
+  `host_prompt_*` slot owned by a view ID, but built-in/other buffer switch
+  paths cleared it with `host_prompt_clear("cancel")`, and opening another
+  owner prompt overwrote it.
+- Fix (host-only window UI): added a bounded heap-allocated parked-prompt table
+  keyed by owner view ID in `host_prompts.c` for buffer-owned Code input prompts
+  (`code-prompt`/`code-steer`). `host_prompt_suspend_for_switch` parks those
+  kinds instead of cancelling from built-in open paths (Buffers, Code Sessions,
+  Code Overview/Attention, Options, Messages, Describe/About/Test Buf, Man);
+  `host_prompt_owner_sync` prunes parked entries whose owner view disappeared,
+  parks the active Code prompt on built-in/focus switches when another owner is
+  targeted, and silently restores the focused view's parked prompt on return.
+  `host_prompt_open` parks a differing active owner's Code prompt before
+  opening the new prompt; same-buffer prompt replacement/pickers keep existing
+  clearing/return semantics. Explicit Escape/submit/owner-close remove the
+  parked entry and service draft; drafts still sync per owner via the existing
+  `window-prompt` bridge. Parked restore skips the fresh `host_prompt open`
+  event/log and emits additive `host_prompt_park` (kind/owner/session/cursor/
+  len/reason, no text) and `host_prompt_restore` (reason/source=parked, no raw
+  text); text is later visible through normal edit logs.
+- `host_prompt_drafts_restore` now falls back to an explicit
+  `window-prompt action:list` request when an attach response does not carry
+  `window_prompts` (e.g. startup resize/read-only apply response), fixing the
+  existing restore-draft path in `243-prompt-buffer-owned.sh` without service
+  or contract changes.
+- Coverage: new `host-wayland/tests/261-code-prompt-switch.sh` (park across
+  Buffers/Code Sessions/Code Overview and restore with cursor/text/panel; no
+  cancel; open-file/history return keeps attached prompt; two Code buffers keep
+  independent prompts across open/park/restore; explicit cancel does not
+  resurrect; no leaks); existing `243-prompt-buffer-owned.sh`, `244`, `246`,
+  `255`, `256`, `257`, `260`, `095`, `103`, `148`, `156`, `194`, `210`, `226`,
+  `232`, `243-code-new-buffer`, `245`, `248` pass on the merged host. Pre-existing
+  baseline failures confirmed on unmodified main: `139-prompt-editors.sh`
+  `view-inset` expectation and `host-unit-tests` default-stack/outdated
+  horizontal-scroll assertions.

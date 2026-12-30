@@ -2,6 +2,21 @@
 
 Updated: 2026-12-20 (M7 cockpit follow-through: M7-T1..T17/T19..T21/T23..T25 done; 37/37 logic-go stages PASS; owner approved D21 windowed v2, D22 tree-sitter vendoring/build budget/palette, D23 large-file policy; M7-T22 host windowed v2 consumption done (opt-in legacy fallback; 1MiB 7.6MiB/148ms vs legacy 28MiB/1586ms); M7-T26 production syntax library done (`syntax/`); M7-T27 host bridge done; M7-T18 tree-sitter host integration + M7-T28 hardening done (merged `57f40d43e`/`fbd55db97`, host check x2 + test-syntax-host PASS); ledger/status bookkeeping repaired; M6 follow-through + owner-live PASS retained; M5-T5 Docker/provider + M1 manual seat checks remain owner/host blockers)
 
+## Code prompt stays open per buffer across switches (2026-12-30)
+
+Switching away from a Code buffer that had its Code prompt/steer open (to
+Buffers, Code Sessions, Code Overview/Attention, Options/Describe/About/Test
+Buf, a new Code buffer, or an editable file buffer) now parks that prompt by
+owner view instead of cancelling it; returning to the Code buffer restores the
+same prompt panel with text, cursor, kind, session, and placeholder, with no
+Enter needed. Two Code buffers keep independent prompts, explicit Escape/
+submit/owner-close still clears, and active drafts restore after restart via
+the service `window-prompt` draft bridge (attach falls back to listing drafts
+when the initial view response omits them). Window UI only; no service,
+protocol, restore-schema, or canonical contract changes. Coverage:
+`host-wayland/tests/261-code-prompt-switch.sh`, existing
+`243-prompt-buffer-owned.sh`, prompt/panel tests; details in `DECISIONS.md`.
+
 ## Reattach timeout resets on replay progress (2026-12-30)
 
 Fixed transient false `reattach timed out; container unreachable` errors in
