@@ -6555,8 +6555,10 @@ line/page/edge scrolling), mode-specific aliases (`Enter`/`m`/`s`/`t`/`y`/`n` on
 Code, Dir `s n`/`s s`/`s t`, processes `M`/`P`/`/`, Markdown links, Docker
 details back, help-view refresh/source/verbose), and configured profile
 `bindings[]` (profile bindings win over same-key built-in rows). Rows are
-grouped by binding type in the order `Mode`, `Profile`, then `Global` (empty
-groups are omitted), sorted by key within each group, and rendered as an
+grouped by effective binding scope in the order `Mode`, then `Global` (no
+`Profile` binding section; unscoped profile bindings go under `Global`, while
+surface-scoped profile bindings go under `Mode`, empty groups are omitted),
+sorted by key within each group, and rendered as an
 aligned uppercase `KEY`/`COMMAND`/`DESCRIPTION` table under a filled
 `status_bg` header band with emphasized column labels and section headings
 (no ASCII underline), using content-derived key/command widths, alongside
@@ -6566,7 +6568,7 @@ duplicate `Key Bindings` content heading is drawn because the pane modeline
 already carries the title; the `Buffer:` metadata line emphasizes just the
 buffer name. Table rows and the header have no leading indent and use compact
 single-space column separators with bounded key/command widths so descriptions
-stay visible. `Mode`/`Profile`/`Global` section headings are full-width
+stay visible. `Mode`/`Global` section headings are full-width
 `status_bg` band rows (no blank spacer rows). All legacy Emacs-style `M-` key
 tokens were removed from host/slice/Go key tables and routing; live and script
 keys use canonical `A-` notation (`A-x`, `A-f`, `A-b`, `A-<`, `A->`, etc.),
@@ -6591,8 +6593,9 @@ Additive logs: `describe_bindings_open`, `describe_bindings_status`,
 surface-specific filtering (Code `m`/`s`/`t`/`y`/`n`/`Enter`, Dir `n`/`Enter`/
 `s n`, editable movement/clipboard/undo, no cross-surface leakage), profile
 binding override/listing, styled column header/section grouping order and
-placement (`Mode` rows, then `Profile`, then `Global`, no duplicate profile
-keys, empty `Profile` section omitted in core), no duplicate `Key Bindings`
+placement (`Mode` rows then `Global`, unscoped profile bindings in `Global`,
+scoped profile bindings in `Mode`, no Profile section, no duplicate profile
+keys), no duplicate `Key Bindings`
 content heading + Buffer metadata line, no-indent compact columns + bg section
 bands, sticky header/body-only page-down scroll PPM proof, refresh/scroll/
 status/close/bury/script hooks,

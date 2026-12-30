@@ -3491,7 +3491,9 @@ int host_key_bindings_collect(Host *h, const char *surface,
 
       if (cmd && host_profile_binding_matches_surface(pb, surface))
         host_binding_row_add(out, max, &count, &total, pb->key, cmd->name,
-                             cmd->description, HOST_BINDING_GROUP_PROFILE);
+                             cmd->description,
+                             pb->n_surfaces > 0 ? HOST_BINDING_GROUP_MODE
+                                                : HOST_BINDING_GROUP_GLOBAL);
     }
   }
   total_cmds = host_command_total(h);

@@ -18216,7 +18216,6 @@ static int host_describe_bindings_build_lines_ex(
   for (i = 0; i < count; i++) {
     int group = rows[i].group;
     const char *label = group == HOST_BINDING_GROUP_MODE ? "Mode"
-                        : group == HOST_BINDING_GROUP_PROFILE ? "Profile"
                                                               : "Global";
 
     if (group != last_group) {

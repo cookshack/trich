@@ -181,6 +181,15 @@ protocol, restore-schema, or canonical contract changes. Coverage:
 `host-wayland/tests/261-code-prompt-switch.sh`, existing
 `243-prompt-buffer-owned.sh`, prompt/panel tests; details in `DECISIONS.md`.
 
+## Describe Bindings Profile group removed (2026-12-30)
+
+`C-h B` now groups rows only by effective scope: `Mode`, then `Global`.
+Configured profile bindings are classified as `Mode` when surface-scoped or
+`Global` when unscoped; the separate `Profile` binding section is gone (the
+metadata `Profile:` field remains). Coverage:
+`host-wayland/tests/218-describe-bindings.sh`,
+`231-profile-scoped-bindings.sh`; details in `DECISIONS.md`.
+
 ## Legacy C-x a attention shortcut removed (2026-12-30)
 
 Removed `C-x a` from host shortcut routing and the `attention show` command

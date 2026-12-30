@@ -193,22 +193,21 @@ hasLine(step(3), /text="KEY +COMMAND +DESCRIPTION"/, 'column header')
 if (step(3).lines.some(l => /text=" /.test(l)))
   fail('legacy two-space row/header indent still present')
 hasLine(step(3), /text="Mode"/, 'Mode section')
-hasLine(step(3), /text="Profile"/, 'Profile section')
+noLine(step(3), /text="Profile"/, 'Profile section dropped')
 hasLine(step(3), /text="Global"/, 'Global section')
 {
   const hdr = lineIndex(step(3), /text="KEY +COMMAND +DESCRIPTION"/, 'column header index')
   const mode = lineIndex(step(3), /text="Mode"/, 'Mode section index')
-  const profile = lineIndex(step(3), /text="Profile"/, 'Profile section index')
   const global = lineIndex(step(3), /text="Global"/, 'Global section index')
-  if (!(hdr < mode && mode < profile && profile < global))
-    fail('section order wrong header/mode/profile/global: ' + [hdr, mode, profile, global])
+  if (!(hdr < mode && mode < global))
+    fail('section order wrong header/mode/global: ' + [hdr, mode, global])
   const modeRow = rowIndex(step(3), 'C-f', 'forward', 'mode row index')
-  const profileRow = rowIndex(step(3), 'C-c t', 'describe bindings', 'profile row index')
+  const profileRow = rowIndex(step(3), 'C-c t', 'describe bindings', 'global profile row index')
   const globalRow = rowIndex(step(3), 'C-x C-f', 'open file', 'global row index')
-  if (!(mode < modeRow && modeRow < profile))
-    fail('mode row outside Mode section: ' + [mode, modeRow, profile])
-  if (!(profile < profileRow && profileRow < global))
-    fail('profile row outside Profile section: ' + [profile, profileRow, global])
+  if (!(mode < modeRow && modeRow < global))
+    fail('mode row outside Mode section: ' + [mode, modeRow, global])
+  if (!(global < profileRow))
+    fail('unscoped profile binding outside Global section: ' + [global, profileRow])
   if (!(global < globalRow))
     fail('global row outside Global section: ' + [global, globalRow])
   const profileRows = step(3).lines.filter(l =>
@@ -407,7 +406,7 @@ grep -q 'info describe_bindings_line .*text="Global"' "$DB_DIR/core.out" || {
   echo "test: 218 core Global section missing" >&2; cat "$DB_DIR/core.out" >&2; exit 1
 }
 if grep -q 'info describe_bindings_line .*text="Profile"' "$DB_DIR/core.out"; then
-  echo "test: 218 core unexpected empty Profile section" >&2; cat "$DB_DIR/core.out" >&2; exit 1
+  echo "test: 218 core unexpected Profile section" >&2; cat "$DB_DIR/core.out" >&2; exit 1
 fi
 grep -q '^info describe_bindings_close action=close pane= surface=core .*source=script$' "$DB_DIR/core.out" || {
   echo "test: 218 core close missing" >&2; cat "$DB_DIR/core.out" >&2; exit 1

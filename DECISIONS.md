@@ -2032,3 +2032,20 @@ Short transcripts still float the prompt directly under the content.
   `TestRestoreSaveRejectsDuplicateBufferNames`,
   `TestRestoreRejectsInvalidBufferAbsPath`) and full `logic-go` package tests
   PASS.
+
+## Drop Describe Bindings Profile group; classify by effective scope (2026-12-30)
+
+- Owner feedback: profile-config bindings looked like shared global init
+  bindings, making the `Profile` section misleading; drop the `Profile`
+  binding group and group strips only by effective scope (`Mode` then
+  `Global`).
+- Classification: configured profile bindings use `n_surfaces > 0` -> `Mode`
+  (surface-scoped) else `Global` (unscoped/global), still participating in
+  same-key override precedence before built-in rows. Built-in global commands
+  stay `Global`; surface/mode-specific built-ins and local rows stay `Mode`.
+  The metadata `Profile:` field still shows the active profile name; no
+  `Profile` section heading is emitted.
+- Coverage: `host-wayland/tests/218-describe-bindings.sh` (order Mode < Global,
+  no Profile section, unscoped C-c t global profile binding listed in Global,
+  duplicate check) and `231-profile-scoped-bindings.sh` (scoped q -> quit in
+  Mode, no Profile section, mode q bury overridden).

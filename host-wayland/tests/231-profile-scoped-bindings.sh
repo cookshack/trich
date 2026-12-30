@@ -151,17 +151,19 @@ check(actionsLines.some(l => /^info describe_bindings_line /.test(l) &&
   /text="\s*q\s+quit\s+Quit editor/.test(l)),
   'describe bindings did not list scoped q -> quit')
 {
-  const profileIdx = actionsLines.findIndex(l => /^info describe_bindings_line /.test(l) &&
-    /text="Profile"/.test(l))
+  const modeIdx = actionsLines.findIndex(l => /^info describe_bindings_line /.test(l) &&
+    /text="Mode"/.test(l))
   const qIdx = actionsLines.findIndex(l => /^info describe_bindings_line /.test(l) &&
     /text="\s*q\s+quit\s+Quit editor/.test(l))
   const globalIdx = actionsLines.findIndex(l => /^info describe_bindings_line /.test(l) &&
     /text="Global"/.test(l))
-  check(profileIdx >= 0, 'describe bindings Profile section missing')
-  check(qIdx > profileIdx, 'scoped profile q -> quit outside Profile section')
+  check(modeIdx >= 0, 'describe bindings Mode section missing')
+  check(qIdx > modeIdx, 'scoped profile q -> quit outside Mode section')
   check(globalIdx < 0 || qIdx < globalIdx, 'scoped profile q -> quit after Global section')
   check(!actionsLines.some(l => /^info describe_bindings_line /.test(l) &&
-    /text="  q +bury /.test(l)),
+    /text="Profile"/.test(l)), 'describe bindings Profile section still present')
+  check(!actionsLines.some(l => /^info describe_bindings_line /.test(l) &&
+    /text="q +bury /.test(l)),
     'mode q -> bury not overridden by scoped profile binding')
 }
 check(actionsLines.some(l => /^info profile_binding key="q" command="quit" source=key$/.test(l)),

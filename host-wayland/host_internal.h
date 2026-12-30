@@ -1741,11 +1741,10 @@ typedef struct {
 } HostDescribeCommand;
 
 
-/* Describe Bindings groups: mode-specific rows, then profile-configured
- * bindings, then global bindings. The numeric order is display order. */
+/* Describe Bindings groups: mode-specific/global. The numeric order is
+ * display order. */
 #define HOST_BINDING_GROUP_MODE 0
-#define HOST_BINDING_GROUP_PROFILE 1
-#define HOST_BINDING_GROUP_GLOBAL 2
+#define HOST_BINDING_GROUP_GLOBAL 1
 
 /* One active key binding row for Describe Bindings (C-h B): key sequence,
  * resolved command name, description and binding kind. Bounded plain text
