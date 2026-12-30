@@ -1903,6 +1903,30 @@ static int run_script_command(Host *h, const char *cmd, char *rest) {
     if (!host_apply_key_seq(h, rest))
       return -1;
   }
+  else if (strcmp(cmd, "keys") == 0) {
+    char *c = rest;
+
+    while (c && *c) {
+      char tok[160];
+      char *start;
+      size_t n;
+
+      while (*c == ' ' || *c == '\t')
+        c++;
+      if (!*c)
+        break;
+      start = c;
+      while (*c && *c != ' ' && *c != '\t')
+        c++;
+      n = (size_t)(c - start);
+      if (n == 0 || n >= sizeof(tok))
+        return -1;
+      memcpy(tok, start, n);
+      tok[n] = '\0';
+      if (!host_apply_key_seq(h, tok))
+        return -1;
+    }
+  }
   else if (strcmp(cmd, "rawkey") == 0) {
     char *c = rest;
     char ktok[32];

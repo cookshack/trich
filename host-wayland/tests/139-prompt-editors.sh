@@ -7,7 +7,7 @@ set -eu
 # window-owned transient prompt editor backed by the slice core keymap:
 # mark/active region, copy/cut/yank, kill-ring coalescing, yank-roll,
 # undo/redo (C-x u/C-x C-r/C-z/M-/), word delete/motion, word case, word/char
-# transpose, quoted insert, UTF-8 self insert, C-u clear, shell/compile
+# transpose, quoted insert, UTF-8 self insert, C-a C-k clear, shell/compile
 # prompts (including shell command in buffer submission), open-file/open-dir/
 # save-as/dir-filter/goto-line/code-prompt editor bindings and history,
 # pending C-x/C-c prefixes resolved inside prompts (prompt-local editor keys
@@ -101,7 +101,7 @@ key C-x u
 key C-x C-r
 key C-z
 key M-/
-key C-u
+keys C-a C-k
 key Escape
 command run compile
 text compile draft
@@ -124,7 +124,7 @@ key C-w
 key C-y
 key A-y
 key A-y
-key C-u
+keys C-a C-k
 key Escape
 command run shell command in buffer
 text killone\nkilltwo
@@ -143,7 +143,7 @@ key C-a
 key A-d
 key Delete
 key End
-key C-u
+keys C-a C-k
 text hello world
 key Home
 key A-c
@@ -151,12 +151,12 @@ key Home
 key A-u
 key Home
 key A-l
-key C-u
+keys C-a C-k
 text foo bar baz
 key Home
 key A-f
 key A-t
-key C-u
+keys C-a C-k
 text abcd
 key Home
 key Right
@@ -164,16 +164,16 @@ key Right
 key C-x t
 key C-z
 key M-/
-key C-u
+keys C-a C-k
 key C-q
 key Space
 key C-q
 key !
-key C-u
+keys C-a C-k
 text aé
 key Left
 text b
-key C-u
+keys C-a C-k
 text printf 'EDITOR-OK' > prompt-out.txt
 key Enter
 shell-wait 5000
@@ -242,7 +242,7 @@ one(step(8).prompts, /kind=shell .*text="" event=edit$/, 'C-x u undo')
 one(step(9).prompts, /kind=shell .*text="hello world" event=edit$/, 'C-x C-r redo')
 one(step(10).prompts, /kind=shell .*text="" event=edit$/, 'C-z undo')
 one(step(11).prompts, /kind=shell .*text="hello world" event=edit$/, 'M-/ redo')
-one(step(12).prompts, /kind=shell .*text="" event=edit$/, 'C-u clear')
+one(step(12).prompts, /kind=shell .*text="" event=edit$/, 'clear')
 one(step(13).prompts, /kind=shell .*text="" event=cancel$/, 'Escape cancel')
 // 14-22: compile prompt uses same editor bindings.
 one(step(14).prompts, /kind=compile .*text="" event=open$/, 'compile prompt open')
@@ -258,7 +258,7 @@ one(step(32).pastes, /origin=internal action=paste ok=1 bytes=5 inserted=5 trunc
 one(step(33).prompts, /kind=shell .*text="first second" event=edit$/, 'A-y rolls to first second')
 one(step(33).clip, /^info clipboard action=paste-roll source=key ok=1 bytes=12$/, 'roll sync clipboard')
 one(step(34).prompts, /kind=shell .*text="THIRD" event=edit$/, 'A-y rolls back to THIRD')
-one(step(35).prompts, /kind=shell .*text="" event=edit$/, 'C-u clear roll result')
+one(step(35).prompts, /kind=shell .*text="" event=edit$/, 'clear roll result')
 // 37-44: C-k kill-ring coalescing at line break + normalized paste.
 one(step(41).clip, /^info clipboard action=cut-line source=key ok=1 bytes=1$/, 'first C-k kill newline')
 one(step(42).clip, /^info clipboard action=cut-line source=key ok=1 bytes=8$/, 'coalesced C-k bytes=8')
@@ -355,7 +355,7 @@ text a
 key Tab
 key Enter
 key C-x C-w
-key C-u
+keys C-a C-k
 text draft.txt
 key C-z
 key M-/
@@ -366,7 +366,7 @@ text draft filter
 key C-space
 key Home
 key C-w
-key C-u
+keys C-a C-k
 text txt
 key Escape
 open-file lines.txt 1 1
@@ -389,11 +389,11 @@ key C-y
 key Enter
 key Enter
 key Up
-key C-u
+keys C-a C-k
 key Escape
 key A-x
 text shell
-key C-u
+keys C-a C-k
 text compile
 key Escape
 open-dir .
@@ -473,18 +473,18 @@ one(step(8).prompts, /kind=open-file .*text="a\.txt" event=edit$/, 'open-file Ta
 one(step(8).completes, /^info host_prompt_completion kind=open-file action=complete text="a\.txt" count=1 selection=0 candidate="a\.txt" event=tab$/, 'open-file completion log')
 one(step(9).reqs, /op=open-file .*"path":"a\.txt","replace":true/, 'open-file submit request')
 one(step(9).results, /kind=open-file action=submit path="a\.txt" ok=1 response_ok=1 code=$/, 'open-file submit result')
-// save-as prompt: C-u clear, undo/redo, cancel with no request/file.
+// save-as prompt: clear, undo/redo, cancel with no request/file.
 one(step(10).prompts, /^info host_prompt active=1 kind=save-as .*text="a\.txt" event=open$/, 'save-as prefilled')
-one(step(11).prompts, /kind=save-as .*text="" event=edit$/, 'save-as C-u clear')
+one(step(11).prompts, /kind=save-as .*text="" event=edit$/, 'save-as clear')
 one(step(13).prompts, /kind=save-as .*text="" event=edit$/, 'save-as C-z undo')
 one(step(14).prompts, /kind=save-as .*text="draft\.txt" event=edit$/, 'save-as M-/ redo')
 one(step(15).prompts, /kind=save-as .*text="draft\.txt" event=cancel$/, 'save-as cancel')
 none(step(15).reqs, /op=save-as/, 'save-as cancel no request')
-// dir-filter prompt: mark/cut, C-u no-op on empty, cancel no dir request.
+// dir-filter prompt: mark/cut, clear no-op on empty, cancel no dir request.
 one(step(17).prompts, new RegExp('^info host_prompt active=1 kind=dir-filter target=' + work + ' session= text="" event=open$'), 'dir-filter open')
 one(step(21).prompts, /kind=dir-filter .*text="" event=edit$/, 'dir-filter C-w cut')
 one(step(21).clip, /^info clipboard action=cut source=key ok=1 bytes=12$/, 'dir-filter cut clipboard')
-none(step(22).prompts, /event=edit/, 'dir-filter C-u empty no-op')
+none(step(22).prompts, /event=edit/, 'dir-filter clear empty no-op')
 one(step(23).prompts, /kind=dir-filter .*text="txt" event=edit$/, 'dir-filter text')
 one(step(24).prompts, /kind=dir-filter .*text="txt" event=cancel$/, 'dir-filter cancel')
 none(step(24).reqs, /op=dir /, 'dir-filter cancel no request')
@@ -496,7 +496,7 @@ one(step(31).prompts, /kind=goto-line .*text="912" event=edit$/, 'goto-line M-/ 
 one(step(32).prompts, /kind=goto-line .*text="12" event=edit$/, 'goto-line C-z undo again')
 one(step(34).prompts, /kind=goto-line .*text="12" event=submit$/, 'goto-line submit')
 one(step(34).goto, /^info host_goto_line action=jump line=12 col=1 offset=88 ok=1 response_ok=1 context=service source=prompt$/, 'goto-line jump 12')
-// code-prompt: mark/cut/paste bindings, submit, history recall/C-u/cancel.
+// code-prompt: mark/cut/paste bindings, submit, history recall/clear/cancel.
 one(step(36).prompts, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="" event=open$/, 'code-prompt open')
 one(step(40).prompts, /kind=code-prompt .*text="" event=edit$/, 'code-prompt C-w cut')
 one(step(41).pastes, /^info host_prompt_paste kind=code-prompt source=key origin=internal action=paste ok=1 bytes=10 inserted=10 truncated=0 cursor=10$/, 'code-prompt C-y paste')
@@ -504,12 +504,12 @@ one(step(41).prompts, /kind=code-prompt .*text="alpha beta" event=edit$/, 'code-
 one(step(42).reqs, /op=code-prompt .*"session":"ses_main","text":"alpha beta"/, 'code-prompt submit')
 one(step(42).histories, /action=add session=ses_main index=0 count=1$/, 'code-prompt history add')
 one(step(44).prompts, /kind=code-prompt .*text="alpha beta" event=history$/, 'code-prompt Up recall')
-one(step(45).prompts, /kind=code-prompt .*text="" event=edit$/, 'code-prompt C-u clear')
+one(step(45).prompts, /kind=code-prompt .*text="" event=edit$/, 'code-prompt clear')
 one(step(46).prompts, /kind=code-prompt .*text="" event=cancel$/, 'code-prompt cancel')
 // execute overlay filter uses the editor while keeping selection semantics.
 one(step(47).prompts, /^info host_prompt active=1 kind=execute target= session= text="" event=open$/, 'execute open')
 one(step(48).overlays, /execute_overlay active=1 kind=execute needle="shell" count=2 selection=0 command="shell" results="shell\|shell command in buffer"/, 'execute shell filter')
-one(step(49).overlays, /execute_overlay active=1 kind=execute needle="" count=\d+ selection=0/, 'execute C-u clear filter')
+one(step(49).overlays, /execute_overlay active=1 kind=execute needle="" count=\d+ selection=0/, 'execute clear filter')
 one(step(50).overlays, /execute_overlay active=1 kind=execute needle="compile" count=1 .*command="compile"/, 'execute compile filter')
 one(step(51).prompts, /kind=execute .*text="compile" event=cancel$/, 'execute cancel')
 // dir delete confirm is non-editable: C-space is unbound and doesn't edit/cancel.
@@ -550,7 +550,7 @@ text alpha beta
 key C-space
 key Home
 key A-w
-key C-u
+keys C-a C-k
 key C-y
 key C-space
 key Home
@@ -568,7 +568,7 @@ text gamma delta
 key C-space
 key Home
 key M-w
-key C-u
+keys C-a C-k
 key C-y
 key Escape
 key Enter
@@ -669,7 +669,7 @@ key C-c
 key ;
 key C-x
 key z
-key C-u
+keys C-a C-k
 text clip
 key C-q
 key Space
@@ -684,7 +684,7 @@ key Escape
 clipboard set PE_CLIP_SECRET_087\nvalue
 command run shell command in buffer
 key C-y
-key C-u
+keys C-a C-k
 text secret-token-xyz
 key Escape
 EOF
@@ -757,7 +757,7 @@ one(step(12).prompts, /^info host_prompt active=1 kind=code-prompt .*text="abc" 
 none(step(14).prompts, /event=(edit|cancel)/, 'C-c ; structured no-op')
 // C-x z is unbound inside the prompt and does not leak or close it.
 one(step(16).keys, /^info host_key_empty seq="C-x z" source=key context=service .*reason=no_command$/, 'C-x z swallowed')
-none(step(17).prompts, /event=cancel/, 'prompt alive after C-x z (C-u no-op on empty)')
+none(step(17).prompts, /event=cancel/, 'prompt alive after C-x z (clear no-op on empty)')
 none(step(16).events, /C-x z/, 'C-x z no service event')
 // Quoted insert inserts the next key literally.
 one(step(20).prompts, /kind=code-prompt .*text="clip " event=edit$/, 'C-q Space quoted')

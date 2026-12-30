@@ -78,7 +78,7 @@ buffers filter SECRETFILTER
 buffers status
 buffers filter
 key f
-key C-u
+buffers filter
 text f0
 key Backspace
 text 2
@@ -620,7 +620,7 @@ key Backspace
 buffers status
 text f03
 buffers status
-key C-u
+buffers filter
 buffers status
 text café
 buffers status
@@ -659,12 +659,12 @@ key b
 text $BUF_FILTER_145_SECRET
 key Backspace
 buffers status
-key C-u
+buffers filter
 text $BUF_FILTER_145_LONG
 buffers status
 key Backspace
 buffers status
-key C-u
+buffers filter
 key Escape
 buffers open
 key f
@@ -700,7 +700,7 @@ text $BUF_FILTER_145_SECRET
 key Enter
 buffers status
 key f
-key C-u
+buffers filter
 key Enter
 buffers status
 key Escape
@@ -787,7 +787,7 @@ if (!statuses.some(l => / filter_edit=0 .*filter_len=2 /.test(l)))
   fail('committed list status filter_edit=0 filter_len=2 missing')
 // Exact ordered filter/edit/cancel/commit sequence: every Backspace deletes
 // one UTF-8 codepoint (é is 5->3, 记/笔 is 6->3->0); empty Backspace emits no
-// edit event; C-u clear, Escape cancel, Enter commit, and f// open remain.
+// edit event; filter clear, Escape cancel, Enter commit, and f// open remain.
 const seq = filters.map(l => {
   const ev = (l.match(/ event=(\S+)/) || [])[1]
   const len = Number((l.match(/ filter_len=(\d+)/) || [])[1])

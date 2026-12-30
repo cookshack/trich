@@ -11119,11 +11119,6 @@ int host_buffers_key(Host *h, const char *seq) {
       host_buffers_filter_backspace(h, "key");
       return 1;
     }
-    if (strcmp(seq, "C-u") == 0) {
-      h->buflist.filter[0] = '\0';
-      host_buffers_filter_changed(h, "clear", "key");
-      return 1;
-    }
     if (h->buflist.prompt_mode) {
       if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
           strcmp(seq, "j") == 0 || strcmp(seq, "n") == 0) {

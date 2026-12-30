@@ -148,7 +148,7 @@ text parser
 key Enter
 code-sessions status
 key s
-key C-u
+keys C-a C-k
 key Enter
 code-sessions status
 key d

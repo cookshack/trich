@@ -2523,6 +2523,9 @@ struct Host {
   /* Target option layer while editing a string option from the Options
    * overlay (empty for all other prompt kinds). */
   char options_edit_scope[HOST_OPTION_SCOPE_CAP];
+  /* One-shot universal argument consumed by the next prompt editor key
+   * (Bred Prompt2/Ed C-u prefix parity; never persisted). */
+  int host_prompt_universal_arg;
   char host_prompt_view[96];
   char host_prompt_pane[96];
   /* Last window-owned Code prompt bottom inset sent to the service. */
@@ -4512,6 +4515,7 @@ int host_samples_page_key(Host *h, const char *seq, const char *source);
 int host_samples_key(Host *h, const char *seq);
 int host_open_recent_prompt(Host *h);
 int host_prompt_is_yesno(const char *kind);
+int host_prompt_is_editable_kind(const Host *h);
 int host_prompt_is_close_buffer(const char *kind);
 int host_prompt_overlay_pointer_click(Host *h, double lx, double ly);
 int host_prompt_overlay_cursor_hit(Host *h, double lx, double ly);

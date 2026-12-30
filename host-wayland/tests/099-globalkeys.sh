@@ -54,7 +54,7 @@ key A-g
 key l
 text abc
 key Enter
-key C-u
+keys C-a C-k
 text 2
 key Enter
 key A-g

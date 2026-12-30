@@ -173,7 +173,7 @@ key C-x C-f
 text a
 key Tab
 key Tab
-key C-u
+keys C-a C-k
 key Tab
 key Escape
 key C-x C-f

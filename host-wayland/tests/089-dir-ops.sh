@@ -90,14 +90,14 @@ key M
 key Backspace
 key Escape
 key M
-key C-u
+keys C-a C-k
 text u+q
 key Enter
-key C-u
+keys C-a C-k
 text 0600
 key Enter
 key M
-key C-u
+keys C-a C-k
 text u+rw,g+r,o+r
 key Enter
 dir chmod 0600 missing.txt
@@ -145,7 +145,7 @@ key s
 key b
 dir reveal $HDO_WORK/visible.txt
 key M
-key C-u
+keys C-a C-k
 text u+r,u
 key Enter
 key Escape

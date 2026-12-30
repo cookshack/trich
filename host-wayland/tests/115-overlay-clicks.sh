@@ -279,7 +279,7 @@ write('files.txt', [
   'key C-x C-f',
   'text ../nonexistent',
   'click-at ' + at(xPanel, yPanelUnder(0)),
-  'key C-u',
+  'keys C-a C-k',
   'text esc',
   'click-at ' + at(xPanel, yPanelUnder(0)),
   'key Escape',

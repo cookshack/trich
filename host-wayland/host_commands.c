@@ -6787,13 +6787,7 @@ int host_question_ui_key_edit(Host *h, const ServiceViewEntry *e,
   if (tok[0] && !tok[1] && (unsigned char)tok[0] >= 32 &&
       (unsigned char)tok[0] < 127)
     return host_question_ui_text(h, e, source ? source : "key", tok);
-  if (strcmp(tok, "C-u") == 0) {
-    slice_result_init(&res);
-    (void)slice_command(h->question_editor, "clear", NULL, 0, &res);
-    slice_result_free(&res);
-    host_question_editor_pull(h);
-  }
-  else {
+  {
     if (strcmp(tok, "C-h") == 0)
       key = "Backspace";
     for (i = 0; i < (int)(sizeof(editor_keys) / sizeof(editor_keys[0])); i++) {

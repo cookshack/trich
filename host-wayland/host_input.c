@@ -3656,8 +3656,7 @@ static int host_key_global_prefix_token(const Host *h, const char *seq) {
    * as the VC prefix token for all service contexts (C-x v L/l/S/s/=/v/o...). */
   if (strcmp(seq, "C-x v") == 0 && h && h->svc)
     return 1;
-  if (h && h->svc && !host_prompt_focused(h) &&
-      !host_special_on_active_pane((Host *)h) &&
+  if (h && h->svc &&
       (strcmp(seq, "C-u") == 0 || strcmp(seq, "C-u C-x") == 0 ||
        strcmp(seq, "C-u C-x v") == 0))
     return 1;
@@ -3903,8 +3902,7 @@ static int host_global_key_apply(Host *h, const char *seq) {
     int cu_count = 0;
     char cu_rest[160];
 
-    if (host_cu_parse(seq, &cu_count, cu_rest, sizeof(cu_rest)) &&
-        !host_prompt_focused(h) && !host_special_on_active_pane(h)) {
+    if (host_cu_parse(seq, &cu_count, cu_rest, sizeof(cu_rest))) {
       int guard = 0;
 
       /* Todo 159 Bred universal argument: C-u = 4, repeated C-u multiplies
@@ -3966,6 +3964,21 @@ static int host_global_key_apply(Host *h, const char *seq) {
       if (host_profile_binding_prefix(h, cu_rest)) {
         host_pending_set(h, seq, "prefix");
         return 1;
+      }
+      /* Bred Prompt2/Ed inherits the global Em C-u universal argument: the
+       * next prompt editor key receives the armed multiplier (word deletion
+       * and line movement consume it; other prompt keys ignore it) and the
+       * argument is consumed/reset, never clearing prompt text. */
+      if (host_prompt_focused(h)) {
+        int u = host_universal_current(h);
+        int r;
+
+        host_universal_reset(h);
+        host_pending_clear(h, "resolved");
+        h->host_prompt_universal_arg = u;
+        r = host_apply_key_seq(h, cu_rest);
+        h->host_prompt_universal_arg = 0;
+        return r;
       }
       /* Other Bred commands receive/ignore the universal arg too: consume it
        * and dispatch the remainder normally (e.g. C-u C-x d open-dir stays a
@@ -4462,8 +4475,6 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
   if (host_search_prompt_active(h) && !host_search_key_local(key) &&
       host_key_global_candidate(h, key))
     host_search_exit_keep(h);
-  if (strcmp(key, "C-u") == 0 && host_question_ui_custom_key(h, key))
-    return 1;
   if (host_global_key_apply(h, key))
     return 1;
   if (host_question_ui_custom_key(h, key))

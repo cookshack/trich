@@ -91,7 +91,7 @@ current-dir
 key C-x C-f
 key Escape
 command run save as
-key C-u
+keys C-a C-k
 text saved.txt
 key Enter
 current-dir

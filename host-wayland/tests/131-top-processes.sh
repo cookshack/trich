@@ -648,7 +648,7 @@ top-filter proc-100
 key /
 key Enter
 key /
-key C-u
+keys C-a C-k
 text proc-102
 key Enter
 top-clear-filter

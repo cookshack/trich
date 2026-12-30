@@ -59,7 +59,7 @@ key U
 dir reveal $DW_WORK/visible.txt
 key T
 key M
-key C-u
+keys C-a C-k
 text 0600
 key Enter
 dir reveal $DW_WORK/old.txt

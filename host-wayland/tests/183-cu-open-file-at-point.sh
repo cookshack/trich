@@ -211,7 +211,8 @@ simple('file_query', 19, ci(19, work + '/plain.txt', 5), 'Enter')
   s.cx = add('key C-x')
   s.cf = add('key C-f')
   s.text = add('text abc')
-  s.clear = add('key C-u')
+  s.cu = add('key C-u')
+  s.clear = add('keys C-a C-k')
   s.action = add('key Escape')
 }
 {
@@ -556,14 +557,18 @@ expectEnter('file_query', 'plain.txt', work + '/plain.txt')
   req(s.action, new RegExp('op=open-file .*"path":"' + escPath(work + '/plain.txt') + '"'), 'profile C-u opens plain')
 }
 
-// 29. Prompt-local C-u clears typed text and never presses universal arg.
+// 29. Prompt C-u is the Bred universal-argument prefix (does not clear typed
+// text); the next prompt key consumes/resets it, and C-a C-k clears Bred-style.
 {
   const s = meta.steps.prompt_cu_local
   has(step(s.text).prompt, /^info host_prompt active=1 kind=open-file .* text="abc" event=edit$/, 'prompt typed abc')
-  has(step(s.clear).prompt, /^info host_prompt active=1 kind=open-file .* text="" event=edit$/, 'prompt C-u clears text local')
-  none(step(s.clear).universal, /^info host_universal /, 'prompt C-u does not press universal arg')
-  none(step(s.clear).shows, /^info pending_sequence action=show seq="C-u"/, 'prompt C-u no pending leak')
-  has(step(s.action).prompt, /^info host_prompt active=1 kind=open-file .* event=cancel$/, 'prompt C-u then Escape cancel')
+  has(step(s.cu).universal, /^info host_universal action=press arg=4 chain=1 source=key command="universal argument"$/, 'prompt C-u presses universal arg')
+  has(step(s.cu).shows, /^info pending_sequence action=show seq="C-u" context=service reason=prefix$/, 'prompt C-u pending show')
+  has(step(s.cu).prompt, /^info host_prompt active=1 kind=open-file .* text="abc"/, 'prompt C-u does not clear text')
+  none(step(s.cu).prompt, /text="" event=edit/, 'prompt C-u did not clear')
+  has(step(s.clear).prompt, /^info host_prompt active=1 kind=open-file .* text="" event=edit$/, 'prompt C-a C-k clears text')
+  none(step(s.clear).universal, /^info host_universal /, 'prompt C-a C-k does not press universal arg')
+  has(step(s.action).prompt, /^info host_prompt active=1 kind=open-file .* event=cancel$/, 'prompt Escape cancel after clear')
 }
 
 // 30. Non-editable Dir surface: opens normal blank prompt, no detection.

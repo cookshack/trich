@@ -95,7 +95,7 @@ search open literal
 text needle
 key A-c
 key Tab
-key C-u
+keys C-a C-k
 text sub
 key Tab
 key Enter

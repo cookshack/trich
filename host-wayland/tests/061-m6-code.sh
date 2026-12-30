@@ -436,7 +436,7 @@ key Left
 key Delete
 key Backspace
 key A-Backspace
-key C-u
+keys C-a C-k
 text cursor.txt
 key Enter
 text opened-by-prompt

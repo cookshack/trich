@@ -4296,6 +4296,7 @@ static void host_prompt_reset(Host *h) {
   h->host_prompt_text[0] = '\0';
   h->host_prompt_placeholder[0] = '\0';
   h->host_prompt_cursor = 0;
+  h->host_prompt_universal_arg = 0;
   h->host_prompt_history_index = -1;
   h->proc_filter_history_index = -1;
   h->host_prompt_draft[0] = '\0';
@@ -7647,7 +7648,7 @@ static int host_prompt_is_multiline_kind(const Host *h) {
 }
 
 
-static int host_prompt_is_editable_kind(const Host *h) {
+int host_prompt_is_editable_kind(const Host *h) {
   if (!h || (!h->host_prompt_active && !h->code_new_editing))
     return 0;
   if (host_prompt_is_yesno(h->host_prompt_kind))
@@ -8281,6 +8282,8 @@ static int host_prompt_editor_key(Host *h, const char *seq) {
   int log_empty = 0;
   int i;
   int use_key = 0;
+  int reps = 1;
+  int r;
   HostPromptEditorSnap snap;
   char ring_old[2048];
   size_t ring_old_len = 0;
@@ -8296,13 +8299,6 @@ static int host_prompt_editor_key(Host *h, const char *seq) {
   host_prompt_editor_snapshot(h, &snap);
   if (strcmp(seq, "C-q") == 0) {
     h->host_prompt_quote_pending = 1;
-    return 1;
-  }
-  if (strcmp(seq, "C-u") == 0) {
-    slice_result_init(&res);
-    (void)slice_command(h->prompt_editor, "clear", NULL, 0, &res);
-    slice_result_free(&res);
-    host_prompt_editor_after(h, &snap);
     return 1;
   }
   if (strcmp(seq, "C-y") == 0) {
@@ -8384,9 +8380,22 @@ static int host_prompt_editor_key(Host *h, const char *seq) {
     ring_old_len = 0;
     ring_old_count = 0;
   }
-  slice_result_init(&res);
-  (void)slice_key(h->prompt_editor, key, &res);
-  slice_result_free(&res);
+  if (h->host_prompt_universal_arg > 1) {
+    reps = h->host_prompt_universal_arg;
+    if (reps > 64)
+      reps = 64;
+  }
+  /* Bred Prompt2/Ed universal argument: delete previous/next word and
+   * previous/next line consume the multiplier; other prompt editor keys
+   * ignore it. The argument is one-shot (host_input clears it after key). */
+  if (!((clip_action && strcmp(clip_action, "delete-word") == 0) ||
+        strcmp(key, "C-n") == 0 || strcmp(key, "C-p") == 0))
+    reps = 1;
+  for (r = 0; r < reps; r++) {
+    slice_result_init(&res);
+    (void)slice_key(h->prompt_editor, key, &res);
+    slice_result_free(&res);
+  }
   host_prompt_editor_after(h, &snap);
   if (clip_action)
     host_prompt_editor_sync_clipboard(h, clip_action, log_empty, ring_old,
