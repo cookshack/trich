@@ -4918,16 +4918,17 @@ static int host_modeline_fit_tail(const char *raw, int max_cols, char *out,
   }
 }
 
+int host_path_dir_fit_tail(const char *raw, int max_cols, char *out,
+                           size_t cap) {
+  return host_modeline_fit_tail(raw, max_cols, out, cap);
+}
+
 /* Todo 170: editable/core modeline right-dir per-segment link helpers. The
  * display text keeps the existing home-shortened form; every non-empty path
  * component including the leading "~" (link to HOME) is a clickable span whose
  * absolute target is derived from the normalized absolute directory.
  * Separators and the tail-fit ellipsis stay non-link text. */
-typedef struct {
-  int start;
-  int width;
-  int is_home;
-} HostMlDirTok;
+typedef HostPathDirTok HostMlDirTok;
 
 static int host_ml_dir_fit_window(const char *disp, int max_cols,
                                   int *out_vis_start, int *out_ellipsis,
@@ -4989,6 +4990,13 @@ static int host_ml_dir_fit_window(const char *disp, int max_cols,
   return 1;
 }
 
+int host_path_dir_fit_window(const char *disp, int max_cols,
+                             int *out_vis_start, int *out_ellipsis,
+                             int *out_vis_cols) {
+  return host_ml_dir_fit_window(disp, max_cols, out_vis_start, out_ellipsis,
+                                out_vis_cols);
+}
+
 static int host_ml_dir_tokens(const char *disp, HostMlDirTok *toks,
                               int max_toks, int *out_count) {
   size_t len;
@@ -5040,31 +5048,36 @@ static int host_ml_dir_tokens(const char *disp, HostMlDirTok *toks,
   return 1;
 }
 
-static void host_modeline_dir_spans(const char *disp, int max_cols,
-                                    HostModelineGeom *g,
-                                    int *out_fit_cols) {
-  HostMlDirTok toks[HOST_MODELINE_DIR_MAX_SEGS];
+int host_path_dir_tokens(const char *disp, HostPathDirTok *toks,
+                         int max_toks, int *out_count) {
+  return host_ml_dir_tokens(disp, toks, max_toks, out_count);
+}
+
+int host_path_dir_segments(const char *disp, int max_cols,
+                           int *out_fit_cols, int *out_start, int *out_width,
+                           int *out_tok, int max_segs, int *out_count) {
+  HostPathDirTok toks[HOST_MODELINE_DIR_MAX_SEGS];
   int ntoks = 0;
   int vis_start = 0;
   int ellipsis = 0;
   int vis_cols = 0;
+  int nseg = 0;
   int i;
 
   if (out_fit_cols)
     *out_fit_cols = 0;
-  if (!g)
-    return;
-  g->dir_seg_count = 0;
-  g->dir_seg_hover = -1;
-  if (!disp || !disp[0] || max_cols <= 0)
-    return;
+  if (out_count)
+    *out_count = 0;
+  if (!disp || !disp[0] || max_cols <= 0 || max_segs <= 0 || !out_start ||
+      !out_width || !out_tok)
+    return 0;
   if (!host_ml_dir_fit_window(disp, max_cols, &vis_start, &ellipsis,
                               &vis_cols))
-    return;
+    return 0;
   if (out_fit_cols)
     *out_fit_cols = vis_cols + ellipsis;
   if (!host_ml_dir_tokens(disp, toks, HOST_MODELINE_DIR_MAX_SEGS, &ntoks))
-    return;
+    return 0;
   for (i = 0; i < ntoks; i++) {
     int ts;
     int te;
@@ -5081,13 +5094,33 @@ static void host_modeline_dir_spans(const char *disp, int max_cols,
       continue;
     rs = ellipsis + (ts - vis_start);
     re = ellipsis + (te - vis_start);
-    if (re <= rs || g->dir_seg_count >= HOST_MODELINE_DIR_MAX_SEGS)
+    if (re <= rs || nseg >= max_segs)
       continue;
-    g->dir_seg_start[g->dir_seg_count] = rs;
-    g->dir_seg_width[g->dir_seg_count] = re - rs;
-    g->dir_seg_tok[g->dir_seg_count] = i;
-    g->dir_seg_count++;
+    out_start[nseg] = rs;
+    out_width[nseg] = re - rs;
+    out_tok[nseg] = i;
+    nseg++;
   }
+  if (out_count)
+    *out_count = nseg;
+  return 1;
+}
+
+static void host_modeline_dir_spans(const char *disp, int max_cols,
+                                    HostModelineGeom *g,
+                                    int *out_fit_cols) {
+  if (out_fit_cols)
+    *out_fit_cols = 0;
+  if (!g)
+    return;
+  g->dir_seg_count = 0;
+  g->dir_seg_hover = -1;
+  if (!disp || !disp[0] || max_cols <= 0)
+    return;
+  (void)host_path_dir_segments(disp, max_cols, out_fit_cols,
+                               g->dir_seg_start, g->dir_seg_width,
+                               g->dir_seg_tok, HOST_MODELINE_DIR_MAX_SEGS,
+                               &g->dir_seg_count);
 }
 
 static int host_modeline_dir_hover_seg(const Host *h,
@@ -5257,6 +5290,11 @@ static int host_modeline_dir_token_path(const char *disp, const char *abs,
   return 1;
 }
 
+int host_path_dir_token_path(const char *disp, const char *abs, int tok_index,
+                             char *out, size_t cap) {
+  return host_modeline_dir_token_path(disp, abs, tok_index, out, cap);
+}
+
 static uint64_t host_modeline_dir_fingerprint(const char *s) {
   uint64_t h = 1469598103934665603ULL;
 
@@ -5265,6 +5303,10 @@ static uint64_t host_modeline_dir_fingerprint(const char *s) {
     h *= 1099511628211ULL;
   }
   return h;
+}
+
+uint64_t host_path_dir_fingerprint(const char *s) {
+  return host_modeline_dir_fingerprint(s);
 }
 
 static size_t host_ml_dir_byte_at_col(const char *fit, int col) {
@@ -5293,6 +5335,19 @@ static size_t host_ml_dir_byte_at_col(const char *fit, int col) {
       return pos;
   }
   return len;
+}
+
+size_t host_path_dir_byte_at_col(const char *fit, int col) {
+  return host_ml_dir_byte_at_col(fit, col);
+}
+
+void host_path_dir_clean_text(const char *src, char *out, size_t cap) {
+  size_t used = 0;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  host_modeline_append_text(out, cap, &used, src, cap > 1 ? cap - 1 : 0);
 }
 
 /* Prefix-fit a short modeline token (busy/exit state) with a trailing
@@ -5361,6 +5416,11 @@ static int host_modeline_fit_head(const char *raw, int max_cols, char *out,
     out[used_bytes] = '\0';
     return used + reserve;
   }
+}
+
+int host_path_dir_fit_head(const char *raw, int max_cols, char *out,
+                           size_t cap) {
+  return host_modeline_fit_head(raw, max_cols, out, cap);
 }
 
 /* Right-side modeline layout: output busy/exit segment and editable directory

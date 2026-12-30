@@ -38,6 +38,33 @@ changes need an entry here before implementation lands.
   omit `C-x i`, and `code_retry_net_test.go` asserts the updated net-stale
   hint has no `C-x i`.
 
+## Code Overview session dir columns and dir links (2026-12-30)
+
+- Owner direction: Code Overview session rows should use real columns so the
+  work dirs line up, and the dirs should get the same cleaning as the modeline
+  dir (home-shortened, tail-fit, clickable path components).
+- Host-only change: session rows now share a layout helper across drawing,
+  hit-testing, hover, click, and cursor code with a fixed 2-cell state glyph,
+  a computed title column (bounded so the dir column keeps a minimum width; long
+  titles fit with an ellipsis), and a directory column starting at the same x
+  for every row. Directory cells use the existing modeline dir pipeline
+  (`~`/`~/...` home shortening, control-safe bounded text, tail-fit ellipsis,
+  path-token spans) via exported shared helpers in `host_render.c`.
+- Dir links mirror the modeline behavior: hovering a component including `~`
+  shows `open link: <absolute target>` in the bottom-left command overlay with
+  a hand cursor while the `host_tooltip` log stays redacted to `open link`;
+  clicking sends `open-dir` (`replace:true`) for that absolute directory and
+  switches the pane to Dir; separators/ellipsis are non-link no-ops and link
+  clicks do not select/activate the session row. Session title/icon clicks keep
+  the existing focus/activate behavior. Additive `attention_dir_click` and
+  `attention_buffer_layout`/`attention_buffer_dir` logs expose geometry and
+  redacted target hashes for tests.
+- No service, protocol, restore-schema, logic-go, or canonical state changes.
+  Coverage: new `host-wayland/tests/271-code-overview-session-dirs.sh`
+  (aligned columns, home-shortened display, hover/click each token and `~`,
+  separator no-op, row activation unchanged, narrow tail ellipsis, workspace
+  and token checks) plus existing `062`, `264`, and `267` passing.
+
 ## Attention next moves to A-g n (2026-12-30)
 
 - Owner direction: move the Attention Next keybinding from `C-x n` to

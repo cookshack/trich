@@ -20,6 +20,20 @@ Typing `md` now lands on a buffer named `md` instead of earlier `.md`/`md*`
 matches. Coverage: `host-wayland/tests/095-buffers-modehelp.sh`; details in
 `DECISIONS.md`.
 
+## Code Overview session dir columns and dir links (2026-12-30)
+
+Code Overview session rows now use real grid columns: fixed 2-cell state
+glyph, bounded/ellipsized title column, and a directory column starting at the
+same x on every row. Session work dirs reuse the modeline dir cleaning
+(home-shortened `~/...`, control-safe bounded text, narrow tail-fit ellipsis)
+and path-component links: hovering `~` or a component shows `open link:
+<absolute path>` in the hover overlay with a hand cursor (log redacted to
+`open link`), clicking sends `open-dir` and switches the pane to Dir, and
+separators/ellipsis are non-link no-ops; clicking the row title/icon still
+activates the session. Window UI only; no service/protocol/restore changes.
+Coverage: `host-wayland/tests/271-code-overview-session-dirs.sh`; details in
+`DECISIONS.md`.
+
 ## Code Overview idle session glyph tick (2026-12-30)
 
 Code Overview session rows now use `✔` for the default/idle glyph instead of

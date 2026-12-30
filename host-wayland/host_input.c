@@ -8125,7 +8125,8 @@ static void host_pointer_enter_state(Host *h, uint32_t serial, double lx,
   h->cursor_fallback = 0;
   h->pointer_x = lx;
   h->pointer_y = ly;
-  if (host_modeline_dir_pointer_redraw(h, lx, ly))
+  if (host_modeline_dir_pointer_redraw(h, lx, ly) ||
+      host_attention_dir_pointer_redraw(h, lx, ly))
     h->redraw_needed = 1;
   if (host_generation_control_at(h, lx, ly) ||
       host_calendar_control_at(h, lx, ly) ||
@@ -8142,6 +8143,8 @@ static void host_pointer_enter_state(Host *h, uint32_t serial, double lx,
 static void host_pointer_leave_state(Host *h, uint32_t serial) {
   int was_dir = h && h->pointer_in
       ? host_modeline_dir_pointer_redraw(h, h->pointer_x, h->pointer_y) : 0;
+  int was_adir = h && h->pointer_in
+      ? host_attention_dir_pointer_redraw(h, h->pointer_x, h->pointer_y) : 0;
   int was_cal = h && h->pointer_in &&
                 (host_generation_control_at(h, h->pointer_x, h->pointer_y) ||
                  host_calendar_control_at(h, h->pointer_x, h->pointer_y) ||
@@ -8152,7 +8155,7 @@ static void host_pointer_leave_state(Host *h, uint32_t serial) {
   host_cursor_leave(h, serial);
   h->pointer_in = 0;
   h->pointer_enter_serial = 0;
-  if (was_dir || was_cal || old_hover.visible)
+  if (was_dir || was_adir || was_cal || old_hover.visible)
     h->redraw_needed = 1;
   if (host_context_menu_active(h) && h->context_menu.hover >= 0) {
     h->context_menu.hover = -1;
@@ -8236,7 +8239,9 @@ static void host_pointer_motion_event(Host *h, uint32_t time, double lx,
   (void)time;
   host_hover_snapshot(h, &old_hover);
   was_dir = h->pointer_in
-      ? host_modeline_dir_pointer_redraw(h, h->pointer_x, h->pointer_y) : 0;
+      ? (host_modeline_dir_pointer_redraw(h, h->pointer_x, h->pointer_y) ||
+         host_attention_dir_pointer_redraw(h, h->pointer_x, h->pointer_y))
+      : 0;
   was_cal = h->pointer_in &&
             (host_generation_control_at(h, h->pointer_x, h->pointer_y) ||
              host_calendar_control_at(h, h->pointer_x, h->pointer_y) ||
@@ -8245,7 +8250,8 @@ static void host_pointer_motion_event(Host *h, uint32_t time, double lx,
   h->pointer_y = ly;
   if (h->adrag_active)
     host_assist_drag_motion(h, lx, ly, "pointer");
-  is_dir = host_modeline_dir_pointer_redraw(h, lx, ly);
+  is_dir = host_modeline_dir_pointer_redraw(h, lx, ly) ||
+           host_attention_dir_pointer_redraw(h, lx, ly);
   is_cal = host_generation_control_at(h, lx, ly) ||
            host_calendar_control_at(h, lx, ly) ||
            host_attention_control_at(h, lx, ly);
@@ -10591,8 +10597,15 @@ static int host_cursor_desired_kind(Host *h) {
     if (host_messages_active(h) && !host_prompt_focused(h))
       return HOST_CURSOR_KIND_DEFAULT;
     if (host_attention_active(h) && !host_prompt_focused(h)) {
+      int dir_si = -1;
+      int dir_seg = -1;
+      int dir_in = 0;
       int idx = -1;
 
+      if (host_attention_dir_hit_at(h, h->pointer_x, h->pointer_y, &dir_si,
+                                    &dir_seg, &dir_in, NULL, 0))
+        return dir_seg >= 0 ? HOST_CURSOR_KIND_POINTER
+                            : HOST_CURSOR_KIND_DEFAULT;
       if (host_attention_hit_at(h, h->pointer_x, h->pointer_y, &idx) &&
           idx >= 0)
         return HOST_CURSOR_KIND_POINTER;
@@ -10650,8 +10663,15 @@ static int host_cursor_desired_kind(Host *h) {
     if (host_messages_active(h) && !host_prompt_focused(h))
       return HOST_CURSOR_KIND_DEFAULT;
     if (host_attention_active(h) && !host_prompt_focused(h)) {
+      int dir_si = -1;
+      int dir_seg = -1;
+      int dir_in = 0;
       int idx = -1;
 
+      if (host_attention_dir_hit_at(h, h->pointer_x, h->pointer_y, &dir_si,
+                                    &dir_seg, &dir_in, NULL, 0))
+        return dir_seg >= 0 ? HOST_CURSOR_KIND_POINTER
+                            : HOST_CURSOR_KIND_DEFAULT;
       if (host_attention_hit_at(h, h->pointer_x, h->pointer_y, &idx) &&
           idx >= 0)
         return HOST_CURSOR_KIND_POINTER;
@@ -11329,8 +11349,20 @@ int host_hover_command_text(const Host *h, char *text, size_t text_cap,
         host_describe_bindings_active(h) || host_messages_active(h))
       return 0;
     if (host_attention_active(h) && !host_prompt_focused(h)) {
+      int dir_si = -1;
+      int dir_seg = -1;
+      int dir_in = 0;
       int idx = -1;
+      char target[1024];
 
+      if (host_attention_dir_hit_at((Host *)h, x, y, &dir_si, &dir_seg,
+                                    &dir_in, target, sizeof(target))) {
+        if (dir_seg >= 0)
+          return host_hover_set(text, text_cap, log_text, log_cap,
+                                "open link",
+                                target[0] ? target : NULL);
+        return 0;
+      }
       if (host_attention_hit_at((Host *)h, x, y, &idx) && idx >= 0)
         return host_hover_set(text, text_cap, log_text, log_cap,
                               "attention focus", NULL);
@@ -11432,8 +11464,20 @@ int host_hover_command_text(const Host *h, char *text, size_t text_cap,
     if (host_messages_active(h) && !host_prompt_focused(h))
       return 0;
     if (host_attention_active(h) && !host_prompt_focused(h)) {
+      int dir_si = -1;
+      int dir_seg = -1;
+      int dir_in = 0;
       int idx = -1;
+      char target[1024];
 
+      if (host_attention_dir_hit_at((Host *)h, x, y, &dir_si, &dir_seg,
+                                    &dir_in, target, sizeof(target))) {
+        if (dir_seg >= 0)
+          return host_hover_set(text, text_cap, log_text, log_cap,
+                                "open link",
+                                target[0] ? target : NULL);
+        return 0;
+      }
       if (host_attention_hit_at((Host *)h, x, y, &idx) && idx >= 0)
         return host_hover_set(text, text_cap, log_text, log_cap,
                               "attention focus", NULL);

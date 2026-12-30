@@ -3168,6 +3168,13 @@ typedef struct {
 } HostModeInfo;
 
 #define HOST_MODELINE_DIR_MAX_SEGS 64
+#define HOST_PATH_DIR_MAX_SEGS HOST_MODELINE_DIR_MAX_SEGS
+
+typedef struct {
+  int start;
+  int width;
+  int is_home;
+} HostPathDirTok;
 
 /* Code transcript spacing (logical pixels): role-coloured message boxes start
  * at pane inset, their accent border is 3px, and text sits 8px inside the
@@ -3986,6 +3993,29 @@ int host_modeline_dir_click_request(Host *h, int pane_index, int seg,
 int host_modeline_dir_segment_path(const Host *h, int pane_index, int seg,
                                    char *out, size_t cap);
 int host_modeline_dir_pointer_redraw(const Host *h, double lx, double ly);
+/* Shared dir-link helpers for modeline and Code Overview session dirs. */
+int host_path_dir_fit_tail(const char *raw, int max_cols, char *out,
+                           size_t cap);
+int host_path_dir_fit_head(const char *raw, int max_cols, char *out,
+                           size_t cap);
+int host_path_dir_fit_window(const char *disp, int max_cols,
+                             int *out_vis_start, int *out_ellipsis,
+                             int *out_vis_cols);
+int host_path_dir_tokens(const char *disp, HostPathDirTok *toks,
+                         int max_toks, int *out_count);
+int host_path_dir_segments(const char *disp, int max_cols,
+                           int *out_fit_cols, int *out_start, int *out_width,
+                           int *out_tok, int max_segs, int *out_count);
+int host_path_dir_token_path(const char *disp, const char *abs, int tok_index,
+                             char *out, size_t cap);
+uint64_t host_path_dir_fingerprint(const char *s);
+size_t host_path_dir_byte_at_col(const char *fit, int col);
+void host_path_dir_clean_text(const char *src, char *out, size_t cap);
+int host_attention_dir_hit_at(Host *h, double lx, double ly,
+                              int *out_session_index, int *out_seg,
+                              int *out_in_dir, char *out_target,
+                              size_t out_cap);
+int host_attention_dir_pointer_redraw(const Host *h, double lx, double ly);
 double host_code_meta_font_scale(void);
 int host_code_meta_font_px(const Host *h);
 int host_hover_tooltip_layout(const char *kind, const char *text,
