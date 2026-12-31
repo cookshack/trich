@@ -1787,8 +1787,8 @@ void host_draw_calendar_icon(ShmBuffer *b, int x, int y, int w, int h,
   }
 }
 
-/* Attention titlebar icon: ring with a centered exclamation mark, drawn in the
- * attention/error colour while service attention is pending. */
+/* Attention titlebar icon: a plain centered dot, drawn in the attention/yell
+ * colour while service attention is pending. */
 void host_draw_attention_icon(ShmBuffer *b, int x, int y, int w, int h,
                               double scale, HostColor color, int clip_x0,
                               int clip_y0, int clip_x1, int clip_y1) {
@@ -1798,31 +1798,20 @@ void host_draw_attention_icon(ShmBuffer *b, int x, int y, int w, int h,
   int iy = y + (h - size) / 2;
   double cx = (double)ix + (double)size / 2.0;
   double cy = (double)iy + (double)size / 2.0;
-  double r = (double)size * 0.34;
-  double stroke = size >= 28 ? 2.0 * sc : sc;
+  double r = (double)size * 0.22;
   int px;
   int py;
 
   if (!b || w <= 2 || h <= 2)
     return;
-  if (r < 3.0 * sc)
-    r = 3.0 * sc;
-  if (stroke < 1.0)
-    stroke = 1.0;
+  if (r < 2.0 * sc)
+    r = 2.0 * sc;
   for (py = iy; py < iy + size; py++) {
     for (px = ix; px < ix + size; px++) {
       double dx = (double)px + 0.5 - cx;
       double dy = (double)py + 0.5 - cy;
-      double dist = sqrt(dx * dx + dy * dy);
-      int on = dist >= r - stroke && dist <= r + stroke;
 
-      if (!on && fabs(dx) <= stroke * 0.65 &&
-          dy >= -r * 0.48 && dy <= r * 0.18)
-        on = 1;
-      if (!on && fabs(dx) <= stroke * 0.75 &&
-          dy >= r * 0.38 && dy <= r * 0.38 + stroke * 1.8)
-        on = 1;
-      if (on)
+      if (dx * dx + dy * dy <= r * r)
         host_icon_fill(b, px, py, px + 1, py + 1, color, clip_x0, clip_y0,
                        clip_x1, clip_y1);
     }
