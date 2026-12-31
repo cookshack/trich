@@ -5607,6 +5607,141 @@ int host_option_value_valid(const HostOption *o, const PJson *v) {
 }
 
 
+static int host_options_meta_type_valid(const char *type) {
+  if (!type)
+    return 0;
+  return strcmp(type, "bool") == 0 || strcmp(type, "int") == 0 ||
+         strcmp(type, "float") == 0 || strcmp(type, "str") == 0 ||
+         strcmp(type, "array") == 0 || strcmp(type, "struct") == 0 ||
+         strcmp(type, "null") == 0;
+}
+
+
+static const char *host_options_meta_type(const PJson *meta) {
+  PJson *v = meta && meta->kind == PJ_OBJ ? pj_get(meta, "type") : NULL;
+
+  if (v && v->kind == PJ_STR && v->str &&
+      host_options_meta_type_valid(v->str))
+    return v->str;
+  return "null";
+}
+
+
+static PJson *host_options_make_kind(PjKind kind) {
+  PJson *v = calloc(1, sizeof(*v));
+
+  if (v)
+    v->kind = kind;
+  return v;
+}
+
+
+static int host_options_sort_key_numeric(const char *key) {
+  static const char *keys[] = { "cpu_pct", "rss_bytes", "mem_pct",
+                                "threads", "pid", "ppid" };
+  size_t i;
+
+  if (!key)
+    return 0;
+  for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+    if (strcmp(key, keys[i]) == 0)
+      return 1;
+  return 0;
+}
+
+
+static PJson *host_options_meta_fallback(const char *name, const char *type,
+                                         const PJson *opts) {
+  PJson *v;
+
+  if (name && strcmp(name, "top.sort.direction") == 0) {
+    const char *field = "cpu_pct";
+    PJson *fv = opts && opts->kind == PJ_OBJ
+                ? pj_get(opts, "top.sort.field") : NULL;
+
+    if (fv && fv->kind == PJ_STR && fv->str && fv->str[0])
+      field = fv->str;
+    return pj_make_str(host_options_sort_key_numeric(field) ? "desc" : "asc");
+  }
+  if (!type || strcmp(type, "bool") == 0)
+    return pj_make_bool(0);
+  if (strcmp(type, "int") == 0 || strcmp(type, "float") == 0)
+    return pj_make_num(0);
+  if (strcmp(type, "str") == 0)
+    return pj_make_str("");
+  if (strcmp(type, "array") == 0)
+    return host_options_make_kind(PJ_ARR);
+  if (strcmp(type, "struct") == 0)
+    return host_options_make_kind(PJ_OBJ);
+  if (strcmp(type, "null") == 0)
+    return host_options_make_kind(PJ_NULL);
+  v = pj_make_str("");
+  return v;
+}
+
+
+/* Materialize rows for schema-known options that only appear in option_meta
+ * (dynamic or default-less known options absent from the effective options
+ * map). Configured and static-default options already have rows. */
+static void host_options_add_meta_rows(Host *h, const PJson *root,
+                                       const PJson *opts) {
+  const PJson *meta = pj_get(root, "option_meta");
+  int i;
+
+  if (!h || !meta || meta->kind != PJ_OBJ)
+    return;
+  for (i = 0; i < meta->n; i++) {
+    const char *name = meta->keys[i];
+    const PJson *m = meta->items[i];
+    const char *type;
+    const PJson *def;
+    PJson *value;
+    HostOption *o;
+    int idx;
+    int sensitive;
+
+    if (!name || !host_option_name_safe(name) || !m || m->kind != PJ_OBJ)
+      continue;
+    if (host_options_find(h, name) >= 0)
+      continue;
+    /* Host-derived built-ins keep their own effective-value injection. */
+    if (strcmp(name, "core.fontSize") == 0 ||
+        strcmp(name, "core.theme.mode") == 0 ||
+        strcmp(name, "core.theme.palette") == 0)
+      continue;
+    if (h->options.count >= HOST_OPTIONS_MAX - 3) {
+      h->options.truncated = 1;
+      continue;
+    }
+    type = host_options_meta_type(m);
+    def = pj_get(m, "default");
+    if (def)
+      value = pj_clone(def);
+    else
+      value = host_options_meta_fallback(name, type, opts);
+    if (!value)
+      continue;
+    sensitive = host_option_name_sensitive(name);
+    idx = h->options.count++;
+    o = &h->options.items[idx];
+    memset(o, 0, sizeof(*o));
+    snprintf(o->name, sizeof(o->name), "%s", name);
+    snprintf(o->type, sizeof(o->type), "%s", type);
+    snprintf(o->source, sizeof(o->source), "%s", "default");
+    o->sensitive = sensitive;
+    o->expanded = 0;
+    o->value = value;
+    o->initial = pj_clone(value);
+    o->default_value = pj_clone(value);
+    o->has_default = o->default_value ? 1 : 0;
+    if (!o->initial || !o->default_value) {
+      host_option_free_item(o);
+      h->options.count--;
+    }
+  }
+}
+
+
 static int host_option_add_builtin(Host *h, const char *name, const char *type,
                                    PJson *value) {
   int idx;
@@ -5853,6 +5988,7 @@ void host_options_load_from_root(Host *h, const PJson *root) {
       }
     }
   }
+  host_options_add_meta_rows(h, root, opts);
   if (host_options_find(h, "core.search.files.recurse") < 0 &&
       h->options.count < HOST_OPTIONS_MAX - 3) {
     PJson *def = pj_make_bool(0);

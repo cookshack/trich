@@ -330,7 +330,7 @@ typedef struct {
 #define HOST_SAMPLES_DIR_CAP 4096
 
 
-#define HOST_OPTIONS_MAX 64
+#define HOST_OPTIONS_MAX 128
 
 #define HOST_OPTION_NAME_CAP 128
 

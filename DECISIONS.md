@@ -3,6 +3,27 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Options lists every schema-known option (2026-12-31)
+
+- Owner request: see every available option in the Options overlay. Static
+  schema defaults already arrive in the generated profile-config `options` map;
+  dynamic/default-less schema keys are now materialized host-side from
+  `option_meta` when absent: `code.mounts.extra` (`[]`), `symbols.lsp` (`{}`),
+  `symbols.lsp.enabled` (`false`), and `top.sort.direction` (derived numeric
+  `desc` / text `asc` from effective `top.sort.field`). Host-derived
+  `core.fontSize`/`core.theme.mode`/`core.theme.palette` rows keep their own
+  injection and are not duplicated. Rows remain expand-only for arrays/structs
+  and use the existing settable/pending/bridge paths for scalar/enum edits.
+- `HOST_OPTIONS_MAX` raised from 64 to 128 to match profile config's
+  `OptionMetaMaxKeys` so all 32 schema options plus host built-ins and custom
+  profile options fit without truncation. No `logic-go`, profile-config schema,
+  protocol, state, or restore changes; handcrafted config files without
+  `option_meta` still show only their `options` plus host built-ins.
+- Coverage: new `host-wayland/tests/281-options-all-known.sh` (all
+  `OPTIONS_SCHEMA` rows/types, meta-only default-source rows, expandable
+  `code.mounts.extra`/`symbols.lsp`, settable array row, no secret leak,
+  `truncated=0`); `085`, `123`, `155`, `163`, `180`, `249`, `250` PASS.
+
 ## Top-bar attention indicator must always be leftmost (2026-12-31)
 
 - Owner direction: the Code Overview attention indicator must always be the

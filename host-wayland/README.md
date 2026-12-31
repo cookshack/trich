@@ -5999,9 +5999,15 @@ background fill), and bounded scrolling (`Up`/`Down`/`j`/`k`/`n`/`p`/`C-n`/`C-p`
 `Page_Down`/`Space`/`C-v`, `Page_Up`/`Backspace`/`A-v`; wheel scrolls it).
 Built-ins `core.fontSize` (int), `core.theme.mode` (str, enum dark/light) and
 `core.theme.palette` (str, enum solarized/modern/gruvbox/catppuccin/nord/tokyo/kanagawa/everforest) always show their current
-effective host values/types, alongside bounded (max 64) profile-config
-options with schema/inferred types (`bool`, `int`, `float`, `str`, `array`,
-`struct`). The scope column shows the effective source (`default`, `global`,
+effective host values/types. Every schema-known option appears: static schema
+defaults arrive in the profile-config `options` map, while schema entries that
+are dynamic or have no static default (`code.mounts.extra`, `symbols.lsp`,
+`symbols.lsp.enabled`, `top.sort.direction`) materialize from `option_meta`
+with their default or a host fallback value, alongside custom profile-config
+options (bounded max 128 rows) with schema/inferred types (`bool`, `int`,
+`float`, `str`, `array`, `struct`); meta-only rows share the normal
+source/layer metadata and are settable through the same pending/bridge paths.
+The scope column shows the effective source (`default`, `global`,
 `profile`, `init`) plus `*` when a lower explicit layer is shadowed; commands
 `options profile`/`options global` open the buffer targeting that layer.
 
