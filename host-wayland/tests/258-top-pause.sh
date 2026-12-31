@@ -118,6 +118,35 @@ rawkey 42 up
 XEOF
 run_tpz_host rawkey "$TPZ_DIR/rawkey.txt"
 
+# Real event loop (no script per-step present): S must schedule its own full
+# redraw so the STOPPED marker appears immediately, not only on an unrelated
+# frame/event.  Rawkey host above left top focused in the live service.
+cat >"$TPZ_DIR/bench.txt" <<'XEOF'
+200 keyseq S
+200 keyseq S
+100 finish
+XEOF
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
+  timeout 45 "$BIN" --socket "$TPZ_SOCK" --token-file "$TPZ_TOKEN" \
+  --host-token-file "$TPZ_HOSTTOKEN" --role edit --work "$TPZ_WORK" \
+  --profile-config "$TPZ_PROFILE" --windowed-view \
+  --width 1000 --height 440 --latency-bench "$TPZ_DIR/bench.txt" \
+  >"$TPZ_DIR/bench.out" 2>"$TPZ_DIR/bench.err"
+rc=$?
+set -e
+if [ "$rc" -ne 0 ]; then
+  echo "test: top pause bench host exited $rc" >&2
+  cat "$TPZ_DIR/bench.out" "$TPZ_DIR/bench.err" >&2 || true
+  tail -30 "$TPZ_DIR/svc.err" >&2 || true
+  exit 1
+fi
+grep -q '^stage ready ' "$TPZ_DIR/bench.err" || {
+  echo "test: top pause bench host missing ready stage" >&2
+  cat "$TPZ_DIR/bench.err" >&2 || true
+  exit 1
+}
+
 cat >"$TPZ_DIR/nonproc.txt" <<'XEOF'
 open-file note.txt 1 1
 key S
@@ -251,6 +280,30 @@ let rk2 = stepEnv(raw, 'command=rawkey 31 down', rk.idx + 1, 'rawkey S second do
 has(rk2.step, /^key source=wayland .*token=S /, 'rawkey second S token')
 has(rk2.step, /host_processes_layout action=toggle-pause source=key ok=1 .*paused=0/, 'rawkey S resumed layout')
 
+// Event-loop S toggles request immediate full-damage redraws (no script
+// per-step present); the STOPPED frame is not left to unrelated events.
+const benchLines = Fs.readFileSync(Path.join(dir, 'bench.out'), 'utf8').split('\n')
+const bpause = benchLines.findIndex(l =>
+  /^info host_processes_layout action=toggle-pause .*paused=1$/.test(l))
+check(bpause >= 0, 'bench keyseq S pause layout missing')
+const bresume = benchLines.findIndex((l, i) =>
+  i > bpause && /^info host_processes_layout action=toggle-pause .*paused=0$/.test(l))
+check(bresume > bpause, 'bench keyseq S resume layout missing')
+const bpauseRedraw = benchLines.slice(bpause + 1, bresume).findIndex(l =>
+  /^info redraw .* force=1$/.test(l))
+check(bpauseRedraw >= 0, 'bench pause did not schedule an immediate full redraw')
+const bresumeRedraw = benchLines.slice(bresume + 1).findIndex(l =>
+  /^info redraw .* force=1$/.test(l))
+check(bresumeRedraw >= 0, 'bench resume did not schedule an immediate full redraw')
+check(benchLines.some(l => l.startsWith('info host_detach reason=latency_bench_done')),
+  'bench host did not finish through the event loop')
+for (const name of [ 'bench.out', 'bench.err' ]) {
+  const t = Fs.readFileSync(Path.join(dir, name), 'utf8')
+  for (const s of [ 'TRICH_SECRET_SHOULD_NOT_BE_READ', 'ENV-DECOY',
+                    'cmdline-decoy', '--password=TRICH', 'proc-1000' ])
+    check(!t.includes(s), s + ' leaked into ' + name)
+}
+
 // Non-processes surfaces never toggle top sampling or send processes ops.
 const nonproc = readSteps('nonproc')
 check(!nonproc.lines.some(l => /host_processes action=toggle-pause|host_processes_layout action=toggle-pause/.test(l)),
@@ -265,7 +318,8 @@ const sentinels = [ 'TRICH_SECRET_SHOULD_NOT_BE_READ', 'ENV-DECOY',
 const token = process.env.TPZ_TOKEN_VALUE
 const hostToken = process.env.TPZ_HOSTTOKEN_VALUE
 for (const name of [ 'main.out', 'main.err', 'rawkey.out', 'rawkey.err',
-                     'nonproc.out', 'nonproc.err', 'svc.out', 'svc.err' ]) {
+                     'bench.out', 'bench.err', 'nonproc.out', 'nonproc.err',
+                     'svc.out', 'svc.err' ]) {
   const t = Fs.readFileSync(Path.join(dir, name), 'utf8')
   for (const s of sentinels) check(!t.includes(s), s + ' leaked into ' + name)
   check(!t.includes(token), 'service token leaked into ' + name)

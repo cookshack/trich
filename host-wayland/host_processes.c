@@ -1767,6 +1767,15 @@ int host_processes_toggle_pause(Host *h, int paused, int has_paused,
   }
   else
     ok = proc_send_fields(h, "toggle-pause", NULL, NULL, source);
+  if (ok) {
+    /* The STOPPED summary marker is an immediate user-visible state change.
+     * Do not depend on the visual-hash/partial-row diff to schedule it: a
+     * missing/stale processes entry can suppress the dirty rows and leave the
+     * marker invisible until an unrelated redraw. Force one full frame. */
+    h->redraw_needed = 1;
+    h->redraw_partial_ok = 0;
+    h->present_force_damage = 1;
+  }
   proc_log_layout_state(h, "toggle-pause", ok, source);
   return ok;
 }

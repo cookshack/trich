@@ -29,6 +29,19 @@ extended `snapshot-hotpath-check.mjs`, `host-unit-tests` 4257/0, host
 `118`/`216`/`217`/`247`/`249` PASS; details in `DECISIONS.md` and
 `RESPONSIVENESS.md`.
 
+## Top pause STOPPED redraws immediately (2026-12-31)
+
+Owner reported `S` in top could take a long time before the bold `STOPPED`
+summary marker appeared even though the service toggle response was immediate.
+`host_processes_toggle_pause` now schedules a full redraw with forced damage on
+successful pause/resume instead of relying on the visual-hash/partial-row diff
+to dirty the summary row; this also bypasses the direct-render no-dirty-row
+early return. Coverage: `host-wayland/tests/258-top-pause.sh` (new real
+event-loop `--latency-bench` S pause/resume assertion that each toggle emits an
+immediate `force=1` redraw; fails without the fix), `131-top-processes.sh`,
+`158-top-followup.sh`, `219-top-attribution-toggle.sh`, `225-top-tree.sh`, and
+`build/host-unit-tests` 4257/0 PASS.
+
 ## Pane switching remembers each view's place (2026-12-31)
 
 Interrupting a buffer and burying the interruption (including `N`/New Code
