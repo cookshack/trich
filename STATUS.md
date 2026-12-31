@@ -13,6 +13,16 @@ Planner remains read-only with no plan-directory write carve-out (edit denied on
 `bin/oc-ensure` image rebuild and a new `trich-code` container to pick up the
 baked plugin.
 
+## Markdown list spacing around nested blocks (2026-12-31)
+
+Numbered list items with indented points underneath now get the same blank-row
+gap before the next numbered item as they already had after the numbered line
+before the nested points; source blank separators between items also render as
+gaps, while simple tight lists stay compact. Shares the Markdown renderer for
+Rich Markdown and Code message/tool rows. Coverage:
+`TestMarkdownNestedListSpacing`, `TestCodeMessageNestedListItemSpacing`, full
+`logic-go` `go test .` PASS; details in `DECISIONS.md`.
+
 ## Single-pane pane max closes the Assist sidebar (2026-12-31)
 
 When one pane is open and Assist is visible, `pane max` (`C-x 1`, command

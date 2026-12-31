@@ -126,6 +126,32 @@ func TestExternalAssistantMessageRendersMarkdownRows(t *testing.T) {
 	}
 }
 
+func TestCodeMessageNestedListItemSpacing(t *testing.T) {
+	ext := newExternalViewState("view-md-list", "ses_md_list", "", "main", "", "Markdown", "build")
+	ext.Parts = []*externalPart{{
+		ID:   "msg_md_list:text:0",
+		Type: "text",
+		Text: "1. First\n   - alpha\n   - beta\n2. Second\n   - gamma\n",
+	}}
+	ext.refreshDerived()
+	ext.setWrapCols(48)
+	rows, _ := ext.allRowsLines()
+	var got []string
+	for _, r := range rows {
+		if r.Kind == "text" {
+			got = append(got, r.Text)
+		}
+	}
+	want := []string{
+		"1. First", "", "   \u2022 alpha", "   \u2022 beta", "",
+		"2. Second", "", "   \u2022 gamma",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("code markdown list spacing mismatch:\ngot:\n%s\nwant:\n%s",
+			strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 func TestCodeMessageMinimalPipeTableDetectedAndFitted(t *testing.T) {
 	ext := newExternalViewState("view-md-min", "ses_md_min", "", "main", "", "Markdown", "build")
 	ext.Parts = []*externalPart{{

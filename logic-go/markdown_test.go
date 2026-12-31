@@ -130,6 +130,47 @@ fmt.Println("hi")
 	}
 }
 
+func TestMarkdownNestedListSpacing(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "ordered nested bullets",
+			src:  "1. First\n   - alpha\n   - beta\n2. Second\n   - gamma\n",
+			want: "1. First\n\n   \u2022 alpha\n   \u2022 beta\n\n2. Second\n\n   \u2022 gamma",
+		},
+		{
+			name: "nested ordered items",
+			src:  "3. Start\n4. Continue\n   1. Nested\n   2. Another\n5. Finish\n",
+			want: "3. Start\n4. Continue\n\n   1. Nested\n   2. Another\n\n5. Finish",
+		},
+		{
+			name: "unordered nested item",
+			src:  "- one\n  - nested\n- two\n",
+			want: "\u2022 one\n\n  \u2022 nested\n\n\u2022 two",
+		},
+		{
+			name: "tight simple list stays compact",
+			src:  "1. one\n2. two\n",
+			want: "1. one\n2. two",
+		},
+		{
+			name: "loose simple list keeps item gap",
+			src:  "1. one\n\n2. two\n",
+			want: "1. one\n\n2. two",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := mdTestText(tc.src, 60); got != tc.want {
+				t.Fatalf("rendered list spacing mismatch:\ngot:\n%s\nwant:\n%s", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestMarkdownLinksImagesAutolinksAndHTMLSafety(t *testing.T) {
 	src := "See [Trich](https://example.invalid/trich), [Top](#sub-title), [Other](other.md#anchor), " +
 		"[missing](nope.txt), ![alt text](img.png), <https://example.com/x>, user@example.com, " +

@@ -2339,3 +2339,19 @@ Short transcripts still float the prompt directly under the content.
   max leaves Assist open; a following single-pane max closes it), plus `074`
   and `073` pane/command regressions PASS. Host-only; no service/protocol/
   restore changes.
+
+## Markdown list spacing around nested blocks (2026-12-31)
+
+- Owner feedback: in Code-buffer Markdown, numbered list items with indented
+  points underneath had a good blank row after the numbered line but the next
+  numbered line sat tight under the previous item's indented points.
+- Fix: the shared Markdown list renderer now emits a blank `mdRendered` row
+  before a following item when the previous item has nested/extra blocks,
+  mirroring the existing gap between an item's own blocks. `mdParseList` also
+  preserves source blank separators as `blankBefore` on the next item so loose
+  item lists get the same gap while tight simple lists stay compact. Affects
+  Rich Markdown and Code message/tool Markdown through the shared renderer;
+  no protocol/host changes.
+- Coverage: `logic-go/markdown_test.go` (`TestMarkdownNestedListSpacing`),
+  `logic-go/code_markdown_test.go` (`TestCodeMessageNestedListItemSpacing`),
+  and full `logic-go` `go test .` PASS.

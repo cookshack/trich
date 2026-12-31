@@ -90,8 +90,9 @@ type mdInline struct {
 }
 
 type mdListItem struct {
-	task   int // -1 no task, 0 unchecked, 1 checked
-	blocks []mdBlock
+	task        int // -1 no task, 0 unchecked, 1 checked
+	blankBefore bool
+	blocks      []mdBlock
 }
 
 type mdBlock struct {
@@ -1756,6 +1757,7 @@ func mdParseList(lines []string, start, end, depth int, first mdListMarker) (mdB
 	}
 	baseIndent := first.indent
 	var items []mdListItem
+	pendingBlank := false
 	i := start
 	for i < end {
 		line := lines[i]
@@ -1771,6 +1773,7 @@ func mdParseList(lines []string, start, end, depth int, first mdListMarker) (mdB
 				break
 			}
 			if m, ok := mdParseListMarker(lines[j]); ok && m.indent <= baseIndent && m.ordered == ordered {
+				pendingBlank = true
 				i = j
 				continue
 			}
@@ -1781,6 +1784,8 @@ func mdParseList(lines []string, start, end, depth int, first mdListMarker) (mdB
 			}
 			break
 		}
+		itemBlankBefore := pendingBlank
+		pendingBlank = false
 		m, ok := mdParseListMarker(line)
 		if !ok || m.indent > baseIndent+1 || m.ordered != ordered || m.indent < baseIndent {
 			break
@@ -1819,7 +1824,7 @@ func mdParseList(lines []string, start, end, depth int, first mdListMarker) (mdB
 					break
 				}
 				if m2, ok := mdParseListMarker(lines[j]); ok && m2.indent <= baseIndent+1 && m2.ordered == ordered {
-					itemLines = append(itemLines, "")
+					pendingBlank = true
 					i = j
 					break
 				}
@@ -1860,7 +1865,7 @@ func mdParseList(lines []string, start, end, depth int, first mdListMarker) (mdB
 		if task >= 0 && len(blocks) > 0 && blocks[0].kind == mdBlockParagraph {
 			// Markdown task marker may be followed by multiple paragraphs/lists.
 		}
-		items = append(items, mdListItem{task: task, blocks: blocks})
+		items = append(items, mdListItem{task: task, blankBefore: itemBlankBefore, blocks: blocks})
 		if len(items) >= 4096 {
 			break
 		}
@@ -2618,6 +2623,12 @@ func (r *mdRenderer) renderBlock(b mdBlock, ctx *mdCtx) {
 		for ii, item := range b.items {
 			if r.full {
 				break
+			}
+			if ii > 0 {
+				prev := b.items[ii-1]
+				if item.blankBefore || len(prev.blocks) > 1 {
+					r.blank()
+				}
 			}
 			marker := "\u2022 "
 			markerStyle := "list-marker"
