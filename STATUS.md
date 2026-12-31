@@ -13,6 +13,22 @@ Planner remains read-only with no plan-directory write carve-out (edit denied on
 `bin/oc-ensure` image rebuild and a new `trich-code` container to pick up the
 baked plugin.
 
+## Code streaming / snapshot / Markdown / toggle speed pass (2026-12-31)
+
+Wrapped streaming rows now append only the changed tail instead of rebuilding
+the whole message each delta; large live Markdown streams as plain wrapped rows
+and finalizes to full Markdown once on end/idle. Parsed Markdown + latest
+rendered width are cached per part, unchanged Code views skip the per-part sync
+walk via a parts revision, preview/open-file scans are cached, and rapid queued
+host `t` toggles coalesce to the latest mode. Extended hot-path probe with a
+third streaming-Markdown buffer reports `streaming_md_ms=9–10`,
+`streaming_md_cpu_ms=0–10`, `heavy_stream_cpu_ms=110–160`, heavy scroll
+p50/max 2/3–4 ms; unchanged-view benchmark 28.1–28.3 -> 18.1–20.0 µs/op. Coverage:
+`stream_hotpath_test.go`, `BenchmarkEnsureRenderUnchangedCodeViews`,
+extended `snapshot-hotpath-check.mjs`, `host-unit-tests` 4257/0, host
+`118`/`216`/`217`/`247`/`249` PASS; details in `DECISIONS.md` and
+`RESPONSIVENESS.md`.
+
 ## Pane switching remembers each view's place (2026-12-31)
 
 Interrupting a buffer and burying the interruption (including `N`/New Code

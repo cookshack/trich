@@ -710,6 +710,55 @@ async function main() {
         heavyScrollMax.toFixed(1) + 'ms')
     }
 
+    // Streaming Markdown on a third live Code buffer while ses_heavy keeps
+    // the deep selection: large live Markdown must not reparse/re-render the
+    // whole growing message on each coalesced frame.
+    mock.broadcast({ type: 'session.created', data: {
+      sessionID: 'ses_mdstream', title: 'Markdown Stream', agent: 'build',
+    } })
+    mock.broadcast({ type: 'session.text.started', data: {
+      sessionID: 'ses_mdstream', assistantMessageID: 'mdm', ordinal: 0,
+    } })
+    await waitUntil(async () => {
+      const r = await c.rq('view')
+      return findExt(r.view, 'ses_mdstream') ? r : null
+    }, 'markdown stream session ready', 5000, 5)
+    const MD_CHUNKS = 90
+    const mdChunkText = '**bold** and `code` with a long wrapping line ' +
+      'word '.repeat(18) + '\n\n'
+    const mdFull = '# Streamed Markdown\n\n' + mdChunkText.repeat(MD_CHUNKS)
+    const mdStart = nowMs()
+    const mdCpuStart = procCpuMs(c.child.pid)
+    mock.broadcastMany(Array.from({ length: MD_CHUNKS }, () => ({
+      type: 'session.text.delta',
+      data: { sessionID: 'ses_mdstream', assistantMessageID: 'mdm', ordinal: 0,
+              delta: mdChunkText },
+    })))
+    let mdLineCount = 0
+    await waitUntil(async () => {
+      const r = await c.rq('view')
+      const m = findExt(r.view, 'ses_mdstream')
+      mdLineCount = m ? m.line_count : 0
+      return mdLineCount >= MD_CHUNKS ? r : null
+    }, 'markdown stream completed', 15000, 5)
+    const mdStreamMs = nowMs() - mdStart
+    const mdStreamCpuMs = procCpuMs(c.child.pid) - mdCpuStart
+    mock.broadcast({ type: 'session.text.ended', data: {
+      sessionID: 'ses_mdstream', assistantMessageID: 'mdm', ordinal: 0,
+      text: mdFull,
+    } })
+    mock.broadcast({ type: 'session.idle', data: { sessionID: 'ses_mdstream' } })
+    await waitUntil(async () => {
+      const r = await c.rq('view')
+      const m = findExt(r.view, 'ses_mdstream')
+      return m && m.external && m.external.status === 'idle' && m.line_count > 0
+        ? r : null
+    }, 'markdown stream finalized', 15000, 5)
+    if (!bench) {
+      check(mdStreamMs < 8000, 'streaming Markdown stalled: ' +
+        mdStreamMs.toFixed(1) + 'ms')
+    }
+
     const eventTotal = c.eventTotal
     const burstEventBytes = c.eventSeqs.slice(eventStart).reduce((a, e) => a + e.bytes, 0)
     const outAll = c.stderr + ''
@@ -739,6 +788,9 @@ async function main() {
       heavy_scroll_max_ms: Math.round(heavyScrollMax * 100) / 100,
       heavy_scroll_requests: heavyScrollLat.length,
       bg_line_count: bgLineCount,
+      streaming_md_ms: Math.round(mdStreamMs * 100) / 100,
+      streaming_md_cpu_ms: Math.round(mdStreamCpuMs * 100) / 100,
+      streaming_md_lines: mdLineCount,
       ext_revision: extRev2,
       listing_revision: listRev2,
     }

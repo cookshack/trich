@@ -12073,7 +12073,21 @@ static void host_code_cycle_thinking_for(Host *h,
   fflush(stdout);
   if (e && host_code_thinking_fields(e, mode, fields, sizeof(fields))) {
     if (host_input_async_enabled(h)) {
-      if (host_input_enqueue_window(h, "code-config", fields)) {
+      int queued = 0;
+
+      if (e->session_id && e->session_id[0]) {
+        char esc_s[320];
+        char needle[384];
+
+        if (json_escape_string(e->session_id, esc_s, sizeof(esc_s)) == 0 &&
+            (size_t)snprintf(needle, sizeof(needle),
+                             "\"session\":\"%s\"", esc_s) < sizeof(needle))
+          queued = host_input_replace_window(h, "code-config", needle,
+                                             fields);
+      }
+      if (!queued)
+        queued = host_input_enqueue_window(h, "code-config", fields);
+      if (queued) {
         if (e->id)
           snprintf(h->code_thinking_sync_view,
                    sizeof(h->code_thinking_sync_view), "%s", e->id);

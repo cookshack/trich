@@ -832,6 +832,16 @@ type externalPart struct {
 	appendStartTextGen uint64
 	dirtyQueued        bool
 
+	// Parsed/latest rendered Markdown cache for assistant text rows. Keyed by
+	// the exact source text and wrap width so repeated snapshot/window reads
+	// and width toggles avoid reparsing unchanged Markdown; stale entries are
+	// replaced on text change.
+	mdDocText       string
+	mdDoc           *mdDocument
+	mdRenderedText  string
+	mdRenderedWidth int
+	mdRendered      *mdRendered
+
 	// Settled Code question transcript record (Type "question-record"):
 	// display-only history row data, never serialized to restore.
 	question       *externalQuestion
@@ -942,6 +952,21 @@ type externalViewState struct {
 	heldPromptAt    map[string]int64
 	toolDetailState map[string]int8
 	noteDetailState map[string]int8
+
+	// Incremented on transcript part structure or content mutations so
+	// unchanged snapshots can skip the full part/block sync loop and reuse
+	// derived preview/open-file caches.
+	partsRev        uint64
+	partsContentRev uint64
+	previewFirst    string
+	previewLast     string
+	previewRev      uint64
+	previewValid    bool
+	previewPartsLen int
+	openPart        *externalPart
+	openPartRev     uint64
+	openPartValid   bool
+	openPartLen     int
 	// activeCompaction links started/ended/failed events of one compaction
 	// cycle onto a single replaceable transcript row.
 	activeCompaction string
@@ -1065,6 +1090,10 @@ func (e *externalViewState) firstAndLastMessages() (string, string) {
 	if e == nil {
 		return "", ""
 	}
+	if e.previewValid && e.previewRev == e.partsContentRev &&
+		e.previewPartsLen == len(e.Parts) {
+		return e.previewFirst, e.previewLast
+	}
 	firstUser := ""
 	firstText := ""
 	last := ""
@@ -1099,6 +1128,11 @@ func (e *externalViewState) firstAndLastMessages() (string, string) {
 	if last == "" {
 		last = first
 	}
+	e.previewFirst = first
+	e.previewLast = last
+	e.previewRev = e.partsContentRev
+	e.previewPartsLen = len(e.Parts)
+	e.previewValid = true
 	return first, last
 }
 
@@ -1264,6 +1298,8 @@ func (e *externalViewState) upsertPart(id, typ string, created int64) *externalP
 	p := &externalPart{ID: id, Type: typ, Time: created, gen: 1, textGen: 1}
 	e.Parts = append(e.Parts, p)
 	e.partIdx[id] = len(e.Parts) - 1
+	e.partsRev++
+	e.partsContentRev++
 	e.markPartDirty(p)
 	return p
 }
@@ -1283,6 +1319,8 @@ func (e *externalViewState) removePart(id string) bool {
 			e.partIdx[p.ID] = i
 		}
 	}
+	e.partsRev++
+	e.partsContentRev++
 	e.invalidateRenderCache()
 	return true
 }
@@ -1482,7 +1520,26 @@ func (e *externalViewState) touchPart(p *externalPart) {
 	p.textGen++
 	p.appendOnly = false
 	p.appendStartTextGen = p.textGen
+	e.partsContentRev++
 	e.markPartDirty(p)
+}
+
+// finalizeStreamingParts ends any in-progress delta-append part (large live
+// Markdown renders as wrapped plain text while streaming; turn end switches it
+// to full Markdown even if no explicit text.ended event arrived).
+func (e *externalViewState) finalizeStreamingParts() bool {
+	if e == nil {
+		return false
+	}
+	changed := false
+	for _, p := range e.Parts {
+		if p == nil || !p.appendOnly {
+			continue
+		}
+		e.touchPart(p)
+		changed = true
+	}
+	return changed
 }
 
 // appendPartText appends delta to p's Text while preserving an in-progress
@@ -1498,6 +1555,7 @@ func (e *externalViewState) appendPartText(p *externalPart, delta string) {
 	p.Text += delta
 	p.gen++
 	p.textGen++
+	e.partsContentRev++
 	e.markPartDirty(p)
 }
 
@@ -2119,6 +2177,9 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 	case "session.execution.failed":
 		rec = s.existingOrMain(adapterID, sessionID)
 		ext := rec.External
+		if ext.finalizeStreamingParts() {
+			changed = true
+		}
 		if ext.clearRetry() {
 			changed = true
 		}
@@ -3021,6 +3082,10 @@ func findOpenPart(ext *externalViewState) *externalPart {
 	if ext == nil {
 		return nil
 	}
+	if ext.openPartValid && ext.openPartRev == ext.partsContentRev &&
+		ext.openPartLen == len(ext.Parts) {
+		return ext.openPart
+	}
 	var best *externalPart
 	var bestNonErr *externalPart
 	for _, p := range ext.Parts {
@@ -3031,10 +3096,15 @@ func findOpenPart(ext *externalViewState) *externalPart {
 			}
 		}
 	}
+	out := best
 	if bestNonErr != nil {
-		return bestNonErr
+		out = bestNonErr
 	}
-	return best
+	ext.openPart = out
+	ext.openPartRev = ext.partsContentRev
+	ext.openPartLen = len(ext.Parts)
+	ext.openPartValid = true
+	return out
 }
 
 func openFileAction(path string, line int) map[string]any {
@@ -3166,7 +3236,11 @@ func extSetBusy(e *externalViewState) bool {
 	if e.Lane == "subagent" {
 		status = "running"
 	}
+	wasActive := e.Status == "busy" || e.Status == "running" || e.Prompt.Active
 	changed := e.clearRetry()
+	if !wasActive && e.finalizeStreamingParts() {
+		changed = true
+	}
 	if e.clearActiveError() {
 		changed = true
 	}
@@ -3200,6 +3274,9 @@ func extSetIdle(e *externalViewState, interrupted bool) bool {
 	}
 	wasActive := e.Status == "busy" || e.Status == "running" || e.Prompt.Active
 	changed := e.clearRetry()
+	if e.finalizeStreamingParts() {
+		changed = true
+	}
 	if interrupted {
 		if !e.stopped {
 			e.stopped = true

@@ -41,6 +41,47 @@ starts at the Code tail.
   `TestCodeTranscriptPlaceSurvivesInterruptingBuffer` (uses `code-new`),
   `TestActivateViewRestoresOwnPlaceWithoutLeaking`, full `go test .` PASS.
 
+## Code streaming / snapshot / Markdown / toggle speed pass (M8-T32, 2026-12-31)
+
+- Owner asked for the next "incredible speed" pass after the thinking-toggle
+  cache fix. Four hot paths were addressed without protocol/state/restore
+  changes:
+  1. **Streaming transcripts:** wrapped multiline blocks now append only the
+     changed trailing logical line (and newly completed lines) instead of
+     rebuilding the whole wrapped message every delta. Large (>4 KiB) live
+     assistant Markdown renders as incremental plain wrapped rows while
+     streaming; `session.text.ended`, turn idle/busy transition, or execution
+     end finalizes it to full Markdown once. Small live Markdown keeps live
+     Markdown. This avoids per-frame O(message) Markdown parse/re-render of a
+     growing stream.
+  2. **Markdown work reuse:** parsed `mdDocument` and the latest
+     `mdRendered` are cached per part keyed by exact source text and wrap
+     width, so repeated snapshot window/count reads and width toggles reuse
+     parses/renders instead of reparsing unchanged assistant messages.
+  3. **Unchanged-view snapshot fast path:** external views track a part
+     structure revision (`partsRev`) so `ensureRender` skips the O(parts)
+     `syncPartBlocks` walk when nothing structural changed; content
+     revisions (`partsContentRev`) key `firstAndLastMessages` and
+     `findOpenPart` caches so previews/actions do not rescan/compact every
+     part on each streaming snapshot when Code Sessions/Overview previews are
+     active.
+  4. **Host toggle coalescing:** rapid queued `code-config action=thinking`
+     requests for the same session replace the newest not-yet-sent queued op
+     with the latest mode (one in-flight + latest queued), rather than
+     queueing every intermediate `t`.
+- Evidence: new `stream_hotpath_test.go` incremental wrapped/materialized/light
+  parity + Markdown streaming finalize + cache tests.
+  `BenchmarkEnsureRenderUnchangedCodeViews`: old forced resync 28.1–28.3
+  µs/op vs parts-rev fast path 18.1–20.0 µs/op across 8 unchanged 300-part
+  views. Extended `snapshot-hotpath-check.mjs` with a third live streaming
+  Markdown Code buffer + multi-buffer heavy selection: `streaming_md_ms` 9–10
+  ms, `streaming_md_cpu_ms` 0–10 ms, `heavy_stream_cpu_ms` 110–160 ms per ~1 s
+  stream (previous docs saw ~220–250 ms/s), heavy scroll p50/max 2/3–4 ms. Runs
+  on shared host have tick-level CPU noise; the structural win is no per-delta
+  full-Markdown re-render.
+  `go test .` PASS; `host-unit-tests` 4257/0; host `118`/`216`/`217`/`247`/
+  `249` PASS; `snapshot-hotpath-check.mjs` PASS.
+
 ## First-launch window default is 1200x800; legacy 800x200 migrates once (2026-12-31)
 
 Owner asked for a more reasonable initial window size before any resize. Fresh

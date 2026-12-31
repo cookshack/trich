@@ -658,6 +658,39 @@ int host_input_enqueue_window(Host *h, const char *op,
   return host_input_enqueue(h, 1, op, fields_json ? fields_json : "");
 }
 
+/* Replace the newest queued (not yet sent) window op matching op/needle with
+ * fields_json, coalescing rapid repeated toggles while the service is busy. */
+int host_input_replace_window(Host *h, const char *op, const char *needle,
+                              const char *fields_json) {
+  struct HostInputQueue *q = h ? h->input_q : NULL;
+  HostInputOp *found = NULL;
+  HostInputOp *cur;
+
+  if (!q || !op || !needle || !fields_json)
+    return 0;
+  for (cur = q->head; cur; cur = cur->next) {
+    if (cur->kind != 1 || !cur->op || strcmp(cur->op, op) != 0 ||
+        !cur->payload || !strstr(cur->payload, needle))
+      continue;
+    if (q->inflight && cur == q->head)
+      continue;
+    found = cur;
+  }
+  if (!found)
+    return 0;
+  {
+    char *copy = strdup(fields_json);
+
+    if (!copy)
+      return 0;
+    free(found->payload);
+    found->payload = copy;
+    found->attempt = 0;
+    found->fallback = 0;
+  }
+  return 1;
+}
+
 int host_input_sync_apply(Host *h, const char *event_json) {
   struct HostInputQueue *q;
   int attempt = 0;

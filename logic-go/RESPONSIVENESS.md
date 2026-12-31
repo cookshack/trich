@@ -202,6 +202,28 @@ generations untouched across full/mid/zen switches while matching a fresh
 cold rebuild row-for-row; per-row tool/instructions/compaction detail toggles
 now touch only their own part.
 
+## 6. Streaming Markdown + multi-buffer snapshot pass (M8-T32)
+
+Wrapped streaming rows now append only the changed tail logical line; large
+live Markdown (>4 KiB assistant text) renders incremental plain wrapped rows
+until finalized at `text.ended`/idle/busy transition. Parsed Markdown and latest
+rendered results cache per part by text + width; unchanged Code views skip the
+O(parts) `syncPartBlocks` walk via a parts revision; preview/open-file scans
+cache by content revision; host queued `code-config thinking` ops coalesce to
+the latest requested mode.
+
+Go benchmark on 8 unchanged 300-part Code views (3 runs):
+`go test . -run '^$' -bench '^BenchmarkEnsureRenderUnchangedCodeViews$'
+-benchmem -count=3`: forced all-part resync 28.1–28.3 µs/op -> parts-revision
+fast path 18.1–20.0 µs/op.
+
+Extended `snapshot-hotpath-check.mjs` now adds a third live streaming-Markdown
+Code buffer beside the heavy selected transcript and background stream
+(`node snapshot-hotpath-check.mjs logic-go/.build/trich-service`):
+`streaming_md_ms=9–10`, `streaming_md_cpu_ms=0–10`, `streaming_md_lines=273`,
+`heavy_stream_ms=994–1014`, `heavy_stream_cpu_ms=110–160`,
+`heavy_scroll_p50_ms=2`, `heavy_scroll_max_ms=3–4`, `rss_mb=33.1`; PASS.
+
 ## Residual limits
 
 - Shared container host with load average ~2.5-3.8 on 8 CPUs; single sample

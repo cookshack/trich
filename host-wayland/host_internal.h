@@ -4339,6 +4339,8 @@ int host_input_window_async_eligible(Host *h, const char *op,
 int host_input_enqueue_apply(Host *h, const char *event_json);
 int host_input_enqueue_window(Host *h, const char *op,
                               const char *fields_json);
+int host_input_replace_window(Host *h, const char *op, const char *needle,
+                              const char *fields_json);
 int host_input_sync_apply(Host *h, const char *event_json);
 void host_axis_fling_tick(Host *h, double dt_ms);
 void host_axis_fling_advance_script(Host *h, double ms);

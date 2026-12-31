@@ -42,21 +42,26 @@ type externalRowBlock struct {
 	idMap        map[string]int
 	text         string
 	lastRaw      string
+	lastRawIdx   int
+	lastLineRows int
+	mdMode       bool
 }
 
 type externalRenderCache struct {
-	blocks     []externalRowBlock
-	light      []int
-	offsets    []int // len(blocks)+1 cumulative starts; offsets[len(blocks)]==partRows
-	tailRows   []viewRowItem
-	tailIDMap  map[string]int
-	tailKey    string
-	tailValid  bool
-	flatValid  bool
-	flatRows   []viewRowItem
-	flatLines  []string
-	actionsVer uint64
-	actions    []map[string]any
+	blocks      []externalRowBlock
+	light       []int
+	offsets     []int // len(blocks)+1 cumulative starts; offsets[len(blocks)]==partRows
+	tailRows    []viewRowItem
+	tailIDMap   map[string]int
+	tailKey     string
+	tailValid   bool
+	flatValid   bool
+	flatRows    []viewRowItem
+	flatLines   []string
+	actionsVer  uint64
+	actions     []map[string]any
+	partsSynced bool
+	partsRev    uint64
 }
 
 type externalMultilineStyle struct {
@@ -702,13 +707,40 @@ func externalMarkdownMessageRendered(ext *externalViewState, p *externalPart,
 	if ext != nil && ext.wrapCols > 0 {
 		width = ext.wrapCols
 	}
-	return mdRenderDocumentFitTables(mdParseDocument(text), width)
+	if p == nil {
+		return mdRenderDocumentFitTables(mdParseDocument(text), width)
+	}
+	if p.mdDoc == nil || p.mdDocText != text {
+		p.mdDoc = mdParseDocument(text)
+		p.mdDocText = text
+		p.mdRendered = nil
+		p.mdRenderedText = ""
+		p.mdRenderedWidth = 0
+	}
+	if p.mdRendered != nil && p.mdRenderedWidth == width &&
+		p.mdRenderedText == text {
+		return p.mdRendered
+	}
+	r := mdRenderDocumentFitTables(p.mdDoc, width)
+	p.mdRendered = r
+	p.mdRenderedWidth = width
+	p.mdRenderedText = text
+	return r
 }
+
+// Large assistant text that is still streaming renders as incremental plain
+// wrapped rows (no per-delta Markdown parse/re-render of the whole message);
+// turn end or text.ended switches it to full Markdown once. Small live
+// messages keep live Markdown formatting.
+const streamingMarkdownPlainThreshold = 4096
 
 func externalMarkdownMessageActive(ext *externalViewState, p *externalPart,
 	text string) bool {
 	if ext == nil || p == nil || p.Type != "text" ||
 		ext.wrapCols < markdownMinWidth {
+		return false
+	}
+	if p.appendOnly && len(text) > streamingMarkdownPlainThreshold {
 		return false
 	}
 	if strings.TrimSpace(text) == "" {
@@ -1314,6 +1346,148 @@ func appendMultilineBlockRows(b *externalRowBlock, p *externalPart, style extern
 		b.lastRaw = newLastRaw
 	}
 	b.rowCount = len(b.rows)
+}
+
+// externalMultilineRowDisplays expands one logical raw line into its wrapped
+// display rows (plus the style prefix/indent for its logical line index).
+func externalMultilineRowDisplays(ext *externalViewState, p *externalPart,
+	style externalMultilineStyle, idx int, raw string) []string {
+	display := externalMultilineLine(style.prefix, style.indent, idx, raw)
+	if externalPartWrapsMessage(ext, p) {
+		return wrapExternalMessageLine(display, ext.wrapCols)
+	}
+	return []string{display}
+}
+
+// externalMultilineInitTail records the row footprint of the current last
+// logical line so a later streaming append only rebuilds that line's rows.
+func externalMultilineInitTail(ext *externalViewState, p *externalPart,
+	style externalMultilineStyle, b *externalRowBlock) {
+	b.lastRaw = lastRawText(p.Text)
+	b.lastRawIdx = strings.Count(p.Text, "\n")
+	b.lastLineRows = len(externalMultilineRowDisplays(ext, p, style,
+		b.lastRawIdx, b.lastRaw))
+}
+
+// appendWrappedMultilineBlockRows is the materialized incremental-append path
+// for wrapped multiline blocks: replaces only the previous last logical line's
+// rows with its updated wrap, appends new logical lines, and keeps earlier rows
+// (and their IDs) untouched.
+func appendWrappedMultilineBlockRows(b *externalRowBlock, p *externalPart,
+	style externalMultilineStyle, ext *externalViewState, suffix string) {
+	parts := strings.Split(suffix, "\n")
+	var footer viewRowItem
+	hasFooter := len(b.rows) > 0 &&
+		strings.HasSuffix(b.rows[len(b.rows)-1].Kind, "-meta")
+	if hasFooter {
+		footer = b.rows[len(b.rows)-1]
+		b.rows = b.rows[:len(b.rows)-1]
+	}
+	oldLen := len(b.rows)
+	tailRows := b.lastLineRows
+	if tailRows < 1 {
+		tailRows = 1
+	}
+	if tailRows > oldLen {
+		tailRows = oldLen
+	}
+	cut := oldLen - tailRows
+	if b.idMap != nil {
+		for _, r := range b.rows[cut:] {
+			if r.ID != "" {
+				delete(b.idMap, r.ID)
+			}
+		}
+	}
+	b.rows = b.rows[:cut]
+	oldIdx := b.lastRawIdx
+	newLastRaw := b.lastRaw + parts[0]
+	displays := externalMultilineRowDisplays(ext, p, style, oldIdx, newLastRaw)
+	extra := make([][]string, 0, len(parts)-1)
+	total := cut + len(displays)
+	for j := 1; j < len(parts); j++ {
+		d := externalMultilineRowDisplays(ext, p, style, oldIdx+j, parts[j])
+		extra = append(extra, d)
+		total += len(d)
+	}
+	added := make([]viewRowItem, 0, total-cut)
+	appendRow := func(text string) {
+		idx := cut + len(added)
+		rid := style.baseID
+		if total > 1 {
+			rid = fmt.Sprintf("%s:%d", style.baseID, idx)
+		}
+		added = append(added, viewRowItem{
+			Row: idx, ID: rid, Kind: style.kind, Text: text,
+			Cells: []viewCell{{Text: text, Kind: style.kind, Cols: len(text)}},
+			Hit:   &viewHitRegion{X: 0, Y: idx, Cols: len(text), Rows: 1},
+		})
+	}
+	for _, disp := range displays {
+		appendRow(disp)
+	}
+	for _, ds := range extra {
+		for _, disp := range ds {
+			appendRow(disp)
+		}
+	}
+	b.rows = append(b.rows, added...)
+	if b.idMap != nil {
+		for i := range added {
+			b.idMap[added[i].ID] = cut + i
+		}
+	}
+	if hasFooter {
+		i := len(b.rows)
+		footer.Row = i
+		if footer.Hit != nil {
+			h := *footer.Hit
+			h.Y = i
+			footer.Hit = &h
+		}
+		b.rows = append(b.rows, footer)
+		if b.idMap != nil && footer.ID != "" {
+			b.idMap[footer.ID] = i
+		}
+	}
+	if len(parts) > 1 {
+		b.lastRaw = parts[len(parts)-1]
+		b.lastLineRows = len(extra[len(extra)-1])
+	} else {
+		b.lastRaw = newLastRaw
+		b.lastLineRows = len(displays)
+	}
+	b.lastRawIdx = oldIdx + len(parts) - 1
+	b.rowCount = len(b.rows)
+}
+
+// advanceWrappedMultilineBlockCount updates only the cached row count/tail
+// metadata for a light (not materialized) wrapped streaming block.
+func advanceWrappedMultilineBlockCount(b *externalRowBlock, p *externalPart,
+	style externalMultilineStyle, ext *externalViewState, suffix string) {
+	parts := strings.Split(suffix, "\n")
+	oldIdx := b.lastRawIdx
+	oldTail := b.lastLineRows
+	if oldTail < 1 {
+		oldTail = 1
+	}
+	newLastRaw := b.lastRaw + parts[0]
+	newTail := len(externalMultilineRowDisplays(ext, p, style, oldIdx, newLastRaw))
+	delta := newTail - oldTail
+	lastRows := newTail
+	for j := 1; j < len(parts); j++ {
+		d := externalMultilineRowDisplays(ext, p, style, oldIdx+j, parts[j])
+		delta += len(d)
+		lastRows = len(d)
+	}
+	b.rowCount += delta
+	if len(parts) > 1 {
+		b.lastRaw = parts[len(parts)-1]
+	} else {
+		b.lastRaw = newLastRaw
+	}
+	b.lastRawIdx = oldIdx + len(parts) - 1
+	b.lastLineRows = lastRows
 }
 
 // renderExternalPartRows renders one part into block-local rows (Row and
@@ -1982,9 +2156,12 @@ func (c *externalRenderCache) syncPartBlocks(e *externalViewState) (changed bool
 func (c *externalRenderCache) updateBlock(e *externalViewState, p *externalPart, b *externalRowBlock) bool {
 	style, styleOK := externalMultilineStyleFor(p)
 	prevInit := b.initialized
+	wraps := externalPartWrapsMessage(e, p)
+	mdActive := externalMarkdownMessageActive(e, p, externalMultilineDisplayText(p))
 	if prevInit && p.appendOnly && styleOK && style.incremental &&
-		!externalPartWrapsMessage(e, p) &&
+		!b.mdMode &&
 		!(p.Type == "reasoning" && externalThinkingMode(e) != "full") &&
+		!mdActive &&
 		b.textGen >= p.appendStartTextGen && len(p.Text) >= len(b.text) {
 		suffix := p.Text[len(b.text):]
 		oldCount := b.rowCount
@@ -1995,8 +2172,19 @@ func (c *externalRenderCache) updateBlock(e *externalViewState, p *externalPart,
 			return false
 		}
 		if b.materialized && b.rows != nil {
-			appendMultilineBlockRows(b, p, style, suffix)
+			if wraps {
+				appendWrappedMultilineBlockRows(b, p, style, e, suffix)
+			} else {
+				appendMultilineBlockRows(b, p, style, suffix)
+			}
 			b.rowCount = len(b.rows)
+		} else if wraps {
+			if oldCount < 1 {
+				b.rowCount = externalPartRowCount(e, p)
+				externalMultilineInitTail(e, p, style, b)
+			} else {
+				advanceWrappedMultilineBlockCount(b, p, style, e, suffix)
+			}
 		} else {
 			if oldCount < 1 {
 				b.rowCount = externalPartRowCount(e, p)
@@ -2023,6 +2211,14 @@ func (c *externalRenderCache) updateBlock(e *externalViewState, p *externalPart,
 	b.textGen = p.textGen
 	b.gen = p.gen
 	b.initialized = true
+	b.mdMode = mdActive
+	if styleOK && style.incremental && !mdActive {
+		externalMultilineInitTail(e, p, style, b)
+	} else {
+		b.lastRaw = lastRawText(p.Text)
+		b.lastRawIdx = 0
+		b.lastLineRows = 0
+	}
 	if prevInit == false {
 		return true
 	}
@@ -2053,6 +2249,14 @@ func (c *externalRenderCache) materializeBlock(e *externalViewState, idx int) {
 	b.gen = p.gen
 	b.initialized = true
 	b.materialized = true
+	b.mdMode = externalMarkdownMessageActive(e, p, externalMultilineDisplayText(p))
+	if style, ok := externalMultilineStyleFor(p); ok && style.incremental &&
+		!b.mdMode {
+		externalMultilineInitTail(e, p, style, b)
+	} else {
+		b.lastRawIdx = 0
+		b.lastLineRows = 0
+	}
 	if oldCount != b.rowCount {
 		c.recomputeOffsetsFrom(idx)
 		c.flatValid = false
@@ -2070,7 +2274,18 @@ func (e *externalViewState) ensureRender(full bool) uint64 {
 		e.renderCache = &externalRenderCache{offsets: []int{0}}
 	}
 	c := e.renderCache
-	structChanged, resetFrom := c.syncPartBlocks(e)
+	n := len(e.Parts)
+	partsFast := c.partsSynced && c.partsRev == e.partsRev &&
+		len(c.blocks) == n &&
+		(n == 0 || (c.blocks[0].part == e.Parts[0] &&
+			c.blocks[n-1].part == e.Parts[n-1]))
+	structChanged := false
+	resetFrom := -1
+	if !partsFast {
+		structChanged, resetFrom = c.syncPartBlocks(e)
+		c.partsSynced = true
+		c.partsRev = e.partsRev
+	}
 	dirty := e.dirtyParts
 	e.dirtyParts = nil
 	changed := structChanged
