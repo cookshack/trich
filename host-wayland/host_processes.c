@@ -198,13 +198,11 @@ void host_processes_options_sync(Host *h) {
   if (interval <= 0)
     interval = 1000;
   {
-    int changed = interval != h->top_interval_ms || !h->top_interval_synced;
+    int changed = interval != h->top_interval_ms;
 
     h->top_interval_ms = interval;
-    if (changed && h->svc && service_client_processes_granted(h->svc)) {
-      h->top_interval_synced = 1;
+    if (changed && h->svc && service_client_processes_granted(h->svc))
       (void)host_processes_set_interval(h, interval, "options");
-    }
   }
 }
 

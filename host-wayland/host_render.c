@@ -15327,7 +15327,7 @@ int host_column_indicator_local_geom(const Host *h, int width_px,
   if (width_px <= 0)
     width_px = h->width * s;
   g->focused = 1;
-  if (h->special.active || h->man.active || h->options.active ||
+  if (h->special.active || h->man.active || host_options_active(h) ||
       host_utility_on_active_pane(h) || host_special_on_active_pane(h))
     return 0;
   if (h->svc) {
@@ -16103,7 +16103,7 @@ int host_hover_tooltip_geom(const Host *h, int width, int height,
   overlay_blocked = h->host_prompt_active || host_context_menu_active(h) ||
                     host_special_on_active_pane(h) ||
                     host_utility_on_active_pane(h) || h->man.active ||
-                    h->options.active || host_test_buf_active(h);
+                    host_options_active(h) || host_test_buf_active(h);
   if (!overlay_blocked && h->svc &&
       host_code_time_hover_info(h, &li, &time_ms)) {
     host_code_format_ts(time_ms, 1, text, sizeof(text));
@@ -20419,7 +20419,7 @@ int host_visual_modal_active(const Host *h) {
   if (h->host_prompt_active ||
       (h->special.active && !host_vc_active(h) &&
        !host_docker_active(h)) || h->man.active ||
-      host_messages_active(h) || h->options.active || h->host_shrug_active ||
+      host_messages_active(h) || host_options_active(h) || h->host_shrug_active ||
       host_utility_on_active_pane(h) ||
       h->host_echo_kind != HOST_ECHO_NONE)
     return 1;
@@ -20434,7 +20434,7 @@ static int host_other_modal_active(const Host *h) {
           !host_docker_active(h) &&
           h->special.kind != HOST_SPECIAL_VIEW_CODE_NEW) ||
          h->man.active ||
-         host_messages_active(h) || h->options.active ||
+         host_messages_active(h) || host_options_active(h) ||
          h->host_shrug_active || host_utility_on_active_pane(h) ||
          h->host_echo_kind != HOST_ECHO_NONE;
 }
@@ -20473,7 +20473,7 @@ static int host_modal_skip_safe(const Host *h) {
     return 0;
   if (host_messages_active(h))
     return 0;
-  if (h->options.active)
+  if (host_options_active(h))
     safe = 1;
   if (host_utility_on_active_pane(h)) {
     if (!host_utility_modal_active(h))

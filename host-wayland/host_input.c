@@ -4619,7 +4619,7 @@ static int host_apply_key_seq_impl_raw(Host *h, const char *seq) {
   }
 
   overlay_active = host_prompt_focused(h) || host_options_active(h) ||
-                   h->options.active || host_buffers_active(h) ||
+                   host_buffers_active(h) ||
                    host_search_active(h) || host_attention_active(h) ||
                    host_describe_active(h) || host_about_active(h) ||
                    host_test_buf_active(h) ||
@@ -6472,7 +6472,7 @@ static int host_pointer_overlay_blocks(Host *h) {
     return 1;
   if (host_prompt_focused(h) || host_prompt_active(h))
     return 1;
-  if (h->options.active || host_options_active(h) ||
+  if (host_options_active(h) ||
       host_buffers_active(h) || host_man_active(h) ||
       host_vc_active(h) || host_docker_active(h) ||
       host_describe_active(h) || host_about_active(h) ||
@@ -9974,7 +9974,7 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
     if (lx <= 6 || lx >= W - 6 || ly <= 6 || ly >= H - 6)
       skip = 1;
     overlay = host_prompt_focused(h) || host_special_on_active_pane(h) ||
-              host_utility_on_active_pane(h) || h->options.active ||
+              host_utility_on_active_pane(h) ||
               host_options_active(h) || host_buffers_active(h) ||
               host_man_active(h) || host_vc_active(h) ||
               host_docker_active(h) || host_describe_active(h) ||

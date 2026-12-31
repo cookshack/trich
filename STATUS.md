@@ -60,6 +60,17 @@ changes. Coverage: `277-topbar-options.sh` PASS; `host-unit-tests` 4307/0;
 `223`/`062`/`095`/`188`/`273`/`259`/`116`/`241` PASS. Details in
 `DECISIONS.md`.
 
+## Burying Options no longer freezes top updates (2026-12-31)
+
+Options bury (`q` from the service-backed Options builtin) leaves the host
+Options state cached, but modal/visibility checks now use
+`host_options_active(h)` instead of the stale raw `options.active` flag. That
+fixes the top pane freezing after changing `top.intervalMs` until a workspace
+switch configure (the host now redraws on every `processes-update` after
+Options is buried). Coverage: `131-top-processes.sh` live bury/redraw
+regression, `163`, `277`, `085`, `host-unit-tests` 4322/0. Details in
+`DECISIONS.md`.
+
 ## Top interval option applies live (2026-12-31)
 
 Effective `top.intervalMs` changes in the host Options overlay now apply live to

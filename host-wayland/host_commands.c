@@ -9140,8 +9140,7 @@ static HostCmdResult host_cmd_goto_line(Host *h, const char *arg) {
        (host_options_active(h) || host_buffers_active(h) ||
         host_describe_active(h) || host_about_active(h) ||
         host_describe_command_active(h) ||
-        host_describe_bindings_active(h) || host_man_active(h))) ||
-      (h->options.active && host_special_on_active_pane(h))) {
+        host_describe_bindings_active(h) || host_man_active(h)))) {
     printf("info host_goto command=\"goto line\" target=line key=\"A-g l\" "
            "ok=0 result=noop reason=overlay_busy context=%s mode=%s "
            "source=%s\n",

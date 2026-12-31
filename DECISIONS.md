@@ -337,6 +337,26 @@ starts at the Code tail.
   `TestCodeTranscriptPlaceSurvivesInterruptingBuffer` (uses `code-new`),
   `TestActivateViewRestoresOwnPlaceWithoutLeaking`, full `go test .` PASS.
 
+## Burying Options no longer freezes top updates (M8-T54, 2026-12-31)
+
+Owner reported that after changing `top.intervalMs` in Options, the top pane
+only updated when switching workspaces. The service was emitting
+`processes-update` at the configured cadence, but the host skipped every
+redraw: closing the Options builtin with `q` buried it (`options_close
+action=bury`), preserving the host-side `options.active` flag so the overlay
+state could be reused. `host_modal_skip_safe`/`host_other_modal_active`/
+`host_visual_modal_active` and several input/render checks used that raw flag
+as "Options overlay visible", returning a stable modal fingerprint and
+suppressing service-update redraws until a workspace-switch configure forced a
+full repaint. Visibility checks now use `host_options_active(h)` (the active
+special-surface state), while raw `options.active` remains only for persisted
+host Options state and redaction/logs. Added regression coverage in
+`131-top-processes.sh` live case: open top, open Options, `q` bury, then assert
+the next `processes-update` redraws without an intervening `toplevel_configure`.
+Verified `131`, `163`, `277`, `085`, `host-unit-tests` (4322/0), and canonical
+rebuild. Also M8-T50's live `top.intervalMs` action remains in effect so option
+changes apply without restarting the service.
+
 ## Top interval option applies live (M8-T50, 2026-12-31)
 
 Owner set `top.intervalMs` to 5000 in Options and reported the top pane

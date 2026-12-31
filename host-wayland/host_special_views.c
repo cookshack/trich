@@ -3530,7 +3530,7 @@ static void host_man_attach_active_pane(Host *h) {
 static void host_man_close_other_specials(Host *h, const char *source) {
   if (!h)
     return;
-  if (h->options.active || host_options_active(h))
+  if (host_options_active(h))
     host_options_close_ui(h, source ? source : "man", "close");
   if (host_buffers_active(h))
     host_buffers_close_ui(h, source ? source : "man", "close");
@@ -7823,7 +7823,7 @@ int host_messages_open(Host *h, const char *source) {
     return 0;
   if (h->host_prompt_active)
     host_prompt_suspend_for_switch(h, "switch");
-  if (h->options.active || host_options_active(h))
+  if (host_options_active(h))
     host_options_close_ui(h, source ? source : "messages", "close");
   if (host_man_active(h) || h->man.active)
     host_man_cancel_ui(h, source ? source : "messages");
@@ -10731,7 +10731,7 @@ static int host_buffers_open_impl(Host *h, const char *source, int mode) {
   }
   if (h->host_prompt_active)
     host_prompt_suspend_for_switch(h, "switch");
-  if (h->options.active || host_options_active(h))
+  if (host_options_active(h))
     host_options_close_ui(h, source ? source : "buffers", "close");
   if (host_man_active(h) || h->man.active)
     host_man_cancel_ui(h, source ? source : "buffers");
@@ -15981,7 +15981,7 @@ int host_describe_buffer_open(Host *h, const char *source) {
     return 0;
   if (h->host_prompt_active)
     host_prompt_suspend_for_switch(h, "switch");
-  if (h->options.active || host_options_active(h))
+  if (host_options_active(h))
     host_options_close_ui(h, source ? source : "describe", "close");
   if (host_man_active(h) || h->man.active)
     host_man_cancel_ui(h, source ? source : "describe");
@@ -16918,7 +16918,7 @@ int host_about_open(Host *h, const char *source) {
     return 0;
   if (h->host_prompt_active)
     host_prompt_suspend_for_switch(h, "switch");
-  if (h->options.active || host_options_active(h))
+  if (host_options_active(h))
     host_options_close_ui(h, source ? source : "about", "close");
   if (host_man_active(h) || h->man.active)
     host_man_cancel_ui(h, source ? source : "about");
@@ -17934,7 +17934,7 @@ int host_describe_command_open(Host *h, const char *name,
       return 0;
     }
   }
-  if (h->options.active || host_options_active(h))
+  if (host_options_active(h))
     host_options_close_ui(h, source ? source : "describe-command", "close");
   if (host_man_active(h) || h->man.active)
     host_man_cancel_ui(h, source ? source : "describe-command");
@@ -18650,7 +18650,7 @@ int host_describe_bindings_open(Host *h, const char *source) {
     return 0;
   if (h->host_prompt_active)
     host_prompt_suspend_for_switch(h, "switch");
-  if (h->options.active || host_options_active(h))
+  if (host_options_active(h))
     host_options_close_ui(h, source ? source : "describe-bindings", "close");
   if (host_man_active(h) || h->man.active)
     host_man_cancel_ui(h, source ? source : "describe-bindings");
@@ -20178,7 +20178,7 @@ int host_test_buf_open(Host *h, const char *source) {
     return 0;
   if (h->host_prompt_active)
     host_prompt_suspend_for_switch(h, "switch");
-  if (h->options.active || host_options_active(h))
+  if (host_options_active(h))
     host_options_close_ui(h, source ? source : "testbuf", "close");
   if (host_man_active(h) || h->man.active)
     host_man_cancel_ui(h, source ? source : "testbuf");

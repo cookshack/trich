@@ -3601,7 +3601,7 @@ man_script_done:
     const ServicePane *p = service_active_pane(v);
     int dy;
 
-    if (h->options.active || host_man_active(h))
+    if (host_options_active(h) || host_man_active(h))
       return 0;
     if (!split_script_word(&c, tok, sizeof(tok)))
       return -1;
@@ -6315,7 +6315,6 @@ static int init_service_client(Host *h) {
     }
   }
 
-  host_processes_options_sync(h);
   if (h->opt.windowed_view) {
     if (fallback) {
       char er[160];

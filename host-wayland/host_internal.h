@@ -2855,11 +2855,9 @@ struct Host {
   char top_hidden_cols[16][24];
   int top_hidden_count;
   int top_units_bytes;
-  /* Effective top.intervalMs plus whether it was synced to the attached
-   * context service. Options changes apply live via a processes interval
-   * action instead of requiring a service restart. */
+  /* Effective top.intervalMs last mirrored to the attached context service
+   * via the live processes interval action. */
   int top_interval_ms;
-  int top_interval_synced;
   /* Window-only attribution column visibility (profile/context/kind/ref).
    * Defaults hidden to keep COMMAND visible on narrow screens; `T` /
    * `top toggle attribution` flips it without profile edits or service state. */

@@ -1540,11 +1540,11 @@ static uint64_t assist_content_signature(Host *h) {
     sig = assist_hash_i64(sig, r->timed_out);
     sig = assist_hash_i64(sig, r->cancelled);
   }
-  if (h->options.active || host_messages_active(h) ||
+  if (host_options_active(h) || host_messages_active(h) ||
       h->buflist.filter[0] || h->describe.suppress_close ||
       h->about.suppress_close || h->dcmd.suppress_close ||
       h->dbind.suppress_close) {
-    sig = assist_hash_i64(sig, h->options.active);
+    sig = assist_hash_i64(sig, host_options_active(h));
     sig = assist_hash_i64(sig, h->options.count);
     sig = assist_hash_i64(sig, host_messages_active(h));
     sig = assist_hash_i64(sig, h->messages.scroll);

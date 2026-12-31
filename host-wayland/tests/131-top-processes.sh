@@ -1157,6 +1157,8 @@ start_tp_extra "$TP_LIVE/runtime" "$TP_LIVE/work" ctx-host-top-live \
   --proc-root "$TP_LIVE/procroot" --proc-tick-ms 1500
 cat >"$TP_LIVE/live.txt" <<'EOF'
 command run top
+command run options
+key q
 EOF
 (
   mi=0
@@ -1219,6 +1221,18 @@ check(lines.some(l => /^info service_window mode=windowed schema=2 view_only=1$/
   'windowed view negotiation missing')
 const updates = lines.filter(l => l.startsWith('info service_event event=processes-update '))
 check(updates.length >= 1, 'no processes-update event rendered/logged')
+const buryIdx = lines.findIndex(l => /^info options_close action=bury /.test(l))
+check(buryIdx >= 0, 'buried Options close missing')
+const liveUpdateIdx = lines.findIndex((l, i) => i > buryIdx &&
+  l.startsWith('info service_event event=processes-update '))
+check(liveUpdateIdx >= 0, 'processes-update after burying Options missing')
+const liveRedrawIdx = lines.findIndex((l, i) => i > liveUpdateIdx &&
+  l.startsWith('info redraw '))
+check(liveRedrawIdx >= 0,
+  'processes-update did not redraw after burying Options (stale options modal)')
+check(!lines.slice(liveUpdateIdx, liveRedrawIdx)
+  .some(l => l.startsWith('info toplevel_configure ')),
+  'redraw after burying Options only happened on configure/workspace switch')
 check(updates.every(l => !/proc-\d/.test(l)), 'comm leaked into processes-update log')
 check(lines.some(l => /script_step index=1 command=command run top .*active_kind=processes active_title="top"/.test(l)),
   'live script did not open top')
