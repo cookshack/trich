@@ -1275,7 +1275,8 @@ static void usage(const char *argv0) {
           "  listing visible rows, excluding the pinned path header).\n"
           "  Horizontal scroll: C-x ,/C-x . step 8 display cells, C-x {/C-x } page;\n"
           "  horizontal wheel/touchpad or Shift+vertical wheel; script scroll-x <dx>,\n"
-          "  scroll-to-x <x>, axis horizontal|axis-shift vertical <val>.\n"
+          "  scroll-to-x <x>, axis horizontal|axis-shift vertical <val>;\n"
+          "  Ctrl+vertical wheel/touchpad zooms in/out (axis-ctrl vertical <val>).\n"
           "  Display cells: CJK/fullwidth/emoji 2 columns, combining/format marks 0,\n"
           "  tabs to 8-column stops; cursor/hscroll/click use host display columns.\n"
           "  Windowed clicks map locally by display cells; service view-point keeps\n"
@@ -3584,7 +3585,7 @@ man_script_done:
     (void)host_hscroll_to(h, (int)x, "script", "scroll-to-x");
   }
   else if (strcmp(cmd, "axis") == 0 || strcmp(cmd, "axis-batch") == 0 ||
-           strcmp(cmd, "axis-shift") == 0) {
+           strcmp(cmd, "axis-shift") == 0 || strcmp(cmd, "axis-ctrl") == 0) {
     char *c = rest;
     char axis_tok[32], val_tok[64], count_tok[32];
     uint32_t axis;
@@ -3612,6 +3613,13 @@ man_script_done:
         host_pointer_axis_event_script(h, h->axis_script_time_ms, 0, axis,
                                        wl_fixed_from_double(val));
       h->axis_shift_override = 0;
+    }
+    else if (strcmp(cmd, "axis-ctrl") == 0) {
+      h->axis_ctrl_override = 1;
+      for (n = 0; n < count; n++)
+        host_pointer_axis_event_script(h, h->axis_script_time_ms, 0, axis,
+                                       wl_fixed_from_double(val));
+      h->axis_ctrl_override = 0;
     }
     else {
       for (n = 0; n < count; n++)

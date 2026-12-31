@@ -182,6 +182,10 @@ typedef struct {
  * strip still resizes the window. */
 #define HOST_WINDOW_RESIZE_EDGE_LOGICAL 6
 
+/* Movement (logical px) required before a topbar press becomes an
+ * xdg_toplevel_move drag; below the threshold release stays a topbar click. */
+#define HOST_WINDOW_MOVE_DRAG_THRESHOLD_LOGICAL 4.0
+
 /* Trich's custom scrollbars (js/scrollbar.mjs, css/bred.css). */
 #define SCROLLBAR_W_LOGICAL 14
 
@@ -3079,13 +3083,26 @@ struct Host {
   int code_click_has_row_id;
   uint32_t script_pointer_time;
   int touch_active;
+  /* Topbar left-press window move gesture (window UI only). A press in the
+   * plain topbar is held pending: movement past the drag threshold calls
+   * xdg_toplevel_move with the saved press serial, while release below the
+   * threshold keeps the existing topbar click-to-execute action. */
+  int wmove_pending;
+  int wmove_moved;
+  uint32_t wmove_serial;
+  double wmove_down_x;
+  double wmove_down_y;
   /* Pointer axis/touchpad smooth-scroll accumulation + kinetic fling
    * (M7-T1/M8-T17). Accumulators are fractional lines. */
   double axis_accum_x;
   double axis_accum_y;
   int axis_pending_dx;
   int axis_pending_dy;
+  /* Pointer axis: Ctrl+vertical wheel/touchpad zooms via host_zoom_by instead
+   * of scrolling. axis_ctrl_override keeps scripted tests deterministic. */
+  int axis_pending_zoom;
   int axis_shift_override;
+  int axis_ctrl_override;
   int axis_discrete_x;
   int axis_discrete_y;
   int axis_value120_pending_x;

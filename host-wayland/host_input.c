@@ -16,6 +16,10 @@ static int host_hscroll_by_pane(Host *h, const ServicePane *p, int delta,
 static void build_status(Host *h, char *out, size_t cap, int log_safe);
 static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
                                     int shift);
+static void host_pointer_drag_move(Host *h, uint32_t serial,
+                                   const char *source);
+static void host_window_move_cancel(Host *h, const char *reason);
+static void host_window_move_reset(Host *h);
 
 
 
@@ -73,6 +77,20 @@ static int axis_clamp_steps(int steps) {
 int axis_is_touchpad(uint32_t source) {
   return source == WL_POINTER_AXIS_SOURCE_FINGER ||
          source == WL_POINTER_AXIS_SOURCE_CONTINUOUS;
+}
+
+
+static int host_axis_ctrl_active(Host *h) {
+  if (!h)
+    return 0;
+  if (h->axis_ctrl_override)
+    return 1;
+  if (!h->xkb_state)
+    return 0;
+  return xkb_state_mod_name_is_active(h->xkb_state, XKB_MOD_NAME_CTRL,
+                                      XKB_STATE_MODS_EFFECTIVE) > 0 ||
+         xkb_state_mod_name_is_active(h->xkb_state, "Ctrl",
+                                      XKB_STATE_MODS_EFFECTIVE) > 0;
 }
 
 
@@ -510,6 +528,7 @@ static void host_pointer_axis_event_impl(Host *h, uint32_t time_raw,
   int used_axis_value = 0;
   double delta_lines = 0.0;
   uint32_t eff;
+  int ctrl_zoom;
 
   if (!h)
     return;
@@ -546,7 +565,9 @@ static void host_pointer_axis_event_impl(Host *h, uint32_t time_raw,
   }
   if (host_visual_active(h))
     host_visual_clear(h, "scroll");
-  eff = host_axis_effective(h, axis);
+  ctrl_zoom = axis == WL_POINTER_AXIS_VERTICAL_SCROLL &&
+              host_axis_ctrl_active(h);
+  eff = ctrl_zoom ? axis : host_axis_effective(h, axis);
   if (eff == WL_POINTER_AXIS_VERTICAL_SCROLL) {
     accum = &h->axis_accum_y;
     discrete = &h->axis_discrete_y;
@@ -630,6 +651,21 @@ static void host_pointer_axis_event_impl(Host *h, uint32_t time_raw,
       *accum = 0.0;
     }
     used_axis_value = 1;
+  }
+  if (ctrl_zoom) {
+    h->axis_motion_pending = 0;
+    h->axis_last_vertical_touchpad = 0;
+    axis_velocity_reset(h);
+    if (steps != 0) {
+      int next = h->axis_pending_zoom + steps;
+
+      if (next > AXIS_MAX_BURST_STEPS)
+        next = AXIS_MAX_BURST_STEPS;
+      if (next < -AXIS_MAX_BURST_STEPS)
+        next = -AXIS_MAX_BURST_STEPS;
+      h->axis_pending_zoom = next;
+    }
+    return;
   }
   if (eff == WL_POINTER_AXIS_VERTICAL_SCROLL) {
     if (steps != 0) {
@@ -1017,10 +1053,27 @@ int host_scroll_flush(Host *h) {
   int active_is_target;
   int dy;
   int dx;
+  int zoom;
   int moved = 1;
 
   if (!h)
     return 1;
+  zoom = h->axis_pending_zoom;
+  h->axis_pending_zoom = 0;
+  if (zoom != 0) {
+    /* Ctrl+vertical axis: positive (down) zooms out, negative (up) zooms in.
+     * Zoom takes precedence over any scroll queued in the same flush so Ctrl
+     * wheel never scrolls a pane as a side effect. */
+    h->axis_pending_dy = 0;
+    h->axis_pending_dx = 0;
+    h->axis_motion_pending = 0;
+    h->axis_last_vertical_touchpad = 0;
+    axis_velocity_reset(h);
+    printf("info pointer axis_zoom steps=%d delta=%d\n", zoom, -zoom);
+    fflush(stdout);
+    (void)host_zoom_by(h, -zoom);
+    return 1;
+  }
   if (h->axis_pending_dy == 0 && h->axis_pending_dx == 0)
     return 1;
   dy = h->axis_pending_dy;
@@ -3318,6 +3371,9 @@ static void keyboard_leave(void *data, struct wl_keyboard *keyboard,
   host_context_menu_cancel(h, "focus_lost", "keyboard_leave");
   host_pane_drag_cancel(h, "focus_loss");
   host_assist_drag_cancel(h, "focus_loss");
+  host_window_move_cancel(h, "focus_loss");
+  if (h->xkb_state)
+    xkb_state_update_mask(h->xkb_state, 0, 0, 0, 0, 0, 0);
   host_axis_abort_motion(h, "leave");
   host_primary_on_unfocus(h, serial, "keyboard_leave");
   printf("info keyboard_leave serial=%u\n", serial);
@@ -8171,6 +8227,7 @@ static void host_pointer_leave_state(Host *h, uint32_t serial) {
     host_visual_pointer_drag_finish(h, "leave");
   host_pane_drag_cancel(h, "leave");
   host_assist_drag_cancel(h, "leave");
+  host_window_move_cancel(h, "leave");
   host_axis_abort_motion(h, "leave");
   host_confirm_update_hover(h, "leave");
   host_test_buf_pointer_leave(h);
@@ -8271,6 +8328,19 @@ static void host_pointer_motion_event(Host *h, uint32_t time, double lx,
   }
   printf("pointer motion x=%.2f y=%.2f\n", h->pointer_x, h->pointer_y);
   fflush(stdout);
+  if (h->wmove_pending) {
+    double dx = lx - h->wmove_down_x;
+    double dy = ly - h->wmove_down_y;
+
+    if (!h->wmove_moved &&
+        (fabs(dx) >= HOST_WINDOW_MOVE_DRAG_THRESHOLD_LOGICAL ||
+         fabs(dy) >= HOST_WINDOW_MOVE_DRAG_THRESHOLD_LOGICAL)) {
+      h->wmove_moved = 1;
+      host_pointer_drag_move(h, h->wmove_serial, "pointer");
+    }
+    host_cursor_refresh(h, "motion");
+    return;
+  }
   if (host_visual_pointer_motion(h, lx, ly)) {
     host_cursor_refresh(h, "motion");
     host_hover_redraw_compare(h, &old_hover);
@@ -8717,9 +8787,52 @@ static void host_pointer_press_event(Host *h, uint32_t serial, uint32_t time,
 }
 
 
+static void host_window_move_reset(Host *h) {
+  if (!h)
+    return;
+  h->wmove_pending = 0;
+  h->wmove_moved = 0;
+  h->wmove_serial = 0;
+  h->wmove_down_x = 0.0;
+  h->wmove_down_y = 0.0;
+}
+
+
+static void host_window_move_cancel(Host *h, const char *reason) {
+  if (!h || !h->wmove_pending)
+    return;
+  if (h->wmove_moved)
+    printf("info control=move_cancel source=pointer serial=%u reason=%s\n",
+           h->wmove_serial, reason ? reason : "cancel");
+  else
+    printf("info topbar_press action=cancel source=pointer reason=%s\n",
+           reason ? reason : "cancel");
+  fflush(stdout);
+  host_window_move_reset(h);
+}
+
+
 static void host_pointer_release_event(Host *h, uint32_t time) {
   if (!h)
     return;
+  if (h->wmove_pending) {
+    int moved = h->wmove_moved;
+    uint32_t serial = h->wmove_serial;
+    double lx = h->wmove_down_x;
+    double ly = h->wmove_down_y;
+
+    host_window_move_reset(h);
+    if (moved) {
+      printf("info control=move_end source=pointer serial=%u\n", serial);
+      fflush(stdout);
+      return;
+    }
+    printf("info topbar_click action=execute source=pointer x=%d y=%d\n",
+           (int)lx, (int)ly);
+    fflush(stdout);
+    (void)host_execute_open(h, "");
+    return;
+  }
   if (host_visual_pending_click(h)) {
     uint32_t serial = 0;
     int click_type = 1;
@@ -9832,10 +9945,13 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
   if (h->line_h > 0 && h->content_top > 0 && ly >= 0 &&
       ly < h->content_top / (h->scale > 0 ? h->scale : 1) &&
       !host_prompt_focused(h)) {
-    printf("info topbar_click action=execute source=pointer x=%d y=%d\n", lx,
-           ly);
-    fflush(stdout);
-    (void)host_execute_open(h, "");
+    /* Defer the click until release so a topbar drag can become a window
+     * move; movement past the threshold calls xdg_toplevel_move in motion. */
+    h->wmove_pending = 1;
+    h->wmove_moved = 0;
+    h->wmove_serial = serial;
+    h->wmove_down_x = h->pointer_x;
+    h->wmove_down_y = h->pointer_y;
     return;
   }
   if ((h->svc || h->core)) {

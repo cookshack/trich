@@ -49,6 +49,19 @@ background and click action are unchanged. Coverage:
 `host-wayland/tests/062-m6-session-attention.sh` and `102-clean-ui.sh` PASS;
 details in `DECISIONS.md`.
 
+## Ctrl+scroll zoom and topbar drag window move (2026-12-31)
+
+Ctrl+vertical wheel/touchpad now zooms in (up) / out (down) through the shared
+`host_zoom_by` path (bounds 6..128, layout/service reflow, window-state
+persistence, `host_zoom` logs) and never emits a scroll request; plain wheel
+keeps scrolling. The plain topbar left press now defers the A-x click to
+release, and dragging past 4 logical px calls `xdg_toplevel_move` with the
+press serial (`control=move`); window controls and resize edges keep
+precedence, and leave/focus loss cancels pending drags. Coverage:
+`host-wayland/tests/273-ctrl-scroll-zoom-topbar-drag.sh` plus focused
+`071`/`095`/`116`/`121`/`130`/`188`/`241`/`082`/`115` and `host-unit-tests`
+4255/0 PASS; details in `DECISIONS.md`.
+
 ## Markdown list spacing around nested blocks (2026-12-31)
 
 Numbered list items with indented points underneath now get the same blank-row

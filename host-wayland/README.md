@@ -1206,7 +1206,9 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   "Mouse text selection" below); Wayland `BTN_MIDDLE` focuses the pane/view
   under the pointer and pastes PRIMARY selection at the clicked point (see
   "Middle-click PRIMARY paste and selection publication" below) without
-  running left-click actions; wheel scrolls the viewport; top-bar
+  running left-click actions; wheel scrolls the viewport; Ctrl+vertical
+  wheel/touchpad zooms in/out through the shared `host_zoom_by` path instead
+  of scrolling; top-bar
   controls (restart/minimize/maximize/close left-to-right) and edge resize
   use xdg_toplevel requests / host restart; the frameless window has an
   6-logical-px invisible edge/corner resize band (`host_window_resize_edges_at`)
@@ -1238,7 +1240,10 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   left/right and top/bottom edges; `left_ptr`/default
   elsewhere including the plain top status bar
   (clicking the top bar outside window controls opens A-x execute through the
-  normal pointer path, logged as `info topbar_click action=execute ...`).
+  normal pointer path on release, logged as `info topbar_click action=execute
+  ...`; holding the left button and dragging past 4 logical px instead calls
+  `xdg_toplevel_move` with the press serial, logged as `info control=move ...`,
+  and does not open execute).
   Purely visual prompt overlays with no pointer click target keep the default
   arrow. The desired kind is recomputed from current pointer/UI state and
   reapplied on every pointer enter/motion/leave, button/click, wheel/axis
@@ -4745,8 +4750,9 @@ wide glyphs and combining marks, tab/wide hscroll clamp/reveal, syntax slicing
 across wide/combining chars, mid-wide-glyph pane clipping with neighbor pixels
 unchanged, and read-only Code/Dir safety (`test-headless.sh` covers the core
 buffer wide cursor/hscroll/PPM). Script hooks: `scroll-x <dx>`,
-`scroll-to-x <x>`, `axis horizontal <val>`, and `axis-shift vertical <val>`
-(plus existing `click`/`key`). Additive logs/fields:
+`scroll-to-x <x>`, `axis horizontal <val>`, `axis-shift vertical <val>`,
+and `axis-ctrl vertical <val>` (Ctrl-zoom test override, plus existing
+`click`/`key`). Additive logs/fields:
 `host_hscroll ... max_line_cols=<n>`, `service_hscroll` (existing `target_col`
 is a display column), `service_surface ... point_offset=<n>
 display_col=<n>`, and

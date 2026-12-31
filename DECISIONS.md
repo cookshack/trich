@@ -93,6 +93,38 @@ default are not rewritten on load.
   `TestCodeThinkingModeFiltersRowsAndSyntheticNotes`,
   `TestExternalToolDetailsToggle`, `103`, `216`, `217`, `247`, `249` PASS;
   details in `RESPONSIVENESS.md`.
+## Ctrl+scroll zoom and topbar drag window move (2026-12-31)
+
+- Owner direction: Ctrl+scroll should zoom in and out, and holding mousedown
+  on the topbar and dragging should move the window.
+- Ctrl+vertical pointer axis (wheel and touchpad) is intercepted in
+  `host_pointer_axis_event_impl` when Ctrl is active in `xkb_state` (or the
+  deterministic `axis-ctrl` script override). Negative vertical delta (wheel
+  up) zooms in, positive (down) zooms out; steps coalesce in
+  `axis_pending_zoom` and flush through the existing `host_zoom_by` path so
+  bounds 6..128, FreeType/layout/service resize sync, redraw, window-state
+  persistence and `host_zoom` logs stay identical to `C-=`/`C--`. Zooming
+  takes precedence over scroll/fling for that flush and sends no
+  `view-scroll`; horizontal axis and unmodified wheel are unchanged.
+  Keyboard leave resets xkb modifiers so a Ctrl released outside the window
+  cannot leave zoom sticky.
+- The frameless topbar left press now stores `wmove_pending` (press serial +
+  coordinates) and defers the existing A-x execute click to release. Pointer
+  motion past `HOST_WINDOW_MOVE_DRAG_THRESHOLD_LOGICAL` (4 px) sets moved and
+  calls `xdg_toplevel_move` through `host_pointer_drag_move` with the press
+  serial; release logs `control=move_end` without clicking, while a
+  sub-threshold release logs the unchanged `topbar_click` and opens execute.
+  Window controls, search bar, prompt/overlay handlers and the 6px resize edge
+  band are checked before topbar press and keep precedence. Pointer leave and
+  keyboard focus loss cancel pending/moved gesture state without clicking.
+  Headless Weston has no seat (`ok=0 reason=no_seat` log); real-display move
+  acceptance remains owner-manual.
+- Host-window only: no service, protocol, restore, or canonical changes.
+  Coverage: `host-wayland/tests/273-ctrl-scroll-zoom-topbar-drag.sh` (service
+  and core zoom, touchpad source, live rawkey Ctrl, no-scroll on zoom,
+  horizontal no-op, clamp, PPM change/revert, topbar drag/threshold/jitter/
+  leave/resize precedence) plus focused `071`/`095`/`116`/`121`/`130`/`188`/
+  `241`/`082`/`115` and `host-unit-tests` 4255/0 PASS.
 
 ## Compile output starts at top; shell output follows tail (2026-12-31)
 
