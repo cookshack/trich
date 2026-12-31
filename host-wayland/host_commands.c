@@ -11813,9 +11813,13 @@ static HostCmdResult host_cmd_history(Host *h, const char *arg) {
 
 static HostCmdResult host_cmd_attention_cycle(Host *h, const char *arg) {
   char fields[128];
+  const ServiceView *v;
 
   if (!h->svc)
     return HOST_CMD_CONTEXT;
+  v = service_client_view(h->svc);
+  if ((!arg || strcmp(arg, "next") == 0) && (!v || v->n_attention <= 0))
+    return host_attention_open(h, "command") ? HOST_CMD_OK : HOST_CMD_NOOP;
   snprintf(fields, sizeof(fields), "\"action\":\"%s\"", arg ? arg : "next");
   return host_send_window_request(h, "attention", fields) ? HOST_CMD_OK
                                                           : HOST_CMD_FAILED;

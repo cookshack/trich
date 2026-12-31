@@ -11387,9 +11387,14 @@ int host_hover_command_text(const Host *h, char *text, size_t text_cap,
     if (host_generation_control_at(h, x, y))
       return host_hover_set(text, text_cap, log_text, log_cap,
                             "restart for new build", NULL);
-    if (host_attention_control_at(h, x, y))
+    if (host_attention_control_at(h, x, y)) {
+      const ServiceView *av = h && h->svc ? service_client_view(h->svc) : NULL;
+
       return host_hover_set(text, text_cap, log_text, log_cap,
-                            "code overview", NULL);
+                            (av && av->n_attention > 0) ? "attention next"
+                                                        : "code overview",
+                            NULL);
+    }
     if (host_calendar_control_at(h, x, y))
       return host_hover_set(text, text_cap, log_text, log_cap, "calendar",
                             NULL);

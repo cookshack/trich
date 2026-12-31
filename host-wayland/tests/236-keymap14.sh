@@ -57,6 +57,7 @@ grep -q '^info core input=command command="select all" ok=1 point=25 ' "$K_DIR/c
 "$GO_WRAPPER" --service socket --runtime-dir "$K_RUNTIME" --work "$K_WORK" \
   --context-id ctx-host-i236 --role command --subscribe-queue 8 \
   --response-queue 64 --dir-watch-interval 0 \
+  --opencode-fixture "$SCRIPT_DIR/m5-cockpit.events.jsonl" \
   >"$K_DIR/svc.out" 2>"$K_DIR/svc.err" &
 SVC_PID=$!
 i=0

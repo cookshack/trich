@@ -568,19 +568,10 @@ int host_topbar_clock_wake_ms(void) {
 }
 
 
-/* Attention titlebar control: shown only while the service reports pending
- * attention, and always the leftmost top-bar element (immediately left of the
- * clock when shown, else left of Options). Clicking opens the attention
- * overview buffer instead of appending an echo-area [attention] marker. */
-static int host_attention_control_visible(const Host *h) {
-  const ServiceView *v;
-
-  if (!h || !h->svc)
-    return 0;
-  v = service_client_view(h->svc);
-  return v && v->n_attention > 0;
-}
-
+/* Attention titlebar control: always present while the top-bar controls fit,
+ * and always the leftmost top-bar element (immediately left of the clock when
+ * shown, else left of Options). Red while pending attention exists (clicking
+ * advances like A-g n); plain otherwise (clicking opens Code Overview). */
 int host_attention_control_geom(const Host *h, double *x0_out,
                                 double *y0_out, double *w_out,
                                 double *h_out) {
@@ -591,8 +582,6 @@ int host_attention_control_geom(const Host *h, double *x0_out,
   double margin = (double)WINDOW_CTRL_MARGIN_LOGICAL * k;
   double x;
 
-  if (!host_attention_control_visible(h))
-    return 0;
   /* Attention is always the leftmost top-bar element: anchor it immediately
    * left of the clock when shown, else immediately left of Options. */
   if (host_topbar_clock_enabled(h) &&
@@ -648,15 +637,17 @@ int host_attention_control_action(Host *h, const char *source) {
   const ServiceView *v = h && h->svc ? service_client_view(h->svc) : NULL;
   double x0 = 0.0, y0 = 0.0, w = 0.0, hh = 0.0;
   int count = v ? v->n_attention : 0;
+  const char *action = count > 0 ? "next" : "open";
   int ok;
 
   if (!h)
     return 0;
   host_attention_control_geom(h, &x0, &y0, &w, &hh);
-  ok = count > 0 &&
-       host_execute_named(h, "code overview", src, "run") == HOST_CMD_OK;
-  printf("info attention_control action=open source=%s ok=%d count=%d "
-         "x=%.2f y=%.2f w=%.2f h=%.2f\n", src, ok, count, x0, y0, w, hh);
+  ok = host_execute_named(h, count > 0 ? "attention next" : "code overview",
+                          src, "run") == HOST_CMD_OK;
+  printf("info attention_control action=%s source=%s ok=%d count=%d "
+         "x=%.2f y=%.2f w=%.2f h=%.2f\n", action, src, ok, count, x0, y0, w,
+         hh);
   fflush(stdout);
   return ok;
 }
@@ -1171,8 +1162,10 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
                     h->pointer_x >= axl && h->pointer_x < axl + awl &&
                     h->pointer_y >= ayl && h->pointer_y < ayl + ahl;
       HostColor cbg = hovered ? pal->background : pal->status_bg;
-      /* Attention dot uses the attention/error (yell) SYN_ERROR colour. */
-      HostColor cfg = pal->syntax[SYN_ERROR];
+      /* Red while pending attention has a next item; plain otherwise. */
+      const ServiceView *av = h && h->svc ? service_client_view(h->svc) : NULL;
+      HostColor cfg =
+          (av && av->n_attention > 0) ? pal->syntax[SYN_ERROR] : pal->text_primary;
 
       buf_fill_color(b, bx, by, bx + bw2, by + bh2, cbg);
       host_draw_attention_icon(b, bx, by, bw2, bh2, sc, cfg, 0, 0, b->w,

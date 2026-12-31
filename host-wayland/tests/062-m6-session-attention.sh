@@ -614,7 +614,7 @@ if grep -q 'Host prompt \[attention-overlay\]\|attention_overlay\|kind=attention
   grep 'attention-overlay\|attention_overlay' "$M6T21_DIR/a.out" >&2 || true
   exit 1
 fi
-grep -q '^info attention_control action=open source=pointer ok=1 count=5 x=572\.00 y=3\.00 w=22\.00 h=18\.00$' "$M6T21_DIR/a.out" || {
+grep -q '^info attention_control action=next source=pointer ok=1 count=5 x=572\.00 y=3\.00 w=22\.00 h=18\.00$' "$M6T21_DIR/a.out" || {
   echo "test: M6T21 top-bar attention icon click geometry missing" >&2
   grep '^info attention_control ' "$M6T21_DIR/a.out" >&2 || true
   exit 1
@@ -777,6 +777,8 @@ buf(25, /^info attention_buffer_close action=close .* source=key$/)
 one(step(25).reqs, /op=close-buffer /, 'step 25 Escape close-buffer request')
 req(26, /op=builtin .*"surface":"attention"$/)
 buf(26, /^info attention_buffer_open ok=1 active=1 .* reused=0 source=command$/)
+// Step 27: top-bar Attention click with pending attention advances like A-g n.
+req(27, /op=attention base_seq=\d+ fields="action":"next"$/)
 NODE
 check_ppm_ink "$M6T21_STEPS_A/step-03.ppm" 800 400 100
 check_ppm_ink "$M6T21_STEPS_A/step-05.ppm" 800 400 50

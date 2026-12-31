@@ -161,7 +161,7 @@ fi
 E_OUT="$E_DIR/host.out"
 has_re "$E_OUT" '^info host_topbar_clock shown=1 text="09:05" source=env env=valid x=545\.80 y=3\.00 w=48\.20 h=18\.00$' \
   "attention run clock geometry unchanged left of Options"
-has_re "$E_OUT" '^info attention_control action=open source=pointer ok=1 count=5 x=520\.80 y=3\.00 w=22\.00 h=18\.00$' \
+has_re "$E_OUT" '^info attention_control action=next source=pointer ok=1 count=5 x=520\.80 y=3\.00 w=22\.00 h=18\.00$' \
   "attention indicator stays leftmost left of clock"
 not_re "$E_OUT" '^info host_topbar_clock shown=0' \
   "attention run clock remains shown"
@@ -213,10 +213,16 @@ if (inkA < 12) {
                 ' at x0=' + x0 + ' w=' + w0)
   process.exit(1)
 }
-// Outside the slot to the left no clock ink (status is clear in these steps).
-const leftInk = countColor(finalA, [0x93, 0xa1, 0xa1], Math.max(0, x0 - 20), 0, x0 - 1, 21)
+// No clock ink left of the Attention slot (the plain Attention dot now always
+// occupies the slot immediately left of the clock); status is clear there.
+const leftInk = countColor(finalA, [0x93, 0xa1, 0xa1], Math.max(0, x0 - 45), 0, x0 - 25, 21)
 if (leftInk !== 0) {
-  console.error('test: 279 clock ink leaks left of slot: ' + leftInk)
+  console.error('test: 279 clock ink leaks left of attention slot: ' + leftInk)
+  process.exit(1)
+}
+const plainDot = countColor(finalA, [0x93, 0xa1, 0xa1], x0 - 25, 0, x0 - 3, 21)
+if (plainDot < 10) {
+  console.error('test: 279 plain attention dot ink missing: ' + plainDot)
   process.exit(1)
 }
 // Same geometry, different time text -> pixel region differs.
