@@ -13,6 +13,15 @@ Planner remains read-only with no plan-directory write carve-out (edit denied on
 `bin/oc-ensure` image rebuild and a new `trich-code` container to pick up the
 baked plugin.
 
+## Code Overview code-square icon (2026-12-31)
+
+Code Overview's mode icon is now a dedicated `code-overview` glyph (Bootstrap
+`code-square`, `0xf2c7`) with a `CO` badge fallback instead of the generic text
+document icon/legacy `A` badge, so the modeline, Describe buffer, and Buffers
+row icon match the title. Top-bar pending-attention dot unchanged. Coverage:
+`267` (metadata for modeline/Describe/Buffers), `062`/`095`/`102`/`261`/`264`/
+`271`, and `host-unit-tests` 4276/0 PASS; details in `DECISIONS.md`.
+
 ## Deep-row lookup / preview / tail hash / width cache (2026-12-31)
 
 `findRowIndexByID` now resolves part-prefixed row IDs through the part index

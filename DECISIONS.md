@@ -21,6 +21,23 @@ changes need an entry here before implementation lands.
 
 ## Top-bar attention icon is a plain yell-coloured dot (2026-12-31)
 
+## Code Overview icon matches its name (2026-12-31)
+
+Owner asked to change the Code Overview icon to match its name better. The
+Code Overview builtin's mode icon (`HOST_SPECIAL_VIEW_ATTENTION` in
+`host_mode_info_for_entry_ctx`) was still the generic `text` document glyph
+with a legacy `A` ("Attention") badge fallback, shared by the pane modeline,
+Describe buffer view, and Buffers row mode icon. It now uses a dedicated
+`code-overview` glyph mapped to Bootstrap `code-square` (`0xf2c7`) with a
+procedural `CO` badge fallback, so the modeline/Describe/Buffers icon reads as
+a code panel matching the title. `host_modeline`/`describe_buffer_open`/
+`buffers_item` icon metadata reports `code-overview`; the separate red/yell
+top-bar pending-attention dot is unchanged. Host-window only; no service,
+protocol, restore, or canonical changes.
+- Coverage: `host-wayland/tests/267-code-overview-modeline-dir.sh` (modeline/
+  Describe/Buffers icon metadata), related `062`/`095`/`102`/`261`/`264`/`271`,
+  and `host-unit-tests` 4276/0 PASS.
+
 ## Top COMMAND column shortens HOME paths to ~ (2026-12-31)
 
 Owner asked to clean up paths in top's `COMMAND` column so leading
