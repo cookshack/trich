@@ -85,8 +85,8 @@ host `103`/`216`/`217`/`247`/`249` PASS; details in `DECISIONS.md` and
 
 `d` in Code Overview now confirms and closes the Code buffer belonging to the
 selected row (live session or attention entry), keeping Code Overview open and
-refreshing its rows; the dialog names the buffer, e.g.
-`Close buffer "Code: Fix parser"?`. `y`/`Enter` close only that view through
+refreshing its rows; the dialog is the concise `Close buffer?` since the
+selected row already identifies the target. `y`/`Enter` close only that view through
 the normal close-buffer path, while `n`/`c`/`Escape`/`C-g` cancel without
 mutation. `q` bury and `Escape` direct close are unchanged. Coverage:
 `host-wayland/tests/272-code-overview-close-confirm.sh` PASS, related

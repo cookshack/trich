@@ -755,12 +755,8 @@ static void host_confirm_dialog_message(const Host *h, char *out, size_t cap) {
     snprintf(out, cap, "Delete \"%s\"?", target);
   else if (strcmp(h->host_prompt_kind, "code-sessions-delete") == 0)
     snprintf(out, cap, "Delete Code session \"%s\"?", target);
-  else if (strcmp(h->host_prompt_kind, "code-overview-close-confirm") == 0) {
-    if (target[0])
-      snprintf(out, cap, "Close buffer \"%s\"?", target);
-    else
-      snprintf(out, cap, "Close buffer?");
-  }
+  else if (strcmp(h->host_prompt_kind, "code-overview-close-confirm") == 0)
+    snprintf(out, cap, "Close buffer?");
   else if (strcmp(h->host_prompt_kind, "save-as-overwrite") == 0)
     snprintf(out, cap, "Overwrite \"%s\"?", target);
   else if (strcmp(h->host_prompt_kind, "save-overwrite") == 0)

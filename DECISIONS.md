@@ -148,8 +148,9 @@ default are not rewritten on load.
   another buffer).
 - Code Overview (`attention` builtin) resolves the selected row's owning Code
   view (live main-session row or attention entry) and opens the inline
-  y/n/cancel confirmation dialog (`code-overview-close-confirm`, message
-  `Close buffer "<buffer title>"?`, e.g. `Close buffer "Code: Fix parser"?`):
+  y/n/cancel confirmation dialog (`code-overview-close-confirm`, concise
+  message `Close buffer?` since the selected row already shows the target;
+  owner feedback: including the buffer name made the prompt too long):
   `y`/`Enter` clear the prompt and send normal `close-buffer` for that selected
   view only (keeping Code Overview open and refreshing its rows), while
   `n`/`c`/`Escape`/`C-g` cancel with no mutation and no `close-buffer` request.
