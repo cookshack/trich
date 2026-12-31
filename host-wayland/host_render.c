@@ -2801,6 +2801,99 @@ void host_occurrence_draw_line(Host *h, ShmBuffer *b,
 
 /* ---------- Bred-style search_bar search bar + match highlighting ---------- */
 
+/* General in-view search (C-s) uses the same literal, ASCII-case-folded
+ * matching as the editable search bar. Return the next occurrence at or after
+ * `from`, or SIZE_MAX when there is none; *end_out receives the byte end. */
+static int host_vs_fold_eq(const char *a, const char *b, size_t n) {
+  size_t i;
+
+  for (i = 0; i < n; i++) {
+    unsigned char ca = (unsigned char)a[i];
+    unsigned char cb = (unsigned char)b[i];
+
+    if (ca >= 'A' && ca <= 'Z')
+      ca = (unsigned char)(ca + ('a' - 'A'));
+    if (cb >= 'A' && cb <= 'Z')
+      cb = (unsigned char)(cb + ('a' - 'A'));
+    if (ca != cb)
+      return 0;
+  }
+  return 1;
+}
+
+
+size_t host_view_search_find_ci(const char *query, size_t qlen,
+                                const char *text, size_t len, size_t from,
+                                size_t *end_out) {
+  size_t p;
+
+  if (end_out)
+    *end_out = 0;
+  if (!query || !text || qlen == 0 || len < qlen)
+    return SIZE_MAX;
+  if (from > len - qlen)
+    return SIZE_MAX;
+  for (p = from; p + qlen <= len; p++) {
+    if (host_vs_fold_eq(query, text + p, qlen)) {
+      if (end_out)
+        *end_out = p + qlen;
+      return p;
+    }
+  }
+  return SIZE_MAX;
+}
+
+
+void host_view_search_draw_matches(Host *h, ShmBuffer *b, const char *text,
+                                   size_t len, int row_key, int field,
+                                   double x_base, int row_y, int scroll_x,
+                                   int clip_x0, int clip_x1) {
+  const HostViewSearch *vs;
+  const HostPalette *pal;
+  size_t p = 0;
+  int y0;
+  int y1;
+
+  if (!h || !b || !text || len == 0)
+    return;
+  vs = &h->view_search;
+  if (!vs->active || !vs->have_match || vs->qlen == 0 || vs->qlen > len)
+    return;
+  pal = host_palette(h);
+  y0 = row_y;
+  y1 = row_y + h->line_h;
+  while (p + vs->qlen <= len) {
+    size_t end = 0;
+    size_t at = host_view_search_find_ci(vs->query, vs->qlen, text, len, p,
+                                         &end);
+
+    if (at == SIZE_MAX)
+      break;
+    {
+      int cur = row_key == vs->match_row && field == vs->match_field &&
+                (int)at == vs->match_col;
+      int col0 = display_width_segment(text, at, NULL);
+      int col1 = display_width_segment(text, end, NULL);
+      int x0 = (int)llround(x_base +
+                            (double)(col0 - scroll_x) * h->cell_w);
+      int x1 = (int)llround(x_base +
+                            (double)(col1 - scroll_x) * h->cell_w);
+
+      if (x1 <= x0)
+        x1 = x0 + (int)llround(h->cell_w);
+      if (x0 < clip_x0)
+        x0 = clip_x0;
+      if (x1 > clip_x1)
+        x1 = clip_x1;
+      if (x1 > x0 && y1 > y0)
+        buf_fill_color(b, x0, y0, x1, y1,
+                       cur ? pal->prompt_border : pal->selection_bg);
+    }
+    p = end > at ? end : at + 1;
+  }
+}
+
+
 int host_search_bar_state(const Host *h, HostSearchBarState *st) {
   const ServiceView *v;
 
@@ -2810,6 +2903,33 @@ int host_search_bar_state(const Host *h, HostSearchBarState *st) {
   st->pane_index = -1;
   if (!h || h->host_prompt_active)
     return 0;
+  if (h->view_search.active && host_view_search_target_valid(h)) {
+    const HostViewSearch *vs = &h->view_search;
+
+    st->active = 1;
+    snprintf(st->query, sizeof(st->query), "%s", vs->query);
+    st->qlen = vs->qlen;
+    st->failed = vs->failed ? 1 : 0;
+    st->has_match = vs->have_match ? 1 : 0;
+    st->match_start = vs->match_col;
+    st->match_end = vs->match_col + (int)vs->qlen;
+    st->backward = vs->backward ? 1 : 0;
+    if (h->svc) {
+      v = service_client_view(h->svc);
+      if (v && v->n_panes > 0) {
+        const ServicePane *ap = service_active_pane(v);
+        int i;
+
+        for (i = 0; ap && i < v->n_panes; i++) {
+          if (&v->panes[i] == ap) {
+            st->pane_index = i;
+            break;
+          }
+        }
+      }
+    }
+    return 1;
+  }
   if (h->svc) {
     v = service_client_view(h->svc);
     if (!v || !v->prompt_active || !v->prompt_kind ||
@@ -17254,6 +17374,27 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                                       &outline_fg);
           baseline =
               (double)(body_y0 + r * h->line_h) + (double)h->ascent_px;
+          if (is_code && line_kind && code_row &&
+              !code_meta && !code_status &&
+              h->view_search.active &&
+              h->view_search.kind == HOST_VIEW_SEARCH_CODE &&
+              h->view_search.qlen > 0 && ae && ae->id &&
+              strcmp(ae->id, h->view_search.view_id) == 0) {
+            double vs_x = (double)text_x0;
+            int vs_scroll = code_scroll_x;
+
+            if (code_user) {
+              vs_x = (double)code_text_x;
+              vs_scroll = 0;
+            }
+            else if (code_tool || code_instructions || code_compaction) {
+              vs_x += (double)(1 + 1) * h->cell_w;
+              vs_scroll = 0;
+            }
+            host_view_search_draw_matches(h, b, line_text, line_len, li, 0,
+                                          vs_x, body_y0 + r * h->line_h,
+                                          vs_scroll, text_x0, text_x1);
+          }
           if (is_dir && dir_row)
             host_draw_dir_row(h, b, ae, dir_row, dir_entry, scroll_x,
                               text_x0, (int)llround(baseline), body_y0,

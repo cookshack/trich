@@ -4653,6 +4653,14 @@ static int host_apply_key_seq_impl_raw(Host *h, const char *seq) {
       (strcmp(key, "C-=") == 0 || strcmp(key, "C-+") == 0 ||
        strcmp(key, "C--") == 0 || strcmp(key, "C-_") == 0))
     host_search_exit_keep(h);
+  if (host_view_search_active(h)) {
+    if (!host_view_search_target_valid(h))
+      host_view_search_reset(h, "key");
+    else if (host_view_search_key_local(key))
+      return host_view_search_key(h, key);
+    else
+      host_view_search_exit_keep(h, "key");
+  }
   if (host_zoom_key(h, key))
     return 1;
   if (host_search_prompt_active(h) && !host_search_key_local(key) &&
@@ -4714,6 +4722,8 @@ static int host_apply_key_seq_impl_raw(Host *h, const char *seq) {
       return host_cuts_view_key(h, key);
     }
   }
+  if (strcmp(key, "C-s") == 0 && host_view_search_begin(h, "key"))
+    return 1;
   if (host_special_on_active_pane(h)) {
     if (host_code_new_focused(h)) {
       if (host_key_seq_prefixed(h, key)) {
@@ -5010,6 +5020,8 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
   }
   if (h && h->pending_prefix[0] != '\0')
     host_pending_clear(h, "text_input");
+  if (h && host_view_search_active(h))
+    return host_view_search_text(h, text);
   if (h->svc) {
     char esc[8192];
     char ev[8300];

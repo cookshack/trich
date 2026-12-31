@@ -80,14 +80,14 @@ buffers status
 buffers filter SECRETFILTER
 buffers status
 buffers filter
-key f
+key /
 keys C-a C-k
 text f0
 key Backspace
 text 2
 key Enter
 buffers status
-key f
+key /
 key Escape
 buffers filter
 buffers select f03.txt
@@ -695,7 +695,7 @@ buffers status
 keys C-a C-k
 key Escape
 buffers open
-key f
+key /
 buffers status
 text f0
 buffers status
@@ -727,7 +727,7 @@ key /
 text $BUF_FILTER_145_SECRET
 key Enter
 buffers status
-key f
+key /
 keys C-a C-k
 key Enter
 buffers status

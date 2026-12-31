@@ -6087,7 +6087,7 @@ Trich-compatible Switch to Buffer prompt (`prompt_mode` on `HostBuffers`):
 the prompt input row renders inside the current pane buffer itself
 (first content row above the list, with the visible cursor; the prompt-mode
 Buffers pane suppresses its separate modeline row because the first line
-already carries the title), not in the echo/status bar. Regular Buffers `f`/`/`
+already carries the title), not in the echo/status bar. Regular Buffers `/`
 filter editing does not add that first content row: the live input sits inline
 in the modeline after `Buffers: ` with the cursor immediately after the text
 (`Buffers: ` when empty) and the list body keeps every content row. Rows stay in
@@ -6168,13 +6168,13 @@ selection/filter/log state and is not shown as a visible list column. Names/path
 at 128 displayed rows from at most 1024 scanned ring entries (truncation is
 reported in status/logs). `j`/`k`, `n`/`p`, `C-n`/`C-p`, arrows, `Home`/`End`,
 and page keys (`Page_Down`/`C-v`/`Space`, `Page_Up`/`A-v`/`Backspace` in list
-mode; while `f`/`/` filter editing is active, Backspace edits the filter
+mode; while `/` filter editing is active, Backspace edits the filter
 instead of paging) move the clamped selection and scroll the list; wheel axis
 also scrolls it.
 `Enter` or a left click opens the selected service view into the current pane
 via a service `tab` `action:"select"` request with the explicit pane (or
 `focus` when no pane is available), then closes the special list. `g`
-refreshes from the current ring, `f`/`/` edits a live case-insensitive filter
+refreshes from the current ring, `/` edits a live case-insensitive filter
 (`Enter` commit, `Escape` cancel/restore, `C-a` `C-k` clear, `Backspace` deletes the
 previous UTF-8 filter character and is a safe no-op at empty; filter text is
 never logged), `Escape`/`C-g` closes the active pane's list view, and `q`/`C-x C-b` bury the
@@ -6206,7 +6206,7 @@ binding, filter/text redaction, PPM changes, and token non-leak.
 `C-x b` Switch to Buffer is covered from Dir and editable views, filter typing
 and selection (name/path/mode), Backspace filter editing (ASCII, UTF-8
 codepoints, repeated clear, empty no-op, rawkey evdev Backspace, `C-a` `C-k`
-clear, redacted status/PPM and no page-up jump), Buffers `f`/`/` filter Backspace
+clear, redacted status/PPM and no page-up jump), Buffers `/` filter Backspace
 editing and committed-filter list-mode Backspace page-up,
 Up/Down/`n`/`p`/`C-n`/`C-p`/page movement, Enter switch, Escape/`C-g`
 cancel, refresh, related commands, `C-h k` describe-key, profile binding,
@@ -8964,4 +8964,39 @@ the existing per-view `current_dir`. Failure to resolve HOME/mkdir yells
 `tests/274-code-question.sh` (static + container work/mount paths, draft
 reuse, session reuse, failure/no-mutation, token non-leak) plus
 `TestCodeNewExplicitDirBindingAndValidation` in `logic-go/code_new_test.go`.
+
+## General in-view `C-s` jump search (2026-12-31)
+
+`C-s` in Buffers, Code Overview, and Code transcript views opens the shared
+host search bar at the active pane modeline and performs an incremental
+jump-search over the focused view itself (in addition to the existing editable
+buffer search). Typing a literal, ASCII-case-folded query moves selection to
+the first matching row; `C-s`/`C-r` cycle forward/backward with wrap; `C-g` or
+`Escape` restores the origin selection and scroll; `Enter` accepts and keeps
+the current match; `Backspace` edits the query (returning to the origin when
+empty); `C-w` deletes the last query word; any other key exits keeping the
+current selection and then runs normally. Current matches use the search-bar
+`prompt_border` highlight and other occurrences in visible rows use
+`selection_bg`; query text and row text are never logged.
+
+- **Buffers**: host-local row fields (mode/name/path) respect the active `/`
+  filter and only search visible rows; `f` is no longer a Buffers filter key
+  (`/` is the only filter key).
+- **Code Overview**: matches attention item rows (icon/title/message) and live
+  session titles; selecting a match moves the overview selection and reveals
+  it.
+- **Code transcripts**: the host sends an async `workspace-search` `lines`
+  request for the focused Code view (literal, case-insensitive), routes the
+  result back to the view-search state by request id, and applies the matched
+  row with `code-row` `select` so service row selection and reveal stay
+  authoritative; stale/cancelled results are discarded safely. Repeat keys
+  cycle the returned row list; cancel restores the origin row via `code-row`
+  select when an origin row existed.
+
+Coverage: `host-wayland/tests/276-view-search.sh` (Buffers incremental
+match/cycle/cancel/accept, `f` no longer filtering, `/` filter still working,
+Code Overview attention+session matches, async Code transcript matches,
+C-s/C-r/cancel/accept, no-match restore, rendered prompt-border highlight
+pixels in all three views), plus updated `095-buffers-modehelp.sh` for `/`-only
+filter editing. Window-only host state; service protocol/restore unchanged.
 

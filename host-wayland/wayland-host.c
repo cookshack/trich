@@ -2945,6 +2945,58 @@ man_script_done:
     if (host_symbols_script(h, cmd, rest) != 0)
       return -1;
   }
+  else if (strcmp(cmd, "view-search") == 0) {
+    char *c = rest;
+    char action[32];
+
+    if (!split_script_word(&c, action, sizeof(action)))
+      return -1;
+    if (strcmp(action, "status") == 0) {
+      host_view_search_log_status(h, "script");
+    }
+    else if (strcmp(action, "wait") == 0) {
+      char tok[32];
+      int timeout = HOST_SERVICE_WAIT_MS;
+      double deadline;
+      int ok;
+
+      if (split_script_word(&c, tok, sizeof(tok))) {
+        if (!script_nonneg_int(tok))
+          return -1;
+        timeout = atoi(tok);
+        if (timeout < 1)
+          timeout = 1;
+        if (timeout > 60000)
+          timeout = 60000;
+      }
+      deadline = now_ms() + (double)timeout;
+      for (;;) {
+        int pending = h->view_search.in_flight ||
+                      (h->svc &&
+                       service_client_workspace_search_pending(h->svc) > 0);
+
+        if (!pending)
+          break;
+        if (now_ms() >= deadline)
+          break;
+        if (host_pump_service(h, 10, 0) != 0)
+          return -1;
+      }
+      if (host_pump_service(h, 0, 0) != 0)
+        return -1;
+      ok = !h->view_search.in_flight &&
+           (!h->svc ||
+            service_client_workspace_search_pending(h->svc) == 0);
+      printf("info view_search_wait ok=%d pending=%d timeout_ms=%d "
+             "source=script\n",
+             ok, h->view_search.in_flight, timeout);
+      fflush(stdout);
+      host_view_search_log_status(h, "script");
+      h->redraw_needed = 1;
+    }
+    else
+      return -1;
+  }
   else if (strcmp(cmd, "search") == 0 ||
            strcmp(cmd, "workspace-search") == 0) {
     char *c = rest;

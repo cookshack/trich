@@ -681,7 +681,7 @@ host remains owner-manual.
   (`path`/`kind`/`mode`/`view`). Ties keep the existing service MRU ring order,
   and prompt mode still appends the focused/current buffer last so Enter never
   returns to it. Applies to both the `C-x b` Switch to Buffer prompt and the
-  Buffers list `f`/`/` filter since they share collection.
+  Buffers list `/` filter since they share collection.
 - Host-only window behavior; no service, protocol, restore, or canonical
   changes. Coverage: expanded `host-wayland/tests/095-buffers-modehelp.sh`
   (buffers `md`, `md-notes.md`, `readme.md`; filter `md` + Enter selects exact
@@ -2870,3 +2870,32 @@ Short transcripts still float the prompt directly under the content.
   continues at same text/cursor) plus updated `243`/`261` and focused host
   suites (`243-code-new`, `264`, `129`, `167`, `244`, `099`, unit 4284/0)
   PASS; host-only, no service/protocol/restore changes.
+## General in-view C-s jump search + Buffers `f` removal (2026-12-31)
+
+- Owner direction: general `C-s` search should work "all over the show",
+  starting with Code Overview, Code buffers, and Buffers; jump-search semantics
+  (not filter), highlighting on day one, and those three views in the first
+  pass. Also removed the `f` Buffers filter alias: `/` is the only Buffers
+  filter key (`f` is unbound there).
+- Implementation: one window-only `HostViewSearch` session (`host_view_search`
+  state in `host_internal.h`; helpers in `host_special_views.c`; search bar
+  reuses `host_search_bar_state`/drawing; match finder/highlight helper in
+  `host_render.c`). Host-rendered Buffers/Code Overview search local rows
+  (mode/name/path; attention line and session titles); Code transcript search
+  reuses async `workspace-search` `lines` for the focused view, routes results
+  by tracked request id in `host_search_poll`, and applies matches via existing
+  `code-row` `select` so service selection/reveal remains authoritative.
+  Current match uses `prompt_border`, other visible occurrences `selection_bg`.
+- Semantics: `C-s` opens at the active pane modeline; literal case-folded
+  query; `C-s`/`C-r` cycle with wrap; `C-g`/`Escape` cancel restoring origin
+  selection/scroll; `Enter` accept; `Backspace`/`C-w` edit; other keys exit
+  keeping the current match and run normally. List search matches one row at a
+  time (first matching field/text per row); Code transcript cycles the
+  service-returned match rows. No query/row text in logs or snapshots.
+- Verification: `host-wayland/tests/276-view-search.sh` PASS (Buffers,
+  Code Overview, Code transcript; repeat/cancel/accept/no-match; `f` vs `/`;
+  PPM prompt-border highlight pixels in all three views), updated
+  `095-buffers-modehelp.sh` PASS, focused host subset (`148`, `160`, `181`,
+  `226`, `227`, `230`, `264`, `266`, `269`, `270`, `272`, `275`) PASS.
+  Host-only; service protocol/contracts/restore and editable-buffer isearch
+  unchanged.

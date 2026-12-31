@@ -335,6 +335,10 @@ void host_search_poll(Host *h) {
   if (!h || !h->svc)
     return;
   while (service_client_take_workspace_search(h->svc, &res)) {
+    if (host_view_search_poll_result(h, &res)) {
+      service_search_result_free(&res);
+      continue;
+    }
     host_search_apply_result(h, &res, "poll");
     service_search_result_free(&res);
   }
@@ -10106,7 +10110,7 @@ static const ServicePane *host_buffers_target_pane(Host *h) {
 
 static int host_buffers_prompt_row(const Host *h) {
   /* Only prompt-mode C-x b/Compare reserves an in-pane row for the title +
-   * input; regular Buffers f// filter editing puts the input in the modeline. */
+   * input; regular Buffers `/` filter editing puts the input in the modeline. */
   return h && host_buffers_active(h) && h->buflist.prompt_mode &&
          h->buflist.filter_edit ? 1 : 0;
 }
@@ -11234,7 +11238,7 @@ int host_buffers_page_key(Host *h, const char *seq,
   if (strcmp(seq, "C-l") == 0)
     return 1;
   /* Todo 145: while the live filter is being edited (C-x b prompt or
-   * Buffers f// filter), Backspace edits the filter in host_buffers_key;
+   * Buffers `/` filter), Backspace edits the filter in host_buffers_key;
    * it must never fall through to the display page-up mapping. List-mode
    * Backspace (filter_edit=0) keeps the todo 125 page-up contract. */
   if (h->buflist.filter_edit &&
@@ -11424,7 +11428,7 @@ int host_buffers_key(Host *h, const char *seq) {
     (void)host_buffers_refresh(h, "key");
     return 1;
   }
-  if (strcmp(seq, "f") == 0 || strcmp(seq, "/") == 0) {
+  if (strcmp(seq, "/") == 0) {
     snprintf(h->buflist.filter_before,
              sizeof(h->buflist.filter_before), "%s", h->buflist.filter);
     h->buflist.filter_cursor = strlen(h->buflist.filter);
@@ -11947,9 +11951,14 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
         if (cx1 > text_x1)
           cx1 = text_x1;
         host_buffers_fit_text(rows[i].mode, mode_cols, fit, sizeof(fit));
-        if (cx1 > cx0 && fit[0])
+        if (cx1 > cx0 && fit[0]) {
+          if (h->view_search.active &&
+              h->view_search.kind == HOST_VIEW_SEARCH_BUFFERS)
+            host_view_search_draw_matches(h, b, fit, strlen(fit), i, 0, cur_x,
+                                          row_y, 0, cx0, cx1);
           draw_text_run(h, b, fit, strlen(fit), cur_x, baseline, cx0,
                         list_y0, cx1, list_bottom, fg, 0);
+        }
       }
       cur_x += (double)(mode_cols + col_gap) * cw;
       if (name_cols > 0) {
@@ -11960,9 +11969,14 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
         if (cx1 > text_x1)
           cx1 = text_x1;
         host_buffers_fit_text(rows[i].name, name_cols, fit, sizeof(fit));
-        if (cx1 > cx0 && fit[0])
+        if (cx1 > cx0 && fit[0]) {
+          if (h->view_search.active &&
+              h->view_search.kind == HOST_VIEW_SEARCH_BUFFERS)
+            host_view_search_draw_matches(h, b, fit, strlen(fit), i, 1, cur_x,
+                                          row_y, 0, cx0, cx1);
           draw_text_run(h, b, fit, strlen(fit), cur_x, baseline, cx0,
                         list_y0, cx1, list_bottom, fg, 0);
+        }
       }
       cur_x += (double)(name_cols + col_gap) * cw;
       if (path_cols > 0) {
@@ -11973,9 +11987,14 @@ void host_buffers_draw_pane(Host *h, ShmBuffer *b,
         if (cx1 > text_x1)
           cx1 = text_x1;
         host_buffers_fit_text(rows[i].path, path_cols, fit, sizeof(fit));
-        if (cx1 > cx0 && fit[0])
+        if (cx1 > cx0 && fit[0]) {
+          if (h->view_search.active &&
+              h->view_search.kind == HOST_VIEW_SEARCH_BUFFERS)
+            host_view_search_draw_matches(h, b, fit, strlen(fit), i, 2, cur_x,
+                                          row_y, 0, cx0, cx1);
           draw_text_run(h, b, fit, strlen(fit), cur_x, baseline, cx0,
                         list_y0, cx1, list_bottom, fg, 0);
+        }
       }
     }
     (void)icon_x;
@@ -13626,6 +13645,49 @@ static const char *host_attention_session_icon(const ServiceSession *s) {
   return "\xE2\x9C\x94"; /* ✔ */
 }
 
+/* Canonical visible text of one attention row (shared by drawing, search
+ * matching and highlighting so offset/column mappings never drift). */
+static void host_attention_item_line(const ServiceAttention *a, char *line,
+                                     size_t cap) {
+  const char *kind = a && a->kind ? a->kind : "";
+  const char *title = a && a->title ? a->title : "";
+  const char *message = a && a->message ? a->message : "";
+  char iconbuf[32];
+  const char *parts[4];
+  size_t nparts = 0;
+  size_t pi;
+  size_t used = 0;
+
+  if (!line || cap == 0)
+    return;
+  line[0] = '\0';
+  if (strncmp(title, "Code: ", 6) == 0)
+    title += 6;
+  if (kind[0]) {
+    const char *icon = host_attention_kind_icon(kind);
+    int icon_w = (int)display_width_segment(icon, strlen(icon), NULL);
+
+    /* Fixed 2-cell icon column so narrow glyphs (? / !) align their title
+     * column with the 2-cell glyphs (⚑ / ✘ / ✔). */
+    snprintf(iconbuf, sizeof(iconbuf), "%s%s", icon,
+             icon_w == 1 ? " " : "");
+    parts[nparts++] = iconbuf;
+  }
+  if (title[0])
+    parts[nparts++] = title;
+  if (message[0] && strcmp(message, a && a->title ? a->title : "") != 0)
+    parts[nparts++] = message;
+  for (pi = 0; pi < nparts; pi++) {
+    int wrote = snprintf(line + used, cap - used, "%s%s",
+                         pi == 0 ? "" : (pi == 1 ? " " : "  "), parts[pi]);
+
+    if (wrote < 0 || (size_t)wrote >= cap - used)
+      break;
+    used += (size_t)wrote;
+  }
+}
+
+
 void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                               int x0, int y0, int x1, int y1,
                               int content_y0, int content_rows,
@@ -13683,7 +13745,6 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
     int disp = h->attention.scroll + row;
     int row_y = content_y0 + row * h->line_h;
     char line[2000];
-    size_t used = 0;
     double baseline;
     int selected;
 
@@ -13692,46 +13753,16 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
     baseline = (double)row_y + (double)h->ascent_px;
     if (disp < n_att) {
       const ServiceAttention *a = &v->attention[disp];
-      const char *kind = a->kind ? a->kind : "";
-      const char *title = a->title ? a->title : "";
-      const char *message = a->message ? a->message : "";
 
       selected = disp == h->attention.selection;
       if (selected)
         buf_fill_color(b, x0 + 2 * s, row_y + 2 * s, x1 - 2 * s,
                        row_y + h->line_h - 2 * s, pal->overlay_selected_bg);
-      if (strncmp(title, "Code: ", 6) == 0)
-        title += 6;
-      {
-        char iconbuf[32];
-        const char *parts[4];
-        size_t nparts = 0;
-        size_t pi;
-
-        if (kind[0]) {
-          const char *icon = host_attention_kind_icon(kind);
-          int icon_w = (int)display_width_segment(icon, strlen(icon), NULL);
-
-          /* Fixed 2-cell icon column so narrow glyphs (? / !) align their
-           * title column with the 2-cell glyphs (⚑ / ✘ / ✔). */
-          snprintf(iconbuf, sizeof(iconbuf), "%s%s", icon,
-                   icon_w == 1 ? " " : "");
-          parts[nparts++] = iconbuf;
-        }
-        if (title[0])
-          parts[nparts++] = title;
-        if (message[0] && strcmp(message, a->title ? a->title : "") != 0)
-          parts[nparts++] = message;
-        for (pi = 0; pi < nparts; pi++) {
-          int wrote = snprintf(line + used, sizeof(line) - used, "%s%s",
-                               pi == 0 ? "" : (pi == 1 ? " " : "  "),
-                               parts[pi]);
-
-          if (wrote < 0 || (size_t)wrote >= sizeof(line) - used)
-            break;
-          used += (size_t)wrote;
-        }
-      }
+      host_attention_item_line(a, line, sizeof(line));
+      if (h->view_search.active &&
+          h->view_search.kind == HOST_VIEW_SEARCH_ATTENTION)
+        host_view_search_draw_matches(h, b, line, strlen(line), disp, 0,
+                                      (double)lay.pad_px, row_y, 0, x0, x1);
       draw_text_run(h, b, line, strlen(line), (double)lay.pad_px, baseline,
                     x0, row_y, x1, content_bottom,
                     selected ? pal->text_emph : pal->text_primary, 0);
@@ -13784,6 +13815,11 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
         if (host_path_dir_fit_head(title, lay.title_cols, title_fit,
                                    sizeof(title_fit)) > 0 && title_fit[0] &&
             title_x1 > lay.title_x) {
+          if (h->view_search.active &&
+              h->view_search.kind == HOST_VIEW_SEARCH_ATTENTION)
+            host_view_search_draw_matches(h, b, title_fit, strlen(title_fit),
+                                          n_att + si, 0, (double)lay.title_x,
+                                          row_y, 0, lay.title_x, title_x1);
           draw_text_run(h, b, title_fit, strlen(title_fit),
                         (double)lay.title_x, baseline, lay.title_x, row_y,
                         title_x1, row_y + h->line_h, dir_color, 0);
@@ -21305,4 +21341,919 @@ int host_builtin_scrollbar_apply(Host *h, int kind, const char *pane,
   default:
     return 0;
   }
+}
+
+
+/* ---------- general in-view C-s jump search (Buffers / Code Overview / Code) ---------- */
+
+#define HOST_VS_MAX_OCC 2048
+
+typedef struct {
+  int row;
+  int field;
+  int col;
+} HostVsOcc;
+
+static const char *host_vs_scope_name(int kind) {
+  switch (kind) {
+  case HOST_VIEW_SEARCH_BUFFERS:
+    return "buffers";
+  case HOST_VIEW_SEARCH_ATTENTION:
+    return "attention";
+  case HOST_VIEW_SEARCH_CODE:
+    return "code";
+  default:
+    return "none";
+  }
+}
+
+static int host_vs_current_selection(const Host *h) {
+  const HostViewSearch *vs = h ? &h->view_search : NULL;
+
+  if (!h || !vs)
+    return -1;
+  if (vs->kind == HOST_VIEW_SEARCH_BUFFERS ||
+      (vs->kind == HOST_VIEW_SEARCH_NONE && host_buffers_active(h)))
+    return h->buflist.selection;
+  if (vs->kind == HOST_VIEW_SEARCH_ATTENTION ||
+      (vs->kind == HOST_VIEW_SEARCH_NONE && host_attention_active(h)))
+    return h->attention.selection;
+  if (vs->kind == HOST_VIEW_SEARCH_CODE ||
+      (vs->kind == HOST_VIEW_SEARCH_NONE && !host_special_on_active_pane(h))) {
+    const ServiceViewEntry *e = host_focused_entry(h);
+
+    if (e && host_entry_is_code(e))
+      return host_code_row_selected_index(e);
+  }
+  return -1;
+}
+
+static void host_vs_log(Host *h, const char *action, const char *reason,
+                        const char *source) {
+  HostViewSearch *vs = h ? &h->view_search : NULL;
+
+  if (!h || !vs)
+    return;
+  printf("info view_search action=%s scope=%s active=%d query_len=%zu "
+         "direction=%s have_match=%d failed=%d match_row=%d match_field=%d "
+         "match_col=%d match_count=%d rows=%d truncated=%d selection=%d "
+         "origin=%d in_flight=%d reason=%s source=%s\n",
+         action ? action : "-", host_vs_scope_name(vs->kind), vs->active,
+         vs->qlen, vs->backward ? "backward" : "forward", vs->have_match,
+         vs->failed, vs->match_row, vs->match_field, vs->match_col,
+         vs->match_count, vs->n_rows, vs->truncated,
+         host_vs_current_selection(h), vs->origin_selection, vs->in_flight,
+         reason ? reason : "-", source ? source : "-");
+  fflush(stdout);
+}
+
+void host_view_search_log_status(Host *h, const char *source) {
+  const HostViewSearch *vs = h ? &h->view_search : NULL;
+
+  printf("info view_search_status active=%d scope=%s query_len=%zu "
+         "have_match=%d failed=%d match_row=%d match_field=%d match_col=%d "
+         "match_count=%d rows=%d truncated=%d selection=%d origin=%d "
+         "in_flight=%d pending=%d source=%s\n",
+         h && h->view_search.active, host_vs_scope_name(vs ? vs->kind : 0),
+         vs ? vs->qlen : 0, vs ? vs->have_match : 0, vs ? vs->failed : 0,
+         vs ? vs->match_row : 0, vs ? vs->match_field : 0,
+         vs ? vs->match_col : 0, vs ? vs->match_count : 0,
+         vs ? vs->n_rows : 0, vs ? vs->truncated : 0,
+         host_vs_current_selection(h), vs ? vs->origin_selection : -1,
+         vs ? vs->in_flight : 0,
+         h && h->svc ? service_client_workspace_search_pending(h->svc) : 0,
+         source ? source : "-");
+  fflush(stdout);
+}
+
+int host_view_search_active(const Host *h) {
+  return h && h->view_search.active;
+}
+
+int host_view_search_target_valid(const Host *h) {
+  const HostViewSearch *vs = h ? &h->view_search : NULL;
+
+  if (!h || !vs || !vs->active)
+    return 0;
+  switch (vs->kind) {
+  case HOST_VIEW_SEARCH_BUFFERS:
+    return host_buffers_active(h) && !h->buflist.filter_edit;
+  case HOST_VIEW_SEARCH_ATTENTION:
+    return host_attention_active(h);
+  case HOST_VIEW_SEARCH_CODE: {
+    const ServiceViewEntry *e;
+
+    if (host_special_on_active_pane(h))
+      return 0;
+    e = host_focused_entry(h);
+    return e && host_entry_is_code(e) && e->id && e->id[0] &&
+           strcmp(e->id, vs->view_id) == 0;
+  }
+  default:
+    return 0;
+  }
+}
+
+static int host_vs_can_open(const Host *h) {
+  const ServiceViewEntry *e;
+
+  if (!h || !h->svc || h->host_prompt_active || h->view_search.active)
+    return 0;
+  if (host_special_on_active_pane(h)) {
+    if (host_buffers_active(h))
+      return !h->buflist.filter_edit;
+    if (host_attention_active(h))
+      return 1;
+    return 0;
+  }
+  e = host_focused_entry(h);
+  return e && host_entry_is_code(e) && e->id && e->id[0];
+}
+
+int host_view_search_key_local(const char *seq) {
+  if (!seq || !seq[0])
+    return 0;
+  if (!seq[1]) {
+    unsigned char c = (unsigned char)seq[0];
+
+    if (c >= 32 && c < 127)
+      return 1;
+  }
+  return strcmp(seq, "Space") == 0 || strcmp(seq, "SPC") == 0 ||
+         strcmp(seq, "Enter") == 0 || strcmp(seq, "RET") == 0 ||
+         strcmp(seq, "Return") == 0 || strcmp(seq, "C-m") == 0 ||
+         strcmp(seq, "Backspace") == 0 || strcmp(seq, "BS") == 0 ||
+         strcmp(seq, "C-g") == 0 || strcmp(seq, "Escape") == 0 ||
+         strcmp(seq, "Esc") == 0 || strcmp(seq, "C-s") == 0 ||
+         strcmp(seq, "C-r") == 0 || strcmp(seq, "C-w") == 0;
+}
+
+/* ---------- request tracking for async Code-view searches ---------- */
+
+static void host_vs_track_id(Host *h, const char *id) {
+  HostViewSearch *vs = &h->view_search;
+  int i;
+
+  if (!id || !id[0])
+    return;
+  if (vs->n_tracked >= HOST_VIEW_SEARCH_TRACKED_REQUESTS) {
+    for (i = 1; i < vs->n_tracked; i++)
+      memcpy(vs->tracked_ids[i - 1], vs->tracked_ids[i],
+             sizeof(vs->tracked_ids[0]));
+    vs->n_tracked = HOST_VIEW_SEARCH_TRACKED_REQUESTS - 1;
+  }
+  snprintf(vs->tracked_ids[vs->n_tracked], sizeof(vs->tracked_ids[0]), "%s",
+           id);
+  vs->n_tracked++;
+}
+
+static int host_vs_claim_id(Host *h, const char *id) {
+  HostViewSearch *vs = &h->view_search;
+  int i;
+
+  if (!id || !id[0])
+    return 0;
+  for (i = 0; i < vs->n_tracked; i++) {
+    if (strcmp(vs->tracked_ids[i], id) == 0) {
+      int j;
+
+      for (j = i + 1; j < vs->n_tracked; j++)
+        memcpy(vs->tracked_ids[j - 1], vs->tracked_ids[j],
+               sizeof(vs->tracked_ids[0]));
+      vs->n_tracked--;
+      vs->tracked_ids[vs->n_tracked][0] = '\0';
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static void host_vs_cancel_request(Host *h, const char *source) {
+  HostViewSearch *vs = &h->view_search;
+  char rid[32];
+  char esc[128];
+  char fields[256];
+  const char *code;
+  int ok = 0;
+  int response_ok = 0;
+
+  if (!h || !vs->in_flight || !vs->request_id_str[0])
+    return;
+  snprintf(rid, sizeof(rid), "%s", vs->request_id_str);
+  vs->in_flight = 0;
+  vs->request_id = 0;
+  vs->request_id_str[0] = '\0';
+  if (json_escape_string(rid, esc, sizeof(esc)) != 0)
+    return;
+  snprintf(fields, sizeof(fields), "\"request_id\":\"%s\"", esc);
+  if (h->svc)
+    ok = host_send_window_request(h, "workspace-search-cancel", fields);
+  if (ok && h->svc) {
+    response_ok = service_client_last_ok(h->svc);
+    code = service_client_last_code(h->svc);
+  }
+  else {
+    code = "send_failed";
+  }
+  printf("info view_search_request id=%s action=cancel ok=%d response_ok=%d "
+         "code=%s source=%s\n",
+         rid, ok, response_ok, code ? code : "", source ? source : "-");
+  fflush(stdout);
+}
+
+/* ---------- local host-rendered lists: Buffers / Code Overview ---------- */
+
+static int host_vs_collect_buffers(Host *h, HostVsOcc *occ, int cap) {
+  HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+  int count;
+  int total = 0;
+  int truncated = 0;
+  int n = 0;
+  int i;
+
+  count = host_buffers_ensure(h, rows, &count, &total, &truncated);
+  (void)total;
+  (void)truncated;
+  for (i = 0; i < count && n < cap; i++) {
+    const char *fields[3];
+    int f;
+
+    fields[0] = rows[i].mode;
+    fields[1] = rows[i].name;
+    fields[2] = rows[i].path;
+    for (f = 0; f < 3; f++) {
+      const char *s = fields[f];
+      size_t len = strlen(s);
+      size_t end = 0;
+      size_t at = host_view_search_find_ci(h->view_search.query,
+                                           h->view_search.qlen, s, len, 0,
+                                           &end);
+
+      if (at == SIZE_MAX || end <= at)
+        continue;
+      occ[n].row = i;
+      occ[n].field = f;
+      occ[n].col = (int)at;
+      n++;
+      break;
+    }
+  }
+  return n;
+}
+
+static int host_vs_collect_attention(Host *h, HostVsOcc *occ, int cap) {
+  const ServiceView *v = h->svc ? service_client_view(h->svc) : NULL;
+  const ServiceSession *sess[HOST_ATTENTION_MAX_SESSIONS];
+  int n_att;
+  int n_sess;
+  int n = 0;
+  int i;
+
+  if (!v)
+    return 0;
+  n_att = v->n_attention;
+  n_sess = host_attention_sessions_collect(v, sess,
+                                           HOST_ATTENTION_MAX_SESSIONS);
+  for (i = 0; i < n_att && n < cap; i++) {
+    char line[2000];
+    size_t len;
+    size_t end = 0;
+    size_t at;
+
+    host_attention_item_line(&v->attention[i], line, sizeof(line));
+    len = strlen(line);
+    at = host_view_search_find_ci(h->view_search.query,
+                                  h->view_search.qlen, line, len, 0, &end);
+    if (at == SIZE_MAX || end <= at)
+      continue;
+    occ[n].row = i;
+    occ[n].field = 0;
+    occ[n].col = (int)at;
+    n++;
+  }
+  for (i = 0; i < n_sess && n < cap; i++) {
+    const char *title = host_attention_session_display_title(sess[i]);
+    size_t len = strlen(title);
+    size_t end = 0;
+    size_t at = host_view_search_find_ci(h->view_search.query,
+                                         h->view_search.qlen, title, len, 0,
+                                         &end);
+
+    if (at == SIZE_MAX || end <= at)
+      continue;
+    occ[n].row = n_att + i;
+    occ[n].field = 0;
+    occ[n].col = (int)at;
+    n++;
+  }
+  return n;
+}
+
+static int host_vs_collect_local(Host *h, HostVsOcc *occ, int cap) {
+  if (h->view_search.kind == HOST_VIEW_SEARCH_BUFFERS)
+    return host_vs_collect_buffers(h, occ, cap);
+  if (h->view_search.kind == HOST_VIEW_SEARCH_ATTENTION)
+    return host_vs_collect_attention(h, occ, cap);
+  return 0;
+}
+
+static int host_vs_occ_find(const HostVsOcc *occ, int n, int row, int field,
+                            int col) {
+  int i;
+
+  for (i = 0; i < n; i++)
+    if (occ[i].row == row && occ[i].field == field && occ[i].col == col)
+      return i;
+  return -1;
+}
+
+static int host_vs_occ_pick_new(const HostVsOcc *occ, int n, int origin,
+                                int backward) {
+  int i;
+
+  if (n <= 0)
+    return -1;
+  if (origin < 0)
+    origin = 0;
+  if (!backward) {
+    for (i = 0; i < n; i++)
+      if (occ[i].row >= origin)
+        return i;
+    return 0;
+  }
+  for (i = n - 1; i >= 0; i--)
+    if (occ[i].row <= origin)
+      return i;
+  return n - 1;
+}
+
+static void host_vs_apply_local(Host *h, const HostVsOcc *o, const char *action,
+                                const char *source) {
+  if (h->view_search.kind == HOST_VIEW_SEARCH_BUFFERS)
+    (void)host_buffers_select_index(h, o->row, action, source);
+  else if (h->view_search.kind == HOST_VIEW_SEARCH_ATTENTION)
+    host_attention_select_index(h, o->row, action, source);
+}
+
+static void host_vs_restore_local(Host *h, const char *action,
+                                  const char *source) {
+  HostViewSearch *vs = &h->view_search;
+
+  if (vs->kind == HOST_VIEW_SEARCH_BUFFERS) {
+    HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+    int count;
+    int total = 0;
+    int truncated = 0;
+
+    (void)host_buffers_select_index(h, vs->origin_selection, action, source);
+    count = host_buffers_ensure(h, rows, &count, &total, &truncated);
+    (void)count;
+    if (vs->origin_scroll >= 0)
+      h->buflist.scroll = vs->origin_scroll;
+    (void)host_buffers_ensure(h, rows, &count, &total, &truncated);
+  }
+  else if (vs->kind == HOST_VIEW_SEARCH_ATTENTION) {
+    host_attention_select_index(h, vs->origin_selection, action, source);
+    if (vs->origin_scroll >= 0) {
+      h->attention.scroll = vs->origin_scroll;
+      host_builtin_scroll_sync_ui(h, h->attention.scroll, source);
+    }
+  }
+  h->redraw_needed = 1;
+}
+
+static int host_vs_local_update(Host *h, int advance, const char *action,
+                                const char *source) {
+  HostViewSearch *vs = &h->view_search;
+  HostVsOcc occ[HOST_VS_MAX_OCC];
+  int n;
+  int idx = -1;
+
+  if (vs->qlen == 0) {
+    vs->have_match = 0;
+    vs->failed = 0;
+    vs->match_row = 0;
+    vs->match_field = 0;
+    vs->match_col = 0;
+    vs->match_count = 0;
+    vs->n_rows = 0;
+    if (vs->origin_valid)
+      host_vs_restore_local(h, "search-reset", source);
+    host_vs_log(h, action ? action : "update", "empty", source);
+    return 1;
+  }
+  n = host_vs_collect_local(h, occ, HOST_VS_MAX_OCC);
+  if (n <= 0) {
+    vs->have_match = 0;
+    vs->failed = 1;
+    vs->match_count = 0;
+    vs->n_rows = 0;
+    if (vs->origin_valid)
+      host_vs_restore_local(h, "search-nomatch", source);
+    host_vs_log(h, action ? action : "update", "no_match", source);
+    return 1;
+  }
+  if (advance == 0) {
+    idx = host_vs_occ_pick_new(occ, n, vs->origin_selection, vs->backward);
+  }
+  else {
+    int cur = vs->have_match
+                  ? host_vs_occ_find(occ, n, vs->match_row, vs->match_field,
+                                     vs->match_col)
+                  : -1;
+
+    if (cur < 0)
+      idx = host_vs_occ_pick_new(occ, n, vs->origin_selection, advance < 0);
+    else
+      idx = (cur + advance) % n;
+    if (idx < 0)
+      idx += n;
+    if (idx < 0 || idx >= n)
+      idx = 0;
+  }
+  if (idx < 0) {
+    vs->have_match = 0;
+    vs->failed = 1;
+    host_vs_log(h, action ? action : "update", "no_match", source);
+    return 1;
+  }
+  vs->match_row = occ[idx].row;
+  vs->match_field = occ[idx].field;
+  vs->match_col = occ[idx].col;
+  vs->have_match = 1;
+  vs->failed = 0;
+  vs->match_count = n;
+  vs->n_rows = 0;
+  host_vs_apply_local(h, &occ[idx], action ? action : "search", source);
+  host_vs_log(h, action ? action : "update", "match", source);
+  return 1;
+}
+
+/* ---------- Go-backed Code transcript search (async workspace-search lines) ---------- */
+
+static void host_vs_code_select(Host *h, int row, const char *action,
+                                const char *source) {
+  char esc[256];
+  char fields[512];
+  const char *view = h->view_search.view_id;
+
+  if (!h->svc || !view || !view[0] || row < 0)
+    return;
+  if (json_escape_string(view, esc, sizeof(esc)) != 0)
+    return;
+  snprintf(fields, sizeof(fields),
+           "\"view\":\"%s\",\"action\":\"select\",\"index\":%d", esc, row);
+  (void)host_send_window_request(h, "code-row", fields);
+  host_vs_log(h, action ? action : "search", "select", source);
+}
+
+static void host_vs_code_restore_origin(Host *h, const char *action,
+                                        const char *source) {
+  HostViewSearch *vs = &h->view_search;
+
+  if (!vs->origin_valid)
+    return;
+  if (!host_view_search_target_valid(h))
+    return;
+  host_vs_code_select(h, vs->origin_selection, action, source);
+}
+
+static int host_vs_code_send(Host *h, const char *action, const char *source) {
+  HostViewSearch *vs = &h->view_search;
+  char err[160];
+  char rid[32];
+  int id = 0;
+
+  if (!h->svc || vs->qlen == 0)
+    return 0;
+  if (vs->in_flight)
+    host_vs_cancel_request(h, source);
+  err[0] = '\0';
+  if (service_client_workspace_search(h->svc, &id, vs->query, ".", 0, 0,
+                                      HOST_VIEW_SEARCH_MAX_ROWS, 5000, "lines",
+                                      vs->view_id, 0, err, sizeof(err)) != 0) {
+    vs->in_flight = 0;
+    vs->have_match = 0;
+    vs->failed = 1;
+    vs->match_count = 0;
+    vs->n_rows = 0;
+    printf("info view_search_request op=workspace-search ok=0 scope=code "
+           "query_len=%zu reason=send_failed source=%s\n",
+           vs->qlen, source ? source : "-");
+    fflush(stdout);
+    host_vs_log(h, action ? action : "update", "send_failed", source);
+    h->redraw_needed = 1;
+    return 0;
+  }
+  snprintf(rid, sizeof(rid), "w%d", id);
+  vs->in_flight = 1;
+  vs->request_id = id;
+  snprintf(vs->request_id_str, sizeof(vs->request_id_str), "%s", rid);
+  host_vs_track_id(h, rid);
+  printf("info view_search_request id=%s op=workspace-search ok=1 scope=code "
+         "mode=literal case_sensitive=0 limit=%d timeout_ms=5000 "
+         "query_len=%zu from=%d direction=%s source=%s\n",
+         rid, HOST_VIEW_SEARCH_MAX_ROWS, vs->qlen, vs->pending_from_row,
+         vs->pending_forward ? "forward" : "backward",
+         source ? source : "-");
+  fflush(stdout);
+  host_vs_log(h, action ? action : "update", "searching", source);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+static int host_vs_code_apply_result(Host *h, ServiceSearchResult *res) {
+  HostViewSearch *vs = &h->view_search;
+  int n = 0;
+  int i;
+  int idx = -1;
+  int from;
+  int forward;
+
+  vs->in_flight = 0;
+  vs->request_id = 0;
+  vs->request_id_str[0] = '\0';
+  if (!res || !res->valid || !res->ok) {
+    vs->have_match = 0;
+    vs->failed = 1;
+    vs->match_count = 0;
+    vs->n_rows = 0;
+    if (vs->origin_valid)
+      host_vs_code_restore_origin(h, "search-nomatch", "poll");
+    host_vs_log(h, "update", "error", "poll");
+    h->redraw_needed = 1;
+    return 1;
+  }
+  n = res->n_matches;
+  if (n > HOST_VIEW_SEARCH_MAX_ROWS)
+    n = HOST_VIEW_SEARCH_MAX_ROWS;
+  for (i = 0; i < n; i++) {
+    vs->rows[i] = res->matches[i].row;
+    vs->cols[i] = res->matches[i].col > 0 ? res->matches[i].col - 1 : 0;
+  }
+  vs->n_rows = n;
+  vs->truncated = (res->truncated || res->n_matches > HOST_VIEW_SEARCH_MAX_ROWS)
+                      ? 1 : 0;
+  if (n <= 0) {
+    vs->have_match = 0;
+    vs->failed = 1;
+    vs->match_count = 0;
+    if (vs->origin_valid)
+      host_vs_code_restore_origin(h, "search-nomatch", "poll");
+    host_vs_log(h, "update", "no_match", "poll");
+    h->redraw_needed = 1;
+    return 1;
+  }
+  from = vs->pending_from_row;
+  if (from < 0)
+    from = 0;
+  forward = vs->pending_forward;
+  if (forward) {
+    for (i = 0; i < n; i++)
+      if (vs->rows[i] >= from) {
+        idx = i;
+        break;
+      }
+    if (idx < 0)
+      idx = 0;
+  }
+  else {
+    for (i = n - 1; i >= 0; i--)
+      if (vs->rows[i] <= from) {
+        idx = i;
+        break;
+      }
+    if (idx < 0)
+      idx = n - 1;
+  }
+  vs->match_row = vs->rows[idx];
+  vs->match_field = 0;
+  vs->match_col = vs->cols[idx];
+  vs->have_match = 1;
+  vs->failed = 0;
+  vs->match_count = n;
+  printf("info view_search_result id=%s ok=1 scope=code matches=%d "
+         "shown=%d truncated=%d status=%s source=poll\n",
+         res->request_id ? res->request_id : "-", res->match_count, n,
+         vs->truncated, res->status && res->status[0] ? res->status : "-");
+  fflush(stdout);
+  host_vs_code_select(h, vs->match_row, "search", "poll");
+  return 1;
+}
+
+static void host_vs_code_move(Host *h, int direction, const char *source) {
+  HostViewSearch *vs = &h->view_search;
+  int i;
+  int idx = -1;
+  int next;
+
+  if (vs->qlen == 0) {
+    host_vs_log(h, direction > 0 ? "next" : "prev", "empty", source);
+    return;
+  }
+  if (vs->n_rows > 0 && vs->have_match) {
+    for (i = 0; i < vs->n_rows; i++)
+      if (vs->rows[i] == vs->match_row) {
+        idx = i;
+        break;
+      }
+    if (idx < 0)
+      idx = 0;
+    next = (idx + (direction > 0 ? 1 : -1)) % vs->n_rows;
+    if (next < 0)
+      next += vs->n_rows;
+    vs->match_row = vs->rows[next];
+    vs->match_field = 0;
+    vs->match_col = vs->cols[next];
+    vs->have_match = 1;
+    vs->failed = 0;
+    host_vs_code_select(h, vs->match_row, direction > 0 ? "next" : "prev",
+                        source);
+    return;
+  }
+  vs->pending_from_row = vs->origin_valid ? vs->origin_selection : 0;
+  vs->pending_forward = direction > 0;
+  if (vs->in_flight) {
+    host_vs_log(h, direction > 0 ? "next" : "prev", "pending", source);
+    return;
+  }
+  (void)host_vs_code_send(h, direction > 0 ? "next" : "prev", source);
+}
+
+/* ---------- common session lifecycle ---------- */
+
+int host_view_search_begin(Host *h, const char *source) {
+  HostViewSearch *vs;
+  const ServiceViewEntry *e;
+
+  if (!host_vs_can_open(h))
+    return 0;
+  vs = &h->view_search;
+  memset(vs, 0, sizeof(*vs));
+  vs->active = 1;
+  if (host_special_on_active_pane(h) && host_buffers_active(h)) {
+    vs->kind = HOST_VIEW_SEARCH_BUFFERS;
+    vs->origin_selection = h->buflist.selection;
+    vs->origin_scroll = h->buflist.scroll;
+    vs->origin_valid = 1;
+  }
+  else if (host_special_on_active_pane(h) && host_attention_active(h)) {
+    vs->kind = HOST_VIEW_SEARCH_ATTENTION;
+    vs->origin_selection = h->attention.selection;
+    vs->origin_scroll = h->attention.scroll;
+    vs->origin_valid = 1;
+  }
+  else {
+    e = host_focused_entry(h);
+    vs->kind = HOST_VIEW_SEARCH_CODE;
+    snprintf(vs->view_id, sizeof(vs->view_id), "%s", e && e->id ? e->id : "");
+    vs->origin_selection = e ? host_code_row_selected_index(e) : -1;
+    vs->origin_valid = vs->origin_selection >= 0;
+    if (vs->origin_selection < 0)
+      vs->origin_selection = 0;
+    vs->origin_scroll = -1;
+  }
+  host_vs_log(h, "open", "begin", source);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+static void host_vs_clear(Host *h) {
+  HostViewSearch *vs = &h->view_search;
+
+  vs->active = 0;
+  vs->kind = HOST_VIEW_SEARCH_NONE;
+  vs->qlen = 0;
+  vs->query[0] = '\0';
+  vs->have_match = 0;
+  vs->failed = 0;
+  vs->match_row = 0;
+  vs->match_field = 0;
+  vs->match_col = 0;
+  vs->match_count = 0;
+  vs->n_rows = 0;
+  vs->in_flight = 0;
+  vs->request_id = 0;
+  vs->request_id_str[0] = '\0';
+}
+
+void host_view_search_reset(Host *h, const char *source) {
+  if (!h)
+    return;
+  if (h->view_search.in_flight)
+    host_vs_cancel_request(h, source);
+  if (h->view_search.active) {
+    host_vs_log(h, "reset", "invalid_target", source);
+    host_vs_clear(h);
+    h->redraw_needed = 1;
+  }
+}
+
+static void host_vs_accept(Host *h, const char *action, const char *source) {
+  HostViewSearch *vs = &h->view_search;
+
+  if (!vs->active)
+    return;
+  if (vs->in_flight)
+    host_vs_cancel_request(h, source);
+  host_vs_log(h, action ? action : "accept", "keep", source);
+  host_vs_clear(h);
+  h->redraw_needed = 1;
+}
+
+static void host_vs_cancel(Host *h, const char *source) {
+  HostViewSearch *vs = &h->view_search;
+
+  if (!vs->active)
+    return;
+  if (vs->in_flight)
+    host_vs_cancel_request(h, source);
+  if (vs->kind == HOST_VIEW_SEARCH_CODE) {
+    if (vs->origin_valid)
+      host_vs_code_restore_origin(h, "search-cancel", source);
+  }
+  else if (vs->origin_valid) {
+    host_vs_restore_local(h, "search-cancel", source);
+  }
+  host_vs_log(h, "cancel", "restore", source);
+  host_vs_clear(h);
+  h->redraw_needed = 1;
+}
+
+void host_view_search_exit_keep(Host *h, const char *source) {
+  if (!h || !h->view_search.active)
+    return;
+  host_vs_accept(h, "exit_keep", source);
+}
+
+static void host_vs_query_changed(Host *h, const char *source) {
+  HostViewSearch *vs = &h->view_search;
+
+  if (vs->qlen == 0) {
+    if (vs->kind == HOST_VIEW_SEARCH_CODE) {
+      if (vs->in_flight)
+        host_vs_cancel_request(h, source);
+      vs->n_rows = 0;
+      vs->have_match = 0;
+      vs->failed = 0;
+      vs->match_row = 0;
+      vs->match_field = 0;
+      vs->match_col = 0;
+      vs->match_count = 0;
+      if (vs->origin_valid)
+        host_vs_code_restore_origin(h, "search-reset", source);
+      host_vs_log(h, "update", "empty", source);
+      h->redraw_needed = 1;
+    }
+    else
+      (void)host_vs_local_update(h, 0, "update", source);
+    return;
+  }
+  if (vs->kind == HOST_VIEW_SEARCH_CODE) {
+    vs->pending_from_row = vs->origin_valid ? vs->origin_selection : 0;
+    vs->pending_forward = !vs->backward;
+    (void)host_vs_code_send(h, "update", source);
+  }
+  else
+    (void)host_vs_local_update(h, 0, "update", source);
+  h->redraw_needed = 1;
+}
+
+static void host_vs_backspace(Host *h, const char *source) {
+  HostViewSearch *vs = &h->view_search;
+
+  if (vs->qlen == 0)
+    return;
+  vs->qlen--;
+  while (vs->qlen > 0 &&
+         ((unsigned char)vs->query[vs->qlen] & 0xC0) == 0x80)
+    vs->qlen--;
+  vs->query[vs->qlen] = '\0';
+  host_vs_query_changed(h, source);
+}
+
+static void host_vs_delete_word(Host *h, const char *source) {
+  HostViewSearch *vs = &h->view_search;
+
+  while (vs->qlen > 0 && vs->query[vs->qlen - 1] == ' ')
+    vs->qlen--;
+  while (vs->qlen > 0 && vs->query[vs->qlen - 1] != ' ') {
+    vs->qlen--;
+    while (vs->qlen > 0 &&
+           ((unsigned char)vs->query[vs->qlen] & 0xC0) == 0x80)
+      vs->qlen--;
+  }
+  vs->query[vs->qlen] = '\0';
+  host_vs_query_changed(h, source);
+}
+
+int host_view_search_text(Host *h, const char *text) {
+  HostViewSearch *vs = h ? &h->view_search : NULL;
+  size_t i;
+  size_t len;
+
+  if (!h || !vs || !vs->active || !text)
+    return 0;
+  if (!host_view_search_target_valid(h)) {
+    host_view_search_reset(h, "text");
+    return 1;
+  }
+  len = strlen(text);
+  for (i = 0; i < len && vs->qlen < HOST_VIEW_SEARCH_QUERY_CAP; i++) {
+    unsigned char c = (unsigned char)text[i];
+
+    if (c < 0x20 || c == 0x7f)
+      continue;
+    vs->query[vs->qlen++] = text[i];
+  }
+  vs->query[vs->qlen] = '\0';
+  host_vs_query_changed(h, "text");
+  return 1;
+}
+
+int host_view_search_key(Host *h, const char *seq) {
+  HostViewSearch *vs = h ? &h->view_search : NULL;
+
+  if (!h || !vs || !vs->active || !seq || !seq[0])
+    return 0;
+  if (!host_view_search_target_valid(h)) {
+    host_view_search_reset(h, "key");
+    return 0;
+  }
+  if (strcmp(seq, "C-g") == 0 || strcmp(seq, "Escape") == 0 ||
+      strcmp(seq, "Esc") == 0) {
+    host_vs_cancel(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0 ||
+      strcmp(seq, "RET") == 0 || strcmp(seq, "C-m") == 0) {
+    host_vs_accept(h, "accept", "key");
+    return 1;
+  }
+  if (strcmp(seq, "Backspace") == 0 || strcmp(seq, "BS") == 0) {
+    host_vs_backspace(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "C-w") == 0) {
+    host_vs_delete_word(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "C-s") == 0) {
+    vs->backward = 0;
+    if (vs->qlen == 0) {
+      host_vs_log(h, "direction", "forward", "key");
+      return 1;
+    }
+    if (vs->kind == HOST_VIEW_SEARCH_CODE)
+      host_vs_code_move(h, 1, "key");
+    else
+      (void)host_vs_local_update(h, 1, "next", "key");
+    return 1;
+  }
+  if (strcmp(seq, "C-r") == 0) {
+    vs->backward = 1;
+    if (vs->qlen == 0) {
+      host_vs_log(h, "direction", "backward", "key");
+      return 1;
+    }
+    if (vs->kind == HOST_VIEW_SEARCH_CODE)
+      host_vs_code_move(h, -1, "key");
+    else
+      (void)host_vs_local_update(h, -1, "prev", "key");
+    return 1;
+  }
+  if (strcmp(seq, "Space") == 0 || strcmp(seq, "SPC") == 0 ||
+      strcmp(seq, " ") == 0)
+    return host_view_search_text(h, " ");
+  if (!seq[1]) {
+    unsigned char c = (unsigned char)seq[0];
+
+    if (c >= 32 && c < 127) {
+      char buf[2];
+
+      buf[0] = seq[0];
+      buf[1] = '\0';
+      return host_view_search_text(h, buf);
+    }
+  }
+  return 0;
+}
+
+int host_view_search_poll_result(Host *h, ServiceSearchResult *res) {
+  const char *rid = res && res->request_id ? res->request_id : "";
+
+  if (!h || !res)
+    return 0;
+  if (!host_vs_claim_id(h, rid))
+    return 0;
+  if (!h->view_search.active || h->view_search.kind != HOST_VIEW_SEARCH_CODE ||
+      !h->view_search.in_flight || !h->view_search.request_id_str[0] ||
+      strcmp(rid, h->view_search.request_id_str) != 0) {
+    printf("info view_search_result id=%s action=discard reason=stale "
+           "source=poll\n",
+           rid[0] ? rid : "-");
+    fflush(stdout);
+    return 1;
+  }
+  return host_vs_code_apply_result(h, res);
 }

@@ -472,7 +472,7 @@ its 5-second double-press confirmation. Stale container note updated. Coverage:
 
 ## Buffer switch filter ranks exact matches first (2026-12-30)
 
-Typing a filter in `C-x b` Switch to Buffer (and the Buffers list `f`/`/`
+Typing a filter in `C-x b` Switch to Buffer (and the Buffers list `/`
 filter) now ranks case-insensitive exact full name/view/path matches first,
 then name prefix, then name substring, then matches only in other fields,
 preserving MRU order within a tier and keeping the focused/current buffer last.
@@ -1165,3 +1165,15 @@ provider auth via `node m5/preflight.mjs --require-ready` and
 `m5/blockers.md`. Finish pending M1 real-seat/touch/frameless/mixed-DPI/
 clipboard checks. Go 1.27.5 is baked into `docker/opencode/Dockerfile`;
 optionally bake QuickJS for the retained TS backend.
+
+## General in-view `C-s` search in Buffers, Code Overview, and Code buffers (2026-12-31)
+
+`C-s` now opens the shared incremental search bar in Buffers, Code Overview,
+and Code transcript views, moving selection through matching rows with
+`C-s`/`C-r`, `C-g`/`Escape` restore, `Enter` accept, and visible match
+highlighting. Buffers `f` filter alias was removed (`/` only). Buffers/Overview
+search is host-local over visible rows; Code search uses async
+`workspace-search` `lines` plus `code-row` `select`. Coverage:
+`host-wayland/tests/276-view-search.sh` plus updated `095-buffers-modehelp.sh`
+and focused host regressions; details in `DECISIONS.md` and
+`host-wayland/README.md`.

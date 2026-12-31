@@ -1159,6 +1159,47 @@ struct ShmBuffer {
 };
 
 
+/* Window-owned general in-view search (C-s) for host-rendered lists and
+ * Go-backed Code transcripts. One incremental jump-search session at a time;
+ * query text, row text and match previews are window-only and never logged. */
+#define HOST_VIEW_SEARCH_QUERY_CAP 1024
+#define HOST_VIEW_SEARCH_MAX_ROWS 1000
+#define HOST_VIEW_SEARCH_TRACKED_REQUESTS 16
+enum {
+  HOST_VIEW_SEARCH_NONE = 0,
+  HOST_VIEW_SEARCH_BUFFERS,
+  HOST_VIEW_SEARCH_ATTENTION,
+  HOST_VIEW_SEARCH_CODE
+};
+typedef struct {
+  int active;
+  int kind;
+  char query[HOST_VIEW_SEARCH_QUERY_CAP + 1];
+  size_t qlen;
+  int backward;
+  int have_match;
+  int failed;
+  int match_row;
+  int match_field;
+  int match_col;
+  int match_count;
+  int origin_selection;
+  int origin_scroll;
+  int origin_valid;
+  char view_id[96];
+  int in_flight;
+  int request_id;
+  char request_id_str[32];
+  char tracked_ids[HOST_VIEW_SEARCH_TRACKED_REQUESTS][32];
+  int n_tracked;
+  int rows[HOST_VIEW_SEARCH_MAX_ROWS];
+  int cols[HOST_VIEW_SEARCH_MAX_ROWS];
+  int n_rows;
+  int truncated;
+  int pending_from_row;
+  int pending_forward;
+} HostViewSearch;
+
 /* Window-owned workspace-search UI state (read-only against service context:
  * no seq bump, no restore pollution; query/result text is never logged). */
 typedef struct {
@@ -2935,6 +2976,8 @@ struct Host {
   char host_describe_status[384];
   /* Native workspace search UI (window-only; read-only service ops). */
   HostSearch search;
+  /* General in-view C-s jump search (window-only; see host_view_search_*). */
+  HostViewSearch view_search;
   /* Todo 068 symbol query overlays (window-only; read-only service ops). */
   HostWorkspaceSymbol wsym;
   HostReferences refs;
@@ -4590,6 +4633,23 @@ void host_search_move(Host *h, int delta, const char *event);
 void host_search_select_index(Host *h, int index, const char *event);
 int host_search_open_selected(Host *h, const char *source);
 int host_search_active(const Host *h);
+int host_view_search_active(const Host *h);
+int host_view_search_target_valid(const Host *h);
+int host_view_search_key_local(const char *seq);
+int host_view_search_begin(Host *h, const char *source);
+int host_view_search_key(Host *h, const char *seq);
+int host_view_search_text(Host *h, const char *text);
+void host_view_search_exit_keep(Host *h, const char *source);
+void host_view_search_reset(Host *h, const char *source);
+int host_view_search_poll_result(Host *h, ServiceSearchResult *res);
+void host_view_search_log_status(Host *h, const char *source);
+size_t host_view_search_find_ci(const char *query, size_t qlen,
+                                const char *text, size_t len, size_t from,
+                                size_t *end_out);
+void host_view_search_draw_matches(Host *h, ShmBuffer *b, const char *text,
+                                   size_t len, int row_key, int field,
+                                   double x_base, int row_y, int scroll_x,
+                                   int clip_x0, int clip_x1);
 int host_search_key(Host *h, const char *seq);
 int host_search_text(Host *h, const char *text);
 int host_search_page_key(Host *h, const char *seq, const char *source);
