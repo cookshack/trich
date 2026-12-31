@@ -1179,6 +1179,7 @@ typedef struct {
   int backward;
   int have_match;
   int failed;
+  int match_valid;
   int match_row;
   int match_field;
   int match_col;
@@ -4644,7 +4645,7 @@ int host_search_active(const Host *h);
 int host_view_search_active(const Host *h);
 int host_view_search_target_valid(const Host *h);
 int host_view_search_key_local(const char *seq);
-int host_view_search_begin(Host *h, const char *source);
+int host_view_search_begin(Host *h, const char *source, int backward);
 int host_view_search_key(Host *h, const char *seq);
 int host_view_search_text(Host *h, const char *text);
 void host_view_search_exit_keep(Host *h, const char *source);

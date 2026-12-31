@@ -8991,14 +8991,19 @@ reuse, session reuse, failure/no-mutation, token non-leak) plus
 `C-s` in Buffers, Code Overview, and Code transcript views opens the shared
 host search bar at the active pane modeline and performs an incremental
 jump-search over the focused view itself (in addition to the existing editable
-buffer search). Typing a literal, ASCII-case-folded query moves selection to
-the first matching row; `C-s`/`C-r` cycle forward/backward with wrap; `C-g` or
-`Escape` restores the origin selection and scroll; `Enter` accepts and keeps
-the current match; `Backspace` edits the query (returning to the origin when
-empty); `C-w` deletes the last query word; any other key exits keeping the
-current selection and then runs normally. Current matches use the search-bar
-`prompt_border` highlight and other occurrences in visible rows use
-`selection_bg`; query text and row text are never logged.
+buffer search). `C-s` opens forward search and `C-r` opens backward search
+from the origin row (or repeats inside an active search). Typing a literal,
+ASCII-case-folded query moves selection to the first matching row at or after
+(forward) / at or before (backward) the origin; `C-s`/`C-r` cycle matches in
+the chosen direction without wrapping, stopping at the first/last match like
+editable-buffer search (failed/red bar, current selection kept, opposite
+direction recovers from there); `C-g` or `Escape` restores the origin selection
+and scroll; `Enter` accepts and keeps the current match; `Backspace` edits the
+query (returning to the origin when empty); `C-w` deletes the last query word;
+any other key exits keeping the current selection and then runs normally.
+Current matches use the search-bar `prompt_border` highlight and other
+occurrences in visible rows use `selection_bg`; query text and row text are
+never logged.
 
 - **Buffers**: host-local row fields (mode/name/path) respect the active `/`
   filter and only search visible rows; `f` is no longer a Buffers filter key
@@ -9017,7 +9022,8 @@ current selection and then runs normally. Current matches use the search-bar
 Coverage: `host-wayland/tests/276-view-search.sh` (Buffers incremental
 match/cycle/cancel/accept, `f` no longer filtering, `/` filter still working,
 Code Overview attention+session matches, async Code transcript matches,
-C-s/C-r/cancel/accept, no-match restore, rendered prompt-border highlight
-pixels in all three views), plus updated `095-buffers-modehelp.sh` for `/`-only
-filter editing. Window-only host state; service protocol/restore unchanged.
+C-s/C-r/cancel/accept, no-wrap stop at the first/last match, C-r backward-open
+search, no-match restore, rendered prompt-border highlight pixels in all three
+views), plus updated `095-buffers-modehelp.sh` for `/`-only filter editing.
+Window-only host state; service protocol/restore unchanged.
 

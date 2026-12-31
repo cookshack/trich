@@ -2908,16 +2908,36 @@ Short transcripts still float the prompt directly under the content.
   by tracked request id in `host_search_poll`, and applies matches via existing
   `code-row` `select` so service selection/reveal remains authoritative.
   Current match uses `prompt_border`, other visible occurrences `selection_bg`.
-- Semantics: `C-s` opens at the active pane modeline; literal case-folded
-  query; `C-s`/`C-r` cycle with wrap; `C-g`/`Escape` cancel restoring origin
-  selection/scroll; `Enter` accept; `Backspace`/`C-w` edit; other keys exit
-  keeping the current match and run normally. List search matches one row at a
-  time (first matching field/text per row); Code transcript cycles the
+- Semantics: `C-s` opens forward search and `C-r` opens backward search at the
+  active pane modeline; literal case-folded query; `C-s`/`C-r` cycle in the
+  chosen direction **without wrapping** (owner follow-up: stop at the view
+  end like editable-buffer search; failed/red bar, keep the current match,
+  opposite direction recovers from there); `C-g`/`Escape` cancel restoring
+  origin selection/scroll; `Enter` accept; `Backspace`/`C-w` edit; other keys
+  exit keeping the current match and run normally. List search matches one row
+  at a time (first matching field/text per row); Code transcript cycles the
   service-returned match rows. No query/row text in logs or snapshots.
 - Verification: `host-wayland/tests/276-view-search.sh` PASS (Buffers,
-  Code Overview, Code transcript; repeat/cancel/accept/no-match; `f` vs `/`;
-  PPM prompt-border highlight pixels in all three views), updated
-  `095-buffers-modehelp.sh` PASS, focused host subset (`148`, `160`, `181`,
-  `226`, `227`, `230`, `264`, `266`, `269`, `270`, `272`, `275`) PASS.
-  Host-only; service protocol/contracts/restore and editable-buffer isearch
-  unchanged.
+  Code Overview, Code transcript; repeat/cancel/accept/no-match; no-wrap stop
+  at first/last match; C-r backward-open; `f` vs `/`; PPM prompt-border
+  highlight pixels in all three views), updated `095-buffers-modehelp.sh`
+  PASS, focused host subset (`148`, `160`, `181`, `226`, `227`, `230`, `264`,
+  `266`, `269`, `270`, `272`, `275`) PASS. Host-only; service protocol/
+  contracts/restore and editable-buffer isearch unchanged.
+
+## View search C-r backward-open + no-wrap stop (M8-T46 follow-up, 2026-12-31)
+
+- Owner follow-up: `C-r` should work for these views too, and repeat search
+  should stop when it reaches the view end like editable buffers (no wrap).
+- `C-r` now opens backward search from the origin row when view search is
+  inactive (in active search it still repeats backward); `C-s`/`C-r` no longer
+  wrap in Buffers, Code Overview, or Code transcript search. Reaching the
+  first/last match sets the failed/red bar, keeps the selection on that match
+  (with match position retained for the opposite direction to recover), and
+  query changes still search from the origin and restore origin selection on a
+  miss. `view_search_status` adds `direction=forward|backward`.
+- Coverage: extended `host-wayland/tests/276-view-search.sh` (Buffer and Code
+  C-s past end stops at last match without moving selection and recovers via
+  C-r; C-r past start stops at first match; C-r opens backward search and picks
+  the prior match in Buffers and Code; existing three-view/search/highlight
+  assertions still PASS). Host-only.

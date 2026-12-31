@@ -73,9 +73,9 @@ open-file beta.txt 1 1
 open-file gamma.txt 1 1
 open-file delta.txt 1 1
 buffers open
-buffers select alpha.txt
+key Home
 key C-s
-text gamma
+text delta
 view-search status
 buffers status
 key C-g
@@ -135,6 +135,7 @@ view-search wait 3000
 view-search status
 key C-g
 buffers open
+key Home
 key C-s
 text gamma
 view-search status
@@ -143,6 +144,51 @@ key C-s
 text zzzz
 view-search status
 key Escape
+key Home
+key C-s
+text ta.txt
+view-search status
+key C-s
+view-search status
+key C-s
+view-search status
+key C-s
+view-search status
+key C-r
+view-search status
+key C-r
+view-search status
+key Enter
+view-search status
+key End
+key C-r
+text ta.txt
+view-search status
+key Escape
+view-search status
+focus ses_alpha
+code-row select 0
+key C-s
+text parser
+view-search wait 3000
+view-search status
+key C-r
+view-search status
+key C-s
+view-search status
+key C-s
+view-search status
+key C-s
+view-search status
+key C-g
+view-search status
+code-row select 3
+key C-r
+text parser
+view-search wait 3000
+view-search status
+key C-g
+view-search status
 SCRIPT
 
 set +e
@@ -217,9 +263,9 @@ function status(n) {
 }
 function match(n) {
   const l = status(n)
-  const m = l.match(/ active=(\d+) .*have_match=(\d+) failed=(\d+) match_row=(\d+) .*match_col=(\d+) match_count=(\d+) /)
+  const m = l.match(/ active=(\d+) scope=(\S+) query_len=(\d+) direction=(\w+) have_match=(\d+) failed=(\d+) match_row=(\d+) .*match_col=(\d+) match_count=(\d+) /)
   if (!m) fail('bad status ' + l)
-  return { active: +m[1], have: +m[2], failed: +m[3], row: +m[4], col: +m[5], count: +m[6], line: l }
+  return { active: +m[1], scope: m[2], qlen: +m[3], dir: m[4], have: +m[5], failed: +m[6], row: +m[7], col: +m[8], count: +m[9], line: l }
 }
 function selection(n, kind) {
   const list = step(n).sel.filter(l => kind === 'attention'
@@ -233,36 +279,32 @@ function selection(n, kind) {
   return m ? +m[1] : null
 }
 
-// 1-8 setup and Buffers list open/select origin alpha.txt.
-for (let n = 1; n <= 8; n++)
+// 1-6 setup and Buffers list open/Home origin row 0.
+for (let n = 1; n <= 6; n++)
   if (!/response_ok=1 /.test(step(n).line)) fail('step ' + n + ' setup failed: ' + step(n).line)
-if (selection(6, 'buffers') === null) fail('buffers select origin did not log')
+if (selection(6, 'buffers') !== 0) fail('Buffers Home origin expected row 0, got ' + selection(6, 'buffers'))
 
-// 7 C-s opens Buffers search; 8 text gamma jumps to gamma.txt.
-one(step(9).vs, /^info view_search_status active=1 scope=buffers /, 'buffers search still active after query')
+// 7 C-s opens Buffers search; 8 text delta jumps forward from row 0.
 {
   const s = match(9)
-  if (!s.active || !s.have || s.failed || s.count !== 1) fail('buffers gamma match status wrong: ' + s.line)
-  { const mm = s.line.match(/ origin=(\d+) /); if (!mm) fail('missing origin'); }
-}
-// 10 buffers status; 11 C-g cancels restoring origin (step 12 status, 13 status unstaged).
-{
+  if (!s.active || !s.have || s.failed || s.count !== 1) fail('buffers delta match status wrong: ' + s.line)
+  if (s.row <= 0) fail('buffers delta expected a row after Home origin: ' + s.line)
+  if (selection(8, 'buffers') !== s.row) fail('buffers delta selection mismatch')
+  const origin = +s.line.match(/ origin=(\d+) /)[1]
+  if (origin !== 0) fail('Buffers origin expected 0, got ' + origin)
   const cancelled = match(12)
   if (cancelled.active !== 0) fail('C-g did not close buffers search: ' + cancelled.line)
-  {
-    const origin = +status(9).match(/ origin=(\d+) /)[1]
-    if (!new RegExp(' selection=' + origin + ' ').test(status(12)))
-      fail('C-g did not restore Buffers origin selection ' + origin + ': ' + status(12))
-  }
+  if (!/ selection=0 /.test(status(12)))
+    fail('C-g did not restore Buffers origin selection 0: ' + status(12))
   one(step(11).sel, / action=search-cancel /, 'buffers cancel restore log')
 }
-// 14-20: ta.txt matches beta/delta; C-s/C-r cycle; Enter accepts.
+// 14-22: ta.txt matches beta/delta; C-s/C-r move between the two matches.
 {
   const base = match(16)
   if (!base.active || !base.have || base.count !== 2) fail('ta.txt expected 2 Buffers matches: ' + base.line)
   if (selection(15, 'buffers') !== base.row) fail('ta.txt initial selection mismatch')
   const next = match(18)
-  if (next.row === base.row) fail('C-s did not move to next Buffers match: ' + next.line)
+  if (next.row <= base.row) fail('C-s did not move to a later Buffers match: ' + next.line)
   if (selection(17, 'buffers') !== next.row) fail('C-s selection mismatch')
   const prev = match(20)
   if (prev.row !== base.row) fail('C-r did not return to previous Buffers match: ' + prev.line)
@@ -277,11 +319,9 @@ one(step(9).vs, /^info view_search_status active=1 scope=buffers /, 'buffers sea
 }
 
 // 29-44 Code Overview: attention row + live session rows.
-// 31 C-s opens; 32 text Beta moves to session row 2.
 {
   const selBeta = selection(32, 'attention')
   if (selBeta === null) fail('missing overview selection after Beta')
-  // Beta session is combined row 2 (attention index 0, sessions 1 and 2).
   if (selBeta !== 2) fail('overview Beta expected session row 2, got ' + selBeta)
   one(step(34).va, /^info view_search action=cancel scope=attention /, 'C-g overview cancel')
   const restored = selection(34, 'attention')
@@ -312,18 +352,18 @@ one(step(9).vs, /^info view_search_status active=1 scope=buffers /, 'buffers sea
   if (sa.active !== 0) fail('code Enter did not close search')
   if (sa.have !== 0) fail('code accept should clear match state')
 }
-// 62-66: no-match Code search reports failed and restores origin; 67-75:
-// match highlighting is drawn (accent-filled current match vs no-match frame).
+
+// 62-66 no-match Code; 67-76 match highlighting in all three views.
 {
   const noMatch = match(65)
   if (noMatch.active !== 1 || noMatch.have !== 0 || noMatch.failed !== 1)
     fail('code no-match status wrong: ' + noMatch.line)
   one(step(66).va, /^info view_search action=cancel scope=code /, 'code no-match C-g cancel')
-  const bufGamma = match(70)
+  const bufGamma = match(71)
   if (!bufGamma.active || !bufGamma.have || bufGamma.failed) fail('buffers gamma highlight status wrong: ' + bufGamma.line)
-  const bufNo = match(74)
+  const bufNo = match(75)
   if (bufNo.active !== 1 || bufNo.have !== 0 || bufNo.failed !== 1) fail('buffers no-match status wrong: ' + bufNo.line)
-  one(step(75).va, /^info view_search action=cancel scope=buffers /, 'buffers no-match Escape cancel')
+  one(step(76).va, /^info view_search action=cancel scope=buffers /, 'buffers no-match Escape cancel')
   const stepsDir = process.env.D276_STEPS
   function readPPM(file) {
     const b = fs.readFileSync(file)
@@ -339,8 +379,8 @@ one(step(9).vs, /^info view_search_status active=1 scope=buffers /, 'buffers sea
       if (im.d[i] === 38 && im.d[i + 1] === 139 && im.d[i + 2] === 210) n++
     return n
   }
-  const withMatch = accent(stepsDir + '/step-70.ppm')
-  const noMatchPpm = accent(stepsDir + '/step-74.ppm')
+  const withMatch = accent(stepsDir + '/step-71.ppm')
+  const noMatchPpm = accent(stepsDir + '/step-75.ppm')
   if (withMatch <= noMatchPpm + 100)
     fail('matched Buffers search did not draw prompt_border highlight (accent ' + withMatch + ' vs ' + noMatchPpm + ')')
   const codeMatch = accent(stepsDir + '/step-50.ppm')
@@ -351,6 +391,65 @@ one(step(9).vs, /^info view_search_status active=1 scope=buffers /, 'buffers sea
   const ovNo = accent(stepsDir + '/step-29.ppm')
   if (ovMatch <= ovNo + 100)
     fail('matched Code Overview search did not draw prompt_border highlight (accent ' + ovMatch + ' vs ' + ovNo + ')')
+}
+
+// 77-98 Buffers no-wrap stop at view ends + C-r opens backward search.
+{
+  const b0 = match(80)
+  if (!b0.have || b0.failed || b0.count !== 2 || b0.dir !== 'forward')
+    fail('buffers ta.txt forward start wrong: ' + b0.line)
+  if (b0.row <= 0) fail('buffers ta.txt forward should pick a row after Home origin: ' + b0.line)
+  const b1 = match(82)
+  if (!b1.have || b1.failed || b1.row <= b0.row) fail('buffers C-s next wrong: ' + b1.line)
+  const end1 = match(84)
+  if (end1.have !== 0 || end1.failed !== 1 || end1.row !== b1.row || end1.active !== 1)
+    fail('buffers C-s past end did not stop at last match: ' + end1.line)
+  if (selection(83, 'buffers') !== null) fail('C-s past end should not move selection')
+  const end2 = match(86)
+  if (end2.have !== 0 || end2.failed !== 1 || end2.row !== b1.row)
+    fail('buffers repeated C-s at end changed state: ' + end2.line)
+  const back = match(88)
+  if (!back.have || back.failed || back.row !== b0.row) fail('buffers C-r recover wrong: ' + back.line)
+  const front = match(90)
+  if (front.have !== 0 || front.failed !== 1 || front.row !== b0.row || front.active !== 1)
+    fail('buffers C-r past start did not stop at first match: ' + front.line)
+  if (match(92).active !== 0) fail('Enter did not close Buffers no-wrap search')
+  // 93 End (origin last row); 94 C-r opens backward; 95 ta.txt picks last match.
+  const bwd = match(96)
+  if (!bwd.active || !bwd.have || bwd.failed || bwd.dir !== 'backward' ||
+      bwd.row !== b1.row || bwd.count !== 2)
+    fail('C-r backward-open Buffers search wrong: ' + bwd.line)
+  if (selection(95, 'buffers') !== b1.row) fail('C-r backward-open selection expected row ' + b1.row)
+  if (match(98).active !== 0) fail('Escape did not cancel backward Buffers search')
+}
+
+// 99-121 Code transcript no-wrap stop at ends + C-r opens backward search.
+{
+  const c0 = match(104)
+  if (!c0.have || c0.failed || c0.count < 2 || c0.row !== 0)
+    fail('code parser start wrong: ' + c0.line)
+  const crou = match(106)
+  if (crou.active !== 1 || crou.have !== 0 || crou.failed !== 1 || crou.row !== 0)
+    fail('code C-r past start did not stop at first match: ' + crou.line)
+  const crec = match(108)
+  if (!crec.have || crec.failed || crec.row <= 0)
+    fail('code C-s after failed C-r did not recover next match: ' + crec.line)
+  const cnext = match(110)
+  if (!cnext.have || cnext.failed || cnext.row <= crec.row)
+    fail('code C-s to later match wrong: ' + cnext.line)
+  const cend = match(112)
+  if (cend.active !== 1 || cend.have !== 0 || cend.failed !== 1 ||
+      cend.row !== cnext.row)
+    fail('code C-s past end did not stop at last match: ' + cend.line)
+  if (match(114).active !== 0) fail('code C-g did not close no-wrap search')
+  if (!/ selection=0 /.test(status(114))) fail('code C-g restore origin 0 missing: ' + status(114))
+  // 115 select row3; 116 C-r opens backward; 117 parser picks row2.
+  const cbwd = match(119)
+  if (!cbwd.active || !cbwd.have || cbwd.failed || cbwd.dir !== 'backward' ||
+      cbwd.count < 2 || cbwd.row !== 2)
+    fail('C-r backward-open Code search wrong: ' + cbwd.line)
+  if (match(121).active !== 0) fail('code backward C-g did not close search')
+  if (!/ selection=3 /.test(status(121))) fail('code backward C-g restore origin 3 missing: ' + status(121))
 }
 console.log('  view-search buffers/overview/code assertions PASS')
 NODE

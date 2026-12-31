@@ -4722,7 +4722,8 @@ static int host_apply_key_seq_impl_raw(Host *h, const char *seq) {
       return host_cuts_view_key(h, key);
     }
   }
-  if (strcmp(key, "C-s") == 0 && host_view_search_begin(h, "key"))
+  if ((strcmp(key, "C-s") == 0 || strcmp(key, "C-r") == 0) &&
+      host_view_search_begin(h, "key", strcmp(key, "C-r") == 0))
     return 1;
   if (host_special_on_active_pane(h)) {
     if (host_code_new_focused(h)) {

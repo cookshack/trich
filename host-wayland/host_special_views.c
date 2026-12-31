@@ -21411,11 +21411,13 @@ void host_view_search_log_status(Host *h, const char *source) {
   const HostViewSearch *vs = h ? &h->view_search : NULL;
 
   printf("info view_search_status active=%d scope=%s query_len=%zu "
-         "have_match=%d failed=%d match_row=%d match_field=%d match_col=%d "
-         "match_count=%d rows=%d truncated=%d selection=%d origin=%d "
-         "in_flight=%d pending=%d source=%s\n",
+         "direction=%s have_match=%d failed=%d match_row=%d match_field=%d "
+         "match_col=%d match_count=%d rows=%d truncated=%d selection=%d "
+         "origin=%d in_flight=%d pending=%d source=%s\n",
          h && h->view_search.active, host_vs_scope_name(vs ? vs->kind : 0),
-         vs ? vs->qlen : 0, vs ? vs->have_match : 0, vs ? vs->failed : 0,
+         vs ? vs->qlen : 0,
+         vs && vs->backward ? "backward" : "forward",
+         vs ? vs->have_match : 0, vs ? vs->failed : 0,
          vs ? vs->match_row : 0, vs ? vs->match_field : 0,
          vs ? vs->match_col : 0, vs ? vs->match_count : 0,
          vs ? vs->n_rows : 0, vs ? vs->truncated : 0,
@@ -21679,12 +21681,12 @@ static int host_vs_occ_pick_new(const HostVsOcc *occ, int n, int origin,
     for (i = 0; i < n; i++)
       if (occ[i].row >= origin)
         return i;
-    return 0;
+    return -1;
   }
   for (i = n - 1; i >= 0; i--)
     if (occ[i].row <= origin)
       return i;
-  return n - 1;
+  return -1;
 }
 
 static void host_vs_apply_local(Host *h, const HostVsOcc *o, const char *action,
@@ -21732,6 +21734,7 @@ static int host_vs_local_update(Host *h, int advance, const char *action,
   if (vs->qlen == 0) {
     vs->have_match = 0;
     vs->failed = 0;
+    vs->match_valid = 0;
     vs->match_row = 0;
     vs->match_field = 0;
     vs->match_col = 0;
@@ -21746,6 +21749,10 @@ static int host_vs_local_update(Host *h, int advance, const char *action,
   if (n <= 0) {
     vs->have_match = 0;
     vs->failed = 1;
+    vs->match_valid = 0;
+    vs->match_row = 0;
+    vs->match_field = 0;
+    vs->match_col = 0;
     vs->match_count = 0;
     vs->n_rows = 0;
     if (vs->origin_valid)
@@ -21755,33 +21762,61 @@ static int host_vs_local_update(Host *h, int advance, const char *action,
   }
   if (advance == 0) {
     idx = host_vs_occ_pick_new(occ, n, vs->origin_selection, vs->backward);
+    if (idx < 0) {
+      vs->have_match = 0;
+      vs->failed = 1;
+      vs->match_valid = 0;
+      vs->match_count = n;
+      vs->n_rows = 0;
+      if (vs->origin_valid)
+        host_vs_restore_local(h, "search-nomatch", source);
+      host_vs_log(h, action ? action : "update", "no_match", source);
+      return 1;
+    }
   }
   else {
-    int cur = vs->have_match
+    int cur = vs->match_valid
                   ? host_vs_occ_find(occ, n, vs->match_row, vs->match_field,
                                      vs->match_col)
                   : -1;
 
-    if (cur < 0)
+    if (cur < 0) {
       idx = host_vs_occ_pick_new(occ, n, vs->origin_selection, advance < 0);
-    else
-      idx = (cur + advance) % n;
-    if (idx < 0)
-      idx += n;
-    if (idx < 0 || idx >= n)
-      idx = 0;
-  }
-  if (idx < 0) {
-    vs->have_match = 0;
-    vs->failed = 1;
-    host_vs_log(h, action ? action : "update", "no_match", source);
-    return 1;
+      if (idx < 0) {
+        vs->have_match = 0;
+        vs->failed = 1;
+        vs->match_valid = 0;
+        vs->match_count = n;
+        vs->n_rows = 0;
+        if (vs->origin_valid)
+          host_vs_restore_local(h, "search-nomatch", source);
+        host_vs_log(h, action ? action : "update", "no_match", source);
+        return 1;
+      }
+    }
+    else {
+      idx = cur + advance;
+      if (idx < 0 || idx >= n) {
+        /* Editable search does not wrap: stop at this end of the view and
+         * keep the last match selected (failed/red bar), so the opposite
+         * repeat direction can recover from here. */
+        vs->have_match = 0;
+        vs->failed = 1;
+        vs->match_valid = 1;
+        vs->match_count = n;
+        vs->n_rows = 0;
+        host_vs_log(h, action ? action : "update", "end_of_view", source);
+        h->redraw_needed = 1;
+        return 1;
+      }
+    }
   }
   vs->match_row = occ[idx].row;
   vs->match_field = occ[idx].field;
   vs->match_col = occ[idx].col;
   vs->have_match = 1;
   vs->failed = 0;
+  vs->match_valid = 1;
   vs->match_count = n;
   vs->n_rows = 0;
   host_vs_apply_local(h, &occ[idx], action ? action : "search", source);
@@ -21876,6 +21911,7 @@ static int host_vs_code_apply_result(Host *h, ServiceSearchResult *res) {
   if (!res || !res->valid || !res->ok) {
     vs->have_match = 0;
     vs->failed = 1;
+    vs->match_valid = 0;
     vs->match_count = 0;
     vs->n_rows = 0;
     if (vs->origin_valid)
@@ -21897,6 +21933,10 @@ static int host_vs_code_apply_result(Host *h, ServiceSearchResult *res) {
   if (n <= 0) {
     vs->have_match = 0;
     vs->failed = 1;
+    vs->match_valid = 0;
+    vs->match_row = 0;
+    vs->match_field = 0;
+    vs->match_col = 0;
     vs->match_count = 0;
     if (vs->origin_valid)
       host_vs_code_restore_origin(h, "search-nomatch", "poll");
@@ -21914,8 +21954,6 @@ static int host_vs_code_apply_result(Host *h, ServiceSearchResult *res) {
         idx = i;
         break;
       }
-    if (idx < 0)
-      idx = 0;
   }
   else {
     for (i = n - 1; i >= 0; i--)
@@ -21923,14 +21961,26 @@ static int host_vs_code_apply_result(Host *h, ServiceSearchResult *res) {
         idx = i;
         break;
       }
-    if (idx < 0)
-      idx = n - 1;
+  }
+  if (idx < 0) {
+    /* No match at or after/before the origin row in the requested direction:
+     * like editable search, do not wrap; keep origin and show failed. */
+    vs->have_match = 0;
+    vs->failed = 1;
+    vs->match_valid = 0;
+    vs->match_count = n;
+    if (vs->origin_valid)
+      host_vs_code_restore_origin(h, "search-nomatch", "poll");
+    host_vs_log(h, "update", "no_match", "poll");
+    h->redraw_needed = 1;
+    return 1;
   }
   vs->match_row = vs->rows[idx];
   vs->match_field = 0;
   vs->match_col = vs->cols[idx];
   vs->have_match = 1;
   vs->failed = 0;
+  vs->match_valid = 1;
   vs->match_count = n;
   printf("info view_search_result id=%s ok=1 scope=code matches=%d "
          "shown=%d truncated=%d status=%s source=poll\n",
@@ -21951,7 +22001,7 @@ static void host_vs_code_move(Host *h, int direction, const char *source) {
     host_vs_log(h, direction > 0 ? "next" : "prev", "empty", source);
     return;
   }
-  if (vs->n_rows > 0 && vs->have_match) {
+  if (vs->n_rows > 0 && vs->match_valid) {
     for (i = 0; i < vs->n_rows; i++)
       if (vs->rows[i] == vs->match_row) {
         idx = i;
@@ -21959,14 +22009,60 @@ static void host_vs_code_move(Host *h, int direction, const char *source) {
       }
     if (idx < 0)
       idx = 0;
-    next = (idx + (direction > 0 ? 1 : -1)) % vs->n_rows;
-    if (next < 0)
-      next += vs->n_rows;
+    next = idx + (direction > 0 ? 1 : -1);
+    if (next < 0 || next >= vs->n_rows) {
+      /* No wrap: stop at the end of the transcript and keep the last match
+       * selected (failed/red bar) so the opposite repeat can recover. */
+      vs->have_match = 0;
+      vs->failed = 1;
+      vs->match_valid = 1;
+      host_vs_log(h, direction > 0 ? "next" : "prev", "end_of_view", source);
+      h->redraw_needed = 1;
+      return;
+    }
     vs->match_row = vs->rows[next];
     vs->match_field = 0;
     vs->match_col = vs->cols[next];
     vs->have_match = 1;
     vs->failed = 0;
+    vs->match_valid = 1;
+    host_vs_code_select(h, vs->match_row, direction > 0 ? "next" : "prev",
+                        source);
+    return;
+  }
+  if (vs->n_rows > 0 && !vs->match_valid) {
+    int from = vs->origin_valid ? vs->origin_selection : 0;
+
+    if (from < 0)
+      from = 0;
+    if (direction > 0) {
+      for (i = 0; i < vs->n_rows; i++)
+        if (vs->rows[i] >= from) {
+          idx = i;
+          break;
+        }
+    }
+    else {
+      for (i = vs->n_rows - 1; i >= 0; i--)
+        if (vs->rows[i] <= from) {
+          idx = i;
+          break;
+        }
+    }
+    if (idx < 0) {
+      vs->have_match = 0;
+      vs->failed = 1;
+      vs->match_valid = 0;
+      host_vs_log(h, direction > 0 ? "next" : "prev", "no_match", source);
+      h->redraw_needed = 1;
+      return;
+    }
+    vs->match_row = vs->rows[idx];
+    vs->match_field = 0;
+    vs->match_col = vs->cols[idx];
+    vs->have_match = 1;
+    vs->failed = 0;
+    vs->match_valid = 1;
     host_vs_code_select(h, vs->match_row, direction > 0 ? "next" : "prev",
                         source);
     return;
@@ -21982,7 +22078,7 @@ static void host_vs_code_move(Host *h, int direction, const char *source) {
 
 /* ---------- common session lifecycle ---------- */
 
-int host_view_search_begin(Host *h, const char *source) {
+int host_view_search_begin(Host *h, const char *source, int backward) {
   HostViewSearch *vs;
   const ServiceViewEntry *e;
 
@@ -21991,6 +22087,7 @@ int host_view_search_begin(Host *h, const char *source) {
   vs = &h->view_search;
   memset(vs, 0, sizeof(*vs));
   vs->active = 1;
+  vs->backward = backward ? 1 : 0;
   if (host_special_on_active_pane(h) && host_buffers_active(h)) {
     vs->kind = HOST_VIEW_SEARCH_BUFFERS;
     vs->origin_selection = h->buflist.selection;
@@ -22027,6 +22124,7 @@ static void host_vs_clear(Host *h) {
   vs->query[0] = '\0';
   vs->have_match = 0;
   vs->failed = 0;
+  vs->match_valid = 0;
   vs->match_row = 0;
   vs->match_field = 0;
   vs->match_col = 0;
@@ -22096,6 +22194,7 @@ static void host_vs_query_changed(Host *h, const char *source) {
       vs->n_rows = 0;
       vs->have_match = 0;
       vs->failed = 0;
+      vs->match_valid = 0;
       vs->match_row = 0;
       vs->match_field = 0;
       vs->match_col = 0;
