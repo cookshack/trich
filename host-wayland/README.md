@@ -9000,7 +9000,7 @@ reuse, session reuse, failure/no-mutation, token non-leak) plus
 
 ## General in-view `C-s` jump search (2026-12-31)
 
-`C-s` in Buffers, Code Overview, and Code transcript views opens the shared
+`C-s` in Buffers, Code Overview, Key Bindings, and Code transcript views opens the shared
 host search bar at the active pane modeline and performs an incremental
 jump-search over the focused view itself (in addition to the existing editable
 buffer search). `C-s` opens forward search and `C-r` opens backward search
@@ -9023,6 +9023,12 @@ never logged.
 - **Code Overview**: matches attention item rows (icon/title/message) and live
   session titles; selecting a match moves the overview selection and reveals
   it.
+- **Key Bindings** (`C-h B` / describe bindings): searches the scrollable
+  binding body rows (KEY/COMMAND/DESCRIPTION and Mode/Global section rows,
+  excluding the pinned metadata rows), jumps the view scroll to the matched
+  row, highlights occurrences, restores the origin scroll on `C-g`/`Escape`,
+  supports `C-r` backward-open search, and stops at the first/last match
+  without wrapping.
 - **Code transcripts**: the host sends an async `workspace-search` `lines`
   request for the focused Code view (literal, case-insensitive), routes the
   result back to the view-search state by request id, and applies the matched

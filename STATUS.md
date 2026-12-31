@@ -1211,11 +1211,12 @@ optionally bake QuickJS for the retained TS backend.
 ## General in-view `C-s` search in Buffers, Code Overview, and Code buffers (2026-12-31)
 
 `C-s`/`C-r` open forward/backward incremental search in Buffers, Code Overview,
-and Code transcript views, moving selection through matching rows without
+Key Bindings, and Code transcript views, moving selection through matching rows without
 wrapping (stops at the first/last match like editable buffers), with
 `C-g`/`Escape` restore, `Enter` accept, and visible match highlighting. Buffers
 `f` filter alias was removed (`/` only). Buffers/Overview search is host-local
 over visible rows; Code search uses async `workspace-search` `lines` plus
-`code-row` `select`. Coverage: `host-wayland/tests/276-view-search.sh` plus
-updated `095-buffers-modehelp.sh` and focused host regressions; details in
-`DECISIONS.md` and `host-wayland/README.md`.
+`code-row` `select`. Key Bindings searches its scrollable binding body rows and
+jumps scroll to matches. Coverage: `host-wayland/tests/276-view-search.sh`,
+new `278-keybindings-search.sh`, updated `095-buffers-modehelp.sh` and focused
+host regressions; details in `DECISIONS.md` and `host-wayland/README.md`.

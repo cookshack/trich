@@ -2973,6 +2973,26 @@ Short transcripts still float the prompt directly under the content.
   `266`, `269`, `270`, `272`, `275`) PASS. Host-only; service protocol/
   contracts/restore and editable-buffer isearch unchanged.
 
+## Key Bindings buffer in-view search (M8-T48, 2026-12-31)
+
+- Owner follow-up: `C-s`/`C-r` jump search should also work in the Key
+  Bindings buffer (`C-h B` / `describe bindings`).
+- Added `HOST_VIEW_SEARCH_DESCRIBE_BINDINGS` (`scope=keybindings`) to the
+  existing `HostViewSearch` session and shared search bar: matches binding body
+  rows (`KEY`/`COMMAND`/`DESCRIPTION` and Mode/Global section rows; pinned
+  metadata rows excluded), reveals the matched row by scrolling the
+  Code Overview-style body (`HOST_DB_PINNED_ROWS` stay pinned), highlights all
+  visible occurrences with the same `prompt_border`/`selection_bg` styling,
+  restores origin scroll on cancel, supports `C-r` backward-open search, and
+  keeps the no-wrap stop-at-end/beginning behavior (failed bar, opposite
+  direction recovers). No selection mutation beyond scroll; logs remain
+  query/row-text free (`view_search` logs query_len only).
+- Coverage: new `host-wayland/tests/278-keybindings-search.sh` (open Key
+  Bindings, C-s match/scroll/highlight, C-g restore origin scroll, no-wrap end
+  stop + C-r recover, End-origin C-r backward-open, Escape restore, no-match
+  failed, PPM prompt-border highlight pixels, query non-leak); existing
+  `276-view-search.sh`/`095`/`218`/`230` unaffected and PASS.
+
 ## View search C-r backward-open + no-wrap stop (M8-T46 follow-up, 2026-12-31)
 
 - Owner follow-up: `C-r` should work for these views too, and repeat search

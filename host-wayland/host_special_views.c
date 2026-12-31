@@ -19019,6 +19019,11 @@ static void host_describe_bindings_draw_lines(
         x1 - 2 * s > x0 + 2 * s)
       buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, clip_bottom,
                      pal->status_bg);
+    if (idx >= HOST_DB_PINNED_ROWS && h->view_search.active &&
+        h->view_search.kind == HOST_VIEW_SEARCH_DESCRIBE_BINDINGS)
+      host_view_search_draw_matches(h, b, lines[idx], strlen(lines[idx]), idx,
+                                    0, (double)(x0 + 4 * s), row_y, 0, x0,
+                                    x1);
     if (kind == HOST_DB_LINE_BUFFER &&
         strncmp(lines[idx], "Buffer: ", 8) == 0) {
       const char *name = lines[idx] + 8;
@@ -21360,6 +21365,8 @@ static const char *host_vs_scope_name(int kind) {
     return "buffers";
   case HOST_VIEW_SEARCH_ATTENTION:
     return "attention";
+  case HOST_VIEW_SEARCH_DESCRIBE_BINDINGS:
+    return "keybindings";
   case HOST_VIEW_SEARCH_CODE:
     return "code";
   default:
@@ -21378,6 +21385,9 @@ static int host_vs_current_selection(const Host *h) {
   if (vs->kind == HOST_VIEW_SEARCH_ATTENTION ||
       (vs->kind == HOST_VIEW_SEARCH_NONE && host_attention_active(h)))
     return h->attention.selection;
+  if (vs->kind == HOST_VIEW_SEARCH_DESCRIBE_BINDINGS ||
+      (vs->kind == HOST_VIEW_SEARCH_NONE && host_describe_bindings_active(h)))
+    return HOST_DB_PINNED_ROWS + h->dbind.scroll;
   if (vs->kind == HOST_VIEW_SEARCH_CODE ||
       (vs->kind == HOST_VIEW_SEARCH_NONE && !host_special_on_active_pane(h))) {
     const ServiceViewEntry *e = host_focused_entry(h);
@@ -21442,6 +21452,8 @@ int host_view_search_target_valid(const Host *h) {
     return host_buffers_active(h) && !h->buflist.filter_edit;
   case HOST_VIEW_SEARCH_ATTENTION:
     return host_attention_active(h);
+  case HOST_VIEW_SEARCH_DESCRIBE_BINDINGS:
+    return host_describe_bindings_active(h);
   case HOST_VIEW_SEARCH_CODE: {
     const ServiceViewEntry *e;
 
@@ -21465,6 +21477,8 @@ static int host_vs_can_open(const Host *h) {
     if (host_buffers_active(h))
       return !h->buflist.filter_edit;
     if (host_attention_active(h))
+      return 1;
+    if (host_describe_bindings_active(h))
       return 1;
     return 0;
   }
@@ -21651,11 +21665,42 @@ static int host_vs_collect_attention(Host *h, HostVsOcc *occ, int cap) {
   return n;
 }
 
+static int host_vs_collect_keybindings(Host *h, HostVsOcc *occ, int cap) {
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  int n;
+  int count = 0;
+  int i;
+
+  if (!h || !host_describe_bindings_active(h))
+    return 0;
+  n = host_describe_bindings_build_lines_ex(h, lines, NULL,
+                                            HOST_DESCRIBE_MAX_LINES);
+  for (i = HOST_DB_PINNED_ROWS; i < n && count < cap; i++) {
+    size_t len = strlen(lines[i]);
+    size_t end = 0;
+    size_t at;
+
+    if (len == 0)
+      continue;
+    at = host_view_search_find_ci(h->view_search.query,
+                                  h->view_search.qlen, lines[i], len, 0, &end);
+    if (at == SIZE_MAX || end <= at)
+      continue;
+    occ[count].row = i;
+    occ[count].field = 0;
+    occ[count].col = (int)at;
+    count++;
+  }
+  return count;
+}
+
 static int host_vs_collect_local(Host *h, HostVsOcc *occ, int cap) {
   if (h->view_search.kind == HOST_VIEW_SEARCH_BUFFERS)
     return host_vs_collect_buffers(h, occ, cap);
   if (h->view_search.kind == HOST_VIEW_SEARCH_ATTENTION)
     return host_vs_collect_attention(h, occ, cap);
+  if (h->view_search.kind == HOST_VIEW_SEARCH_DESCRIBE_BINDINGS)
+    return host_vs_collect_keybindings(h, occ, cap);
   return 0;
 }
 
@@ -21695,13 +21740,51 @@ static void host_vs_apply_local(Host *h, const HostVsOcc *o, const char *action,
     (void)host_buffers_select_index(h, o->row, action, source);
   else if (h->view_search.kind == HOST_VIEW_SEARCH_ATTENTION)
     host_attention_select_index(h, o->row, action, source);
+  else if (h->view_search.kind == HOST_VIEW_SEARCH_DESCRIBE_BINDINGS) {
+    int n = 0;
+    int rows = 0;
+    int scroll;
+    int target;
+    int body_rows;
+    int max_scroll;
+
+    host_describe_bindings_clamp(h, &n, NULL, &rows);
+    body_rows = rows > HOST_DB_PINNED_ROWS ? rows - HOST_DB_PINNED_ROWS : 1;
+    max_scroll = host_describe_bindings_max_scroll(n, rows);
+    scroll = h->dbind.scroll;
+    target = o->row - HOST_DB_PINNED_ROWS;
+    if (target >= 0) {
+      if (target < scroll)
+        scroll = target;
+      else if (target >= scroll + body_rows)
+        scroll = target - body_rows + 1;
+    }
+    if (scroll < 0)
+      scroll = 0;
+    if (scroll > max_scroll)
+      scroll = max_scroll;
+    if (scroll != h->dbind.scroll)
+      (void)host_describe_bindings_scroll_by(h, scroll - h->dbind.scroll,
+                                            source ? source : action);
+    h->redraw_needed = 1;
+  }
 }
 
 static void host_vs_restore_local(Host *h, const char *action,
                                   const char *source) {
   HostViewSearch *vs = &h->view_search;
 
-  if (vs->kind == HOST_VIEW_SEARCH_BUFFERS) {
+  if (vs->kind == HOST_VIEW_SEARCH_DESCRIBE_BINDINGS) {
+    int n = 0;
+    int scroll = 0;
+
+    host_describe_bindings_clamp(h, &n, &scroll, NULL);
+    if (vs->origin_scroll >= 0 && vs->origin_scroll != h->dbind.scroll)
+      (void)host_describe_bindings_scroll_by(h,
+                                             vs->origin_scroll - h->dbind.scroll,
+                                             source ? source : action);
+  }
+  else if (vs->kind == HOST_VIEW_SEARCH_BUFFERS) {
     HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
     int count;
     int total = 0;
@@ -22098,6 +22181,17 @@ int host_view_search_begin(Host *h, const char *source, int backward) {
     vs->kind = HOST_VIEW_SEARCH_ATTENTION;
     vs->origin_selection = h->attention.selection;
     vs->origin_scroll = h->attention.scroll;
+    vs->origin_valid = 1;
+  }
+  else if (host_special_on_active_pane(h) &&
+           host_describe_bindings_active(h)) {
+    int n = 0;
+    int scroll = 0;
+
+    host_describe_bindings_clamp(h, &n, &scroll, NULL);
+    vs->kind = HOST_VIEW_SEARCH_DESCRIBE_BINDINGS;
+    vs->origin_selection = HOST_DB_PINNED_ROWS + h->dbind.scroll;
+    vs->origin_scroll = h->dbind.scroll;
     vs->origin_valid = 1;
   }
   else {
