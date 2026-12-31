@@ -1,11 +1,12 @@
-# Trich (next)
+# Trich
 
-A native replacement experiment for Trich, driven by agents and steered through
+A native replacement for Electron Bred, driven by agents and steered through
 scenarios, metrics, and a ledger rather than source review.
 
-This directory is independent of the earlier Rust prototype in `native/` and does
-not change the Electron Bred in the rest of the repo. Electron Bred remains the
-daily driver and the behaviour oracle until a native slice passes dogfooding.
+This is the standalone Trich repository, split from the drained `native-next/`
+tree of Electron Bred (see `MIGRATION.md`). It does not contain or modify
+Electron Bred; the external Electron Bred checkout remains the daily driver and
+behaviour oracle until native Trich passes dogfooding.
 
 Start here:
 
