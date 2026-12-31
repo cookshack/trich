@@ -4460,7 +4460,7 @@ void host_mode_info_for_entry_ctx(const Host *h,
       return;
     case HOST_SPECIAL_VIEW_ATTENTION:
       host_mode_set(mi, "attention", "attention", "Code Overview", "",
-                    "code-overview", HOST_MODE_ICON_BADGE, "CO");
+                    "code-overview", HOST_MODE_ICON_CODE_OVERVIEW, "");
       return;
     default:
       break;
@@ -7558,6 +7558,8 @@ static const char *host_mode_icon_kind_name(int kind) {
     return "dir";
   case HOST_MODE_ICON_ROBOT:
     return "robot";
+  case HOST_MODE_ICON_CODE_OVERVIEW:
+    return "code-overview";
   case HOST_MODE_ICON_SHELL:
     return "shell";
   case HOST_MODE_ICON_BADGE:
@@ -7677,7 +7679,6 @@ FT_ULong host_icon_font_codepoint(const char *icon_name) {
     { "letter-x", 0xf76bUL },   /* filetype-xml */
     { "letter-m", 0xf3ffUL },   /* hammer */
     { "css", 0xf742UL },        /* filetype-css */
-    { "code-overview", 0xf2c7UL }, /* code-square */
   };
   size_t i;
 
@@ -7794,6 +7795,67 @@ void host_draw_mode_icon(Host *h, ShmBuffer *b, int kind,
                    clip_y0, clip_x1, clip_y1);
     host_icon_fill(b, ex2, eye_y, ex2 + eye, eye_y + eye, color, clip_x0,
                    clip_y0, clip_x1, clip_y1);
+    return;
+  }
+  if (kind == HOST_MODE_ICON_CODE_OVERVIEW) {
+    int u = scale > 0 ? scale : 1;
+    int head_y = y0 + (size * 30) / 100;
+    int head_bot = y1 - (size * 10) / 100;
+    int fx0 = x0 + (size * 10) / 100;
+    int fx1 = x1 - (size * 10) / 100;
+    int ix0 = fx0 + u;
+    int ix1 = fx1 - u;
+    int iy0 = head_y + u;
+    int iy1 = head_bot - u;
+    int chev_w = 3 * u;
+    int chev_h = 5 * u;
+    int gap = 2 * u;
+    int total = 2 * chev_w + gap;
+
+    /* Code buffer robot head/antenna family; eyes are code brackets. */
+    host_icon_fill(b, x0 + size / 2 - u / 2, y0 + size / 10,
+                   x0 + size / 2 + (u + 1) / 2, head_y, color, clip_x0,
+                   clip_y0, clip_x1, clip_y1);
+    host_icon_fill(b, x0 + size / 2 - u, y0 + size / 10,
+                   x0 + size / 2 + u, y0 + size / 10 + u, color, clip_x0,
+                   clip_y0, clip_x1, clip_y1);
+    host_icon_fill(b, fx0, head_y, fx1, head_y + u, color, clip_x0, clip_y0,
+                   clip_x1, clip_y1);
+    host_icon_fill(b, fx0, head_bot - u, fx1, head_bot, color, clip_x0,
+                   clip_y0, clip_x1, clip_y1);
+    host_icon_fill(b, fx0, head_y, fx0 + u, head_bot, color, clip_x0,
+                   clip_y0, clip_x1, clip_y1);
+    host_icon_fill(b, fx1 - u, head_y, fx1, head_bot, color, clip_x0,
+                   clip_y0, clip_x1, clip_y1);
+    if (ix1 - ix0 >= total && iy1 - iy0 >= chev_h) {
+      int left_x = ix0 + (ix1 - ix0 - total) / 2;
+      int right_x = left_x + chev_w + gap;
+      int eye_y = iy0 + (iy1 - iy0 - chev_h) / 2;
+      int r;
+
+      for (r = 0; r < 5; r++) {
+        int off = (r < 2 ? 2 - r : (r > 2 ? r - 2 : 0)) * u;
+        int y_r = eye_y + r * u;
+
+        host_icon_fill(b, left_x + off, y_r, left_x + off + u, y_r + u,
+                       color, clip_x0, clip_y0, clip_x1, clip_y1);
+        host_icon_fill(b, right_x + (2 * u - off), y_r,
+                       right_x + (2 * u - off) + u, y_r + u, color, clip_x0,
+                       clip_y0, clip_x1, clip_y1);
+      }
+    } else {
+      int eye = u;
+      int ey = iy0 + (iy1 - iy0 - eye) / 2;
+      int ex1 = ix0 + ((ix1 - ix0) * 20) / 100;
+      int ex2 = ix1 - eye - ((ix1 - ix0) * 20) / 100;
+
+      if (ey < iy0)
+        ey = iy0;
+      host_icon_fill(b, ex1, ey, ex1 + eye, ey + eye, color, clip_x0,
+                     clip_y0, clip_x1, clip_y1);
+      host_icon_fill(b, ex2, ey, ex2 + eye, ey + eye, color, clip_x0,
+                     clip_y0, clip_x1, clip_y1);
+    }
     return;
   }
   if (kind == HOST_MODE_ICON_SHELL) {

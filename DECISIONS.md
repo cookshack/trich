@@ -21,6 +21,22 @@ changes need an entry here before implementation lands.
 
 ## Top-bar attention icon is a plain yell-coloured dot (2026-12-31)
 
+## Code Overview icon is a code-eyed robot variation (2026-12-31)
+
+Owner asked to emphasize code and make the Code Overview icon a variation of
+the other Code buffer icons. The `code-overview` mode icon is now a procedural
+robot variation matching the Code/New Code robot family (antenna, head outline)
+whose eyes are `< >` code brackets; it is always drawn as bounded vector
+geometry (not the icon font) so the code emphasis is deterministic and
+distinct from the plain Code robot. `HOST_MODE_ICON_CODE_OVERVIEW` logs
+`icon=code-overview icon_kind=code-overview`; modeline, Describe buffer, and
+Buffers row share it through the same mode metadata. The top-bar
+pending-attention dot is unchanged; host-window only, no service/protocol/
+restore/canonical changes.
+- Coverage: `host-wayland/tests/267-code-overview-modeline-dir.sh` (modeline/
+  Describe/Buffers metadata), related `062`/`095`/`102`/`261`/`264`/`271`, and
+  `host-unit-tests` 4276/0 PASS.
+
 ## Code Overview icon matches its name (2026-12-31)
 
 Owner asked to change the Code Overview icon to match its name better. The
