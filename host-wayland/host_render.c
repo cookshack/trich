@@ -17982,13 +17982,13 @@ static void draw_prompt_panel_for_pane(Host *h, ShmBuffer *b,
     buf_fill_color(b, g.x0, g.y1 - s, g.x1, g.y1, pal->prompt_border);
   snprintf(key, sizeof(key),
            "%s|%s|%s|%d,%d,%d,%d|h=%d|i=%d|u=%d|shift=%d|inset=%d|cur=%zu|col=%d|"
-           "scroll=%d|line=%d|iscroll=%d|wrap=%d|uc=%d,%d,%d,%d,%d|%s|%s",
+           "scroll=%d|line=%d|iscroll=%d|wrap=%d|uc=%d,%d,%d,%d,%d|%s|%s|f=%d",
            g.kind, host_theme_name(h), g.pane, g.x0, g.y0, g.x1 - g.x0,
            g.y1 - g.y0, g.header_rows, g.input_rows, g.under_rows,
            g.content_shift, g.inset_rows, cursor, g.cursor_col, g.scroll_col,
            g.input_line, g.input_scroll_line, g.input_wrap_rows,
            g.under_kind, g.under_count, g.under_top, g.under_selected,
-           g.under_visible, g.title, g.icon_name);
+           g.under_visible, g.title, g.icon_name, host_prompt_focused(h));
   if (strcmp(key, h->host_prompt_panel_log_key) != 0) {
     snprintf(h->host_prompt_panel_log_key,
              sizeof(h->host_prompt_panel_log_key), "%s", key);

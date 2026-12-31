@@ -192,11 +192,13 @@ function none(list, re, desc) {
 }
 one(step(3).prompts, /kind=code-prompt .*text="keep-file-switch" event=edit$/, 'file switch prompt edit')
 if (!/active_kind=editable active_title="a\.txt"/.test(step(4).line)) fail('open-file switched to a.txt')
-one(step(4).parks, /kind=code-prompt owner=view-1 .*cursor=16 len=16 reason=focus_switch/, 'open-file focus parks prompt')
+// Focus moving to a file buffer leaves the Code prompt attached to its owner
+// view instead of parking/hiding it; returning needs no restore/reopen.
+none(step(4).parks, /kind=code-prompt /, 'open-file focus did not park prompt')
 none(step(4).prompts, /event=cancel/, 'open-file focus did not cancel prompt')
 if (!/active_title="Code: Row actions"/.test(step(6).line)) fail('history back returned to Code')
-one(step(6).restores, /kind=code-prompt owner=view-1 session=ses_main cursor=16 len=16 reason=focus source=parked/, 'history back restores prompt')
-none(step(6).prompts, /event=cancel/, 'history back did not cancel prompt')
+none(step(6).restores, /source=parked/, 'history back did not restore a parked prompt')
+none(step(6).prompts, /event=(open|cancel)$/, 'history back did not reopen/cancel prompt')
 one(step(7).panels, /kind=code-prompt .*cursor=17 /, 'open-file return shows prompt panel')
 one(step(7).prompts, /kind=code-prompt .*text="keep-file-switch!" event=edit$/, 'typing continued after file return')
 console.log('  open-file return assertions PASS')
@@ -242,9 +244,17 @@ function one(list, re, desc) {
   if (!list.some(l => re.test(l)))
     fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-6)))
 }
+function none(list, re, desc) {
+  if (list.some(l => re.test(l)))
+    fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
+}
 one(step(2).prompts, /kind=code-prompt target=ses_main .*event=open$/, 'main prompt open')
 one(step(3).prompts, /kind=code-prompt .*text="alpha" event=edit$/, 'main prompt edit')
-one(step(4).parks, /kind=code-prompt owner=view-1 session=ses_main cursor=5 len=5 reason=focus_switch/, 'focusing sub parked main prompt')
+// Focusing the other Code buffer leaves the main prompt attached to its
+// owner (it is simply not visible in this single pane); opening the sub
+// prompt parks it underneath and restores it on return.
+none(step(4).parks, /kind=code-prompt /, 'focusing sub did not park main prompt')
+one(step(5).parks, /kind=code-prompt owner=view-1 session=ses_main cursor=5 len=5 reason=(open_prompt|open_other)/, 'sub prompt open parked main prompt')
 one(step(5).prompts, /kind=code-prompt target=ses_sub .*event=open$/, 'sub prompt open')
 one(step(6).prompts, /kind=code-prompt .*text="beta" event=edit$/, 'sub prompt edit')
 one(step(7).parks, /kind=code-prompt owner=view-2 session=ses_sub cursor=4 len=4 reason=focus_switch/, 'focusing main parked sub prompt')

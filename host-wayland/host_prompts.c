@@ -6104,12 +6104,16 @@ void host_prompt_owner_sync(Host *h) {
       strcmp(h->host_prompt_owner, focused) != 0) {
     int has_target = host_prompt_parked_find_index(h, focused) >= 0;
 
-    if (host_prompt_is_code_input_kind(h->host_prompt_kind)) {
-      (void)host_prompt_park(h, focused_builtin ? "builtin_switch"
-                                                : "focus_switch");
-    }
-    else if (has_target) {
-      host_prompt_clear(h, "cancel");
+    /* A Code prompt/steer belongs to its owner view: focusing another pane
+     * must not tear it down or hide it from a still-visible owner pane. Only
+     * swap the single live prompt slot when the newly focused view already
+     * owns a parked prompt that needs to become active. */
+    if (has_target) {
+      if (host_prompt_is_code_input_kind(h->host_prompt_kind))
+        (void)host_prompt_park(h, focused_builtin ? "builtin_switch"
+                                                  : "focus_switch");
+      else
+        host_prompt_clear(h, "cancel");
     }
   }
   if (!h->host_prompt_active &&
@@ -12396,9 +12400,30 @@ static void host_code_new_load_view(Host *h, const ServiceViewEntry *e,
   fflush(stdout);
 }
 
+static void host_code_new_forget_view(Host *h) {
+  if (!h || !h->code_new_editing)
+    return;
+  h->code_new_editing = 0;
+  h->code_new_view[0] = '\0';
+  h->code_new_mounts_loaded = 0;
+  h->code_new_agent[0] = '\0';
+  h->code_new_provider[0] = '\0';
+  h->code_new_model[0] = '\0';
+  h->code_new_variant[0] = '\0';
+  h->code_new_thinking_mode = 0;
+  h->host_prompt_kind[0] = '\0';
+  h->host_prompt_text[0] = '\0';
+  h->host_prompt_cursor = 0;
+  h->host_prompt_placeholder[0] = '\0';
+  h->host_prompt_history_index = -1;
+  host_prompt_mounts_reset(h);
+  host_prompt_cleanup(h);
+}
+
 void host_code_new_sync_ui(Host *h) {
   const ServiceView *v;
   const ServiceViewEntry *fe;
+  const ServiceViewEntry *owner;
   int is_code_new = 0;
 
   if (!h || !h->svc)
@@ -12415,6 +12440,12 @@ void host_code_new_sync_ui(Host *h) {
       h->code_new_editing = 0;
     return;
   }
+  if (h->code_new_editing && h->code_new_view[0]) {
+    owner = v ? service_view_find_entry(v, h->code_new_view) : NULL;
+    if (!owner || !host_entry_is_code_new(owner)) {
+      host_code_new_forget_view(h);
+    }
+  }
   if (is_code_new) {
     const char *id = fe && fe->id ? fe->id : "";
 
@@ -12429,23 +12460,10 @@ void host_code_new_sync_ui(Host *h) {
         host_code_new_load_view(h, fe, 1);
     }
   }
-  else if (h->code_new_editing) {
-    h->code_new_editing = 0;
-    h->code_new_view[0] = '\0';
-    h->code_new_mounts_loaded = 0;
-    h->code_new_agent[0] = '\0';
-    h->code_new_provider[0] = '\0';
-    h->code_new_model[0] = '\0';
-    h->code_new_variant[0] = '\0';
-    h->code_new_thinking_mode = 0;
-    h->host_prompt_kind[0] = '\0';
-    h->host_prompt_text[0] = '\0';
-    h->host_prompt_cursor = 0;
-    h->host_prompt_placeholder[0] = '\0';
-    h->host_prompt_history_index = -1;
-    host_prompt_mounts_reset(h);
-    host_prompt_cleanup(h);
-  }
+  /* Focus moving to another pane or buffer does not unload a live code-new
+   * draft: the pane showing its view keeps rendering the prompt in place,
+   * and returning focus resumes the same text/cursor without a reload. The
+   * state is forgotten only when its owner view closes (above). */
 }
 
 static void host_code_new_set_open_state(Host *h, const char *view_id,
@@ -13292,11 +13310,11 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
     char panel_key[512];
 
     snprintf(panel_key, sizeof(panel_key),
-             "code-new|%.240s|%zu|%d|%d|%d|%d|%d|%d|%d|%d",
+             "code-new|%.240s|%zu|%d|%d|%d|%d|%d|%d|%d|%d|f=%d",
              h->host_prompt_text, h->host_prompt_cursor, input_rows,
              content_rows, h->host_prompt_mounts_active, first_line,
              input_cols, wrap_rows, cursor_line,
-             h->host_prompt_mounts_focus);
+             h->host_prompt_mounts_focus, host_code_new_focused(h));
     if (strcmp(panel_key, h->code_new_render_key) != 0) {
       snprintf(h->code_new_render_key, sizeof(h->code_new_render_key), "%s",
                panel_key);
@@ -13426,15 +13444,18 @@ static int host_send_view_inset(Host *h, const char *pane_id, int rows) {
   return host_send_window_request(h, "view-inset", fields);
 }
 
-/* Keep the service's usable transcript viewport in sync with the active
+/* Keep the service's usable transcript viewport in sync with the
  * window-owned Code prompt/steer panel. The panel is not persisted; closing
- * it (or switching/focusing another pane) clears the inset back to zero. */
+ * it clears the inset back to zero. The inset follows the prompt's owner
+ * pane even when another pane has focus, because the panel remains drawn in
+ * its own pane across focus switches. */
 void host_prompt_sync_service_inset(Host *h) {
   const ServiceView *v;
   const ServicePane *ap = NULL;
   const ServicePane *target = NULL;
   char target_id[128];
   int rows = 0;
+  int i;
 
   if (!h || !h->svc)
     return;
@@ -13442,10 +13463,25 @@ void host_prompt_sync_service_inset(Host *h) {
   if (!v)
     return;
   ap = service_active_pane(v);
-  if (host_prompt_panel_bottom_kind(h) && ap && host_prompt_on_pane(h, ap)) {
-    rows = host_prompt_panel_shift_rows(h, ap);
-    if (rows > 0)
-      target = ap;
+  if (host_prompt_panel_bottom_kind(h)) {
+    if (ap && host_prompt_on_pane(h, ap)) {
+      rows = host_prompt_panel_shift_rows(h, ap);
+      if (rows > 0)
+        target = ap;
+    }
+    else {
+      for (i = 0; i < v->n_panes; i++) {
+        const ServicePane *p = &v->panes[i];
+
+        if (!host_prompt_on_pane(h, p))
+          continue;
+        rows = host_prompt_panel_shift_rows(h, p);
+        if (rows > 0) {
+          target = p;
+          break;
+        }
+      }
+    }
   }
   target_id[0] = '\0';
   if (target && target->id)

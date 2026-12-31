@@ -2817,3 +2817,33 @@ Short transcripts still float the prompt directly under the content.
 - Coverage: `logic-go/markdown_test.go` (`TestMarkdownNestedListSpacing`),
   `logic-go/code_markdown_test.go` (`TestCodeMessageNestedListItemSpacing`),
   and full `logic-go` `go test .` PASS.
+
+## Code buffer prompt stays drawn in its pane across focus switches (M8-T42, 2026-12-31)
+
+- Owner feedback: a Code buffer prompt (Code Prompt/Steer and the built-in New
+  Code Session `code-new` draft) vanished when `C-o` focused another existing
+  pane in a split; it should always stay attached to and visible in its owner
+  pane.
+- Root cause: `host_prompt_owner_sync()` parked any active `code-prompt` /
+  `code-steer` whenever the active pane view changed, removing it from the
+  owner pane even though that pane remained visible; separately
+  `host_code_new_sync_ui()` cleared `code_new_editing` whenever the focused
+  view was not `code-new`, hiding and unloading the draft until focus returned
+  and reloaded the service draft.
+- Fix: focus-only changes no longer park/cancel Code input prompts or clear a
+  live `code-new` draft. The prompt remains attached to its owner view and is
+  still rendered in that view's pane; `host_prompt_focused()` /
+  `host_code_new_focused()` gate input to the focused pane, while the service
+  bottom inset tracks the prompt owner pane even when unfocused. Prompt slots
+  still park/restore when another view's parked prompt must become active, and
+  `code-new` host state is forgotten only when its service view closes or a
+  transient overlay replaces it. Panel render keys include focus state so the
+  owner pane redraw/emits panel logs on focus transitions without changing log
+  format.
+- Coverage: new `host-wayland/tests/275-prompt-stays-across-panes.sh` (regular
+  Code Prompt across `C-o` to an existing `a.txt` pane, and New Code Session
+  draft across `C-o` to an existing Code Overview pane: panel stays drawn,
+  no park/restore/cancel/reopen/reload, other-pane typing isolated, returning
+  continues at same text/cursor) plus updated `243`/`261` and focused host
+  suites (`243-code-new`, `264`, `129`, `167`, `244`, `099`, unit 4284/0)
+  PASS; host-only, no service/protocol/restore changes.

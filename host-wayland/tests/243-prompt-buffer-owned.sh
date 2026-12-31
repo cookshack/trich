@@ -106,18 +106,20 @@ node - "$D/owned.out" <<'NODE'
 const fs = require('fs')
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
 const steps = {}
-let pending = { prompts: [], panels: [], reqs: [], splits: [], buries: [], rows: [] }
+let pending = { prompts: [], panels: [], reqs: [], splits: [], buries: [], parks: [], restores: [], rows: [] }
 for (const line of lines) {
   if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
   else if (line.startsWith('info host_prompt_panel ')) pending.panels.push(line)
   else if (line.startsWith('info window_request ')) pending.reqs.push(line)
   else if (line.startsWith('info host_pane_next_or_split ')) pending.splits.push(line)
   else if (line.startsWith('info host_bury ')) pending.buries.push(line)
+  else if (line.startsWith('info host_prompt_park ')) pending.parks.push(line)
+  else if (line.startsWith('info host_prompt_restore ')) pending.restores.push(line)
   else if (line.startsWith('info script_step ')) {
     const m = line.match(/index=(\d+)/)
     if (m) {
       steps[Number(m[1])] = { line, ...pending }
-      pending = { prompts: [], panels: [], reqs: [], splits: [], buries: [], rows: [] }
+      pending = { prompts: [], panels: [], reqs: [], splits: [], buries: [], parks: [], restores: [], rows: [] }
     }
   }
 }
@@ -147,11 +149,19 @@ one(step(7).prompts, /kind=code-prompt .*text="helloXY" event=edit$/, 'shared ed
 one(step(7).panels, /kind=code-prompt .* pane=pane-0 /, 'panel still in pane-0')
 one(step(7).panels, /kind=code-prompt .* pane=pane-1 /, 'panel still in pane-1')
 // Step 8 open-file replaces pane-0 with an editable buffer; prompt stays
-// attached to the Code view in pane-1; step 9 typing goes to a.txt normally.
+// attached to and drawn in the Code view in pane-1 (no park/hide);
+// step 9 typing goes to a.txt normally.
 if (!/active_kind=editable active_title="a\.txt"/.test(step(8).line)) fail('open-file replaced active pane: ' + step(8).line)
+none(step(8).parks, /kind=code-prompt /, 'open-file did not park prompt')
+none(step(8).prompts, /event=cancel/, 'open-file did not cancel prompt')
+one(step(8).panels, /kind=code-prompt .* pane=pane-1 /, 'prompt panel stays drawn in unfocused Code pane')
 none(step(9).prompts, /text="helloXYZ"/, 'typing in other buffer did not edit prompt')
 if (!/active_title="a\.txt" .*point_offset=1 /.test(step(9).line)) fail('typing edited file buffer: ' + step(9).line)
-// Step 10 C-o focus back to Code pane; step 11 edits the preserved prompt.
+// Step 10 C-o focus back to Code pane; prompt was never parked/reopened.
+none(step(10).parks, /kind=code-prompt /, 'C-o focus back did not park prompt')
+none(step(10).restores, /source=parked/, 'C-o focus back did not restore parked prompt')
+one(step(10).panels, /kind=code-prompt .* pane=pane-1 /, 'C-o focus back shows focused prompt panel')
+// Step 11 edits the preserved prompt.
 one(step(11).prompts, /kind=code-prompt .*text="helloXYW" event=edit$/, 'prompt preserved across focus')
 none(step(11).panels, /pane=pane-0/, 'replaced pane no longer shows Code prompt')
 one(step(11).panels, /kind=code-prompt .* pane=pane-1 /, 'Code pane still shows prompt')
