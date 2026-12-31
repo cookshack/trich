@@ -52,9 +52,9 @@ done
 
 cat >"$SCRIPT" <<'SCRIPT'
 assist off
-pointer-move 683 12
+pointer-move 708 12
 pointer-move 10 10
-pointer-move 683 12
+pointer-move 708 12
 click-control generation
 SCRIPT
 
@@ -73,9 +73,10 @@ set -e
   fail "indicator click exit $rc != 7"
 }
 has_re "$OUTF" '^info build_generation ready=1 ready_id=gen-new current=gen-old source=init$' "indicator init ready log"
-has_re "$OUTF" '^info build_generation_control action=restart source=pointer ok=1 ready_id=gen-new x=672\.00 y=3\.00 w=22\.00 h=18\.00$' "indicator click geometry/action log"
+has_re "$OUTF" '^info build_generation_control action=restart source=pointer ok=1 ready_id=gen-new x=697\.00 y=3\.00 w=22\.00 h=18\.00$' "indicator click geometry/action log"
 has_re "$OUTF" '^info host_restart source=pointer ok=1$' "indicator click requests restart"
 has_re "$OUTF" '^info script_step index=5 command=click-control generation .*response_ok=1' "indicator click script step"
+has_re "$OUTF" '^info host_tooltip visible=1 kind=command text="restart for new build"' "indicator hover shows integrated restart tooltip"
 
 # With the Assist sidebar open, Restart/Assist move left to the main-pane edge
 # and the dot sits in the base slot right of the spacer, immediately left of
@@ -100,7 +101,7 @@ set -e
   cat "$D/spacer.out" "$D/spacer.err" >&2 || true
   fail "sidebar spacer indicator click exit $rc != 7"
 }
-has_re "$D/spacer.out" '^info build_generation_control action=restart source=pointer ok=1 ready_id=gen-new x=697\.00 y=3\.00 w=22\.00 h=18\.00$' "indicator right of sidebar spacer geometry"
+has_re "$D/spacer.out" '^info build_generation_control action=restart source=pointer ok=1 ready_id=gen-new x=576\.00 y=3\.00 w=22\.00 h=18\.00$' "indicator restart follows moved restart geometry"
 
 # Running generation matches active: no readiness indicator, and a direct
 # generation control action is a no-op (host script completes normally).

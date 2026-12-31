@@ -2294,3 +2294,28 @@ Short transcripts still float the prompt directly under the content.
   `logic-go/internal/launcher/global_init_test.go`,
   `bin/trich-profile-config-check.sh`, and updated `bin/trich-check.sh` launch
   warning greps.
+
+## New-build highlight integrated into Restart icon (2026-12-31)
+
+- Owner request: fold the separate titlebar new-build dot into the Restart
+  window control, using the same colour highlight.
+- Fix: when a newer complete build generation is ready, the Restart glyph
+  itself draws in the accent colour (`prompt_border`; hover
+  `background` + `text_emph`, matching the old dot), and its hover tooltip
+  stays `restart for new build`. No separate dot is drawn and no extra
+  toolbar slot is reserved, so Assist/Calendar/Attention remain in their
+  normal positions (including with the Assist sidebar open); the highlight
+  follows the moved Restart control at the main-pane edge. Clicking still
+  invokes the normal Restart guard/path (`host_quit_request(h,1,src)`), so
+  the launcher picks up the ready generation. Active equal to running or an
+  incomplete candidate leaves Restart in the regular `text_dim` style.
+  `host_generation_control_*` geometry/hit/action helpers remain as aliases
+  of the Restart slot so `click-control generation` and the
+  `build_generation_control` log stay usable; the row-0 visual hash still
+  includes ready id/hover so partial redraw recolours the icon.
+- Coverage: `host-wayland/tests/270-build-generation-indicator.sh` (restart
+  highlight geometry/click/tooltip, moved-restart sidebar geometry, current and
+  incomplete hidden/no-op), C `test_build_generation_indicator` in
+  `host-wayland/tests/host_unit_tests.c` (restart-slot geometry/zoom/sidebar,
+  accent ink on Restart with no separate dot, hover background,
+  poll/click transitions), and existing generation fallback tests.

@@ -31,12 +31,9 @@ double host_font_zoom_scale(const Host *h) {
  * main pane's right edge when the Assist sidebar is open, while minimize /
  * maximize / close stay at the window edge.
  *
- * The new-build readiness dot sits immediately left of the window-control
- * group: when the sidebar has moved Restart/Assist left and left a spacer
- * above the sidebar, the dot occupies the empty slot between that spacer and
- * Minimize (right of the spacer); otherwise it sits immediately left of
- * Restart and the Assist/Calendar/Attention chain shifts one slot left so the
- * dot remains right next to the controls. */
+ * A ready new build generation highlights the Restart control itself (accent
+ * glyph colour, same hover colours as before), so no extra dot slot is
+ * reserved and the Assist/Calendar/Attention chain stays in place. */
 static void host_toolbar_icon_x0(const Host *h, double *assist_x0,
                                  double *restart_x0) {
   double k = host_font_zoom_scale(h);
@@ -51,7 +48,6 @@ static void host_toolbar_icon_x0(const Host *h, double *assist_x0,
   double min_left = W - margin - (3.0 * slot + 2.0 * gap);
   double assist;
   int sidebar_open = h && h->assist.visible && h->assist.sep_x0 > 0;
-  int moved_left = 0;
 
   if (sidebar_open) {
     int s = h->scale > 0 ? h->scale : 1;
@@ -63,13 +59,8 @@ static void host_toolbar_icon_x0(const Host *h, double *assist_x0,
     if (wanted < margin + slot + gap)
       wanted = margin + slot + gap;
     restart = wanted;
-    if (restart < base - 0.001)
-      moved_left = 1;
   }
-  if (host_generation_control_visible(h) && !moved_left)
-    assist = restart - 2.0 * (slot + gap);
-  else
-    assist = restart - (slot + gap);
+  assist = restart - (slot + gap);
   if (assist_x0)
     *assist_x0 = assist;
   if (restart_x0)
@@ -453,26 +444,20 @@ int host_generation_control_geom(const Host *h, double *x0_out,
   double gap = (double)WINDOW_CTRL_GAP_LOGICAL * k;
   double total = WINDOW_CTRL_COUNT * slot +
                  (WINDOW_CTRL_COUNT - 1) * gap;
-  double base = W - margin - total;
   double ax0 = 0.0, rx0 = 0.0;
-  double x;
 
   if (!host_generation_control_visible(h))
     return 0;
+  if (W < total + 2.0 * margin ||
+      (double)h->height <
+          (double)(WINDOW_CTRL_TOP_LOGICAL + WINDOW_CTRL_H_LOGICAL) * k)
+    return 0;
   host_toolbar_icon_x0(h, &ax0, &rx0);
   (void)ax0;
-  /* When the sidebar moved Restart left to the main-pane edge, the base slot
-   * (just left of Minimize) is the spacer's right edge. Otherwise place the
-   * dot immediately left of Restart, with the toolbar chain already shifted
-   * one slot left by host_toolbar_icon_x0. */
-  if (rx0 < base - 0.001)
-    x = base;
-  else
-    x = rx0 - (slot + gap);
-  if (x < margin || x + slot > W - margin)
+  if (rx0 < margin || rx0 + slot > W - margin)
     return 0;
   if (x0_out)
-    *x0_out = x;
+    *x0_out = rx0;
   if (y0_out)
     *y0_out = (double)WINDOW_CTRL_TOP_LOGICAL * k;
   if (w_out)
@@ -701,40 +686,6 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
   assist_x = (int)llround(ax0 * (double)s);
   (void)rx0;
   {
-    double gxl, gyl, gwl, ghl;
-
-    if (host_generation_control_geom(h, &gxl, &gyl, &gwl, &ghl)) {
-      int bx = (int)llround(gxl * (double)s);
-      int by = (int)llround(gyl * (double)s);
-      int bw2 = (int)llround(gwl * (double)s);
-      int bh2 = (int)llround(ghl * (double)s);
-      int hovered = h && h->pointer_in &&
-                    h->pointer_x >= gxl && h->pointer_x < gxl + gwl &&
-                    h->pointer_y >= gyl && h->pointer_y < gyl + ghl;
-      HostColor cbg = hovered ? pal->background : pal->status_bg;
-      HostColor cfg = hovered ? pal->text_emph : pal->prompt_border;
-      int cx2 = bx + bw2 / 2;
-      int cy2 = by + bh2 / 2;
-      int r = (int)llround(3.0 * sc);
-      int px, py;
-
-      if (r < 2)
-        r = 2;
-      if (cfg.r == 0 && cfg.g == 0 && cfg.b == 0)
-        cfg = pal->text_emph;
-      buf_fill_color(b, bx, by, bx + bw2, by + bh2, cbg);
-      for (py = cy2 - r; py <= cy2 + r; py++) {
-        for (px = cx2 - r; px <= cx2 + r; px++) {
-          int dx = px - cx2;
-          int dy = py - cy2;
-
-          if (dx * dx + dy * dy <= r * r)
-            buf_set_color(b, px, py, cfg);
-        }
-      }
-    }
-  }
-  {
     double cxl, cyl, cwl, chl;
 
     if (host_calendar_control_geom(h, &cxl, &cyl, &cwl, &chl)) {
@@ -830,12 +781,26 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
      * colour as the other window controls (text_dim; Bred regular
      * --clr-text close icon equivalent), not SYN_ERROR/red. */
     HostColor fg = pal->text_dim;
+    HostColor bg = pal->status_bg;
+    int hovered;
 
     host_window_control_slot_rect(h, i, &sxl, &syl, &swl, &shl);
     bx = (int)llround(sxl * (double)s);
     by = (int)llround(syl * (double)s);
     bw2 = (int)llround(swl * (double)s);
     bh2 = (int)llround(shl * (double)s);
+    hovered = h && h->pointer_in && h->pointer_x >= sxl &&
+              h->pointer_x < sxl + swl && h->pointer_y >= syl &&
+              h->pointer_y < syl + shl;
+    if (i == 0 && host_generation_control_visible(h)) {
+      /* New build ready: highlight the Restart control with the accent colour
+       * and the same hover colours the old titlebar dot used. */
+      fg = hovered ? pal->text_emph : pal->prompt_border;
+      if (fg.r == 0 && fg.g == 0 && fg.b == 0)
+        fg = pal->text_emph;
+      if (hovered)
+        bg = pal->background;
+    }
     cx = bx + bw2 / 2;
     cy = by + bh2 / 2;
     r = (bw2 < bh2 ? bw2 : bh2) / 5;
@@ -847,7 +812,7 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
       th = 1;
     if (r < rmin)
       r = rmin;
-    buf_fill_color(b, bx, by, bx + bw2, by + bh2, pal->status_bg);
+    buf_fill_color(b, bx, by, bx + bw2, by + bh2, bg);
     if (i == 0) {
       /* Trich restart glyph (img/restart.svg): broken-ring power symbol open
        * at the top, vertical stroke from above the ring to the center. */

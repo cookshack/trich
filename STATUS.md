@@ -13,6 +13,17 @@ Planner remains read-only with no plan-directory write carve-out (edit denied on
 `bin/oc-ensure` image rebuild and a new `trich-code` container to pick up the
 baked plugin.
 
+## New-build highlight on the Restart icon (2026-12-31)
+
+A ready newer build generation now highlights the titlebar Restart icon itself
+with the accent colour (`prompt_border`, hover `background`/`text_emph`) and
+the `restart for new build` tooltip, replacing the separate dot and its extra
+toolbar slot. Clicking Restart runs the normal restart flow and picks up the
+active generation; current/incomplete builds keep the regular restart style.
+Coverage: `host-wayland/tests/270-build-generation-indicator.sh` and C
+`test_build_generation_indicator` (host-unit-tests PASS); details in
+`DECISIONS.md`.
+
 ## Compile output starts at top; shell output follows tail (2026-12-31)
 
 Compile output now starts each run/rerun at the top (unpinned) so the first

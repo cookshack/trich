@@ -3237,40 +3237,40 @@ static void test_build_generation_indicator(void) {
   h.scale = 1;
   h.palette_id = 0;
   CHECK_INT(host_generation_control_geom(&h, &gx0, &gy0, &gw, &gh), 1,
-            "generation dot geom visible");
-  CHECK_INT((int)gx0, 672, "generation dot immediately left of restart");
-  CHECK_INT((int)gy0, 3, "generation dot y");
-  CHECK_INT((int)gw, 22, "generation dot w");
-  CHECK_INT((int)gh, 18, "generation dot h");
-  CHECK_INT(host_generation_control_at(&h, 683.0, 12.0), 1,
-            "generation dot hit center");
-  CHECK_INT(host_generation_control_at(&h, 671.0, 12.0), 0,
-            "generation dot miss left");
+            "generation restart geom visible");
+  CHECK_INT((int)gx0, 697, "generation highlights restart control");
+  CHECK_INT((int)gy0, 3, "generation restart y");
+  CHECK_INT((int)gw, 22, "generation restart w");
+  CHECK_INT((int)gh, 18, "generation restart h");
+  CHECK_INT(host_generation_control_at(&h, 708.0, 12.0), 1,
+            "generation restart hit center");
+  CHECK_INT(host_generation_control_at(&h, 696.0, 12.0), 0,
+            "generation restart miss left");
   h.height = 400;
   h.line_h = 36;
   CHECK_INT(host_generation_control_geom(&h, &gx0, &gy0, &gw, &gh), 1,
-            "zoom generation dot geom visible");
-  CHECK(fabs(gx0 - 608.0) < 0.01, "zoom generation dot x");
-  CHECK(fabs(gy0 - 4.5) < 0.01, "zoom generation dot y");
-  CHECK(fabs(gw - 33.0) < 0.01, "zoom generation dot w");
-  CHECK(fabs(gh - 27.0) < 0.01, "zoom generation dot h");
-  CHECK_INT(host_generation_control_at(&h, 624.5, 18.0), 1,
-            "zoom generation dot hit center");
+            "zoom generation restart geom visible");
+  CHECK(fabs(gx0 - 645.5) < 0.01, "zoom generation restart x");
+  CHECK(fabs(gy0 - 4.5) < 0.01, "zoom generation restart y");
+  CHECK(fabs(gw - 33.0) < 0.01, "zoom generation restart w");
+  CHECK(fabs(gh - 27.0) < 0.01, "zoom generation restart h");
+  CHECK_INT(host_generation_control_at(&h, 662.0, 18.0), 1,
+            "zoom generation restart hit center");
   h.line_h = 0;
   h.height = 40;
-  /* Sidebar open with spacer above it: dot sits right of the spacer, left of
-   * Minimize at x=697 (base slot), not next to the moved Restart/Assist. */
+  /* Sidebar open: Restart moves left to the main-pane edge, so the
+   * generation highlight follows the moved Restart control. */
   h.assist.visible = 1;
   h.assist.sep_x0 = 600;
   CHECK_INT(host_generation_control_geom(&h, &gx0, &gy0, &gw, &gh), 1,
-            "generation dot geom visible with sidebar spacer");
-  CHECK_INT((int)gx0, 697, "generation dot right of sidebar spacer");
-  CHECK_INT((int)gy0, 3, "generation dot sidebar y");
+            "generation restart geom visible with sidebar spacer");
+  CHECK_INT((int)gx0, 578, "generation restart follows moved restart");
+  CHECK_INT((int)gy0, 3, "generation restart sidebar y");
   h.assist.visible = 0;
   h.assist.sep_x0 = 0;
-  h.width = 120;
+  h.width = 80;
   CHECK_INT(host_generation_control_geom(&h, &gx0, &gy0, &gw, &gh), 0,
-            "generation dot hidden narrow");
+            "generation restart hidden narrow");
 
   free(h.build_generation);
   snprintf(path, sizeof(path), "%s/active", root);
@@ -3313,17 +3313,23 @@ static void test_build_generation_indicator(void) {
     pal = host_palette(&h);
     draw_window_controls(&h, &wb);
     for (y = 3; y < 21; y++)
+      for (x = 697; x < 719; x++)
+        if (px_is_color(&wb, x, y, pal->prompt_border))
+          ink++;
+    CHECK(ink >= 16, "generation restart glyph draws accent ink");
+    ink = 0;
+    for (y = 3; y < 21; y++)
       for (x = 672; x < 694; x++)
         if (px_is_color(&wb, x, y, pal->prompt_border))
           ink++;
-    CHECK(ink >= 16, "generation titlebar dot draws accent ink");
+    CHECK(ink == 0, "generation draws no separate dot left of restart");
     h.pointer_in = 1;
-    h.pointer_x = 683.0;
+    h.pointer_x = 708.0;
     h.pointer_y = 12.0;
     memset(px, 0, (size_t)(800 * 40 * 4) * sizeof(uint32_t));
     draw_window_controls(&h, &wb);
-    CHECK(px_is_color(&wb, 673, 4, pal->background),
-          "generation dot hover fills palette background");
+    CHECK(px_is_color(&wb, 698, 4, pal->background),
+          "generation restart hover fills palette background");
     h.pointer_in = 0;
     free(px);
   }
