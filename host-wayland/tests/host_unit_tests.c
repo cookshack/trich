@@ -3516,7 +3516,7 @@ static void test_topbar_clock(void) {
   draw_window_controls(&h, &wb);
   CHECK(px_is_color(&wb, 580, 10, pal->status_bg),
         "clock draws status_bg slot fill");
-  CHECK(!px_is_color(&wb, 540, 10, pal->status_bg),
+  CHECK(!px_is_color(&wb, 515, 10, pal->status_bg),
         "clock does not paint left of its slot");
   unsetenv("TRICH_TOPBAR_TIME");
   memset(&h, 0, sizeof(h));

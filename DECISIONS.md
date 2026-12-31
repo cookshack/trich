@@ -3,6 +3,34 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Top-bar Attention always visible; click advances or opens Code Overview (2026-12-31)
+
+- Owner request: clicking the attention icon should go to the next item like
+  `A-g n`; when no items are pending it should open Code Overview; the icon
+  should always be present, plain normally and red when there is a next item.
+  Clarified: "seen" is the existing pending-attention condition (whatever
+  currently makes the red dot disappear — `domain.attention` empty), and
+  `A-g n` keeps its current cycling behaviour.
+- Host-only: `host_attention_control_geom` no longer gates on pending
+  attention; the dot is always drawn in the leftmost slot (geometry unchanged:
+  x=520.80 with clock shown, x=572 with clock hidden at 800x400), plain
+  `text_primary` when `n_attention == 0`, `SYN_ERROR` red while `> 0`. Click
+  runs `attention next` (same command/request path as `A-g n`) while pending,
+  else `code overview`; logs `info attention_control action=next|open ...`.
+  Hover/tooltip follows the action (`attention next` / `code overview`);
+  pointer/hover/cursor hit-testing and chrome-click consumption now always
+  apply to the slot. `attention next` with no pending attention opens/reuses
+  Code Overview via `host_attention_open` instead of sending a request that
+  yells `No pending attention`; `attention prev` unchanged.
+- No service/protocol/state/restore changes and no new seen tracking.
+- Coverage: new `284-topbar-attention.sh` (red pending vs plain PPM ink,
+  pending click/`A-g n` send attention next, cleared icon click and `A-g n`
+  open Code Overview with no attention request/yell, geometry),
+  `host_unit_tests.c` clock-left probe adjusted for the always-present slot;
+  updated `062`/`279` click expectations and `223` hover-off probe;
+  `284`/`283`/`279`/`062`/`050`/`236`/`194`/`223` + host-unit 4431/0 PASS; full
+  fast suite run except unrelated baseline failures `010`/`087`/`127`/`197`.
+
 ## Native top-bar Split icon (2026-12-31)
 
 - Owner request: missing Bred's split pane icon. Bred's top-bar mini-panel has

@@ -1532,9 +1532,12 @@ M5 host cockpit (M5-T3, pure service client):
   list entries (`service_attention_entry`) while keeping existing M4 log
   lines/fields/order intact; focused Dir row is highlighted. Pending service
   attention is no longer appended as `[attention]` to the echo/status bar:
-  the top-right toolbar shows a plain attention dot next to Calendar in the
-  yell (`SYN_ERROR`) colour while attention is pending and clicking it opens the Code Overview
-  buffer (`code overview`, `A-g o`; legacy alias command `attention show`).
+  the top-bar Attention dot is always present in the leftmost slot, plain
+  `text_primary` when nothing is pending and `SYN_ERROR` red while attention
+  is pending; clicking it runs `attention next` (same as `A-g n`) while
+  pending and opens the Code Overview buffer (`code overview`, `A-g o`;
+  legacy alias command `attention show`) when nothing is pending; `A-g n`
+  with no pending attention opens Code Overview instead of yelling.
 - Host prompt (buffer-owned window UI; prompt state is attached to the owner
   buffer/view ID rather than a pane or the whole window: every pane showing that
   buffer renders the same prompt, edits are shared across panes, splitting the
@@ -2772,7 +2775,8 @@ Commands:
   views of the buffer), `switch to buffer`
   (`C-x b`), `switch to next buffer`, `switch to previous buffer`,
   `switch to selected buffer`, `history back`, `history forward`,
-  `attention next` (`A-g n`), `attention prev`,
+  `attention next` (`A-g n`; opens/focuses Code Overview when no attention is
+  pending instead of sending a request), `attention prev`,
   `attention show` (legacy alias for `code overview`), `code overview`
   (`A-g o`), `session next`, `session previous`, `session picker`,
   `code` (per-directory: focus the Code view whose workspace matches the
