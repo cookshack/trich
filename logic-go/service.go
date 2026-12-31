@@ -1694,6 +1694,7 @@ func (s *contextService) applyMutation(req *JsonVal, id any, audit *auditMeta, e
 		oldGens[b.ID] = b.textGen
 	}
 	var res SliceResult
+	res.SkipTextDiffs = true
 	if !sliceApply(s.core, ev, &res) {
 		msg := res.Error
 		if msg == "" {

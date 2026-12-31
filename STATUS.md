@@ -1,6 +1,20 @@
 # Status
 
-Updated: 2026-12-31 (Wheel notches scroll three lines; Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+Updated: 2026-12-31 (Editing hot-path micro pass; Wheel notches scroll three lines; Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+
+## Editing hot-path micro pass (2026-12-31)
+
+Editable typing profiling led to behavior-preserving wins: `Buffer.pointLineCol`
+now updates its line/column cache on same-line insert/delete and has an ASCII
+fast path; `jsonStringEncodedLen` uses an ASCII escape-cost table;
+`truncateDisplayLine` slices ASCII prefixes without UTF-8 decoding; and
+service apply can skip unused full-buffer text diff records. Added
+`edit_hotpath_test.go` cache/JSON parity tests and typing benchmarks. Measured
+direct edit 200/5,000/20,000-line buffers ~3–8% faster; service response cost
+was flat in the clean run because full-buffer copy and response JSON dominate.
+Remaining larger follow-ups: piece-table/gap-buffer text storage and editable
+view delta responses. Full `go test .` PASS; details in `DECISIONS.md`.
+
 ## Wheel notches scroll three lines (2026-12-31)
 
 Physical `wheel`/`wheel_tilt` notches now scroll 3 visual lines (or columns
@@ -14,8 +28,6 @@ pipeline, service, protocol, render and restore unchanged. Coverage:
 `241-pointer-pane-scroll.sh`; adjusted `062`/`178` synthetic axis scripts;
 targeted and fast host scripts PASS (unrelated pre-existing
 `087-workspace-search.sh` slow-search timeout). Details in `DECISIONS.md`.
-
-## Code Overview N opens new Code session in selected row dir (2026-12-31)
 
 `N` in Code Overview now opens the `code-new` draft in the selected row's
 directory: a live session row's `work` dir, or an attention row's owning Code

@@ -2487,6 +2487,18 @@ func truncateDisplayLine(line string, maxBytes int) (string, bool) {
 	if limit < 0 {
 		limit = 0
 	}
+	// Most windowed lines are ASCII; avoid per-rune UTF-8 decoding when the
+	// prefix fits entirely in ASCII (cut limit is always safe).
+	ascii := true
+	for i := 0; i < limit; i++ {
+		if line[i] >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return line[:limit] + ellipsis, true
+	}
 	cut := 0
 	for cut < len(line) {
 		_, size := utf8.DecodeRuneInString(line[cut:])
@@ -2505,23 +2517,29 @@ func truncateDisplayLine(line string, maxBytes int) (string, bool) {
 // encoder settings used by jsonValueBytes (SetEscapeHTML(false), escaping
 // controls, quotes/backslash, U+2028/U+2029, and invalid UTF-8 bytes). It is
 // used to enforce the byte budget before serializing a window.
+var jsonStringASCIIEncodedLen = func() [utf8.RuneSelf]uint8 {
+	var t [utf8.RuneSelf]uint8
+	for i := 0; i < utf8.RuneSelf; i++ {
+		switch {
+		case i == '"' || i == '\\':
+			t[i] = 2
+		case i == '\b' || i == '\f' || i == '\n' || i == '\r' || i == '\t':
+			t[i] = 2
+		case i < 0x20:
+			t[i] = 6
+		default:
+			t[i] = 1
+		}
+	}
+	return t
+}()
+
 func jsonStringEncodedLen(s string) int {
 	n := 2 // surrounding quotes
 	for i := 0; i < len(s); {
 		c := s[i]
 		if c < utf8.RuneSelf {
-			switch c {
-			case '"', '\\':
-				n += 2
-			case '\b', '\f', '\n', '\r', '\t':
-				n += 2
-			default:
-				if c < 0x20 {
-					n += 6
-				} else {
-					n++
-				}
-			}
+			n += int(jsonStringASCIIEncodedLen[c])
 			i++
 			continue
 		}

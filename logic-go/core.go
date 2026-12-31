@@ -88,6 +88,10 @@ type SliceResult struct {
 	Diffs           []Diff
 	Clipboard       string
 	ClipboardAction string
+	// SkipTextDiffs omits large buffer.<name>.text old/new payloads when the
+	// caller (service protocol apply) only uses the resulting view. Scenario/
+	// protocol trace paths leave it false to preserve canonical diffs.
+	SkipTextDiffs bool
 }
 
 type UndoEntry struct {
@@ -259,6 +263,9 @@ func effectArg(e *Effect, v Value) {
 }
 
 func resultDiff(res *SliceResult, key string, oldv, newv Value) {
+	if res.SkipTextDiffs && strings.HasSuffix(key, ".text") {
+		return
+	}
 	if valueEqual(oldv, newv) {
 		return
 	}
@@ -731,8 +738,14 @@ func (b *Buffer) pointLineCol(point int) (int, int) {
 	line, lineStart := b.lineOfOffset(point)
 	p := lineStart
 	col := 0
+	text := b.Text
 	for p < point && p < length {
-		p = utf8CpNext(b.Text, length, p)
+		if text[p] < utf8.RuneSelf {
+			p++
+			col++
+			continue
+		}
+		p = utf8CpNext(text, length, p)
 		col++
 	}
 	b.colCachePoint = point
@@ -1303,9 +1316,18 @@ func insertTextCore(core *SliceCore, text string, res *SliceResult) bool {
 		return replaceRangeMappedCore(core, b, start, end, text, newPoint, mapMark, res)
 	}
 	pushUndo(b)
+	oldCachePoint, oldCacheLine, oldCacheCol, hadCache :=
+		b.colCachePoint, b.colCacheLine, b.colCacheCol, b.colCacheValid
 	nextText := b.Text[:oldp] + text + b.Text[oldp:]
 	b.replaceTextRange(oldp, oldp, text, nextText)
 	b.Point = oldp + len(text)
+	if hadCache && oldCachePoint == oldp &&
+		strings.IndexByte(text, '\n') < 0 {
+		b.colCacheValid = true
+		b.colCachePoint = b.Point
+		b.colCacheLine = oldCacheLine
+		b.colCacheCol = oldCacheCol + utf8.RuneCountInString(text)
+	}
 	b.Modified = true
 
 	e := addEffect(res, "insert")
@@ -1346,12 +1368,24 @@ func deleteRange(core *SliceCore, start, end int, res *SliceResult) {
 		return
 	}
 	pushUndo(b)
+	oldCachePoint, oldCacheLine, oldCacheCol, hadCache :=
+		b.colCachePoint, b.colCacheLine, b.colCacheCol, b.colCacheValid
 	nextText := b.Text[:start] + b.Text[end:]
 	b.replaceTextRange(start, end, "", nextText)
 	if b.Point > end {
 		b.Point -= len(removed)
 	} else if b.Point > start {
 		b.Point = start
+	}
+	if hadCache && oldCachePoint == oldp &&
+		strings.IndexByte(removed, '\n') < 0 && b.Point <= oldp {
+		b.colCacheValid = true
+		b.colCacheLine = oldCacheLine
+		b.colCachePoint = b.Point
+		b.colCacheCol = oldCacheCol - utf8.RuneCountInString(removed)
+		if b.colCacheCol < 0 {
+			b.colCacheCol = 0
+		}
 	}
 	b.Modified = true
 

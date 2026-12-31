@@ -221,6 +221,31 @@ starts at the Code tail.
   `TestCodeTranscriptPlaceSurvivesInterruptingBuffer` (uses `code-new`),
   `TestActivateViewRestoresOwnPlaceWithoutLeaking`, full `go test .` PASS.
 
+## Editing hot-path micro pass (M8-T40, 2026-12-31)
+
+- Small behavior-preserving editing wins after profiling typing on large
+  editable buffers:
+  1. `Buffer.pointLineCol` seeds/updates its point/line/column cache after
+     same-line insert and backspace/delete-forward edits (cache invalidated on
+     newline/cross-line edits), avoiding a line re-scan on every response view;
+     its scan also has an ASCII byte fast path.
+  2. `jsonStringEncodedLen` uses a precomputed ASCII escape-cost table instead
+     of a per-byte switch, and `truncateDisplayLine` slices ASCII prefixes
+     directly without per-rune UTF-8 decoding.
+  3. `SliceResult.SkipTextDiffs` lets service protocol `apply` skip recording
+     unused full `buffer.<name>.text` old/new diff entries (scenario/protocol
+     trace paths keep exact diffs).
+- Added `edit_hotpath_test.go` with point-column cache regression coverage,
+  JSON-length parity coverage, and typing benchmarks (`BenchmarkEditTypeLargeFile`,
+  `BenchmarkServiceTypeLargeFile`). Clean before/after run on the same host:
+  direct single-key edit at 200/5,000/20,000 lines 18.5→17.3, 60.7→58.6,
+  285→263 µs/op (~3–8%); service windowed type at 200/20,000 lines ~105/330
+  µs/op unchanged in the clean run. Profiling shows the remaining large-file
+  cost is the immutable `b.Text[:p] + text + b.Text[p:]` full-buffer copy plus
+  response JSON encoding; a piece-table/gap-buffer text store and editable
+  view delta responses are the larger architectural follow-ups, intentionally
+  not attempted in this micro slice. Full `go test .` PASS.
+
 ## Split viewcache into focused files + cache invariants (M8-T38, 2026-12-31)
 
 - Maintenance refactor after the speed passes: `logic-go/viewcache.go` was
