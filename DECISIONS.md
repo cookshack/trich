@@ -158,6 +158,30 @@ starts at the Code tail.
   `TestCodeTranscriptPlaceSurvivesInterruptingBuffer` (uses `code-new`),
   `TestActivateViewRestoresOwnPlaceWithoutLeaking`, full `go test .` PASS.
 
+## Split viewcache into focused files + cache invariants (M8-T38, 2026-12-31)
+
+- Maintenance refactor after the speed passes: `logic-go/viewcache.go` was
+  split by responsibility into:
+  - `viewcache.go`: cache types, style/detail toggles, block sync, ensure/render
+    lifecycle and invalidation;
+  - `viewcache_markdown.go`: Markdown detection/rendered caching and display
+    rows;
+  - `viewcache_rows.go`: logical line counts, row IDs, question/part/tail row
+    rendering;
+  - `viewcache_append.go`: incremental multiline row append (plain and wrapped);
+  - `viewcache_tail.go`: tail rows and `externalTailHash`;
+  - `viewcache_lookup.go`: offsets/locate/line access, selection/ID lookup and
+    cached surface actions.
+- Added a top-level layout/invariants comment explaining `partsRev` vs
+  `partsContentRev`, selective block invalidation, wrapped streaming tail
+  metadata (`lastRaw`/`lastRawIdx`/`lastLineRows`), `mdMode`, per-part Markdown
+  text/width cache keys, and `tailHash` rebuild rules, plus field comments on
+  `externalRowBlock`/`externalRenderCache`.
+- Added `TestRenderCacheRevisionsTrackStructureAndContent` covering structural
+  vs content revision bumps, selective thinking touches, and cached block/rev
+  alignment. No behavior/protocol change; full focused `go test .` reruns and
+  `snapshot-hotpath-check.mjs` PASS.
+
 ## Coalesced async resize + skip duplicate window apply events (M8-T37, 2026-12-31)
 
 - Follow-up for interactive resize/zoom reflow and snapshot duplication:

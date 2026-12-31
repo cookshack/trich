@@ -147,6 +147,61 @@ func TestStreamingLargeMarkdownPlainUntilFinalized(t *testing.T) {
 	}
 }
 
+func TestRenderCacheRevisionsTrackStructureAndContent(t *testing.T) {
+	ext := newExternalViewState("view-rev", "ses_rev", "", "main", "", "Rev", "build")
+	ext.wrapCols = 96
+	ext.refreshDerived()
+	ext.ensureRender(false)
+	c := ext.renderCache
+	if c == nil || !c.partsSynced {
+		t.Fatal("initial render cache not synced")
+	}
+	textPart := ext.upsertPart("m:text:0", "text", 0)
+	textPart.Text = "hello"
+	ext.touchPart(textPart)
+	reason := ext.upsertPart("m:reason:0", "reasoning", 0)
+	reason.Text = "thinking"
+	ext.touchPart(reason)
+	partsRev := ext.partsRev
+	contentRev := ext.partsContentRev
+	ext.ensureRender(false)
+	if c.partsRev != partsRev || !c.partsSynced {
+		t.Fatalf("cache partsRev=%d want %d", c.partsRev, partsRev)
+	}
+	if rev := ext.partsRev; rev != partsRev {
+		t.Fatalf("touchPart changed structural partsRev: %d -> %d", partsRev, rev)
+	}
+	ext.touchPart(textPart)
+	if ext.partsRev != partsRev {
+		t.Fatal("content touch changed partsRev")
+	}
+	if ext.partsContentRev == contentRev {
+		t.Fatal("content touch did not bump partsContentRev")
+	}
+	contentRev = ext.partsContentRev
+	ext.setThinking("mid")
+	if ext.partsRev != partsRev {
+		t.Fatal("thinking switch changed partsRev")
+	}
+	if ext.partsContentRev == contentRev {
+		t.Fatal("thinking switch did not touch mode-dependent parts")
+	}
+	ext.ensureRender(false)
+	if c.partsRev != partsRev {
+		t.Fatal("unchanged ensureRender changed cached partsRev")
+	}
+	before := ext.partsRev
+	_ = ext.upsertPart("m:tool:0", "tool", 0)
+	if ext.partsRev == before {
+		t.Fatal("structural part append did not bump partsRev")
+	}
+	ext.ensureRender(false)
+	if c.partsRev != ext.partsRev || len(c.blocks) != len(ext.Parts) {
+		t.Fatalf("cache blocks=%d parts=%d rev=%d want %d",
+			len(c.blocks), len(ext.Parts), c.partsRev, ext.partsRev)
+	}
+}
+
 func BenchmarkEnsureRenderUnchangedCodeViews(b *testing.B) {
 	views := make([]*externalViewState, 0, 8)
 	for v := 0; v < 8; v++ {

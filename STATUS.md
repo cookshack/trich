@@ -1,6 +1,19 @@
 # Status
 
-Updated: 2026-12-31 (Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; unit + calendar/zoom tests PASS; prior M7 cockpit follow-through and 37/37 logic-go stages retained)
+Updated: 2026-12-31 (Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 0.84x; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+
+## Viewcache split + cache invariants (2026-12-31)
+
+Split `logic-go/viewcache.go` into `viewcache.go` (cache lifecycle/style
+toggles), `viewcache_markdown.go`, `viewcache_rows.go`,
+`viewcache_append.go`, `viewcache_tail.go`, and `viewcache_lookup.go`, keeping
+the code package-local and behavior-identical. Added a top-level invariants
+comment for `partsRev` vs `partsContentRev`, selective block invalidation,
+wrapped tail metadata, `mdMode`, Markdown text/width caches, and tail hashing,
+plus `TestRenderCacheRevisionsTrackStructureAndContent` and field docs.
+Coverage: focused `go test .` and `snapshot-hotpath-check.mjs` PASS; no
+protocol/state/restore change.
+
 ## Code Planner reminders via agent instructions (2026-12-31)
 
 `docker/opencode/plugin/planner.ts` now uses `agent.instructions = { selected, unselected }`
