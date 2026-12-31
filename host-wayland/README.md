@@ -9045,3 +9045,33 @@ search, no-match restore, rendered prompt-border highlight pixels in all three
 views), plus updated `095-buffers-modehelp.sh` for `/`-only filter editing.
 Window-only host state; service protocol/restore unchanged.
 
+## Native top-bar local-time clock (2026-12-31)
+
+The native top bar draws a host-only local-time clock as 24-hour `HH:MM` in
+the row-0 status bar, right-aligned with the titlebar control gap immediately
+left of the leftmost visible toolbar control (Attention/overview indicator when
+visible, then Options, Calendar, Assist). It reserves a fixed 5-cell slot
+(`HOST_TOPBAR_CLOCK_CHARS`, `WINDOW_CTRL_*` top/height, scaled by
+`host_font_zoom_scale`/cell metrics), uses palette `text_primary` on
+`status_bg`, hides on narrow windows/too-short windows with the control clamp,
+and clips the left status text clear of the slot while shown. It is
+non-interactive: no hit rectangle, hover, cursor or tooltip, and the clock text
+is excluded from the visual-selection document; clicks in the slot fall
+through to `topbar_click` -> A-x execute.
+
+The interactive event loop wakes at the next whole-minute boundary
+(`host_topbar_clock_wake_ms`), re-resolves wall-clock time, and sets
+`redraw_needed` only when the displayed text/source/geometry changes
+(`info host_topbar_clock shown=1 text="HH:MM" source=env|local env=... x=...
+y=... w=... h=...`, hidden transitions `shown=0`). The row-0 scene/partial hash
+and service view fingerprint include the clock so minute changes repaint row 0
+without a full redraw. Deterministic script/scenario/PPM/frame/trace/exit-after
+captures hide the clock so minutely-varying pixels never flake PPM/log
+comparisons; `TRICH_TOPBAR_TIME=HH:MM` (strict `00:00`–`23:59`; invalid falls
+back local and never logs the raw value) forces/fixes it for tests, following
+`TRICH_CALENDAR_DATE`. Focused coverage is `host-wayland/tests/279-topbar-clock.sh`
+(fixed-time dark/light PPM ink, env time change, zoomed geometry/ink growth,
+click-through execute, narrow hide, invalid-env non-leak) plus
+`host_unit_tests.c` parse/format/remaining_ms/resolve/enable/layout/sync/draw
+checks.
+

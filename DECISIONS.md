@@ -3,6 +3,36 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Top-bar local-time clock (2026-12-31)
+
+- Owner request: add the time in the top bar.
+- Added a host-only local-time `HH:MM` (24-hour) clock drawn in row 0 right-aligned
+  with the titlebar control gap immediately left of the leftmost visible
+  toolbar control (Attention/overview indicator when visible, then Options,
+  Calendar, Assist), fixed 5-cell slot (`WINDOW_CTRL_*` top/height, font-zoom
+  scaled), palette `text_primary` on `status_bg`. It has no hit rect, hover,
+  cursor or tooltip: clicks fall through to the existing `topbar_click` A-x
+  execute path, and its text is excluded from the visual selection document.
+  Status text is clipped clear of the clock when shown.
+- The clock updates live from the interactive event loop: the loop wakes at the
+  next whole-minute boundary, compares the resolved wall-clock text, and sets
+  `redraw_needed` on a change; the row-0 scene/partial-redraw hash includes the
+  clock text/source/geometry so minute changes repaint the top row without a
+  full redraw.
+- Determinism: the wall-clock string is hidden in scripted/scenario/PPM/frame/
+  trace/exit-after deterministic captures (which would otherwise flake across
+  minute boundaries); `TRICH_TOPBAR_TIME=HH:MM` (strict 00:00–23:59, following
+  `TRICH_CALENDAR_DATE`) forces and fixes it for tests, invalid values fall
+  back to local time without being logged raw. Additive transition log:
+  `info host_topbar_clock shown=1 text="HH:MM" source=env|local env=valid|none|invalid x= y= w= h=`
+  (geometry changes such as zoom also log; hidden transitions log `shown=0`).
+  Host-only, no `logic-go`, protocol, state, restore, or contract changes.
+- Coverage: new `host-wayland/tests/279-topbar-clock.sh` (fixed-time dark/light
+  PPM ink, env time change pixels, zoomed geometry/ink growth, click-through to
+  execute, narrow hidden, invalid env metadata non-leak), `host_unit_tests.c`
+  parse/format/remaining_ms/resolve/enable/geometry/sync/draw checks;
+  `223`/`277`/`273`/`095`/`092`/`105`/`188`/`116`/`241` PASS.
+
 ## Options gear shared with Options modeline; overview indicator leftmost (2026-12-31)
 
 - Owner follow-up to the top-bar Options gear: the Options buffer modeline

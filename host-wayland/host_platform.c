@@ -413,13 +413,15 @@ int host_topbar_clock_geom(const Host *h, double *x0_out, double *y0_out,
   if ((double)h->height <
       (double)(WINDOW_CTRL_TOP_LOGICAL + WINDOW_CTRL_H_LOGICAL) * k)
     return 0;
-  if (host_options_control_geom(h, &gx, &gy, &gw, &gh))
+  if (host_attention_control_geom(h, &gx, &gy, &gw, &gh))
     left = gx;
-  else if (host_attention_control_geom(h, &gx, &gy, &gw, &gh))
+  if (host_options_control_geom(h, &gx, &gy, &gw, &gh) &&
+      (left <= 0.0 || gx < left))
     left = gx;
-  else if (host_calendar_control_geom(h, &gx, &gy, &gw, &gh))
+  if (host_calendar_control_geom(h, &gx, &gy, &gw, &gh) &&
+      (left <= 0.0 || gx < left))
     left = gx;
-  else
+  if (left <= 0.0)
     return 0;
   x0 = left - gap - cw;
   if (x0 < margin)
