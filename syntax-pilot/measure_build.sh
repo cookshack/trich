@@ -36,13 +36,13 @@ measured "O2 clean full build" make -s -j1 OPT=-O2
 echo "## -O2 incremental (touch file, make -j1, relink)" | tee -a "$OUT"
 touch harness/syntax_pilot.c
 measured "O2 incremental harness" make -s -j1 OPT=-O2
-touch vendor/tree-sitter/src/lib.c
+touch ../syntax/vendor/tree-sitter/src/lib.c
 measured "O2 incremental runtime" make -s -j1 OPT=-O2
-touch vendor/tree-sitter-go/src/parser.c
+touch ../syntax/vendor/tree-sitter-go/src/parser.c
 measured "O2 incremental go grammar" make -s -j1 OPT=-O2
-touch vendor/tree-sitter-json/src/parser.c
+touch ../syntax/vendor/tree-sitter-json/src/parser.c
 measured "O2 incremental json grammar" make -s -j1 OPT=-O2
-touch vendor/tree-sitter-c/src/parser.c
+touch ../syntax/vendor/tree-sitter-c/src/parser.c
 measured "O2 incremental c grammar" make -s -j1 OPT=-O2
 
 echo "## -O0 clean full build + incremental harness" | tee -a "$OUT"

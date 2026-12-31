@@ -1,5 +1,5 @@
 ; M7-T25 additive C highlight refinements (appended after vendored query).
-; Vendor files under vendor/ stay pinned and unmodified.
+; Vendor files under ../syntax/vendor/ stay pinned and unmodified.
 
 ; Preprocessor directives, include paths, macro names/params and args map to
 ; preprocessor instead of keyword/string/constant/function.

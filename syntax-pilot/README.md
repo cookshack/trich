@@ -1,19 +1,22 @@
 # M7-T17/M7-T20 — Tree-sitter feasibility + capture-normalization pilot
 
 **Pilot evidence only; tree-sitter is not integrated into the host, logic-go,
-bin, or m5.** This directory vendors a pinned C runtime and Go/JSON/C generated
-grammars, builds a standalone C harness, maps highlight captures to the planned
-token classes, and records measured build/runtime/memory/recovery numbers for
-the lead/owner decision (D21). M7-T20 extends the isolated harness with
-deterministic per-line span normalization, predicate evaluation, caps/fallback,
-and real-file quality/coverage evidence (see the M7-T20 section below). Nothing
-outside `syntax-pilot/**` (plus the appended Evidence section on the
-task card) was changed.
+bin, or m5.** This directory builds against the pinned C runtime and Go/JSON/C
+generated grammars in the shared `../syntax/vendor/` tree (the production tree
+is a superset), builds a standalone C harness, maps highlight captures to the
+planned token classes, and records measured build/runtime/memory/recovery
+numbers for the lead/owner decision (D21). M7-T20 extends the isolated harness
+with deterministic per-line span normalization, predicate evaluation,
+caps/fallback, and real-file quality/coverage evidence (see the M7-T20 section
+below). Nothing outside `syntax-pilot/**` (plus the appended Evidence section
+on the task card) was changed.
 
 ## Pinned upstream sources
 
 Full URLs, tag/commit pins, archive checksums, licenses, and per-file SHA-256s
-are in [NOTICE.md](NOTICE.md) and `vendor/SHA256SUMS`.
+are in [NOTICE.md](NOTICE.md) and `../syntax/vendor/SHA256SUMS`. The table
+records the original M7-T17 pilot subset and sizes; those files now live once
+in the shared production vendor tree.
 
 | Component | Pin | Vendored bytes | Files | License |
 | --- | --- | ---: | ---: | --- |
@@ -33,7 +36,8 @@ minimum compatible 13. Exact vendored sizes are in `results/sizes.txt`.
 
 ## Layout and harness
 
-- `vendor/` — pinned runtime + grammars (upstream files unmodified).
+- `../syntax/vendor/` — shared pinned runtime + grammars (upstream files
+  unmodified); the pilot keeps no separate copy.
 - `harness/syntax_pilot.c` — standalone C11 harness. Parses UTF-8 bytes with
   `ts_parser_parse_with_options`, builds the embedded `highlights.scm` query
   (or `--query PATH`), evaluates supported query predicates, runs
@@ -775,7 +779,7 @@ dense; its generated timing files were restored so this change only adds
 ## Reproduce
 
 ```sh
-cd /home/matt/sessions/076c8ebf-df1f-4f6f-aef6-35458de10601/trich-m7t20/syntax-pilot
+cd syntax-pilot
 make -j1                         # -O2 clean build (runtime + Go + JSON + C)
 ./run.sh                         # M7-T17 smoke + M7-T20 normalization checks
 ./check_normalize.sh             # normalization/predicate/caps/timeout checks
@@ -787,7 +791,7 @@ make -j1                         # -O2 clean build (runtime + Go + JSON + C)
 M7-T21 engine prototype:
 
 ```sh
-cd /home/matt/sessions/076c8ebf-df1f-4f6f-aef6-35458de10601/trich-m7t21/syntax-pilot
+cd syntax-pilot
 make -j1 build/syntax-pilot build/libtrich_syntax.a build/engine_test   # or make -j1
 ./engine_check.sh                # holds engine checks + writes results/engine.txt
 ./build/engine_test              # engine self-tests only
@@ -815,5 +819,6 @@ Direct examples:
 `results/quality.json`/`quality.txt` (M7-T20 normalization/coverage/determinism
 evidence), `results/miscolors.txt`, `results/bench.json`/`bench.txt`,
 `results/build.txt`, and `results/sizes.txt` are committed evidence.
-`vendor/SHA256SUMS` and `NOTICE.md` record exact upstream pins and checksums.
+`../syntax/vendor/SHA256SUMS` and `NOTICE.md` record exact upstream pins
+and checksums.
 Nothing is pushed; branch `agent/trich-m7t20` is for lead integration.

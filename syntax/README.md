@@ -2,9 +2,11 @@
 
 Production static library for native host syntax highlighting under
 `syntax/`. M7-T26 promotes the approved M7-T21 engine and M7-T25
-query/quality work out of `syntax-pilot/` while keeping `syntax-pilot/`
-untouched as pilot evidence. M7-T27 adds `host_bridge.{h,c}` inside the same
-archive: an async, bounded, revision/window-aware host service with coalescing,
+query/quality work out of `syntax-pilot/` while keeping the pilot harness and
+engine in `syntax-pilot/` as parity evidence (it now builds against the shared
+`syntax/vendor/` tree, with no duplicate vendor copy). M7-T27 adds
+`host_bridge.{h,c}` inside the same archive: an async, bounded,
+revision/window-aware host service with coalescing,
 timeout/cancel, fallback reasons, global-line span mapping and palette lookup.
 Production JavaScript (v0.25.0) and Python (v0.25.0) grammars with external
 scanners were added after measuring parser size/build cost under D22. The
@@ -26,7 +28,8 @@ and fallback rendering.
 
 - `vendor/` — pinned upstream vendor tree. Runtime v0.27.3 (`a1e07467`),
   Go v0.25.0 (`1547678a`), JSON v0.24.8 (`ee35a6eb`) and C v0.24.2
-  (`b780e47f`) remain byte-identical to `syntax-pilot/vendor/`; JavaScript
+  (`b780e47f`) are the pins carried over from the M7-T17 pilot (verified by
+  `SHA256SUMS`); JavaScript
   v0.25.0 (`44c892e0`) and Python v0.25.0 (`293fdc02`) are pinned MIT
   additions with upstream `src/scanner.c` external scanners, licenses,
   provenance `grammar.js`/`grammar.json`. SQL v0.3.9 (`64d67075`, generated
@@ -586,10 +589,10 @@ make check                             # same as ./syntax_check.sh
 make bench                             # 1MB/10MB timing/RSS + worker timeout/cancel
 ```
 
-`syntax_check.sh` verifies the 109 pilot runtime/Go/JSON/C vendor files stay
-byte-identical, the 183-file production vendor tree (including JS/Python/SQL/
-HTML/XML/CMake/CSS scanners and SQL generated parser) verifies with
-`sha256sum -c`, archive members (`tree-sitter.o go_parser.o json_parser.o
+`syntax_check.sh` verifies the 183-file production vendor tree (the shared
+runtime/Go/JSON/C pins plus JS/Python/SQL/HTML/XML/Make/CMake/CSS scanners and
+SQL generated parser) with `sha256sum -c`, archive members
+(`tree-sitter.o go_parser.o json_parser.o
 c_parser.o js_parser.o js_scanner.o py_parser.o py_scanner.o sql_parser.o
 sql_scanner.o html_parser.o html_scanner.o xml_parser.o xml_scanner.o
 make_parser.o cmake_parser.o cmake_scanner.o css_parser.o css_scanner.o
@@ -801,7 +804,7 @@ $(BIN): $(HOST_OBJ) $(CLIENT_OBJ) $(PROTO_OBJ) $(CORE_OBJS) $(SYNTAX_LIB)
 ## D22 compliance
 
 - **Vendored, pinned, offline:** runtime v0.27.3 + Go v0.25.0 + JSON v0.24.8 +
-  C v0.24.2 copied byte-exactly from `syntax-pilot/vendor/`, plus pinned MIT
+  C v0.24.2 carried over from the M7-T17 pilot pins, plus pinned MIT
   JavaScript v0.25.0 (`44c892e0`) and Python v0.25.0 (`293fdc02`) with their
   upstream `scanner.c`, plus pinned SQL v0.3.9 (generated parser from pinned
   grammar via `tree-sitter-cli@v0.24.7`), HTML v0.23.2, XML v0.7.0, Make

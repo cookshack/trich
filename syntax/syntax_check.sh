@@ -33,15 +33,9 @@ fail() {
 
 say "syntax-check: pinned vendor"
 test -f vendor/SHA256SUMS
-# The M7-T17 runtime/Go/JSON/C pins stay byte-identical to syntax-pilot/vendor;
-# JS/Python are production additions recorded in NOTICE.md + SHA256SUMS.
-PILOT_PINS=0
-while IFS= read -r f; do
-  cmp -s "vendor/$f" "../syntax-pilot/vendor/$f" ||
-    fail "pinned vendor file differs from syntax-pilot: $f"
-  PILOT_PINS=$((PILOT_PINS + 1))
-done < <(cd ../syntax-pilot/vendor && find . -type f ! -name SHA256SUMS | LC_ALL=C sort)
-[ "$PILOT_PINS" -eq 109 ] || fail "expected 109 pilot vendor files, saw $PILOT_PINS"
+# Runtime/Go/JSON/C pins are shared with the pilot through this production
+# vendor tree; JS/Python/SQL/HTML/XML/Make/CMake/CSS are production additions
+# recorded in NOTICE.md + SHA256SUMS.
 for f in vendor/tree-sitter-javascript/LICENSE vendor/tree-sitter-javascript/grammar.js vendor/tree-sitter-javascript/queries/highlights.scm vendor/tree-sitter-javascript/src/grammar.json vendor/tree-sitter-javascript/src/parser.c vendor/tree-sitter-javascript/src/scanner.c vendor/tree-sitter-python/LICENSE vendor/tree-sitter-python/grammar.js vendor/tree-sitter-python/queries/highlights.scm vendor/tree-sitter-python/src/grammar.json vendor/tree-sitter-python/src/parser.c vendor/tree-sitter-python/src/scanner.c vendor/tree-sitter-sql/LICENSE vendor/tree-sitter-sql/grammar.js vendor/tree-sitter-sql/queries/highlights.scm vendor/tree-sitter-sql/src/grammar.json vendor/tree-sitter-sql/src/parser.c vendor/tree-sitter-sql/src/scanner.c vendor/tree-sitter-html/LICENSE vendor/tree-sitter-html/grammar.js vendor/tree-sitter-html/queries/highlights.scm vendor/tree-sitter-html/src/grammar.json vendor/tree-sitter-html/src/parser.c vendor/tree-sitter-html/src/scanner.c vendor/tree-sitter-html/src/tag.h vendor/tree-sitter-xml/LICENSE vendor/tree-sitter-xml/xml/grammar.js vendor/tree-sitter-xml/queries/xml/highlights.scm vendor/tree-sitter-xml/xml/src/grammar.json vendor/tree-sitter-xml/xml/src/parser.c vendor/tree-sitter-xml/xml/src/scanner.c vendor/tree-sitter-xml/common/scanner.h vendor/tree-sitter-make/LICENSE vendor/tree-sitter-make/grammar.js vendor/tree-sitter-make/queries/highlights.scm vendor/tree-sitter-make/src/grammar.json vendor/tree-sitter-make/src/parser.c vendor/tree-sitter-cmake/LICENSE vendor/tree-sitter-cmake/grammar.js vendor/tree-sitter-cmake/queries/highlights.scm vendor/tree-sitter-cmake/src/grammar.json vendor/tree-sitter-cmake/src/parser.c vendor/tree-sitter-cmake/src/scanner.c vendor/tree-sitter-css/LICENSE vendor/tree-sitter-css/grammar.js vendor/tree-sitter-css/queries/highlights.scm vendor/tree-sitter-css/src/grammar.json vendor/tree-sitter-css/src/parser.c vendor/tree-sitter-css/src/scanner.c; do
   test -f "$f" || fail "missing vendored grammar file: $f"
 done
@@ -53,7 +47,7 @@ VENDOR_FILES=$(find vendor -type f ! -name SHA256SUMS | wc -l)
 [ "$VENDOR_FILES" -eq 183 ] || fail "expected 183 vendored files, saw $VENDOR_FILES"
 (cd . && sha256sum -c vendor/SHA256SUMS >/dev/null) ||
   fail "vendor/SHA256SUMS verification failed"
-say "vendor: PASS (runtime/Go/JSON/C byte-identical to syntax-pilot; JS/Python/SQL/HTML/XML/Make/CMake/CSS pinned; files=183; sha256sum -c OK)"
+say "vendor: PASS (runtime/Go/JSON/C shared with syntax-pilot; JS/Python/SQL/HTML/XML/Make/CMake/CSS pinned; files=183; sha256sum -c OK)"
 
 say "syntax-check: static archive"
 test -f build/libtrich_syntax.a
@@ -72,19 +66,19 @@ say "static-lib: syntax_test links no shared tree-sitter"
 say "syntax-check: self-tests"
 ./build/syntax_test | tee -a "$LOG"
 
-say "syntax-check: pilot oracle build (out-of-tree, pilot sources untouched)"
-python3 ../syntax-pilot/gen_queries.py ../syntax-pilot/vendor \
+say "syntax-check: pilot oracle build (out-of-tree, pilot sources untouched; shared vendor)"
+python3 ../syntax-pilot/gen_queries.py vendor \
   ../syntax-pilot/queries "$TMP/pilot/queries_gen.h"
 PILOT_CFLAGS="-std=c11 -Wall -Wextra -Wno-unused-parameter -Wno-unused-variable"
 PILOT_CFLAGS="$PILOT_CFLAGS -Wno-unused-but-set-variable -Wno-unused-function $OPT"
 PILOT_DEFS="-DPILOT_HAVE_GO -DPILOT_HAVE_JSON -DPILOT_HAVE_C"
-$CC $PILOT_CFLAGS $PILOT_DEFS -I"$TMP/pilot" -I../syntax-pilot/vendor/tree-sitter/include \
+$CC $PILOT_CFLAGS $PILOT_DEFS -I"$TMP/pilot" -Ivendor/tree-sitter/include \
   -I../syntax-pilot/engine -c ../syntax-pilot/engine/trich_syntax.c \
   -o "$TMP/pilot/trich_syntax.o"
-$CC $PILOT_CFLAGS $PILOT_DEFS -I"$TMP/pilot" -I../syntax-pilot/vendor/tree-sitter/include \
+$CC $PILOT_CFLAGS $PILOT_DEFS -I"$TMP/pilot" -Ivendor/tree-sitter/include \
   -I../syntax-pilot/engine -c ../syntax-pilot/engine/engine_test.c \
   -o "$TMP/pilot/engine_test.o"
-$CC $PILOT_CFLAGS $PILOT_DEFS -I"$TMP/pilot" -I../syntax-pilot/vendor/tree-sitter/include \
+$CC $PILOT_CFLAGS $PILOT_DEFS -I"$TMP/pilot" -Ivendor/tree-sitter/include \
   -c ../syntax-pilot/harness/syntax_pilot.c -o "$TMP/pilot/syntax_pilot.o"
 $CC $PILOT_CFLAGS "$TMP/pilot/engine_test.o" "$TMP/pilot/trich_syntax.o" \
   build/tree-sitter.o build/go_parser.o build/json_parser.o build/c_parser.o \

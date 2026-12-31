@@ -67,3 +67,24 @@ interval, sort preset, command-mode display, summary visibility, hidden columns
 and units are `top.*` options managed with `trich-profile`/the Options overlay;
 the committed performance numbers are in `bench/results/top-bench.json` and
 `bench/LATENCY.md`.
+
+## Licence
+
+The project's own code is released under CC0 1.0 (`COPYING`).
+
+Third-party material is under its own licences and is not covered by CC0:
+
+- `syntax/vendor/` — the pinned tree-sitter runtime v0.27.3 and grammars,
+  under their upstream MIT licences (with nested Unicode/ICU and libc notices
+  preserved). Provenance, pins and per-component licence references are in
+  `syntax/NOTICE.md`; each component keeps its upstream `LICENSE` file and
+  `syntax/vendor/SHA256SUMS` lists every vendored file. `syntax-pilot/` builds
+  against this same tree and has no separate vendored copy.
+- `data/spell/` — the English frequency dictionary from `spellchecker-wasm`
+  (MIT); see `data/spell/README.md` and `data/spell/LICENSE.spellchecker-wasm`.
+- The Bootstrap Icons mode-icon font is not committed: `bin/trich-fetch-icons`
+  downloads the pinned MIT package into the gitignored `host-wayland/assets/`
+  along with `LICENSE.bootstrap-icons`.
+- npm dependencies (`@opencode/client`, `puppeteer-core`) are not committed;
+  they are pinned in `docker/opencode/` lockfiles and installed in the dev
+  image under their own licences.

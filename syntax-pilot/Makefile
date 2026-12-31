@@ -8,6 +8,8 @@
 CC ?= gcc
 OPT ?= -O2
 BUILD := build
+# Shared production vendor tree; no second copy lives under syntax-pilot/.
+VENDOR ?= ../syntax/vendor
 BIN := $(BUILD)/syntax-pilot
 ENGINE_LIB := $(BUILD)/libtrich_syntax.a
 ENGINE_BIN := $(BUILD)/engine_test
@@ -16,7 +18,7 @@ COMMON_CFLAGS := -std=c11 -Wall -Wextra -Wno-unused-parameter -Wno-unused-variab
 	-Wno-unused-but-set-variable -Wno-unused-function
 RUNTIME_CFLAGS := -D_POSIX_C_SOURCE=200112L -D_DEFAULT_SOURCE -D_BSD_SOURCE \
 	-D_DARWIN_C_SOURCE -fvisibility=hidden \
-	-Ivendor/tree-sitter/src -Ivendor/tree-sitter/include
+	-I$(VENDOR)/tree-sitter/src -I$(VENDOR)/tree-sitter/include
 
 OBJS := $(BUILD)/tree-sitter.o \
 	$(BUILD)/go_parser.o \
@@ -38,40 +40,40 @@ $(BUILD):
 	mkdir -p $(BUILD)
 
 $(BUILD)/queries_gen.h: gen_queries.py \
-	vendor/tree-sitter-go/queries/highlights.scm \
-	vendor/tree-sitter-json/queries/highlights.scm \
-	vendor/tree-sitter-c/queries/highlights.scm \
+	$(VENDOR)/tree-sitter-go/queries/highlights.scm \
+	$(VENDOR)/tree-sitter-json/queries/highlights.scm \
+	$(VENDOR)/tree-sitter-c/queries/highlights.scm \
 	queries/go.scm queries/json.scm queries/c.scm | $(BUILD)
-	python3 gen_queries.py vendor queries $@
+	python3 gen_queries.py $(VENDOR) queries $@
 
-$(BUILD)/tree-sitter.o: vendor/tree-sitter/src/lib.c | $(BUILD)
+$(BUILD)/tree-sitter.o: $(VENDOR)/tree-sitter/src/lib.c | $(BUILD)
 	$(CC) $(OPT) $(COMMON_CFLAGS) $(RUNTIME_CFLAGS) -c $< -o $@
 
-$(BUILD)/go_parser.o: vendor/tree-sitter-go/src/parser.c | $(BUILD)
-	$(CC) $(OPT) $(COMMON_CFLAGS) -Ivendor/tree-sitter-go/src -Ivendor/tree-sitter/include -c $< -o $@
+$(BUILD)/go_parser.o: $(VENDOR)/tree-sitter-go/src/parser.c | $(BUILD)
+	$(CC) $(OPT) $(COMMON_CFLAGS) -I$(VENDOR)/tree-sitter-go/src -I$(VENDOR)/tree-sitter/include -c $< -o $@
 
-$(BUILD)/json_parser.o: vendor/tree-sitter-json/src/parser.c | $(BUILD)
-	$(CC) $(OPT) $(COMMON_CFLAGS) -Ivendor/tree-sitter-json/src -Ivendor/tree-sitter/include -c $< -o $@
+$(BUILD)/json_parser.o: $(VENDOR)/tree-sitter-json/src/parser.c | $(BUILD)
+	$(CC) $(OPT) $(COMMON_CFLAGS) -I$(VENDOR)/tree-sitter-json/src -I$(VENDOR)/tree-sitter/include -c $< -o $@
 
-$(BUILD)/c_parser.o: vendor/tree-sitter-c/src/parser.c | $(BUILD)
-	$(CC) $(OPT) $(COMMON_CFLAGS) -Ivendor/tree-sitter-c/src -Ivendor/tree-sitter/include -c $< -o $@
+$(BUILD)/c_parser.o: $(VENDOR)/tree-sitter-c/src/parser.c | $(BUILD)
+	$(CC) $(OPT) $(COMMON_CFLAGS) -I$(VENDOR)/tree-sitter-c/src -I$(VENDOR)/tree-sitter/include -c $< -o $@
 
 $(BUILD)/syntax_pilot.o: harness/syntax_pilot.c $(BUILD)/queries_gen.h | $(BUILD)
 	$(CC) $(OPT) $(COMMON_CFLAGS) -DPILOT_HAVE_GO -DPILOT_HAVE_JSON -DPILOT_HAVE_C \
-		-I$(BUILD) -Ivendor/tree-sitter/include -c $< -o $@
+		-I$(BUILD) -I$(VENDOR)/tree-sitter/include -c $< -o $@
 
 $(BIN): $(OBJS)
 	$(CC) $(OPT) $(OBJS) -o $@
 
 $(BUILD)/trich_syntax.o: engine/trich_syntax.c engine/trich_syntax.h $(BUILD)/queries_gen.h | $(BUILD)
 	$(CC) $(OPT) $(COMMON_CFLAGS) -DPILOT_HAVE_GO -DPILOT_HAVE_JSON -DPILOT_HAVE_C \
-		-I$(BUILD) -Iengine -Ivendor/tree-sitter/include -c $< -o $@
+		-I$(BUILD) -Iengine -I$(VENDOR)/tree-sitter/include -c $< -o $@
 
 $(ENGINE_LIB): $(ENGINE_OBJS)
 	ar rcs $@ $(ENGINE_OBJS)
 
 $(ENGINE_BIN): engine/engine_test.c $(ENGINE_LIB) | $(BUILD)
-	$(CC) $(OPT) $(COMMON_CFLAGS) -Iengine -Ivendor/tree-sitter/include \
+	$(CC) $(OPT) $(COMMON_CFLAGS) -Iengine -I$(VENDOR)/tree-sitter/include \
 		engine/engine_test.c $(ENGINE_LIB) -lpthread -o $@
 
 clean:

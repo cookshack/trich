@@ -1,5 +1,5 @@
 ; M7-T25 additive Go highlight refinements (appended after vendored query).
-; Vendor files under vendor/ stay pinned and unmodified.
+; Vendor files under ../syntax/vendor/ stay pinned and unmodified.
 
 ; Package name is a namespace/package identifier, not plain.
 (package_clause (package_identifier) @type)

@@ -1,1 +1,3 @@
 build/
+# Pilot builds against the shared production vendor tree (../syntax/vendor).
+/vendor/
