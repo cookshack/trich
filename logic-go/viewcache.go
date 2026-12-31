@@ -1318,19 +1318,48 @@ func appendMultilineBlockRows(b *externalRowBlock, p *externalPart, style extern
 
 // renderExternalPartRows renders one part into block-local rows (Row and
 // Hit.Y are local indices; the cache offsets them when serving a snapshot).
-func addQuestionBodyRows(addLine func(id, kind, text string, actions []map[string]any),
+// questionDisplayLines wraps question text to the pane width. Continuation
+// rows keep full width by indenting under the host-drawn option/custom glyph
+// (prefixCols columns) instead of extending past the pane edge.
+func questionDisplayLines(ext *externalViewState, text string, prefixCols int) []string {
+	if ext == nil || ext.wrapCols < 4 {
+		return []string{text}
+	}
+	indent := strings.Repeat(" ", prefixCols)
+	rawLines := splitNormalizedLines(text)
+	out := make([]string, 0, len(rawLines))
+	for _, raw := range rawLines {
+		out = append(out, wrapExternalMessagePrefixed(raw, ext.wrapCols, "", indent)...)
+	}
+	return out
+}
+
+func addQuestionBodyRows(ext *externalViewState,
+	addLine func(id, kind, text string, actions []map[string]any),
 	baseID string, q *externalQuestion) {
 	if q == nil {
 		return
 	}
+	addWrapped := func(id, kind, contKind, text string, prefixCols int) {
+		lines := questionDisplayLines(ext, text, prefixCols)
+		for i, line := range lines {
+			rid := id
+			rowKind := kind
+			if i > 0 {
+				rid = fmt.Sprintf("%s:%d", id, i)
+				rowKind = contKind
+			}
+			addLine(rid, rowKind, line, nil)
+		}
+	}
 	for fi, f := range q.Fields {
 		if f.Header != "" {
-			addLine(fmt.Sprintf("%s:h:%d", baseID, fi), "question-header",
-				f.Header, nil)
+			addWrapped(fmt.Sprintf("%s:h:%d", baseID, fi),
+				"question-header", "question-header", f.Header, 0)
 		}
 		if f.Question != "" {
-			addLine(fmt.Sprintf("%s:t:%d", baseID, fi), "question-text",
-				f.Question, nil)
+			addWrapped(fmt.Sprintf("%s:t:%d", baseID, fi),
+				"question-text", "question-text", f.Question, 0)
 		}
 		for oi, o := range f.Options {
 			label := o.Label
@@ -1340,12 +1369,15 @@ func addQuestionBodyRows(addLine func(id, kind, text string, actions []map[strin
 			if o.Description != "" {
 				label += ": " + o.Description
 			}
-			addLine(fmt.Sprintf("%s:o:%d:%d", baseID, fi, oi),
-				"question-option", label, nil)
+			// Host draws a 2-cell selected/unselected radio glyph before the
+			// option text, and continuation rows use question-text so the
+			// glyph is not repeated on every wrapped line.
+			addWrapped(fmt.Sprintf("%s:o:%d:%d", baseID, fi, oi),
+				"question-option", "question-text", label, 2)
 		}
 		if f.Custom {
-			addLine(fmt.Sprintf("%s:c:%d", baseID, fi), "question-custom",
-				"Your answer...", nil)
+			addWrapped(fmt.Sprintf("%s:c:%d", baseID, fi),
+				"question-custom", "question-text", "Your answer...", 2)
 		}
 	}
 	addLine(baseID+":a", "question-actions", "[a]nswer  [s]kip", nil)
@@ -1385,7 +1417,7 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 		}
 		addLine(qid, "question-record",
 			"▣ Questions ("+status+")", nil)
-		addQuestionBodyRows(addLine, qid, p.question)
+		addQuestionBodyRows(ext, addLine, qid, p.question)
 		return rows
 	}
 	mode := externalThinkingMode(ext)
@@ -1704,7 +1736,7 @@ func renderExternalTailRows(ext *externalViewState, partsHaveRows bool) []viewRo
 		baseID := "question:" + q.ID
 		addLine(baseID, "question", text, actions)
 		if len(q.Fields) > 0 {
-			addQuestionBodyRows(addLine, baseID, &q)
+			addQuestionBodyRows(ext, addLine, baseID, &q)
 		}
 	}
 	for _, q := range ext.Prompt.Queued {

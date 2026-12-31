@@ -164,3 +164,72 @@ func TestAttentionNextLongQuestionFillsPane(t *testing.T) {
 			p.ScrollY, visible, first, last)
 	}
 }
+
+func TestQuestionTextWrapsToPaneWidth(t *testing.T) {
+	work := t.TempDir()
+	svc, ioc, rec, ext, p := newAttentionQuestionService(t, work, []map[string]any{{
+		"header":   "Scope",
+		"question": strings.Repeat("alpha ", 15),
+		"options": []any{
+			map[string]any{
+				"label":       "All",
+				"value":       "all",
+				"description": strings.Repeat("detail ", 12),
+			},
+		},
+	}})
+	svc.syncExternalWrapWidthsForRec(rec)
+	if ext.wrapCols < 4 {
+		t.Fatalf("wrapCols=%d, want wrapped rows", ext.wrapCols)
+	}
+	rows, _ := buildExternalRows(ext)
+	byID := map[string]viewRowItem{}
+	for _, row := range rows {
+		byID[row.ID] = row
+	}
+	textCont, ok := byID["question:q_1:t:0:1"]
+	if !ok {
+		t.Fatalf("long question text did not wrap: %+v", rows)
+	}
+	if textCont.Kind != "question-text" {
+		t.Fatalf("question continuation kind=%q want question-text", textCont.Kind)
+	}
+	optCont, ok := byID["question:q_1:o:0:0:1"]
+	if !ok {
+		t.Fatalf("long option text did not wrap: %+v", rows)
+	}
+	if optCont.Kind != "question-text" || !strings.HasPrefix(optCont.Text, "  ") {
+		t.Fatalf("option continuation row=%+v want indented question-text", optCont)
+	}
+	for _, row := range rows {
+		if row.ID == "question:q_1" {
+			continue // Host renders the question title row as a fixed label.
+		}
+		if w := mdStringWidth(row.Text); w > ext.wrapCols {
+			t.Fatalf("question row %s width=%d exceeds wrapCols=%d: %q",
+				row.ID, w, ext.wrapCols, row.Text)
+		}
+	}
+	first, last := questionBlockRange(t, rows)
+	_, viewports, _ := svc.vm.buildLayout(svc.core)
+	vp := viewports[p.ID]
+	if vp == nil {
+		t.Fatal("missing pane viewport")
+	}
+	visible := paneTableRowsFor(rec, vp.Rows)
+	if last-first+1 >= visible {
+		t.Fatalf("wrapped question block len=%d must be shorter than visible=%d",
+			last-first+1, visible)
+	}
+	p.ScrollY = 0
+	p.codeFollowInit = true
+	p.codeFollowBottom = false
+	if r := revealReq(t, svc, ioc,
+		`{"v":1,"id":"next-wrapped-question","op":"attention","action":"next"}`); r["ok"] != true {
+		t.Fatalf("attention next failed: %v", r)
+	}
+	if first < p.ScrollY || last >= p.ScrollY+visible {
+		t.Fatalf("wrapped question block %d..%d not fully visible at scroll=%d visible=%d",
+			first, last, p.ScrollY, visible)
+	}
+}
