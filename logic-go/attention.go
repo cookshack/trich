@@ -130,10 +130,11 @@ func (s *contextService) revealAttentionCodeRow(p *paneState, rec *serviceViewRe
 			rowIdx = rowIndexByID(rows, base)
 		}
 	}
-	if rowIdx < 0 && strings.HasPrefix(rowID, "part:") {
-		// Multiline/markdown/tool detail rows split a part base ID into
-		// sub-rows (for example part:<id>:0); reveal the first matching row
-		// and treat the consecutive sub-rows as one target block.
+	if rowIdx < 0 {
+		// Multi-row blocks split a base ID into sub-rows (messages,
+		// questions, tool details; for example part:<id>:0 or
+		// question:<id>:o:0:0); reveal the first matching row and treat
+		// the consecutive sub-rows as one target block.
 		for i := range rows {
 			if strings.HasPrefix(rows[i].ID, rowID+":") {
 				rowIdx = i
@@ -146,16 +147,14 @@ func (s *contextService) revealAttentionCodeRow(p *paneState, rec *serviceViewRe
 	}
 	ext.setRowSelection(rows, rowIdx)
 	first, last := rowIdx, rowIdx
-	if strings.HasPrefix(rowID, "part:") {
-		matches := func(id string) bool {
-			return id == rowID || strings.HasPrefix(id, rowID+":")
-		}
-		for first > 0 && matches(rows[first-1].ID) {
-			first--
-		}
-		for last+1 < len(rows) && matches(rows[last+1].ID) {
-			last++
-		}
+	matches := func(id string) bool {
+		return id == rowID || strings.HasPrefix(id, rowID+":")
+	}
+	for first > 0 && matches(rows[first-1].ID) {
+		first--
+	}
+	for last+1 < len(rows) && matches(rows[last+1].ID) {
+		last++
 	}
 	_, viewports, _ := s.vm.buildLayout(s.core)
 	vp := viewports[p.ID]
