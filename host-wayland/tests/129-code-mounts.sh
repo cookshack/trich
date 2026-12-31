@@ -618,6 +618,77 @@ if grep -q '^info host_prompt active=1 kind=code-new .* text="MOUNTPRIMARYCHECKL
 fi
 echo "test: 129 code-new title middle PRIMARY paste + mounts focus no-op PASS"
 
+# Pointer clicks on the built-in draft's mount rows toggle the clicked row
+# (including read-only rows), focus the list, and the header focuses without
+# toggling. Derive the row coordinates from the same rendered geometry.
+M_PTR="$M_DIR/script-pointer.txt"
+node - "$M_DIR/host-paste-primary.out" >"$M_DIR/pointer-geom.txt" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+function fail(m) { console.error('test: 129 pointer geometry ' + m); process.exit(1) }
+let lineH = 0
+let render = null
+let inputRows = 0
+for (const line of lines) {
+  let m = line.match(/^info viewport .* line_h=(\d+)/)
+  if (m) lineH = Number(m[1])
+  m = line.match(/^info code_mounts_render active=1 kind=code-new theme=dark scale=1 x=(\d+) y=(\d+) w=\d+ h=(\d+) rows=\d+ count=3 selected=2 cursor=0 scroll=0 focus=title/)
+  if (m && !render) render = { x: Number(m[1]), y: Number(m[2]), h: Number(m[3]) }
+  m = line.match(/^info host_prompt_panel active=1 kind=code-new .*input_rows=(\d+)/)
+  if (m && !inputRows) inputRows = Number(m[1])
+}
+if (!lineH || !render || !inputRows) fail('missing viewport/render/input geometry')
+const contentRows = render.h / lineH
+const baseRow = contentRows > 1 ? 1 : 0
+const headerRow = baseRow + inputRows + 1
+const x = render.x + 40
+const y = r => render.y + (r + 0.5) * lineH
+console.log(x, y(headerRow), y(headerRow + 1), y(headerRow + 2), y(headerRow + 3))
+NODE
+read -r M_PTR_X M_PTR_HEADER M_PTR_ROW0 M_PTR_ROW1 M_PTR_ROW2 <"$M_DIR/pointer-geom.txt"
+cat >"$M_PTR" <<SCRIPT
+command run code
+key N
+click-at $M_PTR_X $M_PTR_HEADER
+click-at $M_PTR_X $M_PTR_ROW2
+click-at $M_PTR_X $M_PTR_ROW2
+click-at $M_PTR_X $M_PTR_ROW0
+click-at $M_PTR_X $M_PTR_ROW1
+click-at $M_PTR_X $M_PTR_HEADER
+SCRIPT
+run_m_host "$M1_RT" "$WORK" "$M_PTR" "$M_DIR/host-pointer.out" \
+  "$M_DIR/host-pointer.err" "$M_DIR/steps-pointer" "$M_DIR/host-pointer.ppm"
+node - "$M_DIR/host-pointer.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+function fail(m) {
+  console.error('test: 129 ' + m)
+  console.error(lines.filter(l => /prompt_pointer|code_mounts|info click /.test(l)).slice(-40).join('\n'))
+  process.exit(1)
+}
+function one(re, desc) {
+  if (!lines.some(l => re.test(l))) fail(desc + ' missing ' + re)
+}
+// Header focus first (no toggle), gamma on/off, alpha (read-only) off, beta off, header no toggle.
+one(/^info prompt_pointer kind=code-new action=activate source=pointer row=\d+ index=-1 count=3 reason=mounts_header$/, 'header pointer activate')
+one(/^info prompt_pointer kind=code-new action=activate source=pointer row=\d+ index=2 count=3 reason=mount$/, 'gamma pointer activate')
+one(/^info prompt_pointer kind=code-new action=activate source=pointer row=\d+ index=0 count=3 reason=mount$/, 'ro alpha pointer activate')
+one(/^info prompt_pointer kind=code-new action=activate source=pointer row=\d+ index=1 count=3 reason=mount$/, 'beta pointer activate')
+const toggles = lines.filter(l => l.startsWith('info code_mounts action=toggle source=pointer '))
+const want = [3, 2, 1, 0]
+if (toggles.length !== 4) fail('pointer toggle count ' + toggles.length + ' want 4')
+want.forEach((sel, i) => {
+  const re = new RegExp('selected=' + sel + ' cursor=' + [2, 2, 0, 1][i] + ' ')
+  if (!re.test(toggles[i])) fail('pointer toggle ' + i + ' mismatch ' + toggles[i] + ' want selected=' + sel)
+})
+const focuses = lines.filter(l => l.startsWith('info code_mounts action=focus source=pointer '))
+if (focuses.length !== 6) fail('pointer focus count ' + focuses.length + ' want 6')
+if (!/selected=2 cursor=0 /.test(focuses[0])) fail('header click toggled or moved cursor: ' + focuses[0])
+if (!/selected=1 cursor=0 /.test(focuses[4])) fail('alpha click did not toggle read-only row: ' + focuses[4])
+one(/^info code_mounts_render active=1 kind=code-new theme=dark scale=1 .*count=3 selected=0 cursor=1 scroll=0 focus=mounts/, 'pointer-off render state')
+NODE
+echo "test: 129 code-new mount pointer click/header/read-only toggle PASS"
+
 # A-p/Up/C-p recall the shared initial Code prompt history in the code-new
 # title input while the mount checklist stays visible; A-n/Down restore the
 # draft and Escape cancels without a create request.

@@ -17809,10 +17809,11 @@ static void draw_prompt_panel_for_pane(Host *h, ShmBuffer *b,
         if (is_cursor && h->host_prompt_mounts_focus)
           buf_fill_color(b, g.x0 + 2 * s, ry, g.x1 - 2 * s, ry + line_h,
                          pal->overlay_selected_bg);
-        snprintf(line, sizeof(line), "[%s] %.160s%s",
-                 h->host_prompt_mounts_selected[idx] ? "x" : " ",
+        snprintf(line, sizeof(line), "%s %.160s%s",
+                 h->host_prompt_mounts_selected[idx] ? "\xE2\x9C\x93"
+                                                     : "\xC2\xB7",
                  h->host_prompt_mounts_label[idx],
-                 h->host_prompt_mounts_ro[idx] ? "  [ro]" : "");
+                 h->host_prompt_mounts_ro[idx] ? "  read-only" : "");
         baseline = (double)ry + (double)h->ascent_px;
         draw_text_run(h, b, line, strlen(line),
                       (double)(g.x0 + 6 * s), baseline, g.x0, ry, g.x1,

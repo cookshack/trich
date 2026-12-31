@@ -7012,10 +7012,11 @@ void draw_code_mounts_overlay(Host *h, ShmBuffer *b) {
     if (is_cursor && h->host_prompt_mounts_focus)
       buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + h->line_h,
                      pal->overlay_selected_bg);
-    snprintf(line, sizeof(line), "[%s] %.160s%s",
-             h->host_prompt_mounts_selected[i] ? "x" : " ",
+    snprintf(line, sizeof(line), "%s %.160s%s",
+             h->host_prompt_mounts_selected[i] ? "\xE2\x9C\x93"
+                                               : "\xC2\xB7",
              h->host_prompt_mounts_label[i],
-             h->host_prompt_mounts_ro[i] ? "  [ro]" : "");
+             h->host_prompt_mounts_ro[i] ? "  read-only" : "");
     baseline = (double)row_y + (double)h->ascent_px;
     draw_text_run(h, b, line, strlen(line), (double)(x0 + 6 * s), baseline,
                   x0, y0, x1, y1,
@@ -11613,12 +11614,112 @@ int host_code_new_focused(const Host *h) {
          strcmp(e->builtin_surface, "code-new") == 0;
 }
 
+/* Shared layout for the built-in code-new mount checklist. The renderer and
+ * pointer hit-tester both use this so row coordinates and the scroll window
+ * cannot drift apart. */
+typedef struct {
+  int header_row;
+  int first_row;
+  int item_rows;
+  int scroll;
+  int count;
+} HostCodeNewMountLayout;
+
+static int host_code_new_mount_layout(Host *h, int x0, int x1,
+                                      int content_rows,
+                                      HostCodeNewMountLayout *out) {
+  int base_row;
+  int rows_left;
+  int input_cols;
+  int input_rows;
+  int header_row;
+  int available;
+  int count;
+  int scroll;
+  int cursor;
+  int item_rows;
+  int max_scroll;
+
+  if (!h || !out || content_rows < 1 ||
+      !host_prompt_code_mounts_active(h))
+    return 0;
+  memset(out, 0, sizeof(*out));
+  base_row = content_rows > 1 ? 1 : 0;
+  rows_left = content_rows - base_row;
+  if (rows_left < 1)
+    rows_left = 1;
+  input_cols = host_code_new_input_cols(h, x0, x1);
+  input_rows = host_code_new_input_rows(h, input_cols, rows_left);
+  header_row = base_row + input_rows + 1;
+  if (header_row >= content_rows)
+    return 0;
+  available = content_rows - header_row - 1;
+  if (available < 0)
+    available = 0;
+  count = h->host_prompt_mounts_count;
+  if (count < 0)
+    count = 0;
+  item_rows = available;
+  /* Reserve the last available row for the "... x-y of count" marker when
+   * the list overflows and there is at least one item row left. */
+  if (count > available && available >= 2)
+    item_rows = available - 1;
+  scroll = h->host_prompt_mounts_scroll;
+  if (scroll < 0)
+    scroll = 0;
+  cursor = h->host_prompt_mounts_cursor;
+  if (count > 0 && (cursor < 0 || cursor >= count))
+    cursor = count - 1;
+  if (item_rows > 0 && count > 0) {
+    if (cursor < scroll)
+      scroll = cursor;
+    if (cursor >= scroll + item_rows)
+      scroll = cursor - item_rows + 1;
+    max_scroll = count - item_rows;
+    if (max_scroll < 0)
+      max_scroll = 0;
+    if (scroll > max_scroll)
+      scroll = max_scroll;
+  }
+  else
+    scroll = 0;
+  if (scroll < 0)
+    scroll = 0;
+  out->header_row = header_row;
+  out->first_row = header_row + 1;
+  out->item_rows = item_rows;
+  out->scroll = scroll;
+  out->count = count;
+  return 1;
+}
+
+static int host_code_new_mount_hit(const HostCodeNewMountLayout *l,
+                                   int row, int *out_index) {
+  int idx;
+
+  if (out_index)
+    *out_index = -1;
+  if (!l || row < 0)
+    return 0;
+  if (row == l->header_row)
+    return 1;
+  if (row < l->first_row || row >= l->first_row + l->item_rows)
+    return 0;
+  idx = l->scroll + (row - l->first_row);
+  if (idx < 0 || idx >= l->count)
+    return 0;
+  if (out_index)
+    *out_index = idx;
+  return 2;
+}
+
 int host_code_new_prompt_pointer_click(Host *h, double lx, double ly,
                                        const char *source) {
   const ServiceView *v;
   const ServicePane *p = NULL;
   const ServiceViewEntry *e;
   HostPromptMetaGeom mg;
+  HostCodeNewMountLayout mount_layout;
   char pane_id[96];
   char view_id[96];
   const char *src = source && source[0] ? source : "pointer";
@@ -11627,6 +11728,11 @@ int host_code_new_prompt_pointer_click(Host *h, double lx, double ly,
   int by;
   int i;
   int active;
+  int content_y0;
+  int content_rows;
+  int row = 0;
+  int mount_row = -1;
+  int mount_kind = 0;
 
   if (!h || !h->svc || h->line_h <= 0 || h->cell_w <= 0.0)
     return 0;
@@ -11660,14 +11766,41 @@ int host_code_new_prompt_pointer_click(Host *h, double lx, double ly,
   e = service_view_find_entry(v, p->view);
   if (!e || !host_entry_is_code_new(e))
     return 0;
-  if (!host_code_new_prompt_enter_geom(h, p, &mg))
-    return 0;
   {
-    int is_enter = host_prompt_meta_enter_hit(&mg, h, lx, ly);
-    int is_model = host_prompt_meta_model_hit(&mg, h, lx, ly);
+    int is_enter = 0;
+    int is_model = 0;
 
-    if (!is_enter && !is_model)
-      return 0;
+    if (host_code_new_prompt_enter_geom(h, p, &mg)) {
+      is_enter = host_prompt_meta_enter_hit(&mg, h, lx, ly);
+      is_model = host_prompt_meta_model_hit(&mg, h, lx, ly);
+    }
+    if (!is_enter && !is_model) {
+      int px0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+      int px1 = h->margin_px +
+                (int)llround((double)(p->x + p->cols) * h->cell_w);
+      int py0 = h->content_top + p->y * h->line_h;
+      int py1 = h->content_top + (p->y + p->rows) * h->line_h;
+
+      if (px0 < 0)
+        px0 = 0;
+      if (px1 > h->width * s)
+        px1 = h->width * s;
+      if (py0 < h->content_top)
+        py0 = h->content_top;
+      if (py1 > h->status_top)
+        py1 = h->status_top;
+      content_y0 = py0 + host_pane_modeline_rows(h, p) * h->line_h;
+      content_rows = host_pane_render_rows(h, p);
+      if (content_y0 > py1)
+        content_y0 = py1;
+      row = (by - content_y0) / h->line_h;
+      if (!host_code_new_mount_layout(h, px0, px1, content_rows,
+                                      &mount_layout))
+        return 0;
+      mount_kind = host_code_new_mount_hit(&mount_layout, row, &mount_row);
+      if (mount_kind == 0)
+        return 0;
+    }
     snprintf(pane_id, sizeof(pane_id), "%s", p->id ? p->id : "");
     snprintf(view_id, sizeof(view_id), "%s", e->id ? e->id : p->view);
     active = v->active_pane && pane_id[0] &&
@@ -11683,6 +11816,23 @@ int host_code_new_prompt_pointer_click(Host *h, double lx, double ly,
     }
     host_code_new_sync_ui(h);
     if (!host_code_new_focused(h) || strcmp(h->code_new_view, view_id) != 0) {
+      h->redraw_needed = 1;
+      return 1;
+    }
+    if (mount_kind == 1) {
+      printf("info prompt_pointer kind=code-new action=activate source=%s "
+             "row=%d index=-1 count=%d reason=mounts_header\n", src, row,
+             mount_layout.count);
+      host_prompt_code_mounts_focus(h, 1, src);
+      h->redraw_needed = 1;
+      return 1;
+    }
+    if (mount_kind == 2) {
+      printf("info prompt_pointer kind=code-new action=activate source=%s "
+             "row=%d index=%d count=%d reason=mount\n", src, row, mount_row,
+             mount_layout.count);
+      host_prompt_code_mounts_focus(h, 1, src);
+      host_prompt_code_mounts_toggle(h, mount_row, src);
       h->redraw_needed = 1;
       return 1;
     }
@@ -12677,6 +12827,39 @@ static int host_code_new_input_rows(const Host *h, int cols, int max_rows) {
   return rows;
 }
 
+static void host_code_new_draw_mount_row(Host *h, ShmBuffer *b,
+                                         const HostPalette *pal, int s,
+                                         int x0, int x1, int y, int bottom,
+                                         int selected, int ro,
+                                         const char *label,
+                                         int cursor_focus) {
+  const char *marker = selected ? "\xE2\x9C\x93" : "\xC2\xB7";
+  double cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
+  double marker_x = (double)(x0 + 4 * s);
+  double label_x = marker_x + 2.0 * cw;
+  double baseline = (double)y + (double)h->ascent_px;
+  char text[HOST_CODE_MOUNT_LABEL_CAP + 64];
+  int len;
+
+  snprintf(text, sizeof(text), "%.160s", label ? label : "");
+  len = (int)strlen(text);
+  draw_text_run(h, b, marker, strlen(marker), marker_x, baseline, x0, y,
+                x1, bottom, selected ? pal->text_emph : pal->text_dim, 0);
+  if (len > 0)
+    draw_text_run(h, b, text, (size_t)len, label_x, baseline, x0, y, x1,
+                  bottom, cursor_focus ? pal->text_emph : pal->text_primary,
+                  0);
+  if (ro) {
+    const char *ro_text = "read-only";
+    double ro_x = label_x +
+                   (double)display_width_segment(text, (size_t)len, NULL) * cw +
+                   2.0 * cw;
+
+    draw_text_run(h, b, ro_text, strlen(ro_text), ro_x, baseline, x0, y, x1,
+                  bottom, pal->text_dim, 0);
+  }
+}
+
 static void host_code_new_draw_prompt_meta(Host *h,
                                            const ServiceViewEntry *e,
                                            ShmBuffer *b, int x0, int x1,
@@ -12779,16 +12962,14 @@ static void host_code_new_draw_peer(Host *h, ShmBuffer *b,
     row++;
     for (i = 0; i < e->n_builtin_mounts && row < content_rows; i++) {
       char shortp[512];
-      char line[HOST_CODE_MOUNT_LABEL_CAP + 64];
+      int ry;
 
       if (!e->builtin_mounts[i] || !e->builtin_mounts[i][0])
         continue;
       host_path_short_home(e->builtin_mounts[i], shortp, sizeof(shortp));
-      snprintf(line, sizeof(line), "[x] %.160s", shortp);
-      draw_text_run(h, b, line, strlen(line), (double)(x0 + 4 * s),
-                    (double)(content_y0 + row * h->line_h) +
-                        (double)h->ascent_px,
-                    x0, content_y0, x1, (int)bottom, pal->text_primary, 0);
+      ry = content_y0 + row * h->line_h;
+      host_code_new_draw_mount_row(h, b, pal, s, x0, x1, ry, (int)bottom, 1,
+                                   0, shortp, 0);
       row++;
     }
   }
@@ -12808,9 +12989,7 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
   int cursor_col = 0;
   int first_line = 0;
   int row = 0;
-  int max_mount_rows;
-  int scroll;
-  int count;
+  HostCodeNewMountLayout mounts;
   int tx0 = 0;
   int tx1 = 0;
   int input_cols = 1;
@@ -12980,38 +13159,22 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
   }
   if (!host_prompt_code_mounts_active(h))
     return;
-  row = base_row + input_rows + 1;
-  if (row >= content_rows)
+  if (!host_code_new_mount_layout(h, x0, x1, content_rows, &mounts))
     return;
-  count = h->host_prompt_mounts_count;
-  max_mount_rows = content_rows - row;
-  if (max_mount_rows < 1)
-    max_mount_rows = 1;
-  scroll = h->host_prompt_mounts_scroll;
-  if (h->host_prompt_mounts_cursor < scroll)
-    scroll = h->host_prompt_mounts_cursor;
-  if (h->host_prompt_mounts_cursor >= scroll + max_mount_rows)
-    scroll = h->host_prompt_mounts_cursor - max_mount_rows + 1;
-  if (scroll < 0)
-    scroll = 0;
-  if (count > 0 && scroll > count - 1)
-    scroll = count - 1;
-  h->host_prompt_mounts_scroll = scroll;
+  h->host_prompt_mounts_scroll = mounts.scroll;
   {
     int selected = 0;
-    int ro_count = 0;
     int j;
 
-    for (j = 0; j < count; j++) {
+    for (j = 0; j < mounts.count; j++)
       if (h->host_prompt_mounts_selected[j])
         selected++;
-      if (h->host_prompt_mounts_ro[j])
-        ro_count++;
-    }
     snprintf(header, sizeof(header), "Mounts (%d/%d)  %s%s", selected,
-             count, h->host_prompt_mounts_focus ? "mounts" : "title",
+             mounts.count,
+             h->host_prompt_mounts_focus ? "mounts" : "title",
              h->host_prompt_mounts_truncated ? "  [truncated]" : "");
     host_ui_text_log(h, "code-mounts", header);
+    row = mounts.header_row;
     draw_text_run(h, b, header, strlen(header),
                   (double)(x0 + 4 * s),
                   (double)(content_y0 + row * h->line_h) +
@@ -13020,7 +13183,7 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                   content_y0 + content_rows * h->line_h,
                   pal->text_emph, 0);
     row++;
-    if (count <= 0) {
+    if (mounts.count <= 0) {
       const char *msg = "(no mount candidates)";
 
       draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 4 * s),
@@ -13030,33 +13193,31 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                     content_y0 + content_rows * h->line_h,
                     pal->text_dim, 0);
     }
-    for (j = scroll; j < count && row < content_rows; j++) {
+    for (j = mounts.scroll;
+         j < mounts.count && row < mounts.first_row + mounts.item_rows; j++) {
       int ry = content_y0 + row * h->line_h;
-      double baseline = (double)ry + (double)h->ascent_px;
-      char line[HOST_CODE_MOUNT_LABEL_CAP + 64];
       int is_cursor = j == h->host_prompt_mounts_cursor;
 
       if (is_cursor && h->host_prompt_mounts_focus)
         buf_fill_color(b, x0 + 2 * s, ry, x1 - 2 * s, ry + h->line_h,
                        pal->overlay_selected_bg);
-      snprintf(line, sizeof(line), "[%s] %.160s%s",
-               h->host_prompt_mounts_selected[j] ? "x" : " ",
-               h->host_prompt_mounts_label[j],
-               h->host_prompt_mounts_ro[j] ? "  [ro]" : "");
-      draw_text_run(h, b, line, strlen(line), (double)(x0 + 4 * s), baseline,
-                    x0, content_y0, x1,
-                    content_y0 + content_rows * h->line_h,
-                    is_cursor && h->host_prompt_mounts_focus
-                        ? pal->text_emph : pal->text_primary, 0);
+      host_code_new_draw_mount_row(h, b, pal, s, x0, x1, ry,
+                                   content_y0 + content_rows * h->line_h,
+                                   h->host_prompt_mounts_selected[j],
+                                   h->host_prompt_mounts_ro[j],
+                                   h->host_prompt_mounts_label[j],
+                                   is_cursor &&
+                                       h->host_prompt_mounts_focus);
       row++;
     }
-    if (count > max_mount_rows) {
+    if (mounts.count > mounts.item_rows) {
       char more[64];
 
-      snprintf(more, sizeof(more), "... %d-%d of %d", scroll + 1,
-               scroll + max_mount_rows > count ? count
-                                               : scroll + max_mount_rows,
-               count);
+      snprintf(more, sizeof(more), "... %d-%d of %d", mounts.scroll + 1,
+               mounts.scroll + mounts.item_rows > mounts.count
+                   ? mounts.count
+                   : mounts.scroll + mounts.item_rows,
+               mounts.count);
       if (row < content_rows)
         draw_text_run(h, b, more, strlen(more), (double)(x0 + 4 * s),
                       (double)(content_y0 + row * h->line_h) +
@@ -13067,8 +13228,8 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
     }
     snprintf(key, sizeof(key), "%s|%d|%d|%d,%d,%d,%d|%d|%d|%d|%d|%d|%d",
              host_theme_name(h), s, content_rows, x0, content_y0, x1 - x0,
-             content_rows * h->line_h, count, selected,
-             h->host_prompt_mounts_cursor, scroll,
+             content_rows * h->line_h, mounts.count, selected,
+             h->host_prompt_mounts_cursor, mounts.scroll,
              h->host_prompt_mounts_focus, input_rows);
     if (strcmp(key, h->host_prompt_mounts_render_key) != 0) {
       snprintf(h->host_prompt_mounts_render_key,
@@ -13077,8 +13238,8 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
              "scale=%d x=%d y=%d w=%d h=%d rows=%d count=%d selected=%d "
              "cursor=%d scroll=%d focus=%s truncated=%d source=render\n",
              host_theme_name(h), s, x0, content_y0, x1 - x0,
-             content_rows * h->line_h, max_mount_rows, count, selected,
-             h->host_prompt_mounts_cursor, scroll,
+             content_rows * h->line_h, mounts.item_rows, mounts.count,
+             selected, h->host_prompt_mounts_cursor, mounts.scroll,
              h->host_prompt_mounts_focus ? "mounts" : "title",
              h->host_prompt_mounts_truncated);
       fflush(stdout);
