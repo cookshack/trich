@@ -3,6 +3,22 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Code Planner reminders via agent instructions (2026-12-31)
+
+- The custom `planner` plugin in `docker/opencode/plugin/planner.ts` was a stale
+  copy of the pre-refactor built-in plan reminder state machine: it emitted
+  synthetic user-role reminders from both an SSE event listener and a per-request
+  context hook, which could race into duplicate messages and steered fake user
+  turns into running sessions.
+- Switch to the built-in `agent.instructions = { selected, unselected }` facility
+  used by current upstream plan: selected text is active while planner is
+  selected, unselected text is sent once on switching away, and core instruction
+  state renders the transition as a system update and handles compaction/reverts
+  without event races. Reminder wrappers are plain text, not `<system-reminder>`.
+- Permissions are unchanged: planner still has `edit` denied on `*` with no
+  plan-directory carve-out, `question` allowed, general subagent denied, and
+  `execute.before` refusal for `edit`/`write`/`patch`.
+
 ## VC commit untracked confirm, Bred raw status, and push helper (2026-12-30)
 
 - Owner direction: `vc commit` should not refuse with "Untracked files must be
