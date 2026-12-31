@@ -257,3 +257,74 @@ func TestCodeNewUpdateValidationAndNoMutation(t *testing.T) {
 		t.Fatalf("invalid updates bumped seq %d -> %d", seqBefore, svc.seq)
 	}
 }
+
+func TestCodeNewOpenDirOverridesInheritedCurrentDir(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	dirA := filepath.Join(work, "alpha")
+	dirB := filepath.Join(work, "beta")
+	for _, d := range []string{dirA, dirB} {
+		if err := os.MkdirAll(d, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	canon := func(p string) string {
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			p = r
+		}
+		return filepath.ToSlash(filepath.Clean(p))
+	}
+	svc, ioc := newBuiltinTestService(t, work, "edit", `,"capabilities":["builtin-buffers"]`)
+	defer svc.closeAsync()
+	if r := builtinReq(t, svc, ioc, `{"v":1,"id":"dir-a","op":"open-dir","path":"`+dirA+`"}`); r["ok"] != true {
+		t.Fatalf("open-dir alpha failed: %v", r)
+	}
+	// Explicit dir overrides the active view's inherited current dir.
+	r := builtinReq(t, svc, ioc,
+		`{"v":1,"id":"cn-dir","op":"builtin","action":"open","surface":"code-new","dir":"`+dirB+`"}`)
+	if r["ok"] != true || r["created"] != true || r["surface"] != builtinSurfaceCodeNew {
+		t.Fatalf("open code-new dir failed: %v", r)
+	}
+	id, _ := r["view_id"].(string)
+	if id == "" {
+		t.Fatal("code-new missing view_id")
+	}
+	if got := cdCurrentDir(t, r, id); got != canon(dirB) {
+		t.Fatalf("code-new explicit current_dir = %q, want %q", got, canon(dirB))
+	}
+	// Absent dir keeps inheriting the active view's current dir.
+	if r := builtinReq(t, svc, ioc, `{"v":1,"id":"dir-a2","op":"open-dir","path":"`+dirA+`"}`); r["ok"] != true {
+		t.Fatalf("open-dir alpha again failed: %v", r)
+	}
+	r = builtinReq(t, svc, ioc, `{"v":1,"id":"cn-inherit","op":"builtin","action":"open","surface":"code-new"}`)
+	if r["ok"] != true {
+		t.Fatalf("open inherited code-new failed: %v", r)
+	}
+	if got := cdCurrentDir(t, r, r["view_id"].(string)); got != canon(dirA) {
+		t.Fatalf("code-new inherited current_dir = %q, want %q", got, canon(dirA))
+	}
+	// Restore save carries the explicit draft directory.
+	data, err := json.Marshal(svc.buildRestoreFile())
+	if err != nil {
+		t.Fatalf("marshal restore failed: %v", err)
+	}
+	if !strings.Contains(string(data), `"current_dir":"`+canon(dirB)+`"`) {
+		t.Fatalf("restore did not carry code-new explicit dir: %s", string(data))
+	}
+	// Invalid dirs are rejected without seq mutation.
+	seqBefore := svc.seq
+	bad := []string{
+		`{"v":1,"id":"bd1","op":"builtin","action":"open","surface":"code-new","dir":5}`,
+		`{"v":1,"id":"bd2","op":"builtin","action":"open","surface":"code-new","dir":""}`,
+		`{"v":1,"id":"bd3","op":"builtin","action":"open","surface":"code-new","dir":"` + filepath.Join(work, "missing-dir") + `"}`,
+	}
+	for _, line := range bad {
+		r = builtinReq(t, svc, ioc, line)
+		if r["ok"] != false || r["code"] != "invalid_request" {
+			t.Fatalf("bad code-new dir accepted: %s -> %v", line, r)
+		}
+	}
+	if svc.seq != seqBefore {
+		t.Fatalf("invalid dirs bumped seq %d -> %d", seqBefore, svc.seq)
+	}
+}

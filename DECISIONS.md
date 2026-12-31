@@ -3,6 +3,31 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Code Overview N new session uses selected row directory (2026-12-31)
+
+- Owner request: `N` (New Code session) in Code Overview should open/create the
+  new Code session in the same directory as the currently selected row.
+- Host `host_attention_selected_dir` resolves the selected Code Overview row's
+  work directory: a live session row uses `session.work`; an attention row uses
+  the owning Code view/session directory (matching live session by view/session
+  id, falling back to the service view entry `current_dir`). Only an existing
+  absolute directory is used; empty overview/no selection or an unusable path
+  keeps the prior inherited-directory fallback. Lowercase `n` remains row-down.
+- The Code Overview `N` handler passes the selected dir to the existing
+  `host_open_code_new_prompt_in(h, "key", "", dir)` (same explicit-dir code-new
+  path used by `code question`), which sends `work:"<dir>"` on `code-mounts` and
+  additive `dir` on `builtin open surface=code-new`; `attention_code_new` logs
+  additive `dir="<escaped>"`. Service `code-new` explicit-dir validation and
+  draft `current_dir` persistence/modeline/restore are reused unchanged, so
+  mount defaults, created sessions, snapshot, modeline, and restore all use the
+  selected row directory for container and static-fallback paths.
+- Coverage: new `host-wayland/tests/275-code-overview-new-dir.sh` PASS (session
+  row dirs A/B, attention row dir while Code Overview own dir C differs,
+  code-mounts/`builtin` dir fields, created session current dirs, token
+  non-leak); `TestCodeNewOpenDirOverridesInheritedCurrentDir` PASS; related
+  `201`/`129`/`061`/`243-code-new-buffer`/`256`/`264`/`267`/`271`/`272`/
+  `274-code-question` + `host-unit-tests` 4284/0 PASS; details in `STATUS.md`.
+
 ## Inline y/n confirmation prompt 1.2x + two-row band (2026-12-31)
 
 Owner asked for a y/n prompt font larger than base, about halfway between the

@@ -13144,6 +13144,91 @@ static int host_attention_selected_buffer(Host *h, char *view, size_t view_cap,
   return 1;
 }
 
+/* Resolve the work directory of the currently selected Code Overview row:
+ * a session row's work dir, or an attention row's owning Code view/session
+ * dir. Returns 1 only for an existing absolute directory; otherwise callers
+ * keep the prior inherited-dir fallback. */
+static int host_attention_selected_dir(Host *h, char *out, size_t cap) {
+  const ServiceView *v;
+  const ServiceAttention *a = NULL;
+  const ServiceSession *sess[HOST_ATTENTION_MAX_SESSIONS];
+  const ServiceSession *s = NULL;
+  const ServiceViewEntry *e;
+  struct stat st;
+  char raw[4096];
+  char abs[4096];
+  int n_att;
+  int n_sess;
+  int count;
+  int index;
+  int i;
+
+  if (out && cap)
+    out[0] = '\0';
+  if (!h || !h->svc || !out || cap == 0)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v)
+    return 0;
+  host_attention_clamp(h, NULL);
+  n_att = v->n_attention;
+  n_sess = host_attention_sessions_collect(v, sess,
+                                           HOST_ATTENTION_MAX_SESSIONS);
+  count = n_att + n_sess;
+  index = h->attention.selection;
+  if (count <= 0 || index < 0 || index >= count)
+    return 0;
+  raw[0] = '\0';
+  if (index < n_att) {
+    a = &v->attention[index];
+    if (!a || !a->view || !a->view[0])
+      return 0;
+    for (i = 0; i < n_sess; i++) {
+      const ServiceSession *cs = sess[i];
+
+      if (cs && cs->view && strcmp(cs->view, a->view) == 0 &&
+          cs->work && cs->work[0]) {
+        snprintf(raw, sizeof(raw), "%s", cs->work);
+        break;
+      }
+    }
+    if (!raw[0] && a->session && a->session[0]) {
+      for (i = 0; i < n_sess; i++) {
+        const ServiceSession *cs = sess[i];
+
+        if (cs && cs->id && strcmp(cs->id, a->session) == 0 &&
+            cs->work && cs->work[0]) {
+          snprintf(raw, sizeof(raw), "%s", cs->work);
+          break;
+        }
+      }
+    }
+    if (!raw[0]) {
+      e = service_view_find_entry(v, a->view);
+      if (e)
+        (void)host_entry_current_dir(h, e, raw, sizeof(raw));
+    }
+  }
+  else {
+    s = sess[index - n_att];
+    if (s && s->work && s->work[0])
+      snprintf(raw, sizeof(raw), "%s", s->work);
+  }
+  if (!raw[0])
+    return 0;
+  abs[0] = '\0';
+  if (host_current_dir_abs(h, raw, abs, sizeof(abs)) != 0)
+    return 0;
+  if (abs[0] != '/' || host_file_path_has_control(abs))
+    return 0;
+  if (stat(abs, &st) != 0 || !S_ISDIR(st.st_mode))
+    return 0;
+  if (strlen(abs) >= cap)
+    return 0;
+  snprintf(out, cap, "%s", abs);
+  return 1;
+}
+
 int host_attention_key(Host *h, const char *seq) {
   if (!host_attention_active(h) || !seq)
     return 0;
@@ -13183,9 +13268,18 @@ int host_attention_key(Host *h, const char *seq) {
     return 1;
   }
   if (strcmp(seq, "N") == 0) {
-    int ok = host_open_code_new_prompt(h, "key", "");
+    char dir[4096];
+    char dirlog[4200];
+    int ok;
 
-    printf("info attention_code_new ok=%d source=key\n", ok);
+    dir[0] = '\0';
+    (void)host_attention_selected_dir(h, dir, sizeof(dir));
+    ok = host_open_code_new_prompt_in(h, "key", "",
+                                          dir[0] ? dir : NULL);
+    dirlog[0] = '\0';
+    log_escape_text_limit(dir, dirlog, sizeof(dirlog), 4000);
+    printf("info attention_code_new ok=%d dir=\"%s\" source=key\n", ok,
+           dirlog);
     fflush(stdout);
     return 1;
   }

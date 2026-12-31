@@ -1,6 +1,23 @@
 # Status
 
-Updated: 2026-12-31 (Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+Updated: 2026-12-31 (Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+## Code Overview N opens new Code session in selected row dir (2026-12-31)
+
+`N` in Code Overview now opens the `code-new` draft in the selected row's
+directory: a live session row's `work` dir, or an attention row's owning Code
+view/session dir, instead of Code Overview's own dir. The N handler passes that
+dir to the existing explicit-dir `host_open_code_new_prompt_in`, which fetches
+`code-mounts` with the explicit work dir and sends additive `builtin open ...
+dir`; the service `code-new` binding records the validated `current_dir` so
+snapshot/modeline/restore and both container and static creates land in that
+dir. Empty/no-row or unusable dir keeps the prior fallback; lowercase `n`
+remains row-down. Coverage: `275-code-overview-new-dir.sh` PASS (session rows
+A/B, attention row, Code Overview dir C discriminator, token non-leak),
+`TestCodeNewOpenDirOverridesInheritedCurrentDir`,
+`274-code-question`/`201`/`129`/`061`/`243-code-new-buffer`/`256`/`264`/`267`/
+`271`/`272`, `host-unit-tests` 4284/0, `go test .` PASS; details in
+`DECISIONS.md`.
+
 
 ## Viewcache split + cache invariants (2026-12-31)
 
