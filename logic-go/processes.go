@@ -2089,10 +2089,18 @@ func (ps *procSampler) isPaused() bool {
 }
 
 func (s *contextService) procIntervalMs() int {
-	if !s.procTickExplicit && s.profileConfig != nil {
-		if _, present := s.profileConfig.Options["top.intervalMs"]; present {
-			if n := s.topOptionInt("top.intervalMs", 0, 100, 60000); n > 0 {
-				return n
+	if !s.procTickExplicit {
+		s.procMu.Lock()
+		override := s.procIntervalOverride
+		s.procMu.Unlock()
+		if override >= 100 && override <= 60000 {
+			return override
+		}
+		if s.profileConfig != nil {
+			if _, present := s.profileConfig.Options["top.intervalMs"]; present {
+				if n := s.topOptionInt("top.intervalMs", 0, 100, 60000); n > 0 {
+					return n
+				}
 			}
 		}
 	}
@@ -2100,6 +2108,31 @@ func (s *contextService) procIntervalMs() int {
 		return 1000
 	}
 	return s.procTickMs
+}
+
+func (s *contextService) setProcIntervalOverride(ms int) bool {
+	if s == nil || s.procTickExplicit {
+		return false
+	}
+	if ms < 100 || ms > 60000 {
+		return false
+	}
+	s.procMu.Lock()
+	changed := s.procIntervalOverride != ms
+	s.procIntervalOverride = ms
+	s.procMu.Unlock()
+	if changed {
+		if rec := s.processesSingleton(); rec != nil && rec.Processes != nil {
+			rec.Processes.Summary.IntervalMs = ms
+		}
+		if s.procSampler != nil {
+			select {
+			case s.procSampler.wakeCh <- struct{}{}:
+			default:
+			}
+		}
+	}
+	return changed
 }
 
 func (s *contextService) procRootPath() string {
@@ -2161,6 +2194,9 @@ func (ps *procSampler) run() {
 	defer close(ps.done)
 	sc := newProcScanner(ps.root, ps.attribRoot, ps.intervalMs)
 	for {
+		intervalMs := ps.svc.procIntervalMs()
+		ps.intervalMs = intervalMs
+		sc.intervalMs = intervalMs
 		forceRefresh := false
 		if ps.isPaused() {
 			// Paused: block automatic sampling until resume, explicit refresh,
@@ -2204,10 +2240,10 @@ func (ps *procSampler) run() {
 		if durMs < 0 {
 			durMs = 0
 		}
-		ps.svc.procRecordScanStat(durMs, durMs >= int64(ps.intervalMs))
-		if durMs >= int64(ps.intervalMs) {
+		ps.svc.procRecordScanStat(durMs, durMs >= int64(intervalMs))
+		if durMs >= int64(intervalMs) {
 			// Approximate skipped automatic ticks while this scan ran long.
-			skipped := durMs / int64(ps.intervalMs)
+			skipped := durMs / int64(intervalMs)
 			if skipped > 0 {
 				ps.svc.procAddSkipped(skipped)
 			}
@@ -2222,9 +2258,9 @@ func (ps *procSampler) run() {
 		// service generation with a restored top view), the list cannot be on
 		// screen; back off to a slow cadence instead of scanning /proc every
 		// tick. A new authorized subscriber wakes refreshCh immediately.
-		wait := time.Duration(ps.intervalMs) * time.Millisecond
+		wait := time.Duration(intervalMs) * time.Millisecond
 		if !ps.svc.procHasSubscribers() {
-			waitMs := int64(ps.intervalMs) * 4
+			waitMs := int64(intervalMs) * 4
 			if waitMs < 4000 {
 				waitMs = 4000
 			}
@@ -2235,12 +2271,12 @@ func (ps *procSampler) run() {
 				wait = time.Duration(waitMs) * time.Millisecond
 			}
 		}
-		if durMs >= int64(ps.intervalMs) {
+		if durMs >= int64(intervalMs) {
 			backoffMs := durMs
-			if backoffMs < int64(ps.intervalMs) {
-				backoffMs = int64(ps.intervalMs)
+			if backoffMs < int64(intervalMs) {
+				backoffMs = int64(intervalMs)
 			}
-			if capMs := int64(5 * ps.intervalMs); backoffMs > capMs {
+			if capMs := int64(5 * intervalMs); backoffMs > capMs {
 				backoffMs = capMs
 			}
 			if backoffMs > int64(wait/time.Millisecond) {
@@ -3256,6 +3292,33 @@ func (s *contextService) handleProcessesOp(req *JsonVal, id any, audit *auditMet
 			s.respondProcessActionUnsupported(id, audit, action)
 			return
 		}
+	}
+	if action == "interval" {
+		v := jsonGet(req, "ms")
+		if v == nil || v.Kind == JSONNull {
+			v = jsonGet(req, "interval_ms")
+		}
+		ms, ok := jsonIntStrict(v)
+		if v == nil || !ok || ms < 100 || ms > 60000 {
+			s.respondError(id, "invalid_request",
+				"interval needs an integer ms in 100..60000", audit,
+				map[string]any{"op": "processes", "action": action, "no_mutation": true})
+			return
+		}
+		changed := s.setProcIntervalOverride(ms)
+		interval := s.procIntervalMs()
+		fields := map[string]any{
+			"ok": true, "action": "interval", "changed": changed,
+			"no_mutation": true, "interval_ms": interval,
+		}
+		if rec := s.processesSingleton(); rec != nil {
+			fields["view_id"] = rec.ID
+			if rec.Kind == viewKindProcesses && rec.Processes != nil {
+				fields["revision"] = rec.Processes.Revision
+			}
+		}
+		s.respond(id, fields, audit)
+		return
 	}
 	rec, code, msg := s.resolveProcessesTarget(req)
 	if rec != nil && rec.Kind != viewKindProcesses {

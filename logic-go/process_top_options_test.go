@@ -187,6 +187,43 @@ func TestProcessesTopOptionsDefaultsAndExplicitTickPrecedence(t *testing.T) {
 	}
 }
 
+func TestProcessesIntervalActionUpdatesLiveInterval(t *testing.T) {
+	work := t.TempDir()
+	svc, ioc := newProcTestService(t, work, procFixturePath(t, "basic"), "edit", "host", true)
+	defer svc.closeAsync()
+	svc.profileConfig = topOptionsProfile(map[string]any{"top.intervalMs": json.Number("500")})
+	r := procCall(t, svc, ioc, `{"v":1,"id":"top","op":"top"}`)
+	if r["ok"] != true {
+		t.Fatalf("top open failed: %v", r)
+	}
+	r = procCall(t, svc, ioc, `{"v":1,"id":"int1","op":"processes","action":"interval","ms":2000}`)
+	if r["ok"] != true || r["changed"] != true || r["interval_ms"].(float64) != 2000 {
+		t.Fatalf("interval action failed: %v", r)
+	}
+	if got := svc.procIntervalMs(); got != 2000 {
+		t.Fatalf("live interval override not applied: %d", got)
+	}
+	r = procCall(t, svc, ioc, `{"v":1,"id":"int2","op":"processes","action":"interval","ms":50}`)
+	if r["ok"] != false || r["code"] != "invalid_request" {
+		t.Fatalf("invalid interval accepted: %v", r)
+	}
+	if got := svc.procIntervalMs(); got != 2000 {
+		t.Fatalf("invalid interval changed override: %d", got)
+	}
+	// Explicit --proc-tick-ms keeps precedence over live interval actions.
+	svc.applyProcessesOptions(ProcessesOptions{
+		Root: procFixturePath(t, "basic"), TickMs: 250, TickMsExplicit: true,
+		ManualTick: true, Access: "host",
+	})
+	r = procCall(t, svc, ioc, `{"v":1,"id":"int3","op":"processes","action":"interval","ms":5000}`)
+	if r["ok"] != true || r["changed"] != false || r["interval_ms"].(float64) != 250 {
+		t.Fatalf("explicit tick interval action wrong: %v", r)
+	}
+	if got := svc.procIntervalMs(); got != 250 {
+		t.Fatalf("explicit tick overridden live: %d", got)
+	}
+}
+
 func TestTopOptionsSortDirectionDerivedFromKey(t *testing.T) {
 	work := t.TempDir()
 	svc, ioc := newProcTestService(t, work, procFixturePath(t, "basic"), "edit", "host", true)

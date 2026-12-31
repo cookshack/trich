@@ -40,6 +40,17 @@ changes. Coverage: `277-topbar-options.sh` PASS; `host-unit-tests` 4307/0;
 `223`/`062`/`095`/`188`/`273`/`259`/`116`/`241` PASS. Details in
 `DECISIONS.md`.
 
+## Top interval option applies live (2026-12-31)
+
+Effective `top.intervalMs` changes in the host Options overlay now apply live to
+the attached service through additive `processes` action `interval` (`ms`
+100..60000); explicit `--proc-tick-ms` still wins. The service updates sampler
+and scanner cadence and wakes for an immediate sample without bumping `seq`.
+Coverage: `TestProcessesIntervalActionUpdatesLiveInterval`, updated
+`163-top-options-polish.sh`, `processes-check.mjs`, full Go tests. At 5000 ms
+the visible list updates only every 5 s; 1000–2000 ms is recommended for an
+active top pane. Details in `DECISIONS.md` and `logic-go/PROCESSES.md`.
+
 ## Top sampler metadata cache + subscriber-aware backoff (2026-12-31)
 
 Production `/proc` top scanning now caches slow-changing per-PID metadata

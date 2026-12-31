@@ -225,6 +225,8 @@ check(lines.some(l => /^info options_set ok=0 action=set name="top\.intervalMs" 
   'invalid interval not rejected')
 check(lines.some(l => /^info options_set ok=1 action=set name="top\.intervalMs" type=int / .test(l)),
   'valid interval set failed')
+check(lines.some(l => /^info host_processes action=interval source=options ok=1 response_ok=1 /.test(l)),
+  'top.intervalMs did not apply live to service')
 check(lines.some(l => /^info options_set ok=0 action=set name="top\.hiddenColumns" type=array .*reason=invalid_value /.test(l)),
   'invalid hidden column not rejected')
 check(lines.some(l => /^info options_set ok=1 action=set name="top\.hiddenColumns" type=array /.test(l)),

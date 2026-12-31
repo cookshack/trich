@@ -289,6 +289,22 @@ starts at the Code tail.
   `TestCodeTranscriptPlaceSurvivesInterruptingBuffer` (uses `code-new`),
   `TestActivateViewRestoresOwnPlaceWithoutLeaking`, full `go test .` PASS.
 
+## Top interval option applies live (M8-T50, 2026-12-31)
+
+Owner set `top.intervalMs` to 5000 in Options and reported the top pane
+"frozen" except when switching workspaces. The option only reached the
+service at launch; changing it in the host Options overlay updated host state
+but the running sampler kept its old cadence until a service restart. The host
+now mirrors effective `top.intervalMs` changes to the attached service through
+an additive `processes` action `interval` (`ms` 100..60000): the service stores
+a live override (explicit `--proc-tick-ms` still wins), updates sampler/scanner
+cadence, and wakes the sampler for an immediate sample without bumping `seq` or
+emitting a mutation update. New `TestProcessesIntervalActionUpdatesLiveInterval`
+and updated `163-top-options-polish.sh` PASS. Note: at 5000 ms the visible top
+list only changes once per 5 seconds; 1000–2000 ms is the recommended active
+window cadence, while detached no-subscriber backgrounds already back off via
+M8-T43.
+
 ## Top sampler metadata cache + subscriber-aware backoff (M8-T43, 2026-12-31)
 
 - Owner reported high CPU in top/Bred; host `ps` showed active `trich-service`

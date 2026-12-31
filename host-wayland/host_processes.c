@@ -152,6 +152,7 @@ static int proc_col_hidden(const Host *h, const char *key) {
  * validated and never logged or persisted beyond the window lifetime. */
 void host_processes_options_sync(Host *h) {
   int i;
+  int interval = 0;
 
   if (!h)
     return;
@@ -185,6 +186,24 @@ void host_processes_options_sync(Host *h) {
              o->value->kind == PJ_STR && o->value->str) {
       if (strcmp(o->value->str, "bytes") == 0)
         h->top_units_bytes = 1;
+    }
+    else if (strcmp(o->name, "top.intervalMs") == 0 &&
+             o->value->kind == PJ_NUM && isfinite(o->value->num)) {
+      int ms = (int)o->value->num;
+
+      if ((double)ms == o->value->num && ms >= 100 && ms <= 60000)
+        interval = ms;
+    }
+  }
+  if (interval <= 0)
+    interval = 1000;
+  {
+    int changed = interval != h->top_interval_ms || !h->top_interval_synced;
+
+    h->top_interval_ms = interval;
+    if (changed && h->svc && service_client_processes_granted(h->svc)) {
+      h->top_interval_synced = 1;
+      (void)host_processes_set_interval(h, interval, "options");
     }
   }
 }
@@ -2222,6 +2241,16 @@ int host_processes_clear_filter(Host *h, const char *source) {
 
 int host_processes_refresh(Host *h, const char *source) {
   return proc_send_fields(h, "refresh", NULL, NULL, source);
+}
+
+int host_processes_set_interval(Host *h, int ms, const char *source) {
+  char extra[64];
+
+  if (!h || !h->svc || ms < 100 || ms > 60000)
+    return 0;
+  snprintf(extra, sizeof(extra), "\"ms\":%d", ms);
+  return proc_send_fields(h, "interval", extra, NULL,
+                          source && source[0] ? source : "options");
 }
 
 int host_processes_tick(Host *h, const char *source) {

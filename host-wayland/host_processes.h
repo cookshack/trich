@@ -40,6 +40,10 @@ void host_processes_shorten_home_command(const char *raw, char *out,
  * visible command) for horizontal scroll clamping/scrollbar geometry. */
 int host_processes_content_cols(const struct Host *h,
                                 const ServiceViewEntry *e);
+/* Apply an effective top.intervalMs option change to the attached service's
+ * live sampler. Host-only options stay presentation state; this one mirrors
+ * the configured profile value so changes take effect without a restart. */
+int host_processes_set_interval(struct Host *h, int ms, const char *source);
 
 /* Custom pane renderer: summary header + sortable column header + windowed
  * table rows with cursor highlight. Respects content rectangles/theme/font. */

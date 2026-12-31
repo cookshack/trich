@@ -6305,6 +6305,8 @@ static int init_service_client(Host *h) {
              service_client_docker_stop_granted(h->svc), dpol, drsn);
     }
   }
+
+  host_processes_options_sync(h);
   if (h->opt.windowed_view) {
     if (fallback) {
       char er[160];
