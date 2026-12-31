@@ -2121,13 +2121,20 @@ func saveProfileWindowState(cfg *launcherConfig, state *bridgeState, lp *launchP
 			windowWarn(stderr, "cannot save profile window state: "+err.Error())
 		} else {
 			failed := false
-			if _, err := store.SetWindow(&logic.StoreWindow{
+			windowState := &logic.StoreWindow{
 				Width: int64(state.width), Height: int64(state.height),
 				Maximized: state.maximized, Fullscreen: state.fullscreen,
 				Assist: state.assist, AssistWidth: int64(state.assistWidth),
-			}); err != nil {
+			}
+			if err := markSavedLegacyDefaultWindow(store, windowState); err != nil {
 				windowWarn(stderr, "cannot save profile window state: "+err.Error())
 				failed = true
+			}
+			if !failed {
+				if _, err := store.SetWindow(windowState); err != nil {
+					windowWarn(stderr, "cannot save profile window state: "+err.Error())
+					failed = true
+				}
 			}
 			if !failed && state.hasSize && saneFontSize(state.sizePx) &&
 				!keys["core.fontSize"] && !bridgeValueInheritsGlobal(lp, "core.fontSize", state.sizePx) {

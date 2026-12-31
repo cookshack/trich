@@ -1217,7 +1217,7 @@ static void usage(const char *argv0) {
           "  --windowed-view      opt into negotiated view_schema 2 windows (requires --socket)\n"
           "  --size PX            logical font pixel size (default: 16)\n"
           "  --line-height N      row line-height scale (default: 1.5; env TRICH_LINE_HEIGHT)\n"
-          "  --width N --height N  preferred logical surface size (default: 800x200)\n"
+          "  --width N --height N  preferred logical surface size (default: 1200x800)\n"
           "  --maximized          request maximized toplevel after initial configure\n"
           "  --fullscreen         request fullscreen toplevel after initial configure\n"
           "  --window-state-file PATH  write window state JSON on configure/exit (0600)\n"
@@ -1319,8 +1319,8 @@ static int parse_args(int argc, char **argv, Options *o) {
         o->line_height = v;
     }
   }
-  o->width = 800;
-  o->height = 200;
+  o->width = 1200;
+  o->height = 800;
   o->role = "edit";
   o->syntax_timeout_ms = -1;
 

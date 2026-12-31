@@ -21,6 +21,20 @@ changes need an entry here before implementation lands.
 
 ## Top-bar attention icon is a plain yell-coloured dot (2026-12-31)
 
+## First-launch window default is 1200x800; legacy 800x200 migrates once (2026-12-31)
+
+Owner asked for a more reasonable initial window size before any resize. Fresh
+profiles now fall back to 1200x800 in both the Wayland host (`--width`/`--height`
+defaults) and the launcher window-state seed; explicit CLI sizes, saved sizes,
+and maximized/fullscreen behavior are unchanged. A saved 800x200 window without
+`bounds` is treated as the old first-launch default and migrated once to
+1200x800 with profile meta `window_default_migrated`; subsequent explicit
+800x200 saves/CLI sets mark and preserve that size. Profiles without the legacy
+default are not rewritten on load.
+- Coverage: `go test ./internal/launcher` PASS, root `go test .` PASS,
+  `host-unit-tests` 4255/0 PASS, `bin/trich-check.sh` ALL PASS including fresh
+  default 1200x800, legacy migration, and explicit 800x200 preservation.
+
 ## Top-bar attention icon is a plain yellow dot (2026-12-31)
 
 ## Top-bar attention icon is a plain yell-coloured dot (2026-12-31)

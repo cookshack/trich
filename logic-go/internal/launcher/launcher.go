@@ -30,8 +30,8 @@ const (
 	HostMaxWidth            = 4096
 	HostMinHeight           = 32
 	HostMaxHeight           = 4096
-	HostDefaultWidth        = 800
-	HostDefaultHeight       = 200
+	HostDefaultWidth        = 1200
+	HostDefaultHeight       = 800
 	HostAssistMaxCols       = 1000
 	HostMinFontPx           = 6
 	HostMaxFontPx           = 128

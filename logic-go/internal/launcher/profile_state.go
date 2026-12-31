@@ -16,6 +16,12 @@ import (
 	logic "trich"
 )
 
+const (
+	legacyDefaultWindowWidth  = 800
+	legacyDefaultWindowHeight = 200
+	windowDefaultMigratedMeta = "window_default_migrated"
+)
+
 func windowWarn(w io.Writer, text string) {
 	fmt.Fprintf(w, "trich: warning: %s\n", text)
 }
@@ -422,6 +428,50 @@ func saneWindowHeight(value float64) bool {
 	return math.Trunc(value) == value && value >= HostMinHeight && value <= HostMaxHeight
 }
 
+func isLegacyDefaultWindow(w *logic.StoreWindow) bool {
+	return w != nil && w.Bounds == nil &&
+		w.Width == legacyDefaultWindowWidth && w.Height == legacyDefaultWindowHeight
+}
+
+func markSavedLegacyDefaultWindow(store *logic.ProfileStore, w *logic.StoreWindow) error {
+	if !isLegacyDefaultWindow(w) {
+		return nil
+	}
+	return store.SetMeta(windowDefaultMigratedMeta, "1")
+}
+
+func migrateLegacyDefaultWindow(dir, profile string, doc *logic.ProfileStoreDoc, stderr io.Writer) {
+	if doc == nil || dir == "" || profile == "" ||
+		doc.Meta[windowDefaultMigratedMeta] != "" || !isLegacyDefaultWindow(doc.Window) {
+		return
+	}
+	store, err := logic.EnsureProfileStore(dir, profile)
+	if err != nil {
+		windowWarn(stderr, "cannot migrate legacy default window size: "+err.Error())
+		w := *doc.Window
+		w.Width = HostDefaultWidth
+		w.Height = HostDefaultHeight
+		doc.Window = &w
+		return
+	}
+	defer store.Close()
+	w := *doc.Window
+	w.Width = HostDefaultWidth
+	w.Height = HostDefaultHeight
+	if _, err := store.SetWindow(&w); err != nil {
+		windowWarn(stderr, "cannot migrate legacy default window size: "+err.Error())
+		return
+	}
+	if err := store.SetMeta(windowDefaultMigratedMeta, "1"); err != nil {
+		windowWarn(stderr, "cannot record window default migration: "+err.Error())
+	}
+	doc.Window = &w
+	if doc.Meta == nil {
+		doc.Meta = map[string]string{}
+	}
+	doc.Meta[windowDefaultMigratedMeta] = "1"
+}
+
 func normalizeSavedWindow(win *logic.StoreWindow, stderr io.Writer) *savedWindow {
 	if win == nil {
 		return nil
@@ -503,6 +553,7 @@ func loadLaunchProfileState(cfg *launcherConfig, stderr io.Writer) (*launchProfi
 		windowWarn(stderr, "cannot read profile mounts config: "+text+" (using no profile mounts)")
 		return out, nil
 	}
+	migrateLegacyDefaultWindow(dir, cfg.profile, doc, stderr)
 	globalLayer := loadLaunchGlobalLayer(cfg, stderr)
 	globalInit := loadLaunchGlobalInit(cfg, stderr)
 	globalInitOpts := map[string]any{}

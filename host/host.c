@@ -121,7 +121,7 @@ static void usage(const char *argv0) {
           "  --text STRING       line of text to shape (default: UTF-8 sample)\n"
           "  --font FAMILY       fontconfig family (default: \"DejaVu Sans Mono\")\n"
           "  --size PX           font pixel size (default: 16)\n"
-          "  --width N --height N  surface size (default: 800x200)\n"
+          "  --width N --height N  surface size (default: 1200x800)\n"
           "  --ppm PATH          write the software surface as P6 PPM\n"
           "  --help              this message\n"
           "In interactive X11 mode any key press exits; the key is logged.\n",
@@ -137,8 +137,8 @@ static int parse_args(int argc, char **argv, Options *o) {
   o->font_family = "DejaVu Sans Mono";
   o->ppm_path = NULL;
   o->size_px = 16;
-  o->width = 800;
-  o->height = 200;
+  o->width = 1200;
+  o->height = 800;
 
   for (i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--headless") == 0)

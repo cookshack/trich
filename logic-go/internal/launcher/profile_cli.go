@@ -2044,6 +2044,9 @@ func executeProfilePlanCLI(plan *profilePlan, env map[string]string, stdout, std
 		return 0, nil
 	}
 	if plan.kind == "window-set" {
+		if werr := markSavedLegacyDefaultWindow(store, plan.window); werr != nil {
+			return 0, wrapProfileCLIError(werr)
+		}
 		normalized, werr := store.SetWindow(plan.window)
 		if werr != nil {
 			return 0, wrapProfileCLIError(werr)

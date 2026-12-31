@@ -4237,7 +4237,7 @@ env -u TRICH_NATIVE_PROFILE_DIR XDG_CONFIG_HOME="$PROF_XDG" HOME="$PROF_HOME" \
   cat "$TMP/m8t19-empty.out" "$TMP/m8t19-empty.err" >&2 || true
   fail "M8-T19 missing window state launch failed"
 }
-grep -q '^info surface=800x200 ' "$TMP/m8t19-empty.out" \
+grep -q '^info surface=1200x800 ' "$TMP/m8t19-empty.out" \
   || fail "missing window state did not use default dimensions"
 if grep -q 'warning: cannot read profile window state' "$TMP/m8t19-empty.err"; then
   fail "missing window state emitted corrupt-profile warning"
@@ -4255,7 +4255,7 @@ env -u TRICH_NATIVE_PROFILE_DIR XDG_CONFIG_HOME="$PROF_XDG" HOME="$PROF_HOME" \
   cat "$TMP/m8t19-tiny.out" "$TMP/m8t19-tiny.err" >&2 || true
   fail "M8-T19 invalid-range window state launch failed"
 }
-grep -q '^info surface=800x200 ' "$TMP/m8t19-tiny.out" \
+grep -q '^info surface=1200x800 ' "$TMP/m8t19-tiny.out" \
   || fail "out-of-range saved window state did not fall back to defaults"
 grep -q '^trich: warning: ignoring invalid saved window width' "$TMP/m8t19-tiny.err" \
   || fail "out-of-range saved width warning missing"
@@ -4275,10 +4275,42 @@ env -u TRICH_NATIVE_PROFILE_DIR XDG_CONFIG_HOME="$PROF_XDG" HOME="$PROF_HOME" \
   cat "$TMP/m8t19-corrupt.out" "$TMP/m8t19-corrupt.err" >&2 || true
   fail "M8-T19 corrupt profile launch failed"
 }
-grep -q '^info surface=800x200 ' "$TMP/m8t19-corrupt.out" \
+grep -q '^info surface=1200x800 ' "$TMP/m8t19-corrupt.out" \
   || fail "corrupt profile did not fall back to default dimensions"
 grep -q '^trich: warning: cannot read profile window state' "$TMP/m8t19-corrupt.err" \
   || { cat "$TMP/m8t19-corrupt.err" >&2 || true; fail "corrupt profile warning missing"; }
+
+# Persisted legacy first-launch 800x200 migrates once to the new default;
+# a later explicit 800x200 window state is then preserved.
+PROF_LEGACY_DIR="$TMP/prof-legacy-dir"
+env -u TRICH_NATIVE_PROFILE_DIR XDG_CONFIG_HOME="$PROF_XDG" HOME="$PROF_HOME" \
+  "$PROF_CLI" --profile Legacy --profile-dir "$PROF_LEGACY_DIR" \
+  window set --width 800 --height 200 >/dev/null
+# Remove the new-save marker to emulate a profile persisted by the old default.
+sed -i 's/,"window_default_migrated":"1"//' "$PROF_LEGACY_DIR/profile.json"
+env -u TRICH_NATIVE_PROFILE_DIR XDG_CONFIG_HOME="$PROF_XDG" HOME="$PROF_HOME" \
+  XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$LAUNCHER" \
+  --profile Legacy --profile-dir "$PROF_LEGACY_DIR" \
+  --runtime "$SESS_PROF" --work "$WORK_PROF" --no-build --exit-after-ready \
+  >"$TMP/m8t19-legacy.out" 2>"$TMP/m8t19-legacy.err" || {
+  cat "$TMP/m8t19-legacy.out" "$TMP/m8t19-legacy.err" >&2 || true
+  fail "M8-T19 legacy default window migration launch failed"
+}
+grep -q '^info surface=1200x800 ' "$TMP/m8t19-legacy.out" \
+  || fail "persisted legacy default 800x200 did not migrate to 1200x800"
+env -u TRICH_NATIVE_PROFILE_DIR XDG_CONFIG_HOME="$PROF_XDG" HOME="$PROF_HOME" \
+  "$PROF_CLI" --profile Legacy --profile-dir "$PROF_LEGACY_DIR" \
+  window set --width 800 --height 200 >/dev/null
+env -u TRICH_NATIVE_PROFILE_DIR XDG_CONFIG_HOME="$PROF_XDG" HOME="$PROF_HOME" \
+  XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$LAUNCHER" \
+  --profile Legacy --profile-dir "$PROF_LEGACY_DIR" \
+  --runtime "$SESS_PROF" --work "$WORK_PROF" --no-build --exit-after-ready \
+  >"$TMP/m8t19-legacy-explicit.out" 2>"$TMP/m8t19-legacy-explicit.err" || {
+  cat "$TMP/m8t19-legacy-explicit.out" "$TMP/m8t19-legacy-explicit.err" >&2 || true
+  fail "M8-T19 explicit legacy-size window launch failed"
+}
+grep -q '^info surface=800x200 ' "$TMP/m8t19-legacy-explicit.out" \
+  || fail "explicit saved 800x200 was migrated again"
 
 PROF_REAL_DIR="$TMP/prof-sym-real"
 env -u TRICH_NATIVE_PROFILE_DIR XDG_CONFIG_HOME="$PROF_XDG" HOME="$PROF_HOME" \

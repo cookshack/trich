@@ -741,7 +741,7 @@ Options:
   the bounded Bred-compatible first-line mode fallback below may promote the
   effective mode/language; `--no-syntax` renders all text plain.
 - `--size PX` — logical pixel size (default 16).
-- `--width N --height N` — preferred logical surface size (default 800x200).
+- `--width N --height N` — preferred logical surface size (default 1200x800).
 - `--ppm PATH` — dump presented surface as P6 PPM (first frame normally, final
   frame in scenario mode).
 - `--primary-text TEXT` — explicit test override for focused PRIMARY

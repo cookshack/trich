@@ -1772,3 +1772,98 @@ func TestProfileHistoryFileArg(t *testing.T) {
 		t.Fatalf("explicit history file should not be overridden: %q", got)
 	}
 }
+
+func TestLegacyDefaultWindowSizeMigratesOnce(t *testing.T) {
+	base := t.TempDir()
+	home := filepath.Join(base, "home")
+	xdg := filepath.Join(base, "xdg")
+	profDir := filepath.Join(base, "profile", "Work")
+	for _, d := range []string{home, xdg, profDir, filepath.Join(base, "runtime")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := &launcherConfig{
+		runtime: filepath.Join(base, "runtime"), profile: "Work",
+		profileDir: &profDir, env: map[string]string{"HOME": home, "XDG_CONFIG_HOME": xdg},
+		lines: 80,
+	}
+	ps, err := logicEnsureProfile(profDir, "Work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ps.SetWindow(&storeWindowType{
+		Width: legacyDefaultWindowWidth, Height: legacyDefaultWindowHeight,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = ps.Close()
+
+	var stderr bytes.Buffer
+	lp, err := loadLaunchProfileState(cfg, &stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lp.window == nil || lp.window.width == nil || lp.window.height == nil ||
+		*lp.window.width != HostDefaultWidth || *lp.window.height != HostDefaultHeight {
+		t.Fatalf("legacy default window not migrated: %+v", lp.window)
+	}
+	if strings.TrimSpace(stderr.String()) != "" {
+		t.Fatalf("migration warnings: %q", stderr.String())
+	}
+	ps2, err := logicEnsureProfile(profDir, "Work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	win, err := ps2.GetWindow()
+	if err != nil || win == nil || win.Width != HostDefaultWidth || win.Height != HostDefaultHeight {
+		t.Fatalf("migrated window not persisted: %#v err=%v", win, err)
+	}
+	if v, ok, err := ps2.GetMeta(windowDefaultMigratedMeta); err != nil || !ok || v != "1" {
+		t.Fatalf("migration marker = %q ok=%v err=%v", v, ok, err)
+	}
+	// Once marked, an explicit saved 800x200 is respected on later launches.
+	if _, err := ps2.SetWindow(&storeWindowType{
+		Width: legacyDefaultWindowWidth, Height: legacyDefaultWindowHeight,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = ps2.Close()
+	stderr.Reset()
+	lp, err = loadLaunchProfileState(cfg, &stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lp.window == nil || lp.window.width == nil || lp.window.height == nil ||
+		*lp.window.width != legacyDefaultWindowWidth || *lp.window.height != legacyDefaultWindowHeight {
+		t.Fatalf("explicit saved 800x200 was migrated again: %+v", lp.window)
+	}
+
+	// A profile without saved window state seeds the new default.
+	freshDir := filepath.Join(base, "profile", "Fresh")
+	if err := os.MkdirAll(freshDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	freshCfg := &launcherConfig{
+		runtime: filepath.Join(base, "runtime"), profile: "Fresh",
+		profileDir: &freshDir, env: map[string]string{"HOME": home, "XDG_CONFIG_HOME": xdg},
+		lines: 80,
+	}
+	stderr.Reset()
+	lpFresh, err := loadLaunchProfileState(freshCfg, &stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedPath := filepath.Join(base, "fresh-seed.json")
+	if seedWindowStateBridge(seedPath, lpFresh.window, &stderr) == nil {
+		t.Fatalf("fresh seed failed: %s", stderr.String())
+	}
+	var seeded map[string]any
+	raw, err := os.ReadFile(seedPath)
+	if err != nil || json.Unmarshal(raw, &seeded) != nil {
+		t.Fatalf("fresh seed read: %v", err)
+	}
+	if seeded["width"] != float64(HostDefaultWidth) || seeded["height"] != float64(HostDefaultHeight) {
+		t.Fatalf("fresh seed dimensions = %#v", seeded)
+	}
+}
