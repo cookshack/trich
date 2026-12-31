@@ -185,6 +185,8 @@ option-schema parity + `trich-profile`/`trich-profile-config` checks PASS |
 
 | M8-T35 | done | agent | Inline y/n confirmation prompt font at 0.84x base | `HOST_CONFIRM_MSG_SCALE`/`HOST_CONFIRM_BTN_SCALE` 1.4 -> 0.84 (about 60% of previous prompt font), `message_scale` logged as `0.84`, inline band/shift/keys/pointer unchanged; updated `097-yn-prompt.sh` scale/ink assertions, `272`/`080`/`102`/`119`/`139`/`167`/`174`/`194`/`234` + host unit 4284/0 PASS; host-only |
 
+| M8-T39 | done | agent | Inline y/n confirmation prompt font 1.2x + compact two-row band | `HOST_CONFIRM_MSG_SCALE`/`HOST_CONFIRM_BTN_SCALE` 0.84 -> 1.2 (halfway between 1x base and previous 1.4x prompt, staying above base), `message_scale` logged as `1.2`; `HOST_CONFIRM_INLINE_ROWS` 4 -> 2 (two * line_h band) so the message/button row has tight vertical padding instead of excess space above/below; list-confirm rows unchanged; updated `097-yn-prompt.sh` scale/compact band/bounds/padding/area assertions, `272`/`080`/`102`/`119`/`139`/`167`/`174`/`194`/`234` + host unit 4284/0 PASS; host-only |
+
 ## Retired todo queue
 
 The earlier numbered todo-card queue (001–215) completed and was retired on

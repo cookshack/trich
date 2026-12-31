@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-31 (Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 0.84x; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+Updated: 2026-12-31 (Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
 
 ## Viewcache split + cache invariants (2026-12-31)
 
@@ -13,6 +13,16 @@ wrapped tail metadata, `mdMode`, Markdown text/width caches, and tail hashing,
 plus `TestRenderCacheRevisionsTrackStructureAndContent` and field docs.
 Coverage: focused `go test .` and `snapshot-hotpath-check.mjs` PASS; no
 protocol/state/restore change.
+
+## Inline y/n confirm prompt 1.2x + compact two-row band (2026-12-31)
+
+The y/n confirmation message and yes/no/cancel labels are now 1.2x the buffer
+font (halfway between the 1x base and the previous 1.4x prompt, superseding
+the 0.84x trial so text stays above body size), and the inline band is now two
+rows tall instead of four, removing excess blank space above and below. Band
+placement, content shift, and key/pointer behavior are unchanged. Coverage:
+updated `097`, `272`/`080`/`102`/`119`/`139`/`167`/`174`/`194`/`234`, and
+`host-unit-tests` 4284/0 PASS; details in `DECISIONS.md`.
 
 ## Code Planner reminders via agent instructions (2026-12-31)
 

@@ -3,6 +3,23 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Inline y/n confirmation prompt 1.2x + two-row band (2026-12-31)
+
+Owner asked for a y/n prompt font larger than base, about halfway between the
+1x base and the previous 1.4x prompt, then found too much blank space above and
+below the row. `HOST_CONFIRM_MSG_SCALE` and `HOST_CONFIRM_BTN_SCALE`
+(`host-wayland/host_internal.h`) are now 1.2x base (superseding the 0.84x
+trial), so the message and yes/no/cancel labels remain larger than body text
+and matched to each other; dialog logging prints `message_scale=1.2`.
+`HOST_CONFIRM_INLINE_ROWS` is now 2 rows (down from 4), so the inline band hugs
+the message and buttons with compact vertical padding and shifts buffer content
+down by two rows; list-confirm kinds keep their list-row allowance. Placement,
+shift semantics, and key/pointer behavior are unchanged.
+- Coverage: updated `host-wayland/tests/097-yn-prompt.sh` scale/compact band/
+  vertical bounds/padding/area assertions, plus
+  `272`/`080`/`102`/`119`/`139`/`167`/`174`/`194`/`234` and
+  `host-unit-tests` 4284/0 PASS.
+
 ## Code Planner reminders via agent instructions (2026-12-31)
 
 - The custom `planner` plugin in `docker/opencode/plugin/planner.ts` was a stale

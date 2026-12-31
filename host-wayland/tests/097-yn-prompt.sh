@@ -7,8 +7,8 @@ set -eu
 # Trich-like pane-top inline band (not a centered modal), shifts the pane
 # buffer content down, lays the message text out first at left padding with
 # lowercase yes/no/cancel buttons immediately after it on the same row (not
-# pinned to the pane right edge), draws the message at 0.84x base (60% of the
-# previous 1.4x scale, same as button text) with bounded ellipsis
+# pinned to the pane right edge), draws the message at 1.2x base (halfway
+# between the 1x base and the previous 1.4x scale, same as button text) with bounded ellipsis
 # truncation on narrow windows, shows first-letter emphasis and no extra
 # key-hint line, preserves y/n/Left/Right/Tab/Enter/Esc/C-g semantics,
 # supports pointer hover/click + gap hit-test + hand cursor, dark/light
@@ -507,7 +507,7 @@ const yesX = f('yes_x'), yesY = f('yes_y'), yesW = f('yes_w'), yesH = f('yes_h')
 const noX = f('no_x'), noY = f('no_y'), noW = f('no_w'), noH = f('no_h')
 const cancelX = f('cancel_x'), cancelY = f('cancel_y')
 const cancelW = f('cancel_w'), cancelH = f('cancel_h')
-if (!/ message_scale=0\.84 bold=1 /.test(dlg) || msgFont !== btnFont) {
+if (!/ message_scale=1\.2 bold=1 /.test(dlg) || msgFont !== btnFont) {
   console.error('test: YN small message scale mismatch')
   process.exit(1)
 }
@@ -642,16 +642,16 @@ const msgLines = field(dlg, 'message_lines')
 const padX = field(dlg, 'pad_x'), padY = field(dlg, 'pad_y')
 const fontPx = field(dlg, 'message_font_px')
 const btnFontPx = field(dlg, 'btn_font_px')
-if (!/ message_scale=0\.84 bold=1 /.test(dlg) ||
+if (!/ message_scale=1\.2 bold=1 /.test(dlg) ||
     !/ key_hints=y\/n\/c /.test(dlg))
   fail('dialog log missing message/key fields: ' + dlg)
 if (fontPx !== btnFontPx)
   fail('message font scale does not match button scale: ' +
        [ fontPx, btnFontPx ].join(','))
-if (fontPx !== Math.round(16 * scale * 0.84))
-  fail('message font not 0.84x base: ' +
-       [ fontPx, Math.round(16 * scale * 0.84) ].join(','))
-if (msgLines !== 1 || msgLineH < lineH || msgLineH > lineH * 2)
+if (fontPx !== Math.round(16 * scale * 1.2))
+  fail('message font not 1.2x base: ' +
+       [ fontPx, Math.round(16 * scale * 1.2) ].join(','))
+if (msgLines !== 1 || !(msgLineH > lineH && msgLineH < lineH * 2))
   fail('message line metrics mismatch: ' +
        [ msgLines, msgLineH, lineH ].join(','))
 if (!(boxX >= 0 && boxY >= contentTop && boxX + boxW <= 800 &&
@@ -661,15 +661,19 @@ if (!(boxX >= 0 && boxY >= contentTop && boxX + boxW <= 800 &&
 if (boxX !== paneX || boxY !== paneY || boxW !== paneW)
   fail('prompt not at active pane top: ' +
        [ boxX, boxY, boxW, paneX, paneY, paneW ].join(','))
-if (boxY > contentTop + lineH)
+if (boxY > contentTop + lineH * 2)
   fail('prompt not at pane content top: ' + [ boxY, contentTop, lineH ].join(','))
+if (msgY < boxY + 2 * scale || msgY + msgH > boxY + boxH - 2 * scale ||
+    yesY < boxY + 2 * scale || yesY + yesH > boxY + boxH - 2 * scale)
+  fail('inline prompt content missing compact vertical bounds')
 if (shift < lineH || contentY !== boxY + boxH || shift !== contentY - boxY)
   fail('buffer content not shifted below prompt: ' +
        [ boxY, boxH, contentY, shift, lineH ].join(','))
 if (Math.abs((boxY + boxH / 2) - (contentTop + statusTop) / 2) < lineH * 2)
   fail('prompt still vertically centered like a modal')
-if (boxW < 500 * scale || boxH < lineH * 3)
-  fail('inline prompt band too small: ' + [ boxW, boxH ].join(','))
+if (boxW < 500 * scale || boxH !== lineH * 2)
+  fail('inline prompt band not compact two-row height: ' +
+       [ boxW, boxH, lineH ].join(','))
 if (msgX !== boxX + padX || msgW < 1 || msgX + msgW > yesX)
   fail('message not left-aligned before Yes button: ' +
        [ msgX, msgW, padX, boxX, yesX ].join(','))
@@ -689,7 +693,7 @@ if (boxX + boxW - padX - (cancelX + cancelW) < 20 * scale)
        [ cancelX, cancelW, boxW, padX ].join(','))
 if (msgH < lineH || msgH !== msgLines * msgLineH)
   fail('message height mismatch: ' + [ msgH, msgLines, msgLineH ].join(','))
-if (padX < 8 * scale || padY < 8 * scale)
+if (padX < 8 * scale || padY < 3 * scale)
   fail('inline prompt padding too small')
 if (yesW < 44 * scale || yesH < lineH ||
     noW < 44 * scale || noH < lineH ||
@@ -711,7 +715,8 @@ const textPrimaryDark = [ 147, 161, 161 ]
 const step = n => readPPM(steps + '/step-' + String(n).padStart(2, '0') + '.ppm')
 const open = step(3), selNo = step(4), selYes = step(5), tabNo = step(6)
 const tabCancel = step(7), canceled = step(8), baseline = step(2)
-if (count(open, backgroundDark, boxX, boxY, boxX + boxW, boxY + boxH) < 30000)
+if (count(open, backgroundDark, boxX, boxY, boxX + boxW, boxY + boxH) <
+    Math.round(boxW * boxH * 0.4))
   fail('inline prompt band fill missing')
 if (count(open, borderBlue, boxX, boxY + boxH - 3 * scale,
           boxX + boxW, boxY + boxH) < boxW * scale)
@@ -722,8 +727,8 @@ if (count(open, borderBlue, boxX, boxY + boxH - 3 * scale,
 if (count(open, borderBlue, boxX, contentTop, boxX + boxW,
           contentTop + focusTopH) < boxW * focusTopH * 0.9)
   fail('inline prompt erased focused pane top bar')
-if (count(open, borderBlue, boxX, boxY + focusTopH, boxX + boxW,
-          boxY + focusTopH + 2 * scale) > 10 * scale)
+if (count(open, borderBlue, boxX, boxY + focusTopH, boxX + padX,
+          boxY + focusTopH + 2 * scale) !== 0)
   fail('inline prompt still has a modal top border')
 if (count(open, selectedDark, yesX, yesY, yesX + yesW, yesY + yesH) < 600)
   fail('selected yes fill missing')
@@ -797,7 +802,8 @@ const lightIm = readPPM(lightSteps + '/step-03.ppm')
 const lightBackground = [ 253, 246, 227 ]
 const lightSelected = [ 203, 225, 223 ]
 const lightText = [ 0, 43, 54 ]
-if (count(lightIm, lightBackground, lx, ly, lx + lw, ly + lh) < 30000)
+if (count(lightIm, lightBackground, lx, ly, lx + lw, ly + lh) <
+    Math.round(lw * lh * 0.4))
   fail('light inline prompt band fill missing')
 if (count(lightIm, borderBlue, lx, ly + lh - 3 * scale, lx + lw, ly + lh) <
     lw * scale)

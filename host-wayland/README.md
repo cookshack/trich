@@ -7205,13 +7205,13 @@ Trich-like padding (`16px` logical, reduced on narrow panes), theme-aware
 background fill (`background`) and a 2px bottom accent border
 (`prompt_border`), with no box frame on the top/sides. The pane's buffer/page
 content is shifted down by the prompt's row height (`HOST_CONFIRM_INLINE_ROWS`
-= 4 rows, clamped in tiny panes), so the prompt appears at the top of the pane
+= 2 rows, clamped in tiny panes), so the prompt appears at the top of the pane
 and the buffer starts below it. The confirmation message (`Delete "<path>"?`,
 `Overwrite "<path>"?`, `File has changed on disk. Overwrite?`,
 `Discard unsaved changes in "<path>"?`,
-`Save buffer before closing?`) is drawn at `HOST_CONFIRM_MSG_SCALE` (0.84x the
-buffer font, about 60% of the previous 1.4x prompt and matching the button text
-scale) with faux-bold stamping, first at the left padding, and the lowercase
+`Save buffer before closing?`) is drawn at `HOST_CONFIRM_MSG_SCALE` (1.2x the
+buffer font, halfway between the 1x base and the previous 1.4x prompt and
+matching the button text scale) with faux-bold stamping, first at the left padding, and the lowercase
 `yes`, `no`, and `cancel` buttons are placed immediately after the bounded
 message text on the same row, left-to-right with a small logical gap, like
 Electron Bred's `.trich-confirm-w` flex row rather than buttons pinned to the
@@ -7266,7 +7266,7 @@ pane_x=... pane_y=... pane_w=... pane_h=... prompt_x=... prompt_y=...
 prompt_w=... prompt_h=... content_y=... content_shift=... box_x=...
 box_y=... box_w=... box_h=... pad_x=... pad_y=... message_x=...
 message_y=... message_w=... message_h=... message_lines=...
-message_line_h=... message_font_px=... message_scale=0.84 bold=1
+message_line_h=... message_font_px=... message_scale=1.2 bold=1
 truncated=... selected=yes|no|cancel selection=0|1|2 hover=yes|no|cancel|none
 yes_x=... yes_y=... yes_w=... yes_h=... no_x=... no_y=... no_w=...
 no_h=... cancel_x=... cancel_y=... cancel_w=... cancel_h=...
@@ -7275,7 +7275,7 @@ geometry/selection/hover/theme changes; `inline=1`, `pane_*` and `prompt_*`
 are the active-pane content origin and inline band, `content_y` is the shifted
 buffer start and `content_shift` the shift in pixels; `message_x`/`message_y`
 are the left-aligned message origin, `message_w` is the actual bounded text
-width before the button gap, `message_font_px` matches the 0.84x message/button
+width before the button gap, `message_font_px` matches the 1.2x message/button
 scale (`btn_font_px`), and `yes_x`/`no_x`/`cancel_x` follow the message
 left-to-right; `box_*` aliases the band bounds for older consumers and
 `key_hints=y/n/c` means the emphasized first letters only), plus
@@ -7285,7 +7285,7 @@ left-to-right; `box_*` aliases the band bounds for older consumers and
 submit/cancel evidence). `test-headless.sh` section 21 covers the Dir delete
 prompt inline pane-top placement/shifted buffer, non-centered/non-modal
 bounds, padding/bottom accent, buttons adjacent left-to-right after the
-left-aligned message (not right-edge pinned), 0.84x/compact message font
+left-aligned message (not right-edge pinned), 1.2x message font
 metrics and ink bounds, small-window/long-path bounded truncation and button
 containment, lowercase emphasized `yes`/`no`/`cancel` ink, selected choice
 fill pixels, hover highlight, gap click absorbed as `hit=none`, `Right`/`Left`/
