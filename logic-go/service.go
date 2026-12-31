@@ -596,6 +596,7 @@ type contextService struct {
 	procScanner      *procScanner
 	procNotify       chan struct{}
 	procMu           sync.Mutex
+	procSubs         int
 	procPending      *procPendingSample
 	procSamples      int64
 	procSkipped      int64
@@ -1788,6 +1789,9 @@ func (s *contextService) handleSubscribe(req *JsonVal, id any, audit *auditMeta)
 	sub.windowed = s.cur.windowed
 	sub.viewOnlyEvents = s.cur.viewOnlyEvents
 	s.subscribers = append(s.subscribers, sub)
+	if sub.owner != nil && sub.owner.processesGranted {
+		s.procSubscriberAdded()
+	}
 	fields := map[string]any{
 		"ok":          true,
 		"subscriber":  subID,
@@ -2283,6 +2287,9 @@ func (s *contextService) handleLineFor(c *clientState, line string) {
 
 func (s *contextService) stopSubscribers() {
 	for _, sub := range s.subscribers {
+		if sub.owner != nil && sub.owner.processesGranted {
+			s.procSubscriberRemoved()
+		}
 		sub.stop()
 	}
 }
@@ -2302,6 +2309,9 @@ func (s *contextService) removeClientSubscribers(c *clientState) {
 	keep := s.subscribers[:0]
 	for _, sub := range s.subscribers {
 		if sub.owner == c {
+			if sub.owner != nil && sub.owner.processesGranted {
+				s.procSubscriberRemoved()
+			}
 			sub.stop()
 		} else {
 			keep = append(keep, sub)

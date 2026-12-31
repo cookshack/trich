@@ -221,6 +221,29 @@ starts at the Code tail.
   `TestCodeTranscriptPlaceSurvivesInterruptingBuffer` (uses `code-new`),
   `TestActivateViewRestoresOwnPlaceWithoutLeaking`, full `go test .` PASS.
 
+## Top sampler metadata cache + subscriber-aware backoff (M8-T43, 2026-12-31)
+
+- Owner reported high CPU in top/Bred; host `ps` showed active `trich-service`
+  generations plus old detached generations. Two top-sampler reductions:
+  1. Production `/proc` scanner (`realProc` when root is exactly `/proc`)
+     caches slow-changing per-process metadata (`status` UID/name/RSS fallback,
+     `cgroup` when attribution has containers, and `cmdline`) keyed by
+     `pid:starttime` + `comm` with an 8 s refresh TTL, so each tick normally
+     opens only `stat` and `statm` per PID. Attribution index scans also cache
+     for 5 s in production. Fixture/temp proc roots keep the exact uncached
+     read path so deterministic tests/strace assertions are unchanged.
+  2. The live sampler tracks processes-authorized subscribers under `procMu`;
+     when none are subscribed (e.g. a detached old service generation with a
+     restored top view), it backs off to max(4×interval, 4 s) instead of
+     scanning every tick. A newly authorized subscriber wakes the sampler via
+     `refreshCh` immediately; active windows keep their configured interval.
+- Coverage: new `TestProcScannerRealProcStaticCacheSkipsRepeatedMetadataReads`
+  (second scan does not re-read status/cgroup/cmdline and preserves UID/cmdline
+  rows); `processes-check.mjs` PASS; full `go test .` PASS. Default
+  `top.intervalMs` remains 1000 ms (configurable 100..60000; 2000–5000 halves/
+  quarters active scan frequency for users who want it); no protocol/state/
+  restore changes.
+
 ## Editing hot-path micro pass (M8-T40, 2026-12-31)
 
 - Small behavior-preserving editing wins after profiling typing on large

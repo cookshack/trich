@@ -62,6 +62,43 @@ func procPayloadFromResp(t *testing.T, r map[string]any) map[string]any {
 	return nil
 }
 
+func TestProcScannerRealProcStaticCacheSkipsRepeatedMetadataReads(t *testing.T) {
+	root := procFixturePath(t, "basic")
+	sc := newProcScanner(root, "", 1000)
+	sc.realProc = true
+	first := sc.scan(1000, nil)
+	if !first.OK || len(first.Rows) == 0 {
+		t.Fatalf("first scan failed: %+v", first)
+	}
+	var secondOpens []string
+	procOpenObserver = func(rel string) { secondOpens = append(secondOpens, rel) }
+	defer func() { procOpenObserver = nil }()
+	second := sc.scan(2000, nil)
+	if !second.OK || len(second.Rows) != len(first.Rows) {
+		t.Fatalf("second scan mismatch: ok=%v rows=%d want %d",
+			second.OK, len(second.Rows), len(first.Rows))
+	}
+	for _, rel := range secondOpens {
+		if strings.HasSuffix(rel, "/status") ||
+			strings.HasSuffix(rel, "/cgroup") ||
+			strings.HasSuffix(rel, "/cmdline") {
+			t.Fatalf("cached metadata re-read on tick 2: %s", rel)
+		}
+	}
+	byID := map[string]processesRow{}
+	for _, r := range second.Rows {
+		byID[r.ID] = r
+	}
+	if len(byID) == 0 {
+		t.Fatal("no rows in second scan")
+	}
+	for _, r := range first.Rows {
+		if got, ok := byID[r.ID]; !ok || got.UID != r.UID || got.Cmdline != r.Cmdline {
+			t.Fatalf("cached row %s mismatch: got=%+v want=%+v", r.ID, got, r)
+		}
+	}
+}
+
 func TestProcessesNoEnvironReadAndTrickyParse(t *testing.T) {
 	var opened []string
 	procOpenObserver = func(rel string) { opened = append(opened, rel) }

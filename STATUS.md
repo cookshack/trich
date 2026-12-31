@@ -1,6 +1,19 @@
 # Status
 
-Updated: 2026-12-31 (Editing hot-path micro pass; Wheel notches scroll three lines; Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+Updated: 2026-12-31 (Top sampler metadata cache + subscriber-aware backoff; Editing hot-path micro pass; Wheel notches scroll three lines; Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+
+## Top sampler metadata cache + subscriber-aware backoff (2026-12-31)
+
+Production `/proc` top scanning now caches slow-changing per-PID metadata
+(status UID/name/RSS fallback, cgroup when attribution has containers, cmdline)
+keyed by PID+starttime+comm for 8 s, cutting steady-state reads toward `stat` +
+`statm`, and caches attribution metadata for 5 s. When no processes-authorized
+subscriber is attached (e.g. a detached old service generation with a restored
+top view), the sampler backs off to max(4×interval, 4 s); a new subscriber
+wakes it immediately. Fixture/temp proc roots keep the exact uncached path.
+Coverage: new `TestProcScannerRealProcStaticCacheSkipsRepeatedMetadataReads`,
+`processes-check.mjs` PASS, full `go test .` PASS; default interval remains
+1000 ms configurable via `top.intervalMs`. Details in `DECISIONS.md`.
 
 ## Editing hot-path micro pass (2026-12-31)
 

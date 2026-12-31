@@ -803,10 +803,30 @@ type procScanner struct {
 	attribRoot  string
 	intervalMs  int
 	pageSize    int
+	realProc    bool
 	baselines   map[string]procProcBaseline
 	cpuBase     *procCpuBaseline
 	lastTimeMs  int64
 	hasLastTime bool
+	// Production /proc only: cache slow-changing per-process metadata so each
+	// tick mostly reads stat/statm instead of status/cgroup/cmdline every time.
+	staticCache  map[string]procStaticCache
+	attribCache  *attribIndex
+	attribAtMs   int64
+	attribCached bool
+}
+
+type procStaticCache struct {
+	comm             string
+	statusName       string
+	statusRSSKiB     int64
+	statusRSSOK      bool
+	statusUID        int
+	statusUIDOK      bool
+	cgroup           string
+	cmdline          string
+	cmdlineTruncated bool
+	fetchedAtMs      int64
 }
 
 func newProcScanner(root, attribRoot string, intervalMs int) *procScanner {
@@ -817,11 +837,13 @@ func newProcScanner(root, attribRoot string, intervalMs int) *procScanner {
 		intervalMs = 1000
 	}
 	return &procScanner{
-		root:       root,
-		attribRoot: attribRoot,
-		intervalMs: intervalMs,
-		pageSize:   os.Getpagesize(),
-		baselines:  make(map[string]procProcBaseline),
+		root:        root,
+		attribRoot:  attribRoot,
+		intervalMs:  intervalMs,
+		pageSize:    os.Getpagesize(),
+		realProc:    root == "/proc",
+		baselines:   make(map[string]procProcBaseline),
+		staticCache: make(map[string]procStaticCache),
 	}
 }
 
@@ -1642,7 +1664,22 @@ func (sc *procScanner) scan(sampleTimeMs int64, stopCh <-chan struct{}) procScan
 	newBaselines := make(map[string]procProcBaseline, len(pids))
 	newRows := make([]processesRow, 0, len(pids))
 	tasks := processesTasks{}
-	attrIdx := scanAttribution(sc.attribRoot)
+	var attrIdx *attribIndex
+	if sc.realProc && sc.attribCached && sampleTimeMs >= sc.attribAtMs &&
+		sampleTimeMs-sc.attribAtMs < 5000 {
+		attrIdx = sc.attribCache
+	} else {
+		attrIdx = scanAttribution(sc.attribRoot)
+		if sc.realProc {
+			sc.attribCache = attrIdx
+			sc.attribAtMs = sampleTimeMs
+			sc.attribCached = true
+		}
+	}
+	var newStatic map[string]procStaticCache
+	if sc.realProc {
+		newStatic = make(map[string]procStaticCache, len(pids))
+	}
 	totalBytes := sysOutcome.Summary.Memory.TotalBytes
 	for _, pe := range pids {
 		if canceled() {
@@ -1681,28 +1718,46 @@ func (sc *procScanner) scan(sampleTimeMs int64, stopCh <-chan struct{}) procScan
 		}
 		// Optional files: failures/fallbacks never fail the row.
 		comm := sanitizeProcText(parsed.Comm, processesMaxCommBytes)
-		statusName := ""
-		statusRSSKiB := int64(0)
-		statusRSSOK := false
-		statusUID := -1
-		statusUIDOK := false
-		statusLoaded := false
-		loadStatus := func() {
-			if statusLoaded {
-				return
+		id := fmt.Sprintf("%d:%d", parsed.PID, parsed.Starttime)
+		var st procStaticCache
+		staticHit := false
+		if sc.realProc {
+			if prev, ok := sc.staticCache[id]; ok && prev.comm == comm &&
+				sampleTimeMs >= prev.fetchedAtMs &&
+				sampleTimeMs-prev.fetchedAtMs < 8000 {
+				st = prev
+				staticHit = true
 			}
-			statusLoaded = true
+		}
+		if !staticHit {
+			st = procStaticCache{
+				comm: comm, statusUID: -1, fetchedAtMs: sampleTimeMs,
+			}
 			sr := procReadAtBounded(dirfd, "status", 4096, pe.name+"/status")
 			if !sr.Missing && !sr.Denied {
 				n, v, vok, uid, uidok := parseProcStatus(sr.Data)
-				statusName = n
-				statusRSSKiB = v
-				statusRSSOK = vok
-				statusUID = uid
-				statusUIDOK = uidok
+				st.statusName = n
+				st.statusRSSKiB = v
+				st.statusRSSOK = vok
+				st.statusUID = uid
+				st.statusUIDOK = uidok
+			}
+			if !sc.realProc || (attrIdx != nil && attrIdx.hasContainers) {
+				if cgres := procReadAtBounded(dirfd, "cgroup", 4096, pe.name+"/cgroup"); !cgres.Missing && !cgres.Denied {
+					st.cgroup = string(cgres.Data)
+				}
+			}
+			if cres := procReadAtBounded(dirfd, "cmdline", processesMaxCmdlineBytes+1, pe.name+"/cmdline"); !cres.Missing && !cres.Denied {
+				st.cmdline, st.cmdlineTruncated = redactProcCmdline(cres.Data)
 			}
 		}
-		loadStatus()
+		if sc.realProc {
+			newStatic[id] = st
+		}
+		statusUID := st.statusUID
+		statusUIDOK := st.statusUIDOK
+		statusRSSKiB := st.statusRSSKiB
+		statusRSSOK := st.statusRSSOK
 		if comm == "" {
 			cr := procReadAtBounded(dirfd, "comm", 4096, pe.name+"/comm")
 			if !cr.Missing && !cr.Denied {
@@ -1711,7 +1766,7 @@ func (sc *procScanner) scan(sampleTimeMs int64, stopCh <-chan struct{}) procScan
 			}
 		}
 		if comm == "" {
-			comm = sanitizeProcText(statusName, processesMaxCommBytes)
+			comm = sanitizeProcText(st.statusName, processesMaxCommBytes)
 		}
 		var rssPages, virtPages, shrPages int64
 		virtAvailable := false
@@ -1747,17 +1802,10 @@ func (sc *procScanner) scan(sampleTimeMs int64, stopCh <-chan struct{}) procScan
 		if shrAvailable {
 			shrBytes = shrPages * int64(sc.pageSize)
 		}
-		cgroup := ""
-		if cgres := procReadAtBounded(dirfd, "cgroup", 4096, pe.name+"/cgroup"); !cgres.Missing && !cgres.Denied {
-			cgroup = string(cgres.Data)
-		}
-		cmdline := ""
-		cmdlineTruncated := false
-		if cres := procReadAtBounded(dirfd, "cmdline", processesMaxCmdlineBytes+1, pe.name+"/cmdline"); !cres.Missing && !cres.Denied {
-			cmdline, cmdlineTruncated = redactProcCmdline(cres.Data)
-		}
+		cgroup := st.cgroup
+		cmdline := st.cmdline
+		cmdlineTruncated := st.cmdlineTruncated
 		_ = syscall.Close(dirfd)
-		id := fmt.Sprintf("%d:%d", parsed.PID, parsed.Starttime)
 		ticks := parsed.UTime + parsed.STime
 		prev, hadPrev := sc.baselines[id]
 		cpuPct := 0.0
@@ -1824,6 +1872,9 @@ func (sc *procScanner) scan(sampleTimeMs int64, stopCh <-chan struct{}) procScan
 	out.Summary.IntervalMs = sc.intervalMs
 	out.Summary.UserHZ = processesUserHZ
 	out.Summary.PageSizeBytes = sc.pageSize
+	if sc.realProc {
+		sc.staticCache = newStatic
+	}
 	out.Baselines = newBaselines
 	sc.baselines = newBaselines
 	return out
@@ -2167,7 +2218,23 @@ func (ps *procSampler) run() {
 		if ps.isPaused() {
 			continue
 		}
+		// With no processes-authorized subscriber (for example a detached old
+		// service generation with a restored top view), the list cannot be on
+		// screen; back off to a slow cadence instead of scanning /proc every
+		// tick. A new authorized subscriber wakes refreshCh immediately.
 		wait := time.Duration(ps.intervalMs) * time.Millisecond
+		if !ps.svc.procHasSubscribers() {
+			waitMs := int64(ps.intervalMs) * 4
+			if waitMs < 4000 {
+				waitMs = 4000
+			}
+			if waitMs > 30000 {
+				waitMs = 30000
+			}
+			if waitMs > int64(wait/time.Millisecond) {
+				wait = time.Duration(waitMs) * time.Millisecond
+			}
+		}
 		if durMs >= int64(ps.intervalMs) {
 			backoffMs := durMs
 			if backoffMs < int64(ps.intervalMs) {
@@ -2176,7 +2243,9 @@ func (ps *procSampler) run() {
 			if capMs := int64(5 * ps.intervalMs); backoffMs > capMs {
 				backoffMs = capMs
 			}
-			wait = time.Duration(backoffMs) * time.Millisecond
+			if backoffMs > int64(wait/time.Millisecond) {
+				wait = time.Duration(backoffMs) * time.Millisecond
+			}
 		}
 		timer := time.NewTimer(wait)
 		select {
@@ -2226,6 +2295,45 @@ func (s *contextService) procNotifyCh() <-chan struct{} {
 		return nil
 	}
 	return s.procNotify
+}
+
+// procSubscriberAdded/Removed track processes-authorized subscribers under
+// procMu so the sampler goroutine can back off safely when no window can see
+// the top list. A new subscriber wakes an idle/backed-off sampler immediately.
+func (s *contextService) procSubscriberAdded() {
+	if s == nil {
+		return
+	}
+	s.procMu.Lock()
+	s.procSubs++
+	s.procMu.Unlock()
+	if s.procSampler != nil {
+		select {
+		case s.procSampler.refreshCh <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (s *contextService) procSubscriberRemoved() {
+	if s == nil {
+		return
+	}
+	s.procMu.Lock()
+	if s.procSubs > 0 {
+		s.procSubs--
+	}
+	s.procMu.Unlock()
+}
+
+func (s *contextService) procHasSubscribers() bool {
+	if s == nil {
+		return false
+	}
+	s.procMu.Lock()
+	v := s.procSubs > 0
+	s.procMu.Unlock()
+	return v
 }
 
 func (s *contextService) handleProcessesPending() {
