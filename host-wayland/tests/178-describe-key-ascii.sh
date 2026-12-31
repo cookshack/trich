@@ -180,7 +180,8 @@ cat >"$S/main.txt" <<'SCRIPT'
 open-file a.txt 1 1
 command run ascii
 ascii status
-axis vertical 1
+axis-source finger
+axis vertical 8
 pointer-move 785 100
 pointer-down 785 224
 pointer-up 785 224
@@ -197,7 +198,8 @@ key Page_Down
 key End
 key Home
 key Up
-axis vertical 1
+axis-source finger
+axis vertical 8
 pointer-move 785 224
 pointer-down 785 224
 pointer-up 785 224

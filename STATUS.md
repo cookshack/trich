@@ -1,6 +1,20 @@
 # Status
 
-Updated: 2026-12-31 (Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+Updated: 2026-12-31 (Wheel notches scroll three lines; Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+## Wheel notches scroll three lines (2026-12-31)
+
+Physical `wheel`/`wheel_tilt` notches now scroll 3 visual lines (or columns
+for Shift+wheel/horizontal wheel) via `AXIS_WHEEL_LINES_PER_NOTCH`, matching
+Electron/Chromium's default Bred behaviour; previously each notch mapped to one
+line. Touchpad/finger accumulation, kinetic fling and Ctrl+wheel zoom keep
+their one-step mapping. Host-only change (`host_input.c`); async scroll
+pipeline, service, protocol, render and restore unchanged. Coverage:
+`host_unit_tests.c` scale checks; updated `070-m7-touch.sh`,
+`082-m8-touch-scroll.sh`, `140-assist-vc.sh`, `158-top-followup.sh`,
+`241-pointer-pane-scroll.sh`; adjusted `062`/`178` synthetic axis scripts;
+targeted and fast host scripts PASS (unrelated pre-existing
+`087-workspace-search.sh` slow-search timeout). Details in `DECISIONS.md`.
+
 ## Code Overview N opens new Code session in selected row dir (2026-12-31)
 
 `N` in Code Overview now opens the `code-new` draft in the selected row's

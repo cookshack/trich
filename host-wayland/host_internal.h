@@ -508,6 +508,11 @@ typedef struct {
 
 #define AXIS_TOUCHPAD_MAX_EVENT_STEPS 256
 
+/* Physical wheel notches are larger than touchpad axis increments. Electron/
+ * Chromium default wheel scrolling moves 3 lines per notch; keep touchpad
+ * continuous/finger scrolling 1:1 and scale wheel/wheel_tilt only. */
+#define AXIS_WHEEL_LINES_PER_NOTCH 3
+
 #define AXIS_FLING_TAU_MS 300.0
 
 #define AXIS_FLING_TICK_MS 16.0
@@ -4322,6 +4327,7 @@ void host_axis_stop_script(Host *h, uint32_t axis, int has_time,
                                   double time_ms);
 void host_axis_discrete(Host *h, uint32_t axis, int32_t discrete);
 void host_axis_value120(Host *h, uint32_t axis, int32_t value120);
+int axis_wheel_notch_scale(uint32_t source);
 void host_pointer_axis_event_script(Host *h, double vtime,
                                            uint32_t time_raw, uint32_t axis,
                                            wl_fixed_t value);

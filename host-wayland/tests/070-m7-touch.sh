@@ -117,7 +117,7 @@ function step(n) {
   return steps[n]
 }
 const expected = new Map([
-  [5, 1], [8, 8], [12, 2], [16, 1], [17, 1024], [23, 1], [24, 1]
+  [5, 1], [8, 8], [12, 2], [16, 1], [17, 1024], [23, 3], [24, 3]
 ])
 for (let n = 1; n <= 24; n++) {
   const reqs = step(n).reqs

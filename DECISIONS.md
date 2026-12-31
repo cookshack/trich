@@ -3,6 +3,27 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Wheel notches scroll three lines (2026-12-31)
+
+- Owner feedback: mouse wheel scrolling is responsive but moves too little per
+  notch compared with Bred. Live host logs showed every physical wheel notch
+  (`axis_discrete`/`axis_value120` or legacy `axis` with wheel source) mapped
+  to `dy=±1`; service+render cost (~10–15 ms) was already responsive.
+- Host `host_input.c` now applies `AXIS_WHEEL_LINES_PER_NOTCH` (3, the
+  Electron/Chromium default) to wheel/wheel_tilt scroll deltas only. The scale
+  is applied after step extraction and after the Ctrl+wheel zoom branch, so
+  discrete, high-resolution value120 and legacy axis wheel events all move 3
+  visual lines (or columns for Shift+wheel/horizontal wheel); touchpad/finger
+  accumulation, kinetic fling and Ctrl+wheel zoom remain 1:1. No service,
+  protocol, render or restore changes.
+- Coverage: updated `070-m7-touch.sh` (wheel dy=3, touchpad expectations
+  unchanged), `082-m8-touch-scroll.sh` (all wheel paths dy=3 and final
+  first_line=21), `140-assist-vc.sh`, `158-top-followup.sh`,
+  `241-pointer-pane-scroll.sh` (wheel Shift+vertical moves 3 columns), plus
+  `062`/`178` synthetic axis scripts retargeted/updated; `host_unit_tests.c`
+  axis scale checks; targeted/fast host scripts PASS (pre-existing
+  `087-workspace-search.sh` slow-search timeout unrelated).
+
 ## Code Overview N new session uses selected row directory (2026-12-31)
 
 - Owner request: `N` (New Code session) in Code Overview should open/create the

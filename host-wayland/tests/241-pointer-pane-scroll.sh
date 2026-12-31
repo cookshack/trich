@@ -107,6 +107,8 @@ pointer-move 100 100
 scroll 3
 pointer-move 100 100
 axis-shift vertical 15
+axis-source wheel
+axis-shift vertical 15
 SCRIPT
 run_host main "$D/main.txt"
 node - "$D/main.out" <<'NODE'
@@ -178,6 +180,11 @@ if (!reqs(sHoriz).some(l => /fields="pane":"pane-0","x":1$/.test(l)) ||
     field(pane(sHoriz, 'pane-0'), 'scroll_x') !== 1 ||
     field(pane(sHoriz, 'pane-1'), 'scroll_x') !== 0)
   fail('horizontal axis did not target pointer pane-0: ' + JSON.stringify(sHoriz.filter(l => /service_pane|view-scroll/.test(l))))
+const sHorizWheel = step('axis-shift vertical 15', 1)
+if (!reqs(sHorizWheel).some(l => /fields="pane":"pane-0","x":4$/.test(l)) ||
+    field(pane(sHorizWheel, 'pane-0'), 'scroll_x') !== 4 ||
+    field(pane(sHorizWheel, 'pane-1'), 'scroll_x') !== 0)
+  fail('wheel horizontal axis did not move 3 columns on pointer pane-0: ' + JSON.stringify(sHorizWheel.filter(l => /service_pane|view-scroll/.test(l))))
 NODE
 stop_svc
 check_ppm_ink "$D/main.ppm" 800 400 100

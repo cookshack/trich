@@ -80,6 +80,14 @@ int axis_is_touchpad(uint32_t source) {
 }
 
 
+int axis_wheel_notch_scale(uint32_t source) {
+  if (source == WL_POINTER_AXIS_SOURCE_WHEEL ||
+      source == WL_POINTER_AXIS_SOURCE_WHEEL_TILT)
+    return AXIS_WHEEL_LINES_PER_NOTCH;
+  return 1;
+}
+
+
 static int host_axis_ctrl_active(Host *h) {
   if (!h)
     return 0;
@@ -666,6 +674,22 @@ static void host_pointer_axis_event_impl(Host *h, uint32_t time_raw,
       h->axis_pending_zoom = next;
     }
     return;
+  }
+  /* Wheel/wheel_tilt notches move several lines each; touchpad, fling and
+   * Ctrl+wheel zoom keep their existing one-step mapping. */
+  if (steps != 0) {
+    int scale = axis_wheel_notch_scale(h->axis_source);
+
+    if (scale > 1) {
+      if (steps > 0)
+        steps = steps * scale > AXIS_MAX_BURST_STEPS
+                    ? AXIS_MAX_BURST_STEPS
+                    : steps * scale;
+      else
+        steps = steps * scale < -AXIS_MAX_BURST_STEPS
+                    ? -AXIS_MAX_BURST_STEPS
+                    : steps * scale;
+    }
   }
   if (eff == WL_POINTER_AXIS_VERTICAL_SCROLL) {
     if (steps != 0) {

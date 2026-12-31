@@ -618,7 +618,7 @@ if (!(Number(statuses[1].scroll) > 0 && statuses[1].scroll ===
 if (statuses[1].footer_y !== statuses[0].footer_y ||
     statuses[1].footer_rows !== statuses[0].footer_rows)
   fail('wheel over footer moved pinned footer')
-if (!lines.some(l => /^info host_assist_scroll action=down delta=1 .*moved=1.*source=axis$/.test(l)))
+if (!lines.some(l => /^info host_assist_scroll action=down delta=3 .*moved=1.*source=axis$/.test(l)))
   fail('wheel-over-footer scroll log missing')
 if (!(Number(statuses[0].content_total) > Number(statuses[0].content_rows)))
   fail('wheel test content not overflowing')

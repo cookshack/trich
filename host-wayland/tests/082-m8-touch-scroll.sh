@@ -262,8 +262,8 @@ function scrolls(n) {
 }
 for (const n of [ 5, 7, 8, 9, 10, 11, 12 ]) {
   const s = scrolls(n)
-  if (s.length !== 1 || !/fields="pane":"[^"]+","dy":1$/.test(s[0]))
-    fail('wheel step ' + n + ' expected one dy=1 scroll: ' + JSON.stringify(s))
+  if (s.length !== 1 || !/fields="pane":"[^"]+","dy":3$/.test(s[0]))
+    fail('wheel step ' + n + ' expected one dy=3 scroll: ' + JSON.stringify(s))
 }
 for (const n of [ 1, 3, 4, 6, 13, 14, 15, 16 ]) {
   if (scrolls(n).length !== 0)
@@ -280,8 +280,8 @@ if (!lines.some(l => /^pointer axis_discrete axis=0 name=vertical discrete=1 cla
 if (!lines.some(l => /^pointer axis_value120 axis=0 name=vertical value120=120 accum=1\.00$/.test(l)))
   fail('missing value120=120 -> 1 notch log')
 const panes = lines.filter(l => l.startsWith('info service_pane ') && /pane=pane-[0-9]+ /.test(l))
-if (!panes.length || !/first_line=7 /.test(panes[panes.length - 1]))
-  fail('wheel service pane did not end at first_line=7: ' + JSON.stringify(panes.slice(-3)))
+if (!panes.length || !/first_line=21 /.test(panes[panes.length - 1]))
+  fail('wheel service pane did not end at first_line=21: ' + JSON.stringify(panes.slice(-3)))
 NODE
 echo "test: PASS M8-T17 wheel/discrete/value120 notch mapping no fling"
 

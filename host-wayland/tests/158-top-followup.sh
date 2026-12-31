@@ -554,11 +554,11 @@ let sRestoreM = stepEnv(sc, 'command=key m', sRestore1.idx + 1, 'scroll final ke
 let sPmove = stepEnv(sc, 'command=pointer-move 782 281', sRestoreM.idx + 1, 'wheel pointer move')
 let sAxisSrc = stepEnv(sc, 'command=axis-source wheel', sPmove.idx + 1, 'wheel axis source')
 let sWheelAxis = stepEnv(sc, 'command=axis vertical -15', sAxisSrc.idx + 1, 'wheel axis vertical')
-has(sWheelAxis.step, /window_request .*op=view-scroll .*"dy":-1/, 'wheel sends view-scroll dy -1')
+has(sWheelAxis.step, /window_request .*op=view-scroll .*"dy":-3/, 'wheel sends view-scroll dy -3')
 {
   const got = Number(viewField(sWheelAxis.step, 'row_start'))
-  if (!(got === 18 || got === 19))
-    fail('wheel should scroll process rows to row_start 18/19: ' + got)
+  if (!(got === 16 || got === 17))
+    fail('wheel should scroll process rows to row_start 16/17: ' + got)
 }
 // Direct P on an already cpu_pct/desc table while scrolled away from the head
 // must return the table to row_start 0 so the high-CPU rows are visible.

@@ -4834,9 +4834,12 @@ Interactive event-loop scrolls now use a nonblocking frame-paced pipeline:
   (`AXIS_FLING_INTERACTIVE_TICK_MS`, coalesced to visual frames), while script
   fling `scroll-tick`/event-time math keeps the deterministic 16 ms
   `AXIS_FLING_TICK_MS` and existing velocity/decay/distance/cancel/bounds
-  contracts unchanged. Touchpad/wheel accumulation constants
+  contracts unchanged. Touchpad accumulation constants
   (`AXIS_TOUCHPAD_UNITS_PER_LINE`, `AXIS_STEP_UNITS`, value120/discrete,
-  horizontal safety) are unchanged.
+  horizontal safety) are unchanged. Physical `wheel`/`wheel_tilt` notches
+  scale their scroll steps by `AXIS_WHEEL_LINES_PER_NOTCH` (3 lines/columns,
+  matching Electron/Chromium's default), while touchpad/finger axes, kinetic
+  fling and Ctrl+wheel zoom keep their one-step mapping.
 
 Additive evidence logs (existing `window_request`, `pointer axis_flush`,
 `pointer axis_fling`, `pointer scroll_tick`, `host_scroll`, `host_page` formats

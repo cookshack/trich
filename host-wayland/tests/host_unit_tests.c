@@ -317,6 +317,14 @@ static void test_escapes_axes(void) {
   CHECK(axis_is_touchpad(WL_POINTER_AXIS_SOURCE_FINGER), "finger touchpad");
   CHECK(axis_is_touchpad(WL_POINTER_AXIS_SOURCE_CONTINUOUS), "continuous touchpad");
   CHECK(!axis_is_touchpad(WL_POINTER_AXIS_SOURCE_WHEEL), "wheel not touchpad");
+  CHECK_INT(axis_wheel_notch_scale(WL_POINTER_AXIS_SOURCE_WHEEL), 3,
+            "wheel notch scale");
+  CHECK_INT(axis_wheel_notch_scale(WL_POINTER_AXIS_SOURCE_WHEEL_TILT), 3,
+            "wheel tilt notch scale");
+  CHECK_INT(axis_wheel_notch_scale(WL_POINTER_AXIS_SOURCE_FINGER), 1,
+            "finger scale unchanged");
+  CHECK_INT(axis_wheel_notch_scale(WL_POINTER_AXIS_SOURCE_CONTINUOUS), 1,
+            "continuous scale unchanged");
 }
 
 static void test_modeline_label(void) {
