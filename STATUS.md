@@ -1269,8 +1269,11 @@ wrapping (stops at the first/last match like editable buffers), with
 `f` filter alias was removed (`/` only). Buffers/Overview search is host-local
 over visible rows; Code search uses async `workspace-search` `lines` plus
 `code-row` `select`. Key Bindings searches its scrollable binding body rows
-case-insensitively (any ASCII case) from the view top (C-s) / last row (C-r)
-independent of current scroll, jumps scroll to matches, and restores origin
-scroll on cancel. Coverage: `host-wayland/tests/276-view-search.sh`,
-`278-keybindings-search.sh`, updated `095-buffers-modehelp.sh` and focused
-host regressions; details in `DECISIONS.md` and `host-wayland/README.md`.
+case-insensitively from the top visible body row (C-s) / bottom visible body
+row (C-r) and restores origin scroll on cancel. Options searches its option
+rows case-insensitively from the selected option in each direction, with
+selection/scroll reveal, highlight, no-wrap stops, and origin restore.
+Coverage: `host-wayland/tests/276-view-search.sh`,
+`278-keybindings-search.sh`, new `280-options-search.sh`, updated
+`095-buffers-modehelp.sh` and focused host regressions; details in
+`DECISIONS.md` and `host-wayland/README.md`.

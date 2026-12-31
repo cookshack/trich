@@ -3127,9 +3127,41 @@ Short transcripts still float the prompt directly under the content.
   as the forward origin and the last body row as the backward origin,
   independent of current scroll; `C-g`/`Escape` still restores the original
   scroll. `C-s` scans from the top, `C-r` from the bottom, and repeat keys
-  still stop at the first/last match without wrapping.
+  still stop at the first/last match without wrapping. (Origin detail revised
+  by M8-T55: origins are the visible pane edges, not the whole view ends.)
 - Coverage: extended `host-wayland/tests/278-keybindings-search.sh` (profile
   `F8` binding; lowercase `f8` and uppercase `F8` match the same row; a search
   launched at bottom scroll finds a match above the old scroll origin; all
   existing match/scroll/cancel/no-wrap/C-r/highlight assertions PASS).
   Host-only.
+
+## Key Bindings pane-edge origins + Options in-view search (M8-T55, 2026-12-31)
+
+- Owner direction: searching in a scroll-only buffer should start from where
+  they are, and `C-r` should search upward from the row at the **bottom of the
+  pane**; also add the same in-view `C-s`/`C-r` search to Options.
+- Key Bindings: origins are captured from the visible body viewport at search
+  open instead of the fixed whole-view top/bottom rows. `C-s` starts at the
+  top visible body row and scans downward; `C-r` starts at the bottom visible
+  body row and scans upward (pinned metadata rows stay excluded; view
+  first/last binding rows remain no-wrap bounds). Original scroll is restored
+  on cancel.
+- Options: added `HOST_VIEW_SEARCH_OPTIONS` (`scope=options`) to the shared
+  `HostViewSearch` session/search bar. Matching scans each option row's
+  displayed line (name, display value, type, source/shadow marker; sensitive
+  values stay redacted and unsearchable; pinned header and expanded detail
+  rows excluded) with ASCII case folding. `C-s`/`C-r` use the current selected
+  option as origin and move selection through matching rows via
+  `host_options_select_index` (normal ensure-visible/scrollbar sync), highlight
+  visible matches, stop at the first/last match without wrapping (failed bar,
+  opposite direction recovers), and restore origin selection/scroll on cancel.
+  `Escape`/`C-g` cancel search before closing Options; other keys exit search
+  and then run Options actions normally.
+- Verification: updated `host-wayland/tests/278-keybindings-search.sh` (pane
+  top/bottom edge origins: bottom-scroll `C-s` fails above pane, `C-r` finds
+  above pane; mid-scroll `C-s` finds below pane, `C-r` stops at bottom visible
+  row; lowercase `f8`/uppercase `F8` same-row match) and new
+  `host-wayland/tests/280-options-search.sh` (case-insensitive value match,
+  selection/scroll reveal, C-s/C-r no-wrap stops, C-r backward-open, cancel
+  selection/scroll restore, no-match failed, PPM highlight pixels, query/
+  sensitive-value log non-leak). Host-only; no service/protocol/restore changes.

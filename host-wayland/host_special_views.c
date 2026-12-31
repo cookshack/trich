@@ -7402,6 +7402,10 @@ void host_options_draw_pane(Host *h, ShmBuffer *b,
     snprintf(line, sizeof(line), "%-28.28s  %-40.40s  %-7.7s  %s",
              o->name, display, o->type, marker);
     baseline = (double)row_y + (double)h->ascent_px;
+    if (h->view_search.active &&
+        h->view_search.kind == HOST_VIEW_SEARCH_OPTIONS)
+      host_view_search_draw_matches(h, b, line, strlen(line), i, 0,
+                                    (double)(x0 + 6 * s), row_y, 0, x0, x1);
     draw_text_run(h, b, line, strlen(line), (double)(x0 + 6 * s), baseline,
                   x0, content_y0, x1, content_bottom,
                   i == h->options.selection ? pal->text_emph
@@ -21367,6 +21371,8 @@ static const char *host_vs_scope_name(int kind) {
     return "attention";
   case HOST_VIEW_SEARCH_DESCRIBE_BINDINGS:
     return "keybindings";
+  case HOST_VIEW_SEARCH_OPTIONS:
+    return "options";
   case HOST_VIEW_SEARCH_CODE:
     return "code";
   default:
@@ -21388,6 +21394,9 @@ static int host_vs_current_selection(const Host *h) {
   if (vs->kind == HOST_VIEW_SEARCH_DESCRIBE_BINDINGS ||
       (vs->kind == HOST_VIEW_SEARCH_NONE && host_describe_bindings_active(h)))
     return HOST_DB_PINNED_ROWS + h->dbind.scroll;
+  if (vs->kind == HOST_VIEW_SEARCH_OPTIONS ||
+      (vs->kind == HOST_VIEW_SEARCH_NONE && host_options_active(h)))
+    return h->options.selection;
   if (vs->kind == HOST_VIEW_SEARCH_CODE ||
       (vs->kind == HOST_VIEW_SEARCH_NONE && !host_special_on_active_pane(h))) {
     const ServiceViewEntry *e = host_focused_entry(h);
@@ -21454,6 +21463,8 @@ int host_view_search_target_valid(const Host *h) {
     return host_attention_active(h);
   case HOST_VIEW_SEARCH_DESCRIBE_BINDINGS:
     return host_describe_bindings_active(h);
+  case HOST_VIEW_SEARCH_OPTIONS:
+    return host_options_active(h);
   case HOST_VIEW_SEARCH_CODE: {
     const ServiceViewEntry *e;
 
@@ -21479,6 +21490,8 @@ static int host_vs_can_open(const Host *h) {
     if (host_attention_active(h))
       return 1;
     if (host_describe_bindings_active(h))
+      return 1;
+    if (host_options_active(h))
       return 1;
     return 0;
   }
@@ -21694,6 +21707,41 @@ static int host_vs_collect_keybindings(Host *h, HostVsOcc *occ, int cap) {
   return count;
 }
 
+static int host_vs_collect_options(Host *h, HostVsOcc *occ, int cap) {
+  int i;
+  int count = 0;
+
+  if (!h || !host_options_active(h))
+    return 0;
+  host_options_sync_effective_values(h);
+  for (i = 0; i < h->options.count && count < cap; i++) {
+    const HostOption *o = &h->options.items[i];
+    char display[HOST_OPTION_DISPLAY_CAP];
+    char marker[HOST_OPTION_SCOPE_CAP + 4];
+    char line[HOST_OPTION_NAME_CAP + HOST_OPTION_DISPLAY_CAP + 96];
+    size_t len;
+    size_t end = 0;
+    size_t at;
+
+    host_option_display_text(o, display, sizeof(display));
+    snprintf(marker, sizeof(marker), "%s%s",
+             o->source[0] ? o->source : "default",
+             o->shadowed ? "*" : "");
+    snprintf(line, sizeof(line), "%-28.28s  %-40.40s  %-7.7s  %s",
+             o->name, display, o->type, marker);
+    len = strlen(line);
+    at = host_view_search_find_ci(h->view_search.query,
+                                  h->view_search.qlen, line, len, 0, &end);
+    if (at == SIZE_MAX || end <= at)
+      continue;
+    occ[count].row = i;
+    occ[count].field = 0;
+    occ[count].col = (int)at;
+    count++;
+  }
+  return count;
+}
+
 static int host_vs_collect_local(Host *h, HostVsOcc *occ, int cap) {
   if (h->view_search.kind == HOST_VIEW_SEARCH_BUFFERS)
     return host_vs_collect_buffers(h, occ, cap);
@@ -21701,6 +21749,8 @@ static int host_vs_collect_local(Host *h, HostVsOcc *occ, int cap) {
     return host_vs_collect_attention(h, occ, cap);
   if (h->view_search.kind == HOST_VIEW_SEARCH_DESCRIBE_BINDINGS)
     return host_vs_collect_keybindings(h, occ, cap);
+  if (h->view_search.kind == HOST_VIEW_SEARCH_OPTIONS)
+    return host_vs_collect_options(h, occ, cap);
   return 0;
 }
 
@@ -21768,13 +21818,23 @@ static void host_vs_apply_local(Host *h, const HostVsOcc *o, const char *action,
                                             source ? source : action);
     h->redraw_needed = 1;
   }
+  else if (h->view_search.kind == HOST_VIEW_SEARCH_OPTIONS)
+    host_options_select_index(h, o->row, action, source);
 }
 
 static void host_vs_restore_local(Host *h, const char *action,
                                   const char *source) {
   HostViewSearch *vs = &h->view_search;
 
-  if (vs->kind == HOST_VIEW_SEARCH_DESCRIBE_BINDINGS) {
+  if (vs->kind == HOST_VIEW_SEARCH_OPTIONS) {
+    host_options_select_index(h, vs->origin_selection, action, source);
+    if (vs->origin_scroll >= 0) {
+      h->options.scroll = vs->origin_scroll;
+      if (h->svc)
+        host_builtin_scroll_sync_ui(h, h->options.scroll, source);
+    }
+  }
+  else if (vs->kind == HOST_VIEW_SEARCH_DESCRIBE_BINDINGS) {
     int n = 0;
     int scroll = 0;
 
@@ -22187,19 +22247,39 @@ int host_view_search_begin(Host *h, const char *source, int backward) {
            host_describe_bindings_active(h)) {
     int n = 0;
     int scroll = 0;
+    int rows = 0;
+    int body_rows;
+    int top;
+    int bottom;
 
-    host_describe_bindings_clamp(h, &n, &scroll, NULL);
+    host_describe_bindings_clamp(h, &n, &scroll, &rows);
+    /* Key Bindings is a scroll-only view with no cursor: C-s searches from
+     * the first visible body row downward, and C-r searches from the last
+     * visible body row upward. Pinned rows are excluded; cancel restores the
+     * original scroll position. */
+    body_rows = rows > HOST_DB_PINNED_ROWS ? rows - HOST_DB_PINNED_ROWS : 1;
+    top = HOST_DB_PINNED_ROWS + h->dbind.scroll;
+    bottom = top + body_rows - 1;
+    if (n > 0 && top >= n)
+      top = n - 1;
+    if (n > 0 && bottom >= n)
+      bottom = n - 1;
+    if (top < HOST_DB_PINNED_ROWS)
+      top = HOST_DB_PINNED_ROWS;
+    if (bottom < HOST_DB_PINNED_ROWS)
+      bottom = HOST_DB_PINNED_ROWS;
+    if (bottom < top)
+      bottom = top;
     vs->kind = HOST_VIEW_SEARCH_DESCRIBE_BINDINGS;
-    /* Key Bindings is a scroll-only view with no cursor: forward search starts
-     * at the top binding row and backward search at the last row regardless of
-     * the current scroll, so C-s always finds a binding even when the user
-     * scrolled past it; cancel still restores the original scroll position. */
-    if (backward)
-      vs->origin_selection = n > HOST_DB_PINNED_ROWS ? n - 1
-                                                     : HOST_DB_PINNED_ROWS;
-    else
-      vs->origin_selection = HOST_DB_PINNED_ROWS;
+    vs->origin_selection = backward ? bottom : top;
     vs->origin_scroll = h->dbind.scroll;
+    vs->origin_valid = 1;
+  }
+  else if (host_special_on_active_pane(h) && host_options_active(h)) {
+    host_options_sync_effective_values(h);
+    vs->kind = HOST_VIEW_SEARCH_OPTIONS;
+    vs->origin_selection = h->options.selection;
+    vs->origin_scroll = h->options.scroll;
     vs->origin_valid = 1;
   }
   else {

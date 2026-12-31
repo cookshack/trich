@@ -106,6 +106,16 @@ key C-s
 text C-c a
 view-search status
 key C-g
+view-search status
+describe-bindings status
+key C-r
+text C-c a
+view-search status
+key C-g
+view-search status
+describe-bindings status
+key Home
+describe-bindings status
 key C-s
 text f8
 view-search status
@@ -114,6 +124,18 @@ key C-s
 text F8
 view-search status
 key C-g
+view-search status
+describe-bindings page-down
+describe-bindings status
+key C-s
+text F8
+view-search status
+key C-g
+describe-bindings status
+key C-r
+text F8
+view-search status
+key Escape
 view-search status
 SCRIPT
 
@@ -269,26 +291,48 @@ one(step(4).ds, /^info describe_bindings_status active=1 .* scroll=0 rows=/, 'ke
   if (match(36).active !== 0) fail('Escape did not close no-match keybindings search')
 }
 
-// 37-49 searching from the bottom still finds rows above current scroll
-// (scroll-only Key Bindings uses top/bottom view origins, not current scroll),
-// and lowercase/uppercase queries both match the uppercase F8 binding row.
+// 37-71 pane-edge origins: C-s starts at the top visible body row; C-r starts
+// at the bottom visible body row; case-insensitive f8/F8 from top; mid-scroll
+// C-s finds below the pane while C-r does not search past the pane bottom.
 {
-  const bottomScroll = dbStatus(31).scroll
-  const early = match(39)
-  if (!early.active || early.scope !== 'keybindings' || !early.have ||
-      early.failed || early.count < 1)
-    fail('C-c a from bottom scroll failed: ' + early.line)
-  if (early.row >= 6 + bottomScroll)
-    fail('C-c a test did not exercise a row above bottom scroll origin: ' + early.line)
-  const lower = match(43)
-  const upper = match(47)
+  const bottom = dbStatus(31)
+  const failAbove = match(39)
+  if (failAbove.active !== 1 || failAbove.have !== 0 || failAbove.failed !== 1)
+    fail('C-s from bottom visible top should not find row above pane: ' + failAbove.line)
+  if (match(41).active !== 0) fail('C-g did not close failed bottom C-s')
+  if (dbStatus(42).scroll !== bottom.scroll)
+    fail('C-g did not restore bottom scroll after failed C-s: ' + dbStatus(42).line)
+  const backAbove = match(45)
+  if (!backAbove.active || backAbove.scope !== 'keybindings' || !backAbove.have ||
+      backAbove.failed || backAbove.dir !== 'backward')
+    fail('C-r from bottom visible bottom did not find row above pane: ' + backAbove.line)
+  if (match(47).active !== 0) fail('C-g did not close bottom C-r search')
+  if (dbStatus(48).scroll !== bottom.scroll)
+    fail('C-g did not restore bottom scroll after C-r: ' + dbStatus(48).line)
+  if (dbStatus(50).scroll !== 0) fail('Home did not return keybindings to top: ' + dbStatus(50).line)
+  const lower = match(53)
+  const upper = match(57)
   if (!lower.active || lower.scope !== 'keybindings' || !lower.have ||
       lower.failed || lower.count !== 1 || lower.row < 6)
     fail('lowercase f8 did not match uppercase F8 binding: ' + lower.line)
   if (!upper.active || !upper.have || upper.failed || upper.count !== 1 ||
       upper.row !== lower.row)
     fail('uppercase F8 query did not match same row: ' + upper.line)
-  if (match(49).active !== 0) fail('C-g did not close F8 search')
+  if (match(59).active !== 0) fail('C-g did not close F8 search')
+  const mid = dbStatus(61)
+  const midTop = 6 + mid.scroll
+  if (mid.scroll <= 0) fail('page-down did not scroll key bindings: ' + mid.line)
+  const midDown = match(64)
+  if (!midDown.active || !midDown.have || midDown.failed ||
+      midDown.row < midTop)
+    fail('C-s mid-scroll did not find row below visible top: ' + midDown.line)
+  if (dbStatus(66).scroll !== mid.scroll)
+    fail('C-g did not restore mid scroll after C-s: ' + dbStatus(66).line)
+  const midUp = match(69)
+  if (!midUp.active || midUp.have !== 0 || midUp.failed !== 1 ||
+      midUp.dir !== 'backward')
+    fail('C-r mid-scroll should stop at bottom visible row, not search past it: ' + midUp.line)
+  if (match(71).active !== 0) fail('Escape did not close mid C-r search')
 }
 
 // Match framing draws prompt-border highlight pixels vs no-match frame.

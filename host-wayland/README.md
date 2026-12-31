@@ -9026,12 +9026,21 @@ never logged.
 - **Key Bindings** (`C-h B` / describe bindings): searches the scrollable
   binding body rows (KEY/COMMAND/DESCRIPTION and Mode/Global section rows,
   excluding the pinned metadata rows) case-insensitively for any ASCII
-  case (`f8` matches `F8`), with forward search starting at the top binding
-  row and backward search at the last row regardless of current scroll so
-  matches are found even when the view was scrolled past them; jumps the view
-  scroll to the matched row, highlights occurrences, restores the origin scroll
-  on `C-g`/`Escape`, supports `C-r` backward-open search, and stops at the
-  first/last match without wrapping.
+  case (`f8` matches `F8`). `C-s` starts at the **top visible body row** in
+  the pane and searches downward; `C-r` starts at the **bottom visible body
+  row** in the pane and searches upward; the view's first/last binding rows
+  are only the no-wrap bounds. It jumps the view scroll to the matched row,
+  highlights occurrences, restores the origin scroll on `C-g`/`Escape`,
+  supports `C-r` backward-open search, and stops at the first/last match
+  without wrapping.
+- **Options**: searches option rows' visible fields (name, display value,
+  type, source marker; sensitive values remain redacted and unsearchable),
+  excluding the pinned `Options  target:` header. `C-s` starts from the
+  currently selected option and searches downward; `C-r` starts from the
+  selected option and searches upward. Matches move the Options selection via
+  its normal reveal/scrollbar path, highlight occurrences with `prompt_border`
+  / `selection_bg`, stop at the first/last match without wrapping, and restore
+  the origin selection and scroll on `C-g`/`Escape`.
 - **Code transcripts**: the host sends an async `workspace-search` `lines`
   request for the focused Code view (literal, case-insensitive), routes the
   result back to the view-search state by request id, and applies the matched
