@@ -39,12 +39,12 @@ direct close are unchanged. Coverage:
 `host-unit-tests` 4257/0, related `062`/`097`/`194`/`264`/`267`/`271` PASS;
 details in `DECISIONS.md`.
 
-## Top-bar attention icon is a plain yellow dot (2026-12-31)
+## Top-bar attention icon is a plain yell-coloured dot (2026-12-31)
 
-The attention/Code Overview titlebar control now draws a single solid centred
-dot instead of a ring with an exclamation mark. Owner clarified the dot should
-be yellow: it uses `SYN_CONSTANT` (`--clr-syntax4`, yellow), distinct from the
-red `SYN_ERROR` used for `yell` messages. Control geometry, hit target, hover
+The attention/Code Overview titlebar control draws a single solid centred dot
+instead of a ring with an exclamation mark. It uses `SYN_ERROR` — the same
+palette token as `yell` messages (the earlier yellow `SYN_CONSTANT` change was
+an unintended reading of a stray "yes"). Control geometry, hit target, hover
 background and click action are unchanged. Coverage:
 `host-wayland/tests/062-m6-session-attention.sh` and `102-clean-ui.sh` PASS;
 details in `DECISIONS.md`.

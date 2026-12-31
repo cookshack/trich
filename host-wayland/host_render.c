@@ -1787,8 +1787,8 @@ void host_draw_calendar_icon(ShmBuffer *b, int x, int y, int w, int h,
   }
 }
 
-/* Attention titlebar icon: a plain centered dot, drawn in the attention yellow
- * colour while service attention is pending. */
+/* Attention titlebar icon: a plain centered dot, drawn in the attention/yell
+ * (`SYN_ERROR`) colour while service attention is pending. */
 void host_draw_attention_icon(ShmBuffer *b, int x, int y, int w, int h,
                               double scale, HostColor color, int clip_x0,
                               int clip_y0, int clip_x1, int clip_y1) {
