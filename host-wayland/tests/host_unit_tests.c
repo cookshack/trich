@@ -293,8 +293,12 @@ static void test_paths_man_actions(void) {
   CHECK(host_quit_kind("other") == 0, "quit other kind");
   CHECK(host_prompt_is_yesno("dir-delete-confirm") == 1, "yesno dir delete");
   CHECK(host_prompt_is_yesno("close-buffer") == 1, "close-buffer confirm is yesno");
+  CHECK(host_prompt_is_yesno("code-overview-close-confirm") == 1,
+        "code overview close confirm is yesno");
   CHECK(host_prompt_is_close_buffer("close-buffer") == 1, "close-buffer kind");
   CHECK(host_prompt_is_close_buffer("dir-delete-confirm") == 0, "dir delete not close-buffer");
+  CHECK(host_prompt_is_close_buffer("code-overview-close-confirm") == 0,
+        "code overview close confirm not dirty-save close-buffer");
 }
 
 static void test_escapes_axes(void) {

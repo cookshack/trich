@@ -13060,6 +13060,13 @@ int host_attention_key(Host *h, const char *seq) {
     (void)host_service_bury_action(h, "key");
     return 1;
   }
+  if (strcmp(seq, "d") == 0) {
+    host_prompt_open(h, "code-overview-close-confirm", "", "", "", "");
+    printf("info attention_buffer_close_confirm kind=code-overview-close-confirm "
+           "ok=1 source=key\n");
+    fflush(stdout);
+    return 1;
+  }
   if (strcmp(seq, "N") == 0) {
     int ok = host_open_code_new_prompt(h, "key", "");
 

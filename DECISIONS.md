@@ -33,6 +33,22 @@ changes need an entry here before implementation lands.
 - Coverage: `host-wayland/tests/062-m6-session-attention.sh`,
   `102-clean-ui.sh` PASS.
 
+## Code Overview d confirms before closing buffer (2026-12-31)
+
+- Owner request: add `d` to Code Overview that confirms, then closes the
+  buffer.
+- Code Overview (`attention` builtin) handles view-local `d` through the
+  existing inline y/n/cancel confirmation dialog (`code-overview-close-confirm`,
+  message `Close Code Overview buffer?`): `y`/`Enter` clear the prompt and
+  close the Code Overview buffer through normal close-buffer semantics
+  (`host_special_dismiss_active(..., "prompt", "close")`, returning focus to
+  the underlying buffer); `n`/`c`/`Escape`/`C-g` cancel with no mutation and no
+  `close-buffer` request. Existing `q` bury and `Escape` direct close remain
+  unchanged; `d` is not a global binding.
+- Coverage: `host-wayland/tests/272-code-overview-close-confirm.sh` PASS,
+  `host-unit-tests` 4257/0, and related `062`/`097`/`194`/`264`/`267`/`271`
+  PASS; host-only, no service/protocol/restore changes.
+
 ## Compile output starts at top; shell output follows tail (2026-12-31)
 
 - Owner follow-up: scib (shell) may follow output at the end, but compile must

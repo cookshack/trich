@@ -755,6 +755,8 @@ static void host_confirm_dialog_message(const Host *h, char *out, size_t cap) {
     snprintf(out, cap, "Delete \"%s\"?", target);
   else if (strcmp(h->host_prompt_kind, "code-sessions-delete") == 0)
     snprintf(out, cap, "Delete Code session \"%s\"?", target);
+  else if (strcmp(h->host_prompt_kind, "code-overview-close-confirm") == 0)
+    snprintf(out, cap, "Close Code Overview buffer?");
   else if (strcmp(h->host_prompt_kind, "save-as-overwrite") == 0)
     snprintf(out, cap, "Overwrite \"%s\"?", target);
   else if (strcmp(h->host_prompt_kind, "save-overwrite") == 0)
@@ -7499,6 +7501,7 @@ static int host_prompt_is_confirm(const char *kind) {
 int host_prompt_is_yesno(const char *kind) {
   return kind && (strcmp(kind, "dir-delete-confirm") == 0 ||
                   strcmp(kind, "code-sessions-delete") == 0 ||
+                  strcmp(kind, "code-overview-close-confirm") == 0 ||
                   host_prompt_is_confirm(kind));
 }
 
@@ -10075,6 +10078,12 @@ int host_prompt_submit(Host *h) {
     snprintf(adapter, sizeof(adapter), "%s", h->host_prompt_view);
     host_prompt_clear(h, "submit");
     host_code_sessions_delete_confirm(h, sid, adapter, "prompt");
+    return 1;
+  }
+  if (strcmp(kind, "code-overview-close-confirm") == 0) {
+    host_prompt_clear(h, "submit");
+    host_special_dismiss_active(h, "prompt", "close");
+    h->redraw_needed = 1;
     return 1;
   }
   if (strcmp(kind, "dir-filter") == 0) {

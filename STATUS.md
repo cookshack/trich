@@ -13,6 +13,17 @@ Planner remains read-only with no plan-directory write carve-out (edit denied on
 `bin/oc-ensure` image rebuild and a new `trich-code` container to pick up the
 baked plugin.
 
+## Code Overview d confirms before closing buffer (2026-12-31)
+
+`d` in Code Overview now opens the inline `Close Code Overview buffer?`
+y/n/cancel confirmation; `y`/`Enter` closes the Code Overview buffer through
+the normal close-buffer path and restores focus to the underlying buffer,
+while `n`/`c`/`Escape`/`C-g` cancel without mutation. `q` bury and `Escape`
+direct close are unchanged. Coverage:
+`host-wayland/tests/272-code-overview-close-confirm.sh` PASS,
+`host-unit-tests` 4257/0, related `062`/`097`/`194`/`264`/`267`/`271` PASS;
+details in `DECISIONS.md`.
+
 ## Top-bar attention icon is a plain yellow dot (2026-12-31)
 
 The attention/Code Overview titlebar control now draws a single solid centred
@@ -22,7 +33,6 @@ red `SYN_ERROR` used for `yell` messages. Control geometry, hit target, hover
 background and click action are unchanged. Coverage:
 `host-wayland/tests/062-m6-session-attention.sh` and `102-clean-ui.sh` PASS;
 details in `DECISIONS.md`.
-
 
 ## Markdown list spacing around nested blocks (2026-12-31)
 
