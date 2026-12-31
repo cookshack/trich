@@ -808,5 +808,86 @@ if (restartShown < restartHidden + 10)
 console.log('  assist titlebar icon/spacer alignment PPM PASS')
 NODE
 
+# ---- 10. Single-pane pane max closes Assist; multi-pane max keeps it ------
+AS_PANE_STATE="$AS_DIR/pane-max-state.json"
+cat >"$AS_DIR/pane-max.txt" <<'SCRIPT'
+open-file wide.txt 1 1
+assist off
+assist status
+assist on
+pane max
+assist status
+assist on
+key C-x 1
+assist status
+assist on
+command run pane max
+assist status
+pane split horizontal wide.txt
+assist on
+command run pane max
+assist status
+pane max
+assist status
+SCRIPT
+run_as_host pane-max "$AS_DIR/pane-max.txt" --window-state-file "$AS_PANE_STATE"
+grep -q '^info host_assist .* event=off .* visible=0 enabled=0 ' \
+  "$AS_DIR/pane-max.out" || {
+  echo "test: 116 pane max did not close assist" >&2
+  grep -E 'host_assist|script_step' "$AS_DIR/pane-max.out" >&2 || true
+  exit 1
+}
+[ "$(grep -c '^info host_assist .* event=off .* visible=0 enabled=0 ' \
+    "$AS_DIR/pane-max.out")" -eq 5 ] || {
+  echo "test: 116 pane max assist-close count mismatch" >&2
+  grep '^info host_assist ' "$AS_DIR/pane-max.out" >&2 || true
+  exit 1
+}
+node - "$AS_DIR/pane-max.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = []
+let cur = []
+for (const line of lines) {
+  if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) steps[Number(m[1])] = cur
+    cur = []
+  } else if (line.startsWith('info host_assist ')) cur.push(line)
+}
+function fail(msg) { console.error('test: 116 pane max ' + msg); process.exit(1) }
+function offCount(n) {
+  return (steps[n] || []).filter(l => / event=off /.test(l)).length
+}
+function lastOn(n) {
+  const a = (steps[n] || []).filter(l => / event=on /.test(l)).pop() || ''
+  return / visible=1 enabled=1 /.test(a)
+}
+function lastStatus(n, visible, enabled) {
+  const a = (steps[n] || []).filter(l => / event=status /.test(l)).pop() || ''
+  return new RegExp(' visible=' + visible + ' enabled=' + enabled + ' ').test(a)
+}
+if (offCount(5) !== 1) fail('script pane max step 5 off count ' + offCount(5))
+if (!lastStatus(6, 0, 0)) fail('script pane max step 6 assist still open')
+if (offCount(8) !== 1) fail('key C-x 1 step 8 off count ' + offCount(8))
+if (!lastStatus(9, 0, 0)) fail('key C-x 1 step 9 assist still open')
+if (offCount(11) !== 1) fail('command pane max step 11 off count ' + offCount(11))
+if (!lastStatus(12, 0, 0)) fail('command pane max step 12 assist still open')
+if (!lastOn(14)) fail('assist on before multi-pane max step 14')
+if (offCount(15) !== 0) fail('multi-pane command pane max closed assist')
+if (!lastStatus(16, 1, 1)) fail('multi-pane command pane max status step 16')
+if (offCount(17) !== 1) fail('single-pane pane max after split step 17 off count ' + offCount(17))
+if (!lastStatus(18, 0, 0)) fail('single-pane pane max after split step 18 assist still open')
+NODE
+node - "$AS_PANE_STATE" <<'NODE'
+const fs = require('fs')
+const j = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
+if (j.schema !== 'trich-window-state/v1' || j.assist !== false) {
+  console.error('test: 116 pane max did not persist assist=false: ' +
+                JSON.stringify(j))
+  process.exit(1)
+}
+NODE
+
 echo "test: PASS Assist sidebar shell/contextual summary/topbar/geometry/persistence/redraw/theme/logs"
 echo "test: ALL PASS"

@@ -4149,6 +4149,7 @@ void host_assist_draw(Host *h, ShmBuffer *b);
 void host_assist_state_load(Host *h);
 int host_assist_script(Host *h, const char *arg, const char *source);
 int host_assist_code_subagents_filter_toggle(Host *h, const char *source);
+int host_assist_close_for_pane_max(Host *h, const char *source);
 int host_assist_set_enabled(Host *h, int enabled, const char *source,
                             const char *event);
 int host_assist_contains(const Host *h, double lx, double ly);

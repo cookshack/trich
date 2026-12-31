@@ -11004,6 +11004,7 @@ int host_service_shortcut(Host *h, const char *seq) {
     return host_send_window_request(h, "pane", "\"action\":\"close\"");
   }
   if (strcmp(seq, "C-x 1") == 0) {
+    (void)host_assist_close_for_pane_max(h, "key");
     return host_send_window_request(h, "pane", "\"action\":\"max\"");
   }
   if (strcmp(seq, "C-x 2") == 0) {
@@ -11372,6 +11373,8 @@ static HostCmdResult host_cmd_pane_action(Host *h, const char *arg) {
 
   if (!h->svc)
     return HOST_CMD_CONTEXT;
+  if (arg && strcmp(arg, "max") == 0)
+    (void)host_assist_close_for_pane_max(h, host_action_source(h, "command"));
   snprintf(fields, sizeof(fields), "\"action\":\"%s\"", arg ? arg : "");
   return host_send_window_request(h, "pane", fields) ? HOST_CMD_OK
                                                       : HOST_CMD_FAILED;

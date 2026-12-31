@@ -3469,6 +3469,8 @@ man_script_done:
     else if (strcmp(action, "close") == 0 || strcmp(action, "max") == 0) {
       arg1[0] = '\0';
       split_script_word(&c, arg1, sizeof(arg1));
+      if (strcmp(action, "max") == 0)
+        (void)host_assist_close_for_pane_max(h, "script");
       if (arg1[0]) {
         if (json_escape_string(arg1, esc, sizeof(esc)) != 0)
           return -1;

@@ -13,6 +13,15 @@ Planner remains read-only with no plan-directory write carve-out (edit denied on
 `bin/oc-ensure` image rebuild and a new `trich-code` container to pick up the
 baked plugin.
 
+## Single-pane pane max closes the Assist sidebar (2026-12-31)
+
+When one pane is open and Assist is visible, `pane max` (`C-x 1`, command
+palette, or script `pane max`) now closes the Assist sidebar alongside the
+unchanged no-op service max request and persists `assist=false`. Assist already
+closed is a no-op; multi-pane `pane max` leaves Assist open as before.
+Coverage: `host-wayland/tests/116-assist-sidebar.sh` plus `074`/`073` PASS;
+details in `DECISIONS.md`.
+
 ## New-build highlight on the Restart icon (2026-12-31)
 
 A ready newer build generation now highlights the titlebar Restart icon itself

@@ -4248,6 +4248,22 @@ int host_assist_set_enabled(Host *h, int enabled, const char *source,
   return a->enabled != before;
 }
 
+/* Pane max on a single-pane layout means "fill the window": close an open
+ * Assist sidebar alongside the no-op service max request. Multi-pane max
+ * keeps the existing sidebar behaviour. */
+int host_assist_close_for_pane_max(Host *h, const char *source) {
+  const ServiceView *v;
+
+  if (!h || !h->svc || !h->assist.enabled)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes > 1)
+    return 0;
+  return host_assist_set_enabled(h, 0,
+                                 source && source[0] ? source : "pane-max",
+                                 "off");
+}
+
 int host_assist_scroll_by(Host *h, int delta, const char *source) {
   HostAssist *a;
   int max_scroll;

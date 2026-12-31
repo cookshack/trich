@@ -2319,3 +2319,23 @@ Short transcripts still float the prompt directly under the content.
   `host-wayland/tests/host_unit_tests.c` (restart-slot geometry/zoom/sidebar,
   accent ink on Restart with no separate dot, hover background,
   poll/click transitions), and existing generation fallback tests.
+
+
+## Single-pane pane max closes the Assist sidebar (2026-12-31)
+
+- Owner request: when only one pane is open and the Assist sidebar is visible,
+  `pane max` (`C-x 1`) should close Assist since the single-pane layout is
+  already maximized.
+- Fix: `host_assist_close_for_pane_max` checks the current service layout has
+  at most one pane and Assist is enabled, then calls the existing
+  `host_assist_set_enabled(..., "off")` path so layout, visibility, safe
+  `host_assist` logging, and `trich-window-state/v1` `assist` persistence stay
+  consistent. Both host pane-max entry points call it: the command registry/key
+  path (`pane max`, `C-x 1`, command palette) and the script `pane max` handler.
+  The service request is still sent unchanged, Assist already closed is a
+  no-op, and multi-pane `pane max` keeps Assist open as before.
+- Coverage: `host-wayland/tests/116-assist-sidebar.sh` (single-pane script,
+  `C-x 1` and command max close Assist and persist `assist=false`; multi-pane
+  max leaves Assist open; a following single-pane max closes it), plus `074`
+  and `073` pane/command regressions PASS. Host-only; no service/protocol/
+  restore changes.
