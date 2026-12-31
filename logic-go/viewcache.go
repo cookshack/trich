@@ -171,7 +171,8 @@ func (e *externalViewState) toggleInstructionsDetails(partID string) bool {
 	} else {
 		e.noteDetailState[partID] = 1
 	}
-	e.invalidateRenderCache()
+	// Only this note's detail rows changed; keep every other cached block.
+	e.touchPart(p)
 	return true
 }
 
@@ -217,6 +218,43 @@ func externalThinkingMode(ext *externalViewState) string {
 		return ext.Thinking
 	default:
 		return "full"
+	}
+}
+
+// externalPartUsesThinking reports whether a part's rendered rows depend on
+// the view's thinking detail mode. Reasoning is hidden outside full mode;
+// tools are hidden in zen and default their detail rows from full vs mid.
+// Every other part type renders identically in all modes.
+func externalPartUsesThinking(p *externalPart) bool {
+	return p != nil && (p.Type == "reasoning" || p.Type == "tool")
+}
+
+// setThinking updates the view's thinking mode and invalidates only the cached
+// blocks whose row layout depends on it. Returns false when the raw mode is
+// unchanged.
+func (e *externalViewState) setThinking(mode string) bool {
+	if e == nil || e.Thinking == mode {
+		return false
+	}
+	oldMode := externalThinkingMode(e)
+	e.Thinking = mode
+	if oldMode != externalThinkingMode(e) {
+		e.invalidateThinkingRenderCache()
+	}
+	return true
+}
+
+// invalidateThinkingRenderCache keeps the full transcript cache intact and
+// refreshes only reasoning/tool blocks. This makes mid/full/zen toggles O(parts
+// touched) instead of re-counting and re-parsing every historical message.
+func (e *externalViewState) invalidateThinkingRenderCache() {
+	if e == nil || e.renderCache == nil {
+		return
+	}
+	for _, p := range e.Parts {
+		if externalPartUsesThinking(p) {
+			e.touchPart(p)
+		}
 	}
 }
 
@@ -285,7 +323,8 @@ func (e *externalViewState) toggleToolDetails(partID string) bool {
 	} else {
 		e.toolDetailState[partID] = 1
 	}
-	e.invalidateRenderCache()
+	// Only this call's detail rows changed; keep every other cached block.
+	e.touchPart(p)
 	return true
 }
 
@@ -525,7 +564,8 @@ func (e *externalViewState) toggleCompactionDetails(partID string) bool {
 	} else {
 		e.noteDetailState[partID] = 1
 	}
-	e.invalidateRenderCache()
+	// Only this note's detail rows changed; keep every other cached block.
+	e.touchPart(p)
 	return true
 }
 

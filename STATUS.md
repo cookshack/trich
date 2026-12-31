@@ -13,6 +13,21 @@ Planner remains read-only with no plan-directory write carve-out (edit denied on
 `bin/oc-ensure` image rebuild and a new `trich-code` container to pick up the
 baked plugin.
 
+## Code thinking toggle keeps transcript cache (2026-12-31)
+
+Owner reported `t` flipping the Code thinking icon fast while transcript content
+lagged 5–10s. Thinking changes no longer wipe the view render cache: only
+reasoning/tool blocks refresh, preserving every other block (including
+Markdown message rows); per-row tool/instructions/compaction detail toggles also
+refresh only their own block. Benchmark on a 320-part rich transcript: old full
+invalidation ~3.55–5.54 ms/op vs surgical refresh ~0.084–0.105 ms/op (~40×
+faster, allocs 13,903 -> 415). Coverage:
+`TestCodeThinkingToggleInvalidatesOnlyThinkingBlocks`,
+`TestCodeThinkingModeFiltersRowsAndSyntheticNotes`,
+`TestExternalToolDetailsToggle`, `BenchmarkCodeThinkingToggleFullTranscript`,
+host `103`/`216`/`217`/`247`/`249` PASS; details in `DECISIONS.md` and
+`RESPONSIVENESS.md`.
+
 ## Code Overview d confirms before closing buffer (2026-12-31)
 
 `d` in Code Overview now opens the inline `Close Code Overview buffer?`

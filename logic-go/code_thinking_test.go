@@ -1,6 +1,7 @@
 package logic
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -72,6 +73,145 @@ func TestCodeThinkingModeFiltersRowsAndSyntheticNotes(t *testing.T) {
 	if !hasKind(rows, "text", "answer") {
 		t.Fatalf("zen mode missing text row: %+v", rows)
 	}
+}
+
+func TestCodeThinkingToggleInvalidatesOnlyThinkingBlocks(t *testing.T) {
+	makeView := func() *externalViewState {
+		ext := newExternalViewState("view-0", "ses_main", "", "main", "main", "Main", "build")
+		ext.wrapCols = 32
+		ext.Parts = []*externalPart{
+			{ID: "u", Type: "user", Text: "hello"},
+			{ID: "t", Type: "text", Text: "# Head\n\n**bold** and `code` text\n\n- one\n- two"},
+			{ID: "r", Type: "reasoning", Text: "thought one\nthought two"},
+			{
+				ID: "tool", Type: "tool", Tool: "bash", Status: "completed",
+				Input: map[string]any{"command": "echo hi"}, Output: "out one\nout two",
+			},
+		}
+		ext.refreshDerived()
+		return ext
+	}
+	incremental := makeView()
+	// Materialize all blocks in full mode, then capture the text block cache.
+	incremental.Thinking = "full"
+	rowsFull, linesFull := buildExternalRows(incremental)
+	if len(rowsFull) == 0 || len(linesFull) == 0 {
+		t.Fatal("empty full transcript")
+	}
+	textIdx, ok := incremental.partIdx["t"]
+	if !ok {
+		t.Fatal("missing text part index")
+	}
+	cache := incremental.renderCache
+	if cache == nil {
+		t.Fatal("missing render cache")
+	}
+	textBlockIdx := -1
+	for i := range cache.blocks {
+		if cache.blocks[i].part == incremental.Parts[textIdx] {
+			textBlockIdx = i
+			break
+		}
+	}
+	if textBlockIdx < 0 || len(cache.blocks[textBlockIdx].rows) == 0 {
+		t.Fatal("text block was not materialized")
+	}
+	textRowsBefore := cache.blocks[textBlockIdx].rows
+	textRowPtrBefore := &textRowsBefore[0]
+	textGenBefore := incremental.Parts[textIdx].gen
+	textBlockCountBefore := len(cache.blocks)
+
+	// Switching modes must keep text/user blocks cached and match a fresh
+	// cold rebuild, including row IDs and line text, for every mode.
+	for _, mode := range []string{"mid", "zen", "full"} {
+		if !incremental.setThinking(mode) {
+			t.Fatalf("setThinking(%q) reported no change", mode)
+		}
+		rows, lines := buildExternalRows(incremental)
+		if incremental.Parts[textIdx].gen != textGenBefore {
+			t.Fatalf("mode %q bumped unrelated text part gen", mode)
+		}
+		if incremental.renderCache == nil ||
+			len(incremental.renderCache.blocks) != textBlockCountBefore {
+			t.Fatalf("mode %q dropped the block cache", mode)
+		}
+		block := &incremental.renderCache.blocks[textBlockIdx]
+		if !block.materialized || len(block.rows) == 0 ||
+			&block.rows[0] != textRowPtrBefore {
+			t.Fatalf("mode %q rebuilt unrelated text block", mode)
+		}
+		fresh := makeView()
+		fresh.Thinking = mode
+		freshRows, freshLines := buildExternalRows(fresh)
+		if string(jsonValueBytes(rows)) != string(jsonValueBytes(freshRows)) ||
+			strings.Join(lines, "\x00") != strings.Join(freshLines, "\x00") {
+			t.Fatalf("mode %q incremental rows differ from fresh rebuild", mode)
+		}
+	}
+
+	// A single detail toggle must also preserve unrelated blocks.
+	if !incremental.toggleDetails("tool") {
+		t.Fatal("tool detail toggle failed")
+	}
+	rows, _ := buildExternalRows(incremental)
+	if incremental.Parts[textIdx].gen != textGenBefore ||
+		&incremental.renderCache.blocks[textBlockIdx].rows[0] != textRowPtrBefore {
+		t.Fatal("tool detail toggle rebuilt unrelated text block")
+	}
+	foundClosed := false
+	for _, r := range rows {
+		if r.ID == "part:tool" && r.ToolDetails == "closed" {
+			foundClosed = true
+		}
+	}
+	if !foundClosed {
+		t.Fatalf("closed tool row missing after toggle: %+v", rows)
+	}
+}
+
+func codeThinkingBenchView() *externalViewState {
+	ext := newExternalViewState("view-0", "ses_main", "", "main", "main", "Main", "build")
+	ext.wrapCols = 96
+	md := "# Result\n\nParagraph with **bold**, `code`, and [link](https://example.invalid/x).\n\n- item one\n- item two\n\n```go\nfunc f() int { return 1 }\n```\n"
+	for i := 0; i < 80; i++ {
+		id := "m" + strconv.Itoa(i)
+		ext.Parts = append(ext.Parts,
+			&externalPart{ID: id + "-u", Type: "user", Text: "question " + id},
+			&externalPart{ID: id + "-t", Type: "text", Text: md},
+			&externalPart{ID: id + "-r", Type: "reasoning",
+				Text: strings.Repeat("thinking through a line of context\n", 8)},
+			&externalPart{
+				ID: id + "-tool", Type: "tool", Tool: "bash", Status: "completed",
+				Input:  map[string]any{"command": "go test ./..."},
+				Output: strings.Repeat("out line with details\n", 16),
+			},
+		)
+	}
+	ext.refreshDerived()
+	ext.Thinking = "mid"
+	ext.ensureRender(false)
+	return ext
+}
+
+func BenchmarkCodeThinkingToggleFullTranscript(b *testing.B) {
+	modes := []string{"full", "mid", "zen"}
+	b.Run("old_invalidate_all", func(b *testing.B) {
+		ext := codeThinkingBenchView()
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			ext.Thinking = modes[i%len(modes)]
+			ext.invalidateRenderCache()
+			ext.ensureRender(false)
+		}
+	})
+	b.Run("surgical_thinking", func(b *testing.B) {
+		ext := codeThinkingBenchView()
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			ext.setThinking(modes[i%len(modes)])
+			ext.ensureRender(false)
+		}
+	})
 }
 
 func TestCodeReasoningRowsKeepHangingIndentWithoutPrefix(t *testing.T) {

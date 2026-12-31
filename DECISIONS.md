@@ -49,6 +49,34 @@ changes need an entry here before implementation lands.
   `host-unit-tests` 4257/0, and related `062`/`097`/`194`/`264`/`267`/`271`
   PASS; host-only, no service/protocol/restore changes.
 
+## Code thinking toggle preserves unaffected transcript cache (2026-12-31)
+
+- Owner reported `t` in Code buffers flipped the modeline icon immediately but
+  the transcript content took 5–10s to update. The icon is host-local, while
+  the content waits for the service snapshot.
+- Root cause: `code-config action=thinking` called
+  `externalViewState.invalidateRenderCache()`, dropping every transcript block
+  and forcing the next snapshot to recount/re-render all historical parts,
+  including Markdown parse/render for every assistant message. On long/multi
+  buffers this ran synchronously on the serialized service loop. Per-row tool,
+  instructions, and compaction detail toggles had the same whole-view wipe.
+- Fix: `externalViewState.setThinking` updates the mode and refreshes only
+  reasoning/tool blocks (the only part types whose rows/visibility depend on
+  thinking mode: reasoning is hidden outside full; tools are hidden in zen and
+  default their details from full vs mid). User/text/Markdown blocks and all
+  other cached materialized rows stay intact. Tool/instructions/compaction
+  detail toggles now touch only that part. Protocol, wire snapshots, row IDs,
+  selection, state, and restore are unchanged.
+- Evidence on a 320-part rich transcript (`codeThinkingBenchView`):
+  `go test . -run '^$' -bench '^BenchmarkCodeThinkingToggleFullTranscript$'
+  -benchmem -count=3` went from 3.55–5.54 ms/op, 2.59 MB/op, 13,903 allocs/op
+  (old whole-cache invalidation) to 0.084–0.105 ms/op, 21 KB/op, 415 allocs/op
+  (surgical cache refresh), ~40× faster with ~33× fewer allocations.
+  Coverage: `TestCodeThinkingToggleInvalidatesOnlyThinkingBlocks`,
+  `TestCodeThinkingModeFiltersRowsAndSyntheticNotes`,
+  `TestExternalToolDetailsToggle`, `103`, `216`, `217`, `247`, `249` PASS;
+  details in `RESPONSIVENESS.md`.
+
 ## Compile output starts at top; shell output follows tail (2026-12-31)
 
 - Owner follow-up: scib (shell) may follow output at the end, but compile must

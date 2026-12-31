@@ -177,6 +177,31 @@ synchronous Dir reads, so more SSE deltas are serviced during the same window;
 per-event view payloads remain bounded by the windowed view. The dedicated
 long-transcript bench above confirms coalescing/payload bounds are unchanged.
 
+## 5. Code thinking toggle surgical cache refresh
+
+`code-config action=thinking` used to drop the entire external-view render
+cache, forcing the next snapshot to recount/re-render every part (including
+Markdown parse/render for historical assistant messages) on the serialized
+service loop. It now refreshes only reasoning/tool blocks; unaffected blocks
+stay cached. Probe: synthesized 320-part rich transcript (80 user + 80 Markdown
+text + 80 reasoning + 80 tool calls), cycling full/mid/zen and re-syncing the
+light cache; 3 runs:
+
+```sh
+cd logic-go
+go test . -run '^$' -bench '^BenchmarkCodeThinkingToggleFullTranscript$' -benchmem -count=3
+```
+
+| Path | ms/op (3 runs) | B/op | allocs/op |
+|---|---:|---:|---:|
+| old whole-cache invalidation | 3.55 / 5.54 / 3.68 | 2,595,010–2,597,835 | 13,903–13,904 |
+| surgical thinking refresh | 0.084 / 0.093 / 0.105 | 21,266–21,269 | 415 |
+
+The path also leaves user/text/Markdown block row pointers and part
+generations untouched across full/mid/zen switches while matching a fresh
+cold rebuild row-for-row; per-row tool/instructions/compaction detail toggles
+now touch only their own part.
+
 ## Residual limits
 
 - Shared container host with load average ~2.5-3.8 on 8 CPUs; single sample

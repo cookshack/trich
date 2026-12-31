@@ -4042,10 +4042,9 @@ func (s *contextService) handleCodeConfigOp(req *JsonVal, id any, audit *auditMe
 			return
 		}
 		ext := rec.External
-		if ext.Thinking != mode {
-			ext.Thinking = mode
-			ext.invalidateRenderCache()
-		}
+		// Only reasoning/tool blocks depend on thinking detail; setThinking
+		// preserves the rest of the transcript's rendered cache.
+		ext.setThinking(mode)
 		s.seq++
 		snap := s.makeSnapshot(audit)
 		fields := map[string]any{
