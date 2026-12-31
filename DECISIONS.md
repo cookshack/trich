@@ -3186,3 +3186,25 @@ Short transcripts still float the prompt directly under the content.
   selection/scroll reveal, C-s/C-r no-wrap stops, C-r backward-open, cancel
   selection/scroll restore, no-match failed, PPM highlight pixels, query/
   sensitive-value log non-leak). Host-only; no service/protocol/restore changes.
+
+## View search C-g/Escape cancel priority in Code buffer (M8-T57, 2026-12-31)
+
+- Owner report: in a Code buffer, `C-g` failed to end in-view search.
+- Root cause: view-search key dispatch sat after context-menu, visual-selection
+  and pending-prefix `C-g`/`Escape` handlers in `host_apply_key_seq_impl_raw()`;
+  after a Code text drag (active host visual selection) or context menu, `C-g`
+  was consumed clearing the selection/menu while search stayed active. Also
+  physical `Escape` in a non-special view went through `handle_key_event`'s
+  direct quit-request branch before reaching search cancel (script `key
+  Escape` bypassed that branch).
+- Fix: moved the modal `HostViewSearch` active-key dispatch to the top of
+  `host_apply_key_seq_impl_raw()` (before context menu, visual selection,
+  pending prefix, prompt/search/reserved handling) so `C-g`/`Escape` and local
+  search keys always act on active view search first; non-local keys still
+  exit search keeping the match and then continue. Added `!host_view_search_active`
+  and `!host_visual_active` guards to the physical-Escape quit branch so
+  physical Escape clears search/visual selection instead of starting quit.
+- Coverage: new `host-wayland/tests/282-code-search-cg.sh` (normal C-g, Code
+  drag visual selection + C-g, context menu + C-g, physical `rawkey 1` Escape
+  + status, in-flight `keys p a r s e r C-g`; asserts no `host_quit`, all end
+  search) PASS; `276`, `278`, `280`, `108`, `194` PASS. Host-only.

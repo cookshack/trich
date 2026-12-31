@@ -4590,6 +4590,18 @@ static int host_apply_key_seq_impl_raw(Host *h, const char *seq) {
   host_shrug_clear(h);
   host_message_echo_clear(h);
   host_axis_abort_motion(h, "key");
+  /* View search is modal and owns C-g/Escape and printable keys before the
+   * context menu, visual selection, pending prefixes and view keymaps so C-g
+   * always ends search even if a Code/other view has a visual selection or an
+   * open menu. */
+  if (host_view_search_active(h)) {
+    if (!host_view_search_target_valid(h))
+      host_view_search_reset(h, "key");
+    else if (host_view_search_key_local(key))
+      return host_view_search_key(h, key);
+    else
+      host_view_search_exit_keep(h, "key");
+  }
   if (host_context_menu_active(h)) {
     /* Context-menu navigation owns Escape/C-g/Down/Up/Home/End/Enter/Space;
      * a global chord/prefix/prefix binding cancels the menu first and then
@@ -4689,14 +4701,6 @@ static int host_apply_key_seq_impl_raw(Host *h, const char *seq) {
       (strcmp(key, "C-=") == 0 || strcmp(key, "C-+") == 0 ||
        strcmp(key, "C--") == 0 || strcmp(key, "C-_") == 0))
     host_search_exit_keep(h);
-  if (host_view_search_active(h)) {
-    if (!host_view_search_target_valid(h))
-      host_view_search_reset(h, "key");
-    else if (host_view_search_key_local(key))
-      return host_view_search_key(h, key);
-    else
-      host_view_search_exit_keep(h, "key");
-  }
   if (host_zoom_key(h, key))
     return 1;
   if (host_search_prompt_active(h) && !host_search_key_local(key) &&
@@ -5901,7 +5905,8 @@ int handle_key_event(Host *h, uint32_t key, uint32_t state,
     }
     else if (h->pending_prefix[0] == '\0' && token[0] != '\0' &&
              strcmp(token, "Escape") == 0 && !host_prompt_focused(h) &&
-             !host_prompt_active(h) && !host_buffers_active(h) &&
+             !host_prompt_active(h) && !host_view_search_active(h) &&
+             !host_visual_active(h) && !host_buffers_active(h) &&
              !host_describe_active(h) && !host_about_active(h) &&
              !host_test_buf_active(h) &&
              !host_describe_command_active(h) &&

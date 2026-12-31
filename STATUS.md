@@ -1290,6 +1290,8 @@ row (C-r) and restores origin scroll on cancel. Options searches its option
 rows case-insensitively from the selected option in each direction, with
 selection/scroll reveal, highlight, no-wrap stops, and origin restore.
 Coverage: `host-wayland/tests/276-view-search.sh`,
-`278-keybindings-search.sh`, new `280-options-search.sh`, updated
-`095-buffers-modehelp.sh` and focused host regressions; details in
-`DECISIONS.md` and `host-wayland/README.md`.
+`278-keybindings-search.sh`, new `280-options-search.sh`, new
+`282-code-search-cg.sh` (Code-buffer C-g cancels search before visual
+selection/context menu/pending prefix; physical Escape cancels instead of
+quit), updated `095-buffers-modehelp.sh` and focused host regressions; details
+in `DECISIONS.md` and `host-wayland/README.md`.

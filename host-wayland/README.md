@@ -9019,6 +9019,11 @@ direction recovers from there); `C-g` or `Escape` restores the origin selection
 and scroll; `Enter` accepts and keeps the current match; `Backspace` edits the
 query (returning to the origin when empty); `C-w` deletes the last query word;
 any other key exits keeping the current selection and then runs normally.
+View search is modal for cancellation: `C-g`/`Escape` cancel it before visual
+text selection, context-menu, or pending-prefix handling (so a Code-buffer
+search ends on the first `C-g` even with a selected range or open menu), and a
+physical `Escape` routes to search cancel instead of quit handling; a selected
+range still remains for a subsequent `Escape`/`C-g` after search closes.
 Current matches use the search-bar `prompt_border` highlight and other
 occurrences in visible rows use `selection_bg`; query text and row text are
 never logged.
