@@ -13,6 +13,18 @@ Planner remains read-only with no plan-directory write carve-out (edit denied on
 `bin/oc-ensure` image rebuild and a new `trich-code` container to pick up the
 baked plugin.
 
+## Coalesced async resize / duplicate-event skip (2026-12-31)
+
+Host service `resize` applies now go through the async input queue with
+latest-wins coalescing instead of a blocking barrier + synchronous reflow wait
+on every configure/zoom step, keeping continuous drags/zoom responsive; the
+response view drives the redraw. Windowed window-origin apply/code-row/
+code-config responses no longer echo a duplicate full snapshot event back to
+the same connection (other subscribers still get it). Coverage:
+`TestWindowedWindowApplySkipsDuplicateOwnEvent`, full `go test .`,
+`snapshot-hotpath-check.mjs`, host `020`/`071`/`073`/`113`/`118`/`121`/`122`
+PASS; details in `DECISIONS.md`.
+
 ## Bred `code question` command (2026-12-31)
 
 Added unbound global/service command `code question` (all surfaces): resolves

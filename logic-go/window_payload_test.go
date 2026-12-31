@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -226,6 +227,59 @@ func TestWindowedViewScrollSkipsDuplicateOwnEvent(t *testing.T) {
 	}
 	if ev["seq"] != r["seq"] {
 		t.Fatalf("event seq=%v response seq=%v", ev["seq"], r["seq"])
+	}
+}
+
+func TestWindowedWindowApplySkipsDuplicateOwnEvent(t *testing.T) {
+	work := t.TempDir()
+	if err := os.WriteFile(filepath.Join(work, "a.txt"), []byte("line1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	svc, ioc := newRevealTestService(t, work)
+	defer svc.closeAsync()
+	if r := revealReq(t, svc, ioc,
+		`{"v":1,"id":"open","op":"open-file","path":"a.txt","replace":true}`); r["ok"] != true {
+		t.Fatalf("open failed: %v", r)
+	}
+	svc.stdio.windowed = true
+	svc.stdio.viewOnlyEvents = true
+	ownIO := &revealCaptureIO{}
+	ownSub := newSubscriber("sub-own", ownIO, 8)
+	ownSub.owner = svc.stdio
+	ownSub.windowed = true
+	ownSub.viewOnlyEvents = true
+	otherIO := &revealCaptureIO{}
+	otherSub := newSubscriber("sub-other", otherIO, 8)
+	otherSub.windowed = true
+	otherSub.viewOnlyEvents = true
+	svc.subscribers = []*subscriber{ownSub, otherSub}
+	defer func() {
+		ownSub.stop()
+		otherSub.stop()
+		<-ownSub.pumpDone
+		<-otherSub.pumpDone
+	}()
+
+	line := `{"v":1,"id":"apply","op":"apply","event":["type","Z"],"base_seq":` +
+		strconv.Itoa(svc.seq) + `,"source":"window","actor":"window"}`
+	svc.handleLine(line)
+	r := ioc.lastResponse(t)
+	if r["ok"] != true {
+		t.Fatalf("apply failed: %v", r)
+	}
+	v, _ := r["view"].(map[string]any)
+	if v == nil || v["view_schema"].(float64) != 2 {
+		t.Fatalf("windowed apply response missing schema 2 view: %v", r["view"])
+	}
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) && otherIO.eventCount() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	if otherIO.eventCount() != 1 {
+		t.Fatalf("other subscriber events=%d want 1", otherIO.eventCount())
+	}
+	if ownIO.eventCount() != 0 {
+		t.Fatalf("windowed requester got duplicate apply event count=%d", ownIO.eventCount())
 	}
 }
 

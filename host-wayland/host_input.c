@@ -1424,68 +1424,81 @@ static void layout_sync_impl(Host *h, int service_pre) {
      * one extra service row to let panes and their content reach the actual
      * bottom of the host content area. */
     int svc_rows = rows + 1;
+    int queued_async = 0;
 
     if (h->svc_req_cols != cols || h->svc_req_rows != svc_rows) {
-      char ev[128];
-      char line[512];
-      int attempt;
+      if (host_input_async_enabled(h)) {
+        char ev[128];
 
-      h->svc_req_cols = cols;
-      h->svc_req_rows = svc_rows;
-      snprintf(ev, sizeof(ev), "[\"resize\",%d,%d]", cols, svc_rows);
-      for (attempt = 0; attempt <= 8; attempt++) {
-        const ServiceView *v;
-        const char *code;
-        int id;
-        int fallback = attempt == 8;
-        int sent_base;
+        snprintf(ev, sizeof(ev), "[\"resize\",%d,%d]", cols, svc_rows);
+        if (host_input_enqueue_apply(h, ev)) {
+          h->svc_req_cols = cols;
+          h->svc_req_rows = svc_rows;
+          queued_async = 1;
+        }
+      }
+      if (!queued_async) {
+        char ev[128];
+        char line[512];
+        int attempt;
 
-        if (host_input_barrier(h) != 0)
-          break;
-        v = service_client_view(h->svc);
-        id = service_client_next_id(h->svc);
-        sent_base = fallback ? -1 : v->seq;
-        if (fallback)
-          snprintf(line, sizeof(line),
-                   "{\"v\":1,\"id\":\"w%d\",\"op\":\"apply\","
-                   "\"event\":%s,\"source\":\"window\",\"actor\":\"window\"}",
-                   id, ev);
-        else
-          snprintf(line, sizeof(line),
-                   "{\"v\":1,\"id\":\"w%d\",\"op\":\"apply\","
-                   "\"event\":%s,\"base_seq\":%d,\"source\":\"window\","
-                   "\"actor\":\"window\"}", id, ev, v->seq);
-        if (service_client_send_request(h->svc, line) != 0) {
-          fprintf(stderr, "host: cannot send resize event\n");
-          break;
-        }
-        printf("info window_event type=resize cols=%d rows=%d seq=%d\n",
-               cols, svc_rows, sent_base);
-        fflush(stdout);
-        if (host_pump_service(h, HOST_SERVICE_WAIT_MS, 1) != 0)
-          break;
-        if (service_client_last_ok(h->svc))
-          break;
-        code = service_client_last_code(h->svc);
-        if (strcmp(code, "conflict") != 0)
-          break;
-        if (attempt < 7) {
-          printf("info host_input_retry kind=resize id=w%d attempt=%d "
-                 "new_seq=%d unconditional=0 event=%s\n", id, attempt + 1,
-                 service_client_view(h->svc)->seq, ev);
+        h->svc_req_cols = cols;
+        h->svc_req_rows = svc_rows;
+        snprintf(ev, sizeof(ev), "[\"resize\",%d,%d]", cols, svc_rows);
+        for (attempt = 0; attempt <= 8; attempt++) {
+          const ServiceView *v;
+          const char *code;
+          int id;
+          int fallback = attempt == 8;
+          int sent_base;
+
+          if (host_input_barrier(h) != 0)
+            break;
+          v = service_client_view(h->svc);
+          id = service_client_next_id(h->svc);
+          sent_base = fallback ? -1 : v->seq;
+          if (fallback)
+            snprintf(line, sizeof(line),
+                     "{\"v\":1,\"id\":\"w%d\",\"op\":\"apply\","
+                     "\"event\":%s,\"source\":\"window\",\"actor\":\"window\"}",
+                     id, ev);
+          else
+            snprintf(line, sizeof(line),
+                     "{\"v\":1,\"id\":\"w%d\",\"op\":\"apply\","
+                     "\"event\":%s,\"base_seq\":%d,\"source\":\"window\","
+                     "\"actor\":\"window\"}", id, ev, v->seq);
+          if (service_client_send_request(h->svc, line) != 0) {
+            fprintf(stderr, "host: cannot send resize event\n");
+            break;
+          }
+          printf("info window_event type=resize cols=%d rows=%d seq=%d\n",
+                 cols, svc_rows, sent_base);
           fflush(stdout);
-        }
-        else if (attempt == 7) {
-          printf("info host_input_conflict_fallback kind=resize id=w%d "
-                 "op=resize reason=retry_exhausted new_seq=%d\n", id,
-                 service_client_view(h->svc)->seq);
-          fflush(stdout);
-        }
-        else {
-          printf("info host_input_conflict_exhausted kind=resize id=w%d "
-                 "op=resize new_seq=%d\n", id,
-                 service_client_view(h->svc)->seq);
-          fflush(stdout);
+          if (host_pump_service(h, HOST_SERVICE_WAIT_MS, 1) != 0)
+            break;
+          if (service_client_last_ok(h->svc))
+            break;
+          code = service_client_last_code(h->svc);
+          if (strcmp(code, "conflict") != 0)
+            break;
+          if (attempt < 7) {
+            printf("info host_input_retry kind=resize id=w%d attempt=%d "
+                   "new_seq=%d unconditional=0 event=%s\n", id, attempt + 1,
+                   service_client_view(h->svc)->seq, ev);
+            fflush(stdout);
+          }
+          else if (attempt == 7) {
+            printf("info host_input_conflict_fallback kind=resize id=w%d "
+                   "op=resize reason=retry_exhausted new_seq=%d\n", id,
+                   service_client_view(h->svc)->seq);
+            fflush(stdout);
+          }
+          else {
+            printf("info host_input_conflict_exhausted kind=resize id=w%d "
+                   "op=resize new_seq=%d\n", id,
+                   service_client_view(h->svc)->seq);
+            fflush(stdout);
+          }
         }
       }
     }

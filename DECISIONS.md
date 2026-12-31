@@ -145,6 +145,33 @@ starts at the Code tail.
   `TestCodeTranscriptPlaceSurvivesInterruptingBuffer` (uses `code-new`),
   `TestActivateViewRestoresOwnPlaceWithoutLeaking`, full `go test .` PASS.
 
+## Coalesced async resize + skip duplicate window apply events (M8-T37, 2026-12-31)
+
+- Follow-up for interactive resize/zoom reflow and snapshot duplication:
+  1. Host `layout_sync` now enqueues service `resize` apply events through the
+     ordered async input pipeline whenever event-loop async input is enabled,
+     instead of running `host_input_barrier` + waiting synchronously for the
+     reflowed response on every configure/zoom step. Rapid resize applies
+     coalesce to the newest not-yet-sent queued request (one in-flight + latest
+     queued), so a continuous drag no longer blocks the host render loop on
+     every intermediate width. The response carries the reflowed view and
+     schedules a redraw; script/sync mode and conflict retry behavior remain
+     unchanged, and resize dispatch preserves the existing `window_event
+     type=resize` log shape.
+  2. Windowed window-origin apply/code-row/code-config responses that already
+     carry the authoritative schema-2 view no longer echo the same full
+     snapshot back as a duplicate update event on the requesting connection;
+     other subscribers still receive updates. This removes duplicate event
+     encode/parse work for typing, scroll, resize, code-row selection, and
+     per-buffer thinking/agent/model toggles from the host.
+- No protocol capability/shape change: clients still receive every mutation
+  response with the view, and unrelated/background subscribers still receive
+  update events. Coverage: new
+  `TestWindowedWindowApplySkipsDuplicateOwnEvent` (with existing scroll
+  duplicate test), full `go test .` PASS, `snapshot-hotpath-check.mjs` PASS;
+  host `020`/`071`/`073`/`113`/`118`/`121`/`122` PASS including real-callback
+  resize/zoom partial/full redraw parity and frame pacing.
+
 ## Deep-row lookup, preview scans, tail hashing, width cache (M8-T33, 2026-12-31)
 
 - Follow-up speed pass after M8-T32:

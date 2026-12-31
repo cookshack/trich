@@ -244,6 +244,24 @@ Go benchmarks:
   `streaming_md_cpu_ms=10`, `heavy_stream_cpu_ms=140`, `heavy_scroll_p50_ms=2`,
   `heavy_scroll_max_ms=2`, `rss_mb=33.0`.
 
+## 8. Coalesced async resize + duplicate event skip (M8-T37)
+
+Host service `resize` applies now use the ordered async input queue with
+latest-wins coalescing (one in-flight resize + latest queued) instead of a
+blocking `host_input_barrier` + synchronous service reflow wait on every
+configure/zoom step; the response carries the reflowed schema-2 view and
+schedules redraw. Windowed window-origin apply/code-row/code-config responses
+that already include the view skip echoing the same full snapshot as a second
+update event to the same connection, while other subscribers still receive it.
+
+Coverage/evidence: new `TestWindowedWindowApplySkipsDuplicateOwnEvent`, full
+`go test .` PASS, `snapshot-hotpath-check.mjs` PASS (`streaming_md_ms=10`,
+`streaming_md_cpu_ms=0`, `heavy_stream_ms=995`, `heavy_stream_cpu_ms=140`,
+`heavy_scroll_p50_ms=2`, `heavy_scroll_max_ms=3`, `rss_mb=32.4`); host
+`020-service-client`, `071` zoom, `073` commands, `113-render-hotpath`
+(real-callback resize/zoom partial/full parity), `118-input-pipeline`,
+`121-pane-resize`, and `122-frame-pacing` PASS.
+
 ## Residual limits
 
 - Shared container host with load average ~2.5-3.8 on 8 CPUs; single sample

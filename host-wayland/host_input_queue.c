@@ -385,8 +385,20 @@ static int host_input_dispatch(Host *h) {
     host_input_event_log_text(evev, sizeof(evev),
                               o->payload ? o->payload : "");
     host_latency_service_send(h, "apply");
-    printf("info window_event type=apply id=w%d base_seq=%d event=%.140s\n",
-           id, o->fallback ? -1 : seq, evev);
+    if (o->payload && strncmp(o->payload, "[\"resize\",", 10) == 0) {
+      int rcols = 0;
+      int rrows = 0;
+
+      if (sscanf(o->payload, "[\"resize\",%d,%d]", &rcols, &rrows) == 2)
+        printf("info window_event type=resize cols=%d rows=%d seq=%d\n",
+               rcols, rrows, o->fallback ? -1 : seq);
+      else
+        printf("info window_event type=apply id=w%d base_seq=%d event=%.140s\n",
+               id, o->fallback ? -1 : seq, evev);
+    }
+    else
+      printf("info window_event type=apply id=w%d base_seq=%d event=%.140s\n",
+             id, o->fallback ? -1 : seq, evev);
     fflush(stdout);
   }
   else {
@@ -412,6 +424,11 @@ static int host_input_dispatch(Host *h) {
 
 static void host_input_complete_success(Host *h, HostInputOp *o) {
   if (o->kind == 0) {
+    if (o->payload && strncmp(o->payload, "[\"resize\",", 10) == 0) {
+      /* Async resize response carries the reflowed service view; request a
+       * redraw without forcing a synchronous barrier in layout_sync. */
+      h->redraw_needed = 1;
+    }
     h->input_reveal_cursor_pending = 1;
     if (h->opt.windowed_view && h->windowed_on)
       h->input_reveal_selection_pending = 1;
@@ -650,6 +667,32 @@ static int host_input_enqueue(Host *h, int kind, const char *op,
 }
 
 int host_input_enqueue_apply(Host *h, const char *event_json) {
+  struct HostInputQueue *q = h ? h->input_q : NULL;
+  HostInputOp *found = NULL;
+  HostInputOp *cur;
+
+  if (q && event_json &&
+      strncmp(event_json, "[\"resize\",", 10) == 0) {
+    for (cur = q->head; cur; cur = cur->next) {
+      if (cur->kind != 0 || !cur->payload ||
+          strncmp(cur->payload, "[\"resize\",", 10) != 0)
+        continue;
+      if (q->inflight && cur == q->head)
+        continue;
+      found = cur;
+    }
+    if (found) {
+      char *copy = strdup(event_json);
+
+      if (!copy)
+        return 0;
+      free(found->payload);
+      found->payload = copy;
+      found->attempt = 0;
+      found->fallback = 0;
+      return 1;
+    }
+  }
   return host_input_enqueue(h, 0, "apply", event_json);
 }
 

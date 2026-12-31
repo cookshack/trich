@@ -3289,7 +3289,7 @@ func (s *contextService) respondCodeRow(id any, audit *auditMeta, snap serviceSn
 		fields[k] = v
 	}
 	s.respond(id, fields, audit)
-	s.publish(snap)
+	s.publishAfterViewResponse(snap, audit)
 }
 
 func (s *contextService) handleCodeRowOp(req *JsonVal, id any, audit *auditMeta) {
@@ -4079,7 +4079,7 @@ func (s *contextService) handleCodeConfigOp(req *JsonVal, id any, audit *auditMe
 			"view_id": rec.ID, "session_id": ext.SessionID, "thinking": mode,
 		}
 		s.respond(id, fields, audit)
-		s.publish(snap)
+		s.publishAfterViewResponse(snap, audit)
 		return
 	}
 	if action == "agent" {
@@ -4142,7 +4142,7 @@ func (s *contextService) handleCodeConfigOp(req *JsonVal, id any, audit *auditMe
 			fields["adapter"] = entry.displayName()
 		}
 		s.respond(id, fields, audit)
-		s.publish(snap)
+		s.publishAfterViewResponse(snap, audit)
 		return
 	}
 	if action == "model" {
@@ -4248,7 +4248,7 @@ func (s *contextService) handleCodeConfigOp(req *JsonVal, id any, audit *auditMe
 			fields["adapter"] = entry.displayName()
 		}
 		s.respond(id, fields, audit)
-		s.publish(snap)
+		s.publishAfterViewResponse(snap, audit)
 		return
 	}
 	s.respondError(id, "invalid_request",

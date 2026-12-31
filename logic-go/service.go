@@ -1280,6 +1280,19 @@ func (s *contextService) publish(snap serviceSnapshot) {
 	s.publishExcept(snap, nil)
 }
 
+// publishAfterViewResponse publishes an update after a synchronous response
+// that already carried the authoritative view. Windowed window clients do not
+// need the same full snapshot echoed back as a second update event; other
+// subscribers still receive it.
+func (s *contextService) publishAfterViewResponse(snap serviceSnapshot, audit *auditMeta) {
+	if s.cur != nil && s.cur.windowed && audit != nil &&
+		audit.Source == "window" && audit.Actor == "window" {
+		s.publishExcept(snap, s.cur)
+		return
+	}
+	s.publish(snap)
+}
+
 /* ------------------------------------------------------------------------- */
 /* Responses */
 
@@ -1752,7 +1765,7 @@ func (s *contextService) applyMutation(req *JsonVal, id any, audit *auditMeta, e
 		}
 	}
 	s.respond(id, fields, audit)
-	s.publish(snap)
+	s.publishAfterViewResponse(snap, audit)
 }
 
 func (s *contextService) handleSubscribe(req *JsonVal, id any, audit *auditMeta) {
