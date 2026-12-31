@@ -1286,6 +1286,19 @@ static void test_icon_font(void) {
     host_draw_mode_icon(&hf, &b, HOST_MODE_ICON_TEXT, "text", NULL, 4, 4, 16,
                         1, (HostColor){ 255, 255, 255 }, 0, 0, b.w, b.h);
     CHECK(count_framebuffer_ink(&b) > 0, "missing icon font draws fallback ink");
+    memset(pixels, 0, sizeof(pixels));
+    b.data = pixels;
+    host_draw_mode_icon(&hf, &b, HOST_MODE_ICON_OPTIONS, "options", NULL, 4,
+                        4, 16, 1, (HostColor){ 255, 255, 255 }, 0, 0, b.w,
+                        b.h);
+    CHECK(count_framebuffer_ink(&b) > 0, "options mode icon draws ink");
+    memset(pixels2, 0, sizeof(pixels2));
+    b.data = pixels2;
+    host_draw_options_icon(&b, 4, 4, 16, 16, 1.0,
+                           (HostColor){ 255, 255, 255 }, 0, 0, b.w, b.h);
+    CHECK(memcmp(pixels, pixels2, sizeof(pixels)) == 0,
+          "options mode icon matches top-bar gear");
+    b.data = pixels;
     host_render_caches_free(&hf);
     FT_Done_FreeType(hf.ft);
     b.data = pixels;
@@ -3661,7 +3674,7 @@ static void test_builtin_modeline_titles(void) {
     const char *badge;
   } cases[] = {
     { "buffers", "Buffers", "buffers", "Buffers", "B" },
-    { "options", "Options", "options", "Options", "O" },
+    { "options", "Options", "options", "Options", "" },
     { "about", "About", "about", "About", "A" },
     { "messages", "Messages", "messages", "Messages", "N" },
     { "man", "Man", "man", "Man", "M" },
@@ -3691,8 +3704,17 @@ static void test_builtin_modeline_titles(void) {
     host_mode_info_for_entry(&e, &mi);
     CHECK_STR(mi.mode_key, cases[i].key, "builtin modeline mode key");
     CHECK_STR(mi.mode_name, cases[i].name, "builtin modeline mode name");
-    CHECK_INT(mi.icon_kind, HOST_MODE_ICON_BADGE, "builtin badge icon kind");
-    CHECK_STR(mi.badge, cases[i].badge, "builtin badge glyph");
+    if (strcmp(cases[i].surface, "options") == 0) {
+      CHECK_INT(mi.icon_kind, HOST_MODE_ICON_OPTIONS,
+                "options modeline icon kind");
+      CHECK_STR(mi.icon_name, "options", "options modeline icon name");
+      CHECK_STR(mi.badge, "", "options modeline no badge");
+    }
+    else {
+      CHECK_INT(mi.icon_kind, HOST_MODE_ICON_BADGE,
+                "builtin badge icon kind");
+      CHECK_STR(mi.badge, cases[i].badge, "builtin badge glyph");
+    }
     host_modeline_label(&mi, cases[i].title, out, sizeof(out));
     CHECK_STR(out, cases[i].title, "builtin modeline keeps title");
   }

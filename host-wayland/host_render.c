@@ -4567,8 +4567,9 @@ void host_mode_info_for_entry_ctx(const Host *h,
                     HOST_MODE_ICON_BADGE, "A");
       return;
     case HOST_SPECIAL_VIEW_OPTIONS:
-      host_mode_set(mi, "options", "options", "Options", "", "text",
-                    HOST_MODE_ICON_BADGE, "O");
+      /* Same procedural cog as the top-bar Options button. */
+      host_mode_set(mi, "options", "options", "Options", "", "options",
+                    HOST_MODE_ICON_OPTIONS, "");
       return;
     case HOST_SPECIAL_VIEW_SAMPLES:
       host_mode_set(mi, "samples", "samples", "Samples", "", "text",
@@ -7730,6 +7731,8 @@ static const char *host_mode_icon_kind_name(int kind) {
     return "code-overview";
   case HOST_MODE_ICON_SHELL:
     return "shell";
+  case HOST_MODE_ICON_OPTIONS:
+    return "options";
   case HOST_MODE_ICON_BADGE:
     return "badge";
   default:
@@ -7900,6 +7903,11 @@ void host_draw_mode_icon(Host *h, ShmBuffer *b, int kind,
     t = size / 4;
   if (t < 1)
     t = 1;
+  if (kind == HOST_MODE_ICON_OPTIONS) {
+    host_draw_options_icon(b, x, y, size, size, (double)scale, color,
+                           clip_x0, clip_y0, clip_x1, clip_y1);
+    return;
+  }
   if (kind == HOST_MODE_ICON_TEXT) {
     int gap = size / 4;
     int ly;

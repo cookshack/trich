@@ -8778,21 +8778,27 @@ helper/month/date/icon-geometry and zoomed drawing checks.
 ## Native top-bar Options gear icon (2026-12-31)
 
 The native top bar adds an always-visible Options gear control in the titlebar
-toolbar group immediately left of Attention (or Calendar when Attention is
-hidden): an inline procedural vector cog (eight teeth + hub hole) coloured
-with the palette `text_primary` token on `status_bg`, hover `background` fill
-and pointer cursor, with the same logical hit rectangle/visibility clamp as
-existing titlebar controls and font-zoom scaling. Hover shows the `options`
-command overlay; clicking runs the existing `options` command and opens the
-native Options overlay without forcing a target scope, logging
-`options_control action=open source=... ok=... x=... y=... w=... h=...`
-alongside the normal `host_command`/`options_open` logs, and never falls
-through to topbar click-to-execute or middle-click paste. `click-control
-options` centres the pointer on the control and clicks it. Focused coverage is
-`tests/277-topbar-options.sh` (default/zoomed ink+geometry, hover tooltip/
-cursor/background, pointer and script clicks, overlay open/close, no
-execute/paste fallthrough) plus `host_unit_tests.c` control geometry/zoom/ink
-and hover checks.
+toolbar group immediately left of Calendar, with Attention (the Code Overview
+overview indicator) immediately left of the gear so the overview indicator
+stays the leftmost control of the group: window controls, Assist, Calendar,
+Options gear, Attention (left to right). The gear is an inline procedural
+vector cog (eight teeth + hub hole) coloured with the palette `text_primary`
+token on `status_bg`, hover `background` fill and pointer cursor, with the
+same logical hit rectangle/visibility clamp as existing titlebar controls and
+font-zoom scaling. Hover shows the `options` command overlay; clicking runs
+the existing `options` command and opens the native Options overlay without
+forcing a target scope, logging `options_control action=open source=... ok=...
+x=... y=... w=... h=...` alongside the normal `host_command`/`options_open`
+logs, and never falls through to topbar click-to-execute or middle-click
+paste. `click-control options` centres the pointer on the control and clicks
+it. The Options buffer modeline uses the same procedural cog and reports
+`icon=options icon_kind=options` (no badge glyph; shared Describe/Buffers
+metadata). Focused coverage is `tests/277-topbar-options.sh` (default/zoomed
+ink+geometry, hover tooltip/cursor/background, pointer and script clicks,
+overlay open/close, no execute/paste fallthrough), `tests/102-clean-ui.sh`
+(Options modeline gear icon metadata), `tests/062-m6-session-attention.sh`
+(overview indicator leftmost geometry), plus `host_unit_tests.c` control
+geometry/zoom/ink/hover and Options modeline icon checks.
 
 ## Native right-click context menu (todo 160)
 

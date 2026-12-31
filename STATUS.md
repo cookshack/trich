@@ -1,6 +1,21 @@
 # Status
 
-Updated: 2026-12-31 (Top-bar Options gear icon; Top sampler metadata cache + subscriber-aware backoff; Editing hot-path micro pass; Wheel notches scroll three lines; Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+Updated: 2026-12-31 (Options modeline gear icon + overview indicator leftmost; Top-bar Options gear icon; Top sampler metadata cache + subscriber-aware backoff; Editing hot-path micro pass; Wheel notches scroll three lines; Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+
+## Options modeline gear icon + overview indicator leftmost (2026-12-31)
+
+The Options builtin modeline now shows the same procedural cog as the top-bar
+Options button via new `HOST_MODE_ICON_OPTIONS` (`icon=options
+icon_kind=options`, no badge; shared `host_draw_options_icon`, Describe/Buffers
+metadata updated). Toolbar order is now Attention/overview indicator, Options
+gear, Calendar, Assist, window controls, keeping the overview indicator
+leftmost (Attention x=597 / Options gear x=622 at 800x400 default; zoom
+scaled). Host-only; no `logic-go`, protocol, state or restore changes.
+Coverage: `102-clean-ui.sh`, `062-m6-session-attention.sh`
+(`attention_control x=597`), `277-topbar-options.sh`,
+`223`/`095`/`188`/`273`/`259` PASS; `host-unit-tests` 4310/0 PASS (Options
+modeline metadata + gear pixels equal top-bar gear). Details in
+`DECISIONS.md`.
 
 ## Top-bar Options gear icon (2026-12-31)
 

@@ -614,7 +614,7 @@ if grep -q 'Host prompt \[attention-overlay\]\|attention_overlay\|kind=attention
   grep 'attention-overlay\|attention_overlay' "$M6T21_DIR/a.out" >&2 || true
   exit 1
 fi
-grep -q '^info attention_control action=open source=pointer ok=1 count=5 x=622\.00 y=3\.00 w=22\.00 h=18\.00$' "$M6T21_DIR/a.out" || {
+grep -q '^info attention_control action=open source=pointer ok=1 count=5 x=597\.00 y=3\.00 w=22\.00 h=18\.00$' "$M6T21_DIR/a.out" || {
   echo "test: M6T21 top-bar attention icon click geometry missing" >&2
   grep '^info attention_control ' "$M6T21_DIR/a.out" >&2 || true
   exit 1

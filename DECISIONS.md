@@ -3,12 +3,38 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Options gear shared with Options modeline; overview indicator leftmost (2026-12-31)
+
+- Owner follow-up to the top-bar Options gear: the Options buffer modeline
+  must use the same gear icon as the top bar, and the Code Overview/attention
+  indicator must always remain the leftmost top-bar indicator.
+- `HostModeIconKind` gains `HOST_MODE_ICON_OPTIONS`; the Options builtin mode
+  metadata (`host_mode_set`) now reports `icon=options icon_kind=options` with
+  no badge glyph, and `host_draw_mode_icon` delegates to the shared
+  `host_draw_options_icon`, so the modeline, top bar, Describe and Buffers rows
+  all render the identical procedural cog (no icon-font dependency).
+- Toolbar order is now (left to right): Attention/overview indicator, Options
+  gear, Calendar, Assist, window controls. `host_options_control_geom` places
+  the gear immediately left of Calendar, and `host_attention_control_geom`
+  places Attention immediately left of the gear, so the overview indicator
+  stays leftmost whether or not the gear is visible. At 800x400 default this
+  moves Attention from x=622 to x=597 (Options gear stays at x=622); zoomed
+  geometry scales accordingly.
+- Host-only (`host_platform.c`, `host_render.c`, `host_internal.h`, tests/docs);
+  no `logic-go`, protocol, state, or restore changes.
+- Coverage: updated `102-clean-ui.sh` (`icon=options icon_kind=options`),
+  `062-m6-session-attention.sh` (Attention x=597 leftmost), `277-topbar-options.sh`
+  still PASS, `host_unit_tests.c` Options modeline metadata + procedural icon
+  pixel-equality with the top-bar gear (4310/0); `223`/`095`/`188`/`273`/`259`
+  PASS.
+
 ## Top-bar Options gear icon (2026-12-31)
 
 - Owner request: put a little gear icon in the top bar that opens options.
 - Added an always-visible procedural cog control in `host-wayland`'s titlebar
-  toolbar group immediately left of Attention (or Calendar when Attention is
-  hidden), so existing Calendar/Assist geometry is unchanged. Same 22x18
+  toolbar group immediately left of Attention (placement later superseded: see
+  the entry above — Attention stays leftmost and the gear now sits immediately
+  left of Calendar), so existing Calendar/Assist geometry is unchanged. Same 22x18
   logical slot/gap/margin/top as the other titlebar controls, scaled by
   `host_font_zoom_scale`; procedural teeth+hub glyph (no icon-font dependency)
   drawn with palette `text_primary` on `status_bg`, hover `background` fill,

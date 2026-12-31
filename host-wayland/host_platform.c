@@ -33,7 +33,7 @@ double host_font_zoom_scale(const Host *h) {
  *
  * A ready new build generation highlights the Restart control itself (accent
  * glyph colour, same hover colours as before), so no extra dot slot is
- * reserved and the Assist/Calendar/Attention chain stays in place. */
+ * reserved and the Assist/Calendar/Options/Attention chain stays in place. */
 static void host_toolbar_icon_x0(const Host *h, double *assist_x0,
                                  double *restart_x0) {
   double k = host_font_zoom_scale(h);
@@ -187,14 +187,15 @@ int host_calendar_control_action(Host *h, const char *source) {
 }
 
 
-/* Options titlebar control: always visible, immediately left of Attention
- * (or Calendar when Attention is hidden). Clicking opens the Options overlay
+/* Options titlebar control: always visible, immediately left of Calendar.
+ * Attention (the Code Overview indicator) sits immediately left of Options so
+ * it stays the leftmost top-bar indicator. Clicking opens the Options overlay
  * via the existing `options` command. */
 int host_options_control_geom(const Host *h, double *x0_out,
                               double *y0_out, double *w_out,
                               double *h_out) {
   double k = host_font_zoom_scale(h);
-  double rx = 0.0, ry = 0.0, rw = 0.0, rh = 0.0;
+  double cx = 0.0, cy = 0.0, cw = 0.0, ch = 0.0;
   double slot = (double)WINDOW_CTRL_W_LOGICAL * k;
   double gap = (double)WINDOW_CTRL_GAP_LOGICAL * k;
   double margin = (double)WINDOW_CTRL_MARGIN_LOGICAL * k;
@@ -202,20 +203,19 @@ int host_options_control_geom(const Host *h, double *x0_out,
 
   if (!h)
     return 0;
-  if (!host_attention_control_geom(h, &rx, &ry, &rw, &rh) &&
-      !host_calendar_control_geom(h, &rx, &ry, &rw, &rh))
+  if (!host_calendar_control_geom(h, &cx, &cy, &cw, &ch))
     return 0;
-  x = rx - (slot + gap);
+  x = cx - (slot + gap);
   if (x < margin)
     return 0;
   if (x0_out)
     *x0_out = x;
   if (y0_out)
-    *y0_out = ry;
+    *y0_out = cy;
   if (w_out)
-    *w_out = rw;
+    *w_out = cw;
   if (h_out)
-    *h_out = rh;
+    *h_out = ch;
   return 1;
 }
 
@@ -260,8 +260,9 @@ int host_options_control_action(Host *h, const char *source) {
 
 
 /* Attention titlebar control: shown only while the service reports pending
- * attention, immediately left of Calendar. Clicking opens the attention
- * overview buffer instead of appending an echo-area [attention] marker. */
+ * attention, immediately left of Options (leftmost of the toolbar group).
+ * Clicking opens the attention overview buffer instead of appending an
+ * echo-area [attention] marker. */
 static int host_attention_control_visible(const Host *h) {
   const ServiceView *v;
 
@@ -283,7 +284,7 @@ int host_attention_control_geom(const Host *h, double *x0_out,
 
   if (!host_attention_control_visible(h))
     return 0;
-  if (!host_calendar_control_geom(h, &cx, &cy, &cw, &ch))
+  if (!host_options_control_geom(h, &cx, &cy, &cw, &ch))
     return 0;
   x = cx - (slot + gap);
   if (x < margin)
