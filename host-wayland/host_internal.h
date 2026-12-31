@@ -2561,6 +2561,8 @@ struct Host {
    * only, safe date/command text, for additive host_tooltip change logging. */
   char host_tooltip_log_text[384];
   char host_tooltip_log_kind[16];
+  int host_tooltip_log_x0;
+  int host_tooltip_log_x1;
   /* Todo 134 user-input echo clearing: nested key/text/command/execute
    * dispatch guard + generation counter bumped when input forwards an apply
    * or a command produces fresh echo feedback. Host-handled input that left
@@ -3284,10 +3286,12 @@ typedef struct {
 } HostModelineGeom;
 
 /* Bred-style bottom hover tooltip (`[data-hover]` overlay). Anchored to the
- * window bottom-left with fill background, text border and padding, shown
- * while the pointer hovers a hoverable element (currently Code meta dates)
- * instead of changing text inline. Geometry is in physical pixels and shared
- * by drawing, scene hashing/partial redraw and additive logs. */
+ * window bottom-left, but flips to the bottom-right when the pointer is near
+ * the bottom-left tooltip rect so it does not obscure the bottom-left
+ * modeline/status area (fill background, text border and padding). Shown
+ * while the pointer hovers a hoverable element (Code meta dates, clickable
+ * command targets) instead of changing text inline. Geometry is in physical
+ * pixels and shared by drawing, scene hashing/partial redraw and logs. */
 typedef struct {
   int visible;
   int kind;
@@ -4069,7 +4073,7 @@ int host_code_meta_font_px(const Host *h);
 int host_hover_tooltip_layout(const char *kind, const char *text,
                               int font_px, int line_h, double cell_w,
                               int scale, int width, int height,
-                              HostHoverTooltipGeom *g);
+                              int anchor_right, HostHoverTooltipGeom *g);
 int host_hover_tooltip_geom(const Host *h, int width, int height,
                             HostHoverTooltipGeom *g);
 int host_hover_command_text(const Host *h, char *text, size_t text_cap,

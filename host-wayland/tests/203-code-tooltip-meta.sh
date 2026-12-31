@@ -813,6 +813,206 @@ if (Buffer.compare(base.data, cleared.data) !== 0)
 console.log('  visual selection survives view updates (drag/release/copy/PPM) PASS')
 NODE
 
+# 203d. Tooltip shifts to the right side when the pointer is near the
+# bottom-left overlay rect, keeping the bottom-left Code under-bar readable;
+# moving along the same clickable model label away from the left edge returns
+# it to bottom-left, leaving restores baseline, partial/full parity holds.
+# Height 240 puts the Code under-bar status row at the bottom so hovering its
+# centered model label near the left edge is within the bottom-left tooltip
+# margin (height 400 leaves the short transcript's under-bar mid-window).
+C203_SIDE="$C203_DIR/side"
+mkdir -p "$C203_SIDE/steps" "$C203_SIDE/psteps" "$C203_SIDE/pfull"
+cat >"$C203_DIR/side-probe.txt" <<'EOS'
+focus ses_main
+pointer-move 10 10
+EOS
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$BIN" \
+  --socket "$C203_SOCK" --token-file "$C203_TOKEN" --role edit \
+  --exit-after-ready --script "$C203_DIR/side-probe.txt" \
+  --ppm "$C203_SIDE/probe.ppm" --width 400 --height 240 --no-syntax \
+  >"$C203_SIDE/probe.out" 2>"$C203_SIDE/probe.err"
+prc=$?
+set -e
+if [ "$prc" -ne 0 ]; then
+  echo "test: 203d probe host exited $prc" >&2
+  cat "$C203_SIDE/probe.out" "$C203_SIDE/probe.err" >&2 || true
+  exit 1
+fi
+node - "$C203_SIDE/probe.out" "$C203_SIDE/script.txt" \
+  "$C203_SIDE/parity.txt" "$C203_SIDE/geom.txt" <<'NODE'
+const fs = require('fs')
+const text = fs.readFileSync(process.argv[2], 'utf8')
+const vp = text.match(/info viewport cols=(\d+) rows=(\d+) scale=(\d+) cell=([0-9.]+) line_h=(\d+) content_top=(\d+) status_top=(\d+)/)
+if (!vp) throw new Error('203d probe missing viewport geometry')
+const scale = Number(vp[3]), cell = Number(vp[4]), lineH = Number(vp[5]), top = Number(vp[6])
+const panes = [ ...text.matchAll(/^info service_pane .* x=(-?\d+) y=(-?\d+) cols=(\d+) rows=(\d+) viewport_cols=(\d+) viewport_row_span=(\d+) active=(\d+)/gm) ]
+const p = panes.find(x => x[8] === '1') || panes[panes.length - 1]
+if (!p) throw new Error('203d probe missing active pane geometry')
+const px = Number(p[1]), py = Number(p[2]), pcols = Number(p[3]), prows = Number(p[4]), vprows = Number(p[6])
+const hasChrome = prows > 1 && vprows < prows ? 1 : 0
+const mlm = text.match(/^info host_modeline .* row_h=(\d+)/m)
+const mlExtra = mlm ? Math.max(0, Number(mlm[1]) - lineH) : 0
+const contentTopY = top + (py + hasChrome) * lineH + mlExtra
+const margin = 0 * scale
+const textX1 = margin + (px + pcols) * cell
+const x0PxS = Math.round(margin + px * cell)
+const wrapW = Math.max(4, pcols - 5)
+const longRows = Math.ceil(100 / wrapW)
+const statusRow = 5 + longRows
+const statusModelX0S = Math.round(x0PxS + (textX1 - x0PxS) / 2 - 10 * cell)
+const statusModelX1S = Math.round(statusModelX0S + 20 * cell)
+const statusY = (contentTopY + (statusRow + 0.5) * lineH) / scale
+const nearX = (statusModelX0S + 1.5 * cell) / scale
+// "set code model" box is 14 cells (~135px) + 18px padding/border = ~153px,
+// so the left-anchored near zone ends near 169px; stay inside the 20-cell
+// model label on the right half.
+const farX = (statusModelX1S - 2.5 * cell) / scale
+if (farX <= 169 || nearX >= 169 || farX <= nearX)
+  throw new Error('203d pointer positions outside near/far model label: ' +
+    JSON.stringify({ nearX, farX, statusModelX0S, statusModelX1S }))
+const f = (n) => n.toFixed(3)
+const steps = [
+  'focus ses_main',
+  'pointer-move 10 10',
+  'pointer-move ' + f(nearX) + ' ' + f(statusY),
+  'pointer-move ' + f(farX) + ' ' + f(statusY),
+  'pointer-move ' + f(nearX) + ' ' + f(statusY),
+  'pointer-leave',
+]
+fs.writeFileSync(process.argv[3], steps.join('\n') + '\n')
+fs.writeFileSync(process.argv[4], steps.slice(0, 3).join('\n') + '\n')
+fs.writeFileSync(process.argv[5], JSON.stringify({ cell, statusModelX0S, statusModelX1S, nearX, farX }) + '\n')
+NODE
+run_c203_host side "$C203_SIDE/normal.ppm" "$C203_SIDE/steps" \
+  "$C203_SIDE/script.txt" --width 400 --height 240 --verify-frame-parity
+run_c203_host sidep "$C203_SIDE/pnorm.ppm" "$C203_SIDE/psteps" \
+  "$C203_SIDE/parity.txt" --width 400 --height 240 --verify-frame-parity
+run_c203_host sidef "$C203_SIDE/pfull.ppm" "$C203_SIDE/pfull" \
+  "$C203_SIDE/parity.txt" --width 400 --height 240 --verify-frame-parity \
+  --full-redraw
+for f in "$C203_SIDE/psteps"/step-*.ppm; do
+  base=$(basename "$f")
+  if ! cmp -s "$f" "$C203_SIDE/pfull/$base"; then
+    echo "test: 203d partial/full PPM differs: $base" >&2
+    exit 1
+  fi
+done
+if grep -q '^info redraw .*full=0 ' "$C203_DIR/sidef.out"; then
+  echo "test: 203d --full-redraw emitted partial redraw" >&2
+  exit 1
+fi
+node - "$C203_DIR/side.out" "$C203_SIDE/steps" "$C203_SIDE/geom.txt" <<'NODE'
+const fs = require('fs')
+const Path = require('path')
+const [ outFile, stepsDir, geomFile ] = process.argv.slice(2)
+const geom = JSON.parse(fs.readFileSync(geomFile, 'utf8'))
+const lines = fs.readFileSync(outFile, 'utf8').split('\n')
+const steps = {}
+let pending = { tooltips: [] }
+for (const line of lines) {
+  if (line.startsWith('info host_tooltip ')) pending.tooltips.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line, ...pending }
+      pending = { tooltips: [] }
+    }
+  }
+}
+function fail(msg) { console.error('test: 203d ' + msg); process.exit(1) }
+function step(n) { if (!steps[n]) fail('missing script step ' + n); return steps[n] }
+function one(list, re, desc) {
+  const hits = list.filter(l => re.test(l))
+  if (hits.length !== 1)
+    fail(desc + ' expected one match, got ' + hits.length + ' in ' + JSON.stringify(list))
+  return hits[0]
+}
+for (let n = 1; n <= 6; n++) {
+  if (!/response_ok=1 /.test(step(n).line))
+    fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
+}
+if (step(2).tooltips.length)
+  fail('baseline pointer unexpectedly showed a tooltip')
+const rightTip = one(step(3).tooltips,
+  /^info host_tooltip visible=1 kind=command text="set code model" /,
+  'near-bottom-left hover should show right-anchored command tooltip')
+const rm = rightTip.match(/ x=(\d+) y=(\d+) w=(\d+) h=(\d+) text_x=(\d+) text_y=(\d+) text_w=(\d+) text_h=(\d+) /)
+if (!rm) fail('right tooltip geometry unparsable: ' + rightTip)
+const rx = Number(rm[1]), ry = Number(rm[2]), rw = Number(rm[3]), rh = Number(rm[4])
+if (rx + rw !== 400 || ry + rh !== 240 || rx === 0)
+  fail('near-bottom-left tooltip not right-anchored: ' + rightTip)
+if (Number(rm[5]) !== rx + 9 || Number(rm[7]) !== rw - 18)
+  fail('right-anchored tooltip text padding mismatch: ' + rightTip)
+const leftTip = one(step(4).tooltips,
+  /^info host_tooltip visible=1 kind=command text="set code model" /,
+  'far hover over same label should return to left-anchored tooltip')
+const lm = leftTip.match(/ x=(\d+) y=(\d+) w=(\d+) h=(\d+) text_x=(\d+) text_y=(\d+) text_w=(\d+) text_h=(\d+) /)
+if (!lm) fail('left tooltip geometry unparsable: ' + leftTip)
+const lx = Number(lm[1]), ly = Number(lm[2]), lw = Number(lm[3]), lh = Number(lm[4])
+if (lx !== 0 || lw !== rw || lh !== rh || ly !== ry)
+  fail('same tooltip changed box geometry beyond anchor: ' + leftTip + ' vs ' + rightTip)
+if (Number(lm[5]) !== 9) fail('left tooltip text x mismatch: ' + leftTip)
+one(step(5).tooltips,
+  new RegExp('^info host_tooltip visible=1 kind=command text="set code model" x=' + rx +
+             ' y=' + ry + ' w=' + rw + ' h=' + rh + ' '),
+  'returning near bottom-left should log right-anchored tooltip again')
+one(step(6).tooltips,
+  /^info host_tooltip visible=0 kind=command text="" x=0 y=0 w=0 h=0 text_x=0 text_y=0 text_w=0 text_h=0 border=0 pad=0 font_px=0 scale=1 source=hover$/,
+  'pointer leave hides side-flipped tooltip')
+function readPPM(file) {
+  const d = fs.readFileSync(file)
+  if (d.toString('ascii', 0, 2) !== 'P6') fail('bad PPM magic ' + file)
+  let pos = 3
+  const tok = () => {
+    while (pos < d.length && /\s/.test(String.fromCharCode(d[pos]))) pos++
+    const s = pos
+    while (pos < d.length && !/\s/.test(String.fromCharCode(d[pos]))) pos++
+    return d.toString('ascii', s, pos)
+  }
+  const w = Number(tok()), h = Number(tok()), max = Number(tok())
+  if (max !== 255) fail('bad PPM max ' + file)
+  pos++
+  const data = d.subarray(pos)
+  if (data.length !== w * h * 3) fail('bad PPM payload ' + file)
+  return { w, h, data }
+}
+const ppm = (n) => readPPM(Path.join(stepsDir, 'step-' + String(n).padStart(2, '0') + '.ppm'))
+const base = ppm(2), right = ppm(3), left = ppm(4), rightAgain = ppm(5), gone = ppm(6)
+if (Buffer.compare(base.data, gone.data) !== 0)
+  fail('pointer leave did not restore baseline frame')
+if (Buffer.compare(right.data, rightAgain.data) !== 0)
+  fail('re-hovering near bottom-left did not restore identical right frame')
+if (Buffer.compare(right.data, left.data) === 0)
+  fail('side flip did not redraw same tooltip at the other edge')
+const at = (im, x, y) => {
+  const i = (y * im.w + x) * 3
+  return [ im.data[i], im.data[i + 1], im.data[i + 2] ]
+}
+const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2]
+function onlyDiffIn(before, after, x0, x1, y0, y1, desc) {
+  let diff = 0
+  for (let y = 0; y < after.h; y++)
+    for (let x = 0; x < after.w; x++)
+      if (!same(at(before, x, y), at(after, x, y))) {
+        diff++
+        if (x < x0 || x >= x1 || y < y0 || y >= y1)
+          fail(desc + ' frame diff outside overlay at ' + x + ',' + y)
+      }
+  if (diff < 500) fail(desc + ' frame diff too small: ' + diff)
+}
+onlyDiffIn(base, right, rx, rx + rw, ry, ry + rh, 'right-anchored tooltip')
+onlyDiffIn(base, left, lx, lx + lw, ly, ly + lh, 'left-anchored tooltip')
+const statusBg = [ 0x15, 0x41, 0x4b ]
+if (!same(at(right, rx + 5, ry + 5), statusBg))
+  fail('right-anchored tooltip missing fill background: ' +
+       JSON.stringify(at(right, rx + 5, ry + 5)))
+if (!same(at(right, 10, 239), at(base, 10, 239)))
+  fail('bottom-left changed after right anchor: ' +
+       JSON.stringify([ at(base, 10, 239), at(right, 10, 239) ]))
+console.log('  tooltip right-anchors near bottom-left and flips back along same target PASS')
+NODE
+
 if grep -Fq "$C203_TOKEN_VALUE" "$C203_DIR"/*.out "$C203_DIR"/*.err \
    "$C203_DIR"/svc.* 2>/dev/null; then
   echo "test: 203 capability token leaked" >&2

@@ -8132,6 +8132,7 @@ typedef struct {
   int visible;
   char kind[16];
   char text[384];
+  int x0, y0, x1, y1;
 } HostHoverSnapshot;
 
 static void host_hover_snapshot(Host *h, HostHoverSnapshot *snap) {
@@ -8144,6 +8145,7 @@ static void host_hover_snapshot(Host *h, HostHoverSnapshot *snap) {
     snap->visible = 0;
     snap->kind[0] = '\0';
     snap->text[0] = '\0';
+    snap->x0 = snap->y0 = snap->x1 = snap->y1 = 0;
   }
   if (!h || !snap)
     return;
@@ -8155,6 +8157,10 @@ static void host_hover_snapshot(Host *h, HostHoverSnapshot *snap) {
     snap->visible = 1;
     snprintf(snap->kind, sizeof(snap->kind), "%s", g.kind_name);
     snprintf(snap->text, sizeof(snap->text), "%s", g.text);
+    snap->x0 = g.x0;
+    snap->y0 = g.y0;
+    snap->x1 = g.x1;
+    snap->y1 = g.y1;
   }
 }
 
@@ -8171,7 +8177,9 @@ static void host_hover_redraw_compare(Host *h, const HostHoverSnapshot *old) {
     changed = old->visible != cur.visible ||
               (cur.visible &&
                (strcmp(old->kind, cur.kind) != 0 ||
-                strcmp(old->text, cur.text) != 0));
+                strcmp(old->text, cur.text) != 0 ||
+                old->x0 != cur.x0 || old->y0 != cur.y0 ||
+                old->x1 != cur.x1 || old->y1 != cur.y1));
   if (changed)
     h->redraw_needed = 1;
 }

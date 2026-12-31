@@ -21,6 +21,34 @@ changes need an entry here before implementation lands.
 
 ## Top-bar attention icon is a plain yell-coloured dot (2026-12-31)
 
+## Hover tooltip flips right near the bottom-left (2026-12-31)
+
+Owner asked to move the bottom-left hover tooltip to the right side when the
+mouse is near, so the bottom-left modeline/status/under-bar area stays readable
+and clickable. `host_hover_tooltip_layout()` now takes an explicit
+`anchor_right` flag: the normal Bred bottom-left box (flush left, bottom
+anchored, same fill/1px text border/8px logical padding) is kept as the
+default, while the right-anchored box sets `x0 = width - box_w` (clamped at 0
+for narrow windows), `x1 = width`, keeping y, clipping, and right-relative
+text geometry identical. `host_hover_tooltip_geom()` computes the bottom-left
+candidate first and flips to right anchoring when the pointer (scaled to
+physical px) lies inside that candidate rect expanded by 16 logical px in x/y;
+the predicate uses only the left candidate so there is no oscillation, and
+moving away along the same target flips back. The hover redraw snapshot now
+compares the tooltip rect (`x0/y0/x1/y1`) in addition to kind/text so a side
+flip with the same tooltip redraws; `host_log_hover_tooltip()` also compares
+`x0/x1` and emits a fresh `info host_tooltip ...` geometry line on a flip (no
+log schema/field changes). Window UI only; no service/protocol/contract
+changes.
+- Coverage: host unit tests (`host_hover_tooltip_layout` right-anchor, scale2,
+  narrow clamp), `tests/203-code-tooltip-meta.sh` 203d (width 400 height 240
+  Code under-bar status model: near-left rect is right-anchored with pixel
+  diffs confined to the right box and bottom-left pixels unchanged, moving
+  along the same `set code model` label returns to left, re-near flips right
+  with a logged geometry line, pointer-leave restores baseline, partial/full
+  redraw parity), `tests/203-code-tooltip-meta.sh` existing checks and
+  `tests/259-hover-command.sh` still PASS.
+
 ## Pane switching remembers each view's place (2026-12-31)
 
 Owner reported losing their place after interrupting a buffer (for example `N`

@@ -2164,7 +2164,14 @@ Additive
 change-only logs: `info host_tooltip visible=1|0 kind=date|command text="..." x=...
 y=... w=... h=... text_x=... text_y=... text_w=... text_h=... border=...
 pad=... font_px=... scale=... source=hover`; tooltip visibility/text/geometry
-is included in scene row hashes. The same bottom-left overlay is also the
+is included in scene row hashes (a side flip logs a fresh geometry line because
+the change check also compares `x0`/`x1`). The overlay is bottom-left anchored
+like Bred, but flips the same bottom-anchored box flush to the right edge when
+the pointer is within 16 logical px of the bottom-left candidate rect (inside
+its x/y bounds expanded by that margin), so hovering bottom-left controls or
+under-bar labels leaves the bottom-left area uncovered; moving away along the
+same target flips it back, and pointer motion while the same tooltip stays
+visible requests a redraw when the rect changes. The same overlay is also the
 Bred-style hover command hint over any host-hittable clickable command target
 (`kind=command`): canonical names (`open link`, `close buffer`, `open externally`,
 `mark`, `chmod`, `toggle option`, `set code model`, ...) with display arguments
@@ -2178,6 +2185,7 @@ drag handles, splitters, scrollbars and non-clickable text show no tooltip.
 `tests/203-code-tooltip-meta.sh` covers the
 
 bottom overlay pixels/log/geometry, date hover, clickable model command hover,
+near-bottom-left right-anchoring and same-target side-flip redraw (203d),
 non-clickable text hide, help cursor on date spans with default cursor on
 model/text rows, nb3 modeline agent/status/meta model colours, compact
 content-sized user/assistant highlights, long-response wrapping into multiple

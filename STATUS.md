@@ -13,6 +13,16 @@ Planner remains read-only with no plan-directory write carve-out (edit denied on
 `bin/oc-ensure` image rebuild and a new `trich-code` container to pick up the
 baked plugin.
 
+## Hover tooltip flips right near the bottom-left (2026-12-31)
+
+The Code/hover-tooltip overlay stays bottom-left by default (Bred parity) but
+flips the same bottom-anchored box flush right when the pointer is within
+16 logical px of the bottom-left candidate rect, keeping bottom-left
+modeline/status/under-bar content readable and clickable. Moving away along
+the same target flips back; side flips log fresh geometry and redraw.
+Coverage: host unit tests, `203-code-tooltip-meta.sh` 203d PASS, existing
+`203`/`259` PASS; details in `DECISIONS.md`.
+
 ## Code streaming / snapshot / Markdown / toggle speed pass (2026-12-31)
 
 Wrapped streaming rows now append only the changed tail instead of rebuilding

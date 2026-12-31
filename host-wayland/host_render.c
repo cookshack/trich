@@ -15689,12 +15689,14 @@ static void host_code_draw_meta_row(Host *h, ShmBuffer *b,
                          row_y + h->line_h, host_code_nb3_color(pal));
 }
 
-/* Pure bottom-left Bred-style hover tooltip layout shared by drawing,
- * geometry logs and unit checks. Coordinates are physical pixels. */
+/* Pure Bred-style hover tooltip layout shared by drawing, geometry logs and
+ * unit checks. Coordinates are physical pixels. Default anchors to the window
+ * bottom-left; anchor_right moves the same bottom-anchored box to the right
+ * edge so the pointer/hovered bottom-left UI stays unobscured. */
 int host_hover_tooltip_layout(const char *kind, const char *text,
                               int font_px, int line_h, double cell_w,
                               int scale, int width, int height,
-                              HostHoverTooltipGeom *g) {
+                              int anchor_right, HostHoverTooltipGeom *g) {
   int s = scale > 0 ? scale : 1;
   int border = s;
   int pad = 8 * s;
@@ -15722,9 +15724,9 @@ int host_hover_tooltip_layout(const char *kind, const char *text,
            kind && kind[0] ? kind : "tooltip");
   snprintf(g->text, sizeof(g->text), "%s", text);
   snprintf(g->log_text, sizeof(g->log_text), "%s", text);
-  g->x0 = 0;
+  g->x0 = anchor_right ? width - box_w : 0;
   g->y0 = height - box_h;
-  g->x1 = box_w;
+  g->x1 = g->x0 + box_w;
   g->y1 = height;
   g->border = border;
   g->pad = pad;
@@ -15738,6 +15740,23 @@ int host_hover_tooltip_layout(const char *kind, const char *text,
   if (g->text_w < 0)
     g->text_w = 0;
   return 1;
+}
+
+/* Whether the pointer is within `margin` logical px of the bottom-left
+ * anchored tooltip rect; if so the tooltip flips to the right edge so it does
+ * not cover the bottom-left modeline/status area the pointer is near. */
+static int host_hover_tooltip_near_left(const Host *h,
+                                        const HostHoverTooltipGeom *g,
+                                        int scale) {
+  double margin, px, py;
+
+  if (!h || !g || !g->visible)
+    return 0;
+  margin = 16.0 * (scale > 0 ? scale : 1);
+  px = h->pointer_x * (scale > 0 ? scale : 1);
+  py = h->pointer_y * (scale > 0 ? scale : 1);
+  return px >= (double)g->x0 - margin && px <= (double)g->x1 + margin &&
+         py >= (double)g->y0 - margin && py <= (double)g->y1 + margin;
 }
 
 int host_hover_tooltip_geom(const Host *h, int width, int height,
@@ -15766,7 +15785,11 @@ int host_hover_tooltip_geom(const Host *h, int width, int height,
     host_code_format_ts(time_ms, 1, text, sizeof(text));
     if (host_hover_tooltip_layout(
             "date", text, h->opt.size_px > 0 ? h->opt.size_px * s : 16 * s,
-            h->line_h, h->cell_w, s, width, height, g)) {
+            h->line_h, h->cell_w, s, width, height, 0, g)) {
+      if (host_hover_tooltip_near_left(h, g, s))
+        (void)host_hover_tooltip_layout(
+            "date", text, h->opt.size_px > 0 ? h->opt.size_px * s : 16 * s,
+            h->line_h, h->cell_w, s, width, height, 1, g);
       (void)li;
       return 1;
     }
@@ -15776,7 +15799,12 @@ int host_hover_tooltip_geom(const Host *h, int width, int height,
       host_hover_tooltip_layout(
           "command", cmd,
           h->opt.size_px > 0 ? h->opt.size_px * s : 16 * s, h->line_h,
-          h->cell_w, s, width, height, g)) {
+          h->cell_w, s, width, height, 0, g)) {
+    if (host_hover_tooltip_near_left(h, g, s))
+      (void)host_hover_tooltip_layout(
+          "command", cmd,
+          h->opt.size_px > 0 ? h->opt.size_px * s : 16 * s, h->line_h,
+          h->cell_w, s, width, height, 1, g);
     snprintf(g->log_text, sizeof(g->log_text), "%s", log_text);
     return 1;
   }
@@ -22385,7 +22413,8 @@ static void host_log_hover_tooltip(Host *h, int width, int height) {
   visible = host_hover_tooltip_geom(h, width, height, &g);
   if (visible) {
     if (strcmp(h->host_tooltip_log_text, g.text) != 0 ||
-        strcmp(h->host_tooltip_log_kind, g.kind_name) != 0) {
+        strcmp(h->host_tooltip_log_kind, g.kind_name) != 0 ||
+        h->host_tooltip_log_x0 != g.x0 || h->host_tooltip_log_x1 != g.x1) {
       log_escape_text_limit(g.log_text[0] ? g.log_text : g.text, esc,
                             sizeof(esc), 160);
       printf("info host_tooltip visible=1 kind=%s text=\"%s\" "
@@ -22398,6 +22427,8 @@ static void host_log_hover_tooltip(Host *h, int width, int height) {
                "%s", g.text);
       snprintf(h->host_tooltip_log_kind, sizeof(h->host_tooltip_log_kind),
                "%s", g.kind_name);
+      h->host_tooltip_log_x0 = g.x0;
+      h->host_tooltip_log_x1 = g.x1;
     }
   }
   else if (h->host_tooltip_log_text[0]) {
@@ -22408,6 +22439,8 @@ static void host_log_hover_tooltip(Host *h, int width, int height) {
            h->scale > 0 ? h->scale : 1);
     h->host_tooltip_log_text[0] = '\0';
     h->host_tooltip_log_kind[0] = '\0';
+    h->host_tooltip_log_x0 = 0;
+    h->host_tooltip_log_x1 = 0;
   }
 }
 
