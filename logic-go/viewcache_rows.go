@@ -61,6 +61,9 @@ func externalPartRowCount(ext *externalViewState, p *externalPart) int {
 		return len(compactionSummaryLines(ext, p)) +
 			len(compactionDetailLines(ext, p))
 	}
+	if p.Type == "question-record" {
+		return len(questionRecordRowIDs(ext, p))
+	}
 	if p.Type == "tool" {
 		if mode == "zen" {
 			return 0
@@ -126,6 +129,13 @@ func externalPartRowIDAt(ext *externalViewState, p *externalPart, local int) str
 	}
 	if p.Type == "compaction" {
 		ids := compactionRowIDs(ext, p)
+		if local < 0 || local >= len(ids) {
+			return ""
+		}
+		return ids[local]
+	}
+	if p.Type == "question-record" {
+		ids := questionRecordRowIDs(ext, p)
 		if local < 0 || local >= len(ids) {
 			return ""
 		}
@@ -201,6 +211,14 @@ func externalPartRowLocalIndex(ext *externalViewState, p *externalPart, id strin
 	}
 	if p.Type == "compaction" {
 		for i, rid := range compactionRowIDs(ext, p) {
+			if rid == id {
+				return i, true
+			}
+		}
+		return 0, false
+	}
+	if p.Type == "question-record" {
+		for i, rid := range questionRecordRowIDs(ext, p) {
 			if rid == id {
 				return i, true
 			}
@@ -325,12 +343,17 @@ func questionDisplayLines(ext *externalViewState, text string, prefixCols int) [
 	return out
 }
 
-func addQuestionBodyRows(ext *externalViewState,
-	addLine func(id, kind, text string, actions []map[string]any),
-	baseID string, q *externalQuestion) {
+type questionBodyRow struct {
+	id   string
+	kind string
+	text string
+}
+
+func questionBodyRows(ext *externalViewState, baseID string, q *externalQuestion) []questionBodyRow {
 	if q == nil {
-		return
+		return nil
 	}
+	var rows []questionBodyRow
 	addWrapped := func(id, kind, contKind, text string, prefixCols int) {
 		lines := questionDisplayLines(ext, text, prefixCols)
 		for i, line := range lines {
@@ -340,7 +363,7 @@ func addQuestionBodyRows(ext *externalViewState,
 				rid = fmt.Sprintf("%s:%d", id, i)
 				rowKind = contKind
 			}
-			addLine(rid, rowKind, line, nil)
+			rows = append(rows, questionBodyRow{id: rid, kind: rowKind, text: line})
 		}
 	}
 	for fi, f := range q.Fields {
@@ -371,7 +394,42 @@ func addQuestionBodyRows(ext *externalViewState,
 				"question-custom", "question-text", "Your answer...", 2)
 		}
 	}
-	addLine(baseID+":a", "question-actions", "[a]nswer  [s]kip", nil)
+	rows = append(rows, questionBodyRow{
+		id: baseID + ":a", kind: "question-actions", text: "[a]nswer  [s]kip",
+	})
+	return rows
+}
+
+func addQuestionBodyRows(ext *externalViewState,
+	addLine func(id, kind, text string, actions []map[string]any),
+	baseID string, q *externalQuestion) {
+	for _, row := range questionBodyRows(ext, baseID, q) {
+		addLine(row.id, row.kind, row.text, nil)
+	}
+}
+
+func questionRecordBaseID(p *externalPart) string {
+	if p == nil {
+		return ""
+	}
+	if p.question != nil && p.question.ID != "" {
+		return "question-record:" + p.question.ID
+	}
+	return p.ID
+}
+
+func questionRecordRowIDs(ext *externalViewState, p *externalPart) []string {
+	if p == nil || p.Type != "question-record" {
+		return nil
+	}
+	baseID := questionRecordBaseID(p)
+	body := questionBodyRows(ext, baseID, p.question)
+	ids := make([]string, 1, 1+len(body))
+	ids[0] = baseID
+	for _, row := range body {
+		ids = append(ids, row.id)
+	}
+	return ids
 }
 
 func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowItem {
@@ -402,10 +460,7 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 		if status == "" {
 			status = "cancelled"
 		}
-		qid := p.ID
-		if p.question != nil && p.question.ID != "" {
-			qid = "question-record:" + p.question.ID
-		}
+		qid := questionRecordBaseID(p)
 		addLine(qid, "question-record",
 			"▣ Questions ("+status+")", nil)
 		addQuestionBodyRows(ext, addLine, qid, p.question)
