@@ -7,6 +7,9 @@ set -eu
 # 267. Code Overview built-in modeline right directory:
 # - the Code Overview view's own current_dir is displayed on the right of the
 #   pane modeline, home-shortened (~/ws/proj instead of /home/...);
+# - Code Overview's mode icon matches its name: dedicated `code-overview`
+#   (Bootstrap code-square) icon with `CO` procedural fallback, shared across
+#   modeline, Describe buffer, and Buffers row;
 # - each path item including the leading `~` is a clickable link (hover shows
 #   "open link" + hand cursor, click navigates to that absolute directory via
 #   open-dir and switches the pane to Dir); separators remain non-link text;
@@ -93,6 +96,9 @@ cat >"$D267/probe.txt" <<'EOF2'
 open-dir .
 command run code overview
 pointer-move 10 10
+command run describe buffer
+command run buffers
+buffers status
 EOF2
 run_host probe "$D267/probe.txt"
 node - "$D267/probe.out" "$D267/main.txt" "$D267/sep.txt" "$D267/tilde.txt" <<'NODE'
@@ -117,6 +123,12 @@ if (dx + dw > paneX + paneW + 1) fail('modeline dir exceeds pane: ' + ml)
 const dir = sv(ml, 'dir')
 if (dir !== '~/ws/proj') fail('expected home-shortened dir "~/ws/proj", got "' + dir + '": ' + ml)
 if (!/ label="Code Overview" /.test(ml)) fail('Code Overview modeline label missing: ' + ml)
+if (!/ icon=code-overview icon_kind=badge /.test(ml))
+  fail('Code Overview modeline icon is not code-overview badge: ' + ml)
+if (!text.split('\n').some(l => /^info describe_buffer_open ok=1 .* surface=attention .* icon=code-overview /.test(l)))
+  fail('Code Overview describe buffer icon metadata missing')
+if (!text.split('\n').some(l => /^info buffers_item .* kind=builtin mode=View .* mode_key=attention .* icon_name=code-overview$/.test(l)))
+  fail('Code Overview Buffers row icon metadata missing')
 const label = '~/ws/proj'
 function tokenCenter(name) {
   let col = 0, start = -1, width = 0

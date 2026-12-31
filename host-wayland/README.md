@@ -6265,8 +6265,8 @@ plus the bounded first-line fallback for editable plain/text buffers (todo
 (`text`), language badges/letter fallbacks (`go`/`letter-g`, `c`/`letter-c`,
 `javascript`, `python`, `json`, `markdown`, `diff`, `sql`, `html`, `xml`,
 `makefile`, `cmake`, `css`, `outline`/`letter-o`), Dir folder, Code robot, and
-shell prompt icons,
-plus `top`/text for the processes surface, each
+shell prompt icons, Code Overview `code-overview` (Bootstrap `code-square`,
+codepoint `0xf2c7`, procedural `CO` badge fallback), plus `top`/text for the processes surface, each
 drawn with bounded geometry from the active dark/light palette (`text_emph`)
 where used. When the gitignored MIT Bootstrap Icons font is present
 (`../bin/trich-fetch-icons`, or `make icons`), those mode/language icons render

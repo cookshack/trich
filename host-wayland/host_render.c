@@ -4459,9 +4459,9 @@ void host_mode_info_for_entry_ctx(const Host *h,
                     "robot", HOST_MODE_ICON_ROBOT, "");
       return;
     case HOST_SPECIAL_VIEW_ATTENTION:
-      host_mode_set(mi, "attention", "attention", "Code Overview", "", "text",
-                    HOST_MODE_ICON_BADGE, "A");
-      return;      return;
+      host_mode_set(mi, "attention", "attention", "Code Overview", "",
+                    "code-overview", HOST_MODE_ICON_BADGE, "CO");
+      return;
     default:
       break;
     }
@@ -7677,6 +7677,7 @@ FT_ULong host_icon_font_codepoint(const char *icon_name) {
     { "letter-x", 0xf76bUL },   /* filetype-xml */
     { "letter-m", 0xf3ffUL },   /* hammer */
     { "css", 0xf742UL },        /* filetype-css */
+    { "code-overview", 0xf2c7UL }, /* code-square */
   };
   size_t i;
 
