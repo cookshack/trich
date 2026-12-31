@@ -13658,7 +13658,10 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
       int icon_w = (int)display_width_segment(icon, strlen(icon), NULL);
       char iconbuf[32];
       const char *title = host_attention_session_display_title(ss);
+      HostAttentionDir dir_cell;
       HostColor row_fg;
+      HostColor dir_color;
+      int have_dir = 0;
 
       selected = disp == host_attention_selection_display_row(
                             n_att, h->attention.selection);
@@ -13666,6 +13669,12 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
         buf_fill_color(b, x0 + 2 * s, row_y + 2 * s, x1 - 2 * s,
                        row_y + h->line_h - 2 * s, pal->overlay_selected_bg);
       row_fg = selected ? pal->text_emph : pal->text_primary;
+      memset(&dir_cell, 0, sizeof(dir_cell));
+      if (lay.dir_cols > 0 && lay.dir_w > 0 &&
+          host_attention_dir_prepare(h, ss, lay.dir_cols, &dir_cell))
+        have_dir = 1;
+      dir_color = have_dir ? host_attention_dir_color(pal, dir_cell.abs)
+                           : row_fg;
       snprintf(iconbuf, sizeof(iconbuf), "%s%s", icon,
                icon_w == 1 ? " " : "");
       draw_text_run(h, b, iconbuf, strlen(iconbuf), (double)lay.pad_px,
@@ -13683,94 +13692,90 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
             title_x1 > lay.title_x) {
           draw_text_run(h, b, title_fit, strlen(title_fit),
                         (double)lay.title_x, baseline, lay.title_x, row_y,
-                        title_x1, row_y + h->line_h, row_fg, 0);
+                        title_x1, row_y + h->line_h, dir_color, 0);
         }
       }
-      if (lay.dir_cols > 0 && lay.dir_w > 0) {
-        HostAttentionDir d;
+      if (lay.dir_cols > 0 && lay.dir_w > 0 && have_dir) {
+        HostAttentionDir *d = &dir_cell;
+        char fit[1024];
+        int fit_cols = 0;
+        int fit_len;
 
-        if (host_attention_dir_prepare(h, ss, lay.dir_cols, &d)) {
-          char fit[1024];
-          int fit_cols = 0;
-          int fit_len;
-          HostColor dir_color = host_attention_dir_color(pal, d.abs);
+        if (host_path_dir_fit_tail(d->disp, lay.dir_cols, fit,
+                                   sizeof(fit)) > 0 && fit[0]) {
+          int dir_x = lay.dir_x;
+          int dir_x1 = lay.dir_x + lay.dir_w;
+          int draw_col = 0;
+          int i;
 
-          if (host_path_dir_fit_tail(d.disp, lay.dir_cols, fit,
-                                     sizeof(fit)) > 0 && fit[0]) {
-            int dir_x = lay.dir_x;
-            int dir_x1 = lay.dir_x + lay.dir_w;
-            int draw_col = 0;
-            int i;
+          fit_cols = d->fit_cols;
+          fit_len = (int)strlen(fit);
+          if (dir_x1 > x1)
+            dir_x1 = x1;
+          if (d->seg_count <= 0) {
+            draw_text_run(h, b, fit, (size_t)fit_len, (double)dir_x,
+                          baseline, dir_x, row_y, dir_x1,
+                          row_y + h->line_h, dir_color, 0);
+          }
+          else {
+            for (i = 0; i < d->seg_count; i++) {
+              int sstart = d->seg_start[i];
+              int sw = d->seg_width[i];
+              size_t off0, off1, soff0, soff1;
 
-            fit_cols = d.fit_cols;
-            fit_len = (int)strlen(fit);
-            if (dir_x1 > x1)
-              dir_x1 = x1;
-            if (d.seg_count <= 0) {
-              draw_text_run(h, b, fit, (size_t)fit_len, (double)dir_x,
-                            baseline, dir_x, row_y, dir_x1,
-                            row_y + h->line_h, dir_color, 0);
-            }
-            else {
-              for (i = 0; i < d.seg_count; i++) {
-                int sstart = d.seg_start[i];
-                int sw = d.seg_width[i];
-                size_t off0, off1, soff0, soff1;
+              if (sw <= 0 || sstart < draw_col)
+                continue;
+              off0 = host_path_dir_byte_at_col(fit, draw_col);
+              off1 = host_path_dir_byte_at_col(fit, sstart);
+              if (off1 > off0)
+                draw_text_run(h, b, fit + off0, off1 - off0,
+                              (double)dir_x +
+                                  (double)draw_col * lay.cell_w,
+                              baseline, dir_x, row_y, dir_x1,
+                              row_y + h->line_h, dir_color, 0);
+              soff0 = off1;
+              soff1 = host_path_dir_byte_at_col(fit, sstart + sw);
+              if (si == hover_si && i == hover_seg) {
+                int hx0 = dir_x +
+                          (int)floor((double)sstart * lay.cell_w);
+                int hx1 = dir_x +
+                          (int)ceil((double)(sstart + sw) * lay.cell_w);
 
-                if (sw <= 0 || sstart < draw_col)
-                  continue;
-                off0 = host_path_dir_byte_at_col(fit, draw_col);
-                off1 = host_path_dir_byte_at_col(fit, sstart);
-                if (off1 > off0)
-                  draw_text_run(h, b, fit + off0, off1 - off0,
-                                (double)dir_x +
-                                    (double)draw_col * lay.cell_w,
-                                baseline, dir_x, row_y, dir_x1,
-                                row_y + h->line_h, dir_color, 0);
-                soff0 = off1;
-                soff1 = host_path_dir_byte_at_col(fit, sstart + sw);
-                if (si == hover_si && i == hover_seg) {
-                  int hx0 = dir_x +
-                            (int)floor((double)sstart * lay.cell_w);
-                  int hx1 = dir_x +
-                            (int)ceil((double)(sstart + sw) * lay.cell_w);
-
-                  if (hx0 < dir_x)
-                    hx0 = dir_x;
-                  if (hx1 > dir_x1)
-                    hx1 = dir_x1;
-                  if (hx1 > hx0)
-                    buf_fill_color(b, hx0, row_y, hx1, row_y + h->line_h,
-                                   pal->selection_bg);
-                  if (soff1 > soff0)
-                    draw_text_run(h, b, fit + soff0, soff1 - soff0,
-                                  (double)dir_x +
-                                      (double)sstart * lay.cell_w,
-                                  baseline, dir_x, row_y, dir_x1,
-                                  row_y + h->line_h, pal->text_emph, 0);
-                }
-                else if (soff1 > soff0) {
+                if (hx0 < dir_x)
+                  hx0 = dir_x;
+                if (hx1 > dir_x1)
+                  hx1 = dir_x1;
+                if (hx1 > hx0)
+                  buf_fill_color(b, hx0, row_y, hx1, row_y + h->line_h,
+                                 pal->selection_bg);
+                if (soff1 > soff0)
                   draw_text_run(h, b, fit + soff0, soff1 - soff0,
                                 (double)dir_x +
                                     (double)sstart * lay.cell_w,
                                 baseline, dir_x, row_y, dir_x1,
-                                row_y + h->line_h, dir_color, 0);
-                }
-                draw_col = sstart + sw;
+                                row_y + h->line_h, pal->text_emph, 0);
               }
-              {
-                size_t off0 = host_path_dir_byte_at_col(fit, draw_col);
-                size_t off1 = host_path_dir_byte_at_col(fit, fit_cols);
+              else if (soff1 > soff0) {
+                draw_text_run(h, b, fit + soff0, soff1 - soff0,
+                              (double)dir_x +
+                                  (double)sstart * lay.cell_w,
+                              baseline, dir_x, row_y, dir_x1,
+                              row_y + h->line_h, dir_color, 0);
+              }
+              draw_col = sstart + sw;
+            }
+            {
+              size_t off0 = host_path_dir_byte_at_col(fit, draw_col);
+              size_t off1 = host_path_dir_byte_at_col(fit, fit_cols);
 
-                if ((int)off1 > fit_len)
-                  off1 = (size_t)fit_len;
-                if (off0 < (size_t)fit_len && off1 > off0)
-                  draw_text_run(h, b, fit + off0, off1 - off0,
-                                (double)dir_x +
-                                    (double)draw_col * lay.cell_w,
-                                baseline, dir_x, row_y, dir_x1,
-                                row_y + h->line_h, dir_color, 0);
-              }
+              if ((int)off1 > fit_len)
+                off1 = (size_t)fit_len;
+              if (off0 < (size_t)fit_len && off1 > off0)
+                draw_text_run(h, b, fit + off0, off1 - off0,
+                              (double)dir_x +
+                                  (double)draw_col * lay.cell_w,
+                              baseline, dir_x, row_y, dir_x1,
+                              row_y + h->line_h, dir_color, 0);
             }
           }
         }
