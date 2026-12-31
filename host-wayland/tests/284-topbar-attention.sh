@@ -88,11 +88,11 @@ has_re "$OUT" '^info service_domain attention=0 ' "cleared attention log missing
 # Steps 1-2: pending attention -> A-g n and icon click both send attention next.
 [ "$(grep -c '^info window_request .*op=attention .*"action":"next"' "$OUT")" -eq 2 ] ||
   fail 'pending attention A-g n/icon did not send exactly two attention next requests'
-has_re "$OUT" '^info attention_control action=next source=pointer ok=1 count=1 x=597\.00 y=3\.00 w=22\.00 h=18\.00$' \
+has_re "$OUT" '^info attention_control action=next source=pointer ok=1 count=1 x=572\.00 y=3\.00 w=22\.00 h=18\.00$' \
   "red attention icon click geometry missing"
 # Steps 5-6: no pending attention -> icon click and A-g n open Code Overview,
 # with no attention request and no yell.
-has_re "$OUT" '^info attention_control action=open source=pointer ok=1 count=0 x=597\.00 y=3\.00 w=22\.00 h=18\.00$' \
+has_re "$OUT" '^info attention_control action=open source=pointer ok=1 count=0 x=572\.00 y=3\.00 w=22\.00 h=18\.00$' \
   "plain attention icon click geometry missing"
 # Only the explicit attention list after clearing plus the two pending next
 # requests; the post-answer icon click and A-g n send no attention request.
@@ -130,11 +130,11 @@ function readPPM(file) {
 }
 function px(im, x, y) { const i = (y * im.w + x) * 3; return [ im.data[i], im.data[i + 1], im.data[i + 2] ] }
 function eq(a, b) { return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] }
-// Attention slot at 800x400 without a clock: x=597..619, y=3..21.
+// Attention slot at 800x400 without a clock: x=572..594, y=3..21.
 function stats(im) {
-  const bg = px(im, 592, 12)
+  const bg = px(im, 567, 12)
   let nonbg = 0, red = 0, plain = 0
-  for (let y = 3; y < 21; y++) for (let x = 597; x < 619; x++) {
+  for (let y = 3; y < 21; y++) for (let x = 572; x < 594; x++) {
     const c = px(im, x, y)
     if (!eq(c, bg)) {
       nonbg++
