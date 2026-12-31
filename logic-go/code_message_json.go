@@ -98,6 +98,7 @@ func codeMessageJSONLocal(ext *externalViewState, msgID string, clicked *externa
 	role := "assistant"
 	now := int64(0)
 	seenClicked := false
+	msgAgent, msgModel, msgVariant := "", "", ""
 	for _, p := range ext.Parts {
 		if p == nil || externalPartMessageID(p) != msgID {
 			continue
@@ -107,6 +108,15 @@ func codeMessageJSONLocal(ext *externalViewState, msgID string, clicked *externa
 		}
 		if p.Type == "user" {
 			role = "user"
+		}
+		if p.Agent != "" {
+			msgAgent = p.Agent
+		}
+		if p.Model != "" {
+			msgModel = p.Model
+		}
+		if p.Variant != "" {
+			msgVariant = p.Variant
 		}
 		if m := externalPartJSONMap(p); m != nil {
 			parts = append(parts, m)
@@ -132,17 +142,26 @@ func codeMessageJSONLocal(ext *externalViewState, msgID string, clicked *externa
 	if now != 0 {
 		root["time"] = now
 	}
-	if ext.Agent != "" {
-		root["agent"] = ext.Agent
+	if msgAgent == "" {
+		msgAgent = ext.Agent
 	}
-	if ext.Model != "" {
-		root["model"] = ext.Model
+	if msgModel == "" {
+		msgModel = ext.Model
+	}
+	if msgVariant == "" {
+		msgVariant = ext.Variant
+	}
+	if msgAgent != "" {
+		root["agent"] = msgAgent
+	}
+	if msgModel != "" {
+		root["model"] = msgModel
 	}
 	if ext.Provider != "" {
 		root["provider"] = ext.Provider
 	}
-	if ext.Variant != "" {
-		root["variant"] = ext.Variant
+	if msgVariant != "" {
+		root["variant"] = msgVariant
 	}
 	return root
 }

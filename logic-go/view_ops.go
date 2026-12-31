@@ -2843,18 +2843,21 @@ func (s *contextService) resolveCodeSession(req *JsonVal) (*serviceViewRec, stri
 	return nil, "session_required", "code op needs a session or focused Code view"
 }
 
-func applyExternalPromptStarted(ext *externalViewState, delivery, text, subID string) {
+func applyExternalPromptStarted(ext *externalViewState, delivery, text, subID, agent string) {
 	if ext == nil {
 		return
+	}
+	if agent == "" {
+		agent = ext.Agent
 	}
 	ext.clearActiveError()
 	ext.clearAwaitingUser()
 	if delivery == "steer" {
 		if subID != "" {
-			ext.setQueued(subID, text, 0)
+			ext.setQueued(subID, text, agent, 0)
 		} else {
 			ext.Prompt.Queued = append(ext.Prompt.Queued, externalQueuedPrompt{
-				Text: text, Time: time.Now().UnixMilli(),
+				Text: text, Time: time.Now().UnixMilli(), Agent: agent,
 			})
 		}
 		ext.Prompt.Active = true
@@ -2869,6 +2872,12 @@ func applyExternalPromptStarted(ext *externalViewState, delivery, text, subID st
 	}
 	ext.Prompt.Last = text
 	ext.Prompt.LastID = subID
+	ext.Prompt.LastAgent = agent
+	if subID != "" {
+		/* Remember the submission-time agent until inbox delivery even for
+		 * ordinary queue prompts (no pending row is drawn). */
+		ext.holdQueued(subID, text, agent, 0, false)
+	}
 	ext.Prompt.Active = true
 	if ext.Lane == "subagent" {
 		if ext.Status != "running" {
@@ -2920,7 +2929,7 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 				 * always-idle placeholder behavior) while showing busy. */
 				delivery = "queue"
 			}
-			entry.Prompts = append(entry.Prompts, containerPendingPrompt{Text: textV.Str, Delivery: delivery})
+			entry.Prompts = append(entry.Prompts, containerPendingPrompt{Text: textV.Str, Delivery: delivery, Agent: ext.Agent})
 			/* Show the submitted prompt and busy indicator immediately on the
 			 * pending placeholder (Bred marks a sent prompt busy right away);
 			 * the attach replay sets the same fields once the real session
@@ -2928,6 +2937,7 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 			ext.Prompt.Active = true
 			ext.Prompt.Last = textV.Str
 			ext.Prompt.LastID = ""
+			ext.Prompt.LastAgent = ext.Agent
 			ext.clearAwaitingUser()
 			if ext.Lane == "subagent" {
 				if ext.Status != "running" {
@@ -2967,7 +2977,7 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 					if op == "code-prompt" || entry.Restarting {
 						delivery = "queue"
 					}
-					entry.Prompts = append(entry.Prompts, containerPendingPrompt{Text: textV.Str, Delivery: delivery})
+					entry.Prompts = append(entry.Prompts, containerPendingPrompt{Text: textV.Str, Delivery: delivery, Agent: ext.Agent})
 					if !entry.Restarting && !s.beginContainerRestart(entry) {
 						if !entry.Pending {
 							entry.Prompts = entry.Prompts[:len(entry.Prompts)-1]
@@ -2983,6 +2993,7 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 					if op == "code-prompt" {
 						ext.Prompt.Last = textV.Str
 						ext.Prompt.LastID = ""
+						ext.Prompt.LastAgent = ext.Agent
 						ext.Prompt.Active = true
 						if ext.Lane == "subagent" {
 							if ext.Status != "running" {
@@ -2992,7 +3003,7 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 							ext.Status = "busy"
 						}
 					} else {
-						applyExternalPromptStarted(ext, delivery, textV.Str, "")
+						applyExternalPromptStarted(ext, delivery, textV.Str, "", ext.Agent)
 					}
 					ext.refreshDerived()
 					s.pinCodeViewBottom(rec.ID)
@@ -3070,12 +3081,13 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 			return
 		}
 		delivery := codePromptDelivery(ext, op)
+		agent := ext.Agent
 		result, err = adapter.Prompt(sid, textV.Str, delivery)
 		if err == nil {
 			text := textV.Str
 			subID := result.SubmissionID
 			apply = func() {
-				applyExternalPromptStarted(ext, delivery, text, subID)
+				applyExternalPromptStarted(ext, delivery, text, subID, agent)
 			}
 		}
 	case "code-interrupt":

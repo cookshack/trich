@@ -27,7 +27,27 @@ changes need an entry here before implementation lands.
   still PASS, `host_unit_tests.c` Options modeline metadata + procedural icon
   pixel-equality with the top-bar gear (4310/0); `223`/`095`/`188`/`273`/`259`
   PASS.
+## Code transcript meta rows keep per-message agent/model (2026-12-31)
 
+- Owner feedback: pressing Code `b`/`p` changed every `planner`/`build` label
+  under earlier messages even though those are historical records. Same
+  pattern applied to model labels on assistant `text-meta` rows.
+- User prompt agent is captured at submit/enqueue time (optimistic submit,
+  `session.inbox.enqueued` agent or current session agent, held across delayed
+  delivery) and stored on the user part/queued prompt plus restored queued
+  prompt; assistant model/variant are stamped once on text parts from the
+  session model selected before that message, never overwritten by later
+  switches. History replay forwards the message agent on inbox enqueue and
+  already emits agent/model selection events in message order.
+- Rendering rows carry additive `agent` (user-meta) and `model`/`variant`
+  (text-meta) fields. The host parses them into `ServiceRow` and uses them in
+  `host_code_meta_layout()` (draw + hover hit regions) with the old
+  entry-agent/model fallback for legacy rows, restores, and direct unit
+  fixtures; the modeline controls and status model label still show the live
+  session agent/model.
+- Coverage: `TestCodeHistoryMetaStaysPerMessage` (replay, later switches,
+  queued steer switch before delivery), `host_unit_tests.c` per-row override
+  and legacy fallback checks, full `go test .`, host-unit 4315/0.
 ## Top-bar Options gear icon (2026-12-31)
 
 - Owner request: put a little gear icon in the top bar that opens options.

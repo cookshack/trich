@@ -15593,6 +15593,26 @@ typedef struct {
   int has_model;
 } HostCodeMetaLayout;
 
+/* Resolve the historical agent label shown on a Code user-meta row. The
+ * per-message row value wins over the live session agent; legacy rows/entries
+ * without a stored value keep the old entry-agent fallback (else "build"). */
+int host_code_meta_agent_text(const ServiceViewEntry *ae,
+                              const ServiceRow *row, char *out, size_t cap) {
+  const char *agent = NULL;
+
+  if (!out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  if (row && row->agent && row->agent[0])
+    agent = row->agent;
+  else if (ae && ae->agent && ae->agent[0])
+    agent = ae->agent;
+  if (!agent)
+    return 0;
+  snprintf(out, cap, "%s", agent);
+  return 1;
+}
+
 static void host_code_meta_layout(const Host *h, const ServiceViewEntry *ae,
                                   const ServiceRow *row, const char *kind,
                                   int text_x0, int text_x1, int x0, int x1,
@@ -15607,11 +15627,12 @@ static void host_code_meta_layout(const Host *h, const ServiceViewEntry *ae,
   l->scale = host_code_meta_font_scale();
   host_code_format_ts(row ? row->time : 0, 0, l->tbuf, sizeof(l->tbuf));
   if (l->is_user) {
-    const char *agent = ae && ae->agent && ae->agent[0]
-                            ? ae->agent : "build";
+    char agent[128];
     char prefix[256];
     int tw, right, pcols;
 
+    if (!host_code_meta_agent_text(ae, row, agent, sizeof(agent)))
+      snprintf(agent, sizeof(agent), "%s", "build");
     if (l->pending)
       snprintf(prefix, sizeof(prefix), HOST_CODE_PENDING_GLYPH " "
                HOST_CODE_AGENT_GLYPH "%s  ", agent);
@@ -15638,7 +15659,17 @@ static void host_code_meta_layout(const Host *h, const ServiceViewEntry *ae,
     l->date_x0 = l->line_x;
     l->date_x1 = l->line_x + (double)tw * h->cell_w * l->scale;
     if (!l->is_reason) {
-      host_code_model_text(ae, l->model, sizeof(l->model));
+      if (row && row->model && row->model[0]) {
+        const char *variant = row->variant && row->variant[0] &&
+                              strcmp(row->variant, "default") != 0
+                                  ? row->variant : "";
+        if (variant[0])
+          snprintf(l->model, sizeof(l->model), "%s:%s", row->model, variant);
+        else
+          snprintf(l->model, sizeof(l->model), "%s", row->model);
+      } else {
+        host_code_model_text(ae, l->model, sizeof(l->model));
+      }
       if (l->model[0]) {
         l->model_x = l->date_x1 + 2.0 * h->cell_w;
         l->has_model = 1;

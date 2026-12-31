@@ -567,7 +567,14 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 		if externalPartHasMeta(ext, p) {
 			addLine("part:"+p.ID+":meta", externalMetaKind(p.Type), "", nil)
 			if len(rows) > 0 {
-				rows[len(rows)-1].Time = p.Time
+				mr := &rows[len(rows)-1]
+				mr.Time = p.Time
+				if p.Type == "user" {
+					mr.Agent = p.Agent
+				} else if p.Type == "text" {
+					mr.Model = p.Model
+					mr.Variant = p.Variant
+				}
 			}
 		} else if len(rows) > 0 {
 			rows[0].Time = p.Time

@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2026-12-31 (Options modeline gear icon + overview indicator leftmost; Top-bar Options gear icon; Top sampler metadata cache + subscriber-aware backoff; Editing hot-path micro pass; Wheel notches scroll three lines; Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+Updated: 2026-12-31 (Code transcript meta rows keep per-message agent/model; Options modeline gear icon + overview indicator leftmost; Top-bar Options gear icon; Top sampler metadata cache + subscriber-aware backoff; Editing hot-path micro pass; Wheel notches scroll three lines; Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
 
 ## Options modeline gear icon + overview indicator leftmost (2026-12-31)
 
@@ -16,6 +16,16 @@ Coverage: `102-clean-ui.sh`, `062-m6-session-attention.sh`
 `223`/`095`/`188`/`273`/`259` PASS; `host-unit-tests` 4310/0 PASS (Options
 modeline metadata + gear pixels equal top-bar gear). Details in
 `DECISIONS.md`.
+## Code transcript meta rows keep per-message agent/model (2026-12-31)
+
+Code `user-meta` agent labels and assistant `text-meta` model labels now come
+from per-message historical metadata captured at submit/enqueue/replay rather
+than the live session agent/model, so pressing `b`/`p` or switching models
+leaves earlier message metadata unchanged. Rows carry additive
+`agent`/`model`/`variant` fields; host renderer prefers row values and keeps
+the entry fallback for legacy rows; modeline/status still show live session
+state. Coverage: `TestCodeHistoryMetaStaysPerMessage`, full `go test .`,
+host-unit 4315/0. Details in `DECISIONS.md`.
 
 ## Top-bar Options gear icon (2026-12-31)
 

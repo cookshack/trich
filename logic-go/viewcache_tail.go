@@ -63,6 +63,7 @@ func renderExternalTailRows(ext *externalViewState, partsHaveRows bool) []viewRo
 		if len(rows) > 0 {
 			rows[len(rows)-1].Time = q.Time
 			rows[len(rows)-1].Pending = true
+			rows[len(rows)-1].Agent = q.Agent
 		}
 	}
 	/* A prompt submitted while a per-buffer container session is still
@@ -85,6 +86,7 @@ func renderExternalTailRows(ext *externalViewState, partsHaveRows bool) []viewRo
 		addLine(base+":meta", "user-meta", "", nil)
 		if len(rows) > 0 {
 			rows[len(rows)-1].Pending = true
+			rows[len(rows)-1].Agent = ext.Prompt.LastAgent
 		}
 	}
 	if partsHaveRows == false && len(ext.Permissions) == 0 && len(ext.Questions) == 0 && len(ext.Prompt.Queued) == 0 {

@@ -574,6 +574,9 @@ type viewRowItem struct {
 	Status      string           `json:"status,omitempty"`
 	Time        int64            `json:"time,omitempty"`
 	Pending     bool             `json:"pending,omitempty"`
+	Agent       string           `json:"agent,omitempty"`
+	Model       string           `json:"model,omitempty"`
+	Variant     string           `json:"variant,omitempty"`
 	ToolDetails string           `json:"tool_details,omitempty"`
 	Actions     []map[string]any `json:"actions,omitempty"`
 	Hit         *viewHitRegion   `json:"hit,omitempty"`

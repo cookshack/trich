@@ -813,6 +813,13 @@ type externalPart struct {
 	Description string             `json:"description,omitempty"`
 	Metadata    any                `json:"metadata,omitempty"`
 	Time        int64              `json:"time,omitempty"`
+	// Per-message historical metadata for the Code transcript meta rows:
+	// Agent on user messages, Model/Variant on assistant messages. Runtime
+	// captures them at message creation so later session switches never
+	// rewrite earlier metadata rows.
+	Agent   string `json:"agent,omitempty"`
+	Model   string `json:"model,omitempty"`
+	Variant string `json:"variant,omitempty"`
 
 	lineAuto     bool
 	childSession string
@@ -890,14 +897,16 @@ type externalQueuedPrompt struct {
 	InboxID string `json:"inbox_id"`
 	Text    string `json:"text"`
 	Time    int64  `json:"time,omitempty"`
+	Agent   string `json:"agent,omitempty"`
 }
 
 type externalPromptPayload struct {
-	Active  bool                   `json:"active"`
-	Last    string                 `json:"last"`
-	LastID  string                 `json:"last_id,omitempty"`
-	Queued  []externalQueuedPrompt `json:"queued"`
-	Blocked string                 `json:"blocked,omitempty"`
+	Active    bool                   `json:"active"`
+	Last      string                 `json:"last"`
+	LastID    string                 `json:"last_id,omitempty"`
+	LastAgent string                 `json:"last_agent,omitempty"`
+	Queued    []externalQueuedPrompt `json:"queued"`
+	Blocked   string                 `json:"blocked,omitempty"`
 }
 
 type externalViewState struct {
@@ -952,6 +961,7 @@ type externalViewState struct {
 	toolFragments   map[string]string
 	heldPrompts     map[string]string
 	heldPromptAt    map[string]int64
+	heldPromptAgent map[string]string
 	toolDetailState map[string]int8
 	noteDetailState map[string]int8
 
@@ -1029,6 +1039,7 @@ func newExternalViewState(viewID, sessionID, parentID, lane, laneKind, title, ag
 		toolFragments:   make(map[string]string),
 		heldPrompts:     make(map[string]string),
 		heldPromptAt:    make(map[string]int64),
+		heldPromptAgent: make(map[string]string),
 	}
 }
 
@@ -1354,7 +1365,7 @@ func (e *externalViewState) hasLanePrompt(text string) bool {
 // ensureLanePrompt draws the task prompt a subagent tool passed in its input
 // as the child lane's first user message, like Bred's child transcript. If the
 // child already has a user prompt (from inbox delivery or history) keep it.
-func (e *externalViewState) ensureLanePrompt(text string, created int64) bool {
+func (e *externalViewState) ensureLanePrompt(text string, created int64, agent string) bool {
 	if e == nil || strings.TrimSpace(text) == "" {
 		return false
 	}
@@ -1362,6 +1373,9 @@ func (e *externalViewState) ensureLanePrompt(text string, created int64) bool {
 		if p != nil && p.Type == "user" && strings.TrimSpace(p.Text) != "" {
 			if p.lanePrompt && p.Text != text {
 				p.Text = text
+				if p.Agent == "" && agent != "" {
+					p.Agent = SanitizeCatalogText(agent, MaxOpenCodeCatalogID)
+				}
 				e.touchPart(p)
 				return true
 			}
@@ -1372,6 +1386,9 @@ func (e *externalViewState) ensureLanePrompt(text string, created int64) bool {
 	p := e.upsertPart(id, "user", created)
 	p.Type = "user"
 	p.Text = text
+	if agent != "" {
+		p.Agent = SanitizeCatalogText(agent, MaxOpenCodeCatalogID)
+	}
 	p.lanePrompt = true
 	e.touchPart(p)
 	return true
@@ -1584,20 +1601,25 @@ func (e *externalViewState) findPart(id string) *externalPart {
 	return e.Parts[idx]
 }
 
-func (e *externalViewState) setQueued(inboxID, text string, at int64) {
-	e.holdQueued(inboxID, text, at, true)
+func (e *externalViewState) setQueued(inboxID, text, agent string, at int64) {
+	e.holdQueued(inboxID, text, agent, at, true)
 }
 
 // holdQueued remembers an admitted prompt until session.inbox.delivered. Only
 // steers draw the pending hourglass row up front: Bred holds ordinary/queued
 // prompts silently until delivery turns them into messages, so an idle prompt
-// is never shown as a pending steer.
-func (e *externalViewState) holdQueued(inboxID, text string, at int64, pending bool) {
+// is never shown as a pending steer. agent is the session agent at prompt
+// submission time and stays attached to the message's meta row even after a
+// later session agent switch.
+func (e *externalViewState) holdQueued(inboxID, text, agent string, at int64, pending bool) {
 	if e.heldPrompts == nil {
 		e.heldPrompts = make(map[string]string)
 	}
 	if e.heldPromptAt == nil {
 		e.heldPromptAt = make(map[string]int64)
+	}
+	if e.heldPromptAgent == nil {
+		e.heldPromptAgent = make(map[string]string)
 	}
 	if inboxID == "" {
 		return
@@ -1605,13 +1627,15 @@ func (e *externalViewState) holdQueued(inboxID, text string, at int64, pending b
 	if at == 0 {
 		at = time.Now().UnixMilli()
 	}
+	agent = SanitizeCatalogText(agent, MaxOpenCodeCatalogID)
 	if _, exists := e.heldPrompts[inboxID]; !exists {
 		if pending {
 			e.Prompt.Queued = append(e.Prompt.Queued, externalQueuedPrompt{
-				InboxID: inboxID, Text: text, Time: at,
+				InboxID: inboxID, Text: text, Time: at, Agent: agent,
 			})
 		}
 		e.heldPromptAt[inboxID] = at
+		e.heldPromptAgent[inboxID] = agent
 	} else {
 		if pending {
 			for i := range e.Prompt.Queued {
@@ -1620,35 +1644,48 @@ func (e *externalViewState) holdQueued(inboxID, text string, at int64, pending b
 					if e.Prompt.Queued[i].Time == 0 {
 						e.Prompt.Queued[i].Time = at
 					}
+					if e.Prompt.Queued[i].Agent == "" {
+						e.Prompt.Queued[i].Agent = agent
+					}
 				}
 			}
 		}
 		if e.heldPromptAt[inboxID] == 0 {
 			e.heldPromptAt[inboxID] = at
 		}
+		if e.heldPromptAgent[inboxID] == "" {
+			e.heldPromptAgent[inboxID] = agent
+		}
 	}
 	e.heldPrompts[inboxID] = text
 }
 
-func (e *externalViewState) takeQueued(inboxID string) (string, int64, bool) {
+func (e *externalViewState) takeQueued(inboxID string) (string, int64, string, bool) {
 	if e.heldPrompts == nil {
-		return "", 0, false
+		return "", 0, "", false
 	}
 	text, ok := e.heldPrompts[inboxID]
 	if !ok {
-		return "", 0, false
+		return "", 0, "", false
 	}
 	at := e.heldPromptAt[inboxID]
-	if at == 0 {
+	agent := e.heldPromptAgent[inboxID]
+	if at == 0 || agent == "" {
 		for _, q := range e.Prompt.Queued {
 			if q.InboxID == inboxID {
-				at = q.Time
+				if at == 0 {
+					at = q.Time
+				}
+				if agent == "" {
+					agent = q.Agent
+				}
 				break
 			}
 		}
 	}
 	delete(e.heldPrompts, inboxID)
 	delete(e.heldPromptAt, inboxID)
+	delete(e.heldPromptAgent, inboxID)
 	keep := e.Prompt.Queued[:0]
 	for _, q := range e.Prompt.Queued {
 		if q.InboxID != inboxID {
@@ -1656,11 +1693,30 @@ func (e *externalViewState) takeQueued(inboxID string) (string, int64, bool) {
 		}
 	}
 	e.Prompt.Queued = keep
-	return text, at, true
+	return text, at, agent, true
 }
 
-func (e *externalViewState) applyPromptQueue(inboxID, text string) {
-	e.setQueued(inboxID, text, 0)
+func (e *externalViewState) applyPromptQueue(inboxID, text, agent string) {
+	e.setQueued(inboxID, text, agent, 0)
+}
+
+// externalStampPartMeta captures the session's current agent/model/variant on
+// a transcript part the first time that metadata is available. Existing values
+// are never overwritten, so a later session agent/model switch cannot rewrite
+// older message metadata rows.
+func externalStampPartMeta(ext *externalViewState, p *externalPart) {
+	if ext == nil || p == nil {
+		return
+	}
+	if p.Agent == "" && ext.Agent != "" {
+		p.Agent = SanitizeCatalogText(ext.Agent, MaxOpenCodeCatalogID)
+	}
+	if p.Model == "" && ext.Model != "" {
+		p.Model = ext.Model
+	}
+	if p.Variant == "" && ext.Variant != "" {
+		p.Variant = ext.Variant
+	}
 }
 
 /* ------------------------------------------------------------------------- */
@@ -2330,6 +2386,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		if part.Text == "" {
 			part.Text = ""
 		}
+		externalStampPartMeta(rec.External, part)
 		externalPartSetMessageID(part, data)
 		rec.External.touchPart(part)
 		changed = true
@@ -2340,6 +2397,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		id := fmt.Sprintf("%s:text:%d", mid, ord)
 		part := rec.External.upsertPart(id, "text", ev.Created)
 		part.Type = "text"
+		externalStampPartMeta(rec.External, part)
 		rec.External.appendPartText(part, GetStr(data, "delta"))
 		externalPartSetMessageID(part, data)
 		changed = true
@@ -2351,6 +2409,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		part := rec.External.upsertPart(id, "text", ev.Created)
 		part.Type = "text"
 		part.Text = GetStr(data, "text")
+		externalStampPartMeta(rec.External, part)
 		externalPartSetMessageID(part, data)
 		rec.External.touchPart(part)
 		changed = true
@@ -2361,6 +2420,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		id := fmt.Sprintf("%s:reason:%d", mid, ord)
 		part := rec.External.upsertPart(id, "reasoning", ev.Created)
 		part.Type = "reasoning"
+		externalStampPartMeta(rec.External, part)
 		externalPartSetMessageID(part, data)
 		rec.External.touchPart(part)
 		changed = true
@@ -2371,6 +2431,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		id := fmt.Sprintf("%s:reason:%d", mid, ord)
 		part := rec.External.upsertPart(id, "reasoning", ev.Created)
 		part.Type = "reasoning"
+		externalStampPartMeta(rec.External, part)
 		externalPartSetMessageID(part, data)
 		rec.External.appendPartText(part, GetStr(data, "delta"))
 		changed = true
@@ -2381,6 +2442,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		id := fmt.Sprintf("%s:reason:%d", mid, ord)
 		part := rec.External.upsertPart(id, "reasoning", ev.Created)
 		part.Type = "reasoning"
+		externalStampPartMeta(rec.External, part)
 		externalPartSetMessageID(part, data)
 		part.Text = GetStr(data, "text")
 		rec.External.touchPart(part)
@@ -2490,8 +2552,9 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 				if prompt := GetStr(in, "prompt"); prompt != "" {
 					if cex.Prompt.Last == "" {
 						cex.Prompt.Last = prompt
+						cex.Prompt.LastAgent = cex.Agent
 					}
-					if cex.ensureLanePrompt(prompt, ev.Created) {
+					if cex.ensureLanePrompt(prompt, ev.Created, cex.Agent) {
 						changed = true
 					}
 				}
@@ -2582,12 +2645,22 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 			if inboxID == "" {
 				inboxID = GetStr(data, "inboxId")
 			}
+			agent := GetStr(data, "agent")
+			if agent == "" {
+				agent = GetStr(item, "agent")
+			}
+			if agent == "" {
+				agent = GetStr(payload, "agent")
+			}
+			if agent == "" {
+				agent = rec.External.Agent
+			}
 			delivery := GetStr(item, "delivery")
 			if delivery == "" {
 				delivery = "steer"
 			}
 			if inboxID != "" && text != "" && rec.External.heldPrompts[inboxID] == "" {
-				rec.External.holdQueued(inboxID, text, ev.Created,
+				rec.External.holdQueued(inboxID, text, agent, ev.Created,
 					delivery == "steer")
 				changed = true
 			}
@@ -2598,7 +2671,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		if inboxID == "" {
 			inboxID = GetStr(data, "inboxId")
 		}
-		if text, at, ok := rec.External.takeQueued(inboxID); ok {
+		if text, at, agent, ok := rec.External.takeQueued(inboxID); ok {
 			created := ev.Created
 			if at != 0 {
 				created = at
@@ -2606,15 +2679,20 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 			if rec.External.hasLanePrompt(text) {
 				rec.External.Prompt.Last = text
 				rec.External.Prompt.LastID = inboxID
+				rec.External.Prompt.LastAgent = agent
 				changed = true
 			} else {
 				part := rec.External.upsertPart(inboxID, "user", created)
 				part.Type = "user"
 				part.Text = text
+				if agent != "" {
+					part.Agent = SanitizeCatalogText(agent, MaxOpenCodeCatalogID)
+				}
 				part.messageID = inboxID
 				rec.External.touchPart(part)
 				rec.External.Prompt.Last = text
 				rec.External.Prompt.LastID = inboxID
+				rec.External.Prompt.LastAgent = agent
 				changed = true
 			}
 		}
@@ -2624,7 +2702,7 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		if inboxID == "" {
 			inboxID = GetStr(data, "inboxId")
 		}
-		if _, _, ok := rec.External.takeQueued(inboxID); ok {
+		if _, _, _, ok := rec.External.takeQueued(inboxID); ok {
 			changed = true
 		}
 	case "permission.asked":

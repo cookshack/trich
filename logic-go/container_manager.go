@@ -192,6 +192,7 @@ type containerBuffer struct {
 type containerPendingPrompt struct {
 	Text     string
 	Delivery string
+	Agent    string
 }
 
 type containerEvent struct {
@@ -1123,7 +1124,12 @@ func (s *contextService) sendContainerPendingPrompts(e *containerBuffer, sid str
 			}
 			appliedPrompt = true
 			if rec != nil && rec.External != nil {
-				applyExternalPromptStarted(rec.External, pending.Delivery, pending.Text, res.SubmissionID)
+				agent := pending.Agent
+				if agent == "" {
+					agent = rec.External.Agent
+				}
+				applyExternalPromptStarted(rec.External, pending.Delivery,
+					pending.Text, res.SubmissionID, agent)
 				rec.External.clearRetry()
 			}
 		}

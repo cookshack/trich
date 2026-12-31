@@ -292,6 +292,9 @@ typedef struct {
   char *text;
   int64_t time;
   int pending;
+  char *agent;
+  char *model;
+  char *variant;
   char *tool_details;
   char *code_lang;
   char *code_label;

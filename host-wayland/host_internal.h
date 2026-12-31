@@ -4160,6 +4160,8 @@ int host_code_model_span(const Host *h, const ServiceViewEntry *ae,
                          const ServiceRow *row, const char *kind,
                          int text_x0, int text_x1, int x0, int x1, int s,
                          double *out_x0, double *out_x1);
+int host_code_meta_agent_text(const ServiceViewEntry *ae,
+                              const ServiceRow *row, char *out, size_t cap);
 void host_draw_hover_tooltip(Host *h, ShmBuffer *b);
 uint64_t host_hover_tooltip_scene_hash(uint64_t ph,
                                        const HostHoverTooltipGeom *g);

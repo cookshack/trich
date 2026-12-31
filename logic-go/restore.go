@@ -3401,6 +3401,9 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 				for _, q := range ext.Prompt.Queued {
 					if q.InboxID != "" {
 						ext.heldPrompts[q.InboxID] = q.Text
+						if q.Agent != "" {
+							ext.heldPromptAgent[q.InboxID] = q.Agent
+						}
 					}
 				}
 			}
@@ -5149,6 +5152,7 @@ func (s *contextService) markReattachError(rec *serviceViewRec, msg string) bool
 		ext.Prompt.Queued = []externalQueuedPrompt{}
 		ext.heldPrompts = make(map[string]string)
 		ext.heldPromptAt = make(map[string]int64)
+		ext.heldPromptAgent = make(map[string]string)
 		changed = true
 	}
 	ext.refreshDerived()

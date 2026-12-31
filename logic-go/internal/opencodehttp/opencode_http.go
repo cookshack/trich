@@ -1029,12 +1029,20 @@ func (a *httpOpenCodeAdapter) collectHistoryEvents(sid string) ([]ocmodel.OpenCo
 			if text == "" {
 				text = ocmodel.GetStr(payload, "text")
 			}
+			msgHistAgent := histAgent
+			if msgAgent != "" {
+				msgHistAgent = msgAgent
+			}
 			if text != "" {
+				enqData := map[string]any{
+					"sessionID": msid, "inboxID": mid,
+					"item": map[string]any{"type": "user", "payload": map[string]any{"text": text}},
+				}
+				if msgHistAgent != "" {
+					enqData["agent"] = msgHistAgent
+				}
 				events = append(events,
-					ocmodel.OpenCodeEvent{Type: "session.inbox.enqueued", Created: created, Data: map[string]any{
-						"sessionID": msid, "inboxID": mid,
-						"item": map[string]any{"type": "user", "payload": map[string]any{"text": text}},
-					}},
+					ocmodel.OpenCodeEvent{Type: "session.inbox.enqueued", Created: created, Data: enqData},
 					ocmodel.OpenCodeEvent{Type: "session.inbox.delivered", Created: created, Data: map[string]any{
 						"sessionID": msid, "inboxID": mid,
 					}})

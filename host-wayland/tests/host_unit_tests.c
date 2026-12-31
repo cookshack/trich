@@ -4245,6 +4245,7 @@ static void test_code_meta_model_span(void) {
   ServiceRow r;
   double x0 = 0.0, x1 = 0.0;
   double clipped_x0 = 0.0, clipped_x1 = 0.0;
+  char agent[128];
 
   memset(&h, 0, sizeof(h));
   memset(&e, 0, sizeof(e));
@@ -4264,6 +4265,33 @@ static void test_code_meta_model_span(void) {
             1, "Code metadata model span exists");
   CHECK(x1 - x0 > 160.0 && x1 - x0 < 165.0,
         "Code metadata model span is 0.9x full model+variant width");
+  r.model = "gpt-5";
+  r.variant = "low";
+  CHECK_INT(host_code_model_span(&h, &e, &r, r.kind, 80, 500, 80, 500, 1,
+                                 &x0, &x1),
+            1, "per-message model span exists");
+  CHECK(x1 - x0 > 70.0 && x1 - x0 < 75.0,
+        "per-message model row overrides live session model label");
+  r.model = NULL;
+  r.variant = NULL;
+  CHECK_INT(host_code_model_span(&h, &e, &r, r.kind, 80, 500, 80, 500, 1,
+                                 &x0, &x1),
+            1, "fallback model span exists");
+  e.agent = "planner";
+  r.agent = "build";
+  CHECK_INT(host_code_meta_agent_text(&e, &r, agent, sizeof(agent)), 1,
+            "per-message user-meta agent exists");
+  CHECK(strcmp(agent, "build") == 0,
+        "per-message user-meta agent overrides live session agent");
+  r.agent = NULL;
+  CHECK_INT(host_code_meta_agent_text(&e, &r, agent, sizeof(agent)), 1,
+            "legacy user-meta agent fallback exists");
+  CHECK(strcmp(agent, "planner") == 0,
+        "legacy user-meta agent falls back to session agent");
+  e.agent = NULL;
+  r.agent = NULL;
+  CHECK_INT(host_code_meta_agent_text(&e, &r, agent, sizeof(agent)), 0,
+            "missing agents use legacy build fallback");
   CHECK_INT(host_code_model_span(&h, &e, &r, r.kind, 80,
                                  (int)(x0 + 50.0), 80, 500, 1,
                                  &clipped_x0, &clipped_x1),
