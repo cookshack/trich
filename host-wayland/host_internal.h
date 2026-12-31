@@ -3286,9 +3286,10 @@ typedef struct {
 } HostModelineGeom;
 
 /* Bred-style bottom hover tooltip (`[data-hover]` overlay). Anchored to the
- * window bottom-left, but flips to the bottom-right when the pointer is near
- * the bottom-left tooltip rect so it does not obscure the bottom-left
- * modeline/status area (fill background, text border and padding). Shown
+ * window bottom-left, but flips to the bottom-right of the hovered frame/
+ * pane when the pointer is near the bottom-left tooltip rect so it does not
+ * obscure the bottom-left modeline/status area (fill background, text border
+ * and padding). Shown
  * while the pointer hovers a hoverable element (Code meta dates, clickable
  * command targets) instead of changing text inline. Geometry is in physical
  * pixels and shared by drawing, scene hashing/partial redraw and logs. */
@@ -4073,7 +4074,7 @@ int host_code_meta_font_px(const Host *h);
 int host_hover_tooltip_layout(const char *kind, const char *text,
                               int font_px, int line_h, double cell_w,
                               int scale, int width, int height,
-                              int anchor_right, HostHoverTooltipGeom *g);
+                              int right_edge, HostHoverTooltipGeom *g);
 int host_hover_tooltip_geom(const Host *h, int width, int height,
                             HostHoverTooltipGeom *g);
 int host_hover_command_text(const Host *h, char *text, size_t text_cap,

@@ -4125,7 +4125,7 @@ static void test_hover_tooltip_layout_and_meta_font(void) {
   CHECK_INT(g.x1, 100, "narrow tooltip clamped to window width");
   CHECK_INT(g.text_w, 90, "narrow tooltip text width clipped");
   CHECK_INT(host_hover_tooltip_layout("date", "2026-12-26 09:12:34",
-                                      16, 19, 9.0, 1, 800, 400, 1, &g),
+                                      16, 19, 9.0, 1, 800, 400, 800, &g),
             1, "right-anchored tooltip layout succeeds");
   CHECK_INT(g.x0, 611, "right-anchored tooltip flush right x0");
   CHECK_INT(g.x1, 800, "right-anchored tooltip flush right x1");
@@ -4133,16 +4133,28 @@ static void test_hover_tooltip_layout_and_meta_font(void) {
   CHECK_INT(g.text_x, 620, "right-anchored tooltip text x");
   CHECK_INT(g.text_w, 171, "right-anchored tooltip text width");
   CHECK_INT(host_hover_tooltip_layout("date", "2026-12-26 09:12:34",
-                                      32, 38, 18.0, 2, 800, 400, 1, &g),
+                                      16, 19, 9.0, 1, 800, 400, 395, &g),
+            1, "frame-right tooltip layout succeeds");
+  CHECK_INT(g.x0, 206, "frame-right tooltip flush to frame right x0");
+  CHECK_INT(g.x1, 395, "frame-right tooltip frame right x1");
+  CHECK_INT(g.text_x, 215, "frame-right tooltip text x");
+  CHECK_INT(host_hover_tooltip_layout("date", "2026-12-26 09:12:34",
+                                      32, 38, 18.0, 2, 800, 400, 800, &g),
             1, "right-anchored tooltip layout scale2 succeeds");
   CHECK_INT(g.x0, 422, "right-anchored tooltip scale2 x0");
   CHECK_INT(g.x1, 800, "right-anchored tooltip scale2 x1");
   CHECK_INT(g.text_x, 440, "right-anchored tooltip scale2 text x");
   CHECK_INT(host_hover_tooltip_layout("date", "2026-12-26 09:12:34",
-                                      16, 19, 9.0, 1, 100, 400, 1, &g),
+                                      16, 19, 9.0, 1, 100, 400, 100, &g),
             1, "narrow right-anchored tooltip layout succeeds");
   CHECK_INT(g.x0, 0, "narrow right tooltip clamped to window left");
   CHECK_INT(g.x1, 100, "narrow right tooltip clamped to window right");
+  CHECK_INT(host_hover_tooltip_layout("date", "2026-12-26 09:12:34",
+                                      16, 19, 9.0, 1, 800, 400, 80, &g),
+            1, "frame narrower than tooltip layout succeeds");
+  CHECK_INT(g.x0, 0, "narrow frame tooltip clamped left");
+  CHECK_INT(g.x1, 80, "narrow frame tooltip kept at frame right");
+  CHECK_INT(g.text_w, 70, "narrow frame tooltip text clipped");
   CHECK_INT(host_hover_tooltip_layout("date", "", 16, 19, 9.0, 1,
                                       800, 400, 0, &g),
             0, "empty tooltip text rejected");

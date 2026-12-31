@@ -23,15 +23,17 @@ cmdline payload, redaction, sort/filter and `comm` mode are unchanged.
 Coverage: host unit `test_processes_home_command` (4276/0), top `131`/`158`/
 `225` PASS; details in `DECISIONS.md`.
 
-## Hover tooltip flips right near the bottom-left (2026-12-31)
+## Hover tooltip flips right of the frame near the bottom-left (2026-12-31)
 
 The Code/hover-tooltip overlay stays bottom-left by default (Bred parity) but
-flips the same bottom-anchored box flush right when the pointer is within
-16 logical px of the bottom-left candidate rect, keeping bottom-left
-modeline/status/under-bar content readable and clickable. Moving away along
+flips the same bottom-anchored box flush to the right edge of the hovered
+frame/pane when the pointer is within 16 logical px of the bottom-left
+candidate rect, keeping bottom-left modeline/status/under-bar content readable
+and clickable without spilling past the pane into another frame (top-bar/
+status controls outside panes fall back to the window edge). Moving away along
 the same target flips back; side flips log fresh geometry and redraw.
-Coverage: host unit tests, `203-code-tooltip-meta.sh` 203d PASS, existing
-`203`/`259` PASS; details in `DECISIONS.md`.
+Coverage: host unit tests, `203-code-tooltip-meta.sh` 203d (pane right edge 395
+vs window 400) PASS, existing `203`/`259` PASS; details in `DECISIONS.md`.
 
 ## Code streaming / snapshot / Markdown / toggle speed pass (2026-12-31)
 

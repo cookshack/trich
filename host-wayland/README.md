@@ -2166,12 +2166,15 @@ y=... w=... h=... text_x=... text_y=... text_w=... text_h=... border=...
 pad=... font_px=... scale=... source=hover`; tooltip visibility/text/geometry
 is included in scene row hashes (a side flip logs a fresh geometry line because
 the change check also compares `x0`/`x1`). The overlay is bottom-left anchored
-like Bred, but flips the same bottom-anchored box flush to the right edge when
-the pointer is within 16 logical px of the bottom-left candidate rect (inside
-its x/y bounds expanded by that margin), so hovering bottom-left controls or
-under-bar labels leaves the bottom-left area uncovered; moving away along the
-same target flips it back, and pointer motion while the same tooltip stays
-visible requests a redraw when the rect changes. The same overlay is also the
+like Bred, but flips the same bottom-anchored box flush to the right edge of
+the hovered frame/pane (the service pane containing the pointer, computed
+from the same cell-grid rect as drawing; top-bar/status controls outside any
+pane fall back to the window edge) when the pointer is within 16 logical px of
+the bottom-left candidate rect (inside its x/y bounds expanded by that
+margin), so hovering bottom-left controls or under-bar labels leaves the
+bottom-left area uncovered without spilling past the pane into another frame;
+moving away along the same target flips it back, and pointer motion while the
+same tooltip stays visible requests a redraw when the rect changes. The same overlay is also the
 Bred-style hover command hint over any host-hittable clickable command target
 (`kind=command`): canonical names (`open link`, `close buffer`, `open externally`,
 `mark`, `chmod`, `toggle option`, `set code model`, ...) with display arguments

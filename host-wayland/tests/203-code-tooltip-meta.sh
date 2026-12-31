@@ -813,10 +813,13 @@ if (Buffer.compare(base.data, cleared.data) !== 0)
 console.log('  visual selection survives view updates (drag/release/copy/PPM) PASS')
 NODE
 
-# 203d. Tooltip shifts to the right side when the pointer is near the
-# bottom-left overlay rect, keeping the bottom-left Code under-bar readable;
-# moving along the same clickable model label away from the left edge returns
-# it to bottom-left, leaving restores baseline, partial/full parity holds.
+# 203d. Tooltip shifts to the right side of the hovered frame/pane (not the
+# whole window) when the pointer is near the bottom-left overlay rect, keeping
+# the bottom-left Code under-bar readable; moving along the same clickable
+# model label away from the left edge returns it to bottom-left, leaving
+# restores baseline, partial/full parity holds. The single 41-col pane ends at
+# cell-grid x=395 (window width is 400), so the right-anchored tooltip must
+# end at 395 rather than the window edge.
 # Height 240 puts the Code under-bar status row at the bottom so hovering its
 # centered model label near the left edge is within the bottom-left tooltip
 # margin (height 400 leaves the short transcript's under-bar mid-window).
@@ -882,7 +885,8 @@ const steps = [
 ]
 fs.writeFileSync(process.argv[3], steps.join('\n') + '\n')
 fs.writeFileSync(process.argv[4], steps.slice(0, 3).join('\n') + '\n')
-fs.writeFileSync(process.argv[5], JSON.stringify({ cell, statusModelX0S, statusModelX1S, nearX, farX }) + '\n')
+const frameRight = margin + Math.round((px + pcols) * cell)
+fs.writeFileSync(process.argv[5], JSON.stringify({ cell, statusModelX0S, statusModelX1S, nearX, farX, frameRight }) + '\n')
 NODE
 run_c203_host side "$C203_SIDE/normal.ppm" "$C203_SIDE/steps" \
   "$C203_SIDE/script.txt" --width 400 --height 240 --verify-frame-parity
@@ -940,8 +944,10 @@ const rightTip = one(step(3).tooltips,
 const rm = rightTip.match(/ x=(\d+) y=(\d+) w=(\d+) h=(\d+) text_x=(\d+) text_y=(\d+) text_w=(\d+) text_h=(\d+) /)
 if (!rm) fail('right tooltip geometry unparsable: ' + rightTip)
 const rx = Number(rm[1]), ry = Number(rm[2]), rw = Number(rm[3]), rh = Number(rm[4])
-if (rx + rw !== 400 || ry + rh !== 240 || rx === 0)
-  fail('near-bottom-left tooltip not right-anchored: ' + rightTip)
+if (rx + rw !== geom.frameRight || ry + rh !== 240 || rx === 0 ||
+    geom.frameRight >= 400)
+  fail('near-bottom-left tooltip not anchored to the frame right edge: ' +
+       rightTip + ' frameRight=' + geom.frameRight)
 if (Number(rm[5]) !== rx + 9 || Number(rm[7]) !== rw - 18)
   fail('right-anchored tooltip text padding mismatch: ' + rightTip)
 const leftTip = one(step(4).tooltips,

@@ -36,32 +36,40 @@ remain untouched.
   (leading, embedded args, path lists, prefix boundary, non-leading path, exact
   home); top `131`/`158`/`225` PASS.
 
-## Hover tooltip flips right near the bottom-left (2026-12-31)
+## Hover tooltip flips right of the frame near the bottom-left (2026-12-31)
 
 Owner asked to move the bottom-left hover tooltip to the right side when the
 mouse is near, so the bottom-left modeline/status/under-bar area stays readable
-and clickable. `host_hover_tooltip_layout()` now takes an explicit
-`anchor_right` flag: the normal Bred bottom-left box (flush left, bottom
-anchored, same fill/1px text border/8px logical padding) is kept as the
-default, while the right-anchored box sets `x0 = width - box_w` (clamped at 0
-for narrow windows), `x1 = width`, keeping y, clipping, and right-relative
-text geometry identical. `host_hover_tooltip_geom()` computes the bottom-left
-candidate first and flips to right anchoring when the pointer (scaled to
-physical px) lies inside that candidate rect expanded by 16 logical px in x/y;
-the predicate uses only the left candidate so there is no oscillation, and
-moving away along the same target flips back. The hover redraw snapshot now
-compares the tooltip rect (`x0/y0/x1/y1`) in addition to kind/text so a side
-flip with the same tooltip redraws; `host_log_hover_tooltip()` also compares
-`x0/x1` and emits a fresh `info host_tooltip ...` geometry line on a flip (no
-log schema/field changes). Window UI only; no service/protocol/contract
-changes.
-- Coverage: host unit tests (`host_hover_tooltip_layout` right-anchor, scale2,
-  narrow clamp), `tests/203-code-tooltip-meta.sh` 203d (width 400 height 240
-  Code under-bar status model: near-left rect is right-anchored with pixel
-  diffs confined to the right box and bottom-left pixels unchanged, moving
-  along the same `set code model` label returns to left, re-near flips right
-  with a logged geometry line, pointer-leave restores baseline, partial/full
-  redraw parity), `tests/203-code-tooltip-meta.sh` existing checks and
+and clickable, then clarified it should land at the right of the frame/pane
+rather than the right of the whole window. `host_hover_tooltip_layout()` takes
+an explicit `right_edge` coordinate (0 keeps the normal Bred bottom-left box,
+flush left and bottom anchored with the same fill/1px text border/8px logical
+padding); a positive `right_edge` anchors the same box with `x1 = right_edge`
+(clamped to window width) and `x0 = max(0, right_edge - box_w)`, clipping text
+if the frame is narrower than the tooltip while keeping its right edge flush
+to the frame. `host_hover_tooltip_geom()` computes the bottom-left candidate
+first and flips to right anchoring when the pointer (scaled to physical px)
+lies inside that candidate rect expanded by 16 logical px in x/y; the
+predicate uses only the left candidate so there is no oscillation, and moving
+away along the same target flips back. The right edge comes from
+`host_hover_tooltip_frame_right()`: the service pane whose cell-grid rect
+(identical to rendering: `margin + p->x/p->x+p->cols` cell geometry, clipped
+to content/status) contains the pointer, capped at window width; top-bar/status
+controls outside any pane fall back to the window edge. The hover redraw
+snapshot compares the tooltip rect (`x0/y0/x1/y1`) in addition to kind/text so
+a side flip with the same tooltip redraws; `host_log_hover_tooltip()` also
+compares `x0/x1` and emits a fresh `info host_tooltip ...` geometry line on a
+flip (no log schema/field changes). Window UI only; no service/protocol/
+contract changes.
+- Coverage: host unit tests (`host_hover_tooltip_layout` right-edge, frame
+  right 395 in an 800 window, scale2, narrow window/frame clamps),
+  `tests/203-code-tooltip-meta.sh` 203d (width 400 height 240 Code under-bar
+  status model: the 41-col pane ends at x=395 so the right-anchored tooltip
+  ends at 395, not window x=400; pixel diffs confined to the right box and
+  bottom-left pixels unchanged, moving along the same `set code model` label
+  returns to left, re-near flips right with a logged geometry line,
+  pointer-leave restores baseline, partial/full redraw parity),
+  `tests/203-code-tooltip-meta.sh` existing checks and
   `tests/259-hover-command.sh` still PASS.
 
 ## Pane switching remembers each view's place (2026-12-31)

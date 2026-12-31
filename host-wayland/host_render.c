@@ -15691,12 +15691,13 @@ static void host_code_draw_meta_row(Host *h, ShmBuffer *b,
 
 /* Pure Bred-style hover tooltip layout shared by drawing, geometry logs and
  * unit checks. Coordinates are physical pixels. Default anchors to the window
- * bottom-left; anchor_right moves the same bottom-anchored box to the right
- * edge so the pointer/hovered bottom-left UI stays unobscured. */
+ * bottom-left; a positive right_edge anchors the same bottom-anchored box
+ * flush to that edge (the hovered frame/pane right edge) so the bottom-left UI
+ * stays unobscured without spilling past the frame into another pane. */
 int host_hover_tooltip_layout(const char *kind, const char *text,
                               int font_px, int line_h, double cell_w,
                               int scale, int width, int height,
-                              int anchor_right, HostHoverTooltipGeom *g) {
+                              int right_edge, HostHoverTooltipGeom *g) {
   int s = scale > 0 ? scale : 1;
   int border = s;
   int pad = 8 * s;
@@ -15724,9 +15725,19 @@ int host_hover_tooltip_layout(const char *kind, const char *text,
            kind && kind[0] ? kind : "tooltip");
   snprintf(g->text, sizeof(g->text), "%s", text);
   snprintf(g->log_text, sizeof(g->log_text), "%s", text);
-  g->x0 = anchor_right ? width - box_w : 0;
+  if (right_edge > 0) {
+    if (right_edge > width)
+      right_edge = width;
+    g->x0 = right_edge - box_w;
+    if (g->x0 < 0)
+      g->x0 = 0;
+    g->x1 = right_edge;
+  }
+  else {
+    g->x0 = 0;
+    g->x1 = box_w;
+  }
   g->y0 = height - box_h;
-  g->x1 = g->x0 + box_w;
   g->y1 = height;
   g->border = border;
   g->pad = pad;
@@ -15759,6 +15770,47 @@ static int host_hover_tooltip_near_left(const Host *h,
          py >= (double)g->y0 - margin && py <= (double)g->y1 + margin;
 }
 
+/* Right edge (physical px) of the service pane/frame under the pointer; falls
+ * back to the window edge for top-bar/status controls outside any pane. */
+static int host_hover_tooltip_frame_right(const Host *h, int width) {
+  const ServiceView *v;
+  int s, bx, by, i;
+
+  if (!h || !h->svc || h->line_h <= 0 || h->cell_w <= 0.0 || width < 1)
+    return width;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes <= 0)
+    return width;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(h->pointer_x * (double)s);
+  by = (int)(h->pointer_y * (double)s);
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+    int x0, y0, x1, y1;
+
+    if (p->cols <= 0 || p->rows <= 0)
+      continue;
+    x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+    y0 = h->content_top + p->y * h->line_h;
+    x1 = h->margin_px +
+         (int)llround((double)(p->x + p->cols) * h->cell_w);
+    y1 = h->content_top + (p->y + p->rows) * h->line_h;
+    if (x0 < 0)
+      x0 = 0;
+    if (x1 > width)
+      x1 = width;
+    if (y0 < h->content_top)
+      y0 = h->content_top;
+    if (y1 > h->status_top)
+      y1 = h->status_top;
+    if (x1 <= x0 || y1 <= y0)
+      continue;
+    if (bx >= x0 && bx < x1 && by >= y0 && by < y1)
+      return x1;
+  }
+  return width;
+}
+
 int host_hover_tooltip_geom(const Host *h, int width, int height,
                             HostHoverTooltipGeom *g) {
   int s, li;
@@ -15767,6 +15819,7 @@ int host_hover_tooltip_geom(const Host *h, int width, int height,
   char cmd[384];
   char log_text[96];
   int overlay_blocked;
+  int frame_right;
 
   if (g)
     memset(g, 0, sizeof(*g));
@@ -15776,6 +15829,7 @@ int host_hover_tooltip_geom(const Host *h, int width, int height,
       h->testbuf.drag_active)
     return 0;
   s = h->scale > 0 ? h->scale : 1;
+  frame_right = host_hover_tooltip_frame_right(h, width);
   overlay_blocked = h->host_prompt_active || host_context_menu_active(h) ||
                     host_special_on_active_pane(h) ||
                     host_utility_on_active_pane(h) || h->man.active ||
@@ -15789,7 +15843,7 @@ int host_hover_tooltip_geom(const Host *h, int width, int height,
       if (host_hover_tooltip_near_left(h, g, s))
         (void)host_hover_tooltip_layout(
             "date", text, h->opt.size_px > 0 ? h->opt.size_px * s : 16 * s,
-            h->line_h, h->cell_w, s, width, height, 1, g);
+            h->line_h, h->cell_w, s, width, height, frame_right, g);
       (void)li;
       return 1;
     }
@@ -15804,7 +15858,7 @@ int host_hover_tooltip_geom(const Host *h, int width, int height,
       (void)host_hover_tooltip_layout(
           "command", cmd,
           h->opt.size_px > 0 ? h->opt.size_px * s : 16 * s, h->line_h,
-          h->cell_w, s, width, height, 1, g);
+          h->cell_w, s, width, height, frame_right, g);
     snprintf(g->log_text, sizeof(g->log_text), "%s", log_text);
     return 1;
   }
