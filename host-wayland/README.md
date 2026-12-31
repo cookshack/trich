@@ -8199,8 +8199,11 @@ and `processes action:"toggle-command"` expose it. The host renders the
 width—the longest visible command (or title), bounded by the service cmdline
 cap—instead of squeezing it into the remaining pane width; overflow scrolls
 horizontally with the shared `C-x ,`/`C-x .`/`C-x {`/`C-x }`, wheel/touchpad
-axis and horizontal scrollbar path. Service payload `columns`/cells keep their
-normative order; `top.hiddenColumns` still hides columns before layout.
+axis and horizontal scrollbar path. Host display shortens HOME-prefixed path
+arguments in that command text to `~/...` (for example `--flag=~/...`,
+`PATH=~/...:/usr/bin`) while the service cmdline payload/redaction stays
+unchanged. Service payload `columns`/cells keep their normative order;
+`top.hiddenColumns` still hides columns before layout.
 Focused `/` (and the `top filter` command, key `/` in the processes-scoped
 registry/describe-key) opens the existing prompt infrastructure (kind
 `top-filter`, empty rather than prefilled with the current filter, Enter

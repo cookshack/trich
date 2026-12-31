@@ -107,7 +107,9 @@ the `comm` (`COMMAND`) column last (after `profile`/`context`/`kind`/`ref`) at
 its natural width—the widest visible command/title, bounded by the cmdline
 cap—and exposes table overflow through the existing pane horizontal scroll
 (`C-x ,`/`C-x .`/`C-x {`/`C-x }`, shift/axis and horizontal scrollbar); the
-wire `columns`/cell order stays procps columns then additive columns.
+wire `columns`/cell order stays procps columns then additive columns. Host display-only command shortening replaces HOME-prefixed path arguments
+at command/argument/path boundaries with `~/...` (``--flag=~/...``,
+``PATH=~/...:/usr/bin``); the wire cmdline payload/redaction stays unchanged.
 
 ### 1.3 Payload shape
 

@@ -244,14 +244,62 @@ static int proc_sortable_key(const char *key) {
   return 0;
 }
 
-static const char *proc_row_command(const ServiceProcesses *p,
-                                    const ServiceProcessRow *r) {
+/* Display-only home shortening for the top COMMAND column: replace HOME
+ * path prefixes at argument/path boundaries with "~" so commands read like
+ * "~/bin/tool --config=~/cfg" without mutating the service cmdline payload,
+ * sorting, filtering or redaction. */
+void host_processes_shorten_home_command(const char *raw, char *out,
+                                         size_t cap) {
+  const char *home = getenv("HOME");
+  size_t hl = 0;
+  size_t used = 0;
+  const char *p;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!raw)
+    return;
+  if (home && home[0] == '/') {
+    hl = strlen(home);
+    while (hl > 1 && home[hl - 1] == '/')
+      hl--;
+  }
+  for (p = raw; *p && used + 1 < cap;) {
+    int boundary = p == raw || p[-1] == ' ' || p[-1] == '\t' ||
+                   p[-1] == '=' || p[-1] == ':' || p[-1] == ',' ||
+                   p[-1] == ';';
+    if (hl > 0 && boundary && strncmp(p, home, hl) == 0) {
+      char next = p[hl];
+      int terminator = next == '\0' || next == '/' || next == ' ' ||
+                       next == '\t' || next == '=' || next == ':' ||
+                       next == ',' || next == ';' || next == '"' ||
+                       next == '\'' || next == ')' || next == ']';
+      if (terminator) {
+        out[used++] = '~';
+        p += hl;
+        continue;
+      }
+    }
+    out[used++] = *p++;
+  }
+  out[used] = '\0';
+}
+
+static void proc_row_command(const ServiceProcesses *p,
+                             const ServiceProcessRow *r, char *out,
+                             size_t cap) {
   const char *mode = p && p->command_mode ? p->command_mode : "full";
   const char *cmd = r && r->comm ? r->comm : "";
 
-  if (r && strcmp(mode, "comm") != 0 && r->cmdline && r->cmdline[0])
-    cmd = r->cmdline;
-  return cmd;
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (r && strcmp(mode, "comm") != 0 && r->cmdline && r->cmdline[0]) {
+    host_processes_shorten_home_command(r->cmdline, out, cap);
+    return;
+  }
+  snprintf(out, cap, "%s", cmd);
 }
 
 #define PROC_TREE_INDENT_MAX_DEPTH 32
@@ -280,7 +328,7 @@ static void proc_row_command_indented(const ServiceProcesses *p,
   for (i = 0; i < indent; i++)
     out[i] = ' ';
   out[indent] = '\0';
-  snprintf(out + indent, cap - (size_t)indent, "%s", proc_row_command(p, r));
+  proc_row_command(p, r, out + indent, cap - (size_t)indent);
 }
 
 static int proc_layout_total_cols(int ncols, const int *widths) {
@@ -358,11 +406,16 @@ static int proc_make_layout(const Host *h, const ServiceProcesses *p,
     if (comm_w < 1)
       comm_w = 1;
     for (r = 0; p && r < p->n_rows; r++) {
-      int w = proc_display_width(proc_row_command(p, &p->rows[r])) +
-              proc_row_tree_indent_cols(&p->rows[r]);
+      char cmd[512];
 
-      if (w > comm_w)
-        comm_w = w;
+      proc_row_command(p, &p->rows[r], cmd, sizeof(cmd));
+      {
+        int w = proc_display_width(cmd) +
+                proc_row_tree_indent_cols(&p->rows[r]);
+
+        if (w > comm_w)
+          comm_w = w;
+      }
     }
     widths[comm_idx] = comm_w;
   }

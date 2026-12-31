@@ -13,6 +13,16 @@ Planner remains read-only with no plan-directory write carve-out (edit denied on
 `bin/oc-ensure` image rebuild and a new `trich-code` container to pick up the
 baked plugin.
 
+## Top COMMAND column shortens HOME paths to ~ (2026-12-31)
+
+Owner asked for paths in top's `COMMAND` column to read `~/...` instead of
+`/home/<user>/...`. The host now shortens HOME-prefixed command/path arguments
+to `~` at display time (including `--flag=~/...` and `PATH=~/...:/usr/bin`),
+and sizes the column/tree-indented cells from the shortened text; the service
+cmdline payload, redaction, sort/filter and `comm` mode are unchanged.
+Coverage: host unit `test_processes_home_command` (4276/0), top `131`/`158`/
+`225` PASS; details in `DECISIONS.md`.
+
 ## Hover tooltip flips right near the bottom-left (2026-12-31)
 
 The Code/hover-tooltip overlay stays bottom-left by default (Bred parity) but

@@ -21,6 +21,21 @@ changes need an entry here before implementation lands.
 
 ## Top-bar attention icon is a plain yell-coloured dot (2026-12-31)
 
+## Top COMMAND column shortens HOME paths to ~ (2026-12-31)
+
+Owner asked to clean up paths in top's `COMMAND` column so leading
+`/home/<user>/...` paths display as `~/...`. This is a host display-only
+transform applied when rendering the full cmdline/command cell (and its natural
+column width/tree-indented rendering): HOME-prefixed path arguments at command
+or argument/path boundaries become `~`, including `--flag=~/...` and
+`PATH=~/...:/usr/bin`, while prefix lookalikes (`/home/alice2`) and
+non-leading occurrences such as `/tmp/home/alice/x` stay unchanged. The service
+cmdline payload, redaction, filtering, sorting, visual hash, and `comm` mode
+remain untouched.
+- Coverage: host unit `test_processes_home_command` in `host_unit_tests.c`
+  (leading, embedded args, path lists, prefix boundary, non-leading path, exact
+  home); top `131`/`158`/`225` PASS.
+
 ## Hover tooltip flips right near the bottom-left (2026-12-31)
 
 Owner asked to move the bottom-left hover tooltip to the right side when the

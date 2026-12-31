@@ -4333,6 +4333,40 @@ static void test_path_short_home(void) {
     unsetenv("HOME");
 }
 
+static void test_processes_home_command(void) {
+  char *old = getenv("HOME") ? strdup(getenv("HOME")) : NULL;
+  char out[256];
+
+  setenv("HOME", "/home/alice", 1);
+  host_processes_shorten_home_command(
+      "/home/alice/bin/tool --flag", out, sizeof(out));
+  CHECK_STR(out, "~/bin/tool --flag", "top command leading home path");
+  host_processes_shorten_home_command(
+      "/usr/bin/tool --config=/home/alice/cfg /home/alice/data/x",
+      out, sizeof(out));
+  CHECK_STR(out, "/usr/bin/tool --config=~/cfg ~/data/x",
+            "top command embedded home paths");
+  host_processes_shorten_home_command(
+      "PATH=/home/alice/bin:/usr/bin", out, sizeof(out));
+  CHECK_STR(out, "PATH=~/bin:/usr/bin", "top command path list");
+  host_processes_shorten_home_command("/home/alice2/bin/tool", out,
+                                      sizeof(out));
+  CHECK_STR(out, "/home/alice2/bin/tool",
+            "top command home prefix boundary");
+  host_processes_shorten_home_command("cat /tmp/home/alice/x", out,
+                                      sizeof(out));
+  CHECK_STR(out, "cat /tmp/home/alice/x",
+            "top command non-leading home path unchanged");
+  host_processes_shorten_home_command("/home/alice", out, sizeof(out));
+  CHECK_STR(out, "~", "top command exact home path");
+  if (old) {
+    setenv("HOME", old, 1);
+    free(old);
+  }
+  else
+    unsetenv("HOME");
+}
+
 static void test_box_drawing_arms(void) {
   unsigned int a = 0;
 
@@ -4505,6 +4539,7 @@ int main(void) {
   test_code_modeline_agent_spacing();
   test_modeline_dir_segment_hover();
   test_path_short_home();
+  test_processes_home_command();
   test_seat_caps_transition();
   test_window_resize_edges();
   test_hover_tooltip_layout_and_meta_font();

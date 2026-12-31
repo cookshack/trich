@@ -32,6 +32,10 @@ int host_processes_table_rows(const ServiceProcesses *p, int content_rows);
 int host_processes_table_y0(const ServiceProcesses *p, int content_y0,
                             int line_h);
 int host_processes_entry(const ServiceViewEntry *e);
+/* Display-only COMMAND-cell shortening: HOME-prefixed path arguments become
+ * "~/..." (raw service cmdline/redaction payload is unchanged). */
+void host_processes_shorten_home_command(const char *raw, char *out,
+                                         size_t cap);
 /* Natural display width of the rendered top table (COMMAND sized to longest
  * visible command) for horizontal scroll clamping/scrollbar geometry. */
 int host_processes_content_cols(const struct Host *h,
