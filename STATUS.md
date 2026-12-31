@@ -1,6 +1,22 @@
 # Status
 
-Updated: 2026-12-31 (Top-bar attention indicator leftmost invariant + local-time clock; Code transcript meta rows keep per-message agent/model; Options modeline gear icon + overview indicator leftmost; Top-bar Options gear icon; Top sampler metadata cache + subscriber-aware backoff; Editing hot-path micro pass; Wheel notches scroll three lines; Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+Updated: 2026-12-31 (Top-bar attention indicator leftmost invariant + local-time clock; Code transcript meta rows keep per-message agent/model; Options modeline gear icon + overview indicator leftmost; Top-bar Options gear icon; Options lists all schema-known options; Top sampler metadata cache + subscriber-aware backoff; Editing hot-path micro pass; Wheel notches scroll three lines; Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+
+## Options lists all schema-known options (2026-12-31)
+
+Options now shows every schema-known option. Static schema defaults already
+arrive in the generated profile-config `options` map; missing dynamic or
+default-less schema rows are materialized host-side from `option_meta`:
+`code.mounts.extra` (`[]`), `symbols.lsp` (`{}`), `symbols.lsp.enabled`
+(`false`), and `top.sort.direction` (derived numeric `desc` / text `asc` from
+effective `top.sort.field`). Host-derived `core.fontSize`/`core.theme.mode`/
+`core.theme.palette` rows keep their own injection without duplication.
+`HOST_OPTIONS_MAX` is raised 64→128 to match profile-config
+`OptionMetaMaxKeys`; arrays/structs remain expand-only, scalar/enum rows use
+existing set/pending/bridge paths. Host-only; no `logic-go`/protocol/state/
+restore changes. Coverage: new `281-options-all-known.sh`,
+`085`/`123`/`155`/`163`/`180`/`249`/`250` + host-unit 4411/0 PASS. Details in
+`DECISIONS.md` and `host-wayland/README.md`.
 
 ## Top-bar local-time clock (2026-12-31)
 
