@@ -2059,6 +2059,7 @@ type procSampler struct {
 	start      time.Time
 	pauseMu    sync.Mutex
 	paused     bool
+	hidden     bool
 }
 
 func (ps *procSampler) setPaused(p bool) {
@@ -2086,6 +2087,61 @@ func (ps *procSampler) isPaused() bool {
 	p := ps.paused
 	ps.pauseMu.Unlock()
 	return p
+}
+
+func (ps *procSampler) setHidden(hidden bool) {
+	if ps == nil {
+		return
+	}
+	ps.pauseMu.Lock()
+	ps.hidden = hidden
+	ps.pauseMu.Unlock()
+}
+
+func (ps *procSampler) isHidden() bool {
+	if ps == nil {
+		return false
+	}
+	ps.pauseMu.Lock()
+	v := ps.hidden
+	ps.pauseMu.Unlock()
+	return v
+}
+
+// processesVisibleOnScreen reports whether the singleton top view is currently
+// placed in a live pane of the active layout (buried ring/history views and
+// top covered by another builtin count as hidden so the sampler can back off).
+func (s *contextService) processesVisibleOnScreen() bool {
+	rec := s.processesSingleton()
+	if rec == nil {
+		return false
+	}
+	if s.vm == nil {
+		return true
+	}
+	for _, p := range s.vm.allAreaPanes() {
+		if p != nil && p.View == rec.ID {
+			return true
+		}
+	}
+	return false
+}
+
+// procWakeIfVisible wakes a hidden/backed-off sampler immediately when a
+// request brings the top view back into a live pane. It is a no-op while the
+// top pane is already visible so ordinary typing/focus requests do not force
+// extra /proc scans.
+func (s *contextService) procWakeIfVisible() {
+	if s == nil || s.procSampler == nil || !s.procSampler.isHidden() {
+		return
+	}
+	if !s.procHasSubscribers() || !s.processesVisibleOnScreen() {
+		return
+	}
+	select {
+	case s.procSampler.wakeCh <- struct{}{}:
+	default:
+	}
 }
 
 func (s *contextService) procIntervalMs() int {
@@ -2258,8 +2314,10 @@ func (ps *procSampler) run() {
 		// service generation with a restored top view), the list cannot be on
 		// screen; back off to a slow cadence instead of scanning /proc every
 		// tick. A new authorized subscriber wakes refreshCh immediately.
+		visible := ps.svc.processesVisibleOnScreen()
+		ps.setHidden(!visible)
 		wait := time.Duration(intervalMs) * time.Millisecond
-		if !ps.svc.procHasSubscribers() {
+		if !ps.svc.procHasSubscribers() || !visible {
 			waitMs := int64(intervalMs) * 4
 			if waitMs < 4000 {
 				waitMs = 4000

@@ -358,6 +358,59 @@ starts at the Code tail.
   `TestCodeTranscriptPlaceSurvivesInterruptingBuffer` (uses `code-new`),
   `TestActivateViewRestoresOwnPlaceWithoutLeaking`, full `go test .` PASS.
 
+## General performance pass: piece table, editable view deltas, Dir/stat, top visibility, stream batching (M8-T58, 2026-12-31)
+
+Owner asked to implement the remaining general perf opportunities.
+
+- **Large editable text storage (piece table):** `Buffer` now switches large
+  buffers (>=64 KiB) to `textStore` when the service applies edits with
+  `SkipTextDiffs` (all service edit path); `Buf.text()/textLen()/textSlice()/
+  lineSlice()/pointLineCol()/lineColToOffset()` read the piece table without
+  copying the full buffer. Normal inserts/deletes/backspace/delete/overwrite
+  update a merged piece list directly; undo entries snapshot the shared
+  immutable orig/add bytes plus a small piece list. Small buffers and direct
+  core callers that still emit canonical full-text diffs keep the exact string
+  path. `sliceApply` now preserves `SkipTextDiffs` across its result reset (the
+  old reset dropped it, so service apply was still allocating full old/new
+  strings in `insertTextCore`/`deleteRange`). Bench (same host):
+  `BenchmarkServiceTypeLargeFile` 20k lines ~499 µs/op -> ~167 µs/op with
+  full-view response, ~143 µs/op with the delta response; 200 lines ~137 ->
+  ~121 µs/op delta. Direct `BenchmarkEditTypeLargeFile` unchanged because its
+  canonical trace still requires full old/new text diff values.
+- **Editable-view delta responses (`view-deltas-v1`):** new negotiated client
+  capability; host sends it in hello when windowed. For pure windowed editable
+  `apply` type events with no other subscriber and unchanged focus/pane/view
+  set, the service builds only the one changed active editable `SurfaceView`
+  (skipping legacy view/layout/domain/ring/all-views encoding and publish) and
+  returns `{"view_delta":{"seq":N,"entry":{...}}}`. Host `service-client.c`
+  parses it via refactored `parse_view_entry_obj` and patches the existing
+  view entry/sequence in place, preserving render/status/cursor state. Clients
+  without the capability still receive the full `view` response/event.
+  `TestServiceDeltaViewResponseForWindowedType` covers delta/full fallback;
+  `091-core-editor.sh` PASS.
+- **Top visibility-aware sampling:** sampler now checks whether the top view is
+  in a live pane of the active layout; hidden/buried top with a subscriber
+  attached also backs off to max(4×interval, 4 s) (previously only detached
+  no-subscriber stopped scanning). `procWakeIfVisible` wakes immediately when a
+  request brings top back into a pane, without rescanning on ordinary typing
+  while visible. `TestProcessesVisibilityDetectsBuriedTop`.
+- **Dir large-listing stat fan-out:** production fd listing uses a bounded
+  worker pool (up to 8) over sorted names for `fstatat`/`readlinkat` per child,
+  preserving sorted output and budgets, with sequential path under 64 entries.
+  `dir-latency-check.mjs` PASS; `service-responsive-check.mjs --bench` reports
+  large Dir open ~57 ms / nav p50 ~79 ms with typing stalls ~2-7 ms (loop
+  responsiveness unchanged).
+- **Streaming delta batching:** service external event batches defer appending
+  text/reasoning deltas into one `pendingText` byte slice and materialize
+  `part.Text` once per published batch instead of `p.Text += delta` per event;
+  direct single-event calls/tests still update immediately. Snapshot hotpath
+  check PASS (burst CPU ~370 -> ~270 ms, active burst CPU ~40 -> ~20 ms;
+  background heavy-stream publish cost remains the dominant ~130-160 ms/s).
+- Coverage: `perf_all_test.go`, updated `edit_hotpath_test.go` delta benchmark,
+  full `go test .`, `snapshot-hotpath-check.mjs`, `service-responsive-check.mjs
+  --bench`, `dir-latency-check.mjs`, `131-top-processes.sh`,
+  `091-core-editor.sh`, `163-top-options-polish.sh` PASS.
+
 ## Burying Options no longer freezes top updates (M8-T54, 2026-12-31)
 
 Owner reported that after changing `top.intervalMs` in Options, the top pane

@@ -268,7 +268,7 @@ func applyEditLineResults(core *SliceCore, res *SliceResult, effect string,
 		failResult(res, "event needs an open buffer")
 		return false
 	}
-	oldText := b.Text
+	oldText := b.text()
 	spans := editSplitLines(oldText)
 	if len(results) != len(spans) {
 		failResult(res, "internal edit line mismatch")
@@ -352,7 +352,7 @@ func applyEditLineResults(core *SliceCore, res *SliceResult, effect string,
 		effectArg(e, valInt(startOff))
 		effectArg(e, valInt(endOff))
 	}
-	resultDiff(res, "buffer."+b.Name+".text", valString(oldText), valString(b.Text))
+	resultDiff(res, "buffer."+b.Name+".text", valString(oldText), valString(b.text()))
 	resultDiff(res, "buffer."+b.Name+".point", valInt(oldPoint), valInt(b.Point))
 	resultDiff(res, "buffer."+b.Name+".modified", valInt(boolInt(oldMod)), valInt(1))
 	if oldHasMark && oldMark != b.Mark {
@@ -405,11 +405,11 @@ func editApplyIndent(core *SliceCore, res *SliceResult, startLine, endLine int,
 		failResult(res, "event needs an open buffer")
 		return false
 	}
-	if len(b.Text) > editMaxBytes {
+	if len(b.text()) > editMaxBytes {
 		failResult(res, "buffer too large for editing command")
 		return false
 	}
-	spans := editSplitLines(b.Text)
+	spans := editSplitLines(b.text())
 	if len(spans) == 0 {
 		return true
 	}
@@ -424,7 +424,7 @@ func editApplyIndent(core *SliceCore, res *SliceResult, startLine, endLine int,
 	}
 	results := make([]editLineResult, len(spans))
 	for i := range spans {
-		line := b.Text[spans[i].start:spans[i].rawEnd]
+		line := b.text()[spans[i].start:spans[i].rawEnd]
 		if i >= startLine && i <= endLine {
 			if rigid && !unindent && !tabs {
 				// Rigid indentation adds N spaces to non-blank rows and skips
@@ -484,7 +484,7 @@ func editIndentCore(core *SliceCore, res *SliceResult, mode string, args []strin
 	if unindent && !tabs && width <= 0 {
 		width = editIndentWidth
 	}
-	spans := editSplitLines(b.Text)
+	spans := editSplitLines(b.text())
 	if len(spans) == 0 {
 		return true
 	}
@@ -648,7 +648,7 @@ func editCommentCore(core *SliceCore, res *SliceResult, mode string, args []stri
 		failResult(res, "event needs an open buffer")
 		return false
 	}
-	if len(b.Text) > editMaxBytes {
+	if len(b.text()) > editMaxBytes {
 		failResult(res, "buffer too large for editing command")
 		return false
 	}
@@ -676,7 +676,7 @@ func editCommentCore(core *SliceCore, res *SliceResult, mode string, args []stri
 	if !ok || token == "" {
 		return true
 	}
-	spans := editSplitLines(b.Text)
+	spans := editSplitLines(b.text())
 	if len(spans) == 0 {
 		return true
 	}
@@ -687,7 +687,7 @@ func editCommentCore(core *SliceCore, res *SliceResult, mode string, args []stri
 	}
 	lines := make([]string, len(spans))
 	for i := range spans {
-		lines[i] = b.Text[spans[i].start:spans[i].rawEnd]
+		lines[i] = b.text()[spans[i].start:spans[i].rawEnd]
 	}
 	results := editCommentResults(lines, startLine, endLine, token, action)
 	return applyEditLineResults(core, res, "comment", results, startLine, endLine)
@@ -718,11 +718,11 @@ func editFlushTrailingCore(core *SliceCore, res *SliceResult, args []string) boo
 		failResult(res, "event needs an open buffer")
 		return false
 	}
-	if len(b.Text) > editMaxBytes {
+	if len(b.text()) > editMaxBytes {
 		failResult(res, "buffer too large for editing command")
 		return false
 	}
-	spans := editSplitLines(b.Text)
+	spans := editSplitLines(b.text())
 	if len(spans) == 0 {
 		return true
 	}
@@ -737,7 +737,7 @@ func editFlushTrailingCore(core *SliceCore, res *SliceResult, args []string) boo
 	}
 	results := make([]editLineResult, len(spans))
 	for i := range spans {
-		line := b.Text[spans[i].start:spans[i].rawEnd]
+		line := b.text()[spans[i].start:spans[i].rawEnd]
 		if i >= startLine && i <= endLine {
 			content, hasCR := editSplitCR(line)
 			line = editJoinCR(editTrimRightSpace(content), hasCR)
@@ -805,7 +805,7 @@ func editFilterRegionLines(b *Buffer, spans []editLineSpan, startLine, endLine i
 	}
 	var out strings.Builder
 	for i, span := range spans {
-		raw := b.Text[span.start:span.rawEnd]
+		raw := b.text()[span.start:span.rawEnd]
 		if i >= startLine && i <= endLine {
 			content, _ := editSplitCR(raw)
 			if matches(content) != keep {
@@ -818,7 +818,7 @@ func editFilterRegionLines(b *Buffer, spans []editLineSpan, startLine, endLine i
 		}
 	}
 	next := out.String()
-	return next, next != b.Text, nil
+	return next, next != b.text(), nil
 }
 
 func editFilterCore(core *SliceCore, res *SliceResult, mode string, args []string) bool {
@@ -831,14 +831,14 @@ func editFilterCore(core *SliceCore, res *SliceResult, mode string, args []strin
 		failResult(res, mode+" needs a needle")
 		return false
 	}
-	if len(b.Text) > editMaxBytes {
+	if len(b.text()) > editMaxBytes {
 		failResult(res, "buffer too large for editing command")
 		return false
 	}
 	needle := args[0]
 	keep := strings.HasPrefix(mode, "keep")
 	regex := strings.HasSuffix(mode, " regex")
-	spans := editSplitLines(b.Text)
+	spans := editSplitLines(b.text())
 	if len(spans) == 0 {
 		return true
 	}
@@ -849,28 +849,28 @@ func editFilterCore(core *SliceCore, res *SliceResult, mode string, args []strin
 	if hasSel {
 		next, changed, err = editFilterRegionLines(b, spans, startLine, endLine, needle, regex, keep)
 	} else {
-		next, changed, err = editFilterLineText(b.Text, needle, regex, keep)
+		next, changed, err = editFilterLineText(b.text(), needle, regex, keep)
 		startLine, endLine = 0, len(spans)-1
 	}
 	if err != nil {
 		failResult(res, err.Error())
 		return false
 	}
-	if !changed || next == b.Text {
+	if !changed || next == b.text() {
 		return true
 	}
 	if len(next) > editMaxBytes {
 		failResult(res, "buffer too large for editing command")
 		return false
 	}
-	oldText := b.Text
+	oldText := b.text()
 	oldPoint := b.Point
 	oldMod := b.Modified
 	oldHasMark := b.HasMark
 	oldMark := b.Mark
 	// Map using the post-filter line list. Removed lines collapse to the
 	// boundary where the next surviving line starts.
-	filterSpans := editSplitLines(b.Text)
+	filterSpans := editSplitLines(b.text())
 	newSpans := editSplitLines(next)
 	// Build a simple line-level mapping for point/mark: count how many old
 	// lines before the cursor survive and preserve in-line offset.
@@ -959,7 +959,7 @@ func editFilterCore(core *SliceCore, res *SliceResult, mode string, args []strin
 		effectArg(e, valInt(0))
 		effectArg(e, valInt(len(oldText)))
 	}
-	resultDiff(res, "buffer."+b.Name+".text", valString(oldText), valString(b.Text))
+	resultDiff(res, "buffer."+b.Name+".text", valString(oldText), valString(b.text()))
 	resultDiff(res, "buffer."+b.Name+".point", valInt(oldPoint), valInt(b.Point))
 	resultDiff(res, "buffer."+b.Name+".modified", valInt(boolInt(oldMod)), valInt(1))
 	if oldHasMark && oldMark != b.Mark {
@@ -977,18 +977,18 @@ func editTrimCore(core *SliceCore, res *SliceResult) bool {
 		failResult(res, "event needs an open buffer")
 		return false
 	}
-	if len(b.Text) > editMaxBytes {
+	if len(b.text()) > editMaxBytes {
 		failResult(res, "buffer too large for editing command")
 		return false
 	}
-	point := editClampOffset(b.Point, len(b.Text))
+	point := editClampOffset(b.Point, len(b.text()))
 	start := point
 	for start > 0 {
 		lineStart := b.lineStartAt(point)
 		if start <= lineStart {
 			break
 		}
-		r, size := utf8.DecodeLastRune([]byte(b.Text[lineStart:start]))
+		r, size := utf8.DecodeLastRune([]byte(b.text()[lineStart:start]))
 		if r == utf8.RuneError && size == 1 {
 			break
 		}
@@ -1000,7 +1000,7 @@ func editTrimCore(core *SliceCore, res *SliceResult) bool {
 	end := point
 	lineEnd := b.lineEndAt(point)
 	for end < lineEnd {
-		r, size := utf8.DecodeRuneInString(b.Text[end:lineEnd])
+		r, size := utf8.DecodeRuneInString(b.text()[end:lineEnd])
 		if r == utf8.RuneError && size == 1 {
 			break
 		}
@@ -1012,10 +1012,10 @@ func editTrimCore(core *SliceCore, res *SliceResult) bool {
 	if start == end {
 		return true
 	}
-	oldText := b.Text
+	oldText := b.text()
 	oldPoint := b.Point
 	oldMod := b.Modified
-	next := b.Text[:start] + b.Text[end:]
+	next := b.text()[:start] + b.text()[end:]
 	pushUndo(b)
 	b.replaceTextRange(start, end, "", next)
 	b.Point = start
@@ -1026,7 +1026,7 @@ func editTrimCore(core *SliceCore, res *SliceResult) bool {
 		effectArg(e, valInt(start))
 		effectArg(e, valInt(end))
 	}
-	resultDiff(res, "buffer."+b.Name+".text", valString(oldText), valString(b.Text))
+	resultDiff(res, "buffer."+b.Name+".text", valString(oldText), valString(b.text()))
 	resultDiff(res, "buffer."+b.Name+".point", valInt(oldPoint), valInt(b.Point))
 	resultDiff(res, "buffer."+b.Name+".modified", valInt(boolInt(oldMod)), valInt(1))
 	return true
@@ -1073,7 +1073,7 @@ func editUntabifyCore(core *SliceCore, res *SliceResult, args []string) bool {
 		failResult(res, "event needs an open buffer")
 		return false
 	}
-	if len(b.Text) > editMaxBytes {
+	if len(b.text()) > editMaxBytes {
 		failResult(res, "buffer too large for editing command")
 		return false
 	}
@@ -1082,7 +1082,7 @@ func editUntabifyCore(core *SliceCore, res *SliceResult, args []string) bool {
 		failResult(res, errMsg)
 		return false
 	}
-	spans := editSplitLines(b.Text)
+	spans := editSplitLines(b.text())
 	if len(spans) == 0 {
 		return true
 	}
@@ -1092,7 +1092,7 @@ func editUntabifyCore(core *SliceCore, res *SliceResult, args []string) bool {
 	}
 	results := make([]editLineResult, len(spans))
 	for i := range spans {
-		line := b.Text[spans[i].start:spans[i].rawEnd]
+		line := b.text()[spans[i].start:spans[i].rawEnd]
 		if i >= startLine && i <= endLine {
 			line = editUntabifyLine(line, width)
 		}
@@ -1391,11 +1391,11 @@ func editNewlineIndentFor(b *Buffer, args []string, from int) (string, string) {
 	if from < 0 {
 		from = 0
 	}
-	if from > len(b.Text) {
-		from = len(b.Text)
+	if from > len(b.text()) {
+		from = len(b.text())
 	}
-	lineStart, contentEnd, _ := editLineBoundsAt(b.Text, from)
-	lineText := b.Text[lineStart:contentEnd]
+	lineStart, contentEnd, _ := editLineBoundsAt(b.text(), from)
+	lineText := b.text()[lineStart:contentEnd]
 	leading := editLeadingWS(lineText)
 	unit, errMsg := editIndentUnit(b, args, leading)
 	if errMsg != "" {
@@ -1404,7 +1404,7 @@ func editNewlineIndentFor(b *Buffer, args []string, from int) (string, string) {
 	if !editIsBraceLang(b) {
 		return leading, ""
 	}
-	lineStack, cursorStack := editBraceStacks(b.Text, lineStart, from)
+	lineStack, cursorStack := editBraceStacks(b.text(), lineStart, from)
 	if editIsBlank(lineText) {
 		if len(lineStack) > 0 {
 			return lineStack[len(lineStack)-1].lineIndent + unit, ""
@@ -1499,18 +1499,18 @@ func editActiveSelection(b *Buffer) (int, int, bool) {
 		lo, hi, ok := markRegion(b)
 		return lo, hi, ok
 	}
-	return editClampPos(b.Text, b.Point), editClampPos(b.Text, b.Point), false
+	return editClampPos(b.text(), b.Point), editClampPos(b.text(), b.Point), false
 }
 
 func editReplaceActiveSelection(core *SliceCore, res *SliceResult, b *Buffer, text string) bool {
 	lo, hi, sel := editActiveSelection(b)
-	if lo > len(b.Text) {
-		lo = len(b.Text)
+	if lo > len(b.text()) {
+		lo = len(b.text())
 	}
-	if hi > len(b.Text) {
-		hi = len(b.Text)
+	if hi > len(b.text()) {
+		hi = len(b.text())
 	}
-	next := b.Text[:lo] + text + b.Text[hi:]
+	next := b.text()[:lo] + text + b.text()[hi:]
 	if len(next) > editMaxBytes {
 		failResult(res, "buffer too large for editing command")
 		return false
@@ -1535,18 +1535,18 @@ func editOpenLineCore(core *SliceCore, res *SliceResult) bool {
 		failResult(res, "event needs an open buffer")
 		return false
 	}
-	if len(b.Text) > editMaxBytes {
+	if len(b.text()) > editMaxBytes {
 		failResult(res, "buffer too large for editing command")
 		return false
 	}
 	lo, hi, sel := editActiveSelection(b)
-	if lo > len(b.Text) {
-		lo = len(b.Text)
+	if lo > len(b.text()) {
+		lo = len(b.text())
 	}
-	if hi > len(b.Text) {
-		hi = len(b.Text)
+	if hi > len(b.text()) {
+		hi = len(b.text())
 	}
-	if len(b.Text)-(hi-lo)+1 > editMaxBytes {
+	if len(b.text())-(hi-lo)+1 > editMaxBytes {
 		failResult(res, "buffer too large for editing command")
 		return false
 	}
@@ -1569,21 +1569,21 @@ func editNewlineCore(core *SliceCore, res *SliceResult) bool {
 		failResult(res, "event needs an open buffer")
 		return false
 	}
-	if len(b.Text) > editMaxBytes {
+	if len(b.text()) > editMaxBytes {
 		failResult(res, "buffer too large for editing command")
 		return false
 	}
 	lo, hi, sel := editActiveSelection(b)
-	if lo > len(b.Text) {
-		lo = len(b.Text)
+	if lo > len(b.text()) {
+		lo = len(b.text())
 	}
-	if hi > len(b.Text) {
-		hi = len(b.Text)
+	if hi > len(b.text()) {
+		hi = len(b.text())
 	}
-	lineStart, contentEnd, rawEnd := editLineBoundsAt(b.Text, lo)
+	lineStart, contentEnd, rawEnd := editLineBoundsAt(b.text(), lo)
 	_ = lineStart
-	nl := editLineBreakAt(b.Text, contentEnd, rawEnd)
-	if len(b.Text)-(hi-lo)+len(nl) > editMaxBytes {
+	nl := editLineBreakAt(b.text(), contentEnd, rawEnd)
+	if len(b.text())-(hi-lo)+len(nl) > editMaxBytes {
 		failResult(res, "buffer too large for editing command")
 		return false
 	}
@@ -1672,27 +1672,27 @@ func editJsDocContinueCore(core *SliceCore, res *SliceResult, b *Buffer, indentA
 	if sel {
 		return false
 	}
-	pos := editClampPos(b.Text, b.Point)
-	start, end, ok := editFindBlockCommentAt(b.Text, pos)
-	if !ok || start+3 > len(b.Text) || b.Text[start:start+3] != "/**" {
+	pos := editClampPos(b.text(), b.Point)
+	start, end, ok := editFindBlockCommentAt(b.text(), pos)
+	if !ok || start+3 > len(b.text()) || b.text()[start:start+3] != "/**" {
 		return false
 	}
-	if end >= start+4 && strings.HasSuffix(b.Text[:end], "*/") {
+	if end >= start+4 && strings.HasSuffix(b.text()[:end], "*/") {
 		if pos >= end-2 && pos <= end {
 			return false
 		}
 	}
-	_, contentEnd, rawEnd := editLineBoundsAt(b.Text, pos)
-	sStart, _, _ := editLineBoundsAt(b.Text, start)
+	_, contentEnd, rawEnd := editLineBoundsAt(b.text(), pos)
+	sStart, _, _ := editLineBoundsAt(b.text(), start)
 	offset := start - sStart + 1
 	if offset < 0 {
 		return false
 	}
 	indentStr := strings.Repeat(" ", offset)
-	rest := strings.TrimSpace(b.Text[pos:contentEnd])
-	nl := editLineBreakAt(b.Text, contentEnd, rawEnd)
+	rest := strings.TrimSpace(b.text()[pos:contentEnd])
+	nl := editLineBreakAt(b.text(), contentEnd, rawEnd)
 	insert := nl + indentStr + "* " + rest
-	if len(b.Text)-(contentEnd-pos)+len(insert) > editMaxBytes {
+	if len(b.text())-(contentEnd-pos)+len(insert) > editMaxBytes {
 		failResult(res, "buffer too large for editing command")
 		return false
 	}
@@ -1709,7 +1709,7 @@ func editNewlineAndIndentCore(core *SliceCore, res *SliceResult, args []string) 
 		failResult(res, "event needs an open buffer")
 		return false
 	}
-	if len(b.Text) > editMaxBytes {
+	if len(b.text()) > editMaxBytes {
 		failResult(res, "buffer too large for editing command")
 		return false
 	}
@@ -1722,26 +1722,26 @@ func editNewlineAndIndentCore(core *SliceCore, res *SliceResult, args []string) 
 	if !sel && editJsDocContinueCore(core, res, b, args) {
 		return true
 	}
-	if lo > len(b.Text) {
-		lo = len(b.Text)
+	if lo > len(b.text()) {
+		lo = len(b.text())
 	}
-	if hi > len(b.Text) {
-		hi = len(b.Text)
+	if hi > len(b.text()) {
+		hi = len(b.text())
 	}
-	lineStart, contentEnd, rawEnd := editLineBoundsAt(b.Text, lo)
+	lineStart, contentEnd, rawEnd := editLineBoundsAt(b.text(), lo)
 	start, end := lo, hi
-	for end < contentEnd && (b.Text[end] == ' ' || b.Text[end] == '\t') {
+	for end < contentEnd && (b.text()[end] == ' ' || b.text()[end] == '\t') {
 		end++
 	}
 	if start > lineStart && start-lineStart < 100 {
-		prefix := b.Text[lineStart:start]
+		prefix := b.text()[lineStart:start]
 		if editTrimLeftWS(prefix) == "" {
 			start = lineStart
 		}
 	}
-	nl := editLineBreakAt(b.Text, contentEnd, rawEnd)
+	nl := editLineBreakAt(b.text(), contentEnd, rawEnd)
 	repl := nl + indent
-	if len(b.Text)-(end-start)+len(repl) > editMaxBytes {
+	if len(b.text())-(end-start)+len(repl) > editMaxBytes {
 		failResult(res, "buffer too large for editing command")
 		return false
 	}
@@ -1772,7 +1772,7 @@ func editInsertSlashCore(core *SliceCore, res *SliceResult, args []string) bool 
 		failResult(res, "event needs an open buffer")
 		return false
 	}
-	if len(b.Text) > editMaxBytes {
+	if len(b.text()) > editMaxBytes {
 		failResult(res, "buffer too large for editing command")
 		return false
 	}
@@ -1787,17 +1787,17 @@ func editInsertSlashCore(core *SliceCore, res *SliceResult, args []string) bool 
 	}
 	_, _, sel := editActiveSelection(b)
 	if !sel && editAllowsJsDocContinue(b) {
-		pos := editClampPos(b.Text, b.Point)
-		lineStart, contentEnd, _ := editLineBoundsAt(b.Text, pos)
-		lineText := b.Text[lineStart:contentEnd]
-		rest := strings.TrimSpace(b.Text[pos:contentEnd])
+		pos := editClampPos(b.text(), b.Point)
+		lineStart, contentEnd, _ := editLineBoundsAt(b.text(), pos)
+		lineText := b.text()[lineStart:contentEnd]
+		rest := strings.TrimSpace(b.text()[pos:contentEnd])
 		if rest == "" && !strings.Contains(lineText, "*/") &&
 			editLineMatchesJsDocClose(lineText) {
-			if start, end, ok := editFindBlockCommentAt(b.Text, pos); ok &&
-				start+3 <= len(b.Text) && b.Text[start:start+3] == "/**" && pos <= end {
+			if start, end, ok := editFindBlockCommentAt(b.text(), pos); ok &&
+				start+3 <= len(b.text()) && b.text()[start:start+3] == "/**" && pos <= end {
 				repStart := contentEnd - 1
 				repEnd := contentEnd
-				if repStart >= 0 && repEnd <= len(b.Text) {
+				if repStart >= 0 && repEnd <= len(b.text()) {
 					mapMark := func(off int) int {
 						return mapOffsetReplace(off, repStart, repEnd, 1)
 					}
@@ -1820,7 +1820,7 @@ func editSelfInsertAndIndentCore(core *SliceCore, res *SliceResult, args []strin
 		failResult(res, "event needs an open buffer")
 		return false
 	}
-	if len(b.Text) > editMaxBytes {
+	if len(b.text()) > editMaxBytes {
 		failResult(res, "buffer too large for editing command")
 		return false
 	}
@@ -1838,20 +1838,20 @@ func editSelfInsertAndIndentCore(core *SliceCore, res *SliceResult, args []strin
 		return false
 	}
 	lo, hi, sel := editActiveSelection(b)
-	if lo > len(b.Text) {
-		lo = len(b.Text)
+	if lo > len(b.text()) {
+		lo = len(b.text())
 	}
-	if hi > len(b.Text) {
-		hi = len(b.Text)
+	if hi > len(b.text()) {
+		hi = len(b.text())
 	}
 	if !sel && b.Overwrite {
-		hi = overwriteConsumeEnd(b.Text, lo, inserted)
+		hi = overwriteConsumeEnd(b.text(), lo, inserted)
 	}
-	if len(b.Text)-(hi-lo)+len(inserted) > editMaxBytes {
+	if len(b.text())-(hi-lo)+len(inserted) > editMaxBytes {
 		failResult(res, "buffer too large for editing command")
 		return false
 	}
-	old := b.Text
+	old := b.text()
 	intermediate := old[:lo] + inserted + old[hi:]
 	posMid := lo + len(inserted)
 	lineStart, contentEnd, _ := editLineBoundsAt(intermediate, posMid)
@@ -2013,18 +2013,18 @@ func editSortCore(core *SliceCore, res *SliceResult, whole bool) bool {
 		failResult(res, "event needs an open buffer")
 		return false
 	}
-	if len(b.Text) > editMaxBytes {
+	if len(b.text()) > editMaxBytes {
 		failResult(res, "buffer too large for editing command")
 		return false
 	}
-	start, end := 0, len(b.Text)
+	start, end := 0, len(b.text())
 	if !whole && b.HasMark {
 		lo, hi, _ := markRegion(b)
 		if hi > lo {
 			start, end = lo, hi
 		}
 	}
-	region := b.Text[start:end]
+	region := b.text()[start:end]
 	lines, trailing := editSortSplitRange(region)
 	sorted, newStarts := editSortBuild(region, lines, trailing)
 	if sorted == region {

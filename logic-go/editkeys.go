@@ -148,31 +148,54 @@ func replaceRangeMappedCore(core *SliceCore, b *Buffer, start, end int, repl str
 		failResult(res, "event needs an open buffer")
 		return false
 	}
-	oldText := b.Text
-	start = editClampPos(oldText, start)
-	end = editClampPos(oldText, end)
+	length := b.textLen()
+	if start < 0 {
+		start = 0
+	} else if start > length {
+		start = length
+	}
+	if end < 0 {
+		end = 0
+	} else if end > length {
+		end = length
+	}
 	if start > end {
 		start, end = end, start
 	}
-	newPoint = editClampPos(oldText[:start]+repl+oldText[end:], newPoint)
-	nextText := oldText[:start] + repl + oldText[end:]
+	newLen := length - (end - start) + len(repl)
+	if newPoint < 0 {
+		newPoint = 0
+	} else if newPoint > newLen {
+		newPoint = newLen
+	}
 	oldPoint := b.Point
 	oldMod := b.Modified
-	if nextText == oldText {
+	removed := b.textSlice(start, end)
+	if removed == repl {
 		if newPoint != b.Point {
 			moveTo(core, newPoint, res)
 		}
 		return true
 	}
+	fastStore := res.SkipTextDiffs && b.canUseTextStore()
+	oldText := ""
+	if !fastStore {
+		oldText = b.text()
+	}
 	oldHasMark := b.HasMark
 	oldMark := b.Mark
 	pushUndo(b)
-	b.replaceTextRange(start, end, repl, nextText)
+	if fastStore {
+		b.replaceTextRangeStore(start, end, repl)
+	} else {
+		nextText := oldText[:start] + repl + oldText[end:]
+		b.replaceTextRange(start, end, repl, nextText)
+	}
 	b.Point = newPoint
 	b.Modified = true
 	if oldHasMark && mapMark != nil {
 		nm := mapMark(oldMark)
-		nm = editClampPos(b.Text, nm)
+		nm = editClampPos(b.text(), nm)
 		b.Mark = nm
 	}
 	e := addEffect(res, "replace")
@@ -181,7 +204,9 @@ func replaceRangeMappedCore(core *SliceCore, b *Buffer, start, end int, repl str
 		effectArg(e, valInt(start))
 		effectArg(e, valInt(end))
 	}
-	resultDiff(res, "buffer."+b.Name+".text", valString(oldText), valString(b.Text))
+	if !fastStore {
+		resultDiff(res, "buffer."+b.Name+".text", valString(oldText), valString(b.text()))
+	}
 	resultDiff(res, "buffer."+b.Name+".point", valInt(oldPoint), valInt(b.Point))
 	resultDiff(res, "buffer."+b.Name+".modified", valInt(boolInt(oldMod)), valInt(1))
 	if oldHasMark && oldMark != b.Mark {
@@ -189,7 +214,6 @@ func replaceRangeMappedCore(core *SliceCore, b *Buffer, start, end int, repl str
 	}
 	return true
 }
-
 func deleteWordCore(core *SliceCore, forward bool, count int, res *SliceResult) bool {
 	b := curBuf(core)
 	if b == nil {
@@ -202,12 +226,12 @@ func deleteWordCore(core *SliceCore, forward bool, count int, res *SliceResult) 
 	if count > 4096 {
 		count = 4096
 	}
-	point := editClampPos(b.Text, b.Point)
+	point := editClampPos(b.text(), b.Point)
 	start, end := point, point
 	if forward {
 		pos := point
 		for i := 0; i < count; i++ {
-			next := wordForwardPos(b.Text, pos)
+			next := wordForwardPos(b.text(), pos)
 			if next == pos {
 				break
 			}
@@ -217,7 +241,7 @@ func deleteWordCore(core *SliceCore, forward bool, count int, res *SliceResult) 
 	} else {
 		pos := point
 		for i := 0; i < count; i++ {
-			prev := wordBackwardPos(b.Text, pos)
+			prev := wordBackwardPos(b.text(), pos)
 			if prev == pos {
 				break
 			}
@@ -228,7 +252,7 @@ func deleteWordCore(core *SliceCore, forward bool, count int, res *SliceResult) 
 	if end <= start {
 		return true
 	}
-	removed := b.Text[start:end]
+	removed := b.text()[start:end]
 	if len(removed) > sliceKillRingMaxEntryBytes {
 		failResult(res, "word too large for kill ring")
 		return false
@@ -262,12 +286,12 @@ func caseWordCore(core *SliceCore, op editCaseOp, res *SliceResult) bool {
 		failResult(res, "event needs an open buffer")
 		return false
 	}
-	point := editClampPos(b.Text, b.Point)
-	end := groupForwardEnd(b.Text, point)
+	point := editClampPos(b.text(), b.Point)
+	end := groupForwardEnd(b.text(), point)
 	if end <= point {
 		return true
 	}
-	orig := b.Text[point:end]
+	orig := b.text()[point:end]
 	next := caseWordTransform(orig, op)
 	if next == orig {
 		moveTo(core, end, res)
@@ -330,20 +354,20 @@ func transposeWordsCore(core *SliceCore, res *SliceResult) bool {
 		failResult(res, "event needs an open buffer")
 		return false
 	}
-	point := editClampPos(b.Text, b.Point)
-	r1Start, r1End, ok1 := wordForwardRange(b.Text, point)
-	r2Start, r2End, ok2 := wordBackwardRange(b.Text, point)
+	point := editClampPos(b.text(), b.Point)
+	r1Start, r1End, ok1 := wordForwardRange(b.text(), point)
+	r2Start, r2End, ok2 := wordBackwardRange(b.text(), point)
 	if !ok1 || !ok2 || r1End <= r1Start || r2End <= r2Start {
 		return true
 	}
-	t1 := b.Text[r1Start:r1End]
-	t2 := b.Text[r2Start:r2End]
-	middle := b.Text[r2End:r1Start]
+	t1 := b.text()[r1Start:r1End]
+	t2 := b.text()[r2Start:r2End]
+	middle := b.text()[r2End:r1Start]
 	repl := t1 + middle + t2
-	nextText := b.Text[:r2Start] + repl + b.Text[r1End:]
+	nextText := b.text()[:r2Start] + repl + b.text()[r1End:]
 	basePoint := r2Start + len(t1)
 	finalPoint := wordForwardPos(nextText, basePoint)
-	if nextText == b.Text {
+	if nextText == b.text() {
 		if finalPoint != b.Point {
 			moveTo(core, finalPoint, res)
 		}
@@ -382,7 +406,7 @@ func transposeCharsCore(core *SliceCore, res *SliceResult) bool {
 		failResult(res, "event needs an open buffer")
 		return false
 	}
-	text := b.Text
+	text := b.text()
 	point := editClampPos(text, b.Point)
 	if point <= 0 || point >= len(text) {
 		return true
@@ -455,8 +479,8 @@ func countRegionCore(core *SliceCore, res *SliceResult) bool {
 	if b.HasMark {
 		lo, hi, _ = markRegion(b)
 	}
-	chars := utf8.RuneCountInString(b.Text[lo:hi])
-	words := countRegionWords(b.Text[lo:hi])
+	chars := utf8.RuneCountInString(b.text()[lo:hi])
+	words := countRegionWords(b.text()[lo:hi])
 	lines := 0
 	if hi > lo {
 		startLine, _ := b.lineOfOffset(lo)
@@ -667,17 +691,17 @@ func completeStateValid(core *SliceCore, b *Buffer) bool {
 	if word == "" || len(core.CompleteTries) == 0 || prevLen <= 0 {
 		return false
 	}
-	if orig < len(word) || orig > len(b.Text) || orig+prevLen > len(b.Text) {
+	if orig < len(word) || orig > len(b.text()) || orig+prevLen > len(b.text()) {
 		return false
 	}
 	if b.Point != orig+prevLen {
 		return false
 	}
-	if b.Text[orig-len(word):orig] != word {
+	if b.text()[orig-len(word):orig] != word {
 		return false
 	}
 	lastSuffix := core.CompleteTries[len(core.CompleteTries)-1]
-	if len(lastSuffix) != prevLen || b.Text[orig:orig+prevLen] != lastSuffix {
+	if len(lastSuffix) != prevLen || b.text()[orig:orig+prevLen] != lastSuffix {
 		return false
 	}
 	return true
@@ -724,7 +748,7 @@ func completeFindCandidate(core *SliceCore, b *Buffer, word string,
 		return completeLineCandidate(text[lineStart:lineEnd], word,
 			minAbs-lineStart, maxAbs-lineStart, rightmost, tried)
 	}
-	text := b.Text
+	text := b.text()
 	starts := b.ensureLineStarts()
 	lineCount := len(starts)
 	point := editClampPos(text, b.Point)
@@ -823,7 +847,7 @@ func completeCore(core *SliceCore, res *SliceResult) bool {
 		failResult(res, "event needs an open buffer")
 		return false
 	}
-	if len(b.Text) > editMaxBytes {
+	if len(b.text()) > editMaxBytes {
 		failResult(res, "buffer too large for editing command")
 		return false
 	}
@@ -842,9 +866,9 @@ func completeCore(core *SliceCore, res *SliceResult) bool {
 		}
 	}
 	if !replacing {
-		point := editClampPos(b.Text, b.Point)
+		point := editClampPos(b.text(), b.Point)
 		lineStart := lineStartPos(b, point)
-		word = completeWordBefore(b.Text, point, lineStart)
+		word = completeWordBefore(b.text(), point, lineStart)
 		if word == "" {
 			core.resetComplete()
 			echoSet(core, "word empty", res)
@@ -876,12 +900,12 @@ func completeCore(core *SliceCore, res *SliceResult) bool {
 	}
 	start := orig
 	end := orig + prevLen
-	if end > len(b.Text) || start > end {
+	if end > len(b.text()) || start > end {
 		core.resetComplete()
 		failResult(res, "event needs an open buffer")
 		return false
 	}
-	if len(b.Text)-(end-start)+len(suffix) > editMaxBytes {
+	if len(b.text())-(end-start)+len(suffix) > editMaxBytes {
 		core.resetComplete()
 		failResult(res, "buffer too large for editing command")
 		return false

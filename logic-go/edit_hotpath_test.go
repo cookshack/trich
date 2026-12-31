@@ -79,6 +79,31 @@ func BenchmarkServiceTypeLargeFile(b *testing.B) {
 	}
 }
 
+func BenchmarkServiceTypeDeltaLargeFile(b *testing.B) {
+	for _, lines := range []int{200, 20000} {
+		b.Run("lines_"+intBenchStr(lines), func(b *testing.B) {
+			work := b.TempDir()
+			path := filepath.Join(work, "big.txt")
+			text := editBenchText(lines)
+			if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+				b.Fatal(err)
+			}
+			svc := newContextService(sliceNew(work), benchDiscardIO{}, "ctx-bench-delta", "edit", 8)
+			svc.handleLine(`{"v":1,"id":"h","op":"hello","protocol":"trich-context","protocol_version":1,"role":"edit","capabilities":["view-window-v1","view-only-events","view-deltas-v1"]}`)
+			svc.handleLine(`{"v":1,"id":"o","op":"open-file","path":"big.txt"}`)
+			line := (lines / 2) + 1
+			svc.handleLine(`{"v":1,"id":"p","op":"apply","event":["command","goto-line",` + intBenchStr(line) + `]}`)
+			b.ResetTimer()
+			seq := svc.seq
+			for i := 0; i < b.N; i++ {
+				line := `{"v":1,"id":"t","op":"apply","event":["type","x"],"base_seq":` + intBenchStr(seq) + `,"source":"window","actor":"window"}`
+				svc.handleLine(line)
+				seq = svc.seq
+			}
+		})
+	}
+}
+
 func TestPointColumnCacheAfterInsertAndDelete(t *testing.T) {
 	core := sliceNew("/tmp")
 	b := createBuffer(core, "cache.txt", "alpha\nbeta gamma\n")

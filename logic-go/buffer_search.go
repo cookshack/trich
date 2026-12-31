@@ -320,32 +320,32 @@ func (s *contextService) handleSearchOpen(req *JsonVal, id any, audit *auditMeta
 		if b != nil {
 			target := offset
 			if target < 0 {
-				target = lineColToOffset(b.Text, line1, col1)
+				target = lineColToOffset(b.text(), line1, col1)
 			}
 			if target < 0 {
 				target = 0
 			}
-			if target > len(b.Text) {
-				target = len(b.Text)
+			if target > len(b.text()) {
+				target = len(b.text())
 			}
 			b.Point = target
-			lineOut, colOut = pointLineCol(b.Text, target)
+			lineOut, colOut = pointLineCol(b.text(), target)
 		}
 	case viewKindOutput:
 		if rec.Output != nil {
 			if b := rec.Output.buf; b != nil {
 				target := offset
 				if target < 0 {
-					target = lineColToOffset(b.Text, line1, col1)
+					target = lineColToOffset(b.text(), line1, col1)
 				}
 				if target < 0 {
 					target = 0
 				}
-				if target > len(b.Text) {
-					target = len(b.Text)
+				if target > len(b.text()) {
+					target = len(b.text())
 				}
 				b.Point = target
-				lineOut, colOut = pointLineCol(b.Text, target)
+				lineOut, colOut = pointLineCol(b.text(), target)
 			}
 		}
 	default:

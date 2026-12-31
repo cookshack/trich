@@ -691,7 +691,7 @@ func (s *contextService) buildRestoreFile() restoreFile {
 			// state; never persist alias buffers/content or paths in restore.
 			continue
 		}
-		text := b.Text
+		text := b.text()
 		rb := restoreBuffer{
 			Name:     b.Name,
 			Path:     restoreBufferCanonicalPath(s.core, b),

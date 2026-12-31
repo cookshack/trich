@@ -112,7 +112,7 @@ func (s *contextService) saveAllOne(b *Buffer, overwrite bool) saveAllItem {
 		item.ModifiedOnDisk = true
 		return item
 	}
-	_, _, err := writeSaveFileAtomic(root, rel, b.Text)
+	_, _, err := writeSaveFileAtomic(root, rel, b.text())
 	if err != nil {
 		switch {
 		case errors.Is(err, errSaveBinary):

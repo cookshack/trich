@@ -145,7 +145,7 @@ func compareViewText(rec *serviceViewRec, core *SliceCore) (text, name, dir stri
 		if name == "" {
 			name = rec.Title
 		}
-		return b.Text, name, dir, true
+		return b.text(), name, dir, true
 	case viewKindOutput:
 		if rec.Output == nil {
 			return "", "", "", false
@@ -161,7 +161,7 @@ func compareViewText(rec *serviceViewRec, core *SliceCore) (text, name, dir stri
 		if b == nil {
 			return "", "", "", false
 		}
-		return b.Text, rec.Title, rec.Output.Cwd, true
+		return b.text(), rec.Title, rec.Output.Cwd, true
 	}
 	return "", "", "", false
 }
@@ -872,7 +872,7 @@ func compareSetViewPointLine(rec *serviceViewRec, line int) (int, bool) {
 			return 0, false
 		}
 		line = compareClampLine(line, b.lineCount())
-		b.Point = lineColToOffset(b.Text, line, 1)
+		b.Point = lineColToOffset(b.text(), line, 1)
 		b.invalidatePointCache()
 		rec.Output.buf = b
 		return line, true
@@ -890,7 +890,7 @@ func (s *contextService) compareSetTargetPointLine(rec *serviceViewRec, line int
 			return 0, false
 		}
 		line = compareClampLine(line, b.lineCount())
-		b.Point = lineColToOffset(b.Text, line, 1)
+		b.Point = lineColToOffset(b.text(), line, 1)
 		b.invalidatePointCache()
 		if s.core != nil {
 			for i, cand := range s.core.Buffers {

@@ -3008,7 +3008,7 @@ func (s *contextService) resolveSymbolPosition(req *JsonVal, op string, allowDis
 		return out, code, msg, nil
 	}
 	// Editable buffer target (or path matching an open buffer).
-	out.text = b.Text
+	out.text = b.text()
 	out.path = b.Name
 	out.hasBuffer = true
 	out.rec = rec
@@ -3644,7 +3644,7 @@ func (s *contextService) handleLegacyGotoDefinition(req *JsonVal, id any, audit 
 		s.respondError(id, code, msg, audit, nil)
 		return
 	}
-	word := trichDefAt(b.Text, b.Point)
+	word := trichDefAt(b.text(), b.Point)
 	if word == "" {
 		if !s.precheckQueryConcurrency(id, audit) {
 			return
@@ -3674,7 +3674,7 @@ func (s *contextService) handleLegacyGotoDefinition(req *JsonVal, id any, audit 
 	limit, _, _ := parseSymbolLimit(req)
 	timeoutMs, _, _ := parseSymbolTimeout(req)
 	bufs := s.captureSymbolBuffers()
-	pl0, pc0 := pointLineCol(b.Text, b.Point)
+	pl0, pc0 := pointLineCol(b.text(), b.Point)
 	originLang := ""
 	if b.Name != "" {
 		originLang = indexLanguageForPath(b.Name)

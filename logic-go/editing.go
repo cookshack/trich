@@ -122,8 +122,8 @@ func markRegion(b *Buffer) (int, int, bool) {
 	if lo < 0 {
 		lo = 0
 	}
-	if hi > len(b.Text) {
-		hi = len(b.Text)
+	if hi > len(b.text()) {
+		hi = len(b.text())
 	}
 	if hi < lo {
 		hi = lo
@@ -210,8 +210,8 @@ func popMarkCore(core *SliceCore, res *SliceResult) {
 	if target < 0 {
 		target = 0
 	}
-	if target > len(b.Text) {
-		target = len(b.Text)
+	if target > len(b.text()) {
+		target = len(b.text())
 	}
 	setCommand(res, "unset-mark")
 	oldPoint := b.Point
@@ -256,7 +256,7 @@ func copyRegionCore(core *SliceCore, res *SliceResult) bool {
 		return true
 	}
 	lo, hi, _ := markRegion(b)
-	text := b.Text[lo:hi]
+	text := b.text()[lo:hi]
 	if len(text) > sliceKillRingMaxEntryBytes {
 		failResult(res, "region too large for kill ring")
 		return false
@@ -293,7 +293,7 @@ func cutRegionCore(core *SliceCore, res *SliceResult) bool {
 		return true
 	}
 	lo, hi, _ := markRegion(b)
-	text := b.Text[lo:hi]
+	text := b.text()[lo:hi]
 	if len(text) > sliceKillRingMaxEntryBytes {
 		failResult(res, "region too large for kill ring")
 		return false
@@ -333,19 +333,19 @@ func killLineCore(core *SliceCore, res *SliceResult) bool {
 	if start < 0 {
 		start = 0
 	}
-	if start > len(b.Text) {
-		start = len(b.Text)
+	if start > len(b.text()) {
+		start = len(b.text())
 	}
 	end := lineEndPos(b, start)
 	if end <= start {
-		if start < len(b.Text) && b.Text[start] == '\n' {
+		if start < len(b.text()) && b.text()[start] == '\n' {
 			end = start + 1
 		} else {
 			echoSet(core, "End of buffer", res)
 			return true
 		}
 	}
-	text := b.Text[start:end]
+	text := b.text()[start:end]
 	if len(text) > sliceKillRingMaxEntryBytes {
 		failResult(res, "line too large for kill ring")
 		return false
@@ -369,20 +369,20 @@ func replaceRangeAtomic(core *SliceCore, start, end int, repl string, res *Slice
 	if start < 0 {
 		start = 0
 	}
-	if end > len(b.Text) {
-		end = len(b.Text)
+	if end > len(b.text()) {
+		end = len(b.text())
 	}
 	if start > end {
 		start, end = end, start
 	}
-	if start > len(b.Text) {
-		start = len(b.Text)
+	if start > len(b.text()) {
+		start = len(b.text())
 	}
 	if end < start {
 		end = start
 	}
-	oldText := b.Text
-	next := b.Text[:start] + repl + b.Text[end:]
+	oldText := b.text()
+	next := b.text()[:start] + repl + b.text()[end:]
 	if next == oldText {
 		return false
 	}
@@ -398,7 +398,7 @@ func replaceRangeAtomic(core *SliceCore, start, end int, repl string, res *Slice
 		effectArg(e, valInt(start))
 		effectArg(e, valInt(end))
 	}
-	resultDiff(res, "buffer."+b.Name+".text", valString(oldText), valString(b.Text))
+	resultDiff(res, "buffer."+b.Name+".text", valString(oldText), valString(b.text()))
 	resultDiff(res, "buffer."+b.Name+".point", valInt(oldPoint), valInt(b.Point))
 	resultDiff(res, "buffer."+b.Name+".modified", valInt(boolInt(oldMod)), valInt(1))
 	return true
@@ -497,10 +497,10 @@ func yankRollCore(core *SliceCore, res *SliceResult) bool {
 	} else {
 		oldHas := b.HasMark
 		oldMark := b.Mark
-		oldText := b.Text
+		oldText := b.text()
 		oldPoint := b.Point
 		oldMod := b.Modified
-		next := b.Text[:lo] + head + b.Text[hi:]
+		next := b.text()[:lo] + head + b.text()[hi:]
 		if next == oldText {
 			core.LastYank = true
 			core.LastKillLine = false
@@ -519,7 +519,7 @@ func yankRollCore(core *SliceCore, res *SliceResult) bool {
 			effectArg(e, valInt(lo))
 			effectArg(e, valInt(hi))
 		}
-		resultDiff(res, "buffer."+b.Name+".text", valString(oldText), valString(b.Text))
+		resultDiff(res, "buffer."+b.Name+".text", valString(oldText), valString(b.text()))
 		resultDiff(res, "buffer."+b.Name+".point", valInt(oldPoint), valInt(b.Point))
 		resultDiff(res, "buffer."+b.Name+".modified", valInt(boolInt(oldMod)), valInt(1))
 		oldv := valAtom("nil")

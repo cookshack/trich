@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -470,59 +472,125 @@ func (r *confinedRoot) statDirEntriesFromFdBudgetCancel(rel string, dirFd int, e
 		return nil, false, nil
 	}
 	sortStrings(names)
-	start := time.Now()
-	out := make([]dirEntry, 0, len(names))
-	var nameBuf [256]byte
-	for idx, name := range names {
+	valid := make([]string, 0, len(names))
+	for _, name := range names {
 		if name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
 			continue
 		}
-		if cancel != nil {
-			select {
-			case <-cancel:
-				return nil, false, errDirReadCanceled
-			default:
+		valid = append(valid, name)
+	}
+	start := time.Now()
+	// Large flat directories dominate Dir open/navigation latency. fstatat and
+	// readlinkat on the same open directory fd are independent per name, so
+	// fan out a bounded worker pool while preserving sorted output order.
+	const parallelThreshold = 64
+	workers := runtime.GOMAXPROCS(0)
+	if workers < 2 {
+		workers = 2
+	}
+	if workers > 8 {
+		workers = 8
+	}
+	if len(valid) < parallelThreshold || workers < 2 {
+		out := make([]dirEntry, len(valid))
+		var nameBuf [256]byte
+		for idx, name := range valid {
+			if cancel != nil {
+				select {
+				case <-cancel:
+					return nil, false, errDirReadCanceled
+				default:
+				}
 			}
-		}
-		if durBudget > 0 && idx%64 == 0 && time.Since(start) >= durBudget {
-			return nil, false, nil
-		}
-		childRel := dirChildPath(rel, name)
-		kind := "file"
-		var size, mtime int64
-		var mode, uid, gid uint32
-		var user, group, linkTarget string
-		var linkBroken bool
-		var st syscall.Stat_t
-		oerr := fstatatNoFollow(dirFd, name, &st, &nameBuf)
-		if oerr == nil {
-			mode = uint32(st.Mode)
-			uid = uint32(st.Uid)
-			gid = uint32(st.Gid)
-			user = dirUserName(uid)
-			group = dirGroupName(gid)
-			if st.Mode&syscall.S_IFMT == syscall.S_IFDIR {
-				kind = "dir"
+			if durBudget > 0 && idx%64 == 0 && time.Since(start) >= durBudget {
+				return nil, false, nil
 			}
-			size = st.Size
-			mtime = st.Mtim.Sec*1e9 + st.Mtim.Nsec
-			if st.Mode&syscall.S_IFMT == syscall.S_IFLNK {
-				if target, lerr := readlinkAt(dirFd, name); lerr == nil {
-					linkTarget = target
-					if _, ferr := r.statPathFollow(childRel); ferr != nil {
-						linkBroken = true
+			out[idx] = r.statDirEntryFromFd(dirFd, rel, name, &nameBuf)
+		}
+		return out, true, nil
+	}
+	out := make([]dirEntry, len(valid))
+	var next int64
+	var canceled int32
+	var overBudget int32
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for w := 0; w < workers; w++ {
+		go func() {
+			defer wg.Done()
+			var nameBuf [256]byte
+			for {
+				if atomic.LoadInt32(&canceled) != 0 || atomic.LoadInt32(&overBudget) != 0 {
+					return
+				}
+				i := int(atomic.AddInt64(&next, 1) - 1)
+				if i >= len(valid) {
+					return
+				}
+				if cancel != nil {
+					select {
+					case <-cancel:
+						atomic.StoreInt32(&canceled, 1)
+						return
+					default:
 					}
+				}
+				if durBudget > 0 && i%64 == 0 && time.Since(start) >= durBudget {
+					atomic.StoreInt32(&overBudget, 1)
+					return
+				}
+				out[i] = r.statDirEntryFromFd(dirFd, rel, valid[i], &nameBuf)
+			}
+		}()
+	}
+	wg.Wait()
+	if atomic.LoadInt32(&canceled) != 0 {
+		return nil, false, errDirReadCanceled
+	}
+	if atomic.LoadInt32(&overBudget) != 0 {
+		return nil, false, nil
+	}
+	return out, true, nil
+}
+
+// statDirEntryFromFd stats one directory child relative to an open dir fd.
+// The caller owns nameBuf (one per goroutine/loop), keeping the hot path
+// allocation-free.
+func (r *confinedRoot) statDirEntryFromFd(dirFd int, rel, name string, nameBuf *[256]byte) dirEntry {
+	childRel := dirChildPath(rel, name)
+	kind := "file"
+	var size, mtime int64
+	var mode, uid, gid uint32
+	var user, group, linkTarget string
+	var linkBroken bool
+	var st syscall.Stat_t
+	oerr := fstatatNoFollow(dirFd, name, &st, nameBuf)
+	if oerr == nil {
+		mode = uint32(st.Mode)
+		uid = uint32(st.Uid)
+		gid = uint32(st.Gid)
+		user = dirUserName(uid)
+		group = dirGroupName(gid)
+		if st.Mode&syscall.S_IFMT == syscall.S_IFDIR {
+			kind = "dir"
+		}
+		size = st.Size
+		mtime = st.Mtim.Sec*1e9 + st.Mtim.Nsec
+		if st.Mode&syscall.S_IFMT == syscall.S_IFLNK {
+			if target, lerr := readlinkAt(dirFd, name); lerr == nil {
+				linkTarget = target
+				if _, ferr := r.statPathFollow(childRel); ferr != nil {
+					linkBroken = true
 				}
 			}
 		}
-		out = append(out, dirEntry{
-			Name: name, Path: childRel, Kind: kind, Size: size, Mtime: mtime,
-			Mode: mode, Uid: uid, Gid: gid, User: user, Group: group,
-			LinkTarget: linkTarget, LinkBroken: linkBroken,
-			Hidden: dirEntryHidden(name), Backup: dirEntryBackup(name),
-		})
 	}
-	return out, true, nil
+	return dirEntry{
+		Name: name, Path: childRel, Kind: kind, Size: size, Mtime: mtime,
+		Mode: mode, Uid: uid, Gid: gid, User: user, Group: group,
+		LinkTarget: linkTarget, LinkBroken: linkBroken,
+		Hidden: dirEntryHidden(name), Backup: dirEntryBackup(name),
+	}
 }
 
 func (r *confinedRoot) readDirEntries(rel string) ([]dirEntry, error) {

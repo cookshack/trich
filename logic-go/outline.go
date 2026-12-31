@@ -71,7 +71,7 @@ func outlineFoldForBuffer(b *Buffer, line int) (outlineFoldRange, bool) {
 		return out, false
 	}
 	lineStart := starts[line]
-	lineEnd := len(b.Text)
+	lineEnd := len(b.text())
 	if line+1 < lineCount {
 		lineEnd = starts[line+1] - 1
 	}
@@ -90,7 +90,7 @@ func outlineFoldForBuffer(b *Buffer, line int) (outlineFoldRange, bool) {
 			break
 		}
 		ns := starts[next]
-		ne := len(b.Text)
+		ne := len(b.text())
 		if next+1 < lineCount {
 			ne = starts[next+1] - 1
 		}

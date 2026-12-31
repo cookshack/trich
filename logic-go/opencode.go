@@ -716,10 +716,13 @@ func (s *contextService) flushExternalPublish() {
 func (s *contextService) applyExternalEventBatchDeferred(events []OpenCodeEvent) {
 	changed := false
 	var lastAudit *auditMeta
+	s.extBatchDepth++
+	defer func() { s.extBatchDepth-- }()
 	flush := func() {
 		if !changed {
 			return
 		}
+		s.flushExternalPendingTexts()
 		s.scheduleExternalPublish(lastAudit)
 		changed = false
 		lastAudit = nil
@@ -754,10 +757,13 @@ func (s *contextService) applyExternalEventBatchDeferred(events []OpenCodeEvent)
 func (s *contextService) applyExternalEventBatch(events []OpenCodeEvent) {
 	changed := false
 	var lastAudit *auditMeta
+	s.extBatchDepth++
+	defer func() { s.extBatchDepth-- }()
 	flush := func() {
 		if changed == false {
 			return
 		}
+		s.flushExternalPendingTexts()
 		snap := s.makeSnapshot(lastAudit)
 		s.publish(snap)
 		changed = false
@@ -833,9 +839,14 @@ type externalPart struct {
 	// exact part state an external-row cache block was built from; appendOnly
 	// marks a running delta-append sequence over Text so the row cache can
 	// append only the new suffix instead of re-rendering the whole part.
-	gen                uint64
-	textGen            uint64
-	appendOnly         bool
+	gen        uint64
+	textGen    uint64
+	appendOnly bool
+	// pendingText batches consecutive streaming deltas into one byte slice;
+	// flushExternalPendingTexts materializes Text once per published batch
+	// instead of reallocating/copying the whole running text per delta.
+	pendingText        []byte
+	pendingBase        string
 	appendStartTextGen uint64
 	dirtyQueued        bool
 
@@ -1590,6 +1601,52 @@ func (e *externalViewState) appendPartText(p *externalPart, delta string) {
 	e.markPartDirty(p)
 }
 
+// appendPartTextDeferred batches streamed deltas into pendingText during a
+// service event batch; flushExternalPendingTexts materializes Text once.
+func (e *externalViewState) appendPartTextDeferred(p *externalPart, delta string) {
+	if e == nil || p == nil {
+		return
+	}
+	if p.appendOnly == false {
+		p.appendOnly = true
+		p.appendStartTextGen = p.textGen
+	}
+	if p.pendingText == nil {
+		p.pendingBase = p.Text
+		p.pendingText = make([]byte, 0, len(p.Text)+len(delta))
+		p.pendingText = append(p.pendingText, p.Text...)
+	}
+	p.pendingText = append(p.pendingText, delta...)
+	p.textGen++
+	p.gen++
+	e.partsContentRev++
+	e.markPartDirty(p)
+}
+
+// flushExternalPendingTexts materializes batched streaming deltas once per
+// batch. If a non-delta event overwrote Text while deltas were pending,
+// pendingBase differs and the explicit full text wins.
+func (s *contextService) flushExternalPendingTexts() {
+	if s == nil || s.vm == nil {
+		return
+	}
+	for _, rec := range s.vm.views {
+		if rec == nil || rec.External == nil {
+			continue
+		}
+		for _, p := range rec.External.Parts {
+			if p == nil || p.pendingText == nil {
+				continue
+			}
+			if p.Text == p.pendingBase {
+				p.Text = string(p.pendingText)
+			}
+			p.pendingText = nil
+			p.pendingBase = ""
+		}
+	}
+}
+
 func (e *externalViewState) findPart(id string) *externalPart {
 	if e.partIdx == nil {
 		return nil
@@ -1966,11 +2023,19 @@ func (s *contextService) ensureExternalRecord(adapterID, sessionID, parentID, ti
 }
 
 func (s *contextService) applyOpenCodeEvent(ev OpenCodeEvent, publish bool) bool {
-	return s.applyOpenCodeEventCore(ev, publish, true)
+	changed := s.applyOpenCodeEventCore(ev, publish, true)
+	if s.extBatchDepth == 0 {
+		s.flushExternalPendingTexts()
+	}
+	return changed
 }
 
 func (s *contextService) applyOpenCodeEventQuiet(ev OpenCodeEvent) bool {
-	return s.applyOpenCodeEventCore(ev, false, false)
+	changed := s.applyOpenCodeEventCore(ev, false, false)
+	if s.extBatchDepth == 0 {
+		s.flushExternalPendingTexts()
+	}
+	return changed
 }
 
 func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, bumpSeq bool) bool {
@@ -2398,7 +2463,11 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		part := rec.External.upsertPart(id, "text", ev.Created)
 		part.Type = "text"
 		externalStampPartMeta(rec.External, part)
-		rec.External.appendPartText(part, GetStr(data, "delta"))
+		if s.extBatchDepth > 0 {
+			rec.External.appendPartTextDeferred(part, GetStr(data, "delta"))
+		} else {
+			rec.External.appendPartText(part, GetStr(data, "delta"))
+		}
 		externalPartSetMessageID(part, data)
 		changed = true
 	case "session.text.ended":
@@ -2433,7 +2502,11 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		part.Type = "reasoning"
 		externalStampPartMeta(rec.External, part)
 		externalPartSetMessageID(part, data)
-		rec.External.appendPartText(part, GetStr(data, "delta"))
+		if s.extBatchDepth > 0 {
+			rec.External.appendPartTextDeferred(part, GetStr(data, "delta"))
+		} else {
+			rec.External.appendPartText(part, GetStr(data, "delta"))
+		}
 		changed = true
 	case "session.reasoning.ended":
 		rec = s.existingOrMain(adapterID, sessionID)

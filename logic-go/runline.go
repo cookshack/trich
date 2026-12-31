@@ -230,13 +230,13 @@ func (s *contextService) resolveShellRunSource(req *JsonVal, source string) (com
 			if lo < 0 {
 				lo = 0
 			}
-			if hi > len(b.Text) {
-				hi = len(b.Text)
+			if hi > len(b.text()) {
+				hi = len(b.text())
 			}
 			if lo > hi {
 				lo = hi
 			}
-			command = b.Text[lo:hi]
+			command = b.text()[lo:hi]
 		}
 		if strings.TrimSpace(command) == "" {
 			return "", "", rec, "invalid_request", "region is empty"
@@ -307,8 +307,8 @@ func (s *contextService) resolveShellRunSource(req *JsonVal, source string) (com
 			if lo < 0 {
 				lo = 0
 			}
-			if hi > len(b.Text) {
-				hi = len(b.Text)
+			if hi > len(b.text()) {
+				hi = len(b.text())
 			}
 			start, _ := b.lineOfOffset(lo)
 			end, _ := b.lineOfOffset(hi)

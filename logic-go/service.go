@@ -38,11 +38,13 @@ var serviceCapabilities = []string{
 	"man", "processes", "process-actions", "vc", "vc-cancel", "markdown", "markdown-link",
 	"symbol-navigation", "builtin-buffers", "docker", "apt", "outline", "compare",
 	"shell-open", "shell-input", "shell-interactive", "shell-stdin", "view-inset",
+	"view-deltas-v1",
 }
 
 const (
 	viewCapabilityWindow = "view-window-v1"
 	viewCapabilityEvents = "view-only-events"
+	viewCapabilityDeltas = "view-deltas-v1"
 )
 
 var deniedServiceCapabilities = []string{"shell", "lsp", "clipboard"}
@@ -481,6 +483,7 @@ type clientState struct {
 	closeAfter           bool
 	windowed             bool
 	viewOnlyEvents       bool
+	viewDeltas           bool
 	procRequested        bool
 	procHostTokenOK      bool
 	processesGranted     bool
@@ -515,6 +518,7 @@ type contextService struct {
 	vm                     *viewManager
 	adapters               *adapterRegistry
 	extEvents              *externalEventQueue
+	extBatchDepth          int
 	extPublishPending      bool
 	extPublishAudit        *auditMeta
 	extPublishTimer        *time.Timer
@@ -906,7 +910,7 @@ func buildViewMode(core *SliceCore, seq int, windowed bool) View {
 			bufView.omitText = true
 			bufView.FirstLine = bufferFirstLineForMode(b)
 		} else {
-			bufView.Text = b.Text
+			bufView.Text = b.text()
 		}
 		line, col := b.pointLineCol(b.Point)
 		point = viewPoint{Offset: b.Point, Line: line, Col: col}
@@ -1526,6 +1530,7 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 	builtinRequested := false
 	dockerRequested := false
 	aptRequested := false
+	viewDeltasRequested := false
 	if cv := jsonGet(req, "capabilities"); cv != nil && cv.Kind == JSONArray {
 		for _, it := range cv.Items {
 			if it != nil && it.Kind == JSONString {
@@ -1538,6 +1543,8 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 					dockerRequested = true
 				case "apt":
 					aptRequested = true
+				case viewCapabilityDeltas:
+					viewDeltasRequested = true
 				}
 			}
 		}
@@ -1564,6 +1571,7 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 		s.cur.role = requestedRole
 		s.cur.windowed = windowed
 		s.cur.viewOnlyEvents = viewOnly
+		s.cur.viewDeltas = viewDeltasRequested && windowed
 		s.cur.procRequested = procRequested
 		s.cur.procHostTokenOK = hostTokenOK
 		s.cur.processesGranted = s.processesGrantFor(requestedRole, s.cur.transport, procRequested, hostTokenOK)
@@ -1691,6 +1699,24 @@ func (s *contextService) applyMutation(req *JsonVal, id any, audit *auditMeta, e
 	}
 	oldCur := s.core.Current
 	oldBufs := len(s.core.Buffers)
+	oldFocus := ""
+	oldViews := 0
+	oldPaneView := ""
+	deltaRec := (*serviceViewRec)(nil)
+	if s.vm != nil {
+		oldFocus = s.vm.focus
+		oldViews = len(s.vm.views)
+		if ap := s.vm.activePaneState(); ap != nil {
+			oldPaneView = ap.View
+		}
+		if s.cur != nil && s.cur.windowed && s.cur.viewDeltas &&
+			ev.Type == SLICE_EVENT_TYPE && !s.core.PromptActive {
+			if rec := s.vm.byID[oldFocus]; rec != nil &&
+				rec.Kind == viewKindEditable && oldPaneView == rec.ID {
+				deltaRec = rec
+			}
+		}
+	}
 	oldGens := make(map[int]int, len(s.core.Buffers))
 	for _, b := range s.core.Buffers {
 		oldGens[b.ID] = b.textGen
@@ -1750,6 +1776,42 @@ func (s *contextService) applyMutation(req *JsonVal, id any, audit *auditMeta, e
 		}
 	}
 	s.seq++
+	otherSubscribers := false
+	for _, sub := range s.subscribers {
+		if sub.owner != s.cur {
+			otherSubscribers = true
+			break
+		}
+	}
+	if deltaRec != nil && !otherSubscribers && s.vm != nil &&
+		s.vm.focus == oldFocus && len(s.vm.views) == oldViews &&
+		s.core.Current == oldCur && len(s.core.Buffers) == oldBufs &&
+		!s.core.PromptActive && !s.core.SearchActive {
+		if ap := s.vm.activePaneState(); ap != nil && ap.View == deltaRec.ID {
+			s.syncContentRevisions()
+			_, viewports, scrolls := s.vm.buildLayout(s.core)
+			entry, ok := s.vm.buildSurfaceViewModeForServiceOne(
+				s.core, viewports, scrolls, true, true, s.procAccessMode,
+				s, deltaRec.ID)
+			if ok {
+				fields := map[string]any{
+					"ok": true,
+					"view_delta": map[string]any{
+						"seq": s.seq, "entry": entry,
+					},
+				}
+				if res.ClipboardAction != "" {
+					fields["clipboard"] = map[string]any{
+						"action": res.ClipboardAction,
+						"text":   res.Clipboard,
+						"bytes":  len(res.Clipboard),
+					}
+				}
+				s.respond(id, fields, audit)
+				return
+			}
+		}
+	}
 	snap := s.makeSnapshot(audit)
 	fields := map[string]any{"ok": true, "view": s.snapView(&snap)}
 	if ev.Type == SLICE_EVENT_RESIZE && audit != nil &&
@@ -2288,6 +2350,7 @@ func (s *contextService) handleLineFor(c *clientState, line string) {
 		return
 	}
 	s.handleServiceRequest(req, id, audit)
+	s.procWakeIfVisible()
 }
 
 func (s *contextService) stopSubscribers() {

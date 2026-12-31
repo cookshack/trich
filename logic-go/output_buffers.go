@@ -46,7 +46,7 @@ func snapshotOutputBuffer(b *Buffer) outputEditSnapshot {
 		point: b.Point, hasMark: b.HasMark, mark: b.Mark,
 		markActive: b.MarkActive, modified: b.Modified,
 		overwrite: b.Overwrite,
-		text:      b.Text, streamSuffixLen: b.StreamSuffixLen,
+		text:      b.text(), streamSuffixLen: b.StreamSuffixLen,
 	}
 	snap.undo = append([]UndoEntry(nil), b.Undo...)
 	snap.redo = append([]UndoEntry(nil), b.Redo...)
@@ -57,7 +57,7 @@ func restoreOutputBuffer(b *Buffer, snap outputEditSnapshot) {
 	if b == nil {
 		return
 	}
-	if b.Text != snap.text {
+	if b.text() != snap.text {
 		b.setText(snap.text)
 	}
 	b.Point = snap.point
@@ -148,7 +148,7 @@ func (s *contextService) handleOutputApply(req *JsonVal, id any, audit *auditMet
 		return
 	}
 	snap := snapshotOutputBuffer(b)
-	oldText := b.Text
+	oldText := b.text()
 	liveSuffix := out.streamSuffix
 	undoRedo := outputEventUndoRedo(ev)
 	if undoRedo {
@@ -205,15 +205,15 @@ func (s *contextService) handleOutputApply(req *JsonVal, id any, audit *auditMet
 	// re-append the current live suffix so streamed output is preserved
 	// exactly once across undo/redo.
 	if res.Command == "undo" || res.Command == "redo" {
-		if n := b.StreamSuffixLen; n > 0 && n <= len(b.Text) {
-			b.setText(b.Text[:len(b.Text)-n])
+		if n := b.StreamSuffixLen; n > 0 && n <= len(b.text()) {
+			b.setText(b.text()[:len(b.text())-n])
 		}
 		if liveSuffix != "" {
 			appendBufferTextRaw(b, liveSuffix)
 		}
 		b.StreamSuffixLen = len(liveSuffix)
 	}
-	if len(b.Text) > shellMaxBufferBytes {
+	if len(b.text()) > shellMaxBufferBytes {
 		restoreOutputBuffer(b, snap)
 		s.respondError(id, "event_failed",
 			fmt.Sprintf("output buffer size limit exceeded (max %d bytes)", shellMaxBufferBytes),
@@ -225,7 +225,7 @@ func (s *contextService) handleOutputApply(req *JsonVal, id any, audit *auditMet
 		return
 	}
 
-	changedText := b.Text != oldText
+	changedText := b.text() != oldText
 	wasParsed := out.diagParsed
 	b.Modified = false
 	b.Transient = true

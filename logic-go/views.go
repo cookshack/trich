@@ -2473,7 +2473,7 @@ func makeViewBufferMode(b *Buffer, windowed bool) *viewBuffer {
 		vb.omitText = true
 		vb.FirstLine = bufferFirstLineForMode(b)
 	} else {
-		vb.Text = b.Text
+		vb.Text = b.text()
 	}
 	return vb
 }
@@ -2698,6 +2698,20 @@ func (vm *viewManager) buildSurfaceViewsModeFor(core *SliceCore, viewports map[s
 }
 
 func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewports map[string]*viewPaneViewport, scrolls map[string]*viewScroll, windowed bool, procGranted bool, procAccessMode string, svc *contextService) []SurfaceView {
+	return vm.buildSurfaceViewsModeForServiceFilter(core, viewports, scrolls,
+		windowed, procGranted, procAccessMode, svc, "")
+}
+
+func (vm *viewManager) buildSurfaceViewModeForServiceOne(core *SliceCore, viewports map[string]*viewPaneViewport, scrolls map[string]*viewScroll, windowed bool, procGranted bool, procAccessMode string, svc *contextService, viewID string) (SurfaceView, bool) {
+	views := vm.buildSurfaceViewsModeForServiceFilter(core, viewports,
+		scrolls, windowed, procGranted, procAccessMode, svc, viewID)
+	if len(views) == 0 {
+		return SurfaceView{}, false
+	}
+	return views[0], true
+}
+
+func (vm *viewManager) buildSurfaceViewsModeForServiceFilter(core *SliceCore, viewports map[string]*viewPaneViewport, scrolls map[string]*viewScroll, windowed bool, procGranted bool, procAccessMode string, svc *contextService, onlyID string) []SurfaceView {
 	out := make([]SurfaceView, 0, len(vm.views))
 	// Resolve the pane whose viewport/scroll represents each (possibly
 	// duplicated) view: the active pane when it is actively showing the view,
@@ -2735,6 +2749,9 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 	activePane := showingPane
 	budget := viewWindowMaxBytes
 	for _, rec := range vm.views {
+		if onlyID != "" && rec.ID != onlyID {
+			continue
+		}
 		sv := SurfaceView{
 			ID:         rec.ID,
 			Kind:       rec.Kind,
@@ -4063,7 +4080,7 @@ func (s *contextService) handleViewPoint(req *JsonVal, id any, audit *auditMeta)
 	if lineCount < 1 {
 		lineCount = 1
 	}
-	textLen := len(b.Text)
+	textLen := len(b.text())
 	resolvedLine := line
 	var offset, lineStart, lineEnd, effCol int
 	if resolvedLine >= lineCount {

@@ -51,7 +51,7 @@ func sliceCurrentText(core *SliceCore) string {
 	if b == nil {
 		return ""
 	}
-	return b.Text
+	return b.text()
 }
 
 func sliceCurrentModified(core *SliceCore) bool {
@@ -102,7 +102,7 @@ func buildState(core *SliceCore) *SxNode {
 		sxAppend(rec, f)
 		f = sxList()
 		sxAddAtom(f, "text")
-		sxAddString(f, b.Text)
+		sxAddString(f, b.text())
 		sxAppend(rec, f)
 		sxAppend(root, rec)
 	}
@@ -661,7 +661,7 @@ func evaluateExpectation(core *SliceCore, work string, node *SxNode, file string
 		found := false
 		for _, b := range core.Buffers {
 			if b.Name == name {
-				actual = b.Text
+				actual = b.text()
 				found = true
 				break
 			}

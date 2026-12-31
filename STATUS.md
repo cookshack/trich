@@ -76,6 +76,21 @@ changes. Coverage: `277-topbar-options.sh` PASS; `host-unit-tests` 4307/0;
 `223`/`062`/`095`/`188`/`273`/`259`/`116`/`241` PASS. Details in
 `DECISIONS.md`.
 
+## General performance pass (2026-12-31)
+
+Large editable service buffers now use a piece table (`textStore`) so local
+typing/deletes/undo avoid full-string rebuilds (20k-line service typing ~499 ->
+~167 µs/op full response, ~143 µs/op with negotiated `view-deltas-v1` delta
+responses; host patches the active editable entry in place). `sliceApply` now
+preserves `SkipTextDiffs` across result reset, so service edits truly skip the
+unused full old/new text diff strings. Top sampling backs off while the top
+view is buried and wakes immediately on return. Dir large listings fan out
+bounded fstatat/readlinkat workers over sorted children. External stream
+batches buffer consecutive deltas into one materialization. Coverage:
+`perf_all_test.go`, updated `edit_hotpath_test.go`, full `go test .`,
+`snapshot-hotpath-check.mjs`, `service-responsive-check.mjs --bench`,
+`dir-latency-check.mjs`, `131`/`091`/`163` PASS. Details in `DECISIONS.md`.
+
 ## Burying Options no longer freezes top updates (2026-12-31)
 
 Options bury (`q` from the service-backed Options builtin) leaves the host

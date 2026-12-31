@@ -730,7 +730,7 @@ func (s *contextService) handleMarkdown(req *JsonVal, id any, audit *auditMeta) 
 				return
 			}
 			overridePath = b.Name
-			txt := b.Text
+			txt := b.text()
 			override = &txt
 		} else if !isMarkdownPath(overridePath) {
 			// Still render any explicit path (rich accepts a path), but report

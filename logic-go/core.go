@@ -105,6 +105,9 @@ type UndoEntry struct {
 	// byte length of trailing streamed output captured in Text, so undo/redo
 	// can replace it with the current live output suffix without duplication.
 	StreamSuffixLen int
+	// Store captures a piece-table buffer snapshot cheaply (shared immutable
+	// orig/add bytes + copied piece list) for large service buffers.
+	Store *textStoreSnapshot
 }
 
 type Buffer struct {
@@ -162,6 +165,10 @@ type Buffer struct {
 	colCacheLine  int
 	colCacheCol   int
 	colCacheValid bool
+	// store switches large editable buffers to a piece table so local service
+	// edits avoid rebuilding the whole string (Text stays the small-buffer /
+	// restore-time backing string; production text reads use text()).
+	store *textStore
 }
 
 type SliceCore struct {
@@ -549,8 +556,7 @@ func pushSnapshot(stack *[]UndoEntry, entry UndoEntry) {
 }
 
 func snapshotOf(b *Buffer) UndoEntry {
-	return UndoEntry{
-		Text:            b.Text,
+	entry := UndoEntry{
 		Point:           b.Point,
 		Modified:        b.Modified,
 		HasMark:         b.HasMark,
@@ -558,12 +564,25 @@ func snapshotOf(b *Buffer) UndoEntry {
 		MarkActive:      b.MarkActive,
 		StreamSuffixLen: b.StreamSuffixLen,
 	}
+	if b.store != nil {
+		entry.Store = b.store.snapshot()
+	} else {
+		entry.Text = b.text()
+	}
+	return entry
+}
+
+func undoEntryBytes(entry UndoEntry) int {
+	if entry.Store != nil {
+		return entry.Store.length
+	}
+	return len(entry.Text)
 }
 
 func undoStackBytes(stack []UndoEntry) int {
 	total := 0
 	for _, entry := range stack {
-		total += len(entry.Text)
+		total += undoEntryBytes(entry)
 	}
 	return total
 }
@@ -575,11 +594,11 @@ func trimUndoBudget(b *Buffer) {
 	total := undoStackBytes(b.Undo) + undoStackBytes(b.Redo)
 	for total > SLICE_UNDO_MAX_BYTES && len(b.Undo)+len(b.Redo) > 1 {
 		if len(b.Undo) > 0 {
-			total -= len(b.Undo[0].Text)
+			total -= undoEntryBytes(b.Undo[0])
 			b.Undo[0] = UndoEntry{}
 			b.Undo = b.Undo[1:]
 		} else {
-			total -= len(b.Redo[0].Text)
+			total -= undoEntryBytes(b.Redo[0])
 			b.Redo[0] = UndoEntry{}
 			b.Redo = b.Redo[1:]
 		}
@@ -623,7 +642,7 @@ func buildLineStarts(text string) []int {
 
 func (b *Buffer) ensureLineStarts() []int {
 	if len(b.lineStarts) == 0 {
-		b.lineStarts = buildLineStarts(b.Text)
+		b.lineStarts = buildLineStarts(b.text())
 	}
 	return b.lineStarts
 }
@@ -659,7 +678,7 @@ func firstLineStartAfter(starts []int, offset int) int {
 }
 
 func (b *Buffer) lineOfOffset(pos int) (int, int) {
-	length := len(b.Text)
+	length := b.textLen()
 	if pos < 0 {
 		pos = 0
 	}
@@ -681,25 +700,26 @@ func (b *Buffer) lineSlice(lineIndex int) string {
 		return ""
 	}
 	start := starts[lineIndex]
-	end := len(b.Text)
+	length := b.textLen()
+	end := length
 	if lineIndex+1 < len(starts) {
 		end = starts[lineIndex+1] - 1
 	}
-	if start > len(b.Text) {
-		start = len(b.Text)
+	if start > length {
+		start = length
 	}
 	if end < start {
 		end = start
 	}
-	return b.Text[start:end]
+	return b.textSlice(start, end)
 }
 
 func (b *Buffer) lineStartAt(pos int) int {
 	if pos < 0 {
 		pos = 0
 	}
-	if pos > len(b.Text) {
-		pos = len(b.Text)
+	if length := b.textLen(); pos > length {
+		pos = length
 	}
 	_, start := b.lineOfOffset(pos)
 	return start
@@ -709,15 +729,16 @@ func (b *Buffer) lineEndAt(pos int) int {
 	if pos < 0 {
 		pos = 0
 	}
-	if pos > len(b.Text) {
-		pos = len(b.Text)
+	length := b.textLen()
+	if pos > length {
+		pos = length
 	}
 	line, _ := b.lineOfOffset(pos)
 	starts := b.ensureLineStarts()
 	if line+1 < len(starts) {
 		return starts[line+1] - 1
 	}
-	return len(b.Text)
+	return length
 }
 
 // pointLineCol returns zero-based line and UTF-8 step column for byte offset
@@ -725,7 +746,7 @@ func (b *Buffer) lineEndAt(pos int) int {
 // invalid UTF-8/control bytes. Repeated queries for the same point reuse a
 // one-entry memo; text changes invalidate it.
 func (b *Buffer) pointLineCol(point int) (int, int) {
-	length := len(b.Text)
+	length := b.textLen()
 	if point < 0 {
 		point = 0
 	}
@@ -738,15 +759,30 @@ func (b *Buffer) pointLineCol(point int) (int, int) {
 	line, lineStart := b.lineOfOffset(point)
 	p := lineStart
 	col := 0
-	text := b.Text
-	for p < point && p < length {
-		if text[p] < utf8.RuneSelf {
-			p++
+	if b.store == nil {
+		text := b.text()
+		for p < point && p < length {
+			if text[p] < utf8.RuneSelf {
+				p++
+				col++
+				continue
+			}
+			p = utf8CpNext(text, length, p)
 			col++
-			continue
 		}
-		p = utf8CpNext(text, length, p)
-		col++
+	} else {
+		text := b.textSlice(lineStart, point)
+		rel := 0
+		limit := len(text)
+		for rel < limit {
+			if text[rel] < utf8.RuneSelf {
+				rel++
+				col++
+				continue
+			}
+			rel = utf8CpNext(text, limit, rel)
+			col++
+		}
 	}
 	b.colCachePoint = point
 	b.colCacheLine = line
@@ -762,21 +798,31 @@ func (b *Buffer) lineColToOffset(line1, col1 int) int {
 	if col1 < 1 {
 		col1 = 1
 	}
+	length := b.textLen()
 	starts := b.ensureLineStarts()
 	idx := line1 - 1
 	if idx >= len(starts) {
-		return len(b.Text)
+		return length
 	}
-	pos := starts[idx]
+	lineStart := starts[idx]
+	lineEnd := length
+	if idx+1 < len(starts) && starts[idx+1] > 0 {
+		lineEnd = starts[idx+1] - 1
+	}
+	if lineEnd < lineStart {
+		lineEnd = lineStart
+	}
+	text := b.textSlice(lineStart, lineEnd)
+	pos := 0
 	col := 1
-	for pos < len(b.Text) && b.Text[pos] != '\n' && col < col1 {
-		pos = utf8CpNext(b.Text, len(b.Text), pos)
+	for pos < len(text) && text[pos] != '\n' && col < col1 {
+		pos = utf8CpNext(text, len(text), pos)
 		col++
 	}
-	if pos > len(b.Text) {
-		pos = len(b.Text)
+	if pos > len(text) {
+		pos = len(text)
 	}
-	return pos
+	return lineStart + pos
 }
 
 func (b *Buffer) invalidatePointCache() {
@@ -837,7 +883,7 @@ func (b *Buffer) updateLineStartsForReplace(oldText string, start, end int, repl
 // and incrementally updates the line index. Callers pass the already built
 // replacement result to avoid an extra full-buffer copy.
 func (b *Buffer) replaceTextRange(start, end int, repl, newText string) {
-	oldText := b.Text
+	oldText := b.text()
 	length := len(oldText)
 	if start < 0 {
 		start = 0
@@ -858,6 +904,7 @@ func (b *Buffer) replaceTextRange(start, end int, repl, newText string) {
 	}
 	line, _ := lineOffsetIn(b.ensureLineStarts(), start)
 	b.updateLineStartsForReplace(oldText, start, end, repl)
+	b.store = nil
 	b.Text = newText
 	b.invalidatePointCache()
 	b.textGen++
@@ -871,7 +918,7 @@ func (b *Buffer) replaceTextRange(start, end int, repl, newText string) {
 // The line index is repaired over the minimal common-prefix/suffix changed
 // byte range, and cached cursor geometry is invalidated.
 func (b *Buffer) setText(newText string) {
-	oldText := b.Text
+	oldText := b.text()
 	if oldText == newText {
 		b.invalidatePointCache()
 		return
@@ -895,6 +942,7 @@ func (b *Buffer) setText(newText string) {
 	oldEnd := len(oldText) - suffix
 	newEnd := len(newText) - suffix
 	b.updateLineStartsForReplace(oldText, prefix, oldEnd, newText[prefix:newEnd])
+	b.store = nil
 	b.Text = newText
 	b.invalidatePointCache()
 	b.textGen++
@@ -1057,7 +1105,7 @@ func openInto(core *SliceCore, path string, res *SliceResult) bool {
 		key := "buffer." + path + ".exists"
 		resultDiff(res, key, valAtom("nil"), valInt(1))
 		key = "buffer." + path + ".text"
-		resultDiff(res, key, valAtom("nil"), valString(b.Text))
+		resultDiff(res, key, valAtom("nil"), valString(b.text()))
 		key = "buffer." + path + ".modified"
 		resultDiff(res, key, valAtom("nil"), valInt(0))
 		key = "buffer." + path + ".point"
@@ -1112,7 +1160,7 @@ func saveInto(core *SliceCore, targetArg *string, res *SliceResult) bool {
 		failResult(res, "invalid save path")
 		return false
 	}
-	oldDisk, hadOld, err := writeSaveFileAtomic(saveRoot, saveRel, b.Text)
+	oldDisk, hadOld, err := writeSaveFileAtomic(saveRoot, saveRel, b.text())
 	if err != nil {
 		if errors.Is(err, errSaveBinary) {
 			res.ErrorCode = "binary_file"
@@ -1142,9 +1190,9 @@ func saveInto(core *SliceCore, targetArg *string, res *SliceResult) bool {
 	}
 	key := "file." + target + ".text"
 	if hadOld {
-		resultDiff(res, key, valString(oldDisk), valString(b.Text))
+		resultDiff(res, key, valString(oldDisk), valString(b.text()))
 	} else {
-		resultDiff(res, key, valAtom("nil"), valString(b.Text))
+		resultDiff(res, key, valAtom("nil"), valString(b.text()))
 	}
 	key = "buffer." + b.Name + ".modified"
 	resultDiff(res, key, valInt(boolInt(oldModified)), valInt(0))
@@ -1165,8 +1213,8 @@ func requireBuffer(core *SliceCore, res *SliceResult) bool {
 }
 
 func lineStartPos(b *Buffer, pos int) int {
-	if pos > len(b.Text) {
-		pos = len(b.Text)
+	if pos > len(b.text()) {
+		pos = len(b.text())
 	}
 	if pos <= 0 {
 		return 0
@@ -1182,8 +1230,8 @@ func nextLinePos(b *Buffer, pos int) int {
 	start := lineStartPos(b, pos)
 	end := lineEndPos(b, pos)
 	col := pos - start
-	if end >= len(b.Text) {
-		return len(b.Text)
+	if end >= len(b.text()) {
+		return len(b.text())
 	}
 	nextStart := end + 1
 	nextEnd := b.lineEndAt(nextStart)
@@ -1211,8 +1259,8 @@ func prevLinePos(b *Buffer, pos int) int {
 func moveTo(core *SliceCore, target int, res *SliceResult) {
 	b := curBuf(core)
 	oldp := b.Point
-	if target > len(b.Text) {
-		target = len(b.Text)
+	if target > len(b.text()) {
+		target = len(b.text())
 	}
 	b.Point = target
 	addMoveEffect(res, b, oldp, target)
@@ -1286,7 +1334,11 @@ func insertTextCore(core *SliceCore, text string, res *SliceResult) bool {
 	}
 	oldp := b.Point
 	oldmod := b.Modified
-	oldtext := b.Text
+	fastStore := res.SkipTextDiffs && b.canUseTextStore()
+	oldtext := ""
+	if !fastStore {
+		oldtext = b.text()
+	}
 	if len(text) == 0 {
 		e := addEffect(res, "insert")
 		if e != nil {
@@ -1306,8 +1358,8 @@ func insertTextCore(core *SliceCore, text string, res *SliceResult) bool {
 			newPoint = start + len(text)
 			mapMark = func(off int) int { return newPoint }
 		} else {
-			start = editClampPos(b.Text, b.Point)
-			end = overwriteConsumeEnd(b.Text, start, text)
+			start = editClampPos(b.text(), b.Point)
+			end = overwriteConsumeEnd(b.text(), start, text)
 			newPoint = start + len(text)
 			mapMark = func(off int) int {
 				return mapOffsetReplace(off, start, end, len(text))
@@ -1318,8 +1370,12 @@ func insertTextCore(core *SliceCore, text string, res *SliceResult) bool {
 	pushUndo(b)
 	oldCachePoint, oldCacheLine, oldCacheCol, hadCache :=
 		b.colCachePoint, b.colCacheLine, b.colCacheCol, b.colCacheValid
-	nextText := b.Text[:oldp] + text + b.Text[oldp:]
-	b.replaceTextRange(oldp, oldp, text, nextText)
+	if fastStore {
+		b.replaceTextRangeStore(oldp, oldp, text)
+	} else {
+		nextText := b.text()[:oldp] + text + b.text()[oldp:]
+		b.replaceTextRange(oldp, oldp, text, nextText)
+	}
 	b.Point = oldp + len(text)
 	if hadCache && oldCachePoint == oldp &&
 		strings.IndexByte(text, '\n') < 0 {
@@ -1336,7 +1392,9 @@ func insertTextCore(core *SliceCore, text string, res *SliceResult) bool {
 		effectArg(e, valInt(oldp))
 		effectArg(e, valString(text))
 	}
-	resultDiff(res, "buffer."+b.Name+".text", valString(oldtext), valString(b.Text))
+	if !fastStore {
+		resultDiff(res, "buffer."+b.Name+".text", valString(oldtext), valString(b.text()))
+	}
 	resultDiff(res, "buffer."+b.Name+".point", valInt(oldp), valInt(b.Point))
 	resultDiff(res, "buffer."+b.Name+".modified", valInt(boolInt(oldmod)), valInt(1))
 	return true
@@ -1346,17 +1404,22 @@ func deleteRange(core *SliceCore, start, end int, res *SliceResult) {
 	b := curBuf(core)
 	oldp := b.Point
 	oldmod := b.Modified
-	if start > len(b.Text) {
-		start = len(b.Text)
+	length := b.textLen()
+	if start > length {
+		start = length
 	}
-	if end > len(b.Text) {
-		end = len(b.Text)
+	if end > length {
+		end = length
 	}
 	if end < start {
 		end = start
 	}
-	removed := b.Text[start:end]
-	oldtext := b.Text
+	removed := b.textSlice(start, end)
+	fastStore := res.SkipTextDiffs && b.canUseTextStore()
+	oldtext := ""
+	if !fastStore {
+		oldtext = b.text()
+	}
 
 	e := addEffect(res, "delete")
 	if e != nil {
@@ -1370,8 +1433,12 @@ func deleteRange(core *SliceCore, start, end int, res *SliceResult) {
 	pushUndo(b)
 	oldCachePoint, oldCacheLine, oldCacheCol, hadCache :=
 		b.colCachePoint, b.colCacheLine, b.colCacheCol, b.colCacheValid
-	nextText := b.Text[:start] + b.Text[end:]
-	b.replaceTextRange(start, end, "", nextText)
+	if fastStore {
+		b.replaceTextRangeStore(start, end, "")
+	} else {
+		nextText := b.text()[:start] + b.text()[end:]
+		b.replaceTextRange(start, end, "", nextText)
+	}
 	if b.Point > end {
 		b.Point -= len(removed)
 	} else if b.Point > start {
@@ -1389,7 +1456,9 @@ func deleteRange(core *SliceCore, start, end int, res *SliceResult) {
 	}
 	b.Modified = true
 
-	resultDiff(res, "buffer."+b.Name+".text", valString(oldtext), valString(b.Text))
+	if !fastStore {
+		resultDiff(res, "buffer."+b.Name+".text", valString(oldtext), valString(b.text()))
+	}
 	resultDiff(res, "buffer."+b.Name+".point", valInt(oldp), valInt(b.Point))
 	resultDiff(res, "buffer."+b.Name+".modified", valInt(boolInt(oldmod)), valInt(1))
 }
@@ -1400,13 +1469,13 @@ func deleteBackward(core *SliceCore, res *SliceResult) {
 		deleteRange(core, 0, 0, res)
 		return
 	}
-	start := utf8PrevPos(b.Text, b.Point)
+	start := b.prevRunePos(b.Point)
 	deleteRange(core, start, b.Point, res)
 }
 
 func deleteForward(core *SliceCore, res *SliceResult) {
 	b := curBuf(core)
-	end := utf8NextPos(b.Text, len(b.Text), b.Point)
+	end := b.nextRunePos(b.Point)
 	deleteRange(core, b.Point, end, res)
 }
 
@@ -1440,7 +1509,7 @@ func undoOrRedo(core *SliceCore, isRedo bool, res *SliceResult) {
 		}
 		return
 	}
-	oldtext := b.Text
+	oldtext := b.text()
 	oldp := b.Point
 	oldmod := b.Modified
 	pushSnapshot(to, snapshotOf(b))
@@ -1448,7 +1517,21 @@ func undoOrRedo(core *SliceCore, isRedo bool, res *SliceResult) {
 	entry := (*from)[lastIdx]
 	(*from)[lastIdx] = UndoEntry{}
 	*from = (*from)[:lastIdx]
-	b.setText(entry.Text)
+	if entry.Store != nil {
+		b.store = b.store.restoreSnapshot(entry.Store)
+		b.Text = ""
+		// Rebuild exact line starts for the restored piece table (undo is rare;
+		// avoids storing duplicate line arrays in every undo entry).
+		b.lineStarts = buildLineStarts(b.text())
+		b.invalidatePointCache()
+		b.textGen++
+		if b.textGen < 1 {
+			b.textGen = 1
+		}
+	} else {
+		b.store = nil
+		b.setText(entry.Text)
+	}
 	trimUndoBudget(b)
 	b.Point = entry.Point
 	b.Modified = entry.Modified
@@ -1457,7 +1540,7 @@ func undoOrRedo(core *SliceCore, isRedo bool, res *SliceResult) {
 	b.MarkActive = entry.MarkActive
 	b.StreamSuffixLen = entry.StreamSuffixLen
 
-	resultDiff(res, "buffer."+b.Name+".text", valString(oldtext), valString(b.Text))
+	resultDiff(res, "buffer."+b.Name+".text", valString(oldtext), valString(b.text()))
 	resultDiff(res, "buffer."+b.Name+".point", valInt(oldp), valInt(b.Point))
 	resultDiff(res, "buffer."+b.Name+".modified", valInt(boolInt(oldmod)), valInt(boolInt(b.Modified)))
 }
@@ -1492,11 +1575,11 @@ func setSelectionCore(core *SliceCore, anchor, point int, res *SliceResult) {
 	if point < 0 {
 		point = 0
 	}
-	if anchor > len(b.Text) {
-		anchor = len(b.Text)
+	if anchor > len(b.text()) {
+		anchor = len(b.text())
 	}
-	if point > len(b.Text) {
-		point = len(b.Text)
+	if point > len(b.text()) {
+		point = len(b.text())
 	}
 	oldPoint := b.Point
 	oldHas := b.HasMark
@@ -1589,10 +1672,10 @@ func computeSearch(core *SliceCore) {
 	}
 	needle := core.PromptText
 	if len(needle) == 0 {
-		if core.SearchOrigin <= len(b.Text) {
+		if core.SearchOrigin <= len(b.text()) {
 			b.Point = core.SearchOrigin
 		} else {
-			b.Point = len(b.Text)
+			b.Point = len(b.text())
 		}
 		core.SearchFailed = false
 		core.SearchHasMatch = false
@@ -1603,17 +1686,17 @@ func computeSearch(core *SliceCore) {
 		if start < 0 {
 			start = 0
 		}
-		if start > len(b.Text) {
-			start = len(b.Text)
+		if start > len(b.text()) {
+			start = len(b.text())
 		}
-		found := searchIndexFold(b.Text, needle, start)
+		found := searchIndexFold(b.text(), needle, start)
 		if found < 0 {
 			core.SearchFailed = true
 			core.SearchHasMatch = false
-			if core.SearchOrigin <= len(b.Text) {
+			if core.SearchOrigin <= len(b.text()) {
 				b.Point = core.SearchOrigin
 			} else {
-				b.Point = len(b.Text)
+				b.Point = len(b.text())
 			}
 			return
 		}
@@ -1628,17 +1711,17 @@ func computeSearch(core *SliceCore) {
 	if limit < 0 {
 		limit = 0
 	}
-	if limit > len(b.Text) {
-		limit = len(b.Text)
+	if limit > len(b.text()) {
+		limit = len(b.text())
 	}
-	found := lastOccurrenceBefore(b.Text, needle, limit)
+	found := lastOccurrenceBefore(b.text(), needle, limit)
 	if found < 0 {
 		core.SearchFailed = true
 		core.SearchHasMatch = false
-		if core.SearchOrigin <= len(b.Text) {
+		if core.SearchOrigin <= len(b.text()) {
 			b.Point = core.SearchOrigin
 		} else {
-			b.Point = len(b.Text)
+			b.Point = len(b.text())
 		}
 		return
 	}
@@ -1724,14 +1807,14 @@ func searchRepeat(core *SliceCore, forward bool, res *SliceResult) {
 		if start < 0 {
 			start = 0
 		}
-		if start > len(b.Text) {
-			start = len(b.Text)
+		if start > len(b.text()) {
+			start = len(b.text())
 		}
-		found = searchIndexFold(b.Text, needle, start)
+		found = searchIndexFold(b.text(), needle, start)
 		if recalled && found == start {
 			/* Bred search forward again uses skipCurrent: a match starting
 			 * exactly at the starting point is skipped. */
-			found = searchIndexFold(b.Text, needle, found+len(needle))
+			found = searchIndexFold(b.text(), needle, found+len(needle))
 		}
 		core.SearchBackward = false
 		if found >= 0 {
@@ -1753,10 +1836,10 @@ func searchRepeat(core *SliceCore, forward bool, res *SliceResult) {
 		if limit < 0 {
 			limit = 0
 		}
-		if limit > len(b.Text) {
-			limit = len(b.Text)
+		if limit > len(b.text()) {
+			limit = len(b.text())
 		}
-		found = lastOccurrenceBefore(b.Text, needle, limit)
+		found = lastOccurrenceBefore(b.text(), needle, limit)
 		core.SearchBackward = true
 		if found >= 0 {
 			core.SearchFailed = false
@@ -1822,15 +1905,15 @@ func searchAddWord(core *SliceCore, res *SliceResult) {
 	if start < 0 {
 		start = 0
 	}
-	if start > len(b.Text) {
-		start = len(b.Text)
+	if start > len(b.text()) {
+		start = len(b.text())
 	}
 	pattern := regexp.MustCompile("(?i)" + regexp.QuoteMeta(core.PromptText) + `[^a-zA-Z0-9]*[a-zA-Z0-9]+`)
-	loc := pattern.FindStringIndex(b.Text[start:])
+	loc := pattern.FindStringIndex(b.text()[start:])
 	setCommand(res, "add word to search")
 	if loc != nil {
 		found := start + loc[0]
-		next := TruncBytes(b.Text[found:start+loc[1]], 1023)
+		next := TruncBytes(b.text()[found:start+loc[1]], 1023)
 		core.PromptText = next
 		core.PromptCursor = len(next)
 		core.SearchBackward = false
@@ -1859,10 +1942,10 @@ func searchAcceptOrCancel(core *SliceCore, cancel bool, res *SliceResult) {
 	wasActive := core.PromptActive
 	oldkind := TruncBytes(core.PromptKind, 31)
 	if cancel {
-		if core.SearchOrigin <= len(b.Text) {
+		if core.SearchOrigin <= len(b.text()) {
 			b.Point = core.SearchOrigin
 		} else {
-			b.Point = len(b.Text)
+			b.Point = len(b.text())
 		}
 	} else if core.PromptText != "" {
 		core.SearchLastNeedle = TruncBytes(core.PromptText, 1023)
@@ -2044,10 +2127,10 @@ func queryReplaceFindFrom(core *SliceCore, from int) bool {
 	if from < 0 {
 		from = 0
 	}
-	if from > len(b.Text) {
+	if from > len(b.text()) {
 		return false
 	}
-	idx := strings.Index(b.Text[from:], core.QueryReplaceFrom)
+	idx := strings.Index(b.text()[from:], core.QueryReplaceFrom)
 	if idx < 0 {
 		return false
 	}
@@ -2144,12 +2227,12 @@ func queryReplaceCancel(core *SliceCore, res *SliceResult) {
 
 func queryReplaceSplice(core *SliceCore, start, end int, replacement string, res *SliceResult) bool {
 	b := curBuf(core)
-	if b == nil || start < 0 || end < start || end > len(b.Text) {
+	if b == nil || start < 0 || end < start || end > len(b.text()) {
 		return false
 	}
-	oldtext := b.Text
+	oldtext := b.text()
 	oldmod := b.Modified
-	next := b.Text[:start] + replacement + b.Text[end:]
+	next := b.text()[:start] + replacement + b.text()[end:]
 	if next == oldtext {
 		return false
 	}
@@ -2163,7 +2246,7 @@ func queryReplaceSplice(core *SliceCore, start, end int, replacement string, res
 		effectArg(e, valString(oldtext[start:end]))
 		effectArg(e, valString(replacement))
 	}
-	resultDiff(res, "buffer."+b.Name+".text", valString(oldtext), valString(b.Text))
+	resultDiff(res, "buffer."+b.Name+".text", valString(oldtext), valString(b.text()))
 	resultDiff(res, "buffer."+b.Name+".modified", valInt(boolInt(oldmod)), valInt(1))
 	return true
 }
@@ -2232,7 +2315,7 @@ func queryReplaceAll(core *SliceCore, res *SliceResult) {
 		queryReplaceClose(core, res)
 		return
 	}
-	oldtext := b.Text
+	oldtext := b.text()
 	oldmod := b.Modified
 	tailStart := core.QueryReplaceMatchStart
 	if tailStart < 0 || tailStart > len(oldtext) {
@@ -2259,7 +2342,7 @@ func queryReplaceAll(core *SliceCore, res *SliceResult) {
 		pushUndo(b)
 		b.replaceTextRange(tailStart, len(oldtext), newtail, newtext)
 		b.Modified = true
-		resultDiff(res, "buffer."+b.Name+".text", valString(oldtext), valString(b.Text))
+		resultDiff(res, "buffer."+b.Name+".text", valString(oldtext), valString(b.text()))
 		resultDiff(res, "buffer."+b.Name+".modified", valInt(boolInt(oldmod)), valInt(1))
 	}
 	newPoint := b.Point
@@ -2781,8 +2864,8 @@ func nextLinePosN(b *Buffer, pos, count int) int {
 	for i := 0; i < count; i++ {
 		start := lineStartPos(b, cur)
 		end := lineEndPos(b, cur)
-		if end >= len(b.Text) {
-			return len(b.Text)
+		if end >= len(b.text()) {
+			return len(b.text())
 		}
 		nextStart := end + 1
 		nextEnd := lineEndPos(b, nextStart)
@@ -2920,7 +3003,7 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, u int, res *Sli
 				return false
 			}
 			setCommand(res, "buffer end")
-			moveTo(core, len(curBuf(core).Text), res)
+			moveTo(core, len(curBuf(core).text()), res)
 			return true
 		}
 		if t == "A-<" || t == "Home" {
@@ -2956,7 +3039,7 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, u int, res *Sli
 			setCommand(res, "forward char")
 			pos := b.Point
 			for i := 0; i < count; i++ {
-				pos = utf8NextPos(b.Text, len(b.Text), pos)
+				pos = utf8NextPos(b.text(), len(b.text()), pos)
 			}
 			moveTo(core, pos, res)
 			return true
@@ -2969,7 +3052,7 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, u int, res *Sli
 			setCommand(res, "backward char")
 			pos := b.Point
 			for i := 0; i < count; i++ {
-				pos = utf8PrevPos(b.Text, pos)
+				pos = utf8PrevPos(b.text(), pos)
 			}
 			moveTo(core, pos, res)
 			return true
@@ -2982,7 +3065,7 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, u int, res *Sli
 			setCommand(res, "word forward")
 			pos := b.Point
 			for i := 0; i < count; i++ {
-				next := wordForwardPos(b.Text, pos)
+				next := wordForwardPos(b.text(), pos)
 				if next == pos {
 					break
 				}
@@ -2999,7 +3082,7 @@ func handleKeyNormal(core *SliceCore, seq string, toks []string, u int, res *Sli
 			setCommand(res, "word backward")
 			pos := b.Point
 			for i := 0; i < count; i++ {
-				prev := wordBackwardPos(b.Text, pos)
+				prev := wordBackwardPos(b.text(), pos)
 				if prev == pos {
 					break
 				}
@@ -3281,7 +3364,7 @@ func pageMoveCore(core *SliceCore, forward bool, res *SliceResult) {
 			}
 		}
 		if target < 0 {
-			target = len(b.Text)
+			target = len(b.text())
 		}
 	} else {
 		for i := line - 1; i >= 0; i-- {
@@ -3302,7 +3385,7 @@ func moveCommand(core *SliceCore, cmd string, res *SliceResult) {
 	target := b.Point
 	switch cmd {
 	case "buffer end":
-		target = len(b.Text)
+		target = len(b.text())
 	case "buffer start":
 		target = 0
 	case "line start":
@@ -3310,17 +3393,17 @@ func moveCommand(core *SliceCore, cmd string, res *SliceResult) {
 	case "line end":
 		target = lineEndPos(b, b.Point)
 	case "forward char":
-		target = utf8NextPos(b.Text, len(b.Text), b.Point)
+		target = utf8NextPos(b.text(), len(b.text()), b.Point)
 	case "backward char":
-		target = utf8PrevPos(b.Text, b.Point)
+		target = utf8PrevPos(b.text(), b.Point)
 	case "next line":
 		target = nextLinePos(b, b.Point)
 	case "previous line":
 		target = prevLinePos(b, b.Point)
 	case "word forward":
-		target = wordForwardPos(b.Text, b.Point)
+		target = wordForwardPos(b.text(), b.Point)
 	case "word backward":
-		target = wordBackwardPos(b.Text, b.Point)
+		target = wordBackwardPos(b.text(), b.Point)
 	}
 	moveTo(core, target, res)
 }
@@ -3473,7 +3556,7 @@ func handleCommandInner(core *SliceCore, ev SliceEvent, res *SliceResult) bool {
 		if !requireBuffer(core, res) {
 			return false
 		}
-		setSelectionCore(core, 0, len(curBuf(core).Text), res)
+		setSelectionCore(core, 0, len(curBuf(core).text()), res)
 		return true
 	case "toggle overwrite":
 		if !requireBuffer(core, res) {
@@ -3869,7 +3952,8 @@ func eventFromNode(node *SxNode) (SliceEvent, string) {
 /* Apply */
 
 func sliceApply(core *SliceCore, ev SliceEvent, res *SliceResult) bool {
-	*res = SliceResult{OK: true, Command: "none"}
+	skipTextDiffs := res.SkipTextDiffs
+	*res = SliceResult{OK: true, Command: "none", SkipTextDiffs: skipTextDiffs}
 	if ev.Type != SLICE_EVENT_KEY && ev.Type != SLICE_EVENT_COMMAND {
 		core.resetComplete()
 	}

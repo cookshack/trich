@@ -240,7 +240,7 @@ func (s *contextService) openFileInternal(path, display string, line1, col1 int,
 		}
 	}
 	s.ensureFileBaseline(b)
-	target := lineColToOffset(b.Text, line1, col1)
+	target := lineColToOffset(b.text(), line1, col1)
 	var mv SliceResult
 	mv.OK = true
 	moveTo(s.core, target, &mv)
@@ -396,7 +396,7 @@ func (s *contextService) handleOpenFile(req *JsonVal, id any, audit *auditMeta) 
 		"created": created,
 	}
 	if b != nil {
-		line, col := pointLineCol(b.Text, b.Point)
+		line, col := pointLineCol(b.text(), b.Point)
 		fields["point"] = viewPoint{Offset: b.Point, Line: line, Col: col}
 	}
 	s.respond(id, fields, audit)
@@ -3755,7 +3755,7 @@ func (s *contextService) handleCodeRowOp(req *JsonVal, id any, audit *auditMeta)
 			extra["action_index"] = *actionIndex
 		}
 		if b := curBuf(s.core); b != nil {
-			pline, pcol := pointLineCol(b.Text, b.Point)
+			pline, pcol := pointLineCol(b.text(), b.Point)
 			extra["point"] = viewPoint{Offset: b.Point, Line: pline, Col: pcol}
 		}
 		s.respondCodeRow(id, audit, snap, rec, ext, action, row, extra)

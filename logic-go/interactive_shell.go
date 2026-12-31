@@ -364,10 +364,10 @@ func (o *shellViewState) setInteractiveLastLine(newLast string) {
 	text := strings.Join(o.lines, "\n")
 	b := o.syncBufFromLines()
 	if b != nil {
-		if b.Text != text {
+		if b.text() != text {
 			b.setText(text)
 		}
-		b.Point = len(b.Text)
+		b.Point = len(b.text())
 		b.HasMark = false
 		b.Mark = 0
 		b.MarkActive = false

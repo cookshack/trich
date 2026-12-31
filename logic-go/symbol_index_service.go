@@ -106,10 +106,10 @@ func (s *contextService) captureSymbolBuffers() []symbolBufferSnapshot {
 		if indexLanguageForPath(b.Name) == "" {
 			continue
 		}
-		if len(b.Text) > symbolIndexMaxOverlayBytes {
+		if b.textLen() > symbolIndexMaxOverlayBytes {
 			continue
 		}
-		out = append(out, symbolBufferSnapshot{Name: b.Name, Text: b.Text, Modified: b.Modified})
+		out = append(out, symbolBufferSnapshot{Name: b.Name, Text: b.text(), Modified: b.Modified})
 		if len(out) >= 256 {
 			break
 		}

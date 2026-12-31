@@ -274,7 +274,7 @@ func (o *shellViewState) syncBufFromLines() *Buffer {
 		return nil
 	}
 	text := o.linesText()
-	if b.Text != text {
+	if b.text() != text {
 		b.setText(text)
 		if b.Point > len(text) {
 			b.Point = len(text)
@@ -295,8 +295,8 @@ func appendBufferTextRaw(b *Buffer, s string) {
 	if b == nil || s == "" {
 		return
 	}
-	oldLen := len(b.Text)
-	next := b.Text + s
+	oldLen := len(b.text())
+	next := b.text() + s
 	b.replaceTextRange(oldLen, oldLen, s, next)
 }
 
@@ -311,15 +311,15 @@ func (o *shellViewState) commitEditableText(textChanged bool) {
 	if b.Point < 0 {
 		b.Point = 0
 	}
-	if b.Point > len(b.Text) {
-		b.Point = len(b.Text)
+	if b.Point > len(b.text()) {
+		b.Point = len(b.text())
 	}
 	if b.HasMark {
 		if b.Mark < 0 {
 			b.Mark = 0
 		}
-		if b.Mark > len(b.Text) {
-			b.Mark = len(b.Text)
+		if b.Mark > len(b.text()) {
+			b.Mark = len(b.text())
 		}
 	}
 	b.Modified = false
@@ -327,7 +327,7 @@ func (o *shellViewState) commitEditableText(textChanged bool) {
 	if !textChanged {
 		return
 	}
-	lines := splitContentLines(b.Text)
+	lines := splitContentLines(b.text())
 	if len(lines) == 0 {
 		lines = []string{""}
 	}
@@ -380,7 +380,7 @@ func (o *shellViewState) appendOutput(chunk string) {
 		return
 	}
 	if o.buf != nil {
-		avail := shellMaxBufferBytes - len(o.buf.Text)
+		avail := shellMaxBufferBytes - len(o.buf.text())
 		if avail <= 0 {
 			o.Truncated = true
 			return

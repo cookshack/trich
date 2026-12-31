@@ -288,13 +288,13 @@ func (s *contextService) handleSaveAs(req *JsonVal, id any, audit *auditMeta) {
 		}
 		mode = os.FileMode(fiSt.Mode).Perm()
 	}
-	if binaryTextAt("", rel, b.Text) {
+	if binaryTextAt("", rel, b.text()) {
 		s.respondError(id, "binary_file",
 			"save-as target is a binary file: "+TruncBytes(rel, 120), audit,
 			map[string]any{"path": rel})
 		return
 	}
-	if err := writeSaveAsAtomicAt(parentFd, base, b.Text, mode, exists); err != nil {
+	if err := writeSaveAsAtomicAt(parentFd, base, b.text(), mode, exists); err != nil {
 		s.respondError(id, "event_failed",
 			"cannot write "+TruncBytes(rel, 120)+": "+StrerrorLike(err), audit,
 			map[string]any{"path": rel})
@@ -476,7 +476,7 @@ func (s *contextService) handleRevertBuffer(req *JsonVal, id any, audit *auditMe
 		}
 	}
 	text := string(data)
-	oldText := b.Text
+	oldText := b.text()
 	oldModified := b.Modified
 	oldPoint := b.Point
 	oldHasMark := b.HasMark

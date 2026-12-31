@@ -2160,8 +2160,413 @@ static void parse_view_cursor_selection(ServiceViewEntry *e, const JVal *o) {
   }
 }
 
+static void parse_view_entry_obj(ServiceViewEntry *e, const JVal *o) {
+  int j;
+
+  if (!e)
+    return;
+  memset(e, 0, sizeof(*e));
+  if (!o || o->kind != J_OBJ)
+    return;
+  e->id = dup_json_str(o, "id");
+  e->kind = dup_json_str(o, "kind");
+  e->surface = dup_json_str(o, "surface");
+  e->title = dup_json_str(o, "title");
+  e->current_dir = dup_json_str(o, "current_dir");
+  e->editable = jbool(o, "editable", 0);
+  e->line_count = (int)jint(o, "line_count", 0);
+  e->content_revision = (int)jint(o, "content_revision", 0);
+  {
+    const JVal *lines = jget(o, "lines");
+
+    if (lines && lines->kind == J_ARR && lines->len > 0) {
+      e->lines = calloc((size_t)lines->len, sizeof(char *));
+      if (e->lines) {
+        e->n_lines = lines->len;
+        for (j = 0; j < lines->len; j++) {
+          const JVal *it = lines->items[j];
+
+          e->lines[j] = xstrdup0(it && it->kind == J_STR ? it->str : "");
+        }
+      }
+    }
+  }
+  parse_entry_window(e, jget(o, "window"));
+  {
+    const JVal *buf = jget(o, "buffer");
+    const JVal *pt = jget(o, "point");
+
+    if (buf && buf->kind == J_OBJ) {
+      const JVal *mk = jget(buf, "mark");
+      const JVal *bt = jget(buf, "text");
+
+      e->buffer_name = dup_json_str(buf, "name");
+      e->modified = jbool(buf, "modified", jbool(o, "modified", 0));
+      e->overwrite = jbool(buf, "overwrite", jbool(o, "overwrite", 0));
+      e->modified_on_disk = jbool(o, "modified_on_disk",
+                                 jbool(buf, "modified_on_disk", 0));
+      e->text = dup_json_str(buf, "text");
+      if (bt && bt->kind == J_STR)
+        e->has_buffer_text = 1;
+      {
+        const JVal *fl = jget(buf, "first_line");
+
+        if (fl && fl->kind == J_STR)
+          e->first_line = xstrdup0(fl->str);
+      }
+      if (mk && mk->kind == J_NUM) {
+        const JVal *ma = jget(buf, "mark_active");
+
+        e->has_mark = 1;
+        e->mark = (int)mk->inum;
+        e->mark_active = 1;
+        if (ma && ma->kind == J_BOOL)
+          e->mark_active = ma->b;
+      }
+    }
+    else {
+      e->modified = jbool(o, "modified", 0);
+      e->overwrite = jbool(o, "overwrite", 0);
+      e->modified_on_disk = jbool(o, "modified_on_disk", 0);
+    }
+    if (pt && pt->kind == J_OBJ) {
+      const JVal *poff = jget(pt, "offset");
+
+      e->point_line = (int)jint(pt, "line", 0);
+      e->point_col = (int)jint(pt, "col", 0);
+      if (poff && poff->kind == J_NUM) {
+        e->point_offset = (int)poff->inum;
+        e->has_point_offset = 1;
+      }
+    }
+  }
+  {
+    const JVal *ext = jget(o, "external");
+
+    if (ext && ext->kind == J_OBJ) {
+      const JVal *perm = jget(ext, "pending_permission");
+      const JVal *question = jget(ext, "pending_question");
+      const JVal *prompt = jget(ext, "prompt");
+
+      e->session_id = dup_json_str(ext, "session_id");
+      e->container_ref = dup_json_str(ext, "container_ref");
+      e->buffer_id = dup_json_str(ext, "buffer_id");
+      e->thinking = dup_json_str(ext, "thinking");
+      e->parent_session_id = dup_json_str(ext, "parent_session_id");
+      e->lane = dup_json_str(ext, "lane");
+      e->lane_kind = dup_json_str(ext, "lane_kind");
+      e->status = dup_json_str(ext, "status");
+      e->agent = dup_json_str(ext, "agent");
+      e->model = dup_json_str(ext, "model");
+      e->provider = dup_json_str(ext, "provider");
+      e->variant = dup_json_str(ext, "variant");
+      e->last_tokens = (long long)jint(ext, "last_tokens", 0);
+      e->context_limit = (long long)jint(ext, "context_limit", 0);
+      e->ext_title = dup_json_str(ext, "title");
+      e->reattach = dup_json_str(ext, "reattach");
+      e->error = dup_json_str(ext, "error");
+      e->retry_attempt = (int)jint(ext, "retry_attempt", 0);
+      e->retry_message = dup_json_str(ext, "retry_message");
+      e->net_stale = jbool(ext, "net_stale", 0);
+      if (perm && perm->kind == J_OBJ)
+        e->pending_permission = dup_json_str(perm, "id");
+      if (question && question->kind == J_OBJ) {
+        e->pending_question = dup_json_str(question, "id");
+        e->pending_question_title = dup_json_str(question, "title");
+        parse_question(question, &e->pending_question_data);
+      }
+      {
+        const JVal *questions = jget(ext, "questions");
+
+        if (questions && questions->kind == J_ARR && questions->len > 0) {
+          int qi;
+
+          e->questions = calloc((size_t)questions->len, sizeof(ServiceQuestion));
+          if (e->questions) {
+            e->n_questions = questions->len;
+            for (qi = 0; qi < questions->len; qi++)
+              parse_question(questions->items[qi], &e->questions[qi]);
+          }
+        }
+      }
+      if (prompt && prompt->kind == J_OBJ) {
+        const JVal *q = jget(prompt, "queued");
+
+        e->prompt_active = jbool(prompt, "active", 0);
+        e->prompt_last = dup_json_str(prompt, "last");
+        if (q && q->kind == J_ARR)
+          e->prompt_queued = q->len;
+      }
+    }
+  }
+  {
+    const JVal *list = jget(o, "listing");
+
+    if (list && list->kind == J_OBJ) {
+      const JVal *entries = jget(list, "entries");
+      const JVal *inval = jget(list, "invalidation");
+      const JVal *sel = jget(list, "selection");
+      const JVal *marks = jget(list, "marks");
+
+      e->listing_path = dup_json_str(list, "path");
+      e->listing_parent = dup_json_str(list, "parent");
+      e->listing_sort = dup_json_str(list, "sort");
+      e->listing_filter = dup_json_str(list, "filter");
+      e->listing_cursor = (int)jint(list, "cursor", 0);
+      e->listing_revision = (int)jint(list, "revision", 0);
+      e->listing_show_hidden = jbool(list, "show_hidden", 0);
+      e->listing_show_backups = jbool(list, "show_backups", 0);
+      if (entries && entries->kind == J_ARR) {
+        int ei;
+
+        e->listing_entries = entries->len;
+        e->listing_entry_items =
+            calloc((size_t)entries->len, sizeof(ServiceListingEntry));
+        if (e->listing_entry_items)
+          e->n_listing_entry_items = entries->len;
+        for (ei = 0; ei < entries->len; ei++) {
+          const JVal *it = entries->items[ei];
+          ServiceListingEntry *le = e->listing_entry_items
+                                        ? &e->listing_entry_items[ei]
+                                        : NULL;
+
+          if (!it || it->kind != J_OBJ)
+            continue;
+          if (jbool(it, "hidden", 0))
+            e->listing_hidden_entries++;
+          if (jbool(it, "backup", 0))
+            e->listing_backup_entries++;
+          if (le) {
+            le->name = dup_json_str(it, "name");
+            le->path = dup_json_str(it, "path");
+            le->kind = dup_json_str(it, "kind");
+            le->user = dup_json_str(it, "user");
+            le->group = dup_json_str(it, "group");
+            le->link_target = dup_json_str(it, "link_target");
+            le->size = jint(it, "size", 0);
+            le->mtime = jint(it, "mtime", 0);
+            le->mode = (uint32_t)jint(it, "mode", 0);
+            le->uid = (uint32_t)jint(it, "uid", 0);
+            le->gid = (uint32_t)jint(it, "gid", 0);
+            le->hidden = jbool(it, "hidden", 0);
+            le->backup = jbool(it, "backup", 0);
+            le->link_broken = jbool(it, "link_broken", 0);
+          }
+        }
+      }
+      {
+        const JVal *header = jget(list, "header");
+
+        if (header && header->kind == J_OBJ) {
+          const JVal *segs = jget(header, "segments");
+
+          e->listing_header_icon = dup_json_str(header, "icon");
+          e->listing_header_path = dup_json_str(header, "path");
+          if (segs && segs->kind == J_ARR && segs->len > 0) {
+            int si;
+
+            e->listing_header_segments = calloc(
+                (size_t)segs->len, sizeof(ServiceListingHeaderSegment));
+            if (e->listing_header_segments) {
+              e->n_listing_header_segments = segs->len;
+              for (si = 0; si < segs->len; si++) {
+                const JVal *it = segs->items[si];
+                ServiceListingHeaderSegment *hs =
+                    &e->listing_header_segments[si];
+
+                if (!it || it->kind != J_OBJ)
+                  continue;
+                hs->label = dup_json_str(it, "label");
+                hs->path = dup_json_str(it, "path");
+                hs->kind = dup_json_str(it, "kind");
+              }
+            }
+          }
+        }
+      }
+      {
+        const JVal *v;
+
+        v = jget(list, "entries_total");
+        if (v && v->kind == J_NUM)
+          e->listing_entries = (int)v->inum;
+        v = jget(list, "entries_start");
+        if (v && v->kind == J_NUM)
+          e->listing_entries_start = (int)v->inum;
+        v = jget(list, "entries_hidden");
+        if (v && v->kind == J_NUM)
+          e->listing_hidden_entries = (int)v->inum;
+        v = jget(list, "entries_backup");
+        if (v && v->kind == J_NUM)
+          e->listing_backup_entries = (int)v->inum;
+        {
+          const JVal *ed = jget(list, "entry_dirs");
+          const JVal *ef = jget(list, "entry_files");
+          const JVal *el = jget(list, "entry_links");
+
+          if ((ed && ed->kind == J_NUM) || (ef && ef->kind == J_NUM) ||
+              (el && el->kind == J_NUM)) {
+            e->listing_has_entry_counts = 1;
+            e->listing_dir_count =
+                ed && ed->kind == J_NUM ? (int)ed->inum : 0;
+            e->listing_file_count =
+                ef && ef->kind == J_NUM ? (int)ef->inum : 0;
+            e->listing_link_count =
+                el && el->kind == J_NUM ? (int)el->inum : 0;
+          }
+        }
+      }
+      if (inval && inval->kind == J_OBJ) {
+        e->listing_invalidation_mode = dup_json_str(inval, "mode");
+        e->listing_invalidation_revision =
+            (int)jint(inval, "revision", 0);
+      }
+      if (sel && sel->kind == J_OBJ) {
+        e->listing_selection_id = dup_json_str(sel, "id");
+        e->listing_selection_path = dup_json_str(sel, "path");
+        e->listing_selection_kind = dup_json_str(sel, "kind");
+        e->listing_selection_name = dup_json_str(sel, "name");
+        e->listing_selection_row = (int)jint(sel, "row", 0);
+      }
+      if (marks && marks->kind == J_ARR && marks->len > 0) {
+        int mi;
+
+        e->listing_marks = calloc((size_t)marks->len, sizeof(char *));
+        if (e->listing_marks) {
+          e->n_listing_marks = marks->len;
+          for (mi = 0; mi < marks->len; mi++) {
+            const JVal *it = marks->items[mi];
+
+            e->listing_marks[mi] =
+                xstrdup0(it && it->kind == J_STR ? it->str : "");
+          }
+        }
+      }
+    }
+  }
+  {
+    const JVal *out = jget(o, "output");
+
+    if (out && out->kind == J_OBJ) {
+      const JVal *ex = jget(out, "exit_code");
+
+      e->output_kind = dup_json_str(out, "kind");
+      e->output_command = dup_json_str(out, "command");
+      e->output_cwd = dup_json_str(out, "cwd");
+      e->output_status = dup_json_str(out, "status");
+      e->output_error = dup_json_str(out, "error");
+      e->output_running = jbool(out, "running", 0);
+      e->output_truncated = jbool(out, "truncated", 0);
+      e->output_bytes = (int)jint(out, "output_bytes", 0);
+      e->output_limit = (int)jint(out, "output_limit", 0);
+      e->output_timeout_ms = (int)jint(out, "timeout_ms", 0);
+      e->output_restored = jbool(out, "restored", 0);
+      e->output_interactive = jbool(out, "interactive", 0);
+      e->output_busy = jbool(out, "busy", 0);
+      {
+        const JVal *cex = jget(out, "command_exit_code");
+
+        if (cex && cex->kind == J_NUM) {
+          e->output_has_command_exit_code = 1;
+          e->output_command_exit_code = (int)jint(out, "command_exit_code", 0);
+        }
+      }
+      e->output_diagnostic_count =
+          (int)jint(out, "diagnostic_count", 0);
+      e->output_diagnostic_index =
+          (int)jint(out, "diagnostic_index", -1);
+      e->output_diagnostic_limit =
+          (int)jint(out, "diagnostic_limit", 0);
+      e->output_diagnostics_truncated =
+          jbool(out, "diagnostics_truncated", 0);
+      if (ex && ex->kind == J_NUM) {
+        e->output_has_exit_code = 1;
+        e->output_exit_code = (int)jint(out, "exit_code", 0);
+      }
+    }
+  }
+  {
+    const JVal *bt = jget(o, "builtin");
+
+    if (bt && bt->kind == J_OBJ) {
+      e->has_builtin = 1;
+      e->builtin_surface = dup_json_str(bt, "surface");
+      e->builtin_mode = dup_json_str(bt, "mode");
+      e->builtin_restore_policy = dup_json_str(bt, "restore_policy");
+      e->builtin_cursor = (int)jint(bt, "cursor", 0);
+      e->builtin_selected = dup_json_str(bt, "selected");
+      e->builtin_line_count = (int)jint(bt, "line_count", 0);
+      e->builtin_draft = dup_json_str(bt, "draft");
+      e->builtin_draft_cursor = (int)jint(bt, "draft_cursor", 0);
+      e->builtin_mounts_set = jbool(bt, "mounts_set", 0);
+      e->builtin_focus = dup_json_str(bt, "focus");
+      e->builtin_mount_cursor = (int)jint(bt, "mount_cursor", 0);
+      e->builtin_mount_scroll = (int)jint(bt, "mount_scroll", 0);
+      e->builtin_initial_prompt = jbool(bt, "initial_prompt", 0);
+      e->builtin_agent = dup_json_str(bt, "agent");
+      e->builtin_thinking = dup_json_str(bt, "thinking");
+      e->builtin_provider = dup_json_str(bt, "provider");
+      e->builtin_model = dup_json_str(bt, "model");
+      e->builtin_variant = dup_json_str(bt, "variant");
+      {
+        const JVal *bm = jget(bt, "mounts");
+
+        if (bm && bm->kind == J_ARR && bm->len > 0) {
+          int bmi;
+
+          e->builtin_mounts = calloc((size_t)bm->len, sizeof(char *));
+          if (e->builtin_mounts) {
+            e->n_builtin_mounts = bm->len;
+            for (bmi = 0; bmi < bm->len; bmi++) {
+              const JVal *it = bm->items[bmi];
+
+              e->builtin_mounts[bmi] =
+                  xstrdup0(it && it->kind == J_STR ? it->str : "");
+            }
+          }
+        }
+      }
+    }
+  }
+  parse_view_rows(e, jget(o, "rows"));
+  {
+    const JVal *proc = jget(o, "processes");
+
+    if (proc && proc->kind == J_OBJ) {
+      e->has_processes = 1;
+      parse_processes_obj(&e->processes, proc);
+    }
+  }
+  {
+    const JVal *md = jget(o, "markdown");
+
+    if (md && md->kind == J_OBJ) {
+      e->has_markdown = 1;
+      parse_markdown_obj(&e->markdown, md);
+    }
+  }
+  parse_view_cursor_selection(e, o);
+  {
+    const JVal *actions = jget(o, "actions");
+    int ai;
+
+    if (actions && actions->kind == J_ARR) {
+      for (ai = 0; ai < actions->len; ai++) {
+        const JVal *a = actions->items[ai];
+        const char *op = jstr(a, "op");
+
+        if (op && strcmp(op, "open-file") == 0 && !e->action_open_path) {
+          e->action_open_path = dup_json_str(a, "path");
+          e->action_open_line = (int)jint(a, "line", 1);
+          e->action_open_col = (int)jint(a, "col", 1);
+        }
+      }
+    }
+  }
+}
+
 static void parse_view_entries(ServiceView *v, const JVal *arr) {
-  int i, j;
+  int i;
 
   if (!arr || arr->kind != J_ARR || arr->len <= 0)
     return;
@@ -2169,408 +2574,49 @@ static void parse_view_entries(ServiceView *v, const JVal *arr) {
   if (!v->entries)
     return;
   v->n_entries = arr->len;
-  for (i = 0; i < arr->len; i++) {
-    const JVal *o = arr->items[i];
-    ServiceViewEntry *e = &v->entries[i];
+  for (i = 0; i < arr->len; i++)
+    parse_view_entry_obj(&v->entries[i], arr->items[i]);
+}
 
-    memset(e, 0, sizeof(*e));
-    if (!o || o->kind != J_OBJ)
+static void apply_view_entry_delta(ServiceView *v, const JVal *d) {
+  const JVal *ent;
+  const char *vid;
+  int i;
+
+  if (!v || !d || d->kind != J_OBJ)
+    return;
+  if (jget(d, "seq"))
+    v->seq = (int)jint(d, "seq", v->seq);
+  ent = jget(d, "entry");
+  if (!ent || ent->kind != J_OBJ)
+    return;
+  vid = jstr(ent, "id");
+  if (!vid || !vid[0])
+    return;
+  for (i = 0; i < v->n_entries; i++) {
+    ServiceViewEntry ne;
+
+    if (!v->entries[i].id || strcmp(v->entries[i].id, vid) != 0)
       continue;
-    e->id = dup_json_str(o, "id");
-    e->kind = dup_json_str(o, "kind");
-    e->surface = dup_json_str(o, "surface");
-    e->title = dup_json_str(o, "title");
-    e->current_dir = dup_json_str(o, "current_dir");
-    e->editable = jbool(o, "editable", 0);
-    e->line_count = (int)jint(o, "line_count", 0);
-    e->content_revision = (int)jint(o, "content_revision", 0);
-    {
-      const JVal *lines = jget(o, "lines");
-
-      if (lines && lines->kind == J_ARR && lines->len > 0) {
-        e->lines = calloc((size_t)lines->len, sizeof(char *));
-        if (e->lines) {
-          e->n_lines = lines->len;
-          for (j = 0; j < lines->len; j++) {
-            const JVal *it = lines->items[j];
-
-            e->lines[j] = xstrdup0(it && it->kind == J_STR ? it->str : "");
-          }
-        }
-      }
+    memset(&ne, 0, sizeof(ne));
+    parse_view_entry_obj(&ne, ent);
+    entry_clear(&v->entries[i]);
+    v->entries[i] = ne;
+    v->has_buffer = 1;
+    free(v->buffer_name);
+    v->buffer_name = dup_json_str(ent, "buffer");
+    if (ne.buffer_name) {
+      free(v->buffer_name);
+      v->buffer_name = xstrdup0(ne.buffer_name);
     }
-    parse_entry_window(e, jget(o, "window"));
-    {
-      const JVal *buf = jget(o, "buffer");
-      const JVal *pt = jget(o, "point");
-
-      if (buf && buf->kind == J_OBJ) {
-        const JVal *mk = jget(buf, "mark");
-        const JVal *bt = jget(buf, "text");
-
-        e->buffer_name = dup_json_str(buf, "name");
-        e->modified = jbool(buf, "modified", jbool(o, "modified", 0));
-        e->overwrite = jbool(buf, "overwrite", jbool(o, "overwrite", 0));
-        e->modified_on_disk = jbool(o, "modified_on_disk",
-                                   jbool(buf, "modified_on_disk", 0));
-        e->text = dup_json_str(buf, "text");
-        if (bt && bt->kind == J_STR)
-          e->has_buffer_text = 1;
-        {
-          const JVal *fl = jget(buf, "first_line");
-
-          if (fl && fl->kind == J_STR)
-            e->first_line = xstrdup0(fl->str);
-        }
-        if (mk && mk->kind == J_NUM) {
-          const JVal *ma = jget(buf, "mark_active");
-
-          e->has_mark = 1;
-          e->mark = (int)mk->inum;
-          e->mark_active = 1;
-          if (ma && ma->kind == J_BOOL)
-            e->mark_active = ma->b;
-        }
-      }
-      else {
-        e->modified = jbool(o, "modified", 0);
-        e->overwrite = jbool(o, "overwrite", 0);
-        e->modified_on_disk = jbool(o, "modified_on_disk", 0);
-      }
-      if (pt && pt->kind == J_OBJ) {
-        const JVal *poff = jget(pt, "offset");
-
-        e->point_line = (int)jint(pt, "line", 0);
-        e->point_col = (int)jint(pt, "col", 0);
-        if (poff && poff->kind == J_NUM) {
-          e->point_offset = (int)poff->inum;
-          e->has_point_offset = 1;
-        }
-      }
-    }
-    {
-      const JVal *ext = jget(o, "external");
-
-      if (ext && ext->kind == J_OBJ) {
-        const JVal *perm = jget(ext, "pending_permission");
-        const JVal *question = jget(ext, "pending_question");
-        const JVal *prompt = jget(ext, "prompt");
-
-        e->session_id = dup_json_str(ext, "session_id");
-        e->container_ref = dup_json_str(ext, "container_ref");
-        e->buffer_id = dup_json_str(ext, "buffer_id");
-        e->thinking = dup_json_str(ext, "thinking");
-        e->parent_session_id = dup_json_str(ext, "parent_session_id");
-        e->lane = dup_json_str(ext, "lane");
-        e->lane_kind = dup_json_str(ext, "lane_kind");
-        e->status = dup_json_str(ext, "status");
-        e->agent = dup_json_str(ext, "agent");
-        e->model = dup_json_str(ext, "model");
-        e->provider = dup_json_str(ext, "provider");
-        e->variant = dup_json_str(ext, "variant");
-        e->last_tokens = (long long)jint(ext, "last_tokens", 0);
-        e->context_limit = (long long)jint(ext, "context_limit", 0);
-        e->ext_title = dup_json_str(ext, "title");
-        e->reattach = dup_json_str(ext, "reattach");
-        e->error = dup_json_str(ext, "error");
-        e->retry_attempt = (int)jint(ext, "retry_attempt", 0);
-        e->retry_message = dup_json_str(ext, "retry_message");
-        e->net_stale = jbool(ext, "net_stale", 0);
-        if (perm && perm->kind == J_OBJ)
-          e->pending_permission = dup_json_str(perm, "id");
-        if (question && question->kind == J_OBJ) {
-          e->pending_question = dup_json_str(question, "id");
-          e->pending_question_title = dup_json_str(question, "title");
-          parse_question(question, &e->pending_question_data);
-        }
-        {
-          const JVal *questions = jget(ext, "questions");
-
-          if (questions && questions->kind == J_ARR && questions->len > 0) {
-            int qi;
-
-            e->questions = calloc((size_t)questions->len, sizeof(ServiceQuestion));
-            if (e->questions) {
-              e->n_questions = questions->len;
-              for (qi = 0; qi < questions->len; qi++)
-                parse_question(questions->items[qi], &e->questions[qi]);
-            }
-          }
-        }
-        if (prompt && prompt->kind == J_OBJ) {
-          const JVal *q = jget(prompt, "queued");
-
-          e->prompt_active = jbool(prompt, "active", 0);
-          e->prompt_last = dup_json_str(prompt, "last");
-          if (q && q->kind == J_ARR)
-            e->prompt_queued = q->len;
-        }
-      }
-    }
-    {
-      const JVal *list = jget(o, "listing");
-
-      if (list && list->kind == J_OBJ) {
-        const JVal *entries = jget(list, "entries");
-        const JVal *inval = jget(list, "invalidation");
-        const JVal *sel = jget(list, "selection");
-        const JVal *marks = jget(list, "marks");
-
-        e->listing_path = dup_json_str(list, "path");
-        e->listing_parent = dup_json_str(list, "parent");
-        e->listing_sort = dup_json_str(list, "sort");
-        e->listing_filter = dup_json_str(list, "filter");
-        e->listing_cursor = (int)jint(list, "cursor", 0);
-        e->listing_revision = (int)jint(list, "revision", 0);
-        e->listing_show_hidden = jbool(list, "show_hidden", 0);
-        e->listing_show_backups = jbool(list, "show_backups", 0);
-        if (entries && entries->kind == J_ARR) {
-          int ei;
-
-          e->listing_entries = entries->len;
-          e->listing_entry_items =
-              calloc((size_t)entries->len, sizeof(ServiceListingEntry));
-          if (e->listing_entry_items)
-            e->n_listing_entry_items = entries->len;
-          for (ei = 0; ei < entries->len; ei++) {
-            const JVal *it = entries->items[ei];
-            ServiceListingEntry *le = e->listing_entry_items
-                                          ? &e->listing_entry_items[ei]
-                                          : NULL;
-
-            if (!it || it->kind != J_OBJ)
-              continue;
-            if (jbool(it, "hidden", 0))
-              e->listing_hidden_entries++;
-            if (jbool(it, "backup", 0))
-              e->listing_backup_entries++;
-            if (le) {
-              le->name = dup_json_str(it, "name");
-              le->path = dup_json_str(it, "path");
-              le->kind = dup_json_str(it, "kind");
-              le->user = dup_json_str(it, "user");
-              le->group = dup_json_str(it, "group");
-              le->link_target = dup_json_str(it, "link_target");
-              le->size = jint(it, "size", 0);
-              le->mtime = jint(it, "mtime", 0);
-              le->mode = (uint32_t)jint(it, "mode", 0);
-              le->uid = (uint32_t)jint(it, "uid", 0);
-              le->gid = (uint32_t)jint(it, "gid", 0);
-              le->hidden = jbool(it, "hidden", 0);
-              le->backup = jbool(it, "backup", 0);
-              le->link_broken = jbool(it, "link_broken", 0);
-            }
-          }
-        }
-        {
-          const JVal *header = jget(list, "header");
-
-          if (header && header->kind == J_OBJ) {
-            const JVal *segs = jget(header, "segments");
-
-            e->listing_header_icon = dup_json_str(header, "icon");
-            e->listing_header_path = dup_json_str(header, "path");
-            if (segs && segs->kind == J_ARR && segs->len > 0) {
-              int si;
-
-              e->listing_header_segments = calloc(
-                  (size_t)segs->len, sizeof(ServiceListingHeaderSegment));
-              if (e->listing_header_segments) {
-                e->n_listing_header_segments = segs->len;
-                for (si = 0; si < segs->len; si++) {
-                  const JVal *it = segs->items[si];
-                  ServiceListingHeaderSegment *hs =
-                      &e->listing_header_segments[si];
-
-                  if (!it || it->kind != J_OBJ)
-                    continue;
-                  hs->label = dup_json_str(it, "label");
-                  hs->path = dup_json_str(it, "path");
-                  hs->kind = dup_json_str(it, "kind");
-                }
-              }
-            }
-          }
-        }
-        {
-          const JVal *v;
-
-          v = jget(list, "entries_total");
-          if (v && v->kind == J_NUM)
-            e->listing_entries = (int)v->inum;
-          v = jget(list, "entries_start");
-          if (v && v->kind == J_NUM)
-            e->listing_entries_start = (int)v->inum;
-          v = jget(list, "entries_hidden");
-          if (v && v->kind == J_NUM)
-            e->listing_hidden_entries = (int)v->inum;
-          v = jget(list, "entries_backup");
-          if (v && v->kind == J_NUM)
-            e->listing_backup_entries = (int)v->inum;
-          {
-            const JVal *ed = jget(list, "entry_dirs");
-            const JVal *ef = jget(list, "entry_files");
-            const JVal *el = jget(list, "entry_links");
-
-            if ((ed && ed->kind == J_NUM) || (ef && ef->kind == J_NUM) ||
-                (el && el->kind == J_NUM)) {
-              e->listing_has_entry_counts = 1;
-              e->listing_dir_count =
-                  ed && ed->kind == J_NUM ? (int)ed->inum : 0;
-              e->listing_file_count =
-                  ef && ef->kind == J_NUM ? (int)ef->inum : 0;
-              e->listing_link_count =
-                  el && el->kind == J_NUM ? (int)el->inum : 0;
-            }
-          }
-        }
-        if (inval && inval->kind == J_OBJ) {
-          e->listing_invalidation_mode = dup_json_str(inval, "mode");
-          e->listing_invalidation_revision =
-              (int)jint(inval, "revision", 0);
-        }
-        if (sel && sel->kind == J_OBJ) {
-          e->listing_selection_id = dup_json_str(sel, "id");
-          e->listing_selection_path = dup_json_str(sel, "path");
-          e->listing_selection_kind = dup_json_str(sel, "kind");
-          e->listing_selection_name = dup_json_str(sel, "name");
-          e->listing_selection_row = (int)jint(sel, "row", 0);
-        }
-        if (marks && marks->kind == J_ARR && marks->len > 0) {
-          int mi;
-
-          e->listing_marks = calloc((size_t)marks->len, sizeof(char *));
-          if (e->listing_marks) {
-            e->n_listing_marks = marks->len;
-            for (mi = 0; mi < marks->len; mi++) {
-              const JVal *it = marks->items[mi];
-
-              e->listing_marks[mi] =
-                  xstrdup0(it && it->kind == J_STR ? it->str : "");
-            }
-          }
-        }
-      }
-    }
-    {
-      const JVal *out = jget(o, "output");
-
-      if (out && out->kind == J_OBJ) {
-        const JVal *ex = jget(out, "exit_code");
-
-        e->output_kind = dup_json_str(out, "kind");
-        e->output_command = dup_json_str(out, "command");
-        e->output_cwd = dup_json_str(out, "cwd");
-        e->output_status = dup_json_str(out, "status");
-        e->output_error = dup_json_str(out, "error");
-        e->output_running = jbool(out, "running", 0);
-        e->output_truncated = jbool(out, "truncated", 0);
-        e->output_bytes = (int)jint(out, "output_bytes", 0);
-        e->output_limit = (int)jint(out, "output_limit", 0);
-        e->output_timeout_ms = (int)jint(out, "timeout_ms", 0);
-        e->output_restored = jbool(out, "restored", 0);
-        e->output_interactive = jbool(out, "interactive", 0);
-        e->output_busy = jbool(out, "busy", 0);
-        {
-          const JVal *cex = jget(out, "command_exit_code");
-
-          if (cex && cex->kind == J_NUM) {
-            e->output_has_command_exit_code = 1;
-            e->output_command_exit_code = (int)jint(out, "command_exit_code", 0);
-          }
-        }
-        e->output_diagnostic_count =
-            (int)jint(out, "diagnostic_count", 0);
-        e->output_diagnostic_index =
-            (int)jint(out, "diagnostic_index", -1);
-        e->output_diagnostic_limit =
-            (int)jint(out, "diagnostic_limit", 0);
-        e->output_diagnostics_truncated =
-            jbool(out, "diagnostics_truncated", 0);
-        if (ex && ex->kind == J_NUM) {
-          e->output_has_exit_code = 1;
-          e->output_exit_code = (int)jint(out, "exit_code", 0);
-        }
-      }
-    }
-    {
-      const JVal *bt = jget(o, "builtin");
-
-      if (bt && bt->kind == J_OBJ) {
-        e->has_builtin = 1;
-        e->builtin_surface = dup_json_str(bt, "surface");
-        e->builtin_mode = dup_json_str(bt, "mode");
-        e->builtin_restore_policy = dup_json_str(bt, "restore_policy");
-        e->builtin_cursor = (int)jint(bt, "cursor", 0);
-        e->builtin_selected = dup_json_str(bt, "selected");
-        e->builtin_line_count = (int)jint(bt, "line_count", 0);
-        e->builtin_draft = dup_json_str(bt, "draft");
-        e->builtin_draft_cursor = (int)jint(bt, "draft_cursor", 0);
-        e->builtin_mounts_set = jbool(bt, "mounts_set", 0);
-        e->builtin_focus = dup_json_str(bt, "focus");
-        e->builtin_mount_cursor = (int)jint(bt, "mount_cursor", 0);
-        e->builtin_mount_scroll = (int)jint(bt, "mount_scroll", 0);
-        e->builtin_initial_prompt = jbool(bt, "initial_prompt", 0);
-        e->builtin_agent = dup_json_str(bt, "agent");
-        e->builtin_thinking = dup_json_str(bt, "thinking");
-        e->builtin_provider = dup_json_str(bt, "provider");
-        e->builtin_model = dup_json_str(bt, "model");
-        e->builtin_variant = dup_json_str(bt, "variant");
-        {
-          const JVal *bm = jget(bt, "mounts");
-
-          if (bm && bm->kind == J_ARR && bm->len > 0) {
-            int bmi;
-
-            e->builtin_mounts = calloc((size_t)bm->len, sizeof(char *));
-            if (e->builtin_mounts) {
-              e->n_builtin_mounts = bm->len;
-              for (bmi = 0; bmi < bm->len; bmi++) {
-                const JVal *it = bm->items[bmi];
-
-                e->builtin_mounts[bmi] =
-                    xstrdup0(it && it->kind == J_STR ? it->str : "");
-              }
-            }
-          }
-        }
-      }
-    }
-    parse_view_rows(e, jget(o, "rows"));
-    {
-      const JVal *proc = jget(o, "processes");
-
-      if (proc && proc->kind == J_OBJ) {
-        e->has_processes = 1;
-        parse_processes_obj(&e->processes, proc);
-      }
-    }
-    {
-      const JVal *md = jget(o, "markdown");
-
-      if (md && md->kind == J_OBJ) {
-        e->has_markdown = 1;
-        parse_markdown_obj(&e->markdown, md);
-      }
-    }
-    parse_view_cursor_selection(e, o);
-    {
-      const JVal *actions = jget(o, "actions");
-      int ai;
-
-      if (actions && actions->kind == J_ARR) {
-        for (ai = 0; ai < actions->len; ai++) {
-          const JVal *a = actions->items[ai];
-          const char *op = jstr(a, "op");
-
-          if (op && strcmp(op, "open-file") == 0 && !e->action_open_path) {
-            e->action_open_path = dup_json_str(a, "path");
-            e->action_open_line = (int)jint(a, "line", 1);
-            e->action_open_col = (int)jint(a, "col", 1);
-          }
-        }
-      }
-    }
+    v->modified = ne.modified;
+    v->overwrite = ne.overwrite;
+    v->has_point_offset = ne.has_point_offset;
+    if (ne.has_point_offset)
+      v->point = ne.point_offset;
+    v->point_line = ne.point_line;
+    v->point_col = ne.point_col;
+    break;
   }
 }
 
@@ -5415,6 +5461,15 @@ static void sc_process_line(ServiceClient *c, const char *line) {
       c->view_changed = 1;
       c->last_response_has_view = 1;
     }
+    else {
+      const JVal *vd = jget(root, "view_delta");
+
+      if (vd && vd->kind == J_OBJ) {
+        apply_view_entry_delta(&c->view, vd);
+        c->view_changed = 1;
+        c->last_response_has_view = 1;
+      }
+    }
     if (jbool(root, "error_nav", 0)) {
       const char *status = jstr(root, "status");
       const char *action = jstr(root, "action");
@@ -6897,7 +6952,7 @@ int service_client_attach_ext_sized(ServiceClient *c, const char *socket_path,
         return -1;
       }
       if (view_window) {
-        if (sb_puts(&b, "\"view-window-v1\"") != 0) {
+        if (sb_puts(&b, "\"view-window-v1\",\"view-deltas-v1\"") != 0) {
           free(b.data);
           snprintf(errbuf, errcap, "cannot send hello");
           return -1;
