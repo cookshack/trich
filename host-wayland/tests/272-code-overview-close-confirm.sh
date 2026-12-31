@@ -5,28 +5,26 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# 272. Code Overview `d` opens a y/n confirmation dialog ("Close Code Overview
-# buffer?"); n/Escape cancel without mutating state or sending close-buffer,
-# y/Enter confirm and close the Code Overview builtin buffer through the normal
-# close-buffer path, returning focus to the underlying file buffer.
+# 272. Code Overview `d` confirms then closes the Code buffer belonging to the
+# selected row (live session row or attention row), keeping Code Overview open
+# and restoring after the buffer closes. n/Escape cancel without mutation; the
+# close-buffer request targets the selected row's view, never Code Overview.
 
 D272="$TMP/overview-close-confirm"
 D272_RT="$D272/runtime"
 D272_WORK="$D272/work"
 D272_SOCK="$D272_RT/context.sock"
 D272_TOKEN="$D272_RT/token"
-D272_FIC="$D272/events.jsonl"
-D272_STEPS="$D272/steps"
-mkdir -p "$D272_RT" "$D272_WORK" "$D272_STEPS"
+D272_FIX="$D272/sessions.events.jsonl"
+mkdir -p "$D272_RT" "$D272_WORK"
 chmod 700 "$D272_RT"
 printf 'note\n' >"$D272_WORK/note.txt"
-printf '{"type":"server.connected","data":{}}\n' >"$D272_FIC"
+cp "$SCRIPT_DIR/m5-cockpit.events.jsonl" "$D272_FIX"
 
 "$GO_WRAPPER" --service socket --runtime-dir "$D272_RT" --work "$D272_WORK" \
   --context-id ctx-host-272-overview-close --role command \
   --subscribe-queue 8 --response-queue 64 --dir-watch-interval 0 \
-  --opencode-fixture "$D272_FIC" \
-  --opencode-supervisor "$D272/does-not-exist" \
+  --opencode-fixture "$D272_FIX" \
   >"$D272/svc.out" 2>"$D272/svc.err" &
 SVC_PID=$!
 i=0
@@ -47,23 +45,25 @@ done
 D272_TOKEN_VALUE=$(cat "$D272_TOKEN")
 
 cat >"$D272/script.txt" <<'EOF'
-open-file note.txt 1 1
-command run code overview
+key A-g o
 attention-buffer status
+attention-buffer select ses_main
 key d
-attention-buffer status
 key n
 attention-buffer status
 key d
 key Escape
 attention-buffer status
+attention-buffer select perm_sub
 key d
 key y
 attention-buffer status
-command run code overview
+buffers status
+attention-buffer select ses_main
 key d
 key Enter
 attention-buffer status
+buffers status
 EOF
 
 set +e
@@ -101,20 +101,20 @@ node - "$D272/host.out" <<'NODE'
 const fs = require('fs')
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
 const steps = {}
-let pending = { buffer: [], reqs: [], responses: [], prompts: [], dialog: [], focus: [], status: [] }
+let pending = { buffer: [], reqs: [], responses: [], prompts: [], dialog: [], items: [] }
 for (const line of lines) {
   if (line.startsWith('info attention_buffer_')) pending.buffer.push(line)
+  else if (line.startsWith('info buffers_')) pending.buffer.push(line)
+  else if (line.startsWith('info host_close_buffer ')) pending.buffer.push(line)
   else if (line.startsWith('info window_request ')) pending.reqs.push(line)
   else if (line.startsWith('info service_response ')) pending.responses.push(line)
   else if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
   else if (line.startsWith('info host_prompt_dialog')) pending.dialog.push(line)
-  else if (line.startsWith('info service_focus ')) pending.focus.push(line)
-  else if (line.startsWith('info host_status ')) pending.status.push(line)
   if (line.startsWith('info script_step ')) {
     const m = line.match(/index=(\d+)/)
     if (m) {
       steps[Number(m[1])] = { line, ...pending }
-      pending = { buffer: [], reqs: [], responses: [], prompts: [], dialog: [], focus: [], status: [] }
+      pending = { buffer: [], reqs: [], responses: [], prompts: [], dialog: [], items: [] }
     }
   }
 }
@@ -125,7 +125,7 @@ function step(n) {
 }
 function one(list, re, desc) {
   if (!list.some(l => re.test(l)))
-    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-8)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-10)))
 }
 function none(list, re, desc) {
   if (list.some(l => re.test(l)))
@@ -135,42 +135,44 @@ for (let n = 1; n <= 17; n++) {
   if (!/response_ok=1 /.test(step(n).line))
     fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
 }
-// Setup: note file buffer open, Code Overview open on top.
-one(step(3).buffer, /^info attention_buffer_status active=1 .* source=script$/, 'baseline overview active')
-// d opens the inline confirm; nothing closes yet.
-one(step(4).buffer, /^info attention_buffer_close_confirm kind=code-overview-close-confirm ok=1 source=key$/, 'd close-confirm log')
-one(step(4).prompts, /^info host_prompt active=1 kind=code-overview-close-confirm .* event=open$/, 'd opens confirm prompt')
-one(step(4).dialog, /^info host_prompt_dialog active=1 kind=code-overview-close-confirm .*inline=1 .*selected=yes selection=0 .*key_hints=y\/n\/c source=render$/, 'confirm dialog render')
+// Setup: Code Overview lists attention rows and the live main session row.
+one(step(2).buffer, /^info attention_buffer_status active=1 .* total=5 .* source=script$/, 'overview lists attention')
+// Select live session row, d opens confirm for that session's Code buffer.
+one(step(3).buffer, /^info attention_buffer_select index=\d+ id=ses_main kind=session count=5 .* source=script$/, 'select session row')
+one(step(4).buffer, /^info attention_buffer_close_confirm kind=code-overview-close-confirm row_kind=session id=ses_main view=\S+ ok=1 source=key$/, 'd confirm session buffer')
+one(step(4).prompts, /^info host_prompt active=1 kind=code-overview-close-confirm target=Code: Fix parser .* event=open$/, 'session buffer confirm prompt')
 none(step(4).reqs, /op=close-buffer/, 'd open confirm sends no close')
-none(step(4).buffer, /^info attention_buffer_close action=/, 'd open confirm does not close')
-one(step(5).buffer, /^info attention_buffer_status active=1 .* source=script$/, 'confirm keeps overview active')
-// n cancels without closing.
-one(step(6).dialog, /^info host_prompt_dialog_action active=1 kind=code-overview-close-confirm action=cancel choice=no selected=0 source=key$/, 'n cancels confirm')
-one(step(6).prompts, /^info host_prompt active=1 kind=code-overview-close-confirm .* event=cancel$/, 'n clears prompt')
-none(step(6).reqs, /op=close-buffer/, 'n cancel sends no close')
-one(step(7).buffer, /^info attention_buffer_status active=1 .* source=script$/, 'n cancel keeps overview active')
-// Escape cancels without closing.
-one(step(9).dialog, /^info host_prompt_dialog_action active=1 kind=code-overview-close-confirm action=cancel choice=cancel selected=0 source=key$/, 'Escape cancels confirm')
-one(step(9).prompts, /^info host_prompt active=1 kind=code-overview-close-confirm .* event=cancel$/, 'Escape clears prompt')
-none(step(9).reqs, /op=close-buffer/, 'Escape cancel sends no close')
-one(step(10).buffer, /^info attention_buffer_status active=1 .* source=script$/, 'Escape cancel keeps overview active')
-// y confirms and closes the Code Overview builtin buffer.
+one(step(5).dialog, /^info host_prompt_dialog_action active=1 kind=code-overview-close-confirm action=cancel choice=no selected=0 source=key$/, 'n cancels confirm')
+none(step(5).reqs, /op=close-buffer/, 'n cancel sends no close')
+one(step(6).buffer, /^info attention_buffer_status active=1 .* selection=\d+ .* source=script$/, 'n cancel keeps Code Overview open')
+// Reopen confirm, Escape cancels with no mutation.
+one(step(7).buffer, /^info attention_buffer_close_confirm kind=code-overview-close-confirm row_kind=session id=ses_main view=\S+ ok=1 source=key$/, 'd confirm session buffer again')
+one(step(8).dialog, /^info host_prompt_dialog_action active=1 kind=code-overview-close-confirm action=cancel choice=cancel selected=0 source=key$/, 'Escape cancels confirm')
+none(step(8).reqs, /op=close-buffer/, 'Escape cancel sends no close')
+one(step(9).buffer, /^info attention_buffer_status active=1 .* source=script$/, 'Escape cancel keeps Code Overview open')
+// Select attention row in subagent Code buffer, y closes that buffer only.
+one(step(10).buffer, /^info attention_buffer_select index=\d+ id=perm_sub kind=permission count=5 .* source=script$/, 'select attention row')
+one(step(11).buffer, /^info attention_buffer_close_confirm kind=code-overview-close-confirm row_kind=permission id=perm_sub view=\S+ ok=1 source=key$/, 'd confirm attention-row buffer')
+one(step(11).prompts, /^info host_prompt active=1 kind=code-overview-close-confirm target=.+ event=open$/, 'attention-row buffer confirm prompt')
 one(step(12).dialog, /^info host_prompt_dialog_action active=1 kind=code-overview-close-confirm action=submit choice=yes selected=0 source=key$/, 'y submits confirm')
-one(step(12).prompts, /^info host_prompt active=1 kind=code-overview-close-confirm .* event=submit$/, 'y clears prompt')
-one(step(12).buffer, /^info attention_buffer_close action=close .* source=prompt$/, 'y closes overview buffer')
-one(step(12).reqs, /^info window_request .* op=close-buffer .*fields="view":"[^"]+"$/, 'y sends close-buffer for overview')
-one(step(12).responses, /^info service_response .*ok=1 /, 'y close-buffer response ok')
-one(step(13).buffer, /^info attention_buffer_status active=0 .* source=script$/, 'overview closed after y')
-// Reopening gets a fresh builtin record; Enter (default Yes) also closes it.
-one(step(14).buffer, /^info attention_buffer_open ok=1 active=1 .* reused=0 source=command$/, 'reopen fresh overview after close')
-one(step(15).buffer, /^info attention_buffer_close_confirm kind=code-overview-close-confirm ok=1 source=key$/, 'd close-confirm again')
-one(step(16).dialog, /^info host_prompt_dialog_action active=1 kind=code-overview-close-confirm action=submit choice=yes selected=0 source=key$/, 'Enter submits default Yes')
-one(step(16).buffer, /^info attention_buffer_close action=close .* source=prompt$/, 'Enter closes overview buffer')
-one(step(16).reqs, /^info window_request .* op=close-buffer .*fields="view":"[^"]+"$/, 'Enter sends close-buffer for overview')
-one(step(17).buffer, /^info attention_buffer_status active=0 .* source=script$/, 'overview closed after Enter')
-// Underlying note file remains open and focused after close.
-one(lines.map(l => l), /active_title="note\.txt"/, 'underlying note buffer restored')
-console.log('  Code Overview d confirm y/n/Esc/Enter close PASS')
+one(step(12).reqs, /^info window_request .* op=close-buffer .*fields="view":"view-2"$/, 'y closes selected attention view')
+one(step(12).buffer, /^info host_close_buffer phase=close source=prompt action=close choice=yes view=view-2 .*ok=1 /, 'y close-buffer success log')
+none(step(12).buffer, /^info attention_buffer_close action=close/, 'y does not close Code Overview')
+one(step(13).buffer, /^info attention_buffer_status active=1 .* source=script$/, 'Code Overview stays open after closing attention view')
+// Buffers list keeps Code Overview and removes the closed view-2.
+none(step(14).buffer, /^info buffers_item .*view="view-2"/, 'closed attention buffer removed from ring')
+one(step(14).buffer, /^info buffers_item .*kind=builtin mode=View .*mode_key=attention /, 'Code Overview remains in ring')
+// Select session row again; Enter (default Yes) closes view-1 only.
+one(step(15).buffer, /^info attention_buffer_select index=\d+ id=ses_main kind=session .* source=script$/, 'select session row again')
+one(step(16).buffer, /^info attention_buffer_close_confirm kind=code-overview-close-confirm row_kind=session id=ses_main view=\S+ ok=1 source=key$/, 'd confirm session buffer after attention close')
+one(step(17).dialog, /^info host_prompt_dialog_action active=1 kind=code-overview-close-confirm action=submit choice=yes selected=0 source=key$/, 'Enter submits default Yes')
+one(step(17).reqs, /^info window_request .* op=close-buffer .*fields="view":"view-1"$/, 'Enter closes selected session view')
+one(step(17).buffer, /^info host_close_buffer phase=close source=prompt action=close choice=yes view=view-1 .*ok=1 /, 'Enter close-buffer success log')
+none(step(17).buffer, /^info attention_buffer_close action=close/, 'Enter does not close Code Overview')
+one(step(18).buffer, /^info attention_buffer_status active=1 .* source=script$/, 'Code Overview stays open after closing session buffer')
+none(step(19).buffer, /^info buffers_item .*view="view-1"/, 'closed session buffer removed from ring')
+one(step(19).buffer, /^info buffers_item .*kind=builtin mode=View .*mode_key=attention /, 'Code Overview still in ring at end')
+console.log('  Code Overview d confirms selected-row buffer close PASS')
 NODE
 
 if grep -Fq "$D272_TOKEN_VALUE" "$D272/host.out" "$D272/host.err" \
@@ -178,4 +180,4 @@ if grep -Fq "$D272_TOKEN_VALUE" "$D272/host.out" "$D272/host.err" \
   echo "test: 272 capability token leaked into output/log" >&2
   exit 1
 fi
-echo "test: PASS Code Overview d confirm then close"
+echo "test: PASS Code Overview d confirms selected-row buffer close"

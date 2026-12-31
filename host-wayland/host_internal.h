@@ -2605,6 +2605,10 @@ struct Host {
    * (Bred Prompt2/Ed C-u prefix parity; never persisted). */
   int host_prompt_universal_arg;
   char host_prompt_view[96];
+  /* Target view for row-scoped confirm prompts (Code Overview d): kept
+   * separate from host_prompt_view so prompt ownership stays on the active
+   * overview buffer rather than the selected row buffer. */
+  char host_prompt_target_view[96];
   char host_prompt_pane[96];
   /* Last window-owned Code prompt bottom inset sent to the service. */
   char host_code_inset_pane[128];

@@ -111,21 +111,29 @@ default are not rewritten on load.
 - Coverage: `host-wayland/tests/062-m6-session-attention.sh`,
   `102-clean-ui.sh` PASS.
 
-## Code Overview d confirms before closing buffer (2026-12-31)
+## Code Overview d confirms before closing selected buffer (2026-12-31)
 
 - Owner request: add `d` to Code Overview that confirms, then closes the
-  buffer.
-- Code Overview (`attention` builtin) handles view-local `d` through the
-  existing inline y/n/cancel confirmation dialog (`code-overview-close-confirm`,
-  message `Close Code Overview buffer?`): `y`/`Enter` clear the prompt and
-  close the Code Overview buffer through normal close-buffer semantics
-  (`host_special_dismiss_active(..., "prompt", "close")`, returning focus to
-  the underlying buffer); `n`/`c`/`Escape`/`C-g` cancel with no mutation and no
-  `close-buffer` request. Existing `q` bury and `Escape` direct close remain
-  unchanged; `d` is not a global binding.
-- Coverage: `host-wayland/tests/272-code-overview-close-confirm.sh` PASS,
-  `host-unit-tests` 4257/0, and related `062`/`097`/`194`/`264`/`267`/`271`
-  PASS; host-only, no service/protocol/restore changes.
+  buffer belonging to the selected row; after trying the first cut, owner
+  clarified the target is the **selected session's buffer**, not Code Overview
+  itself (the first cut closed Code Overview and appeared to just switch to
+  another buffer).
+- Code Overview (`attention` builtin) resolves the selected row's owning Code
+  view (live main-session row or attention entry) and opens the inline
+  y/n/cancel confirmation dialog (`code-overview-close-confirm`, message
+  `Close buffer "<buffer title>"?`, e.g. `Close buffer "Code: Fix parser"?`):
+  `y`/`Enter` clear the prompt and send normal `close-buffer` for that selected
+  view only (keeping Code Overview open and refreshing its rows), while
+  `n`/`c`/`Escape`/`C-g` cancel with no mutation and no `close-buffer` request.
+  `host_prompt_target_view` keeps the selected target view separate from prompt
+  ownership so the confirm prompt stays focused on Code Overview. Empty/no-row
+  `d` yells `No Code buffer selected` with no mutation. Existing `q` bury and
+  `Escape` direct close remain unchanged; `d` is not a global binding.
+- Coverage: `host-wayland/tests/272-code-overview-close-confirm.sh` PASS
+  (session-row and attention-row targets, cancel paths, Code Overview stays
+  open, target view removed, Code Overview stays in ring); related
+  `062`/`097`/`194`/`264`/`267`/`271` and host-unit tests PASS; host-only, no
+  service/protocol/restore changes.
 
 ## Code thinking toggle preserves unaffected transcript cache (2026-12-31)
 

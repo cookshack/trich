@@ -13049,6 +13049,82 @@ int host_attention_page_key(Host *h, const char *seq, const char *source) {
   return 1;
 }
 
+/* Resolve the Code buffer owned by the currently selected Code Overview row:
+ * a live main-session row or an attention row (both carry the owning Code
+ * view id). Returns 1 with sanitized buffer label + view target. */
+static int host_attention_selected_buffer(Host *h, char *view, size_t view_cap,
+                                          char *label, size_t label_cap,
+                                          char *row_kind, size_t row_kind_cap,
+                                          char *row_id, size_t row_id_cap) {
+  const ServiceView *v;
+  const ServiceAttention *a = NULL;
+  const ServiceSession *sess[HOST_ATTENTION_MAX_SESSIONS];
+  const ServiceSession *s = NULL;
+  const ServiceViewEntry *e;
+  const char *raw = "";
+  int n_att;
+  int n_sess;
+  int count;
+  int index;
+
+  if (view && view_cap)
+    view[0] = '\0';
+  if (label && label_cap)
+    label[0] = '\0';
+  if (row_kind && row_kind_cap)
+    row_kind[0] = '\0';
+  if (row_id && row_id_cap)
+    row_id[0] = '\0';
+  if (!h || !h->svc || !view || !label || !row_kind || !row_id)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v)
+    return 0;
+  host_attention_clamp(h, NULL);
+  n_att = v->n_attention;
+  n_sess = host_attention_sessions_collect(v, sess,
+                                           HOST_ATTENTION_MAX_SESSIONS);
+  count = n_att + n_sess;
+  index = h->attention.selection;
+  if (count <= 0 || index < 0 || index >= count)
+    return 0;
+  if (index < n_att) {
+    a = &v->attention[index];
+    if (!a->view || !a->view[0])
+      return 0;
+    snprintf(view, view_cap, "%s", a->view);
+    snprintf(row_kind, row_kind_cap, "%s",
+             a->kind && a->kind[0] ? a->kind : "attention");
+    snprintf(row_id, row_id_cap, "%s", a->id ? a->id : "");
+    e = service_view_find_entry(v, view);
+    if (e && e->title && e->title[0])
+      raw = e->title;
+    else if (e && e->buffer_name && e->buffer_name[0])
+      raw = e->buffer_name;
+    else if (a->title && a->title[0])
+      raw = a->title;
+    else
+      raw = view;
+  }
+  else {
+    s = sess[index - n_att];
+    if (!s || !s->view || !s->view[0])
+      return 0;
+    snprintf(view, view_cap, "%s", s->view);
+    snprintf(row_kind, row_kind_cap, "%s", "session");
+    snprintf(row_id, row_id_cap, "%s", s->id ? s->id : "");
+    e = service_view_find_entry(v, view);
+    if (e && e->title && e->title[0])
+      raw = e->title;
+    else if (s->title && s->title[0])
+      raw = s->title;
+    else
+      raw = view;
+  }
+  host_close_buffer_safe_target(raw, label, label_cap);
+  return 1;
+}
+
 int host_attention_key(Host *h, const char *seq) {
   if (!host_attention_active(h) || !seq)
     return 0;
@@ -13061,9 +13137,29 @@ int host_attention_key(Host *h, const char *seq) {
     return 1;
   }
   if (strcmp(seq, "d") == 0) {
-    host_prompt_open(h, "code-overview-close-confirm", "", "", "", "");
-    printf("info attention_buffer_close_confirm kind=code-overview-close-confirm "
-           "ok=1 source=key\n");
+    char view[160];
+    char label[256];
+    char row_kind[128];
+    char row_id[256];
+
+    if (!host_attention_selected_buffer(h, view, sizeof(view), label,
+                                        sizeof(label), row_kind,
+                                        sizeof(row_kind), row_id,
+                                        sizeof(row_id))) {
+      printf("info attention_buffer_close_confirm "
+             "kind=code-overview-close-confirm ok=0 reason=no_selection "
+             "source=key\n");
+      fflush(stdout);
+      host_yell(h, "attention", "No Code buffer selected");
+      return 1;
+    }
+    host_prompt_open(h, "code-overview-close-confirm", label, "", "", "");
+    snprintf(h->host_prompt_target_view,
+             sizeof(h->host_prompt_target_view), "%s", view);
+    printf("info attention_buffer_close_confirm "
+           "kind=code-overview-close-confirm row_kind=%s id=%s view=%s ok=1 "
+           "source=key\n",
+           row_kind, row_id, view);
     fflush(stdout);
     return 1;
   }

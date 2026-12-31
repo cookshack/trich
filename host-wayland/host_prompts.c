@@ -755,8 +755,12 @@ static void host_confirm_dialog_message(const Host *h, char *out, size_t cap) {
     snprintf(out, cap, "Delete \"%s\"?", target);
   else if (strcmp(h->host_prompt_kind, "code-sessions-delete") == 0)
     snprintf(out, cap, "Delete Code session \"%s\"?", target);
-  else if (strcmp(h->host_prompt_kind, "code-overview-close-confirm") == 0)
-    snprintf(out, cap, "Close Code Overview buffer?");
+  else if (strcmp(h->host_prompt_kind, "code-overview-close-confirm") == 0) {
+    if (target[0])
+      snprintf(out, cap, "Close buffer \"%s\"?", target);
+    else
+      snprintf(out, cap, "Close buffer?");
+  }
   else if (strcmp(h->host_prompt_kind, "save-as-overwrite") == 0)
     snprintf(out, cap, "Overwrite \"%s\"?", target);
   else if (strcmp(h->host_prompt_kind, "save-overwrite") == 0)
@@ -4384,6 +4388,7 @@ static void host_prompt_reset(Host *h) {
   h->host_prompt_target[0] = '\0';
   h->options_edit_scope[0] = '\0';
   h->host_prompt_view[0] = '\0';
+  h->host_prompt_target_view[0] = '\0';
   h->host_prompt_pane[0] = '\0';
   h->host_prompt_owner[0] = '\0';
   h->host_prompt_owner_core = 0;
@@ -6512,6 +6517,7 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
   h->options_edit_scope[0] = '\0';
   snprintf(h->host_prompt_view, sizeof(h->host_prompt_view), "%s",
            view ? view : "");
+  h->host_prompt_target_view[0] = '\0';
   snprintf(h->host_prompt_pane, sizeof(h->host_prompt_pane), "%s", "");
   snprintf(h->host_prompt_session, sizeof(h->host_prompt_session), "%s",
            session ? session : "");
@@ -10081,8 +10087,19 @@ int host_prompt_submit(Host *h) {
     return 1;
   }
   if (strcmp(kind, "code-overview-close-confirm") == 0) {
+    char view[160];
+    char target[512];
+    int closed;
+
+    snprintf(view, sizeof(view), "%s", h->host_prompt_target_view);
+    snprintf(target, sizeof(target), "%s", h->host_prompt_target);
     host_prompt_clear(h, "submit");
-    host_special_dismiss_active(h, "prompt", "close");
+    closed = host_close_buffer_send(h, view, target, "prompt", "close",
+                                    "yes");
+    printf("info host_prompt_result kind=code-overview-close-confirm "
+           "action=submit choice=yes ok=%d view=%s result=%s\n",
+           closed, view, closed ? "closed" : "failed");
+    fflush(stdout);
     h->redraw_needed = 1;
     return 1;
   }

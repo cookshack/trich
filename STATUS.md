@@ -71,16 +71,17 @@ faster, allocs 13,903 -> 415). Coverage:
 host `103`/`216`/`217`/`247`/`249` PASS; details in `DECISIONS.md` and
 `RESPONSIVENESS.md`.
 
-## Code Overview d confirms before closing buffer (2026-12-31)
+## Code Overview d confirms before closing selected buffer (2026-12-31)
 
-`d` in Code Overview now opens the inline `Close Code Overview buffer?`
-y/n/cancel confirmation; `y`/`Enter` closes the Code Overview buffer through
-the normal close-buffer path and restores focus to the underlying buffer,
-while `n`/`c`/`Escape`/`C-g` cancel without mutation. `q` bury and `Escape`
-direct close are unchanged. Coverage:
-`host-wayland/tests/272-code-overview-close-confirm.sh` PASS,
-`host-unit-tests` 4257/0, related `062`/`097`/`194`/`264`/`267`/`271` PASS;
-details in `DECISIONS.md`.
+`d` in Code Overview now confirms and closes the Code buffer belonging to the
+selected row (live session or attention entry), keeping Code Overview open and
+refreshing its rows; the dialog names the buffer, e.g.
+`Close buffer "Code: Fix parser"?`. `y`/`Enter` close only that view through
+the normal close-buffer path, while `n`/`c`/`Escape`/`C-g` cancel without
+mutation. `q` bury and `Escape` direct close are unchanged. Coverage:
+`host-wayland/tests/272-code-overview-close-confirm.sh` PASS, related
+`062`/`097`/`194`/`264`/`267`/`271` and host-unit tests PASS; details in
+`DECISIONS.md`.
 
 ## Top-bar attention icon is a plain yell-coloured dot (2026-12-31)
 
