@@ -184,9 +184,101 @@ func BenchmarkEnsureRenderUnchangedCodeViews(b *testing.B) {
 	})
 }
 
+func TestDeepPartRowLookupWithColonIDs(t *testing.T) {
+	ext := newExternalViewState("view-deep", "ses_deep", "", "main", "", "Deep", "build")
+	ext.wrapCols = 96
+	for i := 0; i < 300; i++ {
+		id := "msg:" + strconv.Itoa(i) + ":text:0"
+		ext.Parts = append(ext.Parts, &externalPart{
+			ID: id, Type: "text", Text: "answer " + strconv.Itoa(i),
+		})
+	}
+	ext.refreshDerived()
+	ext.partIdx = make(map[string]int, len(ext.Parts))
+	for i, p := range ext.Parts {
+		ext.partIdx[p.ID] = i
+	}
+	ext.Thinking = "full"
+	rows, _ := ext.allRowsLines()
+	deepID := "part:msg:299:text:0"
+	want := -1
+	for i := range rows {
+		if rows[i].ID == deepID {
+			want = i
+			break
+		}
+	}
+	if want < 0 {
+		t.Fatal("deep row missing from fresh render")
+	}
+	if got, ok := ext.findRowIndexByID(deepID); !ok || got != want {
+		t.Fatalf("deep colon-id lookup=%d,%v want %d", got, ok, want)
+	}
+	// Light descriptor path (no materialized idMap) must agree.
+	ext2 := newExternalViewState("view-deep2", "ses_deep", "", "main", "", "Deep", "build")
+	ext2.wrapCols = 96
+	for i := 0; i < 300; i++ {
+		id := "msg:" + strconv.Itoa(i) + ":text:0"
+		ext2.Parts = append(ext2.Parts, &externalPart{
+			ID: id, Type: "text", Text: "answer " + strconv.Itoa(i),
+		})
+	}
+	ext2.refreshDerived()
+	ext2.partIdx = make(map[string]int, len(ext2.Parts))
+	for i, p := range ext2.Parts {
+		ext2.partIdx[p.ID] = i
+	}
+	ext2.ensureRender(false)
+	if got, ok := ext2.findRowIndexByID(deepID); !ok || got != want {
+		t.Fatalf("light deep colon-id lookup=%d,%v want %d", got, ok, want)
+	}
+}
+
+func BenchmarkFindRowIndexDeepSelection(b *testing.B) {
+	makeDeep := func() (*externalViewState, string) {
+		ext := newExternalViewState("view-deep", "ses_deep", "", "main", "", "Deep", "build")
+		ext.wrapCols = 96
+		for i := 0; i < 2000; i++ {
+			id := "msg:" + strconv.Itoa(i) + ":user:0"
+			ext.Parts = append(ext.Parts, &externalPart{
+				ID: id, Type: "user", Text: "question " + strconv.Itoa(i),
+			})
+		}
+		ext.refreshDerived()
+		ext.partIdx = make(map[string]int, len(ext.Parts))
+		for i, p := range ext.Parts {
+			ext.partIdx[p.ID] = i
+		}
+		ext.rowSelectedID = "part:msg:1999:user:0"
+		return ext, ext.rowSelectedID
+	}
+	b.Run("old_linear_scan", func(b *testing.B) {
+		ext, id := makeDeep()
+		ext.ensureRender(false)
+		ext.partIdx = nil
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			ext.partIdx = nil
+			if _, ok := ext.findRowIndexByID(id); !ok {
+				b.Fatal("missing deep row")
+			}
+		}
+	})
+	b.Run("part_index_fast_path", func(b *testing.B) {
+		ext, id := makeDeep()
+		ext.ensureRender(false)
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			if _, ok := ext.findRowIndexByID(id); !ok {
+				b.Fatal("missing deep row")
+			}
+		}
+	})
+}
+
 func TestMarkdownCacheReuseAndPreviewCaches(t *testing.T) {
 	ext := newExternalViewState("view-cache", "ses_cache", "", "main", "", "Cache", "build")
-	ext.wrapCols = 48
+	ext.setWrapCols(53) // wrap width 48
 	text := "# Head\n\n**bold** and `code`\n\n- one\n- two"
 	part := &externalPart{ID: "msg_cache:text:0", Type: "text", Text: text}
 	ext.Parts = []*externalPart{part}
@@ -200,13 +292,24 @@ func TestMarkdownCacheReuseAndPreviewCaches(t *testing.T) {
 	if got := externalMarkdownMessageRendered(ext, part, text); got != firstRendered || part.mdDoc != doc {
 		t.Fatal("unchanged Markdown re-parsed/re-rendered")
 	}
-	ext.setWrapCols(32)
+	ext.setWrapCols(37) // wrap width 32
 	_ = ext.cachedRowCount()
 	if part.mdDoc != doc {
 		t.Fatal("width change re-parsed unchanged Markdown")
 	}
 	if part.mdRendered == nil || part.mdRendered == firstRendered {
 		t.Fatal("width change did not render new width")
+	}
+	secondRendered := part.mdRendered
+	ext.setWrapCols(53)
+	_ = ext.cachedRowCount()
+	if part.mdRendered != firstRendered || part.mdDoc != doc {
+		t.Fatal("return to cached Markdown width did not reuse render/AST")
+	}
+	ext.setWrapCols(37)
+	_ = ext.cachedRowCount()
+	if part.mdRendered != secondRendered {
+		t.Fatal("return to second cached width did not reuse render")
 	}
 	first, last := ext.firstAndLastMessages()
 	if first != "Head bold and code one two" || last != first {

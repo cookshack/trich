@@ -13,6 +13,21 @@ Planner remains read-only with no plan-directory write carve-out (edit denied on
 `bin/oc-ensure` image rebuild and a new `trich-code` container to pick up the
 baked plugin.
 
+## Deep-row lookup / preview / tail hash / width cache (2026-12-31)
+
+`findRowIndexByID` now resolves part-prefixed row IDs through the part index
+(O(1), including colon-containing part IDs) instead of scanning all blocks;
+first/last previews scan from the transcript ends rather than compacting every
+part; `ensureRender` uses an allocation-free FNV tail fingerprint instead of
+building a large per-view key string; and Markdown keeps up to 3 recent
+rendered widths per part for resize/zoom reuse. Benchmark (2000-part deep
+selected row): 373–398 µs/op, 2001 allocs -> 0.41–0.46 µs/op, 2 allocs (~850×);
+unchanged 8×300-part view ensureRender 28.1–28.3 -> 0.86 µs/op. Coverage:
+`TestDeepPartRowLookupWithColonIDs`,
+`BenchmarkFindRowIndexDeepSelection`, updated cache test, full `go test .` and
+`snapshot-hotpath-check.mjs` PASS; details in `DECISIONS.md` and
+`RESPONSIVENESS.md`.
+
 ## Top COMMAND column shortens HOME paths to ~ (2026-12-31)
 
 Owner asked for paths in top's `COMMAND` column to read `~/...` instead of

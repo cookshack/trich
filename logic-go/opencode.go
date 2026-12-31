@@ -841,6 +841,8 @@ type externalPart struct {
 	mdRenderedText  string
 	mdRenderedWidth int
 	mdRendered      *mdRendered
+	mdWidths        map[int]*mdRendered
+	mdWidthOrder    []int
 
 	// Settled Code question transcript record (Type "question-record"):
 	// display-only history row data, never serialized to restore.
@@ -1094,33 +1096,45 @@ func (e *externalViewState) firstAndLastMessages() (string, string) {
 		e.previewPartsLen == len(e.Parts) {
 		return e.previewFirst, e.previewLast
 	}
-	firstUser := ""
+	// First = first non-empty user message, else first non-empty text message.
+	// Last = last non-empty user/text message. Scan from both ends instead of
+	// compacting every transcript part on each streaming delta.
+	first := ""
 	firstText := ""
-	last := ""
 	for _, p := range e.Parts {
 		if p == nil {
 			continue
 		}
-		text := compactSessionMessage(p.Text, 240)
-		if text == "" {
-			continue
-		}
 		switch p.Type {
 		case "user":
-			if firstUser == "" {
-				firstUser = text
+			if text := compactSessionMessage(p.Text, 240); text != "" {
+				first = text
 			}
-			last = text
+			if first != "" {
+				break
+			}
 		case "text":
 			if firstText == "" {
-				firstText = text
+				firstText = compactSessionMessage(p.Text, 240)
 			}
-			last = text
+		}
+		if first != "" {
+			break
 		}
 	}
-	first := firstUser
 	if first == "" {
 		first = firstText
+	}
+	last := ""
+	for i := len(e.Parts) - 1; i >= 0; i-- {
+		p := e.Parts[i]
+		if p == nil || (p.Type != "user" && p.Type != "text") {
+			continue
+		}
+		if text := compactSessionMessage(p.Text, 240); text != "" {
+			last = text
+			break
+		}
 	}
 	if first == "" {
 		first = last

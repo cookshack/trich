@@ -92,6 +92,35 @@ starts at the Code tail.
   `TestCodeTranscriptPlaceSurvivesInterruptingBuffer` (uses `code-new`),
   `TestActivateViewRestoresOwnPlaceWithoutLeaking`, full `go test .` PASS.
 
+## Deep-row lookup, preview scans, tail hashing, width cache (M8-T33, 2026-12-31)
+
+- Follow-up speed pass after M8-T32:
+  1. `findRowIndexByID` resolves `part:<partID>[:suffix]` row IDs by matching
+     the longest part-ID prefix through `partIdx` and checking only that
+     block, instead of walking every transcript block. Deep selected-row
+     snapshots are now O(1) instead of O(parts).
+  2. `firstAndLastMessages` scans from the start for the first user/text
+     preview and from the end for the last preview rather than compacting
+     every transcript part on each content revision.
+  3. `externalTailKey` string building (large per-view allocation every
+     `ensureRender`) is replaced by an allocation-free FNV fingerprint over
+     the same metadata fields (`externalTailHash`); tail rows still rebuild
+     on any relevant metadata change.
+  4. Assistant Markdown keeps up to 3 recent rendered widths per part in
+     addition to the parsed AST cache, so back/forth resize, zoom, or split
+     width returns reuse rendered layout instead of re-rendering.
+- Evidence: `BenchmarkFindRowIndexDeepSelection` (2000-part transcript, deep
+  selected row): old linear scan 373–398 µs/op, 2001 allocs/op, 48 KiB/op ->
+  part-index prefix lookup 0.41–0.46 µs/op, 2 allocs/op, 48 B/op (~850× less
+  time); new `TestDeepPartRowLookupWithColonIDs` covers colon-containing part
+  IDs and light/materialized parity. `BenchmarkEnsureRenderUnchangedCodeViews`
+  (8 unchanged 300-part Code views): prior 28.1–28.3 µs/op -> 0.86 µs/op,
+  0 allocs/op (~32×; forced all-part resync with same hash 3.4–4.0 µs/op).
+  Width-cache assertion added to `TestMarkdownCacheReuseAndPreviewCaches`.
+  Extended `snapshot-hotpath-check.mjs` PASS (`streaming_md_ms=8`,
+  `streaming_md_cpu_ms=10`, `heavy_stream_cpu_ms=140`, heavy scroll p50/max
+  2/2 ms); full `go test .` PASS; host-unit unaffected (4257/0).
+
 ## Code streaming / snapshot / Markdown / toggle speed pass (M8-T32, 2026-12-31)
 
 - Owner asked for the next "incredible speed" pass after the thinking-toggle

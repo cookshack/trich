@@ -53,7 +53,7 @@ type externalRenderCache struct {
 	offsets     []int // len(blocks)+1 cumulative starts; offsets[len(blocks)]==partRows
 	tailRows    []viewRowItem
 	tailIDMap   map[string]int
-	tailKey     string
+	tailHash    uint64
 	tailValid   bool
 	flatValid   bool
 	flatRows    []viewRowItem
@@ -716,17 +716,44 @@ func externalMarkdownMessageRendered(ext *externalViewState, p *externalPart,
 		p.mdRendered = nil
 		p.mdRenderedText = ""
 		p.mdRenderedWidth = 0
+		p.mdWidths = nil
+		p.mdWidthOrder = nil
 	}
 	if p.mdRendered != nil && p.mdRenderedWidth == width &&
 		p.mdRenderedText == text {
 		return p.mdRendered
 	}
+	if p.mdWidths != nil {
+		if r := p.mdWidths[width]; r != nil {
+			p.mdRendered = r
+			p.mdRenderedWidth = width
+			p.mdRenderedText = text
+			return r
+		}
+	}
 	r := mdRenderDocumentFitTables(p.mdDoc, width)
+	if p.mdWidths == nil {
+		p.mdWidths = make(map[int]*mdRendered, externalMarkdownWidthCacheMax)
+	}
+	if _, exists := p.mdWidths[width]; !exists {
+		if len(p.mdWidthOrder) >= externalMarkdownWidthCacheMax {
+			old := p.mdWidthOrder[0]
+			p.mdWidthOrder = p.mdWidthOrder[1:]
+			delete(p.mdWidths, old)
+		}
+		p.mdWidthOrder = append(p.mdWidthOrder, width)
+	}
+	p.mdWidths[width] = r
 	p.mdRendered = r
 	p.mdRenderedWidth = width
 	p.mdRenderedText = text
 	return r
 }
+
+// A message's parsed Markdown AST is kept across widths, and up to this many
+// recent rendered widths per part are cached (cheap back/forth resize/zoom
+// toggles reuse layout without reparsing/rerendering).
+const externalMarkdownWidthCacheMax = 3
 
 // Large assistant text that is still streaming renders as incremental plain
 // wrapped rows (no per-delta Markdown parse/re-render of the whole message);
@@ -1977,71 +2004,119 @@ func renderExternalTailRows(ext *externalViewState, partsHaveRows bool) []viewRo
 	return rows
 }
 
-func externalTailKey(e *externalViewState, partsHaveRows bool) string {
-	var b strings.Builder
-	writeStr := func(tag, s string) {
-		b.WriteString(tag)
-		b.WriteByte('=')
-		b.WriteString(strconv.Itoa(len(s)))
-		b.WriteByte(':')
-		b.WriteString(s)
-		b.WriteByte('|')
+const (
+	tailHashInit  uint64 = 14695981039346656037
+	tailHashPrime uint64 = 1099511628211
+)
+
+func tailHashBytes(h uint64, s string) uint64 {
+	h ^= uint64(len(s))
+	h *= tailHashPrime
+	for i := 0; i < len(s); i++ {
+		h ^= uint64(s[i])
+		h *= tailHashPrime
 	}
-	writeStr("partsNonEmpty", strconv.FormatBool(partsHaveRows))
-	writeStr("adapter", e.Adapter)
-	writeStr("adapterID", e.AdapterID)
-	writeStr("bufferID", e.BufferID)
-	writeStr("containerRef", e.ContainerRef)
-	writeStr("sessionID", e.SessionID)
-	writeStr("parent", e.ParentSessionID)
-	writeStr("lane", e.Lane)
-	writeStr("laneKind", e.LaneKind)
-	writeStr("title", e.Title)
-	writeStr("agent", e.Agent)
-	writeStr("model", e.Model)
-	writeStr("provider", e.Provider)
-	writeStr("variant", e.Variant)
-	writeStr("status", e.Status)
-	writeStr("error", e.Error)
-	writeStr("reattach", e.Reattach)
-	writeStr("retryAttempt", strconv.Itoa(e.RetryAttempt))
-	writeStr("retryMessage", e.RetryMessage)
-	writeStr("netStale", strconv.FormatBool(e.NetStale))
-	writeStr("promptActive", strconv.FormatBool(e.Prompt.Active))
-	writeStr("promptLast", e.Prompt.Last)
-	writeStr("promptLastID", e.Prompt.LastID)
-	writeStr("promptBlocked", e.Prompt.Blocked)
+	return h
+}
+
+func tailHashUint(h uint64, v uint64) uint64 {
+	for i := 0; i < 8; i++ {
+		h ^= v & 0xff
+		h *= tailHashPrime
+		v >>= 8
+	}
+	return h
+}
+
+func tailHashBool(h uint64, v bool) uint64 {
+	if v {
+		return tailHashUint(h, 1)
+	}
+	return tailHashUint(h, 0)
+}
+
+// externalTailHash fingerprints the non-transcript fields that can change the
+// rendered tail rows (permissions/questions/queued prompts/status). It avoids
+// building a large comparison string for every Code view on every snapshot.
+func externalTailHash(e *externalViewState, partsHaveRows bool) uint64 {
+	h := tailHashInit
+	addStr := func(s string) { h = tailHashBytes(h, s) }
+	addInt := func(v int64) { h = tailHashUint(h, uint64(v)) }
+	addBool := func(v bool) { h = tailHashBool(h, v) }
+	addBool(partsHaveRows)
+	addStr(e.Adapter)
+	addStr(e.AdapterID)
+	addStr(e.BufferID)
+	addStr(e.ContainerRef)
+	addStr(e.SessionID)
+	addStr(e.ParentSessionID)
+	addStr(e.Lane)
+	addStr(e.LaneKind)
+	addStr(e.Title)
+	addStr(e.Agent)
+	addStr(e.Model)
+	addStr(e.Provider)
+	addStr(e.Variant)
+	addStr(e.Status)
+	addStr(e.Error)
+	addStr(e.Reattach)
+	addInt(int64(e.RetryAttempt))
+	addStr(e.RetryMessage)
+	addBool(e.NetStale)
+	addBool(e.Prompt.Active)
+	addStr(e.Prompt.Last)
+	addStr(e.Prompt.LastID)
+	addStr(e.Prompt.Blocked)
+	addInt(int64(len(e.Prompt.Queued)))
 	for _, q := range e.Prompt.Queued {
-		writeStr("qid", q.InboxID)
-		writeStr("qtext", q.Text)
-		writeStr("qtime", strconv.FormatInt(q.Time, 10))
+		addStr(q.InboxID)
+		addStr(q.Text)
+		addInt(q.Time)
 	}
+	addInt(int64(len(e.Permissions)))
 	for _, p := range e.Permissions {
-		writeStr("pid", p.ID)
-		writeStr("paction", p.Action)
-		writeStr("pres", strings.Join(p.Resources, "\x00"))
-		writeStr("psave", strings.Join(p.Save, "\x00"))
-		writeStr("pcall", p.CallID)
-		writeStr("pmeta", fmt.Sprintf("%v", p.Metadata))
+		addStr(p.ID)
+		addStr(p.Action)
+		addInt(int64(len(p.Resources)))
+		for _, r := range p.Resources {
+			addStr(r)
+		}
+		addInt(int64(len(p.Save)))
+		for _, s := range p.Save {
+			addStr(s)
+		}
+		addStr(p.CallID)
+		addStr(fmt.Sprintf("%v", p.Metadata))
 	}
 	if e.PendingPermission != nil {
-		writeStr("pendPerm", e.PendingPermission.ID)
+		addStr(e.PendingPermission.ID)
+	} else {
+		addStr("")
 	}
+	addInt(int64(len(e.Questions)))
 	for _, q := range e.Questions {
-		writeStr("questionID", q.ID)
-		writeStr("questionTitle", q.Title)
-		writeStr("questionSession", q.Session)
+		addStr(q.ID)
+		addStr(q.Title)
+		addStr(q.Session)
+		addInt(int64(len(q.Fields)))
 		for _, f := range q.Fields {
-			writeStr("qf", f.Key+"\x00"+f.Header+"\x00"+f.Question)
+			addStr(f.Key)
+			addStr(f.Header)
+			addStr(f.Question)
+			addInt(int64(len(f.Options)))
 			for _, o := range f.Options {
-				writeStr("qo", o.Value+"\x00"+o.Label+"\x00"+o.Description)
+				addStr(o.Value)
+				addStr(o.Label)
+				addStr(o.Description)
 			}
 		}
 	}
 	if e.PendingQuestion != nil {
-		writeStr("pendQuestion", e.PendingQuestion.ID)
+		addStr(e.PendingQuestion.ID)
+	} else {
+		addStr("")
 	}
-	return b.String()
+	return h
 }
 
 func externalPartIndex(e *externalViewState, p *externalPart) (int, bool) {
@@ -2320,11 +2395,11 @@ func (e *externalViewState) ensureRender(full bool) uint64 {
 		c.flatValid = false
 	}
 	partRows := c.partRows()
-	key := externalTailKey(e, partRows > 0)
-	if c.tailValid == false || key != c.tailKey {
+	hash := externalTailHash(e, partRows > 0)
+	if c.tailValid == false || hash != c.tailHash {
 		c.tailRows = renderExternalTailRows(e, partRows > 0)
 		c.tailIDMap = buildRowIDMap(c.tailRows)
-		c.tailKey = key
+		c.tailHash = hash
 		c.tailValid = true
 		c.flatValid = false
 		changed = true
@@ -2563,6 +2638,35 @@ func (e *externalViewState) findRowIndexByID(id string) (int, bool) {
 	c := e.renderCache
 	if c == nil {
 		return 0, false
+	}
+	// Fast path for part-prefixed row IDs (part:<partID>[:suffix]): resolve
+	// the longest matching part ID through the part index instead of walking
+	// every transcript block. This keeps deep selected-row snapshots O(1).
+	if strings.HasPrefix(id, "part:") && e.partIdx != nil {
+		rest := id[len("part:"):]
+		for rest != "" {
+			if idx, ok := e.partIdx[rest]; ok && idx >= 0 &&
+				idx < len(e.Parts) && idx < len(c.blocks) {
+				p := e.Parts[idx]
+				b := &c.blocks[idx]
+				if p != nil && b.part == p && externalPartIDsUsePartPrefix(p) {
+					if b.materialized && b.idMap != nil {
+						if li, ok := b.idMap[id]; ok && li < b.rowCount {
+							return c.offsets[idx] + li, true
+						}
+					}
+					if li, ok := externalPartRowLocalIndexWithCount(
+						e, p, id, b.rowCount); ok && li < b.rowCount {
+						return c.offsets[idx] + li, true
+					}
+				}
+			}
+			colon := strings.LastIndexByte(rest, ':')
+			if colon <= 0 {
+				break
+			}
+			rest = rest[:colon]
+		}
 	}
 	for bi := range c.blocks {
 		b := &c.blocks[bi]

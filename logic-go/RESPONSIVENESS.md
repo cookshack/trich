@@ -224,6 +224,26 @@ Code buffer beside the heavy selected transcript and background stream
 `heavy_stream_ms=994–1014`, `heavy_stream_cpu_ms=110–160`,
 `heavy_scroll_p50_ms=2`, `heavy_scroll_max_ms=3–4`, `rss_mb=33.1`; PASS.
 
+## 7. Deep-row / preview / tail-hash / width-cache pass (M8-T33)
+
+`findRowIndexByID` now resolves `part:<partID>[:suffix]` IDs through the part
+index (longest prefix, colon-containing IDs included) and checks only the
+matching block instead of scanning all blocks. `firstAndLastMessages` scans
+from transcript ends; `externalTailHash` replaces per-view `externalTailKey`
+string construction; Markdown caches the parsed AST plus up to 3 recent
+rendered widths per part.
+
+Go benchmarks:
+- `BenchmarkFindRowIndexDeepSelection` (2000-part transcript, deep selected
+  row): old linear scan 373.7–398.4 µs/op, 2001 allocs/op, 48,024 B/op ->
+  part-index fast path 408.6–459.3 ns/op, 2 allocs/op, 48 B/op (~850× faster).
+- `BenchmarkEnsureRenderUnchangedCodeViews` (8 unchanged 300-part Code views,
+  previous pass 28.1–28.3 µs/op): now 0.86 µs/op, 0 allocs/op (~32× overall;
+  forced all-part resync with the new tail hash 3.4–4.0 µs/op).
+- `snapshot-hotpath-check.mjs` PASS: `streaming_md_ms=8`,
+  `streaming_md_cpu_ms=10`, `heavy_stream_cpu_ms=140`, `heavy_scroll_p50_ms=2`,
+  `heavy_scroll_max_ms=2`, `rss_mb=33.0`.
+
 ## Residual limits
 
 - Shared container host with load average ~2.5-3.8 on 8 CPUs; single sample
