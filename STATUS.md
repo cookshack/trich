@@ -13,6 +13,14 @@ Planner remains read-only with no plan-directory write carve-out (edit denied on
 `bin/oc-ensure` image rebuild and a new `trich-code` container to pick up the
 baked plugin.
 
+## Inline y/n confirm prompt font (2026-12-31)
+
+The y/n confirmation message and yes/no/cancel labels are now 0.84x the buffer
+font (about 60% of the previous 1.4x scale), keeping the inline band placement,
+content shift, and key/pointer behavior unchanged. Coverage: updated `097`,
+`272`/`080`/`102`/`119`/`139`/`167`/`174`/`194`/`234`, and `host-unit-tests`
+4284/0 PASS; details in `DECISIONS.md`.
+
 ## Coalesced async resize / duplicate-event skip (2026-12-31)
 
 Host service `resize` applies now go through the async input queue with

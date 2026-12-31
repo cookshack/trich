@@ -7,8 +7,8 @@ set -eu
 # Trich-like pane-top inline band (not a centered modal), shifts the pane
 # buffer content down, lays the message text out first at left padding with
 # lowercase yes/no/cancel buttons immediately after it on the same row (not
-# pinned to the pane right edge), draws the message at 1.4x base (30% smaller
-# than the old 2x scale, same as button text) with bounded ellipsis
+# pinned to the pane right edge), draws the message at 0.84x base (60% of the
+# previous 1.4x scale, same as button text) with bounded ellipsis
 # truncation on narrow windows, shows first-letter emphasis and no extra
 # key-hint line, preserves y/n/Left/Right/Tab/Enter/Esc/C-g semantics,
 # supports pointer hover/click + gap hit-test + hand cursor, dark/light
@@ -507,7 +507,7 @@ const yesX = f('yes_x'), yesY = f('yes_y'), yesW = f('yes_w'), yesH = f('yes_h')
 const noX = f('no_x'), noY = f('no_y'), noW = f('no_w'), noH = f('no_h')
 const cancelX = f('cancel_x'), cancelY = f('cancel_y')
 const cancelW = f('cancel_w'), cancelH = f('cancel_h')
-if (!/ message_scale=1\.4 bold=1 /.test(dlg) || msgFont !== btnFont) {
+if (!/ message_scale=0\.84 bold=1 /.test(dlg) || msgFont !== btnFont) {
   console.error('test: YN small message scale mismatch')
   process.exit(1)
 }
@@ -587,14 +587,15 @@ function count(im, color, x0, y0, x1, y1) {
     }
   return n
 }
-function textBBox(im, color, x0, y0, x1, y1) {
+function textBBox(im, color, x0, y0, x1, y1, tol) {
+  const t = tol === undefined ? 6 : tol
   let n = 0, minx = 9999, miny = 9999, maxx = -1, maxy = -1
   for (let y = Math.max(0, y0); y < Math.min(im.h, y1); y++)
     for (let x = Math.max(0, x0); x < Math.min(im.w, x1); x++) {
       const q = px(im, x, y)
-      if (Math.abs(q[0] - color[0]) <= 6 &&
-          Math.abs(q[1] - color[1]) <= 6 &&
-          Math.abs(q[2] - color[2]) <= 6) {
+      if (Math.abs(q[0] - color[0]) <= t &&
+          Math.abs(q[1] - color[1]) <= t &&
+          Math.abs(q[2] - color[2]) <= t) {
         n++
         if (x < minx) minx = x
         if (x > maxx) maxx = x
@@ -641,16 +642,16 @@ const msgLines = field(dlg, 'message_lines')
 const padX = field(dlg, 'pad_x'), padY = field(dlg, 'pad_y')
 const fontPx = field(dlg, 'message_font_px')
 const btnFontPx = field(dlg, 'btn_font_px')
-if (!/ message_scale=1\.4 bold=1 /.test(dlg) ||
+if (!/ message_scale=0\.84 bold=1 /.test(dlg) ||
     !/ key_hints=y\/n\/c /.test(dlg))
   fail('dialog log missing message/key fields: ' + dlg)
 if (fontPx !== btnFontPx)
   fail('message font scale does not match button scale: ' +
        [ fontPx, btnFontPx ].join(','))
-if (fontPx !== Math.round(32 * scale * 0.7))
-  fail('message font not 30% smaller than old 2x: ' +
-       [ fontPx, Math.round(32 * scale * 0.7) ].join(','))
-if (msgLines !== 1 || !(msgLineH > lineH && msgLineH < lineH * 2))
+if (fontPx !== Math.round(16 * scale * 0.84))
+  fail('message font not 0.84x base: ' +
+       [ fontPx, Math.round(16 * scale * 0.84) ].join(','))
+if (msgLines !== 1 || msgLineH < lineH || msgLineH > lineH * 2)
   fail('message line metrics mismatch: ' +
        [ msgLines, msgLineH, lineH ].join(','))
 if (!(boxX >= 0 && boxY >= contentTop && boxX + boxW <= 800 &&
@@ -690,9 +691,9 @@ if (msgH < lineH || msgH !== msgLines * msgLineH)
   fail('message height mismatch: ' + [ msgH, msgLines, msgLineH ].join(','))
 if (padX < 8 * scale || padY < 8 * scale)
   fail('inline prompt padding too small')
-if (yesW < 44 * scale || yesH < 30 * scale ||
-    noW < 44 * scale || noH < 30 * scale ||
-    cancelW < 60 * scale || cancelH < 30 * scale)
+if (yesW < 44 * scale || yesH < lineH ||
+    noW < 44 * scale || noH < lineH ||
+    cancelW < 60 * scale || cancelH < lineH)
   fail('dialog buttons not prominent: ' +
        [ yesW, yesH, noW, noH, cancelW, cancelH ].join(','))
 if (!(yesX >= boxX && yesX + yesW <= boxX + boxW && yesY >= boxY &&
@@ -741,25 +742,26 @@ if (count(tabCancel, selectedDark, cancelX, cancelY, cancelX + cancelW,
 if (!same(baseline, canceled))
   fail('n cancel did not restore baseline PPM')
 const msgInk = textBBox(open, textLight, msgX, msgY, msgX + msgW, msgY + msgH)
-if (msgInk.n < 300) fail('message text ink missing: ' + msgInk.n)
-if (msgInk.h < Math.round(lineH * 0.6) || msgInk.w < 100 * scale)
+if (msgInk.n < 150) fail('message text ink missing: ' + msgInk.n)
+if (msgInk.h < Math.round(fontPx * 0.55) || msgInk.w < 60 * scale)
   fail('message text ink missing/too small: ' + JSON.stringify(msgInk))
 if (msgInk.h > Math.round(fontPx * 1.05))
-  fail('message text ink taller than 1.4x font: ' + JSON.stringify(msgInk))
+  fail('message text ink taller than confirm font: ' + JSON.stringify(msgInk))
 if (msgInk.minx < msgX || msgInk.maxx >= msgX + msgW ||
     msgInk.miny < boxY || msgInk.maxy >= boxY + boxH)
   fail('message text escaped inline prompt band: ' + JSON.stringify(msgInk))
 if (msgInk.maxx >= yesX)
   fail('message text overlaps Yes button: ' + [ msgInk.maxx, yesX ].join(','))
-if (textBBox(open, textLight, yesX, yesY, yesX + yesW, yesY + yesH).n < 8 ||
-    textBBox(open, textLight, noX, noY, noX + noW, noY + noH).n < 8 ||
+if (textBBox(open, textLight, yesX, yesY, yesX + yesW, yesY + yesH, 80).n < 4 ||
+    textBBox(open, textLight, noX, noY, noX + noW, noY + noH, 80).n < 4 ||
     textBBox(open, textLight, cancelX, cancelY, cancelX + cancelW,
-             cancelY + cancelH).n < 8)
+             cancelY + cancelH, 80).n < 4)
   fail('emphasized lowercase y/n/c letter ink missing')
-if (textBBox(open, textPrimaryDark, yesX, yesY, yesX + yesW, yesY + yesH).n < 8 ||
-    textBBox(open, textPrimaryDark, noX, noY, noX + noW, noY + noH).n < 8 ||
+if (textBBox(open, textPrimaryDark, yesX, yesY, yesX + yesW, yesY + yesH,
+             40).n < 8 ||
+    textBBox(open, textPrimaryDark, noX, noY, noX + noW, noY + noH, 40).n < 8 ||
     textBBox(open, textPrimaryDark, cancelX, cancelY, cancelX + cancelW,
-             cancelY + cancelH).n < 8)
+             cancelY + cancelH, 40).n < 8)
   fail('lowercase yes/no/cancel remainder text ink missing')
 if (same(open, step(2))) fail('inline prompt did not change PPM')
 
@@ -802,7 +804,7 @@ if (count(lightIm, borderBlue, lx, ly + lh - 3 * scale, lx + lw, ly + lh) <
   fail('light inline prompt blue accent missing')
 if (count(lightIm, lightSelected, lyesX, lyesY, lyesX + lyesW, lyesY + lyesH) < 400)
   fail('light selected yes fill missing')
-if (textBBox(lightIm, lightText, lmsgX, lmsgY, lmsgX + lmsgW, lmsgY + lmsgH).n < 300)
+if (textBBox(lightIm, lightText, lmsgX, lmsgY, lmsgX + lmsgW, lmsgY + lmsgH).n < 150)
   fail('light inline dark message ink missing')
 if (count(lightIm, selectedDark, lx, ly, lx + lw, ly + lh) !== 0 ||
     count(lightIm, [ 0, 43, 54 ], lx, ly, lx + lw, ly + lh) < 100)

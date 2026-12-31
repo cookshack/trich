@@ -587,11 +587,11 @@ typedef struct {
 
 #define HOST_CONFIRM_INLINE_ROWS 4
 
-/* Message at 1.4x base (30% smaller than the old 2x prompt) matches the
- * button text scale; both are drawn in the same inline row. */
-#define HOST_CONFIRM_MSG_SCALE 1.4
+/* Message and buttons at 0.84x base (about 60% of the previous 1.4x prompt)
+ * stay compact while matching each other in the same inline row. */
+#define HOST_CONFIRM_MSG_SCALE 0.84
 
-#define HOST_CONFIRM_BTN_SCALE 1.4
+#define HOST_CONFIRM_BTN_SCALE 0.84
 
 /* Quit/restart guard prompt list: up to 4 readable items plus a "+N more"
  * marker, each sanitized/bounded; never buffer contents or secrets. */

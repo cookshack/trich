@@ -18188,7 +18188,7 @@ static void draw_confirm_dialog_overlay(Host *h, ShmBuffer *b) {
            "content_shift=%d box_x=%d box_y=%d box_w=%d box_h=%d pad_x=%d "
            "pad_y=%d message_x=%d message_y=%d message_w=%d message_h=%d "
            "message_lines=%d message_line_h=%d message_font_px=%d "
-           "message_scale=%.1f bold=1 truncated=%d selected=%s selection=%d "
+           "message_scale=%.2f bold=1 truncated=%d selected=%s selection=%d "
            "hover=%s yes_x=%d yes_y=%d yes_w=%d yes_h=%d no_x=%d no_y=%d "
            "no_w=%d no_h=%d cancel_x=%d cancel_y=%d cancel_w=%d "
            "cancel_h=%d btn_font_px=%d key_hints=y/n/c source=render\n",

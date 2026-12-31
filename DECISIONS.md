@@ -57,6 +57,19 @@ restore/canonical changes.
   Describe/Buffers metadata), related `062`/`095`/`102`/`261`/`264`/`271`, and
   `host-unit-tests` 4276/0 PASS.
 
+## Inline y/n confirmation prompt font at 0.84x base (2026-12-31)
+
+Owner asked to shrink the inline y/n confirmation prompt font to about 60% of
+its previous 1.4x size. `HOST_CONFIRM_MSG_SCALE` and `HOST_CONFIRM_BTN_SCALE`
+(`host-wayland/host_internal.h`) are now 0.84x the buffer font, so the message
+and yes/no/cancel labels stay matched while the inline band, rows, placement,
+shift, and key/pointer semantics are unchanged. Dialog logging prints
+`message_scale` at two decimals (`0.84`).
+- Coverage: updated `host-wayland/tests/097-yn-prompt.sh` scale/metrics/ink
+  assertions (contrast-tolerant ink counts for the smaller button glyphs),
+  plus `272`/`080`/`102`/`119`/`139`/`167`/`174`/`194`/`234` and
+  `host-unit-tests` 4284/0 PASS.
+
 ## Code Overview icon matches its name (2026-12-31)
 
 Owner asked to change the Code Overview icon to match its name better. The
