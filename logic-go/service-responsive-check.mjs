@@ -36,7 +36,7 @@ for (let i = 2; i < Process.argv.length; i++) {
 const binary = Path.resolve(binaryArg || Path.join(logicDir, '.build', 'trich-service'))
 const secret = 'service-responsive-mock-password-031'
 const WINDOWED_HELLO = {
-  capabilities: [ 'view-window-v1', 'view-only-events' ],
+  capabilities: [ 'view-window-v1', 'view-only-events', 'view-deltas-v1' ],
   view_schema: 2,
 }
 
@@ -723,6 +723,8 @@ async function main() {
     const streamCpuMs = procCpuMs(c.child.pid) - streamCpu0
     const streamRss = rssMiB(c.child.pid)
     const streamPublishes = c.events.length - streamEventStart
+    const streamDeltaPublishes = c.events.slice(streamEventStart)
+      .filter(e => e.view_delta && !e.view).length
     const streamPayloadBytes = c.eventBytes.slice(streamBytesStart)
       .reduce((a, b) => a + b, 0)
 
@@ -941,6 +943,8 @@ async function main() {
       check(streamPublishes > 0 && streamPayloadBytes > 0,
         'Code stream did not publish bounded updates: publishes=' + streamPublishes +
         ' bytes=' + streamPayloadBytes)
+      check(streamDeltaPublishes > 0,
+        'Code stream did not use compact view_delta event payloads')
       check(streamPayloadBytes < 16 * 1024 * 1024,
         'Code stream publish payload unbounded: ' + streamPayloadBytes)
     }
@@ -997,6 +1001,7 @@ async function main() {
         cpu_pct: r10(streamElapsed > 0 ? 100 * streamCpuMs / streamElapsed : 0),
         rss_mib: r10(streamRss),
         publishes: streamPublishes,
+        delta_publishes: streamDeltaPublishes,
         payload_bytes: streamPayloadBytes,
       },
       large_file: {

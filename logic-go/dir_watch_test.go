@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -571,5 +573,89 @@ func TestDirWatchExcludesRuntimeDir(t *testing.T) {
 	// When runtime is outside work it is not included as an exclude path.
 	if got := dirWatchExcludePaths(work, t.TempDir()); len(got) != 0 {
 		t.Fatalf("external runtime should not be excluded: %#v", got)
+	}
+}
+
+func TestDirWatchFullDerivesImmediateSnapshot(t *testing.T) {
+	work := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(work, "sub", "deep"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"a.txt", "b.txt", ".hidden", "backup~"} {
+		if err := os.WriteFile(filepath.Join(work, p), []byte("x\n"), 0666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(work, "sub", "deep", "nested.txt"), []byte("n\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("sub", filepath.Join(work, "link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, showHidden := range []bool{false, true} {
+		for _, showBackups := range []bool{false, true} {
+			full, derived, ok := computeDirWatchFullWithImmediateFilterEx(work, ".", nil, nil, showHidden, showBackups, true)
+			if !ok || !full.complete {
+				t.Fatalf("full+immediate hidden=%v backups=%v incomplete", showHidden, showBackups)
+			}
+			want := computeDirWatchImmediateFilterEx(work, ".", nil, nil, showHidden, showBackups)
+			if derived.sig != want.sig {
+				t.Fatalf("derived sig=%q want %q hidden=%v backups=%v", derived.sig, want.sig, showHidden, showBackups)
+			}
+			if len(derived.metas) != len(want.metas) {
+				t.Fatalf("derived metas=%d want %d", len(derived.metas), len(want.metas))
+			}
+			for k, v := range want.metas {
+				if derived.metas[k] != v {
+					t.Fatalf("derived meta %q=%q want %q", k, derived.metas[k], v)
+				}
+			}
+			if len(derived.entries) != len(want.entries) {
+				t.Fatalf("derived entries=%d want %d", len(derived.entries), len(want.entries))
+			}
+			for i := range want.entries {
+				d, w := derived.entries[i], want.entries[i]
+				if d.Name != w.Name || d.Path != w.Path || d.Kind != w.Kind ||
+					d.Size != w.Size || d.Mtime != w.Mtime ||
+					d.Hidden != w.Hidden || d.Backup != w.Backup {
+					t.Fatalf("entry %d derived=%+v want %+v", i, d, w)
+				}
+			}
+		}
+	}
+	// Excluded immediate entries keep the historical standalone scan path.
+	exclude := filepath.Join(work, "sub")
+	_, derived, ok := computeDirWatchFullWithImmediateFilterEx(work, ".", nil, []string{exclude}, false, false, true)
+	if !ok {
+		t.Fatal("excluded full+immediate unavailable")
+	}
+	want := computeDirWatchImmediateFilterEx(work, ".", nil, []string{exclude}, false, false)
+	if derived.sig != want.sig || len(derived.entries) != len(want.entries) {
+		t.Fatal("excluded derived immediate mismatch")
+	}
+}
+
+func TestDirWatchFlatListingSkipsRecursiveScan(t *testing.T) {
+	work := t.TempDir()
+	for i := 0; i < 20; i++ {
+		if err := os.WriteFile(filepath.Join(work, "f"+formatInt64(int64(i))+".txt"), []byte("x\n"), 0666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := newContextService(sliceNew(work), &revealCaptureIO{}, "ctx-flat-watch", "edit", 8)
+	svc.dirWatchIntervalMs = DefaultDirWatchIntervalMs
+	svc.handleLine(`{"v":1,"id":"h","op":"hello","protocol":"trich-context","protocol_version":1,"role":"edit"}`)
+	svc.handleLine(`{"v":1,"id":"od","op":"open-dir","path":"."}`)
+	rec := svc.vm.byDirPath["."]
+	if rec == nil || !dirWatchFlatListing(rec.Dir) {
+		t.Fatal("flat fixture not detected as flat")
+	}
+	svc.dirWatchBaseline(rec)
+	if got := atomic.LoadInt64(&svc.dirWatchWorker.fullScans); got != 0 {
+		t.Fatalf("flat listing queued full scan count=%d", got)
+	}
+	d := &dirViewState{Path: ".", Entries: []dirEntry{{Name: "sub", Kind: "dir", Mode: syscall.S_IFDIR}}}
+	if dirWatchFlatListing(d) {
+		t.Fatal("listing with subdirectory reported flat")
 	}
 }

@@ -334,6 +334,16 @@ function findExt(view, sid) {
     v.external && v.external.session_id === sid) || null
 }
 
+function findExtEvent(ev, sid) {
+  if (!ev)
+    return null
+  if (ev.view)
+    return findExt(ev.view, sid)
+  const e = ev.view_delta && ev.view_delta.entry
+  return e && e.kind === 'external-stream' && e.external &&
+    e.external.session_id === sid ? e : null
+}
+
 async function main() {
   const base = Fs.existsSync('/tmp/opencode') ? '/tmp/opencode' : Os.tmpdir()
   Fs.mkdirSync(base, { recursive: true })
@@ -357,7 +367,7 @@ async function main() {
   try {
     const hello = await c.rq('hello', {
       protocol: 'trich-context', protocol_version: 1, role: 'command',
-      capabilities: [ 'view-window-v1', 'view-only-events' ],
+      capabilities: [ 'view-window-v1', 'view-only-events', 'view-deltas-v1' ],
     })
 
     check(hello.ok === true && hello.view_schema === 2, 'windowed hello failed')
@@ -464,7 +474,7 @@ async function main() {
     const finalEv = await waitUntil(async () => {
       for (let i = eventStart; i < c.events.length; i++) {
         const ev = c.events[ i ].value
-        const m = ev && ev.view && findExt(ev.view, 'ses_long')
+        const m = findExtEvent(ev, 'ses_long')
 
         if (m && m.line_count === deltas + 3)
           return ev
@@ -479,6 +489,8 @@ async function main() {
     const burstMs = nowMs() - burstStart
     const burstCpuMs = procCpuMs(c.child.pid) - burstCpuStart
     const burstPublishes = c.eventTotal - eventStart
+    const burstDeltaEvents = c.events.slice(eventStart)
+      .filter(e => e.value && e.value.view_delta && !e.value.view).length
     const finalViewResp = await c.rq('view')
     const finalMain = findExt(finalViewResp.view, 'ses_long')
 
@@ -590,8 +602,7 @@ async function main() {
     })))
     await waitUntil(async () => {
       for (let i = activeEventStart; i < c.events.length; i++) {
-        const m = c.events[ i ].value && c.events[ i ].value.view &&
-          findExt(c.events[ i ].value.view, 'ses_long')
+        const m = findExtEvent(c.events[ i ].value, 'ses_long')
 
         if (m && m.window && m.line_count === deltas + 204 &&
           m.window.lines.includes('active 199 line'))
@@ -602,6 +613,8 @@ async function main() {
     const activeMs = nowMs() - activeStart
     const activeCpuMs = procCpuMs(c.child.pid) - activeCpuStart
     const activePublishes = c.eventTotal - activeEventStart
+    const activeDeltaEvents = c.events.slice(activeEventStart)
+      .filter(e => e.value && e.value.view_delta && !e.value.view).length
     const activeEventBytes = c.eventSeqs.slice(activeEventStart).reduce((a, e) => a + e.bytes, 0)
     const finalActive = await c.rq('view')
     const finalActiveEntry = findExt(finalActive.view, 'ses_long')
@@ -768,6 +781,7 @@ async function main() {
     const payload = {
       deltas,
       coalesced_update_events: burstPublishes,
+      coalesced_delta_events: burstDeltaEvents,
       total_update_events: eventTotal,
       coalescing_ratio: burstPublishes ? Number((deltas / burstPublishes).toFixed(1)) : 0,
       burst_event_bytes: burstEventBytes,
@@ -777,6 +791,7 @@ async function main() {
       active_burst_ms: Math.round(activeMs * 100) / 100,
       active_burst_cpu_ms: activeCpuMs,
       active_publishes: activePublishes,
+      active_delta_events: activeDeltaEvents,
       active_event_bytes: activeEventBytes,
       active_line_count: finalActiveEntry.line_count,
       active_window_lines: finalActiveEntry.window.lines.length,
@@ -802,6 +817,10 @@ async function main() {
     if (!bench) {
       check(burstPublishes > 0 && burstPublishes < Math.max(20, deltas / 4),
             'events were not coalesced: ' + burstPublishes + ' for ' + deltas + ' deltas')
+      check(burstDeltaEvents > 0,
+            'streaming delta events did not use compact view_delta payloads')
+      check(activeDeltaEvents > 0,
+            'focused Code stream did not publish compact view_delta events')
       check(payload.max_request_ms < 2000,
             'typing/Dir request stalled under stream: ' + payload.max_request_ms + 'ms')
       check(payload.rss_mb < 256, 'RSS over bound: ' + payload.rss_mb + 'MiB')

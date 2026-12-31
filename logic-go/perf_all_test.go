@@ -1,10 +1,12 @@
 package logic
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestServiceDeltaViewResponseForWindowedType(t *testing.T) {
@@ -147,5 +149,139 @@ func TestProcessesVisibilityDetectsBuriedTop(t *testing.T) {
 	ap.View = cur
 	if !svc.processesVisibleOnScreen() {
 		t.Fatal("restored top pane not reported visible")
+	}
+}
+
+func TestServiceExternalStreamDeltaPublishesCompactEvent(t *testing.T) {
+	work := t.TempDir()
+	ioc := &revealCaptureIO{}
+	svc := newContextService(sliceNew(work), ioc, "ctx-delta-event", "command", 8)
+	svc.dirWatchIntervalMs = 0
+	svc.fileWatchIntervalMs = 0
+	defer svc.closeAsync()
+	svc.handleLine(`{"v":1,"id":"h","op":"hello","protocol":"trich-context","protocol_version":1,"role":"command","capabilities":["view-window-v1","view-only-events","view-deltas-v1"],"view_schema":2}`)
+	svc.applyOpenCodeEventQuiet(OpenCodeEvent{Type: "session.created", Data: map[string]any{
+		"sessionID": "ses_delta_ev", "title": "Delta", "agent": "build",
+	}})
+	svc.applyOpenCodeEventQuiet(OpenCodeEvent{Type: "session.text.started", Data: map[string]any{
+		"sessionID": "ses_delta_ev", "assistantMessageID": "m1", "ordinal": 0,
+	}})
+	rec := svc.vm.findExternal(legacyPrimaryAdapterID, "ses_delta_ev")
+	if rec == nil {
+		t.Fatal("missing external view")
+	}
+	// A missing/unmounted view uses the slower background publish window;
+	// a pane showing the view keeps the frame-scale coalescing window.
+	if d := svc.externalPublishDelay("missing-view"); d != time.Duration(externalBackgroundPublishMs)*time.Millisecond {
+		t.Fatalf("background publish delay=%s want %dms", d, externalBackgroundPublishMs)
+	}
+	baseDelay := time.Duration(externalEventBatchWindow) * time.Millisecond
+	if svc.vm.paneShowingView(rec.ID) == nil {
+		if d := svc.externalPublishDelay(rec.ID); d != time.Duration(externalBackgroundPublishMs)*time.Millisecond {
+			t.Fatalf("unmounted view publish delay=%s want background", d)
+		}
+	} else if d := svc.externalPublishDelay(rec.ID); d != baseDelay {
+		t.Fatalf("visible view publish delay=%s want base %s", d, baseDelay)
+	}
+	svc.handleLine(`{"v":1,"id":"focus","op":"focus","session":"ses_delta_ev"}`)
+	if svc.vm.paneShowingView(rec.ID) == nil {
+		t.Fatal("focus did not show Code view in a pane")
+	}
+	if d := svc.externalPublishDelay(rec.ID); d != baseDelay {
+		t.Fatalf("focused Code publish delay=%s want %s", d, baseDelay)
+	}
+	svc.handleLine(`{"v":1,"id":"sub","op":"subscribe","since_seq":` + intBenchStr(svc.seq) + `}`)
+	if r := ioc.lastResponse(t); r["ok"] != true {
+		t.Fatalf("subscribe failed: %v", r)
+	}
+	before := ioc.eventCount()
+	svc.applyExternalEventBatchDeferred([]OpenCodeEvent{
+		{Type: "session.text.delta", Data: map[string]any{
+			"sessionID": "ses_delta_ev", "assistantMessageID": "m1", "ordinal": 0,
+			"delta": "hello delta\n",
+		}},
+	})
+	svc.flushExternalPublish()
+	waitEventCount(t, ioc, before+1)
+	ioc.mu.Lock()
+	raw := append([]byte(nil), ioc.events[before]...)
+	ioc.mu.Unlock()
+	var ev map[string]any
+	if err := json.Unmarshal(raw, &ev); err != nil {
+		t.Fatalf("invalid delta event: %v", err)
+	}
+	if _, has := ev["view"]; has {
+		t.Fatalf("delta event carried full view: %s", raw[:min(len(raw), 200)])
+	}
+	vd, ok := ev["view_delta"].(map[string]any)
+	if !ok {
+		t.Fatalf("delta event missing view_delta: %s", raw)
+	}
+	entry, ok := vd["entry"].(map[string]any)
+	if !ok || entry["id"] != rec.ID || entry["kind"] != viewKindExternal {
+		t.Fatalf("delta entry mismatch: %v", vd["entry"])
+	}
+	if vd["layout"] == nil || vd["domain"] == nil {
+		t.Fatalf("delta event missing layout/domain: %v", vd)
+	}
+	if int(entry["line_count"].(float64)) != 4 {
+		t.Fatalf("delta entry line_count=%v want 4", entry["line_count"])
+	}
+
+	// Non-delta state transitions still publish an authoritative full view.
+	svc.applyExternalEventBatchDeferred([]OpenCodeEvent{
+		{Type: "session.text.ended", Data: map[string]any{
+			"sessionID": "ses_delta_ev", "assistantMessageID": "m1", "ordinal": 0,
+			"text": "final text\n",
+		}},
+	})
+	svc.flushExternalPublish()
+	waitEventCount(t, ioc, before+2)
+	ioc.mu.Lock()
+	raw = append([]byte(nil), ioc.events[before+1]...)
+	ioc.mu.Unlock()
+	var ev2 map[string]any
+	if err := json.Unmarshal(raw, &ev2); err != nil {
+		t.Fatalf("invalid full event: %v", err)
+	}
+	if ev2["view"] == nil || ev2["view_delta"] != nil {
+		t.Fatalf("non-delta event did not publish full view: %v", ev2)
+	}
+	svc.stopSubscribers()
+	svc.waitSubscribers()
+}
+
+func TestDeferredTextEndedOverridesPendingDeltas(t *testing.T) {
+	work := t.TempDir()
+	ioc := &revealCaptureIO{}
+	svc := newContextService(sliceNew(work), ioc, "ctx-delta-overwrite", "command", 8)
+	svc.dirWatchIntervalMs = 0
+	svc.fileWatchIntervalMs = 0
+	defer svc.closeAsync()
+	svc.handleLine(`{"v":1,"id":"h","op":"hello","protocol":"trich-context","protocol_version":1,"role":"command","capabilities":["view-window-v1","view-only-events"],"view_schema":2}`)
+	svc.applyOpenCodeEventQuiet(OpenCodeEvent{Type: "session.created", Data: map[string]any{
+		"sessionID": "ses_overwrite", "title": "Overwrite", "agent": "build",
+	}})
+	svc.applyOpenCodeEventQuiet(OpenCodeEvent{Type: "session.text.started", Data: map[string]any{
+		"sessionID": "ses_overwrite", "assistantMessageID": "m1", "ordinal": 0,
+	}})
+	svc.applyExternalEventBatchDeferred([]OpenCodeEvent{
+		{Type: "session.text.delta", Data: map[string]any{
+			"sessionID": "ses_overwrite", "assistantMessageID": "m1", "ordinal": 0,
+			"delta": "stale delta\n",
+		}},
+		{Type: "session.text.ended", Data: map[string]any{
+			"sessionID": "ses_overwrite", "assistantMessageID": "m1", "ordinal": 0,
+			"text": "final text\n",
+		}},
+	})
+	svc.flushExternalPublish()
+	rec := svc.vm.findExternal(legacyPrimaryAdapterID, "ses_overwrite")
+	if rec == nil || rec.External == nil {
+		t.Fatal("missing external view")
+	}
+	part := rec.External.findPart("m1:text:0")
+	if part == nil || part.Text != "final text\n" {
+		t.Fatalf("pending delta overrode ended text: %q", part.Text)
 	}
 }

@@ -672,14 +672,48 @@ func (s *contextService) extPublishTimerCh() <-chan time.Time {
 	return s.extPublishCh
 }
 
+// externalBackgroundPublishMs is the coalescing window for delta-only stream
+// updates targeting a Code view that is not shown in any pane. Keeping hidden
+// sessions' line counts/status fresh at ~8 Hz avoids full redraw/publish churn
+// while focused or visible Code panes keep the frame-scale batch window.
+const externalBackgroundPublishMs = 120
+
+func (s *contextService) externalPublishDelay(viewID string) time.Duration {
+	base := time.Duration(externalEventBatchWindow) * time.Millisecond
+	if viewID == "" || s.vm == nil {
+		return base
+	}
+	if rec := s.vm.byID[viewID]; rec == nil || s.vm.paneShowingView(viewID) == nil {
+		return time.Duration(externalBackgroundPublishMs) * time.Millisecond
+	}
+	return base
+}
+
 func (s *contextService) scheduleExternalPublish(audit *auditMeta) {
+	s.scheduleExternalPublishDelta(audit, "", false)
+}
+
+func (s *contextService) scheduleExternalPublishDelta(audit *auditMeta, deltaViewID string, deltaOK bool) {
 	if audit != nil && (audit.Source != "" || audit.Actor != "") {
 		s.extPublishAudit = audit
 	}
+	if deltaOK == false || deltaViewID == "" {
+		deltaViewID = ""
+		deltaOK = false
+	}
+	if s.extPublishTimer == nil {
+		s.extPublishDeltaView = deltaViewID
+		s.extPublishDeltaOK = deltaOK
+	} else if deltaOK == false || s.extPublishDeltaOK == false ||
+		s.extPublishDeltaView != deltaViewID {
+		// A mix of changed views/events still needs the authoritative full
+		// snapshot; only a batch of deltas confined to one entry is compacted.
+		s.extPublishDeltaView = ""
+		s.extPublishDeltaOK = false
+	}
 	s.extPublishPending = true
 	if s.extPublishTimer == nil {
-		s.extPublishTimer = time.NewTimer(
-			time.Duration(externalEventBatchWindow) * time.Millisecond)
+		s.extPublishTimer = time.NewTimer(s.externalPublishDelay(deltaViewID))
 		s.extPublishCh = s.extPublishTimer.C
 	}
 }
@@ -703,10 +737,49 @@ func (s *contextService) flushExternalPublish() {
 		return
 	}
 	audit := s.extPublishAudit
+	deltaViewID := ""
+	if s.extPublishDeltaOK {
+		deltaViewID = s.extPublishDeltaView
+	}
 	s.extPublishPending = false
 	s.extPublishAudit = nil
+	s.extPublishDeltaView = ""
+	s.extPublishDeltaOK = false
 	snap := s.makeSnapshot(audit)
+	snap.deltaViewID = deltaViewID
 	s.publish(snap)
+}
+
+// externalDeltaTargetViewID classifies a stream delta event before it is
+// applied. Only existing external views are eligible for compact update-event
+// deltas; events that create/replace views or change focus/status keep the
+// authoritative full snapshot path.
+func (s *contextService) externalDeltaTargetViewID(ev OpenCodeEvent) (string, bool) {
+	switch ev.Type {
+	case "session.text.delta", "session.reasoning.delta", "session.tool.input.delta":
+	default:
+		return "", false
+	}
+	if s.vm == nil {
+		return "", false
+	}
+	adapterID := ev.AdapterID
+	if adapterID == "" {
+		adapterID = s.primaryAdapterID()
+	}
+	data := ev.Data
+	sessionID := GetStr(data, "sessionID")
+	if sessionID == "" {
+		sessionID = GetStr(data, "sessionId")
+	}
+	if sessionID == "" {
+		return "", false
+	}
+	rec := s.vm.findExternal(adapterID, sessionID)
+	if rec == nil || rec.Kind != viewKindExternal || rec.External == nil {
+		return "", false
+	}
+	return rec.ID, true
 }
 
 // applyExternalEventBatchDeferred applies events in order without blocking the
@@ -716,6 +789,8 @@ func (s *contextService) flushExternalPublish() {
 func (s *contextService) applyExternalEventBatchDeferred(events []OpenCodeEvent) {
 	changed := false
 	var lastAudit *auditMeta
+	deltaViewID := ""
+	deltaOK := len(events) > 0
 	s.extBatchDepth++
 	defer func() { s.extBatchDepth-- }()
 	flush := func() {
@@ -723,9 +798,11 @@ func (s *contextService) applyExternalEventBatchDeferred(events []OpenCodeEvent)
 			return
 		}
 		s.flushExternalPendingTexts()
-		s.scheduleExternalPublish(lastAudit)
+		s.scheduleExternalPublishDelta(lastAudit, deltaViewID, deltaOK)
 		changed = false
 		lastAudit = nil
+		deltaViewID = ""
+		deltaOK = false
 	}
 	for i := range events {
 		ev := events[i]
@@ -733,6 +810,8 @@ func (s *contextService) applyExternalEventBatchDeferred(events []OpenCodeEvent)
 			ev.AdapterID = s.primaryAdapterID()
 		}
 		if strings.HasPrefix(ev.Type, "__reattach.") {
+			deltaOK = false
+			deltaViewID = ""
 			flush()
 			s.flushExternalPublish()
 			if audit, ch := s.applyReattachControl(ev); ch {
@@ -740,6 +819,14 @@ func (s *contextService) applyExternalEventBatchDeferred(events []OpenCodeEvent)
 				s.publish(snap)
 			}
 			continue
+		}
+		if deltaOK {
+			if vid, ok := s.externalDeltaTargetViewID(ev); ok && (deltaViewID == "" || deltaViewID == vid) {
+				deltaViewID = vid
+			} else {
+				deltaOK = false
+				deltaViewID = ""
+			}
 		}
 		if s.applyOpenCodeEvent(ev, true) {
 			changed = true
@@ -843,8 +930,10 @@ type externalPart struct {
 	textGen    uint64
 	appendOnly bool
 	// pendingText batches consecutive streaming deltas into one byte slice;
-	// flushExternalPendingTexts materializes Text once per published batch
-	// instead of reallocating/copying the whole running text per delta.
+	// flushExternalPendingTexts appends them to Text once per published batch
+	// instead of copying the whole running text into the pending buffer first.
+	// pendingBase snapshots the pre-delta Text so a non-delta event that
+	// overwrites Text in the same batch wins over pending deltas.
 	pendingText        []byte
 	pendingBase        string
 	appendStartTextGen uint64
@@ -1021,9 +1110,10 @@ type externalViewState struct {
 	rowExplicit   bool
 
 	// Per-view derived render cache and revision tracking (unexported).
-	renderCache *externalRenderCache
-	dirtyParts  []*externalPart
-	viewGen     uint64
+	renderCache  *externalRenderCache
+	dirtyParts   []*externalPart
+	pendingParts []*externalPart
+	viewGen      uint64
 	// wrapCols is the pane-aware wrap width for regular message text; 0
 	// disables wrapping (direct/unit use). Set by the service from pane cols.
 	wrapCols int
@@ -1613,8 +1703,8 @@ func (e *externalViewState) appendPartTextDeferred(p *externalPart, delta string
 	}
 	if p.pendingText == nil {
 		p.pendingBase = p.Text
-		p.pendingText = make([]byte, 0, len(p.Text)+len(delta))
-		p.pendingText = append(p.pendingText, p.Text...)
+		p.pendingText = make([]byte, 0, len(delta))
+		e.pendingParts = append(e.pendingParts, p)
 	}
 	p.pendingText = append(p.pendingText, delta...)
 	p.textGen++
@@ -1631,19 +1721,21 @@ func (s *contextService) flushExternalPendingTexts() {
 		return
 	}
 	for _, rec := range s.vm.views {
-		if rec == nil || rec.External == nil {
+		if rec == nil || rec.External == nil || len(rec.External.pendingParts) == 0 {
 			continue
 		}
-		for _, p := range rec.External.Parts {
+		ext := rec.External
+		for _, p := range ext.pendingParts {
 			if p == nil || p.pendingText == nil {
 				continue
 			}
 			if p.Text == p.pendingBase {
-				p.Text = string(p.pendingText)
+				p.Text += string(p.pendingText)
 			}
 			p.pendingText = nil
 			p.pendingBase = ""
 		}
+		ext.pendingParts = ext.pendingParts[:0]
 	}
 }
 

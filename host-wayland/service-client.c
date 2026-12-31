@@ -2578,48 +2578,6 @@ static void parse_view_entries(ServiceView *v, const JVal *arr) {
     parse_view_entry_obj(&v->entries[i], arr->items[i]);
 }
 
-static void apply_view_entry_delta(ServiceView *v, const JVal *d) {
-  const JVal *ent;
-  const char *vid;
-  int i;
-
-  if (!v || !d || d->kind != J_OBJ)
-    return;
-  if (jget(d, "seq"))
-    v->seq = (int)jint(d, "seq", v->seq);
-  ent = jget(d, "entry");
-  if (!ent || ent->kind != J_OBJ)
-    return;
-  vid = jstr(ent, "id");
-  if (!vid || !vid[0])
-    return;
-  for (i = 0; i < v->n_entries; i++) {
-    ServiceViewEntry ne;
-
-    if (!v->entries[i].id || strcmp(v->entries[i].id, vid) != 0)
-      continue;
-    memset(&ne, 0, sizeof(ne));
-    parse_view_entry_obj(&ne, ent);
-    entry_clear(&v->entries[i]);
-    v->entries[i] = ne;
-    v->has_buffer = 1;
-    free(v->buffer_name);
-    v->buffer_name = dup_json_str(ent, "buffer");
-    if (ne.buffer_name) {
-      free(v->buffer_name);
-      v->buffer_name = xstrdup0(ne.buffer_name);
-    }
-    v->modified = ne.modified;
-    v->overwrite = ne.overwrite;
-    v->has_point_offset = ne.has_point_offset;
-    if (ne.has_point_offset)
-      v->point = ne.point_offset;
-    v->point_line = ne.point_line;
-    v->point_col = ne.point_col;
-    break;
-  }
-}
-
 static void parse_service_session(const JVal *o, ServiceSession *s) {
   if (!s)
     return;
@@ -2903,6 +2861,204 @@ static void view_from_jval(ServiceView *v, const JVal *o) {
         v->ring[i] = xstrdup0(it && it->kind == J_STR ? it->str : "");
       }
     }
+  }
+}
+
+static void apply_view_layout_delta(ServiceView *v, const JVal *x) {
+  const JVal *root;
+  const JVal *tabs;
+  int i;
+
+  if (!v || !x || x->kind != J_OBJ)
+    return;
+  for (i = 0; i < v->n_panes; i++)
+    pane_clear(&v->panes[i]);
+  free(v->panes);
+  v->panes = NULL;
+  v->n_panes = 0;
+  for (i = 0; i < v->n_tabs; i++) {
+    free(v->tabs[i].id);
+    free(v->tabs[i].view);
+    free(v->tabs[i].title);
+    free(v->tabs[i].kind);
+  }
+  free(v->tabs);
+  v->tabs = NULL;
+  v->n_tabs = 0;
+  for (i = 0; i < v->n_splits; i++)
+    split_clear(&v->splits[i]);
+  free(v->splits);
+  v->splits = NULL;
+  v->n_splits = 0;
+  free(v->active_pane);
+  free(v->focus);
+  free(v->active_tab);
+  v->active_pane = dup_json_str(x, "active_pane");
+  v->focus = dup_json_str(x, "focus");
+  v->active_tab = dup_json_str(x, "active_tab");
+  v->active_tab_index = (int)jint(x, "active_tab_index", -1);
+  v->tab_bar_hidden = jbool(x, "tab_bar_hidden", 0);
+  tabs = jget(x, "tabs");
+  if (tabs && tabs->kind == J_ARR && tabs->len > 0) {
+    v->tabs = calloc((size_t)tabs->len, sizeof(ServiceAreaTab));
+    if (v->tabs) {
+      v->n_tabs = tabs->len;
+      for (i = 0; i < tabs->len; i++) {
+        const JVal *tab = tabs->items[i];
+        const char *vid = jstr(tab, "view");
+        const char *title = jstr(tab, "title");
+
+        v->tabs[i].id = dup_json_str(tab, "id");
+        v->tabs[i].view = dup_json_str(tab, "view");
+        v->tabs[i].title = xstrdup0(title ? title
+                                         : (vid ? vid : ""));
+        v->tabs[i].kind = dup_json_str(tab, "kind");
+      }
+    }
+  }
+  if (v->active_tab_index < 0 && v->active_tab) {
+    for (i = 0; i < v->n_tabs; i++) {
+      if (v->tabs[i].id && strcmp(v->tabs[i].id, v->active_tab) == 0) {
+        v->active_tab_index = i;
+        break;
+      }
+    }
+  }
+  root = jget(x, "root");
+  parse_layout_node(v, root, "root");
+  normalize_legacy_tab_rows(v, v->n_tabs > 0 && !v->tab_bar_hidden);
+}
+
+static void clear_view_domain(ServiceView *v) {
+  int i;
+
+  if (!v)
+    return;
+  free(v->context_id);
+  v->context_id = NULL;
+  for (i = 0; i < v->n_attention; i++) {
+    ServiceAttention *a = &v->attention[i];
+
+    free(a->kind);
+    free(a->id);
+    free(a->session);
+    free(a->view);
+    free(a->action);
+    free(a->message);
+    free(a->title);
+    free(a->row_id);
+  }
+  free(v->attention);
+  v->attention = NULL;
+  v->n_attention = 0;
+  for (i = 0; i < v->n_sessions; i++) {
+    ServiceSession *ss = &v->sessions[i];
+
+    free(ss->id);
+    free(ss->parent_id);
+    free(ss->lane);
+    free(ss->lane_kind);
+    free(ss->agent);
+    free(ss->model);
+    free(ss->provider);
+    free(ss->variant);
+    free(ss->title);
+    free(ss->first_message);
+    free(ss->last_message);
+    free(ss->status);
+    free(ss->last_turn);
+    free(ss->view);
+    free(ss->adapter_id);
+    free(ss->buffer_id);
+    free(ss->work);
+  }
+  free(v->sessions);
+  v->sessions = NULL;
+  v->n_sessions = 0;
+  for (i = 0; i < v->n_history_sessions; i++) {
+    ServiceSession *ss = &v->history_sessions[i];
+
+    free(ss->id);
+    free(ss->parent_id);
+    free(ss->lane);
+    free(ss->lane_kind);
+    free(ss->agent);
+    free(ss->model);
+    free(ss->provider);
+    free(ss->variant);
+    free(ss->title);
+    free(ss->first_message);
+    free(ss->last_message);
+    free(ss->status);
+    free(ss->last_turn);
+    free(ss->view);
+    free(ss->adapter_id);
+    free(ss->buffer_id);
+    free(ss->work);
+  }
+  free(v->history_sessions);
+  v->history_sessions = NULL;
+  v->n_history_sessions = 0;
+  for (i = 0; i < v->n_files; i++) {
+    free(v->files[i].path);
+    free(v->files[i].view);
+  }
+  free(v->files);
+  v->files = NULL;
+  v->n_files = 0;
+}
+
+static void apply_view_delta(ServiceView *v, const JVal *d) {
+  const JVal *ent;
+  const JVal *lay;
+  const JVal *dom;
+  const char *vid;
+  int i;
+
+  if (!v || !d || d->kind != J_OBJ)
+    return;
+  if (jget(d, "seq"))
+    v->seq = (int)jint(d, "seq", v->seq);
+  if (jget(d, "active_view")) {
+    free(v->active_view);
+    v->active_view = dup_json_str(d, "active_view");
+  }
+  ent = jget(d, "entry");
+  if (ent && ent->kind == J_OBJ) {
+    vid = jstr(ent, "id");
+    if (vid && vid[0]) {
+      for (i = 0; i < v->n_entries; i++) {
+        ServiceViewEntry ne;
+
+        if (!v->entries[i].id || strcmp(v->entries[i].id, vid) != 0)
+          continue;
+        memset(&ne, 0, sizeof(ne));
+        parse_view_entry_obj(&ne, ent);
+        entry_clear(&v->entries[i]);
+        v->entries[i] = ne;
+        if (ne.buffer_name) {
+          v->has_buffer = 1;
+          free(v->buffer_name);
+          v->buffer_name = xstrdup0(ne.buffer_name);
+          v->modified = ne.modified;
+          v->overwrite = ne.overwrite;
+          v->has_point_offset = ne.has_point_offset;
+          if (ne.has_point_offset)
+            v->point = ne.point_offset;
+          v->point_line = ne.point_line;
+          v->point_col = ne.point_col;
+        }
+        break;
+      }
+    }
+  }
+  lay = jget(d, "layout");
+  if (lay && lay->kind == J_OBJ)
+    apply_view_layout_delta(v, lay);
+  dom = jget(d, "domain");
+  if (dom && dom->kind == J_OBJ) {
+    clear_view_domain(v);
+    parse_view_domain(v, dom);
   }
 }
 
@@ -5465,7 +5621,7 @@ static void sc_process_line(ServiceClient *c, const char *line) {
       const JVal *vd = jget(root, "view_delta");
 
       if (vd && vd->kind == J_OBJ) {
-        apply_view_entry_delta(&c->view, vd);
+        apply_view_delta(&c->view, vd);
         c->view_changed = 1;
         c->last_response_has_view = 1;
       }
@@ -5559,6 +5715,14 @@ static void sc_process_line(ServiceClient *c, const char *line) {
       if (vo && vo->kind == J_OBJ) {
         view_from_jval(&c->view, vo);
         c->view_changed = 1;
+      }
+      else {
+        const JVal *vd = jget(root, "view_delta");
+
+        if (vd && vd->kind == J_OBJ) {
+          apply_view_delta(&c->view, vd);
+          c->view_changed = 1;
+        }
       }
       if (external)
         c->external_event = 1;

@@ -138,6 +138,7 @@ type subscriber struct {
 	maxQueue       int
 	windowed       bool
 	viewOnlyEvents bool
+	viewDeltas     bool
 	mu             sync.Mutex
 	cond           *sync.Cond
 	pending        [][]byte
@@ -450,6 +451,11 @@ type snapshotEncoding struct {
 	hasWindowed      bool
 	viewJSONLegacy   []byte
 	viewJSONWindowed []byte
+	// Compact event delta for negotiated view-deltas-v1 subscribers.
+	deltaViewJSON    []byte
+	deltaViewBuilt   bool
+	deltaViewOK      bool
+	deltaProcGranted bool
 	// Per-connection processes redaction caches (authorized connections reuse
 	// the regular legacy/windowed entries above).
 	viewLegacyNoProc       View
@@ -465,12 +471,13 @@ type snapshotEncoding struct {
 }
 
 type serviceSnapshot struct {
-	seq       int
-	state     string
-	frame     string
-	textReady bool
-	audit     *auditMeta
-	enc       *snapshotEncoding
+	seq         int
+	state       string
+	frame       string
+	textReady   bool
+	audit       *auditMeta
+	enc         *snapshotEncoding
+	deltaViewID string
 }
 
 type clientState struct {
@@ -521,6 +528,8 @@ type contextService struct {
 	extBatchDepth          int
 	extPublishPending      bool
 	extPublishAudit        *auditMeta
+	extPublishDeltaView    string
+	extPublishDeltaOK      bool
 	extPublishTimer        *time.Timer
 	extPublishCh           <-chan time.Time
 	restorePath            string
@@ -1194,6 +1203,26 @@ func (s *contextService) snapshotViewJSONForConn(snap *serviceSnapshot, windowed
 	return enc.viewJSONLegacy
 }
 
+func (s *contextService) snapshotViewDeltaJSONForConn(snap *serviceSnapshot, procGranted bool, viewID string) ([]byte, bool) {
+	if snap.enc == nil {
+		snap.enc = &snapshotEncoding{}
+	}
+	enc := snap.enc
+	if enc.deltaViewBuilt && enc.deltaProcGranted == procGranted {
+		return enc.deltaViewJSON, enc.deltaViewOK
+	}
+	enc.deltaViewBuilt = true
+	enc.deltaProcGranted = procGranted
+	enc.deltaViewOK = false
+	delta, ok := s.buildServiceViewDelta(snap.seq, viewID, procGranted)
+	if ok == false {
+		return nil, false
+	}
+	enc.deltaViewJSON = jsonValueBytes(delta)
+	enc.deltaViewOK = true
+	return enc.deltaViewJSON, true
+}
+
 func (s *contextService) eventLine(sub *subscriber, snap *serviceSnapshot) []byte {
 	enc := snap.enc
 	if enc == nil {
@@ -1204,7 +1233,16 @@ func (s *contextService) eventLine(sub *subscriber, snap *serviceSnapshot) []byt
 	if sub.owner != nil {
 		subProcGranted = sub.owner.processesGranted
 	}
-	viewJSON := s.snapshotViewJSONForConn(snap, sub.windowed, subProcGranted)
+	var viewJSON []byte
+	var deltaJSON []byte
+	if sub.viewDeltas && sub.windowed && snap.deltaViewID != "" {
+		if dj, ok := s.snapshotViewDeltaJSONForConn(snap, subProcGranted, snap.deltaViewID); ok {
+			deltaJSON = dj
+		}
+	}
+	if deltaJSON == nil {
+		viewJSON = s.snapshotViewJSONForConn(snap, sub.windowed, subProcGranted)
+	}
 	if !sub.viewOnlyEvents {
 		s.ensureSnapshotText(snap)
 		if enc.stateJSON == nil {
@@ -1219,8 +1257,12 @@ func (s *contextService) eventLine(sub *subscriber, snap *serviceSnapshot) []byt
 		enc.auditDone = true
 	}
 	subJSON := jsonValueBytes(sub.id)
+	payloadLen := len(viewJSON)
+	if deltaJSON != nil {
+		payloadLen = len(deltaJSON)
+	}
 	size := 2 + len(enc.auditJSON) + len(enc.stateJSON) + len(enc.frameJSON) +
-		len(viewJSON) + len(subJSON) + 96
+		payloadLen + len(subJSON) + 96
 	b := make([]byte, 0, size)
 	b = append(b, '{')
 	if snap.audit != nil {
@@ -1243,8 +1285,13 @@ func (s *contextService) eventLine(sub *subscriber, snap *serviceSnapshot) []byt
 	b = append(b, subJSON...)
 	b = append(b, ",\"type\":\"event\",\"v\":"...)
 	b = strconv.AppendInt(b, int64(ServiceProtocolVer), 10)
-	b = append(b, ",\"view\":"...)
-	b = append(b, viewJSON...)
+	if deltaJSON != nil {
+		b = append(b, ",\"view_delta\":"...)
+		b = append(b, deltaJSON...)
+	} else {
+		b = append(b, ",\"view\":"...)
+		b = append(b, viewJSON...)
+	}
 	b = append(b, '}', '\n')
 	return b
 }
@@ -1851,6 +1898,7 @@ func (s *contextService) handleSubscribe(req *JsonVal, id any, audit *auditMeta)
 	sub.owner = s.cur
 	sub.windowed = s.cur.windowed
 	sub.viewOnlyEvents = s.cur.viewOnlyEvents
+	sub.viewDeltas = s.cur.viewDeltas
 	s.subscribers = append(s.subscribers, sub)
 	if sub.owner != nil && sub.owner.processesGranted {
 		s.procSubscriberAdded()

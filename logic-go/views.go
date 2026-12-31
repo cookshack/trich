@@ -3632,7 +3632,7 @@ func (s *contextService) pinCodeViewBottom(viewID string) {
 	}
 }
 
-func (s *contextService) buildServiceViewModeFor(windowed bool, procGranted bool) View {
+func (s *contextService) prepareServiceViewLayout() (ServiceLayout, map[string]*viewPaneViewport, map[string]*viewScroll) {
 	var layout ServiceLayout
 	var viewports map[string]*viewPaneViewport
 	var scrolls map[string]*viewScroll
@@ -3651,6 +3651,40 @@ func (s *contextService) buildServiceViewModeFor(windowed bool, procGranted bool
 	} else {
 		s.syncContentRevisions()
 	}
+	return layout, viewports, scrolls
+}
+
+// serviceViewDelta is the compact update-event payload for view-deltas-v1
+// subscribers. It carries only the changed surface entry plus the layout and
+// domain state the host needs to keep panes, scroll-follow and session
+// summaries current; untouched views are not rebuilt or re-serialized.
+type serviceViewDelta struct {
+	Seq        int           `json:"seq"`
+	ActiveView string        `json:"active_view"`
+	Entry      SurfaceView   `json:"entry"`
+	Layout     ServiceLayout `json:"layout"`
+	Domain     ServiceDomain `json:"domain"`
+}
+
+func (s *contextService) buildServiceViewDelta(seq int, viewID string, procGranted bool) (serviceViewDelta, bool) {
+	if s.vm == nil || viewID == "" || s.vm.byID[viewID] == nil {
+		return serviceViewDelta{}, false
+	}
+	layout, viewports, scrolls := s.prepareServiceViewLayout()
+	entry, ok := s.vm.buildSurfaceViewModeForServiceOne(
+		s.core, viewports, scrolls, true, procGranted, s.procAccessMode, s, viewID)
+	if ok == false {
+		return serviceViewDelta{}, false
+	}
+	s.vm.trimExternalCaches(s.vm.focus, externalCacheTotalMaxRows)
+	return serviceViewDelta{
+		Seq: seq, ActiveView: s.vm.focus, Entry: entry,
+		Layout: layout, Domain: s.buildDomain(),
+	}, true
+}
+
+func (s *contextService) buildServiceViewModeFor(windowed bool, procGranted bool) View {
+	layout, viewports, scrolls := s.prepareServiceViewLayout()
 	v := buildViewMode(s.core, s.seq, windowed)
 	if s.vm == nil {
 		return v

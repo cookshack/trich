@@ -1,10 +1,10 @@
 package logic
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"hash"
+	"hash/fnv"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -61,7 +62,7 @@ func dirWatchAppendLineFlags(dst []byte, kind, relp string, info os.FileInfo, ta
 	dst = append(dst, '|')
 	dst = append(dst, relp...)
 	dst = append(dst, '|')
-	dst = append(dst, info.Mode().String()...)
+	dst = strconv.AppendUint(dst, uint64(info.Mode()), 10)
 	dst = append(dst, '|')
 	size := info.Size()
 	mtime := info.ModTime().UnixNano()
@@ -169,12 +170,32 @@ func computeDirWatchWalkEx(workRoot, rel string, entryBudget int, durBudget time
 }
 
 func computeDirWatchWalkFilterEx(workRoot, rel string, entryBudget int, durBudget time.Duration, cancel <-chan struct{}, collectTop bool, excludes []string, showHidden, showBackups bool) dirWatchFullData {
-	h := sha256.New()
+	out, _, _ := computeDirWatchWalkFilterInternal(workRoot, rel, entryBudget, durBudget, cancel, collectTop, excludes, showHidden, showBackups, false, false)
+	return out
+}
+
+// computeDirWatchFullWithImmediateFilterEx runs the full subtree scan and, in
+// the same walk, derives the immediate-entry snapshot when no excludes are
+// active. Large roots otherwise stat every top-level entry twice per full
+// scan (once for the subtree signature and again for the immediate check).
+func computeDirWatchFullWithImmediateFilterEx(workRoot, rel string, cancel <-chan struct{}, excludes []string, showHidden, showBackups bool, collectRootEntries bool) (dirWatchFullData, dirWatchImmediateSnapshot, bool) {
+	return computeDirWatchWalkFilterInternal(workRoot, rel, 0, 0, cancel, true, excludes, showHidden, showBackups, true, collectRootEntries)
+}
+
+func computeDirWatchWalkFilterInternal(workRoot, rel string, entryBudget int, durBudget time.Duration, cancel <-chan struct{}, collectTop bool, excludes []string, showHidden, showBackups bool, collectImmediate, collectRootEntries bool) (dirWatchFullData, dirWatchImmediateSnapshot, bool) {
+	h := fnv.New128a()
 	out := dirWatchFullData{}
 	if collectTop {
 		out.topHashes = map[string]string{}
 	}
 	rootFull := resolveWorkPath(workRoot, rel)
+	requestedImmediate := collectImmediate
+	if collectImmediate && len(excludes) > 0 {
+		// Excluded immediate entries still appear in the Dir listing but not
+		// in the subtree signature; fall back to the standalone immediate scan
+		// so the two snapshots keep their exact historical shape.
+		collectImmediate = false
+	}
 	fi, err := os.Stat(rootFull)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -184,13 +205,19 @@ func computeDirWatchWalkFilterEx(workRoot, rel string, entryBudget int, durBudge
 		}
 		out.sig = "v1:" + hex.EncodeToString(h.Sum(nil))
 		out.complete = true
-		return out
+		if requestedImmediate {
+			return out, computeDirWatchImmediateFilterEx(workRoot, rel, cancel, excludes, showHidden, showBackups), true
+		}
+		return out, dirWatchImmediateSnapshot{}, false
 	}
 	if !fi.IsDir() {
 		h.Write([]byte("notdir\n"))
 		out.sig = "v1:" + hex.EncodeToString(h.Sum(nil))
 		out.complete = true
-		return out
+		if requestedImmediate {
+			return out, computeDirWatchImmediateFilterEx(workRoot, rel, cancel, excludes, showHidden, showBackups), true
+		}
+		return out, dirWatchImmediateSnapshot{}, false
 	}
 	// Follow a symlinked view root with normal OS semantics; nested symlink
 	// entries remain links and are not recursed into by WalkDir.
@@ -204,6 +231,20 @@ func computeDirWatchWalkFilterEx(workRoot, rel string, entryBudget int, durBudge
 	if collectTop {
 		topHashes = make(map[string]hash.Hash)
 	}
+	immReady := collectImmediate
+	imm := dirWatchImmediateSnapshot{}
+	var immHash hash.Hash
+	if immReady {
+		immHash = fnv.New128a()
+		immHash.Write([]byte("dir\n"))
+		imm.metas = make(map[string]string)
+		if collectRootEntries {
+			imm.entries = []dirEntry{}
+		}
+	}
+	immTopLevel := func(relp string) bool {
+		return relp != "." && strings.IndexByte(relp, '/') < 0
+	}
 	buf := make([]byte, 0, 256)
 	writeTop := func(relp string, line []byte) {
 		if collectTop == false || relp == "." {
@@ -216,10 +257,36 @@ func computeDirWatchWalkFilterEx(workRoot, rel string, entryBudget int, durBudge
 		top := relp[:slash]
 		th := topHashes[top]
 		if th == nil {
-			th = sha256.New()
+			th = fnv.New128a()
 			topHashes[top] = th
 		}
 		th.Write(line)
+	}
+	writeImmLine := func(relp string, line []byte, info os.FileInfo) {
+		if immReady == false {
+			return
+		}
+		if relp != "." && immTopLevel(relp) == false {
+			return
+		}
+		immHash.Write(line)
+		if relp == "." {
+			return
+		}
+		if collectRootEntries {
+			entryKind := "file"
+			if info.IsDir() {
+				entryKind = "dir"
+			}
+			imm.entries = append(imm.entries, dirEntry{
+				Name: relp, Path: dirChildPath(rel, relp), Kind: entryKind,
+				Size: info.Size(), Mtime: info.ModTime().UnixNano(),
+				Hidden: dirEntryHidden(relp), Backup: dirEntryBackup(relp),
+			})
+		}
+		if info != nil {
+			imm.metas[relp] = string(line[:len(line)-1])
+		}
 	}
 	walkErr := filepath.WalkDir(rootFull, func(p string, d fs.DirEntry, werr error) error {
 		if dirWatchPathExcluded(p, excludes) {
@@ -255,6 +322,9 @@ func computeDirWatchWalkFilterEx(workRoot, rel string, entryBudget int, durBudge
 			buf = append(buf, '\n')
 			h.Write(buf)
 			writeTop(relp, buf)
+			if immReady && (relp == "." || immTopLevel(relp)) {
+				immReady = false
+			}
 			return nil
 		}
 		info, ierr := d.Info()
@@ -264,6 +334,9 @@ func computeDirWatchWalkFilterEx(workRoot, rel string, entryBudget int, durBudge
 			buf = append(buf, '\n')
 			h.Write(buf)
 			writeTop(relp, buf)
+			if immReady && (relp == "." || immTopLevel(relp)) {
+				immReady = false
+			}
 			return nil
 		}
 		kind := "f"
@@ -286,13 +359,17 @@ func computeDirWatchWalkFilterEx(workRoot, rel string, entryBudget int, durBudge
 		buf = dirWatchAppendLineFlags(buf[:0], kind, relp, info, target, includeTarget, omitDirMeta)
 		h.Write(buf)
 		writeTop(relp, buf)
+		writeImmLine(relp, buf, info)
 		return nil
 	})
 	if walkErr == errDirWatchLimit {
 		out.sig = "v1:" + hex.EncodeToString(h.Sum(nil))
 		out.entries = entries
 		out.complete = false
-		return out
+		if requestedImmediate {
+			return out, computeDirWatchImmediateFilterEx(workRoot, rel, cancel, excludes, showHidden, showBackups), true
+		}
+		return out, dirWatchImmediateSnapshot{}, false
 	}
 	if walkErr != nil {
 		h.Write([]byte("walkerr\n"))
@@ -303,7 +380,15 @@ func computeDirWatchWalkFilterEx(workRoot, rel string, entryBudget int, durBudge
 	}
 	out.entries = entries
 	out.complete = true
-	return out
+	if requestedImmediate == false {
+		return out, dirWatchImmediateSnapshot{}, false
+	}
+	if immReady == false {
+		return out, computeDirWatchImmediateFilterEx(workRoot, rel, cancel, excludes, showHidden, showBackups), true
+	}
+	imm.sig = "v1:" + hex.EncodeToString(immHash.Sum(nil))
+	imm.at = time.Now()
+	return out, imm, true
 }
 
 // computeDirWatchSigLimited hashes a deterministic signature of the displayed
@@ -365,7 +450,7 @@ func computeDirWatchImmediateEx(workRoot, rel string, cancel <-chan struct{}, ex
 
 func computeDirWatchImmediateFilterEx(workRoot, rel string, cancel <-chan struct{}, excludes []string, showHidden, showBackups bool) dirWatchImmediateSnapshot {
 	at := time.Now()
-	h := sha256.New()
+	h := fnv.New128a()
 	snap := dirWatchImmediateSnapshot{at: at, metas: map[string]string{}}
 	rootFull := resolveWorkPath(workRoot, rel)
 	rootExcluded := dirWatchPathExcluded(rootFull, excludes)
@@ -690,20 +775,14 @@ func (w *dirWatchWorker) runFull() {
 			return
 		case job := <-w.reqCh:
 			started := time.Now()
-			full, complete := computeDirWatchFullScanFilterEx(job.workRoot, job.path, w.stopCh, job.exclude, job.showHidden, job.showBackups)
+			full, imm, _ := computeDirWatchFullWithImmediateFilterEx(job.workRoot, job.path, w.stopCh, job.exclude, job.showHidden, job.showBackups, job.wantRoot)
 			duration := time.Since(started)
-			if complete == false {
+			if full.complete == false {
 				select {
 				case <-w.stopCh:
 					return
 				default:
 				}
-			}
-			imm := computeDirWatchImmediateFilterEx(job.workRoot, job.path, w.stopCh, job.exclude, job.showHidden, job.showBackups)
-			select {
-			case <-w.stopCh:
-				return
-			default:
 			}
 			res := dirWatchResult{
 				job: job, sig: full.sig, topHashes: full.topHashes,
@@ -1182,6 +1261,28 @@ func dirWatchRootTopOnly(path string) bool {
 	return path == "/"
 }
 
+// dirWatchFlatListing reports a directory whose current visible listing has no
+// subdirectories. For such a directory the recursive full scan and the cheap
+// immediate-entry scan cover exactly the same entries; polling only the
+// immediate entries avoids statting every file twice per watcher cycle.
+func dirWatchFlatListing(d *dirViewState) bool {
+	if d == nil {
+		return false
+	}
+	if d.Filter == "" {
+		ensureDirCache(d)
+		return d.entryDirCount == 0
+	}
+	for i := range d.Entries {
+		e := &d.Entries[i]
+		if dirEntryVisible(*e, d.ShowHidden, d.ShowBackups) &&
+			(e.Mode&syscall.S_IFMT == syscall.S_IFDIR || e.Kind == "dir") {
+			return false
+		}
+	}
+	return true
+}
+
 // dirWatchBaseline (re)establishes the signature baseline for a listing after
 // open/refresh/navigation. Small trees complete synchronously within a small
 // budget (preserving exact baseline semantics); larger trees leave watchSig
@@ -1210,6 +1311,19 @@ func (s *contextService) dirWatchBaseline(rec *serviceViewRec) {
 			st.immSig = imm.sig
 			st.immMetas = imm.metas
 			st.immAt = imm.at
+			st.throttled = true
+			st.showHidden = d.ShowHidden
+			st.showBackups = d.ShowBackups
+		}
+		return
+	}
+	if dirWatchFlatListing(d) {
+		// A flat directory has no nested subtree to scan: let the background
+		// quick check establish the immediate-entry baseline asynchronously
+		// and drive flat-root change detection, instead of queueing a full
+		// recursive scan that would just repeat the same stat work.
+		st := w.resetViewState(rec.ID, d.Path, d.watchGen)
+		if st != nil {
 			st.throttled = true
 			st.showHidden = d.ShowHidden
 			st.showBackups = d.ShowBackups
@@ -1352,6 +1466,24 @@ func (s *contextService) dirWatchScheduleAfterFull(st *dirWatchViewState, res di
 	st.lastFullEntries = res.entries
 	delay, throttled := dirWatchAdaptiveDelayFor(interval, res.duration, res.entries)
 	st.throttled = throttled
+	if interval > 0 && res.imm.sig != "" {
+		// The full scan already refreshed the immediate-entry snapshot, so a
+		// quick poll immediately after it would stat every top-level entry a
+		// second time for no new information. Keep the quick schedule at a
+		// backed-off interval bounded by its top-level entry count; a long
+		// full scan still leaves quick polls running once one is in flight.
+		quickEntries := len(res.imm.metas)
+		quickCost := time.Duration(quickEntries) * dirWatchScanCostPerEntry
+		quickDelay, _ := dirWatchQuickDelay(interval, quickCost, quickEntries)
+		if quickDelay < interval {
+			quickDelay = interval
+		}
+		quickDelay = dirWatchIdleBackoff(quickDelay, 1, dirWatchQuickIdleMaxWait)
+		floor := time.Now().Add(quickDelay)
+		if st.nextQuick.IsZero() || st.nextQuick.Before(floor) {
+			st.nextQuick = floor
+		}
+	}
 	if throttled {
 		if st.lastBaseline || st.lastFullMoved {
 			st.stableFull = 0
@@ -1643,7 +1775,7 @@ func (s *contextService) scanDirWatcher() {
 		}
 		st := w.ensureViewState(rec.ID, d.Path, d.watchGen)
 		quickDue := st.nextQuick.IsZero() || !now.Before(st.nextQuick)
-		if dirWatchRootTopOnly(d.Path) {
+		if dirWatchRootTopOnly(d.Path) || dirWatchFlatListing(d) {
 			if st.quickBusy == false && quickDue {
 				quickJobs = append(quickJobs, dirWatchJob{
 					workRoot:    s.core.WorkRoot,
@@ -1657,17 +1789,6 @@ func (s *contextService) scanDirWatcher() {
 			}
 			continue
 		}
-		if st.throttled && st.quickBusy == false && quickDue {
-			quickJobs = append(quickJobs, dirWatchJob{
-				workRoot:    s.core.WorkRoot,
-				recID:       rec.ID,
-				path:        d.Path,
-				gen:         d.watchGen,
-				exclude:     s.dirWatchExclude,
-				showHidden:  d.ShowHidden,
-				showBackups: d.ShowBackups,
-			})
-		}
 		due := st.nextFull.IsZero() || !now.Before(st.nextFull)
 		if due {
 			s.enqueueDirWatchJob(dirWatchJob{
@@ -1676,6 +1797,22 @@ func (s *contextService) scanDirWatcher() {
 				path:        d.Path,
 				gen:         d.watchGen,
 				wantRoot:    d.watchSig == "",
+				exclude:     s.dirWatchExclude,
+				showHidden:  d.ShowHidden,
+				showBackups: d.ShowBackups,
+			})
+			// Just starting a full scan: its immediate snapshot will cover
+			// this tick without queueing a duplicate top-level poll.
+			if s.dirWatchBusy && s.dirWatchActive.recID == rec.ID {
+				continue
+			}
+		}
+		if st.throttled && st.quickBusy == false && quickDue {
+			quickJobs = append(quickJobs, dirWatchJob{
+				workRoot:    s.core.WorkRoot,
+				recID:       rec.ID,
+				path:        d.Path,
+				gen:         d.watchGen,
 				exclude:     s.dirWatchExclude,
 				showHidden:  d.ShowHidden,
 				showBackups: d.ShowBackups,

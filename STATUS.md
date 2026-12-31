@@ -1310,3 +1310,22 @@ Coverage: `host-wayland/tests/276-view-search.sh`,
 selection/context menu/pending prefix; physical Escape cancels instead of
 quit), updated `095-buffers-modehelp.sh` and focused host regressions; details
 in `DECISIONS.md` and `host-wayland/README.md`.
+
+## Code stream event deltas + background throttle + Dir watcher idle CPU (M8-T59, 2026-12-31)
+
+Negotiated `view-deltas-v1` now compacts streaming `update` events as a
+`view_delta` (changed external `SurfaceView` entry + layout/domain) for
+visible/focused and background Code streams; delta-only hidden Code stream
+updates coalesce at ~8 Hz, while focused panes keep the 16 ms batch window.
+Streaming pending text no longer copies the whole running text into the
+pending buffer per batch. Dir watcher full scans derive the immediate snapshot
+in the same walk, flat listings skip recursive scans, hashing is FNV-128a/raw
+mode, and full scans avoid an immediate duplicate quick poll.
+
+Verification: full `go test .`, `snapshot-hotpath-check.mjs` and
+`service-responsive-check.mjs` (non-bench + bench), host unit tests 4411/0,
+host `020`/`061`/`224` PASS. Bench deltas: 5000-delta burst event bytes
+938,870 -> 165,952 and events 78 -> 26; heavy background stream CPU 110 ->
+90 ms/s; concurrent stream payload 2.14 MB -> 0.91 MB and publishes 134 -> 59;
+flat large-root watcher soak CPU 12.7% -> 6.3% (380 -> 190 ms/3 s), zero idle
+publications. Details in `DECISIONS.md` and `LEDGER.md`.

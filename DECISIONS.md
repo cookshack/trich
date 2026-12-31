@@ -3261,3 +3261,50 @@ Short transcripts still float the prompt directly under the content.
   drag visual selection + C-g, context menu + C-g, physical `rawkey 1` Escape
   + status, in-flight `keys p a r s e r C-g`; asserts no `host_quit`, all end
   search) PASS; `276`, `278`, `280`, `108`, `194` PASS. Host-only.
+
+## Code stream event deltas + background stream throttle + watcher idle CPU (M8-T59, 2026-12-31)
+
+- **Code stream compact update events:** `view-deltas-v1` (previously only
+  negotiated for compact `apply` responses) now also compacts coalesced
+  `update` events for stream deltas (`session.text.delta`,
+  `session.reasoning.delta`, `session.tool.input.delta`) confined to one
+  existing external view. The event carries `view_delta` with `seq`,
+  `active_view`, the rebuilt `SurfaceView` entry, `layout`, and `domain`
+  instead of a full windowed view; any mix of events/views, structural/focus/
+  status changes, or non-delta events still falls back to the authoritative
+  full snapshot. `service-client.c` applies the same delta shape on both
+  response and update-event paths (entry patch, layout rebuild, domain
+  replace). Non-cap clients are unchanged.
+- **Background stream throttle:** delta-only updates targeting a Code view not
+  shown in any pane coalesce over `120 ms` (~8 Hz) instead of the `16 ms`
+  frame-scale batch window; focused/visible Code panes keep `16 ms`. Full
+  snapshots/status transitions are not slowed.
+- **Stream pending text:** deferred delta buffering now appends only the new
+  suffix and materializes `p.Text` once on flush (preserving the `pendingBase`
+  overwrite rule when `text.ended` wins in the same batch) instead of copying
+  the whole running text into the pending buffer and then again into a string.
+- **Dir watcher idle cost:** full scans derive the immediate-entry snapshot in
+  the same walk (when no excludes are active), avoiding a second top-level
+  stat pass; flat listings (no visible subdirectories) skip recursive full
+  scans and poll top-level entries only; watcher hashing uses FNV-128a and raw
+  mode encoding rather than SHA-256 + mode strings; a full scan that just
+  refreshed immediate state pushes the quick-poll schedule out rather than
+  duplicating the same top-level stat work.
+- **Verification:** `go test .` full PASS; new
+  `TestServiceExternalStreamDeltaPublishesCompactEvent`,
+  `TestDeferredTextEndedOverridesPendingDeltas`,
+  `TestDirWatchFullDerivesImmediateSnapshot`,
+  `TestDirWatchFlatListingSkipsRecursiveScan`; `snapshot-hotpath-check.mjs`
+  (non-bench + `--bench`) PASS; `service-responsive-check.mjs` (non-bench +
+  `--bench`) PASS; host unit tests 4411/0; host `020`/`061`/`224` PASS; scratch
+  C delta-apply check against `service-client.c` PASS.
+- **Measured (`snapshot-hotpath-check --bench`):** 5000-delta burst event bytes
+  938,870 -> 165,952 (-82%), update events 78 -> 26, burst CPU 240 -> 210 ms;
+  active burst event bytes 10,830 -> 7,755 (-28%); heavy background stream CPU
+  110 -> 90 ms/s.
+- **Measured (`service-responsive-check --bench`):** concurrent stream payload
+  2,141,975 -> 912,574 bytes (-57%), publishes 134 -> 59 (11 compact delta
+  events), CPU noise within range (4.07 -> 4.16 s for the combined Dir/stream
+  workload); flat large-root watcher soak CPU 380 -> 190 ms / 3 s (12.7% ->
+  6.3%), quick checks 1 -> 0, idle publishes 0; deep 40k-file watcher soak
+  remains ~0.7% CPU.
