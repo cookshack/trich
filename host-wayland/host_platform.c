@@ -187,6 +187,78 @@ int host_calendar_control_action(Host *h, const char *source) {
 }
 
 
+/* Options titlebar control: always visible, immediately left of Attention
+ * (or Calendar when Attention is hidden). Clicking opens the Options overlay
+ * via the existing `options` command. */
+int host_options_control_geom(const Host *h, double *x0_out,
+                              double *y0_out, double *w_out,
+                              double *h_out) {
+  double k = host_font_zoom_scale(h);
+  double rx = 0.0, ry = 0.0, rw = 0.0, rh = 0.0;
+  double slot = (double)WINDOW_CTRL_W_LOGICAL * k;
+  double gap = (double)WINDOW_CTRL_GAP_LOGICAL * k;
+  double margin = (double)WINDOW_CTRL_MARGIN_LOGICAL * k;
+  double x;
+
+  if (!h)
+    return 0;
+  if (!host_attention_control_geom(h, &rx, &ry, &rw, &rh) &&
+      !host_calendar_control_geom(h, &rx, &ry, &rw, &rh))
+    return 0;
+  x = rx - (slot + gap);
+  if (x < margin)
+    return 0;
+  if (x0_out)
+    *x0_out = x;
+  if (y0_out)
+    *y0_out = ry;
+  if (w_out)
+    *w_out = rw;
+  if (h_out)
+    *h_out = rh;
+  return 1;
+}
+
+int host_options_control_at(const Host *h, double lx, double ly) {
+  double x0, y0, w, hh;
+
+  if (!h || !host_options_control_geom(h, &x0, &y0, &w, &hh))
+    return 0;
+  return lx >= x0 && lx < x0 + w && ly >= y0 && ly < y0 + hh;
+}
+
+void host_options_control_center(const Host *h, double *lx, double *ly) {
+  double x0, y0, w, hh;
+
+  if (!host_options_control_geom(h, &x0, &y0, &w, &hh)) {
+    if (lx)
+      *lx = 0.0;
+    if (ly)
+      *ly = 0.0;
+    return;
+  }
+  if (lx)
+    *lx = x0 + w / 2.0;
+  if (ly)
+    *ly = y0 + hh / 2.0;
+}
+
+int host_options_control_action(Host *h, const char *source) {
+  const char *src = source && source[0] ? source : "pointer";
+  double x0 = 0.0, y0 = 0.0, w = 0.0, hh = 0.0;
+  int ok;
+
+  if (!h)
+    return 0;
+  host_options_control_geom(h, &x0, &y0, &w, &hh);
+  ok = host_execute_named(h, "options", src, "run") == HOST_CMD_OK;
+  printf("info options_control action=open source=%s ok=%d x=%.2f y=%.2f "
+         "w=%.2f h=%.2f\n", src, ok, x0, y0, w, hh);
+  fflush(stdout);
+  return ok;
+}
+
+
 /* Attention titlebar control: shown only while the service reports pending
  * attention, immediately left of Calendar. Clicking opens the attention
  * overview buffer instead of appending an echo-area [attention] marker. */
@@ -702,6 +774,25 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
       buf_fill_color(b, bx, by, bx + bw2, by + bh2, cbg);
       host_draw_calendar_icon(b, bx, by, bw2, bh2, sc, cfg, 0, 0, b->w,
                               b->h);
+    }
+  }
+  {
+    double oxl, oyl, owl, ohl;
+
+    if (host_options_control_geom(h, &oxl, &oyl, &owl, &ohl)) {
+      int bx = (int)llround(oxl * (double)s);
+      int by = (int)llround(oyl * (double)s);
+      int bw2 = (int)llround(owl * (double)s);
+      int bh2 = (int)llround(ohl * (double)s);
+      int hovered = h && h->pointer_in &&
+                    h->pointer_x >= oxl && h->pointer_x < oxl + owl &&
+                    h->pointer_y >= oyl && h->pointer_y < oyl + ohl;
+      HostColor cbg = hovered ? pal->background : pal->status_bg;
+      HostColor cfg = pal->text_primary;
+
+      buf_fill_color(b, bx, by, bx + bw2, by + bh2, cbg);
+      host_draw_options_icon(b, bx, by, bw2, bh2, sc, cfg, 0, 0, b->w,
+                             b->h);
     }
   }
   {

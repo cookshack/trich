@@ -3937,6 +3937,9 @@ void host_draw_save_icon(ShmBuffer *b, int x, int y, int size,
 void host_draw_calendar_icon(ShmBuffer *b, int x, int y, int w, int h,
                              double scale, HostColor color, int clip_x0,
                              int clip_y0, int clip_x1, int clip_y1);
+void host_draw_options_icon(ShmBuffer *b, int x, int y, int w, int h,
+                            double scale, HostColor color, int clip_x0,
+                            int clip_y0, int clip_x1, int clip_y1);
 void host_draw_attention_icon(ShmBuffer *b, int x, int y, int w, int h,
                               double scale, HostColor color, int clip_x0,
                               int clip_y0, int clip_x1, int clip_y1);
@@ -4439,6 +4442,11 @@ void host_calendar_control_center(const Host *h, double *lx, double *ly);
 int host_calendar_control_action(Host *h, const char *source);
 int host_calendar_control_geom(const Host *h, double *x0, double *y0,
                                double *w, double *h_out);
+int host_options_control_geom(const Host *h, double *x0, double *y0,
+                              double *w, double *h_out);
+int host_options_control_at(const Host *h, double lx, double ly);
+void host_options_control_center(const Host *h, double *lx, double *ly);
+int host_options_control_action(Host *h, const char *source);
 int host_attention_control_geom(const Host *h, double *x0, double *y0,
                                 double *w, double *h_out);
 int host_attention_control_at(const Host *h, double lx, double ly);

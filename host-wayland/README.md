@@ -900,7 +900,9 @@ Options:
   `script_step` logs), native window/restart hooks `restart`, `toplevel-close`,
   and `click-control restart|minimize|maximize|close` (indices 0..3: restart,
   minimize, maximize, close; each control 22x18 logical, gap 3, margin 6,
-  top 3; restart exits 7), `cursor-probe <x> <y>` (log the pointer cursor kind
+  top 3; restart exits 7), plus `click-control calendar|attention|assist|options`
+  for the tool-bar controls (centres the pointer on the control, then clicks),
+  `cursor-probe <x> <y>` (log the pointer cursor kind
   and resolved theme geometry at logical window coordinates without needing a
   seat), native options hooks `options open|list|next|prev|`
   `select <n|name>|toggle [name]|detail [name]|expand|collapse|`
@@ -8766,6 +8768,25 @@ default 16px geometry stays unchanged while zoomed clicks/PPM icon ink grow.
 Focused coverage is `tests/223-calendar.sh` (including C-= zoomed top-bar
 geometry and ink-growth probes) plus `host_unit_tests.c` calendar
 helper/month/date/icon-geometry and zoomed drawing checks.
+
+## Native top-bar Options gear icon (2026-12-31)
+
+The native top bar adds an always-visible Options gear control in the titlebar
+toolbar group immediately left of Attention (or Calendar when Attention is
+hidden): an inline procedural vector cog (eight teeth + hub hole) coloured
+with the palette `text_primary` token on `status_bg`, hover `background` fill
+and pointer cursor, with the same logical hit rectangle/visibility clamp as
+existing titlebar controls and font-zoom scaling. Hover shows the `options`
+command overlay; clicking runs the existing `options` command and opens the
+native Options overlay without forcing a target scope, logging
+`options_control action=open source=... ok=... x=... y=... w=... h=...`
+alongside the normal `host_command`/`options_open` logs, and never falls
+through to topbar click-to-execute or middle-click paste. `click-control
+options` centres the pointer on the control and clicks it. Focused coverage is
+`tests/277-topbar-options.sh` (default/zoomed ink+geometry, hover tooltip/
+cursor/background, pointer and script clicks, overlay open/close, no
+execute/paste fallthrough) plus `host_unit_tests.c` control geometry/zoom/ink
+and hover checks.
 
 ## Native right-click context menu (todo 160)
 

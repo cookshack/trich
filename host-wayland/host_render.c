@@ -1787,6 +1787,54 @@ void host_draw_calendar_icon(ShmBuffer *b, int x, int y, int w, int h,
   }
 }
 
+/* Options titlebar icon: a small procedural cog (eight teeth and a hub hole)
+ * drawn in the active palette text token, no icon-font dependency. */
+void host_draw_options_icon(ShmBuffer *b, int x, int y, int w, int h,
+                            double scale, HostColor color, int clip_x0,
+                            int clip_y0, int clip_x1, int clip_y1) {
+  double sc = scale > 0.0 ? scale : 1.0;
+  int size = w < h ? w : h;
+  int ix = x + (w - size) / 2;
+  int iy = y + (h - size) / 2;
+  double cx = (double)ix + (double)size / 2.0;
+  double cy = (double)iy + (double)size / 2.0;
+  double outer = (double)size * 0.43;
+  double body = (double)size * 0.29;
+  double hole = (double)size * 0.11;
+  int px;
+  int py;
+
+  if (!b || w <= 2 || h <= 2)
+    return;
+  if (outer < 4.0 * sc)
+    outer = 4.0 * sc;
+  if (body < outer * 0.60)
+    body = outer * 0.60;
+  if (hole < 1.5 * sc)
+    hole = 1.5 * sc;
+  for (py = iy; py < iy + size; py++) {
+    for (px = ix; px < ix + size; px++) {
+      double dx = (double)px + 0.5 - cx;
+      double dy = (double)py + 0.5 - cy;
+      double r = sqrt(dx * dx + dy * dy);
+
+      if (r < hole || r > outer)
+        continue;
+      if (r <= body) {
+        host_icon_fill(b, px, py, px + 1, py + 1, color, clip_x0, clip_y0,
+                       clip_x1, clip_y1);
+      }
+      else {
+        double theta = atan2(dy, dx);
+
+        if (cos(8.0 * theta) > 0.25)
+          host_icon_fill(b, px, py, px + 1, py + 1, color, clip_x0,
+                         clip_y0, clip_x1, clip_y1);
+      }
+    }
+  }
+}
+
 /* Attention titlebar icon: a plain centered dot, drawn in the attention/yell
  * (`SYN_ERROR`) colour while service attention is pending. */
 void host_draw_attention_icon(ShmBuffer *b, int x, int y, int w, int h,

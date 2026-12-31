@@ -3091,6 +3091,18 @@ static void test_calendar_helpers(void) {
             "calendar control miss left");
   CHECK_INT(host_calendar_control_at(&h, 658.0, 22.0), 0,
             "calendar control miss below");
+  CHECK_INT(host_options_control_geom(&h, &gx0, &gy0, &gw, &gh), 1,
+            "options control visible at 800x400");
+  CHECK_INT((int)gx0, 622, "options control x");
+  CHECK_INT((int)gy0, 3, "options control y");
+  CHECK_INT((int)gw, 22, "options control w");
+  CHECK_INT((int)gh, 18, "options control h");
+  CHECK_INT(host_options_control_at(&h, 633.0, 12.0), 1,
+            "options control hit center");
+  CHECK_INT(host_options_control_at(&h, 621.0, 12.0), 0,
+            "options control miss left");
+  CHECK_INT(host_options_control_at(&h, 633.0, 22.0), 0,
+            "options control miss below");
   /* Font-zoom scaling: line_h=36 (24 logical * 1.5) grows slots/gaps/
      margins/strokes proportionally while staying centered in the top row. */
   h.line_h = 36;
@@ -3106,6 +3118,14 @@ static void test_calendar_helpers(void) {
             "zoom calendar control miss left");
   CHECK_INT(host_calendar_control_at(&h, 587.0, 4.0), 0,
             "zoom calendar control miss above");
+  CHECK_INT(host_options_control_geom(&h, &gx0, &gy0, &gw, &gh), 1,
+            "zoom options control visible");
+  CHECK(fabs(gx0 - 533.0) < 0.01, "zoom options control x");
+  CHECK(fabs(gy0 - 4.5) < 0.01, "zoom options control y");
+  CHECK(fabs(gw - 33.0) < 0.01, "zoom options control w");
+  CHECK(fabs(gh - 27.0) < 0.01, "zoom options control h");
+  CHECK_INT(host_options_control_at(&h, 549.5, 18.0), 1,
+            "zoom options control hit center");
   CHECK_INT(host_assist_control_at(&h, 624.5, 18.0), 1,
             "zoom assist control hit center");
   CHECK_INT(host_window_control_at(&h, 774.5, 18.0), 3,
@@ -3125,6 +3145,10 @@ static void test_calendar_helpers(void) {
             "calendar control hidden narrow");
   CHECK_INT(host_calendar_control_at(&h, 70.0, 12.0), 0,
             "calendar control no hit narrow");
+  CHECK_INT(host_options_control_geom(&h, &gx0, &gy0, &gw, &gh), 0,
+            "options control hidden narrow");
+  CHECK_INT(host_options_control_at(&h, 70.0, 12.0), 0,
+            "options control no hit narrow");
 
   memset(&h, 0, sizeof(h));
   h.width = 800;
@@ -3146,6 +3170,14 @@ static void test_calendar_helpers(void) {
     }
   }
   CHECK(ink > 8, "calendar titlebar icon draws palette text ink");
+  ink = 0;
+  for (yp = 3; yp < 21; yp++) {
+    for (x = 622; x < 644; x++) {
+      if (px_is_color(&wb, x, yp, pal->text_primary))
+        ink++;
+    }
+  }
+  CHECK(ink > 8, "options titlebar gear draws palette text ink");
   h.pointer_in = 1;
   h.pointer_x = 658.0;
   h.pointer_y = 12.0;
@@ -3153,6 +3185,11 @@ static void test_calendar_helpers(void) {
   draw_window_controls(&h, &wb);
   CHECK(px_is_color(&wb, 648, 4, pal->background),
         "calendar titlebar hover fills palette background");
+  h.pointer_x = 633.0;
+  memset(px, 0, sizeof(px));
+  draw_window_controls(&h, &wb);
+  CHECK(px_is_color(&wb, 623, 4, pal->background),
+        "options titlebar gear hover fills palette background");
   /* Zoomed render: icon geometry/stroke grow with the font-scaled slot. */
   memset(&h, 0, sizeof(h));
   h.width = 800;
@@ -3176,6 +3213,14 @@ static void test_calendar_helpers(void) {
     }
   }
   CHECK(ink > 16, "zoom calendar titlebar icon draws scaled ink");
+  ink = 0;
+  for (yp = 5; yp < 32; yp++) {
+    for (x = 533; x < 566; x++) {
+      if (px_is_color(&wb, x, yp, pal->text_primary))
+        ink++;
+    }
+  }
+  CHECK(ink > 16, "zoom options titlebar gear draws scaled ink");
   ink = 0;
   for (yp = 6; yp < 32; yp++) {
     for (x = 758; x < 791; x++) {

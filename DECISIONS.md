@@ -3,6 +3,28 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Top-bar Options gear icon (2026-12-31)
+
+- Owner request: put a little gear icon in the top bar that opens options.
+- Added an always-visible procedural cog control in `host-wayland`'s titlebar
+  toolbar group immediately left of Attention (or Calendar when Attention is
+  hidden), so existing Calendar/Assist geometry is unchanged. Same 22x18
+  logical slot/gap/margin/top as the other titlebar controls, scaled by
+  `host_font_zoom_scale`; procedural teeth+hub glyph (no icon-font dependency)
+  drawn with palette `text_primary` on `status_bg`, hover `background` fill,
+  pointer cursor, and hover command overlay `options`.
+- Clicking runs the existing `options` command (`options_control action=open
+  source=... ok=... x=... y=... w=... h=...` log) and opens the native Options
+  overlay at its current target scope without forcing global/profile; it is
+  never treated as topbar click-to-execute or middle-click paste. Script hook
+  `click-control options` centres and clicks it. Host-only, no `logic-go`,
+  protocol, state, or restore changes.
+- Coverage: new `host-wayland/tests/277-topbar-options.sh` PASS (default/zoom
+  PPM ink/hover, cursor/tooltip hover, pointer click + `click-control`,
+  overlay open/close, no execute/paste fallthrough); `host_unit_tests.c`
+  geometry/zoom/ink/hover checks; `223`/`062`/`095`/`188`/`273`/`259`/`116`/
+  `241` PASS.
+
 ## Wheel notches scroll three lines (2026-12-31)
 
 - Owner feedback: mouse wheel scrolling is responsive but moves too little per
