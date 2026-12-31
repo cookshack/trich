@@ -4341,9 +4341,12 @@ logs while preserving output identity/diagnostics/footer:
 - **Render/geometry:** output panes draw from legacy lines or the windowed
   `window.lines` slice, with the modeline cwd/busy-exit segments and the
   trailing busy/done footer row; output text remains plain text. Read-only
-  output notifies via key_empty/shrug on edits; no gutter/cursor/selection edit
-  state is exposed. `buffer start/end` and pane scroll commands scroll the
-  spool to the content ends (including footer-aware bounds).
+  output exposes the normal point cursor/active line/mark selection rendering
+  (service snapshot `buffer.point`/`mark`/`mark_active`, `point`, `cursor`
+  kind point) without shipping full `buffer.text`; mouse click/drag maps through
+  `view-point`/set-point/set-selection. Read-only text changes still notify via
+  key_empty/shrug without sending service mutations. `buffer start/end` moves
+  and reveals the point; pane scroll commands keep footer-aware bounds.
 - **Input routing:** while a non-interactive shell/compile output is focused and
   running, printable text/pasted text, Enter (`\r`), Tab, Backspace and
   readline arrows go to the PTY via `shell-stdin`, with Emacs-style `C-q`
@@ -4351,7 +4354,10 @@ logs while preserving output identity/diagnostics/footer:
   `C-q C-c` sends 0x03, `C-q C-d` sends 0x04, etc., while plain `C-c`/`C-d`/
   `C-x`/`A-*` Trich bindings keep their normal routing. Ctrl-D/Ctrl-C-like
   control bytes are never bound globally to stdin. Input bytes are never
-  logged.
+  logged. Once running is false, output keys route through the read-only
+  point/mark/copy navigation path: movement keys/commands, `C-space` mark,
+  `C-x C-x`, `A-w` copy and pointer selection work; mutating keys stay
+  key_empty/shrug no-ops.
 - **Documented key precedence** (Bred Shell/Compile overrides):
   - Both surfaces: `q` buries (running output forwards `q` to the child).
   - Compile: `n`/`p` diagnostic nav, `e`/`Enter`/`C-m` edit selected

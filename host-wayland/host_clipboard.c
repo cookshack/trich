@@ -1955,7 +1955,9 @@ int host_service_clipboard_key(Host *h, const char *seq) {
   if (!action)
     return 0;
   e = host_focused_entry(h);
-  if (!host_entry_is_text_editable(e)) {
+  if (!host_entry_is_text_editable(e) ||
+      (host_entry_is_readonly_output(e) && strcmp(action, "mark-toggle") != 0 &&
+       strcmp(action, "copy") != 0)) {
     printf("info clipboard action=%s key=%s source=key ok=0 "
            "reason=not_editable no_mutation=1\n",
            action, seq);
@@ -2016,6 +2018,8 @@ int host_service_edit_key(Host *h, const char *seq) {
   if (host_entry_is_markdown(host_focused_entry(h)))
     return 0;
   if (host_entry_is_compare(host_focused_entry(h)))
+    return 0;
+  if (host_entry_is_readonly_output(host_focused_entry(h)))
     return 0;
   if (host_entry_is_text_editable(host_focused_entry(h))) {
     if (strcmp(seq, "Enter") == 0 || strcmp(seq, "RET") == 0 ||

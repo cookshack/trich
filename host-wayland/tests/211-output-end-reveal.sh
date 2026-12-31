@@ -45,6 +45,7 @@ command run shell command in buffer
 text seq 1 80
 key Enter
 shell-wait 5000
+command run buffer start
 command run buffer end
 assist status
 EOF

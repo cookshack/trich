@@ -234,7 +234,8 @@ try {
     check(text.includes('/sub'), 'pwd not in selected dir: ' + text)
     check(done.entry.kind === 'output' && done.entry.surface === 'shell' &&
           done.entry.editable === false && done.entry.title.startsWith('Shell: ') &&
-          !done.entry.buffer && !done.entry.point &&
+          done.entry.buffer && done.entry.point &&
+          done.entry.cursor && done.entry.cursor.kind === 'point' &&
           done.entry.output.edited !== true,
           'read-only output view metadata mismatch: ' +
           JSON.stringify(done.entry).slice(0, 400))
@@ -251,16 +252,26 @@ try {
           vp.line_count === done.entry.line_count,
           'output view-point mismatch: ' + JSON.stringify(vp).slice(0, 250))
     let rr = await edit.request({ op: 'apply', event: [ 'command', 'set-point', 0 ] })
-    check(rr.ok === false && rr.code === 'read_only_view',
-          'output set-point not rejected read-only: ' + JSON.stringify(rr).slice(0, 250))
+    check(rr.ok === true, 'output point set-point failed: ' + JSON.stringify(rr).slice(0, 250))
+    rr = await edit.request({ op: 'apply', event: [ 'key', 'C-n' ] })
+    check(rr.ok === true, 'output C-n navigation failed: ' + JSON.stringify(rr).slice(0, 250))
     rr = await edit.request({ op: 'apply', event: [ 'type', 'Z' ] })
     check(rr.ok === false && rr.code === 'read_only_view',
           'output type edit not rejected read-only: ' + JSON.stringify(rr).slice(0, 250))
     let ov = await edit.request({ op: 'view' })
     let oe = viewEntry(ov.view, r.view_id)
-    check(oe && oe.editable === false && !oe.buffer && !oe.point,
-          'output mutated after rejected edit: ' +
+    check(oe && oe.editable === false && oe.buffer && oe.point &&
+          oe.point.line === 1 && oe.buffer.text === undefined,
+          'output point mutated unexpectedly after rejected edit: ' +
           JSON.stringify(oe && { b: oe.buffer, p: oe.point, o: oe.output }).slice(0, 400))
+    // Read-only mark + copy region works.
+    rr = await edit.request({ op: 'apply', event: [ 'key', 'C-space' ] })
+    check(rr.ok === true, 'output mark toggle failed: ' + JSON.stringify(rr).slice(0, 250))
+    rr = await edit.request({ op: 'apply', event: [ 'key', 'C-n' ] })
+    rr = await edit.request({ op: 'apply', event: [ 'key', 'A-w' ] })
+    check(rr.ok === true && rr.clipboard && rr.clipboard.action === 'copy' &&
+          rr.clipboard.text.includes('/sub'),
+          'output read-only copy mismatch: ' + JSON.stringify(rr).slice(0, 250))
     for (const req of [
       { op: 'save' },
       { op: 'save-as', path: 'out.txt' },
@@ -562,8 +573,8 @@ try {
     const editOut = await edit.request({
       op: 'apply', view: r.view_id, event: [ 'command', 'set-point', 0 ],
     })
-    check(editOut.ok === false && editOut.code === 'read_only_view',
-          'rerun output set-point not rejected: ' + JSON.stringify(editOut).slice(0, 250))
+    check(editOut.ok === true,
+          'rerun output set-point failed: ' + JSON.stringify(editOut).slice(0, 250))
     Fs.writeFileSync(Path.join(work, 'run.txt'), 'two\n')
     const rr = await edit.request({ op: 'shell-run', action: 'rerun', view: r.view_id })
     check(rr.ok === true && rr.view_id === r.view_id, 'rerun failed: ' + JSON.stringify(rr).slice(0, 250))
@@ -571,7 +582,8 @@ try {
     const stext = second.entry.lines.join('\n')
     check(stext.includes('two') && !stext.includes('one') &&
           !stext.includes('EDIT') && second.entry.output.edited !== true &&
-          second.entry.editable === false && !second.entry.buffer,
+          second.entry.editable === false && second.entry.buffer &&
+          second.entry.point,
           'rerun did not replace read-only output: ' + stext)
     const long = await edit.request({
       op: 'shell-run', surface: 'shell', command: 'sleep 5', timeout_ms: 5000,
@@ -674,7 +686,7 @@ try {
           done.entry.output.exit_code === 0 &&
           text.includes('runline-one') &&
           done.entry.kind === 'output' && done.entry.editable === false &&
-          !done.entry.buffer && !done.entry.point,
+          done.entry.buffer && done.entry.point,
           'runline line output mismatch: ' + JSON.stringify(done.entry).slice(0, 300))
 
     // Comment line runs (exit 0), whitespace is rejected no-op, error exit 7.
@@ -832,8 +844,9 @@ try {
     check(wdone.entry.output.status === 'exited' &&
           wdone.entry.output.exit_code === 0 &&
           wlines.join('\n').includes('runline-one') &&
-          wdone.entry.editable === false && !wdone.entry.buffer &&
-          !wdone.entry.point && wdone.entry.window,
+          wdone.entry.editable === false && wdone.entry.buffer &&
+          wdone.entry.point && wdone.entry.window &&
+          wdone.entry.buffer.text === undefined,
           'runline windowed output mismatch: ' + JSON.stringify(wdone.entry).slice(0, 400))
     win.close()
   }

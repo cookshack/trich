@@ -2956,6 +2956,27 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 						sv.Lines = lines
 						sv.LineCount = len(lines)
 					}
+					if !windowed || isActive {
+						line, stepCol, off := out.navPointLineColOffset()
+						cx, cy := stepCol, line
+						if cx >= cols {
+							cx = cols - 1
+						}
+						if cx < 0 {
+							cx = 0
+						}
+						if cy >= contentViewRows {
+							cy = contentViewRows - 1
+						}
+						if cy < 0 {
+							cy = 0
+						}
+						sv.Buffer = out.navViewBuffer(rec.Title)
+						sv.Point = &viewPoint{Offset: off, Line: line, Col: stepCol}
+						sv.Cursor = viewCursorState{Kind: "point", Row: line, Col: stepCol, Line: line, Offset: off, X: cx, Y: cy}
+						sv.Selection = viewSelectionState{Kind: "none"}
+					}
+					sv.Overwrite = false
 				}
 			}
 		case viewKindListing:

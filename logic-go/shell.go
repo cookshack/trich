@@ -83,6 +83,15 @@ type shellViewState struct {
 	// pty is the live PTY master for a running shell/compile output view.
 	ptyMu sync.Mutex
 	pty   *os.File
+	// Read-only point/mark navigation state for non-interactive output spools
+	// (no in-memory Buffer/undo; line/col index into the spool transcript).
+	roPointLine  int
+	roPointCol   int
+	roFollowEnd  bool
+	roHasMark    bool
+	roMarkLine   int
+	roMarkCol    int
+	roMarkActive bool
 	// streamSuffix accumulates output appended since the last user text edit
 	// so undo/redo can preserve streamed output appended after the edit.
 	streamSuffix string
@@ -779,8 +788,9 @@ func (s *contextService) prepareShellView(rec *serviceViewRec, command, cwd stri
 	out.touch()
 	rec.Title = shellTitleFor(rec.Surface, command)
 	// Each new/rerun run starts at the top of its output. Shell follows the
-	// tail immediately; compile stays at the top so the first output is
-	// visible and only follows after an explicit scroll to the end.
+	// tail immediately (point at end tracks new output); compile stays at the
+	// top so the first output is visible and only follows after an explicit
+	// scroll to the end.
 	if s.vm != nil && isShellRunSurface(rec.Surface) {
 		for _, p := range s.vm.allPanes() {
 			if p != nil && p.View == rec.ID {
@@ -810,6 +820,7 @@ func (s *contextService) prepareShellView(rec *serviceViewRec, command, cwd stri
 		return cancel
 	}
 	out.spool = spool
+	out.navReset(rec.Surface == shellSurfaceShell)
 
 	root := s.shellRoot()
 	dir := cwd
@@ -1335,6 +1346,9 @@ func (s *contextService) handleShellEvent(ev shellEvent) {
 				out.OutputBytes = out.OutputLimit
 				out.Truncated = true
 			}
+			if isShellRunSurface(rec.Surface) {
+				out.navAfterOutputChange()
+			}
 		}
 		out.touch()
 		s.seq++
@@ -1361,6 +1375,9 @@ func (s *contextService) handleShellEvent(ev shellEvent) {
 			} else {
 				out.appendLine("### Compile " + out.Status)
 			}
+		}
+		if isShellRunSurface(rec.Surface) {
+			out.navAfterOutputChange()
 		}
 		if !isAptSurface(rec.Surface) {
 			out.ensureDiagnostics(s.shellRoot(), s.authToken)

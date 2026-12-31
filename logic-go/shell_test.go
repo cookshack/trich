@@ -137,7 +137,8 @@ func TestShellRunOutputsAndExitStatuses(t *testing.T) {
 		if s.ID == viewID {
 			found = true
 			if s.Kind != viewKindOutput || s.Surface != shellSurfaceCompile || s.Editable ||
-				s.Buffer != nil || s.Point != nil || s.Modified {
+				s.Buffer == nil || s.Point == nil || s.Cursor.Kind != "point" ||
+				s.Point.Offset != 0 || s.Point.Line != 0 || s.Modified {
 				t.Fatalf("output surface mismatch: %+v", s)
 			}
 			if s.Output == nil || s.Output.Kind != shellSurfaceCompile || s.Output.Status != shellStatusExited ||

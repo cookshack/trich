@@ -67,6 +67,10 @@ command run shell command in buffer
 text seq 1 20000
 key Enter
 shell-wait 5000
+key A-<
+key C-space
+key C-n
+key A-w
 text Z
 EOF
 
@@ -117,12 +121,16 @@ if (!has(/^info host_output_footer .* kind=shell state=exit /))
   fail('missing shell footer: ' + JSON.stringify(lines.filter(l => l.includes('host_output_footer')).slice(-4)))
 if (!has(/^info host_modeline surface=output .* mode_key=shell/))
   fail('missing shell output modeline')
+if (!has(/^info clipboard action=copy source=key ok=1 bytes=[1-9]/))
+  fail('missing read-only output mark/copy clipboard log: ' +
+       JSON.stringify(lines.filter(l => l.includes('clipboard')).slice(-4)))
+if (!has(/^info service_reveal kind=cursor /))
+  fail('missing point reveal after output navigation')
 // Sticky tail follow: after full output ends the pane viewport is at the tail.
 const panes = lines.filter(l => l.startsWith('info service_pane '))
-const lastPane = panes[panes.length - 1] || ''
-const firstLine = Number((lastPane.match(/ first_line=(\d+)/) || [])[1] || -1)
-if (!(firstLine > 19000))
-  fail('shell output did not follow tail: last_pane=' + lastPane)
+const maxFirst = Math.max(...panes.map(l => Number((l.match(/ first_line=(\d+)/) || [])[1] || -1)))
+if (!(maxFirst > 19000))
+  fail('shell output did not follow tail: max_first_line=' + maxFirst)
 console.log('  output full spool/PTY stdin/C-q/read-only/ANSI/footer assertions PASS')
 NODE
 [ -s "$OF/out.ppm" ] || { echo "test: 192 missing PPM" >&2; exit 1; }

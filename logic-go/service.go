@@ -1956,9 +1956,10 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 			return
 		}
 		// Apply targets an explicitly named shell/compile output view when a
-		// `view` field is supplied, else the focused view. Output views are
-		// editable transient buffers (todo 154); other non-editable views
-		// remain read-only and non-output `view` fields keep legacy behavior.
+		// `view` field is supplied, else the focused view. Interactive Shell/Apt
+		// output views are editable transient buffers; non-interactive
+		// shell/compile output views accept read-only point/mark/copy navigation
+		// only and reject edits as read_only_view.
 		if v := jsonGet(req, "view"); v != nil && v.Kind == JSONString && v.Str != "" {
 			if rec := s.vm.byID[v.Str]; rec != nil &&
 				rec.Kind == viewKindOutput && rec.Output != nil &&
@@ -1966,15 +1967,18 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 				if outputEditableSurface(rec) {
 					s.handleOutputApply(req, id, audit, ev, rec)
 				} else {
-					s.respondReadOnlyView(id, audit, rec, "apply")
+					s.handleOutputReadOnlyApply(req, id, audit, ev, rec)
 				}
 				return
 			}
 		}
 		if rec := s.focusedNonEditable(); rec != nil && !windowGlobalEvent(ev) {
-			if rec.Kind == viewKindOutput && rec.Output != nil &&
-				outputEditableSurface(rec) {
-				s.handleOutputApply(req, id, audit, ev, rec)
+			if rec.Kind == viewKindOutput && rec.Output != nil {
+				if outputEditableSurface(rec) {
+					s.handleOutputApply(req, id, audit, ev, rec)
+				} else {
+					s.handleOutputReadOnlyApply(req, id, audit, ev, rec)
+				}
 				return
 			}
 			s.respondReadOnlyView(id, audit, rec, "apply")

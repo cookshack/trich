@@ -307,6 +307,20 @@ Coverage: `host-wayland/tests/270-build-generation-indicator.sh` and C
 `test_build_generation_indicator` (host-unit-tests PASS); details in
 `DECISIONS.md`.
 
+## Read-only point/mark/copy navigation on output spools (2026-12-31)
+
+Shell/compile output now has a read-only point and normal movement bindings
+(arrows, C-f/b/n/p, A-f/b, C-a/e, Home/End/A-</A->, commands, counts), mark set/
+toggle/exchange/selection and copy region (bounded spool slice, 256 KiB cap)
+without materializing buffer text/undo: point/mark are line/byte-col state over
+the spool line index; host renders cursor/active line/mark and reveals via
+view-point/set-point; windowed snapshots stay O(window). Shell point follows
+appended output while at end and unpins on movement up; compile point starts at
+top (0,0). Text edits still reject `read_only_view` and host suppresses them.
+Coverage: `output_nav_test.go`, updated `shell-check.mjs`/Go tests,
+`host-unit-tests` 4292/0, extended `192-output-editable.sh`, `187`,
+`test-shell-compile.sh`, `211`, `239`, `185`, `test-runline.sh` PASS.
+
 ## Compile output starts at top; shell output follows tail (2026-12-31)
 
 Compile output now starts each run/rerun at the top (unpinned) so the first

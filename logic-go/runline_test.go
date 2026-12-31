@@ -499,8 +499,8 @@ func TestShellRunLineReadOnlyOutputBuffer(t *testing.T) {
 		t.Fatalf("fresh runline output should be read-only: edited=%v buf=%+v", out.Edited, out.buf)
 	}
 	sv := outputSurface(t, svc, viewID, false)
-	if sv.Kind != viewKindOutput || sv.Editable || sv.Buffer != nil ||
-		sv.Point != nil || sv.Output == nil ||
+	if sv.Kind != viewKindOutput || sv.Editable || sv.Buffer == nil ||
+		sv.Point == nil || sv.Cursor.Kind != "point" || sv.Output == nil ||
 		sv.Output.Command != "printf 'first\\n'" {
 		t.Fatalf("runline output view fields mismatch: %+v", sv)
 	}
@@ -526,8 +526,8 @@ func TestShellRunLineReadOnlyOutputBuffer(t *testing.T) {
 	r = shellReq(t, svc, ioc, map[string]any{
 		"op": "apply", "view": viewID, "event": []any{"command", "set-point", 0},
 	})
-	if r["ok"] != false || r["code"] != "read_only_view" || curBuf(svc.core) != src || src.Text != srcText {
-		t.Fatalf("explicit runline output edit touched source: %v", r)
+	if r["ok"] != true || curBuf(svc.core) != src || src.Text != srcText {
+		t.Fatalf("explicit runline output point move touched source: %v", r)
 	}
 	// Rerun repeats the resolved command into the same read-only spool.
 	r = shellReq(t, svc, ioc, map[string]any{

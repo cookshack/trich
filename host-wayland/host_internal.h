@@ -4993,6 +4993,7 @@ int host_code_new_prompt_pointer_click(Host *h, double lx, double ly,
                                        const char *source);
 int host_code_new_script_control(Host *h, const char *action);
 int host_entry_is_editable(const ServiceViewEntry *e);
+int host_entry_is_readonly_output(const ServiceViewEntry *e);
 int host_entry_is_output(const ServiceViewEntry *e);
 /* Editable-kind buffers and editable transient shell/compile output views
  * share host text-editing/selection/pointer/render behavior (todo 154/155).

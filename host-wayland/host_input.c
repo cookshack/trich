@@ -4518,6 +4518,27 @@ int host_apply_key_seq(Host *h, const char *seq) {
   return ok;
 }
 
+
+/* Read-only output point navigation keys accepted through service apply;
+ * text mutations and other editor commands stay non-editable no-ops. */
+static int host_output_nav_key(const char *key) {
+  static const char *keys[] = {
+    "Left", "ArrowLeft", "C-b", "Right", "ArrowRight", "C-f",
+    "Up", "ArrowUp", "C-p", "Down", "ArrowDown", "C-n",
+    "A-f", "A-b", "C-a", "C-e", "Home", "End", "A-<", "A->",
+    "C-space", "C-@", "A-w", "C-x C-x", "C-v", "A-v",
+    "Page_Down", "PageDown", "Page_Up", "PageUp"
+  };
+  size_t i;
+
+  if (!key)
+    return 0;
+  for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+    if (strcmp(key, keys[i]) == 0)
+      return 1;
+  return 0;
+}
+
 static int host_apply_key_seq_impl_raw(Host *h, const char *seq);
 static int host_apply_key_seq_impl(Host *h, const char *seq) {
   int prev_u;
@@ -4929,6 +4950,10 @@ static int host_apply_key_seq_impl_raw(Host *h, const char *seq) {
     {
       const ServiceViewEntry *e = host_focused_entry(h);
 
+      if (e && host_entry_is_readonly_output(e) && !host_output_nav_key(key)) {
+        host_key_empty(h, key, "key");
+        return 1;
+      }
       if (e && !host_entry_is_text_editable(e)) {
         if (strcmp(key, "C-g") != 0 && strcmp(key, "Escape") != 0)
           host_key_empty(h, key, "key");
@@ -5238,7 +5263,8 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
       const ServiceViewEntry *e = host_focused_entry(h);
       const char *label = text && text[0] && !text[1] ? text : "<text>";
 
-      if (!host_entry_is_text_editable(e) && !host_search_prompt_active(h)) {
+      if ((!host_entry_is_text_editable(e) || host_entry_is_readonly_output(e)) &&
+          !host_search_prompt_active(h)) {
         host_key_empty(h, label, "text");
         return 1;
       }

@@ -50,8 +50,9 @@ func TestOutputReadOnlyShellAndCompileBufferOps(t *testing.T) {
 		t.Fatal("fresh output marked edited")
 	}
 	sv := outputSurface(t, svc, viewID, false)
-	if sv.Kind != viewKindOutput || sv.Editable || sv.Buffer != nil || sv.Point != nil ||
-		sv.Modified || sv.Selection.Kind != "none" || sv.Cursor.Kind != "none" {
+	if sv.Kind != viewKindOutput || sv.Editable || sv.Buffer == nil || sv.Point == nil ||
+		sv.Modified || sv.Selection.Kind != "none" || sv.Cursor.Kind != "point" ||
+		sv.Buffer.Mark != nil {
 		t.Fatalf("read-only output fields mismatch: %+v", sv)
 	}
 	joined := strings.Join(sv.Lines, "\n")
@@ -171,8 +172,12 @@ func TestOutputReadOnlyWindowedViewFields(t *testing.T) {
 		if sv.ID != viewID {
 			continue
 		}
-		if sv.Editable || sv.Buffer != nil || sv.Point != nil || sv.Window == nil {
+		if sv.Editable || sv.Buffer == nil || sv.Point == nil || sv.Window == nil ||
+			sv.Cursor.Kind != "point" {
 			t.Fatalf("windowed output fields mismatch: %+v", sv)
+		}
+		if sv.Buffer.Text != "" {
+			t.Fatalf("windowed read-only output buffer should omit full text: %+v", sv.Buffer)
 		}
 		if !strings.Contains(strings.Join(sv.Window.Lines, "\n"), "win-line") {
 			t.Fatalf("windowed output text missing: %+v", sv.Window)

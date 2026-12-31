@@ -155,6 +155,74 @@ func (s *shellSpool) lineRange(i int) (start int, end int, ok bool) {
 	return s.lineRangeLocked(i)
 }
 
+func (s *shellSpool) offsetToLineCol(off int) (int, int) {
+	if s == nil {
+		return 0, 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	total := int(s.size + int64(s.curBytes))
+	if off < 0 {
+		off = 0
+	}
+	if off > total {
+		off = total
+	}
+	lo, hi := 0, len(s.starts)-1
+	for lo < hi {
+		mid := (lo + hi + 1) / 2
+		if int(s.starts[mid]) <= off {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	line := lo
+	col := off - int(s.starts[line])
+	if line < len(s.starts)-1 {
+		end := int(s.starts[line+1]) - 1
+		if col > end-int(s.starts[line]) {
+			col = end - int(s.starts[line])
+		}
+	} else if col > s.curBytes {
+		col = s.curBytes
+	}
+	if col < 0 {
+		col = 0
+	}
+	return line, col
+}
+
+func (s *shellSpool) lineColOffset(line, col int) int {
+	if s == nil {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if line < 0 {
+		line, col = 0, 0
+	}
+	if line >= len(s.starts) {
+		return int(s.size + int64(s.curBytes))
+	}
+	start := int(s.starts[line])
+	end := int(s.size) + s.curBytes
+	if line+1 < len(s.starts) {
+		end = int(s.starts[line+1]) - 1
+	}
+	max := end - start
+	if max < 0 {
+		max = 0
+	}
+	if col < 0 {
+		col = 0
+	}
+	if col > max {
+		col = max
+	}
+	return start + col
+}
+
 func (s *shellSpool) lineAt(i int) string {
 	if s == nil {
 		return ""

@@ -2270,12 +2270,19 @@ int host_entry_is_output(const ServiceViewEntry *e) {
 }
 
 
+int host_entry_is_readonly_output(const ServiceViewEntry *e) {
+  return host_entry_is_output(e) && e && !e->editable;
+}
+
+
 int host_entry_is_text_editable(const ServiceViewEntry *e) {
   if (!e)
     return 0;
   if (host_entry_is_editable(e))
     return 1;
-  return host_entry_is_output(e) && e->editable;
+  /* Shell/compile output views expose a read-only point/mark navigation
+   * surface (editable=false in the wire view; service rejects mutations). */
+  return host_entry_is_output(e);
 }
 
 
@@ -7939,7 +7946,6 @@ static int host_output_key(Host *h, const ServiceViewEntry *e, const char *tok) 
   int compile;
   int commit_result;
   int page;
-  int edge;
 
   if (!tok || !tok[0] || !e)
     return 0;
@@ -7948,13 +7954,6 @@ static int host_output_key(Host *h, const ServiceViewEntry *e, const char *tok) 
   commit_result = e->output_command &&
                   strstr(e->output_command,
                          "git commit --allow-empty-message") != NULL;
-  if (!e->output_interactive && !host_apt_surface(e)) {
-    edge = host_buffer_edge_token(tok);
-    if (edge >= 0) {
-      (void)host_scroll_to_edge(h, edge);
-      return 1;
-    }
-  }
   if (strcmp(tok, "q") == 0) {
     (void)host_service_bury_action(h, "key");
     return 1;
@@ -13669,8 +13668,6 @@ static HostCmdResult host_cmd_buffer_edge(Host *h, const char *arg) {
     e = host_focused_entry(h);
     if (host_entry_is_dir(e))
       return host_dir_key(h, e, tok) ? HOST_CMD_OK : HOST_CMD_FAILED;
-    if (host_entry_is_output(e))
-      return host_scroll_to_edge(h, end) ? HOST_CMD_OK : HOST_CMD_FAILED;
     if (host_entry_is_code(e))
       return host_code_key(h, e, tok) ? HOST_CMD_OK : HOST_CMD_FAILED;
     if (host_entry_is_text_editable(e))

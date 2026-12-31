@@ -526,6 +526,28 @@ default are not rewritten on load.
   leave/resize precedence) plus focused `071`/`095`/`116`/`121`/`130`/`188`/
   `241`/`082`/`115` and `host-unit-tests` 4255/0 PASS.
 
+## Read-only point/mark/copy navigation on shell/compile output spools (2026-12-31)
+
+- Owner expected a point and usual editor movement bindings on scib buffers
+  after editing was removed, and wants mark support, without regressing
+  spool/window performance. Non-interactive shell/compile output views now
+  carry lightweight read-only point/mark line/UTF-8 byte-col state over the
+  spool line index (no in-memory Buffer/text/undo/full-text snapshot). Service
+  snapshots expose `buffer` without `buffer.text`, `point`, and `cursor:point`;
+  host renders cursor/active line/mark selection and routes motion keys/
+  commands, `C-space`/`C-x C-x` mark ops and `A-w`/copy with bounded spool
+  slice reads (256 KiB kill-ring cap). Text mutations still reject
+  `read_only_view`; host suppresses them as key_empty/shrug. Shell point starts
+  at the tail and follows appended output only while at the end; moving it up
+  unpins; returning to end re-pins. Compile point starts at top (line 0/col 0)
+  and does not auto-follow. `buffer start/end`, pointer click/drag and bounded
+  `view-point`/set-point/set-selection navigation use the spool line index;
+  windowed snapshot size remains O(window).
+- Coverage: `logic-go/output_nav_test.go` (movement/mark/copy/follow/compile
+  top), updated `shell-check.mjs` and Go output/runline/shell tests,
+  `host-wayland/tests/host_unit_tests.c` (4292/0), extended `192-output-editable.sh`
+  (A-<, C-space mark, C-n, A-w clipboard + cursor reveal), `187`,
+  `test-shell-compile.sh`, `211`, `239`, `185`, `test-runline.sh` PASS.
 ## Compile output starts at top; shell output follows tail (2026-12-31)
 
 - Owner follow-up: scib (shell) may follow output at the end, but compile must
