@@ -12225,7 +12225,8 @@ static int host_attention_display_rows(int n_att, int n_sess) {
 /* Code Overview session rows use a real grid: fixed 2-cell state glyph,
  * computed title column, then a directory column starting at the same x for
  * every row. Directory cells reuse the modeline home-shortened tail-fit path
- * token/link rules. */
+ * token/link rules, and carry a stable per-directory colour keyed by the
+ * canonical work dir so sessions in different dirs are easy to tell apart. */
 #define HOST_ATTENTION_TITLE_START_COL 3
 #define HOST_ATTENTION_DIR_GAP_COLS 2
 
@@ -12263,6 +12264,22 @@ static const char *host_attention_session_display_title(
   if (strncmp(title, "Code: ", 6) == 0)
     title += 6;
   return title;
+}
+
+/* Stable per-directory colour keyed by the canonical directory path so
+ * sessions in different work dirs are easy to tell apart. Reuses the lexical
+ * palette classes, which are contrast-tuned for every theme. */
+static HostColor host_attention_dir_color(const HostPalette *pal,
+                                          const char *abs) {
+  static const int classes[] = {
+      SYN_COMMENT, SYN_KEYWORD, SYN_STRING,  SYN_NUMBER,
+      SYN_TYPE,    SYN_FUNCTION, SYN_CONSTANT,
+  };
+  uint64_t h = host_path_dir_fingerprint(abs ? abs : "");
+  unsigned mix = (unsigned)((h ^ (h >> 32)) & 0xffffffffu);
+  size_t idx = (size_t)(mix % (sizeof(classes) / sizeof(classes[0])));
+
+  return pal->syntax[classes[idx]];
 }
 
 static void host_attention_layout_build(const Host *h, const ServiceView *v,
@@ -12432,12 +12449,14 @@ static void host_attention_log_geometry(Host *h) {
          lay.dir_start_col, lay.dir_cols, lay.display_rows);
   for (i = 0; i < n_sess; i++) {
     HostAttentionDir d;
+    HostColor dir_color;
     char dispbuf[1024];
     char fitbuf[1024];
     char fit[1024];
 
     if (!host_attention_dir_prepare(h, sess[i], lay.dir_cols, &d))
       continue;
+    dir_color = host_attention_dir_color(host_palette(h), d.abs);
     dispbuf[0] = '\0';
     fitbuf[0] = '\0';
     fit[0] = '\0';
@@ -12446,12 +12465,12 @@ static void host_attention_log_geometry(Host *h) {
     log_escape_text_limit(fit, fitbuf, sizeof(fitbuf), 500);
     printf("info attention_buffer_dir row=%d index=%d id=%s dir_x=%d "
            "dir_cols=%d segments=%d display=\"%s\" fit=\"%s\" "
-           "target_hash=%016llx path_len=%zu\n",
+           "target_hash=%016llx path_len=%zu color=%02x%02x%02x\n",
            lay.n_att + 1 + i, lay.n_att + i,
            sess[i]->id ? sess[i]->id : "", lay.dir_x, lay.dir_cols,
            d.seg_count, dispbuf, fitbuf,
            (unsigned long long)host_path_dir_fingerprint(d.abs),
-           strlen(d.abs));
+           strlen(d.abs), dir_color.r, dir_color.g, dir_color.b);
   }
   fflush(stdout);
 }
@@ -13674,6 +13693,7 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
           char fit[1024];
           int fit_cols = 0;
           int fit_len;
+          HostColor dir_color = host_attention_dir_color(pal, d.abs);
 
           if (host_path_dir_fit_tail(d.disp, lay.dir_cols, fit,
                                      sizeof(fit)) > 0 && fit[0]) {
@@ -13689,7 +13709,7 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
             if (d.seg_count <= 0) {
               draw_text_run(h, b, fit, (size_t)fit_len, (double)dir_x,
                             baseline, dir_x, row_y, dir_x1,
-                            row_y + h->line_h, pal->text_dim, 0);
+                            row_y + h->line_h, dir_color, 0);
             }
             else {
               for (i = 0; i < d.seg_count; i++) {
@@ -13706,7 +13726,7 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                                 (double)dir_x +
                                     (double)draw_col * lay.cell_w,
                                 baseline, dir_x, row_y, dir_x1,
-                                row_y + h->line_h, pal->text_dim, 0);
+                                row_y + h->line_h, dir_color, 0);
                 soff0 = off1;
                 soff1 = host_path_dir_byte_at_col(fit, sstart + sw);
                 if (si == hover_si && i == hover_seg) {
@@ -13734,7 +13754,7 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                                 (double)dir_x +
                                     (double)sstart * lay.cell_w,
                                 baseline, dir_x, row_y, dir_x1,
-                                row_y + h->line_h, pal->dir_link, 0);
+                                row_y + h->line_h, dir_color, 0);
                 }
                 draw_col = sstart + sw;
               }
@@ -13749,7 +13769,7 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                                 (double)dir_x +
                                     (double)draw_col * lay.cell_w,
                                 baseline, dir_x, row_y, dir_x1,
-                                row_y + h->line_h, pal->text_dim, 0);
+                                row_y + h->line_h, dir_color, 0);
               }
             }
           }

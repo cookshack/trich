@@ -147,7 +147,9 @@ for (const l of dirs) {
   const display = sv(l, 'display')
   const fit = sv(l, 'fit')
   const segs = kv(l, 'segments')
+  const color = (l.match(/ color=([0-9a-f]{6})\b/) || [])[1]
   if (!id || !(row >= 0)) fail('bad session dir row: ' + l)
+  if (!color) fail('missing per-dir color: ' + l)
   if (dx !== dirX) fail('session dir not aligned to column ' + dirX + ': ' + l)
   if (dc !== dirCols) fail('session dir column width mismatch: ' + l)
   if (display !== '~/workspace/alpha-proj')
@@ -155,11 +157,14 @@ for (const l of dirs) {
   if (fit !== '~/workspace/alpha-proj')
     fail('expected full fit at 800px, got "' + fit + '": ' + l)
   if (segs < 3) fail('expected ~/workspace/alpha-proj token segments: ' + l)
-  byId[id] = { row, display, fit }
+  byId[id] = { row, display, fit, color }
 }
 for (const id of ['ses_short', 'ses_long', 'ses_stopped']) {
   if (!byId[id]) fail('missing session dir row for ' + id)
 }
+if (byId.ses_short.color !== byId.ses_long.color ||
+    byId.ses_long.color !== byId.ses_stopped.color)
+  fail('sessions sharing a dir must share the per-dir color')
 const row1 = byId.ses_short.row
 function yCenter(row) {
   return ((contentY0 + row * lineH + lineH / 2) / scale).toFixed(3)
