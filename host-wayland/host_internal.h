@@ -176,7 +176,9 @@ typedef struct {
 #define WINDOW_CTRL_BASE_FONT_PX 16.0
 
 /* Top-bar local clock ("HH:MM", 5 cells): fixed-width slot right-aligned just
- * left of the leftmost visible titlebar control; scales with font zoom. */
+ * left of Options (Attention always stays leftmost, immediately left of the
+ * clock when shown; toolbar order Attention -> Clock -> Options -> Calendar ->
+ * Assist -> window controls); scales with font zoom. */
 #define HOST_TOPBAR_CLOCK_CHARS 5
 
 /* Invisible frameless-window resize grip band (logical pixels from each edge).

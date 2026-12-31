@@ -102,7 +102,71 @@ not_re "$D_OUT" '^info host_topbar_clock .* shown=1' \
   "invalid env not forced in deterministic capture"
 not_fixed "$D_OUT" "SECRET_CLOCK_279" "invalid raw env value not logged"
 
-# E: PPM ink/geometry/zoom transitions from the fixed-time captures above;
+# E: service pending-attention indicator stays leftmost with the clock shown
+# (Attention -> Clock -> Options; clock geometry itself does not shift).
+E_DIR="$D/e"
+mkdir -p "$E_DIR/runtime" "$E_DIR/work" "$E_DIR/steps"
+chmod 700 "$E_DIR/runtime"
+printf 'package parser\n' >"$E_DIR/work/parser.go"
+cat >"$S/attn.txt" <<'SCRIPT'
+attention list
+click-control attention
+SCRIPT
+"$GO_WRAPPER" --service socket --runtime-dir "$E_DIR/runtime" \
+  --work "$E_DIR/work" --context-id ctx-host-clock-attn --role command \
+  --subscribe-queue 8 --response-queue 64 --dir-watch-interval 0 \
+  --opencode-fixture "$SCRIPT_DIR/m5-cockpit.events.jsonl" \
+  >"$E_DIR/svc.out" 2>"$E_DIR/svc.err" &
+SVC_PID=$!
+i=0
+while [ ! -S "$E_DIR/runtime/context.sock" ] && [ "$i" -lt 500 ]; do
+  if ! kill -0 "$SVC_PID" 2>/dev/null; then
+    echo "test: 279 attention service exited early" >&2
+    cat "$E_DIR/svc.err" >&2 || true
+    exit 1
+  fi
+  sleep 0.02
+  i=$((i + 1))
+done
+[ -S "$E_DIR/runtime/context.sock" ] || {
+  echo "test: 279 attention service socket missing" >&2
+  cat "$E_DIR/svc.err" >&2 || true
+  exit 1
+}
+set +e
+TRICH_TOPBAR_TIME=09:05 XDG_RUNTIME_DIR="$RUNTIME" \
+  WAYLAND_DISPLAY=wayland-test timeout 40 "$BIN" \
+  --socket "$E_DIR/runtime/context.sock" \
+  --token-file "$E_DIR/runtime/token" --role edit --exit-after-ready \
+  --script "$S/attn.txt" --ppm-step-dir "$E_DIR/steps" \
+  --ppm "$E_DIR/final.ppm" --width 800 --height 400 --theme dark \
+  >"$E_DIR/host.out" 2>"$E_DIR/host.err"
+rc=$?
+set -e
+if [ "$rc" -ne 0 ]; then
+  echo "test: 279 attention host exited $rc" >&2
+  cat "$E_DIR/host.out" "$E_DIR/host.err" >&2 || true
+  exit 1
+fi
+grep -q '^stage ready ' "$E_DIR/host.err" || {
+  echo "test: 279 attention host missing ready stage" >&2
+  cat "$E_DIR/host.err" >&2 || true
+  exit 1
+}
+if grep -q 'response_ok=0' "$E_DIR/host.out"; then
+  echo "test: 279 attention host rejected script action" >&2
+  grep 'script_step .*response_ok=0' "$E_DIR/host.out" >&2 || true
+  exit 1
+fi
+E_OUT="$E_DIR/host.out"
+has_re "$E_OUT" '^info host_topbar_clock shown=1 text="09:05" source=env env=valid x=570\.80 y=3\.00 w=48\.20 h=18\.00$' \
+  "attention run clock geometry unchanged left of Options"
+has_re "$E_OUT" '^info attention_control action=open source=pointer ok=1 count=5 x=545\.80 y=3\.00 w=22\.00 h=18\.00$' \
+  "attention indicator stays leftmost left of clock"
+not_re "$E_OUT" '^info host_topbar_clock shown=0' \
+  "attention run clock remains shown"
+
+# F: PPM ink/geometry/zoom transitions from the fixed-time captures above;
 # the live local-clock resolve/enable/sync path is covered by host_unit_tests.
 node - "$D" <<'NODE'
 const Fs = require('fs')

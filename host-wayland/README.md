@@ -9049,8 +9049,11 @@ Window-only host state; service protocol/restore unchanged.
 
 The native top bar draws a host-only local-time clock as 24-hour `HH:MM` in
 the row-0 status bar, right-aligned with the titlebar control gap immediately
-left of the leftmost visible toolbar control (Attention/overview indicator when
-visible, then Options, Calendar, Assist). It reserves a fixed 5-cell slot
+left of Options (or Calendar when Options is hidden); the Code Overview
+attention indicator always stays leftmost, sitting immediately left of the
+clock when visible (order Attention → Clock → Options → Calendar → Assist →
+window controls) and immediately left of Options when the clock is hidden. It
+reserves a fixed 5-cell slot
 (`HOST_TOPBAR_CLOCK_CHARS`, `WINDOW_CTRL_*` top/height, scaled by
 `host_font_zoom_scale`/cell metrics), uses palette `text_primary` on
 `status_bg`, hides on narrow windows/too-short windows with the control clamp,

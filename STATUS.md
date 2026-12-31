@@ -1,14 +1,16 @@
 # Status
 
-Updated: 2026-12-31 (Top-bar local-time clock; Code transcript meta rows keep per-message agent/model; Options modeline gear icon + overview indicator leftmost; Top-bar Options gear icon; Top sampler metadata cache + subscriber-aware backoff; Editing hot-path micro pass; Wheel notches scroll three lines; Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+Updated: 2026-12-31 (Top-bar attention indicator leftmost invariant + local-time clock; Code transcript meta rows keep per-message agent/model; Options modeline gear icon + overview indicator leftmost; Top-bar Options gear icon; Top sampler metadata cache + subscriber-aware backoff; Editing hot-path micro pass; Wheel notches scroll three lines; Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
 
 ## Top-bar local-time clock (2026-12-31)
 
 The top status bar now draws a host-only local-time `HH:MM` clock right-aligned
-immediately left of the leftmost visible toolbar control (Attention/overview
-indicator, Options, Calendar, Assist), with a fixed font-zoom-scaled 5-cell
-slot, palette `text_primary` on `status_bg`, narrow-window clamping, and status
-text clipped clear of it. It is non-clickable (clicks fall through to
+immediately left of Options (or Calendar when Options is hidden); the Code
+Overview attention indicator always stays leftmost, immediately left of the
+clock when visible (Attention → Clock → Options → Calendar → Assist → window
+controls), with a fixed font-zoom-scaled 5-cell slot, palette `text_primary` on
+`status_bg`, narrow-window clamping, and status text clipped clear of it. It
+is non-clickable (clicks fall through to
 `topbar_click` A-x execute) and excluded from visual text selection. The
 interactive event loop wakes at the next whole-minute boundary and redraws row 0
 only when the displayed time/geometry changes; deterministic script/scenario/

@@ -387,9 +387,11 @@ static double host_topbar_clock_cell_logical(const Host *h) {
 }
 
 /* Logical-unit geometry of the fixed 5-cell clock slot: right-aligned with the
- * titlebar control gap immediately left of the leftmost visible toolbar
- * control (Options, else Attention, else Calendar); hidden when it would
- * encroach on the left margin or the window is too narrow. */
+ * titlebar control gap immediately left of Options (or Calendar when Options
+ * is hidden). Attention sits immediately left of the clock when it is shown,
+ * so the top-bar order is Attention -> Clock -> Options -> Calendar -> Assist
+ * and Attention stays the leftmost element. Hidden when it would encroach on
+ * the left margin or the window is too narrow. */
 int host_topbar_clock_geom(const Host *h, double *x0_out, double *y0_out,
                            double *w_out, double *h_out) {
   double k;
@@ -413,15 +415,11 @@ int host_topbar_clock_geom(const Host *h, double *x0_out, double *y0_out,
   if ((double)h->height <
       (double)(WINDOW_CTRL_TOP_LOGICAL + WINDOW_CTRL_H_LOGICAL) * k)
     return 0;
-  if (host_attention_control_geom(h, &gx, &gy, &gw, &gh))
+  if (host_options_control_geom(h, &gx, &gy, &gw, &gh))
     left = gx;
-  if (host_options_control_geom(h, &gx, &gy, &gw, &gh) &&
-      (left <= 0.0 || gx < left))
+  else if (host_calendar_control_geom(h, &gx, &gy, &gw, &gh))
     left = gx;
-  if (host_calendar_control_geom(h, &gx, &gy, &gw, &gh) &&
-      (left <= 0.0 || gx < left))
-    left = gx;
-  if (left <= 0.0)
+  else
     return 0;
   x0 = left - gap - cw;
   if (x0 < margin)
@@ -494,9 +492,9 @@ int host_topbar_clock_wake_ms(void) {
 
 
 /* Attention titlebar control: shown only while the service reports pending
- * attention, immediately left of Options (leftmost of the toolbar group).
- * Clicking opens the attention overview buffer instead of appending an
- * echo-area [attention] marker. */
+ * attention, and always the leftmost top-bar element (immediately left of the
+ * clock when shown, else left of Options). Clicking opens the attention
+ * overview buffer instead of appending an echo-area [attention] marker. */
 static int host_attention_control_visible(const Host *h) {
   const ServiceView *v;
 
@@ -518,8 +516,18 @@ int host_attention_control_geom(const Host *h, double *x0_out,
 
   if (!host_attention_control_visible(h))
     return 0;
-  if (!host_options_control_geom(h, &cx, &cy, &cw, &ch))
+  /* Attention is always the leftmost top-bar element: anchor it immediately
+   * left of the clock when shown, else immediately left of Options. */
+  if (host_topbar_clock_enabled(h) &&
+      host_topbar_clock_geom(h, &cx, &cy, &cw, &ch)) {
+    /* anchored to the clock slot */
+  }
+  else if (host_options_control_geom(h, &cx, &cy, &cw, &ch)) {
+    /* clock hidden (deterministic capture/narrow): anchor to Options */
+  }
+  else {
     return 0;
+  }
   x = cx - (slot + gap);
   if (x < margin)
     return 0;
@@ -528,7 +536,7 @@ int host_attention_control_geom(const Host *h, double *x0_out,
   if (y0_out)
     *y0_out = cy;
   if (w_out)
-    *w_out = cw;
+    *w_out = slot;
   if (h_out)
     *h_out = ch;
   return 1;

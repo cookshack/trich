@@ -3,17 +3,35 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Top-bar attention indicator must always be leftmost (2026-12-31)
+
+- Owner direction: the Code Overview attention indicator must always be the
+  leftmost top-bar element; this keeps regressing whenever new top-bar chrome
+  (Options gear, clock) is added. Recorded as a standing rule in `AGENTS.md`.
+- Invariant: when pending attention is visible with the clock shown, the
+  top-bar order is Attention → Clock → Options → Calendar → Assist → window
+  controls. `host_attention_control_geom` anchors Attention immediately left of
+  the clock slot (x=545.80 at 800x400 default, clock at x=570.80..619.00,
+  Options unchanged at x=622); when the clock is hidden (deterministic
+  captures/narrow windows) Attention falls back to immediately left of Options
+  (x=597), so existing deterministic geometry stays unchanged. New top-bar
+  additions go right of Attention, never left of it.
+- Coverage: `279-topbar-clock.sh` service attention run asserts
+  `attention_control x=545.80` and clock `x=570.80` (Attention leftmost, clock
+  geometry does not shift when Attention appears); `host_unit_tests.c` clock
+  geometry/sync checks; `062`/`223`/`277`/`102` deterministic geometry PASS.
+
 ## Top-bar local-time clock (2026-12-31)
 
 - Owner request: add the time in the top bar.
 - Added a host-only local-time `HH:MM` (24-hour) clock drawn in row 0 right-aligned
-  with the titlebar control gap immediately left of the leftmost visible
-  toolbar control (Attention/overview indicator when visible, then Options,
-  Calendar, Assist), fixed 5-cell slot (`WINDOW_CTRL_*` top/height, font-zoom
-  scaled), palette `text_primary` on `status_bg`. It has no hit rect, hover,
-  cursor or tooltip: clicks fall through to the existing `topbar_click` A-x
-  execute path, and its text is excluded from the visual selection document.
-  Status text is clipped clear of the clock when shown.
+  with the titlebar control gap immediately left of Options (or Calendar when
+  Options is hidden); Attention sits immediately left of the clock when visible
+  so Attention stays leftmost. Fixed 5-cell slot (`WINDOW_CTRL_*` top/height,
+  font-zoom scaled), palette `text_primary` on `status_bg`. It has no hit rect,
+  hover, cursor or tooltip: clicks fall through to the existing `topbar_click`
+  A-x execute path, and its text is excluded from the visual selection
+  document. Status text is clipped clear of the clock when shown.
 - The clock updates live from the interactive event loop: the loop wakes at the
   next whole-minute boundary, compares the resolved wall-clock text, and sets
   `redraw_needed` on a change; the row-0 scene/partial-redraw hash includes the
