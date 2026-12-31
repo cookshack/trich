@@ -259,6 +259,238 @@ int host_options_control_action(Host *h, const char *source) {
 }
 
 
+int host_topbar_clock_parse(const char *text, char out[8]) {
+  int hh;
+  int mm;
+
+  if (!text || strlen(text) != 5 || text[2] != ':')
+    return 0;
+  if (text[0] < '0' || text[0] > '9' || text[1] < '0' || text[1] > '9' ||
+      text[3] < '0' || text[3] > '9' || text[4] < '0' || text[4] > '9')
+    return 0;
+  hh = (text[0] - '0') * 10 + (text[1] - '0');
+  mm = (text[3] - '0') * 10 + (text[4] - '0');
+  if (hh > 23 || mm > 59)
+    return 0;
+  if (out)
+    snprintf(out, 8, "%02d:%02d", hh, mm);
+  return 1;
+}
+
+int host_topbar_clock_format(int hh, int mm, char out[8]) {
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59)
+    return 0;
+  if (out)
+    snprintf(out, 8, "%02d:%02d", hh, mm);
+  return 1;
+}
+
+/* Milliseconds from wall-clock second/nanosecond to the next whole minute.
+ * Clamped to [1, 60000] so the event loop always makes progress. */
+int host_topbar_clock_remaining_ms(int sec, long nsec) {
+  long long rem;
+
+  if (sec < 0)
+    sec = 0;
+  if (sec > 59)
+    sec = 59;
+  if (nsec < 0)
+    nsec = 0;
+  if (nsec >= 1000000000L)
+    nsec = 999999999L;
+  rem = (long long)(60 - sec) * 1000LL - (long long)(nsec / 1000000L);
+  if (rem < 1)
+    rem = 1;
+  if (rem > 60000)
+    rem = 60000;
+  return (int)rem;
+}
+
+/* Resolve the displayed clock text: a strict TRICH_TOPBAR_TIME=HH:MM test
+ * hook wins (returns 1, source "env", env_state 1); empty/absent env reads the
+ * real local wall clock (source "local", env_state 0); an invalid env value
+ * falls back to the local clock with env_state 2 and is never logged raw. */
+int host_topbar_clock_resolve(const Host *h, char out[8], char source[8],
+                              int *env_state) {
+  const char *env = getenv("TRICH_TOPBAR_TIME");
+  int state = 0;
+
+  (void)h;
+  if (env && env[0]) {
+    if (host_topbar_clock_parse(env, out)) {
+      if (source)
+        snprintf(source, 8, "%s", "env");
+      if (env_state)
+        *env_state = 1;
+      return 1;
+    }
+    state = 2;
+  }
+  {
+    time_t now = time(NULL);
+    struct tm tmv;
+    int hh = 0;
+    int mm = 0;
+
+    if (now != (time_t)-1 && localtime_r(&now, &tmv)) {
+      hh = tmv.tm_hour;
+      mm = tmv.tm_min;
+    }
+    host_topbar_clock_format(hh, mm, out);
+  }
+  if (source)
+    snprintf(source, 8, "%s", "local");
+  if (env_state)
+    *env_state = state;
+  return 0;
+}
+
+/* Deterministic capture/test modes hide the wall-clock string so PPM/log
+ * comparisons stay reproducible across minute boundaries; the live
+ * interactive event loop is the only default-showing mode. */
+static int host_topbar_clock_deterministic(const Host *h) {
+  const Options *o;
+
+  if (!h)
+    return 1;
+  o = &h->opt;
+  return o->script_path != NULL || o->scenario_path != NULL ||
+         o->ppm_path != NULL || o->ppm_step_dir != NULL || o->ppm_final ||
+         o->frame_path != NULL || o->trace_path != NULL ||
+         o->state_path != NULL || o->exit_after_ready ||
+         o->exit_after_seq > 0 || o->exit_after_ms > 0 ||
+         o->exit_on_external_update || o->verify_frame_parity ||
+         o->n_send_keys > 0 || o->send_text != NULL || o->has_send_point ||
+         o->send_quit;
+}
+
+int host_topbar_clock_enabled(const Host *h) {
+  const char *env;
+  char tmp[8];
+
+  if (!h)
+    return 0;
+  env = getenv("TRICH_TOPBAR_TIME");
+  if (env && env[0] && host_topbar_clock_parse(env, tmp))
+    return 1;
+  if (!h->running)
+    return 0;
+  return !host_topbar_clock_deterministic(h);
+}
+
+static double host_topbar_clock_cell_logical(const Host *h) {
+  int s = h && h->scale > 0 ? h->scale : 1;
+
+  if (h && h->cell_w > 0.0)
+    return h->cell_w / (double)s;
+  return host_font_zoom_scale(h) * WINDOW_CTRL_BASE_FONT_PX * 0.6;
+}
+
+/* Logical-unit geometry of the fixed 5-cell clock slot: right-aligned with the
+ * titlebar control gap immediately left of the leftmost visible toolbar
+ * control (Options, else Attention, else Calendar); hidden when it would
+ * encroach on the left margin or the window is too narrow. */
+int host_topbar_clock_geom(const Host *h, double *x0_out, double *y0_out,
+                           double *w_out, double *h_out) {
+  double k;
+  double margin;
+  double gap;
+  double cw;
+  double left = 0.0;
+  double x0;
+  double gx, gy, gw, gh;
+
+  if (!h)
+    return 0;
+  k = host_font_zoom_scale(h);
+  margin = (double)WINDOW_CTRL_MARGIN_LOGICAL * k;
+  gap = (double)WINDOW_CTRL_GAP_LOGICAL * k;
+  cw = (double)HOST_TOPBAR_CLOCK_CHARS * host_topbar_clock_cell_logical(h);
+  if (cw <= 0.0)
+    return 0;
+  if ((double)h->width < cw + 2.0 * margin)
+    return 0;
+  if ((double)h->height <
+      (double)(WINDOW_CTRL_TOP_LOGICAL + WINDOW_CTRL_H_LOGICAL) * k)
+    return 0;
+  if (host_options_control_geom(h, &gx, &gy, &gw, &gh))
+    left = gx;
+  else if (host_attention_control_geom(h, &gx, &gy, &gw, &gh))
+    left = gx;
+  else if (host_calendar_control_geom(h, &gx, &gy, &gw, &gh))
+    left = gx;
+  else
+    return 0;
+  x0 = left - gap - cw;
+  if (x0 < margin)
+    return 0;
+  if (x0 + cw > (double)h->width - margin)
+    return 0;
+  if (x0_out)
+    *x0_out = x0;
+  if (y0_out)
+    *y0_out = (double)WINDOW_CTRL_TOP_LOGICAL * k;
+  if (w_out)
+    *w_out = cw;
+  if (h_out)
+    *h_out = (double)WINDOW_CTRL_H_LOGICAL * k;
+  return 1;
+}
+
+/* Refresh the cached clock text/visibility and log transitions (shown text,
+ * source, geometry, env-state metadata; never the raw env value). Called from
+ * the event loop (from_loop=1 schedules a redraw on minute change) and at
+ * render time (from_loop=0, current frame already paints the new text). */
+void host_topbar_clock_sync(Host *h, int from_loop) {
+  int fits;
+  int env_state = 0;
+  char text[8] = "";
+  char source[8] = "";
+  double gx = 0.0, gy = 0.0, gw = 0.0, gh = 0.0;
+
+  if (!h)
+    return;
+  fits = host_topbar_clock_enabled(h) &&
+         host_topbar_clock_geom(h, &gx, &gy, &gw, &gh);
+  if (fits)
+    (void)host_topbar_clock_resolve(h, text, source, &env_state);
+  if (strcmp(h->host_topbar_clock_text, text) == 0 &&
+      strcmp(h->host_topbar_clock_source, source) == 0 &&
+      h->host_topbar_clock_shown == fits &&
+      h->host_topbar_clock_x0 == (fits ? gx : 0.0) &&
+      h->host_topbar_clock_y0 == (fits ? gy : 0.0) &&
+      h->host_topbar_clock_w == (fits ? gw : 0.0) &&
+      h->host_topbar_clock_h == (fits ? gh : 0.0))
+    return;
+  snprintf(h->host_topbar_clock_text, sizeof(h->host_topbar_clock_text), "%s",
+           text);
+  snprintf(h->host_topbar_clock_source, sizeof(h->host_topbar_clock_source),
+           "%s", source);
+  h->host_topbar_clock_shown = fits;
+  h->host_topbar_clock_x0 = fits ? gx : 0.0;
+  h->host_topbar_clock_y0 = fits ? gy : 0.0;
+  h->host_topbar_clock_w = fits ? gw : 0.0;
+  h->host_topbar_clock_h = fits ? gh : 0.0;
+  printf("info host_topbar_clock shown=%d text=\"%s\" source=%s env=%s "
+         "x=%.2f y=%.2f w=%.2f h=%.2f\n",
+         fits, fits ? text : "-", fits ? source : "none",
+         env_state == 1 ? "valid" : (env_state == 2 ? "invalid" : "none"),
+         h->host_topbar_clock_x0, h->host_topbar_clock_y0,
+         h->host_topbar_clock_w, h->host_topbar_clock_h);
+  if (from_loop)
+    h->redraw_needed = 1;
+}
+
+int host_topbar_clock_wake_ms(void) {
+  struct timespec ts;
+
+  if (clock_gettime(CLOCK_REALTIME, &ts) != 0)
+    return 60000;
+  return host_topbar_clock_remaining_ms((int)(ts.tv_sec % 60),
+                                       (long)ts.tv_nsec);
+}
+
+
 /* Attention titlebar control: shown only while the service reports pending
  * attention, immediately left of Options (leftmost of the toolbar group).
  * Clicking opens the attention overview buffer instead of appending an
@@ -758,6 +990,31 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
   host_toolbar_icon_x0(h, &ax0, &rx0);
   assist_x = (int)llround(ax0 * (double)s);
   (void)rx0;
+  host_topbar_clock_sync(h, 0);
+  {
+    double cxl, cyl, cwl, chl;
+
+    if (h->host_topbar_clock_shown && h->host_topbar_clock_text[0] &&
+        host_topbar_clock_geom(h, &cxl, &cyl, &cwl, &chl)) {
+      int bx = (int)llround(cxl * (double)s);
+      int by = (int)llround(cyl * (double)s);
+      int bw2 = (int)llround(cwl * (double)s);
+      int bh2 = (int)llround(chl * (double)s);
+      HostColor cbg = pal->status_bg;
+      HostColor cfg = pal->text_primary;
+      int saved_visual = h->visual_collecting;
+
+      buf_fill_color(b, bx, by, bx + bw2, by + bh2, cbg);
+      /* Clock text is window chrome: never part of the selectable visual
+       * document (topbar clicks stay click-to-execute, never text selection). */
+      h->visual_collecting = 0;
+      draw_text_run(h, b, h->host_topbar_clock_text,
+                    strlen(h->host_topbar_clock_text), (double)bx,
+                    (double)h->ascent_px, bx, by, bx + bw2, by + bh2, cfg,
+                    0);
+      h->visual_collecting = saved_visual;
+    }
+  }
   {
     double cxl, cyl, cwl, chl;
 

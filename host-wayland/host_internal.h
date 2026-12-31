@@ -175,6 +175,10 @@ typedef struct {
  * with the current host font size. */
 #define WINDOW_CTRL_BASE_FONT_PX 16.0
 
+/* Top-bar local clock ("HH:MM", 5 cells): fixed-width slot right-aligned just
+ * left of the leftmost visible titlebar control; scales with font zoom. */
+#define HOST_TOPBAR_CLOCK_CHARS 5
+
 /* Invisible frameless-window resize grip band (logical pixels from each edge).
  * Keep this independent of the topbar click-to-execute region: window edges
  * have resize precedence over topbar/scrollbar/content handlers. Six logical
@@ -2484,6 +2488,16 @@ struct Host {
   int pending_resize;
   int toplevel_resizing;
   int redraw_needed;
+  /* Top-bar local-time clock cache (host-only window chrome; never service
+   * state). Shown only in the live interactive loop unless overridden by
+   * TRICH_TOPBAR_TIME; hidden in deterministic script/PPM/scenario captures. */
+  char host_topbar_clock_text[8];
+  char host_topbar_clock_source[8];
+  int host_topbar_clock_shown;
+  double host_topbar_clock_x0;
+  double host_topbar_clock_y0;
+  double host_topbar_clock_w;
+  double host_topbar_clock_h;
   int redraw_partial_ok;
   int canvas_valid;
   ShmBuffer canvas;
@@ -4457,6 +4471,17 @@ int host_options_control_geom(const Host *h, double *x0, double *y0,
 int host_options_control_at(const Host *h, double lx, double ly);
 void host_options_control_center(const Host *h, double *lx, double *ly);
 int host_options_control_action(Host *h, const char *source);
+/* Host-only top-bar local-time clock helpers (host_platform.c). */
+int host_topbar_clock_parse(const char *text, char out[8]);
+int host_topbar_clock_format(int hh, int mm, char out[8]);
+int host_topbar_clock_remaining_ms(int sec, long nsec);
+int host_topbar_clock_resolve(const Host *h, char out[8], char source[8],
+                              int *env_state);
+int host_topbar_clock_enabled(const Host *h);
+int host_topbar_clock_geom(const Host *h, double *x0, double *y0,
+                           double *w, double *h_out);
+void host_topbar_clock_sync(Host *h, int from_loop);
+int host_topbar_clock_wake_ms(void);
 int host_attention_control_geom(const Host *h, double *x0, double *y0,
                                 double *w, double *h_out);
 int host_attention_control_at(const Host *h, double lx, double ly);

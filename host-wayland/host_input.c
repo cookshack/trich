@@ -3186,6 +3186,21 @@ void draw_status(Host *h, ShmBuffer *b) {
                "  [describe_key: %s]", dbuf);
   }
   text_x1 = b->w - h->margin_px;
+  if (h->host_topbar_clock_shown) {
+    double cxl, cyl, cwl, chl;
+
+    if (host_topbar_clock_geom(h, &cxl, &cyl, &cwl, &chl)) {
+      int cs = h->scale > 0 ? h->scale : 1;
+      int gap_px = (int)ceil((double)WINDOW_CTRL_GAP_LOGICAL *
+                             host_font_zoom_scale(h) * (double)cs);
+      int limit = (int)floor(cxl * (double)cs) - gap_px;
+
+      if (limit < h->margin_px)
+        limit = h->margin_px;
+      if (limit < text_x1)
+        text_x1 = limit;
+    }
+  }
   if (echo_hot) {
     int scale = h->scale > 0 ? h->scale : 1;
     int cols = display_width_segment(status, strlen(status), NULL);

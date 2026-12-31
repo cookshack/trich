@@ -3244,6 +3244,248 @@ static void test_calendar_helpers(void) {
   CHECK(ink > 8, "zoom close control draws scaled ink");
 }
 
+static void test_topbar_clock(void) {
+  Host h;
+  ShmBuffer wb;
+  HostPalette *pal;
+  unsigned char px[800 * 40 * 4];
+  char out[8];
+  char src[8];
+  int state = -1;
+  int forced;
+  double gx0 = 0.0, gy0 = 0.0, gw = 0.0, gh = 0.0;
+  int ms;
+
+  CHECK_INT(host_topbar_clock_parse("09:05", out), 1,
+            "clock parse 09:05");
+  CHECK_STR(out, "09:05", "clock parse normalizes 09:05");
+  CHECK_INT(host_topbar_clock_parse("23:59", out), 1, "clock parse 23:59");
+  CHECK_INT(host_topbar_clock_parse("00:00", out), 1, "clock parse 00:00");
+  CHECK_INT(host_topbar_clock_parse("24:00", out), 0,
+            "clock parse rejects hour 24");
+  CHECK_INT(host_topbar_clock_parse("12:60", out), 0,
+            "clock parse rejects minute 60");
+  CHECK_INT(host_topbar_clock_parse("9:05", out), 0,
+            "clock parse rejects one-digit hour");
+  CHECK_INT(host_topbar_clock_parse("09:5x", out), 0,
+            "clock parse rejects non-digit");
+  CHECK_INT(host_topbar_clock_parse("09-05", out), 0,
+            "clock parse rejects wrong separator");
+  CHECK_INT(host_topbar_clock_parse("09:05x", out), 0,
+            "clock parse rejects trailing char");
+  CHECK_INT(host_topbar_clock_parse("", out), 0, "clock parse rejects empty");
+  CHECK_INT(host_topbar_clock_parse(NULL, out), 0,
+            "clock parse rejects NULL");
+  CHECK_INT(host_topbar_clock_format(9, 5, out), 1, "clock format 9:5");
+  CHECK_STR(out, "09:05", "clock format pads 09:05");
+  CHECK_INT(host_topbar_clock_format(23, 59, out), 1,
+            "clock format 23:59");
+  CHECK_STR(out, "23:59", "clock format 23:59 text");
+  CHECK_INT(host_topbar_clock_format(24, 0, out), 0,
+            "clock format rejects hour 24");
+  CHECK_INT(host_topbar_clock_format(0, 60, out), 0,
+            "clock format rejects minute 60");
+  CHECK_INT(host_topbar_clock_format(-1, 0, out), 0,
+            "clock format rejects negative hour");
+
+  CHECK_INT(host_topbar_clock_remaining_ms(0, 0), 60000,
+            "clock remaining at minute start");
+  CHECK_INT(host_topbar_clock_remaining_ms(59, 0), 1000,
+            "clock remaining at second 59");
+  CHECK_INT(host_topbar_clock_remaining_ms(59, 500000000L), 500,
+            "clock remaining half second before boundary");
+  CHECK_INT(host_topbar_clock_remaining_ms(59, 999999999L), 1,
+            "clock remaining clamps to 1 ms");
+  CHECK_INT(host_topbar_clock_remaining_ms(30, 0), 30000,
+            "clock remaining at half minute");
+  CHECK_INT(host_topbar_clock_remaining_ms(75, 0), 1000,
+            "clock remaining clamps second range");
+  CHECK_INT(host_topbar_clock_remaining_ms(-5, 0), 60000,
+            "clock remaining clamps negative second");
+  ms = host_topbar_clock_wake_ms();
+  CHECK(ms >= 1 && ms <= 60000, "clock wake delay bounded");
+
+  unsetenv("TRICH_TOPBAR_TIME");
+  forced = host_topbar_clock_resolve(&h, out, src, &state);
+  CHECK_INT(forced, 0, "clock resolve local not forced");
+  CHECK_STR(src, "local", "clock resolve local source");
+  CHECK_INT(state, 0, "clock resolve local env state");
+  CHECK_INT(host_topbar_clock_parse(out, NULL), 1,
+            "clock resolve local text format");
+  setenv("TRICH_TOPBAR_TIME", "09:05", 1);
+  forced = host_topbar_clock_resolve(&h, out, src, &state);
+  CHECK_INT(forced, 1, "clock resolve env forced");
+  CHECK_STR(out, "09:05", "clock resolve env text");
+  CHECK_STR(src, "env", "clock resolve env source");
+  CHECK_INT(state, 1, "clock resolve env valid state");
+  setenv("TRICH_TOPBAR_TIME", "25:99", 1);
+  forced = host_topbar_clock_resolve(&h, out, src, &state);
+  CHECK_INT(forced, 0, "clock resolve invalid env falls back local");
+  CHECK_STR(src, "local", "clock resolve invalid env source local");
+  CHECK_INT(state, 2, "clock resolve invalid env state");
+  CHECK_INT(host_topbar_clock_parse(out, NULL), 1,
+            "clock resolve invalid env output is valid clock");
+  unsetenv("TRICH_TOPBAR_TIME");
+
+  memset(&h, 0, sizeof(h));
+  h.width = 800;
+  h.height = 400;
+  h.scale = 1;
+  CHECK_INT(host_topbar_clock_enabled(&h), 0,
+            "clock disabled in non-running fixture");
+  CHECK_INT(host_topbar_clock_geom(&h, &gx0, &gy0, &gw, &gh), 1,
+            "clock geometry solid at 800x400");
+  CHECK(fabs(gx0 - 571.0) < 0.01, "clock default x");
+  CHECK(fabs(gy0 - 3.0) < 0.01, "clock default y");
+  CHECK(fabs(gw - 48.0) < 0.01, "clock default 5-cell width");
+  CHECK(fabs(gh - 18.0) < 0.01, "clock default height");
+  h.running = 1;
+  CHECK_INT(host_topbar_clock_enabled(&h), 1, "clock enabled running");
+  h.cell_w = 10.0;
+  CHECK_INT(host_topbar_clock_geom(&h, &gx0, &gy0, &gw, &gh), 1,
+            "clock geometry uses cell_w");
+  CHECK(fabs(gx0 - 569.0) < 0.01, "clock cell_w x");
+  CHECK(fabs(gw - 50.0) < 0.01, "clock cell_w width");
+  h.cell_w = 20.0;
+  h.scale = 2;
+  CHECK_INT(host_topbar_clock_geom(&h, &gx0, &gy0, &gw, &gh), 1,
+            "clock geometry scale2");
+  CHECK(fabs(gx0 - 569.0) < 0.01, "clock scale2 logical x");
+  CHECK(fabs(gw - 50.0) < 0.01, "clock scale2 logical width");
+  h.cell_w = 0.0;
+  h.scale = 1;
+  h.line_h = 36;
+  CHECK_INT(host_topbar_clock_geom(&h, &gx0, &gy0, &gw, &gh), 1,
+            "clock geometry zoomed");
+  CHECK(fabs(gx0 - 456.5) < 0.01, "clock zoomed x");
+  CHECK(fabs(gy0 - 4.5) < 0.01, "clock zoomed y");
+  CHECK(fabs(gw - 72.0) < 0.01, "clock zoomed width");
+  CHECK(fabs(gh - 27.0) < 0.01, "clock zoomed height");
+  h.line_h = 0;
+  h.width = 235;
+  CHECK_INT(host_topbar_clock_geom(&h, &gx0, &gy0, &gw, &gh), 1,
+            "clock visible at min margin width");
+  CHECK(fabs(gx0 - 6.0) < 0.01, "clock min margin x");
+  h.width = 234;
+  CHECK_INT(host_topbar_clock_geom(&h, &gx0, &gy0, &gw, &gh), 0,
+            "clock hidden just below min margin");
+  h.width = 200;
+  CHECK_INT(host_options_control_geom(&h, &gx0, &gy0, &gw, &gh), 1,
+            "controls visible at 200 while clock hidden");
+  CHECK_INT(host_topbar_clock_geom(&h, &gx0, &gy0, &gw, &gh), 0,
+            "clock hidden while controls visible");
+  h.width = 120;
+  CHECK_INT(host_topbar_clock_geom(&h, &gx0, &gy0, &gw, &gh), 0,
+            "clock hidden narrow");
+  h.width = 800;
+  h.height = 10;
+  CHECK_INT(host_topbar_clock_geom(&h, &gx0, &gy0, &gw, &gh), 0,
+            "clock hidden short window");
+
+  memset(&h, 0, sizeof(h));
+  h.width = 800;
+  h.height = 40;
+  h.scale = 1;
+  h.palette_id = 0;
+  h.running = 1;
+  unsetenv("TRICH_TOPBAR_TIME");
+  host_topbar_clock_sync(&h, 0);
+  CHECK_INT(h.host_topbar_clock_shown, 1, "clock sync shown local live");
+  CHECK_STR(h.host_topbar_clock_source, "local",
+            "clock sync source local live");
+  CHECK_INT(host_topbar_clock_parse(h.host_topbar_clock_text, NULL), 1,
+            "clock sync local text is valid HH:MM");
+  setenv("TRICH_TOPBAR_TIME", "09:05", 1);
+  host_topbar_clock_sync(&h, 0);
+  CHECK_INT(h.host_topbar_clock_shown, 1, "clock sync shown env");
+  CHECK_STR(h.host_topbar_clock_text, "09:05", "clock sync text env");
+  CHECK_STR(h.host_topbar_clock_source, "env", "clock sync source env");
+  CHECK_INT(h.redraw_needed, 0, "clock draw sync does not request redraw");
+  setenv("TRICH_TOPBAR_TIME", "10:06", 1);
+  host_topbar_clock_sync(&h, 1);
+  CHECK_STR(h.host_topbar_clock_text, "10:06", "clock sync minute change");
+  CHECK_INT(h.redraw_needed, 1, "clock loop sync requests redraw");
+  h.redraw_needed = 0;
+  host_topbar_clock_sync(&h, 1);
+  CHECK_INT(h.redraw_needed, 0, "clock unchanged sync no redraw");
+  unsetenv("TRICH_TOPBAR_TIME");
+  h.opt.script_path = "unit-script";
+  host_topbar_clock_sync(&h, 0);
+  CHECK_INT(h.host_topbar_clock_shown, 0,
+            "clock hidden in deterministic script mode");
+  CHECK_STR(h.host_topbar_clock_text, "", "clock hidden text cleared");
+  h.opt.script_path = NULL;
+  CHECK_INT(host_topbar_clock_enabled(&h), 1,
+            "clock enabled live once script cleared");
+  setenv("TRICH_TOPBAR_TIME", "09:05", 1);
+  h.running = 0;
+  CHECK_INT(host_topbar_clock_enabled(&h), 1,
+            "clock env override forces enabled non-running fixture");
+  h.running = 1;
+  h.opt.ppm_path = "unit.ppm";
+  CHECK_INT(host_topbar_clock_enabled(&h), 1,
+            "clock env override forces deterministic capture");
+  unsetenv("TRICH_TOPBAR_TIME");
+  CHECK_INT(host_topbar_clock_enabled(&h), 0,
+            "clock disabled in deterministic ppm capture");
+  h.opt.ppm_path = NULL;
+  h.opt.scenario_path = "unit.scn";
+  CHECK_INT(host_topbar_clock_enabled(&h), 0,
+            "clock disabled in scenario mode");
+  h.opt.scenario_path = NULL;
+  h.opt.exit_after_ready = 1;
+  CHECK_INT(host_topbar_clock_enabled(&h), 0,
+            "clock disabled exit-after-ready");
+  h.opt.exit_after_ready = 0;
+  h.opt.ppm_final = 1;
+  CHECK_INT(host_topbar_clock_enabled(&h), 0,
+            "clock disabled ppm-final");
+  h.opt.ppm_final = 0;
+  h.opt.verify_frame_parity = 1;
+  CHECK_INT(host_topbar_clock_enabled(&h), 0,
+            "clock disabled frame parity");
+  h.opt.verify_frame_parity = 0;
+  h.opt.exit_after_ms = 10;
+  CHECK_INT(host_topbar_clock_enabled(&h), 0,
+            "clock disabled exit-after-ms");
+  h.opt.exit_after_ms = 0;
+  CHECK_INT(host_topbar_clock_enabled(&h), 1,
+            "clock enabled live after deterministic flags cleared");
+
+  memset(&h, 0, sizeof(h));
+  h.width = 800;
+  h.height = 40;
+  h.scale = 1;
+  h.palette_id = 0;
+  h.running = 1;
+  setenv("TRICH_TOPBAR_TIME", "09:05", 1);
+  memset(&wb, 0, sizeof(wb));
+  memset(px, 0, sizeof(px));
+  wb.data = px;
+  wb.w = 800;
+  wb.h = 40;
+  wb.stride = 800 * 4;
+  pal = host_palette(&h);
+  draw_window_controls(&h, &wb);
+  CHECK(px_is_color(&wb, 580, 10, pal->status_bg),
+        "clock draws status_bg slot fill");
+  CHECK(!px_is_color(&wb, 560, 10, pal->status_bg),
+        "clock does not paint left of its slot");
+  unsetenv("TRICH_TOPBAR_TIME");
+  memset(&h, 0, sizeof(h));
+  h.width = 800;
+  h.height = 40;
+  h.scale = 1;
+  h.palette_id = 0;
+  h.running = 1;
+  h.opt.script_path = "unit-script";
+  memset(px, 0, sizeof(px));
+  pal = host_palette(&h);
+  draw_window_controls(&h, &wb);
+  CHECK(!px_is_color(&wb, 580, 10, pal->status_bg),
+        "clock slot not painted in deterministic capture");
+}
+
 static void test_build_generation_indicator(void) {
   Host h;
   ShmBuffer wb;
@@ -4687,6 +4929,7 @@ int main(void) {
   test_startup_presentation_state();
   test_utility_ascii_helpers();
   test_calendar_helpers();
+  test_topbar_clock();
   test_build_generation_indicator();
   test_cuts_helpers();
   test_spell_helpers();

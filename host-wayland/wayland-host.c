@@ -5685,6 +5685,7 @@ static int event_loop(Host *h) {
 
     now = now_ms();
     host_build_generation_tick(h, now);
+    host_topbar_clock_sync(h, 1);
     if (h->repeat_key && h->repeat_rate > 0) {
       double rem = h->repeat_next_ms - now;
 
@@ -5747,6 +5748,13 @@ static int event_loop(Host *h) {
     if (h->build_generation &&
         (timeout < 0 || timeout > HOST_BUILD_GENERATION_POLL_MS))
       timeout = HOST_BUILD_GENERATION_POLL_MS;
+    if (host_topbar_clock_enabled(h) &&
+        host_topbar_clock_geom(h, NULL, NULL, NULL, NULL)) {
+      int ms = host_topbar_clock_wake_ms();
+
+      if (timeout < 0 || ms < timeout)
+        timeout = ms;
+    }
     {
       int lat_timeout;
       int bench_ran = host_latency_bench_tick(h, now_ms());
@@ -5784,6 +5792,7 @@ static int event_loop(Host *h) {
     if (h->repeat_key && h->repeat_rate > 0 &&
         now_ms() >= h->repeat_next_ms)
       host_repeat_tick(h, 1, "loop");
+    host_topbar_clock_sync(h, 1);
     now = now_ms();
     if (h->host_echo_kind == HOST_ECHO_YELL &&
         h->host_echo_hot_until_ms > 0.0 &&

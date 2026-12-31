@@ -20744,6 +20744,9 @@ uint64_t host_view_visual_hash(const Host *h) {
   host_assist_prepare((Host *)h);
   host_build_status((Host *)h, status, sizeof(status));
   ph = host_visual_hash_str(ph, status);
+  ph = host_visual_hash_i64(ph, h->host_topbar_clock_shown);
+  if (h->host_topbar_clock_shown)
+    ph = host_visual_hash_str(ph, h->host_topbar_clock_text);
   memset(&ist, 0, sizeof(ist));
   if (host_search_bar_state(h, &ist)) {
     ph = host_visual_hash_i64(ph, 1);
@@ -21679,6 +21682,19 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
       sh = host_visual_hash_i64(
           sh, h->pointer_in &&
               host_generation_control_at(h, h->pointer_x, h->pointer_y));
+    }
+    sh = host_visual_hash_i64(sh, h->host_topbar_clock_shown);
+    if (h->host_topbar_clock_shown) {
+      double gx0 = 0.0, gy0 = 0.0, gw = 0.0, gh = 0.0;
+
+      sh = host_visual_hash_str(sh, h->host_topbar_clock_text);
+      sh = host_visual_hash_str(sh, h->host_topbar_clock_source);
+      if (host_topbar_clock_geom(h, &gx0, &gy0, &gw, &gh)) {
+        sh = host_visual_hash_i64(sh, (long long)llround(gx0 * 100.0));
+        sh = host_visual_hash_i64(sh, (long long)llround(gy0 * 100.0));
+        sh = host_visual_hash_i64(sh, (long long)llround(gw * 100.0));
+        sh = host_visual_hash_i64(sh, (long long)llround(gh * 100.0));
+      }
     }
     if (n > 0)
       out[0] = sh;
@@ -22825,6 +22841,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
   h->window_missing_rows = 0;
   h->window_render_payload = 0;
   host_assist_prepare(h);
+  host_topbar_clock_sync(h, 0);
   if (!cb->data || cb->w != b->w || cb->h != b->h || row_h < 1 ||
       !h->ink_rows || h->ink_rows_n < cb->h) {
     /* Defensive fallback: full render straight into the shm buffer. */
