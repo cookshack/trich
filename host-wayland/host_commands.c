@@ -9465,6 +9465,58 @@ static HostCmdResult host_pane_next_or_split_action(Host *h,
 }
 
 
+static HostCmdResult host_easy_split_action(Host *h, const char *source) {
+  const ServiceView *v;
+  int panes_before = 0;
+  int panes_after = 0;
+  int ok;
+  int response_ok;
+  const char *branch;
+  const char *src = source ? source : "command";
+  const char *mode = host_command_mode_name(h);
+
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  if (!h->svc) {
+    if (!h->core)
+      return HOST_CMD_CONTEXT;
+    printf("info host_easy_split command=\"easy split\" branch=noop "
+           "reason=core_no_panes panes=0 ok=0 response_ok=1 context=core "
+           "mode=%s source=%s\n", mode, src);
+    fflush(stdout);
+    return HOST_CMD_NOOP;
+  }
+  v = service_client_view(h->svc);
+  panes_before = v ? v->n_panes : 0;
+  if (panes_before < 2) {
+    branch = "split";
+    ok = host_send_window_request(
+        h, "pane", "\"action\":\"split\",\"orientation\":\"horizontal\"");
+  }
+  else {
+    branch = "max";
+    (void)host_assist_close_for_pane_max(h, src);
+    ok = host_send_window_request(h, "pane", "\"action\":\"max\"");
+  }
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  v = service_client_view(h->svc);
+  panes_after = v ? v->n_panes : 0;
+  printf("info host_easy_split command=\"easy split\" branch=%s "
+         "panes_before=%d panes=%d ok=%d response_ok=%d result=%s "
+         "context=service mode=%s source=%s\n", branch, panes_before,
+         panes_after, ok && response_ok, response_ok,
+         ok && response_ok ? "ok" : "failed", mode, src);
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return ok && response_ok ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_easy_split(Host *h, const char *arg) {
+  (void)arg;
+  return host_easy_split_action(h, host_action_source(h, "command"));
+}
+
+
 static HostCmdResult host_cmd_pane_next_or_split(Host *h, const char *arg) {
   (void)arg;
   return host_pane_next_or_split_action(h, host_action_source(h, "command"));
@@ -18676,6 +18728,8 @@ static const HostCommand host_commands[] = {
     host_cmd_docker, NULL, HOST_SURF_ALL },
   { "docker details", "Show Docker container details", "", HOST_CTX_SERVICE,
     host_cmd_docker_details, NULL, HOST_SURF_DOCKER },
+  { "easy split", "Split the pane, or maximize it when already split", "",
+    HOST_CTX_SERVICE, host_cmd_easy_split, NULL, HOST_SURF_ALL },
   { "enable ruler", "Toggle the vertical editor ruler guide in editable buffers",
     "", HOST_CTX_BOTH, host_cmd_enable_ruler, NULL, HOST_SURF_ALL },
   { "highlight occurrences",

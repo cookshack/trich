@@ -1835,6 +1835,60 @@ void host_draw_options_icon(ShmBuffer *b, int x, int y, int w, int h,
   }
 }
 
+/* Bred img/split.svg titlebar icon: rounded square outline with a horizontal
+ * mid divider (top/bottom panes), drawn in the active palette text token. */
+void host_draw_split_icon(ShmBuffer *b, int x, int y, int w, int h,
+                          double scale, HostColor color, int clip_x0,
+                          int clip_y0, int clip_x1, int clip_y1) {
+  int size = w < h ? w : h;
+  int ix = x + (w - size) / 2;
+  int iy = y + (h - size) / 2;
+  int left;
+  int right;
+  int top;
+  int bottom;
+  int t;
+  int r;
+  int mid;
+  int my;
+
+  (void)scale;
+  if (!b || w <= 2 || h <= 2)
+    return;
+  left = ix + (size * 11) / 100;
+  right = ix + (size * 89) / 100;
+  top = iy + (size * 11) / 100;
+  bottom = iy + (size * 89) / 100;
+  t = (int)llround((double)size * 0.078);
+  if (t < 1)
+    t = 1;
+  if (t > size / 6)
+    t = size / 6;
+  if (t < 1)
+    t = 1;
+  if (right - left < 2 * t + 2 || bottom - top < 2 * t + 2)
+    return;
+  r = size / 14;
+  if (r < 1)
+    r = 1;
+  if (r > (right - left) / 4)
+    r = (right - left) / 4;
+  /* Outline with slightly cut (rounded) corners. */
+  host_icon_fill(b, left + r, top, right - r, top + t, color, clip_x0,
+                 clip_y0, clip_x1, clip_y1);
+  host_icon_fill(b, left + r, bottom - t, right - r, bottom, color, clip_x0,
+                 clip_y0, clip_x1, clip_y1);
+  host_icon_fill(b, left, top + r, left + t, bottom - r, color, clip_x0,
+                 clip_y0, clip_x1, clip_y1);
+  host_icon_fill(b, right - t, top + r, right, bottom - r, color, clip_x0,
+                 clip_y0, clip_x1, clip_y1);
+  /* Horizontal mid divider spans the full inner box. */
+  mid = (top + bottom) / 2;
+  my = mid - t / 2;
+  host_icon_fill(b, left, my, right, my + t, color, clip_x0, clip_y0,
+                 clip_x1, clip_y1);
+}
+
 /* Attention titlebar icon: a plain centered dot, drawn in the attention/yell
  * (`SYN_ERROR`) colour while service attention is pending. */
 void host_draw_attention_icon(ShmBuffer *b, int x, int y, int w, int h,

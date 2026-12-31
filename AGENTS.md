@@ -23,11 +23,11 @@ For agents working in the Trich repository.
 - **Top-bar Attention indicator must always be leftmost.** The Code Overview
   attention indicator must stay the leftmost top-bar element. New top-bar
   chrome goes to its right: when the clock is shown the order is Attention ->
-  Clock -> Options -> Calendar -> Assist -> window controls, and when the clock
-  is hidden Attention sits immediately left of Options. Never add a control,
-  icon, clock, or status slot to the left of Attention. Owner has flagged this
-  repeatedly; see `DECISIONS.md` "Top-bar attention indicator must always be
-  leftmost".
+  Clock -> Options -> Split -> Calendar -> Assist -> window controls, and when
+  the clock is hidden Attention sits immediately left of Options. Never add a
+  control, icon, clock, or status slot to the left of Attention. Owner has
+  flagged this repeatedly; see `DECISIONS.md` "Top-bar attention indicator
+  must always be leftmost".
 - **Owner direction (2026-12-24, `A-g` key namespace):** the owner uses `A-g`
   extensively in their own init; do not add new default `A-g` bindings. Existing
   core `A-g d`/`A-g e`/`A-g h`/`A-g l` stay; new commands should be unbound by

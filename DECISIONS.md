@@ -3,6 +3,36 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Native top-bar Split icon (2026-12-31)
+
+- Owner request: missing Bred's split pane icon. Bred's top-bar mini-panel has
+  `img/split.svg` (rounded square outline with a horizontal mid divider,
+  tooltip `Split`) running the `easy split` command: fewer than two panes ->
+  split horizontally; already split -> maximize the active pane (close the
+  others).
+- Added host-only `easy split` command (`host_easy_split` log, branch
+  `split|max`, unbound by default so A-x can run it) and a top-bar Split
+  control drawn with the Bred glyph via `host_draw_split_icon`. Clicking it
+  runs `easy split` and logs `split_control action=easy-split branch=...`;
+  hover shows palette `background` fill, pointer cursor and `split` command
+  tooltip; `click-control split` drives it from scripts; clicks are consumed
+  and never fall through to topbar execute or middle-click paste. No
+  service/protocol/restore changes.
+- Placement: new top-bar chrome goes right of Attention. Split sits immediately
+  right of Options and left of Calendar so the existing order/adjacency is
+  preserved: Attention (leftmost) -> Clock -> Options -> Split -> Calendar ->
+  Assist -> Restart -> window controls. At 800x400 default: Attention x=520.80
+  (clock shown) or x=572.00 (clock hidden), Clock x=545.80, Options x=597,
+  Split x=622, Calendar x=647, Assist x=672, Restart x=697.
+- Coverage: new `host-wayland/tests/283-topbar-split.sh` (glyph horizontal
+  divider ink, hover background/tooltip/cursor, pointer + `click-control`,
+  single pane -> split, already split -> max, zoomed geometry, no
+  execute/paste fallthrough, safe logs), `host_unit_tests.c` split geometry/
+  hit/zoom/ink/hover checks; updated geometry/order assertions in `062`/`277`/
+  `279`/`223`/`116` and command-overlay count in `073`; `283`/`277`/`279`/
+  `062`/`223`/`116`/`073`/`074`/`081`/`095`/`099`/`102`/`188`/`218`/`259`/
+  `270` PASS.
+
 ## Options lists every schema-known option (2026-12-31)
 
 - Owner request: see every available option in the Options overlay. Static
@@ -30,17 +60,18 @@ changes need an entry here before implementation lands.
   leftmost top-bar element; this keeps regressing whenever new top-bar chrome
   (Options gear, clock) is added. Recorded as a standing rule in `AGENTS.md`.
 - Invariant: when pending attention is visible with the clock shown, the
-  top-bar order is Attention → Clock → Options → Calendar → Assist → window
-  controls. `host_attention_control_geom` anchors Attention immediately left of
-  the clock slot (x=545.80 at 800x400 default, clock at x=570.80..619.00,
-  Options unchanged at x=622); when the clock is hidden (deterministic
-  captures/narrow windows) Attention falls back to immediately left of Options
-  (x=597), so existing deterministic geometry stays unchanged. New top-bar
-  additions go right of Attention, never left of it.
+  top-bar order is Attention → Clock → Options → Split → Calendar → Assist →
+  window controls. `host_attention_control_geom` anchors Attention immediately
+  left of the clock slot (x=520.80 at 800x400 default, clock at
+  x=545.80..594.00, Options x=597, Split x=622); when the clock is hidden
+  (deterministic captures/narrow windows) Attention falls back to immediately
+  left of Options (x=572). New top-bar additions go right of Attention, never
+  left of it.
 - Coverage: `279-topbar-clock.sh` service attention run asserts
-  `attention_control x=545.80` and clock `x=570.80` (Attention leftmost, clock
-  geometry does not shift when Attention appears); `host_unit_tests.c` clock
-  geometry/sync checks; `062`/`223`/`277`/`102` deterministic geometry PASS.
+  `attention_control x=520.80` and clock `x=545.80` (Attention leftmost, clock
+  geometry does not shift when Attention appears); `283-topbar-split.sh` clock
+  hidden/default order; `host_unit_tests.c` clock geometry/sync checks;
+  `062`/`223`/`277`/`102` deterministic geometry PASS.
 
 ## Top-bar local-time clock (2026-12-31)
 

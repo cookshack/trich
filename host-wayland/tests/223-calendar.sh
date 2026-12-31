@@ -208,9 +208,9 @@ S="$D/scripts"
 mkdir -p "$S"
 cat >"$S/svc.txt" <<'SCRIPT'
 open-file a.txt 1 1
-pointer-enter 600 12
+pointer-enter 300 12
 pointer-move 658 12
-pointer-move 600 12
+pointer-move 300 12
 pointer-move 658 12
 click-at 658 12
 calendar status

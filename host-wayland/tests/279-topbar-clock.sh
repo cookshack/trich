@@ -18,7 +18,7 @@ not_re() { if grep -Eq -- "$2" "$1"; then fail "$3 (unexpected: $2)"; fi; }
 not_fixed() { if grep -qF -- "$2" "$1"; then fail "$3 (unexpected: $2)"; fi; }
 
 cat >"$S/main.txt" <<'SCRIPT'
-click-at 595 12
+click-at 570 12
 key Escape
 key C-=
 key C-=
@@ -68,9 +68,9 @@ run_host() {
 # A: dark, fixed 09:05, click-through + zoom out/back.
 run_host a "09:05" "$S/main.txt" 800 400 dark
 A="$D/a/host.out"
-has_re "$A" '^info host_topbar_clock shown=1 text="09:05" source=env env=valid x=570\.[0-9]+ y=3\.00 w=48\.[0-9]+ h=18\.00$' \
+has_re "$A" '^info host_topbar_clock shown=1 text="09:05" source=env env=valid x=545\.[0-9]+ y=3\.00 w=48\.[0-9]+ h=18\.00$' \
   "fixed clock default geometry log"
-has_re "$A" '^info topbar_click action=execute source=pointer x=595 y=12$' \
+has_re "$A" '^info topbar_click action=execute source=pointer x=570 y=12$' \
   "clock area falls through to topbar click-to-execute"
 has_re "$A" '^info execute_overlay active=1 kind=execute ' \
   "clock area click opens execute overlay"
@@ -159,9 +159,9 @@ if grep -q 'response_ok=0' "$E_DIR/host.out"; then
   exit 1
 fi
 E_OUT="$E_DIR/host.out"
-has_re "$E_OUT" '^info host_topbar_clock shown=1 text="09:05" source=env env=valid x=570\.80 y=3\.00 w=48\.20 h=18\.00$' \
+has_re "$E_OUT" '^info host_topbar_clock shown=1 text="09:05" source=env env=valid x=545\.80 y=3\.00 w=48\.20 h=18\.00$' \
   "attention run clock geometry unchanged left of Options"
-has_re "$E_OUT" '^info attention_control action=open source=pointer ok=1 count=5 x=545\.80 y=3\.00 w=22\.00 h=18\.00$' \
+has_re "$E_OUT" '^info attention_control action=open source=pointer ok=1 count=5 x=520\.80 y=3\.00 w=22\.00 h=18\.00$' \
   "attention indicator stays leftmost left of clock"
 not_re "$E_OUT" '^info host_topbar_clock shown=0' \
   "attention run clock remains shown"

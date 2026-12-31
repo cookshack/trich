@@ -798,13 +798,18 @@ const alignedShown = inkTopRow(shown, alignedAssist * scale,
 if (alignedShown < alignedHidden + 10)
   throw new Error('assist icon ink missing at main pane edge: ' +
                   [ alignedHidden, alignedShown ].join(','))
-const restartHidden = inkTopRow(hidden, alignedRestart * scale,
-                                (alignedRestart + slot) * scale)
+const restartHidden = inkTopRow(hidden, defaultRestart * scale,
+                                (defaultRestart + slot) * scale)
+const restartShownDefault = inkTopRow(shown, defaultRestart * scale,
+                                      (defaultRestart + slot) * scale)
 const restartShown = inkTopRow(shown, alignedRestart * scale,
                                (alignedRestart + slot) * scale)
-if (restartShown < restartHidden + 10)
+if (restartHidden < restartShownDefault + 10)
+  throw new Error('restart icon did not move off default edge: ' +
+                  [ restartHidden, restartShownDefault ].join(','))
+if (restartShown < restartShownDefault + 10)
   throw new Error('restart icon not aligned to main pane edge: ' +
-                  [ restartHidden, restartShown ].join(','))
+                  [ restartShownDefault, restartShown ].join(','))
 console.log('  assist titlebar icon/spacer alignment PPM PASS')
 NODE
 

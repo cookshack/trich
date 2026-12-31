@@ -18,11 +18,11 @@ has_re() { grep -Eq -- "$2" "$1" || fail "$3 (missing: $2)"; }
 not_re() { if grep -Eq -- "$2" "$1"; then fail "$3 (unexpected: $2)"; fi; }
 
 cat >"$S/main.txt" <<'SCRIPT'
-pointer-enter 633 12
-pointer-move 633 12
+pointer-enter 608 12
+pointer-move 608 12
 pointer-move 10 10
-pointer-move 633 12
-click-at 633 12
+pointer-move 608 12
+click-at 608 12
 options status
 key Escape
 options status
@@ -67,12 +67,12 @@ M="$D/host.out"
 has_re "$M" '^info host_cursor kind=pointer ' "options gear hover cursor pointer"
 has_re "$M" '^info host_cursor kind=default ' "options gear hover-off default cursor"
 has_re "$M" '^info host_tooltip visible=1 kind=command text="options" ' "options gear hover tooltip"
-has_re "$M" '^info options_control action=open source=pointer ok=1 x=622\.00 y=3\.00 w=22\.00 h=18\.00$' "options gear default click geometry"
+has_re "$M" '^info options_control action=open source=pointer ok=1 x=597\.00 y=3\.00 w=22\.00 h=18\.00$' "options gear default click geometry"
 has_re "$M" '^info host_command kind=execute command="options" source=pointer context=core ok=1 result=ok' "options gear click command"
 has_re "$M" '^info options_open ok=1 active=1 .* source=command$' "options overlay opens from gear click"
 has_re "$M" '^info options_status active=1 .* source=script$' "options overlay active after gear click"
 has_re "$M" '^info options_status active=0 .* source=script$' "options overlay closes on Escape"
-has_re "$M" '^info options_control action=open source=pointer ok=1 x=599\.7[0-9] y=3\.3[0-9] w=24\.75 h=20\.25$' "options gear zoomed click geometry"
+has_re "$M" '^info options_control action=open source=pointer ok=1 x=571\.6[0-9] y=3\.3[0-9] w=24\.75 h=20\.25$' "options gear zoomed click geometry"
 not_re "$M" '^info options_control .* ok=0 ' "options gear hit tests all ok"
 not_re "$M" '^info execute_overlay active=1' "options gear click does not open execute overlay"
 not_re "$M" '^info paste_result .* source=pointer' "options gear click does not paste"
@@ -111,7 +111,7 @@ function stepPPM(step) {
   return l.replace(/^.* path=/, '')
 }
 const final = readPPM(path.join(dir, 'final.ppm'))
-const ink = countColor(final, [0x93, 0xa1, 0xa1], 622, 3, 644, 21)
+const ink = countColor(final, [0x93, 0xa1, 0xa1], 597, 3, 619, 21)
 if (ink < 8) {
   console.error('test: 277 top-bar options gear ink missing: ' + ink)
   process.exit(1)
@@ -122,19 +122,19 @@ if (Fs.readFileSync(stepPPM(2)).equals(Fs.readFileSync(stepPPM(3)))) {
   console.error('test: 277 options gear hover PPM unchanged')
   process.exit(1)
 }
-if (!eq(px(hover, 623, 4), [0x00, 0x2b, 0x36])) {
+if (!eq(px(hover, 598, 4), [0x00, 0x2b, 0x36])) {
   console.error('test: 277 options gear hover background missing: ' +
-    px(hover, 623, 4))
+    px(hover, 598, 4))
   process.exit(1)
 }
-if (!eq(px(off, 623, 4), [0x15, 0x41, 0x4b])) {
+if (!eq(px(off, 598, 4), [0x15, 0x41, 0x4b])) {
   console.error('test: 277 options gear non-hover background wrong: ' +
-    px(off, 623, 4))
+    px(off, 598, 4))
   process.exit(1)
 }
-// Zoomed step 14 (click-control after two C-=): gear slot moved to x=599.75.
+// Zoomed step 14 (click-control after two C-=): gear slot moved to x=571.63.
 const zoom = readPPM(stepPPM(14))
-const zoomInk = countColor(zoom, [0x93, 0xa1, 0xa1], 599, 3, 625, 25)
+const zoomInk = countColor(zoom, [0x93, 0xa1, 0xa1], 571, 3, 597, 25)
 if (zoomInk <= ink) {
   console.error('test: 277 zoomed options gear ink did not grow: ' +
     ink + ' -> ' + zoomInk)

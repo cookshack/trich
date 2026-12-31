@@ -2338,6 +2338,11 @@ static int run_script_command(Host *h, const char *cmd, char *rest) {
       host_options_control_center(h, &h->pointer_x, &h->pointer_y);
       pointer_click(h, 0);
     }
+    else if (strcmp(tok, "split") == 0) {
+      h->pointer_in = 1;
+      host_split_control_center(h, &h->pointer_x, &h->pointer_y);
+      pointer_click(h, 0);
+    }
     else if (strcmp(tok, "attention") == 0) {
       h->pointer_in = 1;
       host_attention_control_center(h, &h->pointer_x, &h->pointer_y);

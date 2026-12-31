@@ -8294,6 +8294,7 @@ static void host_pointer_enter_state(Host *h, uint32_t serial, double lx,
     h->redraw_needed = 1;
   if (host_generation_control_at(h, lx, ly) ||
       host_calendar_control_at(h, lx, ly) ||
+      host_split_control_at(h, lx, ly) ||
       host_options_control_at(h, lx, ly) ||
       host_attention_control_at(h, lx, ly))
     h->redraw_needed = 1;
@@ -8313,6 +8314,7 @@ static void host_pointer_leave_state(Host *h, uint32_t serial) {
   int was_cal = h && h->pointer_in &&
                 (host_generation_control_at(h, h->pointer_x, h->pointer_y) ||
                  host_calendar_control_at(h, h->pointer_x, h->pointer_y) ||
+                 host_split_control_at(h, h->pointer_x, h->pointer_y) ||
                  host_options_control_at(h, h->pointer_x, h->pointer_y) ||
                  host_attention_control_at(h, h->pointer_x, h->pointer_y));
   HostHoverSnapshot old_hover;
@@ -8412,6 +8414,7 @@ static void host_pointer_motion_event(Host *h, uint32_t time, double lx,
   was_cal = h->pointer_in &&
             (host_generation_control_at(h, h->pointer_x, h->pointer_y) ||
              host_calendar_control_at(h, h->pointer_x, h->pointer_y) ||
+             host_split_control_at(h, h->pointer_x, h->pointer_y) ||
              host_options_control_at(h, h->pointer_x, h->pointer_y) ||
              host_attention_control_at(h, h->pointer_x, h->pointer_y));
   h->pointer_x = lx;
@@ -8422,6 +8425,7 @@ static void host_pointer_motion_event(Host *h, uint32_t time, double lx,
            host_attention_dir_pointer_redraw(h, lx, ly);
   is_cal = host_generation_control_at(h, lx, ly) ||
            host_calendar_control_at(h, lx, ly) ||
+           host_split_control_at(h, lx, ly) ||
            host_options_control_at(h, lx, ly) ||
            host_attention_control_at(h, lx, ly);
   if (was_dir || is_dir || was_cal || is_cal)
@@ -8629,6 +8633,7 @@ void host_pointer_middle_press(Host *h, uint32_t serial, uint32_t time,
       host_assist_control_at(h, h->pointer_x, h->pointer_y) ||
       host_generation_control_at(h, h->pointer_x, h->pointer_y) ||
       host_calendar_control_at(h, h->pointer_x, h->pointer_y) ||
+      host_split_control_at(h, h->pointer_x, h->pointer_y) ||
       host_options_control_at(h, h->pointer_x, h->pointer_y) ||
       host_attention_control_at(h, h->pointer_x, h->pointer_y)) {
     host_middle_result_log(h, "noop", "none", "", "", 0, 0, 0, 0, 0, "none",
@@ -9925,6 +9930,10 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
       host_options_control_action(h, "pointer");
       return;
     }
+    if (host_split_control_at(h, h->pointer_x, h->pointer_y)) {
+      host_split_control_action(h, "pointer");
+      return;
+    }
     if (host_calendar_control_at(h, h->pointer_x, h->pointer_y)) {
       host_calendar_control_action(h, "pointer");
       return;
@@ -10690,6 +10699,7 @@ static int host_cursor_desired_kind(Host *h) {
       host_assist_control_at(h, h->pointer_x, h->pointer_y) ||
       host_generation_control_at(h, h->pointer_x, h->pointer_y) ||
       host_calendar_control_at(h, h->pointer_x, h->pointer_y) ||
+      host_split_control_at(h, h->pointer_x, h->pointer_y) ||
       host_options_control_at(h, h->pointer_x, h->pointer_y) ||
       host_attention_control_at(h, h->pointer_x, h->pointer_y))
     return HOST_CURSOR_KIND_POINTER;
@@ -11382,6 +11392,9 @@ int host_hover_command_text(const Host *h, char *text, size_t text_cap,
                             "code overview", NULL);
     if (host_calendar_control_at(h, x, y))
       return host_hover_set(text, text_cap, log_text, log_cap, "calendar",
+                            NULL);
+    if (host_split_control_at(h, x, y))
+      return host_hover_set(text, text_cap, log_text, log_cap, "split",
                             NULL);
     if (host_options_control_at(h, x, y))
       return host_hover_set(text, text_cap, log_text, log_cap, "options",

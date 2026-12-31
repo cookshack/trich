@@ -8784,10 +8784,12 @@ helper/month/date/icon-geometry and zoomed drawing checks.
 ## Native top-bar Options gear icon (2026-12-31)
 
 The native top bar adds an always-visible Options gear control in the titlebar
-toolbar group immediately left of Calendar, with Attention (the Code Overview
-overview indicator) immediately left of the gear so the overview indicator
-stays the leftmost control of the group: window controls, Assist, Calendar,
-Options gear, Attention (left to right). The gear is an inline procedural
+toolbar group immediately left of Split (Split sits left of Calendar), with
+Attention (the Code Overview overview indicator) immediately left of the gear
+(or left of the clock when the clock is shown) so the overview indicator stays
+the leftmost control of the group: window controls, Assist, Calendar, Split,
+Options gear, Clock, Attention (left to right). The gear is an inline
+procedural
 vector cog (eight teeth + hub hole) coloured with the palette `text_primary`
 token on `status_bg`, hover `background` fill and pointer cursor, with the
 same logical hit rectangle/visibility clamp as existing titlebar controls and
@@ -9068,14 +9070,37 @@ search, no-match restore, rendered prompt-border highlight pixels in all three
 views), plus updated `095-buffers-modehelp.sh` for `/`-only filter editing.
 Window-only host state; service protocol/restore unchanged.
 
+## Native top-bar Split icon (2026-12-31)
+
+The native top bar adds Bred's split pane icon control immediately right of
+Options and left of Calendar (order Attention → [Clock] → Options → Split →
+Calendar → Assist → Restart → window controls; Attention remains leftmost and
+still sits immediately left of Options when the clock is hidden). The glyph is
+Bred `img/split.svg` (rounded square outline with a horizontal mid divider)
+drawn procedurally by `host_draw_split_icon` in palette `text_primary` on
+`status_bg`, with hover `background` fill, pointer cursor, `split` command
+tooltip and font-zoom-scaled geometry/strokes. Clicking runs the new unbound
+`easy split` command matching Bred's branch: fewer than two panes sends a
+horizontal `pane split`; already split runs the existing `pane max` path
+(including Assist close). Clicks are consumed (never topbar click-to-execute or
+middle-click paste), the control logs
+`split_control action=easy-split branch=split|max source=... ok=... x= y=
+w= h=`, and `click-control split` drives it from scripts. At 800x400 default:
+Attention x=520.80 (clock shown) or x=572.00 (clock hidden), Clock x=545.80,
+Options x=597, Split x=622, Calendar x=647; hidden on narrow windows with the
+existing control clamp. Host-only, no `logic-go`/protocol/restore changes.
+Focused coverage is `host-wayland/tests/283-topbar-split.sh` plus
+`host_unit_tests.c` split geometry/hit/zoom/ink/hover checks; updated `062`/
+`277`/`279`/`223`/`116` geometry/order assertions and `073` overlay count.
+
 ## Native top-bar local-time clock (2026-12-31)
 
 The native top bar draws a host-only local-time clock as 24-hour `HH:MM` in
 the row-0 status bar, right-aligned with the titlebar control gap immediately
-left of Options (or Calendar when Options is hidden); the Code Overview
-attention indicator always stays leftmost, sitting immediately left of the
-clock when visible (order Attention → Clock → Options → Calendar → Assist →
-window controls) and immediately left of Options when the clock is hidden. It
+left of Options (or Split when Options is hidden); the Code Overview attention
+indicator always stays leftmost, sitting immediately left of the clock when
+visible (order Attention → Clock → Options → Split → Calendar → Assist → window
+controls) and immediately left of Options when the clock is hidden. It
 reserves a fixed 5-cell slot
 (`HOST_TOPBAR_CLOCK_CHARS`, `WINDOW_CTRL_*` top/height, scaled by
 `host_font_zoom_scale`/cell metrics), uses palette `text_primary` on

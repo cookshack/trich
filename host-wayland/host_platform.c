@@ -187,10 +187,85 @@ int host_calendar_control_action(Host *h, const char *source) {
 }
 
 
-/* Options titlebar control: always visible, immediately left of Calendar.
- * Attention (the Code Overview indicator) sits immediately left of Options so
- * it stays the leftmost top-bar indicator. Clicking opens the Options overlay
- * via the existing `options` command. */
+/* Split titlebar control: Bred mini-panel Split icon immediately right of
+ * Options and left of Calendar. Clicking runs `easy split` (split the pane, or
+ * maximize it when already split). */
+int host_split_control_geom(const Host *h, double *x0_out,
+                            double *y0_out, double *w_out,
+                            double *h_out) {
+  double k = host_font_zoom_scale(h);
+  double cx = 0.0, cy = 0.0, cw = 0.0, ch = 0.0;
+  double slot = (double)WINDOW_CTRL_W_LOGICAL * k;
+  double gap = (double)WINDOW_CTRL_GAP_LOGICAL * k;
+  double margin = (double)WINDOW_CTRL_MARGIN_LOGICAL * k;
+  double x;
+
+  if (!h)
+    return 0;
+  if (!host_calendar_control_geom(h, &cx, &cy, &cw, &ch))
+    return 0;
+  x = cx - (slot + gap);
+  if (x < margin)
+    return 0;
+  if (x0_out)
+    *x0_out = x;
+  if (y0_out)
+    *y0_out = cy;
+  if (w_out)
+    *w_out = cw;
+  if (h_out)
+    *h_out = ch;
+  return 1;
+}
+
+int host_split_control_at(const Host *h, double lx, double ly) {
+  double x0, y0, w, hh;
+
+  if (!h || !host_split_control_geom(h, &x0, &y0, &w, &hh))
+    return 0;
+  return lx >= x0 && lx < x0 + w && ly >= y0 && ly < y0 + hh;
+}
+
+void host_split_control_center(const Host *h, double *lx, double *ly) {
+  double x0, y0, w, hh;
+
+  if (!host_split_control_geom(h, &x0, &y0, &w, &hh)) {
+    if (lx)
+      *lx = 0.0;
+    if (ly)
+      *ly = 0.0;
+    return;
+  }
+  if (lx)
+    *lx = x0 + w / 2.0;
+  if (ly)
+    *ly = y0 + hh / 2.0;
+}
+
+int host_split_control_action(Host *h, const char *source) {
+  const char *src = source && source[0] ? source : "pointer";
+  const ServiceView *v = h && h->svc ? service_client_view(h->svc) : NULL;
+  const char *branch = !h || !h->svc ? "noop" :
+                       (v && v->n_panes >= 2 ? "max" : "split");
+  double x0 = 0.0, y0 = 0.0, w = 0.0, hh = 0.0;
+  int ok;
+
+  if (!h)
+    return 0;
+  host_split_control_geom(h, &x0, &y0, &w, &hh);
+  ok = host_execute_named(h, "easy split", src, "run") == HOST_CMD_OK;
+  printf("info split_control action=easy-split branch=%s source=%s ok=%d "
+         "x=%.2f y=%.2f w=%.2f h=%.2f\n", branch, src, ok, x0, y0, w, hh);
+  fflush(stdout);
+  return ok;
+}
+
+
+/* Options titlebar control: always visible, immediately left of Split (and
+ * Calendar). Attention (the Code Overview indicator) sits immediately left of
+ * Options (or left of the clock when shown) so it stays the leftmost top-bar
+ * indicator. Clicking opens the Options overlay via the existing `options`
+ * command. */
 int host_options_control_geom(const Host *h, double *x0_out,
                               double *y0_out, double *w_out,
                               double *h_out) {
@@ -203,7 +278,7 @@ int host_options_control_geom(const Host *h, double *x0_out,
 
   if (!h)
     return 0;
-  if (!host_calendar_control_geom(h, &cx, &cy, &cw, &ch))
+  if (!host_split_control_geom(h, &cx, &cy, &cw, &ch))
     return 0;
   x = cx - (slot + gap);
   if (x < margin)
@@ -387,11 +462,11 @@ static double host_topbar_clock_cell_logical(const Host *h) {
 }
 
 /* Logical-unit geometry of the fixed 5-cell clock slot: right-aligned with the
- * titlebar control gap immediately left of Options (or Calendar when Options
- * is hidden). Attention sits immediately left of the clock when it is shown,
- * so the top-bar order is Attention -> Clock -> Options -> Calendar -> Assist
- * and Attention stays the leftmost element. Hidden when it would encroach on
- * the left margin or the window is too narrow. */
+ * titlebar control gap immediately left of Options (or Split when Options is
+ * hidden). Attention sits immediately left of the clock when it is shown,
+ * so the top-bar order is Attention -> Clock -> Options -> Split -> Calendar
+ * -> Assist and Attention stays the leftmost element. Hidden when it would
+ * encroach on the left margin or the window is too narrow. */
 int host_topbar_clock_geom(const Host *h, double *x0_out, double *y0_out,
                            double *w_out, double *h_out) {
   double k;
@@ -416,6 +491,8 @@ int host_topbar_clock_geom(const Host *h, double *x0_out, double *y0_out,
       (double)(WINDOW_CTRL_TOP_LOGICAL + WINDOW_CTRL_H_LOGICAL) * k)
     return 0;
   if (host_options_control_geom(h, &gx, &gy, &gw, &gh))
+    left = gx;
+  else if (host_split_control_geom(h, &gx, &gy, &gw, &gh))
     left = gx;
   else if (host_calendar_control_geom(h, &gx, &gy, &gw, &gh))
     left = gx;
@@ -1061,6 +1138,25 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
       buf_fill_color(b, bx, by, bx + bw2, by + bh2, cbg);
       host_draw_options_icon(b, bx, by, bw2, bh2, sc, cfg, 0, 0, b->w,
                              b->h);
+    }
+  }
+  {
+    double sxl, syl, swl, shl;
+
+    if (host_split_control_geom(h, &sxl, &syl, &swl, &shl)) {
+      int bx = (int)llround(sxl * (double)s);
+      int by = (int)llround(syl * (double)s);
+      int bw2 = (int)llround(swl * (double)s);
+      int bh2 = (int)llround(shl * (double)s);
+      int hovered = h && h->pointer_in &&
+                    h->pointer_x >= sxl && h->pointer_x < sxl + swl &&
+                    h->pointer_y >= syl && h->pointer_y < syl + shl;
+      HostColor cbg = hovered ? pal->background : pal->status_bg;
+      HostColor cfg = pal->text_primary;
+
+      buf_fill_color(b, bx, by, bx + bw2, by + bh2, cbg);
+      host_draw_split_icon(b, bx, by, bw2, bh2, sc, cfg, 0, 0, b->w,
+                           b->h);
     }
   }
   {

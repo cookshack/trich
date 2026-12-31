@@ -3104,17 +3104,29 @@ static void test_calendar_helpers(void) {
             "calendar control miss left");
   CHECK_INT(host_calendar_control_at(&h, 658.0, 22.0), 0,
             "calendar control miss below");
+  CHECK_INT(host_split_control_geom(&h, &gx0, &gy0, &gw, &gh), 1,
+            "split control visible at 800x400");
+  CHECK_INT((int)gx0, 622, "split control x");
+  CHECK_INT((int)gy0, 3, "split control y");
+  CHECK_INT((int)gw, 22, "split control w");
+  CHECK_INT((int)gh, 18, "split control h");
+  CHECK_INT(host_split_control_at(&h, 633.0, 12.0), 1,
+            "split control hit center");
+  CHECK_INT(host_split_control_at(&h, 621.0, 12.0), 0,
+            "split control miss left");
+  CHECK_INT(host_split_control_at(&h, 633.0, 22.0), 0,
+            "split control miss below");
   CHECK_INT(host_options_control_geom(&h, &gx0, &gy0, &gw, &gh), 1,
             "options control visible at 800x400");
-  CHECK_INT((int)gx0, 622, "options control x");
+  CHECK_INT((int)gx0, 597, "options control x");
   CHECK_INT((int)gy0, 3, "options control y");
   CHECK_INT((int)gw, 22, "options control w");
   CHECK_INT((int)gh, 18, "options control h");
-  CHECK_INT(host_options_control_at(&h, 633.0, 12.0), 1,
+  CHECK_INT(host_options_control_at(&h, 608.0, 12.0), 1,
             "options control hit center");
-  CHECK_INT(host_options_control_at(&h, 621.0, 12.0), 0,
+  CHECK_INT(host_options_control_at(&h, 596.0, 12.0), 0,
             "options control miss left");
-  CHECK_INT(host_options_control_at(&h, 633.0, 22.0), 0,
+  CHECK_INT(host_options_control_at(&h, 608.0, 22.0), 0,
             "options control miss below");
   /* Font-zoom scaling: line_h=36 (24 logical * 1.5) grows slots/gaps/
      margins/strokes proportionally while staying centered in the top row. */
@@ -3131,13 +3143,21 @@ static void test_calendar_helpers(void) {
             "zoom calendar control miss left");
   CHECK_INT(host_calendar_control_at(&h, 587.0, 4.0), 0,
             "zoom calendar control miss above");
+  CHECK_INT(host_split_control_geom(&h, &gx0, &gy0, &gw, &gh), 1,
+            "zoom split control visible");
+  CHECK(fabs(gx0 - 533.0) < 0.01, "zoom split control x");
+  CHECK(fabs(gy0 - 4.5) < 0.01, "zoom split control y");
+  CHECK(fabs(gw - 33.0) < 0.01, "zoom split control w");
+  CHECK(fabs(gh - 27.0) < 0.01, "zoom split control h");
+  CHECK_INT(host_split_control_at(&h, 549.5, 18.0), 1,
+            "zoom split control hit center");
   CHECK_INT(host_options_control_geom(&h, &gx0, &gy0, &gw, &gh), 1,
             "zoom options control visible");
-  CHECK(fabs(gx0 - 533.0) < 0.01, "zoom options control x");
+  CHECK(fabs(gx0 - 495.5) < 0.01, "zoom options control x");
   CHECK(fabs(gy0 - 4.5) < 0.01, "zoom options control y");
   CHECK(fabs(gw - 33.0) < 0.01, "zoom options control w");
   CHECK(fabs(gh - 27.0) < 0.01, "zoom options control h");
-  CHECK_INT(host_options_control_at(&h, 549.5, 18.0), 1,
+  CHECK_INT(host_options_control_at(&h, 512.0, 18.0), 1,
             "zoom options control hit center");
   CHECK_INT(host_assist_control_at(&h, 624.5, 18.0), 1,
             "zoom assist control hit center");
@@ -3162,6 +3182,10 @@ static void test_calendar_helpers(void) {
             "options control hidden narrow");
   CHECK_INT(host_options_control_at(&h, 70.0, 12.0), 0,
             "options control no hit narrow");
+  CHECK_INT(host_split_control_geom(&h, &gx0, &gy0, &gw, &gh), 0,
+            "split control hidden narrow");
+  CHECK_INT(host_split_control_at(&h, 70.0, 12.0), 0,
+            "split control no hit narrow");
 
   memset(&h, 0, sizeof(h));
   h.width = 800;
@@ -3190,6 +3214,14 @@ static void test_calendar_helpers(void) {
         ink++;
     }
   }
+  CHECK(ink > 8, "split titlebar icon draws palette text ink");
+  ink = 0;
+  for (yp = 3; yp < 21; yp++) {
+    for (x = 597; x < 619; x++) {
+      if (px_is_color(&wb, x, yp, pal->text_primary))
+        ink++;
+    }
+  }
   CHECK(ink > 8, "options titlebar gear draws palette text ink");
   h.pointer_in = 1;
   h.pointer_x = 658.0;
@@ -3202,6 +3234,11 @@ static void test_calendar_helpers(void) {
   memset(px, 0, sizeof(px));
   draw_window_controls(&h, &wb);
   CHECK(px_is_color(&wb, 623, 4, pal->background),
+        "split titlebar hover fills palette background");
+  h.pointer_x = 608.0;
+  memset(px, 0, sizeof(px));
+  draw_window_controls(&h, &wb);
+  CHECK(px_is_color(&wb, 598, 4, pal->background),
         "options titlebar gear hover fills palette background");
   /* Zoomed render: icon geometry/stroke grow with the font-scaled slot. */
   memset(&h, 0, sizeof(h));
@@ -3229,6 +3266,14 @@ static void test_calendar_helpers(void) {
   ink = 0;
   for (yp = 5; yp < 32; yp++) {
     for (x = 533; x < 566; x++) {
+      if (px_is_color(&wb, x, yp, pal->text_primary))
+        ink++;
+    }
+  }
+  CHECK(ink > 16, "zoom split titlebar icon draws scaled ink");
+  ink = 0;
+  for (yp = 5; yp < 32; yp++) {
+    for (x = 496; x < 529; x++) {
       if (px_is_color(&wb, x, yp, pal->text_primary))
         ink++;
     }
@@ -3335,7 +3380,7 @@ static void test_topbar_clock(void) {
             "clock disabled in non-running fixture");
   CHECK_INT(host_topbar_clock_geom(&h, &gx0, &gy0, &gw, &gh), 1,
             "clock geometry solid at 800x400");
-  CHECK(fabs(gx0 - 571.0) < 0.01, "clock default x");
+  CHECK(fabs(gx0 - 546.0) < 0.01, "clock default x");
   CHECK(fabs(gy0 - 3.0) < 0.01, "clock default y");
   CHECK(fabs(gw - 48.0) < 0.01, "clock default 5-cell width");
   CHECK(fabs(gh - 18.0) < 0.01, "clock default height");
@@ -3344,34 +3389,36 @@ static void test_topbar_clock(void) {
   h.cell_w = 10.0;
   CHECK_INT(host_topbar_clock_geom(&h, &gx0, &gy0, &gw, &gh), 1,
             "clock geometry uses cell_w");
-  CHECK(fabs(gx0 - 569.0) < 0.01, "clock cell_w x");
+  CHECK(fabs(gx0 - 544.0) < 0.01, "clock cell_w x");
   CHECK(fabs(gw - 50.0) < 0.01, "clock cell_w width");
   h.cell_w = 20.0;
   h.scale = 2;
   CHECK_INT(host_topbar_clock_geom(&h, &gx0, &gy0, &gw, &gh), 1,
             "clock geometry scale2");
-  CHECK(fabs(gx0 - 569.0) < 0.01, "clock scale2 logical x");
+  CHECK(fabs(gx0 - 544.0) < 0.01, "clock scale2 logical x");
   CHECK(fabs(gw - 50.0) < 0.01, "clock scale2 logical width");
   h.cell_w = 0.0;
   h.scale = 1;
   h.line_h = 36;
   CHECK_INT(host_topbar_clock_geom(&h, &gx0, &gy0, &gw, &gh), 1,
             "clock geometry zoomed");
-  CHECK(fabs(gx0 - 456.5) < 0.01, "clock zoomed x");
+  CHECK(fabs(gx0 - 419.0) < 0.01, "clock zoomed x");
   CHECK(fabs(gy0 - 4.5) < 0.01, "clock zoomed y");
   CHECK(fabs(gw - 72.0) < 0.01, "clock zoomed width");
   CHECK(fabs(gh - 27.0) < 0.01, "clock zoomed height");
   h.line_h = 0;
-  h.width = 235;
+  h.width = 260;
   CHECK_INT(host_topbar_clock_geom(&h, &gx0, &gy0, &gw, &gh), 1,
             "clock visible at min margin width");
   CHECK(fabs(gx0 - 6.0) < 0.01, "clock min margin x");
-  h.width = 234;
+  h.width = 259;
   CHECK_INT(host_topbar_clock_geom(&h, &gx0, &gy0, &gw, &gh), 0,
             "clock hidden just below min margin");
   h.width = 200;
-  CHECK_INT(host_options_control_geom(&h, &gx0, &gy0, &gw, &gh), 1,
+  CHECK_INT(host_split_control_geom(&h, &gx0, &gy0, &gw, &gh), 1,
             "controls visible at 200 while clock hidden");
+  CHECK_INT(host_options_control_geom(&h, &gx0, &gy0, &gw, &gh), 0,
+            "options hidden at 200");
   CHECK_INT(host_topbar_clock_geom(&h, &gx0, &gy0, &gw, &gh), 0,
             "clock hidden while controls visible");
   h.width = 120;
@@ -3469,7 +3516,7 @@ static void test_topbar_clock(void) {
   draw_window_controls(&h, &wb);
   CHECK(px_is_color(&wb, 580, 10, pal->status_bg),
         "clock draws status_bg slot fill");
-  CHECK(!px_is_color(&wb, 560, 10, pal->status_bg),
+  CHECK(!px_is_color(&wb, 540, 10, pal->status_bg),
         "clock does not paint left of its slot");
   unsetenv("TRICH_TOPBAR_TIME");
   memset(&h, 0, sizeof(h));
