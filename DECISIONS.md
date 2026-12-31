@@ -3093,3 +3093,23 @@ Short transcripts still float the prompt directly under the content.
   C-r; C-r past start stops at first match; C-r opens backward search and picks
   the prior match in Buffers and Code; existing three-view/search/highlight
   assertions still PASS). Host-only.
+
+## Key Bindings search case-insensitive + view-wide origin (M8-T53, 2026-12-31)
+
+- Owner report: searching for `f8` in the Key Bindings buffer mostly failed;
+  asked whether matching was case-sensitive and required any case.
+- Case handling was already ASCII case-insensitive (`host_view_search_find_ci`
+  folds both query and row text), and the regression now proves lowercase `f8`
+  matches an uppercase `F8` binding row. The "mostly fails" cause was the
+  scroll-only origin: Key Bindings set the search origin from the current
+  scroll top, so after scrolling past a match, `C-s` had no match at/after the
+  origin (no wrap) and failed. Key Bindings now uses the view's top binding row
+  as the forward origin and the last body row as the backward origin,
+  independent of current scroll; `C-g`/`Escape` still restores the original
+  scroll. `C-s` scans from the top, `C-r` from the bottom, and repeat keys
+  still stop at the first/last match without wrapping.
+- Coverage: extended `host-wayland/tests/278-keybindings-search.sh` (profile
+  `F8` binding; lowercase `f8` and uppercase `F8` match the same row; a search
+  launched at bottom scroll finds a match above the old scroll origin; all
+  existing match/scroll/cancel/no-wrap/C-r/highlight assertions PASS).
+  Host-only.

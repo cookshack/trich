@@ -28,6 +28,7 @@ for ch in string.ascii_lowercase[:-2]:
     bs.append({"key": "C-c " + ch, "command": "describe bindings"})
 bs.append({"key": "C-c za", "command": "describe bindings"})
 bs.append({"key": "C-c zb", "command": "describe bindings"})
+bs.append({"key": "F8", "command": "describe bindings"})
 json.dump({
     "schema": "trich-init/v1",
     "profile": "KeyBindingsSearch",
@@ -100,6 +101,19 @@ key C-s
 text zzznomatchzzz
 view-search status
 key Escape
+view-search status
+key C-s
+text C-c a
+view-search status
+key C-g
+key C-s
+text f8
+view-search status
+key C-g
+key C-s
+text F8
+view-search status
+key C-g
 view-search status
 SCRIPT
 
@@ -253,6 +267,28 @@ one(step(4).ds, /^info describe_bindings_status active=1 .* scroll=0 rows=/, 'ke
       no.failed !== 1 || no.count !== 0)
     fail('keybindings no-match status wrong: ' + no.line)
   if (match(36).active !== 0) fail('Escape did not close no-match keybindings search')
+}
+
+// 37-49 searching from the bottom still finds rows above current scroll
+// (scroll-only Key Bindings uses top/bottom view origins, not current scroll),
+// and lowercase/uppercase queries both match the uppercase F8 binding row.
+{
+  const bottomScroll = dbStatus(31).scroll
+  const early = match(39)
+  if (!early.active || early.scope !== 'keybindings' || !early.have ||
+      early.failed || early.count < 1)
+    fail('C-c a from bottom scroll failed: ' + early.line)
+  if (early.row >= 6 + bottomScroll)
+    fail('C-c a test did not exercise a row above bottom scroll origin: ' + early.line)
+  const lower = match(43)
+  const upper = match(47)
+  if (!lower.active || lower.scope !== 'keybindings' || !lower.have ||
+      lower.failed || lower.count !== 1 || lower.row < 6)
+    fail('lowercase f8 did not match uppercase F8 binding: ' + lower.line)
+  if (!upper.active || !upper.have || upper.failed || upper.count !== 1 ||
+      upper.row !== lower.row)
+    fail('uppercase F8 query did not match same row: ' + upper.line)
+  if (match(49).active !== 0) fail('C-g did not close F8 search')
 }
 
 // Match framing draws prompt-border highlight pixels vs no-match frame.

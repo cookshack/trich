@@ -22190,7 +22190,15 @@ int host_view_search_begin(Host *h, const char *source, int backward) {
 
     host_describe_bindings_clamp(h, &n, &scroll, NULL);
     vs->kind = HOST_VIEW_SEARCH_DESCRIBE_BINDINGS;
-    vs->origin_selection = HOST_DB_PINNED_ROWS + h->dbind.scroll;
+    /* Key Bindings is a scroll-only view with no cursor: forward search starts
+     * at the top binding row and backward search at the last row regardless of
+     * the current scroll, so C-s always finds a binding even when the user
+     * scrolled past it; cancel still restores the original scroll position. */
+    if (backward)
+      vs->origin_selection = n > HOST_DB_PINNED_ROWS ? n - 1
+                                                     : HOST_DB_PINNED_ROWS;
+    else
+      vs->origin_selection = HOST_DB_PINNED_ROWS;
     vs->origin_scroll = h->dbind.scroll;
     vs->origin_valid = 1;
   }

@@ -9025,10 +9025,13 @@ never logged.
   it.
 - **Key Bindings** (`C-h B` / describe bindings): searches the scrollable
   binding body rows (KEY/COMMAND/DESCRIPTION and Mode/Global section rows,
-  excluding the pinned metadata rows), jumps the view scroll to the matched
-  row, highlights occurrences, restores the origin scroll on `C-g`/`Escape`,
-  supports `C-r` backward-open search, and stops at the first/last match
-  without wrapping.
+  excluding the pinned metadata rows) case-insensitively for any ASCII
+  case (`f8` matches `F8`), with forward search starting at the top binding
+  row and backward search at the last row regardless of current scroll so
+  matches are found even when the view was scrolled past them; jumps the view
+  scroll to the matched row, highlights occurrences, restores the origin scroll
+  on `C-g`/`Escape`, supports `C-r` backward-open search, and stops at the
+  first/last match without wrapping.
 - **Code transcripts**: the host sends an async `workspace-search` `lines`
   request for the focused Code view (literal, case-insensitive), routes the
   result back to the view-search state by request id, and applies the matched
