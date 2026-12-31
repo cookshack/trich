@@ -21,6 +21,26 @@ changes need an entry here before implementation lands.
 
 ## Top-bar attention icon is a plain yell-coloured dot (2026-12-31)
 
+## Bred `code question` command (2026-12-31)
+
+Bred's `code question` command creates `~/tmp/question` (recursive mkdir, as
+Bred's `dir.make`) and opens or focuses the Code buffer for that directory. In
+Trich it is registered as an unbound global/service command (all surfaces, no
+default key) that resolves `$HOME/tmp/question` safely, creates it recursively,
+focuses an existing Code session or `code-new` draft matched by canonical cwd,
+or opens a `code-new` draft bound to that directory. `builtin open code-new`
+accepts an additive optional `dir` (validated existing directory, canonical
+cwd) which sets the draft view's `current_dir`; the existing per-view
+`current_dir` restore and modeline/dir behavior persist it. Mount checklist
+fetch sends that explicit work directory, and `code-session` create keeps
+resolving `work:"."` against the active bound draft, so static and container
+paths both create in the question directory without changing the default
+`work:"."` requests for ordinary Code drafts. HOME/mkdir failure yields
+`code question: ...` Yell and no mutation.
+- Coverage: `host-wayland/tests/274-code-question.sh` (static + container,
+  draft/session reuse, failure), `TestCodeNewExplicitDirBindingAndValidation`,
+  `go test .`, `061`/`073`/`081`/`103`/`129`/`201`/`215`/`218`/`243` PASS.
+
 ## Code Overview icon is a code-eyed robot variation (2026-12-31)
 
 Owner asked to emphasize code and make the Code Overview icon a variation of

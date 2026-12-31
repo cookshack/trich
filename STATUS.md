@@ -13,6 +13,18 @@ Planner remains read-only with no plan-directory write carve-out (edit denied on
 `bin/oc-ensure` image rebuild and a new `trich-code` container to pick up the
 baked plugin.
 
+## Bred `code question` command (2026-12-31)
+
+Added unbound global/service command `code question` (all surfaces): resolves
+and recursively creates `~/tmp/question`, focuses an existing Code session or
+`code-new` draft bound to that cwd, or opens a `code-new` draft bound to it.
+`builtin open code-new` accepts an additive `dir` for the bound work directory;
+mount fetch/create resolve that directory in static and container paths, and
+HOME/mkdir failure yells `code question: ...` with no mutation. Coverage:
+`274-code-question.sh`, `TestCodeNewExplicitDirBindingAndValidation`, Go
+`go test .`, focused host `061`/`073`/`081`/`103`/`129`/`201`/`215`/`218`/`243`
+PASS; details in `DECISIONS.md`.
+
 ## Code Overview code-eyed robot icon (2026-12-31)
 
 Code Overview's mode icon is a procedural robot variation matching the Code

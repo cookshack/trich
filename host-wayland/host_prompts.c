@@ -35,7 +35,8 @@ static void host_code_new_load_view(Host *h, const ServiceViewEntry *e,
 static int host_code_new_do_submit(Host *h);
 static void host_code_new_close_after_submit(Host *h, const char *old_view);
 static int host_code_new_open_buffer(Host *h, const char *source,
-                                     const char *initial_title);
+                                     const char *initial_title,
+                                     const char *work_dir);
 
 
 
@@ -11998,8 +11999,12 @@ static int host_code_new_mount_selected_saved(const ServiceViewEntry *e,
  * service defaults/value rule. */
 static int host_code_new_fetch_mounts(Host *h, const char *source,
                                       const char *log_action, int log_open,
-                                      const ServiceViewEntry *saved) {
+                                      const ServiceViewEntry *saved,
+                                      const char *work_dir) {
   const ServiceCodeMounts *cm = NULL;
+  char work_fields[8300];
+  char esc_work[8200];
+  const char *work = work_dir && work_dir[0] ? work_dir : ".";
   int container_mode = 0;
   int i;
   int shown = 0;
@@ -12013,7 +12018,17 @@ static int host_code_new_fetch_mounts(Host *h, const char *source,
     return 0;
   if (!service_client_has_offered(h->svc, "code-containers"))
     return 1;
-  if (!host_send_window_request_readonly(h, "code-mounts", "\"work\":\".\"")) {
+  if (json_escape_string(work, esc_work, sizeof(esc_work)) != 0) {
+    printf("info code_mounts action=open_fail ok=0 response_ok=0 source=%s "
+           "code=invalid_work no_mutation=1\n",
+           source ? source : "");
+    fflush(stdout);
+    snprintf(h->code_new_error, sizeof(h->code_new_error), "%.100s",
+             "Code: cannot load mount candidates");
+    return 0;
+  }
+  snprintf(work_fields, sizeof(work_fields), "\"work\":\"%s\"", esc_work);
+  if (!host_send_window_request_readonly(h, "code-mounts", work_fields)) {
     const char *code = service_client_last_code(h->svc);
 
     printf("info code_mounts action=open_fail ok=0 response_ok=0 source=%s "
@@ -12292,7 +12307,8 @@ static void host_code_new_load_view(Host *h, const ServiceViewEntry *e,
       saved_view.builtin_mount_cursor = mount_cursor;
       saved_view.builtin_mount_scroll = mount_scroll;
       saved_view.builtin_focus = focus_mounts ? "mounts" : "title";
-      if (!host_code_new_fetch_mounts(h, "service", "load", 0, &saved_view)) {
+      if (!host_code_new_fetch_mounts(h, "service", "load", 0, &saved_view,
+                                       NULL)) {
         h->code_new_loading = 0;
         h->host_prompt_mounts_active = 0;
         h->host_prompt_mounts_count = 0;
@@ -12487,10 +12503,12 @@ static void host_code_new_set_open_state(Host *h, const char *view_id,
 }
 
 static int host_code_new_open_buffer(Host *h, const char *source,
-                                     const char *initial_title) {
+                                     const char *initial_title,
+                                     const char *work_dir) {
   const ServiceView *v;
   const ServiceViewEntry *ae;
-  char fields[512];
+  char fields[8400];
+  char esc_work[8200];
   char view_id[96] = "";
   int offered = 0;
   int initial_prompt;
@@ -12500,14 +12518,24 @@ static int host_code_new_open_buffer(Host *h, const char *source,
     return 0;
   offered = service_client_has_offered(h->svc, "code-containers");
   if (offered) {
-    if (!host_code_new_fetch_mounts(h, source, "open", 1, NULL))
+    if (!host_code_new_fetch_mounts(h, source, "open", 1, NULL, work_dir))
       return 0;
   }
   else {
     host_prompt_mounts_reset(h);
   }
-  snprintf(fields, sizeof(fields),
-           "\"action\":\"open\",\"surface\":\"code-new\"");
+  if (work_dir && work_dir[0]) {
+    if (json_escape_string(work_dir, esc_work, sizeof(esc_work)) != 0) {
+      host_prompt_mounts_reset(h);
+      return 0;
+    }
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"open\",\"surface\":\"code-new\",\"dir\":\"%s\"",
+             esc_work);
+  }
+  else
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"open\",\"surface\":\"code-new\"");
   h->code_new_loading = 1;
   ok = host_send_window_request(h, "builtin", fields);
   h->code_new_loading = 0;
@@ -12526,6 +12554,8 @@ static int host_code_new_open_buffer(Host *h, const char *source,
   }
   initial_prompt = !(source && strcmp(source, "script") == 0);
   host_code_new_set_open_state(h, view_id, initial_title, initial_prompt);
+  if (work_dir && work_dir[0])
+    snprintf(h->host_prompt_dir, sizeof(h->host_prompt_dir), "%s", work_dir);
   /* Push initial draft/mounts/initial-prompt state so the buffer is
    * immediately restorable and switchable. */
   host_code_new_push_state(h, "open");
@@ -12555,7 +12585,13 @@ static int host_code_new_open_buffer(Host *h, const char *source,
 
 int host_open_code_new_prompt(Host *h, const char *source,
                               const char *initial_title) {
-  return host_code_new_open_buffer(h, source, initial_title);
+  return host_code_new_open_buffer(h, source, initial_title, NULL);
+}
+
+int host_open_code_new_prompt_in(Host *h, const char *source,
+                                 const char *initial_title,
+                                 const char *work_dir) {
+  return host_code_new_open_buffer(h, source, initial_title, work_dir);
 }
 
 int host_code_new_text(Host *h, const char *text) {

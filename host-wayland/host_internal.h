@@ -4806,6 +4806,9 @@ int host_prompt_text(Host *h, const char *text);
 /* Window-only code-new container mount checklist helpers. */
 int host_open_code_new_prompt(Host *h, const char *source,
                                      const char *initial_title);
+int host_open_code_new_prompt_in(Host *h, const char *source,
+                                 const char *initial_title,
+                                 const char *work_dir);
 int host_code_new_focused(const Host *h);
 void host_code_new_sync_ui(Host *h);
 int host_code_new_key(Host *h, const char *seq);

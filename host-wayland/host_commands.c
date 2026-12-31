@@ -11798,6 +11798,138 @@ static HostCmdResult host_cmd_session_picker(Host *h, const char *arg) {
 }
 
 
+static int host_code_question_home_dir(char *out, size_t cap) {
+  const char *home = getenv("HOME");
+  size_t n;
+
+  if (!out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  if (!home || home[0] != '/' || host_file_path_has_control(home))
+    return 0;
+  snprintf(out, cap, "%s", home);
+  n = strlen(out);
+  while (n > 1 && out[n - 1] == '/')
+    out[--n] = '\0';
+  if (n + 15 >= cap)
+    return 0;
+  memcpy(out + n, "/tmp/question", 14);
+  return 1;
+}
+
+static int host_code_question_mkdir_p(const char *path) {
+  char tmp[4096];
+  size_t len;
+  char *p;
+
+  if (!path || !path[0] || strlen(path) >= sizeof(tmp))
+    return 0;
+  snprintf(tmp, sizeof(tmp), "%s", path);
+  len = strlen(tmp);
+  while (len > 1 && tmp[len - 1] == '/')
+    tmp[--len] = '\0';
+  for (p = tmp + 1;; p++) {
+    if (*p == '/' || *p == '\0') {
+      char sep = *p;
+      struct stat st;
+
+      *p = '\0';
+      if (mkdir(tmp, 0777) != 0 && errno != EEXIST)
+        return 0;
+      if (stat(tmp, &st) != 0 || !S_ISDIR(st.st_mode))
+        return 0;
+      *p = sep;
+      if (sep == '\0')
+        break;
+    }
+  }
+  return 1;
+}
+
+static const ServiceViewEntry *host_find_code_question_entry(
+    Host *h, const char *work_abs) {
+  const ServiceView *v;
+  int i;
+  int pass;
+
+  if (!h || !h->svc || !work_abs || !work_abs[0])
+    return NULL;
+  v = service_client_view(h->svc);
+  if (!v)
+    return NULL;
+  for (pass = 0; pass < 2; pass++) {
+    for (i = 0; i < v->n_entries; i++) {
+      const ServiceViewEntry *e = &v->entries[i];
+      int is_session = host_entry_is_code(e) && e->session_id &&
+                       e->session_id[0];
+      int is_draft = host_entry_is_code_new(e);
+
+      if (pass == 0 && !is_session)
+        continue;
+      if (pass == 1 && !is_draft)
+        continue;
+      if (host_code_entry_matches_work(h, e, work_abs))
+        return e;
+    }
+  }
+  return NULL;
+}
+
+/* Bred `code question`: create ~/tmp/question and open/reuse its Code buffer.
+ * The draft opens the shared code-new prompt bound to that directory; an
+ * existing Code session or draft for the directory is focused instead. */
+static HostCmdResult host_cmd_code_question(Host *h, const char *arg) {
+  char dir[4096];
+  char view[96];
+  char esc[256];
+  char fields[384];
+  const ServiceViewEntry *e;
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!host_code_question_home_dir(dir, sizeof(dir))) {
+    printf("info code_question action=home_abs ok=0 source=%s no_mutation=1\n",
+           src ? src : "command");
+    fflush(stdout);
+    host_yell(h, src, "code question: HOME must be an absolute path");
+    return HOST_CMD_FAILED;
+  }
+  if (!host_code_question_mkdir_p(dir)) {
+    printf("info code_question action=mkdir ok=0 source=%s no_mutation=1\n",
+           src ? src : "command");
+    fflush(stdout);
+    host_yell(h, src, "code question: cannot create question directory");
+    return HOST_CMD_FAILED;
+  }
+  e = host_find_code_question_entry(h, dir);
+  if (e) {
+    snprintf(view, sizeof(view), "%s", e->id ? e->id : "");
+    if (!view[0] || json_escape_string(view, esc, sizeof(esc)) != 0)
+      return HOST_CMD_FAILED;
+    snprintf(fields, sizeof(fields), "\"view\":\"%s\"", esc);
+    if (!host_send_window_request(h, "focus", fields) ||
+        !service_client_last_ok(h->svc))
+      return HOST_CMD_FAILED;
+    printf("info code_question action=focus ok=1 source=%s view=%s "
+           "no_mutation=0\n", src ? src : "command", view);
+    fflush(stdout);
+    host_say(h, "command", "Switched to Code buffer");
+    return HOST_CMD_OK;
+  }
+  if (!host_open_code_new_prompt_in(h, "command", "", dir)) {
+    printf("info code_question action=open ok=0 source=%s no_mutation=1\n",
+           src ? src : "command");
+    fflush(stdout);
+    return HOST_CMD_FAILED;
+  }
+  printf("info code_question action=open ok=1 source=%s no_mutation=0\n",
+         src ? src : "command");
+  fflush(stdout);
+  return HOST_CMD_OK;
+}
+
 /* Trich `code`: focus an existing Code view for the active buffer's
  * canonical cwd directly. When no Code view exists and the service offers
  * per-buffer containers, open the same code-new prompt as Bred's fresh Code
@@ -18459,6 +18591,9 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_code_key, "s", HOST_SURF_CODE },
   { "code prompt", "Send prompt to Code session", "", HOST_CTX_SERVICE,
     host_cmd_code_prompt, "prompt", HOST_SURF_CODE },
+  { "code question",
+    "Open a Code buffer in ~/tmp/question for a quick question", "",
+    HOST_CTX_SERVICE, host_cmd_code_question, NULL, HOST_SURF_ALL },
   { "code row activate", "Activate selected Code row", "",
     HOST_CTX_SERVICE, host_cmd_code_row_activate, NULL, HOST_SURF_CODE },
   { "code row next", "Move Code row cursor down", "]", HOST_CTX_SERVICE,

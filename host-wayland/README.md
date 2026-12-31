@@ -2778,7 +2778,9 @@ Commands:
   service opens the code-new prompt with the Bred mount checklist before
   creating, while non-container/static services create directly with that
   explicit `work`, default title/agent) / `new code session` (`N` in an existing Code buffer only;
-  opens the code-new prompt for an additional session), `code prompt`,
+  opens the code-new prompt for an additional session), `code question`
+  (unbound; Bred parity: `mkdir -p ~/tmp/question` and open/focus the Code
+  draft or session bound to that directory), `code prompt`,
   `code steer`, `code interrupt`,
   `open directory` (`C-x d`/`C-x C-d`, opens the open-dir path prompt),
   `vc equal` (`C-x v =`; plain full working-tree diff, `C-u C-x v =` /
@@ -8941,4 +8943,21 @@ record; `C-x k`/modeline close removes it, `C-x C-b` buries it). Focused
 coverage is `tests/202-test-buf.sh` plus `host_unit_tests.c` pure
 layout/token/picker checks; redaction tests ensure secrets/env tokens never
 appear in logs/PPMs.
+
+## Code question command (2026-12-31)
+
+Bred's unbound `code question` command is implemented as a service/global
+host command (all surfaces; no default key binding): it resolves
+`$HOME/tmp/question`, creates it recursively like Bred's `dir.make`, focuses an
+existing Code session or `code-new` draft whose cwd matches that directory, or
+opens a `code-new` draft bound to it. `builtin open code-new` accepts an
+additive `dir` (validated existing directory) and binds the draft view's
+`current_dir`; mount checklist fetch uses that work directory and submit keeps
+resolving `work:"."` against the bound draft so both static and per-container
+Code create sessions in `~/tmp/question`. Draft dir persists through restore as
+the existing per-view `current_dir`. Failure to resolve HOME/mkdir yells
+`code question: ...` with no draft/session mutation. Coverage:
+`tests/274-code-question.sh` (static + container work/mount paths, draft
+reuse, session reuse, failure/no-mutation, token non-leak) plus
+`TestCodeNewExplicitDirBindingAndValidation` in `logic-go/code_new_test.go`.
 

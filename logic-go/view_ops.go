@@ -1580,6 +1580,30 @@ func (s *contextService) handleBuiltin(req *JsonVal, id any, audit *auditMeta) {
 		}
 		byDirDir = dir
 	}
+	codeNewDir := ""
+	if spec.Surface == builtinSurfaceCodeNew && (action == "open" || action == "focus") {
+		if v := jsonGet(req, "dir"); v != nil && v.Kind != JSONNull {
+			if v.Kind != JSONString {
+				s.respondError(id, "invalid_request", "dir must be a string", audit,
+					map[string]any{"op": "builtin", "action": action, "no_mutation": true})
+				return
+			}
+			raw := strings.TrimSpace(v.Str)
+			if raw == "" || len(raw) > 4096 || servicePathHasControl(raw) {
+				s.respondError(id, "invalid_request",
+					"dir must be a non-empty valid directory path", audit,
+					map[string]any{"op": "builtin", "action": action, "no_mutation": true})
+				return
+			}
+			abs, code, msg := s.canonicalCwd(raw)
+			if code != "" {
+				s.respondError(id, code, msg, audit,
+					map[string]any{"op": "builtin", "action": action, "no_mutation": true})
+				return
+			}
+			codeNewDir = abs
+		}
+	}
 	if action == "update" {
 		s.handleBuiltinCodeNewUpdate(req, id, audit, spec, surfacePresent)
 		return
@@ -1766,6 +1790,9 @@ func (s *contextService) handleBuiltin(req *JsonVal, id any, audit *auditMeta) {
 		rec.Builtin.Dir = byDirDir
 	} else {
 		rec.Title = spec.Title
+	}
+	if spec.Surface == builtinSurfaceCodeNew && codeNewDir != "" {
+		rec.currentDir = codeNewDir
 	}
 	rec.Builtin.Surface = spec.Surface
 	rec.Builtin.Mode = builtinModeReadOnly

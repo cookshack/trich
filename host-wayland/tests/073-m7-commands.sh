@@ -221,7 +221,7 @@ const required = [
   'pane next', 'close buffer',
   'history back', 'history forward',
   'attention next', 'attention prev', 'attention show', 'code overview', 'session next',
-  'session previous', 'session picker', 'new code session', 'code prompt',
+  'session previous', 'session picker', 'new code session', 'code question', 'code prompt',
   'code steer', 'code interrupt', 'open dir', 'zoom in', 'zoom out',
   'query replace', 'search forward', 'search backward', 'undo', 'redo', 'quit',
   'dir refresh', 'dir up', 'dir filter', 'dir mark', 'dir unmark',

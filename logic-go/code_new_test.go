@@ -149,6 +149,80 @@ func TestCodeNewMultiDraftUpdateRestoreAndClose(t *testing.T) {
 	}
 }
 
+func TestCodeNewExplicitDirBindingAndValidation(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	dirA := filepath.Join(work, "alpha")
+	question := filepath.Join(work, "tmp", "question")
+	if err := os.MkdirAll(dirA, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(question, 0755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(work, "not-a-dir")
+	if err := os.WriteFile(file, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	wantDir, err := filepath.EvalSymlinks(question)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDir = filepath.ToSlash(filepath.Clean(wantDir))
+	svc, ioc := newBuiltinTestService(t, work, "edit", `,"capabilities":["builtin-buffers"]`)
+	defer svc.closeAsync()
+
+	if r := builtinReq(t, svc, ioc, `{"v":1,"id":"dir-a","op":"open-dir","path":"`+dirA+`"}`); r["ok"] != true {
+		t.Fatalf("open-dir alpha failed: %v", r)
+	}
+	r := builtinReq(t, svc, ioc, `{"v":1,"id":"cn-q","op":"builtin","action":"open","surface":"code-new","dir":"`+question+`"}`)
+	if r["ok"] != true || r["created"] != true {
+		t.Fatalf("open code-new with explicit dir failed: %v", r)
+	}
+	id, _ := r["view_id"].(string)
+	if id == "" {
+		t.Fatal("explicit-dir code-new missing view_id")
+	}
+	sv := builtinViewSurface(t, r["view"].(map[string]any), id)
+	if sv["current_dir"] != wantDir {
+		t.Fatalf("code-new current_dir=%q want %q", sv["current_dir"], wantDir)
+	}
+	if rec := svc.vm.byID[id]; rec == nil || filepath.ToSlash(rec.currentDir) != wantDir {
+		t.Fatalf("code-new rec currentDir mismatch: %+v", rec)
+	}
+
+	// Restore keeps the bound draft directory.
+	data, err := json.Marshal(svc.buildRestoreFile())
+	if err != nil {
+		t.Fatalf("marshal restore: %v", err)
+	}
+	svc2, _ := newBuiltinTestService(t, work, "edit", `,"capabilities":["builtin-buffers"]`)
+	defer svc2.closeAsync()
+	if err := svc2.loadRestoreBytes(data); err != nil {
+		t.Fatalf("load restore: %v", err)
+	}
+	r = builtinReq(t, svc2, ioc, `{"v":1,"id":"v","op":"view"}`)
+	restored := builtinViewSurface(t, r["view"].(map[string]any), id)
+	if restored["current_dir"] != wantDir {
+		t.Fatalf("restored code-new current_dir=%q want %q", restored["current_dir"], wantDir)
+	}
+
+	seqBefore := svc.seq
+	for _, line := range []string{
+		`{"v":1,"id":"bad1","op":"builtin","action":"open","surface":"code-new","dir":5}`,
+		`{"v":1,"id":"bad2","op":"builtin","action":"open","surface":"code-new","dir":""}`,
+		`{"v":1,"id":"bad3","op":"builtin","action":"open","surface":"code-new","dir":"` + filepath.Join(work, "missing") + `"}`,
+		`{"v":1,"id":"bad4","op":"builtin","action":"open","surface":"code-new","dir":"` + file + `"}`,
+	} {
+		if r := builtinReq(t, svc, ioc, line); r["ok"] != false {
+			t.Fatalf("bad code-new dir accepted: %s -> %v", line, r)
+		}
+	}
+	if svc.seq != seqBefore {
+		t.Fatalf("invalid code-new dir bumped seq %d -> %d", seqBefore, svc.seq)
+	}
+}
+
 func TestCodeNewUpdateValidationAndNoMutation(t *testing.T) {
 	t.Parallel()
 	work := t.TempDir()
