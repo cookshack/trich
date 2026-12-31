@@ -335,7 +335,9 @@ function findExt(view, sid) {
 }
 
 async function main() {
-  const work = Fs.mkdtempSync(Path.join('/tmp/opencode', 'trich-hotpath-'))
+  const base = Fs.existsSync('/tmp/opencode') ? '/tmp/opencode' : Os.tmpdir()
+  Fs.mkdirSync(base, { recursive: true })
+  const work = Fs.mkdtempSync(Path.join(base, 'trich-hotpath-'))
   Fs.writeFileSync(Path.join(work, 'edit.txt'), 'base\n', 'utf8')
   Fs.writeFileSync(Path.join(work, 'other.txt'), 'other\n', 'utf8')
   const sessions = [
