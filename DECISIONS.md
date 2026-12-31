@@ -21,12 +21,15 @@ changes need an entry here before implementation lands.
 
 ## Top-bar attention icon is a plain yell-coloured dot (2026-12-31)
 
+## Top-bar attention icon is a plain yellow dot (2026-12-31)
+
 - Owner request: the attention/Code Overview toolbar icon should be a plain
-  dot, in the same colour as yell. `host_draw_attention_icon` now fills one
-  centred disc (`size * 0.22`, minimum `2 * scale`) instead of drawing the
-  ring and exclamation mark. The `host_platform.c` call still passes
-  `pal->syntax[SYN_ERROR]`, the same palette token used by `HOST_ECHO_YELL`
-  messages, and the control geometry/hitbox/hover/click action are unchanged.
+  dot, in the same colour as yellow (owner confirmed yellow, not red/yell).
+  `host_draw_attention_icon` fills one centred disc (`size * 0.22`, minimum
+  `2 * scale`) instead of drawing the ring and exclamation mark. The
+  `host_platform.c` call passes `pal->syntax[SYN_CONSTANT]` (`--clr-syntax4`,
+  yellow; `#b58900` Solarized dark), not `SYN_ERROR` (yell red). Control
+  geometry/hitbox/hover/click action are unchanged.
 - Coverage: `host-wayland/tests/062-m6-session-attention.sh`,
   `102-clean-ui.sh` PASS.
 

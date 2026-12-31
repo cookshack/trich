@@ -13,12 +13,13 @@ Planner remains read-only with no plan-directory write carve-out (edit denied on
 `bin/oc-ensure` image rebuild and a new `trich-code` container to pick up the
 baked plugin.
 
-## Top-bar attention icon is a plain yell-coloured dot (2026-12-31)
+## Top-bar attention icon is a plain yellow dot (2026-12-31)
 
 The attention/Code Overview titlebar control now draws a single solid centred
-dot instead of a ring with an exclamation mark. Its colour is unchanged:
-`SYN_ERROR`, the same palette token as `yell` messages. Control geometry, hit
-target, hover background and click action are unchanged. Coverage:
+dot instead of a ring with an exclamation mark. Owner clarified the dot should
+be yellow: it uses `SYN_CONSTANT` (`--clr-syntax4`, yellow), distinct from the
+red `SYN_ERROR` used for `yell` messages. Control geometry, hit target, hover
+background and click action are unchanged. Coverage:
 `host-wayland/tests/062-m6-session-attention.sh` and `102-clean-ui.sh` PASS;
 details in `DECISIONS.md`.
 

@@ -1526,7 +1526,7 @@ M5 host cockpit (M5-T3, pure service client):
   lines/fields/order intact; focused Dir row is highlighted. Pending service
   attention is no longer appended as `[attention]` to the echo/status bar:
   the top-right toolbar shows a plain attention dot next to Calendar in the
-  yell colour while attention is pending and clicking it opens the Code Overview
+  yellow (`SYN_CONSTANT`) colour while attention is pending and clicking it opens the Code Overview
   buffer (`code overview`, `A-g o`; legacy alias command `attention show`).
 - Host prompt (buffer-owned window UI; prompt state is attached to the owner
   buffer/view ID rather than a pane or the whole window: every pane showing that

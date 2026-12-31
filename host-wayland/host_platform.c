@@ -716,7 +716,8 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
                     h->pointer_x >= axl && h->pointer_x < axl + awl &&
                     h->pointer_y >= ayl && h->pointer_y < ayl + ahl;
       HostColor cbg = hovered ? pal->background : pal->status_bg;
-      HostColor cfg = pal->syntax[SYN_ERROR];
+      /* Attention dot uses the yellow (--clr-syntax4 / SYN_CONSTANT) colour. */
+      HostColor cfg = pal->syntax[SYN_CONSTANT];
 
       buf_fill_color(b, bx, by, bx + bw2, by + bh2, cbg);
       host_draw_attention_icon(b, bx, by, bw2, bh2, sc, cfg, 0, 0, b->w,
