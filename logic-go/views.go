@@ -708,6 +708,19 @@ type serviceViewRec struct {
 	dirtyFrom   int
 }
 
+// paneViewPlace is the place a view occupied in a pane when the pane switched
+// away from it. It is keyed by view id, not pane, so switching buffers never
+// leaks one view's scroll or tail-follow state into another; returning to the
+// same view in the same pane restores it. Follow fields matter for live Code
+// transcripts and shell/compile output so a tail reader resumes at the newest
+// end while a history reader keeps their line.
+type paneViewPlace struct {
+	ScrollX          int
+	ScrollY          int
+	codeFollowInit   bool
+	codeFollowBottom bool
+}
+
 // Pane/frame terminology (Electron Bred): a window/area owns ordered tabs;
 // each tab owns a split tree of frames/panes; each pane shows exactly one
 // view/buffer. A frame is a vertical split (side-by-side column, vertical
@@ -721,12 +734,42 @@ type paneState struct {
 	ScrollY      int
 	History      []string
 	HistoryIndex int
+	// savedPlaces holds places for views previously shown in this pane.
+	savedPlaces map[string]paneViewPlace
 	// Code external-stream panes stay pinned to the transcript end while at the
 	// bottom: new output follows the end, scrolling up unpins, being at the end
 	// re-pins, and submitting a prompt pins the pane to the end again. Init is
 	// per-view so restored/initial positions seed the pin from actual scroll.
 	codeFollowInit   bool
 	codeFollowBottom bool
+}
+
+func (p *paneState) saveViewPlace(viewID string) {
+	if p == nil || viewID == "" {
+		return
+	}
+	if p.savedPlaces == nil {
+		p.savedPlaces = make(map[string]paneViewPlace)
+	}
+	p.savedPlaces[viewID] = paneViewPlace{
+		ScrollX: p.ScrollX, ScrollY: p.ScrollY,
+		codeFollowInit: p.codeFollowInit, codeFollowBottom: p.codeFollowBottom,
+	}
+}
+
+func (p *paneState) restoreViewPlace(viewID string) bool {
+	if p == nil || viewID == "" || p.savedPlaces == nil {
+		return false
+	}
+	place, ok := p.savedPlaces[viewID]
+	if !ok {
+		return false
+	}
+	p.ScrollX = place.ScrollX
+	p.ScrollY = place.ScrollY
+	p.codeFollowInit = place.codeFollowInit
+	p.codeFollowBottom = place.codeFollowBottom
+	return true
 }
 
 type areaTab struct {
@@ -1371,24 +1414,37 @@ func (vm *viewManager) activateView(core *SliceCore, p *paneState, viewID string
 	if _, n := vm.findPaneNode(p.ID); n == nil {
 		return false
 	}
-	if p.View != viewID {
-		// Pane scroll belongs to the view it was scrolling; don't leak a
-		// horizontal/vertical offset into a different buffer (e.g. a Code
-		// transcript inheriting an offset from a long source line).
-		p.ScrollX = 0
-		p.ScrollY = 0
-		p.codeFollowInit = false
-		p.codeFollowBottom = false
+	viewChanged := p.View != viewID
+	restoredPlace := false
+	if viewChanged {
+		// Stash the place of the view being left, then restore the target's
+		// own place if this pane showed it before. A view new to this pane
+		// starts at the top and must not inherit the previous view's offset
+		// (for example a Code transcript inheriting a long source line's
+		// horizontal scroll).
+		p.saveViewPlace(p.View)
+		restoredPlace = p.restoreViewPlace(viewID)
+		if !restoredPlace {
+			p.ScrollX = 0
+			p.ScrollY = 0
+			p.codeFollowInit = false
+			p.codeFollowBottom = false
+		}
 	}
 	p.View = viewID
 	if rec.Kind == viewKindExternal && rec.External != nil {
 		// Focusing a session acknowledges a plain ready turn-end attention
 		// item (reviewed / happy for now); blockers stay until acted on.
 		rec.External.clearReadyAttention()
-		// A newly shown Code transcript follows its end from the start;
-		// restored panes seed their pin from saved scroll on first observation.
-		p.codeFollowInit = true
-		p.codeFollowBottom = true
+		// A newly shown Code transcript (including a new split occurrence)
+		// follows its end from the start; restored panes seed their pin from
+		// saved scroll on first observation. A previously shown transcript
+		// keeps its saved tail-follow or scrolled-up place instead of silently
+		// repinning.
+		if viewChanged && !restoredPlace {
+			p.codeFollowInit = true
+			p.codeFollowBottom = true
+		}
 	}
 	vm.activePane = p.ID
 	vm.focus = viewID
@@ -1679,16 +1735,13 @@ func (vm *viewManager) splitPane(targetID, orientation, viewID string, core *Sli
 	old := node.Pane
 	pane := &paneState{ID: fmt.Sprintf("pane-%d", vm.nextPane)}
 	vm.nextPane++
-	if viewID != "" {
-		pane.View = viewID
-		pane.ScrollX = 0
-		pane.ScrollY = 0
-		// Trich Pane.split duplicates the current buffer/view into the new pane
-		// inside the active tab; the source pane is left untouched. The same
-		// view ID may therefore belong to multiple panes in one tab, and
-		// targeting resolves the active pane first, then a pane actively showing
-		// it, then the first showing/containing pane in layout order.
-	}
+	// Trich Pane.split duplicates the current buffer/view into the new pane
+	// inside the active tab; the source pane is left untouched. activateView
+	// below establishes the new occurrence so it starts at the top (and Code
+	// transcripts pin to their end). The same view ID may therefore belong to
+	// multiple panes in one tab, and targeting resolves the active pane first,
+	// then a pane actively showing it, then the first showing/containing pane
+	// in layout order.
 	node.Pane = nil
 	node.Orientation = orientation
 	node.Ratio = splitDefaultRatio

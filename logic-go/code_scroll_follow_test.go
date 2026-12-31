@@ -225,3 +225,75 @@ func TestCodePromptAndSteerJumpToEnd(t *testing.T) {
 		t.Fatalf("failed prompt mutated scroll: y=%d pin=%v", p.ScrollY, p.codeFollowBottom)
 	}
 }
+
+func TestCodeTranscriptPlaceSurvivesInterruptingBuffer(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	svc, ioc, rec, p := newCodeScrollFollowTestService(t, work)
+	emitCodeScrollText(svc, strings.Repeat("initial transcript line\n", 40))
+	_, prevMax := buildCodeScrollView(t, svc, rec, p)
+	if prevMax <= 0 || !p.codeFollowBottom {
+		t.Fatalf("initial transcript not pinned at tail: max=%d pin=%v",
+			prevMax, p.codeFollowBottom)
+	}
+
+	write := func(name string) {
+		if err := os.WriteFile(filepath.Join(work, name), []byte("interrupt\n"), 0666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	openInterrupt := func(id, name string) {
+		r := revealReq(t, svc, ioc, fmt.Sprintf(
+			`{"v":1,"id":%q,"op":"open-file","path":%q}`, id, name))
+		if r["ok"] != true {
+			t.Fatalf("open %s failed: %v", name, r)
+		}
+		if p.View == rec.ID || p.ScrollY != 0 {
+			t.Fatalf("interrupt %s inherited Code place: view=%q y=%d",
+				name, p.View, p.ScrollY)
+		}
+	}
+	buryInterrupt := func(id string) {
+		r := revealReq(t, svc, ioc, fmt.Sprintf(`{"v":1,"id":%q,"op":"bury"}`, id))
+		if r["ok"] != true || r["focus"] != rec.ID {
+			t.Fatalf("%s bury did not return to Code: %v focus=%q", id, r, r["focus"])
+		}
+	}
+
+	// A tail follower returns at the newest end after output arrived while
+	// another buffer was in front. Use the Code buffer's own N action (a
+	// New Code Session draft) as the exact interrupting buffer.
+	r := revealReq(t, svc, ioc,
+		`{"v":1,"id":"open-code-new","op":"builtin","action":"open","surface":"code-new"}`)
+	if r["ok"] != true {
+		t.Fatalf("open code-new failed: %v", r)
+	}
+	if p.View == rec.ID || p.ScrollY != 0 {
+		t.Fatalf("code-new inherited Code place: view=%q y=%d", p.View, p.ScrollY)
+	}
+	emitCodeScrollText(svc, strings.Repeat("hidden tail line\n", 20))
+	buryInterrupt("bury-code-new")
+	scroll, maxScroll := buildCodeScrollView(t, svc, rec, p)
+	if maxScroll <= prevMax || scroll != maxScroll || !p.codeFollowBottom {
+		t.Fatalf("tail place lost across interrupt: scroll=%d max=%d prev=%d pin=%v",
+			scroll, maxScroll, prevMax, p.codeFollowBottom)
+	}
+
+	// A reader scrolled up keeps the same line, is not repinned, and later
+	// output does not yank the viewport to the tail.
+	svc.handleLine(fmt.Sprintf(
+		`{"v":1,"id":"code-up","op":"view-scroll","pane":%q,"y":1}`, p.ID))
+	if r := ioc.lastResponse(t); r["ok"] != true || p.ScrollY != 1 || p.codeFollowBottom {
+		t.Fatalf("scroll Code up failed: %v y=%d pin=%v", r, p.ScrollY, p.codeFollowBottom)
+	}
+	prevMax = maxScroll
+	write("two.txt")
+	openInterrupt("open-two", "two.txt")
+	emitCodeScrollText(svc, strings.Repeat("more hidden output\n", 20))
+	buryInterrupt("bury-two")
+	scroll, maxScroll = buildCodeScrollView(t, svc, rec, p)
+	if maxScroll <= prevMax || scroll != 1 || p.codeFollowBottom {
+		t.Fatalf("scrolled-up place lost across interrupt: scroll=%d max=%d prev=%d pin=%v",
+			scroll, maxScroll, prevMax, p.codeFollowBottom)
+	}
+}

@@ -313,11 +313,12 @@ func TestBufferRingRestoreAndRemove(t *testing.T) {
 	assertRing(t, "remove set", vm.ringSnapshot(), []string{c.ID, b.ID})
 }
 
-func TestActivateViewResetsPaneScrollOnViewChange(t *testing.T) {
+func TestActivateViewRestoresOwnPlaceWithoutLeaking(t *testing.T) {
 	t.Parallel()
 	vm := newViewManager()
 	a := vm.newView(viewKindEditable, "document", "a.txt")
 	b := vm.newView(viewKindEditable, "document", "b.txt")
+	c := vm.newView(viewKindEditable, "document", "c.txt")
 	p := vm.activePaneState()
 	if p == nil {
 		t.Fatal("missing active pane")
@@ -335,5 +336,14 @@ func TestActivateViewResetsPaneScrollOnViewChange(t *testing.T) {
 	}
 	if p.ScrollX != 0 || p.ScrollY != 0 {
 		t.Fatalf("view switch leaked pane scroll: x=%d y=%d", p.ScrollX, p.ScrollY)
+	}
+	if !vm.activateView(nil, p, a.ID, false) {
+		t.Fatal("reactivate a failed")
+	}
+	if p.ScrollX != 7 || p.ScrollY != 3 {
+		t.Fatalf("return to a lost its place: x=%d y=%d", p.ScrollX, p.ScrollY)
+	}
+	if !vm.activateView(nil, p, c.ID, false) || p.ScrollX != 0 || p.ScrollY != 0 {
+		t.Fatalf("never-shown c inherited scroll: x=%d y=%d", p.ScrollX, p.ScrollY)
 	}
 }

@@ -13,6 +13,20 @@ Planner remains read-only with no plan-directory write carve-out (edit denied on
 `bin/oc-ensure` image rebuild and a new `trich-code` container to pick up the
 baked plugin.
 
+## Pane switching remembers each view's place (2026-12-31)
+
+Interrupting a buffer and burying the interruption (including `N`/New Code
+Session from a Code transcript) now returns to the original view's own place:
+source buffers restore their viewport without moving the point, a tail-followed
+Code transcript catches up to the newest end after hidden output, and a
+scrolled-up transcript stays on the same line without being repinned. A view
+new to the pane still starts at the top with no leaked scroll; split
+occurrences remain independent. Coverage:
+`TestBuryRestoresEditableViewportPlace`,
+`TestCodeTranscriptPlaceSurvivesInterruptingBuffer`,
+`TestActivateViewRestoresOwnPlaceWithoutLeaking`, full `go test .` PASS;
+details in `DECISIONS.md`.
+
 ## Code thinking toggle keeps transcript cache (2026-12-31)
 
 Owner reported `t` flipping the Code thinking icon fast while transcript content

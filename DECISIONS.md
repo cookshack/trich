@@ -21,6 +21,26 @@ changes need an entry here before implementation lands.
 
 ## Top-bar attention icon is a plain yell-coloured dot (2026-12-31)
 
+## Pane switching remembers each view's place (2026-12-31)
+
+Owner reported losing their place after interrupting a buffer (for example `N`
+opening a New Code Session draft in a Code buffer) and burying it: the original
+buffer returned, but its viewport was much further up. Pane scrolling was
+per-pane only, and switching views deliberately zeroed `ScrollX`/`ScrollY` and
+follow state to stop offsets leaking across buffers, so returning could not
+restore where the reader was. Panes now stash a place per view id (scroll x/y
+plus Code/shell tail-follow init/bottom state) when switching away and restore
+that view's own place on return; a view never shown in that pane still starts
+at 0 and inherits nothing. This keeps split occurrences independent, restores
+an editable file viewport without moving the point, and preserves a live Code
+transcript as either tail-follow (catching up to the newest end after hidden
+output) or scrolled-up (same line, not repinned). Same-view activation no
+longer silently repins a scrolled-up transcript; a new split occurrence still
+starts at the Code tail.
+- Coverage: `TestBuryRestoresEditableViewportPlace`,
+  `TestCodeTranscriptPlaceSurvivesInterruptingBuffer` (uses `code-new`),
+  `TestActivateViewRestoresOwnPlaceWithoutLeaking`, full `go test .` PASS.
+
 ## First-launch window default is 1200x800; legacy 800x200 migrates once (2026-12-31)
 
 Owner asked for a more reasonable initial window size before any resize. Fresh
