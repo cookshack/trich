@@ -643,9 +643,9 @@ const baseRow = contentRows > 1 ? 1 : 0
 const headerRow = baseRow + inputRows + 1
 const x = render.x + 40
 const y = r => render.y + (r + 0.5) * lineH
-console.log(x, y(headerRow), y(headerRow + 1), y(headerRow + 2), y(headerRow + 3))
+console.log(x, y(headerRow), y(headerRow + 1), y(headerRow + 2), y(headerRow + 3), y(baseRow))
 NODE
-read -r M_PTR_X M_PTR_HEADER M_PTR_ROW0 M_PTR_ROW1 M_PTR_ROW2 <"$M_DIR/pointer-geom.txt"
+read -r M_PTR_X M_PTR_HEADER M_PTR_ROW0 M_PTR_ROW1 M_PTR_ROW2 M_PTR_TITLE <"$M_DIR/pointer-geom.txt"
 cat >"$M_PTR" <<SCRIPT
 command run code
 key N
@@ -655,6 +655,8 @@ click-at $M_PTR_X $M_PTR_ROW2
 click-at $M_PTR_X $M_PTR_ROW0
 click-at $M_PTR_X $M_PTR_ROW1
 click-at $M_PTR_X $M_PTR_HEADER
+click-at $M_PTR_X $M_PTR_TITLE
+text after-click
 SCRIPT
 run_m_host "$M1_RT" "$WORK" "$M_PTR" "$M_DIR/host-pointer.out" \
   "$M_DIR/host-pointer.err" "$M_DIR/steps-pointer" "$M_DIR/host-pointer.ppm"
@@ -682,12 +684,18 @@ want.forEach((sel, i) => {
   if (!re.test(toggles[i])) fail('pointer toggle ' + i + ' mismatch ' + toggles[i] + ' want selected=' + sel)
 })
 const focuses = lines.filter(l => l.startsWith('info code_mounts action=focus source=pointer '))
-if (focuses.length !== 6) fail('pointer focus count ' + focuses.length + ' want 6')
+if (focuses.length !== 7) fail('pointer focus count ' + focuses.length + ' want 7')
 if (!/selected=2 cursor=0 /.test(focuses[0])) fail('header click toggled or moved cursor: ' + focuses[0])
 if (!/selected=1 cursor=0 /.test(focuses[4])) fail('alpha click did not toggle read-only row: ' + focuses[4])
-one(/^info code_mounts_render active=1 kind=code-new theme=dark scale=1 .*count=3 selected=0 cursor=1 scroll=0 focus=mounts/, 'pointer-off render state')
+if (!/focus=title .*selected=0 cursor=1 /.test(focuses[6])) fail('title click did not focus title: ' + focuses[6])
+one(/^info prompt_pointer kind=code-new action=cursor source=pointer row=\d+ index=0 count=0 reason=input col=\d+ scroll_col=0$/, 'title pointer cursor')
+one(/^info host_prompt active=1 kind=code-new .*text="after-click" event=edit$/, 'title click typing')
+const renders = lines.filter(l => l.startsWith('info code_mounts_render '))
+const lastRender = renders[renders.length - 1] || ''
+if (!/count=3 selected=0 cursor=1 scroll=0 focus=title/.test(lastRender))
+  fail('title click did not restore title-focus render: ' + lastRender)
 NODE
-echo "test: 129 code-new mount pointer click/header/read-only toggle PASS"
+echo "test: 129 code-new mount pointer click/header/read-only/title-focus toggle PASS"
 
 # A-p/Up/C-p recall the shared initial Code prompt history in the code-new
 # title input while the mount checklist stays visible; A-n/Down restore the

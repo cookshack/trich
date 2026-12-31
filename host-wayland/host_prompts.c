@@ -11733,6 +11733,11 @@ int host_code_new_prompt_pointer_click(Host *h, double lx, double ly,
   int row = 0;
   int mount_row = -1;
   int mount_kind = 0;
+  int title_click = 0;
+  int title_row = 0;
+  int title_col = 0;
+  size_t title_off = 0;
+  size_t title_len = 0;
 
   if (!h || !h->svc || h->line_h <= 0 || h->cell_w <= 0.0)
     return 0;
@@ -11794,12 +11799,82 @@ int host_code_new_prompt_pointer_click(Host *h, double lx, double ly,
       if (content_y0 > py1)
         content_y0 = py1;
       row = (by - content_y0) / h->line_h;
-      if (!host_code_new_mount_layout(h, px0, px1, content_rows,
-                                      &mount_layout))
-        return 0;
-      mount_kind = host_code_new_mount_hit(&mount_layout, row, &mount_row);
-      if (mount_kind == 0)
-        return 0;
+      {
+        int base_row = content_rows > 1 ? 1 : 0;
+        int input_y0 = content_y0 + base_row * h->line_h;
+        int input_clip_rows = content_rows - base_row;
+        int rows_left;
+        int input_cols;
+        int input_rows;
+        int field_rows;
+
+        if (input_clip_rows < 1)
+          input_clip_rows = 1;
+        rows_left = input_clip_rows < 1 ? 1 : input_clip_rows;
+        input_cols = host_code_new_input_cols(h, px0, px1);
+        input_rows = host_code_new_input_rows(h, input_cols, rows_left);
+        field_rows = input_rows < input_clip_rows ? input_rows
+                                                  : input_clip_rows;
+        if (bx >= px0 && bx < px1 && by >= input_y0 &&
+            by < input_y0 + field_rows * h->line_h) {
+          char copy[sizeof(h->host_prompt_text)];
+          char *text = h->host_prompt_text;
+          int tx0 = 0;
+          int tx1 = 0;
+          double cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
+          int raw;
+          int total_rows;
+          int visible_lines;
+          int first_line;
+          int max_first;
+          int target_line;
+          size_t line_start = 0;
+          size_t line_end = 0;
+
+          host_code_new_text_x_bounds(h, px0, px1, &tx0, &tx1);
+          raw = (int)floor(((double)bx - (double)tx0) / cw);
+          if (raw < 0)
+            raw = 0;
+          title_len = strlen(text);
+          snprintf(copy, sizeof(copy), "%s", text);
+          total_rows = host_prompt_visual_row_count(text, title_len,
+                                                    input_cols);
+          if (total_rows < 1)
+            total_rows = 1;
+          visible_lines = input_rows < total_rows ? input_rows : total_rows;
+          first_line = h->host_prompt_scroll_line;
+          if (first_line < 0)
+            first_line = 0;
+          max_first = total_rows - visible_lines;
+          if (max_first < 0)
+            max_first = 0;
+          if (first_line > max_first)
+            first_line = max_first;
+          target_line =
+              first_line + (int)((by - input_y0) / h->line_h);
+          if (target_line < 0)
+            target_line = 0;
+          if (target_line >= total_rows)
+            target_line = total_rows - 1;
+          h->host_prompt_scroll_line = first_line;
+          host_prompt_visual_row_bounds(copy, title_len, input_cols,
+                                        target_line, &line_start, &line_end);
+          title_off = host_prompt_panel_click_offset(copy, title_len,
+                                                     line_start, line_end, raw);
+          title_row = target_line;
+          title_col = raw;
+          title_click = 1;
+        }
+      }
+      if (!title_click) {
+        if (!host_code_new_mount_layout(h, px0, px1, content_rows,
+                                        &mount_layout))
+          return 0;
+        mount_kind =
+            host_code_new_mount_hit(&mount_layout, row, &mount_row);
+        if (mount_kind == 0)
+          return 0;
+      }
     }
     snprintf(pane_id, sizeof(pane_id), "%s", p->id ? p->id : "");
     snprintf(view_id, sizeof(view_id), "%s", e->id ? e->id : p->view);
@@ -11816,6 +11891,27 @@ int host_code_new_prompt_pointer_click(Host *h, double lx, double ly,
     }
     host_code_new_sync_ui(h);
     if (!host_code_new_focused(h) || strcmp(h->code_new_view, view_id) != 0) {
+      h->redraw_needed = 1;
+      return 1;
+    }
+    if (title_click) {
+      char copy[sizeof(h->host_prompt_text)];
+      int was_mounts = h->host_prompt_mounts_focus;
+
+      snprintf(copy, sizeof(copy), "%s", h->host_prompt_text);
+      host_prompt_set_text(h, copy, title_off);
+      if (was_mounts && host_prompt_code_mounts_active(h))
+        host_prompt_code_mounts_focus(h, 0, src);
+      else {
+        h->host_prompt_mounts_focus = 0;
+        host_prompt_log(h, "edit");
+        if (h->code_new_editing && !h->host_prompt_active)
+          host_code_new_push_state(h, "title_click");
+      }
+      printf("info prompt_pointer kind=code-new action=cursor source=%s "
+             "row=%d index=%zu count=%zu reason=input col=%d scroll_col=0\n",
+             src, title_row, title_off, title_len, title_col);
+      fflush(stdout);
       h->redraw_needed = 1;
       return 1;
     }
