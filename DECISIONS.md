@@ -3,6 +3,25 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Scrollbar arrows and hit targets bigger again (M8-T73, 2027-01-01)
+
+- Owner follow-up: arrow buttons were still hard to click after M8-T65.
+- Host-only sizing: vertical gutter 16 -> 18 logical px, horizontal bar
+  14 -> 18, arrow button height/width 14 -> 18 (vertical short panes clamp
+  the button height down to fit a visible track, minimum 13 px, so tiny
+  120x100 panes keep their scrollbar and still get 15 px buttons); arrow
+  triangles 5 -> 6 px half-width, 5 -> 6 px tall double (1 px gap), 6 -> 8 px
+  tall single; minimum thumb 20 -> 22 px. All values scale with host output
+  scale.
+- Geometry, hit-testing, text clipping, hover regions and track insets all
+  derive from `HostScrollbarGeom`; drawing computes arrow offsets from the
+  effective button height so clamped short-pane buttons keep evenly spaced
+  arrows.
+- Coverage: `host_unit_tests.c` enlarged geometry/scale/short-pane clamp and
+  icon-ink bounding-box checks (4485/0); updated `202-test-buf.sh` min-thumb
+  math; `202`/`158`/`094`/`188`/`241`/`223` PASS. Host-only; no service/
+  protocol/restore changes.
+
 ## Code prompt histories split strictly by prompt widget (M8-T70, 2027-01-01)
 
 - Owner requirement: there must be two Code prompt histories, one for the

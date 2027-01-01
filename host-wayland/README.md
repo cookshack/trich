@@ -5786,15 +5786,16 @@ scroll or prompt/overlay precedence:
 
 ## Trich-style scrollbars and selection/edit redraw
 
-- **Scrollbars** mirror `js/scrollbar.mjs` + `css/bred.css`: a vertical 16
+- **Scrollbars** mirror `js/scrollbar.mjs` + `css/bred.css`: a vertical 18
   logical px gutter on the right of overflowing panes/core/man, filled
   with the bar background and containing double/single arrow buttons at each
-  end (14 logical px button height) plus a rounded pill thumb (min 20 px,
+  end (18 logical px button height; short panes clamp the button height down
+  to 13 px to keep a visible track) plus a rounded pill thumb (min 22 px,
   inset 3 px) in the dim text colour; the text clip reserves this gutter so
-  text never overlaps it. Arrow triangles are 5 px half-width, 5 px tall for
-  double and 6 px tall for single arrows (all scale with the host output
-  scale). Horizontal
-  bars are a 14 logical px bare overlay at the pane bottom shown only while
+  text never overlaps it. Arrow triangles are 6 px half-width, 6 px tall for
+  double arrows (two triangles with a 1 px gap) and 8 px tall for single
+  arrows (all scale with the host output scale). Horizontal
+  bars are an 18 logical px bare overlay at the pane bottom shown only while
   the pointer is near or dragging, drawn over the active-line underline when
   scrolled. Pointer click handles arrow buttons, track paging, and thumb drag
   (`scrollbar_drag` logs); wheel/hover state is preserved, and every scrollbar

@@ -213,13 +213,20 @@ static inline int host_chrome_icon_stroke(double sc) {
 #define HOST_WINDOW_MOVE_DRAG_THRESHOLD_LOGICAL 4.0
 
 /* Trich's custom scrollbars (js/scrollbar.mjs, css/bred.css). */
-#define SCROLLBAR_W_LOGICAL 16
+#define SCROLLBAR_W_LOGICAL 18
 
-#define SCROLLBAR_H_LOGICAL 14
+#define SCROLLBAR_H_LOGICAL 18
 
-#define SCROLLBAR_BTN_LOGICAL 14
+#define SCROLLBAR_BTN_LOGICAL 18
 
-#define SCROLLBAR_MIN_THUMB_LOGICAL 20
+#define SCROLLBAR_MIN_THUMB_LOGICAL 22
+
+/* Arrow triangle metrics (logical px); double arrows stack two triangles
+ * separated by the gap. */
+#define SCROLLBAR_ARROW_HALF_LOGICAL 6
+#define SCROLLBAR_ARROW_DOUBLE_LOGICAL 6
+#define SCROLLBAR_ARROW_SINGLE_LOGICAL 8
+#define SCROLLBAR_ARROW_GAP_LOGICAL 1
 
 #define WINDOW_CTRL_COUNT 4
 

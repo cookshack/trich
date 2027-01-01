@@ -2608,44 +2608,51 @@ static void test_scrollbar_geometry(void) {
   memset(&g, 0, sizeof(g));
   ok = host_sb_v_geom(1, 0, 0, 800, 400, 100, 20, 0, 0, 0, &g);
   CHECK_INT(ok, 1, "vertical scrollbar present");
-  CHECK_INT(g.x1 - g.x0, 16, "vertical gutter 16 logical px");
-  CHECK_INT(g.btn, 14, "vertical button 14 logical px");
-  CHECK_INT(g.track_y0, 28, "vertical track starts after two buttons");
-  CHECK_INT(g.track_y1, 372, "vertical track ends before two buttons");
-  CHECK_INT(g.track_len, 344, "vertical track length");
+  CHECK_INT(g.x1 - g.x0, 18, "vertical gutter 18 logical px");
+  CHECK_INT(g.btn, 18, "vertical button 18 logical px");
+  CHECK_INT(g.track_y0, 36, "vertical track starts after two buttons");
+  CHECK_INT(g.track_y1, 364, "vertical track ends before two buttons");
+  CHECK_INT(g.track_len, 328, "vertical track length");
   ok = host_sb_v_geom(1, 0, 0, 800, 400, 100000, 1, 0, 0, 0, &g);
   CHECK_INT(ok, 1, "vertical min-thumb geometry");
-  CHECK_INT(g.thumb_len, 20, "vertical thumb min length 20");
+  CHECK_INT(g.thumb_len, 22, "vertical thumb min length 22");
   ok = host_sb_v_geom(2, 0, 0, 800, 400, 100, 20, 0, 0, 0, &g);
   CHECK_INT(ok, 1, "scale2 vertical scrollbar present");
-  CHECK_INT(g.x1 - g.x0, 32, "scale2 vertical gutter 32 px");
-  CHECK_INT(g.btn, 28, "scale2 vertical button 28 px");
-  CHECK_INT(g.track_y0, 56, "scale2 vertical track start");
+  CHECK_INT(g.x1 - g.x0, 36, "scale2 vertical gutter 36 px");
+  CHECK_INT(g.btn, 36, "scale2 vertical button 36 px");
+  CHECK_INT(g.track_y0, 72, "scale2 vertical track start");
   ok = host_sb_v_geom(2, 0, 0, 800, 400, 100000, 1, 0, 0, 0, &g);
-  CHECK_INT(g.thumb_len, 40, "scale2 vertical thumb min length 40");
-  ok = host_sb_v_geom(1, 0, 0, 31, 400, 100, 20, 0, 0, 0, &g);
+  CHECK_INT(g.thumb_len, 44, "scale2 vertical thumb min length 44");
+  ok = host_sb_v_geom(1, 0, 0, 35, 400, 100, 20, 0, 0, 0, &g);
   CHECK_INT(ok, 0, "vertical bar hidden narrower than two gutters");
-  ok = host_sb_v_geom(1, 0, 0, 800, 56, 100, 20, 0, 0, 0, &g);
-  CHECK_INT(ok, 0, "vertical bar hidden below four buttons + 1px");
-  ok = host_sb_v_geom(1, 0, 0, 800, 57, 100, 20, 0, 0, 0, &g);
-  CHECK_INT(ok, 1, "vertical bar fits four 14px buttons at 57px");
+  ok = host_sb_v_geom(1, 0, 0, 800, 52, 100, 20, 0, 0, 0, &g);
+  CHECK_INT(ok, 0, "vertical bar hidden below four 13px arrow stacks");
+  ok = host_sb_v_geom(1, 0, 0, 800, 53, 100, 20, 0, 0, 0, &g);
+  CHECK_INT(ok, 1, "vertical bar fits minimal 13px buttons at 53px");
+  CHECK_INT(g.btn, 13, "minimal pane scrollbar uses 13px buttons");
+  ok = host_sb_v_geom(1, 0, 0, 800, 62, 100, 20, 0, 0, 0, &g);
+  CHECK_INT(ok, 1, "tiny 62px pane keeps scrollbar");
+  CHECK_INT(g.btn, 15, "tiny pane scrollbar clamps button height to 15px");
+  ok = host_sb_v_geom(1, 0, 0, 800, 73, 100, 20, 0, 0, 0, &g);
+  CHECK_INT(ok, 1, "vertical bar fits four 18px buttons at 73px");
+  CHECK_INT(g.btn, 18, "normal pane scrollbar keeps 18px buttons");
 
   memset(&g, 0, sizeof(g));
   ok = host_sb_h_geom(1, 0, 0, 800, 400, 100000, 1, 0, &g);
   CHECK_INT(ok, 1, "horizontal scrollbar present");
-  CHECK_INT(g.y1 - g.y0, 14, "horizontal bar 14 logical px");
-  CHECK_INT(g.btn, 14, "horizontal button 14 logical px");
-  CHECK_INT(g.track_x0, 28, "horizontal track start");
-  CHECK_INT(g.track_x1, 772, "horizontal track end");
-  CHECK_INT(g.thumb_len, 20, "horizontal thumb min length 20");
+  CHECK_INT(g.y1 - g.y0, 18, "horizontal bar 18 logical px");
+  CHECK_INT(g.btn, 18, "horizontal button 18 logical px");
+  CHECK_INT(g.track_x0, 36, "horizontal track start");
+  CHECK_INT(g.track_x1, 764, "horizontal track end");
+  CHECK_INT(g.thumb_len, 22, "horizontal thumb min length 22");
   ok = host_sb_h_geom(2, 0, 0, 800, 400, 100000, 1, 0, &g);
   CHECK_INT(ok, 1, "scale2 horizontal scrollbar present");
-  CHECK_INT(g.y1 - g.y0, 28, "scale2 horizontal bar 28 px");
-  CHECK_INT(g.thumb_len, 40, "scale2 horizontal thumb min length 40");
+  CHECK_INT(g.y1 - g.y0, 36, "scale2 horizontal bar 36 px");
+  CHECK_INT(g.thumb_len, 44, "scale2 horizontal thumb min length 44");
 }
 
 static void test_scrollbar_icon_ink(void) {
-  static unsigned char pixels[128 * 400 * 4];
+  static unsigned char pixels[128 * 320 * 4];
   static const int scales[2] = { 1, 2 };
   Host h;
   HostScrollbarGeom g;
@@ -2658,6 +2665,13 @@ static void test_scrollbar_icon_ink(void) {
     int cx;
     int minx, maxx, miny, maxy;
     int y0, y1;
+    int ah = SCROLLBAR_ARROW_HALF_LOGICAL * s;
+    int dh = SCROLLBAR_ARROW_DOUBLE_LOGICAL * s;
+    int sh = SCROLLBAR_ARROW_SINGLE_LOGICAL * s;
+    int gap = SCROLLBAR_ARROW_GAP_LOGICAL * s;
+    int doff;
+    int soff;
+    int bot_hi;
 
     memset(&h, 0, sizeof(h));
     memset(&g, 0, sizeof(g));
@@ -2666,30 +2680,33 @@ static void test_scrollbar_icon_ink(void) {
     h.palette_id = 0;
     h.scale = s;
     b.data = pixels;
-    b.w = 128 * s;
-    b.h = 400 * s;
+    b.w = 64 * s;
+    b.h = 160 * s;
     b.stride = b.w * 4;
     g.present = 1;
-    g.x0 = b.w - 16 * s;
+    g.x0 = b.w - 18 * s;
     g.x1 = b.w;
     g.y0 = 0;
     g.y1 = b.h;
-    g.btn = 14 * s;
+    g.btn = 18 * s;
     g.track_x0 = g.x0;
     g.track_x1 = g.x1;
-    g.track_y0 = 28 * s;
-    g.track_y1 = g.y1 - 28 * s;
+    g.track_y0 = 36 * s;
+    g.track_y1 = g.y1 - 36 * s;
     g.track_len = g.track_y1 - g.track_y0;
     g.thumb_pos = g.track_y0;
-    g.thumb_len = 20 * s;
+    g.thumb_len = 22 * s;
     g.total = 100;
     g.visible = 20;
     g.max_scroll = 80;
     host_draw_scrollbar(&h, &b, &g, HOST_SB_TARGET_SERVICE_LOCAL, "");
     pal = host_palette(&h);
     cx = (g.x0 + g.x1) / 2;
+    doff = (g.btn - (2 * dh + gap)) / 2;
+    soff = (g.btn - sh) / 2;
+    bot_hi = g.btn - doff - 2 * dh - gap;
 
-    /* Single up icon in the second button: 11px wide, 6px tall at scale 1. */
+    /* Single up icon in the second button: 13px wide, 8px tall at scale 1. */
     minx = b.w;
     maxx = -1;
     miny = b.h;
@@ -2704,12 +2721,12 @@ static void test_scrollbar_icon_ink(void) {
         if (y0 > maxy) maxy = y0;
       }
     }
-    CHECK_INT(minx, cx - 5 * s, "single-up icon left edge");
-    CHECK_INT(maxx, cx + 5 * s, "single-up icon right edge");
-    CHECK_INT(maxx - minx + 1, 10 * s + 1, "single-up icon half-width 5");
-    CHECK_INT(miny, g.btn + 4 * s, "single-up icon top offset");
-    CHECK_INT(maxy - miny + 1, 6 * s, "single-up icon height 6");
-    /* Top double-up: two 5px triangles with a 1px gap. */
+    CHECK_INT(minx, cx - ah, "single-up icon left edge");
+    CHECK_INT(maxx, cx + ah, "single-up icon right edge");
+    CHECK_INT(maxx - minx + 1, 2 * ah + 1, "single-up icon half-width 6");
+    CHECK_INT(miny, g.btn + soff, "single-up icon top offset");
+    CHECK_INT(maxy - miny + 1, sh, "single-up icon height 8");
+    /* Top double-up: two 6px triangles with a 1px gap. */
     miny = b.h;
     maxy = -1;
     maxx = -1;
@@ -2722,9 +2739,9 @@ static void test_scrollbar_icon_ink(void) {
         if (y0 > maxy) maxy = y0;
       }
     }
-    CHECK_INT(maxx - cx + 1, 5 * s + 1, "double-up icon half-width 5");
-    CHECK_INT(miny, 1 * s, "double-up icon top offset");
-    CHECK_INT(maxy - miny + 1, 11 * s, "double-up two 5px triangles");
+    CHECK_INT(maxx - cx + 1, ah + 1, "double-up icon half-width 6");
+    CHECK_INT(miny, doff, "double-up icon top offset");
+    CHECK_INT(maxy - miny + 1, 2 * dh + gap, "double-up two 6px triangles");
     /* Bottom double-down mirrors the top double-up. */
     miny = b.h;
     maxy = -1;
@@ -2739,9 +2756,9 @@ static void test_scrollbar_icon_ink(void) {
         if (y0 > maxy) maxy = y0;
       }
     }
-    CHECK_INT(maxx - cx + 1, 5 * s + 1, "double-down icon half-width 5");
-    CHECK_INT(miny - y1, 2 * s, "double-down icon top offset");
-    CHECK_INT(maxy - miny + 1, 11 * s, "double-down two 5px triangles");
+    CHECK_INT(maxx - cx + 1, ah + 1, "double-down icon half-width 6");
+    CHECK_INT(miny, y1 + bot_hi, "double-down icon top offset");
+    CHECK_INT(maxy - miny + 1, 2 * dh + gap, "double-down two 6px triangles");
   }
 }
 

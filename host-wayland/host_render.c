@@ -526,6 +526,7 @@ int host_sb_v_geom(int s, int x0, int y0, int x1, int y1, int total,
                           int max_scroll, HostScrollbarGeom *g) {
   int bw;
   int btn;
+  int min_btn;
   long long len;
   int min_thumb;
 
@@ -538,8 +539,14 @@ int host_sb_v_geom(int s, int x0, int y0, int x1, int y1, int total,
     return 0;
   bw = SCROLLBAR_W_LOGICAL * s;
   btn = SCROLLBAR_BTN_LOGICAL * s;
-  if (x1 - x0 < bw * 2 || y1 - y0 < 4 * btn + s)
+  min_btn = (2 * SCROLLBAR_ARROW_DOUBLE_LOGICAL +
+             SCROLLBAR_ARROW_GAP_LOGICAL) * s;
+  if (x1 - x0 < bw * 2 || y1 - y0 < 4 * min_btn + s)
     return 0;
+  /* Short panes (e.g. tiny 120x100 windows) shrink the arrow buttons just
+   * enough to keep a visible track instead of hiding the scrollbar. */
+  if (4 * btn + s > y1 - y0)
+    btn = (y1 - y0 - s) / 4;
   g->present = 1;
   g->is_h = 0;
   g->x0 = x1 - bw;
@@ -806,59 +813,75 @@ void host_draw_scrollbar(Host *h, ShmBuffer *b,
       if (host_sb_pointer_in_rect(h, g->x0, y0, g->x1, y1))
         hovered = 1;
     }
+    int ah = SCROLLBAR_ARROW_HALF_LOGICAL * s;
+    int dh = SCROLLBAR_ARROW_DOUBLE_LOGICAL * s;
+    int sh = SCROLLBAR_ARROW_SINGLE_LOGICAL * s;
+    int gap = SCROLLBAR_ARROW_GAP_LOGICAL * s;
+    int doff = (g->btn - (2 * dh + gap)) / 2;
+    int soff = (g->btn - sh) / 2;
+    int bot_lo = g->btn - doff - dh;
+    int bot_hi = g->btn - doff - 2 * dh - gap;
+
     (void)hovered;
     /* top double-up */
     btn_y = g->y0;
     if (host_sb_pointer_in_rect(h, g->x0, btn_y, g->x1, btn_y + g->btn))
       buf_fill_color(b, g->x0, btn_y, g->x1, btn_y + g->btn,
                      pal->background);
-    host_draw_tri_up(b, cx, btn_y + 1 * s, 5 * s, 5 * s, pal->text_dim);
-    host_draw_tri_up(b, cx, btn_y + 7 * s, 5 * s, 5 * s, pal->text_dim);
+    host_draw_tri_up(b, cx, btn_y + doff, ah, dh, pal->text_dim);
+    host_draw_tri_up(b, cx, btn_y + doff + dh + gap, ah, dh, pal->text_dim);
     /* single up */
     btn_y = g->y0 + g->btn;
     if (host_sb_pointer_in_rect(h, g->x0, btn_y, g->x1, btn_y + g->btn))
       buf_fill_color(b, g->x0, btn_y, g->x1, btn_y + g->btn,
                      pal->background);
-    host_draw_tri_up(b, cx, btn_y + (g->btn - 6 * s) / 2, 5 * s, 6 * s,
-                     pal->text_dim);
+    host_draw_tri_up(b, cx, btn_y + soff, ah, sh, pal->text_dim);
     /* single down */
     btn_y = g->y1 - 2 * g->btn;
     if (host_sb_pointer_in_rect(h, g->x0, btn_y, g->x1, btn_y + g->btn))
       buf_fill_color(b, g->x0, btn_y, g->x1, btn_y + g->btn,
                      pal->background);
-    host_draw_tri_down(b, cx, btn_y + (g->btn - 6 * s) / 2, 5 * s, 6 * s,
-                       pal->text_dim);
+    host_draw_tri_down(b, cx, btn_y + soff, ah, sh, pal->text_dim);
     /* bottom double-down */
     btn_y = g->y1 - g->btn;
     if (host_sb_pointer_in_rect(h, g->x0, btn_y, g->x1, btn_y + g->btn))
       buf_fill_color(b, g->x0, btn_y, g->x1, btn_y + g->btn,
                      pal->background);
-    host_draw_tri_down(b, cx, btn_y + 2 * s, 5 * s, 5 * s, pal->text_dim);
-    host_draw_tri_down(b, cx, btn_y + 8 * s, 5 * s, 5 * s, pal->text_dim);
+    host_draw_tri_down(b, cx, btn_y + bot_hi, ah, dh, pal->text_dim);
+    host_draw_tri_down(b, cx, btn_y + bot_lo, ah, dh, pal->text_dim);
     /* thumb pill: 3px fill border around the scroll colour */
     host_draw_round_rect(b, g->x0 + 3 * s, g->thumb_pos + 3 * s,
                          g->x1 - 3 * s, g->thumb_pos + g->thumb_len - 3 * s,
                          pal->text_dim);
     return;
   }
-  /* Horizontal overlay bar: transparent strip, visible only on hover/drag. */
-  cy = (g->y0 + g->y1) / 2;
-  /* left double */
-  cx = g->x0;
-  host_draw_tri_left(b, cy, cx + 1 * s, 5 * s, 5 * s, pal->text_dim);
-  host_draw_tri_left(b, cy, cx + 7 * s, 5 * s, 5 * s, pal->text_dim);
-  /* single left */
-  cx = g->x0 + g->btn;
-  host_draw_tri_left(b, cy, cx + (g->btn - 6 * s) / 2, 5 * s, 6 * s,
-                     pal->text_dim);
-  /* single right */
-  cx = g->x1 - 2 * g->btn;
-  host_draw_tri_right(b, cy, cx + (g->btn - 6 * s) / 2, 5 * s, 6 * s,
-                      pal->text_dim);
-  /* right double */
-  cx = g->x1 - g->btn;
-  host_draw_tri_right(b, cy, cx + 2 * s, 5 * s, 5 * s, pal->text_dim);
-  host_draw_tri_right(b, cy, cx + 8 * s, 5 * s, 5 * s, pal->text_dim);
+  {
+    int ah = SCROLLBAR_ARROW_HALF_LOGICAL * s;
+    int dl = SCROLLBAR_ARROW_DOUBLE_LOGICAL * s;
+    int sl = SCROLLBAR_ARROW_SINGLE_LOGICAL * s;
+    int gap = SCROLLBAR_ARROW_GAP_LOGICAL * s;
+    int doff = (g->btn - (2 * dl + gap)) / 2;
+    int soff = (g->btn - sl) / 2;
+    int right_lo = g->btn - doff - dl;
+    int right_hi = g->btn - doff - 2 * dl - gap;
+
+    /* Horizontal overlay bar: transparent strip, visible only on hover/drag. */
+    cy = (g->y0 + g->y1) / 2;
+    /* left double */
+    cx = g->x0;
+    host_draw_tri_left(b, cy, cx + doff, ah, dl, pal->text_dim);
+    host_draw_tri_left(b, cy, cx + doff + dl + gap, ah, dl, pal->text_dim);
+    /* single left */
+    cx = g->x0 + g->btn;
+    host_draw_tri_left(b, cy, cx + soff, ah, sl, pal->text_dim);
+    /* single right */
+    cx = g->x1 - 2 * g->btn;
+    host_draw_tri_right(b, cy, cx + soff, ah, sl, pal->text_dim);
+    /* right double */
+    cx = g->x1 - g->btn;
+    host_draw_tri_right(b, cy, cx + right_hi, ah, dl, pal->text_dim);
+    host_draw_tri_right(b, cy, cx + right_lo, ah, dl, pal->text_dim);
+  }
   /* thumb: 2px top/bottom inset, rounded pill */
   host_draw_round_rect(b, g->thumb_pos, g->y0 + 2 * s,
                        g->thumb_pos + g->thumb_len, g->y1 - 2 * s,
