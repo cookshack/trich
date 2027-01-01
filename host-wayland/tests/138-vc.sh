@@ -718,7 +718,7 @@ vc scroll page-down
 key C-x
 key v
 key v
-vc wait 5000
+shell-wait 5000
 vc open log
 vc wait 5000
 theme light
