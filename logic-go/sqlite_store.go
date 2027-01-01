@@ -615,6 +615,7 @@ func readOpenCodeStoreSessions(path string, limit int) ([]storeSessionInfo, erro
 	msgTable, msgCols := st.firstTable("session_message")
 	hasMsg := msgTable != "" && msgCols["session_id"] && msgCols["type"] && msgCols["data"] && msgCols["seq"]
 	out := make([]storeSessionInfo, 0, len(rows))
+	sids := make([]string, 0, len(rows))
 	for _, r := range rows {
 		sid := SanitizeCatalogText(strings.TrimSpace(r["id"]), 256)
 		if sid == "" {
@@ -625,7 +626,7 @@ func readOpenCodeStoreSessions(path string, limit int) ([]storeSessionInfo, erro
 			title = sid
 		}
 		modelID, provider, variant := parseStoreModel(r["model"])
-		info := storeSessionInfo{
+		out = append(out, storeSessionInfo{
 			SessionID: sid,
 			ParentID:  SanitizeCatalogText(strings.TrimSpace(r["parent_id"]), 256),
 			Title:     title,
@@ -634,22 +635,75 @@ func readOpenCodeStoreSessions(path string, limit int) ([]storeSessionInfo, erro
 			Directory: SanitizeCatalogText(strings.TrimSpace(r["directory"]), 4096),
 			CreatedAt: storeIntColumn(r, "time_created"),
 			UpdatedAt: storeIntColumn(r, "time_updated"),
-		}
-		if hasMsg {
-			if first, ok, _ := st.queryScalarText(
-				"SELECT json_extract(data, '$.text') FROM session_message WHERE session_id = ? AND type = 'user' AND json_extract(data, '$.text') IS NOT NULL ORDER BY seq ASC LIMIT 1",
-				sid); ok {
-				info.FirstMessage = SanitizeCatalogText(strings.TrimSpace(first), 240)
+		})
+		sids = append(sids, sid)
+	}
+	if hasMsg && len(sids) > 0 {
+		// Batch the first/last preview lookups per returned session into
+		// grouped reads instead of two prepared queries per session (N+1).
+		firstExpr := "json_extract(data, '$.text')"
+		// COALESCE treats NULL seq like SQLite ORDER BY: ASC first, DESC last.
+		const seqKey = "COALESCE(seq, -9223372036854775807)"
+		firsts := readSessionMessageBulkText(st, sids, firstExpr, "MIN("+seqKey+")",
+			"type = 'user' AND "+firstExpr+" IS NOT NULL", "ASC")
+		lastExpr := "COALESCE(json_extract(data, '$.text'), json_extract(data, '$.content[0].text'))"
+		lasts := readSessionMessageBulkText(st, sids, lastExpr, "MAX("+seqKey+")",
+			"type IN ('user', 'assistant') AND "+lastExpr+" IS NOT NULL", "DESC")
+		for i := range out {
+			if first, ok := firsts[out[i].SessionID]; ok {
+				out[i].FirstMessage = SanitizeCatalogText(strings.TrimSpace(first), 240)
 			}
-			if last, ok, _ := st.queryScalarText(
-				"SELECT COALESCE(json_extract(data, '$.text'), json_extract(data, '$.content[0].text')) FROM session_message WHERE session_id = ? AND type IN ('user', 'assistant') AND COALESCE(json_extract(data, '$.text'), json_extract(data, '$.content[0].text')) IS NOT NULL ORDER BY seq DESC LIMIT 1",
-				sid); ok {
-				info.LastMessage = SanitizeCatalogText(strings.TrimSpace(last), 240)
+			if last, ok := lasts[out[i].SessionID]; ok {
+				out[i].LastMessage = SanitizeCatalogText(strings.TrimSpace(last), 240)
 			}
 		}
-		out = append(out, info)
 	}
 	return out, nil
+}
+
+const sessionMessageBulkChunk = 400
+
+// readSessionMessageBulkText runs one grouped query per bounded session-id
+// chunk. Under SQLite's bare-column rule the single MIN/MAX aggregate makes
+// msg_text come from the row with the minimum/maximum seq for that session,
+// matching the previous ORDER BY seq ASC/DESC LIMIT 1 queries. If a grouped
+// chunk fails (e.g. malformed JSON in one message row) it falls back to the
+// old per-session best-effort scalar lookups so one bad row cannot blank every
+// preview in the chunk.
+func readSessionMessageBulkText(st *sqliteStore, sids []string, expr, agg, where, order string) map[string]string {
+	out := make(map[string]string, len(sids))
+	for start := 0; start < len(sids); start += sessionMessageBulkChunk {
+		end := start + sessionMessageBulkChunk
+		if end > len(sids) {
+			end = len(sids)
+		}
+		chunk := sids[start:end]
+		marks := make([]string, len(chunk))
+		for i := range marks {
+			marks[i] = "?"
+		}
+		sqlText := fmt.Sprintf(
+			"SELECT session_id, %s AS msg_text, %s AS msg_seq FROM session_message WHERE session_id IN (%s) AND %s GROUP BY session_id",
+			expr, agg, strings.Join(marks, ","), where)
+		rows, err := st.queryRowsBind(sqlText, chunk...)
+		if err != nil {
+			scalarSQL := fmt.Sprintf("SELECT %s FROM session_message WHERE session_id = ? AND %s ORDER BY seq %s LIMIT 1",
+				expr, where, order)
+			for _, sid := range chunk {
+				if v, ok, _ := st.queryScalarText(scalarSQL, sid); ok {
+					out[sid] = v
+				}
+			}
+			continue
+		}
+		for _, row := range rows {
+			sid := row["session_id"]
+			if sid != "" {
+				out[sid] = row["msg_text"]
+			}
+		}
+	}
+	return out
 }
 
 // opencodeStoreCandidates returns candidate store paths for context-visible
