@@ -252,9 +252,13 @@ commands:
   doctor                 read-only diagnostics (binaries/runtime/display/
                          container readiness plus selected profile directory,
                          store, optional init.json, effective config counts,
-                         profile mounts and managed runtime files) with
-                         actionable next steps; never starts/stops a service,
-                         creates runtime state, or writes profile/DB/init files
+                         profile mounts, managed runtime files, and bounded
+                         metadata-only SQLite/backup cache hygiene sizes) with
+                         actionable next steps; Node is not required for the
+                         daily Go path (dev/test/oracle only); never starts/
+                         stops a service, creates runtime state, or writes
+                         profile/DB/init files. doctor --json prints schema
+                         trich-doctor/v0
   stop, --stop           auto-save restore once, then stop the recorded service
                          pid after identity check; a save failure warns and
                          still stops; stale owned socket/token/pid are cleaned
@@ -276,6 +280,13 @@ status options:
                          + read-only profile health object: dir/db/init/
                          effective counts/mounts/managed runtime states);
                          exit 0 running, 1 not running, 2 unresponsive/wedged
+
+doctor options:
+  --json                 print JSON with schema trich-doctor/v0
+                         (status/ok/blockers/warnings/nextSteps/lines +
+                         node.required=false + profile health +
+                         cacheHygiene read-only metadata counts/sizes;
+                         exit 0 ok, 1 blocked)
 
 launcher options:
   --runtime DIR          runtime state dir (default: __DEFAULT_RUNTIME__)
@@ -1163,8 +1174,8 @@ func parseArgs(argv []string, env map[string]string) (*parsedArgs, error) {
 	if opts.follow && opts.cmd != "logs" {
 		return nil, cliErr("--follow/-f is only valid with logs (got "+opts.cmd+")", 2)
 	}
-	if opts.json && opts.cmd != "status" {
-		return nil, cliErr("--json is only valid with status (got "+opts.cmd+")", 2)
+	if opts.json && opts.cmd != "status" && opts.cmd != "doctor" {
+		return nil, cliErr("--json is only valid with status or doctor (got "+opts.cmd+")", 2)
 	}
 	if opts.open != "" && opts.cmd != "launch" && opts.cmd != "restart" {
 		return nil, cliErr("--open is only valid with launch or restart (got "+opts.cmd+")", 2)
