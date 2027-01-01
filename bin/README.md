@@ -497,7 +497,12 @@ per-buffer Code containers on a host with Docker/Podman and the
 file (symlinks/non-regular/non-executable are refused without running them),
 and forwards it to the Go service as `--opencode-supervisor`. The Go service
 also resolves the same `../../bin` repo sibling from `logic-go/.build` for
-direct service invocations. Precedence is explicit `--opencode-supervisor` >
+direct service invocations. `bin/trich-opencode` is now a POSIX
+build-freshness wrapper around the Go `cmd/trich-opencode` CLI (all top-level,
+`buffer`, and service fallback commands run without Node; `bin/trich-opencode.mjs`
+remains the parity reference/oracle only), and `bin/trich-merge-build` publishes
+`.build/trich-opencode` alongside the other commands. Precedence is explicit
+`--opencode-supervisor` >
 `TRICH_OPENCODE_SUPERVISOR` > resolved default; when env is set the launcher
 does not add a conflicting default flag (the service reads the env itself).
 A missing/broken default helper or broken explicit supervisor is an explicit

@@ -157,6 +157,22 @@ canonical relative-path fixtures stay unchanged.
   parity reference/oracle; `build_test.go` covers byte-identical Go/Node parity
   on isolated roots and error/tooling cases, and `../bin/trich-build-check.sh`
   covers real builds and wrapper no-Node behavior.
+- `cmd/trich-opencode/main.go` + `opencode_cli_*.go` — Go-native container
+  supervisor CLI replacing the Node `bin/trich-opencode.mjs` on the production
+  path (top-level/buffer `run`/`ensure`/`resume`/`restart`/`candidates`/`prune`/
+  `status`/`stop`/`stop-all`/`logs`, all service fallback actions, compact
+  names/labels, safety/redaction parity), built to `.build/trich-opencode` and
+  exec'd by the POSIX `../bin/trich-opencode` freshness wrapper; `.mjs` remains
+  the parity oracle only. `bin/trich-opencode-check.sh` all 33 sections PASS
+  and `per-buffer-container-check.mjs` PASS.
+- `sqlite_store_cache.go` + `session_catalog_sqlite.go` — persisted per-store
+  `opencode.db`/`-wal` fingerprints and sanitized session rows in catalog
+  schema v2 (`store_scans`) so unchanged Code Session stores skip rescanning
+  across service restarts; bounded/owned/no-symlink/0600 checks and v1
+  migration. `opencode_seed.go`/`opencode_seed_sqlite.go` seed restored Code
+  transcripts from local `opencode.db` (bounded read) before HTTP/SSE history
+  reconciles without duplicates. `workspace_search_fts_sqlite.go` provides
+  the FTS5 trigram workspace-search fast path (subdir/shallow/ASCII-CI).
 - `internal/ocmodel/` — shared opencode adapter model types, errors, constants,
   and small parsing/redaction/URL helpers used by both the service package and
   the HTTP adapter.
@@ -1029,6 +1045,9 @@ logic-go/trich-service --help
 # or explicitly:
 GO=/path/to/go make -C logic-go build
 ```
+
+`make -C logic-go build` builds every command (including `trich-opencode`)
+in one `go build -o $(OUT_DIR) ./cmd/...` grouped-target invocation.
 
 `go build` uses `GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1` (small cgo
 `libsqlite3` wrapper for read-only opencode session-store listing/backup) and writes the

@@ -3,6 +3,59 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Build single-invocation + Go-native trich-opencode (M8-T79, 2027-01-01)
+
+- `logic-go/Makefile` builds all commands (now 12 including `trich-opencode`) in
+  one `go build -o $(OUT_DIR) ./cmd/...` grouped target, retaining per-binary
+  path targets (`&:`), ldflags/build key, `CGO_ENABLED=1`, and wrapper
+  compatibility. Measured: warm ~14.9→1.6 s (~9×), incremental source change
+  ~13.7→1.8 s (~7.6×), no-op ~180→43 ms (~4×), cold-ish ~23.9→14.2 s;
+  identical binaries/build keys; `trich-build --check` fresh.
+- `bin/trich-opencode` is now a POSIX freshness wrapper for Go
+  `cmd/trich-opencode` (`opencode_cli_*.go`): all top-level/buffer commands and
+  service fallback actions run in Go with exact output/schema/exit/redaction/
+  safety parity; `.mjs` remains oracle only; `trich-merge-build` publishes the
+  binary. Checks: `bin/trich-opencode-check.sh` all 33 sections PASS,
+  `per-buffer-container-check.mjs` PASS, focused tests/cgo/nocgo builds PASS.
+  Node is no longer required for the production Code supervisor on the host
+  (dev/test scripts and `trich-serve` job helpers still use Node).
+
+## Persisted Code-session scan cache (M8-T80, 2027-01-01)
+
+- Catalog SQLite schema v2 (`trich-code-session-catalog/v2`) adds `store_scans`
+  with bounded fingerprints + sanitized session rows; v1 catalogs migrate,
+  unknown/corrupt/missing scan schema rebuilds safely, strict owned/no-symlink/
+  0600 checks stay. `refreshSessionHistory` reuses persisted rows when DB+WAL
+  fingerprint matches without opening `opencode.db`; changed/deleted/failed
+  stores prune/rescan; writes commit transactionally via the existing catalog
+  writer. Fresh-context 300-session benchmark ~47.8→9.4 ms (~5.1×); tests cover
+  corrupt-in-place cache hit, change/appear/delete invalidation, migration,
+  unsafe/symlink, secrets, rollback, nocgo.
+
+## Restore transcript seeding from opencode.db (M8-T81, 2027-01-01)
+
+- Restored/reopened Code views read a bounded transcript seed from local
+  `opencode.db` (`session_message`/`session_part`, caps 64 messages/512 parts/
+  1 MiB/25 ms) before HTTP/SSE history resolves, synthesized into existing
+  view events with stable message/part IDs; authoritative history replay
+  reconciles/prepends/removes seeded rows without duplicates. HTTP and
+  closed-history reopen covered; missing/corrupt/symlink/malformed/directory
+  mismatch/empty stores, non-HTTP fixture path, and `CGO_ENABLED=0` fall back;
+  no token/transcript leaks. 96-part seed benchmark ~4.4–5.6 ms/op with first
+  frame showing seeded rows before delayed HTTP history.
+
+## FTS5 workspace fast path: subdir, shallow, case-insensitive (M8-T82, 2027-01-01)
+
+- Workspace FTS5 trigram index schema v2 stores workspace-relative paths and
+  ASCII-lowercased content with `fts_ci_ok`; shared workspace-root index
+  refreshes only the searched scope. Fast path now eligible for subdir/path
+  searches, `recurse=false`, and pure-ASCII case-insensitive literal queries;
+  non-ASCII/invalid-UTF8 files are always candidates and non-ASCII CI queries
+  fall back. WalkDir order/caps/counters/cancel/timeout/symlink and safety
+  fallback preserved; schema v1 indexes rebuild. Benchmarks: warm subdir
+  ~5.7 ms vs 22.1 ms, shallow ~4.3 vs 14.7 ms, CI ~14.9 vs 43.5 ms; parity/
+  fuzz/race/nocgo tests PASS.
+
 ## SQLite session-store scan cache + typed reads + watch batching (M8-T74, 2027-01-01)
 
 - `refreshSessionHistory` caches per-candidate `readOpenCodeStoreSessions`
