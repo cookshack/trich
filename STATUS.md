@@ -17,12 +17,12 @@ status detail is archived in `docs/history/status-2027-01-01.md`.)
 
 ## In flight
 
-- (none; claim an `active` row in `LEDGER.md` when you start owner-requested work)
+- (none; M9 row work is complete — claim an `active` row in `LEDGER.md` when you start owner-requested work)
 
 ## Recently landed
 
-- Ledger/status hygiene, working-model docs, SQLite ownership record (D28) and archive slim (M9-T1/T2/T4/T7).
-- Host sanitizer target and loop measurements (M9-T3/T6; evidence in `LEDGER.md`).
+- M9-T1..T7: working-model docs, ledger/status/tier hygiene, Go-native agent-cli test harness conversion, SQLite ownership record D28, runtime `ui.*` tuning options, host ASan/UBSan `san` target, slim docs with `docs/history/` archive.
+- Loop numbers: Node startup ~24.5 ms/call; 102/102 selected host agent scripts PASS with `agent-shim.sh`; fast-gate baseline recorded (13.0 s wall / 43.7 s CPU best run; unrelated `dir-watch` stage timing failures observed in the worktree).
 
 ## Decisions needed from owner
 
