@@ -235,49 +235,62 @@ declare -A KIND_BY_NAME=()
 declare -A FAST_BY_NAME=()
 declare -A SERIAL_BY_NAME=()
 declare -A WEIGHT_BY_NAME=()
-for f in "${SCRIPT_FILES[@]}"; do
-  name=$(basename -- "$f")
+# Single-pass metadata scan (tags + fallback line-count weight) keeps the
+# runner startup deterministic and avoids per-script grep/sed/wc process
+# spawns. Feature files are already sorted; top-level cases follow in their
+# fixed order.
+while IFS=$'\t' read -r f fast serial weight; do
+  [ -n "$f" ] || continue
+  name=${f##*/}
   ALL_NAMES+=("$name")
   PATH_BY_NAME["$name"]="$f"
-  KIND_BY_NAME["$name"]="feature"
-  if grep -qE '^# fast:[[:space:]]*0([[:space:]]|$)' "$f"; then
-    FAST_BY_NAME["$name"]=0
-  else
-    FAST_BY_NAME["$name"]=1
-  fi
-  if grep -qE '^# serial:[[:space:]]*1([[:space:]]|$)' "$f"; then
-    SERIAL_BY_NAME["$name"]=1
-  else
-    SERIAL_BY_NAME["$name"]=0
-  fi
-done
-for f in "${TOPLEVEL_FILES[@]}"; do
-  name=$(basename -- "$f")
-  ALL_NAMES+=("$name")
-  PATH_BY_NAME["$name"]="$f"
-  KIND_BY_NAME["$name"]="toplevel"
-  if grep -qE '^# fast:[[:space:]]*0([[:space:]]|$)' "$f"; then
-    FAST_BY_NAME["$name"]=0
-  else
-    FAST_BY_NAME["$name"]=1
-  fi
-  if grep -qE '^# serial:[[:space:]]*1([[:space:]]|$)' "$f"; then
-    SERIAL_BY_NAME["$name"]=1
-  else
-    SERIAL_BY_NAME["$name"]=0
-  fi
-done
-
-for name in "${ALL_NAMES[@]}"; do
-  f="${PATH_BY_NAME[$name]}"
-  w=$(sed -n 's/^# weight:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$f" | head -n 1)
-  if ! [[ "$w" =~ ^[0-9]+$ ]]; then
-    w=$(wc -l < "$f" 2>/dev/null || echo 100)
-    w="${w//[!0-9]/}"
-    [ -n "$w" ] || w=100
-  fi
-  WEIGHT_BY_NAME["$name"]="$w"
-done
+  case "$f" in
+    "$TESTS_DIR"/*) KIND_BY_NAME["$name"]="feature" ;;
+    *) KIND_BY_NAME["$name"]="toplevel" ;;
+  esac
+  FAST_BY_NAME["$name"]="$fast"
+  SERIAL_BY_NAME["$name"]="$serial"
+  WEIGHT_BY_NAME["$name"]="$weight"
+done < <(
+  awk '
+    function emit() {
+      if (cur != "")
+        print cur "\t" fast "\t" serial "\t" (weight == "" ? n : weight)
+    }
+    function weight_of(line,   s) {
+      if (line !~ /^# weight:/)
+        return ""
+      s = line
+      sub(/^# weight:/, "", s)
+      sub(/^[[:space:]]+/, "", s)
+      if (s !~ /^[0-9]+/)
+        return ""
+      match(s, /^[0-9]+/)
+      return substr(s, 1, RLENGTH)
+    }
+    FNR == 1 {
+      emit()
+      cur = FILENAME
+      fast = 1
+      serial = 0
+      weight = ""
+      n = 0
+    }
+    {
+      n++
+      if ($0 ~ /^# fast:[[:space:]]*0([[:space:]]|$)/)
+        fast = 0
+      if ($0 ~ /^# serial:[[:space:]]*1([[:space:]]|$)/)
+        serial = 1
+      if (weight == "") {
+        w = weight_of($0)
+        if (w != "")
+          weight = w
+      }
+    }
+    END { emit() }
+  ' "${SCRIPT_FILES[@]}" "${TOPLEVEL_FILES[@]}"
+)
 
 # Retry eligibility: identified timing-sensitive scripts only, matched by
 # name/stem/prefix from RETRY_SPECS (same syntax as --only); default specs are
@@ -396,8 +409,13 @@ trap 'exit 143' TERM
 if [ -x "$REPO_ROOT_DIR/logic-go/trich-service" ]; then
   (cd "$SCRIPT_DIR" && "$REPO_ROOT_DIR/logic-go/trich-service" --help >/dev/null 2>&1) || true
 fi
-if [ -f "$SCRIPT_DIR/Makefile" ] && { [ ! -x "$SCRIPT_DIR/build/ppm-check" ] || [ ! -x "$SCRIPT_DIR/build/host-unit-tests" ]; }; then
-  (cd "$SCRIPT_DIR" && make -s build/ppm-check build/host-unit-tests >/dev/null 2>&1) || true
+if [ -f "$SCRIPT_DIR/Makefile" ]; then
+  # Prebuild every shared binary once here (bounded -j) whenever missing or
+  # stale so parallel feature scripts cannot race a cold/stale `make` in
+  # lib.sh; an up-to-date `make -q` costs only a few milliseconds.
+  if ! make -C "$SCRIPT_DIR" -s -q trich-host build/ppm-check build/host-unit-tests >/dev/null 2>&1; then
+    (cd "$SCRIPT_DIR" && make -s -j"$JOBS" trich-host build/ppm-check build/host-unit-tests >/dev/null 2>&1) || true
+  fi
 fi
 
 # One shared headless Weston for every script in this runner invocation cuts
@@ -478,19 +496,32 @@ for name in "${SELECTED[@]}"; do
   RES_FIRST_WALL["$name"]=0
 done
 
+# Microsecond timestamp helper using bash EPOCHREALTIME (avoids two `date`
+# process spawns per script/attempt); fall back to `date +%s%3N` if unavailable.
+now_us() {
+  local t=${EPOCHREALTIME:-}
+  if [ -n "$t" ]; then
+    t=${t//[.,]/}
+    NOW_US=$(( 10#$t ))
+  else
+    NOW_US=$(( $(date +%s%3N) * 1000 ))
+  fi
+}
+
 run_job() {
   local name="$1"
   local script="${PATH_BY_NAME[$name]}"
   local log="$LOG_DIR/$name.log"
   local meta="$LOG_DIR/$name.meta"
-  local start_ms end_ms wall_ms rc status total_wall=0
+  local start_us end_us wall_ms rc status total_wall=0
   local attempt=1 first_status="" first_exit="" first_wall=""
   local retry=0 retried=0
   local attempt_log
 
   while :; do
     attempt_log="$LOG_DIR/$name.attempt$attempt.log"
-    start_ms=$(date +%s%3N)
+    now_us
+    start_us=$NOW_US
     # Feature scripts reuse the runner's shared headless Weston. Top-level
     # scripts keep a fresh private Weston per script (still parallel-safe) so
     # clipboard/raw-key/host-state suites never inherit compositor state from
@@ -501,8 +532,9 @@ run_job() {
       timeout --kill-after=5 "$TIMEOUT_S" "$script" >"$attempt_log" 2>&1
     fi
     rc=$?
-    end_ms=$(date +%s%3N)
-    wall_ms=$(( end_ms - start_ms ))
+    now_us
+    end_us=$NOW_US
+    wall_ms=$(( (end_us - start_us) / 1000 ))
     total_wall=$(( total_wall + wall_ms ))
     if [ "$rc" -eq 0 ]; then
       status=pass
@@ -551,7 +583,8 @@ run_job() {
   mv "$meta.tmp" "$meta"
 }
 
-TOTAL_START_MS=$(date +%s%3N)
+now_us
+TOTAL_START_US=$NOW_US
 declare -a PENDING=()
 # Schedule serial jobs first (they run alone), then longest-weighted jobs first
 # so slow scripts overlap instead of forming a tail.  SELECTED/list/JSON order
@@ -635,8 +668,7 @@ while [ "${#PENDING[@]}" -gt 0 ] || [ "${#ACTIVE_PIDS[@]}" -gt 0 ]; do
     cat "$log"
   fi
   printf 'runner: %s %s wall_ms=%s exit=%s\n' \
-    "$(printf '%s' "$status" | tr '[:lower:]' '[:upper:]')" \
-    "$name" "$wall_ms" "$rc" >&2
+    "${status^^}" "$name" "$wall_ms" "$rc" >&2
   if [ "$retried" -eq 1 ]; then
     ANY_RETRIED=1
     printf 'runner: RETRY %s attempts=%s retries=%s first_status=%s first_exit=%s first_wall_ms=%s outcome=%s\n' \
@@ -651,8 +683,9 @@ while [ "${#PENDING[@]}" -gt 0 ] || [ "${#ACTIVE_PIDS[@]}" -gt 0 ]; do
   fi
 done
 
-TOTAL_END_MS=$(date +%s%3N)
-TOTAL_WALL_MS=$(( TOTAL_END_MS - TOTAL_START_MS ))
+now_us
+TOTAL_END_US=$NOW_US
+TOTAL_WALL_MS=$(( (TOTAL_END_US - TOTAL_START_US) / 1000 ))
 
 for name in "${SELECTED[@]}"; do
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \

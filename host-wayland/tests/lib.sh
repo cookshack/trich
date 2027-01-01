@@ -42,6 +42,14 @@ HLIVE_PID=""
 M7T22_FAKE_PID=""
 
 cleanup() {
+  if command -v extra_cleanup >/dev/null 2>&1; then
+    extra_cleanup || true
+  fi
+  if [ -n "${LOG_GATE_PID:-}" ]; then
+    kill "$LOG_GATE_PID" 2>/dev/null || true
+    wait "$LOG_GATE_PID" 2>/dev/null || true
+    LOG_GATE_PID=""
+  fi
   if [ -n "${M7T22_FAKE_PID:-}" ]; then
     kill -TERM "$M7T22_FAKE_PID" 2>/dev/null || true
     wait "$M7T22_FAKE_PID" 2>/dev/null || true
@@ -82,7 +90,17 @@ cleanup() {
   # Reap any remaining direct child (for example an earlier fixture service
   # whose PID variable was overwritten by a later fixture in the same script,
   # or leftover timed-out children) so --jobs runs leave no stale servers.
-  if command -v pkill >/dev/null 2>&1; then
+  # Avoid two /proc-scanning pkill spawns (and the 20 ms grace sleep) when the
+  # script already reaped all of its children, which is the common case.
+  _children=""
+  _has_children=0
+  if [ -r "/proc/$$/task/$$/children" ]; then
+    { IFS= read -r _children < "/proc/$$/task/$$/children"; } 2>/dev/null || true
+    [ -z "${_children:-}" ] || _has_children=1
+  else
+    _has_children=1
+  fi
+  if [ "$_has_children" -eq 1 ] && command -v pkill >/dev/null 2>&1; then
     pkill -TERM -P "$$" 2>/dev/null || true
     sleep 0.02
     pkill -KILL -P "$$" 2>/dev/null || true
@@ -91,6 +109,93 @@ cleanup() {
   rm -rf "$TMP"
 }
 trap cleanup EXIT INT TERM
+
+# Arm a bounded log watcher that touches RELEASE once ERE appears in LOG.
+# Used by feature scripts whose test shell command must stay busy until the
+# host has actually logged/rendered that state, replacing fixed sleeps with a
+# deterministic condition (bounded by MAX_POLLS * 10 ms). wait_log_gate() kills
+# and reaps the watcher after the host invocation (or cleanup reaps it on
+# early script exit).
+arm_log_gate() {
+  LOG_GATE_LOG=$1
+  LOG_GATE_RELEASE=$2
+  LOG_GATE_ERE=$3
+  LOG_GATE_MAX=${4:-500}
+  rm -f "$LOG_GATE_RELEASE"
+  : >"$LOG_GATE_LOG"
+  (
+    _lg_i=0
+    while [ "$_lg_i" -lt "$LOG_GATE_MAX" ]; do
+      if [ -e "$LOG_GATE_RELEASE" ]; then
+        exit 0
+      fi
+      if grep -qE -- "$LOG_GATE_ERE" "$LOG_GATE_LOG" 2>/dev/null; then
+        : >"$LOG_GATE_RELEASE"
+        exit 0
+      fi
+      sleep 0.01
+      _lg_i=$((_lg_i + 1))
+    done
+  ) &
+  LOG_GATE_PID=$!
+  export LOG_GATE_LOG LOG_GATE_RELEASE LOG_GATE_ERE LOG_GATE_MAX
+}
+
+wait_log_gate() {
+  if [ -n "${LOG_GATE_PID:-}" ]; then
+    kill "$LOG_GATE_PID" 2>/dev/null || true
+    wait "$LOG_GATE_PID" 2>/dev/null || true
+    LOG_GATE_PID=""
+  fi
+  if [ -n "${LOG_GATE_RELEASE:-}" ]; then
+    rm -f "$LOG_GATE_RELEASE"
+  fi
+}
+
+# Multi-step variant: touch each STEP:RELEASE file once the host has logged
+# `script_step index=STEP` (i.e. that busy step's frame is already rendered).
+arm_log_gates() {
+  LOG_GATE_LOG=$1
+  shift
+  LOG_GATE_RELEASE=""
+  : >"$LOG_GATE_LOG"
+  for _spec in "$@"; do
+    rm -f "${_spec#*:}"
+  done
+  (
+    _done=" "
+    _lg_i=0
+    while [ "$_lg_i" -lt 500 ]; do
+      _remaining=0
+      _need=""
+      for _spec in "$@"; do
+        _step=${_spec%%:*}
+        case "$_done" in
+          *" $_step "*) ;;
+          *) _remaining=1; _need="${_need:+$_need|}$_step" ;;
+        esac
+      done
+      [ "$_remaining" -eq 0 ] && exit 0
+      if grep -qE "^info script_step index=($_need)[[:space:]]" "$LOG_GATE_LOG" 2>/dev/null; then
+        for _spec in "$@"; do
+          _step=${_spec%%:*}
+          _rel=${_spec#*:}
+          case "$_done" in
+            *" $_step "*) ;;
+            *) if grep -qE "^info script_step index=$_step([[:space:]]|$)" "$LOG_GATE_LOG" 2>/dev/null; then
+                 : > "$_rel"
+                 _done="$_done$_step "
+               fi ;;
+          esac
+        done
+      fi
+      sleep 0.01
+      _lg_i=$((_lg_i + 1))
+    done
+  ) &
+  LOG_GATE_PID=$!
+  export LOG_GATE_LOG LOG_GATE_RELEASE
+}
 
 require_stage() {
   errfile=$1

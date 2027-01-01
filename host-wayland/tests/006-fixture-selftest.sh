@@ -154,4 +154,69 @@ if [ -n "${TRICH_HOST_TEST_WAYLAND_SOCKET:-}" ] && [ -S "$TRICH_HOST_TEST_WAYLAN
   }
 fi
 
+# Bounded log-gate helper: a release file appears only after the matching
+# script_step log line, the watcher is reaped, and multi-step gates touch each
+# configured release once without retriggering after consumption.
+GATE_DIR="$FIX_ROOT/gate"
+mkdir -p "$GATE_DIR"
+: >"$GATE_DIR/log"
+arm_log_gate "$GATE_DIR/log" "$GATE_DIR/release" '^info script_step index=4 ' 200
+[ ! -e "$GATE_DIR/release" ] || { echo "test: log gate released early" >&2; exit 1; }
+printf 'info script_step index=4 command=key\n' >>"$GATE_DIR/log"
+i=0
+while [ ! -e "$GATE_DIR/release" ] && [ "$i" -lt 100 ]; do
+  sleep 0.01
+  i=$((i + 1))
+done
+[ -e "$GATE_DIR/release" ] || { echo "test: log gate did not release" >&2; exit 1; }
+wait_log_gate
+[ ! -e "$GATE_DIR/release" ] || { echo "test: log gate release not cleaned" >&2; exit 1; }
+
+: >"$GATE_DIR/log"
+GATE_R5="$GATE_DIR/r5"
+GATE_R7="$GATE_DIR/r7"
+arm_log_gates "$GATE_DIR/log" "5:$GATE_R5" "7:$GATE_R7"
+printf 'info script_step index=5 command=key\n' >>"$GATE_DIR/log"
+i=0
+while [ ! -e "$GATE_R5" ] && [ "$i" -lt 100 ]; do
+  sleep 0.01
+  i=$((i + 1))
+done
+[ -e "$GATE_R5" ] || { echo "test: multi log gate did not release step5" >&2; exit 1; }
+[ ! -e "$GATE_R7" ] || { echo "test: multi log gate released step7 early" >&2; exit 1; }
+printf 'info script_step index=7 command=key\n' >>"$GATE_DIR/log"
+i=0
+while [ ! -e "$GATE_R7" ] && [ "$i" -lt 100 ]; do
+  sleep 0.01
+  i=$((i + 1))
+done
+[ -e "$GATE_R7" ] || { echo "test: multi log gate did not release step7" >&2; exit 1; }
+wait_log_gate
+rm -f "$GATE_R5" "$GATE_R7"
+
+# Cleanup still reaps a leftover direct child even though the no-child fast path
+# skips pkill/sleep; verify an unreaped background child is killed on exit.
+CHILD_PID_FILE="$FIX_ROOT/leftover.pid"
+rm -f "$CHILD_PID_FILE"
+TRICH_HOST_TEST_FAST_STEPS=1 sh -c '
+  set -eu
+  . "$1/tests/lib.sh"
+  sleep 30 &
+  echo $! > "$2"
+  echo "test: leftover child armed"
+' "$SCRIPT_DIR/tests/lib.sh" "$SCRIPT_DIR" "$CHILD_PID_FILE" >"$FIX_ROOT/leftover.out" 2>"$FIX_ROOT/leftover.err" || {
+  cat "$FIX_ROOT/leftover.out" "$FIX_ROOT/leftover.err" >&2 || true
+  echo "test: cleanup leftover-child check script failed" >&2
+  exit 1
+}
+grep -q 'leftover child armed' "$FIX_ROOT/leftover.out" || {
+  echo "test: cleanup leftover-child check did not arm" >&2
+  exit 1
+}
+LEFTOVER_PID=$(cat "$CHILD_PID_FILE")
+if kill -0 "$LEFTOVER_PID" 2>/dev/null; then
+  echo "test: cleanup left unreaped child $LEFTOVER_PID" >&2
+  exit 1
+fi
+
 echo "test: PASS persistent fixture reset/cleanup/failure/private-Weston/canonical parity"
