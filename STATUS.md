@@ -1,25 +1,33 @@
 # Status
 
-Updated: 2027-01-01 (Close-x font-zoom parity: modeline/Dir close x double scale, optical box follows regular modeline icon box and matches window close x even at non-integer font zoom; SQLite session-store scan cache + direct typed rows + trich-dev watch batching; catalog SQLite persistent writer + packed symbol-cache writes; FTS5 trigram workspace-search fast path; Scrollbar gutter 18px / buttons 18px (short panes clamp to >=13px, tiny 15px) / arrow icons half-width 6px, double 6px+1px gap, single 8px / horizontal bar 18px / min thumb 22px; Titlebar icon weight + shared close-x optical size: ~14px/2px close-x shared by window/modeline/Dir, titlebar controls use regular `text_primary` instead of dim, thicker calendar/split/options/assist/restart/minimize/maximize icons, clip to topbar row; Code buffer `+` key opens fresh Code prompt like Enter/modeline `+`; Code prompt histories split strictly by prompt widget: `code-new` initial history only vs every `code-prompt`/`code-steer` chat history; Code message context-menu Remove From Here: user-only item after Copy As Markdown/View JSON, disabled while busy, inline yes/no confirm, opencode revert stage files:false + commit + transcript reload, busy/error no-mutation; Code prompt scrollbar viewport alignment: bar ends above bottom Code Prompt/Steer panel, hit/drag uses reserved rows; Scrollbar gutter 16px / icons bigger (half-width 5px, 5/6px tall) / horizontal bar 14px / min thumb 20px; Node-free Go ports of trich-contexts/trich-build/trich-serve, native supervisor owned stale/stopped cleanup, test stages 52/54 in-process Go; Go SQLite session-history batched previews + zero-copy symbol cache load; subagent background lane mark stays running; Top-bar attention indicator always visible: red pending/plain idle, click advances like A-g n or opens Code Overview, no-pending A-g n opens Code Overview; Bred top-bar Split icon + easy split; Top-bar attention indicator leftmost invariant + local-time clock; Code transcript meta rows keep per-message agent/model; Options modeline gear icon + overview indicator leftmost; Top-bar Options gear icon; Options lists all schema-known options; Top sampler metadata cache + subscriber-aware backoff; Editing hot-path micro pass; Wheel notches scroll three lines; Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+Updated: 2027-01-01 (Close-x font-zoom parity + titlebar size/padding restored: fractional double scale, window/modeline/Dir close x identical at the old titlebar optical size/pad (radius 5.5 + 2px stroke); SQLite session-store scan cache + direct typed rows + trich-dev watch batching; catalog SQLite persistent writer + packed symbol-cache writes; FTS5 trigram workspace-search fast path; Scrollbar gutter 18px / buttons 18px (short panes clamp to >=13px, tiny 15px) / arrow icons half-width 6px, double 6px+1px gap, single 8px / horizontal bar 18px / min thumb 22px; Titlebar icon weight + shared close-x optical size: ~14px/2px close-x shared by window/modeline/Dir, titlebar controls use regular `text_primary` instead of dim, thicker calendar/split/options/assist/restart/minimize/maximize icons, clip to topbar row; Code buffer `+` key opens fresh Code prompt like Enter/modeline `+`; Code prompt histories split strictly by prompt widget: `code-new` initial history only vs every `code-prompt`/`code-steer` chat history; Code message context-menu Remove From Here: user-only item after Copy As Markdown/View JSON, disabled while busy, inline yes/no confirm, opencode revert stage files:false + commit + transcript reload, busy/error no-mutation; Code prompt scrollbar viewport alignment: bar ends above bottom Code Prompt/Steer panel, hit/drag uses reserved rows; Scrollbar gutter 16px / icons bigger (half-width 5px, 5/6px tall) / horizontal bar 14px / min thumb 20px; Node-free Go ports of trich-contexts/trich-build/trich-serve, native supervisor owned stale/stopped cleanup, test stages 52/54 in-process Go; Go SQLite session-history batched previews + zero-copy symbol cache load; subagent background lane mark stays running; Top-bar attention indicator always visible: red pending/plain idle, click advances like A-g n or opens Code Overview, no-pending A-g n opens Code Overview; Bred top-bar Split icon + easy split; Top-bar attention indicator leftmost invariant + local-time clock; Code transcript meta rows keep per-message agent/model; Options modeline gear icon + overview indicator leftmost; Top-bar Options gear icon; Options lists all schema-known options; Top sampler metadata cache + subscriber-aware backoff; Editing hot-path micro pass; Wheel notches scroll three lines; Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+
+## Close-x font-zoom parity + titlebar padding restored (2027-01-01)
+
+The buffer modeline close `x` looked smaller than the window close `x` at
+non-default font zoom; root cause was `host_draw_modeline_close_icon` taking
+an `int` scale that truncated fractional `s * host_font_zoom_scale(h)`.
+M8-T77 fixed the truncation but overshot by sizing close x to the modeline
+icon box, which removed its padding; owner preferred the previous titlebar
+size/padding. Final fix keeps the fractional `double` scale and restores the
+titlebar close-x optical size (`HOST_CLOSE_X_RADIUS_LOGICAL = 5.5`, 2px stroke,
+base ~14px at 16px) via `host_close_x_scale(h) = display_scale * font_zoom`.
+Window close, modeline close, and Dir header close are pixel-identical at all
+font zooms/display scales (size_px=20: 17x15, 85 ink px; size_px=24: 19x17,
+97 ink px; scale 2 default: 26x23, 176 ink px) and keep the proportional
+titlebar slot padding (e.g. ~5px pad at size_px=24). Coverage: host-unit
+4489/0 (fractional-zoom parity regression 1.25 -> 85 px, scale 2 -> 176 px),
+`195` counts 50/176, and `161`/`197`/`223`/`277`/`279`/`283`/`284`/`270`/
+`116`/`189`/`259`/`193`/`155`/`005`/`084`/`071`/`184`/`119` PASS. Details in
+`DECISIONS.md` and `host-wayland/README.md`.
 
 ## Close-x font-zoom parity with modeline/topbar icons (2027-01-01)
 
-The buffer modeline close `x` looked smaller than the window close `x` and
-other modeline icons after a restart at non-default font zoom. Root cause:
-`host_draw_modeline_close_icon` took an `int` scale, truncating fractional
-`s * host_font_zoom_scale(h)`, and the fixed close-x ratio didn't follow the
-regular modeline icon box. The scale is now `double`; new
-`host_close_x_box_px` / `host_close_x_scale` derive the shared close-x optical
-box from the regular modeline mode/save icon box (capped to the titlebar slot),
-with base box 14 / radius 6.25 / 2px stroke. Window close, modeline close, and
-Dir header close are pixel-identical and match modeline icons at every font
-zoom/display scale (size_px=20: both close x 21x19, 109 ink px, icon box 20;
-size_px=24: both 28x25, 192 ink px, icon box 26; scale 2 default: 30x27,
-208 ink px, icon box 28). Coverage: host-unit 4489/0 (new non-integer font-zoom
-parity regression), updated `195` compact-baseline counts (17/66), and
-`161`/`197`/`223`/`277`/`279`/`283`/`284`/`270`/`116`/`189`/`259`/`193`/`155`/
-`005`/`084`/`071`/`184`/`119` PASS. Details in `DECISIONS.md` and
-`host-wayland/README.md`.
+M8-T77 root-cause fix (superseded sizing by the section above): the buffer
+modeline close `x` was rendered at truncated integer scale versus the window
+close `x` at non-integer font zoom. `host_draw_modeline_close_icon` now takes
+a `double` scale shared by window/modeline/Dir close slots; see the current
+section above for the final restored titlebar size/padding behavior.
 
 ## FTS5 trigram workspace-search fast path (2027-01-01)
 

@@ -3731,3 +3731,23 @@ Short transcripts still float the prompt directly under the content.
   `223`, `277`, `279`, `283`, `284`, `270`, `116`, `189`, `259`, `193`, `155`,
   `005`, `084`, `071`, `184`, `119` PASS; host-only, no service/protocol/
   restore changes.
+
+## Close-x titlebar size/padding restored (2027-01-01)
+
+- Owner follow-up to M8-T77: after sizing the close `x` to the modeline icon
+  box it matched the other icons but lost all padding; the previous titlebar
+  close `x` size/padding was preferred. Fix: keep the fractional `double`
+  scale fix from M8-T77, but restore the titlebar close-x optical size
+  (`HOST_CLOSE_X_RADIUS_LOGICAL = 5.5`, stroke `2 * scale`, base ~14px at
+  16px) and derive `host_close_x_scale(h) = display_scale * font_zoom` for
+  window close, modeline close, and Dir header close. All three stay
+  pixel-identical at every font zoom/display scale (size_px=20: 17x15,
+  85 ink px; size_px=24: 19x17, 97 ink px; scale 2 default: 26x23,
+  176 ink px) and keep the titlebar slot's proportional padding (e.g. 5px
+  vertical/horizontal pad at size_px=24 in the 27px-high titlebar slot and
+  2-cell modeline close slot). Removed `host_close_x_box_px`/base-box sizing.
+- Coverage: host-unit 4489/0 (font-zoom parity regression updated to
+  fractional 1.25 scale / 85 ink px and scale 2 176 ink px); `195` counts back
+  to 50/176; `161`, `197`, `223`, `277`, `279`, `283`, `284`, `270`, `116`,
+  `189`, `259`, `193`, `155`, `005`, `084`, `071`, `184`, `119` PASS;
+  host-only, no service/protocol/restore changes.

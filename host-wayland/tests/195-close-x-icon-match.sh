@@ -5,8 +5,8 @@ set -eu
 
 # 195. Todo 168/172/titlebar icon weight: the per-pane modeline and Dir header
 # close x share the window titlebar close control's glyph geometry/stroke/
-# optical size (follows the regular modeline icon box; ~14px span, 2px stroke
-# at 16px baseline, scales with font zoom/display scale), using regular
+# optical size (fractional font-zoom scale; ~14px span, 2px stroke at 16px
+# baseline, keeps the titlebar slot's proportional padding), using regular
 # text/icon colour tokens (window and unfocused modeline/Dir text_primary,
 # focused modeline/Dir text_emph), never red SYN_ERROR. Covers all four
 # palettes, focused/unfocused/hover visibility, split panes, scale=2, narrow
@@ -408,8 +408,8 @@ for (const theme of ['dark', 'light', 'modern-dark', 'modern-light']) {
   const winR = windowCloseRect(im, scale)
   const winShape = glyphShape(im, winR, pal.primary)
   const editShape = glyphShape(im, modelRect(edit), pal.emph)
-  if (winShape.n !== 17) fail(theme + ' window close glyph expected 17 text_primary pixels got ' + winShape.n)
-  if (editShape.n !== 17) fail(theme + ' modeline close glyph expected 17 text_emph pixels got ' + editShape.n)
+  if (winShape.n !== 50) fail(theme + ' window close glyph expected 50 text_primary pixels got ' + winShape.n)
+  if (editShape.n !== 50) fail(theme + ' modeline close glyph expected 50 text_emph pixels got ' + editShape.n)
   if (countColor(im, winR, pal.dim) !== 0)
     fail(theme + ' window close control still used dim colour')
   checkShapeEq(winShape, editShape, theme + ' window vs modeline close glyph')
@@ -452,9 +452,9 @@ for (const theme of ['dark', 'light', 'modern-dark', 'modern-light']) {
   const winShape = glyphShape(im, winR, pal.primary)
   const editShape = glyphShape(im, editR, pal.emph)
   const dirShape = glyphShape(im, dirRow, pal.primary)
-  if (winShape.n !== 17) fail('hover ' + theme + ' window close expected 17 text_primary pixels got ' + winShape.n)
-  if (editShape.n !== 17 || dirShape.n !== 17)
-    fail('hover ' + theme + ' editable/Dir close glyph expected 17 pixels got ' + editShape.n + '/' + dirShape.n)
+  if (winShape.n !== 50) fail('hover ' + theme + ' window close expected 50 text_primary pixels got ' + winShape.n)
+  if (editShape.n !== 50 || dirShape.n !== 50)
+    fail('hover ' + theme + ' editable/Dir close glyph expected 50 pixels got ' + editShape.n + '/' + dirShape.n)
   if (countColor(im, winR, pal.dim) !== 0)
     fail('hover ' + theme + ' window close control still used dim colour')
   checkShapeEq(winShape, editShape, 'hover ' + theme + ' window vs modeline close glyph')
@@ -490,9 +490,9 @@ for (const theme of ['dark', 'light', 'modern-dark', 'modern-light']) {
   const winShape = glyphShape(im, winR, pal.primary)
   const editShape = glyphShape(im, editR, pal.primary)
   const dirShape = glyphShape(im, dirRow, pal.emph)
-  if (winShape.n !== 17) fail('hover-edit window close expected 17 text_primary pixels got ' + winShape.n)
-  if (editShape.n !== 17 || dirShape.n !== 17)
-    fail('hover-edit editable/Dir close expected 17 pixels got ' + editShape.n + '/' + dirShape.n)
+  if (winShape.n !== 50) fail('hover-edit window close expected 50 text_primary pixels got ' + winShape.n)
+  if (editShape.n !== 50 || dirShape.n !== 50)
+    fail('hover-edit editable/Dir close expected 50 pixels got ' + editShape.n + '/' + dirShape.n)
   if (countColor(im, winR, pal.dim) !== 0)
     fail('hover-edit window close control still used dim colour')
   checkShapeEq(winShape, editShape, 'hover-edit window vs unfocused modeline close glyph')
@@ -541,8 +541,7 @@ for (const theme of ['dark', 'light', 'modern-dark', 'modern-light']) {
 }
 
 // Scale=2: window (text_primary), focused editable (text_emph), hovered Dir
-// (text_primary) glyphs all 66px (compact legacy line-height baseline) with
-// the same relative mask, no red.
+// (text_primary) glyphs all 176px with the same relative mask, no red.
 {
   const out = fs.readFileSync(path.join(dir, 'hover-s2.out'), 'utf8').split('\n')
   const vp = out.find(l => l.startsWith('info viewport ')) || ''
@@ -562,9 +561,9 @@ for (const theme of ['dark', 'light', 'modern-dark', 'modern-light']) {
   const winShape = glyphShape(im, winR, pal.primary)
   const editShape = glyphShape(im, editR, pal.emph)
   const dirShape = glyphShape(im, dirRow, pal.primary)
-  if (winShape.n !== 66) fail('scale2 window close glyph expected 66 text_primary pixels got ' + winShape.n)
-  if (editShape.n !== 66 || dirShape.n !== 66)
-    fail('scale2 modeline/Dir close glyph expected 66 pixels got ' + editShape.n + '/' + dirShape.n)
+  if (winShape.n !== 176) fail('scale2 window close glyph expected 176 text_primary pixels got ' + winShape.n)
+  if (editShape.n !== 176 || dirShape.n !== 176)
+    fail('scale2 modeline/Dir close glyph expected 176 pixels got ' + editShape.n + '/' + dirShape.n)
   if (countColor(im, winR, pal.dim) !== 0)
     fail('scale2 window close control still used dim colour')
   checkShapeEq(winShape, editShape, 'scale2 window vs modeline close glyph')

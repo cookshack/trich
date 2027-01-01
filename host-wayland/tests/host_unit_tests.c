@@ -862,15 +862,15 @@ static void test_close_x_glyph_geometry(void) {
       CHECK_INT(diff, 0, "window/modeline close glyph masks identical");
       CHECK_INT(close_err, 0,
                 "modeline close glyph draws no SYN_ERROR/red pixels");
-      CHECK_INT(win_count, s == 1 ? 50 : 208,
+      CHECK_INT(win_count, s == 1 ? 50 : 176,
                 "close glyph optical size/stroke per scale");
     }
   }
   {
-    /* Font zoom regression: at a non-integer zoom (size_px=20, line_h=30),
-     * window close x and modeline/Dir close x must both follow the regular
-     * modeline icon box (20px) instead of the modeline path truncating to
-     * int scale 1 while the titlebar path scales by 1.25. */
+    /* Font zoom regression: at a non-integer zoom (size_px=20), window close
+     * x and modeline/Dir close x must both scale by the fractional 1.25
+     * instead of the modeline path truncating to int scale 1 while the
+     * titlebar path scales by 1.25. */
     int logical_w = 200;
     int logical_h = 40;
     int wcx, wcy;
@@ -900,8 +900,8 @@ static void test_close_x_glyph_geometry(void) {
     mb.h = logical_h;
     mb.stride = mb.w * 4;
     pal = host_palette(&h);
-    CHECK_INT(host_close_x_box_px(&h), 20,
-              "zoomed close-x optical box follows modeline icon box");
+    CHECK(fabs(host_close_x_scale(&h) - 1.25) < 0.001,
+          "zoomed close-x scale keeps fractional font zoom");
     host_window_control_center(&h, 3, &cx, &cy);
     wcx = (int)llround(cx);
     wcy = (int)llround(cy);
@@ -924,8 +924,8 @@ static void test_close_x_glyph_geometry(void) {
           diff++;
       }
     }
-    CHECK_INT(win_count, 109, "zoomed window close glyph pixel count");
-    CHECK_INT(ml_count, 109, "zoomed modeline close glyph pixel count");
+    CHECK_INT(win_count, 85, "zoomed window close glyph pixel count");
+    CHECK_INT(ml_count, 85, "zoomed modeline close glyph pixel count");
     CHECK_INT(diff, 0, "zoomed window/modeline close glyph masks identical");
   }
   {

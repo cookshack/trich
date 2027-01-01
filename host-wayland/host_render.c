@@ -6788,14 +6788,12 @@ int host_code_modeline_hit_at(const Host *h, double lx, double ly,
 
 /* Shared close-x glyph (todo 168): one geometry/stroke source for the
  * window titlebar close control and the per-pane modeline / Dir header close
- * slots. Optical size follows the regular modeline icon box via
- * host_close_x_scale (14px base box, scaled with line_h/font zoom and display
- * scale): radius 6.25 + 2px stroke at baseline gives the ~14px glyph matching
- * Bred's x.svg window box, and stays the same optical size as modeline mode/
- * save icons at every font zoom while fitting the 2-cell close slot and
- * titlebar slot. The caller owns the regular text/icon colour token (todo
- * 172: never the red SYN_ERROR error token), slot/pane clipping and
- * visibility rules. */
+ * slots. Optical size follows host_close_x_scale (display scale * font zoom,
+ * fractional double): radius 5.5 + 2px stroke at baseline gives the ~14px
+ * glyph matching Bred's x.svg window box and keeps the titlebar slot's
+ * proportional padding at every font zoom while fitting the 2-cell close slot.
+ * The caller owns the regular text/icon colour token (todo 172: never the red
+ * SYN_ERROR error token), slot/pane clipping and visibility rules. */
 void host_draw_close_x_glyph(ShmBuffer *b, int cx, int cy, double scale,
                              HostColor color, int clip_x0, int clip_y0,
                              int clip_x1, int clip_y1) {

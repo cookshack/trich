@@ -178,16 +178,14 @@ typedef struct {
 /* Shared titlebar/window-chrome icon weight: 2 logical px stroke at the 16px
  * baseline, scaled with display scale and font zoom to match the rendered
  * weight of regular modeline/mode icons (2*scale) instead of a 1px hairline.
- * Shared close-x optical box: 14px at the 16px baseline, scaled from the
- * regular modeline icon box (line_h - modeline padding) so the close x stays
- * the same optical size as modeline mode/save icons at every font zoom and
- * display scale; radius base 6.25 + 2px stroke gives the ~14px baseline glyph
- * and fits the 2-cell close slot / titlebar slot. */
+ * Shared close-x optical size: radius 5.5 logical px + 2px stroke at the
+ * 16px baseline gives the ~14px glyph matching Bred's x.svg window box, with
+ * the same proportional top/bottom/side padding as the titlebar slot at every
+ * font zoom/display scale (shared by window close, modeline close and Dir
+ * header close via host_close_x_scale). */
 #define HOST_CHROME_ICON_STROKE_LOGICAL 2.0
 
-#define HOST_CLOSE_X_BASE_BOX_LOGICAL 14.0
-
-#define HOST_CLOSE_X_RADIUS_LOGICAL 6.25
+#define HOST_CLOSE_X_RADIUS_LOGICAL 5.5
 
 static inline int host_chrome_icon_stroke(double sc) {
   int t;
@@ -4108,7 +4106,6 @@ int host_local_content_y0(const Host *h);
 int host_modeline_row_height(const Host *h);
 int host_pane_focus_top_height(const Host *h);
 double host_font_zoom_scale(const Host *h);
-int host_close_x_box_px(const Host *h);
 double host_close_x_scale(const Host *h);
 int host_pane_modeline_geom(const Host *h, const ServiceView *v,
                             const ServicePane *p, int pane_x0, int pane_y0,
