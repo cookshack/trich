@@ -1302,29 +1302,27 @@ func (s *contextService) dirWatchBaseline(rec *serviceViewRec) {
 		return
 	}
 	w := s.dirWatchWorker
-	if dirWatchRootTopOnly(d.Path) {
+	topOnly := dirWatchRootTopOnly(d.Path)
+	if topOnly || dirWatchFlatListing(d) {
+		// Root top-only and flat directories only use immediate-entry polling
+		// and have no nested subtree to scan. Establish that immediate baseline
+		// synchronously so a deletion that lands before the first ticker scan
+		// (for example an ephemeral flat directory opened then removed) is still
+		// observed as a change from the listing that was shown, rather than
+		// silently adopting the already-missing directory as the baseline.
+		// Flat listings keep watchSig empty so a later transition to a nested
+		// tree starts a full-scan baseline as before.
 		imm := computeDirWatchImmediateFilterEx(s.core.WorkRoot, d.Path, nil,
 			s.dirWatchExclude, d.ShowHidden, d.ShowBackups)
-		d.watchSig = imm.sig
+		if topOnly {
+			d.watchSig = imm.sig
+		}
 		st := w.resetViewState(rec.ID, d.Path, d.watchGen)
 		if st != nil {
 			st.immReady = true
 			st.immSig = imm.sig
 			st.immMetas = imm.metas
 			st.immAt = imm.at
-			st.throttled = true
-			st.showHidden = d.ShowHidden
-			st.showBackups = d.ShowBackups
-		}
-		return
-	}
-	if dirWatchFlatListing(d) {
-		// A flat directory has no nested subtree to scan: let the background
-		// quick check establish the immediate-entry baseline asynchronously
-		// and drive flat-root change detection, instead of queueing a full
-		// recursive scan that would just repeat the same stat work.
-		st := w.resetViewState(rec.ID, d.Path, d.watchGen)
-		if st != nil {
 			st.throttled = true
 			st.showHidden = d.ShowHidden
 			st.showBackups = d.ShowBackups

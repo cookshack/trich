@@ -659,3 +659,50 @@ func TestDirWatchFlatListingSkipsRecursiveScan(t *testing.T) {
 		t.Fatal("listing with subdirectory reported flat")
 	}
 }
+
+func TestDirWatchFlatDeletedBeforeFirstQuickScan(t *testing.T) {
+	work := t.TempDir()
+	ephemeral := filepath.Join(work, "ephemeral")
+	if err := os.MkdirAll(ephemeral, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ephemeral, "x.txt"), []byte("x\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	ioc := &revealCaptureIO{}
+	svc := newContextService(sliceNew(work), ioc, "ctx-flat-deleted", "edit", 8)
+	svc.dirWatchIntervalMs = DefaultDirWatchIntervalMs
+	svc.handleLine(`{"v":1,"id":"h","op":"hello","protocol":"trich-context","protocol_version":1,"role":"edit"}`)
+	svc.handleLine(`{"v":1,"id":"od","op":"open-dir","path":"ephemeral"}`)
+	rec := svc.vm.byDirPath["ephemeral"]
+	if rec == nil || !dirWatchFlatListing(rec.Dir) {
+		t.Fatal("ephemeral fixture not detected as flat listing")
+	}
+	st := svc.dirWatchWorker.states[rec.ID]
+	if st == nil || !st.immReady || st.immSig == "" || st.immMetas == nil ||
+		st.immAt.IsZero() {
+		t.Fatalf("flat baseline not established synchronously: %+v", st)
+	}
+	rev := rec.Dir.Revision
+	if err := os.RemoveAll(ephemeral); err != nil {
+		t.Fatal(err)
+	}
+	job := dirWatchJob{
+		workRoot: work, recID: rec.ID, path: rec.Dir.Path, gen: rec.Dir.watchGen,
+		showHidden: rec.Dir.ShowHidden, showBackups: rec.Dir.ShowBackups,
+	}
+	imm := computeDirWatchImmediateFilterEx(work, rec.Dir.Path, nil, nil,
+		rec.Dir.ShowHidden, rec.Dir.ShowBackups)
+	svc.handleDirWatchQuickResult(dirWatchResult{
+		quick: true,
+		quickResults: []dirWatchQuickResult{{
+			job: job, imm: imm, duration: time.Millisecond,
+		}},
+	})
+	if rec.Dir.Revision <= rev || rec.Dir.invalidMode != "watch" {
+		t.Fatalf("deleted flat dir not refreshed: rev=%d mode=%q", rec.Dir.Revision, rec.Dir.invalidMode)
+	}
+	if len(rec.Dir.Entries) != 0 {
+		t.Fatalf("deleted flat dir kept entries: %+v", rec.Dir.Entries)
+	}
+}
