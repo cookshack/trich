@@ -21,6 +21,20 @@ changes need an entry here before implementation lands.
   `129`/`061`/`156`/`215`/`221`/`243-code-new-buffer`/`261-code-prompt-switch`/
   `275-prompt-stays`/`286`, host-unit 4480/0 PASS.
 
+## Code buffer `+` key matches Enter (M8-T71, 2027-01-01)
+
+- Owner request: in Code buffers `+` must do the same as Enter.
+- Focused Code views already open a fresh Code prompt on Enter/Return/C-m and
+  on the modeline `+` control (`host_code_enter_prompt_action`). `host_code_key`
+  now routes `+`/`plus`/`KP_Add` through the same call, covering both the raw
+  text path (Shift+= / keypad plus) and script/command key steps.
+- Prompt, `code-new` draft and question custom input keep self-inserting `+`;
+  in a Code view `+` no longer arms key repeat so a held key cannot spill
+  extra `+` into the newly opened prompt.
+- Coverage: `host-wayland/tests/156-code-enter-prompt.sh` extended with raw
+  keypad plus, script `key +`, cancel, repeat suppression, literal `+` in the
+  active prompt, PPM change and no unexpected requests. Host-only.
+
 ## Scrollbar gutter and arrow icons slightly larger (M8-T65, 2027-01-01)
 
 - Owner request: make the scrollbar slightly bigger, especially the arrow

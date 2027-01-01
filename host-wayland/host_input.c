@@ -5749,6 +5749,7 @@ int handle_key_event(Host *h, uint32_t key, uint32_t state,
   int plain_text = 0;
   int modifier_key = 0;
   int function_key = 0;
+  int suppress_plus_repeat = 0;
 
   if (pressed)
     host_axis_abort_motion(h, "key");
@@ -5875,6 +5876,15 @@ int handle_key_event(Host *h, uint32_t key, uint32_t state,
          pending_before[0] ? pending_before : "(none)");
   fflush(stdout);
 
+  /* In a focused Code view, + opens a fresh Code prompt like Enter; do not
+   * let the held key then repeat '+' into the prompt it just opened. */
+  if (pressed && token[0] == '+' && token[1] == '\0' && h->svc &&
+      !host_prompt_focused(h) && !host_prompt_active(h)) {
+    const ServiceViewEntry *pe = host_focused_entry(h);
+
+    suppress_plus_repeat = pe && host_entry_is_code(pe);
+  }
+
   if (pressed && host_context_menu_active(h) && !modifier_key) {
     char ctok[96];
     const char *src = token[0] ? token : (text[0] ? text : "");
@@ -5963,7 +5973,9 @@ int handle_key_event(Host *h, uint32_t key, uint32_t state,
       h->repeat_key = 0;
   }
   else if (!is_repeat) {
-    if (!host_key_repeat_eligible(sym, modifier_key, token[0] != '\0',
+    if (suppress_plus_repeat)
+      h->repeat_key = 0;
+    else if (!host_key_repeat_eligible(sym, modifier_key, token[0] != '\0',
                                   text_len > 0) ||
         h->repeat_rate <= 0)
       h->repeat_key = 0;

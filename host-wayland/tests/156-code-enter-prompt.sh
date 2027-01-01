@@ -196,6 +196,99 @@ NODE
 check_ppm_ink "$CEP_STEPS/prec/step-02.ppm" 800 400 100
 check_ppm_ink "$CEP_STEPS/prec/step-08.ppm" 800 400 100
 
+# ---- 1b. Code buffer + key opens prompt like Enter (same as modeline +) --
+cat >"$CEP_DIR/plus.txt" <<'EOF'
+focus ses_main
+rawkey 78 down
+repeat-tick
+rawkey 78 up
+key Escape
+key +
+key Escape
+key +
+rawkey 78 down
+rawkey 78 up
+key Escape
+EOF
+run_cep_host plus edit "$CEP_DIR/plus.txt"
+node - "$CEP_DIR/plus.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = {}
+let pending = blank()
+function blank() {
+  return { prompts: [], codePrompts: [], repeats: [], reqs: [], responses: [] }
+}
+for (const line of lines) {
+  if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_code_prompt ')) pending.codePrompts.push(line)
+  else if (line.startsWith('info key_repeat_tick ')) pending.repeats.push(line)
+  else if (line.startsWith('info window_request ')) pending.reqs.push(line)
+  else if (line.startsWith('info service_response ')) pending.responses.push(line)
+  if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line, ...pending }
+      pending = blank()
+    }
+  }
+}
+function fail(msg) { console.error('test: 156 plus ' + msg); process.exit(1) }
+function step(n) { if (!steps[n]) fail('missing script step ' + n); return steps[n] }
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-6)))
+}
+function none(list, re, desc) {
+  if (list.some(l => re.test(l)))
+    fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
+}
+for (let n = 1; n <= 11; n++)
+  if (!/response_ok=1 /.test(step(n).line))
+    fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
+const openRe = /^info host_code_prompt action=open kind=code-prompt session=ses_main view=view-1 source=key result=ok no_mutation=0$/
+const promptOpen = /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="" event=open$/
+// Real rawkey keypad + opens a fresh Code prompt instead of the empty-key
+// shrug (raw keys arrive through the text path, script/command key through
+// the key-sequence path; both must match Enter).
+one(step(2).codePrompts, openRe, 'keypad + log')
+one(step(2).prompts, promptOpen, 'keypad + prompt open')
+if (step(2).reqs.filter(l => !/ op=view-inset /.test(l)).length)
+  fail('keypad + sent request: ' + JSON.stringify(step(2).reqs))
+// Held + repeat must not spill '+' into the prompt it just opened.
+one(step(3).repeats, /^info key_repeat_tick source=script fired=0 key=0 keysym_name=\(none\) reason=no_key$/, 'held + repeat cancelled')
+none(step(3).prompts, /event=edit|text="[^"]*\+/, 'held + no prompt spill')
+none(step(4).prompts, /event=(edit|submit)/, 'rawkey + release no prompt edit')
+one(step(5).prompts, /kind=code-prompt .*text="" event=cancel$/, 'keypad + Escape cancel')
+// Script key + opens prompt; Escape cancels.
+one(step(6).codePrompts, openRe, 'key + log')
+one(step(6).prompts, promptOpen, 'key + prompt open')
+one(step(7).prompts, /kind=code-prompt .*text="" event=cancel$/, 'key + Escape cancel')
+// Inside an active Code prompt, + still self-inserts literal '+'.
+one(step(8).codePrompts, openRe, 'prompt-open + log')
+one(step(9).prompts, /kind=code-prompt .*text="\+" event=edit$/, 'prompt + inserts literal plus')
+none(step(9).codePrompts, /code-prompt/, 'prompt + does not reopen prompt')
+one(step(11).prompts, /kind=code-prompt .*text="\+" event=cancel$/, 'prompt + Escape cancel')
+const all = Object.values(steps).flatMap(s => s.reqs)
+for (const bad of [/op=code-row /, /op=open-file /, /op=code-session /,
+                   /op=code-config /, /op=code-prompt /,
+                   /op=attention /, /op=bury /, /op=close-buffer /]) {
+  if (all.some(l => bad.test(l)))
+    fail('unexpected request ' + bad + ': ' + JSON.stringify(all.filter(l => bad.test(l))))
+}
+if (Object.values(steps).flatMap(s => s.responses).some(l => /ok=0/.test(l)))
+  fail('unexpected failed service response')
+const codeOpens = Object.values(steps).flatMap(s => s.codePrompts)
+if (codeOpens.length !== 3)
+  fail('expected 3 Code + prompt opens, got ' + JSON.stringify(codeOpens))
+console.log('  Code buffer + key opens prompt like Enter assertions PASS')
+NODE
+check_ppm_ink "$CEP_STEPS/plus/step-02.ppm" 800 400 50
+if cmp -s "$CEP_STEPS/plus/step-01.ppm" "$CEP_STEPS/plus/step-02.ppm"; then
+  echo "test: 156 Code + prompt open PPM did not change" >&2
+  exit 1
+fi
+
 # ---- 2. Focused Code Enter rawkey/Return/C-m/row/subagent/submit/history --
 cat >"$CEP_DIR/main.txt" <<'EOF'
 focus ses_main

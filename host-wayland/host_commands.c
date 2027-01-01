@@ -7533,6 +7533,13 @@ static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
   if (strcmp(tok, "Enter") == 0 || strcmp(tok, "Return") == 0 ||
       strcmp(tok, "RET") == 0 || strcmp(tok, "C-m") == 0)
     return host_code_enter_prompt_action(h, "key");
+  if (strcmp(tok, "+") == 0 || strcmp(tok, "plus") == 0 ||
+      strcmp(tok, "KP_Add") == 0) {
+    /* The Code modeline + control and plain Enter both open a fresh Code
+     * prompt; the keyboard + key matches them instead of falling through to
+     * the empty-key shrug. */
+    return host_code_enter_prompt_action(h, "key");
+  }
   if (strcmp(tok, "b") == 0 || strcmp(tok, "p") == 0) {
     if (host_code_entry_subagent_lane(e)) {
       printf("info host_code_config action=agent session=%s source=key "
