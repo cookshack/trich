@@ -222,7 +222,7 @@ func symbolCacheReadMeta(db *sqliteStore) (string, string, string, bool, error) 
 	return schema, version, provider, true, nil
 }
 
-func symbolCacheReadRowsC(db *sqliteStore, sqlText string) ([]byte, error) {
+func symbolCacheReadRowsC(db *sqliteStore, sqlText string) (string, error) {
 	csql := C.CString(sqlText)
 	defer C.free(unsafe.Pointer(csql))
 	var out *C.uchar
@@ -230,21 +230,23 @@ func symbolCacheReadRowsC(db *sqliteStore, sqlText string) ([]byte, error) {
 	maxBytes := C.int(symbolIndexCacheMaxFileBytes * 2)
 	rc := C.trich_sym_read_files(db.db, csql, maxBytes, &out, &outLen)
 	if rc != C.SQLITE_OK {
-		return nil, fmt.Errorf("symbol cache read failed")
+		return "", fmt.Errorf("symbol cache read failed")
 	}
 	if out == nil || outLen <= 0 {
 		if out != nil {
 			C.trich_sym_free(unsafe.Pointer(out))
 		}
-		return []byte{}, nil
+		return "", nil
 	}
-	data := C.GoBytes(unsafe.Pointer(out), outLen)
+	// One copy out of the C buffer; row/field slicing and payload strings below
+	// are substrings of this immutable Go string (no per-column copies).
+	data := C.GoStringN((*C.char)(unsafe.Pointer(out)), outLen)
 	C.trich_sym_free(unsafe.Pointer(out))
 	return data, nil
 }
 
 type symCacheByteReader struct {
-	b   []byte
+	b   string
 	pos int
 }
 
@@ -279,10 +281,10 @@ func (r *symCacheByteReader) u64() (uint64, bool) {
 	return v, true
 }
 
-func (r *symCacheByteReader) field() ([]byte, bool) {
+func (r *symCacheByteReader) field() (string, bool) {
 	n, ok := r.u32()
 	if !ok || uint64(n) > uint64(len(r.b)-r.pos) {
-		return nil, false
+		return "", false
 	}
 	v := r.b[r.pos : r.pos+int(n)]
 	r.pos += int(n)
@@ -290,16 +292,13 @@ func (r *symCacheByteReader) field() ([]byte, bool) {
 }
 
 func (r *symCacheByteReader) str() (string, bool) {
-	v, ok := r.field()
-	if !ok {
-		return "", false
-	}
-	return string(v), true
+	return r.field()
 }
 
 // forEachSymbolCacheRow walks the packed rows produced by trich_sym_read_files.
-// It returns false when the row framing itself is truncated/malformed.
-func forEachSymbolCacheRow(data []byte, fn func(*indexFile, []byte)) bool {
+// Strings are substrings of the packed immutable buffer. It returns false when
+// the row framing itself is truncated/malformed.
+func forEachSymbolCacheRow(data string, fn func(*indexFile, string)) bool {
 	r := &symCacheByteReader{b: data}
 	for r.pos < len(data) {
 		rootKey, ok := r.str()
@@ -389,8 +388,8 @@ func sqliteSymbolCacheLoad(path string, roots []symbolRoot) (map[string]*indexFi
 	for _, r := range roots {
 		rootsByKey[symbolIndexRootKey(rootKeyCanon(r))] = r
 	}
-	framingOK := forEachSymbolCacheRow(rowData, func(ent *indexFile, payload []byte) {
-		if !decodeSymbolCachePayload(payload, ent) {
+	framingOK := forEachSymbolCacheRow(rowData, func(ent *indexFile, payload string) {
+		if !decodeSymbolCachePayloadText(payload, ent) {
 			return
 		}
 		valid := validateCachedFileEntry(ent, rootsByKey)
@@ -545,8 +544,8 @@ func symbolCacheTestRead(path string) (string, string, string, []*indexFile, err
 	}
 	entries := []*indexFile{}
 	decodeFailed := false
-	framingOK := forEachSymbolCacheRow(rowData, func(ent *indexFile, payload []byte) {
-		if !decodeSymbolCachePayload(payload, ent) {
+	framingOK := forEachSymbolCacheRow(rowData, func(ent *indexFile, payload string) {
+		if !decodeSymbolCachePayloadText(payload, ent) {
 			decodeFailed = true
 			return
 		}

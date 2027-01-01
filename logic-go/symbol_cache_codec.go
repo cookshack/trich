@@ -75,35 +75,55 @@ func encodeSymbolCachePayload(f *indexFile) []byte {
 }
 
 type symCacheReader struct {
-	b   []byte
+	b   string
 	pos int
 	ok  bool
 }
 
+// uvarint/varint decode directly from the immutable payload string without
+// copying it into a []byte for encoding/binary.
 func (r *symCacheReader) uvarint() uint64 {
 	if !r.ok {
 		return 0
 	}
-	v, n := binary.Uvarint(r.b[r.pos:])
-	if n <= 0 {
-		r.ok = false
-		return 0
+	b := r.b
+	var x uint64
+	var s uint
+	for i := 0; i < 10; i++ {
+		if r.pos+i >= len(b) {
+			r.ok = false
+			return 0
+		}
+		c := b[r.pos+i]
+		if c < 0x80 {
+			if i == 9 && c > 1 {
+				r.ok = false
+				return 0
+			}
+			r.pos += i + 1
+			return x | uint64(c)<<s
+		}
+		if i == 9 {
+			r.ok = false
+			return 0
+		}
+		x |= uint64(c&0x7f) << s
+		s += 7
 	}
-	r.pos += n
-	return v
+	r.ok = false
+	return 0
 }
 
 func (r *symCacheReader) varint() int64 {
+	u := r.uvarint()
 	if !r.ok {
 		return 0
 	}
-	v, n := binary.Varint(r.b[r.pos:])
-	if n <= 0 {
-		r.ok = false
-		return 0
+	x := int64(u >> 1)
+	if u&1 != 0 {
+		x = ^x
 	}
-	r.pos += n
-	return v
+	return x
 }
 
 func (r *symCacheReader) smallInt() int {
@@ -121,7 +141,7 @@ func (r *symCacheReader) str() string {
 		r.ok = false
 		return ""
 	}
-	s := string(r.b[r.pos : r.pos+int(n)])
+	s := r.b[r.pos : r.pos+int(n)]
 	r.pos += int(n)
 	return s
 }
@@ -138,6 +158,10 @@ func (r *symCacheReader) count(max int) int {
 // decodeSymbolCachePayload decodes the compact payload into f's slice fields.
 // Malformed/truncated payloads fail without assigning partial data.
 func decodeSymbolCachePayload(payload []byte, f *indexFile) bool {
+	return decodeSymbolCachePayloadText(string(payload), f)
+}
+
+func decodeSymbolCachePayloadText(payload string, f *indexFile) bool {
 	if f == nil || len(payload) == 0 || payload[0] != symbolCachePayloadVersion {
 		return false
 	}
