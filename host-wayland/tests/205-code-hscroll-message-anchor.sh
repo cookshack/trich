@@ -3,10 +3,9 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# 205. Code message rows stay anchored to their wrapped boxes when the
-# transcript is horizontally scrolled for a long tool/command line; leading
-# characters are not clipped out and short messages do not go blank while the
-# long non-message row still scrolls horizontally.
+# 205. Code transcript content scrolls as one pane-wide buffer when there is a
+# long tool/command line; message rows, tool-head rows and long output rows all
+# shift together, while metadata/status rows remain anchored.
 C205_DIR="$TMP/code205"
 C205_RT="$C205_DIR/runtime"
 C205_WORK="$C205_DIR/work"
@@ -56,7 +55,7 @@ cat >"$C205_DIR/script.txt" <<'EOS'
 focus ses_main
 pointer-move 10 10
 scroll-x 2
-drag-at 605 47 780 47
+drag-at 580 47 780 47
 key A-w
 EOS
 set +e
@@ -149,16 +148,21 @@ function rowCompare(a, b, row) {
   return diff
 }
 // Rows: 0 user, 1 user-meta, 2 assistant text, 3 text-meta, 4 tool head,
-// 5 long tool output, 6 status. Message and tool-head rows anchor; output scrolls.
-if (rowCompare(before, after, 0) !== 0)
-  fail('user message row changed under hscroll (leading text clipped)')
-if (rowCompare(before, after, 2) !== 0)
-  fail('assistant message row changed under hscroll (leading text clipped)')
-if (rowCompare(before, after, 4) !== 0)
-  fail('tool head row changed under hscroll (arrow/handle should anchor)')
+// 5 long tool output, 6 status. Content rows scroll together; meta/status
+// chrome stays anchored.
+if (rowCompare(before, after, 0) === 0)
+  fail('user message row stayed anchored under hscroll')
+if (rowCompare(before, after, 2) === 0)
+  fail('assistant message row stayed anchored under hscroll')
+if (rowCompare(before, after, 4) === 0)
+  fail('tool head row stayed anchored under hscroll')
 if (rowCompare(before, after, 5) === 0)
   fail('long tool output row did not scroll horizontally')
-console.log('  Code message rows anchored under horizontal scroll PASS')
+if (rowCompare(before, after, 1) !== 0)
+  fail('user meta row shifted under hscroll')
+if (rowCompare(before, after, 6) !== 0)
+  fail('status row shifted under hscroll')
+console.log('  Code transcript rows scroll together under horizontal scroll PASS')
 NODE
 if grep -Fq "$C205_TOKEN_VALUE" "$C205_DIR"/*.out "$C205_DIR"/*.err \
    "$C205_DIR"/svc.* 2>/dev/null; then
@@ -183,4 +187,4 @@ SVC_PID=""
   echo "test: 205 service cleanup incomplete" >&2
   exit 1
 }
-echo "test: PASS 205 Code message rows stay anchored under horizontal scroll"
+echo "test: PASS 205 Code transcript rows scroll together under horizontal scroll"

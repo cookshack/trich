@@ -932,9 +932,11 @@ static int host_prompt_panel_cols_for(const Host *h, const ServicePane *p,
     if (pane_x1 > win_w)
       pane_x1 = win_w;
     x0 = pane_x0 + s;
-    x1 = pane_x1;
-    if (x1 <= x0)
+    x1 = pane_x1 - s;
+    if (x1 <= x0) {
       x0 = pane_x0;
+      x1 = pane_x1;
+    }
   }
   else {
     pane_x0 = margin;
@@ -1246,9 +1248,11 @@ int host_prompt_panel_geom_for_pane(Host *h, const ServicePane *p,
     if (pane_y1 > win_h)
       pane_y1 = win_h;
     x0 = pane_x0 + s;
-    x1 = pane_x1;
-    if (x1 <= x0)
+    x1 = pane_x1 - s;
+    if (x1 <= x0) {
       x0 = pane_x0;
+      x1 = pane_x1;
+    }
     y_start = pane_y0;
     if (y_start > pane_y1)
       y_start = pane_y1;

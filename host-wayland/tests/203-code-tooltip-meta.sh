@@ -147,6 +147,10 @@ const margin = 0 * scale
 // Code transcript text inset: box inset 2 + role border 3 + inner pad 8.
 const textX0 = margin + px * cell + 21 * scale
 const textX1 = margin + (px + pcols) * cell
+// Code transcript text right edge keeps the 8px pane pad inside the pane
+// edge (plus the scrollbar gutter when present); message boxes mirror the
+// left 10px box inset (2px inside the pane pad).
+const boxRight = textX1 - 10 * scale
 const metaScale = 0.9
 const dateW = 8 * cell * metaScale
 const rowY = (row) => (contentTopY + (row + 0.5) * lineH) / scale
@@ -159,7 +163,7 @@ const assistantText = physX(textX0 + 4 * cell)
 // user-meta line is right aligned: "⚡build  HHhMM:SS" = 16 columns, inside
 // the same role-border/inner-pad right padding as user message text.
 const userLineW = 16 * cell * metaScale
-const right = textX1 - scale - (3 + 8) * scale
+const right = boxRight - (3 + 8) * scale
 let userTx = right - userLineW
 if (userTx < textX0) userTx = textX0
 const userAgent = physX(userTx + 2 * cell * metaScale)
@@ -168,7 +172,7 @@ const hoverLine = 'pointer-move ' + f(assistantDate) + ' ' + f(rowY(3))
 // Visual selection coordinates: user message row 0 ("Fix the parser bug")
 // and the centered under-bar model name on the status row.
 const x0PxS = Math.round(margin + px * cell)
-const userTextRightS = Math.round(textX1 - scale - (3 + 8) * scale)
+const userTextRightS = Math.round(boxRight - (3 + 8) * scale)
 const userTextStartS = userTextRightS - 18 * cell
 const userDragX0 = physX(userTextStartS + 0.5 * cell)
 const userDragX1 = physX(userTextRightS - 0.5 * cell)
@@ -221,7 +225,7 @@ fs.writeFileSync(process.argv[6], [
   'key C-g',
 ].join('\n') + '\n')
 const x0Px = Math.round(margin + px * cell)
-const userBorderX1 = Math.round(textX1 - scale)
+const userBorderX1 = Math.round(boxRight)
 const userBorderX0 = Math.round(userBorderX1 - 3 * scale)
 const userTextRight = Math.round(userBorderX1 - (3 + 8) * scale)
 // Content-sized boxes: user prompt is 18 cols, assistant reply is 15 cols.
@@ -232,13 +236,13 @@ const wrapW = Math.max(4, pcols - 5)
 const longRows = Math.ceil(100 / wrapW)
 const statusRowIndex = 5 + longRows
 const longBgRight = Math.min(Math.round(textX0 + wrapW * cell + 8 * scale),
-                             Math.round(textX1 - scale))
+                             Math.round(boxRight))
 // Status-row model is centred in the pane ("claude-sonnet-4:high" = 20 cols).
 const statusModelX0 = Math.round(x0Px + (textX1 - x0Px) / 2 - 10 * cell)
 const statusModelX1 = Math.round(statusModelX0 + 20 * cell)
 fs.writeFileSync(process.argv[5], JSON.stringify({
   cell, lineH, scale, hasChrome,
-  textX0, textX1,
+  textX0, textX1, boxRight,
   x0Px, userBgLeft, assistantBgRight,
   wrapW, longRows, longBgRight,
   modelineRowY0: Math.round(top + py * lineH),

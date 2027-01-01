@@ -15269,26 +15269,48 @@ int host_column_indicator_geom(int clip_x0, int clip_y0, int clip_x1,
 
 
 /* Code buffers keep their own horizontal pad inside the full-width pane,
- * including before the vertical scrollbar; other panes stay flush. */
+ * including before the vertical scrollbar, so wrapped content and role boxes
+ * have matching left/right breathing room. Other panes only reserve the
+ * scrollbar gutter. */
 int host_code_right_padded_text_x1(const Host *h,
                                    const ServiceViewEntry *ae,
                                    int text_x0, int x1, int has_v) {
   int s = h && h->scale > 0 ? h->scale : 1;
   int text_x1 = x1;
 
-  if (!has_v)
-    return text_x1;
-  text_x1 = x1 - SCROLLBAR_W_LOGICAL * s;
+  if (has_v)
+    text_x1 -= SCROLLBAR_W_LOGICAL * s;
   if (text_x1 < text_x0 + s)
     return x1;
-  if (text_x1 > text_x0 + s && ae && ae->kind &&
-      strcmp(ae->kind, "external-stream") == 0) {
+  if (ae && ae->kind && strcmp(ae->kind, "external-stream") == 0) {
     int right_pad = HOST_CODE_PANE_PAD_PX * s;
 
     if (text_x1 - right_pad > text_x0 + s)
       text_x1 -= right_pad;
   }
   return text_x1;
+}
+
+/* Outer right edge of a Code message box: mirror the left box inset inside
+ * the pane pad, and stay left of the scrollbar gutter when one is present. */
+static int host_code_box_right_x1(const Host *h, int text_x0, int text_x1,
+                                  int x1) {
+  int s = h && h->scale > 0 ? h->scale : 1;
+
+  if (text_x1 > text_x0)
+    return text_x1 - (HOST_CODE_BOX_INSET_PX - HOST_CODE_PANE_PAD_PX) * s;
+  return x1 - HOST_CODE_BOX_INSET_PX * s;
+}
+
+static void host_fill_color_clipped(ShmBuffer *b, int x0, int y0, int x1,
+                                    int y1, int clip_x0, int clip_x1,
+                                    HostColor color) {
+  if (x0 < clip_x0)
+    x0 = clip_x0;
+  if (x1 > clip_x1)
+    x1 = clip_x1;
+  if (x1 > x0 && y1 > y0)
+    buf_fill_color(b, x0, y0, x1, y1, color);
 }
 
 int host_column_indicator_service_pane_geom(const Host *h,
@@ -15739,7 +15761,7 @@ static void host_code_meta_layout(const Host *h, const ServiceViewEntry *ae,
     snprintf(l->line, sizeof(l->line), "%s%s", prefix, l->tbuf);
     tw = host_code_text_cols(l->line);
     l->line_cols = tw;
-    right = (text_x1 > text_x0 ? text_x1 : x1 - s) - s;
+    right = host_code_box_right_x1(h, text_x0, text_x1, x1);
     right -= (HOST_CODE_ROLE_BORDER_PX + HOST_CODE_INNER_PAD_PX) * s;
     l->line_x = (double)right -
                 (double)tw * h->cell_w * l->scale;
@@ -16368,8 +16390,9 @@ static void host_code_draw_disclosure_row(Host *h, ShmBuffer *b,
                                           const char *kind,
                                           const char *line_text,
                                           size_t line_len, double baseline,
-                                          int text_x0, int clip_y0,
-                                          int text_x1, int clip_y1,
+                                          int text_x0, int clip_x0,
+                                          int clip_y0, int text_x1,
+                                          int clip_y1, int scroll_x,
                                           const ServiceRow *row) {
   const HostPalette *pal = host_palette(h);
   const char *details = row && row->tool_details ? row->tool_details : "";
@@ -16380,31 +16403,33 @@ static void host_code_draw_disclosure_row(Host *h, ShmBuffer *b,
                           : "\xe2\x9e\x94";
   int arrow_cols = display_width_segment(arrow, strlen(arrow), NULL);
   HostColor arrow_color = has_details ? pal->text_emph : pal->text_primary;
+  double shift_px = (double)(scroll_x > 0 ? scroll_x : 0) * h->cell_w;
   double pen;
   int word_len;
 
   if (arrow_cols < 1)
     arrow_cols = 1;
-  draw_text_run(h, b, arrow, strlen(arrow), (double)text_x0, baseline,
-                text_x0, clip_y0, text_x1, clip_y1, arrow_color, 0);
-  pen = (double)text_x0 + (double)(arrow_cols + 1) * h->cell_w;
+  pen = (double)text_x0 - shift_px;
+  draw_text_run(h, b, arrow, strlen(arrow), pen, baseline, clip_x0, clip_y0,
+                text_x1, clip_y1, arrow_color, 0);
+  pen = (double)text_x0 + (double)(arrow_cols + 1) * h->cell_w - shift_px;
   word_len = host_code_row_handle_bytes(kind, line_text, line_len);
   if (word_len > 0 && (size_t)word_len <= line_len) {
     int wcols = display_width_segment(line_text, (size_t)word_len, NULL);
 
     draw_expanded_line_colored(h, b, line_text, (size_t)word_len, pen,
-                               baseline, text_x0, clip_y0, text_x1, clip_y1,
+                               baseline, clip_x0, clip_y0, text_x1, clip_y1,
                                1, NULL, 0, 0, 0, pal->text_emph);
     pen += (double)wcols * h->cell_w;
     if ((size_t)word_len < line_len)
       draw_expanded_line_colored(h, b, line_text + word_len,
                                  line_len - (size_t)word_len, pen, baseline,
-                                 text_x0, clip_y0, text_x1, clip_y1, 1,
+                                 clip_x0, clip_y0, text_x1, clip_y1, 1,
                                  NULL, 0, 0, 0, pal->text_primary);
   }
   else {
     draw_expanded_line_colored(h, b, line_text, line_len, pen, baseline,
-                               text_x0, clip_y0, text_x1, clip_y1, 1, NULL,
+                               clip_x0, clip_y0, text_x1, clip_y1, 1, NULL,
                                0, 0, 0, pal->text_primary);
   }
 }
@@ -17286,6 +17311,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         int code_compaction = 0;
         int code_scroll_x = scroll_x;
         int code_text_x = text_x0;
+        int clip_x0 = is_code ? x0 + HOST_CODE_PANE_PAD_PX * s : text_x0;
         HostSearchBarLine is_line;
         int is_has_start = 0;
         int is_start = 0;
@@ -17346,7 +17372,6 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
               line_text = qrow_buf;
               code_fg = qcolor;
               code_fg_reason = 1;
-              code_scroll_x = 0;
               if (line_kind &&
                   (strcmp(line_kind, "question") == 0 ||
                    strcmp(line_kind, "question-record") == 0))
@@ -17361,27 +17386,12 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
           }
           else if (line_kind && strcmp(line_kind, "tool") == 0) {
             code_tool = 1;
-            /* Tool rows anchor their arrow/handle to the pane; long command
-             * summaries clip at the right while output rows still scroll. */
-            code_scroll_x = 0;
           }
           else if (line_kind && strcmp(line_kind, "instructions") == 0) {
             code_instructions = 1;
-            /* Folded instruction notes wrap their summary/details and stay
-             * anchored like message and tool rows. */
-            code_scroll_x = 0;
           }
           else if (line_kind && strcmp(line_kind, "compaction") == 0) {
             code_compaction = 1;
-            /* Folded compaction notes use the same anchored tool-style
-             * disclosure summary/details layout as instructions. */
-            code_scroll_x = 0;
-          }
-          else if (line_kind && strcmp(line_kind, "note") == 0) {
-            /* Note rows (including wrapped instruction details) anchor to the
-             * pane so a horizontal scroll meant for long tool output never
-             * shifts them off-screen. */
-            code_scroll_x = 0;
           }
           else if (line_kind && strcmp(line_kind, "diff-add") == 0)
             buf_fill_color(b, x0 + 2 * s, body_y0 + r * h->line_h,
@@ -17403,10 +17413,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                    strcmp(line_kind, "text") == 0 ||
                    strcmp(line_kind, "reasoning") == 0)) {
             int is_user = strcmp(line_kind, "user") == 0;
-            /* Wrapped transcript message rows and their compact boxes are
-             * anchored to the pane, so a horizontal scroll meant for long
-             * tool/output lines must not shift their text out of the box. */
-            code_scroll_x = 0;
+            int shift_px =
+                (int)llround((double)(scroll_x > 0 ? scroll_x : 0) * h->cell_w);
             int is_reason = strcmp(line_kind, "reasoning") == 0;
             int is_sub = ae->surface &&
                 strcmp(ae->surface, "code-subagent") == 0;
@@ -17443,7 +17451,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                 max_cols = code_block_max_cols;
               }
               if (is_user) {
-                int right = (text_x1 > text_x0 ? text_x1 : x1 - s) - s;
+                int right = host_code_box_right_x1(h, text_x0, text_x1, x1);
                 int border = HOST_CODE_ROLE_BORDER_PX * s;
                 int pad = HOST_CODE_INNER_PAD_PX * s;
                 int text_right = right - border - pad;
@@ -17455,17 +17463,20 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                 code_user = 1;
                 code_text_x = block_left;
                 if (block_left - pad < right)
-                  buf_fill_color(b, block_left - pad, ry, right, ry1,
-                                 pal->status_bg);
+                  host_fill_color_clipped(
+                      b, block_left - pad - shift_px, ry, right - shift_px,
+                      ry1, clip_x0, text_x1, pal->status_bg);
                 if (right - border < right)
-                  buf_fill_color(b, right - border, ry, right, ry1,
-                                 accent);
+                  host_fill_color_clipped(b, right - border - shift_px, ry,
+                                          right - shift_px, ry1, clip_x0,
+                                          text_x1, accent);
               }
               else {
                 int border = HOST_CODE_ROLE_BORDER_PX * s;
                 int pad = HOST_CODE_INNER_PAD_PX * s;
                 int bx0 = x0 + HOST_CODE_BOX_INSET_PX * s;
-                int box_right = (text_x1 > text_x0 ? text_x1 : x1 - s) - s;
+                int box_right =
+                    host_code_box_right_x1(h, text_x0, text_x1, x1);
                 int bx1 = text_x0 +
                           (int)llround((double)max_cols * h->cell_w) + pad;
 
@@ -17473,8 +17484,12 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                   bx1 = box_right;
                 if (bx1 < bx0 + border)
                   bx1 = bx0 + border;
-                buf_fill_color(b, bx0, ry, bx1, ry1, pal->status_bg);
-                buf_fill_color(b, bx0, ry, bx0 + border, ry1, accent);
+                host_fill_color_clipped(b, bx0 - shift_px, ry,
+                                        bx1 - shift_px, ry1, clip_x0, text_x1,
+                                        pal->status_bg);
+                host_fill_color_clipped(b, bx0 - shift_px, ry,
+                                        bx0 + border - shift_px, ry1, clip_x0,
+                                        text_x1, accent);
               }
             }
           }
@@ -17568,17 +17583,13 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
             double vs_x = (double)text_x0;
             int vs_scroll = code_scroll_x;
 
-            if (code_user) {
+            if (code_user)
               vs_x = (double)code_text_x;
-              vs_scroll = 0;
-            }
-            else if (code_tool || code_instructions || code_compaction) {
+            else if (code_tool || code_instructions || code_compaction)
               vs_x += (double)(1 + 1) * h->cell_w;
-              vs_scroll = 0;
-            }
             host_view_search_draw_matches(h, b, line_text, line_len, li, 0,
                                           vs_x, body_y0 + r * h->line_h,
-                                          vs_scroll, text_x0, text_x1);
+                                          vs_scroll, clip_x0, text_x1);
           }
           if (is_dir && dir_row)
             host_draw_dir_row(h, b, ae, dir_row, dir_entry, scroll_x,
@@ -17590,12 +17601,21 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                0, scroll_x, text_x0, (int)llround(baseline),
                                body_y0, content_bottom, text_x1,
                                pal->text_dim);
-          else if (code_fg_reason)
+          else if (code_fg_reason) {
+            double pen_x = (double)text_x0;
+            int pen_scroll = code_scroll_x;
+
+            if (is_code) {
+              pen_x -= (double)(code_scroll_x > 0 ? code_scroll_x : 0) *
+                       h->cell_w;
+              pen_scroll = 0;
+            }
             draw_expanded_line_colored(h, b, line_text, line_len,
-                                       (double)text_x0, baseline, text_x0,
+                                       pen_x, baseline, clip_x0,
                                        body_y0, text_x1, content_bottom, 1,
-                                       spans, n_spans, ts_line, code_scroll_x,
+                                       spans, n_spans, ts_line, pen_scroll,
                                        code_fg);
+          }
           else if (is_code && code_status)
             host_code_draw_status_row(h, b, ae, baseline, text_x0, text_x1,
                                       x0, x1, body_y0 + r * h->line_h, s);
@@ -17606,23 +17626,30 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
           else if (is_code && code_instructions)
             host_code_draw_disclosure_row(h, b, "instructions", line_text,
                                           line_len, baseline, text_x0,
-                                          body_y0, text_x1, content_bottom,
+                                          clip_x0, body_y0, text_x1,
+                                          content_bottom, code_scroll_x,
                                           code_row);
           else if (is_code && code_compaction)
             host_code_draw_disclosure_row(h, b, "compaction", line_text,
                                           line_len, baseline, text_x0,
-                                          body_y0, text_x1, content_bottom,
+                                          clip_x0, body_y0, text_x1,
+                                          content_bottom, code_scroll_x,
                                           code_row);
           else if (is_code && code_tool)
             host_code_draw_disclosure_row(h, b, "tool", line_text, line_len,
-                                          baseline, text_x0, body_y0, text_x1,
-                                          content_bottom, code_row);
-          else if (is_code && code_user)
-            draw_expanded_line_colored(h, b, line_text, line_len,
-                                       (double)code_text_x, baseline, text_x0,
-                                       body_y0, text_x1, content_bottom, 1,
-                                       spans, n_spans, ts_line, code_scroll_x,
-                                       pal->text_primary);
+                                          baseline, text_x0, clip_x0, body_y0,
+                                          text_x1, content_bottom, code_scroll_x,
+                                          code_row);
+          else if (is_code && code_user) {
+            double pen_x = (double)code_text_x -
+                           (double)(code_scroll_x > 0 ? code_scroll_x : 0) *
+                               h->cell_w;
+
+            draw_expanded_line_colored(h, b, line_text, line_len, pen_x,
+                                       baseline, clip_x0, body_y0, text_x1,
+                                       content_bottom, 1, spans, n_spans,
+                                       ts_line, 0, pal->text_primary);
+          }
           else if (is_code && code_row &&
                    (code_row->n_spans > 0 || code_row->code_block)) {
             const SyntaxSpan *md_syntax = NULL;
@@ -17638,7 +17665,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                   (strcmp(line_kind, "tool-output") == 0 ||
                    strcmp(line_kind, "tool") == 0))) {
               int box_right =
-                  (text_x1 > text_x0 ? text_x1 : x1 - s) - s;
+                  host_code_box_right_x1(h, text_x0, text_x1, x1);
               int pad = HOST_CODE_INNER_PAD_PX * s;
               int box_content = box_right - pad;
               int box_w =
@@ -17655,6 +17682,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
             }
 
             if (code_row->code_block && code_row->block_cols > 0) {
+              int shift_px = (int)llround(
+                  (double)(scroll_x > 0 ? scroll_x : 0) * h->cell_w);
               int bx0 = text_x0;
               int bx1 = text_x0 + (int)llround((double)code_row->block_cols *
                                                h->cell_w);
@@ -17675,8 +17704,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                 bx1 = right_limit;
               if (by1 > content_bottom)
                 by1 = content_bottom;
-              if (bx1 > bx0 && by1 > by0)
-                buf_fill_color(b, bx0, by0, bx1, by1, alt_bg);
+              host_fill_color_clipped(b, bx0 - shift_px, by0, bx1 - shift_px,
+                                      by1, clip_x0, text_x1, alt_bg);
             }
             if (code_row->code_lang && code_row->code_lang[0]) {
               char mddoc[HOST_SYNTAX_DOC_MAX];
@@ -17689,30 +17718,32 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
             }
             host_markdown_draw_styled_row(
                 h, b, code_row->spans, code_row->n_spans, md_syntax,
-                md_nsyntax, line_text, text_x0, baseline, text_x0, body_y0,
+                md_nsyntax, line_text, text_x0, baseline, clip_x0, body_y0,
                 text_x1, content_bottom, code_scroll_x, pal->text_primary,
                 alt_bg);
             if (code_row->code_label && code_row->code_label[0] &&
                 code_row->code_block && code_row->block_cols > 0) {
               const char *label = code_row->code_label;
               int lcols = display_width_segment(label, strlen(label), NULL);
+              int shift_px = (int)llround(
+                  (double)(scroll_x > 0 ? scroll_x : 0) * h->cell_w);
               int bx1 = text_x0 + (int)llround((double)code_row->block_cols *
                                                h->cell_w);
               double lx;
 
               if (bx1 > right_limit)
                 bx1 = right_limit;
-              lx = (double)bx1 - (double)lcols * h->cell_w;
-              if (lx < (double)text_x0)
-                lx = (double)text_x0;
-              draw_text_run(h, b, label, strlen(label), lx, baseline, text_x0,
-                            body_y0, right_limit, content_bottom,
+              lx = (double)bx1 - (double)lcols * h->cell_w - (double)shift_px;
+              if (lx < (double)text_x0 - (double)shift_px)
+                lx = (double)text_x0 - (double)shift_px;
+              draw_text_run(h, b, label, strlen(label), lx, baseline, clip_x0,
+                            body_y0, text_x1, content_bottom,
                             pal->syntax[SYN_CONSTANT], 0);
             }
           }
           else if (outline_colored)
             draw_expanded_line_colored(h, b, line_text, line_len,
-                                       (double)text_x0, baseline, text_x0,
+                                       (double)text_x0, baseline, clip_x0,
                                        body_y0, text_x1, content_bottom, 1,
                                        spans, n_spans, ts_line, code_scroll_x,
                                        outline_fg);
@@ -17726,16 +17757,24 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
             else if (line_kind && strcmp(line_kind, "hunk") == 0)
               cfg = pal->text_emph;
             draw_expanded_line_colored(h, b, line_text, line_len,
-                                       (double)text_x0, baseline, text_x0,
+                                       (double)text_x0, baseline, clip_x0,
                                        body_y0, text_x1, content_bottom, 1,
                                        spans, n_spans, ts_line, code_scroll_x,
                                        cfg);
           }
-          else
-            draw_expanded_line(h, b, line_text, line_len, (double)text_x0,
-                               baseline, text_x0, body_y0, text_x1,
-                               content_bottom, 1, spans, n_spans, ts_line,
-                               code_scroll_x);
+          else {
+            double pen_x = (double)text_x0;
+            int pen_scroll = code_scroll_x;
+
+            if (is_code) {
+              pen_x -= (double)(code_scroll_x > 0 ? code_scroll_x : 0) *
+                       h->cell_w;
+              pen_scroll = 0;
+            }
+            draw_expanded_line(h, b, line_text, line_len, pen_x, baseline,
+                               clip_x0, body_y0, text_x1, content_bottom, 1,
+                               spans, n_spans, ts_line, pen_scroll);
+          }
 
         }
         if (search_bar_target && is_line.has_current)
@@ -17762,7 +17801,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                             (double)(chip_col - scroll_x) * h->cell_w;
 
               draw_text_run(h, b, chip, strlen(chip), cpen, baseline,
-                            text_x0, body_y0, text_x1, content_bottom,
+                            clip_x0, body_y0, text_x1, content_bottom,
                             li == code_sel ? pal->text_emph
                                            : pal->text_primary,
                             0);

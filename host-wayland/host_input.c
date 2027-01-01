@@ -9571,7 +9571,8 @@ static void host_code_pointer_click(Host *h, const ServiceView *v,
       }
     }
     else if (strcmp(row->kind, "question-actions") == 0) {
-      int col = (int)floor(((double)bx - (double)g.text_x0) / h->cell_w);
+      int col = (int)floor(((double)bx - (double)g.text_x0) / h->cell_w) +
+                g.scroll_x;
 
       h->code_click_select_armed = 0;
       host_code_pointer_log("activate", view_id, pane_id, row_num, row_id,
@@ -9597,14 +9598,7 @@ static void host_code_pointer_click(Host *h, const ServiceView *v,
       code_kind && strcmp(code_kind, "instructions") == 0;
   compaction_row =
       code_kind && strcmp(code_kind, "compaction") == 0;
-  row_scroll_x =
-      (code_kind && (strcmp(code_kind, "user") == 0 ||
-                     strcmp(code_kind, "text") == 0 ||
-                     strcmp(code_kind, "reasoning") == 0 ||
-                     strcmp(code_kind, "note") == 0 ||
-                     tool_row || instructions_row || compaction_row))
-          ? 0
-          : g.scroll_x;
+  row_scroll_x = g.scroll_x;
   line_width = display_width_segment(line_text, strlen(line_text), NULL) +
                ((tool_row || instructions_row || compaction_row)
                     ? HOST_CODE_TOOL_PREFIX_COLS : 0);
@@ -11093,18 +11087,10 @@ static int host_cursor_desired_kind(Host *h) {
 
             if (row && row->n_links > 0) {
               const char *line = row->text ? row->text : "";
-              int anchored = row->kind &&
-                  (strcmp(row->kind, "user") == 0 ||
-                   strcmp(row->kind, "text") == 0 ||
-                   strcmp(row->kind, "reasoning") == 0 ||
-                   strcmp(row->kind, "note") == 0 ||
-                   strcmp(row->kind, "tool") == 0 ||
-                   strcmp(row->kind, "instructions") == 0 ||
-                   strcmp(row->kind, "compaction") == 0);
               int col = (int)floor(
                             ((double)bx - (double)g.text_x0) /
                             (h->cell_w > 0.0 ? h->cell_w : 1.0)) +
-                        (anchored ? 0 : g.scroll_x);
+                        g.scroll_x;
 
               if (host_markdown_row_link_at(row, line, col) >= 0)
                 return HOST_CURSOR_KIND_POINTER;
@@ -11943,7 +11929,6 @@ int host_hover_command_text(const Host *h, char *text, size_t text_cap,
             const char *code_kind = ae->kind &&
                                     strcmp(ae->kind, "external-stream") == 0
                                         ? host_code_line_kind(ae, li) : NULL;
-            int anchored;
             int tool_row;
             int instructions_row;
             int compaction_row;
@@ -11958,17 +11943,9 @@ int host_hover_command_text(const Host *h, char *text, size_t text_cap,
             if (ae && ae->kind &&
                 strcmp(ae->kind, "external-stream") == 0)
               code_kind = host_code_line_kind(ae, li);
-            anchored = row->kind &&
-                (strcmp(row->kind, "user") == 0 ||
-                 strcmp(row->kind, "text") == 0 ||
-                 strcmp(row->kind, "reasoning") == 0 ||
-                 strcmp(row->kind, "note") == 0 ||
-                 strcmp(row->kind, "tool") == 0 ||
-                 strcmp(row->kind, "instructions") == 0 ||
-                 strcmp(row->kind, "compaction") == 0);
             col = (int)floor(((double)bx - (double)g.text_x0) /
                              (h->cell_w > 0.0 ? h->cell_w : 1.0)) +
-                  (anchored ? 0 : g.scroll_x);
+                  g.scroll_x;
             if (row->n_links > 0) {
               int lk = host_markdown_row_link_at(row, line_text, col);
 
@@ -12004,7 +11981,8 @@ int host_hover_command_text(const Host *h, char *text, size_t text_cap,
                                         "edit answer", NULL);
                 if (strcmp(row->kind, "question-actions") == 0) {
                   int qcol = (int)floor(
-                      ((double)bx - (double)g.text_x0) / h->cell_w);
+                      ((double)bx - (double)g.text_x0) / h->cell_w) +
+                      g.scroll_x;
 
                   return host_hover_set(
                       text, text_cap, log_text, log_cap,
@@ -12019,8 +11997,7 @@ int host_hover_command_text(const Host *h, char *text, size_t text_cap,
                 code_kind && strcmp(code_kind, "instructions") == 0;
             compaction_row =
                 code_kind && strcmp(code_kind, "compaction") == 0;
-            row_scroll_x = (anchored || tool_row || instructions_row ||
-                            compaction_row) ? 0 : g.scroll_x;
+            row_scroll_x = g.scroll_x;
             col = (int)floor(((double)bx - (double)g.text_x0) / h->cell_w) +
                   row_scroll_x;
             line_width = display_width_segment(line_text, strlen(line_text),

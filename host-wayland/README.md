@@ -2009,9 +2009,10 @@ M5 host cockpit (M5-T3, pure service client):
   and `tests/204-code-busy-wave.sh` (Code busy status strip draws the real 🌊
   emoji, color emoji when installed / theme-blue monochrome or primary glyph
   fallback otherwise) and
-  `tests/205-code-hscroll-message-anchor.sh` (wrapped message rows keep their
-  text anchored to compact boxes under horizontal scroll; long tool output
-  rows scroll and selection/copy stays intact) and
+  `tests/205-code-hscroll-message-anchor.sh` (Code transcript content rows,
+  including wrapped messages, tool heads and long output, scroll together as
+  one pane-wide buffer while metadata/status rows stay anchored; selection/copy
+  stays intact) and
   `tests/206-code-tool-details.sh` (tool arrow/first-word emphasis pixels and
   arrow/word click collapse/reopen detail rows) and
   `tests/156-code-enter-prompt.sh` (Enter/Return/C-m
@@ -2019,27 +2020,31 @@ M5 host cockpit (M5-T3, pure service client):
   history parity, command row activation, PPM/log/token non-leak).
 
 Service panes run to the window edges left and right with no global side pad.
-Code buffers add their own 8px horizontal pane pad (including before the
-vertical scrollbar) so editable buffers stay flush while Code content and
-right-aligned role borders keep breathing room. Code transcript layout uses
-Bred-like spacing: message boxes start 2px inside the Code pad, the left/right
-role accent border is 3px (was 2px), and all Code text starts at the shared
-21px logical inset (Code pad 8 + box inset 2 + border 3 + inner pad 8) so
-left-aligned agent/tool/meta text has clear padding; user messages
-and user-meta rows align their text right edge to the same 8px inner pad
-inside the 3px right role border (no extra 2-cell right gap). User, assistant
-and reasoning message background highlights wrap their content width like
-Bred message boxes (multiline blocks use the widest line; a short message gets
-a compact fill instead of a full-pane bar, making adjacent messages easier to
+Code buffers add their own 8px horizontal pane pad on both sides (and before
+the vertical scrollbar) so editable buffers stay flush while Code content and
+right-aligned role borders keep symmetric breathing room. Code transcript
+layout uses Bred-like spacing: message boxes start 2px inside the Code pad,
+the left/right role accent border is 3px (was 2px), and all Code text starts
+at the shared 21px logical inset (Code pad 8 + box inset 2 + border 3 + inner
+pad 8) so left-aligned agent/tool/meta text has clear padding; user message
+and user-meta rows align their text right edge to the mirrored inner/outer
+insets inside the pane pad and 3px right role border. User, assistant and
+reasoning message background highlights wrap their content width like Bred
+message boxes (multiline blocks use the widest line; a short message gets a
+compact fill instead of a full-pane bar, making adjacent messages easier to
 tell apart). Regular user/assistant/reasoning message text wraps inside that
 box at the pane width (service-side wrap width = pane cols - 5; wrapped
 continuation rows keep the same colour, box width and scroll/selection row
-model), so long agent responses no longer clip at the pane edge. Wrapped
-message/meta/status rows stay anchored to the pane when a horizontal scroll is
-active for a long tool/output line (their boxes and text do not shift out from
-each other or clip leading characters), and switching a pane to a different
-view resets pane scroll X/Y instead of leaking the previous buffer's offset
-(for example a long source line's horizontal scroll into Code). Code transcripts
+model), so long agent responses no longer clip at the pane edge. Code
+transcript content rows - message boxes/text, wrapped prose, code/tool blocks,
+disclosure rows, shell command summaries and long tool output - scroll
+together as one pane-wide horizontal buffer (message boxes and backgrounds
+move with their text; leading content clips at the fixed Code pane pad), while
+metadata/status rows stay anchored to the pane. Tables wrap everything to the
+pane content width; fenced code blocks keep single intact lines and contribute
+to the pane-wide scroll width. Switching a pane to a different view resets
+pane scroll X/Y instead of leaking the previous buffer's offset (for example
+a long source line's horizontal scroll into Code). Code transcripts
 also stay pinned at the bottom while already there: live output growth and pane
 width/rewrap changes keep a pinned pane at the new transcript end, scrolling up
 unpins and preserves the reading position as more rows arrive, reaching the end
@@ -7323,8 +7328,10 @@ Editable window prompts (at minimum `compile`, `shell`, `open-file`,
 prominent multi-line Bred `Prompt.ask`-style panel docked at the top of the
 active pane, starting at the pane top in place of its modeline/Dir header row
 (no blank modeline row above the prompt text), instead of as a single-line
-top-bar prompt. The panel spans the pane width and reserves rows inside that
-pane only (split siblings keep their own content position):
+top-bar prompt. The panel is inset symmetrically 1 logical px inside the pane
+edges (left/right header, input field and input text share matching insets) and
+reserves rows inside that pane only (split siblings keep their own content
+position):
 
 - **Header row**: a native vector/icon-font glyph (compile uses the
   `compile` gear glyph with the procedural shell-chevron fallback; shell
