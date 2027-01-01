@@ -87,6 +87,10 @@ NODE=$(command -v node)
 [ -n "$NODE" ] || fail "node not found"
 
 node --check "$MOD"
+sh -n "$BIN"
+if grep -Eq 'exec[[:space:]]+node|node[[:space:]].*trich-build\.mjs' "$BIN"; then
+  fail "trich-build wrapper still invokes node"
+fi
 bash -n "$BIN" "$0"
 pass "syntax"
 
@@ -103,6 +107,21 @@ expect_ok "help ignores other args" "$BIN" --bogus --help
 expect_exit 2 "unknown option exits 2" "$BIN" --no-such-option
 expect_exit 2 "unexpected argument exits 2" "$BIN" something
 pass "help and argument validation"
+
+# Wrapper must exec the Go binary without spawning Node or the reference mjs.
+[ -x "$REPO_ROOT/logic-go/.build/trich-build" ] || fail "trich-build wrapper did not build/exec Go binary"
+FAKE_NODE_DIR="$TMP/build-fake-node-bin"
+NODE_MARKER="$TMP/build-node-was-spawned"
+mkdir -p "$FAKE_NODE_DIR"
+cat > "$FAKE_NODE_DIR/node" <<'EOF'
+#!/bin/sh
+printf 'spawned\n' >> "$NODE_MARKER"
+exit 99
+EOF
+chmod +x "$FAKE_NODE_DIR/node"
+expect_ok "help --help without node" env PATH="$FAKE_NODE_DIR:$PATH" NODE_MARKER="$NODE_MARKER" "$BIN" --help
+[ ! -e "$NODE_MARKER" ] || fail "trich-build wrapper spawned Node"
+pass "Go CLI wrapper execs .build/trich-build without Node"
 
 seed_host_tree() {
   root=$1
@@ -672,7 +691,9 @@ cp "$HERE/trich-merge-build" "$MERGE/bin/trich-merge-build"
 cp "$HERE/trich" "$MERGE/bin/trich"
 cp "$BIN" "$MERGE/bin/trich-build"
 cp "$MOD" "$MERGE/bin/trich-build.mjs"
-chmod +x "$MERGE/bin/trich-merge-build" "$MERGE/bin/trich" "$MERGE/bin/trich-build"
+cp "$REPO_ROOT/logic-go/.build/trich-build" "$MERGE/logic-go/.build/trich-build"
+chmod +x "$MERGE/bin/trich-merge-build" "$MERGE/bin/trich" "$MERGE/bin/trich-build" \
+  "$MERGE/logic-go/.build/trich-build"
 cat >"$MERGE/logic-go/Makefile" <<'EOF'
 OUT_DIR ?= .build
 NON_TEST_SRC := $(shell find . -type f -name '*.go' ! -name '*_test.go' | LC_ALL=C sort)
@@ -712,6 +733,7 @@ touch -d "$MERGE_ARCHIVE_TS" "$MERGE/syntax/build/libtrich_syntax.a"
 touch -d "$MERGE_BIN_TS" "$MERGE/logic-go/.build/trich-service" \
   "$MERGE/logic-go/.build/trich" "$MERGE/host-wayland/trich-host"
 touch -d "$MERGE_MAKE_TS" "$MERGE/logic-go/Makefile" "$MERGE/host-wayland/Makefile"
+touch -d '2030-01-01 00:00:00 UTC' "$MERGE/logic-go/.build/trich-build"
 
 cli_merge_check() {
   env TRICH_BUILD_ROOT="$MERGE" WAYLAND_PROTOCOLS_DIR="$MERGE/protocols" \

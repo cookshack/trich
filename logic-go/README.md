@@ -136,6 +136,27 @@ canonical relative-path fixtures stay unchanged.
   freshness wrapper with no Node runtime. `../bin/trich-init.mjs` remains the
   parity oracle; the loader shares the launcher's init/profile-config config
   implementation.
+- `cmd/trich-contexts/main.go` + `internal/contextscli/` — Go port of the Node
+  `bin/trich-contexts.mjs` read-only host inventory CLI (bounded symlink-safe
+  runtime scanning, live/stale/stopped/invalid classification and `/proc` pid/
+  socket verification, deterministic human/`trich-contexts/v1` JSON output,
+  token/secret non-leak and URL redaction, managed profile-config/mounts
+  metadata-only diagnostics, and opencode buffer/legacy mount/privacy summary
+  fields), built to `.build/trich-contexts` and exec'd by the POSIX
+  `../bin/trich-contexts` freshness wrapper with no Node runtime.
+  `../bin/trich-contexts.mjs` remains the parity reference/oracle;
+  `contexts_test.go` covers byte-identical Go/Node parity across fixtures and
+  error cases, and `../bin/trich-contexts-check.sh` is the end-to-end check.
+- `cmd/trich-build/main.go` + `internal/buildcli/` — Go port of the Node
+  `bin/trich-build.mjs` build/check helper (Makefile-derived service/host
+  freshness, wildcard/`WAYLAND_PROTOCOLS_DIR` expansion, missing/unreadable
+  input diagnostics, host `--version` service build_key, build command
+  environment/failure tail/redaction, `trich-build/v1` JSON and exit codes),
+  built to `.build/trich-build` and exec'd by the POSIX `../bin/trich-build`
+  freshness wrapper with no Node runtime. `../bin/trich-build.mjs` remains the
+  parity reference/oracle; `build_test.go` covers byte-identical Go/Node parity
+  on isolated roots and error/tooling cases, and `../bin/trich-build-check.sh`
+  covers real builds and wrapper no-Node behavior.
 - `internal/ocmodel/` — shared opencode adapter model types, errors, constants,
   and small parsing/redaction/URL helpers used by both the service package and
   the HTTP adapter.
@@ -145,8 +166,11 @@ canonical relative-path fixtures stay unchanged.
   `logic.SetHTTPAdapterConstructors`, so a change here rebuilds only this
   package and the thin command (the representative `build-loop.mjs` anchor).
 - Build keys and freshness walk all `*.go` files recursively (Makefile,
-  `trich-service`, launcher `serviceBinaryRebuild`, and `trich-build.mjs`), so
-  edits under `cmd/` or `internal/` invalidate binaries/warm pools.
+  `trich-service`, launcher `serviceBinaryRebuild`, and the POSIX
+  `../bin/trich-contexts`/`../bin/trich-build` freshness wrappers), so edits
+  under `cmd/` or `internal/` invalidate binaries/warm pools. The `.mjs`
+  reference/oracles remain for parity tests only and are not invoked by the
+  wrappers.
 - `core.go` — slice core: buffers, point/mark, insert/delete, movement,
   undo/redo, search, minibuffer prompt, save/open, resize/inject/quit,
   resolved command/effect/diff records, filesystem/path safety helpers.
@@ -728,7 +752,8 @@ canonical relative-path fixtures stay unchanged.
   boundary and non-goals (no omnisearch UI).
 - `trich-service` — executable wrapper that runs `go build` on demand (when
   the binary is missing or sources are newer) and executes the binary.
-- `Makefile` — `build`, `test`, `clean` targets.
+- `Makefile` — `build`, `test`, `clean` targets (builds the service, launcher,
+  profile CLI helpers and host CLIs including `trich-contexts`/`trich-build`).
 - `protocol-check.mjs` — legacy v0 protocol-session checks for
   `open-edit-save` and `search-forward` (direct-vs-protocol canonical
   state/frame, workspace bytes, point, error probes, contract check).
@@ -1007,9 +1032,11 @@ GO=/path/to/go make -C logic-go build
 
 `go build` uses `GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1` (small cgo
 `libsqlite3` wrapper for read-only opencode session-store listing/backup) and writes the
-service binary to `logic-go/.build/trich-service` and the Go
-launcher binary to `logic-go/.build/trich` (both gitignored)
-from `./cmd/trich-service` and `./cmd/trich`. No network access or
+service binary to `logic-go/.build/trich-service`, the Go
+launcher binary to `logic-go/.build/trich` (both gitignored) and the other
+host CLI binaries under `logic-go/.build/` (including `trich-contexts` and
+`trich-build`) from `./cmd/trich-service`, `./cmd/trich`, and the remaining
+`./cmd/*` entrypoints. No network access or
 downloaded modules are required. The daily `bin/trich` POSIX
 wrapper execs the prebuilt launcher directly when fresh and rebuilds it (same
 build key flags) only when missing or older than launcher sources/Makefile.

@@ -107,8 +107,10 @@ never require Go or a fresh binary.
 gitignored `.build` artifacts are separate from the canonical checkout. After
 merging into canonical `main` in the dev container, run
 `bin/trich-merge-build` to stage, validate and publish the active generation
-plus atomically mirrored canonical `.build/trich`, `.build/trich-service` and
-`host-wayland/trich-host` (then check with `bin/trich-build --check`). Staged
+plus atomically mirrored canonical `.build/trich`, `.build/trich-service`,
+the published Go CLI binaries (including `.build/trich-contexts` and
+`.build/trich-build`) and `host-wayland/trich-host` (then check with
+`bin/trich-build --check`). Staged
 builds pass `OUT_DIR`/`BIN` to Make, leaving the active binaries untouched
 until both service and host validate; failed/interrupted builds leave `active`
 and legacy mirrors on the prior complete build. Install the automatic
@@ -1074,6 +1076,66 @@ from a prepared legacy checkout:
 bin/trich-mounts-check.sh
 bin/trich-mounts-check.sh --legacy-oracle
 bin/trich-mounts-check.sh --update-oracle
+```
+
+## `trich-contexts` / `trich-contexts-check.sh`
+
+`bin/trich-contexts` is a POSIX `sh` exec/build-freshness wrapper for the Go
+command `logic-go/cmd/trich-contexts` (built to the ignored
+`logic-go/.build/trich-contexts` by `make -C logic-go build` or rebuilt by the
+wrapper when stale, with no Node process at runtime; the wrapper exports
+`TRICH_CONTEXTS_ROOT`). The CLI is the read-only host inventory of
+context/runtime directories: bounded symlink-safe scanning (`--root`, repeatable
+or default `<root>/out`; `--runtime DIR` for one runtime), live/stale/stopped/
+invalid classification, PID verification from `/proc`, socket-connect live
+probes, `--live` filtering, deterministic sorting, secret/token non-leak and
+credential-URL redaction, managed `profile-config.json`/`opencode-mounts-extra.json`
+metadata-only diagnostics with safe counts, and per-runtime `opencode` buffer/
+legacy metadata with additive mount/privacy summary fields. `--json` emits
+schema `trich-contexts/v1` with deterministic key order; `--help` and exit
+codes `0` (scan ok, even empty), `1` (fatal path) and `2` (invalid args) are
+preserved. `bin/trich-contexts.mjs` remains as the parity reference/oracle;
+`logic-go/internal/contextscli/contexts_test.go` compares Go and Node output
+byte-for-byte across scan/CLI/fixture cases, and `bin/trich-contexts-check.sh`
+is the end-to-end check (including a fake-`node` assertion that the wrapper
+never spawns Node).
+
+```sh
+bin/trich-contexts --root "$PWD/out"
+bin/trich-contexts --runtime "$PWD/out/session" --json
+bin/trich-contexts --live --json
+```
+
+## `trich-build` / `trich-build-check.sh`
+
+`bin/trich-build` is a POSIX `sh` exec/build-freshness wrapper for the Go
+command `logic-go/cmd/trich-build` (built to the ignored
+`logic-go/.build/trich-build` by `make -C logic-go build` or rebuilt by the
+wrapper when stale, with no Node process at runtime). It is the deterministic
+build/check helper for the Go service (`logic-go/.build/trich-service`) and
+Wayland host (`host-wayland/trich-host`): `--service`/`--host`/`--all` select
+targets, default mode builds via `make` and prints `path=`/`build_key=` lines,
+`--check` is read-only freshness/`--version` build-key inspection, `--json`
+emits schema `trich-build/v1`, and `--quiet` suppresses normal stdout. Freshness
+derives service inputs (`go.mod`, `Makefile`, optional `go.sum`, non-test `*.go`
+recursively) and host inputs from the host `Makefile` (including wildcard
+expansion, `WAYLAND_PROTOCOLS_DIR` override, syntax archive/dependency rules,
+missing/unreadable input reporting, and shell expressions never executed).
+Toolchain: `GO` if executable, else `/home/matt/tools/m2/go/bin/go`, else `go`
+on `PATH`; builds use `GOPROXY=off GOTOOLCHAIN=local`; `TRICH_BUILD_ROOT`
+overrides the checkout root. Output tails are bounded and redacted. Exit codes:
+`0` fresh/build ok, `1` stale/missing or build failed, `2` invalid args or
+missing build tooling. `bin/trich-build.mjs` remains as the parity
+reference/oracle; `logic-go/internal/buildcli/build_test.go` compares Go and
+Node output byte-for-byte on isolated roots (JSON/human/errors/redaction), and
+`bin/trich-build-check.sh` validates the wrapper without Node plus real
+container builds and post-merge generation behavior.
+
+```sh
+bin/trich-build --check
+bin/trich-build --check --json
+bin/trich-build --service
+bin/trich-build --host --quiet
 ```
 
 ## `trich-serve` / `trich-ask` (host-display runner)

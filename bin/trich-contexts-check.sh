@@ -54,6 +54,11 @@ pass() {
 
 [ -x "$CLI" ] || fail "missing executable $CLI"
 [ -f "$MJS" ] || fail "missing $MJS"
+sh -n "$CLI" || fail "trich-contexts wrapper shell syntax"
+if grep -Eq 'exec[[:space:]]+node|node[[:space:]].*trich-contexts\.mjs' "$CLI"; then
+  fail "trich-contexts wrapper still invokes node"
+fi
+node --check "$MJS" || fail "node --check $MJS failed"
 
 mkdir -p "$TROOT"
 chmod 700 "$TMP" "$TROOT"
@@ -431,6 +436,24 @@ grep -qF 'profile-config.json' "$TMP/help.out" || fail "--help missing managed p
 grep -qF 'opencode-mounts-extra.json' "$TMP/help.out" || fail "--help missing managed mounts config"
 grep -qF 'auth mount ro/deny' "$TMP/help.out" || fail "--help missing privacy diagnostics"
 pass "--help documents managed profile/mount/privacy diagnostics"
+
+# Wrapper must exec the Go binary without spawning Node or the reference mjs.
+[ -x "$HERE/../logic-go/.build/trich-contexts" ] || fail "trich-contexts wrapper did not build/exec Go binary"
+FAKE_NODE_DIR="$TMP/fake-node-bin"
+NODE_MARKER="$TMP/contexts-node-was-spawned"
+mkdir -p "$FAKE_NODE_DIR"
+cat > "$FAKE_NODE_DIR/node" <<'EOF'
+#!/bin/sh
+printf 'spawned\n' >> "$NODE_MARKER"
+exit 99
+EOF
+chmod +x "$FAKE_NODE_DIR/node"
+PATH="$FAKE_NODE_DIR:$PATH" NODE_MARKER="$NODE_MARKER" "$CLI" --help > "$TMP/help-nonode.out" 2>"$TMP/help-nonode.err" \
+  || fail "trich-contexts wrapper failed without node"
+[ ! -e "$NODE_MARKER" ] || fail "trich-contexts wrapper spawned Node"
+[ ! -s "$TMP/help-nonode.err" ] || fail "no-node --help wrote stderr: $(cat "$TMP/help-nonode.err")"
+cmp -s "$TMP/help.out" "$TMP/help-nonode.out" || fail "no-node --help output differs"
+pass "Go CLI wrapper execs .build/trich-contexts without Node"
 
 # Snapshot the whole tree before any CLI invocation for the read-only test.
 node "$TMP/snapshot.mjs" "$TROOT" > "$TMP/snap-before.txt"

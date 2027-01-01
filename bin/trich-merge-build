@@ -220,10 +220,6 @@ created=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date)
 svc_sha=$(sha_or_empty "$stage/trich-service")
 host_sha=$(sha_or_empty "$stage/trich-host")
 launcher_sha=$(sha_or_empty "$stage/trich")
-if command -v node >/dev/null 2>&1 && [ -x "$repo/bin/trich-build" ]; then
-  # Keep the manifest useful to humans and diagnostics without requiring jq.
-  :
-fi
 cat >"$stage/manifest.json" <<MANIFEST
 {"schema":"trich-generation/v1","id":"$gen_id","created":"$created","commit":"$commit","service_build_key":"$skey","launcher_sha256":"$launcher_sha","service_sha256":"$svc_sha","host_sha256":"$host_sha"}
 MANIFEST
@@ -235,7 +231,8 @@ mv "$stage" "$gen_root/$gen_id"
 stage=""
 
 for name in trich trich-service trich-profile trich-profile-config \
-    trich-init trich-dev trich-mounts trich-session; do
+    trich-init trich-dev trich-mounts trich-session trich-contexts \
+    trich-build; do
   if [ -x "$gen_root/$gen_id/$name" ]; then
     replace_file_atomic "$gen_root/$gen_id/$name" "$repo/logic-go/.build/$name"
   fi
@@ -280,7 +277,7 @@ if [ -d "$gen_root" ]; then
   done
 fi
 
-if command -v node >/dev/null 2>&1 && [ -x "$repo/bin/trich-build" ]; then
+if [ -x "$repo/bin/trich-build" ]; then
   if ! TRICH_BUILD_ROOT="$repo" "$repo/bin/trich-build" --check --quiet; then
     echo "trich-merge-build: binaries are still stale after rebuild" >&2
     exit 1
