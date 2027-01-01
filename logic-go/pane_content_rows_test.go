@@ -451,10 +451,10 @@ func TestPaneContentRowsDirSplitAndRevealWindowed(t *testing.T) {
 	}
 }
 
-// TestPaneContentRowsDirHiddenTabAliasRootAndZeroTab verifies Dir viewport
-// metadata for @samples/root Dir views, a detached/hidden Dir view, and
+// TestPaneContentRowsDirHiddenTabSamplesRootAndZeroTab verifies Dir viewport
+// metadata for samples/root Dir views, a detached/hidden Dir view, and
 // non-Dir blank implicit-area geometry.
-func TestPaneContentRowsDirHiddenTabAliasRootAndZeroTab(t *testing.T) {
+func TestPaneContentRowsDirHiddenTabSamplesRootAndZeroTab(t *testing.T) {
 	t.Parallel()
 	work := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(work, "many"), 0755); err != nil {
@@ -472,7 +472,6 @@ func TestPaneContentRowsDirHiddenTabAliasRootAndZeroTab(t *testing.T) {
 	}
 	svc, ioc := newRevealTestService(t, work)
 	defer svc.closeAsync()
-	svc.core.samplesRoot = samples
 
 	// 0-tab blank area: non-Dir default geometry remains 1/rows-1.
 	blank := svc.buildServiceViewMode(false)
@@ -487,13 +486,14 @@ func TestPaneContentRowsDirHiddenTabAliasRootAndZeroTab(t *testing.T) {
 		t.Fatalf("0-tab blank viewport geometry mismatch: %+v", blank.Layout.Root.Viewport)
 	}
 
-	// @samples, root /, nested workspace Dir and absolute Dir paths all emit
+	// samples, root /, nested workspace Dir and absolute Dir paths all emit
 	// Dir modeline_rows=0/content_rows=raw rows.
 	absMany := filepath.ToSlash(filepath.Join(work, "many"))
+	samplesAbs := dirCanonicalAbsPath(samples)
 	for _, tc := range []struct {
 		id, path string
 	}{
-		{"alias", "@samples"},
+		{"samples", samplesAbs},
 		{"root", "/"},
 		{"nested", "many"},
 		{"absolute", absMany},

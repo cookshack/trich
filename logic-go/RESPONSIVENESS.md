@@ -1,7 +1,7 @@
 # Service responsiveness before/after evidence (todo 049)
 
 Compact, reproducible measurement record for todo 031's service responsiveness
-work plus todo 049's coverage and large-`@home` async path. All numbers below
+work plus todo 049's coverage and large HOME async path. All numbers below
 are from the same host/filesystem, same probe scripts, sequential runs, two
 samples per commit. No work paths, home paths, tokens, or secrets appear in this
 document.
@@ -61,7 +61,7 @@ node "$AFTER_WT/logic-go/snapshot-hotpath-check.mjs" "$AFTER_BIN" --bench
 `--bench` runs the same probes without the new-assertion gates and does not
 require 031-only `dir_async` lifecycle fields, so the pre-031 binary is
 baseline-compatible. `service-responsive-check.mjs` uses fixed
-`@home`-independent temp workspaces under `/tmp/opencode` and removes them on
+HOME-independent temp workspaces under `/tmp/opencode` and removes them on
 exit; its metrics contain counts/bytes/timings only.
 
 ## 1. Large-Dir per-action latency and concurrent loop stall
@@ -273,11 +273,10 @@ Coverage/evidence: new `TestWindowedWindowApplySkipsDuplicateOwnEvent`, full
   measured in the baseline scan before the soak because both versions idle-back
   the next 40k-entry full walk past 3 s. Process CPU from `/proc/<pid>/stat` has
   10 ms tick granularity, so the deep idle soak reports 0 CPU ms.
-- Large `@home` async behavior is covered by Go unit test
+- Large HOME async behavior is covered by Go unit test
   `TestDirAsyncLargeHomeOpenRefreshResponsiveAndConfined` rather than the
   end-to-end JS timing probe (single large HOME listing read through the shared
-  worker path with pending typing/status, alias validation and shutdown
-  checks).
+  worker path with pending typing/status, ordinary path and shutdown checks).
 - The concurrent stream phase in `service-responsive-check` counts all
   subscriber events during the stream+nav window (including typing updates),
   so its publish/payload counts are not directly comparable to the dedicated

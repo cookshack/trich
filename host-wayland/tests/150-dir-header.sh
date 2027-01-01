@@ -539,17 +539,15 @@ stop_dh_service "$DH_WIN_SOCK" "$DH_WIN_TOKEN" \
   "$DH_DIR/windowed-quit.out" "$DH_DIR/windowed-quit.err" \
   "$DH_WINDOW_TOKEN_VALUE"
 
-# @samples alias Dir header: alias segment click stays confined/read-only,
-# clear-marks control, no absolute samples path/token leak, header PPM visible.
+# External samples open as an ordinary absolute Dir (no virtual @ alias),
+# and the header renders the real absolute path with clickable segments.
 start_dh_service "$DH_SAMPLES_WORK" "$DH_SAMPLES_RT" ctx-host-dir-header-samples \
   "$DH_DIR/samples-svc.out" "$DH_DIR/samples-svc.err"
 DH_SAMPLES_TOKEN_VALUE=$(cat "$DH_SAMPLES_TOKEN")
 cat >"$DH_DIR/samples.txt" <<'EOF'
 samples open
 samples status
-click active 0 77
 click active 0 3
-click active 0 77
 EOF
 run_dh_host samples "$DH_SAMPLES_SOCK" "$DH_SAMPLES_TOKEN" "$DH_SAMPLES_WORK" \
   "$DH_DIR/samples.txt" "$DH_DIR/samples-steps" "$DH_DIR/samples.ppm" \
@@ -560,39 +558,28 @@ DH_SAMPLES_TOKEN_VALUE="$DH_SAMPLES_TOKEN_VALUE" node - <<'NODE'
 const fs = require('fs')
 const path = require('path')
 const dir = process.env.DH_DIR
+const samplesDir = fs.realpathSync(process.env.DH_SAMPLES_DIR)
 function fail(msg) { console.error('test: dir-header samples ' + msg); process.exit(1) }
 function check(cond, msg) { if (!cond) fail(msg) }
 const out = fs.readFileSync(path.join(dir, 'samples.out'), 'utf8')
 const lines = out.split('\n')
-function has(re, desc) { if (!lines.some(l => re.test(l))) fail(desc + ' missing ' + re) }
-function none(re, desc) { if (lines.some(l => re.test(l))) fail(desc + ' unexpected ' + re) }
-has(/^info script_step index=1 .*active_kind=listing active_title="Dir samples"/, 'samples Dir active')
-has(/^info service_listing .* path=@samples .*entries=1 /, 'samples alias listing')
-has(/^info script_step index=4 .*active_kind=listing active_title="Dir samples"/, 'samples stays confined Dir samples')
-has(/^info dir_header_click action=navigate source=pointer .*label="@samples" path="@samples"$/, 'samples alias header click')
-has(/^info window_request .*op=dir .*fields="action":"navigate","path":"@samples"/, 'samples alias navigate same path')
-// @samples alias marks are empty/read-only: the clear icon is absent both
-// before and after alias navigation, so no clear-marks click/request fires.
-none(/^info dir_header_click action=clear-marks /, 'samples no clear icon without marks')
-none(/^info dir_click /, 'samples header click leaked row click')
-none(/kind=parent/, 'samples parent row')
-if (out.includes(process.env.DH_SAMPLES_DIR))
-  fail('samples absolute path leaked into host output')
+function has(re, desc) { if (!lines.some(l => re.test(l))) fail(desc + ' missing ' + re + ' saw: ' + lines.filter(l => /script_step|samples_open|service_listing/.test(l)).slice(-8).join(' || ')) }
+function esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }
+has(new RegExp('^info script_step .*command=samples open .*active_kind=listing active_title="Dir ' + esc(samplesDir) + '"'),
+  'samples Dir active')
+has(new RegExp('^info service_listing .* path=' + esc(samplesDir) + ' .*entries=1 '), 'samples listing')
+if (out.includes('@samples')) fail('legacy @samples alias surfaced in output')
+has(/^info dir_header_click action=navigate source=pointer .*label="\/" path="\/"$/, 'samples ordinary header click')
+has(/^info window_request .*op=dir .*fields="action":"navigate","path":"\/"/, 'samples ordinary navigate')
 if (process.env.DH_SAMPLES_TOKEN_VALUE &&
     out.includes(process.env.DH_SAMPLES_TOKEN_VALUE))
   fail('samples token leaked into host output')
 const err = fs.readFileSync(path.join(dir, 'samples.err'), 'utf8')
-if (err.includes(process.env.DH_SAMPLES_DIR) ||
-    (process.env.DH_SAMPLES_TOKEN_VALUE && err.includes(process.env.DH_SAMPLES_TOKEN_VALUE)))
-  fail('samples absolute path/token leaked into host stderr')
-console.log('  dir-header @samples alias header confined/read-only assertions PASS')
+if (process.env.DH_SAMPLES_TOKEN_VALUE && err.includes(process.env.DH_SAMPLES_TOKEN_VALUE))
+  fail('samples token leaked into host stderr')
+console.log('  dir-header ordinary samples Dir header assertions PASS')
 NODE
 check_ppm_ink "$DH_DIR/samples.ppm" 800 400 100
-if grep -Fq "$DH_SAMPLES_DIR" "$DH_DIR/samples.out" "$DH_DIR/samples.err" \
-   "$DH_DIR/samples-svc.out" "$DH_DIR/samples-svc.err"; then
-  echo "test: dir-header samples absolute path leaked" >&2
-  exit 1
-fi
 stop_dh_service "$DH_SAMPLES_SOCK" "$DH_SAMPLES_TOKEN" \
   "$DH_DIR/samples-quit.out" "$DH_DIR/samples-quit.err" \
   "$DH_SAMPLES_TOKEN_VALUE"

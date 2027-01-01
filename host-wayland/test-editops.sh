@@ -391,7 +391,8 @@ samples status
 key C-h k
 key q
 key Escape
-dir select 4
+dir sort name
+dir select 5
 samples status
 key Enter
 samples status
@@ -408,7 +409,8 @@ key C-x C-j
 samples status
 key q
 samples open
-dir select 5
+dir sort name
+dir select 6
 key Enter
 key C-x .
 key C-x ,
@@ -423,7 +425,10 @@ EOF
   run_host phase1b "--samples-dir $SAMPLES"
   node - "$DIR/phase1b.out" "$STEPS/phase1b" "$SAMPLES" "$mode" <<'NODE'
 const Fs = require('fs')
-const [ out, stepsDir, samplesDir, mode ] = process.argv.slice(2)
+const [ out, stepsDir, samplesDirArg, mode ] = process.argv.slice(2)
+const samplesDir = Fs.realpathSync(samplesDirArg)
+function esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }
+const samplesEsc = esc(samplesDir)
 const text = Fs.readFileSync(out, 'utf8')
 const lines = text.split('\n')
 function fail(m) { console.error('test: editops ' + mode + ' phase1b ' + m); process.exit(1) }
@@ -525,31 +530,36 @@ none(/^info window_event type=apply .*"C-x"/, 'pending C-x forwarded')
 // Trich behavior: samples opens a normal Dir view in the current pane, not a
 // whole-window picker/viewer overlay; selecting a sample opens a normal
 // editable file view in place while global keys/describe/parent/bury work.
-one(/^info samples_open ok=1 active=1 mode=dir files=9 selection=0 source=script$/, 'samples_open summary')
-one(/^info service_listing view=.* path=@samples cursor=0 entries=9 lines=9 .* sort=name-asc /, 'samples Dir listing')
-one(/^info script_step .* command=samples open <redacted> .* panes=1 .* active_kind=listing active_title="Dir samples" /, 'samples opened in current pane')
-one(/^info script_step .* command=dir select 4 .* active_kind=listing active_title="Dir samples" /, 'samples dir select')
-one(/^info script_step .* command=key Enter .* active_kind=editable active_title="@samples\/sample\.go"/, 'sample opens editable')
-one(/^info service_surface view=.* kind=editable surface=document buffer=@samples\/sample\.go modified=1 /, 'sample editable modified')
-one(/^info service_surface view=.* kind=editable surface=document buffer=@samples\/sample\.go modified=0 /, 'sample saved clean')
-one(/^info service_listing .* path=@samples .* selection=@samples\/sample\.go /, 'samples Dir selection')
+function oneT(textRe, desc) {
+  if (!lines.some(l => new RegExp(textRe).test(l)))
+    fail(desc + ' missing ' + textRe + ' in ' + JSON.stringify(lines.slice(-12)))
+}
+one(/^info samples_open ok=1 active=1 mode=dir files=10 selection=0 source=script$/, 'samples_open summary')
+oneT('^info service_listing view=.* path=' + samplesEsc + ' .* entries=10 .* sort=name-asc ', 'samples Dir listing')
+oneT('^info script_step .* command=samples open <redacted> .* panes=1 .* active_kind=listing active_title="Dir ' + samplesEsc + '" ', 'samples opened in current pane')
+oneT('^info script_step .* command=dir select 6 .* active_kind=listing active_title="Dir ' + samplesEsc + '" ', 'samples dir select')
+oneT('^info script_step .* command=key Enter .* active_kind=editable active_title="' + samplesEsc + '/sample\\.go"', 'sample opens editable')
+oneT('^info service_surface view=.* kind=editable surface=document buffer=' + samplesEsc + '/sample\\.go modified=1 ', 'sample editable modified')
+oneT('^info service_surface view=.* kind=editable surface=document buffer=' + samplesEsc + '/sample\\.go modified=0 ', 'sample saved clean')
+oneT('^info service_listing .* path=' + samplesEsc + ' .* selection=' + samplesEsc + '/sample\\.go ', 'samples Dir selection')
 one(/^info describe_key key="q" command="bury" desc="Bury current buffer and switch to next" context="service" mode=dir found=1$/, 'C-h k works on samples Dir')
 one(/^info describe_key key="C-x C-b" command="bury" .* mode=editable found=1$/, 'describe C-x C-b editable')
 one(/^info describe_key key="C-x C-j" command="parent" .* mode=editable found=1$/, 'describe C-x C-j editable')
 one(/^info host_bury action=bury source=key ok=1 result=ok /, 'bury works from samples Dir')
-one(/^info script_step .* command=text X .* active_kind=editable active_title="@samples\/sample\.go"/, 'sample text edit')
-one(/^info script_step .* command=key C-x C-j .* active_kind=listing active_title="Dir samples"/, 'parent opens samples Dir')
+oneT('^info script_step .* command=text X .* active_kind=editable active_title="' + samplesEsc + '/sample\\.go"', 'sample text edit')
+oneT('^info script_step .* command=key C-x C-j .* active_kind=listing active_title="Dir ' + samplesEsc + '"', 'parent opens samples Dir')
 none(/samples_view|samples_select|samples_scroll|samples_hscroll|mode=picker|mode=viewer/, 'legacy samples overlay path present')
 if (/\[read-only\]|Samples picker|Samples viewer/.test(text))
   fail('legacy samples overlay UI present')
-if (text.includes('secret-hidden-body') || text.includes('outside-secret-body') ||
-    text.includes('secret-sample-body') || text.includes(samplesDir))
-  fail('secret or samples path leaked in logs')
+if (text.includes('@samples'))
+  fail('legacy @samples alias surfaced in logs')
+if (text.includes('secret-hidden-body') || text.includes('outside-secret-body'))
+  fail('hidden/secret content leaked in logs')
 if (Fs.readFileSync(samplesDir + '/sample.go', 'utf8').startsWith('Xpackage main') == false)
   fail('sample save did not update the samples file')
 one(/^info host_hscroll action=scroll right source=key .* moved=1 /, 'samples sample hscroll right')
 one(/^info host_hscroll action=scroll left source=key .* moved=1 /, 'samples sample hscroll left')
-one(/^info service_surface view=.* kind=editable surface=document buffer=@samples\/sample\.json /, 'sample.json editable')
+oneT('^info service_surface view=.* kind=editable surface=document buffer=' + samplesEsc + '/sample\\.json ', 'sample.json editable')
 one(/^info host_theme theme=light source=script$/, 'theme light script')
 one(/^info host_theme theme=dark source=script$/, 'theme dark script')
 // Script step redaction/no path leakage and normal editor requests.
@@ -575,10 +585,10 @@ function readPpm(file) {
   if (!Fs.existsSync(file)) fail('missing ppm ' + file)
   return Fs.readFileSync(file)
 }
-const goViewStep = stepFor(/^info service_surface view=.* buffer=@samples\/sample\.go modified=1 /)
+const goViewStep = stepFor(new RegExp('^info service_surface view=.* buffer=' + samplesEsc + '/sample\\.go modified=1 '))
 const lightStep = stepFor(/^info host_theme theme=light source=script$/)
 const darkStep = stepFor(/^info host_theme theme=dark source=script$/)
-const jsonViewStep = stepFor(/^info service_surface view=.* buffer=@samples\/sample\.json /)
+const jsonViewStep = stepFor(new RegExp('^info service_surface view=.* buffer=' + samplesEsc + '/sample\\.json '))
 const rightStep = stepFor(/^info host_hscroll action=scroll right source=key /)
 const leftStep = stepFor(/^info host_hscroll action=scroll left source=key /)
 for (const [ n, desc ] of [
@@ -598,54 +608,47 @@ NODE
   # File watcher events are disabled for deterministic scripted phases;
   # allow any prior external file settle before the next scripted host.
   sleep 0.05
-  if grep -Fq "$SAMPLES" "$DIR/phase1b.out" "$DIR/phase1b.err"; then
-    echo "test: editops $mode phase1b samples dir path leaked" >&2
+  if grep -Fq '@samples' "$DIR/phase1b.out" "$DIR/phase1b.err"; then
+    echo "test: editops $mode phase1b legacy @samples alias surfaced" >&2
     exit 1
   fi
-  if grep -aFq 'secret-sample-body' "$STEPS/phase1b"/*.ppm "$DIR/phase1b.ppm" \
+  if grep -aFq 'secret-hidden-body' "$STEPS/phase1b"/*.ppm "$DIR/phase1b.ppm" \
        "$DIR/phase1b.out" "$DIR/phase1b.err" 2>/dev/null; then
-    echo "test: editops $mode phase1b sample content leaked" >&2
+    echo "test: editops $mode phase1b hidden sample content leaked" >&2
     exit 1
   fi
   check_ppm_ink "$DIR/phase1b.ppm" 800 400 100
 
-  # ---- Phase 1b2: bounded external samples alias rejects hidden/symlink/traversal entries ----
+  # ---- Phase 1b2: removed alias path syntax is no longer magic ----
   cat >"$DIR/flags_alias.txt" <<'EOF'
 samples open
-open-file @samples/escape.txt
-open-file @samples/.hidden.txt
-open-file @samples/../secret.txt
+open-dir @samples
+open-dir @home
 EOF
   run_host flags_alias "--samples-dir $SAMPLES" 1
   node - "$DIR/flags_alias.out" "$SAMPLES" "$mode" <<'NODE'
 const Fs = require('fs')
-const [ out, samplesDir, mode ] = process.argv.slice(2)
+const [ out, samplesDirArg, mode ] = process.argv.slice(2)
+const samplesDir = Fs.realpathSync(samplesDirArg)
+function esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }
 const text = Fs.readFileSync(out, 'utf8')
 const lines = text.split('\n')
-function fail(m) { console.error('test: editops ' + mode + ' samples alias ' + m); process.exit(1) }
-const fails = lines.filter(l => /^info script_step .* command=open-file /.test(l))
-if (fails.length !== 3)
-  fail('expected 3 rejected alias opens, got ' + fails.length)
+function fail(m) { console.error('test: editops ' + mode + ' alias-removal ' + m); process.exit(1) }
+const fails = lines.filter(l => /^info script_step .* command=open-dir /.test(l))
+if (fails.length !== 2)
+  fail('expected 2 rejected literal @ dir opens, got ' + fails.length)
 for (const l of fails) {
   if (!/ response_ok=0 response_code=(invalid_request|invalid_path|event_failed) /.test(l))
-    fail('alias entry not rejected: ' + l)
+    fail('literal @ path not rejected: ' + l)
 }
-if (text.includes('outside-secret-body') || text.includes('secret-hidden-body') ||
-    text.includes(samplesDir))
-  fail('secret or absolute samples path leaked')
-if (!lines.some(l => /^info service_listing .* path=@samples cursor=0 entries=9 / .test(l) ||
-                     /^info service_listing .* path=@samples .* entries=9 /.test(l)))
+if (!lines.some(l => new RegExp('^info service_listing .* path=' + esc(samplesDir) + ' .* entries=10 ').test(l)))
   fail('samples listing missing')
-console.log('  editops ' + mode + ' phase1b2 samples alias boundary PASS')
+console.log('  editops ' + mode + ' phase1b2 removed @ alias boundary PASS')
 NODE
-  if grep -Fq "$SAMPLES" "$DIR/flags_alias.out" "$DIR/flags_alias.err"; then
-    echo "test: editops $mode samples alias path leaked" >&2
-    exit 1
-  fi
 
   # ---- Phase 1c: samples flags/env/missing/symlink/default/bound behavior ----
-  cat >"$DIR/flags_missing.txt" <<'EOF'
-open-file scroll.txt 1 1
+  cat >"$DIR/flags_missing.txt" <<EOF
+open-file $WORK/scroll.txt 1 1
 samples open
 samples status
 EOF
@@ -673,30 +676,34 @@ EOF
 
   cat >"$DIR/flags_env.txt" <<'EOF'
 samples open
-dir select 4
+dir sort name
+dir select 5
 key Enter
 EOF
   TEST_SAMPLES_DIR="$SAMPLES"
   run_host flags_env ""
   TEST_SAMPLES_DIR=""
-  grep -q '^info samples_open ok=1 active=1 mode=dir files=9 selection=[0-9][0-9]* source=script$' "$DIR/flags_env.out" || {
+  SAMPLES_REAL=$(readlink -f "$SAMPLES")
+  grep -q '^info samples_open ok=1 active=1 mode=dir files=10 selection=[0-9][0-9]* source=script$' "$DIR/flags_env.out" || {
     echo "test: editops $mode TRICH_SAMPLES_DIR env open missing" >&2
     grep 'samples_open' "$DIR/flags_env.out" >&2 || true; exit 1; }
-  grep -q '^info service_surface .* buffer=@samples/sample\.go ' "$DIR/flags_env.out" || {
+  grep -Fq "buffer=$SAMPLES_REAL/sample.go " "$DIR/flags_env.out" || {
     echo "test: editops $mode TRICH_SAMPLES_DIR env sample editable view missing" >&2
     grep 'service_surface' "$DIR/flags_env.out" >&2 || true; exit 1; }
 
   cat >"$DIR/flags_default.txt" <<'EOF'
 samples open
 samples status
+dir sort name
 dir select 7
 key Enter
 EOF
   run_host flags_default ""
+  SAMPLES_DEFAULT_REAL=$(readlink -f "$SCRIPT_DIR/../samples")
   grep -q '^info samples_open ok=1 active=1 mode=dir files=16 selection=[0-9][0-9]* source=script$' "$DIR/flags_default.out" || {
     echo "test: editops $mode default bundled samples dir listing missing" >&2
     grep 'samples_open' "$DIR/flags_default.out" >&2 || true; exit 1; }
-  grep -q '^info service_surface .* buffer=@samples/go\.go ' "$DIR/flags_default.out" || {
+  grep -Fq "buffer=$SAMPLES_DEFAULT_REAL/go.go " "$DIR/flags_default.out" || {
     echo "test: editops $mode default bundled samples editable view missing" >&2
     grep 'service_surface' "$DIR/flags_default.out" >&2 || true; exit 1; }
 
@@ -709,29 +716,30 @@ EOF
   cat >"$DIR/flags_cap.txt" <<'EOF'
 samples open
 samples status
+dir sort name
 dir select 63
 EOF
   run_host flags_cap "--samples-dir $DIR/samples-many"
-  grep -q '^info samples_open ok=1 active=1 mode=dir files=64 selection=[0-9][0-9]* source=script$' "$DIR/flags_cap.out" || {
-    echo "test: editops $mode samples 64-file bound missing" >&2
+  SAMPLES_CAP_REAL=$(readlink -f "$DIR/samples-many")
+  grep -q '^info samples_open ok=1 active=1 mode=dir files=70 selection=[0-9][0-9]* source=script$' "$DIR/flags_cap.out" || {
+    echo "test: editops $mode samples full listing missing" >&2
     grep 'samples_open' "$DIR/flags_cap.out" >&2 || true; exit 1; }
-  grep -q '^info samples_status active=1 mode=dir files=64 selection=[0-9][0-9]* ' "$DIR/flags_cap.out" || {
-    echo "test: editops $mode samples status files=64 missing" >&2
+  grep -q '^info samples_status active=1 mode=dir files=70 selection=[0-9][0-9]* ' "$DIR/flags_cap.out" || {
+    echo "test: editops $mode samples status files=70 missing" >&2
     grep 'samples_status' "$DIR/flags_cap.out" >&2 || true; exit 1; }
-  grep -q '^info service_listing .* path=@samples cursor=63 entries=64 .* selection=@samples/file-64\.txt ' "$DIR/flags_cap.out" || {
+  grep -Fq "path=$SAMPLES_CAP_REAL cursor=63 entries=70" "$DIR/flags_cap.out" || {
     echo "test: editops $mode samples 64th sorted item missing" >&2
     grep 'service_listing' "$DIR/flags_cap.out" >&2 || true; exit 1; }
-  if grep -q 'file-70\.txt' "$DIR/flags_cap.out"; then
-    echo "test: editops $mode samples bound leaked 70th file" >&2
+  grep -Fq "selection=$SAMPLES_CAP_REAL/file-64.txt" "$DIR/flags_cap.out" || {
+    echo "test: editops $mode samples 64th sorted selection missing" >&2
+    grep 'service_listing' "$DIR/flags_cap.out" >&2 || true; exit 1; }
+  if grep -Fq '@samples' "$DIR/flags_cap.out" "$DIR/flags_cap.err"; then
+    echo "test: editops $mode legacy @samples alias surfaced" >&2
     exit 1
   fi
-  if grep -Fq "$DIR/samples-many" "$DIR/flags_cap.out" "$DIR/flags_cap.err"; then
-    echo "test: editops $mode samples bound path leaked" >&2
-    exit 1
-  fi
-  echo "test: PASS editops $mode phase1c samples flags/env/missing/symlink/default/bound dir"
+  echo "test: PASS editops $mode phase1c samples flags/env/missing/symlink/default/listing dir"
 
-  # Samples tests above open @samples buffers in the service; restart the
+  # Samples tests above open samples buffers in the service; restart the
   # service so the rest of the editing suite starts from its clean budget.
   stop_service
   start_service

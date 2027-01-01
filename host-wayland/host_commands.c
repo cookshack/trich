@@ -13604,25 +13604,12 @@ static const ServiceViewEntry *host_profile_active_entry(const Host *h) {
   return v ? service_active_entry(v) : NULL;
 }
 
-static int host_profile_dir_is_alias(const ServiceViewEntry *e) {
-  if (!e || !host_entry_is_dir(e))
-    return 0;
-  if (e->listing_path && e->listing_path[0] == '@')
-    return 1;
-  if (e->current_dir && e->current_dir[0] == '@')
-    return 1;
-  if (e->listing_header_path && e->listing_header_path[0] == '@')
-    return 1;
-  return 0;
-}
-
 /* Authoritative absolute filesystem base for an ordinary Dir listing entry.
  * Prefer the service view's absolute current_dir (its exact relative-open
  * base); otherwise the canonical absolute path in the deepest Dir header
  * segment handles workspace-relative/legacy restored listing paths even when
- * host --work differs (ephemeral @home/@samples aliases keep virtual alias
- * paths). Returns 0 for aliases/unknown bases; callers then send the absolute
- * resolved target. */
+ * host --work differs. Returns 0 for unknown bases; callers then send the
+ * absolute resolved target. */
 static int host_profile_dir_abs_base(const ServiceViewEntry *e, char *out,
                                      size_t cap) {
   const char *cand = NULL;
@@ -13630,7 +13617,7 @@ static int host_profile_dir_abs_base(const ServiceViewEntry *e, char *out,
   if (!out || cap == 0)
     return 0;
   out[0] = '\0';
-  if (!e || !host_entry_is_dir(e) || host_profile_dir_is_alias(e))
+  if (!e || !host_entry_is_dir(e))
     return 0;
   /* An absolute service current_dir is the exact path attempt the service
    * resolves relative open requests against (viewCurrentDirAttemptFor), so
@@ -13641,8 +13628,7 @@ static int host_profile_dir_abs_base(const ServiceViewEntry *e, char *out,
     const ServiceListingHeaderSegment *s =
         &e->listing_header_segments[e->n_listing_header_segments - 1];
 
-    if (s->path && s->path[0] == '/' &&
-        (!s->kind || strcmp(s->kind, "alias") != 0)) {
+    if (s->path && s->path[0] == '/') {
       int ok = 1;
 
       if (s->kind && strcmp(s->kind, "root") == 0) {
@@ -13716,11 +13702,8 @@ static int host_profile_relative_from_work(const Host *h, const char *target,
    * at their exact resolved_path regardless of which Dir/file is focused.
    * Dir views use the authoritative absolute listing base from the service
    * Dir header when available (works for relative/restored Dir paths and
-   * when host --work differs). Alias/unknown Dir bases and alias current dirs
-   * (@home/@samples) fall back to the absolute resolved path. */
+   * when host --work differs). */
   if (ae && host_entry_is_dir(ae)) {
-    if (host_profile_dir_is_alias(ae))
-      return 0;
     if (host_profile_dir_abs_base(ae, work_raw, sizeof(work_raw)))
       goto have_base;
     return 0;
@@ -13730,8 +13713,6 @@ static int host_profile_relative_from_work(const Host *h, const char *target,
     char cur_abs[4096];
 
     if (host_active_current_dir(h, cur, sizeof(cur))) {
-      if (cur[0] == '@')
-        return 0;
       if (host_current_dir_abs(h, cur, cur_abs, sizeof(cur_abs)) == 0 &&
           cur_abs[0] == '/') {
         snprintf(work_raw, sizeof(work_raw), "%s", cur_abs);

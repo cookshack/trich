@@ -37,8 +37,8 @@ language; `Makefile` keeps Make's conventional filename and CMake uses
 - `diff.patch` — Diff/patch (lexical fallback)
 
 Pass `--samples-dir DIR` or set `TRICH_SAMPLES_DIR` to open a different
-directory (hidden files and symlinks are skipped; only regular, owned,
-readable files are listed, at most 64 sorted by name). A directory inside the
-workspace opens by its workspace-relative path; an external directory uses a
-bounded `@samples` alias so absolute paths never enter views, logs, or restore
-state.
+directory. The directory opens as a normal Dir view: a directory inside the
+workspace uses its workspace-relative path, while an external directory opens
+as an ordinary absolute Dir path (displayed normally, with HOME paths shortened
+to `~`). Hidden files follow the normal Dir visibility toggle; there is no
+virtual `@` alias, filtering, or cap.

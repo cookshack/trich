@@ -231,7 +231,7 @@ no new dependencies.
   active-cwd profile config case.
 - `tests/168-dir-profile-go.sh` — todo 140 profile `go tmp`/`A-g t` from
   every Dir buffer kind: editable baseline, workspace Dir, Dir subdir,
-  outside-work Dir, `@home`/`@samples` alias Dirs (absolute fallback with no
+  outside-work Dir, HOME and samples Dir views (absolute fallback with no
   base requirement), split-pane Dir, open-file `go` target, explicit missing
   target `ok=0 reason=request_failed`, restored relative/absolute Dir and
   mismatched restored `focus` vs active pane; asserts resolved
@@ -245,7 +245,7 @@ no new dependencies.
   ok=1 response_ok=1 result=ok` log, active `Dir <checkout>` title with
   checkout listing entries and non-tmp/sub active cwd from editable/Dir in a
   repo subdir, Dir and editable file in `~/tmp`, outside-workspace Dir,
-  profile `A-g t` `go tmp` place (still lands tmp), `@home` alias Dir, split
+  profile `A-g t` `go tmp` place (still lands tmp), HOME Dir, split
   panes, Markdown, shell output, Code, restored relative/absolute split Dir
   with mismatched focus, `command run open dir` (absolute workspace root),
   `command run goto trich` and A-x execute; PPM ink and token/secret non-leak.
@@ -332,7 +332,7 @@ no new dependencies.
   and find references are command/A-x/script/profile-registered but unbound by
   default; `A-g s`/`A-g r` stay free for owner init bindings and shrug when
   unbound), bounded clamped
-  goto-line inline band/prompt/errors/cancel, bounded `@home` Dir browse/open,
+  goto-line inline band/prompt/errors/cancel, bounded HOME Dir browse/open,
   workspace tags `TAGS.mjs` goto-definition success/missing/non-editable and
   visible `host_yell` errors, global `C-h k`/`C-h b`/`C-x C-b`/`C-x C-j`/
   `C-o`/`A-g l` across prompts/Options/describe/Dir, outside-workspace path
@@ -747,7 +747,7 @@ Options:
   `samples_open ok=0`/`samples_error` and remain a no-op. The absolute path is
   redacted from `window_request`/script-step logs; a directory inside the
   workspace opens via its workspace-relative Dir path, while an external
-  directory is exposed through the bounded `@samples` alias described below.
+  directory is opened as an ordinary Dir path described below.
 - **Supported languages and detection** — tree-sitter covers Go (`.go`), C/C++
   (`.c .h .cc .cpp .cxx .hh .hpp .hxx .inl .m .mm`), JavaScript/TypeScript
   best-effort (`.js .mjs .cjs .jsx .ts .tsx .mts .cts` -> `js`), Python
@@ -1793,10 +1793,10 @@ M5 host cockpit (M5-T3, pure service client):
   `dir action:"navigate"` for that segment's exact canonical absolute target
   and logs `info dir_header_click action=navigate source=... view=... col=...
   scroll=... segment=N label="..." path="..."` (escaped/bounded path+label)
-  before updating title/listing/cursor/history through normal Dir navigation;
-  `@samples`/`@home` aliases are the documented virtual-path exception and
-  keep confined alias targets (`@samples`, `@home`/`@home/<sub>`) because
-  absolute host alias roots never enter service views/logs. Clicking `clear
+  before updating title/listing/cursor/history through normal Dir navigation.
+  There are no virtual alias paths: paths at or below HOME display `~`/`~/...`
+  labels and titles while segment targets stay canonical absolute directories.
+  Clicking `clear
   marks` logs `action=clear-marks` and sends `dir action:"clear-marks"`; blank
   header hits log `action=none reason=no_segment`; invalid/oversized/control/
   drive-like segment metadata logs `reason=invalid_path|path_too_long` and
@@ -1839,7 +1839,7 @@ M5 host cockpit (M5-T3, pure service client):
   (`active_line == cursor == gutter_active_fg`) and `active_line_dim` (that
   orange dimmed 40% toward the background) in inactive panes; core panes do
   the same for their single cursor line, and prompt cursors reuse `pal->cursor`. `tests/150-dir-header.sh` covers absolute workspace/root/nested/
-  @samples header clicks, row-click geometry below the header, clear-marks
+  ordinary samples header clicks, row-click geometry below the header, clear-marks
   control, marks/selection/scroll/windowed bounds, no parent row, dark/light
   PPM header link color and redaction; `tests/173-dir-size-highlight.sh`
   covers Bred `dir-size-thou` row size segmentation/highlight boundaries
@@ -2930,10 +2930,10 @@ service `replace:true` pane targeting even after split/restore focus
 mismatches): the service's absolute `current_dir` is preferred, and otherwise
 the canonical absolute Dir header path supplies the listing base for
 workspace-relative/legacy restored Dirs even when host `--work` differs.
-Alias/unknown Dir bases and alias current dirs (`@home`/`@samples`) fall back
-to the absolute resolved path; the service accepts absolute path attempts
+HOME/sample Dir views have ordinary absolute bases and also fall back to the
+absolute resolved path; the service accepts absolute path attempts
 without requiring a current-dir base (075 syntax/policy validation still
-applies), so `A-g t` from `@home`/`@samples` or restored/empty-base Dirs
+applies), so `A-g t` from HOME/sample or restored/empty-base Dirs
 navigates instead of failing `no_buffer`. The relative base falls back to
 `--work` when no active cwd is available for non-alias views. Additive
 `info host_profile_command` evidence logs the safe target
@@ -5909,7 +5909,7 @@ editable point-follow scroll path in both service schema modes.
 ## Native rendered Markdown view (`kind:"markdown"`, todo 076)
 
 Markdown files opened from Dir with Enter (`.md`/`.markdown`/`.mdown`/`.mkd`,
-case-insensitive, including workspace and `@samples`) open as the service-owned
+case-insensitive, including workspace and absolute paths) open as the service-owned
 read-only `markdown` structured view (`surface:"markdown"`, title
 `Rich: <file>`, mode key `rich`/name `Rich`, markdown icon badge `M`) in the
 normal pane/area-tab/split machinery. Non-markdown files keep editable Enter;
@@ -5918,7 +5918,7 @@ Dir `e` sends `editable:true` and opens the markdown source editable, as does
 view for the same path and preserving unsaved edits). `rich`/`view` (`A-x`,
 profile bindings, `command run`) renders the current editable markdown buffer,
 including unsaved buffer text, into a Rich view. Host `C-x C-j` from a rendered
-view uses its source path to open/reveal the parent Dir (including `@samples`).
+view uses its source path to open/reveal the parent Dir (including external sample paths).
 
 Host rendering lives in `host_markdown.c` from the service snapshot's rendered
 `lines` plus additive `markdown.spans[]`/`line_scales[]`/`links[]`/`anchors[]`/
@@ -5960,14 +5960,13 @@ horizontal] [replace|noreplace]`, `markdown open ...`, `markdown status`,
 never source text, link hrefs, or secrets. Source refresh uses explicit reload/
 revert or the bounded file-watch ticker; fallback binary/oversized/malformed
 inputs render bounded safe placeholder/plain lines. Restore persists only the
-validated relative source path (`@samples` alias markdown views are omitted like
-other alias buffers/listings), re-renders current disk content on load, and
+validated relative source path, re-renders current disk content on load, and
 falls back safely if missing. Residual limitations: free-text mouse drag
 selection/copy of rendered spans is not implemented (links are selectable and
 `e` opens the source buffer for ordinary text selection/copy); rendered views
 do not expose raw markdown via a new agent raw op (use `e`/editable buffer
 operations); external browser opening depends on `xdg-open` existing; relative
-link targets are confined to the workspace/`@samples` root.
+link targets are confined to the workspace/source root.
 
 ## Bundled language samples (`samples`)
 ## Bundled language samples (`samples`)
@@ -5998,23 +5997,15 @@ validates/canonicalizes the directory again without echoing absolute paths.
 If the canonical samples directory lies inside the workspace root, the service
 opens it with the ordinary workspace-relative Dir path (`dirRefresh`,
 `open-dir`, `open-file`, save, and parent reveal use normal workspace paths).
-If it lies outside the workspace, the service registers one bounded `@samples`
-alias rooted at that canonical directory: the Dir view uses the fixed
-`@samples` path and `Dir samples` title (never the absolute path), and the
-alias lists only safe regular, owned, readable files, sorted by name and
-capped at 64 entries; hidden files, symlinks, directories, and unowned or
-unreadable entries are skipped. Opening/saving `@samples/<name>` resolves
-through the bounded samples root only for names returned by that bounded
-scan, so `..` traversal, hidden entries, and symlinks cannot escape the
-read-only `@samples` alias; mutating
-Dir operations are rejected (editing/saving listed sample files themselves is
-allowed). Sample content is redacted from host `service_text` logs;
-`samples_open`, `samples_status`, `samples_error` log only safe counts,
-selection, and fixed alias/relative paths, never directory paths, contents, or
-secrets. `@samples` buffers, listings and rendered markdown views are omitted
-from restore snapshots and never restored. `C-x C-j` from an `@samples/<name>`
-buffer or rendered markdown view opens/reveals the `@samples` Dir selecting
-that entry. Enter on a markdown sample (`markdown.md`) renders the Rich view;
+If it lies outside the workspace, the service opens it as an ordinary
+absolute Dir path. There is no virtual alias, filtering, cap, or
+restore exemption: hidden files follow the normal Dir visibility toggle,
+symlinks/directories are listed normally, all file/Dir/markdown operations and
+restore behave like any other ordinary absolute directory, and absolute paths
+may appear in views/logs. `samples_open`, `samples_status`, `samples_error`
+still log host summaries (counts/selection), while the service/host request
+fields remain structured. `C-x C-j` from a sample buffer or rendered markdown
+view opens/reveals its parent Dir selecting that entry. Enter on a markdown sample (`markdown.md`) renders the Rich view;
 the bundled `markdown.md` is an extended bounded showcase of the supported
 Rich viewer constructs (headings/setext/anchors, emphasis/strike/code,
 escapes/entities, nested lists/tasks, nested quotes, rules, highlighted
@@ -6025,12 +6016,12 @@ edits/saves.
 
 `test-editops.sh` covers page scroll keys/commands/describe/point-follow,
 samples open in the current pane, Dir entries/selection, sample edit/save,
-global `C-h k`/`C-x C-j`/bury, hscroll/theme PPM changes, safe-dir filtering,
-alias escape rejection, missing/symlink/env/default dirs, 64-file bound, and
-path/content/token non-leak in legacy and windowed modes. `test-headless.sh`
-covers workspace-inside and external alias samples dirs, current/split-pane
-open, editable samples, global keys/parent/bury, syntax/redaction, PPM, and
-token non-leak, in addition to service/core page scroll and recenter checks.
+global `C-h k`/`C-x C-j`/bury, hscroll/theme PPM changes, ordinary dir
+handling, missing/symlink/env/default dirs, full listings, and token non-leak
+in legacy and windowed modes. `test-headless.sh` covers workspace-inside and
+external ordinary samples dirs, current/split-pane open, editable samples,
+global keys/parent/bury, syntax, PPM, and token non-leak, in addition to
+service/core page scroll and recenter checks.
 
 ## Options buffer (`options`) and bridge persistence
 
@@ -6713,7 +6704,7 @@ special-buffer split/dismiss semantics:
   `goto trich` never sends `.`/workspace-relative suffixes computed from the
   host file root: it opens the resolved checkout from every focused
   surface/buffer cwd (editable/Dir in repo or subdir, profile `go tmp` place,
-  `~/tmp` Dir/file, outside-workspace Dir, `@home` alias Dir, split panes,
+  `~/tmp` Dir/file, outside-workspace Dir, HOME Dir, split panes,
   Markdown/output and Code surfaces). The additive `host_goto` line logs the
   actual sent absolute path (safe escaped path; existing host_goto policy);
   missing dirs, invalid paths and no-service contexts are structured
@@ -6724,19 +6715,15 @@ special-buffer split/dismiss semantics:
   the workspace root rather than the active buffer cwd.
 - `A-g h` (`goto home`) sends the service `goto-home` op instead of trusting
   the host path. The service canonicalizes `$HOME` once (rejecting symlinks,
-  control bytes, missing paths, non-directories and unreadable dirs), keeps it
-  as an ephemeral runtime root, and exposes it only through the bounded
-  `@home` alias (`Dir ~` title). Browsing, entering subdirectories, opening
-  files, editing/saving those files, and returning to parent Dir entries work
-  through the same bounded-root helpers; mutating Dir operations and marks are
-  rejected, and `..`/symlink escapes outside the bounded canonical HOME alias
-  are rejected.
-  Absolute HOME paths never enter logs, responses, view titles or restore
-  files; `@home` buffers/listings are skipped by restore and restore loading
-  clears the runtime root. The host logs `host_goto ... path="~" ... files=N`
-  with no absolute path leak, and failure yells `goto home: ...` (for example
-  `home is a symlink`/`home not found`). Opening `@home` via `open-dir` is
-  supported once registered.
+  control bytes, missing paths, non-directories and unreadable dirs) and opens
+  it as an ordinary absolute Dir listing, displayed with `~`/`~/...` header
+  labels and title. Browsing, entering subdirectories, opening files,
+  editing/saving those files, parent navigation, marks and normal Dir
+  operations all work through ordinary paths; there is no virtual alias or
+  special confinement/restore exemption.
+  The host logs `host_goto ... path="~" ... files=N`, and failure yells
+  `goto home: ...` (for example `home is a symlink`/`home not found`).
+  Opening HOME by its ordinary absolute path via `open-dir` behaves the same.
 - `A-g d` (`goto definition`) uses Trich-like identifier extraction
   (`[._a-zA-Z0-9]`, falling back to the byte before point), then the service
   `goto-definition` op searches work-root `TAGS.mjs` (JSON objects per
@@ -7580,8 +7567,8 @@ existing buffer edge keys are unchanged.
   `entries_window`/`entries_start` with the visible window). Marks, sort,
   filter, history, pinned header rendering and inactive split panes are
   preserved; empty listings and filter-no-match listings log a no-op with no
-  request or `seq` bump; aliases (`@samples`, `@home`) resolve to their Dir
-  views. Read-only roles reach the service and are rejected with
+  request or `seq` bump; HOME and sample Dir views resolve through their
+  ordinary absolute paths. Read-only roles reach the service and are rejected with
   `capability_denied`, no mutation or `seq` bump. No `logic-go` production
   change is needed because existing `dir select` suffices.
 - **Core standalone**: uses `h->scroll_top`/`h->vis_rows` and slice

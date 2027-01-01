@@ -679,9 +679,10 @@ func markdownSurfaceViewByID(t *testing.T, svc *contextService, viewID string) *
 	return nil
 }
 
-func TestMarkdownViewServiceSamplesAliasReadOnlyAndFallback(t *testing.T) {
+func TestMarkdownViewServiceSamplesOrdinaryFallback(t *testing.T) {
 	work := t.TempDir()
 	samples := t.TempDir()
+	samplesAbs := dirCanonicalAbsPath(samples)
 	if err := os.WriteFile(filepath.Join(samples, "sample.md"), []byte("# Samples\n\n[out](https://example.invalid/x)\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -693,15 +694,15 @@ func TestMarkdownViewServiceSamplesAliasReadOnlyAndFallback(t *testing.T) {
 	}
 	svc, ioc := newMarkdownTestService(t, work, "edit")
 	defer svc.closeAsync()
-	// External samples Dir uses the bounded @samples alias.
+	// External samples Dir opens as an ordinary absolute Dir view.
 	if r := saveAsCall(t, svc, ioc, `{"v":1,"id":"s","op":"samples-open","dir":"`+samples+`","replace":true}`); r["ok"] != true {
 		t.Fatalf("samples-open failed: %v", r)
 	}
-	aliasDir := svc.vm.byDirPath[samplesDirAlias]
-	if aliasDir == nil {
-		t.Fatalf("samples alias dir missing")
+	sampleDir := svc.vm.byDirPath[samplesAbs]
+	if sampleDir == nil {
+		t.Fatalf("samples dir view missing: %v", svc.vm.byDirPath)
 	}
-	rowList := dirDisplayRows(aliasDir.Dir)
+	rowList := dirDisplayRows(sampleDir.Dir)
 	targetIdx := -1
 	for i, row := range rowList {
 		if strings.Contains(row.Text, "sample.md") {
@@ -711,10 +712,10 @@ func TestMarkdownViewServiceSamplesAliasReadOnlyAndFallback(t *testing.T) {
 	if targetIdx < 0 {
 		t.Fatalf("sample.md row missing: %v", rowList)
 	}
-	if r := saveAsCall(t, svc, ioc, `{"v":1,"id":"sel","op":"dir","action":"select","index":`+mdItoa(targetIdx)+`,"view":"`+aliasDir.ID+`"}`); r["ok"] != true {
+	if r := saveAsCall(t, svc, ioc, `{"v":1,"id":"sel","op":"dir","action":"select","index":`+mdItoa(targetIdx)+`,"view":"`+sampleDir.ID+`"}`); r["ok"] != true {
 		t.Fatalf("select sample failed: %v", r)
 	}
-	r := saveAsCall(t, svc, ioc, `{"v":1,"id":"open","op":"dir","action":"open","replace":true,"view":"`+aliasDir.ID+`"}`)
+	r := saveAsCall(t, svc, ioc, `{"v":1,"id":"open","op":"dir","action":"open","replace":true,"view":"`+sampleDir.ID+`"}`)
 	if r["ok"] != true {
 		t.Fatalf("open sample markdown failed: %v", r)
 	}
@@ -723,15 +724,15 @@ func TestMarkdownViewServiceSamplesAliasReadOnlyAndFallback(t *testing.T) {
 		t.Fatalf("sample markdown not rendered: %v", entry)
 	}
 	pathStr, _ := entry["markdown"].(map[string]any)["source_path"].(string)
-	if pathStr == "" || strings.Contains(pathStr, work) {
-		t.Fatalf("source path leaked absolute work path: %q", pathStr)
+	if pathStr != samplesAbs+"/sample.md" {
+		t.Fatalf("source path = %q, want ordinary absolute %q", pathStr, samplesAbs+"/sample.md")
 	}
 	// Dir e/editable flag opens editable source even for markdown.
 	if r := saveAsCall(t, svc, ioc, `{"v":1,"id":"dirback","op":"open-dir","path":".","replace":true}`); r["ok"] != true {
 		t.Fatalf("open-dir back failed: %v", r)
 	}
 	// Direct markdown open on binary/oversized fallback safe.
-	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"bin","op":"markdown","action":"open","path":"@samples/bin.md","replace":true}`)
+	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"bin","op":"markdown","action":"open","path":"`+samplesAbs+`/bin.md","replace":true}`)
 	if r["ok"] != true || r["status"] != "fallback" || r["reason"] != "binary_file" {
 		t.Fatalf("binary fallback wrong: %v", r)
 	}
@@ -744,7 +745,7 @@ func TestMarkdownViewServiceSamplesAliasReadOnlyAndFallback(t *testing.T) {
 	if strings.Contains(joined, "a\x00b") || !strings.Contains(joined, "binary_file") {
 		t.Fatalf("binary content leaked or fallback missing: %q", joined)
 	}
-	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"big","op":"markdown","action":"open","path":"@samples/big.md","replace":true}`)
+	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"big","op":"markdown","action":"open","path":"`+samplesAbs+`/big.md","replace":true}`)
 	if r["ok"] != true || r["status"] != "fallback" || r["reason"] != "too_large" || r["truncated"] != true {
 		t.Fatalf("oversized fallback wrong: %v", r)
 	}

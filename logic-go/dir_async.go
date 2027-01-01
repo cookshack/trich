@@ -30,7 +30,6 @@ var errDirReadCanceled = errors.New("dir read canceled")
 
 type dirReadJob struct {
 	workRoot      string
-	homeRoot      string
 	profileConfig *ProfileConfig
 	rel           string
 }
@@ -81,7 +80,7 @@ func (w *dirAsyncWorker) run() {
 			return
 		case job := <-w.reqCh:
 			reader := &contextService{
-				core:          &SliceCore{WorkRoot: job.workRoot, homeRoot: job.homeRoot},
+				core:          &SliceCore{WorkRoot: job.workRoot},
 				profileConfig: job.profileConfig,
 			}
 			entries, _, err := reader.dirReadEntriesBudgetCancel(job.rel, 0, 0, w.stopCh)
@@ -161,11 +160,7 @@ func (s *contextService) dirReadMaybeAsync(rel string, cont func([]dirEntry, err
 	}
 	s.dirPending = &dirPendingRead{client: s.cur, cont: cont}
 	s.dirAsyncWorker.ensureStart()
-	homeRoot := ""
-	if isHomeAliasPath(rel) && s.core != nil {
-		homeRoot = s.core.homeRoot
-	}
-	job := dirReadJob{workRoot: workRoot, homeRoot: homeRoot, profileConfig: profileCfg, rel: rel}
+	job := dirReadJob{workRoot: workRoot, profileConfig: profileCfg, rel: rel}
 	select {
 	case s.dirAsyncWorker.reqCh <- job:
 	case <-s.stopCh:

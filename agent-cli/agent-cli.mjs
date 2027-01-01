@@ -157,7 +157,7 @@ optional "id" echoed by the service):
                                        to/recursive; chmod/touch/link;
                                        show-hidden/show-backups included)
   goto-home {replace?, open_in?, base_seq?}
-                                       op goto-home (@home Dir alias)
+                                       op goto-home (ordinary HOME Dir, displayed ~)
   goto-definition {base_seq?}          op goto-definition (tag at point)
   symbol-at-point {view?, path?, line?, col?, content_revision?,
                    limit?/max_results?, timeout_ms?}

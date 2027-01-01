@@ -202,7 +202,7 @@ func (s *contextService) openFileInternal(path, display string, line1, col1 int,
 	if b == nil {
 		return nil, "event_failed", "open did not create a buffer"
 	}
-	if pathAttemptOK(path) && !isEphemeralAliasPath(path) {
+	if pathAttemptOK(path) {
 		absPath := filepath.Clean(filepath.FromSlash(path))
 		if !filepath.IsAbs(absPath) {
 			if base := s.legacyBaseCwd(); base != "" {
@@ -216,7 +216,7 @@ func (s *contextService) openFileInternal(path, display string, line1, col1 int,
 		}
 		b.AbsPath = filepath.ToSlash(filepath.Clean(absPath))
 		b.Cwd = pathParentAttempt(path)
-		if display != "" && display != path && pathAttemptOK(display) && !isEphemeralAliasPath(display) {
+		if display != "" && display != path && pathAttemptOK(display) {
 			desired := display
 			if bufferNameUsed(s.core, desired, b.ID) {
 				// Display names are the persisted buffer identity (restore/view
@@ -225,11 +225,11 @@ func (s *contextService) openFileInternal(path, display string, line1, col1 int,
 				// deterministic name.
 				desired = b.Name
 				if bufferNameUsed(s.core, desired, b.ID) {
-					if pathAttemptOK(path) && !isEphemeralAliasPath(path) &&
+					if pathAttemptOK(path) &&
 						!bufferNameUsed(s.core, path, b.ID) {
 						desired = path
 					} else if b.AbsPath != "" && pathAttemptOK(b.AbsPath) &&
-						!isEphemeralAliasPath(b.AbsPath) && !bufferNameUsed(s.core, b.AbsPath, b.ID) {
+						!bufferNameUsed(s.core, b.AbsPath, b.ID) {
 						desired = b.AbsPath
 					} else {
 						desired = uniqueBufferName(s.core, desired, b.ID)
@@ -354,14 +354,9 @@ func (s *contextService) handleOpenFile(req *JsonVal, id any, audit *auditMeta) 
 		return
 	}
 	created := false
-	if create && isEphemeralAliasPath(path.Str) {
-		s.respondError(id, "invalid_request",
-			confinedPathError("invalid open-file path", path.Str), audit, nil)
-		return
-	}
 	if create {
 		norm, ok := normalizeAttemptPath(openPath)
-		if !ok || isEphemeralAliasPath(norm) {
+		if !ok {
 			s.respondError(id, "invalid_request",
 				confinedPathError("invalid open-file path", path.Str), audit, nil)
 			return
@@ -1416,7 +1411,7 @@ func validCodeNewModelField(v string, max int) bool {
 
 func validCodeNewMountPath(v string) bool {
 	return v != "" && len(v) <= codeNewMountPathMax && utf8.ValidString(v) &&
-		!servicePathHasControl(v) && pathAttemptOK(v) && !isEphemeralAliasPath(v)
+		!servicePathHasControl(v) && pathAttemptOK(v)
 }
 
 func validBuiltinSelected(v string) bool {
@@ -1442,7 +1437,7 @@ func (s *contextService) builtinDirForRequest(req *JsonVal) (string, string) {
 		}
 		raw = strings.TrimSpace(v.Str)
 		if raw == "" || len(raw) > 4096 || servicePathHasControl(raw) ||
-			!pathAttemptOK(raw) || isEphemeralAliasPath(raw) {
+			!pathAttemptOK(raw) {
 			return "", "dir must be a non-empty valid directory path"
 		}
 	} else {

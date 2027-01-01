@@ -330,8 +330,8 @@ if cmp -s "$PB_STEPS/step-22.ppm" "$PB_STEPS/step-23.ppm"; then
 fi
 
 # Dark/light theme PPM on persistent About.
-cat >"$PB_DIR/theme.txt" <<'SCRIPT'
-open-file a.txt 1 1
+cat >"$PB_DIR/theme.txt" <<EOF
+open-file $PB_WORK/a.txt 1 1
 command run about
 about top
 about status
@@ -339,7 +339,7 @@ theme light
 about status
 theme dark
 about status
-SCRIPT
+EOF
 mkdir -p "$PB_DIR/theme-steps"
 set +e
 PATH="$PB_FAKEBIN:$PATH" XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \

@@ -472,9 +472,7 @@ static void host_log_service_view(Host *h) {
          v->status ? v->status : "", v->n_attention,
          ae && host_entry_is_editable(ae) && ae->modified_on_disk ? 1 : 0,
          v->overwrite);
-  if (strncmp(name, "@samples/", 9) == 0)
-    printf("info service_text=\"<redacted>\"\n");
-  else {
+  {
     int redact = 0;
 
     /* Never dump the native profile config's contents into diagnostic logs:

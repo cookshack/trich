@@ -228,7 +228,10 @@ const text = Fs.readFileSync(outFile, 'utf8')
 const lines = text.split('\n')
 function fail(m) { console.error('test: markdown samples ' + m); process.exit(1) }
 function one(re, desc) { if (!lines.some(l => re.test(l))) fail(desc + ' missing ' + re) }
-const statusRe = /^info host_markdown_status active=1 view=view-\d+ status=ok reason= lines=(\d+) links=(\d+) anchors=(\d+) scaled_lines=(\d+) code_blocks=(\d+) link_index=-?\d+ truncated=0 path="@samples\/markdown\.md"/
+function esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }
+const sampleAbs = Fs.realpathSync(sampleFile)
+const samplesDir = require('path').dirname(sampleAbs)
+const statusRe = new RegExp('^info host_markdown_status active=1 view=view-\\d+ status=ok reason= lines=(\\d+) links=(\\d+) anchors=(\\d+) scaled_lines=(\\d+) code_blocks=(\\d+) link_index=-?\\d+ truncated=0 path="' + esc(sampleAbs) + '"')
 const statuses = lines.map(l => {
   const m = l.match(statusRe)
   return m ? {
@@ -248,9 +251,9 @@ if (!statuses.some(s => s.anchors === 17 && s.links === 9)) {
 if (!statuses.every(s => s.lines >= 150)) fail('rendered line count unexpectedly small: ' + JSON.stringify(statuses))
 one(/^info script_step .* command=key Enter .* active_kind=markdown active_title="Rich: markdown\.md" /, 'samples Enter rendered markdown')
 one(/^info script_step .* command=key r .* active_kind=markdown active_title="Rich: markdown\.md" /, 'samples r reloads rendered markdown')
-one(/^info script_step .* command=key e .* active_kind=editable active_title="@samples\/markdown\.md" /, 'samples e opens editable source')
+one(new RegExp('^info script_step .* command=key e .* active_kind=editable active_title="' + esc(sampleAbs) + '" '), 'samples e opens editable source')
 one(/^info script_step .* command=rich .* active_kind=markdown active_title="Rich: markdown\.md" /, 'samples rich re-renders editable')
-one(/^info script_step .* command=key C-x C-j .* active_kind=listing active_title="Dir samples" /, 'samples parent from markdown')
+one(new RegExp('^info script_step .* command=key C-x C-j .* active_kind=listing active_title="Dir ' + esc(samplesDir) + '" '), 'samples parent from markdown')
 one(/^info host_markdown_link action=(next|prev) index=0 count=9 line=\d+ /, 'samples keyboard link select')
 const edited = Fs.readFileSync(sampleFile, 'utf8')
 if (!edited.startsWith('EDITED_'))
@@ -926,8 +929,8 @@ if grep -aFq "$(cat "$M_TOKEN")" "$M_TOP/svc.out" "$M_TOP/svc.err" \
   echo "test: markdown capability token leaked" >&2
   exit 1
 fi
-if grep -Fq "$M_SAMPLES" "$M_TOP/svc.out" "$M_TOP/svc.err" "$M_TOP"/*.out "$M_TOP"/*.err 2>/dev/null; then
-  echo "test: markdown absolute samples path leaked into logs" >&2
+if grep -Fq '@samples' "$M_TOP/svc.out" "$M_TOP/svc.err" "$M_TOP"/*.out "$M_TOP"/*.err 2>/dev/null; then
+  echo "test: markdown legacy @samples alias surfaced in logs" >&2
   exit 1
 fi
 

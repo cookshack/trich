@@ -260,7 +260,7 @@ func (s *contextService) handleCodeSessionList(req *JsonVal, id any, audit *audi
 	if v := jsonGet(req, "dir"); v != nil && v.Kind != JSONNull {
 		if v.Kind != JSONString || strings.TrimSpace(v.Str) == "" ||
 			len(v.Str) > 4096 || servicePathHasControl(v.Str) ||
-			!pathAttemptOK(v.Str) || isEphemeralAliasPath(v.Str) {
+			!pathAttemptOK(v.Str) {
 			s.respondError(id, "invalid_request",
 				"dir must be a non-empty valid directory path", audit,
 				map[string]any{"op": "code-session", "action": "list"})

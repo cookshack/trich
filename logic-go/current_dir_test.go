@@ -606,7 +606,7 @@ func TestCurrentDirSymbolDiskPathResolution(t *testing.T) {
 	}
 }
 
-func TestCurrentDirAliasNoStaleBaseAbsoluteOpen(t *testing.T) {
+func TestCurrentDirHomeAbsoluteOpen(t *testing.T) {
 	home := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(home, "tmp"), 0755); err != nil {
 		t.Fatal(err)
@@ -614,6 +614,7 @@ func TestCurrentDirAliasNoStaleBaseAbsoluteOpen(t *testing.T) {
 	prior := t.TempDir()
 	target := t.TempDir()
 	t.Setenv("HOME", home)
+	homeAbs := dirCanonicalAbsPath(home)
 
 	svc, ioc := newShellTestService(t, "", "edit")
 	// Open a real Dir first so newView would have inherited its activeCwd.
@@ -624,57 +625,57 @@ func TestCurrentDirAliasNoStaleBaseAbsoluteOpen(t *testing.T) {
 	if got := cdCurrentDir(t, r, r["view_id"].(string)); got != prior {
 		t.Fatalf("prior Dir current_dir = %q, want %s", got, prior)
 	}
-	// @home alias Dir must not inherit the prior Dir cwd.
+	// goto-home opens HOME as an ordinary absolute Dir with its real cwd.
 	r = cdReq(t, svc, ioc, map[string]any{"op": "goto-home", "replace": true})
-	if r["ok"] != true {
+	if r["ok"] != true || r["path"] != homeAbs {
 		t.Fatalf("goto-home failed: %v", r)
 	}
 	homeView := r["view_id"].(string)
-	if got := cdCurrentDir(t, r, homeView); got != "" {
-		t.Fatalf("@home alias current_dir = %q, want empty (no absolute base)", got)
+	if got := cdCurrentDir(t, r, homeView); got != homeAbs {
+		t.Fatalf("home Dir current_dir = %q, want %s", got, homeAbs)
 	}
-	// Absolute open-dir from alias/empty base must not fail no_buffer even
-	// when the context has no legacy workspace root.
+	// Absolute open-dir from home works even with no legacy workspace root.
 	r = cdReq(t, svc, ioc, map[string]any{"op": "open-dir", "path": target, "replace": true})
 	if r["ok"] != true || r["path"] != target {
-		t.Fatalf("absolute open-dir from @home with empty WorkRoot = %v", r)
+		t.Fatalf("absolute open-dir from home with empty WorkRoot = %v", r)
 	}
 	if got := cdCurrentDir(t, r, r["view_id"].(string)); got != target {
 		t.Fatalf("opened absolute Dir current_dir = %q, want %s", got, target)
 	}
-	// Relative path attempt on alias still reports missing base explicitly.
+	// Relative path attempts resolve against the home Dir cwd.
 	svc2, ioc2 := newShellTestService(t, "", "edit")
 	t.Setenv("HOME", home)
 	r = cdReq(t, svc2, ioc2, map[string]any{"op": "goto-home", "replace": true})
-	if r["ok"] != true {
+	if r["ok"] != true || r["path"] != homeAbs {
 		t.Fatalf("goto-home svc2 failed: %v", r)
 	}
 	r = cdReq(t, svc2, ioc2, map[string]any{"op": "open-dir", "path": "tmp"})
-	if r["ok"] != false || r["code"] != "no_buffer" {
-		t.Fatalf("relative open-dir from @home empty base = %v, want no_buffer", r)
+	if r["ok"] != true || r["path"] != homeAbs+"/tmp" {
+		t.Fatalf("relative open-dir from home = %v", r)
 	}
 
-	// @samples alias behaves the same: no inherited cwd and absolute open works.
+	// samples-open opens an external samples directory as an ordinary
+	// absolute Dir with its real cwd.
 	samples := t.TempDir()
+	samplesAbs := dirCanonicalAbsPath(samples)
 	if err := os.WriteFile(filepath.Join(samples, "go.go"), []byte("package main\n"), 0666); err != nil {
 		t.Fatal(err)
 	}
 	svc3, ioc3 := newShellTestService(t, "", "edit")
-	svc3.core.samplesRoot = samples
 	r = cdReq(t, svc3, ioc3, map[string]any{"op": "open-dir", "path": prior})
 	if r["ok"] != true {
 		t.Fatalf("open prior Dir svc3 failed: %v", r)
 	}
-	r = cdReq(t, svc3, ioc3, map[string]any{"op": "open-dir", "path": "@samples", "replace": true})
-	if r["ok"] != true || r["path"] != "@samples" {
-		t.Fatalf("open @samples alias failed: %v", r)
+	r = cdReq(t, svc3, ioc3, map[string]any{"op": "samples-open", "dir": samples, "replace": true})
+	if r["ok"] != true || r["path"] != samplesAbs {
+		t.Fatalf("samples-open failed: %v", r)
 	}
-	if got := cdCurrentDir(t, r, r["view_id"].(string)); got != "" {
-		t.Fatalf("@samples alias current_dir = %q, want empty", got)
+	if got := cdCurrentDir(t, r, r["view_id"].(string)); got != samplesAbs {
+		t.Fatalf("samples Dir current_dir = %q, want %s", got, samplesAbs)
 	}
 	r = cdReq(t, svc3, ioc3, map[string]any{"op": "open-dir", "path": target, "replace": true})
 	if r["ok"] != true || r["path"] != target {
-		t.Fatalf("absolute open-dir from @samples with empty WorkRoot = %v", r)
+		t.Fatalf("absolute open-dir from samples with empty WorkRoot = %v", r)
 	}
 }
 
@@ -916,13 +917,13 @@ func TestCurrentDirTildeAbsoluteHomeAttempts(t *testing.T) {
 			t.Fatalf("requestPathAttempt(%q) accepted invalid attempt", bad)
 		}
 	}
-	// home: and @home aliases keep their bounded/existing behavior.
+	// home: keeps its existing path attempt; @ is just a literal character.
 	if !pathAttemptOK("home:/sub") || !pathAttemptOK("@home/tmp") {
-		t.Fatal("home:/@home aliases rejected by pathAttemptOK")
+		t.Fatal("home: path or literal @ path rejected by pathAttemptOK")
 	}
 
-	// no_buffer bypass: from an @home alias view with no absolute cwd base,
-	// ~/... is still self-contained in open-dir and open-file.
+	// ~/... is self-contained in open-dir/open-file and relative attempts
+	// resolve against the home Dir cwd.
 	svc2, ioc2 := newShellTestService(t, "", "edit")
 	r = cdReq(t, svc2, ioc2, map[string]any{"op": "goto-home", "replace": true})
 	if r["ok"] != true {
@@ -930,20 +931,19 @@ func TestCurrentDirTildeAbsoluteHomeAttempts(t *testing.T) {
 	}
 	r = cdReq(t, svc2, ioc2, map[string]any{"op": "open-dir", "path": "~/tmp/0", "replace": true})
 	if r["ok"] != true || r["path"] != filepath.ToSlash(filepath.Join(home, "tmp", "0")) {
-		t.Fatalf("open-dir tilde from @home alias = %v", r)
+		t.Fatalf("open-dir tilde from home = %v", r)
 	}
 	r = cdReq(t, svc2, ioc2, map[string]any{"op": "open-file", "path": "~/tmp/0/fruit", "replace": true})
 	if r["ok"] != true || r["path"] != filepath.ToSlash(fruit) {
-		t.Fatalf("open-file tilde from @home alias = %v", r)
+		t.Fatalf("open-file tilde from home = %v", r)
 	}
-	// Relative attempts from the alias still report the missing base.
 	r = cdReq(t, svc2, ioc2, map[string]any{"op": "goto-home", "replace": true})
 	if r["ok"] != true {
 		t.Fatalf("goto-home reopen failed: %v", r)
 	}
 	r = cdReq(t, svc2, ioc2, map[string]any{"op": "open-dir", "path": "tmp/0"})
-	if r["ok"] != false || r["code"] != "no_buffer" {
-		t.Fatalf("relative open-dir from alias = %v, want no_buffer", r)
+	if r["ok"] != true || r["path"] != filepath.ToSlash(filepath.Join(home, "tmp", "0")) {
+		t.Fatalf("relative open-dir from home = %v", r)
 	}
 }
 

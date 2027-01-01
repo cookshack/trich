@@ -1094,18 +1094,18 @@ function scenarioGotoHome(tempRoot) {
         ' stderr=' + ok.stderr + ' out=' + ok.stdout.slice(0, 300))
   check(ok.stderr === '', 'unexpected goto-home stderr: ' + ok.stderr)
   const gh = ok.lines[ 1 ]
+  const homeAbs = Fs.realpathSync(home)
 
-  check(gh.ok == true && gh.path == '@home' && gh.mode == 'dir' &&
-        gh.files >= 2 && typeof gh.view_id == 'string' &&
+  check(gh.ok == true && gh.path == homeAbs &&
+        typeof gh.view_id == 'string' &&
         gh.seq === 1 && gh.audit && gh.audit.actor == 'agent:ses_parity_home',
         'goto-home response mismatch: ' + JSON.stringify(gh).slice(0, 400))
   const dirView = findView(gh.view, gh.view_id)
 
-  check(dirView && dirView.listing && dirView.listing.path == '@home' &&
+  check(dirView && dirView.listing && dirView.listing.path == homeAbs &&
         dirView.listing.entries.some(e => e.name == 'homefile.txt') &&
         dirView.listing.entries.some(e => e.name == 'sub'),
         'goto-home listing mismatch: ' + JSON.stringify(dirView).slice(0, 400))
-  assertNoLeaks(ok.stdout, home, 'goto-home ok stdout')
   check(ok.stdout.includes(work) == false, 'goto-home ok leaked work path')
 
   const badScript = [
@@ -1126,7 +1126,6 @@ function scenarioGotoHome(tempRoot) {
           'goto-home cli validation mismatch: ' + JSON.stringify(line))
   }
   assertNoLeaks(bad.stdout, 'SECRET_HOME_VALUE', 'goto-home validation')
-  assertNoLeaks(bad.stdout, home, 'goto-home validation home path')
 
   const linkScript = [
     { op: 'hello' },

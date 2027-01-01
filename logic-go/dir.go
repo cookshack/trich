@@ -151,8 +151,7 @@ type dirViewState struct {
 	Revision    int
 
 	// Unexported canonical absolute filesystem path shown/clicked by the Dir
-	// header chrome (derived, never serialized/restored). Alias listings leave
-	// it empty and use their bounded virtual alias path.
+	// header chrome (derived, never serialized/restored).
 	headerAbs string
 
 	// Unexported watch/invalidation state (not part of the JSON contract).
@@ -167,7 +166,7 @@ type dirViewState struct {
 	hasParent  bool
 
 	// contentGen advances only when the directory's actual entry content or
-	// metadata changes (open/refresh/navigate/watch/file ops/aliases). Cursor,
+	// metadata changes (open/refresh/navigate/watch/file ops). Cursor,
 	// selection, marks, listing revision and invalidMode changes never
 	// invalidate derived entries/rows.
 	contentGen int
@@ -271,11 +270,9 @@ func dirRowCount(d *dirViewState) int {
 
 // dirListingHeaderForPath builds the Trich-style breadcrumb metadata for a Dir
 // buffer's top chrome header. Segments are entry-only presentation metadata:
-// they are never listing rows. For ordinary Dir listings the header shows the
-// canonical absolute filesystem path and every segment (root `/` and each
-// absolute prefix) is a clickable target sent through normal Dir navigation.
-// Bounded `@samples`/`@home` read-only aliases deliberately keep their virtual
-// alias path/targets so absolute host alias roots never enter views/logs.
+// they are never listing rows. The header shows the canonical absolute path
+// and every segment is a clickable target sent through normal Dir navigation.
+// Paths at or below HOME use the home-shortened `~`/`~/...` display labels.
 func dirListingHeaderForPath(rel, absPath string) *dirListingHeader {
 	header := &dirListingHeader{Icon: "dir", Path: rel, Segments: []dirListingHeaderSegment{}}
 	add := func(label, target, kind string) {
@@ -285,28 +282,6 @@ func dirListingHeaderForPath(rel, absPath string) *dirListingHeader {
 		header.Segments = append(header.Segments, dirListingHeaderSegment{
 			Label: label, Path: target, Kind: kind,
 		})
-	}
-	if isSamplesAliasPath(rel) {
-		header.Path = rel
-		add(samplesDirAlias, samplesDirAlias, "alias")
-		return header
-	}
-	if isHomeAliasPath(rel) {
-		header.Path = rel
-		add(homeDirAlias, homeDirAlias, "alias")
-		rest := strings.TrimPrefix(rel, homeDirAlias)
-		rest = strings.TrimPrefix(rest, "/")
-		if rest != "" && rest != "." {
-			acc := homeDirAlias
-			for _, seg := range strings.Split(rest, "/") {
-				if seg == "" || seg == "." {
-					continue
-				}
-				acc += "/" + seg
-				add(dirHeaderBoundedLabel(seg), acc, "segment")
-			}
-		}
-		return header
 	}
 	abs := absPath
 	if abs == "" {
@@ -338,6 +313,38 @@ func dirListingHeaderForPath(rel, absPath string) *dirListingHeader {
 		header.Path = dirHeaderBoundedLabel(abs)
 		add("/", "/", "root")
 		return header
+	}
+	if home, ok := homeDisplayRoot(); ok {
+		if abs == home {
+			header.Path = abs
+			add("~", home, "segment")
+			return header
+		}
+		if strings.HasPrefix(abs, home+"/") {
+			header.Path = abs
+			add("~", home, "segment")
+			rest := strings.TrimPrefix(abs, home+"/")
+			comps := make([]string, 0, 8)
+			for _, seg := range strings.Split(rest, "/") {
+				if seg == "" || seg == "." {
+					continue
+				}
+				comps = append(comps, seg)
+			}
+			skip := 0
+			if len(comps) > dirHeaderMaxSegments-1 {
+				skip = len(comps) - (dirHeaderMaxSegments - 1)
+			}
+			acc := home
+			for i, seg := range comps {
+				acc += "/" + seg
+				if i < skip {
+					continue
+				}
+				add(dirHeaderBoundedLabel(seg), acc, "segment")
+			}
+			return header
+		}
 	}
 	header.Path = abs
 	add("/", "/", "root")
@@ -413,13 +420,9 @@ func dirCanonicalAbsPath(abs string) string {
 }
 
 // dirHeaderAbsPath computes the canonical absolute filesystem path displayed
-// by the Dir header for an ordinary listing path. Workspace-relative paths
-// resolve against the launch WorkRoot base; absolute paths resolve directly.
-// Bounded @samples/@home aliases return "" and keep their virtual alias path.
+// by the Dir header for a listing path. Workspace-relative paths resolve
+// against the launch WorkRoot base; absolute paths resolve directly.
 func (s *contextService) dirHeaderAbsPath(p string) string {
-	if isSamplesAliasPath(p) || isHomeAliasPath(p) {
-		return ""
-	}
 	if strings.HasPrefix(p, "/") {
 		return dirCanonicalAbsPath(p)
 	}
@@ -438,11 +441,8 @@ func dirViewTitle(rel string) string {
 	if rel == "." || rel == "" {
 		return "Dir ."
 	}
-	if rel == samplesDirAlias {
-		return "Dir samples"
-	}
-	if isHomeAliasPath(rel) {
-		return homeDirViewTitle(rel)
+	if strings.HasPrefix(rel, "/") {
+		return "Dir " + homeShortenPath(rel)
 	}
 	return "Dir " + rel
 }
@@ -955,27 +955,6 @@ func (s *contextService) dirRefresh(rec *serviceViewRec) error {
 	if d == nil {
 		return fmt.Errorf("not a listing view")
 	}
-	if isSamplesAliasPath(d.Path) {
-		entries, err := s.samplesAliasEntries()
-		if err != nil {
-			return newDirOpErr("event_failed", "cannot read samples directory")
-		}
-		d.Entries = entries
-		d.contentGen++
-		d.Revision++
-		d.invalidMode = "refresh"
-		rec.Title = "Dir samples"
-		rows := dirRowCount(d)
-		if rows == 0 {
-			d.Cursor = 0
-		} else if d.Cursor >= rows {
-			d.Cursor = rows - 1
-		}
-		if d.Cursor < 0 {
-			d.Cursor = 0
-		}
-		return nil
-	}
 	entries, err := s.dirReadEntries(d.Path)
 	if err != nil {
 		return err
@@ -990,25 +969,6 @@ func (s *contextService) dirRefresh(rec *serviceViewRec) error {
 func (s *contextService) dirNavigatePrepare(d *dirViewState, newPath string) (string, error) {
 	if d == nil {
 		return "", fmt.Errorf("not a listing view")
-	}
-	if isSamplesAliasPath(d.Path) {
-		if newPath == d.Path {
-			return d.Path, nil
-		}
-		return "", newDirOpErr("invalid_path", "samples directory is read-only")
-	}
-	if isHomeAliasPath(d.Path) || isHomeAliasPath(newPath) {
-		if !isHomeAliasPath(newPath) {
-			return "", newDirOpErr("invalid_path", "invalid directory path")
-		}
-		norm, err := normalizeHomeAliasPath(newPath)
-		if err != nil {
-			return "", err
-		}
-		if s.homeAliasDirConfined(norm) == false {
-			return "", newDirOpErr("invalid_path", "invalid home directory path: %s", TruncBytes(norm, 120))
-		}
-		return norm, nil
 	}
 	norm, err := s.normalizeDirPathFor(newPath)
 	if err != nil {
@@ -1066,10 +1026,6 @@ func (s *contextService) deferDirRefresh(rec *serviceViewRec, cont func(error)) 
 	d := rec.Dir
 	if d == nil {
 		cont(fmt.Errorf("not a listing view"))
-		return
-	}
-	if isSamplesAliasPath(d.Path) {
-		cont(s.dirRefresh(rec))
 		return
 	}
 	s.dirReadMaybeAsync(d.Path, func(entries []dirEntry, err error) {
@@ -1188,81 +1144,6 @@ func (s *contextService) handleOpenDir(req *JsonVal, id any, audit *auditMeta) {
 		}
 		rawPath = v.Str
 	}
-	if isHomeAliasPath(rawPath) {
-		norm, nerr := normalizeHomeAliasPath(rawPath)
-		if nerr != nil {
-			code, msg := dirOpErrorCode(nerr)
-			s.respondError(id, code, msg, audit, nil)
-			return
-		}
-		if s.homeAliasDirConfined(norm) == false {
-			s.respondError(id, "invalid_path",
-				"invalid home directory path: "+TruncBytes(norm, 120), audit, nil)
-			return
-		}
-		replaceAlias := false
-		if v := jsonGet(req, "replace"); v != nil && v.Kind != JSONNull {
-			if v.Kind != JSONBool {
-				s.respondError(id, "invalid_request", "replace must be a boolean", audit, nil)
-				return
-			}
-			replaceAlias = v.Boolean
-		}
-		if openInAlias := jsonGet(req, "open_in"); openInAlias != nil && openInAlias.Kind != JSONNull {
-			if openInAlias.Kind != JSONString || openInAlias.Str != "current" {
-				s.respondError(id, "invalid_request", "open_in must be current", audit, nil)
-				return
-			}
-		}
-		if s.openHomeAliasDir(req, id, audit, norm, replaceAlias) {
-			return
-		}
-		s.respondError(id, "event_failed", "home directory unavailable", audit, nil)
-		return
-	}
-	if isSamplesAliasPath(rawPath) {
-		replaceAlias := false
-		if v := jsonGet(req, "replace"); v != nil && v.Kind != JSONNull {
-			if v.Kind != JSONBool {
-				s.respondError(id, "invalid_request", "replace must be a boolean", audit, nil)
-				return
-			}
-			replaceAlias = v.Boolean
-		}
-		openInAlias := "current"
-		if v := jsonGet(req, "open_in"); v != nil && v.Kind != JSONNull {
-			if v.Kind != JSONString || (v.Str != "current" && v.Str != "split") {
-				s.respondError(id, "invalid_request", "open_in must be current or split", audit, nil)
-				return
-			}
-			openInAlias = v.Str
-		}
-		if openInAlias != "current" {
-			s.respondError(id, "event_failed", "cannot split samples directory", audit, nil)
-			return
-		}
-		revealAlias := ""
-		if v := jsonGet(req, "reveal"); v != nil && v.Kind != JSONNull {
-			if v.Kind != JSONString {
-				s.respondError(id, "invalid_request", "open-dir reveal must be a string", audit, nil)
-				return
-			}
-			rn, rerr := s.normalizeRevealPathFor(v.Str)
-			if rerr != nil {
-				code, msg := dirOpErrorCode(rerr)
-				s.respondError(id, code, msg, audit, nil)
-				return
-			}
-			if isSamplesAliasPath(rn) {
-				revealAlias = rn
-			}
-		}
-		if s.openSamplesAliasDir(req, id, audit, rawPath, replaceAlias, revealAlias) {
-			return
-		}
-		s.respondError(id, "event_failed", "samples directory unavailable", audit, nil)
-		return
-	}
 	resolvedPath, _, baseCode, baseMsg := s.requestPathAttempt(req, rawPath)
 	if baseCode != "" {
 		s.respondError(id, baseCode, baseMsg, audit, nil)
@@ -1339,6 +1220,12 @@ func (s *contextService) handleOpenDir(req *JsonVal, id any, audit *auditMeta) {
 		}
 		revealNorm = rnorm
 	}
+	s.openDirPrepared(norm, openIn, orientation, replace, showHiddenArg, showBackupsArg, revealNorm, id, audit)
+}
+
+// openDirPrepared opens/updates a validated, normalized Dir path using the
+// shared open-dir path. Used by ordinary open-dir and by goto-home/samples-open.
+func (s *contextService) openDirPrepared(norm, openIn, orientation string, replace bool, showHiddenArg, showBackupsArg *bool, revealNorm string, id any, audit *auditMeta) {
 	rec := s.vm.byDirPath[norm]
 	created := rec == nil
 	if !created {
@@ -1638,27 +1525,6 @@ func (s *contextService) dirConfine(relNorm string) (string, bool, error) {
 	}
 	if len(relNorm) >= 2 && isAlphaASCII(relNorm[0]) && relNorm[1] == ':' {
 		return "", false, newDirOpErr("invalid_path", "drive-like path rejected")
-	}
-	if isHomeAliasPath(relNorm) {
-		if s.core == nil || s.core.homeRoot == "" {
-			return "", false, newDirOpErr("invalid_path", "home directory is not available")
-		}
-		rel, ok := s.core.homeAliasSubpath(relNorm)
-		if ok == false {
-			return "", false, newDirOpErr("invalid_path", "invalid home directory path")
-		}
-		full := filepath.Join(s.core.homeRoot, filepath.FromSlash(rel))
-		_, lerr := os.Lstat(full)
-		if lerr != nil {
-			if os.IsNotExist(lerr) {
-				return full, false, nil
-			}
-			if errors.Is(lerr, syscall.EACCES) || errors.Is(lerr, syscall.EPERM) {
-				return "", false, newDirOpErr("event_failed", "permission denied: %s", TruncBytes(relNorm, 120))
-			}
-			return "", false, newDirOpErr("event_failed", "cannot inspect path: %s", StrerrorLike(lerr))
-		}
-		return full, true, nil
 	}
 	workRoot := "."
 	if s.core != nil && s.core.WorkRoot != "" {
@@ -2967,23 +2833,6 @@ func (s *contextService) handleDirOp(req *JsonVal, id any, audit *auditMeta) {
 		return
 	}
 	d := rec.Dir
-	if isSamplesAliasPath(d.Path) {
-		switch action {
-		case "create", "mkdir", "rename", "delete", "copy", "delete-marks",
-			"copy-marks", "chmod", "touch", "link":
-			s.respondError(id, "event_failed", "samples directory is read-only", audit, nil)
-			return
-		}
-	}
-	if isHomeAliasPath(d.Path) {
-		switch action {
-		case "create", "mkdir", "rename", "delete", "copy", "delete-marks",
-			"copy-marks", "chmod", "touch", "link", "mark", "clear-marks":
-			s.respondError(id, "event_failed",
-				"home directory does not support file operations", audit, nil)
-			return
-		}
-	}
 	errMsg := ""
 	openIn := "current"
 	orientation := "vertical"

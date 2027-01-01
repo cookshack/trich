@@ -231,13 +231,6 @@ func (s *contextService) dirReadEntriesBudget(rel string, entryBudget int, durBu
 }
 
 func (s *contextService) dirReadEntriesBudgetCancel(rel string, entryBudget int, durBudget time.Duration, cancel <-chan struct{}) ([]dirEntry, bool, error) {
-	if isSamplesAliasPath(rel) {
-		entries, err := s.samplesAliasEntries()
-		return entries, true, err
-	}
-	if isHomeAliasPath(rel) {
-		return s.homeAliasEntriesBudgetCancel(rel, entryBudget, durBudget, cancel)
-	}
 	workRoot := "."
 	if s.core != nil && s.core.WorkRoot != "" {
 		workRoot = s.core.WorkRoot
@@ -283,22 +276,6 @@ func (s *contextService) dirUpdateParent(d *dirViewState) {
 	if d == nil {
 		return
 	}
-	if isSamplesAliasPath(d.Path) {
-		d.parentSet = true
-		d.parentPath = ""
-		d.hasParent = false
-		return
-	}
-	if isHomeAliasPath(d.Path) {
-		parent, ok := homeAliasParentPath(d.Path)
-		d.parentSet = true
-		d.parentPath = parent
-		d.hasParent = ok
-		if ok == false {
-			d.parentPath = ""
-		}
-		return
-	}
 	parent, ok := s.dirParentInfo(d.Path)
 	d.parentSet = true
 	d.parentPath = parent
@@ -323,9 +300,6 @@ func dirStateParent(d *dirViewState) (string, bool) {
 }
 
 func (s *contextService) normalizeRevealPathFor(raw string) (string, error) {
-	if isHomeAliasPath(raw) {
-		return normalizeHomeAliasPath(raw)
-	}
 	if raw == "" {
 		return "", newDirOpErr("invalid_path", "path is required")
 	}

@@ -234,7 +234,10 @@ assertDir(20, app, 'outside workspace Dir')
 // 21/22 A-g t profile go tmp -> 23 current-dir tmp -> 24/25 A-g e -> 26 app.
 has(22, /^info profile_binding key="A-g t" command="go tmp" source=key$/, 'A-g t profile binding')
 has(22, /^info host_profile_command name="go tmp" kind=go action=open-dir target="[^"]+" ok=1$/, 'A-g t profile go ok')
-assertDir(23, tmp, 'A-g t still lands tmp profile place')
+if (!step(23).line.includes('active_title="Dir ~/t"'))
+  fail('A-g t still lands tmp profile place: active title not home-shortened: ' + step(23).line)
+if (absDir(dirRaw(23)) !== tmp)
+  fail('A-g t still lands tmp profile place: current_dir mismatch')
 assertGoto(25, 'from profile go tmp', 'key')
 assertDir(26, app, 'after profile go tmp')
 // 27/28 A-g h goto @home alias -> 29 Dir ~ -> 30/31 A-g e -> 32 app.

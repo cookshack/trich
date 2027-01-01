@@ -475,10 +475,12 @@ set -e
   cat "$GK_DIR/run-d.out" "$GK_DIR/run-d.err" >&2 || true
   exit 1
 }
-GK_WORK="$GK_WORK" node - "$GK_DIR/run-d.out" <<'NODE'
+GK_WORK="$GK_WORK" GK_HOME="$GK_HOME" node - "$GK_DIR/run-d.out" <<'NODE'
 const fs = require('fs')
 const work = process.env.GK_WORK
+const home = fs.realpathSync(process.env.GK_HOME)
 const escWork = work.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const escHome = home.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
 const steps = []
 let pending = []
@@ -513,9 +515,9 @@ function seq(n) {
 has(1, new RegExp(' active_title="Dir ' + escWork + '" '), 'open-dir workspace root')
 has(3, /^info host_goto command="goto home" target=home key="A-g h" path="~" ok=1 response_ok=1 result=ok files=2 context=service mode=dir source=key$/, 'goto home from Dir context')
 has(3, / active_kind=listing active_title="Dir ~" /, 'goto home Dir active')
-has(6, / active_kind=editable active_title="@home\/homefile.txt" /, 'home file opened from Dir listing')
-has(6, / host_modified_indicator .* buffer="@home\/homefile.txt"/, 'home file buffer opened')
-has(6, / host_status text="status: @home\/homefile.txt" theme=dark$/, 'home file status')
+has(6, new RegExp(' active_kind=editable active_title="' + escHome + '/homefile\\.txt" '), 'home file opened from Dir listing')
+has(6, new RegExp(' host_modified_indicator .* buffer="' + escHome + '/homefile\\.txt"'), 'home file buffer opened')
+has(6, new RegExp(' host_status text="status: ' + escHome + '/homefile\\.txt" theme=dark$'), 'home file status')
 has(9, /^info host_goto_definition command="goto definition" target=definition key="A-g d" word="two" path="" line=0 col=0 ok=0 response_ok=0 result=noop reason=missing_tag context=service mode=editable source=key$/, 'missing tag structured log')
 has(9, /^info host_yell .* text="Missing: two"/, 'missing tag yell')
 none(9, /^info window_event /, 'missing tag no mutation')
@@ -528,11 +530,6 @@ console.log('  globalkeys D goto home navigate/open and goto definition errors P
 NODE
 
 for f in "$GK_DIR"/*.out "$GK_DIR"/*.err; do
-  if grep -Fq "$GK_HOME" "$f"; then
-    echo "test: globalkeys leaked absolute home path in $f" >&2
-    grep -F "$GK_HOME" "$f" >&2 || true
-    exit 1
-  fi
   if grep -Fq "$GK_TOKEN_VALUE" "$f"; then
     echo "test: globalkeys leaked capability token in $f" >&2
     exit 1
@@ -542,8 +539,8 @@ if grep -Fq "$GK_TOKEN_VALUE" "$GK_DIR"/svc.* 2>/dev/null; then
   echo "test: globalkeys capability token leaked in service logs" >&2
   exit 1
 fi
-if grep -Fq "$GK_HOME" "$GK_DIR"/svc.* 2>/dev/null; then
-  echo "test: globalkeys absolute home path leaked in service logs" >&2
+if grep -Fq '@home' "$GK_DIR"/svc.* "$GK_DIR"/*.out 2>/dev/null; then
+  echo "test: globalkeys legacy @home alias path leaked" >&2
   exit 1
 fi
 kill -0 "$SVC_PID" 2>/dev/null || { echo "test: globalkeys service died" >&2; exit 1; }

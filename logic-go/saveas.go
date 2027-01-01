@@ -59,7 +59,7 @@ func (s *contextService) resolveEditableTargetBuffer(req *JsonVal, op string) (*
 }
 
 // saveAsRelPath normalizes a save-as target path attempt. Absolute paths and
-// `..` are allowed; only control/NUL bytes, drive-like prefixes, aliases and
+// `..` are allowed; only control/NUL bytes, drive-like prefixes and
 // degenerate base targets are rejected. Relative paths resolve under the active cwd.
 func (s *contextService) saveAsRelPath(raw string) (string, string, string) {
 	if raw == "" {
@@ -69,8 +69,8 @@ func (s *contextService) saveAsRelPath(raw string) (string, string, string) {
 		return "", "invalid_request", "invalid save-as path"
 	}
 	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" || isEphemeralAliasPath(trimmed) {
-		return "", "invalid_request", "save-as path cannot target an alias view"
+	if trimmed == "" {
+		return "", "invalid_request", "save-as needs a non-empty path"
 	}
 	if len(trimmed) >= 2 && isAlphaASCII(trimmed[0]) && trimmed[1] == ':' {
 		return "", "invalid_request", "invalid save-as path"

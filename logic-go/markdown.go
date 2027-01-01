@@ -282,7 +282,7 @@ func (st *markdownState) setFallback(status, reason string, data []byte) {
 }
 
 // readMarkdownSource reads one markdown source under the current context path
-// policy (workspace-relative, absolute/.. attempts, and bounded @aliases) with
+// policy (workspace-relative, absolute/.. attempts) with
 // a hard byte bound and no shell/network access.
 func (s *contextService) readMarkdownSource(p string) (data []byte, root, rel string, st fileStat, status, reason, errCode, errMsg string) {
 	if s == nil || s.core == nil || p == "" || !pathAttemptOK(p) {
@@ -410,11 +410,9 @@ func (s *contextService) openMarkdownInternal(p, openIn, orientation string, rep
 		return nil, "invalid_request", confinedPathError("invalid markdown path", p)
 	}
 	openPath := p
-	if !isEphemeralAliasPath(openPath) {
-		clean := filepath.ToSlash(filepath.Clean(openPath))
-		if clean != "" && clean != "." {
-			openPath = clean
-		}
+	clean := filepath.ToSlash(filepath.Clean(openPath))
+	if clean != "" && clean != "." {
+		openPath = clean
 	}
 	rec := s.vm.byMarkdownPath[openPath]
 	if rec != nil && rec.Kind == viewKindMarkdown && rec.Markdown != nil {
@@ -994,18 +992,7 @@ func (s *contextService) handleMarkdownLink(req *JsonVal, id any, audit *auditMe
 		}
 		var targetPath string
 		source := rec.Markdown.SourcePath
-		if isSamplesAliasPath(source) {
-			baseDir := path.Dir(source)
-			joined := path.Clean(path.Join(baseDir, rawTarget))
-			if joined == ".." || strings.HasPrefix(joined, "../") || !isSamplesAliasPath(joined) ||
-				joined == samplesDirAlias {
-				s.respondError(id, "link_escape", "markdown link target escapes the samples directory", audit,
-					map[string]any{"view_id": rec.ID, "link_index": linkIdx, "line": link.Line,
-						"kind": kind, "no_mutation": true})
-				return
-			}
-			targetPath = joined
-		} else if strings.HasPrefix(source, "/") {
+		if strings.HasPrefix(source, "/") {
 			baseDir := path.Dir(source)
 			joined := path.Clean(path.Join(baseDir, rawTarget))
 			workAbs := "."

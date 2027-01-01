@@ -385,9 +385,10 @@ key A-,
 key A-.
 EOF
   run_dp_host bounds "$DIR/bounds.txt"
-  node - "$DIR/bounds.out" "$dp_mode" "$DP_WORK" <<'NODE'
+  node - "$DIR/bounds.out" "$dp_mode" "$DP_WORK" "$DP_HOME" "$DP_SAMPLES" <<'NODE'
 const Fs = require('fs')
-const [ out, mode, work ] = process.argv.slice(2)
+const [ out, mode, work, home, samples ] = process.argv.slice(2)
+function esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }
 const lines = Fs.readFileSync(out, 'utf8').split('\n')
 const steps = []
 let pending = []
@@ -520,9 +521,9 @@ for (const n of [ 29, 30 ]) {
 has(31, /^info host_prompt active=1 kind=dir-filter .*event=cancel/, 'dir-filter cancel')
 none(33, /^info host_pane_edge /, 'A-x overlay edge precedence')
 has(34, /^info host_prompt active=1 kind=execute .*event=cancel/, 'A-x overlay cancel')
-// @samples alias (external samples dir): entries=60, top then bottom visible.
-has(35, /^info samples_open ok=1 active=1 mode=dir files=60 /, 'samples open alias')
-latestListing(35, / path=@samples .* entries=60 /, 'samples listing alias')
+// External samples open as an ordinary absolute Dir: entries=60, top then bottom.
+has(35, /^info samples_open ok=1 active=1 mode=dir files=60 /, 'samples open')
+latestListing(35, new RegExp(' path=' + esc(Fs.realpathSync(samples)) + ' .* entries=60 '), 'samples listing')
 const sampTop = has(38, /^info host_pane_edge action=top key=A-, source=key context=service mode=dir editable=0 /, 'samples top')
 for (const [ k, v ] of [ [ 'index', 4 ], [ 'target_index', 0 ], [ 'entries', 60 ],
   [ 'first_line', 0 ], [ 'first_line_after', 0 ], [ 'response_ok', 1 ] ]) {
@@ -537,9 +538,9 @@ for (const [ k, v ] of [ [ 'index', 0 ], [ 'target_index', sampRows - 1 ], [ 'en
 }
 if (![ 0, 1 ].includes(Number(field(sampBottom, 'first_line_after'))))
   fail('samples bottom first_line_after want 0 (+1 legacy): ' + sampBottom)
-// @home alias: 4 files, top then bottom.
+// HOME opens as an ordinary absolute Dir: 4 files, top then bottom.
 has(40, /^info host_goto command="goto home" target=home .*result=ok files=4 context=service mode=dir /, 'goto home')
-latestListing(40, / path=@home .* entries=4 /, 'home listing alias')
+latestListing(40, new RegExp(' path=' + esc(Fs.realpathSync(home)) + ' .* entries=4 '), 'home listing')
 const homeTop = has(43, /^info host_pane_edge action=top key=A-, source=key context=service mode=dir editable=0 /, 'home top')
 for (const [ k, v ] of [ [ 'index', 2 ], [ 'target_index', 0 ], [ 'entries', 4 ],
   [ 'first_line', 0 ], [ 'first_line_after', 0 ], [ 'response_ok', 1 ] ]) {
@@ -556,8 +557,8 @@ NODE
   check_ppm_ink "$DIR/bounds.ppm" 800 400 100
 
   # ---- Phase C: split pane focus isolation (Dir active vs editable other)
-  cat >"$DIR/split.txt" <<'EOF'
-open-file zz-edit.txt 1 1
+  cat >"$DIR/split.txt" <<EOF
+open-file $DP_WORK/zz-edit.txt 1 1
 scroll 10
 command run split
 samples open
@@ -566,13 +567,15 @@ scroll -1000
 scroll 5
 key A-,
 key A-.
-focus zz-edit.txt
+focus $DP_WORK/zz-edit.txt
 key A-,
 EOF
   run_dp_host split "$DIR/split.txt"
-  node - "$DIR/split.out" "$dp_mode" <<'NODE'
+  node - "$DIR/split.out" "$dp_mode" "$DP_WORK" <<'NODE'
 const Fs = require('fs')
-const [ out, mode ] = process.argv.slice(2)
+const [ out, mode, workDir ] = process.argv.slice(2)
+const work = Fs.realpathSync(workDir)
+function esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }
 const lines = Fs.readFileSync(out, 'utf8').split('\n')
 const steps = []
 let pending = []
@@ -629,7 +632,7 @@ for (const n of [ 8, 9 ]) {
     fail('inactive editable pane changed on Dir edge step ' + n + ': ' + JSON.stringify(ps))
 }
 // Focus editable pane in split; editable pane edge still scroll-preserves.
-has(10, / active_kind=editable active_title="zz-edit\.txt" /, 'focus editable pane')
+has(10, new RegExp(' active_kind=editable active_title="' + esc(work) + '/zz-edit\\.txt" '), 'focus editable pane')
 const editEdge = has(11, /^info host_pane_edge action=top key=A-, source=key context=service mode=editable editable=1 /, 'split edit top')
 if (Number(field(editEdge, 'target_line')) !== 10 ||
     Number(field(editEdge, 'first_line')) !== 10 ||
@@ -687,6 +690,9 @@ function seq(n) {
 const hello = step(1).logs.find(l => /^info service_response id=hello ok=1 seq=\d+/.test(l))
 if (!hello) fail('missing hello seq')
 const baseSeq = Number(hello.match(/ seq=(\d+)/)[1])
+const initListing = step(1).logs.find(l => /^info service_listing .* cursor=\d+ entries=95 /.test(l))
+if (!initListing) fail('read-only initial Dir listing missing')
+const initCursor = Number(initListing.match(/ cursor=(\d+)/)[1])
 for (const n of [ 1, 2, 3 ]) {
   if (seq(n) !== baseSeq) fail('read-only step ' + n + ' bumped seq: ' + step(n).line)
   if (!/ response_ok=0 response_code=capability_denied /.test(step(n).line))
@@ -701,15 +707,13 @@ for (const n of [ 1, 2, 3 ]) {
   if (!/ response_ok=0 code=capability_denied result=error$/.test(edge))
     fail('read-only step ' + n + ' edge not error: ' + edge + ' panes=' +
       JSON.stringify(step(n).logs.filter(l => /service_pane|service_layout|viewport/.test(l)).slice(-6)))
-  if (!/ index=0 /.test(edge) || !/ moved=0 /.test(edge))
+  if (!new RegExp(' index=' + initCursor + ' \\b').test(edge) || !/ moved=0 /.test(edge))
     fail('read-only step ' + n + ' mutated cursor: ' + edge)
   if (!/ first_line=10 first_line_after=10 scroll_x=0 scroll_x_after=0 /.test(edge))
     fail('read-only step ' + n + ' scroll changed: ' + edge)
   if (step(n).logs.some(l => /^info window_request .*op=view-scroll /.test(l)))
     fail('read-only step ' + n + ' sent view-scroll')
 }
-if (!step(1).logs.some(l => /^info service_listing .* cursor=0 entries=95 /.test(l)))
-  fail('read-only initial Dir cursor/listing mismatch')
 console.log('  dir-pane-edges ' + mode + ' D read-only capability_denied no-mutation PASS')
 NODE
 
@@ -786,8 +790,9 @@ NODE
     echo "test: 182 $dp_mode env secret leaked into PPM" >&2
     exit 1
   fi
-  if grep -Fq "$DP_HOME" "$DIR"/svc.out "$DIR"/svc.err "$DIR"/*.out 2>/dev/null; then
-    echo "test: 182 $dp_mode absolute @home path leaked into logs" >&2
+  if grep -Fq '@home' "$DIR"/svc.out "$DIR"/svc.err "$DIR"/*.out 2>/dev/null ||
+     grep -Fq '@samples' "$DIR"/svc.out "$DIR"/svc.err "$DIR"/*.out 2>/dev/null; then
+    echo "test: 182 $dp_mode legacy @ alias surfaced in logs" >&2
     exit 1
   fi
 

@@ -555,6 +555,18 @@ navigation contract, using the owner-approved hybrid D with pragmatic staging:
   migration degrade to in-memory/HTTP-only behavior. It is not the production
   target; tests keep exercising the fallback while the cgo build loop is the
   one measured against budgets.
+### D29 — No virtual alias paths in UI/UX (2027-01-01)
+
+- HOME (`goto-home` / `A-g h`) and bundled samples open as ordinary Dir paths
+  (workspace-relative when inside the workspace, canonical absolute otherwise).
+  There is no virtual alias path syntax, alias segment kind, alias-only
+  confinement/read-only rule, or alias restore exemption; these views use
+  normal Dir/file/markdown/restore semantics and may expose ordinary absolute
+  paths in views/logs.
+- Paths at or below HOME show `~` / `~/...` in Dir header labels and titles
+  only; view paths, navigation targets, and click targets remain canonical
+  absolute directories. `@`-prefixed user paths are ordinary literal relative
+  paths, never magic targets.
 
 ## Owner directions preserved from the retired todo queue
 

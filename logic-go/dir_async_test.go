@@ -230,6 +230,11 @@ func TestDirAsyncLargeHomeOpenRefreshResponsiveAndConfined(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work, "edit.txt"), []byte("base\n"), 0666); err != nil {
 		t.Fatal(err)
 	}
+	homeAbs := home
+	if resolved, err := filepath.EvalSymlinks(home); err == nil {
+		homeAbs = resolved
+	}
+	homeAbs = filepath.ToSlash(filepath.Clean(homeAbs))
 	asyncTestDir(t, home, 650)
 	t.Setenv("HOME", home)
 	ioc := &revealCaptureIO{}
@@ -262,50 +267,46 @@ func TestDirAsyncLargeHomeOpenRefreshResponsiveAndConfined(t *testing.T) {
 			t.Fatalf("%s: responded synchronously instead of pending", label)
 		}
 		if svc.dirPending == nil {
-			t.Fatalf("%s: large @home read did not enter async pending state", label)
+			t.Fatalf("%s: large home read did not enter async pending state", label)
 		}
 	}
 	responsive := func(label string) {
 		t.Helper()
 		r := asyncTestRequest(t, svc, ioc, "open-"+label,
-			`{"v":1,"id":"open-`+label+`","op":"open-file","path":"edit.txt"}`)
+			fmt.Sprintf(`{"v":1,"id":"open-%s","op":"open-file","path":%q}`, label, work+"/edit.txt"))
 		if r["ok"] != true {
-			t.Fatalf("%s: open-file while @home pending failed: %v", label, r)
+			t.Fatalf("%s: open-file while home pending failed: %v", label, r)
 		}
 		if svc.dirPending == nil {
-			t.Fatalf("%s: open-file unexpectedly completed pending @home read", label)
+			t.Fatalf("%s: open-file unexpectedly completed pending home read", label)
 		}
 		r = asyncTestRequest(t, svc, ioc, "type-"+label,
 			`{"v":1,"id":"type-`+label+`","op":"apply","event":["type","x"]}`)
 		if r["ok"] != true {
-			t.Fatalf("%s: typing while @home pending failed: %v", label, r)
+			t.Fatalf("%s: typing while home pending failed: %v", label, r)
 		}
 		if svc.dirPending == nil {
-			t.Fatalf("%s: typing unexpectedly completed pending @home read", label)
+			t.Fatalf("%s: typing unexpectedly completed pending home read", label)
 		}
 		r = asyncTestRequest(t, svc, ioc, "status-"+label,
 			`{"v":1,"id":"status-`+label+`","op":"lifecycle","action":"status"}`)
 		if r["ok"] != true {
-			t.Fatalf("%s: lifecycle status while @home pending failed: %v", label, r)
+			t.Fatalf("%s: lifecycle status while home pending failed: %v", label, r)
 		}
 		da, ok := r["dir_async"].(map[string]any)
 		if ok == false || da["pending"] != true || da["queue_bound"] != float64(dirAsyncQueueBound) {
 			t.Fatalf("%s: lifecycle dir_async pending status mismatch: %v", label, r["dir_async"])
 		}
 		if svc.dirPending == nil {
-			t.Fatalf("%s: lifecycle status unexpectedly completed pending @home read", label)
+			t.Fatalf("%s: lifecycle status unexpectedly completed pending home read", label)
 		}
 	}
-	checkHomeLeakFree := func(label string) {
+	checkHomePath := func(label string) {
 		t.Helper()
-		all := ioc.allText()
-		if strings.Contains(all, home) || strings.Contains(all, work) {
-			t.Fatalf("%s: @home response/event leaked absolute host path: %s", label, all)
-		}
 		fields := ioc.lastResponse(t)
 		viewRaw, _ := json.Marshal(fields["view"])
-		if strings.Contains(string(viewRaw), home) {
-			t.Fatalf("%s: @home view leaked absolute home path: %s", label, string(viewRaw))
+		if !strings.Contains(string(viewRaw), homeAbs) {
+			t.Fatalf("%s: home view did not expose ordinary absolute path: %s", label, string(viewRaw))
 		}
 	}
 
@@ -314,43 +315,41 @@ func TestDirAsyncLargeHomeOpenRefreshResponsiveAndConfined(t *testing.T) {
 	responsive("goto-home")
 	waitResult("goto-home")
 	gh := ioc.lastResponse(t)
-	if gh["ok"] != true || gh["path"] != homeDirAlias || gh["files"] != float64(650) {
+	if gh["ok"] != true || gh["path"] != homeAbs {
 		t.Fatalf("async goto-home response mismatch: %v", gh)
 	}
 	viewID, _ := gh["view_id"].(string)
-	if listing := gotoListing(t, gh, viewID); listing["path"] != homeDirAlias {
+	if listing := gotoListing(t, gh, viewID); listing["path"] != homeAbs {
 		t.Fatalf("goto-home listing path mismatch: %v", listing["path"])
 	}
-	checkHomeLeakFree("goto-home")
+	checkHomePath("goto-home")
 
-	// open-dir @home uses the same async path and preserves alias fields.
-	sendPending("od", `{"v":1,"id":"od","op":"open-dir","path":"@home"}`, "open-dir @home")
-	responsive("open-dir")
-	waitResult("open-dir @home")
-	od := ioc.lastResponse(t)
-	if od["ok"] != true || od["path"] != homeDirAlias {
-		t.Fatalf("async open-dir @home response mismatch: %v", od)
+	// open-dir on the same absolute home path reuses the ordinary Dir view.
+	od := asyncTestRequest(t, svc, ioc, "od",
+		`{"v":1,"id":"od","op":"open-dir","path":`+fmt.Sprintf("%q", homeAbs)+`}`)
+	if od["ok"] != true || od["path"] != homeAbs {
+		t.Fatalf("open-dir home response mismatch: %v", od)
 	}
-	if listing := gotoListing(t, od, viewID); listing["path"] != homeDirAlias {
-		t.Fatalf("open-dir @home listing path mismatch: %v", listing["path"])
+	if listing := gotoListing(t, od, viewID); listing["path"] != homeAbs {
+		t.Fatalf("open-dir home listing path mismatch: %v", listing["path"])
 	}
-	checkHomeLeakFree("open-dir @home")
+	checkHomePath("open-dir home")
 
-	// dir refresh on @home reads off-loop and observes new content.
+	// dir refresh on home reads off-loop and observes new content.
 	if err := os.WriteFile(filepath.Join(home, "new-after-open.txt"), []byte("n\n"), 0666); err != nil {
 		t.Fatal(err)
 	}
-	sendPending("rf", `{"v":1,"id":"rf","op":"dir","view":"`+viewID+`","action":"refresh"}`, "dir refresh @home")
+	sendPending("rf", `{"v":1,"id":"rf","op":"dir","view":"`+viewID+`","action":"refresh"}`, "dir refresh home")
 	responsive("refresh")
-	waitResult("refresh @home")
+	waitResult("refresh home")
 	rf := ioc.lastResponse(t)
-	if rf["ok"] != true || rf["path"] != homeDirAlias {
-		t.Fatalf("async @home refresh response mismatch: %v", rf)
+	if rf["ok"] != true || rf["path"] != homeAbs {
+		t.Fatalf("async home refresh response mismatch: %v", rf)
 	}
 	rfListing := gotoListing(t, rf, viewID)
 	rfEntries, _ := rfListing["entries"].([]any)
 	if len(rfEntries) != 651 {
-		t.Fatalf("@home refresh entries len = %d, want 651", len(rfEntries))
+		t.Fatalf("home refresh entries len = %d, want 651", len(rfEntries))
 	}
 	foundNew := false
 	for _, raw := range rfEntries {
@@ -359,20 +358,20 @@ func TestDirAsyncLargeHomeOpenRefreshResponsiveAndConfined(t *testing.T) {
 		}
 	}
 	if foundNew == false {
-		t.Fatalf("@home refresh did not include new file: %v", rfListing["entries"])
+		t.Fatalf("home refresh did not include new file: %v", rfListing["entries"])
 	}
-	checkHomeLeakFree("dir refresh @home")
+	checkHomePath("dir refresh home")
 
 	// Visibility toggle also routes through the bounded probe/worker path.
 	if err := os.WriteFile(filepath.Join(home, ".hidden-home"), []byte("h\n"), 0666); err != nil {
 		t.Fatal(err)
 	}
-	sendPending("vis", `{"v":1,"id":"vis","op":"dir","view":"`+viewID+`","action":"show-hidden"}`, "show-hidden @home")
+	sendPending("vis", `{"v":1,"id":"vis","op":"dir","view":"`+viewID+`","action":"show-hidden"}`, "show-hidden home")
 	responsive("visibility")
-	waitResult("show-hidden @home")
+	waitResult("show-hidden home")
 	vis := ioc.lastResponse(t)
 	if vis["ok"] != true || vis["show_hidden"] != true {
-		t.Fatalf("async @home visibility response mismatch: %v", vis)
+		t.Fatalf("async home visibility response mismatch: %v", vis)
 	}
 	visListing := gotoListing(t, vis, viewID)
 	visFound := false
@@ -381,20 +380,20 @@ func TestDirAsyncLargeHomeOpenRefreshResponsiveAndConfined(t *testing.T) {
 			visFound = true
 		}
 	}
-	if visFound == false || visListing["path"] != homeDirAlias {
-		t.Fatalf("@home show-hidden listing mismatch: %v", visListing)
+	if visFound == false || visListing["path"] != homeAbs {
+		t.Fatalf("home show-hidden listing mismatch: %v", visListing)
 	}
-	checkHomeLeakFree("show-hidden @home")
+	checkHomePath("show-hidden home")
 
-	// Confinement/alias validation still rejects escapes without response leak.
+	// A literal @ path is not magic and is rejected without seq bump.
 	seq := svc.seq
 	r := asyncTestRequest(t, svc, ioc, "esc",
 		`{"v":1,"id":"esc","op":"open-dir","path":"@home/../outside"}`)
 	if r["ok"] != false || svc.seq != seq {
-		t.Fatalf("@home escape not rejected without seq bump: %v", r)
+		t.Fatalf("literal @home path not rejected without seq bump: %v", r)
 	}
 
-	// Pending @home work cancels and joins cleanly on shutdown.
+	// Pending home work cancels and joins cleanly on shutdown.
 	sendPending("rf2", `{"v":1,"id":"rf2","op":"dir","view":"`+viewID+`","action":"refresh"}`, "shutdown refresh")
 	done := make(chan struct{})
 	go func() {
@@ -404,10 +403,10 @@ func TestDirAsyncLargeHomeOpenRefreshResponsiveAndConfined(t *testing.T) {
 	select {
 	case <-done:
 	case <-time.After(3 * time.Second):
-		t.Fatal("closeAsync hung with pending @home read")
+		t.Fatal("closeAsync hung with pending home read")
 	}
 	if svc.dirPending != nil || len(svc.dirQueued) != 0 {
-		t.Fatalf("closeAsync did not clear pending @home state")
+		t.Fatalf("closeAsync did not clear pending home state")
 	}
 }
 

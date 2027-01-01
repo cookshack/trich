@@ -509,7 +509,7 @@ static void test_dir_header_geom(void) {
   CHECK_INT(g.close_present, 1, "narrow marked keeps close slot");
   CHECK_INT(g.clear_present, 0, "narrow marked hides clear icon");
   CHECK(host_dir_header_target_reason("/tmp/x") == NULL, "absolute target allowed");
-  CHECK(host_dir_header_target_reason("@home/sub") == NULL, "alias target allowed");
+  CHECK(host_dir_header_target_reason("~/sub") == NULL, "tilde target allowed");
   CHECK(host_dir_header_target_reason(".") == NULL, "relative target syntactically safe");
   CHECK_STR(host_dir_header_target_reason(""), "invalid_path", "empty target rejected");
   CHECK_STR(host_dir_header_target_reason(NULL), "invalid_path", "null target rejected");

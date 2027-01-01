@@ -93,17 +93,12 @@ func normalizeCwdAttempt(raw string) (string, bool) {
 }
 
 // joinCwdAttempt resolves a user path attempt against a base current dir
-// attempt. Absolute paths, leading `~`/`~/` HOME paths, and bounded aliases
-// are preserved absolute; relative paths (including `..`) are lexically joined
+// attempt. Absolute paths and leading `~`/`~/` HOME paths are preserved
+// absolute; relative paths (including `..`) are lexically joined
 // onto the base. The result is still a path attempt validated/attempted by the
 // OS under todo 075.
 func joinCwdAttempt(base, raw string) string {
 	if raw == "" {
-		return raw
-	}
-	if isSamplesAliasPath(raw) || isHomeAliasPath(raw) {
-		// Preserve bounded alias path attempts verbatim (including `..`
-		// components) so the alias confined-root resolver applies 075 rules.
 		return raw
 	}
 	if expanded, ok := expandHomePathAttempt(raw); !ok {
@@ -157,11 +152,8 @@ func (s *contextService) bufferForViewRec(rec *serviceViewRec) *Buffer {
 // Relative attempts resolve against baseAbs when provided (legacy relative
 // test/fixture flows); product views always store absolute cwd values.
 func absCwdForAttempt(baseAbs, raw string) (string, bool) {
-	if raw == "" || !pathAttemptOK(raw) || isEphemeralAliasPath(raw) {
+	if raw == "" || !pathAttemptOK(raw) {
 		return "", false
-	}
-	if isHomeAliasPath(raw) || isSamplesAliasPath(raw) {
-		return raw, true
 	}
 	clean := filepath.Clean(filepath.FromSlash(raw))
 	if !filepath.IsAbs(clean) {
@@ -190,7 +182,7 @@ func viewCurrentDirAttemptFor(core *SliceCore, rec *serviceViewRec) string {
 	if rec == nil {
 		return ""
 	}
-	if rec.currentDir != "" && !isEphemeralAliasPath(rec.currentDir) &&
+	if rec.currentDir != "" &&
 		rec.Kind != viewKindListing && rec.Kind != viewKindEditable &&
 		rec.Kind != viewKindExternal {
 		if clean, ok := normalizeCwdAttempt(rec.currentDir); ok {
@@ -227,28 +219,20 @@ func viewCurrentDirAttemptFor(core *SliceCore, rec *serviceViewRec) string {
 		}
 		return ""
 	case viewKindListing:
-		// A bounded @home/@samples alias Dir has no absolute/host filesystem
-		// current dir: never inherit a stale rec.currentDir (newView seeds it
-		// from the previously active view). Host callers fall back to the
-		// absolute resolved open-dir target for alias/unknown Dir bases.
 		if rec.Dir != nil && rec.Dir.Path != "" {
-			if isEphemeralAliasPath(rec.Dir.Path) {
-				return ""
-			}
 			if clean, ok := normalizeCwdAttempt(rec.Dir.Path); ok {
 				return clean
 			}
 			return ""
 		}
-		if rec.currentDir != "" && !isEphemeralAliasPath(rec.currentDir) {
+		if rec.currentDir != "" {
 			if clean, ok := normalizeCwdAttempt(rec.currentDir); ok {
 				return clean
 			}
 		}
 		return ""
 	case viewKindExternal:
-		if rec.External != nil && rec.External.bufferWork != "" &&
-			!isEphemeralAliasPath(rec.External.bufferWork) {
+		if rec.External != nil && rec.External.bufferWork != "" {
 			if clean, ok := normalizeCwdAttempt(rec.External.bufferWork); ok {
 				return clean
 			}
@@ -260,8 +244,7 @@ func viewCurrentDirAttemptFor(core *SliceCore, rec *serviceViewRec) string {
 		}
 		return ""
 	case viewKindOutput:
-		if rec.Output != nil && rec.Output.Cwd != "" &&
-			!isEphemeralAliasPath(rec.Output.Cwd) {
+		if rec.Output != nil && rec.Output.Cwd != "" {
 			if clean, ok := normalizeCwdAttempt(rec.Output.Cwd); ok {
 				return clean
 			}
@@ -269,13 +252,12 @@ func viewCurrentDirAttemptFor(core *SliceCore, rec *serviceViewRec) string {
 		return ""
 	case viewKindMarkdown:
 		if rec.Markdown != nil && rec.Markdown.SourcePath != "" &&
-			!isEphemeralAliasPath(rec.Markdown.SourcePath) &&
 			pathAttemptOK(rec.Markdown.SourcePath) {
 			return pathParentAttempt(rec.Markdown.SourcePath)
 		}
 		return ""
 	case viewKindCompare:
-		if rec.currentDir != "" && !isEphemeralAliasPath(rec.currentDir) {
+		if rec.currentDir != "" {
 			return rec.currentDir
 		}
 		return ""

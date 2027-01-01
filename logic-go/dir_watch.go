@@ -1005,7 +1005,7 @@ func (s *contextService) dirWatchPruneMarks(d *dirViewState) bool {
 
 func (s *contextService) applyDirWatchEntries(rec *serviceViewRec, entries []dirEntry) {
 	d := rec.Dir
-	if d == nil || isHomeAliasPath(d.Path) {
+	if d == nil {
 		return
 	}
 	_, selPath := dirSelectedIdentity(d)
@@ -1025,7 +1025,7 @@ func (s *contextService) applyDirWatchEntries(rec *serviceViewRec, entries []dir
 
 func (s *contextService) refreshDirFromWatch(rec *serviceViewRec) {
 	d := rec.Dir
-	if d == nil || isHomeAliasPath(d.Path) {
+	if d == nil {
 		return
 	}
 	// Never follow a watched path that has been replaced by an escaping symlink.
@@ -1055,7 +1055,7 @@ type dirWatchRefreshJob struct {
 // stalls typing/Code input. It returns true when entries were applied now.
 func (s *contextService) refreshDirFromWatchMaybe(rec *serviceViewRec) bool {
 	d := rec.Dir
-	if d == nil || isHomeAliasPath(d.Path) {
+	if d == nil {
 		return true
 	}
 	entries, complete, err := s.dirReadEntriesCapped(d.Path)
@@ -1295,7 +1295,7 @@ func (s *contextService) dirWatchBaseline(rec *serviceViewRec) {
 	d := rec.Dir
 	d.watchGen++
 	d.watchSig = ""
-	if isSamplesAliasPath(d.Path) || isHomeAliasPath(d.Path) || s.dirWatchEnabled() == false || s.core == nil {
+	if s.dirWatchEnabled() == false || s.core == nil {
 		if s.dirWatchWorker != nil && s.dirWatchWorker.states != nil {
 			delete(s.dirWatchWorker.states, rec.ID)
 		}

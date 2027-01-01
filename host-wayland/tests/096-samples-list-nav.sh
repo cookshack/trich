@@ -120,7 +120,8 @@ samples status
 key C-h k
 key q
 key Escape
-dir select 0
+dir sort name
+dir select 1
 key Enter
 samples status
 text Y
@@ -146,34 +147,40 @@ if grep -q 'response_ok=0' "$SH_DIR/ext.out" || grep -q '^info service_response 
 fi
 node - "$SH_DIR/ext.out" "$SH_EXT_SAMPLES" <<'NODE'
 const Fs = require('fs')
-const [ out, samplesDir ] = process.argv.slice(2)
+const [ out, samplesDirArg ] = process.argv.slice(2)
+const samplesDir = Fs.realpathSync(samplesDirArg)
+function esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }
 const text = Fs.readFileSync(out, 'utf8')
 const lines = text.split('\n')
 function fail(m) { console.error('test: samples ext ' + m); process.exit(1) }
-function one(re, desc) { if (!lines.some(l => re.test(l))) fail(desc + ' missing ' + re) }
-one(/^info samples_open ok=1 active=1 mode=dir files=2 selection=0 source=script$/, 'external samples_open')
-one(/^info service_listing .* path=@samples cursor=0 entries=2 lines=2 .* sort=name-asc /, 'external samples Dir alias')
+function one(t, desc) {
+  const re = t instanceof RegExp ? t : new RegExp(t)
+  if (!lines.some(l => re.test(l))) fail(desc + ' missing ' + re)
+}
+const escDir = esc(samplesDir)
+one(/^info samples_open ok=1 active=1 mode=dir files=3 selection=0 source=script$/, 'external samples_open')
+one('^info service_listing .* path=' + escDir + ' cursor=0 entries=3 lines=3 .* sort=time-desc ', 'external samples Dir')
 one(/^info script_step .* command=command run split .* panes=2 .* active_kind=editable active_title="a\.txt" /, 'split setup')
-one(/^info script_step .* command=samples open <redacted> .* panes=2 .* active_kind=listing active_title="Dir samples" /, 'external samples current split pane')
+one(new RegExp('^info script_step .* command=samples open <redacted> .* panes=2 .* active_kind=listing active_title="Dir ' + escDir + '" '), 'external samples current split pane')
 one(/^info describe_key key="q" command="bury" desc="Bury current buffer and switch to next" context="service" mode=dir found=1$/, 'external samples C-h k on Dir')
-one(/^info script_step .* command=key Enter .* panes=2 .* active_kind=editable active_title="@samples\/go\.go" /, 'external sample editable')
-one(/^info service_surface .* kind=editable surface=document buffer=@samples\/go\.go modified=1 /, 'external sample modified')
-one(/^info service_surface .* kind=editable surface=document buffer=@samples\/go\.go modified=0 /, 'external sample saved')
-one(/^info script_step .* command=key C-x C-j .* panes=2 .* active_kind=listing active_title="Dir samples" /, 'external sample parent Dir')
+one(new RegExp('^info script_step .* command=key Enter .* panes=2 .* active_kind=editable active_title="' + escDir + '/go\\.go" '), 'external sample editable')
+one(new RegExp('^info service_surface .* kind=editable surface=document buffer=' + escDir + '/go\\.go modified=1 '), 'external sample modified')
+one(new RegExp('^info service_surface .* kind=editable surface=document buffer=' + escDir + '/go\\.go modified=0 '), 'external sample saved')
+one(new RegExp('^info script_step .* command=key C-x C-j .* panes=2 .* active_kind=listing active_title="Dir ' + escDir + '" '), 'external sample parent Dir')
 one(/^info host_bury action=bury source=key ok=1 result=ok /, 'external samples bury')
-one(/^info service_text="<redacted>"$/, 'external sample text redacted in logs')
 if (/samples_view|samples_select|samples_scroll|mode=picker|mode=viewer/.test(text))
   fail('legacy samples overlay log present')
-if (text.includes(samplesDir) || text.includes('external-sample-body') ||
-    text.includes('external-hidden-body') || text.includes('secret-ext-row'))
-  fail('external samples path/content leaked')
+if (text.includes('@samples'))
+  fail('legacy @samples alias surfaced in output')
+if (text.includes('external-hidden-body') || text.includes('secret-ext-row'))
+  fail('external hidden/secret content leaked')
 if (Fs.readFileSync(samplesDir + '/go.go', 'utf8').startsWith('Yexternal-sample-body') == false)
   fail('external sample save did not update file')
-console.log('  samples external alias/split/editable/keys/parent/bury/redaction assertions PASS')
+console.log('  samples external ordinary Dir/split/editable/keys/parent/bury assertions PASS')
 NODE
 check_ppm_ink "$SH_DIR/ext.ppm" 800 400 100
-if grep -Fq "$SH_EXT_SAMPLES" "$SH_DIR/ext.out" "$SH_DIR/ext.err" "$SH_DIR/svc.out" "$SH_DIR/svc.err"; then
-  echo "test: samples ext absolute path leaked into logs" >&2
+if grep -Fq '@samples' "$SH_DIR/ext.out" "$SH_DIR/ext.err" "$SH_DIR/svc.out" "$SH_DIR/svc.err"; then
+  echo "test: samples ext legacy @samples alias surfaced in logs" >&2
   exit 1
 fi
 if grep -aFq "$(cat "$SH_DIR/ext-token")" "$SH_DIR/ext.out" "$SH_DIR/ext.err" \

@@ -645,12 +645,11 @@ func restoreBufferCanonicalPath(core *SliceCore, b *Buffer) string {
 		return ""
 	}
 	rel = filepath.ToSlash(filepath.Clean(rel))
-	if rel == "" || rel == "." || !pathAttemptOK(rel) ||
-		isEphemeralAliasPath(rel) || len(rel) > 4096 {
+	if rel == "" || rel == "." || !pathAttemptOK(rel) || len(rel) > 4096 {
 		return ""
 	}
 	name := b.Name
-	if name == "" || !pathAttemptOK(name) || isEphemeralAliasPath(name) {
+	if name == "" || !pathAttemptOK(name) {
 		return rel
 	}
 	resolved := ""
@@ -678,18 +677,13 @@ func (s *contextService) buildRestoreFile() restoreFile {
 		Buffers:   []restoreBuffer{},
 		Views:     []restoreView{},
 	}
-	if b := curBuf(s.core); b != nil && isEphemeralAliasPath(b.Name) == false {
+	if b := curBuf(s.core); b != nil {
 		rf.CurrentBuffer = b.Name
 	}
 	for _, b := range s.core.Buffers {
 		if b.Transient {
 			// Transient scratch views (for example Code message JSON inspection)
 			// are never persisted; their text may contain raw transcript data.
-			continue
-		}
-		if isEphemeralAliasPath(b.Name) {
-			// The bounded @samples/@home aliases are ephemeral host-opened
-			// state; never persist alias buffers/content or paths in restore.
 			continue
 		}
 		text := b.text()
@@ -723,7 +717,7 @@ func (s *contextService) buildRestoreFile() restoreFile {
 			attempt := s.viewCurrentDirAttempt(rec)
 			if rec.Kind != viewKindEditable && rec.Kind != viewKindMarkdown &&
 				rec.Kind != viewKindCompare &&
-				attempt != "" && attempt != "." && !isEphemeralAliasPath(attempt) && pathAttemptOK(attempt) {
+				attempt != "" && attempt != "." && pathAttemptOK(attempt) {
 				rv.CurrentDir = attempt
 			}
 			switch rec.Kind {
@@ -745,13 +739,9 @@ func (s *contextService) buildRestoreFile() restoreFile {
 				}
 				if ebuf != nil && (ebuf.Name == "" || strings.HasPrefix(ebuf.Name, "*")) {
 					attempt := s.viewCurrentDirAttempt(rec)
-					if attempt != "." && !isEphemeralAliasPath(attempt) && pathAttemptOK(attempt) {
+					if attempt != "." && pathAttemptOK(attempt) {
 						rv.CurrentDir = attempt
 					}
-				}
-				if isEphemeralAliasPath(rv.Title) || isEphemeralAliasPath(rv.Buffer) {
-					skippedAliasViews[rec.ID] = true
-					continue
 				}
 				rf.Domain.Files = append(rf.Domain.Files, domainFile{
 					Path: rv.Title, View: rec.ID, Modified: modified, Editable: true,
@@ -933,10 +923,6 @@ func (s *contextService) buildRestoreFile() restoreFile {
 			case viewKindListing:
 				if rec.Dir != nil {
 					d := rec.Dir
-					if isEphemeralAliasPath(d.Path) {
-						skippedAliasViews[rec.ID] = true
-						continue
-					}
 					filter, ferr := normalizeRestoreFilter(d.Filter)
 					if ferr != nil {
 						filter = ""
@@ -987,7 +973,7 @@ func (s *contextService) buildRestoreFile() restoreFile {
 			case viewKindMarkdown:
 				if rec.Markdown != nil {
 					path := rec.Markdown.SourcePath
-					if isEphemeralAliasPath(path) || !s.restoreFilePathValid(path, 4096) {
+					if !s.restoreFilePathValid(path, 4096) {
 						skippedAliasViews[rec.ID] = true
 						continue
 					}
@@ -1011,8 +997,7 @@ func (s *contextService) buildRestoreFile() restoreFile {
 						bName = b.Name
 					}
 				}
-				if aName == "" || bName == "" ||
-					isEphemeralAliasPath(aName) || isEphemeralAliasPath(bName) {
+				if aName == "" || bName == "" {
 					continue
 				}
 				rv.Surface = viewKindCompare
@@ -1697,8 +1682,7 @@ func sanitizeRestoreStringList(in []string) []string {
 // outside the workspace. Missing trailing components are allowed; subsequent
 // operations fail normally without following anything outside.
 func restoreConfinePath(workRoot, rel string) error {
-	if rel == "" || servicePathHasControl(rel) || strings.ContainsRune(rel, 0) ||
-		isEphemeralAliasPath(rel) {
+	if rel == "" || servicePathHasControl(rel) || strings.ContainsRune(rel, 0) {
 		return fmt.Errorf("invalid restore path")
 	}
 	if !relPathOK(rel) || !sliceSafeRelPath(rel) {
@@ -1768,7 +1752,7 @@ func validRestorePathValue(v string, max int) bool {
 		strings.ContainsRune(v, 0) {
 		return false
 	}
-	return relPathOK(v) && sliceSafeRelPath(v) && isEphemeralAliasPath(v) == false
+	return relPathOK(v) && sliceSafeRelPath(v)
 }
 
 // normalizeRestoreListingPath applies the same profile-aware normalization as
@@ -1777,9 +1761,6 @@ func validRestorePathValue(v string, max int) bool {
 // still resolve inside a configured place/root, otherwise paths stay strictly
 // workspace-relative.
 func (s *contextService) normalizeRestoreListingPath(raw string) (string, error) {
-	if isEphemeralAliasPath(raw) {
-		return "", fmt.Errorf("invalid restore listing path")
-	}
 	if s.profileRootsActive() {
 		return normalizeDirPathWithParent(raw)
 	}
@@ -1835,7 +1816,7 @@ func (s *contextService) validateRestoreListingMark(raw string) (string, error) 
 // segments that resolve inside an active root are accepted (SYMBOLS.md §4.2);
 // otherwise paths stay strictly workspace-relative.
 func restorePathAttemptOK(v string) bool {
-	if v == "" || !pathAttemptOK(v) || isEphemeralAliasPath(v) {
+	if v == "" || !pathAttemptOK(v) {
 		return false
 	}
 	if filepath.IsAbs(v) || strings.HasPrefix(v, "/") {
@@ -1859,7 +1840,7 @@ func restorePathAttemptOK(v string) bool {
 // so restore must round-trip them instead of rejecting the whole file.
 func (s *contextService) restoreBufferPathValid(v string, max int) bool {
 	if v == "" || len(v) > max || !validRestoreControlFree(v, max) ||
-		strings.ContainsRune(v, 0) || isEphemeralAliasPath(v) {
+		strings.ContainsRune(v, 0) {
 		return false
 	}
 	return pathAttemptOK(v)
@@ -1991,11 +1972,8 @@ func parseTabIDNum(id string) (int, bool) {
 // caller can skip/drop it. Path confinement stays strict: an outside/escaping
 // or symlink-unsafe path is never accepted or followed.
 func (s *contextService) normalizeRestoreListingPathSalvage(raw string) (norm string, repaired bool, reason string, ok bool) {
-	if isEphemeralAliasPath(raw) {
-		return "", false, "listing_path_invalid", false
-	}
 	if raw == "" || len(raw) > 4096 || !validRestoreControlFree(raw, 4096) ||
-		strings.ContainsRune(raw, 0) || isEphemeralAliasPath(raw) || !pathAttemptOK(raw) {
+		strings.ContainsRune(raw, 0) || !pathAttemptOK(raw) {
 		return "", false, "listing_path_invalid", false
 	}
 	if !restorePathAttemptOK(raw) && !s.profileRootsActive() {
@@ -3001,7 +2979,6 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 	s.core.QueryReplaceMatchStart = 0
 	s.core.QueryReplaceMatchEnd = 0
 	s.core.Quit = false
-	s.core.homeRoot = ""
 	s.core.Cols = cols
 	s.core.Rows = rows
 	s.seq = rf.Seq
@@ -3913,8 +3890,7 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 			skipView("invalid_view_kind")
 			continue
 		}
-		if rv.CurrentDir != "" && rec.currentDir == "" && pathAttemptOK(rv.CurrentDir) &&
-			!isEphemeralAliasPath(rv.CurrentDir) {
+		if rv.CurrentDir != "" && rec.currentDir == "" && pathAttemptOK(rv.CurrentDir) {
 			rec.currentDir = rv.CurrentDir
 		}
 		s.vm.views = append(s.vm.views, rec)

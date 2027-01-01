@@ -223,7 +223,7 @@ func sessionSearchParseDirFilter(s *contextService, req *JsonVal) (string, strin
 	}
 	if v.Kind != JSONString || strings.TrimSpace(v.Str) == "" ||
 		len(v.Str) > 4096 || servicePathHasControl(v.Str) ||
-		!pathAttemptOK(v.Str) || isEphemeralAliasPath(v.Str) {
+		!pathAttemptOK(v.Str) {
 		return "", "dir must be a non-empty valid directory path"
 	}
 	raw := strings.TrimSpace(v.Str)

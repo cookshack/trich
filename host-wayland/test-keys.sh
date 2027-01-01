@@ -100,7 +100,7 @@ export let tags = [
 EOT
 printf 'home\n' >"$HOME_DIR/homefile.txt"
 printf 'nested\n' >"$HOME_DIR/sub/nested.txt"
-# Default Dir sort is time-desc; pin mtimes so @home order is deterministic
+# Default Dir sort is time-desc; pin mtimes so home order is deterministic
 # (homefile first, then sub) regardless of filesystem timestamp granularity.
 touch -t 202001010000 "$HOME_DIR/sub" "$HOME_DIR/sub/nested.txt"
 touch -t 202001010001 "$HOME_DIR/homefile.txt"
@@ -750,12 +750,12 @@ grep -q '^info window_request .* op=goto-home .* fields="replace":true$' "$DIR/a
   grep 'window_request' "$DIR/ag-home.out" >&2 || true
   exit 1
 }
-grep -q 'active_title="@home/homefile.txt" ' "$DIR/ag-home.out" || {
+grep -Fq "active_title=\"$HOME_DIR/homefile.txt\" " "$DIR/ag-home.out" || {
   echo "test: keys live A-g h did not open home file" >&2
   grep -E 'window_event|host_status|host_modified_indicator|active_title' "$DIR/ag-home.out" >&2 || true
   exit 1
 }
-grep -q 'host_modified_indicator .* buffer="@home/homefile.txt"' "$DIR/ag-home.out" || {
+grep -q 'host_modified_indicator .*' "$DIR/ag-home.out" && grep -Fq "buffer=\"$HOME_DIR/homefile.txt\"" "$DIR/ag-home.out" || {
   echo "test: keys live A-g h home file buffer missing" >&2
   grep -E 'window_event|host_status|host_modified_indicator' "$DIR/ag-home.out" >&2 || true
   exit 1
@@ -2288,9 +2288,9 @@ for f in "$DIR"/*.out "$DIR"/*.err "$DIR"/svc.*; do
     echo "test: keys capability token leaked into $f" >&2
     exit 1
   fi
-  if grep -Fq "$HOME_DIR" "$f"; then
-    echo "test: keys absolute home path leaked into $f" >&2
-    grep -F "$HOME_DIR" "$f" >&2 || true
+  if grep -Fq '@home' "$f" || grep -Fq '@samples' "$f"; then
+    echo "test: keys legacy @ alias surfaced into $f" >&2
+    grep -E '@home|@samples' "$f" >&2 || true
     exit 1
   fi
 done

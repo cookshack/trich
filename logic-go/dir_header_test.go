@@ -162,8 +162,7 @@ func TestDirHeaderMetadataSegmentsAndNavigate(t *testing.T) {
 	}
 }
 
-func TestDirHeaderAbsoluteAndAliasSegments(t *testing.T) {
-	t.Parallel()
+func TestDirHeaderAbsoluteAndHomeSegments(t *testing.T) {
 	workAbs := "/work/root"
 	cases := []struct {
 		path   string
@@ -179,16 +178,6 @@ func TestDirHeaderAbsoluteAndAliasSegments(t *testing.T) {
 		}},
 		{"sub/deep", workAbs + "/sub/deep", workAbs + "/sub/deep", headerAbsSegments(workAbs + "/sub/deep")},
 		{"..", "/work", "/work", headerAbsSegments("/work")},
-		{"@samples", "/ignored/host/samples", "@samples", []dirListingHeaderSegment{
-			{Label: "@samples", Path: "@samples", Kind: "alias"},
-		}},
-		{"@home", "/ignored/host/home", "@home", []dirListingHeaderSegment{
-			{Label: "@home", Path: "@home", Kind: "alias"},
-		}},
-		{"@home/sub", "/ignored/host/home", "@home/sub", []dirListingHeaderSegment{
-			{Label: "@home", Path: "@home", Kind: "alias"},
-			{Label: "sub", Path: "@home/sub", Kind: "segment"},
-		}},
 	}
 	for _, tc := range cases {
 		h := dirListingHeaderForPath(tc.path, tc.abs)
@@ -227,43 +216,34 @@ func TestDirHeaderAbsoluteAndAliasSegments(t *testing.T) {
 		t.Fatalf("huge label header not bounded/exact: %+v", hh.Segments)
 	}
 
-	// Samples alias header virtual path survives a same-path navigate (safe
-	// refresh) while navigating away is rejected and read-only.
+	// External samples open as an ordinary absolute Dir view (no virtual alias).
 	work := t.TempDir()
 	samples := t.TempDir()
 	if err := os.WriteFile(filepath.Join(samples, "go.go"), []byte("package main\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	svc, ioc := newRevealTestService(t, work)
-	svc.core.samplesRoot = samples
-	r := revealReq(t, svc, ioc, `{"v":1,"id":"open-samples","op":"open-dir","path":"@samples"}`)
+	r := revealReq(t, svc, ioc, fmt.Sprintf(`{"v":1,"id":"open-samples","op":"open-dir","path":%q}`, samples))
 	if r["ok"] != true {
-		t.Fatalf("open @samples failed: %v", r)
+		t.Fatalf("open samples dir failed: %v", r)
 	}
 	viewID, _ := r["view_id"].(string)
 	rec := svc.vm.byID[viewID]
-	if rec == nil || rec.Dir == nil || rec.Dir.Path != "@samples" {
-		t.Fatalf("missing @samples view: %+v", rec)
+	if rec == nil || rec.Dir == nil || rec.Dir.Path != samples {
+		t.Fatalf("missing samples view: %+v", rec)
 	}
 	_, listing := buildDirSurface(rec.Dir)
-	if listing.Header == nil || listing.Header.Path != "@samples" || len(listing.Header.Segments) != 1 ||
-		listing.Header.Segments[0].Path != "@samples" || listing.Header.Segments[0].Kind != "alias" {
-		t.Fatalf("@samples header mismatch: %+v", listing.Header)
-	}
-	if strings.Contains(fmt.Sprintf("%+v", listing.Header), samples) {
-		t.Fatalf("@samples header leaked absolute samples root: %+v", listing.Header)
-	}
-	r = revealReq(t, svc, ioc, fmt.Sprintf(`{"v":1,"id":"samples-same","op":"dir","view":%q,"action":"navigate","path":"@samples"}`, viewID))
-	if r["ok"] != true || rec.Dir.Path != "@samples" {
-		t.Fatalf("@samples same-path navigate failed: %v", r)
+	if listing.Header == nil || listing.Header.Path != samples ||
+		fmt.Sprint(listing.Header.Segments) != fmt.Sprint(headerAbsSegments(samples)) {
+		t.Fatalf("samples header mismatch: %+v", listing.Header)
 	}
 	r = revealReq(t, svc, ioc, fmt.Sprintf(`{"v":1,"id":"samples-away","op":"dir","view":%q,"action":"navigate","path":"."}`, viewID))
-	if r["ok"] != false || rec.Dir.Path != "@samples" {
-		t.Fatalf("@samples navigate away mismatch: %v path=%q", r, rec.Dir.Path)
+	if r["ok"] != true || rec.Dir.Path != "." {
+		t.Fatalf("samples navigate away failed: %v path=%q", r, rec.Dir.Path)
 	}
 
-	// @home alias header exposes bounded alias + segment targets and stays
-	// confined without leaking the absolute HOME root into the header.
+	// HOME and paths below it display ~ / ~/... in header labels and title,
+	// while segment targets and the view path stay canonical absolute paths.
 	home := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(home, "sub"), 0755); err != nil {
 		t.Fatal(err)
@@ -271,36 +251,46 @@ func TestDirHeaderAbsoluteAndAliasSegments(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "sub", "home.txt"), []byte("home\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	svc.core.homeRoot = home
-	r = revealReq(t, svc, ioc, `{"v":1,"id":"open-home","op":"open-dir","path":"@home/sub"}`)
+	t.Setenv("HOME", home)
+	homeAbs := dirCanonicalAbsPath(home)
+	homeSub := homeAbs + "/sub"
+	r = revealReq(t, svc, ioc, fmt.Sprintf(`{"v":1,"id":"open-home","op":"open-dir","path":%q}`, homeSub))
 	if r["ok"] != true {
-		t.Fatalf("open @home/sub failed: %v", r)
+		t.Fatalf("open home sub failed: %v", r)
 	}
 	homeViewID, _ := r["view_id"].(string)
 	homeRec := svc.vm.byID[homeViewID]
-	if homeRec == nil || homeRec.Dir == nil || homeRec.Dir.Path != "@home/sub" {
-		t.Fatalf("missing @home/sub view: %+v", homeRec)
+	if homeRec == nil || homeRec.Dir == nil || homeRec.Dir.Path != homeSub ||
+		homeRec.Title != "Dir ~/sub" {
+		t.Fatalf("missing home/sub view: %+v", homeRec)
 	}
 	_, homeListing := buildDirSurface(homeRec.Dir)
-	if homeListing.Header == nil || homeListing.Header.Path != "@home/sub" || len(homeListing.Header.Segments) != 2 ||
-		homeListing.Header.Segments[0].Path != "@home" ||
-		homeListing.Header.Segments[1].Path != "@home/sub" {
-		t.Fatalf("@home/sub header mismatch: %+v", homeListing.Header)
+	wantHomeSub := []dirListingHeaderSegment{
+		{Label: "~", Path: homeAbs, Kind: "segment"},
+		{Label: "sub", Path: homeSub, Kind: "segment"},
 	}
-	if strings.Contains(fmt.Sprintf("%+v", homeListing.Header), home) {
-		t.Fatalf("@home header leaked absolute home root: %+v", homeListing.Header)
+	if homeListing.Header == nil || homeListing.Header.Path != homeSub ||
+		fmt.Sprint(homeListing.Header.Segments) != fmt.Sprint(wantHomeSub) {
+		t.Fatalf("home/sub header mismatch: %+v", homeListing.Header)
 	}
-	r = revealReq(t, svc, ioc, fmt.Sprintf(`{"v":1,"id":"home-root","op":"dir","view":%q,"action":"navigate","path":"@home"}`, homeViewID))
-	if r["ok"] != true || homeRec.Dir.Path != "@home" {
-		t.Fatalf("@home alias segment navigate failed: %v path=%q", r, homeRec.Dir.Path)
+	r = revealReq(t, svc, ioc, fmt.Sprintf(`{"v":1,"id":"home-root","op":"dir","view":%q,"action":"navigate","path":%q}`, homeViewID, homeListing.Header.Segments[0].Path))
+	if r["ok"] != true || homeRec.Dir.Path != homeAbs || homeRec.Title != "Dir ~" {
+		t.Fatalf("home segment navigate failed: %v path=%q title=%q", r, homeRec.Dir.Path, homeRec.Title)
 	}
 	_, homeListing = buildDirSurface(homeRec.Dir)
-	if homeListing.Header == nil || homeListing.Header.Path != "@home" || len(homeListing.Header.Segments) != 1 ||
-		homeListing.Header.Segments[0].Path != "@home" {
-		t.Fatalf("@home root header mismatch: %+v", homeListing.Header)
+	wantHome := []dirListingHeaderSegment{{Label: "~", Path: homeAbs, Kind: "segment"}}
+	if homeListing.Header == nil || homeListing.Header.Path != homeAbs ||
+		fmt.Sprint(homeListing.Header.Segments) != fmt.Sprint(wantHome) {
+		t.Fatalf("home root header mismatch: %+v", homeListing.Header)
 	}
 	r = revealReq(t, svc, ioc, fmt.Sprintf(`{"v":1,"id":"home-away","op":"dir","view":%q,"action":"navigate","path":"."}`, homeViewID))
-	if r["ok"] != false || homeRec.Dir.Path != "@home" {
-		t.Fatalf("@home navigate away mismatch: %v path=%q", r, homeRec.Dir.Path)
+	if r["ok"] != true || homeRec.Dir.Path != "." {
+		t.Fatalf("home navigate away failed: %v path=%q", r, homeRec.Dir.Path)
+	}
+	// A literal @ alias path is not magic: it is just an ordinary relative path.
+	seq := svc.seq
+	r = revealReq(t, svc, ioc, `{"v":1,"id":"literal-at","op":"open-dir","path":"@home"}`)
+	if r["ok"] != false || svc.seq != seq {
+		t.Fatalf("literal @home path unexpectedly accepted: %v", r)
 	}
 }

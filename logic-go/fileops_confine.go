@@ -857,24 +857,10 @@ func writeSaveAsAtomicAt(parentFd int, base, text string, mode os.FileMode, exis
 	return nil
 }
 
-// confinedRootForRel opens the base root for an ordinary path attempt (or the
-// home root for @home). The returned path is passed straight to the root
-// helpers, which accept absolute paths and `..` with normal OS semantics.
+// confinedRootForRel opens the base root for an ordinary path attempt. The
+// returned path is passed straight to the root helpers, which accept absolute
+// paths and `..` with normal OS semantics.
 func (s *contextService) confinedRootForRel(rel string) (*confinedRoot, string, error) {
-	if isHomeAliasPath(rel) {
-		if s.core == nil || s.core.homeRoot == "" {
-			return nil, "", newDirOpErr("invalid_path", "home directory is not available")
-		}
-		sub, ok := s.core.homeAliasSubpath(rel)
-		if ok == false {
-			return nil, "", newDirOpErr("invalid_path", "invalid path: %s", TruncBytes(rel, 120))
-		}
-		root, oerr := openConfinedRoot(s.core.homeRoot)
-		if oerr != nil {
-			return nil, "", newDirOpErr("event_failed", "cannot open home directory")
-		}
-		return root, sub, nil
-	}
 	workRoot := "."
 	if s.core != nil && s.core.WorkRoot != "" {
 		workRoot = s.core.WorkRoot

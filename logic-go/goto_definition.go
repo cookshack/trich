@@ -368,7 +368,7 @@ func normalizeTagPath(raw string) (string, bool) {
 		return "", false
 	}
 	clean := path.Clean(filepath.ToSlash(raw))
-	if clean == "." || clean == "" || isEphemeralAliasPath(clean) {
+	if clean == "." || clean == "" {
 		return "", false
 	}
 	return clean, true

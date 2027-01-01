@@ -2528,8 +2528,7 @@ func (s *contextService) vcActiveTargetPath() (string, bool) {
 			// handled below via buffer lookup
 		case viewKindListing:
 			p := s.viewCurrentDirAttempt(rec)
-			if rec.Dir != nil && rec.Dir.Path != "" && !isEphemeralAliasPath(rec.Dir.Path) &&
-				pathAttemptOK(rec.Dir.Path) {
+			if rec.Dir != nil && rec.Dir.Path != "" && pathAttemptOK(rec.Dir.Path) {
 				return rec.Dir.Path, true
 			}
 			return p, p != ""

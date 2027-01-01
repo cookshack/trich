@@ -172,10 +172,8 @@ type Buffer struct {
 }
 
 type SliceCore struct {
-	WorkRoot    string
-	samplesRoot string
-	homeRoot    string
-	Buffers     []*Buffer
+	WorkRoot string
+	Buffers  []*Buffer
 	Current     int
 	NextID      int
 	Cols        int

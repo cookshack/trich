@@ -1036,7 +1036,7 @@ func resolveTagCandidate(ctx *symbolQueryCtx, srcRoot symbolRoot, srcName string
 		return SymbolCandidate{}, "tag_path_escapes"
 	}
 	clean := path.Clean(filepath.ToSlash(raw))
-	if clean == "." || clean == "" || isEphemeralAliasPath(clean) {
+	if clean == "." || clean == "" {
 		return SymbolCandidate{}, "tag_path_escapes"
 	}
 	var absTarget string

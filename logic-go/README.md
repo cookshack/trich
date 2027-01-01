@@ -474,7 +474,7 @@ canonical relative-path fixtures stay unchanged.
 - `dir.go` — M3-T6 Dir listing state/rows/cells/actions, sort/filter/cursor/
   selection/marks/status/revision/invalidation and `open-dir`/`dir` handlers
   (refresh reads the filesystem; refresh is the invalidation path), including
-  the bounded `@home` runtime alias and canonical root/absolute Dir paths.
+  HOME-shortened `~` display labels/titles and canonical root/absolute Dir paths.
   Dir sort matches Electron Bred: directories and files are one intermingled
   list by the requested field/direction (no dirs-first grouping; equal
   size/mtime keys tie by entry name ascending then path), legacy aliases
@@ -487,11 +487,10 @@ canonical relative-path fixtures stay unchanged.
   `listing.header` exposes bounded Trich-style clickable path segment metadata:
   for workspace-relative/absolute/root Dir listings `header.path` is the
   canonical absolute filesystem path and segments are root `/` plus every
-  absolute prefix with exact absolute targets; bounded `@samples`/`@home`
-  aliases keep confined virtual alias paths/targets so absolute host roots are
-  never exposed (redaction), and `dir action:"navigate"` navigates the current
-  buffer to any segment target (validated like normal Dir navigation, history/
-  title/cursor update, samples alias same-path only); keyboard/actions keep
+  absolute prefix with exact absolute targets, except paths at or below HOME
+  render labels `~`/`~/...` while targets stay canonical absolute directories;
+  `dir action:"navigate"` navigates the current buffer to any segment target
+  (validated like normal Dir navigation, history/title/cursor update); keyboard/actions keep
   parent navigation (`^`/`up`, `C-x C-j`, `back`). `/` lists `Dir /` with
   canonical `/<name>` entry/selection paths, omitted/empty parent metadata,
   safe no-op `up` at `/`, and working `/` ↔ child `back` history; canonical
@@ -501,7 +500,7 @@ canonical relative-path fixtures stay unchanged.
   modeline, todo 130): the pinned path header is the top line and only that
   row is removed from listing scroll/reveal/window math, leaving `rows-1`
   visible listing rows. `dir_root_test.go`/`dir_header_test.go` cover root
-  canonical helpers/header absolute metadata/bounds/alias-redaction/
+  canonical helpers/header absolute metadata/HOME-shortened labels/bounds/
   navigation/clear-marks/reveal/marks and structured OS errors, and
   `path-access-check.mjs` covers root/absolute protocol navigation, read-only
   denial, absolute watcher and token non-leak. `dir_sort_test.go` and
@@ -519,9 +518,9 @@ canonical relative-path fixtures stay unchanged.
   worker for large listings; `open-dir`/`dir`/`goto-home` navigation ops plus
   `close-buffer`/`restore-save` queue in arrival order behind one pending read
   (bound 64, `queue_full` no-mutation overflow), while typing/Code/scroll/
-  state/lifecycle stay responsive. Large `@home` listings use the same bounded
-  probe/worker path (including `goto-home`/`open-dir @home`/refresh/reveal/
-  visibility) with fixed alias paths and no absolute-home leakage. `lifecycle`
+  state/lifecycle stay responsive. Large HOME/sample listings use the same bounded
+  probe/worker path (including `goto-home`/ordinary absolute `open-dir`/refresh/reveal/
+  visibility) with canonical ordinary paths. `lifecycle`
   exposes additive `dir_async:{pending,queued,queue_bound,watch_refreshing}`;
   worker cancellation and close cleanup are joined; `fstatatNoFollow` avoids
   per-entry openat/fstat and per-entry buffer allocation in the listing hot
@@ -550,14 +549,14 @@ canonical relative-path fixtures stay unchanged.
   metrics without new-assertion gates and is baseline-compatible (does not
   require 031-only `dir_async` fields). The before/after measurement protocol
   and results live in `RESPONSIVENESS.md`.
-- `home.go` — runtime HOME alias for `goto-home` (`A-g h`): canonicalizes
-  HOME (rejecting symlinks/missing/non-dirs/control bytes), exposes it only as
-  `@home` with Dir `~` titles/paths, and keeps it ephemeral/absent from
-  restore while reusing the bounded-root file/list/save helpers. Large HOME
-  listings use the bounded probe/async worker path from `goto-home`, `open-dir
-  @home`, refresh, reveal and visibility toggles; `TestDirAsyncLargeHomeOpenRefreshResponsiveAndConfined`
+- `home.go` — `goto-home` (`A-g h`) opens canonical HOME as an ordinary
+  absolute Dir path. HOME paths display with `~`/`~/...` header labels and
+  titles while paths/targets stay canonical absolute; there is no virtual
+  alias or special confinement/restore exemption. Large HOME listings
+  use the bounded probe/async worker path from `goto-home`, refresh, reveal
+  and visibility toggles; `TestDirAsyncLargeHomeOpenRefreshResponsiveAndConfined`
   covers pending typing/status responsiveness, final listing correctness,
-  alias validation/non-leak and clean worker shutdown.
+  ordinary paths and clean worker shutdown.
 - `goto_definition.go` — Trich-like `goto-definition` (`A-g d`) adapter and
   `TAGS.mjs`/classic `tags`/`TAGS` parsers (all tag fields: name/path/pattern/
   kind/line/col/scope/scopeKind/_type/role/end range) with bounded 8 MiB tag
@@ -653,10 +652,11 @@ canonical relative-path fixtures stay unchanged.
   multi-root gvmd+gvm-libs, ambiguous picker candidates, stale tag invalidation,
   read-only role denial, legacy goto parity, and large-file cold/warm/
   invalidation timing.
-- `goto_test.go` — Go service tests for `@home` browse/open/edit/save/restore
-  plus outside-path attempts, invalid HOME rejection, `TAGS.mjs` and classic
-  `TAGS` lookup, dotted-name resolution, missing/no-tags/no-word/Dir errors,
-  and outside/absolute/symlink tag target attempts.
+- `goto_test.go` — Go service tests for ordinary HOME absolute Dir
+  browse/open/edit/save/restore (HOME-shortened labels/titles) plus
+  outside-path attempts, invalid HOME rejection, literal `@` paths rejected,
+  `TAGS.mjs` and classic `TAGS` lookup, dotted-name resolution, missing/no-tags/
+  no-word/Dir errors, and outside/absolute/symlink tag target attempts.
 - `dir_file_ops.go` — `dir` metadata/link actions on path attempts (including
   absolute/`..`/symlink/outside-workspace targets): `chmod` (1-4 digit octal
   plus Electron/coreutils symbolic grammar with umask/class copy/X/s/t

@@ -100,7 +100,7 @@ func gotoEntryIndex(t *testing.T, listing map[string]any, name string, offset in
 	return -1
 }
 
-func TestGotoHomeAliasBrowseOpenSaveAndConfinement(t *testing.T) {
+func TestGotoHomeOrdinaryDirBrowseOpenSave(t *testing.T) {
 	root := t.TempDir()
 	work := filepath.Join(root, "work")
 	home := filepath.Join(root, "home")
@@ -118,10 +118,11 @@ func TestGotoHomeAliasBrowseOpenSaveAndConfinement(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
+	homeAbs := dirCanonicalAbsPath(home)
 	svc, ioc := gotoTestService(t, work)
 
 	r := gotoSend(t, svc, ioc, map[string]any{"id": "gh", "op": "goto-home"})
-	if r["ok"] != true || r["path"] != homeDirAlias {
+	if r["ok"] != true || r["path"] != homeAbs {
 		t.Fatalf("goto-home failed: %v", r)
 	}
 	dirID, _ := r["view_id"].(string)
@@ -139,9 +140,6 @@ func TestGotoHomeAliasBrowseOpenSaveAndConfinement(t *testing.T) {
 		strings.Contains(joined, "sub") == false {
 		t.Fatalf("home listing missing entries: %v", names)
 	}
-	if strings.Contains(ioc.allText(), home) || strings.Contains(ioc.allText(), work) {
-		t.Fatalf("goto-home response leaked absolute path: %s", ioc.allText())
-	}
 
 	// Navigate into sub through the Dir protocol, then open child.txt.
 	idx := gotoEntryIndex(t, listing, "sub", 0)
@@ -154,7 +152,7 @@ func TestGotoHomeAliasBrowseOpenSaveAndConfinement(t *testing.T) {
 	r = gotoSend(t, svc, ioc, map[string]any{
 		"id": "open-sub", "op": "dir", "view": dirID, "action": "open",
 	})
-	if r["ok"] != true || r["path"] != homeDirAlias+"/sub" {
+	if r["ok"] != true || r["path"] != homeAbs+"/sub" {
 		t.Fatalf("navigate home/sub failed: %v", r)
 	}
 	subID, _ := r["view_id"].(string)
@@ -177,11 +175,11 @@ func TestGotoHomeAliasBrowseOpenSaveAndConfinement(t *testing.T) {
 		t.Fatalf("open home child failed: %v", r)
 	}
 	b := curBuf(svc.core)
-	if b == nil || b.Name != homeDirAlias+"/sub/child.txt" || b.Text != "child\n" {
+	if b == nil || b.Name != homeAbs+"/sub/child.txt" || b.Text != "child\n" {
 		t.Fatalf("opened home buffer mismatch: %+v", b)
 	}
 
-	// Edit and save the opened bounded home file.
+	// Edit and save the opened home file.
 	r = gotoSend(t, svc, ioc, map[string]any{
 		"id": "edit", "op": "apply", "event": []any{"type", "!"},
 	})
@@ -197,15 +195,14 @@ func TestGotoHomeAliasBrowseOpenSaveAndConfinement(t *testing.T) {
 		t.Fatalf("home save bytes = %q err=%v", string(saved), err)
 	}
 
-	// Restore files must not persist ephemeral @home buffers/views or paths.
+	// Ordinary absolute home buffers/views restore like any other path.
 	rf := svc.buildRestoreFile()
 	rfBytes, _ := json.Marshal(rf)
-	if strings.Contains(string(rfBytes), homeDirAlias) ||
-		strings.Contains(string(rfBytes), home) {
-		t.Fatalf("restore persisted home alias/path: %s", string(rfBytes))
+	if !strings.Contains(string(rfBytes), homeAbs) {
+		t.Fatalf("restore did not persist ordinary home path: %s", string(rfBytes))
 	}
-	if len(rf.Buffers) != 0 {
-		t.Fatalf("restore persisted home buffers: %+v", rf.Buffers)
+	if len(rf.Buffers) != 1 || rf.Buffers[0].Name != homeAbs+"/sub/child.txt" {
+		t.Fatalf("restore home buffers mismatch: %+v", rf.Buffers)
 	}
 
 	// Outside-home/outside-workspace path attempts are allowed with OS truth.
@@ -213,9 +210,9 @@ func TestGotoHomeAliasBrowseOpenSaveAndConfinement(t *testing.T) {
 	for _, req := range []map[string]any{
 		{"id": "abs-dir", "op": "open-dir", "path": outside},
 		{"id": "esc-dir", "op": "open-dir", "path": "../outside"},
-		{"id": "esc-home", "op": "open-file", "path": "@home/../outside/secret.txt"},
-		{"id": "link-home", "op": "open-file", "path": "@home/link-out/secret.txt"},
-		{"id": "link-dir", "op": "open-dir", "path": "@home/link-out"},
+		{"id": "abs-home-file", "op": "open-file", "path": filepath.Join(home, "sub", "child.txt")},
+		{"id": "sym-file", "op": "open-file", "path": filepath.Join(home, "link-out", "secret.txt")},
+		{"id": "link-dir", "op": "open-dir", "path": filepath.Join(home, "link-out")},
 	} {
 		r = gotoSend(t, svc, ioc, req)
 		if r["ok"] != true {
@@ -229,6 +226,19 @@ func TestGotoHomeAliasBrowseOpenSaveAndConfinement(t *testing.T) {
 	r = gotoSend(t, svc, ioc, map[string]any{"id": "abs-work", "op": "open-dir", "path": "/etc"})
 	if r["ok"] != true || svc.seq != seq+1 {
 		t.Fatalf("absolute outside open-dir failed: %v", r)
+	}
+
+	// @ paths are not magic aliases anymore.
+	for _, req := range []map[string]any{
+		{"id": "at-home", "op": "open-dir", "path": "@home"},
+		{"id": "at-home-file", "op": "open-file", "path": "@home/sub/child.txt"},
+		{"id": "at-samples", "op": "samples-open", "dir": "@samples"},
+	} {
+		seq = svc.seq
+		r = gotoSend(t, svc, ioc, req)
+		if r["ok"] != false || svc.seq != seq {
+			t.Fatalf("literal @ path accepted: %v", r)
+		}
 	}
 }
 
@@ -269,9 +279,9 @@ func TestGotoHomeRejectsInvalidHome(t *testing.T) {
 			if r["ok"] != false || r["code"] != tc.code {
 				t.Fatalf("goto-home %s = %v, want code %s", tc.name, r, tc.code)
 			}
-			if svc.seq != seq || svc.core.homeRoot != "" {
-				t.Fatalf("rejected home %s mutated state (seq %d->%d root=%q)",
-					tc.name, seq, svc.seq, svc.core.homeRoot)
+			if svc.seq != seq {
+				t.Fatalf("rejected home %s mutated state (seq %d->%d)",
+					tc.name, seq, svc.seq)
 			}
 			if tc.home != "" && strings.Contains(ioc.allText(), tc.home) {
 				t.Fatalf("rejected home %s leaked absolute path", tc.name)
