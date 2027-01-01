@@ -5750,6 +5750,14 @@ int host_dir_key(Host *h, const ServiceViewEntry *e, const char *tok) {
                view);
     return host_send_window_request(h, "dir", fields);
   }
+  if (strcmp(tok, "v") == 0) {
+    /* Electron Bred Dir `v` = view: open directories, render Markdown
+     * read-only and open other files editable through the same dir open
+     * path as Enter (no editable flag, unlike `e` markdown source). */
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"open\",\"replace\":true,\"view\":\"%s\"", view);
+    return host_send_window_request(h, "dir", fields);
+  }
   if (strcmp(tok, "o") == 0) {
     const ServiceView *sv = h->svc ? service_client_view(h->svc) : NULL;
     int has_next = sv != NULL && sv->n_panes > 1;
@@ -5790,10 +5798,10 @@ int host_dir_key(Host *h, const ServiceViewEntry *e, const char *tok) {
     (void)host_service_bury_action(h, "key");
     return 1;
   }
-  /* Unsupported Electron Dir commands (shell/browser/equal/show-in-folder/
-   * view), removed legacy keys and unbound keys never go to the read-only
-   * service view: show Trich's shrug like any missing command. C-g/Escape
-   * cancel without a command, matching js/Em.mjs. */
+  /* Unsupported Electron Dir commands (shell/browser/equal/show-in-folder),
+   * removed legacy keys and unbound keys never go to the read-only service
+   * view: show Trich's shrug like any missing command. C-g/Escape cancel
+   * without a command, matching js/Em.mjs. */
   if (strcmp(tok, "C-g") != 0 && strcmp(tok, "Escape") != 0 &&
       strcmp(tok, "Esc") != 0)
     host_key_empty(h, tok, "key");
@@ -18951,6 +18959,8 @@ static const HostCommand host_commands[] = {
     host_cmd_dir_key, "u", HOST_SURF_DIR },
   { "dir up", "Go to parent directory in Dir", "^", HOST_CTX_SERVICE,
     host_cmd_dir_key, "^", HOST_SURF_DIR },
+  { "dir view", "View selected Dir entry (directory, Markdown or file)", "v",
+    HOST_CTX_SERVICE, host_cmd_dir_key, "v", HOST_SURF_DIR },
   { "docker", "Open Docker containers", "", HOST_CTX_SERVICE,
     host_cmd_docker, NULL, HOST_SURF_ALL },
   { "docker details", "Show Docker container details", "", HOST_CTX_SERVICE,

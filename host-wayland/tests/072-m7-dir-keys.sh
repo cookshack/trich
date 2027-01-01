@@ -136,6 +136,18 @@ key C-x C-j
 focus ses_main
 key C-x d
 key Escape
+open-dir .
+dir filter sub
+key v
+key ^
+dir filter parser.go
+key v
+open-dir .
+dir filter sub
+command run dir view
+key ^
+describe-key open
+describe-key key v
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
@@ -180,7 +192,7 @@ const lines = fs.readFileSync(file, 'utf8').split('\n')
 const steps = {}
 const blank = () => ({
   reqs: [], prompts: [], statuses: [], listings: [], responses: [],
-  pending: [], errors: []
+  pending: [], errors: [], descs: []
 })
 let pending = blank()
 for (const line of lines) {
@@ -191,6 +203,7 @@ for (const line of lines) {
   else if (line.startsWith('info service_listing ')) pending.listings.push(line)
   else if (line.startsWith('info service_response ')) pending.responses.push(line)
   else if (line.startsWith('info core pending=')) pending.pending.push(line)
+  else if (line.startsWith('info describe_key ')) pending.descs.push(line)
   else if (line.startsWith('info script_step ')) {
     const m = line.match(/index=(\d+)/)
     if (m) {
@@ -233,7 +246,7 @@ function markCount(n) {
 function req(n, re, desc) {
   one(step(n).reqs, re, desc || ('step ' + n + ' request'))
 }
-for (let n = 1; n <= 83; n++)
+for (let n = 1; n <= 96; n++)
   if (!/response_ok=1 /.test(step(n).line))
     fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
 
@@ -378,6 +391,21 @@ one(step(83).prompts, /host_prompt active=1 kind=open-dir .*event=open$/, 'C-x d
 none(step(83).reqs, /./, 'C-x d prompt no direct request')
 one(step(84).prompts, /host_prompt active=1 kind=open-dir .*event=cancel$/, 'C-x d prompt Escape cancel')
 none(step(84).reqs, /./, 'C-x d cancel no request')
+
+// Electron Dir v = view: same Enter-style dir open replace path (directories
+// navigate, Markdown renders read-only, other files open editable) without
+// the markdown source editable flag used by e; command registry `dir view`.
+req(87, new RegExp('op=dir .*"action":"open","replace":true,"view":"view-\\d+"$'), 'v open sub Dir')
+none(step(87).reqs, /"editable":true/, 'v Dir no editable flag')
+one([ step(87).line ], new RegExp('active_kind=listing active_title="Dir ' + fileAbs('sub') + '"'), 'v opens sub Dir listing')
+req(88, /op=dir .*"action":"up"/, '^ after v returns root')
+req(90, new RegExp('op=dir .*"action":"open","replace":true,"view":"view-\\d+"$'), 'v open parser.go')
+none(step(90).reqs, /"editable":true/, 'v parser no editable flag')
+one([ step(90).line ], new RegExp('active_kind=editable active_title="' + fileAbs('parser.go') + '"'), 'v opens parser.go editable')
+req(93, new RegExp('op=dir .*"action":"open","replace":true,"view":"view-\\d+"$'), 'command run dir view')
+none(step(93).reqs, /"editable":true/, 'command run dir view no editable flag')
+one([ step(93).line ], new RegExp('active_kind=listing active_title="Dir ' + fileAbs('sub') + '"'), 'dir view opens sub Dir')
+one(step(96).descs, /^info describe_key key="v" command="dir view" desc="View selected Dir entry \(directory, Markdown or file\)" context="service" mode=dir found=1$/, 'describe-key Dir v dir view')
 
 // Token must not appear in logs/output/workspace.
 const tok = process.env.M7T5_TOKEN_VALUE

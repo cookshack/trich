@@ -445,8 +445,13 @@ if (/https:\/\/example\.invalid|\.\.\/\.\.\/escape\.md|missing\.md/.test(text.re
 console.log('  markdown link error safety assertions PASS')
 NODE
 
-# ---------- D1b. Dir e opens editable source, Dir Enter renders markdown ----------
+# ---------- D1b. Dir e opens editable source, Dir Enter/v renders markdown ----------
 cat >"$M_TOP/script-dire.txt" <<SCRIPT
+open-dir .
+dir sort name-asc
+dir select 7
+key v
+markdown status
 open-dir .
 dir sort name-asc
 dir select 7
@@ -464,11 +469,13 @@ const Fs = require('fs')
 const lines = Fs.readFileSync(process.argv[2], 'utf8').split('\n')
 function fail(m) { console.error('test: markdown dir-e ' + m); process.exit(1) }
 function one(re, desc) { if (!lines.some(l => re.test(l))) fail(desc + ' missing ' + re) }
+one(/^info script_step .* command=key v .* active_kind=markdown active_title="Rich: sample\.md"/, 'Dir v rendered markdown')
 one(/^info script_step .* command=key e .* active_kind=editable active_title="[^"]*docs\/sample\.md"/, 'Dir e editable')
 one(/^info script_step .* command=key C-x C-j .* active_kind=listing active_title="Dir [^"]*docs"/, 'parent Dir from editable markdown')
 one(/^info script_step .* command=key Enter .* active_kind=markdown active_title="Rich: sample\.md"/, 'Dir Enter rendered markdown')
-one(/^info host_markdown_status active=1 view=view-\d+ status=ok .* path="[^"]*docs\/sample\.md"/, 'Dir Enter markdown status')
-console.log('  markdown Dir e/Enter assertions PASS')
+if (lines.filter(l => /^info host_markdown_status active=1 view=view-\d+ status=ok .* path="[^"]*docs\/sample\.md"/.test(l)).length < 2)
+  fail('Dir v/Enter markdown status missing')
+console.log('  markdown Dir e/Enter/v assertions PASS')
 NODE
 
 # ---------- D2. commands/A-x/profile/describe-key and pointer link click ----------

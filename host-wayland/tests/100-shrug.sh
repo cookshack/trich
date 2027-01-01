@@ -55,7 +55,7 @@ key v
 command run save
 open-dir .
 focus view-0
-key v
+key x
 key n
 key s
 key x
@@ -195,13 +195,13 @@ noShrug(4, 'editable key v')
 one([step(3).line], /active_title="edit\.txt"/, 'editable edit.txt active')
 one(step(5).reqs, /op=save /, 'save after editable v typing')
 
-// Dir v shrugs without a service request/seq bump; status shows shrug.
-one(step(8).keyEmpty, /^info host_key_empty seq="v" source=key context=service surface=dir mode=dir reason=no_command$/, 'Dir v key_empty')
-one(step(8).shrugs, /^info host_shrug source=key seq="v" context=service surface=dir mode=dir status=/, 'Dir v host_shrug')
-hasShrugStatus(8, 'Dir v')
-none(step(8).reqs, /./, 'Dir v no request')
-none(step(8).events, /./, 'Dir v no service event')
-if (seqOf(8) !== seqOf(7)) fail('Dir v changed service seq')
+// Dir x shrugs without a service request/seq bump; status shows shrug.
+one(step(8).keyEmpty, /^info host_key_empty seq="x" source=key context=service surface=dir mode=dir reason=no_command$/, 'Dir x key_empty')
+one(step(8).shrugs, /^info host_shrug source=key seq="x" context=service surface=dir mode=dir status=/, 'Dir x host_shrug')
+hasShrugStatus(8, 'Dir x')
+none(step(8).reqs, /./, 'Dir x no request')
+none(step(8).events, /./, 'Dir x no service event')
+if (seqOf(8) !== seqOf(7)) fail('Dir x changed service seq')
 
 // Bound Dir n moves and does NOT shrug/status.
 one(step(9).reqs, /op=dir .*"action":"move","delta":1/, 'Dir n move request')
@@ -464,7 +464,7 @@ if cmp -s "$SH_DIR/core-bound.ppm" "$SH_DIR/core-shrug.ppm"; then
   exit 1
 fi
 if cmp -s "$SH_STEPS/step-07.ppm" "$SH_STEPS/step-08.ppm"; then
-  echo "test: shrug Dir v did not change rendered status frame (7 -> 8)" >&2
+  echo "test: shrug Dir x did not change rendered status frame (7 -> 8)" >&2
   exit 1
 fi
 if grep -Fq "$SH_TOKEN_VALUE" "$SH_DIR"/*.out "$SH_DIR"/*.err \
