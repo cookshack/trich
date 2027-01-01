@@ -93,6 +93,81 @@ func buildCodeScrollView(t *testing.T, svc *contextService, rec *serviceViewRec,
 	return p.ScrollY, codeScrollMax(svc, rec, p)
 }
 
+func TestCodeToggleDetailsKeepsScrolledUpPosition(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	svc, ioc, rec, p := newCodeScrollFollowTestService(t, work)
+	emitCodeScrollText(svc, strings.Repeat("assistant line\n", 30))
+	svc.applyOpenCodeEventQuiet(OpenCodeEvent{
+		Type: "session.tool.input.started",
+		Data: map[string]any{"sessionID": "ses_scroll", "assistantMessageID": "msg_1", "id": "call_1", "name": "bash"},
+	})
+	svc.applyOpenCodeEventQuiet(OpenCodeEvent{
+		Type: "session.tool.called",
+		Data: map[string]any{"sessionID": "ses_scroll", "assistantMessageID": "msg_1", "id": "call_1", "name": "bash", "input": map[string]any{"command": "echo hi"}},
+	})
+	svc.applyOpenCodeEventQuiet(OpenCodeEvent{
+		Type: "session.tool.success",
+		Data: map[string]any{"sessionID": "ses_scroll", "assistantMessageID": "msg_1", "id": "call_1", "name": "bash", "content": []any{map[string]any{"type": "text", "text": strings.Repeat("output line\n", 20)}}},
+	})
+	scroll, maxScroll := buildCodeScrollView(t, svc, rec, p)
+	if maxScroll <= 3 || scroll != maxScroll || !p.codeFollowBottom {
+		t.Fatalf("initial bottom state scroll=%d max=%d follow=%v", scroll, maxScroll, p.codeFollowBottom)
+	}
+	rows, _ := rec.External.allRowsLines()
+	var toolID string
+	for _, row := range rows {
+		if row.Kind == "tool" {
+			toolID = row.ID
+			break
+		}
+	}
+	if toolID == "" {
+		t.Fatal("missing tool row")
+	}
+	toggle := func(id string) {
+		svc.handleLine(fmt.Sprintf(`{"v":1,"id":%q,"op":"code-row","action":"toggle-details","session":"ses_scroll","row_id":%q}`, id, toolID))
+		if r := ioc.lastResponse(t); r["ok"] != true {
+			t.Fatalf("%s toggle failed: %v", id, r)
+		}
+	}
+	// Closing details at the bottom shrinks the transcript; scroll clamps to
+	// the new end, but the pane must unpin instead of following again.
+	before := p.ScrollY
+	toggle("close1")
+	closedMax := codeScrollMax(svc, rec, p)
+	if closedMax >= before {
+		t.Fatalf("close did not shrink transcript: closedMax=%d before=%d", closedMax, before)
+	}
+	if p.ScrollY != closedMax || p.codeFollowBottom {
+		t.Fatalf("close moved/unpinned wrong: scroll=%d want=%d follow=%v", p.ScrollY, closedMax, p.codeFollowBottom)
+	}
+	// Reopening adds rows below the header; keep the viewport where it is so
+	// the toggled row does not jump to the new transcript end.
+	clamped := p.ScrollY
+	toggle("open2")
+	if p.ScrollY != clamped || p.codeFollowBottom {
+		t.Fatalf("reopen jumped to end: scroll=%d want=%d follow=%v", p.ScrollY, clamped, p.codeFollowBottom)
+	}
+	toggle("close3")
+	if p.ScrollY != clamped || p.codeFollowBottom {
+		t.Fatalf("second close moved pane: scroll=%d want=%d follow=%v", p.ScrollY, clamped, p.codeFollowBottom)
+	}
+	// Scrolled up: toggling must also leave the offset alone.
+	svc.handleLine(fmt.Sprintf(`{"v":1,"id":"up","op":"view-scroll","pane":%q,"y":2}`, p.ID))
+	if r := ioc.lastResponse(t); r["ok"] != true {
+		t.Fatalf("scroll up failed: %v", r)
+	}
+	toggle("open4")
+	if p.ScrollY != 2 || p.codeFollowBottom {
+		t.Fatalf("scrolled-up open moved pane: scroll=%d follow=%v", p.ScrollY, p.codeFollowBottom)
+	}
+	toggle("close5")
+	if p.ScrollY != 2 || p.codeFollowBottom {
+		t.Fatalf("scrolled-up close moved pane: scroll=%d follow=%v", p.ScrollY, p.codeFollowBottom)
+	}
+}
+
 func emitCodeScrollText(svc *contextService, text string) {
 	svc.applyOpenCodeEventQuiet(OpenCodeEvent{
 		Type: "session.text.delta",

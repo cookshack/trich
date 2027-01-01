@@ -3443,6 +3443,15 @@ func (s *contextService) handleCodeRowOp(req *JsonVal, id any, audit *auditMeta)
 		s.syncContentRevisions()
 		rowsNow, _ := buildExternalRows(ext)
 		ext.reconcileRowSelection(rowsNow)
+		// Expanding/collapsing details does not follow live output: keep every
+		// pane showing this view at its current offset so the toggled row stays
+		// put instead of jumping to the new transcript end.
+		for _, pp := range s.vm.allPanes() {
+			if pp != nil && pp.View == rec.ID {
+				pp.codeFollowInit = true
+				pp.codeFollowBottom = false
+			}
+		}
 		newRow, ok := findRowByID(rowsNow, row.ID)
 		if !ok {
 			if len(rowsNow) > 0 {

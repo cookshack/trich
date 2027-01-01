@@ -2049,7 +2049,13 @@ also stay pinned at the bottom while already there: live output growth and pane
 width/rewrap changes keep a pinned pane at the new transcript end, scrolling up
 unpins and preserves the reading position as more rows arrive, reaching the end
 re-pins, and submitting a prompt/steer jumps every pane showing that Code view
-to the end and keeps following the reply. A newly shown Code view starts pinned
+to the end and keeps following the reply. Toggling a tool/instructions/compaction
+disclosure via `code-row action:"toggle-details"` expands or collapses rows
+without following the transcript end: panes showing that view keep their
+current scroll offset (clamped if collapsing shortens the transcript) and
+unpin follow-bottom until the reader scrolls back to the end or sends a
+prompt/steer, so the toggled row stays put instead of jumping to the new end.
+A newly shown Code view starts pinned
 at the end; split panes duplicate the Code view with the transcript rows intact
 and pinned at the end, while an unpinned source pane keeps its reading position
 independent of the new pane. Restored panes preserve their saved scroll while

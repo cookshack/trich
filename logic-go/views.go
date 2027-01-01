@@ -3606,12 +3606,12 @@ func (vm *viewManager) syncCodeFollowBottom(core *SliceCore, viewports map[strin
 				p.ScrollY = maxScroll
 				changed = true
 			}
-		} else if !outputIsCompile(rec) && p.ScrollY >= maxScroll {
-			if p.ScrollY > maxScroll {
-				p.ScrollY = maxScroll
-				changed = true
-			}
-			p.codeFollowBottom = true
+		} else if !outputIsCompile(rec) && p.ScrollY > maxScroll {
+			// Clamp a scrolled-up pane to the new end after content shrinks,
+			// but do not silently re-pin follow-bottom: only an explicit
+			// scroll to the end (or prompt pin) re-enables following.
+			p.ScrollY = maxScroll
+			changed = true
 		}
 	}
 	return changed
