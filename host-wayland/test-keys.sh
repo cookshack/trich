@@ -28,7 +28,7 @@ SCRIPT_DIR=$(pwd)
 ROOT=$(cd .. && pwd)
 BIN="$SCRIPT_DIR/tests/host-shim.sh"
 GO_WRAPPER="$SCRIPT_DIR/tests/go-shim.sh"
-AGENT_CLI="$SCRIPT_DIR/tests/agent-shim.mjs"
+AGENT_CLI="$SCRIPT_DIR/tests/agent-shim.sh"
 
 if [ ! -x "$BIN" ]; then
   make
@@ -2303,7 +2303,7 @@ cat >"$DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" --role command \
+"$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" --role command \
   --session ses_keys_quit <"$DIR/quit.jsonl" >"$DIR/quit.out" 2>"$DIR/quit.err"
 set +e
 wait "$SVC_PID"

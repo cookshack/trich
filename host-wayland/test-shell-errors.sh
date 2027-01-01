@@ -13,7 +13,7 @@ SCRIPT_DIR=$(pwd)
 ROOT=$(cd .. && pwd)
 BIN="$SCRIPT_DIR/tests/host-shim.sh"
 GO_WRAPPER="$SCRIPT_DIR/tests/go-shim.sh"
-AGENT_CLI="$SCRIPT_DIR/tests/agent-shim.mjs"
+AGENT_CLI="$SCRIPT_DIR/tests/agent-shim.sh"
 
 if [ ! -x "$BIN" ]; then
   make
@@ -336,7 +336,7 @@ NODE
 cat >"$TMP/restore.jsonl" <<'EOF'
 {"op":"raw","request":{"op":"restore-save"}}
 EOF
-node "$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" --role command \
+"$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" --role command \
   --session ses_err_restore <"$TMP/restore.jsonl" \
   >"$TMP/restore.out" 2>"$TMP/restore.err"
 grep -q '"ok":true' "$TMP/restore.out" || {
@@ -359,7 +359,7 @@ cat >"$TMP/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" --role command \
+"$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" --role command \
   --session ses_err_quit <"$TMP/quit.jsonl" \
   >"$TMP/quit.out" 2>"$TMP/quit.err"
 set +e
@@ -478,7 +478,7 @@ cat >"$TMP/quit2.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$SOCK2" --token-file "$TOKEN2" --role command \
+"$AGENT_CLI" --socket "$SOCK2" --token-file "$TOKEN2" --role command \
   --session ses_err_quit2 <"$TMP/quit2.jsonl" \
   >"$TMP/quit2.out" 2>"$TMP/quit2.err"
 set +e

@@ -13,7 +13,7 @@ SCRIPT_DIR=$(pwd)
 ROOT=$(cd .. && pwd)
 BIN="$SCRIPT_DIR/tests/host-shim.sh"
 GO_WRAPPER="$SCRIPT_DIR/tests/go-shim.sh"
-AGENT_CLI="$SCRIPT_DIR/tests/agent-shim.mjs"
+AGENT_CLI="$SCRIPT_DIR/tests/agent-shim.sh"
 
 if [ ! -x "$BIN" ]; then
   make
@@ -180,7 +180,7 @@ query_view() {
   name=$1
   printf '{"op":"hello"}\n{"op":"raw","request":{"op":"view"}}\n' \
     >"$TMP/query-$name.jsonl"
-  node "$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" --role command \
+  "$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" --role command \
     --session "clipq-$name" <"$TMP/query-$name.jsonl" >"$TMP/query-$name.out"
 }
 
@@ -653,7 +653,7 @@ fi
 
 # cleanup service via command-role quit
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$TMP/quit.jsonl"
-node "$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" --role command \
+"$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" --role command \
   --session clip-quit <"$TMP/quit.jsonl" >"$TMP/quit.out" 2>"$TMP/quit.err"
 wait "$SVC_PID" 2>/dev/null || true
 SVC_PID=""

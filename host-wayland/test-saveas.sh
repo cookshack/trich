@@ -14,7 +14,7 @@ SCRIPT_DIR=$(pwd)
 ROOT=$(cd .. && pwd)
 BIN="$SCRIPT_DIR/tests/host-shim.sh"
 GO_WRAPPER="$SCRIPT_DIR/tests/go-shim.sh"
-AGENT_CLI="$SCRIPT_DIR/tests/agent-shim.mjs"
+AGENT_CLI="$SCRIPT_DIR/tests/agent-shim.sh"
 FIXTURE="$ROOT/logic-go/fixtures/opencode-session.events.jsonl"
 
 if [ ! -x "$BIN" ]; then
@@ -135,7 +135,7 @@ start_service() {
 stop_service() {
   pid=$1
   runtime=$2
-  node "$AGENT_CLI" --socket "$runtime/context.sock" \
+  "$AGENT_CLI" --socket "$runtime/context.sock" \
     --token-file "$runtime/token" --role command \
     --session ses_saveas_quit <<'EOF' >"$TMP/quit.out" 2>"$TMP/quit.err"
 {"op":"hello"}

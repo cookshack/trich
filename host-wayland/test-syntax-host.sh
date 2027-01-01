@@ -15,7 +15,7 @@ SCRIPT_DIR=$(pwd)
 ROOT=${ROOT:-$(cd .. && pwd)}
 BIN=${BIN:-$SCRIPT_DIR/tests/host-shim.sh}
 GO_WRAPPER=${GO_WRAPPER:-$SCRIPT_DIR/tests/go-shim.sh}
-AGENT_CLI=${AGENT_CLI:-$SCRIPT_DIR/tests/agent-shim.mjs}
+AGENT_CLI=${AGENT_CLI:-$SCRIPT_DIR/tests/agent-shim.sh}
 
 if [ ! -x "$BIN" ]; then
   make
@@ -1665,7 +1665,7 @@ if grep -Fq "$SVC_TOKEN_VALUE" "$TMP"/*.out "$TMP"/*.err "$TMP/svc."* \
 fi
 
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$TMP/quit.jsonl"
-node "$AGENT_CLI" --socket "$TMP/svc-runtime/context.sock" \
+"$AGENT_CLI" --socket "$TMP/svc-runtime/context.sock" \
   --token-file "$TMP/svc-runtime/token" --role command \
   --session ses_m7t18_quit <"$TMP/quit.jsonl" \
   >"$TMP/quit.out" 2>"$TMP/quit.err"
