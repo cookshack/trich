@@ -3448,9 +3448,19 @@ func (s *contextService) finishChildLane(adapterID string, part *externalPart, s
 	ext := child.External
 	if status == "done" {
 		// A background call's completion is only its launch; its own idle ends it.
+		// Async subagent launches report it via input.background or a running/pending
+		// tool metadata status (the tool returns the session id immediately).
 		background := false
 		if in, ok := part.Input.(map[string]any); ok {
 			background = GetBool(in, "background")
+		}
+		if !background {
+			if meta, ok := part.Metadata.(map[string]any); ok {
+				switch GetStr(meta, "status") {
+				case "running", "pending":
+					background = true
+				}
+			}
 		}
 		if !background && ext.Status == "running" {
 			ext.Status = "done"

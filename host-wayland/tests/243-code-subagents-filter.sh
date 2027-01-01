@@ -25,6 +25,7 @@ cat >"$F_FIXTURE" <<'FIX'
 {"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_r","name":"subagent","input":{"description":"running task","agent":"explore","prompt":"Run tests"},"metadata":{"sessionID":"ses_call_r"}},"created":1700000000000}
 {"type":"session.created","data":{"sessionID":"ses_call_r","parentID":"ses_main","title":"running task","agent":"explore"}}
 {"type":"session.execution.started","data":{"sessionID":"ses_call_r"}}
+{"type":"session.tool.success","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_r","name":"subagent","content":[{"type":"text","text":"The subagent is working in the background."}],"metadata":{"sessionID":"ses_call_r","truncated":false}},"created":1700000000001}
 {"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_d","name":"subagent","input":{"description":"done task","agent":"explore","prompt":"Done work"},"metadata":{"sessionID":"ses_call_d"}},"created":1700000000000}
 {"type":"session.created","data":{"sessionID":"ses_call_d","parentID":"ses_main","title":"done task","agent":"explore"}}
 {"type":"session.execution.succeeded","data":{"sessionID":"ses_call_d"}}

@@ -1981,7 +1981,12 @@ static const char *assist_session_title(const ServiceView *v,
   return fallback ? fallback : "New session";
 }
 
-static const char *assist_lane_mark(const char *status) {
+static const char *assist_lane_mark(const ServiceSession *ss,
+                                    const char *status) {
+  if (ss && (ss->running || ss->prompt_active ||
+             (status && (strcmp(status, "running") == 0 ||
+                         strcmp(status, "busy") == 0))))
+    return "\xE2\x97\x8C"; /* ◌ */
   if (status && (strcmp(status, "done") == 0 ||
                  strcmp(status, "completed") == 0))
     return "\xE2\x9C\x94"; /* ✔ */
@@ -2019,7 +2024,7 @@ static void assist_code_lane_row(AssistSec *sec, const ServiceView *v,
   if (!as_main && sec && sec->n > 0)
     snprintf(sec->rows[sec->n - 1].trailing_mark,
              sizeof(sec->rows[sec->n - 1].trailing_mark), "%s",
-             assist_lane_mark(status));
+             assist_lane_mark(ss, status));
   if (current && sec && sec->n > 0) {
     const char *sp = strchr(row, ' ');
 
@@ -2048,9 +2053,12 @@ static const ServiceSession *assist_root_session(const ServiceView *v,
  * In the service model a subagent lane has status "running" and keeps
  * prompt_active while its turn is live. */
 static int assist_code_lane_active(const ServiceSession *ss) {
-  if (!ss || !ss->status || strcmp(ss->status, "running") != 0)
+  if (!ss)
     return 0;
-  return ss->prompt_active ? 1 : 0;
+  if (ss->running || ss->prompt_active)
+    return 1;
+  return ss->status && (strcmp(ss->status, "running") == 0 ||
+                        strcmp(ss->status, "busy") == 0) ? 1 : 0;
 }
 
 static int assist_code_filter_key_for(const ServiceViewEntry *e,

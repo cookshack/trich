@@ -116,3 +116,69 @@ func TestSubagentTaskLinePromptAndStateMarks(t *testing.T) {
 		t.Fatalf("task prompt duplicated in child lane: user rows=%d want 1", userRows)
 	}
 }
+
+func TestSubagentBackgroundLaunchKeepsRunningLaneMark(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "fixture.events.jsonl")
+	seed := `{"type":"server.connected","data":{}}
+{"type":"session.created","data":{"sessionID":"ses_main","title":"Main","agent":"build"}}
+{"type":"session.execution.started","data":{"sessionID":"ses_main"}}
+{"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_sub","name":"subagent","input":{"description":"background work","agent":"explore","prompt":"Work in background"},"metadata":{"sessionID":"ses_sub"}},"created":1700000000000}
+{"type":"session.created","data":{"sessionID":"ses_sub","parentID":"ses_main","title":"background work","agent":"explore"}}
+{"type":"session.execution.started","data":{"sessionID":"ses_sub"}}
+{"type":"session.tool.success","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_sub","name":"subagent","content":[{"type":"text","text":"The subagent is working in the background."}],"metadata":{"sessionID":"ses_sub","status":"running","truncated":false}},"created":1700000000001}
+`
+	if err := os.WriteFile(path, []byte(seed), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ioc := &revealCaptureIO{}
+	svc := newContextService(sliceNew(work), ioc, "ctx-subagent-background", "edit", 8)
+	if err := svc.configureAdapter(OpenCodeAdapterOptions{FixturePath: path, workRoot: work}); err != nil {
+		t.Fatalf("configureAdapter failed: %v", err)
+	}
+	svc.handleLine(`{"v":1,"id":"hello","op":"hello","protocol":"trich-context","protocol_version":1,"role":"edit"}`)
+	adapterID := svc.primaryAdapterID()
+	mainRec := svc.vm.findExternal(adapterID, "ses_main")
+	subRec := svc.vm.findExternal(adapterID, "ses_sub")
+	if mainRec == nil || mainRec.External == nil || subRec == nil || subRec.External == nil {
+		t.Fatal("missing main/sub external views")
+	}
+	if subRec.External.Status != "running" || !subRec.External.Prompt.Active ||
+		subRec.External.LastTurn != "" {
+		t.Fatalf("background launch marked child inactive: status=%q prompt_active=%v last_turn=%q",
+			subRec.External.Status, subRec.External.Prompt.Active, subRec.External.LastTurn)
+	}
+	_, mainLines := mainRec.External.allRowsLines()
+	foundRunning := false
+	for _, l := range mainLines {
+		if strings.Contains(l, "Task: background work (explore agent)") {
+			foundRunning = strings.Contains(l, "◌")
+			if strings.Contains(l, "✔") {
+				t.Fatalf("background launch Task line shows done tick early: %q", l)
+			}
+		}
+	}
+	if !foundRunning {
+		t.Fatalf("missing running Task line in %#v", mainLines)
+	}
+	if !svc.applyOpenCodeEventQuiet(OpenCodeEvent{Type: "session.execution.succeeded", Data: map[string]any{"sessionID": "ses_sub"}}) {
+		t.Fatal("child succeeded event did not change state")
+	}
+	if subRec.External.Status != "done" || subRec.External.Prompt.Active ||
+		subRec.External.LastTurn != "ok" {
+		t.Fatalf("child succeeded state mismatch: status=%q prompt_active=%v last_turn=%q",
+			subRec.External.Status, subRec.External.Prompt.Active, subRec.External.LastTurn)
+	}
+	_, mainLines = mainRec.External.allRowsLines()
+	foundDone := false
+	for _, l := range mainLines {
+		if strings.Contains(l, "Task: background work (explore agent)") {
+			foundDone = strings.Contains(l, "✔")
+		}
+	}
+	if !foundDone {
+		t.Fatalf("missing done Task line after child succeeded in %#v", mainLines)
+	}
+}
