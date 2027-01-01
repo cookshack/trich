@@ -21,7 +21,15 @@ func writeLegacyDB(t *testing.T, path string, fn func(*sqliteStore)) {
 	if err := db.legacyExec("PRAGMA journal_mode=DELETE"); err != nil {
 		t.Fatalf("journal mode: %v", err)
 	}
+	// Seed DDL/rows in one transaction so fixture setup pays one SQLite commit
+	// instead of one per statement.
+	if err := db.execSQL("BEGIN"); err != nil {
+		t.Fatalf("begin legacy seed: %v", err)
+	}
 	fn(db)
+	if err := db.execSQL("COMMIT"); err != nil {
+		t.Fatalf("commit legacy seed: %v", err)
+	}
 	if err := os.Chmod(path, 0o600); err != nil {
 		t.Fatalf("chmod legacy db: %v", err)
 	}
@@ -88,6 +96,7 @@ func seedLegacyGlobalDB(t *testing.T, root string) string {
 }
 
 func TestMigrateProfileStoreLossless(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	dir := filepath.Join(base, "Main")
 	dbPath := seedLegacyProfileDB(t, dir, "Main")
@@ -194,6 +203,7 @@ func TestMigrateProfileStoreLossless(t *testing.T) {
 }
 
 func TestMigrateGlobalStoreLossless(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	root := filepath.Join(base, "trich")
 	dbPath := seedLegacyGlobalDB(t, root)
@@ -241,6 +251,7 @@ func TestMigrateGlobalStoreLossless(t *testing.T) {
 }
 
 func TestMigrateProfileRefusals(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 
 	t.Run("corrupt", func(t *testing.T) {
@@ -446,6 +457,7 @@ func TestMigrateProfileRefusals(t *testing.T) {
 }
 
 func TestMigrateWindowValidation(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	seed := func(t *testing.T, dir, bounds string) {
 		t.Helper()
@@ -481,6 +493,7 @@ func TestMigrateWindowValidation(t *testing.T) {
 }
 
 func TestMigrateAllStoresAndLines(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	root := filepath.Join(base, "profile")
 	mainDB := seedLegacyProfileDB(t, filepath.Join(root, "Main"), "Main")
@@ -535,6 +548,7 @@ func TestMigrateAllStoresAndLines(t *testing.T) {
 }
 
 func TestMigrateProfileCoreExtraAndTableSql(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	dir := filepath.Join(base, "Main")
 	if err := os.MkdirAll(dir, 0o700); err != nil {

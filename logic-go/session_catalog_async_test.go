@@ -37,6 +37,7 @@ func waitForCatalogPersist(t *testing.T, svc *contextService, desc string, cond 
 }
 
 func TestSessionCatalogBurstCoalescesWrites(t *testing.T) {
+	t.Parallel()
 	svc := newCatalogTestService(t)
 	t.Cleanup(func() { svc.closeSessionCatalogWriter() })
 	path := svc.sessionCatalogPath()
@@ -98,6 +99,7 @@ func TestSessionCatalogBurstCoalescesWrites(t *testing.T) {
 }
 
 func TestSessionCatalogBurstExplicitFlushCoalescesOneWrite(t *testing.T) {
+	t.Parallel()
 	svc := newCatalogTestService(t)
 	t.Cleanup(func() { svc.closeSessionCatalogWriter() })
 	path := svc.sessionCatalogPath()
@@ -125,6 +127,7 @@ func TestSessionCatalogBurstExplicitFlushCoalescesOneWrite(t *testing.T) {
 }
 
 func TestSessionCatalogAsyncFailureRetainsDirtyAndRetries(t *testing.T) {
+	t.Parallel()
 	svc := newCatalogTestService(t)
 	t.Cleanup(func() { svc.closeSessionCatalogWriter() })
 	path := svc.sessionCatalogPath()
@@ -167,6 +170,7 @@ func TestSessionCatalogAsyncFailureRetainsDirtyAndRetries(t *testing.T) {
 }
 
 func TestSessionCatalogShutdownFlushesPendingBurst(t *testing.T) {
+	t.Parallel()
 	svc := newCatalogTestService(t)
 	svc.stopCh = make(chan struct{})
 	path := svc.sessionCatalogPath()
@@ -207,6 +211,7 @@ func TestSessionCatalogShutdownFlushesPendingBurst(t *testing.T) {
 }
 
 func TestSessionCatalogAsyncPathChangeWritesEachCatalog(t *testing.T) {
+	t.Parallel()
 	svc := newCatalogTestService(t)
 	t.Cleanup(func() { svc.closeSessionCatalogWriter() })
 	pathA := svc.sessionCatalogPath()
@@ -232,6 +237,7 @@ func TestSessionCatalogAsyncPathChangeWritesEachCatalog(t *testing.T) {
 }
 
 func TestSessionCatalogAsyncConcurrentBurstMutationAndWriter(t *testing.T) {
+	t.Parallel()
 	svc := newCatalogTestService(t)
 	t.Cleanup(func() { svc.closeSessionCatalogWriter() })
 
@@ -243,9 +249,13 @@ func TestSessionCatalogAsyncConcurrentBurstMutationAndWriter(t *testing.T) {
 		if round%2 == 0 {
 			svc.catalogRemove(fmt.Sprintf("ses_race_%02d", round%20))
 		}
-		// Let the debounce fire and the background writer commit while the
-		// service loop continues mutating.
-		time.Sleep(35 * time.Millisecond)
+		// Let the debounce fire and the background writer start committing
+		// while the next round continues mutating; wait for a real write
+		// attempt instead of a fixed sleep so load cannot skip a round.
+		baseWrites, _, _, _, _ := catalogPersistStatusForTest(svc)
+		waitForCatalogPersist(t, svc, "round write start", func(writes, pending, dirtyCatalog, dirtyScan int, dirtyReset bool) bool {
+			return writes > baseWrites
+		})
 	}
 	mustFlushCatalogForTest(t, svc)
 
@@ -268,6 +278,7 @@ func TestSessionCatalogAsyncConcurrentBurstMutationAndWriter(t *testing.T) {
 }
 
 func TestRestoreSaveFlushesCatalogBeforeResponse(t *testing.T) {
+	t.Parallel()
 	runtimeDir := t.TempDir()
 	restorePath := filepath.Join(runtimeDir, "restore.json")
 	svc, ioc := newRestoreAuditService(t, runtimeDir, "command", "ctx-restore-catalog", restorePath, nil)

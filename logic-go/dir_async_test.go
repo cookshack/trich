@@ -47,6 +47,7 @@ func asyncTestRequest(t *testing.T, svc *contextService, ioc *revealCaptureIO, i
 }
 
 func TestDirAsyncBudgetWorkerCancelAndLimits(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	asyncTestDir(t, work, 600)
 	svc := newContextService(sliceNew(work), &revealCaptureIO{}, "ctx-dir-budget", "edit", 8)
@@ -94,6 +95,7 @@ func TestDirAsyncBudgetWorkerCancelAndLimits(t *testing.T) {
 }
 
 func TestDirAsyncQueueBoundOrderTypingStatusAndCleanup(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	asyncTestDir(t, work, 600)
 	if err := os.WriteFile(filepath.Join(work, "edit.txt"), []byte("base\n"), 0666); err != nil {
@@ -410,6 +412,7 @@ func TestDirAsyncLargeHomeOpenRefreshResponsiveAndConfined(t *testing.T) {
 }
 
 func TestDirWatchRefreshAsyncBackoffAndStatus(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	asyncTestDir(t, work, 600)
 	ioc := &revealCaptureIO{}
@@ -502,6 +505,7 @@ func TestDirWatchRefreshAsyncBackoffAndStatus(t *testing.T) {
 }
 
 func TestDirAsyncCloseBufferNonDirBypassesPendingDirQueue(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	asyncTestDir(t, work, 600)
 	if err := os.WriteFile(filepath.Join(work, "edit.txt"), []byte("base\n"), 0666); err != nil {

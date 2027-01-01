@@ -25,6 +25,7 @@ func dynamicOpenEvent(t *testing.T, core *SliceCore, path string) {
 }
 
 func TestCoreDynamicBufferStorageAndScenarioState(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	const coreCount = 128
 	for i := 0; i < coreCount; i++ {
@@ -118,6 +119,7 @@ func TestCoreDynamicBufferStorageAndScenarioState(t *testing.T) {
 }
 
 func TestServiceOpen128BuffersAndLifecycle(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	const totalFiles = 128
 	for i := 0; i < totalFiles; i++ {
@@ -303,6 +305,7 @@ func TestServiceOpen128BuffersAndLifecycle(t *testing.T) {
 }
 
 func TestSaveAllDynamicBuffersFailureAndTruncation(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	const dirtyCount = 40
 	for i := 0; i < dirtyCount; i++ {
@@ -412,6 +415,7 @@ func TestSaveAllDynamicBuffersFailureAndTruncation(t *testing.T) {
 }
 
 func TestRestoreDynamicLargeRoundtripAndBufferBound(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	const count = 64
 	for i := 0; i < count; i++ {

@@ -66,6 +66,7 @@ func assertRestoreNoSecret(t *testing.T, payload []byte, secrets []string, label
 }
 
 func TestRestoreEditableSaveAsRevertRoundtripAndUndoConstraints(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	restorePath := filepath.Join(t.TempDir(), "restore.json")
 	oldPath := filepath.Join(work, "a.txt")
@@ -247,6 +248,7 @@ func TestRestoreKillRingClipboardNotPersistedOrLeaked(t *testing.T) {
 }
 
 func TestRestoreProfileConfigNotPersisted(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	rootDir := filepath.Join(base, "profile-root")
 	if err := os.MkdirAll(rootDir, 0755); err != nil {
@@ -309,6 +311,7 @@ func TestRestoreProfileConfigNotPersisted(t *testing.T) {
 }
 
 func TestRestoreProfileDirPathsWithinRoots(t *testing.T) {
+	t.Parallel()
 	t.Skip("superseded by per-buffer absolute cwd restore model")
 	base := t.TempDir()
 	outer := filepath.Join(base, "outer")
@@ -557,6 +560,7 @@ func TestRestoreShellCompileOutputRunningCompletedAndSecrets(t *testing.T) {
 }
 
 func TestRestoreContainerMountExtrasPrivacyAndValidation(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(work, "sub"), 0755); err != nil {
 		t.Fatal(err)
@@ -655,6 +659,7 @@ func TestRestoreContainerMountExtrasPrivacyAndValidation(t *testing.T) {
 }
 
 func TestRestoreRelativeDotDotBufferPathFromCwdModel(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	raw := `{
 		"schema":"trich-restore","version":1,"context_id":"ctx-restore-relbuf","seq":1,
@@ -686,6 +691,7 @@ func TestRestoreRelativeDotDotBufferPathFromCwdModel(t *testing.T) {
 }
 
 func TestRestoreOldSchemaCompatibilityAndTransactionalIsolation(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	if err := os.WriteFile(filepath.Join(work, "old.txt"), []byte("old-disk\n"), 0666); err != nil {
 		t.Fatal(err)
@@ -801,6 +807,7 @@ func TestRestoreOldSchemaCompatibilityAndTransactionalIsolation(t *testing.T) {
 }
 
 func TestRestoreSkippedBinaryRemovedFromRingAndLayout(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	restorePath := filepath.Join(t.TempDir(), "restore.json")
 	if err := os.WriteFile(filepath.Join(work, "a.txt"), []byte("alpha\n"), 0666); err != nil {
@@ -1015,6 +1022,7 @@ func validateSavedRestore(t *testing.T, data []byte, contextID, label string) re
 }
 
 func TestRestoreSalvageStaleAbsoluteListingPathInsideWorkspace(t *testing.T) {
+	t.Parallel()
 	t.Skip("superseded by per-buffer absolute cwd restore model")
 	work := t.TempDir()
 	workAbs, err := filepath.Abs(work)
@@ -1154,6 +1162,7 @@ func TestRestoreSalvageStaleAbsoluteListingPathInsideWorkspace(t *testing.T) {
 }
 
 func TestRestoreSalvageInvalidListingPathsSkippedWithoutEscape(t *testing.T) {
+	t.Parallel()
 	t.Skip("superseded by per-buffer absolute cwd restore model")
 	base := t.TempDir()
 	work := filepath.Join(base, "work")
@@ -1283,6 +1292,7 @@ func TestRestoreSalvageInvalidListingPathsSkippedWithoutEscape(t *testing.T) {
 }
 
 func TestRestoreSalvageFieldsLayoutDomainAndMultipleBadViews(t *testing.T) {
+	t.Parallel()
 	t.Skip("superseded by per-buffer absolute cwd restore model")
 	work := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(work, "sub"), 0755); err != nil {
@@ -1441,6 +1451,7 @@ func TestRestoreSalvageFieldsLayoutDomainAndMultipleBadViews(t *testing.T) {
 }
 
 func TestRestoreSalvageAllViewsBadCreatesValidFallback(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	if err := os.WriteFile(filepath.Join(work, "notes.txt"), []byte("disk\n"), 0666); err != nil {
 		t.Fatal(err)
@@ -1530,6 +1541,7 @@ func TestRestoreSalvageAllViewsBadCreatesValidFallback(t *testing.T) {
 }
 
 func TestRestoreLoadFatalOversizeAndNonRegularStayTransactional(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	if err := os.WriteFile(filepath.Join(work, "keep.txt"), []byte("keep\n"), 0666); err != nil {
 		t.Fatal(err)
@@ -1580,6 +1592,7 @@ func TestRestoreLoadFatalOversizeAndNonRegularStayTransactional(t *testing.T) {
 }
 
 func TestRestoreCodeThinkingPerBufferRoundtrip(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	restorePath := filepath.Join(t.TempDir(), "restore.json")
 	svc, ioc := newRestoreAuditService(t, work, "command", "ctx-restore-thinking", restorePath, nil)
@@ -1660,6 +1673,7 @@ func TestRestoreCodeThinkingPerBufferRoundtrip(t *testing.T) {
 }
 
 func TestRestoreListingPrefetchSharedPathsAndMissingEntries(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	for _, d := range []string{"alpha", "beta"} {
 		if err := os.MkdirAll(filepath.Join(work, d), 0755); err != nil {
@@ -1755,6 +1769,7 @@ func TestRestoreListingPrefetchSharedPathsAndMissingEntries(t *testing.T) {
 }
 
 func TestRestoreListingPrefetchProfileRootsRelativePaths(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	work := filepath.Join(base, "work")
 	sibling := filepath.Join(base, "sibling")

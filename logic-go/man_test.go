@@ -172,21 +172,12 @@ case "$last" in
     ;;
   capsline)
     if [ "$isw" = 1 ]; then printf '/fake/man1/capsline.1.gz\n'; exit 0; fi
-    printf 'LONG '
-    head -c 600 /dev/zero | tr '\0' x
-    printf '\n'
-    i=0
-    while [ "$i" -lt 5000 ]; do printf 'line %s\n' "$i"; i=$((i+1)); done
+    awk 'BEGIN { printf "LONG "; for (i = 0; i < 600; i++) printf "x"; printf "\n"; for (i = 0; i < 5000; i++) printf "line %d\n", i }'
     exit 0
     ;;
   capsbyte)
     if [ "$isw" = 1 ]; then printf '/fake/man1/capsbyte.1.gz\n'; exit 0; fi
-    i=0
-    while [ "$i" -lt 1200 ]; do
-      head -c 300 /dev/zero | tr '\0' x
-      printf '\n'
-      i=$((i+1))
-    done
+    awk 'BEGIN { s = ""; for (i = 0; i < 300; i++) s = s "x"; for (i = 0; i < 1200; i++) print s }'
     exit 0
     ;;
   failpage)

@@ -49,6 +49,7 @@ func mustFlushCatalogForTest(t *testing.T, svc *contextService) {
 }
 
 func TestSessionCatalogWriterReusesHandleAcrossSaves(t *testing.T) {
+	t.Parallel()
 	svc := newCatalogTestService(t)
 	path := svc.sessionCatalogPath()
 	svc.catalogPut(catalogTestEntry("ses_one", "One"))
@@ -95,6 +96,7 @@ func TestSessionCatalogWriterReusesHandleAcrossSaves(t *testing.T) {
 }
 
 func TestSessionCatalogWriterPathChangeResets(t *testing.T) {
+	t.Parallel()
 	svc := newCatalogTestService(t)
 	pathA := svc.sessionCatalogPath()
 	svc.catalogPut(catalogTestEntry("ses_a", "A"))
@@ -135,6 +137,7 @@ func TestSessionCatalogWriterPathChangeResets(t *testing.T) {
 }
 
 func TestSessionCatalogWriterRefusesSymlinkPath(t *testing.T) {
+	t.Parallel()
 	targetDir := t.TempDir()
 	targetPath := filepath.Join(targetDir, "target.sqlite")
 	targetEntries := map[string]*codeSessionCatalogEntry{
@@ -195,6 +198,7 @@ func TestSessionCatalogWriterRefusesSymlinkPath(t *testing.T) {
 }
 
 func TestSessionCatalogWriterRefusesUnsafeModeAndRecovers(t *testing.T) {
+	t.Parallel()
 	svc := newCatalogTestService(t)
 	path := svc.sessionCatalogPath()
 	svc.catalogPut(catalogTestEntry("ses_a", "A"))
@@ -241,6 +245,7 @@ func TestSessionCatalogWriterRefusesUnsafeModeAndRecovers(t *testing.T) {
 }
 
 func TestSessionCatalogWriterReopensReplacedFile(t *testing.T) {
+	t.Parallel()
 	svc := newCatalogTestService(t)
 	path := svc.sessionCatalogPath()
 	svc.catalogPut(catalogTestEntry("ses_old", "Old"))
@@ -285,6 +290,7 @@ func TestSessionCatalogWriterReopensReplacedFile(t *testing.T) {
 }
 
 func TestSessionCatalogWriterDirtyBatchAndRollback(t *testing.T) {
+	t.Parallel()
 	svc := newCatalogTestService(t)
 	path := svc.sessionCatalogPath()
 	for _, sid := range []string{"ses_a", "ses_b", "ses_c"} {
@@ -352,6 +358,7 @@ func TestSessionCatalogWriterDirtyBatchAndRollback(t *testing.T) {
 }
 
 func TestSessionCatalogWriterCloseOnShutdown(t *testing.T) {
+	t.Parallel()
 	svc := newCatalogTestService(t)
 	svc.stopCh = make(chan struct{})
 	path := svc.sessionCatalogPath()

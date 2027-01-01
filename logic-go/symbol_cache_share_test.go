@@ -796,7 +796,22 @@ func TestSymbolCacheCrossProcessLockHelper(t *testing.T) {
 		db.close()
 		t.Fatal(err)
 	}
-	time.Sleep(1300 * time.Millisecond)
+	if release := os.Getenv("TRICH_SYMBOL_CACHE_LOCK_RELEASE"); release != "" {
+		// Hold the exclusive lock until the parent has finished its bounded
+		// busy wait and creates the release file, avoiding a fixed sleep race.
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			if _, err := os.Lstat(release); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	} else {
+		time.Sleep(1300 * time.Millisecond)
+	}
 	_ = db.execSQL("ROLLBACK")
 	db.close()
 }
@@ -818,11 +833,13 @@ func TestSymbolCacheBoundedBusyAcrossProcesses(t *testing.T) {
 		t.Fatalf("seed write: %v", err)
 	}
 	ready := filepath.Join(dir, "ready")
+	release := filepath.Join(dir, "release")
 	cmd := exec.Command(os.Args[0], "-test.run=^TestSymbolCacheCrossProcessLockHelper$")
 	cmd.Env = append(os.Environ(),
 		"TRICH_SYMBOL_CACHE_LOCK_HELPER=1",
 		"TRICH_SYMBOL_CACHE_LOCK_PATH="+path,
 		"TRICH_SYMBOL_CACHE_LOCK_READY="+ready,
+		"TRICH_SYMBOL_CACHE_LOCK_RELEASE="+release,
 	)
 	var out bytes.Buffer
 	cmd.Stdout = &out
@@ -845,6 +862,11 @@ func TestSymbolCacheBoundedBusyAcrossProcesses(t *testing.T) {
 	start := time.Now()
 	entries, loaded, removed := sqliteSymbolCacheLoad(path, []symbolRoot{root})
 	elapsed := time.Since(start)
+	if err := os.WriteFile(release, []byte("release"), 0o600); err != nil {
+		_ = cmd.Process.Kill()
+		_, _ = cmd.Process.Wait()
+		t.Fatalf("release lock helper: %v", err)
+	}
 	if removed != 0 {
 		t.Fatalf("busy load removed cache (removed=%d)", removed)
 	}

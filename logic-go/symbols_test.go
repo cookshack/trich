@@ -101,6 +101,7 @@ func findCandidate(cands []map[string]any, pathSub string, role string) map[stri
 }
 
 func TestSymbolsTagsFieldsScopeColumnsAndClassic(t *testing.T) {
+	t.Parallel()
 	fixture := filepath.Join("fixtures", "symbols", "gvmd-gvm-libs")
 	root := t.TempDir()
 	work := filepath.Join(root, "gvmd")
@@ -195,6 +196,7 @@ func TestSymbolsTagsFieldsScopeColumnsAndClassic(t *testing.T) {
 }
 
 func TestSymbolsMultiRootGvmdGvmLibsAndAmbiguity(t *testing.T) {
+	t.Parallel()
 	fixture := filepath.Join("fixtures", "symbols", "gvmd-gvm-libs")
 	root := t.TempDir()
 	work := filepath.Join(root, "gvmd")
@@ -456,6 +458,7 @@ func TestSymbolsCacheInvalidationAndLargePerf(t *testing.T) {
 }
 
 func TestSymbolsOutsidePathPolicyAndErrors(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	work := filepath.Join(root, "work")
 	outside := filepath.Join(root, "outside")
@@ -576,6 +579,7 @@ func TestSymbolsOutsidePathPolicyAndErrors(t *testing.T) {
 }
 
 func TestSymbolsRoleDenialAndLegacyParity(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	gotoWriteFile(t, filepath.Join(work, "TAGS.mjs"), `export let tags = [
 {"name":"alpha","path":"src/a.go","pattern":"/^func alpha() {$/","kind":"function"},

@@ -19,7 +19,7 @@ func createTestStore(t *testing.T, dbPath string, stmts ...string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := "import sqlite3,sys,json\ndb=sqlite3.connect(sys.argv[1])\ndb.executescript(';'.join(json.loads(sys.argv[2])))\ndb.commit()\ndb.close()\n"
+	script := "import sqlite3,sys,json\ndb=sqlite3.connect(sys.argv[1])\nstmts=json.loads(sys.argv[2])\ndb.executescript('BEGIN;' + ';'.join(stmts) + ';COMMIT;')\ndb.commit()\ndb.close()\n"
 	cmd := exec.Command("python3", "-c", script, dbPath, string(payload))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("create test store: %v: %s", err, out)
@@ -27,6 +27,7 @@ func createTestStore(t *testing.T, dbPath string, stmts ...string) {
 }
 
 func TestReadOpenCodeStoreSessionsV2(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	db := filepath.Join(dir, "opencode.db")
 	createTestStore(t, db,
@@ -78,6 +79,7 @@ func TestReadOpenCodeStoreSessionsV2(t *testing.T) {
 }
 
 func TestReadOpenCodeStoreSessionsV1Fallback(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	db := filepath.Join(dir, "old.db")
 	createTestStore(t, db,
@@ -91,6 +93,7 @@ func TestReadOpenCodeStoreSessionsV1Fallback(t *testing.T) {
 }
 
 func TestRefreshSessionHistoryBackfillsCatalog(t *testing.T) {
+	t.Parallel()
 	runtimeDir := t.TempDir()
 	db := filepath.Join(runtimeDir, "opencode", "buffers", "buf-9", "data", "opencode.db")
 	createTestStore(t, db,
@@ -133,6 +136,7 @@ func TestRefreshSessionHistoryBackfillsCatalog(t *testing.T) {
 }
 
 func TestBackupOpenCodeStorePreservesReadableSnapshot(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	db := filepath.Join(dir, "opencode.db")
 	createTestStore(t, db,

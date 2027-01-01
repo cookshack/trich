@@ -158,6 +158,7 @@ func vcLines(t *testing.T, r map[string]any) []string {
 }
 
 func TestVCInfoStatusLogDiffFixture(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -306,6 +307,7 @@ func TestVCInfoStatusLogDiffFixture(t *testing.T) {
 }
 
 func TestVCEmptyRepoNonGitAndPathAttempts(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -658,6 +660,7 @@ func vcGitAllowFail(t *testing.T, dir string, args ...string) (int, string) {
 }
 
 func TestVCLineKindHunkContentHeaderLike(t *testing.T) {
+	t.Parallel()
 	res := vcResult{}
 	raw := "diff --git x.txt x.txt\n" +
 		"--- x.txt\n" +
@@ -680,6 +683,7 @@ func TestVCLineKindHunkContentHeaderLike(t *testing.T) {
 }
 
 func TestVCApplyHunkWorktreeCommitReverseUnsavedStaleRole(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -769,6 +773,7 @@ func TestVCApplyHunkWorktreeCommitReverseUnsavedStaleRole(t *testing.T) {
 }
 
 func TestVCStatusConflictedDeletedRenamed(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -855,6 +860,7 @@ func vcHunkPaths(t *testing.T, r map[string]any) map[string]bool {
 }
 
 func TestVCEqualWorktreeMultiFileFromEditableDirCodeAndCaps(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -1065,6 +1071,7 @@ func TestVCEqualWorktreeMultiFileFromEditableDirCodeAndCaps(t *testing.T) {
 }
 
 func TestVCBranchScopeMergeBaseAndFallback(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -1116,6 +1123,7 @@ func TestVCBranchScopeMergeBaseAndFallback(t *testing.T) {
 }
 
 func TestVCShowCommitPatchHunksCapsBoundariesAndErrors(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -1229,6 +1237,7 @@ func TestVCShowCommitPatchHunksCapsBoundariesAndErrors(t *testing.T) {
 }
 
 func TestVCLogFormatsAllCommitsSearchRangeShowAndNoLeak(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
