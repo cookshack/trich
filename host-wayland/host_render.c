@@ -2959,7 +2959,7 @@ void host_view_search_draw_matches(Host *h, ShmBuffer *b, const char *text,
   if (!h || !b || !text || len == 0)
     return;
   vs = &h->view_search;
-  if (!vs->active || !vs->have_match || vs->qlen == 0 || vs->qlen > len)
+  if (!vs->active || vs->qlen == 0 || vs->qlen > len)
     return;
   pal = host_palette(h);
   y0 = row_y;
@@ -2972,8 +2972,8 @@ void host_view_search_draw_matches(Host *h, ShmBuffer *b, const char *text,
     if (at == SIZE_MAX)
       break;
     {
-      int cur = row_key == vs->match_row && field == vs->match_field &&
-                (int)at == vs->match_col;
+      int cur = vs->match_valid && row_key == vs->match_row &&
+                field == vs->match_field && (int)at == vs->match_col;
       int col0 = display_width_segment(text, at, NULL);
       int col1 = display_width_segment(text, end, NULL);
       int x0 = (int)llround(x_base +
@@ -3285,48 +3285,92 @@ void host_search_bar_draw_bar(Host *h, ShmBuffer *b) {
   }
   pal = host_palette(h);
   s = h->scale > 0 ? h->scale : 1;
-  buf_fill_color(b, g.x0, g.y0, g.x1, g.y1, pal->status_bg);
   {
+    int border = s > 0 ? s : 1;
+    int avail_h = g.y1 - border - g.y0;
     HostColor ic = st.failed ? pal->syntax[SYN_ERROR] : pal->prompt_border;
+    double base_asc;
+    double base_desc;
+    double glyph_h;
+    double prompt_scale = HOST_SEARCH_BAR_PROMPT_SCALE;
+    int font_px = h->opt.size_px > 0 ? h->opt.size_px : 0;
 
-    icy = g.y0 + (g.y1 - g.y0 - g.icon_size) / 2;
+    if (avail_h < 1)
+      avail_h = 1;
+    if (h->face && h->face->size) {
+      base_asc = (double)h->face->size->metrics.ascender / 64.0;
+      base_desc = -(double)h->face->size->metrics.descender / 64.0;
+    }
+    else {
+      base_asc = (double)(h->ascent_px > 0 ? h->ascent_px : 1);
+      base_desc = 0.0;
+    }
+    if (base_asc < 1.0)
+      base_asc = font_px > 0 ? (double)font_px * 0.78 : 8.0;
+    if (base_desc < 0.0)
+      base_desc = 0.0;
+    glyph_h = base_asc + base_desc;
+    if (glyph_h < 1.0)
+      glyph_h = 1.0;
+    /* Grow the search prompt modestly within the modeline row; keep a clear
+     * 1-logical-px gap above the prompt-colored underline for every line
+     * height/font size so scaled glyphs never clip. */
+    if (prompt_scale * glyph_h > (double)(avail_h - s))
+      prompt_scale = (double)(avail_h - s) / glyph_h;
+    if (prompt_scale < 1.0)
+      prompt_scale = 1.0;
+    buf_fill_color(b, g.x0, g.y0, g.x1, g.y1, pal->status_bg);
+    icy = g.y0 + (avail_h - g.icon_size) / 2;
     if (icy < g.y0)
       icy = g.y0;
     for (i = 0; i < HOST_SEARCH_BAR_ICON_COUNT; i++)
       search_bar_draw_icon(b, i, g.icon_x[i], icy, g.icon_size, s, ic, g.x0,
-                        g.y0, g.x1, g.y1);
-    baseline = (double)g.y0 + (double)h->ascent_px;
-    if (baseline > (double)g.y1)
-      baseline = (double)g.y1;
+                        g.y0, g.x1, g.y1 - border);
+    baseline = (double)g.y0 +
+               ((double)avail_h - glyph_h * prompt_scale) / 2.0 +
+               base_asc * prompt_scale;
+    if (baseline > (double)(g.y1 - border))
+      baseline = (double)(g.y1 - border);
+    if (baseline < (double)g.y0)
+      baseline = (double)g.y0;
     if (st.qlen > 0 && g.text_x1 > g.text_x) {
-      draw_text_run(h, b, st.query, st.qlen, (double)g.text_x, baseline,
-                    g.text_x, g.y0, g.text_x1, g.y1,
-                    st.failed ? pal->syntax[SYN_ERROR] : pal->prompt_border,
-                    0);
+      if (prompt_scale > 1.001)
+        draw_text_run_scaled(h, b, st.query, st.qlen, (double)g.text_x,
+                             baseline, prompt_scale, 0, g.text_x, g.y0,
+                             g.text_x1, g.y1 - border, ic);
+      else
+        draw_text_run(h, b, st.query, st.qlen, (double)g.text_x, baseline,
+                      g.text_x, g.y0, g.text_x1, g.y1 - border, ic, 0);
     }
-  }
-  snprintf(key, sizeof(key),
-           "%d|%d,%d,%d,%d|%d|%d,%d,%d,%d|%zu|%d|%d|%d|%d|%d|%d|%d,%d",
-           s, g.x0, g.y0, g.x1 - g.x0, g.y1 - g.y0, g.icon_size,
-           g.icon_x[0], g.icon_x[1], g.icon_x[2], g.icon_x[3], st.qlen,
-           st.failed, st.has_match, st.match_start, st.match_end,
-           st.backward, display_width_segment(st.query, st.qlen, NULL),
-           g.text_x, g.text_x1 - g.text_x);
-  if (strcmp(key, h->host_search_bar_log_key) != 0) {
-    snprintf(h->host_search_bar_log_key, sizeof(h->host_search_bar_log_key),
-             "%s", key);
-    printf("info host_search_bar active=1 theme=%s scale=%d pane=%d "
-           "x=%d y=%d w=%d h=%d line_h=%d content_y=%d icon_size=%d "
-           "icon_count=%d icon_x=%d,%d,%d,%d text_x=%d text_w=%d "
-           "query_len=%zu query_cols=%d failed=%d has_match=%d "
-           "match_start=%d match_end=%d backward=%d source=render\n",
-           host_theme_name(h), s, g.pane_index, g.x0, g.y0, g.x1 - g.x0,
-           g.y1 - g.y0, h->line_h, g.y0 + h->line_h, g.icon_size,
-           HOST_SEARCH_BAR_ICON_COUNT, g.icon_x[0], g.icon_x[1], g.icon_x[2],
-           g.icon_x[3], g.text_x, g.text_x1 - g.text_x, st.qlen,
-           display_width_segment(st.query, st.qlen, NULL), st.failed,
-           st.has_match, st.match_start, st.match_end, st.backward);
-    fflush(stdout);
+    /* Prompt-coloured underline border like the prompt panels/goto band;
+     * matches the failed (orange) or normal prompt colour. */
+    buf_fill_color(b, g.x0, g.y1 - border, g.x1, g.y1, ic);
+    snprintf(key, sizeof(key),
+             "%d|%d,%d,%d,%d|%d|%d,%d,%d,%d|%zu|%d|%d|%d|%d|%d|%d|%d,%d|"
+             "%d|%.3f|%d",
+             s, g.x0, g.y0, g.x1 - g.x0, g.y1 - g.y0, g.icon_size,
+             g.icon_x[0], g.icon_x[1], g.icon_x[2], g.icon_x[3], st.qlen,
+             st.failed, st.has_match, st.match_start, st.match_end,
+             st.backward, display_width_segment(st.query, st.qlen, NULL),
+             g.text_x, g.text_x1 - g.text_x, st.failed, prompt_scale, border);
+    if (strcmp(key, h->host_search_bar_log_key) != 0) {
+      snprintf(h->host_search_bar_log_key, sizeof(h->host_search_bar_log_key),
+               "%s", key);
+      printf("info host_search_bar active=1 theme=%s scale=%d "
+             "prompt_scale=%.2f underline_h=%d pane=%d "
+             "x=%d y=%d w=%d h=%d line_h=%d content_y=%d icon_size=%d "
+             "icon_count=%d icon_x=%d,%d,%d,%d text_x=%d text_w=%d "
+             "query_len=%zu query_cols=%d failed=%d has_match=%d "
+             "match_start=%d match_end=%d backward=%d source=render\n",
+             host_theme_name(h), s, prompt_scale, border, g.pane_index, g.x0,
+             g.y0, g.x1 - g.x0, g.y1 - g.y0, h->line_h,
+             g.y0 + h->line_h, g.icon_size, HOST_SEARCH_BAR_ICON_COUNT,
+             g.icon_x[0], g.icon_x[1], g.icon_x[2], g.icon_x[3], g.text_x,
+             g.text_x1 - g.text_x, st.qlen,
+             display_width_segment(st.query, st.qlen, NULL), st.failed,
+             st.has_match, st.match_start, st.match_end, st.backward);
+      fflush(stdout);
+    }
   }
 }
 

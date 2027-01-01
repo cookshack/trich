@@ -3367,3 +3367,33 @@ Short transcripts still float the prompt directly under the content.
   workload); flat large-root watcher soak CPU 380 -> 190 ms / 3 s (12.7% ->
   6.3%), quick checks 1 -> 0, idle publishes 0; deep 40k-file watcher soak
   remains ~0.7% CPU.
+
+## Search-bar prompt polish + keep highlights on failed view search (M8-T62, 2027-01-01)
+
+- Owner request: when repeated `C-s` hits the end of a buffer the prompt turns
+  orange (failed) and visible match highlights disappeared; keep those
+  highlights. Also make the search prompt a bit bigger and add an underline
+  like other prompts matching the prompt colour.
+- Highlights: `host_view_search_draw_matches` no longer gates on
+  `have_match`; it draws all literal case-folded occurrences whenever view
+  search is active with a query, marking the current match only when
+  `match_valid` coordinates are live. End-of-view failures (failed/red-orange
+  bar, last match still selected, opposite direction recovers) therefore keep
+  visible matches highlighted; no-match queries with zero occurrences still
+  draw none. Editable-buffer service search highlight behavior/map remains
+  unchanged.
+- Search bar: shared `host_search_bar_draw_bar` scales the query prompt up to
+  `HOST_SEARCH_BAR_PROMPT_SCALE` 1.25 within the available modeline row using
+  FreeType base ascent/descent metrics (adaptive shrink/clamp to avoid clipping
+  for low line heights or zoom), vertically centres it, and draws a full-width
+  1-logical-px bottom underline border in the prompt colour (`prompt_border`
+  normally, `SYN_ERROR` when failed). Geometry/hit regions are unchanged; log
+  adds `prompt_scale` and `underline_h` while keeping existing fields/source
+  suffix stable. Applies to the shared search bar (view search and editable
+  search bar rendering).
+- Verification: new `host-wayland/tests/283-searchbar-style.sh` (default
+  line-height 1.5: `prompt_scale` > 1.1, underline pixel row equals
+  prompt_border on match and SYN_ERROR on failed, scaled glyph ink present,
+  failed-end visible highlight pixels retained versus no-match frame) PASS;
+  `230`/`276`/`278`/`280`/`282` PASS. Host-only; no service/protocol/restore
+  changes.

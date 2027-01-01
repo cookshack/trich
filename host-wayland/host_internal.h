@@ -1460,6 +1460,7 @@ typedef struct {
  * occurrences are matched literally from the prompt query (Bred nb0-light for
  * every match, nb0/inverse for the current match). */
 #define HOST_SEARCH_BAR_QUERY_CAP 1024
+#define HOST_SEARCH_BAR_PROMPT_SCALE 1.25
 #define HOST_SEARCH_BAR_ICON_COUNT 4
 enum {
   HOST_SEARCH_BAR_ICON_UP = 0,

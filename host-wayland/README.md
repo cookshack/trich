@@ -9031,8 +9031,14 @@ search ends on the first `C-g` even with a selected range or open menu), and a
 physical `Escape` routes to search cancel instead of quit handling; a selected
 range still remains for a subsequent `Escape`/`C-g` after search closes.
 Current matches use the search-bar `prompt_border` highlight and other
-occurrences in visible rows use `selection_bg`; query text and row text are
-never logged.
+occurrences in visible rows use `selection_bg`; failed searches still keep
+those visible occurrence highlights instead of clearing them when the prompt
+turns orange/no more matches are in the search direction. The shared search bar
+draws the prompt query larger (adaptive up to 1.25x within the modeline row,
+kept clear of the border for any line height/font zoom) and adds a full-width
+prompt-coloured underline border like the prompt panels (`prompt_border`
+normally, `SYN_ERROR` orange on failed search; logged as `prompt_scale` and
+`underline_h`). Query text and row text are never logged.
 
 - **Buffers**: host-local row fields (mode/name/path) respect the active `/`
   filter and only search visible rows; `f` is no longer a Buffers filter key
