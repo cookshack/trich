@@ -193,47 +193,6 @@ static void assist_scroll_store(HostAssist *a, const char *key, int scroll) {
   a->scrolls[a->n_scrolls - 1].scroll = scroll;
 }
 
-/* ---------- per-root Code lane filter state ---------- */
-
-static int assist_code_filter_lookup(const HostAssist *a, const char *key) {
-  int i;
-
-  if (!a || !key || !key[0])
-    return 0;
-  for (i = 0; i < a->n_code_filters; i++) {
-    if (strcmp(a->code_filters[i].key, key) == 0)
-      return a->code_filters[i].active ? 1 : 0;
-  }
-  return 0;
-}
-
-/* Toggle and return the new state (1 = active lanes only, 0 = all). */
-static int assist_code_filter_toggle(HostAssist *a, const char *key) {
-  int i;
-  int active;
-
-  if (!a || !key || !key[0] || strlen(key) >= HOST_ASSIST_VIEW_CAP)
-    return 0;
-  for (i = 0; i < a->n_code_filters; i++) {
-    if (strcmp(a->code_filters[i].key, key) == 0) {
-      active = a->code_filters[i].active ? 0 : 1;
-      a->code_filters[i].active = active;
-      return active;
-    }
-  }
-  if (a->n_code_filters >= HOST_ASSIST_CODE_FILTER_MAX) {
-    for (i = 1; i < a->n_code_filters; i++)
-      a->code_filters[i - 1] = a->code_filters[i];
-    a->n_code_filters = HOST_ASSIST_CODE_FILTER_MAX - 1;
-  }
-  i = a->n_code_filters++;
-  memset(&a->code_filters[i], 0, sizeof(a->code_filters[i]));
-  snprintf(a->code_filters[i].key, sizeof(a->code_filters[i].key), "%s",
-           key);
-  a->code_filters[i].active = 1;
-  return 1;
-}
-
 /* ---------- bounded line model ---------- */
 
 static HostAssistLine *assist_append_line(HostAssist *a, int kind,
@@ -1516,6 +1475,7 @@ static uint64_t assist_content_signature(Host *h) {
         sig = assist_hash_str(sig, ss->variant);
         sig = assist_hash_str(sig, ss->title);
         sig = assist_hash_str(sig, ss->status);
+        sig = assist_hash_str(sig, ss->subagents_filter);
         sig = assist_hash_i64(sig, ss->prompt_active);
         sig = assist_hash_str(sig, ss->view);
       }
@@ -1539,6 +1499,7 @@ static uint64_t assist_content_signature(Host *h) {
         sig = assist_hash_i64(sig, service_entry_content_revision(e));
         sig = assist_hash_i64(sig, e->has_buffer_text);
         sig = assist_hash_str(sig, e->session_id);
+        sig = assist_hash_str(sig, e->subagents_filter);
         sig = assist_hash_str(sig, e->lane);
         sig = assist_hash_str(sig, e->lane_kind);
         sig = assist_hash_str(sig, e->status);
@@ -1681,11 +1642,6 @@ static uint64_t assist_content_signature(Host *h) {
     sig = assist_hash_str(sig, a->vc_branch);
     sig = assist_hash_str(sig, a->vc_head);
     sig = assist_hash_str(sig, a->vc_root);
-    sig = assist_hash_i64(sig, a->n_code_filters);
-    for (i = 0; i < a->n_code_filters; i++) {
-      sig = assist_hash_str(sig, a->code_filters[i].key);
-      sig = assist_hash_i64(sig, a->code_filters[i].active);
-    }
   }
   if (h)
     sig = assist_hash_str(sig, h->host_file_root);
@@ -2211,6 +2167,74 @@ static int assist_active_code_filter_key(Host *h, char *out, size_t cap) {
   return assist_code_filter_key_for(e, e->session_id, root, out, cap);
 }
 
+static int assist_code_filter_active_for_key(const ServiceView *v,
+                                             const char *key) {
+  const ServiceSession *ss;
+  int i;
+
+  if (!v || !key || !key[0])
+    return 0;
+  ss = assist_session_by_id(v, key);
+  if (ss)
+    return ss->subagents_filter &&
+           strcmp(ss->subagents_filter, "active") == 0;
+  for (i = 0; i < v->n_entries; i++) {
+    const ServiceViewEntry *e = &v->entries[i];
+
+    if ((e->session_id && strcmp(e->session_id, key) == 0) ||
+        (e->id && strcmp(e->id, key) == 0))
+      return e->subagents_filter &&
+             strcmp(e->subagents_filter, "active") == 0;
+  }
+  return 0;
+}
+
+/* Request an explicit service-backed filter mode for the root Code session.
+ * Returns 1 only when the service accepted the request (and updated state). */
+static int assist_code_filter_set(Host *h, const char *key, int active,
+                                 const char **code_out) {
+  const ServiceView *v;
+  char esc[HOST_ASSIST_VIEW_CAP * 2];
+  char fields[1024];
+  const char *field = "session";
+  int sent;
+  int ok;
+  const char *code = "send_failed";
+
+  if (code_out)
+    *code_out = code;
+  if (!h || !h->svc || !key || !key[0])
+    return 0;
+  if (json_escape_string(key, esc, sizeof(esc)) != 0)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!assist_session_by_id(v, key)) {
+    int found = 0;
+    int i;
+
+    for (i = 0; v && i < v->n_entries; i++) {
+      if (v->entries[i].id && strcmp(v->entries[i].id, key) == 0) {
+        found = 1;
+        break;
+      }
+    }
+    if (found)
+      field = "view";
+  }
+  snprintf(fields, sizeof(fields),
+           "\"action\":\"subagents-filter\",\"mode\":\"%s\",\"%s\":\"%s\"",
+           active ? "active" : "all", field, esc);
+  sent = host_send_window_request(h, "code-config", fields);
+  ok = sent && service_client_last_ok(h->svc);
+  if (ok)
+    code = "ok";
+  else if (sent && service_client_last_code(h->svc))
+    code = service_client_last_code(h->svc);
+  if (code_out)
+    *code_out = code;
+  return ok;
+}
+
 static void assist_build_code(Host *h, HostAssist *a, const ServiceView *v,
                               const ServiceViewEntry *e) {
   char buf[256];
@@ -2240,7 +2264,7 @@ static void assist_build_code(Host *h, HostAssist *a, const ServiceView *v,
   root = cur_id && cur_id[0] ? assist_root_session(v, cur_id) : NULL;
   if (assist_code_filter_key_for(e, cur_id, root, filter_key,
                                  sizeof(filter_key))) {
-    filter_active = assist_code_filter_lookup(a, filter_key);
+    filter_active = assist_code_filter_active_for_key(v, filter_key);
     snprintf(a->code_filter_key, sizeof(a->code_filter_key), "%s",
              filter_key);
     a->code_filter_active = filter_active;
@@ -4404,17 +4428,16 @@ static void host_assist_activate_cell(Host *h, int cell_idx,
              strcmp(c->target, a->code_filter_key) != 0)
       code = "stale";
     else {
-      active = assist_code_filter_toggle(a, c->target);
-      a->code_filter_active = active;
+      active = !a->code_filter_active;
       result = active ? "on" : "off";
-      ok = 1;
-      code = "ok";
+      ok = assist_code_filter_set(h, c->target, active, &code);
     }
     assist_log_action(h, source, kind, seckey, row, cell_idx, c->target,
-                      result, ok, 1, 0);
+                      result, ok, ok ? 0 : 1, 0);
     assist_log_footer_action(h, source, "activate", kind, seckey, row,
                              cell_idx, c->col, c->target_len, c->target_fp,
-                             c->scope, result, ok, 1, code);
+                             c->scope, result, ok, ok ? 0 : 1,
+                             code ? code : "");
     if (ok) {
       host_assist_prepare(h);
       h->redraw_needed = 1;
@@ -4428,20 +4451,26 @@ static void host_assist_activate_cell(Host *h, int cell_idx,
 
 int host_assist_code_subagents_filter_toggle(Host *h, const char *source) {
   char key[HOST_ASSIST_VIEW_CAP];
+  const ServiceView *v;
+  const char *code = "";
   int active;
+  int ok;
 
   if (!h || !h->svc)
     return 0;
   if (!assist_active_code_filter_key(h, key, sizeof(key)))
     return 0;
-  active = assist_code_filter_toggle(&h->assist, key);
-  h->assist.code_filter_active = active;
+  v = service_client_view(h->svc);
+  active = !assist_code_filter_active_for_key(v, key);
+  ok = assist_code_filter_set(h, key, active, &code);
   assist_log_action(h, source ? source : "command",
                     HOST_ASSIST_ACTION_CODE_SUBAGENTS_FILTER, "main", 0, -1,
-                    key, active ? "on" : "off", 1, 1, 0);
-  host_assist_prepare(h);
-  h->redraw_needed = 1;
-  return 1;
+                    key, active ? "on" : "off", ok, ok ? 0 : 1, 0);
+  if (ok) {
+    host_assist_prepare(h);
+    h->redraw_needed = 1;
+  }
+  return ok;
 }
 
 static void host_assist_activate_line(Host *h, int idx, const char *source) {

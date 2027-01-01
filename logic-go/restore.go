@@ -110,6 +110,7 @@ type restoreExternal struct {
 	Provider        string              `json:"provider,omitempty"`
 	Variant         string              `json:"variant,omitempty"`
 	Thinking        string              `json:"thinking,omitempty"`
+	SubagentsFilter string              `json:"subagents_filter,omitempty"`
 	Status          string              `json:"status"`
 	LastTurn        string              `json:"last_turn,omitempty"`
 	ContainerRef    string              `json:"container_ref,omitempty"`
@@ -807,6 +808,7 @@ func (s *contextService) buildRestoreFile() restoreFile {
 					Provider:        ext.Provider,
 					Variant:         ext.Variant,
 					Thinking:        ext.Thinking,
+					SubagentsFilter: ext.SubagentsFilter,
 					Status:          ext.Status,
 					LastTurn:        ext.LastTurn,
 					ContainerRef:    containerRef,
@@ -3332,6 +3334,12 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 				ext.Thinking = re.Thinking
 			default:
 				repairViewField("external_thinking_default")
+			}
+			switch re.SubagentsFilter {
+			case "", "active":
+				ext.SubagentsFilter = re.SubagentsFilter
+			default:
+				repairViewField("external_subagents_filter_default")
 			}
 			ext.adapterRef = rawAdapterRef
 			if dynamic {

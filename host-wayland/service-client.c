@@ -931,6 +931,7 @@ static void entry_clear(ServiceViewEntry *e) {
   free(e->session_id);
   free(e->container_ref);
   free(e->thinking);
+  free(e->subagents_filter);
   free(e->buffer_id);
   free(e->parent_session_id);
   free(e->lane);
@@ -1097,6 +1098,7 @@ static void view_clear(ServiceView *v) {
     free(s->last_message);
     free(s->status);
     free(s->last_turn);
+    free(s->subagents_filter);
     free(s->view);
     free(s->adapter_id);
     free(s->buffer_id);
@@ -1119,6 +1121,7 @@ static void view_clear(ServiceView *v) {
     free(s->last_message);
     free(s->status);
     free(s->last_turn);
+    free(s->subagents_filter);
     free(s->view);
     free(s->adapter_id);
     free(s->buffer_id);
@@ -2252,6 +2255,7 @@ static void parse_view_entry_obj(ServiceViewEntry *e, const JVal *o) {
       e->container_ref = dup_json_str(ext, "container_ref");
       e->buffer_id = dup_json_str(ext, "buffer_id");
       e->thinking = dup_json_str(ext, "thinking");
+      e->subagents_filter = dup_json_str(ext, "subagents_filter");
       e->parent_session_id = dup_json_str(ext, "parent_session_id");
       e->lane = dup_json_str(ext, "lane");
       e->lane_kind = dup_json_str(ext, "lane_kind");
@@ -2605,6 +2609,7 @@ static void parse_service_session(const JVal *o, ServiceSession *s) {
   s->last_message = dup_json_str(o, "last_message");
   s->status = dup_json_str(o, "status");
   s->last_turn = dup_json_str(o, "last_turn");
+  s->subagents_filter = dup_json_str(o, "subagents_filter");
   s->prompt_active = jbool(o, "prompt_active", 0);
   s->view = dup_json_str(o, "view");
   s->adapter_id = dup_json_str(o, "adapter_id");
@@ -2967,6 +2972,7 @@ static void clear_view_domain(ServiceView *v) {
     free(ss->last_message);
     free(ss->status);
     free(ss->last_turn);
+    free(ss->subagents_filter);
     free(ss->view);
     free(ss->adapter_id);
     free(ss->buffer_id);
@@ -2991,6 +2997,7 @@ static void clear_view_domain(ServiceView *v) {
     free(ss->last_message);
     free(ss->status);
     free(ss->last_turn);
+    free(ss->subagents_filter);
     free(ss->view);
     free(ss->adapter_id);
     free(ss->buffer_id);

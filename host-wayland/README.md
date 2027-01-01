@@ -7880,9 +7880,13 @@ sections/scroll refresh emits no new `window_request` ops or subprocesses
   `▽` shows only active lanes (`status=="running"` and `prompt_active`) in both
   `Subagents` and `Subsessions`; the glyph is a clickable content cell, stays
   reachable on Main even when no lanes match, survives lane switches/rebuilds
-  per root Code session, and is isolated between Code buffers. Host command
-  `code subagents filter` toggles the same host-only state with no default key
-  binding and no service/restore mutation (`tests/243-code-subagents-filter.sh`).
+  per root Code session, and is isolated between Code buffers. The state is
+  service-backed on the root Code external view (`subagents_filter:"active"`;
+  absent means all lanes), saved/restored through the restore schema, and
+  mirrored in `domain.sessions[]`; the glyph and `code subagents filter`
+  command send explicit `code-config` action `subagents-filter` requests with
+  no default key binding (`tests/243-code-subagents-filter.sh`,
+  `tests/290-code-subagents-filter-restore.sh`).
 - **Man extras**: `Sections` lists the current host Man result TOC titles
   (bounded, skipped/hidden when the page has no sections) with the current
   section marker. Clicking a section validates the man request/page and calls

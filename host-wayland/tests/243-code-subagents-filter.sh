@@ -88,6 +88,7 @@ command run code subagents filter
 assist sections
 assist row main 0 0
 assist sections
+command run code subagents filter
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$BIN" \
@@ -190,8 +191,8 @@ const actions = lines.filter(l => l.startsWith('info host_assist_action ') && /k
 const results = actions.map(a => a.result).join(',')
 if (!results.includes('on') || !results.includes('off'))
   fail('filter action logs missing on/off: ' + results)
-if (actions.some(a => a.ok !== '1' || a.no_mutation !== '1'))
-  fail('filter action must be a host-only no-mutation action: ' + JSON.stringify(actions))
+if (actions.some(a => a.ok !== '1' || a.no_mutation !== '0'))
+  fail('filter action must be service-backed with no_mutation=0: ' + JSON.stringify(actions))
 if (!actions.some(a => a.kind === 'code-subagents-filter' && a.result === 'on' && a.index === '0'))
   fail('glyph cell action log missing: ' + JSON.stringify(actions))
 if (!lines.some(l => /^info host_assist .* surface=code-session .* mode=code /.test(l)))
@@ -236,7 +237,7 @@ if (!lines.some(l => /^info host_assist action=click in_sidebar=1 consumed=1 sou
   fail('sidebar pointer click not consumed')
 if (!lines.some(l => /^info host_cursor kind=pointer .* source=probe /.test(l)))
   fail('pointer cursor over filter cell missing')
-if (!lines.some(l => /^info host_assist_action action=activate source=pointer kind=code-subagents-filter .* result=on ok=1 no_mutation=1$/.test(l)))
+if (!lines.some(l => /^info host_assist_action action=activate source=pointer kind=code-subagents-filter .* result=on ok=1 no_mutation=0$/.test(l)))
   fail('pointer filter click log missing: ' + JSON.stringify(lines.filter(l => l.startsWith('info host_assist_action'))))
 const secs = lines.filter(l => l.startsWith('info host_assist_section ')).map(fields)
 const last = {}

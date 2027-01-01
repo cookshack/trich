@@ -3,6 +3,36 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Code Assist subagents filter persists across restart (M8-T90, 2027-01-01)
+
+- Owner request: the per-Code-buffer Assist subagents filter (`≡` all lanes /
+  `▽` running-only lanes) must be preserved across restart instead of living
+  only in host window memory.
+- State is additive service state on the root Code external view:
+  `subagents_filter:"active"` for running-only; absent/empty means all lanes.
+  It is mirrored in `domain.sessions[]` so host Assist reads it from the root
+  session it already resolves, and it round-trips through the restore schema
+  (`restoreExternal.subagents_filter`) with invalid/missing values defaulting
+  to all lanes (bounded repair reason `external_subagents_filter_default`).
+- `code-config` gains action `subagents-filter` accepting explicit
+  `mode:"active"|"all"` with normal `session`/`view` selectors. It resolves a
+  Code view/subagent session up to its root Code view (bounded parent-session
+  walk, same adapter; stops at the current view if no parent view exists),
+  updates only that root view's state, bumps seq, and publishes the snapshot;
+  invalid mode/target is no-mutation. `code-config action:status` reports the
+  root filter mode. The host no longer keeps a local filter map; the glyph
+  cell and `code subagents filter` command send explicit mode requests via
+  `code-config`, log service-backed `no_mutation=0` success, and a fresh host
+  attaching to a live/restored service seeds state without writing.
+- Scope: state belongs to an open Code buffer/root view; closing that view
+  drops it as with other per-view restore fields; old restore files default to
+  all lanes and other Code buffers are unaffected.
+- Coverage: `TestCodeSubagentsFilterServiceActionAndRestore` (root resolution,
+  isolation, invalid requests, save/restore roundtrip, invalid-value repair),
+  updated `host-wayland/tests/243-code-subagents-filter.sh`, and new
+  `host-wayland/tests/290-code-subagents-filter-restore.sh` (full service+host
+  restart/fresh-host seed), plus host unit and focused suites.
+
 ## Node-free host proof + doctor cache hygiene + Go trich-serve helpers (M8-T84/T85, 2027-01-01)
 
 - `bin/trich-nodefree-check.sh` uses a failing fake `node` first on PATH and

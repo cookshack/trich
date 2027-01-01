@@ -1933,7 +1933,6 @@ typedef struct {
 #define HOST_ASSIST_FOOTER_MAX_LINES 4
 #define HOST_ASSIST_MAX_CELLS 32
 #define HOST_ASSIST_CELL_TARGET_CAP 1024
-#define HOST_ASSIST_CODE_FILTER_MAX 24
 
 enum {
   HOST_ASSIST_LINE_TEXT = 0,
@@ -2025,13 +2024,6 @@ typedef struct {
   int window;
 } HostAssistFillPlan;
 
-/* Host-only Bred `code subagents filter` state, keyed by root Code session
- * (fallback active Code view). Bounded; never part of service/restore state. */
-typedef struct {
-  char key[HOST_ASSIST_VIEW_CAP];
-  int active;
-} HostAssistCodeFilter;
-
 /* Bred Assist parity layout geometry (todo 148). One entry per flat content
  * line; band_y/band_h/text_x are shared by draw, pointer hit-testing, wheel
  * section routing, scroll reveal and partial-redraw row hashing. */
@@ -2078,8 +2070,8 @@ typedef struct {
   HostAssistFillPlan fill_plans[HOST_ASSIST_MAX_SECTIONS];
   int n_fill_plans;
   int fill_measure;
-  HostAssistCodeFilter code_filters[HOST_ASSIST_CODE_FILTER_MAX];
-  int n_code_filters;
+  /* Root Code session key and service-backed filter state for the focused
+   * Code view's Main-row filter cell. */
   char code_filter_key[HOST_ASSIST_VIEW_CAP];
   int code_filter_active;
   int n_actions;

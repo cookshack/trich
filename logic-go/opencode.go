@@ -1073,6 +1073,10 @@ type externalViewState struct {
 	Provider        string `json:"provider,omitempty"`
 	Variant         string `json:"variant,omitempty"`
 	Thinking        string `json:"thinking,omitempty"`
+	// SubagentsFilter is the persisted per-Code-buffer Assist lane filter:
+	// "active" shows running-only lanes, empty/omitted shows all lanes. It is
+	// stored on the root Code session's external view so it survives restart.
+	SubagentsFilter string `json:"subagents_filter,omitempty"`
 	Status          string `json:"status"`
 	// LastTurn records the outcome of the last completed turn ("ok",
 	// "stopped"), so the sessions list can keep a done tick after the user

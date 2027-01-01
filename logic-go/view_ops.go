@@ -2794,6 +2794,39 @@ func (s *contextService) containerPlaceholderView(session string) *serviceViewRe
 	return nil
 }
 
+func externalSubagentsFilterMode(ext *externalViewState) string {
+	if ext != nil && ext.SubagentsFilter == "active" {
+		return "active"
+	}
+	return "all"
+}
+
+// codeFilterRootRec walks a Code view/subagent session up to the root Code
+// session's view that owns the per-buffer Assist lane filter state.
+func (s *contextService) codeFilterRootRec(rec *serviceViewRec) *serviceViewRec {
+	if s == nil || s.vm == nil || rec == nil || rec.External == nil {
+		return rec
+	}
+	root := rec
+	for guard := 0; guard < 8; guard++ {
+		ext := root.External
+		if ext == nil {
+			break
+		}
+		parentID := ext.ParentSessionID
+		if parentID == "" || parentID == ext.SessionID {
+			break
+		}
+		parent := s.vm.findExternal(s.adapterRefForExt(ext), parentID)
+		if parent == nil || parent == root || parent.External == nil ||
+			parent.Kind != viewKindExternal {
+			break
+		}
+		root = parent
+	}
+	return root
+}
+
 func (s *contextService) resolveCodeSession(req *JsonVal) (*serviceViewRec, string, string) {
 	id, present, code, msg := s.adapterSelectors(req)
 	if code != "" {
@@ -4156,13 +4189,15 @@ func (s *contextService) handleCodeConfigOp(req *JsonVal, id any, audit *auditMe
 			return
 		}
 		ext := rec.External
+		filterRoot := s.codeFilterRootRec(rec)
 		fields := map[string]any{
 			"ok": true, "action": "status", "view_id": rec.ID,
 			"session_id": ext.SessionID, "agent": ext.Agent,
 			"model": ext.Model, "provider": ext.Provider,
 			"variant": ext.Variant, "status": ext.Status,
-			"thinking":   externalThinkingMode(ext),
-			"adapter_id": s.adapterRefForExt(ext),
+			"thinking":         externalThinkingMode(ext),
+			"subagents_filter": externalSubagentsFilterMode(filterRoot.External),
+			"adapter_id":       s.adapterRefForExt(ext),
 		}
 		if e := s.adapterEntryForID(s.adapterRefForExt(ext)); e != nil {
 			fields["adapter"] = e.displayName()
@@ -4208,6 +4243,55 @@ func (s *contextService) handleCodeConfigOp(req *JsonVal, id any, audit *auditMe
 		fields := map[string]any{
 			"ok": true, "action": "code.thinking", "view": s.snapView(&snap),
 			"view_id": rec.ID, "session_id": ext.SessionID, "thinking": mode,
+		}
+		s.respond(id, fields, audit)
+		s.publishAfterViewResponse(snap, audit)
+		return
+	}
+	if action == "subagents-filter" || action == "subagents_filter" {
+		mode := ""
+		for _, key := range []string{"mode", "filter", "subagents_filter"} {
+			v, errMsg := codeSessionTextField(req, key, "", 16)
+			if errMsg != "" {
+				s.respondError(id, "invalid_request", errMsg, audit,
+					map[string]any{"op": "code-config", "action": "subagents-filter"})
+				return
+			}
+			if v != "" {
+				mode = v
+				break
+			}
+		}
+		if mode != "active" && mode != "all" {
+			s.respondError(id, "invalid_request",
+				"subagents filter mode must be active or all", audit,
+				map[string]any{"op": "code-config", "action": "subagents-filter"})
+			return
+		}
+		rec, code, msg := s.resolveCodeSession(req)
+		if rec == nil {
+			s.respondError(id, code, msg, audit,
+				map[string]any{"op": "code-config", "action": "subagents-filter"})
+			return
+		}
+		root := s.codeFilterRootRec(rec)
+		if root == nil || root.External == nil {
+			s.respondError(id, "session_not_found",
+				"Code session has no filterable root view", audit,
+				map[string]any{"op": "code-config", "action": "subagents-filter"})
+			return
+		}
+		if mode == "active" {
+			root.External.SubagentsFilter = "active"
+		} else {
+			root.External.SubagentsFilter = ""
+		}
+		s.seq++
+		snap := s.makeSnapshot(audit)
+		fields := map[string]any{
+			"ok": true, "action": "code.subagents_filter", "view": s.snapView(&snap),
+			"view_id": root.ID, "session_id": root.External.SessionID,
+			"subagents_filter": externalSubagentsFilterMode(root.External),
 		}
 		s.respond(id, fields, audit)
 		s.publishAfterViewResponse(snap, audit)
@@ -4383,7 +4467,7 @@ func (s *contextService) handleCodeConfigOp(req *JsonVal, id any, audit *auditMe
 		return
 	}
 	s.respondError(id, "invalid_request",
-		fmt.Sprintf("unknown code-config action: %s (supported: list, status, agent, model, thinking)",
+		fmt.Sprintf("unknown code-config action: %s (supported: list, status, agent, model, thinking, subagents-filter)",
 			TruncBytes(action, 40)), audit, map[string]any{"op": "code-config"})
 }
 

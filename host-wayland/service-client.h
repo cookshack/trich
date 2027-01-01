@@ -449,6 +449,7 @@ typedef struct {
   char *container_ref;
   char *buffer_id;
   char *thinking;
+  char *subagents_filter;
   char *parent_session_id;
   char *lane;
   char *lane_kind;
@@ -603,6 +604,7 @@ typedef struct {
   char *last_message;
   char *status;
   char *last_turn;
+  char *subagents_filter;
   int prompt_active;
   char *view;
   char *adapter_id;

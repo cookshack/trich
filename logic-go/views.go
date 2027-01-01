@@ -643,14 +643,17 @@ type domainSession struct {
 	Status       string `json:"status"`
 	LastTurn     string `json:"last_turn,omitempty"`
 	PromptActive bool   `json:"prompt_active,omitempty"`
-	View         string `json:"view"`
-	AdapterID    string `json:"adapter_id,omitempty"`
-	BufferID     string `json:"buffer_id,omitempty"`
-	Work         string `json:"work,omitempty"`
-	Closed       bool   `json:"closed,omitempty"`
-	Running      bool   `json:"running,omitempty"`
-	CreatedAt    int64  `json:"created_at,omitempty"`
-	UpdatedAt    int64  `json:"updated_at,omitempty"`
+	// SubagentsFilter mirrors the root Code external view's persisted Assist
+	// lane filter ("active" = running-only, omitted = all lanes).
+	SubagentsFilter string `json:"subagents_filter,omitempty"`
+	View            string `json:"view"`
+	AdapterID       string `json:"adapter_id,omitempty"`
+	BufferID        string `json:"buffer_id,omitempty"`
+	Work            string `json:"work,omitempty"`
+	Closed          bool   `json:"closed,omitempty"`
+	Running         bool   `json:"running,omitempty"`
+	CreatedAt       int64  `json:"created_at,omitempty"`
+	UpdatedAt       int64  `json:"updated_at,omitempty"`
 }
 
 type domainFile struct {
@@ -3316,7 +3319,8 @@ func (s *contextService) buildDomain() ServiceDomain {
 					Status:       ext.Status,
 					LastTurn:     ext.LastTurn,
 					PromptActive: ext.Prompt.Active, View: rec.ID,
-					AdapterID: adapterID, BufferID: ext.BufferID,
+					SubagentsFilter: ext.SubagentsFilter,
+					AdapterID:       adapterID, BufferID: ext.BufferID,
 					Work:    liveWorkDir(s, rec, ext),
 					Running: ext.Prompt.Active || ext.Status == "busy" || ext.Status == "running",
 				})
