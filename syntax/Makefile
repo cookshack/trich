@@ -61,6 +61,11 @@ LIB_OBJS := $(BUILD)/tree-sitter.o \
 	$(BUILD)/trich_syntax.o \
 	$(BUILD)/host_bridge.o
 
+# The Makefile itself is a rebuild input: host freshness checks treat
+# syntax/Makefile as a syntax dependency, so changing flags or the object list
+# must rebuild objects/queries and refresh the cached archive.
+$(LIB_OBJS) $(BUILD)/queries_gen.h: Makefile
+
 .PHONY: all clean test check bench host-bridge-test acceptance-test acceptance
 
 all: $(LIB)
