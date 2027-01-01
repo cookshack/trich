@@ -3316,10 +3316,10 @@ func (s *contextService) handleCodeRowOp(req *JsonVal, id any, audit *auditMeta)
 		action = *v
 	}
 	switch action {
-	case "move", "select", "activate", "toggle-details", "view-json", "copy-markdown":
+	case "move", "select", "activate", "toggle-details", "view-json", "copy-markdown", "remove-from-here":
 	default:
 		s.respondError(id, "invalid_request",
-			fmt.Sprintf("unknown code-row action: %s (supported: move, select, activate, toggle-details, view-json, copy-markdown)", TruncBytes(action, 40)),
+			fmt.Sprintf("unknown code-row action: %s (supported: move, select, activate, toggle-details, view-json, copy-markdown, remove-from-here)", TruncBytes(action, 40)),
 			audit, nil)
 		return
 	}
@@ -3467,7 +3467,7 @@ func (s *contextService) handleCodeRowOp(req *JsonVal, id any, audit *auditMeta)
 			map[string]any{"details": newRow.ToolDetails})
 		return
 	}
-	if action == "view-json" || action == "copy-markdown" {
+	if action == "view-json" || action == "copy-markdown" || action == "remove-from-here" {
 		if delta != nil {
 			s.respondError(id, "invalid_request", "delta is not valid with "+action, audit, nil)
 			return
@@ -3502,6 +3502,100 @@ func (s *contextService) handleCodeRowOp(req *JsonVal, id any, audit *auditMeta)
 				"row "+TruncBytes(row.ID, 120)+" is not a message row", audit,
 				map[string]any{"view_id": rec.ID, "session": ext.SessionID,
 					"row": row.Row, "row_id": row.ID, "row_kind": row.Kind, "no_mutation": true})
+			return
+		}
+		if action == "remove-from-here" {
+			if part.Type != "user" {
+				s.respondError(id, "not_user_message",
+					"row "+TruncBytes(row.ID, 120)+" is not a user message row", audit,
+					map[string]any{"view_id": rec.ID, "session": ext.SessionID,
+						"row": row.Row, "row_id": row.ID, "row_kind": row.Kind,
+						"message_id": msgID, "no_mutation": true})
+				return
+			}
+			if externalCodeBusy(ext) {
+				s.respondError(id, "agent_busy", "Agent is busy", audit,
+					map[string]any{"view_id": rec.ID, "session": ext.SessionID,
+						"row": row.Row, "row_id": row.ID, "message_id": msgID,
+						"no_mutation": true})
+				return
+			}
+			adapterEntry, acode, amsg := s.adapterForRec(rec, action)
+			if adapterEntry == nil {
+				fields := map[string]any{"view_id": rec.ID, "session": ext.SessionID,
+					"row": row.Row, "row_id": row.ID, "message_id": msgID,
+					"no_mutation": true}
+				if s.extAdapterRefField(ext) != "" {
+					fields["adapter_id"] = s.extAdapterRefField(ext)
+				}
+				s.respondError(id, acode, amsg, audit, fields)
+				return
+			}
+			reverter, ok := adapterEntry.Adapter.(codeMessageReverter)
+			if !ok {
+				s.respondError(id, "adapter_error",
+					"adapter cannot revert Code messages", audit,
+					map[string]any{"view_id": rec.ID, "session": ext.SessionID,
+						"row": row.Row, "row_id": row.ID, "message_id": msgID,
+						"adapter": adapterEntry.displayName(), "adapter_id": adapterEntry.ID,
+						"no_mutation": true})
+				return
+			}
+			events, err := reverter.RevertMessage(ext.SessionID, msgID)
+			if err != nil {
+				fields := map[string]any{
+					"view_id": rec.ID, "session": ext.SessionID,
+					"row": row.Row, "row_id": row.ID, "message_id": msgID,
+					"adapter": adapterEntry.displayName(), "adapter_id": adapterEntry.ID,
+				}
+				if errors.Is(err, ErrOpenCodeSessionBusy) {
+					fields["no_mutation"] = true
+					s.respondError(id, "agent_busy", "Agent is busy", audit, fields)
+					return
+				}
+				if errors.Is(err, ErrOpenCodeMessageNotFound) {
+					fields["no_mutation"] = true
+					s.respondError(id, "message_not_found",
+						"message not found: "+TruncBytes(msgID, 120), audit, fields)
+					return
+				}
+				if errors.Is(err, ErrOpenCodeSessionNotFound) {
+					fields["no_mutation"] = true
+					s.respondError(id, "session_not_found",
+						"session not found: "+TruncBytes(ext.SessionID, 120), audit, fields)
+					return
+				}
+				if errors.Is(err, ErrOpenCodeRevertCommitted) {
+					truncateExternalTranscriptFromPart(ext, part)
+					s.seq++
+					snap := s.makeSnapshot(audit)
+					fields["view"] = s.snapView(&snap)
+					fields["no_mutation"] = false
+					s.respondError(id, "adapter_error",
+						"transcript reload failed after revert", audit, fields)
+					s.publish(snap)
+					return
+				}
+				fields["no_mutation"] = true
+				s.respondError(id, "adapter_error", err.Error(), audit, fields)
+				return
+			}
+			s.reloadExternalTranscriptAfterRevert(rec, events)
+			s.seq++
+			snap := s.makeSnapshot(audit)
+			rowsNow, _ := buildExternalRows(ext)
+			fields := map[string]any{
+				"ok": true, "view": s.snapView(&snap),
+				"view_id": rec.ID, "session": ext.SessionID,
+				"action": "remove-from-here", "message_id": msgID,
+				"removed_row_id": row.ID, "removed_row": row.Row,
+				"remaining_rows": len(rowsNow), "focus": s.vm.focus,
+			}
+			if ext.AdapterID != "" {
+				fields["adapter_id"] = s.adapterRefForExt(ext)
+			}
+			s.respond(id, fields, audit)
+			s.publish(snap)
 			return
 		}
 		if action == "copy-markdown" {

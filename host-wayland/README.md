@@ -8867,8 +8867,10 @@ The host implements a native Bred-compatible right-click context menu
   Pane`, `Refresh`), Markdown (`Edit Source`, `Reload`, plus `Open Link` when a
   link is selected), Output (`Rerun Command` when idle), Processes (`Details`,
   `Refresh`), and Code (`Prompt`, `Interrupt`) plus `Copy As Markdown` and
-  `View JSON` on message-part rows (in Bred contextItems order, before Prompt/
-  Interrupt and the run actions). `Copy As Markdown` sends `code-row`
+  `View JSON` on message-part rows, and `Remove From Here` on user message
+  rows (content and `user-meta`; disabled while busy), in Bred contextItems
+  order before Prompt/Interrupt and the run actions. `Copy As Markdown` sends
+  `code-row`
   `copy-markdown` and publishes the returned raw message Markdown/text to the
   host clipboard mirror (hidden `**`/heading marks preserved; tool/note rows
   use the rendered head/label; `nothing_to_copy` when empty) without switching
@@ -8876,7 +8878,24 @@ The host implements a native Bred-compatible right-click context menu
   `code-msg-<id>.json` scratch buffer containing the pretty JSON for the
   clicked message (preferring the adapter HTTP message object when available,
   otherwise local message/parts metadata; never persisted to restore and save
-  rejected as a non-file buffer); parent (`⋀`) and bury (`⟱`)
+  rejected as a non-file buffer). `Remove From Here` (`remove from here`
+  command, no default key; menu click target required) opens the inline
+  yes/no confirm
+  `Remove this prompt and everything after it? File changes are kept.` in the
+  clicked pane, capturing the clicked view and stable row id; no/Escape leaves
+  state untouched and restores any parked Code prompt. Yes sends `code-row`
+  `remove-from-here` to the clicked Code view's own session: the service
+  validates a user message row and idle state (`agent_busy` /
+  `not_user_message` / `no_message` / `message_not_found` reject with no
+  mutation), calls the optional adapter `RevertMessage` (`POST .../revert/stage`
+  with `files:false`, then `.../revert/commit`, then reloads history events and
+  replaces transcript-only state while preserving session agent/model/status,
+  queued prompts, and permissions/questions), and publishes one updated view.
+  Success says `Removed`; busy says `Agent is busy`; other failures yell
+  `Remove failed: ...` (bounded/redacted). Post-commit reload failure drops the
+  reverted suffix locally. Additive `host_code_message_remove` /
+  `host_code_remove_confirm` logs carry no prompt/transcript text or secrets.
+  Parent (`⋀`) and bury (`⟱`)
   icon actions for service panes; Cut/Copy/Paste enabled by editable/selection/
   clipboard state (read-only role never cuts/pastes) through the existing
   clipboard/PRIMARY/editops commands; `Spell Check Word` routed to the 151
@@ -8928,6 +8947,16 @@ The host implements a native Bred-compatible right-click context menu
   `logic-go/code_message_json_test.go` covers raw Markdown preservation
   (marks and trimming), tool fallback, no mutation/seq bump, grouped JSON
   parts/role, non-message rows, restore omission, and scratch save rejection.
+- **Code message Remove From Here coverage.** `tests/287-code-remove-from-here.sh`
+  covers user content/meta row items after `View JSON`, assistant-row absence,
+  busy disabled enable=0, confirm wording/submit/cancel no/Escape, transcript
+  reload dropping the clicked prompt and suffix while keeping the prefix, and
+  no secret/transcript-text leak in new logs; `logic-go/code_message_revert_test.go`
+  covers service reload/metadata/queued preservation, assistant/unknown-row/
+  busy no-mutation rejections, and fixture history filtering;
+  `logic-go/internal/opencodehttp/opencode_http_test.go` covers stage→commit→
+  reload order, `files:false`, busy/404 redaction, commit-failure clear, and
+  post-commit reload failure.
 - **Code-buffer run coverage.** `tests/266-code-context-run.sh` covers Code
   transcript fenced/inline/plain row targeting, line+code item gating, service
   `shell-run` Code-view resolution/cwd, other-pane split/refocus, Code prompt

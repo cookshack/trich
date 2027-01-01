@@ -467,6 +467,9 @@ const (
 
 var (
 	ErrOpenCodeSessionNotFound    = errors.New("opencode session not found")
+	ErrOpenCodeMessageNotFound    = errors.New("opencode message not found")
+	ErrOpenCodeSessionBusy        = errors.New("opencode session busy")
+	ErrOpenCodeRevertCommitted    = errors.New("opencode revert committed")
 	ErrOpenCodeAgentNotFound      = errors.New("opencode agent not found")
 	ErrOpenCodeModelNotFound      = errors.New("opencode model not found")
 	ErrOpenCodeVariantUnsupported = errors.New("opencode model variant unsupported")

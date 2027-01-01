@@ -3513,3 +3513,62 @@ Short transcripts still float the prompt directly under the content.
 - Root cause: the bottom-anchored prompt panel reserves real transcript rows (`view-inset` plus host `content_rows -= shift`), so rendered content ends at `content_bottom` above the panel, but scrollbar geometry still used the full pane bottom `y1` and drew its track/arrows/thumb underneath the panel (which is painted later). Pane scrollbar pointer hit-testing also omitted the prompt reservation entirely and used unadjusted visible rows, so thumb/max mapping mismatched the drawn bar and clicks in the prompt strip were captured as scrollbar clicks.
 - Fix: added shared `host_pane_content_viewport()` (`host_commands.c`, declared in `host_internal.h`) computing `content_y0`/`body_y0`/`content_bottom`/visible rows for the bottom Code Prompt/Steer panel, inline confirm rows, goto-line band and Dir pinned header; `host_render.c` uses it for both pane drawing and scrollbar geometry (`sb_y1 = content_bottom`, so track, arrows, thumb travel and horizontal bar end above the panel), `host_input.c` uses it for scrollbar hit-testing/drag with the same reduced visible rows. Pointer dispatch now tries `host_scrollbar_pointer_click` before prompt-panel outside-click absorption so the visible scrollbar remains clickable while panels are open (panel-internal clicks still win because the bar no longer overlaps the panel).
 - Coverage: new `host-wayland/tests/286-code-prompt-scrollbar.sh` (prompt open/multiline panel geometry, top/bottom arrow hit actions and reserved `max=20/21`, bottom-arrow PPM ink above the panel, prompt-strip click reaches prompt with no scrollbar log, close restores full-height bar, token non-leak) plus `246`/`167`/`115`/`263`/`275`/`261`/`243`/`202`/`158`/`129`/`102`/`178` and host-unit 4478/0 PASS. Host-only; no service/protocol/restore changes.
+
+## Code-buffer context-menu Remove From Here (M8-T69, 2027-01-01)
+
+- Owner report: the Code buffer right-click menu was missing Bred's
+  `Remove From Here` item added by `removeFromHere` in Bred's Code mode.
+- Parity: the item appears only on Code user message rows (the content row
+  and its `user-meta` timestamp/agent row), after `Copy As Markdown` and
+  `View JSON` and before `Prompt`/`Interrupt`/run actions. It is disabled
+  while the clicked Code entry is busy (`status=busy/running` or
+  `prompt_active`), matching Bred's `enable: busy ? 0 : 1`; assistant/tool/
+  status/prompt rows never offer it. Rows back the host check (kind and
+  `part:` id) and the service re-validates the resolved part is a user message
+  with a message id.
+- Command/confirm: `remove from here` is a registered no-default-key Code
+  command and requires a context-menu click target like `copy message`/`view
+  message json` (`no_context`, no mutation otherwise). Activating it captures
+  the clicked view and stable row id (not the mutable row index) and opens the
+  inline yes/no confirm kind `code-remove-confirm` with Bred's exact text
+  `Remove this prompt and everything after it? File changes are kept.` in the
+  clicked pane. No/Escape cancel without a request and restore any parked Code
+  prompt; yes sends `code-row` `remove-from-here` with the captured view/row id
+  and restores the parked prompt after the request.
+- Service/API: `code-row` action `remove-from-here` maps the row to its owning
+  part/message (`externalPartForRow`/`externalPartMessageID`) and rejects
+  non-messages (`no_message`), non-user rows (`not_user_message`), busy
+  entries (`agent_busy`, message `Agent is busy`), unknown rows
+  (`row_not_found`), and adapter errors without mutating state/seq. The live
+  HTTP adapter implements the existing optional-interface pattern via
+  `RevertMessage(sessionID, messageID)` in the opencodehttp package: `POST
+  /api/session/<sid>/revert/stage` with `{messageID, files:false}`, then `POST
+  /api/session/<sid>/revert/commit`, then reloads `/message` history into
+  events. 409 maps to `ErrOpenCodeSessionBusy`, 404 to message/session-not-
+  found sentinels, commit failure best-effort clears the staged revert
+  (`DELETE .../revert`) and leaves the local transcript untouched, and a
+  post-commit history failure maps to `ErrOpenCodeRevertCommitted` so the
+  service drops the reverted suffix locally instead of leaving removed rows
+  visible. Fixture-backed host tests emulate the same history cut by filtering
+  fixture events before the clicked message.
+- Reload/state: the service resets transcript-owned state (parts, part index,
+  tool maps, dirty/render caches, revisions, retry/active-error/queued tail
+  derivation) and replays the returned history events, preserving the live
+  session's agent/model/provider/variant/thinking/title/status/reattach,
+  permissions/questions, queued prompts/held maps, and row selection identity
+  (reconciled against the new rows, pinned bottom); a successful action returns
+  one snapshot (`view`, `message_id`, `removed_row_id`, `remaining_rows`) and
+  publishes it. Success says `Removed`; busy yells `Agent is busy`; other
+  failures yell `Remove failed: ...` (bounded/redacted). New logs
+  `host_code_remove_confirm` / `host_code_message_remove` carry no prompt,
+  transcript text, secrets, or tokens.
+- Coverage: new `host-wayland/tests/287-code-remove-from-here.sh` (user content
+  and meta items/order, assistant absence, busy disabled, confirm n/Escape/yes,
+  remove stage/reload result and old-position absence, log redaction) PASS;
+  `logic-go/code_message_revert_test.go` (user meta/content reload, metadata
+  and queued-prompt preservation, assistant/unknown/busy no-mutation rejection,
+  fixture history filtering) PASS; `logic-go/internal/opencodehttp/opencode_http_test.go`
+  (stage→commit→history order, `files:false`, 409/404 redaction, commit-failure
+  clear, post-commit reload failure) PASS; existing `266`/`268`/`269`/`184`/
+  `097`, host-unit (`host_prompt_is_yesno` for `code-remove-confirm`), and
+  focused Go tests PASS.

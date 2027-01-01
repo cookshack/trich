@@ -237,6 +237,55 @@ func (a *fixtureAdapter) AttachSession(sessionID string) (AdapterResult, []OpenC
 	}, events, nil
 }
 
+func fixtureEventReferencesMessage(ev OpenCodeEvent, messageID string) bool {
+	if messageID == "" || ev.Data == nil {
+		return false
+	}
+	for _, key := range []string{"assistantMessageID", "messageID", "inboxID", "inboxId"} {
+		if GetStr(ev.Data, key) == messageID {
+			return true
+		}
+	}
+	return false
+}
+
+// RevertMessage emulates opencode's revert-to-message for fixture-backed host
+// tests: the server history after commit is the fixture's session events
+// before the clicked message, which the service replays into a fresh view.
+func (a *fixtureAdapter) RevertMessage(sessionID, messageID string) ([]OpenCodeEvent, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.calls++
+	if sessionID == "" || !a.sessionKnownLocked(sessionID) {
+		return nil, fmt.Errorf("%w: %s", ErrOpenCodeSessionNotFound,
+			TruncBytes(sessionID, 120))
+	}
+	cut := -1
+	for i, ev := range a.events {
+		if OpenCodeEventSessionID(ev) != sessionID {
+			continue
+		}
+		if fixtureEventReferencesMessage(ev, messageID) {
+			cut = i
+			break
+		}
+	}
+	if cut < 0 {
+		return nil, fmt.Errorf("%w: %s", ErrOpenCodeMessageNotFound,
+			TruncBytes(messageID, 120))
+	}
+	events := []OpenCodeEvent{}
+	for i, ev := range a.events {
+		if i >= cut {
+			break
+		}
+		if OpenCodeEventSessionID(ev) == sessionID {
+			events = append(events, ev)
+		}
+	}
+	return events, nil
+}
+
 // ActiveSessions derives fixture live status from session.status /
 // session.execution events in order (last event wins).
 func (a *fixtureAdapter) ActiveSessions() (map[string]bool, error) {

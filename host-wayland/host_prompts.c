@@ -768,6 +768,9 @@ static void host_confirm_dialog_message(const Host *h, char *out, size_t cap) {
     snprintf(out, cap, "Delete \"%s\"?", target);
   else if (strcmp(h->host_prompt_kind, "code-sessions-delete") == 0)
     snprintf(out, cap, "Delete Code session \"%s\"?", target);
+  else if (strcmp(h->host_prompt_kind, "code-remove-confirm") == 0)
+    snprintf(out, cap,
+             "Remove this prompt and everything after it? File changes are kept.");
   else if (strcmp(h->host_prompt_kind, "code-overview-close-confirm") == 0)
     snprintf(out, cap, "Close buffer?");
   else if (strcmp(h->host_prompt_kind, "save-as-overwrite") == 0)
@@ -4401,6 +4404,9 @@ static void host_prompt_reset(Host *h) {
   h->host_prompt_pane[0] = '\0';
   h->host_prompt_owner[0] = '\0';
   h->host_prompt_owner_core = 0;
+  h->host_code_remove_view[0] = '\0';
+  h->host_code_remove_row_id[0] = '\0';
+  h->host_code_remove_row = 0;
   h->host_prompt_session[0] = '\0';
   h->host_prompt_dir[0] = '\0';
   h->host_prompt_text[0] = '\0';
@@ -6539,6 +6545,9 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
   h->host_prompt_active = 1;
   h->host_prompt_owner[0] = '\0';
   h->host_prompt_owner_core = 0;
+  h->host_code_remove_view[0] = '\0';
+  h->host_code_remove_row_id[0] = '\0';
+  h->host_code_remove_row = 0;
   if (h->svc) {
     const ServiceView *sv = service_client_view(h->svc);
     const ServiceViewEntry *oe = NULL;
@@ -7521,6 +7530,7 @@ int host_prompt_is_yesno(const char *kind) {
   return kind && (strcmp(kind, "dir-delete-confirm") == 0 ||
                   strcmp(kind, "code-sessions-delete") == 0 ||
                   strcmp(kind, "code-overview-close-confirm") == 0 ||
+                  strcmp(kind, "code-remove-confirm") == 0 ||
                   host_prompt_is_confirm(kind));
 }
 
@@ -10112,6 +10122,26 @@ int host_prompt_submit(Host *h) {
     printf("info host_prompt_result kind=code-overview-close-confirm "
            "action=submit choice=yes ok=%d view=%s result=%s\n",
            closed, view, closed ? "closed" : "failed");
+    fflush(stdout);
+    h->redraw_needed = 1;
+    return 1;
+  }
+  if (strcmp(kind, "code-remove-confirm") == 0) {
+    char view[96];
+    char row_id[256];
+    int row;
+    int ok;
+
+    snprintf(view, sizeof(view), "%s", h->host_code_remove_view);
+    snprintf(row_id, sizeof(row_id), "%s", h->host_code_remove_row_id);
+    row = h->host_code_remove_row;
+    host_prompt_clear(h, "submit");
+    ok = host_code_message_remove_send(h, view, row_id, row, "prompt");
+    (void)host_prompt_restore_parked_if_owner_focused(
+        h, view, "remove_from_here");
+    printf("info host_prompt_result kind=code-remove-confirm action=submit "
+           "choice=yes ok=%d view=%s row=%d result=%s\n",
+           ok, view[0] ? view : "-", row, ok ? "removed" : "failed");
     fflush(stdout);
     h->redraw_needed = 1;
     return 1;

@@ -966,6 +966,59 @@ func (a *httpOpenCodeAdapter) MessageJSON(sessionID, messageID string) (map[stri
 	return unwrapData(res), nil
 }
 
+// RevertMessage implements the Code context-menu Remove From Here action:
+// stage a revert to messageID with file changes kept, commit it, then reload
+// the session history as events for the service to replay into the transcript.
+func (a *httpOpenCodeAdapter) RevertMessage(sessionID, messageID string) ([]ocmodel.OpenCodeEvent, error) {
+	a.countCall()
+	sid := strings.TrimSpace(sessionID)
+	mid := strings.TrimSpace(messageID)
+	if sid == "" || mid == "" {
+		return nil, fmt.Errorf("%w: empty message id", ocmodel.ErrOpenCodeMessageNotFound)
+	}
+	stagePath := "/session/" + url.PathEscape(sid) + "/revert/stage"
+	if _, status, err := a.doJSON("POST", stagePath, map[string]any{
+		"messageID": mid, "files": false,
+	}); err != nil {
+		return nil, wrapRevertHTTPError(err, status)
+	}
+	commitPath := "/session/" + url.PathEscape(sid) + "/revert/commit"
+	if _, status, err := a.doJSON("POST", commitPath, map[string]any{}); err != nil {
+		// Commit failed after staging: best-effort clear so a staged boundary
+		// does not linger on the server; the local transcript stays untouched.
+		_, _, _ = a.doJSON("DELETE", "/session/"+url.PathEscape(sid)+"/revert", nil)
+		return nil, wrapRevertHTTPError(err, status)
+	}
+	events, err := a.collectHistoryEvents(sid)
+	if err != nil {
+		// The server already committed the revert: tell the service so it can
+		// drop the reverted suffix locally even though the full reload failed.
+		return nil, fmt.Errorf("%w: transcript reload failed: %s",
+			ocmodel.ErrOpenCodeRevertCommitted,
+			ocmodel.TruncBytes(a.sanitizeErrorText(err.Error()), 160))
+	}
+	return events, nil
+}
+
+func wrapRevertHTTPError(err error, status int) error {
+	if err == nil {
+		return nil
+	}
+	msg := ocmodel.TruncBytes(err.Error(), 200)
+	switch status {
+	case 409:
+		return fmt.Errorf("%w: %s", ocmodel.ErrOpenCodeSessionBusy, msg)
+	case 404:
+		low := strings.ToLower(msg)
+		if strings.Contains(low, "message") {
+			return fmt.Errorf("%w: %s", ocmodel.ErrOpenCodeMessageNotFound, msg)
+		}
+		return fmt.Errorf("%w: %s", ocmodel.ErrOpenCodeSessionNotFound, msg)
+	default:
+		return err
+	}
+}
+
 func (a *httpOpenCodeAdapter) collectHistoryEvents(sid string) ([]ocmodel.OpenCodeEvent, error) {
 	messages, err := a.fetchHistoryMessages(sid)
 	if err != nil {

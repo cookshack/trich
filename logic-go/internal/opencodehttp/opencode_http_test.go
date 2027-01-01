@@ -825,3 +825,230 @@ func TestHTTPActiveSnapshotOnSSEConnectAndReconnect(t *testing.T) {
 		t.Fatalf("active snapshot calls = %d want >=2", calls)
 	}
 }
+
+func TestHTTPAdapterRevertMessageStageCommitReload(t *testing.T) {
+	const token = "revert-secret-123"
+	work := t.TempDir()
+	var mu sync.Mutex
+	var order []string
+	var stageBody map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		mu.Lock()
+		order = append(order, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		switch {
+		case r.Method == "POST" && r.URL.Path == "/api/session/ses_revert/revert/stage":
+			raw, _ := io.ReadAll(r.Body)
+			var body map[string]any
+			if err := json.Unmarshal(raw, &body); err != nil {
+				t.Errorf("stage body invalid JSON: %v", err)
+			}
+			mu.Lock()
+			stageBody = body
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"data":{"messageID":"m2"}}`))
+		case r.Method == "POST" && r.URL.Path == "/api/session/ses_revert/revert/commit":
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == "GET" && r.URL.Path == "/api/session/ses_revert/message":
+			_, _ = w.Write([]byte(`{"data":[
+				{"id":"u1","type":"user","sessionID":"ses_revert","text":"keep","time":{"created":1}},
+				{"id":"a1","type":"assistant","sessionID":"ses_revert","content":[{"type":"text","text":"reply"}],"time":{"created":2}}
+			]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	a, err := newHTTPOpenCodeAdapterWithRawToken(
+		server.URL, "http-revert", token, work, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	events, err := a.RevertMessage("ses_revert", "m2")
+	if err != nil {
+		t.Fatalf("RevertMessage failed: %v", err)
+	}
+	mu.Lock()
+	gotOrder := append([]string(nil), order...)
+	gotBody := stageBody
+	mu.Unlock()
+	wantOrder := "POST /api/session/ses_revert/revert/stage,POST /api/session/ses_revert/revert/commit,GET /api/session/ses_revert/message"
+	if strings.Join(gotOrder, ",") != wantOrder {
+		t.Fatalf("revert request order = %v want %s", gotOrder, wantOrder)
+	}
+	if gotBody["messageID"] != "m2" {
+		t.Fatalf("stage messageID = %v want m2", gotBody["messageID"])
+	}
+	if files, ok := gotBody["files"].(bool); !ok || files {
+		t.Fatalf("stage files = %v want false (file changes kept)", gotBody["files"])
+	}
+	sawUser := false
+	sawText := false
+	for _, ev := range events {
+		if ev.Type == "session.inbox.enqueued" && ocmodel.GetStr(ev.Data, "inboxID") == "u1" {
+			sawUser = true
+		}
+		if ev.Type == "session.text.ended" && ocmodel.GetStr(ev.Data, "assistantMessageID") == "a1" {
+			sawText = true
+		}
+		if ocmodel.GetStr(ev.Data, "inboxID") == "m2" ||
+			ocmodel.GetStr(ev.Data, "assistantMessageID") == "m2" {
+			t.Fatalf("revert reload kept removed message event: %+v", ev)
+		}
+	}
+	if !sawUser || !sawText {
+		t.Fatalf("revert reload events missing kept transcript: %+v", events)
+	}
+}
+
+func TestHTTPAdapterRevertMessageErrorsAndRedaction(t *testing.T) {
+	const token = "revert-error-secret-456"
+	work := t.TempDir()
+	cases := []struct {
+		name       string
+		stageCode  int
+		stageBody  string
+		commitCode int
+		histCode   int
+		check      func(t *testing.T, err error, order []string)
+	}{
+		{
+			name: "busy", stageCode: http.StatusConflict,
+			stageBody: `{"error":"session busy token=` + token + `"}`,
+			check: func(t *testing.T, err error, order []string) {
+				if !errors.Is(err, ocmodel.ErrOpenCodeSessionBusy) {
+					t.Fatalf("409 error = %v want ErrOpenCodeSessionBusy", err)
+				}
+				if strings.Contains(err.Error(), token) {
+					t.Fatalf("revert error leaked token: %v", err)
+				}
+				if len(order) != 1 || !strings.HasSuffix(order[0], "/revert/stage") {
+					t.Fatalf("409 busy must stop before commit: %v", order)
+				}
+			},
+		},
+		{
+			name: "message-not-found", stageCode: http.StatusNotFound,
+			stageBody: `{"error":"message not found token=` + token + `"}`,
+			check: func(t *testing.T, err error, order []string) {
+				if !errors.Is(err, ocmodel.ErrOpenCodeMessageNotFound) {
+					t.Fatalf("404 error = %v want ErrOpenCodeMessageNotFound", err)
+				}
+				if strings.Contains(err.Error(), token) {
+					t.Fatalf("revert error leaked token: %v", err)
+				}
+				if len(order) != 1 {
+					t.Fatalf("404 must stop before commit: %v", order)
+				}
+			},
+		},
+		{
+			name: "commit-failure-clears-stage", commitCode: http.StatusInternalServerError,
+			check: func(t *testing.T, err error, order []string) {
+				if err == nil {
+					t.Fatal("commit failure should return an error")
+				}
+				if errors.Is(err, ocmodel.ErrOpenCodeRevertCommitted) {
+					t.Fatalf("commit failure must not report committed revert: %v", err)
+				}
+				want := []string{
+					"/api/session/ses_err/revert/stage",
+					"/api/session/ses_err/revert/commit",
+					"/api/session/ses_err/revert",
+				}
+				got := make([]string, len(order))
+				for i, item := range order {
+					parts := strings.SplitN(item, " ", 2)
+					got[i] = strings.TrimSpace(parts[len(parts)-1])
+				}
+				if len(got) != len(want) {
+					t.Fatalf("commit failure cleanup order = %v want %v", got, want)
+				}
+				for i := range want {
+					if got[i] != want[i] {
+						t.Fatalf("commit failure cleanup order = %v want %v", got, want)
+					}
+				}
+			},
+		},
+		{
+			name: "reload-failure-after-commit", histCode: http.StatusInternalServerError,
+			check: func(t *testing.T, err error, order []string) {
+				if !errors.Is(err, ocmodel.ErrOpenCodeRevertCommitted) {
+					t.Fatalf("post-commit reload error = %v want ErrOpenCodeRevertCommitted", err)
+				}
+				if len(order) != 3 {
+					t.Fatalf("reload failure should follow stage+commit: %v", order)
+				}
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var order []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "Bearer "+token {
+					http.Error(w, "unauthorized", http.StatusUnauthorized)
+					return
+				}
+				mu.Lock()
+				order = append(order, r.Method+" "+r.URL.Path)
+				mu.Unlock()
+				switch {
+				case r.Method == "POST" && r.URL.Path == "/api/session/ses_err/revert/stage":
+					if tc.stageCode != 0 {
+						w.WriteHeader(tc.stageCode)
+						if tc.stageBody != "" {
+							_, _ = w.Write([]byte(tc.stageBody))
+						}
+						return
+					}
+					_, _ = w.Write([]byte(`{"data":{"messageID":"m2"}}`))
+				case r.Method == "POST" && r.URL.Path == "/api/session/ses_err/revert/commit":
+					if tc.commitCode != 0 {
+						w.WriteHeader(tc.commitCode)
+						_, _ = w.Write([]byte(`{"error":"commit failed token=` + token + `"}`))
+						return
+					}
+					w.WriteHeader(http.StatusNoContent)
+				case r.Method == "DELETE" && r.URL.Path == "/api/session/ses_err/revert":
+					w.WriteHeader(http.StatusNoContent)
+				case r.Method == "GET" && r.URL.Path == "/api/session/ses_err/message":
+					if tc.histCode != 0 {
+						w.WriteHeader(tc.histCode)
+						_, _ = w.Write([]byte(`{"error":"history failed"}`))
+						return
+					}
+					_, _ = w.Write([]byte(`{"data":[]}`))
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer server.Close()
+			a, err := newHTTPOpenCodeAdapterWithRawToken(
+				server.URL, "http-revert-err", token, work, nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer a.Close()
+			_, err = a.RevertMessage("ses_err", "m2")
+			if err == nil {
+				t.Fatal("expected revert error")
+			}
+			if strings.Contains(err.Error(), token) {
+				t.Fatalf("revert error leaked token: %v", err)
+			}
+			mu.Lock()
+			gotOrder := append([]string(nil), order...)
+			mu.Unlock()
+			tc.check(t, err, gotOrder)
+		})
+	}
+}

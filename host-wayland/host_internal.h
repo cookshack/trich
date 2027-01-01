@@ -2296,6 +2296,8 @@ typedef struct {
   int prompt_target;
   int click_offset;
   int click_message;
+  int click_user_message;
+  char click_row_id[256];
   /* Set only while a menu action invokes the 151 spell-at-click command so
    * the command checks the clicked word without moving point/selection. */
   int click_dispatch;
@@ -2690,6 +2692,11 @@ struct Host {
    * buffer; core/no-service prompts use the single core buffer. */
   char host_prompt_owner[96];
   int host_prompt_owner_core;
+  /* Code context-menu Remove From Here confirm target: clicked Code view and
+   * stable row id captured before the prompt opens (never persisted/logged). */
+  char host_code_remove_view[96];
+  char host_code_remove_row_id[256];
+  int host_code_remove_row;
   int host_prompt_restoring;
   HostParkedPrompt *host_prompt_parked;
   int host_prompt_parked_count;
@@ -4882,6 +4889,9 @@ void host_close_buffer_result_log(Host *h, const char *phase,
 int host_close_buffer_send(Host *h, const char *view_id,
                                   const char *safe_path, const char *source,
                                   const char *action, const char *choice);
+int host_code_message_remove_send(Host *h, const char *view,
+                                         const char *row_id, int row,
+                                         const char *source);
 int host_close_buffer_ui_target(Host *h, const char *source,
                                        const char *action);
 void host_close_buffer_prompt_discard(Host *h, const char *source);

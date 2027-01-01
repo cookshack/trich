@@ -27,6 +27,9 @@ const MaxOpenCodeCatalogName = ocmodel.MaxOpenCodeCatalogName
 const MaxOpenCodeCatalogText = ocmodel.MaxOpenCodeCatalogText
 
 var ErrOpenCodeSessionNotFound = ocmodel.ErrOpenCodeSessionNotFound
+var ErrOpenCodeMessageNotFound = ocmodel.ErrOpenCodeMessageNotFound
+var ErrOpenCodeSessionBusy = ocmodel.ErrOpenCodeSessionBusy
+var ErrOpenCodeRevertCommitted = ocmodel.ErrOpenCodeRevertCommitted
 var ErrOpenCodeAgentNotFound = ocmodel.ErrOpenCodeAgentNotFound
 var ErrOpenCodeModelNotFound = ocmodel.ErrOpenCodeModelNotFound
 var ErrOpenCodeVariantUnsupported = ocmodel.ErrOpenCodeVariantUnsupported

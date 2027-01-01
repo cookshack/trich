@@ -12648,6 +12648,121 @@ static HostCmdResult host_cmd_copy_message(Host *h, const char *arg) {
   return HOST_CMD_FAILED;
 }
 
+int host_code_message_remove_send(Host *h, const char *view,
+                                         const char *row_id, int row,
+                                         const char *source) {
+  char fields[1024];
+  char esc_view[256];
+  char esc_row[512];
+  char rowlog[512];
+  char msg[320];
+  int ok = 0;
+  int response_ok = 0;
+  const char *code = "";
+  const char *err = "";
+  const char *src = source && source[0] ? source : "prompt";
+
+  if (!h || !h->svc)
+    return 0;
+  if (!view || !view[0] || !row_id || !row_id[0]) {
+    printf("info host_code_message_remove action=remove-from-here view=- "
+           "row=%d row_id=\"\" ok=0 response_ok=0 code=no_context "
+           "result=no_context source=%s context_mismatch=1 no_mutation=1\n",
+           row, src);
+    fflush(stdout);
+    return 0;
+  }
+  log_escape_text_limit(row_id, rowlog, sizeof(rowlog), 200);
+  if (json_escape_string(view, esc_view, sizeof(esc_view)) != 0 ||
+      json_escape_string(row_id, esc_row, sizeof(esc_row)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields),
+           "\"action\":\"remove-from-here\",\"view\":\"%s\",\"row\":%d,"
+           "\"row_id\":\"%s\"",
+           esc_view, row, esc_row);
+  ok = host_send_window_request(h, "code-row", fields);
+  response_ok = service_client_last_ok(h->svc);
+  code = service_client_last_code(h->svc);
+  printf("info host_code_message_remove action=remove-from-here view=%s "
+         "row=%d row_id=\"%s\" ok=%d response_ok=%d code=%s source=%s\n",
+         esc_view, row, rowlog, ok && response_ok ? 1 : 0, response_ok,
+         code && code[0] ? code : "-", src);
+  fflush(stdout);
+  h->redraw_needed = 1;
+  if (ok && response_ok) {
+    host_say(h, src, "Removed");
+    return 1;
+  }
+  if (ok && code && strcmp(code, "agent_busy") == 0) {
+    host_yell(h, src, "Agent is busy");
+    return 0;
+  }
+  err = service_client_last_error(h->svc);
+  snprintf(msg, sizeof(msg), "Remove failed: %s",
+           err && err[0] ? err : "request failed");
+  host_yell(h, src, msg);
+  return 0;
+}
+
+static HostCmdResult host_cmd_remove_from_here(Host *h, const char *arg) {
+  char view[160];
+  char row_id[256];
+  char esc_view[256];
+  char rowlog[512];
+  int row;
+  const ServiceView *v;
+  const ServiceViewEntry *ae;
+  const char *source = host_action_source(h, "command");
+  int busy;
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!h->context_menu.click_dispatch ||
+      !h->context_menu.code_target || !h->context_menu.click_message ||
+      !h->context_menu.click_user_message ||
+      !h->context_menu.view[0] || !h->context_menu.click_row_id[0]) {
+    printf("info host_code_message_remove action=remove-from-here view=- "
+           "row=- row_id=\"\" ok=0 response_ok=0 code=no_context "
+           "result=no_context source=%s context_mismatch=1 no_mutation=1\n",
+           source);
+    fflush(stdout);
+    return HOST_CMD_NOOP;
+  }
+  snprintf(view, sizeof(view), "%s", h->context_menu.view);
+  snprintf(row_id, sizeof(row_id), "%s", h->context_menu.click_row_id);
+  row = h->context_menu.click_line;
+  v = service_client_view(h->svc);
+  ae = v ? service_view_find_entry(v, view) : NULL;
+  busy = ae && ((ae->status &&
+                 (strcmp(ae->status, "busy") == 0 ||
+                  strcmp(ae->status, "running") == 0)) ||
+                ae->prompt_active);
+  if (json_escape_string(view, esc_view, sizeof(esc_view)) != 0)
+    return HOST_CMD_FAILED;
+  log_escape_text_limit(row_id, rowlog, sizeof(rowlog), 200);
+  if (busy) {
+    printf("info host_code_message_remove action=remove-from-here view=%s "
+           "row=%d row_id=\"%s\" ok=0 response_ok=0 code=agent_busy "
+           "result=busy source=%s no_mutation=1\n",
+           esc_view, row, rowlog, source);
+    fflush(stdout);
+    host_yell(h, source, "Agent is busy");
+    return HOST_CMD_NOOP;
+  }
+  host_prompt_open(h, "code-remove-confirm", "", view, "", "");
+  snprintf(h->host_code_remove_view, sizeof(h->host_code_remove_view), "%s",
+           view);
+  snprintf(h->host_code_remove_row_id, sizeof(h->host_code_remove_row_id),
+           "%s", row_id);
+  h->host_code_remove_row = row;
+  printf("info host_code_remove_confirm kind=code-remove-confirm view=%s "
+         "row=%d row_id=\"%s\" ok=1 source=%s\n",
+         esc_view, row, rowlog, source);
+  fflush(stdout);
+  return HOST_CMD_OK;
+}
+
 static HostCmdResult host_cmd_code_interrupt(Host *h, const char *arg) {
   (void)arg;
   if (!h->svc)
@@ -17415,6 +17530,8 @@ int host_context_menu_open(Host *h, double lx, double ly, const char *source) {
   int code_target = 0;
   int prompt_target = 0;
   int click_message = 0;
+  int click_user_message = 0;
+  char click_row_id[256];
   int mode_added = 0;
   const char *src = source ? source : "pointer";
   HostContextMenuItem *it;
@@ -17516,8 +17633,14 @@ int host_context_menu_open(Host *h, double lx, double ly, const char *source) {
       {
         const ServiceRow *sr = service_entry_row_at(ae, click_line);
 
-        if (sr && sr->id && strncmp(sr->id, "part:", 5) == 0)
+        if (sr && sr->id && strncmp(sr->id, "part:", 5) == 0) {
           click_message = 1;
+          snprintf(click_row_id, sizeof(click_row_id), "%s", sr->id);
+          if (sr->kind &&
+              (strcmp(sr->kind, "user") == 0 ||
+               strcmp(sr->kind, "user-meta") == 0))
+            click_user_message = 1;
+        }
       }
     }
   }
@@ -17529,6 +17652,9 @@ int host_context_menu_open(Host *h, double lx, double ly, const char *source) {
   m->code_target = code_target;
   m->prompt_target = prompt_target;
   m->click_message = click_message;
+  m->click_user_message = click_user_message;
+  snprintf(m->click_row_id, sizeof(m->click_row_id), "%s",
+           click_row_id);
 
   /* Mode-specific items lead the menu: Bred mode.context equivalents first,
    * followed by the editable/Code buffer run actions, which are mode-scoped
@@ -17540,14 +17666,26 @@ int host_context_menu_open(Host *h, double lx, double ly, const char *source) {
 
     /* Message-specific Code actions lead the mode block before Prompt/
      * Interrupt and the run actions, in Bred contextItems order (Copy As
-     * Markdown, View JSON); only rows backed by a message part get them
-     * (status/permission/question rows do not). */
+     * Markdown, View JSON, Remove From Here on user messages); only rows
+     * backed by a message part get the copy/view items, and only user message
+     * rows get Remove From Here. */
     if (code_target && click_message) {
       host_context_item_from_cmd(h, m, surface, "Copy As Markdown",
                                  "copy message", 1);
       host_context_item_from_cmd(h, m, surface, "View JSON",
                                  "view message json", 1);
       mode_added += 2;
+      if (click_user_message) {
+        int busy = ae &&
+            ((ae->status &&
+              (strcmp(ae->status, "busy") == 0 ||
+               strcmp(ae->status, "running") == 0)) ||
+             ae->prompt_active);
+
+        host_context_item_from_cmd(h, m, surface, "Remove From Here",
+                                   "remove from here", !busy);
+        mode_added++;
+      }
     }
     mode_added += host_context_mode_items(h, m, ae, surface);
     if (editable || code_target || prompt_target) {
@@ -18093,7 +18231,8 @@ static int host_context_activate_item(Host *h, int idx, const char *source) {
     if (!(focus_rc < 0)) {
       if (strcmp(item.cmd, "spell check word at click") == 0 ||
           strcmp(item.cmd, "view message json") == 0 ||
-          strcmp(item.cmd, "copy message") == 0)
+          strcmp(item.cmd, "copy message") == 0 ||
+          strcmp(item.cmd, "remove from here") == 0)
         h->context_menu.click_dispatch = 1;
       rc = host_execute_named(h, item.cmd, "context", "run");
       h->context_menu.click_dispatch = 0;
@@ -18942,6 +19081,8 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_rich, NULL, HOST_SURF_EDITABLE },
   { "copy message", "Copy clicked Code message as Markdown", "",
     HOST_CTX_SERVICE, host_cmd_copy_message, NULL, HOST_SURF_CODE },
+  { "remove from here", "Remove clicked Code prompt and messages after it", "",
+    HOST_CTX_SERVICE, host_cmd_remove_from_here, NULL, HOST_SURF_CODE },
   { "view message json", "View clicked Code message as JSON", "",
     HOST_CTX_SERVICE, host_cmd_view_message_json, NULL, HOST_SURF_CODE },
   { "markdown edit", "Edit Markdown source buffer", "e", HOST_CTX_SERVICE,
