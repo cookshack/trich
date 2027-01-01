@@ -5316,6 +5316,7 @@ func (s *contextService) closeAsync() {
 		s.flushSymbolIndex()
 		s.closeSymbolIndex()
 		s.closeSymbolLSP()
+		s.closeSessionCatalogWriter()
 	})
 }
 

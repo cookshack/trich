@@ -168,6 +168,9 @@ func sanitizeCatalogEntry(e *codeSessionCatalogEntry) *codeSessionCatalogEntry {
 func (s *contextService) saveSessionCatalog() {
 	path := s.sessionCatalogPath()
 	if path == "" || s.sessionCatalog == nil {
+		if path == "" {
+			s.closeSessionCatalogWriter()
+		}
 		return
 	}
 	if len(s.sessionCatalogDirty) == 0 {
@@ -180,12 +183,23 @@ func (s *contextService) saveSessionCatalog() {
 	for sid := range s.sessionCatalogDirty {
 		dirty[sid] = true
 	}
-	if err := sessionCatalogSQLiteSave(path, dirty, s.sessionCatalog); err != nil {
+	if s.sessionCatalogWriter == nil {
+		s.sessionCatalogWriter = &sessionCatalogSQLiteWriter{}
+	}
+	if err := s.sessionCatalogWriter.save(path, dirty, s.sessionCatalog); err != nil {
 		return
 	}
 	for sid := range dirty {
 		delete(s.sessionCatalogDirty, sid)
 	}
+}
+
+func (s *contextService) closeSessionCatalogWriter() {
+	if s == nil || s.sessionCatalogWriter == nil {
+		return
+	}
+	s.sessionCatalogWriter.close()
+	s.sessionCatalogWriter = nil
 }
 
 func (s *contextService) catalogEntryCopy(sessionID string) *codeSessionCatalogEntry {
