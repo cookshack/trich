@@ -5520,10 +5520,11 @@ counts/status only.
   `e`/`Enter`/`n`/`p` route to output error navigation; `g` is disabled to avoid
   accidental re-commit. `C-x v r` prompts `Reset Git dir?` and runs
   `git reset HEAD~1` on yes. `C-x v i` shows `HEAD` via bounded `show` with
-  `HEAD~n` stepping; `C-x v m` switches main or master; `C-x v u` pulls the
-  current branch from its upstream remotename (Bred `git-pull-with-name`
-  behavior); `C-x v p` runs the `push` shell command like Bred (your PATH
-  `push` wrapper/mirror-aware helper), leaving untracked files untouched.
+  `HEAD~n` stepping; `C-x v m` switches main or master; `C-x v u` runs Bred's
+  `git-pull-with-name` shell command in a normal shell output view (PATH
+  helper; `Shell: git-pull-with-name` title/buffer/command, repeat pulls reuse
+  that output view); `C-x v p` runs the `push` shell command like Bred (your
+  PATH `push` wrapper/mirror-aware helper), leaving untracked files untouched.
 - **Log universal range**: `C-u C-x v L` / `C-u C-x v l` (and `vc log`/
   `vc log one-line` executed with universal arg) pass `range:"main..HEAD"`.
 - **GitHub hub/PRs/review** use bounded Go HTTP with 5s timeout, 4 MiB body /

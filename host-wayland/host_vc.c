@@ -2842,18 +2842,8 @@ int host_vc_main(Host *h, const char *source) {
 int host_vc_pull(Host *h, const char *source) {
   if (!h || !h->svc)
     return 0;
-  return host_vc_shell_request(
-      h,
-      "b=$(git rev-parse --abbrev-ref HEAD); echo \"BRANCH: $b\"; "
-      "if [ -z \"$b\" ] || [ \"$b\" = HEAD ]; then echo Failed to get branch; "
-      "exit 1; fi; "
-      "r=$(git for-each-ref --format='%(upstream:remotename)' "
-      "\"$(git symbolic-ref -q HEAD)\"); echo \"REMOTE: $r\"; "
-      "if [ -z \"$r\" ]; then echo Failed to get remote; "
-      "echo \"  looked for $(git symbolic-ref -q HEAD)\"; "
-      "echo \"## Remote branches\"; git branch -r | grep \"$b\"; exit 1; fi; "
-      "echo \"git pull $r $b\"; git pull \"$r\" \"$b\"",
-      "vc_pull", source ? source : "command");
+  return host_vc_shell_request(h, "git-pull-with-name", "vc_pull",
+                               source ? source : "command");
 }
 
 int host_vc_stash_all(Host *h, const char *source) {

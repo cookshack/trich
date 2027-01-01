@@ -40,7 +40,7 @@ Evidence: `tests/234-vc-bred.sh` (local), `tests/235-vc-github.sh`
 | `C-x v r` `vc reset` | y/n confirm then `git reset HEAD~1`; native `vc refresh` remains a command and `g` in VC views |
 | `C-x v R` `vc review` | branch/origin parse, cached PR or PR-number prompt, PR branch check, fetch/default update, prefilled Code review prompt |
 | `C-x v s`/`C-x v S` log search | full/one-line `-S` pickaxe prompts/history/redaction |
-| `C-x v u` `vc pull` | upstream remotename/branch pull in shell output view |
+| `C-x v u` `vc pull` | Bred's `git-pull-with-name` shell command in output view (PATH helper; neat `Shell: git-pull-with-name` title/buffer/command) |
 | `C-x v v` `vc status` | raw `git status` in shell output view (Bred parity); structured read-only `status` remains for `vc open status`/Assist/protocol |
 | `C-x v w` `vc stash` | `git stash --include-untracked` |
 | Equal keys `a`/`e`/`Enter`/`o`/`n`/`p`/`<`/`>` | apply hunk (+ reverse prompt), open source current/other pane, hunk/commit navigation |

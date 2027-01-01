@@ -11,7 +11,21 @@ D="$TMP/vc-bred"
 RT="$D/runtime"
 WORK="$D/work"
 SOCK="$RT/context.sock"
-mkdir -p "$RT" "$WORK" "$D/steps"
+mkdir -p "$RT" "$WORK" "$D/steps" "$D/helperbin"
+# Deterministic PATH stand-in for Bred's git-pull-with-name helper (C-x v u).
+echo '#!/bin/sh' >"$D/helperbin/git-pull-with-name"
+cat >>"$D/helperbin/git-pull-with-name" <<'HELPER'
+printf 'called\n' >"$VC_PULL_TEST_MARK"
+b=$(git rev-parse --abbrev-ref HEAD | tr -d '\n')
+echo "BRANCH: $b"
+if [ -z "$b" ] || [ "$b" = HEAD ]; then echo "Failed to get branch"; exit 1; fi
+r=$(git for-each-ref --format='%(upstream:remotename)' "$(git symbolic-ref -q HEAD)")
+echo "REMOTE: $r"
+if [ -z "$r" ]; then echo "Failed to get remote"; exit 1; fi
+echo "git pull $r $b"
+git pull "$r" "$b"
+HELPER
+chmod +x "$D/helperbin/git-pull-with-name"
 chmod 700 "$RT"
 
 git -C "$WORK" init -q -b main
@@ -32,6 +46,7 @@ cat >"$D/profile.json" <<JSON
 JSON
 chmod 600 "$D/profile.json"
 
+PATH="$D/helperbin:$PATH" VC_PULL_TEST_MARK="$D/pull-helper-called" \
 "$GO_WRAPPER" --service socket --runtime-dir "$RT" \
   --work "$WORK" --context-id ctx-vc-bred --role command \
   --profile-config "$D/profile.json" \
@@ -371,6 +386,8 @@ SCRIPT
 run_host pull "$D/pull.txt"
 grep -q '^info vc_shell action=vc_pull .* response_ok=1' "$D/pull.out" || {
   echo "test: 234 vc pull request missing" >&2; exit 1; }
+[ -f "$D/pull-helper-called" ] || {
+  echo "test: 234 vc pull did not run git-pull-with-name helper" >&2; exit 1; }
 [ "$(git -C "$WORK" log --format=%s -1)" = "remote change" ] || {
   echo "test: 234 vc pull did not fast-forward" >&2; git -C "$WORK" log --oneline -3 >&2; exit 1; }
 
