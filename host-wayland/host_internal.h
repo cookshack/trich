@@ -183,9 +183,17 @@ typedef struct {
  * the same proportional top/bottom/side padding as the titlebar slot at every
  * font zoom/display scale (shared by window close, modeline close and Dir
  * header close via host_close_x_scale). */
-#define HOST_CHROME_ICON_STROKE_LOGICAL 2.0
+/* Runtime-tunable visual metrics (Options ui.* entries; defaults preserve the
+ * historical pixel values). See host_tuning.c / host_tuning_apply_options. */
+extern double host_tuning_chrome_icon_stroke;
+extern double host_tuning_close_x_radius;
+extern double host_tuning_scrollbar_scale;
+extern double host_tuning_confirm_msg_scale;
+extern double host_tuning_confirm_btn_scale;
 
-#define HOST_CLOSE_X_RADIUS_LOGICAL 5.5
+#define HOST_CHROME_ICON_STROKE_LOGICAL host_tuning_chrome_icon_stroke
+
+#define HOST_CLOSE_X_RADIUS_LOGICAL host_tuning_close_x_radius
 
 static inline int host_chrome_icon_stroke(double sc) {
   int t;
@@ -214,20 +222,20 @@ static inline int host_chrome_icon_stroke(double sc) {
 #define HOST_WINDOW_MOVE_DRAG_THRESHOLD_LOGICAL 4.0
 
 /* Trich's custom scrollbars (js/scrollbar.mjs, css/bred.css). */
-#define SCROLLBAR_W_LOGICAL 18
+#define SCROLLBAR_W_LOGICAL (18.0 * host_tuning_scrollbar_scale)
 
-#define SCROLLBAR_H_LOGICAL 18
+#define SCROLLBAR_H_LOGICAL (18.0 * host_tuning_scrollbar_scale)
 
-#define SCROLLBAR_BTN_LOGICAL 18
+#define SCROLLBAR_BTN_LOGICAL (18.0 * host_tuning_scrollbar_scale)
 
-#define SCROLLBAR_MIN_THUMB_LOGICAL 22
+#define SCROLLBAR_MIN_THUMB_LOGICAL (22.0 * host_tuning_scrollbar_scale)
 
 /* Arrow triangle metrics (logical px); double arrows stack two triangles
  * separated by the gap. */
-#define SCROLLBAR_ARROW_HALF_LOGICAL 6
-#define SCROLLBAR_ARROW_DOUBLE_LOGICAL 6
-#define SCROLLBAR_ARROW_SINGLE_LOGICAL 8
-#define SCROLLBAR_ARROW_GAP_LOGICAL 1
+#define SCROLLBAR_ARROW_HALF_LOGICAL (6.0 * host_tuning_scrollbar_scale)
+#define SCROLLBAR_ARROW_DOUBLE_LOGICAL (6.0 * host_tuning_scrollbar_scale)
+#define SCROLLBAR_ARROW_SINGLE_LOGICAL (8.0 * host_tuning_scrollbar_scale)
+#define SCROLLBAR_ARROW_GAP_LOGICAL (1.0 * host_tuning_scrollbar_scale)
 
 #define WINDOW_CTRL_COUNT 4
 
@@ -627,12 +635,12 @@ typedef struct {
 
 #define HOST_CONFIRM_INLINE_ROWS 2
 
-/* Message and buttons at 1.2x base (halfway between the 1x base font and the
- * previous 1.4x prompt), staying above body size while matching each other in
- * the same inline row. */
-#define HOST_CONFIRM_MSG_SCALE 1.2
+/* Message and buttons at 1.2x base by default (runtime-tunable via
+ * ui.confirmMessageScale / ui.confirmButtonScale), staying above body size
+ * while matching each other in the same inline row. */
+#define HOST_CONFIRM_MSG_SCALE host_tuning_confirm_msg_scale
 
-#define HOST_CONFIRM_BTN_SCALE 1.2
+#define HOST_CONFIRM_BTN_SCALE host_tuning_confirm_btn_scale
 
 /* Quit/restart guard prompt list: up to 4 readable items plus a "+N more"
  * marker, each sanitized/bounded; never buffer contents or secrets. */
@@ -5032,6 +5040,7 @@ int host_code_save_default_thinking(Host *h, const char *mode,
 const char *host_code_new_session_agent(const Host *h);
 void host_code_new_session_extra(const Host *h, char *out, size_t cap);
 void host_code_defaults_apply_option(Host *h, const HostOption *o);
+void host_tuning_apply_options(Host *h);
 void host_code_defaults_load_options(Host *h);
 void host_code_initial_prompt(Host *h);
 void host_code_agent_recent_observe(Host *h);

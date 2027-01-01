@@ -156,6 +156,7 @@ void host_processes_options_sync(Host *h) {
 
   if (!h)
     return;
+  host_tuning_apply_options(h);
   h->top_hidden_count = 0;
   memset(h->top_hidden_cols, 0, sizeof(h->top_hidden_cols));
   h->top_units_bytes = 0;

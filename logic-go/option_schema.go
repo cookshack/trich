@@ -173,6 +173,26 @@ var optionSchemaGo = map[string]OptionSpec{
 		Type: "str", Enum: []string{"human", "bytes"}, HasDefault: true, Default: "human",
 		Source: "built-in top memory/size cell units (host renderer)",
 	},
+	"ui.chromeIconStroke": {
+		Type: "float", HasDefault: true, Default: 2.0, Dynamic: true,
+		Source: "host-wayland/host_tuning.c chrome icon stroke logical px",
+	},
+	"ui.closeXRadius": {
+		Type: "float", HasDefault: true, Default: 5.5, Dynamic: true,
+		Source: "host-wayland/host_tuning.c close-x radius logical px",
+	},
+	"ui.confirmButtonScale": {
+		Type: "float", HasDefault: true, Default: 1.2, Dynamic: true,
+		Source: "host-wayland/host_tuning.c inline confirm button scale",
+	},
+	"ui.confirmMessageScale": {
+		Type: "float", HasDefault: true, Default: 1.2, Dynamic: true,
+		Source: "host-wayland/host_tuning.c inline confirm message scale",
+	},
+	"ui.scrollbarScale": {
+		Type: "float", HasDefault: true, Default: 1.0, Dynamic: true,
+		Source: "host-wayland/host_tuning.c scrollbar logical-px scale",
+	},
 }
 
 func OptionSchemaSpec(name string) (OptionSpec, bool) {

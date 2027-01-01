@@ -46,7 +46,7 @@ HOST_SOURCES := wayland-host.c host_platform.c host_render.c host_cache.c host_i
 	host_input_queue.c host_prompts.c host_special_views.c host_commands.c \
 	host_clipboard.c host_latency.c host_assist.c host_processes.c \
 	host_vc.c host_markdown.c host_docker.c host_apt.c host_utility_views.c host_spell.c \
-	host_visual.c host_compare.c host_shell.c
+	host_visual.c host_compare.c host_shell.c host_tuning.c
 HOST_HEADERS := host_internal.h host_latency.h service-client.h host_processes.h \
 	host_docker.h host_apt.h host_utility_views.h host_spell.h host_shell.h
 ROOT_PACKAGE_JSON := ../package.json
@@ -168,6 +168,25 @@ check-fast: $(BIN) $(PPM_CHECK) $(HOST_UNIT_TESTS)
 	TRICH_HOST_TEST_RETRY_SPECS="$(HOST_TEST_RETRY_STAGES)" \
 	./test-headless.sh --fast
 
+# Opt-in AddressSanitizer + UndefinedBehaviorSanitizer host unit-test run.
+# Builds into build/san so the normal production objects are untouched.
+# LeakSanitizer is disabled by default because ptrace-based leak checking is
+# unreliable in nested containers; override SAN_ASAN_OPTIONS to enable it.
+SAN_DIR := build/san
+SAN_CFLAGS := -O1 -g -std=c11 -Wall -Wextra -fno-omit-frame-pointer \
+	-fsanitize=address,undefined $(shell pkg-config --cflags $(PKGS))
+SAN_CORE_CFLAGS := -O1 -g -std=c11 -Wall -Wextra -D_POSIX_C_SOURCE=200809L \
+	-fno-omit-frame-pointer -fsanitize=address,undefined
+SAN_LDLIBS := $(shell pkg-config --libs $(PKGS)) -lm -fsanitize=address,undefined
+SAN_ASAN_OPTIONS ?= detect_leaks=0:abort_on_error=1
+san:
+	$(MAKE) --no-print-directory BUILD_DIR=$(SAN_DIR) \
+	  HOST_UNIT_TESTS=$(SAN_DIR)/host-unit-tests \
+	  CFLAGS="$(SAN_CFLAGS)" CORE_CFLAGS="$(SAN_CORE_CFLAGS)" \
+	  LDLIBS="$(SAN_LDLIBS)" $(SAN_DIR)/host-unit-tests
+	ASAN_OPTIONS="$(SAN_ASAN_OPTIONS)" UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+	  $(SAN_DIR)/host-unit-tests
+
 check-saveas: $(BIN)
 	./test-saveas.sh
 
@@ -189,4 +208,4 @@ $(HOST_UNIT_TESTS): $(UNIT_TEST_OBJS) $(CLIENT_OBJ) $(PROTO_OBJ) $(VIEWPORTER_OB
 clean:
 	rm -rf $(BUILD_DIR) $(BIN)
 
-.PHONY: all check check-fast check-saveas clean syntax-lib icons
+.PHONY: all check check-fast check-saveas clean syntax-lib icons san

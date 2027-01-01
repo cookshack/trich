@@ -245,6 +245,36 @@
       ],
       "default": "human",
       "source": "built-in top memory/size cell units (host renderer)"
+    },
+    "ui.chromeIconStroke": {
+      "type": "float",
+      "default": 2,
+      "dynamic": true,
+      "source": "host-wayland/host_tuning.c chrome icon stroke logical px"
+    },
+    "ui.closeXRadius": {
+      "type": "float",
+      "default": 5.5,
+      "dynamic": true,
+      "source": "host-wayland/host_tuning.c close-x radius logical px"
+    },
+    "ui.confirmButtonScale": {
+      "type": "float",
+      "default": 1.2,
+      "dynamic": true,
+      "source": "host-wayland/host_tuning.c inline confirm button scale"
+    },
+    "ui.confirmMessageScale": {
+      "type": "float",
+      "default": 1.2,
+      "dynamic": true,
+      "source": "host-wayland/host_tuning.c inline confirm message scale"
+    },
+    "ui.scrollbarScale": {
+      "type": "float",
+      "default": 1,
+      "dynamic": true,
+      "source": "host-wayland/host_tuning.c scrollbar logical-px scale"
     }
   }
 }

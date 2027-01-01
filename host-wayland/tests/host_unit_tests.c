@@ -5155,6 +5155,53 @@ static void test_window_resize_edges(void) {
             "null host has no resize edges");
 }
 
+static void test_ui_tuning_options(void) {
+  Host h;
+  PJson vals[5];
+  const char *names[5] = {
+    "ui.chromeIconStroke", "ui.closeXRadius", "ui.scrollbarScale",
+    "ui.confirmMessageScale", "ui.confirmButtonScale"
+  };
+  double want[5] = { 3.0, 7.25, 1.25, 1.5, 0.9 };
+  int i;
+
+  memset(&h, 0, sizeof(h));
+  for (i = 0; i < 5; i++) {
+    memset(&vals[i], 0, sizeof(vals[i]));
+    vals[i].kind = PJ_NUM;
+    vals[i].num = want[i];
+    snprintf(h.options.items[i].name, sizeof(h.options.items[i].name), "%s",
+             names[i]);
+    h.options.items[i].value = &vals[i];
+  }
+  h.options.count = 5;
+  host_tuning_apply_options(&h);
+  CHECK(fabs(host_tuning_chrome_icon_stroke - 3.0) < 1e-9,
+        "ui.chromeIconStroke applied");
+  CHECK(fabs(host_tuning_close_x_radius - 7.25) < 1e-9,
+        "ui.closeXRadius applied");
+  CHECK(fabs(host_tuning_scrollbar_scale - 1.25) < 1e-9,
+        "ui.scrollbarScale applied");
+  CHECK(fabs(host_tuning_confirm_msg_scale - 1.5) < 1e-9,
+        "ui.confirmMessageScale applied");
+  CHECK(fabs(host_tuning_confirm_btn_scale - 0.9) < 1e-9,
+        "ui.confirmButtonScale applied");
+  vals[0].num = 999.0;
+  vals[1].num = -5.0;
+  host_tuning_apply_options(&h);
+  CHECK(fabs(host_tuning_chrome_icon_stroke - 8.0) < 1e-9,
+        "ui.chromeIconStroke clamps high");
+  CHECK(fabs(host_tuning_close_x_radius - 1.0) < 1e-9,
+        "ui.closeXRadius clamps low");
+  host_tuning_apply_options(NULL);
+  CHECK(fabs(host_tuning_chrome_icon_stroke - 2.0) < 1e-9 &&
+        fabs(host_tuning_close_x_radius - 5.5) < 1e-9 &&
+        fabs(host_tuning_scrollbar_scale - 1.0) < 1e-9 &&
+        fabs(host_tuning_confirm_msg_scale - 1.2) < 1e-9 &&
+        fabs(host_tuning_confirm_btn_scale - 1.2) < 1e-9,
+        "ui tuning resets to defaults");
+}
+
 int main(void) {
   test_command_canon();
   test_function_key_names();
@@ -5211,6 +5258,7 @@ int main(void) {
   test_spell_helpers();
   test_test_buf_helpers();
   test_color_glyph_blit();
+  test_ui_tuning_options();
   printf("unit: host in-process checks=%d failures=%d\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }

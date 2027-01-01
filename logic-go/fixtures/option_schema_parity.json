@@ -379,6 +379,51 @@
               "human",
               "bytes"
             ]
+          },
+          "ui.chromeIconStroke": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 2,
+            "dynamic": true
+          },
+          "ui.closeXRadius": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 5.5,
+            "dynamic": true
+          },
+          "ui.confirmButtonScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1.2,
+            "dynamic": true
+          },
+          "ui.confirmMessageScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1.2,
+            "dynamic": true
+          },
+          "ui.scrollbarScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1,
+            "dynamic": true
           }
         },
         "layers": {
@@ -869,6 +914,51 @@
               "bytes"
             ]
           },
+          "ui.chromeIconStroke": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 2,
+            "dynamic": true
+          },
+          "ui.closeXRadius": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 5.5,
+            "dynamic": true
+          },
+          "ui.confirmButtonScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1.2,
+            "dynamic": true
+          },
+          "ui.confirmMessageScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1.2,
+            "dynamic": true
+          },
+          "ui.scrollbarScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1,
+            "dynamic": true
+          },
           "unknown.global": {
             "type": "struct",
             "source": "global",
@@ -1335,6 +1425,51 @@
               "human",
               "bytes"
             ]
+          },
+          "ui.chromeIconStroke": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 2,
+            "dynamic": true
+          },
+          "ui.closeXRadius": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 5.5,
+            "dynamic": true
+          },
+          "ui.confirmButtonScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1.2,
+            "dynamic": true
+          },
+          "ui.confirmMessageScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1.2,
+            "dynamic": true
+          },
+          "ui.scrollbarScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1,
+            "dynamic": true
           }
         },
         "layers": {
@@ -1790,6 +1925,51 @@
               "human",
               "bytes"
             ]
+          },
+          "ui.chromeIconStroke": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 2,
+            "dynamic": true
+          },
+          "ui.closeXRadius": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 5.5,
+            "dynamic": true
+          },
+          "ui.confirmButtonScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1.2,
+            "dynamic": true
+          },
+          "ui.confirmMessageScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1.2,
+            "dynamic": true
+          },
+          "ui.scrollbarScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1,
+            "dynamic": true
           },
           "unknown.null": {
             "type": "null",
@@ -2486,6 +2666,51 @@
               "human",
               "bytes"
             ]
+          },
+          "ui.chromeIconStroke": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 2,
+            "dynamic": true
+          },
+          "ui.closeXRadius": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 5.5,
+            "dynamic": true
+          },
+          "ui.confirmButtonScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1.2,
+            "dynamic": true
+          },
+          "ui.confirmMessageScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1.2,
+            "dynamic": true
+          },
+          "ui.scrollbarScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1,
+            "dynamic": true
           },
           "z.unknown.000": {
             "type": "int",
@@ -3305,51 +3530,6 @@
             "layers": {
               "global": 90
             }
-          },
-          "z.unknown.091": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 91
-            }
-          },
-          "z.unknown.092": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 92
-            }
-          },
-          "z.unknown.093": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 93
-            }
-          },
-          "z.unknown.094": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 94
-            }
-          },
-          "z.unknown.095": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 95
-            }
           }
         },
         "layers": {
@@ -3893,6 +4073,51 @@
               "human",
               "bytes"
             ]
+          },
+          "ui.chromeIconStroke": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 2,
+            "dynamic": true
+          },
+          "ui.closeXRadius": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 5.5,
+            "dynamic": true
+          },
+          "ui.confirmButtonScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1.2,
+            "dynamic": true
+          },
+          "ui.confirmMessageScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1.2,
+            "dynamic": true
+          },
+          "ui.scrollbarScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1,
+            "dynamic": true
           }
         },
         "layers": {
@@ -4289,6 +4514,51 @@
               "human",
               "bytes"
             ]
+          },
+          "ui.chromeIconStroke": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 2,
+            "dynamic": true
+          },
+          "ui.closeXRadius": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 5.5,
+            "dynamic": true
+          },
+          "ui.confirmButtonScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1.2,
+            "dynamic": true
+          },
+          "ui.confirmMessageScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1.2,
+            "dynamic": true
+          },
+          "ui.scrollbarScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1,
+            "dynamic": true
           }
         },
         "layers": {
@@ -4689,6 +4959,51 @@
               "human",
               "bytes"
             ]
+          },
+          "ui.chromeIconStroke": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 2,
+            "dynamic": true
+          },
+          "ui.closeXRadius": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 5.5,
+            "dynamic": true
+          },
+          "ui.confirmButtonScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1.2,
+            "dynamic": true
+          },
+          "ui.confirmMessageScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1.2,
+            "dynamic": true
+          },
+          "ui.scrollbarScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1,
+            "dynamic": true
           }
         },
         "layers": {
@@ -5088,6 +5403,51 @@
               "human",
               "bytes"
             ]
+          },
+          "ui.chromeIconStroke": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 2,
+            "dynamic": true
+          },
+          "ui.closeXRadius": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 5.5,
+            "dynamic": true
+          },
+          "ui.confirmButtonScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1.2,
+            "dynamic": true
+          },
+          "ui.confirmMessageScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1.2,
+            "dynamic": true
+          },
+          "ui.scrollbarScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1,
+            "dynamic": true
           }
         },
         "layers": {
@@ -5682,6 +6042,51 @@
               "human",
               "bytes"
             ]
+          },
+          "ui.chromeIconStroke": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 2,
+            "dynamic": true
+          },
+          "ui.closeXRadius": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 5.5,
+            "dynamic": true
+          },
+          "ui.confirmButtonScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1.2,
+            "dynamic": true
+          },
+          "ui.confirmMessageScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1.2,
+            "dynamic": true
+          },
+          "ui.scrollbarScale": {
+            "type": "float",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1,
+            "dynamic": true
           },
           "x.global": {
             "type": "str",
