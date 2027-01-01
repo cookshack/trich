@@ -1437,7 +1437,6 @@ static uint64_t assist_content_signature(Host *h) {
   const ServiceViewEntry *e = NULL;
   const ServicePane *p = NULL;
   const char *special;
-  int i;
 
   if (!h)
     return 0;
