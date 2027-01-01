@@ -5056,6 +5056,10 @@ const ServiceViewEntry *host_focused_entry(Host *h);
 int host_describe_key_input(Host *h, const char *seq);
 int host_open_describe_key(Host *h);
 int host_pane_content_rows(const Host *h, const ServicePane *p);
+int host_pane_content_viewport(const Host *h, const ServiceView *v,
+                               const ServicePane *p, int y0, int y1,
+                               int is_dir, int *out_content_y0,
+                               int *out_body_y0, int *out_content_bottom);
 void host_reveal_cursor(Host *h);
 void host_reveal_selection(Host *h);
 void host_reveal_after_op(Host *h, const char *op,

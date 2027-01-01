@@ -16939,10 +16939,6 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     is_dir = ae && ae->surface && strcmp(ae->surface, "dir") == 0;
     focused = p->id && v->active_pane && strcmp(p->id, v->active_pane) == 0;
     has_tabs = 0;
-    content_rows = host_pane_render_rows(h, p);
-    content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
-    if (content_y0 > y1)
-      content_y0 = y1;
     ml_ok = host_mode_info_for_service_pane_ctx(h, v, p, &ml_mi, NULL);
     {
       int util_vis = host_utility_view_visible_on_pane(h, p);
@@ -17014,45 +17010,19 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
           host_draw_modeline_filter_cursor(h, b, &ml_g, ml_label);
       }
     }
-    if (content_rows < 1)
-      continue;
     if (host_utility_view_visible_on_pane(h, p))
       is_dir = 0;
     else
       is_dir = ae && ae->surface && strcmp(ae->surface, "dir") == 0;
-    if (host_prompt_panel_kind(h) && host_prompt_on_pane(h, p)) {
-      int shift = host_prompt_panel_shift_rows(h, p);
-
-      if (!host_prompt_panel_bottom_kind(h))
-        content_y0 += shift * h->line_h;
-      content_rows -= shift;
-      if (content_rows < 1)
-        content_rows = 1;
-    }
-    if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
-        p == host_confirm_pane(h)) {
-      int shift = host_confirm_shift_rows(h, p);
-
-      content_y0 += shift * h->line_h;
-      content_rows -= shift;
-      if (content_rows < 1)
-        content_rows = 1;
-    }
-    else if (host_prompt_inline_goto_line(h) &&
-             p == service_active_pane(v)) {
-      content_y0 += h->line_h;
-      content_rows -= 1;
-      if (content_rows < 1)
-        content_rows = 1;
-    }
     // Dir buffers reserve the first content row for the pinned path header;
     // service viewport rows already exclude it, so listing rows start below.
+    content_rows = host_pane_content_viewport(h, v, p, y0, y1, is_dir,
+                                              &content_y0, &body_y0,
+                                              &content_bottom);
+    if (content_rows < 1)
+      continue;
     memset(&disk_pg, 0, sizeof(disk_pg));
     disk_pg_ok = host_disk_popup_pane_geom(h, v, p, &disk_pg);
-    body_y0 = content_y0 + (is_dir ? h->line_h : 0);
-    content_bottom = body_y0 + content_rows * h->line_h;
-    if (content_bottom > y1)
-      content_bottom = y1;
     memset(&out_fg, 0, sizeof(out_fg));
     out_footer_present = ae && host_entry_is_output(ae) &&
                          host_pane_output_footer_rows(h, p) > 0;
@@ -17096,7 +17066,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     pane_total = ae ? service_entry_line_count(ae) : 0;
     if (out_footer_present)
       pane_total++;
-    sb_y1 = y1;
+    sb_y1 = content_bottom;
     {
       int sb_y0 = body_y0;
       int sb_visible = content_rows;

@@ -7622,9 +7622,18 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
         }
         {
           int is_dir = ae && ae->surface && strcmp(ae->surface, "dir") == 0;
-          int body_y0 = content_y0 + (is_dir ? h->line_h : 0);
+          int body_y0 = content_y0;
+          int content_bottom = y1;
           int sb_y1 = y1;
 
+          if (host_utility_view_visible_on_pane(h, p))
+            is_dir = 0;
+          content_rows = host_pane_content_viewport(h, v, p, y0, y1, is_dir,
+                                                    &content_y0, &body_y0,
+                                                    &content_bottom);
+          if (content_rows < 1)
+            continue;
+          sb_y1 = content_bottom;
           content_cols = host_pane_content_cols(p);
           scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
           pane_total = ae ? service_entry_line_count(ae) : 0;
@@ -10054,13 +10063,16 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
       h->redraw_needed = 1;
     return;
   }
+  /* Scrollbar chrome sits above the pane content and outside any prompt
+   * panel's reserved rows, so let it claim pointer clicks before a panel's
+   * outside-click absorption. */
+  if (host_scrollbar_pointer_click(h, "pointer"))
+    return;
   if (host_prompt_panel_pointer_click(h, h->pointer_x, h->pointer_y))
     return;
   if (host_execute_pointer_click(h, h->pointer_x, h->pointer_y))
     return;
   if (host_prompt_overlay_pointer_click(h, h->pointer_x, h->pointer_y))
-    return;
-  if (host_scrollbar_pointer_click(h, "pointer"))
     return;
   if (h->line_h > 0 && h->content_top > 0 && ly >= 0 &&
       ly < h->content_top / (h->scale > 0 ? h->scale : 1) &&

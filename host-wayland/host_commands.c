@@ -3911,6 +3911,75 @@ int host_pane_render_rows(const Host *h, const ServicePane *p) {
 }
 
 
+/* Effective visible content viewport for a service pane after host-side row
+ * reservations: the bottom-anchored Code Prompt/Steer panel, inline y/n
+ * confirm rows, the goto-line band, and the pinned Dir path header. Shares
+ * the exact reservation math between pane drawing (host_render.c) and
+ * scrollbar geometry/hit-testing (host_render.c + host_input.c), so a
+ * reserved row is never drawn over by a scrollbar or click-through.
+ * Returns the visible content row count (0 when the pane has no content
+ * rows to render). */
+int host_pane_content_viewport(const Host *h, const ServiceView *v,
+                               const ServicePane *p, int y0, int y1,
+                               int is_dir, int *out_content_y0,
+                               int *out_body_y0, int *out_content_bottom) {
+  int line_h = h && h->line_h > 0 ? h->line_h : 1;
+  int rows = host_pane_render_rows(h, p);
+  int content_y0 = y0 + host_pane_modeline_rows(h, p) * line_h;
+  int body_y0;
+  int content_bottom;
+
+  if (content_y0 > y1)
+    content_y0 = y1;
+  if (rows < 1) {
+    if (out_content_y0)
+      *out_content_y0 = content_y0;
+    if (out_body_y0)
+      *out_body_y0 = content_y0;
+    if (out_content_bottom)
+      *out_content_bottom = content_y0;
+    return 0;
+  }
+  if (host_prompt_panel_kind(h) && host_prompt_on_pane(h, p)) {
+    int shift = host_prompt_panel_shift_rows(h, p);
+
+    if (!host_prompt_panel_bottom_kind(h))
+      content_y0 += shift * line_h;
+    rows -= shift;
+    if (rows < 1)
+      rows = 1;
+  }
+  if (h && h->host_prompt_active &&
+      host_prompt_is_yesno(h->host_prompt_kind) &&
+      p == host_confirm_pane(h)) {
+    int shift = host_confirm_shift_rows(h, p);
+
+    content_y0 += shift * line_h;
+    rows -= shift;
+    if (rows < 1)
+      rows = 1;
+  }
+  else if (host_prompt_inline_goto_line(h) && v &&
+           p == service_active_pane(v)) {
+    content_y0 += line_h;
+    rows -= 1;
+    if (rows < 1)
+      rows = 1;
+  }
+  body_y0 = content_y0 + (is_dir ? line_h : 0);
+  content_bottom = body_y0 + rows * line_h;
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (out_content_y0)
+    *out_content_y0 = content_y0;
+  if (out_body_y0)
+    *out_body_y0 = body_y0;
+  if (out_content_bottom)
+    *out_content_bottom = content_bottom;
+  return rows;
+}
+
+
 int host_local_content_rows(const Host *h) {
   int rows = h && h->vis_rows > 0 ? h->vis_rows : 1;
 

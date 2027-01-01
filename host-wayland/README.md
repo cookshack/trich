@@ -7429,8 +7429,15 @@ when the transcript fits in the pane, the panel sits directly below the last
 content row (including the Code under-bar status row) with the leftover pane
 area below it; when the transcript scrolls, the panel stays anchored to the
 bottom of the pane while content scrolls above it. Content stays top-aligned
-and loses the reserved panel rows; every other panel prompt keeps the existing
-top-of-pane placement.
+and loses the reserved panel rows; the pane's vertical/horizontal scrollbar
+geometry, track/arrows/thumb travel and pointer hit-testing/drag use that same
+reserved content bottom/rows, so the bar ends above the prompt panel, its
+bottom arrow stays visible, clicks in the prompt strip reach the prompt, and
+scrollbar chrome claims clicks before outside-panel absorption. Every other
+panel prompt keeps the existing top-of-pane placement.
+`tests/246-code-prompt-inset.sh` and `tests/286-code-prompt-scrollbar.sh`
+cover the reserved viewport, bar geometry/arrows, hit/max mapping and
+multiline growth/close restore.
 
 Additive safe render/pointer logs (no prompt/secret text; bounded relative
 title/paths follow existing log policy): `info host_prompt_panel active=1

@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2027-01-01 (Scrollbar gutter 16px / icons bigger (half-width 5px, 5/6px tall) / horizontal bar 14px / min thumb 20px; Node-free Go ports of trich-contexts/trich-build/trich-serve, native supervisor owned stale/stopped cleanup, test stages 52/54 in-process Go; Go SQLite session-history batched previews + zero-copy symbol cache load; subagent background lane mark stays running; Top-bar attention indicator always visible: red pending/plain idle, click advances like A-g n or opens Code Overview, no-pending A-g n opens Code Overview; Bred top-bar Split icon + easy split; Top-bar attention indicator leftmost invariant + local-time clock; Code transcript meta rows keep per-message agent/model; Options modeline gear icon + overview indicator leftmost; Top-bar Options gear icon; Options lists all schema-known options; Top sampler metadata cache + subscriber-aware backoff; Editing hot-path micro pass; Wheel notches scroll three lines; Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+Updated: 2027-01-01 (Code prompt scrollbar viewport alignment: bar ends above bottom Code Prompt/Steer panel, hit/drag uses reserved rows; Scrollbar gutter 16px / icons bigger (half-width 5px, 5/6px tall) / horizontal bar 14px / min thumb 20px; Node-free Go ports of trich-contexts/trich-build/trich-serve, native supervisor owned stale/stopped cleanup, test stages 52/54 in-process Go; Go SQLite session-history batched previews + zero-copy symbol cache load; subagent background lane mark stays running; Top-bar attention indicator always visible: red pending/plain idle, click advances like A-g n or opens Code Overview, no-pending A-g n opens Code Overview; Bred top-bar Split icon + easy split; Top-bar attention indicator leftmost invariant + local-time clock; Code transcript meta rows keep per-message agent/model; Options modeline gear icon + overview indicator leftmost; Top-bar Options gear icon; Options lists all schema-known options; Top sampler metadata cache + subscriber-aware backoff; Editing hot-path micro pass; Wheel notches scroll three lines; Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
 
 ## Scrollbar gutter and arrow icons slightly larger (2027-01-01)
 
@@ -52,6 +52,22 @@ Coverage: new store/symbol benchmarks and targeted Go tests plus
 `code-session-check.mjs`, `per-buffer-container-check.mjs`,
 `snapshot-hotpath-check.mjs`, `service-responsive-check.mjs`,
 `symbol-index-check.mjs` PASS.
+
+## Code prompt scrollbar viewport alignment (2027-01-01)
+
+In Code buffers the bottom Code Prompt/Steer panel already reserved real
+transcript rows, but the pane scrollbar still spanned the full pane bottom, so
+its track/arrows/thumb were hidden under the panel; its pointer hit-testing
+also ignored the reserved rows and captured clicks inside the prompt strip.
+Scrollbar geometry now uses the same visible content bottom/rows as pane
+drawing (`host_pane_content_viewport`), so the bar, arrows, thumb travel and
+horizontal bar end above the prompt and clicks/drag report the reserved
+viewport (`max=20` with a 2-row panel, `21` after multiline growth); prompt
+clicks reach the prompt, and scrollbar chrome claims pointer clicks before a
+panel's outside-click absorption. New `286-code-prompt-scrollbar.sh`,
+host-unit 4478/0, and `246`/`167`/`115`/`263`/`275`/`261`/`243`/`202`/`158`/
+`129`/`102`/`178` PASS. Host-only; no service/protocol/restore changes.
+Details in `DECISIONS.md` and `host-wayland/README.md`.
 
 ## Top-bar attention indicator always visible (2026-12-31)
 
