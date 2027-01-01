@@ -590,6 +590,7 @@ type contextService struct {
 	nextSearchID           uint64
 	searchJobs             map[string]*workspaceSearchJob
 	searchWG               sync.WaitGroup
+	workspaceSearchFTSMu   sync.Mutex
 	manEvents              chan manEvent
 	nextManID              uint64
 	manJobs                map[string]*manJob

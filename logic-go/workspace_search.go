@@ -31,6 +31,7 @@ const (
 	workspaceSearchMaxRunning        = 4
 	workspaceSearchDefaultTimeoutMs  = 5000
 	workspaceSearchMaxTimeoutMs      = 30000
+	workspaceFTSIndexFilename        = "workspace-search-fts.sqlite"
 )
 
 type workspaceSearchMatch struct {
@@ -168,6 +169,70 @@ func workspaceSearchRequestKey(id any) string {
 	return ""
 }
 
+// workspaceSearchControl tracks one search's stop/timeout state. Both the
+// authoritative scanner and the FTS fast path use the same checks and the same
+// deadline so timeout/cancel/stop semantics stay identical.
+type workspaceSearchControl struct {
+	cancel    <-chan struct{}
+	stopCh    <-chan struct{}
+	deadline  time.Time
+	timer     *time.Timer
+	cancelled bool
+	timedOut  bool
+	stopped   bool
+}
+
+func newWorkspaceSearchControl(deadline time.Time, cancel, stopCh <-chan struct{}) *workspaceSearchControl {
+	remaining := time.Until(deadline)
+	if remaining < 0 {
+		remaining = 0
+	}
+	return &workspaceSearchControl{
+		cancel:   cancel,
+		stopCh:   stopCh,
+		deadline: deadline,
+		timer:    time.NewTimer(remaining),
+	}
+}
+
+func (c *workspaceSearchControl) close() {
+	if c != nil && c.timer != nil {
+		c.timer.Stop()
+		c.timer = nil
+	}
+}
+
+func (c *workspaceSearchControl) check() bool {
+	if c.cancelled || c.timedOut || c.stopped {
+		return true
+	}
+	select {
+	case <-c.cancel:
+		c.cancelled = true
+		return true
+	default:
+	}
+	select {
+	case <-c.stopCh:
+		c.stopped = true
+		return true
+	default:
+	}
+	if c.timer != nil {
+		select {
+		case <-c.timer.C:
+			c.timedOut = true
+			return true
+		default:
+		}
+	}
+	if !time.Now().Before(c.deadline) {
+		c.timedOut = true
+		return true
+	}
+	return false
+}
+
 // runWorkspaceSearch performs one bounded, cancellable walk. It never writes
 // to the workspace and reads only regular non-symlink files no larger than the
 // per-file cap. It returns stopped=true when the service is shutting down.
@@ -184,6 +249,26 @@ func runWorkspaceSearch(workRoot, rootRel, searchID string, matcher *workspaceSe
 
 func runWorkspaceSearchAt(workRoot, rootRel, fullRoot, searchID string, matcher *workspaceSearchMatcher,
 	mode string, caseSensitive, recurse bool, limit, timeoutMs int, cancel, stopCh <-chan struct{}) (workspaceSearchResult, bool) {
+	deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
+	return runWorkspaceSearchAtDeadline(workRoot, rootRel, fullRoot, searchID, matcher, mode,
+		caseSensitive, recurse, limit, timeoutMs, deadline, cancel, stopCh)
+}
+
+func (s *contextService) runWorkspaceSearchTask(workRoot, rootRel, fullRoot, searchID string, matcher *workspaceSearchMatcher,
+	mode string, caseSensitive, recurse bool, limit, timeoutMs int, cancel, stopCh <-chan struct{}) (workspaceSearchResult, bool) {
+	deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
+	if s != nil {
+		if res, stopped, ok := s.tryWorkspaceSearchFTS(workRoot, rootRel, fullRoot, searchID, matcher,
+			mode, caseSensitive, recurse, limit, timeoutMs, deadline, cancel, stopCh); ok {
+			return res, stopped
+		}
+	}
+	return runWorkspaceSearchAtDeadline(workRoot, rootRel, fullRoot, searchID, matcher, mode,
+		caseSensitive, recurse, limit, timeoutMs, deadline, cancel, stopCh)
+}
+
+func runWorkspaceSearchAtDeadline(workRoot, rootRel, fullRoot, searchID string, matcher *workspaceSearchMatcher,
+	mode string, caseSensitive, recurse bool, limit, timeoutMs int, deadline time.Time, cancel, stopCh <-chan struct{}) (workspaceSearchResult, bool) {
 	res := workspaceSearchResult{
 		SearchID:          searchID,
 		Path:              rootRel,
@@ -197,32 +282,10 @@ func runWorkspaceSearchAt(workRoot, rootRel, fullRoot, searchID string, matcher 
 		MaxFileBytes:      workspaceSearchMaxFileBytes,
 		MaxMatchesPerFile: workspaceSearchMaxMatchesPerFile,
 	}
-	timer := time.NewTimer(time.Duration(timeoutMs) * time.Millisecond)
-	defer timer.Stop()
-
-	cancelled := false
-	timedOut := false
-	stopped := false
+	ctrl := newWorkspaceSearchControl(deadline, cancel, stopCh)
+	defer ctrl.close()
+	checkStop := ctrl.check
 	scanStopped := false
-
-	checkStop := func() bool {
-		if cancelled || timedOut || stopped {
-			return true
-		}
-		select {
-		case <-cancel:
-			cancelled = true
-			return true
-		case <-stopCh:
-			stopped = true
-			return true
-		case <-timer.C:
-			timedOut = true
-			return true
-		default:
-			return false
-		}
-	}
 
 	filesSeen := 0
 	walkErr := filepath.WalkDir(fullRoot, func(path string, d fs.DirEntry, err error) error {
@@ -371,13 +434,13 @@ func runWorkspaceSearchAt(workRoot, rootRel, fullRoot, searchID string, matcher 
 		return nil
 	})
 	_ = walkErr
-	if cancelled {
+	if ctrl.cancelled {
 		res.Cancelled = true
 		res.Status = "cancelled"
-	} else if timedOut {
+	} else if ctrl.timedOut {
 		res.TimedOut = true
 		res.Status = "timed_out"
-	} else if stopped {
+	} else if ctrl.stopped {
 		return res, true
 	}
 	res.MatchCount = len(res.Matches)
@@ -733,7 +796,7 @@ func (s *contextService) handleWorkspaceSearch(req *JsonVal, id any, audit *audi
 	s.searchWG.Add(1)
 	go func() {
 		defer s.searchWG.Done()
-		result, stopped := runWorkspaceSearchAt(workRoot, rootRel, fullRoot, searchID, matcher, mode,
+		result, stopped := s.runWorkspaceSearchTask(workRoot, rootRel, fullRoot, searchID, matcher, mode,
 			caseSensitive, recurse, limit, timeoutMs, cancelCh, s.stopCh)
 		if stopped {
 			return
