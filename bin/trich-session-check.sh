@@ -7,7 +7,7 @@ set -euo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 CLI="$HERE/trich-session"
 MJS="$HERE/trich-session.mjs"
-AGENT_CLI="$HERE/../agent-cli/agent-cli.mjs"
+AGENT_CLI="$HERE/trich-agent-cli"
 WRAPPER="$HERE/trich-service-test-shim.sh"
 export TRICH_TEST_REAL_SERVICE="$HERE/../logic-go/trich-service"
 BUILT="$HERE/../logic-go/.build/trich-service"
@@ -246,8 +246,8 @@ async function startService(name, runtime, work, opts = {}) {
 
 function runAgent(runtime, script, label) {
   const input = script.map(c => JSON.stringify(c)).join('\n') + '\n'
-  const r = spawnSync(Process.execPath,
-                      [ agentCli, '--runtime', runtime, '--role', 'edit' ],
+  const r = spawnSync(agentCli,
+                      [ '--runtime', runtime, '--role', 'edit' ],
                       { input, encoding: 'utf8', timeout: 15000 })
 
   if (r.error)

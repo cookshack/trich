@@ -37,7 +37,7 @@ REPO_ROOT=$(CDPATH= cd -- "$DIR/.." && pwd)
 REPO=$REPO_ROOT
 BIN="$REPO_ROOT/host-wayland/trich-host"
 WRAPPER="$REPO_ROOT/logic-go/trich-service"
-AGENT_CLI="$REPO_ROOT/agent-cli/agent-cli.mjs"
+AGENT_CLI="$REPO_ROOT/bin/trich-agent-cli"
 FIXTURE="$DIR/fixtures/m5-cockpit.events.jsonl"
 export PATH="/home/matt/tools/m2/go/bin:$PATH"
 
@@ -509,7 +509,7 @@ cat >"$TMP/savequit.jsonl" <<'EOS'
 {"op":"raw","request":{"op":"lifecycle","action":"status"}}
 {"op":"raw","request":{"op":"quit"}}
 EOS
-node "$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" --role command --session ses_m5_owner_save \
+"$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" --role command --session ses_m5_owner_save \
   <"$TMP/savequit.jsonl" >"$OUT/savequit.out" 2>"$OUT/savequit.err" || { cat "$OUT/savequit.out" "$OUT/savequit.err" >&2; fail "restore-save/quit failed"; }
 set +e
 wait "$SVC_PID"
@@ -581,7 +581,7 @@ cat >"$TMP/quit2.jsonl" <<'EOS'
 {"op":"raw","request":{"op":"lifecycle","action":"status"}}
 {"op":"raw","request":{"op":"quit"}}
 EOS
-node "$AGENT_CLI" --socket "$SOCK2" --token-file "$TOKEN2" --role command --session ses_m5_owner_quit \
+"$AGENT_CLI" --socket "$SOCK2" --token-file "$TOKEN2" --role command --session ses_m5_owner_quit \
   <"$TMP/quit2.jsonl" >"$OUT/quit2.out" 2>"$OUT/quit2.err" || { cat "$OUT/quit2.out" "$OUT/quit2.err" >&2; fail "second service quit failed"; }
 set +e
 wait "$SVC_PID"

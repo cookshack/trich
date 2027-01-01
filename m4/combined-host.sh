@@ -17,7 +17,7 @@ REPO_ROOT=$(CDPATH= cd -- "$DIR/.." && pwd)
 ROOT=$REPO_ROOT
 BIN="$REPO_ROOT/host-wayland/trich-host"
 WRAPPER="$REPO_ROOT/logic-go/trich-service"
-AGENT_CLI="$REPO_ROOT/agent-cli/agent-cli.mjs"
+AGENT_CLI="$REPO_ROOT/bin/trich-agent-cli"
 FIXTURE="$DIR/fixtures/combined-opencode.events.jsonl"
 export PATH="/home/matt/tools/m2/go/bin:$PATH"
 
@@ -266,7 +266,7 @@ cat >"$TMP/agent.jsonl" <<'EOS'
 {"op":"save"}
 {"op":"view"}
 EOS
-node "$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" --role edit --session ses_m4_agent \
+"$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" --role edit --session ses_m4_agent \
   <"$TMP/agent.jsonl" >"$TMP/agent.out" 2>"$TMP/agent.err" || { cat "$TMP/agent.out" "$TMP/agent.err" >&2; fail "agent CLI edit failed"; }
 grep -Fq 'agent' "$WORK/notes.txt" || { cat "$WORK/notes.txt" >&2; fail "agent edit not saved"; }
 printf 'brand new\n' >"$WORK/fresh.txt"
@@ -293,7 +293,7 @@ cat >"$TMP/savequit.jsonl" <<'EOS'
 {"op":"raw","request":{"op":"lifecycle","action":"status"}}
 {"op":"raw","request":{"op":"quit"}}
 EOS
-node "$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" --role command --session ses_m4_cmd \
+"$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" --role command --session ses_m4_cmd \
   <"$TMP/savequit.jsonl" >"$TMP/savequit.out" 2>"$TMP/savequit.err" || { cat "$TMP/savequit.out" "$TMP/savequit.err" >&2; fail "restore-save/quit failed"; }
 wait "$SVC_PID" 2>/dev/null || rc=$?
 SVC_PID=""
@@ -356,7 +356,7 @@ cat >"$TMP/quit2.jsonl" <<'EOS'
 {"op":"raw","request":{"op":"lifecycle","action":"status"}}
 {"op":"raw","request":{"op":"quit"}}
 EOS
-node "$AGENT_CLI" --socket "$SOCK2" --token-file "$TOKEN2" --role command --session ses_m4_quit \
+"$AGENT_CLI" --socket "$SOCK2" --token-file "$TOKEN2" --role command --session ses_m4_quit \
   <"$TMP/quit2.jsonl" >"$TMP/quit2.out" 2>"$TMP/quit2.err" || { cat "$TMP/quit2.out" "$TMP/quit2.err" >&2; fail "second service quit failed"; }
 wait "$SVC2_PID" 2>/dev/null || rc2=$?
 SVC2_PID=""
@@ -536,7 +536,7 @@ cat >"$TMP/quit5.jsonl" <<'EOS'
 {"op":"raw","request":{"op":"lifecycle","action":"status"}}
 {"op":"raw","request":{"op":"quit"}}
 EOS
-node "$AGENT_CLI" --socket "$SOCK5" --token-file "$TOKEN5" --role command --session ses_m4_refresh_quit \
+"$AGENT_CLI" --socket "$SOCK5" --token-file "$TOKEN5" --role command --session ses_m4_refresh_quit \
   <"$TMP/quit5.jsonl" >"$TMP/quit5.out" 2>"$TMP/quit5.err" || { cat "$TMP/quit5.out" "$TMP/quit5.err" >&2; fail "phase5 service quit failed"; }
 wait "$SVC_PID" 2>/dev/null || rc5=$?
 SVC_PID=""
@@ -796,7 +796,7 @@ cat >"$TMP/phase6-ro.jsonl" <<'EOS'
 {"op":"raw","request":{"op":"shell-run","surface":"shell","action":"run","command_source":"line","base_seq":0}}
 EOS
 set +e
-node "$AGENT_CLI" --socket "$SOCK6" --token-file "$TOKEN6" --role read-only \
+"$AGENT_CLI" --socket "$SOCK6" --token-file "$TOKEN6" --role read-only \
   --session ses_m5_phase6_ro <"$TMP/phase6-ro.jsonl" >"$TMP/phase6-ro.out" 2>"$TMP/phase6-ro.err"
 ro6_rc=$?
 set -e
@@ -921,7 +921,7 @@ cat >"$TMP/quit6.jsonl" <<'EOS'
 {"op":"raw","request":{"op":"lifecycle","action":"status"}}
 {"op":"raw","request":{"op":"quit"}}
 EOS
-node "$AGENT_CLI" --socket "$SOCK6" --token-file "$TOKEN6" --role command --session ses_m5_phase6_quit \
+"$AGENT_CLI" --socket "$SOCK6" --token-file "$TOKEN6" --role command --session ses_m5_phase6_quit \
   <"$TMP/quit6.jsonl" >"$TMP/quit6.out" 2>"$TMP/quit6.err" || { cat "$TMP/quit6.out" "$TMP/quit6.err" >&2 || true; fail "phase6 service quit failed"; }
 wait "$SVC_PID" 2>/dev/null || rc6=$?
 SVC_PID=""

@@ -17,6 +17,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -26,7 +27,8 @@ Go-native socket-mode agent client for the trich-context protocol (host test
 harness subset; see agent-cli/agent-cli.mjs for the full reference CLI).
 
 options:
-  --socket PATH           connect to an existing Unix socket (required)
+  --socket PATH           connect to an existing Unix socket (required unless --runtime)
+  --runtime DIR           resolve DIR/context.sock + DIR/token (owned runtime dir)
   --token-file PATH       capability token file (0600)
   --token-env VAR         read capability token from environment variable VAR
   --session ID            audit session id; actor defaults to agent:<ID>
@@ -36,10 +38,12 @@ options:
   --timeout MS            request timeout milliseconds (default 30000)
   --help                  print this help
 `
+
 // (No --work flag here: the host test shim translates legacy --work to cwd.)
 
 type cliOpts struct {
 	socket    string
+	runtime   string
 	tokenFile string
 	tokenEnv  string
 	session   string
@@ -71,6 +75,7 @@ func parseArgs(argv []string) (*cliOpts, error) {
 		actor:     os.Getenv("TRICH_AGENT_ACTOR"),
 		session:   os.Getenv("TRICH_AGENT_SESSION"),
 		socket:    os.Getenv("TRICH_AGENT_SOCKET"),
+		runtime:   os.Getenv("TRICH_AGENT_RUNTIME"),
 		tokenFile: os.Getenv("TRICH_AGENT_TOKEN_FILE"),
 		tokenEnv:  os.Getenv("TRICH_AGENT_TOKEN_ENV"),
 		timeoutMS: 30000,
@@ -95,6 +100,12 @@ func parseArgs(argv []string) (*cliOpts, error) {
 				return nil, err
 			}
 			o.socket, i = v, ni
+		case "--runtime":
+			v, ni, err := takeValue(argv, i, arg)
+			if err != nil {
+				return nil, err
+			}
+			o.runtime, i = v, ni
 		case "--token-file":
 			v, ni, err := takeValue(argv, i, arg)
 			if err != nil {
@@ -163,10 +174,62 @@ func parseArgs(argv []string) (*cliOpts, error) {
 	if o.actor == "" {
 		o.actor = "agent:cli"
 	}
+	if o.runtime != "" {
+		if err := resolveRuntime(o); err != nil {
+			return nil, err
+		}
+	}
 	if o.socket == "" {
-		return nil, &usageError{"--socket is required"}
+		return nil, &usageError{"--socket or --runtime is required"}
 	}
 	return o, nil
+}
+
+func resolveRuntime(o *cliOpts) error {
+	runtime := o.runtime
+	fi, err := os.Lstat(runtime)
+	if err != nil {
+		return &usageError{"runtime directory not found: " + runtime}
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+		return &usageError{"runtime path is not a directory: " + runtime}
+	}
+	if uid, ok := fileOwnerUID(fi); ok && uid != os.Geteuid() {
+		return &usageError{"runtime directory is not owned by current user: " + runtime}
+	}
+	sockPath := runtime + "/context.sock"
+	sfi, err := os.Lstat(sockPath)
+	if err != nil {
+		return &usageError{"runtime socket not found: " + sockPath}
+	}
+	if sfi.Mode()&os.ModeSymlink != 0 || sfi.Mode()&os.ModeSocket == 0 {
+		return &usageError{"runtime socket is not a Unix socket: " + sockPath}
+	}
+	if uid, ok := fileOwnerUID(sfi); ok && uid != os.Geteuid() {
+		return &usageError{"runtime socket is not owned by current user: " + sockPath}
+	}
+	tokenPath := runtime + "/token"
+	tfi, err := os.Lstat(tokenPath)
+	if err != nil {
+		return &usageError{"runtime token file not found: " + tokenPath}
+	}
+	if tfi.Mode()&os.ModeSymlink != 0 || !tfi.Mode().IsRegular() {
+		return &usageError{"runtime token file is not a regular file: " + tokenPath}
+	}
+	if uid, ok := fileOwnerUID(tfi); ok && uid != os.Geteuid() {
+		return &usageError{"runtime token file is not owned by current user: " + tokenPath}
+	}
+	o.socket = sockPath
+	o.tokenFile = tokenPath
+	return nil
+}
+
+func fileOwnerUID(fi os.FileInfo) (int, bool) {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0, false
+	}
+	return int(st.Uid), true
 }
 
 func envOr(name, fallback string) string {
@@ -230,7 +293,7 @@ func dialSession(o *cliOpts, token string) (*session, error) {
 	s := &session{
 		conn: conn, reader: bufio.NewReader(conn), source: o.source, actor: o.actor,
 		timeout: time.Duration(o.timeoutMS) * time.Millisecond,
-		lines: make(chan []byte, 64), readErr: make(chan error, 1),
+		lines:   make(chan []byte, 64), readErr: make(chan error, 1),
 	}
 	go func() {
 		for {
