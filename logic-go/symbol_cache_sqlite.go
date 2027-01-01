@@ -7,6 +7,22 @@ package logic
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef SQLITE_OPEN_NOFOLLOW
+#define SQLITE_OPEN_NOFOLLOW 0x01000000
+#endif
+
+static int trich_sym_open_v2(sqlite3 **out, const char *path, int flags) {
+	return sqlite3_open_v2(path, out, flags, NULL);
+}
+
+static int trich_sym_busy_timeout(sqlite3 *db, int ms) {
+	return sqlite3_busy_timeout(db, ms);
+}
+
+static int trich_sym_errcode(sqlite3 *db) {
+	return sqlite3_errcode(db);
+}
+
 static int trich_sym_bind_text(sqlite3_stmt *stmt, int idx, const char *s, int n) {
 	return sqlite3_bind_text(stmt, idx, s, n, SQLITE_TRANSIENT);
 }
@@ -285,9 +301,11 @@ static int trich_sym_read_files(sqlite3 *db, const char *sql, int max_bytes,
 import "C"
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
+	"syscall"
 	"unsafe"
 )
 
@@ -318,22 +336,164 @@ func symbolCacheVersionText() string {
 	return strconvItoa(int64(symbolIndexCacheVersion))
 }
 
-func removeSymbolCacheFile(path string) int {
-	fi, err := os.Lstat(path)
-	if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+const symbolCacheBusyTimeoutMs = 1000
+
+func symbolCacheErrCode(db *sqliteStore) int {
+	if db == nil || db.db == nil {
 		return 0
 	}
-	if os.Remove(path) == nil {
-		// A crash with synchronous=OFF may leave a rollback journal sidecar;
-		// remove it safely alongside a discarded cache database so it cannot
-		// be replayed into the rebuilt database.
-		if jfi, jerr := os.Lstat(path + "-journal"); jerr == nil &&
-			jfi.Mode()&os.ModeSymlink == 0 && jfi.Mode().IsRegular() {
-			_ = os.Remove(path + "-journal")
-		}
-		return 1
+	return int(C.trich_sym_errcode(db.db))
+}
+
+func symbolCacheBusyCode(code int) bool {
+	return code == int(C.SQLITE_BUSY) || code == int(C.SQLITE_LOCKED)
+}
+
+const (
+	symCacheOpenMissing = iota
+	symCacheOpenUnsafe
+	symCacheOpenBusy
+	symCacheOpenFailed
+)
+
+type symbolCacheOpenError struct {
+	kind int
+	code int
+	msg  string
+}
+
+func (e *symbolCacheOpenError) Error() string { return e.msg }
+
+func symbolCacheOpenKind(err error) int {
+	var oe *symbolCacheOpenError
+	if errors.As(err, &oe) {
+		return oe.kind
+	}
+	return symCacheOpenFailed
+}
+
+func symbolCacheOpenErrCode(err error) int {
+	var oe *symbolCacheOpenError
+	if errors.As(err, &oe) {
+		return oe.code
 	}
 	return 0
+}
+
+func symbolCacheCorruptCode(code int) bool {
+	return code == int(C.SQLITE_NOTADB) || code == int(C.SQLITE_CORRUPT)
+}
+
+func symbolCacheSchemaUninitialized(db *sqliteStore) bool {
+	rows, err := db.queryRowsBind("SELECT COUNT(*) AS n FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%'")
+	if err != nil || len(rows) == 0 {
+		return false
+	}
+	n := strings.TrimSpace(rows[0]["n"])
+	return n == "0" || n == ""
+}
+
+func withSymbolCacheTx(s *sqliteStore, fn func(*sqliteStore) error) (int, error) {
+	if err := s.execSQL("BEGIN IMMEDIATE"); err != nil {
+		return symbolCacheErrCode(s), err
+	}
+	if err := fn(s); err != nil {
+		code := symbolCacheErrCode(s)
+		_ = s.execSQL("ROLLBACK")
+		return code, err
+	}
+	if err := s.execSQL("COMMIT"); err != nil {
+		code := symbolCacheErrCode(s)
+		_ = s.execSQL("ROLLBACK")
+		return code, err
+	}
+	return 0, nil
+}
+
+// openSymbolCacheSQLite opens a symbol-cache database with strict owned-path
+// checks and SQLITE_OPEN_NOFOLLOW, revalidating inode/owner/mode both before
+// and after open/PRAGMA setup. Writable opens preserve DELETE rollback journal
+// mode and a bounded busy timeout; callers set symbol-cache synchronous=OFF.
+func openSymbolCacheSQLite(path string, writable bool) (*sqliteStore, error) {
+	path = strings.TrimSpace(path)
+	if path == "" || servicePathHasControl(path) || len(path) > 4096 {
+		return nil, &symbolCacheOpenError{kind: symCacheOpenUnsafe, msg: "invalid symbol cache path"}
+	}
+	fi, err := os.Lstat(path)
+	if err != nil {
+		if !os.IsNotExist(err) || !writable {
+			return nil, &symbolCacheOpenError{kind: symCacheOpenMissing, msg: "symbol cache store not accessible"}
+		}
+		f, cerr := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+		if cerr != nil {
+			if os.IsExist(cerr) {
+				fi, err = os.Lstat(path)
+			} else {
+				return nil, &symbolCacheOpenError{kind: symCacheOpenFailed, msg: "cannot create symbol cache store"}
+			}
+		} else {
+			_ = f.Chmod(0o600)
+			_ = f.Close()
+			fi, err = os.Lstat(path)
+		}
+	}
+	if err != nil || fi == nil {
+		return nil, &symbolCacheOpenError{kind: symCacheOpenMissing, msg: "symbol cache store not accessible"}
+	}
+	if verr := validateSymbolCacheFileInfo(fi); verr != nil {
+		return nil, &symbolCacheOpenError{kind: symCacheOpenUnsafe, msg: "symbol cache store is unsafe"}
+	}
+	cpath := C.CString(path)
+	defer C.free(unsafe.Pointer(cpath))
+	var db *C.sqlite3
+	flags := C.int(C.SQLITE_OPEN_FULLMUTEX | C.SQLITE_OPEN_NOFOLLOW)
+	if writable {
+		flags |= C.SQLITE_OPEN_READWRITE | C.SQLITE_OPEN_CREATE
+	} else {
+		flags |= C.SQLITE_OPEN_READONLY
+	}
+	rc := C.trich_sym_open_v2(&db, cpath, flags)
+	if rc != C.SQLITE_OK {
+		if db != nil {
+			C.sqlite3_close(db)
+		}
+		kind := symCacheOpenFailed
+		if symbolCacheBusyCode(int(rc)) {
+			kind = symCacheOpenBusy
+		}
+		return nil, &symbolCacheOpenError{kind: kind, msg: "cannot open symbol cache store"}
+	}
+	store := &sqliteStore{db: db}
+	checkSame := func() bool {
+		after, aerr := os.Lstat(path)
+		if aerr != nil || validateSymbolCacheFileInfo(after) != nil || !os.SameFile(fi, after) {
+			return false
+		}
+		fi = after
+		return true
+	}
+	if !checkSame() {
+		store.close()
+		return nil, &symbolCacheOpenError{kind: symCacheOpenUnsafe, msg: "symbol cache store changed or unsafe"}
+	}
+	C.trich_sym_busy_timeout(store.db, C.int(symbolCacheBusyTimeoutMs))
+	if writable {
+		if err := store.execSQL("PRAGMA journal_mode=DELETE"); err != nil {
+			code := symbolCacheErrCode(store)
+			store.close()
+			return nil, &symbolCacheOpenError{kind: symCacheOpenFailed, code: code, msg: "symbol cache journal setup failed"}
+		}
+		if err := store.execSQL("PRAGMA synchronous=FULL"); err != nil {
+			code := symbolCacheErrCode(store)
+			store.close()
+			return nil, &symbolCacheOpenError{kind: symCacheOpenFailed, code: code, msg: "symbol cache durability setup failed"}
+		}
+		if !checkSame() {
+			store.close()
+			return nil, &symbolCacheOpenError{kind: symCacheOpenUnsafe, msg: "symbol cache store changed or unsafe"}
+		}
+	}
+	return store, nil
 }
 
 func symbolCacheReadMeta(db *sqliteStore) (string, string, string, bool, error) {
@@ -354,7 +514,7 @@ func symbolCacheReadMeta(db *sqliteStore) (string, string, string, bool, error) 
 	return schema, version, provider, true, nil
 }
 
-func symbolCacheReadRowsC(db *sqliteStore, sqlText string) (string, error) {
+func symbolCacheReadRowsCodeC(db *sqliteStore, sqlText string) (string, int, error) {
 	csql := C.CString(sqlText)
 	defer C.free(unsafe.Pointer(csql))
 	var out *C.uchar
@@ -362,19 +522,27 @@ func symbolCacheReadRowsC(db *sqliteStore, sqlText string) (string, error) {
 	maxBytes := C.int(symbolIndexCacheMaxFileBytes * 2)
 	rc := C.trich_sym_read_files(db.db, csql, maxBytes, &out, &outLen)
 	if rc != C.SQLITE_OK {
-		return "", fmt.Errorf("symbol cache read failed")
+		if out != nil {
+			C.trich_sym_free(unsafe.Pointer(out))
+		}
+		return "", int(rc), fmt.Errorf("symbol cache read failed")
 	}
 	if out == nil || outLen <= 0 {
 		if out != nil {
 			C.trich_sym_free(unsafe.Pointer(out))
 		}
-		return "", nil
+		return "", 0, nil
 	}
 	// One copy out of the C buffer; row/field slicing and payload strings below
 	// are substrings of this immutable Go string (no per-column copies).
 	data := C.GoStringN((*C.char)(unsafe.Pointer(out)), outLen)
 	C.trich_sym_free(unsafe.Pointer(out))
-	return data, nil
+	return data, 0, nil
+}
+
+func symbolCacheReadRowsC(db *sqliteStore, sqlText string) (string, error) {
+	data, _, err := symbolCacheReadRowsCodeC(db, sqlText)
+	return data, err
 }
 
 type symCacheByteReader struct {
@@ -488,33 +656,56 @@ func forEachSymbolCacheRow(data string, fn func(*indexFile, string)) bool {
 	return true
 }
 
-// sqliteSymbolCacheLoad reads the per-context symbol cache database. Corrupt,
-// oversized, or version-mismatched files are removed safely and rebuilt cold.
+// sqliteSymbolCacheLoad reads the shared root-set symbol cache database.
+// Corrupt, oversized, or version-mismatched owned files are removed safely and
+// rebuilt cold. Unsafe paths/modes/ownership or transient SQLite busy/locked
+// states are refused without removal so concurrent writers keep their cache.
 func sqliteSymbolCacheLoad(path string, roots []symbolRoot) (map[string]*indexFile, bool, int) {
 	out := map[string]*indexFile{}
 	fi, err := os.Lstat(path)
 	if err != nil {
 		return out, false, 0
 	}
-	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+	if validateSymbolCacheFileInfo(fi) != nil {
 		return out, false, 0
 	}
 	if fi.Size() > symbolIndexCacheMaxFileBytes {
-		return out, false, removeSymbolCacheFile(path)
+		return out, false, removeSymbolCacheFileIfSame(path, fi)
 	}
-	db, err := openSQLiteStoreReadOnly(path)
+	db, err := openSymbolCacheSQLite(path, false)
 	if err != nil {
-		return out, false, removeSymbolCacheFile(path)
+		kind := symbolCacheOpenKind(err)
+		if kind == symCacheOpenMissing || kind == symCacheOpenUnsafe || kind == symCacheOpenBusy {
+			return out, false, 0
+		}
+		return out, false, removeSymbolCacheFileIfSame(path, fi)
 	}
 	defer db.close()
 	schema, version, provider, metaOK, metaErr := symbolCacheReadMeta(db)
-	if metaErr != nil || !metaOK ||
-		schema != symbolIndexSchema || version != symbolCacheVersionText() || provider != symbolIndexProviderVersion {
-		return out, false, removeSymbolCacheFile(path)
+	if metaErr != nil {
+		if symbolCacheBusyCode(symbolCacheErrCode(db)) {
+			return out, false, 0
+		}
+		// A concurrent cold writer creates the owned SQLite file first and
+		// commits its tables/meta in one transaction; a reader that arrives
+		// in that window sees an empty schema and must not delete the live
+		// initializing cache. Only discard files that already contain user
+		// tables/schema but fail meta validation.
+		if symbolCacheSchemaUninitialized(db) {
+			return out, false, 0
+		}
+		return out, false, removeSymbolCacheFileIfSame(path, fi)
 	}
-	rowData, rowErr := symbolCacheReadRowsC(db, symbolCacheSelectSQL)
+	if !metaOK ||
+		schema != symbolIndexSchema || version != symbolCacheVersionText() || provider != symbolIndexProviderVersion {
+		return out, false, removeSymbolCacheFileIfSame(path, fi)
+	}
+	rowData, rowCode, rowErr := symbolCacheReadRowsCodeC(db, symbolCacheSelectSQL)
 	if rowErr != nil {
-		return out, false, removeSymbolCacheFile(path)
+		if symbolCacheBusyCode(rowCode) || symbolCacheBusyCode(symbolCacheErrCode(db)) {
+			return out, false, 0
+		}
+		return out, false, removeSymbolCacheFileIfSame(path, fi)
 	}
 	rootsByKey := make(map[string]symbolRoot, len(roots))
 	for _, r := range roots {
@@ -534,7 +725,7 @@ func sqliteSymbolCacheLoad(path string, roots []symbolRoot) (map[string]*indexFi
 		out[valid.RootKey+"\x00"+valid.RootRelPath] = valid
 	})
 	if !framingOK {
-		return out, false, removeSymbolCacheFile(path)
+		return out, false, removeSymbolCacheFileIfSame(path, fi)
 	}
 	return out, true, 0
 }
@@ -643,17 +834,54 @@ func symbolCacheSchemaReady(db *sqliteStore) bool {
 	return rc == 1
 }
 
+func discardCorruptSymbolCache(path string, fi os.FileInfo) bool {
+	if fi == nil || validateSymbolCacheFileInfo(fi) != nil {
+		return false
+	}
+	return removeSymbolCacheFileIfSame(path, fi) > 0
+}
+
 func sqliteSymbolCacheWrite(path string, dirty map[string]bool, files map[string]*indexFile) error {
-	db, err := openOwnedSQLite(path, true)
+	return sqliteSymbolCacheWriteAttempt(path, dirty, files, true, nil)
+}
+
+func sqliteSymbolCacheWriteAttempt(path string, dirty map[string]bool, files map[string]*indexFile, allowReplaceCorrupt bool, prior os.FileInfo) error {
+	fi, statErr := os.Lstat(path)
+	if statErr == nil {
+		if validateSymbolCacheFileInfo(fi) != nil {
+			return &symbolCacheOpenError{kind: symCacheOpenUnsafe, msg: "symbol cache store is unsafe"}
+		}
+		prior = fi
+		if fi.Size() > symbolIndexCacheMaxFileBytes {
+			if removeSymbolCacheFileIfSame(path, fi) == 0 {
+				return &symbolCacheOpenError{kind: symCacheOpenUnsafe, msg: "cannot discard oversized symbol cache"}
+			}
+			prior = nil
+		}
+	} else if !os.IsNotExist(statErr) {
+		return &symbolCacheOpenError{kind: symCacheOpenMissing, msg: "symbol cache store not accessible"}
+	}
+	db, err := openSymbolCacheSQLite(path, true)
 	if err != nil {
+		code := symbolCacheOpenErrCode(err)
+		if allowReplaceCorrupt && symbolCacheCorruptCode(code) && discardCorruptSymbolCache(path, prior) {
+			return sqliteSymbolCacheWriteAttempt(path, dirty, files, false, nil)
+		}
 		return err
 	}
-	defer db.close()
+	closed := false
+	closeDB := func() {
+		if !closed {
+			db.close()
+			closed = true
+		}
+	}
+	defer closeDB()
 	// Symbol cache entries are rebuildable, so avoid durable-catalog fsync
 	// costs while keeping the sidecar-free rollback journal for atomic
 	// statement batches. Corrupt/partial caches are discarded on load.
 	_ = db.execSQL("PRAGMA synchronous=OFF")
-	return withSQLiteTx(db, func(tx *sqliteStore) error {
+	errCode, err := withSymbolCacheTx(db, func(tx *sqliteStore) error {
 		// Reuse existing schema/meta when it already matches this build; only
 		// create tables and rewrite meta for a fresh or mismatched cache DB.
 		if !symbolCacheSchemaReady(tx) {
@@ -727,12 +955,29 @@ func sqliteSymbolCacheWrite(path string, dirty map[string]bool, files map[string
 		}
 		return nil
 	})
+	if err != nil {
+		closeDB()
+		if allowReplaceCorrupt && !errors.Is(err, errSymbolCacheTooLarge) &&
+			symbolCacheCorruptCode(errCode) && discardCorruptSymbolCache(path, prior) {
+			return sqliteSymbolCacheWriteAttempt(path, dirty, files, false, nil)
+		}
+		return err
+	}
+	if fi, lerr := os.Lstat(path); lerr == nil && fi.Mode().IsRegular() &&
+		fi.Mode()&os.ModeSymlink == 0 && symbolCacheFileInfoOwned(fi) &&
+		fi.Size() > symbolIndexCacheMaxFileBytes {
+		if removeSymbolCacheFileIfSame(path, fi) == 0 {
+			return errSymbolCacheTooLarge
+		}
+		return errSymbolCacheTooLarge
+	}
+	return nil
 }
 
 // symbolCacheTestRead returns the cache metadata and entries for tests without
 // requiring tests to import cgo helpers directly.
 func symbolCacheTestRead(path string) (string, string, string, []*indexFile, error) {
-	db, err := openSQLiteStoreReadOnly(path)
+	db, err := openSymbolCacheSQLite(path, false)
 	if err != nil {
 		return "", "", "", nil, err
 	}
@@ -761,11 +1006,12 @@ func symbolCacheTestRead(path string) (string, string, string, []*indexFile, err
 }
 
 func symbolCacheTestSetVersion(path, version string) error {
-	db, err := openOwnedSQLite(path, true)
+	db, err := openSymbolCacheSQLite(path, true)
 	if err != nil {
 		return err
 	}
 	defer db.close()
+	_ = db.execSQL("PRAGMA synchronous=OFF")
 	for _, stmt := range strings.Split(symbolCacheTablesSQL, ";") {
 		if strings.TrimSpace(stmt) == "" {
 			continue
@@ -792,9 +1038,3 @@ func errOrTooLarge(err error) error {
 	}
 	return errSymbolCacheTooLarge
 }
-
-var errSymbolCacheTooLarge = &symbolCacheError{"symbol cache entry too large"}
-
-type symbolCacheError struct{ msg string }
-
-func (e *symbolCacheError) Error() string { return e.msg }

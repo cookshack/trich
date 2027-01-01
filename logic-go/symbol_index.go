@@ -41,6 +41,8 @@ var (
 	errIndexStopped     = errors.New("index stopped")
 	errIndexUnsupported = errors.New("index language unsupported")
 	errIndexDisabled    = errors.New("index disabled")
+
+	errSymbolCacheTooLarge = errors.New("symbol cache entry too large")
 )
 
 var symbolIndexSkipDirs = map[string]bool{
@@ -98,39 +100,39 @@ type symbolIndex struct {
 
 	buildSem chan struct{}
 
-	mu            sync.Mutex
-	roots         []symbolRoot
-	rootsKey      string
-	contextKey    string
-	files         map[string]*indexFile
-	overlays      map[string]*indexFile
-	cacheMemory   map[string]*indexFile
-	cacheLoaded   bool
-	cacheOK       bool
+	mu             sync.Mutex
+	roots          []symbolRoot
+	rootsKey       string
+	contextKey     string
+	files          map[string]*indexFile
+	overlays       map[string]*indexFile
+	cacheMemory    map[string]*indexFile
+	cacheLoaded    bool
+	cacheOK        bool
 	cacheDirty     bool
 	cacheDirtyKeys map[string]bool
 	cacheLastMs    float64
-	lastCacheAt   time.Time
-	cacheEnabled  bool
-	cacheRemoved  int
-	built         bool
-	active        bool
-	revision      int
-	filesCount    int
-	bytesScanned  int64
-	symbolCount   int
-	skipped       map[string]int64
-	truncated     bool
-	lastScanNs    int64
-	watchBusy     bool
-	watchLast     time.Time
-	cacheWarm     bool
-	fsWatchFD     int
-	fsWatchOK     bool
-	fsWatchDirs   map[string]bool
-	combinedCache []*indexFile
-	combinedRev   int
-	combinedValid bool
+	lastCacheAt    time.Time
+	cacheEnabled   bool
+	cacheRemoved   int
+	built          bool
+	active         bool
+	revision       int
+	filesCount     int
+	bytesScanned   int64
+	symbolCount    int
+	skipped        map[string]int64
+	truncated      bool
+	lastScanNs     int64
+	watchBusy      bool
+	watchLast      time.Time
+	cacheWarm      bool
+	fsWatchFD      int
+	fsWatchOK      bool
+	fsWatchDirs    map[string]bool
+	combinedCache  []*indexFile
+	combinedRev    int
+	combinedValid  bool
 }
 
 func newSymbolIndex(workAbs, workCanon, contextID string, roots []symbolRoot) *symbolIndex {
@@ -142,7 +144,7 @@ func newSymbolIndex(workAbs, workCanon, contextID string, roots []symbolRoot) *s
 		skipped: map[string]int64{}, fsWatchFD: -1,
 		cacheEnabled: true,
 		rootsKey:     symbolRootsSignature(roots),
-		contextKey:   symbolIndexContextKey(workCanon, contextID, roots),
+		contextKey:   symbolIndexCacheKey(roots),
 	}
 }
 
@@ -164,6 +166,28 @@ func symbolRootsSignature(roots []symbolRoot) string {
 	return strings.Join(parts, "\x01")
 }
 
+func symbolIndexCacheKey(roots []symbolRoot) string {
+	// Shared symbol cache key: same canonical root set across contexts,
+	// profiles and work-root aliases maps to one database, while a different
+	// root set yields a different file. Schema/provider/version are mixed in
+	// so an upgrade never mistakes an old database for the new format.
+	keys := make([]string, 0, len(roots))
+	for _, r := range roots {
+		keys = append(keys, symbolIndexRootKey(rootKeyCanon(r)))
+	}
+	sort.Strings(keys)
+	input := "trich-symbol-cache-roots-v1\x00" +
+		symbolIndexSchema + "\x00" +
+		strconvItoa(int64(symbolIndexCacheVersion)) + "\x00" +
+		strconvItoa(int64(symbolCachePayloadVersion)) + "\x00" +
+		symbolIndexProviderVersion + "\x00" +
+		strings.Join(keys, "\x00")
+	sum := sha256.Sum256([]byte(input))
+	return hex.EncodeToString(sum[:])[:32]
+}
+
+// symbolIndexContextKey is the legacy per-context cache key. It is retained to
+// locate and migrate an old cache database on first start after upgrade.
 func symbolIndexContextKey(workCanon, contextID string, roots []symbolRoot) string {
 	keys := make([]string, 0, len(roots))
 	for _, r := range roots {
@@ -468,38 +492,135 @@ func symbolCacheBaseDir() (string, bool) {
 	return filepath.Join(home, ".cache", "trich", "symbols"), true
 }
 
+func symbolCacheFileInfoOwned(fi os.FileInfo) bool {
+	if fi == nil {
+		return false
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return false
+	}
+	return int(st.Uid) == os.Getuid()
+}
+
+var errSymbolCacheUnsafeFile = errors.New("symbol cache file unsafe")
+
+// validateSymbolCacheFileInfo enforces owner-only regular files with mode 0600,
+// no symlink/hardlink, current-user ownership, and no setuid/setgid/sticky bits.
+func validateSymbolCacheFileInfo(fi os.FileInfo) error {
+	if fi == nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+		return errSymbolCacheUnsafeFile
+	}
+	if fi.Mode().Perm() != 0o600 || fi.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 {
+		return errSymbolCacheUnsafeFile
+	}
+	if !symbolCacheFileInfoOwned(fi) {
+		return errSymbolCacheUnsafeFile
+	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok && st.Nlink != 1 {
+		return errSymbolCacheUnsafeFile
+	}
+	return nil
+}
+
+func removeSymbolCacheFileIfSame(path string, expect os.FileInfo) int {
+	fi, err := os.Lstat(path)
+	if err != nil || validateSymbolCacheFileInfo(fi) != nil {
+		return 0
+	}
+	if expect != nil && !os.SameFile(expect, fi) {
+		return 0
+	}
+	if os.Remove(path) != nil {
+		return 0
+	}
+	// A crash with synchronous=OFF may leave a rollback journal sidecar;
+	// remove it safely alongside a discarded cache database so it cannot
+	// be replayed into the rebuilt database. Never follow symlinks.
+	if jfi, jerr := os.Lstat(path + "-journal"); jerr == nil &&
+		jfi.Mode()&os.ModeSymlink == 0 && jfi.Mode().IsRegular() &&
+		symbolCacheFileInfoOwned(jfi) {
+		// Only remove the sidecar if no replacement database was recreated
+		// at the path while we discarded the old inode.
+		if _, derr := os.Lstat(path); os.IsNotExist(derr) {
+			_ = os.Remove(path + "-journal")
+		}
+	}
+	return 1
+}
+
+func removeSymbolCacheFile(path string) int {
+	return removeSymbolCacheFileIfSame(path, nil)
+}
+
 func ensureSymbolCacheDir() (string, bool) {
 	dir, ok := symbolCacheBaseDir()
 	if !ok {
 		return "", false
 	}
-	if fi, err := os.Lstat(dir); err == nil {
-		if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+	parent := filepath.Dir(dir)
+	checkDir := func(p string, wantMode os.FileMode) bool {
+		fi, err := os.Lstat(p)
+		if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() || !symbolCacheFileInfoOwned(fi) {
+			return false
+		}
+		if wantMode != 0 && fi.Mode().Perm() != wantMode {
+			if os.Chmod(p, wantMode) != nil {
+				return false
+			}
+			fi, err = os.Lstat(p)
+			if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() ||
+				!symbolCacheFileInfoOwned(fi) || fi.Mode().Perm() != wantMode {
+				return false
+			}
+		}
+		return true
+	}
+	if fi, err := os.Lstat(parent); err == nil {
+		if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() || !symbolCacheFileInfoOwned(fi) {
 			return "", false
 		}
-		_ = os.Chmod(dir, 0700)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", false
+	}
+	if gfi, gerr := os.Lstat(filepath.Dir(parent)); gerr == nil {
+		if gfi.Mode()&os.ModeSymlink != 0 || !gfi.IsDir() {
+			return "", false
+		}
+	} else if !errors.Is(gerr, os.ErrNotExist) {
+		return "", false
+	}
+	if fi, err := os.Lstat(dir); err == nil {
+		if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() || !symbolCacheFileInfoOwned(fi) {
+			return "", false
+		}
+		if !checkDir(dir, 0o700) {
+			return "", false
+		}
 		return dir, true
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", false
 	}
-	// Create parents; verify the final component is not a symlink.
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	// Create parents; verify neither the parent nor final component is a
+	// symlink and both stay owner-only.
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", false
 	}
-	fi, err := os.Lstat(dir)
-	if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+	if !checkDir(parent, 0) || !checkDir(dir, 0o700) {
 		return "", false
 	}
-	_ = os.Chmod(dir, 0700)
 	return dir, true
 }
 
 func (idx *symbolIndex) cacheFilePath() (string, bool) {
+	idx.mu.Lock()
+	contextKey := idx.contextKey
+	idx.mu.Unlock()
 	dir, ok := ensureSymbolCacheDir()
-	if !ok || idx.contextKey == "" {
+	if !ok || contextKey == "" {
 		return "", false
 	}
-	return filepath.Join(dir, idx.contextKey+".db"), true
+	return filepath.Join(dir, contextKey+".db"), true
 }
 
 func validateCachedFileEntry(ce *indexFile, roots map[string]symbolRoot) *indexFile {
@@ -526,10 +647,15 @@ func validateCachedFileEntry(ce *indexFile, roots map[string]symbolRoot) *indexF
 	if len(ce.ContentHash) != 64 {
 		return nil
 	}
-	if !safeIndexRootAlias(ce.RootPath) || ce.RootPath != root.Alias {
+	// The cache database is shared across contexts with the same canonical
+	// roots even when their work-root-relative aliases differ. Validate that
+	// the stored path pair is safe and internally consistent; cloneCacheEntry
+	// below re-derives the active context's root alias/path, so cached alias
+	// strings are never returned directly.
+	if !safeIndexRootAlias(ce.RootPath) {
 		return nil
 	}
-	wantPath := combineRootAliasPath(root.Alias, ce.RootRelPath)
+	wantPath := combineRootAliasPath(ce.RootPath, ce.RootRelPath)
 	if ce.Path != wantPath || !safeIndexRootAlias(ce.Path) {
 		return nil
 	}
@@ -576,18 +702,58 @@ func (idx *symbolIndex) noteCacheRemoved(n int) {
 }
 
 func (idx *symbolIndex) loadCache(roots []symbolRoot) map[string]*indexFile {
+	empty := map[string]*indexFile{}
 	if !idx.cacheEnabled {
-		return map[string]*indexFile{}
+		return empty
 	}
-	path, ok := idx.cacheFilePath()
+	dir, ok := ensureSymbolCacheDir()
 	if !ok {
-		return map[string]*indexFile{}
+		return empty
 	}
-	out, _, removed := sqliteSymbolCacheLoad(path, roots)
+	cacheKey := symbolIndexCacheKey(roots)
+	if cacheKey == "" {
+		return empty
+	}
+	primary := filepath.Join(dir, cacheKey+".db")
+	_, statErr := os.Lstat(primary)
+	primaryExisted := statErr == nil
+	out, loaded, removed := sqliteSymbolCacheLoad(primary, roots)
 	if removed > 0 {
 		idx.noteCacheRemoved(removed)
 	}
-	return out
+	if loaded || primaryExisted {
+		return out
+	}
+	// Fallback/migration from the old per-context cache name when the shared
+	// root-set database does not exist yet. The legacy file is only read with
+	// the same strict validation and is removed once copied safely.
+	legacyKey := symbolIndexContextKey(idx.workCanon, idx.contextID, roots)
+	if legacyKey == "" || legacyKey == cacheKey {
+		return out
+	}
+	legacyPath := filepath.Join(dir, legacyKey+".db")
+	legacyEntries, legacyLoaded, legacyRemoved := sqliteSymbolCacheLoad(legacyPath, roots)
+	if legacyRemoved > 0 {
+		idx.noteCacheRemoved(legacyRemoved)
+	}
+	if !legacyLoaded {
+		return out
+	}
+	dirty := make(map[string]bool, len(legacyEntries))
+	for key := range legacyEntries {
+		dirty[key] = true
+	}
+	if len(dirty) > 0 {
+		if err := sqliteSymbolCacheWrite(primary, dirty, legacyEntries); err != nil {
+			// Keep the warm legacy entries in memory and retry migration on
+			// the next start; the old cache is discarded only after success.
+			return legacyEntries
+		}
+	}
+	if r := removeSymbolCacheFile(legacyPath); r > 0 {
+		idx.noteCacheRemoved(r)
+	}
+	return legacyEntries
 }
 
 func (idx *symbolIndex) writeCache(ctx *symbolQueryCtx) {
@@ -625,12 +791,18 @@ func (idx *symbolIndex) writeCache(ctx *symbolQueryCtx) {
 	}
 	final := filepath.Join(dir, contextKey+".db")
 	if err := sqliteSymbolCacheWrite(final, dirty, files); err != nil {
+		if errors.Is(err, errSymbolCacheTooLarge) {
+			if _, lerr := os.Lstat(final); os.IsNotExist(lerr) {
+				idx.noteCacheRemoved(1)
+			}
+		}
 		return
 	}
 	// Prune total cache directory budget (64 MiB) deterministically by mtime
 	// ascending then lexical name, keeping the new database bounded. Stale
 	// leftover temp/legacy JSON cache files are removed safely (regular files
-	// only, never following symlinks).
+	// only, never following symlinks). Live SQLite journals belong to an
+	// active writer and are never removed by another process's prune pass.
 	removed := 0
 	if entries, derr := os.ReadDir(dir); derr == nil {
 		type oldFile struct {
@@ -649,7 +821,7 @@ func (idx *symbolIndex) writeCache(ctx *symbolQueryCtx) {
 			if strings.HasPrefix(name, ".") && strings.HasSuffix(name, ".tmp") {
 				fi, serr := os.Lstat(full)
 				if serr == nil && fi.Mode()&os.ModeSymlink == 0 &&
-					fi.Mode().IsRegular() &&
+					fi.Mode().IsRegular() && symbolCacheFileInfoOwned(fi) &&
 					time.Since(fi.ModTime()) > symbolIndexCacheStaleTmpAge {
 					if os.Remove(full) == nil {
 						removed++
@@ -664,20 +836,40 @@ func (idx *symbolIndex) writeCache(ctx *symbolQueryCtx) {
 				// Legacy JSON symbol caches are replaced by SQLite caches.
 				fi, serr := os.Lstat(full)
 				if serr == nil && fi.Mode()&os.ModeSymlink == 0 && fi.Mode().IsRegular() &&
-					os.Remove(full) == nil {
+					symbolCacheFileInfoOwned(fi) && os.Remove(full) == nil {
 					removed++
 				}
 				continue
 			}
-			if !strings.HasSuffix(name, ".db") && !strings.HasSuffix(name, ".db-journal") {
+			if strings.HasSuffix(name, ".db-journal") {
+				base := strings.TrimSuffix(name, "-journal")
+				if _, berr := os.Lstat(filepath.Join(dir, base)); berr == nil {
+					// Live database journal: leave for SQLite/the owner writer.
+					continue
+				}
+				fi, serr := os.Lstat(full)
+				if serr != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() ||
+					!symbolCacheFileInfoOwned(fi) {
+					continue
+				}
+				total += fi.Size()
+				olds = append(olds, oldFile{name: name, size: fi.Size(), mod: fi.ModTime()})
+				continue
+			}
+			if !strings.HasSuffix(name, ".db") {
+				continue
+			}
+			if name == contextKey+".db" {
+				fi, serr := os.Lstat(full)
+				if serr == nil && fi.Mode()&os.ModeSymlink == 0 && fi.Mode().IsRegular() &&
+					symbolCacheFileInfoOwned(fi) {
+					total += fi.Size()
+				}
 				continue
 			}
 			fi, serr := os.Lstat(full)
-			if serr != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
-				continue
-			}
-			if name == contextKey+".db" || name == contextKey+".db-journal" {
-				total += fi.Size()
+			if serr != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() ||
+				!symbolCacheFileInfoOwned(fi) {
 				continue
 			}
 			total += fi.Size()
@@ -693,9 +885,24 @@ func (idx *symbolIndex) writeCache(ctx *symbolQueryCtx) {
 			if total <= symbolIndexCacheMaxDirBytes {
 				break
 			}
-			if os.Remove(filepath.Join(dir, old.name)) == nil {
+			full := filepath.Join(dir, old.name)
+			fi, serr := os.Lstat(full)
+			if serr != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() ||
+				!symbolCacheFileInfoOwned(fi) || fi.ModTime().After(old.mod) {
+				continue
+			}
+			if os.Remove(full) == nil {
 				removed++
 				total -= old.size
+				if strings.HasSuffix(old.name, ".db") {
+					// Best-effort cleanup of an orphaned journal only after its
+					// database is gone and only for a safe regular owned file.
+					jp := full + "-journal"
+					if jfi, jerr := os.Lstat(jp); jerr == nil && jfi.Mode()&os.ModeSymlink == 0 &&
+						jfi.Mode().IsRegular() && symbolCacheFileInfoOwned(jfi) {
+						_ = os.Remove(jp)
+					}
+				}
 			}
 		}
 		idx.noteCacheRemoved(removed)
@@ -735,7 +942,12 @@ func strconvItoa(n int64) string {
 /* ------------------------------------------------------------------------- */
 /* Discovery and incremental sync */
 
-func (idx *symbolIndex) cacheFileName() string { return idx.contextKey }
+func (idx *symbolIndex) cacheFileName() string {
+	idx.mu.Lock()
+	key := idx.contextKey
+	idx.mu.Unlock()
+	return key
+}
 
 func (idx *symbolIndex) ensureSynced(ctx *symbolQueryCtx) error {
 	if err := idx.acquireBuild(ctx); err != nil {
@@ -770,7 +982,7 @@ func (idx *symbolIndex) syncDiskLocked(ctx *symbolQueryCtx) error {
 		roots = idx.rootsSnapshot()
 	}
 	rootsSig := symbolRootsSignature(roots)
-	contextKey := symbolIndexContextKey(idx.workCanon, idx.contextID, roots)
+	contextKey := symbolIndexCacheKey(roots)
 	// Lightweight directory watch (Linux inotify) lets warm queries skip the
 	// full stat walk when nothing changed while still surfacing external
 	// create/modify/delete/rename immediately. Falls back to full scans when
@@ -792,6 +1004,12 @@ func (idx *symbolIndex) syncDiskLocked(ctx *symbolQueryCtx) error {
 		idx.overlays = map[string]*indexFile{}
 		idx.built = false
 		idx.cacheLoaded = false
+		idx.cacheMemory = nil
+		idx.cacheWarm = false
+		// Old root-set dirty keys must never flush into the new root-set
+		// cache database (even if the walk is cancelled before commit).
+		idx.cacheDirtyKeys = map[string]bool{}
+		idx.cacheDirty = false
 		idx.revision++
 	}
 	existing := idx.files
