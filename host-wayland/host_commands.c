@@ -4214,8 +4214,20 @@ void host_reveal_after_op(Host *h, const char *op,
     return;
   if (strcmp(op, "view-scroll") == 0)
     return;
-  if (strcmp(op, "open-file") == 0 || strcmp(op, "dir") == 0 ||
-      strcmp(op, "code-row") == 0) {
+  if (strcmp(op, "code-row") == 0) {
+    if (!service_client_last_ok(h->svc))
+      return;
+    host_reveal_cursor(h);
+    // Only row navigation changes selection; toggle-details and other
+    // actions must leave the viewport where it is instead of revealing a
+    // stale selected row elsewhere in the transcript.
+    if (h->opt.windowed_view && h->windowed_on && fields_json &&
+        (strstr(fields_json, "\"action\":\"move\"") ||
+         strstr(fields_json, "\"action\":\"select\"")))
+      host_reveal_selection(h);
+    return;
+  }
+  if (strcmp(op, "open-file") == 0 || strcmp(op, "dir") == 0) {
     if (!service_client_last_ok(h->svc))
       return;
     host_reveal_cursor(h);

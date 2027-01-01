@@ -3666,7 +3666,10 @@ them through `service_client_server_view_schema()`,
   `{"pane":...,"y":target}` when the focused editable point, selected Code row
   or Dir selection is outside the pane viewport. Absolute `y` avoids a stale
   relative scroll after switching to a shorter tab; deliberate wheel/scroll
-  keeps relative `dy` and does not snap back. Reveals log
+  keeps relative `dy` and does not snap back. Code `toggle-details` and other
+  non-navigation `code-row` actions do not reveal selection (an offscreen
+  previously selected row must not yank the viewport away from the toggled
+  row); only `move`/`select` reveal the selected Code row. Reveals log
   `info service_reveal kind=cursor|dir|code pane=... view=...`.
 - Code/Dir offscreen paths use global metadata rather than the window subset:
   Code selection/Space/row activation use global `selection_row` /
