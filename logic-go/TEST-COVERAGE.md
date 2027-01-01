@@ -133,6 +133,40 @@ state/frame/restore or response audit metadata.
   is spawned per assertion group. 156 existing independent Go tests were
   marked `t.Parallel()` where safe (tests using `t.Setenv` stay serial).
 - **Converted standalone checks:**
+  - `dir-fileops-check.mjs` (stage 46) → `dir_fileops_acceptance_test.go`
+    (`TestDirFileOpsAcceptanceStdioChmodTouchLink`,
+    `TestDirFileOpsAcceptanceSocketOpSemantics`). Covers workspace-confined
+    chmod octal/symbolic/symlink-target/dir, touch existing file/dir/symlink
+    target, link simple/nested relative target/from-to alias/selected target/
+    confined dangling link, watcher status and quiet action-refresh baseline,
+    stale `base_seq` no-op, invalid/control/missing/loop/root/already_exists
+    errors with no seq bump, positive outside path/traversal/absolute
+    chmod/touch/link attempts and lexical relative destination symlink,
+    read-only `capability_denied` with no tree mutation, token/outside-secret
+    non-echo, and the socket phase's Dir op responses/listing link metadata/
+    token non-leak. Node `dir-fileops-check.mjs` remains as the parity
+    reference (unchanged, no CLI phase); real socket transport auth/modes/
+    lifecycle/quit/socket+token cleanup boundary stays covered by stage 7
+    (`socket-check.mjs`) and Go `socket_test.go`.
+  - `dir-sort-check.mjs` (stage 34) → `dir_sort_acceptance_test.go`
+    (`TestDirSortAcceptanceStdioOrderingTogglesValidationCanonical`,
+    `TestDirSortAcceptanceReadOnlyConfineRestore`,
+    `TestDirSortAcceptanceWatcherPreserveTokens`). Covers default `time-desc`,
+    every legacy/explicit sort value with intermingled dirs/files and
+    name-ascending tie-breaks, rows/entries parity, legacy alias
+    canonicalization, toggle direction semantics, invalid/stale/read-only no
+    mutation/seq bump, symlinked-dir OS-target follow, restore-save/reload
+    preserving sort+marks, all nine restore sort values/absent legacy default/
+    bad sort `listing_sort_default` salvage diagnostic and canonical re-save,
+    watcher refresh preserving sort/marks/selection with `invalidation.mode:
+    watch` event/rows, canonical state/frame unchanged and parseable canonical
+    formatting, and token/secret non-leak across responses/events/state/frame/
+    restore. Node `dir-sort-check.mjs` remains as the parity reference; C/Go
+    canonical byte parity for the three fixtures stays covered by stage 4
+    (and 19), real socket transport/quit runtime cleanup by stage 7, live
+    watcher scope/delivery stages 25/30, service-stderr/startup salvage exit
+    boundary via in-process `restoreSalvage.summaryLine()` plus canonical
+    contract validator fixtures in stages 4/19.
   - `pane-resize-check.mjs` (stage 52) → `pane_resize_acceptance_test.go`
     (`TestPaneResizeAcceptanceVerticalRatioDeltaAddressClamp`,
     `TestPaneResizeAcceptanceHorizontalGeometryClamp`,
@@ -254,7 +288,7 @@ assertion remains executed in full mode.
 | 31 | `opencode-event-fidelity-check.mjs` event fidelity | full | E2E stdio/socket + mock HTTP replay/settle/answers |
 | 32 | `restore-row-check.mjs` Code row restore/reattach | full | E2E stdio+socket + mock HTTP row preserve/clamp/replay |
 | 33 | `query-replace-check.mjs` M7-T4 | fast | **Go-inproc** `query_replace_test.go` (all flow/cancel/UTF-8/stale/RO/secret groups); canonical parity via stages 4/19 |
-| 34 | `dir-sort-check.mjs` time/direction sort | fast | E2E stdio+socket+C parity sort/toggle/stale/restore/watcher/token |
+| 34 | `dir-sort-check.mjs` time/direction sort | fast | **Go-inproc** `dir_sort_acceptance_test.go` (`^TestDirSortAcceptance`); C parity stages 4/19, socket boundary stage 7, watcher stages 25/30 |
 | 35 | `pane-close-check.mjs` pane close/max | full | E2E stdio+socket+C parity; Go `pane_resize_test.go`, `split_parity_test.go` |
 | 36 | `large-file-check.mjs` 1MiB foundation | full | E2E + Timing large sequence/repeat/undo/socket token/C parity |
 | 37 | `windowed-view-check.mjs` windowed v2 | full | E2E + Timing windowed payload/selection/restore bounds; Go `snapshot_hotpath_test.go` |
@@ -266,7 +300,7 @@ assertion remains executed in full mode.
 | 43 | `workspace-search-demo.mjs` | fast | E2E agent CLI search; Go `workspace_search_test.go` |
 | 44 | `man-check.mjs` + `agent-cli/man-demo.mjs` | full | E2E stdio+socket+CLI man read; Go `man_test.go` |
 | 45 | `save-check.mjs` regular save audit | fast | **Go-inproc** `^(TestSave|TestRestoreKillRingClipboardNotPersistedOrLeaked)` (save/saveas/saveall/restore privacy + windowed revision) |
-| 46 | `dir-fileops-check.mjs` chmod/touch/link | fast | E2E stdio+socket+CLI; Go `dir_file_ops_test.go` |
+| 46 | `dir-fileops-check.mjs` chmod/touch/link | fast | **Go-inproc** `dir_fileops_acceptance_test.go` (`^TestDirFileOpsAcceptance`); socket boundary stage 7 |
 | 47 | `dir-visibility-check.mjs` hidden/backup visibility | fast | E2E stdio+socket+CLI; Go `dir_visibility_test.go` |
 | 48 | `editkeys-check.mjs` Electron-Bred edit keys | fast | E2E stdio+C parity+agent CLI; Go `editkeys_test.go`, `dabbrev_test.go` |
 | 49 | `opencode-session-scope-check.mjs` discovery/attach | full | E2E stdio + mock HTTP import limit/attach/diagnostics redaction |

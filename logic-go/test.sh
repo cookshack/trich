@@ -1000,7 +1000,7 @@ run_go_group '^TestQueryReplace'
 }
 
 stage_fn_34() {
-node "$dir/dir-sort-check.mjs" "$gobin"
+run_go_group '^TestDirSortAcceptance'
 }
 
 stage_fn_35() {
@@ -1049,7 +1049,7 @@ run_go_group '^(TestSave|TestRestoreKillRingClipboardNotPersistedOrLeaked)'
 }
 
 stage_fn_46() {
-node "$dir/dir-fileops-check.mjs" "$gobin"
+run_go_group '^TestDirFileOpsAcceptance'
 }
 
 stage_fn_47() {
