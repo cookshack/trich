@@ -1160,6 +1160,7 @@ func (s *contextService) handleDirWatchRefreshResult(res dirReadResult) {
 		if rec := s.vm.byID[job.recID]; rec != nil {
 			s.applyDirWatchEntries(rec, entries)
 			s.dirWatchChanged = true
+			s.workspaceSearchWarmKick(wsWarmReasonWatch)
 		}
 		if job.dirty {
 			// A newer watcher observation arrived while this read was in
@@ -1712,6 +1713,7 @@ func (s *contextService) handleDirWatchQuickResult(res dirWatchResult) {
 		}
 		if s.applyDirWatchImmediate(rec, st, qr.imm) {
 			s.dirWatchChanged = true
+			s.workspaceSearchWarmKick(wsWarmReasonWatch)
 		}
 	}
 	if s.dirWatchChanged && s.dirWatchShouldDeferQuickPublish() == false {
@@ -1738,6 +1740,7 @@ func (s *contextService) handleDirWatchResult(res dirWatchResult) {
 		s.dirWatchScheduleAfterFull(st, res)
 		if changed {
 			s.dirWatchChanged = true
+			s.workspaceSearchWarmKick(wsWarmReasonWatch)
 		}
 	}
 	s.startNextDirWatchJob()

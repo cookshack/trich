@@ -30,7 +30,6 @@ const (
 	workspaceFTSMaxIndexBytes    = int64(128 << 20)
 	workspaceFTSKindText         = 0
 	workspaceFTSKindBinaryNull   = 1
-	workspaceFTSMaxRuneFallback  = 3
 	workspaceFTSMaxRefreshMemory = int64(workspaceSearchMaxScanBytes)
 )
 
@@ -46,62 +45,6 @@ type wsFTSMeta struct {
 	contentLen int64
 	ftsOK      bool
 	ftsCIOK    bool
-}
-
-// foldWorkspaceFTSContent lowercases ASCII bytes only. Non-ASCII UTF-8 bytes
-// are preserved byte-for-byte, so the transform is a character-wise
-// homomorphism over valid UTF-8: if original content contains the original
-// query, folded content contains the folded query. Case-insensitive literal
-// queries are only fast-pathed when the query is pure ASCII; files containing
-// any non-ASCII byte have fts_ci_ok=0 and are always candidates so Unicode
-// simple-fold quirks (e.g. K/Kelvin sign, s/long s) stay fully authoritative
-// in the matcher. Invalid UTF-8 is never indexed and is likewise always a
-// candidate.
-func foldWorkspaceFTSContent(b []byte) []byte {
-	for i, c := range b {
-		if c >= 'A' && c <= 'Z' {
-			b[i] = c + ('a' - 'A')
-		}
-	}
-	return b
-}
-
-func foldWorkspaceFTSString(s string) string {
-	needs := false
-	for i := 0; i < len(s); i++ {
-		if s[i] >= 'A' && s[i] <= 'Z' {
-			needs = true
-			break
-		}
-	}
-	if !needs {
-		return s
-	}
-	b := []byte(s)
-	for i, c := range b {
-		if c >= 'A' && c <= 'Z' {
-			b[i] = c + ('a' - 'A')
-		}
-	}
-	return string(b)
-}
-
-func workspaceFTSASCIIOnly(b []byte) bool {
-	for _, c := range b {
-		if c >= 0x80 {
-			return false
-		}
-	}
-	return true
-}
-
-func workspaceFTSASCIIString(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= 0x80 {
-			return false
-		}
-	}
-	return true
 }
 
 type wsFTSEntryKind uint8
@@ -749,21 +692,37 @@ func workspaceFTSApplyUpdates(db *sqliteStore, oldFiles map[string]wsFTSMeta, pr
 
 func workspaceFTSRefreshAndQuery(path, indexRoot, prefix, walkRoot, query string,
 	caseInsensitive, recurse bool, ctrl *workspaceSearchControl) ([]wsFTSEntry, map[string]bool, bool) {
+	entries, candidates, _, ok := workspaceFTSRefreshCore(path, indexRoot, prefix, walkRoot, query,
+		caseInsensitive, recurse, true, ctrl)
+	return entries, candidates, ok
+}
+
+// workspaceFTSRefreshIndex performs the same bounded incremental index
+// refresh with no FTS query. It backs the background warm/maintenance path so
+// the first eligible search only has to validate entries and query candidates.
+func workspaceFTSRefreshIndex(path, indexRoot string, ctrl *workspaceSearchControl) bool {
+	_, _, _, ok := workspaceFTSRefreshCore(path, indexRoot, ".", indexRoot, "",
+		false, true, false, ctrl)
+	return ok
+}
+
+func workspaceFTSRefreshCore(path, indexRoot, prefix, walkRoot, query string,
+	caseInsensitive, recurse, queryMode bool, ctrl *workspaceSearchControl) ([]wsFTSEntry, map[string]bool, bool, bool) {
 	rootPath := filepath.Clean(indexRoot)
 	rootInfo, err := os.Stat(indexRoot)
 	if err != nil {
-		return nil, nil, false
+		return nil, nil, false, false
 	}
 	rootDev, rootIno, _, _, ok := workspaceFTSStatInfo(rootInfo)
 	if !ok {
-		return nil, nil, false
+		return nil, nil, false, false
 	}
 	rootDevStr := strconv.FormatUint(rootDev, 10)
 	rootInoStr := strconv.FormatUint(rootIno, 10)
 
 	db, oldFiles, ok := workspaceFTSOpenIndex(path, rootPath, rootDevStr, rootInoStr)
 	if !ok {
-		return nil, nil, false
+		return nil, nil, false, false
 	}
 	closed := false
 	closeDB := func() {
@@ -1022,20 +981,36 @@ func workspaceFTSRefreshAndQuery(path, indexRoot, prefix, walkRoot, query string
 	})
 	_ = walkErr
 	if capExceeded || unsupported || ctrl.check() {
-		return nil, nil, false
+		return nil, nil, false, false
+	}
+	changed := len(updates) > 0
+	if !changed {
+		for rel := range scopedOld {
+			if !present[rel] {
+				changed = true
+				break
+			}
+		}
 	}
 	if !workspaceFTSApplyUpdates(db, scopedOld, present, updates) {
-		return nil, nil, false
+		return nil, nil, false, false
 	}
 	if ctrl.check() {
-		return nil, nil, false
+		return nil, nil, false, false
 	}
 	if fi, safe := workspaceFTSOwnedRegular0600(path); !safe || fi.Size() > workspaceFTSMaxIndexBytes {
 		closeDB()
 		if safe {
 			_ = workspaceFTSRemoveIfSafe(path)
 		}
-		return nil, nil, false
+		return nil, nil, false, false
+	}
+	if !queryMode {
+		closeDB()
+		if ctrl.check() {
+			return nil, nil, false, false
+		}
+		return entries, nil, changed, true
 	}
 	matchExpr := `"` + strings.ReplaceAll(foldWorkspaceFTSString(query), `"`, `""`) + `"`
 	where := "fts_ok=0"
@@ -1046,7 +1021,7 @@ func workspaceFTSRefreshAndQuery(path, indexRoot, prefix, walkRoot, query string
 		"SELECT rel_path FROM files WHERE "+where+" OR id IN (SELECT rowid FROM docs WHERE docs MATCH ?)",
 		matchExpr)
 	if qerr != nil {
-		return nil, nil, false
+		return nil, nil, false, false
 	}
 	candidates := make(map[string]bool, len(rows))
 	for _, row := range rows {
@@ -1060,9 +1035,9 @@ func workspaceFTSRefreshAndQuery(path, indexRoot, prefix, walkRoot, query string
 	}
 	closeDB()
 	if ctrl.check() {
-		return nil, nil, false
+		return nil, nil, false, false
 	}
-	return entries, candidates, true
+	return entries, candidates, changed, true
 }
 
 // workspaceFTSMatchCandidateFile mirrors the scanner from os.OpenFile onward
@@ -1215,27 +1190,41 @@ simLoop:
 func (s *contextService) tryWorkspaceSearchFTS(workRoot, rootRel, fullRoot, searchID string,
 	matcher *workspaceSearchMatcher, mode string, caseSensitive, recurse bool, limit, timeoutMs int,
 	deadline time.Time, cancel, stopCh <-chan struct{}) (workspaceSearchResult, bool, bool) {
-	if s == nil || matcher == nil || mode != "literal" || matcher.caseSensitive != caseSensitive {
+	if s == nil || matcher == nil || matcher.caseSensitive != caseSensitive {
 		return workspaceSearchResult{}, false, false
 	}
-	if caseSensitive {
-		if !matcher.useLiteral {
+	var query string
+	var candidateCI bool
+	switch mode {
+	case "literal":
+		if caseSensitive {
+			if !matcher.useLiteral {
+				return workspaceSearchResult{}, false, false
+			}
+		} else {
+			// Case-insensitive literal mode compiles (?i)+QuoteMeta(query).
+			if matcher.useLiteral || matcher.re == nil {
+				return workspaceSearchResult{}, false, false
+			}
+		}
+		query = matcher.literal
+		candidateCI = !caseSensitive
+		// ASCII-lowercase folding is only guaranteed to mirror Go's (?i)
+		// matcher for pure-ASCII queries; Unicode queries stay on the scanner.
+		if !caseSensitive && !workspaceFTSASCIIString(query) {
 			return workspaceSearchResult{}, false, false
 		}
-	} else {
-		// Case-insensitive literal mode compiles (?i)+QuoteMeta(query).
-		if matcher.useLiteral || matcher.re == nil {
+	case "regex":
+		if matcher.useLiteral || matcher.re == nil || matcher.ftsRegexOK == false {
 			return workspaceSearchResult{}, false, false
 		}
+		query = matcher.ftsQuery
+		candidateCI = matcher.ftsRegexCI
+	default:
+		return workspaceSearchResult{}, false, false
 	}
-	query := matcher.literal
 	if len(query) < workspaceFTSMaxRuneFallback || strings.IndexByte(query, 0) >= 0 ||
 		!utf8.ValidString(query) || utf8.RuneCountInString(query) < workspaceFTSMaxRuneFallback {
-		return workspaceSearchResult{}, false, false
-	}
-	// ASCII-lowercase folding is only guaranteed to mirror Go's (?i) matcher
-	// for pure-ASCII queries; Unicode queries stay on the scanner.
-	if !caseSensitive && !workspaceFTSASCIIString(query) {
 		return workspaceSearchResult{}, false, false
 	}
 	// The shared index is rooted at the workspace base with workspace-relative
@@ -1263,7 +1252,7 @@ func (s *contextService) tryWorkspaceSearchFTS(workRoot, rootRel, fullRoot, sear
 	ctrl := newWorkspaceSearchControl(deadline, cancel, stopCh)
 	defer ctrl.close()
 	entries, candidates, ok := workspaceFTSRefreshAndQuery(idxPath, indexRoot, prefix, fullRoot, query,
-		!caseSensitive, recurse, ctrl)
+		candidateCI, recurse, ctrl)
 	s.workspaceSearchFTSMu.Unlock()
 	locked = false
 	if !ok {
@@ -1272,4 +1261,59 @@ func (s *contextService) tryWorkspaceSearchFTS(workRoot, rootRel, fullRoot, sear
 	res, stopped := runWorkspaceSearchFromFTSEntries(rootRel, searchID, matcher, mode,
 		caseSensitive, recurse, limit, timeoutMs, ctrl, entries, candidates)
 	return res, stopped, true
+}
+
+func (s *contextService) workspaceFTSWarmAvailable() bool {
+	if s == nil || s.core == nil || s.runtimeDir == "" || s.wsWarmDisabled {
+		return false
+	}
+	workRoot := s.core.WorkRoot
+	if workRoot == "" {
+		workRoot = "."
+	}
+	indexRoot := workspaceFTSIndexRoot(workRoot)
+	prefix, ok := workspaceFTSSearchPrefix(indexRoot, indexRoot)
+	if !ok || prefix != "." {
+		return false
+	}
+	_, ok = s.workspaceFTSIndexPath(workRoot, indexRoot)
+	return ok
+}
+
+// workspaceFTSWarmRefresh runs one bounded background index refresh over the
+// whole workspace root. It uses the same TryLock as searches so a concurrent
+// search falls back to the scanner instead of waiting; it never touches
+// workspace files and validates the runtime dir/root/index with the same
+// safety rules as the search fast path.
+func (s *contextService) workspaceFTSWarmRefresh(ctrl *workspaceSearchControl) wsWarmResult {
+	if s == nil || s.core == nil || ctrl == nil || ctrl.check() {
+		return wsWarmSkipped
+	}
+	workRoot := s.core.WorkRoot
+	if workRoot == "" {
+		workRoot = "."
+	}
+	indexRoot := workspaceFTSIndexRoot(workRoot)
+	prefix, ok := workspaceFTSSearchPrefix(indexRoot, indexRoot)
+	if !ok || prefix != "." {
+		return wsWarmSkipped
+	}
+	idxPath, ok := s.workspaceFTSIndexPath(workRoot, indexRoot)
+	if !ok {
+		return wsWarmSkipped
+	}
+	if !s.workspaceSearchFTSMu.TryLock() {
+		return wsWarmBusy
+	}
+	defer s.workspaceSearchFTSMu.Unlock()
+	if ctrl.check() {
+		return wsWarmSkipped
+	}
+	if !workspaceFTSRefreshIndex(idxPath, indexRoot, ctrl) {
+		if ctrl.check() {
+			return wsWarmSkipped
+		}
+		return wsWarmFailed
+	}
+	return wsWarmOK
 }

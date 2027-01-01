@@ -10,3 +10,9 @@ func (s *contextService) tryWorkspaceSearchFTS(workRoot, rootRel, fullRoot, sear
 	deadline time.Time, cancel, stopCh <-chan struct{}) (workspaceSearchResult, bool, bool) {
 	return workspaceSearchResult{}, false, false
 }
+
+func (s *contextService) workspaceFTSWarmAvailable() bool { return false }
+
+func (s *contextService) workspaceFTSWarmRefresh(ctrl *workspaceSearchControl) wsWarmResult {
+	return wsWarmSkipped
+}

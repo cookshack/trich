@@ -327,6 +327,7 @@ func (s *contextService) scanFileWatcher() bool {
 		}
 	}
 	if changedAny {
+		s.workspaceSearchWarmKick(wsWarmReasonWatch)
 		s.fileWatchPublishes++
 		s.seq++
 		audit := &auditMeta{Source: "file-watch", Actor: "watcher"}

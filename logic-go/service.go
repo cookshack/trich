@@ -588,6 +588,11 @@ type contextService struct {
 	searchWG               sync.WaitGroup
 	workspaceSearchFTSMu   sync.Mutex
 	sessionSearchMu        sync.Mutex
+	wsWarmMu               sync.Mutex
+	wsWarmMgr              *workspaceSearchWarmManager
+	wsWarmConfig           *workspaceSearchWarmConfig
+	wsWarmHook             func(ok bool)
+	wsWarmDisabled         bool
 	manEvents              chan manEvent
 	nextManID              uint64
 	manJobs                map[string]*manJob
@@ -1648,6 +1653,10 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 		s.cur.ready = true
 	}
 	s.ready = true
+	// Startup is a debounced hint to warm/maintain the owned workspace-search
+	// FTS index in the background (no-op without a safe runtimeDir/work root or
+	// with CGO disabled).
+	s.workspaceSearchWarmKick(wsWarmReasonStartup)
 	authMode := "none"
 	if s.requireToken {
 		authMode = "token"

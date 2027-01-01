@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"regexp/syntax"
 	"sort"
 	"strings"
 	"syscall"
@@ -90,6 +91,7 @@ type workspaceSearchEvent struct {
 	searchID string
 	job      *workspaceSearchJob
 	result   workspaceSearchResult
+	usedFTS  bool
 }
 
 type workspaceSearchMatcher struct {
@@ -97,6 +99,130 @@ type workspaceSearchMatcher struct {
 	caseSensitive bool
 	useLiteral    bool
 	re            *regexp.Regexp
+	// Regex FTS candidate extraction: a literal substring (in the folded
+	// index form) that every match of the regex must contain. It is used only
+	// to narrow candidate files; the exact compiled regexp matcher always
+	// computes results/order/columns.
+	ftsRegexOK bool
+	ftsQuery   string
+	ftsRegexCI bool
+}
+
+// wsRegexGuaranteedLiteral is a literal substring that every match of a regex
+// must contain (in the FTS index's folded representation). ci marks a literal
+// compiled with case folding, where non-ASCII/invalid-UTF-8 files must stay
+// candidates because the folded index cannot represent Unicode case folds.
+type wsRegexGuaranteedLiteral struct {
+	folded string
+	ci     bool
+}
+
+func workspaceSearchRegexGuaranteedLiterals(re *syntax.Regexp) map[wsRegexGuaranteedLiteral]struct{} {
+	if re == nil {
+		return nil
+	}
+	empty := func() map[wsRegexGuaranteedLiteral]struct{} {
+		return map[wsRegexGuaranteedLiteral]struct{}{}
+	}
+	switch re.Op {
+	case syntax.OpLiteral:
+		if len(re.Rune) == 0 {
+			return empty()
+		}
+		lit := string(re.Rune)
+		if strings.IndexByte(lit, 0) >= 0 || !utf8.ValidString(lit) {
+			return empty()
+		}
+		ci := re.Flags&syntax.FoldCase != 0
+		// The ASCII-lowercased index content preserves exact (case-sensitive)
+		// substrings byte-for-byte, but case-folded non-ASCII literals have
+		// Unicode simple-fold variants the folded index does not model.
+		if ci && !workspaceFTSASCIIString(lit) {
+			return empty()
+		}
+		return map[wsRegexGuaranteedLiteral]struct{}{
+			{folded: foldWorkspaceFTSString(lit), ci: ci}: {},
+		}
+	case syntax.OpCapture:
+		if len(re.Sub) == 1 {
+			return workspaceSearchRegexGuaranteedLiterals(re.Sub[0])
+		}
+		return empty()
+	case syntax.OpConcat:
+		out := empty()
+		for _, sub := range re.Sub {
+			for lit := range workspaceSearchRegexGuaranteedLiterals(sub) {
+				out[lit] = struct{}{}
+			}
+		}
+		return out
+	case syntax.OpAlternate:
+		if len(re.Sub) == 0 {
+			return empty()
+		}
+		out := workspaceSearchRegexGuaranteedLiterals(re.Sub[0])
+		if len(out) == 0 {
+			return empty()
+		}
+		for _, sub := range re.Sub[1:] {
+			nextNode := workspaceSearchRegexGuaranteedLiterals(sub)
+			for lit := range out {
+				if _, ok := nextNode[lit]; !ok {
+					delete(out, lit)
+				}
+			}
+			if len(out) == 0 {
+				return empty()
+			}
+		}
+		return out
+	case syntax.OpPlus:
+		if len(re.Sub) == 1 {
+			return workspaceSearchRegexGuaranteedLiterals(re.Sub[0])
+		}
+		return empty()
+	case syntax.OpRepeat:
+		if re.Min >= 1 && len(re.Sub) == 1 {
+			return workspaceSearchRegexGuaranteedLiterals(re.Sub[0])
+		}
+		return empty()
+	default:
+		// Star/Quest/anchors/word boundaries/character classes/anything-with-
+		// newline/empty/no-match: no mandatory literal.
+		return empty()
+	}
+}
+
+func workspaceSearchRegexFTSLiteral(pattern string) (query string, ci bool, ok bool) {
+	re, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil {
+		return "", false, false
+	}
+	lits := workspaceSearchRegexGuaranteedLiterals(re)
+	bestLen := -1
+	bestCI := false
+	for lit := range lits {
+		q := lit.folded
+		if len(q) < workspaceFTSMaxRuneFallback ||
+			utf8.RuneCountInString(q) < workspaceFTSMaxRuneFallback ||
+			strings.IndexByte(q, 0) >= 0 || !utf8.ValidString(q) {
+			continue
+		}
+		if lit.ci && !workspaceFTSASCIIString(q) {
+			continue
+		}
+		if len(q) > bestLen || (len(q) == bestLen && bestLen >= 0 && bestCI && !lit.ci) {
+			bestLen = len(q)
+			bestCI = lit.ci
+			query = q
+		}
+	}
+	if bestLen < 0 {
+		return "", false, false
+	}
+	// Preserve the un-folded query string? FTS refresh folds the query again;
+	// folded is already ASCII-lowercase, so passing it through is idempotent.
+	return query, bestCI, true
 }
 
 func compileWorkspaceSearchMatcher(query string, regexMode, caseSensitive bool) (*workspaceSearchMatcher, error) {
@@ -123,6 +249,11 @@ func compileWorkspaceSearchMatcher(query string, regexMode, caseSensitive bool) 
 		return nil, errors.New("invalid regex pattern")
 	}
 	m.re = re
+	if q, ci, ok := workspaceSearchRegexFTSLiteral(pattern); ok {
+		m.ftsRegexOK = true
+		m.ftsQuery = q
+		m.ftsRegexCI = ci
+	}
 	return m, nil
 }
 
@@ -256,15 +387,23 @@ func runWorkspaceSearchAt(workRoot, rootRel, fullRoot, searchID string, matcher 
 
 func (s *contextService) runWorkspaceSearchTask(workRoot, rootRel, fullRoot, searchID string, matcher *workspaceSearchMatcher,
 	mode string, caseSensitive, recurse bool, limit, timeoutMs int, cancel, stopCh <-chan struct{}) (workspaceSearchResult, bool) {
+	res, stopped, _ := s.runWorkspaceSearchTaskInfo(workRoot, rootRel, fullRoot, searchID, matcher,
+		mode, caseSensitive, recurse, limit, timeoutMs, cancel, stopCh)
+	return res, stopped
+}
+
+func (s *contextService) runWorkspaceSearchTaskInfo(workRoot, rootRel, fullRoot, searchID string, matcher *workspaceSearchMatcher,
+	mode string, caseSensitive, recurse bool, limit, timeoutMs int, cancel, stopCh <-chan struct{}) (workspaceSearchResult, bool, bool) {
 	deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
 	if s != nil {
 		if res, stopped, ok := s.tryWorkspaceSearchFTS(workRoot, rootRel, fullRoot, searchID, matcher,
 			mode, caseSensitive, recurse, limit, timeoutMs, deadline, cancel, stopCh); ok {
-			return res, stopped
+			return res, stopped, true
 		}
 	}
-	return runWorkspaceSearchAtDeadline(workRoot, rootRel, fullRoot, searchID, matcher, mode,
+	res, stopped := runWorkspaceSearchAtDeadline(workRoot, rootRel, fullRoot, searchID, matcher, mode,
 		caseSensitive, recurse, limit, timeoutMs, deadline, cancel, stopCh)
+	return res, stopped, false
 }
 
 func runWorkspaceSearchAtDeadline(workRoot, rootRel, fullRoot, searchID string, matcher *workspaceSearchMatcher,
@@ -514,6 +653,12 @@ func (s *contextService) handleSearchEvent(ev workspaceSearchEvent) {
 		fields["scope"] = res.Scope
 	}
 	s.respondTo(ev.job.client, ev.job.reqID, fields, ev.job.audit)
+	if res.Scope == "" {
+		// Search activity is a debounced hint that the workspace may have
+		// changed since the last refresh; background maintenance coalesces and
+		// throttles it (and no-ops when the fast path is unavailable/unsafe).
+		s.workspaceSearchWarmKick(wsWarmReasonSearch)
+	}
 }
 
 func (s *contextService) handleWorkspaceSearch(req *JsonVal, id any, audit *auditMeta) {
@@ -796,12 +941,12 @@ func (s *contextService) handleWorkspaceSearch(req *JsonVal, id any, audit *audi
 	s.searchWG.Add(1)
 	go func() {
 		defer s.searchWG.Done()
-		result, stopped := s.runWorkspaceSearchTask(workRoot, rootRel, fullRoot, searchID, matcher, mode,
+		result, stopped, usedFTS := s.runWorkspaceSearchTaskInfo(workRoot, rootRel, fullRoot, searchID, matcher, mode,
 			caseSensitive, recurse, limit, timeoutMs, cancelCh, s.stopCh)
 		if stopped {
 			return
 		}
-		s.sendSearchEvent(workspaceSearchEvent{searchID: searchID, job: job, result: result})
+		s.sendSearchEvent(workspaceSearchEvent{searchID: searchID, job: job, result: result, usedFTS: usedFTS})
 	}()
 }
 

@@ -37,6 +37,9 @@ func newWSFTSearchService(t *testing.T, work, role, runtimeDir string) (*context
 	ioc := &revealCaptureIO{}
 	svc := newContextService(sliceNew(work), ioc, "ctx-ws-fts", role, 8)
 	svc.runtimeDir = runtimeDir
+	// Legacy focused tests drive/fetch the index synchronously; background
+	// warm/maintenance has its own dedicated tests and helper below.
+	svc.wsWarmDisabled = true
 	t.Cleanup(func() { svc.closeAsync() })
 	line, _ := json.Marshal(map[string]any{
 		"v": 1, "id": "hello", "op": "hello", "protocol": "trich-context",
