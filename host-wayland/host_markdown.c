@@ -787,6 +787,43 @@ int host_markdown_open_external_url(const char *url) {
   return host_markdown_launch_external(url);
 }
 
+/* Electron Bred fileUrl(): file:// plus each path segment
+ * encodeURIComponent-encoded so names holding %, #, ?, spaces or non-ASCII
+ * tokens are not decoded or split as URL syntax by xdg-open. */
+int host_open_external_path(const char *path) {
+  static const char hex[] = "0123456789ABCDEF";
+  char url[8192];
+  size_t used = 0;
+  size_t i;
+
+  if (!path || path[0] != '/' || strlen(path) > sizeof(url) / 2)
+    return -1;
+  memcpy(url, "file://", 7);
+  used = 7;
+  for (i = 0; path[i]; i++) {
+    unsigned char c = (unsigned char)path[i];
+    int keep = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+               (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' ||
+               c == '~' || c == '/' || c == '!' || c == '\'' || c == '(' ||
+               c == ')' || c == '*';
+
+    if (keep) {
+      if (used + 1 >= sizeof(url))
+        return -1;
+      url[used++] = (char)c;
+    }
+    else {
+      if (used + 3 >= sizeof(url))
+        return -1;
+      url[used++] = '%';
+      url[used++] = hex[c >> 4];
+      url[used++] = hex[c & 15];
+    }
+  }
+  url[used] = '\0';
+  return host_markdown_launch_external(url);
+}
+
 static void host_markdown_log_status(Host *h, const char *source) {
   const ServiceView *v = h && h->svc ? service_client_view(h->svc) : NULL;
   const ServiceViewEntry *ae = h && h->svc ? service_active_entry(v) : NULL;

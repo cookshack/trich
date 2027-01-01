@@ -7,6 +7,9 @@ static const HostCommand *host_command_table(int *n_out);
 static int host_service_code_prompt_action(Host *h, int steer);
 static int host_code_entry_subagent_lane(const ServiceViewEntry *e);
 static const HostCommand *host_command_find_any(Host *h, const char *name);
+static int host_profile_abs_norm(const char *raw, char *out, size_t cap);
+static int host_profile_dir_abs_base(const ServiceViewEntry *e, char *out,
+                                     size_t cap);
 static const HostCommand *host_editable_binding_command(
     const Host *h, const char *key, const char *surface);
 static int host_profile_command_find(const Host *h, const char *canon);
@@ -5544,6 +5547,105 @@ static int host_markdown_filename(const char *p) {
 }
 
 
+/* Known binary extensions mirror logic-go/binary.go binaryFileExts; `v`
+ * opens these externally like Electron Bred shell.open instead of sending
+ * the service dir open that refuses binary_file. */
+static int host_dir_binary_extension(const char *p) {
+  static const char *const exts[] = {
+      ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".tif",
+      ".tiff", ".xcf", ".psd", ".pdf", ".zip", ".gz", ".bz2", ".xz",
+      ".zst", ".tar", ".7z", ".rar", ".so", ".o", ".a", ".class", ".wasm",
+      ".woff", ".woff2", ".ttf", ".otf", ".mp3", ".mp4", ".ogg", ".wav",
+      ".webm", ".mkv", ".avi", ".mov", ".sqlite", ".db"};
+  const char *base;
+  const char *dot;
+  char ext[16];
+  size_t i;
+  size_t n;
+  size_t j;
+
+  if (!p || !p[0])
+    return 0;
+  base = strrchr(p, '/');
+  base = base ? base + 1 : p;
+  dot = strrchr(base, '.');
+  if (!dot || dot == base || !dot[1])
+    return 0;
+  n = strlen(dot);
+  if (n >= sizeof(ext))
+    return 0;
+  for (i = 0; i < n; i++)
+    ext[i] = (char)tolower((unsigned char)dot[i]);
+  ext[n] = '\0';
+  for (j = 0; j < sizeof(exts) / sizeof(exts[0]); j++)
+    if (strcmp(ext, exts[j]) == 0)
+      return 1;
+  return 0;
+}
+
+
+/* Mirror logic-go binaryFileAt: known binary extensions plus >64 KiB files
+ * whose first 8 KiB holds a NUL byte. Unknown bases (aliases) fall through
+ * to the service's own refusal. */
+static int host_dir_is_binary_file(const char *abs_path, const char *name) {
+  struct stat st;
+  unsigned char buf[8192];
+  ssize_t n;
+  int fd;
+  int is_binary;
+
+  if (host_dir_binary_extension(name))
+    return 1;
+  if (!abs_path || abs_path[0] != '/' || stat(abs_path, &st) != 0 ||
+      !S_ISREG(st.st_mode) || st.st_size <= 64 * 1024)
+    return 0;
+  fd = open(abs_path, O_RDONLY | O_CLOEXEC);
+  if (fd < 0)
+    return 0;
+  n = read(fd, buf, sizeof(buf));
+  close(fd);
+  is_binary = n > 0 && memchr(buf, 0, (size_t)n) != NULL;
+  return is_binary;
+}
+
+
+/* Absolute filesystem path for the selected Dir entry: service selection
+ * paths are usually absolute already; otherwise resolve the child against
+ * the Dir view's canonical absolute base (alias bases stay relative). */
+static int host_dir_selected_abs_path(const ServiceViewEntry *e, char *out,
+                                      size_t cap) {
+  char sel[4096];
+  char child[4096];
+  char base[4096];
+  const char *s;
+
+  if (!out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  s = host_dir_selection(e, sel, sizeof(sel));
+  if (!s[0])
+    return 0;
+  if (s[0] == '/') {
+    snprintf(out, cap, "%s", s);
+    return 1;
+  }
+  if (!host_profile_dir_abs_base(e, base, sizeof(base))) {
+    if (e && e->listing_path && e->listing_path[0] == '/')
+      snprintf(base, sizeof(base), "%s", e->listing_path);
+    else
+      return 0;
+  }
+  host_dir_child_selection(e, child, sizeof(child));
+  if (child[0] == '/')
+    snprintf(out, cap, "%s", child);
+  else if (child[0])
+    snprintf(out, cap, "%s/%s", base, child);
+  else
+    snprintf(out, cap, "%s", s);
+  return out[0] == '/';
+}
+
+
 int host_dir_key(Host *h, const ServiceViewEntry *e, const char *tok) {
   char fields[1024];
   char view[128];
@@ -5753,7 +5855,31 @@ int host_dir_key(Host *h, const ServiceViewEntry *e, const char *tok) {
   if (strcmp(tok, "v") == 0) {
     /* Electron Bred Dir `v` = view: open directories, render Markdown
      * read-only and open other files editable through the same dir open
-     * path as Enter (no editable flag, unlike `e` markdown source). */
+     * path as Enter (no editable flag, unlike `e` markdown source). Binary
+     * files (PDF/images/etc.) have no editable/rich surface and fall back
+     * to the OS opener like Bred shell.open. */
+    int is_dir = e->listing_selection_kind &&
+                 strcmp(e->listing_selection_kind, "dir") == 0;
+    char abs_path[4096];
+    char sel_name[4096];
+    const char *src = host_action_source(h, "key");
+    int has_abs;
+
+    child[0] = '\0';
+    host_dir_child_selection(e, child, sizeof(child));
+    snprintf(sel_name, sizeof(sel_name), "%s", child);
+    has_abs = host_dir_selected_abs_path(e, abs_path, sizeof(abs_path));
+    if (!is_dir && sel_name[0] &&
+        host_dir_is_binary_file(has_abs ? abs_path : NULL, sel_name)) {
+      int launched = has_abs ? host_open_external_path(abs_path) : -1;
+
+      printf("info host_dir_external action=view ok=%d source=%s\n",
+             launched == 0, src ? src : "");
+      fflush(stdout);
+      if (launched != 0)
+        host_yell(h, src ? src : "key", "shell.open failed");
+      return 1;
+    }
     snprintf(fields, sizeof(fields),
              "\"action\":\"open\",\"replace\":true,\"view\":\"%s\"", view);
     return host_send_window_request(h, "dir", fields);

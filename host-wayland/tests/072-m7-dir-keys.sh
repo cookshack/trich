@@ -18,8 +18,15 @@ M7T5_SOCK="$M7T5_RUNTIME/context.sock"
 M7T5_TOKEN="$M7T5_RUNTIME/token"
 M7T5_STEPS="$M7T5_DIR/steps"
 M7T5_FIXTURE="$SCRIPT_DIR/m5-cockpit.events.jsonl"
-mkdir -p "$M7T5_RUNTIME" "$M7T5_WORK/sub" "$M7T5_STEPS"
+M7T5_BIN="$M7T5_DIR/bin"
+mkdir -p "$M7T5_RUNTIME" "$M7T5_WORK/sub" "$M7T5_STEPS" "$M7T5_BIN"
 chmod 700 "$M7T5_RUNTIME"
+cat >"$M7T5_BIN/xdg-open" <<'SH'
+#!/bin/sh
+printf '%s' "$1" >"$M7T5_XDG_LOG"
+exit 0
+SH
+chmod +x "$M7T5_BIN/xdg-open"
 printf 'package parser\n\nfunc parse() {\n\treturn "bad"\n}\n' >"$M7T5_WORK/parser.go"
 printf 'one\ntwo\nthree\n' >"$M7T5_WORK/sub/util.go"
 printf 'notes\n' >"$M7T5_WORK/notes.txt"
@@ -148,8 +155,15 @@ command run dir view
 key ^
 describe-key open
 describe-key key v
+key Escape
+open-dir .
+dir create report.pdf %PDF-1.4
+dir filter report.pdf
+key v
+command run dir view
 EOF
 set +e
+M7T5_XDG_LOG="$M7T5_DIR/xdg.log" PATH="$M7T5_BIN:$PATH" \
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
   timeout 35 "$BIN" --socket "$M7T5_SOCK" --token-file "$M7T5_TOKEN" --role edit \
   --exit-after-ready --script "$M7T5_DIR/script.txt" \
@@ -192,7 +206,7 @@ const lines = fs.readFileSync(file, 'utf8').split('\n')
 const steps = {}
 const blank = () => ({
   reqs: [], prompts: [], statuses: [], listings: [], responses: [],
-  pending: [], errors: [], descs: []
+  pending: [], errors: [], descs: [], externals: []
 })
 let pending = blank()
 for (const line of lines) {
@@ -204,6 +218,7 @@ for (const line of lines) {
   else if (line.startsWith('info service_response ')) pending.responses.push(line)
   else if (line.startsWith('info core pending=')) pending.pending.push(line)
   else if (line.startsWith('info describe_key ')) pending.descs.push(line)
+  else if (line.startsWith('info host_dir_external ')) pending.externals.push(line)
   else if (line.startsWith('info script_step ')) {
     const m = line.match(/index=(\d+)/)
     if (m) {
@@ -246,7 +261,7 @@ function markCount(n) {
 function req(n, re, desc) {
   one(step(n).reqs, re, desc || ('step ' + n + ' request'))
 }
-for (let n = 1; n <= 96; n++)
+for (let n = 1; n <= 102; n++)
   if (!/response_ok=1 /.test(step(n).line))
     fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
 
@@ -406,6 +421,15 @@ req(93, new RegExp('op=dir .*"action":"open","replace":true,"view":"view-\\d+"$'
 none(step(93).reqs, /"editable":true/, 'command run dir view no editable flag')
 one([ step(93).line ], new RegExp('active_kind=listing active_title="Dir ' + fileAbs('sub') + '"'), 'dir view opens sub Dir')
 one(step(96).descs, /^info describe_key key="v" command="dir view" desc="View selected Dir entry \(directory, Markdown or file\)" context="service" mode=dir found=1$/, 'describe-key Dir v dir view')
+
+// Dir v on a binary file falls back to the OS opener (Bred shell.open file
+// URL) instead of sending a service dir open that refuses binary_file.
+none(step(101).reqs, /./, 'v pdf external no service request')
+one(step(101).externals, /^info host_dir_external action=view ok=1 /, 'v pdf external key launch')
+eq(fs.readFileSync(process.env.M7T5_DIR + '/xdg.log', 'utf8'),
+   'file://' + work + '/report.pdf', 'v pdf xdg-open file URL')
+none(step(102).reqs, /./, 'command run dir view pdf no service request')
+one(step(102).externals, /^info host_dir_external action=view ok=1 /, 'command run dir view pdf external launch')
 
 // Token must not appear in logs/output/workspace.
 const tok = process.env.M7T5_TOKEN_VALUE

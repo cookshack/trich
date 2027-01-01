@@ -251,6 +251,7 @@ Statuses: `proposed`, `ready`, `active`, `blocked`, `done`, `cut`.
 | M9-T7 | done | agent/buf-9 | Slim STATUS/DECISIONS to living inventory/durable decisions; archive superseded detail | `STATUS.md` 34-line living inventory (was 1687); `DECISIONS.md` 584 lines (was 3954) = D1–D28 + owner directions + open questions; superseded detail in `docs/history/`; status digest PASS |
 | M9-T8 | done | agent/buf-3 | Dir `v` / `dir view` Electron Bred parity | host command/table + keymap `v` through Enter-style `dir open replace:true` (no editable flag; dirs navigate, Markdown read-only, text editable); `host-wayland/tests/072-m7-dir-keys.sh`, `100-shrug.sh`, `142-markdown-viewer.sh`, `073-m7-commands.sh`, `084-m8-describe-ui.sh` PASS; host-unit 4497/0; docs GAPS/README/TEST-COVERAGE; merged `7477f5cc` |
 | M9-T9 | done | agent/buf-9 | Test flake fixes: dir-watch flat baseline, unified-check manual refresh watcher race, 138-vc parity shell wait | logic-go `dir_watch.go` synchronous immediate baseline for flat listings + `TestDirWatchFlatDeletedBeforeFirstQuickScan`; `unified-check.mjs` `--dir-watch-interval 0` for stdio+socket; `138-vc.sh` `shell-wait 5000` after `C-x v v`; `logic-go/test.sh --only 12,15` PASS; concurrent 32x dir-check/unified-check 0 failures; 30x 138-vc fast-steps + 12x non-fast 0 failures |
+| M9-T10 | active | agent/buf-3 | Dir `v` external open fallback for binary files (PDF/images) | classify binary files (known extensions + large NUL sample like service) and launch xdg-open with Bred file URL; tests/docs |
 
 ## Retired todo queue
 

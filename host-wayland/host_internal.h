@@ -4887,6 +4887,7 @@ int host_vc_prs_key(Host *h, const char *seq);
 int host_vc_hub_selected_action(Host *h, const char *action, const char *source);
 int host_vc_prs_selected_action(Host *h, const char *action, const char *source);
 int host_markdown_open_external_url(const char *url);
+int host_open_external_path(const char *path);
 uint64_t host_vc_scene_row_hash(const Host *h, int grid_row, int row_h);
 void host_vc_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                               int x0, int y0, int x1, int y1, int content_y0,
