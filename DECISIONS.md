@@ -3,6 +3,57 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## SQLite session-store scan cache + typed reads + watch batching (M8-T74, 2027-01-01)
+
+- `refreshSessionHistory` caches per-candidate `readOpenCodeStoreSessions`
+  results in memory keyed on the DB + `-wal` fingerprint (path, exists, dev,
+  inode, size, mtime; bounded 256 entries, pruned to current candidates,
+  failed scans never cached). Cached data is only raw session metadata; every
+  refresh still applies live/closed/active/catalog updates. 300-session store
+  refresh benchmark: ~26.4 ms cold -> ~2.6 ms warm (~10x); tests cover cache
+  reuse, DB/WAL creation/change/mtime/delete, stale pruning, and re-create.
+- `readOpenCodeStoreSessions`, `readSessionMessageBulkText`, and
+  `tableColumns` now read columns by index via `sqliteRowScanner`/`queryDirect`
+  instead of materializing map rows/column-name lookups; 300-session scan
+  18.3 -> 13.5 ms/op, allocations 16,686 -> 11,181. Schema detection,
+  v1 fallback, chunking, malformed-message fallback, sanitization unchanged.
+- `trichDevQueryWatch` batches its per-session part queries in 400-id chunks
+  (`group by`, `row_number()` windows) with the original per-session path as a
+  fallback for unmapped keys; 100 sessions 61.9 -> 8.1 ms/op with parity tests.
+
+## SQLite catalog persistent writer + symbol cache write binds (M8-T75, 2027-01-01)
+
+- `sessionCatalogSQLiteWriter` keeps one validated owned 0600 regular
+  non-symlink catalog database open per context, prepares upsert/delete once,
+  initializes schema/meta once, revalidates path/inode per save, and closes/resets
+  on path change, failure, or context shutdown. Saves still commit each dirty
+  batch in one durable transaction; allocations roughly halved. Tests cover
+  repeated saves/handle reuse, path change, symlink/unsafe/inode replacement,
+  mixed delete/upsert batches, oversized-entry rollback, shutdown close.
+- Symbol cache writes pack the seven row text fields into one reusable buffer
+  and call a single C bind/step/reset path; a C-side probe skips redundant
+  schema/meta DDL when the cache DB is already current. Full 200-file write
+  ~4.3-4.7 -> ~3.6-4.1 ms/op with per-field C allocations removed;
+  `symbol-index-check.mjs` PASS.
+
+## FTS5 trigram workspace-search fast path (M8-T76, 2027-01-01)
+
+- `workspace-search` files scope adds a per-context owned 0600 sidecar-free
+  SQLite FTS5 trigram index under the runtime dir (contentful; never in the
+  workspace/logs/restore). Eligible literal, case-sensitive, recursive queries
+  (>=3 bytes, workspace root) incrementally refresh the index (stat/fingerprint
+  changes, deletes) and query FTS5 for candidate files, then run the existing
+  exact line matcher for byte-identical matches/order/caps/counters; regex,
+  case-insensitive, short/subdir/recurse=false, busy/unsafe/corrupt/unsupported,
+  or no-runtimeDir searches fall back to the authoritative scanner.
+- Bounded entries/bytes, strict owned/no-symlink/nlink/sidecar validation,
+  corrupt owned-index rebuild, serialized via TryLock fallback, and a
+  `CGO_ENABLED=0` scanner fallback stub. Parity/fuzz/incremental/concurrency/
+  timeout/cancel/no-workspace-write tests added. Multi-file benchmark (200
+  files ~240 KB): scanner ~37.7 ms, cold index ~45.9 ms, warm aged ~9.8 ms
+  (~3.9x); our run ~50.9 / ~65.5 / ~6.7 ms. `087-workspace-search.sh` normal
+  assertions PASS (pre-existing slow-search timeout unchanged).
+
 ## Scrollbar arrows and hit targets bigger again (M8-T73, 2027-01-01)
 
 - Owner follow-up: arrow buttons were still hard to click after M8-T65.
