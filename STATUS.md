@@ -26,6 +26,7 @@ status detail is archived in `docs/history/status-2027-01-01.md`.)
   paths/targets), no alias syntax or restore exemption.
 - M9-T1..T9: working-model docs, ledger/status/tier hygiene, Go-native agent-cli harness + m4/m5/profile-e2e/session-check conversion, SQLite ownership record D28, runtime `ui.*` tuning options, host ASan/UBSan `san` target, slim docs with `docs/history/` archive, Dir `v`/`dir view` Electron parity, and flake fixes (flat dir-watch baseline, unified-check watcher race, 138-vc parity shell wait).
 - M8-T91: VC pull (`C-x v u`) runs Bred's `git-pull-with-name` PATH helper with neat `Shell: git-pull-with-name` output title.
+- M9-T13: architecture steering slice — D30 host/service seam ownership + `docs/OWNERSHIP.md`, D31 external dependency risk register + STATUS adapter table, `bench/GATE.md` p50/p95/flake budget + `bench/gate-stats.mjs` selftest, M0–M8 ledger rows archived to `docs/history/ledger-2027-01-01.md` (100 KB → 10.6 KB), logic-go clean-head fixes (path-access, audit discovery, dir-watch sync-baseline spurious refresh), host 081 filter count. Fast-gate logic-go stage green; host stage flakes remain (see Blocked).
 - Loop numbers: Node startup ~24.5 ms/call; 102/102 selected host agent scripts PASS with `agent-shim.sh`; `bin/trich-profile-e2e-check.sh` and `bin/trich-session-check.sh` PASS; flake regression evidence in `LEDGER.md` M9-T9.
 
 ## External adapters
@@ -49,5 +50,13 @@ None.
 
 ## Blocked
 
+- Fast gate clean-head green is not restored: the `logic-go` stage passes after
+  M9-T13 fixes (path-access, audit discovery, dir-watch sync-baseline) and the
+  stale host `081` filter count is fixed, but the host fast stage still flakes
+  under gate concurrency (`180-ruler-guide` partial/full PPM,
+  `184-context-menu` resize cancel, `099-globalkeys` `@home` open; all pass
+  standalone and at low jobs). Evidence and triage in `LEDGER.md` M9-T13;
+  `bench/GATE.md` requires 0 clean-head failures before recording a green
+  p50/p95 baseline.
 - M5-T5 real Docker/Podman + provider-auth container validation still needs an environment with a container runtime and isolated credentials (`m5/blockers.md`); all other owner-visible requests proceed natively.
 - Real-display checks (touch, mixed-DPI, clipboard/primary, frameless) remain owner-host manual.

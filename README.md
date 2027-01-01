@@ -14,7 +14,8 @@ Start here:
 - `VISION.md` — goals, constraints, architecture, non-goals
 - `AGENTS.md` — working agreement and definition of done for agents
 - `LEDGER.md` — steering surface: in-flight claims (`active` rows with
-  owner/session + touched area), milestones, completed task rows, statuses
+  owner/session + touched area) and current milestone rows; completed M0–M8
+  rows are archived verbatim in `docs/history/ledger-2027-01-01.md`
 - `DECISIONS.md` — durable architecture decisions and owner directions only;
   per-change notes are in `docs/history/decisions-notes.md`
 - `docs/OWNERSHIP.md` — host/service seam ownership rules and host-local

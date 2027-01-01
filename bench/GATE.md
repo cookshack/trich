@@ -54,5 +54,16 @@ Sample size is small by design, so report min/max alongside p50/p95.
 - 2026-12-23 clean `e828ff0e2` (`bench/results/test-gate-*-current.json`): fast
   single run 33.105 s wall, full single run 102.148 s wall (see `bench/README.md`).
 - 2027-01-01 M9-T3 repeat sample: fast best 13.0 s wall; see `LEDGER.md` M9-T3.
-- 2027-01-01 M9-T13 five-run fast sample: see `LEDGER.md` M9-T13 evidence
-  (p50/p95/failures recorded there; refresh this baseline when gate work lands).
+- 2027-01-01 M9-T13 clean-head fast-gate audit: base `a79def7b` five runs
+  all failed the `logic-go` stage on two stale checks (`path-access-check`
+  Dir.link destination/error-code expectations, `audit-fixes-check` removed
+  startup auto-discovery). `gate-stats.mjs` reported `failed_runs=5/5`,
+  `failed_stages=logic-go`, wall p50 12.567 s / p95 41.815 s (first run
+  included build; not a latency baseline). After the logic-go fixes and a
+  dir-watch sync-baseline spurious-refresh fix (`a44696c1`), the `logic-go`
+  stage passes; the `host-wayland` stage still flakes under gate concurrency
+  (`180-ruler-guide` partial/full PPM, `184-context-menu` resize cancel,
+  `099-globalkeys` `@home` open; each passes standalone and at low jobs) and a
+  stale host filter count (`081-m8-command-filter` expected 23 vs 24 with
+  `dir edit`) was fixed. No valid green p50/p95 baseline yet: record the
+  five-run fast/full sample here once host flake work lands.

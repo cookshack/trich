@@ -497,7 +497,7 @@ for (const name of [ 'save', 'undo', 'redo', 'query replace', 'search forward', 
   if (full.indexOf(name) >= 0)
     fail('hidden startup Dir full overlay unexpectedly listed ' + name)
 one(step(5).overlays, /needle="save" count=2 selection=0 command="save and exit" results="save and exit\|save and relaunch" .*mode=dir$/, 'hidden startup Dir save filter')
-one(step(7).overlays, /needle="dir" count=23 selection=0 command="dir clear marks" .*mode=dir$/, 'hidden startup Dir dir filter')
+one(step(7).overlays, /needle="dir" count=24 selection=0 command="dir clear marks" .*mode=dir$/, 'hidden startup Dir dir filter')
 const dirNames = names(7, 'hidden startup Dir dir filter')
 for (const name of [ 'dir refresh', 'dir sort name', 'dir filter', 'dir open other pane', 'open dir', 'open directory' ])
   if (dirNames.indexOf(name) < 0)
