@@ -1,6 +1,45 @@
 # Status
 
-Updated: 2026-12-31 (Top-bar attention indicator always visible: red pending/plain idle, click advances like A-g n or opens Code Overview, no-pending A-g n opens Code Overview; Bred top-bar Split icon + easy split; Top-bar attention indicator leftmost invariant + local-time clock; Code transcript meta rows keep per-message agent/model; Options modeline gear icon + overview indicator leftmost; Top-bar Options gear icon; Options lists all schema-known options; Top sampler metadata cache + subscriber-aware backoff; Editing hot-path micro pass; Wheel notches scroll three lines; Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+Updated: 2027-01-01 (Node-free Go ports of trich-contexts/trich-build/trich-serve, native supervisor owned stale/stopped cleanup, test stages 52/54 in-process Go; Go SQLite session-history batched previews + zero-copy symbol cache load; subagent background lane mark stays running; Top-bar attention indicator always visible: red pending/plain idle, click advances like A-g n or opens Code Overview, no-pending A-g n opens Code Overview; Bred top-bar Split icon + easy split; Top-bar attention indicator leftmost invariant + local-time clock; Code transcript meta rows keep per-message agent/model; Options modeline gear icon + overview indicator leftmost; Top-bar Options gear icon; Options lists all schema-known options; Top sampler metadata cache + subscriber-aware backoff; Editing hot-path micro pass; Wheel notches scroll three lines; Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+
+## Subagent background lane mark stays running (2027-01-01)
+
+Background `subagent` tool success reports the launch (metadata
+`status:"running"`), not completion: `finishChildLane` now treats that (or
+`background` input) like a background call and leaves the child lane running
+until its own idle/success event, keeping the Task line on ◌. The Assist
+sidebar lane mark/filter also prefer `running`/`prompt_active`/busy status
+over raw `status`, matching Code Sessions/attention icons and preventing a
+stale done tick on active background subagents. Coverage:
+`TestSubagentBackgroundLaunchKeepsRunningLaneMark`, extended `243-code-subagents-filter.sh`.
+
+## Node-free host CLIs, supervisor stale cleanup, test-stage conversion (2027-01-01)
+
+Remaining host CLIs are now Go binaries behind POSIX freshness wrappers (no
+Node runtime; `.mjs` kept as parity oracles): `trich-contexts`
+(`cmd/trich-contexts` + `internal/contextscli`), `trich-build`
+(`cmd/trich-build` + `internal/buildcli`), and `trich-serve`
+(`cmd/trich-serve` + `internal/trichserve`). Makefile builds all; canonical
+merge-build publishes/mirrors them and drops the Node gate on the post-merge
+freshness check. Native supervisor `ensure`/`resume` now cleans and replaces
+owned stale/stopped containers and stale metadata in Go (`native_supervisor_stale.go`),
+leaving Node only for foreign/uncertain/live-mismatch/error fallbacks.
+Logic test stages 52 and 54 moved to in-process Go groups
+(`TestPaneResizeAcceptance`, `TestDuplicateViewMatrix`) via `run_go_group`.
+Checks: `bin/trich-contexts-check.sh`, `bin/trich-build-check.sh`,
+`./logic-go/test.sh --only 52,54`, targeted native supervisor tests and
+`per-buffer-container-check.mjs` PASS.
+
+## Go SQLite hot-path pass (2027-01-01)
+
+Session-history store scans batch first/last previews in bounded session-id
+chunks with scalar fallback (300 sessions 229.11→16.87 ms/op; refresh
+251.91→31.43 ms/op). Symbol cache load slices a single copied packed string
+and decodes varints in-place (~7× fewer allocations, ~18% less bytes/op).
+Coverage: new store/symbol benchmarks and targeted Go tests plus
+`code-session-check.mjs`, `per-buffer-container-check.mjs`,
+`snapshot-hotpath-check.mjs`, `service-responsive-check.mjs`,
+`symbol-index-check.mjs` PASS.
 
 ## Top-bar attention indicator always visible (2026-12-31)
 

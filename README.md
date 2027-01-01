@@ -30,9 +30,9 @@ Start here:
 - `m6/` — M6 edge fixture expansion and translation check (`m6/README.md`)
 - `bin/` — host-side steering tools: `trich-profile` (per-profile and global
   `opt` stores), `trich-profile-config`, `trich`, `trich-dev status`/`watch`,
-  `trich-fetch-icons` (ignored MIT icon-font asset), `trich-bootstrap`
-  (fresh-checkout host build wrapper), and the host-display runner
-  `trich-serve`/`trich-ask` (`bin/README.md`)
+  `trich-contexts`, `trich-build`, `trich-fetch-icons` (ignored MIT icon-font
+  asset), `trich-bootstrap` (fresh-checkout host build wrapper), and the
+  host-display runner `trich-serve`/`trich-ask` (`bin/README.md`)
 
 Run `bin/trich-fetch-icons` once after checkout to fetch the ignored mode-icon
 font into `host-wayland/assets/` (see `bin/README.md`). On a fresh machine with

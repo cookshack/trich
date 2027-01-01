@@ -3,6 +3,67 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Subagent background lane mark stays running (2027-01-01)
+
+- Owner noticed the Assist sidebar showed the done tick on still-running
+  background subagents. An async `subagent` tool success only means its launch
+  returned the child session id (metadata `status:"running"` / input
+  `background:true`); marking the child lane `done` there left `status=done`
+  with `prompt_active=1` and prematurely ticked the Task line.
+- `finishChildLane` now treats metadata `status` `running`/`pending` like the
+  `background` input flag and keeps the child lane running until its own
+  idle/success event; `syncChildLaneStatus` then keeps the parent Task line on
+  the running ◌ mark.
+- The Assist sidebar lane mark/filter now prefer `running`/`prompt_active`
+  (and busy/running status) over raw `status`, matching Code Sessions display
+  state and attention icons, so an existing stale status=done + prompt_active=1
+  view still renders ◌ and counts as an active lane under the subagents filter.
+- Coverage: `TestSubagentBackgroundLaunchKeepsRunningLaneMark` plus the
+  background-launch case added to `host-wayland/tests/243-code-subagents-filter.sh`
+  (active filter retains the launched child).
+
+## Node-free host CLIs, supervisor stale cleanup, and test-stage conversions (2027-01-01)
+
+- Remaining host CLI ports to Go (`.mjs` kept as parity references/oracles):
+  `trich-contexts` (`cmd/trich-contexts` + `internal/contextscli`),
+  `trich-build` (`cmd/trich-build` + `internal/buildcli`), and `trich-serve`
+  (`cmd/trich-serve` + `internal/trichserve`) now run as Go binaries behind
+  POSIX build-freshness wrappers with no Node server runtime. `logic-go`
+  Makefile builds all of them; `bin/trich-merge-build` mirrors them into the
+  canonical `.build` and publishes them in new generations (and no longer
+  gates the post-merge freshness check on Node).
+- Native supervisor `ensure`/`resume` now handles owned stale/stopped
+  container cleanup-and-replace and stale metadata cleanup in Go
+  (`native_supervisor_stale.go`), keeping Node fallback only for foreign or
+  uncertain labels, live mismatches/unhealthy reuse, unsafe/malformed paths,
+  and runtime/error cases where Node must reproduce exact errors.
+- Test stages 52 (`pane-resize-check.mjs`) and 54 (`duplicate-view-check.mjs`)
+  are now in-process Go assertion groups (`TestPaneResizeAcceptance`,
+  `TestDuplicateViewMatrix`) wired through `run_go_group` in `test.sh`;
+  boundary/contract coverage remains in stages 4/19 and protocol/socket stages.
+- Coverage: `go test ./internal/contextscli ./internal/buildcli
+  ./internal/trichserve ./...` targeted, `bin/trich-contexts-check.sh` ALL
+  PASS, `bin/trich-build-check.sh` PASS, `./test.sh --only 52,54` PASS,
+  `go test . -run 'Native|Supervisor'` + `per-buffer-container-check.mjs` PASS.
+
+## Go SQLite hot-path pass: batched previews + zero-copy symbol cache (2027-01-01)
+
+- `readOpenCodeStoreSessions` batches first/last message preview queries over
+  bounded session-id chunks with a per-session scalar fallback on malformed
+  rows, removing the N+1 query pattern. Benchmarks: 50 sessions × 20 msgs
+  15.51 ms → 2.27 ms/op; 300 sessions 229.11 ms → 16.87 ms/op;
+  `refreshSessionHistory` 300 sessions 251.91 ms → 31.43 ms/op.
+- Symbol cache load copies the packed `trich_sym_read_files` buffer once into
+  an immutable Go string, slices fields/payloads as substrings, and decodes
+  varints directly with a no-copy string reader. Load 200 files allocations
+  16,441 → 2,440; 1000 files 82,049 → 12,049 (~7× fewer allocs, ~18% less
+  bytes/op; wall time flat).
+- Coverage: `sqlite_store_bench_test.go`, `symbol_cache_bench_test.go`,
+  targeted tests `TestReadOpenCode*`/`TestRefreshSession*`/`TestSymbolCache*`/
+  `TestSymbolIndex*`, plus `code-session-check.mjs`,
+  `per-buffer-container-check.mjs`, `snapshot-hotpath-check.mjs`,
+  `service-responsive-check.mjs`, `symbol-index-check.mjs` PASS.
+
 ## Top-bar Attention always visible; click advances or opens Code Overview (2026-12-31)
 
 - Owner request: clicking the attention icon should go to the next item like
