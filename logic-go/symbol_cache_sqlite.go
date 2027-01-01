@@ -15,6 +15,138 @@ static int trich_sym_bind_blob(sqlite3_stmt *stmt, int idx, const void *p, int n
 	return sqlite3_bind_blob(stmt, idx, p, n, SQLITE_TRANSIENT);
 }
 
+// Binds count consecutive text fields from one packed buffer. Each field's
+// offset/length pair lives in bounds[2*i], bounds[2*i+1]. SQLITE_TRANSIENT
+// copies immediately, so the caller's buffer may be reused after the call.
+// Zero-length fields bind non-NULL empty text values.
+static int trich_sym_bind_text_fields(sqlite3_stmt *stmt, int start_idx, int count,
+	const unsigned char *text, int text_len, const unsigned int *bounds) {
+	static const unsigned char empty[1] = {0};
+	if (count < 0) return SQLITE_MISUSE;
+	for (int i = 0; i < count; i++) {
+		unsigned int off = bounds[2*i];
+		unsigned int n = bounds[2*i+1];
+		const char *p = (const char *)empty;
+		if (n > 0) {
+			if (!text || off > (unsigned int)text_len ||
+				n > (unsigned int)text_len - off) return SQLITE_MISUSE;
+			p = (const char *)(text + off);
+		}
+		int rc = sqlite3_bind_text(stmt, start_idx + i, p, (int)n, SQLITE_TRANSIENT);
+		if (rc != SQLITE_OK) return rc;
+	}
+	return SQLITE_OK;
+}
+
+static int trich_sym_bind_row_packed(sqlite3_stmt *stmt,
+	const unsigned char *text, int text_len, const unsigned int *bounds,
+	const unsigned char *blob, int blob_len,
+	sqlite3_int64 size, sqlite3_int64 mtime, int truncated) {
+	static const unsigned char empty[1] = {0};
+	int rc = trich_sym_bind_text_fields(stmt, 1, 7, text, text_len, bounds);
+	if (rc != SQLITE_OK) return rc;
+	const void *bp = empty;
+	if (blob_len > 0) {
+		if (!blob) return SQLITE_MISUSE;
+		bp = blob;
+	}
+	if ((rc = sqlite3_bind_blob(stmt, 11, bp, blob_len, SQLITE_TRANSIENT)) != SQLITE_OK) return rc;
+	if ((rc = sqlite3_bind_int64(stmt, 8, size)) != SQLITE_OK) return rc;
+	if ((rc = sqlite3_bind_int64(stmt, 9, mtime)) != SQLITE_OK) return rc;
+	return sqlite3_bind_int64(stmt, 10, truncated);
+}
+
+static int trich_sym_bind_delete_packed(sqlite3_stmt *stmt,
+	const unsigned char *text, int text_len, const unsigned int *bounds) {
+	return trich_sym_bind_text_fields(stmt, 1, 2, text, text_len, bounds);
+}
+
+static int trich_sym_step_reset(sqlite3_stmt *stmt) {
+	int rc = sqlite3_step(stmt);
+	sqlite3_reset(stmt);
+	sqlite3_clear_bindings(stmt);
+	return rc;
+}
+
+// Combined bind+step+reset in one cgo transition. Returns SQLITE_DONE on
+// success, SQLITE_DONE-comparable step status on step failure, or a negative
+// value encoding a bind failure so callers preserve bind/step error classes.
+static int trich_sym_bind_row_step_packed(sqlite3_stmt *stmt,
+	const unsigned char *text, int text_len, const unsigned int *bounds,
+	const unsigned char *blob, int blob_len,
+	sqlite3_int64 size, sqlite3_int64 mtime, int truncated) {
+	int rc = trich_sym_bind_row_packed(stmt, text, text_len, bounds, blob, blob_len, size, mtime, truncated);
+	if (rc != SQLITE_OK) {
+		sqlite3_reset(stmt);
+		sqlite3_clear_bindings(stmt);
+		return -rc;
+	}
+	return trich_sym_step_reset(stmt);
+}
+
+static int trich_sym_bind_delete_step_packed(sqlite3_stmt *stmt,
+	const unsigned char *text, int text_len, const unsigned int *bounds) {
+	int rc = trich_sym_bind_delete_packed(stmt, text, text_len, bounds);
+	if (rc != SQLITE_OK) {
+		sqlite3_reset(stmt);
+		sqlite3_clear_bindings(stmt);
+		return -rc;
+	}
+	return trich_sym_step_reset(stmt);
+}
+
+static int trich_sym_text_eq(const unsigned char *v, int vn, const char *want, int wn) {
+	if (!v || !want || vn != wn || wn <= 0) return 0;
+	return memcmp(v, want, (size_t)vn) == 0;
+}
+
+// Checks whether the cache DB already has our exact schema meta and files
+// table, without allocating Go maps/strings for the probe queries. Returns 1
+// when ready, 0 when schema/meta initialization should run.
+static int trich_sym_cache_schema_ready(sqlite3 *db,
+	const char *schema, int schema_len,
+	const char *version, int version_len,
+	const char *provider, int provider_len) {
+	if (!db) return 0;
+	sqlite3_stmt *stmt = NULL;
+	int rc = sqlite3_prepare_v2(db,
+		"SELECT key, value FROM meta WHERE key IN ('schema','version','provider_version')",
+		-1, &stmt, NULL);
+	if (rc != SQLITE_OK) {
+		if (stmt) sqlite3_finalize(stmt);
+		return 0;
+	}
+	int have_schema = 0, have_version = 0, have_provider = 0;
+	while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+		const unsigned char *k = sqlite3_column_text(stmt, 0);
+		int kn = sqlite3_column_bytes(stmt, 0);
+		const unsigned char *v = sqlite3_column_text(stmt, 1);
+		int vn = sqlite3_column_bytes(stmt, 1);
+		if (!k || !v) continue;
+		if (kn == 6 && memcmp(k, "schema", 6) == 0) {
+			if (trich_sym_text_eq(v, vn, schema, schema_len)) have_schema = 1;
+		} else if (kn == 7 && memcmp(k, "version", 7) == 0) {
+			if (trich_sym_text_eq(v, vn, version, version_len)) have_version = 1;
+		} else if (kn == 16 && memcmp(k, "provider_version", 16) == 0) {
+			if (trich_sym_text_eq(v, vn, provider, provider_len)) have_provider = 1;
+		}
+	}
+	int done = (rc == SQLITE_DONE);
+	sqlite3_finalize(stmt);
+	if (!done || !have_schema || !have_version || !have_provider) return 0;
+	stmt = NULL;
+	rc = sqlite3_prepare_v2(db,
+		"SELECT 1 FROM sqlite_master WHERE type='table' AND name='files'",
+		-1, &stmt, NULL);
+	if (rc != SQLITE_OK) {
+		if (stmt) sqlite3_finalize(stmt);
+		return 0;
+	}
+	rc = sqlite3_step(stmt);
+	sqlite3_finalize(stmt);
+	return rc == SQLITE_ROW ? 1 : 0;
+}
+
 static void trich_sym_free(void *p) {
 	free(p);
 }
@@ -453,6 +585,64 @@ func symbolCacheBindRow(stmt *C.sqlite3_stmt, rootKey, rel string, f *indexFile,
 		symbolCacheBindBlob(stmt, 11, payload)
 }
 
+func symbolCacheBytesPtr(b []byte) *C.uchar {
+	if len(b) == 0 {
+		return nil
+	}
+	return (*C.uchar)(unsafe.Pointer(&b[0]))
+}
+
+func symbolCachePackText(dst []byte, bounds *[14]C.uint, idx int, s string) []byte {
+	bounds[idx*2] = C.uint(len(dst))
+	dst = append(dst, s...)
+	bounds[idx*2+1] = C.uint(len(s))
+	return dst
+}
+
+// symbolCacheBindRowStepPacked packs all seven row text fields into dst and
+// binds/steps/resets the whole row (text fields, blob and numeric columns) in
+// one cgo call, avoiding per-field C.CString/CBytes allocations and extra cgo
+// transitions. SQLITE_TRANSIENT copies the buffers inside the call so
+// dst/bounds can be reused for the next row. Negative results are bind
+// failures; other non-SQLITE_DONE results are step failures.
+func symbolCacheBindRowStepPacked(stmt *C.sqlite3_stmt, dst []byte, bounds *[14]C.uint, blob []byte, f *indexFile) C.int {
+	rc := C.trich_sym_bind_row_step_packed(stmt,
+		symbolCacheBytesPtr(dst), C.int(len(dst)), &bounds[0],
+		symbolCacheBytesPtr(blob), C.int(len(blob)),
+		C.sqlite3_int64(f.Size), C.sqlite3_int64(f.MtimeNs), C.int(boolInt(f.Truncated)))
+	return rc
+}
+
+func symbolCacheBindDeleteStepPacked(stmt *C.sqlite3_stmt, dst []byte, rootKey, rel string, bounds *[4]C.uint) C.int {
+	bounds[0] = 0
+	bounds[1] = C.uint(len(rootKey))
+	bounds[2] = C.uint(len(rootKey))
+	bounds[3] = C.uint(len(rel))
+	return C.trich_sym_bind_delete_step_packed(stmt,
+		symbolCacheBytesPtr(dst), C.int(len(dst)), &bounds[0])
+}
+
+func symbolCacheStringPtr(s string) *C.char {
+	if len(s) == 0 {
+		return nil
+	}
+	return (*C.char)(unsafe.Pointer(unsafe.StringData(s)))
+}
+
+func symbolCacheSchemaReady(db *sqliteStore) bool {
+	if db == nil || db.db == nil {
+		return false
+	}
+	schema := symbolIndexSchema
+	version := symbolCacheVersionText()
+	provider := symbolIndexProviderVersion
+	rc := C.trich_sym_cache_schema_ready(db.db,
+		symbolCacheStringPtr(schema), C.int(len(schema)),
+		symbolCacheStringPtr(version), C.int(len(version)),
+		symbolCacheStringPtr(provider), C.int(len(provider)))
+	return rc == 1
+}
+
 func sqliteSymbolCacheWrite(path string, dirty map[string]bool, files map[string]*indexFile) error {
 	db, err := openOwnedSQLite(path, true)
 	if err != nil {
@@ -464,18 +654,22 @@ func sqliteSymbolCacheWrite(path string, dirty map[string]bool, files map[string
 	// statement batches. Corrupt/partial caches are discarded on load.
 	_ = db.execSQL("PRAGMA synchronous=OFF")
 	return withSQLiteTx(db, func(tx *sqliteStore) error {
-		for _, stmt := range strings.Split(symbolCacheTablesSQL, ";") {
-			if strings.TrimSpace(stmt) == "" {
-				continue
+		// Reuse existing schema/meta when it already matches this build; only
+		// create tables and rewrite meta for a fresh or mismatched cache DB.
+		if !symbolCacheSchemaReady(tx) {
+			for _, stmt := range strings.Split(symbolCacheTablesSQL, ";") {
+				if strings.TrimSpace(stmt) == "" {
+					continue
+				}
+				if err := tx.execSQL(stmt); err != nil {
+					return err
+				}
 			}
-			if err := tx.execSQL(stmt); err != nil {
+			if err := tx.execSQL(
+				"INSERT OR REPLACE INTO meta(key,value) VALUES('schema',?),('version',?),('provider_version',?)",
+				symbolIndexSchema, symbolCacheVersionText(), symbolIndexProviderVersion); err != nil {
 				return err
 			}
-		}
-		if err := tx.execSQL(
-			"INSERT OR REPLACE INTO meta(key,value) VALUES('schema',?),('version',?),('provider_version',?)",
-			symbolIndexSchema, symbolCacheVersionText(), symbolIndexProviderVersion); err != nil {
-			return err
 		}
 		if len(dirty) == 0 {
 			return nil
@@ -490,6 +684,9 @@ func sqliteSymbolCacheWrite(path string, dirty map[string]bool, files map[string
 			return err
 		}
 		defer C.sqlite3_finalize(del)
+		var scratch []byte
+		var bounds [14]C.uint
+		var delBounds [4]C.uint
 		for key := range dirty {
 			rootKey, rel, ok := strings.Cut(key, "\x00")
 			if !ok {
@@ -497,12 +694,12 @@ func sqliteSymbolCacheWrite(path string, dirty map[string]bool, files map[string
 			}
 			f := files[key]
 			if f == nil {
-				if !symbolCacheBindText(del, 1, rootKey) || !symbolCacheBindText(del, 2, rel) {
-					symbolCacheResetStmt(del)
+				scratch = append(scratch[:0], rootKey...)
+				scratch = append(scratch, rel...)
+				rc := symbolCacheBindDeleteStepPacked(del, scratch, rootKey, rel, &delBounds)
+				if rc < 0 {
 					return fmt.Errorf("bind failed")
 				}
-				rc := C.sqlite3_step(del)
-				symbolCacheResetStmt(del)
 				if rc != C.SQLITE_DONE {
 					return fmt.Errorf("step failed")
 				}
@@ -512,12 +709,18 @@ func sqliteSymbolCacheWrite(path string, dirty map[string]bool, files map[string
 			if len(payload) > symbolIndexCacheMaxFileBytes {
 				return errSymbolCacheTooLarge
 			}
-			if !symbolCacheBindRow(upsert, rootKey, rel, f, payload) {
-				symbolCacheResetStmt(upsert)
+			scratch = scratch[:0]
+			scratch = symbolCachePackText(scratch, &bounds, 0, rootKey)
+			scratch = symbolCachePackText(scratch, &bounds, 1, rel)
+			scratch = symbolCachePackText(scratch, &bounds, 2, f.Language)
+			scratch = symbolCachePackText(scratch, &bounds, 3, f.ParserVersion)
+			scratch = symbolCachePackText(scratch, &bounds, 4, f.ContentHash)
+			scratch = symbolCachePackText(scratch, &bounds, 5, f.RootPath)
+			scratch = symbolCachePackText(scratch, &bounds, 6, f.Path)
+			rc := symbolCacheBindRowStepPacked(upsert, scratch, &bounds, payload, f)
+			if rc < 0 {
 				return fmt.Errorf("bind failed")
 			}
-			rc := C.sqlite3_step(upsert)
-			symbolCacheResetStmt(upsert)
 			if rc != C.SQLITE_DONE {
 				return fmt.Errorf("step failed")
 			}
