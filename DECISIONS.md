@@ -3,6 +3,83 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Node-free host proof + doctor cache hygiene + Go trich-serve helpers (M8-T84/T85, 2027-01-01)
+
+- `bin/trich-nodefree-check.sh` uses a failing fake `node` first on PATH and
+  asserts 30 production paths never invoke Node: launcher/version/help/doctor/
+  status, service/host help + headless fail-fast, Go supervisor CLI/candidate/
+  prune/stop-all/ensure with fake docker, profile/config/session/init/mounts/
+  dev/serve/contexts/build help, and wrapper build-freshness/direct-exec paths.
+- `trich doctor --json` is additive schema `trich-doctor/v0` with
+  `node.required=false` (Node dev/test/oracle only) and bounded read-only
+  `cacheHygiene` metadata for code-sessions catalog, shared symbol caches,
+  `workspace-search-fts.sqlite`, and per-buffer opencode backups
+  (`RUNTIME/opencode/buffers/*/backups/opencode-*.db`): paths/state/counts/
+  bytes/truncated/entries; never reads contents, follows cache symlinks, writes,
+  or deletes; missing/unreadable paths are harmless warnings/zeros.
+- `trich-serve` `/startup` uses in-process Go `internal/benchstartup` (native
+  cold startup marker/warmup/runs/stats/JSON; parity where deterministic) and
+  `/scenario` uses in-process Go `internal/trichcontract check` (sexpr/validate/
+  canonical check; byte-identical output to `contracts/trich-contract.mjs` on
+  repo/generated fixtures); Node spawns removed (`nodeExecutable` gone) and
+  `TestNodeFreeJobsLifecycle` proves fake-node never invoked. `.mjs` stay
+  dev/oracle references; standalone `validate/fmt/replay` CLI not exposed in Go.
+
+## Async catalog persistence + compact/lazy scan load (M8-T86, 2027-01-01)
+
+- Catalog/scan mutations queue immutable dirty snapshots to a lazily-started
+  per-context coalescing writer (25 ms debounce, 200 ms max delay, generation
+  counters clear only unsuperseded dirty entries, 250 ms→5 s failure retry
+  backoff, path-aware dirty tracking, explicit synchronous `flushSessionCatalog`
+  on restore-save/flush/shutdown; `synchronous=FULL`/owned/no-symlink/0600 and
+  single-tx durability retained). Normal mutation/enqueue ~0.16 ms with no
+  loop fsync; burst close amortized one write.
+- Catalog SQLite loads via direct typed `queryDirect` reads instead of map rows;
+  store-scan fingerprints always load for pruning but `sessions` JSON decodes
+  only for candidate stores whose live DB/WAL fingerprint matches. Fresh-context
+  persisted hit ~8.87→~4.99 ms (allocs 32,282→4,065); cold scan ~34.96→~17.66 ms.
+  Race/retry/path-change/rollback/nocgo tests PASS.
+
+## FTS5 Code Sessions transcript search service op (M8-T87, 2027-01-01)
+
+- `code-session action:"search"` adds an owned 0600 sidecar-free FTS5 index
+  `code-session-search-fts.sqlite` (schema `trich-code-session-search-fts/v1`)
+  under runtimeDir indexing local opencode store session messages/parts plus
+  bounded catalog metadata; incremental refresh by store fingerprint/session
+  signature; caps 256 stores, 1000 sessions, 128 MiB index, 32 KiB transcript/
+  session, 256 msgs/512 parts, query 1 KiB/16 terms, limit 1..500, timeout
+  5 s default/30 s max. Response bounded sanitized rows (session_id/title/
+  preview/snippet/score/rank/metadata); no container start/workspace/restore
+  writes or query/transcript leaks; missing/corrupt/unsafe/locked stores
+  rebuild/fallback; CGO=0 unavailable fallback.
+- `code-session-search-check.mjs` socket E2E PASS (closed/live, escaping/case/
+  diacritics/Unicode, subagents/dir/limit, incremental update/delete, corrupt
+  rebuild, unsafe symlink, read-only, no-leak); Go tests/race/bench
+  (120×12 build ~71 ms, 300×20 warm query ~15.9 ms). Host Code Sessions `/`
+  prompt remains its instant local substring filter; async host wiring is a
+  follow-up. (Note the existing unknown-action error text in view_ops.go still
+  lists old actions.)
+
+## Shared symbol cache + background workspace FTS/regex (M8-T88/T89, 2027-01-01)
+
+- Symbol cache DB is keyed by sorted canonical root-set + schema/version/
+  provider (`<root-set-key>.db`) under `$XDG_CACHE_HOME/trich/symbols/`
+  (fallback `~/.cache/trich/symbols/`, 0700 dir/0600 files), not context id/work
+  alias; legacy per-context DB migrates by copy then safe remove; cross-alias
+  entries re-derive active root aliases. Strict owned/no-symlink/nlink/
+  SQLITE_OPEN_NOFOLLOW/inode revalidation, bounded 1 s busy retry, busy/locked
+  vs corrupt/mismatch handling, size bound/rollback, dirty roots-change reset.
+  Second-context benchmark ~39.2→~13.2 ms warm (~3×; 1.46 MB/8.4k allocs vs
+  ~6 MB/30.8k); symbol-index-check PASS.
+- Workspace FTS warm manager runs one debounced/bounded refresh per context
+  (hello/watcher/search hints, min-gap/idle/failure exponential backoff,
+  TryLock fallback, stopCh cleanup) so first literal search after warm is
+  ~15.3 ms vs ~51.1 ms cold-build. Conservative regex mandatory-literal
+  extraction (regexp/syntax guaranteed literal/intersection; case-folded
+  literals require pure ASCII + `fts_ci_ok=0` always candidates) gives ~10.7 ms
+  vs scanner ~47.2/39.6 ms for concat patterns, exact regex matcher remains
+  authoritative; no safe literal falls back. Parity/fuzz/race/nocgo tests PASS.
+
 ## Code Assist dynamic list windows + per-list scrollbars (M8-T83, 2027-01-01)
 
 - Owner request: Code Assist sub lists were capped at 6 rows even when the

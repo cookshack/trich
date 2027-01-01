@@ -117,6 +117,10 @@ func TestRefreshSessionHistoryBackfillsCatalog(t *testing.T) {
 		rows[0].FirstMessage != "disk first prompt" || rows[0].BufferID != "buf-9" {
 		t.Fatalf("list rows mismatch: %#v", rows)
 	}
+	if err := svc.flushSessionCatalog(); err != nil {
+		t.Fatalf("flush catalog: %v", err)
+	}
+	defer svc.closeSessionCatalogWriter()
 	info, err := os.Stat(svc.sessionCatalogPath())
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("catalog file missing/mode: %v err=%v", info, err)

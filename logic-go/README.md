@@ -120,14 +120,19 @@ canonical relative-path fixtures stay unchanged.
   `bin/trich-serve.mjs` host-display runner daemon (start/stop/status/logs/
   foreground verbs, detached/foreground lifecycle, state/socket paths and
   `0700`/`0600` modes, plain-text HTTP API over the Unix socket, job
-  dirs/logs/`meta.json`/`stages.json`/`bench.json`, fixed `make`/`node`/
-  `trich-host` spawning with serialized jobs and process-group timeouts, path
-  confinement, PPM/stage checks, and token-free output). Built to
-  `.build/trich-serve` and exec'd by the POSIX `../bin/trich-serve` freshness
-  wrapper with no Node server runtime; `../bin/trich-serve.mjs` remains as the
-  parity reference/oracle. `internal/trichserve/serve_test.go` covers wayland
-  detection, path confinement, PPM/stage parsing, CLI status/logs/stop, HTTP
-  validation, and the in-process job lifecycle.
+  dirs/logs/`meta.json`/`stages.json`/`bench.json`, fixed `make`/`trich-host`
+  spawning with serialized jobs and process-group timeouts, path confinement,
+  PPM/stage checks, and token-free output). `/startup` uses in-process Go
+  `internal/benchstartup` (native cold startup marker/warmup/runs/stats/JSON)
+  and `/scenario` uses in-process Go `internal/trichcontract check` (sexpr/
+  validate/canonical check matching `contracts/trich-contract.mjs` on fixtures),
+  so jobs spawn no Node; `../bin/trich-serve.mjs` remains the parity reference/
+  oracle. Built to `.build/trich-serve` and exec'd by the POSIX
+  `../bin/trich-serve` freshness wrapper with no Node server runtime.
+  `internal/trichserve/serve_test.go` covers wayland detection, path
+  confinement, PPM/stage parsing, CLI status/logs/stop, HTTP validation, the
+  in-process job lifecycle, and a fake-node job lifecycle. `bin/trich-nodefree-check.sh`
+  covers the daily Node-free host proof.
 - `cmd/trich-init/main.go` + `internal/launcher/init_cli.go`/`init_json.go` —
   Go port of the Node `bin/trich-init.mjs` declarative `init.json` CLI
   (options, profile/profile-dir/init resolution, input validation/path
@@ -171,8 +176,22 @@ canonical relative-path fixtures stay unchanged.
   across service restarts; bounded/owned/no-symlink/0600 checks and v1
   migration. `opencode_seed.go`/`opencode_seed_sqlite.go` seed restored Code
   transcripts from local `opencode.db` (bounded read) before HTTP/SSE history
-  reconciles without duplicates. `workspace_search_fts_sqlite.go` provides
-  the FTS5 trigram workspace-search fast path (subdir/shallow/ASCII-CI).
+  reconciles without duplicates. `workspace_search_fts_sqlite.go` and
+  `workspace_search_warm.go` provide the FTS5 trigram workspace-search fast
+  path (subdir/shallow/ASCII-CI, background warm, conservative regex literal
+  candidate narrowing). `session_search.go`/`session_search_fts_sqlite.go`
+  implement `code-session action:"search"` with a per-context FTS5 transcript
+  index (`code-session-search-fts.sqlite`). Catalog saves are coalesced
+  asynchronously off the service loop (`session_catalog.go`/`service.go`) with
+  synchronous flush on restore-save/shutdown; persisted scan rows load lazily
+  only for matching store fingerprints. Shared root-set symbol cache files
+  (`$XDG_CACHE_HOME/trich/symbols/<root-set-key>.db`) are documented in
+  `SYMBOLS.md`.
+- `internal/benchstartup/` — in-process Go native cold-startup benchmark
+  (`marker/warmup/runs/stats/JSON`) used by `trich-serve /startup`.
+- `internal/trichcontract/` — Go sexpr/validator/canonical `check` for
+  `trich-contract` state/frame/trace/scenario files used by `trich-serve
+  /scenario` (`.mjs` stays dev/oracle reference).
 - `internal/ocmodel/` — shared opencode adapter model types, errors, constants,
   and small parsing/redaction/URL helpers used by both the service package and
   the HTTP adapter.

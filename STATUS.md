@@ -1,6 +1,68 @@
 # Status
 
-Updated: 2027-01-01 (Code Assist sub lists grow to spare height past old 6/32-row caps with six-row floor, slim per-list scrollbars (track click/thumb drag) and interactive whole-sidebar bar; Single-invocation Go build for all commands incl. trich-opencode (~15 s→1.6 s warm, ~13.7→1.8 s incremental); persisted session-store scan cache in catalog SQLite (~47.8→9.4 ms fresh-context refresh); restore transcript seeding from local opencode.db (~4.4–5.6 ms for 96 parts before HTTP history); Go-native trich-opencode CLI/wrapper (Node no longer on production supervisor path; all 33 check sections PASS); FTS5 workspace fast path extended to subdirs/shallow/ASCII case-insensitive; Close-x font-zoom parity + titlebar size/padding restored: fractional double scale, window/modeline/Dir close x identical at the old titlebar optical size/pad (radius 5.5 + 2px stroke); SQLite session-store scan cache + direct typed rows + trich-dev watch batching; catalog SQLite persistent writer + packed symbol-cache writes; FTS5 trigram workspace-search fast path; Scrollbar gutter 18px / buttons 18px (short panes clamp to >=13px, tiny 15px) / arrow icons half-width 6px, double 6px+1px gap, single 8px / horizontal bar 18px / min thumb 22px; Titlebar icon weight + shared close-x optical size: ~14px/2px close-x shared by window/modeline/Dir, titlebar controls use regular `text_primary` instead of dim, thicker calendar/split/options/assist/restart/minimize/maximize icons, clip to topbar row; Code buffer `+` key opens fresh Code prompt like Enter/modeline `+`; Code prompt histories split strictly by prompt widget: `code-new` initial history only vs every `code-prompt`/`code-steer` chat history; Code message context-menu Remove From Here: user-only item after Copy As Markdown/View JSON, disabled while busy, inline yes/no confirm, opencode revert stage files:false + commit + transcript reload, busy/error no-mutation; Code prompt scrollbar viewport alignment: bar ends above bottom Code Prompt/Steer panel, hit/drag uses reserved rows; Scrollbar gutter 16px / icons bigger (half-width 5px, 5/6px tall) / horizontal bar 14px / min thumb 20px; Node-free Go ports of trich-contexts/trich-build/trich-serve, native supervisor owned stale/stopped cleanup, test stages 52/54 in-process Go; Go SQLite session-history batched previews + zero-copy symbol cache load; subagent background lane mark stays running; Top-bar attention indicator always visible: red pending/plain idle, click advances like A-g n or opens Code Overview, no-pending A-g n opens Code Overview; Bred top-bar Split icon + easy split; Top-bar attention indicator leftmost invariant + local-time clock; Code transcript meta rows keep per-message agent/model; Options modeline gear icon + overview indicator leftmost; Top-bar Options gear icon; Options lists all schema-known options; Top sampler metadata cache + subscriber-aware backoff; Editing hot-path micro pass; Wheel notches scroll three lines; Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+Updated: 2027-01-01 (Daily host Node-free verified (`trich-nodefree-check.sh` 30 checks); `trich doctor --json` (`trich-doctor/v0`) + read-only cache-hygiene diagnostics; `trich-serve` startup/contract jobs in Go (no Node spawns); coalesced async catalog saves + lazy persisted-scan load (fresh hit ~8.9→5.0 ms, cold scan ~35→17.7 ms); FTS5 Code Sessions transcript search service op (`code-session action:"search"` + socket check; host search still local); shared cross-context symbol cache (~39→13 ms second context); background workspace FTS warm + conservative regex fast path (~15 ms warm first search vs ~51 ms cold; regex ~10.7 vs 47 ms); Code Assist sub lists grow to spare height past old 6/32-row caps with six-row floor, slim per-list scrollbars (track click/thumb drag) and interactive whole-sidebar bar; Single-invocation Go build for all commands incl. trich-opencode (~15 s→1.6 s warm, ~13.7→1.8 s incremental); persisted session-store scan cache in catalog SQLite (~47.8→9.4 ms fresh-context refresh); restore transcript seeding from local opencode.db (~4.4–5.6 ms for 96 parts before HTTP history); Go-native trich-opencode CLI/wrapper (Node no longer on production supervisor path; all 33 check sections PASS); FTS5 workspace fast path extended to subdirs/shallow/ASCII case-insensitive; Close-x font-zoom parity + titlebar size/padding restored: fractional double scale, window/modeline/Dir close x identical at the old titlebar optical size/pad (radius 5.5 + 2px stroke); SQLite session-store scan cache + direct typed rows + trich-dev watch batching; catalog SQLite persistent writer + packed symbol-cache writes; FTS5 trigram workspace-search fast path; Scrollbar gutter 18px / buttons 18px (short panes clamp to >=13px, tiny 15px) / arrow icons half-width 6px, double 6px+1px gap, single 8px / horizontal bar 18px / min thumb 22px; Titlebar icon weight + shared close-x optical size: ~14px/2px close-x shared by window/modeline/Dir, titlebar controls use regular `text_primary` instead of dim, thicker calendar/split/options/assist/restart/minimize/maximize icons, clip to topbar row; Code buffer `+` key opens fresh Code prompt like Enter/modeline `+`; Code prompt histories split strictly by prompt widget: `code-new` initial history only vs every `code-prompt`/`code-steer` chat history; Code message context-menu Remove From Here: user-only item after Copy As Markdown/View JSON, disabled while busy, inline yes/no confirm, opencode revert stage files:false + commit + transcript reload, busy/error no-mutation; Code prompt scrollbar viewport alignment: bar ends above bottom Code Prompt/Steer panel, hit/drag uses reserved rows; Scrollbar gutter 16px / icons bigger (half-width 5px, 5/6px tall) / horizontal bar 14px / min thumb 20px; Node-free Go ports of trich-contexts/trich-build/trich-serve, native supervisor owned stale/stopped cleanup, test stages 52/54 in-process Go; Go SQLite session-history batched previews + zero-copy symbol cache load; subagent background lane mark stays running; Top-bar attention indicator always visible: red pending/plain idle, click advances like A-g n or opens Code Overview, no-pending A-g n opens Code Overview; Bred top-bar Split icon + easy split; Top-bar attention indicator leftmost invariant + local-time clock; Code transcript meta rows keep per-message agent/model; Options modeline gear icon + overview indicator leftmost; Top-bar Options gear icon; Options lists all schema-known options; Top sampler metadata cache + subscriber-aware backoff; Editing hot-path micro pass; Wheel notches scroll three lines; Code Overview N opens new Code session in selected row dir; Viewcache split + cache invariants; Code Planner reminders via agent instructions; top-bar controls/icons scale with host font zoom; Inline y/n confirm font 1.2x + compact 2-row band; Coalesced async resize + skip duplicate window apply events; Bred `code question` command; Code Overview code-eyed robot icon; Deep-row O(1) lookup, end-scan previews, tail hash, Markdown width cache; Top COMMAND shortens HOME paths to ~; Hover tooltip flips right of the frame near bottom-left; Top pause STOPPED forces an immediate frame; Code streaming/snapshot/Markdown/toggle speed pass; Pane switches remember each view's own scroll/follow place; Ctrl+scroll zoom in/out; topbar press-drag moves window; Top-bar attention icon is a plain yell-coloured dot; Code thinking/detail toggles invalidate only affected blocks; Code Overview d confirms then closes buffer; Markdown list spacing around nested blocks; single-pane pane max closes Assist; full shell/compile output spool + PTY stdin/C-q + ANSI renderer; read-only output views; new-build Restart highlight; focused suites PASS)
+
+## Node-free host proof + doctor diagnostics + Go `trich-serve` jobs (2027-01-01)
+
+- `bin/trich-nodefree-check.sh` puts a failing fake `node` first on PATH and
+  verifies 30 production checks (launcher/service/host/Go supervisor/CLIs plus
+  wrapper freshness rebuilds) never invoke Node.
+- `trich doctor --json` additive schema `trich-doctor/v0` reports
+  `node.required=false` and read-only bounded `cacheHygiene` metadata
+  (code-sessions catalog, shared symbol caches, workspace-search-fts sqlite,
+  per-buffer opencode backups: paths/presence/counts/bytes, no contents/no
+  mutation/missing paths zeros).
+- `trich-serve` `/startup` now runs in-process Go `internal/benchstartup`
+  (native cold startup marker/warmup/runs/stats/JSON parity), and `/scenario`
+  runs in-process `internal/trichcontract check` (byte-identical contract
+  output to the Node oracle on repo/generated fixtures); Node spawns removed
+  and fake-node lifecycle test passes.
+
+## Async catalog persistence + lazy persisted-scan load (2027-01-01)
+
+Catalog/scan mutations enqueue immutable dirty snapshots to a lazily-started
+per-context coalescing writer (25 ms debounce / 200 ms max, generation-aware
+dirty clearing, async retry backoff up to 5 s); restore-save/flush and
+shutdown remain synchronous durability boundaries. Normal session create/
+close/update no longer fsync on the serialized loop (burst enqueue ~0.16 ms;
+close burst amortized one write). Catalog SQLite loads via direct typed reads
+and store-scan JSON decodes only for candidate fingerprints matching live DB/
+WAL; fresh-context persisted hit ~8.87→~4.99 ms (allocs 32,282→4,065), cold
+scan ~34.96→~17.66 ms. Race/async-retry/path-change/rollback/nocgo tests PASS.
+
+## FTS5 Code Sessions transcript search service op (2027-01-01)
+
+`code-session action:"search"` indexes local `opencode.db` session messages/
+parts + catalog metadata into an owned 0600 sidecar-free FTS5 index
+`code-session-search-fts.sqlite` (schema v1) under runtimeDir, incremental by
+store fingerprint/session update signature with caps (256 stores, 1000
+sessions, 128 MiB index, 32 KiB transcript/session, 256 msgs/512 parts,
+5 s default timeout). Returns bounded sanitized session rows with preview/
+snippet/score/rank; missing/corrupt/unsafe/locked stores rebuild/fallback
+safely; no container starts, workspace/restore writes, or query/transcript
+leaks; CGO=0 unavailable fallback. `code-session-search-check.mjs` socket E2E
+PASS (closed/live, escaping/case/diacritics/Unicode, subagents, dir/limit,
+incremental update/delete, corrupt rebuild, unsafe symlink, read-only/no-leak).
+Residual: host Code Sessions `/` prompt still uses its instant local substring
+filter; async host wiring to this service op is a follow-up.
+
+## Shared cross-context symbol cache + background workspace FTS/regex (2027-01-01)
+
+- Symbol cache DB filename is now keyed by sorted canonical root-set + schema/
+  version/provider (not context/work root), located under
+  `$XDG_CACHE_HOME/trich/symbols/` (fallback `~/.cache/trich/symbols/`), with
+  legacy per-context DB migration/removal, strict 0700/0600/nlink/ownership/
+  symlink checks, SQLITE_OPEN_NOFOLLOW + inode revalidation, bounded 1 s busy
+  retry, busy/locked vs corrupt/mismatch distinction and size bound/rollback.
+  Second-context benchmark ~39.2→~13.2 ms warm (~3×), allocs ~1.46 MB/8.4k vs
+  ~6 MB/30.8k; `symbol-index-check.mjs` PASS (shared/migration/race/lifecycle).
+- Workspace FTS index has a debounced bounded per-context warm manager
+  (hello/watcher/search triggers, min-gap/idle failure backoff, TryLock
+  fallback, stopCh cleanup) so first literal search after warm is ~15.3 ms vs
+  ~51.1 ms cold-build; conservative regex mandatory-literal extraction
+  (regexp/syntax literal/intersection, ASCII case-fold non-ASCII candidates,
+  exact matcher still authoritative) gives ~10.7 ms vs ~47.2/39.6 ms scanner
+  for concat patterns; no safe literal falls back. Parity/fuzz/race/nocgo PASS.
 
 ## Code Assist sub list growth and scrollbars (2027-01-01)
 

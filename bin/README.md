@@ -294,8 +294,14 @@ Options:
     `logs -f` scan the service log backward in bounded chunks (and follow
     appended data in bounded chunks with truncation/rotation handling), so
     small tails on large logs do not read or allocate the whole file. `doctor`
-    is read-only diagnostics + next steps (exit `0` unless a real blocker).
-    Live reuse probes protocol health and requires matching launch cwd (the
+    is read-only diagnostics + next steps (exit `0` unless a real blocker);
+    `doctor --json` emits additive schema `trich-doctor/v0` with
+    `node.required=false` (Node is dev/test/oracle-only; the daily path is
+    Node-free, verified by `bin/trich-nodefree-check.sh`) and bounded
+    metadata-only `cacheHygiene` counts/sizes for the session catalog, shared
+    symbol caches, `workspace-search-fts.sqlite`, and per-buffer opencode
+    backups (never reads contents/creates/deletes). Live reuse probes
+    protocol health and requires matching launch cwd (the
     launcher process current directory) and explicit context service options;
     mismatch exits `2`,
     and a wedged socket is refused without unlinking a live service.
@@ -1153,12 +1159,16 @@ agent calls it through `trich-ask`. Modeled on `review/bin/e2e-serve` +
 `e2e-ask`: the socket is the grant, jobs are serialised, output streams a line
 at a time, and the last line is `exit N`. The daily command is a compiled,
 stdlib-only Go binary (`logic-go/cmd/trich-serve` + `internal/trichserve`,
-built to the ignored `logic-go/.build/trich-serve`) with **no Node process to
-run the server itself**; `bin/trich-serve` is a thin POSIX build-freshness
+built to the ignored `logic-go/.build/trich-serve`) with **no Node process**
+for the server or its jobs; `bin/trich-serve` is a thin POSIX build-freshness
 `exec` wrapper (GO env override, baked Go toolchain, or `go` on `PATH`) and
-`bin/trich-serve.mjs` remains as the parity reference/oracle. The daemon still
-spawns `node` only for the fixed `bench.mjs`/`trich-contract.mjs` helper
-scripts in job runs, just like the reference.
+`bin/trich-serve.mjs` remains as the parity reference/oracle. `/startup` runs
+the native cold-startup benchmark in-process (`internal/benchstartup`), and
+`/scenario` runs canonical state/frame/trace validation in-process
+(`internal/trichcontract check`); the daemon spawns only `make` and the built
+`trich-host` for jobs (no `node`/`bench.mjs`/`trich-contract.mjs` spawns).
+`bin/trich-nodefree-check.sh` verifies the daily host/CLI/wrapper paths never
+invoke Node with a failing fake `node` on PATH.
 
 Start the daemon once on the host from a GNOME Wayland terminal:
 

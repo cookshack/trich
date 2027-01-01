@@ -1253,16 +1253,21 @@ note gives the root metadata differences for that variant):
 - Location: per-user owner-only cache directory outside workspace, restore,
   and service state snapshots:
   `$XDG_CACHE_HOME/trich/symbols/` (fallback `$HOME/.cache/trich/symbols/`).
-  Directory mode `0700`, files `0600`, no symlink following; the cache is one
-  SQLite database per context with sidecar-free rollback journaling and
-  owned-path checks, written transactionally in place. File names are hashes
-  (`<context-key>.db`) where context key = first 32 hex chars of SHA-256 over
-  `"trich-symbol-cache-context-v1\0" + canonical work root path + sorted
-  hashed root keys + context id` (no raw absolute path in filename/content).
-  The symbol cache is an ephemeral rebuildable cache, so its SQLite open uses
-  `synchronous=OFF` (not the durable session catalog's `synchronous=FULL`);
-  crash-partial/corrupt cache files (plus safe sibling journals) are discarded
-  and rebuilt cold without affecting navigation.
+  Directory mode `0700`, files `0600`, SQLITE_OPEN_NOFOLLOW + inode/owner/mode
+  revalidation, no symlink/hardlink following; the cache is one SQLite
+  database per canonical root set with sidecar-free rollback journaling,
+  shared across contexts/profiles/work-root aliases, written transactionally
+  in place (bounded 1000 ms busy retry for concurrent contexts). File names
+  are hashes (`<root-set-key>.db`) where the key = first 32 hex chars of
+  SHA-256 over `"trich-symbol-cache-roots-v1\0" + schema + version +
+  payload_version + provider_version + sorted hashed root keys` (no raw
+  absolute path in filename/content). Legacy per-context
+  (`trich-symbol-cache-context-v1`) databases are read once and migrated to
+  the shared DB then safely removed. The symbol cache is an ephemeral
+  rebuildable cache, so its SQLite open uses `synchronous=OFF` (not the
+  durable session catalog's `synchronous=FULL`); crash-partial/corrupt cache
+  files (plus safe sibling journals) are discarded and rebuilt cold without
+  affecting navigation.
 - Format: versioned SQLite (`meta(key,value)` rows `schema` =
   `"trich-symbol-cache"`, `version` = `2`, `provider_version` `"..."`; one
   `files` row per source path keyed by `(root_key, rel_path)` with compact
@@ -1279,7 +1284,7 @@ note gives the root metadata differences for that variant):
   import records described in §5.2 (no source text/comments/literals/absolute
   paths/tokens/secrets). The cache contains no query/result history, no
   restore/state data, no profile options, and no environment values.
-- Bounds/invalidation: max 16 MiB per context cache file and max 64 MiB
+- Bounds/invalidation: max 16 MiB per root-set cache file and max 64 MiB
   total cache directory; entries beyond bounds are dropped deterministically
   (least-recently-used by mtime then lexical key) or the cache write is
   skipped with safe status. Cache key/version includes the top-level `schema`
