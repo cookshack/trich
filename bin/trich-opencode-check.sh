@@ -67,6 +67,28 @@ trap cleanup EXIT INT TERM
 mkdir -p "$TMP"
 chmod 700 "$TMP"
 
+# Prefer the tiny compiled Go fake runtime/server helper (built on demand in
+# $TMP) to avoid paying Node startup per simulated runtime call; fall back to
+# the embedded Node implementation when no Go toolchain is available.
+TRICH_CHECK_FAKE_BIN=""
+go_bin=""
+if [ -n "${GO:-}" ] && [ -x "${GO:-}" ]; then
+  go_bin=$GO
+elif [ -x /home/matt/tools/m2/go/bin/go ]; then
+  go_bin=/home/matt/tools/m2/go/bin/go
+elif command -v go >/dev/null 2>&1; then
+  go_bin=$(command -v go)
+fi
+if [ -n "$go_bin" ] && [ -f "$HERE/trich-opencode-check-fake.go" ]; then
+  if (cd "$HERE" && GO111MODULE=off GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 \
+      timeout 30 "$go_bin" build -o "$TMP/fake-opencode-runtime" \
+      "$HERE/trich-opencode-check-fake.go") >/dev/null 2>&1; then
+    TRICH_CHECK_FAKE_BIN="$TMP/fake-opencode-runtime"
+  fi
+fi
+[ -n "$TRICH_CHECK_FAKE_BIN" ] || TRICH_CHECK_FAKE_BIN=""
+export TRICH_CHECK_FAKE_BIN
+
 TRICH_CHECK_NODE="$(command -v node)"
 [ -n "$TRICH_CHECK_NODE" ] || fail "node not found"
 export TRICH_CHECK_NODE
@@ -625,6 +647,9 @@ MINBIN="$TMP/minbin"
 mkdir -p "$RUNDIR" "$PODDIR" "$MINBIN"
 cat >"$RUNDIR/docker" <<'EOF'
 #!/bin/sh
+if [ -n "${TRICH_CHECK_FAKE_BIN-}" ]; then
+  exec "$TRICH_CHECK_FAKE_BIN" "${0##*/}" "$@"
+fi
 exec "$TRICH_CHECK_NODE" "$TRICH_CHECK_FAKE_RUNTIME" "${0##*/}" "$@"
 EOF
 cp "$RUNDIR/docker" "$PODDIR/podman"
