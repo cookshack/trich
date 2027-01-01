@@ -62,6 +62,17 @@ verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
   private Weston/runtime/socket). Full feature and `--with-toplevel` runs take
   the single outer heavy lock (`TRICH_HEAVY_LOCK_HELD=1` inherited);
   `--list`/`--only` focused runs stay lock-free.
+- Runner metadata parsing is a single `awk` pass (`--list` ~0.06-0.09 s);
+  stale-aware prebuild of `trich-host`, `build/ppm-check` and
+  `build/host-unit-tests` happens once before parallel jobs; job timing uses
+  `EPOCHREALTIME`; `lib.sh` cleanup skips `pkill` scans when the shell has no
+  children and exposes `extra_cleanup` (scripts replacing the EXIT trap no
+  longer leak temp dirs, notably `266`). `arm_log_gate`/`arm_log_gates`
+  bounded log-gate helpers replace busy-state sleeps in `187`/`197`; `187`
+  no longer runs duplicate overwritten theme passes; `010` pins its legacy
+  window size. `005`/`006` cover runner selection/JSON/cleanup and gate
+  behavior. Measured fast runner overhead outside script wall dropped from
+  ~3.28 s to ~0.27 s.
 - `--with-toplevel` schedules the 5 manifest cases: `test-clipboard.sh`,
   `test-saveas.sh`, `test-editops-legacy.sh`, `test-editops-windowed.sh`, and
   `test-keys.sh`. `test-editops.sh` remains standalone and runs both modes

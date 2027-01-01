@@ -682,10 +682,32 @@ tight wall-clock gate was added.
 Timeout and process-count bounds stay conservative so memory stays sane in the
 8g container.
 
+Runner/library performance pass: script metadata (`# fast:`, `# serial:`,
+`# weight:`) is parsed in one `awk` pass instead of per-script
+`grep`/`sed`/`wc` (`--list` ~0.06-0.09 s, down from ~1.65-2.05 s); the runner
+performs stale-aware one-time prebuilds (`make -q` + bounded
+`make -j"$JOBS"`) for `trich-host`, `build/ppm-check` and
+`build/host-unit-tests` before parallel jobs; per-job timestamps use
+`EPOCHREALTIME` and status uppercasing uses `${status^^}`. `lib.sh` skips
+per-job `pkill` scans when `/proc/$$/task/$$/children` is empty (fallback
+retained), supports an `extra_cleanup` hook, and fixes scripts that replaced
+the EXIT trap so temporary dirs no longer leak. Busy-state fixed sleeps in
+`187`/`197` were replaced with bounded log gates keyed to rendered
+`script_step` logs (new `arm_log_gate`/`arm_log_gates` helpers); `187` drops
+duplicate overwritten theme runs and `010` pins its legacy window size.
+`005`/`006` now also self-check runner selection/JSON/cleanup and log-gate
+behavior. Measured `--fast --jobs 4` runner wall changed 75.9 s -> 70.3 s
+(load 5.07->5.59 vs 1.07->2.72; per-script sum 299 s -> 276 s), with runner
+overhead outside script wall ~3.28 s -> ~0.27 s.
+
 Build cost in this container (2026-12-19, `make clean` then `make`, serial):
 clean host+core build median ~1.74 s wall / ~1.27 s user / ~0.20 s sys (runs
 1.46–1.88 s), incremental host-only rebuild median 0.81 s wall (0.65–0.85 s),
 slice-only clean build 0.88–1.29 s wall. Budget is <2 s wall host build.
+Host/syntax Makefiles now default to bounded `-j4` (override
+`HOST_BUILD_JOBS`/`SYNTAX_JOBS` or explicit `-j`; `-j1` preserves serial):
+measured clean syntax archive ~17.7 s -> ~4.6 s, clean host+syntax from
+scratch ~55.8 s -> ~11.9 s, while incremental host build remains ~1.9-2.2 s.
 
 Options:
 
