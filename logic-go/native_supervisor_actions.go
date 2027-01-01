@@ -29,33 +29,34 @@ var (
 )
 
 type nativeBufferMeta struct {
-	URL             string
-	Port            int
-	Pid             int
-	Container       string
-	ContainerID     string
-	Runtime         string
-	RuntimeKind     string
-	Context         string
-	Work            string
-	Image           string
-	Version         string
-	BufferID        string
-	WorkspaceID     string
-	Worktree        string
-	WorktreePresent bool
-	DataDir         string
-	DataDirPresent  bool
-	AuthPath        string
-	AuthPathPresent bool
-	Home            string
-	HomePresent     bool
-	OpencodeBin     string
-	ExplicitPort    *int
-	Mounts          []containerMount
-	MountsPresent   bool
-	MountsCanonical string
-	MountsHash      string
+	URL                string
+	Port               int
+	Pid                int
+	Container          string
+	ContainerID        string
+	Runtime            string
+	RuntimeKind        string
+	Context            string
+	Work               string
+	Image              string
+	Version            string
+	BufferID           string
+	WorkspaceID        string
+	Worktree           string
+	WorktreePresent    bool
+	DataDir            string
+	DataDirPresent     bool
+	AuthPath           string
+	AuthPathPresent    bool
+	Home               string
+	HomePresent        bool
+	OpencodeBin        string
+	OpencodeBinPresent bool
+	ExplicitPort       *int
+	Mounts             []containerMount
+	MountsPresent      bool
+	MountsCanonical    string
+	MountsHash         string
 }
 
 func nativeHostAuthPath() string {
@@ -308,6 +309,7 @@ func nativeReadBufferMeta(metadataDir, expectedBufferID string) (nativeBufferMet
 
 	opencodeBin := ""
 	binPresent := false
+	entrypointPresent := false
 	if v, present := raw["opencode_bin"]; present {
 		s, ok := nativeMetaStringValue(v, true)
 		if !ok {
@@ -325,6 +327,7 @@ func nativeReadBufferMeta(metadataDir, expectedBufferID string) (nativeBufferMet
 			return out, false
 		}
 		opencodeBin = s
+		entrypointPresent = true
 	}
 
 	worktree := ""
@@ -465,33 +468,34 @@ func nativeReadBufferMeta(metadataDir, expectedBufferID string) (nativeBufferMet
 	}
 
 	return nativeBufferMeta{
-		URL:             urlVal,
-		Port:            portVal,
-		Pid:             pidVal,
-		Container:       containerVal,
-		ContainerID:     containerID,
-		Runtime:         runtimeVal,
-		RuntimeKind:     runtimeKind,
-		Context:         contextVal,
-		Work:            workVal,
-		Image:           imageVal,
-		Version:         versionVal,
-		BufferID:        bufferVal,
-		WorkspaceID:     workspaceVal,
-		Worktree:        worktree,
-		WorktreePresent: worktreePresent,
-		DataDir:         dataDir,
-		DataDirPresent:  dataDirPresent,
-		AuthPath:        authPath,
-		AuthPathPresent: authPathPresent,
-		Home:            home,
-		HomePresent:     homePresent,
-		OpencodeBin:     opencodeBin,
-		ExplicitPort:    explicitPort,
-		Mounts:          mounts,
-		MountsPresent:   mountsPresent,
-		MountsCanonical: canonical,
-		MountsHash:      sha256HexBytes([]byte(canonical)),
+		URL:                urlVal,
+		Port:               portVal,
+		Pid:                pidVal,
+		Container:          containerVal,
+		ContainerID:        containerID,
+		Runtime:            runtimeVal,
+		RuntimeKind:        runtimeKind,
+		Context:            contextVal,
+		Work:               workVal,
+		Image:              imageVal,
+		Version:            versionVal,
+		BufferID:           bufferVal,
+		WorkspaceID:        workspaceVal,
+		Worktree:           worktree,
+		WorktreePresent:    worktreePresent,
+		DataDir:            dataDir,
+		DataDirPresent:     dataDirPresent,
+		AuthPath:           authPath,
+		AuthPathPresent:    authPathPresent,
+		Home:               home,
+		HomePresent:        homePresent,
+		OpencodeBin:        opencodeBin,
+		OpencodeBinPresent: binPresent || entrypointPresent,
+		ExplicitPort:       explicitPort,
+		Mounts:             mounts,
+		MountsPresent:      mountsPresent,
+		MountsCanonical:    canonical,
+		MountsHash:         sha256HexBytes([]byte(canonical)),
 	}, true
 }
 

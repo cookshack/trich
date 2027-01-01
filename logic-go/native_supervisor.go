@@ -25,7 +25,9 @@ import (
 // The full supervisor CLI remains Node; this fast path handles the common
 // service ensure/resume case (existing healthy owned container) in-process and
 // returns handled=false so the caller falls back to the Node supervisor for
-// creation, cleanup, errors, and all other actions.
+// foreign/uncertain runs, errors, and all other actions. Owned stale/stopped
+// cleanup-and-replace and stale metadata cleanup live in
+// native_supervisor_stale.go/native_supervisor_create.go.
 
 var nativeBufIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 var nativeContainerNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)

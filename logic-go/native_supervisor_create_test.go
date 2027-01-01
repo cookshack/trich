@@ -993,19 +993,28 @@ func TestNativeEnsureCreateImageDirectInspectFailureFallsBackToEnsureScript(t *t
 	}
 }
 
-func TestNativeEnsureCreateFastPathExistingContainerFallsBackWithoutEnsureScript(t *testing.T) {
+func TestNativeEnsureCreateFastPathForeignExistingContainerFallsBackWithoutEnsureScript(t *testing.T) {
 	fx := newNativeCreateFastFixture(t, true)
 	if err := os.WriteFile(filepath.Join(fx.stateDir, "running"), []byte("1"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	foreign := nativeActionLabels(fx.runtimeDir, "ctx-foreign", fx.work, "buf-1", "ws-1")
+	raw, _ := json.Marshal(foreign)
+	t.Setenv("FAKE_DOCKER_LABELS", string(raw))
 	if _, handled := nativeEnsureCreate(fx.req, "ensure", fx.opts); handled {
-		t.Fatal("native create accepted pre-existing container")
+		t.Fatal("native create accepted pre-existing foreign container")
+	}
+	if _, handled := nativeEnsureCreate(fx.req, "resume", fx.opts); handled {
+		t.Fatal("native resume accepted pre-existing foreign container")
 	}
 	if _, err := os.Lstat(fx.markerPath); !os.IsNotExist(err) {
-		t.Fatalf("existing-container fallback ran oc-ensure: %v", err)
+		t.Fatalf("foreign-container fallback ran oc-ensure: %v", err)
 	}
 	if _, err := os.Lstat(fx.runtimeDir); !os.IsNotExist(err) {
-		t.Fatalf("existing-container fallback created runtime dir: %v", err)
+		t.Fatalf("foreign-container fallback created runtime dir: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(fx.stateDir, "running")); err != nil {
+		t.Fatalf("foreign-container fallback removed container state: %v", err)
 	}
 }
 

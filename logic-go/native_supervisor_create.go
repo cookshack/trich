@@ -24,11 +24,12 @@ import (
 
 // Native fresh per-buffer opencode container creation for the default repo
 // supervisor. This is the in-process fast path for `trich-opencode buffer
-// ensure` when no running/healthy owned container exists. It mirrors the Node
-// supervisor's per-buffer spec/config/mounts/run-arg/metadata/health/credential
-// behavior and is deliberately conservative: any unsupported, uncertain, or
-// error condition returns handled=false before side effects so invoke falls
-// back to the Node supervisor with its exact behavior and error semantics.
+// ensure` when no running/healthy owned container exists, including cleanup and
+// replacement of owned stale/stopped containers and stale metadata. It mirrors
+// the Node supervisor's per-buffer spec/config/mounts/run-arg/metadata/health/
+// credential behavior and is deliberately conservative: any foreign,
+// unsupported, uncertain, or error condition returns handled=false so invoke
+// falls back to the Node supervisor with its exact behavior and error semantics.
 
 const (
 	nativeCreateContainerHome     = "/home/matt"
@@ -402,10 +403,13 @@ func nativeCreatePreflightRuntime(runtime, metadataDir string) bool {
 	mdFi, err := os.Lstat(metadataDir)
 	if err == nil && mdFi.IsDir() {
 		serverPath := filepath.Join(metadataDir, "server.json")
-		if _, serr := os.Lstat(serverPath); serr == nil {
-			// Existing metadata belongs to reuse/stale/foreign handling in
-			// the Node supervisor; keep that logic and its errors on Node.
-			return false
+		if fi, serr := os.Lstat(serverPath); serr == nil {
+			// Existing metadata is parsed and, for owned stale/stopped
+			// containers, cleaned up by the native ensure path. Unsafe or
+			// non-private metadata still falls back to Node's exact errors.
+			if !nativeCreatePrivateFileOK(fi, true) {
+				return false
+			}
 		} else if !os.IsNotExist(serr) {
 			return false
 		}
@@ -1658,36 +1662,18 @@ func nativeEnsureCreateWithTiming(req containerSupervisorRequest, action string,
 	timing.step("runtime_detect", &stage)
 
 	names := nativeExpectedBufferNames(runtime, req.ContextID, req.BufferID)
-	var imagePrecheckCh chan bool
-	directPrechecked := false
-	if nativeCreateImageFastPathEligible(opts, rtKind, image) {
-		// The stamp-fresh direct image inspect is read-only; overlap it with
-		// the candidate-container inspects. A stale stamp or failed inspect
-		// still runs the unchanged oc-ensure path after candidate checks.
-		directPrechecked = true
-		imagePrecheckCh = make(chan bool, 1)
-		go func() {
-			imagePrecheckCh <- nativeCreateDirectImageInspect(rtPath, image, opts.timeout)
-		}()
-	}
-	exists, ierr := nativeCreateInspectAny(rtPath, names)
-	if ierr != nil || exists {
-		if imagePrecheckCh != nil {
-			<-imagePrecheckCh
-		}
-		// Existing containers (even stale/owned ones) are cleaned or
-		// rejected by the Node supervisor; only handle clean fresh create.
+	// Clean up stale metadata and owned stale/stopped containers (including
+	// legacy candidate names) exactly like bin/trich-opencode ensure. Foreign,
+	// uncertain, live-mismatch, and unsafe states return false so Node keeps
+	// its exact refusals and errors.
+	if !nativeEnsureCleanupStale(req, runtime, runtimeKind, rtPath, metadataDir,
+		home, work, dataDir, worktreeDir, authPath, image, selection, names) {
 		return nil, false
 	}
 	timing.step("inspect_candidates", &stage)
 
 	var ensureOutput []string
-	if directPrechecked {
-		directResult := <-imagePrecheckCh
-		ensureOutput, ok = nativeCreateEnsureImageWithFastPath(opts, rtKind, rtPath, image, timing, &directResult)
-	} else {
-		ensureOutput, ok = nativeCreateEnsureImageWithFastPath(opts, rtKind, rtPath, image, timing, nil)
-	}
+	ensureOutput, ok = nativeCreateEnsureImageWithFastPath(opts, rtKind, rtPath, image, timing, nil)
 	if !ok {
 		return nil, false
 	}
