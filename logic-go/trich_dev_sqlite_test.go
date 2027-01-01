@@ -261,6 +261,108 @@ func TestTrichDevWatchPreflightsSessionPartTable(t *testing.T) {
 	}
 }
 
+func TestTrichDevQueryWatchBatchedParityDetails(t *testing.T) {
+	root := t.TempDir()
+	db := filepath.Join(root, "opencode.db")
+	stmts := []string{
+		`CREATE TABLE session_v2 (
+			id text PRIMARY KEY, parent_id text, title text, directory text NOT NULL,
+			agent text, model text, time_created integer NOT NULL,
+			time_updated integer NOT NULL, time_idle integer, time_busy integer,
+			idle_outcome text)`,
+		`CREATE TABLE session_part (
+			message_id text NOT NULL, session_id text NOT NULL, ordinal integer NOT NULL,
+			type text, time_created integer NOT NULL,
+			time_updated integer NOT NULL, data text NOT NULL,
+			PRIMARY KEY (message_id, ordinal))`,
+		`INSERT INTO session_v2 VALUES ('ses_many', NULL, 'Many', '/w', 'general', NULL, 1, 10, NULL, 20, NULL)`,
+		`INSERT INTO session_v2 VALUES ('ses_idle', NULL, 'Idle', '/w', 'general', NULL, 2, 9, 10, 5, 'done')`,
+		`INSERT INTO session_v2 VALUES ('ses_none', 'ses_many', 'None', '/w', 'general', NULL, 3, 5, 5, 1, NULL)`,
+	}
+	for i := 0; i < 10; i++ {
+		stmts = append(stmts, fmt.Sprintf(
+			`INSERT INTO session_part VALUES ('r%d', 'ses_many', 0, 'reasoning', %d, %d, '{"text":"r%d"}')`,
+			i, 100+i, 200+i, i))
+	}
+	// Same time_created tie: rowid desc must put the later row first, and only
+	// the top 8 reasoning parts are returned.
+	stmts = append(stmts,
+		`INSERT INTO session_part VALUES ('r10', 'ses_many', 0, 'reasoning', 109, 309, '{"text":"r10"}')`,
+		`INSERT INTO session_part VALUES ('tnull', 'ses_many', 0, NULL, 50, 150, '{"text":"untyped"}')`,
+		`INSERT INTO session_part VALUES ('t1', 'ses_many', 0, 'tool', 200, 300, '{"name":"old"}')`,
+		`INSERT INTO session_part VALUES ('t2', 'ses_many', 0, 'tool', 200, 300, '{"name":"new"}')`,
+		`INSERT INTO session_part VALUES ('idle-r', 'ses_idle', 0, 'reasoning', 90, 95, '{"text":"idle"}')`,
+	)
+	createTestStore(t, db, stmts...)
+	rows, err := trichDevQueryWatch(trichDevWatchQuery{DBPath: db, All: true, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("rows=%d want 3", len(rows))
+	}
+	byID := map[string]trichDevSQLRaw{}
+	for _, r := range rows {
+		byID[r.ID] = r
+	}
+	many := byID["ses_many"]
+	if many.Counts["reasoning"] != 11 || many.Counts["tool"] != 2 || many.Counts["null"] != 1 {
+		t.Fatalf("counts mismatch: %#v", many.Counts)
+	}
+	if len(many.Reasons) != 8 {
+		t.Fatalf("reasons=%d want 8", len(many.Reasons))
+	}
+	wantOrder := []string{"r10", "r9", "r8", "r7", "r6", "r5", "r4", "r3"}
+	for i, want := range wantOrder {
+		if many.Reasons[i].Data != `{"text":"`+want+`"}` {
+			t.Fatalf("reason %d=%q want %q", i, many.Reasons[i].Data, want)
+		}
+	}
+	if many.Tool == nil || many.Tool.Data != `{"name":"new"}` || many.Tool.At != 200 {
+		t.Fatalf("tool mismatch: %#v", many.Tool)
+	}
+	if many.MaxPartCreated == nil || *many.MaxPartCreated != 200 ||
+		many.MaxPartUpdated == nil || *many.MaxPartUpdated != 309 {
+		t.Fatalf("part time mismatch: created=%v updated=%v", many.MaxPartCreated, many.MaxPartUpdated)
+	}
+	none := byID["ses_none"]
+	if len(none.Counts) != 0 || len(none.Reasons) != 0 || none.Tool != nil ||
+		none.MaxPartCreated != nil || none.MaxPartUpdated != nil {
+		t.Fatalf("no-part session mismatch: %+v", none)
+	}
+
+	// Session filter bypasses the non-All stale filter like the original SQL.
+	single, err := trichDevQueryWatch(trichDevWatchQuery{DBPath: db, FilterSession: true, Session: "ses_idle", Limit: 10})
+	if err != nil || len(single) != 1 || single[0].ID != "ses_idle" ||
+		single[0].Counts["reasoning"] != 1 || len(single[0].Reasons) != 1 {
+		t.Fatalf("session filter mismatch: err=%v rows=%#v", err, single)
+	}
+	// Without --all only busy sessions (time_busy > time_idle or time_idle NULL) remain.
+	activeOnly, err := trichDevQueryWatch(trichDevWatchQuery{DBPath: db, Limit: 10})
+	if err != nil || len(activeOnly) != 1 || activeOnly[0].ID != "ses_many" {
+		t.Fatalf("active filter mismatch: err=%v rows=%#v", err, activeOnly)
+	}
+}
+
+func TestTrichDevQueryWatchBatchedChunks(t *testing.T) {
+	sessions := trichDevWatchBatchChunk + 5
+	db := buildTrichDevWatchFixture(t, sessions, 2)
+	rows, err := trichDevQueryWatch(trichDevWatchQuery{DBPath: db, All: true, Limit: sessions})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != sessions {
+		t.Fatalf("rows=%d want %d", len(rows), sessions)
+	}
+	for _, r := range rows {
+		if r.Counts["reasoning"] != 1 || r.Counts["tool"] != 1 ||
+			len(r.Reasons) != 1 || r.Tool == nil ||
+			r.MaxPartCreated == nil || r.MaxPartUpdated == nil {
+			t.Fatalf("chunked session mismatch: %+v", r)
+		}
+	}
+}
+
 func TestTrichDevWatchSingleSessionNoSidecarsAfterRead(t *testing.T) {
 	// Existing helper preserves absolute DB paths and read-only opening; this
 	// also exercises a symlink rejection from the shared store helper.
