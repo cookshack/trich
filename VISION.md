@@ -38,14 +38,19 @@ provide evidence through scenarios, traces, and measurements.
 
 ## Steering model
 
-The owner does not read or maintain the implementation by hand. The owner
-approves scope, priorities, gates, and dogfood feedback. Agents are steered by:
+**Owner-driven.** The owner uses native Trich as the daily driver and requests
+fixes/additions directly as they come up, often with several agents working in
+parallel. Agents implement; the ledger records.
 
-- `LEDGER.md` for what is ready, active, done, or blocked,
-- `scenarios/` and JS Bred oracle fixtures for behaviour,
+- `LEDGER.md` for in-flight claims (`active` rows naming owner/session and
+  touched area) and completed records,
+- `scenarios/` and JS Bred oracle fixtures for behaviour (Electron parity is a
+  reference/tiebreaker now, not a spec),
 - `bench/` for startup, rebuild, and host-load budgets,
-- `STATUS.md` for the generated digest and decisions needed,
-- `DECISIONS.md` for interface and architecture changes.
+- `STATUS.md` for the short living digest (in-flight, recently landed, latest
+  gate, budgets, blockers),
+- `DECISIONS.md` for durable architecture decisions and owner directions;
+  historical per-change notes live in `docs/history/` and commit messages.
 
 Human-readable code is explicitly not a requirement. Agent observability and
 debuggability are required instead.
@@ -55,15 +60,17 @@ debuggability are required instead.
 1. **Tiny native host** (C or Zig, compiled rarely): window/input via SDL3 or
    direct X11/Wayland, text via fontconfig + freetype + harfbuzz, software
    surface, narrow capability ABI to the logic layer. Hot rendering stays here.
-2. **Swappable logic layer** behind the host ABI. Choose between Go + thin cgo
-   host and TypeScript/JS on embedded QuickJS by a measured bake-off, not taste.
+2. **Go logic layer behind the host service protocol.** The bake-off winner
+   (D16) is Go; the host↔service JSON protocol and per-context capability
+   socket are the seam that matters. The retained TypeScript backend is a
+   historical reference, not a supported swap target.
 3. **Agent-native text contracts**: canonical state snapshots, event scenarios,
    text frame grids, traces/event logs, validated declarative tables for
    commands/keymaps/modes/options/syntax, and a feature ledger.
 4. **Per-instance warm starts**: a read-only warm template per binary version
    (single-threaded zygote fork with COW, or shared caches/standby workers for
    hosts that cannot fork safely). Immutable assets may be shared; everything
-   mutable is per instance.
+   mutable is per instance except explicitly recorded derived caches (D28).
 5. **Container boundary**: agents reach only their own instance through a
    per-instance capability-scoped socket or bridge. Credentials and secrets from
    containers never enter snapshots, traces, or restore files.

@@ -4,17 +4,23 @@ For agents working in the Trich repository.
 
 ## Read first
 
-`VISION.md`, `LEDGER.md`, `DECISIONS.md`, `STATUS.md`, and `GAPS.md`.
+`VISION.md`, `LEDGER.md`, `DECISIONS.md`, `STATUS.md`, and `GAPS.md`. Superseded
+long-form history is in `docs/history/`.
 
 ## How to work
 
-- Pick one `ready` row from `LEDGER.md` or work assigned by the lead. Keep the
-  row's `owner` and status current.
-- Work in your own git worktree/branch. Do not modify the external Electron
-  Bred checkout (default `~/src/bred`) unless explicitly requested; oracle/test
-  tooling for this project belongs in this repository.
-- Keep changes tied to the accepted scenario/ledger row. No broad scaffolds or
-  speculative modules without an accepted scenario and ledger row.
+- The owner drives direction by dogfooding native Trich daily and requesting
+  changes directly, often with several agents running at once. When asked for
+  something, add/claim an `active` row in `LEDGER.md` immediately with your
+  owner/session name and touched area/file scope, keep it current, and fill in
+  evidence when you finish. When you have no owner request or assigned stream,
+  do not invent scope — stop. Use the `/suffix` ID form when a task number
+  would collide.
+- Work in your own git worktree/branch, one task per branch. Do not modify the
+  external Electron Bred checkout (default `~/src/bred`) unless explicitly
+  requested; oracle/test tooling for this project belongs in this repository.
+- Keep changes tied to the owner request or assigned ledger row. No broad
+  scaffolds or speculative modules without an accepted scenario and ledger row.
 - **Never draw a duplicate built-in title/heading.** A built-in/special view's
   title already lives in the pane modeline; do not repeat it as content row 0
   or a content heading. Put extra info in the modeline label or body metadata.
@@ -35,7 +41,20 @@ For agents working in the Trich repository.
   is required.
 - Use the harness for verification. Do not mark a row `done` on prose alone.
 - Keep host load modest: shared caches, capped build/test parallelism, no
-  heavy parallel release builds in the owner's daily instances.
+  heavy parallel release builds in the owner's daily instances. Full memory-
+  heavy runners serialize through `bin/with-heavy-lock`; use the fast gate for
+  small fixes (targeted shell test + host unit tests + relevant Go package)
+  and the full gate for context-critical merges (catalog/restore/session).
+- **Tunables belong in options, not repeated constant edits.** Visual tuning
+  (confirm font scale, close-x/titlebar metrics, scrollbar sizes, spacing) goes
+  through the option schema / tuning table with live apply so owner feedback is
+  one value change, not a constant edit plus test rewrite. Tests assert
+  behaviour invariants (hit targets, layout, non-overlap), not exact pixels.
+- **Docs stay concise.** `STATUS.md` is a short living inventory (in-flight,
+  recently landed, latest gate, budgets, blockers) — never append changelog
+  sections. `DECISIONS.md` holds only durable decisions (`D<n>`) and owner
+  directions. Per-change detail belongs in commit messages, `LEDGER.md`
+  evidence, and `docs/history/`.
 - Never push. Commit in your worktree with `Loop-item:` or a descriptive task
   reference in the commit message when applicable, then hand off for integration.
 - **Rebuild canonical binaries after every merge.** Workers build in
@@ -56,13 +75,15 @@ For agents working in the Trich repository.
 
 A slice is done only when:
 
-- its acceptance scenario(s) pass and match the JS Bred oracle where applicable,
-- a deterministic trace exists and replays cleanly,
+- its acceptance scenario(s) pass and match the JS Bred oracle where applicable
+  (Electron parity is a reference/tiebreaker; owner experience is the spec),
+- a deterministic trace exists and replays cleanly where applicable,
 - startup/rebuild budgets hold (cold, warm, restore measured separately),
 - the change does not introduce host contention or cross-instance leakage,
 - no secrets/credentials appear in snapshots, traces, frames, or restore files,
 - a short demo or command shows the behaviour,
-- `LEDGER.md`, `STATUS.md`, and `DECISIONS.md` are updated as needed.
+- the `LEDGER.md` row carries evidence (commands, tests, numbers), and durable
+  architecture/contract changes have a `DECISIONS.md` entry.
 
 The lead integrates landed changes and bumps the root `package.json` patch
 version once per merged change set (`0.1.x` -> `0.1.(x+1)`), not for docs-only
@@ -75,5 +96,5 @@ failing scenario/trace and ask the lead.
 
 Report evidence, not just completion: scenario names and pass/fail, trace path
 or command, metric deltas, remaining risks, and any decision needed from the
-owner. Keep `STATUS.md` generated/concise so the owner can steer from a short
-digest.
+owner. Keep `STATUS.md` a short living inventory so the owner can steer from a
+short digest.

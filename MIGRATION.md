@@ -5,6 +5,14 @@ from a local-only prototype directory (`native-next/`) that was kept on one
 laptop and never pushed to a shared repository, so there is no upstream commit
 hash or external pre-split history to point to.
 
+## Daily-driver cutover
+
+Native Trich is the owner's daily driver; the Electron Bred checkout is used
+only for opt-in oracle replay and benchmark baselines. Owner requests arrive
+directly while dogfooding (often with several agents in parallel); agents
+record claims in `LEDGER.md` and keep `STATUS.md` a short living inventory.
+Superseded long-form status/decision notes are archived under `docs/history/`.
+
 ## What moved
 
 - The local prototype contents became this repository root (`logic-go/`,

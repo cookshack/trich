@@ -6,16 +6,19 @@ scenarios, metrics, and a ledger rather than source review.
 This is the standalone Trich repository, with its own git history. Its initial
 code came from a local-only prototype tree that was kept on one laptop and
 never pushed (see `MIGRATION.md`). It does not contain or modify Electron Bred;
-the external Electron Bred checkout remains the daily driver and behaviour
-oracle until native Trich passes dogfooding.
+native Trich is the owner's daily driver, and the external Electron Bred
+checkout is retained only as an opt-in behaviour oracle and benchmark baseline.
 
 Start here:
 
 - `VISION.md` — goals, constraints, architecture, non-goals
 - `AGENTS.md` — working agreement and definition of done for agents
-- `LEDGER.md` — steering surface: milestones, completed task rows, statuses
-- `DECISIONS.md` — accepted decisions and open questions
-- `STATUS.md` — current digest, metrics, and decisions needed from the owner
+- `LEDGER.md` — steering surface: in-flight claims (`active` rows with
+  owner/session + touched area), milestones, completed task rows, statuses
+- `DECISIONS.md` — durable architecture decisions and owner directions only;
+  per-change notes are in `docs/history/decisions-notes.md`
+- `STATUS.md` — short living inventory (in-flight, recently landed, latest
+  gate, budgets, blockers); superseded long-form detail is in `docs/history/`
 - `scenarios/` — event-script scenarios and text contract format notes (`scenarios/README.md`)
 - `contracts/` — validator, pretty-printer, and stub replay runner for the text contracts (`contracts/README.md`)
 - `oracle/` — Electron Bred oracle driver and recorded expectations (`oracle/README.md`)
