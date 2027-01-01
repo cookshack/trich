@@ -257,7 +257,7 @@ cat >"$DPG_DIR/main-quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$DPG_SOCK" --token-file "$DPG_TOKEN" --role command \
+"$AGENT_CLI" --socket "$DPG_SOCK" --token-file "$DPG_TOKEN" --role command \
   --session ses_dpg_main_quit <"$DPG_DIR/main-quit.jsonl" \
   >"$DPG_DIR/main-quit.out" 2>"$DPG_DIR/main-quit.err"
 set +e
@@ -291,7 +291,7 @@ while [ ! -S "$DPG_SOCK" ] && [ "$i" -lt 400 ]; do
 done
 [ -S "$DPG_SOCK" ] || { cat "$DPG_DIR/svc-build.err" >&2; exit 1; }
 set +e
-node "$AGENT_CLI" --socket "$DPG_SOCK" --token-file "$DPG_TOKEN" --role command \
+"$AGENT_CLI" --socket "$DPG_SOCK" --token-file "$DPG_TOKEN" --role command \
   --session ses_dpg_build <"$DPG_DIR/build.jsonl" \
   >"$DPG_DIR/build.out" 2>"$DPG_DIR/build.err"
 arc=$?
@@ -420,7 +420,7 @@ cat >"$DPG_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$DPG_SOCK" --token-file "$DPG_TOKEN" --role command \
+"$AGENT_CLI" --socket "$DPG_SOCK" --token-file "$DPG_TOKEN" --role command \
   --session ses_dpg_quit <"$DPG_DIR/quit.jsonl" \
   >"$DPG_DIR/quit.out" 2>"$DPG_DIR/quit.err"
 set +e

@@ -833,7 +833,7 @@ if grep -aFq "$YN_TOKEN_VALUE" "$YN_DIR"/*.ppm "$YN_DIR"/*-steps/*.ppm 2>/dev/nu
 fi
 kill -0 "$SVC_PID" 2>/dev/null || { echo "test: YN context died after host detach" >&2; exit 1; }
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$YN_DIR/quit.jsonl"
-node "$AGENT_CLI" --socket "$YN_SOCK" --token-file "$YN_TOKEN" --role command \
+"$AGENT_CLI" --socket "$YN_SOCK" --token-file "$YN_TOKEN" --role command \
   --session ses_yn_quit <"$YN_DIR/quit.jsonl" \
   >"$YN_DIR/quit.out" 2>"$YN_DIR/quit.err"
 set +e

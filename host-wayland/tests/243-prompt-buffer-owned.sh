@@ -221,7 +221,7 @@ cat >"$D/save.jsonl" <<'EOS'
 {"op":"hello"}
 {"op":"restore-save"}
 EOS
-node "$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" --role command \
+"$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" --role command \
   <"$D/save.jsonl" >"$D/save1.out" 2>"$D/save1.err" || {
   echo "test: 243 restore-save failed" >&2
   cat "$D/save1.out" "$D/save1.err" >&2 || true
@@ -266,7 +266,7 @@ cat >"$D/save.jsonl" <<'EOS'
 {"op":"hello"}
 {"op":"restore-save"}
 EOS
-node "$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" --role command \
+"$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" --role command \
   <"$D/save.jsonl" >"$D/save2.out" 2>"$D/save2.err" || {
   echo "test: 243 second restore-save failed" >&2
   cat "$D/save2.out" "$D/save2.err" >&2 || true

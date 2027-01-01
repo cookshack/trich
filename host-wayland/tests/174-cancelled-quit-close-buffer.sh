@@ -72,7 +72,7 @@ qh_stop() {
   name=$QH_NAME
   printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' \
     >"$QH_DIR/quit.jsonl"
-  node "$AGENT_CLI" --socket "$QH_SOCK" --token-file "$QH_TOKEN" \
+  "$AGENT_CLI" --socket "$QH_SOCK" --token-file "$QH_TOKEN" \
     --role command --session "ses_cq_quit_$name" <"$QH_DIR/quit.jsonl" \
     >"$QH_DIR/quit.out" 2>"$QH_DIR/quit.err"
   set +e

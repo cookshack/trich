@@ -186,7 +186,7 @@ query_view_p109() {
   q_name=$1
   printf '{"op":"hello"}\n{"op":"raw","request":{"op":"view"}}\n' \
     >"$P109_DIR/query-$q_name.jsonl"
-  node "$AGENT_CLI" --socket "$P109_SOCK" --token-file "$P109_TOKEN" \
+  "$AGENT_CLI" --socket "$P109_SOCK" --token-file "$P109_TOKEN" \
     --role command --session "p109q-$q_name" \
     <"$P109_DIR/query-$q_name.jsonl" >"$P109_DIR/query-$q_name.out"
 }
@@ -852,7 +852,7 @@ echo "test: PASS 109 light/scale PPM + token/secret non-leak"
 
 # cleanup service via command-role quit
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$P109_DIR/quit.jsonl"
-node "$AGENT_CLI" --socket "$P109_SOCK" --token-file "$P109_TOKEN" --role command \
+"$AGENT_CLI" --socket "$P109_SOCK" --token-file "$P109_TOKEN" --role command \
   --session p109-quit <"$P109_DIR/quit.jsonl" >"$P109_DIR/quit.out" 2>"$P109_DIR/quit.err"
 wait "$SVC_PID" 2>/dev/null || true
 SVC_PID=""

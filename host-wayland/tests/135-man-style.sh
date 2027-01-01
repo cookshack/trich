@@ -380,7 +380,7 @@ cat >"$S135_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$S135_SOCK" --token-file "$S135_TOKEN" --role command \
+"$AGENT_CLI" --socket "$S135_SOCK" --token-file "$S135_TOKEN" --role command \
   --session ses_man_style_quit <"$S135_DIR/quit.jsonl" \
   >"$S135_DIR/quit.out" 2>"$S135_DIR/quit.err"
 set +e

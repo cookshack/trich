@@ -299,7 +299,7 @@ cat >"$DC_DIR/quit.jsonl" <<'QUIT_JSON'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 QUIT_JSON
-node "$AGENT_CLI" --socket "$DC_SOCK" --token-file "$DC_TOKEN" --role command \
+"$AGENT_CLI" --socket "$DC_SOCK" --token-file "$DC_TOKEN" --role command \
   --session ses_dabbrev_quit <"$DC_DIR/quit.jsonl" \
   >"$DC_DIR/quit.out" 2>"$DC_DIR/quit.err"
 set +e

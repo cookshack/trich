@@ -1277,7 +1277,7 @@ cat >"$CPH_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$CPH_SOCK" --token-file "$CPH_TOKEN" --role command \
+"$AGENT_CLI" --socket "$CPH_SOCK" --token-file "$CPH_TOKEN" --role command \
   --session ses_cph_quit <"$CPH_DIR/quit.jsonl" \
   >"$CPH_DIR/quit.out" 2>"$CPH_DIR/quit.err"
 set +e

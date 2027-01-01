@@ -292,7 +292,7 @@ cat >"$M6_DIR/quit.jsonl" <<'EOF'
 {"op":"raw","request":{"op":"lifecycle","action":"status"}}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$M6_SOCK" --token-file "$M6_TOKEN" --role command \
+"$AGENT_CLI" --socket "$M6_SOCK" --token-file "$M6_TOKEN" --role command \
   --session ses_m6_quit <"$M6_DIR/quit.jsonl" \
   >"$M6_DIR/quit.out" 2>"$M6_DIR/quit.err"
 set +e

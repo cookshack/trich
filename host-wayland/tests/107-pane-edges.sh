@@ -542,7 +542,7 @@ NODE
 {"op":"raw","request":{"op":"open-file","path":"long.txt","line":1,"col":1}}
 {"op":"raw","request":{"op":"view-scroll","y":10}}
 EOF
-  node "$AGENT_CLI" --socket "$PE_SOCK" --token-file "$PE_TOKEN" --role command \
+  "$AGENT_CLI" --socket "$PE_SOCK" --token-file "$PE_TOKEN" --role command \
     --session ses_pe_prep <"$DIR/ro-prep.jsonl" \
     >"$DIR/ro-prep.out" 2>"$DIR/ro-prep.err"
   grep -q '"ok":true' "$DIR/ro-prep.out" || {

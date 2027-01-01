@@ -211,7 +211,7 @@ wait_mra_race_step() {
 }
 printf 'focus ses_a\n' >&3
 wait_mra_race_step 1
-node "$AGENT_CLI" --socket "$MRA_RACE/runtime/context.sock" \
+"$AGENT_CLI" --socket "$MRA_RACE/runtime/context.sock" \
   --token-file "$MRA_RACE/runtime/token" --role edit \
   --source agent --actor mra-race --session ses_mra_race \
   <"$MRA_RACE/bump.jsonl" >"$MRA_RACE/bump.out" 2>"$MRA_RACE/bump.err"

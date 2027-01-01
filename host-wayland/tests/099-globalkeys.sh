@@ -548,7 +548,7 @@ if grep -Fq "$GK_HOME" "$GK_DIR"/svc.* 2>/dev/null; then
 fi
 kill -0 "$SVC_PID" 2>/dev/null || { echo "test: globalkeys service died" >&2; exit 1; }
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$GK_DIR/quit.jsonl"
-node "$AGENT_CLI" --socket "$GK_SOCK" --token-file "$GK_TOKEN" --role command \
+"$AGENT_CLI" --socket "$GK_SOCK" --token-file "$GK_TOKEN" --role command \
   --session ses_gk_quit <"$GK_DIR/quit.jsonl" \
   >"$GK_DIR/quit.out" 2>"$GK_DIR/quit.err"
 set +e

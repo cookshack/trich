@@ -404,7 +404,7 @@ cat >"$CU_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$CU_SOCK" --token-file "$CU_TOKEN" --role command \
+"$AGENT_CLI" --socket "$CU_SOCK" --token-file "$CU_TOKEN" --role command \
   --session ses_cu_quit <"$CU_DIR/quit.jsonl" \
   >"$CU_DIR/quit.out" 2>"$CU_DIR/quit.err"
 set +e

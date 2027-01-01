@@ -145,7 +145,7 @@ stop_m_svc() {
 {"op":"raw","request":{"op":"lifecycle","action":"status"}}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-  node "$AGENT_CLI" --socket "$m_runtime/context.sock" \
+  "$AGENT_CLI" --socket "$m_runtime/context.sock" \
     --token-file "$m_runtime/token" --role command --session ses_129_quit \
     <"$M_DIR/quit.jsonl" >"$M_DIR/quit.out" 2>"$M_DIR/quit.err" || true
   wait "$SVC_PID" 2>/dev/null || true

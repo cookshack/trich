@@ -306,7 +306,7 @@ cat >"$NI_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$NI_SOCK" --token-file "$NI_TOKEN" --role command \
+"$AGENT_CLI" --socket "$NI_SOCK" --token-file "$NI_TOKEN" --role command \
   --session ses_newline_quit <"$NI_DIR/quit.jsonl" \
   >"$NI_DIR/quit.out" 2>"$NI_DIR/quit.err"
 set +e

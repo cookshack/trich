@@ -80,7 +80,7 @@ if grep -q 'script_step .*response_ok=0' "$P264_DIR/run.out"; then
 fi
 
 printf '%s\n' '{"id":"v","op":"view"}' >"$P264_DIR/q.jsonl"
-node "$AGENT_CLI" --socket "$P264_SOCK" --token-file "$P264_TOKEN" \
+"$AGENT_CLI" --socket "$P264_SOCK" --token-file "$P264_TOKEN" \
   --role command --session ses_wrap264_query <"$P264_DIR/q.jsonl" \
   >"$P264_DIR/q.out" 2>"$P264_DIR/q.err"
 

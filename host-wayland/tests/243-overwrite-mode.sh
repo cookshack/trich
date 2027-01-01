@@ -303,7 +303,7 @@ cat >"$OW_DIR/quit.jsonl" <<'JSON'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 JSON
-node "$AGENT_CLI" --socket "$OW_SOCK" --token-file "$OW_TOKEN" --role command \
+"$AGENT_CLI" --socket "$OW_SOCK" --token-file "$OW_TOKEN" --role command \
   --session ses_ow_quit <"$OW_DIR/quit.jsonl" \
   >"$OW_DIR/quit.out" 2>"$OW_DIR/quit.err"
 set +e

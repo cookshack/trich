@@ -287,7 +287,7 @@ cat >"$WD/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$WD_SOCK" --token-file "$WD_TOKEN" --role command \
+"$AGENT_CLI" --socket "$WD_SOCK" --token-file "$WD_TOKEN" --role command \
   --session ses_wd_quit <"$WD/quit.jsonl" >"$WD/quit.out" 2>"$WD/quit.err"
 set +e
 wait "$SVC_PID"

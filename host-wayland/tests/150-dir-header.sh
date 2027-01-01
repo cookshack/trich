@@ -81,7 +81,7 @@ stop_dh_service() {
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-  node "$AGENT_CLI" --socket "$sock" --token-file "$tokenfile" --role command \
+  "$AGENT_CLI" --socket "$sock" --token-file "$tokenfile" --role command \
     --session ses_dh_quit <"$DH_DIR/quit.jsonl" \
     >"$out" 2>"$err"
   set +e

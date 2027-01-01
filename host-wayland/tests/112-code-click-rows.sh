@@ -465,7 +465,7 @@ cat >"$C112_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$C112_SOCK" --token-file "$C112_TOKEN" --role command \
+"$AGENT_CLI" --socket "$C112_SOCK" --token-file "$C112_TOKEN" --role command \
   --session ses_c112_quit <"$C112_DIR/quit.jsonl" \
   >"$C112_DIR/quit.out" 2>"$C112_DIR/quit.err"
 set +e

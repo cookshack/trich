@@ -8,11 +8,11 @@ parity with `node bench/test-coverage.mjs` (CI/lead gate).
 
 | Component | Full | Fast worker subset |
 | --- | ---: | ---: |
-| host-wayland feature scripts | 155 | 151 |
+| host-wayland feature scripts | 238 | 234 |
 | host-wayland top-level scripts | 5 | 0 |
 | logic-go stages | 61 | 27 |
 | m5/check stages | 11 | 4 |
-| **total mapped entries** | **232** | **182** |
+| **total mapped entries** | **315** | **265** |
 
 Coverage parity: PASS
 
@@ -174,7 +174,90 @@ Coverage parity: PASS
 | feature | `218-describe-bindings.sh` | fast+full |
 | feature | `219-top-attribution-toggle.sh` | fast+full |
 | feature | `220-code-instructions-fold.sh` | fast+full |
+| feature | `221-prompt-cp-cn.sh` | fast+full |
+| feature | `222-search-buffers-lines.sh` | fast+full |
 | feature | `223-calendar.sh` | fast+full |
+| feature | `224-code-retry-status.sh` | fast+full |
+| feature | `225-code-occurrences.sh` | fast+full |
+| feature | `225-code-sessions.sh` | fast+full |
+| feature | `225-top-tree.sh` | fast+full |
+| feature | `226-buffers-search-as-buffers.sh` | fast+full |
+| feature | `227-search-followups.sh` | fast+full |
+| feature | `228-prompt-history-persist.sh` | fast+full |
+| feature | `229-assist-resize.sh` | fast+full |
+| feature | `230-search-bred.sh` | fast+full |
+| feature | `231-profile-scoped-bindings.sh` | fast+full |
+| feature | `232-apt-browser.sh` | fast+full |
+| feature | `232-code-question-ui.sh` | fast+full |
+| feature | `233-code-question-record.sh` | fast+full |
+| feature | `233-outline-mode.sh` | fast+full |
+| feature | `234-vc-bred.sh` | fast+full |
+| feature | `235-vc-github.sh` | fast+full |
+| feature | `236-keymap14.sh` | fast+full |
+| feature | `237-compare-buffers.sh` | fast+full |
+| feature | `238-cuts-list.sh` | fast+full |
+| feature | `239-shell-interactive.sh` | fast+full |
+| feature | `240-editor-command-parity.sh` | fast+full |
+| feature | `241-pointer-pane-scroll.sh` | fast+full |
+| feature | `241-window-churn.sh` | fast+full |
+| feature | `242-sort-lines.sh` | fast+full |
+| feature | `243-code-new-buffer.sh` | fast+full |
+| feature | `243-code-subagents-filter.sh` | fast+full |
+| feature | `243-overwrite-mode.sh` | fast+full |
+| feature | `243-prompt-buffer-owned.sh` | fast+full |
+| feature | `244-prompt-multiline-wrap.sh` | fast+full |
+| feature | `245-attention-focus-row.sh` | fast+full |
+| feature | `245-code-sessions-history.sh` | fast+full |
+| feature | `246-code-prompt-inset.sh` | fast+full |
+| feature | `246-context-pct-unknown-tokens.sh` | fast+full |
+| feature | `247-code-compaction-fold.sh` | fast+full |
+| feature | `248-code-msg-model-click.sh` | fast+full |
+| feature | `249-code-default-options.sh` | fast+full |
+| feature | `250-option-string-edit.sh` | fast+full |
+| feature | `251-cu-editor-universal.sh` | fast+full |
+| feature | `255-list-page-scroll.sh` | fast+full |
+| feature | `256-code-new-selection-paste.sh` | fast+full |
+| feature | `257-code-sessions-per-dir.sh` | fast+full |
+| feature | `258-top-pause.sh` | fast+full |
+| feature | `259-hover-command.sh` | fast+full |
+| feature | `260-code-sessions-status.sh` | fast+full |
+| feature | `261-code-prompt-switch.sh` | fast+full |
+| feature | `261-mode-icon-describe.sh` | fast+full |
+| feature | `262-code-modeline-dir.sh` | fast+full |
+| feature | `263-prompt-page-scroll.sh` | fast+full |
+| feature | `264-code-new-wrap.sh` | fast+full |
+| feature | `264-code-overview-sessions.sh` | fast+full |
+| feature | `265-code-status-model-click.sh` | fast+full |
+| feature | `266-code-context-run.sh` | fast+full |
+| feature | `266-top-signal.sh` | fast+full |
+| feature | `267-code-overview-modeline-dir.sh` | fast+full |
+| feature | `267-top-signal-select-first.sh` | fast+full |
+| feature | `268-context-menu-mode-order.sh` | fast+full |
+| feature | `269-code-view-json.sh` | fast+full |
+| feature | `270-buffers-full-width.sh` | fast+full |
+| feature | `270-build-generation-indicator.sh` | fast+full |
+| feature | `271-code-overview-session-dirs.sh` | fast+full |
+| feature | `272-code-overview-close-confirm.sh` | fast+full |
+| feature | `273-ctrl-scroll-zoom-topbar-drag.sh` | fast+full |
+| feature | `274-code-question.sh` | fast+full |
+| feature | `275-code-overview-new-dir.sh` | fast+full |
+| feature | `275-prompt-stays-across-panes.sh` | fast+full |
+| feature | `276-view-search.sh` | fast+full |
+| feature | `277-topbar-options.sh` | fast+full |
+| feature | `278-keybindings-search.sh` | fast+full |
+| feature | `279-topbar-clock.sh` | fast+full |
+| feature | `280-options-search.sh` | fast+full |
+| feature | `281-options-all-known.sh` | fast+full |
+| feature | `282-code-search-cg.sh` | fast+full |
+| feature | `283-searchbar-style.sh` | fast+full |
+| feature | `283-topbar-split.sh` | fast+full |
+| feature | `284-topbar-attention.sh` | fast+full |
+| feature | `285-view-search-exit-recall.sh` | fast+full |
+| feature | `286-code-prompt-scrollbar.sh` | fast+full |
+| feature | `287-code-remove-from-here.sh` | fast+full |
+| feature | `288-code-toggle-keeps-scroll.sh` | fast+full |
+| feature | `289-code-assist-subs-fill.sh` | fast+full |
+| feature | `290-code-subagents-filter-restore.sh` | fast+full |
 | toplevel | `test-clipboard.sh` | full |
 | toplevel | `test-saveas.sh` | full |
 | toplevel | `test-editops-legacy.sh` | full |
@@ -266,7 +349,7 @@ Coverage parity: PASS
 Full orchestration runs host-wayland (all + top-level), logic-go (all 61) and
 m5/check `--skip-logic --skip-host`; the two skipped m5 stages are replaced by
 the orchestrator `logic-go` / `host-wayland` full stages (no silent skips).
-Fast orchestration overlaps manifest host fast scripts (151/160), logic `--fast` (27/61),
+Fast orchestration overlaps manifest host fast scripts (234/243), logic `--fast` (27/61),
 and m5 `--tier fast` (4/11); all other stages are listed under `skipped` in the
 gate JSON. Lock: full = exclusive outer heavy lock; fast = fast-gate lock +
 shared heavy lock (serialized fast, excludes/waits for full).
@@ -323,7 +406,7 @@ node bench/perf-gate.mjs \
 
 Host runner 089 `9c06aa535` is integrated: `discoverHost` now reads
 `run.sh --with-toplevel --list` / `--fast --list`; the current manifest has
-154 feature + 5 top-level full scripts and 150 runner-native fast scripts
+238 feature + 5 top-level full scripts and 234 runner-native fast scripts
 (3 explicit `# fast: 0` skips: 077/078/101); `test-gate.mjs` invokes the
 runner-native `--fast` / `--with-toplevel` paths. Measured on merged main
 after 089 (8 vCPU, heavy lock, warm build): fast gate **23.08 s** wall
@@ -384,7 +467,7 @@ Direct runner defaults are conservative and have no hidden retry policy:
   scripts 144–164 (including recovered 154 `per-buffer-cwd`, todo 064
   163 `top-options-polish` and todo 070 164 `symbol-polish`) and logic
   stage 55/120 prose in `test-tiers.json`; coverage parity and
-  `test-gate-selftest.mjs` expected counts are refreshed to 232/182 full/fast.
+  `test-gate-selftest.mjs` expected counts are refreshed to 315/265 full/fast.
   Committed forward/latency/build/
   launcher-level benchmark artifacts still predate the drained repo history
   and stay stale/red until todo 112 phase-B recapture on a clean reachable

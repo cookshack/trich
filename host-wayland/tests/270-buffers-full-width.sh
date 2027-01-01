@@ -184,7 +184,7 @@ console.log('  buffers width narrow rows reach pane right edge: ink=' +
 NODE
 
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$BW_DIR/quit.jsonl"
-node "$AGENT_CLI" --socket "$BW_SOCK" --token-file "$BW_TOKEN" --role command \
+"$AGENT_CLI" --socket "$BW_SOCK" --token-file "$BW_TOKEN" --role command \
   --session ses_bw_quit <"$BW_DIR/quit.jsonl" \
   >"$BW_DIR/quit.out" 2>"$BW_DIR/quit.err"
 set +e

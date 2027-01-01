@@ -198,7 +198,7 @@ cat >"$O_DIR/quit.jsonl" <<'QUIT'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 QUIT
-node "$AGENT_CLI" --socket "$O_SOCK" --token-file "$O_TOKEN" --role command \
+"$AGENT_CLI" --socket "$O_SOCK" --token-file "$O_TOKEN" --role command \
   --session ses_occ_quit <"$O_DIR/quit.jsonl" \
   >"$O_DIR/quit.out" 2>"$O_DIR/quit.err" || true
 kill -TERM "$SVC_PID" 2>/dev/null || true

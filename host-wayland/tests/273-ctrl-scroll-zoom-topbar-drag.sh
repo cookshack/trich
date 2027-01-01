@@ -287,7 +287,7 @@ cat >"$Z_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$Z_RT/context.sock" --token-file "$Z_RT/token" \
+"$AGENT_CLI" --socket "$Z_RT/context.sock" --token-file "$Z_RT/token" \
   --role command --session ses_273_quit <"$Z_DIR/quit.jsonl" \
   >"$Z_DIR/quit.out" 2>"$Z_DIR/quit.err"
 set +e

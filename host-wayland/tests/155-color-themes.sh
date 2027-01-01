@@ -793,7 +793,7 @@ cat >"$CT_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$CT_SOCK" --token-file "$CT_TOKEN" --role command \
+"$AGENT_CLI" --socket "$CT_SOCK" --token-file "$CT_TOKEN" --role command \
   --session ses_ct155_quit <"$CT_DIR/quit.jsonl" \
   >"$CT_DIR/quit.out" 2>"$CT_DIR/quit.err"
 set +e

@@ -48,7 +48,7 @@ cat >"$REST_DIR/build.jsonl" <<'EOF'
 {"op":"raw","request":{"op":"restore-save"}}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$RSOCK" --token-file "$RTOKEN" --role command \
+"$AGENT_CLI" --socket "$RSOCK" --token-file "$RTOKEN" --role command \
   --session ses_host_restore_build <"$REST_DIR/build.jsonl" \
   >"$REST_DIR/build.out" 2>"$REST_DIR/build.err"
 set +e
@@ -196,7 +196,7 @@ cat >"$REST_DIR/quit.jsonl" <<'EOF'
 {"op":"raw","request":{"op":"lifecycle","action":"status"}}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$RSOCK" --token-file "$RTOKEN" --role command \
+"$AGENT_CLI" --socket "$RSOCK" --token-file "$RTOKEN" --role command \
   --session ses_host_restore_quit <"$REST_DIR/quit.jsonl" \
   >"$REST_DIR/quit.out" 2>"$REST_DIR/quit.err"
 set +e

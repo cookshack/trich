@@ -1013,7 +1013,7 @@ console.log('  buffers filter/backspace assertions PASS')
 NODE
 check_ppm_ink "$BUF_DIR/filter.ppm" 800 400 100
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$BUF_DIR/quit.jsonl"
-node "$AGENT_CLI" --socket "$BUF_SOCK" --token-file "$BUF_TOKEN" --role command \
+"$AGENT_CLI" --socket "$BUF_SOCK" --token-file "$BUF_TOKEN" --role command \
   --session ses_buf_quit <"$BUF_DIR/quit.jsonl" \
   >"$BUF_DIR/quit.out" 2>"$BUF_DIR/quit.err"
 set +e
@@ -1498,7 +1498,7 @@ check('core', coreOut, corePpm, [ 21, 65, 75 ])
 NODE
 
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$MH_DIR/quit.jsonl"
-node "$AGENT_CLI" --socket "$MH_SOCK" --token-file "$MH_TOKEN" --role command \
+"$AGENT_CLI" --socket "$MH_SOCK" --token-file "$MH_TOKEN" --role command \
   --session ses_mh_quit <"$MH_DIR/quit.jsonl" \
   >"$MH_DIR/quit.out" 2>"$MH_DIR/quit.err"
 set +e

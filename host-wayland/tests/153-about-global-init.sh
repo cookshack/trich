@@ -431,7 +431,7 @@ fi
 
 kill -0 "$SVC_PID" 2>/dev/null || { echo "test: 153 service died" >&2; exit 1; }
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$GI_DIR/quit.jsonl"
-node "$AGENT_CLI" --socket "$GI_SOCK" --token-file "$GI_TOKEN" --role command \
+"$AGENT_CLI" --socket "$GI_SOCK" --token-file "$GI_TOKEN" --role command \
   --session ses_gi_quit <"$GI_DIR/quit.jsonl" >"$GI_DIR/quit.out" 2>"$GI_DIR/quit.err"
 set +e; wait "$SVC_PID"; rc=$?; set -e; SVC_PID=""
 [ "$rc" -eq 0 ] || { echo "test: 153 quit rc=$rc" >&2; exit 1; }

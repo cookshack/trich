@@ -89,7 +89,7 @@ cat >"$CT_DIR/status.jsonl" <<'STATUS'
 {"op":"raw","request":{"op":"code-config","action":"status","session":"ses_a"}}
 {"op":"raw","request":{"op":"code-config","action":"status","session":"ses_b"}}
 STATUS
-node "$AGENT_CLI" --socket "$CT_SOCK" --token-file "$CT_TOKEN" --role edit \
+"$AGENT_CLI" --socket "$CT_SOCK" --token-file "$CT_TOKEN" --role edit \
   --source agent --actor ct-status --session ses_ct_status \
   <"$CT_DIR/status.jsonl" >"$CT_DIR/status.out" 2>"$CT_DIR/status.err" || {
   echo "test: 216 status query failed" >&2
@@ -162,7 +162,7 @@ cat >"$CT_DIR/quit.jsonl" <<'QUIT'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 QUIT
-node "$AGENT_CLI" --socket "$CT_SOCK" --token-file "$CT_TOKEN" --role command \
+"$AGENT_CLI" --socket "$CT_SOCK" --token-file "$CT_TOKEN" --role command \
   --session ses_ct_quit <"$CT_DIR/quit.jsonl" \
   >"$CT_DIR/quit.out" 2>"$CT_DIR/quit.err" || true
 kill -TERM "$SVC_PID" 2>/dev/null || true

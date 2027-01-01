@@ -589,7 +589,7 @@ cat >"$SU_DIR/agent-edit.jsonl" <<JSONL
 {"op":"workspace-symbol","query":"foo","kind":["function","declaration"],"root_id":"root-1","scope":"gvm","limit":1}
 {"op":"symbol-cancel"}
 JSONL
-node "$AGENT_CLI" --socket "$SU_SOCK" --token-file "$SU_TOKEN" --role edit \
+"$AGENT_CLI" --socket "$SU_SOCK" --token-file "$SU_TOKEN" --role edit \
   --session ses_symbol_edit <"$SU_DIR/agent-edit.jsonl" \
   >"$SU_DIR/agent-edit.out" 2>"$SU_DIR/agent-edit.err"
 cat >"$SU_DIR/agent-readonly.jsonl" <<JSONL
@@ -601,7 +601,7 @@ cat >"$SU_DIR/agent-readonly.jsonl" <<JSONL
 {"op":"symbol-cancel"}
 JSONL
 set +e
-node "$AGENT_CLI" --socket "$SU_SOCK" --token-file "$SU_TOKEN" --role read-only \
+"$AGENT_CLI" --socket "$SU_SOCK" --token-file "$SU_TOKEN" --role read-only \
   --session ses_symbol_ro <"$SU_DIR/agent-readonly.jsonl" \
   >"$SU_DIR/agent-ro.out" 2>"$SU_DIR/agent-ro.err"
 RO_RC=$?
@@ -673,7 +673,7 @@ cat >"$SU_DIR/restore-save.jsonl" <<'JSONL'
 {"op":"hello"}
 {"op":"raw","request":{"op":"restore-save"}}
 JSONL
-node "$AGENT_CLI" --socket "$SU_SOCK" --token-file "$SU_TOKEN" --role command \
+"$AGENT_CLI" --socket "$SU_SOCK" --token-file "$SU_TOKEN" --role command \
   --session ses_symbol_restore <"$SU_DIR/restore-save.jsonl" \
   >"$SU_DIR/restore-save.out" 2>"$SU_DIR/restore-save.err"
 grep -q '"ok":true' "$SU_DIR/restore-save.out" || {
@@ -700,7 +700,7 @@ cat >"$SU_DIR/quit.jsonl" <<'JSONL'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 JSONL
-node "$AGENT_CLI" --socket "$SU_SOCK" --token-file "$SU_TOKEN" --role command \
+"$AGENT_CLI" --socket "$SU_SOCK" --token-file "$SU_TOKEN" --role command \
   --session ses_symbol_quit <"$SU_DIR/quit.jsonl" \
   >"$SU_DIR/quit.out" 2>"$SU_DIR/quit.err"
 WAIT_RC=0
@@ -743,7 +743,7 @@ cat >"$SU_DIR/quit2.jsonl" <<'JSONL'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 JSONL
-node "$AGENT_CLI" --socket "$SU_RUNTIME2/context.sock" --token-file "$RESTORE_TOKEN" \
+"$AGENT_CLI" --socket "$SU_RUNTIME2/context.sock" --token-file "$RESTORE_TOKEN" \
   --role command --session ses_symbol_quit2 <"$SU_DIR/quit2.jsonl" \
   >"$SU_DIR/quit2.out" 2>"$SU_DIR/quit2.err"
 WAIT_RC=0
@@ -816,7 +816,7 @@ run_cold_host() {
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 JSONL
-  node "$AGENT_CLI" --socket "$runtime/context.sock" --token-file "$runtime/token" \
+  "$AGENT_CLI" --socket "$runtime/context.sock" --token-file "$runtime/token" \
     --role command --session "ses_symbol_cold_$name" \
     <"$COLD_DIR/quit-$name.jsonl" >"$COLD_DIR/quit-$name.out" 2>"$COLD_DIR/quit-$name.err" || true
   wait "$cs_pid" || true

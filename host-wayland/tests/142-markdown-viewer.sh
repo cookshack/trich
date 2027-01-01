@@ -666,7 +666,7 @@ cat >"$M_TOP/restore-build.jsonl" <<'EOF'
 {"op":"raw","request":{"op":"restore-save"}}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$M_SOCK" --token-file "$M_TOKEN" --role command \
+"$AGENT_CLI" --socket "$M_SOCK" --token-file "$M_TOKEN" --role command \
   --session ses_md_restore_build <"$M_TOP/restore-build.jsonl" \
   >"$M_TOP/restore-build.out" 2>"$M_TOP/restore-build.err"
 set +e

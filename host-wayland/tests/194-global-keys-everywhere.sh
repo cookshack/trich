@@ -126,7 +126,7 @@ stop_svc() {
   name=$GK_NAME
   printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' \
     >"$GK_DIR/quit.jsonl"
-  node "$AGENT_CLI" --socket "$GK_SOCK" --token-file "$GK_TOKEN" \
+  "$AGENT_CLI" --socket "$GK_SOCK" --token-file "$GK_TOKEN" \
     --role command --session "ses_gk194_$name" <"$GK_DIR/quit.jsonl" \
     >"$GK_DIR/quit.out" 2>"$GK_DIR/quit.err"
   set +e

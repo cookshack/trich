@@ -87,7 +87,7 @@ prep_focus_main() {
 {"op":"hello"}
 {"op":"raw","request":{"op":"focus","session":"ses_main"}}
 EOF
-  node "$AGENT_CLI" --socket "$CEP_SOCK" --token-file "$CEP_TOKEN" --role edit     --session ses_cep_prep <"$CEP_DIR/prep-focus.jsonl"     >"$CEP_DIR/prep-focus.out" 2>"$CEP_DIR/prep-focus.err"
+  "$AGENT_CLI" --socket "$CEP_SOCK" --token-file "$CEP_TOKEN" --role edit     --session ses_cep_prep <"$CEP_DIR/prep-focus.jsonl"     >"$CEP_DIR/prep-focus.out" 2>"$CEP_DIR/prep-focus.err"
   grep -q '"ok":true' "$CEP_DIR/prep-focus.out" || {
     echo "test: 156 prep focus ses_main failed" >&2
     cat "$CEP_DIR/prep-focus.out" "$CEP_DIR/prep-focus.err" >&2 || true
@@ -1041,7 +1041,7 @@ cat >"$CEP_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$CEP_SOCK" --token-file "$CEP_TOKEN" --role command \
+"$AGENT_CLI" --socket "$CEP_SOCK" --token-file "$CEP_TOKEN" --role command \
   --session ses_cep_quit <"$CEP_DIR/quit.jsonl" \
   >"$CEP_DIR/quit.out" 2>"$CEP_DIR/quit.err"
 set +e

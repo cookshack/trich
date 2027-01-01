@@ -523,7 +523,7 @@ if grep -Fq "$P244_TOKEN_VALUE" "$P244_DIR"/*.out "$P244_DIR"/*.err \
   exit 1
 fi
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' |
-  node "$AGENT_CLI" --socket "$P244_SOCK" --token-file "$P244_TOKEN" \
+  "$AGENT_CLI" --socket "$P244_SOCK" --token-file "$P244_TOKEN" \
     --role command --session ses_p244_quit \
     >"$P244_DIR/quit.out" 2>"$P244_DIR/quit.err"
 set +e

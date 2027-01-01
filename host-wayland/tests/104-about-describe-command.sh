@@ -820,7 +820,7 @@ fi
 
 kill -0 "$SVC_PID" 2>/dev/null || { echo "test: ADC service died" >&2; exit 1; }
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$ADC_DIR/quit.jsonl"
-node "$AGENT_CLI" --socket "$ADC_SOCK" --token-file "$ADC_TOKEN" --role command \
+"$AGENT_CLI" --socket "$ADC_SOCK" --token-file "$ADC_TOKEN" --role command \
   --session ses_adc_quit <"$ADC_DIR/quit.jsonl" >"$ADC_DIR/quit.out" 2>"$ADC_DIR/quit.err"
 set +e; wait "$SVC_PID"; rc=$?; set -e; SVC_PID=""
 [ "$rc" -eq 0 ] || { echo "test: ADC quit rc=$rc" >&2; exit 1; }

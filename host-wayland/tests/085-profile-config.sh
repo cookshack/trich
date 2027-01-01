@@ -801,7 +801,7 @@ echo "test: PASS options overlay open/sorted/bool+theme toggle/detail/refresh/cl
 
 kill -0 "$SVC_PID" 2>/dev/null || { echo "test: profile config service died" >&2; exit 1; }
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$PC_DIR/quit.jsonl"
-node "$AGENT_CLI" --socket "$PC_SOCK" --token-file "$PC_TOKEN" --role command \
+"$AGENT_CLI" --socket "$PC_SOCK" --token-file "$PC_TOKEN" --role command \
   --session ses_profile_quit <"$PC_DIR/quit.jsonl" \
   >"$PC_DIR/quit.out" 2>"$PC_DIR/quit.err"
 set +e

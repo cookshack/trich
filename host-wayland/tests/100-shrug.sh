@@ -477,7 +477,7 @@ kill -0 "$SVC_PID" 2>/dev/null || {
   exit 1
 }
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$SH_DIR/quit.jsonl"
-node "$AGENT_CLI" --socket "$SH_SOCK" --token-file "$SH_TOKEN" --role command \
+"$AGENT_CLI" --socket "$SH_SOCK" --token-file "$SH_TOKEN" --role command \
   --session ses_shrug_quit <"$SH_DIR/quit.jsonl" \
   >"$SH_DIR/quit.out" 2>"$SH_DIR/quit.err"
 set +e

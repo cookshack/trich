@@ -345,7 +345,7 @@ cat >"$I_DIR/quit.jsonl" <<'QUIT'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 QUIT
-node "$AGENT_CLI" --socket "$I_SOCK" --token-file "$I_TOKEN" --role command \
+"$AGENT_CLI" --socket "$I_SOCK" --token-file "$I_TOKEN" --role command \
   --session ses_i230_quit <"$I_DIR/quit.jsonl" \
   >"$I_DIR/quit.out" 2>"$I_DIR/quit.err" || true
 kill -TERM "$SVC_PID" 2>/dev/null || true

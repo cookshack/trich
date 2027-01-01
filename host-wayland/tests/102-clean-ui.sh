@@ -130,7 +130,7 @@ for cl_step in 04 06 08 11 16 20; do
 done
 check_ppm_ink "$CL_DIR/clean.ppm" 800 400 100
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$CL_DIR/quit.jsonl"
-node "$AGENT_CLI" --socket "$CL_SOCK" --token-file "$CL_TOKEN" --role command \
+"$AGENT_CLI" --socket "$CL_SOCK" --token-file "$CL_TOKEN" --role command \
   --session ses_cleanui_quit <"$CL_DIR/quit.jsonl" \
   >"$CL_DIR/quit.out" 2>"$CL_DIR/quit.err"
 set +e

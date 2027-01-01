@@ -230,7 +230,7 @@ printf 'focus ses_main\n' >&3
 wait_c207_race_step 1
 printf 'key m\n' >&3
 wait_c207_race_step 2
-node "$AGENT_CLI" --socket "$C207_SOCK" --token-file "$C207_TOKEN" --role edit \
+"$AGENT_CLI" --socket "$C207_SOCK" --token-file "$C207_TOKEN" --role edit \
   --source agent --actor code207-race --session ses_code207_race \
   <"$C207_RACE/bump.jsonl" >"$C207_RACE/bump.out" 2>"$C207_RACE/bump.err"
 grep -q '"ok":true' "$C207_RACE/bump.out" || {
@@ -360,7 +360,7 @@ if (!(x1 > x0 && Number(row.h) > 0)) fail('bad assist click geometry')
 fs.writeFileSync(clickFile, `click-at ${cx.toFixed(3)} ${cy.toFixed(3)}\n`)
 console.log('  assist race click target line=' + line + ' cx=' + cx.toFixed(3) + ' cy=' + cy.toFixed(3))
 NODE
-node "$AGENT_CLI" --socket "$C207_SOCK" --token-file "$C207_TOKEN" --role edit \
+"$AGENT_CLI" --socket "$C207_SOCK" --token-file "$C207_TOKEN" --role edit \
   --source agent --actor code207-assist-race --session ses_code207_assist_race \
   <"$C207_AR/bump.jsonl" >"$C207_AR/bump.out" 2>"$C207_AR/bump.err"
 grep -q '"ok":true' "$C207_AR/bump.out" || {

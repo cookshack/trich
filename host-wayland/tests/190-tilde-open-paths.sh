@@ -186,7 +186,7 @@ cat >"$TP_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$TP_SOCK" --token-file "$TP_TOKEN" --role command \
+"$AGENT_CLI" --socket "$TP_SOCK" --token-file "$TP_TOKEN" --role command \
   --session ses_tp_quit <"$TP_DIR/quit.jsonl" \
   >"$TP_DIR/quit.out" 2>"$TP_DIR/quit.err"
 set +e

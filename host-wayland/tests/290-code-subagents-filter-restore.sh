@@ -78,7 +78,7 @@ query_status() {
 {"op":"raw","request":{"op":"code-config","action":"status","session":"ses_a"}}
 {"op":"raw","request":{"op":"code-config","action":"status","session":"ses_b"}}
 STATUS
-  node "$AGENT_CLI" --socket "$C290_SOCK" --token-file "$C290_TOKEN" --role edit \
+  "$AGENT_CLI" --socket "$C290_SOCK" --token-file "$C290_TOKEN" --role edit \
     --source agent --actor cf-status --session ses_cf_status \
     <"$C290_DIR/status.jsonl" >"$C290_DIR/$1.out" 2>"$C290_DIR/$1.err" || {
     echo "test: 290 status query failed ($1)" >&2
@@ -234,7 +234,7 @@ cat >"$C290_DIR/save.jsonl" <<'SAVE'
 {"op":"raw","request":{"op":"restore-save"}}
 {"op":"raw","request":{"op":"quit"}}
 SAVE
-node "$AGENT_CLI" --socket "$C290_SOCK" --token-file "$C290_TOKEN" --role command \
+"$AGENT_CLI" --socket "$C290_SOCK" --token-file "$C290_TOKEN" --role command \
   --session ses_cf_save <"$C290_DIR/save.jsonl" \
   >"$C290_DIR/save.out" 2>"$C290_DIR/save.err" || true
 set +e
@@ -287,7 +287,7 @@ cat >"$C290_DIR/quit.jsonl" <<'QUIT'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 QUIT
-node "$AGENT_CLI" --socket "$C290_SOCK" --token-file "$C290_TOKEN" --role command \
+"$AGENT_CLI" --socket "$C290_SOCK" --token-file "$C290_TOKEN" --role command \
   --session ses_cf_quit <"$C290_DIR/quit.jsonl" \
   >"$C290_DIR/quit.out" 2>"$C290_DIR/quit.err" || true
 kill -TERM "$SVC_PID" 2>/dev/null || true

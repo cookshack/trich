@@ -192,7 +192,7 @@ if grep -Fq "$C206_TOKEN_VALUE" "$C206_DIR"/*.out "$C206_DIR"/*.err \
   exit 1
 fi
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' |
-  node "$AGENT_CLI" --socket "$C206_SOCK" --token-file "$C206_TOKEN" \
+  "$AGENT_CLI" --socket "$C206_SOCK" --token-file "$C206_TOKEN" \
     --role command --session ses_c206_quit \
     >"$C206_DIR/quit.out" 2>"$C206_DIR/quit.err"
 set +e

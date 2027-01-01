@@ -561,7 +561,7 @@ cat >"$M5_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$M5_SOCK" --token-file "$M5_TOKEN" --role command \
+"$AGENT_CLI" --socket "$M5_SOCK" --token-file "$M5_TOKEN" --role command \
   --session ses_m5_quit <"$M5_DIR/quit.jsonl" >"$M5_DIR/quit.out" 2>"$M5_DIR/quit.err"
 set +e
 wait "$SVC_PID"

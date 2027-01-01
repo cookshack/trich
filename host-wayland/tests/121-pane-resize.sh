@@ -601,7 +601,7 @@ cat >"$PR_RESTORE_DIR/setup.jsonl" <<'EOF'
 {"op":"raw","request":{"op":"pane","action":"resize","split":"root","ratio":0.3}}
 {"op":"raw","request":{"op":"restore-save"}}
 EOF
-node "$AGENT_CLI" --socket "$PR_SOCK" --token-file "$PR_TOKEN" --role command \
+"$AGENT_CLI" --socket "$PR_SOCK" --token-file "$PR_TOKEN" --role command \
   --session ses_pr_restore <"$PR_RESTORE_DIR/setup.jsonl" \
   >"$PR_RESTORE_DIR/setup.out" 2>"$PR_RESTORE_DIR/setup.err"
 grep -q '"ok":true' "$PR_RESTORE_DIR/setup.out" || {

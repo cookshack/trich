@@ -129,7 +129,7 @@ if grep -Fq "$TOKEN_VALUE" "$D"/*.out "$D"/*.err "$D"/svc.* 2>/dev/null; then
   exit 1
 fi
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' |
-  node "$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" \
+  "$AGENT_CLI" --socket "$SOCK" --token-file "$TOKEN" \
     --role command --session ses_c288_quit >/dev/null 2>&1 || true
 set +e
 wait "$SVC_PID"

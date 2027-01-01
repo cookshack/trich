@@ -404,7 +404,7 @@ cat >"$FP_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$FP_SOCK" --token-file "$FP_TOKEN" --role command \
+"$AGENT_CLI" --socket "$FP_SOCK" --token-file "$FP_TOKEN" --role command \
   --session ses_fp_quit <"$FP_DIR/quit.jsonl" \
   >"$FP_DIR/quit.out" 2>"$FP_DIR/quit.err"
 set +e
@@ -643,7 +643,7 @@ cat >"$OMP_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$OMP_SOCK" --token-file "$OMP_TOKEN" --role command \
+"$AGENT_CLI" --socket "$OMP_SOCK" --token-file "$OMP_TOKEN" --role command \
   --session ses_omp_quit <"$OMP_DIR/quit.jsonl" \
   >"$OMP_DIR/quit.out" 2>"$OMP_DIR/quit.err"
 set +e

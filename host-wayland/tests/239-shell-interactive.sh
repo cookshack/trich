@@ -92,7 +92,7 @@ query_service() {
   out=$3
   d="$SHELL_DIR/$name"
   printf '%s\n' "$req" >"$d/query.jsonl"
-  node "$AGENT_CLI" --socket "$d/runtime/context.sock" \
+  "$AGENT_CLI" --socket "$d/runtime/context.sock" \
     --token-file "$d/runtime/token" --role command \
     --session "ses_239_$name" <"$d/query.jsonl" >"$out" 2>"$out.err"
 }

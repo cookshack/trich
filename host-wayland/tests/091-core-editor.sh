@@ -597,7 +597,7 @@ NODE
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-  node "$AGENT_CLI" --socket "$EN_SOCK" --token-file "$EN_TOKEN" --role command \
+  "$AGENT_CLI" --socket "$EN_SOCK" --token-file "$EN_TOKEN" --role command \
     --session "ses_editnav_${en_mode}_quit" <"$EN_MODE_DIR/quit.jsonl" \
     >"$EN_MODE_DIR/quit.out" 2>"$EN_MODE_DIR/quit.err"
   set +e

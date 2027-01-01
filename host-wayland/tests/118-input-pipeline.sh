@@ -88,7 +88,7 @@ ip_agent() {
   ip_role=$1
   ip_in=$2
   ip_out=$3
-  node "$AGENT_CLI" --socket "$IP_SVC_SOCK" --token-file "$IP_SVC_TOKEN" \
+  "$AGENT_CLI" --socket "$IP_SVC_SOCK" --token-file "$IP_SVC_TOKEN" \
     --role "$ip_role" --session "ses_ip_$ip_role" <"$ip_in" \
     >"$IP_SVC_DIR/$ip_out" 2>"$IP_SVC_DIR/$ip_out.err"
 }

@@ -428,7 +428,7 @@ NODE
 
 grep -q '^stage ready ' "$CI_DIR/main.err"
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$CI_DIR/quit.jsonl"
-node "$AGENT_CLI" --socket "$CI_SOCK" --token-file "$CI_TOKEN" --role command \
+"$AGENT_CLI" --socket "$CI_SOCK" --token-file "$CI_TOKEN" --role command \
   --session ses_clear_input_quit <"$CI_DIR/quit.jsonl" \
   >"$CI_DIR/quit.out" 2>"$CI_DIR/quit.err"
 set +e

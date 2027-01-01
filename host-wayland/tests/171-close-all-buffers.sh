@@ -376,7 +376,7 @@ cat >"$CB_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$CB_SOCK" --token-file "$CB_TOKEN" --role command \
+"$AGENT_CLI" --socket "$CB_SOCK" --token-file "$CB_TOKEN" --role command \
   --session ses_171_quit <"$CB_DIR/quit.jsonl" >"$CB_DIR/quit.out" 2>"$CB_DIR/quit.err" || true
 wait "$SVC_PID" 2>/dev/null || true
 SVC_PID=""

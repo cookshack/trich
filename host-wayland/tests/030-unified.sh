@@ -255,7 +255,7 @@ cat >"$UNIFIED_DIR/quit.jsonl" <<'EOF'
 {"op":"raw","request":{"op":"lifecycle","action":"status"}}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$USOCK" --token-file "$UTOKEN" --role command \
+"$AGENT_CLI" --socket "$USOCK" --token-file "$UTOKEN" --role command \
   --session ses_unified_quit <"$UNIFIED_DIR/quit.jsonl" >"$UNIFIED_DIR/agent-quit.out" 2>"$UNIFIED_DIR/agent-quit.err"
 set +e
 wait "$SVC_PID"

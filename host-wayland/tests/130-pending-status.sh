@@ -376,7 +376,7 @@ for f in "$PD_DIR"/run.out "$PD_DIR"/run.err "$PD_DIR"/live.out "$PD_DIR"/core.o
   esac
 done
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$PD_DIR/quit.jsonl"
-node "$AGENT_CLI" --socket "$PD_SOCK" --token-file "$PD_TOKEN" --role command \
+"$AGENT_CLI" --socket "$PD_SOCK" --token-file "$PD_TOKEN" --role command \
   --session ses_pending_quit <"$PD_DIR/quit.jsonl" \
   >"$PD_DIR/quit.out" 2>"$PD_DIR/quit.err"
 set +e

@@ -168,7 +168,7 @@ cat >"$M7T2_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$M7T2_SOCK" --token-file "$M7T2_TOKEN" --role command \
+"$AGENT_CLI" --socket "$M7T2_SOCK" --token-file "$M7T2_TOKEN" --role command \
   --session ses_m7t2_quit <"$M7T2_DIR/quit.jsonl" \
   >"$M7T2_DIR/quit.out" 2>"$M7T2_DIR/quit.err"
 set +e
@@ -491,7 +491,7 @@ cat >"$M7T3_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$M7T3_SOCK" --token-file "$M7T3_TOKEN" --role command \
+"$AGENT_CLI" --socket "$M7T3_SOCK" --token-file "$M7T3_TOKEN" --role command \
   --session ses_m7t3_quit <"$M7T3_DIR/quit.jsonl" \
   >"$M7T3_DIR/quit.out" 2>"$M7T3_DIR/quit.err"
 set +e

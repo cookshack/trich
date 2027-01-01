@@ -107,7 +107,7 @@ stop_sp_service() {
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 JSONL
-    node "$AGENT_CLI" --socket "$sock" --token-file "$tokenf" --role command \
+    "$AGENT_CLI" --socket "$sock" --token-file "$tokenf" --role command \
       --session "ses_sp_$name" <"$SP_DIR/quit-$name.jsonl" \
       >"$SP_DIR/quit-$name.out" 2>"$SP_DIR/quit-$name.err" || true
   fi

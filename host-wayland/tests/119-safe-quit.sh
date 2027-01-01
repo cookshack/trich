@@ -71,7 +71,7 @@ qg_stop() {
   name=$QG_NAME
   printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' \
     >"$QG_DIR/quit.jsonl"
-  node "$AGENT_CLI" --socket "$QG_SOCK" --token-file "$QG_TOKEN" \
+  "$AGENT_CLI" --socket "$QG_SOCK" --token-file "$QG_TOKEN" \
     --role command --session "ses_qg_quit_$name" <"$QG_DIR/quit.jsonl" \
     >"$QG_DIR/quit.out" 2>"$QG_DIR/quit.err"
   set +e

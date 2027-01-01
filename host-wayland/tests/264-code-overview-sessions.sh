@@ -134,7 +134,7 @@ printf 'attention-buffer status\n' >&3
 wait_step 3
 printf 'attention-buffer select ses_idle_b\n' >&3
 wait_step 4
-node "$AGENT_CLI" --socket "$O_SOCK" --token-file "$O_TOKEN" --role edit \
+"$AGENT_CLI" --socket "$O_SOCK" --token-file "$O_TOKEN" --role edit \
   --source agent --actor m264-overview --session ses_m264_bump \
   <"$O_DIR/live-bump.jsonl" \
   >"$O_DIR/live-bump.out" 2>"$O_DIR/live-bump.err"

@@ -670,7 +670,7 @@ cat >"$FL_LIF/restore.jsonl" <<'EOF'
 {"op":"raw","request":{"op":"restore-save"}}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$FL_LSOCK" --token-file "$FL_LTOKEN" --role command \
+"$AGENT_CLI" --socket "$FL_LSOCK" --token-file "$FL_LTOKEN" --role command \
   --session ses_host_149_restore <"$FL_LIF/restore.jsonl" \
   >"$FL_LIF/restore.out" 2>"$FL_LIF/restore.err"
 set +e

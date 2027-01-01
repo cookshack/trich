@@ -1378,7 +1378,7 @@ stop_svc
 start_svc direct
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"builtin","surface":"test-buf"}}\n' \
   >"$TB_DIR/direct-open.jsonl"
-node "$AGENT_CLI" --socket "$SVC_SOCK" --token-file "$SVC_TOKEN" \
+"$AGENT_CLI" --socket "$SVC_SOCK" --token-file "$SVC_TOKEN" \
   --role edit --session ses_tb201_direct <"$TB_DIR/direct-open.jsonl" \
   >"$TB_DIR/direct-open.out" 2>"$TB_DIR/direct-open.err"
 grep -q '"ok":true' "$TB_DIR/direct-open.out" || {

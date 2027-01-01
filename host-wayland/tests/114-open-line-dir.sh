@@ -396,7 +396,7 @@ cat >"$OLD_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$OLD_SOCK" --token-file "$OLD_TOKEN" --role command \
+"$AGENT_CLI" --socket "$OLD_SOCK" --token-file "$OLD_TOKEN" --role command \
   --session ses_openline_quit <"$OLD_DIR/quit.jsonl" \
   >"$OLD_DIR/quit.out" 2>"$OLD_DIR/quit.err"
 set +e

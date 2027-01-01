@@ -214,7 +214,7 @@ if grep -Fq "$C220_TOKEN_VALUE" "$C220_DIR"/*.out "$C220_DIR"/*.err \
   exit 1
 fi
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' |
-  node "$AGENT_CLI" --socket "$C220_SOCK" --token-file "$C220_TOKEN" \
+  "$AGENT_CLI" --socket "$C220_SOCK" --token-file "$C220_TOKEN" \
     --role command --session ses_c220_quit \
     >"$C220_DIR/quit.out" 2>"$C220_DIR/quit.err"
 set +e

@@ -1004,7 +1004,7 @@ cat >"$PP_DIR/hidden-quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$PP_SOCK" --token-file "$PP_TOKEN" --role command \
+"$AGENT_CLI" --socket "$PP_SOCK" --token-file "$PP_TOKEN" --role command \
   --session ses_pp_hidden_quit <"$PP_DIR/hidden-quit.jsonl" \
   >"$PP_DIR/hidden-quit.out" 2>"$PP_DIR/hidden-quit.err"
 set +e
@@ -1333,7 +1333,7 @@ cat >"$PP_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$PP_SOCK" --token-file "$PP_TOKEN" --role command \
+"$AGENT_CLI" --socket "$PP_SOCK" --token-file "$PP_TOKEN" --role command \
   --session ses_pp_quit <"$PP_DIR/quit.jsonl" \
   >"$PP_DIR/quit.out" 2>"$PP_DIR/quit.err"
 set +e

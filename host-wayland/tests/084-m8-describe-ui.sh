@@ -372,7 +372,7 @@ check_ppm_ink "$M8T20_STEPS/step-20.ppm" 800 400 100
 check_ppm_ink "$M8T20_DIR/m8t20.ppm" 800 400 100
 kill -0 "$SVC_PID" 2>/dev/null || { echo "M8-T20 service died" >&2; exit 1; }
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$M8T20_DIR/quit.jsonl"
-node "$AGENT_CLI" --socket "$M8T20_SOCK" --token-file "$M8T20_TOKEN" --role command \
+"$AGENT_CLI" --socket "$M8T20_SOCK" --token-file "$M8T20_TOKEN" --role command \
   --session ses_m8t20_quit <"$M8T20_DIR/quit.jsonl" >"$M8T20_DIR/quit.out" 2>"$M8T20_DIR/quit.err"
 set +e; wait "$SVC_PID"; rc=$?; set -e; SVC_PID=""
 [ "$rc" -eq 0 ] || { echo "M8-T20 quit rc=$rc" >&2; exit 1; }
@@ -506,7 +506,7 @@ console.log('  m8t20 sole-buffer/Dir-q-noop assertions PASS')
 NODE
 kill -0 "$SVC_PID" 2>/dev/null || { echo "M8-T20 sole service died" >&2; exit 1; }
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$M8T20S_DIR/quit.jsonl"
-node "$AGENT_CLI" --socket "$M8T20S_SOCK" --token-file "$M8T20S_TOKEN" --role command \
+"$AGENT_CLI" --socket "$M8T20S_SOCK" --token-file "$M8T20S_TOKEN" --role command \
   --session ses_m8t20s_quit <"$M8T20S_DIR/quit.jsonl" \
   >"$M8T20S_DIR/quit.out" 2>"$M8T20S_DIR/quit.err"
 set +e
@@ -887,7 +887,7 @@ cat >"$M8UI_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$M8UI_SOCK" --token-file "$M8UI_TOKEN" --role command \
+"$AGENT_CLI" --socket "$M8UI_SOCK" --token-file "$M8UI_TOKEN" --role command \
   --session ses_m8ui_quit <"$M8UI_DIR/quit.jsonl" \
   >"$M8UI_DIR/quit.out" 2>"$M8UI_DIR/quit.err"
 set +e

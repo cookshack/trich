@@ -15,7 +15,8 @@ SERVE_BIN := $(OUT_DIR)/trich-serve
 CONTEXTS_BIN := $(OUT_DIR)/trich-contexts
 BUILD_BIN := $(OUT_DIR)/trich-build
 OPENCODE_BIN := $(OUT_DIR)/trich-opencode
-BINS := $(BIN) $(NATIVE_BIN) $(PROFILE_BIN) $(PROFILE_CONFIG_BIN) $(INIT_BIN) $(DEV_BIN) $(MOUNTS_BIN) $(SESSION_BIN) $(SERVE_BIN) $(CONTEXTS_BIN) $(BUILD_BIN) $(OPENCODE_BIN)
+AGENT_CLI_BIN := $(OUT_DIR)/trich-agent-cli
+BINS := $(BIN) $(NATIVE_BIN) $(PROFILE_BIN) $(PROFILE_CONFIG_BIN) $(INIT_BIN) $(DEV_BIN) $(MOUNTS_BIN) $(SESSION_BIN) $(SERVE_BIN) $(CONTEXTS_BIN) $(BUILD_BIN) $(OPENCODE_BIN) $(AGENT_CLI_BIN)
 NON_TEST_SRC := $(shell find . -type f -name '*.go' ! -name '*_test.go' | LC_ALL=C sort)
 # Version key for the warm standby pool: hash of the build inputs (toolchain,
 # go.mod, all non-test Go sources recursively). Matches the wrapper's key

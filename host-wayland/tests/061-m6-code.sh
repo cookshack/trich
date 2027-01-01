@@ -53,7 +53,7 @@ cat >"$M6N_DIR/save.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"restore-save"}}
 EOF
-node "$AGENT_CLI" --socket "$M6N_SOCK" --token-file "$M6N_TOKEN" --role command \
+"$AGENT_CLI" --socket "$M6N_SOCK" --token-file "$M6N_TOKEN" --role command \
   --session ses_m6n_save <"$M6N_DIR/save.jsonl" \
   >"$M6N_DIR/save.out" 2>"$M6N_DIR/save.err"
 [ -s "$M6N_RESTORE" ] || {
@@ -343,7 +343,7 @@ cat >"$M6N_DIR/quit.jsonl" <<'EOF'
 {"op":"raw","request":{"op":"lifecycle","action":"status"}}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$M6N_SOCK" --token-file "$M6N_TOKEN" --role command \
+"$AGENT_CLI" --socket "$M6N_SOCK" --token-file "$M6N_TOKEN" --role command \
   --session ses_m6n_quit <"$M6N_DIR/quit.jsonl" \
   >"$M6N_DIR/quit.out" 2>"$M6N_DIR/quit.err"
 set +e
@@ -717,7 +717,7 @@ cat >"$M6Q_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$M6Q_SOCK" --token-file "$M6Q_TOKEN" --role command \
+"$AGENT_CLI" --socket "$M6Q_SOCK" --token-file "$M6Q_TOKEN" --role command \
   --session ses_m6q_quit <"$M6Q_DIR/quit.jsonl" \
   >"$M6Q_DIR/quit.out" 2>"$M6Q_DIR/quit.err"
 set +e
@@ -1150,7 +1150,7 @@ EOF
 run_m6r_live_cancel() {
   form=$1
   name=$2
-  node "$AGENT_CLI" --socket "$M6R_SOCK" --token-file "$M6R_TOKEN" --role edit \
+  "$AGENT_CLI" --socket "$M6R_SOCK" --token-file "$M6R_TOKEN" --role edit \
     --source agent --actor m6r-live --session "ses_m6r_$name" \
     <"$M6R_DIR/$name.jsonl" \
     >"$M6R_DIR/$name.out" 2>"$M6R_DIR/$name.err"
@@ -1311,7 +1311,7 @@ cat >"$M6R_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$M6R_SOCK" --token-file "$M6R_TOKEN" --role command \
+"$AGENT_CLI" --socket "$M6R_SOCK" --token-file "$M6R_TOKEN" --role command \
   --session ses_m6r_quit <"$M6R_DIR/quit.jsonl" \
   >"$M6R_DIR/quit.out" 2>"$M6R_DIR/quit.err"
 set +e

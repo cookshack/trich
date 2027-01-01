@@ -212,7 +212,7 @@ cat >"$CQ_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$CQ_SOCK" --token-file "$CQ_TOKEN" --role command \
+"$AGENT_CLI" --socket "$CQ_SOCK" --token-file "$CQ_TOKEN" --role command \
   --session ses_cq_quit <"$CQ_DIR/quit.jsonl" \
   >"$CQ_DIR/quit.out" 2>"$CQ_DIR/quit.err"
 set +e
@@ -356,7 +356,7 @@ cat >"$CQ2_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$CQ2_SOCK" --token-file "$CQ2_TOKEN" --role command \
+"$AGENT_CLI" --socket "$CQ2_SOCK" --token-file "$CQ2_TOKEN" --role command \
   --session ses_cq2_quit <"$CQ2_DIR/quit.jsonl" \
   >"$CQ2_DIR/quit.out" 2>"$CQ2_DIR/quit.err"
 set +e

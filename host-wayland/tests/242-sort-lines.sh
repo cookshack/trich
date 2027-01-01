@@ -245,7 +245,7 @@ cat >"$SL_DIR/quit.jsonl" <<'JSON'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 JSON
-node "$AGENT_CLI" --socket "$SL_SOCK" --token-file "$SL_TOKEN" --role command \
+"$AGENT_CLI" --socket "$SL_SOCK" --token-file "$SL_TOKEN" --role command \
   --session ses_sl_quit <"$SL_DIR/quit.jsonl" \
   >"$SL_DIR/quit.out" 2>"$SL_DIR/quit.err"
 set +e

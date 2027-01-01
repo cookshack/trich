@@ -330,7 +330,7 @@ console.log('  navkeys n/p parity assertions PASS')
 NODE
 
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$NAV_DIR/quit.jsonl"
-node "$AGENT_CLI" --socket "$NAV_SOCK" --token-file "$NAV_TOKEN" --role command \
+"$AGENT_CLI" --socket "$NAV_SOCK" --token-file "$NAV_TOKEN" --role command \
   --session ses_navkeys_quit <"$NAV_DIR/quit.jsonl" \
   >"$NAV_DIR/quit.out" 2>"$NAV_DIR/quit.err"
 set +e

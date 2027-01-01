@@ -369,7 +369,7 @@ check_ppm_ink "$PB_DIR/theme.ppm" 900 420 100
 # Restored/focused host-rendered Samples builtin record (direct service op).
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"builtin","surface":"samples"}}\n' \
   >"$PB_DIR/samples-open.jsonl"
-node "$AGENT_CLI" --socket "$PB_SOCK" --token-file "$PB_TOKEN" --role edit \
+"$AGENT_CLI" --socket "$PB_SOCK" --token-file "$PB_TOKEN" --role edit \
   --session ses_samples_builtin <"$PB_DIR/samples-open.jsonl" \
   >"$PB_DIR/samples-open.out" 2>"$PB_DIR/samples-open.err"
 cat >"$PB_DIR/samples-host.txt" <<'SCRIPT'
@@ -439,7 +439,7 @@ fi
 # Teardown main service cleanly via agent-cli.
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' \
   >"$PB_DIR/quit.jsonl"
-node "$AGENT_CLI" --socket "$PB_SOCK" --token-file "$PB_TOKEN" --role command \
+"$AGENT_CLI" --socket "$PB_SOCK" --token-file "$PB_TOKEN" --role command \
   --session ses_persist_quit <"$PB_DIR/quit.jsonl" \
   >"$PB_DIR/quit.out" 2>"$PB_DIR/quit.err"
 set +e; wait "$SVC_PID"; rc=$?; set -e; SVC_PID=""

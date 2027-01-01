@@ -646,7 +646,7 @@ NODE
 {"op":"raw","request":{"op":"open-dir","path":"."}}
 {"op":"raw","request":{"op":"view-scroll","y":10}}
 EOF
-  node "$AGENT_CLI" --socket "$DP_SOCK" --token-file "$DP_TOKEN" --role command \
+  "$AGENT_CLI" --socket "$DP_SOCK" --token-file "$DP_TOKEN" --role command \
     --session ses_dp_ro_prep <"$DIR/ro-prep.jsonl" \
     >"$DIR/ro-prep.out" 2>"$DIR/ro-prep.err"
   grep -q '"ok":true' "$DIR/ro-prep.out" || {

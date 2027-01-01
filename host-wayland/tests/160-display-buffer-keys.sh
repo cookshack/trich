@@ -177,7 +177,7 @@ mkdir -p "$D_STEPS/main"
 # Seed the persistent builtin Samples record through the documented service op.
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"builtin","surface":"samples"}}\n' \
   >"$D_DIR/samples-open.jsonl"
-node "$AGENT_CLI" --socket "$D_SOCK" --token-file "$D_TOKEN" --role edit \
+"$AGENT_CLI" --socket "$D_SOCK" --token-file "$D_TOKEN" --role edit \
   --session ses_display_samples <"$D_DIR/samples-open.jsonl" \
   >"$D_DIR/samples-open.out" 2>"$D_DIR/samples-open.err"
 

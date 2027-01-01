@@ -98,7 +98,7 @@ query_cn() {
   d="$CN_DIR/$1"
   mkdir -p "$d"
   printf '%s\n' '{"id":"v","op":"view"}' >"$d/q.jsonl"
-  node "$AGENT_CLI" --socket "$CN_SOCK" --token-file "$CN_TOKEN" \
+  "$AGENT_CLI" --socket "$CN_SOCK" --token-file "$CN_TOKEN" \
     --role command --session ses_cn_query <"$d/q.jsonl" \
     >"$d/q.out" 2>"$d/q.err"
 }
@@ -201,7 +201,7 @@ cat >"$CN_DIR/save.jsonl" <<'JSON'
 {"op":"raw","request":{"op":"restore-save"}}
 {"op":"raw","request":{"op":"quit"}}
 JSON
-node "$AGENT_CLI" --socket "$CN_SOCK" --token-file "$CN_TOKEN" \
+"$AGENT_CLI" --socket "$CN_SOCK" --token-file "$CN_TOKEN" \
   --role command --session ses_cn_save <"$CN_DIR/save.jsonl" \
   >"$CN_DIR/save.out" 2>"$CN_DIR/save.err"
 set +e

@@ -22,7 +22,7 @@ export TRICH_TEST_REAL_HOST="$REAL_HOST"
 export TRICH_TEST_REAL_SERVICE="$ROOT/logic-go/trich-service"
 BIN="$SCRIPT_DIR/tests/host-shim.sh"
 GO_WRAPPER="$SCRIPT_DIR/tests/go-shim.sh"
-AGENT_CLI="$SCRIPT_DIR/tests/agent-shim.mjs"
+AGENT_CLI="$SCRIPT_DIR/tests/agent-shim.sh"
 OPEN_SCN="$ROOT/scenarios/open-edit-save.scn"
 
 if [ ! -x "$REAL_HOST" ]; then

@@ -300,7 +300,7 @@ HLIVE_PID=$HPID
 exec 3<>"$M6T20_DIR/live.fifo"
 printf 'session select ses_main\n' >&3
 wait_m6t20_live_step 1
-node "$AGENT_CLI" --socket "$M6T20_SOCK" --token-file "$M6T20_TOKEN" --role edit \
+"$AGENT_CLI" --socket "$M6T20_SOCK" --token-file "$M6T20_TOKEN" --role edit \
   --source agent --actor m6t20-live --session ses_m6t20_live \
   <"$M6T20_DIR/live-focus.jsonl" \
   >"$M6T20_DIR/live-focus.out" 2>"$M6T20_DIR/live-focus.err"
@@ -489,7 +489,7 @@ cat >"$M6T20E_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$M6T20E_SOCK" --token-file "$M6T20E_TOKEN" --role command \
+"$AGENT_CLI" --socket "$M6T20E_SOCK" --token-file "$M6T20E_TOKEN" --role command \
   --session ses_m6t20e_quit <"$M6T20E_DIR/quit.jsonl" \
   >"$M6T20E_DIR/quit.out" 2>"$M6T20E_DIR/quit.err"
 set +e
@@ -922,7 +922,7 @@ printf 'attention-buffer open\n' >&3
 wait_m6t21_live_step 1
 printf 'attention-buffer select perm_2\n' >&3
 wait_m6t21_live_step 2
-node "$AGENT_CLI" --socket "$M6T21_SOCK" --token-file "$M6T21_TOKEN" --role edit \
+"$AGENT_CLI" --socket "$M6T21_SOCK" --token-file "$M6T21_TOKEN" --role edit \
   --source agent --actor m6t21-live --session ses_m6t21_live \
   <"$M6T21_DIR/live-bump.jsonl" \
   >"$M6T21_DIR/live-bump.out" 2>"$M6T21_DIR/live-bump.err"
@@ -1047,7 +1047,7 @@ cat >"$M6T21_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$M6T21_SOCK" --token-file "$M6T21_TOKEN" --role command \
+"$AGENT_CLI" --socket "$M6T21_SOCK" --token-file "$M6T21_TOKEN" --role command \
   --session ses_m6t21_quit <"$M6T21_DIR/quit.jsonl" \
   >"$M6T21_DIR/quit.out" 2>"$M6T21_DIR/quit.err"
 set +e
@@ -1209,7 +1209,7 @@ cat >"$M6T21E_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$M6T21E_SOCK" --token-file "$M6T21E_TOKEN" --role command \
+"$AGENT_CLI" --socket "$M6T21E_SOCK" --token-file "$M6T21E_TOKEN" --role command \
   --session ses_m6t21e_quit <"$M6T21E_DIR/quit.jsonl" \
   >"$M6T21E_DIR/quit.out" 2>"$M6T21E_DIR/quit.err"
 set +e

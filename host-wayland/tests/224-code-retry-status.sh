@@ -89,7 +89,7 @@ cat >"$C224_DIR/range.jsonl" <<'RANGE'
 {"op":"raw","request":{"op":"view-range","session":"ses_a","start_line":0,"count":100}}
 {"op":"raw","request":{"op":"view-range","session":"ses_b","start_line":0,"count":100}}
 RANGE
-node "$AGENT_CLI" --socket "$C224_SOCK" --token-file "$C224_TOKEN" --role edit \
+"$AGENT_CLI" --socket "$C224_SOCK" --token-file "$C224_TOKEN" --role edit \
   --session ses_ct_range <"$C224_DIR/range.jsonl" >"$C224_DIR/range.out" 2>"$C224_DIR/range.err" || {
   echo "test: 224 view-range query failed" >&2
   cat "$C224_DIR/range.out" "$C224_DIR/range.err" >&2 || true
@@ -131,7 +131,7 @@ cat >"$C224_DIR/quit.jsonl" <<'QUIT'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 QUIT
-node "$AGENT_CLI" --socket "$C224_SOCK" --token-file "$C224_TOKEN" --role command \
+"$AGENT_CLI" --socket "$C224_SOCK" --token-file "$C224_TOKEN" --role command \
   --session ses_ct_quit <"$C224_DIR/quit.jsonl" \
   >"$C224_DIR/quit.out" 2>"$C224_DIR/quit.err" || true
 kill -TERM "$SVC_PID" 2>/dev/null || true

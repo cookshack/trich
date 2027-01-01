@@ -258,7 +258,7 @@ run_fb_host_at "$FBC_SOCK" "$FBC_TOKEN" code-reattach edit \
   --exit-after-ready --ppm "$FBC_DIR/code-reattach.ppm"
 check_ppm_ink "$FBC_DIR/code-reattach.ppm" 800 400 100
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$FBC_DIR/quit.jsonl"
-node "$AGENT_CLI" --socket "$FBC_SOCK" --token-file "$FBC_TOKEN" --role command \
+"$AGENT_CLI" --socket "$FBC_SOCK" --token-file "$FBC_TOKEN" --role command \
   --session ses_fb_code_quit <"$FBC_DIR/quit.jsonl" \
   >"$FBC_DIR/quit.out" 2>"$FBC_DIR/quit.err"
 set +e
@@ -357,7 +357,7 @@ dir reveal many/f110.txt
 EOF
 for fb_mode in legacy windowed; do
   if [ "$fb_mode" = windowed ]; then fb_mode_arg=--windowed-view; else fb_mode_arg=; fi
-  node "$AGENT_CLI" --socket "$FB_SOCK" --token-file "$FB_TOKEN" --role command \
+  "$AGENT_CLI" --socket "$FB_SOCK" --token-file "$FB_TOKEN" --role command \
     --session "ses_fb_follow_$fb_mode" <"$FB_DIR/prep-dir-follow.jsonl" \
     >"$FB_DIR/prep-follow-$fb_mode.out" 2>"$FB_DIR/prep-follow-$fb_mode.err"
   grep -q '"ok":true' "$FB_DIR/prep-follow-$fb_mode.out" || {
@@ -532,7 +532,7 @@ kill -0 "$FBT_PID" 2>/dev/null || {
   exit 1
 }
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$FBT_DIR/quit-legacy.jsonl"
-node "$AGENT_CLI" --socket "$FBT_SOCK" --token-file "$FBT_TOKEN" --role command \
+"$AGENT_CLI" --socket "$FBT_SOCK" --token-file "$FBT_TOKEN" --role command \
   --session ses_fb_tabs_quit_legacy <"$FBT_DIR/quit-legacy.jsonl" \
   >"$FBT_DIR/quit-legacy.out" 2>"$FBT_DIR/quit-legacy.err"
 set +e
@@ -697,7 +697,7 @@ kill -0 "$FBT2_PID" 2>/dev/null || {
   exit 1
 }
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$FBT_DIR/quit.jsonl"
-node "$AGENT_CLI" --socket "$FBT2_SOCK" --token-file "$FBT2_TOKEN" --role command \
+"$AGENT_CLI" --socket "$FBT2_SOCK" --token-file "$FBT2_TOKEN" --role command \
   --session ses_fb_tabs_quit <"$FBT_DIR/quit.jsonl" \
   >"$FBT_DIR/quit.out" 2>"$FBT_DIR/quit.err"
 set +e
@@ -729,7 +729,7 @@ kill -0 "$FB_PID" 2>/dev/null || {
   exit 1
 }
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$FB_DIR/quit.jsonl"
-node "$AGENT_CLI" --socket "$FB_SOCK" --token-file "$FB_TOKEN" --role command \
+"$AGENT_CLI" --socket "$FB_SOCK" --token-file "$FB_TOKEN" --role command \
   --session ses_fb_quit <"$FB_DIR/quit.jsonl" \
   >"$FB_DIR/quit.out" 2>"$FB_DIR/quit.err"
 set +e
@@ -1239,7 +1239,7 @@ kill -0 "$CS_PID" 2>/dev/null || {
   exit 1
 }
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$CB_DIR/scratch-quit.jsonl"
-node "$AGENT_CLI" --socket "$CS_SOCK" --token-file "$CS_TOKEN" --role command \
+"$AGENT_CLI" --socket "$CS_SOCK" --token-file "$CS_TOKEN" --role command \
   --session ses_closebuf_scratch_quit <"$CB_DIR/scratch-quit.jsonl" \
   >"$CB_DIR/scratch-quit.out" 2>"$CB_DIR/scratch-quit.err"
 set +e
@@ -1261,7 +1261,7 @@ kill -0 "$CB_PID" 2>/dev/null || {
   exit 1
 }
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$CB_DIR/quit.jsonl"
-node "$AGENT_CLI" --socket "$CB_SOCK" --token-file "$CB_TOKEN" --role command \
+"$AGENT_CLI" --socket "$CB_SOCK" --token-file "$CB_TOKEN" --role command \
   --session ses_closebuf_quit <"$CB_DIR/quit.jsonl" \
   >"$CB_DIR/quit.out" 2>"$CB_DIR/quit.err"
 set +e

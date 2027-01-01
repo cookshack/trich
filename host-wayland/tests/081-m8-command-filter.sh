@@ -367,7 +367,7 @@ cat >"$M8T18_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$M8T18_SOCK" --token-file "$M8T18_TOKEN" --role command \
+"$AGENT_CLI" --socket "$M8T18_SOCK" --token-file "$M8T18_TOKEN" --role command \
   --session ses_m8t18_quit <"$M8T18_DIR/quit.jsonl" \
   >"$M8T18_DIR/quit.out" 2>"$M8T18_DIR/quit.err"
 set +e
@@ -522,7 +522,7 @@ cat >"$M8T18G_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$M8T18G_SOCK" --token-file "$M8T18G_TOKEN" --role command \
+"$AGENT_CLI" --socket "$M8T18G_SOCK" --token-file "$M8T18G_TOKEN" --role command \
   --session ses_m8t18g_quit <"$M8T18G_DIR/quit.jsonl" \
   >"$M8T18G_DIR/quit.out" 2>"$M8T18G_DIR/quit.err"
 set +e

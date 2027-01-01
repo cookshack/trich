@@ -393,7 +393,7 @@ cat >"$WS_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$WS_SOCK" --token-file "$WS_TOKEN" --role command \
+"$AGENT_CLI" --socket "$WS_SOCK" --token-file "$WS_TOKEN" --role command \
   --session ses_ws_quit <"$WS_DIR/quit.jsonl" \
   >"$WS_DIR/quit.out" 2>"$WS_DIR/quit.err"
 set +e
@@ -618,7 +618,7 @@ cat >"$WSS_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$WSS_SOCK" --token-file "$WSS_TOKEN" --role command \
+"$AGENT_CLI" --socket "$WSS_SOCK" --token-file "$WSS_TOKEN" --role command \
   --session ses_ws_slow_quit <"$WSS_DIR/quit.jsonl" \
   >"$WSS_DIR/quit.out" 2>"$WSS_DIR/quit.err"
 set +e

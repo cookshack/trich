@@ -342,7 +342,7 @@ cat >"$DR_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$DR_SOCK" --token-file "$DR_TOKEN" --role command \
+"$AGENT_CLI" --socket "$DR_SOCK" --token-file "$DR_TOKEN" --role command \
   --session ses_dr_quit <"$DR_DIR/quit.jsonl" \
   >"$DR_DIR/quit.out" 2>"$DR_DIR/quit.err"
 set +e

@@ -244,7 +244,7 @@ cat >"$EHK_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$EHK_SOCK" --token-file "$EHK_TOKEN" --role command \
+"$AGENT_CLI" --socket "$EHK_SOCK" --token-file "$EHK_TOKEN" --role command \
   --session ses_ehk_quit <"$EHK_DIR/quit.jsonl" \
   >"$EHK_DIR/quit.out" 2>"$EHK_DIR/quit.err"
 set +e

@@ -149,7 +149,7 @@ cat >"$EP_DIR/quit.jsonl" <<'JSON'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 JSON
-node "$AGENT_CLI" --socket "$EP_SOCK" --token-file "$EP_TOKEN" --role command \
+"$AGENT_CLI" --socket "$EP_SOCK" --token-file "$EP_TOKEN" --role command \
   --session ses_ep_quit <"$EP_DIR/quit.jsonl" \
   >"$EP_DIR/quit.out" 2>"$EP_DIR/quit.err"
 set +e

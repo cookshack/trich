@@ -315,7 +315,7 @@ cat >"$MODIND_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$MODIND_SOCK" --token-file "$MODIND_TOKEN" --role command \
+"$AGENT_CLI" --socket "$MODIND_SOCK" --token-file "$MODIND_TOKEN" --role command \
   --session ses_modind_quit <"$MODIND_DIR/quit.jsonl" \
   >"$MODIND_DIR/quit.out" 2>"$MODIND_DIR/quit.err"
 set +e
@@ -528,7 +528,7 @@ cat >"$CG_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$CG_SOCK" --token-file "$CG_TOKEN" --role command \
+"$AGENT_CLI" --socket "$CG_SOCK" --token-file "$CG_TOKEN" --role command \
   --session ses_cg_quit <"$CG_DIR/quit.jsonl" \
   >"$CG_DIR/quit.out" 2>"$CG_DIR/quit.err"
 set +e

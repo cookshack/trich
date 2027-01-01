@@ -299,7 +299,7 @@ cat >"$GT_DIR/main-quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$GT_SOCK" --token-file "$GT_TOKEN" --role command \
+"$AGENT_CLI" --socket "$GT_SOCK" --token-file "$GT_TOKEN" --role command \
   --session ses_gt_main_quit <"$GT_DIR/main-quit.jsonl" \
   >"$GT_DIR/main-quit.out" 2>"$GT_DIR/main-quit.err"
 set +e
@@ -333,7 +333,7 @@ while [ ! -S "$GT_SOCK" ] && [ "$i" -lt 400 ]; do
 done
 [ -S "$GT_SOCK" ] || { cat "$GT_DIR/svc-build.err" >&2; exit 1; }
 set +e
-node "$AGENT_CLI" --socket "$GT_SOCK" --token-file "$GT_TOKEN" --role command \
+"$AGENT_CLI" --socket "$GT_SOCK" --token-file "$GT_TOKEN" --role command \
   --session ses_gt_build <"$GT_DIR/build.jsonl" \
   >"$GT_DIR/build.out" 2>"$GT_DIR/build.err"
 arc=$?

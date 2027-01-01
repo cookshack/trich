@@ -145,7 +145,7 @@ cat >"$LA_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$LA_SOCK" --token-file "$LA_TOKEN" --role command \
+"$AGENT_CLI" --socket "$LA_SOCK" --token-file "$LA_TOKEN" --role command \
   --session ses_la_quit <"$LA_DIR/quit.jsonl" \
   >"$LA_DIR/quit.out" 2>"$LA_DIR/quit.err"
 set +e

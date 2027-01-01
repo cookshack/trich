@@ -8,7 +8,7 @@ set -eu
 #    edits visible live and after reattach, window close/detach survival,
 #    token/role denial, conflict no-op, explicit lifecycle quit cleanup.
 GO_WRAPPER="$SCRIPT_DIR/tests/go-shim.sh"
-AGENT_CLI="$SCRIPT_DIR/tests/agent-shim.mjs"
+AGENT_CLI="$SCRIPT_DIR/tests/agent-shim.sh"
 CLIENT_DIR="$TMP/client"
 CRUNTIME="$CLIENT_DIR/runtime"
 CWORK="$CLIENT_DIR/work"
@@ -52,7 +52,7 @@ run_agent_ok() {
   role=$1
   script=$2
   out=$3
-  node "$AGENT_CLI" --socket "$CSOCK" --token-file "$CTOKEN" --role "$role" \
+  "$AGENT_CLI" --socket "$CSOCK" --token-file "$CTOKEN" --role "$role" \
     --session "ses_host_$role" <"$script" >"$out" 2>"$out.err"
 }
 

@@ -134,7 +134,7 @@ if grep -Fq "$A245_TOKEN_VALUE" "$A245_DIR"/*.out "$A245_DIR"/*.err \
   exit 1
 fi
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' |
-  node "$AGENT_CLI" --socket "$A245_SOCK" --token-file "$A245_TOKEN" \
+  "$AGENT_CLI" --socket "$A245_SOCK" --token-file "$A245_TOKEN" \
     --role command --session ses_a245_quit \
     >"$A245_DIR/quit.out" 2>"$A245_DIR/quit.err"
 set +e

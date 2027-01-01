@@ -276,7 +276,7 @@ shell-wait 5000
 SCRIPT
 run_150_host visible "$PR_DIR/visible.txt" "$RUNTIME" wayland-test \
   --width 800 --height 400
-printf '{"op":"view"}\n' | node "$AGENT_CLI" --socket "$CUR_SOCK" \
+printf '{"op":"view"}\n' | "$AGENT_CLI" --socket "$CUR_SOCK" \
   --token-file "$CUR_TOKEN" --role command \
   >"$PR_DIR/visible.view.json" 2>"$PR_DIR/visible.view.err"
 PR_DIR="$PR_DIR" node - <<'NODE'

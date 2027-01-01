@@ -284,7 +284,7 @@ cat >"$GP_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$GP_SOCK" --token-file "$GP_TOKEN" --role command \
+"$AGENT_CLI" --socket "$GP_SOCK" --token-file "$GP_TOKEN" --role command \
   --session ses_goto_picker_quit <"$GP_DIR/quit.jsonl" \
   >"$GP_DIR/quit.out" 2>"$GP_DIR/quit.err"
 WAIT_RC=0

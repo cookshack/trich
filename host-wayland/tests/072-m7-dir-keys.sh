@@ -426,7 +426,7 @@ cat >"$M7T5_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$M7T5_SOCK" --token-file "$M7T5_TOKEN" --role command \
+"$AGENT_CLI" --socket "$M7T5_SOCK" --token-file "$M7T5_TOKEN" --role command \
   --session ses_m7t5_quit <"$M7T5_DIR/quit.jsonl" \
   >"$M7T5_DIR/quit.out" 2>"$M7T5_DIR/quit.err"
 set +e

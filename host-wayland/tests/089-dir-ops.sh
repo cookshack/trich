@@ -583,7 +583,7 @@ cat >"$HDO_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"quit"}}
 EOF
-node "$AGENT_CLI" --socket "$HDO_SOCK" --token-file "$HDO_TOKEN" --role command \
+"$AGENT_CLI" --socket "$HDO_SOCK" --token-file "$HDO_TOKEN" --role command \
   --session ses_hdo_quit <"$HDO_DIR/quit.jsonl" \
   >"$HDO_DIR/quit.out" 2>"$HDO_DIR/quit.err"
 set +e
