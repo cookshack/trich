@@ -177,8 +177,17 @@ func TestSessionCatalogWriterRefusesUnsafeModeAndRecovers(t *testing.T) {
 	svc := newCatalogTestService(t)
 	path := svc.sessionCatalogPath()
 	svc.catalogPut(catalogTestEntry("ses_a", "A"))
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Chmod(path, 0o644); err != nil {
 		t.Fatal(err)
+	}
+	// The strict loader also refuses unsafe modes; verify the failed save left
+	// the file bytes untouched.
+	if _, ok := sessionCatalogSQLiteLoad(path); ok {
+		t.Fatal("unsafe-mode catalog loaded")
 	}
 	svc.catalogPut(catalogTestEntry("ses_b", "B"))
 	if len(svc.sessionCatalogDirty) == 0 || !svc.sessionCatalogDirty["ses_b"] {
@@ -187,11 +196,11 @@ func TestSessionCatalogWriterRefusesUnsafeModeAndRecovers(t *testing.T) {
 	if w := svc.sessionCatalogWriter; w != nil && w.db != nil {
 		t.Fatalf("unsafe-mode save left writer open: %+v", w)
 	}
-	if entries := loadCatalogTestEntries(t, path); len(entries) != 1 || entries["ses_a"] == nil {
-		t.Fatalf("unsafe-mode save modified catalog: %#v", entries)
-	}
 	if fi, err := os.Lstat(path); err != nil || fi.Mode().Perm() != 0o644 {
 		t.Fatalf("catalog mode changed unexpectedly: fi=%v err=%v", fi, err)
+	}
+	if after, err := os.ReadFile(path); err != nil || string(after) != string(before) {
+		t.Fatalf("unsafe-mode save modified catalog bytes: err=%v", err)
 	}
 	if err := os.Chmod(path, 0o600); err != nil {
 		t.Fatal(err)

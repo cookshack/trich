@@ -5,11 +5,13 @@ import (
 	"syscall"
 )
 
-// The session-store scan cache is bounded per context service and only keeps
-// sanitized session metadata already loaded into the same process. Entries
-// are invalidated whenever the SQLite database or its -wal sidecar changes
-// identity/state, and any path no longer among the active store candidates is
-// dropped on the next refresh.
+// The session-store scan cache is bounded per context service and keeps only
+// sanitized session metadata. It is persisted in the Code Sessions catalog
+// SQLite database (bounded rows/bytes, strict owned 0600 file checks) so a
+// restarted context can reuse unchanged stores, and entries are invalidated
+// whenever the SQLite database or its -wal sidecar changes identity/state. Any
+// path no longer among the active store candidates is dropped on the next
+// refresh and its persisted row is removed.
 
 const maxSessionStoreScanCacheEntries = 256
 
@@ -17,23 +19,24 @@ const maxSessionStoreScanCacheEntries = 256
 // It lives here (without a cgo build tag) so the context service's scan-cache
 // field type is available in both cgo and nocgo builds.
 type storeSessionInfo struct {
-	SessionID    string
-	ParentID     string
-	Title        string
-	Agent        string
-	Model        string
-	Provider     string
-	Variant      string
-	Directory    string
-	FirstMessage string
-	LastMessage  string
-	CreatedAt    int64
-	UpdatedAt    int64
+	SessionID    string `json:"session_id"`
+	ParentID     string `json:"parent_id,omitempty"`
+	Title        string `json:"title,omitempty"`
+	Agent        string `json:"agent,omitempty"`
+	Model        string `json:"model,omitempty"`
+	Provider     string `json:"provider,omitempty"`
+	Variant      string `json:"variant,omitempty"`
+	Directory    string `json:"directory,omitempty"`
+	FirstMessage string `json:"first_message,omitempty"`
+	LastMessage  string `json:"last_message,omitempty"`
+	CreatedAt    int64  `json:"created_at,omitempty"`
+	UpdatedAt    int64  `json:"updated_at,omitempty"`
 }
 
 type storeFileScanState struct {
 	Path    string
 	Exists  bool
+	Regular bool
 	Dev     uint64
 	Ino     uint64
 	Size    int64
@@ -57,6 +60,7 @@ func storeFileScanStateFor(path string) storeFileScanState {
 		return state
 	}
 	state.Exists = true
+	state.Regular = fi.Mode()&os.ModeSymlink == 0 && fi.Mode().IsRegular()
 	state.Size = fi.Size()
 	state.MtimeNs = fi.ModTime().UnixNano()
 	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
@@ -71,4 +75,55 @@ func openCodeStoreScanStateFor(path string) openCodeStoreScanState {
 		DB:  storeFileScanStateFor(path),
 		WAL: storeFileScanStateFor(path + "-wal"),
 	}
+}
+
+// sanitizeStoreSessionInfo mirrors readOpenCodeStoreSessions' bounded,
+// control-character-free metadata sanitization so persisted scan rows never
+// carry raw store text beyond the same bounded previews.
+func sanitizeStoreSessionInfo(info storeSessionInfo) storeSessionInfo {
+	info.SessionID = SanitizeCatalogText(info.SessionID, 256)
+	info.ParentID = SanitizeCatalogText(info.ParentID, 256)
+	info.Title = SanitizeCatalogText(info.Title, 240)
+	info.Agent = SanitizeCatalogText(info.Agent, MaxOpenCodeCatalogID)
+	info.Model = SanitizeCatalogText(info.Model, MaxOpenCodeCatalogID)
+	info.Provider = SanitizeCatalogText(info.Provider, MaxOpenCodeCatalogID)
+	info.Variant = SanitizeCatalogText(info.Variant, MaxOpenCodeCatalogID)
+	info.Directory = SanitizeCatalogText(info.Directory, 4096)
+	info.FirstMessage = SanitizeCatalogText(info.FirstMessage, 240)
+	info.LastMessage = SanitizeCatalogText(info.LastMessage, 240)
+	return info
+}
+
+// sanitizeStoreSessionInfos bounds and dedupes persisted per-store scan rows.
+// Empty session ids are dropped; at most MaxCodeSessionList rows are kept.
+func sanitizeStoreSessionInfos(infos []storeSessionInfo) []storeSessionInfo {
+	out := make([]storeSessionInfo, 0, len(infos))
+	if len(infos) == 0 {
+		return out
+	}
+	seen := make(map[string]bool, len(infos))
+	for _, info := range infos {
+		clean := sanitizeStoreSessionInfo(info)
+		if clean.SessionID == "" || seen[clean.SessionID] {
+			continue
+		}
+		seen[clean.SessionID] = true
+		out = append(out, clean)
+		if len(out) >= MaxCodeSessionList {
+			break
+		}
+	}
+	return out
+}
+
+func storeSessionInfosEqual(a, b []storeSessionInfo) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }

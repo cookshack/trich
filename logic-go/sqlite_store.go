@@ -875,7 +875,8 @@ type storeCandidate struct {
 }
 
 // pruneStoreScanCache drops entries for stores that are no longer among the
-// active candidates (deleted, hidden, or outside this context).
+// active candidates (deleted, hidden, or outside this context) and marks the
+// dropped persisted rows dirty so the next catalog save removes them.
 func (s *contextService) pruneStoreScanCache(candidates []storeCandidate) {
 	if s == nil || len(s.sessionStoreScanCache) == 0 {
 		return
@@ -887,35 +888,48 @@ func (s *contextService) pruneStoreScanCache(candidates []storeCandidate) {
 	for path := range s.sessionStoreScanCache {
 		if !active[path] {
 			delete(s.sessionStoreScanCache, path)
+			s.markStoreScanDirty(path)
 		}
 	}
 }
 
 // openCodeStoreSessionsCached returns the candidate store's sessions, reusing
 // the previous scan when the database and its -wal sidecar keep the same
-// file identity/state. Unchanged stores are not reopened or queried again.
+// file identity/state. Unchanged stores are not reopened or queried again;
+// changed/re-scanned stores mark their persisted catalog scan row dirty.
 func (s *contextService) openCodeStoreSessionsCached(path string) ([]storeSessionInfo, error) {
 	before := openCodeStoreScanStateFor(path)
 	if entry, ok := s.sessionStoreScanCache[path]; ok && entry.state == before {
 		return entry.sessions, nil
 	}
+	prev, existed := s.sessionStoreScanCache[path]
 	infos, err := readOpenCodeStoreSessions(path, MaxCodeSessionList)
 	if err != nil {
-		delete(s.sessionStoreScanCache, path)
+		if existed {
+			delete(s.sessionStoreScanCache, path)
+			s.markStoreScanDirty(path)
+		}
 		return nil, err
 	}
 	after := openCodeStoreScanStateFor(path)
 	if after != before {
 		// The store changed while it was being scanned; do not cache a
 		// snapshot under an uncertain file state.
-		delete(s.sessionStoreScanCache, path)
+		if existed {
+			delete(s.sessionStoreScanCache, path)
+			s.markStoreScanDirty(path)
+		}
 		return infos, nil
 	}
+	infos = sanitizeStoreSessionInfos(infos)
 	if s.sessionStoreScanCache == nil {
 		s.sessionStoreScanCache = make(map[string]sessionStoreScanCacheEntry)
 	}
-	if _, exists := s.sessionStoreScanCache[path]; exists || len(s.sessionStoreScanCache) < maxSessionStoreScanCacheEntries {
+	if existed || len(s.sessionStoreScanCache) < maxSessionStoreScanCacheEntries {
 		s.sessionStoreScanCache[path] = sessionStoreScanCacheEntry{state: after, sessions: infos}
+		if !existed || prev.state != after || !storeSessionInfosEqual(prev.sessions, infos) {
+			s.markStoreScanDirty(path)
+		}
 	}
 	return infos, nil
 }
@@ -1194,7 +1208,7 @@ func (s *contextService) refreshSessionHistory() {
 			}
 		}
 	}
-	if changed {
+	if changed || len(s.sessionStoreScanDirty) > 0 || s.sessionStoreScanReset {
 		s.saveSessionCatalog()
 	}
 }

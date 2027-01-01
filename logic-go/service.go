@@ -572,6 +572,8 @@ type contextService struct {
 	sessionCatalog         map[string]*codeSessionCatalogEntry
 	sessionCatalogDirty    map[string]bool
 	sessionStoreScanCache  map[string]sessionStoreScanCacheEntry
+	sessionStoreScanDirty  map[string]bool
+	sessionStoreScanReset  bool
 	sessionCatalogWriter   *sessionCatalogSQLiteWriter
 	containerEvents        chan containerEvent
 	runtimeDir             string

@@ -50,6 +50,21 @@ type codeSessionCatalogFile struct {
 	Entries map[string]*codeSessionCatalogEntry `json:"entries"`
 }
 
+// sessionCatalogSQLiteState is the decoded SQLite catalog: catalog entries
+// plus the persisted per-store scan fingerprints/session metadata. Dropped
+// store paths identify stale/invalid scan rows the next save removes.
+type sessionCatalogSQLiteState struct {
+	Entries           map[string]*codeSessionCatalogEntry
+	StoreScans        map[string]sessionStoreScanCacheEntry
+	DroppedStoreScans []string
+	ResetStoreScans   bool
+}
+
+const (
+	maxSessionCatalogSQLiteBytes        = 32 * 1024 * 1024
+	maxSessionCatalogStoreScanBlobBytes = 8 * 1024 * 1024
+)
+
 func (s *contextService) sessionCatalogPath() string {
 	if s == nil {
 		return ""
@@ -76,6 +91,16 @@ func (s *contextService) markSessionCatalogDirty(sessionID string) {
 	s.sessionCatalogDirty[sessionID] = true
 }
 
+func (s *contextService) markStoreScanDirty(path string) {
+	if s == nil || path == "" {
+		return
+	}
+	if s.sessionStoreScanDirty == nil {
+		s.sessionStoreScanDirty = map[string]bool{}
+	}
+	s.sessionStoreScanDirty[path] = true
+}
+
 // ensureSessionCatalogLoaded loads the catalog lazily once the runtime dir is
 // known (socket setup assigns it after newContextService). All callers run on
 // the serialized service loop.
@@ -88,8 +113,25 @@ func (s *contextService) ensureSessionCatalogLoaded() {
 	if path == "" {
 		return
 	}
-	if entries, ok := sessionCatalogSQLiteLoad(path); ok {
-		s.sessionCatalog = entries
+	if state, ok := sessionCatalogSQLiteLoadState(path); ok {
+		if state.Entries != nil {
+			s.sessionCatalog = state.Entries
+		}
+		if len(state.StoreScans) > 0 {
+			s.sessionStoreScanCache = make(map[string]sessionStoreScanCacheEntry, len(state.StoreScans))
+			for storePath, entry := range state.StoreScans {
+				if storePath == "" || len(s.sessionStoreScanCache) >= maxSessionStoreScanCacheEntries {
+					continue
+				}
+				s.sessionStoreScanCache[storePath] = entry
+			}
+		}
+		for _, storePath := range state.DroppedStoreScans {
+			s.markStoreScanDirty(storePath)
+		}
+		if state.ResetStoreScans {
+			s.sessionStoreScanReset = true
+		}
 		return
 	}
 	// One-time migration read of the legacy v1 JSON catalog. Existing entries
@@ -173,24 +215,42 @@ func (s *contextService) saveSessionCatalog() {
 		}
 		return
 	}
-	if len(s.sessionCatalogDirty) == 0 {
+	dirty := make(map[string]bool, len(s.sessionCatalogDirty))
+	for sid := range s.sessionCatalogDirty {
+		dirty[sid] = true
+	}
+	var scanDirty map[string]bool
+	if len(s.sessionStoreScanDirty) > 0 {
+		scanDirty = make(map[string]bool, len(s.sessionStoreScanDirty))
+		for storePath := range s.sessionStoreScanDirty {
+			scanDirty[storePath] = true
+		}
+	}
+	scanReset := s.sessionStoreScanReset
+	if len(dirty) == 0 && len(scanDirty) == 0 && !scanReset {
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return
 	}
-	dirty := make(map[string]bool, len(s.sessionCatalogDirty))
-	for sid := range s.sessionCatalogDirty {
-		dirty[sid] = true
-	}
 	if s.sessionCatalogWriter == nil {
 		s.sessionCatalogWriter = &sessionCatalogSQLiteWriter{}
 	}
-	if err := s.sessionCatalogWriter.save(path, dirty, s.sessionCatalog); err != nil {
+	if err := s.sessionCatalogWriter.save(path, dirty, s.sessionCatalog, scanDirty, s.sessionStoreScanCache, scanReset); err != nil {
 		return
 	}
 	for sid := range dirty {
-		delete(s.sessionCatalogDirty, sid)
+		if s.sessionCatalogDirty[sid] {
+			delete(s.sessionCatalogDirty, sid)
+		}
+	}
+	for storePath := range scanDirty {
+		if s.sessionStoreScanDirty[storePath] {
+			delete(s.sessionStoreScanDirty, storePath)
+		}
+	}
+	if scanReset {
+		s.sessionStoreScanReset = false
 	}
 }
 
