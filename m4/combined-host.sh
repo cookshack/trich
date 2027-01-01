@@ -22,7 +22,7 @@ FIXTURE="$DIR/fixtures/combined-opencode.events.jsonl"
 export PATH="/home/matt/tools/m2/go/bin:$PATH"
 
 if [ ! -x "$BIN" ]; then
-  make -C "$REPO_ROOT/host-wayland" >/dev/null
+  make -C "$REPO_ROOT/host-wayland" -j"${TRICH_BUILD_JOBS:-4}" >/dev/null
 fi
 
 TMP="${TRICH_TEST_TMP:-/tmp/opencode}/trich-m4-combined.$$"

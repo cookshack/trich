@@ -55,7 +55,7 @@ fi
 # host-wayland binary from an earlier checkout does not silently run. Build the
 # Go service too when a toolchain is available; the wrapper rebuilds on demand
 # otherwise and a fresh container-built binary runs on a host without Go.
-make -C "$REPO_ROOT/host-wayland" >/dev/null
+make -C "$REPO_ROOT/host-wayland" -j"${TRICH_BUILD_JOBS:-4}" >/dev/null
 if command -v go >/dev/null 2>&1; then
   make -C "$REPO_ROOT/logic-go" build >/dev/null
 fi

@@ -6,10 +6,22 @@
 # a host make target can depend on build/libtrich_syntax.a and the syntax make
 # is a fast no-op while up to date. Clean -O2 build may exceed the 2 s host
 # incremental budget (allowed by D22); incremental host builds stay <= 2 s.
+#
+# Parallel builds: all object compiles are independent (distinct outputs; no
+# shared generated writes except queries_gen.h, which is an explicit
+# prerequisite of trich_syntax.o before it compiles). Default parallelism is
+# bounded to SYNTAX_JOBS (default 4) when invoked directly; an enclosing make
+# jobserver (e.g. host-wayland passing -j) is inherited instead so the total
+# stays bounded, and an explicit -jN/-j1 on the command line still wins. The
+# archive recipe takes $(LIB_OBJS) in fixed order for deterministic content.
 
 CC ?= gcc
 AR ?= ar
 OPT ?= -O2
+SYNTAX_JOBS ?= 4
+ifeq ($(MAKELEVEL),0)
+MAKEFLAGS += -j$(SYNTAX_JOBS)
+endif
 BUILD := build
 LIB := $(BUILD)/libtrich_syntax.a
 TEST_BIN := $(BUILD)/syntax_test

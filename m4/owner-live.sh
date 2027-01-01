@@ -35,7 +35,7 @@ if ! command -v weston >/dev/null 2>&1; then
 fi
 # Make is incremental and rebuilds the host when M4 sources changed, so a stale
 # host-wayland binary from an earlier checkout does not silently run.
-make -C "$REPO_ROOT/host-wayland" >/dev/null
+make -C "$REPO_ROOT/host-wayland" -j"${TRICH_BUILD_JOBS:-4}" >/dev/null
 
 # Default output lives under the repo's gitignored out/ so the container/agent
 # can read the host g/h run at the same shared path (override TRICH_M4_OWNER_OUT).

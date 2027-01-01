@@ -11,6 +11,17 @@ CORE_HEADERS := $(CORE_DIR)/trich_slice.h $(CORE_DIR)/sexpr.h \
 	$(CORE_DIR)/scenario.h
 CORE_OBJS := $(BUILD_DIR)/trich_slice.o $(BUILD_DIR)/sexpr.o \
 	$(BUILD_DIR)/scenario.o
+# Bounded default build parallelism. Host and syntax object compiles are
+# independent (distinct outputs); the recursive syntax build inherits this
+# jobserver so total parallelism stays bounded. Explicit -jN on the make
+# command line still wins; HOST_BUILD_JOBS=1 (or -j1) forces serial. Only set
+# the default at top level so recursive makes inherit the caller's jobserver
+# without forcing/resetting it.
+HOST_BUILD_JOBS ?= 4
+ifeq ($(MAKELEVEL),0)
+MAKEFLAGS += -j$(HOST_BUILD_JOBS)
+endif
+
 SYNTAX_DIR := ../syntax
 SYNTAX_LIB := $(SYNTAX_DIR)/build/libtrich_syntax.a
 SYNTAX_HEADERS := $(SYNTAX_DIR)/host_bridge.h $(SYNTAX_DIR)/engine/trich_syntax.h \
@@ -125,7 +136,7 @@ SYNTAX_DEPS := $(SYNTAX_DIR)/Makefile \
 	$(SYNTAX_DIR)/vendor/tree-sitter-xml/xml/src/scanner.c
 
 $(SYNTAX_LIB): $(SYNTAX_DEPS)
-	$(MAKE) -C $(SYNTAX_DIR) -j1 build/libtrich_syntax.a
+	$(MAKE) -C $(SYNTAX_DIR) build/libtrich_syntax.a
 
 syntax-lib: $(SYNTAX_LIB)
 

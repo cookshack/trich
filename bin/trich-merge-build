@@ -94,6 +94,21 @@ if ! command -v make >/dev/null 2>&1; then
   exit 1
 fi
 
+# Bounded jobs for host make (and inherited by its syntax submake jobserver).
+# Default 4 keeps shared-host load modest on 16-core boxes; explicit
+# TRICH_MERGE_BUILD_JOBS or TRICH_BUILD_JOBS overrides it.
+jobs=${TRICH_MERGE_BUILD_JOBS:-${TRICH_BUILD_JOBS:-4}}
+case "$jobs" in
+  ''|*[!0-9]*)
+    echo "trich-merge-build: invalid job count '$jobs' (set TRICH_MERGE_BUILD_JOBS to a positive integer)" >&2
+    exit 2
+    ;;
+esac
+if [ "$jobs" -lt 1 ]; then
+  echo "trich-merge-build: invalid job count '$jobs' (set TRICH_MERGE_BUILD_JOBS to a positive integer)" >&2
+  exit 2
+fi
+
 echo "trich-merge-build: rebuilding canonical binaries in $repo"
 
 # Serialize concurrent post-merge rebuilds. Two agents merging close together
@@ -119,12 +134,21 @@ gen_root="$repo/.build/trich-generations"
 mkdir -p "$gen_root"
 
 stage=""
+build_pids=""
 cleanup_stage() {
+  for pid in $build_pids; do
+    kill "$pid" 2>/dev/null || true
+  done
+  for pid in $build_pids; do
+    wait "$pid" 2>/dev/null || true
+  done
+  build_pids=""
   if [ -n "$stage" ] && [ -d "$stage" ]; then
     rm -rf "$stage"
   fi
 }
-trap cleanup_stage EXIT HUP INT TERM
+trap cleanup_stage EXIT
+trap 'exit 1' HUP INT TERM
 
 write_atomic() {
   target=$1
@@ -158,15 +182,28 @@ while :; do
   rm -rf "$stage"
   mkdir -p "$stage"
 
-  # Build every logic-go binary into the staging directory. Passing OUT_DIR
-  # keeps the currently active binaries untouched even if compilation fails.
-  if ! GO="$go_bin" make -C "$repo/logic-go" OUT_DIR="$stage" build; then
+  # Build every logic-go binary into the staging directory and build the host
+  # against its staged output path concurrently. They read distinct source
+  # trees and write distinct output files into the staging directory; host
+  # build objects/syntax archive keep their normal repo build directories and
+  # are serialized across merge-build runs by the flock above. Wait for both
+  # before accepting either result so a failure or signal never leaves a
+  # background compiler writing into a removed staging directory.
+  GO="$go_bin" make -C "$repo/logic-go" OUT_DIR="$stage" build &
+  go_pid=$!
+  make -C "$repo/host-wayland" -j"$jobs" BIN="$stage/trich-host" "$stage/trich-host" &
+  host_pid=$!
+  build_pids="$go_pid $host_pid"
+  go_status=0
+  wait "$go_pid" || go_status=$?
+  host_status=0
+  wait "$host_pid" || host_status=$?
+  build_pids=""
+  if [ "$go_status" -ne 0 ]; then
     echo "trich-merge-build: logic-go build failed" >&2
     exit 1
   fi
-  # Build the host against the staging output path, leaving the active host
-  # binary in place until the complete pair validates.
-  if ! make -C "$repo/host-wayland" BIN="$stage/trich-host" "$stage/trich-host"; then
+  if [ "$host_status" -ne 0 ]; then
     echo "trich-merge-build: host-wayland build failed" >&2
     exit 1
   fi

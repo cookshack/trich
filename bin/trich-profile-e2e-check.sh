@@ -766,7 +766,7 @@ if ! command -v weston >/dev/null 2>&1; then
   skip "launcher integration (weston not installed)"
   run_launcher=0
 elif [ ! -x "$HOST_BIN" ]; then
-  if ! make -C "$HOST_DIR" >"$TMP/host-build.log" 2>&1; then
+  if ! make -C "$HOST_DIR" -j"${TRICH_BUILD_JOBS:-4}" >"$TMP/host-build.log" 2>&1; then
     skip "launcher integration (host binary build unavailable)"
     run_launcher=0
   fi

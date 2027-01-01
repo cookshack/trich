@@ -70,6 +70,7 @@ docker run --rm --init \
   --user "$(id -u):$(id -g)" \
   -e HOME=/tmp/trich-bootstrap-home \
   -e GOCACHE=/tmp/trich-bootstrap-gocache \
+  -e "TRICH_MERGE_BUILD_JOBS=${TRICH_MERGE_BUILD_JOBS:-${TRICH_BUILD_JOBS:-4}}" \
   -v "$root:$root" \
   -w "$root" \
   "$image" \

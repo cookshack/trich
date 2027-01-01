@@ -49,7 +49,7 @@ fi
 HOST_BIN="$REPO_ROOT/host-wayland/trich-host"
 HOST_SMOKE=1
 if [ ! -x "$HOST_BIN" ]; then
-  if ! make -C "$REPO_ROOT/host-wayland" trich-host >/dev/null 2>&1; then
+  if ! make -C "$REPO_ROOT/host-wayland" -j"${TRICH_BUILD_JOBS:-4}" trich-host >/dev/null 2>&1; then
     HOST_SMOKE=0
     echo "check: SKIP host smoke (host-wayland/trich-host unavailable and could not be built)"
   fi

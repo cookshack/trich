@@ -75,7 +75,7 @@ command -v weston >/dev/null 2>&1 || fail "weston is required for window reattac
 [ -f "$WRAPPER" ] && [ -x "$WRAPPER" ] || fail "missing service wrapper $WRAPPER"
 [ -f "$GENERATOR" ] || fail "missing procfs fixture generator $GENERATOR"
 "$WRAPPER" --version >/dev/null
-[ -x "$HOST_BIN" ] || make -C "$REPO_ROOT/host-wayland" >/dev/null
+[ -x "$HOST_BIN" ] || make -C "$REPO_ROOT/host-wayland" -j"${TRICH_BUILD_JOBS:-4}" >/dev/null
 
 mkdir -p "$TMP" "$XDG_DIR"
 chmod 700 "$XDG_DIR"
