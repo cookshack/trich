@@ -249,7 +249,7 @@ Statuses: `proposed`, `ready`, `active`, `blocked`, `done`, `cut`.
 | M9-T5 | done | agent/buf-9 | Visual tunables: runtime `ui.*` options (chromeIconStroke, closeXRadius, scrollbarScale, confirmMessageScale, confirmButtonScale) with live apply via host_tuning.c; tests assert defaults/apply/clamp | schema Go/JS/fixture parity PASS (`bin/trich-option-schema-parity-check.sh`); host units 4497/0; focused host scripts 180/195/284 PASS |
 | M9-T6 | done | agent/buf-9 | Host sanitizer target + crash/restore safety check | `make -C host-wayland san` builds ASan+UBSan binary in `build/san` and runs host units 4497/0 (LSan disabled by default in nested containers; `SAN_ASAN_OPTIONS` override); restore-focused host tests 020/040 PASS |
 | M9-T7 | done | agent/buf-9 | Slim STATUS/DECISIONS to living inventory/durable decisions; archive superseded detail | `STATUS.md` 34-line living inventory (was 1687); `DECISIONS.md` 584 lines (was 3954) = D1–D28 + owner directions + open questions; superseded detail in `docs/history/`; status digest PASS |
-| M9-T8 | active | agent/buf-3 | Dir `v` / `dir view` Electron Bred parity | host command/table + keymap `v` through Enter-style `dir open replace:true` (no editable flag; dirs navigate, Markdown read-only, text editable), tests/docs updated |
+| M9-T8 | done | agent/buf-3 | Dir `v` / `dir view` Electron Bred parity | host command/table + keymap `v` through Enter-style `dir open replace:true` (no editable flag; dirs navigate, Markdown read-only, text editable); `host-wayland/tests/072-m7-dir-keys.sh`, `100-shrug.sh`, `142-markdown-viewer.sh`, `073-m7-commands.sh`, `084-m8-describe-ui.sh` PASS; host-unit 4497/0; docs GAPS/README/TEST-COVERAGE; merged `7477f5cc` |
 
 ## Retired todo queue
 
