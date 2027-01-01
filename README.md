@@ -3,10 +3,11 @@
 A native replacement for Electron Bred, driven by agents and steered through
 scenarios, metrics, and a ledger rather than source review.
 
-This is the standalone Trich repository, split from the drained `native-next/`
-tree of Electron Bred (see `MIGRATION.md`). It does not contain or modify
-Electron Bred; the external Electron Bred checkout remains the daily driver and
-behaviour oracle until native Trich passes dogfooding.
+This is the standalone Trich repository, with its own git history. Its initial
+code came from a local-only prototype tree that was kept on one laptop and
+never pushed (see `MIGRATION.md`). It does not contain or modify Electron Bred;
+the external Electron Bred checkout remains the daily driver and behaviour
+oracle until native Trich passes dogfooding.
 
 Start here:
 

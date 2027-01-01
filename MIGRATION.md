@@ -1,13 +1,13 @@
-# Migration from Electron Bred `native-next/`
+# Project origin and migration notes
 
-This repository was created fresh from the drained `native-next/` tree of the
-Electron Bred checkout at old-repo commit
-`958f7ef18d471e4a99cbc63b06255d8423f2ef8e` (2026-12-24). It intentionally has
-no rewritten pre-split git history.
+This repository is standalone and has its own git history. Its initial code came
+from a local-only prototype directory (`native-next/`) that was kept on one
+laptop and never pushed to a shared repository, so there is no upstream commit
+hash or external pre-split history to point to.
 
 ## What moved
 
-- `native-next/` contents became this repository root (`logic-go/`,
+- The local prototype contents became this repository root (`logic-go/`,
   `host-wayland/`, `bin/`, `bench/`, etc.; the old `todo/`/`tasks/` card queue
   was later retired and remains available in git history).
 - All owned names use `trich`: product display name `Trich`; launcher `trich`;
@@ -42,10 +42,10 @@ Node/Electron or that checkout.
 ## Known follow-ups
 
 - `bench/results/` committed forward artifacts and their provenance checks
-  still refer to pre-split Electron Bred commit hashes; they are historical
-  baselines, not valid provenance for `trich`. Recapture them on clean
-  reachable `trich` commits (see `bench/README.md` runbook) and update the
-  provenance base/expected lists.
+  still refer to commit hashes from the pre-standalone prototype history; they
+  are historical baselines, not valid provenance for `trich`. Recapture them
+  on clean reachable `trich` commits (see `bench/README.md` runbook) and update
+  the provenance base/expected lists.
 - Resolved pre-existing check follow-ups (unrelated to the rename/move):
   `trich-dev status --check` now validates the ledger's `M8-T9/service`-style
   subtask IDs and `## M8` section milestone heading without relaxing
