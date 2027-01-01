@@ -77,12 +77,6 @@ done
   exit 1
 }
 S_TOKEN_VALUE=$(cat "$S_TOKEN")
-cleanup() {
-  kill "$SVC_PID" 2>/dev/null || true
-  wait "$SVC_PID" 2>/dev/null || true
-}
-trap cleanup EXIT
-
 cat >"$S_DIR/probe.txt" <<'SCRIPT'
 code-sessions open
 code-sessions status

@@ -30,14 +30,10 @@ ln -s /bin/sleep "$TS_HELP/sighelp2"
 H1PID=$!
 "$TS_HELP/sighelp2" 300 &
 H2PID=$!
-cleanup() {
+extra_cleanup() {
   kill -9 "$H1PID" "$H2PID" 2>/dev/null || true
-  if [ -n "${SVC_PID:-}" ]; then
-    kill -TERM "$SVC_PID" 2>/dev/null || true
-    wait "$SVC_PID" 2>/dev/null || true
-  fi
+  wait "$H1PID" "$H2PID" 2>/dev/null || true
 }
-trap cleanup EXIT
 
 H1START=$(awk '{print $22}' "/proc/$H1PID/stat")
 H2START=$(awk '{print $22}' "/proc/$H2PID/stat")

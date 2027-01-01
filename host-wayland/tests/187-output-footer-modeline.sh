@@ -16,6 +16,10 @@ set -eu
 
 M187="$TMP/outputfooter"
 M187_WORK="$M187/work"
+M187_GATE_THEME="$M187/gate.theme"
+M187_GATE_LAYOUT="$M187/gate.layout"
+M187_GATE_SPLIT="$M187/gate.split"
+M187_GATE_MAIN="$M187/gate.main"
 M187_FIXTURE="$M187/empty.events.jsonl"
 mkdir -p "$M187_WORK/sub" "$M187_WORK/nox" "$M187/steps"
 chmod 700 "$M187_WORK/nox"
@@ -126,11 +130,11 @@ MAIN_TOKEN="$M187_TOKEN"
 MAIN_PID="$M187_SVC_PID"
 M187_SVC_PID=""
 
-cat >"$M187/main.txt" <<'SCRIPT'
+cat >"$M187/main.txt" <<SCRIPT
 command list
 open-file sub/a.txt 1 1
 command run shell command in buffer
-text sleep 0.2; printf 'start\n'; seq 1 60; printf 'main.go:1:1: error: boom\n'; sleep 1; exit 7
+text while [ ! -e "$M187_GATE_MAIN.5" ] && [ ! -e "$M187_GATE_MAIN.7" ]; do sleep 0.01; done; rm -f "$M187_GATE_MAIN.5" "$M187_GATE_MAIN.7"; printf 'start\n'; seq 1 60; printf 'main.go:1:1: error: boom\n'; exit 7
 key Enter
 shell-wait 5000
 key g
@@ -143,7 +147,7 @@ key Enter
 command run shell interrupt
 shell-wait 5000
 command run compile
-text printf 'compile-out\n'; sleep 0.4; exit 0
+text while [ ! -e "$M187_GATE_MAIN.18" ]; do sleep 0.01; done; rm -f "$M187_GATE_MAIN.18"; printf 'compile-out\n'; exit 0
 key Enter
 shell-wait 5000
 open-file ../lines.sh 1 1
@@ -156,12 +160,16 @@ open-file lines.sh 2 1
 run-region 2 4
 shell-wait 5000
 command run shell command in buffer
-text sleep 1; exit 0
+text while [ ! -e "$M187_GATE_MAIN.31" ]; do sleep 0.01; done; rm -f "$M187_GATE_MAIN.31"; exit 0
 key Enter
 shell-wait 5000
 SCRIPT
+arm_log_gates "$M187/main.out" \
+  "5:$M187_GATE_MAIN.5" "7:$M187_GATE_MAIN.7" \
+  "18:$M187_GATE_MAIN.18" "31:$M187_GATE_MAIN.31"
 run_m187_host main "$M187/main.txt" "$MAIN_SOCK" "$MAIN_TOKEN" \
   --width 800 --height 400 --theme dark
+wait_log_gate
 
 M187_DIR="$M187" node <<'NODE'
 const Fs = require('fs')
@@ -495,18 +503,19 @@ console.log('  footer pointer no-op/content click/describe-key PASS')
 NODE
 
 # ---- 3. Theme matrix: dark/light/modern-dark/modern-light busy bg + exit0 -
-for spec in dark dark light light modern-dark modern-dark modern-light modern-light; do
-  m_name="theme-${spec%%:*}"
-  m_theme="${spec#*:}"
-  cat >"$M187/theme.txt" <<SCRIPT
+cat >"$M187/theme.txt" <<SCRIPT
 open-file $M187_WORK/sub/a.txt 1 1
 command run shell command in buffer
-text printf 'theme'; sleep 0.4; exit 0
+text while [ ! -e "$M187_GATE_THEME" ]; do sleep 0.01; done; rm -f "$M187_GATE_THEME"; printf 'theme'; exit 0
 key Enter
 shell-wait 5000
 SCRIPT
+for m_theme in dark light modern-dark modern-light; do
+  m_name="theme-$m_theme"
+  arm_log_gate "$M187/$m_name.out" "$M187_GATE_THEME" '^info script_step index=4 '
   run_m187_host "$m_name" "$M187/theme.txt" "$MAIN_SOCK" "$MAIN_TOKEN" \
     --width 800 --height 400 --theme "$m_theme"
+  wait_log_gate
 done
 
 M187_DIR="$M187" node <<'NODE'
@@ -569,26 +578,34 @@ NODE
 cat >"$M187/layout.txt" <<SCRIPT
 open-file $M187_WORK/sub/a.txt 1 1
 command run shell command in buffer
-text printf 'layout'; sleep 0.3; exit 0
+text while [ ! -e "$M187_GATE_LAYOUT" ]; do sleep 0.01; done; rm -f "$M187_GATE_LAYOUT"; printf 'layout'; exit 0
 key Enter
 shell-wait 5000
 SCRIPT
+arm_log_gate "$M187/narrow.out" "$M187_GATE_LAYOUT" '^info script_step index=4 '
 run_m187_host narrow "$M187/layout.txt" "$MAIN_SOCK" "$MAIN_TOKEN" \
   --width 320 --height 200 --theme dark
+wait_log_gate
+arm_log_gate "$M187/tiny.out" "$M187_GATE_LAYOUT" '^info script_step index=4 '
 run_m187_host tiny "$M187/layout.txt" "$MAIN_SOCK" "$MAIN_TOKEN" \
   --width 220 --height 80 --theme dark
+wait_log_gate
 cat >"$M187/split.txt" <<SCRIPT
 open-file $M187_WORK/sub/a.txt 1 1
 command run shell command in buffer
-text printf 'split'; sleep 0.3; exit 0
+text while [ ! -e "$M187_GATE_SPLIT" ]; do sleep 0.01; done; rm -f "$M187_GATE_SPLIT"; printf 'split'; exit 0
 key Enter
 shell-wait 5000
 open-file $M187_WORK/sub/split-a.txt 1 1 split vertical
 SCRIPT
+arm_log_gate "$M187/split.out" "$M187_GATE_SPLIT" '^info script_step index=4 '
 run_m187_host split "$M187/split.txt" "$MAIN_SOCK" "$MAIN_TOKEN" \
   --width 800 --height 400 --theme dark
+wait_log_gate
+arm_log_gate "$M187/windowed.out" "$M187_GATE_LAYOUT" '^info script_step index=4 '
 run_m187_host windowed "$M187/layout.txt" "$MAIN_SOCK" "$MAIN_TOKEN" \
   --width 800 --height 400 --theme dark --windowed-view
+wait_log_gate
 
 # Hidden tab bar fresh service (startup Dir hidden live area).
 start_m187_svc hidden "$M187_WORK"
@@ -596,8 +613,10 @@ HIDDEN_SOCK="$M187_SOCK"
 HIDDEN_TOKEN="$M187_TOKEN"
 HIDDEN_PID="$M187_SVC_PID"
 M187_SVC_PID=""
+arm_log_gate "$M187/hidden.out" "$M187_GATE_LAYOUT" '^info script_step index=4 '
 run_m187_host hidden "$M187/layout.txt" "$HIDDEN_SOCK" "$HIDDEN_TOKEN" \
   --width 800 --height 400 --theme dark
+wait_log_gate
 
 M187_DIR="$M187" node <<'NODE'
 const Fs = require('fs')
@@ -697,6 +716,7 @@ done
   kill -KILL -"$S2_PID" 2>/dev/null || true
   exit 1
 }
+arm_log_gate "$M187/scale2.out" "$M187_GATE_LAYOUT" '^info script_step index=4 '
 set +e
 XDG_RUNTIME_DIR="$S2_RT" WAYLAND_DISPLAY=wayland-test-m187s2 \
   timeout 45 "$BIN" --socket "$MAIN_SOCK" --token-file "$MAIN_TOKEN" \
@@ -706,6 +726,7 @@ XDG_RUNTIME_DIR="$S2_RT" WAYLAND_DISPLAY=wayland-test-m187s2 \
   >"$M187/scale2.out" 2>"$M187/scale2.err"
 S2_RC=$?
 set -e
+wait_log_gate
 kill -TERM -"$S2_PID" 2>/dev/null || true
 i=0
 while kill -0 "$S2_PID" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.02; i=$((i + 1)); done

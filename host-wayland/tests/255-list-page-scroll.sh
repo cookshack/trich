@@ -81,12 +81,6 @@ done
   exit 1
 }
 S_TOKEN_VALUE=$(cat "$S_TOKEN")
-cleanup() {
-  kill "$SVC_PID" 2>/dev/null || true
-  wait "$SVC_PID" 2>/dev/null || true
-}
-trap cleanup EXIT
-
 {
   echo 'code-sessions open'
   echo 'code-sessions status'

@@ -247,7 +247,7 @@ run_mb_host disk "$MB_DIR/disk.txt"
 sed "s|@WORK@|$MB_WORK|g" >"$MB_DIR/output.txt" <<'SCRIPT'
 open-file @WORK@/sub/one.txt 1 1
 command run shell command in buffer
-text printf 'ok'; sleep 0.2; exit 0
+text printf 'ok'; exit 0
 key Enter
 shell-wait 5000
 cursor-probe 0 0

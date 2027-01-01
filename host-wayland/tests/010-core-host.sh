@@ -6,7 +6,7 @@ set -eu
 # 1. Legacy --exit-after-ready/--ppm path, now rendering the scratch core buffer.
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
-  timeout 15 "$BIN" --exit-after-ready --ppm "$PPM" >"$OUT" 2>"$ERR"
+  timeout 15 "$BIN" --exit-after-ready --ppm "$PPM" --width 800 --height 200 >"$OUT" 2>"$ERR"
 rc=$?
 set -e
 

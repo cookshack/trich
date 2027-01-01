@@ -12,6 +12,7 @@ set -eu
 
 M197_DIR="$TMP/modeline-fill"
 M197_WORK="$M197_DIR/work"
+M197_GATE_OUT="$M197_DIR/gate.output"
 M197_FIX="$M197_DIR/empty.events.jsonl"
 M197_STEPS="$M197_DIR/steps"
 mkdir -p "$M197_WORK/sub" "$M197_STEPS"
@@ -140,10 +141,10 @@ cursor-probe 0 0
 SCRIPT
 
 # Output service: busy indicator frame (step 5) then exit 0 frame (step 7).
-cat >"$M197_DIR/output.txt" <<'SCRIPT'
+cat >"$M197_DIR/output.txt" <<SCRIPT
 open-file alpha.txt 1 1
 command run shell command in buffer
-text printf 'out\n'; sleep 1; exit 0
+text while [ ! -e "$M197_GATE_OUT" ]; do sleep 0.01; done; rm -f "$M197_GATE_OUT"; printf 'out\n'; exit 0
 key Enter
 cursor-probe 0 0
 shell-wait 5000
@@ -156,8 +157,11 @@ for theme in dark light modern-dark modern-light; do
     "$M197_SOCK" "$M197_TOKEN" --theme "$theme"
   stop_m197_service
   start_m197_service "output-$theme"
+  arm_log_gate "$M197_DIR/output-$theme.out" "$M197_GATE_OUT" \
+    '^info script_step index=5 '
   run_m197_host "output-$theme" "$M197_DIR/output.txt" \
     "$M197_SOCK" "$M197_TOKEN" --theme "$theme"
+  wait_log_gate
   stop_m197_service
 done
 
