@@ -636,12 +636,14 @@ async function main() {
       })
       check(Fs.statSync(Path.join(outside, 'outside-dir', 'deep.txt')).mtimeMs > Date.now() - 60000,
             'Dir touch through symlink dir mismatch')
+      // Bred Dir.link resolves a relative destination against the target's
+      // directory, so the link lands beside the outside target.
       await reqOk('dir-link-target-outside', {
         op: 'dir', view: rootDirID, action: 'link',
         target: '../outside/secret.txt', to: 'made-outside-link.txt',
       })
-      check(Fs.lstatSync(Path.join(work, 'made-outside-link.txt')).isSymbolicLink() &&
-            Fs.readFileSync(Path.join(work, 'made-outside-link.txt'), 'utf8') === secret,
+      check(Fs.lstatSync(Path.join(outside, 'made-outside-link.txt')).isSymbolicLink() &&
+            Fs.readFileSync(Path.join(outside, 'made-outside-link.txt'), 'utf8') === secret,
             'Dir link target outside mismatch')
       await reqOk('dir-link-dest-outside', {
         op: 'dir', view: rootDirID, action: 'link',
@@ -703,7 +705,7 @@ async function main() {
         [ 'dir-chmod-missing', { action: 'chmod', path: 'missing.txt', mode: '0600' }, [ 'not_found' ] ],
         [ 'dir-touch-loop', { action: 'touch', path: 'loop' }, [ 'event_failed' ] ],
         [ 'dir-delete-root', { action: 'delete', path: '.' }, [ 'invalid_path' ] ],
-        [ 'dir-link-exists', { action: 'link', target: 'a.txt', to: 'a.txt' }, [ 'invalid_path' ] ],
+        [ 'dir-link-exists', { action: 'link', target: 'a.txt', to: 'a.txt' }, [ 'already_exists' ] ],
         [ 'dir-create-nul', { action: 'create', name: 'bad\u0000name' }, [ 'invalid_path' ] ],
       ]
 

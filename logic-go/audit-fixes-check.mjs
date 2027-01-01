@@ -306,10 +306,12 @@ function testDirectAndManifestURLs(root) {
 
 function startDiscoveryMock(sessions) {
   const sockets = new Set()
+  const requests = []
   const server = Http.createServer((req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1')
     const p = u.pathname
 
+    requests.push({ method: req.method, path: p })
     req.resume()
     req.on('end', () => {
       const json = obj => {
@@ -346,6 +348,7 @@ function startDiscoveryMock(sessions) {
     server.once('error', reject)
     server.listen(0, '127.0.0.1', () => resolve({
       base: 'http://127.0.0.1:' + server.address().port,
+      requests,
       async close() {
         for (const s of sockets) {
           try { s.destroy() } catch {}
@@ -378,30 +381,31 @@ async function testDiscoveryLocationScope(root) {
       contextId: 'ctx-discovery',
       env: { AUDIT_DISCOVERY_AUTH: 'opencode:' + token },
     })
-    const view = await waitUntil(async () => {
-      const r = await svc.request('view')
-
-      if (!r.ok)
-        return null
-      if (findExternalView(r.view, 'ses_match'))
-        return r.view
-      return null
-    }, 'matching workspace session discovery')
+    await waitUntil(() => mock.requests.some(r => r.method === 'GET' && r.path === '/api/event'),
+      'discovery mock SSE connection')
+    await sleep(150)
+    const initial = await svc.request('view')
+    const view = initial.view
     const sessions = view.domain.sessions.map(s => s.id)
 
-    expectEqual(sessions, [ 'ses_match' ],
-      'discovery must only import matching non-empty location.directory')
-    check(findExternalView(view, 'ses_other') == null &&
+    // Stored sessions are never auto-imported at startup; only explicit
+    // list/attach or restore reattach can create Code views.
+    expectEqual(sessions, [],
+      'startup must not auto-import sessions by location')
+    check(findExternalView(view, 'ses_match') == null &&
+      findExternalView(view, 'ses_other') == null &&
       findExternalView(view, 'ses_missing') == null &&
       findExternalView(view, 'ses_empty') == null,
-      'non-matching/missing-location sessions leaked into view')
+      'startup auto-imported Code views: ' + JSON.stringify(sessions))
+    check(!mock.requests.some(r => r.method === 'GET' && r.path === '/api/session'),
+      'startup issued automatic session discovery request')
     const st = await svc.request('state')
     const all = JSON.stringify(view) + st.state + st.frame + svc.s.stderr
 
     assertNoSecrets(all, [ token, mock.base ], 'discovery view/state/frame')
     await closeService(svc, 'discovery')
     svc = null
-    console.log('audit-fixes-check: PASS discovery requires matching non-empty location.directory')
+    console.log('audit-fixes-check: PASS no auto-import by location/automatic discovery request/no leak')
   }
   finally {
     if (svc) {
