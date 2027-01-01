@@ -1691,22 +1691,19 @@ M5 host cockpit (M5-T3, pure service client):
 - **Code prompt history (Bred separate initial vs chat histories):**
   `code-new`, `code-prompt` and `code-steer` use two bounded (32) newest-first
   global histories across every Code session/buffer, matching Bred's `code`
-  (first prompt) vs `code.chat` (regular prompt/steer) lists instead of one
+  (initial prompt) vs `code.chat` (regular prompt/steer) lists instead of one
   merged or per-session list. The New Code Session prompt (`code-new`,
   including while its mount checklist title input is focused) uses the
   **initial** history (`hist=initial`) for placeholder and
   `A-p`/`Up`/`A-n`/`Down` recall, and records its non-empty
   submitted input in initial history (empty with no placeholder and cancel
   add nothing; mounts-list focus keeps Up/Down/C-p/C-n checklist navigation;
-  title-input `C-p`/`C-n` move the point by line).
-  A freshly created Code buffer's main prompt uses the same **initial**
-  history until its first main prompt is submitted (cancel/reopen keeps the
-  initial history); after that first submit, later `code-prompt` calls on the
-  same session, all `code-steer` calls, subagent lanes and existing/restored
-  Code buffers use the **chat** history (`hist=chat`). A new session is
-  marked pending when created through `code-new`/fresh `code` and cleared on
-  its first non-empty `code-prompt` submit (including a denied service
-  response). Consecutive duplicate of the newest entry is ignored
+  title-input `C-p`/`C-n` move the point by line). Every `code-prompt` and
+  `code-steer` call — including the first prompt in a just-created session,
+  subagent lanes and existing/restored Code buffers — uses the **chat**
+  history (`hist=chat`) for placeholder, recall and submit add; an initial
+  prompt sent directly on New Code Session submit is recorded only in initial
+  history. Consecutive duplicate of the newest entry is ignored
   (`action=duplicate`). `A-p`/`Up` recalls older, `A-n`/`Down`
   newer (`C-p`/`C-n` move the prompt point by line); the in-progress draft is saved on first older move and restored when
   moving past newest; reopening starts at the newest/draft cursor. When the

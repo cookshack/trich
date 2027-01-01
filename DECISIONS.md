@@ -3,6 +3,24 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Code prompt histories split strictly by prompt widget (M8-T70, 2027-01-01)
+
+- Owner requirement: there must be two Code prompt histories, one for the
+  New Code Session initial prompt and one for all other subsequent prompts.
+- Host-only: `code-new` (New Code Session, including mounts title input) uses
+  the initial history (`hist=initial`, `code-initial-history` file); every
+  `code-prompt` and `code-steer` — including the first prompt in a freshly
+  created session — uses chat history (`hist=chat`, `code-history` file).
+  Removed the pending-initial session marker so a fresh session's main prompt
+  never selects initial history.
+- Placeholder, recall and submit add all select by prompt kind; both histories
+  remain global, bounded 32, newest-first, separate persistent files;
+  metadata logs unchanged; no restore/service/protocol state changes.
+- Coverage: updated `111-code-prompt-history.sh` §10/11 isolation/persistence
+  (new session's first code-prompt uses chat and never sees initial) +
+  `129`/`061`/`156`/`215`/`221`/`243-code-new-buffer`/`261-code-prompt-switch`/
+  `275-prompt-stays`/`286`, host-unit 4480/0 PASS.
+
 ## Scrollbar gutter and arrow icons slightly larger (M8-T65, 2027-01-01)
 
 - Owner request: make the scrollbar slightly bigger, especially the arrow

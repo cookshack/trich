@@ -4419,7 +4419,6 @@ static void host_prompt_reset(Host *h) {
   h->host_prompt_history_index = -1;
   h->proc_filter_history_index = -1;
   h->host_prompt_draft[0] = '\0';
-  h->host_prompt_code_initial = 0;
   h->host_prompt_dir_marks = 0;
   h->host_prompt_confirm_selection = 0;
   h->host_prompt_confirm_hover = -1;
@@ -4709,10 +4708,11 @@ static void host_prompt_history_recall(Host *h, int dir) {
 
 
 /* Bred Code prompt histories are separate: the regular Code prompt/steer
- * history (`code.chat`, hist=chat) and the initial/first prompt history of a
- * new Code buffer (`code`, hist=initial). Both are bounded (32) newest-first
- * global lists persisted outside restore/service snapshots; prompt text is
- * never logged raw, only metadata/counts. */
+ * history (`code.chat`, hist=chat) used by every code-prompt/code-steer, and
+ * the New Code Session prompt history (`code`, hist=initial) used only by
+ * code-new. Both are bounded (32) newest-first global lists persisted
+ * outside restore/service snapshots; prompt text is never logged raw, only
+ * metadata/counts. */
 static char (*host_code_history_table(Host *h, int initial, int *count))
     [HOST_CODE_HISTORY_TEXT_CAP] {
   if (initial) {
@@ -4731,57 +4731,6 @@ static int *host_code_history_count_ptr(Host *h, int initial) {
 static int *host_code_history_loaded_ptr(Host *h, int initial) {
   return initial ? &h->host_code_initial_history_loaded
                  : &h->host_code_history_loaded;
-}
-
-static int host_code_initial_pending_has(const Host *h, const char *session) {
-  int i;
-
-  if (!h || !session || !session[0])
-    return 0;
-  for (i = 0; i < h->host_code_initial_pending_count; i++)
-    if (strcmp(h->host_code_initial_pending[i], session) == 0)
-      return 1;
-  return 0;
-}
-
-void host_code_initial_prompt_mark(Host *h, const char *session) {
-  int i;
-
-  if (!h || !session || !session[0] ||
-      host_code_initial_pending_has(h, session))
-    return;
-  if (h->host_code_initial_pending_count < HOST_CODE_INITIAL_PENDING_MAX) {
-    snprintf(h->host_code_initial_pending[h->host_code_initial_pending_count],
-             sizeof(h->host_code_initial_pending[0]), "%s", session);
-    h->host_code_initial_pending_count++;
-    return;
-  }
-  for (i = 1; i < h->host_code_initial_pending_count; i++)
-    memcpy(h->host_code_initial_pending[i - 1],
-           h->host_code_initial_pending[i],
-           sizeof(h->host_code_initial_pending[i]));
-  snprintf(h->host_code_initial_pending[
-               h->host_code_initial_pending_count - 1],
-           sizeof(h->host_code_initial_pending[0]), "%s", session);
-}
-
-static void host_code_initial_prompt_clear(Host *h, const char *session) {
-  int i;
-
-  if (!h || !session || !session[0])
-    return;
-  for (i = 0; i < h->host_code_initial_pending_count; i++) {
-    if (strcmp(h->host_code_initial_pending[i], session) != 0)
-      continue;
-    for (; i + 1 < h->host_code_initial_pending_count; i++)
-      memcpy(h->host_code_initial_pending[i],
-             h->host_code_initial_pending[i + 1],
-             sizeof(h->host_code_initial_pending[i]));
-    h->host_code_initial_pending_count--;
-    h->host_code_initial_pending[h->host_code_initial_pending_count][0] =
-        '\0';
-    return;
-  }
 }
 
 static int host_code_history_path(const Host *h, int initial, char *out,
@@ -5422,9 +5371,7 @@ static void host_code_history_recall(Host *h, int dir) {
 
   if (!host_prompt_is_code_kind(h))
     return;
-  initial = h->host_prompt_code_initial &&
-            (strcmp(h->host_prompt_kind, "code-prompt") == 0 ||
-             strcmp(h->host_prompt_kind, "code-new") == 0);
+  initial = strcmp(h->host_prompt_kind, "code-new") == 0;
   hist = host_code_history_table(h, initial, &count);
   if (count <= 0) {
     host_code_history_log(h, dir < 0 ? "prev_empty" : "next_empty", -1, 0,
@@ -5994,7 +5941,6 @@ static int host_prompt_park(Host *h, const char *reason) {
   snprintf(p->text, sizeof(p->text), "%s", h->host_prompt_text);
   p->cursor = h->host_prompt_cursor < strlen(p->text)
                   ? h->host_prompt_cursor : strlen(p->text);
-  p->code_initial = h->host_prompt_code_initial;
   len = strlen(p->text);
   printf("info host_prompt_park active=0 kind=%s owner=%s session=%s "
          "cursor=%zu len=%zu reason=%s parked=%d no_mutation=1\n",
@@ -6035,7 +5981,6 @@ static int host_prompt_restore_parked_for(Host *h, const char *owner,
            saved.pane);
   snprintf(h->host_prompt_placeholder, sizeof(h->host_prompt_placeholder),
            "%s", saved.placeholder);
-  h->host_prompt_code_initial = saved.code_initial;
   len = strlen(saved.text);
   host_prompt_set_text(h, saved.text,
                        saved.cursor > len ? len : saved.cursor);
@@ -6541,7 +6486,6 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
   snprintf(h->host_prompt_session, sizeof(h->host_prompt_session), "%s",
            session ? session : "");
   h->host_prompt_dir[0] = '\0';
-  h->host_prompt_code_initial = 0;
   h->host_prompt_active = 1;
   h->host_prompt_owner[0] = '\0';
   h->host_prompt_owner_core = 0;
@@ -6568,14 +6512,10 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
     int count = 0;
 
     host_code_history_load(h);
-    /* Bred firstPromptSent: the new-Code-session prompt and a new Code
-     * buffer's main prompt use the separate initial history until the first
-     * prompt has been submitted. */
-    if (strcmp(h->host_prompt_kind, "code-new") == 0 ||
-        (strcmp(h->host_prompt_kind, "code-prompt") == 0 &&
-         host_code_initial_pending_has(h, h->host_prompt_session)))
+    /* Strict widget split: only code-new (New Code Session) uses the
+     * initial history; every code-prompt/code-steer uses chat history. */
+    if (strcmp(h->host_prompt_kind, "code-new") == 0)
       initial = 1;
-    h->host_prompt_code_initial = initial;
     hist = host_code_history_table(h, initial, &count);
     if (count > 0 && hist[0][0])
       snprintf(h->host_prompt_placeholder, sizeof(h->host_prompt_placeholder),
@@ -10030,10 +9970,8 @@ int host_prompt_submit(Host *h) {
   if (strcmp(kind, "code-prompt") == 0 ||
       strcmp(kind, "code-steer") == 0) {
     char command[HOST_PROMPT_TEXT_CAP];
-    char initial_session[sizeof(h->host_prompt_session)];
     const char *s0 = h->host_prompt_text;
     size_t n;
-    int initial;
     int response_ok;
     const char *code;
 
@@ -10065,15 +10003,7 @@ int host_prompt_submit(Host *h) {
       host_prompt_error_log(h, "prompt_too_large");
       return 1;
     }
-    initial = h->host_prompt_code_initial &&
-              strcmp(kind, "code-prompt") == 0;
-    snprintf(initial_session, sizeof(initial_session), "%s",
-             h->host_prompt_session);
-    host_code_history_add(h, command, initial);
-    if (initial) {
-      host_code_initial_prompt_clear(h, initial_session);
-      h->host_prompt_code_initial = 0;
-    }
+    host_code_history_add(h, command, 0);
     snprintf(fields, sizeof(fields), "\"session\":\"%s\",\"text\":\"%s\"",
              esc1, esc2);
     snprintf(h->host_prompt_text, sizeof(h->host_prompt_text), "%s", command);
@@ -12390,7 +12320,6 @@ static void host_code_new_load_view(Host *h, const ServiceViewEntry *e,
   if (count > 0 && hist[0][0])
     snprintf(h->host_prompt_placeholder, sizeof(h->host_prompt_placeholder),
              "%s", hist[0]);
-  h->host_prompt_code_initial = 1;
   h->host_prompt_history_index = -1;
   h->host_prompt_draft[0] = '\0';
   len = strlen(draft);
@@ -12532,7 +12461,6 @@ static void host_code_new_set_open_state(Host *h, const char *view_id,
   h->host_prompt_session[0] = '\0';
   host_code_history_load(h);
   hist = host_code_history_table(h, 1, &count);
-  h->host_prompt_code_initial = 1;
   h->host_prompt_history_index = -1;
   h->host_prompt_draft[0] = '\0';
   h->host_prompt_placeholder[0] = '\0';

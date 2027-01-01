@@ -220,7 +220,6 @@ typedef struct {
 #define HOST_CODE_PROMPT_DRAFT_MAX 16
 #define HOST_CODE_PROMPT_DRAFT_TEXT_CAP HOST_PROMPT_TEXT_CAP
 #define HOST_CODE_PROMPT_DRAFT_KEY_CAP (HOST_PROMPT_SESSION_CAP + 32)
-#define HOST_CODE_INITIAL_PENDING_MAX 32
 #define HOST_PROMPT_SESSION_CAP 160
 
 /* Fixed modeline-style icon slot (cells) at the start of each pane tab strip
@@ -1729,7 +1728,6 @@ typedef struct HostParkedPrompt {
   char placeholder[2048];
   char text[HOST_PROMPT_TEXT_CAP];
   size_t cursor;
-  int code_initial;
 } HostParkedPrompt;
 
 
@@ -2815,10 +2813,11 @@ struct Host {
                           [HOST_PROCESS_FILTER_TEXT_CAP];
   int proc_filter_history_count;
   int proc_filter_history_index;
-  /* Bred Code histories are separate: regular Code prompt/steer history
-   * (`code.chat`, hist=chat) and the initial/first prompt history of a new
-   * Code buffer (`code`, hist=initial). Both are global, bounded, persistent
-   * and never logged verbatim or written into restore/service snapshots. */
+  /* Two Bred-style Code prompt histories: regular Code prompt/steer history
+   * (`code.chat`, hist=chat) for every code-prompt/code-steer, and the
+   * New Code Session prompt history (`code`, hist=initial) for code-new only.
+   * Both are global, bounded, persistent and never logged verbatim or written
+   * into restore/service snapshots. */
   char host_code_history[HOST_CODE_HISTORY_MAX][HOST_CODE_HISTORY_TEXT_CAP];
   int host_code_history_count;
   int host_code_history_loaded;
@@ -2834,13 +2833,6 @@ struct Host {
   char host_code_prompt_drafts[HOST_CODE_PROMPT_DRAFT_MAX]
                               [HOST_CODE_PROMPT_DRAFT_TEXT_CAP];
   int host_code_prompt_draft_count;
-  /* Newly created Code sessions waiting for their first main prompt; until
-   * that prompt is submitted, code-prompt uses the initial history like Bred
-   * firstPromptSent == false. */
-  char host_code_initial_pending[HOST_CODE_INITIAL_PENDING_MAX]
-                                [HOST_PROMPT_SESSION_CAP];
-  int host_code_initial_pending_count;
-  int host_prompt_code_initial;
   /* Window-only last clicked output line (Enter on a diagnostic line). */
   int host_output_line;
   char host_output_line_view[128];
@@ -4620,7 +4612,6 @@ void host_prompt_log(Host *h, const char *event);
 void host_prompt_history_load(Host *h);
 void host_prompt_history_save(Host *h);
 void host_code_history_load(Host *h);
-void host_code_initial_prompt_mark(Host *h, const char *session);
 void host_prompt_error_log(Host *h, const char *reason);
 int host_file_path_has_control(const char *s);
 int host_path_join(char *out, size_t cap, const char *a,

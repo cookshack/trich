@@ -9597,16 +9597,8 @@ static HostCmdResult host_cmd_pane_next_or_split(Host *h, const char *arg) {
 
 
 void host_code_initial_prompt(Host *h) {
-  char session[160];
-  char view[96];
-  const ServiceViewEntry *e;
-
   if (!h || !h->svc)
     return;
-  e = host_find_code_entry(h, NULL, session, sizeof(session), view,
-                           sizeof(view));
-  if (e && session[0])
-    host_code_initial_prompt_mark(h, session);
   if (h->opt.script_path && h->opt.script_path[0])
     return;
   (void)host_service_code_prompt_action(h, 0);
