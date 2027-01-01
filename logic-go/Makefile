@@ -11,6 +11,7 @@ INIT_BIN := $(OUT_DIR)/trich-init
 DEV_BIN := $(OUT_DIR)/trich-dev
 MOUNTS_BIN := $(OUT_DIR)/trich-mounts
 SESSION_BIN := $(OUT_DIR)/trich-session
+SERVE_BIN := $(OUT_DIR)/trich-serve
 NON_TEST_SRC := $(shell find . -type f -name '*.go' ! -name '*_test.go' | LC_ALL=C sort)
 # Version key for the warm standby pool: hash of the build inputs (toolchain,
 # go.mod, all non-test Go sources recursively). Matches the wrapper's key
@@ -20,7 +21,7 @@ LDFLAGS := -X trich.BuildKey=v1-$(BUILD_KEY)
 
 all: build
 
-build: $(BIN) $(NATIVE_BIN) $(PROFILE_BIN) $(PROFILE_CONFIG_BIN) $(INIT_BIN) $(DEV_BIN) $(MOUNTS_BIN) $(SESSION_BIN)
+build: $(BIN) $(NATIVE_BIN) $(PROFILE_BIN) $(PROFILE_CONFIG_BIN) $(INIT_BIN) $(DEV_BIN) $(MOUNTS_BIN) $(SESSION_BIN) $(SERVE_BIN)
 
 $(BIN): go.mod Makefile $(NON_TEST_SRC)
 	@mkdir -p $(OUT_DIR)
@@ -53,6 +54,10 @@ $(MOUNTS_BIN): go.mod Makefile $(NON_TEST_SRC)
 $(SESSION_BIN): go.mod Makefile $(NON_TEST_SRC)
 	@mkdir -p $(OUT_DIR)
 	cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 $(GO) build -ldflags "$(LDFLAGS)" -o $(SESSION_BIN) ./cmd/trich-session
+
+$(SERVE_BIN): go.mod Makefile $(NON_TEST_SRC)
+	@mkdir -p $(OUT_DIR)
+	cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 $(GO) build -ldflags "$(LDFLAGS)" -o $(SERVE_BIN) ./cmd/trich-serve
 
 test: build
 	./test.sh

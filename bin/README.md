@@ -1084,7 +1084,14 @@ access). Instead, `trich-serve` runs on the host in the GNOME Wayland session
 and serves a fixed set of host diagnostics/scenarios over a unix socket; the
 agent calls it through `trich-ask`. Modeled on `review/bin/e2e-serve` +
 `e2e-ask`: the socket is the grant, jobs are serialised, output streams a line
-at a time, and the last line is `exit N`.
+at a time, and the last line is `exit N`. The daily command is a compiled,
+stdlib-only Go binary (`logic-go/cmd/trich-serve` + `internal/trichserve`,
+built to the ignored `logic-go/.build/trich-serve`) with **no Node process to
+run the server itself**; `bin/trich-serve` is a thin POSIX build-freshness
+`exec` wrapper (GO env override, baked Go toolchain, or `go` on `PATH`) and
+`bin/trich-serve.mjs` remains as the parity reference/oracle. The daemon still
+spawns `node` only for the fixed `bench.mjs`/`trich-contract.mjs` helper
+scripts in job runs, just like the reference.
 
 Start the daemon once on the host from a GNOME Wayland terminal:
 
@@ -1094,6 +1101,14 @@ cd ~/src/trich
 ./bin/trich-serve status    # running, pid, wayland=yes|no, recent jobs
 ./bin/trich-serve logs [ID] # newest or named job log
 ./bin/trich-serve stop
+```
+
+Build it in a dev container with:
+
+```sh
+PATH=/home/matt/tools/m2/go/bin:$PATH make -C logic-go build
+# produces logic-go/.build/trich-service, .build/trich-serve and the other CLIs
+./bin/trich-serve status
 ```
 
 From the container (or host shell) call it with `trich-ask`:

@@ -1,5 +1,60 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/bin/sh
+# Daily trich-serve runner service entry point: thin POSIX exec/build-freshness
+# wrapper for the Go host-display runner daemon built from
+# logic-go/cmd/trich-serve by `make -C logic-go build` (output:
+# logic-go/.build/trich-serve, an ignored build artifact). No Node process is
+# invoked to run the server itself; bin/trich-serve.mjs remains the parity
+# reference/oracle. If the binary is missing or older than non-test logic-go Go
+# sources/Makefile/go.mod (and optional go.sum), this wrapper rebuilds it with GO
+# (env override), the baked toolchain path, or `go` on PATH; otherwise it execs
+# the prebuilt binary directly so argv, stdin/stdout/stderr, exit codes, and
+# signals pass straight through.
+set -eu
 
-here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-exec node "$here/trich-serve.mjs" "$@"
+case "$0" in
+  */*) script_dir=${0%/*} ;;
+  *) script_dir=. ;;
+esac
+root=$(CDPATH="" cd -- "$script_dir/.." && pwd)
+dir="$root/logic-go"
+bin="$dir/.build/trich-serve"
+
+rebuild=0
+if [ ! -x "$bin" ]; then
+  rebuild=1
+elif command -v find >/dev/null 2>&1; then
+  newer=$(find "$dir" -type f \( \( -name '*.go' ! -name '*_test.go' \) -o -name 'go.mod' -o -name 'Makefile' -o -name 'go.sum' \) -newer "$bin" -print -quit 2>/dev/null || true)
+  if [ -n "$newer" ]; then
+    rebuild=1
+  fi
+fi
+
+if [ "$rebuild" = 1 ]; then
+  if [ -n "${GO:-}" ]; then
+    go_bin=$GO
+  elif [ -x /home/matt/tools/m2/go/bin/go ]; then
+    go_bin=/home/matt/tools/m2/go/bin/go
+  else
+    go_bin=$(command -v go || true)
+  fi
+  if [ -z "$go_bin" ] || [ ! -x "$go_bin" ]; then
+    if [ -n "${GO:-}" ]; then
+      echo "trich-serve: Go runner daemon binary is stale/missing ($bin); GO=$GO is not an executable Go toolchain (run 'make -C logic-go build' in the dev container or set GO=/path/to/go)" >&2
+    else
+      echo "trich-serve: Go runner daemon binary is stale/missing ($bin) and no Go toolchain is available (set GO=/path/to/go or run 'make -C logic-go build' in the dev container)" >&2
+    fi
+    exit 2
+  fi
+  mkdir -p "$dir/.build"
+  tmp="$bin.tmp.$$"
+  if ! (cd "$dir" && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 \
+      "$go_bin" build -o "$tmp" ./cmd/trich-serve); then
+    rm -f "$tmp"
+    echo "trich-serve: failed to build Go runner daemon ($bin); run: make -C logic-go build" >&2
+    exit 1
+  fi
+  mv -f "$tmp" "$bin"
+fi
+
+export TRICH_SERVE_ROOT="$root"
+exec "$bin" "$@"
