@@ -4,9 +4,10 @@ set -eu
 . "$(dirname "$0")/lib.sh"
 
 # 264. New Code Session builtin draft/title prompt soft-wraps long input lines
-# at the pane input display width: wrapped visual rows grow the input up to
-# the 8-row cap, scrolling follows the visual cursor, stored draft text and
-# newline structure stay unchanged, and PageUp/PageDown page by visual rows.
+# at the pane input display width: wrapped visual rows grow the input as much
+# as the pane allows (no fixed 8-row cap), scrolling follows the visual cursor,
+# stored draft text and newline structure stay unchanged, and PageUp/PageDown
+# page by visual rows.
 P264_DIR="$TMP/code-new-wrap264"
 P264_RT="$P264_DIR/runtime"
 P264_WORK="$P264_DIR/work"
@@ -40,8 +41,8 @@ done
 }
 P264_TOKEN_VALUE=$(cat "$P264_TOKEN")
 
-L1="LONG1-$(printf 'A%.0s' $(seq 1 780))"
-L2="LONG2-$(printf 'B%.0s' $(seq 1 120))"
+L1="LONG1-$(printf 'A%.0s' $(seq 1 1700))"
+L2="LONG2-$(printf 'B%.0s' $(seq 1 300))"
 cat >"$P264_DIR/steps.txt" <<EOF
 focus ses_main
 key N
@@ -113,39 +114,45 @@ function panelOf(n) {
 const p2 = panelOf(2), p3 = panelOf(3), p5 = panelOf(5)
 const p6 = panelOf(6), p7 = panelOf(7), p8 = panelOf(8)
 const cols = field(p2, 'input_cols')
-if (!(cols > 20 && field(p2, 'input_rows') === 1 &&
+const maxRows = field(p2, 'input_max_rows')
+if (!(cols > 20 && maxRows > 8 && field(p2, 'input_rows') === 1 &&
       field(p2, 'wrap_rows') === 1 && field(p2, 'input_scroll') === 0))
   fail('code-new empty input geometry mismatch: ' + p2)
 const rows1 = Math.ceil(L1.length / cols)
 const rows2 = Math.ceil(L2.length / cols)
 const total = rows1 + rows2
-if (!(rows1 > 8 && total > 8))
+if (!(rows1 > maxRows && total > maxRows))
   fail('test text not wide enough for wrap scroll: cols=' + cols +
-       ' rows1=' + rows1 + ' total=' + total)
-if (!(field(p3, 'input_rows') === 8 && field(p3, 'wrap_rows') === rows1 &&
+       ' rows1=' + rows1 + ' total=' + total + ' max=' + maxRows)
+const vis1 = Math.min(rows1, maxRows)
+if (!(field(p3, 'input_rows') === vis1 && field(p3, 'wrap_rows') === rows1 &&
       field(p3, 'input_cols') === cols && field(p3, 'input_line') === rows1 - 1 &&
-      field(p3, 'input_scroll') === rows1 - 8))
-  fail('single long line wrap mismatch: ' + p3 + ' want rows=' + rows1 +
+      field(p3, 'input_scroll') === rows1 - vis1))
+  fail('single long line wrap mismatch: ' + p3 + ' want rows=' + vis1 +
        ' cols=' + cols)
-if (!(field(p5, 'input_rows') === 8 && field(p5, 'wrap_rows') === total &&
+const visT = Math.min(total, maxRows)
+if (!(field(p5, 'input_rows') === visT && field(p5, 'wrap_rows') === total &&
       field(p5, 'input_line') === total - 1 &&
-      field(p5, 'input_scroll') === total - 8))
-  fail('multiline wrap mismatch: ' + p5 + ' want total=' + total)
-if (!(field(p6, 'input_rows') === 8 && field(p6, 'wrap_rows') === total &&
+      field(p5, 'input_scroll') === total - visT))
+  fail('multiline wrap mismatch: ' + p5 + ' want total=' + total +
+       ' rows=' + visT)
+if (!(field(p6, 'input_rows') === visT && field(p6, 'wrap_rows') === total &&
       field(p6, 'input_line') === 0 && field(p6, 'input_scroll') === 0))
   fail('Home wrapped viewport mismatch: ' + p6)
-const pageScroll = Math.min(7, total - 8)
-if (!(field(p7, 'input_rows') === 8 && field(p7, 'wrap_rows') === total &&
-      field(p7, 'input_line') === 7 &&
+const page = visT > 1 ? visT - 1 : 1
+const pageScroll = Math.min(page, total - visT)
+if (!(field(p7, 'input_rows') === visT && field(p7, 'wrap_rows') === total &&
+      field(p7, 'input_line') === page &&
       field(p7, 'input_scroll') === pageScroll))
-  fail('PageDown wrapped viewport mismatch: ' + p7 + ' want scroll=' + pageScroll)
-if (!(field(p8, 'input_rows') === 8 && field(p8, 'wrap_rows') === total &&
+  fail('PageDown wrapped viewport mismatch: ' + p7 + ' want scroll=' + pageScroll +
+       ' line=' + page)
+if (!(field(p8, 'input_rows') === visT && field(p8, 'wrap_rows') === total &&
       field(p8, 'input_line') === 0 && field(p8, 'input_scroll') === 0))
   fail('PageUp wrapped viewport mismatch: ' + p8)
 const pg7 = step(7).pages.find(l => l.includes('seq=Page_Down '))
 if (!pg7 || !pg7.includes('kind=code-new ') || !pg7.includes('moved=1 ') ||
-    field(pg7, 'from_line') !== 0 || field(pg7, 'to_line') !== 7 ||
-    field(pg7, 'page') !== 7 || field(pg7, 'wrap_rows') !== total)
+    field(pg7, 'from_line') !== 0 || field(pg7, 'to_line') !== page ||
+    field(pg7, 'page') !== page || field(pg7, 'wrap_rows') !== total)
   fail('code-new wrapped PageDown log mismatch: ' + JSON.stringify(step(7).pages))
 const q = fs.readFileSync(queryFile, 'utf8').trim().split('\n').map(l => JSON.parse(l))
 const vres = q.find(x => x.id === 'v')

@@ -8734,15 +8734,21 @@ static int host_code_new_input_cols(const Host *h, int x0, int x1) {
   return cols;
 }
 
-static int host_code_new_cols_for_pane(const Host *h,
-                                       const ServicePane *p) {
+static void host_code_new_pane_x_bounds(const Host *h,
+                                        const ServicePane *p, int *out_x0,
+                                        int *out_x1) {
   int s = h && h->scale > 0 ? h->scale : 1;
   int win_w = h && h->width > 0 ? h->width * s : 0;
   int x0;
   int x1;
 
-  if (!h)
-    return 1;
+  if (!h) {
+    if (out_x0)
+      *out_x0 = 0;
+    if (out_x1)
+      *out_x1 = 1;
+    return;
+  }
   if (p) {
     x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
     x1 = h->margin_px +
@@ -8758,10 +8764,241 @@ static int host_code_new_cols_for_pane(const Host *h,
     x1 = win_w;
   if (x1 <= x0)
     x1 = x0 + 1;
-  return host_code_new_input_cols(h, x0, x1);
+  if (out_x0)
+    *out_x0 = x0;
+  if (out_x1)
+    *out_x1 = x1;
 }
 
-static int host_code_new_input_rows(const Host *h, int cols, int max_rows);
+typedef struct {
+  int mounts_active;
+  int base_row;
+  int content_rows;
+  int input_cols;
+  int input_rows;
+  int input_max_rows;
+  int wrap_rows;
+  int cursor_line;
+  int cursor_col;
+  int header_row;
+  int first_row;
+  int item_rows;
+  int grid_rows;
+  int cols;
+  int cell_cols;
+  int mount_x0;
+  int mount_cell_w;
+  int overflow;
+  int scroll;
+  int count;
+} HostCodeNewLayout;
+
+/* Display columns for one mount checklist item (marker + label + optional
+ * read-only suffix). Labels are bounded/shortened the same way as drawing so
+ * the chosen grid columns never overlap. */
+static int host_code_new_mount_item_cols(const Host *h, int i) {
+  char text[HOST_CODE_MOUNT_LABEL_CAP + 64];
+  const char *label = "";
+  int len;
+
+  if (h && i >= 0 && i < HOST_CODE_MOUNTS_CAP)
+    label = h->host_prompt_mounts_label[i];
+  snprintf(text, sizeof(text), "%.160s", label);
+  len = display_width_segment(text, strlen(text), NULL);
+  return 2 + len + (h && h->host_prompt_mounts_ro[i] ? 2 + 9 : 0);
+}
+
+/* Mount checklist grid geometry: pack as many full-width item cells across
+ * the pane as fit, so short mount lists stay on one row instead of one item
+ * per row. */
+static void host_code_new_mount_grid(const Host *h, int x0, int x1,
+                                     int *out_cols, int *out_cell_cols,
+                                     int *out_grid_rows) {
+  int s = h && h->scale > 0 ? h->scale : 1;
+  double cw = h && h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
+  int start_x = x0 + 4 * s;
+  int usable = (int)floor((double)(x1 - start_x) / cw);
+  int count = h ? h->host_prompt_mounts_count : 0;
+  int max_item = 0;
+  int cols;
+  int cell_cols;
+  int grid_rows;
+  int i;
+
+  if (usable < 1)
+    usable = 1;
+  if (count < 0)
+    count = 0;
+  for (i = 0; i < count && i < HOST_CODE_MOUNTS_CAP; i++) {
+    int w = host_code_new_mount_item_cols(h, i);
+
+    if (w > max_item)
+      max_item = w;
+  }
+  if (count <= 0) {
+    cols = 1;
+    cell_cols = usable;
+    grid_rows = 1;
+  }
+  else {
+    int natural = max_item + 2; /* leave two display columns between cells */
+
+    cols = usable / natural;
+    if (cols < 1)
+      cols = 1;
+    if (cols > count)
+      cols = count;
+    cell_cols = cols > 1 ? usable / cols : usable;
+    if (cols > 1 && cell_cols < max_item)
+      cell_cols = max_item;
+    grid_rows = (count + cols - 1) / cols;
+  }
+  if (out_cols)
+    *out_cols = cols;
+  if (out_cell_cols)
+    *out_cell_cols = cell_cols;
+  if (out_grid_rows)
+    *out_grid_rows = grid_rows;
+}
+
+/* Shared New Code Session prompt/mount layout. The prompt grows to its full
+ * wrapped height up to the pane's remaining rows; when mounts are active all
+ * mount grid rows (header + every row needed for the column grid) are
+ * preserved, so the prompt scrolls rather than clipping mount rows. */
+static int host_code_new_layout(Host *h, int x0, int x1, int content_rows,
+                                HostCodeNewLayout *out) {
+  const char *text;
+  size_t len;
+  size_t cursor;
+  int s;
+  double cw;
+  int rows_left;
+  int input_max;
+
+  if (!h || !out || content_rows < 1)
+    return 0;
+  memset(out, 0, sizeof(*out));
+  s = h->scale > 0 ? h->scale : 1;
+  cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
+  out->content_rows = content_rows;
+  out->base_row = content_rows > 1 ? 1 : 0;
+  out->input_cols = host_code_new_input_cols(h, x0, x1);
+  out->mounts_active = host_prompt_code_mounts_active(h) ? 1 : 0;
+  if (out->mounts_active) {
+    out->count = h->host_prompt_mounts_count;
+    if (out->count < 0)
+      out->count = 0;
+    host_code_new_mount_grid(h, x0, x1, &out->cols, &out->cell_cols,
+                             &out->grid_rows);
+    out->mount_x0 = x0 + 4 * s;
+    out->mount_cell_w = (int)llround((double)out->cell_cols * cw);
+    if (out->mount_cell_w < 1)
+      out->mount_cell_w = 1;
+  }
+  else {
+    out->cols = 1;
+    out->cell_cols = 1;
+    out->grid_rows = 0;
+    out->count = 0;
+  }
+  rows_left = content_rows - out->base_row;
+  if (rows_left < 1)
+    rows_left = 1;
+  input_max = rows_left;
+  if (out->mounts_active) {
+    /* Keep the separator row, the Mounts header, and every grid row of the
+     * mount checklist visible when the prompt grows. */
+    input_max = content_rows - out->base_row - 2 - out->grid_rows;
+    if (input_max < 1)
+      input_max = 1;
+    if (input_max > rows_left)
+      input_max = rows_left;
+  }
+  out->input_max_rows = input_max;
+  text = h->host_prompt_text;
+  len = strlen(text);
+  out->wrap_rows = host_prompt_visual_row_count(text, len, out->input_cols);
+  if (out->wrap_rows < 1)
+    out->wrap_rows = 1;
+  out->input_rows = out->wrap_rows;
+  if (out->input_rows > input_max)
+    out->input_rows = input_max;
+  if (out->input_rows < 1)
+    out->input_rows = 1;
+  cursor = h->host_prompt_cursor <= len ? h->host_prompt_cursor : len;
+  host_prompt_visual_cursor(text, len, out->input_cols, cursor,
+                            &out->cursor_line, &out->cursor_col);
+  if (out->mounts_active) {
+    int available;
+    int cur;
+    int scroll;
+    int scroll_row;
+
+    out->header_row = out->base_row + out->input_rows + 1;
+    out->first_row = out->header_row + 1;
+    available = content_rows - out->first_row;
+    if (available < 0)
+      available = 0;
+    out->item_rows = out->grid_rows;
+    out->overflow = 0;
+    if (out->item_rows > available) {
+      if (available >= 2) {
+        out->item_rows = available - 1;
+        out->overflow = 1;
+      }
+      else {
+        out->item_rows = available;
+        out->overflow = out->grid_rows > available ? 1 : 0;
+      }
+    }
+    if (out->item_rows < 0)
+      out->item_rows = 0;
+    if (out->cols < 1)
+      out->cols = 1;
+    cur = h->host_prompt_mounts_cursor;
+    if (out->count > 0) {
+      if (cur < 0 || cur >= out->count)
+        cur = out->count - 1;
+    }
+    else
+      cur = 0;
+    scroll = h->host_prompt_mounts_scroll;
+    if (scroll < 0)
+      scroll = 0;
+    scroll_row = out->mounts_active ? scroll / out->cols : 0;
+    if (out->count <= 0)
+      scroll_row = 0;
+    else if (out->item_rows > 0) {
+      int cursor_row = cur / out->cols;
+
+      if (cursor_row < scroll_row)
+        scroll_row = cursor_row;
+      if (cursor_row >= scroll_row + out->item_rows)
+        scroll_row = cursor_row - out->item_rows + 1;
+      {
+        int max_scroll = out->grid_rows - out->item_rows;
+
+        if (max_scroll < 0)
+          max_scroll = 0;
+        if (scroll_row > max_scroll)
+          scroll_row = max_scroll;
+      }
+    }
+    else
+      scroll_row = 0;
+    if (scroll_row < 0)
+      scroll_row = 0;
+    out->scroll = scroll_row * out->cols;
+  }
+  else {
+    out->header_row = content_rows;
+    out->first_row = content_rows;
+    out->item_rows = 0;
+    out->scroll = 0;
+    out->overflow = 0;
+  }
+  return 1;
+}
 
 typedef struct {
   int rows;
@@ -8802,21 +9039,21 @@ static int host_prompt_page_metrics(Host *h, HostPromptPageMetrics *m) {
     const ServicePane *pane = v ? service_active_pane(v) : NULL;
     int content_rows = pane ? host_pane_content_rows(h, pane)
                             : host_local_content_rows(h);
-    int base_row = content_rows > 1 ? 1 : 0;
-    int rows_left = content_rows - base_row;
-    int cols;
+    int x0 = 0;
+    int x1 = 1;
+    HostCodeNewLayout layout;
 
-    if (rows_left < 1)
-      rows_left = 1;
-    cols = host_code_new_cols_for_pane(h, pane);
-    m->cols = cols;
-    m->rows = host_code_new_input_rows(h, cols, rows_left);
-    m->total_rows = host_prompt_visual_row_count(text, len, cols);
+    host_code_new_pane_x_bounds(h, pane, &x0, &x1);
+    if (!host_code_new_layout(h, x0, x1, content_rows, &layout))
+      return 0;
+    m->cols = layout.input_cols;
+    m->rows = layout.input_rows;
+    m->total_rows = layout.wrap_rows;
     if (m->rows > m->total_rows)
       m->rows = m->total_rows;
     if (m->rows < 1)
       m->rows = 1;
-    host_prompt_visual_cursor(text, len, cols, cursor, &m->cursor_row,
+    host_prompt_visual_cursor(text, len, m->cols, cursor, &m->cursor_row,
                               &m->cursor_col);
     m->scroll = h->host_prompt_scroll_line;
     m->max_scroll = m->total_rows - m->rows;
@@ -11613,98 +11850,32 @@ int host_code_new_focused(const Host *h) {
          strcmp(e->builtin_surface, "code-new") == 0;
 }
 
-/* Shared layout for the built-in code-new mount checklist. The renderer and
- * pointer hit-tester both use this so row coordinates and the scroll window
- * cannot drift apart. */
-typedef struct {
-  int header_row;
-  int first_row;
-  int item_rows;
-  int scroll;
-  int count;
-} HostCodeNewMountLayout;
-
-static int host_code_new_mount_layout(Host *h, int x0, int x1,
-                                      int content_rows,
-                                      HostCodeNewMountLayout *out) {
-  int base_row;
-  int rows_left;
-  int input_cols;
-  int input_rows;
-  int header_row;
-  int available;
-  int count;
-  int scroll;
-  int cursor;
-  int item_rows;
-  int max_scroll;
-
-  if (!h || !out || content_rows < 1 ||
-      !host_prompt_code_mounts_active(h))
-    return 0;
-  memset(out, 0, sizeof(*out));
-  base_row = content_rows > 1 ? 1 : 0;
-  rows_left = content_rows - base_row;
-  if (rows_left < 1)
-    rows_left = 1;
-  input_cols = host_code_new_input_cols(h, x0, x1);
-  input_rows = host_code_new_input_rows(h, input_cols, rows_left);
-  header_row = base_row + input_rows + 1;
-  if (header_row >= content_rows)
-    return 0;
-  available = content_rows - header_row - 1;
-  if (available < 0)
-    available = 0;
-  count = h->host_prompt_mounts_count;
-  if (count < 0)
-    count = 0;
-  item_rows = available;
-  /* Reserve the last available row for the "... x-y of count" marker when
-   * the list overflows and there is at least one item row left. */
-  if (count > available && available >= 2)
-    item_rows = available - 1;
-  scroll = h->host_prompt_mounts_scroll;
-  if (scroll < 0)
-    scroll = 0;
-  cursor = h->host_prompt_mounts_cursor;
-  if (count > 0 && (cursor < 0 || cursor >= count))
-    cursor = count - 1;
-  if (item_rows > 0 && count > 0) {
-    if (cursor < scroll)
-      scroll = cursor;
-    if (cursor >= scroll + item_rows)
-      scroll = cursor - item_rows + 1;
-    max_scroll = count - item_rows;
-    if (max_scroll < 0)
-      max_scroll = 0;
-    if (scroll > max_scroll)
-      scroll = max_scroll;
-  }
-  else
-    scroll = 0;
-  if (scroll < 0)
-    scroll = 0;
-  out->header_row = header_row;
-  out->first_row = header_row + 1;
-  out->item_rows = item_rows;
-  out->scroll = scroll;
-  out->count = count;
-  return 1;
-}
-
-static int host_code_new_mount_hit(const HostCodeNewMountLayout *l,
-                                   int row, int *out_index) {
+/* Shared layout for the built-in code-new mount checklist lives in
+ * HostCodeNewLayout above; the renderer and pointer hit-tester both use it so
+ * row/column cell coordinates and the scroll window cannot drift apart. */
+static int host_code_new_mount_hit(const HostCodeNewLayout *l, int row, int x,
+                                   int *out_index) {
+  int col;
+  int r;
   int idx;
 
   if (out_index)
     *out_index = -1;
-  if (!l || row < 0)
+  if (!l || !l->mounts_active || row < 0)
     return 0;
   if (row == l->header_row)
     return 1;
   if (row < l->first_row || row >= l->first_row + l->item_rows)
     return 0;
-  idx = l->scroll + (row - l->first_row);
+  if (l->cols < 1 || l->mount_cell_w < 1)
+    return 0;
+  col = (x - l->mount_x0) / l->mount_cell_w;
+  if (col < 0)
+    col = 0;
+  if (col >= l->cols)
+    col = l->cols - 1;
+  r = row - l->first_row;
+  idx = l->scroll + r * l->cols + col;
   if (idx < 0 || idx >= l->count)
     return 0;
   if (out_index)
@@ -11718,7 +11889,7 @@ int host_code_new_prompt_pointer_click(Host *h, double lx, double ly,
   const ServicePane *p = NULL;
   const ServiceViewEntry *e;
   HostPromptMetaGeom mg;
-  HostCodeNewMountLayout mount_layout;
+  HostCodeNewLayout layout;
   char pane_id[96];
   char view_id[96];
   const char *src = source && source[0] ? source : "pointer";
@@ -11798,20 +11969,17 @@ int host_code_new_prompt_pointer_click(Host *h, double lx, double ly,
       if (content_y0 > py1)
         content_y0 = py1;
       row = (by - content_y0) / h->line_h;
+      if (!host_code_new_layout(h, px0, px1, content_rows, &layout))
+        return 0;
       {
-        int base_row = content_rows > 1 ? 1 : 0;
-        int input_y0 = content_y0 + base_row * h->line_h;
-        int input_clip_rows = content_rows - base_row;
-        int rows_left;
-        int input_cols;
-        int input_rows;
+        int input_y0 = content_y0 + layout.base_row * h->line_h;
+        int input_clip_rows = content_rows - layout.base_row;
+        int input_cols = layout.input_cols;
+        int input_rows = layout.input_rows;
         int field_rows;
 
         if (input_clip_rows < 1)
           input_clip_rows = 1;
-        rows_left = input_clip_rows < 1 ? 1 : input_clip_rows;
-        input_cols = host_code_new_input_cols(h, px0, px1);
-        input_rows = host_code_new_input_rows(h, input_cols, rows_left);
         field_rows = input_rows < input_clip_rows ? input_rows
                                                   : input_clip_rows;
         if (bx >= px0 && bx < px1 && by >= input_y0 &&
@@ -11836,8 +12004,7 @@ int host_code_new_prompt_pointer_click(Host *h, double lx, double ly,
             raw = 0;
           title_len = strlen(text);
           snprintf(copy, sizeof(copy), "%s", text);
-          total_rows = host_prompt_visual_row_count(text, title_len,
-                                                    input_cols);
+          total_rows = layout.wrap_rows;
           if (total_rows < 1)
             total_rows = 1;
           visible_lines = input_rows < total_rows ? input_rows : total_rows;
@@ -11866,11 +12033,7 @@ int host_code_new_prompt_pointer_click(Host *h, double lx, double ly,
         }
       }
       if (!title_click) {
-        if (!host_code_new_mount_layout(h, px0, px1, content_rows,
-                                        &mount_layout))
-          return 0;
-        mount_kind =
-            host_code_new_mount_hit(&mount_layout, row, &mount_row);
+        mount_kind = host_code_new_mount_hit(&layout, row, bx, &mount_row);
         if (mount_kind == 0)
           return 0;
       }
@@ -11917,7 +12080,7 @@ int host_code_new_prompt_pointer_click(Host *h, double lx, double ly,
     if (mount_kind == 1) {
       printf("info prompt_pointer kind=code-new action=activate source=%s "
              "row=%d index=-1 count=%d reason=mounts_header\n", src, row,
-             mount_layout.count);
+             layout.count);
       host_prompt_code_mounts_focus(h, 1, src);
       h->redraw_needed = 1;
       return 1;
@@ -11925,7 +12088,7 @@ int host_code_new_prompt_pointer_click(Host *h, double lx, double ly,
     if (mount_kind == 2) {
       printf("info prompt_pointer kind=code-new action=activate source=%s "
              "row=%d index=%d count=%d reason=mount\n", src, row, mount_row,
-             mount_layout.count);
+             layout.count);
       host_prompt_code_mounts_focus(h, 1, src);
       host_prompt_code_mounts_toggle(h, mount_row, src);
       h->redraw_needed = 1;
@@ -12955,50 +13118,39 @@ int host_code_new_submit(Host *h) {
   return host_code_new_do_submit(h);
 }
 
-static int host_code_new_input_rows(const Host *h, int cols, int max_rows) {
-  const char *text = h ? h->host_prompt_text : "";
-  int rows = host_prompt_visual_row_count(text, strlen(text), cols);
-  int max = max_rows < 1 ? 1 : max_rows;
-
-  if (max > 8)
-    max = 8;
-  if (rows > max)
-    rows = max;
-  if (rows < 1)
-    rows = 1;
-  return rows;
-}
-
-static void host_code_new_draw_mount_row(Host *h, ShmBuffer *b,
-                                         const HostPalette *pal, int s,
-                                         int x0, int x1, int y, int bottom,
-                                         int selected, int ro,
-                                         const char *label,
-                                         int cursor_focus) {
+static void host_code_new_draw_mount_cell(Host *h, ShmBuffer *b,
+                                          const HostPalette *pal, int s,
+                                          int cell_x0, int cell_x1, int y,
+                                          int bottom, int selected, int ro,
+                                          const char *label,
+                                          int cursor_focus) {
   const char *marker = selected ? "\xE2\x9C\x93" : "\xC2\xB7";
   double cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
-  double marker_x = (double)(x0 + 4 * s);
+  double marker_x = (double)cell_x0;
   double label_x = marker_x + 2.0 * cw;
   double baseline = (double)y + (double)h->ascent_px;
   char text[HOST_CODE_MOUNT_LABEL_CAP + 64];
   int len;
 
+  if (cell_x1 <= cell_x0)
+    return;
   snprintf(text, sizeof(text), "%.160s", label ? label : "");
   len = (int)strlen(text);
-  draw_text_run(h, b, marker, strlen(marker), marker_x, baseline, x0, y,
-                x1, bottom, selected ? pal->text_emph : pal->text_dim, 0);
+  draw_text_run(h, b, marker, strlen(marker), marker_x, baseline, cell_x0, y,
+                cell_x1, bottom, selected ? pal->text_emph : pal->text_dim,
+                0);
   if (len > 0)
-    draw_text_run(h, b, text, (size_t)len, label_x, baseline, x0, y, x1,
-                  bottom, cursor_focus ? pal->text_emph : pal->text_primary,
-                  0);
+    draw_text_run(h, b, text, (size_t)len, label_x, baseline, cell_x0, y,
+                  cell_x1, bottom,
+                  cursor_focus ? pal->text_emph : pal->text_primary, 0);
   if (ro) {
     const char *ro_text = "read-only";
     double ro_x = label_x +
                    (double)display_width_segment(text, (size_t)len, NULL) * cw +
                    2.0 * cw;
 
-    draw_text_run(h, b, ro_text, strlen(ro_text), ro_x, baseline, x0, y, x1,
-                  bottom, pal->text_dim, 0);
+    draw_text_run(h, b, ro_text, strlen(ro_text), ro_x, baseline, cell_x0, y,
+                  cell_x1, bottom, pal->text_dim, 0);
   }
 }
 
@@ -13035,7 +13187,17 @@ static void host_code_new_draw_peer(Host *h, ShmBuffer *b,
   const ServiceViewEntry *e;
   const HostPalette *pal;
   const char *draft;
+  char shortp[HOST_CODE_MOUNTS_CAP][HOST_CODE_MOUNT_LABEL_CAP];
+  int nmounts = 0;
+  int max_item = 0;
+  int mount_cols = 1;
+  int mount_cell_cols = 1;
+  int mount_grid_rows = 0;
+  int base_row = 0;
+  int input_rows = 1;
+  int draft_max_rows;
   int s;
+  double cw;
   int tx0 = 0;
   int tx1 = 0;
   int cols;
@@ -13053,16 +13215,75 @@ static void host_code_new_draw_peer(Host *h, ShmBuffer *b,
     return;
   pal = host_palette(h);
   s = h->scale > 0 ? h->scale : 1;
+  cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
   bottom = (double)content_y0 + (double)content_rows * (double)h->line_h;
   draft = e->builtin_draft ? e->builtin_draft : "";
   len = strlen(draft);
   host_code_new_text_x_bounds(h, x0, x1, &tx0, &tx1);
   cols = host_code_new_input_cols(h, x0, x1);
-  if (content_rows > 1) {
-    host_code_new_draw_prompt_meta(h, e, b, x0, x1, content_y0, pal);
-    row = 1;
+  base_row = content_rows > 1 ? 1 : 0;
+  if (e->builtin_mounts_set && e->builtin_mounts) {
+    int i;
+
+    for (i = 0; i < e->n_builtin_mounts && nmounts < HOST_CODE_MOUNTS_CAP;
+         i++) {
+      int w;
+
+      if (!e->builtin_mounts[i] || !e->builtin_mounts[i][0])
+        continue;
+      host_path_short_home(e->builtin_mounts[i], shortp[nmounts],
+                           sizeof(shortp[nmounts]));
+      w = 2 + display_width_segment(shortp[nmounts],
+                                    strlen(shortp[nmounts]), NULL);
+      if (w > max_item)
+        max_item = w;
+      nmounts++;
+    }
+    {
+      int start_x = x0 + 4 * s;
+      int usable = (int)floor((double)(x1 - start_x) / cw);
+
+      if (usable < 1)
+        usable = 1;
+      if (max_item < 1)
+        max_item = 1;
+      if (nmounts <= 0) {
+        mount_cols = 1;
+        mount_cell_cols = usable;
+        mount_grid_rows = 1;
+      }
+      else {
+        int natural = max_item + 2;
+
+        mount_cols = usable / natural;
+        if (mount_cols < 1)
+          mount_cols = 1;
+        if (mount_cols > nmounts)
+          mount_cols = nmounts;
+        mount_cell_cols = mount_cols > 1 ? usable / mount_cols : usable;
+        if (mount_cols > 1 && mount_cell_cols < max_item)
+          mount_cell_cols = max_item;
+        mount_grid_rows = (nmounts + mount_cols - 1) / mount_cols;
+      }
+    }
   }
-  while (row < content_rows) {
+  if (base_row)
+    host_code_new_draw_prompt_meta(h, e, b, x0, x1, content_y0, pal);
+  row = base_row;
+  /* Preserve the full mount grid (header + every column row) while the
+   * peer preview wraps the draft; extra draft rows scroll in the focused
+   * editor rather than displacing mounts here. */
+  draft_max_rows = content_rows - base_row;
+  if (e->builtin_mounts_set)
+    draft_max_rows -= 2 + mount_grid_rows;
+  if (draft_max_rows < 1)
+    draft_max_rows = 1;
+  input_rows = host_prompt_visual_row_count(draft, len, cols);
+  if (input_rows > draft_max_rows)
+    input_rows = draft_max_rows;
+  if (input_rows < 1)
+    input_rows = 1;
+  while (row < base_row + input_rows && row < content_rows) {
     size_t start = 0;
     size_t end = 0;
     size_t next = 0;
@@ -13094,24 +13315,39 @@ static void host_code_new_draw_peer(Host *h, ShmBuffer *b,
   }
   if (e->builtin_mounts_set && row < content_rows) {
     char header[96];
-    int i;
+    int grid_x0 = x0 + 4 * s;
+    int cell_w_px = (int)llround((double)mount_cell_cols * cw);
+    int r;
+    int c;
 
+    if (cell_w_px < 1)
+      cell_w_px = 1;
+    row += 1; /* separator row matching the focused editor layout */
+    if (row >= content_rows)
+      return;
     snprintf(header, sizeof(header), "Mounts (%d)", e->n_builtin_mounts);
-    draw_text_run(h, b, header, strlen(header), (double)(x0 + 4 * s),
+    draw_text_run(h, b, header, strlen(header), (double)grid_x0,
                   (double)(content_y0 + row * h->line_h) +
                       (double)h->ascent_px,
                   x0, content_y0, x1, (int)bottom, pal->text_emph, 0);
     row++;
-    for (i = 0; i < e->n_builtin_mounts && row < content_rows; i++) {
-      char shortp[512];
-      int ry;
+    for (r = 0; r < mount_grid_rows && row < content_rows; r++) {
+      int ry = content_y0 + row * h->line_h;
 
-      if (!e->builtin_mounts[i] || !e->builtin_mounts[i][0])
-        continue;
-      host_path_short_home(e->builtin_mounts[i], shortp, sizeof(shortp));
-      ry = content_y0 + row * h->line_h;
-      host_code_new_draw_mount_row(h, b, pal, s, x0, x1, ry, (int)bottom, 1,
-                                   0, shortp, 0);
+      for (c = 0; c < mount_cols; c++) {
+        int idx = r * mount_cols + c;
+        int cell_x0;
+        int cell_x1;
+
+        if (idx >= nmounts)
+          break;
+        cell_x0 = grid_x0 + c * cell_w_px;
+        cell_x1 = cell_x0 + cell_w_px;
+        if (cell_x1 > x1)
+          cell_x1 = x1;
+        host_code_new_draw_mount_cell(h, b, pal, s, cell_x0, cell_x1, ry,
+                                      (int)bottom, 1, 0, shortp[idx], 0);
+      }
       row++;
     }
   }
@@ -13122,7 +13358,6 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                              int content_y0, int content_rows, int focused) {
   const HostPalette *pal;
   int s;
-  int rows_left;
   int input_rows;
   int base_row = 0;
   int input_y0;
@@ -13131,7 +13366,7 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
   int cursor_col = 0;
   int first_line = 0;
   int row = 0;
-  HostCodeNewMountLayout mounts;
+  HostCodeNewLayout layout;
   int tx0 = 0;
   int tx1 = 0;
   int input_cols = 1;
@@ -13155,20 +13390,24 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
     return;
   if (h->line_h <= 0)
     return;
-  if (content_rows > 1) {
+  if (!host_code_new_layout(h, x0, x1, content_rows, &layout))
+    return;
+  base_row = layout.base_row;
+  input_cols = layout.input_cols;
+  input_rows = layout.input_rows;
+  wrap_rows = layout.wrap_rows;
+  cursor_line = layout.cursor_line;
+  cursor_col = layout.cursor_col;
+  if (base_row) {
     const ServiceView *v = h->svc ? service_client_view(h->svc) : NULL;
     const ServiceViewEntry *e = v && p && p->view
         ? service_view_find_entry(v, p->view) : NULL;
 
     host_code_new_draw_prompt_meta(h, e, b, x0, x1, content_y0, pal);
-    base_row = 1;
   }
   input_y0 = content_y0 + base_row * h->line_h;
   input_clip_rows = content_rows - base_row;
-  rows_left = input_clip_rows < 1 ? 1 : input_clip_rows;
   host_code_new_text_x_bounds(h, x0, x1, &tx0, &tx1);
-  input_cols = host_code_new_input_cols(h, x0, x1);
-  input_rows = host_code_new_input_rows(h, input_cols, rows_left);
   /* Draw multiline title/initial-prompt input inside the pane. The whole
    * input block uses the prompt input fill (same as other prompt panels and
    * the previous code-new prompt overlay), not just the cursor line. Long
@@ -13290,100 +13529,135 @@ void host_code_new_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                panel_key);
       printf("info host_prompt_panel active=1 kind=code-new input_rows=%d "
              "under_rows=%d cursor=%zu input_line=%d input_scroll=%d "
-             "wrap_rows=%d input_cols=%d source=render\n",
+             "wrap_rows=%d input_cols=%d input_max_rows=%d content_rows=%d "
+             "source=render\n",
              input_rows, host_prompt_code_mounts_active(h)
                              ? h->host_prompt_mounts_count
                              : 0,
              h->host_prompt_cursor, cursor_line, first_line, wrap_rows,
-             input_cols);
+             input_cols, layout.input_max_rows, content_rows);
       fflush(stdout);
     }
   }
   if (!host_prompt_code_mounts_active(h))
     return;
-  if (!host_code_new_mount_layout(h, x0, x1, content_rows, &mounts))
+  if (!layout.mounts_active || layout.header_row >= content_rows)
     return;
-  h->host_prompt_mounts_scroll = mounts.scroll;
+  h->host_prompt_mounts_scroll = layout.scroll;
   {
     int selected = 0;
     int j;
 
-    for (j = 0; j < mounts.count; j++)
+    for (j = 0; j < layout.count; j++)
       if (h->host_prompt_mounts_selected[j])
         selected++;
     snprintf(header, sizeof(header), "Mounts (%d/%d)  %s%s", selected,
-             mounts.count,
-             h->host_prompt_mounts_focus ? "mounts" : "title",
+             layout.count, h->host_prompt_mounts_focus ? "mounts" : "title",
              h->host_prompt_mounts_truncated ? "  [truncated]" : "");
     host_ui_text_log(h, "code-mounts", header);
-    row = mounts.header_row;
-    draw_text_run(h, b, header, strlen(header),
-                  (double)(x0 + 4 * s),
+    row = layout.header_row;
+    draw_text_run(h, b, header, strlen(header), (double)(x0 + 4 * s),
                   (double)(content_y0 + row * h->line_h) +
                       (double)h->ascent_px,
                   x0, content_y0, x1,
                   content_y0 + content_rows * h->line_h,
                   pal->text_emph, 0);
     row++;
-    if (mounts.count <= 0) {
+    if (layout.count <= 0) {
       const char *msg = "(no mount candidates)";
 
-      draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 4 * s),
-                    (double)(content_y0 + row * h->line_h) +
-                        (double)h->ascent_px,
-                    x0, content_y0, x1,
-                    content_y0 + content_rows * h->line_h,
-                    pal->text_dim, 0);
-    }
-    for (j = mounts.scroll;
-         j < mounts.count && row < mounts.first_row + mounts.item_rows; j++) {
-      int ry = content_y0 + row * h->line_h;
-      int is_cursor = j == h->host_prompt_mounts_cursor;
-
-      if (is_cursor && h->host_prompt_mounts_focus)
-        buf_fill_color(b, x0 + 2 * s, ry, x1 - 2 * s, ry + h->line_h,
-                       pal->overlay_selected_bg);
-      host_code_new_draw_mount_row(h, b, pal, s, x0, x1, ry,
-                                   content_y0 + content_rows * h->line_h,
-                                   h->host_prompt_mounts_selected[j],
-                                   h->host_prompt_mounts_ro[j],
-                                   h->host_prompt_mounts_label[j],
-                                   is_cursor &&
-                                       h->host_prompt_mounts_focus);
-      row++;
-    }
-    if (mounts.count > mounts.item_rows) {
-      char more[64];
-
-      snprintf(more, sizeof(more), "... %d-%d of %d", mounts.scroll + 1,
-               mounts.scroll + mounts.item_rows > mounts.count
-                   ? mounts.count
-                   : mounts.scroll + mounts.item_rows,
-               mounts.count);
       if (row < content_rows)
+        draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 4 * s),
+                      (double)(content_y0 + row * h->line_h) +
+                          (double)h->ascent_px,
+                      x0, content_y0, x1,
+                      content_y0 + content_rows * h->line_h,
+                      pal->text_dim, 0);
+    }
+    {
+      int cols = layout.cols > 0 ? layout.cols : 1;
+      int cell_w_px = layout.mount_cell_w > 0 ? layout.mount_cell_w : 1;
+      int grid_x0 = x0 + 4 * s;
+      int r;
+      int c;
+
+      for (r = 0; r < layout.item_rows && row < content_rows; r++) {
+        int ry = content_y0 + row * h->line_h;
+
+        for (c = 0; c < cols; c++) {
+          int idx = layout.scroll + r * cols + c;
+          int cell_x0;
+          int cell_x1;
+          int is_cursor;
+
+          if (idx >= layout.count)
+            break;
+          cell_x0 = grid_x0 + c * cell_w_px;
+          if (cell_x0 >= x1)
+            break;
+          cell_x1 = cell_x0 + cell_w_px;
+          if (cell_x1 > x1)
+            cell_x1 = x1;
+          is_cursor = idx == h->host_prompt_mounts_cursor;
+          if (is_cursor && h->host_prompt_mounts_focus) {
+            int hx0 = cell_x0 - 2 * s;
+            int hx1 = cell_x1 - 2 * s;
+
+            if (hx0 < x0 + 2 * s)
+              hx0 = x0 + 2 * s;
+            if (hx1 > x1 - 2 * s)
+              hx1 = x1 - 2 * s;
+            if (hx1 > hx0)
+              buf_fill_color(b, hx0, ry, hx1, ry + h->line_h,
+                             pal->overlay_selected_bg);
+          }
+          host_code_new_draw_mount_cell(
+              h, b, pal, s, cell_x0, cell_x1, ry,
+              content_y0 + content_rows * h->line_h,
+              h->host_prompt_mounts_selected[idx],
+              h->host_prompt_mounts_ro[idx], h->host_prompt_mounts_label[idx],
+              is_cursor && h->host_prompt_mounts_focus);
+        }
+        row++;
+      }
+    }
+    if (layout.overflow && row < content_rows) {
+      char more[64];
+      int last = layout.scroll + layout.item_rows * layout.cols;
+
+      if (last > layout.count)
+        last = layout.count;
+      if (last >= layout.scroll + 1) {
+        snprintf(more, sizeof(more), "... %d-%d of %d", layout.scroll + 1,
+                 last, layout.count);
         draw_text_run(h, b, more, strlen(more), (double)(x0 + 4 * s),
                       (double)(content_y0 + row * h->line_h) +
                           (double)h->ascent_px,
                       x0, content_y0, x1,
                       content_y0 + content_rows * h->line_h, pal->text_dim,
                       0);
+      }
     }
-    snprintf(key, sizeof(key), "%s|%d|%d|%d,%d,%d,%d|%d|%d|%d|%d|%d|%d",
+    snprintf(key, sizeof(key),
+             "%s|%d|%d|%d,%d,%d,%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d",
              host_theme_name(h), s, content_rows, x0, content_y0, x1 - x0,
-             content_rows * h->line_h, mounts.count, selected,
-             h->host_prompt_mounts_cursor, mounts.scroll,
-             h->host_prompt_mounts_focus, input_rows);
+             content_rows * h->line_h, layout.count, selected,
+             h->host_prompt_mounts_cursor, layout.scroll,
+             h->host_prompt_mounts_focus, input_rows, layout.cols,
+             layout.grid_rows, layout.item_rows, layout.overflow);
     if (strcmp(key, h->host_prompt_mounts_render_key) != 0) {
       snprintf(h->host_prompt_mounts_render_key,
                sizeof(h->host_prompt_mounts_render_key), "%s", key);
       printf("info code_mounts_render active=1 kind=code-new theme=%s "
              "scale=%d x=%d y=%d w=%d h=%d rows=%d count=%d selected=%d "
-             "cursor=%d scroll=%d focus=%s truncated=%d source=render\n",
+             "cursor=%d scroll=%d focus=%s truncated=%d cols=%d "
+             "grid_rows=%d cell_cols=%d cell_px=%d source=render\n",
              host_theme_name(h), s, x0, content_y0, x1 - x0,
-             content_rows * h->line_h, mounts.item_rows, mounts.count,
-             selected, h->host_prompt_mounts_cursor, mounts.scroll,
+             content_rows * h->line_h, layout.item_rows, layout.count,
+             selected, h->host_prompt_mounts_cursor, layout.scroll,
              h->host_prompt_mounts_focus ? "mounts" : "title",
-             h->host_prompt_mounts_truncated);
+             h->host_prompt_mounts_truncated, layout.cols,
+             layout.grid_rows, layout.cell_cols, layout.mount_cell_w);
       fflush(stdout);
     }
   }

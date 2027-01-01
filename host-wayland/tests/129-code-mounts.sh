@@ -618,9 +618,9 @@ if grep -q '^info host_prompt active=1 kind=code-new .* text="MOUNTPRIMARYCHECKL
 fi
 echo "test: 129 code-new title middle PRIMARY paste + mounts focus no-op PASS"
 
-# Pointer clicks on the built-in draft's mount rows toggle the clicked row
-# (including read-only rows), focus the list, and the header focuses without
-# toggling. Derive the row coordinates from the same rendered geometry.
+# Pointer clicks on the built-in draft's mount row cells toggle the clicked
+# item (including read-only rows), focus the list, and the header focuses
+# without toggling. Derive cell coordinates from the rendered column grid.
 M_PTR="$M_DIR/script-pointer.txt"
 node - "$M_DIR/host-paste-primary.out" >"$M_DIR/pointer-geom.txt" <<'NODE'
 const fs = require('fs')
@@ -632,30 +632,34 @@ let inputRows = 0
 for (const line of lines) {
   let m = line.match(/^info viewport .* line_h=(\d+)/)
   if (m) lineH = Number(m[1])
-  m = line.match(/^info code_mounts_render active=1 kind=code-new theme=dark scale=1 x=(\d+) y=(\d+) w=\d+ h=(\d+) rows=\d+ count=3 selected=2 cursor=0 scroll=0 focus=title/)
-  if (m && !render) render = { x: Number(m[1]), y: Number(m[2]), h: Number(m[3]) }
+  m = line.match(/^info code_mounts_render active=1 kind=code-new theme=dark scale=1 x=(\d+) y=(\d+) w=\d+ h=(\d+) .*cols=(\d+) grid_rows=\d+ cell_cols=\d+ cell_px=(\d+)/)
+  if (m && !render)
+    render = { x: Number(m[1]), y: Number(m[2]), h: Number(m[3]),
+               cols: Number(m[4]), cellPx: Number(m[5]) }
   m = line.match(/^info host_prompt_panel active=1 kind=code-new .*input_rows=(\d+)/)
   if (m && !inputRows) inputRows = Number(m[1])
 }
 if (!lineH || !render || !inputRows) fail('missing viewport/render/input geometry')
+if (render.cols < 3) fail('mount grid did not use 3 columns: ' + JSON.stringify(render))
 const contentRows = render.h / lineH
 const baseRow = contentRows > 1 ? 1 : 0
 const headerRow = baseRow + inputRows + 1
-const x = render.x + 40
+const gridX = render.x + 4
+const cx = c => gridX + (c + 0.5) * render.cellPx
 const y = r => render.y + (r + 0.5) * lineH
-console.log(x, y(headerRow), y(headerRow + 1), y(headerRow + 2), y(headerRow + 3), y(baseRow))
+console.log(cx(0), cx(1), cx(2), y(headerRow), y(headerRow + 1), y(baseRow))
 NODE
-read -r M_PTR_X M_PTR_HEADER M_PTR_ROW0 M_PTR_ROW1 M_PTR_ROW2 M_PTR_TITLE <"$M_DIR/pointer-geom.txt"
+read -r M_PTR_X0 M_PTR_X1 M_PTR_X2 M_PTR_HEADER M_PTR_ROW0 M_PTR_TITLE <"$M_DIR/pointer-geom.txt"
 cat >"$M_PTR" <<SCRIPT
 command run code
 key N
-click-at $M_PTR_X $M_PTR_HEADER
-click-at $M_PTR_X $M_PTR_ROW2
-click-at $M_PTR_X $M_PTR_ROW2
-click-at $M_PTR_X $M_PTR_ROW0
-click-at $M_PTR_X $M_PTR_ROW1
-click-at $M_PTR_X $M_PTR_HEADER
-click-at $M_PTR_X $M_PTR_TITLE
+click-at $M_PTR_X0 $M_PTR_HEADER
+click-at $M_PTR_X2 $M_PTR_ROW0
+click-at $M_PTR_X2 $M_PTR_ROW0
+click-at $M_PTR_X0 $M_PTR_ROW0
+click-at $M_PTR_X1 $M_PTR_ROW0
+click-at $M_PTR_X0 $M_PTR_HEADER
+click-at $M_PTR_X0 $M_PTR_TITLE
 text after-click
 SCRIPT
 run_m_host "$M1_RT" "$WORK" "$M_PTR" "$M_DIR/host-pointer.out" \
@@ -891,7 +895,99 @@ check_ppm_ink "$M_DIR/host4.ppm" 800 400 100
 echo "test: 129 static adapter fallback PASS"
 stop_m_svc "$M4_RT"
 
-# ---- 5) Non-leak scan across logs/PPM/restore/service outputs ----
+# ---- 5) Long New Code Session prompt preserves every mount grid row ----
+M_MANY_DIR="$M_DIR/extras-many"
+mkdir -p "$M_MANY_DIR"
+M_MANY_FIXTURE="$M_DIR/mounts-many.json"
+{
+  printf '{"candidates":['
+  i=1
+  while [ "$i" -le 7 ]; do
+    d="$M_MANY_DIR/m$i"
+    mkdir -p "$d"
+    printf 'many mount\n' >"$d/f.txt"
+    if [ "$i" -gt 1 ]; then printf ','; fi
+    printf '{"path":"%s","label":"~/alpha-project-%d","ro":%d,"value":1}' \
+      "$d" "$i" $((i % 2))
+    i=$((i + 1))
+  done
+  printf '],"defaults":["%s","%s"]}\n' "$M_MANY_DIR/m1" "$M_MANY_DIR/m2"
+} >"$M_MANY_FIXTURE"
+M5_RT="$M_DIR/rt5"
+start_m_svc "$M5_RT" "$WORK" ctx-mounts5 "$M_DIR/svc5.out" "$M_DIR/svc5.err" \
+  --opencode-supervisor "$M_FAKE_SUP" --opencode-mounts-fixture "$M_MANY_FIXTURE" \
+  --opencode-container-timeout-ms 1000
+M_LONG_TEXT=$(printf 'X%.0s' $(seq 1 1300))
+M5_SCRIPT="$M_DIR/script-long-prompt.txt"
+{
+  printf 'command run code\n'
+  printf 'text %s\n' "$M_LONG_TEXT"
+  printf 'key C-x k\n'
+} >"$M5_SCRIPT"
+run_m_host "$M5_RT" "$WORK" "$M5_SCRIPT" "$M_DIR/host-long.out" \
+  "$M_DIR/host-long.err" "$M_DIR/steps-long" "$M_DIR/host-long.ppm"
+grep -q '^info host_prompt_panel active=1 kind=code-new input_rows=12 under_rows=7 .*wrap_rows=17 input_cols=81 input_max_rows=12 content_rows=19 ' \
+  "$M_DIR/host-long.out" || {
+  echo "test: 129 long prompt growth panel geometry missing" >&2
+  grep '^info host_prompt_panel ' "$M_DIR/host-long.out" | tail -5 >&2 || true
+  exit 1
+}
+grep -q '^info code_mounts_render active=1 kind=code-new theme=dark scale=1 .*rows=4 count=7 selected=7 cursor=0 scroll=0 focus=title truncated=0 cols=2 grid_rows=4 cell_cols=40 ' \
+  "$M_DIR/host-long.out" || {
+  echo "test: 129 long prompt clipped mount grid rows" >&2
+  grep '^info code_mounts_render ' "$M_DIR/host-long.out" | tail -5 >&2 || true
+  exit 1
+}
+check_ppm_ink "$M_DIR/host-long.ppm" 800 400 100
+# Multi-row grid pointer hit-testing: click the second column of the second
+# mount grid row (item index 3 in a 2-column, 4-row grid).
+node - "$M_DIR/host-long.out" >"$M_DIR/long-pointer.txt" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+function fail(m) { console.error('test: 129 long pointer geometry ' + m); process.exit(1) }
+let lineH = 0
+let render = null
+for (const line of lines) {
+  let m = line.match(/^info viewport .* line_h=(\d+)/)
+  if (m) lineH = Number(m[1])
+  m = line.match(/^info code_mounts_render active=1 kind=code-new theme=dark scale=1 x=(\d+) y=(\d+) w=\d+ h=(\d+) .*cols=(\d+) grid_rows=\d+ cell_cols=\d+ cell_px=(\d+)/)
+  if (m && !render)
+    render = { x: Number(m[1]), y: Number(m[2]), h: Number(m[3]),
+               cols: Number(m[4]), cellPx: Number(m[5]) }
+}
+if (!lineH || !render) fail('missing viewport/render geometry')
+const contentRows = render.h / lineH
+const baseRow = contentRows > 1 ? 1 : 0
+const inputRows = 1
+const firstRow = baseRow + inputRows + 2
+const x = render.x + 4 + 1.5 * render.cellPx
+const y = render.y + (firstRow + 1 + 0.5) * lineH
+console.log(x, y)
+NODE
+read -r M_LONG_PTR_X M_LONG_PTR_Y <"$M_DIR/long-pointer.txt"
+M5_PTR_SCRIPT="$M_DIR/script-long-pointer.txt"
+cat >"$M5_PTR_SCRIPT" <<SCRIPT
+command run code
+click-at $M_LONG_PTR_X $M_LONG_PTR_Y
+SCRIPT
+run_m_host "$M5_RT" "$WORK" "$M5_PTR_SCRIPT" "$M_DIR/host-long-ptr.out" \
+  "$M_DIR/host-long-ptr.err" "$M_DIR/steps-long-ptr" "$M_DIR/host-long-ptr.ppm"
+grep -q '^info prompt_pointer kind=code-new action=activate source=pointer row=[0-9]* index=3 count=7 reason=mount$' \
+  "$M_DIR/host-long-ptr.out" || {
+  echo "test: 129 multi-row grid pointer index missing" >&2
+  grep 'prompt_pointer\|code_mounts ' "$M_DIR/host-long-ptr.out" | tail -10 >&2 || true
+  exit 1
+}
+grep -q '^info code_mounts action=toggle source=pointer .*count=7 selected=6 cursor=3 ' \
+  "$M_DIR/host-long-ptr.out" || {
+  echo "test: 129 multi-row grid pointer toggle mismatch" >&2
+  grep 'code_mounts action=toggle' "$M_DIR/host-long-ptr.out" | tail -5 >&2 || true
+  exit 1
+}
+echo "test: 129 long prompt preserves all mount grid rows PASS"
+stop_m_svc "$M5_RT"
+
+# ---- 6) Non-leak scan across logs/PPM/restore/service outputs ----
 for f in "$M_DIR"/*.out "$M_DIR"/*.err "$M_DIR"/svc*.out "$M_DIR"/svc*.err \
          "$M_DIR"/*.ppm "$M_DIR"/steps*/*.ppm "$M_DIR/mounts.json"; do
   [ -f "$f" ] || continue

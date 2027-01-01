@@ -376,13 +376,14 @@ console.log('  wrapped prompt visual-row page + goal column + PPM PASS')
 NODE
 
 # ---------- 4. Code-new buffer title prompt paging -------------------------
+P263_LONG_LINE=$(printf 'X%.0s' $(seq 1 200))
 {
   echo 'focus ses_main'
   echo 'key N'
   i=1
   while [ "$i" -le 10 ]; do
     if [ "$i" -gt 1 ]; then echo 'key A-j'; fi
-    printf 'text new-line-%02d\n' "$i"
+    printf 'text new-line-%02d-%s\n' "$i" "$P263_LONG_LINE"
     i=$((i + 1))
   done
   echo 'key Home'       # 22
@@ -429,22 +430,32 @@ function panelOf(n) {
   return p
 }
 const p21 = panelOf(21), p22 = panelOf(22), p23 = panelOf(23), p24 = panelOf(24)
-if (!(field(p21, 'input_rows') === 8 && field(p21, 'input_line') === 9 &&
-      field(p21, 'input_scroll') === 2))
-  fail('code-new initial window mismatch: ' + p21)
-if (!(field(p22, 'input_rows') === 8 && field(p22, 'input_line') === 0 &&
+const maxRows = field(p21, 'input_max_rows')
+const cols21 = field(p21, 'input_cols')
+const lineRows = Math.ceil(('new-line-01-' + 'X'.repeat(200)).length / cols21)
+const totalRows = lineRows * 10
+if (!(maxRows > 8 && totalRows > maxRows &&
+      field(p21, 'input_rows') === maxRows &&
+      field(p21, 'input_line') === totalRows - 1 &&
+      field(p21, 'input_scroll') === totalRows - maxRows))
+  fail('code-new initial window mismatch: ' + p21 +
+       ' max=' + maxRows + ' total=' + totalRows)
+if (!(field(p22, 'input_rows') === maxRows && field(p22, 'input_line') === 0 &&
       field(p22, 'input_scroll') === 0))
   fail('code-new Home window mismatch: ' + p22)
-if (!(field(p23, 'input_rows') === 8 && field(p23, 'input_line') === 7 &&
-      field(p23, 'input_scroll') === 2))
+const page23 = maxRows > 1 ? maxRows - 1 : 1
+const pageScroll = Math.min(page23, totalRows - maxRows)
+if (!(field(p23, 'input_rows') === maxRows &&
+      field(p23, 'input_line') === page23 &&
+      field(p23, 'input_scroll') === pageScroll))
   fail('code-new PageDown window mismatch: ' + p23)
-if (!(field(p24, 'input_rows') === 8 && field(p24, 'input_line') === 0 &&
+if (!(field(p24, 'input_rows') === maxRows && field(p24, 'input_line') === 0 &&
       field(p24, 'input_scroll') === 0))
   fail('code-new PageUp window mismatch: ' + p24)
 const pg23 = step(23).pages.find(l => l.includes('seq=Page_Down '))
 if (!pg23 || !pg23.includes('kind=code-new ') || !pg23.includes('moved=1 ') ||
-    field(pg23, 'from_line') !== 0 || field(pg23, 'to_line') !== 7 ||
-    field(pg23, 'page') !== 7)
+    field(pg23, 'from_line') !== 0 || field(pg23, 'to_line') !== page23 ||
+    field(pg23, 'page') !== page23)
   fail('code-new PageDown log mismatch: ' + JSON.stringify(step(23).pages))
 if (step(25).reqs.some(l => /op=code-session|op=code-prompt/.test(l)))
   fail('code-new page keys/cancel sent create request')
