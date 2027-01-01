@@ -182,3 +182,67 @@ func BenchmarkRefreshSessionHistoryStoreFixture(b *testing.B) {
 		b.Fatalf("catalog=%d want 300", n)
 	}
 }
+
+func BenchmarkRefreshSessionHistoryColdWarm(b *testing.B) {
+	db := buildSessionStoreFixture(b, 300, 20)
+	dir := filepath.Dir(db)
+	runtimeDir := filepath.Join(dir, "runtime")
+	bufferDir := filepath.Join(runtimeDir, "opencode", "buffers", "buf-bench", "data")
+	if err := os.MkdirAll(bufferDir, 0o700); err != nil {
+		b.Fatal(err)
+	}
+	data, err := os.ReadFile(db)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bufferDir, "opencode.db"), data, 0o600); err != nil {
+		b.Fatal(err)
+	}
+	b.Setenv("HOME", dir)
+	b.Setenv("XDG_STATE_HOME", filepath.Join(dir, "xdg-state"))
+	b.Setenv("XDG_DATA_HOME", filepath.Join(dir, "xdg-data"))
+	b.Setenv("TRICH_OPENCODE_RUNTIME", "")
+
+	b.Run("cold", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			b.StopTimer()
+			svc := &contextService{
+				runtimeDir: runtimeDir,
+				vm:         newViewManager(),
+				containers: map[string]*containerBuffer{},
+				// Start as a fresh in-memory catalog so every iteration takes
+				// the full scan plus catalog-save path.
+				sessionCatalog: map[string]*codeSessionCatalogEntry{},
+			}
+			b.StartTimer()
+			svc.refreshSessionHistory()
+			b.StopTimer()
+			if n := len(svc.sessionCatalog); n != 300 {
+				b.Fatalf("catalog=%d want 300", n)
+			}
+		}
+	})
+
+	b.Run("warm", func(b *testing.B) {
+		svc := &contextService{
+			runtimeDir: runtimeDir,
+			vm:         newViewManager(),
+			containers: map[string]*containerBuffer{},
+		}
+		// Prime the scan cache and catalog once before timing.
+		svc.refreshSessionHistory()
+		if n := len(svc.sessionCatalog); n != 300 {
+			b.Fatalf("catalog=%d want 300", n)
+		}
+		b.ReportAllocs()
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			svc.refreshSessionHistory()
+		}
+		b.StopTimer()
+		if n := len(svc.sessionCatalog); n != 300 {
+			b.Fatalf("catalog=%d want 300", n)
+		}
+	})
+}

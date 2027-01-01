@@ -571,6 +571,7 @@ type contextService struct {
 	containers             map[string]*containerBuffer
 	sessionCatalog         map[string]*codeSessionCatalogEntry
 	sessionCatalogDirty    map[string]bool
+	sessionStoreScanCache  map[string]sessionStoreScanCacheEntry
 	containerEvents        chan containerEvent
 	runtimeDir             string
 	netEvents              chan []string

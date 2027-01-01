@@ -37,6 +37,7 @@ static int trich_backup_db(sqlite3 *dst, sqlite3 *src) {
 import "C"
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -48,22 +49,6 @@ import (
 	"time"
 	"unsafe"
 )
-
-// storeSessionInfo is one read-only row from an opencode SQLite store.
-type storeSessionInfo struct {
-	SessionID    string
-	ParentID     string
-	Title        string
-	Agent        string
-	Model        string
-	Provider     string
-	Variant      string
-	Directory    string
-	FirstMessage string
-	LastMessage  string
-	CreatedAt    int64
-	UpdatedAt    int64
-}
 
 type sqliteStore struct {
 	db *C.sqlite3
@@ -339,6 +324,106 @@ func (s *sqliteStore) queryRowsBind(sqlText string, bind ...string) ([]map[strin
 	return out, nil
 }
 
+// sqliteColumnText reads one cell as the exact string queryRowsBind produced:
+// NULL and nil column_text become "", while other storage classes go through
+// SQLite's text rendering and C-string semantics (truncated at the first NUL).
+func sqliteColumnText(stmt *C.sqlite3_stmt, col C.int) string {
+	if C.sqlite3_column_type(stmt, col) == C.SQLITE_NULL {
+		return ""
+	}
+	ptr := C.sqlite3_column_text(stmt, col)
+	if ptr == nil {
+		return ""
+	}
+	n := int(C.sqlite3_column_bytes(stmt, col))
+	if n <= 0 {
+		return ""
+	}
+	b := unsafe.Slice((*byte)(unsafe.Pointer(ptr)), n)
+	if i := bytes.IndexByte(b, 0); i >= 0 {
+		b = b[:i]
+	}
+	return string(b)
+}
+
+type sqliteRowScanner struct {
+	stmt *C.sqlite3_stmt
+}
+
+func (r *sqliteRowScanner) Text(col int) string {
+	return sqliteColumnText(r.stmt, C.int(col))
+}
+
+// Cell mirrors queryTypedRowsBind's typed cell conversion for one column.
+func (r *sqliteRowScanner) Cell(col int) sqliteCell {
+	c := C.int(col)
+	switch C.sqlite3_column_type(r.stmt, c) {
+	case C.SQLITE_NULL:
+		return sqliteCell{Kind: sqliteCellNull}
+	case C.SQLITE_INTEGER:
+		return sqliteCell{Kind: sqliteCellInt, Int: int64(C.sqlite3_column_int64(r.stmt, c))}
+	case C.SQLITE_FLOAT:
+		return sqliteCell{Kind: sqliteCellFloat, Float: float64(C.sqlite3_column_double(r.stmt, c))}
+	default:
+		return sqliteCell{Kind: sqliteCellText, Text: sqliteColumnText(r.stmt, c)}
+	}
+}
+
+func bindSQLiteText(stmt *C.sqlite3_stmt, bind []string) error {
+	for i, arg := range bind {
+		ca := C.CString(arg)
+		rc := C.trich_bind_text(stmt, C.int(i+1), ca)
+		C.free(unsafe.Pointer(ca))
+		if rc != C.SQLITE_OK {
+			return fmt.Errorf("bind failed")
+		}
+	}
+	return nil
+}
+
+func (s *sqliteStore) sqliteStepError(fallback string) error {
+	msg := strings.TrimSpace(C.GoString(C.sqlite3_errmsg(s.db)))
+	if msg == "" {
+		msg = fallback
+	}
+	return fmt.Errorf("%s", msg)
+}
+
+// queryDirect prepares once and invokes fn per row without materializing
+// intermediate map[string]string / map[string]sqliteCell rows. errMsg selects
+// queryTypedRowsBind-style SQLite error text instead of generic messages.
+func (s *sqliteStore) queryDirect(sqlText string, bind []string, errMsg bool, fn func(*sqliteRowScanner) error) error {
+	csql := C.CString(sqlText)
+	defer C.free(unsafe.Pointer(csql))
+	var stmt *C.sqlite3_stmt
+	if rc := C.sqlite3_prepare_v2(s.db, csql, -1, &stmt, nil); rc != C.SQLITE_OK {
+		if errMsg {
+			return s.sqliteStepError("prepare failed")
+		}
+		return fmt.Errorf("prepare failed")
+	}
+	defer C.sqlite3_finalize(stmt)
+	if err := bindSQLiteText(stmt, bind); err != nil {
+		return err
+	}
+	scanner := &sqliteRowScanner{stmt: stmt}
+	for {
+		rc := C.sqlite3_step(stmt)
+		if rc == C.SQLITE_DONE {
+			return nil
+		}
+		if rc != C.SQLITE_ROW {
+			if errMsg {
+				return s.sqliteStepError("step failed")
+			}
+			return fmt.Errorf("step failed")
+		}
+		if err := fn(scanner); err != nil {
+			return err
+		}
+	}
+}
+
 // sqliteCell is one typed result value from a read-only opencode query.
 // NULL is distinct from empty text so status/watch can preserve JSON nulls.
 type sqliteCellKind int
@@ -497,15 +582,12 @@ func (s *sqliteStore) tableColumns(table string) map[string]bool {
 	if table == "" {
 		return cols
 	}
-	rows, err := s.queryRows("PRAGMA table_info(" + table + ")")
-	if err != nil {
-		return cols
-	}
-	for _, r := range rows {
-		if name := strings.ToLower(strings.TrimSpace(r["name"])); name != "" {
+	_ = s.queryDirect("PRAGMA table_info("+table+")", nil, false, func(sc *sqliteRowScanner) error {
+		if name := strings.ToLower(strings.TrimSpace(sc.Text(1))); name != "" {
 			cols[name] = true
 		}
-	}
+		return nil
+	})
 	return cols
 }
 
@@ -519,8 +601,8 @@ func (s *sqliteStore) firstTable(candidates ...string) (string, map[string]bool)
 	return "", nil
 }
 
-func storeIntColumn(row map[string]string, col string) int64 {
-	raw := strings.TrimSpace(row[col])
+func storeIntColumnString(raw string) int64 {
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return 0
 	}
@@ -529,6 +611,23 @@ func storeIntColumn(row map[string]string, col string) int64 {
 		return 0
 	}
 	return v
+}
+
+func storeIntColumn(row map[string]string, col string) int64 {
+	return storeIntColumnString(row[col])
+}
+
+// sqliteColumnStoreInt matches storeIntColumn on a queryRowsBind row: integer
+// cells read directly, other storage classes go through SQLite's text form.
+func sqliteColumnStoreInt(stmt *C.sqlite3_stmt, col C.int) int64 {
+	switch C.sqlite3_column_type(stmt, col) {
+	case C.SQLITE_NULL:
+		return 0
+	case C.SQLITE_INTEGER:
+		return int64(C.sqlite3_column_int64(stmt, col))
+	default:
+		return storeIntColumnString(sqliteColumnText(stmt, col))
+	}
 }
 
 func parseStoreModel(raw string) (string, string, string) {
@@ -608,36 +707,39 @@ func readOpenCodeStoreSessions(path string, limit int) ([]storeSessionInfo, erro
 	}
 	sqlText := fmt.Sprintf("SELECT %s FROM %s ORDER BY %s LIMIT %d",
 		strings.Join(selectExpr, ", "), table, order, limit)
-	rows, err := st.queryRows(sqlText)
+	out := make([]storeSessionInfo, 0, 16)
+	if limit < 16 {
+		out = make([]storeSessionInfo, 0, limit)
+	}
+	sids := make([]string, 0, cap(out))
+	err = st.queryDirect(sqlText, nil, false, func(sc *sqliteRowScanner) error {
+		sid := SanitizeCatalogText(strings.TrimSpace(sc.Text(0)), 256)
+		if sid == "" {
+			return nil
+		}
+		title := SanitizeCatalogText(strings.TrimSpace(sc.Text(1)), 240)
+		if title == "" {
+			title = sid
+		}
+		modelID, provider, variant := parseStoreModel(sc.Text(4))
+		out = append(out, storeSessionInfo{
+			SessionID: sid,
+			ParentID:  SanitizeCatalogText(strings.TrimSpace(sc.Text(2)), 256),
+			Title:     title,
+			Agent:     SanitizeCatalogText(strings.TrimSpace(sc.Text(3)), MaxOpenCodeCatalogID),
+			Model:     modelID, Provider: provider, Variant: variant,
+			Directory: SanitizeCatalogText(strings.TrimSpace(sc.Text(5)), 4096),
+			CreatedAt: sqliteColumnStoreInt(sc.stmt, 6),
+			UpdatedAt: sqliteColumnStoreInt(sc.stmt, 7),
+		})
+		sids = append(sids, sid)
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
 	msgTable, msgCols := st.firstTable("session_message")
 	hasMsg := msgTable != "" && msgCols["session_id"] && msgCols["type"] && msgCols["data"] && msgCols["seq"]
-	out := make([]storeSessionInfo, 0, len(rows))
-	sids := make([]string, 0, len(rows))
-	for _, r := range rows {
-		sid := SanitizeCatalogText(strings.TrimSpace(r["id"]), 256)
-		if sid == "" {
-			continue
-		}
-		title := SanitizeCatalogText(strings.TrimSpace(r["title"]), 240)
-		if title == "" {
-			title = sid
-		}
-		modelID, provider, variant := parseStoreModel(r["model"])
-		out = append(out, storeSessionInfo{
-			SessionID: sid,
-			ParentID:  SanitizeCatalogText(strings.TrimSpace(r["parent_id"]), 256),
-			Title:     title,
-			Agent:     SanitizeCatalogText(strings.TrimSpace(r["agent"]), MaxOpenCodeCatalogID),
-			Model:     modelID, Provider: provider, Variant: variant,
-			Directory: SanitizeCatalogText(strings.TrimSpace(r["directory"]), 4096),
-			CreatedAt: storeIntColumn(r, "time_created"),
-			UpdatedAt: storeIntColumn(r, "time_updated"),
-		})
-		sids = append(sids, sid)
-	}
 	if hasMsg && len(sids) > 0 {
 		// Batch the first/last preview lookups per returned session into
 		// grouped reads instead of two prepared queries per session (N+1).
@@ -685,7 +787,13 @@ func readSessionMessageBulkText(st *sqliteStore, sids []string, expr, agg, where
 		sqlText := fmt.Sprintf(
 			"SELECT session_id, %s AS msg_text, %s AS msg_seq FROM session_message WHERE session_id IN (%s) AND %s GROUP BY session_id",
 			expr, agg, strings.Join(marks, ","), where)
-		rows, err := st.queryRowsBind(sqlText, chunk...)
+		err := st.queryDirect(sqlText, chunk, false, func(sc *sqliteRowScanner) error {
+			sid := sc.Text(0)
+			if sid != "" {
+				out[sid] = sc.Text(1)
+			}
+			return nil
+		})
 		if err != nil {
 			scalarSQL := fmt.Sprintf("SELECT %s FROM session_message WHERE session_id = ? AND %s ORDER BY seq %s LIMIT 1",
 				expr, where, order)
@@ -695,12 +803,6 @@ func readSessionMessageBulkText(st *sqliteStore, sids []string, expr, agg, where
 				}
 			}
 			continue
-		}
-		for _, row := range rows {
-			sid := row["session_id"]
-			if sid != "" {
-				out[sid] = row["msg_text"]
-			}
 		}
 	}
 	return out
@@ -772,6 +874,52 @@ type storeCandidate struct {
 	BufferID string
 }
 
+// pruneStoreScanCache drops entries for stores that are no longer among the
+// active candidates (deleted, hidden, or outside this context).
+func (s *contextService) pruneStoreScanCache(candidates []storeCandidate) {
+	if s == nil || len(s.sessionStoreScanCache) == 0 {
+		return
+	}
+	active := make(map[string]bool, len(candidates))
+	for _, cand := range candidates {
+		active[cand.Path] = true
+	}
+	for path := range s.sessionStoreScanCache {
+		if !active[path] {
+			delete(s.sessionStoreScanCache, path)
+		}
+	}
+}
+
+// openCodeStoreSessionsCached returns the candidate store's sessions, reusing
+// the previous scan when the database and its -wal sidecar keep the same
+// file identity/state. Unchanged stores are not reopened or queried again.
+func (s *contextService) openCodeStoreSessionsCached(path string) ([]storeSessionInfo, error) {
+	before := openCodeStoreScanStateFor(path)
+	if entry, ok := s.sessionStoreScanCache[path]; ok && entry.state == before {
+		return entry.sessions, nil
+	}
+	infos, err := readOpenCodeStoreSessions(path, MaxCodeSessionList)
+	if err != nil {
+		delete(s.sessionStoreScanCache, path)
+		return nil, err
+	}
+	after := openCodeStoreScanStateFor(path)
+	if after != before {
+		// The store changed while it was being scanned; do not cache a
+		// snapshot under an uncertain file state.
+		delete(s.sessionStoreScanCache, path)
+		return infos, nil
+	}
+	if s.sessionStoreScanCache == nil {
+		s.sessionStoreScanCache = make(map[string]sessionStoreScanCacheEntry)
+	}
+	if _, exists := s.sessionStoreScanCache[path]; exists || len(s.sessionStoreScanCache) < maxSessionStoreScanCacheEntries {
+		s.sessionStoreScanCache[path] = sessionStoreScanCacheEntry{state: after, sessions: infos}
+	}
+	return infos, nil
+}
+
 func (s *contextService) refreshSessionHistory() {
 	if s == nil {
 		return
@@ -824,8 +972,10 @@ func (s *contextService) refreshSessionHistory() {
 			changed = true
 		}
 	}
-	for _, cand := range s.opencodeStoreCandidates() {
-		infos, err := readOpenCodeStoreSessions(cand.Path, MaxCodeSessionList)
+	candidates := s.opencodeStoreCandidates()
+	s.pruneStoreScanCache(candidates)
+	for _, cand := range candidates {
+		infos, err := s.openCodeStoreSessionsCached(cand.Path)
 		if err != nil {
 			continue
 		}
