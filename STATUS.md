@@ -13,7 +13,7 @@ status detail is archived in `docs/history/status-2027-01-01.md`.)
 | --- | --- |
 | Daily driver | Native Trich. Electron Bred is opt-in oracle/benchmark reference only. |
 | Parallel work | Claims are `active` rows in `LEDGER.md` with owner/session + touched area; `./bin/trich-dev status` shows them. |
-| Loop budgets | Gate wall/CPU/RSS and Node-free status in `bench/results/` and the latest M9 evidence rows. |
+| Loop budgets | Gate wall/CPU/RSS and Node-free status in `bench/results/` and the latest M9 evidence rows; gate p50/p95 + flake budget protocol in `bench/GATE.md` (`bench/gate-stats.mjs`). |
 
 ## In flight
 
@@ -27,6 +27,21 @@ status detail is archived in `docs/history/status-2027-01-01.md`.)
 - M9-T1..T9: working-model docs, ledger/status/tier hygiene, Go-native agent-cli harness + m4/m5/profile-e2e/session-check conversion, SQLite ownership record D28, runtime `ui.*` tuning options, host ASan/UBSan `san` target, slim docs with `docs/history/` archive, Dir `v`/`dir view` Electron parity, and flake fixes (flat dir-watch baseline, unified-check watcher race, 138-vc parity shell wait).
 - M8-T91: VC pull (`C-x v u`) runs Bred's `git-pull-with-name` PATH helper with neat `Shell: git-pull-with-name` output title.
 - Loop numbers: Node startup ~24.5 ms/call; 102/102 selected host agent scripts PASS with `agent-shim.sh`; `bin/trich-profile-e2e-check.sh` and `bin/trich-session-check.sh` PASS; flake regression evidence in `LEDGER.md` M9-T9.
+
+## External adapters
+
+Pins, compatibility checks and fallback rules are in `DECISIONS.md` D31.
+
+| Adapter | Pin / boundary | Fallback / risk |
+| --- | --- | --- |
+| opencode | v2.4.4 (`docker/opencode/opencode-version.json`); HTTP/SSE + CLI supervisor + read-only local DB seed | fixture/mock and manual `--opencode-url`; primary-surface risk |
+| SQLite | system libsqlite3 via cgo; owned caches/indexes (D28) | `CGO_ENABLED=0` in-memory/HTTP-only; external DBs read-only |
+| tree-sitter | vendored pins in `syntax/NOTICE.md` | lexical/plain fallback; lazy bounded parsing |
+| containers | Docker/Podman for Code containers (D25) | preflight refusal + structured error; real runtime validation owner-host (M5-T5) |
+
+Residual Node `.mjs` under `bin/`, `contracts/`, `oracle/`, `bench/` is
+oracle/reference tooling only; the daily path stays Node-free
+(`bin/trich-nodefree-check.sh`).
 
 ## Decisions needed from owner
 

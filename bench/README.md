@@ -683,6 +683,11 @@ defaults were lowered separately in todo 113 (see the direct-runner section
 below). Timing targets are informational and regression enforcement is opt-in
 via `perf-gate.mjs`.
 
+Gate latency/flake accounting (wall/CPU p50/p95, zero clean-head failures,
+flake triage) is defined in `bench/GATE.md`. Aggregate repeated gate `--json`
+results with `node bench/gate-stats.mjs FILE...` (selftest
+`node bench/gate-stats-selftest.mjs`).
+
 ```
 # Worker fast gate (documented subset: host fast scripts, logic-go 27/61,
 # m5/check --tier fast 4/11; <=30s target, lock wait reported separately)

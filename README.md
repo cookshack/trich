@@ -17,6 +17,9 @@ Start here:
   owner/session + touched area), milestones, completed task rows, statuses
 - `DECISIONS.md` — durable architecture decisions and owner directions only;
   per-change notes are in `docs/history/decisions-notes.md`
+- `docs/OWNERSHIP.md` — host/service seam ownership rules and host-local
+  built-in audit (D30)
+- `bench/GATE.md` — gate p50/p95 latency and flake budget protocol
 - `STATUS.md` — short living inventory (in-flight, recently landed, latest
   gate, budgets, blockers); superseded long-form detail is in `docs/history/`
 - `scenarios/` — event-script scenarios and text contract format notes (`scenarios/README.md`)

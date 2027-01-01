@@ -568,6 +568,53 @@ navigation contract, using the owner-approved hybrid D with pragmatic staging:
   absolute directories. `@`-prefixed user paths are ordinary literal relative
   paths, never magic targets.
 
+### D30 — Host/service ownership seam and generic server-composed surfaces (owner-requested architecture review, 2027-01-01)
+
+The host is a window/renderer client; the per-context service owns persistent
+and protocol-visible state (D17/D18/D19/D21). Window-local UI (D20) stays in the
+host, but new domain state, mutations and any surface that agents, restore or
+alternate clients must see belong to the service first. Normative split and the
+current host-local exception audit: `docs/OWNERSHIP.md`.
+
+- Service owns buffers/layout, surface rows/cells/actions, domain objects,
+  command/keymap/option semantics, filesystem/git/process/symbol/search data,
+  restore state, caches, `seq`, audit.
+- Host owns Wayland/input/render/hit-testing/caches, transient prompt/overlay
+  text until submit, selection/clipboard UI, window chrome, local logs.
+- New built-in surfaces are delivered as versioned generic rows/cells/actions/
+  hit-regions (D19), not new host-only special views. Existing host-local
+  built-ins listed in `docs/OWNERSHIP.md` are compatibility exceptions only and
+  must move to the service/generic surface model if they need new mutations or
+  restore state.
+- Host-only fields or commands with no service emitter/test are seam
+  regressions.
+
+### D31 — External dependency boundary and risk register (owner-requested architecture review, 2027-01-01)
+
+Every external runtime/protocol dependency has one owning boundary adapter, a
+pinned or observed version, a redaction-safe compatibility probe/check where
+possible, and a defined fallback/degraded path; adding or upgrading one
+requires updating this register:
+
+- **opencode v2.4.4** (`docker/opencode/opencode-version.json`): HTTP/SSE
+  adapter, CLI supervisor, read-only local DB seed. Attach/reattach health/
+  version detection and structured error attention; fixture/mock adapter for
+  tests and manual static `--opencode-url` fallback. Primary-surface risk: stay
+  on the public API/events and keep DB reads read-only/optional.
+- **libsqlite3 via cgo** (D28 owned caches/indexes; external stores read-only):
+  validation/corruption/wrong-path handling and `CGO_ENABLED=0` in-memory/
+  HTTP-only fallback.
+- **Vendored tree-sitter runtime/grammars** (`syntax/NOTICE.md` pins,
+  `SHA256SUMS`): lazy/bounded parsing with timeouts/caps and lexical/plain
+  fallback; new grammar pins are additive and must preserve D22 gates.
+- **Container runtime Docker/Podman** (D25 Code containers): discovery/
+  preflight refusal and structured errors; static/fixture adapter remains
+  manual/test fallback; real-container validation is owner-host (M5-T5).
+
+Residual Node `.mjs` in `bin/`, `contracts/`, `oracle/`, `bench/` is oracle/
+reference tooling only; new daily-path behaviour must not add a Node dependency
+(`bin/trich-nodefree-check.sh`).
+
 ## Owner directions preserved from the retired todo queue
 
 - **Path policy (2026-12-22):** Trich may attempt any requested filesystem
