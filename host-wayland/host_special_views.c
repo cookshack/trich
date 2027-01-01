@@ -21906,9 +21906,9 @@ static int host_vs_occ_pick_new(const HostVsOcc *occ, int n, int origin,
 
   if (n <= 0)
     return -1;
-  if (origin < 0)
-    origin = 0;
   if (!backward) {
+    if (origin < 0)
+      origin = 0;
     for (i = 0; i < n; i++)
       if (occ[i].row >= origin)
         return i;
@@ -22040,7 +22040,11 @@ static int host_vs_local_update(Host *h, int advance, const char *action,
     return 1;
   }
   if (advance == 0) {
-    idx = host_vs_occ_pick_new(occ, n, vs->origin_selection, vs->backward);
+    int origin = vs->origin_selection;
+
+    if (vs->recall_skip)
+      origin += vs->backward ? -1 : 1;
+    idx = host_vs_occ_pick_new(occ, n, origin, vs->backward);
     if (idx < 0) {
       vs->have_match = 0;
       vs->failed = 1;
@@ -22472,6 +22476,9 @@ static void host_vs_accept(Host *h, const char *action, const char *source) {
     return;
   if (vs->in_flight)
     host_vs_cancel_request(h, source);
+  if (vs->qlen > 0)
+    snprintf(h->view_search_last_query, sizeof(h->view_search_last_query),
+             "%s", vs->query);
   host_vs_log(h, action ? action : "accept", "keep", source);
   host_vs_clear(h);
   h->redraw_needed = 1;
@@ -22528,6 +22535,8 @@ static void host_vs_query_changed(Host *h, const char *source) {
   }
   if (vs->kind == HOST_VIEW_SEARCH_CODE) {
     vs->pending_from_row = vs->origin_valid ? vs->origin_selection : 0;
+    if (vs->recall_skip)
+      vs->pending_from_row += vs->backward ? -1 : 1;
     vs->pending_forward = !vs->backward;
     (void)host_vs_code_send(h, "update", source);
   }
@@ -22588,6 +22597,24 @@ int host_view_search_text(Host *h, const char *text) {
   return 1;
 }
 
+static int host_vs_recall_last(Host *h, int backward, const char *source) {
+  HostViewSearch *vs = &h->view_search;
+  const char *last = h->view_search_last_query;
+
+  if (!last || !last[0])
+    return 0;
+  snprintf(vs->query, sizeof(vs->query), "%s", last);
+  vs->qlen = strlen(vs->query);
+  vs->backward = backward ? 1 : 0;
+  vs->recall_skip = 1;
+  host_vs_query_changed(h, source ? source : "key");
+  vs->recall_skip = 0;
+  host_vs_log(h, "recall", backward ? "backward" : "forward",
+              source ? source : "key");
+  h->redraw_needed = 1;
+  return 1;
+}
+
 int host_view_search_key(Host *h, const char *seq) {
   HostViewSearch *vs = h ? &h->view_search : NULL;
 
@@ -22618,6 +22645,8 @@ int host_view_search_key(Host *h, const char *seq) {
   if (strcmp(seq, "C-s") == 0) {
     vs->backward = 0;
     if (vs->qlen == 0) {
+      if (host_vs_recall_last(h, 0, "key"))
+        return 1;
       host_vs_log(h, "direction", "forward", "key");
       return 1;
     }
@@ -22630,6 +22659,8 @@ int host_view_search_key(Host *h, const char *seq) {
   if (strcmp(seq, "C-r") == 0) {
     vs->backward = 1;
     if (vs->qlen == 0) {
+      if (host_vs_recall_last(h, 1, "key"))
+        return 1;
       host_vs_log(h, "direction", "backward", "key");
       return 1;
     }

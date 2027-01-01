@@ -1339,9 +1339,10 @@ Coverage: `host-wayland/tests/276-view-search.sh`,
 selection/context menu/pending prefix; physical Escape cancels instead of
 quit), `283-searchbar-style.sh` (scaled prompt query, prompt-colour underline
 normal/failed, visible-match highlights retained on failed search, same-row
-failed C-g partial/full redraw parity), updated `095-buffers-modehelp.sh` and
-focused host regressions; details in `DECISIONS.md` and
-`host-wayland/README.md`.
+failed C-g partial/full redraw parity), new `285-view-search-exit-recall.sh`
+(quiet C-f exit without shrug; double C-s/C-r recalls last accepted term and
+skips current row), updated `095-buffers-modehelp.sh` and focused host
+regressions; details in `DECISIONS.md` and `host-wayland/README.md`.
 
 ## Code stream event deltas + background throttle + Dir watcher idle CPU (M8-T59, 2026-12-31)
 

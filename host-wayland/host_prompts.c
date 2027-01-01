@@ -338,6 +338,18 @@ void host_key_empty(Host *h, const char *seq, const char *source) {
   mode = host_command_mode_name(h);
   ctx = h->svc ? "service" : "core";
   log_escape_text_limit(seq ? seq : "", seqbuf, sizeof(seqbuf), 120);
+  if (h->view_search_exit_noshrug) {
+    /* A non-search key exits view search keeping the match; if that key is
+     * unbound in the underlying view (e.g. C-f in a read-only list/Code
+     * buffer), treat it as a quiet low-risk search exit rather than a shrug. */
+    h->view_search_exit_noshrug = 0;
+    printf("info host_key_empty seq=\"%s\" source=%s context=%s surface=%s "
+           "mode=%s reason=search_exit_noop\n",
+           seqbuf, source ? source : "key", ctx, mode, mode);
+    fflush(stdout);
+    h->redraw_needed = 1;
+    return;
+  }
   printf("info host_key_empty seq=\"%s\" source=%s context=%s surface=%s "
          "mode=%s reason=no_command\n",
          seqbuf, source ? source : "key", ctx, mode, mode);

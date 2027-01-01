@@ -4585,6 +4585,7 @@ static int host_apply_key_seq_impl_raw(Host *h, const char *seq) {
 
   if (!h)
     return 0;
+  h->view_search_exit_noshrug = 0;
   host_vc_commit_pending_ui(h);
   host_special_sync_ui(h);
   host_shrug_clear(h);
@@ -4599,8 +4600,10 @@ static int host_apply_key_seq_impl_raw(Host *h, const char *seq) {
       host_view_search_reset(h, "key");
     else if (host_view_search_key_local(key))
       return host_view_search_key(h, key);
-    else
+    else {
       host_view_search_exit_keep(h, "key");
+      h->view_search_exit_noshrug = 1;
+    }
   }
   if (host_context_menu_active(h)) {
     /* Context-menu navigation owns Escape/C-g/Down/Up/Home/End/Enter/Space;
@@ -5041,6 +5044,7 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
   int ok;
 
   if (h) {
+    h->view_search_exit_noshrug = 0;
     host_shrug_clear(h);
     host_message_echo_clear(h);
     h->page_goal_valid = 0;

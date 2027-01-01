@@ -9029,7 +9029,15 @@ View search is modal for cancellation: `C-g`/`Escape` cancel it before visual
 text selection, context-menu, or pending-prefix handling (so a Code-buffer
 search ends on the first `C-g` even with a selected range or open menu), and a
 physical `Escape` routes to search cancel instead of quit handling; a selected
-range still remains for a subsequent `Escape`/`C-g` after search closes.
+range still remains for a subsequent `Escape`/`C-g` after search closes. A
+non-search key exits keeping the match and then runs normally; if that key is
+unbound in the underlying view (for example habitual `C-f` in a read-only
+list/Code buffer), the no-command shrug is suppressed and logged as
+`host_key_empty ... reason=search_exit_noop` instead. After a valid exit
+(`Enter` or a non-search exit key) the last non-empty term is remembered: with
+the prompt empty, double `C-s`/`C-r` recalls that term and searches from the
+current origin while skipping the current match row in the recalled direction;
+`C-g`/`Escape` cancel does not overwrite the remembered term.
 Current matches use the search-bar `prompt_border` highlight and other
 occurrences in visible rows use `selection_bg`; failed searches still keep
 those visible occurrence highlights instead of clearing them when the prompt

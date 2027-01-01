@@ -1185,6 +1185,7 @@ typedef struct {
   char query[HOST_VIEW_SEARCH_QUERY_CAP + 1];
   size_t qlen;
   int backward;
+  int recall_skip;
   int have_match;
   int failed;
   int match_valid;
@@ -3001,6 +3002,11 @@ struct Host {
   HostSearch search;
   /* General in-view C-s jump search (window-only; see host_view_search_*). */
   HostViewSearch view_search;
+  /* Last accepted non-empty view-search term for double-C-s recall, plus a
+   * one-dispatch flag suppressing the no-command shrug when a non-search key
+   * exits view search and is unbound in the underlying view. */
+  char view_search_last_query[HOST_VIEW_SEARCH_QUERY_CAP + 1];
+  int view_search_exit_noshrug;
   /* Todo 068 symbol query overlays (window-only; read-only service ops). */
   HostWorkspaceSymbol wsym;
   HostReferences refs;

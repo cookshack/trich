@@ -3418,3 +3418,10 @@ Short transcripts still float the prompt directly under the content.
   partial redraw is used (`full=0`) and all step PPMs (including the cancelled
   failed prompt frame) equal full-redraw output; plus `276`/`278`/`280`/`282`/
   `230`/`095` PASS. Host-only; no service/protocol/restore changes.
+
+## View-search quiet exit keys + double-C-s previous-term recall (M8-T64, 2027-01-01)
+
+- Owner requests: habitual low-risk exit keys such as `C-f` after searching (`xx`) exited search but showed the shrug in read-only views; and after a valid search exit, double `C-s` should recall the previous search term.
+- Quiet exit: the modal view-search exit path now sets a one-dispatch `view_search_exit_noshrug` flag when a non-local key accepts/keeps the match; `host_key_empty` checks it and returns quietly with `reason=search_exit_noop` instead of calling `host_shrug_show`/`host_yell`. Bound underlying keys still execute normally; flag clears at the start of every key/text dispatch and after use.
+- Recall: `Host.view_search_last_query` stores the last non-empty query accepted via `Enter` or non-search exit; cancelled searches keep the previous term. With view search active and query empty, `C-s` or `C-r` recalls that term, searches in that direction, and skips the current match row (`recall_skip` bumps the origin row +1 forward / -1 backward for local and Code rows, with backward pick handling negative origin as no-match). `C-r` recall is the backward mirror; cancel still restores the origin.
+- Coverage: new `host-wayland/tests/285-view-search-exit-recall.sh` (Buffers and Code `C-f` quiet exit no `host_shrug`, double `C-s` recall skipping current row, end-stop failed recall, cancel not overwriting last term, Code async recall) PASS; `100`, `194`, `230`, `276`, `278`, `280`, `282` PASS. Host-only; no service/protocol/restore changes.
