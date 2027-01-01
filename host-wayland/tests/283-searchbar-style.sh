@@ -66,6 +66,15 @@ view-search status
 key C-s
 text zzznomatch
 view-search status
+key C-g
+buffers select alpha.txt
+key C-s
+text alpha
+view-search status
+key C-s
+view-search status
+key C-g
+view-search status
 SCRIPT
 
 set +e
@@ -100,6 +109,35 @@ if grep -q '^info service_response .*ok=0' "$D283/host.out"; then
   exit 1
 fi
 
+D283_FULL="$D283/full-steps"
+mkdir -p "$D283_FULL"
+set +e
+HOME="$D283_WORK" TRICH_SECRET_TOKEN="$D283_TOKEN_VALUE" \
+  API_KEY="$D283_TOKEN_VALUE" \
+  XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 50 "$BIN" \
+  --socket "$D283_SOCK" --token-file "$D283_TOKEN" --role edit \
+  --work "$D283_WORK" --exit-after-ready --script "$D283/script.txt" \
+  --ppm-step-dir "$D283_FULL" --ppm "$D283/full.ppm" \
+  --width 800 --height 400 --no-syntax --theme dark --full-redraw \
+  >"$D283/full.out" 2>"$D283/full.err"
+rc=$?
+set -e
+if [ "$rc" -ne 0 ]; then
+  echo "test 283: full-redraw host exited $rc" >&2
+  cat "$D283/full.out" "$D283/full.err" >&2 || true
+  exit 1
+fi
+if ! grep -q '^info redraw .* full=0 ' "$D283/host.out"; then
+  echo "test 283: partial redraw not used in normal run" >&2
+  exit 1
+fi
+for f in "$D283_STEPS"/step-*.ppm; do
+  b=$(basename "$f")
+  if ! cmp -s "$f" "$D283_FULL/$b"; then
+    echo "test 283: partial vs full redraw differs at $b" >&2
+    exit 1
+  fi
+done
 export D283 D283_STEPS
 node - "$D283/host.out" <<'NODE'
 const fs = require('fs')
@@ -212,6 +250,22 @@ const none = countColor(noIm, promptBlue, okBar.x, contentY0,
                         okBar.x + okBar.w, 400 - 24)
 if (kept <= none + 100)
   fail('failed highlight retention not visible vs no-match (kept ' + kept + ', none ' + none + ')')
+// 19-27 same-row origin: search alpha at alpha's own row, C-s fails at end,
+// C-g restores the same selection/scroll and must clear the prompt row.
+{
+  const end27 = vs(27)
+  if (end27.active !== 0) fail('C-g did not close same-row failed search: ' + end27.line)
+  const v25 = vs(25)
+  if (v25.failed !== 1) fail('same-row C-s expected failed end: ' + v25.line)
+  const cancelIm = readPPM(stepsDir + '/step-27.ppm')
+  let underlineLeft = 0
+  for (let x = endBar.x; x < endBar.x + endBar.w; x++) {
+    const c = px(cancelIm, x, endBar.y + endBar.h - 1)
+    if (same(c, promptBlue) || same(c, synOrange)) underlineLeft++
+  }
+  if (underlineLeft > endBar.w / 2)
+    fail('prompt underline remained after C-g cancel: ' + underlineLeft + ' px')
+}
 console.log('  search bar style/highlight assertions PASS')
 NODE
 printf '%s\n' 'test: PASS search prompt scaling + prompt-colour underline + failed-search highlight retention'

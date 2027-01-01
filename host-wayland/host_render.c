@@ -21889,6 +21889,7 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     HostOccurrenceState occ;
     HostSearchBarState search_bar;
     int search_bar_target = 0;
+    int view_search_bar_target = 0;
     int g0;
     int g1;
     int g;
@@ -22171,6 +22172,29 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
       pbase = host_visual_hash_i64(pbase, search_bar.match_start);
       pbase = host_visual_hash_i64(pbase, search_bar.match_end);
       pbase = host_visual_hash_i64(pbase, search_bar.backward);
+    }
+    /* Non-editable view search (Buffers/Code Overview/Key Bindings/Options/
+     * Code) draws its bar on the active pane modeline and highlights matched
+     * rows, so its active/query/failed/current-match state must dirty that
+     * pane's rows even when selection/scroll/content did not otherwise change
+     * (for example C-g cancelling a failed search on the same origin row). */
+    view_search_bar_target = h->view_search.active &&
+                             host_view_search_target_valid(h) &&
+                             p == service_active_pane(v);
+    pbase = host_visual_hash_i64(pbase, view_search_bar_target);
+    if (view_search_bar_target) {
+      const HostViewSearch *vs = &h->view_search;
+
+      pbase = host_visual_hash_str(pbase, vs->query);
+      pbase = host_visual_hash_i64(pbase, (long long)vs->qlen);
+      pbase = host_visual_hash_i64(pbase, vs->failed);
+      pbase = host_visual_hash_i64(pbase, vs->have_match);
+      pbase = host_visual_hash_i64(pbase, vs->match_valid);
+      pbase = host_visual_hash_i64(pbase, vs->match_row);
+      pbase = host_visual_hash_i64(pbase, vs->match_field);
+      pbase = host_visual_hash_i64(pbase, vs->match_col);
+      pbase = host_visual_hash_i64(pbase, vs->match_count);
+      pbase = host_visual_hash_i64(pbase, vs->backward);
     }
     if (ae && host_entry_is_text_editable(ae)) {
       HostOccurrenceOptions oo;

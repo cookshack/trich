@@ -9038,7 +9038,11 @@ draws the prompt query larger (adaptive up to 1.25x within the modeline row,
 kept clear of the border for any line height/font zoom) and adds a full-width
 prompt-coloured underline border like the prompt panels (`prompt_border`
 normally, `SYN_ERROR` orange on failed search; logged as `prompt_scale` and
-`underline_h`). Query text and row text are never logged.
+`underline_h`). Non-editable view-search bar state (`active`, query,
+failed/current-match coordinates) is mixed into the active pane's dirty-row
+scene hash so partial redraw repaints the modeline row when the prompt opens,
+changes, fails, or is cancelled even if selection/scroll did not otherwise
+change. Query text and row text are never logged.
 
 - **Buffers**: host-local row fields (mode/name/path) respect the active `/`
   filter and only search visible rows; `f` is no longer a Buffers filter key

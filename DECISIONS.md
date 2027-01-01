@@ -3397,3 +3397,24 @@ Short transcripts still float the prompt directly under the content.
   failed-end visible highlight pixels retained versus no-match frame) PASS;
   `230`/`276`/`278`/`280`/`282` PASS. Host-only; no service/protocol/restore
   changes.
+
+## View-search prompt stale pixels after C-g on failed search (M8-T63, 2027-01-01)
+
+- Owner report: after the failed-search highlight retention change, `C-g`
+  appeared to fail in one case — the orange prompt stayed on screen.
+- State was clearing (`view_search.active=0`), but partial dirty-row redraw did
+  not repaint the active pane's modeline row because `host_scene_build_rows()`
+  only hashed `search_bar_target` (editable/Go service search bar), not the
+  non-editable `HostViewSearch` bar state. When cancelling a failed search
+  restored the same origin selection/scroll (e.g. search match on the origin
+  row), the pane hash was unchanged and the stale bar pixels remained.
+- Fix: mix `view_search_bar_target` (active + target valid + active pane) plus
+  query/qlen/failed/have_match/match_valid/match_row/field/col/count/backward
+  into `pbase` for that pane, so opening/editing/failing/cancelling/highlighting
+  view search dirties the modeline and matched rows and partial redraw matches
+  full redraw byte-for-byte.
+- Coverage: extended `host-wayland/tests/283-searchbar-style.sh` with same-row
+  failed search + C-g cancel steps and a `--full-redraw` parity run; asserts
+  partial redraw is used (`full=0`) and all step PPMs (including the cancelled
+  failed prompt frame) equal full-redraw output; plus `276`/`278`/`280`/`282`/
+  `230`/`095` PASS. Host-only; no service/protocol/restore changes.
