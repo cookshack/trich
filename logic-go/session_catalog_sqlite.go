@@ -73,6 +73,17 @@ func sessionCatalogSQLiteLoad(path string) (map[string]*codeSessionCatalogEntry,
 // per-store scan fingerprints/session metadata. v1 catalogs keep loading and
 // migrate to v2 on the next save.
 func sessionCatalogSQLiteLoadState(path string) (sessionCatalogSQLiteState, bool) {
+	return sessionCatalogSQLiteLoadStateForCandidates(path, nil)
+}
+
+// sessionCatalogSQLiteLoadStateForCandidates is the refresh-path variant: when
+// live is non-nil, store-scan session metadata is decoded only for candidate
+// stores whose persisted file/WAL fingerprint matches the live fingerprint at
+// load time. All other rows still load their fingerprints (so stale rows can be
+// pruned and invalid fingerprints dropped) without JSON-decoding their sessions
+// payloads. A nil live map preserves the full strict loader semantics used by
+// catalog-only callers and tests.
+func sessionCatalogSQLiteLoadStateForCandidates(path string, live map[string]openCodeStoreScanState) (sessionCatalogSQLiteState, bool) {
 	var zero sessionCatalogSQLiteState
 	fi, err := os.Lstat(path)
 	if err != nil || validateSessionCatalogFileInfo(fi) != nil || fi.Size() > maxSessionCatalogSQLiteBytes {
@@ -90,27 +101,31 @@ func sessionCatalogSQLiteLoadState(path string) (sessionCatalogSQLiteState, bool
 	if err != nil || !ok || (schema != sessionCatalogSchemaV1 && schema != sessionCatalogSchemaV2) {
 		return zero, false
 	}
-	rows, err := db.queryRows("SELECT session_id, entry FROM sessions")
+	out := map[string]*codeSessionCatalogEntry{}
+	err = db.queryDirect("SELECT session_id, entry FROM sessions", nil, false, func(sc *sqliteRowScanner) error {
+		rawEntry := sc.Bytes(1)
+		if len(rawEntry) == 0 || len(rawEntry) > 4*1024*1024 {
+			return nil
+		}
+		var e codeSessionCatalogEntry
+		if err := json.Unmarshal(rawEntry, &e); err != nil {
+			return nil
+		}
+		if e.SessionID == "" || sc.Text(0) != e.SessionID {
+			return nil
+		}
+		if len(e.Mounts) > 64 || len(e.MountRefs) > 64 {
+			return nil
+		}
+		out[e.SessionID] = sanitizeCatalogEntry(&e)
+		return nil
+	})
 	if err != nil {
 		return zero, false
 	}
-	out := map[string]*codeSessionCatalogEntry{}
-	for _, row := range rows {
-		var e codeSessionCatalogEntry
-		if err := json.Unmarshal([]byte(row["entry"]), &e); err != nil {
-			continue
-		}
-		if e.SessionID == "" || row["session_id"] != e.SessionID {
-			continue
-		}
-		if len(e.Mounts) > 64 || len(e.MountRefs) > 64 {
-			continue
-		}
-		out[e.SessionID] = sanitizeCatalogEntry(&e)
-	}
 	state := sessionCatalogSQLiteState{Entries: out}
 	if schema == sessionCatalogSchemaV2 {
-		scans, dropped, reset := sessionCatalogSQLiteLoadStoreScans(db)
+		scans, dropped, reset := sessionCatalogSQLiteLoadStoreScans(db, live)
 		state.StoreScans = scans
 		state.DroppedStoreScans = dropped
 		state.ResetStoreScans = reset
@@ -162,7 +177,7 @@ func sessionCatalogSQLiteValidStorePath(path string) bool {
 	return filepath.Clean(path) == path
 }
 
-func sessionCatalogSQLiteLoadStoreScans(db *sqliteStore) (map[string]sessionStoreScanCacheEntry, []string, bool) {
+func sessionCatalogSQLiteLoadStoreScans(db *sqliteStore, live map[string]openCodeStoreScanState) (map[string]sessionStoreScanCacheEntry, []string, bool) {
 	out := map[string]sessionStoreScanCacheEntry{}
 	dropped := []string{}
 	reset := false
@@ -238,41 +253,61 @@ func sessionCatalogSQLiteLoadStoreScans(db *sqliteStore) (map[string]sessionStor
 			drop()
 			return nil
 		}
-		rawSessions := sc.Text(11)
-		if len(rawSessions) > maxSessionCatalogStoreScanBlobBytes {
-			drop()
-			return nil
+		state := openCodeStoreScanState{
+			DB: storeFileScanState{
+				Path: rawPath, Exists: true, Regular: true,
+				Dev: dbDev, Ino: dbIno, Size: dbSize, MtimeNs: dbMtime,
+			},
+			WAL: storeFileScanState{
+				Path: rawPath + "-wal", Exists: walExists == 1, Regular: walExists == 1,
+				Dev: walDev, Ino: walIno, Size: walSize, MtimeNs: walMtime,
+			},
 		}
-		var infos []storeSessionInfo
-		if err := json.Unmarshal([]byte(rawSessions), &infos); err != nil || len(infos) > MaxCodeSessionList {
-			drop()
-			return nil
+		decodeSessions := live == nil
+		if live != nil {
+			if liveState, ok := live[rawPath]; ok && liveState == state {
+				decodeSessions = true
+			}
 		}
-		clean := sanitizeStoreSessionInfos(infos)
-		dirtySanitized := len(clean) != len(infos)
-		if !dirtySanitized {
-			for i := range infos {
-				if sanitizeStoreSessionInfo(infos[i]) != infos[i] {
+		var clean []storeSessionInfo
+		if decodeSessions {
+			rawSessions := sc.Bytes(11)
+			if len(rawSessions) > maxSessionCatalogStoreScanBlobBytes {
+				drop()
+				return nil
+			}
+			var infos []storeSessionInfo
+			if err := json.Unmarshal(rawSessions, &infos); err != nil || len(infos) > MaxCodeSessionList {
+				drop()
+				return nil
+			}
+			clean = make([]storeSessionInfo, 0, len(infos))
+			seen := make(map[string]bool, len(infos))
+			dirtySanitized := false
+			for _, info := range infos {
+				sanitized := sanitizeStoreSessionInfo(info)
+				if sanitized != info {
 					dirtySanitized = true
+				}
+				if sanitized.SessionID == "" || seen[sanitized.SessionID] {
+					dirtySanitized = true
+					continue
+				}
+				seen[sanitized.SessionID] = true
+				clean = append(clean, sanitized)
+				if len(clean) >= MaxCodeSessionList {
+					dirtySanitized = dirtySanitized || len(infos) > len(clean)
 					break
 				}
 			}
-		}
-		if dirtySanitized {
-			dropped = append(dropped, rawPath)
+			if dirtySanitized {
+				dropped = append(dropped, rawPath)
+			}
 		}
 		out[rawPath] = sessionStoreScanCacheEntry{
-			state: openCodeStoreScanState{
-				DB: storeFileScanState{
-					Path: rawPath, Exists: true, Regular: true,
-					Dev: dbDev, Ino: dbIno, Size: dbSize, MtimeNs: dbMtime,
-				},
-				WAL: storeFileScanState{
-					Path: rawPath + "-wal", Exists: walExists == 1, Regular: walExists == 1,
-					Dev: walDev, Ino: walIno, Size: walSize, MtimeNs: walMtime,
-				},
-			},
-			sessions: clean,
+			state:          state,
+			sessions:       clean,
+			sessionsLoaded: decodeSessions,
 		}
 		return nil
 	})

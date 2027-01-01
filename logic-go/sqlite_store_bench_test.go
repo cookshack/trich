@@ -173,11 +173,17 @@ func BenchmarkRefreshSessionHistoryStoreFixture(b *testing.B) {
 		vm:         newViewManager(),
 		containers: map[string]*containerBuffer{},
 	}
+	defer svc.closeSessionCatalogWriter()
+	svc.refreshSessionHistory()
+	if err := svc.flushSessionCatalog(); err != nil {
+		b.Fatal(err)
+	}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		svc.refreshSessionHistory()
 	}
+	b.StopTimer()
 	if n := len(svc.sessionCatalog); n != 300 {
 		b.Fatalf("catalog=%d want 300", n)
 	}
@@ -217,10 +223,15 @@ func BenchmarkRefreshSessionHistoryColdWarm(b *testing.B) {
 			}
 			b.StartTimer()
 			svc.refreshSessionHistory()
+			if err := svc.flushSessionCatalog(); err != nil {
+				b.StopTimer()
+				b.Fatal(err)
+			}
 			b.StopTimer()
 			if n := len(svc.sessionCatalog); n != 300 {
 				b.Fatalf("catalog=%d want 300", n)
 			}
+			svc.closeSessionCatalogWriter()
 		}
 	})
 
@@ -230,8 +241,12 @@ func BenchmarkRefreshSessionHistoryColdWarm(b *testing.B) {
 			vm:         newViewManager(),
 			containers: map[string]*containerBuffer{},
 		}
+		defer svc.closeSessionCatalogWriter()
 		// Prime the scan cache and catalog once before timing.
 		svc.refreshSessionHistory()
+		if err := svc.flushSessionCatalog(); err != nil {
+			b.Fatal(err)
+		}
 		if n := len(svc.sessionCatalog); n != 300 {
 			b.Fatalf("catalog=%d want 300", n)
 		}

@@ -569,12 +569,6 @@ type contextService struct {
 	containerCfg           containerConfig
 	supervisor             *supervisorClient
 	containers             map[string]*containerBuffer
-	sessionCatalog         map[string]*codeSessionCatalogEntry
-	sessionCatalogDirty    map[string]bool
-	sessionStoreScanCache  map[string]sessionStoreScanCacheEntry
-	sessionStoreScanDirty  map[string]bool
-	sessionStoreScanReset  bool
-	sessionCatalogWriter   *sessionCatalogSQLiteWriter
 	containerEvents        chan containerEvent
 	runtimeDir             string
 	netEvents              chan []string
@@ -640,6 +634,22 @@ type contextService struct {
 	nextDockerID uint64
 	dockerJobs   map[string]*dockerJob
 	dockerWG     sync.WaitGroup
+
+	// Coalesced Code Sessions catalog persistence state.
+	sessionCatalog            map[string]*codeSessionCatalogEntry
+	sessionCatalogDirty       map[string]bool
+	sessionCatalogStateMu     sync.Mutex
+	sessionCatalogGenSeq      uint64
+	sessionCatalogDirtyGen    map[string]uint64
+	sessionCatalogDirtyPath   map[string]string
+	sessionStoreScanCache     map[string]sessionStoreScanCacheEntry
+	sessionStoreScanDirty     map[string]bool
+	sessionStoreScanDirtyGen  map[string]uint64
+	sessionStoreScanDirtyPath map[string]string
+	sessionStoreScanReset     bool
+	sessionStoreScanResetGen  uint64
+	sessionCatalogPersist     *sessionCatalogPersister
+	sessionCatalogWriter      *sessionCatalogSQLiteWriter
 }
 
 func newContextService(core *SliceCore, ioc serviceIO, contextID, role string, queueBound int) *contextService {

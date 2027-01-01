@@ -33,7 +33,9 @@ func buildCatalogBenchmarkService(b *testing.B, entries, dirtyUpserts, dirtyDele
 	for sid := range svc.sessionCatalog {
 		svc.markSessionCatalogDirty(sid)
 	}
-	svc.saveSessionCatalog()
+	if err := svc.flushSessionCatalog(); err != nil {
+		b.Fatalf("initial catalog flush: %v", err)
+	}
 	if len(svc.sessionCatalogDirty) != 0 {
 		b.Fatalf("initial catalog save left %d dirty", len(svc.sessionCatalogDirty))
 	}
@@ -62,6 +64,7 @@ func BenchmarkSessionCatalogSave(b *testing.B) {
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			svc, dirtySids := buildCatalogBenchmarkService(b, tc.entries, tc.dirtyUpserts, tc.dirtyDeletes)
+			defer svc.closeSessionCatalogWriter()
 			path := svc.sessionCatalogPath()
 			b.ReportAllocs()
 			b.ResetTimer()
@@ -72,7 +75,9 @@ func BenchmarkSessionCatalogSave(b *testing.B) {
 					}
 					svc.markSessionCatalogDirty(sid)
 				}
-				svc.saveSessionCatalog()
+				if err := svc.flushSessionCatalog(); err != nil {
+					b.Fatalf("save flush: %v", err)
+				}
 				if len(svc.sessionCatalogDirty) != 0 {
 					b.Fatalf("save left dirty entries")
 				}
@@ -80,6 +85,57 @@ func BenchmarkSessionCatalogSave(b *testing.B) {
 			b.StopTimer()
 			if entries, ok := sessionCatalogSQLiteLoad(path); !ok || len(entries) != tc.entries {
 				b.Fatalf("catalog load after benchmark: ok=%v entries=%d want %d", ok, len(entries), tc.entries)
+			}
+		})
+	}
+}
+
+func BenchmarkSessionCatalogBurstAsyncEnqueue(b *testing.B) {
+	svc, dirtySids := buildCatalogBenchmarkService(b, 64, 32, 0)
+	defer svc.closeSessionCatalogWriter()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		for _, sid := range dirtySids {
+			e := svc.sessionCatalog[sid]
+			if e != nil {
+				e.UpdatedAt++
+			}
+			gen := svc.markSessionCatalogDirty(sid)
+			svc.scheduleCatalogEntryMutation(sid, e, gen)
+		}
+	}
+	// Coalesced background writes run asynchronously; stop the timer before the
+	// deterministic final durability check.
+	b.StopTimer()
+	if err := svc.flushSessionCatalog(); err != nil {
+		b.Fatalf("flush burst: %v", err)
+	}
+}
+
+func BenchmarkSessionCatalogBurstClose(b *testing.B) {
+	for _, tc := range []struct {
+		name    string
+		entries int
+	}{
+		{"single_entry", 1},
+		{"burst_64", 64},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				b.StopTimer()
+				svc := &contextService{
+					runtimeDir:          b.TempDir(),
+					sessionCatalog:      map[string]*codeSessionCatalogEntry{},
+					sessionCatalogDirty: map[string]bool{},
+				}
+				for j := 0; j < tc.entries; j++ {
+					sid := fmt.Sprintf("ses_close_%04d", j)
+					svc.catalogPut(catalogTestEntry(sid, "Close"))
+				}
+				b.StartTimer()
+				svc.closeSessionCatalogWriter()
 			}
 		})
 	}

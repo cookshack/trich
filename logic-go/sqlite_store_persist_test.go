@@ -668,7 +668,7 @@ func TestSessionCatalogUnsafeAndSymlinkFallback(t *testing.T) {
 		if err := os.Chmod(catalogPath, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		svc.saveSessionCatalog()
+		mustFlushCatalogForTest(t, svc)
 		if len(svc.sessionCatalogDirty) != 0 || len(svc.sessionStoreScanDirty) != 0 {
 			t.Fatalf("recovered save left dirty: catalog=%v scan=%v", svc.sessionCatalogDirty, svc.sessionStoreScanDirty)
 		}
@@ -754,6 +754,7 @@ func TestSessionCatalogWriterPersistsStoreScansInSameTransaction(t *testing.T) {
 	svc := newPersistTestService(runtimeDir)
 	svc.ensureSessionCatalogLoaded()
 	svc.catalogPut(catalogTestEntry("ses_manual", "Manual"))
+	mustFlushCatalogForTest(t, svc)
 	w := svc.sessionCatalogWriter
 	if w == nil || w.db == nil || w.scanUpsert == nil || w.scanDel == nil || !w.initialized {
 		t.Fatalf("writer scan statements not initialized: %+v", w)
@@ -761,6 +762,7 @@ func TestSessionCatalogWriterPersistsStoreScansInSameTransaction(t *testing.T) {
 	dbHandle, upsert, del, scanUpsert, scanDel := w.db, w.upsert, w.del, w.scanUpsert, w.scanDel
 
 	svc.refreshSessionHistory()
+	mustFlushCatalogForTest(t, svc)
 	if svc.sessionCatalogWriter != w || w.db != dbHandle || w.upsert != upsert || w.del != del ||
 		w.scanUpsert != scanUpsert || w.scanDel != scanDel {
 		t.Fatal("refresh reopened catalog writer or statements")
@@ -785,7 +787,9 @@ func TestSessionCatalogWriterPersistsStoreScansInSameTransaction(t *testing.T) {
 	svc.sessionCatalog["ses_huge"] = catalogTestEntry("ses_huge", "Huge")
 	svc.sessionCatalog["ses_huge"].Title = strings.Repeat("x", 4*1024*1024+100)
 	svc.markSessionCatalogDirty("ses_huge")
-	svc.saveSessionCatalog()
+	if err := flushCatalogForTest(t, svc); err == nil {
+		t.Fatal("oversized dual save unexpectedly succeeded")
+	}
 	if w := svc.sessionCatalogWriter; w != nil && w.db != nil {
 		t.Fatalf("failed dual save left writer open: %+v", w)
 	}
@@ -804,7 +808,7 @@ func TestSessionCatalogWriterPersistsStoreScansInSameTransaction(t *testing.T) {
 	// Fix the oversized entry and retry: both catalog and scan rows commit.
 	delete(svc.sessionCatalog, "ses_huge")
 	delete(svc.sessionCatalogDirty, "ses_huge")
-	svc.saveSessionCatalog()
+	mustFlushCatalogForTest(t, svc)
 	if len(svc.sessionCatalogDirty) != 0 || len(svc.sessionStoreScanDirty) != 0 {
 		t.Fatalf("retry save left dirty: catalog=%v scan=%v",
 			svc.sessionCatalogDirty, svc.sessionStoreScanDirty)

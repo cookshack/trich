@@ -49,8 +49,9 @@ type openCodeStoreScanState struct {
 }
 
 type sessionStoreScanCacheEntry struct {
-	state    openCodeStoreScanState
-	sessions []storeSessionInfo
+	state          openCodeStoreScanState
+	sessions       []storeSessionInfo
+	sessionsLoaded bool
 }
 
 func storeFileScanStateFor(path string) storeFileScanState {
@@ -81,16 +82,16 @@ func openCodeStoreScanStateFor(path string) openCodeStoreScanState {
 // control-character-free metadata sanitization so persisted scan rows never
 // carry raw store text beyond the same bounded previews.
 func sanitizeStoreSessionInfo(info storeSessionInfo) storeSessionInfo {
-	info.SessionID = SanitizeCatalogText(info.SessionID, 256)
-	info.ParentID = SanitizeCatalogText(info.ParentID, 256)
-	info.Title = SanitizeCatalogText(info.Title, 240)
-	info.Agent = SanitizeCatalogText(info.Agent, MaxOpenCodeCatalogID)
-	info.Model = SanitizeCatalogText(info.Model, MaxOpenCodeCatalogID)
-	info.Provider = SanitizeCatalogText(info.Provider, MaxOpenCodeCatalogID)
-	info.Variant = SanitizeCatalogText(info.Variant, MaxOpenCodeCatalogID)
-	info.Directory = SanitizeCatalogText(info.Directory, 4096)
-	info.FirstMessage = SanitizeCatalogText(info.FirstMessage, 240)
-	info.LastMessage = SanitizeCatalogText(info.LastMessage, 240)
+	info.SessionID = sanitizeCatalogTextFast(info.SessionID, 256)
+	info.ParentID = sanitizeCatalogTextFast(info.ParentID, 256)
+	info.Title = sanitizeCatalogTextFast(info.Title, 240)
+	info.Agent = sanitizeCatalogTextFast(info.Agent, MaxOpenCodeCatalogID)
+	info.Model = sanitizeCatalogTextFast(info.Model, MaxOpenCodeCatalogID)
+	info.Provider = sanitizeCatalogTextFast(info.Provider, MaxOpenCodeCatalogID)
+	info.Variant = sanitizeCatalogTextFast(info.Variant, MaxOpenCodeCatalogID)
+	info.Directory = sanitizeCatalogTextFast(info.Directory, 4096)
+	info.FirstMessage = sanitizeCatalogTextFast(info.FirstMessage, 240)
+	info.LastMessage = sanitizeCatalogTextFast(info.LastMessage, 240)
 	return info
 }
 

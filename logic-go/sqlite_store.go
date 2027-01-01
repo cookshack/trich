@@ -354,6 +354,29 @@ func (r *sqliteRowScanner) Text(col int) string {
 	return sqliteColumnText(r.stmt, C.int(col))
 }
 
+// Bytes returns a temporary read-only view of a cell's bytes (truncated at the
+// first NUL, matching sqliteColumnText). The slice is only valid until the next
+// sqlite3_step and must not be retained.
+func (r *sqliteRowScanner) Bytes(col int) []byte {
+	c := C.int(col)
+	if C.sqlite3_column_type(r.stmt, c) == C.SQLITE_NULL {
+		return nil
+	}
+	n := int(C.sqlite3_column_bytes(r.stmt, c))
+	if n <= 0 {
+		return nil
+	}
+	ptr := C.sqlite3_column_blob(r.stmt, c)
+	if ptr == nil {
+		return nil
+	}
+	b := unsafe.Slice((*byte)(ptr), n)
+	if i := bytes.IndexByte(b, 0); i >= 0 {
+		b = b[:i]
+	}
+	return b
+}
+
 // Cell mirrors queryTypedRowsBind's typed cell conversion for one column.
 func (r *sqliteRowScanner) Cell(col int) sqliteCell {
 	c := C.int(col)
@@ -641,7 +664,7 @@ func parseStoreModel(raw string) (string, string, string) {
 	}
 	get := func(k string) string {
 		if v, ok := m[k].(string); ok {
-			return SanitizeCatalogText(v, MaxOpenCodeCatalogID)
+			return sanitizeCatalogTextFast(v, MaxOpenCodeCatalogID)
 		}
 		return ""
 	}
@@ -713,22 +736,22 @@ func readOpenCodeStoreSessions(path string, limit int) ([]storeSessionInfo, erro
 	}
 	sids := make([]string, 0, cap(out))
 	err = st.queryDirect(sqlText, nil, false, func(sc *sqliteRowScanner) error {
-		sid := SanitizeCatalogText(strings.TrimSpace(sc.Text(0)), 256)
+		sid := sanitizeCatalogTextFast(strings.TrimSpace(sc.Text(0)), 256)
 		if sid == "" {
 			return nil
 		}
-		title := SanitizeCatalogText(strings.TrimSpace(sc.Text(1)), 240)
+		title := sanitizeCatalogTextFast(strings.TrimSpace(sc.Text(1)), 240)
 		if title == "" {
 			title = sid
 		}
 		modelID, provider, variant := parseStoreModel(sc.Text(4))
 		out = append(out, storeSessionInfo{
 			SessionID: sid,
-			ParentID:  SanitizeCatalogText(strings.TrimSpace(sc.Text(2)), 256),
+			ParentID:  sanitizeCatalogTextFast(strings.TrimSpace(sc.Text(2)), 256),
 			Title:     title,
-			Agent:     SanitizeCatalogText(strings.TrimSpace(sc.Text(3)), MaxOpenCodeCatalogID),
+			Agent:     sanitizeCatalogTextFast(strings.TrimSpace(sc.Text(3)), MaxOpenCodeCatalogID),
 			Model:     modelID, Provider: provider, Variant: variant,
-			Directory: SanitizeCatalogText(strings.TrimSpace(sc.Text(5)), 4096),
+			Directory: sanitizeCatalogTextFast(strings.TrimSpace(sc.Text(5)), 4096),
 			CreatedAt: sqliteColumnStoreInt(sc.stmt, 6),
 			UpdatedAt: sqliteColumnStoreInt(sc.stmt, 7),
 		})
@@ -753,10 +776,10 @@ func readOpenCodeStoreSessions(path string, limit int) ([]storeSessionInfo, erro
 			"type IN ('user', 'assistant') AND "+lastExpr+" IS NOT NULL", "DESC")
 		for i := range out {
 			if first, ok := firsts[out[i].SessionID]; ok {
-				out[i].FirstMessage = SanitizeCatalogText(strings.TrimSpace(first), 240)
+				out[i].FirstMessage = sanitizeCatalogTextFast(strings.TrimSpace(first), 240)
 			}
 			if last, ok := lasts[out[i].SessionID]; ok {
-				out[i].LastMessage = SanitizeCatalogText(strings.TrimSpace(last), 240)
+				out[i].LastMessage = sanitizeCatalogTextFast(strings.TrimSpace(last), 240)
 			}
 		}
 	}
@@ -899,7 +922,7 @@ func (s *contextService) pruneStoreScanCache(candidates []storeCandidate) {
 // changed/re-scanned stores mark their persisted catalog scan row dirty.
 func (s *contextService) openCodeStoreSessionsCached(path string) ([]storeSessionInfo, error) {
 	before := openCodeStoreScanStateFor(path)
-	if entry, ok := s.sessionStoreScanCache[path]; ok && entry.state == before {
+	if entry, ok := s.sessionStoreScanCache[path]; ok && entry.state == before && entry.sessionsLoaded {
 		return entry.sessions, nil
 	}
 	prev, existed := s.sessionStoreScanCache[path]
@@ -926,8 +949,8 @@ func (s *contextService) openCodeStoreSessionsCached(path string) ([]storeSessio
 		s.sessionStoreScanCache = make(map[string]sessionStoreScanCacheEntry)
 	}
 	if existed || len(s.sessionStoreScanCache) < maxSessionStoreScanCacheEntries {
-		s.sessionStoreScanCache[path] = sessionStoreScanCacheEntry{state: after, sessions: infos}
-		if !existed || prev.state != after || !storeSessionInfosEqual(prev.sessions, infos) {
+		s.sessionStoreScanCache[path] = sessionStoreScanCacheEntry{state: after, sessions: infos, sessionsLoaded: true}
+		if !existed || prev.state != after || !prev.sessionsLoaded || !storeSessionInfosEqual(prev.sessions, infos) {
 			s.markStoreScanDirty(path)
 		}
 	}
@@ -938,7 +961,15 @@ func (s *contextService) refreshSessionHistory() {
 	if s == nil {
 		return
 	}
-	s.ensureSessionCatalogLoaded()
+	// Compute active store candidates and their live fingerprints first so a
+	// fresh context only decodes persisted store-scan session payloads for
+	// candidate stores whose persisted fingerprint still matches.
+	candidates := s.opencodeStoreCandidates()
+	liveScans := make(map[string]openCodeStoreScanState, len(candidates))
+	for _, cand := range candidates {
+		liveScans[cand.Path] = openCodeStoreScanStateFor(cand.Path)
+	}
+	s.ensureSessionCatalogLoadedForRefresh(liveScans)
 	if s.sessionCatalog == nil {
 		return
 	}
@@ -978,6 +1009,12 @@ func (s *contextService) refreshSessionHistory() {
 		if e == nil || e.SessionID == "" {
 			return
 		}
+		// Most refreshes of an already-catalogued session change nothing. Text
+		// from store scans and existing catalog entries is already sanitized, so
+		// compare before allocating a sanitized copy.
+		if prev := s.sessionCatalog[e.SessionID]; prev != nil && catalogMetaEqual(prev, e) {
+			return
+		}
 		clean := sanitizeCatalogEntry(e)
 		prev := s.sessionCatalog[clean.SessionID]
 		if prev == nil || !catalogMetaEqual(prev, clean) {
@@ -986,7 +1023,6 @@ func (s *contextService) refreshSessionHistory() {
 			changed = true
 		}
 	}
-	candidates := s.opencodeStoreCandidates()
 	s.pruneStoreScanCache(candidates)
 	for _, cand := range candidates {
 		infos, err := s.openCodeStoreSessionsCached(cand.Path)
@@ -1003,12 +1039,12 @@ func (s *contextService) refreshSessionHistory() {
 			}
 			for _, info := range infos {
 				isLive := live[aid+"\x00"+info.SessionID]
-				entry := s.catalogEntryCopy(info.SessionID)
-				if entry == nil {
+				entry, ok := s.catalogEntryValue(info.SessionID)
+				if !ok {
 					if isLive {
 						continue
 					}
-					entry = &codeSessionCatalogEntry{SessionID: info.SessionID}
+					entry = codeSessionCatalogEntry{SessionID: info.SessionID}
 				}
 				entry.ParentID = info.ParentID
 				if info.ParentID != "" {
@@ -1079,7 +1115,7 @@ func (s *contextService) refreshSessionHistory() {
 				} else if entry.Status == "" || entry.Status == "closed" {
 					entry.Status = "idle"
 				}
-				updateEntry(entry)
+				updateEntry(&entry)
 			}
 			continue
 		}
@@ -1102,12 +1138,12 @@ func (s *contextService) refreshSessionHistory() {
 			}
 			aid := primary.ID
 			isLive := live[aid+"\x00"+info.SessionID]
-			entry := s.catalogEntryCopy(info.SessionID)
-			if entry == nil {
+			entry, ok := s.catalogEntryValue(info.SessionID)
+			if !ok {
 				if isLive {
 					continue
 				}
-				entry = &codeSessionCatalogEntry{SessionID: info.SessionID}
+				entry = codeSessionCatalogEntry{SessionID: info.SessionID}
 			}
 			entry.ParentID = info.ParentID
 			if entry.Title == "" {
@@ -1142,7 +1178,7 @@ func (s *contextService) refreshSessionHistory() {
 			} else if entry.Status == "" || entry.Status == "closed" {
 				entry.Status = "idle"
 			}
-			updateEntry(entry)
+			updateEntry(&entry)
 		}
 	}
 	// Running adapters may expose stored sessions over HTTP too (custom
@@ -1168,12 +1204,12 @@ func (s *contextService) refreshSessionHistory() {
 					continue
 				}
 				isLive := live[aid+"\x00"+info.SessionID]
-				entry := s.catalogEntryCopy(info.SessionID)
-				if entry == nil {
+				entry, ok := s.catalogEntryValue(info.SessionID)
+				if !ok {
 					if isLive {
 						continue
 					}
-					entry = &codeSessionCatalogEntry{SessionID: info.SessionID}
+					entry = codeSessionCatalogEntry{SessionID: info.SessionID}
 				}
 				if entry.Title == "" {
 					entry.Title = info.Title
@@ -1204,11 +1240,11 @@ func (s *contextService) refreshSessionHistory() {
 				} else if entry.Status == "" || entry.Status == "closed" {
 					entry.Status = "idle"
 				}
-				updateEntry(entry)
+				updateEntry(&entry)
 			}
 		}
 	}
-	if changed || len(s.sessionStoreScanDirty) > 0 || s.sessionStoreScanReset {
+	if changed || s.hasDirtyStoreScanState() {
 		s.saveSessionCatalog()
 	}
 }

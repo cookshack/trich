@@ -1333,6 +1333,10 @@ func (s *contextService) handleRestoreSave(req *JsonVal, id any, audit *auditMet
 			"restore-save needs the service started with --restore-file PATH", audit, nil)
 		return
 	}
+	// Restore-save is an explicit persistence boundary: flush any coalesced
+	// catalog/scan updates synchronously so the saved snapshot and catalog
+	// agree on disk.
+	_ = s.flushSessionCatalog()
 	rf := s.buildRestoreFile()
 	data, err := encodeRestoreFile(rf)
 	if err != nil {

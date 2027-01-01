@@ -36,10 +36,23 @@ func loadCatalogTestEntries(t *testing.T, path string) map[string]*codeSessionCa
 	return entries
 }
 
+func flushCatalogForTest(t *testing.T, svc *contextService) error {
+	t.Helper()
+	return svc.flushSessionCatalog()
+}
+
+func mustFlushCatalogForTest(t *testing.T, svc *contextService) {
+	t.Helper()
+	if err := svc.flushSessionCatalog(); err != nil {
+		t.Fatalf("catalog flush: %v", err)
+	}
+}
+
 func TestSessionCatalogWriterReusesHandleAcrossSaves(t *testing.T) {
 	svc := newCatalogTestService(t)
 	path := svc.sessionCatalogPath()
 	svc.catalogPut(catalogTestEntry("ses_one", "One"))
+	mustFlushCatalogForTest(t, svc)
 	w := svc.sessionCatalogWriter
 	if w == nil || w.db == nil || w.upsert == nil || w.del == nil || !w.initialized || w.path != path {
 		t.Fatalf("writer not initialized/open: %+v", w)
@@ -53,6 +66,7 @@ func TestSessionCatalogWriterReusesHandleAcrossSaves(t *testing.T) {
 	// Repeated upserts keep the same DB and prepared statements open.
 	for i := 0; i < 20; i++ {
 		svc.catalogPut(catalogTestEntry("ses_loop", strings.Repeat("x", i+1)))
+		mustFlushCatalogForTest(t, svc)
 		if svc.sessionCatalogWriter != w || w.db != db || w.upsert != upsert || w.del != del {
 			t.Fatalf("save %d reopened writer/db/statements", i)
 		}
@@ -70,6 +84,7 @@ func TestSessionCatalogWriterReusesHandleAcrossSaves(t *testing.T) {
 	if !svc.catalogRemove("ses_one") {
 		t.Fatal("catalogRemove returned false")
 	}
+	mustFlushCatalogForTest(t, svc)
 	if w.db != db || w.upsert != upsert || w.del != del {
 		t.Fatal("delete reopened writer")
 	}
@@ -83,6 +98,7 @@ func TestSessionCatalogWriterPathChangeResets(t *testing.T) {
 	svc := newCatalogTestService(t)
 	pathA := svc.sessionCatalogPath()
 	svc.catalogPut(catalogTestEntry("ses_a", "A"))
+	mustFlushCatalogForTest(t, svc)
 	w := svc.sessionCatalogWriter
 	if w == nil || w.db == nil || w.path != pathA {
 		t.Fatalf("writer A not open: %+v", w)
@@ -92,6 +108,7 @@ func TestSessionCatalogWriterPathChangeResets(t *testing.T) {
 	svc.runtimeDir = dirB
 	pathB := svc.sessionCatalogPath()
 	svc.catalogPut(catalogTestEntry("ses_b", "B"))
+	mustFlushCatalogForTest(t, svc)
 	if w.path != pathB || w.db == nil || w.upsert == nil || w.del == nil || !w.initialized {
 		t.Fatalf("writer not reset to B: %+v", w)
 	}
@@ -107,6 +124,7 @@ func TestSessionCatalogWriterPathChangeResets(t *testing.T) {
 	// Switching back to A reopens and writes the new dirty entry.
 	svc.runtimeDir = filepath.Dir(pathA)
 	svc.catalogPut(catalogTestEntry("ses_a2", "A2"))
+	mustFlushCatalogForTest(t, svc)
 	entriesA := loadCatalogTestEntries(t, pathA)
 	if entriesA["ses_a"] == nil || entriesA["ses_a2"] == nil {
 		t.Fatalf("switching back lost A entries: %#v", entriesA)
@@ -136,6 +154,9 @@ func TestSessionCatalogWriterRefusesSymlinkPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc.catalogPut(catalogTestEntry("ses_new", "New"))
+	if err := flushCatalogForTest(t, svc); err == nil {
+		t.Fatal("symlink save unexpectedly succeeded")
+	}
 	if len(svc.sessionCatalogDirty) == 0 || !svc.sessionCatalogDirty["ses_new"] {
 		t.Fatal("failed symlink save must retain dirty entries")
 	}
@@ -163,7 +184,7 @@ func TestSessionCatalogWriterRefusesSymlinkPath(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	svc.saveSessionCatalog()
+	mustFlushCatalogForTest(t, svc)
 	if len(svc.sessionCatalogDirty) != 0 {
 		t.Fatalf("recovered save left dirty: %v", svc.sessionCatalogDirty)
 	}
@@ -177,6 +198,7 @@ func TestSessionCatalogWriterRefusesUnsafeModeAndRecovers(t *testing.T) {
 	svc := newCatalogTestService(t)
 	path := svc.sessionCatalogPath()
 	svc.catalogPut(catalogTestEntry("ses_a", "A"))
+	mustFlushCatalogForTest(t, svc)
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -190,6 +212,9 @@ func TestSessionCatalogWriterRefusesUnsafeModeAndRecovers(t *testing.T) {
 		t.Fatal("unsafe-mode catalog loaded")
 	}
 	svc.catalogPut(catalogTestEntry("ses_b", "B"))
+	if err := flushCatalogForTest(t, svc); err == nil {
+		t.Fatal("unsafe-mode save unexpectedly succeeded")
+	}
 	if len(svc.sessionCatalogDirty) == 0 || !svc.sessionCatalogDirty["ses_b"] {
 		t.Fatal("unsafe-mode save must retain dirty entry")
 	}
@@ -205,7 +230,7 @@ func TestSessionCatalogWriterRefusesUnsafeModeAndRecovers(t *testing.T) {
 	if err := os.Chmod(path, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	svc.saveSessionCatalog()
+	mustFlushCatalogForTest(t, svc)
 	if len(svc.sessionCatalogDirty) != 0 {
 		t.Fatalf("recovered save left dirty: %v", svc.sessionCatalogDirty)
 	}
@@ -219,6 +244,7 @@ func TestSessionCatalogWriterReopensReplacedFile(t *testing.T) {
 	svc := newCatalogTestService(t)
 	path := svc.sessionCatalogPath()
 	svc.catalogPut(catalogTestEntry("ses_old", "Old"))
+	mustFlushCatalogForTest(t, svc)
 	w := svc.sessionCatalogWriter
 	oldDB := w.db
 
@@ -237,6 +263,7 @@ func TestSessionCatalogWriterReopensReplacedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc.catalogPut(catalogTestEntry("ses_new", "New"))
+	mustFlushCatalogForTest(t, svc)
 	if w.db == nil || w.db == oldDB || w.path != path || !w.initialized {
 		t.Fatalf("writer did not reopen replacement: %+v", w)
 	}
@@ -247,6 +274,7 @@ func TestSessionCatalogWriterReopensReplacedFile(t *testing.T) {
 	// Subsequent save reuses the reopened handle.
 	db := w.db
 	svc.catalogPut(catalogTestEntry("ses_new2", "New2"))
+	mustFlushCatalogForTest(t, svc)
 	if w.db != db {
 		t.Fatal("save after replacement reopened unnecessarily")
 	}
@@ -262,6 +290,7 @@ func TestSessionCatalogWriterDirtyBatchAndRollback(t *testing.T) {
 	for _, sid := range []string{"ses_a", "ses_b", "ses_c"} {
 		svc.catalogPut(catalogTestEntry(sid, strings.ToUpper(sid)))
 	}
+	mustFlushCatalogForTest(t, svc)
 
 	// One save applies deletes and upserts atomically.
 	svc.sessionCatalog["ses_c"] = catalogTestEntry("ses_c", "C updated")
@@ -272,7 +301,7 @@ func TestSessionCatalogWriterDirtyBatchAndRollback(t *testing.T) {
 		}
 		svc.markSessionCatalogDirty(sid)
 	}
-	svc.saveSessionCatalog()
+	mustFlushCatalogForTest(t, svc)
 	if len(svc.sessionCatalogDirty) != 0 {
 		t.Fatalf("dirty batch left entries: %v", svc.sessionCatalogDirty)
 	}
@@ -292,7 +321,9 @@ func TestSessionCatalogWriterDirtyBatchAndRollback(t *testing.T) {
 	svc.markSessionCatalogDirty("ses_c")
 	svc.markSessionCatalogDirty("ses_e")
 	svc.markSessionCatalogDirty("ses_huge")
-	svc.saveSessionCatalog()
+	if err := flushCatalogForTest(t, svc); err == nil {
+		t.Fatal("oversized transaction unexpectedly succeeded")
+	}
 	if w := svc.sessionCatalogWriter; w != nil && w.db != nil {
 		t.Fatalf("failed transaction left writer open: %+v", w)
 	}
@@ -309,7 +340,7 @@ func TestSessionCatalogWriterDirtyBatchAndRollback(t *testing.T) {
 	// remaining dirty delete/upsert batch.
 	delete(svc.sessionCatalog, "ses_huge")
 	delete(svc.sessionCatalogDirty, "ses_huge")
-	svc.saveSessionCatalog()
+	mustFlushCatalogForTest(t, svc)
 	if len(svc.sessionCatalogDirty) != 0 {
 		t.Fatalf("retry save left dirty: %v", svc.sessionCatalogDirty)
 	}
@@ -325,6 +356,7 @@ func TestSessionCatalogWriterCloseOnShutdown(t *testing.T) {
 	svc.stopCh = make(chan struct{})
 	path := svc.sessionCatalogPath()
 	svc.catalogPut(catalogTestEntry("ses_close", "Close"))
+	mustFlushCatalogForTest(t, svc)
 	if svc.sessionCatalogWriter == nil || svc.sessionCatalogWriter.db == nil {
 		t.Fatal("writer not open before shutdown")
 	}
@@ -337,6 +369,7 @@ func TestSessionCatalogWriterCloseOnShutdown(t *testing.T) {
 	}
 	// A later save after shutdown reopens cleanly (idempotent close path).
 	svc.catalogPut(catalogTestEntry("ses_after", "After"))
+	mustFlushCatalogForTest(t, svc)
 	if entries := loadCatalogTestEntries(t, path); entries["ses_after"] == nil {
 		t.Fatalf("save after close failed: %#v", entries)
 	}

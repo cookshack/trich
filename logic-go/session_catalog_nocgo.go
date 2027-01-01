@@ -22,6 +22,10 @@ func sessionCatalogSQLiteLoadState(path string) (sessionCatalogSQLiteState, bool
 	return sessionCatalogSQLiteState{}, false
 }
 
+func sessionCatalogSQLiteLoadStateForCandidates(path string, live map[string]openCodeStoreScanState) (sessionCatalogSQLiteState, bool) {
+	return sessionCatalogSQLiteState{}, false
+}
+
 func sessionCatalogSQLiteSave(path string, dirty map[string]bool, entries map[string]*codeSessionCatalogEntry) error {
 	return errors.New("session catalog sqlite unavailable in CGO_ENABLED=0 build")
 }
