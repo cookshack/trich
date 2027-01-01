@@ -1108,9 +1108,13 @@ func (a *httpOpenCodeAdapter) collectHistoryEvents(sid string) ([]ocmodel.OpenCo
 			}})
 		case "system":
 			if text := ocmodel.GetStr(m, "text"); text != "" {
-				events = append(events, ocmodel.OpenCodeEvent{Type: "session.instructions.updated", Created: created, Data: map[string]any{
+				data := map[string]any{
 					"sessionID": msid, "text": text,
-				}})
+				}
+				if mid != "" {
+					data["id"] = mid
+				}
+				events = append(events, ocmodel.OpenCodeEvent{Type: "session.instructions.updated", Created: created, Data: data})
 			}
 		case "assistant":
 			content, _ := m["content"].([]any)

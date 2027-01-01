@@ -1138,6 +1138,15 @@ type externalViewState struct {
 	// activity; the historical part stays in the transcript.
 	activeErrorPart string
 
+	// Runtime-only local opencode.db transcript seed reconciliation state
+	// (never serialized/persisted). When set, later HTTP history replay events
+	// for older messages are inserted in chronological order and unseen seeded
+	// parts can be reconciled against the authoritative replay.
+	seedReconcile  bool
+	seedPartOrders map[string]openCodeSeedOrder
+	seedInitial    map[string]bool
+	seedSeen       map[string]bool
+
 	// Turn-end waiting state for attention: a main session that finished a
 	// turn and is waiting on the user (ready) or that ended on an unrecovered
 	// failed tool call (tool-error). Cleared when the session becomes busy,
@@ -1451,6 +1460,12 @@ func externalPartSetMessageID(part *externalPart, data map[string]any) {
 func (e *externalViewState) upsertPart(id, typ string, created int64) *externalPart {
 	if e.partIdx == nil {
 		e.partIdx = make(map[string]int)
+	}
+	if e.seedReconcile {
+		if e.seedSeen == nil {
+			e.seedSeen = make(map[string]bool)
+		}
+		e.seedSeen[id] = true
 	}
 	// Real transcript work (text/tool/reasoning/note/inbox) proves a pending
 	// retry wait is over (Bred clearRetry); drop the transient status.
@@ -2275,6 +2290,13 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 	}
 	changed := false
 	var rec *serviceViewRec
+	seedBeforeParts := -1
+	if s.vm != nil && sessionID != "" {
+		if tr := s.vm.findExternal(adapterID, sessionID); tr != nil &&
+			tr.External != nil && tr.External.seedReconcile {
+			seedBeforeParts = len(tr.External.Parts)
+		}
+	}
 	switch ev.Type {
 	case "session.created":
 		parentID := GetStr(data, "parentID")
@@ -2526,7 +2548,11 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		if _, has := data["text"]; !has {
 			return false
 		}
-		part := ext.upsertPart(fmt.Sprintf("instructions:%d", len(ext.Parts)), "instructions", ev.Created)
+		id := GetStr(data, "id")
+		if id == "" {
+			id = fmt.Sprintf("instructions:%d", len(ext.Parts))
+		}
+		part := ext.upsertPart(id, "instructions", ev.Created)
 		part.Text = GetStr(data, "text")
 		if delta, ok := MapGet(data, "delta"); ok {
 			files := make([]string, 0, len(delta))
@@ -3133,6 +3159,11 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		rec = s.vm.findExternal(adapterID, sessionID)
 	}
 	if rec != nil && rec.External != nil {
+		if rec.External.seedReconcile && seedBeforeParts >= 0 {
+			if rec.External.reconcileOpenCodeSeedNewParts(ev, seedBeforeParts) {
+				changed = true
+			}
+		}
 		s.populateExternalPartFiles(rec)
 		// Reattach settles only on __reattach.done / timeout / error control
 		// events, never on the first replayed event.

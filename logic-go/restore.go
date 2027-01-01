@@ -4937,6 +4937,11 @@ func (s *contextService) queueExternalEvent(ev OpenCodeEvent) bool {
 // session) through the settle hook. An unreachable server emits no settle
 // signal and takes the timeout path armed by scheduleAdapterReattachTimeout.
 func (s *contextService) startRestoredHTTPAdapter(h restoringOpenCodeAdapter, adapterID string, restored []string, emit func(OpenCodeEvent)) {
+	// Seed the restored transcript from the local opencode.db before the
+	// adapter's HTTP/SSE discovery/history replay resolves, so the first
+	// restored frame shows rows immediately. Missing/malformed/unsafe stores
+	// leave the view untouched and fall back to HTTP replay alone.
+	s.seedRestoredTranscripts(adapterID, restored)
 	h.StartRestored(restored, emit, func(ev OpenCodeEvent) {
 		ev.AdapterID = adapterID
 		s.queueExternalEvent(ev)
@@ -5080,6 +5085,7 @@ func (s *contextService) markReattachAttached(rec *serviceViewRec) bool {
 		return false
 	}
 	ext := rec.External
+	ext.clearOpenCodeSeedState()
 	if ext.Reattach == "attached" && ext.Error == "" &&
 		ext.activeErrorPart == "" && ext.Status != "error" {
 		return false
@@ -5120,6 +5126,7 @@ func (s *contextService) markReattachError(rec *serviceViewRec, msg string) bool
 		return false
 	}
 	ext := rec.External
+	ext.clearOpenCodeSeedState()
 	changed := false
 	if ext.Reattach != "error" {
 		ext.Reattach = "error"
@@ -5190,6 +5197,9 @@ func (s *contextService) applyReattachControl(ev OpenCodeEvent) (*auditMeta, boo
 			}
 			sid := ext.SessionID
 			if known[sid] {
+				if ext.reconcileOpenCodeSeedAuthoritative() {
+					changed = true
+				}
 				if s.markReattachAttached(rec) {
 					changed = true
 				}
