@@ -200,6 +200,7 @@ func (s *contextService) revealAttentionCodeRow(p *paneState, rec *serviceViewRe
 	p.ScrollY = y
 	p.codeFollowInit = true
 	p.codeFollowBottom = y >= maxScroll
+	p.codeOverscroll = false
 }
 
 func rowIndexByID(rows []viewRowItem, rowID string) int {

@@ -2651,6 +2651,8 @@ func (s *contextService) handleViewScroll(req *JsonVal, id any, audit *auditMeta
 		}
 	}
 	x, y := p.ScrollX, p.ScrollY
+	oldY := p.ScrollY
+	hasY := false
 	if v, errMsg := optIntField(req, "x"); errMsg != "" {
 		s.respondError(id, "invalid_request", errMsg, audit, nil)
 		return
@@ -2670,6 +2672,7 @@ func (s *contextService) handleViewScroll(req *JsonVal, id any, audit *auditMeta
 			return
 		}
 		y = *v
+		hasY = true
 	}
 	if v, errMsg := optIntField(req, "dx"); errMsg != "" {
 		s.respondError(id, "invalid_request", errMsg, audit, nil)
@@ -2731,7 +2734,16 @@ func (s *contextService) handleViewScroll(req *JsonVal, id any, audit *auditMeta
 				maxScroll = 0
 			}
 			if y > maxScroll {
-				y = maxScroll
+				if !hasY && oldY > maxScroll && p.codeOverscroll &&
+					rec.Kind == viewKindExternal && rec.External != nil {
+					// Keep the toggled row anchored while the reader scrolls up
+					// out of an overscrolled collapsed-details viewport.
+					if y > oldY {
+						y = oldY
+					}
+				} else {
+					y = maxScroll
+				}
 			}
 		}
 	} else {
@@ -2739,11 +2751,14 @@ func (s *contextService) handleViewScroll(req *JsonVal, id any, audit *auditMeta
 	}
 	p.ScrollX = x
 	p.ScrollY = y
+	if y <= maxScroll {
+		p.codeOverscroll = false
+	}
 	if rec := s.vm.byID[p.View]; rec != nil &&
 		((rec.Kind == viewKindExternal && rec.External != nil) ||
 			outputFollowsBottom(rec)) {
 		p.codeFollowInit = true
-		p.codeFollowBottom = y >= maxScroll
+		p.codeFollowBottom = y == maxScroll
 	}
 	s.seq++
 	snap := s.makeSnapshot(audit)
@@ -3450,6 +3465,7 @@ func (s *contextService) handleCodeRowOp(req *JsonVal, id any, audit *auditMeta)
 			if pp != nil && pp.View == rec.ID {
 				pp.codeFollowInit = true
 				pp.codeFollowBottom = false
+				pp.codeOverscroll = true
 			}
 		}
 		newRow, ok := findRowByID(rowsNow, row.ID)

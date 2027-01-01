@@ -798,6 +798,7 @@ func (s *contextService) prepareShellView(rec *serviceViewRec, command, cwd stri
 				p.ScrollY = 0
 				p.codeFollowInit = true
 				p.codeFollowBottom = rec.Surface != shellSurfaceCompile
+				p.codeOverscroll = false
 			}
 		}
 	}

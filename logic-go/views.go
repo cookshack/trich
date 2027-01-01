@@ -722,6 +722,7 @@ type paneViewPlace struct {
 	ScrollY          int
 	codeFollowInit   bool
 	codeFollowBottom bool
+	codeOverscroll   bool
 }
 
 // Pane/frame terminology (Electron Bred): a window/area owns ordered tabs;
@@ -745,6 +746,10 @@ type paneState struct {
 	// per-view so restored/initial positions seed the pin from actual scroll.
 	codeFollowInit   bool
 	codeFollowBottom bool
+	// codeOverscroll keeps a scrolled Code pane's offset when collapsing tool
+	// details shortens the transcript below it, temporarily showing blank rows
+	// below the end instead of jumping the clicked row to the new end.
+	codeOverscroll bool
 }
 
 func (p *paneState) saveViewPlace(viewID string) {
@@ -757,6 +762,7 @@ func (p *paneState) saveViewPlace(viewID string) {
 	p.savedPlaces[viewID] = paneViewPlace{
 		ScrollX: p.ScrollX, ScrollY: p.ScrollY,
 		codeFollowInit: p.codeFollowInit, codeFollowBottom: p.codeFollowBottom,
+		codeOverscroll: p.codeOverscroll,
 	}
 }
 
@@ -772,6 +778,7 @@ func (p *paneState) restoreViewPlace(viewID string) bool {
 	p.ScrollY = place.ScrollY
 	p.codeFollowInit = place.codeFollowInit
 	p.codeFollowBottom = place.codeFollowBottom
+	p.codeOverscroll = place.codeOverscroll
 	return true
 }
 
@@ -1432,6 +1439,7 @@ func (vm *viewManager) activateView(core *SliceCore, p *paneState, viewID string
 			p.ScrollY = 0
 			p.codeFollowInit = false
 			p.codeFollowBottom = false
+			p.codeOverscroll = false
 		}
 	}
 	p.View = viewID
@@ -1447,6 +1455,7 @@ func (vm *viewManager) activateView(core *SliceCore, p *paneState, viewID string
 		if viewChanged && !restoredPlace {
 			p.codeFollowInit = true
 			p.codeFollowBottom = true
+			p.codeOverscroll = false
 		}
 	}
 	vm.activePane = p.ID
@@ -2285,7 +2294,9 @@ func (vm *viewManager) buildLayoutTree(core *SliceCore, rootNode *treeNode, rect
 					if firstLine < 0 {
 						firstLine = 0
 					}
-					if firstLine > maxScroll {
+					if firstLine > maxScroll &&
+						!(p.codeOverscroll && rec.Kind == viewKindExternal &&
+							rec.External != nil) {
 						firstLine = maxScroll
 					}
 				}
@@ -3596,22 +3607,28 @@ func (vm *viewManager) syncCodeFollowBottom(core *SliceCore, viewports map[strin
 			} else {
 				p.codeFollowBottom = p.ScrollY >= maxScroll
 			}
+			p.codeOverscroll = false
 		}
 		if p.ScrollY < 0 {
 			p.ScrollY = 0
 			changed = true
 		}
 		if p.codeFollowBottom {
+			p.codeOverscroll = false
 			if p.ScrollY != maxScroll {
 				p.ScrollY = maxScroll
 				changed = true
 			}
 		} else if !outputIsCompile(rec) && p.ScrollY > maxScroll {
-			// Clamp a scrolled-up pane to the new end after content shrinks,
-			// but do not silently re-pin follow-bottom: only an explicit
-			// scroll to the end (or prompt pin) re-enables following.
-			p.ScrollY = maxScroll
-			changed = true
+			// A detail-toggle collapse may keep the clicked row anchored past the
+			// new end (blank rows below) until the reader scrolls; otherwise clamp
+			// a scrolled-up pane to the new end without silently re-pinning.
+			if (!p.codeOverscroll) {
+				p.ScrollY = maxScroll
+				changed = true
+			}
+		} else if p.ScrollY <= maxScroll {
+			p.codeOverscroll = false
 		}
 	}
 	return changed
@@ -3628,6 +3645,7 @@ func (s *contextService) pinCodeViewBottom(viewID string) {
 		if p != nil && p.View == viewID {
 			p.codeFollowInit = true
 			p.codeFollowBottom = true
+			p.codeOverscroll = false
 		}
 	}
 }

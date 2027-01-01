@@ -2049,9 +2049,11 @@ re-pins, and submitting a prompt/steer jumps every pane showing that Code view
 to the end and keeps following the reply. Toggling a tool/instructions/compaction
 disclosure via `code-row action:"toggle-details"` expands or collapses rows
 without following the transcript end: panes showing that view keep their
-current scroll offset (clamped if collapsing shortens the transcript) and
-unpin follow-bottom until the reader scrolls back to the end or sends a
-prompt/steer, so the toggled row stays put instead of jumping to the new end.
+current scroll offset even when collapsing shortens the transcript past it
+(temporary blank rows remain below the end until the reader scrolls up, which
+resumes smoothly to the new end), and unpin follow-bottom until the reader
+scrolls back to the end or sends a prompt/steer, so the toggled row stays put
+instead of jumping to the new end.
 A newly shown Code view starts pinned
 at the end; split panes duplicate the Code view with the transcript rows intact
 and pinned at the end, while an unpinned source pane keeps its reading position

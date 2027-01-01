@@ -131,27 +131,44 @@ func TestCodeToggleDetailsKeepsScrolledUpPosition(t *testing.T) {
 			t.Fatalf("%s toggle failed: %v", id, r)
 		}
 	}
-	// Closing details at the bottom shrinks the transcript; scroll clamps to
-	// the new end, but the pane must unpin instead of following again.
+	// Closing details shortens the transcript below the header; keep the
+	// pane's offset (temporary blank rows below the end) so the toggled row
+	// stays anchored instead of jumping to the new end, and unpin follow.
 	before := p.ScrollY
 	toggle("close1")
 	closedMax := codeScrollMax(svc, rec, p)
 	if closedMax >= before {
 		t.Fatalf("close did not shrink transcript: closedMax=%d before=%d", closedMax, before)
 	}
-	if p.ScrollY != closedMax || p.codeFollowBottom {
-		t.Fatalf("close moved/unpinned wrong: scroll=%d want=%d follow=%v", p.ScrollY, closedMax, p.codeFollowBottom)
+	if p.ScrollY != before || p.codeFollowBottom {
+		t.Fatalf("close jumped/unpinned wrong: scroll=%d want=%d follow=%v", p.ScrollY, before, p.codeFollowBottom)
 	}
-	// Reopening adds rows below the header; keep the viewport where it is so
-	// the toggled row does not jump to the new transcript end.
-	clamped := p.ScrollY
+	// Scrolling up from the overscrolled viewport moves smoothly instead of
+	// snapping straight to the new end.
+	svc.handleLine(fmt.Sprintf(`{"v":1,"id":"up1","op":"view-scroll","pane":%q,"dy":-1}`, p.ID))
+	if r := ioc.lastResponse(t); r["ok"] != true {
+		t.Fatalf("scroll up from overscroll failed: %v", r)
+	}
+	if p.ScrollY != before-1 || p.codeFollowBottom {
+		t.Fatalf("overscroll up snapped: scroll=%d want=%d follow=%v", p.ScrollY, before-1, p.codeFollowBottom)
+	}
+	// Reopening adds rows below the header; keep the current viewport.
+	held := p.ScrollY
 	toggle("open2")
-	if p.ScrollY != clamped || p.codeFollowBottom {
-		t.Fatalf("reopen jumped to end: scroll=%d want=%d follow=%v", p.ScrollY, clamped, p.codeFollowBottom)
+	if p.ScrollY != held || p.codeFollowBottom {
+		t.Fatalf("reopen jumped to end: scroll=%d want=%d follow=%v", p.ScrollY, held, p.codeFollowBottom)
 	}
 	toggle("close3")
-	if p.ScrollY != clamped || p.codeFollowBottom {
-		t.Fatalf("second close moved pane: scroll=%d want=%d follow=%v", p.ScrollY, clamped, p.codeFollowBottom)
+	if p.ScrollY != held || p.codeFollowBottom {
+		t.Fatalf("second close moved pane: scroll=%d want=%d follow=%v", p.ScrollY, held, p.codeFollowBottom)
+	}
+	// Scrolling up to the real end fills the viewport again and re-pins.
+	svc.handleLine(fmt.Sprintf(`{"v":1,"id":"upend","op":"view-scroll","pane":%q,"dy":%d}`, p.ID, closedMax-held))
+	if r := ioc.lastResponse(t); r["ok"] != true {
+		t.Fatalf("scroll to end failed: %v", r)
+	}
+	if p.ScrollY != closedMax || !p.codeFollowBottom {
+		t.Fatalf("overscroll did not settle at end: scroll=%d want=%d follow=%v", p.ScrollY, closedMax, p.codeFollowBottom)
 	}
 	// Scrolled up: toggling must also leave the offset alone.
 	svc.handleLine(fmt.Sprintf(`{"v":1,"id":"up","op":"view-scroll","pane":%q,"y":2}`, p.ID))
