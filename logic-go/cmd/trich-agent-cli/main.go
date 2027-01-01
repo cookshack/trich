@@ -296,6 +296,7 @@ func dialSession(o *cliOpts, token string) (*session, error) {
 		lines:   make(chan []byte, 64), readErr: make(chan error, 1),
 	}
 	go func() {
+		defer close(s.lines)
 		for {
 			line, err := s.reader.ReadBytes('\n')
 			if len(line) > 0 {
@@ -364,7 +365,14 @@ func (s *session) request(req map[string]any) (*response, error) {
 	defer deadline.Stop()
 	for {
 		select {
-		case raw := <-s.lines:
+		case raw, ok := <-s.lines:
+			if !ok {
+				err := <-s.readErr
+				if err == io.EOF {
+					return nil, errors.New("service socket closed before response")
+				}
+				return nil, err
+			}
 			obj, err := decodeObject(raw)
 			if err != nil {
 				return nil, fmt.Errorf("non-JSON service line: %s", truncate(string(raw), 200))
@@ -387,11 +395,6 @@ func (s *session) request(req map[string]any) (*response, error) {
 				res.seq, res.hasSeq = seq, true
 			}
 			return res, nil
-		case err := <-s.readErr:
-			if err == io.EOF {
-				return nil, errors.New("service socket closed before response")
-			}
-			return nil, err
 		case <-deadline.C:
 			return nil, fmt.Errorf("timeout waiting for response id=%s after %dms", string(idKey), s.timeout.Milliseconds())
 		}
