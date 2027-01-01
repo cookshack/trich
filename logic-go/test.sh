@@ -107,6 +107,24 @@ if [ "$jobs" -lt 1 ] || [ "$jobs" -gt 8 ]; then
   echo "test.sh: invalid --jobs: $jobs (must be 1..8)" >&2
   exit 2
 fi
+# Bounded in-process root-test parallelism per shard: serial tests still run
+# one at a time, while tests that explicitly call t.Parallel() may overlap up
+# to this bound. jobs=1 keeps the historical fully serial path.
+shard_parallel=${TRICH_LOGIC_TEST_SHARD_PARALLEL:-}
+if [ -z "$shard_parallel" ]; then
+  if [ "$jobs" -gt 1 ]; then
+    shard_parallel=2
+  else
+    shard_parallel=1
+  fi
+fi
+case "$shard_parallel" in
+  ''|*[!0-9]*) echo "test.sh: invalid TRICH_LOGIC_TEST_SHARD_PARALLEL: $shard_parallel (must be 1..8)" >&2; exit 2 ;;
+esac
+if [ "$shard_parallel" -lt 1 ] || [ "$shard_parallel" -gt 8 ]; then
+  echo "test.sh: invalid TRICH_LOGIC_TEST_SHARD_PARALLEL: $shard_parallel (must be 1..8)" >&2
+  exit 2
+fi
 case "$retry_max" in
   ''|*[!0-9]*) echo "test.sh: invalid --retry: $retry_max (must be 0..10)" >&2; exit 2 ;;
 esac
@@ -342,6 +360,7 @@ fi
 tmp_base=${TRICH_TEST_TMP:-/tmp/opencode}
 mkdir -p "$tmp_base"
 tmp=$(mktemp -d "$tmp_base/trich-service-test-XXXXXX")
+binary_cache="$tmp_base/trich-logic-go-test-binary-cache"
 stages_dir="$tmp/stage-logs"
 mkdir -p "$stages_dir"
 gobin="$dir/.build/trich-service"
@@ -552,12 +571,23 @@ gobin="$dir/.build/trich-service"
 [ -x "$gobin" ] || fail "wrapper did not build $gobin"
 }
 
+logic_test_binary_key() {
+  ( cd "$dir" && {
+      printf 'trich-logic-go-test-build-v1\n'
+      GOTOOLCHAIN=local "$GO" env GOVERSION GOOS GOARCH 2>/dev/null || true
+      printf 'cgo=%s cc=%s goflags=%s\n' "${CGO_ENABLED:-1}" "${CC:-cc}" "${GOFLAGS:-}"
+      sha256sum go.mod
+      find . -path './.build' -prune -o -type f -name '*.go' -print0 |
+        LC_ALL=C sort -z | xargs -0 -r sha256sum
+    } | sha256sum | cut -d' ' -f1 )
+}
+
 run_go_tests_sharded() {
   local gdir="$tmp/go-tests" shards=$jobs log testbin tests_list total_tests
-  local i=0 sh seq t pattern started elapsed failed=0 idx=0 pid need_build=0
-  local pids=() sublog
+  local sh t pattern started elapsed failed=0 pid need_build=0
+  local pids=() sublog build_key cached_bin cache_tmp="" old="" times_file list_sha
   if [ "$jobs" -gt 1 ]; then
-    shards=$((jobs + 2))
+    shards=$((jobs + 3))
     [ "$shards" -le 8 ] || shards=8
   fi
   mkdir -p "$gdir" "$dir/.build"
@@ -569,12 +599,34 @@ run_go_tests_sharded() {
     need_build=1
   fi
   if [ "$need_build" -eq 1 ]; then
-    if ! (cd "$dir" && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 "$GO" test -c -o "$gdir/logic.test.build" .) >"$log" 2>&1; then
-      echo "go-test: FAIL root test binary build"
-      cat "$log"
-      return 1
+    build_key=$(logic_test_binary_key)
+    cached_bin="$binary_cache/logic-go.test-$build_key"
+    if [ -s "$cached_bin" ] && [ -x "$cached_bin" ] && \
+       "$cached_bin" -test.list '^Test' >/dev/null 2>&1; then
+      cp "$cached_bin" "$gdir/logic.test.reuse"
+      chmod 0755 "$gdir/logic.test.reuse"
+      mv -f "$gdir/logic.test.reuse" "$testbin"
+      echo "go-test: reused cached test binary (key=$build_key)"
+    else
+      if ! (cd "$dir" && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 "$GO" test -c -o "$gdir/logic.test.build" .) >"$log" 2>&1; then
+        echo "go-test: FAIL root test binary build"
+        cat "$log"
+        return 1
+      fi
+      mv "$gdir/logic.test.build" "$testbin"
+      if mkdir -p "$binary_cache" 2>/dev/null; then
+        cache_tmp=$(mktemp "$binary_cache/.logic-go.test.XXXXXX" 2>/dev/null || true)
+        if [ -n "$cache_tmp" ] && cp "$testbin" "$cache_tmp" 2>/dev/null; then
+          chmod 0755 "$cache_tmp"
+          mv -f "$cache_tmp" "$cached_bin" 2>/dev/null || rm -f "$cache_tmp"
+          while IFS= read -r old; do
+            [ -n "$old" ] && rm -f "$old"
+          done < <(ls -1t "$binary_cache"/logic-go.test-* 2>/dev/null | tail -n +9 || true)
+        else
+          [ -n "$cache_tmp" ] && rm -f "$cache_tmp"
+        fi
+      fi
     fi
-    mv "$gdir/logic.test.build" "$testbin"
   fi
   tests_list="$gdir/tests.txt"
   "$testbin" -test.list '^Test' 2>"$gdir/list.err" | grep '^Test' >"$tests_list" || true
@@ -584,12 +636,75 @@ run_go_tests_sharded() {
     cat "$gdir/list.err" || true
     return 1
   fi
-  for sh in $(seq 1 "$shards"); do : >"$gdir/shard-$sh.txt"; done
-  while IFS= read -r t; do
-    i=$((i + 1))
-    sh=$(( (i - 1) % shards + 1 ))
-    printf '%s\n' "$t" >>"$gdir/shard-$sh.txt"
-  done <"$tests_list"
+  list_sha=$(sha256sum "$tests_list" | cut -d' ' -f1)
+  times_file="$dir/.build/logic-go.test.times.json"
+  SHARDS_DIR="$gdir" TESTS_LIST="$tests_list" TESTS_LIST_SHA="$list_sha" \
+  SHARD_COUNT="$shards" SHARD_PARALLEL="$shard_parallel" TIMES_PATH="$times_file" \
+  node <<'NODE'
+const fs = require('fs')
+const path = require('path')
+const tests = fs.readFileSync(process.env.TESTS_LIST, 'utf8').split('\n').filter(Boolean)
+const shards = Number(process.env.SHARD_COUNT)
+const par = Number(process.env.SHARD_PARALLEL)
+const hash = process.env.TESTS_LIST_SHA
+let times = {}
+let parallel = {}
+let source = 'round-robin'
+try {
+  const data = JSON.parse(fs.readFileSync(process.env.TIMES_PATH, 'utf8'))
+  if (data && data.schema === 'trich-logic-go-test-times/v1' &&
+      data.test_list_sha256 === hash && data.tests && typeof data.tests === 'object') {
+    for (const [name, v] of Object.entries(data.tests)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 600) times[name] = v
+    }
+    if (Array.isArray(data.parallel)) {
+      for (const name of data.parallel) if (typeof name === 'string') parallel[name] = true
+    }
+    if (Object.keys(times).length > 0) source = 'timing'
+    else { times = {}; parallel = {} }
+  }
+} catch (_) { times = {}; parallel = {} }
+const bins = []
+for (let i = 0; i < shards; i++) bins.push({ names: [], serial: 0, parallel: 0 })
+if (source === 'timing') {
+  const DEFAULT = 0.05
+  const items = tests.map((name) => {
+    const known = Object.prototype.hasOwnProperty.call(times, name)
+    const d = known ? Math.max(0, times[name]) : DEFAULT
+    const p = parallel[name] === true
+    return { name, d, p }
+  })
+  items.sort((a, b) => (b.d - a.d) || (a.name < b.name ? -1 : (a.name > b.name ? 1 : 0)))
+  for (const it of items) {
+    let best = 0
+    let bestScore = Infinity
+    for (let i = 0; i < shards; i++) {
+      const b = bins[i]
+      const ser = b.serial + (it.p ? 0 : it.d)
+      const pl = b.parallel + (it.p ? it.d : 0)
+      const score = ser + pl / par
+      if (score < bestScore - 1e-9 || (Math.abs(score - bestScore) <= 1e-9 && i < best)) {
+        bestScore = score
+        best = i
+      }
+    }
+    const b = bins[best]
+    b.names.push(it.name)
+    if (it.p) b.parallel += it.d
+    else b.serial += it.d
+  }
+} else {
+  tests.forEach((name, i) => bins[i % shards].names.push(name))
+}
+const sets = bins.map((b) => new Set(b.names))
+for (let s = 0; s < shards; s++) {
+  const lines = tests.filter((name) => sets[s].has(name))
+  fs.writeFileSync(path.join(process.env.SHARDS_DIR, `shard-${s + 1}.txt`),
+    lines.join('\n') + (lines.length ? '\n' : ''))
+}
+console.error('test.sh: go-test shard plan source=' + source + ' shards=' + shards +
+  ' parallel=' + par + ' known=' + Object.keys(times).length + '/' + tests.length)
+NODE
   sublog="$gdir/subpackages.log"
   ( cd "$dir" && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=1 "$GO" test -count=1 ./cmd/... ./internal/... ) >"$sublog" 2>&1 &
   pids+=("$!")
@@ -601,17 +716,16 @@ run_go_tests_sharded() {
       if [ -z "$pattern" ]; then pattern="$t"; else pattern="$pattern|$t"; fi
     done <"$gdir/shard-$sh.txt"
     (
-      cd "$dir" && "$testbin" -test.count=1 -test.parallel=1 -test.timeout 240s -test.run "^($pattern)$" >"$gdir/shard-$sh.log" 2>&1
+      cd "$dir" && "$testbin" -test.count=1 -test.parallel="$shard_parallel" -test.timeout 240s -test.v -test.run "^($pattern)$" >"$gdir/shard-$sh.log" 2>&1
     ) &
     pids+=("$!")
   done
   for pid in "${pids[@]}"; do
     if ! wait "$pid"; then failed=1; fi
-    idx=$((idx + 1))
   done
   elapsed=$((SECONDS - started))
   if [ "$failed" -ne 0 ]; then
-    echo "go-test: FAIL shards=$shards tests=$total_tests elapsed=${elapsed}s"
+    echo "go-test: FAIL shards=$shards tests=$total_tests parallel=$shard_parallel elapsed=${elapsed}s"
     for sh in $(seq 1 "$shards"); do
       if [ -f "$gdir/shard-$sh.log" ] && grep -q '^FAIL$' "$gdir/shard-$sh.log"; then
         echo "--- go-test shard $sh failure log ---"
@@ -622,7 +736,43 @@ run_go_tests_sharded() {
     cat "$sublog"
     return 1
   fi
-  echo "go-test: PASS tests=$total_tests shards=$shards elapsed=${elapsed}s"
+  SHARDS_DIR="$gdir" TESTS_LIST="$tests_list" TESTS_LIST_SHA="$list_sha" \
+  SHARD_COUNT="$shards" TIMES_PATH="$times_file" node <<'NODE' || echo "go-test: WARN could not record test timings" >&2
+const fs = require('fs')
+const path = require('path')
+const shards = Number(process.env.SHARD_COUNT)
+const tests = fs.readFileSync(process.env.TESTS_LIST, 'utf8').split('\n').filter(Boolean)
+const allowed = new Set(tests)
+const times = {}
+const parallel = new Set()
+for (let s = 1; s <= shards; s++) {
+  const file = path.join(process.env.SHARDS_DIR, `shard-${s}.log`)
+  if (!fs.existsSync(file)) continue
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    let m = /^--- (?:PASS|FAIL|SKIP): (\S+) \(([0-9.]+)s\)$/.exec(line)
+    if (m && allowed.has(m[1])) {
+      const elapsed = Number(m[2])
+      if (Number.isFinite(elapsed) && elapsed >= 0 && elapsed <= 600) times[m[1]] = elapsed
+      continue
+    }
+    m = /^=== PAUSE (\S+)$/.exec(line)
+    if (m && allowed.has(m[1])) parallel.add(m[1])
+  }
+}
+if (Object.keys(times).length === 0) process.exit(0)
+const data = {
+  schema: 'trich-logic-go-test-times/v1',
+  updated: new Date().toISOString(),
+  test_list_sha256: process.env.TESTS_LIST_SHA,
+  tests: times,
+  parallel: [...parallel].sort()
+}
+const target = process.env.TIMES_PATH
+const tmp = target + '.tmp.' + process.pid
+fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n')
+fs.renameSync(tmp, target)
+NODE
+  echo "go-test: PASS tests=$total_tests shards=$shards parallel=$shard_parallel elapsed=${elapsed}s"
   cat "$sublog"
 }
 
