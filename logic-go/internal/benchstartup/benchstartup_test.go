@@ -35,6 +35,19 @@ func writeScript(t *testing.T, dir, name, body string) string {
 	return path
 }
 
+const testShellPath = "/bin/sh"
+
+// scriptOptions runs a generated shell script through /bin/sh instead of
+// exec'ing the freshly written file directly. Direct exec of a just-written
+// script on overlayfs can spuriously fail with ETXTBSY when parallel tests
+// write and execute different scripts concurrently; passing the script as an
+// argument keeps all spawn/args/marker/exit assertions intact.
+func scriptOptions(host, root string) Options {
+	opts := DefaultOptions(testShellPath, root)
+	opts.Args = []string{host, "--exit-after-ready"}
+	return opts
+}
+
 func TestStatsFormatAndHelpers(t *testing.T) {
 	t.Parallel()
 	s := statsOf([]float64{3, 1, 2, 4})
@@ -82,7 +95,7 @@ echo run >> "`+counter+`"
 echo 'stage ready ms=1.0 delta=1.0' >&2
 echo 'info surface=x'
 `)
-	opts := DefaultOptions(host, dir)
+	opts := scriptOptions(host, dir)
 	opts.Runs = 2
 	opts.Warmup = 1
 	opts.Nice = 0
@@ -122,7 +135,7 @@ echo 'info surface=x'
 		}
 	}
 	if result.Config == nil || result.Config.Marker != DefaultMarker ||
-		!reflect.DeepEqual(result.Config.Args, []string{"--exit-after-ready"}) || result.Config.Binary != host {
+		!reflect.DeepEqual(result.Config.Args, []string{host, "--exit-after-ready"}) || result.Config.Binary != testShellPath {
 		t.Fatalf("config = %+v", result.Config)
 	}
 	if result.Meta == nil || result.Meta.Platform != "linux" || result.Meta.Node == "" ||
@@ -180,7 +193,7 @@ echo nope
 echo bad >&2
 exit 3
 `)
-	opts := DefaultOptions(host, dir)
+	opts := scriptOptions(host, dir)
 	opts.Runs = 1
 	opts.Warmup = 0
 	opts.Nice = 0
@@ -216,7 +229,7 @@ func TestRunNonzeroAfterMarkerIsOK(t *testing.T) {
 printf 'stage ready ms=1 delta=1\n' >&2
 exit 7
 `)
-	opts := DefaultOptions(host, dir)
+	opts := scriptOptions(host, dir)
 	opts.Runs = 1
 	opts.Warmup = 0
 	opts.Nice = 0
@@ -238,7 +251,7 @@ func TestRunTimeout(t *testing.T) {
 echo before
 sleep 5
 `)
-	opts := DefaultOptions(host, dir)
+	opts := scriptOptions(host, dir)
 	opts.Runs = 1
 	opts.Warmup = 0
 	opts.Nice = 0
@@ -280,7 +293,7 @@ if [ "$n" = "1" ]; then
 fi
 echo 'stage ready ms=1 delta=1' >&2
 `)
-	opts := DefaultOptions(host, dir)
+	opts := scriptOptions(host, dir)
 	opts.Runs = 2
 	opts.Warmup = 0
 	opts.Nice = 0
