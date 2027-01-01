@@ -623,6 +623,127 @@ func TestRevertBufferErrorsAndPreconditions(t *testing.T) {
 	}
 }
 
+func TestRevertBufferSymlinkCanonicalTargetWhenLinkGone(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	syncDir := filepath.Join(work, "src", "sync")
+	if err := os.MkdirAll(syncDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(syncDir, "invoice")
+	if err := os.WriteFile(target, []byte("v1\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(work, "invoice")
+	if err := os.Symlink("src/sync/invoice", link); err != nil {
+		t.Fatal(err)
+	}
+	svc, ioc := newSaveAsService(t, work, "edit", false)
+	r := saveAsCall(t, svc, ioc, `{"v":1,"id":"open-link","op":"open-file","path":"invoice"}`)
+	if r["ok"] != true {
+		t.Fatalf("open via symlink failed: %v", r)
+	}
+	// Reopening through the real target reuses the same buffer and keeps the
+	// first-opened link path as the display Name.
+	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"open-real","op":"open-file","path":"src/sync/invoice"}`)
+	if r["ok"] != true {
+		t.Fatalf("open via real path failed: %v", r)
+	}
+	if len(svc.core.Buffers) != 1 {
+		t.Fatalf("buffers after alternate-path open = %d, want 1", len(svc.core.Buffers))
+	}
+	b := curBuf(svc.core)
+	if b.Name != "invoice" {
+		t.Fatalf("buffer Name after real-path reopen = %q, want invoice", b.Name)
+	}
+	seq := svc.seq
+	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"edit","op":"apply","event":["type","EDIT-"],"base_seq":`+jsonIntString(seq)+`}`)
+	if r["ok"] != true {
+		t.Fatalf("edit failed: %v", r)
+	}
+	if err := os.WriteFile(target, []byte("v2\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	seq = svc.seq
+	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"rv","op":"revert-buffer","base_seq":`+jsonIntString(seq)+`}`)
+	if r["ok"] != true {
+		t.Fatalf("revert with link gone failed: %v", r)
+	}
+	if r["path"] != "invoice" || r["reverted"] != true || r["discarded_modified"] != true ||
+		r["modified"] != false || r["echo"] != "Reverted" {
+		t.Fatalf("unexpected revert response: %v", r)
+	}
+	if b.Text != "v2\n" || b.Modified || len(b.Undo) != 0 {
+		t.Fatalf("revert did not reload canonical target: text=%q modified=%v undo=%d",
+			b.Text, b.Modified, len(b.Undo))
+	}
+	base := svc.fileBaselines[b.ID]
+	if base == nil || filepath.Clean(base.root) != filepath.Clean(syncDir) || base.rel != "invoice" {
+		t.Fatalf("baseline after canonical revert = %+v, want root %q rel invoice", base, syncDir)
+	}
+}
+
+func TestRevertBufferUsesCanonicalTargetNotRetargetedLink(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	dirA := filepath.Join(work, "src", "sync")
+	dirB := filepath.Join(work, "other")
+	if err := os.MkdirAll(dirA, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dirB, 0755); err != nil {
+		t.Fatal(err)
+	}
+	targetA := filepath.Join(dirA, "invoice")
+	targetB := filepath.Join(dirB, "invoice")
+	if err := os.WriteFile(targetA, []byte("A1\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(targetB, []byte("B1\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(work, "invoice")
+	if err := os.Symlink("src/sync/invoice", link); err != nil {
+		t.Fatal(err)
+	}
+	svc, ioc := newSaveAsService(t, work, "edit", false)
+	r := saveAsCall(t, svc, ioc, `{"v":1,"id":"open-link","op":"open-file","path":"invoice"}`)
+	if r["ok"] != true {
+		t.Fatalf("open via symlink failed: %v", r)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("other/invoice", link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(targetA, []byte("A2\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(targetB, []byte("B2\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	seq := svc.seq
+	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"edit","op":"apply","event":["type","x"],"base_seq":`+jsonIntString(seq)+`}`)
+	if r["ok"] != true {
+		t.Fatalf("edit failed: %v", r)
+	}
+	seq = svc.seq
+	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"rv","op":"revert-buffer","base_seq":`+jsonIntString(seq)+`}`)
+	if r["ok"] != true {
+		t.Fatalf("revert after link retarget failed: %v", r)
+	}
+	if curBuf(svc.core).Text != "A2\n" {
+		t.Fatalf("revert read %q, want canonical target A2", curBuf(svc.core).Text)
+	}
+	if data, _ := os.ReadFile(targetB); string(data) != "B2\n" {
+		t.Fatalf("revert touched unrelated retargeted file: %q", string(data))
+	}
+}
+
 func TestSaveAsRevertWindowedAndLegacyViews(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []struct {

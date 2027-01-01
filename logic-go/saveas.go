@@ -368,18 +368,20 @@ func (s *contextService) handleRevertBuffer(req *JsonVal, id any, audit *auditMe
 		return
 	}
 	rel := b.Name
-	if rel == "" || strings.HasPrefix(rel, "*") {
+	if rel == "" || strings.HasPrefix(rel, "*") || !pathAttemptOK(rel) {
 		s.respondError(id, "invalid_request", "revert-buffer needs a workspace path", audit,
 			map[string]any{"view_id": rec.ID})
 		return
 	}
-	root := "."
-	if s.core != nil && s.core.WorkRoot != "" {
-		root = s.core.WorkRoot
-	}
-	_ = root
-	revertRoot, revertRel, rok := resolveCoreFilePath(s.core, rel)
-	if servicePathHasControl(rel) || !rok {
+	// Resolve the file the buffer actually represents first (the canonical
+	// symlink target captured at open/save), matching save, save-conflict, and
+	// the modified-on-disk watcher (bufferRootRel). A buffer first opened via a
+	// symlink keeps that link as its display Name even after being reopened
+	// through the real path; falling back to Name only when no canonical
+	// AbsPath identity exists avoids file_not_found when the link is gone or
+	// retargeted (and keeps revert consistent with what save writes).
+	revertRoot, revertRel, rok := bufferRootRel(s, b)
+	if servicePathHasControl(rel) || servicePathHasControl(revertRel) || !rok {
 		s.respondError(id, "invalid_request",
 			"revert-buffer path is invalid", audit,
 			map[string]any{"view_id": rec.ID})
@@ -442,7 +444,7 @@ func (s *contextService) handleRevertBuffer(req *JsonVal, id any, audit *auditMe
 			map[string]any{"path": rel, "view_id": rec.ID})
 		return
 	}
-	if binaryFileExt(rel) {
+	if binaryFileExt(rel) || binaryFileExt(revertRel) {
 		_ = f.Close()
 		s.respondError(id, "binary_file",
 			"revert-buffer path is a binary file: "+TruncBytes(rel, 120), audit,
