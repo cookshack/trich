@@ -3213,7 +3213,8 @@ Short transcripts still float the prompt directly under the content.
   follows the moved Restart control at the main-pane edge. Clicking still
   invokes the normal Restart guard/path (`host_quit_request(h,1,src)`), so
   the launcher picks up the ready generation. Active equal to running or an
-  incomplete candidate leaves Restart in the regular `text_dim` style.
+  incomplete candidate leaves Restart in the regular `text_primary` style
+  (see titlebar icon weight decision below).
   `host_generation_control_*` geometry/hit/action helpers remain as aliases
   of the Restart slot so `click-control generation` and the
   `build_generation_control` log stay usable; the row-0 visual hash still
@@ -3604,3 +3605,32 @@ Short transcripts still float the prompt directly under the content.
   clear, post-commit reload failure) PASS; existing `266`/`268`/`269`/`184`/
   `097`, host-unit (`host_prompt_is_yesno` for `code-remove-confirm`), and
   focused Go tests PASS.
+
+## Titlebar icon weight and close-x optical size (2027-01-01)
+
+- Owner feedback: the buffer/modeline close `x` looked much smaller than the
+  window close `x`, and the window close `x` plus other window/titlebar icons
+  looked lighter/finer than regular icons.
+- Fix: shared titlebar/chrome icon metrics in `host_internal.h`
+  (`HOST_CHROME_ICON_STROKE_LOGICAL = 2`, `host_chrome_icon_stroke(sc)` and
+  `HOST_CLOSE_X_RADIUS_LOGICAL = 5.5`, scaled by display scale and
+  `host_font_zoom_scale`): at the 16px baseline the close-x glyph is radius 6
+  logical px with a 2px stroke (a ~14px span matching regular modeline/mode
+  icons and Bred's `x.svg` window box; scale 2 stays radius 11/stroke 4 so it
+  fits the 2-cell close slot). Applied to the shared close-x glyph (window
+  close, modeline close, Dir header close), calendar, split, options cog,
+  assist dashes, restart ring, minimize and maximize. Window titlebar controls
+  now use `pal->text_primary` (matching calendar/options/split/attention and
+  Bred `filter-clr-text`) instead of `text_dim`; restart keeps its
+  `prompt_border`/`text_emph` ready-build accent, attention keeps
+  `SYN_ERROR` when pending, and close controls never use red. The close glyph
+  is centred in the visible slot/clip intersection (so the clipped Dir header
+  right-edge slot still shows the full glyph), and titlebar chrome clips to the
+  topbar row so enlarged icons do not paint into the first content row under
+  the compact legacy line-height baseline. Slots, hit tests, hover fills and
+  tooltips are unchanged.
+- Coverage: updated `host_unit_tests.c` close-x mask/pixel/colour/titlebar-ink
+  probes (4480/0) and `195-close-x-icon-match.sh` (new 50/176 ink counts,
+  `text_primary`, dim-colour absence); `161`, `197`, `223`, `277`, `279`,
+  `283`, `284`, `116`, `189`, `259`, `270`, `193`, `155`, `005`, `084`, `071`,
+  `184`, `119` PASS; host-only, no service/protocol/restore changes.

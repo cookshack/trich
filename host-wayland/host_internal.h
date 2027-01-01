@@ -175,6 +175,26 @@ typedef struct {
  * with the current host font size. */
 #define WINDOW_CTRL_BASE_FONT_PX 16.0
 
+/* Shared titlebar/window-chrome icon weight: 2 logical px stroke at the 16px
+ * baseline, scaled with display scale and font zoom to match the rendered
+ * weight of regular modeline/mode icons (2*scale) instead of a 1px hairline.
+ * Shared close-x optical radius: rounds to 6 logical px at baseline (with the
+ * 2px stroke this spans ~14px, matching Bred's x.svg window box and the
+ * modeline icon box) and keeps the full glyph inside the 2-cell close slot
+ * at scale 2. */
+#define HOST_CHROME_ICON_STROKE_LOGICAL 2.0
+
+#define HOST_CLOSE_X_RADIUS_LOGICAL 5.5
+
+static inline int host_chrome_icon_stroke(double sc) {
+  int t;
+
+  if (sc <= 0.0)
+    sc = 1.0;
+  t = (int)llround(HOST_CHROME_ICON_STROKE_LOGICAL * sc);
+  return t < 1 ? 1 : t;
+}
+
 /* Top-bar local clock ("HH:MM", 5 cells): fixed-width slot right-aligned just
  * left of Options (Attention always stays leftmost, immediately left of the
  * clock when shown; toolbar order Attention -> Clock -> Options -> Calendar ->

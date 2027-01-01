@@ -1755,7 +1755,7 @@ void host_draw_calendar_icon(ShmBuffer *b, int x, int y, int w, int h,
   size = w < h ? w : h;
   ix = x + (w - size) / 2;
   iy = y + (h - size) / 2;
-  t = (int)llround(size >= 28 ? 2.0 * sc : sc);
+  t = host_chrome_icon_stroke(sc);
   if (t > size / 8)
     t = size / 8;
   if (t < 1)
@@ -1800,9 +1800,9 @@ void host_draw_options_icon(ShmBuffer *b, int x, int y, int w, int h,
   int iy = y + (h - size) / 2;
   double cx = (double)ix + (double)size / 2.0;
   double cy = (double)iy + (double)size / 2.0;
-  double outer = (double)size * 0.43;
-  double body = (double)size * 0.29;
-  double hole = (double)size * 0.11;
+  double outer = (double)size * 0.45;
+  double body = (double)size * 0.32;
+  double hole = (double)size * 0.10;
   int px;
   int py;
 
@@ -1829,7 +1829,7 @@ void host_draw_options_icon(ShmBuffer *b, int x, int y, int w, int h,
       else {
         double theta = atan2(dy, dx);
 
-        if (cos(8.0 * theta) > 0.25)
+        if (cos(8.0 * theta) > 0.10)
           host_icon_fill(b, px, py, px + 1, py + 1, color, clip_x0,
                          clip_y0, clip_x1, clip_y1);
       }
@@ -1842,6 +1842,7 @@ void host_draw_options_icon(ShmBuffer *b, int x, int y, int w, int h,
 void host_draw_split_icon(ShmBuffer *b, int x, int y, int w, int h,
                           double scale, HostColor color, int clip_x0,
                           int clip_y0, int clip_x1, int clip_y1) {
+  double sc = scale > 0.0 ? scale : 1.0;
   int size = w < h ? w : h;
   int ix = x + (w - size) / 2;
   int iy = y + (h - size) / 2;
@@ -1854,16 +1855,13 @@ void host_draw_split_icon(ShmBuffer *b, int x, int y, int w, int h,
   int mid;
   int my;
 
-  (void)scale;
   if (!b || w <= 2 || h <= 2)
     return;
   left = ix + (size * 11) / 100;
   right = ix + (size * 89) / 100;
   top = iy + (size * 11) / 100;
   bottom = iy + (size * 89) / 100;
-  t = (int)llround((double)size * 0.078);
-  if (t < 1)
-    t = 1;
+  t = host_chrome_icon_stroke(sc);
   if (t > size / 6)
     t = size / 6;
   if (t < 1)
@@ -6767,36 +6765,29 @@ int host_code_modeline_hit_at(const Host *h, double lx, double ly,
 
 /* Shared close-x glyph (todo 168): one geometry/stroke source for the
  * window titlebar close control and the per-pane modeline / Dir header close
- * slots. Geometry matches the window control's prior r=min(slot)/5,
- * th=max(scale,1) diagonal loop keyed off the WINDOW_CTRL_* logical slot
- * constants (radius 3 logical px at scale=1, (18*scale)/5 at scale>=2), so
- * every close affordance has the same shape, stroke and optical size. The
- * caller owns the regular text/icon colour token (todo 172: never the red
- * SYN_ERROR error token), slot/pane clipping and visibility rules. */
+ * slots. Optical size and stroke come from the shared titlebar/chrome icon
+ * metrics (HOST_CLOSE_X_RADIUS_LOGICAL / host_chrome_icon_stroke): radius 6
+ * logical px and a 2 px stroke at the 16px baseline, giving a ~14 px glyph
+ * matching Bred's x.svg window box and the regular modeline mode-icon box.
+ * Every close affordance therefore has the same shape, stroke and optical
+ * size. The caller owns the regular text/icon colour token (todo 172: never
+ * the red SYN_ERROR error token), slot/pane clipping and visibility rules. */
 void host_draw_close_x_glyph(ShmBuffer *b, int cx, int cy, double scale,
                              HostColor color, int clip_x0, int clip_y0,
                              int clip_x1, int clip_y1) {
   double sc = scale > 0.0 ? scale : 1.0;
-  int logical_min = WINDOW_CTRL_W_LOGICAL < WINDOW_CTRL_H_LOGICAL
-                        ? WINDOW_CTRL_W_LOGICAL
-                        : WINDOW_CTRL_H_LOGICAL;
-  int r = (int)((double)logical_min * sc / 5.0);
-  int rmin = (int)(3.0 * sc);
-  int th = (int)(sc + 0.5);
+  int r = (int)llround(HOST_CLOSE_X_RADIUS_LOGICAL * sc);
+  int th = host_chrome_icon_stroke(sc);
   int t;
   int d;
 
   if (!b)
     return;
-  if (rmin < 1)
-    rmin = 1;
-  if (th < 1)
-    th = 1;
-  if (r < rmin)
-    r = rmin;
+  if (r < 1)
+    r = 1;
   for (t = -r; t <= r; t++)
     for (d = 0; d < th; d++) {
-      int x = cx + t + d;
+      int x = cx + t + d - th / 2;
 
       host_icon_fill(b, x, cy + t, x + 1, cy + t + 1, color, clip_x0,
                      clip_y0, clip_x1, clip_y1);
@@ -6806,15 +6797,25 @@ void host_draw_close_x_glyph(ShmBuffer *b, int cx, int cy, double scale,
 }
 
 /* Per-pane modeline / Dir header close-slot icon: center the shared close-x
- * glyph in the close slot rect and clip to the slot/pane intersection. */
+ * glyph in the visible intersection of the close slot rect and the clip rect
+ * (so right-edge slots clipped by the pane still show the full glyph) and
+ * clip to the slot/pane intersection. */
 void host_draw_modeline_close_icon(ShmBuffer *b, int x, int y, int w, int h,
                                    int scale, HostColor color,
                                    int clip_x0, int clip_y0, int clip_x1,
                                    int clip_y1) {
+  int lx0, ly0, lx1, ly1;
+
   if (!b || w <= 0 || h <= 0)
     return;
-  host_draw_close_x_glyph(b, x + w / 2, y + h / 2, scale, color, clip_x0,
-                          clip_y0, clip_x1, clip_y1);
+  lx0 = x > clip_x0 ? x : clip_x0;
+  ly0 = y > clip_y0 ? y : clip_y0;
+  lx1 = x + w < clip_x1 ? x + w : clip_x1;
+  ly1 = y + h < clip_y1 ? y + h : clip_y1;
+  if (lx1 <= lx0 || ly1 <= ly0)
+    return;
+  host_draw_close_x_glyph(b, lx0 + (lx1 - lx0) / 2, ly0 + (ly1 - ly0) / 2,
+                          scale, color, clip_x0, clip_y0, clip_x1, clip_y1);
 }
 
 /* Compact Dir clear-marks tick icon (Bred dir-h-clear tick.svg), drawn only

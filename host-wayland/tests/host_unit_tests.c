@@ -818,11 +818,11 @@ static void test_close_x_glyph_geometry(void) {
       mb.h = logical_h * s;
       mb.stride = mb.w * 4;
       pal = host_palette(&h);
-      /* Todo 172: window close matches the other window controls'
-       * regular text_dim colour; modeline/Dir close uses regular text
-       * colours (focused text_emph, unfocused text_primary), never the
-       * red SYN_ERROR error token. */
-      win_color = pal->text_dim;
+      /* Window titlebar controls use regular text_primary like the other
+       * titlebar icons; modeline/Dir close uses regular text colours
+       * (focused text_emph, unfocused text_primary), never the red
+       * SYN_ERROR error token. */
+      win_color = pal->text_primary;
       ml_color = pal->text_emph;
       err_color = pal->syntax[SYN_ERROR];
       draw_window_controls(&h, &wb);
@@ -830,7 +830,7 @@ static void test_close_x_glyph_geometry(void) {
                                     ml_color, 0, 0, mb.w, mb.h);
       CHECK(px_is_color(&wb, wcx, wcy, win_color) ||
                 px_is_color(&wb, wcx, wcy + 1, win_color),
-            "window close glyph draws regular text_dim ink at center");
+            "window close glyph draws regular text_primary ink at center");
       CHECK(px_is_color(&mb, mcx, mcy, ml_color) ||
                 px_is_color(&mb, mcx, mcy + 1, ml_color),
             "modeline close glyph draws regular text ink at center");
@@ -842,8 +842,8 @@ static void test_close_x_glyph_geometry(void) {
       }
       CHECK_INT(win_err, 0,
                 "window controls draw no SYN_ERROR/red pixels");
-      for (dy = -12; dy <= 12; dy++) {
-        for (dx = -12; dx <= 12; dx++) {
+      for (dy = -16; dy <= 16; dy++) {
+        for (dx = -16; dx <= 16; dx++) {
           int win_p = px_is_color(&wb, wcx + dx, wcy + dy, win_color);
           int ml_p = px_is_color(&mb, mcx + dx, mcy + dy, ml_color);
 
@@ -862,7 +862,7 @@ static void test_close_x_glyph_geometry(void) {
       CHECK_INT(diff, 0, "window/modeline close glyph masks identical");
       CHECK_INT(close_err, 0,
                 "modeline close glyph draws no SYN_ERROR/red pixels");
-      CHECK_INT(win_count, s == 1 ? 13 : 58,
+      CHECK_INT(win_count, s == 1 ? 50 : 176,
                 "close glyph optical size/stroke per scale");
     }
   }
@@ -3430,7 +3430,7 @@ static void test_calendar_helpers(void) {
   ink = 0;
   for (yp = 6; yp < 32; yp++) {
     for (x = 758; x < 791; x++) {
-      if (px_is_color(&wb, x, yp, pal->text_dim))
+      if (px_is_color(&wb, x, yp, pal->text_primary))
         ink++;
     }
   }

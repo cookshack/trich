@@ -1060,11 +1060,16 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
   int top = (int)llround(top_d);
   double ax0, rx0;
   int assist_x;
+  int clip_y1;
   int i;
 
   if ((double)b->w < total_d + 2.0 * margin_d ||
       (double)b->h < top_d + (double)WINDOW_CTRL_H_LOGICAL * sc + margin_d)
     return;
+  /* Titlebar chrome never paints below the topbar row into the first content
+   * row (matters under the compact legacy line-height baseline). */
+  clip_y1 = h->content_top > 0 && h->content_top < b->h ? h->content_top
+                                                         : b->h;
   host_toolbar_icon_x0(h, &ax0, &rx0);
   assist_x = (int)llround(ax0 * (double)s);
   (void)rx0;
@@ -1109,7 +1114,7 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
 
       buf_fill_color(b, bx, by, bx + bw2, by + bh2, cbg);
       host_draw_calendar_icon(b, bx, by, bw2, bh2, sc, cfg, 0, 0, b->w,
-                              b->h);
+                              clip_y1);
     }
   }
   {
@@ -1128,7 +1133,7 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
 
       buf_fill_color(b, bx, by, bx + bw2, by + bh2, cbg);
       host_draw_options_icon(b, bx, by, bw2, bh2, sc, cfg, 0, 0, b->w,
-                             b->h);
+                             clip_y1);
     }
   }
   {
@@ -1147,7 +1152,7 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
 
       buf_fill_color(b, bx, by, bx + bw2, by + bh2, cbg);
       host_draw_split_icon(b, bx, by, bw2, bh2, sc, cfg, 0, 0, b->w,
-                           b->h);
+                           clip_y1);
     }
   }
   {
@@ -1169,7 +1174,7 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
 
       buf_fill_color(b, bx, by, bx + bw2, by + bh2, cbg);
       host_draw_attention_icon(b, bx, by, bw2, bh2, sc, cfg, 0, 0, b->w,
-                               b->h);
+                               clip_y1);
     }
   }
   {
@@ -1178,6 +1183,8 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
     int cy = top + bh / 2;
     int x;
     int y;
+    int dx;
+    int th = host_chrome_icon_stroke(sc);
     HostColor fg = (h->assist.visible || h->assist.enabled)
                        ? pal->text_emph
                        : pal->text_dim;
@@ -1198,13 +1205,14 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
     cx = bx + bw / 2;
     (void)cx;
     buf_fill_color(b, bx, top, bx + bw, top + bh, pal->status_bg);
-    for (y = top + pad_y; y < top + bh - pad_y; y++) {
+    for (y = top + pad_y; y < top + bh - pad_y && y < clip_y1; y++) {
       int off = (y - top) % (dash_on + dash_off);
 
       if (off < dash_on)
-        buf_set_color(b, line_x, y, fg);
+        for (dx = 0; dx < th; dx++)
+          buf_set_color(b, line_x + dx, y, fg);
     }
-    for (y = cy - tri_half; y <= cy + tri_half; y++) {
+    for (y = cy - tri_half; y <= cy + tri_half && y < clip_y1; y++) {
       int dist = y < cy ? cy - y : y - cy;
       int span = tri_half > 0
                      ? ((tri_tip_x - tri_base_x) * (tri_half - dist)) /
@@ -1222,14 +1230,14 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
     int cx;
     int cy;
     int r;
-    int rmin;
     int th;
     int t;
     int d;
-    /* Todo 172: the window titlebar close x uses the same regular control
-     * colour as the other window controls (text_dim; Bred regular
-     * --clr-text close icon equivalent), not SYN_ERROR/red. */
-    HostColor fg = pal->text_dim;
+    /* Window titlebar controls use the regular titlebar text token
+     * (text_primary), matching calendar/options/split/attention and Bred's
+     * regular --clr-text icons; red SYN_ERROR stays reserved for
+     * errors/attention. */
+    HostColor fg = pal->text_primary;
     HostColor bg = pal->status_bg;
     int hovered;
 
@@ -1252,16 +1260,15 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
     }
     cx = bx + bw2 / 2;
     cy = by + bh2 / 2;
-    r = (bw2 < bh2 ? bw2 : bh2) / 5;
-    rmin = (int)llround(3.0 * sc);
-    if (rmin < 1)
-      rmin = 1;
-    th = (int)llround(sc);
-    if (th < 1)
-      th = 1;
-    if (r < rmin)
-      r = rmin;
-    buf_fill_color(b, bx, by, bx + bw2, by + bh2, bg);
+    r = (int)llround((double)(bw2 < bh2 ? bw2 : bh2) * 0.32);
+    if (r < 1)
+      r = 1;
+    th = host_chrome_icon_stroke(sc);
+    if (by < clip_y1) {
+      int fy1 = by + bh2 < clip_y1 ? by + bh2 : clip_y1;
+
+      buf_fill_color(b, bx, by, bx + bw2, fy1, bg);
+    }
     if (i == 0) {
       /* Trich restart glyph (img/restart.svg): broken-ring power symbol open
        * at the top, vertical stroke from above the ring to the center. */
@@ -1271,7 +1278,7 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
 
       if (rr < 4.0 * sc)
         rr = 4.0 * sc;
-      for (y = by; y < by + bh2; y++) {
+      for (y = by; y < by + bh2 && y < clip_y1; y++) {
         for (x = bx; x < bx + bw2; x++) {
           double dx = (double)(x - cx);
           double dy = (double)(y - cy);
@@ -1279,10 +1286,10 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
           double ang = atan2(dx, -dy);
           int draw = 0;
 
-          if (dist >= rr - 0.7 * sc && dist <= rr + 0.7 * sc &&
+          if (dist >= rr - 0.9 * sc && dist <= rr + 0.9 * sc &&
               (dy >= 0.0 || fabs(ang) >= M_PI / 6.0))
             draw = 1;
-          if (fabs(dx) <= 0.75 * sc &&
+          if (fabs(dx) < 1.0 * sc &&
               (double)y >= (double)cy - rr * 1.15 &&
               (double)y <= (double)cy && dy <= 0.0)
             draw = 1;
@@ -1294,7 +1301,7 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
     else if (i == 1) {
       for (t = -r; t <= r; t++)
         for (d = 0; d < th; d++)
-          buf_set_color(b, cx + t, cy + r - d, fg);
+          buf_set_color(b, cx + t, cy - th / 2 + d, fg);
     }
     else if (i == 2) {
       for (t = -r; t <= r; t++)
@@ -1307,8 +1314,9 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
     }
     else {
       /* Shared close-x glyph geometry/stroke/color source (todo 168): same
-       * renderer as the per-pane modeline and Dir header close slots. */
-      host_draw_close_x_glyph(b, cx, cy, sc, fg, 0, 0, b->w, b->h);
+       * renderer and titlebar/chrome metrics as the per-pane modeline and
+       * Dir header close slots. */
+      host_draw_close_x_glyph(b, cx, cy, sc, fg, 0, 0, b->w, clip_y1);
     }
   }
 }
