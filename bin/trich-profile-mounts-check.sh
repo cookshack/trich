@@ -104,17 +104,16 @@ cp "$REPO_ROOT/logic-go/go.mod" "$SB/logic-go/go.mod"
 if [ -f "$REPO_ROOT/logic-go/go.sum" ]; then
   cp "$REPO_ROOT/logic-go/go.sum" "$SB/logic-go/go.sum"
 fi
-(
-  cd "$REPO_ROOT/logic-go" || exit 1
-  find . -type f -name '*.go' | LC_ALL=C sort
-) | while IFS= read -r rel; do
-  mkdir -p "$SB/logic-go/$(dirname "$rel")"
-  cp "$REPO_ROOT/logic-go/$rel" "$SB/logic-go/$rel"
-done
+mkdir -p "$SB/logic-go"
+(cd "$REPO_ROOT/logic-go" && \
+  find . -type f -name '*.go' -exec cp --parents -t "$SB/logic-go" -- {} +)
 cp "$REPO_ROOT/logic-go/.build/trich-service" "$SB_BIN"
 chmod +x "$SB_BIN"
+cp "$REPO_ROOT/logic-go/.build/trich" "$SB/logic-go/.build/trich"
+chmod +x "$SB/logic-go/.build/trich"
 find "$SB" -type f -exec touch -d '2020-01-01 00:00:00 UTC' {} +
 touch "$SB_BIN"
+touch -d '2030-01-01 00:00:00 UTC' "$SB/logic-go/.build/trich"
 cat >"$SB_WRAPPER" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail

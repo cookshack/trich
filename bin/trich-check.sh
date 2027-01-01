@@ -50,13 +50,9 @@ pass() {
 
 copy_logic_go_sources() {
   dest=$1
-  (
-    cd "$REPO_ROOT/logic-go" || exit 1
-    find . -type f -name '*.go' | LC_ALL=C sort
-  ) | while IFS= read -r rel; do
-    mkdir -p "$dest/$(dirname "$rel")"
-    cp "$REPO_ROOT/logic-go/$rel" "$dest/$rel"
-  done
+  mkdir -p "$dest"
+  (cd "$REPO_ROOT/logic-go" && \
+    find . -type f -name '*.go' -exec cp --parents -t "$dest" -- {} +)
 }
 
 
