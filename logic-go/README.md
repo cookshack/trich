@@ -1951,9 +1951,14 @@ help/list/argument validation do not. Timing JSON keeps
 `selected_count`; full `--fast`/`--only` runs report `unrun` as selected-total
 minus rows.
 
-Stage 2 caches `.build/logic-go.test`, runs root tests in up to `min(jobs+2,
-8)` shards with failure names/logs surfaced (plus `./cmd/... ./internal/...`
-concurrently), and never runs one aggregate hidden `go test`. 156 independent
+Stage 2 caches `.build/logic-go.test` (plus a content-keyed shared binary
+cache fallback), runs root tests in up to `min(jobs+3, 8)` balanced shards
+with bounded shard parallelism (`-test.parallel=2` when `jobs>1`, overrideable
+via `TRICH_LOGIC_TEST_SHARD_PARALLEL`; timing-aware assignment after a
+successful run with round-robin fallback), surfaces failure names/logs (plus
+`./cmd/... ./internal/...` concurrently), and never runs one aggregate hidden
+`go test`. Serial/parallel-aware test weights come from per-test timings
+saved in `.build/logic-go.test.times.json`. 156 independent
 tests are marked `t.Parallel()` where safe; `# serial:14` warm-check runs after
 the pool so its 25 ms host-load bound is deterministic. Stage 3's C baseline
 is shared via `TRICH_C_BIN`; large Dir fixtures use hardlinks and independent

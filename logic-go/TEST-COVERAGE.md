@@ -30,11 +30,17 @@ logic-go/test.sh --list
 and re-execs inside it (`TRICH_HEAVY_LOCK_HELD=1`), so nested/full runs stay
 deadlock-free and bounded; `--help`/`--list`/argument validation do not take
 the lock. `--jobs` accepts 1..8 (env `TRICH_LOGIC_TEST_JOBS`, default 6).
-Stage 2 builds/caches `.build/logic-go.test` and runs the root Go test binary
-in up to `min(jobs+2, 8)` shards with `-test.parallel=1` (plus
-`./cmd/... ./internal/...` concurrently); each shard's failure output is
-printed with the failing test names (no aggregate `go test` hiding). The
-cached test binary is rebuilt when any `.go`/`go.mod` input is newer.
+Stage 2 builds/caches `.build/logic-go.test` (with a content-keyed shared
+binary cache fallback) and runs the root Go test binary in up to
+`min(jobs+3, 8)` shards (6 at the default `jobs=3`), with bounded
+`-test.parallel=2` when `jobs>1` (`TRICH_LOGIC_TEST_SHARD_PARALLEL=1..8`
+overrides; `jobs=1` stays fully serial) plus `./cmd/... ./internal/...`
+concurrently. After a successful run per-test timings are saved to
+`.build/logic-go.test.times.json` and used for deterministic balanced shard
+assignment; missing, stale or corrupt timing data falls back to alphabetical
+round-robin. Each shard's failure output is printed with the failing test names
+(no aggregate `go test` hiding). The local test binary is rebuilt when any
+`.go`/`go.mod` input is newer.
 
 Timing JSON keeps the 033/043/088 `trich-logic-go-test/v1` schema and adds
 additive `mode`, `jobs` and `selected_count` fields; full runs still emit all
@@ -256,7 +262,7 @@ assertion remains executed in full mode.
 | # | Check / source | Tier | Classification & coverage |
 | --- | --- | --- | --- |
 | 1 | wrapper on-demand build (`trich-service --help`) | fast | E2E build prerequisite; wrapper build key/launcher baselines unchanged |
-| 2 | `go test` root + subpackages | fast | Go-inproc, sharded 8-way max; 221 root tests incl. `TestSlowSubscriberNonBlocking`, `TestViewRowsMatchFrame`, `TestAuditSanitize` |
+| 2 | `go test` root + subpackages | fast | Go-inproc, balanced sharded (up to 8; default 6) with bounded shard parallelism; 221 root tests incl. `TestSlowSubscriberNonBlocking`, `TestViewRowsMatchFrame`, `TestAuditSanitize` |
 | 3 | C baseline compile into temp | fast | E2E build prerequisite; no writes under `slice/` |
 | 4 | `check_scenario` C/Go byte parity + contracts | full | E2E canonical fixtures (state/frame/trace/stdout/stderr/workspace/contracts), including `sort-lines`, `overwrite-mode` |
 | 5 | `protocol-check.mjs` v0 stdio direct-vs-protocol | fast | E2E stdio protocol/error probes/contracts |
