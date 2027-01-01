@@ -923,7 +923,7 @@ node "$dir/snapshot-hotpath-check.mjs" "$gobin"
 }
 
 stage_fn_52() {
-node "$dir/pane-resize-check.mjs" "$gobin"
+run_go_group '^TestPaneResizeAcceptance'
 }
 
 stage_fn_53() {
@@ -931,7 +931,7 @@ node "$dir/service-responsive-check.mjs" "$gobin"
 }
 
 stage_fn_54() {
-node "$dir/duplicate-view-check.mjs" "$gobin"
+run_go_group '^TestDuplicateViewMatrix'
 }
 
 stage_fn_55() {

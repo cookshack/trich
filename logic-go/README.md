@@ -116,6 +116,18 @@ canonical relative-path fixtures stay unchanged.
   as the parity reference; `session_cli_test.go` covers protocol/output/
   timeout/token-refusal regressions and `bin/trich-session-check.sh` covers the
   live service end-to-end path.
+- `cmd/trich-serve/main.go` + `internal/trichserve/` — Go port of
+  `bin/trich-serve.mjs` host-display runner daemon (start/stop/status/logs/
+  foreground verbs, detached/foreground lifecycle, state/socket paths and
+  `0700`/`0600` modes, plain-text HTTP API over the Unix socket, job
+  dirs/logs/`meta.json`/`stages.json`/`bench.json`, fixed `make`/`node`/
+  `trich-host` spawning with serialized jobs and process-group timeouts, path
+  confinement, PPM/stage checks, and token-free output). Built to
+  `.build/trich-serve` and exec'd by the POSIX `../bin/trich-serve` freshness
+  wrapper with no Node server runtime; `../bin/trich-serve.mjs` remains as the
+  parity reference/oracle. `internal/trichserve/serve_test.go` covers wayland
+  detection, path confinement, PPM/stage parsing, CLI status/logs/stop, HTTP
+  validation, and the in-process job lifecycle.
 - `cmd/trich-init/main.go` + `internal/launcher/init_cli.go`/`init_json.go` —
   Go port of the Node `bin/trich-init.mjs` declarative `init.json` CLI
   (options, profile/profile-dir/init resolution, input validation/path
@@ -1883,7 +1895,9 @@ is shared via `TRICH_C_BIN`; large Dir fixtures use hardlinks and independent
 soaks/large-file cases overlap without changing assertions.
 
 M7-T4 query-replace is now an in-process Go suite (`query_replace_test.go`),
-and the regular save audit runs the existing in-process Go
+M7-T9 pane resize runs the in-process `pane_resize_acceptance_test.go` group,
+the todo 055 duplicate-view matrix runs `duplicate_view_matrix_test.go`, and
+the regular save audit runs the existing in-process Go
 save/saveas/saveall/restore groups; all other stages retain their
 process/socket/stdio/CLI/HTTP/C-parity/timing assertions. The complete
 60-stage coverage matrix, conversion notes, parallel-load robustness notes and

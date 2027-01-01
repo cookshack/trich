@@ -133,6 +133,30 @@ state/frame/restore or response audit metadata.
   is spawned per assertion group. 156 existing independent Go tests were
   marked `t.Parallel()` where safe (tests using `t.Setenv` stay serial).
 - **Converted standalone checks:**
+  - `pane-resize-check.mjs` (stage 52) → `pane_resize_acceptance_test.go`
+    (`TestPaneResizeAcceptanceVerticalRatioDeltaAddressClamp`,
+    `TestPaneResizeAcceptanceHorizontalGeometryClamp`,
+    `TestPaneResizeAcceptanceNestedCloseMaxRestoreReadOnly`). Covers default
+    vertical/horizontal layout ratios and geometry, split path/pane-edge
+    addressing, ratio/delta bounds and clamp, edit/error/stale-conflict
+    validation with no mutation/seq bump, close/split/max ratio interactions,
+    old/new restore ratio round-trip and invalid restore ratio rejection,
+    canonical `.state`/`.frame` unchanged/parseable canonical formatting, and
+    read-only `capability_denied` no mutation. Node `pane-resize-check.mjs`
+    remains as the parity reference; canonical contract validation fixture
+    coverage remains in stages 4/19.
+  - `duplicate-view-check.mjs` (stage 54) → `duplicate_view_matrix_test.go`
+    (`TestDuplicateViewMatrixEditableFocusTabTargeting`,
+    `TestDuplicateViewMatrixHistoryScrollCloseMaxRestore`,
+    `TestDuplicateViewMatrixAttentionTargeting`). Covers active-tab showing
+    preference, explicit pane+view occurrence errors/no mutation, removed
+    tab structural no-ops, per-pane history, view-scroll duplicate targeting,
+    pane close/max collapse/focus with no view/buffer loss, attention focus
+    across duplicated external Code views, and restore-save/reload preserving
+    duplicated layout/tabs/focus/history/scroll plus post-restore targeting.
+    Node `duplicate-view-check.mjs` remains as the parity reference; stdio
+    close/stderr boundary assertions are covered by the retained transport/
+    protocol stages.
   - `query-replace-check.mjs` (stage 33) → `query_replace_test.go`
     (`TestQueryReplaceTwoStepFlowSave`,
     `TestQueryReplaceKeyVariantsAndCancels`,
@@ -248,9 +272,9 @@ assertion remains executed in full mode.
 | 49 | `opencode-session-scope-check.mjs` discovery/attach | full | E2E stdio + mock HTTP import limit/attach/diagnostics redaction |
 | 50 | `opencode-code-config-check.mjs` code-config catalogs | fast | E2E stdio + mock HTTP auth/redaction/errors + provider-scoped model catalogs; Go `code_config_test.go`, `internal/opencodehttp` |
 | 51 | `snapshot-hotpath-check.mjs` view snapshot hot path | fast | E2E + metrics burst/coalesce/revisions; Go `snapshot_hotpath_test.go` |
-| 52 | `pane-resize-check.mjs` ratio/addressing/restore | fast | E2E stdio+C parity; Go `pane_resize_test.go` |
+| 52 | `pane-resize-check.mjs` ratio/addressing/restore | fast | **Go-inproc** `pane_resize_acceptance_test.go` (`^TestPaneResizeAcceptance`) |
 | 53 | `service-responsive-check.mjs` responsiveness under load | full | E2E + Timing async Dir/queue/typing/Code stream/idle soaks/large-file; hardlinked fixtures |
-| 54 | `duplicate-view-check.mjs` duplicate targeting matrix | fast | E2E stdio; Go `split_parity_test.go` |
+| 54 | `duplicate-view-check.mjs` duplicate targeting matrix | fast | **Go-inproc** `duplicate_view_matrix_test.go` (`^TestDuplicateViewMatrix`) |
 | 56 | `symbols-check.mjs` tags++ provider (todo 066) | full | E2E stdio multi-root gvmd+gvm-libs/ambiguous/stale invalidation/role denial/legacy parity + cold/warm/invalidation perf; Go `symbols_test.go`, `goto_test.go` |
 | 59 | `TestMarkdown*` Go-inproc (todo 076) | full | Go-inproc `markdown_test.go` rendered Markdown parser/renderer (headings/emphasis/code/lists/tasks/quotes/tables/links/autolinks/HTML/math/entities/caps/determinism), service view ops (Dir Enter vs editable, open-file routing, rich/edit read-only roundtrip, links/anchors/external/relative/escape/missing, view-range/view-point, watch reload/delete/recreate, restore path-only load/missing fallback) |
 | 60 | `symbol-lsp-check.mjs` opt-in LSP provider (todo 069) | full | E2E stdio+socket+mock stdio JSON-RPC fixture: unconfigured/lazy startup, host-authorized definition/references/workspace-symbol merge/dedupe/`also_from`, didOpen/didChange unsaved overlay, empty/unsupported/deny/crash/hang/missing-command fallback, timeout/cancel/restart-backoff/RSS/idle-stop/process-group/SIGTERM cleanup, outside-root/symlink/absolute attempts, agent default-deny (no spawn) vs host-token socket, env/stderr/secret/path redaction, perf metrics; Go `lsp_test.go` config/validation/URI/status/mock tests; optional `lsp-real-smoke.mjs` clangd |
