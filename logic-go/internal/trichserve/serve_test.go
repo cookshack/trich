@@ -399,9 +399,31 @@ while [ $# -gt 0 ]; do
   esac
 done
 if [ -n "$scenario" ]; then
-  printf 'x\n' > "$state"
-  printf 'x\n' > "$frame"
-  printf 'x\n' > "$trace"
+  cat > "$state" <<'STATE'
+(state
+  (version 0)
+  (buffer "a.txt" (id 1) (mode "ed") (modified 0) (text ""))
+)
+STATE
+  cat > "$frame" <<'FRAME'
+(frame
+  (version 0)
+  (frame-id 0)
+  (size 1 1)
+  (cursor 0 0)
+  (scroll 0 0)
+  (style 0 "default" "default" "default" "-")
+  (layout pane 0 (rect 0 0 1 1))
+  (row 0 " " "0")
+)
+FRAME
+  cat > "$trace" <<'TRACE'
+(trace
+  (version 0)
+  (scenario "x")
+  (step (seq 1) (input key "C-e") (command "line end") (effect "move"))
+)
+TRACE
   printf 'P6\n%s %s\n255\n' "$width" "$height" > "$ppm"
   bytes=$((width * height * 3))
   dd if=/dev/zero bs="$bytes" count=1 2>/dev/null >> "$ppm"
@@ -614,4 +636,213 @@ func itoa(n int) string {
 func mustJSON(v any) []byte {
 	b, _ := json.Marshal(v)
 	return b
+}
+
+func TestNodeFreeJobsLifecycle(t *testing.T) {
+	root := t.TempDir()
+	worktree := t.TempDir()
+	checkout := makeTestCheckout(t, root)
+	writeTestFile(t, filepath.Join(checkout, "custom", "bad.scn"), "(scenario \"bad\")\n", 0600)
+	// The fake node fails loudly and records any spawn; startup and scenario
+	// jobs must run entirely in-process without spawning it.
+	sentinel := filepath.Join(root, "node-was-spawned")
+	fakeBin := filepath.Join(root, "fake-bin")
+	fakeNode := "#!/bin/sh\necho called >> " + sentinel + "\nexit 99\n"
+	writeTestFile(t, filepath.Join(fakeBin, "node"), fakeNode, 0755)
+	writeTestFile(t, filepath.Join(fakeBin, "make"), "#!/bin/sh\nexit 0\n", 0755)
+
+	fakeHost := `#!/bin/sh
+ppm=""
+scenario=""
+width=""
+height=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --ppm) ppm=$2; shift 2 ;;
+    --scenario) scenario=$2; shift 2 ;;
+    --state) state=$2; shift 2 ;;
+    --frame) frame=$2; shift 2 ;;
+    --trace) trace=$2; shift 2 ;;
+    --width) width=$2; shift 2 ;;
+    --height) height=$2; shift 2 ;;
+    *) shift ;;
+  esac
+done
+if [ -n "$scenario" ]; then
+  case "$scenario" in
+    *bad.scn)
+      printf 'x\n' > "$state"
+      printf 'x\n' > "$frame"
+      printf 'x\n' > "$trace"
+      ;;
+    *)
+      cat > "$state" <<'STATE'
+(state
+  (version 0)
+  (buffer "a.txt" (id 1) (mode "ed") (modified 0) (text ""))
+)
+STATE
+      cat > "$frame" <<'FRAME'
+(frame
+  (version 0)
+  (frame-id 0)
+  (size 1 1)
+  (cursor 0 0)
+  (scroll 0 0)
+  (style 0 "default" "default" "default" "-")
+  (layout pane 0 (rect 0 0 1 1))
+  (row 0 " " "0")
+)
+FRAME
+      cat > "$trace" <<'TRACE'
+(trace
+  (version 0)
+  (scenario "x")
+  (step (seq 1) (input key "C-e") (command "line end") (effect "move"))
+)
+TRACE
+      ;;
+  esac
+  printf 'P6\n%s %s\n255\n' "$width" "$height" > "$ppm"
+  bytes=$((width * height * 3))
+  dd if=/dev/zero bs="$bytes" count=1 2>/dev/null >> "$ppm"
+  echo 'PASS open-edit-save'
+  echo 'info viewport scale=1'
+  echo 'info scenario_frame buffer_ink_pixels=5'
+  for s in libs_loaded display_connect fontconfig freetype shape core_ready window_configure buffer_surface first_present ready scenario; do
+    echo "stage $s ms=1.0 delta=1.0" >&2
+  done
+else
+  if [ -n "$ppm" ]; then
+    printf 'P6\n%s %s\n255\n' "$width" "$height" > "$ppm"
+    bytes=$((width * height * 3))
+    dd if=/dev/zero bs="$bytes" count=1 2>/dev/null >> "$ppm"
+  fi
+  echo 'info surface=test'
+  echo 'info viewport scale=1'
+  echo 'stage ready ms=2.0 delta=2.0' >&2
+fi
+exit 0
+`
+	writeTestFile(t, filepath.Join(checkout, "host-wayland", "trich-host"), fakeHost, 0755)
+
+	runtimeDir := filepath.Join(root, "xdg")
+	if err := os.MkdirAll(runtimeDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	waylandSock := filepath.Join(runtimeDir, "wayland-0")
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: waylandSock, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.SetUnlinkOnClose(false)
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{
+		"TRICH_SERVE_ROOT=" + root,
+		"BRED_WORKTREE_ROOT=" + worktree,
+		"XDG_RUNTIME_DIR=" + runtimeDir,
+		"WAYLAND_DISPLAY=wayland-0",
+		"PATH=" + fakeBin + ":/usr/bin:/bin",
+	}
+	var stdout, stderr bytes.Buffer
+	r := newRunner([]string{"trich-serve", "foreground"}, env, &stdout, &stderr)
+	done := make(chan int, 1)
+	go func() { done <- r.runServer(false) }()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if info := r.probe(); info != nil && info.pid > 0 {
+			break
+		}
+		select {
+		case code := <-done:
+			t.Fatalf("server exited early code=%d stdout=%q", code, stdout.String())
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("server did not answer: stdout=%q stderr=%q", stdout.String(), stderr.String())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if line, code := r.status(); code != 0 || !strings.Contains(line, "running, pid ") || !strings.Contains(line, "wayland=yes") {
+		t.Fatalf("status = %d %q", code, line)
+	}
+	client := unixClient(r.sock)
+	post := func(path, body string) string {
+		t.Helper()
+		resp, err := client.Post("http://localhost"+path, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("POST %s: %v", path, err)
+		}
+		defer resp.Body.Close()
+		var b bytes.Buffer
+		_, _ = b.ReadFrom(resp.Body)
+		return b.String()
+	}
+	get := func(path string) string {
+		t.Helper()
+		resp, err := client.Get("http://localhost" + path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		defer resp.Body.Close()
+		var b bytes.Buffer
+		_, _ = b.ReadFrom(resp.Body)
+		return b.String()
+	}
+
+	if got := get("/jobs"); got != "(no jobs)\n" {
+		t.Fatalf("initial /jobs = %q", got)
+	}
+	startupOut := post("/startup", `{"build":0,"runs":1,"warmup":0,"stages":1}`)
+	if !strings.HasSuffix(startupOut, "exit 0\n") ||
+		!strings.Contains(startupOut, "summary: stage-run 1") ||
+		!strings.Contains(startupOut, "summary: bench status=ok runs=1/1") ||
+		!strings.Contains(startupOut, "summary: bench-json: ") ||
+		!strings.Contains(startupOut, "summary: startup PASS") {
+		t.Fatalf("startup output = %q", startupOut)
+	}
+	if _, err := os.Stat(sentinel); !os.IsNotExist(err) {
+		t.Fatalf("fake node was spawned during startup: %v", err)
+	}
+	scenarioOut := post("/scenario", `{"name":"open-edit-save","build":0,"width":800,"height":320}`)
+	if !strings.HasSuffix(scenarioOut, "exit 0\n") ||
+		!strings.Contains(scenarioOut, "summary: scenario open-edit-save PASS") ||
+		!strings.Contains(scenarioOut, "summary: contracts: ok") ||
+		!strings.Contains(scenarioOut, "ok ") {
+		t.Fatalf("scenario output = %q", scenarioOut)
+	}
+	if _, err := os.Stat(sentinel); !os.IsNotExist(err) {
+		t.Fatalf("fake node was spawned during scenario: %v", err)
+	}
+	badOut := post("/scenario", `{"path":"custom/bad.scn","build":0,"width":800,"height":320}`)
+	if !strings.HasSuffix(badOut, "exit 1\n") ||
+		!strings.Contains(badOut, "summary: check FAILED: contract validation exit=1") ||
+		!strings.Contains(badOut, "summary: contracts: FAILED") ||
+		!strings.Contains(badOut, "error[E_FORMAT_ROOT]") {
+		t.Fatalf("bad scenario output = %q", badOut)
+	}
+	if _, err := os.Stat(sentinel); !os.IsNotExist(err) {
+		t.Fatalf("fake node was spawned during bad scenario: %v", err)
+	}
+	// /render still goes through the host only and remains Node-free too.
+	renderOut := post("/render", `{"text":"hi","build":0,"width":800,"height":200}`)
+	if !strings.HasSuffix(renderOut, "exit 0\n") || !strings.Contains(renderOut, "summary: render PASS") {
+		t.Fatalf("render output = %q", renderOut)
+	}
+	if _, err := os.Stat(sentinel); !os.IsNotExist(err) {
+		t.Fatalf("fake node was spawned during render: %v", err)
+	}
+	if got := post("/stop", "{}"); got != "stopping pid "+itoa(os.Getpid())+"\n" {
+		t.Fatalf("stop response = %q", got)
+	}
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("server exit code = %d", code)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("server did not stop")
+	}
 }

@@ -21,6 +21,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"trich/internal/benchstartup"
+	"trich/internal/trichcontract"
 )
 
 // Go port of bin/trich-serve.mjs (host-display runner daemon). The Node script
@@ -199,18 +202,18 @@ func (s stageRun) MarshalJSON() ([]byte, error) {
 }
 
 type stageMedian struct {
-	RegistryRoundtrip *float64 `json:"registry_roundtrip"`
+	RegistryRoundtrip  *float64 `json:"registry_roundtrip"`
 	ConfigureRoundtrip *float64 `json:"configure_roundtrip"`
-	DisplayConnect    *float64 `json:"display_connect"`
-	Fontconfig        *float64 `json:"fontconfig"`
-	Freetype          *float64 `json:"freetype"`
-	Shape             *float64 `json:"shape"`
-	CoreReady         *float64 `json:"core_ready"`
-	WindowConfigure   *float64 `json:"window_configure"`
-	BufferSurface     *float64 `json:"buffer_surface"`
-	PresentSubmit     *float64 `json:"present_submit"`
-	FirstPresent      *float64 `json:"first_present"`
-	Ready             *float64 `json:"ready"`
+	DisplayConnect     *float64 `json:"display_connect"`
+	Fontconfig         *float64 `json:"fontconfig"`
+	Freetype           *float64 `json:"freetype"`
+	Shape              *float64 `json:"shape"`
+	CoreReady          *float64 `json:"core_ready"`
+	WindowConfigure    *float64 `json:"window_configure"`
+	BufferSurface      *float64 `json:"buffer_surface"`
+	PresentSubmit      *float64 `json:"present_submit"`
+	FirstPresent       *float64 `json:"first_present"`
+	Ready              *float64 `json:"ready"`
 }
 
 type stagesJSON struct {
@@ -500,14 +503,6 @@ func findExecutableOnPath(name string, env []string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("spawn %s ENOENT", name)
-}
-
-func (r *Runner) nodeExecutable() string {
-	path, err := findExecutableOnPath("node", r.envList)
-	if err != nil {
-		return "node"
-	}
-	return path
 }
 
 func (r *Runner) killGroup(proc *os.Process, sig syscall.Signal) {
@@ -1185,18 +1180,18 @@ func (r *Runner) startupRun(job *Job, spec startupSpec, checkout string) int {
 		}
 		stageFile := filepath.Join(job.Dir, "stages.json")
 		payload := stagesJSON{Runs: make([]stageRun, 0, len(stageRuns)), Median: stageMedian{
-			RegistryRoundtrip: medians["registry_roundtrip"],
+			RegistryRoundtrip:  medians["registry_roundtrip"],
 			ConfigureRoundtrip: medians["configure_roundtrip"],
-			DisplayConnect:    medians["display_connect"],
-			Fontconfig:        medians["fontconfig"],
-			Freetype:          medians["freetype"],
-			Shape:             medians["shape"],
-			CoreReady:         medians["core_ready"],
-			WindowConfigure:   medians["window_configure"],
-			BufferSurface:     medians["buffer_surface"],
-			PresentSubmit:     medians["present_submit"],
-			FirstPresent:      medians["first_present"],
-			Ready:             medians["ready"],
+			DisplayConnect:     medians["display_connect"],
+			Fontconfig:         medians["fontconfig"],
+			Freetype:           medians["freetype"],
+			Shape:              medians["shape"],
+			CoreReady:          medians["core_ready"],
+			WindowConfigure:    medians["window_configure"],
+			BufferSurface:      medians["buffer_surface"],
+			PresentSubmit:      medians["present_submit"],
+			FirstPresent:       medians["first_present"],
+			Ready:              medians["ready"],
 		}}
 		for _, run := range stageRuns {
 			payload.Runs = append(payload.Runs, *run)
@@ -1210,16 +1205,23 @@ func (r *Runner) startupRun(job *Job, spec startupSpec, checkout string) int {
 
 	r.appendLog(job, fmt.Sprintf("--- bench (runs=%d warmup=%d) ---\n", spec.runs, spec.warmup))
 	benchJSON := filepath.Join(job.Dir, "bench.json")
+	r.appendLog(job, fmt.Sprintf("$ bench startup --target native --bin %s --runs %d --warmup %d --json %s\n",
+		bin, spec.runs, spec.warmup, benchJSON))
+	benchOpts := benchstartup.DefaultOptions(bin, checkout)
+	benchOpts.Runs = spec.runs
+	benchOpts.Warmup = spec.warmup
+	benchOpts.Env = r.envList
+	benchResult := benchstartup.Run(benchOpts)
+	benchExit := benchstartup.ExitCode(benchResult)
+	r.appendLog(job, benchstartup.FormatResult(benchResult))
+	if err := benchstartup.WriteJSON(benchJSON, benchResult); err != nil {
+		benchExit = 1
+		r.appendLog(job, "exception: "+err.Error()+"\n")
+	} else {
+		r.appendLog(job, "\nwrote "+benchJSON+"\n")
+	}
 	benchOk := false
-	result := r.runProcess(job, []string{
-		r.nodeExecutable(),
-		filepath.Join(checkout, "bench", "bench.mjs"),
-		"startup", "--target", "native", "--bin", bin,
-		"--runs", strconv.Itoa(spec.runs),
-		"--warmup", strconv.Itoa(spec.warmup),
-		"--json", benchJSON,
-	}, processOpts{cwd: checkout, timeout: time.Duration(spec.runs+spec.warmup)*20000*time.Millisecond + 15000*time.Millisecond})
-	if result.Code == 0 {
+	if benchExit == 0 {
 		if data, err := os.ReadFile(benchJSON); err == nil {
 			var parsed any
 			if jerr := json.Unmarshal(data, &parsed); jerr == nil {
@@ -1455,14 +1457,14 @@ func (r *Runner) scenarioRun(job *Job, spec scenarioSpec, checkout string) int {
 		pass = false
 		r.summaryLog(job, "check FAILED: "+ppmInfo.why)
 	}
-	contractResult := r.runProcess(job, []string{
-		r.nodeExecutable(),
-		filepath.Join(checkout, "contracts", "trich-contract.mjs"),
-		"check", state, frame, trace,
-	}, processOpts{cwd: checkout, timeout: 15000 * time.Millisecond})
-	if contractResult.Code != 0 {
+	r.appendLog(job, fmt.Sprintf("$ trich-contract check %s %s %s\n", state, frame, trace))
+	contractResult := trichcontract.Check([]string{state, frame, trace})
+	for _, line := range contractResult.LogLines() {
+		r.appendLog(job, line+"\n")
+	}
+	if contractResult.ExitCode != 0 {
 		pass = false
-		r.summaryLog(job, fmt.Sprintf("check FAILED: contract validation exit=%d", contractResult.Code))
+		r.summaryLog(job, fmt.Sprintf("check FAILED: contract validation exit=%d", contractResult.ExitCode))
 	}
 	passText := "FAIL"
 	if pass {
@@ -1479,7 +1481,7 @@ func (r *Runner) scenarioRun(job *Job, spec scenarioSpec, checkout string) int {
 	}
 	r.summaryLog(job, fmt.Sprintf("ppm: %s %sx%s bytes=%d ink=%d",
 		ppm, jsNumString(ppmInfo.w), jsNumString(ppmInfo.h), ppmInfo.bytes, ppmInfo.ink))
-	if contractResult.Code == 0 {
+	if contractResult.ExitCode == 0 {
 		r.summaryLog(job, "contracts: ok")
 	} else {
 		r.summaryLog(job, "contracts: FAILED")
