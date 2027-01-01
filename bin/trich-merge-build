@@ -232,7 +232,7 @@ stage=""
 
 for name in trich trich-service trich-profile trich-profile-config \
     trich-init trich-dev trich-mounts trich-session trich-serve \
-    trich-contexts trich-build; do
+    trich-contexts trich-build trich-opencode; do
   if [ -x "$gen_root/$gen_id/$name" ]; then
     replace_file_atomic "$gen_root/$gen_id/$name" "$repo/logic-go/.build/$name"
   fi

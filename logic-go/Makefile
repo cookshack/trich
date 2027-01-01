@@ -14,7 +14,8 @@ SESSION_BIN := $(OUT_DIR)/trich-session
 SERVE_BIN := $(OUT_DIR)/trich-serve
 CONTEXTS_BIN := $(OUT_DIR)/trich-contexts
 BUILD_BIN := $(OUT_DIR)/trich-build
-BINS := $(BIN) $(NATIVE_BIN) $(PROFILE_BIN) $(PROFILE_CONFIG_BIN) $(INIT_BIN) $(DEV_BIN) $(MOUNTS_BIN) $(SESSION_BIN) $(SERVE_BIN) $(CONTEXTS_BIN) $(BUILD_BIN)
+OPENCODE_BIN := $(OUT_DIR)/trich-opencode
+BINS := $(BIN) $(NATIVE_BIN) $(PROFILE_BIN) $(PROFILE_CONFIG_BIN) $(INIT_BIN) $(DEV_BIN) $(MOUNTS_BIN) $(SESSION_BIN) $(SERVE_BIN) $(CONTEXTS_BIN) $(BUILD_BIN) $(OPENCODE_BIN)
 NON_TEST_SRC := $(shell find . -type f -name '*.go' ! -name '*_test.go' | LC_ALL=C sort)
 # Version key for the warm standby pool: hash of the build inputs (toolchain,
 # go.mod, all non-test Go sources recursively). Matches the wrapper's key
@@ -27,9 +28,9 @@ all: build
 
 # One `go build` invocation for all commands: Go shares package loading and
 # compiled-package cache lookups across all main packages, then links them
-# (in parallel where possible). Grouped target (&:) lets make treat the 11
+# (in parallel where possible). Grouped target (&:) lets make treat the 12
 # outputs as one recipe so each binary path remains a valid target without
-# launching 11 separate go builds.
+# launching 12 separate go builds.
 build: $(BINS)
 
 $(BINS) &: go.mod Makefile $(NON_TEST_SRC)
