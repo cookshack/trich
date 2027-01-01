@@ -319,6 +319,7 @@ async function withStdio(work, extraArgs, fn) {
   const s = new StdioSession([
     '--protocol', 'stdio', '--protocol-version', '1',
     '--work', work,
+    '--dir-watch-interval', '0',
     '--opencode-fixture', fixture,
     ...extraArgs,
   ])
@@ -869,7 +870,8 @@ async function testSocketUnified(tempRoot) {
   const proc = spawn(binary, [
     '--service', 'socket', '--runtime-dir', runtime, '--work', work,
     '--context-id', 'ctx-unified-socket', '--role', 'command',
-    '--opencode-fixture', fixture, '--subscribe-queue', '8', '--response-queue', '32',
+    '--opencode-fixture', fixture, '--dir-watch-interval', '0',
+    '--subscribe-queue', '8', '--response-queue', '32',
   ], { stdio: [ 'ignore', 'pipe', 'pipe' ] })
   let stderr = ''
   proc.stderr.setEncoding('utf8')
