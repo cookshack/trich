@@ -178,13 +178,16 @@ typedef struct {
 /* Shared titlebar/window-chrome icon weight: 2 logical px stroke at the 16px
  * baseline, scaled with display scale and font zoom to match the rendered
  * weight of regular modeline/mode icons (2*scale) instead of a 1px hairline.
- * Shared close-x optical radius: rounds to 6 logical px at baseline (with the
- * 2px stroke this spans ~14px, matching Bred's x.svg window box and the
- * modeline icon box) and keeps the full glyph inside the 2-cell close slot
- * at scale 2. */
+ * Shared close-x optical box: 14px at the 16px baseline, scaled from the
+ * regular modeline icon box (line_h - modeline padding) so the close x stays
+ * the same optical size as modeline mode/save icons at every font zoom and
+ * display scale; radius base 6.25 + 2px stroke gives the ~14px baseline glyph
+ * and fits the 2-cell close slot / titlebar slot. */
 #define HOST_CHROME_ICON_STROKE_LOGICAL 2.0
 
-#define HOST_CLOSE_X_RADIUS_LOGICAL 5.5
+#define HOST_CLOSE_X_BASE_BOX_LOGICAL 14.0
+
+#define HOST_CLOSE_X_RADIUS_LOGICAL 6.25
 
 static inline int host_chrome_icon_stroke(double sc) {
   int t;
@@ -4105,6 +4108,8 @@ int host_local_content_y0(const Host *h);
 int host_modeline_row_height(const Host *h);
 int host_pane_focus_top_height(const Host *h);
 double host_font_zoom_scale(const Host *h);
+int host_close_x_box_px(const Host *h);
+double host_close_x_scale(const Host *h);
 int host_pane_modeline_geom(const Host *h, const ServiceView *v,
                             const ServicePane *p, int pane_x0, int pane_y0,
                             int pane_x1, int pane_y1,
@@ -4144,7 +4149,7 @@ void host_draw_close_x_glyph(ShmBuffer *b, int cx, int cy, double scale,
                              HostColor color, int clip_x0, int clip_y0,
                              int clip_x1, int clip_y1);
 void host_draw_modeline_close_icon(ShmBuffer *b, int x, int y, int w, int h,
-                                   int scale, HostColor color, int clip_x0,
+                                   double scale, HostColor color, int clip_x0,
                                    int clip_y0, int clip_x1, int clip_y1);
 void host_draw_dir_clear_icon(ShmBuffer *b, int x, int y, int size,
                               int scale, HostColor color, int clip_x0,

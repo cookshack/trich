@@ -3704,3 +3704,30 @@ Short transcripts still float the prompt directly under the content.
   `text_primary`, dim-colour absence); `161`, `197`, `223`, `277`, `279`,
   `283`, `284`, `116`, `189`, `259`, `270`, `193`, `155`, `005`, `084`, `071`,
   `184`, `119` PASS; host-only, no service/protocol/restore changes.
+
+## Close-x font-zoom parity with modeline/topbar icons (2027-01-01)
+
+- Owner follow-up: after restart the buffer modeline close `x` still looked
+  smaller than the window close `x` and other modeline icons (e.g. Code buffer
+  modeline controls). Root cause: `host_draw_modeline_close_icon` took its
+  scale as `int`, truncating the fractional `s * host_font_zoom_scale(h)` at
+  non-integer font zoom (e.g. size_px=20 -> window close x scaled by 1.25,
+  modeline close x stayed at 1.0), and the fixed 5.5*k radius did not track the
+  regular modeline icon box (`line_h - modeline padding`), which grows faster
+  with font zoom/display scale than the old fixed ratio.
+- Fix: `host_draw_modeline_close_icon` scale is now `double`; new
+  `host_close_x_box_px(h)` / `host_close_x_scale(h)` derive the shared close-x
+  optical box from the regular modeline mode/save icon box (capped to the
+  titlebar slot) and the shared glyph uses base box 14 /
+  `HOST_CLOSE_X_RADIUS_LOGICAL = 6.25` + 2px stroke. Window close, modeline
+  close, and Dir header close now use `host_close_x_scale(h)` and stay
+  pixel-identical and equal in optical size to modeline mode/save icons at
+  every font zoom/display scale (verified at size_px=20: window/modeline close
+  x both 21x19, 109 ink px, modeline icon box 20; size_px=24: both 28x25,
+  192 ink px, icon box 26; scale 2 default: 30x27, 208 ink px, icon box 28).
+- Coverage: `host_unit_tests.c` `test_close_x_glyph_geometry` adds the
+  non-integer font-zoom parity regression (4489/0); updated `195` compact
+  baseline counts (17/66) across palettes/focus/hover/scale2; `161`, `197`,
+  `223`, `277`, `279`, `283`, `284`, `270`, `116`, `189`, `259`, `193`, `155`,
+  `005`, `084`, `071`, `184`, `119` PASS; host-only, no service/protocol/
+  restore changes.

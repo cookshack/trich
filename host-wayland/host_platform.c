@@ -26,6 +26,50 @@ double host_font_zoom_scale(const Host *h) {
   return font_px / WINDOW_CTRL_BASE_FONT_PX;
 }
 
+/* Shared close-x optical target: identical to the regular modeline mode/save
+ * icon box (`line_h - modeline padding`) so close x stays the same optical
+ * size as other modeline icons at every font zoom/display scale, capped to
+ * the titlebar slot so the shared glyph fits both contexts. Unit fixtures
+ * without metrics fall back to 14 logical px times font zoom/display scale. */
+int host_close_x_box_px(const Host *h) {
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int box;
+
+  if (h && h->line_h > 0) {
+    box = h->line_h - (6 + 2 * HOST_MODELINE_PAD_Y) * s;
+    if (box < 6)
+      box = 6;
+    if (box > h->line_h - 2 * s)
+      box = h->line_h - 2 * s;
+    if (box < 6)
+      box = 6;
+  }
+  else {
+    box = (int)llround(HOST_CLOSE_X_BASE_BOX_LOGICAL *
+                       host_font_zoom_scale(h) * (double)s);
+    if (box < 6)
+      box = 6;
+  }
+  {
+    int min_slot = WINDOW_CTRL_W_LOGICAL < WINDOW_CTRL_H_LOGICAL
+                       ? WINDOW_CTRL_W_LOGICAL
+                       : WINDOW_CTRL_H_LOGICAL;
+    int slot_px = (int)llround((double)min_slot *
+                               host_font_zoom_scale(h) * (double)s);
+    int cap = slot_px - s;
+
+    if (cap < 6)
+      cap = slot_px;
+    if (cap >= 6 && box > cap)
+      box = cap;
+  }
+  return box;
+}
+
+double host_close_x_scale(const Host *h) {
+  return (double)host_close_x_box_px(h) / HOST_CLOSE_X_BASE_BOX_LOGICAL;
+}
+
 
 /* Trich's right-side toolbar aligns the icons left of the drag spacer with the
  * main pane's right edge when the Assist sidebar is open, while minimize /
@@ -1314,9 +1358,10 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
     }
     else {
       /* Shared close-x glyph geometry/stroke/color source (todo 168): same
-       * renderer and titlebar/chrome metrics as the per-pane modeline and
-       * Dir header close slots. */
-      host_draw_close_x_glyph(b, cx, cy, sc, fg, 0, 0, b->w, clip_y1);
+       * renderer and optical box as the per-pane modeline/Dir close slots and
+       * regular modeline mode icons at every font zoom/display scale. */
+      host_draw_close_x_glyph(b, cx, cy, host_close_x_scale(h), fg, 0, 0,
+                              b->w, clip_y1);
     }
   }
 }

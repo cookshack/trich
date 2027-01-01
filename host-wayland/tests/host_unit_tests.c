@@ -862,9 +862,71 @@ static void test_close_x_glyph_geometry(void) {
       CHECK_INT(diff, 0, "window/modeline close glyph masks identical");
       CHECK_INT(close_err, 0,
                 "modeline close glyph draws no SYN_ERROR/red pixels");
-      CHECK_INT(win_count, s == 1 ? 50 : 176,
+      CHECK_INT(win_count, s == 1 ? 50 : 208,
                 "close glyph optical size/stroke per scale");
     }
+  }
+  {
+    /* Font zoom regression: at a non-integer zoom (size_px=20, line_h=30),
+     * window close x and modeline/Dir close x must both follow the regular
+     * modeline icon box (20px) instead of the modeline path truncating to
+     * int scale 1 while the titlebar path scales by 1.25. */
+    int logical_w = 200;
+    int logical_h = 40;
+    int wcx, wcy;
+    int mcx, mcy;
+    int dx, dy;
+    int win_count = 0, ml_count = 0, diff = 0;
+    const HostPalette *pal;
+    double cx = 0.0, cy = 0.0;
+
+    memset(&h, 0, sizeof(h));
+    h.palette_id = 0;
+    h.scale = 1;
+    h.opt.size_px = 20;
+    h.line_h = 30;
+    h.width = logical_w;
+    h.height = logical_h;
+    memset(win_px, 0, sizeof(win_px));
+    memset(ml_px, 0, sizeof(ml_px));
+    memset(&wb, 0, sizeof(wb));
+    memset(&mb, 0, sizeof(mb));
+    wb.data = win_px;
+    wb.w = logical_w;
+    wb.h = logical_h;
+    wb.stride = wb.w * 4;
+    mb.data = ml_px;
+    mb.w = logical_w;
+    mb.h = logical_h;
+    mb.stride = mb.w * 4;
+    pal = host_palette(&h);
+    CHECK_INT(host_close_x_box_px(&h), 20,
+              "zoomed close-x optical box follows modeline icon box");
+    host_window_control_center(&h, 3, &cx, &cy);
+    wcx = (int)llround(cx);
+    wcy = (int)llround(cy);
+    mcx = logical_w / 2;
+    mcy = logical_h / 2;
+    draw_window_controls(&h, &wb);
+    host_draw_modeline_close_icon(&mb, mcx - 12, mcy - 12, 24, 24,
+                                  host_close_x_scale(&h), pal->text_emph,
+                                  0, 0, mb.w, mb.h);
+    for (dy = -20; dy <= 20; dy++) {
+      for (dx = -20; dx <= 20; dx++) {
+        int win_p = px_is_color(&wb, wcx + dx, wcy + dy, pal->text_primary);
+        int ml_p = px_is_color(&mb, mcx + dx, mcy + dy, pal->text_emph);
+
+        if (win_p)
+          win_count++;
+        if (ml_p)
+          ml_count++;
+        if (win_p != ml_p)
+          diff++;
+      }
+    }
+    CHECK_INT(win_count, 109, "zoomed window close glyph pixel count");
+    CHECK_INT(ml_count, 109, "zoomed modeline close glyph pixel count");
+    CHECK_INT(diff, 0, "zoomed window/modeline close glyph masks identical");
   }
   {
     /* Slot clipping: drawing at the left edge with a narrow clip only paints

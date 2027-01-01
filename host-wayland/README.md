@@ -184,10 +184,11 @@ no new dependencies.
   basename labels with right dir links and token/path non-leak.
 - `tests/195-close-x-icon-match.sh` — todo 168/172/titlebar icon weight:
   per-pane modeline/Dir close `x` matches the window close control
-  glyph/stroke/optical size (~14px span, 2px stroke at the 16px baseline) and
-  uses regular text/icon colours (window and unfocused modeline/Dir
-  `text_primary`, focused `text_emph`), never red `SYN_ERROR`: PPM glyph
-  mask/colour parity and red absence across dark/light/modern-dark/
+  glyph/stroke/optical size (follows the regular modeline icon box; ~14px
+  span, 2px stroke at the 16px baseline, scaling with font zoom/display
+  scale) and uses regular text/icon colours (window and unfocused
+  modeline/Dir `text_primary`, focused `text_emph`), never red `SYN_ERROR`:
+  PPM glyph mask/colour parity and red absence across dark/light/modern-dark/
   modern-light, focused/unfocused/hover visibility, split panes, scale=2,
   narrow hide, and close-buffer click actions.
 - `tests/197-modeline-fill.sh` — todo 165 Bred-style modeline fill: PPM probes
@@ -4174,25 +4175,31 @@ hover close visibility, hidden-tab/core blank geometry, dark/light/windowed/
 narrow/tiny/modern/scale2 PPMs and partial/full redraw parity.
 The per-pane modeline and Dir header close `x` share the window titlebar close
 control's procedural close-x glyph renderer (`host_draw_close_x_glyph`) and
-shared titlebar/chrome metrics (`HOST_CHROME_ICON_STROKE_LOGICAL=2`,
-`HOST_CLOSE_X_RADIUS_LOGICAL=5.5`, multiplied by display scale and
-`host_font_zoom_scale`): radius 6 logical px with a 2px stroke at the 16px
-baseline, a ~14px glyph matching regular modeline/mode icons and Bred's
-`x.svg` window box. The window titlebar controls use regular
-`pal->text_primary` (not `text_dim`), matching calendar/options/split/attention
-and Bred `filter-clr-text`; the per-pane modeline / Dir header close `x` uses
-focused `pal->text_emph` / unfocused `pal->text_primary` (the same mapping as
-regular modeline text/icons). No close `x` uses red
-`pal->syntax[SYN_ERROR]`, which stays reserved for actual error/attention
-semantics (error syntax, broken links, diagnostic/error markers and status).
-The close glyph is centred in the visible slot/clip intersection, and titlebar
-chrome clips to the topbar row so icons never paint into the first content row
-under the compact legacy line-height baseline. Focused/hovered visibility,
-narrow hide, slot/pane clipping, close hit slots and close-buffer actions are
-unchanged (no separate hover colour).
+shared close-x optical target (`host_close_x_box_px` / `host_close_x_scale`,
+base box `HOST_CLOSE_X_BASE_BOX_LOGICAL=14`, radius
+`HOST_CLOSE_X_RADIUS_LOGICAL=6.25`, stroke `2 * scale`): the box is derived
+from the regular modeline mode/save icon box (`line_h - modeline padding`)
+and capped to the titlebar slot, so the window close, modeline close, Dir
+header close and other modeline icons stay the same optical size at every
+font zoom and display scale (the modeline close-icon scale parameter is a
+double, fixing truncation at non-integer font zoom; radius 6 at 16px baseline
+gives the ~14px glyph matching Bred's `x.svg` window box). The window titlebar
+controls use regular `pal->text_primary` (not `text_dim`), matching
+calendar/options/split/attention and Bred `filter-clr-text`; the per-pane
+modeline / Dir header close `x` uses focused `pal->text_emph` / unfocused
+`pal->text_primary` (the same mapping as regular modeline text/icons). No close
+`x` uses red `pal->syntax[SYN_ERROR]`, which stays reserved for actual
+error/attention semantics (error syntax, broken links, diagnostic/error markers
+and status). The close glyph is centred in the visible slot/clip intersection,
+and titlebar chrome clips to the topbar row so icons never paint into the first
+content row under the compact legacy line-height baseline. Focused/hovered
+visibility, narrow hide, slot/pane clipping, close hit slots and close-buffer
+actions are unchanged (no separate hover colour).
 `tests/195-close-x-icon-match.sh` covers window vs modeline/Dir glyph pixel
 mask/colour parity and red absence across all four palettes, focus/hover
-visibility, split, scale=2, narrow hiding and close actions.
+visibility, split, scale=2, narrow hiding and close actions; host-unit
+`test_close_x_glyph_geometry` adds the non-integer font-zoom parity regression
+(size_px=20 -> both close x glyphs 20px optical box, 109 ink pixels).
 
 ### Modified-on-disk popup overlay (todo 133)
 

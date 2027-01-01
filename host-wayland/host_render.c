@@ -6788,13 +6788,14 @@ int host_code_modeline_hit_at(const Host *h, double lx, double ly,
 
 /* Shared close-x glyph (todo 168): one geometry/stroke source for the
  * window titlebar close control and the per-pane modeline / Dir header close
- * slots. Optical size and stroke come from the shared titlebar/chrome icon
- * metrics (HOST_CLOSE_X_RADIUS_LOGICAL / host_chrome_icon_stroke): radius 6
- * logical px and a 2 px stroke at the 16px baseline, giving a ~14 px glyph
- * matching Bred's x.svg window box and the regular modeline mode-icon box.
- * Every close affordance therefore has the same shape, stroke and optical
- * size. The caller owns the regular text/icon colour token (todo 172: never
- * the red SYN_ERROR error token), slot/pane clipping and visibility rules. */
+ * slots. Optical size follows the regular modeline icon box via
+ * host_close_x_scale (14px base box, scaled with line_h/font zoom and display
+ * scale): radius 6.25 + 2px stroke at baseline gives the ~14px glyph matching
+ * Bred's x.svg window box, and stays the same optical size as modeline mode/
+ * save icons at every font zoom while fitting the 2-cell close slot and
+ * titlebar slot. The caller owns the regular text/icon colour token (todo
+ * 172: never the red SYN_ERROR error token), slot/pane clipping and
+ * visibility rules. */
 void host_draw_close_x_glyph(ShmBuffer *b, int cx, int cy, double scale,
                              HostColor color, int clip_x0, int clip_y0,
                              int clip_x1, int clip_y1) {
@@ -6824,7 +6825,7 @@ void host_draw_close_x_glyph(ShmBuffer *b, int cx, int cy, double scale,
  * (so right-edge slots clipped by the pane still show the full glyph) and
  * clip to the slot/pane intersection. */
 void host_draw_modeline_close_icon(ShmBuffer *b, int x, int y, int w, int h,
-                                   int scale, HostColor color,
+                                   double scale, HostColor color,
                                    int clip_x0, int clip_y0, int clip_x1,
                                    int clip_y1) {
   int lx0, ly0, lx1, ly1;
@@ -7382,7 +7383,7 @@ void host_draw_modeline_row_accent(Host *h, ShmBuffer *b,
      * text_emph, unfocused text_primary), never the red SYN_ERROR token. */
     if (clip_x1 > clip_x0)
       host_draw_modeline_close_icon(b, g->close_x, g->close_y, g->close_w,
-                                    g->close_h, (double)s * host_font_zoom_scale(h),
+                                    g->close_h, host_close_x_scale(h),
                                     icon_color, clip_x0,
                                     g->row_y0, clip_x1, g->row_y1);
   }
@@ -14179,7 +14180,7 @@ static void host_draw_dir_header(Host *h, ShmBuffer *b,
       csz = cw - 2 * s;
     if (csz >= 4 && clip_x1 > clip_x0)
       host_draw_modeline_close_icon(b, x0, y0, cw, row_h,
-                                    (double)s * host_font_zoom_scale(h),
+                                    host_close_x_scale(h),
                                     close_color, clip_x0, y0, clip_x1,
                                     y0 + row_h);
   }
