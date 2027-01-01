@@ -267,7 +267,7 @@ function sbThumb(g, scroll, scale) {
   const sb = g.sb
   const trackLen = sb.track_y1 - sb.track_y0
   let len = Math.floor(trackLen * sb.visible / sb.total)
-  const minThumb = 18 * scale
+  const minThumb = 20 * scale
   if (len < minThumb) len = minThumb
   if (len > trackLen) len = trackLen
   let pos = sb.track_y0

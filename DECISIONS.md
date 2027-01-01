@@ -3,6 +3,26 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Scrollbar gutter and arrow icons slightly larger (M8-T65, 2027-01-01)
+
+- Owner request: make the scrollbar slightly bigger, especially the arrow
+  icons.
+- Host-only sizing update (no service/protocol/state/restore changes):
+  vertical gutter 14 -> 16 logical px, horizontal bar 12 -> 14 logical px,
+  vertical arrow button height kept independently at 14 logical px
+  (`SCROLLBAR_BTN_LOGICAL`) so very short panes keep the old minimum-height
+  threshold; arrow triangles grew from 4 px half-width / 4-5 px tall to
+  5 px half-width / 5 px (double) or 6 px (single) tall; minimum thumb
+  length 18 -> 20 logical px. All values scale with host output scale.
+- Hit-testing, text clipping, track bounds, and hover regions already derive
+  from `HostScrollbarGeom`; the vertical geometry now uses the button height
+  constant for its minimum-height check and track insets so a 16-wide gutter
+  still has 14-tall buttons.
+- Coverage: `host_unit_tests.c` geometry/scale/minimum-height and scrollbar
+  icon-ink bounding-box checks (double/single arrows 11 px wide, 5/6 px tall
+  at scale 1); updated `202-test-buf.sh` min-thumb math; `202`, `158`,
+  `094`, `188`, `241`, `223` PASS. Host-only.
+
 ## Subagent background lane mark stays running (2027-01-01)
 
 - Owner noticed the Assist sidebar showed the done tick on still-running

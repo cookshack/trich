@@ -193,11 +193,13 @@ typedef struct {
 #define HOST_WINDOW_MOVE_DRAG_THRESHOLD_LOGICAL 4.0
 
 /* Trich's custom scrollbars (js/scrollbar.mjs, css/bred.css). */
-#define SCROLLBAR_W_LOGICAL 14
+#define SCROLLBAR_W_LOGICAL 16
 
-#define SCROLLBAR_H_LOGICAL 12
+#define SCROLLBAR_H_LOGICAL 14
 
-#define SCROLLBAR_MIN_THUMB_LOGICAL 18
+#define SCROLLBAR_BTN_LOGICAL 14
+
+#define SCROLLBAR_MIN_THUMB_LOGICAL 20
 
 #define WINDOW_CTRL_COUNT 4
 

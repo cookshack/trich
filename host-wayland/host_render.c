@@ -525,6 +525,7 @@ int host_sb_v_geom(int s, int x0, int y0, int x1, int y1, int total,
                           int visible, int pos, int horizontal_allow,
                           int max_scroll, HostScrollbarGeom *g) {
   int bw;
+  int btn;
   long long len;
   int min_thumb;
 
@@ -536,7 +537,8 @@ int host_sb_v_geom(int s, int x0, int y0, int x1, int y1, int total,
   if (!total || total <= visible || visible <= 0)
     return 0;
   bw = SCROLLBAR_W_LOGICAL * s;
-  if (x1 - x0 < bw * 2 || y1 - y0 < 4 * bw + s)
+  btn = SCROLLBAR_BTN_LOGICAL * s;
+  if (x1 - x0 < bw * 2 || y1 - y0 < 4 * btn + s)
     return 0;
   g->present = 1;
   g->is_h = 0;
@@ -544,11 +546,11 @@ int host_sb_v_geom(int s, int x0, int y0, int x1, int y1, int total,
   g->x1 = x1;
   g->y0 = y0;
   g->y1 = y1;
-  g->btn = bw;
+  g->btn = btn;
   g->track_x0 = g->x0;
   g->track_x1 = g->x1;
-  g->track_y0 = y0 + 2 * bw;
-  g->track_y1 = y1 - 2 * bw;
+  g->track_y0 = y0 + 2 * btn;
+  g->track_y1 = y1 - 2 * btn;
   g->track_len = g->track_y1 - g->track_y0;
   if (g->track_len <= 0) {
     g->present = 0;
@@ -810,29 +812,29 @@ void host_draw_scrollbar(Host *h, ShmBuffer *b,
     if (host_sb_pointer_in_rect(h, g->x0, btn_y, g->x1, btn_y + g->btn))
       buf_fill_color(b, g->x0, btn_y, g->x1, btn_y + g->btn,
                      pal->background);
-    host_draw_tri_up(b, cx, btn_y + 2 * s, 4 * s, 4 * s, pal->text_dim);
-    host_draw_tri_up(b, cx, btn_y + 7 * s, 4 * s, 4 * s, pal->text_dim);
+    host_draw_tri_up(b, cx, btn_y + 1 * s, 5 * s, 5 * s, pal->text_dim);
+    host_draw_tri_up(b, cx, btn_y + 7 * s, 5 * s, 5 * s, pal->text_dim);
     /* single up */
     btn_y = g->y0 + g->btn;
     if (host_sb_pointer_in_rect(h, g->x0, btn_y, g->x1, btn_y + g->btn))
       buf_fill_color(b, g->x0, btn_y, g->x1, btn_y + g->btn,
                      pal->background);
-    host_draw_tri_up(b, cx, btn_y + (g->btn - 5 * s) / 2, 4 * s, 5 * s,
+    host_draw_tri_up(b, cx, btn_y + (g->btn - 6 * s) / 2, 5 * s, 6 * s,
                      pal->text_dim);
     /* single down */
     btn_y = g->y1 - 2 * g->btn;
     if (host_sb_pointer_in_rect(h, g->x0, btn_y, g->x1, btn_y + g->btn))
       buf_fill_color(b, g->x0, btn_y, g->x1, btn_y + g->btn,
                      pal->background);
-    host_draw_tri_down(b, cx, btn_y + (g->btn - 5 * s) / 2, 4 * s, 5 * s,
+    host_draw_tri_down(b, cx, btn_y + (g->btn - 6 * s) / 2, 5 * s, 6 * s,
                        pal->text_dim);
     /* bottom double-down */
     btn_y = g->y1 - g->btn;
     if (host_sb_pointer_in_rect(h, g->x0, btn_y, g->x1, btn_y + g->btn))
       buf_fill_color(b, g->x0, btn_y, g->x1, btn_y + g->btn,
                      pal->background);
-    host_draw_tri_down(b, cx, btn_y + 3 * s, 4 * s, 4 * s, pal->text_dim);
-    host_draw_tri_down(b, cx, btn_y + 8 * s, 4 * s, 4 * s, pal->text_dim);
+    host_draw_tri_down(b, cx, btn_y + 2 * s, 5 * s, 5 * s, pal->text_dim);
+    host_draw_tri_down(b, cx, btn_y + 8 * s, 5 * s, 5 * s, pal->text_dim);
     /* thumb pill: 3px fill border around the scroll colour */
     host_draw_round_rect(b, g->x0 + 3 * s, g->thumb_pos + 3 * s,
                          g->x1 - 3 * s, g->thumb_pos + g->thumb_len - 3 * s,
@@ -843,20 +845,20 @@ void host_draw_scrollbar(Host *h, ShmBuffer *b,
   cy = (g->y0 + g->y1) / 2;
   /* left double */
   cx = g->x0;
-  host_draw_tri_left(b, cy, cx + 2 * s, 4 * s, 4 * s, pal->text_dim);
-  host_draw_tri_left(b, cy, cx + 7 * s, 4 * s, 4 * s, pal->text_dim);
+  host_draw_tri_left(b, cy, cx + 1 * s, 5 * s, 5 * s, pal->text_dim);
+  host_draw_tri_left(b, cy, cx + 7 * s, 5 * s, 5 * s, pal->text_dim);
   /* single left */
   cx = g->x0 + g->btn;
-  host_draw_tri_left(b, cy, cx + (g->btn - 5 * s) / 2, 4 * s, 5 * s,
+  host_draw_tri_left(b, cy, cx + (g->btn - 6 * s) / 2, 5 * s, 6 * s,
                      pal->text_dim);
   /* single right */
   cx = g->x1 - 2 * g->btn;
-  host_draw_tri_right(b, cy, cx + (g->btn - 5 * s) / 2, 4 * s, 5 * s,
+  host_draw_tri_right(b, cy, cx + (g->btn - 6 * s) / 2, 5 * s, 6 * s,
                       pal->text_dim);
   /* right double */
   cx = g->x1 - g->btn;
-  host_draw_tri_right(b, cy, cx + 3 * s, 4 * s, 4 * s, pal->text_dim);
-  host_draw_tri_right(b, cy, cx + 8 * s, 4 * s, 4 * s, pal->text_dim);
+  host_draw_tri_right(b, cy, cx + 2 * s, 5 * s, 5 * s, pal->text_dim);
+  host_draw_tri_right(b, cy, cx + 8 * s, 5 * s, 5 * s, pal->text_dim);
   /* thumb: 2px top/bottom inset, rounded pill */
   host_draw_round_rect(b, g->thumb_pos, g->y0 + 2 * s,
                        g->thumb_pos + g->thumb_len, g->y1 - 2 * s,
