@@ -1213,6 +1213,11 @@ func (s *contextService) buildRestoreFile() restoreFile {
 			if !validRestorePromptDraft(d) || s.vm.byID[d.View] == nil {
 				continue
 			}
+			// Transcript-search queries are transient and never persisted in
+			// restore files (same no-query-content rule as service logs/errors).
+			if d.Kind == "code-sessions-search" {
+				continue
+			}
 			rf.WindowPrompts = append(rf.WindowPrompts, d)
 		}
 	}
@@ -4103,6 +4108,10 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 		for _, d := range rf.WindowPrompts {
 			if viewIDs[d.View] == nil || !validRestorePromptDraft(d) {
 				report.note("prompt_draft", "dropped", "invalid_prompt_draft")
+				continue
+			}
+			if d.Kind == "code-sessions-search" {
+				report.note("prompt_draft", "dropped", "transient_search_query")
 				continue
 			}
 			drafts[d.View] = d

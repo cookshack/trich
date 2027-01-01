@@ -587,6 +587,7 @@ type contextService struct {
 	searchJobs             map[string]*workspaceSearchJob
 	searchWG               sync.WaitGroup
 	workspaceSearchFTSMu   sync.Mutex
+	sessionSearchMu        sync.Mutex
 	manEvents              chan manEvent
 	nextManID              uint64
 	manJobs                map[string]*manJob
@@ -2231,7 +2232,11 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 	case "code-prompt", "code-steer", "code-interrupt", "code-permission", "code-question":
 		s.handleCodeOp(op, req, id, audit)
 	case "code-session":
-		s.handleCodeSessionOp(req, id, audit)
+		if codeSessionActionIsSearch(req) {
+			s.handleCodeSessionSearch(req, id, audit)
+		} else {
+			s.handleCodeSessionOp(req, id, audit)
+		}
 	case "code-mounts":
 		s.handleCodeMountsOp(req, id, audit)
 	case "code-row":
