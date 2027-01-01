@@ -1539,7 +1539,7 @@ func (s *contextService) applyDirWatchFullResult(rec *serviceViewRec, st *dirWat
 		st.immSig = imm.sig
 		st.immMetas = imm.metas
 		st.immAt = imm.at
-		if prevFull != "" && dirEntriesSame(visibleEntries, imm.entries) == false {
+		if prevFull != "" && imm.entries != nil && dirEntriesSame(visibleEntries, imm.entries) == false {
 			topChanged = true
 			touchedNow = dirWatchMetaDiff(dirWatchMetaFromEntries(visibleEntries), dirWatchMetaFromEntries(imm.entries))
 			if st.touched == nil && len(touchedNow) > 0 {
@@ -1797,7 +1797,7 @@ func (s *contextService) scanDirWatcher() {
 				recID:       rec.ID,
 				path:        d.Path,
 				gen:         d.watchGen,
-				wantRoot:    d.watchSig == "",
+				wantRoot:    d.watchSig == "" || st.immReady == false,
 				exclude:     s.dirWatchExclude,
 				showHidden:  d.ShowHidden,
 				showBackups: d.ShowBackups,

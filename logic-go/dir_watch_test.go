@@ -706,3 +706,49 @@ func TestDirWatchFlatDeletedBeforeFirstQuickScan(t *testing.T) {
 		t.Fatalf("deleted flat dir kept entries: %+v", rec.Dir.Entries)
 	}
 }
+
+func TestDirWatchSyncBaselineFirstFullResultWithoutRootEntriesIsQuiet(t *testing.T) {
+	work := t.TempDir()
+	for _, name := range []string{"alpha.txt", "visible.txt"} {
+		if err := os.WriteFile(filepath.Join(work, name), []byte("x\n"), 0666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(work, "sub"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	svc := newContextService(sliceNew(work), &revealCaptureIO{}, "ctx-sync-first-full", "edit", 8)
+	svc.dirWatchIntervalMs = DefaultDirWatchIntervalMs
+	svc.handleLine(`{"v":1,"id":"h","op":"hello","protocol":"trich-context","protocol_version":1,"role":"edit"}`)
+	svc.handleLine(`{"v":1,"id":"od","op":"open-dir","path":"."}`)
+	rec := svc.vm.byDirPath["."]
+	if rec == nil || rec.Dir == nil || rec.Dir.watchSig == "" {
+		t.Fatalf("sync baseline not established: %+v", rec)
+	}
+	st := svc.dirWatchWorker.states[rec.ID]
+	if st == nil {
+		t.Fatal("missing watch state")
+	}
+	if st.immReady {
+		t.Fatal("sync baseline unexpectedly populated immediate snapshot")
+	}
+	// A full job with wantRoot=false carries no immediate entries; the first
+	// result after a synchronous baseline must initialize quietly rather than
+	// reporting every listed entry as a change.
+	sig := rec.Dir.watchSig
+	imm := computeDirWatchImmediateFilterEx(work, rec.Dir.Path, nil, nil,
+		rec.Dir.ShowHidden, rec.Dir.ShowBackups)
+	imm.entries = nil
+	rev := rec.Dir.Revision
+	changed := svc.applyDirWatchFullResult(rec, st, dirWatchResult{
+		job: dirWatchJob{recID: rec.ID, path: rec.Dir.Path, gen: rec.Dir.watchGen},
+		sig: sig, imm: imm,
+	})
+	if changed || rec.Dir.Revision != rev {
+		t.Fatalf("first full result after sync baseline reported spurious change: changed=%v rev=%d->%d",
+			changed, rev, rec.Dir.Revision)
+	}
+	if !st.immReady {
+		t.Fatal("first full result did not initialize immediate snapshot")
+	}
+}
