@@ -1917,8 +1917,9 @@ typedef struct {
 #define HOST_ASSIST_MAX_SECTIONS 16
 #define HOST_ASSIST_SECTION_KEY_CAP 32
 #define HOST_ASSIST_SECTION_HEADING_CAP 64
-#define HOST_ASSIST_SECTION_ROW_CAP 32
+#define HOST_ASSIST_SECTION_ROW_CAP HOST_ASSIST_MAX_LINES
 #define HOST_ASSIST_SECTION_WINDOW_ROWS 6
+#define HOST_ASSIST_SECTION_FILL_ROWS (-1)
 #define HOST_ASSIST_ACTION_TARGET_CAP 96
 #define HOST_ASSIST_ACTION_REF_CAP 64
 #define HOST_ASSIST_MAX_SCROLLS 24
@@ -2014,6 +2015,16 @@ typedef struct {
   int scroll;
 } HostAssistScroll;
 
+/* Two-pass sizing plan for fill-to-available list sections (Code Assist
+ * Subagents/Subsessions/Code Sessions). The measurement pass records each
+ * list's full row count and adds its rows only in the render pass; only the
+ * visible slice is buffered. */
+typedef struct {
+  char key[HOST_ASSIST_SECTION_KEY_CAP];
+  int total;
+  int window;
+} HostAssistFillPlan;
+
 /* Host-only Bred `code subagents filter` state, keyed by root Code session
  * (fallback active Code view). Bounded; never part of service/restore state. */
 typedef struct {
@@ -2064,6 +2075,9 @@ typedef struct {
   int n_key_sections;
   HostAssistScroll scrolls[HOST_ASSIST_MAX_SCROLLS];
   int n_scrolls;
+  HostAssistFillPlan fill_plans[HOST_ASSIST_MAX_SECTIONS];
+  int n_fill_plans;
+  int fill_measure;
   HostAssistCodeFilter code_filters[HOST_ASSIST_CODE_FILTER_MAX];
   int n_code_filters;
   char code_filter_key[HOST_ASSIST_VIEW_CAP];
@@ -3547,7 +3561,9 @@ typedef enum {
   HOST_SB_TARGET_CORE,
   HOST_SB_TARGET_MAN,
   HOST_SB_TARGET_VC,
-  HOST_SB_TARGET_BUILTIN
+  HOST_SB_TARGET_BUILTIN,
+  HOST_SB_TARGET_ASSIST,
+  HOST_SB_TARGET_ASSIST_SECTION
 } HostSbTarget;
 
 
@@ -4298,6 +4314,12 @@ int host_assist_set_enabled(Host *h, int enabled, const char *source,
                             const char *event);
 int host_assist_contains(const Host *h, double lx, double ly);
 int host_assist_scroll_by(Host *h, int delta, const char *source);
+int host_assist_scroll_to(Host *h, int pos, const char *source);
+int host_assist_scroll_section_to(Host *h, const char *key, int pos,
+                                  const char *source);
+int host_assist_scrollbar_hit(const Host *h, int bx, int by,
+                              HostScrollbarGeom *g, int *target,
+                              char *pane, size_t cap);
 int host_assist_scroll_at(Host *h, double lx, double ly, int delta,
                           const char *source);
 int host_assist_hit_action(const Host *h, double lx, double ly);

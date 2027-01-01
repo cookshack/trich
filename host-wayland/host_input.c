@@ -6957,6 +6957,10 @@ static const char *host_sb_target_name(int target) {
     return "vc";
   case HOST_SB_TARGET_BUILTIN:
     return "builtin";
+  case HOST_SB_TARGET_ASSIST:
+    return "assist";
+  case HOST_SB_TARGET_ASSIST_SECTION:
+    return "assist-section";
   default:
     return "none";
   }
@@ -7062,6 +7066,20 @@ static int host_sb_apply(Host *h, int target, const char *pane, int is_h,
       return 1;
     return 0;
   }
+  if (target == HOST_SB_TARGET_ASSIST_SECTION) {
+    int moved = clamped != old;
+
+    printf("info host_scrollbar action=%s source=%s axis=%s "
+           "target=assist-section pane=%s pos=%d old=%d max=%d moved=%d\n",
+           action ? action : "scroll", source ? source : "",
+           is_h ? "x" : "y", pane ? pane : "", clamped, old, max_scroll,
+           moved);
+    fflush(stdout);
+    if (moved && !is_h)
+      (void)host_assist_scroll_section_to(
+          h, pane ? pane : "", clamped, source ? source : "scrollbar");
+    return 1;
+  }
   printf("info host_scrollbar action=%s source=%s axis=%s target=%s "
          "pos=%d old=%d max=%d moved=%d\n",
          action ? action : "scroll", source ? source : "",
@@ -7111,6 +7129,12 @@ static int host_sb_apply(Host *h, int target, const char *pane, int is_h,
       return 1;
     }
     return 0;
+  }
+  if (target == HOST_SB_TARGET_ASSIST) {
+    if (!is_h)
+      (void)host_assist_scroll_to(h, clamped,
+                                  source ? source : "scrollbar");
+    return 1;
   }
   return 0;
 }
@@ -7392,6 +7416,17 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
   W = h->width * s;
   if (host_builtin_scrollbar_pointer_at(h, bx, by, click, source))
     return 1;
+  {
+    HostScrollbarGeom agv;
+    int atarget = HOST_SB_TARGET_NONE;
+    char apane[HOST_ASSIST_SECTION_KEY_CAP];
+
+    apane[0] = '\0';
+    if (host_assist_scrollbar_hit(h, bx, by, &agv, &atarget, apane,
+                                  sizeof(apane)) &&
+        host_sb_geom_event(h, &agv, atarget, apane, bx, by, click, source))
+      return 1;
+  }
   if ((host_buffers_active(h) || host_messages_active(h)) &&
       (!h->svc ||
        host_special_pane_at(h, h->pointer_x, h->pointer_y, NULL) != NULL))
@@ -9966,6 +10001,23 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
       return;
     }
   }
+  if (h->line_h > 0 && h->cell_w > 0.0) {
+    int ss = h->scale > 0 ? h->scale : 1;
+    int abx = (int)floor(h->pointer_x * (double)ss);
+    int aby = (int)floor(h->pointer_y * (double)ss);
+    HostScrollbarGeom agv;
+    int atarget = HOST_SB_TARGET_NONE;
+    char apane[HOST_ASSIST_SECTION_KEY_CAP];
+
+    apane[0] = '\0';
+    /* The whole-Assist mini scrollbar sits inside the window resize edge;
+     * claim clicks on it before the edge starts a compositor resize. */
+    if (host_assist_scrollbar_hit(h, abx, aby, &agv, &atarget, apane,
+                                  sizeof(apane)) &&
+        atarget == HOST_SB_TARGET_ASSIST &&
+        host_sb_geom_event(h, &agv, atarget, apane, abx, aby, 1, "pointer"))
+      return;
+  }
   {
     uint32_t edges = host_window_resize_edges_at(h, h->pointer_x,
                                                  h->pointer_y);
@@ -10725,6 +10777,20 @@ static int host_cursor_desired_kind(Host *h) {
       host_options_control_at(h, h->pointer_x, h->pointer_y) ||
       host_attention_control_at(h, h->pointer_x, h->pointer_y))
     return HOST_CURSOR_KIND_POINTER;
+  if (h->line_h > 0 && h->cell_w > 0.0) {
+    int ss = h->scale > 0 ? h->scale : 1;
+    int abx = (int)floor(h->pointer_x * (double)ss);
+    int aby = (int)floor(h->pointer_y * (double)ss);
+    HostScrollbarGeom agv;
+    int atarget = HOST_SB_TARGET_NONE;
+    char apane[HOST_ASSIST_SECTION_KEY_CAP];
+
+    apane[0] = '\0';
+    if (host_assist_scrollbar_hit(h, abx, aby, &agv, &atarget, apane,
+                                  sizeof(apane)) &&
+        atarget == HOST_SB_TARGET_ASSIST)
+      return HOST_CURSOR_KIND_POINTER;
+  }
   {
     uint32_t edges = host_window_resize_edges_at(h, h->pointer_x,
                                                  h->pointer_y);

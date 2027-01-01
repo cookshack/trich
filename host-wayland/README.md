@@ -9212,3 +9212,39 @@ click-through execute, narrow hide, invalid-env non-leak) plus
 `host_unit_tests.c` parse/format/remaining_ms/resolve/enable/layout/sync/draw
 checks.
 
+## Code Assist sub list growth and scrollbars (M8-T83, 2027-01-01)
+
+Code Assist fill sections (`Subagents`, `Subsessions`, and `Code Sessions`)
+now measure total rows in a first content pass and allocate visible windows
+from the exact remaining height after header/session/main/footer lines, padding
+and end spacer using the real row-band geometry. The old six-row window is kept
+as the floor when the pane is cramped; spare height grows lists past six up to
+their natural counts, shared round-robin across active lists so short lists
+release unused rows. Counts are total rather than capped at the old 32 cached
+rows, only the visible slice is buffered, and rows past 32 are reachable by
+scrolling. When the floor plus fixed content still exceeds the viewport, the
+existing whole-Assist scroll fallback applies.
+
+Each overflowing list draws a slim always-visible scrollbar in the sidebar's
+right gutter, clipped to its section band (status_bg track, text_dim thumb,
+text_primary on hover/drag; no arrow buttons so narrow sidebars keep their text
+width). Clicking the track jumps, dragging the thumb scrolls, and wheel/script
+section scrolling is unchanged. Pointer hits use a new
+`HOST_SB_TARGET_ASSIST_SECTION` target (`pane=<section-key>`), logging
+`host_scrollbar ... target=assist-section pane=<key>` plus existing
+`host_assist_section_scroll`; drag start/stop is covered by
+`scrollbar_drag action=start|stop target=assist-section pane=<key>`. Section
+scrollbar visibility/hit/thumb geometry is exposed additively on
+`host_assist_section` (`scrollbar=1`, `sb_x`, `sb_x1`, `sb_hit_x`,
+`sb_hit_x1`, `sb_y`, `sb_y1`, `sb_thumb_y`, `sb_thumb_h`). The whole-Assist
+mini bar remains when overall content still overflows; it is now interactive
+(`HOST_SB_TARGET_ASSIST`, logging `target=assist`) and claims clicks inside the
+window resize edge before compositor resize starts.
+
+Coverage: `tests/289-code-assist-subs-fill.sh` drives 40 subagents and 8
+subsessions through 800x600 (grow to 9/8 and fit, scrollbar PPM/thumb/track),
+800x1200 (all 40 visible with no bar), 800x400 (6-row floor and both section
+bars), 800x280 (whole-sidebar overflow bar click), track click and thumb drag
+(target/state/no-leak/no-resize), and rows past the old 32-row cap; host-unit
+4489/0 and focused `116`/`120`/`140`/`176`/`189`/`207`/`225`/`229`/`243`/
+`245`/`257`/`260` PASS. Host-only; no service/protocol/restore changes.

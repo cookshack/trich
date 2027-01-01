@@ -3,6 +3,47 @@
 Short architecture decision records and open questions. Interface-contract
 changes need an entry here before implementation lands.
 
+## Code Assist dynamic list windows + per-list scrollbars (M8-T83, 2027-01-01)
+
+- Owner request: Code Assist sub lists were capped at 6 rows even when the
+  sidebar had spare height, and list overflow had no scroll indicator.
+- Host-only two-pass content build for fill-to-space sections (`Subagents`,
+  `Subsessions`, and the same mechanism for `Code Sessions`): a measurement
+  pass records each list's full row count and fixed headings/lines; geometry
+  then computes the true spare height after fixed content, footers, padding
+  and end spacer, and allocates windows. The old 6-row floor is kept as a
+  minimum so short panes preserve existing visible rows; spare rows above the
+  floor are distributed round-robin across active lists up to each natural
+  count. If even the floor overflows, overall Assist scrolling remains as
+  before.
+- The 32-row section cache no longer hides matching rows: counts are total,
+  only the visible slice is buffered per render pass, and rows past index 32
+  are reachable by scrolling. `HOST_ASSIST_MAX_LINES` remains the overall
+  memory bound on visible content lines, not a list total cap.
+- Each list that overflows its window draws an always-visible slim scrollbar
+  in the sidebar right gutter, clipped to its section band, using the normal
+  scrollbar palette (`status_bg` track, `text_dim` thumb, `text_primary` on
+  hover/drag). Track click jumps, thumb drag scrolls, and wheel/script section
+  scroll behavior is unchanged. Hit testing spans the text gutter without
+  covering row text/clicks; the pointer path uses a new
+  `HOST_SB_TARGET_ASSIST_SECTION` target with the section key in `pane`,
+  logging `host_scrollbar ... target=assist-section pane=<key>` and the
+  existing `host_assist_section_scroll`.
+- The whole-Assist mini scrollbar remains available when overall content still
+  overflows; it is now interactive via `HOST_SB_TARGET_ASSIST` and claims
+  clicks inside the window resize edge before compositor resize starts.
+  Scrollbar visibility/hold state and geometry are host-only and never enter
+  service/restore state.
+- Additive `host_assist_section` fields expose `scrollbar=1` and
+  `sb_x`/`sb_y`/`thumb`/hit geometry for deterministic coverage. New
+  `host-wayland/tests/289-code-assist-subs-fill.sh` covers 40 subagents + 8
+  subsessions at 800x600 (grow to 9/8 and fit), 800x1200 (all 40 visible past
+  the old 32-row cap), 800x400 (6-row floor preserved with both section bars),
+  800x280 (whole-sidebar overflow bar click), drag/track pointer scrolling,
+  PPM bar/track/thumb pixels, and no leaked row click or resize. Host-unit
+  4489/0 and focused `116`/`120`/`140`/`176`/`189`/`207`/`225`/`229`/`243`/
+  `245`/`257`/`260` PASS. No service/protocol/restore changes.
+
 ## Build single-invocation + Go-native trich-opencode (M8-T79, 2027-01-01)
 
 - `logic-go/Makefile` builds all commands (now 12 including `trich-opencode`) in

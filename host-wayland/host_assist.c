@@ -320,8 +320,27 @@ typedef struct {
   HostAssist *a;
   int sec;
   int n;
+  int fill;
+  int fill_total;
+  int fill_window;
+  int fill_start;
+  int fill_end;
+  int fill_next;
   AssistRow rows[HOST_ASSIST_SECTION_ROW_CAP];
 } AssistSec;
+
+static HostAssistFillPlan *assist_fill_plan_find(HostAssist *a,
+                                                 const char *key) {
+  int i;
+
+  if (!a || !key)
+    return NULL;
+  for (i = 0; i < a->n_fill_plans; i++) {
+    if (strcmp(a->fill_plans[i].key, key) == 0)
+      return &a->fill_plans[i];
+  }
+  return NULL;
+}
 
 static HostAssistSection *assist_sec_begin(HostAssist *a, AssistSec *b,
                                            const char *key,
@@ -340,22 +359,72 @@ static HostAssistSection *assist_sec_begin(HostAssist *a, AssistSec *b,
   memset(s, 0, sizeof(*s));
   snprintf(s->key, sizeof(s->key), "%s", key ? key : "");
   snprintf(s->heading, sizeof(s->heading), "%s", heading ? heading : "");
-  s->window_rows = window_rows;
   s->scroll = assist_scroll_lookup(a, s->key);
   s->current = -1;
   s->heading_line = -1;
   s->first_row_line = -1;
   b->sec = idx;
+  b->fill = window_rows < 0;
+  if (!b->fill) {
+    s->window_rows = window_rows;
+    return s;
+  }
+  if (a->fill_measure) {
+    s->window_rows = 0;
+    return s;
+  }
+  {
+    HostAssistFillPlan *plan = assist_fill_plan_find(a, s->key);
+    int max_scroll;
+    int scroll;
+
+    b->fill_total = plan ? plan->total : 0;
+    b->fill_window = plan ? plan->window : 0;
+    if (b->fill_total > 0 && b->fill_window < 1)
+      b->fill_window = 1;
+    if (b->fill_window > b->fill_total)
+      b->fill_window = b->fill_total;
+    s->window_rows = b->fill_window;
+    s->n_rows = b->fill_total;
+    max_scroll = b->fill_total > b->fill_window
+                     ? b->fill_total - b->fill_window : 0;
+    scroll = s->scroll;
+    if (scroll > max_scroll)
+      scroll = max_scroll;
+    if (scroll < 0)
+      scroll = 0;
+    s->scroll = scroll;
+    assist_scroll_store(a, s->key, scroll);
+    b->fill_start = scroll;
+    b->fill_end = scroll + b->fill_window;
+    if (b->fill_end > b->fill_total)
+      b->fill_end = b->fill_total;
+    if (b->fill_end < b->fill_start)
+      b->fill_end = b->fill_start;
+  }
   return s;
 }
 
-static void assist_sec_row(AssistSec *b, int kind, const char *text,
-                           int current, int action_kind, int action_index,
-                           const char *target, const char *ref) {
+static AssistRow *assist_sec_row(AssistSec *b, int kind, const char *text,
+                                 int current, int action_kind, int action_index,
+                                 const char *target, const char *ref) {
   AssistRow *r;
 
-  if (!b || b->sec < 0 || b->n >= HOST_ASSIST_SECTION_ROW_CAP)
-    return;
+  if (!b || b->sec < 0)
+    return NULL;
+  if (b->fill) {
+    HostAssistSection *s = &b->a->sections[b->sec];
+    int ordinal = b->fill_next++;
+
+    if (current && s->current < 0)
+      s->current = ordinal;
+    if (b->a->fill_measure)
+      return NULL;
+    if (ordinal < b->fill_start || ordinal >= b->fill_end)
+      return NULL;
+  }
+  if (b->n >= HOST_ASSIST_SECTION_ROW_CAP)
+    return NULL;
   r = &b->rows[b->n++];
   memset(r, 0, sizeof(*r));
   r->kind = kind;
@@ -368,6 +437,7 @@ static void assist_sec_row(AssistSec *b, int kind, const char *text,
     assist_clean_copy(target, r->action_target, sizeof(r->action_target));
   if (ref)
     assist_clean_copy(ref, r->action_ref, sizeof(r->action_ref));
+  return r;
 }
 
 /* Right-align one small trailing glyph on a content row, reserving a space
@@ -485,6 +555,51 @@ static void assist_attach_lane_mark(HostAssist *a, HostAssistLine *ln,
   snprintf(c->scope, sizeof(c->scope), "%s", "lane-state");
 }
 
+static void assist_sec_append_heading(HostAssist *a, AssistSec *b,
+                                      HostAssistSection *s) {
+  HostAssistLine *hl;
+
+  if (!s->heading[0])
+    return;
+  if (a->n_sections < HOST_ASSIST_MAX_LINES)
+    a->n_sections++;
+  s->heading_line = a->n_lines;
+  hl = assist_append_line(a, HOST_ASSIST_LINE_SECTION, s->heading);
+  if (hl) {
+    hl->section = b->sec;
+    hl->row = -1;
+  }
+}
+
+static void assist_sec_append_row(HostAssist *a, AssistSec *b,
+                                  int row_index, const AssistRow *r) {
+  char full[HOST_ASSIST_LINE_CAP];
+  HostAssistLine *ln;
+
+  /* Active rows rely on text emphasis only; no "> " row prefix. */
+  snprintf(full, sizeof(full), "%s", r->text);
+  ln = assist_append_line(a, r->kind, full);
+  if (!ln)
+    return;
+  ln->current = r->current;
+  ln->name_len = r->name_len;
+  ln->action_kind = r->action_kind;
+  ln->action_index = r->action_index;
+  ln->section = b->sec;
+  ln->row = row_index;
+  snprintf(ln->action_target, sizeof(ln->action_target), "%s",
+           r->action_target);
+  snprintf(ln->action_ref, sizeof(ln->action_ref), "%s", r->action_ref);
+  if (r->filter_state >= 0)
+    assist_attach_code_filter(a, ln, a->n_lines - 1, r->filter_state,
+                              r->filter_key, r->text);
+  if (r->trailing_mark[0])
+    assist_attach_lane_mark(a, ln, a->n_lines - 1, r->trailing_mark,
+                            r->text);
+  if (ln->action_kind != HOST_ASSIST_ACTION_NONE)
+    a->n_actions++;
+}
+
 static void assist_sec_end(AssistSec *b) {
   HostAssist *a;
   HostAssistSection *s;
@@ -498,6 +613,37 @@ static void assist_sec_end(AssistSec *b) {
     return;
   a = b->a;
   s = &a->sections[b->sec];
+  if (b->fill && a->fill_measure) {
+    HostAssistFillPlan *plan = assist_fill_plan_find(a, s->key);
+
+    s->n_rows = b->fill_next;
+    s->window_rows = 0;
+    s->shown = 0;
+    s->first_row_line = -1;
+    assist_sec_append_heading(a, b, s);
+    if (!plan && a->n_fill_plans < HOST_ASSIST_MAX_SECTIONS) {
+      plan = &a->fill_plans[a->n_fill_plans++];
+      memset(plan, 0, sizeof(*plan));
+      memcpy(plan->key, s->key, sizeof(plan->key));
+      plan->key[sizeof(plan->key) - 1] = '\0';
+    }
+    if (plan) {
+      plan->total = b->fill_next;
+      plan->window = 0;
+    }
+    return;
+  }
+  if (b->fill) {
+    s->n_rows = b->fill_total;
+    assist_sec_append_heading(a, b, s);
+    s->shown = b->fill_end - b->fill_start;
+    if (s->shown < 0)
+      s->shown = 0;
+    s->first_row_line = s->shown > 0 ? a->n_lines : -1;
+    for (i = 0; i < b->n; i++)
+      assist_sec_append_row(a, b, b->fill_start + i, &b->rows[i]);
+    return;
+  }
   s->n_rows = b->n;
   for (i = 0; i < b->n; i++) {
     if (b->rows[i].current) {
@@ -505,18 +651,7 @@ static void assist_sec_end(AssistSec *b) {
       break;
     }
   }
-  if (s->heading[0]) {
-    HostAssistLine *hl;
-
-    if (a->n_sections < HOST_ASSIST_MAX_LINES)
-      a->n_sections++;
-    s->heading_line = a->n_lines;
-    hl = assist_append_line(a, HOST_ASSIST_LINE_SECTION, s->heading);
-    if (hl) {
-      hl->section = b->sec;
-      hl->row = -1;
-    }
-  }
+  assist_sec_append_heading(a, b, s);
   cap = s->window_rows > 0 ? s->window_rows : s->n_rows;
   if (cap < 0)
     cap = 0;
@@ -534,34 +669,8 @@ static void assist_sec_end(AssistSec *b) {
     end = start;
   s->shown = end - start;
   s->first_row_line = s->shown > 0 ? a->n_lines : -1;
-  for (i = start; i < end; i++) {
-    const AssistRow *r = &b->rows[i];
-    char full[HOST_ASSIST_LINE_CAP];
-    HostAssistLine *ln;
-
-    /* Active rows rely on text emphasis only; no "> " row prefix. */
-    snprintf(full, sizeof(full), "%s", r->text);
-    ln = assist_append_line(a, r->kind, full);
-    if (!ln)
-      break;
-    ln->current = r->current;
-    ln->name_len = r->name_len;
-    ln->action_kind = r->action_kind;
-    ln->action_index = r->action_index;
-    ln->section = b->sec;
-    ln->row = i;
-    snprintf(ln->action_target, sizeof(ln->action_target), "%s",
-             r->action_target);
-    snprintf(ln->action_ref, sizeof(ln->action_ref), "%s", r->action_ref);
-    if (r->filter_state >= 0)
-      assist_attach_code_filter(a, ln, a->n_lines - 1, r->filter_state,
-                                r->filter_key, r->text);
-    if (r->trailing_mark[0])
-      assist_attach_lane_mark(a, ln, a->n_lines - 1, r->trailing_mark,
-                              r->text);
-    if (ln->action_kind != HOST_ASSIST_ACTION_NONE)
-      a->n_actions++;
-  }
+  for (i = start; i < end; i++)
+    assist_sec_append_row(a, b, i, &b->rows[i]);
 }
 
 static void assist_split_path(const char *raw, char *name, size_t namecap,
@@ -1779,7 +1888,7 @@ static void assist_add_code_sessions(HostAssist *a, const ServiceView *v) {
   int i;
 
   assist_sec_begin(a, &sec, "code-sessions", "Code Sessions",
-                   HOST_ASSIST_SECTION_WINDOW_ROWS);
+                   HOST_ASSIST_SECTION_FILL_ROWS);
   if (v && v->n_sessions > 0) {
     for (i = 0; i < v->n_sessions && nrows < HOST_ASSIST_SECTION_ROW_CAP;
          i++) {
@@ -2006,6 +2115,7 @@ static void assist_code_lane_row(AssistSec *sec, const ServiceView *v,
   const char *agent;
   const char *status;
   char row[320];
+  AssistRow *row_ptr;
 
   se = (ss && ss->view && ss->view[0])
            ? service_view_find_entry(v, ss->view) : NULL;
@@ -2017,19 +2127,19 @@ static void assist_code_lane_row(AssistSec *sec, const ServiceView *v,
     snprintf(row, sizeof(row), "Main");
   else
     snprintf(row, sizeof(row), "@%s %s", agent, title);
-  assist_sec_row(sec, HOST_ASSIST_LINE_TEXT, row, current,
-                 HOST_ASSIST_ACTION_SESSION, 0,
-                 ss && ss->id ? ss->id : NULL,
-                 ss && ss->view ? ss->view : NULL);
-  if (!as_main && sec && sec->n > 0)
-    snprintf(sec->rows[sec->n - 1].trailing_mark,
-             sizeof(sec->rows[sec->n - 1].trailing_mark), "%s",
-             assist_lane_mark(ss, status));
-  if (current && sec && sec->n > 0) {
-    const char *sp = strchr(row, ' ');
+  row_ptr = assist_sec_row(sec, HOST_ASSIST_LINE_TEXT, row, current,
+                           HOST_ASSIST_ACTION_SESSION, 0,
+                           ss && ss->id ? ss->id : NULL,
+                           ss && ss->view ? ss->view : NULL);
+  if (row_ptr) {
+    if (!as_main)
+      snprintf(row_ptr->trailing_mark, sizeof(row_ptr->trailing_mark), "%s",
+               assist_lane_mark(ss, status));
+    if (current) {
+      const char *sp = strchr(row, ' ');
 
-    sec->rows[sec->n - 1].name_len =
-        sp ? (int)(sp - row) : (int)strlen(row);
+      row_ptr->name_len = sp ? (int)(sp - row) : (int)strlen(row);
+    }
   }
 }
 
@@ -2163,7 +2273,7 @@ static void assist_build_code(Host *h, HostAssist *a, const ServiceView *v,
     AssistSec sec;
 
     assist_sec_begin(a, &sec, "subagents", "Subagents",
-                     HOST_ASSIST_SECTION_WINDOW_ROWS);
+                     HOST_ASSIST_SECTION_FILL_ROWS);
     if (v && root && root->id && root->id[0]) {
       for (i = 0; i < v->n_sessions; i++) {
         const ServiceSession *ss = &v->sessions[i];
@@ -2185,7 +2295,7 @@ static void assist_build_code(Host *h, HostAssist *a, const ServiceView *v,
     AssistSec sec;
 
     assist_sec_begin(a, &sec, "subsessions", "Subsessions",
-                     HOST_ASSIST_SECTION_WINDOW_ROWS);
+                     HOST_ASSIST_SECTION_FILL_ROWS);
     if (v && root && root->id && root->id[0]) {
       for (i = 0; i < v->n_sessions; i++) {
         const ServiceSession *ss = &v->sessions[i];
@@ -2461,7 +2571,9 @@ static void assist_build_current_text(HostAssist *a) {
   }
 }
 
-static void host_assist_build_content(Host *h) {
+static void assist_update_geometry(Host *h);
+
+static void host_assist_build_content_pass(Host *h) {
   HostAssist *a = &h->assist;
   const ServiceView *v = h->svc ? service_client_view(h->svc) : NULL;
   const ServiceViewEntry *e = NULL;
@@ -2670,6 +2782,107 @@ finish:
   ch = assist_hash_i64(ch, a->n_actions);
   ch = assist_hash_str(ch, a->current_text);
   a->content_hash = ch ? ch : 1;
+}
+
+static int assist_fill_key_is_lane(const char *key) {
+  return key && (strcmp(key, "main") == 0 ||
+                 strcmp(key, "subagents") == 0 ||
+                 strcmp(key, "subsessions") == 0);
+}
+
+/* Size dynamic list sections from the free height left after fixed content.
+ * The measurement pass built every fixed line and each dynamic list heading
+ * with zero rows, so the spare pixels are exact modulo each active list's
+ * body-group padding. One row is always kept per nonempty list; remaining
+ * rows are shared round-robin so short lists release their unused share. */
+static void assist_plan_fill_windows(Host *h) {
+  HostAssist *a;
+  int i;
+  int line_h;
+  int viewport_h;
+  int overhead = 0;
+  int budget;
+  int line_capacity;
+  int used = 0;
+  int remaining;
+
+  if (!h)
+    return;
+  a = &h->assist;
+  line_h = h->line_h > 0 ? h->line_h : 1;
+  viewport_h = (a->footer_rows > 0 ? a->footer_y : a->y1) - a->y0;
+  if (viewport_h < 0)
+    viewport_h = 0;
+  for (i = 0; i < a->n_fill_plans; i++) {
+    HostAssistFillPlan *p = &a->fill_plans[i];
+
+    if (p->total <= 0)
+      continue;
+    overhead += 2 * a->box_pad_y_px;
+    if (!assist_fill_key_is_lane(p->key))
+      overhead += a->border_px;
+  }
+  budget = (viewport_h - a->content_height_px - overhead) / line_h;
+  if (budget < 0)
+    budget = 0;
+  line_capacity = (HOST_ASSIST_MAX_LINES - 3) - a->content_lines;
+  if (line_capacity < 0)
+    line_capacity = 0;
+  if (budget > line_capacity)
+    budget = line_capacity;
+  for (i = 0; i < a->n_fill_plans; i++) {
+    HostAssistFillPlan *p = &a->fill_plans[i];
+    int base;
+
+    if (p->total <= 0) {
+      p->window = 0;
+      continue;
+    }
+    base = p->total < HOST_ASSIST_SECTION_WINDOW_ROWS
+               ? p->total : HOST_ASSIST_SECTION_WINDOW_ROWS;
+    p->window = base;
+    used += base;
+  }
+  remaining = budget - used;
+  if (remaining < 0)
+    remaining = 0;
+  while (remaining > 0) {
+    int progress = 0;
+
+    for (i = 0; i < a->n_fill_plans && remaining > 0; i++) {
+      HostAssistFillPlan *p = &a->fill_plans[i];
+
+      if (p->window < p->total) {
+        p->window++;
+        remaining--;
+        progress = 1;
+      }
+    }
+    if (!progress)
+      break;
+  }
+}
+
+static void host_assist_build_content(Host *h) {
+  HostAssist *a;
+
+  if (!h)
+    return;
+  a = &h->assist;
+  a->fill_measure = 1;
+  a->n_fill_plans = 0;
+  host_assist_build_content_pass(h);
+  if (a->n_fill_plans > 0) {
+    int saved_scroll = a->scroll_top;
+
+    assist_update_geometry(h);
+    a->scroll_top = saved_scroll;
+    assist_plan_fill_windows(h);
+    a->fill_measure = 0;
+    host_assist_build_content_pass(h);
+  }
+  else
+    a->fill_measure = 0;
 }
 
 /* ---------- layout / geometry ---------- */
@@ -3487,10 +3700,266 @@ static void assist_draw_content_cell(Host *h, ShmBuffer *b,
   }
 }
 
+typedef struct {
+  int present;
+  int x0, x1;         /* drawn slim bar */
+  int hit_x0, hit_x1; /* wider pointer target in the text gutter */
+  int y0, y1;
+  int thumb_y;
+  int thumb_len;
+  int pos;
+  int max_scroll;
+  int visible;
+  int total;
+} AssistSlimScrollbar;
+
+static int assist_section_sbar_layout(const Host *h, const HostAssist *a,
+                                      const HostAssistSection *sec,
+                                      AssistSlimScrollbar *out) {
+  int sc;
+  int origin;
+  int top_line;
+  int last_line;
+  int top;
+  int bot;
+  int bottom;
+  int track_len;
+  int thumb_len;
+  int min_thumb;
+
+  memset(out, 0, sizeof(*out));
+  if (!h || !a || !sec || !a->visible)
+    return 0;
+  if (sec->window_rows <= 0 || sec->n_rows <= sec->window_rows ||
+      sec->shown <= 0 || sec->first_row_line < 0)
+    return 0;
+  last_line = sec->first_row_line + sec->shown - 1;
+  if (sec->first_row_line >= a->n_geom)
+    return 0;
+  if (last_line >= a->n_lines)
+    last_line = a->n_lines - 1;
+  if (last_line >= a->n_geom)
+    last_line = a->n_geom - 1;
+  if (last_line < sec->first_row_line)
+    return 0;
+  top_line = sec->first_row_line;
+  if (sec->heading_line >= 0 && sec->heading_line <= sec->first_row_line &&
+      sec->heading_line < a->n_geom)
+    top_line = sec->heading_line;
+  origin = assist_scroll_origin_y(h, a);
+  top = origin + a->geom[top_line].band_y;
+  bot = origin + a->geom[last_line].band_y + a->geom[last_line].band_h;
+  if (top < a->y0)
+    top = a->y0;
+  bottom = assist_content_bottom(a);
+  if (bot > bottom)
+    bot = bottom;
+  if (bot <= top)
+    return 0;
+  track_len = bot - top;
+  if (track_len < 2 * (h->scale > 0 ? h->scale : 1))
+    return 0;
+  sc = h->scale > 0 ? h->scale : 1;
+  out->x1 = a->inner_x1 - sc;
+  out->x0 = out->x1 - 2 * sc;
+  if (out->x0 < a->text_x1 + sc) {
+    out->x1 = a->inner_x1;
+    out->x0 = out->x1 - 2 * sc;
+    if (out->x0 < a->sep_x1)
+      out->x0 = a->sep_x1;
+    if (out->x1 <= out->x0)
+      return 0;
+  }
+  out->hit_x0 = a->text_x1 > a->sep_x1 ? a->text_x1 : a->sep_x1;
+  out->hit_x1 = a->body_x1;
+  if (out->hit_x1 < out->x1)
+    out->hit_x1 = out->x1;
+  if (out->hit_x0 >= out->hit_x1) {
+    out->hit_x0 = out->x0;
+    out->hit_x1 = out->x1;
+  }
+  out->y0 = top;
+  out->y1 = bot;
+  out->total = sec->n_rows;
+  out->visible = sec->window_rows;
+  out->max_scroll = sec->n_rows - sec->window_rows;
+  out->pos = sec->scroll;
+  if (out->max_scroll < 0)
+    out->max_scroll = 0;
+  thumb_len = (int)((long long)track_len * out->visible / out->total);
+  min_thumb = h->line_h > 0 ? h->line_h : 3 * sc;
+  if (min_thumb > track_len)
+    min_thumb = track_len;
+  if (thumb_len < min_thumb)
+    thumb_len = min_thumb;
+  if (thumb_len > track_len)
+    thumb_len = track_len;
+  out->thumb_len = thumb_len;
+  if (out->max_scroll > 0 && track_len > thumb_len)
+    out->thumb_y = top +
+                   (int)(((long long)(track_len - thumb_len) * out->pos) /
+                         out->max_scroll);
+  else
+    out->thumb_y = top;
+  out->present = 1;
+  return 1;
+}
+
+static int assist_whole_sbar_layout(const Host *h, const HostAssist *a,
+                                    AssistSlimScrollbar *out) {
+  int sc;
+  int W;
+  int track_y1;
+  int track_len;
+  int thumb_len;
+  int min_thumb;
+
+  memset(out, 0, sizeof(*out));
+  if (!h || !a || !a->visible)
+    return 0;
+  if (!(a->content_lines > a->content_view_rows &&
+        a->content_view_rows > 0 && a->scroll_max > 0))
+    return 0;
+  sc = h->scale > 0 ? h->scale : 1;
+  W = h->width * sc;
+  out->x0 = W - 4 * sc;
+  out->x1 = W - 2 * sc;
+  if (out->x0 < a->sep_x1)
+    out->x0 = a->sep_x1;
+  if (out->x1 <= out->x0)
+    return 0;
+  out->hit_x0 = out->x0 - 4 * sc;
+  if (out->hit_x0 < a->text_x1)
+    out->hit_x0 = a->text_x1;
+  out->hit_x1 = out->x1;
+  if (out->hit_x0 >= out->hit_x1) {
+    out->hit_x0 = out->x0;
+    out->hit_x1 = out->x1;
+  }
+  out->y0 = a->y0;
+  track_y1 = a->footer_rows > 0 ? a->footer_y : a->y1;
+  if (track_y1 > a->y1)
+    track_y1 = a->y1;
+  track_len = track_y1 - out->y0;
+  if (track_len <= 2 * sc)
+    return 0;
+  out->y1 = track_y1;
+  out->total = a->content_lines;
+  out->visible = a->content_view_rows;
+  out->max_scroll = a->scroll_max;
+  out->pos = a->scroll_top;
+  thumb_len = (int)((long long)track_len * out->visible / out->total);
+  min_thumb = 3 * sc;
+  if (thumb_len < min_thumb)
+    thumb_len = min_thumb;
+  if (thumb_len > track_len)
+    thumb_len = track_len;
+  out->thumb_len = thumb_len;
+  if (out->max_scroll > 0 && track_len > thumb_len)
+    out->thumb_y = out->y0 +
+                   (int)(((long long)(track_len - thumb_len) * out->pos) /
+                         out->max_scroll);
+  else
+    out->thumb_y = out->y0;
+  out->present = 1;
+  return 1;
+}
+
+static void assist_sbar_fill_geom(const AssistSlimScrollbar *sb,
+                                  HostScrollbarGeom *g) {
+  memset(g, 0, sizeof(*g));
+  g->present = 1;
+  g->is_h = 0;
+  g->x0 = sb->hit_x0;
+  g->x1 = sb->hit_x1;
+  g->y0 = sb->y0;
+  g->y1 = sb->y1;
+  g->btn = 0;
+  g->track_x0 = sb->x0;
+  g->track_x1 = sb->x1;
+  g->track_y0 = sb->y0;
+  g->track_y1 = sb->y1;
+  g->track_len = sb->y1 - sb->y0;
+  g->thumb_pos = sb->thumb_y;
+  g->thumb_len = sb->thumb_len;
+  g->pos = sb->pos;
+  g->max_scroll = sb->max_scroll;
+  g->visible = sb->visible;
+  g->total = sb->total;
+}
+
+int host_assist_scrollbar_hit(const Host *h, int bx, int by,
+                              HostScrollbarGeom *g, int *target,
+                              char *pane, size_t cap) {
+  const HostAssist *a;
+  AssistSlimScrollbar sb;
+  int i;
+
+  if (!h || !g || !target)
+    return 0;
+  a = &h->assist;
+  if (!a->visible)
+    return 0;
+  if (assist_whole_sbar_layout(h, a, &sb) &&
+      bx >= sb.hit_x0 && bx < sb.hit_x1 &&
+      by >= sb.y0 && by < sb.y1) {
+    assist_sbar_fill_geom(&sb, g);
+    *target = HOST_SB_TARGET_ASSIST;
+    if (pane && cap > 0)
+      pane[0] = '\0';
+    return 1;
+  }
+  for (i = 0; i < a->n_key_sections; i++) {
+    const HostAssistSection *sec = &a->sections[i];
+
+    if (!assist_section_sbar_layout(h, a, sec, &sb))
+      continue;
+    if (bx >= sb.hit_x0 && bx < sb.hit_x1 &&
+        by >= sb.y0 && by < sb.y1) {
+      assist_sbar_fill_geom(&sb, g);
+      *target = HOST_SB_TARGET_ASSIST_SECTION;
+      if (pane && cap > 0)
+        snprintf(pane, cap, "%s", sec->key);
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static int assist_sbar_active(const Host *h, const AssistSlimScrollbar *sb,
+                              int target, const char *key) {
+  int sc;
+  int bx;
+  int by;
+
+  if (!h || !sb || !sb->present)
+    return 0;
+  if (h->sb_drag_axis && h->sb_drag_target == target &&
+      (target != HOST_SB_TARGET_ASSIST_SECTION ||
+       strcmp(h->sb_drag_pane, key ? key : "") == 0))
+    return 1;
+  if (!h->pointer_in)
+    return 0;
+  sc = h->scale > 0 ? h->scale : 1;
+  bx = (int)(h->pointer_x * (double)sc);
+  by = (int)(h->pointer_y * (double)sc);
+  return bx >= sb->hit_x0 && bx < sb->hit_x1 &&
+         by >= sb->y0 && by < sb->y1;
+}
+
+static void assist_draw_slim_sbar(ShmBuffer *b, const HostPalette *pal,
+                                  const AssistSlimScrollbar *sb, int active) {
+  if (!b || !pal || !sb || !sb->present)
+    return;
+  buf_fill_color(b, sb->x0, sb->y0, sb->x1, sb->y1, pal->status_bg);
+  buf_fill_color(b, sb->x0, sb->thumb_y, sb->x1,
+                 sb->thumb_y + sb->thumb_len,
+                 active ? pal->text_primary : pal->text_dim);
+}
+
 void host_assist_draw(Host *h, ShmBuffer *b) {
   const HostPalette *pal;
   HostAssist *a;
-  int s;
   int y0, y1, r;
 
   if (!h || !b)
@@ -3499,7 +3968,6 @@ void host_assist_draw(Host *h, ShmBuffer *b) {
   if (!a->visible)
     return;
   pal = host_palette(h);
-  s = h->scale > 0 ? h->scale : 1;
   y0 = a->y0 < 0 ? 0 : a->y0;
   y1 = a->y1 > b->h ? b->h : a->y1;
   if (y1 <= y0 || a->body_x1 <= a->body_x0)
@@ -3637,28 +4105,24 @@ void host_assist_draw(Host *h, ShmBuffer *b) {
       assist_draw_footer_line(h, b, a, idx, row_y, pal);
     }
   }
-  if (a->content_lines > a->content_view_rows &&
-      a->content_view_rows > 0 && a->scroll_max > 0) {
-    int tx0 = b->w - 4 * s;
-    int tx1 = b->w - 2 * s;
-    int track_y1 = a->footer_rows > 0 ? a->footer_y : y1;
-    int track_len = track_y1 - y0;
-    int thumb_len = track_len * a->content_view_rows / a->content_lines;
-    int thumb_y;
+  {
+    AssistSlimScrollbar sb;
+    int i;
 
-    if (tx0 < a->sep_x1)
-      tx0 = a->sep_x1;
-    if (tx1 > tx0 && track_len > 2 * s) {
-      if (thumb_len < 3 * s)
-        thumb_len = 3 * s;
-      if (thumb_len > track_len)
-        thumb_len = track_len;
-      thumb_y = y0 + (int)((long long)(track_len - thumb_len) *
-                           a->scroll_top / a->scroll_max);
-      buf_fill_color(b, tx0, y0, tx1, track_y1, pal->pane_divider);
-      buf_fill_color(b, tx0, thumb_y, tx1, thumb_y + thumb_len,
-                     pal->text_dim);
+    for (i = 0; i < a->n_key_sections; i++) {
+      const HostAssistSection *sec = &a->sections[i];
+
+      if (!assist_section_sbar_layout(h, a, sec, &sb))
+        continue;
+      assist_draw_slim_sbar(b, pal, &sb,
+                            assist_sbar_active(h, &sb,
+                                               HOST_SB_TARGET_ASSIST_SECTION,
+                                               sec->key));
     }
+    if (assist_whole_sbar_layout(h, a, &sb))
+      assist_draw_slim_sbar(b, pal, &sb,
+                            assist_sbar_active(h, &sb,
+                                               HOST_SB_TARGET_ASSIST, ""));
   }
 }
 
@@ -4309,6 +4773,20 @@ int host_assist_scroll_by(Host *h, int delta, const char *source) {
   return 0;
 }
 
+int host_assist_scroll_to(Host *h, int pos, const char *source) {
+  HostAssist *a;
+  int before;
+
+  if (!h)
+    return 0;
+  a = &h->assist;
+  if (!a->visible)
+    return 0;
+  host_assist_prepare(h);
+  before = a->scroll_top;
+  return host_assist_scroll_by(h, pos - before, source);
+}
+
 static int assist_section_scroll_by(Host *h, const char *key, int delta,
                                     const char *source) {
   HostAssist *a;
@@ -4364,6 +4842,40 @@ static int assist_section_scroll_by(Host *h, const char *key, int delta,
   host_assist_prepare(h);
   h->redraw_needed = 1;
   return 1;
+}
+
+int host_assist_scroll_section_to(Host *h, const char *key, int pos,
+                                  const char *source) {
+  HostAssist *a;
+  HostAssistSection *sec = NULL;
+  int i;
+  int max_scroll;
+  int before;
+  int after;
+
+  if (!h || !key || !key[0])
+    return 0;
+  a = &h->assist;
+  if (!a->built_valid)
+    host_assist_prepare(h);
+  for (i = 0; i < a->n_key_sections; i++) {
+    if (strcmp(a->sections[i].key, key) == 0) {
+      sec = &a->sections[i];
+      break;
+    }
+  }
+  if (!sec || sec->window_rows <= 0 || sec->n_rows <= sec->window_rows)
+    return 0;
+  max_scroll = sec->n_rows - sec->window_rows;
+  before = sec->scroll;
+  after = pos;
+  if (after < 0)
+    after = 0;
+  if (after > max_scroll)
+    after = max_scroll;
+  if (after == before)
+    return 0;
+  return assist_section_scroll_by(h, key, after - before, source);
 }
 
 int host_assist_scroll_at(Host *h, double lx, double ly, int delta,
@@ -4880,11 +5392,21 @@ static void assist_log_sections(Host *h) {
           ln->action_kind != HOST_ASSIST_ACTION_NONE)
         action_rows++;
     }
-    printf("info host_assist_section key=%s heading=\"%s\" rows=%d shown=%d "
-           "scroll=%d window=%d current=%d heading_line=%d first_row_line=%d "
-           "action_rows=%d\n",
-           kbuf, hbuf, s->n_rows, s->shown, s->scroll, s->window_rows,
-           s->current, s->heading_line, s->first_row_line, action_rows);
+    {
+      AssistSlimScrollbar sb;
+      int has_sb = assist_section_sbar_layout(h, a, s, &sb);
+
+      printf("info host_assist_section key=%s heading=\"%s\" rows=%d shown=%d "
+             "scroll=%d window=%d current=%d heading_line=%d first_row_line=%d "
+             "action_rows=%d scrollbar=%d sb_x=%d sb_x1=%d sb_hit_x=%d "
+             "sb_hit_x1=%d sb_y=%d sb_y1=%d sb_thumb_y=%d sb_thumb_h=%d\n",
+             kbuf, hbuf, s->n_rows, s->shown, s->scroll, s->window_rows,
+             s->current, s->heading_line, s->first_row_line, action_rows,
+             has_sb, has_sb ? sb.x0 : 0, has_sb ? sb.x1 : 0,
+             has_sb ? sb.hit_x0 : 0, has_sb ? sb.hit_x1 : 0,
+             has_sb ? sb.y0 : 0, has_sb ? sb.y1 : 0,
+             has_sb ? sb.thumb_y : 0, has_sb ? sb.thumb_len : 0);
+    }
     fflush(stdout);
   }
 }
