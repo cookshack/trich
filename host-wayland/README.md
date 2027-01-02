@@ -1786,7 +1786,8 @@ M5 host cockpit (M5-T3, pure service client):
   tests/scripts), while every other host prompt history persists per profile
   in `<profile-dir>/hist.json` (version 1 `{"version":1,"histories":{...}}`,
   mode 0600, atomic replace, Bred-style canonical keys `cmd`, `compile`,
-  `dir`, `search files`, `search lines`, `shell`, `top`, `vc-log-search`;
+  `dir`, `man`, `search files`, `search lines`, `shell`, `top`,
+  `vc-log-search`, `apt search`, `commit`;
   arrays newest-first with the existing per-key bounds; unknown/malformed
   entries skipped; Bred exported `{"prompts":[...]}` shape tolerated on load).
   The launcher passes `--history-file <profile-dir>/hist.json`; direct hosts
@@ -5604,7 +5605,14 @@ open the window prompt kind `man-query` when no man buffer exists; while the
 man buffer is already visible they open the prompt to look up another page.
 Enter `page`, `page section`, or `page(section)` with safe lowercase
 page/section tokens. Invalid/unsafe/empty input stays in the prompt with a
-redacted `host_prompt_error` and sends no request. Enter submits one async
+redacted `host_prompt_error` and sends no request. The `man-query` prompt has
+Bred-style persistent history (`histories.man` in `<profile-dir>/hist.json`,
+bounded newest-first, added on valid submit): `Up`/`A-p` and `Down`/`A-n`
+recall older/newer entries, and its ghost placeholder shows the word at point
+on an editable buffer, otherwise the newest history entry, otherwise the
+`page [section]` hint; submitting with empty input uses a visible word/history
+placeholder (never the fallback hint). Prompt/script text stays redacted and
+history-store logs carry counts only. Enter submits one async
 `man` request (default 5000 ms bounded timeout, script/`man timeout` 1..30000
 ms); the shared async response table tracks search/man request kinds
 separately from sync responses, so other service ops keep working while a page
@@ -5616,7 +5624,8 @@ a selectable section list below the input: `Down`/`C-n`/`n`/`j` and `Up`/
 typing a section token then `Enter` opens it, invalid input stays open with an
 inline `invalid section` panel title and `host_prompt_error reason=invalid_section`,
 and `Escape`/`C-g` cancels the prompt leaving the ambiguous view/status);
-choosing a section submits the same async `man` request with `has_section=1`.
+choosing a section submits the same async `man` request with `has_section=1`;
+the section input also shows a `section` placeholder.
 The chooser is buffer-owned like Code prompts: pane split (`C-x 2`/`C-x 3`,
 `C-o` pane next-or-split, topbar Split) and pane max/close preserve the active
 `man-section` prompt and its selection state, keeping it attached to the pane(s)

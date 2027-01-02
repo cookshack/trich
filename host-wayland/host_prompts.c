@@ -4766,6 +4766,7 @@ static int host_prompt_is_command_prompt(const Host *h) {
                strcmp(h->host_prompt_kind, "compile") == 0 ||
                strcmp(h->host_prompt_kind, "vc-log-search") == 0 ||
                strcmp(h->host_prompt_kind, "apt-search") == 0 ||
+               strcmp(h->host_prompt_kind, "man-query") == 0 ||
                strcmp(h->host_prompt_kind, "vc-commit") == 0);
 }
 
@@ -4908,6 +4909,10 @@ static char (*host_prompt_history_table(Host *h, int *count))[2048] {
     *count = h->host_apt_history_count;
     return h->host_apt_history;
   }
+  if (strcmp(h->host_prompt_kind, "man-query") == 0) {
+    *count = h->host_man_history_count;
+    return h->host_man_history;
+  }
   if (strcmp(h->host_prompt_kind, "vc-commit") == 0) {
     *count = h->host_vc_commit_history_count;
     return h->host_vc_commit_history;
@@ -4939,6 +4944,10 @@ void host_prompt_history_add(Host *h, const char *command) {
   else if (strcmp(h->host_prompt_kind, "apt-search") == 0) {
     hist = h->host_apt_history;
     count = &h->host_apt_history_count;
+  }
+  else if (strcmp(h->host_prompt_kind, "man-query") == 0) {
+    hist = h->host_man_history;
+    count = &h->host_man_history_count;
   }
   else if (strcmp(h->host_prompt_kind, "vc-commit") == 0) {
     hist = h->host_vc_commit_history;
@@ -5274,7 +5283,7 @@ static int host_prompt_history_slots(Host *h, HostHistorySlot *slots,
                                      int max) {
   int n = 0;
 
-  if (!h || !slots || max < 9)
+  if (!h || !slots || max < 11)
     return 0;
   slots[n].key = "cmd";
   slots[n].data = &h->host_execute_history[0][0];
@@ -5338,6 +5347,13 @@ static int host_prompt_history_slots(Host *h, HostHistorySlot *slots,
   slots[n].cap = 32;
   slots[n].text_cap = (int)sizeof(h->host_apt_history[0]);
   slots[n].count = &h->host_apt_history_count;
+  n++;
+  slots[n].key = "man";
+  slots[n].data = &h->host_man_history[0][0];
+  slots[n].stride = (int)sizeof(h->host_man_history[0]);
+  slots[n].cap = 32;
+  slots[n].text_cap = (int)sizeof(h->host_man_history[0]);
+  slots[n].count = &h->host_man_history_count;
   n++;
   slots[n].key = "commit";
   slots[n].data = &h->host_vc_commit_history[0][0];
@@ -6724,6 +6740,53 @@ void host_prompt_clear(Host *h, const char *event) {
 }
 
 
+static void host_prompt_man_word_at_point(Host *h, char *out, size_t cap) {
+  const ServiceViewEntry *e;
+  const char *line = NULL;
+  char linebuf[4096];
+  char word[HOST_SPELL_WORD_CAP];
+  size_t llen = 0;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!h || !h->svc)
+    return;
+  e = host_focused_entry(h);
+  if (!e || !host_entry_is_editable(e))
+    return;
+  {
+    int line_no = e->point_line >= 0 ? e->point_line : 0;
+    int col = e->point_col >= 0 ? e->point_col : 0;
+
+    if (e->has_buffer_text && e->text) {
+      size_t len = strlen(e->text);
+      size_t start = 0;
+      size_t end = 0;
+      size_t copied;
+
+      line_bounds(e->text, len, line_no, &start, &end);
+      copied = end - start;
+      if (copied > sizeof(linebuf) - 1)
+        copied = sizeof(linebuf) - 1;
+      memcpy(linebuf, e->text + start, copied);
+      linebuf[copied] = '\0';
+      line = linebuf;
+      llen = copied;
+    }
+    else {
+      line = service_entry_line_at(e, line_no);
+      if (line)
+        llen = strlen(line);
+    }
+    if (!line || llen == 0)
+      return;
+    if (host_spell_word_at_point(line, llen, col, word, sizeof(word)))
+      snprintf(out, cap, "%s", word);
+  }
+}
+
+
 void host_prompt_open(Host *h, const char *kind, const char *target,
                              const char *view, const char *session,
                              const char *text) {
@@ -6832,6 +6895,20 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
     snprintf(h->host_prompt_placeholder, sizeof(h->host_prompt_placeholder),
              "%s", h->host_apt_history[0]);
   }
+  else if (strcmp(h->host_prompt_kind, "man-query") == 0) {
+    char word[256];
+
+    host_prompt_man_word_at_point(h, word, sizeof(word));
+    if (word[0])
+      snprintf(h->host_prompt_placeholder, sizeof(h->host_prompt_placeholder),
+               "%s", word);
+    else if (h->host_man_history_count > 0 && h->host_man_history[0][0])
+      snprintf(h->host_prompt_placeholder, sizeof(h->host_prompt_placeholder),
+               "%s", h->host_man_history[0]);
+    else
+      snprintf(h->host_prompt_placeholder, sizeof(h->host_prompt_placeholder),
+               "%s", "page [section]");
+  }
   else if (strcmp(h->host_prompt_kind, "process-signal") == 0) {
     snprintf(h->host_prompt_placeholder, sizeof(h->host_prompt_placeholder),
              "%s", text && text[0] ? text : "15");
@@ -6912,6 +6989,7 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
       (host_prompt_is_code_kind(h) ||
        strcmp(h->host_prompt_kind, "dir-link") == 0 ||
        strcmp(h->host_prompt_kind, "apt-search") == 0 ||
+       strcmp(h->host_prompt_kind, "man-query") == 0 ||
        strcmp(h->host_prompt_kind, "process-signal") == 0)) {
     printf("info host_prompt_placeholder active=1 kind=%s present=%d len=%zu\n",
            h->host_prompt_kind,

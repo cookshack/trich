@@ -3621,6 +3621,8 @@ void host_man_pick_open(Host *h, const char *source) {
   host_prompt_open(h, "man-section", "", "", "", "");
   snprintf(h->host_prompt_placeholder, sizeof(h->host_prompt_placeholder),
            "%s", "section");
+  printf("info host_prompt_placeholder active=1 kind=man-section present=1 "
+         "len=%zu\n", strlen(h->host_prompt_placeholder));
   printf("info man_section_pick action=open count=%d source=%s\n",
          host_man_pick_count(h), source ? source : "");
   fflush(stdout);
@@ -3983,18 +3985,40 @@ void host_man_prompt_set_text(Host *h, const char *text,
 void host_man_submit_prompt(Host *h, const char *source) {
   char page[HOST_MAN_PAGE_CAP + 1];
   char section[HOST_MAN_SECTION_CAP + 1];
+  char query[2048];
+  const char *raw;
   const char *reason = NULL;
+  const char *start;
+  const char *end;
+  size_t n;
 
   if (!h || !h->svc)
     return;
   if (!h->host_prompt_active ||
       strcmp(h->host_prompt_kind, "man-query") != 0)
     return;
-  if (!host_man_parse_query(h->host_prompt_text, page, sizeof(page),
+  raw = h->host_prompt_text;
+  if (!raw[0] && h->host_prompt_placeholder[0] &&
+      strcmp(h->host_prompt_placeholder, "page [section]") != 0)
+    raw = h->host_prompt_placeholder;
+  if (!host_man_parse_query(raw, page, sizeof(page),
                             section, sizeof(section), &reason)) {
     host_prompt_error_log(h, reason ? reason : "invalid_page");
     return;
   }
+  start = raw;
+  while (*start == ' ' || *start == '\t')
+    start++;
+  end = start + strlen(start);
+  while (end > start && (end[-1] == ' ' || end[-1] == '\t' ||
+                         end[-1] == '\r' || end[-1] == '\n'))
+    end--;
+  n = (size_t)(end - start);
+  if (n >= sizeof(query))
+    n = sizeof(query) - 1;
+  memcpy(query, start, n);
+  query[n] = '\0';
+  host_prompt_history_add(h, query);
   host_prompt_clear(h, "submit");
   (void)host_man_start(h, page, section, source ? source : "prompt");
 }

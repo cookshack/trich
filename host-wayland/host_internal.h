@@ -2837,6 +2837,10 @@ struct Host {
    * "apt search"; search term redacted in prompt/status logs). */
   char host_apt_history[32][2048];
   int host_apt_history_count;
+  /* Man query prompt history (Bred Hist.ensure('man'); bounded, persisted as
+   * hist.json "man"; page/topic text is redacted in prompt/status logs). */
+  char host_man_history[32][2048];
+  int host_man_history_count;
   /* VC commit message prompt history (Bred Hist.ensure('commit'); bounded,
    * persisted as hist.json "commit"; message text is redacted in logs). */
   char host_vc_commit_history[32][2048];

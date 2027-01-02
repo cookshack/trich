@@ -330,6 +330,7 @@ function blank() {
 function fail(msg) { console.error('test: man viewer ' + msg); process.exit(1) }
 for (const line of lines) {
   if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_prompt_placeholder ')) pending.prompts.push(line)
   else if (line.startsWith('info host_prompt_cursor ')) pending.prompts.push(line)
   else if (line.startsWith('info host_prompt_error ')) pending.errors.push(line)
   else if (line.startsWith('info host_status ')) pending.statuses.push(line)
@@ -393,6 +394,7 @@ one(step(5).prompts, /host_prompt active=1 kind=man-query .*event=cancel/, 'Esca
 one(step(5).man, /^info man_cancel kind=man-query in_flight=0 ok=1 source=key$/, 'man prompt cancel log')
 one(step(6).core, /^info core pending=C-h$/, 'C-h pending')
 one(step(7).prompts, /host_prompt active=1 kind=man-query .*event=open/, 'C-h u prompt')
+one(step(7).prompts, /host_prompt_placeholder active=1 kind=man-query present=1 len=14/, 'man prompt fallback placeholder')
 one(step(7).man, /^info man_open action=prompt timeout_ms=5000 source=key$/, 'C-h u open log')
 one(step(8).prompts, /host_prompt active=1 kind=man-query .*text="<redacted>" event=edit/, 'man query prompt redacted')
 one([step(8).line], /command=man query <redacted> /, 'man query script step redacted')
@@ -785,6 +787,104 @@ if grep -E 'man query (body|secret|ambig|-ls)|man open (body|longpage|missing|am
 fi
 if grep -Fq "$MAN_TOKEN_VALUE" "$MAN_DIR"/run.out "$MAN_DIR"/run.err "$MAN_DIR"/svc.* 2>/dev/null; then
   echo "test: man viewer capability token leaked into logs" >&2
+  exit 1
+fi
+# Man query prompt history + placeholder: persisted "man" history, fallback hint,
+# word-at-point placeholder, Up/A-p recall, and placeholder submit.
+MAN_HIST_DIR="$MAN_DIR/history"
+MAN_HIST_FILE="$MAN_HIST_DIR/hist.json"
+mkdir -p "$MAN_HIST_DIR"
+cat >"$MAN_HIST_DIR/run1.txt" <<'EOF'
+command run about
+man open
+key Escape
+man open
+man query body 1
+man submit
+man wait 5000
+key Escape
+man open
+key A-p
+key Enter
+man wait 5000
+man status
+key Escape
+EOF
+printf 'alpha\n' >"$MAN_WORK/hist.txt"
+cat >"$MAN_HIST_DIR/run2.txt" <<'EOF'
+open-file hist.txt 1 1
+man open
+key Escape
+command run about
+man open
+key A-p
+key Enter
+man wait 5000
+man status
+key Escape
+EOF
+for run in run1 run2; do
+  set +e
+  XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
+    PATH="$MAN_FAKEBIN:$PATH" timeout 30 "$BIN" \
+    --socket "$MAN_SOCK" --token-file "$MAN_TOKEN" --role edit \
+    --work "$MAN_WORK" --exit-after-ready --script "$MAN_HIST_DIR/$run.txt" \
+    --history-file "$MAN_HIST_FILE" \
+    --width 800 --height 400 >"$MAN_HIST_DIR/$run.out" 2>"$MAN_HIST_DIR/$run.err"
+  rc=$?
+  set -e
+  if [ "$rc" -ne 0 ]; then
+    echo "test: man history host $run exited $rc" >&2
+    cat "$MAN_HIST_DIR/$run.out" "$MAN_HIST_DIR/$run.err" >&2 || true
+    exit 1
+  fi
+  if grep -q 'script_step .*response_ok=0' "$MAN_HIST_DIR/$run.out"; then
+    echo "test: man history $run rejected a script action" >&2
+    grep 'script_step .*response_ok=0' "$MAN_HIST_DIR/$run.out" >&2 || true
+    exit 1
+  fi
+done
+node - "$MAN_HIST_DIR/run1.out" "$MAN_HIST_DIR/run2.out" "$MAN_HIST_FILE" <<'NODE'
+const fs = require('fs')
+const [ run1File, run2File, histFile ] = process.argv.slice(2)
+function fail(msg) { console.error('test: man history ' + msg); process.exit(1) }
+function check(cond, msg) { if (!cond) fail(msg) }
+const run1 = fs.readFileSync(run1File, 'utf8').split('\n')
+const run2 = fs.readFileSync(run2File, 'utf8').split('\n')
+const ph1 = run1.filter(l => l.startsWith('info host_prompt_placeholder '))
+const ph2 = run2.filter(l => l.startsWith('info host_prompt_placeholder '))
+check(ph1.filter(l => /^info host_prompt_placeholder active=1 kind=man-query present=1 len=14$/.test(l)).length >= 2,
+  'fallback placeholder missing in run1: ' + JSON.stringify(ph1))
+check(ph1.some(l => /^info host_prompt_placeholder active=1 kind=man-query present=1 len=6$/.test(l)),
+  'newest-history placeholder missing in run1: ' + JSON.stringify(ph1))
+check(ph2.some(l => /^info host_prompt_placeholder active=1 kind=man-query present=1 len=5$/.test(l)),
+  'word-at-point placeholder missing in run2: ' + JSON.stringify(ph2))
+check(ph2.some(l => /^info host_prompt_placeholder active=1 kind=man-query present=1 len=6$/.test(l)),
+  'loaded-history placeholder missing in run2: ' + JSON.stringify(ph2))
+check(run1.some(l => /host_prompt active=1 kind=man-query .*text="<redacted>" event=history$/.test(l)),
+  'run1 history recall missing')
+check(run2.some(l => /host_prompt active=1 kind=man-query .*text="<redacted>" event=history$/.test(l)),
+  'run2 history recall missing')
+check(run1.some(l => /^info man_request id=m\d+ op=man ok=1 has_section=1 timeout_ms=5000 source=key$/.test(l)),
+  'run1 history submit request missing')
+check(run2.some(l => /^info man_request id=m\d+ op=man ok=1 has_section=1 timeout_ms=5000 source=key$/.test(l)),
+  'run2 history submit request missing')
+check(run1.some(l => /^info man_status active=1 .*ok=1 status=ok lines=7 /.test(l)),
+  'run1 history result status missing')
+check(run2.some(l => /^info man_status active=1 .*ok=1 status=ok lines=7 /.test(l)),
+  'run2 history result status missing')
+for (const [name, lines] of [['run1', run1], ['run2', run2]]) {
+  if (lines.some(l => l.includes('body 1')))
+    fail(name + ' leaked man prompt history text')
+}
+const saved = JSON.parse(fs.readFileSync(histFile, 'utf8'))
+check(saved && saved.histories && Array.isArray(saved.histories.man) &&
+      saved.histories.man[0] === 'body 1',
+  'persisted man history missing: ' + JSON.stringify(saved && saved.histories && saved.histories.man))
+console.log('  man prompt history/placeholder assertions PASS')
+NODE
+if grep -Fq 'body 1' "$MAN_HIST_DIR/run1.out" "$MAN_HIST_DIR/run2.out" 2>/dev/null; then
+  echo "test: man history leaked prompt text into logs" >&2
   exit 1
 fi
 # Pane-local normal man special buffer: draws in the active pane, q and
