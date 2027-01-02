@@ -1105,8 +1105,10 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   same commands work on every display/view buffer through `A-x`,
   `command run`, profile bindings and `describe-key`; VC log selects the
   first/last commit, list views select the first/last row, and scrolling views
-  reach the top/bottom; `A-,`/`A-.` `top of pane`/`bottom of pane` remain the
-  separate editable/Dir/core visible-line commands). Surface-specific
+  reach the top/bottom; `A-,`/`A-.` `top of pane`/`bottom of pane` are also
+  bound/available on every display/view buffer, where cursor/list views move
+  selection/cursor to the first/last visible row/line without changing scroll
+  and scroll-only views are deterministic no-ops). Surface-specific
   exceptions preserve their meaning: Man keeps `n`/`p` for next/previous
   section and VC uses `n`/`p` for hunk movement; VC log `Down`/`C-n`/`j` and
   `Up`/`C-p`/`k` move the selected commit first and scroll only when needed
@@ -7567,15 +7569,19 @@ visible status evidence and rendered frames.
 Electron Bred parity: `top of pane` (`A-,`) and `bottom of pane` (`A-.`)
 move the point to the first or last **visible** line of the focused pane
 without changing the scroll position. Both are command-table entries
-(`contexts=service,core`, surfaces editable/Dir/core, modes
-`editable,dir,core`), so `A-x` execute/filter, `describe-key`, profile
-bindings and `command run` find them; `A-<`/`A->` remain buffer start/end and
-existing buffer edge keys are unchanged. Display/view ("div") buffers bind
-`Home`/`A-<` to `buffer start` and `End`/`A->` to `buffer end` throughout
-(their commands work from A-x/command run/profile/describe-key, with list and
-VC log views moving selection to the first/last row/commit and scrolling views
-reaching top/bottom); `top of pane`/`bottom of pane` remain the separate
-`A-,`/`A-.` visible-line commands for editable/Dir/core.
+(`contexts=service,core`, `HOST_SURF_ALL`, modes `global`), so `A-x`
+execute/filter, `describe-key`, profile bindings and `command run` find them
+on every surface; `A-<`/`A->` remain buffer start/end and existing buffer edge
+keys are unchanged. Display/view ("div") buffers bind `Home`/`A-<` to
+`buffer start` and `End`/`A->` to `buffer end` throughout, and also bind
+`A-,`/`A-.` to `top of pane`/`bottom of pane`: cursor/list views (VC log,
+top, Options, Buffers, Search, Attention, Code Sessions, Cuts, Docker
+containers, Compare, Dir) move selection/cursor to the first/last **visible**
+row/line without changing the viewport; scroll-only display/view buffers
+(Man, Markdown, About, Describe*, Messages, Samples, Test Buf, ASCII,
+Calendar, Describe Key/Bindings, Docker details) accept the keys/commands as
+structured `host_pane_edge ... display=1 result=noop reason=no_cursor` no-ops;
+Code and read-only output keep their safe no-op/point-edge handling.
 
 - **Key path**: `format_alt_token` maps XKB `comma`/`KP_Separator` to `A-,`
   and `period`/`KP_Decimal` to `A-.`; `host_apply_key_seq` routes `A-,`/`A-,`
@@ -7596,8 +7602,9 @@ reaching top/bottom); `top of pane`/`bottom of pane` remain the separate
   when no offset is available), so `--windowed-view` does not require a
   full-document buffer. The host sends `set-point` to that line start and
   suppresses cursor reveal (`Host.suppress_cursor_reveal`) so scroll stays
-  equal; selection/mark state follows normal `set-point` motion. Code/Output
-  surfaces remain `context_mismatch` with no request, state mutation or `seq`
+  equal; selection/mark state follows normal `set-point` motion. Output
+  editable views follow the same point-edge action; Code and display-only
+  surfaces are structured no-ops with no request, state mutation or `seq`
   bump; read-only roles are rejected by the service (`capability_denied`)
   with no mutation or `seq` bump.
 - **Service Dir listings (legacy and `--windowed-view`)**: when the focused

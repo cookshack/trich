@@ -23009,6 +23009,189 @@ int host_view_search_key(Host *h, const char *seq) {
   return 0;
 }
 
+int host_options_pane_edge(Host *h, int bottom, const char *source) {
+  int body;
+  int top;
+  int target;
+  int i;
+
+  if (!host_options_active(h))
+    return 0;
+  if (h->options.count <= 0)
+    return 1;
+  body = host_options_page_rows(h);
+  if (body < 1)
+    body = 1;
+  top = h->options.scroll;
+  if (top < 0)
+    top = 0;
+  if (top >= h->options.count)
+    top = h->options.count - 1;
+  target = top;
+  if (bottom) {
+    for (i = top + 1; i < h->options.count; i++) {
+      if (host_options_span_lines(h, top, i) <= body)
+        target = i;
+      else
+        break;
+    }
+  }
+  host_options_select_index(h, target,
+                            bottom ? "bottom-of-pane" : "top-of-pane",
+                            source && source[0] ? source : "key");
+  return 1;
+}
+
+int host_buffers_pane_edge(Host *h, int bottom, const char *source) {
+  HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+  int count;
+  int total = 0;
+  int truncated = 0;
+  int body;
+  int top;
+  int target;
+
+  if (!host_buffers_active(h))
+    return 0;
+  count = host_buffers_ensure(h, rows, &count, &total, &truncated);
+  if (count <= 0) {
+    host_buffers_select_index(h, 0,
+                              bottom ? "bottom-of-pane" : "top-of-pane",
+                              source && source[0] ? source : "key");
+    return 1;
+  }
+  body = host_buffers_body_rows(h);
+  top = h->buflist.scroll;
+  if (top < 0)
+    top = 0;
+  if (top >= count)
+    top = count - 1;
+  target = top;
+  if (bottom) {
+    target = top + body - 1;
+    if (target >= count)
+      target = count - 1;
+  }
+  host_buffers_select_index(h, target,
+                            bottom ? "bottom-of-pane" : "top-of-pane",
+                            source && source[0] ? source : "key");
+  return 1;
+}
+
+int host_search_pane_edge(Host *h, int bottom, const char *source) {
+  int count;
+  int body;
+  int top;
+  int target;
+
+  if (!host_search_active(h))
+    return 0;
+  count = h->search.have_result && h->search.result.ok
+              ? h->search.result.n_matches : 0;
+  if (count <= 0)
+    return 1;
+  body = host_search_body_rows(h);
+  top = h->search.scroll_top;
+  if (top < 0)
+    top = 0;
+  if (top >= count)
+    top = count - 1;
+  target = top;
+  if (bottom) {
+    target = top + body - 1;
+    if (target >= count)
+      target = count - 1;
+  }
+  host_search_select_index(h, target,
+                          bottom ? "bottom-of-pane" : "top-of-pane");
+  (void)source;
+  return 1;
+}
+
+int host_attention_pane_edge(Host *h, int bottom, const char *source) {
+  const ServiceView *v;
+  int body = 1;
+  int count;
+  int n_att;
+  int n_sess;
+  int display_rows;
+  int top;
+  int hi;
+  int target = -1;
+  int i;
+
+  if (!host_attention_active(h))
+    return 0;
+  count = host_attention_clamp(h, &body);
+  if (count <= 0)
+    return 1;
+  v = h->svc ? service_client_view(h->svc) : NULL;
+  n_att = v ? v->n_attention : 0;
+  n_sess = count - n_att;
+  display_rows = host_attention_display_rows(n_att, n_sess);
+  top = h->attention.scroll;
+  if (top < 0)
+    top = 0;
+  if (top >= display_rows)
+    top = display_rows - 1;
+  hi = top + body - 1;
+  if (hi >= display_rows)
+    hi = display_rows - 1;
+  if (bottom) {
+    for (i = hi; i >= top; i--) {
+      target = host_attention_display_row_selection(n_att, n_sess, i);
+      if (target >= 0)
+        break;
+    }
+  }
+  else {
+    for (i = top; i <= hi; i++) {
+      target = host_attention_display_row_selection(n_att, n_sess, i);
+      if (target >= 0)
+        break;
+    }
+  }
+  if (target >= 0)
+    host_attention_select_index(h, target,
+                                bottom ? "bottom-of-pane" : "top-of-pane",
+                                source && source[0] ? source : "key");
+  return 1;
+}
+
+int host_code_sessions_pane_edge(Host *h, int bottom, const char *source) {
+  HostCodeSessionRow rows[HOST_CODE_SESSIONS_MAX_ROWS];
+  const ServiceViewEntry *ce;
+  int count;
+  int total = 0;
+  int truncated = 0;
+  int body;
+  int top;
+  int target;
+
+  if (!host_code_sessions_active(h))
+    return 0;
+  ce = host_special_builtin_entry(h, HOST_SPECIAL_VIEW_CODE_SESSIONS);
+  count = host_code_sessions_ensure(h, ce, rows, &count, &total, &truncated);
+  if (count <= 0)
+    return 1;
+  body = host_code_sessions_body_rows(h);
+  top = h->code_sessions.scroll;
+  if (top < 0)
+    top = 0;
+  if (top >= count)
+    top = count - 1;
+  target = top;
+  if (bottom) {
+    target = top + body - 1;
+    if (target >= count)
+      target = count - 1;
+  }
+  host_code_sessions_select_index(h, target,
+                                  bottom ? "bottom-of-pane" : "top-of-pane",
+                                  source && source[0] ? source : "key");
+  return 1;
+}
+
 int host_view_search_poll_result(Host *h, ServiceSearchResult *res) {
   const char *rid = res && res->request_id ? res->request_id : "";
 

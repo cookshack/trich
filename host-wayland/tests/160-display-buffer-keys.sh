@@ -327,6 +327,10 @@ key A-<
 key A->
 command run buffer start
 command run buffer end
+key A-,
+key A-.
+command run top of pane
+command run bottom of pane
 key q
 open-dir longdir
 key End
@@ -335,6 +339,10 @@ key A-<
 key A->
 command run buffer start
 command run buffer end
+key A-,
+key A-.
+command run top of pane
+command run bottom of pane
 key q
 open-markdown docs/long.md
 key End
@@ -343,6 +351,10 @@ key A-<
 key A->
 command run buffer start
 command run buffer end
+key A-,
+key A-.
+command run top of pane
+command run bottom of pane
 key q
 man open longpage
 man wait 5000
@@ -352,6 +364,10 @@ key A-<
 key A->
 command run buffer start
 command run buffer end
+key A-,
+key A-.
+command run top of pane
+command run bottom of pane
 key q
 vc open diff
 vc wait 5000
@@ -361,6 +377,10 @@ key A-<
 key A->
 command run buffer start
 command run buffer end
+key A-,
+key A-.
+command run top of pane
+command run bottom of pane
 key q
 command run shell command in buffer
 text seq 1 80
@@ -372,6 +392,10 @@ key A-<
 key A->
 command run buffer start
 command run buffer end
+key A-,
+key A-.
+command run top of pane
+command run bottom of pane
 key q
 buffers open
 buffers select Samples
@@ -382,6 +406,10 @@ key A-<
 key A->
 command run buffer start
 command run buffer end
+key A-,
+key A-.
+command run top of pane
+command run bottom of pane
 key q
 key q
 options open
@@ -391,6 +419,10 @@ key A-<
 key A->
 command run buffer start
 command run buffer end
+key A-,
+key A-.
+command run top of pane
+command run bottom of pane
 key q
 buffers open
 key End
@@ -399,6 +431,10 @@ key A-<
 key A->
 command run buffer start
 command run buffer end
+key A-,
+key A-.
+command run top of pane
+command run bottom of pane
 key q
 describe-buffer open
 key End
@@ -407,6 +443,10 @@ key A-<
 key A->
 command run buffer start
 command run buffer end
+key A-,
+key A-.
+command run top of pane
+command run bottom of pane
 key q
 about open
 key End
@@ -415,6 +455,10 @@ key A-<
 key A->
 command run buffer start
 command run buffer end
+key A-,
+key A-.
+command run top of pane
+command run bottom of pane
 key q
 describe-command view about
 key End
@@ -423,6 +467,10 @@ key A-<
 key A->
 command run buffer start
 command run buffer end
+key A-,
+key A-.
+command run top of pane
+command run bottom of pane
 key q
 command run test buf
 key End
@@ -431,6 +479,10 @@ key A-<
 key A->
 command run buffer start
 command run buffer end
+key A-,
+key A-.
+command run top of pane
+command run bottom of pane
 key q
 ascii open
 key End
@@ -439,6 +491,10 @@ key A-<
 key A->
 command run buffer start
 command run buffer end
+key A-,
+key A-.
+command run top of pane
+command run bottom of pane
 ascii close
 calendar open
 key End
@@ -447,6 +503,10 @@ key A-<
 key A->
 command run buffer start
 command run buffer end
+key A-,
+key A-.
+command run top of pane
+command run bottom of pane
 calendar close
 command run cuts
 key End
@@ -455,6 +515,10 @@ key A-<
 key A->
 command run buffer start
 command run buffer end
+key A-,
+key A-.
+command run top of pane
+command run bottom of pane
 cuts close
 describe-key open
 describe-key key q
@@ -464,6 +528,10 @@ key A-<
 key A->
 command run buffer start
 command run buffer end
+key A-,
+key A-.
+command run top of pane
+command run bottom of pane
 describe-key close
 SCRIPT
 i=1
@@ -479,6 +547,10 @@ key A-<
 key A->
 command run buffer start
 command run buffer end
+key A-,
+key A-.
+command run top of pane
+command run bottom of pane
 key q
 SCRIPT
 run_d_host edges "$D_DIR/edges.txt" --theme dark --size 16 --width 900 --height 440
@@ -627,6 +699,10 @@ key A-<
 key A->
 command run buffer start
 command run buffer end
+key A-,
+key A-.
+command run top of pane
+command run bottom of pane
 describe-key open
 describe-key key Space
 describe-key open
@@ -786,6 +862,23 @@ has(edgesLines, /^info options_select .* action=home source=key$/, 'Options Home
 has(edgesLines, /^info options_select .* action=end source=key$/, 'Options End edge')
 has(edgesLines, /^info buffers_select .* action=home source=key$/, 'Buffers Home edge')
 has(edgesLines, /^info buffers_select .* action=end source=key$/, 'Buffers End edge')
+
+// top/bottom of pane (A-, / A-.) bindings on every display/view surface:
+// cursor/list views move cursor to first/last visible line/row; scroll-only
+// views accept the key/command as a structured no-op.
+const paneEdges = edgesLines.filter(l => /^info host_pane_edge action=(top|bottom) key=A-(,|\.) source=(key|direct) context=service mode=\S+ display=1 result=(ok|noop)( reason=no_cursor)? no_mutation=1$/.test(l))
+check(paneEdges.length >= 48, 'display pane-edge header count ' + paneEdges.length)
+none(edgesLines, /^info host_key_empty .*seq="A-(,|\.)"/, 'display view left A-,/A-. unbound')
+none(edgesLines, /^info host_command .*command="(top|bottom) of pane" .*result=context_mismatch/, 'display view rejected top/bottom of pane command')
+for (const mode of ['vc', 'options', 'buffers', 'markdown', 'man', 'about'])
+  if (!paneEdges.some(l => l.includes(' mode=' + mode + ' ')))
+    fail('missing display pane-edge log for mode ' + mode)
+has(edgesLines, /^info host_pane_edge action=top key=A-, source=key context=service mode=vc display=1 result=ok no_mutation=1$/, 'VC top of pane key')
+has(edgesLines, /^info host_pane_edge action=bottom key=A-\. source=direct context=service mode=vc display=1 result=ok no_mutation=1$/, 'VC bottom of pane command')
+has(edgesLines, /^info host_pane_edge action=top key=A-, source=key context=service mode=processes display=1 result=ok no_mutation=1$/, 'top processes pane-edge key')
+has(edgesLines, /^info host_pane_edge action=top key=A-, source=key context=service mode=markdown display=1 result=noop reason=no_cursor no_mutation=1$/, 'Markdown pane-edge no-op')
+has(edgesLines, /^info options_select .* action=top-of-pane source=key$/, 'Options top of pane')
+has(edgesLines, /^info buffers_select .* action=bottom-of-pane source=direct$/, 'Buffers bottom of pane command')
 
 // Top main table paging: bounded at top/bottom, cursor/filter/sort preserved.
 const procScrolls = mainLines.filter(l => /^info host_processes_scroll /.test(l))

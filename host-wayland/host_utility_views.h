@@ -201,6 +201,7 @@ int host_cuts_view_scroll_by(struct Host *h, int delta,
 int host_cuts_view_page_key(struct Host *h, const char *seq,
                             const char *source);
 int host_cuts_view_key(struct Host *h, const char *seq);
+int host_cuts_view_pane_edge(struct Host *h, int bottom, const char *source);
 int host_cuts_view_script(struct Host *h, char *rest);
 int host_cuts_view_active(const struct Host *h);
 int host_cuts_hit_at(const struct Host *h, double lx, double ly,

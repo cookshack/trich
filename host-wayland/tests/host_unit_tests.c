@@ -5360,9 +5360,11 @@ static void test_display_buffer_bindings(void) {
     "describe-bindings", "messages", "samples", "test-buf", "vc", "service",
     "output", "editable", "core", "search", "attention", "code-sessions"
   };
-  static const char *keys[] = { "Home", "A-<", "End", "A->" };
+  static const char *keys[] = { "Home", "A-<", "End", "A->",
+                                "A-,", "A-." };
   static const char *cmds[] = { "buffer start", "buffer start",
-                                "buffer end", "buffer end" };
+                                "buffer end", "buffer end",
+                                "top of pane", "bottom of pane" };
   size_t s;
   int k;
 
@@ -5374,7 +5376,7 @@ static void test_display_buffer_bindings(void) {
                                           HOST_DESCRIBE_MAX_LINES, &total);
 
     CHECK(total > 0, surfaces[s]);
-    for (k = 0; k < 4; k++) {
+    for (k = 0; k < 6; k++) {
       int i;
       int found = 0;
       int stale = 0;
@@ -5386,9 +5388,10 @@ static void test_display_buffer_bindings(void) {
           continue;
         if (strcmp(rows[i].command, cmds[k]) == 0)
           found++;
-        if (strcmp(rows[i].command, "top of pane") == 0 ||
-            strcmp(rows[i].command, "bottom of pane") == 0 ||
-            strcmp(rows[i].command, "show details") == 0)
+        if (k < 4 &&
+            (strcmp(rows[i].command, "top of pane") == 0 ||
+             strcmp(rows[i].command, "bottom of pane") == 0 ||
+             strcmp(rows[i].command, "show details") == 0))
           stale++;
       }
       CHECK_INT(found, 1, keys[k]);

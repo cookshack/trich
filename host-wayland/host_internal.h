@@ -4843,6 +4843,7 @@ int host_vc_open_selected_commit(Host *h, int has_index, int index,
 int host_vc_commit_step(Host *h, int dir, const char *source);
 int host_vc_hunk_move(Host *h, int delta, const char *source);
 int host_vc_hunk_select(Host *h, int index, const char *source);
+int host_vc_pane_edge(Host *h, int bottom, const char *source);
 int host_vc_buffer_edge(Host *h, int end, const char *source);
 int host_vc_open_source(Host *h, int index, int has_index, int other,
                                const char *source);
@@ -5224,6 +5225,11 @@ int host_options_set_scope(Host *h, const char *scope, const char *source);
 int host_options_page_key(Host *h, const char *seq,
                                  const char *source);
 int host_options_key(Host *h, const char *seq);
+int host_options_pane_edge(Host *h, int bottom, const char *source);
+int host_buffers_pane_edge(Host *h, int bottom, const char *source);
+int host_search_pane_edge(Host *h, int bottom, const char *source);
+int host_attention_pane_edge(Host *h, int bottom, const char *source);
+int host_code_sessions_pane_edge(Host *h, int bottom, const char *source);
 int host_options_hit_at(Host *h, double lx, double ly,
                                int *out_index, int *out_detail);
 int host_options_pointer_click(Host *h, double lx, double ly);
@@ -5686,6 +5692,8 @@ int host_compare_key(Host *h, const ServiceViewEntry *e, const char *tok,
                      const char *source);
 int host_compare_pointer_click(Host *h, const ServiceViewEntry *e, int line,
                                const char *source);
+int host_compare_pane_edge(Host *h, const ServiceViewEntry *e, int bottom,
+                           const char *source);
 const char *host_compare_line_kind(const char *line);
 int host_compare_cursor_for(const Host *h, const ServiceViewEntry *e);
 int host_compare_script(Host *h, char *rest);

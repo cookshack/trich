@@ -363,6 +363,10 @@ key C-n
 key C-n
 key C-n
 key C-n
+key A-,
+key A-.
+command run top of pane
+command run bottom of pane
 key End
 key A-<
 key A->
@@ -400,6 +404,10 @@ key C-n
 key C-n
 key C-n
 key C-n
+key A-,
+key A-.
+command run top of pane
+command run bottom of pane
 key End
 key A-<
 key A->
@@ -532,6 +540,16 @@ has(/^info vc_hunk action=prev index=0 count=55 line=0 open_line=0 log_index=0 r
 has(/^info vc_hunk action=next index=20 count=55 line=[1-9]\d* open_line=0 log_index=20 row=\d+ source=key$/, 'C-n scrolls when selected commit leaves viewport')
 has(/^info vc_hunk action=next index=20 count=55 line=3 open_line=0 log_index=20 row=20 source=key$/, 'one-line C-n scrolls to selected commit')
 none(/^info vc_scroll action=line-(down|up) .*seq=(C-n|C-p|Down|Up|j|k) /, 'log C-n/C-p must not viewport-scroll only')
+// top/bottom of pane (A-, / A-.) select the first/last VISIBLE commit
+// without changing the scroll position, and work as commands too.
+has(/^info host_pane_edge action=top key=A-, source=key context=service mode=vc display=1 result=ok no_mutation=1$/, 'VC log top of pane key')
+has(/^info host_pane_edge action=bottom key=A-\. source=key context=service mode=vc display=1 result=ok no_mutation=1$/, 'VC log bottom of pane key')
+has(/^info host_pane_edge action=top key=A-, source=direct context=service mode=vc display=1 result=ok no_mutation=1$/, 'VC log top of pane command')
+has(/^info host_pane_edge action=bottom key=A-\. source=direct context=service mode=vc display=1 result=ok no_mutation=1$/, 'VC log bottom of pane command')
+has(/^info vc_hunk action=select index=3 count=55 line=3 open_line=0 log_index=3 row=3 source=key$/, 'VC log top of pane selects first visible commit')
+has(/^info vc_hunk action=select index=20 count=55 line=3 open_line=0 log_index=20 row=20 source=key$/, 'VC log bottom of pane selects last visible commit')
+has(/^info vc_hunk action=select index=3 count=55 .*source=direct$/, 'VC log top of pane command selects first visible commit')
+has(/^info vc_hunk action=select index=20 count=55 .*source=direct$/, 'VC log bottom of pane command selects last visible commit')
 has(/^info host_command kind=execute command="buffer start" source=direct .* ok=1 /, 'command run buffer start accepted on VC log')
 has(/^info host_command kind=execute command="buffer end" source=direct .* ok=1 /, 'command run buffer end accepted on VC log')
 has(/^info describe_key key="Home" command="buffer start" .*found=1$/, 'describe-key Home -> buffer start on VC log')
@@ -544,6 +562,8 @@ for (const key of ['End', 'A->']) {
   const esc = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   has(new RegExp('^info describe_bindings_line .* text="' + esc + ' +buffer end '), 'VC log bindings End/A-> -> buffer end')
 }
+has(/^info describe_bindings_line .* text="A-, +top of pane /, 'VC log bindings A-, -> top of pane')
+has(/^info describe_bindings_line .* text="A-\. +bottom of pane /, 'VC log bindings A-. -> bottom of pane')
 none(/^info describe_bindings_line .* text="(Home|A-<|End|A->) +(top of pane|bottom of pane) /, 'VC log bindings no top/bottom of pane labels')
 // Open commit patch read-only via =/e/Enter/click and < / > log stepping.
 has(/^info vc_commit action=open ok=1 index=0 count=55 source=key$/, '= open selected commit')

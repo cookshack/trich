@@ -221,8 +221,8 @@ for (const [ name, modes ] of [
   [ 'save', 'editable,core' ], [ 'query replace', 'editable,core' ],
   [ 'dir refresh', 'dir' ], [ 'code prompt', 'code' ],
   [ 'open file', 'global' ], [ 'dark mode', 'global' ],
-  [ 'top of pane', 'editable,dir,core' ],
-  [ 'bottom of pane', 'editable,dir,core' ],
+  [ 'top of pane', 'global' ],
+  [ 'bottom of pane', 'global' ],
   [ 'dir open other pane', 'editable,dir,core' ]
 ]) {
   const l = nameLines.find(x => x.includes(' name="' + name + '"'))
@@ -313,7 +313,7 @@ none(step(42).events, /./, 'Dir direct code row no event')
 
 // Code focus.
 one([ step(43).line ], /active_kind=external-stream active_title="Code: Fix parser"/, 'focus Code session')
-one(step(44).overlays, /execute_overlay active=1 kind=execute needle="pane" count=4 selection=0 command="pane close" results="pane close\|pane max\|pane next\|pane next or split" .*mode=code$/, 'Code pane overlay filter')
+one(step(44).overlays, /execute_overlay active=1 kind=execute needle="pane" count=6 selection=0 command="pane close" results="pane close\|pane max\|pane next\|pane next or split\|bottom of pane\|top of pane" .*mode=code$/, 'Code pane overlay filter')
 const codeFull = namesFromOverlay(step(46).overlays, 'Code full overlay')
 if (codeFull.length < 50)
   fail('Code full overlay count ' + codeFull.length + ' < 50')

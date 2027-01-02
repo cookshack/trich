@@ -107,6 +107,8 @@ int host_processes_toggle_attribution(struct Host *h, int visible,
  * the processes surface. */
 int host_processes_key(struct Host *h, const ServiceViewEntry *e,
                        const char *tok, const char *source);
+int host_processes_pane_edge(struct Host *h, const ServiceViewEntry *e,
+                             int bottom, const char *source);
 int host_processes_filter(struct Host *h, const char *value,
                           const char *view_id, const char *source);
 void host_processes_filter_history_add(struct Host *h, const char *value);

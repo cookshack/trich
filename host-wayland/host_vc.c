@@ -4486,6 +4486,109 @@ int host_vc_page_key(Host *h, const char *seq, const char *source) {
   return 0;
 }
 
+int host_vc_pane_edge(Host *h, int bottom, const char *source) {
+  const ServiceVcResult *r;
+  const char *src = source && source[0] ? source : "key";
+  int top;
+  int rows;
+  int hi;
+  int body;
+
+  if (!h || !host_vc_active(h))
+    return 0;
+  if (!h->vc.have_result || !h->vc.result.ok || !h->vc.result.action[0])
+    return 1;
+  r = &h->vc.result;
+  rows = host_vc_page_rows(h);
+  if (rows < 1)
+    rows = 1;
+  top = h->vc.scroll_top;
+  if (top < 0)
+    top = 0;
+  if (strcmp(r->action, "log") == 0) {
+    int i;
+    int found = -1;
+    int count = r->n_commits;
+
+    body = host_vc_log_body_lines(h);
+    if (body <= 0 || count <= 0)
+      return 1;
+    hi = top + rows - 1;
+    if (hi >= body)
+      hi = body - 1;
+    if (top > hi)
+      top = hi;
+    if (bottom) {
+      for (i = hi; i >= top; i--) {
+        found = host_vc_log_selectable_commit(h, i);
+        if (found >= 0)
+          break;
+      }
+    }
+    else {
+      for (i = top; i <= hi; i++) {
+        found = host_vc_log_selectable_commit(h, i);
+        if (found >= 0)
+          break;
+      }
+    }
+    if (found >= 0 && found < count) {
+      int row = host_vc_log_line_for_commit(h, found);
+
+      h->vc.log_index = found;
+      host_vc_scroll_sync(h, src);
+      printf("info vc_hunk action=select index=%d count=%d line=%d "
+             "open_line=0 log_index=%d row=%d source=%s\n",
+             found, count, h->vc.scroll_top, found, row, src);
+      fflush(stdout);
+      host_vc_note_dirty(h);
+    }
+    return 1;
+  }
+  if (host_vc_is_patch_result(r) && r->n_lines > 0) {
+    int target;
+    int hunk;
+
+    hi = top + rows - 1;
+    if (hi >= r->n_lines)
+      hi = r->n_lines - 1;
+    if (top > hi)
+      top = hi;
+    target = bottom ? hi : top;
+    h->vc.cursor_line = target;
+    hunk = host_vc_hunk_for_cursor(h, target);
+    if (hunk >= 0)
+      h->vc.hunk_index = hunk;
+    host_vc_scroll_sync(h, src);
+    printf("info vc_cursor action=%s line=%d line_count=%d hunk_index=%d "
+           "source=%s\n",
+           bottom ? "bottom-of-pane" : "top-of-pane", h->vc.cursor_line,
+           r->n_lines, h->vc.hunk_index, src);
+    fflush(stdout);
+    host_vc_note_dirty(h);
+    return 1;
+  }
+  if (host_vc_is_lines_result(r) && r->n_lines > 0) {
+    int target;
+
+    hi = top + rows - 1;
+    if (hi >= r->n_lines)
+      hi = r->n_lines - 1;
+    if (top > hi)
+      top = hi;
+    target = bottom ? hi : top;
+    h->vc.cursor_line = target;
+    host_vc_scroll_sync(h, src);
+    printf("info vc_cursor action=%s line=%d line_count=%d source=%s\n",
+           bottom ? "bottom-of-pane" : "top-of-pane", h->vc.cursor_line,
+           r->n_lines, src);
+    fflush(stdout);
+    host_vc_note_dirty(h);
+    return 1;
+  }
+  return 1;
+}
+
 int host_vc_buffer_edge(Host *h, int end, const char *source) {
   const char *src = source && source[0] ? source : "key";
 

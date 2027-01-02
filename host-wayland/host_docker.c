@@ -2005,6 +2005,36 @@ int host_docker_pointer_click(Host *h, double lx, double ly,
 
 /* ---------- keys / scroll ---------- */
 
+int host_docker_pane_edge(Host *h, int bottom, const char *source) {
+  int rows;
+  int data_rows;
+  int top;
+  int target;
+
+  if (!h || !host_docker_containers_active(h))
+    return 0;
+  if (h->docker.n_rows <= 0)
+    return 1;
+  rows = host_pane_content_rows(
+      h, h->svc ? service_active_pane(service_client_view(h->svc)) : NULL);
+  if (rows < 1)
+    rows = h->vis_rows > 1 ? h->vis_rows - 1 : 1;
+  data_rows = rows > 1 ? rows - 1 : 1;
+  top = h->docker.scroll;
+  if (top < 0)
+    top = 0;
+  if (top >= h->docker.n_rows)
+    top = h->docker.n_rows - 1;
+  target = top;
+  if (bottom) {
+    target = top + data_rows - 1;
+    if (target >= h->docker.n_rows)
+      target = h->docker.n_rows - 1;
+  }
+  docker_update_selection(h, target, source && source[0] ? source : "key");
+  return 1;
+}
+
 int host_docker_scroll_by(Host *h, int delta, const char *source) {
   int before;
   int rows;

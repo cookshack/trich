@@ -2477,6 +2477,38 @@ int host_cuts_view_refresh(Host *h, const char *source) {
   return 1;
 }
 
+int host_cuts_view_pane_edge(Host *h, int bottom, const char *source) {
+  HostCutsView *c = h ? &h->cuts_view : NULL;
+  HostCutsLayout lay;
+  int count = 0;
+  int sel = -1;
+  int scroll = 0;
+  int rows = 1;
+  int first = -1;
+  int last = -1;
+  int target;
+  int i;
+
+  if (!c || !c->active)
+    return 0;
+  cuts_clamp(h, &count, &sel, &scroll, &rows);
+  if (count <= 0)
+    return 1;
+  cuts_build_layout(c, &lay);
+  for (i = 0; i < count; i++) {
+    if (lay.ends[i] > scroll && lay.starts[i] < scroll + rows) {
+      if (first < 0)
+        first = i;
+      last = i;
+    }
+  }
+  target = bottom ? last : first;
+  if (target < 0)
+    return 1;
+  (void)host_cuts_view_select(h, target, source && source[0] ? source : "key");
+  return 1;
+}
+
 int host_cuts_view_select(Host *h, int index, const char *source) {
   HostCutsView *c;
   int old;

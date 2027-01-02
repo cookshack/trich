@@ -1733,6 +1733,43 @@ int host_processes_move(Host *h, int delta, const char *source) {
   return proc_send_fields(h, "move", extra, NULL, source);
 }
 
+static int host_processes_main_metrics(Host *h, const ServiceViewEntry *e,
+                                       const ServiceProcesses **out_pr,
+                                       int *out_table_rows,
+                                       int *out_total_rows,
+                                       int *out_old_start);
+
+int host_processes_pane_edge(Host *h, const ServiceViewEntry *e, int bottom,
+                             const char *source) {
+  int table_rows = 1;
+  int total_rows = 0;
+  int old_start = 0;
+  int target;
+
+  if (!h || !e || !host_entry_is_processes(e))
+    return 0;
+  if (!host_processes_main_metrics(h, e, NULL, &table_rows, &total_rows,
+                                   &old_start))
+    return 0;
+  if (total_rows <= 0)
+    return 1;
+  if (bottom) {
+    target = old_start + table_rows - 1;
+    if (target >= total_rows)
+      target = total_rows - 1;
+  }
+  else {
+    target = old_start;
+  }
+  if (target < 0)
+    target = 0;
+  if (target >= total_rows)
+    target = total_rows - 1;
+  (void)host_processes_select(h, target, 1, NULL, 0,
+                              source && source[0] ? source : "key");
+  return 1;
+}
+
 int host_processes_sort(Host *h, const char *key, const char *direction,
                         int toggle, int has_toggle, const char *source) {
   char extra[256];

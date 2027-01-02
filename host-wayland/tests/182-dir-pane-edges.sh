@@ -186,7 +186,7 @@ for (const [ name, key, desc ] of [
 ]) {
   const escKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   has(1, new RegExp(' host_command_list .* name="' + name + '" key="' + escKey +
-    '" contexts=service,core description="' + desc + '" modes=editable,dir,core$'),
+    '" contexts=service,core description="' + desc + '" modes=global$'),
     'command list ' + name)
 }
 has(4, /^info describe_key key="A-," command="top of pane" desc="Move to first visible line of focused pane" context="service" mode=dir found=1$/, 'describe Dir A-,')

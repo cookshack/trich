@@ -14090,23 +14090,118 @@ static HostCmdResult host_cmd_dir_key(Host *h, const char *arg) {
 }
 
 
+static HostCmdResult host_cmd_display_pane_edge_log(Host *h, int bottom,
+                                                      const char *src,
+                                                      const char *key,
+                                                      int no_cursor) {
+  const char *action = bottom ? "bottom" : "top";
+  const char *k = key && key[0] ? key : (bottom ? "A-." : "A-,");
+  const char *mode = host_bindings_surface_name(h);
+  const char *s = src && src[0] ? src : "command";
+
+  if (no_cursor) {
+    printf("info host_pane_edge action=%s key=%s source=%s context=service "
+           "mode=%s display=1 result=noop reason=no_cursor no_mutation=1\n",
+           action, k, s, mode && mode[0] ? mode : "-");
+    fflush(stdout);
+    return HOST_CMD_NOOP;
+  }
+  printf("info host_pane_edge action=%s key=%s source=%s context=service "
+         "mode=%s display=1 result=ok no_mutation=1\n",
+         action, k, s, mode && mode[0] ? mode : "-");
+  fflush(stdout);
+  return HOST_CMD_OK;
+}
+
+static HostCmdResult host_cmd_display_pane_edge(Host *h, int bottom,
+                                                 const char *src,
+                                                 const char *key) {
+  int handled = 0;
+  int no_cursor = 0;
+
+  if (!h || h->host_prompt_active)
+    return HOST_CMD_CONTEXT;
+  if (host_utility_on_active_pane(h)) {
+    if (host_cuts_view_active(h))
+      handled = host_cuts_view_pane_edge(h, bottom, src);
+    else if (host_describe_key_view_active(h) ||
+             host_ascii_view_active(h) || host_calendar_view_active(h)) {
+      handled = 1;
+      no_cursor = 1;
+    }
+    else
+      return HOST_CMD_CONTEXT;
+  }
+  else if (host_special_on_active_pane(h)) {
+    if (host_search_active(h))
+      handled = host_search_pane_edge(h, bottom, src);
+    else if (host_options_active(h))
+      handled = host_options_pane_edge(h, bottom, src);
+    else if (host_buffers_active(h))
+      handled = host_buffers_pane_edge(h, bottom, src);
+    else if (host_code_sessions_active(h))
+      handled = host_code_sessions_pane_edge(h, bottom, src);
+    else if (host_attention_active(h))
+      handled = host_attention_pane_edge(h, bottom, src);
+    else if (host_vc_active(h))
+      handled = host_vc_pane_edge(h, bottom, src);
+    else if (host_docker_active(h)) {
+      if (host_docker_containers_active(h))
+        handled = host_docker_pane_edge(h, bottom, src);
+      else {
+        handled = 1;
+        no_cursor = 1;
+      }
+    }
+    else {
+      /* Scroll-only display/view buffers (Man, About, Describe*, Messages,
+       * Samples, Test Buf, Code-new, etc.) have no cursor to move. */
+      handled = 1;
+      no_cursor = 1;
+    }
+  }
+  else
+    return HOST_CMD_CONTEXT;
+  if (!handled)
+    return HOST_CMD_CONTEXT;
+  return host_cmd_display_pane_edge_log(h, bottom, src, key, no_cursor);
+}
+
 static HostCmdResult host_cmd_pane_edge(Host *h, const char *arg) {
   int bottom = arg && strcmp(arg, "bottom") == 0;
   const char *src = host_action_source(h, "command");
+  const char *key = bottom ? "A-." : "A-,";
+  const ServiceViewEntry *e;
+  HostCmdResult dr;
 
   if (!h)
     return HOST_CMD_CONTEXT;
+  dr = host_cmd_display_pane_edge(h, bottom, src, key);
+  if (dr != HOST_CMD_CONTEXT)
+    return dr;
   if (h->svc) {
-    if (host_entry_is_dir(host_focused_entry(h)))
-      return host_dir_pane_edge_action(h, bottom, src,
-                                       bottom ? "A-." : "A-,");
+    e = host_focused_entry(h);
+    if (host_entry_is_dir(e))
+      return host_dir_pane_edge_action(h, bottom, src, key);
+    if (host_entry_is_processes(e)) {
+      if (!host_processes_pane_edge(h, e, bottom, src))
+        return HOST_CMD_NOOP;
+      return host_cmd_display_pane_edge_log(h, bottom, src, key, 0);
+    }
+    if (host_entry_is_compare(e)) {
+      if (!host_compare_pane_edge(h, e, bottom, src))
+        return HOST_CMD_NOOP;
+      return host_cmd_display_pane_edge_log(h, bottom, src, key, 0);
+    }
+    if (host_entry_is_code(e) || host_entry_is_markdown(e))
+      return host_cmd_display_pane_edge_log(h, bottom, src, key, 1);
     if (!host_command_service_editable(h))
       return HOST_CMD_CONTEXT;
-    return host_pane_edge_action(h, bottom, src, bottom ? "A-." : "A-,");
+    return host_pane_edge_action(h, bottom, src, key);
   }
   if (!h->core)
     return HOST_CMD_CONTEXT;
-  return host_pane_edge_action(h, bottom, src, bottom ? "A-." : "A-,");
+  return host_pane_edge_action(h, bottom, src, key);
 }
 
 
@@ -19068,8 +19163,7 @@ static const HostCommand host_commands[] = {
   { "code overview", "Show the Code Overview buffer", "A-g o",
     HOST_CTX_SERVICE, host_cmd_attention_show, NULL, HOST_SURF_ALL },
   { "bottom of pane", "Move to last visible line of focused pane", "A-.",
-    HOST_CTX_BOTH, host_cmd_pane_edge, "bottom",
-    (HOST_SURF_EDITABLE | HOST_SURF_DIR | HOST_SURF_CORE) },
+    HOST_CTX_BOTH, host_cmd_pane_edge, "bottom", HOST_SURF_ALL },
   { "buffer enable ruler", "Toggle the editor ruler guide for the focused buffer",
     "", HOST_CTX_BOTH, host_cmd_buffer_enable_ruler, NULL,
     (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
@@ -19633,8 +19727,7 @@ static const HostCommand host_commands[] = {
   { "top toggle tree", "Toggle process tree hierarchy", "t",
     HOST_CTX_SERVICE, host_cmd_top_toggle_tree, NULL, HOST_SURF_PROCESSES },
   { "top of pane", "Move to first visible line of focused pane", "A-,",
-    HOST_CTX_BOTH, host_cmd_pane_edge, "top",
-    (HOST_SURF_EDITABLE | HOST_SURF_DIR | HOST_SURF_CORE) },
+    HOST_CTX_BOTH, host_cmd_pane_edge, "top", HOST_SURF_ALL },
   { "top level end", "Move to end of top-level block", "C-A-e",
     HOST_CTX_SERVICE, host_cmd_edit, "top level end", HOST_SURF_EDITABLE },
   { "top level start", "Move to start of top-level block", "C-A-a",

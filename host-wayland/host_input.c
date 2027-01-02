@@ -4753,6 +4753,15 @@ static int host_apply_key_seq_impl_raw(Host *h, const char *seq) {
   }
   if (h->svc && host_service_shortcut(h, key))
     return 1;
+  if (strcmp(key, "A-,") == 0 || strcmp(key, "A-.") == 0) {
+    if (host_search_prompt_active(h))
+      host_search_exit_keep(h);
+    (void)host_execute_named(h,
+                             strcmp(key, "A-,") == 0 ? "top of pane"
+                                                     : "bottom of pane",
+                             "key", "run");
+    return 1;
+  }
   if (host_utility_on_active_pane(h)) {
     if (host_key_seq_prefixed(h, key)) {
       host_key_empty(h, key, "key");
@@ -4918,20 +4927,6 @@ static int host_apply_key_seq_impl_raw(Host *h, const char *seq) {
       if (host_samples_page_key(h, key, "key"))
         return 1;
       return host_samples_key(h, key);
-    }
-  }
-  if ((h->svc || h->core) && !host_special_on_active_pane(h)) {
-    const char *edge = NULL;
-
-    if (strcmp(key, "A-,") == 0)
-      edge = "top of pane";
-    else if (strcmp(key, "A-.") == 0)
-      edge = "bottom of pane";
-    if (edge) {
-      if (host_search_prompt_active(h))
-        host_search_exit_keep(h);
-      (void)host_execute_named(h, edge, "key", "run");
-      return 1;
     }
   }
   if ((h->svc || h->core) && strcmp(key, "C-l") == 0) {

@@ -637,7 +637,9 @@ reference tooling only; new daily-path behaviour must not add a Node dependency
   scrolling views reach the top/bottom). Cursor-bearing list/div views (VC log,
   top) move the cursor/selection first on `Down`/`C-n`/`j` and
   `Up`/`C-p`/`k` (same as `n`/`p`), scrolling only when needed. `top of pane`/`bottom of pane`
-  (`A-,`/`A-.`) stay the separate visible-line commands for editable/Dir/core.
+  (`A-,`/`A-.`) are available on every display/view surface too: cursor/list
+  views select the first/last visible row/line without changing scroll; scroll-only
+  display views accept them as structured no-ops.
 
 
 ## Open questions

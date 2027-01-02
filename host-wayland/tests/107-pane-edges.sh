@@ -197,7 +197,7 @@ for (const [ name, key, desc ] of [
 ]) {
   const escKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   has(1, new RegExp(' host_command_list .* name="' + name + '" key="' + escKey +
-    '" contexts=service,core description="' + desc + '" modes=editable,dir,core$'),
+    '" contexts=service,core description="' + desc + '" modes=global$'),
     'command list ' + name)
 }
 has(4, /^info describe_key key="A-," command="top of pane" desc="Move to first visible line of focused pane" context="service" mode=editable found=1$/, 'describe A-,')
@@ -528,9 +528,8 @@ for (let n = 11; n <= 16; n++) {
   if (seq(n) !== codeSeq) fail('Code step ' + n + ' changed seq')
   if (step(n).logs.some(l => /^info window_(event|request) /.test(l)))
     fail('Code step ' + n + ' sent service request/event')
-  has(n, /^info host_command kind=execute command="(top|bottom) of pane" .*context=service ok=0 result=context_mismatch /, 'Code step ' + n + ' context mismatch')
-  if (step(n).logs.some(l => l.startsWith('info host_pane_edge ')))
-    fail('Code step ' + n + ' called host_pane_edge')
+  has(n, /^info host_command kind=execute command="(top|bottom) of pane" .*context=service ok=0 result=noop /, 'Code step ' + n + ' noop')
+  has(n, /^info host_pane_edge action=(top|bottom) key=A-(,|\.) source=(key|direct|script) context=service mode=code display=1 result=noop reason=no_cursor no_mutation=1$/, 'Code step ' + n + ' display edge noop')
 }
 console.log('  pane-edges ' + mode + ' C Dir visible-row edges / Code no-op PASS')
 NODE

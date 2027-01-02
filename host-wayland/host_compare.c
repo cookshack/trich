@@ -174,6 +174,41 @@ static void host_compare_page(Host *h, const ServiceViewEntry *e, int dir,
   h->redraw_needed = 1;
 }
 
+int host_compare_pane_edge(Host *h, const ServiceViewEntry *e, int bottom,
+                           const char *source) {
+  const ServiceView *v;
+  const ServicePane *p;
+  int total;
+  int rows;
+  int first;
+  int target;
+
+  if (!h || !e || !host_entry_is_compare(e))
+    return 0;
+  total = host_compare_ensure_view(h, e);
+  v = service_client_view(h->svc);
+  p = v ? service_active_pane(v) : NULL;
+  rows = p ? host_pane_content_rows(h, p) : 1;
+  if (rows < 1)
+    rows = 1;
+  first = p && p->first_line > 0 ? p->first_line : 0;
+  if (first >= total)
+    first = total - 1;
+  if (first < 0)
+    first = 0;
+  target = bottom ? first + rows - 1 : first;
+  if (target >= total)
+    target = total - 1;
+  if (target < 0)
+    target = 0;
+  h->compare.cursor_line = target;
+  host_compare_log_cursor(h, e,
+                          bottom ? "bottom-of-pane" : "top-of-pane",
+                          source && source[0] ? source : "key");
+  h->redraw_needed = 1;
+  return 1;
+}
+
 static void host_compare_move_cursor(Host *h, const ServiceViewEntry *e,
                                      int line, const char *action,
                                      const char *source) {

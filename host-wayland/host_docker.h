@@ -131,6 +131,7 @@ int host_docker_pointer_click(struct Host *h, double lx, double ly,
                               const char *source);
 int host_docker_page_key(struct Host *h, const char *seq, const char *source);
 int host_docker_key(struct Host *h, const char *seq);
+int host_docker_pane_edge(struct Host *h, int bottom, const char *source);
 int host_docker_scroll_by(struct Host *h, int delta, const char *source);
 void host_docker_status_text(struct Host *h, char *out, size_t cap,
                              int log_safe);
