@@ -5245,6 +5245,56 @@ static void test_ui_tuning_options(void) {
         "ui tuning resets to defaults");
 }
 
+static void test_session_state_glyph(void) {
+  ServiceView v;
+  ServiceSession s;
+  ServiceAttention att;
+
+  memset(&v, 0, sizeof(v));
+  memset(&s, 0, sizeof(s));
+  s.id = "ses_1";
+  s.status = "idle";
+  CHECK_STR(host_code_sessions_display_state(&v, &s), "idle",
+            "idle session state");
+  CHECK_STR(host_code_sessions_state_glyph("idle"), "",
+            "idle has no state glyph");
+  s.status = "busy";
+  CHECK_STR(host_code_sessions_display_state(&v, &s), "running",
+            "busy session state maps to running");
+  CHECK_STR(host_code_sessions_state_glyph("running"), "\xE2\x97\x8C",
+            "running glyph");
+  s.status = "done";
+  CHECK_STR(host_code_sessions_display_state(&v, &s), "done",
+            "done session state");
+  CHECK_STR(host_code_sessions_state_glyph("done"), "\xE2\x9C\x94",
+            "done glyph");
+  s.status = "stopped";
+  CHECK_STR(host_code_sessions_state_glyph(
+                host_code_sessions_display_state(&v, &s)),
+            "\xE2\x96\xAA", "stopped glyph");
+  s.status = "error";
+  CHECK_STR(host_code_sessions_state_glyph(
+                host_code_sessions_display_state(&v, &s)),
+            "!", "error glyph");
+  s.status = "idle";
+  memset(&att, 0, sizeof(att));
+  att.kind = "tool-error";
+  att.session = "ses_1";
+  v.attention = &att;
+  v.n_attention = 1;
+  CHECK_STR(host_code_sessions_state_glyph(
+                host_code_sessions_display_state(&v, &s)),
+            "x", "tool-error glyph");
+  att.kind = "question";
+  CHECK_STR(host_code_sessions_state_glyph(
+                host_code_sessions_display_state(&v, &s)),
+            "?", "question glyph");
+  att.kind = "permission";
+  CHECK_STR(host_code_sessions_state_glyph(
+                host_code_sessions_display_state(&v, &s)),
+            "\xE2\x9A\x91", "permission glyph");
+}
+
 static void test_assist_dir_match(void) {
   static Host h;
 
@@ -5328,6 +5378,7 @@ int main(void) {
   test_test_buf_helpers();
   test_color_glyph_blit();
   test_ui_tuning_options();
+  test_session_state_glyph();
   test_assist_dir_match();
   printf("unit: host in-process checks=%d failures=%d\n", checks, failures);
   return failures == 0 ? 0 : 1;

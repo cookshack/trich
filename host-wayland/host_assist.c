@@ -1839,6 +1839,42 @@ static int assist_session_is_main_code(const ServiceView *v,
   return 1;
 }
 
+static void assist_code_session_row_text(char *out, size_t cap,
+                                         const char *glyph,
+                                         const char *title) {
+  int gw = glyph && glyph[0]
+               ? display_width_segment(glyph, strlen(glyph), NULL) : 0;
+
+  if (gw <= 0)
+    snprintf(out, cap, "   %s", title);
+  else if (gw == 1)
+    snprintf(out, cap, "%s  %s", glyph, title);
+  else
+    snprintf(out, cap, "%s %s", glyph, title);
+}
+
+static const char *assist_entry_display_state(const ServiceViewEntry *e) {
+  const char *st = e && e->status ? e->status : "";
+
+  if (!e)
+    return "idle";
+  if (e->pending_permission && e->pending_permission[0])
+    return "permission";
+  if (e->pending_question && e->pending_question[0])
+    return "question";
+  if ((e->error && e->error[0]) || strcmp(st, "error") == 0 ||
+      strcmp(st, "failed") == 0)
+    return "error";
+  if (e->prompt_active || strcmp(st, "busy") == 0 ||
+      strcmp(st, "running") == 0)
+    return "running";
+  if (strcmp(st, "done") == 0 || strcmp(st, "completed") == 0)
+    return "done";
+  if (strcmp(st, "stopped") == 0)
+    return "stopped";
+  return "idle";
+}
+
 static void assist_add_code_sessions(Host *h, HostAssist *a,
                                      const ServiceView *v, const char *dir) {
   AssistSec sec;
@@ -1855,7 +1891,7 @@ static void assist_add_code_sessions(Host *h, HostAssist *a,
       const ServiceSession *ss = &v->sessions[i];
       const ServiceViewEntry *se;
       const char *title;
-      const char *status;
+      const char *glyph;
       char row[256];
       int current;
 
@@ -1868,16 +1904,13 @@ static void assist_add_code_sessions(Host *h, HostAssist *a,
       title = ss->title && ss->title[0] ? ss->title
               : (se && se->prompt_last && se->prompt_last[0]
                      ? se->prompt_last : "New session");
-      status = ss->status && ss->status[0] ? ss->status
-               : (se && se->status ? se->status : "");
+      glyph = host_code_sessions_state_glyph(
+          host_code_sessions_display_state(v, ss));
       current = i == active;
       if (ae && ae->session_id && ss->id &&
           strcmp(ae->session_id, ss->id) == 0)
         current = 1;
-      if (status && status[0])
-        snprintf(row, sizeof(row), "%s [%s]", title, status);
-      else
-        snprintf(row, sizeof(row), "%s", title);
+      assist_code_session_row_text(row, sizeof(row), glyph, title);
       assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, row, current,
                      HOST_ASSIST_ACTION_SESSION, 0,
                      ss->id, ss->view);
@@ -1889,7 +1922,7 @@ static void assist_add_code_sessions(Host *h, HostAssist *a,
          i++) {
       const ServiceViewEntry *se = &v->entries[i];
       const char *title;
-      const char *status;
+      const char *glyph;
       char row[256];
       const char *tid;
       int current;
@@ -1910,12 +1943,9 @@ static void assist_add_code_sessions(Host *h, HostAssist *a,
       title = se->ext_title && se->ext_title[0] ? se->ext_title
               : (se->prompt_last && se->prompt_last[0]
                      ? se->prompt_last : "New session");
-      status = se->status ? se->status : "";
+      glyph = host_code_sessions_state_glyph(assist_entry_display_state(se));
       current = ae && ae->id && se->id && strcmp(ae->id, se->id) == 0;
-      if (status[0])
-        snprintf(row, sizeof(row), "%s [%s]", title, status);
-      else
-        snprintf(row, sizeof(row), "%s", title);
+      assist_code_session_row_text(row, sizeof(row), glyph, title);
       assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, row, current,
                      HOST_ASSIST_ACTION_SESSION, 0, tid, se->id);
       nrows++;

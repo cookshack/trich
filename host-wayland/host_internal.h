@@ -5297,6 +5297,9 @@ void host_samples_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
 int host_buffers_open(Host *h, const char *source);
 int host_buffers_open_switch(Host *h, const char *source);
 int host_buffers_open_compare(Host *h, const char *source);
+const char *host_code_sessions_display_state(const ServiceView *v,
+                                             const ServiceSession *s);
+const char *host_code_sessions_state_glyph(const char *state);
 int host_code_sessions_active(const Host *h);
 int host_code_sessions_open(Host *h, const char *source);
 int host_code_sessions_refresh(Host *h, const char *source);

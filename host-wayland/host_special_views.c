@@ -14547,8 +14547,8 @@ static int host_code_sessions_has_attention(const ServiceView *v,
  * running turn (the run is blocked on the answer); errors outrank running,
  * and a successful turn's tick persists after the session is read/opened.
  */
-static const char *host_code_sessions_display_state(const ServiceView *v,
-                                                    const ServiceSession *s) {
+const char *host_code_sessions_display_state(const ServiceView *v,
+                                             const ServiceSession *s) {
   const char *status;
   const char *last;
 
@@ -15452,7 +15452,7 @@ static int host_code_sessions_ci_find(const char *haystack,
   return -1;
 }
 
-static const char *host_code_sessions_state_glyph(const char *state) {
+const char *host_code_sessions_state_glyph(const char *state) {
   if (!state)
     return "";
   if (strcmp(state, "permission") == 0)
