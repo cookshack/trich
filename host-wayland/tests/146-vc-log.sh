@@ -336,6 +336,33 @@ command run vc log
 vc wait 5000
 vc status
 key Home
+key C-n
+key C-p
+key Down
+key Up
+key j
+key k
+key Home
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
 key End
 key A-<
 key A->
@@ -346,6 +373,33 @@ command run vc log one-line
 vc wait 5000
 vc status
 key Home
+key C-n
+key C-p
+key Down
+key Up
+key j
+key k
+key Home
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
+key C-n
 key End
 key A-<
 key A->
@@ -471,6 +525,13 @@ has(/^info vc_scroll action=top delta=0 line_index=0 max_line=37 line_count=55 r
 has(/^info vc_scroll action=bottom delta=0 line_index=37 max_line=37 line_count=55 rows=18 log_index=54 /, 'one-line End/A-> bottom')
 has(/^info vc_hunk action=select index=0 count=55 .* log_index=0 row=\d+ source=direct$/, 'command buffer start selects first commit')
 has(/^info vc_hunk action=select index=54 count=55 .* log_index=54 row=\d+ source=direct$/, 'command buffer end selects last commit')
+// C-n/C-p/Down/Up/j/k move the selected commit first (same as n/p) and
+// scroll only when the selected row leaves the visible viewport.
+has(/^info vc_hunk action=next index=1 count=55 line=0 open_line=0 log_index=1 row=\d+ source=key$/, 'C-n/Down moves next commit without scrolling')
+has(/^info vc_hunk action=prev index=0 count=55 line=0 open_line=0 log_index=0 row=0 source=key$/, 'C-p/Up moves previous commit without scrolling')
+has(/^info vc_hunk action=next index=20 count=55 line=[1-9]\d* open_line=0 log_index=20 row=\d+ source=key$/, 'C-n scrolls when selected commit leaves viewport')
+has(/^info vc_hunk action=next index=20 count=55 line=3 open_line=0 log_index=20 row=20 source=key$/, 'one-line C-n scrolls to selected commit')
+none(/^info vc_scroll action=line-(down|up) .*seq=(C-n|C-p|Down|Up|j|k) /, 'log C-n/C-p must not viewport-scroll only')
 has(/^info host_command kind=execute command="buffer start" source=direct .* ok=1 /, 'command run buffer start accepted on VC log')
 has(/^info host_command kind=execute command="buffer end" source=direct .* ok=1 /, 'command run buffer end accepted on VC log')
 has(/^info describe_key key="Home" command="buffer start" .*found=1$/, 'describe-key Home -> buffer start on VC log')

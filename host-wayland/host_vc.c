@@ -4684,8 +4684,11 @@ int host_vc_key(Host *h, const char *seq) {
   }
   if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
       strcmp(seq, "j") == 0) {
-    if (h->vc.have_result && h->vc.result.ok &&
-        host_vc_is_patch_result(&h->vc.result) && h->vc.result.n_lines > 0)
+    if (host_vc_is_log_result(h))
+      (void)host_vc_hunk_move(h, 1, "key");
+    else if (h->vc.have_result && h->vc.result.ok &&
+             host_vc_is_patch_result(&h->vc.result) &&
+             h->vc.result.n_lines > 0)
       (void)host_vc_cursor_move(h, 1, "key");
     else
       host_vc_scroll_to(h, h->vc.scroll_top + 1, "line-down", 1, "key");
@@ -4693,8 +4696,11 @@ int host_vc_key(Host *h, const char *seq) {
   }
   if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
       strcmp(seq, "k") == 0) {
-    if (h->vc.have_result && h->vc.result.ok &&
-        host_vc_is_patch_result(&h->vc.result) && h->vc.result.n_lines > 0)
+    if (host_vc_is_log_result(h))
+      (void)host_vc_hunk_move(h, -1, "key");
+    else if (h->vc.have_result && h->vc.result.ok &&
+             host_vc_is_patch_result(&h->vc.result) &&
+             h->vc.result.n_lines > 0)
       (void)host_vc_cursor_move(h, -1, "key");
     else
       host_vc_scroll_to(h, h->vc.scroll_top - 1, "line-up", -1, "key");

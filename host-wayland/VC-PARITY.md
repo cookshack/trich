@@ -44,7 +44,7 @@ Evidence: `tests/234-vc-bred.sh` (local), `tests/235-vc-github.sh`
 | `C-x v v` `vc status` | raw `git status` in shell output view (Bred parity); structured read-only `status` remains for `vc open status`/Assist/protocol |
 | `C-x v w` `vc stash` | `git stash --include-untracked` |
 | Equal keys `a`/`e`/`Enter`/`o`/`n`/`p`/`<`/`>` | apply hunk (+ reverse prompt), open source current/other pane, hunk/commit navigation |
-| Log keys `n`/`p`/`Tab`/`Shift-Tab`/`C-Tab`/`Enter`/`=`/`e`/`o`/`click`; `Home`/`A-<` (`buffer start`) and `End`/`A->` (`buffer end`) select the first/last commit and scroll to the buffer edge (also commands via A-x/command run/profile) | commit selection/navigation/patch open, full/one-line conversion, refresh |
+| Log keys `n`/`p`/`Tab`/`Shift-Tab`/`C-Tab`/`Enter`/`=`/`e`/`o`/`click`; `Home`/`A-<` (`buffer start`) and `End`/`A->` (`buffer end`) select the first/last commit and scroll to the buffer edge (also commands via A-x/command run/profile); `Down`/`C-n`/`j` and `Up`/`C-p`/`k` move commit selection first and scroll only when needed (same as `n`/`p`) | commit selection/navigation/patch open, full/one-line conversion, refresh |
 | Branch mode keys `+`/`*`/`g`/`m`/`u`/`s`/`Enter` | done |
 | Stash mode keys `a`/`d`/`e`/`g`/`Enter`/`=` | done |
 | Annotate keys `n`/`p`/`e`/`Enter`/`=`/click | done (plus `o` other pane) |

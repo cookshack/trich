@@ -2094,19 +2094,12 @@ int host_processes_key(Host *h, const ServiceViewEntry *e, const char *tok,
     }
   }
   if (strcmp(tok, "Down") == 0 || strcmp(tok, "C-n") == 0 ||
-      strcmp(tok, "j") == 0) {
-    (void)host_processes_main_scroll(h, e, 1, 1, "line-down", tok, src);
-    return 1;
-  }
-  if (strcmp(tok, "Up") == 0 || strcmp(tok, "C-p") == 0) {
-    (void)host_processes_main_scroll(h, e, -1, 1, "line-up", tok, src);
-    return 1;
-  }
-  if (strcmp(tok, "n") == 0) {
+      strcmp(tok, "j") == 0 || strcmp(tok, "n") == 0) {
     (void)host_processes_move(h, 1, src);
     return 1;
   }
-  if (strcmp(tok, "p") == 0) {
+  if (strcmp(tok, "Up") == 0 || strcmp(tok, "C-p") == 0 ||
+      strcmp(tok, "p") == 0) {
     (void)host_processes_move(h, -1, src);
     return 1;
   }

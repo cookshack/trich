@@ -1096,23 +1096,28 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   via existing safe bury semantics (`host_service_bury_action` / service MRU
   ring; never close/destroy/quit/discard state; single-buffer/no-context is a
   deterministic no-op with structured `host_bury`/`*_close` logs), and the
-  usual scroll keys are line scroll `Up`/`Down`/`C-p`/`C-n`/`j`/`k` (plus
-  `n`/`p` where not reserved for surface semantics), page scroll
-  `Space`/`" "` down and `Backspace` up alongside `Page_Down`/`PageDown`/
-  `C-v` and `Page_Up`/`PageUp`/`A-v`, and buffer edge keys `Home`/`A-<` ->
-  `buffer start` plus `End`/`A->` -> `buffer end` (the same commands work on
-  every display/view buffer through `A-x`, `command run`, profile bindings and
-  `describe-key`; VC log selects the first/last commit, list views select the
-  first/last row, and scrolling views reach the top/bottom; `A-,`/`A-.`
-  `top of pane`/`bottom of pane` remain the separate editable/Dir/core
-  visible-line commands). Surface-specific exceptions preserve their meaning:
-  Man keeps
-  `n`/`p` for next/previous section and VC uses `n`/`p` for hunk movement;
-  Dir retains its intentional half-page viewport-only `Space`/`Backspace`
-  (`host_dir_page ... mode=half`, no Dir cursor move) while `C-v`/`A-v`/Page
-  keys keep the Dir point/page behavior; list views (Options, Buffers, Docker
-  Containers) move selection by line/page; top main table maps `Space` and `g`
-  to `top refresh` (`processes action:"refresh"`, read-only preserving
+  usual scroll keys are line/nav keys `Up`/`Down`/`C-p`/`C-n`/`j`/`k` (plus
+  `n`/`p` where not reserved for surface semantics): cursor/list views move
+  the selection/cursor first on those keys and scroll only when needed,
+  `Space`/`" "` pages down and `Backspace` pages up alongside
+  `Page_Down`/`PageDown`/`C-v` and `Page_Up`/`PageUp`/`A-v`, and buffer edge
+  keys `Home`/`A-<` -> `buffer start` plus `End`/`A->` -> `buffer end` (the
+  same commands work on every display/view buffer through `A-x`,
+  `command run`, profile bindings and `describe-key`; VC log selects the
+  first/last commit, list views select the first/last row, and scrolling views
+  reach the top/bottom; `A-,`/`A-.` `top of pane`/`bottom of pane` remain the
+  separate editable/Dir/core visible-line commands). Surface-specific
+  exceptions preserve their meaning: Man keeps `n`/`p` for next/previous
+  section and VC uses `n`/`p` for hunk movement; VC log `Down`/`C-n`/`j` and
+  `Up`/`C-p`/`k` move the selected commit first and scroll only when needed
+  (same as `n`/`p`); Dir retains its intentional half-page viewport-only
+  `Space`/`Backspace` (`host_dir_page ... mode=half`, no Dir cursor move)
+  while `C-v`/`A-v`/Page keys keep the Dir point/page behavior; list views
+  (Options, Buffers, Docker Containers) move selection by line/page; top main
+  table `Down`/`C-n`/`j`/`n` select the next row and `Up`/`C-p`/`p` the
+  previous row (cursor/selection move with pane reveal, no viewport-only line
+  scroll), `Space` and `g` map to `top refresh` (`processes
+  action:"refresh"`, read-only preserving
   cursor/filter/sort/selection/scroll/tree/attribution) while
   `Page_Down`/`PageDown`/`C-v` page down and `Backspace`/`Page_Up`/`PageUp`/
   `A-v` page up; top detail/log overlays keep local `Space` scroll and `q`
@@ -5500,7 +5505,9 @@ scroll (Down/Up/j/k/PageUp/PageDown/Space/Backspace), buffer edge keys
 `Home`/`A-<` (`buffer start`) and `End`/`A->` (`buffer end`) — in the log
 views they select the first/last commit and scroll to the buffer edge (also
 available as commands through A-x/command run/profile/describe-key), hunk/commit
-navigation (`n`/p/Tab/Shift-Tab/C-Tab, `vc next/prev/hunk <n>`), log
+navigation (`n`/`p`/Tab/Shift-Tab/C-Tab, `vc next/prev/hunk <n>`; in log views
+log `Down`/`C-n`/`j` and `Up`/`C-p`/`k` also move the selected commit first
+and scroll only when needed), log
 `Enter`/`e`/`=`/`o` or clicking the hash row to open the selected commit
 patch read-only (same `show` patch view/hunk navigation/open-source/back
 behavior), `<`/`>` commit stepping from the originating log list, `L`
@@ -8311,8 +8318,10 @@ live `/proc` collection and revalidates against local `/proc/<pid>/stat`
 before signalling; success/failure logs redact target, no `seq` bump;
 fixture/custom proc roots safely refuse with
 `unsupported`/`policy:"live_proc_required"`);
-focused `n`/`p` select the next/previous row (`top next`/`top
-previous`; cursor/selection move with pane reveal, no viewport-only line scroll); `toggle thinking` is restricted to Code so the
+focused `Down`/`C-n`/`j`/`n` select the next row and `Up`/`C-p`/`p` the
+previous row (`top next`/`top previous`; cursor/selection move first with pane
+reveal and scroll only when needed, no viewport-only line scroll; `k` remains
+`top signal`); `toggle thinking` is restricted to Code so the
 shared `t` key resolves correctly by surface in describe-key/command dispatch;
 header-row count/click/scroll/viewport and the vertical scrollbar
 track/thumb/arrows/hover/drag/redraw/partial hash align to the scrollable

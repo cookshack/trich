@@ -196,6 +196,10 @@ key End
 key Home
 key Down
 key Up
+key C-n
+key C-p
+key j
+key p
 key g
 key Space
 key PageDown
@@ -790,14 +794,16 @@ check(procScrolls.some(l => /^info host_processes_scroll action=bottom source=ke
   'top End bottom missing')
 check(procScrolls.some(l => /^info host_processes_scroll action=top source=key seq=Home kind=processes .*moved=1 /.test(l)),
   'top Home top missing')
-check(procScrolls.some(l => /^info host_processes_scroll action=line-down source=key seq=Down kind=processes .*moved=1 /.test(l)),
-  'top Down line scroll missing')
-check(procScrolls.some(l => /^info host_processes_scroll action=line-up source=key seq=Up kind=processes .*moved=1 /.test(l)),
-  'top Up line scroll missing')
 check(procScrolls.some(l => /^info host_processes_scroll action=down source=key seq=PageDown kind=processes .*moved=1 /.test(l)),
   'top PageDown move down missing')
 check(procScrolls.some(l => /^info host_processes_scroll action=up source=key seq=Backspace kind=processes .*moved=1 /.test(l)),
   'top Backspace move up missing')
+// Down/Up/C-n/C-p/j move the selected process row first (same as n/p) and
+// scroll only when needed; top must not viewport-line-scroll on those keys.
+const procMoves = mainLines.filter(l => /^info host_processes action=move source=key ok=1 response_ok=1 /.test(l))
+check(procMoves.length >= 5, 'top cursor-move key count ' + procMoves.length)
+check(!procScrolls.some(l => /^info host_processes_scroll action=line-(down|up) source=key seq=(Down|Up|C-n|C-p|j) /.test(l)),
+  'top Down/Up/C-n/C-p/j viewport-line-scrolled instead of moving cursor')
 check(!mainLines.some(l => /^info host_processes_scroll .* seq=Space /.test(l)),
   'top Space must refresh, not page scroll')
 check(mainLines.some(l => /^info host_processes action=refresh source=key ok=1 response_ok=1 /.test(l)),
