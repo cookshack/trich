@@ -10134,8 +10134,8 @@ typedef struct {
   int page_rows;
 } HostManPaneGeom;
 
-/* Mirror host_man_draw_pane's pane/full-window rectangle, header/body/footer
- * row grid and text origin in physical pixels. */
+/* Mirror host_man_draw_pane's pane/full-window rectangle, header/body row
+ * grid and text origin in physical pixels. */
 static int host_man_pane_geom(Host *h, double lx, double ly,
                               HostManPaneGeom *g) {
   const ServiceView *v;
@@ -10227,68 +10227,10 @@ static int host_man_pane_geom(Host *h, double lx, double ly,
   g->row_h = h->line_h;
   g->text_x0 = x0 + 6 * s;
   g->total_rows = content_rows;
-  g->page_rows = content_rows >= 4
-                     ? content_rows - 3
-                     : (content_rows > 1 ? content_rows - 1 : 1);
+  g->page_rows = content_rows > 1 ? content_rows - 1 : 1;
   if (g->page_rows < 1)
     g->page_rows = 1;
   return 1;
-}
-
-
-static int host_man_footer_link_at(Host *h, const HostManPaneGeom *g,
-                                   int *link_index) {
-  const ServiceManResult *r = &h->man.result;
-  char links[2048];
-  size_t used;
-  int click_col;
-  int i;
-
-  if (!r->ok || r->n_links <= 0 || g->bx < g->text_x0)
-    return 0;
-  click_col = (int)floor(((double)g->bx - (double)g->text_x0) /
-                         h->cell_w);
-  if (click_col < 0)
-    return 0;
-  used = (size_t)snprintf(links, sizeof(links), "Links:");
-  for (i = 0; i < r->n_links && used + 24 < sizeof(links); i++) {
-    const ServiceManLink *l = &r->links[i];
-    char token[1200];
-    size_t sep_len;
-    size_t start;
-    size_t add;
-    size_t remaining;
-    int n;
-    int c0;
-    int c1;
-
-    n = snprintf(token, sizeof(token), "%s%s%s(%s)%s", i ? " | " : " ",
-                 i == h->man.link_index ? ">" : "",
-                 l->text ? l->text : "", l->href ? l->href : "",
-                 i == h->man.link_index ? "<" : "");
-    if (n < 0)
-      break;
-    sep_len = i ? 3 : 1;
-    remaining = sizeof(links) - used;
-    add = (size_t)n;
-    if (add >= remaining)
-      add = remaining - 1;
-    start = used + sep_len;
-    memcpy(links + used, token, add);
-    used += add;
-    links[used] = '\0';
-    if (start < used) {
-      c0 = display_width_segment(links, start, NULL);
-      c1 = display_width_segment(links, used, NULL);
-      if (click_col >= c0 && click_col < c1) {
-        *link_index = i;
-        return 1;
-      }
-    }
-    if ((size_t)n >= remaining)
-      break;
-  }
-  return 0;
 }
 
 
@@ -10361,23 +10303,6 @@ static int host_man_hit_test(Host *h, double lx, double ly,
     if (region)
       *region = "header";
     return 1;
-  }
-  if (g.total_rows >= 4) {
-    if (row == g.total_rows - 2) {
-      if (region)
-        *region = "sections";
-      return 1;
-    }
-    if (row == g.total_rows - 1) {
-      if (host_man_footer_link_at(h, &g, link_index)) {
-        if (region)
-          *region = "footer_link";
-      }
-      else if (region) {
-        *region = "footer";
-      }
-      return 1;
-    }
   }
   if (row >= 1 && row <= g.page_rows) {
     int li = h->man.scroll_top + row - 1;

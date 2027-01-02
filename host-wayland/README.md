@@ -5638,8 +5638,9 @@ membership is derived from service panes showing that record, and focused
 pane scroll is mirrored from the service pane (`view-scroll`). Visible headers
 use concise human text
 (`Man: title(section)  lines X-Y of N`, state notes such as `(truncated)`,
-`loading...`, `page not found`), with `Sections:`/`Links:` lists and `<`
-markers instead of raw counters; log status remains safe (`Man: page`). `HostSpecialView` tracks a bounded list
+`loading...`, `page not found`); there is no duplicate bottom sections/links
+footer row (sections live in the Assist sidebar and detected man/URL links in
+the page are clickable inline); log status remains safe (`Man: page`). `HostSpecialView` tracks a bounded list
 of service panes showing the same builtin view ID, so it behaves like the same
 Buf in multiple Electron panes: `C-o`/`C-x 2`/`C-x 3` pane split on a pane
 showing Man duplicates the view ID into the new pane with independent pane
@@ -5650,9 +5651,9 @@ content/scroll; switching away keeps the record in the ring, while in-flight
 reads are cancelled only when closing the view. It is drawn inside every member pane's own
 content rectangle (inside the pane rect, below the pane top modeline/Dir
 header chrome and no tab bar, clipped to that pane) — not as a
-whole-window overlay — showing a title/section/line header, scrollable styled
-page lines preserving indentation/plain text layout, a section list, and a link
-list, while keeping pane chrome/focus border; pane scroll uses
+whole-window overlay — showing a title/section/line header and scrollable
+styled page lines preserving indentation/plain text layout, while keeping pane
+chrome/focus border; pane scroll uses
 service `view-scroll`, the record stays in the ring unless closed, and man
 reads never mutate text buffers or enter restore content state. The service `man` response
 adds bounded sparse `spans[]` (byte-offset runs over unchanged plain `lines`);
@@ -5668,8 +5669,8 @@ Overstrike (`\fB`/`\fI`/`\f(BI`) and SGR bold/italic/underline/color/reset
 sequences are parsed in the service without changing plain lines, caps,
 sections, links, or async request/cancel/log contracts; span caps (32/line,
 4096/page) set `spans_truncated`/`truncated` and never log page text. Per-span
-drawing advances by `display_width_segment` over the plain line so inline/footer
-link pointer hit-testing, cursor, scrollbar, pane/footer geometry and UTF-8
+drawing advances by `display_width_segment` over the plain line so inline
+link pointer hit-testing, cursor, scrollbar, pane geometry and UTF-8
 display-width behavior stay identical; old services without `spans` render
 plain body text in the normal foreground. Pointer hit-testing, cursor and
 scrollbars use the pane under the pointer; keys, scroll and status apply only
@@ -7724,19 +7725,19 @@ index=... count=... reason=header|blank|outside|empty|no_match|pending|recent|ro
 logs).
 
 Man page pointer links mirror `host_man_draw_pane` geometry (pane/full-window
-rect, header/body/section/Links footer rows, scroll offset, clip and
-display-cell columns): clicking a `Links[...]` footer token or an inline
-`ServiceManLink.line`/`text` span selects that link index and calls
-`host_man_open_link(..., "pointer")`, so `man:` pages open with the same
-page/section validation as keyboard/script and URL/unsupported links refuse
-with `unsupported_link source=pointer` and no request. Header/section/footer
-non-link/body non-link clicks log a bounded `man_pointer action=noop
-source=pointer region=...` and consume safely; hand cursor appears over
-clickable Man links and default elsewhere, with tab/scrollbar/pane behavior
-unchanged. Headless Weston coverage: `tests/115-overlay-clicks.sh` (search,
-open-recent, open-file/open-dir incl. descent/outside/symlink-attempt, session
-picker, attention buffer, Man inline+footer safe open and unsafe URL refusal,
-cursor probes, PPM selection/open changes and token/page-text non-leak).
+rect, header/body rows, scroll offset, clip and display-cell columns):
+clicking an inline `ServiceManLink.line`/`text` span selects that link index
+and calls `host_man_open_link(..., "pointer")`, so `man:` pages open with the
+same page/section validation as keyboard/script and URL/unsupported links
+refuse with `unsupported_link source=pointer` and no request. Header/body
+non-link clicks (including the former bottom footer rows, now ordinary body
+rows) log a bounded `man_pointer action=noop source=pointer region=...` and
+consume safely; hand cursor appears over clickable Man links and default
+elsewhere, with tab/scrollbar/pane behavior unchanged. Headless Weston coverage:
+`tests/115-overlay-clicks.sh` (search, open-recent, open-file/open-dir incl.
+descent/outside/symlink-attempt, session picker, attention buffer, Man inline
+safe open and unsafe URL refusal, cursor probes, PPM selection/open changes and
+token/page-text non-leak).
 
 ## Assist sidebar shell and contextual summary (todo 026)
 

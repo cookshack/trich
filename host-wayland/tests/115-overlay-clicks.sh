@@ -8,10 +8,9 @@ set -eu
 #   picker click switches; attention buffer click focuses; open-recent click
 #   opens selected recent; open-file/open-dir suggestion click accepts through
 #   validated completion/path-submit (dir descent, confinement/empty safe);
-#   header/blank/outside clicks consume with no underlying requests; Man footer
-#   and inline links open safely and unsafe URL links refuse, non-link/header/
-#   footer clicks no-op; hand/default cursor probes; PPM changes and token
-#   non-leak.
+#   header/blank/outside clicks consume with no underlying requests; Man inline
+#   links open safely and unsafe URL links refuse, non-link/header/bottom rows
+#   no-op; hand/default cursor probes; PPM changes and token non-leak.
 C115_DIR="$TMP/overlay"
 C115_RUNTIME1="$C115_DIR/runtime1"
 C115_RUNTIME2="$C115_DIR/runtime2"
@@ -287,14 +286,15 @@ write('files.txt', [
   'key Escape',
 ])
 
-// Man viewer: body inline/footer links open printf, unsafe URL refuses.
+// Man viewer: body inline links open printf, unsafe URL refuses; removed
+// bottom sections/links footer rows are ordinary body non-link no-ops.
 const inlineX = manX(10)
 const inlineY = manY(7)
 const bodyNonX = manX(2)
 const bodyNonY = manY(3)
-const footerX = manX(11)
-const footerY = manY(totalRows - 1)
-const sectionsY = manY(totalRows - 2)
+const bottomX = manX(11)
+const bottomY = manY(totalRows - 1)
+const nearBottomY = manY(totalRows - 2)
 write('man.txt', [
   'man open body 1',
   'man wait 5000',
@@ -302,17 +302,17 @@ write('man.txt', [
   'cursor-probe ' + at(inlineX, inlineY),
   'cursor-probe ' + at(manX(2), manY(0)),
   'cursor-probe ' + at(bodyNonX, bodyNonY),
-  'cursor-probe ' + at(footerX, footerY),
+  'cursor-probe ' + at(bottomX, bottomY),
   'click-at ' + at(manX(2), manY(0)),
-  'click-at ' + at(manX(2), sectionsY),
+  'click-at ' + at(manX(2), nearBottomY),
   'click-at ' + at(bodyNonX, bodyNonY),
-  'click-at ' + at(manX(2), footerY),
+  'click-at ' + at(manX(2), bottomY),
   'click-at ' + at(inlineX, inlineY),
   'man wait 5000',
   'man status',
   'man open body 1',
   'man wait 5000',
-  'click-at ' + at(footerX, footerY),
+  'click-at ' + at(bottomX, bottomY),
   'man wait 5000',
   'man open weblink 1',
   'man wait 5000',
@@ -522,22 +522,21 @@ one(3, 'man', /^info man_status active=1 .*have_result=1 ok=1 status=ok lines=7 
 one(4, 'cursors', /^info host_cursor kind=pointer .* source=probe /, 'step4 inline link hand')
 one(5, 'cursors', /^info host_cursor kind=default .* source=probe /, 'step5 header default')
 one(6, 'cursors', /^info host_cursor kind=default .* source=probe /, 'step6 body default')
-one(7, 'cursors', /^info host_cursor kind=pointer .* source=probe /, 'step7 footer link hand')
+one(7, 'cursors', /^info host_cursor kind=default .* source=probe /, 'step7 bottom body default')
 one(8, 'pointers', /^info man_pointer action=noop source=pointer region=header reason=non_link link_index=-1 link_count=1$/, 'step8 header noop')
 none(8, 'reqs', /op=(man|open-file|dir|set-point)\b/, 'step8 header no request')
-one(9, 'pointers', /^info man_pointer action=noop source=pointer region=sections reason=non_link link_index=-1 link_count=1$/, 'step9 sections noop')
-none(9, 'reqs', /op=(man|open-file|dir|set-point)\b/, 'step9 sections no request')
+one(9, 'pointers', /^info man_pointer action=noop source=pointer region=body reason=non_link link_index=-1 link_count=1$/, 'step9 near-bottom body noop')
+none(9, 'reqs', /op=(man|open-file|dir|set-point)\b/, 'step9 near-bottom body no request')
 one(10, 'pointers', /^info man_pointer action=noop source=pointer region=body reason=non_link link_index=-1 link_count=1$/, 'step10 body noop')
 none(10, 'reqs', /op=(man|open-file|dir|set-point)\b/, 'step10 body no request')
-one(11, 'pointers', /^info man_pointer action=noop source=pointer region=footer reason=non_link link_index=-1 link_count=1$/, 'step11 footer prefix noop')
-none(11, 'reqs', /op=(man|open-file|dir|set-point)\b/, 'step11 outside no request')
+one(11, 'pointers', /^info man_pointer action=noop source=pointer region=body reason=non_link link_index=-1 link_count=1$/, 'step11 bottom body noop')
+none(11, 'reqs', /op=(man|open-file|dir|set-point)\b/, 'step11 bottom body no request')
 one(12, 'pointers', /^info man_pointer action=select source=pointer region=inline_link link_index=0 link_count=1$/, 'step12 inline select')
 one(12, 'man', /^info man_open_link ok=1 link_index=0 link_count=1 has_section=1 line=6 source=pointer$/, 'step12 inline open')
 one(12, 'man', /^info man_request id=m\d+ op=man ok=1 has_section=1 timeout_ms=5000 source=pointer$/, 'step12 inline request')
 one(14, 'man', /^info man_status active=1 .*have_result=1 ok=1 status=ok .*links=1 link_index=0 /, 'step14 printf status')
-one(17, 'pointers', /^info man_pointer action=select source=pointer region=footer_link link_index=0 link_count=1$/, 'step17 footer select')
-one(17, 'man', /^info man_open_link ok=1 link_index=0 link_count=1 has_section=1 line=6 source=pointer$/, 'step17 footer open')
-one(17, 'man', /^info man_request id=m\d+ op=man ok=1 has_section=1 timeout_ms=5000 source=pointer$/, 'step17 footer request')
+one(17, 'pointers', /^info man_pointer action=noop source=pointer region=body reason=non_link link_index=-1 link_count=1$/, 'step17 bottom body noop')
+none(17, 'reqs', /op=man\b/, 'step17 bottom body no man request')
 one(21, 'man', /^info man_status active=1 .*have_result=1 ok=1 status=ok .*links=1 link_index=0 /, 'step21 weblink status')
 one(22, 'pointers', /^info man_pointer action=select source=pointer region=inline_link link_index=0 link_count=1$/, 'step22 unsafe link select')
 one(22, 'man', /^info man_open_link ok=0 reason=unsupported_link link_index=0 link_count=1 source=pointer$/, 'step22 unsafe link refused')

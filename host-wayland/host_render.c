@@ -19437,8 +19437,7 @@ static void host_man_draw_pane(Host *h, ShmBuffer *b,
     content_bottom = y1;
   if (x1 <= x0 || content_bottom <= content_y0 || total_rows < 1)
     return;
-  page_rows = total_rows >= 4 ? total_rows - 3
-                              : (total_rows > 1 ? total_rows - 1 : 1);
+  page_rows = total_rows > 1 ? total_rows - 1 : 1;
   if (page_rows < 1)
     page_rows = 1;
   if ((h->man.in_flight && !h->man.have_result) || !h->man.have_result ||
@@ -19506,53 +19505,10 @@ static void host_man_draw_pane(Host *h, ShmBuffer *b,
                   (double)row_y + (double)h->ascent_px, x0, content_y0,
                   x1, content_bottom, pal->text_dim, 0);
   }
-  if (total_rows >= 4) {
-    char sections[2048];
-    char links[2048];
-    size_t used;
-    int i;
-
-    snprintf(sections, sizeof(sections), "Sections:");
-    used = strlen(sections);
-    if (h->man.have_result && r->ok) {
-      for (i = 0; i < r->n_sections && used + 16 < sizeof(sections); i++) {
-        used += (size_t)snprintf(
-            sections + used, sizeof(sections) - used, "%s%s%s%s",
-            i ? " | " : " ", i == h->man.section_index ? ">" : "",
-            r->sections[i].title ? r->sections[i].title : "",
-            i == h->man.section_index ? "<" : "");
-      }
-    }
-    snprintf(links, sizeof(links), "Links:");
-    used = strlen(links);
-    if (h->man.have_result && r->ok) {
-      for (i = 0; i < r->n_links && used + 24 < sizeof(links); i++) {
-        used += (size_t)snprintf(
-            links + used, sizeof(links) - used, "%s%s%s(%s)%s",
-            i ? " | " : " ", i == h->man.link_index ? ">" : "",
-            r->links[i].text ? r->links[i].text : "",
-            r->links[i].href ? r->links[i].href : "",
-            i == h->man.link_index ? "<" : "");
-      }
-    }
-    {
-      int sec_y = content_y0 + (total_rows - 2) * row_h;
-      int link_y = content_y0 + (total_rows - 1) * row_h;
-
-      draw_text_run(h, b, sections, strlen(sections),
-                    (double)(x0 + 6 * s),
-                    (double)sec_y + (double)h->ascent_px, x0, content_y0,
-                    x1, content_bottom, pal->text_dim, 0);
-      draw_text_run(h, b, links, strlen(links), (double)(x0 + 6 * s),
-                    (double)link_y + (double)h->ascent_px, x0, content_y0,
-                    x1, content_bottom, pal->text_dim, 0);
-    }
-  }
   if (h->man.have_result && r->ok && r->n_lines > 0) {
     HostScrollbarGeom gv;
     int body_y0 = content_y0 + row_h;
-    int body_y1 = total_rows >= 4 ? content_bottom - 2 * row_h
-                                  : content_bottom;
+    int body_y1 = content_bottom;
 
     if (body_y1 > body_y0 &&
         host_sb_v_geom(s, x0, body_y0, x1, body_y1, r->n_lines, page_rows,
