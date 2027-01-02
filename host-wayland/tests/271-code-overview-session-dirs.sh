@@ -5,9 +5,10 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# 271. Code Overview session rows use real columns (fixed glyph slot, computed
-# title column, aligned directory column) and render session work dirs with the
-# same home-shortened tail-fit cleaning and clickable path links as modeline
+# 271. Code Overview session rows use a real full-pane column grid (fixed
+# glyph slot, content-sized directory column taken from actual home-shortened
+# dirs, title/content column using all remaining pane width) and render session
+# work dirs with the same tail-fit cleaning and clickable path links as modeline
 # dirs: hover open-link overlay/hand cursor, click open-dir for each token
 # (`~` -> HOME, component -> absolute prefix), separators non-link/no-op, row
 # activation unchanged, narrow pane tail ellipsis, no workspace mutation or
@@ -32,7 +33,7 @@ cat >"$D271_FIC" <<'JSONL'
 {"type":"session.created","data":{"sessionID":"ses_short","title":"AA","agent":"build"}}
 {"type":"session.execution.started","data":{"sessionID":"ses_short"}}
 {"type":"session.execution.succeeded","data":{"sessionID":"ses_short"}}
-{"type":"session.created","data":{"sessionID":"ses_long","title":"A very long session title that must be capped before the aligned directory column","agent":"build"}}
+{"type":"session.created","data":{"sessionID":"ses_long","title":"A very long session title that uses the full remaining content column","agent":"build"}}
 {"type":"session.execution.started","data":{"sessionID":"ses_long"}}
 {"type":"session.execution.succeeded","data":{"sessionID":"ses_long"}}
 {"type":"session.created","data":{"sessionID":"ses_stopped","title":"BB stopped title","agent":"build"}}
@@ -132,9 +133,15 @@ const dirX = kv(layLine, 'dir_x')
 const titleX = kv(layLine, 'title_x')
 const titleCols = kv(layLine, 'title_cols')
 const dirCols = kv(layLine, 'dir_cols')
+const availCols = kv(layLine, 'avail_cols')
+const titleStartCol = kv(layLine, 'title_start_col')
 const contentY0 = kv(layLine, 'content_y0')
 if (!(scale > 0 && cell > 0 && lineH > 0)) fail('bad layout metrics: ' + layLine)
 if (!(dirCols > 0 && dirX > 0)) fail('missing dir column: ' + layLine)
+if (dirCols !== 22)
+  fail('dir column should be sized to actual ~/workspace/alpha-proj width 22, got ' + dirCols)
+if (titleCols !== availCols - dirCols - titleStartCol - 2)
+  fail('title/content column should use all remaining pane width: ' + layLine)
 if (dirX < titleX + titleCols * cell) fail('dir column overlaps title column: ' + layLine)
 const dirs = lines.filter(l => l.startsWith('info attention_buffer_dir '))
 if (dirs.length !== 3) fail('expected 3 session dir rows, got ' + dirs.length)
@@ -310,7 +317,7 @@ open-dir .
 command run code overview
 attention-buffer status
 EOF2
-run_host narrow-probe "$D271/narrow-probe.txt" --width 420
+run_host narrow-probe "$D271/narrow-probe.txt" --width 300
 node - "$D271/narrow-probe.out" "$D271/narrow.txt" <<'NODE'
 const fs = require('fs')
 const [ probeFile, outScript ] = process.argv.slice(2)
@@ -351,7 +358,7 @@ fs.writeFileSync(outScript, [
   'click-at ' + x + ' ' + y,
 ].join('\n') + '\n')
 NODE
-run_host narrow "$D271/narrow.txt" --width 420
+run_host narrow "$D271/narrow.txt" --width 300
 node - "$D271/narrow.out" "$D271_WORK" <<'NODE'
 const fs = require('fs')
 const [ file, work ] = process.argv.slice(2)

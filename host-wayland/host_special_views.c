@@ -12520,6 +12520,10 @@ static int host_attention_display_rows(int n_att, int n_sess) {
  * canonical work dir so sessions in different dirs are easy to tell apart. */
 #define HOST_ATTENTION_TITLE_START_COL 3
 #define HOST_ATTENTION_DIR_GAP_COLS 2
+/* Structural floor only when a directory path is wider than the pane: the
+ * content column normally takes all remaining width before the actual
+ * directory column, rather than reserving a fixed fraction for dirs. */
+#define HOST_ATTENTION_MIN_CONTENT_COLS 8
 
 typedef struct {
   int ok;
@@ -12609,7 +12613,9 @@ static int host_attention_row_dir_abs(Host *h, const ServiceView *v,
 
   if (out && cap > 0)
     out[0] = '\0';
-  if (!h || !v || !out || cap == 0)
+  if (!h || !out || cap == 0)
+    return 0;
+  if (a && !v)
     return 0;
   raw[0] = '\0';
   if (a) {
@@ -12663,15 +12669,65 @@ static int host_attention_row_dir_abs(Host *h, const ServiceView *v,
   return 1;
 }
 
-static void host_attention_layout_build(const Host *h, const ServiceView *v,
+static int host_attention_dir_short(const Host *h, const char *abs,
+                                    char *out, size_t cap) {
+  char shortp[4096];
+
+  if (out && cap > 0)
+    out[0] = '\0';
+  if (!h || !abs || !abs[0] || !out || cap == 0)
+    return 0;
+  if (abs[0] != '/' || host_file_path_has_control(abs) ||
+      host_dir_header_target_reason(abs) != NULL)
+    return 0;
+  host_path_short_home(abs, shortp, sizeof(shortp));
+  host_path_dir_clean_text(shortp, out, cap);
+  return out[0] ? 1 : 0;
+}
+
+static int host_attention_dir_prepare_abs(const Host *h, const char *abs,
+                                          int dir_cols,
+                                          HostAttentionDir *d) {
+  if (!d)
+    return 0;
+  memset(d, 0, sizeof(*d));
+  if (!h || !abs || !abs[0] || dir_cols <= 0)
+    return 0;
+  if (!host_attention_dir_short(h, abs, d->disp, sizeof(d->disp)))
+    return 0;
+  snprintf(d->abs, sizeof(d->abs), "%s", abs);
+  (void)host_path_dir_segments(d->disp, dir_cols, &d->fit_cols,
+                               d->seg_start, d->seg_width, d->seg_tok,
+                               HOST_PATH_DIR_MAX_SEGS, &d->seg_count);
+  d->ok = 1;
+  return 1;
+}
+
+static int host_attention_session_dir_prepare(
+    Host *h, const ServiceView *v, const ServiceSession *const *sess,
+    int n_sess, const ServiceSession *s, int dir_cols,
+    HostAttentionDir *d) {
+  char abs[4096];
+
+  if (d)
+    memset(d, 0, sizeof(*d));
+  if (!h || !s || dir_cols <= 0)
+    return 0;
+  if (!host_attention_row_dir_abs(h, v, sess, n_sess, NULL, s, 0, abs,
+                                  sizeof(abs)))
+    return 0;
+  return host_attention_dir_prepare_abs(h, abs, dir_cols, d);
+}
+
+static void host_attention_layout_build(Host *h, const ServiceView *v,
                                         const ServiceSession *const *sess,
                                         int n_sess, int x0, int x1,
                                         int content_y0, int content_rows,
                                         HostAttentionLayout *lay) {
   int s;
   double cell_w;
-  int max_title = 0;
-  int min_dir_cols, title_cap, title_cols, dir_start_col, dir_cols;
+  int max_dir_cols = 0;
+  int budget, dir_cols, dir_start_col, title_cols;
   int i;
 
   (void)content_rows;
@@ -12699,38 +12755,64 @@ static void host_attention_layout_build(const Host *h, const ServiceView *v,
   lay->n_sess = n_sess;
   lay->display_rows = host_attention_display_rows(v->n_attention, n_sess);
   lay->title_start_col = HOST_ATTENTION_TITLE_START_COL;
+  /* Size the directory column from the actual home-shortened dirs shown on
+   * both attention and session rows; content/title takes all remaining pane
+   * width instead of a fixed fraction. */
   for (i = 0; i < n_sess; i++) {
-    const char *title = host_attention_session_display_title(sess[i]);
-    int w = title[0] ? display_width_segment(title, strlen(title), NULL) : 0;
+    char abs[4096];
+    char disp[1024];
+    int w;
 
-    if (w > max_title)
-      max_title = w;
+    if (host_attention_row_dir_abs(h, v, sess, n_sess, NULL, sess[i], 0,
+                                   abs, sizeof(abs)) &&
+        host_attention_dir_short(h, abs, disp, sizeof(disp))) {
+      w = display_width_segment(disp, strlen(disp), NULL);
+      if (w > max_dir_cols)
+        max_dir_cols = w;
+    }
   }
-  if (max_title < 1)
-    max_title = 1;
-  min_dir_cols = lay->avail_cols / 3;
-  if (min_dir_cols < 8)
-    min_dir_cols = 8;
-  title_cap = lay->avail_cols - lay->title_start_col -
-              HOST_ATTENTION_DIR_GAP_COLS - min_dir_cols;
-  if (title_cap < 1) {
-    title_cap = lay->avail_cols - lay->title_start_col -
-                HOST_ATTENTION_DIR_GAP_COLS - 4;
-    if (title_cap < 1)
-      title_cap = 1;
+  for (i = 0; i < v->n_attention; i++) {
+    char abs[4096];
+    char disp[1024];
+    int w;
+
+    if (host_attention_row_dir_abs(h, v, sess, n_sess,
+                                   &v->attention[i], NULL, 0, abs,
+                                   sizeof(abs)) &&
+        host_attention_dir_short(h, abs, disp, sizeof(disp))) {
+      w = display_width_segment(disp, strlen(disp), NULL);
+      if (w > max_dir_cols)
+        max_dir_cols = w;
+    }
   }
-  title_cols = max_title;
-  if (title_cols > title_cap)
-    title_cols = title_cap;
+  budget = lay->avail_cols - lay->title_start_col -
+           HOST_ATTENTION_DIR_GAP_COLS;
+  if (budget < 1)
+    budget = 1;
+  dir_cols = max_dir_cols;
+  if (dir_cols > 0) {
+    int dir_cap = budget - HOST_ATTENTION_MIN_CONTENT_COLS;
+
+    if (dir_cap < 0)
+      dir_cap = 0;
+    if (dir_cols > dir_cap)
+      dir_cols = dir_cap;
+  }
+  if (dir_cols < 0)
+    dir_cols = 0;
+  if (dir_cols > 0) {
+    dir_start_col = lay->avail_cols - dir_cols;
+    title_cols = dir_start_col - lay->title_start_col -
+                 HOST_ATTENTION_DIR_GAP_COLS;
+  }
+  else {
+    dir_start_col = lay->avail_cols;
+    title_cols = lay->avail_cols - lay->title_start_col;
+  }
   if (title_cols < 1)
     title_cols = 1;
   lay->title_cols = title_cols;
-  dir_start_col = lay->title_start_col + title_cols +
-                  HOST_ATTENTION_DIR_GAP_COLS;
   lay->dir_start_col = dir_start_col;
-  dir_cols = lay->avail_cols - dir_start_col;
-  if (dir_cols < 0)
-    dir_cols = 0;
   lay->dir_cols = dir_cols;
   lay->title_x = lay->pad_px + (int)llround((double)lay->title_start_col *
                                             cell_w);
@@ -12739,39 +12821,6 @@ static void host_attention_layout_build(const Host *h, const ServiceView *v,
   lay->dir_w = dir_cols > 0
                    ? (int)llround((double)dir_cols * cell_w)
                    : 0;
-}
-
-static int host_attention_dir_prepare(const Host *h,
-                                      const ServiceSession *s,
-                                      int dir_cols, HostAttentionDir *d) {
-  char raw[4096];
-  char abs[4096];
-  char shortp[4096];
-
-  if (!d)
-    return 0;
-  memset(d, 0, sizeof(*d));
-  if (!h || !s || !s->work || !s->work[0] || dir_cols <= 0)
-    return 0;
-  snprintf(raw, sizeof(raw), "%s", s->work);
-  abs[0] = '\0';
-  if (host_current_dir_abs(h, raw, abs, sizeof(abs)) == 0 && abs[0] == '/') {
-    snprintf(raw, sizeof(raw), "%s", abs);
-  }
-  if (raw[0] != '/' || host_file_path_has_control(raw) ||
-      host_dir_header_target_reason(raw) != NULL)
-    return 0;
-  snprintf(abs, sizeof(abs), "%s", raw);
-  host_path_short_home(raw, shortp, sizeof(shortp));
-  host_path_dir_clean_text(shortp, d->disp, sizeof(d->disp));
-  if (!d->disp[0])
-    return 0;
-  snprintf(d->abs, sizeof(d->abs), "%s", abs);
-  (void)host_path_dir_segments(d->disp, dir_cols, &d->fit_cols,
-                               d->seg_start, d->seg_width, d->seg_tok,
-                               HOST_PATH_DIR_MAX_SEGS, &d->seg_count);
-  d->ok = 1;
-  return 1;
 }
 
 static int host_attention_dir_segment_target(const HostAttentionDir *d,
@@ -12822,12 +12871,12 @@ static void host_attention_log_geometry(Host *h) {
                               content_rows, &lay);
   printf("info attention_buffer_layout pane=%s pane_x=%d pane_x1=%d "
          "content_y0=%d line_h=%d scale=%d cell_w=%.3f pad_x=%d "
-         "title_x=%d title_start_col=%d title_cols=%d dir_x=%d "
-         "dir_start_col=%d dir_cols=%d rows=%d\n",
+         "avail_cols=%d title_x=%d title_start_col=%d title_cols=%d "
+         "dir_x=%d dir_start_col=%d dir_cols=%d rows=%d\n",
          p->id && p->id[0] ? p->id : "-", lay.pane_x0, lay.pane_x1,
          lay.content_y0, lay.line_h, lay.scale, lay.cell_w, lay.pad_px,
-         lay.title_x, lay.title_start_col, lay.title_cols, lay.dir_x,
-         lay.dir_start_col, lay.dir_cols, lay.display_rows);
+         lay.avail_cols, lay.title_x, lay.title_start_col, lay.title_cols,
+         lay.dir_x, lay.dir_start_col, lay.dir_cols, lay.display_rows);
   for (i = 0; i < v->n_attention; i++) {
     const ServiceAttention *a = &v->attention[i];
     const HostPalette *pal = host_palette(h);
@@ -12852,6 +12901,32 @@ static void host_attention_log_geometry(Host *h) {
            icon_color.r, icon_color.g, icon_color.b,
            title_color.r, title_color.g, title_color.b,
            have_dir ? "dir" : "text", (unsigned long long)dir_hash);
+    if (have_dir && lay.dir_cols > 0 && lay.dir_w > 0) {
+      HostAttentionDir d;
+      HostColor dir_color;
+      char dispbuf[1024];
+      char fitbuf[1024];
+      char fit[1024];
+
+      if (host_attention_dir_prepare_abs(h, dir_abs, lay.dir_cols, &d)) {
+        dir_color = host_attention_dir_color(pal, d.abs);
+        dispbuf[0] = '\0';
+        fitbuf[0] = '\0';
+        fit[0] = '\0';
+        (void)host_path_dir_fit_tail(d.disp, lay.dir_cols, fit,
+                                     sizeof(fit));
+        log_escape_text_limit(d.disp, dispbuf, sizeof(dispbuf), 500);
+        log_escape_text_limit(fit, fitbuf, sizeof(fitbuf), 500);
+        printf("info attention_buffer_row_dir row=%d index=%d kind=%s "
+               "id=%s dir_x=%d dir_cols=%d segments=%d display=\"%s\" "
+               "fit=\"%s\" target_hash=%016llx path_len=%zu "
+               "color=%02x%02x%02x\n",
+               i, i, a->kind ? a->kind : "", a->id ? a->id : "",
+               lay.dir_x, lay.dir_cols, d.seg_count, dispbuf, fitbuf,
+               (unsigned long long)host_path_dir_fingerprint(d.abs),
+               strlen(d.abs), dir_color.r, dir_color.g, dir_color.b);
+      }
+    }
   }
   for (i = 0; i < n_sess; i++) {
     HostAttentionDir d;
@@ -12860,7 +12935,8 @@ static void host_attention_log_geometry(Host *h) {
     char fitbuf[1024];
     char fit[1024];
 
-    if (!host_attention_dir_prepare(h, sess[i], lay.dir_cols, &d))
+    if (!host_attention_session_dir_prepare(h, v, sess, n_sess, sess[i],
+                                            lay.dir_cols, &d))
       continue;
     dir_color = host_attention_dir_color(host_palette(h), d.abs);
     dispbuf[0] = '\0';
@@ -13680,24 +13756,29 @@ int host_attention_key(Host *h, const char *seq) {
   return 1;
 }
 
-int host_attention_dir_hit_at(Host *h, double lx, double ly,
-                              int *out_session_index, int *out_seg,
-                              int *out_in_dir, char *out_target,
-                              size_t out_cap) {
+static int host_attention_dir_hit_row_at(Host *h, double lx, double ly,
+                                         int *out_row_kind,
+                                         int *out_row_index, int *out_seg,
+                                         int *out_in_dir, char *out_target,
+                                         size_t out_cap) {
   const ServiceView *v;
   const ServicePane *p;
   const ServiceSession *sess[HOST_ATTENTION_MAX_SESSIONS];
   HostAttentionLayout lay;
   HostAttentionDir d;
+  const ServiceAttention *a = NULL;
   int s, bx, by, x0, x1, y0, y1;
   int content_y0, content_rows, content_bottom;
   int row, body = 1;
-  int n_att, n_sess, display_index, si;
+  int n_att, n_sess, display_rows, display_index;
+  int row_kind = -1, row_index = -1;
   int i;
   double dir_x, dir_w;
 
-  if (out_session_index)
-    *out_session_index = -1;
+  if (out_row_kind)
+    *out_row_kind = -1;
+  if (out_row_index)
+    *out_row_index = -1;
   if (out_seg)
     *out_seg = -1;
   if (out_in_dir)
@@ -13742,13 +13823,27 @@ int host_attention_dir_hit_at(Host *h, double lx, double ly,
   n_att = v->n_attention;
   n_sess = host_attention_sessions_collect(v, sess,
                                            HOST_ATTENTION_MAX_SESSIONS);
+  display_rows = host_attention_display_rows(n_att, n_sess);
   display_index = h->attention.scroll + row;
-  if (display_index < n_att + 1 || display_index >= n_att + 1 + n_sess)
+  if (display_index < 0 || display_index >= display_rows)
     return 0;
-  si = display_index - n_att - 1;
+  if (display_index < n_att) {
+    row_kind = 0;
+    row_index = display_index;
+    a = &v->attention[row_index];
+  }
+  else if (display_index == n_att) {
+    return 0; /* Sessions heading is not a directory row. */
+  }
+  else {
+    row_index = display_index - n_att - 1;
+    if (row_index < 0 || row_index >= n_sess)
+      return 0;
+    row_kind = 1;
+  }
   host_attention_layout_build(h, v, sess, n_sess, x0, x1, content_y0,
                               content_rows, &lay);
-  if (!lay.ok || lay.dir_cols <= 0)
+  if (!lay.ok || lay.dir_cols <= 0 || lay.dir_w <= 0)
     return 0;
   dir_x = (double)lay.dir_x;
   dir_w = (double)lay.dir_w;
@@ -13756,12 +13851,26 @@ int host_attention_dir_hit_at(Host *h, double lx, double ly,
       by < content_y0 + row * h->line_h ||
       by >= content_y0 + (row + 1) * h->line_h)
     return 0;
-  if (!host_attention_dir_prepare(h, sess[si], lay.dir_cols, &d))
+  if (row_kind == 0) {
+    char abs[4096];
+
+    if (!host_attention_row_dir_abs(h, v, sess, n_sess, a, NULL, 0, abs,
+                                    sizeof(abs)))
+      return 0;
+    if (!host_attention_dir_prepare_abs(h, abs, lay.dir_cols, &d))
+      return 0;
+  }
+  else if (!host_attention_session_dir_prepare(h, v, sess, n_sess,
+                                               sess[row_index],
+                                               lay.dir_cols, &d)) {
     return 0;
+  }
   if (out_in_dir)
     *out_in_dir = 1;
-  if (out_session_index)
-    *out_session_index = si;
+  if (out_row_kind)
+    *out_row_kind = row_kind;
+  if (out_row_index)
+    *out_row_index = row_index;
   {
     int col = (int)floor(((double)bx - dir_x) / lay.cell_w);
 
@@ -13780,15 +13889,34 @@ int host_attention_dir_hit_at(Host *h, double lx, double ly,
   return 1; /* Separator/ellipsis inside the dir cell: non-link text. */
 }
 
+int host_attention_dir_hit_at(Host *h, double lx, double ly,
+                              int *out_session_index, int *out_seg,
+                              int *out_in_dir, char *out_target,
+                              size_t out_cap) {
+  int row_kind = -1;
+  int row_index = -1;
+
+  if (out_session_index)
+    *out_session_index = -1;
+  if (!host_attention_dir_hit_row_at(h, lx, ly, &row_kind, &row_index,
+                                     out_seg, out_in_dir, out_target,
+                                     out_cap))
+    return 0;
+  if (out_session_index && row_kind == 1)
+    *out_session_index = row_index;
+  return 1;
+}
+
 int host_attention_dir_pointer_redraw(const Host *h, double lx, double ly) {
-  int si = -1;
+  int kind = -1;
+  int idx = -1;
   int seg = -1;
   int in_dir = 0;
 
   if (!h || !host_attention_active(h))
     return 0;
-  (void)host_attention_dir_hit_at((Host *)h, lx, ly, &si, &seg, &in_dir,
-                                  NULL, 0);
+  (void)host_attention_dir_hit_row_at((Host *)h, lx, ly, &kind, &idx, &seg,
+                                      &in_dir, NULL, 0);
   return in_dir;
 }
 
@@ -13869,33 +13997,51 @@ int host_attention_hit_at(Host *h, double lx, double ly, int *out_index) {
 
 int host_attention_pointer_click(Host *h, double lx, double ly) {
   int index = -1;
-  int si = -1;
+  int row_kind = -1;
+  int row_index = -1;
   int seg = -1;
   int in_dir = 0;
   char target[4096];
 
   if (!host_attention_active(h))
     return 0;
-  if (host_attention_dir_hit_at(h, lx, ly, &si, &seg, &in_dir, target,
-                                sizeof(target))) {
+  if (host_attention_dir_hit_row_at(h, lx, ly, &row_kind, &row_index, &seg,
+                                    &in_dir, target, sizeof(target))) {
     const ServiceView *v = h->svc ? service_client_view(h->svc) : NULL;
     const ServiceSession *sess[HOST_ATTENTION_MAX_SESSIONS];
     char sidbuf[160];
+    char ridbuf[260];
     const char *sid = "-";
+    const char *rid = "";
     int n_sess;
 
     sidbuf[0] = '\0';
+    ridbuf[0] = '\0';
     n_sess = v ? host_attention_sessions_collect(v, sess,
                                                  HOST_ATTENTION_MAX_SESSIONS)
                : 0;
-    if (si >= 0 && si < n_sess && sess[si] && sess[si]->id &&
-        sess[si]->id[0]) {
-      snprintf(sidbuf, sizeof(sidbuf), "%s", sess[si]->id);
+    if (row_kind == 1 && row_index >= 0 && row_index < n_sess &&
+        sess[row_index] && sess[row_index]->id && sess[row_index]->id[0]) {
+      snprintf(sidbuf, sizeof(sidbuf), "%s", sess[row_index]->id);
       sid = sidbuf;
     }
+    else if (row_kind == 0 && v && row_index >= 0 &&
+             row_index < v->n_attention) {
+      const ServiceAttention *a = &v->attention[row_index];
+
+      snprintf(ridbuf, sizeof(ridbuf), "%s",
+               a->id && a->id[0] ? a->id
+                                 : (a->row_id ? a->row_id : ""));
+      rid = ridbuf;
+    }
     if (in_dir && seg < 0) {
-      printf("info attention_dir_click action=none source=pointer "
-             "session=%s segment=-1 reason=no_segment\n", sid);
+      if (row_kind == 0)
+        printf("info attention_dir_click action=none source=pointer "
+               "session=- row_kind=attention row_id=%s segment=-1 "
+               "reason=no_segment\n", rid);
+      else
+        printf("info attention_dir_click action=none source=pointer "
+               "session=%s segment=-1 reason=no_segment\n", sid);
       fflush(stdout);
       h->redraw_needed = 1;
       return 1;
@@ -13924,15 +14070,27 @@ int host_attention_pointer_click(Host *h, double lx, double ly) {
       }
       response_ok = ok && h->svc ? service_client_last_ok(h->svc) : 0;
       code = ok && h->svc ? service_client_last_code(h->svc) : "send_failed";
-      printf("info attention_dir_click action=%s source=pointer session=%s "
-             "segment=%d target_hash=%016llx path_len=%zu ok=%d "
-             "response_ok=%d code=%s reason=%s\n",
-             ok ? "navigate" : "none", sid, seg,
-             (unsigned long long)host_path_dir_fingerprint(target),
-             strlen(target), ok, response_ok, code ? code : "",
-             ok && response_ok ? "" : (reason ? reason
-                                               : (ok ? "response_error"
-                                                     : "send_failed")));
+      if (row_kind == 0)
+        printf("info attention_dir_click action=%s source=pointer "
+               "session=- row_kind=attention row_id=%s segment=%d "
+               "target_hash=%016llx path_len=%zu ok=%d response_ok=%d "
+               "code=%s reason=%s\n",
+               ok ? "navigate" : "none", rid, seg,
+               (unsigned long long)host_path_dir_fingerprint(target),
+               strlen(target), ok, response_ok, code ? code : "",
+               ok && response_ok ? "" : (reason ? reason
+                                                 : (ok ? "response_error"
+                                                       : "send_failed")));
+      else
+        printf("info attention_dir_click action=%s source=pointer session=%s "
+               "segment=%d target_hash=%016llx path_len=%zu ok=%d "
+               "response_ok=%d code=%s reason=%s\n",
+               ok ? "navigate" : "none", sid, seg,
+               (unsigned long long)host_path_dir_fingerprint(target),
+               strlen(target), ok, response_ok, code ? code : "",
+               ok && response_ok ? "" : (reason ? reason
+                                                 : (ok ? "response_error"
+                                                       : "send_failed")));
       fflush(stdout);
       h->redraw_needed = 1;
       return 1;
@@ -14083,6 +14241,205 @@ static void host_attention_item_line(const ServiceAttention *a, char *line,
   (void)host_attention_item_parts(a, line, cap, NULL, 0);
 }
 
+/* Prefix-fit an attention row's visible line to a content column count,
+ * truncating byte spans in the coloured parts and appending a trailing
+ * ellipsis. Returns the visible part count. */
+static int host_attention_parts_fit(HostAttentionPart *parts, int n_parts,
+                                    char *line, size_t cap, int max_cols,
+                                    size_t *out_ell_off, int *out_ell_col) {
+  size_t len, pos, cut;
+  int total, used_cols, reserve, avail, new_n;
+
+  if (out_ell_off)
+    *out_ell_off = SIZE_MAX;
+  if (out_ell_col)
+    *out_ell_col = 0;
+  if (!line || cap == 0)
+    return n_parts;
+  len = strlen(line);
+  total = (int)display_width_segment(line, len, NULL);
+  if (total <= max_cols)
+    return n_parts;
+  if (max_cols <= 0) {
+    line[0] = '\0';
+    return 0;
+  }
+  reserve = max_cols >= 2 ? 1 : 0;
+  avail = max_cols - reserve;
+  pos = 0;
+  used_cols = 0;
+  cut = 0;
+  while (pos < len) {
+    uint32_t cp = 0;
+    int valid = 0;
+    int w;
+    size_t step = host_utf8_decode(line, len, pos, &cp, &valid);
+
+    if (step == 0)
+      break;
+    w = host_cp_display_width(cp, valid);
+    if (w < 0)
+      w = 0;
+    if (used_cols + w > avail)
+      break;
+    used_cols += w;
+    pos += step;
+    cut = pos;
+  }
+  new_n = 0;
+  for (int pi = 0; pi < n_parts; pi++) {
+    size_t end;
+
+    if (parts[pi].off >= cut)
+      break;
+    end = parts[pi].off + parts[pi].len;
+    if (end > cut)
+      end = cut;
+    if (end > parts[pi].off) {
+      parts[new_n] = parts[pi];
+      parts[new_n].len = end - parts[pi].off;
+      new_n++;
+    }
+  }
+  if (reserve && cut + 4 <= cap && used_cols + 1 <= max_cols) {
+    memcpy(line + cut, "\xe2\x80\xa6", 3);
+    line[cut + 3] = '\0';
+    if (out_ell_off)
+      *out_ell_off = cut;
+    if (out_ell_col)
+      *out_ell_col = used_cols;
+  }
+  else {
+    line[cut] = '\0';
+  }
+  return new_n;
+}
+
+static int host_attention_fit_head_text(const char *raw, int max_cols,
+                                        char *out, size_t cap) {
+  size_t len, pos, used;
+  int total, limit, cols, reserve;
+
+  if (!out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  if (!raw || !raw[0] || max_cols <= 0)
+    return 0;
+  len = strlen(raw);
+  total = (int)display_width_segment(raw, len, NULL);
+  reserve = total > max_cols && max_cols >= 2 ? 1 : 0;
+  limit = max_cols - reserve;
+  pos = 0;
+  used = 0;
+  cols = 0;
+  while (pos < len && used + 1 < cap) {
+    uint32_t cp = 0;
+    int valid = 0;
+    int w;
+    size_t step = host_utf8_decode(raw, len, pos, &cp, &valid);
+
+    if (step == 0 || used + step + 1 > cap)
+      break;
+    w = host_cp_display_width(cp, valid);
+    if (w < 0)
+      w = 0;
+    if (cols + w > limit)
+      break;
+    memcpy(out + used, raw + pos, step);
+    used += step;
+    cols += w;
+    pos += step;
+  }
+  if (reserve && used + 3 + 1 <= cap) {
+    memcpy(out + used, "\xe2\x80\xa6", 3);
+    used += 3;
+    cols += 1;
+  }
+  out[used] = '\0';
+  return cols;
+}
+
+static void host_attention_draw_dir_cell(Host *h, ShmBuffer *b,
+                                         const HostAttentionLayout *lay,
+                                         const HostPalette *pal,
+                                         const HostAttentionDir *d,
+                                         HostColor dir_color, int row_y,
+                                         double baseline, int x1,
+                                         int hover_seg) {
+  char fit[1024];
+  int fit_cols = 0;
+  int fit_len;
+  int dir_x = lay->dir_x;
+  int dir_x1 = lay->dir_x + lay->dir_w;
+  int draw_col = 0;
+  int row_y1 = row_y + h->line_h;
+  int i;
+
+  if (!h || !b || !lay || !pal || !d || !d->ok)
+    return;
+  if (host_path_dir_fit_tail(d->disp, lay->dir_cols, fit, sizeof(fit)) <=
+          0 ||
+      !fit[0])
+    return;
+  fit_cols = d->fit_cols;
+  fit_len = (int)strlen(fit);
+  if (dir_x1 > x1)
+    dir_x1 = x1;
+  if (d->seg_count <= 0) {
+    draw_text_run(h, b, fit, (size_t)fit_len, (double)dir_x, baseline,
+                  dir_x, row_y, dir_x1, row_y1, dir_color, 0);
+    return;
+  }
+  for (i = 0; i < d->seg_count; i++) {
+    int sstart = d->seg_start[i];
+    int sw = d->seg_width[i];
+    size_t off0, off1, soff0, soff1;
+
+    if (sw <= 0 || sstart < draw_col)
+      continue;
+    off0 = host_path_dir_byte_at_col(fit, draw_col);
+    off1 = host_path_dir_byte_at_col(fit, sstart);
+    if (off1 > off0)
+      draw_text_run(h, b, fit + off0, off1 - off0,
+                    (double)dir_x + (double)draw_col * lay->cell_w,
+                    baseline, dir_x, row_y, dir_x1, row_y1, dir_color, 0);
+    soff0 = off1;
+    soff1 = host_path_dir_byte_at_col(fit, sstart + sw);
+    if (i == hover_seg) {
+      int hx0 = dir_x + (int)floor((double)sstart * lay->cell_w);
+      int hx1 = dir_x + (int)ceil((double)(sstart + sw) * lay->cell_w);
+
+      if (hx0 < dir_x)
+        hx0 = dir_x;
+      if (hx1 > dir_x1)
+        hx1 = dir_x1;
+      if (hx1 > hx0)
+        buf_fill_color(b, hx0, row_y, hx1, row_y1, pal->selection_bg);
+      if (soff1 > soff0)
+        draw_text_run(h, b, fit + soff0, soff1 - soff0,
+                      (double)dir_x + (double)sstart * lay->cell_w,
+                      baseline, dir_x, row_y, dir_x1, row_y1,
+                      pal->text_emph, 0);
+    }
+    else if (soff1 > soff0) {
+      draw_text_run(h, b, fit + soff0, soff1 - soff0,
+                    (double)dir_x + (double)sstart * lay->cell_w,
+                    baseline, dir_x, row_y, dir_x1, row_y1, dir_color, 0);
+    }
+    draw_col = sstart + sw;
+  }
+  {
+    size_t off0 = host_path_dir_byte_at_col(fit, draw_col);
+    size_t off1 = host_path_dir_byte_at_col(fit, fit_cols);
+
+    if ((int)off1 > fit_len)
+      off1 = (size_t)fit_len;
+    if (off0 < (size_t)fit_len && off1 > off0)
+      draw_text_run(h, b, fit + off0, off1 - off0,
+                    (double)dir_x + (double)draw_col * lay->cell_w,
+                    baseline, dir_x, row_y, dir_x1, row_y1, dir_color, 0);
+  }
+}
 
 void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                               int x0, int y0, int x1, int y1,
@@ -14099,7 +14456,7 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
   int n_att;
   int n_sess;
   int display_rows;
-  int hover_si = -1;
+  int hover_row = -1;
   int hover_seg = -1;
   int row;
 
@@ -14124,12 +14481,13 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
   host_attention_layout_build(h, v, sess, n_sess, x0, x1, content_y0,
                               content_rows, &lay);
   if (h->pointer_in) {
-    int hit_si = -1, hit_seg = -1, hit_in_dir = 0;
+    int hit_kind = -1, hit_index = -1, hit_seg = -1, hit_in_dir = 0;
 
-    if (host_attention_dir_hit_at(h, h->pointer_x, h->pointer_y, &hit_si,
-                                  &hit_seg, &hit_in_dir, NULL, 0) &&
+    if (host_attention_dir_hit_row_at(h, h->pointer_x, h->pointer_y,
+                                      &hit_kind, &hit_index, &hit_seg,
+                                      &hit_in_dir, NULL, 0) &&
         hit_seg >= 0) {
-      hover_si = hit_si;
+      hover_row = hit_kind == 0 ? hit_index : n_att + 1 + hit_index;
       hover_seg = hit_seg;
     }
   }
@@ -14153,10 +14511,23 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
       HostColor row_fg;
       HostColor icon_color;
       char dir_abs[4096];
+      HostAttentionDir dir_cell;
       HostColor title_color;
       int n_parts;
+      int have_dir = 0;
+      int have_dir_cell = 0;
+      int attn_cols = lay.title_start_col + lay.title_cols;
+      int content_right_x = lay.pad_px +
+                            (int)llround((double)attn_cols *
+                                         lay.cell_w);
+      size_t ell_off = SIZE_MAX;
+      int ell_col = 0;
       int pi;
 
+      if (content_right_x > x1)
+        content_right_x = x1;
+      if (content_right_x < lay.pad_px)
+        content_right_x = lay.pad_px;
       selected = disp == h->attention.selection;
       if (selected)
         buf_fill_color(b, x0 + 2 * s, row_y + 2 * s, x1 - 2 * s,
@@ -14164,16 +14535,25 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
       row_fg = selected ? pal->text_emph : pal->text_primary;
       icon_color = host_attention_kind_color(pal, a->kind, row_fg);
       dir_abs[0] = '\0';
-      title_color = host_attention_row_dir_abs(h, v, sess, n_sess, a, NULL, 0,
-                                                dir_abs, sizeof(dir_abs))
-                      ? host_attention_dir_color(pal, dir_abs)
-                      : row_fg;
+      have_dir = host_attention_row_dir_abs(h, v, sess, n_sess, a, NULL, 0,
+                                            dir_abs, sizeof(dir_abs));
+      title_color = have_dir ? host_attention_dir_color(pal, dir_abs)
+                             : row_fg;
+      memset(&dir_cell, 0, sizeof(dir_cell));
+      if (have_dir && lay.dir_cols > 0 && lay.dir_w > 0 &&
+          host_attention_dir_prepare_abs(h, dir_abs, lay.dir_cols,
+                                         &dir_cell))
+        have_dir_cell = 1;
       n_parts = host_attention_item_parts(a, line, sizeof(line), parts,
                                           HOST_ATTENTION_MAX_PARTS);
+      n_parts = host_attention_parts_fit(parts, n_parts, line,
+                                         sizeof(line), attn_cols, &ell_off,
+                                         &ell_col);
       if (h->view_search.active &&
           h->view_search.kind == HOST_VIEW_SEARCH_ATTENTION)
         host_view_search_draw_matches(h, b, line, strlen(line), disp, 0,
-                                      (double)lay.pad_px, row_y, 0, x0, x1);
+                                      (double)lay.pad_px, row_y, 0, x0,
+                                      content_right_x);
       for (pi = 0; pi < n_parts; pi++) {
         HostColor part_color = row_fg;
 
@@ -14184,8 +14564,25 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
         draw_text_run(h, b, line + parts[pi].off, parts[pi].len,
                       (double)lay.pad_px +
                           (double)parts[pi].col * lay.cell_w,
-                      baseline, x0, row_y, x1, content_bottom, part_color, 0);
+                      baseline, x0, row_y, content_right_x,
+                      content_bottom, part_color, 0);
       }
+      if (ell_off != SIZE_MAX && content_right_x > lay.pad_px) {
+        HostColor ell_color = row_fg;
+
+        if (n_parts > 0 &&
+            parts[n_parts - 1].kind == HOST_ATTENTION_PART_TITLE)
+          ell_color = title_color;
+        draw_text_run(h, b, line + ell_off, strlen(line + ell_off),
+                      (double)lay.pad_px +
+                          (double)ell_col * lay.cell_w,
+                      baseline, x0, row_y, content_right_x,
+                      content_bottom, ell_color, 0);
+      }
+      if (have_dir_cell)
+        host_attention_draw_dir_cell(h, b, &lay, pal, &dir_cell,
+                                     title_color, row_y, baseline, x1,
+                                     hover_row == disp ? hover_seg : -1);
       continue;
     }
     if (disp == n_att) {
@@ -14216,7 +14613,8 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
       row_fg = selected ? pal->text_emph : pal->text_primary;
       memset(&dir_cell, 0, sizeof(dir_cell));
       if (lay.dir_cols > 0 && lay.dir_w > 0 &&
-          host_attention_dir_prepare(h, ss, lay.dir_cols, &dir_cell))
+          host_attention_session_dir_prepare(h, v, sess, n_sess, ss,
+                                             lay.dir_cols, &dir_cell))
         have_dir = 1;
       dir_color = have_dir ? host_attention_dir_color(pal, dir_cell.abs)
                            : row_fg;
@@ -14232,9 +14630,9 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
 
         if (title_x1 > x1)
           title_x1 = x1;
-        if (host_path_dir_fit_head(title, lay.title_cols, title_fit,
-                                   sizeof(title_fit)) > 0 && title_fit[0] &&
-            title_x1 > lay.title_x) {
+        if (host_attention_fit_head_text(title, lay.title_cols, title_fit,
+                                         sizeof(title_fit)) > 0 &&
+            title_fit[0] && title_x1 > lay.title_x) {
           if (h->view_search.active &&
               h->view_search.kind == HOST_VIEW_SEARCH_ATTENTION)
             host_view_search_draw_matches(h, b, title_fit, strlen(title_fit),
@@ -14245,91 +14643,10 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                         title_x1, row_y + h->line_h, dir_color, 0);
         }
       }
-      if (lay.dir_cols > 0 && lay.dir_w > 0 && have_dir) {
-        HostAttentionDir *d = &dir_cell;
-        char fit[1024];
-        int fit_cols = 0;
-        int fit_len;
-
-        if (host_path_dir_fit_tail(d->disp, lay.dir_cols, fit,
-                                   sizeof(fit)) > 0 && fit[0]) {
-          int dir_x = lay.dir_x;
-          int dir_x1 = lay.dir_x + lay.dir_w;
-          int draw_col = 0;
-          int i;
-
-          fit_cols = d->fit_cols;
-          fit_len = (int)strlen(fit);
-          if (dir_x1 > x1)
-            dir_x1 = x1;
-          if (d->seg_count <= 0) {
-            draw_text_run(h, b, fit, (size_t)fit_len, (double)dir_x,
-                          baseline, dir_x, row_y, dir_x1,
-                          row_y + h->line_h, dir_color, 0);
-          }
-          else {
-            for (i = 0; i < d->seg_count; i++) {
-              int sstart = d->seg_start[i];
-              int sw = d->seg_width[i];
-              size_t off0, off1, soff0, soff1;
-
-              if (sw <= 0 || sstart < draw_col)
-                continue;
-              off0 = host_path_dir_byte_at_col(fit, draw_col);
-              off1 = host_path_dir_byte_at_col(fit, sstart);
-              if (off1 > off0)
-                draw_text_run(h, b, fit + off0, off1 - off0,
-                              (double)dir_x +
-                                  (double)draw_col * lay.cell_w,
-                              baseline, dir_x, row_y, dir_x1,
-                              row_y + h->line_h, dir_color, 0);
-              soff0 = off1;
-              soff1 = host_path_dir_byte_at_col(fit, sstart + sw);
-              if (si == hover_si && i == hover_seg) {
-                int hx0 = dir_x +
-                          (int)floor((double)sstart * lay.cell_w);
-                int hx1 = dir_x +
-                          (int)ceil((double)(sstart + sw) * lay.cell_w);
-
-                if (hx0 < dir_x)
-                  hx0 = dir_x;
-                if (hx1 > dir_x1)
-                  hx1 = dir_x1;
-                if (hx1 > hx0)
-                  buf_fill_color(b, hx0, row_y, hx1, row_y + h->line_h,
-                                 pal->selection_bg);
-                if (soff1 > soff0)
-                  draw_text_run(h, b, fit + soff0, soff1 - soff0,
-                                (double)dir_x +
-                                    (double)sstart * lay.cell_w,
-                                baseline, dir_x, row_y, dir_x1,
-                                row_y + h->line_h, pal->text_emph, 0);
-              }
-              else if (soff1 > soff0) {
-                draw_text_run(h, b, fit + soff0, soff1 - soff0,
-                              (double)dir_x +
-                                  (double)sstart * lay.cell_w,
-                              baseline, dir_x, row_y, dir_x1,
-                              row_y + h->line_h, dir_color, 0);
-              }
-              draw_col = sstart + sw;
-            }
-            {
-              size_t off0 = host_path_dir_byte_at_col(fit, draw_col);
-              size_t off1 = host_path_dir_byte_at_col(fit, fit_cols);
-
-              if ((int)off1 > fit_len)
-                off1 = (size_t)fit_len;
-              if (off0 < (size_t)fit_len && off1 > off0)
-                draw_text_run(h, b, fit + off0, off1 - off0,
-                              (double)dir_x +
-                                  (double)draw_col * lay.cell_w,
-                              baseline, dir_x, row_y, dir_x1,
-                              row_y + h->line_h, dir_color, 0);
-            }
-          }
-        }
-      }
+      if (lay.dir_cols > 0 && lay.dir_w > 0 && have_dir)
+        host_attention_draw_dir_cell(h, b, &lay, pal, &dir_cell,
+                                     dir_color, row_y, baseline, x1,
+                                     hover_row == disp ? hover_seg : -1);
     }
   }
 }

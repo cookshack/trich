@@ -260,7 +260,8 @@
       "289-code-assist-subs-fill.sh",
       "290-code-subagents-filter-restore.sh",
       "291-assist-code-sessions-dir.sh",
-      "292-code-overview-attention-colors.sh"
+      "292-code-overview-attention-colors.sh",
+      "293-code-overview-attention-dirs.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -505,14 +506,15 @@
       "289-code-assist-subs-fill.sh",
       "290-code-subagents-filter-restore.sh",
       "291-assist-code-sessions-dir.sh",
-      "292-code-overview-attention-colors.sh"
+      "292-code-overview-attention-colors.sh",
+      "293-code-overview-attention-dirs.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 240,
+      "feature": 241,
       "toplevel": 5,
-      "full": 245,
-      "fast": 236
+      "full": 246,
+      "fast": 237
     }
   },
   "logic_go": {

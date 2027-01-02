@@ -177,6 +177,7 @@ const xMid = colX(45)
 const xHeader = colX(5)
 const yHeader = rowY(0)
 const xRow = (r) => xMid
+const xContent = colX(6)
 const yRow = (r) => rowY(r)
 const xOutside = 7
 const xEdge = 2  // inside the frameless window 6px edge-resize grip
@@ -336,11 +337,11 @@ write('session.txt', [
 // row 2 selects index 1 perm_2).
 write('attention.txt', [
   'attention-buffer open',
-  'cursor-probe ' + at(xRow(2), yRow(2)),
+  'cursor-probe ' + at(xContent, yRow(2)),
   'cursor-probe ' + at(xRow(8), yRow(8)),
   'click-at ' + at(xHeader, yHeader),
   'click-at ' + at(xOutside, yOutside),
-  'click-at ' + at(xRow(2), yRow(2)),
+  'click-at ' + at(xContent, yRow(2)),
   'attention-buffer open',
   'click-at ' + at(xRow(8), yRow(8)),
   'key Escape',
