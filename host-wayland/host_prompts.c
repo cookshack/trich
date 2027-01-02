@@ -16,6 +16,9 @@ static void host_file_prompt_refresh(Host *h, const char *event);
 static void host_file_prompt_tab(Host *h);
 static int host_file_prompt_cycle(Host *h, int delta, const char *event);
 static int host_file_prompt_recent(Host *h, int delta, const char *event);
+static void host_file_prompt_select_recent(Host *h, int index,
+                                           const char *event);
+static void host_file_prompt_leave_recent(Host *h, const char *event);
 static void host_file_prompt_reset(Host *h);
 static int host_file_path_normalize(const char *text, char *out, size_t cap);
 static void host_file_prompt_log_suggest(Host *h, const char *event,
@@ -1343,6 +1346,106 @@ int host_prompt_is_file_kind(const Host *h) {
 }
 
 
+/* Shared legacy-overlay layout for open-file/open-dir suggestions + recents.
+ * Mirrors the prominent panel geometry rules (recents scroll and reserve room
+ * while a recent row is keyboard-selected). */
+static void host_file_prompt_overlay_layout(const Host *h, int avail_rows,
+                                            int *sel_out, int *top_out,
+                                            int *shown_out, int *rec_shown_out,
+                                            int *rec_y_out, int *rec_top_out,
+                                            int *rec_sel_out) {
+  int is_dir = strcmp(h->host_prompt_kind, "open-dir") == 0;
+  int count = h->host_prompt_suggest_count;
+  int rec = is_dir ? h->host_recent_dir_count : h->host_recent_file_count;
+  int rec_sel = h->host_prompt_recent_cursor;
+  int sel = -1;
+  int top = 0;
+  int shown = 0;
+  int rec_shown = 0;
+  int rec_y = 0;
+  int rec_top = 0;
+
+  if (count < 0)
+    count = 0;
+  if (rec > HOST_RECENT_CAP)
+    rec = HOST_RECENT_CAP;
+  if (rec < 0)
+    rec = 0;
+  if (avail_rows < 1)
+    avail_rows = 1;
+  if (rec <= 0 || rec_sel < 0)
+    rec_sel = -1;
+  else if (rec_sel >= rec)
+    rec_sel = rec - 1;
+  if (rec_sel >= 0) {
+    int window = rec > 4 ? 4 : rec;
+    int header = avail_rows >= 2 ? 1 : 0;
+    int entry_rows = header ? avail_rows - 1 : 1;
+
+    if (entry_rows > window)
+      entry_rows = window;
+    if (entry_rows > rec)
+      entry_rows = rec;
+    if (entry_rows < 1)
+      entry_rows = 1;
+    rec_top = rec_sel >= entry_rows ? rec_sel - entry_rows + 1 : 0;
+    if (rec_top > rec - entry_rows)
+      rec_top = rec - entry_rows;
+    if (rec_top < 0)
+      rec_top = 0;
+    rec_shown = entry_rows;
+    shown = avail_rows - rec_shown - header;
+    if (shown < 0)
+      shown = 0;
+    if (shown > count)
+      shown = count;
+    top = count - shown;
+    if (top < 0)
+      top = 0;
+    rec_y = shown;
+  }
+  else {
+    if (h->host_prompt_cycle_active)
+      sel = h->host_prompt_suggest_selected;
+    if (sel >= 0 && sel < count) {
+      if (avail_rows > 1 && sel >= avail_rows - 1)
+        top = sel - (avail_rows - 1) + 1;
+      else if (avail_rows == 1)
+        top = sel;
+      if (top < 0)
+        top = 0;
+      if (top >= count)
+        top = count > 0 ? count - 1 : 0;
+    }
+    shown = count - top;
+    if (shown < 0)
+      shown = 0;
+    if (shown > avail_rows)
+      shown = avail_rows;
+    rec_y = shown;
+    if (rec > 0 && avail_rows - shown > 1) {
+      rec_shown = rec > 4 ? 4 : rec;
+      if (rec_shown > avail_rows - shown - 1)
+        rec_shown = avail_rows - shown - 1;
+    }
+  }
+  if (sel_out)
+    *sel_out = sel;
+  if (top_out)
+    *top_out = top;
+  if (shown_out)
+    *shown_out = shown;
+  if (rec_shown_out)
+    *rec_shown_out = rec_shown;
+  if (rec_y_out)
+    *rec_y_out = rec_y;
+  if (rec_top_out)
+    *rec_top_out = rec_top;
+  if (rec_sel_out)
+    *rec_sel_out = rec_sel;
+}
+
+
 void draw_file_prompt_overlay(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
   int s = h->scale > 0 ? h->scale : 1;
@@ -1404,8 +1507,7 @@ void draw_file_prompt_overlay(Host *h, ShmBuffer *b) {
   }
   {
     int count = h->host_prompt_suggest_count;
-    int sel = h->host_prompt_cycle_active
-                  ? h->host_prompt_suggest_selected : -1;
+    int sel = -1;
     int is_dir = strcmp(h->host_prompt_kind, "open-dir") == 0;
     int rec_count = is_dir ? h->host_recent_dir_count
                            : h->host_recent_file_count;
@@ -1414,6 +1516,11 @@ void draw_file_prompt_overlay(Host *h, ShmBuffer *b) {
     char header[1200];
     char needle[160];
     int top = 0;
+    int shown = 0;
+    int rec_shown = 0;
+    int rec_y = 0;
+    int rec_top = 0;
+    int rec_sel = -1;
     double baseline = (double)y0 + (double)h->ascent_px;
 
     if (rec_count > HOST_RECENT_CAP)
@@ -1440,46 +1547,58 @@ void draw_file_prompt_overlay(Host *h, ShmBuffer *b) {
     draw_text_run(h, b, header, strlen(header), (double)(x0 + 6 * s),
                   baseline, x0, y0, x1, y1, pal->text_emph, 0);
     row++;
-    if (sel >= max_rows - 1 && max_rows > 1)
-      top = sel - (max_rows - 1) + 1;
-    for (i = top; i < count; i++) {
+    host_file_prompt_overlay_layout(h, max_rows, &sel, &top, &shown,
+                                    &rec_shown, &rec_y, &rec_top, &rec_sel);
+    for (i = 0; i < shown; i++) {
+      int idx = top + i;
       int row_y = y0 + row * h->line_h;
       double row_base;
 
-      if (row_y + h->line_h > y1)
+      if (row_y + h->line_h > y1 || idx < 0 || idx >= count)
         break;
-      if (i == sel)
+      if (idx == sel)
         buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + h->line_h,
                        pal->overlay_selected_bg);
       row_base = (double)row_y + (double)h->ascent_px;
-      draw_text_run(h, b, h->host_prompt_suggest[i],
-                    strlen(h->host_prompt_suggest[i]),
+      draw_text_run(h, b, h->host_prompt_suggest[idx],
+                    strlen(h->host_prompt_suggest[idx]),
                     (double)(x0 + 6 * s), row_base, x0, y0, x1, y1,
                     pal->text_emph, 0);
       row++;
     }
-    if (rec_count > 0 && row < max_rows + 1) {
-      int row_y = y0 + row * h->line_h;
-      double row_base;
+    if (rec_shown > 0 && row < max_rows + 1) {
+      int rec_header = max_rows >= 2 ? 1 : 0;
+      int rec_row = 0;
 
-      if (row_y + h->line_h <= y1) {
-        draw_text_run(h, b, "Recent:", 7, (double)(x0 + 6 * s),
-                      (double)row_y + (double)h->ascent_px, x0, y0, x1, y1,
-                      pal->text_dim, 0);
-        row++;
+      (void)rec_y;
+      (void)rec_sel;
+      if (rec_header) {
+        int row_y = y0 + row * h->line_h;
+
+        if (row_y + h->line_h <= y1) {
+          draw_text_run(h, b, "Recent:", 7, (double)(x0 + 6 * s),
+                        (double)row_y + (double)h->ascent_px, x0, y0, x1, y1,
+                        pal->text_dim, 0);
+          row++;
+        }
       }
-      for (i = 0; i < rec_count; i++) {
+      for (rec_row = 0; rec_row < rec_shown; rec_row++) {
+        int idx = rec_top + rec_row;
+        int row_y;
         char line[800];
 
-        if (i > 3)
+        if (idx < 0 || idx >= rec_count)
           break;
         row_y = y0 + row * h->line_h;
         if (row_y + h->line_h > y1)
           break;
-        snprintf(line, sizeof(line), "  %s", recs[i]);
-        row_base = (double)row_y + (double)h->ascent_px;
+        if (idx == rec_sel)
+          buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s,
+                         row_y + h->line_h, pal->overlay_selected_bg);
+        snprintf(line, sizeof(line), "  %s", recs[idx]);
         draw_text_run(h, b, line, strlen(line), (double)(x0 + 6 * s),
-                      row_base, x0, y0, x1, y1, pal->text_dim, 0);
+                      (double)row_y + (double)h->ascent_px, x0, y0, x1, y1,
+                      idx == rec_sel ? pal->text_emph : pal->text_dim, 0);
         row++;
       }
     }
@@ -3400,6 +3519,44 @@ static int host_file_prompt_recent(Host *h, int delta, const char *event) {
 }
 
 
+/* Arrow navigation selects a recent row without rewriting the typed text;
+ * Enter submits the selected recent path directly. */
+static void host_file_prompt_select_recent(Host *h, int index,
+                                           const char *event) {
+  int is_dir = strcmp(h->host_prompt_kind, "open-dir") == 0;
+  int count = host_recent_list_count(h, is_dir);
+  const char *path;
+  char esc[512];
+
+  if (count <= 0)
+    return;
+  if (index < 0)
+    index = 0;
+  if (index >= count)
+    index = count - 1;
+  h->host_prompt_recent_cursor = index;
+  path = host_recent_list_at(h, is_dir, index);
+  log_escape_text_limit(path, esc, sizeof(esc), 180);
+  printf("info host_prompt_recent kind=%s action=select index=%d count=%d "
+         "path=\"%s\" event=%s\n", h->host_prompt_kind, index, count, esc,
+         event ? event : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+
+static void host_file_prompt_leave_recent(Host *h, const char *event) {
+  int is_dir = strcmp(h->host_prompt_kind, "open-dir") == 0;
+  int count = host_recent_list_count(h, is_dir);
+
+  printf("info host_prompt_recent kind=%s action=leave index=-1 count=%d "
+         "path=\"\" event=%s\n", h->host_prompt_kind, count,
+         event ? event : "");
+  fflush(stdout);
+}
+
+
+
 /* ---------- prompt overlay/picker pointer geometry + hit-testing ---------- */
 
 static int host_code_picker_submit(Host *h);
@@ -3415,6 +3572,7 @@ typedef struct {
   int index;
   int count;
   int clickable;
+  int is_recent;
   const char *reason;
 } HostPromptOverlayHit;
 
@@ -3731,30 +3889,56 @@ static int host_prompt_overlay_hit_at(Host *h, double lx, double ly,
   }
   {
     int count = h->host_prompt_suggest_count;
-    int sel = h->host_prompt_cycle_active
-                  ? h->host_prompt_suggest_selected : -1;
-    int top = 0;
     int is_dir = strcmp(kind, "open-dir") == 0;
     int rec_count = is_dir ? h->host_recent_dir_count
                            : h->host_recent_file_count;
+    int sel = -1;
+    int top = 0;
+    int shown = 0;
+    int rec_shown = 0;
+    int rec_y = 0;
+    int rec_top = 0;
+    int rec_sel = -1;
+    int urow = row - 1;
+    int rec_header;
+    int first_rec;
 
-    hit->count = count;
-    if (count <= 0) {
+    host_file_prompt_overlay_layout(h, max_rows, &sel, &top, &shown,
+                                    &rec_shown, &rec_y, &rec_top, &rec_sel);
+    if (urow >= 0 && urow < shown) {
+      hit->count = count;
+      hit->index = top + urow;
+      if (hit->index >= 0 && hit->index < count) {
+        hit->clickable = 1;
+        hit->reason = "row";
+        return 1;
+      }
+    }
+    rec_header = (rec_shown > 0 && max_rows >= 2) ? 1 : 0;
+    first_rec = rec_y + rec_header;
+    if (rec_shown > 0 && urow >= first_rec && urow < first_rec + rec_shown) {
+      int ridx = rec_top + (urow - first_rec);
+
+      if (ridx >= 0 && ridx < rec_count) {
+        hit->count = rec_count;
+        hit->index = ridx;
+        hit->clickable = 1;
+        hit->is_recent = 1;
+        hit->reason = "row";
+        return 1;
+      }
+    }
+    if (rec_shown > 0 && urow >= rec_y && urow < first_rec) {
+      hit->count = rec_count;
+      hit->reason = "recent";
+      return 1;
+    }
+    if (count <= 0 && rec_count <= 0) {
       hit->reason = "empty";
       return 1;
     }
-    if (sel >= max_rows - 1 && max_rows > 1)
-      top = sel - (max_rows - 1) + 1;
-    if (top < 0)
-      top = 0;
-    hit->index = top + row - 1;
-    if (hit->index < 0 || hit->index >= count) {
-      hit->index = -1;
-      hit->reason = rec_count > 0 ? "recent" : "blank";
-      return 1;
-    }
-    hit->clickable = 1;
-    hit->reason = "row";
+    hit->index = -1;
+    hit->reason = rec_count > 0 ? "recent" : "blank";
     return 1;
   }
 }
@@ -3777,6 +3961,49 @@ static void host_prompt_pointer_log(const char *kind, const char *action,
          action ? action : "noop", row, index, count,
          reason ? reason : "");
   fflush(stdout);
+}
+
+
+static void host_file_prompt_pointer_activate_recent(Host *h, int idx,
+                                                    int row, int count,
+                                                    const char *reason) {
+  const char *kind = h->host_prompt_kind;
+
+  if (idx < 0 || idx >= count) {
+    host_prompt_pointer_log(kind, "noop", row, idx, count,
+                            "invalid_selection");
+    h->redraw_needed = 1;
+    return;
+  }
+  host_file_prompt_select_recent(h, idx, "pointer");
+  host_prompt_pointer_log(kind, "activate", row, idx, count, reason);
+  (void)host_prompt_submit(h);
+  h->redraw_needed = 1;
+}
+
+
+static int host_prompt_panel_recent_hit(const HostPromptPanelGeom *g, int urow,
+                                        int *out_idx) {
+  int header;
+  int first;
+  int off;
+  int idx;
+
+  if (out_idx)
+    *out_idx = -1;
+  if (!g || g->under_kind != 1 || g->under_rec_shown <= 0)
+    return 0;
+  header = g->under_rows >= 2 ? 1 : 0;
+  first = g->under_rec_y + header;
+  if (urow < first || urow >= first + g->under_rec_shown)
+    return 0;
+  off = urow - first;
+  idx = g->under_rec_top + off;
+  if (idx < 0 || idx >= g->under_rec_count)
+    return 0;
+  if (out_idx)
+    *out_idx = idx;
+  return 1;
 }
 
 
@@ -3941,8 +4168,12 @@ int host_prompt_panel_cursor_hit(Host *h, double lx, double ly) {
       return 0;
     }
     if (g.under_kind == 1) {
+      int ridx = -1;
+
       if (urow < g.under_visible &&
           g.under_top + urow >= 0 && g.under_top + urow < g.under_count)
+        return 1;
+      if (host_prompt_panel_recent_hit(&g, urow, &ridx))
         return 1;
     }
   }
@@ -4095,6 +4326,8 @@ int host_prompt_panel_pointer_click(Host *h, double lx, double ly) {
       return 1;
     }
     if (g.under_kind == 1) {
+      int ridx = -1;
+
       if (urow < g.under_visible) {
         int idx = g.under_top + urow;
 
@@ -4104,13 +4337,18 @@ int host_prompt_panel_pointer_click(Host *h, double lx, double ly) {
           return 1;
         }
       }
-      if (urow >= g.under_rec_y && g.under_rec_shown > 0 && g.under_count > 0) {
-        host_prompt_pointer_log(kind, "noop", prow, -1, g.under_count,
+      if (host_prompt_panel_recent_hit(&g, urow, &ridx)) {
+        host_file_prompt_pointer_activate_recent(h, ridx, prow,
+                                                 g.under_rec_count, "row");
+        return 1;
+      }
+      if (urow >= g.under_rec_y && g.under_rec_shown > 0) {
+        host_prompt_pointer_log(kind, "noop", prow, -1, g.under_rec_count,
                                 "recent");
         h->redraw_needed = 1;
         return 1;
       }
-      if (g.under_count <= 0)
+      if (g.under_count <= 0 && g.under_rec_count <= 0)
         host_prompt_pointer_log(kind, "noop", prow, -1, 0, "empty");
       else
         host_prompt_pointer_log(kind, "noop", prow, -1, g.under_count,
@@ -4165,10 +4403,18 @@ int host_prompt_panel_hover_command(const Host *h, double lx, double ly,
         return 1;
       }
     }
-    else if (g.under_kind == 1 && urow < g.under_visible) {
-      int idx = g.under_top + urow;
+    else if (g.under_kind == 1) {
+      int ridx = -1;
 
-      if (idx >= 0 && idx < g.under_count) {
+      if (urow < g.under_visible) {
+        int idx = g.under_top + urow;
+
+        if (idx >= 0 && idx < g.under_count) {
+          snprintf(out, cap, "%s", "select");
+          return 1;
+        }
+      }
+      if (host_prompt_panel_recent_hit(&g, urow, &ridx)) {
         snprintf(out, cap, "%s", "select");
         return 1;
       }
@@ -4321,6 +4567,12 @@ int host_prompt_overlay_pointer_click(Host *h, double lx, double ly) {
     h->host_prompt_recent_selection = idx;
     (void)host_prompt_submit(h);
     h->redraw_needed = 1;
+    return 1;
+  }
+  if (hit.is_recent &&
+      (strcmp(kind, "open-file") == 0 || strcmp(kind, "open-dir") == 0)) {
+    host_file_prompt_pointer_activate_recent(h, idx, hit.row, hit.count,
+                                             hit.reason);
     return 1;
   }
   {
@@ -10058,6 +10310,56 @@ int host_prompt_submit(Host *h) {
     const char *submit_text;
     int using_placeholder = 0;
 
+    if (recent_sel && h->host_recent_file_count > 0) {
+      int ridx = h->host_prompt_recent_cursor;
+      const char *raw;
+      int rnorm;
+      int rexists = 0;
+      struct stat rst;
+
+      if (ridx >= h->host_recent_file_count)
+        ridx = h->host_recent_file_count - 1;
+      if (ridx < 0)
+        ridx = 0;
+      raw = h->host_recent_files[ridx];
+      rnorm = host_file_path_normalize(raw, norm, sizeof(norm));
+      if (rnorm != HOST_PATH_OK) {
+        host_prompt_error_log(h, "invalid_path");
+        return 1;
+      }
+      if (strcmp(norm, ".") == 0) {
+        host_prompt_error_log(h, "path_is_directory");
+        return 1;
+      }
+      (void)host_current_dir_abs(h, ".", base, sizeof(base));
+      if (norm[0] == '/')
+        snprintf(full, sizeof(full), "%s", norm);
+      else if (host_path_join(full, sizeof(full), base, norm) != 0) {
+        host_prompt_error_log(h, "invalid_path");
+        return 1;
+      }
+      if (stat(full, &rst) == 0)
+        rexists = 1;
+      if (json_escape_string(norm, esc1, sizeof(esc1)) != 0)
+        return 0;
+      if (rexists)
+        snprintf(fields, sizeof(fields),
+                 "\"path\":\"%s\",\"replace\":true", esc1);
+      else
+        snprintf(fields, sizeof(fields),
+                 "\"path\":\"%s\",\"create\":true,\"replace\":true", esc1);
+      host_append_prompt_target_fields(h, fields, sizeof(fields), 1);
+      host_prompt_clear(h, "submit");
+      ok = host_send_window_request(h, "open-file", fields);
+      response_ok = service_client_last_ok(h->svc);
+      if (ok && response_ok)
+        (void)host_recent_add_path(h, 0, norm, "prompt");
+      printf("info host_prompt_result kind=open-file action=submit "
+             "path=\"%s\" ok=%d response_ok=%d code=%s\n",
+             esc1, ok, response_ok, service_client_last_code(h->svc));
+      fflush(stdout);
+      return ok;
+    }
     if (!h->host_prompt_text[0]) {
       if (h->host_prompt_placeholder[0]) {
         submit_text = h->host_prompt_placeholder;
@@ -10157,6 +10459,35 @@ int host_prompt_submit(Host *h) {
     int sel;
     int recent_sel = h->host_prompt_recent_cursor >= 0;
 
+    if (recent_sel && h->host_recent_dir_count > 0) {
+      int ridx = h->host_prompt_recent_cursor;
+      const char *raw;
+
+      if (ridx >= h->host_recent_dir_count)
+        ridx = h->host_recent_dir_count - 1;
+      if (ridx < 0)
+        ridx = 0;
+      raw = h->host_recent_dirs[ridx];
+      if (host_file_path_normalize(raw, norm, sizeof(norm)) != HOST_PATH_OK) {
+        host_prompt_error_log(h, "invalid_path");
+        return 1;
+      }
+      if (json_escape_string(norm, esc1, sizeof(esc1)) != 0)
+        return 0;
+      snprintf(fields, sizeof(fields),
+               "\"path\":\"%s\",\"replace\":true", esc1);
+      host_append_prompt_target_fields(h, fields, sizeof(fields), 1);
+      host_prompt_clear(h, "submit");
+      ok = host_send_window_request(h, "open-dir", fields);
+      response_ok = service_client_last_ok(h->svc);
+      if (ok && response_ok)
+        (void)host_recent_add_path(h, 1, norm, "prompt");
+      printf("info host_prompt_result kind=open-dir action=submit "
+             "path=\"%s\" ok=%d response_ok=%d code=%s\n",
+             esc1, ok, response_ok, service_client_last_code(h->svc));
+      fflush(stdout);
+      return ok;
+    }
     if (!h->host_prompt_text[0]) {
       host_prompt_clear(h, "cancel");
       return 1;
@@ -11666,7 +11997,15 @@ static int host_prompt_key_impl(Host *h, const char *seq) {
   }
   if (strcmp(h->host_prompt_kind, "open-file") == 0 ||
       strcmp(h->host_prompt_kind, "open-dir") == 0) {
+    int is_dir = strcmp(h->host_prompt_kind, "open-dir") == 0;
+    int rec_count = host_recent_list_count(h, is_dir);
+    int rec_sel = h->host_prompt_recent_cursor;
+
     if (strcmp(seq, "Tab") == 0) {
+      if (rec_sel >= 0) {
+        h->host_prompt_recent_cursor = -1;
+        host_file_prompt_leave_recent(h, "key");
+      }
       host_file_prompt_tab(h);
       return 1;
     }
@@ -11679,17 +12018,58 @@ static int host_prompt_key_impl(Host *h, const char *seq) {
       return 1;
     }
     if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0) {
-      if (h->host_prompt_suggest_count > 0)
-        (void)host_file_prompt_cycle(h, 1, "key");
-      else
-        (void)host_file_prompt_recent(h, 1, "key");
+      if (rec_sel >= 0) {
+        if (rec_sel + 1 < rec_count) {
+          host_file_prompt_select_recent(h, rec_sel + 1, "key");
+        }
+        else if (h->host_prompt_suggest_count > 0) {
+          h->host_prompt_recent_cursor = -1;
+          host_file_prompt_leave_recent(h, "key");
+          (void)host_file_prompt_cycle(h, 1, "key");
+        }
+        else if (rec_count > 0) {
+          host_file_prompt_select_recent(h, 0, "key");
+        }
+      }
+      else if (h->host_prompt_suggest_count > 0) {
+        int count = h->host_prompt_suggest_count;
+
+        if (h->host_prompt_cycle_active &&
+            h->host_prompt_suggest_selected == count - 1 && rec_count > 0) {
+          host_file_prompt_select_recent(h, 0, "key");
+        }
+        else {
+          (void)host_file_prompt_cycle(h, 1, "key");
+        }
+      }
+      else if (rec_count > 0) {
+        host_file_prompt_select_recent(h, 0, "key");
+      }
       return 1;
     }
     if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0) {
-      if (h->host_prompt_suggest_count > 0)
+      if (rec_sel >= 0) {
+        if (rec_sel > 0) {
+          host_file_prompt_select_recent(h, rec_sel - 1, "key");
+        }
+        else if (h->host_prompt_suggest_count > 0) {
+          h->host_prompt_recent_cursor = -1;
+          host_file_prompt_leave_recent(h, "key");
+          if (!h->host_prompt_cycle_active)
+            (void)host_file_prompt_cycle(h, -1, "key");
+          else
+            h->redraw_needed = 1;
+        }
+        else if (rec_count > 0) {
+          host_file_prompt_select_recent(h, rec_count - 1, "key");
+        }
+      }
+      else if (h->host_prompt_suggest_count > 0) {
         (void)host_file_prompt_cycle(h, -1, "key");
-      else
-        (void)host_file_prompt_recent(h, -1, "key");
+      }
+      else if (rec_count > 0) {
+        host_file_prompt_select_recent(h, rec_count - 1, "key");
+      }
       return 1;
     }
   }

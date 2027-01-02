@@ -3544,6 +3544,8 @@ typedef struct {
   int under_rec_count;
   int under_rec_shown;
   int under_rec_y;
+  int under_rec_top;
+  int under_rec_selected;
   int under_all_count;
   char under_key[768];
 } HostPromptPanelGeom;

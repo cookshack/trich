@@ -2738,8 +2738,14 @@ preserved and submitted as path attempts to the service. Editing/`C-a`
 `C-k` clears the active completion cycle and refreshes the listing/recents cursor.
 `C-r` (also `A-n`/`A-p`) cycles recent successful opens in the prompt; each kind
 keeps a bounded 16-entry in-memory list updated on successful prompt/script/
-Code-row opens. `C-x d`/`C-x C-d` and `open recent` (recent picker overlay with
-Up/Down/`n`/`p`/`C-n`/`C-p`/Enter/Escape) are additive commands/keys. Headless tests cover
+Code-row opens. Down/`C-n` past the last suggestion enters the Recent rows:
+the selected recent is highlighted without rewriting the typed input, Enter
+opens that recent path directly, Up/`C-p` returns to the previous suggestion,
+and typing clears the recent selection. Selected recents reserve/scroll their
+Recent block in short panels, and recent rows are clickable with hand cursor and
+open on click like the recent picker. `C-x d`/`C-x C-d` and `open recent`
+(recent picker overlay with Up/Down/`n`/`p`/`C-n`/`C-p`/Enter/Escape) are
+additive commands/keys. Headless tests cover
 single/multiple/dir completion, case-insensitive matching, backup/hidden
 visibility, `:`/`home:`/`~`/`./` path handling, hidden/invalid-syntax
 rejection, outside/absolute/symlink attempt suggestions, clearing/cycling,

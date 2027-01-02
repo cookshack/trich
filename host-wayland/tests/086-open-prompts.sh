@@ -501,6 +501,29 @@ key Enter
 key C-x C-d
 text proj
 key Enter
+key C-x C-f
+key Down
+key Down
+key Up
+key Enter
+key C-x C-d
+text ../
+key Down
+key Down
+key Down
+key Down
+key Up
+key Down
+key Enter
+key C-x C-f
+key Down
+key Down
+text z
+key Escape
+key C-x C-f
+key Down
+key Down
+key Enter
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
@@ -615,14 +638,52 @@ one(step(32).suggests, /kind=open-dir text="proj" dir="\." partial="proj" count=
 one(step(33).reqs, /op=open-dir .*"path":"projdir","replace":true/, 'step33 dir partial opens')
 one(step(33).results, /host_prompt_result kind=open-dir action=submit path="projdir" ok=1 response_ok=1 code=$/, 'step33 dir result')
 one([step(33).line], /active_kind=listing active_title="Dir [^"]*projdir"/, 'step33 dir active')
+// Arrow Down past the last suggestion enters the Recent rows (highlight only,
+// no input rewrite); Enter opens the highlighted recent; Up returns to the
+// prior suggestion selection.
+one(step(35).completions, /action=cycle text="inside\.txt" count=1 selection=0 candidate="inside\.txt" event=key/, 'step35 suggestion selected')
+one(step(36).recents, /^info host_prompt_recent kind=open-file action=select index=0 count=6 path="[^"]*\.dotfile\.txt" event=key$/, 'step36 down enters recent 0')
+none(step(36).prompts, /kind=open-file .*event=edit$/, 'step36 recent select does not rewrite input')
+one(step(37).recents, /^info host_prompt_recent kind=open-file action=leave index=-1 count=6 path="" event=key$/, 'step37 up leaves recents')
+one(step(38).reqs, /op=open-file .*"path":"inside\.txt","replace":true/, 'step38 up restored suggestion then enter opens it')
+one(step(38).results, /host_prompt_result kind=open-file action=submit path="inside\.txt" ok=1 response_ok=1 code=$/, 'step38 suggestion result')
+one([step(38).line], /active_kind=editable active_title="inside\.txt"/, 'step38 suggestion active')
+// open-dir: Down past both directory suggestions reaches the recent directory,
+// Up returns to suggestions, Down re-enters recents, Enter opens it directly.
+one(step(41).completions, /action=cycle text="\.\.\/\.secretdir\/" count=3 selection=0 candidate="\.secretdir\/" event=key/, 'step41 first dir suggestion')
+one(step(42).completions, /action=cycle text="\.\.\/otherdir\/" count=3 selection=1 candidate="otherdir\/" event=key/, 'step42 second dir suggestion')
+one(step(43).completions, /action=cycle text="\.\.\/projdir\/" count=3 selection=2 candidate="projdir\/" event=key/, 'step43 last dir suggestion')
+one(step(44).recents, /^info host_prompt_recent kind=open-dir action=select index=0 count=1 path="[^"]*projdir" event=key$/, 'step44 down enters recent dir')
+one(step(45).recents, /^info host_prompt_recent kind=open-dir action=leave index=-1 count=1 path="" event=key$/, 'step45 up returns to suggestions')
+one(step(46).recents, /^info host_prompt_recent kind=open-dir action=select index=0 count=1 path="[^"]*projdir" event=key$/, 'step46 down re-enters recent dir')
+one(step(47).reqs, /op=open-dir .*"path":"[^"]*projdir","replace":true/, 'step47 recent dir opens')
+one(step(47).results, /host_prompt_result kind=open-dir action=submit path="[^"]*projdir" ok=1 response_ok=1 code=$/, 'step47 recent dir result')
+// Typing clears the recent highlight and refreshes the listing normally.
+one(step(49).completions, /action=cycle text="inside\.txt" count=1 selection=0 candidate="inside\.txt" event=key/, 'step49 suggestion selected after dir open')
+one(step(50).recents, /^info host_prompt_recent kind=open-file action=select index=0 count=7 path="[^"]*inside\.txt" event=key$/, 'step50 recent selected again')
+one(step(51).prompts, /kind=open-file .*text="inside\.txtz" event=edit$/, 'step51 typing edits suggestion text')
+none(step(51).recents, /host_prompt_recent .*action=select/, 'step51 typing clears recent selection')
+one(step(52).prompts, /kind=open-file .*event=cancel$/, 'step52 cancel after recent clear')
+// Enter opens the highlighted recent file directly without rewriting input.
+one(step(54).completions, /action=cycle text="inside\.txt" count=1 selection=0 candidate="inside\.txt" event=key/, 'step54 suggestion selected')
+one(step(55).recents, /^info host_prompt_recent kind=open-file action=select index=0 count=7 path="[^"]*inside\.txt" event=key$/, 'step55 recent selected')
+one(step(56).reqs, /op=open-file .*"path":"[^"]*inside\.txt","replace":true/, 'step56 enter opens recent file')
+one(step(56).results, /host_prompt_result kind=open-file action=submit path="[^"]*inside\.txt" ok=1 response_ok=1 code=$/, 'step56 recent file result')
+one([step(56).line], /active_kind=editable active_title="inside\.txt"/, 'step56 recent file active')
 console.log('  openmatch Enter selection assertion PASS')
 NODE
 check_ppm_ink "$OMP_STEPS/step-01.ppm" 800 400 100
 check_ppm_ink "$OMP_STEPS/step-14.ppm" 800 400 100
 check_ppm_ink "$OMP_STEPS/step-33.ppm" 800 400 100
+check_ppm_ink "$OMP_STEPS/step-44.ppm" 800 400 50
+check_ppm_ink "$OMP_STEPS/step-56.ppm" 800 400 100
 check_ppm_ink "$OMP_DIR/omp.ppm" 800 400 100
 if cmp -s "$OMP_STEPS/step-13.ppm" "$OMP_STEPS/step-14.ppm"; then
   echo "test: openmatch directory descend PPM did not change" >&2
+  exit 1
+fi
+if cmp -s "$OMP_STEPS/step-43.ppm" "$OMP_STEPS/step-44.ppm"; then
+  echo "test: openmatch recent selection PPM did not change" >&2
   exit 1
 fi
 [ -f "$OMP_WORK/brandnew.txt" ] || {

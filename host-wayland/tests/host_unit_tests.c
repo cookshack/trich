@@ -2100,6 +2100,49 @@ static void test_prompt_panel_geom(void) {
   strcpy(h.host_prompt_kind, "compile");
   CHECK_INT(host_prompt_panel_bottom_kind(&h), 0, "compile prompt stays top");
 
+  /* Open-file/dir prompt recent rows reserve/scroll when selected. */
+  memset(&h, 0, sizeof(h));
+  h.scale = 1;
+  h.line_h = 19;
+  h.cell_w = 9.0;
+  h.width = 800;
+  h.height = 400;
+  h.margin_px = 8;
+  h.content_top = 19;
+  h.status_top = 381;
+  h.vis_rows = 18;
+  h.opt.size_px = 16;
+  h.host_prompt_active = 1;
+  strcpy(h.host_prompt_kind, "open-file");
+  strcpy(h.host_prompt_dir, ".");
+  h.host_prompt_suggest_count = 4;
+  h.host_recent_file_count = 3;
+  h.host_prompt_recent_cursor = -1;
+  CHECK_INT(host_prompt_panel_geom(&h, 800, 400, &g), 1,
+            "open-file recents geom valid");
+  CHECK_INT(g.under_kind, 1, "open-file under kind");
+  CHECK_INT(g.under_rec_selected, -1, "open-file recents unselected");
+  CHECK_INT(g.under_visible, 4, "open-file all suggestions visible");
+  CHECK_INT(g.under_rec_shown, 3, "open-file three recents visible");
+  CHECK_INT(g.under_rec_y, 4, "open-file recents after suggestions");
+  h.host_prompt_recent_cursor = 1;
+  CHECK_INT(host_prompt_panel_geom(&h, 800, 400, &g), 1,
+            "open-file selected recent geom valid");
+  CHECK_INT(g.under_selected, -1, "selected recent clears suggestion highlight");
+  CHECK_INT(g.under_rec_selected, 1, "selected recent index carried");
+  CHECK_INT(g.under_rec_shown, 3, "selected recent block still shown");
+  h.host_prompt_suggest_count = 20;
+  h.host_recent_file_count = 5;
+  h.host_prompt_recent_cursor = 4;
+  CHECK_INT(host_prompt_panel_geom(&h, 800, 400, &g), 1,
+            "open-file long selected recent geom valid");
+  CHECK(g.under_rec_shown >= 1, "long recents shows selected rows");
+  CHECK(g.under_rec_top >= 1, "long recents scrolls selected recent into window");
+  CHECK(g.under_rec_top + g.under_rec_shown <= 5,
+        "recent window stays in recent bounds");
+  CHECK_INT(g.under_visible + g.under_rec_shown + 1, g.under_rows,
+            "selected recent reflows suggestions to reserve recent block");
+
   strcpy(h.host_prompt_kind, "dir-delete-confirm");
   CHECK_INT(host_prompt_panel_kind(&h), 0, "y/n confirm not a panel kind");
   strcpy(h.host_prompt_kind, "goto-line");

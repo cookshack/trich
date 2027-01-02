@@ -923,6 +923,173 @@ one([ step(5).line ], /active_kind=editable active_title="alpha\.txt"/,
 console.log('  open-file under suggestion pointer/cursor/click assertions PASS')
 NODE
 
+# Keyboard Down past suggestions selects recent rows without rewriting the
+# input; recents reserve/scroll in a short panel; Up returns through recents.
+cat >"$PP_DIR/recents-kbd.txt" <<EOF
+open-file $PP_WORK/a.txt 1 1
+open-file $PP_WORK/alpha.txt 1 1
+open-file $PP_WORK/b.txt 1 1
+key C-x C-f
+text a
+key Down
+key Down
+key Down
+key Down
+key Down
+key Up
+key Escape
+EOF
+run_pp_host recents-kbd "$PP_DIR/recents-kbd.txt" \
+  --ppm-step-dir "$PP_DIR/recents-kbd-steps" --ppm "$PP_DIR/recents-kbd.ppm" \
+  --width 800 --height 160
+PP_DIR="$PP_DIR" node - "$PP_DIR/recents-kbd.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = {}
+let pending = { prompts: [], recents: [], completions: [], panels: [] }
+for (const line of lines) {
+  if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_prompt_recent ')) pending.recents.push(line)
+  else if (line.startsWith('info host_prompt_completion ')) pending.completions.push(line)
+  else if (line.startsWith('info host_prompt_panel ')) pending.panels.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) { steps[Number(m[1])] = { line, ...pending }
+      pending = { prompts: [], recents: [], completions: [], panels: [] } }
+  }
+}
+function fail(m) { console.error('test: 167 recents-kbd ' + m); process.exit(1) }
+function step(n) { if (!steps[n]) fail('missing step ' + n); return steps[n] }
+function field(line, name) {
+  const m = line.match(new RegExp('(?:^| )' + name + '=(-?[0-9]+)(?: |$)'))
+  return m ? Number(m[1]) : NaN
+}
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-8)))
+}
+one(step(7).completions, /action=cycle text="alpha\.txt" count=2 selection=1 candidate="alpha\.txt" event=key/, 'step7 last suggestion selected')
+one(step(8).recents, /host_prompt_recent kind=open-file action=select index=0 count=3 path="[^"]*\/b\.txt" event=key/, 'step8 down enters recent 0')
+if (step(8).prompts.length)
+  fail('step8 recent selection unexpectedly rewrote input/logged prompt')
+one(step(9).recents, /host_prompt_recent kind=open-file action=select index=1 count=3 path="[^"]*\/alpha\.txt" event=key/, 'step9 down recent 1')
+one(step(10).recents, /host_prompt_recent kind=open-file action=select index=2 count=3 path="[^"]*\/a\.txt" event=key/, 'step10 down recent 2')
+one(step(11).recents, /host_prompt_recent kind=open-file action=select index=1 count=3 path="[^"]*\/alpha\.txt" event=key/, 'step11 up recent 1')
+one(step(12).prompts, /kind=open-file .*event=cancel$/, 'step12 cancel recent selection')
+const selectedPanels = lines.filter(l => l.startsWith('info host_prompt_panel ') &&
+  l.includes('kind=open-file ') && field(l, 'under_rec_selected') >= 0)
+if (!selectedPanels.length) fail('missing selected-recent panel logs')
+const p0 = selectedPanels.find(l => field(l, 'under_rec_selected') === 0)
+if (!p0) fail('missing panel with recent 0 selected')
+for (const l of selectedPanels) {
+  const rows = field(l, 'under_rows')
+  const recY = field(l, 'under_rec_y')
+  const recShown = field(l, 'under_rec_shown')
+  const header = rows >= 2 && recShown > 0 ? 1 : 0
+  if (!(field(l, 'under_selected') === -1 &&
+        field(l, 'under_rec_shown') >= 1 &&
+        recY + header + recShown <= rows))
+    fail('selected-recent panel geometry misses highlight/reserved rows: ' + l)
+}
+const p2 = selectedPanels.find(l => field(l, 'under_rec_selected') === 2)
+if (!p2 || !(field(p2, 'under_rec_top') >= 1 && field(p2, 'under_rec_shown') >= 1))
+  fail('recent 2 selection did not scroll recent window: ' + (p2 || 'missing'))
+if (!selectedPanels.some(l => field(l, 'under_visible') < 2))
+  fail('short panel did not reflow suggestions to show selected recent')
+console.log('  open-file recent keyboard selection/scroll assertions PASS')
+NODE
+if cmp -s "$PP_DIR/recents-kbd-steps/step-07.ppm" \
+          "$PP_DIR/recents-kbd-steps/step-08.ppm"; then
+  echo "test: 167 recent selection PPM did not change" >&2
+  exit 1
+fi
+if cmp -s "$PP_DIR/recents-kbd-steps/step-08.ppm" \
+          "$PP_DIR/recents-kbd-steps/step-09.ppm"; then
+  echo "test: 167 recent move PPM did not change" >&2
+  exit 1
+fi
+
+# Recent row pointer hover/click opens the selected recent through the panel.
+cat >"$PP_DIR/recents-sptr-probe.txt" <<EOF
+open-file $PP_WORK/a.txt 1 1
+open-file $PP_WORK/alpha.txt 1 1
+open-file $PP_WORK/b.txt 1 1
+key C-x C-f
+EOF
+run_pp_host recents-sptr-probe "$PP_DIR/recents-sptr-probe.txt" \
+  --width 800 --height 400
+node - "$PP_DIR/recents-sptr-probe.out" "$PP_WORK/a.txt" "$PP_DIR/recents-sptr.txt" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const aPath = process.argv[3]
+const outScript = process.argv[4]
+function fail(m) { console.error('test: 167 recents-sptr-probe ' + m); process.exit(1) }
+const vp = lines.find(l => l.startsWith('info viewport ')) || ''
+const vm = vp.match(/line_h=(\d+) /)
+const cm = vp.match(/ scale=(\d+) /)
+const panel = lines.filter(l => l.startsWith('info host_prompt_panel ') &&
+  l.includes('kind=open-file ') && /under_rec_shown=[1-9]/.test(l)).pop()
+if (!vm || !cm || !panel) fail('missing open-file recents panel geometry')
+function field(line, name) {
+  const m = line.match(new RegExp('(?:^| )' + name + '=([0-9]+)(?: |$)'))
+  return m ? Number(m[1]) : NaN
+}
+const scale = Number(cm[1]), lineH = Number(vm[1])
+const shown = field(panel, 'under_visible')
+const header = field(panel, 'under_rows') >= 2 ? 1 : 0
+const sx = Math.round(field(panel, 'x') + 80 * scale)
+const sy = Math.round(field(panel, 'under_y') + (shown + header + 1) * lineH + lineH / 2)
+fs.writeFileSync(outScript, [
+  'open-file ' + aPath + ' 1 1',
+  'open-file alpha.txt 1 1',
+  'open-file b.txt 1 1',
+  'key C-x C-f',
+  'cursor-probe ' + sx + ' ' + sy,
+  'click-at ' + sx + ' ' + sy,
+].join('\n') + '\n')
+NODE
+run_pp_host recents-sptr "$PP_DIR/recents-sptr.txt" --width 800 --height 400
+PP_DIR="$PP_DIR" node - "$PP_DIR/recents-sptr.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = {}
+let pending = blank()
+function blank() {
+  return { ptr: [], probes: [], reqs: [], results: [], prompts: [], recents: [] }
+}
+for (const line of lines) {
+  if (line.startsWith('info prompt_pointer ')) pending.ptr.push(line)
+  else if (line.startsWith('info host_cursor ')) pending.probes.push(line)
+  else if (line.startsWith('info window_request ')) pending.reqs.push(line)
+  else if (line.startsWith('info host_prompt_result ')) pending.results.push(line)
+  else if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_prompt_recent ')) pending.recents.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) { steps[Number(m[1])] = { line, ...pending }; pending = blank() }
+  }
+}
+function fail(m) { console.error('test: 167 recents-sptr ' + m); process.exit(1) }
+function step(n) { if (!steps[n]) fail('missing step ' + n); return steps[n] }
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-8)))
+}
+one(step(5).probes, /^info host_cursor kind=pointer .*source=probe /,
+    'recent row pointer cursor probe')
+one(step(6).ptr, /^info prompt_pointer kind=open-file action=activate source=pointer row=\d+ index=1 count=3 reason=row$/,
+    'recent row click activate log')
+one(step(6).recents, /host_prompt_recent kind=open-file action=select index=1 count=3 path="[^"]*alpha\.txt" event=pointer$/,
+    'recent row click select log')
+one(step(6).reqs, /op=open-file .*"path":"[^"]*alpha\.txt","replace":true/,
+    'recent click opens alpha.txt request')
+one(step(6).results, /host_prompt_result kind=open-file action=submit path="[^"]*alpha\.txt" ok=1 response_ok=1 /,
+    'recent click submit result')
+one([ step(6).line ], /active_kind=editable active_title="alpha\.txt"/,
+    'recent click opened alpha.txt')
+console.log('  open-file recent pointer hover/click assertions PASS')
+NODE
+
 # ---------- 6. Theme/layout PPM parity -------------------------------------
 cat >"$PP_DIR/theme.txt" <<EOF
 open-file $PP_WORK/a.txt 1 1

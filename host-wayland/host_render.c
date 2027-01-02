@@ -18203,7 +18203,6 @@ static void draw_prompt_panel_for_pane(Host *h, ShmBuffer *b,
       int rec_count = is_dir ? h->host_recent_dir_count
                              : h->host_recent_file_count;
       int i;
-      int rec_row = g.under_rec_y;
 
       for (i = 0; i < g.under_visible; i++) {
         int idx = g.under_top + i;
@@ -18225,34 +18224,49 @@ static void draw_prompt_panel_for_pane(Host *h, ShmBuffer *b,
                       idx == g.under_selected ? pal->text_emph
                                               : pal->text_primary, 0);
       }
-      if (g.under_rec_shown > 0 && rec_row < g.under_rows) {
-        int ry = g.under_y0 + rec_row * line_h;
-        double baseline;
+      {
+        int rec_header =
+            (g.under_rows >= 2 && g.under_rec_shown > 0) ? 1 : 0;
+        int rec_row = g.under_rec_y;
 
-        if (ry + line_h <= g.under_y1) {
+        if (rec_header && rec_row < g.under_rows) {
+          int ry = g.under_y0 + rec_row * line_h;
+          double baseline;
+
+          if (ry + line_h <= g.under_y1) {
+            baseline = (double)ry + (double)h->ascent_px;
+            draw_text_run(h, b, "Recent:", 7, (double)(g.x0 + 6 * s),
+                          baseline, g.x0, ry, g.x1, ry + line_h,
+                          pal->text_dim, 0);
+            rec_row++;
+          }
+          else
+            rec_row = g.under_rows;
+        }
+        for (i = 0; i < g.under_rec_shown && rec_row < g.under_rows; i++) {
+          int ridx = g.under_rec_top + i;
+          int ry = g.under_y0 + rec_row * line_h;
+          double baseline;
+          char line[640];
+          const char *rec;
+
+          if (ridx < 0 || ridx >= rec_count)
+            break;
+          if (ry + line_h > g.under_y1)
+            break;
+          if (ridx == g.under_rec_selected)
+            buf_fill_color(b, g.x0 + 2 * s, ry, g.x1 - 2 * s, ry + line_h,
+                           pal->overlay_selected_bg);
+          rec = is_dir ? h->host_recent_dirs[ridx]
+                       : h->host_recent_files[ridx];
+          snprintf(line, sizeof(line), "  %.512s", rec ? rec : "");
           baseline = (double)ry + (double)h->ascent_px;
-          draw_text_run(h, b, "Recent:", 7, (double)(g.x0 + 6 * s),
+          draw_text_run(h, b, line, strlen(line), (double)(g.x0 + 6 * s),
                         baseline, g.x0, ry, g.x1, ry + line_h,
-                        pal->text_dim, 0);
+                        ridx == g.under_rec_selected ? pal->text_emph
+                                                     : pal->text_dim, 0);
           rec_row++;
         }
-      }
-      for (i = 0; i < g.under_rec_shown && i < rec_count &&
-                  rec_row < g.under_rows; i++) {
-        int ry = g.under_y0 + rec_row * line_h;
-        double baseline;
-        char line[640];
-        const char *rec = is_dir ? h->host_recent_dirs[i]
-                                 : h->host_recent_files[i];
-
-        if (ry + line_h > g.under_y1)
-          break;
-        snprintf(line, sizeof(line), "  %.512s", rec ? rec : "");
-        baseline = (double)ry + (double)h->ascent_px;
-        draw_text_run(h, b, line, strlen(line), (double)(g.x0 + 6 * s),
-                      baseline, g.x0, ry, g.x1, ry + line_h,
-                      pal->text_dim, 0);
-        rec_row++;
       }
     }
     else if (g.under_kind == 2) {
@@ -18342,13 +18356,16 @@ static void draw_prompt_panel_for_pane(Host *h, ShmBuffer *b,
     buf_fill_color(b, g.x0, g.y1 - s, g.x1, g.y1, pal->prompt_border);
   snprintf(key, sizeof(key),
            "%s|%s|%s|%d,%d,%d,%d|h=%d|i=%d|u=%d|shift=%d|inset=%d|cur=%zu|col=%d|"
-           "scroll=%d|line=%d|iscroll=%d|wrap=%d|uc=%d,%d,%d,%d,%d|%s|%s|f=%d",
+           "scroll=%d|line=%d|iscroll=%d|wrap=%d|uc=%d,%d,%d,%d,%d|"
+           "ur=%d,%d,%d,%d,%d|%s|%s|f=%d",
            g.kind, host_theme_name(h), g.pane, g.x0, g.y0, g.x1 - g.x0,
            g.y1 - g.y0, g.header_rows, g.input_rows, g.under_rows,
            g.content_shift, g.inset_rows, cursor, g.cursor_col, g.scroll_col,
            g.input_line, g.input_scroll_line, g.input_wrap_rows,
            g.under_kind, g.under_count, g.under_top, g.under_selected,
-           g.under_visible, g.title, g.icon_name, host_prompt_focused(h));
+           g.under_visible, g.under_rec_top, g.under_rec_shown,
+           g.under_rec_y, g.under_rec_selected, g.under_rec_count, g.title,
+           g.icon_name, host_prompt_focused(h));
   if (strcmp(key, h->host_prompt_panel_log_key) != 0) {
     snprintf(h->host_prompt_panel_log_key,
              sizeof(h->host_prompt_panel_log_key), "%s", key);
@@ -18367,7 +18384,9 @@ static void draw_prompt_panel_for_pane(Host *h, ShmBuffer *b,
            "scroll_col=%d input_line=%d input_scroll=%d wrap_rows=%d "
            "input_cols=%d cursor_x=%d input_x=%d input_w=%d "
            "under_kind=%d under_count=%d under_visible=%d "
-           "under_selected=%d under_top=%d anchor=%s anchor_rows=%d "
+           "under_selected=%d under_top=%d under_rec_count=%d "
+           "under_rec_shown=%d under_rec_y=%d under_rec_top=%d "
+           "under_rec_selected=%d anchor=%s anchor_rows=%d "
            "icon=%s title=\"%s\" source=render\n",
            g.kind, host_theme_name(h), s, pane_esc[0] ? pane_esc : "-",
            g.x0, g.y0, g.x1 - g.x0, g.y1 - g.y0, 0,
@@ -18379,6 +18398,8 @@ static void draw_prompt_panel_for_pane(Host *h, ShmBuffer *b,
            g.input_wrap_rows, g.input_cols, g.cursor_x, g.input_x0,
            g.input_x1 - g.input_x0, g.under_kind, g.under_count,
            g.under_visible, g.under_selected, g.under_top,
+           g.under_rec_count, g.under_rec_shown, g.under_rec_y,
+           g.under_rec_top, g.under_rec_selected,
            g.bottom_anchor == 2 ? "content" :
            (g.bottom_anchor == 1 ? "pane" : "top"), g.anchor_rows,
            g.icon_name[0] ? g.icon_name : "-",
@@ -20763,6 +20784,9 @@ static uint64_t host_prompt_scene_hash(const Host *h) {
       ph = host_visual_hash_i64(ph, g.under_visible);
       ph = host_visual_hash_i64(ph, g.under_rec_count);
       ph = host_visual_hash_i64(ph, g.under_rec_shown);
+      ph = host_visual_hash_i64(ph, g.under_rec_y);
+      ph = host_visual_hash_i64(ph, g.under_rec_top);
+      ph = host_visual_hash_i64(ph, g.under_rec_selected);
       ph = host_visual_hash_i64(ph, g.under_all_count);
       ph = host_visual_hash_str(ph, g.under_key);
     }

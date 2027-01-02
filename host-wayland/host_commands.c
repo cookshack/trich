@@ -1229,6 +1229,7 @@ int host_prompt_panel_geom_for_pane(Host *h, const ServicePane *p,
   margin = h->margin_px > 0 ? h->margin_px : 8 * s;
   memset(g, 0, sizeof(*g));
   g->pane_index = -1;
+  g->under_rec_selected = -1;
   if (h->svc) {
     v = service_client_view(h->svc);
   }
@@ -1526,9 +1527,13 @@ int host_prompt_panel_geom_for_pane(Host *h, const ServicePane *p,
       int count = h->host_prompt_suggest_count;
       int rec = is_dir ? h->host_recent_dir_count
                        : h->host_recent_file_count;
-      int sel = h->host_prompt_cycle_active
-                    ? h->host_prompt_suggest_selected : -1;
+      int rec_sel = h->host_prompt_recent_cursor;
+      int sel = -1;
       int top = 0;
+      int shown = 0;
+      int rec_shown = 0;
+      int rec_top = 0;
+      int rec_y = 0;
 
       if (count < 0)
         count = 0;
@@ -1536,40 +1541,76 @@ int host_prompt_panel_geom_for_pane(Host *h, const ServicePane *p,
         rec = HOST_RECENT_CAP;
       if (rec < 0)
         rec = 0;
-      if (sel >= 0 && sel < count) {
-        if (under_rows > 1 && sel >= under_rows - 1)
-          top = sel - (under_rows - 1) + 1;
-        else if (under_rows == 1)
-          top = sel;
+      if (rec <= 0 || rec_sel < 0)
+        rec_sel = -1;
+      else if (rec_sel >= rec)
+        rec_sel = rec - 1;
+      if (rec_sel >= 0) {
+        /* Recent row selected: reserve the Recent block (header + up to four
+         * rows, or just the selected row in a one-row strip) and show the tail
+         * of the suggestion list above it. Recent rows scroll to keep the
+         * selected entry visible. */
+        int window = rec > 4 ? 4 : rec;
+        int header = under_rows >= 2 ? 1 : 0;
+        int entry_rows = header ? under_rows - 1 : 1;
+
+        if (entry_rows > window)
+          entry_rows = window;
+        if (entry_rows > rec)
+          entry_rows = rec;
+        if (entry_rows < 1)
+          entry_rows = 1;
+        rec_top = rec_sel >= entry_rows ? rec_sel - entry_rows + 1 : 0;
+        if (rec_top > rec - entry_rows)
+          rec_top = rec - entry_rows;
+        if (rec_top < 0)
+          rec_top = 0;
+        rec_shown = entry_rows;
+        shown = under_rows - rec_shown - header;
+        if (shown < 0)
+          shown = 0;
+        if (shown > count)
+          shown = count;
+        top = count - shown;
         if (top < 0)
           top = 0;
-        if (top >= count)
-          top = count > 0 ? count - 1 : 0;
+        rec_y = shown;
+      }
+      else {
+        if (h->host_prompt_cycle_active)
+          sel = h->host_prompt_suggest_selected;
+        if (sel >= 0 && sel < count) {
+          if (under_rows > 1 && sel >= under_rows - 1)
+            top = sel - (under_rows - 1) + 1;
+          else if (under_rows == 1)
+            top = sel;
+          if (top < 0)
+            top = 0;
+          if (top >= count)
+            top = count > 0 ? count - 1 : 0;
+        }
+        shown = count - top;
+        if (shown < 0)
+          shown = 0;
+        if (shown > under_rows)
+          shown = under_rows;
+        rec_y = shown;
+        if (rec > 0 && under_rows - shown > 1) {
+          rec_shown = rec > 4 ? 4 : rec;
+          if (rec_shown > under_rows - shown - 1)
+            rec_shown = under_rows - shown - 1;
+        }
       }
       g->under_kind = 1;
       g->under_count = count;
       g->under_selected = sel;
       g->under_top = top;
+      g->under_visible = shown;
       g->under_rec_count = rec;
-      {
-        int shown = count - top;
-        int rem;
-        int rec_shown = 0;
-
-        if (shown < 0)
-          shown = 0;
-        if (shown > under_rows)
-          shown = under_rows;
-        rem = under_rows - shown;
-        g->under_visible = shown;
-        if (rec > 0 && rem > 1) {
-          rec_shown = rec > 4 ? 4 : rec;
-          if (rec_shown > rem - 1)
-            rec_shown = rem - 1;
-        }
-        g->under_rec_shown = rec_shown;
-        g->under_rec_y = shown;
-      }
+      g->under_rec_shown = rec_shown;
+      g->under_rec_y = rec_y;
+      g->under_rec_top = rec_top;
+      g->under_rec_selected = rec_sel;
     }
     else if (strcmp(h->host_prompt_kind, "code-new") == 0 &&
              h->host_prompt_mounts_active) {

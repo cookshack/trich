@@ -475,7 +475,7 @@ one(20, 'pointers', /^info prompt_pointer kind=open-dir action=activate source=p
 one(20, 'results', /^info host_prompt_result kind=open-dir action=submit path="\.\.\/sub" ok=1 response_ok=1 code=$/, 'step20 open-dir result')
 one(20, 'reqs', /op=open-dir .*"path":"\.\.\/sub","replace":true/, 'step20 open-dir request')
 one(23, 'suggests', /^info host_prompt_suggest kind=open-file text="\.\.\/nonexistent" dir="\.\." partial="nonexistent" count=0 .*reason= event=edit$/, 'step23 outside missing suggest')
-one(24, 'pointers', /^info prompt_pointer kind=open-file action=noop source=pointer row=2 index=-1 count=0 reason=empty$/, 'step24 empty click consume')
+one(24, 'pointers', /^info prompt_pointer kind=open-file action=noop source=pointer row=2 index=-1 count=4 reason=recent$/, 'step24 recent header consume')
 none(24, 'reqs', /op=(open-file|open-dir|dir|set-point)\b/, 'step24 empty no request')
 one(26, 'suggests', /^info host_prompt_suggest kind=open-file text="esc" dir="\." partial="esc" count=1 .*candidates="escape\/" .*reason= event=edit$/, 'step26 symlink suggest')
 one(27, 'pointers', /^info prompt_pointer kind=open-file action=activate source=pointer row=2 index=0 count=1 reason=row$/, 'step27 symlink row click descend')

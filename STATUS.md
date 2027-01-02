@@ -1,6 +1,6 @@
 # Status
 
-Updated: 2027-01-01 (Short living inventory. The owner dogfoods native Trich as
+Updated: 2027-01-02 (Short living inventory. The owner dogfoods native Trich as
 the daily driver and requests fixes/additions directly; agents implement in
 parallel and record claims/evidence in `LEDGER.md`. Superseded long-form
 status detail is archived in `docs/history/status-2027-01-01.md`.)
@@ -21,6 +21,9 @@ status detail is archived in `docs/history/status-2027-01-01.md`.)
 
 ## Recently landed
 
+- M9-T14: `open file`/`open dir` prompt Down past suggestions reaches
+  selectable `Recent:` rows (highlight, Enter opens, pointer click parity,
+  short-panel reserve/scroll); `C-r`/`A-n`/`A-p` unchanged.
 - M9-T12/no-at: removed virtual alias-path UI/UX; HOME and samples open as
   ordinary paths with `~`/`~/...` Dir display (canonical absolute
   paths/targets), no alias syntax or restore exemption.
