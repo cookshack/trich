@@ -327,6 +327,61 @@ func TestPerBufferCurrentDirectoryModel(t *testing.T) {
 	_ = viewA
 }
 
+func TestDirNavigationUpdatesInheritedCurrentDirForNewViews(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	parent := filepath.Join(root, "src")
+	child := filepath.Join(parent, "finance")
+	if err := os.MkdirAll(child, 0755); err != nil {
+		t.Fatal(err)
+	}
+	svc, ioc := newBuiltinTestService(t, root, "edit", `,"capabilities":["builtin-buffers"]`)
+	defer svc.closeAsync()
+
+	r := cdReq(t, svc, ioc, map[string]any{"op": "open-dir", "path": parent})
+	if r["ok"] != true || r["path"] != parent {
+		t.Fatalf("open-dir parent failed: %v", r)
+	}
+	dirView := r["view_id"].(string)
+
+	// Navigating a Dir view must update its cached currentDir; new views
+	// (such as code-new) inherit activeCwd() at creation.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "dir", "action": "navigate", "path": child})
+	if r["ok"] != true || r["path"] != child {
+		t.Fatalf("dir navigate child failed: %v", r)
+	}
+	if got := svc.vm.activeCwd(); got != child {
+		t.Fatalf("activeCwd after Dir navigate = %q, want %q", got, child)
+	}
+	r = builtinReq(t, svc, ioc, `{"v":1,"id":"cn-child","op":"builtin","action":"open","surface":"code-new"}`)
+	if r["ok"] != true {
+		t.Fatalf("open code-new after Dir navigate failed: %v", r)
+	}
+	if got := cdCurrentDir(t, r, r["view_id"].(string)); got != child {
+		t.Fatalf("code-new inherited current_dir after Dir navigate = %q, want %q", got, child)
+	}
+
+	// Up/back navigation updates the cache again.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "focus", "view": dirView})
+	if r["ok"] != true {
+		t.Fatalf("focus Dir failed: %v", r)
+	}
+	r = cdReq(t, svc, ioc, map[string]any{"op": "dir", "action": "up"})
+	if r["ok"] != true || r["path"] != parent {
+		t.Fatalf("dir up failed: %v", r)
+	}
+	if got := svc.vm.activeCwd(); got != parent {
+		t.Fatalf("activeCwd after Dir up = %q, want %q", got, parent)
+	}
+	r = builtinReq(t, svc, ioc, `{"v":1,"id":"cn-parent","op":"builtin","action":"open","surface":"code-new"}`)
+	if r["ok"] != true {
+		t.Fatalf("open code-new after Dir up failed: %v", r)
+	}
+	if got := cdCurrentDir(t, r, r["view_id"].(string)); got != parent {
+		t.Fatalf("code-new inherited current_dir after Dir up = %q, want %q", got, parent)
+	}
+}
+
 func TestCurrentDirSplitTargetsAndBuryPreserve(t *testing.T) {
 	work := t.TempDir()
 	for _, d := range []string{"sub", "other"} {

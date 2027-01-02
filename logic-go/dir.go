@@ -939,6 +939,7 @@ func (s *contextService) dirApplyRefreshEntries(rec *serviceViewRec, entries []d
 	d.invalidMode = "refresh"
 	s.dirWatchBaseline(rec)
 	rec.Title = dirViewTitle(d.Path)
+	rec.currentDir = d.Path
 	rows := dirRowCount(d)
 	if rows == 0 {
 		d.Cursor = 0
@@ -990,6 +991,7 @@ func (s *contextService) dirApplyNavigateEntries(rec *serviceViewRec, norm strin
 	}
 	old := d.Path
 	d.Path = norm
+	rec.currentDir = norm
 	d.headerAbs = s.dirHeaderAbsPath(norm)
 	delete(s.vm.byDirPath, old)
 	s.vm.byDirPath[norm] = rec

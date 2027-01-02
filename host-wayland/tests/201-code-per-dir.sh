@@ -57,6 +57,11 @@ open-dir $CPD_A
 command run code
 open-dir $CPD_B
 command run code
+open-dir $CPD_A
+dir up
+command run code
+key Enter
+current-dir
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$BIN" \
@@ -82,26 +87,29 @@ if grep -q 'script_step .*response_ok=0' "$CPD_DIR/run.out"; then
   exit 1
 fi
 CPD_DIR="$CPD_DIR" CPD_A_REAL=$(cd "$CPD_A" && pwd -P) \
-  CPD_B_REAL=$(cd "$CPD_B" && pwd -P) node <<'NODE'
+  CPD_B_REAL=$(cd "$CPD_B" && pwd -P) \
+  CPD_WORK_REAL=$(cd "$CPD_WORK" && pwd -P) node <<'NODE'
 const fs = require('fs')
 const path = require('path')
 const dir = process.env.CPD_DIR
 const a = process.env.CPD_A_REAL
 const b = process.env.CPD_B_REAL
+const work = process.env.CPD_WORK_REAL
 const lines = fs.readFileSync(path.join(dir, 'run.out'), 'utf8').split('\n')
 const steps = {}
-let pending = { reqs: [], cmds: [], says: [], prompts: [] }
+let pending = { reqs: [], cmds: [], says: [], prompts: [], cdir: [] }
 function fail(msg) { console.error('test: code-per-dir ' + msg); process.exit(1) }
 for (const line of lines) {
   if (line.startsWith('info window_request ')) pending.reqs.push(line)
   else if (line.startsWith('info host_command kind=')) pending.cmds.push(line)
   else if (line.startsWith('info host_say ')) pending.says.push(line)
   else if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_current_dir ')) pending.cdir.push(line)
   else if (line.startsWith('info script_step ')) {
     const m = line.match(/index=(\d+)/)
     if (m) {
       steps[Number(m[1])] = { line, ...pending }
-      pending = { reqs: [], cmds: [], says: [], prompts: [] }
+      pending = { reqs: [], cmds: [], says: [], prompts: [], cdir: [] }
     }
   }
 }
@@ -148,6 +156,16 @@ const viewB = createWork(6, b)
 if (viewA === viewB) fail('dir A and dir B shared one Code view: ' + viewA)
 focusView(8, viewA)
 focusView(10, viewB)
+// Navigating a Dir view up must update its current_dir cache so a fresh Code
+// session inherits the navigated directory (not the original alpha dir).
+openPrompt(13, work)
+const viewWork = createWork(14, work)
+if (viewWork === viewA || viewWork === viewB)
+  fail('navigated work dir reused alpha/beta Code view: ' + viewWork)
+if (!step(15).cdir.some(l => l.includes('current_dir="' + work + '"')))
+  fail('navigated Dir new Code current_dir missing ' + work + ': ' + JSON.stringify(step(15).cdir))
+if (step(15).cdir.some(l => l.includes('current_dir="' + a + '"')))
+  fail('navigated Dir new Code inherited stale alpha dir: ' + JSON.stringify(step(15).cdir))
 console.log('  per-dir Code create/focus assertions PASS')
 NODE
 echo "test: PASS code command per-directory Code buffers"
