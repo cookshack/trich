@@ -2503,9 +2503,10 @@ static int host_command_matches_surface(const HostCommand *cmd,
       strcmp(cmd->name, "set agent planner") == 0 ||
       strcmp(cmd->name, "toggle code agent") == 0 ||
       strcmp(cmd->name, "toggle thinking") == 0 ||
-      strcmp(cmd->name, "set code model") == 0 ||
-      strcmp(cmd->name, "new code session") == 0)
+      strcmp(cmd->name, "set code model") == 0)
     return strcmp(surface, "code") == 0;
+  if (strcmp(cmd->name, "new code session") == 0)
+    return strcmp(surface, "code") == 0 || strcmp(surface, "dir") == 0;
   if (strcmp(cmd->name, "query replace") == 0 ||
       strcmp(cmd->name, "search forward") == 0 ||
       strcmp(cmd->name, "search backward") == 0)
@@ -5980,6 +5981,24 @@ int host_dir_key(Host *h, const ServiceViewEntry *e, const char *tok) {
                "\"orientation\":\"horizontal\",\"view\":\"%s\"",
                view);
     return host_send_window_request(h, "dir", fields);
+  }
+  if (strcmp(tok, "N") == 0) {
+    char cur[1024];
+    char abs_dir[4096];
+
+    cur[0] = '\0';
+    abs_dir[0] = '\0';
+    (void)host_entry_current_dir(h, e, cur, sizeof(cur));
+    if (cur[0])
+      (void)host_current_dir_abs(h, cur, abs_dir, sizeof(abs_dir));
+    else if (e->listing_path && e->listing_path[0])
+      (void)host_current_dir_abs(h, e->listing_path, abs_dir,
+                                 sizeof(abs_dir));
+    if (abs_dir[0])
+      (void)host_open_code_new_prompt_in(h, "key", "", abs_dir);
+    else
+      (void)host_open_code_new_prompt(h, "key", "");
+    return 1;
   }
   if (strcmp(tok, "q") == 0) {
     /* Electron Dir q = bury. With a single view/buffer the helper logs a
@@ -12270,9 +12289,10 @@ static HostCmdResult host_cmd_code_question(Host *h, const char *arg) {
  * per-buffer containers, open the same code-new prompt as Bred's fresh Code
  * buffer so the mount checklist is shown before creating the session; on
  * static/non-container services create directly with default title/agent.
- * `new code session` (N in an existing Code buffer) always opens the prompt
- * for an additional session. Failures surface as Yell (via
- * host_send_window_request) and leave the existing pane/view untouched. */
+ * `new code session` (N in an existing Code or Dir buffer) always opens the
+ * prompt for an additional session in the active directory. Failures surface
+ * as Yell (via host_send_window_request) and leave the existing pane/view
+ * untouched. */
 static HostCmdResult host_cmd_code(Host *h, const char *arg) {
   char session[160];
   char view[96];
@@ -19258,7 +19278,8 @@ static const HostCommand host_commands[] = {
   { "code", "Open this directory's Code buffer or start one (mount checklist when container-backed)", "", HOST_CTX_SERVICE,
     host_cmd_code, NULL, HOST_SURF_ALL },
   { "new code session", "Start an additional Code session in this directory",
-    "N", HOST_CTX_SERVICE, host_cmd_code_new, NULL, HOST_SURF_CODE },
+    "N", HOST_CTX_SERVICE, host_cmd_code_new, NULL,
+    (HOST_SURF_CODE | HOST_SURF_DIR) },
   { "new line", "Insert a plain newline without indentation or comment continuation",
     "C-j", HOST_CTX_SERVICE, host_cmd_edit, "new line", HOST_SURF_EDITABLE },
   { "new line and indent", "Insert a newline and indent the new line",

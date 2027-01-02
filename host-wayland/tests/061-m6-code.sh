@@ -66,7 +66,7 @@ cp "$M6N_RESTORE" "$M6N_DIR/restore.before"
 # legacy op=tab prep is needed or accepted.
 
 cat >"$M6N_DIR/script.txt" <<'EOF'
-key N
+open-file parser.go 1 1
 focus ses_main
 key N
 text Key Session
@@ -246,7 +246,7 @@ function stepLine(n, re) {
 for (let n = 1; n <= 21; n++)
   stepLine(n, /response_ok=1 /)
 if (step(1).prompts.length)
-  fail('N outside Code buffer opened a prompt')
+  fail('open-file unexpectedly opened a prompt')
 if (step(2).prompts.length)
   fail('focus ses_main unexpectedly opened a prompt')
 prompt(3, /kind=code-new target= session= text="" event=open$/)
@@ -283,12 +283,12 @@ if (step(19).prompts.some(p => /kind=code-new /.test(p)))
   fail('A-g n attention next still opened code-new')
 if (step(19).reqs.some(r => /op=code-session /.test(r)))
   fail('A-g n attention next sent code-session request')
-if (step(21).prompts.some(p => /kind=code-new /.test(p)))
-  fail('new code session command opened prompt outside Code buffer')
+if (!step(21).commands.some(c => /host_command kind=execute command="new code session" source=direct context=service ok=1 result=ok .*mode=dir$/.test(c)))
+  fail('new code session command in Dir was not ok: ' + JSON.stringify(step(21).commands))
+if (!step(21).prompts.some(p => /kind=code-new .*event=open$/.test(p)))
+  fail('new code session command in Dir did not open code-new prompt')
 if (step(21).reqs.some(r => /op=code-session /.test(r)))
-  fail('new code session command sent request outside Code buffer')
-if (!step(21).commands.some(c => /host_command kind=execute command="new code session" source=direct context=service ok=0 result=context_mismatch /.test(c)))
-  fail('new code session command outside Code was not context_mismatch: ' + JSON.stringify(step(21).commands))
+  fail('new code session command in Dir sent create before confirm')
 NODE
 m6n_manifest >"$M6N_DIR/workspace.after"
 cmp -s "$M6N_DIR/workspace.before" "$M6N_DIR/workspace.after" || {

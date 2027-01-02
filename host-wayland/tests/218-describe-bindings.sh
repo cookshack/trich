@@ -230,7 +230,7 @@ hasKey(step(12), 's n', 'dir sort name', 'Dir sort key')
 hasKey(step(12), 'q', 'bury', 'Dir bury alias')
 noKey(step(12), 'C-w', 'editable cut absent on Dir')
 hasKey(step(12), 'm', 'dir mark', 'Dir mark key overrides same letter as Code')
-noLine(step(12), /text="N .*new code session /, 'new code session absent on Dir')
+hasKey(step(12), 'N', 'new code session', 'Dir new session key')
 one(step(14).closes, /^info describe_bindings_close action=close pane=.* surface=dir .*source=key/, 'Escape closes Dir bindings')
 one(step(14).reqs, /op=close-buffer /, 'Escape close-buffer request')
 

@@ -62,6 +62,11 @@ dir up
 command run code
 key Enter
 current-dir
+open-dir $CPD_A
+dir up
+key N
+key Enter
+current-dir
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$BIN" \
@@ -166,6 +171,22 @@ if (!step(15).cdir.some(l => l.includes('current_dir="' + work + '"')))
   fail('navigated Dir new Code current_dir missing ' + work + ': ' + JSON.stringify(step(15).cdir))
 if (step(15).cdir.some(l => l.includes('current_dir="' + a + '"')))
   fail('navigated Dir new Code inherited stale alpha dir: ' + JSON.stringify(step(15).cdir))
+// Dir N opens the new-code prompt bound to the navigated listing directory,
+// and confirming creates an additional session in that directory.
+if (!step(18).reqs.some(l => /op=code-mounts /.test(l) &&
+    l.includes('"work":"' + work + '"')))
+  fail('Dir N did not fetch mounts for navigated dir ' + work + ': ' + JSON.stringify(step(18).reqs))
+if (!step(18).prompts.some(l => /^info host_prompt active=1 kind=code-new .*event=open$/.test(l)))
+  fail('Dir N did not open code-new prompt: ' + JSON.stringify(step(18).prompts))
+if (step(18).reqs.some(l => /op=code-session /.test(l)))
+  fail('Dir N sent create before confirm')
+const viewWorkDirN = createWork(19, work)
+if (viewWorkDirN === viewWork)
+  fail('Dir N reused existing work-dir Code view: ' + viewWorkDirN)
+if (!step(20).cdir.some(l => l.includes('current_dir="' + work + '"')))
+  fail('Dir N new Code current_dir missing ' + work + ': ' + JSON.stringify(step(20).cdir))
+if (step(20).cdir.some(l => l.includes('current_dir="' + a + '"')))
+  fail('Dir N new Code inherited stale alpha dir: ' + JSON.stringify(step(20).cdir))
 console.log('  per-dir Code create/focus assertions PASS')
 NODE
 echo "test: PASS code command per-directory Code buffers"
