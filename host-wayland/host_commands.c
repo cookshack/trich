@@ -683,6 +683,7 @@ int host_prompt_panel_kind(const Host *h) {
          strcmp(k, "process-signal") == 0 ||
          strcmp(k, "code-sessions-search") == 0 ||
          strcmp(k, "man-query") == 0 ||
+         strcmp(k, "man-section") == 0 ||
          strcmp(k, "apt-search") == 0 ||
          strcmp(k, "search-query") == 0 ||
          strcmp(k, "search-path") == 0 ||
@@ -730,6 +731,15 @@ static int host_prompt_panel_under_desired(const Host *h) {
     if (count < 0)
       count = 0;
     return 1 + (count > 0 ? count : 1);
+  }
+  if (strcmp(k, "man-section") == 0) {
+    int count = host_man_pick_count(h);
+
+    if (count < 0)
+      count = 0;
+    if (count > 8)
+      count = 8;
+    return count;
   }
   return 0;
 }
@@ -1129,6 +1139,10 @@ void host_prompt_panel_title_build(const Host *h, char *out,
     snprintf(out, cap, "Search sessions");
   else if (strcmp(k, "man-query") == 0)
     snprintf(out, cap, "Man page");
+  else if (strcmp(k, "man-section") == 0)
+    snprintf(out, cap, "%s", h->man.pick_error[0]
+                                 ? "Man section (invalid section)"
+                                 : "Man section");
   else if (strcmp(k, "apt-search") == 0)
     snprintf(out, cap, "Search Apt");
   else if (strcmp(k, "search-query") == 0)
@@ -1638,6 +1652,27 @@ int host_prompt_panel_geom_for_pane(Host *h, const ServicePane *p,
       g->under_count = count;
       g->under_top = scroll;
       g->under_visible = count > 0 ? list_rows : 1;
+      g->under_all_count = count;
+    }
+    else if (strcmp(h->host_prompt_kind, "man-section") == 0) {
+      int count = host_man_pick_count(h);
+      int sel = host_man_pick_selected(h);
+      int top;
+      int visible;
+
+      if (count < 0)
+        count = 0;
+      top = host_man_pick_top(h, under_rows);
+      visible = count - top;
+      if (visible < 0)
+        visible = 0;
+      if (visible > under_rows)
+        visible = under_rows;
+      g->under_kind = 3;
+      g->under_count = count;
+      g->under_top = top;
+      g->under_selected = sel;
+      g->under_visible = visible;
       g->under_all_count = count;
     }
   }

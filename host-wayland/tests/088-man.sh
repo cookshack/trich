@@ -253,6 +253,15 @@ man wait 5000
 key Escape
 man status
 key Escape
+man open ambig
+man wait 5000
+key n
+key p
+key n
+key Enter
+man wait 5000
+man status
+key Escape
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
@@ -537,6 +546,25 @@ one(step(137).man, /^info man_status active=1 .*ok=1 status=ok lines=7 /, 'picke
 one(step(141).prompts, /host_prompt active=1 kind=man-section .*event=cancel/, 'picker cancel closes prompt')
 one(step(142).man, /^info man_status active=1 .*have_result=1 ok=0 status=error .*code=man_ambiguous /, 'picker cancel leaves ambiguous view')
 one(step(143).man, /^info man_cancel kind=man-view in_flight=0 ok=1 source=key$/, 'picker cancel then close view')
+// Pane-local panel kind + n/p movement conventions.
+oneLine(/^info host_prompt_panel active=1 kind=man-section .* h=(\d+) .*under_kind=3 under_count=2 under_visible=2 under_selected=0 under_top=0 .*title="Man section" /, 'man section prompt panel geometry')
+oneLine(/^info host_prompt_panel active=1 kind=man-section .*title="Man section \(invalid section\)" /, 'man section prompt inline invalid error')
+{
+  const pl = lines.find(l => l.startsWith('info host_prompt_panel active=1 kind=man-section '))
+  const m = pl && pl.match(/ h=(\d+) /)
+  const ph = m ? Number(m[1]) : 0
+  if (!(ph > 0 && ph < 200))
+    fail('man section prompt panel not pane-local h=' + ph)
+}
+one(step(144).man, /^info man_request id=m\d+ op=man ok=1 has_section=0 timeout_ms=5000 source=script$/, 'n/p picker request')
+oneLine(/^info man_section_pick action=open count=2 source=poll$/, 'n/p picker open')
+one(step(146).man, /^info man_section_pick action=move index=1 count=2 source=key$/, 'n moves selection down')
+one(step(147).man, /^info man_section_pick action=move index=0 count=2 source=key$/, 'p moves selection up')
+one(step(148).man, /^info man_section_pick action=move index=1 count=2 source=key$/, 'n moves selection down again')
+one(step(149).man, /^info man_section_pick action=activate index=1 count=2 ok=1 source=key$/, 'n/p Enter activates section')
+one(step(149).man, /^info man_request id=m\d+ op=man ok=1 has_section=1 timeout_ms=5000 source=key$/, 'n/p section request')
+one(step(151).man, /^info man_status active=1 .*ok=1 status=ok lines=7 /, 'n/p section opens')
+one(step(152).man, /^info man_cancel kind=man-view in_flight=0 ok=1 source=key$/, 'n/p final close')
 if (!allLines.some(l => /^info service_man_response .*status=cancelled .*cancelled=1 /.test(l)))
   fail('missing cancelled service man response')
 // Read-only content: man operations before open-file never emit apply events;
@@ -596,16 +624,33 @@ if (!vp) {
   process.exit(1)
 }
 const scale = Number(vp[3])
-const cell = Number(vp[4])
 const lineH = Number(vp[5])
-const top = Number(vp[6])
-const x = (24 * cell) / scale
-const rowY = r => (top + (r + 0.5) * lineH) / scale
+const panelLine = text.split('\n').find(l => l.startsWith('info host_prompt_panel active=1 kind=man-section '))
+if (!panelLine) {
+  console.error('test: man picker missing prompt panel geometry')
+  process.exit(1)
+}
+const panel = { line: panelLine }
+const field = k => {
+  const m = panelLine.match(new RegExp(' ' + k + '=(-?\\d+)'))
+  return m ? Number(m[1]) : NaN
+}
+const panelX = field('x')
+const panelW = field('w')
+const underY = field('under_y')
+if (!Number.isFinite(panelX) || !Number.isFinite(panelW) ||
+    !Number.isFinite(underY) || field('under_visible') < 2 ||
+    field('under_kind') !== 3) {
+  console.error('test: man picker panel geometry invalid: ' + panelLine)
+  process.exit(1)
+}
+const x = (panelX + panelW / 2) / scale
+const rowY = r => (underY + (r + 0.5) * lineH) / scale
 const at = r => x.toFixed(3) + ' ' + rowY(r).toFixed(3)
 const script = [
   'man open ambig',
   'man wait 5000',
-  'click-at ' + at(2),
+  'click-at ' + at(1),
   'man wait 5000',
   'man status',
   'key Escape',
@@ -657,7 +702,7 @@ function has(n, re, desc) {
 }
 if (!lines.some(l => /host_prompt active=1 kind=man-section .*event=open/.test(l)))
   fail('picker prompt open missing')
-has(3, /^info prompt_pointer kind=man-section action=activate source=pointer row=2 index=1 count=2 reason=row$/, 'pointer activates row2')
+has(3, /^info prompt_pointer kind=man-section action=activate source=pointer row=3 index=1 count=2 reason=row$/, 'pointer activates row2')
 has(3, /^info man_section_pick action=activate index=1 count=2 ok=1 source=pointer$/, 'pointer section pick')
 has(3, /^info man_request id=m\d+ op=man ok=1 has_section=1 timeout_ms=5000 source=pointer$/, 'pointer section request')
 has(5, /^info man_status active=1 .*ok=1 status=ok lines=7 /, 'pointer section opens')

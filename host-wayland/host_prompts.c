@@ -3583,7 +3583,6 @@ static int host_prompt_overlay_kind(const char *kind) {
                   strcmp(kind, "workspace-symbol") == 0 ||
                   strcmp(kind, "references-list") == 0 ||
                   strcmp(kind, "session-picker") == 0 ||
-                  strcmp(kind, "man-section") == 0 ||
                   strcmp(kind, "code-agent-picker") == 0 ||
                   strcmp(kind, "code-model-picker") == 0 ||
                   strcmp(kind, "open-recent") == 0);
@@ -3889,26 +3888,6 @@ static int host_prompt_overlay_hit_at(Host *h, double lx, double ly,
     hit->reason = "row";
     return 1;
   }
-  if (strcmp(kind, "man-section") == 0) {
-    int count = host_man_pick_count(h);
-    int top;
-
-    hit->count = count;
-    if (count <= 0) {
-      hit->reason = "empty";
-      return 1;
-    }
-    top = host_man_pick_top(h, max_rows);
-    hit->index = top + row - 1;
-    if (hit->index < 0 || hit->index >= count) {
-      hit->index = -1;
-      hit->reason = "blank";
-      return 1;
-    }
-    hit->clickable = 1;
-    hit->reason = "row";
-    return 1;
-  }
   {
     int count = h->host_prompt_suggest_count;
     int is_dir = strcmp(kind, "open-dir") == 0;
@@ -4180,6 +4159,12 @@ int host_prompt_panel_cursor_hit(Host *h, double lx, double ly) {
       lx * (h->scale > 0 ? h->scale : 1) < g.input_x1)
     return 2;
   if (urow >= 0 && g.under_rows > 0) {
+    if (g.under_kind == 3) {
+      if (urow < g.under_visible &&
+          g.under_top + urow >= 0 && g.under_top + urow < g.under_count)
+        return 1;
+      return 0;
+    }
     if (g.under_kind == 2) {
       if (urow == 0)
         return 0;
@@ -4323,6 +4308,23 @@ int host_prompt_panel_pointer_click(Host *h, double lx, double ly) {
     return 1;
   }
   if (urow >= 0 && g.under_rows > 0) {
+    if (g.under_kind == 3) {
+      if (urow < g.under_visible) {
+        int idx = g.under_top + urow;
+
+        if (idx >= 0 && idx < g.under_count) {
+          host_prompt_pointer_log(kind, "activate", prow, idx,
+                                  g.under_count, "row");
+          (void)host_man_pick_activate(h, idx, "pointer");
+          h->redraw_needed = 1;
+          return 1;
+        }
+      }
+      host_prompt_pointer_log(kind, "noop", prow, -1, g.under_count,
+                              "blank");
+      h->redraw_needed = 1;
+      return 1;
+    }
     if (g.under_kind == 2) {
       if (urow == 0) {
         host_prompt_pointer_log(kind, "noop", prow, -1, g.under_count,
@@ -4416,7 +4418,13 @@ int host_prompt_panel_hover_command(const Host *h, double lx, double ly,
     }
   }
   if (urow >= 0 && g.under_rows > 0) {
-    if (g.under_kind == 2 && urow > 0 && g.under_visible > 0 &&
+    if (g.under_kind == 3 && urow < g.under_visible &&
+        g.under_top + urow >= 0 &&
+        g.under_top + urow < g.under_count) {
+      snprintf(out, cap, "%s", "select");
+      return 1;
+    }
+    else if (g.under_kind == 2 && urow > 0 && g.under_visible > 0 &&
         urow - 1 < g.under_visible) {
       int idx = g.under_top + (urow - 1);
 
@@ -4580,13 +4588,6 @@ int host_prompt_overlay_pointer_click(Host *h, double lx, double ly) {
                             hit.reason);
     host_prompt_set_text(h, target, strlen(target));
     (void)host_prompt_submit(h);
-    h->redraw_needed = 1;
-    return 1;
-  }
-  if (strcmp(kind, "man-section") == 0) {
-    host_prompt_pointer_log(kind, "activate", hit.row, idx, hit.count,
-                            hit.reason);
-    (void)host_man_pick_activate(h, idx, "pointer");
     h->redraw_needed = 1;
     return 1;
   }
@@ -11903,11 +11904,15 @@ static int host_prompt_key_impl(Host *h, const char *seq) {
       (void)host_man_pick_submit(h, "key");
       return 1;
     }
-    if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0) {
+    if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
+        (h->host_prompt_text[0] == '\0' &&
+         (strcmp(seq, "n") == 0 || strcmp(seq, "j") == 0))) {
       host_man_pick_move(h, 1, "key");
       return 1;
     }
-    if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0) {
+    if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
+        (h->host_prompt_text[0] == '\0' &&
+         (strcmp(seq, "p") == 0 || strcmp(seq, "k") == 0))) {
       host_man_pick_move(h, -1, "key");
       return 1;
     }
@@ -12227,6 +12232,7 @@ int host_prompt_is_list_picker(const Host *h) {
          strcmp(h->host_prompt_kind, "references-list") == 0 ||
          strcmp(h->host_prompt_kind, "goto-picker") == 0 ||
          strcmp(h->host_prompt_kind, "open-recent") == 0 ||
+         strcmp(h->host_prompt_kind, "man-section") == 0 ||
          strcmp(h->host_prompt_kind, "code-agent-picker") == 0 ||
          strcmp(h->host_prompt_kind, "code-model-picker") == 0;
 }

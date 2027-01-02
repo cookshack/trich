@@ -3619,6 +3619,8 @@ void host_man_pick_open(Host *h, const char *source) {
   h->man.pick_selection = 0;
   h->man.pick_error[0] = '\0';
   host_prompt_open(h, "man-section", "", "", "", "");
+  snprintf(h->host_prompt_placeholder, sizeof(h->host_prompt_placeholder),
+           "%s", "section");
   printf("info man_section_pick action=open count=%d source=%s\n",
          host_man_pick_count(h), source ? source : "");
   fflush(stdout);

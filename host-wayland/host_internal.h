@@ -3538,7 +3538,7 @@ typedef struct {
   char pane[96];
   char kind[32];
   char title[512];
-  int under_kind;        /* 0 none, 1 file suggestions/recents, 2 mounts */
+  int under_kind;        /* 0 none, 1 file suggestions/recents, 2 mounts, 3 man sections */
   int under_count;
   int under_top;
   int under_selected;

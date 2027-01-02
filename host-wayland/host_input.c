@@ -1924,7 +1924,7 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
     }
     return;
   }
-  if (host_prompt_focused(h) &&
+  if (host_prompt_focused(h) && !(panel_prompt && log_safe == 0) &&
       strcmp(h->host_prompt_kind, "man-section") == 0) {
     char qbuf[1100];
 

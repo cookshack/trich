@@ -5609,13 +5609,14 @@ redacted `host_prompt_error` and sends no request. Enter submits one async
 ms); the shared async response table tracks search/man request kinds
 separately from sync responses, so other service ops keep working while a page
 renders and async results never clobber sync state. An ambiguous page without an
-explicit section opens the window prompt kind `man-section`: a selectable
-section list overlay showing the page and returned sections (`Up`/`Down`/`C-n`/
-`C-p` select, `Enter` or pointer click opens the highlighted section, typing a
-section token then `Enter` opens it, invalid input stays open with an inline
-`invalid section` error and `host_prompt_error reason=invalid_section`, and
-`Escape`/`C-g` cancels the prompt leaving the ambiguous view/status); choosing
-a section submits the same async `man` request with `has_section=1`.
+explicit section opens the pane-local prompt panel kind `man-section` (the
+same docked prompt panel style as `man-query`, not a full-window overlay) with
+a selectable section list below the input: `Down`/`C-n`/`n`/`j` and `Up`/
+`C-p`/`p`/`k` select, `Enter` or pointer click opens the highlighted section,
+typing a section token then `Enter` opens it, invalid input stays open with an
+inline `invalid section` panel title and `host_prompt_error reason=invalid_section`,
+and `Escape`/`C-g` cancels the prompt leaving the ambiguous view/status);
+choosing a section submits the same async `man` request with `has_section=1`.
 
 The man page is a persistent service `kind:"builtin"` record (`surface:"man"`,
 restore policy `cleared`) with host-rendered content (`HostMan` in
@@ -7406,7 +7407,7 @@ preserving files on confirm/cancel.
 Editable window prompts (at minimum `compile`, `shell`, `open-file`,
 `open-dir`, `save-as`, `dir-create`/`dir-mkdir`, `dir-filter`, `dir-chmod`,
 `dir-link`, `code-prompt`, `code-steer`, `code-new`, `top-filter`,
-`man-query`, `search-query`, `search-path`, `vc-log-search`) render as a
+`man-query`, `man-section`, `search-query`, `search-path`, `vc-log-search`) render as a
 prominent multi-line Bred `Prompt.ask`-style panel docked at the top of the
 active pane, starting at the pane top in place of its modeline/Dir header row
 (no blank modeline row above the prompt text), instead of as a single-line

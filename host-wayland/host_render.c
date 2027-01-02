@@ -18347,6 +18347,36 @@ static void draw_prompt_panel_for_pane(Host *h, ShmBuffer *b,
                h->host_prompt_mounts_truncated);
       }
     }
+    else if (g.under_kind == 3) {
+      int i;
+
+      for (i = 0; i < g.under_visible; i++) {
+        int idx = g.under_top + i;
+        int ry = g.under_y0 + i * line_h;
+        double baseline;
+        char line[128];
+        const char *sec;
+
+        if (idx < 0 || idx >= g.under_count)
+          break;
+        if (ry + line_h > g.under_y1)
+          break;
+        if (idx == g.under_selected)
+          buf_fill_color(b, g.x0 + 2 * s, ry, g.x1 - 2 * s, ry + line_h,
+                         pal->overlay_selected_bg);
+        sec = h->man.result.ambiguous_sections &&
+                      h->man.result.ambiguous_sections[idx]
+                  ? h->man.result.ambiguous_sections[idx] : "";
+        snprintf(line, sizeof(line), "%s section %s",
+                 idx == g.under_selected ? ">" : " ", sec);
+        baseline = (double)ry + (double)h->ascent_px;
+        draw_text_run(h, b, line, strlen(line),
+                      (double)(g.x0 + 6 * s), baseline, g.x0, ry, g.x1,
+                      ry + line_h,
+                      idx == g.under_selected ? pal->text_emph
+                                              : pal->text_primary, 0);
+      }
+    }
   }
   if (host_prompt_panel_bottom_kind(h)) {
     if (g.y0 + s <= g.y1)
@@ -19078,92 +19108,6 @@ static void draw_references_overlay(Host *h, ShmBuffer *b) {
                   idx == sel ? pal->text_emph : pal->text_dim, 0);
   }
 }
-
-static void draw_man_section_overlay(Host *h, ShmBuffer *b) {
-  const HostPalette *pal = host_palette(h);
-  int s = h->scale > 0 ? h->scale : 1;
-  int x0 = h->margin_px;
-  int x1 = b->w - h->margin_px;
-  int y0 = h->content_top;
-  int y1 = h->status_top;
-  int rows;
-  int count;
-  int sel;
-  int top;
-  int i;
-  char header[640];
-  char typed[64];
-  size_t tn = 0;
-  size_t k;
-  double baseline;
-
-  if (!h || !b || !h->host_prompt_active ||
-      strcmp(h->host_prompt_kind, "man-section") != 0)
-    return;
-  if (x1 <= x0 || y1 <= y0)
-    return;
-  count = host_man_pick_count(h);
-  if (count <= 0)
-    return;
-  sel = host_man_pick_selected(h);
-  rows = (y1 - y0) / (h->line_h > 0 ? h->line_h : 1) - 1;
-  if (rows < 1)
-    rows = 1;
-  top = host_man_pick_top(h, rows);
-  buf_fill_color(b, x0, y0, x1, y1, pal->overlay_bg);
-  buf_fill_color(b, x0, y0, x1, y0 + s, pal->overlay_border);
-  buf_fill_color(b, x0, y0, x0 + s, y1, pal->overlay_border);
-  buf_fill_color(b, x1 - s, y0, x1, y1, pal->overlay_border);
-  buf_fill_color(b, x0, y1 - s, x1, y1, pal->overlay_border);
-  header[0] = '\0';
-  host_ui_text_log(h, "man-section", "Choose man section");
-  snprintf(header, sizeof(header), "Choose man section for %s",
-           h->man.page[0] ? h->man.page : "?");
-  if (h->host_prompt_text[0]) {
-    for (k = 0; h->host_prompt_text[k] && tn + 1 < sizeof(typed); k++) {
-      unsigned char c = (unsigned char)h->host_prompt_text[k];
-
-      if (c < 0x20 || c == 0x7f)
-        c = ' ';
-      typed[tn++] = (char)c;
-    }
-    typed[tn] = '\0';
-    if (tn) {
-      size_t used = strlen(header);
-
-      snprintf(header + used, sizeof(header) - used, "  typed: %s", typed);
-    }
-  }
-  if (h->man.pick_error[0]) {
-    size_t used = strlen(header);
-
-    snprintf(header + used, sizeof(header) - used, "  (invalid section)");
-  }
-  baseline = (double)y0 + (double)h->ascent_px;
-  draw_text_run(h, b, header, strlen(header), (double)(x0 + 6 * s),
-                baseline, x0, y0, x1, y1, pal->text_emph, 0);
-  for (i = 0; i < rows; i++) {
-    int idx = top + i;
-    int row_y = y0 + (1 + i) * h->line_h;
-    const char *sec;
-    char line[256];
-
-    if (idx >= count || row_y + h->line_h > y1)
-      break;
-    if (idx == sel)
-      buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + h->line_h,
-                     pal->overlay_selected_bg);
-    sec = h->man.result.ambiguous_sections &&
-                  h->man.result.ambiguous_sections[idx]
-              ? h->man.result.ambiguous_sections[idx] : "";
-    snprintf(line, sizeof(line), "%s %s", idx == sel ? ">" : " ", sec);
-    baseline = (double)row_y + (double)h->ascent_px;
-    draw_text_run(h, b, line, strlen(line), (double)(x0 + 6 * s), baseline,
-                  x0, y0, x1, y1,
-                  idx == sel ? pal->text_emph : pal->text_dim, 0);
-  }
-}
-
 
 static void draw_session_picker_overlay(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
@@ -23586,9 +23530,6 @@ void render_buffer(Host *h, ShmBuffer *b) {
   else if (h->svc && host_prompt_focused(h) &&
            strcmp(h->host_prompt_kind, "session-picker") == 0)
     draw_session_picker_overlay(h, cb);
-  else if (h->svc && host_prompt_focused(h) &&
-           strcmp(h->host_prompt_kind, "man-section") == 0)
-    draw_man_section_overlay(h, cb);
   else if (host_prompt_code_mounts_active(h) &&
            !host_prompt_panel_kind(h) && host_prompt_focused(h))
     draw_code_mounts_overlay(h, cb);
