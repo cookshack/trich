@@ -488,7 +488,7 @@ for (const mode of [ 'legacy', 'windowed' ]) {
     if (!/^info gutter surface=editable pane=pane-\d+ view=view-\d+ /m.test(blob))
       fail(mode + ' ' + name + ' editable gutter log missing')
     const asst = new RegExp('^info host_assist .* mode=' + mkey +
-      ' .* text="Assist ' + mname + ': File"', 'm')
+      ' .* text="Assist ' + mname + ': File, Code Sessions"', 'm')
     if (!asst.test(blob))
       fail(mode + ' ' + name + ' Assist mode/text mismatch (' + mkey + ')')
     if (name === 'script') {
@@ -737,7 +737,7 @@ if (!openRename.logs.some(l => / mode_key=shell mode_name=Shell lang=shell icon=
 const saveAs = afterGroup(/ command=save-as /, / command=open-file renamed\.py /)
 if (!saveAs.logs.some(l => / mode_key=python mode_name=Python lang=python icon=python icon_kind=badge /.test(l)))
   fail('save-as renamed.py Python modeline missing')
-if (!saveAs.logs.some(l => / mode=python .* text="Assist Python: File"/.test(l)))
+if (!saveAs.logs.some(l => / mode=python .* text="Assist Python: File, Code Sessions"/.test(l)))
   fail('save-as renamed.py Assist mode missing')
 const renamed = afterGroup(/ command=open-file renamed\.py /, / command=open-file reload\.txt /)
 const dlines1 = renamed.logs.filter(l => l.startsWith('info describe_buffer_line '))
@@ -761,7 +761,7 @@ if (!/ mode_key=shell mode_name=Shell lang=shell icon=shell icon_kind=shell /.te
   fail('reload.txt pre-revert shell modeline missing')
 if (!/ mode_key=python mode_name=Python lang=python icon=python icon_kind=badge /.test(after))
   fail('reload.txt post-revert Python modeline missing')
-if (!/ mode=python .* text="Assist Python: File"/.test(after))
+if (!/ mode=python .* text="Assist Python: File, Code Sessions"/.test(after))
   fail('reload.txt post-revert Assist Python missing')
 if (!after.includes('text="Mode Name: Python"') ||
     !after.includes('text="Mode Key: python"') ||
@@ -773,7 +773,7 @@ const three = stepGroups('l3.out')
 const tree = three.lines.join('\n')
 if (!/ mode_key=python mode_name=Python lang=python icon=python icon_kind=badge /.test(tree))
   fail('restored windowed restore-script Python modeline missing')
-if (!/ mode=python .* text="Assist Python: File"/.test(tree))
+if (!/ mode=python .* text="Assist Python: File, Code Sessions"/.test(tree))
   fail('restored windowed restore-script Assist Python missing')
 if (!tree.includes('text="Mode Name: Python"') ||
     !tree.includes('text="Mode Key: python"'))

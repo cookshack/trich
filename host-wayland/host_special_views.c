@@ -14368,20 +14368,13 @@ static int host_code_sessions_depth(const ServiceView *v,
 static int host_code_sessions_dir_match(Host *h, const ServiceViewEntry *ce,
                                         const ServiceSession *s) {
   char dir[4096];
-  char wraw[4096];
-  char dabs[4096];
-  char wabs[4096];
 
   if (!h || !h->svc || !ce || !s || !s->work || !s->work[0])
     return 0;
   dir[0] = '\0';
   if (!host_entry_current_dir(h, ce, dir, sizeof(dir)) || !dir[0])
     return 1;
-  snprintf(wraw, sizeof(wraw), "%s", s->work);
-  if (host_current_dir_abs(h, dir, dabs, sizeof(dabs)) == 0 &&
-      host_current_dir_abs(h, wraw, wabs, sizeof(wabs)) == 0)
-    return strcmp(dabs, wabs) == 0;
-  return strcmp(dir, wraw) == 0;
+  return host_dir_matches_work(h, dir, s->work);
 }
 
 static int host_code_sessions_has_attention(const ServiceView *v,

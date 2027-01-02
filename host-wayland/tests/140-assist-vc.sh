@@ -247,7 +247,7 @@ for (const s of statuses) {
     fail('footer link cell geometry missing: ' + JSON.stringify(s))
 }
 // Mode summary text / sections preserved from card 027.
-if (!statuses.some(s => s.mode === 'text' && s.text === 'Assist Text: File'))
+if (!statuses.some(s => s.mode === 'text' && s.text === 'Assist Text: File, Code Sessions'))
   fail('editable text changed')
 if (!statuses.some(s => s.mode === 'dir' && s.sections === '4' &&
     s.text === 'Assist Dir: Directory, Listing, Marks, Code Sessions'))

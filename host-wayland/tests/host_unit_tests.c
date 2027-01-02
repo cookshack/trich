@@ -5202,6 +5202,32 @@ static void test_ui_tuning_options(void) {
         "ui tuning resets to defaults");
 }
 
+static void test_assist_dir_match(void) {
+  static Host h;
+
+  memset(&h, 0, sizeof(h));
+  snprintf(h.host_file_root, sizeof(h.host_file_root), "%s",
+           "/workspace/repo");
+  CHECK(host_dir_matches_work(&h, "/workspace/repo/sub",
+                              "/workspace/repo/sub"),
+        "exact dir matches session work");
+  CHECK(host_dir_matches_work(&h, "sub", "/workspace/repo/sub"),
+        "relative dir resolves against workspace root");
+  CHECK(!host_dir_matches_work(&h, ".", "/workspace/repo/sub"),
+        "workspace root does not match sub session work");
+  CHECK(host_dir_matches_work(&h, ".", "/workspace/repo"),
+        "relative workspace root matches root session work");
+  CHECK(host_dir_matches_work(&h, "./", "/workspace/repo/"),
+        "trailing slash and ./ normalize before compare");
+  CHECK(!host_dir_matches_work(&h, "/workspace/repo",
+                               "/workspace/repo/sub"),
+        "root does not match nested session work");
+  CHECK(!host_dir_matches_work(&h, "/workspace/repo", ""),
+        "missing session work never matches");
+  CHECK(host_dir_matches_work(&h, "", "/workspace/repo/sub"),
+        "missing buffer dir leaves list unfiltered");
+}
+
 int main(void) {
   test_command_canon();
   test_function_key_names();
@@ -5259,6 +5285,7 @@ int main(void) {
   test_test_buf_helpers();
   test_color_glyph_blit();
   test_ui_tuning_options();
+  test_assist_dir_match();
   printf("unit: host in-process checks=%d failures=%d\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }

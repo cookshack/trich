@@ -2380,6 +2380,24 @@ int host_current_dir_abs(const Host *h, const char *cur, char *out,
   return 0;
 }
 
+/* Compare a buffer directory and a Code session work directory after the
+ * same lexical absolute-path resolution used by the per-directory Code
+ * Sessions browser. A missing/unknown work dir never matches; a missing
+ * buffer dir leaves the caller's list unfiltered (parity with that browser). */
+int host_dir_matches_work(const Host *h, const char *dir, const char *work) {
+  char dabs[4096];
+  char wabs[4096];
+
+  if (!dir || !dir[0])
+    return 1;
+  if (!work || !work[0])
+    return 0;
+  if (host_current_dir_abs(h, dir, dabs, sizeof(dabs)) == 0 &&
+      host_current_dir_abs(h, work, wabs, sizeof(wabs)) == 0)
+    return strcmp(dabs, wabs) == 0;
+  return strcmp(dir, work) == 0;
+}
+
 void host_current_dir_log(const Host *h, const char *kind,
                           const char *source, const char *event) {
   char dir[256];

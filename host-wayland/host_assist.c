@@ -1683,6 +1683,9 @@ static void assist_trim_line(const char *s, size_t start, size_t end,
     snprintf(out, cap, "(blank)");
 }
 
+static void assist_add_code_sessions(Host *h, HostAssist *a,
+                                     const ServiceView *v, const char *dir);
+
 static void assist_build_pages(Host *h, HostAssist *a, const char *body,
                                int point_line, const char *target,
                                const HostModeInfo *mi) {
@@ -1803,6 +1806,7 @@ static void assist_build_editable(Host *h, HostAssist *a,
 
     assist_footer_dir_for(h, e, "file", dir[0] ? dir : ".", fdir,
                           sizeof(fdir));
+    assist_add_code_sessions(h, a, v, fdir);
     assist_add_footers(h, a, fdir, "file");
   }
 }
@@ -1835,7 +1839,8 @@ static int assist_session_is_main_code(const ServiceView *v,
   return 1;
 }
 
-static void assist_add_code_sessions(HostAssist *a, const ServiceView *v) {
+static void assist_add_code_sessions(Host *h, HostAssist *a,
+                                     const ServiceView *v, const char *dir) {
   AssistSec sec;
   const ServiceViewEntry *ae = v ? service_active_entry(v) : NULL;
   int active = v ? host_active_session_index(v) : -1;
@@ -1855,6 +1860,8 @@ static void assist_add_code_sessions(HostAssist *a, const ServiceView *v) {
       int current;
 
       if (!assist_session_is_main_code(v, ss))
+        continue;
+      if (!host_dir_matches_work(h, dir, ss->work))
         continue;
       se = (ss->view && ss->view[0])
                ? service_view_find_entry(v, ss->view) : NULL;
@@ -1893,6 +1900,9 @@ static void assist_add_code_sessions(HostAssist *a, const ServiceView *v) {
           (!se->lane_kind || strcmp(se->lane_kind, "adopt") != 0))
         continue;
       if (se->lane_kind && strcmp(se->lane_kind, "call") == 0)
+        continue;
+      if (!host_dir_matches_work(h, dir,
+                                 se->current_dir ? se->current_dir : ""))
         continue;
       tid = se->session_id && se->session_id[0] ? se->session_id : se->id;
       if (!tid || !tid[0])
@@ -2008,12 +2018,12 @@ static void assist_build_dir(Host *h, HostAssist *a, const ServiceView *v,
                    HOST_ASSIST_ACTION_NONE, 0, NULL, NULL);
     assist_sec_end(&sec);
   }
-  assist_add_code_sessions(a, v);
   {
     char fdir[1024];
 
     assist_footer_dir_for(h, e, "listing", path[0] ? path : ".", fdir,
                           sizeof(fdir));
+    assist_add_code_sessions(h, a, v, fdir);
     assist_add_footers(h, a, fdir, "listing");
   }
 }
@@ -2742,12 +2752,16 @@ static void host_assist_build_content_pass(Host *h) {
     assist_build_editable(h, a, v, NULL, &mi);
   else if (h->svc && v && v->n_panes == 0 && v->has_buffer) {
     /* Legacy service local buffer shape: header already names the buffer. */
+    char fdir[1024];
+
     assist_add_section(a, "File");
     assist_addf(a, HOST_ASSIST_LINE_TEXT, "State: %s",
                 v->modified ? "Modified" : "Clean");
     if (v->point_line >= 0)
       assist_addf(a, HOST_ASSIST_LINE_TEXT, "Line: %d, Col: %d",
                   v->point_line + 1, v->point_col + 1);
+    (void)host_active_current_dir(h, fdir, sizeof(fdir));
+    assist_add_code_sessions(h, a, v, fdir);
     {
       char wdir[1024];
 

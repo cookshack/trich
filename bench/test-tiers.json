@@ -258,7 +258,8 @@
       "287-code-remove-from-here.sh",
       "288-code-toggle-keeps-scroll.sh",
       "289-code-assist-subs-fill.sh",
-      "290-code-subagents-filter-restore.sh"
+      "290-code-subagents-filter-restore.sh",
+      "291-assist-code-sessions-dir.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -501,14 +502,15 @@
       "287-code-remove-from-here.sh",
       "288-code-toggle-keeps-scroll.sh",
       "289-code-assist-subs-fill.sh",
-      "290-code-subagents-filter-restore.sh"
+      "290-code-subagents-filter-restore.sh",
+      "291-assist-code-sessions-dir.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 238,
+      "feature": 239,
       "toplevel": 5,
-      "full": 243,
-      "fast": 234
+      "full": 244,
+      "fast": 235
     }
   },
   "logic_go": {

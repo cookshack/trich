@@ -4673,6 +4673,7 @@ int host_entry_current_dir(const Host *h, const ServiceViewEntry *e,
 int host_active_current_dir(const Host *h, char *out, size_t cap);
 int host_current_dir_abs(const Host *h, const char *cur, char *out,
                          size_t cap);
+int host_dir_matches_work(const Host *h, const char *dir, const char *work);
 void host_current_dir_log(const Host *h, const char *kind, const char *source,
                           const char *event);
 int host_current_dir_script(Host *h, char *rest);

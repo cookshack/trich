@@ -480,10 +480,10 @@ if (!pages || pages.heading !== 'Pages (2)' || pages.rows !== '2' ||
   fail('pages section mismatch: ' + JSON.stringify(secs))
 if (!dirSec || dirSec.rows !== '1' || dirSec.action_rows !== '0')
   fail('editable dir line section missing: ' + JSON.stringify(secs))
-if (!lines.some(l => /^info host_assist .* surface=document .* mode=text .* sections=2 .* text="Assist Text: File, Pages \(2\)"/.test(l)))
+if (!lines.some(l => /^info host_assist .* surface=document .* mode=text .* sections=3 .* text="Assist Text: File, Pages \(2\), Code Sessions"/.test(l)))
   fail('Pages text missing')
-if (!lines.some(l => /^info host_assist .* surface=document .* mode=text .* actions=2 /.test(l)))
-  fail('Pages + Dir link actions count missing')
+if (!lines.some(l => /^info host_assist .* surface=document .* mode=text .* actions=6 /.test(l)))
+  fail('Pages + Code Sessions + Dir link actions count missing')
 fs.writeFileSync(Path.join(dir, 'pages-action.txt'), [
   'assist on',
   'open-file pages.txt 1 1',
@@ -544,9 +544,9 @@ const dirs = lines.filter(l => l.startsWith('info host_assist_section ') && / ke
 if (dirs.length < 3)
   fail('editable dir line section missing for plain/diff/nested files')
 const textLogs = lines.filter(l => l.startsWith('info host_assist ') && / surface=document /.test(l))
-if (!textLogs.some(l => / mode=text .* text="Assist Text: File"/.test(l)))
+if (!textLogs.some(l => / mode=text .* text="Assist Text: File, Code Sessions"/.test(l)))
   fail('plain editable summary missing')
-if (!textLogs.some(l => / mode=diff .* text="Assist Diff: File"/.test(l)))
+if (!textLogs.some(l => / mode=diff .* text="Assist Diff: File, Code Sessions"/.test(l)))
   fail('diff file not detected as diff mode')
 console.log('  no-formfeed/diff pages exclusion + dir line assertions PASS')
 NODE
@@ -655,8 +655,8 @@ const f = fields(a)
 if (f.dir_counts !== '1' || f.dir_files !== '0' || f.dir_dirs !== '0')
   fail('empty dir counts not zero: ' + JSON.stringify(f))
 const cs = lines.filter(l => l.startsWith('info host_assist_section ') && / key=code-sessions /.test(l)).map(fields).pop()
-if (!cs || Number(cs.rows) < 1 || Number(cs.action_rows) !== Number(cs.rows))
-  fail('Dir Code Sessions rows/actions mismatch: ' + JSON.stringify(cs))
+if (!cs || cs.rows !== '1' || cs.action_rows !== '0')
+  fail('Dir Code Sessions None rows/actions mismatch: ' + JSON.stringify(cs))
 console.log('  empty Dir counts PASS')
 NODE
 

@@ -7861,12 +7861,14 @@ sections/scroll refresh emits no new `window_request` ops or subprocesses
 - **Dir extras**: `dir-counts` renders `N files, M dirs` from the visible
   listing entries (links separate in the summary/log; updates on filter/sort/
   marks/refresh; empty dirs show zero cleanly) as a headingless row before the
-  `Directory`/`Listing`/`Marks` summary sections. `Code Sessions` lists main
-  and adopted subsession/worker Code sessions mapped from the single current
-  workspace/session list (native has one workspace/session list today;
-  `call` subagent lanes are excluded from this Dir list while the Code view
-  `Subagents` section lists them), bounded titles, status/current marker, dim
-  `None` when empty.
+  `Directory`/`Listing`/`Marks` summary sections. `Code Sessions` lists only
+  main and adopted subsession/worker Code sessions whose `work` directory
+  matches the Dir buffer's current directory (same normalized-absolute match
+  as the standalone Code Sessions browser; sessions with no work dir are
+  excluded, and untitled/unknown buffer dirs fall back to the workspace root),
+  so navigating into a subdirectory filters the list. Bounded titles,
+  status/current marker, dim `None` when the current directory has no matching
+  sessions. Closed history rows are not shown here.
   Clicking a session row validates the target is still present and calls the
   existing `host_session_select` focus path (`host_assist_action` log, focus/
   current update, PPM evidence); clicking the current/stale/closed row is a
@@ -7875,7 +7877,8 @@ sections/scroll refresh emits no new `window_request` ops or subprocesses
   `lane_kind=="call"`) and `Subsessions` (`adopt` lanes) sections; the
   redundant `Session` heading, `Title` row, and
   agent/model/status/session-count/prompt metadata rows are omitted.
-  `Code Sessions` is shown only in Dir Assist, not in Code buffers;
+  `Code Sessions` is shown in Dir and File (open-file) Assist, not in Code
+  buffers;
   The active lane's leading name and state mark use the focused-pane blue
   (`pane_focus_border`) instead of `text_emph`; the redundant `Lane:` metadata
   row is omitted because the highlighted Main/Subagents/Subsessions row already
@@ -7904,6 +7907,13 @@ sections/scroll refresh emits no new `window_request` ops or subprocesses
   command send explicit `code-config` action `subagents-filter` requests with
   no default key binding (`tests/243-code-subagents-filter.sh`,
   `tests/290-code-subagents-filter-restore.sh`).
+- **File extras**: open-file/editable Assist shows the same `Code Sessions`
+  section after `File` / optional `Pages (N)` and before the headingless
+  `Dir:` footer, filtered to the opened file's directory (the same directory
+  rule as the footer: entry `current_dir` or parent of the file path; untitled
+  buffers use the workspace root). Its rows, current marker, `None` empty
+  state, click/`host_session_select` action, fill sizing and scrollbar are
+  shared with Dir Assist; closed history is not shown.
 - **Man extras**: `Sections` lists the current host Man result TOC titles
   (bounded, skipped/hidden when the page has no sections) with the current
   section marker. Clicking a section validates the man request/page and calls
