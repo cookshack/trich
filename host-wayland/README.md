@@ -7896,12 +7896,12 @@ sections/scroll refresh emits no new `window_request` ops or subprocesses
   as the standalone Code Sessions browser; sessions with no work dir are
   excluded, and untitled/unknown buffer dirs fall back to the workspace root),
   so navigating into a subdirectory filters the list. Rows draw the same
-  fixed-width leading state glyph as the Code Sessions browser first column
-  (`?` question, `⚑` permission, `!` error, `x` tool error, `◌` running,
-  `✔` done, `▪` stopped; idle has no state glyph) followed by the session
-  title — no bracketed `[status]` suffix. Bounded titles/current marker, dim
-  `None` when the current directory has no matching sessions. Closed history
-  rows are not shown here.
+  leading state glyph as the Code Sessions browser first column (`?` question,
+  `⚑` permission, `!` error, `x` tool error, `◌` running, `✔` done, `▪`
+  stopped; idle has no state glyph) followed by one space and the session
+  title — no bracketed `[status]` suffix and no extra alignment padding.
+  Bounded titles/current marker, dim `None` when the current directory has no
+  matching sessions. Closed history rows are not shown here.
   Clicking a session row validates the target is still present and calls the
   existing `host_session_select` focus path (`host_assist_action` log, focus/
   current update, PPM evidence); clicking the current/stale/closed row is a

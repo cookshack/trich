@@ -1842,15 +1842,10 @@ static int assist_session_is_main_code(const ServiceView *v,
 static void assist_code_session_row_text(char *out, size_t cap,
                                          const char *glyph,
                                          const char *title) {
-  int gw = glyph && glyph[0]
-               ? display_width_segment(glyph, strlen(glyph), NULL) : 0;
-
-  if (gw <= 0)
-    snprintf(out, cap, "   %s", title);
-  else if (gw == 1)
-    snprintf(out, cap, "%s  %s", glyph, title);
-  else
+  if (glyph && glyph[0])
     snprintf(out, cap, "%s %s", glyph, title);
+  else
+    snprintf(out, cap, "%s", title);
 }
 
 static const char *assist_entry_display_state(const ServiceViewEntry *e) {
