@@ -259,7 +259,8 @@
       "288-code-toggle-keeps-scroll.sh",
       "289-code-assist-subs-fill.sh",
       "290-code-subagents-filter-restore.sh",
-      "291-assist-code-sessions-dir.sh"
+      "291-assist-code-sessions-dir.sh",
+      "292-code-overview-attention-colors.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -503,14 +504,15 @@
       "288-code-toggle-keeps-scroll.sh",
       "289-code-assist-subs-fill.sh",
       "290-code-subagents-filter-restore.sh",
-      "291-assist-code-sessions-dir.sh"
+      "291-assist-code-sessions-dir.sh",
+      "292-code-overview-attention-colors.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 239,
+      "feature": 240,
       "toplevel": 5,
-      "full": 244,
-      "fast": 235
+      "full": 245,
+      "fast": 236
     }
   },
   "logic_go": {

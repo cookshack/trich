@@ -12441,6 +12441,96 @@ static HostColor host_attention_dir_color(const HostPalette *pal,
   return pal->syntax[classes[idx]];
 }
 
+/* Semantic attention-kind glyph colour. Keeps SYN_ERROR red reserved for
+ * errors/attention and uses the same contrast-tuned palette classes as the
+ * directory palette so every theme pack stays readable. */
+static HostColor host_attention_kind_color(const HostPalette *pal,
+                                           const char *kind,
+                                           HostColor fallback) {
+  if (!pal || !kind || !kind[0])
+    return fallback;
+  if (strcmp(kind, "permission") == 0)
+    return pal->syntax[SYN_CONSTANT];
+  if (strcmp(kind, "question") == 0)
+    return pal->syntax[SYN_TYPE];
+  if (strcmp(kind, "tool-error") == 0 || strcmp(kind, "error") == 0)
+    return pal->syntax[SYN_ERROR];
+  if (strcmp(kind, "ready") == 0)
+    return pal->syntax[SYN_STRING];
+  return fallback;
+}
+
+/* Resolve an attention row's owning Code view/session work dir (or a session
+ * row's work dir) to a canonical absolute path. require_dir also checks that
+ * the path is an existing directory; colour keying only needs the canonical
+ * path so colours stay stable during a transient stat failure. */
+static int host_attention_row_dir_abs(Host *h, const ServiceView *v,
+                                      const ServiceSession *const *sess,
+                                      int n_sess, const ServiceAttention *a,
+                                      const ServiceSession *s, int require_dir,
+                                      char *out, size_t cap) {
+  const ServiceViewEntry *e;
+  struct stat st;
+  char raw[4096];
+  char abs[4096];
+  int i;
+
+  if (out && cap > 0)
+    out[0] = '\0';
+  if (!h || !v || !out || cap == 0)
+    return 0;
+  raw[0] = '\0';
+  if (a) {
+    if (!a->view || !a->view[0])
+      return 0;
+    for (i = 0; i < n_sess; i++) {
+      const ServiceSession *cs = sess[i];
+
+      if (cs && cs->view && strcmp(cs->view, a->view) == 0 &&
+          cs->work && cs->work[0]) {
+        snprintf(raw, sizeof(raw), "%s", cs->work);
+        break;
+      }
+    }
+    if (!raw[0] && a->session && a->session[0]) {
+      for (i = 0; i < n_sess; i++) {
+        const ServiceSession *cs = sess[i];
+
+        if (cs && cs->id && strcmp(cs->id, a->session) == 0 &&
+            cs->work && cs->work[0]) {
+          snprintf(raw, sizeof(raw), "%s", cs->work);
+          break;
+        }
+      }
+    }
+    if (!raw[0]) {
+      e = service_view_find_entry(v, a->view);
+      if (e)
+        (void)host_entry_current_dir(h, e, raw, sizeof(raw));
+    }
+  }
+  else if (s) {
+    if (s->work && s->work[0])
+      snprintf(raw, sizeof(raw), "%s", s->work);
+  }
+  if (!raw[0])
+    return 0;
+  abs[0] = '\0';
+  if (host_current_dir_abs(h, raw, abs, sizeof(abs)) != 0)
+    return 0;
+  if (abs[0] != '/' || host_file_path_has_control(abs) ||
+      host_dir_header_target_reason(abs) != NULL)
+    return 0;
+  if (require_dir) {
+    if (stat(abs, &st) != 0 || !S_ISDIR(st.st_mode))
+      return 0;
+  }
+  if (strlen(abs) >= cap)
+    return 0;
+  snprintf(out, cap, "%s", abs);
+  return 1;
+}
+
 static void host_attention_layout_build(const Host *h, const ServiceView *v,
                                         const ServiceSession *const *sess,
                                         int n_sess, int x0, int x1,
@@ -12606,6 +12696,31 @@ static void host_attention_log_geometry(Host *h) {
          lay.content_y0, lay.line_h, lay.scale, lay.cell_w, lay.pad_px,
          lay.title_x, lay.title_start_col, lay.title_cols, lay.dir_x,
          lay.dir_start_col, lay.dir_cols, lay.display_rows);
+  for (i = 0; i < v->n_attention; i++) {
+    const ServiceAttention *a = &v->attention[i];
+    const HostPalette *pal = host_palette(h);
+    HostColor fallback = pal->text_primary;
+    HostColor icon_color = host_attention_kind_color(pal, a->kind, fallback);
+    HostColor title_color = fallback;
+    char dir_abs[4096];
+    int have_dir;
+    uint64_t dir_hash = 0;
+
+    dir_abs[0] = '\0';
+    have_dir = host_attention_row_dir_abs(h, v, sess, n_sess, a, NULL, 0,
+                                           dir_abs, sizeof(dir_abs));
+    if (have_dir) {
+      title_color = host_attention_dir_color(pal, dir_abs);
+      dir_hash = host_path_dir_fingerprint(dir_abs);
+    }
+    printf("info attention_buffer_row row=%d index=%d kind=%s id=%s "
+           "icon_color=%02x%02x%02x title_color=%02x%02x%02x "
+           "title_source=%s dir_hash=%016llx\n",
+           i, i, a->kind ? a->kind : "", a->id ? a->id : "",
+           icon_color.r, icon_color.g, icon_color.b,
+           title_color.r, title_color.g, title_color.b,
+           have_dir ? "dir" : "text", (unsigned long long)dir_hash);
+  }
   for (i = 0; i < n_sess; i++) {
     HostAttentionDir d;
     HostColor dir_color;
@@ -13312,15 +13427,10 @@ static int host_attention_selected_dir(Host *h, char *out, size_t cap) {
   const ServiceAttention *a = NULL;
   const ServiceSession *sess[HOST_ATTENTION_MAX_SESSIONS];
   const ServiceSession *s = NULL;
-  const ServiceViewEntry *e;
-  struct stat st;
-  char raw[4096];
-  char abs[4096];
   int n_att;
   int n_sess;
   int count;
   int index;
-  int i;
 
   if (out && cap)
     out[0] = '\0';
@@ -13337,55 +13447,11 @@ static int host_attention_selected_dir(Host *h, char *out, size_t cap) {
   index = h->attention.selection;
   if (count <= 0 || index < 0 || index >= count)
     return 0;
-  raw[0] = '\0';
-  if (index < n_att) {
+  if (index < n_att)
     a = &v->attention[index];
-    if (!a || !a->view || !a->view[0])
-      return 0;
-    for (i = 0; i < n_sess; i++) {
-      const ServiceSession *cs = sess[i];
-
-      if (cs && cs->view && strcmp(cs->view, a->view) == 0 &&
-          cs->work && cs->work[0]) {
-        snprintf(raw, sizeof(raw), "%s", cs->work);
-        break;
-      }
-    }
-    if (!raw[0] && a->session && a->session[0]) {
-      for (i = 0; i < n_sess; i++) {
-        const ServiceSession *cs = sess[i];
-
-        if (cs && cs->id && strcmp(cs->id, a->session) == 0 &&
-            cs->work && cs->work[0]) {
-          snprintf(raw, sizeof(raw), "%s", cs->work);
-          break;
-        }
-      }
-    }
-    if (!raw[0]) {
-      e = service_view_find_entry(v, a->view);
-      if (e)
-        (void)host_entry_current_dir(h, e, raw, sizeof(raw));
-    }
-  }
-  else {
+  else
     s = sess[index - n_att];
-    if (s && s->work && s->work[0])
-      snprintf(raw, sizeof(raw), "%s", s->work);
-  }
-  if (!raw[0])
-    return 0;
-  abs[0] = '\0';
-  if (host_current_dir_abs(h, raw, abs, sizeof(abs)) != 0)
-    return 0;
-  if (abs[0] != '/' || host_file_path_has_control(abs))
-    return 0;
-  if (stat(abs, &st) != 0 || !S_ISDIR(st.st_mode))
-    return 0;
-  if (strlen(abs) >= cap)
-    return 0;
-  snprintf(out, cap, "%s", abs);
-  return 1;
+  return host_attention_row_dir_abs(h, v, sess, n_sess, a, s, 1, out, cap);
 }
 
 int host_attention_key(Host *h, const char *seq) {
@@ -13786,20 +13852,41 @@ static const char *host_attention_session_icon(const ServiceSession *s) {
 }
 
 /* Canonical visible text of one attention row (shared by drawing, search
- * matching and highlighting so offset/column mappings never drift). */
-static void host_attention_item_line(const ServiceAttention *a, char *line,
-                                     size_t cap) {
+ * matching and highlighting so offset/column mappings never drift). The
+ * optional parts output records each coloured run's byte span and display
+ * column in the same concatenated line. */
+enum {
+  HOST_ATTENTION_PART_ICON = 1,
+  HOST_ATTENTION_PART_TITLE = 2,
+  HOST_ATTENTION_PART_MESSAGE = 3,
+  HOST_ATTENTION_MAX_PARTS = 3
+};
+
+typedef struct {
+  int kind;
+  size_t off;
+  size_t len;
+  int col;
+} HostAttentionPart;
+
+static int host_attention_item_parts(const ServiceAttention *a, char *line,
+                                     size_t cap, HostAttentionPart *out_parts,
+                                     int max_parts) {
   const char *kind = a && a->kind ? a->kind : "";
-  const char *title = a && a->title ? a->title : "";
+  const char *raw_title = a && a->title ? a->title : "";
+  const char *title = raw_title;
   const char *message = a && a->message ? a->message : "";
+  const char *texts[3];
+  int kinds[3];
   char iconbuf[32];
-  const char *parts[4];
-  size_t nparts = 0;
-  size_t pi;
+  int nparts = 0;
+  int nout = 0;
+  int col = 0;
   size_t used = 0;
+  int pi;
 
   if (!line || cap == 0)
-    return;
+    return 0;
   line[0] = '\0';
   if (strncmp(title, "Code: ", 6) == 0)
     title += 6;
@@ -13811,20 +13898,57 @@ static void host_attention_item_line(const ServiceAttention *a, char *line,
      * column with the 2-cell glyphs (⚑ / ✘ / ✔). */
     snprintf(iconbuf, sizeof(iconbuf), "%s%s", icon,
              icon_w == 1 ? " " : "");
-    parts[nparts++] = iconbuf;
+    texts[nparts] = iconbuf;
+    kinds[nparts] = HOST_ATTENTION_PART_ICON;
+    nparts++;
   }
-  if (title[0])
-    parts[nparts++] = title;
-  if (message[0] && strcmp(message, a && a->title ? a->title : "") != 0)
-    parts[nparts++] = message;
+  if (title[0]) {
+    texts[nparts] = title;
+    kinds[nparts] = HOST_ATTENTION_PART_TITLE;
+    nparts++;
+  }
+  if (message[0] && strcmp(message, raw_title) != 0) {
+    texts[nparts] = message;
+    kinds[nparts] = HOST_ATTENTION_PART_MESSAGE;
+    nparts++;
+  }
   for (pi = 0; pi < nparts; pi++) {
-    int wrote = snprintf(line + used, cap - used, "%s%s",
-                         pi == 0 ? "" : (pi == 1 ? " " : "  "), parts[pi]);
+    const char *sep = pi == 0 ? "" : (pi == 1 ? " " : "  ");
+    size_t sep_len = strlen(sep);
+    int part_col;
+    size_t part_off;
+    int wrote;
 
-    if (wrote < 0 || (size_t)wrote >= cap - used)
+    if (used + sep_len >= cap)
       break;
+    if (sep_len) {
+      memcpy(line + used, sep, sep_len);
+      used += sep_len;
+      col += (int)display_width_segment(sep, sep_len, NULL);
+    }
+    part_col = col;
+    part_off = used;
+    wrote = snprintf(line + used, cap - used, "%s", texts[pi]);
+    if (wrote < 0 || (size_t)wrote >= cap - used) {
+      line[used] = '\0';
+      break;
+    }
     used += (size_t)wrote;
+    col += (int)display_width_segment(texts[pi], (size_t)wrote, NULL);
+    if (out_parts && nout < max_parts) {
+      out_parts[nout].kind = kinds[pi];
+      out_parts[nout].off = part_off;
+      out_parts[nout].len = (size_t)wrote;
+      out_parts[nout].col = part_col;
+      nout++;
+    }
   }
+  return nout;
+}
+
+static void host_attention_item_line(const ServiceAttention *a, char *line,
+                                     size_t cap) {
+  (void)host_attention_item_parts(a, line, cap, NULL, 0);
 }
 
 
@@ -13893,19 +14017,43 @@ void host_attention_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
     baseline = (double)row_y + (double)h->ascent_px;
     if (disp < n_att) {
       const ServiceAttention *a = &v->attention[disp];
+      HostAttentionPart parts[HOST_ATTENTION_MAX_PARTS];
+      HostColor row_fg;
+      HostColor icon_color;
+      char dir_abs[4096];
+      HostColor title_color;
+      int n_parts;
+      int pi;
 
       selected = disp == h->attention.selection;
       if (selected)
         buf_fill_color(b, x0 + 2 * s, row_y + 2 * s, x1 - 2 * s,
                        row_y + h->line_h - 2 * s, pal->overlay_selected_bg);
-      host_attention_item_line(a, line, sizeof(line));
+      row_fg = selected ? pal->text_emph : pal->text_primary;
+      icon_color = host_attention_kind_color(pal, a->kind, row_fg);
+      dir_abs[0] = '\0';
+      title_color = host_attention_row_dir_abs(h, v, sess, n_sess, a, NULL, 0,
+                                                dir_abs, sizeof(dir_abs))
+                      ? host_attention_dir_color(pal, dir_abs)
+                      : row_fg;
+      n_parts = host_attention_item_parts(a, line, sizeof(line), parts,
+                                          HOST_ATTENTION_MAX_PARTS);
       if (h->view_search.active &&
           h->view_search.kind == HOST_VIEW_SEARCH_ATTENTION)
         host_view_search_draw_matches(h, b, line, strlen(line), disp, 0,
                                       (double)lay.pad_px, row_y, 0, x0, x1);
-      draw_text_run(h, b, line, strlen(line), (double)lay.pad_px, baseline,
-                    x0, row_y, x1, content_bottom,
-                    selected ? pal->text_emph : pal->text_primary, 0);
+      for (pi = 0; pi < n_parts; pi++) {
+        HostColor part_color = row_fg;
+
+        if (parts[pi].kind == HOST_ATTENTION_PART_ICON)
+          part_color = icon_color;
+        else if (parts[pi].kind == HOST_ATTENTION_PART_TITLE)
+          part_color = title_color;
+        draw_text_run(h, b, line + parts[pi].off, parts[pi].len,
+                      (double)lay.pad_px +
+                          (double)parts[pi].col * lay.cell_w,
+                      baseline, x0, row_y, x1, content_bottom, part_color, 0);
+      }
       continue;
     }
     if (disp == n_att) {
