@@ -1599,7 +1599,7 @@ M5 host cockpit (M5-T3, pure service client):
   `C-g` (or `Escape`) restores the same open Code prompt. Opening any nested
   temporary prompt/overlay from a focused Code prompt — `A-x`/`A-x` Execute,
   open-file/open-dir/save-as, session picker, describe-key/command,
-  man-query, workspace-symbol/references, open-recent, shell/compile, VC/Apt
+  man-query/man-section, workspace-symbol/references, open-recent, shell/compile, VC/Apt
   prompts, spell/goto pickers — parks the Code prompt underneath and
   cancelling that prompt restores it (Execute submit restores too when the
   command stays on the same view; view/file switches keep it parked for
@@ -5605,7 +5605,14 @@ redacted `host_prompt_error` and sends no request. Enter submits one async
 `man` request (default 5000 ms bounded timeout, script/`man timeout` 1..30000
 ms); the shared async response table tracks search/man request kinds
 separately from sync responses, so other service ops keep working while a page
-renders and async results never clobber sync state.
+renders and async results never clobber sync state. An ambiguous page without an
+explicit section opens the window prompt kind `man-section`: a selectable
+section list overlay showing the page and returned sections (`Up`/`Down`/`C-n`/
+`C-p` select, `Enter` or pointer click opens the highlighted section, typing a
+section token then `Enter` opens it, invalid input stays open with an inline
+`invalid section` error and `host_prompt_error reason=invalid_section`, and
+`Escape`/`C-g` cancels the prompt leaving the ambiguous view/status); choosing
+a section submits the same async `man` request with `has_section=1`.
 
 The man page is a persistent service `kind:"builtin"` record (`surface:"man"`,
 restore policy `cleared`) with host-rendered content (`HostMan` in
@@ -5672,8 +5679,9 @@ view while a request is in flight sends `man-cancel` with the original request
 id; successful non-man service requests auto-close the active pane's view
 (a service op in another pane does not disturb Man); stale responses are
 ignored (`man_stale`). Timeout and cancelled results show their
-status flags; missing/ambiguous/failed errors show their structured code
-(ambiguous section choices) without paths, stderr, page text, or secrets.
+status flags; missing/failed errors show their structured code; ambiguous pages
+offer the section picker prompt (direct status still carries sections) without
+paths, stderr, page text, or secrets.
 
 Logs contain only counts/status/flags and line/section/link indices; page
 names, titles, paths, page text, link text/hrefs, and prompt topic text are
@@ -5681,7 +5689,9 @@ never written to stdout/stderr/service logs, and prompt/script-step logs redact
 man arguments. Headless coverage lives in `test-headless.sh` with a
 deterministic fake `man` on `PATH`: command/chord prompt, keyboard and script
 input, rendering/scroll/section/link navigation and link open, missing/
-ambiguous/failed/timeout/cancel/close, service auto-close, stale isolation,
+ambiguous/failed/timeout/cancel/close (including the ambiguous section picker:
+default/list/typed/pointer selection, invalid input, cancel leaving the
+ambiguous view), service auto-close, stale isolation,
 pane-local special buffer drawing/bury/restore (`q`, `C-x C-b`, `man`, `C-h
 u`), global key routing (`C-h k`, `C-x C-j`, `C-o`, `C-x A-b`, `C-h b`),
 PPM/ink evidence, seq/view non-mutation, and page/title/path/topic/link/token

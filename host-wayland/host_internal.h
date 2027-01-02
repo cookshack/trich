@@ -1330,6 +1330,8 @@ typedef struct {
   int scroll_top;
   int section_index;
   int link_index;
+  int pick_selection;
+  char pick_error[32];
 } HostMan;
 
 /* Todo 039 host-owned bounded VC/Git read view (pane-local special buffer;
@@ -4805,6 +4807,13 @@ int host_man_link_hit_at(Host *h, double lx, double ly);
 void host_man_cancel_ui(Host *h, const char *source);
 int host_man_page_key(Host *h, const char *seq, const char *source);
 int host_man_key(Host *h, const char *seq);
+int host_man_pick_count(const Host *h);
+int host_man_pick_selected(const Host *h);
+int host_man_pick_top(const Host *h, int rows);
+void host_man_pick_move(Host *h, int delta, const char *source);
+int host_man_pick_activate(Host *h, int index, const char *source);
+int host_man_pick_submit(Host *h, const char *source);
+void host_man_pick_open(Host *h, const char *source);
 /* Todo 039 VC/Git read viewer. */
 int host_vc_active(const Host *h);
 void host_vc_poll(Host *h);

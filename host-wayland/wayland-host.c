@@ -5573,6 +5573,7 @@ static int run_host_script(Host *h) {
                   strcmp(h->host_prompt_kind, "workspace-symbol") == 0 ||
                   strcmp(h->host_prompt_kind, "references-list") == 0 ||
                   strcmp(h->host_prompt_kind, "man-query") == 0 ||
+                  strcmp(h->host_prompt_kind, "man-section") == 0 ||
                   strcmp(h->host_prompt_kind, "vc-log-search") == 0 ||
                   strcmp(h->host_prompt_kind, "vc-commit") == 0 ||
                   strcmp(h->host_prompt_kind, "top-filter") == 0 ||

@@ -1924,6 +1924,20 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
     }
     return;
   }
+  if (host_prompt_focused(h) &&
+      strcmp(h->host_prompt_kind, "man-section") == 0) {
+    char qbuf[1100];
+
+    if (log_safe)
+      snprintf(qbuf, sizeof(qbuf), "%s",
+               h->host_prompt_text[0] ? "<redacted>" : "choose section");
+    else if (h->host_prompt_text[0])
+      snprintf(qbuf, sizeof(qbuf), "%.1099s", h->host_prompt_text);
+    else
+      snprintf(qbuf, sizeof(qbuf), "%s", "choose section");
+    snprintf(out, cap, "Host prompt [man-section]: %s", qbuf);
+    return;
+  }
   if (host_prompt_focused(h) && !(panel_prompt && log_safe == 0) &&
       strcmp(h->host_prompt_kind, "vc-log-search") == 0) {
     char qbuf[1100];

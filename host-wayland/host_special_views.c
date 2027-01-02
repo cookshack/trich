@@ -3557,6 +3557,8 @@ static void host_man_reset_view(Host *h) {
   h->man.scroll_top = 0;
   h->man.section_index = -1;
   h->man.link_index = -1;
+  h->man.pick_selection = 0;
+  h->man.pick_error[0] = '\0';
   h->man.page[0] = '\0';
   h->man.section[0] = '\0';
   service_man_result_free(&h->man.result);
@@ -3565,6 +3567,180 @@ static void host_man_reset_view(Host *h) {
     h->special.kind = HOST_SPECIAL_VIEW_NONE;
     host_special_clear_panes(h);
   }
+}
+
+
+int host_man_pick_count(const Host *h) {
+  if (!h || !h->man.have_result || h->man.result.ok)
+    return 0;
+  if (h->man.result.n_ambiguous_sections <= 0)
+    return 0;
+  return h->man.result.n_ambiguous_sections;
+}
+
+
+int host_man_pick_selected(const Host *h) {
+  int count = host_man_pick_count(h);
+  int sel;
+
+  if (count <= 0)
+    return -1;
+  sel = h->man.pick_selection;
+  if (sel < 0)
+    sel = 0;
+  if (sel >= count)
+    sel = count - 1;
+  return sel;
+}
+
+
+int host_man_pick_top(const Host *h, int rows) {
+  int count = host_man_pick_count(h);
+  int sel = host_man_pick_selected(h);
+  int top = 0;
+
+  if (count <= 0 || sel < 0)
+    return 0;
+  if (rows < 1)
+    rows = 1;
+  if (sel >= rows)
+    top = sel - rows + 1;
+  if (top + rows > count)
+    top = count - rows;
+  if (top < 0)
+    top = 0;
+  return top;
+}
+
+
+void host_man_pick_open(Host *h, const char *source) {
+  if (!h || host_man_pick_count(h) <= 0)
+    return;
+  h->man.pick_selection = 0;
+  h->man.pick_error[0] = '\0';
+  host_prompt_open(h, "man-section", "", "", "", "");
+  printf("info man_section_pick action=open count=%d source=%s\n",
+         host_man_pick_count(h), source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+
+void host_man_pick_move(Host *h, int delta, const char *source) {
+  int count;
+  int sel;
+
+  if (!h)
+    return;
+  count = host_man_pick_count(h);
+  if (count <= 0)
+    return;
+  sel = host_man_pick_selected(h);
+  if (sel < 0)
+    sel = 0;
+  sel += delta;
+  if (sel < 0)
+    sel = 0;
+  if (sel >= count)
+    sel = count - 1;
+  h->man.pick_selection = sel;
+  h->man.pick_error[0] = '\0';
+  if (h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "man-section") == 0 &&
+      h->host_prompt_text[0])
+    host_prompt_set_text(h, "", 0);
+  printf("info man_section_pick action=move index=%d count=%d source=%s\n",
+         sel, count, source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+
+int host_man_pick_activate(Host *h, int index, const char *source) {
+  const ServiceManResult *r;
+  char page[HOST_MAN_PAGE_CAP + 1];
+  char section[HOST_MAN_SECTION_CAP + 1];
+  const char *src = source && source[0] ? source : "prompt";
+  int count;
+  int ok;
+
+  if (!h || !h->svc)
+    return 0;
+  count = host_man_pick_count(h);
+  if (count <= 0 || index < 0 || index >= count)
+    return 0;
+  r = &h->man.result;
+  if (!r->ambiguous_sections || !r->ambiguous_sections[index] ||
+      !r->ambiguous_sections[index][0])
+    return 0;
+  snprintf(section, sizeof(section), "%s", r->ambiguous_sections[index]);
+  if (!host_man_valid_section(section))
+    return 0;
+  snprintf(page, sizeof(page), "%s", h->man.page);
+  if (!host_man_valid_page(page))
+    return 0;
+  h->man.pick_selection = index;
+  h->man.pick_error[0] = '\0';
+  if (h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "man-section") == 0)
+    host_prompt_clear(h, "submit");
+  ok = host_man_start(h, page, section, src);
+  printf("info man_section_pick action=activate index=%d count=%d ok=%d "
+         "source=%s\n",
+         index, count, ok, src);
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return ok;
+}
+
+
+int host_man_pick_submit(Host *h, const char *source) {
+  char typed[HOST_MAN_SECTION_CAP + 1];
+  char *s;
+  char *end;
+  int count;
+  int i;
+  int idx = -1;
+
+  if (!h)
+    return 0;
+  count = host_man_pick_count(h);
+  if (count <= 0) {
+    host_prompt_error_log(h, "no_sections");
+    return 0;
+  }
+  snprintf(typed, sizeof(typed), "%.*s",
+           (int)(sizeof(typed) - 1), h->host_prompt_text);
+  s = typed;
+  while (*s == ' ' || *s == '\t')
+    s++;
+  end = s + strlen(s);
+  while (end > s && (end[-1] == ' ' || end[-1] == '\t' ||
+                     end[-1] == '\r' || end[-1] == '\n'))
+    *--end = '\0';
+  if (!*s) {
+    idx = host_man_pick_selected(h);
+  }
+  else {
+    for (i = 0; i < count; i++) {
+      const char *sec = h->man.result.ambiguous_sections
+                            ? h->man.result.ambiguous_sections[i]
+                            : NULL;
+
+      if (sec && strcmp(sec, s) == 0) {
+        idx = i;
+        break;
+      }
+    }
+  }
+  if (idx < 0 || idx >= count) {
+    snprintf(h->man.pick_error, sizeof(h->man.pick_error), "%s",
+             "invalid_section");
+    host_prompt_error_log(h, "invalid_section");
+    h->redraw_needed = 1;
+    return 0;
+  }
+  return host_man_pick_activate(h, idx, source ? source : "prompt");
 }
 
 
@@ -3614,6 +3790,11 @@ static void host_man_apply_result(Host *h, ServiceManResult *res,
     host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_MAN);
   }
   host_man_log_result(h, &h->man.result, source);
+  if (!h->man.result.ok &&
+      strcmp(h->man.result.code, "man_ambiguous") == 0 &&
+      h->man.result.n_ambiguous_sections > 0 &&
+      !h->man.section[0] && host_man_active(h))
+    host_man_pick_open(h, source ? source : "result");
   h->redraw_needed = 1;
 }
 

@@ -2159,6 +2159,7 @@ void host_prompt_log(Host *h, const char *event) {
       strcmp(h->host_prompt_kind, "workspace-symbol") == 0 ||
       strcmp(h->host_prompt_kind, "references-list") == 0 ||
       strcmp(h->host_prompt_kind, "man-query") == 0 ||
+      strcmp(h->host_prompt_kind, "man-section") == 0 ||
       strcmp(h->host_prompt_kind, "apt-search") == 0 ||
       strcmp(h->host_prompt_kind, "top-filter") == 0 ||
       strcmp(h->host_prompt_kind, "code-sessions-search") == 0 ||
@@ -3582,6 +3583,7 @@ static int host_prompt_overlay_kind(const char *kind) {
                   strcmp(kind, "workspace-symbol") == 0 ||
                   strcmp(kind, "references-list") == 0 ||
                   strcmp(kind, "session-picker") == 0 ||
+                  strcmp(kind, "man-section") == 0 ||
                   strcmp(kind, "code-agent-picker") == 0 ||
                   strcmp(kind, "code-model-picker") == 0 ||
                   strcmp(kind, "open-recent") == 0);
@@ -3883,6 +3885,26 @@ static int host_prompt_overlay_hit_at(Host *h, double lx, double ly,
       return 1;
     }
     hit->index = index;
+    hit->clickable = 1;
+    hit->reason = "row";
+    return 1;
+  }
+  if (strcmp(kind, "man-section") == 0) {
+    int count = host_man_pick_count(h);
+    int top;
+
+    hit->count = count;
+    if (count <= 0) {
+      hit->reason = "empty";
+      return 1;
+    }
+    top = host_man_pick_top(h, max_rows);
+    hit->index = top + row - 1;
+    if (hit->index < 0 || hit->index >= count) {
+      hit->index = -1;
+      hit->reason = "blank";
+      return 1;
+    }
     hit->clickable = 1;
     hit->reason = "row";
     return 1;
@@ -4558,6 +4580,13 @@ int host_prompt_overlay_pointer_click(Host *h, double lx, double ly) {
                             hit.reason);
     host_prompt_set_text(h, target, strlen(target));
     (void)host_prompt_submit(h);
+    h->redraw_needed = 1;
+    return 1;
+  }
+  if (strcmp(kind, "man-section") == 0) {
+    host_prompt_pointer_log(kind, "activate", hit.row, idx, hit.count,
+                            hit.reason);
+    (void)host_man_pick_activate(h, idx, "pointer");
     h->redraw_needed = 1;
     return 1;
   }
@@ -9950,6 +9979,10 @@ int host_prompt_submit(Host *h) {
     host_man_submit_prompt(h, "prompt");
     return 1;
   }
+  if (strcmp(kind, "man-section") == 0) {
+    (void)host_man_pick_submit(h, "prompt");
+    return 1;
+  }
   if (strcmp(kind, "apt-search") == 0) {
     (void)host_apt_search_submit(h, "prompt");
     return 1;
@@ -11861,6 +11894,41 @@ static int host_prompt_key_impl(Host *h, const char *seq) {
       return 1;
     }
   }
+  if (strcmp(h->host_prompt_kind, "man-section") == 0) {
+    if (strcmp(seq, "Escape") == 0 || strcmp(seq, "C-g") == 0) {
+      host_prompt_clear(h, "cancel");
+      return 1;
+    }
+    if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0) {
+      (void)host_man_pick_submit(h, "key");
+      return 1;
+    }
+    if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0) {
+      host_man_pick_move(h, 1, "key");
+      return 1;
+    }
+    if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0) {
+      host_man_pick_move(h, -1, "key");
+      return 1;
+    }
+    if (strcmp(seq, "Home") == 0) {
+      h->man.pick_selection = 0;
+      h->man.pick_error[0] = '\0';
+      h->redraw_needed = 1;
+      return 1;
+    }
+    if (strcmp(seq, "End") == 0) {
+      int count = host_man_pick_count(h);
+
+      if (count > 0)
+        h->man.pick_selection = count - 1;
+      h->man.pick_error[0] = '\0';
+      h->redraw_needed = 1;
+      return 1;
+    }
+    h->man.pick_error[0] = '\0';
+    return host_prompt_editor_key(h, seq);
+  }
   if (strcmp(h->host_prompt_kind, "search-query") == 0) {
     if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0) {
       host_search_submit_query(h, "key");
@@ -12167,6 +12235,8 @@ int host_prompt_is_list_picker(const Host *h) {
 static int host_prompt_text_impl(Host *h, const char *text) {
   if (!h->host_prompt_active)
     return h->code_new_editing ? host_code_new_text(h, text) : 0;
+  if (strcmp(h->host_prompt_kind, "man-section") == 0)
+    h->man.pick_error[0] = '\0';
   if (strcmp(h->host_prompt_kind, "describe-key") == 0)
     return host_describe_key_input(h, text);
   if (strcmp(h->host_prompt_kind, "search-results") == 0) {

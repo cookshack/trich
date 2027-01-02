@@ -227,6 +227,32 @@ man run slow
 man close
 man wait 5000
 man status
+man open ambig
+man wait 5000
+key Enter
+man wait 5000
+man status
+man open ambig
+man wait 5000
+text 9
+key Enter
+key Backspace
+key Down
+key Enter
+man wait 5000
+man status
+man open ambig
+man wait 5000
+text 5
+key Enter
+man wait 5000
+man status
+key Escape
+man open ambig
+man wait 5000
+key Escape
+man status
+key Escape
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
@@ -392,8 +418,10 @@ one(step(49).man, /^info man_request id=m\d+ op=man ok=1 has_section=0 /, 'ambig
 const ambigId = manRequestId(49)
 oneLine(new RegExp('^info service_man_response id=' + ambigId + ' ok=0 status=error lines=0 line_count=0 .*ambiguous_sections=2 .*code=man_ambiguous$'), 'ambiguous service response')
 oneLine(new RegExp('^info man_result id=' + ambigId + ' ok=0 status=error lines=0 line_count=0 .*ambiguous_sections=2 .*code=man_ambiguous '), 'ambiguous result')
+oneLine(/^info man_section_pick action=open count=2 source=poll$/, 'ambiguous picker open')
+oneLine(/host_prompt active=1 kind=man-section .*event=open/, 'ambiguous section prompt opens')
 one(step(51).man, /^info man_status active=1 .*ok=0 status=error .*code=man_ambiguous /, 'ambiguous status')
-one(step(52).man, /^info man_cancel kind=man-view in_flight=0 ok=1 source=key$/, 'close ambiguous view')
+one(step(52).prompts, /host_prompt active=1 kind=man-section .*event=cancel/, 'Escape cancels ambiguous section prompt')
 one(step(53).man, /^info man_request id=m\d+ op=man ok=1 has_section=1 /, 'ambig section 5 request')
 const ambig5Id = manRequestId(53)
 oneLine(new RegExp('^info man_result id=' + ambig5Id + ' ok=1 status=ok lines=7 line_count=7 .*sections=2 links=1 '), 'ambig section 5 result')
@@ -487,6 +515,28 @@ one(step(115).man, /^info man_cancel kind=man-view in_flight=1 ok=1 source=scrip
 one(step(115).reqs, /op=man-cancel .*"request_id":"m\d+"/, 'man close cancel request')
 one(step(116).man, /^info man_wait ok=1 pending=0 /, 'wait after close cancel')
 one(step(117).man, /^info man_status active=0 .*in_flight=0 pending=0 /, 'close cancel clean')
+// Ambiguous section picker: default row, invalid input, list move, typed section, cancel.
+one(step(118).man, /^info man_request id=m\d+ op=man ok=1 has_section=0 timeout_ms=5000 source=script$/, 'picker default request')
+oneLine(/^info man_result id=m\d+ ok=0 status=error lines=0 line_count=0 .*ambiguous_sections=2 .*code=man_ambiguous /, 'picker ambiguous result')
+oneLine(/^info man_section_pick action=open count=2 source=poll$/, 'picker open log')
+oneLine(/host_prompt active=1 kind=man-section .*event=open/, 'picker prompt opens')
+one(step(120).man, /^info man_section_pick action=activate index=0 count=2 ok=1 source=key$/, 'picker Enter activates default section')
+one(step(120).man, /^info man_request id=m\d+ op=man ok=1 has_section=1 timeout_ms=5000 source=key$/, 'picker default section request')
+one(step(122).man, /^info man_status active=1 .*ok=1 status=ok lines=7 /, 'picker default section opens')
+one(step(126).errors, /^info host_prompt_error kind=man-section target= reason=invalid_section$/, 'picker invalid section rejected')
+none(step(126).man, /^info man_request /, 'picker invalid section no request')
+one(step(128).man, /^info man_section_pick action=move index=1 count=2 source=key$/, 'picker Down moves selection')
+one(step(129).man, /^info man_section_pick action=activate index=1 count=2 ok=1 source=key$/, 'picker Enter activates moved section')
+one(step(129).man, /^info man_request id=m\d+ op=man ok=1 has_section=1 timeout_ms=5000 source=key$/, 'picker moved section request')
+one(step(131).man, /^info man_status active=1 .*ok=1 status=ok lines=7 /, 'picker moved section opens')
+one(step(134).prompts, /host_prompt active=1 kind=man-section .*text="<redacted>" event=edit/, 'picker typed section redacted')
+one(step(135).man, /^info man_section_pick action=activate index=1 count=2 ok=1 source=key$/, 'picker typed section activates')
+one(step(135).man, /^info man_request id=m\d+ op=man ok=1 has_section=1 timeout_ms=5000 source=key$/, 'picker typed section request')
+one(step(135).prompts, /host_prompt active=1 kind=man-section .*text="<redacted>" event=submit/, 'picker typed submit redacted')
+one(step(137).man, /^info man_status active=1 .*ok=1 status=ok lines=7 /, 'picker typed section opens')
+one(step(141).prompts, /host_prompt active=1 kind=man-section .*event=cancel/, 'picker cancel closes prompt')
+one(step(142).man, /^info man_status active=1 .*have_result=1 ok=0 status=error .*code=man_ambiguous /, 'picker cancel leaves ambiguous view')
+one(step(143).man, /^info man_cancel kind=man-view in_flight=0 ok=1 source=key$/, 'picker cancel then close view')
 if (!allLines.some(l => /^info service_man_response .*status=cancelled .*cancelled=1 /.test(l)))
   fail('missing cancelled service man response')
 // Read-only content: man operations before open-file never emit apply events;
@@ -533,9 +583,95 @@ if cmp -s "$MAN_STEPS/step-77.ppm" "$MAN_STEPS/step-78.ppm"; then
   echo "test: man viewer PPM close did not change view" >&2
   exit 1
 fi
+# Pointer selection on the ambiguous section picker overlay.
+MAN_PICK_DIR="$MAN_DIR/pick"
+MAN_PICK_STEPS="$MAN_PICK_DIR/steps"
+mkdir -p "$MAN_PICK_DIR" "$MAN_PICK_STEPS"
+node - "$MAN_DIR/run.out" "$MAN_PICK_DIR/script.txt" <<'NODE'
+const fs = require('fs')
+const text = fs.readFileSync(process.argv[2], 'utf8')
+const vp = text.match(/info viewport cols=(\d+) rows=(\d+) scale=(\d+) cell=([0-9.]+) line_h=(\d+) content_top=(\d+) status_top=(\d+)/)
+if (!vp) {
+  console.error('test: man picker missing viewport geometry')
+  process.exit(1)
+}
+const scale = Number(vp[3])
+const cell = Number(vp[4])
+const lineH = Number(vp[5])
+const top = Number(vp[6])
+const x = (24 * cell) / scale
+const rowY = r => (top + (r + 0.5) * lineH) / scale
+const at = r => x.toFixed(3) + ' ' + rowY(r).toFixed(3)
+const script = [
+  'man open ambig',
+  'man wait 5000',
+  'click-at ' + at(2),
+  'man wait 5000',
+  'man status',
+  'key Escape',
+]
+fs.writeFileSync(process.argv[3], script.join('\n') + '\n')
+NODE
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
+  PATH="$MAN_FAKEBIN:$PATH" timeout 30 "$BIN" \
+  --socket "$MAN_SOCK" --token-file "$MAN_TOKEN" --role edit \
+  --work "$MAN_WORK" --exit-after-ready --script "$MAN_PICK_DIR/script.txt" \
+  --ppm-step-dir "$MAN_PICK_STEPS" --ppm "$MAN_PICK_DIR/pick.ppm" \
+  --width 800 --height 400 >"$MAN_PICK_DIR/run.out" 2>"$MAN_PICK_DIR/run.err"
+rc=$?
+set -e
+if [ "$rc" -ne 0 ]; then
+  echo "test: man picker host exited $rc" >&2
+  cat "$MAN_PICK_DIR/run.out" "$MAN_PICK_DIR/run.err" >&2 || true
+  exit 1
+fi
+if grep -q 'script_step .*response_ok=0' "$MAN_PICK_DIR/run.out"; then
+  echo "test: man picker rejected a script action" >&2
+  grep 'script_step .*response_ok=0' "$MAN_PICK_DIR/run.out" >&2 || true
+  exit 1
+fi
+node - "$MAN_PICK_DIR/run.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = {}
+let pending = []
+function fail(msg) { console.error('test: man picker ' + msg); process.exit(1) }
+for (const line of lines) {
+  if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line, lines: pending.slice() }
+      pending = []
+    }
+  }
+  pending.push(line)
+}
+function list(n) {
+  if (!steps[n]) fail('missing step ' + n)
+  return steps[n].lines
+}
+function has(n, re, desc) {
+  if (!list(n).some(l => re.test(l)))
+    fail('step ' + n + ' ' + desc + ' missing ' + re + ' in ' + JSON.stringify(list(n).slice(-10)))
+}
+if (!lines.some(l => /host_prompt active=1 kind=man-section .*event=open/.test(l)))
+  fail('picker prompt open missing')
+has(3, /^info prompt_pointer kind=man-section action=activate source=pointer row=2 index=1 count=2 reason=row$/, 'pointer activates row2')
+has(3, /^info man_section_pick action=activate index=1 count=2 ok=1 source=pointer$/, 'pointer section pick')
+has(3, /^info man_request id=m\d+ op=man ok=1 has_section=1 timeout_ms=5000 source=pointer$/, 'pointer section request')
+has(5, /^info man_status active=1 .*ok=1 status=ok lines=7 /, 'pointer section opens')
+console.log('  man picker pointer assertions PASS')
+NODE
+check_ppm_ink "$MAN_PICK_STEPS/step-02.ppm" 800 400 100
+check_ppm_ink "$MAN_PICK_STEPS/step-04.ppm" 800 400 100
+if cmp -s "$MAN_PICK_STEPS/step-02.ppm" "$MAN_PICK_STEPS/step-04.ppm"; then
+  echo "test: man picker PPM pointer open did not change view" >&2
+  exit 1
+fi
 # Page/title/path/topic/link/secret text must not appear in logs/output/service.
 if grep -E 'BODY_MARKER_XYZ|PRINTF_TARGET_MARKER|SECRET_MAN_BODY_TOKEN|SECRETMAN|secretmanpage|longpage|missingpage|failpage|/fake/man|SECRET_TOKEN_VALUE' \
-   "$MAN_DIR/run.out" "$MAN_DIR/run.err" "$MAN_DIR"/svc.* 2>/dev/null; then
+   "$MAN_DIR/run.out" "$MAN_DIR/run.err" "$MAN_DIR/pick/run.out" "$MAN_DIR/pick/run.err" "$MAN_DIR"/svc.* 2>/dev/null; then
   echo "test: man viewer leaked page/title/path/topic/link text into logs" >&2
   exit 1
 fi

@@ -305,6 +305,36 @@ static void test_paths_man_actions(void) {
         "code remove confirm not dirty-save close-buffer");
 }
 
+static void test_man_pick_helpers(void) {
+  Host h;
+  char *secs[3];
+
+  memset(&h, 0, sizeof(h));
+  secs[0] = (char *)"1";
+  secs[1] = (char *)"3";
+  secs[2] = (char *)"5";
+  h.man.have_result = 1;
+  h.man.result.ok = 0;
+  h.man.result.ambiguous_sections = secs;
+  h.man.result.n_ambiguous_sections = 3;
+  h.man.pick_selection = 0;
+  CHECK_INT(host_man_pick_count(&h), 3, "man pick count");
+  CHECK_INT(host_man_pick_selected(&h), 0, "man pick default selection");
+  CHECK_INT(host_man_pick_top(&h, 2), 0, "man pick top first");
+  h.man.pick_selection = 2;
+  CHECK_INT(host_man_pick_selected(&h), 2, "man pick selection");
+  CHECK_INT(host_man_pick_top(&h, 2), 1, "man pick top scrolls selection");
+  h.man.pick_selection = 99;
+  CHECK_INT(host_man_pick_selected(&h), 2, "man pick clamps selection");
+  h.man.result.n_ambiguous_sections = 0;
+  CHECK_INT(host_man_pick_count(&h), 0, "man pick empty count");
+  CHECK_INT(host_man_pick_selected(&h), -1, "man pick empty selection");
+  CHECK_INT(host_man_pick_top(&h, 2), 0, "man pick empty top");
+  h.man.result.n_ambiguous_sections = 3;
+  h.man.result.ok = 1;
+  CHECK_INT(host_man_pick_count(&h), 0, "man pick ignores non-ambiguous result");
+}
+
 static void test_escapes_axes(void) {
   char buf[64];
   uint32_t axis = 99;
@@ -5372,6 +5402,7 @@ int main(void) {
   test_function_key_names();
   test_display_metrics();
   test_paths_man_actions();
+  test_man_pick_helpers();
   test_css_syntax_meta();
   test_escapes_axes();
   test_modeline_label();
