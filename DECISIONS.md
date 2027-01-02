@@ -629,6 +629,13 @@ reference tooling only; new daily-path behaviour must not add a Node dependency
   unbound by default (A-x/command run/profile/script) or use a non-`A-g`
   default if a key is required. Owner-requested exception: `A-g o` =
   `code overview` (Code Overview buffer).
+- **Display/view ("div") buffer buffer start/end bindings (2027-01-02):**
+  every display/view buffer binds `Home`/`A-<` to `buffer start` and
+  `End`/`A->` to `buffer end`, and both commands work on every display/view
+  surface through A-x, `command run`, profile bindings and `describe-key`
+  (VC log selects the first/last commit; list views select the first/last row;
+  scrolling views reach the top/bottom). `top of pane`/`bottom of pane`
+  (`A-,`/`A-.`) stay the separate visible-line commands for editable/Dir/core.
 
 
 ## Open questions

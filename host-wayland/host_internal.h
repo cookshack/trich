@@ -4834,6 +4834,7 @@ int host_vc_open_selected_commit(Host *h, int has_index, int index,
 int host_vc_commit_step(Host *h, int dir, const char *source);
 int host_vc_hunk_move(Host *h, int delta, const char *source);
 int host_vc_hunk_select(Host *h, int index, const char *source);
+int host_vc_buffer_edge(Host *h, int end, const char *source);
 int host_vc_open_source(Host *h, int index, int has_index, int other,
                                const char *source);
 int host_vc_apply_hunk(Host *h, int reverse, const char *source);

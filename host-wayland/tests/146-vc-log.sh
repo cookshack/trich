@@ -331,6 +331,35 @@ describe-key open
 describe-key key C-x v S
 describe-key open
 describe-key key C-x v s
+describe-key close
+command run vc log
+vc wait 5000
+vc status
+key Home
+key End
+key A-<
+key A->
+command run buffer start
+command run buffer end
+key Escape
+command run vc log one-line
+vc wait 5000
+vc status
+key Home
+key End
+key A-<
+key A->
+command run buffer start
+command run buffer end
+describe-key open
+describe-key key Home
+describe-key open
+describe-key key End
+describe-key close
+describe-bindings open
+describe-bindings status
+key q
+key Escape
 SCRIPT
 cat "$VC_DIR/part1.txt" "$VC_DIR/pointer.txt" "$VC_DIR/part2.txt" \
   "$VC_DIR/pointer.txt" "$VC_DIR/part3.txt" >"$VC_DIR/main.txt"
@@ -431,6 +460,30 @@ has(/^info vc_scroll action=page-down delta=18 line_index=18 max_line=37 line_co
 has(/^info vc_hunk action=next index=19 count=55 line=18 open_line=0 log_index=19 row=19 source=key$/, 'one-line Page_Down then n next commit')
 has(/^info vc_hunk action=prev index=18 count=55 line=18 open_line=0 log_index=18 row=18 source=key$/, 'one-line Page_Down then p prev commit')
 has(/^info vc_scroll action=page-up delta=-18 line_index=0 max_line=37 line_count=55 rows=18 log_index=17 /, 'one-line log Page_Up moves selection')
+// Buffer start/end bindings: Home/A-< select the first commit, End/A->
+// select the last commit, scroll to the buffer edge, and the commands work
+// from command run and describe-key on the VC log surface.
+has(/^info vc_hunk action=select index=0 count=55 .* log_index=0 row=\d+ source=key$/, 'Home/A-< selects first log commit')
+has(/^info vc_hunk action=select index=54 count=55 .* log_index=54 row=\d+ source=key$/, 'End/A-> selects last log commit')
+has(/^info vc_scroll action=top delta=0 line_index=0 max_line=\d+ line_count=\d+ rows=18 log_index=0 /, 'Home/A-< scrolls full log to start')
+has(/^info vc_scroll action=bottom delta=0 line_index=\d+ max_line=\d+ line_count=\d+ rows=18 log_index=54 .*source=key$/, 'End/A-> scrolls to log bottom')
+has(/^info vc_scroll action=top delta=0 line_index=0 max_line=37 line_count=55 rows=18 log_index=0 /, 'one-line Home/A-< top')
+has(/^info vc_scroll action=bottom delta=0 line_index=37 max_line=37 line_count=55 rows=18 log_index=54 /, 'one-line End/A-> bottom')
+has(/^info vc_hunk action=select index=0 count=55 .* log_index=0 row=\d+ source=direct$/, 'command buffer start selects first commit')
+has(/^info vc_hunk action=select index=54 count=55 .* log_index=54 row=\d+ source=direct$/, 'command buffer end selects last commit')
+has(/^info host_command kind=execute command="buffer start" source=direct .* ok=1 /, 'command run buffer start accepted on VC log')
+has(/^info host_command kind=execute command="buffer end" source=direct .* ok=1 /, 'command run buffer end accepted on VC log')
+has(/^info describe_key key="Home" command="buffer start" .*found=1$/, 'describe-key Home -> buffer start on VC log')
+has(/^info describe_key key="End" command="buffer end" .*found=1$/, 'describe-key End -> buffer end on VC log')
+has(/^info describe_bindings_open ok=1 active=1 .* surface=vc /, 'VC log describe-bindings surface=vc')
+has(/^info describe_bindings_status active=1 .* surface=vc .*bindings=[1-9]\d* /, 'VC log describe-bindings status')
+for (const key of ['Home', 'A-<'])
+  has(new RegExp('^info describe_bindings_line .* text="' + key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' +buffer start '), 'VC log bindings Home/A-< -> buffer start')
+for (const key of ['End', 'A->']) {
+  const esc = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  has(new RegExp('^info describe_bindings_line .* text="' + esc + ' +buffer end '), 'VC log bindings End/A-> -> buffer end')
+}
+none(/^info describe_bindings_line .* text="(Home|A-<|End|A->) +(top of pane|bottom of pane) /, 'VC log bindings no top/bottom of pane labels')
 // Open commit patch read-only via =/e/Enter/click and < / > log stepping.
 has(/^info vc_commit action=open ok=1 index=0 count=55 source=key$/, '= open selected commit')
 has(/^info vc_commit action=open ok=1 index=0 count=55 source=pointer$/, 'hash click open selected commit')

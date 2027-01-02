@@ -1099,8 +1099,14 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   usual scroll keys are line scroll `Up`/`Down`/`C-p`/`C-n`/`j`/`k` (plus
   `n`/`p` where not reserved for surface semantics), page scroll
   `Space`/`" "` down and `Backspace` up alongside `Page_Down`/`PageDown`/
-  `C-v` and `Page_Up`/`PageUp`/`A-v`, and `Home`/`A-<` top plus `End`/`A->`
-  bottom. Surface-specific exceptions preserve their meaning: Man keeps
+  `C-v` and `Page_Up`/`PageUp`/`A-v`, and buffer edge keys `Home`/`A-<` ->
+  `buffer start` plus `End`/`A->` -> `buffer end` (the same commands work on
+  every display/view buffer through `A-x`, `command run`, profile bindings and
+  `describe-key`; VC log selects the first/last commit, list views select the
+  first/last row, and scrolling views reach the top/bottom; `A-,`/`A-.`
+  `top of pane`/`bottom of pane` remain the separate editable/Dir/core
+  visible-line commands). Surface-specific exceptions preserve their meaning:
+  Man keeps
   `n`/`p` for next/previous section and VC uses `n`/`p` for hunk movement;
   Dir retains its intentional half-page viewport-only `Space`/`Backspace`
   (`host_dir_page ... mode=half`, no Dir cursor move) while `C-v`/`A-v`/Page
@@ -1131,14 +1137,15 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   VC/Man/Options/Buffers/Describe/About/Describe Command/Messages/Docker/
   Describe Key/ASCII keep their existing page-size conventions and structured
   `*_scroll`/`*_select` logs. Public `describe-key` resolves `q` -> `bury`,
-  `Backspace` -> `scroll up` on display surfaces, `Space` -> `scroll down`
-  elsewhere (`Space` -> `top refresh` on the top main table), and keeps
-  Dir/output surface-specific scroll commands; the global page-scroll/
-  describe-key docs list these aliases. Display views are never
+  `Home`/`A-<` -> `buffer start` and `End`/`A->` -> `buffer end` on display
+  surfaces, `Backspace` -> `scroll up` on display surfaces, `Space` ->
+  `scroll down` elsewhere (`Space` -> `top refresh` on the top main table),
+  and keeps Dir/output surface-specific scroll commands; the global
+  page-scroll/describe-key docs list these aliases. Display views are never
   made editable and route no display key/typing into the Go editable core;
-  when adding a new display/view surface, implement this `q`/scroll contract,
-  extend `tests/160-display-buffer-keys.sh` (or its focused surface test), and
-  document any intentional exception here.
+  when adding a new display/view surface, implement this `q`/scroll/edge
+  contract, extend `tests/160-display-buffer-keys.sh` (or its focused surface
+  test), and document any intentional exception here.
 - **Keyboard/text (`xkbcommon` path -> core)**: composed/UTF-8 text and normal
   printable chars go through `slice_insert` (`SLICE_EVENT_TYPE`, so prompt
   editing works); special keys map to core key tokens (`Enter`, `Tab`,
@@ -5489,7 +5496,10 @@ body primary; plain blank/separator rows; selected commit rows use the
 selection background), one concise footer hunk/file/commit/status summary row
 (`Commits N (all)` or `Commits N (limit L)` plus `(truncated)`; no second
 key-hint footer row or `footer_keys` region), scrollbar and body
-scroll (Down/Up/j/k/PageUp/PageDown/Space/Backspace/Home/End), hunk/commit
+scroll (Down/Up/j/k/PageUp/PageDown/Space/Backspace), buffer edge keys
+`Home`/`A-<` (`buffer start`) and `End`/`A->` (`buffer end`) — in the log
+views they select the first/last commit and scroll to the buffer edge (also
+available as commands through A-x/command run/profile/describe-key), hunk/commit
 navigation (`n`/p/Tab/Shift-Tab/C-Tab, `vc next/prev/hunk <n>`), log
 `Enter`/`e`/`=`/`o` or clicking the hash row to open the selected commit
 patch read-only (same `show` patch view/hunk navigation/open-source/back
@@ -5637,7 +5647,8 @@ next/prev section, `Tab`/`Shift-Tab` next/prev link, `Enter`/`o` open the
 selected `man:name(section)` link as a new safe `man` request (non-man schemes
 and unsafe targets fail closed), `Space`/`Page_Down`/`C-v` and
 `Backspace`/`Page_Up`/`A-v` page scroll, `Down`/`j`/`C-n` and
-`Up`/`k`/`C-p` line scroll, `Home`/`End` or `A-</A->` top/bottom, `g`
+`Up`/`k`/`C-p` line scroll, `Home`/`A-<` `buffer start` and `End`/`A->`
+`buffer end` (keys and commands), `g`
 refresh, `q` and `C-x C-b` bury the man view through the shared service ring
 (leaving the previous/next service buffer visible and keeping the man buffer
 restorable), and `Escape`/`C-g` close the active pane's view (resetting the
@@ -7541,7 +7552,12 @@ without changing the scroll position. Both are command-table entries
 (`contexts=service,core`, surfaces editable/Dir/core, modes
 `editable,dir,core`), so `A-x` execute/filter, `describe-key`, profile
 bindings and `command run` find them; `A-<`/`A->` remain buffer start/end and
-existing buffer edge keys are unchanged.
+existing buffer edge keys are unchanged. Display/view ("div") buffers bind
+`Home`/`A-<` to `buffer start` and `End`/`A->` to `buffer end` throughout
+(their commands work from A-x/command run/profile/describe-key, with list and
+VC log views moving selection to the first/last row/commit and scrolling views
+reaching top/bottom); `top of pane`/`bottom of pane` remain the separate
+`A-,`/`A-.` visible-line commands for editable/Dir/core.
 
 - **Key path**: `format_alt_token` maps XKB `comma`/`KP_Separator` to `A-,`
   and `period`/`KP_Decimal` to `A-.`; `host_apply_key_seq` routes `A-,`/`A-,`

@@ -5321,6 +5321,52 @@ static void test_assist_dir_match(void) {
         "missing buffer dir leaves list unfiltered");
 }
 
+static void test_display_buffer_bindings(void) {
+  static Host h;
+  static const char *surfaces[] = {
+    "dir", "code", "processes", "markdown", "compare", "docker",
+    "docker-details", "man", "describe-key", "ascii", "calendar", "cuts",
+    "options", "buffers", "about", "describe", "describe-command",
+    "describe-bindings", "messages", "samples", "test-buf", "vc", "service",
+    "output", "editable", "core", "search", "attention", "code-sessions"
+  };
+  static const char *keys[] = { "Home", "A-<", "End", "A->" };
+  static const char *cmds[] = { "buffer start", "buffer start",
+                                "buffer end", "buffer end" };
+  size_t s;
+  int k;
+
+  memset(&h, 0, sizeof(h));
+  for (s = 0; s < sizeof(surfaces) / sizeof(surfaces[0]); s++) {
+    HostKeyBindingRow rows[HOST_DESCRIBE_MAX_LINES];
+    int total = 0;
+    int count = host_key_bindings_collect(&h, surfaces[s], rows,
+                                          HOST_DESCRIBE_MAX_LINES, &total);
+
+    CHECK(total > 0, surfaces[s]);
+    for (k = 0; k < 4; k++) {
+      int i;
+      int found = 0;
+      int stale = 0;
+      const char *surface = surfaces[s];
+
+      (void)surface;
+      for (i = 0; i < count; i++) {
+        if (strcmp(rows[i].key, keys[k]) != 0)
+          continue;
+        if (strcmp(rows[i].command, cmds[k]) == 0)
+          found++;
+        if (strcmp(rows[i].command, "top of pane") == 0 ||
+            strcmp(rows[i].command, "bottom of pane") == 0 ||
+            strcmp(rows[i].command, "show details") == 0)
+          stale++;
+      }
+      CHECK_INT(found, 1, keys[k]);
+      CHECK_INT(stale, 0, keys[k]);
+    }
+  }
+}
+
 int main(void) {
   test_command_canon();
   test_function_key_names();
@@ -5380,6 +5426,7 @@ int main(void) {
   test_ui_tuning_options();
   test_session_state_glyph();
   test_assist_dir_match();
+  test_display_buffer_bindings();
   printf("unit: host in-process checks=%d failures=%d\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }

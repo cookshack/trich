@@ -310,6 +310,175 @@ key y
 SCRIPT
 run_d_host main "$D_DIR/main.txt" --theme dark --size 16 --width 900 --height 440
 
+# Buffer start/end bindings across every display/view surface: Home/A-< ->
+# buffer start and End/A-> -> buffer end both as keys and as commands.
+mkdir -p "$D_STEPS/edges"
+cat >"$D_DIR/edges.txt" <<'SCRIPT'
+open-file note.txt 1 1
+command run top
+top-tick
+key End
+key Home
+key A-<
+key A->
+command run buffer start
+command run buffer end
+key q
+open-dir longdir
+key End
+key Home
+key A-<
+key A->
+command run buffer start
+command run buffer end
+key q
+open-markdown docs/long.md
+key End
+key Home
+key A-<
+key A->
+command run buffer start
+command run buffer end
+key q
+man open longpage
+man wait 5000
+key End
+key Home
+key A-<
+key A->
+command run buffer start
+command run buffer end
+key q
+vc open diff
+vc wait 5000
+key End
+key Home
+key A-<
+key A->
+command run buffer start
+command run buffer end
+key q
+command run shell command in buffer
+text seq 1 80
+key Enter
+shell-wait 5000
+key End
+key Home
+key A-<
+key A->
+command run buffer start
+command run buffer end
+key q
+buffers open
+buffers select Samples
+buffers activate
+key End
+key Home
+key A-<
+key A->
+command run buffer start
+command run buffer end
+key q
+key q
+options open
+key End
+key Home
+key A-<
+key A->
+command run buffer start
+command run buffer end
+key q
+buffers open
+key End
+key Home
+key A-<
+key A->
+command run buffer start
+command run buffer end
+key q
+describe-buffer open
+key End
+key Home
+key A-<
+key A->
+command run buffer start
+command run buffer end
+key q
+about open
+key End
+key Home
+key A-<
+key A->
+command run buffer start
+command run buffer end
+key q
+describe-command view about
+key End
+key Home
+key A-<
+key A->
+command run buffer start
+command run buffer end
+key q
+command run test buf
+key End
+key Home
+key A-<
+key A->
+command run buffer start
+command run buffer end
+key q
+ascii open
+key End
+key Home
+key A-<
+key A->
+command run buffer start
+command run buffer end
+ascii close
+calendar open
+key End
+key Home
+key A-<
+key A->
+command run buffer start
+command run buffer end
+calendar close
+command run cuts
+key End
+key Home
+key A-<
+key A->
+command run buffer start
+command run buffer end
+cuts close
+describe-key open
+describe-key key q
+key End
+key Home
+key A-<
+key A->
+command run buffer start
+command run buffer end
+describe-key close
+SCRIPT
+i=1
+while [ "$i" -le 30 ]; do
+  printf 'say edge message line %02d\n' "$i" >>"$D_DIR/edges.txt"
+  i=$((i + 1))
+done
+cat >>"$D_DIR/edges.txt" <<'SCRIPT'
+messages open
+key End
+key Home
+key A-<
+key A->
+command run buffer start
+command run buffer end
+key q
+SCRIPT
+run_d_host edges "$D_DIR/edges.txt" --theme dark --size 16 --width 900 --height 440
+
 stop_d_service
 # Separate fresh runtime/work/service for the single-buffer-top q no-op and
 # small light window (no ring state carried over from the main matrix).
@@ -360,6 +529,10 @@ describe-key open
 describe-key key g
 describe-key open
 describe-key key Backspace
+describe-key open
+describe-key key Home
+describe-key open
+describe-key key End
 describe-key close
 key q
 open-file note.txt 1 1
@@ -446,10 +619,18 @@ key Space
 key Backspace
 key Space
 key Backspace
+key A-<
+key A->
+command run buffer start
+command run buffer end
 describe-key open
 describe-key key Space
 describe-key open
 describe-key key Backspace
+describe-key open
+describe-key key Home
+describe-key open
+describe-key key End
 describe-key close
 SCRIPT
 set +e
@@ -496,10 +677,12 @@ function readLines(name) {
 const mainLines = readLines('main.out')
 const smallLines = readLines('small.out')
 const codeLines = readLines('code.out')
+const edgesLines = readLines('edges.out')
 const mainText = mainLines.join('\n')
 const smallText = smallLines.join('\n')
 const codeText = codeLines.join('\n')
-const allText = mainText + '\n' + smallText + '\n' + codeText
+const edgesText = edgesLines.join('\n')
+const allText = mainText + '\n' + smallText + '\n' + codeText + '\n' + edgesText
 
 function parseSteps(lines) {
   const list = []
@@ -576,8 +759,29 @@ has(smallLines, /^info describe_key key="q" command="bury" .* mode=processes fou
 has(smallLines, /^info describe_key key="Space" command="top refresh" desc="Refresh the process table now" context="service" mode=processes found=1$/, 'describe-key top Space refresh')
 has(smallLines, /^info describe_key key="g" command="top refresh" desc="Refresh the process table now" context="service" mode=processes found=1$/, 'describe-key top g refresh')
 has(smallLines, /^info describe_key key="Backspace" command="scroll up" .* mode=processes found=1$/, 'describe-key top Backspace page up')
+has(smallLines, /^info describe_key key="Home" command="buffer start" .* mode=processes found=1$/, 'describe-key top Home buffer start')
+has(smallLines, /^info describe_key key="End" command="buffer end" .* mode=processes found=1$/, 'describe-key top End buffer end')
 has(smallLines, /^info describe_command_scroll action=scroll delta=\d+ .* moved=1 source=key$/, 'Describe Command Space page down')
 has(smallLines, /^info describe_command_scroll action=scroll delta=-\d+ .* moved=1 source=key$/, 'Describe Command Backspace page up')
+has(codeLines, /^info describe_key key="Home" command="buffer start" .* mode=code found=1$/, 'describe-key Code Home buffer start')
+has(codeLines, /^info describe_key key="End" command="buffer end" .* mode=code found=1$/, 'describe-key Code End buffer end')
+has(codeLines, /^info host_command kind=execute command="buffer start" source=direct .* ok=1 /, 'Code command buffer start')
+has(codeLines, /^info host_command kind=execute command="buffer end" source=direct .* ok=1 /, 'Code command buffer end')
+
+// Buffer start/end bindings on every display/view surface in the edges run.
+const edgeStarts = edgesLines.filter(l => /^info host_command kind=execute command="buffer start" source=direct .* ok=1 /.test(l))
+const edgeEnds = edgesLines.filter(l => /^info host_command kind=execute command="buffer end" source=direct .* ok=1 /.test(l))
+check(edgeStarts.length >= 18 && edgeEnds.length >= 18,
+  'display edge command counts start=' + edgeStarts.length + ' end=' + edgeEnds.length)
+none(edgesLines, /^info host_command .*command="buffer (start|end)" .*ok=0/, 'display view rejected buffer start/end command')
+none(edgesLines, /^info host_key_empty .*seq="(Home|End|A-<|A->)"/, 'display view left buffer start/end key unbound')
+has(edgesLines, /^info host_processes_scroll action=top source=direct seq=A-< kind=processes /, 'top command buffer start edge')
+has(edgesLines, /^info host_processes_scroll action=bottom source=direct seq=A-> kind=processes /, 'top command buffer end edge')
+has(edgesLines, /^info vc_scroll action=bottom .* source=direct$/, 'VC command buffer end edge')
+has(edgesLines, /^info options_select .* action=home source=key$/, 'Options Home edge')
+has(edgesLines, /^info options_select .* action=end source=key$/, 'Options End edge')
+has(edgesLines, /^info buffers_select .* action=home source=key$/, 'Buffers Home edge')
+has(edgesLines, /^info buffers_select .* action=end source=key$/, 'Buffers End edge')
 
 // Top main table paging: bounded at top/bottom, cursor/filter/sort preserved.
 const procScrolls = mainLines.filter(l => /^info host_processes_scroll /.test(l))
@@ -693,7 +897,7 @@ check(!allText.includes('DISPLAY_KEYS_PROC_SECRET_DECOY'), 'secret marker leaked
 for (const tok of [process.env.D_TOKEN_VALUE, process.env.D_MAIN_TOKEN_VALUE, process.env.D_SMALL_TOKEN_VALUE]) {
   if (tok) check(!allText.includes(tok), 'capability token leaked')
 }
-for (const f of ['main.out', 'main.err', 'small.out', 'small.err', 'main.ppm', 'small.ppm']) {
+for (const f of ['main.out', 'main.err', 'small.out', 'small.err', 'code.out', 'code.err', 'edges.out', 'edges.err', 'main.ppm', 'small.ppm', 'code.ppm', 'edges.ppm']) {
   const data = Fs.readFileSync(Path.join(dir, f))
   if (data.includes(Buffer.from('TRICH_SECRET_SHOULD_NOT_BE_READ')) ||
       data.includes(Buffer.from('DISPLAY_KEYS_PROC_SECRET_DECOY')))

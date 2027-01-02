@@ -4486,6 +4486,24 @@ int host_vc_page_key(Host *h, const char *seq, const char *source) {
   return 0;
 }
 
+int host_vc_buffer_edge(Host *h, int end, const char *source) {
+  const char *src = source && source[0] ? source : "key";
+
+  if (!h || !host_vc_active(h))
+    return 0;
+  if (host_vc_is_log_result(h)) {
+    int count = h->vc.result.n_commits;
+    int sel = end ? (count > 0 ? count - 1 : 0) : 0;
+
+    (void)host_vc_hunk_select(h, sel, src);
+    host_vc_scroll_to(h, end ? 0x7fffffff : 0, end ? "bottom" : "top", 0,
+                      src);
+    return 1;
+  }
+  host_vc_scroll_to(h, end ? 0x7fffffff : 0, end ? "bottom" : "top", 0, src);
+  return 1;
+}
+
 int host_vc_key(Host *h, const char *seq) {
   if (!h || !host_vc_active(h) || h->host_prompt_active)
     return 0;
@@ -4683,11 +4701,11 @@ int host_vc_key(Host *h, const char *seq) {
     return 1;
   }
   if (strcmp(seq, "Home") == 0 || strcmp(seq, "A-<") == 0) {
-    host_vc_scroll_to(h, 0, "top", 0, "key");
+    (void)host_vc_buffer_edge(h, 0, "key");
     return 1;
   }
   if (strcmp(seq, "End") == 0 || strcmp(seq, "A->") == 0) {
-    host_vc_scroll_to(h, 0x7fffffff, "bottom", 0, "key");
+    (void)host_vc_buffer_edge(h, 1, "key");
     return 1;
   }
   if (strcmp(seq, "L") == 0) {

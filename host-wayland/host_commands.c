@@ -2666,9 +2666,9 @@ static const HostCommand *host_describe_find_command(const Host *h,
       alias = "paste roll";
     else if (strcmp(key, "A-%") == 0)
       alias = "query replace";
-    else if (strcmp(key, "A-<") == 0)
+    else if (strcmp(key, "A-<") == 0 || strcmp(key, "Home") == 0)
       alias = "buffer start";
-    else if (strcmp(key, "A->") == 0)
+    else if (strcmp(key, "A->") == 0 || strcmp(key, "End") == 0)
       alias = "buffer end";
     else if (strcmp(key, "A-f") == 0)
       alias = "word forward";
@@ -3066,10 +3066,10 @@ static void host_bindings_add_display_nav(HostKeyBindingRow *rows, int max,
     { "Page_Up", "scroll up", "Scroll view up by one page" },
     { "PageUp", "scroll up", "Scroll view up by one page" },
     { "A-v", "scroll up", "Scroll view up by one page" },
-    { "Home", "top of pane", "Move to first visible line of focused pane" },
-    { "A-<", "top of pane", "Move to first visible line of focused pane" },
-    { "End", "bottom of pane", "Move to last visible line of focused pane" },
-    { "A->", "bottom of pane", "Move to last visible line of focused pane" },
+    { "Home", "buffer start", "Move to start of buffer" },
+    { "A-<", "buffer start", "Move to start of buffer" },
+    { "End", "buffer end", "Move to end of buffer" },
+    { "A->", "buffer end", "Move to end of buffer" },
     { "q", "bury", "Bury current buffer and switch to next" },
     { "Escape", "close", "Close or cancel current view" },
     { "C-g", "close", "Close or cancel current view" }
@@ -3086,6 +3086,19 @@ static void host_bindings_add_display_nav(HostKeyBindingRow *rows, int max,
   if (allow_n)
     host_bindings_add_specs(rows, max, count, total, line_n,
                             (int)(sizeof(line_n) / sizeof(line_n[0])));
+}
+
+static void host_bindings_add_buffer_edges(HostKeyBindingRow *rows, int max,
+                                           int *count, int *total) {
+  static const HostBindingSpec edges[] = {
+    { "Home", "buffer start", "Move to start of buffer" },
+    { "A-<", "buffer start", "Move to start of buffer" },
+    { "End", "buffer end", "Move to end of buffer" },
+    { "A->", "buffer end", "Move to end of buffer" }
+  };
+
+  host_bindings_add_specs(rows, max, count, total, edges,
+                          (int)(sizeof(edges) / sizeof(edges[0])));
 }
 
 static void host_bindings_add_local(Host *h, const char *surface,
@@ -3199,10 +3212,10 @@ static void host_bindings_add_local(Host *h, const char *surface,
       { "Page_Up", "scroll up", "Scroll focused Code view up one page" },
       { "PageUp", "scroll up", "Scroll focused Code view up one page" },
       { "A-v", "scroll up", "Scroll focused Code view up one page" },
-      { "Home", "top of pane", "Move to first visible line of Code view" },
-      { "A-<", "top of pane", "Move to first visible line of Code view" },
-      { "End", "bottom of pane", "Move to last visible line of Code view" },
-      { "A->", "bottom of pane", "Move to last visible line of Code view" },
+      { "Home", "buffer start", "Move to start of Code view" },
+      { "A-<", "buffer start", "Move to start of Code view" },
+      { "End", "buffer end", "Move to end of Code view" },
+      { "A->", "buffer end", "Move to end of Code view" },
       { "q", "bury", "Bury current buffer and switch to next" },
       { "a", "answer question", "Answer pending Code question or allow permission always" },
       { "Escape", "close", "Cancel pending Code question" },
@@ -3227,10 +3240,10 @@ static void host_bindings_add_local(Host *h, const char *surface,
       { "Page_Up", "dir scroll up", "Scroll Dir view up one page" },
       { "PageUp", "dir scroll up", "Scroll Dir view up one page" },
       { "A-v", "dir scroll up", "Scroll Dir view up one page" },
-      { "Home", "top of pane", "Move to first visible line of Dir view" },
-      { "A-<", "top of pane", "Move to first visible line of Dir view" },
-      { "End", "bottom of pane", "Move to last visible line of Dir view" },
-      { "A->", "bottom of pane", "Move to last visible line of Dir view" },
+      { "Home", "buffer start", "Move to start of Dir view" },
+      { "A-<", "buffer start", "Move to start of Dir view" },
+      { "End", "buffer end", "Move to end of Dir view" },
+      { "A->", "buffer end", "Move to end of Dir view" },
       { "q", "bury", "Bury current buffer and switch to next" }
     };
 
@@ -3259,10 +3272,10 @@ static void host_bindings_add_local(Host *h, const char *surface,
       { "Page_Up", "scroll up", "Scroll process table up one page" },
       { "PageUp", "scroll up", "Scroll process table up one page" },
       { "A-v", "scroll up", "Scroll process table up one page" },
-      { "Home", "top of pane", "Move to first row of process table" },
-      { "A-<", "top of pane", "Move to first row of process table" },
-      { "End", "bottom of pane", "Move to last row of process table" },
-      { "A->", "bottom of pane", "Move to last row of process table" },
+      { "Home", "buffer start", "Move to first row of process table" },
+      { "A-<", "buffer start", "Move to first row of process table" },
+      { "End", "buffer end", "Move to last row of process table" },
+      { "A->", "buffer end", "Move to last row of process table" },
       { "q", "bury", "Bury current buffer and switch to next" }
     };
 
@@ -3288,10 +3301,10 @@ static void host_bindings_add_local(Host *h, const char *surface,
       { "Page_Up", "scroll up", "Scroll rendered Markdown up one page" },
       { "PageUp", "scroll up", "Scroll rendered Markdown up one page" },
       { "A-v", "scroll up", "Scroll rendered Markdown up one page" },
-      { "Home", "top of pane", "Move to top of rendered Markdown" },
-      { "A-<", "top of pane", "Move to top of rendered Markdown" },
-      { "End", "bottom of pane", "Move to bottom of rendered Markdown" },
-      { "A->", "bottom of pane", "Move to bottom of rendered Markdown" },
+      { "Home", "buffer start", "Move to start of rendered Markdown" },
+      { "A-<", "buffer start", "Move to start of rendered Markdown" },
+      { "End", "buffer end", "Move to end of rendered Markdown" },
+      { "A->", "buffer end", "Move to end of rendered Markdown" },
       { "o", "markdown link open", "Open selected Markdown link" },
       { "]", "markdown link next", "Select next Markdown link" },
       { "C-i", "markdown link next", "Select next Markdown link" },
@@ -3316,10 +3329,10 @@ static void host_bindings_add_local(Host *h, const char *surface,
       { "C-p", "show details", "Move Docker container selection up" },
       { "k", "show details", "Move Docker container selection up" },
       { "p", "show details", "Move Docker container selection up" },
-      { "Home", "show details", "Select first Docker container" },
-      { "A-<", "show details", "Select first Docker container" },
-      { "End", "show details", "Select last Docker container" },
-      { "A->", "show details", "Select last Docker container" },
+      { "Home", "buffer start", "Select first Docker container" },
+      { "A-<", "buffer start", "Select first Docker container" },
+      { "End", "buffer end", "Select last Docker container" },
+      { "A->", "buffer end", "Select last Docker container" },
       { "q", "bury", "Bury current buffer and switch to next" }
     };
 
@@ -3346,10 +3359,10 @@ static void host_bindings_add_local(Host *h, const char *surface,
       { "Page_Up", "scroll up", "Scroll Docker details up one page" },
       { "PageUp", "scroll up", "Scroll Docker details up one page" },
       { "A-v", "scroll up", "Scroll Docker details up one page" },
-      { "Home", "top of pane", "Scroll Docker details to top" },
-      { "A-<", "top of pane", "Scroll Docker details to top" },
-      { "End", "bottom of pane", "Scroll Docker details to bottom" },
-      { "A->", "bottom of pane", "Scroll Docker details to bottom" },
+      { "Home", "buffer start", "Scroll Docker details to start" },
+      { "A-<", "buffer start", "Scroll Docker details to start" },
+      { "End", "buffer end", "Scroll Docker details to end" },
+      { "A->", "buffer end", "Scroll Docker details to end" },
       { "q", "bury", "Bury current buffer and switch to next" }
     };
 
@@ -3524,6 +3537,15 @@ static void host_bindings_add_local(Host *h, const char *surface,
     host_bindings_add_specs(rows, max, count, total, vc,
                             (int)(sizeof(vc) / sizeof(vc[0])));
     host_bindings_add_display_nav(rows, max, count, total, 1);
+    return;
+  }
+  if (strcmp(surface, "search") == 0) {
+    host_bindings_add_buffer_edges(rows, max, count, total);
+    return;
+  }
+  if (strcmp(surface, "attention") == 0 ||
+      strcmp(surface, "code-sessions") == 0) {
+    host_bindings_add_display_nav(rows, max, count, total, 0);
     return;
   }
   if (strcmp(surface, "service") == 0) {
@@ -14068,18 +14090,88 @@ static HostCmdResult host_cmd_pane_edge(Host *h, const char *arg) {
 }
 
 
+static HostCmdResult host_cmd_display_edge(Host *h, int end, const char *tok,
+                                            const char *src) {
+  int ok = 0;
+
+  if (!h || h->host_prompt_active)
+    return HOST_CMD_CONTEXT;
+  if (host_utility_on_active_pane(h)) {
+    if (host_describe_key_view_active(h))
+      ok = host_describe_key_view_key(h, tok);
+    else if (host_ascii_view_active(h))
+      ok = host_ascii_view_key(h, tok);
+    else if (host_calendar_view_active(h))
+      ok = host_calendar_view_key(h, tok);
+    else if (host_cuts_view_active(h))
+      ok = host_cuts_view_key(h, tok);
+    else
+      return HOST_CMD_CONTEXT;
+    return ok ? HOST_CMD_OK : HOST_CMD_FAILED;
+  }
+  if (host_special_on_active_pane(h)) {
+    if (host_search_active(h))
+      ok = host_search_key(h, tok);
+    else if (host_options_active(h))
+      ok = host_options_key(h, tok);
+    else if (host_buffers_active(h))
+      ok = host_buffers_key(h, tok);
+    else if (host_code_sessions_active(h))
+      ok = host_code_sessions_key(h, tok);
+    else if (host_describe_active(h))
+      ok = host_describe_key(h, tok);
+    else if (host_about_active(h))
+      ok = host_about_key(h, tok);
+    else if (host_test_buf_active(h))
+      ok = host_test_buf_key(h, tok);
+    else if (host_describe_command_active(h))
+      ok = host_describe_command_key(h, tok);
+    else if (host_describe_bindings_active(h))
+      ok = host_describe_bindings_key(h, tok);
+    else if (host_man_active(h))
+      ok = host_man_key(h, tok);
+    else if (host_vc_active(h))
+      ok = host_vc_buffer_edge(h, end, src);
+    else if (host_docker_active(h))
+      ok = host_docker_key(h, tok);
+    else if (host_messages_active(h))
+      ok = host_messages_key(h, tok);
+    else if (host_attention_active(h))
+      ok = host_attention_key(h, tok);
+    else if (host_samples_active(h))
+      ok = host_samples_key(h, tok);
+    else
+      return HOST_CMD_CONTEXT;
+    return ok ? HOST_CMD_OK : HOST_CMD_FAILED;
+  }
+  return HOST_CMD_CONTEXT;
+}
+
 static HostCmdResult host_cmd_buffer_edge(Host *h, const char *arg) {
   int end = arg && strcmp(arg, "end") == 0;
   const char *tok = end ? "A->" : "A-<";
   const char *name = end ? "buffer end" : "buffer start";
+  const char *src = host_action_source(h, "command");
   const ServiceViewEntry *e;
+  HostCmdResult dr;
 
+  dr = host_cmd_display_edge(h, end, tok, src);
+  if (dr != HOST_CMD_CONTEXT)
+    return dr;
   if (h->svc) {
     e = host_focused_entry(h);
     if (host_entry_is_dir(e))
       return host_dir_key(h, e, tok) ? HOST_CMD_OK : HOST_CMD_FAILED;
     if (host_entry_is_code(e))
       return host_code_key(h, e, tok) ? HOST_CMD_OK : HOST_CMD_FAILED;
+    if (host_entry_is_processes(e))
+      return host_processes_key(h, e, tok, src) ? HOST_CMD_OK
+                                                : HOST_CMD_FAILED;
+    if (host_entry_is_markdown(e))
+      return host_markdown_key(h, e, tok, src) ? HOST_CMD_OK
+                                               : HOST_CMD_FAILED;
+    if (host_entry_is_compare(e))
+      return host_compare_key(h, e, tok, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
     if (host_entry_is_text_editable(e))
       return host_apply_command(h, name, NULL) ? HOST_CMD_OK : HOST_CMD_FAILED;
     return HOST_CMD_CONTEXT;
