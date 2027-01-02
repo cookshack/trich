@@ -262,6 +262,37 @@ key Enter
 man wait 5000
 man status
 key Escape
+man open ambig
+man wait 5000
+key C-x 2
+man wait 5000
+man status
+key n
+key Enter
+man wait 5000
+man status
+key C-x 1
+key Escape
+man open ambig
+man wait 5000
+key C-o
+man wait 5000
+key n
+key Enter
+man wait 5000
+man status
+key C-x 1
+key Escape
+man open ambig
+man wait 5000
+click-control split
+man wait 5000
+key n
+key Enter
+man wait 5000
+man status
+key C-x 1
+key Escape
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
@@ -565,6 +596,33 @@ one(step(149).man, /^info man_section_pick action=activate index=1 count=2 ok=1 
 one(step(149).man, /^info man_request id=m\d+ op=man ok=1 has_section=1 timeout_ms=5000 source=key$/, 'n/p section request')
 one(step(151).man, /^info man_status active=1 .*ok=1 status=ok lines=7 /, 'n/p section opens')
 one(step(152).man, /^info man_cancel kind=man-view in_flight=0 ok=1 source=key$/, 'n/p final close')
+// Section chooser survives pane splits (C-x 2, C-o, topbar split control) and
+// stays attached to the duplicated man view; selection still works in the new pane.
+one(step(155).reqs, /op=pane .*"action":"split","orientation":"horizontal"/, 'C-x 2 split with chooser')
+none(step(155).prompts, /kind=man-section .*event=cancel/, 'C-x 2 did not cancel chooser')
+one(step(157).man, /^info man_status active=1 .*ok=0 status=error .*code=man_ambiguous /, 'chooser view remains after C-x 2 split')
+one(step(158).man, /^info man_section_pick action=move index=1 count=2 source=key$/, 'n after split moves chooser')
+one(step(159).man, /^info man_section_pick action=activate index=1 count=2 ok=1 source=key$/, 'Enter after split activates chooser')
+one(step(159).man, /^info man_request id=m\d+ op=man ok=1 has_section=1 timeout_ms=5000 source=key$/, 'chooser split request has section')
+one(step(161).man, /^info man_status active=1 .*ok=1 status=ok lines=7 /, 'chooser split opens section')
+one(step(162).reqs, /op=pane .*"action":"max"/, 'C-x 1 max after chooser split')
+one(step(163).man, /^info man_cancel kind=man-view in_flight=0 ok=1 source=key$/, 'close man after chooser split max')
+one(step(166).reqs, /op=pane .*"action":"split","orientation":"horizontal"/, 'C-o split with chooser')
+none(step(166).prompts, /kind=man-section .*event=cancel/, 'C-o split did not cancel chooser')
+one(step(168).man, /^info man_section_pick action=move index=1 count=2 source=key$/, 'n after C-o split moves chooser')
+one(step(169).man, /^info man_section_pick action=activate index=1 count=2 ok=1 source=key$/, 'Enter after C-o split activates chooser')
+one(step(169).man, /^info man_request id=m\d+ op=man ok=1 has_section=1 timeout_ms=5000 source=key$/, 'C-o chooser split request has section')
+one(step(171).man, /^info man_status active=1 .*ok=1 status=ok lines=7 /, 'C-o chooser split opens section')
+one(step(172).reqs, /op=pane .*"action":"max"/, 'C-x 1 max after C-o chooser split')
+one(step(173).man, /^info man_cancel kind=man-view in_flight=0 ok=1 source=key$/, 'close man after C-o chooser split max')
+one(step(176).reqs, /op=pane .*"action":"split","orientation":"horizontal"/, 'topbar split with chooser')
+none(step(176).prompts, /kind=man-section .*event=cancel/, 'topbar split did not cancel chooser')
+one(step(178).man, /^info man_section_pick action=move index=1 count=2 source=key$/, 'n after topbar split moves chooser')
+one(step(179).man, /^info man_section_pick action=activate index=1 count=2 ok=1 source=key$/, 'Enter after topbar split activates chooser')
+one(step(179).man, /^info man_request id=m\d+ op=man ok=1 has_section=1 timeout_ms=5000 source=key$/, 'topbar chooser split request has section')
+one(step(181).man, /^info man_status active=1 .*ok=1 status=ok lines=7 /, 'topbar chooser split opens section')
+one(step(182).reqs, /op=pane .*"action":"max"/, 'C-x 1 max after topbar chooser split')
+one(step(183).man, /^info man_cancel kind=man-view in_flight=0 ok=1 source=key$/, 'close man after topbar chooser split max')
 if (!allLines.some(l => /^info service_man_response .*status=cancelled .*cancelled=1 /.test(l)))
   fail('missing cancelled service man response')
 // Read-only content: man operations before open-file never emit apply events;

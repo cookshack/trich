@@ -11317,8 +11317,13 @@ int host_service_shortcut(Host *h, const char *seq) {
          strcmp(seq, "C-x 0") == 0 || strcmp(seq, "C-x 1") == 0 ||
          strcmp(seq, "C-x 2") == 0 || strcmp(seq, "C-x 3") == 0 ||
          strcmp(seq, "C-x C-b") == 0);
+    int keep_man_section =
+        h->host_prompt_active &&
+        strcmp(h->host_prompt_kind, "man-section") == 0 &&
+        (strcmp(seq, "C-x 0") == 0 || strcmp(seq, "C-x 1") == 0 ||
+         strcmp(seq, "C-x 2") == 0 || strcmp(seq, "C-x 3") == 0);
 
-    if (!keep_code_prompt && h->host_prompt_active &&
+    if (!keep_code_prompt && !keep_man_section && h->host_prompt_active &&
         strcmp(h->host_prompt_kind, "describe-key") != 0)
       host_prompt_clear(h, "cancel");
   }

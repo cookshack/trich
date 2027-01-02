@@ -5617,6 +5617,10 @@ typing a section token then `Enter` opens it, invalid input stays open with an
 inline `invalid section` panel title and `host_prompt_error reason=invalid_section`,
 and `Escape`/`C-g` cancels the prompt leaving the ambiguous view/status);
 choosing a section submits the same async `man` request with `has_section=1`.
+The chooser is buffer-owned like Code prompts: pane split (`C-x 2`/`C-x 3`,
+`C-o` pane next-or-split, topbar Split) and pane max/close preserve the active
+`man-section` prompt and its selection state, keeping it attached to the pane(s)
+showing the man view instead of cancelling.
 
 The man page is a persistent service `kind:"builtin"` record (`surface:"man"`,
 restore policy `cleared`) with host-rendered content (`HostMan` in

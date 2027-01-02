@@ -3987,10 +3987,16 @@ static int host_global_table_keeps_code_prompt(const Host *h,
   (void)seq;
   if (!h || !h->host_prompt_active || !seq)
     return 0;
-  /* Buffer-owned Code prompts survive global table commands; prompt/view
-   * switches park them in host_prompt_open/owner sync and restore on return. */
-  return strcmp(h->host_prompt_kind, "code-prompt") == 0 ||
-         strcmp(h->host_prompt_kind, "code-steer") == 0;
+  /* Buffer-owned Code prompts and the man section chooser survive pane
+   * navigation/split bindings; prompt/view switches park Code prompts and
+   * keep the chooser attached to its owner view. */
+  if (strcmp(h->host_prompt_kind, "code-prompt") == 0 ||
+      strcmp(h->host_prompt_kind, "code-steer") == 0)
+    return 1;
+  if (strcmp(h->host_prompt_kind, "man-section") == 0 && seq &&
+      strcmp(seq, "C-o") == 0)
+    return 1;
+  return 0;
 }
 
 
